@@ -17,7 +17,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react'
-import { Download, Languages, Maximize2, Minus, Music2, Plus, RefreshCw, Settings2, Sparkles } from 'lucide-react'
+import { Download, Languages, Maximize2, Minus, Music2, Plus, RefreshCw, Search, Settings2, Sparkles } from 'lucide-react'
 import {
   findActiveLineIndex,
   isInstrumentalLyrics,
@@ -56,6 +56,7 @@ const OFFSET_STORAGE_PREFIX = IS_DEMO_MODE
   : 'inkstone.music.lyricOffset.'
 
 export type MusicLyricStatus = 'idle' | 'loading' | 'ready' | 'error'
+export type MusicLyricMatchStatus = 'idle' | 'loading' | 'error'
 
 export interface MusicLyricDocument {
   lines: LyricLine[]
@@ -64,6 +65,9 @@ export interface MusicLyricDocument {
   /** Whether the provider supplied a translation line of its own; the AI action only fills a gap. */
   providerTranslationIncomplete: boolean
   retry: () => void
+  matchStatus: MusicLyricMatchStatus
+  matchError: string | null
+  matchLyrics: () => Promise<void>
   /**
    * Merge translated lines into the current document. Lines the provider already translated are left
    * alone unless their timestamp is in `replace`, which is how a regenerated AI translation replaces
@@ -183,11 +187,30 @@ export function useTrackLyrics(track: MusicTrack | null): MusicLyricDocument {
   const [status, setStatus] = useState<MusicLyricStatus>('idle')
   const [error, setError] = useState<string | null>(null)
   const [providerTranslationIncomplete, setProviderTranslationIncomplete] = useState(false)
+  const [matchStatus, setMatchStatus] = useState<MusicLyricMatchStatus>('idle')
+  const [matchError, setMatchError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
   const trackId = track?.id ?? null
+  const trackIdRef = useRef<string | null>(trackId)
+  trackIdRef.current = trackId
+  const matchBusyRef = useRef(false)
   const isPodcast = track?.kind === 'podcast'
+  const canMatch = Boolean(trackId && track && track.provider !== 'netease' && track.kind === 'song')
+
+  const applyLyric = useCallback((answer: MusicLyricResponse) => {
+    const parsed = parseLyrics(lyricTextOf(answer))
+    const next = parsed.ok ? mergeLyricTranslation(parsed.data.lines, answer.tlyric) : []
+    setLines(next)
+    setStatus('ready')
+    setError(parsed.ok ? null : parsed.error)
+    const timed = next.filter((line) => line.startTime >= 0 && line.fullText.trim())
+    setProviderTranslationIncomplete(timed.some((line) => !line.translation))
+  }, [])
 
   useEffect(() => {
+    matchBusyRef.current = false
+    setMatchStatus('idle')
+    setMatchError(null)
     if (!trackId || isPodcast) {
       setLines([])
       setStatus(isPodcast ? 'ready' : 'idle')
@@ -203,13 +226,7 @@ export function useTrackLyrics(track: MusicTrack | null): MusicLyricDocument {
     musicApi.lyrics(trackId)
       .then((answer) => {
         if (!active) return
-        const parsed = parseLyrics(lyricTextOf(answer))
-        const next = parsed.ok ? mergeLyricTranslation(parsed.data.lines, answer.tlyric) : []
-        setLines(next)
-        setStatus('ready')
-        setError(parsed.ok ? null : parsed.error)
-        const timed = next.filter((line) => line.startTime >= 0 && line.fullText.trim())
-        setProviderTranslationIncomplete(timed.some((line) => !line.translation))
+        applyLyric(answer)
       })
       .catch((reason: unknown) => {
         if (!active) return
@@ -227,9 +244,33 @@ export function useTrackLyrics(track: MusicTrack | null): MusicLyricDocument {
     return () => {
       active = false
     }
-  }, [isPodcast, reloadKey, trackId])
+  }, [applyLyric, isPodcast, reloadKey, trackId])
 
-  const retry = useCallback(() => setReloadKey((value) => value + 1), [])
+  const retry = useCallback(() => {
+    setMatchStatus('idle')
+    setMatchError(null)
+    setReloadKey((value) => value + 1)
+  }, [])
+
+  const matchLyrics = useCallback(async (): Promise<void> => {
+    const requestedTrackId = trackId
+    if (!requestedTrackId || !canMatch || matchBusyRef.current) return
+    matchBusyRef.current = true
+    setMatchStatus('loading')
+    setMatchError(null)
+    try {
+      const answer = await musicApi.matchLyrics(requestedTrackId)
+      if (trackIdRef.current !== requestedTrackId) return
+      applyLyric(answer)
+      setMatchStatus('idle')
+    } catch (reason) {
+      if (trackIdRef.current !== requestedTrackId) return
+      setMatchStatus('error')
+      setMatchError(describe(reason))
+    } finally {
+      if (trackIdRef.current === requestedTrackId) matchBusyRef.current = false
+    }
+  }, [applyLyric, canMatch, trackId])
 
   /**
    * Attach AI translations by timestamp, falling back to line order when the counts agree.
@@ -256,7 +297,17 @@ export function useTrackLyrics(track: MusicTrack | null): MusicLyricDocument {
     })
   }, [])
 
-  return { lines, status, error, providerTranslationIncomplete, retry, mergeTranslation }
+  return {
+    lines,
+    status,
+    error,
+    providerTranslationIncomplete,
+    retry,
+    matchStatus,
+    matchError,
+    matchLyrics,
+    mergeTranslation,
+  }
 }
 
 /** The persisted offset for one track, reloaded when the track changes. */
@@ -345,11 +396,19 @@ function LyricEmpty({
   noTrack,
   error,
   onRetry,
+  canMatch,
+  matchStatus,
+  matchError,
+  onMatch,
 }: {
   status: MusicLyricStatus
   noTrack: boolean
   error: string | null
   onRetry: () => void
+  canMatch: boolean
+  matchStatus: MusicLyricMatchStatus
+  matchError: string | null
+  onMatch: () => void
 }): ReactElement {
   const key = noTrack
     ? 'music.lyrics.no_track'
@@ -362,8 +421,36 @@ function LyricEmpty({
       <p className="music-lyrics__empty" title={status === 'error' ? error ?? undefined : undefined}>
         {musicText(key)}
       </p>
+      {!noTrack && canMatch && (
+        <div className="flex flex-col items-center gap-2">
+          <Button
+            size="sm"
+            icon={<Search size={13} />}
+            loading={matchStatus === 'loading'}
+            disabled={matchStatus === 'loading'}
+            onClick={onMatch}
+          >
+            {matchStatus === 'loading'
+              ? musicText('music.lyrics.match_loading')
+              : matchStatus === 'error'
+                ? musicText('music.lyrics.match_retry')
+                : musicText('music.lyrics.match')}
+          </Button>
+          {matchStatus === 'error' && (
+            <p role="alert" title={matchError ?? undefined} className="text-[length:var(--text-11)] text-[var(--text-secondary)]">
+              {musicText('music.lyrics.match_failed')}
+            </p>
+          )}
+        </div>
+      )}
       {!noTrack && (
-        <Button size="sm" variant="ghost" icon={<RefreshCw size={13} />} onClick={onRetry}>
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={<RefreshCw size={13} />}
+          disabled={matchStatus === 'loading'}
+          onClick={onRetry}
+        >
           {musicText('music.lyrics.retry')}
         </Button>
       )}
@@ -448,6 +535,9 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
   }, [mergeTranslation, preferences.showTranslation, resolved, setLyrics])
 
   const hasTimedLines = lyric.lines.some((line) => line.startTime >= 0 && line.fullText.trim())
+  const canMatchLyrics = lyric.status === 'ready'
+    && lyric.lines.length === 0
+    && Boolean(resolved && resolved.provider !== 'netease' && resolved.kind === 'song')
   const instrumental = isInstrumentalLyrics(lyric.lines)
   const offerAiTranslation = lyric.status === 'ready'
     && hasTimedLines
@@ -561,6 +651,10 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
             noTrack={!resolved}
             error={lyric.error}
             onRetry={lyric.retry}
+            canMatch={canMatchLyrics}
+            matchStatus={lyric.matchStatus}
+            matchError={lyric.matchError}
+            onMatch={() => { void lyric.matchLyrics() }}
           />
         )}
 

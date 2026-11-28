@@ -496,6 +496,17 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
         listenRecorded = false
       }
       syncMediaSession(get())
+      const next = nextInQueue(get().queue, 'auto')
+      const nextTrack = next.at === 'track' ? currentTrack(next.queue) : null
+      if (nextTrack && nextTrack.id !== track.id) {
+        musicAudioEngine.preload({
+          url: streamUrlFor(nextTrack),
+          autoplay: false,
+          volume: get().volume,
+          muted: get().muted,
+          rate: get().rate,
+        })
+      }
       return true
     } catch (error) {
       if (request !== generation) return false
@@ -512,7 +523,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     const track = currentTrack(step.queue)
     generation++
     finishListen(false)
-    musicAudioEngine.stop()
+    musicAudioEngine.stop(true)
     refreshedStreamTrackId = null
     set({
       queue: step.queue,

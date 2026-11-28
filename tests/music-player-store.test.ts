@@ -4,6 +4,7 @@ import type { MusicTrack } from '../src/shared/music/model'
 
 const engineMock = vi.hoisted(() => ({
   play: vi.fn(),
+  preload: vi.fn(),
   pause: vi.fn(),
   stop: vi.fn(),
   seek: vi.fn(),
@@ -142,6 +143,7 @@ beforeEach(() => {
   vi.unstubAllGlobals()
   engineMock.play.mockReset()
   engineMock.play.mockResolvedValue(undefined)
+  engineMock.preload.mockReset()
   engineMock.pause.mockReset()
   engineMock.stop.mockReset()
   engineMock.seek.mockReset()
@@ -184,6 +186,10 @@ describe('music player store', () => {
       muted: false,
       rate: 1,
     })
+    expect(engineMock.preload).toHaveBeenCalledWith(expect.objectContaining({
+      url: '/api/music/media/stream/c',
+      autoplay: false,
+    }))
   })
 
   it('keeps Web Audio off when the stream HEAD leaves this origin, and on when it stays', async () => {

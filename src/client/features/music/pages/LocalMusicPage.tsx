@@ -3,7 +3,7 @@ import { useEffect, useId, useMemo, useState, type ReactElement } from 'react'
 import { formatBytes, formatDuration } from '@shared/music/format'
 import { MUSIC_LIMITS } from '@shared/music/constants'
 import type { MusicTrack } from '@shared/music/model'
-import { Clock3, HardDrive, ListChecks, Music, Search, Trash2, X } from 'lucide-react'
+import { Clock3, HardDrive, ListChecks, Music, Pencil, Search, Trash2, X } from 'lucide-react'
 import { Button } from '../../../components/primitives'
 import { Input, Segmented } from '../../../components/form'
 import { Empty } from '../../../components/feedback'
@@ -28,6 +28,7 @@ import {
   type MusicTrackSource,
 } from '../track-order'
 import { EditTrackDialog } from '../components/EditTrackDialog'
+import { BatchEditTracksDialog } from '../components/BatchEditTracksDialog'
 import { M3UActions } from '../components/M3UActions'
 import { MusicStatCard } from './parts/StatCard'
 import { LibraryHealthPanel } from '../components/LibraryHealthPanel'
@@ -56,6 +57,7 @@ export function LocalMusicPage(): ReactElement {
   const [selectionMode, setSelectionMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set())
   const [playlistOpen, setPlaylistOpen] = useState(false)
+  const [batchEditOpen, setBatchEditOpen] = useState(false)
   const [batchBusy, setBatchBusy] = useState(false)
   const [renderLimit, setRenderLimit] = useState(200)
   const [moreTracks, setMoreTracks] = useState<MusicTrack[]>([])
@@ -374,6 +376,15 @@ export function LocalMusicPage(): ReactElement {
           <Button
             size="sm"
             variant="secondary"
+            disabled={selectedTracks.length === 0 || batchBusy}
+            onClick={() => setBatchEditOpen(true)}
+          >
+            <Pencil size={14} aria-hidden="true" />
+            {musicText('music.local.batch_edit')}
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
             disabled={selectedTracks.length === 0 || playlists.length === 0}
             onClick={() => setPlaylistOpen(true)}
           >
@@ -471,6 +482,25 @@ export function LocalMusicPage(): ReactElement {
           </div>
         )}
       </Modal>
+
+      <BatchEditTracksDialog
+        tracks={selectedTracks}
+        open={batchEditOpen}
+        onClose={() => setBatchEditOpen(false)}
+        onBusyChange={setBatchBusy}
+        onCompleted={({ updated, failed }) => {
+          useMusicLibrary.getState().bumpTrackRevision()
+          useUi.getState().toast({
+            title: failed > 0
+              ? musicText('music.batch_edit.partial_title')
+              : musicText('music.batch_edit.done_title', { count: updated }),
+            description: failed > 0
+              ? musicText('music.batch_edit.result_counts', { updated, failed })
+              : undefined,
+            tone: failed > 0 ? (updated > 0 ? 'warning' : 'danger') : 'success',
+          })
+        }}
+      />
 
       <EditTrackDialog
         track={editing}

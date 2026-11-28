@@ -84,6 +84,25 @@ describe('the audio engine fade and gain', () => {
     expect(engine.bufferedFraction()).toBeCloseTo(0.25, 2)
   })
 
+  it('promotes a preloaded next track without reloading its source', async () => {
+    const created: FakeAudio[] = []
+    vi.stubGlobal('Audio', function Audio() {
+      const element = new FakeAudio()
+      created.push(element)
+      return element
+    } as unknown as typeof Audio)
+    const engine = new MusicAudioEngine()
+    const request = { autoplay: true, volume: 0.8, muted: false, rate: 1 }
+    engine.preload({ ...request, url: '/api/music/media/stream/2' })
+    await engine.play({ ...request, url: '/api/music/media/stream/1' })
+    engine.stop(true)
+    await engine.play({ ...request, url: '/api/music/media/stream/2' })
+    expect(created).toHaveLength(2)
+    expect(created[1]?.src).toBe('')
+    expect(created[0]?.src).toBe(new URL('/api/music/media/stream/2', window.location.href).href)
+    expect(created[0]?.paused).toBe(false)
+  })
+
   it('fades out before pausing', async () => {
     const engine = new MusicAudioEngine()
     await engine.play({ url: '/api/music/media/stream/1', autoplay: true, volume: 0.8, muted: false, rate: 1 })

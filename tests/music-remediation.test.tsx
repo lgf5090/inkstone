@@ -323,6 +323,10 @@ describe('MV exclusivity', () => {
       publishTime: 0,
     }
     vi.spyOn(musicApi, 'mv').mockResolvedValue(detail)
+    vi.spyOn(musicApi, 'search').mockResolvedValue({
+      type: 'mv', tracks: [], albums: [], artists: [], playlists: [], users: [], radios: [], total: 2, hasMore: false,
+      mvs: [detail.mv, { ...detail.mv, id: 'mv-2', name: 'Next video' }],
+    })
     vi.spyOn(musicApi, 'upsertTracks').mockResolvedValue({ tracks: [{ ...track('mv-track'), kind: 'mv', format: 'mp4' }] })
     const playerPause = vi.spyOn(useMusicPlayer.getState(), 'pause').mockImplementation(() => undefined)
     const mediaPause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined)
@@ -331,6 +335,10 @@ describe('MV exclusivity', () => {
 
     const video = rendered.container.querySelector<HTMLVideoElement>('video')!
     expect(video.poster).toContain('/api/music/media/provider-cover')
+    expect(buttonByText(rendered.container, musicText('music.mv.previous'))?.disabled).toBe(true)
+    expect(buttonByText(rendered.container, musicText('music.mv.next'))?.disabled).toBe(false)
+    expect(rendered.container.querySelector<HTMLAnchorElement>('a[download]')?.getAttribute('href')).toContain('download=1')
+    expect(rendered.container.textContent).toContain('Next video')
     act(() => video.dispatchEvent(new Event('play')))
     expect(playerPause).toHaveBeenCalledTimes(1)
     act(() => useMusicPlayer.setState({ status: 'playing' }))

@@ -126,6 +126,17 @@ describe('online music stream', () => {
     expect(stream).toHaveBeenCalledTimes(1)
     expect(ranges).toEqual(['bytes=0-3', 'bytes=4-9'])
     expect(providerMock.options).toMatchObject({ spendBudget: false })
+
+    const download = await app.fetch(new Request(
+      `http://localhost/api/music/media/stream/${track.id}?download=1`,
+      { headers: { range: 'bytes=0-9' } },
+    ), env)
+    expect(download.status).toBe(206)
+    expect(download.headers.get('content-disposition')).toContain('attachment')
+    expect(download.headers.get('content-disposition')).toContain('Online.mp3')
+    expect(download.headers.get('cache-control')).toBe('private, no-store')
+    expect(new Uint8Array(await download.arrayBuffer())).toEqual(AUDIO)
+    expect(stream).toHaveBeenCalledTimes(1)
   })
 
   it('caches a custom resolver answer across repeated range requests', async () => {

@@ -11,7 +11,7 @@
  * import cycle and the provider seam stays in one place.
  */
 import { Hono, type Context } from 'hono'
-import { musicTrackKey } from '@shared/music/model'
+import { musicTrackKey, type MusicTrack } from '@shared/music/model'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { requireAuth } from '../middleware/auth'
@@ -35,6 +35,25 @@ type Ctx = Context<AppBindings>
 export interface MusicProviderRequestOptions {
   /** Login flows must start from an empty jar rather than merging the account already stored. */
   anonymous?: boolean
+}
+
+const LYRIC_MATCH_SEARCH_LIMIT = 20
+
+/** Fold compatibility width, case and whitespace without discarding meaningful punctuation. */
+function normalizeLyricMatchText(value: string): string {
+  return value.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim()
+}
+
+function lyricMatchArtists(track: MusicTrack): Set<string> {
+  return new Set(track.artists.map((artist) => normalizeLyricMatchText(artist.name)).filter(Boolean))
+}
+
+function sameLyricMatchArtists(track: MusicTrack, candidate: MusicTrack): boolean {
+  const local = lyricMatchArtists(track)
+  const online = lyricMatchArtists(candidate)
+  return local.size > 0
+    && local.size === online.size
+    && [...local].every((artist) => online.has(artist))
 }
 
 /** What a child router may use from this module without importing it at runtime. */
@@ -129,8 +148,9 @@ musicRoutes.get('/library/lyrics/:trackId', async (c) => {
   if (!track) throw ApiError.notFound('That track does not exist')
   const cached = await store.getLyric(musicTrackKey(track.provider, track.providerId))
   if (cached) return c.json(cached)
-  // Only the Netease provider has a lyric endpoint. An upload or a WebDAV reference either carried
-  // its lyric at import time or has none; asking Netease with that id would be a different song.
+  // Only the Netease provider has an automatic lyric endpoint. Uploads and cloud references can
+  // still use the explicit exact-match action below; asking Netease with their local id would be a
+  // different song.
   if (track.provider !== 'netease') {
     throw new ApiError(404, 'music_lyrics_unavailable', 'No lyrics are available for this track')
   }
@@ -151,6 +171,79 @@ musicRoutes.get('/library/lyrics/:trackId', async (c) => {
       yrc: payload.lyric.yrc,
     })
     return c.json(saved)
+  } catch (error) {
+    if (error instanceof ApiError) throw error
+    throw musicProviderErrorToApiError(error)
+  }
+})
+
+/**
+ * Match one local song's title and complete artist set against the online catalogue, then cache the
+ * lyric under the local track key. This deliberately calls only search and lyrics: matching lyrics
+ * never unlocks audio, downloads or any paid provider capability.
+ */
+musicRoutes.post('/library/lyrics/:trackId/match', async (c) => {
+  const trackId = c.req.param('trackId') ?? ''
+  if (!trackId || trackId.length > 128) throw ApiError.notFound('That track does not exist')
+  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const track = await store.getTrack(trackId) ?? await store.findTrack('netease', trackId)
+  if (!track) throw ApiError.notFound('That track does not exist')
+  if (track.provider === 'netease' || track.kind !== 'song') {
+    throw new ApiError(409, 'music_lyric_match_unsupported', 'Only local songs can match online lyrics')
+  }
+
+  const title = normalizeLyricMatchText(track.title)
+  const artists = lyricMatchArtists(track)
+  if (!title || artists.size === 0) {
+    throw new ApiError(404, 'music_lyric_match_not_found', 'No exact title and artist match is available for this track')
+  }
+
+  try {
+    const provider = await providerFor(c)
+    const keywords = [track.title, ...track.artists.map((artist) => artist.name)].join(' ').trim()
+    const result = await provider.search({
+      type: 'song',
+      keywords,
+      limit: LYRIC_MATCH_SEARCH_LIMIT,
+      offset: 0,
+    })
+    const candidate = result.tracks.find((item) => item.kind === 'song'
+      && item.providerId !== ''
+      && normalizeLyricMatchText(item.title) === title
+      && sameLyricMatchArtists(track, item))
+    if (!candidate) {
+      throw new ApiError(404, 'music_lyric_match_not_found', 'No exact title and artist match is available for this track')
+    }
+
+    const payload = await provider.lyrics(candidate.providerId)
+    const lyric = payload.lyric
+    if (!lyric || (!lyric.lrc && !lyric.tlyric && !lyric.yrc)) {
+      throw new ApiError(404, 'music_lyrics_unavailable', 'No lyrics are available for the matched track')
+    }
+    const settings = await store.getSettings()
+    const saved = settings?.cacheLyrics === false
+      ? {
+          trackKey: musicTrackKey(track.provider, track.providerId),
+          source: lyric.source,
+          lrc: lyric.lrc,
+          tlyric: lyric.tlyric,
+          yrc: lyric.yrc,
+          fetchedAt: Date.now(),
+        }
+      : await store.saveLyric({
+          trackKey: musicTrackKey(track.provider, track.providerId),
+          source: lyric.source,
+          lrc: lyric.lrc,
+          tlyric: lyric.tlyric,
+          yrc: lyric.yrc,
+        })
+    return c.json({
+      lrc: saved.lrc,
+      tlyric: saved.tlyric,
+      yrc: saved.yrc,
+      source: saved.source,
+      fetchedAt: saved.fetchedAt,
+    })
   } catch (error) {
     if (error instanceof ApiError) throw error
     throw musicProviderErrorToApiError(error)

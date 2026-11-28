@@ -2,6 +2,8 @@
 import { act, createElement, useRef, type ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mergeLyricTranslation, parseLyrics, type LyricLine } from '../src/shared/music/lyrics'
+import { initI18n } from '../src/client/lib/i18n'
+import { ApiError } from '../src/client/lib/api'
 import { renderElement } from '../src/client/lib/test-render'
 import {
   activeLyricLine,
@@ -10,6 +12,7 @@ import {
   lyricOffsetStorageKey,
   lyricTextOf,
   LyricLineContent,
+  LyricPanel,
   MUSIC_LYRIC_OFFSET_LIMIT_MS,
   MUSIC_LYRIC_OFFSET_STEP_MS,
   readLyricOffset,
@@ -17,6 +20,9 @@ import {
   writeLyricOffset,
 } from '../src/client/features/music/components/LyricPanel'
 import { musicApi } from '../src/client/features/music/api'
+import { useMusicSettings } from '../src/client/features/music/store/settings'
+import { musicText } from '../src/client/features/music/components/labels'
+import type { MusicLyricResponse } from '../src/shared/music/api'
 import type { MusicTrack } from '../src/shared/music/model'
 import { KaraokeLine } from '../src/client/features/music/lyrics/karaoke-line'
 import {
@@ -32,7 +38,7 @@ function wordLine(): LyricLine {
   return parsed.data.lines[0]!
 }
 
-function trackFixture(kind: 'song' | 'podcast'): MusicTrack {
+function trackFixture(kind: 'song' | 'podcast' | 'mv', overrides: Partial<MusicTrack> = {}): MusicTrack {
   return {
     id: `${kind}-1`,
     provider: 'netease',
@@ -54,6 +60,7 @@ function trackFixture(kind: 'song' | 'podcast'): MusicTrack {
     sourceQuality: 'lossless',
     createdAt: 0,
     updatedAt: 1,
+    ...overrides,
   }
 }
 
@@ -171,6 +178,125 @@ describe('music lyrics UI model', () => {
     expect(readLyricOffset('netease:42')).toBe(MUSIC_LYRIC_OFFSET_LIMIT_MS)
     localStorage.setItem(key, 'not-a-number')
     expect(readLyricOffset('netease:42')).toBe(0)
+  })
+})
+
+describe('local online lyric matching', () => {
+  let rendered: ReturnType<typeof renderElement> | null = null
+
+  beforeEach(async () => {
+    localStorage.clear()
+    await initI18n()
+    useMusicSettings.setState((state) => ({
+      local: {
+        ...state.local,
+        hotComments: false,
+        lyrics: { ...state.local.lyrics, showTranslation: true },
+      },
+    }))
+  })
+
+  afterEach(() => {
+    rendered?.unmount()
+    rendered = null
+    vi.restoreAllMocks()
+  })
+
+  function buttonByText(label: string): HTMLButtonElement | undefined {
+    return [...rendered!.container.querySelectorAll<HTMLButtonElement>('button')]
+      .find((button) => button.textContent?.trim() === label)
+  }
+
+  it('shows loading, then merges and renders the matched lyric without another read', async () => {
+    const local = trackFixture('song', {
+      id: 'local-1',
+      provider: 'upload',
+      providerId: 'upload-file-1',
+      source: 'upload',
+    })
+    const lyricsSpy = vi.spyOn(musicApi, 'lyrics').mockRejectedValue(
+      new ApiError(404, 'music_lyrics_unavailable', 'No lyrics'),
+    )
+    let resolveMatch!: (answer: MusicLyricResponse) => void
+    const pending = new Promise<MusicLyricResponse>((resolve) => { resolveMatch = resolve })
+    const matchSpy = vi.spyOn(musicApi, 'matchLyrics').mockReturnValue(pending)
+
+    await act(async () => {
+      rendered = renderElement(createElement(LyricPanel, { track: local }))
+      await Promise.resolve()
+    })
+    const match = buttonByText(musicText('music.lyrics.match'))
+    expect(match).toBeTruthy()
+    act(() => match!.click())
+    expect(matchSpy).toHaveBeenCalledWith('local-1')
+    expect(buttonByText(musicText('music.lyrics.match_loading'))?.disabled).toBe(true)
+    expect(buttonByText(musicText('music.lyrics.match_loading'))?.getAttribute('aria-busy')).toBe('true')
+
+    await act(async () => {
+      resolveMatch({
+        lrc: '[00:01.00]Hello',
+        tlyric: '[00:01.00]Ni hao',
+        yrc: '',
+        source: 'netease',
+        fetchedAt: 1,
+      })
+      await pending
+    })
+    expect(rendered!.container.textContent).toContain('Hello')
+    expect(rendered!.container.textContent).toContain('Ni hao')
+    expect(buttonByText(musicText('music.lyrics.match'))).toBeUndefined()
+    expect(lyricsSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps an explicit failure and retries the same local track', async () => {
+    const local = trackFixture('song', {
+      id: 'webdav-1',
+      provider: 'webdav',
+      providerId: 'target:song.mp3',
+      source: 'webdav',
+    })
+    vi.spyOn(musicApi, 'lyrics').mockRejectedValue(new ApiError(404, 'music_lyrics_unavailable', 'No lyrics'))
+    const matchSpy = vi.spyOn(musicApi, 'matchLyrics')
+      .mockRejectedValueOnce(new ApiError(404, 'music_lyric_match_not_found', 'No exact match'))
+      .mockResolvedValueOnce({
+        lrc: '[00:02.00]Matched line',
+        tlyric: '',
+        yrc: '',
+        source: 'netease',
+        fetchedAt: 2,
+      })
+
+    await act(async () => {
+      rendered = renderElement(createElement(LyricPanel, { track: local }))
+      await Promise.resolve()
+    })
+    await act(async () => { buttonByText(musicText('music.lyrics.match'))!.click() })
+    expect(rendered!.container.querySelector('[role="alert"]')?.textContent)
+      .toBe(musicText('music.lyrics.match_failed'))
+
+    await act(async () => { buttonByText(musicText('music.lyrics.match_retry'))!.click() })
+    expect(matchSpy).toHaveBeenCalledTimes(2)
+    expect(matchSpy).toHaveBeenNthCalledWith(2, 'webdav-1')
+    expect(rendered!.container.textContent).toContain('Matched line')
+    expect(rendered!.container.querySelector('[role="alert"]')).toBeNull()
+  })
+
+  it('offers matching only for local songs without lyrics', async () => {
+    vi.spyOn(musicApi, 'lyrics').mockRejectedValue(new ApiError(404, 'music_lyrics_unavailable', 'No lyrics'))
+    const samples = [
+      trackFixture('song'),
+      trackFixture('mv', { id: 'mv-1', provider: 'upload', providerId: 'mv-file' }),
+      trackFixture('podcast', { id: 'podcast-1', provider: 'upload', providerId: 'episode' }),
+    ]
+    for (const sample of samples) {
+      await act(async () => {
+        rendered = renderElement(createElement(LyricPanel, { track: sample }))
+        await Promise.resolve()
+      })
+      expect(buttonByText(musicText('music.lyrics.match'))).toBeUndefined()
+      rendered?.unmount()
+      rendered = null
+    }
   })
 })
 

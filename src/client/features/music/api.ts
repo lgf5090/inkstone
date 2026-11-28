@@ -391,6 +391,7 @@ export const musicApi = {
     request<{ ok: true }>(`/api/music/uploads/${encodeURIComponent(uploadId)}`, { method: 'DELETE' }),
 
   lyrics: (trackId: string) => request<MusicLyricResponse>(`/api/music/library/lyrics/${encodeURIComponent(trackId)}`),
+  matchLyrics: (trackId: string) => request<MusicLyricResponse>(`/api/music/library/lyrics/${encodeURIComponent(trackId)}/match`, { method: 'POST' }),
   settings: (options: RequestOptions = {}) => request<{ settings: MusicSettings }>('/api/music/settings', options),
   saveSettings: (settings: MusicSettings) =>
     request<{ settings: MusicSettings }>('/api/music/settings', { method: 'PUT', body: { settings } }),

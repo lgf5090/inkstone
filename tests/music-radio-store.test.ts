@@ -6,11 +6,13 @@ const apiMock = vi.hoisted(() => ({
   fm: vi.fn(),
   heart: vi.fn(),
   fmTrash: vi.fn(),
+  mediaProbe: vi.fn(async () => new Response(null, { status: 200 })),
 }))
 vi.mock('../src/client/features/music/api', () => ({ musicApi: apiMock }))
 
 const engineMock = vi.hoisted(() => ({
   play: vi.fn(async () => undefined),
+  preload: vi.fn(),
   pause: vi.fn(),
   stop: vi.fn(),
   seek: vi.fn(),

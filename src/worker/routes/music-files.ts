@@ -64,22 +64,37 @@ musicFileRoutes.get('/stream/:trackId', async (c) => {
   const playback = await new MusicStore(c.env.DB, userId).getPlaybackTrack(id)
   if (!playback) throw ApiError.notFound('Track not found')
   const { track, settings, cookieCiphertext, sourceOverride } = playback
-  if (track.provider === 'webdav') return serveWebdavTrack(c, track)
-  if (track.provider === 'alist') return serveAlistTrack(c, track)
-  const provider = track.r2Key ? undefined : await musicProviderFor(c.env, userId, {
-    spendBudget: false,
-    cookieCiphertext,
-  })
-  const effectiveSettings = settings && (sourceOverride === 'official' || sourceOverride === 'custom')
-    ? {
-        ...settings,
-        sourcePriority: [sourceOverride, ...settings.sourcePriority.filter((entry) => entry !== sourceOverride)] as Array<'official' | 'custom'>,
-      }
-    : settings
-  const resolver = effectiveSettings ? createMusicSourceResolver(track, effectiveSettings) : undefined
-  const cacheKey = track.r2Key ? undefined : `${userId}:${track.id}:${settings?.quality ?? ''}:${resolver?.cacheKey ?? ''}`
-  return serveMusicStream(c.env, track, c.req.raw, provider, settings?.quality, resolver, cacheKey)
+  let response: Response
+  if (track.provider === 'webdav') response = await serveWebdavTrack(c, track)
+  else if (track.provider === 'alist') response = await serveAlistTrack(c, track)
+  else {
+    const provider = track.r2Key ? undefined : await musicProviderFor(c.env, userId, {
+      spendBudget: false,
+      cookieCiphertext,
+    })
+    const effectiveSettings = settings && (sourceOverride === 'official' || sourceOverride === 'custom')
+      ? {
+          ...settings,
+          sourcePriority: [sourceOverride, ...settings.sourcePriority.filter((entry) => entry !== sourceOverride)] as Array<'official' | 'custom'>,
+        }
+      : settings
+    const resolver = effectiveSettings ? createMusicSourceResolver(track, effectiveSettings) : undefined
+    const cacheKey = track.r2Key ? undefined : `${userId}:${track.id}:${settings?.quality ?? ''}:${resolver?.cacheKey ?? ''}`
+    response = await serveMusicStream(c.env, track, c.req.raw, provider, settings?.quality, resolver, cacheKey)
+  }
+  return c.req.query('download') === '1' ? await musicDownloadResponse(response, track) : response
 })
+
+async function musicDownloadResponse(response: Response, track: MusicTrack): Promise<Response> {
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel().catch(() => undefined)
+    throw new ApiError(409, 'music_source_unavailable', 'This source cannot be downloaded through the app because it redirects to an external host.')
+  }
+  const headers = new Headers(response.headers)
+  headers.set('Content-Disposition', contentDisposition('application/octet-stream', exportFilename(track)))
+  headers.set('Cache-Control', 'private, no-store')
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+}
 
 /**
  * A WebDAV reference played through this worker.

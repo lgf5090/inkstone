@@ -122,6 +122,7 @@ function absoluteUrl(url: string): string {
 
 export class MusicAudioEngine {
   private audio: HTMLAudioElement | null = null
+  private preloaded: { audio: HTMLAudioElement; url: string } | null = null
   private listeners = new Map<MusicEngineEventName, Set<Listener<unknown>>>()
   private loadGeneration = 0
   private loading = false
@@ -183,33 +184,69 @@ export class MusicAudioEngine {
     musicEqualizer.setNormalizationGain(gain)
   }
 
+  preload(request: MusicEngineLoadRequest): void {
+    if (typeof Audio === 'undefined') return
+    const url = absoluteUrl(request.url)
+    if (this.preloaded?.url === url) return
+    this.clearPreloaded()
+    const audio = new Audio()
+    audio.preload = 'auto'
+    audio.volume = clampVolume(request.volume)
+    audio.muted = request.muted
+    audio.playbackRate = clampRate(request.rate)
+    try {
+      audio.src = url
+      audio.load()
+      this.preloaded = { audio, url }
+    } catch (error) {
+      console.warn('[inkstone] Music next-track preload failed:', error)
+    }
+  }
+
   async play(request: MusicEngineLoadRequest): Promise<void> {
-    const audio = this.element()
     const generation = ++this.loadGeneration
     this.cancelFade()
     this.volume = clampVolume(request.volume)
     this.muted = request.muted
     this.rate = clampRate(request.rate)
+    const source = absoluteUrl(request.url)
+    const preloaded = this.preloaded?.url === source ? this.preloaded : null
+    if (preloaded) {
+      this.preloaded = null
+      const previous = this.audio
+      this.audio = preloaded.audio
+      this.bindAudio(preloaded.audio)
+      if (previous && previous !== preloaded.audio) this.releaseAudio(previous)
+    }
+    const audio = this.audio ?? this.element()
     audio.muted = this.muted
     audio.playbackRate = this.rate
 
-    // Capture is a one-way door: if the response later redirects to another origin, Web Audio would
-    // render silence. Only attach the graph when the reader actually asked for EQ or leveling.
     if (request.equalizer && request.graphAllowed !== false) {
       musicEqualizer.connect(audio, request.url)
       musicEqualizer.setNormalizationGain(request.normalizationGain ?? 1)
     }
 
-    const source = absoluteUrl(request.url)
-    const sameSource = audio.src === source && !audio.error && audio.readyState > 0
-    if (sameSource) {
-      if (request.startAtMs !== undefined) this.seek(request.startAtMs)
-      await this.start(audio, request.autoplay, generation)
-      return
+    if (preloaded) {
+      this.loading = true
+      try {
+        await this.loadOnce(audio, source, generation, false)
+      } catch (error) {
+        if (generation !== this.loadGeneration) throw this.replacedError()
+        await this.loadSource(audio, source, generation)
+      } finally {
+        if (generation === this.loadGeneration) this.loading = false
+      }
+    } else {
+      const sameSource = audio.src === source && !audio.error && audio.readyState > 0
+      if (sameSource) {
+        if (request.startAtMs !== undefined) this.seek(request.startAtMs)
+        await this.start(audio, request.autoplay, generation)
+        return
+      }
+      audio.volume = this.volume
+      await this.loadSource(audio, source, generation)
     }
-
-    audio.volume = this.volume
-    await this.loadSource(audio, source, generation)
     if (generation !== this.loadGeneration) throw this.replacedError()
     if (request.startAtMs !== undefined) this.seek(request.startAtMs)
     await this.start(audio, request.autoplay, generation)
@@ -228,17 +265,16 @@ export class MusicAudioEngine {
     })
   }
 
-  /** Stop and release the stream. The element stays for the next track. */
-  stop(): void {
+  /** Stop the current stream; a matching preloaded next track can survive the transition. */
+  stop(preservePreload = false): void {
     this.loadGeneration++
     this.cancelPending(this.replacedError())
     this.loading = false
     this.cancelFade()
     const audio = this.audio
-    if (!audio) return
-    audio.pause()
-    audio.removeAttribute('src')
-    audio.load()
+    this.audio = null
+    if (audio) this.releaseAudio(audio)
+    if (!preservePreload) this.clearPreloaded()
   }
 
   seek(positionMs: number): void {
@@ -278,28 +314,55 @@ export class MusicAudioEngine {
     audio.volume = this.volume
     audio.muted = this.muted
     audio.playbackRate = this.rate
+    this.bindAudio(audio)
+    this.audio = audio
+    return audio
+  }
+
+  private bindAudio(audio: HTMLAudioElement): void {
+    const active = (): boolean => this.audio === audio
     audio.addEventListener('play', () => {
-      if (audio.paused) return
+      if (!active() || audio.paused) return
       this.emit('play', undefined)
     })
     audio.addEventListener('pause', () => {
-      if (!audio.paused || audio.ended) return
+      if (!active() || !audio.paused || audio.ended) return
       this.emit('pause', undefined)
     })
-    audio.addEventListener('ended', () => this.emit('ended', undefined))
-    audio.addEventListener('timeupdate', () => this.emit('timeupdate', this.time()))
-    audio.addEventListener('durationchange', () => this.emit('durationchange', this.time()))
-    audio.addEventListener('seeked', () => this.emit('seeked', this.time()))
-    audio.addEventListener('waiting', () => this.emit('waiting', undefined))
-    audio.addEventListener('playing', () => this.emit('playing', undefined))
+    audio.addEventListener('ended', () => {
+      if (active()) this.emit('ended', undefined)
+    })
+    audio.addEventListener('timeupdate', () => {
+      if (active()) this.emit('timeupdate', this.time())
+    })
+    audio.addEventListener('durationchange', () => {
+      if (active()) this.emit('durationchange', this.time())
+    })
+    audio.addEventListener('seeked', () => {
+      if (active()) this.emit('seeked', this.time())
+    })
+    audio.addEventListener('waiting', () => {
+      if (active()) this.emit('waiting', undefined)
+    })
+    audio.addEventListener('playing', () => {
+      if (active()) this.emit('playing', undefined)
+    })
     audio.addEventListener('error', () => {
-      // A load failure is answered by the promise `loadSource` returns; emitting it here as well
-      // would make the player count one failure twice.
-      if (this.loading) return
+      if (!active() || this.loading) return
       this.emit('error', failureFrom(audio.error))
     })
-    this.audio = audio
-    return audio
+  }
+
+  private releaseAudio(audio: HTMLAudioElement): void {
+    audio.pause()
+    audio.removeAttribute('src')
+    audio.load()
+  }
+
+  private clearPreloaded(): void {
+    const preloaded = this.preloaded
+    this.preloaded = null
+    if (preloaded) this.releaseAudio(preloaded.audio)
   }
 
   private time(): MusicEngineTime {
@@ -375,8 +438,13 @@ export class MusicAudioEngine {
     }
   }
 
-  private loadOnce(audio: HTMLAudioElement, source: string, generation: number): Promise<void> {
+  private loadOnce(audio: HTMLAudioElement, source: string, generation: number, assignSource = true): Promise<void> {
     this.cancelPending(this.replacedError())
+    if (!assignSource && audio.error) {
+      const failure = failureFrom(audio.error)
+      return Promise.reject(new MusicPlaybackError(failure.message, failure.code))
+    }
+    if (!assignSource && audio.readyState >= 2) return Promise.resolve()
     return new Promise<void>((resolve, reject) => {
       let settled = false
       let timer = 0
@@ -417,11 +485,13 @@ export class MusicAudioEngine {
       audio.addEventListener('loadedmetadata', onReady)
       audio.addEventListener('canplay', onReady)
       audio.addEventListener('error', onError)
-      try {
-        audio.src = source
-        audio.load()
-      } catch (error) {
-        finish(error instanceof Error ? error : new MusicPlaybackError('The audio source could not be assigned'))
+      if (assignSource) {
+        try {
+          audio.src = source
+          audio.load()
+        } catch (error) {
+          finish(error instanceof Error ? error : new MusicPlaybackError('The audio source could not be assigned'))
+        }
       }
     })
   }
