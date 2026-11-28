@@ -1,6 +1,10 @@
 import {
+  IMGBED_AI_TAG_MAX_LENGTH,
   IMGBED_CHANNEL_TYPES,
+  IMGBED_CHUNK_THRESHOLD_MB,
+  IMGBED_MAX_FILE_SIZE_MB,
   IMGBED_NAME_TYPES,
+  IMGBED_PART_SIZE_MB,
   type ImgbedChannelType,
   type ImgbedNameType,
 } from './model'
@@ -113,9 +117,9 @@ export const IMGBED_SETTINGS_DEFAULTS: ImgbedSettingsMap = {
     urlPrefix: '',
   },
   upload: {
-    maxFileSizeMB: 5000,
-    chunkThresholdMB: 20,
-    partSizeMB: 16,
+    maxFileSizeMB: IMGBED_MAX_FILE_SIZE_MB,
+    chunkThresholdMB: IMGBED_CHUNK_THRESHOLD_MB,
+    partSizeMB: IMGBED_PART_SIZE_MB,
     loadBalance: Object.fromEntries(IMGBED_CHANNEL_TYPES.map((type) => [type, false])) as Record<ImgbedChannelType, boolean>,
   },
   security: {
@@ -258,7 +262,7 @@ export function parseUploadSettings(input: unknown, previous?: ImgbedUploadSetti
     IMGBED_CHANNEL_TYPES.map((type) => [type, bool(balance[type], prev.loadBalance[type])]),
   ) as Record<ImgbedChannelType, boolean>
   return {
-    maxFileSizeMB: int(value.maxFileSizeMB, 1, 5120, prev.maxFileSizeMB),
+    maxFileSizeMB: int(value.maxFileSizeMB, 1, IMGBED_MAX_FILE_SIZE_MB, prev.maxFileSizeMB),
     chunkThresholdMB: int(value.chunkThresholdMB, 5, 1024, prev.chunkThresholdMB),
     partSizeMB: int(value.partSizeMB, 5, 64, prev.partSizeMB),
     loadBalance,
@@ -338,7 +342,7 @@ export function parseAiSettings(input: unknown, previous?: ImgbedAiSettings): Im
   const execution = record(value.execution)
   const preferred = Array.isArray(value.preferredTags)
     ? value.preferredTags.slice(0, 100)
-      .map((tag) => text(tag, 24).toLowerCase())
+      .map((tag) => text(tag, IMGBED_AI_TAG_MAX_LENGTH).toLowerCase())
       .filter(Boolean)
     : prev.preferredTags
   const deadline = int(execution.requestDeadlineMs, 5000, 25_000, prev.execution.requestDeadlineMs)
@@ -371,9 +375,4 @@ export function parseSettingsGroup<K extends keyof ImgbedSettingsMap>(
     case 'ai': return parseAiSettings(input, previous as ImgbedAiSettings | undefined) as ImgbedSettingsMap[K]
     default: throw new ImgbedSettingsError('Unknown settings group')
   }
-}
-
-export function maskSecret(value: string): string {
-  if (!value) return ''
-  return value.length > 6 ? `${value.slice(0, 2)}******${value.slice(-4)}` : '******'
 }

@@ -5336,6 +5336,11 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
       `CREATE INDEX IF NOT EXISTS idx_imgbed_files_category ON imgbed_files(category, created_at DESC)`,
     ],
   },
+  {
+    version: 484,
+    skipIfColumnMissing: { table: 'imgbed_upload_sessions', column: 'parts' },
+    statements: [`ALTER TABLE imgbed_upload_sessions DROP COLUMN parts`],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

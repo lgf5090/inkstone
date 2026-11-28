@@ -7,6 +7,7 @@ import type {
 import type { ImgbedPageSettings, ImgbedUploadSettings } from '@shared/imgbed/settings'
 import { CLIENT_HEADER } from '@shared/constants'
 import { IMGBED_SINGLE_UPLOAD_MAX_MB } from '@shared/imgbed/model'
+import type { MessageKey } from '@shared/locales/en-US'
 import { ApiError, request } from '../../lib/api'
 import { t } from '../../lib/i18n'
 
@@ -79,7 +80,7 @@ export function imgbedQuery(params: Record<string, string | number | boolean | s
   return text ? `?${text}` : ''
 }
 
-const IMGBED_ERROR_KEYS: Record<string, string> = {
+const IMGBED_ERROR_KEYS: Record<string, MessageKey> = {
   file_too_large: 'imgbed.error.file_too_large',
   remote_too_large: 'imgbed.error.remote_too_large',
   invalid_file_type: 'imgbed.error.invalid_file_type',
@@ -96,7 +97,7 @@ export function imgbedApi<T>(path: string, options: Parameters<typeof request>[1
     if (!(error instanceof ApiError)) throw error
     const key = IMGBED_ERROR_KEYS[error.code]
     if (!key) throw error
-    throw new ApiError(error.status, error.code, t(key as never), error.details, error.serverMessage, error.retryAfterMs)
+    throw new ApiError(error.status, error.code, t(key), error.details, error.serverMessage, error.retryAfterMs)
   })
 }
 
@@ -198,7 +199,9 @@ async function imgbedChunkedUpload(
     return [result]
   } catch (error) {
     if (complete) throw error
-    await imgbedApi(`/api/imgbed/uploads/${init.uploadId}`, { method: 'DELETE' }).catch(() => {})
+    await imgbedApi(`/api/imgbed/uploads/${init.uploadId}`, { method: 'DELETE' }).catch((error) => {
+      console.warn('[inkstone] Image bed upload cleanup failed', error)
+    })
     throw error
   }
 }

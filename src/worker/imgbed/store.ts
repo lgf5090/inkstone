@@ -41,7 +41,7 @@ export interface FileRow {
 export function rowToFile(row: FileRow, tags: string[] = []): ImgbedFile {
   let parts: ImgbedPart[] | null = null
   if (row.parts) {
-    try { parts = JSON.parse(row.parts) as ImgbedPart[] } catch { parts = null }
+    try { parts = JSON.parse(row.parts) as ImgbedPart[] } catch { throw new Error('invalid_imgbed_parts') }
   }
   return {
     id: row.id,
@@ -96,7 +96,7 @@ export async function getSettingsGroup<K extends keyof ImgbedSettingsMap>(
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return structuredClone(defaults)
     return mergeSettingValue(structuredClone(defaults), parsed as Record<string, unknown>) as ImgbedSettingsMap[K]
   } catch {
-    return structuredClone(defaults)
+    throw new Error('invalid_imgbed_settings_json')
   }
 }
 
@@ -115,7 +115,7 @@ export async function getSecretRow<T>(db: D1Database, key: string): Promise<T | 
   const row = await db.prepare('SELECT value FROM imgbed_settings WHERE key = ?1')
     .bind(key).first<{ value: string }>()
   if (!row?.value) return null
-  try { return JSON.parse(row.value) as T } catch { return null }
+  try { return JSON.parse(row.value) as T } catch { throw new Error('invalid_imgbed_secret_json') }
 }
 
 export async function saveSecretRow(db: D1Database, key: string, value: unknown): Promise<void> {

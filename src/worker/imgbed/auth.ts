@@ -1,4 +1,4 @@
-import type { Context, MiddlewareHandler } from 'hono'
+import type { Context } from 'hono'
 import type { AppBindings } from '../env'
 import type { ImgbedTokenScope } from '@shared/imgbed/model'
 import { ApiError } from '../lib/errors'
@@ -57,13 +57,6 @@ export async function requireImgbedActor(
     throw ApiError.forbidden(`This token does not carry the ${scope} scope`)
   }
   return actor
-}
-
-export function requireImgbed(scope: ImgbedTokenScope): MiddlewareHandler<AppBindings> {
-  return async (c, next) => {
-    await requireImgbedActor(c, scope)
-    await next()
-  }
 }
 
 export async function optionalAdminActor(c: ImgbedContext): Promise<ImgbedActor | null> {

@@ -58,9 +58,9 @@ describe('imgbed settings and upload sessions', () => {
     const created = await createToken(db, { name: 'upload', scopes: ['upload'], expiresAt: null, autoDelete: false, createdBy: 'owner' })
     await db.prepare(`INSERT INTO imgbed_upload_sessions
       (id, actor_key, file_name, file_type, folder, name_type, channel, channel_name, channel_id, declared_size,
-       total_parts, part_size, remote_upload_id, object_key, parts, status, file_id, created_at, expires_at)
+       total_parts, part_size, remote_upload_id, object_key, status, file_id, created_at, expires_at)
       VALUES ('session', ?1, 'a.txt', 'text/plain', '', 'default', 'cfr2', 'R2_env', 'env_cfr2_00000000000000000000', 1,
-       1, 16777216, '', '', '[]', 'completing', 'a.txt', 1, ?2)`)
+       1, 16777216, '', '', 'completing', 'a.txt', 1, ?2)`)
       .bind(`token:${created.record.id}`, Date.now() + 60_000).run()
     const response = await app.request('/api/imgbed/uploads/session/complete', {
       method: 'POST', headers: { authorization: `Bearer ${created.token}` },

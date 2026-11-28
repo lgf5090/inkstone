@@ -59,7 +59,7 @@ export function CustomersPage(): ReactElement {
         <div className="overflow-x-auto rounded-[var(--r-md)] border border-[var(--border-subtle)]">
           <table className="w-full min-w-[520px] text-left text-[length:var(--text-11-5)]">
             <thead className="bg-[var(--bg-sunken)] text-[var(--text-quaternary)]">
-              <tr><th className="p-2">{t('imgbed.customers.ip')}</th><th className="p-2">{t('imgbed.customers.address')}</th><th className="p-2">{t('imgbed.customers.count')}</th><th className="p-2">{t('imgbed.customers.last' as never)}</th><th className="p-2">{t('imgbed.customers.blocked')}</th><th className="p-2" /></tr>
+              <tr><th className="p-2">{t('imgbed.customers.ip')}</th><th className="p-2">{t('imgbed.customers.address')}</th><th className="p-2">{t('imgbed.customers.count')}</th><th className="p-2">{t('imgbed.customers.last')}</th><th className="p-2">{t('imgbed.customers.blocked')}</th><th className="p-2" /></tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
               {rows.map((row) => (

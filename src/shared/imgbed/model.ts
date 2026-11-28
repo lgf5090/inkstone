@@ -81,7 +81,6 @@ export const IMGBED_PART_SIZE_MB = 16
 export const IMGBED_TAG_MAX_LENGTH = 512
 export const IMGBED_AI_TAG_MAX_LENGTH = 24
 export const IMGBED_PATH_MAX_LENGTH = 512
-export const IMGBED_LIST_MAX = 10000
 
 const IMAGE_EXTENSIONS = new Set([
   'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'bmp', 'ico', 'tif', 'tiff', 'heic',
@@ -188,7 +187,7 @@ const UNSAFE_PATH_CHARS = /[\\:*?"'<>| ()\[\]{}#%^`~;@&=+$,]/g
 export function sanitizeFolderPath(input: string): string {
   let folder = String(input ?? '')
   if (/%[0-9a-fA-F]{2}/.test(folder)) {
-    try { folder = decodeURIComponent(folder) } catch {  }
+    try { folder = decodeURIComponent(folder) } catch { folder = String(input ?? '') }
   }
   return folder
     .replace(/\.\./g, '_')
@@ -207,23 +206,6 @@ export function sanitizeFolderPath(input: string): string {
 export function sanitizeFileName(input: string): string {
   const name = String(input ?? '').split('/').pop() ?? ''
   return name.replace(UNSAFE_PATH_CHARS, '_').replace(/[\u0000-\u001f]/g, '_').trim()
-}
-
-export interface FolderValidation {
-  valid: boolean
-  error?: string
-}
-
-export function validateFolderPath(input: string): FolderValidation {
-  const path = String(input ?? '').trim()
-  if (!path || path === '/') return { valid: true }
-  if (!path.startsWith('/')) return { valid: false, error: 'path_must_start_with_slash' }
-  if (path.includes('..')) return { valid: false, error: 'path_traversal' }
-  if (/\/\.(\/|$)/.test(path)) return { valid: false, error: 'single_dot_segment' }
-  if (path.includes('//')) return { valid: false, error: 'consecutive_slash' }
-  if (UNSAFE_PATH_CHARS.test(path)) return { valid: false, error: 'invalid_characters' }
-  if (path.length > IMGBED_PATH_MAX_LENGTH) return { valid: false, error: 'path_too_long' }
-  return { valid: true }
 }
 
 export function directoryOf(fileId: string): string {

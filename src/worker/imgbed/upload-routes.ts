@@ -73,7 +73,6 @@ interface SessionRow {
   part_size: number
   remote_upload_id: string
   object_key: string
-  parts: string
   status: string
   file_id: string | null
   expires_at: number
@@ -138,8 +137,8 @@ imgbedUploadRoutes.post('/uploads/init', async (c) => {
     await c.env.DB.prepare(
       `INSERT INTO imgbed_upload_sessions
          (id, actor_key, file_name, file_type, folder, name_type, channel, channel_name, channel_id, declared_size,
-          total_parts, part_size, remote_upload_id, object_key, parts, status, file_id, created_at, expires_at)
-       VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,'[]','uploading',?15,?16,?17)`,
+          total_parts, part_size, remote_upload_id, object_key, status, file_id, created_at, expires_at)
+       VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,'uploading',?15,?16,?17)`,
     ).bind(id, actor.actorKey, fileName, fileType, folder, nameType, channel.type, channel.name, channel.id, size,
       totalParts, partSize, multipart?.uploadId ?? '', multipart?.objectKey ?? '', fileId, Date.now(), expiresAt).run()
     return c.json({ mode: channel.type === 'telegram' || channel.type === 'discord' ? 'chunked' : 'multipart', uploadId: id, partSize, totalParts, channel: channel.type, channelName: channel.name })
@@ -202,16 +201,7 @@ imgbedUploadRoutes.post('/uploads/:id/complete', async (c) => {
       .bind(row.id).run()
     if ((claim.meta.changes ?? 0) === 0) throw ApiError.conflict('Upload session is already being completed')
     claimedSessionId = row.id
-    let parts = await listUploadParts(c.env.DB, row.id)
-    if (!parts.length && row.parts) {
-      parts = (JSON.parse(row.parts) as Record<string, unknown>[]).map((part) => ({
-        index: Number(part.index), partNumber: part.partNumber === undefined ? null : Number(part.partNumber),
-        etag: part.etag === undefined ? null : String(part.etag),
-        fileId: part.fileId === undefined ? null : String(part.fileId),
-        messageId: part.messageId === undefined ? null : String(part.messageId),
-        size: Number(part.size ?? 0),
-      }))
-    }
+    const parts = await listUploadParts(c.env.DB, row.id)
     if (parts.length !== row.total_parts) throw ApiError.badRequest(`Expected ${row.total_parts} parts, received ${parts.length}`)
     const channel = await resolveSessionChannel(c.env, c.env.DB, { channel: row.channel, channelName: row.channel_name, channelId: row.channel_id })
     if (!channel) throw new StorageError('The upload channel is no longer configured', 503)

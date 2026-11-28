@@ -56,7 +56,7 @@ function parseObject(value: string | null): Record<string, unknown> {
     const parsed = JSON.parse(value) as unknown
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}
   } catch {
-    return {}
+    throw new Error('invalid_imgbed_channel_config')
   }
 }
 
@@ -150,12 +150,12 @@ function safeHeaders(value: string | undefined): Record<string, string> {
   if (!value) return {}
   try {
     const parsed = JSON.parse(value) as unknown
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid_imgbed_channel_headers')
     return Object.fromEntries(Object.entries(parsed)
       .filter(([key, field]) => /^[A-Za-z][A-Za-z0-9-]{0,31}$/.test(key) && typeof field === 'string')
       .slice(0, 16)) as Record<string, string>
   } catch {
-    return {}
+    throw new Error('invalid_imgbed_channel_headers')
   }
 }
 
@@ -252,18 +252,6 @@ export async function channelInUse(db: D1Database, id: string): Promise<boolean>
 
 export async function getChannelRow(db: D1Database, id: string): Promise<ChannelRow | null> {
   return await db.prepare('SELECT * FROM imgbed_channels WHERE id = ?1').bind(id).first<ChannelRow>()
-}
-
-export async function resolveChannelByName(
-  env: Env,
-  db: D1Database,
-  type: ImgbedChannelType,
-  name?: string | null,
-): Promise<ResolvedChannel | null> {
-  const channels = (await listResolvedChannels(env, db)).filter((channel) => channel.type === type)
-  if (!channels.length) return null
-  if (name) return channels.find((channel) => channel.name === name) ?? null
-  return channels[0] ?? null
 }
 
 export async function saveChannel(

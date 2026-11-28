@@ -1,7 +1,6 @@
 import {
   IMGBED_CHANNEL_TYPES,
   buildFileId,
-  categoryFor,
   fileTypeCategory,
   mimeFromExtension,
   resolveFileType,
@@ -204,7 +203,7 @@ export async function uploadSingle(
   const externalUrl = form.get('url')
   let externalName = 'external'
   if (external && typeof externalUrl === 'string') {
-    try { externalName = new URL(externalUrl).pathname.split('/').pop() || 'external' } catch {  }
+    try { externalName = new URL(externalUrl).pathname.split('/').pop() || 'external' } catch { externalName = 'external' }
   }
   const fileName = sanitizeFileName(external ? externalName : file instanceof File ? file.name : '')
   if (!fileName) throw new StorageError('fileType or fileName is wrong', 400)
@@ -339,8 +338,4 @@ function canonicalChannel(channel: ResolvedChannel): string {
     case 'webdav': return 'WebDAV'
     default: return channel.type
   }
-}
-
-export function categoryOf(fileType: string, fileName: string): string {
-  return categoryFor(fileType, fileName)
 }

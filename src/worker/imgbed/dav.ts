@@ -14,6 +14,7 @@ import { imgbedResponseHeaders } from './file-headers'
 import { requestClientIp } from '../lib/request'
 import { ThrottleError, assertNotLocked, clearLoginFailures, recordLoginFailure } from '../lib/throttle'
 import { assertUploadAllowed, IMGBED_SINGLE_UPLOAD_MAX_BYTES, readUploadBody } from './upload-guard'
+import { imgbedMetric } from './metrics'
 
 export const imgbedDavRoutes = new Hono<AppBindings>()
 const DAV_LIST_LIMIT = 2000
@@ -137,7 +138,9 @@ imgbedDavRoutes.put('*', async (c) => {
   }, { replaceId: path, skipUploadGuard: true })
   if (existing) {
     const previousChannel = await channelFor(c.env, c.env.DB, existing)
-    if (previousChannel) await deleteWholeFile(c.env, previousChannel, existing).catch(() => {})
+    if (previousChannel) await deleteWholeFile(c.env, previousChannel, existing).catch((error) => {
+      imgbedMetric('warn', 'maintenance.failure', { stage: 'webdav-overwrite-cleanup', error: (error as Error).message })
+    })
   }
   return new Response(null, { status: 201 })
 })

@@ -192,7 +192,7 @@ export function PublicApp(): ReactElement {
       const body = await response.json().catch(() => null) as PublicList & { error?: string }
       if (!response.ok) {
         const known = body?.error === 'Directory not allowed'
-          ? t('imgbed.public.directory_denied' as never)
+          ? t('imgbed.public.directory_denied')
           : body?.error
         throw new Error(known ?? t('imgbed.common.error'))
       }
@@ -241,9 +241,9 @@ export function PublicApp(): ReactElement {
         <h1 className="text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">{t('imgbed.public.title')}</h1>
         <div className="flex min-w-[200px] flex-1 items-center gap-1">
           <Input leading={<Search size={13} />} value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('imgbed.public.search')} />
-          <Select value={sort} onChange={(event) => setSort(event.target.value)} className="w-[96px]" aria-label={t('imgbed.sort.time' as never)}>
-            <option value="time">{t('imgbed.sort.time' as never)}</option>
-            <option value="size">{t('imgbed.sort.size' as never)}</option>
+          <Select value={sort} onChange={(event) => setSort(event.target.value)} className="w-[96px]" aria-label={t('imgbed.sort.time')}>
+            <option value="time">{t('imgbed.sort.time')}</option>
+            <option value="size">{t('imgbed.sort.size')}</option>
           </Select>
           <Select value={type} onChange={(event) => setType(event.target.value)} className="w-[104px]" aria-label={t('imgbed.public.all')}>
             <option value="">{t('imgbed.public.all')}</option>
@@ -291,7 +291,7 @@ export function PublicApp(): ReactElement {
             </div>
           </div>
           {!data?.files.length && !data?.directories.length && <Empty art="search" title={t('imgbed.public.empty')} />}
-          {data && data.files.length > 0 && start < data.totalCount && <div className="flex flex-wrap items-center justify-center gap-2 p-3"><span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('imgbed.library.loaded_count' as never, { loaded: data.files.length, total: data.totalCount })}</span><Button loading={loading} onClick={() => void load(false)}>{t('imgbed.library.load_more' as never)}</Button></div>}
+          {data && data.files.length > 0 && start < data.totalCount && <div className="flex flex-wrap items-center justify-center gap-2 p-3"><span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('imgbed.library.loaded_count', { loaded: data.files.length, total: data.totalCount })}</span><Button loading={loading} onClick={() => void load(false)}>{t('imgbed.library.load_more')}</Button></div>}
         </>
       )}
       <Modal open={Boolean(preview)} onClose={() => setPreview(null)} title={preview?.name.split('/').pop() ?? ''} width={900} footer={preview ? <div className="flex justify-end gap-2"><Button icon={<Copy size={13} />} onClick={() => void copyText(`${location.origin}/imgbed/file/${filePath(preview.name)}?v=${preview.metadata.UpdatedAt ?? preview.metadata.TimeStamp ?? 0}`)}>{t('imgbed.upload.copy')}</Button><a href={`/imgbed/file/${filePath(preview.name)}?v=${preview.metadata.UpdatedAt ?? preview.metadata.TimeStamp ?? 0}&download=1`} className="inline-flex items-center gap-1 text-[length:var(--text-12)] text-[var(--accent)]"><Download size={13} />{t('imgbed.library.download')}</a></div> : null}>
