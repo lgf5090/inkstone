@@ -8,6 +8,7 @@ import { Button } from '../../../components/primitives'
 import { Empty, LoadingBlock, Skeleton } from '../../../components/feedback'
 import { useUi } from '../../../store/ui'
 import { fetchChannelVideos, fetchDiscover, fetchPlaylistVideos } from '../api'
+import { messageOf } from '../errors'
 import { useYoutubeStore } from '../store'
 import { filterPopular } from './popular-filter'
 import { VideoRow } from './VideoRow'
@@ -347,10 +348,6 @@ function emptyArt(mode: ListMode): 'search' | 'subscriptions' | 'folder' | 'sele
   if (mode === 'playlist') return 'folder'
   if (mode === 'library') return 'select'
   return 'search'
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 function RowsSkeleton() {

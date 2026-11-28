@@ -8,6 +8,7 @@ import { ApiError } from '../../../lib/api'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { fetchChannel } from '../api'
+import { messageOf } from '../errors'
 import { useYoutubeStore } from '../store'
 
 /**
@@ -222,10 +223,6 @@ function queryError(cause: unknown): string {
     return cause.serverMessage || cause.message
   }
   return messageOf(cause)
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 function proxiedPreviewUrl(value: string): string {

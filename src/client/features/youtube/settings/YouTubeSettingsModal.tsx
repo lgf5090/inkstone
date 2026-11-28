@@ -4,7 +4,6 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { KeyRound, RefreshCw } from 'lucide-react'
-import type { MessageKey } from '@shared/locales/en-US'
 import {
   SORT_KEYS,
   TIME_RANGES,
@@ -19,23 +18,7 @@ import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { useYoutubeStore } from '../store'
 import { fetchYouTubeSettings, updateYouTubeSettings } from '../api'
-import { YOUTUBE_SIDEBAR_WIDTH, YOUTUBE_SPLIT_RATIO } from '../prefs'
-
-const SORT_LABELS: Record<SortKey, MessageKey> = {
-  relevance: 'youtube.sort.relevance',
-  date: 'youtube.sort.date',
-  viewCount: 'youtube.sort.view_count',
-  rating: 'youtube.sort.rating',
-}
-
-const RANGE_LABELS: Record<TimeRange, MessageKey> = {
-  today: 'youtube.range.today',
-  week: 'youtube.range.week',
-  month: 'youtube.range.month',
-  quarter: 'youtube.range.quarter',
-  year: 'youtube.range.year',
-  all: 'youtube.range.all',
-}
+import { RANGE_LABELS, SORT_LABELS, YOUTUBE_SIDEBAR_WIDTH, YOUTUBE_SPLIT_RATIO } from '../prefs'
 
 type OwnerSettingsView = YouTubeSettingsView & {
   api: YouTubeSettingsView['api'] & { error?: string | null }

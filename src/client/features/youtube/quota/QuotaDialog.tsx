@@ -12,6 +12,7 @@ import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
 import { formatNumber } from '../../../lib/time'
 import { fetchQuota } from '../api'
+import { messageOf } from '../errors'
 
 /** The endpoint names the ledger stores, and the catalog key each one is shown under. */
 const ENDPOINT_KEYS: Readonly<Record<string, MessageKey>> = {
@@ -423,8 +424,4 @@ function endpointBar(endpoint: string): string {
 function shortDate(date: string): string {
   const parts = date.split('-')
   return parts.length === 3 ? `${parts[1]}/${parts[2]}` : date
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }

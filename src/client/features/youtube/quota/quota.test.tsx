@@ -64,7 +64,6 @@ beforeEach(() => {
     library: { tags: [], videos: [], channels: [], playlists: [], truncated: false },
     libraryStatus: 'ready',
     libraryError: null,
-    pending: [],
   })
   vi.mocked(fetchQuota).mockReset()
 })

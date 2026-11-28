@@ -7,3 +7,9 @@ export const YOUTUBE_MEDIA_RATE_LIMIT = {
   windowMs: 60 * 1000,
   lockMs: 10 * 1000,
 } as const
+
+export const YOUTUBE_SEARCH_RATE_LIMIT = {
+  maxAttempts: 10,
+  windowMs: 10 * 60 * 1000,
+  lockMs: 2 * 60 * 1000,
+} as const

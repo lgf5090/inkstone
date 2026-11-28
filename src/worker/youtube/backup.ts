@@ -16,6 +16,7 @@ import {
   YOUTUBE_MAX_TAG_NAME_LENGTH,
   YOUTUBE_MAX_THUMBNAIL_LENGTH,
   YOUTUBE_MAX_TITLE_LENGTH,
+  YOUTUBE_TAG_ID_RE,
 } from '@shared/youtube/validate'
 import { ApiError } from '../lib/errors'
 import {
@@ -25,7 +26,6 @@ import {
 } from './limits'
 
 export const YOUTUBE_BACKUP_VERSION = 1 as const
-const TAG_ID_RE = /^[0-9a-hjkmnp-tv-z]{26}$/
 const MAX_TAG_DEPTH = 32
 const DESCRIPTION_MAX = 10_000
 const DATE_MAX = 64
@@ -347,7 +347,7 @@ function validateYouTubeBackup(value: unknown): YouTubeBackupDocument {
   }
   const parseTagIds = (raw: unknown): string[] => {
     if (!Array.isArray(raw) || raw.length > YOUTUBE_MAX_TAGS_PER_VIDEO
-      || raw.some((id) => typeof id !== 'string' || !TAG_ID_RE.test(id) || !tagIds.has(id))
+      || raw.some((id) => typeof id !== 'string' || !YOUTUBE_TAG_ID_RE.test(id) || !tagIds.has(id))
       || new Set(raw).size !== raw.length) {
       throw ApiError.badRequest('The YouTube backup contains invalid tag references')
     }
@@ -376,13 +376,13 @@ function validateYouTubeBackup(value: unknown): YouTubeBackupDocument {
 function parseTag(value: unknown): YouTubeTag {
   const raw = record(value)
   const id = text(raw.id, 26, 'tag id')
-  if (!TAG_ID_RE.test(id)) throw ApiError.badRequest('The YouTube backup contains an invalid tag id')
+  if (!YOUTUBE_TAG_ID_RE.test(id)) throw ApiError.badRequest('The YouTube backup contains an invalid tag id')
   const name = text(raw.name, YOUTUBE_MAX_TAG_NAME_LENGTH, 'tag name')
   if (!name.trim()) throw ApiError.badRequest('The YouTube backup contains an empty tag name')
   const color = text(raw.color, 32, 'tag color')
   if (!isYoutubeColor(color)) throw ApiError.badRequest('The YouTube backup contains an invalid tag color')
   const parentId = raw.parentId === null ? null : text(raw.parentId, 26, 'parent tag id')
-  if (parentId !== null && !TAG_ID_RE.test(parentId)) {
+  if (parentId !== null && !YOUTUBE_TAG_ID_RE.test(parentId)) {
     throw ApiError.badRequest('The YouTube backup contains an invalid parent tag id')
   }
   return {

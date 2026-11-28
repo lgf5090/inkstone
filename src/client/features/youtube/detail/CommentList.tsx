@@ -14,6 +14,7 @@ import type { YouTubeCommentPage, YouTubeCommentSort } from '@shared/youtube/com
 import { getLocale, t } from '../../../lib/i18n'
 import { Button, Spinner } from '../../../components/primitives'
 import { fetchComments } from '../api'
+import { messageOf } from '../errors'
 import { renderCommentBody } from './comment-html'
 
 type LoadStatus = 'loading' | 'ready' | 'error' | 'disabled'
@@ -422,8 +423,4 @@ function ErrorRow({ detail, onRetry }: { detail: string | null; onRetry: () => v
       </Button>
     </div>
   )
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }

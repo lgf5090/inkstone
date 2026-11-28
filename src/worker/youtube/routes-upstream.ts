@@ -42,6 +42,7 @@ import {
   type YouTubeQuotaReservation,
 } from './upstream'
 import { resolveYouTubeLimits } from './settings'
+import { YOUTUBE_SEARCH_RATE_LIMIT } from './limits'
 
 export const youtubeUpstreamRoutes = new Hono<AppBindings>()
 
@@ -186,9 +187,7 @@ async function guardSearch(c: Ctx): Promise<void> {
   await assertAttemptBudget(
     () => consumeAttemptBudget(c.env.DB, [{
       key: `youtube-search:${c.get('userId')}`,
-      maxAttempts: 10,
-      windowMs: 10 * 60 * 1000,
-      lockMs: 2 * 60 * 1000,
+      ...YOUTUBE_SEARCH_RATE_LIMIT,
     }]),
     'Too many searches',
   )

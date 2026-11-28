@@ -18,15 +18,16 @@ import { Resizer } from '../shell/Resizer'
 import { useYouTubeAddress } from './address'
 import { fetchVideo } from './api'
 import { useYoutubeStore } from './store'
-import { YOUTUBE_SIDEBAR_WIDTH, YOUTUBE_SPLIT_RATIO } from './prefs'
+import { YOUTUBE_SIDEBAR_WIDTH, YOUTUBE_SPLIT_RATIO, RANGE_LABELS } from './prefs'
 import { YoutubeSidebar } from './sidebar/YoutubeSidebar'
 import { DiscoverToolbar } from './discover/DiscoverToolbar'
-import { RangeChips, RANGE_LABELS } from './discover/RangeChips'
+import { RangeChips } from './discover/RangeChips'
 import { VideoList } from './discover/VideoList'
 import { VideoDetail } from './detail/VideoDetail'
 import { QuotaDialog } from './quota/QuotaDialog'
 import { YouTubeSettingsModal } from './settings/YouTubeSettingsModal'
 import { SplitPane } from '../../components/split-pane'
+import { YOUTUBE_MAX_QUERY_LENGTH } from '@shared/youtube/validate'
 import './youtube.css'
 
 export function YoutubeApp() {
@@ -123,7 +124,7 @@ export function YoutubeApp() {
 
   const changeQuery = (query: string) => {
     writeAddress({
-      q: query.slice(0, 200),
+      q: query.slice(0, YOUTUBE_MAX_QUERY_LENGTH),
       sort: address.sort,
       range: address.range,
       videoId: address.view.kind === 'explore' ? null : address.videoId,

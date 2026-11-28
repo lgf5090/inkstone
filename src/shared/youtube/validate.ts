@@ -2,6 +2,7 @@
 import { ORGANIZER_COLORS } from '../organizer-colors'
 
 export const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{6,64}$/
+export const YOUTUBE_TAG_ID_RE = /^[0-9a-hjkmnp-tv-z]{26}$/
 export const YOUTUBE_MAX_QUERY_LENGTH = 200
 export const YOUTUBE_MAX_PAGE_TOKEN_LENGTH = 512
 export const YOUTUBE_MAX_TAG_NAME_LENGTH = 32
@@ -69,7 +70,7 @@ export function normalizeTagIds(value: unknown): string[] | null {
   if (!Array.isArray(value) || value.length > YOUTUBE_MAX_TAGS_PER_VIDEO) return null
   const out: string[] = []
   for (const entry of value) {
-    if (typeof entry !== 'string' || !/^[0-9a-hjkmnp-tv-z]{26}$/.test(entry)) return null
+    if (typeof entry !== 'string' || !YOUTUBE_TAG_ID_RE.test(entry)) return null
     if (!out.includes(entry)) out.push(entry)
   }
   return out

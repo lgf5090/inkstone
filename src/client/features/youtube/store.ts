@@ -42,12 +42,12 @@ import {
   type MetadataRefreshSummary,
 } from './metadata'
 import {
-  defaultYouTubeUiPrefs,
   loadYouTubeUiPrefs,
   saveYouTubeUiPrefs,
   type YouTubeSection,
   type YouTubeUiPrefs,
 } from './prefs'
+import { messageOf } from './errors'
 
 type LibraryStatus = 'idle' | 'loading' | 'ready' | 'error'
 
@@ -79,7 +79,6 @@ export interface YouTubeState extends YouTubeUiPrefs {
   library: YouTubeLibrary
   libraryStatus: LibraryStatus
   libraryError: string | null
-  pending: string[]
   refreshedVideos: Record<string, YouTubeVideo>
   metadataRefresh: MetadataRefreshState
   refreshMetadata: (ids: readonly string[]) => Promise<MetadataRefreshSummary>
@@ -209,7 +208,6 @@ export const useYoutubeStore = create<YouTubeState>((set, get) => {
     library: EMPTY_LIBRARY,
     libraryStatus: 'idle',
     libraryError: null,
-    pending: [],
     refreshedVideos: {},
     metadataRefresh: EMPTY_METADATA_REFRESH,
 
@@ -855,14 +853,4 @@ function upsert<T>(list: T[], item: T, key: (value: T) => string): T[] {
 function restoreItem<T>(list: T[], id: string, previous: T | null, key: (value: T) => string): T[] {
   if (previous) return upsert(list, previous, key)
   return list.filter((entry) => key(entry) !== id)
-}
-
-function messageOf(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message
-  return String(error)
-}
-
-/** The same defaults the persisted loader starts from, for tests and a reset button. */
-export function resetYouTubeUiPrefs(): YouTubeUiPrefs {
-  return defaultYouTubeUiPrefs()
 }

@@ -8,6 +8,7 @@ import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { fetchChannel, fetchChannelPlaylists, fetchPlaylist } from '../api'
+import { messageOf } from '../errors'
 import { useYoutubeStore } from '../store'
 
 /**
@@ -293,10 +294,6 @@ function barePlaylist(id: string): YouTubePlaylist {
     itemCount: 0,
     publishedAt: '',
   }
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 function proxiedPreviewUrl(value: string): string {

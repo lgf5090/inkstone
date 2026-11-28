@@ -1,5 +1,6 @@
 import type { SavedYouTubeChannel, SavedYouTubePlaylist, SavedYouTubeVideo, YouTubeChannel, YouTubePlaylist, YouTubeVideo } from '@shared/youtube/model'
 import { fetchChannel, fetchPlaylist, fetchVideo, putChannel, putPlaylist, putVideo } from './api'
+import { messageOf } from './errors'
 
 export const METADATA_REFRESH_BATCH_SIZE = 50
 export const METADATA_REFRESH_CONCURRENCY = 5
@@ -185,8 +186,4 @@ function abortError(): Error {
   const error = new Error('Metadata refresh was aborted')
   error.name = 'AbortError'
   return error
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error && error.message ? error.message : String(error)
 }

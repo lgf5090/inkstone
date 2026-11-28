@@ -13,18 +13,12 @@ import {
 import type { YouTubeAddress, SortKey } from '@shared/youtube/model'
 import { SORT_KEYS } from '@shared/youtube/model'
 import type { MessageKey } from '@shared/locales/en-US'
+import { SORT_LABELS } from '../prefs'
 import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
 import { Button, IconButton, Spinner } from '../../../components/primitives'
 import { Menu, type MenuItem } from '../../../components/overlay'
 import { Input, Select } from '../../../components/form'
-
-const SORT_LABELS: Record<SortKey, MessageKey> = {
-  relevance: 'youtube.sort.relevance',
-  date: 'youtube.sort.date',
-  viewCount: 'youtube.sort.view_count',
-  rating: 'youtube.sort.rating',
-}
 
 const SORT_ICONS: Record<SortKey, typeof Sparkles> = {
   relevance: Sparkles,

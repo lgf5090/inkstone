@@ -1,3 +1,5 @@
+import { YOUTUBE_ID_RE, YOUTUBE_MAX_QUERY_LENGTH, isSafePageToken } from './validate'
+
 /**
  * The YouTube app's shared vocabulary: the upstream shapes the API hands over, the library rows a
  * reader saves, the address that names a view, and the pure formatting/tree rules both sides use.
@@ -220,12 +222,12 @@ export function parseYouTubeAddress(
 
   return {
     view: viewForPath(path),
-    q: rawQ.slice(0, 200),
+    q: rawQ.slice(0, YOUTUBE_MAX_QUERY_LENGTH),
     sort,
     range,
-    videoId: /^[A-Za-z0-9_-]{6,64}$/.test(rawVideo) ? rawVideo : null,
+    videoId: YOUTUBE_ID_RE.test(rawVideo) ? rawVideo : null,
     category: /^\d{1,3}$/.test(rawCategory) ? rawCategory : null,
-    pageToken: /^[A-Za-z0-9_=-]{1,512}$/.test(rawPageToken) ? rawPageToken : null,
+    pageToken: rawPageToken && isSafePageToken(rawPageToken) ? rawPageToken : null,
   }
 }
 
