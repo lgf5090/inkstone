@@ -70,6 +70,17 @@ export function rowToFile(row: FileRow, tags: string[] = []): ImgbedFile {
   }
 }
 
+function mergeSettingValue(base: unknown, patch: Record<string, unknown>): unknown {
+  const out: Record<string, unknown> = base && typeof base === 'object' && !Array.isArray(base) ? { ...(base as Record<string, unknown>) } : {}
+  for (const [key, value] of Object.entries(patch)) {
+    const current = out[key]
+    out[key] = value && typeof value === 'object' && !Array.isArray(value)
+      ? mergeSettingValue(current, value as Record<string, unknown>)
+      : value
+  }
+  return out
+}
+
 export async function getSettingsGroup<K extends keyof ImgbedSettingsMap>(
   db: D1Database,
   group: K,
@@ -81,7 +92,7 @@ export async function getSettingsGroup<K extends keyof ImgbedSettingsMap>(
   try {
     const parsed = JSON.parse(row.value) as unknown
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return structuredClone(defaults)
-    return { ...structuredClone(defaults), ...(parsed as object) } as ImgbedSettingsMap[K]
+    return mergeSettingValue(structuredClone(defaults), parsed as Record<string, unknown>) as ImgbedSettingsMap[K]
   } catch {
     return structuredClone(defaults)
   }

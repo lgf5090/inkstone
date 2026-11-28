@@ -75,6 +75,7 @@ export const IMGBED_LINK_FORMATS = ['originUrl', 'mdUrl', 'htmlUrl', 'bbUrl'] as
 export type ImgbedLinkFormat = (typeof IMGBED_LINK_FORMATS)[number]
 
 export const IMGBED_MAX_FILE_SIZE_MB = 5120
+export const IMGBED_SINGLE_UPLOAD_MAX_MB = 50
 export const IMGBED_CHUNK_THRESHOLD_MB = 20
 export const IMGBED_PART_SIZE_MB = 16
 export const IMGBED_TAG_MAX_LENGTH = 512

@@ -169,29 +169,37 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 function bool(value: unknown, fallback: boolean): boolean {
-  return typeof value === 'boolean' ? value : fallback
+  if (value === undefined) return fallback
+  if (typeof value !== 'boolean') throw new ImgbedSettingsError('Expected a boolean value')
+  return value
 }
 
 function int(value: unknown, min: number, max: number, fallback: number): number {
+  if (value === undefined) return fallback
   const parsed = typeof value === 'number' ? value : Number(value)
-  if (!Number.isInteger(parsed) || parsed < min || parsed > max) return fallback
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) throw new ImgbedSettingsError(`Expected an integer between ${min} and ${max}`)
   return parsed
 }
 
 function number(value: unknown, min: number, max: number, fallback: number): number {
+  if (value === undefined) return fallback
   const parsed = typeof value === 'number' ? value : Number(value)
-  if (!Number.isFinite(parsed) || parsed < min || parsed > max) return fallback
+  if (!Number.isFinite(parsed) || parsed < min || parsed > max) throw new ImgbedSettingsError(`Expected a number between ${min} and ${max}`)
   return parsed
 }
 
 function text(value: unknown, max: number, fallback = ''): string {
-  if (typeof value !== 'string') return fallback
+  if (value === undefined) return fallback
+  if (typeof value !== 'string') throw new ImgbedSettingsError('Expected a string value')
   const trimmed = value.trim()
-  return trimmed.length <= max ? trimmed : fallback
+  if (trimmed.length > max) throw new ImgbedSettingsError(`String exceeds ${max} characters`)
+  return trimmed
 }
 
 function oneOf<T extends string>(value: unknown, values: readonly T[], fallback: T): T {
-  return typeof value === 'string' && (values as readonly string[]).includes(value) ? value as T : fallback
+  if (value === undefined) return fallback
+  if (typeof value === 'string' && (values as readonly string[]).includes(value)) return value as T
+  throw new ImgbedSettingsError(`Expected one of: ${values.join(', ')}`)
 }
 
 function assertAbsoluteHttp(value: string, field: string): string {
@@ -252,7 +260,7 @@ export function parseUploadSettings(input: unknown, previous?: ImgbedUploadSetti
   return {
     maxFileSizeMB: int(value.maxFileSizeMB, 1, 5120, prev.maxFileSizeMB),
     chunkThresholdMB: int(value.chunkThresholdMB, 5, 1024, prev.chunkThresholdMB),
-    partSizeMB: 16,
+    partSizeMB: int(value.partSizeMB, 5, 64, prev.partSizeMB),
     loadBalance,
   }
 }

@@ -6,6 +6,7 @@ import type {
 } from '@shared/imgbed/model'
 import type { ImgbedPageSettings, ImgbedUploadSettings } from '@shared/imgbed/settings'
 import { CLIENT_HEADER } from '@shared/constants'
+import { IMGBED_SINGLE_UPLOAD_MAX_MB } from '@shared/imgbed/model'
 import { request } from '../../lib/api'
 import { t } from '../../lib/i18n'
 
@@ -140,7 +141,7 @@ async function imgbedChunkedUpload(
   try {
     init = await imgbedApi('/api/imgbed/uploads/init', { method: 'POST', body: { fileName: file.name, fileType: file.type || 'application/octet-stream', size: file.size, folder, nameType, channel, channelName } })
   } catch (error) {
-    if (file.size <= 100 * 1024 * 1024) return uploadRequest(file, folder, nameType, channel, channelName, onProgress, signal)
+    if (file.size <= IMGBED_SINGLE_UPLOAD_MAX_MB * 1024 * 1024) return uploadRequest(file, folder, nameType, channel, channelName, onProgress, signal)
     throw error
   }
   if (init.mode === 'single' || !init.uploadId || !init.partSize || !init.totalParts) {

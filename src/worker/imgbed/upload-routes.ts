@@ -188,6 +188,7 @@ imgbedUploadRoutes.put('/uploads/:id/parts/:index', async (c) => {
 })
 
 imgbedUploadRoutes.post('/uploads/:id/complete', async (c) => {
+  let claimedSessionId: string | null = null
   try {
     const actor = await requireImgbedActor(c, 'upload')
     const ip = await assertUploadAllowed(c.env, c.req.raw)
@@ -196,6 +197,11 @@ imgbedUploadRoutes.post('/uploads/:id/complete', async (c) => {
     if (row.status === 'completed' && row.file_id) {
       return c.json({ src: `/imgbed/file/${row.file_id}`, url: `/imgbed/file/${row.file_id}`, id: row.file_id })
     }
+    if (row.status !== 'uploading') throw ApiError.conflict('Upload session is already being completed')
+    const claim = await c.env.DB.prepare("UPDATE imgbed_upload_sessions SET status = 'completing' WHERE id = ?1 AND status = 'uploading'")
+      .bind(row.id).run()
+    if ((claim.meta.changes ?? 0) === 0) throw ApiError.conflict('Upload session is already being completed')
+    claimedSessionId = row.id
     let parts = await listUploadParts(c.env.DB, row.id)
     if (!parts.length && row.parts) {
       parts = (JSON.parse(row.parts) as Record<string, unknown>[]).map((part) => ({
@@ -258,7 +264,13 @@ imgbedUploadRoutes.post('/uploads/:id/complete', async (c) => {
       .bind(row.id, row.file_id, Date.now() + 3600 * 1000).run()
     await deleteUploadParts(c.env.DB, row.id)
     return c.json({ src: `/imgbed/file/${row.file_id}`, url: `/imgbed/file/${row.file_id}`, id: row.file_id, size, channel: canonical(channel.type), channelName: channel.name })
-  } catch (error) { return uploadFailure(c, error) }
+  } catch (error) {
+    if (claimedSessionId) {
+      await c.env.DB.prepare("UPDATE imgbed_upload_sessions SET status = 'failed' WHERE id = ?1").bind(claimedSessionId).run()
+        .catch((cleanupError) => imgbedMetric('warn', 'maintenance.failure', { stage: 'upload-session-fail', error: (cleanupError as Error).message }))
+    }
+    return uploadFailure(c, error)
+  }
 })
 
 imgbedUploadRoutes.delete('/uploads/:id', async (c) => {
@@ -267,6 +279,7 @@ imgbedUploadRoutes.delete('/uploads/:id', async (c) => {
     await assertUploadAllowed(c.env, c.req.raw)
     const row = await session(c, c.req.param('id'))
     if (row.actor_key !== actor?.actorKey) throw ApiError.forbidden('This upload belongs to another actor')
+    if (row.status === 'completing') throw ApiError.conflict('Upload session is being completed')
     if (row.remote_upload_id) {
       const channel = await resolveSessionChannel(c.env, c.env.DB, { channel: row.channel, channelName: row.channel_name, channelId: row.channel_id })
       if (channel) await abortMultipart(c.env, channel, { uploadId: row.remote_upload_id, objectKey: row.object_key })

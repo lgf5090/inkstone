@@ -4,9 +4,9 @@ import { checkRateLimit } from '../lib/rate-limit'
 import { ApiError } from '../lib/errors'
 import type { Env } from '../env'
 import { isIpBlocked } from './tokens'
-import { mimeFromExtension } from '@shared/imgbed/model'
+import { IMGBED_SINGLE_UPLOAD_MAX_MB, mimeFromExtension } from '@shared/imgbed/model'
 
-export const IMGBED_SINGLE_UPLOAD_MAX_BYTES = 50 * 1024 * 1024
+export const IMGBED_SINGLE_UPLOAD_MAX_BYTES = IMGBED_SINGLE_UPLOAD_MAX_MB * 1024 * 1024
 export const IMGBED_SINGLE_REQUEST_MAX_BYTES = 51 * 1024 * 1024
 export const IMGBED_FETCH_URL_MAX_BYTES = 10 * 1024 * 1024
 export const IMGBED_JSON_MAX_BYTES = 16 * 1024
