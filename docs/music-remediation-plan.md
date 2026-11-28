@@ -50,7 +50,7 @@
 | M22 | P2 | 查询取消与搜索结果 key 校验 | DONE | 16dfe21f9 |
 | M23 | P2 | 乐观更新逐项回滚与批量删除刷新 | DONE | 16dfe21f9 |
 | M24 | P2 | MediaSession 播放位置持续更新 | DONE | 5be951718 |
-| M25 | P2 | 大队列窗口化渲染 | TODO | - |
+| M25 | P2 | 大队列窗口化渲染 | DONE | c35d86486 |
 | M26 | P2 | MusicApp 页面级懒加载 | DONE | fafbc57aa |
 | M27 | P2 | LRC offset、AI 补译、YRC 导出 | DONE | c251754ef |
 | M28 | P2 | 编辑当前曲同步播放器与 MediaSession | DONE | d5d4d6e5a |
@@ -200,6 +200,7 @@
 - `16dfe21f9`：WP7/WP8 历史与 R2 分页、搜索 AbortSignal、逐项乐观回滚与批量删除部分成功刷新；相关客户端测试通过。
 - `f73a77e19`：WP8 助手 music_queue/music_open 生产者、双语标签与注释白名单；2 文件 / 21 用例通过。
 - `4ca960cd8`：WP7/WP8 上传队列迁入模块 store，页面卸载不取消传输或丢失批量进度；上传页 3 用例与联合 46 用例通过，ESLint 通过。
+- `c35d86486`：WP8 大队列窗口化，保留当前曲滚动、列表语义与跨窗口键盘焦点；5 个窗口化用例及联合 46 用例通过，ESLint/Stylelint 通过。
 
 ## 提交规范
 
