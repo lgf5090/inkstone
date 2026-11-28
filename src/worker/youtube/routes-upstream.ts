@@ -242,6 +242,8 @@ const CHANNEL_ID_PATTERN = /^UC[A-Za-z0-9_-]{22}$/
 const HANDLE_PATTERN = /^@([A-Za-z0-9._-]{1,64})$/
 const CHANNEL_URL_ID_PATTERN = /^\/channel\/(UC[A-Za-z0-9_-]{22})\/?$/
 const CHANNEL_URL_HANDLE_PATTERN = /^\/@([A-Za-z0-9._-]{1,64})\/?$/
+const CHANNEL_URL_USER_PATTERN = /^\/user\/([^/]+)\/?$/
+const CHANNEL_URL_CUSTOM_PATTERN = /^\/c\/([^/]+)\/?$/
 const YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com'])
 
 function parseYouTubeUrl(input: string): URL | null {
@@ -255,6 +257,15 @@ function parseYouTubeUrl(input: string): URL | null {
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
   return YOUTUBE_HOSTS.has(url.hostname.toLowerCase()) ? url : null
+}
+
+function decodedSegment(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  }
+  catch {
+    return value
+  }
 }
 
 /**
@@ -278,6 +289,8 @@ function parseChannelLookup(input: string): ChannelLookup {
     if (byId) return { param: 'id', value: byId[1]!, searchable: true }
     const byHandle = CHANNEL_URL_HANDLE_PATTERN.exec(url.pathname)
     if (byHandle) return { param: 'forHandle', value: byHandle[1]!, searchable: false }
+    const legacy = CHANNEL_URL_USER_PATTERN.exec(url.pathname) ?? CHANNEL_URL_CUSTOM_PATTERN.exec(url.pathname)
+    if (legacy) return { param: 'forUsername', value: decodedSegment(legacy[1]!), searchable: true }
     throw ApiError.badRequest('The YouTube channel address is not one this app can read')
   }
 

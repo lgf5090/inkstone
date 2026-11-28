@@ -29,35 +29,46 @@ export function AddChannelDialog({
   const saveChannel = useYoutubeStore((state) => state.saveChannel)
   const [value, setValue] = useState('')
   const [channel, setChannel] = useState<YouTubeChannel | null>(null)
+  const [lookupValue, setLookupValue] = useState('')
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // A response that belongs to a lookup the reader has already replaced must not paint.
   const generationRef = useRef(0)
+  const controllerRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     if (open) return
     generationRef.current++
+    controllerRef.current?.abort()
     setValue('')
     setChannel(null)
+    setLookupValue('')
     setLoading(false)
     setSaving(false)
     setError(null)
   }, [open])
 
+  useEffect(() => () => controllerRef.current?.abort(), [])
+
   const query = async () => {
     const reference = value.trim()
     if (!reference || loading) return
     const generation = ++generationRef.current
+    controllerRef.current?.abort()
+    const controller = new AbortController()
+    controllerRef.current = controller
     setLoading(true)
     setError(null)
     setChannel(null)
+    setLookupValue('')
     try {
-      const result = await fetchChannel(reference)
-      if (generation !== generationRef.current) return
+      const result = await fetchChannel(reference, controller.signal)
+      if (generation !== generationRef.current || controller.signal.aborted) return
       setChannel(result.channel)
+      setLookupValue(reference)
     } catch (cause) {
-      if (generation !== generationRef.current) return
+      if (generation !== generationRef.current || controller.signal.aborted) return
       setError(queryError(cause))
     } finally {
       if (generation === generationRef.current) setLoading(false)
@@ -67,7 +78,7 @@ export function AddChannelDialog({
   const duplicate = channel ? existingIds.has(channel.id) : false
 
   const add = async () => {
-    if (!channel || duplicate || saving) return
+    if (!channel || duplicate || saving || lookupValue !== value.trim()) return
     setSaving(true)
     try {
       await saveChannel(channel)
@@ -98,7 +109,7 @@ export function AddChannelDialog({
           <Button
             variant="primary"
             loading={saving}
-            disabled={!channel || duplicate}
+            disabled={!channel || duplicate || lookupValue !== value.trim()}
             onClick={() => void add()}
           >
             {t('youtube.channels.add_subscription')}
@@ -114,6 +125,8 @@ export function AddChannelDialog({
             disabled={loading}
             onChange={(event) => {
               setValue(event.target.value)
+              setChannel(null)
+              setLookupValue('')
               if (error) setError(null)
             }}
             onKeyDown={(event) => {

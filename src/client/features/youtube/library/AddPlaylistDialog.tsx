@@ -7,7 +7,7 @@ import { Modal } from '../../../components/overlay'
 import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
-import { fetchChannelPlaylists, fetchPlaylist } from '../api'
+import { fetchChannel, fetchChannelPlaylists, fetchPlaylist } from '../api'
 import { useYoutubeStore } from '../store'
 
 /**
@@ -31,25 +31,31 @@ export function AddPlaylistDialog({
   const [playlists, setPlaylists] = useState<YouTubePlaylist[]>([])
   const [nextPageToken, setNextPageToken] = useState<string | null>(null)
   const [queried, setQueried] = useState(false)
+  const [lookupValue, setLookupValue] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [addedIds, setAddedIds] = useState<string[]>([])
   const [savingId, setSavingId] = useState<string | null>(null)
   // Late pages of a lookup the reader has replaced must not append to the new list.
   const generationRef = useRef(0)
+  const controllerRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     if (open) return
     generationRef.current++
+    controllerRef.current?.abort()
     setValue('')
     setPlaylists([])
     setNextPageToken(null)
     setQueried(false)
+    setLookupValue('')
     setLoading(false)
     setError(null)
     setAddedIds([])
     setSavingId(null)
   }, [open])
+
+  useEffect(() => () => controllerRef.current?.abort(), [])
 
   const directId = useMemo(() => extractPlaylistId(value), [value])
   const direct = useMemo(() => (directId ? barePlaylist(directId) : null), [directId])
@@ -58,23 +64,31 @@ export function AddPlaylistDialog({
   const lookup = async (pageToken?: string) => {
     if (loading) return
     const reference = channelReference(value)
-    if (!reference) return
+    if (!reference || (pageToken && lookupValue !== reference)) return
     const generation = ++generationRef.current
+    controllerRef.current?.abort()
+    const controller = new AbortController()
+    controllerRef.current = controller
     setLoading(true)
     setError(null)
     if (!pageToken) {
       setPlaylists([])
       setNextPageToken(null)
       setQueried(false)
+      setLookupValue('')
     }
     try {
-      const result = await fetchChannelPlaylists(reference, pageToken)
-      if (generation !== generationRef.current) return
+      const channelId = /^UC[A-Za-z0-9_-]{22}$/.test(reference)
+        ? reference
+        : (await fetchChannel(reference, controller.signal)).channel.id
+      const result = await fetchChannelPlaylists(channelId, pageToken, controller.signal)
+      if (generation !== generationRef.current || controller.signal.aborted) return
       setPlaylists((previous) => (pageToken ? [...previous, ...result.items] : result.items))
       setNextPageToken(result.nextPageToken)
+      setLookupValue(reference)
       setQueried(true)
     } catch (cause) {
-      if (generation === generationRef.current) setError(messageOf(cause))
+      if (generation === generationRef.current && !controller.signal.aborted) setError(messageOf(cause))
     } finally {
       if (generation === generationRef.current) setLoading(false)
     }
@@ -128,6 +142,11 @@ export function AddPlaylistDialog({
             disabled={loading}
             onChange={(event) => {
               setValue(event.target.value)
+              setPlaylists([])
+              setNextPageToken(null)
+              setQueried(false)
+              setLookupValue('')
+              setAddedIds([])
               if (error) setError(null)
             }}
             onKeyDown={(event) => {
@@ -217,7 +236,7 @@ export function AddPlaylistDialog({
           </p>
         )}
 
-        {!direct && nextPageToken && (
+        {!direct && nextPageToken && lookupValue === value.trim() && (
           <div className="flex justify-center">
             <Button
               size="sm"

@@ -603,6 +603,27 @@ describe('youtube channel lookup', () => {
     expect(calls).toHaveLength(1)
   })
 
+  it('accepts legacy user and custom channel addresses', async () => {
+    stubFetch((url) => {
+      if (url.pathname.endsWith('/channels')) {
+        if (url.searchParams.get('forUsername') === 'custom-name') return json({ items: [] })
+        return json({ items: [channelItem(CHANNEL_ID)] })
+      }
+      if (url.pathname.endsWith('/search')) {
+        return json({ items: [{ snippet: { channelId: CHANNEL_ID } }] })
+      }
+      return json({}, 500)
+    })
+
+    const user = await get(`/channels/${encodeURIComponent('https://youtube.com/user/olduser')}`)
+    expect(user.status).toBe(200)
+    expect(calls[0]?.searchParams.get('forUsername')).toBe('olduser')
+
+    const custom = await get(`/channels/${encodeURIComponent('https://youtube.com/c/custom-name')}`)
+    expect(custom.status).toBe(200)
+    expect(calls.some((url) => url.pathname.endsWith('/search') && url.searchParams.get('q') === 'custom-name')).toBe(true)
+  })
+
   it('falls back to one channel search for a legacy username', async () => {
     stubFetch((url) => {
       if (url.pathname.endsWith('/channels')) {
