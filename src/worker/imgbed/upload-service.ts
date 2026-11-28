@@ -15,13 +15,12 @@ import type { Env } from '../env'
 import { readImageSize } from '../lib/image'
 import { requestClientIp } from '../lib/request'
 import type { ImgbedActor } from './auth'
-import { getSettingsGroup, insertFile, fileExists } from './store'
+import { deleteFileRow, getSettingsGroup, getSecretRow, insertFile, updateFileMetadata, fileExists } from './store'
 import { UrlGuardError, assertExternalHttpUrl, assertPublicHttpUrl } from './url-guard'
 import {
   StorageError,
   clientPublicFileUrl,
   deleteWholeFile,
-  publicFileUrl,
   putWholeFile,
   type StorageFile,
 } from './storage'
@@ -29,6 +28,7 @@ import { availableChannelsForUpload, type ResolvedChannel } from './channels'
 import { imgbedMetric } from './metrics'
 import { newId } from '../lib/id'
 import { assertUploadAllowed, detectUploadFileType, IMGBED_SINGLE_UPLOAD_MAX_BYTES } from './upload-guard'
+import { decryptImgbedSecret, IMGBED_SETTINGS_SECRET_SCOPE } from '../lib/crypto'
 
 export interface UploadQuery {
   uploadChannel?: string
@@ -119,21 +119,20 @@ export async function lookupAddress(security: ImgbedSecuritySettings, ip: string
   }
 }
 
-export async function moderateContent(security: ImgbedSecuritySettings, url: string): Promise<string> {
+export async function moderateContent(security: ImgbedSecuritySettings, url: string, apiKey = ''): Promise<string> {
   if (!security.moderate.enabled) return 'None'
   const unavailable = (reason: string): never => {
     imgbedMetric('error', 'moderation.failure', { provider: security.moderate.channel, reason })
     throw new StorageError('Content moderation is unavailable', 503)
   }
   if (security.moderate.channel === 'moderatecontent.com') {
-    const key = security.moderate.moderateContentApiKey
-    if (!key) unavailable('missing-key')
+    if (!apiKey) unavailable('missing-key')
     let response: Response
     try {
       response = await fetch('https://api.moderatecontent.com/moderate/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ key, url }).toString(),
+        body: new URLSearchParams({ key: apiKey, url }).toString(),
         signal: AbortSignal.timeout(10_000),
       })
     } catch { unavailable('request-failed') }
@@ -152,6 +151,27 @@ export async function moderateContent(security: ImgbedSecuritySettings, url: str
   const score = Number(data?.score)
   if (!Number.isFinite(score)) unavailable('invalid-response')
   return score >= 0.9 ? 'adult' : score >= 0.7 ? 'teen' : 'everyone'
+}
+
+export async function moderateUploadedImage(
+  env: Env,
+  db: D1Database,
+  request: Request,
+  file: { id: string; fileType: string },
+): Promise<void> {
+  const security = parseSecuritySettings(await getSettingsGroup(db, 'security'))
+  if (!security.moderate.enabled || fileTypeCategory(file.fileType) !== 'image') return
+  let apiKey = ''
+  if (security.moderate.channel === 'moderatecontent.com') {
+    const secret = await getSecretRow<{ moderateApiKeyCiphertext?: string }>(db, 'secrets')
+    if (secret?.moderateApiKeyCiphertext) {
+      const decrypted = await decryptImgbedSecret(env, IMGBED_SETTINGS_SECRET_SCOPE, secret.moderateApiKeyCiphertext)
+      apiKey = typeof decrypted?.apiKey === 'string' ? decrypted.apiKey : ''
+    }
+  }
+  const url = `${new URL(request.url).origin}/imgbed/file/${file.id}`
+  const label = await moderateContent(security, url, apiKey)
+  if (label !== 'None') await updateFileMetadata(db, file.id, { label })
 }
 
 function dimensionsOf(bytes: Uint8Array, fileType: string): { width: number; height: number } | null {
@@ -275,19 +295,20 @@ export async function uploadSingle(
     createdAt: now, updatedAt: now, tags: [],
   } satisfies ImgbedFile
   try {
-    const label = fileTypeCategory(fileType) === 'image'
-      ? await moderateContent(security, publicFileUrl(channel, id) || `${new URL(request.url).origin}/imgbed/file/${id}`)
-      : 'None'
     await insertFile(db, {
       id, objectKey: put.objectKey, fileName, fileType, sizeBytes: size,
       width: dimensions?.width ?? null, height: dimensions?.height ?? null,
-      uploadIp: ip, uploadAddress: address, label,
+      uploadIp: ip, uploadAddress: address, label: 'None',
       source: channel.type, channel: canonicalChannel(channel), channelName: channel.name, channelId: channel.id,
       uploaderId: actor.userId, createdAt: now,
     })
+    await moderateUploadedImage(env, db, request, { id, fileType })
   } catch (error) {
+    await deleteFileRow(db, id).catch((cleanupError) => {
+      imgbedMetric('warn', 'maintenance.failure', { stage: 'upload-row-rollback', error: (cleanupError as Error).message })
+    })
     await deleteWholeFile(env, channel, fileRecord).catch((cleanupError) => {
-      console.warn('[inkstone] image-bed rollback after a failed insert failed:', (cleanupError as Error).message)
+      imgbedMetric('warn', 'maintenance.failure', { stage: 'upload-object-rollback', error: (cleanupError as Error).message })
     })
     throw error
   }

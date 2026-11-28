@@ -3,17 +3,18 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { requireImgbedActor } from './auth'
 import { StorageError } from './storage'
-import { uploadSingle, type UploadQuery } from './upload-service'
-import { buildFileId, resolveFileType, sanitizeFileName, sanitizeFolderPath, type ImgbedPart, type ImgbedChannelType } from '@shared/imgbed/model'
-import { deleteUploadParts, fileExists, getSettingsGroup, insertFile, listUploadParts, upsertUploadPart } from './store'
+import { moderateUploadedImage, uploadSingle, type UploadQuery } from './upload-service'
+import { buildFileId, resolveFileType, sanitizeFileName, sanitizeFolderPath, type ImgbedFile, type ImgbedPart, type ImgbedChannelType } from '@shared/imgbed/model'
+import { deleteFileRow, deleteUploadParts, fileExists, getSettingsGroup, insertFile, listUploadParts, upsertUploadPart } from './store'
 import { parseSecuritySettings } from '@shared/imgbed/settings'
 import { lookupAddress } from './upload-service'
 import { assertUploadAllowed, detectUploadFileType, readUploadBody, readUploadForm, readUploadJson } from './upload-guard'
 import { availableChannelsForUpload, resolveSessionChannel } from './channels'
 import { pickChannel } from './upload-service'
-import { abortMultipart, completeMultipart, createMultipart, putDiscordPart, putTelegramPart, uploadMultipartPart, type MultipartSession } from './storage'
+import { abortMultipart, completeMultipart, createMultipart, deleteWholeFile, putDiscordPart, putTelegramPart, uploadMultipartPart, type MultipartSession } from './storage'
 import { newId } from '../lib/id'
 import { ImgbedSettingsError } from '@shared/imgbed/settings'
+import { imgbedMetric } from './metrics'
 import { UrlGuardError, assertPublicHttpUrl } from './url-guard'
 
 export const imgbedUploadRoutes = new Hono<AppBindings>()
@@ -227,12 +228,32 @@ imgbedUploadRoutes.post('/uploads/:id/complete', async (c) => {
     if (size !== row.declared_size) throw new StorageError('Uploaded size does not match the declared size', 400)
     const security = parseSecuritySettings(await getSettingsGroup(c.env.DB, 'security'))
     const address = await lookupAddress(security, ip)
-    await insertFile(c.env.DB, {
+    const now = Date.now()
+    const fileRecord = {
       id: row.file_id!, objectKey, fileName: row.file_name, fileType: row.file_type, sizeBytes: size,
-      width: null, height: null, uploadIp: ip, uploadAddress: address, source: channel.type,
-      channel: canonical(channel.type), channelName: channel.name, channelId: channel.id, isChunked: Boolean(storedParts),
-      parts: storedParts, uploaderId: actor!.userId, createdAt: Date.now(),
-    })
+      width: null, height: null, uploadIp: ip, uploadAddress: address,
+      listType: 'None' as const, label: 'None' as const, directory: '', source: channel.type,
+      externalLink: null, channel: canonical(channel.type), channelName: channel.name, channelId: channel.id,
+      isChunked: Boolean(storedParts), parts: storedParts, uploaderId: actor!.userId,
+      favorite: false, pinned: false, createdAt: now, updatedAt: now, tags: [],
+    } satisfies ImgbedFile
+    try {
+      await insertFile(c.env.DB, {
+        id: fileRecord.id, objectKey, fileName: row.file_name, fileType: row.file_type, sizeBytes: size,
+        width: null, height: null, uploadIp: ip, uploadAddress: address, source: channel.type,
+        channel: canonical(channel.type), channelName: channel.name, channelId: channel.id, isChunked: Boolean(storedParts),
+        parts: storedParts, uploaderId: actor!.userId, createdAt: now,
+      })
+      await moderateUploadedImage(c.env, c.env.DB, c.req.raw, fileRecord)
+    } catch (error) {
+      await deleteFileRow(c.env.DB, fileRecord.id).catch((cleanupError) => {
+        imgbedMetric('warn', 'maintenance.failure', { stage: 'chunk-row-rollback', error: (cleanupError as Error).message })
+      })
+      await deleteWholeFile(c.env, channel, fileRecord).catch((cleanupError) => {
+        imgbedMetric('warn', 'maintenance.failure', { stage: 'chunk-object-rollback', error: (cleanupError as Error).message })
+      })
+      throw error
+    }
     await c.env.DB.prepare("UPDATE imgbed_upload_sessions SET status = 'completed', file_id = ?2, expires_at = ?3 WHERE id = ?1")
       .bind(row.id, row.file_id, Date.now() + 3600 * 1000).run()
     await deleteUploadParts(c.env.DB, row.id)
