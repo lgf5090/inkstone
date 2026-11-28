@@ -157,6 +157,17 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
             <Field label={t('nav.settings.card_style')}>
               <Segmented value={display.cardStyle} onChange={(value) => setDisplay({ ...display, cardStyle: value as NavDisplaySettings['cardStyle'] })} options={[{ value: 'detailed', label: t('nav.card_detailed') }, { value: 'simple', label: t('nav.card_simple') }]} />
             </Field>
+            <Field label={t('nav.settings.layout')}>
+              <Segmented value={display.layout} onChange={(value) => setDisplay({ ...display, layout: value as NavDisplaySettings['layout'] })} options={[{ value: 'grid', label: t('nav.settings.layout_grid') }, { value: 'list', label: t('nav.settings.layout_list') }]} />
+            </Field>
+            <Field label={t('nav.settings.density')}>
+              <Segmented value={display.density} onChange={(value) => setDisplay({ ...display, density: value as NavDisplaySettings['density'] })} options={[{ value: 'comfortable', label: t('nav.settings.density_comfortable') }, { value: 'compact', label: t('nav.settings.density_compact') }]} />
+            </Field>
+            {display.layout === 'grid' && (
+              <Field label={t('nav.settings.columns')}>
+                <Segmented value={String(display.columns)} onChange={(value) => setDisplay({ ...display, columns: value === 'auto' ? 'auto' : Number(value) as 2 | 3 | 4 })} options={[{ value: 'auto', label: t('nav.settings.columns_auto') }, { value: '2', label: '2' }, { value: '3', label: '3' }, { value: '4', label: '4' }]} />
+              </Field>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label={t('nav.settings.recent_count')}>
                 <Input type="number" min={0} max={NAV_LIMITS.recentLinks} value={display.recentLinksCount} onChange={(event) => setDisplay({ ...display, recentLinksCount: Math.max(0, Math.min(NAV_LIMITS.recentLinks, Number(event.target.value) || 0)) })} />

@@ -507,7 +507,7 @@ function NavAppContent() {
     if (effectiveQuery) void loadMoreSearch()
     else void loadMore()
   }
-  const detailed = settings.display.cardStyle === 'detailed'
+  const detailed = settings.display.cardStyle === 'detailed' && settings.display.density === 'comfortable'
   const activeSearchSource = settings.search.sources.find((source) => source.id === settings.search.selectedSourceId && source.enabled) ?? null
 
   const categoryCount = useCallback((category: NavCategory): number | null => {
@@ -873,6 +873,8 @@ function NavAppContent() {
                 links={pinned}
                 detailed={detailed}
                 sorting={sortingPinned}
+                layout={settings.display.layout}
+                columns={settings.display.columns}
                 resetKey={`pinned:${pageKey}`}
                 scrollRootRef={mainRef}
                 renderLink={(link) => <LinkCard key={link.id} link={link} detailed={detailed} sorting={sortingPinned} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={(item, direction, trigger) => void moveWithin(pinned, item, direction, null, trigger)} onDropOn={(target) => dropOn(pinned, target, null)} onDragStart={(item) => setDragId(item.id)} onDragEnd={() => setDragId(null)} />}
@@ -904,6 +906,8 @@ function NavAppContent() {
                   links={normal}
                   detailed={detailed}
                   sorting={sortingNormal}
+                  layout={settings.display.layout}
+                  columns={settings.display.columns}
                   resetKey={`normal:${pageKey}`}
                   scrollRootRef={mainRef}
                   renderLink={(link) => <LinkCard key={link.id} link={link} detailed={detailed} sorting={sortingNormal} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={(item, direction, trigger) => void moveWithin(normal, item, direction, normalScopeId, trigger)} onDropOn={(target) => dropOn(normal, target, normalScopeId)} onDragStart={(item) => setDragId(item.id)} onDragEnd={() => setDragId(null)} />}

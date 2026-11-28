@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { NAV_ICON_PATH_PREFIX, NAV_LIMITS, navIconPath } from '../src/shared/nav/model'
+import { DEFAULT_NAV_SETTINGS, NAV_ICON_PATH_PREFIX, NAV_LIMITS, navIconPath } from '../src/shared/nav/model'
 import { COMMON_FAVICON_PATHS, DEFAULT_FAVICON_PATH, faviconUrl } from '../src/shared/nav/favicon-paths'
 
 describe('navigation layout conventions', () => {
@@ -17,6 +17,7 @@ describe('navigation layout conventions', () => {
   it('keeps shared limits and icon paths', () => {
     expect(NAV_LIMITS.navTitle).toBe(60)
     expect(NAV_LIMITS.categoryName).toBe(60)
+    expect(DEFAULT_NAV_SETTINGS.display).toMatchObject({ layout: 'grid', density: 'comfortable', columns: 'auto' })
     expect(navIconPath('a'.repeat(26))).toBe(`${NAV_ICON_PATH_PREFIX}${'a'.repeat(26)}`)
     expect(COMMON_FAVICON_PATHS).toContain(DEFAULT_FAVICON_PATH)
     expect(faviconUrl('https://example.com')).toBe('https://example.com/favicon.ico')

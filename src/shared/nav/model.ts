@@ -30,6 +30,9 @@ export const NAV_LIMITS = {
 } as const
 
 export type NavCardStyle = 'detailed' | 'simple'
+export type NavLayout = 'grid' | 'list'
+export type NavDensity = 'comfortable' | 'compact'
+export type NavColumns = 'auto' | 2 | 3 | 4
 export type NavSearchMode = 'internal' | 'external'
 export type NavPasswordMode = 'none' | 'custom' | 'default'
 /** Reserved categories the blog projects; every other category stays private to the nav app. */
@@ -69,6 +72,9 @@ export interface NavVisit {
 export interface NavDisplaySettings {
   navTitle: string
   cardStyle: NavCardStyle
+  layout: NavLayout
+  density: NavDensity
+  columns: NavColumns
   recentLinksCount: number
   frequentLinksCount: number
   autoFetchIcon: boolean
@@ -226,6 +232,9 @@ export interface NavCheckResult {
 export const DEFAULT_NAV_DISPLAY: NavDisplaySettings = {
   navTitle: '',
   cardStyle: 'detailed',
+  layout: 'grid',
+  density: 'comfortable',
+  columns: 'auto',
   recentLinksCount: 10,
   frequentLinksCount: 10,
   autoFetchIcon: true,

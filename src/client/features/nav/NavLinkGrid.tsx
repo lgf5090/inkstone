@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { cn } from '../../lib/cn'
-import type { NavLink } from '@shared/nav/model'
+import type { NavColumns, NavLayout, NavLink } from '@shared/nav/model'
 
 const VIRTUAL_THRESHOLD = 80
 const MIN_CARD_WIDTH = 220
@@ -37,14 +37,16 @@ interface NavLinkGridProps {
   links: NavLink[]
   detailed: boolean
   sorting: boolean
+  layout: NavLayout
+  columns: NavColumns
   resetKey: string
   scrollRootRef: RefObject<HTMLElement | null>
   renderLink: (link: NavLink) => ReactNode
 }
 
-export function NavLinkGrid({ links, detailed, sorting, resetKey, scrollRootRef, renderLink }: NavLinkGridProps) {
+export function NavLinkGrid({ links, detailed, sorting, layout, columns: preferredColumns, resetKey, scrollRootRef, renderLink }: NavLinkGridProps) {
   const gridRef = useRef<HTMLDivElement>(null)
-  const [columns, setColumns] = useState(1)
+  const [columns, setColumns] = useState(layout === 'list' ? 1 : preferredColumns === 'auto' ? 1 : preferredColumns)
   const [viewport, setViewport] = useState({ top: 0, height: 0 })
   const [measurements, setMeasurements] = useState<Map<number, number>>(() => new Map())
   const advancedFocusRow = useRef<number | null>(null)
@@ -58,7 +60,8 @@ export function NavLinkGrid({ links, detailed, sorting, resetKey, scrollRootRef,
     if (!node || !root) return
     const update = (): void => {
       const width = node.clientWidth
-      setColumns(Math.max(1, Math.floor((width + gap) / (MIN_CARD_WIDTH + gap))))
+      const fitted = Math.max(1, Math.floor((width + gap) / (MIN_CARD_WIDTH + gap)))
+      setColumns(layout === 'list' ? 1 : preferredColumns === 'auto' ? fitted : Math.min(preferredColumns, fitted))
       setViewport({ top: Math.max(0, -node.getBoundingClientRect().top), height: root.clientHeight })
     }
     update()
@@ -72,7 +75,7 @@ export function NavLinkGrid({ links, detailed, sorting, resetKey, scrollRootRef,
       observer?.disconnect()
       window.removeEventListener('resize', update)
     }
-  }, [scrollRootRef, gap, links.length, resetKey])
+  }, [scrollRootRef, gap, links.length, resetKey, layout, preferredColumns])
 
   useLayoutEffect(() => { setMeasurements(new Map()) }, [resetKey, detailed, sorting, columns])
 
@@ -124,7 +127,16 @@ export function NavLinkGrid({ links, detailed, sorting, resetKey, scrollRootRef,
   }
 
   if (!virtualized) {
-    return <div ref={gridRef} className={cn('grid items-start [grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]', detailed ? 'gap-3' : 'gap-2')}>{links.map(renderLink)}</div>
+    const fixedColumns = layout === 'list' || preferredColumns !== 'auto'
+    return (
+      <div
+        ref={gridRef}
+        className={cn('grid items-start', !fixedColumns && '[grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]', detailed ? 'gap-3' : 'gap-2')}
+        style={fixedColumns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}
+      >
+        {links.map(renderLink)}
+      </div>
+    )
   }
 
   const rows = []
