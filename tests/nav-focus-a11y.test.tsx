@@ -3,6 +3,7 @@ import { act } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PublicUser } from '../src/shared/types'
 import { DEFAULT_NAV_SETTINGS, type NavBootstrap, type NavCategory, type NavLink } from '../src/shared/nav/model'
+import { NavApp } from '../src/client/features/nav/NavApp'
 import { NavLinkEditor } from '../src/client/features/nav/NavLinkEditor'
 import { IconPicker } from '../src/client/features/nav/NavCategories'
 import { NavSettingsModal } from '../src/client/features/nav/NavSettings'
@@ -26,6 +27,7 @@ const LINK: NavLink = {
 const USER: PublicUser = {
   id: 'user-1', login: 'user-1', name: 'user-1', avatarUrl: '', role: 'member', createdAt: 0, username: 'user-1',
 }
+const originalReorderLinks = useNavStore.getState().reorderLinks
 
 let rendered: RenderedElement | null = null
 
@@ -47,6 +49,49 @@ function dialog(): HTMLElement {
   return node
 }
 
+function buttonByLabel(label: string, root: Element | Document = dialog()): HTMLButtonElement {
+  const button = [...root.querySelectorAll<HTMLButtonElement>('button[aria-label]')]
+    .find((item) => item.getAttribute('aria-label') === label)
+  if (!button) throw new Error(`No button labelled "${label}"`)
+  return button
+}
+
+function buttonByText(text: string, root: Element | Document = dialog()): HTMLButtonElement {
+  const button = [...root.querySelectorAll<HTMLButtonElement>('button')]
+    .find((item) => item.textContent?.trim() === text)
+  if (!button) throw new Error(`No button labelled "${text}"`)
+  return button
+}
+
+function setInputValue(input: HTMLInputElement, value: string): void {
+  act(() => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!
+    setter.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reject: (reason: unknown) => void } {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail })
+  return { promise, resolve, reject }
+}
+
+function mountNavApp(links: NavLink[], selectedCategory: string | null = null): void {
+  const data: NavBootstrap = {
+    categories: [CATEGORY], links, visits: {}, settings: DEFAULT_NAV_SETTINGS,
+    webdav: { url: '', username: '', hasPassword: false },
+    counts: { total: links.length, byCategory: { [CATEGORY.id]: links.length } }, serverTime: 1,
+  }
+  useNavStore.setState({
+    status: 'ready', error: null, categories: data.categories, links, visits: {}, counts: data.counts,
+    settings: data.settings, sync: 'idle', unlocks: {}, selectedCategory, selectedSubcategory: null, query: '',
+  })
+  vi.spyOn(navApi, 'bootstrap').mockResolvedValue(data)
+  rendered = renderElement(<NavApp />)
+}
+
 beforeAll(async () => {
   await initI18n()
 })
@@ -63,6 +108,7 @@ beforeEach(() => {
     counts: { total: 1, byCategory: { [CATEGORY.id]: 1 } },
     settings: DEFAULT_NAV_SETTINGS,
     sync: 'idle', unlocks: {}, selectedCategory: null, selectedSubcategory: null, query: '',
+    reorderLinks: originalReorderLinks,
   })
 })
 
@@ -88,6 +134,103 @@ describe('navigation focus and accessible names', () => {
     // which left keyboard users starting on the dialog's close button.
     expect(active?.hasAttribute('data-autofocus')).toBe(true)
     expect(active?.getAttribute('aria-label')).not.toBe(t('nav.close'))
+  })
+
+  it('ignores a manual icon response after the URL changes', async () => {
+    useNavStore.setState((state) => ({
+      settings: { ...state.settings, display: { ...state.settings.display, autoFetchIcon: false } },
+    }))
+    const pending = deferred<Awaited<ReturnType<typeof navApi.captureIcon>>>()
+    const capture = vi.spyOn(navApi, 'captureIcon').mockReturnValue(pending.promise)
+    vi.spyOn(navApi, 'cacheFavicon').mockResolvedValue({ ok: true })
+    rendered = renderElement(<NavLinkEditor open link={null} initial={{ title: 'A', url: 'https://a.example/' }} onClose={() => {}} />)
+    await flush()
+    await flush()
+
+    click(buttonByLabel(t('nav.link.icon_fetch')))
+    await flush()
+    expect(capture).toHaveBeenCalledWith('https://a.example/favicon.ico')
+    const url = [...dialog().querySelectorAll<HTMLInputElement>('input')]
+      .find((input) => input.placeholder === 'https://example.com')!
+    setInputValue(url, 'https://b.example/')
+    await flush()
+
+    act(() => pending.resolve({ icon: { id: 'old', url: '/api/nav/icons/old.png', width: null, height: null } }))
+    await flush()
+
+    const icon = [...dialog().querySelectorAll<HTMLInputElement>('input')]
+      .find((input) => input.placeholder === 'https://example.com/icon.png')!
+    expect(icon.value).toBe('')
+    expect(buttonByLabel(t('nav.link.icon_fetch')).disabled).toBe(false)
+    expect(useUi.getState().toasts.map((item) => item.title)).not.toContain(t('nav.link.icon_detected'))
+  })
+
+  it('clears upload busy state and ignores a response after close and reopen', async () => {
+    useNavStore.setState((state) => ({
+      settings: { ...state.settings, display: { ...state.settings.display, autoFetchIcon: false } },
+    }))
+    const pending = deferred<Awaited<ReturnType<typeof navApi.uploadIcon>>>()
+    vi.spyOn(navApi, 'uploadIcon').mockReturnValue(pending.promise)
+    rendered = renderElement(<NavLinkEditor open link={null} initial={{ title: 'A', url: 'https://a.example/' }} onClose={() => {}} />)
+    await flush()
+    await flush()
+
+    const fileInput = dialog().querySelector<HTMLInputElement>('input[type="file"]')!
+    const file = new File(['png'], 'icon.png', { type: 'image/png' })
+    Object.defineProperty(fileInput, 'files', { configurable: true, value: [file] })
+    act(() => fileInput.dispatchEvent(new Event('change', { bubbles: true })))
+    await flush()
+    expect(buttonByLabel(t('nav.link.icon_upload')).disabled).toBe(true)
+
+    rendered.rerender(<NavLinkEditor open={false} link={null} initial={{ title: 'A', url: 'https://a.example/' }} onClose={() => {}} />)
+    await flush()
+    rendered.rerender(<NavLinkEditor open link={null} initial={{ title: 'B', url: 'https://b.example/' }} onClose={() => {}} />)
+    await flush()
+    await flush()
+    expect(buttonByLabel(t('nav.link.icon_upload')).disabled).toBe(false)
+
+    act(() => pending.resolve({ icon: { id: 'old', url: '/api/nav/icons/old.png', width: null, height: null } }))
+    await flush()
+    const icon = [...dialog().querySelectorAll<HTMLInputElement>('input')]
+      .find((input) => input.placeholder === 'https://example.com/icon.png')!
+    expect(icon.value).toBe('')
+    expect(useUi.getState().toasts.map((item) => item.title)).not.toContain(t('nav.link.icon_uploaded'))
+  })
+
+  it('ignores an AI response after the URL changes', async () => {
+    useNavStore.setState((state) => ({
+      settings: { ...state.settings, display: { ...state.settings.display, autoFetchIcon: false } },
+    }))
+    vi.spyOn(navApi, 'aiModels').mockResolvedValue({ models: [], selected: '', available: true, reason: null })
+    const pending = deferred<Awaited<ReturnType<typeof navApi.aiSuggest>>>()
+    const suggest = vi.spyOn(navApi, 'aiSuggest').mockReturnValue(pending.promise)
+    rendered = renderElement(<NavLinkEditor open link={null} initial={{ title: 'A', url: 'https://a.example/' }} onClose={() => {}} />)
+    await flush()
+    await flush()
+
+    click(buttonByText(t('nav.link.ai_fill')))
+    await flush()
+    expect(suggest).toHaveBeenCalledWith({ title: 'A', url: 'https://a.example/' })
+    const url = [...dialog().querySelectorAll<HTMLInputElement>('input')]
+      .find((input) => input.placeholder === 'https://example.com')!
+    setInputValue(url, 'https://b.example/')
+    await flush()
+
+    act(() => pending.resolve({ description: 'old description', categoryId: 'cat-old' }))
+    await flush()
+    expect(dialog().querySelector<HTMLTextAreaElement>('textarea')?.value).toBe('')
+    expect(dialog().querySelector<HTMLSelectElement>('select')?.value).toBe(CATEGORY.id)
+  })
+
+  it('associates the description textarea with its visible field label', async () => {
+    rendered = renderElement(<NavLinkEditor open link={null} onClose={() => {}} />)
+    await flush()
+    await flush()
+
+    const description = dialog().querySelector<HTMLTextAreaElement>('textarea')!
+    const labelledBy = description.getAttribute('aria-labelledby')
+    expect(labelledBy).toBeTruthy()
+    expect(dialog().querySelector(`#${CSS.escape(labelledBy!)}`)?.textContent).toBe(t('nav.link.description'))
   })
 
   it('keeps what the reader typed when the store refreshes behind the dialog', async () => {
@@ -282,6 +425,91 @@ describe('navigation focus and accessible names', () => {
     const titles = useUi.getState().toasts.map((toast) => toast.title)
     expect(titles).toContain(t('nav.settings.source_url_error'))
     expect(titles).not.toContain(t('nav.settings.source_url'))
+  })
+
+  it('keeps the moved boundary card rendered and focused after sorting', async () => {
+    const links = Array.from({ length: 414 }, (_, index) => ({
+      ...LINK,
+      id: `boundary-${index}`,
+      title: `Boundary ${index}`,
+      url: `https://boundary-${index}.example/`,
+      sortOrder: index,
+    }))
+    mountNavApp(links, CATEGORY.id)
+    await flush()
+    await flush()
+    expect(document.querySelectorAll('article')).toHaveLength(120)
+
+    const reorder = vi.fn(async (_scope: 'pinned' | 'category', orderedIds: string[]) => {
+      const byId = new Map(links.map((link) => [link.id, link]))
+      act(() => {
+        useNavStore.setState({
+          links: orderedIds.map((id, sortOrder) => ({ ...byId.get(id)!, sortOrder })),
+        })
+      })
+    })
+    useNavStore.setState({ reorderLinks: reorder })
+    click(buttonByText(t('nav.sort'), document))
+
+    const moved = links[119]!
+    const card = document.getElementById(`nav-title-${moved.id}`)!.closest('article')!
+    const moveDown = buttonByLabel(t('nav.move_down'), card)
+    moveDown.focus()
+    await act(async () => {
+      moveDown.click()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    await flush()
+
+    expect(reorder).toHaveBeenCalledWith('category', expect.any(Array), CATEGORY.id)
+    expect(document.querySelectorAll('article')).toHaveLength(240)
+    const titles = [...document.querySelectorAll('article')]
+      .map((article) => article.querySelector<HTMLElement>('span[id^="nav-title-"]')?.textContent)
+    expect(titles[120]).toBe(moved.title)
+    const movedCard = document.getElementById(`nav-title-${moved.id}`)!.closest('article')!
+    expect(document.activeElement?.closest('article')).toBe(movedCard)
+    expect((document.activeElement as HTMLElement).getAttribute('aria-label')).toBe(t('nav.move_down'))
+  })
+
+  it('shows refused regex errors while keeping the last valid link results', async () => {
+    const other = { ...LINK, id: 'link-other', title: 'Other', url: 'https://different.test/' }
+    mountNavApp([LINK, other])
+    await flush()
+    await flush()
+    const search = document.querySelector<HTMLInputElement>('input[type="search"]')!
+    setInputValue(search, '/Example/')
+    await flush()
+    await flush()
+    expect(document.querySelectorAll('article')).toHaveLength(1)
+    expect(document.body.textContent).toContain(LINK.title)
+
+    setInputValue(search, '/(/')
+    await flush()
+    await flush()
+    expect(search.getAttribute('aria-invalid')).toBe('true')
+    expect(document.querySelector('[role="status"]')?.textContent).toBe(t('filter.regex_syntax'))
+    expect(document.querySelectorAll('article')).toHaveLength(1)
+    expect(document.body.textContent).toContain(LINK.title)
+
+    setInputValue(search, `/${'a'.repeat(200)}/`)
+    await flush()
+    await flush()
+    expect(document.querySelector('[role="status"]')?.textContent).toBe(t('filter.regex_unsafe'))
+    expect(document.querySelectorAll('article')).toHaveLength(1)
+    expect(document.body.textContent).toContain(LINK.title)
+  })
+
+  it('announces navigation sync status through a live region', async () => {
+    mountNavApp([LINK])
+    await flush()
+    act(() => useNavStore.setState({ sync: 'saving' }))
+    await flush()
+    const live = document.querySelector('[role="status"][aria-live="polite"]')
+    expect(live?.textContent).toBe(t('nav.sync.saving'))
+    act(() => useNavStore.setState({ sync: 'saved' }))
+    await flush()
+    expect(live?.textContent).toBe(t('nav.sync.saved'))
   })
 
   it('keeps the icon grid to one tab stop and walks it with arrows', async () => {

@@ -13,6 +13,7 @@ import {
 import {
   initialFor,
   isHttpUrl,
+  normalizeLinkUrl,
   type NavCheckError,
   type NavCheckLevel,
   type NavCheckResult,
@@ -64,6 +65,7 @@ type CheckPhase = 'idle' | 'scanning' | 'done' | 'cancelled'
 type CheckFilter = 'all' | 'broken' | 'warning' | 'ok' | 'skipped'
 
 interface CheckRow {
+  url: string
   status: number | null
   ok: boolean
   level: NavCheckLevel
@@ -100,15 +102,21 @@ function cacheKey(): string | null {
   return userId ? `inkstone.nav.linkCheck.${userId}` : null
 }
 
+function normalizedLinkUrl(link: NavLink): string {
+  return normalizeLinkUrl(link.url) ?? link.url
+}
+
 function parseRow(value: unknown): CheckRow | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const raw = value as Record<string, unknown>
+  if (typeof raw.url !== 'string') return null
   if (typeof raw.checkedAt !== 'number' || !Number.isFinite(raw.checkedAt)) return null
   if (typeof raw.durationMs !== 'number' || !Number.isFinite(raw.durationMs)) return null
   if (typeof raw.ok !== 'boolean') return null
   if (typeof raw.level !== 'string' || !isNavCheckLevel(raw.level)) return null
   if (raw.status !== null && typeof raw.status !== 'number') return null
   const row: CheckRow = {
+    url: normalizeLinkUrl(raw.url) ?? raw.url,
     status: raw.status as number | null,
     ok: raw.ok,
     level: raw.level,
@@ -122,11 +130,12 @@ function parseRow(value: unknown): CheckRow | null {
   return row
 }
 
-function readCache(now = Date.now()): { rows: Record<string, CheckRow>; lastCheckedAt: number | null } {
+function readCache(links: readonly NavLink[], now = Date.now()): { rows: Record<string, CheckRow>; lastCheckedAt: number | null } {
   const empty = { rows: {} as Record<string, CheckRow>, lastCheckedAt: null }
   if (typeof window === 'undefined') return empty
   const key = cacheKey()
   if (!key) return empty
+  const byId = new Map(links.map((link) => [link.id, link]))
   try {
     const raw = window.localStorage.getItem(key)
     if (!raw) return empty
@@ -134,8 +143,9 @@ function readCache(now = Date.now()): { rows: Record<string, CheckRow>; lastChec
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return empty
     const rows: Record<string, CheckRow> = {}
     for (const [linkId, value] of Object.entries(parsed as Record<string, unknown>)) {
+      const link = byId.get(linkId)
       const row = parseRow(value)
-      if (!row || now - row.checkedAt >= CACHE_TTL_MS) continue
+      if (!link || !row || row.url !== normalizedLinkUrl(link) || now - row.checkedAt >= CACHE_TTL_MS) continue
       rows[linkId] = row
     }
     const kept = trimCache(rows, now)
@@ -151,7 +161,12 @@ function writeCache(rows: Record<string, CheckRow>, now = Date.now()): void {
   if (typeof window === 'undefined') return
   const key = cacheKey()
   if (!key) return
-  const kept = trimCache(rows, now)
+  const byId = new Map(useNavStore.getState().links.map((link) => [link.id, link]))
+  const current = Object.fromEntries(Object.entries(rows).filter(([id, row]) => {
+    const link = byId.get(id)
+    return link && row.url === normalizedLinkUrl(link)
+  }))
+  const kept = trimCache(current, now)
   try {
     window.localStorage.setItem(key, JSON.stringify(Object.fromEntries(kept)))
   } catch {
@@ -159,8 +174,9 @@ function writeCache(rows: Record<string, CheckRow>, now = Date.now()): void {
   }
 }
 
-function toRow(result: NavCheckResult, checkedAt: number): CheckRow {
+function toRow(result: NavCheckResult, checkedAt: number, sourceUrl: string): CheckRow {
   const row: CheckRow = {
+    url: normalizeLinkUrl(sourceUrl) ?? sourceUrl,
     status: result.status,
     ok: result.ok,
     level: result.level,
@@ -327,7 +343,7 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
     totalRef.current = 0
     checkingRef.current = new Set()
     deadlineHitRef.current = false
-    const cached = readCache()
+    const cached = readCache(useNavStore.getState().links)
     resultsRef.current = cached.rows
     setResults(cached.rows)
     setLastCheckedAt(cached.lastCheckedAt)
@@ -340,6 +356,28 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
     setMoveTarget('')
     setRenderPage({ key: 'all', limit: CHECK_RENDER_PAGE })
   }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    const byId = new Map(links.map((link) => [link.id, link]))
+    const entries = Object.entries(resultsRef.current)
+    const next = Object.fromEntries(entries.filter(([id, row]) => {
+      const link = byId.get(id)
+      return link && row.url === normalizedLinkUrl(link)
+    }))
+    if (Object.keys(next).length === entries.length) return
+    const removed = new Set(entries.filter(([id]) => !(id in next)).map(([id]) => id))
+    resultsRef.current = next
+    setResults(next)
+    setSelected((current) => {
+      if (![...current].some((id) => removed.has(id))) return current
+      const selected = new Set(current)
+      for (const id of removed) selected.delete(id)
+      return selected
+    })
+    setLastCheckedAt(Object.values(next).reduce((latest, row) => Math.max(latest, row.checkedAt), 0) || null)
+    writeCache(next)
+  }, [links, open])
 
   useEffect(() => () => {
     abortRef.current?.abort()
@@ -428,7 +466,13 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
 
   function applyResults(rows: Record<string, CheckRow>, immediate = !scanLargeRef.current): void {
     if (!Object.keys(rows).length) return
-    resultsRef.current = { ...resultsRef.current, ...rows }
+    const byId = new Map(useNavStore.getState().links.map((link) => [link.id, link]))
+    const currentRows = Object.fromEntries(Object.entries(rows).filter(([id, row]) => {
+      const link = byId.get(id)
+      return link && row.url === normalizedLinkUrl(link)
+    }))
+    if (!Object.keys(currentRows).length) return
+    resultsRef.current = { ...resultsRef.current, ...currentRows }
     if (immediate) {
       setResults(resultsRef.current)
       writeCache(resultsRef.current)
@@ -454,6 +498,7 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
       // A verdict still inside the cache window is the answer already. Re-fetching every link on each
       // press is how a ten-thousand bookmark scan reaches its own rate limit before it finishes.
       const row = resultsRef.current[link.id]
+      if (row && row.url !== normalizedLinkUrl(link)) return true
       // `skipped` is the one verdict that says nothing about the bookmark — it means our own resolver
       // could not answer — so caching it as an answer would freeze the whole library at "unknown" after
       // one outage and neither rescan button would ever retry it.
@@ -517,7 +562,7 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
           const rows: Record<string, CheckRow> = {}
           for (const link of chunk) {
             const result = byUrl.get(link.url)
-            if (result) rows[link.id] = toRow(result, now)
+            if (result) rows[link.id] = toRow(result, now, link.url)
           }
           pending = null
           rateLimitWaits = 0
@@ -606,7 +651,7 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
       const { results: rows } = await navApi.check([link.url])
       const row = rows[0]
       if (row) {
-        applyResults({ [link.id]: toRow(row, Date.now()) }, true)
+        applyResults({ [link.id]: toRow(row, Date.now(), link.url) }, true)
         setLastCheckedAt(Date.now())
       }
     } catch (error) {
@@ -824,7 +869,7 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
                 variant="secondary"
                 icon={<RefreshCw size={12} />}
                 disabled={busy}
-                onClick={() => void startScan(brokenLinks)}
+                onClick={() => void startScan(brokenLinks, true)}
               >
                 {t('nav.checker.recheck_broken')}
               </Button>

@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle, ArrowDown, ArrowUp, Bot, CheckCircle2, ChevronDown, ChevronRight, Cloud,
   ChevronsDown, ChevronsUp,
@@ -7,16 +7,16 @@ import {
   MoreHorizontal, PanelLeft, Pencil, Pin, Plus, QrCode, Rows3, Search, Settings,
   Trash2, TrendingUp, Unplug, Upload, X,
 } from 'lucide-react'
-import { compileQuery, queryMatches } from '../../lib/query-match'
+import { compileQuery, queryMatches, type Query } from '../../lib/query-match'
 import { t, tCount } from '../../lib/i18n'
 import { cn } from '../../lib/cn'
 import { copyText } from '../../lib/clipboard'
 import { usePinyinVersion } from '../../lib/pinyin'
-import { isImeComposing } from '../../lib/ime'
 import { IS_DEMO_MODE } from '../../lib/runtime'
 import { Button, Badge, IconButton } from '../../components/primitives'
 import { Input, Segmented } from '../../components/form'
 import { Empty, LoadingBlock } from '../../components/feedback'
+import { FilterInput } from '../../components/FilterInput'
 import { Drawer, Menu, confirm, hasOpenLayer, useContextMenu, type MenuItem } from '../../components/overlay'
 import { SelectMenu } from '../../components/select-menu'
 import { useUi } from '../../store/ui'
@@ -57,6 +57,17 @@ const AVATAR_TINT_MIX = 18
 const AVATAR_GLYPH_RATIO = 0.38
 const AUTO_LOAD_LIMIT = 600
 
+function restoreMoveFocus(linkId: string, direction: -1 | 1, trigger: HTMLButtonElement): void {
+  const active = document.activeElement
+  // A reader who deliberately tabbed elsewhere during the write keeps their new focus.
+  if (active !== document.body && active !== trigger && active?.isConnected) return
+  const label = t(direction === -1 ? 'nav.move_up' : 'nav.move_down')
+  const card = document.getElementById(`nav-title-${linkId}`)?.closest('article')
+  const fallback = [...(card?.querySelectorAll<HTMLButtonElement>('button') ?? [])]
+    .find((button) => button.getAttribute('aria-label') === label)
+  ;(trigger.isConnected ? trigger : fallback)?.focus()
+}
+
 const SIDEBAR_HIDDEN_PREFIX = 'inkstone.nav.sidebarHidden.'
 
 function sidebarHiddenKey(userId: string): string {
@@ -73,18 +84,17 @@ function readSidebarHidden(userId: string): boolean {
   }
 }
 
-function createMatcher(query: string): (link: NavLink) => boolean {
-  const text = query.trim()
+function createMatcher(query: Query): (link: NavLink) => boolean {
+  const text = query.text.trim()
   if (!text) return () => true
-  const compiled = compileQuery(text)
-  if (compiled.error) return () => true
-  if (compiled.pattern) {
+  if (query.error) return () => false
+  if (query.pattern) {
     return (link) => {
-      compiled.pattern!.lastIndex = 0
-      return compiled.pattern!.test(link.title) || compiled.pattern!.test(link.description ?? '') || compiled.pattern!.test(link.url)
+      query.pattern!.lastIndex = 0
+      return query.pattern!.test(link.title) || query.pattern!.test(link.description ?? '') || query.pattern!.test(link.url)
     }
   }
-  return (link) => queryMatches(compiled, link.title) !== null || linkMatchesQuery(link, text)
+  return (link) => queryMatches(query, link.title) !== null || linkMatchesQuery(link, text)
 }
 
 function LinkIcon({ link, size = 40 }: { link: NavLink; size?: number }) {
@@ -106,8 +116,8 @@ function LinkIcon({ link, size = 40 }: { link: NavLink; size?: number }) {
 function SyncBadge({ status }: { status: 'idle' | 'saving' | 'saved' | 'error' }) {
   if (status === 'idle') return null
   return (
-    <span className={cn('hidden items-center gap-1 text-[length:var(--text-10-5)] sm:flex', status === 'error' ? 'text-[var(--danger)]' : status === 'saved' ? 'text-[var(--success)]' : 'text-[var(--text-tertiary)]')}>
-      {status === 'saved' ? <CheckCircle2 size={12} /> : status === 'error' ? <AlertCircle size={12} /> : <span className="size-2 animate-pulse rounded-full bg-current" />}
+    <span role="status" aria-live="polite" aria-atomic="true" className={cn('hidden items-center gap-1 text-[length:var(--text-10-5)] sm:flex', status === 'error' ? 'text-[var(--danger)]' : status === 'saved' ? 'text-[var(--success)]' : 'text-[var(--text-tertiary)]')}>
+      {status === 'saved' ? <CheckCircle2 size={12} aria-hidden="true" /> : status === 'error' ? <AlertCircle size={12} aria-hidden="true" /> : <span className="size-2 animate-pulse rounded-full bg-current" aria-hidden="true" />}
       {status === 'saving' ? t('nav.sync.saving') : status === 'saved' ? t('nav.sync.saved') : t('nav.sync.error')}
     </span>
   )
@@ -122,7 +132,7 @@ interface CardProps {
   onEdit: (link: NavLink) => void
   onDelete: (link: NavLink) => void
   onMenu: (link: NavLink, point: { x: number; y: number }) => void
-  onMove: (link: NavLink, direction: -1 | 1) => void
+  onMove: (link: NavLink, direction: -1 | 1, trigger: HTMLButtonElement) => void
   onDropOn: (target: NavLink) => void
   onDragStart?: (link: NavLink) => void
   onDragEnd?: () => void
@@ -182,8 +192,8 @@ function LinkCard({ link, detailed, visitCount, sorting, onOpen, onEdit, onDelet
             <GripVertical size={12} /> {t('nav.sort')}
           </span>
           <span className="flex items-center gap-0.5">
-            <IconButton label={t('nav.move_up')} onClick={() => onMove(link, -1)}><ArrowUp size={13} /></IconButton>
-            <IconButton label={t('nav.move_down')} onClick={() => onMove(link, 1)}><ArrowDown size={13} /></IconButton>
+            <IconButton label={t('nav.move_up')} onClick={(event) => onMove(link, -1, event.currentTarget)}><ArrowUp size={13} /></IconButton>
+            <IconButton label={t('nav.move_down')} onClick={(event) => onMove(link, 1, event.currentTarget)}><ArrowDown size={13} /></IconButton>
           </span>
         </div>
       )}
@@ -315,7 +325,6 @@ function NavAppContent() {
   const selectedCategory = useNavStore((state) => state.selectedCategory)
   const selectedSubcategory = useNavStore((state) => state.selectedSubcategory)
   const query = useNavStore((state) => state.query)
-  const pageKey = `${selectedCategory ?? ''}|${selectedSubcategory ?? ''}|${query}`
   const load = useNavStore((state) => state.load)
   const setQuery = useNavStore((state) => state.setQuery)
   const selectCategory = useNavStore((state) => state.selectCategory)
@@ -329,7 +338,14 @@ function NavAppContent() {
   const setAssistantDock = useUi((state) => state.setAssistantDock)
   const pinyinVersion = usePinyinVersion()
   const deferredQuery = useDeferredValue(query)
-  const matcher = useMemo(() => createMatcher(deferredQuery), [deferredQuery, pinyinVersion])
+  const compiledQuery = useMemo(() => compileQuery(deferredQuery), [deferredQuery])
+  const [validFilter, setValidFilter] = useState<Query>(() => compiledQuery.error ? compileQuery('') : compiledQuery)
+  const matcher = useMemo(() => createMatcher(validFilter), [validFilter, pinyinVersion])
+  const effectiveQuery = validFilter.text.trim()
+  const pageKey = `${selectedCategory ?? ''}|${selectedSubcategory ?? ''}|${validFilter.text}`
+  useLayoutEffect(() => {
+    if (!compiledQuery.error) setValidFilter(compiledQuery)
+  }, [compiledQuery])
   const userId = useSession((state) => state.user?.id ?? '')
   const [sidebarHidden, setSidebarHidden] = useState(() => readSidebarHidden(userId))
   // The toggle belongs to the account whose session is loaded, so an account switch reads that account's
@@ -360,7 +376,7 @@ function NavAppContent() {
   const searchRef = useRef<HTMLInputElement>(null)
   const loadMoreRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => { void load(true) }, [load, userId])
   useAssistantToolRefresh(NAV_WRITE_TOOLS, () => load(true))
   useEffect(() => {
     if (typeof window === 'undefined' || !userId) return
@@ -384,7 +400,7 @@ function NavAppContent() {
   useEffect(() => {
     setSortingPinned(false)
     setSortingNormal(false)
-  }, [selectedCategory, selectedSubcategory, query])
+  }, [pageKey])
   useEffect(() => {
     setRenderPage((current) => current.key === pageKey ? current : { key: pageKey, limit: NAV_RENDER_PAGE })
   }, [pageKey])
@@ -449,7 +465,7 @@ function NavAppContent() {
     }
     return scoped.filter(matcher)
   }, [links, selectedCategory, selectedSubcategory, categories, matcher])
-  const showSmart = !selectedCategory && !selectedSubcategory && !query.trim()
+  const showSmart = !selectedCategory && !selectedSubcategory && !effectiveQuery
   const recent = useMemo(() => {
     if (!showSmart) return []
     const quota = Math.max(0, settings.display.recentLinksCount)
@@ -507,9 +523,9 @@ function NavAppContent() {
     observer.observe(node)
     return () => observer.disconnect()
   }, [hasMoreNormal, normal.length, pageKey, renderLimit])
-  const canSortPinned = !selectedCategory && !query.trim()
+  const canSortPinned = !selectedCategory && !effectiveQuery
   const normalScopeId = selectedSubcategory ?? (selectedRoot && subcategories.length === 0 ? selectedRoot.id : null)
-  const canSortNormal = !query.trim() && Boolean(normalScopeId)
+  const canSortNormal = !effectiveQuery && Boolean(normalScopeId)
   const detailed = settings.display.cardStyle === 'detailed'
   const activeSearchSource = settings.search.sources.find((source) => source.id === settings.search.selectedSourceId && source.enabled) ?? null
 
@@ -617,16 +633,30 @@ function NavAppContent() {
     ]
   }
 
-  async function moveWithin(list: NavLink[], link: NavLink, direction: -1 | 1, categoryId: string | null): Promise<void> {
+  function expandRenderWindow(required: number): void {
+    setRenderPage((current) => {
+      const base = current.key === pageKey ? current.limit : NAV_RENDER_PAGE
+      const limit = Math.max(base, Math.ceil(required / NAV_RENDER_PAGE) * NAV_RENDER_PAGE)
+      return current.key === pageKey && current.limit === limit ? current : { key: pageKey, limit }
+    })
+  }
+
+  async function moveWithin(list: NavLink[], link: NavLink, direction: -1 | 1, categoryId: string | null, trigger: HTMLButtonElement): Promise<void> {
     const index = list.findIndex((item) => item.id === link.id)
     const target = index + direction
     if (index < 0 || target < 0 || target >= list.length) return
     const next = [...list]
     ;[next[index], next[target]] = [next[target]!, next[index]!]
+    // Moving the last rendered card down would otherwise drop it beyond the window as soon as the
+    // server order returns. Grow first so neither the card nor its focused action leaves the DOM.
+    if (target + 1 > renderLimit) expandRenderWindow(target + 1)
+    const restoreFocus = document.activeElement === trigger
     try {
       await reorderLinks(categoryId ? 'category' : 'pinned', next.map((item) => item.id), categoryId ?? undefined)
     } catch (reason) {
       toast({ ...navErrorToast(reason) , tone: 'danger' })
+    } finally {
+      if (restoreFocus) window.setTimeout(() => restoreMoveFocus(link.id, direction, trigger), 0)
     }
   }
 
@@ -770,24 +800,16 @@ function NavAppContent() {
                 className="max-w-[150px]"
               />
             )}
-            <div className="relative min-w-[160px] flex-1">
-              <Search size={13} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[var(--text-quaternary)]" />
-              <Input
-                ref={searchRef}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key !== 'Escape' || isImeComposing(event)) return
-                  event.preventDefault()
-                  setQuery('')
-                  event.currentTarget.blur()
-                }}
-                placeholder={activeSearchSource && settings.search.mode === 'external' ? t('nav.search.use_engine', { name: activeSearchSource.name }) : t('nav.search.placeholder')}
-                aria-label={t('nav.search.placeholder')}
-                className="pl-7 pr-7"
-              />
-              {query && <IconButton label={t('nav.search.clear')} size="xs" className="absolute right-0 top-1/2 -translate-y-1/2" onClick={() => setQuery('')}><X size={12} /></IconButton>}
-            </div>
+            <FilterInput
+              inputRef={searchRef}
+              value={query}
+              onChange={setQuery}
+              query={compiledQuery}
+              label={t('nav.search.placeholder')}
+              placeholder={activeSearchSource && settings.search.mode === 'external' ? t('nav.search.use_engine', { name: activeSearchSource.name }) : t('nav.search.placeholder')}
+              size="panel"
+              className="mt-0 min-w-[160px] flex-1"
+            />
           </form>
           <SyncBadge status={sync} />
           <div className="ml-auto flex items-center gap-1">
@@ -863,7 +885,7 @@ function NavAppContent() {
                 action={canSortPinned ? <Button size="sm" variant={sortingPinned ? 'primary' : 'ghost'} icon={<GripVertical size={13} />} onClick={() => setSortingPinned(!sortingPinned)}>{sortingPinned ? t('nav.sort_done') : t('nav.sort')}</Button> : undefined}
               />
               <div className={cn('grid items-start [grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]', detailed ? 'gap-3' : 'gap-2')}>
-                {visiblePinned.map((link) => <LinkCard key={link.id} link={link} detailed={detailed} sorting={sortingPinned} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={(item, direction) => void moveWithin(pinned, item, direction, null)} onDropOn={(target) => dropOn(pinned, target, null)} onDragStart={(item) => setDragId(item.id)} onDragEnd={() => setDragId(null)} />)}
+                {visiblePinned.map((link) => <LinkCard key={link.id} link={link} detailed={detailed} sorting={sortingPinned} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={(item, direction, trigger) => void moveWithin(pinned, item, direction, null, trigger)} onDropOn={(target) => dropOn(pinned, target, null)} onDragStart={(item) => setDragId(item.id)} onDragEnd={() => setDragId(null)} />)}
               </div>
               {hasMorePinned && (
                 <div className="mt-3 flex justify-center">
@@ -885,11 +907,11 @@ function NavAppContent() {
             {normal.length === 0 && pinned.length > 0 ? (
               <p className="rounded-[var(--r-md)] border border-dashed border-[var(--border-subtle)] px-3 py-5 text-center text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('nav.empty.no_more')}</p>
             ) : normal.length === 0 ? (
-              <Empty art="folder" title={query.trim() ? t('nav.empty_search.title') : t('nav.empty.title')} description={query.trim() ? t('nav.empty_search.description') : t('nav.empty.description')} action={!query.trim() ? <div className="flex flex-wrap justify-center gap-2"><Button icon={<Plus size={13} />} onClick={() => openEditor()}>{t('nav.add')}</Button><Button variant="secondary" icon={<Upload size={13} />} onClick={() => setImportOpen(true)}>{t('nav.import_short')}</Button></div> : undefined} />
+              <Empty art="folder" title={effectiveQuery ? t('nav.empty_search.title') : t('nav.empty.title')} description={effectiveQuery ? t('nav.empty_search.description') : t('nav.empty.description')} action={!effectiveQuery ? <div className="flex flex-wrap justify-center gap-2"><Button icon={<Plus size={13} />} onClick={() => openEditor()}>{t('nav.add')}</Button><Button variant="secondary" icon={<Upload size={13} />} onClick={() => setImportOpen(true)}>{t('nav.import_short')}</Button></div> : undefined} />
             ) : (
               <>
                 <div className={cn('grid items-start [grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]', detailed ? 'gap-3' : 'gap-2')}>
-                  {visibleNormal.map((link) => <LinkCard key={link.id} link={link} detailed={detailed} sorting={sortingNormal} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={(item, direction) => void moveWithin(normal, item, direction, normalScopeId)} onDropOn={(target) => dropOn(normal, target, normalScopeId)} onDragStart={(item) => setDragId(item.id)} onDragEnd={() => setDragId(null)} />)}
+                  {visibleNormal.map((link) => <LinkCard key={link.id} link={link} detailed={detailed} sorting={sortingNormal} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={(item, direction, trigger) => void moveWithin(normal, item, direction, normalScopeId, trigger)} onDropOn={(target) => dropOn(normal, target, normalScopeId)} onDragStart={(item) => setDragId(item.id)} onDragEnd={() => setDragId(null)} />)}
                 </div>
                 {hasMoreNormal && (
                   <div ref={loadMoreRef} className="mt-3 flex justify-center">
