@@ -255,6 +255,36 @@ describe('music player store', () => {
     expect(history).toHaveBeenCalledWith(expect.objectContaining({ track: first, completed: true }))
   })
 
+  it('starts a crossfade inside the configured window without marking the overlapped tail complete', async () => {
+    const first = track('fade-a', { provider: 'upload', source: 'upload', updatedAt: 1 })
+    const second = track('fade-b', { provider: 'upload', source: 'upload', updatedAt: 1 })
+    const history = vi.spyOn(useMusicLibrary.getState(), 'recordHistory').mockResolvedValue(undefined)
+    useMusicSettings.getState().setLocal({ transitionMode: 'crossfade', crossfadeSeconds: 2 })
+    engineMock.canUsePreloaded.mockReturnValue(true)
+    engineMock.transition.mockImplementation(async (_request: unknown, commit: () => boolean) => { commit() })
+    useMusicPlayer.getState().setQueue([first, second], { autoplay: true })
+    await vi.waitFor(() => expect(useMusicPlayer.getState().status).toBe('playing'))
+    await vi.waitFor(() => expect(engineMock.preload).toHaveBeenCalled())
+    await Promise.resolve()
+    await Promise.resolve()
+    useMusicPlayer.setState({ positionMs: 178_500, durationMs: 180_000 })
+    engineMock.emit('timeupdate', { positionMs: 178_500, durationMs: 180_000, bufferedFraction: 1 })
+
+    await vi.waitFor(() => expect(useMusicPlayer.getState().queue.index).toBe(1))
+    expect(engineMock.transition.mock.calls[0]?.[2]).toBe(1_500)
+    expect(history).toHaveBeenCalledWith(expect.objectContaining({ track: first, completed: false }))
+  })
+
+  it('does not preload a next track when transitions are off', async () => {
+    const first = track('off-a', { provider: 'upload', source: 'upload', updatedAt: 1 })
+    const second = track('off-b', { provider: 'upload', source: 'upload', updatedAt: 1 })
+    useMusicSettings.getState().setLocal({ transitionMode: 'off' })
+    useMusicPlayer.getState().setQueue([first, second], { autoplay: true })
+    await vi.waitFor(() => expect(useMusicPlayer.getState().status).toBe('playing'))
+    await Promise.resolve()
+    expect(engineMock.preload).not.toHaveBeenCalled()
+  })
+
   it('cancels a prepared handoff when playback is paused', async () => {
     const first = track('cancel-a', { provider: 'upload', source: 'upload', updatedAt: 1 })
     const second = track('cancel-b', { provider: 'upload', source: 'upload', updatedAt: 1 })

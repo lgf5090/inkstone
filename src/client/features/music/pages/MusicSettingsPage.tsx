@@ -4,7 +4,7 @@
  * Controls write immediately (the store debounces server writes and rolls a failed one back), so
  * there is no save button that could disagree with what the player already applied.
  */
-import { useEffect, useState, type ReactElement } from 'react'
+import { useEffect, useId, useState, type ReactElement, type ReactNode } from 'react'
 import type { MessageKey } from '@shared/locales/en-US'
 import { formatBytes } from '@shared/music/format'
 import { MUSIC_STAGE_STYLES, type MusicQuality, type MusicSettings } from '@shared/music/model'
@@ -19,6 +19,7 @@ import { SectionHeader } from '../components/SectionHeader'
 import {
   LYRIC_FONT_SIZE_RANGE,
   LYRIC_LINE_HEIGHT_RANGE,
+  MUSIC_CROSSFADE_RANGE,
   useMusicSettings,
 } from '../store/settings'
 import { useMusicUi } from '../store/ui'
@@ -53,6 +54,12 @@ const ALIGN_MODES: ReadonlyArray<{ value: 'center' | 'left'; key: MessageKey }> 
   { value: 'left', key: 'music.settings.lyrics_align_left' },
 ]
 
+const TRANSITION_MODES: ReadonlyArray<{ value: 'gapless' | 'crossfade' | 'off'; key: MessageKey }> = [
+  { value: 'gapless', key: 'music.settings.transition_gapless' },
+  { value: 'crossfade', key: 'music.settings.transition_crossfade' },
+  { value: 'off', key: 'music.settings.transition_off' },
+]
+
 const METHOD_MODES = [
   { value: 'GET', label: 'GET' },
   { value: 'POST', label: 'POST' },
@@ -64,7 +71,7 @@ function Section({
   disabled = false,
 }: {
   title: string
-  children: ReactElement | ReactElement[]
+  children: ReactNode
   disabled?: boolean
 }): ReactElement {
   return (
@@ -88,6 +95,8 @@ export function MusicSettingsPage(): ReactElement {
   const setLocal = useMusicSettings((state) => state.setLocal)
   const setEq = useMusicSettings((state) => state.setEq)
   const clearSearchHistory = useMusicUi((state) => state.clearSearchHistory)
+  const transitionId = useId()
+  const crossfadeId = useId()
   const [nameFormat, setNameFormat] = useState(server.downloadNameFormat)
   const [resolverUrl, setResolverUrl] = useState(server.customResolverUrl)
   const [resolverPath, setResolverPath] = useState(server.customResolverResponsePath)
@@ -113,6 +122,7 @@ export function MusicSettingsPage(): ReactElement {
   }))
   const singleModes = SINGLE_MODES.map((option) => ({ value: option.value, label: t(option.key) }))
   const alignModes = ALIGN_MODES.map((option) => ({ value: option.value, label: t(option.key) }))
+  const transitionModes = TRANSITION_MODES.map((option) => ({ value: option.value, label: t(option.key) }))
 
   return (
     <div className="music-settings">
@@ -177,6 +187,29 @@ export function MusicSettingsPage(): ReactElement {
         <SettingRow title={t('music.settings.autoplay.title')}>
           <Switch checked={server.autoPlay} disabled={!serverLoaded} onChange={(autoPlay) => save({ autoPlay })} label={t('music.settings.autoplay.title')} />
         </SettingRow>
+        <SettingRow title={t('music.settings.transition.title')} description={t('music.settings.transition_hint')} controlId={transitionId}>
+          <Segmented
+            id={transitionId}
+            value={local.transitionMode}
+            options={transitionModes}
+            onChange={(transitionMode) => setLocal({ transitionMode })}
+            label={t('music.settings.transition.title')}
+          />
+        </SettingRow>
+        {local.transitionMode === 'crossfade' && (
+          <SettingRow title={t('music.settings.crossfade.title')} controlId={crossfadeId}>
+            <Slider
+              id={crossfadeId}
+              label={t('music.settings.crossfade.title')}
+              value={local.crossfadeSeconds}
+              min={MUSIC_CROSSFADE_RANGE.min}
+              max={MUSIC_CROSSFADE_RANGE.max}
+              step={MUSIC_CROSSFADE_RANGE.step}
+              suffix="s"
+              onChange={(crossfadeSeconds) => setLocal({ crossfadeSeconds })}
+            />
+          </SettingRow>
+        )}
         <SettingRow title={t('music.settings.pure_mode.title')} description={t('music.settings.pure_mode.description')}>
           <Switch checked={server.pureMode} disabled={!serverLoaded} onChange={(pureMode) => save({ pureMode })} label={t('music.settings.pure_mode.title')} />
         </SettingRow>

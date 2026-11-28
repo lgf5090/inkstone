@@ -39,6 +39,7 @@ const SAVE_DELAY_MS = 600
 /** The rate ladder the player and the settings panel share. */
 export const MUSIC_RATE_RANGE = { min: 0.5, max: 3, step: 0.25 } as const
 export const MUSIC_VOLUME_RANGE = { min: 0, max: 1 } as const
+export const MUSIC_CROSSFADE_RANGE = { min: 2, max: 12, step: 1 } as const
 
 export const LYRIC_FONT_SIZE_RANGE = { min: 14, max: 40 } as const
 export const LYRIC_LINE_HEIGHT_RANGE = { min: 1.2, max: 2.6 } as const
@@ -66,6 +67,8 @@ export interface MusicLocalPreferences {
   muted: boolean
   mode: MusicPlayMode
   rate: number
+  transitionMode: 'gapless' | 'crossfade' | 'off'
+  crossfadeSeconds: number
   eq: EqSettings
   lyrics: MusicLyricPreferences
   stageStyle: MusicStageStyle
@@ -81,6 +84,8 @@ export function defaultLocalPreferences(): MusicLocalPreferences {
     muted: false,
     mode: 'order',
     rate: 1,
+    transitionMode: 'gapless',
+    crossfadeSeconds: 6,
     eq: { ...DEFAULT_EQ_SETTINGS, gains: [...DEFAULT_EQ_GAINS] },
     lyrics: { ...DEFAULT_LYRIC_PREFERENCES },
     stageStyle: 'classic',
@@ -172,6 +177,12 @@ function readLocal(value: unknown): MusicLocalPreferences {
       MUSIC_RATE_RANGE.min,
       MUSIC_RATE_RANGE.max,
     ),
+    transitionMode: oneOf(value.transitionMode, ['gapless', 'crossfade', 'off'] as const, defaults.transitionMode),
+    crossfadeSeconds: Math.trunc(clamp(
+      typeof value.crossfadeSeconds === 'number' ? value.crossfadeSeconds : defaults.crossfadeSeconds,
+      MUSIC_CROSSFADE_RANGE.min,
+      MUSIC_CROSSFADE_RANGE.max,
+    )),
     eq: sanitizeEqSettings(value.eq),
     lyrics: readLyrics(value.lyrics),
     stageStyle: oneOf(value.stageStyle, MUSIC_STAGE_STYLES, defaults.stageStyle),
@@ -216,6 +227,8 @@ function mergeLocal(current: MusicLocalPreferences, patch: Partial<MusicLocalPre
   }
   next.volume = clamp(next.volume, MUSIC_VOLUME_RANGE.min, MUSIC_VOLUME_RANGE.max)
   next.rate = clamp(next.rate, MUSIC_RATE_RANGE.min, MUSIC_RATE_RANGE.max)
+  next.transitionMode = oneOf(next.transitionMode, ['gapless', 'crossfade', 'off'] as const, current.transitionMode)
+  next.crossfadeSeconds = Math.trunc(clamp(next.crossfadeSeconds, MUSIC_CROSSFADE_RANGE.min, MUSIC_CROSSFADE_RANGE.max))
   if (!isPlayMode(next.mode)) next.mode = current.mode
   next.stageStyle = oneOf(next.stageStyle, MUSIC_STAGE_STYLES, current.stageStyle)
   next.preferredLyricsPane = next.preferredLyricsPane === 'stage' ? 'stage' : 'lyrics'

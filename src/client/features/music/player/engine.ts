@@ -122,6 +122,7 @@ export class MusicAudioEngine {
   private rate = 1
   private fadeGeneration = 0
   private fadeFrame = 0
+  private outgoing: HTMLAudioElement | null = null
 
   subscribe<K extends MusicEngineEventName>(name: K, listener: Listener<EngineEvents[K]>): () => void {
     let set = this.listeners.get(name)
@@ -217,7 +218,7 @@ export class MusicAudioEngine {
     return Boolean(preloaded && preloaded.url === absoluteUrl(url) && !preloaded.audio.error && preloaded.audio.readyState >= 3)
   }
 
-  async transition(request: MusicEngineLoadRequest, commit: () => boolean): Promise<void> {
+  async transition(request: MusicEngineLoadRequest, commit: () => boolean, crossfadeMs = 0): Promise<void> {
     const source = absoluteUrl(request.url)
     const preloaded = this.preloaded?.url === source ? this.preloaded : null
     if (!preloaded || !this.canUsePreloaded(source)) {
@@ -255,8 +256,13 @@ export class MusicAudioEngine {
       if (!accepted) throw this.replacedError()
       this.audio = candidate
       this.bindAudio(candidate)
-      candidate.volume = this.volume
-      if (previous && previous !== candidate) this.releaseAudio(previous)
+      if (previous && previous !== candidate && Number.isFinite(crossfadeMs) && crossfadeMs > 0) {
+        this.outgoing = previous
+        this.crossfadePair(previous, candidate, crossfadeMs)
+      } else {
+        candidate.volume = this.volume
+        if (previous && previous !== candidate) this.releaseAudio(previous)
+      }
     } catch (error) {
       if (this.audio !== candidate) this.releaseAudio(candidate)
       throw error
@@ -364,11 +370,13 @@ export class MusicAudioEngine {
   setMuted(muted: boolean): void {
     this.muted = muted
     if (this.audio) this.audio.muted = muted
+    if (this.outgoing) this.outgoing.muted = muted
   }
 
   setRate(rate: number): void {
     this.rate = clampRate(rate)
     if (this.audio) this.audio.playbackRate = this.rate
+    if (this.outgoing) this.outgoing.playbackRate = this.rate
   }
 
   private element(): HTMLAudioElement {
@@ -445,6 +453,42 @@ export class MusicAudioEngine {
       window.cancelAnimationFrame(this.fadeFrame)
       this.fadeFrame = 0
     }
+    const outgoing = this.outgoing
+    this.outgoing = null
+    if (outgoing && outgoing !== this.audio) this.releaseAudio(outgoing)
+  }
+
+  private crossfadePair(outgoing: HTMLAudioElement, incoming: HTMLAudioElement, durationMs: number): void {
+    const fromOutgoing = outgoing.volume
+    const targetIncoming = this.volume
+    incoming.volume = 0
+    const generation = ++this.fadeGeneration
+    let finished = false
+    const finish = (): void => {
+      if (finished || generation !== this.fadeGeneration) return
+      finished = true
+      incoming.volume = targetIncoming
+      outgoing.volume = 0
+      this.fadeFrame = 0
+      this.outgoing = null
+      this.releaseAudio(outgoing)
+    }
+    const start = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    const step = (): void => {
+      if (finished || generation !== this.fadeGeneration) return
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+      const progress = Math.min(1, (now - start) / durationMs)
+      const eased = 0.5 - 0.5 * Math.cos(Math.PI * progress)
+      outgoing.volume = fromOutgoing * (1 - eased)
+      incoming.volume = targetIncoming * eased
+      if (progress < 1) {
+        this.fadeFrame = window.requestAnimationFrame(step)
+        return
+      }
+      finish()
+    }
+    this.fadeFrame = window.requestAnimationFrame(step)
+    window.setTimeout(finish, durationMs + 120)
   }
 
   private fadeTo(audio: HTMLAudioElement, to: number, durationMs: number, done?: () => void): void {

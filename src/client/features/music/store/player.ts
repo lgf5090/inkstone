@@ -498,7 +498,8 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
 
   const prepareTransition = (): void => {
     const state = get()
-    if (state.status !== 'playing' || musicAudioEngine.remotePlaybackActive()) {
+    const transitionMode = useMusicSettings.getState().local.transitionMode
+    if (state.status !== 'playing' || transitionMode === 'off' || musicAudioEngine.remotePlaybackActive()) {
       cancelTransition()
       return
     }
@@ -539,6 +540,11 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
 
   const commitTransition = async (): Promise<boolean> => {
     const candidate = transitionCandidate
+    const transitionMode = useMusicSettings.getState().local.transitionMode
+    if (transitionMode === 'off') {
+      cancelTransition()
+      return false
+    }
     if (!candidate?.request || candidate.generation !== generation || get().queue !== candidate.sourceQueue) return false
     if (get().status !== 'playing' || musicAudioEngine.remotePlaybackActive()) {
       cancelTransition()
@@ -552,11 +558,17 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       muted: get().muted,
       rate: get().rate,
     }
+    const crossfadeMs = transitionMode === 'crossfade'
+      ? Math.min(
+        useMusicSettings.getState().local.crossfadeSeconds * 1_000,
+        Math.max(0, get().durationMs - get().positionMs),
+      )
+      : 0
     let committed = false
     const commit = (): boolean => {
       if (candidate.generation !== generation || get().queue !== candidate.sourceQueue || get().status !== 'playing') return false
       generation++
-      finishListen(true)
+      finishListen(crossfadeMs === 0)
       refreshedStreamTrackId = null
       listenTrackId = candidate.track.id
       listenPositionMs = 0
@@ -583,7 +595,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       return true
     }
     try {
-      await musicAudioEngine.transition(request, commit)
+      await musicAudioEngine.transition(request, commit, crossfadeMs)
     } catch (error) {
       if (!committed) console.warn('[inkstone] Music gapless handoff fell back to the track end:', error)
       return false
@@ -680,7 +692,12 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
         cancelTransition()
       } else {
         const remaining = durationMs - positionMs
-        if (remaining <= GAPLESS_LEAD_MS && remaining > 0 && musicAudioEngine.canUsePreloaded(transitionCandidate.sourceUrl)) {
+        const preferences = useMusicSettings.getState().local
+        const configuredLead = preferences.transitionMode === 'crossfade'
+          ? preferences.crossfadeSeconds * 1_000
+          : GAPLESS_LEAD_MS
+        const lead = Math.min(configuredLead, durationMs / 2)
+        if (remaining <= lead && remaining > 0 && musicAudioEngine.canUsePreloaded(transitionCandidate.sourceUrl)) {
           void commitTransition()
         }
       }

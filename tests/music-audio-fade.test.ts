@@ -131,6 +131,36 @@ describe('the audio engine fade and gain', () => {
     expect(engine.currentTimeMs()).toBe(candidate.currentTime * 1000)
   })
 
+  it('ramps both voices during a crossfade and releases the outgoing voice', async () => {
+    const created: FakeAudio[] = []
+    vi.stubGlobal('Audio', function Audio() {
+      const element = new FakeAudio()
+      created.push(element)
+      return element
+    } as unknown as typeof Audio)
+    const engine = new MusicAudioEngine()
+    const request = { autoplay: true, volume: 0.8, muted: false, rate: 1 }
+    await engine.play({ ...request, url: '/api/music/media/stream/1' })
+    await vi.advanceTimersByTimeAsync(300)
+    engine.preload({ ...request, url: '/api/music/media/stream/2' })
+    const outgoing = created[0]!
+    const incoming = created[1]!
+
+    await engine.transition({ ...request, url: '/api/music/media/stream/2' }, () => true, 1_200)
+    expect(incoming.volume).toBe(0)
+    expect(outgoing.volume).toBeCloseTo(0.8)
+    engine.setMuted(true)
+    expect(incoming.muted).toBe(true)
+    expect(outgoing.muted).toBe(true)
+    engine.setMuted(false)
+    await vi.advanceTimersByTimeAsync(600)
+    expect(incoming.volume).toBeCloseTo(0.4, 1)
+    expect(outgoing.volume).toBeCloseTo(0.4, 1)
+    await vi.advanceTimersByTimeAsync(700)
+    expect(incoming.volume).toBeCloseTo(0.8)
+    expect(outgoing.src).toBe('')
+  })
+
   it('releases an uncommitted candidate and leaves the current track playing', async () => {
     const created: FakeAudio[] = []
     vi.stubGlobal('Audio', function Audio() {

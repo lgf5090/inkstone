@@ -141,6 +141,31 @@ describe('music settings server writes', () => {
   })
 })
 
+describe('music local transition preferences', () => {
+  it('clamps the crossfade duration to the supported range', () => {
+    useMusicSettings.getState().resetLocal()
+    useMusicSettings.getState().setLocal({ transitionMode: 'crossfade', crossfadeSeconds: 99 })
+    expect(useMusicSettings.getState().local).toMatchObject({ transitionMode: 'crossfade', crossfadeSeconds: 12 })
+  })
+
+  it('shows the duration control only for crossfade and updates the local mode', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(answer(DEFAULT_MUSIC_SETTINGS)))
+    vi.spyOn(musicApi, 'account').mockResolvedValue({ account: null })
+    useMusicSettings.getState().resetLocal()
+    useMusicSettings.getState().setLocal({ transitionMode: 'crossfade', crossfadeSeconds: 8 })
+    rendered = renderElement(createElement(MusicSettingsPage))
+    await settle()
+
+    const duration = rendered.container.querySelector<HTMLInputElement>('input[aria-label="Crossfade duration"]')
+    expect(duration?.value).toBe('8')
+    const gapless = [...rendered.container.querySelectorAll<HTMLButtonElement>('[role="radio"]')]
+      .find((button) => button.textContent?.trim() === 'Gapless')!
+    await act(async () => { gapless.click() })
+    expect(useMusicSettings.getState().local.transitionMode).toBe('gapless')
+    expect(rendered.container.querySelector('input[aria-label="Crossfade duration"]')).toBeNull()
+  })
+})
+
 describe('MusicSettingsPage loading and account states', () => {
   it('disables server controls until the settings GET completes', async () => {
     const initialGet = deferred<Response>()
