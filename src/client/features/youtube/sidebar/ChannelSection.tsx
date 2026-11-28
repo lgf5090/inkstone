@@ -266,7 +266,7 @@ function ChannelRow({
             menu.close()
             setMenuOpen(true)
           }}
-          className="absolute right-0.5 opacity-100 md:opacity-0 md:group-hover:opacity-100"
+          className="absolute right-0.5 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100"
         >
           <MoreHorizontal size={12} />
         </IconButton>
