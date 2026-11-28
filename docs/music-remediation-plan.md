@@ -50,7 +50,7 @@
 | M22 | P2 | 查询取消与搜索结果 key 校验 | DONE | 16dfe21f9 |
 | M23 | P2 | 乐观更新逐项回滚与批量删除刷新 | DONE | 16dfe21f9 |
 | M24 | P2 | MediaSession 播放位置持续更新 | DONE | 5be951718 |
-| M25 | P2 | 大队列窗口化渲染 | DONE | c35d86486 + 71eb4df0c |
+| M25 | P2 | 大队列窗口化渲染 | DONE | c35d86486 + 71eb4df0c + 3669d4eb5 |
 | M26 | P2 | MusicApp 页面级懒加载 | DONE | fafbc57aa |
 | M27 | P2 | LRC offset、AI 补译、YRC 导出 | DONE | c251754ef |
 | M28 | P2 | 编辑当前曲同步播放器与 MediaSession | DONE | d5d4d6e5a |
@@ -208,6 +208,7 @@
 - `f3ce56c38`：WP10 备份拆为纯 codec 与 D1/SQL 编排，backup.ts 1468→476 行；23 个备份用例通过，SQL 文本与顺序保持不变。
 - `cd0c546a1`：WP10 云盘页拆为页面编排、来源面板、选择与传输模块，CloudDrivePage 1179→482 行；13 个回归用例通过，ESLint 与客户端类型检查通过。
 - `71eb4df0c`：WP8 真实浏览器发现隐藏队列打开后未定位当前曲；改为视口可见时重定位，6 个窗口化用例通过。
+- `3669d4eb5`：WP8 继续修复抽屉无滚动容器与 flex 占位压缩；外部 Chrome 实测 5000 首仅挂载 30 行，当前第 2500 首可见，scrollHeight 250018px。
 
 ## 兼容表面移除窗口
 
