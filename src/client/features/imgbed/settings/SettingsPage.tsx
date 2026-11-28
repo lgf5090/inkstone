@@ -161,7 +161,7 @@ function StatusTab(): ReactElement {
         )}
       </div>
       <div className="flex flex-wrap gap-2">
-        <a href="/api/imgbed/manage/backup" className="inline-flex min-h-8 items-center rounded-[var(--r-sm)] border border-[var(--border-default)] px-2 text-[length:var(--text-11.5)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]">{t('imgbed.settings.export')}</a>
+        <a href="/api/imgbed/manage/backup" className="inline-flex min-h-8 items-center rounded-[var(--r-sm)] border border-[var(--border-default)] px-2 text-[length:var(--text-12)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]">{t('imgbed.settings.export')}</a>
         <Button size="sm" variant="secondary" loading={exporting} onClick={() => { setExporting(true); void exportFullBackup().catch((reason: Error) => toast({ title: reason.message, tone: 'danger' })).finally(() => setExporting(false)) }}>{t('imgbed.settings.export_archive')}</Button>
         <Button size="sm" variant="secondary" onClick={() => restoreRef.current?.click()}>{t('imgbed.settings.restore')}</Button>
         <input ref={restoreRef} type="file" accept="application/json,.json" hidden onChange={(event) => void restore(event)} />
