@@ -5,6 +5,7 @@ import type { ImgbedFile, ImgbedPart } from '@shared/imgbed/model'
 import type { Env } from '../env'
 import type { ResolvedChannel } from './channels'
 import { imgbedMetric } from './metrics'
+import { readStreamWithinLimit } from '../lib/request'
 
 export interface StorageFile {
   id: string
@@ -507,6 +508,100 @@ export async function deleteWholeFile(env: Env, channel: ResolvedChannel, file: 
     }
     default: throw new StorageError('Unsupported channel')
   }
+}
+
+export interface CopyWholeFileOptions {
+  overwrite?: boolean
+}
+
+/** Copy bytes without changing the source row; the caller commits the destination metadata. */
+export async function copyWholeFile(
+  env: Env,
+  channel: ResolvedChannel,
+  file: ImgbedFile,
+  newId: string,
+  commit: (objectKey: string) => Promise<void>,
+  options: CopyWholeFileOptions = {},
+): Promise<{ objectKey: string; metadata: Record<string, string> }> {
+  if (newId === file.id) throw new StorageError('Source and destination are the same', 400)
+  if ((channel.type as string) === 'external') {
+    await commit('')
+    return { objectKey: '', metadata: {} }
+  }
+  const overwrite = options.overwrite === true
+  const oldKey = file.objectKey || file.id
+  if (channel.type === 'cfr2') {
+    if (!env.FILES) throw new StorageError('R2 storage is not configured', 503)
+    const object = await env.FILES.get(oldKey)
+    if (!object) throw new StorageError('R2 object not found', 404)
+    const newKey = r2ObjectKey(`${newId}.${crypto.randomUUID()}`, file.fileType, newId)
+    const written = await env.FILES.put(newKey, object.body, {
+      httpMetadata: { contentType: file.fileType },
+      ...(overwrite ? {} : { onlyIf: { etagDoesNotMatch: '*' } }),
+    })
+    if (!written) throw new StorageError('The target file already exists', 409)
+    try { await commit(newKey) }
+    catch (error) {
+      await env.FILES.delete(newKey).catch((cleanupError) => {
+        imgbedMetric('warn', 'maintenance.failure', { stage: 'r2-copy-rollback', error: (cleanupError as Error).message })
+      })
+      throw error
+    }
+    return { objectKey: newKey, metadata: {} }
+  }
+  if (channel.type === 's3') {
+    const newKey = `${newId}.${crypto.randomUUID()}`
+    await copyS3Object(channel, oldKey, newKey, file.fileType, overwrite)
+    try { await commit(newKey) }
+    catch (error) {
+      await deleteS3Object(channel, newKey).catch((cleanupError) => {
+        imgbedMetric('warn', 'maintenance.failure', { stage: 's3-copy-rollback', error: (cleanupError as Error).message })
+      })
+      throw error
+    }
+    return { objectKey: newKey, metadata: { S3FileKey: newKey } }
+  }
+  if (channel.type === 'webdav') {
+    if (channelConfig(channel, 'createDirectory', true) === true) {
+      let prefix = ''
+      for (const folder of newId.split('/').slice(0, -1)) {
+        prefix = prefix ? `${prefix}/${folder}` : folder
+        await fetch(webdavUrl(channel, prefix), { method: 'MKCOL', headers: webdavHeaders(channel) })
+          .then((response) => response.body?.cancel()).catch((error) => {
+            imgbedMetric('warn', 'maintenance.failure', { stage: 'webdav-copy-mkcol', error: (error as Error).message })
+          })
+      }
+    }
+    const response = await fetch(webdavUrl(channel, oldKey), {
+      method: 'COPY',
+      headers: { ...webdavHeaders(channel), Destination: webdavUrl(channel, newId), Overwrite: overwrite ? 'T' : 'F' },
+    })
+    await response.body?.cancel().catch(() => {})
+    if (!response.ok) throw new StorageError(`WebDAV copy failed (${response.status})`, response.status === 412 ? 409 : 502)
+    try { await commit(newId) }
+    catch (error) {
+      await fetch(webdavUrl(channel, newId), { method: 'DELETE', headers: webdavHeaders(channel) })
+        .then((cleanup) => cleanup.body?.cancel()).catch((cleanupError) => {
+          imgbedMetric('warn', 'maintenance.failure', { stage: 'webdav-copy-rollback', error: (cleanupError as Error).message })
+        })
+      throw error
+    }
+    return { objectKey: newId, metadata: { WebDAVFilePath: newId } }
+  }
+
+  const response = await getWholeFile(env, channel, file)
+  if (!response) throw new StorageError('Source object not found', 404)
+  const bytes = await readStreamWithinLimit(response.body, 100 * 1024 * 1024)
+  if (!bytes) throw new StorageError('Source object is too large to copy', 413)
+  const copied = await putWholeFile(env, channel, { id: newId, fileName: file.fileName, fileType: file.fileType, bytes })
+  try { await commit(copied.objectKey) }
+  catch (error) {
+    await deleteWholeFile(env, channel, { ...file, id: newId, objectKey: copied.objectKey, parts: null, isChunked: false }).catch((cleanupError) => {
+      imgbedMetric('warn', 'maintenance.failure', { stage: 'copy-rollback', error: (cleanupError as Error).message })
+    })
+    throw error
+  }
+  return { objectKey: copied.objectKey, metadata: copied.metadata as Record<string, string> }
 }
 
 export interface MoveWholeFileOptions {

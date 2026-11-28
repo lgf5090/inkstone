@@ -81,6 +81,34 @@ export const IMGBED_ALBUM_FILE_STATEMENTS: readonly string[] = [
      ON imgbed_album_files(file_id, album_id)`,
 ]
 
+export const IMGBED_DAV_SCHEMA_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS imgbed_dav_locks (
+    token TEXT PRIMARY KEY,
+    path TEXT NOT NULL,
+    scope TEXT NOT NULL DEFAULT 'exclusive',
+    depth TEXT NOT NULL DEFAULT 'infinity',
+    owner TEXT NOT NULL DEFAULT '',
+    expires_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_imgbed_dav_locks_path
+     ON imgbed_dav_locks(path, expires_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_imgbed_dav_locks_expiry
+     ON imgbed_dav_locks(expires_at)`,
+
+  `CREATE TABLE IF NOT EXISTS imgbed_dav_directories (
+    path TEXT PRIMARY KEY,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+
+  `CREATE TABLE IF NOT EXISTS imgbed_dav_properties (
+    path TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+]
+
 export const IMGBED_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS imgbed_files (
     id TEXT PRIMARY KEY,
@@ -238,6 +266,7 @@ export const IMGBED_SCHEMA_STATEMENTS: readonly string[] = [
   ...IMGBED_SHARE_TOKEN_STATEMENTS,
   ...IMGBED_ALBUM_STATEMENTS,
   ...IMGBED_ALBUM_FILE_STATEMENTS,
+  ...IMGBED_DAV_SCHEMA_STATEMENTS,
 ]
 
 export const IMGBED_REQUIRED_TABLES = [
@@ -252,6 +281,9 @@ export const IMGBED_REQUIRED_TABLES = [
   'imgbed_share_tokens',
   'imgbed_albums',
   'imgbed_album_files',
+  'imgbed_dav_locks',
+  'imgbed_dav_directories',
+  'imgbed_dav_properties',
 ] as const
 
 const FILES_COLUMNS = [
@@ -287,6 +319,9 @@ export const IMGBED_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>
     'share_expires_at', 'share_revoked_at', 'created_at', 'updated_at',
   ],
   imgbed_album_files: ['album_id', 'file_id', 'created_at'],
+  imgbed_dav_locks: ['token', 'path', 'scope', 'depth', 'owner', 'expires_at', 'created_at'],
+  imgbed_dav_directories: ['path', 'created_at', 'updated_at'],
+  imgbed_dav_properties: ['path', 'value', 'updated_at'],
 }
 
 export const IMGBED_REQUIRED_INDEXES = [
@@ -311,4 +346,6 @@ export const IMGBED_REQUIRED_INDEXES = [
   'idx_imgbed_share_tokens_expiry',
   'idx_imgbed_albums_updated',
   'idx_imgbed_album_files_file',
+  'idx_imgbed_dav_locks_path',
+  'idx_imgbed_dav_locks_expiry',
 ] as const

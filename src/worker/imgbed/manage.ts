@@ -44,7 +44,7 @@ import {
   softDeleteFiles,
   customerRows,
 } from './store'
-import { blockedIps, blockIp, scopeAllows, unblockIp } from './tokens'
+import { blockedIps, blockIp, isIpBlockedByEntries, scopeAllows, unblockIp } from './tokens'
 import { clientPublicFileUrl, moveWholeFile } from './storage'
 import { purgeFiles } from './trash'
 
@@ -598,8 +598,11 @@ imgbedManageRoutes.get('/manage/customers', async (c) => {
   const start = Math.max(0, Number(url.searchParams.get('start') ?? 0))
   const count = Math.max(1, Math.min(200, Number(url.searchParams.get('count') ?? 20)))
   const rows = await customerRows(c.env.DB, start, count)
-  const blocked = new Set(await blockedIps(c.env.DB))
-  return c.json({ customers: rows.map((row) => ({ ...row, blocked: blocked.has(row.ip) })), blocked: [...blocked] })
+  const blockedEntries = await blockedIps(c.env.DB)
+  return c.json({
+    customers: rows.map((row) => ({ ...row, blocked: isIpBlockedByEntries(row.ip, blockedEntries) })),
+    blocked: blockedEntries,
+  })
 })
 
 imgbedManageRoutes.get('/manage/customers/files', async (c) => {
@@ -614,8 +617,8 @@ imgbedManageRoutes.get('/manage/customers/files', async (c) => {
 
 imgbedManageRoutes.post('/manage/customers/blocked-ips', async (c) => {
   await requireImgbedActor(c, 'manage')
-  const body = await c.req.json().catch(() => null) as { ip?: string } | null
-  if (!body?.ip || body.ip.length > 64) throw ApiError.badRequest('ip is required')
+  const body = await c.req.json().catch(() => null) as { ip?: unknown } | null
+  if (typeof body?.ip !== 'string' || !body.ip || body.ip.length > 64) throw ApiError.badRequest('ip is required')
   await blockIp(c.env.DB, body.ip)
   return c.json({ ok: true })
 })

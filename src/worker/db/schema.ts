@@ -80,6 +80,7 @@ import {
   IMGBED_SHARE_TOKEN_STATEMENTS,
   IMGBED_ALBUM_STATEMENTS,
   IMGBED_ALBUM_FILE_STATEMENTS,
+  IMGBED_DAV_SCHEMA_STATEMENTS,
 } from '../imgbed/schema'
 import {
   CLOUDFLARE_REQUIRED_COLUMNS,
@@ -5386,6 +5387,10 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
   {
     version: 492,
     statements: IMGBED_ALBUM_FILE_STATEMENTS,
+  },
+  {
+    version: 495,
+    statements: [...IMGBED_DAV_SCHEMA_STATEMENTS],
   },
 ]
 

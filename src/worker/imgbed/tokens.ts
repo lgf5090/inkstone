@@ -1,6 +1,8 @@
 import type { ImgbedTokenScope } from '@shared/imgbed/model'
 import { newId } from '../lib/id'
 import { sha256Hex, toBase64Url } from '../lib/encoding'
+import { parseIpCidr } from '../lib/request'
+import { ApiError } from '../lib/errors'
 
 export interface ImgbedTokenRecord {
   id: string
@@ -167,20 +169,38 @@ export async function purgeTokens(db: D1Database, now = Date.now()): Promise<num
   return expired.results.length
 }
 
+export function normalizeBlockedIp(value: string): string {
+  const parsed = parseIpCidr(value)
+  if (!parsed) throw ApiError.badRequest('Enter a valid IPv4/IPv6 address or CIDR')
+  return parsed.normalized
+}
+
+export function isIpBlockedByEntries(ip: string | null, entries: readonly string[]): boolean {
+  if (!ip) return false
+  const address = parseIpCidr(ip)
+  return entries.some((entry) => {
+    const network = parseIpCidr(entry)
+    if (address && network) {
+      return address.family === network.family && (address.bits & network.mask) === network.bits
+    }
+    return entry.trim().toLowerCase() === ip.trim().toLowerCase()
+  })
+}
+
 export async function isIpBlocked(db: D1Database, ip: string | null): Promise<boolean> {
   if (!ip) return false
-  const row = await db.prepare('SELECT 1 AS found FROM imgbed_blocked_ips WHERE ip = ?1').bind(ip).first<{ found: number }>()
-  return Boolean(row?.found)
+  return isIpBlockedByEntries(ip, await blockedIps(db))
 }
 
 export async function blockIp(db: D1Database, ip: string): Promise<void> {
+  const normalized = normalizeBlockedIp(ip)
   await db.prepare(
     'INSERT INTO imgbed_blocked_ips (ip, created_at) VALUES (?1, ?2) ON CONFLICT(ip) DO NOTHING',
-  ).bind(ip, Date.now()).run()
+  ).bind(normalized, Date.now()).run()
 }
 
 export async function unblockIp(db: D1Database, ip: string): Promise<void> {
-  await db.prepare('DELETE FROM imgbed_blocked_ips WHERE ip = ?1').bind(ip).run()
+  await db.prepare('DELETE FROM imgbed_blocked_ips WHERE ip = ?1').bind(normalizeBlockedIp(ip)).run()
 }
 
 export async function blockedIps(db: D1Database): Promise<string[]> {

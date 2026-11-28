@@ -15,7 +15,7 @@ function setup() {
   const sqlite = new DatabaseSync(':memory:')
   for (const statement of SCHEMA_STATEMENTS) sqlite.exec(statement)
   const db = makeD1(sqlite)
-  const env = testBindings(db, { FILES: testR2Bucket() })
+  const env = testBindings(db, { FILES: testR2Bucket(), TRUSTED_PROXY_CIDRS: '127.0.0.1' })
   const app = new Hono<AppBindings>()
   app.onError((error, c) => errorResponse(c, error))
   app.route('/api/imgbed', imgbedUploadRoutes)
@@ -29,16 +29,17 @@ async function token(db: D1Database) {
 describe('imgbed upload guard', () => {
   it('blocks both single and multipart uploads for a blocked IP', async () => {
     const { db, env, app } = setup()
-    await blockIp(db, 'local')
+    await blockIp(db, '203.0.113.0/24')
     const bearer = await token(db)
+    const headers = { authorization: `Bearer ${bearer}`, 'x-forwarded-for': '203.0.113.42' }
     const form = new FormData()
     form.append('file', new File([new TextEncoder().encode('hello')], 'hello.png', { type: 'image/png' }))
     const single = await app.request('/api/imgbed/upload?uploadChannel=cfr2', {
-      method: 'POST', headers: { authorization: `Bearer ${bearer}` }, body: form,
+      method: 'POST', headers, body: form,
     }, env)
     expect(single.status).toBe(403)
     const init = await app.request('/api/imgbed/uploads/init', {
-      method: 'POST', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+      method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
       body: JSON.stringify({ fileName: 'large.png', fileType: 'image/png', size: 1024, channel: 'cfr2' }),
     }, env)
     expect(init.status).toBe(403)

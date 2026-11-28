@@ -42398,6 +42398,9 @@ const allowed = new Map([
     "// Standalone Hono requests have no Worker lifecycle context. The write is already observed by",
     "// the catch above; production always registers it with waitUntil.",
   ]],
+  ["src/worker/imgbed/storage.ts", [
+    "/** Copy bytes without changing the source row; the caller commits the destination metadata. */",
+  ]],
   ["src/worker/imgbed/trash.ts", [
     "/** Remove stored objects before their metadata; a failed object delete leaves a retryable trash row. */",
   ]],

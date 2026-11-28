@@ -117,8 +117,12 @@ describe('imgbed WebDAV', () => {
   it('advertises the DAV methods on OPTIONS', async () => {
     const response = await imgbedDavRoutes.request('/', { method: 'OPTIONS' })
     expect(response.status).toBe(200)
-    expect(response.headers.get('DAV')).toBe('1')
+    expect(response.headers.get('DAV')).toBe('1, 2')
     expect(response.headers.get('Allow')).toContain('PROPFIND')
+    expect(response.headers.get('Allow')).toContain('LOCK')
+    expect(response.headers.get('Allow')).toContain('UNLOCK')
+    expect(response.headers.get('Allow')).toContain('PROPPATCH')
+    expect(response.headers.get('Allow')).toContain('COPY')
     expect(response.headers.get('MS-Author-Via')).toBe('DAV')
   })
 })
