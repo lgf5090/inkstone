@@ -702,26 +702,41 @@ export class NavStore {
     links: readonly NavImportLink[],
     skipExisting: boolean,
     checkMergedNesting = true,
-  ): Promise<{ imported: number; importedCategories: number; skipped: number }> {
+  ): Promise<{
+    imported: number
+    importedCategories: number
+    skipped: number
+    categoryIds: string[]
+    linkIds: string[]
+    categoryIdMap: Record<string, string>
+    linkIdMap: Record<string, string>
+  }> {
     if (checkMergedNesting) await this.assertTwoLevelTree(categories)
     const existingUrls = skipExisting ? await this.existingLinkUrls() : new Set<string>()
     const foreignCategories = await this.idsOwnedByAnotherUser('nav_categories', categories.map((category) => category.id))
     const foreignLinks = await this.idsOwnedByAnotherUser('nav_links', links.map((link) => link.id))
-    let skipped = foreignCategories.size + foreignLinks.size
+    const categoryIdMap = Object.fromEntries([...foreignCategories].map((id) => [id, newId()]))
+    const linkIdMap = Object.fromEntries([...foreignLinks].map((id) => [id, newId()]))
+    const remappedCategories = categories.map((category) => ({
+      ...category,
+      id: categoryIdMap[category.id] ?? category.id,
+      parentId: category.parentId && categoryIdMap[category.parentId] ? categoryIdMap[category.parentId]! : category.parentId,
+    }))
+    const remappedLinks = links.map((link) => ({
+      ...link,
+      id: linkIdMap[link.id] ?? link.id,
+      categoryId: categoryIdMap[link.categoryId] ?? link.categoryId,
+    }))
+    let skipped = 0
     const now = Date.now()
-    const insertableCategories = categories.filter((category) => !foreignCategories.has(category.id))
-    for (const chunk of inChunks(insertableCategories, MAX_BATCH_STATEMENTS)) {
+    for (const chunk of inChunks(remappedCategories, MAX_BATCH_STATEMENTS)) {
       await this.db.batch(chunk.map((category) => this.db
         .prepare(`INSERT INTO nav_categories (id, user_id, name, icon, parent_id, password_hash, use_default_password, sort_order, created_at, updated_at, kind)
           VALUES (?1, ?2, ?3, ?4, ?5, NULL, 0, ?6, ?7, ?7, ?8)
           ON CONFLICT(user_id, id) DO UPDATE SET name = excluded.name, icon = excluded.icon, parent_id = excluded.parent_id, sort_order = excluded.sort_order, kind = excluded.kind, updated_at = excluded.updated_at`)
         .bind(category.id, this.userId, category.name, category.icon, category.parentId, category.sortOrder, category.createdAt, category.kind ?? 'normal')))
     }
-    const keep = links.filter((link) => {
-      if (foreignLinks.has(link.id) || foreignCategories.has(link.categoryId)) {
-        skipped += 1
-        return false
-      }
+    const keep = remappedLinks.filter((link) => {
       if (skipExisting) {
         if (existingUrls.has(link.url)) {
           skipped += 1
@@ -738,7 +753,15 @@ export class NavStore {
           ON CONFLICT(user_id, id) DO UPDATE SET title = excluded.title, url = excluded.url, icon = excluded.icon, description = excluded.description, category_id = excluded.category_id, pinned = excluded.pinned, pinned_order = excluded.pinned_order, sort_order = excluded.sort_order, updated_at = excluded.updated_at`)
         .bind(link.id, this.userId, link.title, link.url, link.icon, link.description, link.categoryId, link.pinned ? 1 : 0, link.pinnedOrder, link.sortOrder, link.createdAt, now)))
     }
-    return { imported: keep.length, importedCategories: insertableCategories.length, skipped }
+    return {
+      imported: keep.length,
+      importedCategories: remappedCategories.length,
+      skipped,
+      categoryIds: remappedCategories.map((category) => category.id),
+      linkIds: remappedLinks.map((link) => link.id),
+      categoryIdMap,
+      linkIdMap,
+    }
   }
 
   async idsOwnedByAnotherUser(table: 'nav_categories' | 'nav_links', ids: readonly string[]): Promise<Set<string>> {
@@ -785,8 +808,8 @@ export class NavStore {
     // A snapshot replaces the tree wholesale and `NavBackupSchema` already proved it nests one level, so
     // the merged check would only see rows this very call is about to delete.
     const written = await this.importData(backup.categories, backup.links, false, false)
-    const categoryIds = new Set(backup.categories.map((category) => category.id))
-    const linkIds = new Set(backup.links.map((link) => link.id))
+    const categoryIds = new Set(written.categoryIds)
+    const linkIds = new Set(written.linkIds)
     const existingCategories = await this.categoryRows()
     const existingLinks = await this.linkRows()
     const removeCategories = existingCategories.map((row) => row.id).filter((id) => !categoryIds.has(id))
@@ -806,7 +829,9 @@ export class NavStore {
         ...chunk.map((id) => this.db.prepare('DELETE FROM nav_categories WHERE user_id = ?1 AND id = ?2').bind(this.userId, id)),
       ])
     }
-    const visits = Object.entries(backup.visits ?? {}).filter(([id]) => linkIds.has(id))
+    const visits = Object.entries(backup.visits ?? {})
+      .map(([id, visit]) => [written.linkIdMap[id] ?? id, visit] as const)
+      .filter(([id]) => linkIds.has(id))
     if (visits.length) {
       for (const chunk of inChunks(visits, MAX_BATCH_STATEMENTS)) {
         await this.db.batch(chunk.map(([linkId, visit]) => this.db
@@ -815,9 +840,10 @@ export class NavStore {
           .bind(this.userId, linkId, visit.lastVisitedAt, visit.visitCount)))
       }
     }
-    const unlocked = backup.categories.filter((category) => category.hasPassword && !previousCategoryIds.has(category.id)).map((category) => category.name)
-    // Report what actually landed: `importData` drops rows owned by another account, and a restore that
-    // claims to have brought them back would be describing a state the database does not have.
+    const unlocked = backup.categories
+      .filter((category) => category.hasPassword && !previousCategoryIds.has(written.categoryIdMap[category.id] ?? category.id))
+      .map((category) => category.name)
+    // Report what actually landed after foreign ids were remapped, never the pre-remap snapshot shape.
     return {
       restoredLinks: written.imported,
       restoredCategories: written.importedCategories,

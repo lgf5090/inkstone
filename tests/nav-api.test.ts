@@ -538,11 +538,14 @@ describe('category passwords and unlock tokens', () => {
     const restored = await json<{ restoredLinks: number; restoredCategories: number }>(
       await call('POST', '/api/nav/backup/restore', { body: backup }),
     )
-    // The foreign rows are dropped rather than adopted, so claiming them would describe a database that
-    // does not contain them.
-    expect(restored.restoredLinks).toBe(1)
-    expect(restored.restoredCategories).toBe(1)
+    expect(restored.restoredLinks).toBe(2)
+    expect(restored.restoredCategories).toBe(2)
     expect(linkRow(stolen.id)).toBeDefined()
+    const after = await json<NavBootstrap>(await call('GET', '/api/nav'))
+    const imported = after.links.find((row) => row.title === 'Foreign link')
+    expect(imported).toBeDefined()
+    expect(imported!.id).not.toBe(stolen.id)
+    expect(after.categories.some((row) => row.id === theirs.id)).toBe(false)
   })
 
   it('rewrites more links than one batch may carry', async () => {
@@ -1424,19 +1427,20 @@ describe('bookmark import', () => {
     expect(count('nav_links')).toBe(NAV_LIMITS.importMaxLinks)
   })
 
-  it('does not let one user overwrite another user\'s rows by reusing their ids', async () => {
+  it('remaps ids owned by another user instead of dropping or overwriting rows', async () => {
     const category = await createCategory(USER_A, 'Alice Private')
     const link = await createLink(USER_A, category.id, 'Alice Link', { url: 'https://alice.example.com/original' })
 
     const hijack = await call('POST', '/api/nav/import', {
       user: USER_B,
       body: {
-        categories: [{ id: category.id, name: 'Hijacked', icon: 'skull', parentId: null, sortOrder: 0, createdAt: 0 }],
-        links: [importLink(link.id, 'https://evil.example.com/hijacked', category.id, 'Hijacked Link')],
+        categories: [{ id: category.id, name: 'Imported', icon: 'skull', parentId: null, sortOrder: 0, createdAt: 0 }],
+        links: [importLink(link.id, 'https://evil.example.com/hijacked', category.id, 'Imported Link')],
         skipExisting: false,
       },
     })
     expect(hijack.status).toBe(200)
+    expect(await json(hijack)).toEqual({ imported: 1, skipped: 0, remapped: 0 })
 
     const alice = await json<NavBootstrap>(await call('GET', '/api/nav'))
     expect(alice.categories).toHaveLength(1)
@@ -1447,8 +1451,13 @@ describe('bookmark import', () => {
     expect(linkRow(link.id)!.user_id).toBe(USER_A)
 
     const bob = await json<NavBootstrap>(await call('GET', '/api/nav', { user: USER_B }))
-    expect(bob.categories).toEqual([])
-    expect(bob.links).toEqual([])
+    expect(bob.categories).toHaveLength(1)
+    expect(bob.categories[0]).toMatchObject({ name: 'Imported', icon: 'skull' })
+    expect(bob.categories[0]!.id).not.toBe(category.id)
+    expect(bob.links).toHaveLength(1)
+    expect(bob.links[0]).toMatchObject({ title: 'Imported Link', url: 'https://evil.example.com/hijacked' })
+    expect(bob.links[0]!.id).not.toBe(link.id)
+    expect(bob.links[0]!.categoryId).toBe(bob.categories[0]!.id)
   })
 
   it('allows the same URL in two different users\' imports', async () => {
@@ -1962,6 +1971,32 @@ describe('local JSON backup', () => {
       headers: { 'X-Nav-Unlocks': unlock.token },
     }))
     expect(visible.links.map((link) => link.title).sort()).toEqual(['Hidden Link', 'Open Link'])
+  })
+
+  it('restores a snapshot from another account with remapped ids instead of clearing the target', async () => {
+    const sourceCategory = await createCategory(USER_A, 'Source')
+    const sourceLink = await createLink(USER_A, sourceCategory.id, 'Source Link')
+    await call('POST', '/api/nav/visits', { body: { visits: [{ linkId: sourceLink.id, count: 3 }] } })
+    const exported = await json<NavBackup>(await call('GET', '/api/nav/backup'))
+    const targetCategory = await createCategory(USER_B, 'Target')
+    await createLink(USER_B, targetCategory.id, 'Target Link')
+
+    const restored = await call('POST', '/api/nav/backup/restore', { user: USER_B, body: exported })
+    expect(restored.status).toBe(200)
+    expect(await json(restored)).toMatchObject({ restoredLinks: 1, restoredCategories: 1, restoredVisits: 1 })
+
+    const target = await json<NavBootstrap>(await call('GET', '/api/nav', { user: USER_B }))
+    expect(target.categories).toHaveLength(1)
+    expect(target.categories[0]).toMatchObject({ name: 'Source' })
+    expect(target.categories[0]!.id).not.toBe(sourceCategory.id)
+    expect(target.links).toHaveLength(1)
+    expect(target.links[0]).toMatchObject({ title: 'Source Link', categoryId: target.categories[0]!.id })
+    expect(target.links[0]!.id).not.toBe(sourceLink.id)
+    expect(target.visits[target.links[0]!.id]!.visitCount).toBe(3)
+
+    const source = await json<NavBootstrap>(await call('GET', '/api/nav'))
+    expect(source.categories[0]!.id).toBe(sourceCategory.id)
+    expect(source.links[0]!.id).toBe(sourceLink.id)
   })
 
   it('unlocks a protected category that the account does not have yet', async () => {
