@@ -52,6 +52,7 @@ import type {
   MusicPlaylist,
   MusicSearchType,
   MusicSettings,
+  MusicSmartPlaylist,
   MusicSourceOverride,
   MusicSubscription,
   MusicTrack,
@@ -320,6 +321,11 @@ export const musicApi = {
   pinFavorite: (trackId: string, pinned: boolean) =>
     request<MusicFavorite>(`/api/music/library/favorites/${encodeURIComponent(trackId)}`, { method: 'PATCH', body: { pinned } }),
   playlists: () => request<{ items: MusicPlaylist[] }>('/api/music/library/playlists'),
+  smartPlaylists: () => request<{ items: MusicSmartPlaylist[] }>('/api/music/library/smart-playlists'),
+  createSmartPlaylist: (name: string, rules: MusicSmartPlaylist['rules']) =>
+    request<MusicSmartPlaylist>('/api/music/library/smart-playlists', { method: 'POST', body: { name, rules } }),
+  deleteSmartPlaylist: (id: string) =>
+    request<{ ok: true }>(`/api/music/library/smart-playlists/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   createPlaylist: (name: string) =>
     request<MusicPlaylist>('/api/music/library/playlists', { method: 'POST', body: { name } }),
   updatePlaylist: (id: string, patch: { name?: string; description?: string; coverUrl?: string; pinned?: boolean }) =>

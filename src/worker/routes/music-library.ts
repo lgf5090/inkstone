@@ -49,6 +49,7 @@ import { listMusicUploads } from '../music/upload-store'
 import { markMusicRouteDeprecated } from '../music/deprecation'
 import { inspectMusicCover } from '../music/metadata'
 import { translateMusicLyrics } from '../music/lyrics-ai'
+import { MusicSmartPlaylistStore } from '../music/smart-playlist-store'
 
 const TITLE_MAX = 500
 const NAME_MAX = 200
@@ -364,6 +365,35 @@ musicLibraryRoutes.post('/tracks/delete', async (c) => {
     }
   }
   return c.json({ removed: result.removed, skipped: result.skipped })
+})
+
+musicLibraryRoutes.get('/smart-playlists', async (c) => {
+  const store = new MusicSmartPlaylistStore(c.env.DB, c.get('userId'))
+  return c.json({ items: await store.list() })
+})
+
+musicLibraryRoutes.post('/smart-playlists', async (c) => {
+  const body = await readJson<{ name?: unknown; rules?: unknown }>(c, SMALL_BODY_LIMIT)
+  if (typeof body.name !== 'string') throw ApiError.badRequest('A playlist name is required')
+  const store = new MusicSmartPlaylistStore(c.env.DB, c.get('userId'))
+  return c.json(await store.create({ name: body.name, rules: body.rules }), 201)
+})
+
+musicLibraryRoutes.patch('/smart-playlists/:id', async (c) => {
+  const body = await readJson<{ name?: unknown; rules?: unknown }>(c, SMALL_BODY_LIMIT)
+  const store = new MusicSmartPlaylistStore(c.env.DB, c.get('userId'))
+  const playlist = await store.update(c.req.param('id'), {
+    ...(typeof body.name === 'string' ? { name: body.name } : {}),
+    ...(body.rules !== undefined ? { rules: body.rules } : {}),
+  })
+  if (!playlist) throw ApiError.notFound('That smart playlist does not exist')
+  return c.json(playlist)
+})
+
+musicLibraryRoutes.delete('/smart-playlists/:id', async (c) => {
+  const store = new MusicSmartPlaylistStore(c.env.DB, c.get('userId'))
+  if (!(await store.delete(c.req.param('id')))) throw ApiError.notFound('That smart playlist does not exist')
+  return c.json({ ok: true })
 })
 
 musicLibraryRoutes.get('/favorites', async (c) => {

@@ -130,6 +130,21 @@ export interface MusicPlaylist {
   updatedAt: number
 }
 
+export interface MusicSmartPlaylistRules {
+  query: string
+  source: 'all' | 'upload' | 'download' | 'webdav' | 'alist'
+  favoritesOnly: boolean
+  sort: 'recent' | 'title' | 'duration'
+}
+
+export interface MusicSmartPlaylist {
+  id: string
+  name: string
+  rules: MusicSmartPlaylistRules
+  createdAt: number
+  updatedAt: number
+}
+
 export interface MusicPlaylistItem {
   playlistId: string
   trackId: string

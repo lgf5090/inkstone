@@ -276,6 +276,17 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     UNIQUE (user_id, kind, provider_id)
   )`,
 
+  `CREATE TABLE IF NOT EXISTS music_smart_playlist (
+    user_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    rules_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_music_smart_playlist_user
+    ON music_smart_playlist(user_id, updated_at DESC)`,
   `CREATE TABLE IF NOT EXISTS music_cleanup (
     object_key TEXT NOT NULL,
     user_id TEXT NOT NULL,
@@ -303,6 +314,7 @@ export const MUSIC_REQUIRED_TABLES: readonly string[] = [
   'music_setting',
   'music_source_override',
   'music_subscription',
+  'music_smart_playlist',
   'music_cleanup',
 ]
 
@@ -329,6 +341,7 @@ export const MUSIC_REQUIRED_INDEXES: readonly string[] = [
   'idx_music_object_track',
   'idx_music_upload_status',
   'idx_music_mount_user',
+  'idx_music_smart_playlist_user',
   'idx_music_cleanup_created',
 ]
 
@@ -377,5 +390,6 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
   music_setting: ['user_id', 'settings', 'updated_at'],
   music_source_override: ['user_id', 'track_key', 'source', 'config', 'updated_at'],
   music_subscription: ['user_id', 'id', 'kind', 'provider_id', 'name', 'cover_url', 'created_at'],
+  music_smart_playlist: ['user_id', 'id', 'name', 'rules_json', 'created_at', 'updated_at'],
   music_cleanup: ['object_key', 'user_id', 'created_at'],
 }

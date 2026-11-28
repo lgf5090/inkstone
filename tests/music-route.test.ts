@@ -344,6 +344,19 @@ describe('discovery routes', () => {
 })
 
 describe('library routes', () => {
+  it('stores smart playlist rules and isolates them by account', async () => {
+    const created = await call('POST', '/api/music/library/smart-playlists', {
+      body: { name: 'Rain', rules: { query: 'rain', source: 'webdav', favoritesOnly: true, sort: 'duration' } },
+    })
+    expect(created.status).toBe(201)
+    const playlist = await json<{ id: string }>(created)
+    const listed = await call('GET', '/api/music/library/smart-playlists')
+    await expect(json(listed)).resolves.toMatchObject({ items: [{ id: playlist.id, name: 'Rain', rules: { query: 'rain', source: 'webdav' } }] })
+    const foreign = await call('GET', '/api/music/library/smart-playlists', { user: MEMBER })
+    await expect(json(foreign)).resolves.toEqual({ items: [] })
+    expect((await call('DELETE', `/api/music/library/smart-playlists/${playlist.id}`)).status).toBe(200)
+  })
+
   it('merges owned duplicate tracks and rejects an empty duplicate list', async () => {
     const store = new MusicStore(env.DB, OWNER)
     const keeper = await store.upsertTrack(track({ provider: 'upload', providerId: 'keeper' }))
