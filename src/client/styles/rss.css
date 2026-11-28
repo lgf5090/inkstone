@@ -16,6 +16,17 @@
   --rss-theme-black-ink: #c9c9c9;
 }
 
+.rss-prose {
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.rss-prose > h1:first-child {
+  --heading-1-size: 1.45em;
+  --heading-line: 1.35;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
 .ink-prose[data-font='mono'] {
   font-family: var(--font-mono);
   letter-spacing: 0;

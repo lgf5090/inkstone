@@ -407,7 +407,7 @@ export function RssReader({ onBack, focus, onToggleFocus }: { onBack?: () => voi
             '--rss-custom-font': settings.readingFont === 'custom' ? settings.customFont || 'serif' : undefined,
           } as CSSProperties}
         >
-          <h1 className="mb-1 text-[1.45em] leading-[1.35] font-semibold text-[var(--text-primary)]">
+          <h1 className="mb-1 text-[var(--text-primary)]">
             {entry.link
               ? <a href={entry.link} target="_blank" rel="noopener noreferrer nofollow">{entry.title || t('rss.untitled')}</a>
               : (entry.title || t('rss.untitled'))}
