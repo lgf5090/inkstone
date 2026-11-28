@@ -122,7 +122,7 @@ export const useYoutubeStore = create<YouTubeState>((set, get) => {
   const serialize = <T>(key: string, write: () => Promise<T>): Promise<T> => {
     const previous = writes.get(key)
     // A failed predecessor still rejects to its caller; the queue only continues with later work.
-    const run = previous ? previous.catch(() => undefined).then(write) : write()
+    const run = previous ? previous.then(() => write(), () => write()) : write()
     const tail = run.then(() => undefined, () => undefined)
     writes.set(key, tail)
     void tail.then(() => {
