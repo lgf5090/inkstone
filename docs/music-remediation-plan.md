@@ -36,10 +36,10 @@
 | M08 | P1 | 分享限流规范化 key、可信 IP、防降级绕过 | DONE | 3fe0e3d22 |
 | M09 | P1 | 外部 upstream 响应体上限与流式读取 | DONE | 3fe0e3d22 |
 | M10 | P1 | 100 首批量 upsert 改为批量 D1 写入 | TODO | - |
-| M11 | P1 | 云盘媒体文件名死点击修复 | TODO | - |
+| M11 | P1 | 云盘媒体文件名死点击修复 | DONE | 4deca8cef |
 | M12 | P1 | 专辑详情分页真实生效 | DONE | 130e061b4 |
 | M13 | P1 | 大歌单播放全部覆盖全分页 | DONE | 130e061b4 |
-| M14 | P1 | 云盘上传取消与旧目标隔离 | TODO | - |
+| M14 | P1 | 云盘上传取消与旧目标隔离 | DONE | 4deca8cef |
 | M15 | P1 | 历史搜索遵守 D1 LIKE 50 字节限制 | TODO | - |
 | M16 | P1 | 上传队列移出页面并支持续传/取消 | WIP | 130e061b4（续传/取消已修；全局队列待 WP8） |
 | M17 | P1 | 备份恢复保留播放列表封面关联 | DONE | 130e061b4 |
@@ -47,20 +47,20 @@
 | M19 | P2 | 暂停游标不占下载并发槽 | TODO | - |
 | M20 | P2 | 超期下载游标清理时 abort multipart | TODO | - |
 | M21 | P2 | 历史与 R2 对象列表游标分页 | TODO | - |
-| M22 | P2 | 查询取消与搜索结果 key 校验 | TODO | - |
+| M22 | P2 | 查询取消与搜索结果 key 校验 | WIP | 4deca8cef（结果 key/任务取消已修；底层 signal 待 WP8） |
 | M23 | P2 | 乐观更新逐项回滚与批量删除刷新 | TODO | - |
 | M24 | P2 | MediaSession 播放位置持续更新 | TODO | - |
 | M25 | P2 | 大队列窗口化渲染 | TODO | - |
 | M26 | P2 | MusicApp 页面级懒加载 | TODO | - |
 | M27 | P2 | LRC offset、AI 补译、YRC 导出 | TODO | - |
 | M28 | P2 | 编辑当前曲同步播放器与 MediaSession | DONE | d5d4d6e5a |
-| M29 | P2 | FullLyrics 评论跳转可见 | TODO | - |
-| M30 | P2 | MV 与音乐播放互斥 | TODO | - |
-| M31 | P2 | M3U 导出转义换行 | TODO | - |
-| M32 | P2 | 远程封面同源代理与 Alist token 清理 | TODO | - |
-| M33 | P2 | 账号/分享错误不再伪装成未连接或不存在 | WIP | d5d4d6e5a（账号错误已修；分享错误待 WP8） |
-| M34 | P2 | 艺人动态加载更多 generation 隔离 | TODO | - |
-| M35 | P2 | 空上传远端清理失败可观测 | TODO | - |
+| M29 | P2 | FullLyrics 评论跳转可见 | DONE | 4deca8cef |
+| M30 | P2 | MV 与音乐播放互斥 | DONE | 4deca8cef |
+| M31 | P2 | M3U 导出转义换行 | DONE | 4deca8cef |
+| M32 | P2 | 远程封面同源代理与 Alist token 清理 | DONE | 4deca8cef |
+| M33 | P2 | 账号/分享错误不再伪装成未连接或不存在 | DONE | d5d4d6e5a + 4deca8cef |
+| M34 | P2 | 艺人动态加载更多 generation 隔离 | DONE | 4deca8cef |
+| M35 | P2 | 空上传远端清理失败可观测 | WIP | 4deca8cef（客户端日志已修；服务端待 WP2） |
 | M36 | P2 | 助手补齐队列/打开效果生产者 | TODO | - |
 | M37 | P2 | 下载格式明确源格式或真实转码边界 | TODO | - |
 | M38 | P2 | 历史聚合表、阈值/Cron 裁剪与跨年统计 | TODO | - |
@@ -68,7 +68,7 @@
 | M40 | P3 | player store 与 UI toast 解耦 | TODO | - |
 | M41 | P3 | 静默 catch/回滚日志与不可达分支清理 | TODO | - |
 | M42 | P3 | 逐曲 source override 补完或删除死链路 | TODO | - |
-| M43 | P3 | listbox/table ARIA 与焦点模型 | TODO | - |
+| M43 | P3 | listbox/table ARIA 与焦点模型 | DONE | 4deca8cef |
 | M44 | P3 | 静态颜色/阴影迁入设计令牌 | TODO | - |
 | M45 | P3 | 拆分超大模块职责 | TODO | - |
 | M46 | P1 | sourcePriority 按顺序解析并支持回退 | WIP | 3fe0e3d22（stream/drive；queue 待 WP2） |
@@ -190,6 +190,7 @@
 - `3fe0e3d22`：WP1 音源顺序、Cookie header、响应上限、Provider 预算、分享限流与通用 limiter；9 个定点测试文件 / 128 用例通过，Worker/client/tests TypeScript 通过。
 - `d5d4d6e5a`：WP6 设置加载竞态、账号错误三态与当前曲编辑同步；5 个定点测试文件 / 39 用例通过。
 - `130e061b4`：WP7 专辑分页、歌单全量播放、上传续传与备份 v3 封面；5 个定点测试文件 / 44 用例通过。
+- `4deca8cef`：WP8 云盘死点击、上传隔离、搜索 key、评论跳转、MV 互斥、M3U 与 ARIA；6 个定点测试文件 / 42 用例通过。
 
 ## 提交规范
 
