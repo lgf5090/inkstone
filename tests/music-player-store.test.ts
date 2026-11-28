@@ -2,21 +2,36 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MusicTrack } from '../src/shared/music/model'
 
-const engineMock = vi.hoisted(() => ({
-  play: vi.fn(),
-  preload: vi.fn(),
-  pause: vi.fn(),
-  stop: vi.fn(),
-  seek: vi.fn(),
-  setVolume: vi.fn(),
-  setMuted: vi.fn(),
-  setRate: vi.fn(),
-  prepareEqualizer: vi.fn(),
-  subscribe: vi.fn(() => () => {}),
-  currentTimeMs: vi.fn(() => 0),
-  durationMs: vi.fn(() => 0),
-  hasSource: vi.fn(() => false),
-}))
+const engineMock = vi.hoisted(() => {
+  const listeners = new Map<string, Set<(payload: unknown) => void>>()
+  return {
+    play: vi.fn(),
+    preload: vi.fn(),
+    clearPreload: vi.fn(),
+    canUsePreloaded: vi.fn(() => false),
+    remotePlaybackActive: vi.fn(() => false),
+    transition: vi.fn(),
+    pause: vi.fn(),
+    stop: vi.fn(),
+    seek: vi.fn(),
+    setVolume: vi.fn(),
+    setMuted: vi.fn(),
+    setRate: vi.fn(),
+    prepareEqualizer: vi.fn(),
+    subscribe: vi.fn((name: string, listener: (payload: unknown) => void) => {
+      const set = listeners.get(name) ?? new Set()
+      set.add(listener)
+      listeners.set(name, set)
+      return () => set.delete(listener)
+    }),
+    emit: (name: string, payload: unknown) => {
+      for (const listener of listeners.get(name) ?? []) listener(payload)
+    },
+    currentTimeMs: vi.fn(() => 0),
+    durationMs: vi.fn(() => 0),
+    hasSource: vi.fn(() => false),
+  }
+})
 const toastMock = vi.hoisted(() => vi.fn())
 
 vi.mock('../src/client/store/ui', () => ({
@@ -144,6 +159,10 @@ beforeEach(() => {
   engineMock.play.mockReset()
   engineMock.play.mockResolvedValue(undefined)
   engineMock.preload.mockReset()
+  engineMock.clearPreload.mockReset()
+  engineMock.canUsePreloaded.mockReset().mockReturnValue(false)
+  engineMock.remotePlaybackActive.mockReset().mockReturnValue(false)
+  engineMock.transition.mockReset()
   engineMock.pause.mockReset()
   engineMock.stop.mockReset()
   engineMock.seek.mockReset()
@@ -164,6 +183,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  useMusicPlayer.getState().setQueue([])
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -212,6 +233,51 @@ describe('music player store', () => {
     } finally {
       useMusicSettings.setState((state) => ({ server: { ...state.server, autoPlay: previousAutoPlay } }))
     }
+  })
+
+  it('hands off to a ready next track before the current track ends', async () => {
+    const first = track('gapless-a', { provider: 'upload', source: 'upload', updatedAt: 1 })
+    const second = track('gapless-b', { provider: 'upload', source: 'upload', updatedAt: 1 })
+    const history = vi.spyOn(useMusicLibrary.getState(), 'recordHistory').mockResolvedValue(undefined)
+    engineMock.canUsePreloaded.mockReturnValue(true)
+    engineMock.transition.mockImplementation(async (_request: unknown, commit: () => boolean) => { commit() })
+    useMusicPlayer.getState().setQueue([first, second], { autoplay: true })
+    await vi.waitFor(() => expect(useMusicPlayer.getState().status).toBe('playing'))
+    await vi.waitFor(() => expect(engineMock.preload).toHaveBeenCalledWith(expect.objectContaining({ url: '/api/music/media/stream/gapless-b' })))
+    await Promise.resolve()
+    await Promise.resolve()
+    useMusicPlayer.setState({ positionMs: 179_600, durationMs: 180_000 })
+    engineMock.emit('timeupdate', { positionMs: 179_600, durationMs: 180_000, bufferedFraction: 1 })
+
+    await vi.waitFor(() => expect(useMusicPlayer.getState().queue.index).toBe(1))
+    expect(useMusicPlayer.getState().status).toBe('playing')
+    expect(engineMock.transition).toHaveBeenCalledOnce()
+    expect(history).toHaveBeenCalledWith(expect.objectContaining({ track: first, completed: true }))
+  })
+
+  it('cancels a prepared handoff when playback is paused', async () => {
+    const first = track('cancel-a', { provider: 'upload', source: 'upload', updatedAt: 1 })
+    const second = track('cancel-b', { provider: 'upload', source: 'upload', updatedAt: 1 })
+    engineMock.canUsePreloaded.mockReturnValue(true)
+    useMusicPlayer.getState().setQueue([first, second], { autoplay: true })
+    await vi.waitFor(() => expect(useMusicPlayer.getState().status).toBe('playing'))
+    await vi.waitFor(() => expect(engineMock.preload).toHaveBeenCalled())
+    useMusicPlayer.getState().pause()
+    engineMock.emit('timeupdate', { positionMs: 179_600, durationMs: 180_000, bufferedFraction: 1 })
+    await Promise.resolve()
+    expect(engineMock.transition).not.toHaveBeenCalled()
+    expect(engineMock.clearPreload).toHaveBeenCalled()
+  })
+
+  it('does not prepare a local handoff while remote playback is active', async () => {
+    const first = track('remote-a', { provider: 'upload', source: 'upload', updatedAt: 1 })
+    const second = track('remote-b', { provider: 'upload', source: 'upload', updatedAt: 1 })
+    engineMock.remotePlaybackActive.mockReturnValue(true)
+    useMusicPlayer.getState().setQueue([first, second], { autoplay: true })
+    await vi.waitFor(() => expect(useMusicPlayer.getState().status).toBe('playing'))
+    await Promise.resolve()
+    expect(engineMock.preload).not.toHaveBeenCalled()
+    expect(engineMock.clearPreload).toHaveBeenCalled()
   })
 
   it('keeps Web Audio off when the stream HEAD leaves this origin, and on when it stays', async () => {

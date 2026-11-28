@@ -13,6 +13,10 @@ vi.mock('../src/client/features/music/api', () => ({ musicApi: apiMock }))
 const engineMock = vi.hoisted(() => ({
   play: vi.fn(async () => undefined),
   preload: vi.fn(),
+  clearPreload: vi.fn(),
+  canUsePreloaded: vi.fn(() => false),
+  remotePlaybackActive: vi.fn(() => false),
+  transition: vi.fn(),
   pause: vi.fn(),
   stop: vi.fn(),
   seek: vi.fn(),

@@ -104,6 +104,53 @@ describe('the audio engine fade and gain', () => {
     expect(created[0]?.paused).toBe(false)
   })
 
+  it('keeps the current audio audible until a gapless candidate commits', async () => {
+    const created: FakeAudio[] = []
+    vi.stubGlobal('Audio', function Audio() {
+      const element = new FakeAudio()
+      created.push(element)
+      return element
+    } as unknown as typeof Audio)
+    const engine = new MusicAudioEngine()
+    const request = { autoplay: true, volume: 0.8, muted: false, rate: 1 }
+    await engine.play({ ...request, url: '/api/music/media/stream/1' })
+    engine.preload({ ...request, url: '/api/music/media/stream/2' })
+    const current = created[0]!
+    const candidate = created[1]!
+    const commit = vi.fn(() => {
+      expect(current.paused).toBe(false)
+      expect(candidate.volume).toBe(0)
+      return true
+    })
+
+    await engine.transition({ ...request, url: '/api/music/media/stream/2' }, commit)
+    expect(commit).toHaveBeenCalledOnce()
+    expect(candidate.paused).toBe(false)
+    expect(candidate.volume).toBeCloseTo(0.8)
+    expect(current.src).toBe('')
+    expect(engine.currentTimeMs()).toBe(candidate.currentTime * 1000)
+  })
+
+  it('releases an uncommitted candidate and leaves the current track playing', async () => {
+    const created: FakeAudio[] = []
+    vi.stubGlobal('Audio', function Audio() {
+      const element = new FakeAudio()
+      created.push(element)
+      return element
+    } as unknown as typeof Audio)
+    const engine = new MusicAudioEngine()
+    const request = { autoplay: true, volume: 0.8, muted: false, rate: 1 }
+    await engine.play({ ...request, url: '/api/music/media/stream/1' })
+    engine.preload({ ...request, url: '/api/music/media/stream/2' })
+    const current = created[0]!
+    const candidate = created[1]!
+
+    await expect(engine.transition({ ...request, url: '/api/music/media/stream/2' }, () => false)).rejects.toThrow(/replaced/)
+    expect(current.paused).toBe(false)
+    expect(current.src).not.toBe('')
+    expect(candidate.src).toBe('')
+  })
+
   it('fades out before pausing', async () => {
     const engine = new MusicAudioEngine()
     await engine.play({ url: '/api/music/media/stream/1', autoplay: true, volume: 0.8, muted: false, rate: 1 })

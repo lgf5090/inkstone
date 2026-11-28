@@ -1,5 +1,5 @@
 /**
- * The player: queue, transport state and the bridge to the one audio element.
+ * The player: queue, transport state and the bridge to the audio elements.
  *
  * The store never touches an `<audio>` node directly. It asks `musicAudioEngine` to load, pause, seek
  * and change volume, and listens to the engine's events for what actually happened. That split is
@@ -39,6 +39,7 @@ import {
   isAutoplayBlockedError,
   musicAudioEngine,
   type MusicEngineFailure,
+  type MusicEngineLoadRequest,
 } from '../player/engine'
 import { streamStaysSameOrigin } from '../player/eq'
 import {
@@ -69,6 +70,7 @@ const STORAGE_KEY = IS_DEMO_MODE ? 'inkstone.demo.music.player' : 'inkstone.musi
  */
 const MAX_PERSISTED_QUEUE_TRACKS = 500
 const STREAM_PROBE_TIMEOUT_MS = 1_500
+const GAPLESS_LEAD_MS = 500
 
 export type MusicPlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'ended' | 'error'
 
@@ -220,6 +222,23 @@ interface PersistedPlayer {
   radio?: MusicRadioState
 }
 
+interface TransitionCandidate {
+  sourceQueue: MusicQueue
+  queue: MusicQueue
+  track: MusicTrack
+  sourceUrl: string
+  generation: number
+  request: MusicEngineLoadRequest | null
+}
+
+interface ResolvedTrackLoad {
+  request: MusicEngineLoadRequest
+  quality: string
+  gainDb: number
+  peak: number
+  preview: boolean
+}
+
 function persistPlayer(queue: MusicQueue, positionMs: number): void {
   if (typeof localStorage === 'undefined') return
   const start = Math.max(0, Math.min(queue.index - Math.floor(MAX_PERSISTED_QUEUE_TRACKS / 2), queue.tracks.length - MAX_PERSISTED_QUEUE_TRACKS))
@@ -308,6 +327,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
   let radioRequest = 0
   /** One feed request at a time; next and prefetch share the batch instead of fetching twice. */
   let feedRequest: Promise<MusicTrack[]> | null = null
+  let transitionCandidate: TransitionCandidate | null = null
 
   const requestRadioFeed = (): Promise<MusicTrack[]> => {
     if (feedRequest) return feedRequest
@@ -355,6 +375,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
   }
 
   const handleFailure = async (error: unknown): Promise<boolean> => {
+    cancelTransition()
     const state = get()
     const detail = describe(error)
     if (isAutoplayBlockedError(error)) {
@@ -411,6 +432,169 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     return playCurrent()
   }
 
+  const cancelTransition = (): void => {
+    transitionCandidate = null
+    musicAudioEngine.clearPreload()
+  }
+
+  const resolveTrackLoad = async (
+    track: MusicTrack,
+    sourceUrl: string,
+    requestGeneration: number,
+  ): Promise<ResolvedTrackLoad | null> => {
+    const prefs = useMusicSettings.getState().local
+    const graphWanted = prefs.eq.enabled || prefs.eq.leveling || prefs.normalize
+    if (graphWanted) musicAudioEngine.prepareEqualizer()
+    if (track.updatedAt === 0) {
+      try {
+        await musicApi.upsertTracks([track])
+      } catch (error) {
+        console.warn('[inkstone] Music track metadata could not be saved before playback:', error)
+      }
+    }
+    if (requestGeneration !== generation) return null
+    let quality = track.sourceQuality || track.format || ''
+    let gainDb = 0
+    let peak = 0
+    let preview = false
+    let graphAllowed = true
+    if (track.provider === 'netease' && !track.r2Key) {
+      try {
+        const response = await musicApi.mediaProbe(sourceUrl, {
+          method: 'HEAD',
+          signal: AbortSignal.timeout(STREAM_PROBE_TIMEOUT_MS),
+        })
+        await response.body?.cancel().catch((error: unknown) => {
+          console.warn('[inkstone] Music stream probe body could not be cancelled:', error)
+        })
+        if (graphWanted) graphAllowed = response.ok && streamStaysSameOrigin(response.url, window.location.origin)
+        quality = response.headers.get('x-music-quality') || quality
+        gainDb = Number(response.headers.get('x-music-gain') ?? 0)
+        peak = Number(response.headers.get('x-music-peak') ?? 0)
+        preview = response.headers.get('x-music-free-trial') === '1'
+      } catch (error) {
+        if (graphWanted) graphAllowed = false
+        console.warn('[inkstone] Music preview probe failed:', error)
+      }
+    }
+    if (requestGeneration !== generation) return null
+    return {
+      request: {
+        url: sourceUrl,
+        autoplay: true,
+        volume: get().volume,
+        muted: get().muted,
+        rate: get().rate,
+        equalizer: graphWanted,
+        graphAllowed,
+        normalizationGain: prefs.normalize ? normalizationGainFrom(gainDb, peak) : 1,
+      },
+      quality,
+      gainDb,
+      peak,
+      preview,
+    }
+  }
+
+  const prepareTransition = (): void => {
+    const state = get()
+    if (state.status !== 'playing' || musicAudioEngine.remotePlaybackActive()) {
+      cancelTransition()
+      return
+    }
+    const step = nextInQueue(state.queue, 'auto')
+    if (step.at === 'end') {
+      if (state.radio) void get().prefetchRadio()
+      return
+    }
+    const track = currentTrack(step.queue)
+    if (!track || track.id === currentTrack(state.queue)?.id) return
+    if (transitionCandidate?.sourceQueue === state.queue && transitionCandidate.track.id === track.id) return
+    cancelTransition()
+    const sourceUrl = streamUrlFor(track)
+    const candidate: TransitionCandidate = {
+      sourceQueue: state.queue,
+      queue: step.queue,
+      track,
+      sourceUrl,
+      generation,
+      request: null,
+    }
+    transitionCandidate = candidate
+    musicAudioEngine.preload({
+      url: sourceUrl,
+      autoplay: false,
+      volume: state.volume,
+      muted: state.muted,
+      rate: state.rate,
+    })
+    void resolveTrackLoad(track, sourceUrl, generation).then((resolved) => {
+      if (transitionCandidate !== candidate || candidate.generation !== generation) return
+      candidate.request = resolved?.request ?? null
+    }).catch((error: unknown) => {
+      if (transitionCandidate === candidate) transitionCandidate = null
+      console.warn('[inkstone] Music next-track preparation failed:', error)
+    })
+  }
+
+  const commitTransition = async (): Promise<boolean> => {
+    const candidate = transitionCandidate
+    if (!candidate?.request || candidate.generation !== generation || get().queue !== candidate.sourceQueue) return false
+    if (get().status !== 'playing' || musicAudioEngine.remotePlaybackActive()) {
+      cancelTransition()
+      return false
+    }
+    if (!musicAudioEngine.canUsePreloaded(candidate.sourceUrl)) return false
+    transitionCandidate = null
+    const request = {
+      ...candidate.request,
+      volume: get().volume,
+      muted: get().muted,
+      rate: get().rate,
+    }
+    let committed = false
+    const commit = (): boolean => {
+      if (candidate.generation !== generation || get().queue !== candidate.sourceQueue || get().status !== 'playing') return false
+      generation++
+      finishListen(true)
+      refreshedStreamTrackId = null
+      listenTrackId = candidate.track.id
+      listenPositionMs = 0
+      listenRecorded = false
+      set({
+        queue: candidate.queue,
+        status: 'loading',
+        positionMs: 0,
+        durationMs: candidate.track.durationMs,
+        sourceUrl: candidate.sourceUrl,
+        error: null,
+        errorDetail: null,
+        awaitingGesture: false,
+        preview: false,
+        streamQuality: candidate.track.sourceQuality || candidate.track.format || '',
+        streamGain: 0,
+        streamPeak: 0,
+        bufferedFraction: 0,
+        consecutiveFailures: 0,
+      })
+      persistPlayer(candidate.queue, 0)
+      syncMediaSession(get())
+      committed = true
+      return true
+    }
+    try {
+      await musicAudioEngine.transition(request, commit)
+    } catch (error) {
+      if (!committed) console.warn('[inkstone] Music gapless handoff fell back to the track end:', error)
+      return false
+    }
+    if (!committed) return false
+    set({ status: 'playing', consecutiveFailures: 0, error: null, errorDetail: null })
+    syncMediaSession(get())
+    prepareTransition()
+    return true
+  }
+
   const playCurrent = async (startAtMs?: number): Promise<boolean> => {
     const state = get()
     const track = currentTrack(state.queue)
@@ -420,10 +604,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     }
     const sourceUrl = state.sourceUrl || streamUrlFor(track)
     const request = ++generation
-    const prefs = useMusicSettings.getState().local
-    const graphWanted = prefs.eq.enabled || prefs.eq.leveling || prefs.normalize
-    if (graphWanted) musicAudioEngine.prepareEqualizer()
-    let graphAllowed = true
+    cancelTransition()
     set({
       status: 'loading',
       sourceUrl,
@@ -436,60 +617,14 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       streamPeak: 0,
       bufferedFraction: 0,
     })
-    // A track opened from discovery has no library id yet; saving the snapshot is what lets the
-    // stream and cover routes find it. An already-saved track is not written again: the queue's copy
-    // may be older than the reader's edited metadata, and preservation is the server's default then.
-    if (track.updatedAt === 0) {
-      try {
-        await musicApi.upsertTracks([track])
-      } catch (error) {
-        console.warn('[inkstone] Music track metadata could not be saved before playback:', error)
-      }
-    }
-    if (request !== generation) return false
-    let quality = track.sourceQuality || track.format || ''
-    let gainDb = 0
-    let peak = 0
-    let preview = false
-    if (track.provider === 'netease' && !track.r2Key) {
-      try {
-        // The audio element cannot read response headers, so a HEAD names the real level and the
-        // loudness before the first frame; an answer that fails only leaves the defaults.
-        const response = await musicApi.mediaProbe(sourceUrl, {
-          method: 'HEAD',
-          signal: AbortSignal.timeout(STREAM_PROBE_TIMEOUT_MS),
-        })
-        await response.body?.cancel().catch((error: unknown) => {
-          console.warn('[inkstone] Music stream probe body could not be cancelled:', error)
-        })
-        if (graphWanted) {
-          // A HEAD follows the worker's direct-source fallback; if it left this origin, capturing
-          // the element would render the whole track as silence.
-          graphAllowed = response.ok && streamStaysSameOrigin(response.url, window.location.origin)
-        }
-        quality = response.headers.get('x-music-quality') || quality
-        gainDb = Number(response.headers.get('x-music-gain') ?? 0)
-        peak = Number(response.headers.get('x-music-peak') ?? 0)
-        preview = response.headers.get('x-music-free-trial') === '1'
-      } catch (error) {
-        if (graphWanted) graphAllowed = false
-        console.warn('[inkstone] Music preview probe failed:', error)
-      }
-    }
-    if (request !== generation) return false
-    set({ streamQuality: quality, streamGain: gainDb, streamPeak: peak, preview })
+    const resolved = await resolveTrackLoad(track, sourceUrl, request)
+    if (!resolved || request !== generation) return false
+    const prefs = useMusicSettings.getState().local
+    const graphWanted = prefs.eq.enabled || prefs.eq.leveling || prefs.normalize
+    if (graphWanted) musicAudioEngine.prepareEqualizer()
+    set({ streamQuality: resolved.quality, streamGain: resolved.gainDb, streamPeak: resolved.peak, preview: resolved.preview })
     try {
-      await musicAudioEngine.play({
-        url: sourceUrl,
-        autoplay: true,
-        startAtMs,
-        volume: get().volume,
-        muted: get().muted,
-        rate: get().rate,
-        equalizer: graphWanted,
-        graphAllowed,
-        normalizationGain: prefs.normalize ? normalizationGainFrom(gainDb, peak) : 1,
-      })
+      await musicAudioEngine.play({ ...resolved.request, startAtMs })
       if (request !== generation) return false
       set({ status: 'playing', consecutiveFailures: 0, error: null, errorDetail: null })
       if (listenTrackId !== track.id || listenRecorded) {
@@ -498,17 +633,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
         listenRecorded = false
       }
       syncMediaSession(get())
-      const next = nextInQueue(get().queue, 'auto')
-      const nextTrack = next.at === 'track' ? currentTrack(next.queue) : null
-      if (nextTrack && nextTrack.id !== track.id) {
-        musicAudioEngine.preload({
-          url: streamUrlFor(nextTrack),
-          autoplay: false,
-          volume: get().volume,
-          muted: get().muted,
-          rate: get().rate,
-        })
-      }
+      prepareTransition()
       return true
     } catch (error) {
       if (request !== generation) return false
@@ -525,6 +650,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     const track = currentTrack(step.queue)
     generation++
     finishListen(false)
+    cancelTransition()
     musicAudioEngine.stop(true)
     refreshedStreamTrackId = null
     set({
@@ -548,10 +674,20 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     if (listenTrackId && currentTrack(get().queue)?.id === listenTrackId) {
       listenPositionMs = Math.max(listenPositionMs, positionMs)
     }
+    const state = get()
+    if (state.status === 'playing' && transitionCandidate && durationMs > 0) {
+      if (musicAudioEngine.remotePlaybackActive()) {
+        cancelTransition()
+      } else {
+        const remaining = durationMs - positionMs
+        if (remaining <= GAPLESS_LEAD_MS && remaining > 0 && musicAudioEngine.canUsePreloaded(transitionCandidate.sourceUrl)) {
+          void commitTransition()
+        }
+      }
+    }
     const now = Date.now()
     if (now - lastMediaPositionUpdate < 1_000) return
     lastMediaPositionUpdate = now
-    const state = get()
     updateMediaSessionPosition(state.positionMs, state.durationMs, state.rate)
   })
   musicAudioEngine.subscribe('durationchange', ({ positionMs, durationMs, bufferedFraction }) => {
@@ -582,6 +718,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     syncMediaSession(get())
   })
   musicAudioEngine.subscribe('ended', () => {
+    cancelTransition()
     finishListen(true)
     void get().next('ended')
   })
@@ -615,6 +752,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     },
     stop: () => {
       generation++
+      cancelTransition()
       musicAudioEngine.pause()
       set({ status: get().status === 'idle' ? 'idle' : 'paused', awaitingGesture: false })
       syncMediaSession(get())
@@ -661,6 +799,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       const track = currentTrack(queue)
       generation++
       finishListen(false)
+      cancelTransition()
       musicAudioEngine.stop()
       refreshedStreamTrackId = null
       set({
@@ -720,6 +859,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
         queue = createQueue({ tracks: [track], mode: state.queue.mode, trackId: track.id })
       }
       generation++
+      cancelTransition()
       if (!autoplay) musicAudioEngine.stop()
       set({
         queue,
@@ -820,6 +960,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
         if (queue === get().queue) throw new Error('The radio feed returned no new tracks')
         set({ queue, radioFailures: 0 })
         persistPlayer(queue, get().positionMs)
+        prepareTransition()
       } catch (error) {
         if (request !== radioRequest) return
         const failures = get().radioFailures + 1
@@ -933,6 +1074,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       if (!currentTrack(state.queue)) return false
       if (state.status === 'playing' || state.status === 'loading') {
         generation++
+        cancelTransition()
         musicAudioEngine.pause()
         set({ status: 'paused', awaitingGesture: false })
         syncMediaSession(get())
@@ -949,6 +1091,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     pause() {
       if (!currentTrack(get().queue)) return
       generation++
+      cancelTransition()
       musicAudioEngine.pause()
       set({ status: 'paused', awaitingGesture: false })
       syncMediaSession(get())
@@ -977,6 +1120,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       if (sameMode && !(mode === 'intelligence' && !state.radio)) return
       if (!sameMode) {
         const queue = setQueueMode(state.queue, mode)
+        cancelTransition()
         set({ queue })
         useMusicSettings.getState().setMode(mode)
         persistPlayer(queue, state.positionMs)
@@ -992,6 +1136,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
         return
       }
       get().detachRadio()
+      if (get().status === 'playing') prepareTransition()
     },
 
     setVolume(volume) {
@@ -1024,6 +1169,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       const state = get()
       const removal = removeTrackFromQueue(state.queue, trackId)
       if (!removal.found) return false
+      cancelTransition()
       const wasActive = state.status === 'playing' || state.status === 'loading'
       if (!removal.queue.tracks.length) {
         generation++
@@ -1063,6 +1209,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       set({ queue: removal.queue })
       persistPlayer(removal.queue, state.positionMs)
       syncMediaSession(get())
+      if (wasActive) prepareTransition()
       return true
     },
 
@@ -1075,6 +1222,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       tracks[index] = track
       const queue = { ...state.queue, tracks }
       const isCurrent = currentTrack(state.queue)?.id === track.id
+      cancelTransition()
       set({
         queue,
         ...(isCurrent && state.durationMs === 0 && track.durationMs > 0
@@ -1083,6 +1231,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       })
       persistPlayer(queue, state.positionMs)
       if (isCurrent) syncMediaSession(get())
+      if (state.status === 'playing') prepareTransition()
     },
 
     appendToQueue(track) {
@@ -1090,6 +1239,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       const wasEmpty = state.queue.tracks.length === 0
       const queue = appendTrack(state.queue, track)
       if (queue === state.queue) return
+      cancelTransition()
       const current = currentTrack(queue)
       if (wasEmpty) {
         set({
@@ -1104,6 +1254,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       }
       persistPlayer(queue, wasEmpty ? 0 : state.positionMs)
       syncMediaSession(get())
+      if (!wasEmpty && state.status === 'playing') prepareTransition()
     },
 
     addNext(track) {
@@ -1111,6 +1262,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       const wasEmpty = state.queue.tracks.length === 0
       const queue = addNextTrack(state.queue, track)
       if (queue === state.queue) return
+      cancelTransition()
       const current = currentTrack(queue)
       set({
         queue,
@@ -1125,6 +1277,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       })
       persistPlayer(queue, get().positionMs)
       if (wasEmpty) syncMediaSession(get())
+      else if (state.status === 'playing') prepareTransition()
     },
 
     restore() {
