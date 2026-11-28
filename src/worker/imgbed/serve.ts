@@ -21,6 +21,10 @@ export const imgbedServeRoutes = new Hono<AppBindings>()
 const BLOCKED_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#111827"/><text x="50%" y="50%" fill="#f9fafb" font-family="sans-serif" font-size="28" text-anchor="middle">Blocked</text></svg>'
 const WHITELIST_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#1f2937"/><text x="50%" y="50%" fill="#f9fafb" font-family="sans-serif" font-size="28" text-anchor="middle">Whitelist enabled</text></svg>'
 
+function warnBodyCleanup(error: unknown): void {
+  console.warn('[inkstone] image-bed response body cleanup failed', error)
+}
+
 function denied(reason: 'blocked' | 'whitelist' | 'domain'): Response {
   const body = reason === 'whitelist' ? WHITELIST_SVG : BLOCKED_SVG
   return new Response(body, {
@@ -94,7 +98,7 @@ async function* chunkBytes(
       }
       if (remaining > 0) throw new Error('Chunked part ended before its declared size')
     } finally {
-      await reader.cancel().catch(() => {})
+      await reader.cancel().catch(warnBodyCleanup)
     }
   }
 }
@@ -284,7 +288,7 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
       if (transformed !== reconstructed) return respond(transformed)
     }
     if (c.req.method === 'HEAD') {
-      await reconstructed.body?.cancel().catch(() => {})
+      await reconstructed.body?.cancel().catch(warnBodyCleanup)
       return new Response(null, { status: reconstructed.status, headers: reconstructed.headers })
     }
     return respond(reconstructed)
@@ -309,7 +313,7 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
   }
   const inm = c.req.header('if-none-match')
   if (inm && inm === etag) {
-    await response.body?.cancel().catch(() => {})
+    await response.body?.cancel().catch(warnBodyCleanup)
     return new Response(null, { status: 304, headers })
   }
   const contentRange = response.headers.get('content-range')
@@ -321,7 +325,7 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
     if (transformed !== response) return respond(transformed)
   }
   if (c.req.method === 'HEAD') {
-    await response.body?.cancel().catch(() => {})
+    await response.body?.cancel().catch(warnBodyCleanup)
     return new Response(null, { status: response.status, headers })
   }
   return respond(new Response(response.body, { status: response.status, headers }))

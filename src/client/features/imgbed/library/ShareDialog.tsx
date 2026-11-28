@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactElement } from 'react'
 import { Copy, ExternalLink, Link2, Trash2 } from 'lucide-react'
 import { Button, IconButton } from '../../../components/primitives'
 import { Input } from '../../../components/form'
+import { DatePicker } from '../../../components/date-picker'
 import { Modal, confirm } from '../../../components/overlay'
 import { copyText } from '../../../lib/clipboard'
 import { t } from '../../../lib/i18n'
@@ -129,7 +130,7 @@ export function ShareDialog({ target, open, onClose, onChanged }: {
           </label>
           <label className="block space-y-1">
             <span className="text-[length:var(--text-12)] text-[var(--text-secondary)]">{t('imgbed.share.expires')}</span>
-            <Input type="datetime-local" value={expires} onChange={(event) => setExpires(event.target.value)} />
+            <DatePicker label={t('imgbed.share.expires')} withTime value={expires} onChange={setExpires} />
           </label>
           <Button type="submit" variant="primary" icon={<Link2 size={13} />} loading={busy}>{t('imgbed.share.create')}</Button>
         </form>
