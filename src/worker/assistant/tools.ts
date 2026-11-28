@@ -64,8 +64,7 @@ import type { ScheduleSpec } from '@shared/assistant-schedule'
 import type { Env } from '../env'
 import type { MusicTrack } from '@shared/music/model'
 import { MusicStore } from '../music/store'
-import { decryptMusicCookie } from '../lib/crypto'
-import { createNeteaseProvider } from '../music/providers/netease/client'
+import { musicProviderFor } from '../music/providers/account'
 import type { McpWriteContext } from '../mcp/writes'
 import { createMcpNote, editMcpNote, trashMcpNote } from '../mcp/writes'
 import { DATABASE_TOOLS } from './database-tools'
@@ -4863,19 +4862,7 @@ async function resolveMusicTrackRefs(
 }
 
 async function musicSearchProvider(ctx: ToolContext) {
-  const store = new MusicStore(ctx.env.DB, ctx.store.userId)
-  const stored = await store.getAccountCookie('netease')
-  let cookie: string | undefined
-  if (stored) {
-    try {
-      cookie = (await decryptMusicCookie(ctx.env, ctx.store.userId, stored)) ?? undefined
-    } catch (error) {
-      // Anonymous search still reaches the public catalogue; a vault problem must not turn into
-      // "search is broken" for a reader whose stored session simply cannot be opened here.
-      console.warn('[inkstone] Music account cookie could not be decrypted; searching anonymously:', error)
-    }
-  }
-  return createNeteaseProvider({ cookie, upstreamBaseUrl: ctx.env.MUSIC_UPSTREAM_API })
+  return await musicProviderFor(ctx.env, ctx.store.userId)
 }
 
 const MUSIC_TOOLS: ToolDefinition[] = [

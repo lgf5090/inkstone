@@ -26,10 +26,9 @@ import {
 import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
 import { sha256Hex } from '../lib/encoding'
-import { decryptMusicCookie } from '../lib/crypto'
+import { musicProviderFor } from './providers/account'
 import { AssistantStore } from '../assistant/store'
 import { OneShotError, runOneShot } from '../assistant/one-shot'
-import { createNeteaseProvider } from './providers/netease/client'
 import { MusicProviderError } from './providers/types'
 import { MusicStore } from './store'
 
@@ -52,18 +51,7 @@ async function lyricDocument(
 ): Promise<MusicLyric> {
   const cached = await store.getLyric(trackKey)
   if (cached) return cached
-  const stored = await store.getAccountCookie('netease')
-  let cookie: string | undefined
-  if (stored) {
-    try {
-      cookie = (await decryptMusicCookie(env, store.userId, stored)) ?? undefined
-    } catch (error) {
-      // Anonymous reads still reach the public catalogue; a vault problem must not make the reader
-      // believe the track has no lyric.
-      console.warn('[inkstone] Music account cookie could not be decrypted; reading lyrics anonymously:', error)
-    }
-  }
-  const provider = createNeteaseProvider({ cookie, upstreamBaseUrl: env.MUSIC_UPSTREAM_API })
+  const provider = await musicProviderFor(env, store.userId)
   try {
     const payload = await provider.lyrics(providerId)
     if (!payload.lyric) {

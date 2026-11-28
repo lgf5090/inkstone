@@ -1,6 +1,6 @@
 import { ApiError } from './errors'
 
-/** Per-isolate ceiling on tracked callers; a busy minute of distinct users resets the table rather than growing without bound. */
+/** Per-isolate ceiling on tracked callers; expired windows are pruned and the oldest key is evicted. */
 const BUCKET_CAP = 512
 const WINDOW_MS = 60_000
 
@@ -17,7 +17,15 @@ export function createMinuteBudget(limit: number, message: string): (userId: str
     const windowStart = Math.floor(Date.now() / WINDOW_MS)
     const current = buckets.get(userId)
     if (!current || current.window !== windowStart) {
-      if (buckets.size > BUCKET_CAP) buckets.clear()
+      if (buckets.size >= BUCKET_CAP) {
+        for (const [key, bucket] of buckets) {
+          if (bucket.window !== windowStart) buckets.delete(key)
+        }
+        if (buckets.size >= BUCKET_CAP) {
+          const oldest = buckets.keys().next().value
+          if (oldest !== undefined) buckets.delete(oldest)
+        }
+      }
       buckets.set(userId, { window: windowStart, used: 1 })
       return
     }

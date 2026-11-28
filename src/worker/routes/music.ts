@@ -14,12 +14,10 @@ import { Hono, type Context } from 'hono'
 import { musicTrackKey } from '@shared/music/model'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
-import { decryptMusicCookie } from '../lib/crypto'
 import { requireAuth } from '../middleware/auth'
 import { MusicStore } from '../music/store'
 import { selectMusicStorage } from '../music/storage'
-import { createNeteaseProvider } from '../music/providers/netease/client'
-import { spendProviderRead } from '../music/providers/budget'
+import { musicProviderFor } from '../music/providers/account'
 import { MusicProviderError, type MusicProvider } from '../music/providers/types'
 import { createMusicDiscoveryRoutes } from './music-discovery'
 import { createMusicCommentsRoutes } from './music-comments'
@@ -89,25 +87,7 @@ export function musicProviderErrorToApiError(error: unknown): unknown {
  * with whatever session was stored before.
  */
 async function providerFor(c: Ctx, options: MusicProviderRequestOptions = {}): Promise<MusicProvider> {
-  const userId = c.get('userId')
-  spendProviderRead(userId)
-  let cookie: string | undefined
-  if (!options.anonymous) {
-    const stored = await new MusicStore(c.env.DB, userId).getAccountCookie('netease')
-    if (stored) {
-      try {
-        cookie = (await decryptMusicCookie(c.env, userId, stored)) ?? undefined
-      } catch (error) {
-        // Anonymous fallback is the honest answer: the account row exists but this deployment cannot
-        // read it, and failing every read would hide the public catalogue behind a vault problem.
-        console.warn('[inkstone] Music account cookie could not be decrypted; reading anonymously:', error)
-      }
-    }
-  }
-  return createNeteaseProvider({
-    cookie,
-    upstreamBaseUrl: c.env.MUSIC_UPSTREAM_API,
-  })
+  return await musicProviderFor(c.env, c.get('userId'), { anonymous: options.anonymous })
 }
 
 export const musicRoutes = new Hono<AppBindings>()

@@ -71,7 +71,9 @@ async function json<T>(response: Response): Promise<T> {
 }
 
 async function publicSend(path: string, headers: Record<string, string> = {}): Promise<Response> {
-  return publicApp.request(`/api/public/music${path}`, { headers }, env())
+  const request = new Request(`http://localhost/api/public/music${path}`, { headers })
+  if (headers['cf-connecting-ip']) Object.defineProperty(request, 'cf', { value: {} })
+  return publicApp.fetch(request, env())
 }
 
 beforeEach(() => {
@@ -303,22 +305,29 @@ describe('music routes', () => {
     )
     const slug = shared.playlist.shareSlug
     const seen: Array<{ key: string; limit: number; windowMs: number }> = []
+    let metered = 0
     const namespace = {
       idFromName: () => 'public-share',
       get: () => ({
         async fetch(_url: string, init: RequestInit) {
           seen.push(JSON.parse(String(init.body)))
+          metered += 1
+          if (metered === 1) return new Response(null, { status: 204 })
           return Response.json({ allowed: false, retryAfter: 12 }, { status: 429 })
         },
       }),
     } as unknown as DurableObjectNamespace
-    const response = await publicApp.request(`/api/public/music/playlists/${slug}`, {
+    const request = new Request(`http://localhost/api/public/music/playlists/${slug}`, {
       headers: { 'cf-connecting-ip': '203.0.113.20' },
-    }, { ...env(), MUSIC_SHARE_LIMITER: namespace } as AppBindings['Bindings'])
+    })
+    Object.defineProperty(request, 'cf', { value: {} })
+    const response = await publicApp.fetch(request, { ...env(), MUSIC_SHARE_LIMITER: namespace } as AppBindings['Bindings'])
     expect(response.status).toBe(429)
     expect((await json<{ error: { code: string; details?: { retryAfter: number } } }>(response)).error)
       .toMatchObject({ code: 'too_many_attempts', details: { retryAfter: 12 } })
-    expect(seen).toEqual([{ key: `203.0.113.20:${slug}`, limit: 120, windowMs: 60_000 }])
+    expect(seen[0]).toEqual({ key: 'ip:203.0.113.20', limit: 300, windowMs: 60_000 })
+    expect(seen[1]?.key).toMatch(/^link:203\.0\.113\.20:[a-f0-9]{64}$/)
+    expect(seen[1]?.limit).toBe(120)
   })
 
   it('proxies a public provider cover, revalidates it and refuses a private address', async () => {

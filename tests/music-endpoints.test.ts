@@ -491,6 +491,47 @@ describe('external upstream adapter', () => {
     }
   })
 
+  it('sends the account cookie in a header instead of the URL and meters the upstream call', async () => {
+    let requestedUrl = ''
+    let requestedInit: RequestInit | undefined
+    let metered = 0
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      requestedUrl = String(input)
+      requestedInit = init
+      return new Response(JSON.stringify({ code: 200, result: { songs: [], songCount: 0 } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    })
+    try {
+      const provider = new ExternalNeteaseProvider({
+        baseUrl: 'https://ncm.example.com',
+        cookie: 'MUSIC_U=secret-session; os=pc',
+        beforeRequest: () => { metered += 1 },
+      })
+      await provider.search({ keywords: 'remote', type: 'song', limit: 10, offset: 0 })
+      expect(new URL(requestedUrl).searchParams.has('cookie')).toBe(false)
+      expect(new Headers(requestedInit?.headers).get('cookie')).toContain('MUSIC_U=secret-session')
+      expect(metered).toBe(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('refuses an oversized upstream response before buffering it', async () => {
+    vi.stubGlobal('fetch', async () => new Response('{}', {
+      status: 200,
+      headers: { 'Content-Type': 'application/json', 'Content-Length': String(17 * 1024 * 1024) },
+    }))
+    try {
+      const provider = new ExternalNeteaseProvider({ baseUrl: 'https://ncm.example.com' })
+      await expect(provider.search({ keywords: 'remote', type: 'song', limit: 10, offset: 0 }))
+        .rejects.toThrow('larger than this client will read')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('rejects a non-HTTPS upstream at construction', () => {
     expect(() => new ExternalNeteaseProvider({ baseUrl: 'http://ncm.example.com' })).toThrow(
       'MUSIC_UPSTREAM_API must use HTTPS',

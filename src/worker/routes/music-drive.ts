@@ -36,7 +36,7 @@ import { readFormDataWithinLimit, readJson } from '../lib/request'
 import { MusicDownloadStore } from '../music/download-store'
 import { MusicStore } from '../music/store'
 import { musicProviderFor } from '../music/providers/account'
-import { createMusicSourceResolver } from '../music/providers/source'
+import { createMusicSourceResolver, resolveMusicSource } from '../music/providers/source'
 import { MusicProviderError, type MusicStreamSource } from '../music/providers/types'
 import { fetchAllowedMusicUrl, fetchRelayableMusicSource } from '../music/stream'
 import {
@@ -414,25 +414,20 @@ musicDriveRoutes.post('/transfer', async (c) => {
   let source: MusicStreamSource
   let custom = false
   try {
-    const candidate = await resolver.resolveCustom(quality)
-    if (candidate) {
-      source = candidate
-      custom = true
-    } else {
-      source = await officialSource()
-    }
+    const resolved = await resolveMusicSource(quality, officialSource, resolver)
+    source = resolved.source
+    custom = resolved.custom
   } catch (error) {
-    if (!resolver.officialAllowed) {
+    if (error instanceof ApiError) throw error
+    if (error instanceof MusicProviderError) {
+      const auth = error.code === 'auth_required' || error.status === 401
       throw new ApiError(
-        502,
-        'music_source_unavailable',
-        error instanceof Error ? error.message : 'The custom resolver could not provide this track',
+        auth ? 409 : 502,
+        auth ? 'music_provider_auth_required' : 'music_source_unavailable',
+        error.message,
       )
     }
-    console.warn('[inkstone] Custom music resolver failed for a transfer; using the official source:',
-      error instanceof Error ? error.message : error)
-    source = await officialSource()
-    custom = false
+    throw error
   }
   if (source.freeTrial) {
     throw new ApiError(409, 'music_preview_only', 'Only a preview of this track is available')

@@ -20,7 +20,7 @@ import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
 import { contentDisposition, parseByteRange } from '../lib/http-range'
 import { MusicProviderError, type MusicProvider, type MusicStreamSource } from './providers/types'
-import type { MusicSourceResolver } from './providers/source'
+import { resolveMusicSource, type MusicSourceResolver } from './providers/source'
 import {
   MUSIC_AUDIO_CACHE_CONTROL,
   headMusicObject,
@@ -36,6 +36,7 @@ const DEFAULT_STREAM_QUALITY: MusicQuality = 'exhigh'
 const STREAM_SOURCE_CACHE_MS = 60_000
 const STREAM_SOURCE_CACHE_MAX = 200
 const streamSourceCache = new Map<string, { source: MusicStreamSource; storedAt: number }>()
+const streamSourcePending = new Map<string, Promise<MusicStreamSource | null>>()
 const UPSTREAM_USER_AGENT = 'Mozilla/5.0 (compatible; Inkstone/1.0; +https://github.com/shuaiplus/inkstone)'
 const UPSTREAM_REFERER = 'https://music.163.com'
 
@@ -46,10 +47,9 @@ const UPSTREAM_REFERER = 'https://music.163.com'
  */
 export function isAllowedMusicSourceHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/\.$/, '')
-  return host.endsWith('.music.126.net') ||
-    host.endsWith('.126.net') ||
-    host.endsWith('.127.net') ||
-    host.endsWith('.163.com')
+  return host === 'music.126.net' || host.endsWith('.music.126.net') ||
+    host === 'music.127.net' || host.endsWith('.music.127.net') ||
+    host === 'music.163.com' || host.endsWith('.music.163.com')
 }
 
 /**
@@ -194,31 +194,27 @@ async function serveOnlineTrack(
   const quality = streamQuality(track, requestedQuality)
   let custom = false
   const nextSource = async (): Promise<MusicStreamSource> => {
-    if (sourceResolver) {
-      try {
-        const candidate = await sourceResolver.resolveCustom(quality)
-        if (candidate) {
-          custom = true
-          return candidate
+    const customCacheKey = cacheKey ? `${cacheKey}:custom` : null
+    const cachedResolver = sourceResolver
+      ? {
+          ...sourceResolver,
+          async resolveCustom(quality: string) {
+            if (!customCacheKey) return await sourceResolver.resolveCustom(quality)
+            return await sourceThroughCache(customCacheKey, () => sourceResolver.resolveCustom(quality))
+          },
         }
-      } catch (error) {
-        if (!sourceResolver.officialAllowed) throw customSourceError(error)
-        console.warn('[inkstone] Custom music resolver failed; falling back to the official source:',
-          error instanceof Error ? error.message : error)
-      }
-    }
-    custom = false
-    const cached = cacheKey ? cachedSource(cacheKey) : null
-    if (cached) return cached
-    const official = await resolveStreamSource(provider, track, quality)
-    if (cacheKey) rememberSource(cacheKey, official)
-    return official
+      : undefined
+    const resolved = await resolveMusicSource(quality, () => cacheKey
+      ? sourceThroughCache(cacheKey, () => resolveStreamSource(provider, track, quality))
+      : resolveStreamSource(provider, track, quality), cachedResolver)
+    custom = resolved.custom
+    return resolved.source
   }
   let source = await nextSource()
   const resolvedSource = source
   let refreshed = resolvedSource.expiresAt > 0 && resolvedSource.expiresAt <= Date.now()
   if (refreshed) {
-    if (cacheKey) forgetSource(cacheKey)
+    if (cacheKey) forgetSources(cacheKey)
     source = await nextSource()
   }
   const fetchSource = custom ? fetchRelayableMusicSource : fetchAllowedMusicUrl
@@ -243,7 +239,7 @@ async function serveOnlineTrack(
     // The URL expired between the provider lookup and the fetch; the range is unchanged.
     refreshed = true
     await cancelBody(upstream)
-    if (cacheKey) forgetSource(cacheKey)
+    if (cacheKey) forgetSources(cacheKey)
     source = await nextSource()
     try {
       const retry = custom ? fetchRelayableMusicSource : fetchAllowedMusicUrl
@@ -348,12 +344,6 @@ async function resolveStreamSource(
   }
 }
 
-function customSourceError(error: unknown): unknown {
-  if (!(error instanceof MusicProviderError)) return error
-  console.warn('[inkstone] Custom music resolver could not provide a stream:', error.code, error.status)
-  return new ApiError(502, 'music_source_unavailable', error.message || 'The custom resolver could not provide this track')
-}
-
 function streamQuality(track: MusicTrack, requested?: MusicQuality): MusicQuality {
   if (track.kind === 'mv') return 'original'
   if (requested && requested !== 'original' && (MUSIC_QUALITIES as readonly string[]).includes(requested)) {
@@ -442,6 +432,26 @@ function cachedSource(key: string): MusicStreamSource | null {
   return entry.source
 }
 
+async function sourceThroughCache<T extends MusicStreamSource | null>(
+  key: string,
+  load: () => Promise<T>,
+): Promise<T> {
+  const cached = cachedSource(key)
+  if (cached) return cached as T
+  const pending = streamSourcePending.get(key)
+  if (pending) return await pending as T
+  const request = load()
+    .then((source) => {
+      if (source) rememberSource(key, source)
+      return source
+    })
+    .finally(() => {
+      streamSourcePending.delete(key)
+    })
+  streamSourcePending.set(key, request)
+  return await request
+}
+
 function rememberSource(key: string, source: MusicStreamSource): void {
   if (streamSourceCache.size >= STREAM_SOURCE_CACHE_MAX) {
     const oldest = streamSourceCache.keys().next().value
@@ -452,6 +462,13 @@ function rememberSource(key: string, source: MusicStreamSource): void {
 
 function forgetSource(key: string): void {
   streamSourceCache.delete(key)
+}
+
+function forgetSources(key: string): void {
+  for (const cacheKey of [key, `${key}:custom`]) {
+    forgetSource(cacheKey)
+    streamSourcePending.delete(cacheKey)
+  }
 }
 
 function isRedirect(status: number): boolean {
