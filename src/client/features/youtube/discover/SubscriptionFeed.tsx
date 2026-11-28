@@ -103,6 +103,7 @@ export function SubscriptionFeed({
             allTags={library.tags}
             selected={video.id === selectedId}
             onSelect={onSelect}
+            readOnly
           />
         ))}
       </ul>

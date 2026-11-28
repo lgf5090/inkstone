@@ -10,7 +10,7 @@ import { SubscriptionFeed } from './SubscriptionFeed'
 
 vi.mock('../api', () => ({ fetchSubscriptionFeed: vi.fn() }))
 vi.mock('./VideoRow', () => ({
-  VideoRow: ({ video }: { video: { id: string; title: string } }) => <li data-feed-video={video.id}>{video.title}</li>,
+  VideoRow: ({ video, readOnly }: { video: { id: string; title: string }; readOnly?: boolean }) => <li data-feed-video={video.id} data-read-only={readOnly}>{video.title}</li>,
 }))
 
 const CHANNEL_A = `UC${'a'.repeat(22)}`
@@ -74,6 +74,7 @@ describe('SubscriptionFeed', () => {
     const onSummary = renderFeed()
     await vi.waitFor(() => expect(rendered?.container.querySelectorAll('[data-feed-video]')).toHaveLength(2))
     expect([...rendered!.container.querySelectorAll('[data-feed-video]')].map((node) => node.getAttribute('data-feed-video'))).toEqual(['bbbbbbbbbbb', 'aaaaaaaaaaa'])
+    expect(rendered!.container.querySelector('[data-feed-video]')?.getAttribute('data-read-only')).toBe('true')
     expect(onSummary).toHaveBeenLastCalledWith(2, 2)
   })
 

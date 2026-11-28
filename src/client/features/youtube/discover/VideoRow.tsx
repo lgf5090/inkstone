@@ -20,6 +20,7 @@ export function VideoRow({
   onSelect,
   checked,
   onCheckedChange,
+  readOnly = false,
 }: {
   video: YouTubeVideo
   saved?: SavedYouTubeVideo
@@ -28,6 +29,7 @@ export function VideoRow({
   onSelect: (video: YouTubeVideo) => void
   checked?: boolean
   onCheckedChange?: (checked: boolean) => void
+  readOnly?: boolean
 }) {
   const saveVideo = useYoutubeStore((state) => state.saveVideo)
   const [sourceIndex, setSourceIndex] = useState(0)
@@ -136,7 +138,7 @@ export function VideoRow({
   return (
     <li
       id={`youtube-video-${video.id}`}
-      onContextMenu={(event) => {
+      onContextMenu={readOnly ? undefined : (event) => {
         menu.onContextMenu(event)
       }}
       className={cn(
@@ -245,45 +247,49 @@ export function VideoRow({
             )}
           </div>
 
-          <div className="yt-row-actions pointer-events-auto mt-1 flex items-center justify-end gap-0.5 sm:absolute sm:top-0 sm:right-0 sm:mt-0">
-            {onCheckedChange && (
-              <Checkbox
-                checked={Boolean(checked)}
-                ariaLabel={t('youtube.batch.select', { title: video.title })}
-                onChange={onCheckedChange}
-              />
-            )}
-            <IconButton
-              label={saved?.pinned ? t('youtube.video.unpin') : t('youtube.video.pin')}
-              size="sm"
-              active={Boolean(saved?.pinned)}
-              onClick={togglePin}
-            >
-              <Pin size={13} />
-            </IconButton>
-            <IconButton
-              label={saved?.favorited ? t('youtube.video.unfavorite') : t('youtube.video.favorite')}
-              size="sm"
-              active={Boolean(saved?.favorited)}
-              onClick={toggleFavorite}
-            >
-              <Heart size={13} />
-            </IconButton>
-            <IconButton
-              label={copied ? t('youtube.video.copied') : t('youtube.video.copy')}
-              size="sm"
-              onClick={() => void copy()}
-            >
-              {copied ? <Check size={13} /> : <Copy size={13} />}
-            </IconButton>
-          </div>
+          {!readOnly && (
+            <div className="yt-row-actions pointer-events-auto mt-1 flex items-center justify-end gap-0.5 sm:absolute sm:top-0 sm:right-0 sm:mt-0">
+              {onCheckedChange && (
+                <Checkbox
+                  checked={Boolean(checked)}
+                  ariaLabel={t('youtube.batch.select', { title: video.title })}
+                  onChange={onCheckedChange}
+                />
+              )}
+              <IconButton
+                label={saved?.pinned ? t('youtube.video.unpin') : t('youtube.video.pin')}
+                size="sm"
+                active={Boolean(saved?.pinned)}
+                onClick={togglePin}
+              >
+                <Pin size={13} />
+              </IconButton>
+              <IconButton
+                label={saved?.favorited ? t('youtube.video.unfavorite') : t('youtube.video.favorite')}
+                size="sm"
+                active={Boolean(saved?.favorited)}
+                onClick={toggleFavorite}
+              >
+                <Heart size={13} />
+              </IconButton>
+              <IconButton
+                label={copied ? t('youtube.video.copied') : t('youtube.video.copy')}
+                size="sm"
+                onClick={() => void copy()}
+              >
+                {copied ? <Check size={13} /> : <Copy size={13} />}
+              </IconButton>
+            </div>
+          )}
 
-          <div className="pointer-events-auto mt-1 flex flex-wrap items-center gap-1">
-            <TagAssignBar video={video} assignedTags={assignedTags} allTags={allTags} onToggle={toggleTag} />
-          </div>
+          {!readOnly && (
+            <div className="pointer-events-auto mt-1 flex flex-wrap items-center gap-1">
+              <TagAssignBar video={video} assignedTags={assignedTags} allTags={allTags} onToggle={toggleTag} />
+            </div>
+          )}
         </div>
       </div>
-      {menu.point && <Menu anchor={menu.point} open onClose={menu.close} items={items} />}
+      {!readOnly && menu.point && <Menu anchor={menu.point} open onClose={menu.close} items={items} />}
     </li>
   )
 }
