@@ -9,6 +9,7 @@ import { Hono } from 'hono'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { JSON_BODY_LIMITS, readJson } from '../lib/request'
+import { deleteChannelIconCache } from './media'
 import {
   createTag,
   deleteChannel,
@@ -72,7 +73,9 @@ youtubeLibraryRoutes.patch('/channels/order', async (c) => {
 })
 
 youtubeLibraryRoutes.delete('/channels/:id', async (c) => {
-  await deleteChannel(c.env.DB, c.get('userId'), c.req.param('id'))
+  const id = c.req.param('id')
+  await deleteChannel(c.env.DB, c.get('userId'), id)
+  await deleteChannelIconCache(c.env, id)
   return c.body(null, 204)
 })
 

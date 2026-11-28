@@ -7,6 +7,8 @@ import type { ExecutionContext } from 'hono'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppBindings, Env } from '../src/worker/env'
 import { errorResponse } from '../src/worker/lib/errors'
+import { deleteChannelIconCache } from '../src/worker/youtube/media'
+import { youtubeLibraryRoutes } from '../src/worker/youtube/routes-library'
 import { youtubeMediaRoutes } from '../src/worker/youtube/routes-media'
 import { YOUTUBE_SCHEMA_STATEMENTS } from '../src/worker/youtube/schema'
 import { YOUTUBE_MEDIA_RATE_LIMIT } from '../src/worker/youtube/limits'
@@ -18,6 +20,7 @@ const CHANNEL_ID = `UC${'b'.repeat(22)}`
 const THUMBNAIL_KEY = `YouTube/images/thumbnails/${VIDEO_ID}.jpg`
 const CHANNEL_ICON_KEY = `YouTube/icons/channels/${CHANNEL_ID}.jpg`
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46])
+const ALTERNATE_JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0x00, 0x10, 0x4a, 0x46, 0x01])
 
 const mocks = { userId: 'u1' }
 const app = new Hono<AppBindings>()
@@ -27,6 +30,7 @@ app.use('*', async (c, next) => {
   await next()
 })
 app.route('/api/youtube/media', youtubeMediaRoutes)
+app.route('/api/youtube/library', youtubeLibraryRoutes)
 
 const ctx: ExecutionContext = {
   waitUntil() {},
@@ -54,6 +58,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 function stubFetch(handler: (url: URL) => Response | Promise<Response>): void {
@@ -105,6 +110,7 @@ describe('youtube thumbnail media', () => {
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toBe('image/jpeg')
     expect(response.headers.get('cache-control')).toBe('private, max-age=86400')
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff')
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(JPEG)
 
     expect(calls).toHaveLength(1)
@@ -212,6 +218,135 @@ describe('youtube channel icon media', () => {
     expect(bucket.objects.has(CHANNEL_ICON_KEY)).toBe(true)
     expect(bucket.types.get(CHANNEL_ICON_KEY)).toBe('image/png')
     expect(bucket.metadata.get(CHANNEL_ICON_KEY)?.source).toBe(iconUrl)
+  })
+
+  it('does not serve one account\'s icon source to another account with the same channel id', async () => {
+    const bucket = testR2Bucket()
+    const firstSource = 'https://yt3.googleusercontent.com/ytc/icon=s88'
+    const secondSource = 'https://yt3.ggpht.com/ytc/icon=s88'
+    await seedChannel('u1', CHANNEL_ID, firstSource)
+    await seedChannel('u2', CHANNEL_ID, secondSource)
+    stubFetch(url => imageResponse(url.href === firstSource ? JPEG : ALTERNATE_JPEG))
+    const env = envWith({ FILES: bucket })
+
+    mocks.userId = 'u1'
+    const first = await get(`/channel/${CHANNEL_ID}`, env)
+    mocks.userId = 'u2'
+    const second = await get(`/channel/${CHANNEL_ID}`, env)
+    mocks.userId = 'u1'
+    const firstAgain = await get(`/channel/${CHANNEL_ID}`, env)
+
+    expect(first.status).toBe(200)
+    expect(second.status).toBe(200)
+    expect(firstAgain.status).toBe(200)
+    expect(new Uint8Array(await first.arrayBuffer())).toEqual(JPEG)
+    expect(new Uint8Array(await second.arrayBuffer())).toEqual(ALTERNATE_JPEG)
+    expect(new Uint8Array(await firstAgain.arrayBuffer())).toEqual(JPEG)
+    expect(calls.map(url => url.href)).toEqual([firstSource, secondSource, firstSource])
+    expect(bucket.objects.size).toBe(1)
+    expect(bucket.metadata.get(CHANNEL_ICON_KEY)?.source).toBe(firstSource)
+  })
+
+  it('refetches when the saved icon source changes', async () => {
+    const bucket = testR2Bucket()
+    const firstSource = 'https://yt3.googleusercontent.com/ytc/icon=old'
+    const secondSource = 'https://yt3.googleusercontent.com/ytc/icon=new'
+    await seedChannel('u1', CHANNEL_ID, firstSource)
+    stubFetch(url => imageResponse(url.href === firstSource ? JPEG : ALTERNATE_JPEG))
+    const env = envWith({ FILES: bucket })
+
+    const first = await get(`/channel/${CHANNEL_ID}`, env)
+    await db.prepare('UPDATE youtube_channels SET data_json = ? WHERE user_id = ? AND id = ?')
+      .bind(JSON.stringify({ thumbnailUrl: secondSource }), 'u1', CHANNEL_ID)
+      .run()
+    const second = await get(`/channel/${CHANNEL_ID}`, env)
+
+    expect(first.status).toBe(200)
+    expect(second.status).toBe(200)
+    expect(new Uint8Array(await first.arrayBuffer())).toEqual(JPEG)
+    expect(new Uint8Array(await second.arrayBuffer())).toEqual(ALTERNATE_JPEG)
+    expect(calls.map(url => url.href)).toEqual([firstSource, secondSource])
+    expect(bucket.metadata.get(CHANNEL_ICON_KEY)?.source).toBe(secondSource)
+  })
+
+  it('revalidates an icon after fetchedAt reaches the cache TTL', async () => {
+    const bucket = testR2Bucket()
+    const iconUrl = 'https://yt3.googleusercontent.com/ytc/icon=s88'
+    await seedChannel('u1', CHANNEL_ID, iconUrl)
+    let fetchCount = 0
+    stubFetch(() => imageResponse(++fetchCount === 1 ? JPEG : ALTERNATE_JPEG))
+    const env = envWith({ FILES: bucket })
+
+    expect((await get(`/channel/${CHANNEL_ID}`, env)).status).toBe(200)
+    expect((await get(`/channel/${CHANNEL_ID}`, env)).status).toBe(200)
+    expect(calls).toHaveLength(1)
+
+    bucket.metadata.set(CHANNEL_ICON_KEY, {
+      source: iconUrl,
+      fetchedAt: new Date(Date.now() - 86_400_001).toISOString(),
+    })
+    const refreshed = await get(`/channel/${CHANNEL_ID}`, env)
+
+    expect(refreshed.status).toBe(200)
+    expect(new Uint8Array(await refreshed.arrayBuffer())).toEqual(ALTERNATE_JPEG)
+    expect(calls).toHaveLength(2)
+    expect(Date.parse(bucket.metadata.get(CHANNEL_ICON_KEY)?.fetchedAt ?? '')).toBeGreaterThan(
+      Date.now() - 1_000,
+    )
+  })
+
+  it('removes the cached icon when the saved channel deletion cleans up', async () => {
+    const bucket = testR2Bucket()
+    await seedChannel('u1', CHANNEL_ID, 'https://yt3.googleusercontent.com/ytc/icon=s88')
+    stubFetch(() => imageResponse())
+    const env = envWith({ FILES: bucket })
+    expect((await get(`/channel/${CHANNEL_ID}`, env)).status).toBe(200)
+    expect(bucket.objects.has(CHANNEL_ICON_KEY)).toBe(true)
+
+    await db.prepare('DELETE FROM youtube_channels WHERE user_id = ? AND id = ?')
+      .bind('u1', CHANNEL_ID)
+      .run()
+    await deleteChannelIconCache(env, CHANNEL_ID)
+
+    expect(bucket.objects.has(CHANNEL_ICON_KEY)).toBe(false)
+  })
+
+  it('cleans the icon cache through the real channel deletion route', async () => {
+    const bucket = testR2Bucket()
+    await seedChannel('u1', CHANNEL_ID, 'https://yt3.googleusercontent.com/ytc/icon=s88')
+    stubFetch(() => imageResponse())
+    const env = envWith({ FILES: bucket })
+    expect((await get(`/channel/${CHANNEL_ID}`, env)).status).toBe(200)
+    expect(bucket.objects.has(CHANNEL_ICON_KEY)).toBe(true)
+
+    const deleted = await app.request(
+      `/api/youtube/library/channels/${CHANNEL_ID}`,
+      { method: 'DELETE' },
+      env,
+      ctx,
+    )
+    expect(deleted.status).toBe(204)
+    expect(bucket.objects.has(CHANNEL_ICON_KEY)).toBe(false)
+  })
+
+  it('only warns when best-effort icon cleanup fails', async () => {
+    const bucket = testR2Bucket()
+    await seedChannel('u1', CHANNEL_ID, 'https://yt3.googleusercontent.com/ytc/icon=s88')
+    stubFetch(() => imageResponse())
+    const env = envWith({ FILES: bucket })
+    expect((await get(`/channel/${CHANNEL_ID}`, env)).status).toBe(200)
+
+    const failure = new Error('R2 unavailable')
+    vi.spyOn(bucket, 'delete').mockRejectedValueOnce(failure)
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    await expect(deleteChannelIconCache(env, CHANNEL_ID)).resolves.toBeUndefined()
+    expect(warning).toHaveBeenCalledWith(
+      '[youtube] channel icon cache delete failed',
+      CHANNEL_ICON_KEY,
+      failure,
+    )
+    expect(bucket.objects.has(CHANNEL_ICON_KEY)).toBe(true)
   })
 
   it('refuses a saved icon on a host outside the whitelist', async () => {

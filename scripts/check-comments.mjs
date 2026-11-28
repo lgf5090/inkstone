@@ -47661,13 +47661,13 @@ const allowed = new Map([
     "/** Deployment-level YouTube configuration: the upstream base, region and local quota budget. */",
   ]],
   ["src/worker/youtube/media.ts", [
-    "/**\n * The image cache behind the YouTube rows.\n *\n * A list of fifty rows would otherwise ask Google for fifty pictures on every render. Thumbnails\n * and channel icons are fetched once, validated, and kept in R2 under the fixed `YouTube/` prefix;\n * a deployment without R2 still gets the picture, but with a short-lived cache header and no write.\n * The image bytes never depend on a user's library, so one cache serves every account.\n */",
     "/**\n * The icon address a saved channel row may be fetched from.\n *\n * The snapshot is written by the client, so its `thumbnailUrl` is not trusted as a fetch target: only\n * an https address on one of Google's two image hosts is allowed, and anything else is refused\n * before the network is touched.\n */",
     "// The refused body is dropped with the response; nothing downstream reads it.",
     "// The picture is already in hand; a cache that refused the write costs a refetch next time and",
     "// must not fail the reader's request, but it is still reported.",
     "/**\n * Serve one image: R2 first, then the validated source, then write the bytes back.\n *\n * A zero-byte object is treated as a miss, because an interrupted write leaves a key that exists but\n * cannot be shown. Without an R2 binding nothing is written and the cache header is the short one.\n */",
     "/** The image origin a deployment may route through its own local adapter. */",
+    "/**\n * The image cache behind the YouTube rows.\n *\n * A list of fifty rows would otherwise ask Google for fifty pictures on every render. Thumbnails\n * and channel icons are fetched once, validated, and kept in R2 under the fixed `YouTube/` prefix;\n * a deployment without R2 still gets the picture, but with a short-lived cache header and no write.\n * Video thumbnails are public and shared; channel icons are validated against the requesting saved\n * source before a shared cache entry is reused.\n */",
   ]],
   ["src/worker/youtube/routes-library.ts", [
     "/**\n * Saved-library routes, mounted at `/api/youtube/library` behind the app's session middleware.\n *\n * The handlers stay thin: read the body within the YouTube body ceiling, hand it to the store, and\n * answer with the row the store wrote. Ownership comes only from `userId`; a `user_id` in the body is\n * never read.\n */",
