@@ -80,48 +80,48 @@ export function ImgbedSidebar({ data, loading, filters, onChange }: {
   }, [tagQuery, tree])
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain p-2.5">
-      <section aria-label={t('imgbed.library.activity' as never)}>
-        <SectionLabel>{t('imgbed.library.activity' as never)}</SectionLabel>
+      <section aria-label={t('imgbed.library.activity')}>
+        <SectionLabel>{t('imgbed.library.activity')}</SectionLabel>
         {loading && !data ? <div className="h-16 animate-pulse rounded-[var(--r-md)] bg-[var(--bg-inset)]" /> : (
           <>
-            <p className="mb-1.5 text-[length:var(--text-10-5)] tabular text-[var(--text-quaternary)]">{t('imgbed.library.activity_total' as never, { days: ACTIVITY_DAYS, count: activity.total })}</p>
-            <div className="flex gap-[var(--sp-0-5)]" role="img" aria-label={t('imgbed.library.activity' as never)}>
+            <p className="mb-1.5 text-[length:var(--text-10-5)] tabular text-[var(--text-quaternary)]">{t('imgbed.library.activity_total', { days: ACTIVITY_DAYS, count: activity.total })}</p>
+            <div className="flex gap-[var(--sp-0-5)]" role="img" aria-label={t('imgbed.library.activity')}>
               {activity.weeks.map((week, weekIndex) => (
                 <div key={weekIndex} className="flex flex-col gap-[var(--sp-0-5)]">
                   {week.map((cell) => (
                     cell.key > todayKey
                       ? <span key={cell.key} aria-hidden="true" className="size-2.5" />
-                      : <span key={cell.key} title={t('imgbed.library.day_uploads' as never, { date: cell.key, count: cell.count })} className={cn('size-2.5 rounded-[var(--r-2)] bg-[var(--bg-inset)]', cell.today && 'ring-1 ring-inset ring-[var(--accent)]')} style={cell.level ? heatCell(cell.level) : undefined} />
+                      : <span key={cell.key} title={t('imgbed.library.day_uploads', { date: cell.key, count: cell.count })} className={cn('size-2.5 rounded-[var(--r-2)] bg-[var(--bg-inset)]', cell.today && 'ring-1 ring-inset ring-[var(--accent)]')} style={cell.level ? heatCell(cell.level) : undefined} />
                   ))}
                 </div>
               ))}
             </div>
             <ul className="sr-only">
               {(data?.activity ?? []).filter((entry) => entry.count > 0).map((entry) => (
-                <li key={entry.date}>{t('imgbed.library.day_uploads' as never, { date: entry.date, count: entry.count })}</li>
+                <li key={entry.date}>{t('imgbed.library.day_uploads', { date: entry.date, count: entry.count })}</li>
               ))}
             </ul>
             <div className="mt-1.5 flex items-center justify-end gap-1 text-[length:var(--text-9)] text-[var(--text-quaternary)]">
-              <span>{t('imgbed.library.heat_less' as never)}</span>
+              <span>{t('imgbed.library.heat_less')}</span>
               {[0, 1, 2, 3, 4].map((level) => <span key={level} className="size-2 rounded-[var(--r-2)] bg-[var(--bg-inset)]" style={level ? heatCell(level) : undefined} />)}
-              <span>{t('imgbed.library.heat_more' as never)}</span>
+              <span>{t('imgbed.library.heat_more')}</span>
             </div>
           </>
         )}
       </section>
 
-      <section aria-label={t('imgbed.library.filter_quick' as never)}>
-        <SectionLabel>{t('imgbed.library.filter_quick' as never)}</SectionLabel>
-        <p className="px-2 pb-1 text-[length:var(--text-9)] text-[var(--text-quaternary)]">{t('imgbed.library.counts_scope' as never)}</p>
+      <section aria-label={t('imgbed.library.filter_quick')}>
+        <SectionLabel>{t('imgbed.library.filter_quick')}</SectionLabel>
+        <p className="px-2 pb-1 text-[length:var(--text-9)] text-[var(--text-quaternary)]">{t('imgbed.library.counts_scope')}</p>
         <div className="space-y-0.5">
           <SidebarRow icon={null} label={t('imgbed.public.all')} count={counts?.all} active={filters.quick === 'all' && !filters.type && !filters.channelName && !filters.tag} onClick={() => onChange({ quick: 'all', type: '', channelName: '', tag: '' })} />
-          <SidebarRow icon={<Star size={13} className="text-[var(--warning)]" />} label={t('imgbed.library.favorite' as never)} count={counts?.favorite} active={filters.quick === 'favorite'} onClick={() => onChange({ quick: filters.quick === 'favorite' ? 'all' : 'favorite' })} />
-          <SidebarRow icon={<Pin size={13} className="text-[var(--warning)]" />} label={t('imgbed.library.pinned' as never)} count={counts?.pinned} active={filters.quick === 'pinned'} onClick={() => onChange({ quick: filters.quick === 'pinned' ? 'all' : 'pinned' })} />
+          <SidebarRow icon={<Star size={13} className="text-[var(--warning)]" />} label={t('imgbed.library.favorite')} count={counts?.favorite} active={filters.quick === 'favorite'} onClick={() => onChange({ quick: filters.quick === 'favorite' ? 'all' : 'favorite' })} />
+          <SidebarRow icon={<Pin size={13} className="text-[var(--warning)]" />} label={t('imgbed.library.pinned')} count={counts?.pinned} active={filters.quick === 'pinned'} onClick={() => onChange({ quick: filters.quick === 'pinned' ? 'all' : 'pinned' })} />
         </div>
       </section>
 
-      <section aria-label={t('imgbed.library.filter_type' as never)}>
-        <SectionLabel>{t('imgbed.library.filter_type' as never)}</SectionLabel>
+      <section aria-label={t('imgbed.library.filter_type')}>
+        <SectionLabel>{t('imgbed.library.filter_type')}</SectionLabel>
         <div className="space-y-0.5">
           {TYPE_ROWS.map((row) => {
             const Icon = row.icon
@@ -130,8 +130,8 @@ export function ImgbedSidebar({ data, loading, filters, onChange }: {
         </div>
       </section>
 
-      <section aria-label={t('imgbed.library.filter_channels' as never)}>
-        <SectionLabel>{t('imgbed.library.filter_channels' as never)}</SectionLabel>
+      <section aria-label={t('imgbed.library.filter_channels')}>
+        <SectionLabel>{t('imgbed.library.filter_channels')}</SectionLabel>
         {channelRows.length === 0 ? <p className="px-2 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('imgbed.settings.no_data')}</p> : (
           <div className="space-y-0.5">
             {channelRows.map((row, index) => (
@@ -141,22 +141,22 @@ export function ImgbedSidebar({ data, loading, filters, onChange }: {
         )}
       </section>
 
-      <section aria-label={t('imgbed.library.tags_section' as never)}>
-        <SectionLabel>{t('imgbed.library.tags_section' as never)}</SectionLabel>
-        <Input leading={<Search size={12} />} value={tagQuery} onChange={(event) => setTagQuery(event.target.value)} placeholder={t('imgbed.library.tag_search' as never)} className="h-9 md:h-7" />
+      <section aria-label={t('imgbed.library.tags_section')}>
+        <SectionLabel>{t('imgbed.library.tags_section')}</SectionLabel>
+        <Input leading={<Search size={12} />} value={tagQuery} onChange={(event) => setTagQuery(event.target.value)} placeholder={t('imgbed.library.tag_search')} className="h-9 md:h-7" />
         <div className="mt-1">
-          {tree.length === 0 ? <p className="px-2 py-1 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('imgbed.library.tags_empty' as never)}</p>
+          {tree.length === 0 ? <p className="px-2 py-1 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('imgbed.library.tags_empty')}</p>
             : tagQuery.trim() ? (
               <ul className="space-y-px">{tagRows.map((node) => <li key={node.fullPath}><button type="button" onClick={() => onChange({ tag: filters.tag === node.fullPath ? '' : node.fullPath })} className={cn('flex min-h-9 w-full items-center gap-1.5 rounded-[var(--r-md)] px-2 text-left text-[length:var(--text-12)]', filters.tag === node.fullPath ? 'bg-[var(--accent-soft)] font-medium text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]')}><Hash size={11} className="shrink-0 text-[var(--text-quaternary)]" /><span className="min-w-0 flex-1 truncate">{node.fullPath}</span><span className="text-[length:var(--text-10)] tabular text-[var(--text-quaternary)]">{node.totalCount}</span></button></li>)}</ul>
             ) : (
-              <ul role="tree" aria-label={t('imgbed.library.tags_section' as never)} className="space-y-px">
+              <ul role="tree" aria-label={t('imgbed.library.tags_section')} className="space-y-px">
                 {tree.map((node, index) => <TagRow key={node.fullPath} node={node} collapsed={collapsed} active={filters.tag} setSize={tree.length} posInSet={index + 1} onToggle={toggleExpanded} onSelect={(path) => onChange({ tag: filters.tag === path ? '' : path })} />)}
               </ul>
             )}
         </div>
       </section>
       {filters.quick !== 'all' || filters.type || filters.channelName || filters.tag ? (
-        <button type="button" onClick={() => onChange(DEFAULT_FILTERS)} className="flex min-h-10 items-center justify-center rounded-[var(--r-md)] border border-[var(--border-subtle)] text-[length:var(--text-11)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]">{t('imgbed.library.clear_filter' as never)}</button>
+        <button type="button" onClick={() => onChange(DEFAULT_FILTERS)} className="flex min-h-10 items-center justify-center rounded-[var(--r-md)] border border-[var(--border-subtle)] text-[length:var(--text-11)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]">{t('imgbed.library.clear_filter')}</button>
       ) : null}
     </div>
   )
@@ -189,7 +189,7 @@ function TagRow({ node, collapsed, active, setSize, posInSet, onToggle, onSelect
     <li {...treeItemProps({ level: node.depth + 1, expanded: hasChildren ? open : undefined, selected, setSize, posInSet })}>
       <div className={cn('flex min-h-10 items-center gap-0.5 rounded-[var(--r-md)] pr-1 md:min-h-0 md:h-7', selected ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]')} style={{ paddingLeft: treeIndent(node.depth) }}>
         {hasChildren ? (
-          <button type="button" data-tree-toggle aria-expanded={open} aria-label={t((open ? 'imgbed.library.collapse_tag' : 'imgbed.library.expand_tag') as never, { tag: node.fullPath })} onClick={() => onToggle(node.fullPath)} className="flex size-6 shrink-0 items-center justify-center rounded-[var(--r-sm)] text-[var(--text-quaternary)] hover:bg-[var(--bg-active)] md:size-5">
+          <button type="button" data-tree-toggle aria-expanded={open} aria-label={t((open ? 'imgbed.library.collapse_tag' : 'imgbed.library.expand_tag'), { tag: node.fullPath })} onClick={() => onToggle(node.fullPath)} className="flex size-6 shrink-0 items-center justify-center rounded-[var(--r-sm)] text-[var(--text-quaternary)] hover:bg-[var(--bg-active)] md:size-5">
             <ChevronRight size={11} className={cn('transition-transform duration-[var(--dur-fast)]', open && 'rotate-90')} />
           </button>
         ) : <span className="size-6 shrink-0 md:size-5" />}

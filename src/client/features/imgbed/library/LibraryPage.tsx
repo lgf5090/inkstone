@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement, type PointerEvent as ReactPointerEvent } from 'react'
 import { downloadZip } from 'client-zip'
-import { ArrowLeft, Copy, Download, ExternalLink, Eye, FileText, Folder, FolderInput, ListFilter, MoreHorizontal, PanelLeft, Pencil, Pin, RefreshCw, Search, Star, Tag, Trash2, X } from 'lucide-react'
+import { ArrowLeft, Copy, Download, ExternalLink, Eye, FileText, Folder, FolderInput, Link2, ListFilter, MoreHorizontal, PanelLeft, Pencil, Pin, RefreshCw, Search, Star, Tag, Trash2, X } from 'lucide-react'
 import type { ImgbedFile, ImgbedListResult } from '@shared/imgbed/model'
 import { imgbedChannelDisplayName, imgbedChannelLabel } from '@shared/imgbed/model'
 import type { AssistantPageContext } from '@shared/assistant'
+import type { MessageKey } from '@shared/locales/en-US'
 import { Button, IconButton } from '../../../components/primitives'
 import { Checkbox, Input, Select } from '../../../components/form'
 import { Empty, LoadingBlock } from '../../../components/feedback'
@@ -15,6 +16,7 @@ import { useUi } from '../../../store/ui'
 import { imgbedApi, imgbedCopyLinks, imgbedDelete, imgbedDeleteMany, imgbedFileLinks, imgbedList, imgbedMove, imgbedRename, imgbedSetAccess, imgbedSetFlags, imgbedSetTags, imgbedSidebar, imgbedTagMany, type ImgbedSidebarResponse } from '../api'
 import { cn } from '../../../lib/cn'
 import { ImgbedSidebar, type ImgbedFilters } from './ImgbedSidebar'
+import { ShareDialog, type ShareTarget } from './ShareDialog'
 
 const PAGE_SIZE = 30
 
@@ -31,13 +33,13 @@ async function mapWithConcurrency<T, R>(items: readonly T[], limit: number, run:
   return results
 }
 
-const ACCESS_LABEL: Record<string, string> = {
+const ACCESS_LABEL: Record<string, MessageKey> = {
   None: 'imgbed.library.normal',
   White: 'imgbed.library.white',
   Block: 'imgbed.library.blocked',
 }
 
-const LINK_LABEL: Record<string, string> = {
+const LINK_LABEL: Record<string, MessageKey> = {
   originUrl: 'imgbed.link.origin_url',
   tgId: 'imgbed.link.tg_file_id',
   s3Location: 'imgbed.link.s3_key',
@@ -45,7 +47,7 @@ const LINK_LABEL: Record<string, string> = {
   webdavPublicUrl: 'imgbed.link.webdav_public_url',
 }
 
-const TYPE_LABELS: Record<string, string> = {
+const TYPE_LABELS: Record<string, MessageKey> = {
   image: 'imgbed.public.images',
   video: 'imgbed.public.videos',
   audio: 'imgbed.public.audio',
@@ -53,11 +55,17 @@ const TYPE_LABELS: Record<string, string> = {
 }
 
 function accessLabel(listType: string): string {
-  return t(ACCESS_LABEL[listType] as never)
+  return t(ACCESS_LABEL[listType] ?? 'imgbed.library.normal')
 }
 
 function filePath(id: string): string {
   return id.split('/').map(encodeURIComponent).join('/')
+}
+
+function fileUrl(file: ImgbedFile, admin = false): string {
+  const query = new URLSearchParams({ v: String(file.updatedAt) })
+  if (admin) query.set('from', 'admin')
+  return `/imgbed/file/${filePath(file.id)}?${query.toString()}`
 }
 
 function formatBytes(bytes: number): string {
@@ -90,6 +98,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
   const [sidebarHidden, setSidebarHidden] = useState(() => { try { return localStorage.getItem('inkstone.imgbed.sidebarHidden') === '1' } catch (error) { console.warn('[inkstone] Image bed sidebar preference is unreadable', error); return false } })
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [menuFile, setMenuFile] = useState<ImgbedFile | null>(null)
+  const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null)
   const filtersTriggerRef = useRef<HTMLElement>(null)
   const drawerRef = useRef<HTMLDivElement>(null)
   const menu = useContextMenu()
@@ -189,8 +198,10 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
     setError('')
     try {
       const offset = reset ? 0 : start
+      const last = reset ? undefined : data?.files.at(-1)
       const next = await imgbedList({
         dir: globalScope ? '' : dir, search, sort, count: PAGE_SIZE, start: offset,
+        ...(last && sort === 'time' ? { afterCreatedAt: last.createdAt, afterId: last.id, afterPinned: last.pinned } : {}),
         recursive: globalScope || Boolean(search),
         skipDirectories: globalScope,
         favorite: quick === 'favorite' || undefined,
@@ -217,7 +228,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
         setLoadingMore(false)
       }
     }
-  }, [dir, search, sort, typeFilter, accessFilter, channelFilter, quick, tagFilter, globalScope, start])
+  }, [dir, search, sort, typeFilter, accessFilter, channelFilter, quick, tagFilter, globalScope, start, data])
 
   const loadSidebar = useCallback(async (force = false): Promise<void> => {
     if (!force && Date.now() - sidebarFetchedAt.current < 10_000) return
@@ -422,13 +433,14 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
     menu.openAt(at)
   }
   const cardMenuItems = (file: ImgbedFile): MenuItem[] => [
-    { id: 'open', label: t('imgbed.library.preview' as never), icon: <Eye size={13} />, onSelect: () => setDetail(file) },
-    { id: 'new-tab', label: t('imgbed.library.open_new_tab' as never), icon: <ExternalLink size={13} />, onSelect: () => openFileInNewTab(file) },
+    { id: 'open', label: t('imgbed.library.preview'), icon: <Eye size={13} />, onSelect: () => setDetail(file) },
+    { id: 'new-tab', label: t('imgbed.library.open_new_tab'), icon: <ExternalLink size={13} />, onSelect: () => openFileInNewTab(file) },
     { id: 'download', label: t('imgbed.library.download'), icon: <Download size={13} />, onSelect: () => downloadFile(file) },
     { id: 'copy', label: t('imgbed.upload.copy'), icon: <Copy size={13} />, onSelect: () => void copyFileLink(file) },
-    { id: 'copy-md', label: t('imgbed.library.copy_markdown' as never), icon: <FileText size={13} />, onSelect: () => void copyFileMarkdown(file) },
-    { id: 'favorite', label: t((file.favorite ? 'imgbed.library.unfavorite' : 'imgbed.library.favorite') as never), icon: <Star size={13} />, checked: file.favorite, separatorBefore: true, onSelect: () => void toggleFlag(file, 'favorite') },
-    { id: 'pinned', label: t((file.pinned ? 'imgbed.library.unpin' : 'imgbed.library.pinned') as never), icon: <Pin size={13} />, checked: file.pinned, onSelect: () => void toggleFlag(file, 'pinned') },
+    { id: 'copy-md', label: t('imgbed.library.copy_markdown'), icon: <FileText size={13} />, onSelect: () => void copyFileMarkdown(file) },
+    { id: 'share', label: t('imgbed.share.title'), icon: <Link2 size={13} />, onSelect: () => setShareTarget({ kind: 'file', id: file.id, name: file.fileName }) },
+    { id: 'favorite', label: t((file.favorite ? 'imgbed.library.unfavorite' : 'imgbed.library.favorite')), icon: <Star size={13} />, checked: file.favorite, separatorBefore: true, onSelect: () => void toggleFlag(file, 'favorite') },
+    { id: 'pinned', label: t((file.pinned ? 'imgbed.library.unpin' : 'imgbed.library.pinned')), icon: <Pin size={13} />, checked: file.pinned, onSelect: () => void toggleFlag(file, 'pinned') },
     { id: 'tags', label: t('imgbed.library.tags'), icon: <Tag size={13} />, separatorBefore: true, onSelect: () => void tagFile(file) },
     { id: 'rename', label: t('imgbed.library.rename'), icon: <Pencil size={13} />, onSelect: () => void renameFile(file) },
     { id: 'move', label: t('imgbed.library.move'), icon: <FolderInput size={13} />, onSelect: () => void moveFile(file) },
@@ -454,10 +466,10 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
       </aside>
       <div inert={filtersOpen || undefined} className="flex min-w-0 flex-1 flex-col gap-3 p-3 md:p-5">
       <div className="flex flex-wrap items-center gap-2">
-        <span ref={filtersTriggerRef} className="lg:hidden"><IconButton label={t('imgbed.library.filters' as never)} onClick={() => setFiltersOpen(true)}><ListFilter size={15} /></IconButton></span>
-        <span className="hidden lg:inline-flex"><IconButton label={t((sidebarHidden ? 'imgbed.library.sidebar_show' : 'imgbed.library.sidebar_hide') as never)} onClick={() => setSidebarHidden((current) => { const next = !current; try { localStorage.setItem('inkstone.imgbed.sidebarHidden', next ? '1' : '0') } catch (error) { console.warn('[inkstone] Image bed sidebar preference could not be saved', error) } return next })}><PanelLeft size={15} /></IconButton></span>
+        <span ref={filtersTriggerRef} className="lg:hidden"><IconButton label={t('imgbed.library.filters')} onClick={() => setFiltersOpen(true)}><ListFilter size={15} /></IconButton></span>
+        <span className="hidden lg:inline-flex"><IconButton label={t((sidebarHidden ? 'imgbed.library.sidebar_show' : 'imgbed.library.sidebar_hide'))} onClick={() => setSidebarHidden((current) => { const next = !current; try { localStorage.setItem('inkstone.imgbed.sidebarHidden', next ? '1' : '0') } catch (error) { console.warn('[inkstone] Image bed sidebar preference could not be saved', error) } return next })}><PanelLeft size={15} /></IconButton></span>
         <IconButton label={t('imgbed.library.folder_up')} onClick={up} disabled={!dir || globalScope}><ArrowLeft size={15} /></IconButton>
-        <div className="min-w-0 flex-1 truncate text-[length:var(--text-12)] text-[var(--text-tertiary)]">{globalScope || !dir ? t('imgbed.library.all_files' as never) : `/${dir}`}</div>
+        <div className="min-w-0 flex-1 truncate text-[length:var(--text-12)] text-[var(--text-tertiary)]">{globalScope || !dir ? t('imgbed.library.all_files') : `/${dir}`}</div>
         <div className="order-last w-full min-w-[200px] sm:order-none sm:w-auto sm:min-w-[220px] sm:flex-1">
           <Input leading={<Search size={13} />} value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder={t('imgbed.library.search')} />
         </div>
@@ -466,25 +478,25 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
           <option value="normal">{t('imgbed.library.normal')}</option>
           <option value="blocked">{t('imgbed.library.blocked')}</option>
         </Select>
-        <Select value={sort} onChange={(event) => setSort(event.target.value)} className="w-[116px]" aria-label={t('imgbed.sort.time' as never)}>
-          <option value="time">{t('imgbed.sort.time' as never)}</option>
-          <option value="size">{t('imgbed.sort.size' as never)}</option>
-          <option value="fileName">{t('imgbed.sort.file_name' as never)}</option>
+        <Select value={sort} onChange={(event) => setSort(event.target.value)} className="w-[116px]" aria-label={t('imgbed.sort.time')}>
+          <option value="time">{t('imgbed.sort.time')}</option>
+          <option value="size">{t('imgbed.sort.size')}</option>
+          <option value="fileName">{t('imgbed.sort.file_name')}</option>
         </Select>
         <IconButton label={t('imgbed.common.retry')} onClick={() => void refresh()}><RefreshCw size={15} /></IconButton>
       </div>
       {globalScope ? (
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('imgbed.library.showing_all' as never)}</span>
-          {quick !== 'all' ? <FilterChip label={t((quick === 'favorite' ? 'imgbed.library.favorite' : 'imgbed.library.pinned') as never)} onClear={() => setQuick('all')} /> : null}
-          {typeFilter ? <FilterChip label={t((TYPE_LABELS[typeFilter] ?? 'imgbed.public.all') as never)} onClear={() => setTypeFilter('')} /> : null}
+          <span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('imgbed.library.showing_all')}</span>
+          {quick !== 'all' ? <FilterChip label={t((quick === 'favorite' ? 'imgbed.library.favorite' : 'imgbed.library.pinned'))} onClear={() => setQuick('all')} /> : null}
+          {typeFilter ? <FilterChip label={t((TYPE_LABELS[typeFilter] ?? 'imgbed.public.all'))} onClear={() => setTypeFilter('')} /> : null}
           {channelFilter ? <FilterChip label={imgbedChannelDisplayName(channelFilter)} onClear={() => setChannelFilter('')} /> : null}
           {tagFilter ? <FilterChip label={`#${tagFilter}`} onClear={() => setTagFilter('')} /> : null}
         </div>
       ) : null}
 
       <div className="flex flex-wrap items-center gap-2">
-        <Checkbox checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(data?.files.map((file) => file.id) ?? []))} label={t('imgbed.library.select_page' as never)} />
+        <Checkbox checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(data?.files.map((file) => file.id) ?? []))} label={t('imgbed.library.select_page')} />
         {ids.length > 0 && <span className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('imgbed.library.selected', { count: ids.length })}</span>}
         {ids.length > 0 && (
           <div className="hidden flex-wrap items-center gap-1 md:flex">
@@ -533,14 +545,14 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
                 onContextMenu={(event) => { setMenuFile(file); menu.onContextMenu(event) }}
               >
                 <div className="absolute left-1.5 top-1.5 z-20 rounded bg-[var(--bg-overlay)]/80 p-0.5">
-                  <Checkbox checked={selected.has(file.id)} onChange={() => toggle(file.id)} ariaLabel={t('imgbed.library.select_file' as never, { name: file.fileName })} />
+                  <Checkbox checked={selected.has(file.id)} onChange={() => toggle(file.id)} ariaLabel={t('imgbed.library.select_file', { name: file.fileName })} />
                 </div>
                 <div className="absolute right-1.5 top-1.5 z-20 flex items-center gap-0.5 rounded-[var(--r-sm)] bg-[var(--bg-overlay)]/90 p-0.5 opacity-100 shadow-[var(--shadow-pop)] transition-opacity duration-[var(--dur-fast)] md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
-                  <IconButton size="xs" className="size-10 sm:size-6" tabIndex={-1} data-card-action="favorite" label={t((file.favorite ? 'imgbed.library.unfavorite' : 'imgbed.library.favorite') as never)} active={file.favorite} onClick={() => void toggleFlag(file, 'favorite')}><Star size={12} /></IconButton>
-                  <IconButton size="xs" className="hidden size-10 sm:inline-flex sm:size-6" tabIndex={-1} data-card-action="pinned" label={t((file.pinned ? 'imgbed.library.unpin' : 'imgbed.library.pinned') as never)} active={file.pinned} onClick={() => void toggleFlag(file, 'pinned')}><Pin size={12} /></IconButton>
+                  <IconButton size="xs" className="size-10 sm:size-6" tabIndex={-1} data-card-action="favorite" label={t((file.favorite ? 'imgbed.library.unfavorite' : 'imgbed.library.favorite'))} active={file.favorite} onClick={() => void toggleFlag(file, 'favorite')}><Star size={12} /></IconButton>
+                  <IconButton size="xs" className="hidden size-10 sm:inline-flex sm:size-6" tabIndex={-1} data-card-action="pinned" label={t((file.pinned ? 'imgbed.library.unpin' : 'imgbed.library.pinned'))} active={file.pinned} onClick={() => void toggleFlag(file, 'pinned')}><Pin size={12} /></IconButton>
                   <IconButton size="xs" className="hidden size-10 sm:inline-flex sm:size-6" tabIndex={-1} data-card-action="copy" label={t('imgbed.upload.copy')} onClick={() => void copyFileLink(file)}><Copy size={12} /></IconButton>
                   <IconButton size="xs" className="hidden size-10 sm:inline-flex sm:size-6" tabIndex={-1} data-card-action="tags" label={t('imgbed.library.tags')} onClick={() => void tagFile(file)}><Tag size={12} /></IconButton>
-                  <IconButton size="xs" className="size-10 sm:size-6" data-card-action="more" label={t('imgbed.library.more_actions' as never)} onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); openCardMenu(file, { x: rect.left, y: rect.bottom + 4 }) }}><MoreHorizontal size={12} /></IconButton>
+                  <IconButton size="xs" className="size-10 sm:size-6" data-card-action="more" label={t('imgbed.library.more_actions')} onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); openCardMenu(file, { x: rect.left, y: rect.bottom + 4 }) }}><MoreHorizontal size={12} /></IconButton>
                 </div>
                 <button
                   type="button"
@@ -555,7 +567,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
                 >
                   <div className="flex aspect-[4/3] items-center justify-center overflow-hidden bg-[var(--bg-inset)]">
                     {image
-                      ? <img src={`/imgbed/file/${filePath(file.id)}?from=admin&v=${file.updatedAt}&width=480&height=360&fit=cover&fallback=original`} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
+                      ? <img src={`/imgbed/file/${filePath(file.id)}?from=admin&v=${file.updatedAt}&thumbnail=1`} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
                       : <FileText size={26} className="text-[var(--text-quaternary)]" />}
                   </div>
                   <div className="px-2 py-1.5">
@@ -574,8 +586,8 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
           </div>
           {data && data.files.length < data.totalCount ? (
             <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-              <span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('imgbed.library.loaded_count' as never, { loaded: data.files.length, total: data.totalCount })}</span>
-              <Button size="sm" variant="secondary" loading={loadingMore} onClick={() => void load(false)}>{t('imgbed.library.load_more' as never)}</Button>
+              <span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('imgbed.library.loaded_count', { loaded: data.files.length, total: data.totalCount })}</span>
+              <Button size="sm" variant="secondary" loading={loadingMore} onClick={() => void load(false)}>{t('imgbed.library.load_more')}</Button>
             </div>
           ) : null}
         </div>
@@ -586,9 +598,9 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
       {filtersOpen ? (
         <div className="fixed inset-0 z-[var(--z-drawer)] lg:hidden">
           <button type="button" tabIndex={-1} aria-label={t('imgbed.common.close')} className="absolute inset-0 bg-[var(--scrim)]" onClick={closeFilters} />
-          <div ref={drawerRef} role="dialog" aria-modal="true" aria-label={t('imgbed.library.filters' as never)} className="absolute inset-y-0 left-0 flex w-[286px] max-w-[86vw] flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] shadow-[var(--shadow-modal)]">
+          <div ref={drawerRef} role="dialog" aria-modal="true" aria-label={t('imgbed.library.filters')} className="absolute inset-y-0 left-0 flex w-[286px] max-w-[86vw] flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] shadow-[var(--shadow-modal)]">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
-              <span className="text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{t('imgbed.library.filters' as never)}</span>
+              <span className="text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{t('imgbed.library.filters')}</span>
               <IconButton autoFocus label={t('imgbed.common.close')} onClick={closeFilters}><X size={15} /></IconButton>
             </div>
             <div className="min-h-0 flex-1 overflow-hidden"><ImgbedSidebar data={sidebar} loading={sidebarLoading} filters={filters} onChange={updateFiltersAndClose} /></div>
@@ -596,9 +608,9 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
         </div>
       ) : null}
 
-      <Menu anchor={menu.point ?? { x: 0, y: 0 }} open={Boolean(menu.point && menuFile)} onClose={closeCardMenu} items={menuFile ? cardMenuItems(menuFile).map((item) => ({ ...item, onSelect: () => { closeCardMenu(); item.onSelect?.() } })) : []} width={224} label={t('imgbed.library.more_actions' as never)} />
+      <Menu anchor={menu.point ?? { x: 0, y: 0 }} open={Boolean(menu.point && menuFile)} onClose={closeCardMenu} items={menuFile ? cardMenuItems(menuFile).map((item) => ({ ...item, onSelect: () => { closeCardMenu(); item.onSelect?.() } })) : []} width={224} label={t('imgbed.library.more_actions')} />
 
-      <Modal open={actionsOpen} onClose={() => setActionsOpen(false)} title={t('imgbed.library.actions' as never)} width={360}>
+      <Modal open={actionsOpen} onClose={() => setActionsOpen(false)} title={t('imgbed.library.actions')} width={360}>
         <div className="flex flex-col gap-2">
           {[
             { label: t('imgbed.library.copy_links'), run: copySelected, danger: false },
@@ -614,12 +626,13 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
         </div>
       </Modal>
 
-      <FileDetail file={detail} onClose={() => setDetail(null)} onChanged={() => { setDetail(null); void refresh() }} onToggleFlag={(file, key) => void toggleFlag(file, key)} />
+      <FileDetail file={detail} onClose={() => setDetail(null)} onChanged={() => { setDetail(null); void refresh() }} onToggleFlag={(file, key) => void toggleFlag(file, key)} onShare={(file) => { setDetail(null); setShareTarget({ kind: 'file', id: file.id, name: file.fileName }) }} />
+      <ShareDialog target={shareTarget} open={Boolean(shareTarget)} onClose={() => setShareTarget(null)} />
     </div>
   )
 }
 
-function FileDetail({ file, onClose, onChanged, onToggleFlag }: { file: ImgbedFile | null; onClose: () => void; onChanged: () => void; onToggleFlag: (file: ImgbedFile, key: 'favorite' | 'pinned') => void }): ReactElement {
+function FileDetail({ file, onClose, onChanged, onToggleFlag, onShare }: { file: ImgbedFile | null; onClose: () => void; onChanged: () => void; onToggleFlag: (file: ImgbedFile, key: 'favorite' | 'pinned') => void; onShare: (file: ImgbedFile) => void }): ReactElement {
   const toast = useUi((state) => state.toast)
   const [busy, setBusy] = useState(false)
   const [aiEnabled, setAiEnabled] = useState(false)
@@ -631,7 +644,8 @@ function FileDetail({ file, onClose, onChanged, onToggleFlag }: { file: ImgbedFi
     imgbedApi<{ enabled: boolean }>('/api/imgbed/ai/tags').then((result) => setAiEnabled(result.enabled)).catch(() => setAiEnabled(false))
   }, [file?.id])
   if (!file) return <Modal open={false} onClose={onClose} title="">{null}</Modal>
-  const url = `/imgbed/file/${filePath(file.id)}?v=${file.updatedAt}`
+  const url = fileUrl(file)
+  const adminUrl = fileUrl(file, true)
   const channelLabel = imgbedChannelLabel(file.channel)
   const channelDisplay = imgbedChannelDisplayName(file.channelName)
   const channelValue = channelDisplay === channelLabel ? channelDisplay : `${channelDisplay} (${channelLabel})`
@@ -663,7 +677,7 @@ function FileDetail({ file, onClose, onChanged, onToggleFlag }: { file: ImgbedFi
     setAiBusy(true)
     setAiTags(null)
     try {
-      const response = await fetch(`${url}?from=admin`)
+      const response = await fetch(adminUrl)
       if (!response.ok) throw new Error(t('imgbed.common.error'))
       const bitmap = await createImageBitmap(await response.blob())
       const scale = Math.min(1, 512 / Math.max(bitmap.width, bitmap.height))
@@ -695,24 +709,27 @@ function FileDetail({ file, onClose, onChanged, onToggleFlag }: { file: ImgbedFi
   return (
     <Modal open onClose={onClose} title={file.fileName} width={720} footer={
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <IconButton label={t((file.favorite ? 'imgbed.library.unfavorite' : 'imgbed.library.favorite') as never)} active={file.favorite} onClick={() => onToggleFlag(file, 'favorite')}><Star size={14} /></IconButton>
-        <IconButton label={t((file.pinned ? 'imgbed.library.unpin' : 'imgbed.library.pinned') as never)} active={file.pinned} onClick={() => onToggleFlag(file, 'pinned')}><Pin size={14} /></IconButton>
+        <IconButton label={t((file.favorite ? 'imgbed.library.unfavorite' : 'imgbed.library.favorite'))} active={file.favorite} onClick={() => onToggleFlag(file, 'favorite')}><Star size={14} /></IconButton>
+        <IconButton label={t((file.pinned ? 'imgbed.library.unpin' : 'imgbed.library.pinned'))} active={file.pinned} onClick={() => onToggleFlag(file, 'pinned')}><Pin size={14} /></IconButton>
         {aiEnabled && <Button size="sm" variant="secondary" loading={aiBusy} onClick={() => void (aiTags ? applyAi() : generateAi())}>{aiTags ? t('imgbed.ai.apply') : t('imgbed.ai.generate')}</Button>}
         <Button size="sm" variant="secondary" onClick={() => void tags()}>{t('imgbed.library.tags')}</Button>
+        <Button size="sm" variant="secondary" icon={<Link2 size={12} />} onClick={() => onShare(file)}>{t('imgbed.share.title')}</Button>
         <Button size="sm" variant="secondary" onClick={() => void rename()}>{t('imgbed.library.rename')}</Button>
         <Button size="sm" variant="danger" loading={busy} onClick={() => void remove()}>{t('imgbed.library.delete')}</Button>
       </div>
     }>
       <div className="grid gap-3 md:grid-cols-[1fr_260px]">
         <div className="flex min-h-[180px] items-center justify-center overflow-hidden rounded-[var(--r-md)] bg-[var(--bg-inset)]">
-          {image ? <img src={`${url}?from=admin&v=${file.updatedAt}`} alt={file.fileName} className="max-h-[420px] max-w-full object-contain" /> : file.fileType.startsWith('video/') ? <video src={`${url}?from=admin&v=${file.updatedAt}`} controls className="max-h-[420px] max-w-full" /> : file.fileType.startsWith('audio/') ? <audio src={`${url}?from=admin&v=${file.updatedAt}`} controls /> : <FileText size={36} className="text-[var(--text-quaternary)]" />}
+          {image ? <img src={adminUrl} alt={file.fileName} className="max-h-[420px] max-w-full object-contain" /> : file.fileType.startsWith('video/') ? <video src={adminUrl} controls className="max-h-[420px] max-w-full" /> : file.fileType.startsWith('audio/') ? <audio src={adminUrl} controls /> : <FileText size={36} className="text-[var(--text-quaternary)]" />}
         </div>
         <dl className="space-y-1.5 text-[length:var(--text-11-5)]">
           <Row label={t('imgbed.library.channel')} value={channelValue} />
           <Row label={t('imgbed.library.size')} value={formatBytes(file.sizeBytes)} />
+          <Row label={t('imgbed.library.views')} value={file.viewCount.toLocaleString()} />
+          <Row label={t('imgbed.library.bandwidth')} value={formatBytes(file.bandwidthBytes)} />
           <Row label={t('imgbed.library.access')} value={accessLabel(file.listType)} />
           <Row label={t('imgbed.library.created')} value={new Date(file.createdAt).toLocaleString()} />
-          {file.width && file.height ? <Row label={t('imgbed.library.dimensions' as never)} value={`${file.width} × ${file.height}`} /> : null}
+          {file.width && file.height ? <Row label={t('imgbed.library.dimensions')} value={`${file.width} × ${file.height}`} /> : null}
           <Row label={t('imgbed.library.tags')} value={file.tags.join(', ') || '—'} />
           {aiTags && <Row label={t('imgbed.ai.title')} value={aiTags.join(', ')} />}
           <div className="flex flex-wrap gap-1 pt-2">
@@ -720,12 +737,12 @@ function FileDetail({ file, onClose, onChanged, onToggleFlag }: { file: ImgbedFi
             <Button size="sm" variant="secondary" onClick={() => {
               if (moreLinks) { setMoreLinks(null); return }
               imgbedFileLinks(file.id).then(setMoreLinks).catch((reason: Error) => toast({ title: reason.message, tone: 'danger' }))
-            }}>{t('imgbed.library.more_links' as never)}</Button>
-            <a href={`${url}&download=1`} className="inline-flex min-h-8 items-center gap-1 rounded-[var(--r-sm)] border border-[var(--border-default)] px-2 text-[length:var(--text-11-5)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"><Download size={12} />{t('imgbed.library.download')}</a>
+            }}>{t('imgbed.library.more_links')}</Button>
+            <a href={`${adminUrl}&download=1`} className="inline-flex min-h-8 items-center gap-1 rounded-[var(--r-sm)] border border-[var(--border-default)] px-2 text-[length:var(--text-11-5)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"><Download size={12} />{t('imgbed.library.download')}</a>
           </div>
           {moreLinks && <ul className="space-y-1 pt-1">{moreLinks.map((link) => {
             const value = link.value.startsWith('/') ? `${location.origin}${link.value}` : link.value
-            return <li key={link.kind} className="flex items-center gap-1"><span className="w-24 shrink-0 text-[var(--text-quaternary)]">{t((LINK_LABEL[link.kind] ?? link.kind) as never)}</span><code className="min-w-0 flex-1 truncate font-mono text-[length:var(--text-10-5)] text-[var(--text-secondary)]">{value}</code><IconButton label={t('imgbed.upload.copy')} onClick={() => void copyText(value).then((ok) => toast({ title: ok ? t('imgbed.upload.copied') : t('imgbed.common.error'), tone: ok ? 'success' : 'danger' }))}><Copy size={12} /></IconButton></li>
+            return <li key={link.kind} className="flex items-center gap-1"><span className="w-24 shrink-0 text-[var(--text-quaternary)]">{t(LINK_LABEL[link.kind] ?? 'imgbed.public.other')}</span><code className="min-w-0 flex-1 truncate font-mono text-[length:var(--text-10-5)] text-[var(--text-secondary)]">{value}</code><IconButton label={t('imgbed.upload.copy')} onClick={() => void copyText(value).then((ok) => toast({ title: ok ? t('imgbed.upload.copied') : t('imgbed.common.error'), tone: ok ? 'success' : 'danger' }))}><Copy size={12} /></IconButton></li>
           })}</ul>}
         </dl>
       </div>
@@ -737,7 +754,7 @@ function FilterChip({ label, onClear }: { label: string; onClear: () => void }):
   return (
     <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[length:var(--text-10-5)] text-[var(--accent-on-soft)]">
       {label}
-      <button type="button" aria-label={t('imgbed.library.clear_named' as never, { name: label })} onClick={onClear} className="rounded-full p-0.5 hover:bg-[var(--bg-hover)]"><X size={10} /></button>
+      <button type="button" aria-label={t('imgbed.library.clear_named', { name: label })} onClick={onClear} className="rounded-full p-0.5 hover:bg-[var(--bg-hover)]"><X size={10} /></button>
     </span>
   )
 }

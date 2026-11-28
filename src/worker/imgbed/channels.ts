@@ -1,4 +1,4 @@
-import { IMGBED_CHANNEL_TYPES, type ImgbedChannel, type ImgbedChannelType } from '@shared/imgbed/model'
+import { IMGBED_CHANNEL_TYPES, type ImgbedChannel, type ImgbedChannelType, type ImgbedFile } from '@shared/imgbed/model'
 import { decryptImgbedSecret, encryptImgbedSecret, type ImgbedSecretRecord } from '../lib/crypto'
 import type { Env } from '../env'
 import { newId } from '../lib/id'
@@ -24,6 +24,23 @@ export interface ResolvedChannel extends ImgbedChannel {
   credentials: ImgbedSecretRecord
 }
 
+export function publicChannel(channel: ResolvedChannel, includeSensitiveConfig = false): ImgbedChannel {
+  const config = { ...channel.config }
+  if (!includeSensitiveConfig && config.headers && typeof config.headers === 'object' && !Array.isArray(config.headers)) {
+    config.headers = Object.fromEntries(Object.keys(config.headers).map((key) => [key, '']))
+  }
+  return {
+    id: channel.id,
+    type: channel.type,
+    name: channel.name,
+    config,
+    enabled: channel.enabled,
+    fixed: channel.fixed,
+    quota: channel.quota,
+    hasCredentials: channel.hasCredentials,
+  }
+}
+
 const ENV_CHANNEL_IDS: Record<ImgbedChannelType, string> = {
   telegram: 'env_telegram_0000000000000000',
   cfr2: 'env_cfr2_00000000000000000000',
@@ -39,7 +56,7 @@ function parseObject(value: string | null): Record<string, unknown> {
     const parsed = JSON.parse(value) as unknown
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}
   } catch {
-    return {}
+    throw new Error('invalid_imgbed_channel_config')
   }
 }
 
@@ -133,12 +150,12 @@ function safeHeaders(value: string | undefined): Record<string, string> {
   if (!value) return {}
   try {
     const parsed = JSON.parse(value) as unknown
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid_imgbed_channel_headers')
     return Object.fromEntries(Object.entries(parsed)
       .filter(([key, field]) => /^[A-Za-z][A-Za-z0-9-]{0,31}$/.test(key) && typeof field === 'string')
       .slice(0, 16)) as Record<string, string>
   } catch {
-    return {}
+    throw new Error('invalid_imgbed_channel_headers')
   }
 }
 
@@ -196,20 +213,45 @@ export async function getResolvedChannel(
   return { ...channel, credentials }
 }
 
-export async function getChannelRow(db: D1Database, id: string): Promise<ChannelRow | null> {
-  return await db.prepare('SELECT * FROM imgbed_channels WHERE id = ?1').bind(id).first<ChannelRow>()
+export async function getResolvedChannelById(env: Env, db: D1Database, id: string): Promise<ResolvedChannel | null> {
+  if (!id) return null
+  for (const type of IMGBED_CHANNEL_TYPES) {
+    const virtual = envChannel(env, type)
+    if (virtual?.id === id) return virtual
+  }
+  const row = await db.prepare('SELECT * FROM imgbed_channels WHERE id = ?1 LIMIT 1').bind(id).first<ChannelRow>()
+  if (!row) return null
+  const channel = toChannel(row)
+  const credentials = await resolveChannelCredentials(env, channel, row.credentials_ciphertext) ?? {}
+  return { ...channel, credentials }
 }
 
-export async function resolveChannelByName(
+export async function resolveFileChannel(env: Env, db: D1Database, file: ImgbedFile): Promise<ResolvedChannel | null> {
+  if (file.channelId) return getResolvedChannelById(env, db, file.channelId)
+  return getResolvedChannel(env, db, file.source as ImgbedChannelType, file.channelName)
+}
+
+export async function resolveSessionChannel(
   env: Env,
   db: D1Database,
-  type: ImgbedChannelType,
-  name?: string | null,
+  session: { channel: string; channelName: string; channelId: string },
 ): Promise<ResolvedChannel | null> {
-  const channels = (await listResolvedChannels(env, db)).filter((channel) => channel.type === type)
-  if (!channels.length) return null
-  if (name) return channels.find((channel) => channel.name === name) ?? null
-  return channels[0] ?? null
+  if (session.channelId) return getResolvedChannelById(env, db, session.channelId)
+  return getResolvedChannel(env, db, session.channel as ImgbedChannelType, session.channelName)
+}
+
+export async function channelInUse(db: D1Database, id: string): Promise<boolean> {
+  const row = await db.prepare(
+    `SELECT 1 AS found FROM imgbed_files WHERE channel_id = ?1
+     UNION ALL
+     SELECT 1 AS found FROM imgbed_upload_sessions WHERE channel_id = ?2 AND status <> 'completed'
+     LIMIT 1`,
+  ).bind(id, id).first<{ found: number }>()
+  return Boolean(row?.found)
+}
+
+export async function getChannelRow(db: D1Database, id: string): Promise<ChannelRow | null> {
+  return await db.prepare('SELECT * FROM imgbed_channels WHERE id = ?1').bind(id).first<ChannelRow>()
 }
 
 export async function saveChannel(
@@ -280,9 +322,22 @@ function canonicalChannelType(type: string): string {
     : type === 'discord' ? 'Discord' : type === 'huggingface' ? 'HuggingFace' : 'WebDAV'
 }
 
+let channelUsageCache: { at: number; rows: Awaited<ReturnType<typeof getChannelUsage>> } | null = null
+
+export function invalidateChannelUsage(): void {
+  channelUsageCache = null
+}
+
+async function cachedChannelUsage(db: D1Database): Promise<Awaited<ReturnType<typeof getChannelUsage>>> {
+  if (channelUsageCache && Date.now() - channelUsageCache.at < 10_000) return channelUsageCache.rows
+  const rows = await getChannelUsage(db)
+  channelUsageCache = { at: Date.now(), rows }
+  return rows
+}
+
 export async function availableChannelsForUpload(env: Env, db: D1Database): Promise<ResolvedChannel[]> {
   const channels = await listResolvedChannels(env, db)
-  const usage = await getChannelUsage(db)
+  const usage = await cachedChannelUsage(db)
   return channels.filter((channel) => {
     if (!channel.quota.enabled || !channel.quota.limitGB) return true
     const used = usage.find((row) => row.channelName === channel.name || row.channel === canonicalChannelType(channel.type))

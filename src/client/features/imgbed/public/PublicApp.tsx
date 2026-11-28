@@ -7,6 +7,8 @@ import { Modal } from '../../../components/overlay'
 import { copyText } from '../../../lib/clipboard'
 import { t } from '../../../lib/i18n'
 import { usePathname } from '../../../lib/app-history'
+import { SharedAlbumPage, SharedFilePage } from './SharedApp'
+import { GuestUploadPage } from './GuestUploadPage'
 
 interface PublicFile {
   name: string
@@ -155,10 +157,22 @@ export function ImagePreview({ url, alt, onPrev, onNext }: { url: string; alt: s
   )
 }
 
+export function ImgbedPublicApp(): ReactElement {
+  const pathname = usePathname()
+  const fileShare = /^\/imgbed\/share\/([A-Za-z0-9_-]+)\/?$/.exec(pathname)
+  const albumShare = /^\/imgbed\/album\/([A-Za-z0-9_-]+)\/?$/.exec(pathname)
+  if (pathname === '/imgbed/guest' || pathname === '/imgbed/guest/') return <GuestUploadPage />
+  if (fileShare?.[1]) return <SharedFilePage token={fileShare[1]} />
+  if (albumShare?.[1]) return <SharedAlbumPage token={albumShare[1]} />
+  return <PublicApp />
+}
+
 export function PublicApp(): ReactElement {
   const pathname = usePathname()
   const dir = useMemo(() => directoryOf(pathname), [pathname])
   const [enabled, setEnabled] = useState<boolean | null>(null)
+  const [configError, setConfigError] = useState('')
+  const loadSeq = useRef(0)
   const [data, setData] = useState<PublicList | null>(null)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
@@ -178,6 +192,7 @@ export function PublicApp(): ReactElement {
   }, [data])
 
   const load = useCallback(async (reset: boolean) => {
+    const sequence = ++loadSeq.current
     setLoading(true)
     setError('')
     try {
@@ -189,10 +204,11 @@ export function PublicApp(): ReactElement {
       const body = await response.json().catch(() => null) as PublicList & { error?: string }
       if (!response.ok) {
         const known = body?.error === 'Directory not allowed'
-          ? t('imgbed.public.directory_denied' as never)
+          ? t('imgbed.public.directory_denied')
           : body?.error
         throw new Error(known ?? t('imgbed.common.error'))
       }
+      if (sequence !== loadSeq.current) return
       if (reset) {
         setData(body)
         setStart(body.files.length)
@@ -201,18 +217,22 @@ export function PublicApp(): ReactElement {
         setStart((current) => current + body.files.length)
       }
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : t('imgbed.common.error'))
+      if (sequence === loadSeq.current) setError(loadError instanceof Error ? loadError.message : t('imgbed.common.error'))
     } finally {
-      setLoading(false)
+      if (sequence === loadSeq.current) setLoading(false)
     }
   }, [dir, search, type, sort, start])
 
-  useEffect(() => {
+  const loadConfig = useCallback(() => {
+    setEnabled(null)
+    setConfigError('')
     fetch('/api/imgbed/public/config', { credentials: 'same-origin' })
       .then((response) => response.json())
       .then((body: { enabled: boolean }) => setEnabled(Boolean(body.enabled)))
-      .catch(() => setEnabled(false))
+      .catch(() => setConfigError(t('imgbed.common.error')))
   }, [])
+
+  useEffect(() => { loadConfig() }, [loadConfig])
 
   useEffect(() => { if (enabled) void load(true) }, [enabled, dir, search, type, sort])
 
@@ -223,6 +243,7 @@ export function PublicApp(): ReactElement {
     window.dispatchEvent(new PopStateEvent('popstate'))
   }
 
+  if (configError) return <div className="flex h-full items-center justify-center p-8"><Empty art="search" title={configError} action={<Button onClick={loadConfig}>{t('imgbed.common.retry')}</Button>} /></div>
   if (enabled === null) return <div className="flex h-full items-center justify-center"><LoadingBlock label={t('imgbed.common.loading')} /></div>
   if (!enabled) return <div className="flex h-full items-center justify-center p-8"><Empty art="search" title={t('imgbed.public.disabled')} /></div>
 
@@ -232,9 +253,9 @@ export function PublicApp(): ReactElement {
         <h1 className="text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">{t('imgbed.public.title')}</h1>
         <div className="flex min-w-[200px] flex-1 items-center gap-1">
           <Input leading={<Search size={13} />} value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('imgbed.public.search')} />
-          <Select value={sort} onChange={(event) => setSort(event.target.value)} className="w-[96px]" aria-label={t('imgbed.sort.time' as never)}>
-            <option value="time">{t('imgbed.sort.time' as never)}</option>
-            <option value="size">{t('imgbed.sort.size' as never)}</option>
+          <Select value={sort} onChange={(event) => setSort(event.target.value)} className="w-[96px]" aria-label={t('imgbed.sort.time')}>
+            <option value="time">{t('imgbed.sort.time')}</option>
+            <option value="size">{t('imgbed.sort.size')}</option>
           </Select>
           <Select value={type} onChange={(event) => setType(event.target.value)} className="w-[104px]" aria-label={t('imgbed.public.all')}>
             <option value="">{t('imgbed.public.all')}</option>
@@ -270,7 +291,7 @@ export function PublicApp(): ReactElement {
                   <button key={file.name} type="button" onClick={() => setPreview(file)} className="block w-full overflow-hidden rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-left">
                     <div className="flex aspect-[4/3] items-center justify-center overflow-hidden bg-[var(--bg-inset)]">
                       {fileType.startsWith('image/') && fileType !== 'image/svg+xml'
-                        ? <img src={`${url}&width=480&height=360&fit=cover&fallback=original`} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
+                        ? <img src={`${url}&thumbnail=1`} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
                         : fileType.startsWith('video/')
                           ? <video src={url} className="size-full object-cover" muted playsInline preload="metadata" />
                           : <FileText size={26} className="text-[var(--text-quaternary)]" />}
@@ -282,7 +303,7 @@ export function PublicApp(): ReactElement {
             </div>
           </div>
           {!data?.files.length && !data?.directories.length && <Empty art="search" title={t('imgbed.public.empty')} />}
-          {data && data.files.length > 0 && start < data.totalCount && <div className="flex flex-wrap items-center justify-center gap-2 p-3"><span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('imgbed.library.loaded_count' as never, { loaded: data.files.length, total: data.totalCount })}</span><Button loading={loading} onClick={() => void load(false)}>{t('imgbed.library.load_more' as never)}</Button></div>}
+          {data && data.files.length > 0 && start < data.totalCount && <div className="flex flex-wrap items-center justify-center gap-2 p-3"><span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('imgbed.library.loaded_count', { loaded: data.files.length, total: data.totalCount })}</span><Button loading={loading} onClick={() => void load(false)}>{t('imgbed.library.load_more')}</Button></div>}
         </>
       )}
       <Modal open={Boolean(preview)} onClose={() => setPreview(null)} title={preview?.name.split('/').pop() ?? ''} width={900} footer={preview ? <div className="flex justify-end gap-2"><Button icon={<Copy size={13} />} onClick={() => void copyText(`${location.origin}/imgbed/file/${filePath(preview.name)}?v=${preview.metadata.UpdatedAt ?? preview.metadata.TimeStamp ?? 0}`)}>{t('imgbed.upload.copy')}</Button><a href={`/imgbed/file/${filePath(preview.name)}?v=${preview.metadata.UpdatedAt ?? preview.metadata.TimeStamp ?? 0}&download=1`} className="inline-flex items-center gap-1 text-[length:var(--text-12)] text-[var(--accent)]"><Download size={13} />{t('imgbed.library.download')}</a></div> : null}>

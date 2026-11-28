@@ -75,12 +75,12 @@ export const IMGBED_LINK_FORMATS = ['originUrl', 'mdUrl', 'htmlUrl', 'bbUrl'] as
 export type ImgbedLinkFormat = (typeof IMGBED_LINK_FORMATS)[number]
 
 export const IMGBED_MAX_FILE_SIZE_MB = 5120
+export const IMGBED_SINGLE_UPLOAD_MAX_MB = 50
 export const IMGBED_CHUNK_THRESHOLD_MB = 20
 export const IMGBED_PART_SIZE_MB = 16
 export const IMGBED_TAG_MAX_LENGTH = 512
 export const IMGBED_AI_TAG_MAX_LENGTH = 24
 export const IMGBED_PATH_MAX_LENGTH = 512
-export const IMGBED_LIST_MAX = 10000
 
 const IMAGE_EXTENSIONS = new Set([
   'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'bmp', 'ico', 'tif', 'tiff', 'heic',
@@ -129,6 +129,8 @@ const MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
   gz: 'application/gzip', tgz: 'application/gzip', bz2: 'application/x-bzip2',
   xz: 'application/x-xz',
 }
+
+export const IMGBED_KNOWN_EXTENSIONS: readonly string[] = Object.freeze(Object.keys(MIME_BY_EXTENSION))
 
 export function extensionOf(fileName: string): string {
   return /\.([A-Za-z0-9]{1,8})$/.exec(fileName)?.[1]?.toLowerCase() ?? ''
@@ -187,7 +189,7 @@ const UNSAFE_PATH_CHARS = /[\\:*?"'<>| ()\[\]{}#%^`~;@&=+$,]/g
 export function sanitizeFolderPath(input: string): string {
   let folder = String(input ?? '')
   if (/%[0-9a-fA-F]{2}/.test(folder)) {
-    try { folder = decodeURIComponent(folder) } catch {  }
+    try { folder = decodeURIComponent(folder) } catch { folder = String(input ?? '') }
   }
   return folder
     .replace(/\.\./g, '_')
@@ -206,23 +208,6 @@ export function sanitizeFolderPath(input: string): string {
 export function sanitizeFileName(input: string): string {
   const name = String(input ?? '').split('/').pop() ?? ''
   return name.replace(UNSAFE_PATH_CHARS, '_').replace(/[\u0000-\u001f]/g, '_').trim()
-}
-
-export interface FolderValidation {
-  valid: boolean
-  error?: string
-}
-
-export function validateFolderPath(input: string): FolderValidation {
-  const path = String(input ?? '').trim()
-  if (!path || path === '/') return { valid: true }
-  if (!path.startsWith('/')) return { valid: false, error: 'path_must_start_with_slash' }
-  if (path.includes('..')) return { valid: false, error: 'path_traversal' }
-  if (/\/\.(\/|$)/.test(path)) return { valid: false, error: 'single_dot_segment' }
-  if (path.includes('//')) return { valid: false, error: 'consecutive_slash' }
-  if (UNSAFE_PATH_CHARS.test(path)) return { valid: false, error: 'invalid_characters' }
-  if (path.length > IMGBED_PATH_MAX_LENGTH) return { valid: false, error: 'path_too_long' }
-  return { valid: true }
 }
 
 export function directoryOf(fileId: string): string {
@@ -339,9 +324,12 @@ export interface ImgbedPart {
 export interface ImgbedFile {
   id: string
   objectKey: string
+  thumbnailKey: string
   fileName: string
   fileType: string
+  category?: ImgbedCategory
   sizeBytes: number
+  sha256: string | null
   width: number | null
   height: number | null
   uploadIp: string | null
@@ -353,11 +341,15 @@ export interface ImgbedFile {
   externalLink: string | null
   channel: string
   channelName: string
+  channelId: string
   isChunked: boolean
   parts: ImgbedPart[] | null
   uploaderId: string | null
   favorite: boolean
   pinned: boolean
+  deletedAt: number | null
+  viewCount: number
+  bandwidthBytes: number
   createdAt: number
   updatedAt: number
   tags: string[]
@@ -400,8 +392,12 @@ export interface ImgbedListQuery {
   createdTo?: number
   recursive?: boolean
   skipDirectories?: boolean
-  sort?: 'time' | 'size' | 'rawName' | 'fileName'
+  sort?: 'time' | 'deletedAt' | 'size' | 'rawName' | 'fileName'
   sortOrder?: 'asc' | 'desc'
+  afterCreatedAt?: number
+  afterId?: string
+  afterPinned?: boolean
+  deleted?: boolean
 }
 
 export interface ImgbedListResult {
@@ -414,27 +410,38 @@ export interface ImgbedListResult {
 }
 
 export function fileIdentity(file: Pick<ImgbedFile,
-  'createdAt' | 'fileName' | 'fileType' | 'sizeBytes' | 'channel' | 'channelName' |
+  'createdAt' | 'fileName' | 'fileType' | 'sizeBytes' | 'channel' | 'channelName' | 'channelId' |
   'source' | 'externalLink' | 'objectKey'>): Promise<string> {
   const fields = [
     file.createdAt, file.fileName, file.fileType, file.sizeBytes, file.channel,
-    file.channelName, file.source, file.externalLink, file.objectKey,
+    file.channelName, file.channelId, file.source, file.externalLink, file.objectKey,
   ]
   return crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(fields)))
     .then((digest) => Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join(''))
+}
+
+function escapeHtmlAttribute(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+function escapeMarkdownLabel(value: string): string {
+  return value.replace(/[\\[\]]/g, '\\$&')
+}
+
+export function formatImgbedLink(url: string, name: string, format: ImgbedLinkFormat): string {
+  switch (format) {
+    case 'mdUrl': return `![${escapeMarkdownLabel(name)}](${url})`
+    case 'htmlUrl': return `<img src="${escapeHtmlAttribute(url)}" alt="${escapeHtmlAttribute(name)}" width="100%" />`
+    case 'bbUrl': return `[img]${url}[/img]`
+    default: return url
+  }
 }
 
 export function linkFor(file: ImgbedFile, format: ImgbedLinkFormat, base: string): string {
   const url = file.source === 'external'
     ? file.externalLink ?? ''
     : `${base.replace(/\/+$/, '')}/${file.id}`
-  const name = file.fileName || baseNameOf(file.id)
-  switch (format) {
-    case 'mdUrl': return `![${name}](${url})`
-    case 'htmlUrl': return `<img src="${url}" alt="${name}" width=100% />`
-    case 'bbUrl': return `[img]${url}[/img]`
-    default: return url
-  }
+  return formatImgbedLink(url, file.fileName || baseNameOf(file.id), format)
 }
 
 export const IMGBED_LINK_CONTENT_GROUPS = {

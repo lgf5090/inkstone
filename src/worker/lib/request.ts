@@ -224,6 +224,11 @@ type IpFamily = 4 | 6
 interface IpAddress { bits: bigint, family: IpFamily }
 interface TrustedProxyCidr { bits: bigint, mask: bigint, family: IpFamily }
 
+export interface ParsedIpCidr extends TrustedProxyCidr {
+  prefix: number
+  normalized: string
+}
+
 function ipv4Value(text: string): bigint | null {
   const parts = text.split('.')
   if (parts.length !== 4) return null
@@ -279,25 +284,66 @@ function ipValue(value: string): IpAddress | null {
   return { bits, family: 6 }
 }
 
+function canonicalIpAddress(bits: bigint, family: IpFamily): string {
+  if (family === 4) {
+    return [24n, 16n, 8n, 0n].map((shift) => Number((bits >> shift) & 255n)).join('.')
+  }
+  const groups = Array.from({ length: 8 }, (_, index) => ((bits >> BigInt((7 - index) * 16)) & 0xffffn).toString(16))
+  let bestStart = -1
+  let bestLength = 0
+  for (let index = 0; index < groups.length;) {
+    if (groups[index] !== '0') { index += 1; continue }
+    const start = index
+    while (index < groups.length && groups[index] === '0') index += 1
+    if (index - start > bestLength) { bestStart = start; bestLength = index - start }
+  }
+  if (bestLength < 2) return groups.join(':')
+  const left = groups.slice(0, bestStart).join(':')
+  const right = groups.slice(bestStart + bestLength).join(':')
+  return `${left}::${right}`
+}
+
+export function parseIpCidr(raw: string): ParsedIpCidr | null {
+  const text = raw.trim()
+  if (!text || text.length > 64) return null
+  const parts = text.split('/')
+  if (parts.length > 2) return null
+  const address = ipValue(parts[0] ?? '')
+  if (!address) return null
+  const width = address.family === 4 ? 32 : 128
+  let prefix = width
+  if (parts.length === 2) {
+    const rawPrefix = parts[1] ?? ''
+    if (!/^\d{1,3}$/.test(rawPrefix)) return null
+    prefix = Number(rawPrefix)
+    if (prefix > width) return null
+  }
+  const mask = prefix === 0 ? 0n : ((1n << BigInt(prefix)) - 1n) << BigInt(width - prefix)
+  const bits = address.bits & mask
+  return {
+    bits,
+    mask,
+    family: address.family,
+    prefix,
+    normalized: prefix === width
+      ? canonicalIpAddress(bits, address.family)
+      : `${canonicalIpAddress(bits, address.family)}/${prefix}`,
+  }
+}
+
+export function ipMatchesCidr(ip: string, cidr: string): boolean {
+  const address = parseIpCidr(ip)
+  const network = parseIpCidr(cidr)
+  return Boolean(address && network && address.family === network.family && (address.bits & network.mask) === network.bits)
+}
+
 /** Invalid entries are dropped rather than guessed at; an empty list keeps the old `local` behaviour. */
 export function parseTrustedProxyCidrs(raw: string | undefined): TrustedProxyCidr[] {
   if (!raw) return []
   const cidrs: TrustedProxyCidr[] = []
   for (const entry of raw.split(',')) {
-    const text = entry.trim()
-    if (!text) continue
-    const slash = text.indexOf('/')
-    const address = ipValue(slash < 0 ? text : text.slice(0, slash))
-    if (!address) continue
-    const width = address.family === 4 ? 32 : 128
-    let prefix = width
-    if (slash >= 0) {
-      const parsed = Number(text.slice(slash + 1))
-      if (!Number.isInteger(parsed) || parsed < 0 || parsed > width) continue
-      prefix = parsed
-    }
-    const mask = prefix === 0 ? 0n : ((1n << BigInt(prefix)) - 1n) << BigInt(width - prefix)
-    cidrs.push({ bits: address.bits & mask, mask, family: address.family })
+    const parsed = parseIpCidr(entry)
+    if (parsed) cidrs.push(parsed)
   }
   return cidrs
 }
