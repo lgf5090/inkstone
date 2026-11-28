@@ -65,7 +65,7 @@
 | M37 | P2 | 下载格式明确源格式或真实转码边界 | DONE | 5b267e161 |
 | M38 | P2 | 历史聚合表、阈值/Cron 裁剪与跨年统计 | DONE | 5b267e161 |
 | M39 | P3 | 收敛 5 处直接 fetch 与请求错误语义 | DONE | e6e7abb36 |
-| M40 | P3 | player store 与 UI toast 解耦 | TODO | - |
+| M40 | P3 | player store 与 UI toast 解耦 | DONE | 29cda5195 |
 | M41 | P3 | 静默 catch/回滚日志与不可达分支清理 | DONE | c251754ef |
 | M42 | P3 | 逐曲 source override 补完或删除死链路 | DONE | 5b267e161 |
 | M43 | P3 | listbox/table ARIA 与焦点模型 | DONE | 4deca8cef |
@@ -80,7 +80,7 @@
 | M53 | P1 | 64 MiB 分片改小或流式上传 | DONE | d06a8f5c7 |
 | M54 | P2 | 在线 Range 合并 D1 读取并延迟解密 | DONE | d9e5db0c3 |
 | M55 | P2 | 自定义 resolver 短 TTL 缓存与并发合并 | DONE | 3fe0e3d22 + d9e5db0c3 |
-| M56 | P2 | 起播 HEAD 短超时并继续 GET | TODO | - |
+| M56 | P2 | 起播 HEAD 短超时并继续 GET | DONE | 29cda5195 |
 | M57 | P2 | 历史 playedAt 禁止未来挤占 | DONE | d9e5db0c3 |
 | M58 | P2 | 补齐/删除重复索引并更新清单 | DONE | d9e5db0c3 |
 | M59 | P2 | 分享 DO 逐 key/分片与 fallback 不全清 | DONE | 3fe0e3d22 |
@@ -202,6 +202,7 @@
 - `4ca960cd8`：WP7/WP8 上传队列迁入模块 store，页面卸载不取消传输或丢失批量进度；上传页 3 用例与联合 46 用例通过，ESLint 通过。
 - `c35d86486`：WP8 大队列窗口化，保留当前曲滚动、列表语义与跨窗口键盘焦点；5 个窗口化用例及联合 46 用例通过，ESLint/Stylelint 通过。
 - `e6e7abb36`：WP10 音乐 fetch 全部收敛到 API 层，纯文本错误详情统一脱敏；补齐历史分页与批量删除类型契约，85 个音乐回归与 15 个 API 错误用例通过，完整 tsc -b 通过。
+- `29cda5195`：WP4/WP10 播放器提示改由展示层订阅，HEAD 探针 1.5 秒超时后继续起播；播放器 25 用例通过，完整 tsc -b 与 ESLint 通过。
 
 ## 提交规范
 
