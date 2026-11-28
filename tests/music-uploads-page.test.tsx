@@ -9,6 +9,7 @@ import { musicApi } from '../src/client/features/music/api'
 import { musicText } from '../src/client/features/music/components/labels'
 import { UploadsPage } from '../src/client/features/music/pages/UploadsPage'
 import { useMusicLibrary } from '../src/client/features/music/store/library'
+import { useMusicUploads } from '../src/client/features/music/store/uploads'
 import { useUi } from '../src/client/store/ui'
 
 vi.mock('../src/client/features/music/upload-metadata', () => ({
@@ -94,16 +95,20 @@ async function waitFor(assertion: () => void): Promise<void> {
   }
 }
 
-async function chooseFile(rendered: RenderedElement): Promise<void> {
+async function chooseFiles(rendered: RenderedElement, files: File[]): Promise<void> {
   const input = rendered.container.querySelector<HTMLInputElement>('input[type="file"]')!
-  const file = new File([new Uint8Array([0x49, 0x44, 0x33, 0x04])], 'song.mp3', { type: 'audio/mpeg' })
-  Object.defineProperty(input, 'files', { configurable: true, value: [file] })
+  Object.defineProperty(input, 'files', { configurable: true, value: files })
   await act(async () => {
     input.dispatchEvent(new Event('change', { bubbles: true }))
   })
   await waitFor(() => {
+    expect(rendered.container.querySelectorAll('li')).toHaveLength(files.length)
     expect(buttonByText(rendered.container, musicText('music.upload.upload'))).toBeTruthy()
   })
+}
+
+async function chooseFile(rendered: RenderedElement): Promise<void> {
+  await chooseFiles(rendered, [new File([new Uint8Array([0x49, 0x44, 0x33, 0x04])], 'song.mp3', { type: 'audio/mpeg' })])
 }
 
 let rendered: RenderedElement | null = null
@@ -114,6 +119,7 @@ beforeEach(async () => {
   await initI18n()
   useUi.setState({ toasts: [] })
   useMusicLibrary.setState({ uploads: [] })
+  useMusicUploads.getState().reset()
   vi.spyOn(musicApi, 'uploads').mockResolvedValue({ items: [], total: 0, hasMore: false })
   vi.spyOn(musicApi, 'initUpload').mockResolvedValue({ uploadId: 'upload-1', partSize: 4, uploadedParts: [] })
   vi.spyOn(musicApi, 'uploadSnapshot').mockResolvedValue({ upload: upload(), uploadedParts: [1] })
@@ -177,5 +183,44 @@ describe('UploadsPage lifecycle', () => {
       await Promise.resolve()
     })
     expect(musicApi.completeUpload).toHaveBeenCalledWith('upload-1', expect.any(AbortSignal))
+  })
+
+  it('keeps the bulk queue and its running guard across page remounts', async () => {
+    let resolvePart!: (result: MusicUploadPartResult) => void
+    vi.mocked(musicApi.uploadPart).mockImplementationOnce(() => new Promise((resolve) => {
+      resolvePart = resolve
+    }))
+    rendered = renderElement(createElement(UploadsPage))
+    await flush()
+    await chooseFiles(rendered, [
+      new File([new Uint8Array([0x49, 0x44, 0x33, 0x04])], 'song.mp3', { type: 'audio/mpeg' }),
+      new File([new Uint8Array([0x49, 0x44, 0x33, 0x04])], 'other.mp3', { type: 'audio/mpeg' }),
+    ])
+
+    act(() => buttonByText(rendered!.container, musicText('music.upload.upload_all'))!.click())
+    await waitFor(() => expect(musicApi.uploadPart).toHaveBeenCalledTimes(1))
+    expect(useMusicUploads.getState().bulkRunning).toBe(true)
+
+    rendered.unmount()
+    rendered = renderElement(createElement(UploadsPage))
+    await flush()
+
+    expect(useMusicUploads.getState().items.map((item) => item.status)).toEqual(['uploading', 'ready'])
+    expect(buttonByText(rendered.container, musicText('music.upload.upload_all'))?.disabled).toBe(true)
+    act(() => {
+      void useMusicUploads.getState().uploadAll()
+    })
+    await flush()
+    expect(musicApi.initUpload).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      resolvePart({ partNumber: 1, etag: 'etag-1' })
+      await Promise.resolve()
+    })
+    await waitFor(() => {
+      expect(musicApi.completeUpload).toHaveBeenCalledTimes(2)
+      expect(useMusicUploads.getState().bulkRunning).toBe(false)
+    })
+    expect(useMusicUploads.getState().items.map((item) => item.status)).toEqual(['done', 'done'])
   })
 })
