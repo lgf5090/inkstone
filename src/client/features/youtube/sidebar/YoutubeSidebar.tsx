@@ -224,7 +224,7 @@ export function YoutubeSidebar({
     setDropTargetId(null)
     if (sourceId === targetId) return
     if (targetId && wouldCreateTagCycle(library.tags, sourceId, targetId)) {
-      useUi.getState().toast({ title: t('youtube.failed'), description: t('youtube.tags.none_hint'), tone: 'danger' })
+      useUi.getState().toast({ title: t('youtube.failed'), description: t('youtube.tags.cycle_hint'), tone: 'danger' })
       return
     }
     const nextOrder = siblingsByParent.get(targetId)?.length ?? 0
