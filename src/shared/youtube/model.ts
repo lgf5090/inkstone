@@ -180,11 +180,18 @@ export interface YouTubeQuotaBreakdown {
 
 export interface YouTubeQuotaData {
   configured: boolean
+  /** The shared daily unit budget for every endpoint except search. */
   limit: number
   today: {
     date: string
+    /** Shared units consumed or reserved, excluding the independent search bucket. */
     total: number
     remaining: number
+    search: {
+      used: number
+      remaining: number
+      limit: number
+    }
     breakdown: YouTubeQuotaBreakdown[]
   }
   history: { date: string; units: number; count: number }[]
@@ -447,9 +454,12 @@ export function wouldCreateTagCycle(
   return tagSubtreeIds(tags, id).has(parentId)
 }
 
-/** YouTube Data API quota units per endpoint, from the upstream's own cost table. */
+/**
+ * Cost within each endpoint's own bucket. Search uses one call from its independent daily bucket;
+ * every other endpoint uses one unit from the deployment's shared daily unit budget.
+ */
 export const YOUTUBE_QUOTA_COSTS: Readonly<Record<string, number>> = {
-  search: 100,
+  search: 1,
   videos: 1,
   channels: 1,
   playlists: 1,
@@ -458,6 +468,7 @@ export const YOUTUBE_QUOTA_COSTS: Readonly<Record<string, number>> = {
 }
 
 export const YOUTUBE_DAILY_QUOTA_DEFAULT = 10_000
+export const YOUTUBE_SEARCH_DAILY_LIMIT = 100
 export const YOUTUBE_SEARCH_COST = YOUTUBE_QUOTA_COSTS.search!
 export const YOUTUBE_MAX_LIBRARY_VIDEOS = 2_000
 

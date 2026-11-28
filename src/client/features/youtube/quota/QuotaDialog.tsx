@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Gauge, RefreshCw } from 'lucide-react'
 import {
-  YOUTUBE_SEARCH_COST,
   type YouTubeQuotaBreakdown,
   type YouTubeQuotaData,
 } from '@shared/youtube/model'
@@ -42,8 +41,8 @@ const MIN_BAR_PERCENT = 2
  * What this deployment has spent of its shared YouTube Data API quota.
  *
  * The ledger is instance-wide because the key is. Every figure comes from the worker's own request
- * log, so the panel is a report rather than a live gauge: the refresh button asks again, and seven
- * UTC days arrive with zero-filled gaps so the chart never skips a date.
+ * log and reservations, so the panel is a report rather than a live upstream gauge: the refresh
+ * button asks again, and seven Pacific calendar days arrive with zero-filled gaps.
  */
 export function QuotaDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [data, setData] = useState<YouTubeQuotaData | null>(null)
@@ -135,9 +134,13 @@ export function QuotaDialog({ open, onClose }: { open: boolean; onClose: () => v
 
 function QuotaBody({ data, percent }: { data: YouTubeQuotaData; percent: number }) {
   const tone = percent >= DANGER_PERCENT ? 'danger' : percent >= WARNING_PERCENT ? 'warning' : 'neutral'
-  const searchesLeft = Math.floor(data.today.remaining / YOUTUBE_SEARCH_COST)
+  const searchesLeft = data.today.search.remaining
+  const searchPercent = quotaPercent(data.today.search.used, data.today.search.limit)
   const maxHistory = Math.max(1, ...data.history.map((entry) => entry.units))
-  const maxWeek = Math.max(1, ...data.weekBreakdown.map((entry) => entry.units))
+  const weekShare = (item: YouTubeQuotaBreakdown) => item.endpoint === 'search'
+    ? item.count / data.today.search.limit
+    : item.units / data.limit
+  const maxWeekShare = Math.max(0.02, ...data.weekBreakdown.map(weekShare))
   const costs = Object.entries(data.quotaCosts).sort((left, right) => right[1] - left[1])
 
   return (
@@ -155,6 +158,9 @@ function QuotaBody({ data, percent }: { data: YouTubeQuotaData; percent: number 
           </span>
         </div>
         <div className="mt-[var(--sp-2)] flex flex-wrap items-baseline gap-x-[var(--sp-2)] gap-y-1">
+          <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+            {t('youtube.quota.shared_units')}
+          </span>
           <span className="text-[length:var(--text-16)] font-semibold tabular text-[var(--text-primary)]">
             {formatNumber(data.today.total)}
           </span>
@@ -167,7 +173,7 @@ function QuotaBody({ data, percent }: { data: YouTubeQuotaData; percent: number 
         </div>
         <div
           role="progressbar"
-          aria-label={t('youtube.quota.today')}
+          aria-label={t('youtube.quota.shared_units')}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(percent)}
@@ -190,6 +196,37 @@ function QuotaBody({ data, percent }: { data: YouTubeQuotaData; percent: number 
           <span>{t('youtube.quota.remaining', { count: formatNumber(data.today.remaining) })}</span>
           <span>{t('youtube.quota.searches_left', { count: formatNumber(searchesLeft) })}</span>
         </div>
+        <div className="mt-[var(--sp-3)] border-t border-[var(--border-subtle)] pt-[var(--sp-3)]">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-[var(--sp-3)] gap-y-1">
+            <span className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
+              {t('youtube.quota.search_bucket')}
+            </span>
+            <span className="text-[length:var(--text-11)] tabular text-[var(--text-secondary)]">
+              {`${formatNumber(data.today.search.used)} / ${formatNumber(data.today.search.limit)}`}
+            </span>
+          </div>
+          <div
+            role="progressbar"
+            aria-label={t('youtube.quota.search_bucket')}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(searchPercent)}
+            aria-valuetext={`${t('youtube.quota.search_bucket')} ${searchPercent.toFixed(1)}%`}
+            className="mt-[var(--sp-2)] h-2.5 w-full overflow-hidden rounded-full bg-[var(--bg-hover)]"
+          >
+            <div
+              className={cn(
+                'h-full rounded-full transition-[width] duration-[var(--dur-slow)] ease-[var(--ease-out)]',
+                searchPercent >= DANGER_PERCENT
+                  ? 'bg-[var(--danger)]'
+                  : searchPercent >= WARNING_PERCENT
+                    ? 'bg-[var(--warning)]'
+                    : 'bg-[var(--accent)]',
+              )}
+              style={{ width: `${searchPercent}%` }}
+            />
+          </div>
+        </div>
       </section>
 
       {data.today.breakdown.length > 0 && (
@@ -202,7 +239,10 @@ function QuotaBody({ data, percent }: { data: YouTubeQuotaData; percent: number 
               <BreakdownBar
                 key={item.endpoint}
                 item={item}
-                percent={share(item.units, data.today.total)}
+                percent={share(
+                  item.endpoint === 'search' ? item.count : item.units,
+                  item.endpoint === 'search' ? data.today.search.limit : data.today.total,
+                )}
               />
             ))}
           </div>
@@ -263,7 +303,7 @@ function QuotaBody({ data, percent }: { data: YouTubeQuotaData; percent: number 
                 <span className="relative h-4 flex-1 overflow-hidden rounded-[var(--r-sm)] bg-[var(--bg-hover)]">
                   <span
                     className={cn('block h-full rounded-[var(--r-sm)] opacity-80', endpointBar(item.endpoint))}
-                    style={{ width: `${share(item.units, maxWeek)}%` }}
+                    style={{ width: `${Math.max(MIN_BAR_PERCENT, (weekShare(item) / maxWeekShare) * 100)}%` }}
                   />
                 </span>
                 <span className="w-36 shrink-0 text-right text-[length:var(--text-10)] tabular text-[var(--text-tertiary)]">
@@ -295,29 +335,32 @@ function QuotaBody({ data, percent }: { data: YouTubeQuotaData; percent: number 
               </tr>
             </thead>
             <tbody>
-              {costs.map(([endpoint, cost]) => (
-                <tr key={endpoint} className="border-t border-[var(--border-subtle)]">
-                  <td className="px-[var(--sp-3)] py-[var(--sp-1-5)]">
-                    <span className="flex items-center gap-[var(--sp-1-5)]">
-                      <span aria-hidden="true" className={cn('size-2 rounded-[2px]', endpointBar(endpoint))} />
-                      {endpointLabel(endpoint)}
-                    </span>
-                  </td>
-                  <td
-                    className={cn(
-                      'px-[var(--sp-3)] py-[var(--sp-1-5)] text-right font-medium tabular',
-                      cost >= YOUTUBE_SEARCH_COST ? 'text-[var(--danger)]' : 'text-[var(--text-secondary)]',
-                    )}
-                  >
-                    {formatNumber(cost)}
-                  </td>
-                  <td className="px-[var(--sp-3)] py-[var(--sp-1-5)] text-right tabular text-[var(--text-tertiary)]">
-                    {t('youtube.quota.available', {
-                      count: formatNumber(cost > 0 ? Math.floor(data.limit / cost) : 0),
-                    })}
-                  </td>
-                </tr>
-              ))}
+              {costs.map(([endpoint, cost]) => {
+                const bucketLimit = endpoint === 'search' ? data.today.search.limit : data.limit
+                return (
+                  <tr key={endpoint} className="border-t border-[var(--border-subtle)]">
+                    <td className="px-[var(--sp-3)] py-[var(--sp-1-5)]">
+                      <span className="flex items-center gap-[var(--sp-1-5)]">
+                        <span aria-hidden="true" className={cn('size-2 rounded-[2px]', endpointBar(endpoint))} />
+                        {endpointLabel(endpoint)}
+                      </span>
+                    </td>
+                    <td
+                      className={cn(
+                        'px-[var(--sp-3)] py-[var(--sp-1-5)] text-right font-medium tabular',
+                        endpoint === 'search' ? 'text-[var(--danger)]' : 'text-[var(--text-secondary)]',
+                      )}
+                    >
+                      {formatNumber(cost)}
+                    </td>
+                    <td className="px-[var(--sp-3)] py-[var(--sp-1-5)] text-right tabular text-[var(--text-tertiary)]">
+                      {t('youtube.quota.available', {
+                        count: formatNumber(cost > 0 ? Math.floor(bucketLimit / cost) : 0),
+                      })}
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>
@@ -374,7 +417,7 @@ function endpointBar(endpoint: string): string {
   return ENDPOINT_BARS[endpoint] ?? 'bg-[var(--accent)]'
 }
 
-/** The chart's own tick label: the month and day of a UTC date, without a locale round trip. */
+/** The chart's own tick label: the month and day of a Pacific quota date. */
 function shortDate(date: string): string {
   const parts = date.split('-')
   return parts.length === 3 ? `${parts[1]}/${parts[2]}` : date
