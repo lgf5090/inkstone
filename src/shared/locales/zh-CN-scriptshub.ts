@@ -245,6 +245,8 @@ export const ZH_CN_SCRIPTSHUB = {
   "scriptshub.publish.path_hint": "每段只允许字母、数字、点、短横线和下划线；不能有前导斜杠、空格或“..”。",
   "scriptshub.publish.path_invalid": "这个路径不能发布：{reason}",
   "scriptshub.publish.visibility": "可见性",
+  "scriptshub.publish.allow_versions": "允许历史版本",
+  "scriptshub.publish.allow_versions_hint": "默认关闭。开启后，拿到发布地址的人可通过 @N 或 ?v=N 访问保留的历史版本。",
   "scriptshub.publish.expires_label": "到期日",
   "scriptshub.publish.no_expiry": "不设到期",
   "scriptshub.publish.shortlink": "生成短链",

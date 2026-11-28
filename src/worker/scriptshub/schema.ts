@@ -132,6 +132,7 @@ export const SCRIPTSHUB_SCHEMA_STATEMENTS: readonly string[] = [
     path TEXT NOT NULL,
     is_enabled INTEGER NOT NULL DEFAULT 1,
     visibility TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'token')),
+    allow_versions INTEGER NOT NULL DEFAULT 0,
     token_hash TEXT,
     expires_at INTEGER,
     short_slug TEXT,
@@ -241,7 +242,7 @@ export const SCRIPTSHUB_REQUIRED_COLUMNS: Readonly<Record<string, readonly strin
   scriptshub_revisions: ['user_id', 'snippet_id', 'version', 'title', 'description', 'files_json', 'file_count', 'char_count', 'diff_stat', 'source', 'created_at'],
   scriptshub_assets: ['user_id', 'id', 'snippet_id', 'file_name', 'content_type', 'byte_size', 'r2_key', 'created_at'],
   scriptshub_publications: [
-    'user_id', 'id', 'snippet_id', 'file_id', 'path', 'is_enabled', 'visibility',
+    'user_id', 'id', 'snippet_id', 'file_id', 'path', 'is_enabled', 'visibility', 'allow_versions',
     'token_hash', 'expires_at', 'short_slug', 'created_at', 'updated_at', 'last_served_at',
   ],
   scriptshub_events: ['id', 'user_id', 'publication_id', 'snippet_id', 'kind', 'status', 'at', 'visitor_fp', 'ua_family', 'device_type', 'referrer_host', 'country', 'path', 'revision'],

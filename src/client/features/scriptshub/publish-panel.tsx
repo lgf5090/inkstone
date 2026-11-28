@@ -71,6 +71,7 @@ export function PublishPanel({ detail, activeFileId }: {
   const [fileId, setFileId] = useState('')
   const [path, setPath] = useState('')
   const [visibility, setVisibility] = useState<'public' | 'token'>('public')
+  const [allowVersions, setAllowVersions] = useState(false)
   const [expiresOn, setExpiresOn] = useState('')
   const [shortlink, setShortlink] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -82,6 +83,7 @@ export function PublishPanel({ detail, activeFileId }: {
     setFileId(target)
     setPath(defaultPath(detail, folders, target))
     setVisibility('public')
+    setAllowVersions(false)
     setExpiresOn('')
     setShortlink(true)
     setError(null)
@@ -92,6 +94,7 @@ export function PublishPanel({ detail, activeFileId }: {
     setFileId(publication.fileId)
     setPath(publication.path)
     setVisibility(publication.visibility)
+    setAllowVersions(publication.allowVersions)
     setExpiresOn(publication.expiresAt ? new Date(publication.expiresAt).toISOString().slice(0, 10) : '')
     setShortlink(Boolean(publication.shortSlug))
     setError(null)
@@ -111,6 +114,7 @@ export function PublishPanel({ detail, activeFileId }: {
         await updatePublication(editing.id, {
           path,
           visibility,
+          allowVersions,
           expiresAt: expiresOn ? Date.parse(`${expiresOn}T23:59:59`) : null,
         })
         toast({ title: t('scriptshub.publish.updated'), tone: 'success' })
@@ -119,6 +123,7 @@ export function PublishPanel({ detail, activeFileId }: {
           fileId,
           path,
           visibility,
+          allowVersions,
           expiresAt: expiresOn ? Date.parse(`${expiresOn}T23:59:59`) : null,
           createShortlink: visibility === 'public' && shortlink,
         })
@@ -341,6 +346,13 @@ export function PublishPanel({ detail, activeFileId }: {
               />
             </label>
           </div>
+          <label className="flex items-start gap-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2.5">
+            <Switch checked={allowVersions} label={t('scriptshub.publish.allow_versions')} onChange={setAllowVersions} className="mt-0.5" />
+            <span className="min-w-0">
+              <span className="block text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">{t('scriptshub.publish.allow_versions')}</span>
+              <span className="block text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('scriptshub.publish.allow_versions_hint')}</span>
+            </span>
+          </label>
           {!editing && (
             <label className="flex items-start gap-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2.5">
               <Switch checked={visibility === 'public' && shortlink} disabled={visibility === 'token'} label={t('scriptshub.publish.shortlink')} onChange={setShortlink} className="mt-0.5" />

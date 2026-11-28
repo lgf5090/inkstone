@@ -77,6 +77,7 @@ export interface ScriptPublicationSummary {
   path: string
   isEnabled: boolean
   visibility: ScriptPublicationVisibility
+  allowVersions: boolean
   hasToken: boolean
   expiresAt: number | null
   shortSlug: string | null
@@ -242,6 +243,7 @@ export interface ScriptPublicationInput {
   fileId: string
   path: string
   visibility: ScriptPublicationVisibility
+  allowVersions?: boolean
   expiresAt?: number | null
   createShortlink?: boolean
 }
@@ -249,6 +251,7 @@ export interface ScriptPublicationInput {
 export interface ScriptPublicationPatch {
   path?: string
   visibility?: ScriptPublicationVisibility
+  allowVersions?: boolean
   expiresAt?: number | null
   isEnabled?: boolean
 }

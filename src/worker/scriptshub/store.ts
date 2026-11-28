@@ -217,6 +217,7 @@ function publicationRow(row: {
   path: string
   is_enabled: number
   visibility: string
+  allow_versions: number
   token_hash: string | null
   expires_at: number | null
   short_slug: string | null
@@ -229,6 +230,7 @@ function publicationRow(row: {
     path: row.path,
     isEnabled: row.is_enabled === 1,
     visibility: row.visibility === 'token' ? 'token' : 'public',
+    allowVersions: row.allow_versions === 1,
     hasToken: Boolean(row.token_hash),
     expiresAt: row.expires_at,
     shortSlug: row.short_slug,
@@ -652,7 +654,7 @@ export class ScriptsHubStore {
           ORDER BY t.name COLLATE NOCASE`,
       ).bind(this.user, ...ids).all<{ snippet_id: string } & TagRow>(),
       this.db.prepare(
-        `SELECT id, snippet_id, file_id, path, is_enabled, visibility, token_hash, expires_at, short_slug,
+        `SELECT id, snippet_id, file_id, path, is_enabled, visibility, allow_versions, token_hash, expires_at, short_slug,
                 created_at, updated_at, last_served_at
            FROM scriptshub_publications
           WHERE user_id = ? AND snippet_id IN (${placeholders})
@@ -700,7 +702,7 @@ export class ScriptsHubStore {
       this.db.prepare('SELECT COUNT(*) AS n FROM scriptshub_revisions WHERE user_id = ? AND snippet_id = ?')
         .bind(this.user, id).first<{ n: number }>(),
       this.db.prepare(
-        `SELECT id, snippet_id, file_id, path, is_enabled, visibility, token_hash, expires_at, short_slug,
+        `SELECT id, snippet_id, file_id, path, is_enabled, visibility, allow_versions, token_hash, expires_at, short_slug,
                 created_at, updated_at, last_served_at
            FROM scriptshub_publications WHERE user_id = ? AND snippet_id = ?
           ORDER BY created_at DESC`,
@@ -1175,7 +1177,7 @@ export class ScriptsHubStore {
 
   async listPublications(): Promise<ScriptPublication[]> {
     const { results } = await this.db.prepare(
-      `SELECT p.id, p.snippet_id, p.file_id, p.path, p.is_enabled, p.visibility, p.token_hash, p.expires_at,
+      `SELECT p.id, p.snippet_id, p.file_id, p.path, p.is_enabled, p.visibility, p.allow_versions, p.token_hash, p.expires_at,
               p.short_slug, p.created_at, p.updated_at, p.last_served_at,
               s.title AS snippet_title,
               f.name AS file_name,
@@ -1224,9 +1226,9 @@ export class ScriptsHubStore {
     const tokenHash = token ? await sha256Hex(token) : null
     await this.db.prepare(
       `INSERT INTO scriptshub_publications
-        (user_id, id, snippet_id, file_id, path, is_enabled, visibility, token_hash, expires_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
-    ).bind(this.user, id, snippetId, input.fileId, input.path, visibility, tokenHash, expires, now, now).run()
+        (user_id, id, snippet_id, file_id, path, is_enabled, visibility, allow_versions, token_hash, expires_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
+    ).bind(this.user, id, snippetId, input.fileId, input.path, visibility, input.allowVersions ? 1 : 0, tokenHash, expires, now, now).run()
     const publication = (await this.listPublications()).find((entry) => entry.id === id)
     if (!publication) throw ApiError.notFound('Publication not found')
     return { ...publication, ...(token ? { token } : {}) }
@@ -1255,6 +1257,10 @@ export class ScriptsHubStore {
       if (patch.visibility === 'public') {
         sets.push('token_hash = NULL')
       }
+    }
+    if (patch.allowVersions !== undefined) {
+      sets.push('allow_versions = ?')
+      binds.push(patch.allowVersions ? 1 : 0)
     }
     if (patch.expiresAt !== undefined) {
       sets.push('expires_at = ?')

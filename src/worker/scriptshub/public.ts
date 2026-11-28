@@ -36,6 +36,7 @@ interface PublicationRow {
   path: string
   is_enabled: number
   visibility: string
+  allow_versions: number
   token_hash: string | null
   expires_at: number | null
   title: string
@@ -133,7 +134,7 @@ function recordEvent(
 
 async function publicationByPath(db: D1Database, path: string): Promise<PublicationRow | null> {
   return db.prepare(
-    `SELECT p.id, p.user_id, p.snippet_id, p.file_id, p.path, p.is_enabled, p.visibility,
+    `SELECT p.id, p.user_id, p.snippet_id, p.file_id, p.path, p.is_enabled, p.visibility, p.allow_versions,
             p.token_hash, p.expires_at,
             s.title, s.description, s.language, s.source_url, s.updated_at
        FROM scriptshub_publications p
@@ -162,7 +163,7 @@ async function revisionFile(db: D1Database, row: PublicationRow, version: number
       const file = entry as Record<string, unknown>
       return file?.id === row.file_id
     }) as Record<string, unknown> | undefined
-    const chosen = byId ?? files[0] as Record<string, unknown> | undefined
+    const chosen = byId
     if (!chosen || typeof chosen.name !== 'string' || typeof chosen.content !== 'string') {
       return { file: null, found: true }
     }
@@ -224,6 +225,10 @@ async function handleScript(c: Context<AppBindings>): Promise<Response> {
     }
   }
   const version = requestedRevision(c.req.query('v') ?? null, parsed.version)
+  if (version !== null && row.allow_versions !== 1) {
+    recordEvent(c, row, 'version_disabled', 404, version)
+    return textResponse(404, 'Not found')
+  }
   let file: ServedFile | null
   if (version !== null) {
     const resolved = await revisionFile(c.env.DB, row, version)
@@ -314,7 +319,7 @@ async function handleDetail(c: Context<AppBindings>): Promise<Response> {
   const { locale, copy } = publicCopy(c.req.header('accept-language'))
   const id = c.req.param('id') ?? ''
   const row = await c.env.DB.prepare(
-    `SELECT p.id, p.user_id, p.snippet_id, p.file_id, p.path, p.is_enabled, p.visibility,
+    `SELECT p.id, p.user_id, p.snippet_id, p.file_id, p.path, p.is_enabled, p.visibility, p.allow_versions,
             p.token_hash, p.expires_at,
             s.title, s.description, s.language, s.source_url, s.updated_at
        FROM scriptshub_publications p

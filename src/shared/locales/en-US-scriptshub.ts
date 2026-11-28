@@ -245,6 +245,8 @@ export const EN_US_SCRIPTSHUB = {
   "scriptshub.publish.path_hint": "Letters, digits, dots, dashes and underscores, one segment at a time. No leading slash, no “..”, no spaces.",
   "scriptshub.publish.path_invalid": "This path cannot be published: {reason}",
   "scriptshub.publish.visibility": "Visibility",
+  "scriptshub.publish.allow_versions": "Allow historical versions",
+  "scriptshub.publish.allow_versions_hint": "Off by default. When enabled, anyone with the publication address can request retained versions with @N or ?v=N.",
   "scriptshub.publish.expires_label": "Expires on",
   "scriptshub.publish.no_expiry": "No expiry",
   "scriptshub.publish.shortlink": "Create a short link",
