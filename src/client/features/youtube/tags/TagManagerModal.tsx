@@ -3,8 +3,10 @@ import { Pencil, Trash2 } from 'lucide-react'
 import { ORGANIZER_COLORS } from '@shared/organizer-colors'
 import {
   buildTagTree,
+  countVideosRemovedByTag,
   tagSubtreeIds,
   wouldCreateTagCycle,
+  type SavedYouTubeVideo,
   type YouTubeTag,
   type YouTubeTagNode,
 } from '@shared/youtube/model'
@@ -48,10 +50,12 @@ export function TagManagerModal({
   open,
   onClose,
   tags,
+  videos,
 }: {
   open: boolean
   onClose: () => void
   tags: YouTubeTag[]
+  videos: readonly SavedYouTubeVideo[]
 }) {
   const addTag = useYoutubeStore((state) => state.addTag)
   const editTag = useYoutubeStore((state) => state.editTag)
@@ -139,9 +143,12 @@ export function TagManagerModal({
 
   const askDelete = async (tag: YouTubeTag) => {
     if (deletingId) return
+    const removedVideos = countVideosRemovedByTag(videos, tags, tag.id)
     const confirmed = await confirm({
       title: t('youtube.tags.delete_title'),
-      description: t('youtube.tags.delete_desc', { name: tag.name }),
+      description: removedVideos > 0
+        ? t('youtube.tags.delete_desc_videos', { name: tag.name, count: removedVideos })
+        : t('youtube.tags.delete_desc', { name: tag.name }),
       confirmLabel: t('youtube.tags.delete'),
       tone: 'danger',
     })

@@ -153,6 +153,35 @@ describe('youtube client store concurrency', () => {
     ])
   })
 
+  it('keeps a video whose last marker is removed while notes remain', async () => {
+    const original = video('vid000000001', 'Keep this note')
+    useYoutubeStore.setState({ library: { ...emptyLibrary(), videos: [original] } })
+    api.putVideo.mockImplementation((value: SavedYouTubeVideo) => Promise.resolve({ video: value }))
+
+    await useYoutubeStore.getState().saveVideo(original.data, { pinned: false })
+
+    expect(api.deleteVideo).not.toHaveBeenCalled()
+    expect(api.putVideo).toHaveBeenCalledWith(expect.objectContaining({
+      id: original.id,
+      pinned: false,
+      tagIds: [],
+      notes: 'Keep this note',
+    }))
+    expect(useYoutubeStore.getState().library.videos[0]?.notes).toBe('Keep this note')
+  })
+
+  it('still deletes an unmarked video when its notes are empty', async () => {
+    const original = video('vid000000001')
+    useYoutubeStore.setState({ library: { ...emptyLibrary(), videos: [original] } })
+    api.deleteVideo.mockResolvedValue(undefined)
+
+    await useYoutubeStore.getState().saveVideo(original.data, { pinned: false })
+
+    expect(api.deleteVideo).toHaveBeenCalledWith(original.id)
+    expect(api.putVideo).not.toHaveBeenCalled()
+    expect(useYoutubeStore.getState().library.videos).toEqual([])
+  })
+
   it('serializes DELETE followed by recreating the same id', async () => {
     const saved = channel('UCabcdefghijklmnopqrstuv')
     useYoutubeStore.setState({ library: { ...emptyLibrary(), channels: [saved] } })
@@ -197,7 +226,7 @@ describe('youtube client store concurrency', () => {
   it('uses only the server removedTagIds result when deleting a tag', async () => {
     const root = tag('root')
     const child = tag('child', root.id)
-    const saved = { ...video('vid000000001'), tagIds: [root.id] }
+    const saved = { ...video('vid000000001', 'Keep this note'), pinned: false, tagIds: [root.id] }
     useYoutubeStore.setState({
       library: { ...emptyLibrary(), tags: [root, child], videos: [saved] },
     })
@@ -206,6 +235,10 @@ describe('youtube client store concurrency', () => {
     await useYoutubeStore.getState().removeTag(root.id)
 
     expect(useYoutubeStore.getState().library.tags).toEqual([child])
-    expect(useYoutubeStore.getState().library.videos[0]?.tagIds).toEqual([])
+    expect(useYoutubeStore.getState().library.videos[0]).toMatchObject({
+      id: saved.id,
+      tagIds: [],
+      notes: 'Keep this note',
+    })
   })
 })

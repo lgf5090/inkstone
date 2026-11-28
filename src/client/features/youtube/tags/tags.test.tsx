@@ -104,7 +104,7 @@ describe('TagAssignBar', () => {
 
 describe('TagManagerModal', () => {
   it('keeps the edited tag and its descendants out of the parent choices', () => {
-    render(<TagManagerModal open onClose={() => {}} tags={tags} />)
+    render(<TagManagerModal open onClose={() => {}} tags={tags} videos={[]} />)
 
     const edit = document.querySelector<HTMLButtonElement>(
       `button[aria-label="${t('youtube.tags.edit')}"]`,

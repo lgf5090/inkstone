@@ -358,13 +358,25 @@ export function rangeCutoff(range: TimeRange, now: number): number | null {
   return now - RANGE_DAYS[range] * 86_400_000
 }
 
-/** Whether a saved video should exist at all: one of pin, favourite or a tag has to hold it. */
+/** Whether a saved video should exist at all: notes, a pin, a favourite or a tag has to hold it. */
 export function shouldDeleteSavedVideo(input: {
   pinned: boolean
   favorited: boolean
   tagIds: readonly string[]
+  notes: string
 }): boolean {
-  return !input.pinned && !input.favorited && input.tagIds.length === 0
+  return !input.pinned && !input.favorited && input.tagIds.length === 0 && input.notes.length === 0
+}
+
+export function countVideosRemovedByTag(
+  videos: readonly Pick<SavedYouTubeVideo, 'tagIds' | 'pinned' | 'favorited' | 'notes'>[],
+  tags: readonly YouTubeTag[],
+  tagId: string,
+): number {
+  const removed = tagSubtreeIds(tags, tagId)
+  return videos.filter((video) => !video.pinned && !video.favorited && !video.notes
+    && video.tagIds.length > 0
+    && video.tagIds.every((id) => removed.has(id))).length
 }
 
 export interface YouTubeTagNode extends YouTubeTag {

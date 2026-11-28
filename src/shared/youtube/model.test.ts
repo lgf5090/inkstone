@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_YOUTUBE_PREFS,
   buildTagTree,
+  countVideosRemovedByTag,
   formatCount,
   formatPublished,
   parseDuration,
@@ -109,20 +110,34 @@ describe('the time-range cutoff', () => {
 })
 
 describe('the save invariant', () => {
-  it('holds a saved video only while one marker remains', () => {
-    const cases: [boolean, boolean, string[], boolean][] = [
-      [false, false, [], true],
-      [true, false, [], false],
-      [false, true, [], false],
-      [false, false, ['t'], false],
-      [true, true, [], false],
-      [true, false, ['t'], false],
-      [false, true, ['t'], false],
-      [true, true, ['t'], false],
+  it('holds a saved video while notes or one marker remains', () => {
+    const cases: [boolean, boolean, string[], string, boolean][] = [
+      [false, false, [], '', true],
+      [false, false, [], 'keep me', false],
+      [true, false, [], '', false],
+      [false, true, [], '', false],
+      [false, false, ['t'], '', false],
+      [true, true, [], '', false],
+      [true, false, ['t'], '', false],
+      [false, true, ['t'], '', false],
+      [true, true, ['t'], '', false],
     ]
-    for (const [pinned, favorited, tagIds, deleted] of cases) {
-      expect(shouldDeleteSavedVideo({ pinned, favorited, tagIds })).toBe(deleted)
+    for (const [pinned, favorited, tagIds, notes, deleted] of cases) {
+      expect(shouldDeleteSavedVideo({ pinned, favorited, tagIds, notes })).toBe(deleted)
     }
+  })
+
+  it('counts only videos that disappear with a deleted tag subtree', () => {
+    const tags = [tag('root'), tag('child', 'root'), tag('other')]
+    const videos = [
+      { tagIds: ['root'], pinned: false, favorited: false, notes: '' },
+      { tagIds: ['child', 'other'], pinned: false, favorited: false, notes: '' },
+      { tagIds: ['root'], pinned: true, favorited: false, notes: '' },
+      { tagIds: ['root'], pinned: false, favorited: true, notes: '' },
+      { tagIds: ['root'], pinned: false, favorited: false, notes: 'keep' },
+      { tagIds: [], pinned: false, favorited: false, notes: '' },
+    ]
+    expect(countVideosRemovedByTag(videos, tags, 'root')).toBe(1)
   })
 })
 

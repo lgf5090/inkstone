@@ -537,6 +537,7 @@ describe('youtube library store', () => {
     await putVideo(ALICE, videoData('vid000000002'), { pinned: true, tagIds: [root.id] })
     await putVideo(ALICE, videoData('vid000000003'), { favorited: true, tagIds: [child.id] })
     await putVideo(ALICE, videoData('vid000000004'), { tagIds: [unrelated.id] })
+    await putVideo(ALICE, videoData('vid000000005'), { tagIds: [root.id], notes: 'Keep this note' })
     await putChannel(ALICE, channelData('UCabcdefghijklmnopqrstuv'), {
       tagIds: [root.id, unrelated.id],
     })
@@ -557,6 +558,7 @@ describe('youtube library store', () => {
     expect(videos.get('vid000000002')?.tagIds).toEqual([])
     expect(videos.get('vid000000003')?.tagIds).toEqual([])
     expect(videos.get('vid000000004')?.tagIds).toEqual([unrelated.id])
+    expect(videos.get('vid000000005')).toMatchObject({ tagIds: [], notes: 'Keep this note' })
     expect(lib.channels[0]?.tagIds).toEqual([unrelated.id])
     expect(lib.playlists[0]?.tagIds).toEqual([])
 

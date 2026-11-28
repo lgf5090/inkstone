@@ -664,7 +664,7 @@ export async function updateTag(
  *
  * The subtree is collected with a recursive CTE (UNION also stops a loop written by an older build),
  * and the write batch removes the tags, strips their ids from all three `tag_ids` columns, and drops
- * videos that are left with no pin, no favourite and no tag at all.
+ * videos that are left with no notes, no pin, no favourite and no tag at all.
  */
 export async function deleteTag(
   db: D1Database,
@@ -709,7 +709,7 @@ export async function deleteTag(
     // removed only when that emptiness is caused by this deletion, not because it was already empty.
     db.prepare(
       `DELETE FROM youtube_videos
-       WHERE user_id = ?2 AND pinned = 0 AND favorited = 0 AND json_valid(tag_ids)
+       WHERE user_id = ?2 AND pinned = 0 AND favorited = 0 AND notes = '' AND json_valid(tag_ids)
          AND ${everyTagRemoved}`,
     ).bind(removedJson, userId),
     db.prepare(

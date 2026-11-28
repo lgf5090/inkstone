@@ -15,6 +15,7 @@ import {
 import type { SortKey, TimeRange, YouTubeTag, YouTubeTagNode, YouTubeView } from '@shared/youtube/model'
 import {
   buildTagTree,
+  countVideosRemovedByTag,
   wouldCreateTagCycle,
   youtubeSearchParams,
   youtubeViewPath,
@@ -191,9 +192,14 @@ export function YoutubeSidebar({
   }
 
   const deleteTagWithConfirm = async (tag: YouTubeTag) => {
+    const removedVideos = countVideosRemovedByTag(library.videos, library.tags, tag.id)
     const confirmed = await confirm({
       title: t('youtube.tags.delete_title'),
-      description: t('youtube.tags.delete_desc', { name: tag.name }),
+      description: removedVideos > 0
+        ? t('youtube.tags.delete_desc_videos', { name: tag.name, count: removedVideos })
+        : t('youtube.tags.delete_desc', { name: tag.name }),
+      confirmLabel: t('youtube.tags.delete'),
+      tone: 'danger',
     })
     if (!confirmed) return
     try {
@@ -259,7 +265,7 @@ export function YoutubeSidebar({
         onClose={() => setAddPlaylistOpen(false)}
         existingIds={existingPlaylistIds}
       />
-      <TagManagerModal open={tagManagerOpen} onClose={() => setTagManagerOpen(false)} tags={library.tags} />
+      <TagManagerModal open={tagManagerOpen} onClose={() => setTagManagerOpen(false)} tags={library.tags} videos={library.videos} />
     </>
   )
 

@@ -5,7 +5,7 @@
  * videos and tags for most of them, and a saved row written by an older build can miss a field
  * outright — so a missing value draws nothing rather than the word "undefined" or an empty pill.
  */
-import type { ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Calendar,
   ChevronLeft,
@@ -19,8 +19,12 @@ import type { YouTubeVideo } from '@shared/youtube/model'
 import { formatCount, formatPublished, parseDuration } from '@shared/youtube/model'
 import { getLocale, t } from '../../../lib/i18n'
 import { Button } from '../../../components/primitives'
+import { Field, Textarea } from '../../../components/form'
 import { Empty } from '../../../components/feedback'
 import { TagPill } from '../../../components/TagChip'
+import { useUi } from '../../../store/ui'
+import { useYoutubeStore } from '../store'
+import { YOUTUBE_MAX_NOTES_LENGTH } from '@shared/youtube/validate'
 import { CommentList } from './CommentList'
 import { Player } from './Player'
 
@@ -43,7 +47,7 @@ export function VideoDetail({
         </div>
       )}
       {video ? (
-        <VideoBody video={video} showComments={showComments} />
+        <VideoBody key={video.id} video={video} showComments={showComments} />
       ) : (
         <div className="flex min-h-0 flex-1 items-center justify-center">
           <Empty art="select" title={t('youtube.detail.empty')} compact />
@@ -157,6 +161,8 @@ function VideoBody({ video, showComments }: { video: YouTubeVideo; showComments:
           </ul>
         )}
 
+        <NotesEditor video={video} />
+
         {description.trim() && (
           <div
             role="region"
@@ -185,6 +191,87 @@ function VideoBody({ video, showComments }: { video: YouTubeVideo; showComments:
         </div>
       )}
     </>
+  )
+}
+
+function NotesEditor({ video }: { video: YouTubeVideo }) {
+  const saved = useYoutubeStore((state) => state.library.videos.find((entry) => entry.id === video.id))
+  const saveVideo = useYoutubeStore((state) => state.saveVideo)
+  const savedNotes = saved?.notes ?? ''
+  const [draft, setDraft] = useState(savedNotes)
+  const [dirty, setDirty] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const draftRef = useRef(draft)
+  const dirtyRef = useRef(false)
+  const errorId = `youtube-notes-error-${video.id}`
+
+  useEffect(() => {
+    if (dirtyRef.current) return
+    draftRef.current = savedNotes
+    setDraft(savedNotes)
+  }, [savedNotes])
+
+  const submit = async () => {
+    if (saving || !dirtyRef.current) return
+    const submitted = draftRef.current
+    setSaving(true)
+    setError(null)
+    try {
+      await saveVideo(video, { notes: submitted })
+      if (draftRef.current === submitted) {
+        dirtyRef.current = false
+        setDirty(false)
+      }
+    } catch (cause) {
+      const message = cause instanceof Error && cause.message ? cause.message : String(cause)
+      setError(message)
+      useUi.getState().toast({
+        title: t('youtube.detail.notes_save_failed'),
+        description: message,
+        tone: 'danger',
+      })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form
+      className="mt-[var(--sp-3)]"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void submit()
+      }}
+    >
+      <Field label={t('youtube.detail.notes')} hint={t('youtube.detail.notes_hint')}>
+        <Textarea
+          value={draft}
+          rows={4}
+          maxLength={YOUTUBE_MAX_NOTES_LENGTH}
+          placeholder={t('youtube.detail.notes_placeholder')}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
+          onChange={(event) => {
+            draftRef.current = event.target.value
+            dirtyRef.current = true
+            setDraft(event.target.value)
+            setDirty(true)
+            setError(null)
+          }}
+        />
+      </Field>
+      {error && (
+        <p id={errorId} role="alert" className="mt-[var(--sp-2)] text-[length:var(--text-11-5)] text-[var(--danger)]">
+          {t('youtube.detail.notes_save_failed')}
+        </p>
+      )}
+      <div className="mt-[var(--sp-2)] flex justify-end">
+        <Button type="submit" variant="primary" size="sm" loading={saving} disabled={!dirty || saving}>
+          {saving ? t('youtube.detail.notes_saving') : t('youtube.detail.notes_save')}
+        </Button>
+      </div>
+    </form>
   )
 }
 

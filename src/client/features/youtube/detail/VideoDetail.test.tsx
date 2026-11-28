@@ -5,17 +5,32 @@
  */
 import { act, createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { YouTubeVideo } from '@shared/youtube/model'
+import type { SavedYouTubeVideo, YouTubeVideo } from '@shared/youtube/model'
 import { formatCount } from '@shared/youtube/model'
 import { initI18n, t } from '../../../lib/i18n'
 import { renderElement, type RenderedElement } from '../../../lib/test-render'
+import { useUi } from '../../../store/ui'
+import { useYoutubeStore } from '../store'
 import { VideoDetail } from './VideoDetail'
 
 const api = vi.hoisted(() => ({
+  createTag: vi.fn(),
+  deleteChannel: vi.fn(),
+  deletePlaylist: vi.fn(),
+  deleteTag: vi.fn(),
+  deleteVideo: vi.fn(),
   fetchComments: vi.fn(),
+  fetchLibrary: vi.fn(),
+  putChannel: vi.fn(),
+  putPlaylist: vi.fn(),
+  putVideo: vi.fn(),
+  reorderChannels: vi.fn(),
+  reorderPlaylists: vi.fn(),
+  reorderTags: vi.fn(),
+  updateTag: vi.fn(),
 }))
 
-vi.mock('../api', () => ({ fetchComments: api.fetchComments }))
+vi.mock('../api', () => api)
 
 function video(overrides: Partial<YouTubeVideo> = {}): YouTubeVideo {
   return {
@@ -38,6 +53,45 @@ function video(overrides: Partial<YouTubeVideo> = {}): YouTubeVideo {
   }
 }
 
+function savedVideo(subject: YouTubeVideo, notes: string): SavedYouTubeVideo {
+  return {
+    id: subject.id,
+    title: subject.title,
+    thumbnailUrl: subject.thumbnailUrl,
+    channelId: subject.channelId,
+    channelTitle: subject.channelTitle,
+    data: subject,
+    tagIds: [],
+    pinned: false,
+    favorited: false,
+    notes,
+    createdAt: 1,
+    updatedAt: 1,
+  }
+}
+
+function notesInput(): HTMLTextAreaElement {
+  const input = view?.container.querySelector<HTMLTextAreaElement>('textarea')
+  expect(input).not.toBeNull()
+  return input!
+}
+
+function changeNotes(value: string): void {
+  const input = notesInput()
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+function saveNotesButton(): HTMLButtonElement {
+  const button = Array.from(view?.container.querySelectorAll('button') ?? []).find(
+    (entry) => entry.textContent?.trim() === t('youtube.detail.notes_save'),
+  )
+  expect(button).toBeDefined()
+  return button!
+}
+
 let view: RenderedElement | null = null
 
 async function flush(): Promise<void> {
@@ -50,6 +104,14 @@ beforeEach(async () => {
   await initI18n()
   vi.clearAllMocks()
   api.fetchComments.mockResolvedValue({ items: [], total: 0, nextPageToken: null })
+  api.putVideo.mockImplementation((value: SavedYouTubeVideo) => Promise.resolve({ video: value }))
+  useYoutubeStore.setState({
+    library: { tags: [], videos: [], channels: [], playlists: [], truncated: false },
+    libraryStatus: 'ready',
+    libraryError: null,
+    pending: [],
+  })
+  useUi.setState({ toasts: [] })
 })
 
 afterEach(() => {
@@ -95,6 +157,98 @@ describe('VideoDetail', () => {
       back?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
     })
     expect(onBack).toHaveBeenCalledTimes(1)
+  })
+
+  it('saves notes through the store and keeps the editor available', async () => {
+    const subject = video()
+    useYoutubeStore.setState({
+      library: {
+        tags: [],
+        videos: [savedVideo(subject, 'Original note')],
+        channels: [],
+        playlists: [],
+        truncated: false,
+      },
+    })
+    view = renderElement(createElement(VideoDetail, { video: subject, showComments: false }))
+    await flush()
+    expect(notesInput().value).toBe('Original note')
+
+    changeNotes('First draft')
+    act(() => {
+      saveNotesButton().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+    await flush()
+
+    expect(api.putVideo).toHaveBeenCalledWith(expect.objectContaining({
+      id: subject.id,
+      notes: 'First draft',
+    }))
+    expect(saveNotesButton().disabled).toBe(true)
+
+    changeNotes('Second draft')
+    expect(saveNotesButton().disabled).toBe(false)
+    act(() => {
+      saveNotesButton().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+    await flush()
+    expect(api.putVideo).toHaveBeenCalledTimes(2)
+    expect(api.putVideo).toHaveBeenLastCalledWith(expect.objectContaining({ notes: 'Second draft' }))
+  })
+
+  it('keeps a failed notes draft and reports the failure', async () => {
+    const subject = video()
+    useYoutubeStore.setState({
+      library: {
+        tags: [],
+        videos: [savedVideo(subject, 'Original note')],
+        channels: [],
+        playlists: [],
+        truncated: false,
+      },
+    })
+    api.putVideo.mockRejectedValueOnce(new Error('Offline'))
+    view = renderElement(createElement(VideoDetail, { video: subject, showComments: false }))
+    await flush()
+
+    changeNotes('Do not lose this draft')
+    act(() => {
+      saveNotesButton().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+    await flush()
+
+    expect(notesInput().value).toBe('Do not lose this draft')
+    expect(view.container.querySelector('[role="alert"]')?.textContent).toContain(
+      t('youtube.detail.notes_save_failed'),
+    )
+    expect(useUi.getState().toasts.at(-1)).toMatchObject({
+      title: t('youtube.detail.notes_save_failed'),
+      description: 'Offline',
+      tone: 'danger',
+    })
+    expect(saveNotesButton().disabled).toBe(false)
+  })
+
+  it('restores notes when the saved library refreshes', async () => {
+    const subject = video()
+    view = renderElement(createElement(VideoDetail, { video: subject, showComments: false }))
+    await flush()
+    expect(notesInput().value).toBe('')
+
+    act(() => {
+      useYoutubeStore.setState({
+        library: {
+          tags: [],
+          videos: [savedVideo(subject, 'Restored from the server')],
+          channels: [],
+          playlists: [],
+          truncated: false,
+        },
+      })
+    })
+
+    expect(notesInput().value).toBe('Restored from the server')
+    expect(saveNotesButton().disabled).toBe(true)
   })
 
   it('links the channel, the statistics and the original video', async () => {
