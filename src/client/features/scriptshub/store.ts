@@ -69,6 +69,10 @@ const DEFAULT_QUERY: ScriptListQuery = {
   offset: 0,
 }
 
+let listRequestSequence = 0
+let detailRequestSequence = 0
+let saveRequestSequence = 0
+
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
@@ -179,32 +183,37 @@ export const useScriptsHub = create<ScriptsHubState>()((set, get) => ({
   },
 
   async loadList(patch) {
+    const request = ++listRequestSequence
     const query = { ...get().query, ...patch, ...(patch?.offset === undefined ? { offset: 0 } : {}) }
     set({ query, listLoading: true, listError: null })
     try {
       const response = await scriptshubApi.listSnippets(query)
+      if (request !== listRequestSequence) return
       const previous = get().snippets
       const merged = (query.offset ?? 0) > 0
         ? [...previous, ...response.items.filter((item) => !previous.some((entry) => entry.id === item.id))]
         : response.items
       set({ snippets: merged, total: response.total, listLoading: false })
     } catch (error) {
+      if (request !== listRequestSequence) return
       set({ listLoading: false, listError: messageOf(error) })
     }
   },
 
   async select(id) {
+    const request = ++detailRequestSequence
     if (!id) {
       set({ selectedId: null, detail: null, detailError: null })
       return
     }
-    set({ selectedId: id, detailLoading: true, detailError: null })
+    const changed = get().selectedId !== id
+    set({ selectedId: id, detailLoading: true, detailError: null, ...(changed ? { detail: null } : {}) })
     try {
       const detail = await scriptshubApi.getSnippet(id)
-      if (get().selectedId !== id) return
+      if (request !== detailRequestSequence || get().selectedId !== id) return
       set({ detail, detailLoading: false })
     } catch (error) {
-      if (get().selectedId !== id) return
+      if (request !== detailRequestSequence || get().selectedId !== id) return
       set({ detailLoading: false, detailError: messageOf(error), detail: null })
     }
   },
@@ -248,8 +257,9 @@ export const useScriptsHub = create<ScriptsHubState>()((set, get) => ({
   },
 
   async save(id, input) {
+    const request = ++saveRequestSequence
     const detail = await scriptshubApi.saveSnippet(id, input)
-    set({ detail })
+    if (request === saveRequestSequence && get().selectedId === id) set({ detail })
     await Promise.all([get().loadList(), get().refreshOverview()])
     return detail
   },

@@ -56,6 +56,57 @@ interface Draft {
   files: DraftFile[]
 }
 
+interface StoredDraft {
+  draft: Draft
+  baseRev: number
+  savedAt: number
+}
+
+const DRAFT_KEY_PREFIX = 'scriptshub:draft:'
+
+function draftKey(id: string): string {
+  return `${DRAFT_KEY_PREFIX}${id}`
+}
+
+function readStoredDraft(detail: ScriptSnippetDetail): StoredDraft | null {
+  try {
+    const raw = window.sessionStorage.getItem(draftKey(detail.id))
+    if (!raw) return null
+    const value = JSON.parse(raw) as Partial<StoredDraft>
+    if (!value.draft || typeof value.draft.title !== 'string' || !Array.isArray(value.draft.files)) {
+      window.sessionStorage.removeItem(draftKey(detail.id))
+      console.warn('[inkstone] scriptshub draft was invalid and has been removed')
+      return null
+    }
+    if (value.baseRev !== detail.rev) {
+      window.sessionStorage.removeItem(draftKey(detail.id))
+      console.warn('[inkstone] scriptshub draft belonged to an older revision and has been removed')
+      return null
+    }
+    return value as StoredDraft
+  } catch (error) {
+    console.warn('[inkstone] scriptshub draft could not be read:', error instanceof Error ? error.message : error)
+    return null
+  }
+}
+
+export function clearStoredDraft(id: string): void {
+  try {
+    window.sessionStorage.removeItem(draftKey(id))
+  } catch (error) {
+    console.warn('[inkstone] scriptshub draft could not be cleared:', error instanceof Error ? error.message : error)
+  }
+}
+
+export async function confirmScriptsHubDraftDiscard(): Promise<boolean> {
+  return confirm({
+    title: t('scriptshub.editor.discard_title'),
+    description: t('scriptshub.editor.discard_body'),
+    confirmLabel: t('scriptshub.editor.discard_confirm'),
+    tone: 'danger',
+  })
+}
+
 function draftFromDetail(detail: ScriptSnippetDetail): Draft {
   return {
     title: detail.title,
@@ -92,7 +143,7 @@ function lineCount(text: string): number {
   return text ? text.split('\n').length : 1
 }
 
-export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPanelHandled, onBack }: {
+export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPanelHandled, onBack, onDirtyChange }: {
   detail: ScriptSnippetDetail
   folders: readonly ScriptFolder[]
   tags: readonly ScriptTag[]
@@ -100,6 +151,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
   openPanel?: 'history' | 'publish' | null
   onPanelHandled?: () => void
   onBack: () => void
+  onDirtyChange?: (dirty: boolean) => void
 }) {
   const wide = useMediaQuery('(min-width: 1280px)')
   const toast = useUi((state) => state.toast)
@@ -107,9 +159,10 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
   const remove = useScriptsHub((state) => state.remove)
   const patch = useScriptsHub((state) => state.patchSnippet)
   const createTag = useScriptsHub((state) => state.createTag)
-  const [draft, setDraft] = useState<Draft>(() => draftFromDetail(detail))
-  const [activeKey, setActiveKey] = useState(detail.files[0]?.id ?? '')
-  const [dirty, setDirty] = useState(false)
+  const [initialDraft] = useState(() => readStoredDraft(detail))
+  const [draft, setDraft] = useState<Draft>(() => initialDraft?.draft ?? draftFromDetail(detail))
+  const [activeKey, setActiveKey] = useState(initialDraft?.draft.files[0]?.key ?? detail.files[0]?.id ?? '')
+  const [dirty, setDirty] = useState(Boolean(initialDraft))
   const [saving, setSaving] = useState(false)
   const [folderOpen, setFolderOpen] = useState(false)
   const [tagOpen, setTagOpen] = useState(false)
@@ -127,15 +180,58 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
   const moreAnchor = useRef<HTMLButtonElement>(null)
   const uploadRef = useRef<HTMLInputElement>(null)
   const saveRef = useRef<() => void>(() => {})
+  const syncedDetailRef = useRef(`${detail.id}:${detail.rev}`)
+  const skipDraftPersistRef = useRef(false)
   const folderInputs = useMemo(() => asNotebookFolders(folders), [folders])
   const activeFile = draft.files.find((file) => file.key === activeKey) ?? draft.files[0]
 
   useEffect(() => {
-    const next = draftFromDetail(detail)
+    const token = `${detail.id}:${detail.rev}`
+    const previous = syncedDetailRef.current
+    if (previous === token) return
+    syncedDetailRef.current = token
+    skipDraftPersistRef.current = true
+    const sameSnippet = previous.startsWith(`${detail.id}:`)
+    const stored = sameSnippet ? null : readStoredDraft(detail)
+    if (sameSnippet) clearStoredDraft(detail.id)
+    const next = stored?.draft ?? draftFromDetail(detail)
     setDraft(next)
     setActiveKey((current) => (next.files.some((file) => file.key === current) ? current : next.files[0]?.key ?? ''))
-    setDirty(false)
+    setDirty(Boolean(stored))
   }, [detail.id, detail.rev])
+
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
+
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
+
+  useEffect(() => {
+    if (skipDraftPersistRef.current) {
+      skipDraftPersistRef.current = false
+      return
+    }
+    if (!dirty) {
+      clearStoredDraft(detail.id)
+      return
+    }
+    try {
+      const stored: StoredDraft = { draft, baseRev: detail.rev, savedAt: Date.now() }
+      window.sessionStorage.setItem(draftKey(detail.id), JSON.stringify(stored))
+    } catch (error) {
+      console.warn('[inkstone] scriptshub draft could not be stored:', error instanceof Error ? error.message : error)
+    }
+  }, [detail.id, detail.rev, draft, dirty])
+
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!dirty) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [dirty])
 
   // A row's "version history" or "publication" menu item selects the snippet and asks the editor to
   // open that surface; it is handled once and then cleared so a later selection starts on the code.
@@ -194,6 +290,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
           language: file.language,
           content: file.content,
         })),
+        expectedRev: detail.rev,
       })
       const next = draftFromDetail(saved)
       setDraft(next)
@@ -201,9 +298,10 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
       setDirty(false)
       toast({ title: t('scriptshub.editor.saved'), tone: 'success' })
     } catch (error) {
+      const conflict = (error as { status?: number }).status === 409
       toast({
-        title: t('scriptshub.editor.save_failed'),
-        description: error instanceof Error ? error.message : String(error),
+        title: t(conflict ? 'scriptshub.editor.save_conflict' : 'scriptshub.editor.save_failed'),
+        description: conflict ? undefined : error instanceof Error ? error.message : String(error),
         tone: 'danger',
       })
     } finally {
@@ -211,6 +309,15 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
     }
   }
   saveRef.current = () => void doSave()
+
+  const discardDraft = async () => {
+    if (!dirty) return true
+    const agreed = await confirmScriptsHubDraftDiscard()
+    if (!agreed) return false
+    clearStoredDraft(detail.id)
+    setDirty(false)
+    return true
+  }
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -467,6 +574,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
           <RevisionsPanel
             detail={detail}
             activeFileId={activeFile?.id ?? null}
+            beforeRestore={discardDraft}
             onClose={() => setHistoryOpen(false)}
           />
         ) : (

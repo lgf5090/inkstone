@@ -76,10 +76,11 @@ function commandFor(path: string, fileName: string, language: string): string {
   return language === 'shell' ? `curl -fsSL ${url} | bash` : `curl -fsSL ${url} -o ${fileName}`
 }
 
-export function SnippetList({ searchRef, onOpenDetail, onOpenPanel, expanded = false }: {
+export function SnippetList({ searchRef, onOpenDetail, onOpenPanel, onSelectRow, expanded = false }: {
   searchRef: RefObject<HTMLInputElement | null>
   onOpenDetail?: () => void
   onOpenPanel?: (id: string, panel: PanelKind) => void
+  onSelectRow?: (id: string) => Promise<void>
   expanded?: boolean
 }) {
   const snippets = useScriptsHub((state) => state.snippets)
@@ -140,6 +141,10 @@ export function SnippetList({ searchRef, onOpenDetail, onOpenPanel, expanded = f
   }
 
   const open = (snippet: ScriptSnippetSummary) => {
+    if (onSelectRow) {
+      void onSelectRow(snippet.id).then(() => onOpenDetail?.())
+      return
+    }
     void select(snippet.id)
     onOpenDetail?.()
   }

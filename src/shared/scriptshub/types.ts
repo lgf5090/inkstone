@@ -193,6 +193,7 @@ export interface ScriptSnippetSaveInput {
   notes: string
   tags: string[]
   files: ScriptFileInput[]
+  expectedRev?: number
 }
 
 export type ScriptBatchAction = 'tag' | 'move' | 'delete'

@@ -56,10 +56,12 @@ interface NameDialogState {
   color: string | null
 }
 
-export function SnippetsSidebar({ mobile = false, open = true, onNavigate }: {
+export function SnippetsSidebar({ mobile = false, open = true, onNavigate, onBeforeCreate, onBeforeStats }: {
   mobile?: boolean
   open?: boolean
   onNavigate?: () => void
+  onBeforeCreate?: () => Promise<boolean>
+  onBeforeStats?: () => Promise<boolean>
 }) {
   const overview = useScriptsHub((state) => state.overview)
   const query = useScriptsHub((state) => state.query)
@@ -151,12 +153,14 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate }: {
     toast({ title: ok ? t('scriptshub.toast.path_copied') : t('scriptshub.common.copy_failed'), tone: ok ? 'success' : 'danger' })
   }
 
-  const createInFolder = (folderId: string | null) => {
-    void useScriptsHub.getState().create({
+  const createInFolder = async (folderId: string | null) => {
+    if (onBeforeCreate && !await onBeforeCreate()) return
+    const detail = await useScriptsHub.getState().create({
       title: t('scriptshub.defaults.new_title'),
       folderId,
       language: 'shell',
-    }).then((detail) => useScriptsHub.getState().select(detail.id))
+    })
+    await useScriptsHub.getState().select(detail.id)
     onNavigate?.()
   }
 
@@ -197,6 +201,14 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate }: {
         <button
           type="button"
           onClick={() => {
+            if (onBeforeStats) {
+              void onBeforeStats().then((allowed) => {
+                if (!allowed) return
+                navigateToPath('/scripts/stats')
+                onNavigate?.()
+              })
+              return
+            }
             navigateToPath('/scripts/stats')
             onNavigate?.()
           }}

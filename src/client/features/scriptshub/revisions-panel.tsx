@@ -84,9 +84,10 @@ function fileChanges(previous: ScriptFile | null, current: ScriptFile | null): {
   return { added, removed }
 }
 
-export function RevisionsPanel({ detail, activeFileId, onClose }: {
+export function RevisionsPanel({ detail, activeFileId, beforeRestore, onClose }: {
   detail: ScriptSnippetDetail
   activeFileId: string | null
+  beforeRestore?: () => Promise<boolean>
   onClose: () => void
 }) {
   const toast = useUi((state) => state.toast)
@@ -158,6 +159,7 @@ export function RevisionsPanel({ detail, activeFileId, onClose }: {
 
   const restore = async () => {
     if (selected === null) return
+    if (beforeRestore && !await beforeRestore()) return
     const agreed = await confirm({
       title: t('scriptshub.revisions.restore_title', { version: selected }),
       description: t('scriptshub.revisions.restore_body'),

@@ -846,6 +846,14 @@ export class ScriptsHubStore {
   async saveSnippet(id: string, input: ScriptSnippetSaveInput, source: ScriptRevisionSource = 'save'): Promise<ScriptSnippetDetail> {
     const existing = await this.snippetState(id)
     if (!existing) throw ApiError.notFound('Snippet not found')
+    if (input.expectedRev !== undefined) {
+      if (!Number.isSafeInteger(input.expectedRev) || input.expectedRev < 1) {
+        throw ApiError.badRequest('The expected revision must be a positive integer')
+      }
+      if (input.expectedRev !== existing.rev) {
+        throw ApiError.conflict('This snippet changed in another session. Reload it before saving')
+      }
+    }
     if (input.folderId) await this.assertFolder(input.folderId)
     const title = cleanTitle(input.title)
     if (!Array.isArray(input.files) || input.files.length === 0) throw ApiError.badRequest('A snippet needs at least one file')
@@ -965,7 +973,14 @@ export class ScriptsHubStore {
         ),
       )
     }
-    await this.db.batch(statements)
+    try {
+      await this.db.batch(statements)
+    } catch (error) {
+      if (input.expectedRev !== undefined && error instanceof Error && error.message.includes('scriptshub_revisions')) {
+        throw ApiError.conflict('This snippet changed in another session. Reload it before saving')
+      }
+      throw error
+    }
     if (!contentSame) await this.pruneRevisions(id)
     return this.getSnippet(id)
   }
@@ -1170,6 +1185,7 @@ export class ScriptsHubStore {
         language: file.language,
         content: file.content,
       })),
+      expectedRev: detail.rev,
     }, 'restore')
     return this.getSnippet(snippetId)
   }
