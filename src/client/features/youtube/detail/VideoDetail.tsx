@@ -24,6 +24,7 @@ import { Empty } from '../../../components/feedback'
 import { TagPill } from '../../../components/TagChip'
 import { useUi } from '../../../store/ui'
 import { useYoutubeStore } from '../store'
+import { MetadataRefreshButton } from '../MetadataRefreshButton'
 import { YOUTUBE_MAX_NOTES_LENGTH } from '@shared/youtube/validate'
 import { CommentList } from './CommentList'
 import { Player } from './Player'
@@ -57,7 +58,11 @@ export function VideoDetail({
   )
 }
 
-function VideoBody({ video, showComments }: { video: YouTubeVideo; showComments: boolean }) {
+function VideoBody({ video: selectedVideo, showComments }: { video: YouTubeVideo; showComments: boolean }) {
+  const refreshedVideo = useYoutubeStore((state) => state.refreshedVideos[selectedVideo.id])
+  const libraryVideos = useYoutubeStore((state) => state.library.videos)
+  const video = refreshedVideo ?? selectedVideo
+  const libraryVideoIds = libraryVideos.map((entry) => entry.id)
   const title = video.title?.trim() || video.id
   const channelTitle = video.channelTitle?.trim() || ''
   const channelId = video.channelId?.trim() || ''
@@ -160,6 +165,11 @@ function VideoBody({ video, showComments }: { video: YouTubeVideo; showComments:
             ))}
           </ul>
         )}
+
+        <div className="mt-[var(--sp-3)] flex flex-wrap items-start gap-[var(--sp-2)]">
+          <MetadataRefreshButton videoIds={[video.id]} />
+          {libraryVideoIds.length > 0 && <MetadataRefreshButton videoIds={libraryVideoIds} batch />}
+        </div>
 
         <NotesEditor video={video} />
 

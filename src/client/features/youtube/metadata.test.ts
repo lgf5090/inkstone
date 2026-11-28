@@ -1,0 +1,125 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { SavedYouTubeVideo, YouTubeVideo } from '@shared/youtube/model'
+import * as api from './api'
+import {
+  fetchVideoMetadata,
+  mergeVideoMetadata,
+  METADATA_REFRESH_BATCH_SIZE,
+  METADATA_REFRESH_CONCURRENCY,
+  refreshMetadataBatch,
+  refreshSavedVideoMetadata,
+} from './metadata'
+
+vi.mock('./api', () => ({
+  fetchVideo: vi.fn(),
+  putVideo: vi.fn(),
+}))
+
+function video(id: string, title = `Title ${id}`): YouTubeVideo {
+  return {
+    id,
+    title,
+    description: 'Fresh description',
+    publishedAt: '2026-11-01T00:00:00Z',
+    channelId: 'UCfresh',
+    channelTitle: 'Fresh channel',
+    thumbnailUrl: 'https://example.com/fresh.jpg',
+    thumbnailHighUrl: 'https://example.com/fresh-high.jpg',
+    duration: '2:00',
+    viewCount: 20,
+    likeCount: 10,
+    commentCount: 5,
+    tags: ['fresh'],
+    categoryId: '28',
+    isLive: false,
+  }
+}
+
+function saved(): SavedYouTubeVideo {
+  const old = video('vid00000001', 'Old title')
+  return {
+    id: old.id,
+    title: old.title,
+    thumbnailUrl: old.thumbnailUrl,
+    channelId: old.channelId,
+    channelTitle: old.channelTitle,
+    data: old,
+    tagIds: ['tag1'],
+    pinned: true,
+    favorited: true,
+    notes: 'Keep this note',
+    createdAt: 1,
+    updatedAt: 2,
+  }
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+})
+
+describe('video metadata refresh', () => {
+  it('loads metadata through the existing video endpoint', async () => {
+    const fresh = video('vid00000001')
+    vi.mocked(api.fetchVideo).mockResolvedValue({ video: fresh })
+
+    await expect(fetchVideoMetadata(fresh.id)).resolves.toEqual(fresh)
+    expect(api.fetchVideo).toHaveBeenCalledWith(fresh.id, undefined)
+  })
+
+  it('changes only metadata fields on a saved row', async () => {
+    const original = saved()
+    const fresh = video(original.id, 'New title')
+
+    expect(mergeVideoMetadata(original, fresh)).toEqual({
+      ...original,
+      title: fresh.title,
+      thumbnailUrl: fresh.thumbnailUrl,
+      channelId: fresh.channelId,
+      channelTitle: fresh.channelTitle,
+      data: fresh,
+    })
+  })
+
+  it('persists refreshed metadata without restating local markers', async () => {
+    const original = saved()
+    const fresh = video(original.id, 'New title')
+    vi.mocked(api.fetchVideo).mockResolvedValue({ video: fresh })
+    vi.mocked(api.putVideo).mockResolvedValue({ video: mergeVideoMetadata(original, fresh) })
+
+    const refreshed = await refreshSavedVideoMetadata(original)
+
+    expect(api.putVideo).toHaveBeenCalledWith(expect.objectContaining({
+      id: original.id,
+      data: fresh,
+      pinned: true,
+      favorited: true,
+      tagIds: ['tag1'],
+      notes: 'Keep this note',
+      createdAt: 1,
+      updatedAt: 2,
+    }))
+    expect(refreshed.notes).toBe('Keep this note')
+  })
+
+  it('processes large libraries in bounded batches and isolates failures', async () => {
+    expect(METADATA_REFRESH_BATCH_SIZE).toBe(50)
+    const ids = Array.from({ length: METADATA_REFRESH_BATCH_SIZE * 2 + 1 }, (_, index) => `vid${index}`)
+    let active = 0
+    let maxActive = 0
+    const refresh = vi.fn(async (id: string) => {
+      active += 1
+      maxActive = Math.max(maxActive, active)
+      await Promise.resolve()
+      active -= 1
+      if (id === 'vid51') throw new Error('offline')
+      return video(id)
+    })
+
+    const result = await refreshMetadataBatch(ids, refresh)
+
+    expect(refresh).toHaveBeenCalledTimes(ids.length)
+    expect(maxActive).toBeLessThanOrEqual(METADATA_REFRESH_CONCURRENCY)
+    expect(result).toMatchObject({ total: ids.length, succeeded: ids.length - 1, failed: 1 })
+    expect(result.failures).toEqual([{ id: 'vid51', message: 'offline' }])
+  })
+})

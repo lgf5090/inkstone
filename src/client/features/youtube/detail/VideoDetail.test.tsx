@@ -21,6 +21,7 @@ const api = vi.hoisted(() => ({
   deleteVideo: vi.fn(),
   fetchComments: vi.fn(),
   fetchLibrary: vi.fn(),
+  fetchVideo: vi.fn(),
   putChannel: vi.fn(),
   putPlaylist: vi.fn(),
   putVideo: vi.fn(),
@@ -92,6 +93,17 @@ function saveNotesButton(): HTMLButtonElement {
   return button!
 }
 
+function metadataButton(batch = false): HTMLButtonElement {
+  const pattern = batch
+    ? /批量刷新库内元数据|Refresh library metadata/
+    : /刷新元数据|Refresh metadata/
+  const button = Array.from(view?.container.querySelectorAll('button') ?? []).find(
+    (entry) => pattern.test(entry.textContent?.trim() ?? ''),
+  )
+  expect(button).toBeDefined()
+  return button!
+}
+
 let view: RenderedElement | null = null
 
 async function flush(): Promise<void> {
@@ -110,6 +122,16 @@ beforeEach(async () => {
     libraryStatus: 'ready',
     libraryError: null,
     pending: [],
+    refreshedVideos: {},
+    metadataRefresh: {
+      status: 'idle',
+      total: 0,
+      completed: 0,
+      succeeded: 0,
+      failed: 0,
+      failures: [],
+      error: null,
+    },
   })
   useUi.setState({ toasts: [] })
 })
@@ -157,6 +179,108 @@ describe('VideoDetail', () => {
       back?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
     })
     expect(onBack).toHaveBeenCalledTimes(1)
+  })
+
+  it('refreshes the current metadata without losing saved markers or notes', async () => {
+    const subject = video()
+    const original = {
+      ...savedVideo(subject, 'Keep this note'),
+      pinned: true,
+      favorited: true,
+      tagIds: ['tag1'],
+    }
+    useYoutubeStore.setState({
+      library: { tags: [], videos: [original], channels: [], playlists: [], truncated: false },
+    })
+    api.fetchVideo.mockResolvedValue({ video: { ...subject, title: 'Fresh title', viewCount: 999 } })
+    view = renderElement(createElement(VideoDetail, { video: subject, showComments: false }))
+    await flush()
+
+    act(() => {
+      metadataButton().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+    await flush()
+
+    expect(api.fetchVideo).toHaveBeenCalledWith(subject.id, expect.any(AbortSignal))
+    expect(view.container.querySelector('h2')?.textContent).toBe('Fresh title')
+    expect(notesInput().value).toBe('Keep this note')
+    expect(useYoutubeStore.getState().library.videos[0]).toMatchObject({
+      pinned: true,
+      favorited: true,
+      tagIds: ['tag1'],
+      notes: 'Keep this note',
+      data: expect.objectContaining({ title: 'Fresh title', viewCount: 999 }),
+    })
+    expect(view.container.textContent).toMatch(/元数据已刷新|Metadata refreshed/)
+  })
+
+  it('shows progress and disables refresh while metadata is loading', async () => {
+    const subject = video()
+    let finish!: (value: { video: YouTubeVideo }) => void
+    api.fetchVideo.mockImplementation(() => new Promise((resolve) => {
+      finish = resolve
+    }))
+    view = renderElement(createElement(VideoDetail, { video: subject, showComments: false }))
+    await flush()
+
+    act(() => {
+      metadataButton().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+    await flush()
+
+    expect(metadataButton().disabled).toBe(true)
+    expect(view.container.textContent).toMatch(/正在刷新元数据|Refreshing metadata/)
+
+    await act(async () => {
+      finish({ video: subject })
+    })
+    await flush()
+    expect(metadataButton().disabled).toBe(false)
+  })
+
+  it('keeps the current detail and reports a failed metadata refresh', async () => {
+    const subject = video()
+    api.fetchVideo.mockRejectedValue(new Error('Offline'))
+    view = renderElement(createElement(VideoDetail, { video: subject, showComments: false }))
+    await flush()
+
+    act(() => {
+      metadataButton().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+    await flush()
+
+    expect(view.container.querySelector('h2')?.textContent).toBe(subject.title)
+    expect(view.container.querySelector('[role="alert"]')?.textContent).toContain('Offline')
+  })
+
+  it('offers a library-wide refresh and reports partial success', async () => {
+    const subject = video()
+    const secondVideo = video({ id: 'def456', title: 'Second video' })
+    useYoutubeStore.setState({
+      library: {
+        tags: [],
+        videos: [savedVideo(subject, ''), savedVideo(secondVideo, '')],
+        channels: [],
+        playlists: [],
+        truncated: false,
+      },
+    })
+    api.fetchVideo.mockImplementation(async (id: string) => {
+      if (id === secondVideo.id) throw new Error('Not found')
+      return { video: { ...subject, title: 'First refreshed' } }
+    })
+    view = renderElement(createElement(VideoDetail, { video: subject, showComments: false }))
+    await flush()
+
+    act(() => {
+      metadataButton(true).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+    await flush()
+
+    expect(api.fetchVideo).toHaveBeenCalledTimes(2)
+    expect(view.container.textContent).toMatch(/部分刷新成功|partly refreshed/)
+    expect(useYoutubeStore.getState().library.videos[0]?.data.title).toBe('First refreshed')
+    expect(useYoutubeStore.getState().library.videos[1]?.data.title).toBe('Second video')
   })
 
   it('saves notes through the store and keeps the editor available', async () => {
