@@ -50,6 +50,7 @@ import { Cover } from './Cover'
 import { EqPanel } from './EqPanel'
 import { SleepTimer } from './SleepTimer'
 import { SourcePicker } from './SourcePicker'
+import { RemotePlaybackButton } from './RemotePlaybackButton'
 import { musicText } from './labels'
 
 const RATE_STEPS: readonly number[] = [0.5, 0.75, 1, 1.25, 1.5, 2].filter(
@@ -349,6 +350,7 @@ export function PlayBar(): ReactElement {
           width={160}
           label={musicText('music.playbar.rate', { rate })}
         />
+        <RemotePlaybackButton />
         <Tooltip label={musicText('music.panel.eq')}>
           <IconButton
             label={musicText('music.panel.eq')}

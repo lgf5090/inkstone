@@ -179,6 +179,8 @@ export const EN_US_MUSIC = {
   'music.playbar.resume': 'Press play to resume',
 
   'music.player.error.playback': 'This track could not be played',
+  'music.player.remote_playback': 'Choose a remote playback device',
+  'music.player.remote_playback_failed': 'Remote playback could not be started',
   'music.player.error.autoplay': 'Press play to allow audio',
   'music.player.error.unsupported': 'This browser cannot play audio',
 

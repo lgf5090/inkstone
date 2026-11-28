@@ -179,6 +179,8 @@ export const ZH_CN_MUSIC = {
   'music.playbar.resume': '点击播放继续',
 
   'music.player.error.playback': '这首歌曲暂时无法播放',
+  'music.player.remote_playback': '选择投屏设备',
+  'music.player.remote_playback_failed': '无法启动远程播放',
   'music.player.error.autoplay': '点击播放以允许声音',
   'music.player.error.unsupported': '当前浏览器无法播放音频',
 

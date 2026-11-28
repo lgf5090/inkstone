@@ -169,6 +169,16 @@ export class MusicAudioEngine {
     return Boolean(this.audio?.src)
   }
 
+  remotePlaybackAvailable(): boolean {
+    return Boolean(this.audio?.remote)
+  }
+
+  async promptRemotePlayback(): Promise<void> {
+    const remote = this.audio?.remote
+    if (!remote) throw new MusicUnavailableError('Remote playback is not available for this audio element')
+    await remote.prompt()
+  }
+
   /** Attach the graph to the element that is already playing, when EQ is switched on mid-track. */
   enableEqualizer(): void {
     if (!this.audio?.src) return

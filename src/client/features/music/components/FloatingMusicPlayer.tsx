@@ -57,6 +57,7 @@ import { useMusicSettings } from '../store/settings'
 import { useMusicUi } from '../store/ui'
 import { useMusicToolEffects } from '../use-tool-effects'
 import { useMusicShortcuts } from '../shortcuts'
+import { RemotePlaybackButton } from './RemotePlaybackButton'
 import { musicText } from './labels'
 
 const STORAGE_KEY = 'inkstone.music.floating'
@@ -511,6 +512,7 @@ export function FloatingMusicPlayer(): ReactElement | null {
           </div>
 
           <div className="music-floating__footer">
+            <RemotePlaybackButton />
             <IconButton
               label={musicText(muted ? 'music.playbar.unmute' : 'music.playbar.mute')}
               size="xs"

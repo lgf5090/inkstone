@@ -22,6 +22,7 @@ class FakeAudio {
   readyState = 4
   error: MediaError | null = null
   preload = ''
+  remote: { prompt: () => Promise<void> } | null = null
   buffered = { length: 1, end: () => 30 }
   private listeners = new Map<string, Set<() => void>>()
 
@@ -143,6 +144,19 @@ describe('the audio engine fade and gain', () => {
     expect(streamStaysSameOrigin('https://ink.example/api/music/media/stream/1', 'https://ink.example')).toBe(true)
     expect(streamStaysSameOrigin('/api/music/media/stream/1', 'https://ink.example')).toBe(true)
     expect(streamStaysSameOrigin('http://[invalid', 'https://ink.example')).toBe(false)
+  })
+
+  it('offers remote playback only when the media element supports it', async () => {
+    const prompt = vi.fn(async () => undefined)
+    const element = new FakeAudio()
+    element.remote = { prompt }
+    vi.stubGlobal('Audio', function Audio() { return element } as unknown as typeof Audio)
+    const engine = new MusicAudioEngine()
+    expect(engine.remotePlaybackAvailable()).toBe(false)
+    await engine.play({ url: '/api/music/media/stream/1', autoplay: false, volume: 1, muted: false, rate: 1 })
+    expect(engine.remotePlaybackAvailable()).toBe(true)
+    await engine.promptRemotePlayback()
+    expect(prompt).toHaveBeenCalledOnce()
   })
 
   it('turns a measured gain into a peak-guarded linear gain', () => {
