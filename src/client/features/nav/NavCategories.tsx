@@ -12,7 +12,7 @@ import { EMOJI_ICON_ENTRIES } from '../../lib/emoji-catalog-data'
 import { searchEmojiIn } from '../../lib/emoji-catalog-core'
 import { usePinyinVersion } from '../../lib/pinyin'
 import { compileQuery, queryMatches } from '../../lib/query-match'
-import { categoryOptions } from './api'
+import { categoryDisplayName, categoryOptions } from './api'
 import { navErrorMessage, navErrorToast } from './errors'
 import { NavIcon } from './nav-icons'
 import { useNavStore } from './nav-store'
@@ -190,6 +190,7 @@ interface CategoryRowProps {
 }
 
 function CategoryRow({ category, count, first, last, disabled, onEdit, onAddChild, onMoveUp, onMoveDown, onDelete }: CategoryRowProps) {
+  const displayName = categoryDisplayName(category.name, category.kind)
   return (
     <div
       data-nav-category-id={category.id}
@@ -198,7 +199,7 @@ function CategoryRow({ category, count, first, last, disabled, onEdit, onAddChil
       <span className="flex size-6 shrink-0 items-center justify-center rounded-[var(--r-sm)] bg-[var(--bg-inset)] text-[var(--text-secondary)]">
         <NavIcon name={category.icon} size={15} />
       </span>
-      <span className="min-w-0 flex-1 truncate text-[length:var(--text-13)] text-[var(--text-primary)]">{category.name}</span>
+      <span className="min-w-0 flex-1 truncate text-[length:var(--text-13)] text-[var(--text-primary)]">{displayName}</span>
       {category.hasPassword && (
         <Lock size={12} aria-label={t('nav.locked')} role="img" className="shrink-0 text-[var(--text-quaternary)]" />
       )}

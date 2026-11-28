@@ -116,6 +116,19 @@ describe('NavBackupModal', () => {
     expect(navApi.webdavBackup).toHaveBeenCalledWith({ timestamped: true }, [])
   })
 
+  it('does not report backup success when the follow-up refresh fails', async () => {
+    vi.spyOn(navApi, 'backupConfig').mockResolvedValueOnce(CONFIGURED).mockRejectedValueOnce(new Error('refresh failed'))
+    vi.spyOn(navApi, 'webdavBackup').mockResolvedValue({ ok: true, filename: 'backup.json', verified: true })
+    rendered = renderElement(<NavBackupModal open onClose={vi.fn()} />)
+    await flush()
+    const backup = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === t('nav.backup.now'))
+    if (!backup) throw new Error('No backup button')
+    act(() => backup.click())
+    await flush()
+    expect(document.body.textContent).toContain('refresh failed')
+    expect(document.body.textContent).not.toContain(t('nav.backup.backup_ok', { name: 'backup.json' }))
+  })
+
   it('lists remote versions, refreshes them and keeps an explicit selection', async () => {
     vi.spyOn(navApi, 'backupConfig').mockResolvedValue(CONFIGURED)
     const older = 'inkstone-nav-backup_2025-12-31_00-00-00.json'

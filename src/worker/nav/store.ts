@@ -406,14 +406,24 @@ export class NavStore {
     // per-category deletes go out in their own chunks. A run interrupted between chunks leaves a superset
     // — links partly moved, categories still there — and deleting again finishes it, which is the same
     // contract the restore path documents.
+    const movedLinks: Array<{ id: string }> = []
     for (let index = 0; index < ids.length; index += 90) {
       const chunk = ids.slice(index, index + 90)
+      const placeholders = chunk.map((_, position) => `?${position + 2}`).join(', ')
+      const { results } = await this.db.prepare(`SELECT id FROM nav_links WHERE user_id = ?1 AND category_id IN (${placeholders}) ORDER BY sort_order ASC, id ASC`)
+        .bind(this.userId, ...chunk).all<{ id: string }>()
+      movedLinks.push(...results)
       await this.db.batch([
-        this.db.prepare(`UPDATE nav_links SET category_id = ?1, updated_at = ?2 WHERE user_id = ?3 AND category_id IN (${chunk.map((_, i) => `?${i + 4}`).join(', ')})`)
-          .bind(fallbackCategoryId, now, this.userId, ...chunk),
-        this.db.prepare(`DELETE FROM nav_category_unlocks WHERE user_id = ?1 AND category_id IN (${chunk.map((_, i) => `?${i + 2}`).join(', ')})`)
+        this.db.prepare(`DELETE FROM nav_category_unlocks WHERE user_id = ?1 AND category_id IN (${placeholders})`)
           .bind(this.userId, ...chunk),
       ])
+    }
+    const base = await this.nextLinkSort(fallbackCategoryId)
+    for (let index = 0; index < movedLinks.length; index += MAX_BATCH_STATEMENTS) {
+      const chunk = movedLinks.slice(index, index + MAX_BATCH_STATEMENTS)
+      await this.db.batch(chunk.map((link, offset) => this.db
+        .prepare('UPDATE nav_links SET category_id = ?1, sort_order = ?2, updated_at = ?3 WHERE user_id = ?4 AND id = ?5')
+        .bind(fallbackCategoryId, base + index + offset, now, this.userId, link.id)))
     }
     for (const chunk of inChunks(ids, MAX_BATCH_STATEMENTS)) {
       await this.db.batch(chunk.map((categoryId) => this.db.prepare('DELETE FROM nav_categories WHERE user_id = ?1 AND id = ?2').bind(this.userId, categoryId)))
@@ -435,11 +445,16 @@ export class NavStore {
     if (!sameSet(visible, orderedIds.filter((id) => !hiddenCategoryIds?.has(id)))) {
       throw ApiError.badRequest('Order must cover every visible category in this group')
     }
-    const statements = orderedIds
-      .filter((id) => !hiddenCategoryIds?.has(id))
-      .map((id, index) =>
-        this.db.prepare('UPDATE nav_categories SET sort_order = ?1, updated_at = ?2 WHERE user_id = ?3 AND id = ?4').bind(index, Date.now(), this.userId, id),
-      )
+    const visibleOrder = orderedIds.filter((id) => !hiddenCategoryIds?.has(id))
+    let visibleIndex = 0
+    const merged = group.map((id) => hiddenCategoryIds?.has(id) ? id : visibleOrder[visibleIndex++]!)
+    const first = merged.findIndex((id, index) => id !== group[index])
+    if (first < 0) return
+    let last = merged.length - 1
+    while (last > first && merged[last] === group[last]) last -= 1
+    const statements = merged.slice(first, last + 1).map((id, offset) =>
+      this.db.prepare('UPDATE nav_categories SET sort_order = ?1, updated_at = ?2 WHERE user_id = ?3 AND id = ?4').bind(first + offset, Date.now(), this.userId, id),
+    )
     for (const chunk of inChunks(statements, MAX_BATCH_STATEMENTS)) await this.db.batch(chunk)
   }
 
@@ -530,25 +545,39 @@ export class NavStore {
     // The group being renumbered, read from the index that already covers it — a drag inside one folder has
     // no business loading the account's whole list to find its neighbours, and the ids it must cover come
     // from that group either way.
-    const group = scope === 'pinned'
+    const pinnedRows = scope === 'pinned'
       ? (await this.db
         .prepare('SELECT id, category_id FROM nav_links WHERE user_id = ?1 AND pinned = 1 ORDER BY pinned_order ASC, created_at ASC')
         .bind(this.userId)
         .all<{ id: string; category_id: string }>()).results
-        .filter((row) => !hiddenCategoryIds?.has(row.category_id))
-        .map((row) => row.id)
+      : []
+    const group = scope === 'pinned'
+      ? pinnedRows.map((row) => row.id)
       : (await this.db
         .prepare('SELECT id FROM nav_links WHERE user_id = ?1 AND category_id = ?2 AND pinned = 0 ORDER BY sort_order ASC, created_at ASC')
         .bind(this.userId, categoryId ?? '')
         .all<{ id: string }>()).results
         .map((row) => row.id)
-    if (!sameSet(group, orderedIds)) throw new ApiError(409, 'nav_order_mismatch', 'The list changed; refresh and try again')
+    const categoryById = new Map(pinnedRows.map((row) => [row.id, row.category_id]))
+    const visible = group.filter((id) => {
+      if (scope !== 'pinned') return true
+      return !hiddenCategoryIds?.has(categoryById.get(id)!)
+    })
+    if (!sameSet(visible, orderedIds)) throw new ApiError(409, 'nav_order_mismatch', 'The list changed; refresh and try again')
+    const visibleOrder = [...orderedIds]
+    const visibleSet = new Set(visible)
+    let visibleIndex = 0
+    const merged = group.map((id) => visibleSet.has(id) ? visibleOrder[visibleIndex++]! : id)
+    const first = merged.findIndex((id, index) => id !== group[index])
+    if (first < 0) return
+    let last = merged.length - 1
+    while (last > first && merged[last] === group[last]) last -= 1
     const column = scope === 'pinned' ? 'pinned_order' : 'sort_order'
     // `0` already answers "not pinned" for every unpinned row, so the head of the pinned list takes 1
     // rather than sharing one value with two meanings.
     const offset = scope === 'pinned' ? 1 : 0
-    const statements = orderedIds.map((id, index) =>
-      this.db.prepare(`UPDATE nav_links SET ${column} = ?1, updated_at = ?2 WHERE user_id = ?3 AND id = ?4`).bind(index + offset, Date.now(), this.userId, id),
+    const statements = merged.slice(first, last + 1).map((id, index) =>
+      this.db.prepare(`UPDATE nav_links SET ${column} = ?1, updated_at = ?2 WHERE user_id = ?3 AND id = ?4`).bind(first + index + offset, Date.now(), this.userId, id),
     )
     for (const chunk of inChunks(statements, MAX_BATCH_STATEMENTS)) await this.db.batch(chunk)
   }
@@ -581,6 +610,14 @@ export class NavStore {
     return Number(row?.n ?? 0)
   }
 
+  async existingLinkIds(): Promise<Set<string>> {
+    const { results } = await this.db
+      .prepare('SELECT id FROM nav_links WHERE user_id = ?1')
+      .bind(this.userId)
+      .all<{ id: string }>()
+    return new Set(results.map((row) => row.id))
+  }
+
   /** Only the stored URLs, for the dedup set an import needs — one column instead of twelve per row. */
   async existingLinkUrls(): Promise<Set<string>> {
     const { results } = await this.db
@@ -590,9 +627,14 @@ export class NavStore {
     return new Set(results.map((row) => row.url))
   }
 
-  async recordVisits(entries: readonly { linkId: string; count: number }[]): Promise<void> {
+  async recordVisits(batchId: string, entries: readonly { linkId: string; count: number }[], hiddenCategoryIds?: ReadonlySet<string>): Promise<void> {
     if (!entries.length) return
-    const owned = new Set((await this.linksByIds(entries.map((entry) => entry.linkId))).map((row) => row.id))
+    const claimed = await this.db.prepare('INSERT OR IGNORE INTO nav_visit_batches (user_id, batch_id, created_at) VALUES (?1, ?2, ?3)')
+      .bind(this.userId, batchId, Date.now()).run()
+    if (!claimed.meta.changes) return
+    const owned = new Set((await this.linksByIds(entries.map((entry) => entry.linkId)))
+      .filter((row) => !hiddenCategoryIds?.has(row.category_id))
+      .map((row) => row.id))
     const now = Date.now()
     const statements = entries
       .filter((entry) => owned.has(entry.linkId))
@@ -703,6 +745,8 @@ export class NavStore {
     links: readonly NavImportLink[],
     skipExisting: boolean,
     checkMergedNesting = true,
+    reuseCategories = true,
+    updateKind = false,
   ): Promise<{
     imported: number
     importedCategories: number
@@ -716,13 +760,28 @@ export class NavStore {
     const existingUrls = skipExisting ? await this.existingLinkUrls() : new Set<string>()
     const foreignCategories = await this.idsOwnedByAnotherUser('nav_categories', categories.map((category) => category.id))
     const foreignLinks = await this.idsOwnedByAnotherUser('nav_links', links.map((link) => link.id))
-    const categoryIdMap = Object.fromEntries([...foreignCategories].map((id) => [id, newId()]))
-    const linkIdMap = Object.fromEntries([...foreignLinks].map((id) => [id, newId()]))
-    const remappedCategories = categories.map((category) => ({
-      ...category,
-      id: categoryIdMap[category.id] ?? category.id,
-      parentId: category.parentId && categoryIdMap[category.parentId] ? categoryIdMap[category.parentId]! : category.parentId,
-    }))
+    const categoryIdMap: Record<string, string> = Object.fromEntries([...foreignCategories].map((id) => [id, newId()]))
+    const linkIdMap: Record<string, string> = Object.fromEntries([...foreignLinks].map((id) => [id, newId()]))
+    const existingCategories = reuseCategories ? await this.categoryRows() : []
+    const reusedCategoryIds = new Set<string>()
+    for (const category of categories) {
+      if (categoryIdMap[category.id]) continue
+      const parentId = category.parentId && categoryIdMap[category.parentId] ? categoryIdMap[category.parentId]! : category.parentId
+      const existing = existingCategories.find((row) =>
+        (row.parent_id ?? null) === parentId && row.name.toLowerCase() === category.name.toLowerCase(),
+      )
+      if (existing) {
+        categoryIdMap[category.id] = existing.id
+        reusedCategoryIds.add(category.id)
+      }
+    }
+    const remappedCategories = categories
+      .filter((category) => !reusedCategoryIds.has(category.id))
+      .map((category) => ({
+        ...category,
+        id: categoryIdMap[category.id] ?? category.id,
+        parentId: category.parentId && categoryIdMap[category.parentId] ? categoryIdMap[category.parentId]! : category.parentId,
+      }))
     const remappedLinks = links.map((link) => ({
       ...link,
       id: linkIdMap[link.id] ?? link.id,
@@ -730,11 +789,12 @@ export class NavStore {
     }))
     let skipped = 0
     const now = Date.now()
+    const categoryConflict = updateKind ? ', kind = excluded.kind' : ''
     for (const chunk of inChunks(remappedCategories, MAX_BATCH_STATEMENTS)) {
       await this.db.batch(chunk.map((category) => this.db
         .prepare(`INSERT INTO nav_categories (id, user_id, name, icon, parent_id, password_hash, use_default_password, sort_order, created_at, updated_at, kind)
           VALUES (?1, ?2, ?3, ?4, ?5, NULL, 0, ?6, ?7, ?7, ?8)
-          ON CONFLICT(user_id, id) DO UPDATE SET name = excluded.name, icon = excluded.icon, parent_id = excluded.parent_id, sort_order = excluded.sort_order, kind = excluded.kind, updated_at = excluded.updated_at`)
+          ON CONFLICT(user_id, id) DO UPDATE SET name = excluded.name, icon = excluded.icon, parent_id = excluded.parent_id, sort_order = excluded.sort_order${categoryConflict}, updated_at = excluded.updated_at`)
         .bind(category.id, this.userId, category.name, category.icon, category.parentId, category.sortOrder, category.createdAt, category.kind ?? 'normal')))
     }
     const keep = remappedLinks.filter((link) => {
@@ -758,7 +818,7 @@ export class NavStore {
       imported: keep.length,
       importedCategories: remappedCategories.length,
       skipped,
-      categoryIds: remappedCategories.map((category) => category.id),
+      categoryIds: categories.map((category) => categoryIdMap[category.id] ?? category.id),
       linkIds: remappedLinks.map((link) => link.id),
       categoryIdMap,
       linkIdMap,
@@ -812,7 +872,7 @@ export class NavStore {
     const previousCategoryIds = new Set(previousCategories.map((row) => row.id))
     // A snapshot replaces the tree wholesale and `NavBackupSchema` already proved it nests one level, so
     // the merged check would only see rows this very call is about to delete.
-    const written = await this.importData(backup.categories, backup.links, false, false)
+    const written = await this.importData(backup.categories, backup.links, false, false, false, true)
     const categoryIds = new Set(written.categoryIds)
     const linkIds = new Set(written.linkIds)
     const existingCategories = await this.categoryRows()
@@ -834,6 +894,7 @@ export class NavStore {
         ...chunk.map((id) => this.db.prepare('DELETE FROM nav_categories WHERE user_id = ?1 AND id = ?2').bind(this.userId, id)),
       ])
     }
+    await this.db.prepare('DELETE FROM nav_link_visits WHERE user_id = ?1').bind(this.userId).run()
     const visits = Object.entries(backup.visits ?? {})
       .map(([id, visit]) => [written.linkIdMap[id] ?? id, visit] as const)
       .filter(([id]) => linkIds.has(id))

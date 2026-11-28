@@ -4,6 +4,7 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { requireAuth } from '../middleware/auth'
 import { requestClientIp } from '../lib/request'
+import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 import {
   NavCategoryCreateSchema,
   NavCategoryDeleteSchema,
@@ -231,6 +232,9 @@ navDataRoutes.post('/links', async (c) => {
   const nav = store(c)
   const input = await body(c, zod(NavLinkCreateSchema))
   if ((await hiddenFor(c, nav)).has(input.categoryId)) throw ApiError.notFound('Category not found')
+  if (await nav.countLinks() >= NAV_LIMITS.importMaxLinks) {
+    throw new ApiError(413, 'nav_import_limit', `This account already holds the limit of ${NAV_LIMITS.importMaxLinks} bookmarks`)
+  }
   const url = normalizeLinkUrl(input.url)
   if (!url) throw ApiError.badRequest('Unsupported url')
   const link = await nav.createLink({
@@ -284,7 +288,11 @@ navDataRoutes.post('/links/order', async (c) => {
 
 navDataRoutes.post('/visits', async (c) => {
   const input = await body(c, zod(NavVisitsSchema))
-  await store(c).recordVisits(input.visits)
+  await assertAttemptBudget(() => consumeAttemptBudget(c.env.DB, [
+    { key: `nav-visits:${userId(c)}`, maxAttempts: 600, windowMs: 60_000 },
+  ]))
+  const nav = store(c)
+  await nav.recordVisits(input.batchId, input.visits, await hiddenFor(c, nav))
   return c.json({ ok: true })
 })
 
@@ -303,8 +311,19 @@ navDataRoutes.post('/import', async (c) => {
   // The account-wide cap the parsers honour is enforced here too: the server is the boundary, and a client
   // that chunks 200 at a time can otherwise walk the collection past any number the UI promises.
   const held = await nav.countLinks()
-  if (held + links.length > NAV_LIMITS.importMaxLinks) {
-    throw new ApiError(413, 'nav_import_limit', `This account holds ${held} bookmarks and the limit is ${NAV_LIMITS.importMaxLinks}; ${links.length} more would not fit`)
+  const [existingUrls, existingIds] = await Promise.all([nav.existingLinkUrls(), nav.existingLinkIds()])
+  const seenUrls = new Set(existingUrls)
+  const seenIds = new Set(existingIds)
+  let growth = 0
+  for (const link of links) {
+    if (seenIds.has(link.id)) continue
+    if (input.skipExisting !== false && seenUrls.has(link.url)) continue
+    growth += 1
+    seenIds.add(link.id)
+    seenUrls.add(link.url)
+  }
+  if (held + growth > NAV_LIMITS.importMaxLinks) {
+    throw new ApiError(413, 'nav_import_limit', `This account holds ${held} bookmarks and the limit is ${NAV_LIMITS.importMaxLinks}; ${growth} more would not fit`)
   }
   // An import upserts by id, so a payload naming a locked category would rewrite its name and parent — or
   // file someone else's links into it — without ever asking for the key.

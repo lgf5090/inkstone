@@ -75,6 +75,7 @@ function makeVault(): DurableObjectNamespace {
 }
 
 const app = testApp()
+let visitBatch = 0
 
 let sqlite: DatabaseSync
 let env: Env
@@ -84,9 +85,13 @@ async function call(method: string, path: string, options: CallOptions = {}): Pr
   const headers: Record<string, string> = { ...options.headers }
   if (userId) headers['x-test-user'] = userId
   let body: string | undefined
-  if (options.body !== undefined) {
+  let payload = options.body
+  if (path === '/api/nav/visits' && payload && typeof payload === 'object' && !('batchId' in payload)) {
+    payload = { ...payload, batchId: `test-batch-${++visitBatch}` }
+  }
+  if (payload !== undefined) {
     headers['content-type'] = 'application/json'
-    body = JSON.stringify(options.body)
+    body = JSON.stringify(payload)
   }
   return app.fetch(new Request(`http://localhost${path}`, { method, headers, body }), env)
 }
@@ -377,6 +382,32 @@ describe('category CRUD and ordering', () => {
       body: { fallbackCategoryId: root.id },
     })).status).toBe(404)
     expect(count('nav_categories')).toBe(3)
+  })
+
+  it('keeps locked category positions unique while ordering visible siblings', async () => {
+    const alpha = await createCategory(USER_A, 'Alpha')
+    const locked = await createCategory(USER_A, 'Locked', { passwordMode: 'custom', password: 'order-password' })
+    const gamma = await createCategory(USER_A, 'Gamma')
+    sqlite.prepare('UPDATE nav_categories SET sort_order = ? WHERE id = ?').run(0, alpha.id)
+    sqlite.prepare('UPDATE nav_categories SET sort_order = ? WHERE id = ?').run(1, locked.id)
+    sqlite.prepare('UPDATE nav_categories SET sort_order = ? WHERE id = ?').run(2, gamma.id)
+
+    expect((await call('POST', '/api/nav/categories/order', { body: { parentId: null, orderedIds: [gamma.id, alpha.id] } })).status).toBe(200)
+    const headers = await seedUnlock(USER_A, locked.id, 'order-password')
+    const after = await json<NavBootstrap>(await call('GET', '/api/nav', { headers }))
+    expect(after.categories.map((category) => category.name)).toEqual(['Gamma', 'Locked', 'Alpha'])
+    expect(new Set(after.categories.map((category) => category.sortOrder)).size).toBe(3)
+  })
+
+  it('assigns fresh fallback positions when deleting a category', async () => {
+    const source = await createCategory(USER_A, 'Source')
+    const fallback = await createCategory(USER_A, 'Fallback')
+    await createLink(USER_A, fallback.id, 'Existing fallback')
+    await createLink(USER_A, source.id, 'Moved one')
+    await createLink(USER_A, source.id, 'Moved two')
+    expect((await call('DELETE', `/api/nav/categories/${source.id}`, { body: { fallbackCategoryId: fallback.id } })).status).toBe(200)
+    const rows = sqlite.prepare('SELECT sort_order FROM nav_links WHERE user_id = ? AND category_id = ? ORDER BY sort_order').all(USER_A, fallback.id) as Array<{ sort_order: number }>
+    expect(rows.map((row) => row.sort_order)).toEqual([0, 1, 2])
   })
 
   it('reorders a group only when the order covers every id exactly once', async () => {
@@ -1224,6 +1255,42 @@ describe('visits', () => {
     })).status).toBe(200)
     expect(count('nav_link_visits')).toBe(2)
   })
+
+  it('restores visit counts exactly instead of keeping larger local values', async () => {
+    const category = await createCategory(USER_A, 'Restore visits')
+    const link = await createLink(USER_A, category.id, 'Restore visit link')
+    await call('POST', '/api/nav/visits', { body: { visits: [{ linkId: link.id, count: 5 }] } })
+    const backup: NavBackup = {
+      format: 'inkstone-nav-backup',
+      version: 2,
+      categories: [{ id: category.id, name: category.name, icon: category.icon, parentId: null, sortOrder: 0, createdAt: 1, hasPassword: false, passwordMode: 'none' }],
+      links: [{ id: link.id, title: link.title, url: link.url, icon: null, description: null, categoryId: category.id, pinned: false, pinnedOrder: 0, sortOrder: 0, createdAt: 1 }],
+      visits: { [link.id]: { lastVisitedAt: 1, visitCount: 2 } },
+      settings: DEFAULT_NAV_SETTINGS,
+    }
+    expect((await call('POST', '/api/nav/backup/restore', { body: backup })).status).toBe(200)
+    const after = await json<NavBootstrap>(await call('GET', '/api/nav'))
+    expect(after.visits[link.id]).toEqual({ lastVisitedAt: 1, visitCount: 2 })
+  })
+
+  it('does not apply the same visit batch twice', async () => {
+    const category = await createCategory(USER_A, 'Replay')
+    const link = await createLink(USER_A, category.id, 'Replay link')
+    const body = { batchId: 'same-batch', visits: [{ linkId: link.id, count: 2 }] }
+    expect((await call('POST', '/api/nav/visits', { body })).status).toBe(200)
+    expect((await call('POST', '/api/nav/visits', { body })).status).toBe(200)
+    const after = await json<NavBootstrap>(await call('GET', '/api/nav'))
+    expect(after.visits[link.id]!.visitCount).toBe(2)
+  })
+
+  it('ignores visits for links inside a locked category', async () => {
+    const locked = await createCategory(USER_A, 'Locked visits', { passwordMode: 'custom', password: 'password-123' })
+    const headers = await seedUnlock(USER_A, locked.id, 'password-123')
+    const link = await createLink(USER_A, locked.id, 'Hidden visit', {}, headers)
+    expect((await call('POST', '/api/nav/visits', { body: { visits: [{ linkId: link.id, count: 4 }] } })).status).toBe(200)
+    const after = await json<NavBootstrap>(await call('GET', '/api/nav', { headers }))
+    expect(after.visits[link.id]).toBeUndefined()
+  })
 })
 
 describe('bookmark import', () => {
@@ -1425,6 +1492,30 @@ describe('bookmark import', () => {
     expect(after.categories.filter((category) => category.name === NAV_UNCATEGORIZED)).toHaveLength(1)
   })
 
+  it('reuses a same-named folder on repeated imports and imports folder-only files', async () => {
+    const firstCategory = importCategory(newNavId(), 'Repeated folder')
+    const firstLink = importLink(newNavId(), 'https://repeat.example.com/item', firstCategory.id)
+    expect((await call('POST', '/api/nav/import', { body: { categories: [firstCategory], links: [firstLink], skipExisting: true } })).status).toBe(200)
+
+    const secondCategory = importCategory(newNavId(), 'Repeated folder')
+    const secondLink = importLink(newNavId(), firstLink.url, secondCategory.id)
+    expect((await call('POST', '/api/nav/import', { body: { categories: [secondCategory], links: [secondLink], skipExisting: true } })).status).toBe(200)
+    expect(count('nav_categories')).toBe(1)
+    expect(count('nav_links')).toBe(1)
+
+    const emptyCategory = importCategory(newNavId(), 'Folder only')
+    expect((await call('POST', '/api/nav/import', { body: { categories: [emptyCategory], links: [], skipExisting: true } })).status).toBe(200)
+    expect(count('nav_categories')).toBe(2)
+  })
+
+  it('does not reset a reserved category kind during an ordinary import', async () => {
+    const category = await createCategory(USER_A, 'Friends')
+    sqlite.prepare('UPDATE nav_categories SET kind = ? WHERE user_id = ? AND id = ?').run('friends', USER_A, category.id)
+    const imported = importCategory(category.id, 'Renamed by import')
+    expect((await call('POST', '/api/nav/import', { body: { categories: [imported], links: [], skipExisting: true } })).status).toBe(200)
+    expect(categoryRow(category.id)!.kind).toBe('friends')
+  })
+
   it('refuses an import that would take the account past the bookmark limit', async () => {
     const category = await createCategory(USER_A, 'Home')
     sqlite.exec('BEGIN')
@@ -1445,6 +1536,15 @@ describe('bookmark import', () => {
     expect(response.status).toBe(413)
     expect(await errorCode(response)).toBe('nav_import_limit')
     // Rejected whole, rather than writing what fit and leaving the reader to diff the file.
+    expect(count('nav_links')).toBe(NAV_LIMITS.importMaxLinks)
+
+    const duplicate = await call('POST', '/api/nav/import', {
+      body: { categories: [], links: [importLink(newNavId(), 'https://packed.example.com/0', category.id)], skipExisting: true },
+    })
+    expect(duplicate.status).toBe(200)
+    expect(await json(duplicate)).toMatchObject({ imported: 0, skipped: 1 })
+    const create = await call('POST', '/api/nav/links', { body: { title: 'Over limit', url: 'https://over.example.com/new', categoryId: category.id } })
+    expect(create.status).toBe(413)
     expect(count('nav_links')).toBe(NAV_LIMITS.importMaxLinks)
   })
 
@@ -1872,6 +1972,24 @@ describe('WebDAV backup runs', () => {
     expect(state.history).not.toContain('inkstone-nav-backup_2026-01-02_00-00-00.json')
     expect(calls.some((call) => call.method === 'DELETE' && call.url.endsWith('inkstone-nav-backup_2026-01-02_00-00-00.json'))).toBe(true)
     expect(calls.some((call) => call.method === 'DELETE' && call.url.endsWith('inkstone-nav-backup_2026-01-01_00-00-00.json'))).toBe(false)
+  })
+
+  it('keeps retention history entries when remote deletion fails', async () => {
+    env = testBindings(makeD1(sqlite), { CREDENTIAL_VAULT: makeVault() })
+    await configure(1)
+    sqlite.prepare("UPDATE nav_settings SET value = ?1 WHERE user_id = ?2 AND key = 'backup'").run(JSON.stringify({
+      schedule: 'hourly', retention: 1, lastRunAt: null, lastStatus: null, lastError: null, lastFilename: null,
+      history: ['inkstone-nav-backup_2026-01-01_00-00-00.json'],
+    }), NAV_USER)
+    vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const method = (init?.method ?? 'GET').toUpperCase()
+      if (method === 'DELETE') return new Response(null, { status: 500 })
+      return new Response(null, { status: method === 'PROPFIND' ? 207 : 201 })
+    }))
+    const response = await call('POST', '/api/nav/webdav/backup', { user: NAV_USER, body: { timestamped: true } })
+    expect(response.status).toBe(200)
+    const state = JSON.parse((sqlite.prepare("SELECT value FROM nav_settings WHERE user_id = ?1 AND key = 'backup'").get(NAV_USER) as { value: string }).value) as { history: string[] }
+    expect(state.history).toContain('inkstone-nav-backup_2026-01-01_00-00-00.json')
   })
 
   it('runs the scheduled backup for a due account', async () => {

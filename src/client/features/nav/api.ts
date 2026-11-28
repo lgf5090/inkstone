@@ -21,6 +21,7 @@ import { NAV_UNCATEGORIZED } from '@shared/nav/model'
 import type {
   NavBackup,
   NavCategory,
+  NavCategoryKind,
   NavCheckResult,
   NavImportCategory,
   NavImportLink,
@@ -103,7 +104,7 @@ export const navApi = {
   updateLink: (id: string, body: unknown, unlocks?: readonly string[]) => navFetch<NavLinkResponse>(`/api/nav/links/${id}`, { method: 'PATCH', body, unlocks }),
   deleteLink: (id: string, unlocks?: readonly string[]) => navFetch<{ ok: true }>(`/api/nav/links/${id}`, { method: 'DELETE', unlocks }),
   orderLinks: (body: { scope: 'pinned' | 'category'; categoryId?: string; orderedIds: string[] }, unlocks?: readonly string[]) => navFetch<{ ok: true }>('/api/nav/links/order', { method: 'POST', body, unlocks }),
-  visits: (visits: { linkId: string; count: number }[], keepalive = false) => navFetch<{ ok: true }>('/api/nav/visits', { method: 'POST', body: { visits }, keepalive }),
+  visits: (batchId: string, visits: { linkId: string; count: number }[], keepalive = false) => navFetch<{ ok: true }>('/api/nav/visits', { method: 'POST', body: { batchId, visits }, keepalive }),
   importBookmarks: (body: { categories: NavImportCategory[]; links: NavImportLink[]; skipExisting?: boolean }) => navFetch<NavImportResponse>('/api/nav/import', { method: 'POST', body: { ...body, fallbackCategoryName: NAV_UNCATEGORIZED } }),
   batch: (body: { action: 'delete' | 'move' | 'rewrite'; ids: string[]; fallbackCategoryId?: string; template?: string }, unlocks?: readonly string[]) => navFetch<Record<string, unknown>>('/api/nav/links/batch', { method: 'POST', body, unlocks }),
   saveSettings: <K extends keyof NavSettings>(group: K, value: NavSettings[K]) => navFetch<{ value: NavSettings[K] }>(`/api/nav/settings/${group}`, { method: 'PUT', body: value }),
@@ -139,17 +140,20 @@ export const navApi = {
  * The automatic folder is stored as `NAV_UNCATEGORIZED` precisely so this one lookup can translate it;
  * anything the reader typed themselves comes back unchanged.
  */
-export function categoryDisplayName(name: string): string {
-  return name === NAV_UNCATEGORIZED ? t('nav.uncategorized') : name
+export function categoryDisplayName(name: string, kind?: NavCategoryKind): string {
+  if (name === NAV_UNCATEGORIZED) return t('nav.uncategorized')
+  if (kind === 'friends') return t('nav.category.friends')
+  if (kind === 'friend_applications') return t('nav.category.friend_requests')
+  return name
 }
 
 export function categoryOptions(categories: readonly NavCategory[]): { value: string; label: string }[] {
   const roots = categories.filter((category) => !category.parentId)
   const out: { value: string; label: string }[] = []
   for (const root of roots) {
-    out.push({ value: root.id, label: categoryDisplayName(root.name) })
+    out.push({ value: root.id, label: categoryDisplayName(root.name, root.kind) })
     for (const child of categories.filter((category) => category.parentId === root.id)) {
-      out.push({ value: child.id, label: `${categoryDisplayName(root.name)} / ${categoryDisplayName(child.name)}` })
+      out.push({ value: child.id, label: `${categoryDisplayName(root.name, root.kind)} / ${categoryDisplayName(child.name, child.kind)}` })
     }
   }
   return out

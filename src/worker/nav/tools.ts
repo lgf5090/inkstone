@@ -55,13 +55,12 @@ export function navResolveCategory(ref: unknown, scope: NavToolScope): NavCatego
   const byId = isNavId(value) ? scope.categories.find((category) => category.id === value) : undefined
   const name = normalizeCategoryName(value).toLowerCase()
   const byName = scope.categories.filter((category) => category.name.toLowerCase() === name)
-  const category = byId ?? (byName.length === 1 ? byName[0] : undefined)
-  if (!category) {
-    if (byName.length > 1) throw new NavToolError(`Several categories are named "${value}". Use one of these ids: ${byName.map((item) => `${item.id} (${item.name})`).join(', ')}.`)
-    throw new NavToolError(`No category matches "${value}".`)
+  if (byId && !isHidden(scope, byId.id)) return byId
+  if (!byId && byName.length === 1 && !isHidden(scope, byName[0]!.id)) return byName[0]!
+  if (byName.length > 1 && byName.every((category) => !isHidden(scope, category.id))) {
+    throw new NavToolError(`Several categories are named "${value}". Use one of these ids: ${byName.map((item) => `${item.id} (${item.name})`).join(', ')}.`)
   }
-  if (isHidden(scope, category.id)) throw new NavToolError(`"${category.name}" is protected. Unlock it in the navigation app before reading or changing its links.`)
-  return category
+  throw new NavToolError(`No category matches "${value}".`)
 }
 
 export function navVisibleLink(ref: unknown, scope: NavToolScope): NavLink {

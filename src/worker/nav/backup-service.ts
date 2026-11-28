@@ -205,14 +205,15 @@ async function pruneBackups(connection: Connection, state: NavBackupState): Prom
   if (!Number.isInteger(retention) || retention <= 0) return
   const doomed = state.history.slice(retention).filter((filename) => NAV_TIMESTAMPED_RE.test(filename))
   if (!doomed.length) return
+  const removed = new Set<string>()
   for (const filename of doomed) {
     try {
       await deleteRemote(connection.config, connection.password, filename)
+      removed.add(filename)
     } catch (error) {
       console.warn('[inkstone] Navigation backup retention failed:', error instanceof Error ? error.message : error)
     }
   }
-  const removed = new Set(doomed)
   await saveState(connection.nav, { ...state, history: state.history.filter((filename) => !removed.has(filename)) })
 }
 

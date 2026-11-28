@@ -72,6 +72,10 @@ async function runChunkedImport(
   let skipped = initialSkipped
   let remapped = 0
   onProgress({ imported, skipped, remapped })
+  if (!links.length) {
+    if (categories.length) await navApi.importBookmarks({ categories, links: [], skipExisting })
+    return { imported, skipped, remapped }
+  }
   for (let index = 0; index < links.length; index += IMPORT_CHUNK) {
     const result = await navApi.importBookmarks({
       // Categories ride with the first piece only: the endpoint upserts, and repeating them per chunk
@@ -156,7 +160,7 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
       toast({ ...navErrorToast(error), tone: 'danger' })
       return
     }
-    if (!parsed.links.length) {
+    if (!parsed.links.length && !parsed.categories.length) {
       setStatus('done')
       setCounts({ imported: 0, skipped: parsed.skipped, remapped: 0 })
       toast({
@@ -284,7 +288,7 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
   }
 
   async function importCloudNav(parsed: CloudNavParseResult): Promise<void> {
-    if (!parsed.links.length) {
+    if (!parsed.links.length && !parsed.categories.length) {
       setJsonError(t('nav.json.empty'))
       return
     }

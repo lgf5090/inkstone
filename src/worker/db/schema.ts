@@ -5301,6 +5301,17 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     version: 481,
     statements: NAV_ICON_DELETION_STATEMENTS,
   },
+  {
+    version: 482,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS nav_visit_batches (
+        user_id TEXT NOT NULL,
+        batch_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, batch_id)
+      )`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

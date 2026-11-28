@@ -5,7 +5,7 @@ import { DEFAULT_NAV_SETTINGS, NAV_UNCATEGORIZED, type NavBootstrap, type NavCat
 import { useNavStore } from '../src/client/features/nav/nav-store'
 import { useSession } from '../src/client/store/session'
 import { useUi } from '../src/client/store/ui'
-import { navApi } from '../src/client/features/nav/api'
+import { categoryDisplayName, navApi } from '../src/client/features/nav/api'
 import { CategoryManagerModal, IconPicker, UnlockModal } from '../src/client/features/nav/NavCategories'
 import { ConfirmHost } from '../src/client/components/overlay'
 import { initI18n, t } from '../src/client/lib/i18n'
@@ -225,6 +225,14 @@ describe('CategoryManagerModal', () => {
     expect(categoryRow(ALPHA.id).textContent).toContain('1')
     expect(categoryRow(ALPHA_CHILD.id).textContent).toContain('1')
     expect(categoryRow(BETA.id).querySelector(`[aria-label="${t('nav.locked')}"]`)).not.toBeNull()
+  })
+
+  it('translates reserved blog category names without changing stored names', () => {
+    seed([makeCategory({ id: 'cat-friends', name: 'Friends', kind: 'friends' })], [])
+    mountManager()
+    const row = document.querySelector('[data-nav-category-id="cat-friends"]')
+    expect(row?.textContent).toContain(categoryDisplayName('Friends', 'friends'))
+    expect(useNavStore.getState().categories[0]?.name).toBe('Friends')
   })
 
   it('creates a root and then a child under a root', async () => {

@@ -80,6 +80,7 @@ export const NavOrderSchema = z.object({
 })
 
 export const NavVisitsSchema = z.object({
+  batchId: z.string().min(1).max(64),
   visits: z.array(z.object({ linkId: navId, count: z.number().int().min(1).max(1000) })).max(NAV_LIMITS.visitsPerRequest),
 })
 

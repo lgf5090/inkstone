@@ -73,7 +73,7 @@ export function NavBackupModal({ open, onClose }: ModalProps) {
     void refresh()
   }, [open])
 
-  async function refresh(): Promise<void> {
+  async function refresh(throwOnError = false): Promise<void> {
     setLoading(true)
     setLoadError(null)
     try {
@@ -86,6 +86,7 @@ export function NavBackupModal({ open, onClose }: ModalProps) {
       if (next.url && next.username && next.hasPassword) await refreshVersions()
     } catch (error) {
       setLoadError(navErrorLine(error))
+      if (throwOnError) throw error
     } finally {
       setLoading(false)
     }
@@ -177,7 +178,7 @@ export function NavBackupModal({ open, onClose }: ModalProps) {
     setStatus({ kind: 'loading', text: t('nav.backup.running') })
     try {
       const result = await navApi.webdavBackup({ timestamped: true }, requestTokens(useNavStore.getState().unlocks))
-      await refresh()
+      await refresh(true)
       setStatus({ kind: 'success', text: t('nav.backup.backup_ok', { name: result.filename }) })
       toast({ title: t('nav.backup.backup_ok', { name: result.filename }), tone: 'success' })
     } catch (error) {
@@ -201,6 +202,9 @@ export function NavBackupModal({ open, onClose }: ModalProps) {
         ...(selectedFilename ? { filename: selectedFilename } : {}),
         ...(!configured ? { url: url.trim(), username: username.trim(), password } : {}),
       }, requestTokens(useNavStore.getState().unlocks))
+      await useNavStore.getState().load(true)
+      const navState = useNavStore.getState()
+      if (navState.status === 'error' || navState.error) throw new Error(navState.error ?? 'load_failed')
       setStatus({ kind: 'success', text: t('nav.backup.restored') })
       toast({
         title: t('nav.backup.restored'),
@@ -209,7 +213,6 @@ export function NavBackupModal({ open, onClose }: ModalProps) {
           : undefined,
         tone: 'success',
       })
-      await useNavStore.getState().load(true)
     } catch (error) {
       setStatus({ kind: 'error', text: navErrorLine(error) })
     } finally {
@@ -226,7 +229,7 @@ export function NavBackupModal({ open, onClose }: ModalProps) {
     setBusy(true)
     try {
       await navApi.webdavForget()
-      await refresh()
+      await refresh(true)
       setStatus({ kind: 'success', text: t('nav.backup.removed') })
     } catch (error) {
       setStatus({ kind: 'error', text: navErrorLine(error) })

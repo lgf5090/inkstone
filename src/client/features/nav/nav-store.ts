@@ -367,7 +367,7 @@ export const useNavStore = create<NavState>((set, get) => {
       if (!user || !pendingVisits.size) return
       const visits = [...pendingVisits].map(([linkId, count]) => ({ linkId, count }))
       pendingVisits = new Map()
-      void navApi.visits(visits, keepalive).then(() => {
+      void navApi.visits(crypto.randomUUID(), visits, keepalive).then(() => {
         if (epoch === visitEpoch && currentUserId() === user) set({ sync: 'saved' })
       }).catch((error) => {
         if (epoch !== visitEpoch || currentUserId() !== user) return

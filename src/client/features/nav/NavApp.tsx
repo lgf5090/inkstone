@@ -366,6 +366,7 @@ function NavAppContent() {
   const [qr, setQr] = useState<{ url: string; title: string } | null>(null)
   const [sortingPinned, setSortingPinned] = useState(false)
   const [sortingNormal, setSortingNormal] = useState(false)
+  const [rootScope, setRootScope] = useState<'all' | 'self'>('all')
   const [renderPage, setRenderPage] = useState({ key: pageKey, limit: NAV_RENDER_PAGE })
   const renderLimit = renderPage.key === pageKey ? renderPage.limit : NAV_RENDER_PAGE
   const [dragId, setDragId] = useState<string | null>(null)
@@ -401,6 +402,7 @@ function NavAppContent() {
     setSortingPinned(false)
     setSortingNormal(false)
   }, [pageKey])
+  useEffect(() => { setRootScope('all') }, [selectedCategory])
   useEffect(() => {
     setRenderPage((current) => current.key === pageKey ? current : { key: pageKey, limit: NAV_RENDER_PAGE })
   }, [pageKey])
@@ -459,12 +461,13 @@ function NavAppContent() {
   const scopedLinks = useMemo(() => {
     let scoped = links
     if (selectedSubcategory) scoped = links.filter((link) => link.categoryId === selectedSubcategory)
+    else if (selectedRoot && subcategories.length > 0 && rootScope === 'self') scoped = links.filter((link) => link.categoryId === selectedRoot.id)
     else if (selectedCategory) {
       const scope = new Set([selectedCategory, ...categories.filter((category) => category.parentId === selectedCategory).map((category) => category.id)])
       scoped = links.filter((link) => scope.has(link.categoryId))
     }
     return scoped.filter(matcher)
-  }, [links, selectedCategory, selectedSubcategory, categories, matcher])
+  }, [links, selectedCategory, selectedSubcategory, categories, matcher, selectedRoot, subcategories.length, rootScope])
   const showSmart = !selectedCategory && !selectedSubcategory && !effectiveQuery
   const recent = useMemo(() => {
     if (!showSmart) return []
@@ -499,7 +502,7 @@ function NavAppContent() {
     totalLinks: links.length,
     visibleLinks: scopedLinks.length,
     pinnedCount: pinned.length,
-    lockedCategories: categories.filter((category) => category.hasPassword).length,
+    lockedCategories: categories.filter((category) => category.hasPassword && !unlocks[category.id]).length,
     unlockTokens: requestTokens(unlocks),
   }), [selectedCategory, selectedRoot?.name, selectedSubcategory, selectedSubcategoryName, query, links.length, scopedLinks.length, pinned.length, categories, unlocks])
   const normal = useMemo(() => scopedLinks.filter((link) => !link.pinned).sort((a, b) => a.sortOrder - b.sortOrder), [scopedLinks])
@@ -524,7 +527,7 @@ function NavAppContent() {
     return () => observer.disconnect()
   }, [hasMoreNormal, normal.length, pageKey, renderLimit])
   const canSortPinned = !selectedCategory && !effectiveQuery
-  const normalScopeId = selectedSubcategory ?? (selectedRoot && subcategories.length === 0 ? selectedRoot.id : null)
+  const normalScopeId = selectedSubcategory ?? (selectedRoot && (subcategories.length === 0 || rootScope === 'self') ? selectedRoot.id : null)
   const canSortNormal = !effectiveQuery && Boolean(normalScopeId)
   const detailed = settings.display.cardStyle === 'detailed'
   const activeSearchSource = settings.search.sources.find((source) => source.id === settings.search.selectedSourceId && source.enabled) ?? null
@@ -741,7 +744,7 @@ function NavAppContent() {
           return (
             <div key={root.id}>
               <CategoryRow
-                label={categoryDisplayName(root.name)}
+                label={categoryDisplayName(root.name, root.kind)}
                 icon={root.icon}
                 count={categoryCount(root)}
                 active={selectedCategory === root.id && !selectedSubcategory}
@@ -755,7 +758,7 @@ function NavAppContent() {
               {open && children.map((child) => (
                 <div key={child.id} className="ml-3 border-l border-[var(--border-subtle)] pl-1">
                   <CategoryRow
-                    label={categoryDisplayName(child.name)}
+                    label={categoryDisplayName(child.name, child.kind)}
                     icon={child.icon}
                     count={categoryCount(child)}
                     active={selectedSubcategory === child.id}
@@ -848,12 +851,19 @@ function NavAppContent() {
         <main className="min-h-0 flex-1 overflow-y-auto p-2 sm:p-3">
           {subcategories.length > 0 && (
             <div className="mb-3 flex flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] pb-2">
+              <Segmented
+                size="sm"
+                label={t('nav.category.scope')}
+                value={rootScope}
+                onChange={(value) => { setRootScope(value as 'all' | 'self'); selectCategory(selectedRoot!.id, null) }}
+                options={[{ value: 'all', label: t('nav.category.scope_all') }, { value: 'self', label: t('nav.category.scope_self') }]}
+              />
               <button type="button" aria-current={!selectedSubcategory ? 'true' : undefined} onClick={() => selectCategory(selectedRoot!.id, null)} className={cn('min-h-11 rounded-full px-2.5 py-1 text-[length:var(--text-11-5)] md:min-h-0', !selectedSubcategory ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent-on-soft)]' : 'bg-[var(--bg-raised)] text-[var(--text-secondary)]')}>
                 {t('nav.all')}<span className="ml-1 opacity-70">{categoryCount(selectedRoot!) ?? '—'}</span>
               </button>
               {subcategories.map((sub) => (
                 <button key={sub.id} type="button" aria-current={selectedSubcategory === sub.id ? 'true' : undefined} onClick={() => chooseCategory(selectedRoot, sub.id)} className={cn('flex min-h-11 items-center gap-1 rounded-full px-2.5 py-1 text-[length:var(--text-11-5)] md:min-h-0', selectedSubcategory === sub.id ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent-on-soft)]' : 'bg-[var(--bg-raised)] text-[var(--text-secondary)]')}>
-                  <NavIcon name={sub.icon} size={12} />{categoryDisplayName(sub.name)}{isLocked(sub) && <Lock size={10} className="text-[var(--warning)]" aria-label={t('nav.locked')} role="img" />}<span className="opacity-70">{categoryCount(sub) ?? '—'}</span>
+                  <NavIcon name={sub.icon} size={12} />{categoryDisplayName(sub.name, sub.kind)}{isLocked(sub) && <Lock size={10} className="text-[var(--warning)]" aria-label={t('nav.locked')} role="img" />}<span className="opacity-70">{categoryCount(sub) ?? '—'}</span>
                 </button>
               ))}
             </div>
@@ -900,7 +910,7 @@ function NavAppContent() {
           <section>
             <SectionTitle
               icon={<List size={14} />}
-              title={selectedSubcategory ? categoryDisplayName(categories.find((category) => category.id === selectedSubcategory)?.name ?? '') : selectedRoot?.name ? categoryDisplayName(selectedRoot.name) : t('nav.all')}
+              title={selectedSubcategory ? categoryDisplayName(categories.find((category) => category.id === selectedSubcategory)?.name ?? '', categories.find((category) => category.id === selectedSubcategory)?.kind) : selectedRoot?.name ? categoryDisplayName(selectedRoot.name, selectedRoot.kind) : t('nav.all')}
               count={normal.length}
               action={canSortNormal ? <Button size="sm" variant={sortingNormal ? 'primary' : 'ghost'} icon={<GripVertical size={13} />} onClick={() => setSortingNormal(!sortingNormal)}>{sortingNormal ? t('nav.sort_done') : t('nav.sort')}</Button> : undefined}
             />

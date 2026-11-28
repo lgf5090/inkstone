@@ -118,6 +118,29 @@ afterEach(() => {
 })
 
 describe('navigation focus and accessible names', () => {
+  it('can scope a root category to its own links when it has children', async () => {
+    const child: NavCategory = { ...CATEGORY, id: 'cat-child', name: 'Child', parentId: CATEGORY.id }
+    const childLink: NavLink = { ...LINK, id: 'link-child', title: 'Child link', categoryId: child.id }
+    const data: NavBootstrap = {
+      categories: [CATEGORY, child], links: [LINK, childLink], visits: {}, settings: DEFAULT_NAV_SETTINGS,
+      webdav: { url: '', username: '', hasPassword: false }, counts: { total: 2, byCategory: { [CATEGORY.id]: 1, [child.id]: 1 } }, serverTime: 1,
+    }
+    useNavStore.setState({ status: 'ready', error: null, categories: data.categories, links: data.links, visits: {}, counts: data.counts, settings: data.settings, sync: 'idle', unlocks: {}, selectedCategory: null, selectedSubcategory: null, query: '' })
+    vi.spyOn(navApi, 'bootstrap').mockResolvedValue(data)
+    rendered = renderElement(<NavApp />)
+    await flush()
+    const toolsButton = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim().startsWith('Tools'))
+    if (!toolsButton) throw new Error('No Tools category button')
+    act(() => toolsButton.click())
+    await flush()
+    const ownOnly = [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((radio) => radio.textContent?.trim() === t('nav.category.scope_self'))
+    if (!ownOnly) throw new Error('No own-only scope control')
+    act(() => ownOnly.click())
+    await flush()
+    expect(document.body.textContent).toContain('Example')
+    expect(document.body.textContent).not.toContain('Child link')
+  })
+
   it('puts the caret in the title field when the link editor opens', async () => {
     rendered = renderElement(
       <>
