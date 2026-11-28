@@ -25,7 +25,7 @@ function iconValue(value: unknown): string {
 
 const categoryName = z.string().trim().min(1).max(NAV_LIMITS.categoryName).transform(normalizeCategoryName)
 const linkTitle = z.string().trim().min(1).max(NAV_LIMITS.title)
-const linkUrl = z.string().trim().min(1).max(NAV_LIMITS.url).refine((value) => normalizeLinkUrl(value) !== null, 'unsupported url')
+const linkUrl = z.string().trim().min(1).max(NAV_LIMITS.normalizedUrl).refine((value) => normalizeLinkUrl(value) !== null, 'unsupported url')
 const iconUrl = z.union([z.string().trim().max(NAV_LIMITS.url).refine(isSafeIconValue, 'unsupported icon'), z.null()])
 const description = z.union([z.string().max(NAV_LIMITS.description), z.null()])
 
@@ -96,11 +96,11 @@ export const NavAiSuggestSchema = z.object({
   // prompt, so a multi-line or odd-scheme value is prompt surface nobody meant to send. The category list
   // is no longer taken from the caller at all — the server reads its own, so a client cannot put names it
   // invented (or names of folders it has not unlocked) in front of the model.
-  url: z.string().trim().min(1).max(NAV_LIMITS.url).refine((value) => normalizeLinkUrl(value) !== null, 'unsupported url'),
+  url: linkUrl,
 })
 
 export const NavCheckSchema = z.object({
-  urls: z.array(z.string().max(NAV_LIMITS.url)).max(NAV_LIMITS.checkBatch),
+  urls: z.array(linkUrl).max(NAV_LIMITS.checkBatch),
 })
 
 const searchSourceSchema = z.object({

@@ -4,6 +4,7 @@ export const NAV_ID_PATTERN = /^[0-9a-hjkmnp-tv-z]{26}$/
 export const NAV_LIMITS = {
   title: 200,
   url: 2048,
+  normalizedUrl: 16_384,
   description: 500,
   categoryName: 60,
   searchSourceName: 40,
@@ -247,6 +248,7 @@ const SCHEME = /^([a-z][a-z0-9+.-]*):/i
 
 /** A URL a bookmark may store, or null. Mail and phone links are kept but never fetched. */
 export function normalizeLinkUrl(raw: string): string | null {
+  if (raw.length > NAV_LIMITS.normalizedUrl) return null
   const value = raw.trim()
   if (!value) return null
   const match = SCHEME.exec(value)
@@ -257,6 +259,7 @@ export function normalizeLinkUrl(raw: string): string | null {
     || scheme === 'mailto'
     || scheme === 'tel'
   const candidate = absolute ? value : `https://${value}`
+  if (candidate.length > NAV_LIMITS.normalizedUrl) return null
   let url: URL
   try {
     url = new URL(candidate)
@@ -267,10 +270,10 @@ export function normalizeLinkUrl(raw: string): string | null {
   if (protocol === 'http:' || protocol === 'https:') {
     if (url.username || url.password) return null
     if (!url.hostname) return null
-    return url.toString()
+    const normalized = url.toString()
+    return normalized.length <= NAV_LIMITS.normalizedUrl ? normalized : null
   }
   if (protocol === 'mailto:' || protocol === 'tel:') {
-    if (candidate.length > NAV_LIMITS.url) return null
     return candidate
   }
   return null
