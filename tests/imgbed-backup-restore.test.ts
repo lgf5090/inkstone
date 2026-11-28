@@ -82,27 +82,28 @@ describe('imgbed backup restore', () => {
     expect(row).toEqual({ created_at: 100, updated_at: 200, favorite: 0, pinned: 0 })
   })
 
-  it('round-trips file checksums through metadata backup and restore', async () => {
+  it('round-trips file checksums and access stats through metadata backup and restore', async () => {
     const { db, env, app } = setup()
     const checksum = 'a'.repeat(64)
     await insertFile(db, {
       id: 'checksum.png', objectKey: '', fileName: 'checksum.png', fileType: 'image/png', sizeBytes: 3, sha256: checksum,
       width: null, height: null, uploadIp: null, uploadAddress: null, source: 'external',
       externalLink: 'https://example.com/checksum.png', channel: 'External', channelName: 'External', channelId: 'external',
-      uploaderId: null, createdAt: 1,
+      uploaderId: null, viewCount: 20, bandwidthBytes: 120, createdAt: 1,
     })
     const bearer = await token(db)
     const backupResponse = await app.request('/api/imgbed/manage/backup', { headers: { authorization: `Bearer ${bearer}` } }, env)
     expect(backupResponse.status).toBe(200)
-    const backup = await backupResponse.json() as { files: { sha256: string | null }[] }
-    expect(backup.files[0]?.sha256).toBe(checksum)
-    await db.prepare('UPDATE imgbed_files SET sha256 = NULL WHERE id = ?1').bind('checksum.png').run()
+    const backup = await backupResponse.json() as { files: { sha256: string | null; viewCount: number; bandwidthBytes: number }[] }
+    expect(backup.files[0]).toMatchObject({ sha256: checksum, viewCount: 20, bandwidthBytes: 120 })
+    await db.prepare('UPDATE imgbed_files SET sha256 = NULL, view_count = 0, bandwidth_bytes = 0 WHERE id = ?1').bind('checksum.png').run()
     const restored = await app.request('/api/imgbed/manage/restore', {
       method: 'POST', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
       body: JSON.stringify(backup),
     }, env)
     expect(restored.status).toBe(200)
-    expect(await db.prepare('SELECT sha256 FROM imgbed_files WHERE id = ?1').bind('checksum.png').first()).toEqual({ sha256: checksum })
+    expect(await db.prepare('SELECT sha256, view_count, bandwidth_bytes FROM imgbed_files WHERE id = ?1').bind('checksum.png').first())
+      .toEqual({ sha256: checksum, view_count: 20, bandwidth_bytes: 120 })
   })
 
   it('reports invalid settings groups instead of swallowing them', async () => {

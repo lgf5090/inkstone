@@ -72,6 +72,7 @@ export interface ImgbedSecuritySettings {
 export interface ImgbedOthersSettings {
   randomImageAPI: { enabled: boolean; allowedDir: string }
   publicBrowse: { enabled: boolean; allowedDir: string }
+  trash: { retentionDays: number }
   webDAV: {
     enabled: boolean
     username: string
@@ -148,6 +149,7 @@ export const IMGBED_SETTINGS_DEFAULTS: ImgbedSettingsMap = {
   others: {
     randomImageAPI: { enabled: false, allowedDir: '' },
     publicBrowse: { enabled: false, allowedDir: '' },
+    trash: { retentionDays: 30 },
     webDAV: { enabled: false, username: '', passwordHash: '', uploadChannel: '', channelName: '' },
   },
   ai: {
@@ -336,6 +338,7 @@ export function parseOthersSettings(input: unknown, previous?: ImgbedOthersSetti
   const prev = previous ?? IMGBED_SETTINGS_DEFAULTS.others
   const randomApi = record(value.randomImageAPI)
   const publicBrowse = record(value.publicBrowse)
+  const trash = record(value.trash)
   const webdav = record(value.webDAV)
   return {
     randomImageAPI: {
@@ -345,6 +348,9 @@ export function parseOthersSettings(input: unknown, previous?: ImgbedOthersSetti
     publicBrowse: {
       enabled: bool(publicBrowse.enabled, prev.publicBrowse.enabled),
       allowedDir: text(publicBrowse.allowedDir, 2048, prev.publicBrowse.allowedDir),
+    },
+    trash: {
+      retentionDays: int(trash.retentionDays, 1, 3650, prev.trash.retentionDays),
     },
     webDAV: {
       enabled: bool(webdav.enabled, prev.webDAV.enabled),

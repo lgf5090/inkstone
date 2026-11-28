@@ -38,8 +38,8 @@ describe('imgbed schema', () => {
     const triggers = (sqlite.prepare("SELECT name FROM sqlite_master WHERE type='trigger'").all() as { name: string }[]).map((row) => row.name)
     expect(triggers).toEqual(expect.arrayContaining(['imgbed_files_fts_ai', 'imgbed_files_fts_au', 'imgbed_files_fts_ad', 'imgbed_file_tags_fts_ai', 'imgbed_file_tags_fts_ad', 'imgbed_file_tags_fts_au']))
     const columns = (sqlite.prepare("PRAGMA table_info(imgbed_files)").all() as { name: string }[]).map((row) => row.name)
-    expect(columns).toEqual(expect.arrayContaining(['favorite', 'pinned', 'sha256']))
-    expect(indexes.map((row) => row.name)).toEqual(expect.arrayContaining(['idx_imgbed_files_sha256']))
+    expect(columns).toEqual(expect.arrayContaining(['favorite', 'pinned', 'sha256', 'deleted_at', 'view_count', 'bandwidth_bytes']))
+    expect(indexes.map((row) => row.name)).toEqual(expect.arrayContaining(['idx_imgbed_files_sha256', 'idx_imgbed_files_deleted_at']))
   })
 })
 

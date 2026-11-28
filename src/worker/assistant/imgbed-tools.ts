@@ -4,7 +4,7 @@
  * The library screen could already be searched by hand, but asking about it in words had no path: the
  * only image-bed code the turn could reach was the upload pipeline. These tools are that path, and they
  * are deliberately built on the same store and the same access rules the screen uses — `listFiles` for
- * every listing, `getStats` for the totals, the tag writer for tags, `deleteWholeFile` for a removal —
+ * every listing, `getStats` for the totals, the tag writer for tags, `softDeleteFiles` for a removal —
  * so a number the model reports and a number the screen draws cannot disagree.
  *
  * Permissions follow the image bed's own scopes rather than the assistant's: reading the library is open
@@ -25,7 +25,7 @@ import { callModel, parseTags, promptFor } from '../imgbed/ai'
 import { resolveFileChannel } from '../imgbed/channels'
 import {
   addFileTags,
-  deleteFileRow,
+  softDeleteFiles,
   getChannelUsage,
   getFile,
   getSettingsGroup,
@@ -35,7 +35,7 @@ import {
   removeFileTags,
   replaceFileTags,
 } from '../imgbed/store'
-import { deleteWholeFile, getWholeFile } from '../imgbed/storage'
+import { getWholeFile } from '../imgbed/storage'
 import { AssistantStore } from './store'
 import { ToolError, type ToolContext, type ToolDefinition } from './tools'
 import { asciiAt } from '@shared/bytes'
@@ -431,7 +431,7 @@ export const IMGBED_TOOLS: ToolDefinition[] = [
   },
   {
     name: 'img_delete',
-    description: 'Delete image-bed files and their stored object. This is proposed for the reader to approve; nothing is removed until they press Approve. Requires the owner account.',
+    description: 'Move image-bed files to the trash. This is proposed for the reader to approve; nothing is removed until they press Approve. Requires the owner account.',
     permission: 'destructive',
     fields: {
       ids: { type: 'array', items: 'string', description: 'File ids to delete.', maxItems: MAX_DELETE_FILES },
@@ -454,21 +454,13 @@ export const IMGBED_TOOLS: ToolDefinition[] = [
     },
     async commit(targetId, ctx) {
       const ids = targetId.split('\n').filter(Boolean)
-      let deleted = 0
-      const failed: Array<{ id: string, error: string }> = []
+      const files: ImgbedFile[] = []
       for (const id of ids) {
         const file = await getFile(ctx.env.DB, id)
-        if (!file) { failed.push({ id, error: 'not_found' }); continue }
-        try {
-          const channel = await resolveFileChannel(ctx.env, ctx.env.DB, file)
-          if (!channel) throw new Error('channel_not_configured')
-          await deleteWholeFile(ctx.env, channel, file)
-          await deleteFileRow(ctx.env.DB, file.id)
-          deleted += 1
-        } catch (error) {
-          failed.push({ id, error: error instanceof Error ? error.message : 'delete_failed' })
-        }
+        if (file) files.push(file)
       }
+      const deleted = await softDeleteFiles(ctx.env.DB, files.map((file) => file.id))
+      const failed: Array<{ id: string, error: string }> = ids.filter((id) => !files.some((file) => file.id === id)).map((id) => ({ id, error: 'not_found' }))
       return { deleted, failed }
     },
   },

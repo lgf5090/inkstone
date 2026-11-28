@@ -5350,9 +5350,27 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     ],
   },
   {
+    version: 486,
+    skipIfColumnExists: { table: 'imgbed_files', column: 'deleted_at' },
+    statements: [
+      `ALTER TABLE imgbed_files ADD COLUMN deleted_at INTEGER`,
+      `CREATE INDEX IF NOT EXISTS idx_imgbed_files_deleted_at ON imgbed_files(deleted_at, id)`,
+    ],
+  },
+  {
     version: 487,
     skipIfColumnExists: { table: 'imgbed_files', column: 'thumbnail_key' },
     statements: [`ALTER TABLE imgbed_files ADD COLUMN thumbnail_key TEXT NOT NULL DEFAULT ''`],
+  },
+  {
+    version: 488,
+    skipIfColumnExists: { table: 'imgbed_files', column: 'view_count' },
+    statements: [`ALTER TABLE imgbed_files ADD COLUMN view_count INTEGER NOT NULL DEFAULT 0`],
+  },
+  {
+    version: 489,
+    skipIfColumnExists: { table: 'imgbed_files', column: 'bandwidth_bytes' },
+    statements: [`ALTER TABLE imgbed_files ADD COLUMN bandwidth_bytes INTEGER NOT NULL DEFAULT 0`],
   },
 ]
 

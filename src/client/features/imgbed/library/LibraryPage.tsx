@@ -720,6 +720,8 @@ function FileDetail({ file, onClose, onChanged, onToggleFlag }: { file: ImgbedFi
         <dl className="space-y-1.5 text-[length:var(--text-11-5)]">
           <Row label={t('imgbed.library.channel')} value={channelValue} />
           <Row label={t('imgbed.library.size')} value={formatBytes(file.sizeBytes)} />
+          <Row label={t('imgbed.library.views')} value={file.viewCount.toLocaleString()} />
+          <Row label={t('imgbed.library.bandwidth')} value={formatBytes(file.bandwidthBytes)} />
           <Row label={t('imgbed.library.access')} value={accessLabel(file.listType)} />
           <Row label={t('imgbed.library.created')} value={new Date(file.createdAt).toLocaleString()} />
           {file.width && file.height ? <Row label={t('imgbed.library.dimensions')} value={`${file.width} × ${file.height}`} /> : null}

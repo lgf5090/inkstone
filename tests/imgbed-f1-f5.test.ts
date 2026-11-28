@@ -243,8 +243,29 @@ describe('imgbed F-5 single-upload checksum deduplication', () => {
       body: JSON.stringify({ ids: [firstResult.id] }),
     }, env)
     expect(deleted.status).toBe(200)
+    expect(files.objects.size).toBe(1)
+    expect(await db.prepare('SELECT deleted_at FROM imgbed_files WHERE id = ?1').bind(firstResult.id).first()).not.toBeNull()
+    const purged = await app.request('/api/imgbed/manage/trash', {
+      method: 'DELETE', headers: { authorization: `Bearer ${deleter}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ ids: [firstResult.id] }),
+    }, env)
+    expect(purged.status).toBe(200)
     expect(files.objects.size).toBe(0)
     expect(await db.prepare('SELECT COUNT(*) AS n FROM imgbed_files').first<{ n: number }>()).toEqual({ n: 0 })
+  })
+
+  it('does not reuse a checksum that only exists in the trash', async () => {
+    const { db, env, app, files } = setup()
+    const bearer = await token(db, ['upload', 'delete'])
+    const first = (await (await upload(app, env, bearer, new File(['same content'], 'first.txt', { type: 'text/plain' }))).json() as [{ id: string }])[0]!
+    await app.request('/api/imgbed/manage/files/delete', {
+      method: 'POST', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ ids: [first.id] }),
+    }, env)
+    const second = (await (await upload(app, env, bearer, new File(['same content'], 'second.txt', { type: 'text/plain' }))).json() as [{ id: string }])[0]!
+    expect(second.id).not.toBe(first.id)
+    expect(files.objects.size).toBe(2)
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM imgbed_files').first<{ n: number }>()).toEqual({ n: 2 })
   })
 
   it('does not deduplicate different content or blocked records', async () => {

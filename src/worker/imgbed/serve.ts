@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono'
 import type { AppBindings } from '../env'
 import type { ImgbedFile, ImgbedPart } from '@shared/imgbed/model'
-import { getFileRow, getSettingsGroup, rowToFile } from './store'
+import { getFileRow, getSettingsGroup, recordFileAccess, rowToFile } from './store'
 import { parseSecuritySettings } from '@shared/imgbed/settings'
 import { resolveFileChannel } from './channels'
 import { getWholeFile, StorageError } from './storage'
@@ -10,6 +10,8 @@ import { optionalAdminActor } from './auth'
 import { loadSession } from '../middleware/auth'
 import { getDiscordAttachmentUrl, getTelegramContent } from './storage'
 import { imgbedResponseHeaders, imgbedTransformHeaders, imgbedTransformPolicy, type ImgbedTransformPolicy } from './file-headers'
+import { IMGBED_ACCESS_SAMPLE_DENOMINATOR, servedBytes, shouldSampleAccess } from './access-stats'
+import { imgbedMetric } from './metrics'
 
 export const imgbedServeRoutes = new Hono<AppBindings>()
 
@@ -172,8 +174,28 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
   if (!id || id.includes('..') || id.includes('\\') || /[\u0000-\u001f]/.test(id)) return new Response('Bad file id', { status: 400 })
   const db = c.env.DB
   const row = await getFileRow(db, id)
-  if (!row) return new Response('File not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+  if (!row || row.deleted_at !== null) return new Response('File not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
   const file = rowToFile(row)
+  const respond = (response: Response): Response => {
+    if (c.req.method === 'GET' && (response.status === 200 || response.status === 206)) {
+      const requestKey = c.req.header('cf-ray') ?? c.req.header('x-request-id') ?? crypto.randomUUID()
+      if (shouldSampleAccess(requestKey)) {
+        const weight = IMGBED_ACCESS_SAMPLE_DENOMINATOR
+        const bytes = servedBytes(response, file) * weight
+        const task = recordFileAccess(db, file.id, weight, bytes, file.createdAt).catch((error) => {
+          imgbedMetric('warn', 'access_stats.failure', { fileId: file.id, error: error instanceof Error ? error.message : 'write_failed' })
+        })
+        try {
+          c.executionCtx.waitUntil(task)
+        } catch (error) {
+          // Standalone Hono requests have no Worker lifecycle context. The write is already observed by
+          // the catch above; production always registers it with waitUntil.
+          imgbedMetric('warn', 'access_stats.failure', { stage: 'waitUntil', error: error instanceof Error ? error.message : 'missing_context' })
+        }
+      }
+    }
+    return response
+  }
   const security = parseSecuritySettings(await getSettingsGroup(db, 'security'))
   const url = new URL(c.req.url)
   const fromAdmin = url.searchParams.get('from') === 'admin'
@@ -188,7 +210,7 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
     fetchDest: c.req.header('sec-fetch-dest') ?? null,
   })
   if (!decision.allowed) return denied(decision.reason ?? 'blocked')
-  if (file.source === 'external') return Response.redirect(file.externalLink ?? '', 302)
+  if (file.source === 'external') return respond(Response.redirect(file.externalLink ?? '', 302))
   if (url.searchParams.get('thumbnail') === '1' && file.thumbnailKey && c.env.FILES) {
     const thumbnail = await c.env.FILES.get(file.thumbnailKey)
     if (thumbnail) {
@@ -199,9 +221,9 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
       headers.set('X-Content-Type-Options', 'nosniff')
       if (c.req.method === 'HEAD') {
         await thumbnail.body?.cancel()
-        return new Response(null, { status: 200, headers })
+        return respond(new Response(null, { status: 200, headers }))
       }
-      return new Response(thumbnail.body, { status: 200, headers })
+      return respond(new Response(thumbnail.body, { status: 200, headers }))
     }
   }
   const transform = imgbedTransformPolicy(url.searchParams, security.access)
@@ -217,13 +239,13 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
     if (!reconstructed) return new Response('Chunked file is incomplete', { status: 502 })
     if (transform.policy.requested) {
       const transformed = await transformResponse(c.env, reconstructed, file.fileType, transform.policy, reconstructed.headers, c.req.method === 'HEAD')
-      if (transformed !== reconstructed) return transformed
+      if (transformed !== reconstructed) return respond(transformed)
     }
     if (c.req.method === 'HEAD') {
       await reconstructed.body?.cancel().catch(() => {})
       return new Response(null, { status: reconstructed.status, headers: reconstructed.headers })
     }
-    return reconstructed
+    return respond(reconstructed)
   }
   let response: Response | null
   try {
@@ -254,11 +276,11 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
   if (contentLength) headers.set('Content-Length', contentLength)
   if (transform.policy.requested) {
     const transformed = await transformResponse(c.env, response, file.fileType, transform.policy, headers, c.req.method === 'HEAD')
-    if (transformed !== response) return transformed
+    if (transformed !== response) return respond(transformed)
   }
   if (c.req.method === 'HEAD') {
     await response.body?.cancel().catch(() => {})
     return new Response(null, { status: response.status, headers })
   }
-  return new Response(response.body, { status: response.status, headers })
+  return respond(new Response(response.body, { status: response.status, headers }))
 }

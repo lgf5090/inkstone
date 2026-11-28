@@ -463,7 +463,8 @@ export async function deleteWholeFile(env: Env, channel: ResolvedChannel, file: 
   const key = file.objectKey || file.id
   switch (channel.type) {
     case 'cfr2':
-      if (env.FILES && key) await env.FILES.delete(key)
+      if (!env.FILES) throw new StorageError('R2 storage is not configured', 503)
+      if (key) await env.FILES.delete(key)
       return
     case 's3': await deleteS3Object(channel, key); return
     case 'telegram': {

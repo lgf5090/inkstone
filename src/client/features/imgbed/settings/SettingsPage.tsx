@@ -14,6 +14,7 @@ import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { imgbedApi, type ImgbedChannelResponse, type ImgbedStatsResponse, type ImgbedToken } from '../api'
 import { imgbedChannelDisplayName, imgbedChannelLabel } from '@shared/imgbed/model'
+import { formatBytes } from '@shared/byte-format'
 import type { MessageKey } from '@shared/locales/en-US'
 import { AiSettingsForm, OthersSettingsForm, PageSettingsForm, SecuritySettingsForm, UploadSettingsForm } from './forms'
 import { picgoConfig, sharexConfig } from '../client-config'
@@ -92,12 +93,19 @@ function StatusTab(): ReactElement {
   if (!stats) return <LoadingBlock label={t('imgbed.common.loading')} />
   return (
     <div className="flex flex-col gap-3">
-      <div className="grid gap-2 sm:grid-cols-4">
+      <div className="grid gap-2 sm:grid-cols-3 xl:grid-cols-6">
         <Metric label={t('imgbed.settings.total_files')} value={String(stats.totalFiles)} />
-        <Metric label={t('imgbed.settings.total_size')} value={`${(stats.totalBytes / 1024 / 1024).toFixed(1)} MB`} />
+        <Metric label={t('imgbed.settings.total_size')} value={formatBytes(stats.totalBytes)} />
+        <Metric label={t('imgbed.settings.total_views')} value={stats.totalViews.toLocaleString()} />
+        <Metric label={t('imgbed.settings.total_bandwidth')} value={formatBytes(stats.totalBandwidthBytes)} />
         <Metric label={t('imgbed.library.normal')} value={String(stats.accessStats.normal)} />
         <Metric label={t('imgbed.library.blocked')} value={String(stats.accessStats.blocked)} />
       </div>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <PopularFiles title={t('imgbed.settings.popular_files')} files={stats.popularFiles} metric="views" />
+        <PopularFiles title={t('imgbed.settings.top_bandwidth')} files={stats.topBandwidthFiles} metric="bandwidth" />
+      </div>
+      <p className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('imgbed.settings.sampling_hint')}</p>
       <div className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
         <div className="mb-2 flex items-center justify-between">
           <span className="text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{t('imgbed.settings.status')}</span>
@@ -129,6 +137,25 @@ function StatusTab(): ReactElement {
 
 function Metric({ label, value }: { label: string; value: string }): ReactElement {
   return <div className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"><div className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{label}</div><div className="mt-1 text-[length:var(--text-18)] font-semibold text-[var(--text-primary)]">{value}</div></div>
+}
+
+function PopularFiles({ title, files, metric }: { title: string; files: ImgbedStatsResponse['popularFiles']; metric: 'views' | 'bandwidth' }): ReactElement {
+  return (
+    <section aria-label={title} className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+      <h3 className="mb-2 text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{title}</h3>
+      {files.length === 0 ? <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('imgbed.settings.no_data')}</p> : (
+        <ol className="space-y-1.5">
+          {files.map((file, index) => (
+            <li key={file.id} className="flex items-center gap-2 text-[length:var(--text-11)]">
+              <span className="w-4 shrink-0 text-[var(--text-quaternary)]">{index + 1}</span>
+              <span className="min-w-0 flex-1 truncate text-[var(--text-secondary)]" title={file.id}>{file.fileName}</span>
+              <span className="shrink-0 tabular text-[var(--text-primary)]">{metric === 'views' ? file.viewCount.toLocaleString() : formatBytes(file.bandwidthBytes)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  )
 }
 
 const CHART_STROKES = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)']

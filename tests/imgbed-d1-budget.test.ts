@@ -29,7 +29,7 @@ function setup(count: number) {
 }
 
 describe('imgbed D1 query budget', () => {
-  it('deletes 1000 files within the Free plan query budget', async () => {
+  it('soft deletes 1000 files within the Free plan query budget', async () => {
     const { db, env, app } = setup(1000)
     const bearer = (await createToken(db, { name: 'delete', scopes: ['delete'], expiresAt: null, autoDelete: false, createdBy: 'owner' })).token
     let queries = 0
@@ -42,7 +42,8 @@ describe('imgbed D1 query budget', () => {
     }, env)
     expect(response.status).toBe(200)
     expect(queries).toBeLessThanOrEqual(50)
-    expect(await db.prepare('SELECT COUNT(*) AS n FROM imgbed_files').first<{ n: number }>()).toEqual({ n: 0 })
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM imgbed_files WHERE deleted_at IS NULL').first<{ n: number }>()).toEqual({ n: 0 })
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM imgbed_files WHERE deleted_at IS NOT NULL').first<{ n: number }>()).toEqual({ n: 1000 })
   })
 
   it('paginates the default library order by keyset without duplicates', async () => {

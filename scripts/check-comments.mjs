@@ -36533,7 +36533,6 @@ const allowed = new Map([
     "// allowed to move the request to an address this app never checked.",
   ]],
   ["src/worker/assistant/imgbed-tools.ts", [
-    "/**\n * The image bed, as the assistant's hands.\n *\n * The library screen could already be searched by hand, but asking about it in words had no path: the\n * only image-bed code the turn could reach was the upload pipeline. These tools are that path, and they\n * are deliberately built on the same store and the same access rules the screen uses — `listFiles` for\n * every listing, `getStats` for the totals, the tag writer for tags, `deleteWholeFile` for a removal —\n * so a number the model reports and a number the screen draws cannot disagree.\n *\n * Permissions follow the image bed's own scopes rather than the assistant's: reading the library is open\n * to a member, while tagging, statistics and deletion are the owner's, exactly as the HTTP routes ask\n * (`list` for a listing, `delete`/`manage` for everything that changes a file or reads the whole\n * deployment's usage).\n */",
     "/** The same preview ceiling the AI-tagging route applies: a data URL is a prompt, not a download. */",
     "/**\n * A local calendar day as the instant its day starts.\n *\n * The screen says \"2026-11-03\", and a file uploaded at 00:30 in Shanghai belongs to that day — which UTC\n * midnight does not express. `dayBounds` is the same helper the to-do tools use, so \"today\" means one\n * thing across the assistant.\n */",
     "/** The last millisecond of a local calendar day, because the store's upper bound is inclusive. */",
@@ -36543,6 +36542,7 @@ const allowed = new Map([
     "/** Size and orientation are the two filters the listing SQL does not carry, so they are applied here. */",
     "/**\n * The owner check, reusing the rule the HTTP routes state.\n *\n * The assistant never runs as a token, so the one question left is the account's role: the image-bed\n * routes answer `403 Owner access required` for anything beyond `list`, and a tool refusing differently\n * from the screen would let the model describe an action the reader cannot perform.\n */",
     "/**\n * The vision model's tags for one file, read through the image bed's own AI settings.\n *\n * The bytes come from the file's own storage channel rather than from a public URL: a library with\n * referer rules and a whitelist mode may legitimately refuse an anonymous fetch of a file its owner\n * can see. The ceiling is the same preview ceiling the tagging route applies, because that is the size\n * the prompt was written for; a larger original is reported rather than truncated into a different\n * picture.\n */",
+    "/**\n * The image bed, as the assistant's hands.\n *\n * The library screen could already be searched by hand, but asking about it in words had no path: the\n * only image-bed code the turn could reach was the upload pipeline. These tools are that path, and they\n * are deliberately built on the same store and the same access rules the screen uses — `listFiles` for\n * every listing, `getStats` for the totals, the tag writer for tags, `softDeleteFiles` for a removal —\n * so a number the model reports and a number the screen draws cannot disagree.\n *\n * Permissions follow the image bed's own scopes rather than the assistant's: reading the library is open\n * to a member, while tagging, statistics and deletion are the owner's, exactly as the HTTP routes ask\n * (`list` for a listing, `delete`/`manage` for everything that changes a file or reads the whole\n * deployment's usage).\n */",
   ]],
   ["src/worker/assistant/index.ts", [
     "/** Assistant store entry point used by the memos module. */",
@@ -42386,10 +42386,20 @@ const allowed = new Map([
     "/** The recursive subtree walk every cascade statement in a subtree delete repeats, guarded on `updated_at`. */",
     "/**\n * The order a promoted folder's children take when the parent is filed away.\n *\n * It belongs next to `promotionRows` because it is that read's arithmetic: siblings and children are\n * ordered by the same comparator the listing uses, and the result is either a gap-free insert between\n * two neighbours or a full renumber of the row. `ApiError.conflict` is what a caller answers when the\n * hierarchy moved under it — the same shape every store here already throws.\n */",
   ]],
+  ["src/worker/imgbed/access-stats.ts", [
+    "/** One in ten successful GETs is written and weighted by ten, bounding D1 writes on image-heavy pages. */",
+  ]],
   ["src/worker/imgbed/dav.ts", [
     "// The new object is written and the row is switched to it before the old object goes: an upload that",
     "// fails leaves the previous file whole, which is what an overwrite must promise a client that is",
     "// replacing the only copy it has.",
+  ]],
+  ["src/worker/imgbed/serve.ts", [
+    "// Standalone Hono requests have no Worker lifecycle context. The write is already observed by",
+    "// the catch above; production always registers it with waitUntil.",
+  ]],
+  ["src/worker/imgbed/trash.ts", [
+    "/** Remove stored objects before their metadata; a failed object delete leaves a retryable trash row. */",
   ]],
   ["src/worker/imgbed/upload-service.ts", [
     "/**\n   * Store the row under this id, replacing the row already there.\n   *\n   * WebDAV PUT is an overwrite: its path is the row id, so the new bytes have to land under a key of\n   * their own and the row can only point at them once the upload succeeded. Callers that do not\n   * overwrite leave this out and get the usual generated id.\n   */",
@@ -50280,6 +50290,7 @@ const allowed = new Map([
     "/**\n * A Durable Object namespace that routes `stub().fetch()` into the handler a test supplies.\n *\n * The platform hands out one instance per id; this hands out one stub per call, which is what a test\n * that builds its object inside the handler already expects.\n */",
     "// One in-process handler per namespace: there is no second region to route a call to.",
     "/**\n * A real `Env`, with the three bindings that are never optional filled in.\n *\n * `overrides` is applied last, so a test keeps its own `FILES` fake, credential vault or setup token\n * and still cannot forget a required one: the parameter is `Partial<Env>`, which rejects a binding\n * name that does not exist and a value that does not match what `Env` declares.\n */",
+    "// The binding types omit R2's nullable conditional-write result.",
   ]],
   ["tests/doubles/d1-sqlite.ts", [
     "// D1 hands BLOB columns back as ArrayBuffer while node:sqlite returns a Uint8Array view;",

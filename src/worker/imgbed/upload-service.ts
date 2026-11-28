@@ -317,7 +317,7 @@ export async function uploadSingle(
     listType: 'None' as const, label: 'None' as const, directory: '', source: channel.type,
     externalLink: null, channel: canonicalChannel(channel),
     channelName: channel.name, channelId: channel.id, isChunked: false, parts: telegramParts, uploaderId: actor.userId,
-    favorite: false, pinned: false,
+    favorite: false, pinned: false, deletedAt: null, viewCount: 0, bandwidthBytes: 0,
     createdAt: now, updatedAt: now, tags: [],
   } satisfies ImgbedFile
   try {

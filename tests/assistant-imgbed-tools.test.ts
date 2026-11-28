@@ -49,6 +49,7 @@ function seed(role: 'owner' | 'member' = 'owner'): Seeded {
       channel TEXT NOT NULL DEFAULT 'CloudflareR2', channel_name TEXT NOT NULL DEFAULT 'R2_env',
       channel_id TEXT NOT NULL DEFAULT '', is_chunked INTEGER NOT NULL DEFAULT 0, parts TEXT, uploader_id TEXT,
       favorite INTEGER NOT NULL DEFAULT 0, pinned INTEGER NOT NULL DEFAULT 0,
+      deleted_at INTEGER, view_count INTEGER NOT NULL DEFAULT 0, bandwidth_bytes INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
     );
     CREATE INDEX idx_imgbed_files_created ON imgbed_files(created_at DESC, id);
@@ -273,7 +274,7 @@ describe('img_stats', () => {
 })
 
 describe('img_delete', () => {
-  it('deletes the files only once the approval path runs, and removes their rows', async () => {
+  it('deletes the files only once the approval path runs, and moves their rows to trash', async () => {
     const result = await run(seeded, 'img_delete', {
       ids: [IMAGE_NOW, OLD_PDF],
     }, destructiveAuto()) as Record<string, unknown>

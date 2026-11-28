@@ -346,6 +346,9 @@ export interface ImgbedFile {
   uploaderId: string | null
   favorite: boolean
   pinned: boolean
+  deletedAt: number | null
+  viewCount: number
+  bandwidthBytes: number
   createdAt: number
   updatedAt: number
   tags: string[]
@@ -388,11 +391,12 @@ export interface ImgbedListQuery {
   createdTo?: number
   recursive?: boolean
   skipDirectories?: boolean
-  sort?: 'time' | 'size' | 'rawName' | 'fileName'
+  sort?: 'time' | 'deletedAt' | 'size' | 'rawName' | 'fileName'
   sortOrder?: 'asc' | 'desc'
   afterCreatedAt?: number
   afterId?: string
   afterPinned?: boolean
+  deleted?: boolean
 }
 
 export interface ImgbedListResult {

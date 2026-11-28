@@ -268,7 +268,7 @@ imgbedUploadRoutes.post('/uploads/:id/complete', async (c) => {
       listType: 'None' as const, label: 'None' as const, directory: '', source: channel.type,
       externalLink: null, channel: canonical(channel.type), channelName: channel.name, channelId: channel.id,
       isChunked: Boolean(storedParts), parts: storedParts, uploaderId: actor!.userId,
-      favorite: false, pinned: false, createdAt: now, updatedAt: now, tags: [],
+      favorite: false, pinned: false, deletedAt: null, viewCount: 0, bandwidthBytes: 0, createdAt: now, updatedAt: now, tags: [],
     } satisfies ImgbedFile
     try {
       await insertFile(c.env.DB, {

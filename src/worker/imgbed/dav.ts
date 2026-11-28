@@ -4,10 +4,9 @@ import { ApiError } from '../lib/errors'
 import { verifyPassword } from '../lib/password'
 import { parseOthersSettings } from '@shared/imgbed/settings'
 import { baseNameOf } from '@shared/imgbed/model'
-import { getSettingsGroup, getFile, listFiles, fileExists } from './store'
+import { getSettingsGroup, getFile, listFiles, fileExists, renameFileRow, softDeleteFiles } from './store'
 import { resolveFileChannel } from './channels'
 import { getWholeFile, deleteWholeFile, moveWholeFile } from './storage'
-import { deleteFileRow, renameFileRow } from './store'
 import type { ImgbedFile } from '@shared/imgbed/model'
 import type { ImgbedActor } from './auth'
 import { imgbedResponseHeaders } from './file-headers'
@@ -155,21 +154,8 @@ imgbedDavRoutes.delete('*', async (c) => {
     ? [exact]
     : (await listFiles(c.env.DB, { dir: path.replace(/\/$/, ''), count: -1, recursive: true })).files
   if (!files.length) return new Response('Not Found', { status: 404 })
-  const results: { href: string; status: number; message?: string }[] = []
-  let deleted = 0
-  for (const file of files) {
-    const channel = await channelFor(c.env, c.env.DB, file)
-    try {
-      if (!channel) throw new Error('channel_not_configured')
-      await deleteWholeFile(c.env, channel, file)
-      await deleteFileRow(c.env.DB, file.id)
-      deleted += 1
-    } catch (error) {
-      results.push({ href: `/imgbed/dav/${file.id}`, status: 500, message: error instanceof Error ? error.message : 'delete_failed' })
-    }
-  }
-  if (!results.length) return new Response(null, { status: 204 })
-  return new Response(multiStatus(results), { status: 207, headers: { 'Content-Type': 'application/xml; charset=utf-8' } })
+  await softDeleteFiles(c.env.DB, files.map((file) => file.id))
+  return new Response(null, { status: 204 })
 })
 
 imgbedDavRoutes.on(['PROPFIND'], '*', async (c) => {

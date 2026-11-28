@@ -38,6 +38,10 @@ export interface ImgbedToken {
 export interface ImgbedStatsResponse {
   totalFiles: number
   totalBytes: number
+  totalViews: number
+  totalBandwidthBytes: number
+  popularFiles: { id: string; fileName: string; sizeBytes: number; viewCount: number; bandwidthBytes: number }[]
+  topBandwidthFiles: { id: string; fileName: string; sizeBytes: number; viewCount: number; bandwidthBytes: number }[]
   categoryStats: Record<string, number>
   accessStats: { normal: number; blocked: number }
   labelStats: Record<string, number>
@@ -292,6 +296,18 @@ export async function imgbedDelete(id: string, folder = false): Promise<void> {
 
 export async function imgbedDeleteMany(ids: string[]): Promise<{ deleted: number; failed: { id: string; error: string }[] }> {
   return imgbedApi('/api/imgbed/manage/files/delete', { method: 'POST', body: { ids } })
+}
+
+export function imgbedTrash(params: Record<string, string | number | boolean | string[] | undefined>): Promise<ImgbedListResult> {
+  return imgbedList({ ...params, deleted: true })
+}
+
+export async function imgbedRestoreTrash(ids: string[]): Promise<{ restored: number; failed: { id: string; error: string }[] }> {
+  return imgbedApi('/api/imgbed/manage/trash/restore', { method: 'POST', body: { ids } })
+}
+
+export async function imgbedPurgeTrash(ids: string[]): Promise<{ deleted: number; failed: { id: string; error: string }[] }> {
+  return imgbedApi('/api/imgbed/manage/trash', { method: 'DELETE', body: { ids } })
 }
 
 export async function imgbedTagMany(ids: string[], tags: string[], action: 'set' | 'add' | 'remove' = 'add'): Promise<void> {

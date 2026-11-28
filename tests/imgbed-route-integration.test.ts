@@ -381,8 +381,8 @@ describe('imgbed WebDAV integration', () => {
 
     const removed = await app.request('/imgbed/dav/dav/renamed.txt', { method: 'DELETE', headers: { authorization: auth } }, env)
     expect(removed.status).toBe(204)
-    expect(await db.prepare('SELECT id FROM imgbed_files WHERE id = ?1').bind('dav/renamed.txt').first()).toBeNull()
-    expect(bucket.objects.has(renamed!.object_key)).toBe(false)
+    expect((await db.prepare('SELECT deleted_at FROM imgbed_files WHERE id = ?1').bind('dav/renamed.txt').first<{ deleted_at: number }>())?.deleted_at).toBeTypeOf('number')
+    expect(bucket.objects.has(renamed!.object_key)).toBe(true)
   })
 
   it('replaces an existing file through a new object before removing the old one', async () => {

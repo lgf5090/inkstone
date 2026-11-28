@@ -24,7 +24,6 @@ import {
   getSidebarData,
   setFileFlags,
   autocompleteTags,
-  deleteFileRows,
   fileExists,
   filesByIp,
   getFile,
@@ -40,11 +39,14 @@ import {
   removeFileTags,
   replaceFileTags,
   restoreFileState,
+  restoreTrashFiles,
   saveSettingsGroup,
+  softDeleteFiles,
   customerRows,
 } from './store'
 import { blockedIps, blockIp, scopeAllows, unblockIp } from './tokens'
-import { clientPublicFileUrl, deleteWholeFile, moveWholeFile } from './storage'
+import { clientPublicFileUrl, moveWholeFile } from './storage'
+import { purgeFiles } from './trash'
 
 export function actorCanManage(actor: ImgbedActor | null): boolean {
   if (!actor) return false
@@ -98,7 +100,8 @@ function fileForBackup(file: ImgbedFile) {
     label: file.label, directory: file.directory, source: file.source, externalLink: file.externalLink,
     channel: file.channel, channelName: file.channelName, channelId: file.channelId, isChunked: file.isChunked,
     parts: file.parts, uploaderId: file.uploaderId, createdAt: file.createdAt,
-    updatedAt: file.updatedAt, favorite: file.favorite, pinned: file.pinned, tags: file.tags,
+    updatedAt: file.updatedAt, favorite: file.favorite, pinned: file.pinned, deletedAt: file.deletedAt,
+    viewCount: file.viewCount, bandwidthBytes: file.bandwidthBytes, tags: file.tags,
   }
 }
 
@@ -301,25 +304,9 @@ imgbedManageRoutes.post('/manage/files/delete', async (c) => {
   const files = await getFilesByIds(c.env.DB, ids)
   const byId = new Map(files.map((file) => [file.id, file]))
   const failed: { id: string; error: string }[] = ids.filter((id) => !byId.has(id)).map((id) => ({ id, error: 'not_found' }))
-  const channels = new Map<string, Awaited<ReturnType<typeof resolveFileChannel>>>()
-  const deletedIds: string[] = []
-  for (const id of ids) {
-    const file = byId.get(id)
-    if (!file) continue
-    try {
-      if (file.source !== 'external') {
-        const key = `${file.source}:${file.channelId || file.channelName}`
-        if (!channels.has(key)) channels.set(key, await resolveFileChannel(c.env, c.env.DB, file))
-        const channel = channels.get(key)
-        if (!channel) throw new Error('channel_not_configured')
-        await deleteWholeFile(c.env, channel, file)
-      }
-      deletedIds.push(file.id)
-    } catch (error) { failed.push({ id, error: error instanceof Error ? error.message : 'delete_failed' }) }
-  }
-  await deleteFileRows(c.env.DB, deletedIds)
-  if (deletedIds.length) invalidateChannelUsage()
-  return c.json({ deleted: deletedIds.length, failed }, failed.length ? 207 : 200)
+  const deleted = await softDeleteFiles(c.env.DB, files.map((file) => file.id))
+  if (deleted) invalidateChannelUsage()
+  return c.json({ deleted, failed }, failed.length ? 207 : 200)
 })
 
 imgbedManageRoutes.delete('/manage/files', async (c) => {
@@ -331,26 +318,50 @@ imgbedManageRoutes.delete('/manage/files', async (c) => {
     ? (await listFiles(c.env.DB, { dir: id, count: -1, recursive: true })).files
     : await getFile(c.env.DB, id).then((file) => file ? [file] : [])
   if (!files.length) throw ApiError.notFound('File not found')
-  const failed: { id: string; error: string }[] = []
-  const deletedIds: string[] = []
-  const channels = new Map<string, Awaited<ReturnType<typeof resolveFileChannel>>>()
-  for (const file of files) {
-    try {
-      if (file.source !== 'external') {
-        const key = `${file.source}:${file.channelId || file.channelName}`
-        if (!channels.has(key)) channels.set(key, await resolveFileChannel(c.env, c.env.DB, file))
-        const channel = channels.get(key)
-        if (!channel) throw new Error('channel_not_configured')
-        await deleteWholeFile(c.env, channel, file)
-      }
-      deletedIds.push(file.id)
-    } catch (error) {
-      failed.push({ id: file.id, error: error instanceof Error ? error.message : 'delete_failed' })
-    }
-  }
-  await deleteFileRows(c.env.DB, deletedIds)
-  if (deletedIds.length) invalidateChannelUsage()
-  return c.json({ deleted: deletedIds.length, failed: failed.length, errors: failed }, failed.length ? 207 : 200)
+  const deleted = await softDeleteFiles(c.env.DB, files.map((file) => file.id))
+  if (deleted) invalidateChannelUsage()
+  return c.json({ deleted, failed: 0, errors: [] })
+})
+
+imgbedManageRoutes.get('/manage/trash', async (c) => {
+  const actor = await requireImgbedActor(c, 'delete')
+  const url = new URL(c.req.url)
+  const start = Math.max(0, Number(url.searchParams.get('start') ?? 0))
+  const count = Math.max(1, Math.min(200, Number(url.searchParams.get('count') ?? 50)))
+  const result = await listFiles(c.env.DB, {
+    deleted: true, start, count, recursive: true, skipDirectories: true, sort: 'deletedAt', sortOrder: 'desc',
+  })
+  const privileged = actorCanManage(actor)
+  return c.json({ ...result, files: result.files.map((file) => redactImgbedFile(file, privileged)) })
+})
+
+imgbedManageRoutes.post('/manage/trash/restore', async (c) => {
+  await requireImgbedActor(c, 'delete')
+  const body = await c.req.json().catch(() => null) as { ids?: string[] } | null
+  const ids = Array.isArray(body?.ids) ? body.ids.filter((id) => typeof id === 'string') : []
+  if (!ids.length) throw ApiError.badRequest('ids are required')
+  if (ids.length > 1000) throw ApiError.tooLarge('Restore at most 1000 files at once')
+  const files = await getFilesByIds(c.env.DB, ids, true)
+  const trashIds = new Set(files.filter((file) => file.deletedAt !== null).map((file) => file.id))
+  const failed: { id: string; error: string }[] = ids.filter((id) => !trashIds.has(id)).map((id) => ({ id, error: 'not_in_trash' }))
+  const restored = await restoreTrashFiles(c.env.DB, [...trashIds])
+  if (restored) invalidateChannelUsage()
+  return c.json({ restored, failed }, failed.length ? 207 : 200)
+})
+
+imgbedManageRoutes.delete('/manage/trash', async (c) => {
+  await requireImgbedActor(c, 'delete')
+  const body = await c.req.json().catch(() => null) as { ids?: string[] } | null
+  const ids = Array.isArray(body?.ids) ? body.ids.filter((id) => typeof id === 'string') : []
+  if (!ids.length) throw ApiError.badRequest('ids are required')
+  if (ids.length > 100) throw ApiError.tooLarge('Permanently delete at most 100 files at once')
+  const files = await getFilesByIds(c.env.DB, ids, true)
+  const trashIds = new Set(files.filter((file) => file.deletedAt !== null).map((file) => file.id))
+  const failed: { id: string; error: string }[] = ids.filter((id) => !trashIds.has(id)).map((id) => ({ id, error: 'not_in_trash' }))
+  const result = await purgeFiles(c.env, files.filter((file) => trashIds.has(file.id)))
+  failed.push(...result.failed)
+  if (result.deletedIds.length) invalidateChannelUsage()
+  return c.json({ deleted: result.deletedIds.length, failed }, failed.length ? 207 : 200)
 })
 
 imgbedManageRoutes.post('/manage/files/copy-links', async (c) => {
@@ -531,6 +542,8 @@ imgbedManageRoutes.post('/manage/restore', async (c) => {
         isChunked: raw.isChunked === true || raw.isChunked === 1,
         parts: Array.isArray(raw.parts) ? raw.parts as ImgbedPart[] : null,
         uploaderId: typeof raw.uploaderId === 'string' ? raw.uploaderId : null,
+        viewCount: Number.isFinite(Number(raw.viewCount)) ? Math.max(0, Number(raw.viewCount)) : 0,
+        bandwidthBytes: Number.isFinite(Number(raw.bandwidthBytes)) ? Math.max(0, Number(raw.bandwidthBytes)) : 0,
         createdAt,
       })
       if (Array.isArray(raw.tags)) await replaceFileTags(c.env.DB, id, normalizeTags(raw.tags.map(String)))
@@ -539,6 +552,7 @@ imgbedManageRoutes.post('/manage/restore', async (c) => {
         updatedAt,
         favorite: raw.favorite === true || raw.favorite === 1,
         pinned: raw.pinned === true || raw.pinned === 1,
+        deletedAt: typeof raw.deletedAt === 'number' && Number.isFinite(raw.deletedAt) ? raw.deletedAt : null,
       })
       restoredFiles++
     } catch (error) {
