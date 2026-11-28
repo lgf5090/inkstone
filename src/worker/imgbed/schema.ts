@@ -38,6 +38,49 @@ export const IMGBED_FTS_STATEMENTS: readonly string[] = [
    END`,
 ]
 
+export const IMGBED_SHARE_TOKEN_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS imgbed_share_tokens (
+    id TEXT PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    file_id TEXT NOT NULL REFERENCES imgbed_files(id) ON DELETE CASCADE ON UPDATE CASCADE,
+    password_hash TEXT NOT NULL DEFAULT '',
+    expires_at INTEGER,
+    revoked_at INTEGER,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_imgbed_share_tokens_file
+     ON imgbed_share_tokens(file_id, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_imgbed_share_tokens_expiry
+     ON imgbed_share_tokens(expires_at)`,
+]
+
+export const IMGBED_ALBUM_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS imgbed_albums (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    share_token_hash TEXT UNIQUE,
+    share_password_hash TEXT NOT NULL DEFAULT '',
+    share_expires_at INTEGER,
+    share_revoked_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_imgbed_albums_updated
+     ON imgbed_albums(updated_at DESC, id)`,
+]
+
+export const IMGBED_ALBUM_FILE_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS imgbed_album_files (
+    album_id TEXT NOT NULL REFERENCES imgbed_albums(id) ON DELETE CASCADE,
+    file_id TEXT NOT NULL REFERENCES imgbed_files(id) ON DELETE CASCADE ON UPDATE CASCADE,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (album_id, file_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_imgbed_album_files_file
+     ON imgbed_album_files(file_id, album_id)`,
+]
+
 export const IMGBED_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS imgbed_files (
     id TEXT PRIMARY KEY,
@@ -191,6 +234,10 @@ export const IMGBED_SCHEMA_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_imgbed_sessions_expiry
      ON imgbed_upload_sessions(expires_at)`,
+
+  ...IMGBED_SHARE_TOKEN_STATEMENTS,
+  ...IMGBED_ALBUM_STATEMENTS,
+  ...IMGBED_ALBUM_FILE_STATEMENTS,
 ]
 
 export const IMGBED_REQUIRED_TABLES = [
@@ -202,6 +249,9 @@ export const IMGBED_REQUIRED_TABLES = [
   'imgbed_blocked_ips',
   'imgbed_upload_sessions',
   'imgbed_upload_parts',
+  'imgbed_share_tokens',
+  'imgbed_albums',
+  'imgbed_album_files',
 ] as const
 
 const FILES_COLUMNS = [
@@ -231,6 +281,12 @@ export const IMGBED_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>
     'created_at', 'expires_at',
   ],
   imgbed_upload_parts: ['session_id', 'part_index', 'part_number', 'etag', 'file_id', 'message_id', 'size', 'created_at'],
+  imgbed_share_tokens: ['id', 'token_hash', 'file_id', 'password_hash', 'expires_at', 'revoked_at', 'created_at'],
+  imgbed_albums: [
+    'id', 'name', 'description', 'share_token_hash', 'share_password_hash',
+    'share_expires_at', 'share_revoked_at', 'created_at', 'updated_at',
+  ],
+  imgbed_album_files: ['album_id', 'file_id', 'created_at'],
 }
 
 export const IMGBED_REQUIRED_INDEXES = [
@@ -251,4 +307,8 @@ export const IMGBED_REQUIRED_INDEXES = [
   'idx_imgbed_tokens_creator',
   'idx_imgbed_sessions_expiry',
   'idx_imgbed_upload_parts_session',
+  'idx_imgbed_share_tokens_file',
+  'idx_imgbed_share_tokens_expiry',
+  'idx_imgbed_albums_updated',
+  'idx_imgbed_album_files_file',
 ] as const

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement, type PointerEvent as ReactPointerEvent } from 'react'
 import { downloadZip } from 'client-zip'
-import { ArrowLeft, Copy, Download, ExternalLink, Eye, FileText, Folder, FolderInput, ListFilter, MoreHorizontal, PanelLeft, Pencil, Pin, RefreshCw, Search, Star, Tag, Trash2, X } from 'lucide-react'
+import { ArrowLeft, Copy, Download, ExternalLink, Eye, FileText, Folder, FolderInput, Link2, ListFilter, MoreHorizontal, PanelLeft, Pencil, Pin, RefreshCw, Search, Star, Tag, Trash2, X } from 'lucide-react'
 import type { ImgbedFile, ImgbedListResult } from '@shared/imgbed/model'
 import { imgbedChannelDisplayName, imgbedChannelLabel } from '@shared/imgbed/model'
 import type { AssistantPageContext } from '@shared/assistant'
@@ -16,6 +16,7 @@ import { useUi } from '../../../store/ui'
 import { imgbedApi, imgbedCopyLinks, imgbedDelete, imgbedDeleteMany, imgbedFileLinks, imgbedList, imgbedMove, imgbedRename, imgbedSetAccess, imgbedSetFlags, imgbedSetTags, imgbedSidebar, imgbedTagMany, type ImgbedSidebarResponse } from '../api'
 import { cn } from '../../../lib/cn'
 import { ImgbedSidebar, type ImgbedFilters } from './ImgbedSidebar'
+import { ShareDialog, type ShareTarget } from './ShareDialog'
 
 const PAGE_SIZE = 30
 
@@ -97,6 +98,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
   const [sidebarHidden, setSidebarHidden] = useState(() => { try { return localStorage.getItem('inkstone.imgbed.sidebarHidden') === '1' } catch (error) { console.warn('[inkstone] Image bed sidebar preference is unreadable', error); return false } })
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [menuFile, setMenuFile] = useState<ImgbedFile | null>(null)
+  const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null)
   const filtersTriggerRef = useRef<HTMLElement>(null)
   const drawerRef = useRef<HTMLDivElement>(null)
   const menu = useContextMenu()
@@ -436,6 +438,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
     { id: 'download', label: t('imgbed.library.download'), icon: <Download size={13} />, onSelect: () => downloadFile(file) },
     { id: 'copy', label: t('imgbed.upload.copy'), icon: <Copy size={13} />, onSelect: () => void copyFileLink(file) },
     { id: 'copy-md', label: t('imgbed.library.copy_markdown'), icon: <FileText size={13} />, onSelect: () => void copyFileMarkdown(file) },
+    { id: 'share', label: t('imgbed.share.title'), icon: <Link2 size={13} />, onSelect: () => setShareTarget({ kind: 'file', id: file.id, name: file.fileName }) },
     { id: 'favorite', label: t((file.favorite ? 'imgbed.library.unfavorite' : 'imgbed.library.favorite')), icon: <Star size={13} />, checked: file.favorite, separatorBefore: true, onSelect: () => void toggleFlag(file, 'favorite') },
     { id: 'pinned', label: t((file.pinned ? 'imgbed.library.unpin' : 'imgbed.library.pinned')), icon: <Pin size={13} />, checked: file.pinned, onSelect: () => void toggleFlag(file, 'pinned') },
     { id: 'tags', label: t('imgbed.library.tags'), icon: <Tag size={13} />, separatorBefore: true, onSelect: () => void tagFile(file) },
@@ -623,12 +626,13 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
         </div>
       </Modal>
 
-      <FileDetail file={detail} onClose={() => setDetail(null)} onChanged={() => { setDetail(null); void refresh() }} onToggleFlag={(file, key) => void toggleFlag(file, key)} />
+      <FileDetail file={detail} onClose={() => setDetail(null)} onChanged={() => { setDetail(null); void refresh() }} onToggleFlag={(file, key) => void toggleFlag(file, key)} onShare={(file) => { setDetail(null); setShareTarget({ kind: 'file', id: file.id, name: file.fileName }) }} />
+      <ShareDialog target={shareTarget} open={Boolean(shareTarget)} onClose={() => setShareTarget(null)} />
     </div>
   )
 }
 
-function FileDetail({ file, onClose, onChanged, onToggleFlag }: { file: ImgbedFile | null; onClose: () => void; onChanged: () => void; onToggleFlag: (file: ImgbedFile, key: 'favorite' | 'pinned') => void }): ReactElement {
+function FileDetail({ file, onClose, onChanged, onToggleFlag, onShare }: { file: ImgbedFile | null; onClose: () => void; onChanged: () => void; onToggleFlag: (file: ImgbedFile, key: 'favorite' | 'pinned') => void; onShare: (file: ImgbedFile) => void }): ReactElement {
   const toast = useUi((state) => state.toast)
   const [busy, setBusy] = useState(false)
   const [aiEnabled, setAiEnabled] = useState(false)
@@ -709,6 +713,7 @@ function FileDetail({ file, onClose, onChanged, onToggleFlag }: { file: ImgbedFi
         <IconButton label={t((file.pinned ? 'imgbed.library.unpin' : 'imgbed.library.pinned'))} active={file.pinned} onClick={() => onToggleFlag(file, 'pinned')}><Pin size={14} /></IconButton>
         {aiEnabled && <Button size="sm" variant="secondary" loading={aiBusy} onClick={() => void (aiTags ? applyAi() : generateAi())}>{aiTags ? t('imgbed.ai.apply') : t('imgbed.ai.generate')}</Button>}
         <Button size="sm" variant="secondary" onClick={() => void tags()}>{t('imgbed.library.tags')}</Button>
+        <Button size="sm" variant="secondary" icon={<Link2 size={12} />} onClick={() => onShare(file)}>{t('imgbed.share.title')}</Button>
         <Button size="sm" variant="secondary" onClick={() => void rename()}>{t('imgbed.library.rename')}</Button>
         <Button size="sm" variant="danger" loading={busy} onClick={() => void remove()}>{t('imgbed.library.delete')}</Button>
       </div>

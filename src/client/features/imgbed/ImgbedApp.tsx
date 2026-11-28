@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react'
-import { Bot, HardDrive, Images, LayoutGrid, Settings, Shield, Trash2, Upload } from 'lucide-react'
+import { Bot, FolderPlus, HardDrive, Images, LayoutGrid, Settings, Shield, Trash2, Upload } from 'lucide-react'
 import type { AssistantPageContext } from '@shared/assistant'
 import type { MessageKey } from '@shared/locales/en-US'
 import { cn } from '../../lib/cn'
@@ -12,16 +12,18 @@ import { IS_DEMO_MODE } from '../../lib/runtime'
 import { AssistantDock } from '../chat/AssistantDock'
 import { UploadPage } from './upload/UploadPage'
 import { LibraryPage } from './library/LibraryPage'
+import { TrashPage } from './library/TrashPage'
+import { AlbumsPage } from './albums/AlbumsPage'
 import { SettingsPage } from './settings/SettingsPage'
 import { CustomersPage } from './customers/CustomersPage'
-import { TrashPage } from './library/TrashPage'
 
-type ImgbedPage = 'upload' | 'library' | 'trash' | 'settings' | 'customers'
+type ImgbedPage = 'upload' | 'library' | 'trash' | 'albums' | 'settings' | 'customers'
 
 function pageFor(pathname: string): ImgbedPage {
   const path = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname
   if (path === '/imgbed/dashboard') return 'library'
   if (path === '/imgbed/trash') return 'trash'
+  if (path === '/imgbed/albums') return 'albums'
   if (path === '/imgbed/settings') return 'settings'
   if (path === '/imgbed/customers') return 'customers'
   return 'upload'
@@ -30,6 +32,7 @@ function pageFor(pathname: string): ImgbedPage {
 const NAV: readonly { page: ImgbedPage; path: string; labelKey: MessageKey; icon: typeof Upload }[] = [
   { page: 'upload', path: '/imgbed', labelKey: 'imgbed.nav.upload', icon: Upload },
   { page: 'library', path: '/imgbed/dashboard', labelKey: 'imgbed.nav.library', icon: LayoutGrid },
+  { page: 'albums', path: '/imgbed/albums', labelKey: 'imgbed.nav.albums', icon: FolderPlus },
   { page: 'trash', path: '/imgbed/trash', labelKey: 'imgbed.nav.trash', icon: Trash2 },
   { page: 'settings', path: '/imgbed/settings', labelKey: 'imgbed.nav.settings', icon: Settings },
   { page: 'customers', path: '/imgbed/customers', labelKey: 'imgbed.nav.customers', icon: Shield },
@@ -38,6 +41,7 @@ const NAV: readonly { page: ImgbedPage; path: string; labelKey: MessageKey; icon
 const PAGE_LABEL_KEYS: Record<ImgbedPage, MessageKey> = {
   upload: 'imgbed.nav.upload',
   library: 'imgbed.nav.library',
+  albums: 'imgbed.nav.albums',
   trash: 'imgbed.nav.trash',
   settings: 'imgbed.nav.settings',
   customers: 'imgbed.nav.customers',
@@ -53,7 +57,7 @@ function ImgbedAppContent(): ReactElement {
   const page = pageFor(pathname)
   const user = useSession((state) => state.user)
   const owner = user?.role === 'owner'
-  const nav = useMemo(() => NAV.filter((item) => owner || (item.page !== 'trash' && item.page !== 'settings' && item.page !== 'customers')), [owner])
+  const nav = useMemo(() => NAV.filter((item) => owner || !['albums', 'trash', 'settings', 'customers'].includes(item.page)), [owner])
   const dockOpen = useUi((state) => state.assistantDockOpen)
   const setAssistantDock = useUi((state) => state.setAssistantDock)
   // The library is the only page that can say what its filters are; every other page describes itself.
@@ -125,8 +129,9 @@ function ImgbedAppContent(): ReactElement {
         <main className="min-h-0 min-w-0 flex-1 overflow-auto">
           {page === 'upload' && <UploadPage owner={owner} />}
           {page === 'library' && <LibraryPage onContextChange={setLibraryContext} />}
+          {page === 'albums' && (owner ? <AlbumsPage /> : <OwnerOnly />)}
           {page === 'trash' && (owner ? <TrashPage /> : <OwnerOnly />)}
-          {page === 'settings' && (owner ? <SettingsPage /> : <OwnerOnly />)}
+          {page === 'settings' && <SettingsPage />}
           {page === 'customers' && (owner ? <CustomersPage /> : <OwnerOnly />)}
         </main>
         {dockOpen && <AssistantDock surface="imgbed" pageContext={pageContext} />}

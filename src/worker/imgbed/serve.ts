@@ -12,6 +12,9 @@ import { getDiscordAttachmentUrl, getTelegramContent } from './storage'
 import { imgbedResponseHeaders, imgbedTransformHeaders, imgbedTransformPolicy, type ImgbedTransformPolicy } from './file-headers'
 import { IMGBED_ACCESS_SAMPLE_DENOMINATOR, servedBytes, shouldSampleAccess } from './access-stats'
 import { imgbedMetric } from './metrics'
+import { resolveFileShare } from './shares'
+import { isFileInAlbum, resolveAlbumShare } from './albums'
+import { isShareToken, readShareCookie, shareIsUnlocked } from './share-access'
 
 export const imgbedServeRoutes = new Hono<AppBindings>()
 
@@ -198,6 +201,33 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
   }
   const security = parseSecuritySettings(await getSettingsGroup(db, 'security'))
   const url = new URL(c.req.url)
+  const shareToken = url.searchParams.get('share')
+  const albumToken = url.searchParams.get('album')
+  if (shareToken && albumToken) return new Response('Choose one share token', { status: 400, headers: { 'Cache-Control': 'no-store' } })
+  if ((shareToken || albumToken) && url.searchParams.has('password')) {
+    return new Response('Passwords are not accepted in URLs', { status: 400, headers: { 'Cache-Control': 'no-store' } })
+  }
+  let sharedAccess = false
+  if (shareToken) {
+    if (!isShareToken(shareToken)) return new Response('Share not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+    const share = await resolveFileShare(db, shareToken)
+    if (!share || share.fileId !== id) return new Response('Share not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+    if (!await shareIsUnlocked(db, await readShareCookie(c, share.tokenHash), share)) {
+      return new Response('Password required', { status: 401, headers: { 'Cache-Control': 'private, no-store', 'Vary': 'Cookie' } })
+    }
+    sharedAccess = true
+  }
+  if (albumToken) {
+    if (!isShareToken(albumToken)) return new Response('Album share not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+    const share = await resolveAlbumShare(db, albumToken)
+    if (!share || !await isFileInAlbum(db, share.id, id)) {
+      return new Response('Album share not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+    }
+    if (!await shareIsUnlocked(db, await readShareCookie(c, share.tokenHash), share)) {
+      return new Response('Password required', { status: 401, headers: { 'Cache-Control': 'private, no-store', 'Vary': 'Cookie' } })
+    }
+    sharedAccess = true
+  }
   const fromAdmin = url.searchParams.get('from') === 'admin'
   if (fromAdmin) await loadSession(c, async () => {})
   const adminActor = fromAdmin ? await optionalAdminActor(c) : null
@@ -210,15 +240,22 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
     fetchDest: c.req.header('sec-fetch-dest') ?? null,
   })
   if (!decision.allowed) return denied(decision.reason ?? 'blocked')
-  if (file.source === 'external') return respond(Response.redirect(file.externalLink ?? '', 302))
+  if (file.source === 'external') {
+    if (!sharedAccess) return respond(Response.redirect(file.externalLink ?? '', 302))
+    return new Response(null, {
+      status: 302,
+      headers: { Location: file.externalLink ?? '', 'Cache-Control': 'private, no-store' },
+    })
+  }
   if (url.searchParams.get('thumbnail') === '1' && file.thumbnailKey && c.env.FILES) {
     const thumbnail = await c.env.FILES.get(file.thumbnailKey)
     if (thumbnail) {
       const headers = new Headers()
       thumbnail.writeHttpMetadata(headers)
       headers.set('Content-Type', 'image/webp')
-      headers.set('Cache-Control', adminActor ? 'private, max-age=60' : 'public, max-age=300')
+      headers.set('Cache-Control', sharedAccess ? 'private, no-store' : adminActor ? 'private, max-age=60' : 'public, max-age=300')
       headers.set('X-Content-Type-Options', 'nosniff')
+      if (sharedAccess) headers.set('Vary', 'Cookie')
       if (c.req.method === 'HEAD') {
         await thumbnail.body?.cancel()
         return respond(new Response(null, { status: 200, headers }))
@@ -233,7 +270,12 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
 
   const channel = await resolveChannel(c.env, db, file)
   if (!channel) return new Response('Channel is not configured', { status: 503 })
-  const headers = imgbedResponseHeaders(file, { admin: Boolean(adminActor), download: url.searchParams.get('download') === '1' })
+  const headers = imgbedResponseHeaders(file, {
+    admin: Boolean(adminActor),
+    download: url.searchParams.get('download') === '1',
+    cacheControl: sharedAccess ? 'private, no-store' : undefined,
+  })
+  if (sharedAccess) headers.set('Vary', 'Range, Cookie')
   if (file.isChunked) {
     const reconstructed = await chunkedResponse(file, channel, range, headers)
     if (!reconstructed) return new Response('Chunked file is incomplete', { status: 502 })

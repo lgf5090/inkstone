@@ -35,6 +35,32 @@ export interface ImgbedToken {
   lastUsedAt: number | null
 }
 
+export interface ImgbedShare {
+  id: string
+  fileId: string
+  hasPassword: boolean
+  expiresAt: number | null
+  revokedAt: number | null
+  createdAt: number
+}
+
+export interface ImgbedAlbum {
+  id: string
+  name: string
+  description: string
+  fileCount: number
+  hasPublicShare: boolean
+  shareHasPassword: boolean
+  shareExpiresAt: number | null
+  createdAt: number
+  updatedAt: number
+}
+
+export interface ImgbedAlbumDetail {
+  album: ImgbedAlbum
+  files: ImgbedFile[]
+}
+
 export interface ImgbedStatsResponse {
   totalFiles: number
   totalBytes: number
@@ -343,4 +369,58 @@ export async function imgbedList(params: Record<string, string | number | boolea
 export async function imgbedCopyLinks(ids: string[], format: string): Promise<string> {
   const result = await imgbedApi<{ links: string }>('/api/imgbed/manage/files/copy-links', { method: 'POST', body: { ids, format } })
   return result.links
+}
+
+export async function imgbedListShares(fileId: string): Promise<ImgbedShare[]> {
+  const result = await imgbedApi<{ shares: ImgbedShare[] }>(`/api/imgbed/manage/shares${imgbedQuery({ fileId })}`)
+  return result.shares
+}
+
+export async function imgbedCreateShare(fileId: string, password: string, expiresAt: number | null): Promise<{ share: ImgbedShare; token: string; url: string }> {
+  return imgbedApi('/api/imgbed/manage/shares', { method: 'POST', body: { fileId, password, expiresAt } })
+}
+
+export async function imgbedRevokeShare(id: string): Promise<void> {
+  await imgbedApi(`/api/imgbed/manage/shares/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export async function imgbedListAlbums(): Promise<ImgbedAlbum[]> {
+  const result = await imgbedApi<{ albums: ImgbedAlbum[] }>('/api/imgbed/manage/albums')
+  return result.albums
+}
+
+export async function imgbedCreateAlbum(name: string, description: string): Promise<ImgbedAlbum> {
+  const result = await imgbedApi<{ album: ImgbedAlbum }>('/api/imgbed/manage/albums', { method: 'POST', body: { name, description } })
+  return result.album
+}
+
+export async function imgbedGetAlbum(id: string): Promise<ImgbedAlbumDetail> {
+  return imgbedApi(`/api/imgbed/manage/albums/${encodeURIComponent(id)}`)
+}
+
+export async function imgbedUpdateAlbum(id: string, patch: { name?: string; description?: string }): Promise<ImgbedAlbum> {
+  const result = await imgbedApi<{ album: ImgbedAlbum }>(`/api/imgbed/manage/albums/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch })
+  return result.album
+}
+
+export async function imgbedDeleteAlbum(id: string): Promise<void> {
+  await imgbedApi(`/api/imgbed/manage/albums/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export async function imgbedAddAlbumFiles(id: string, fileIds: string[]): Promise<number> {
+  const result = await imgbedApi<{ added: number }>(`/api/imgbed/manage/albums/${encodeURIComponent(id)}/files`, { method: 'POST', body: { ids: fileIds } })
+  return result.added
+}
+
+export async function imgbedRemoveAlbumFiles(id: string, fileIds: string[]): Promise<number> {
+  const result = await imgbedApi<{ removed: number }>(`/api/imgbed/manage/albums/${encodeURIComponent(id)}/files`, { method: 'DELETE', body: { ids: fileIds } })
+  return result.removed
+}
+
+export async function imgbedCreateAlbumShare(id: string, password: string, expiresAt: number | null): Promise<{ token: string; url: string }> {
+  return imgbedApi(`/api/imgbed/manage/albums/${encodeURIComponent(id)}/share`, { method: 'POST', body: { password, expiresAt } })
+}
+
+export async function imgbedRevokeAlbumShare(id: string): Promise<void> {
+  await imgbedApi(`/api/imgbed/manage/albums/${encodeURIComponent(id)}/share`, { method: 'DELETE' })
 }

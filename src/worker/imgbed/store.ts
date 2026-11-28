@@ -295,6 +295,8 @@ export async function deleteFileRows(db: D1Database, ids: readonly string[]): Pr
     const chunk = ids.slice(offset, offset + 90)
     const placeholders = chunk.map((_, index) => `?${index + 1}`).join(',')
     statements.push(db.prepare(`DELETE FROM imgbed_file_tags WHERE file_id IN (${placeholders})`).bind(...chunk))
+    statements.push(db.prepare(`DELETE FROM imgbed_share_tokens WHERE file_id IN (${placeholders})`).bind(...chunk))
+    statements.push(db.prepare(`DELETE FROM imgbed_album_files WHERE file_id IN (${placeholders})`).bind(...chunk))
     statements.push(db.prepare(`DELETE FROM imgbed_files WHERE id IN (${placeholders})`).bind(...chunk))
   }
   await db.batch(statements)
@@ -932,6 +934,8 @@ export async function renameFileRow(
       'UPDATE imgbed_files SET id = ?2, object_key = ?3, directory = ?4, updated_at = ?5 WHERE id = ?1',
     ).bind(oldId, newId, objectKey, directory, updatedAt),
     db.prepare('UPDATE imgbed_file_tags SET file_id = ?2 WHERE file_id = ?1').bind(oldId, newId),
+    db.prepare('UPDATE imgbed_share_tokens SET file_id = ?2 WHERE file_id = ?1').bind(oldId, newId),
+    db.prepare('UPDATE imgbed_album_files SET file_id = ?2 WHERE file_id = ?1').bind(oldId, newId),
   ])
 }
 

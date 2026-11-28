@@ -77,6 +77,9 @@ import {
   IMGBED_REQUIRED_TABLES,
   IMGBED_FTS_STATEMENTS,
   IMGBED_SCHEMA_STATEMENTS,
+  IMGBED_SHARE_TOKEN_STATEMENTS,
+  IMGBED_ALBUM_STATEMENTS,
+  IMGBED_ALBUM_FILE_STATEMENTS,
 } from '../imgbed/schema'
 import {
   CLOUDFLARE_REQUIRED_COLUMNS,
@@ -5371,6 +5374,18 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     version: 489,
     skipIfColumnExists: { table: 'imgbed_files', column: 'bandwidth_bytes' },
     statements: [`ALTER TABLE imgbed_files ADD COLUMN bandwidth_bytes INTEGER NOT NULL DEFAULT 0`],
+  },
+  {
+    version: 490,
+    statements: IMGBED_SHARE_TOKEN_STATEMENTS,
+  },
+  {
+    version: 491,
+    statements: IMGBED_ALBUM_STATEMENTS,
+  },
+  {
+    version: 492,
+    statements: IMGBED_ALBUM_FILE_STATEMENTS,
   },
 ]
 
