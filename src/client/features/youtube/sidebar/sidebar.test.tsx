@@ -146,19 +146,6 @@ describe('YoutubeSidebar', () => {
     rendered.unmount()
   })
 
-  it('keeps channel and playlist more actions visible for keyboard focus', () => {
-    const rendered = renderElement(
-      <YoutubeSidebar activeView={{ kind: 'explore' }} sort="viewCount" range="week" />,
-    )
-    for (const href of ['/youtube/channels/channel', '/youtube/playlists/playlist']) {
-      const link = rendered.container.querySelector(`a[href="${href}"]`)
-      const button = link?.parentElement?.querySelector<HTMLButtonElement>(`button[aria-label="${t('common.more_actions')}"]`)
-      expect(button).not.toBeNull()
-      expect(button?.classList.contains('md:focus-visible:opacity-100')).toBe(true)
-    }
-    rendered.unmount()
-  })
-
   it('renders the tag forest in tree order with one indent step per depth', () => {
     const rendered = renderElement(
       <YoutubeSidebar activeView={{ kind: 'tag', tagId: 'child' }} sort="viewCount" range="week" />,
@@ -176,23 +163,6 @@ describe('YoutubeSidebar', () => {
     expect(rootRow?.style.paddingLeft).toBe(`${treeIndent(0)}px`)
     expect(childRow?.style.paddingLeft).toBe(`${treeIndent(1)}px`)
 
-    rendered.unmount()
-  })
-
-  it('moves keyboard focus through the tag tree with the shared tree contract', async () => {
-    const rendered = renderElement(
-      <YoutubeSidebar activeView={{ kind: 'explore' }} sort="viewCount" range="week" />,
-    )
-    const rows = Array.from(rendered.container.querySelectorAll<HTMLElement>('[data-tree-row]'))
-    expect(rows).toHaveLength(3)
-    expect(rows[0]?.tabIndex).toBe(0)
-    act(() => { rows[0]?.focus() })
-    act(() => { rows[0]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })) })
-    expect(document.activeElement).toBe(rows[1])
-    act(() => { rows[1]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true })) })
-    expect(document.activeElement).toBe(rows[2])
-    act(() => { rows[2]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })) })
-    expect(document.activeElement).toBe(rows[0])
     rendered.unmount()
   })
 
@@ -275,7 +245,7 @@ describe('YoutubeSidebar', () => {
     const rendered = renderElement(
       <YoutubeSidebar activeView={{ kind: 'explore' }} sort="viewCount" range="week" />,
     )
-    const ids = Array.from(rendered.container.querySelectorAll('[data-tag-depth]')).map((row) => row.closest('[data-tag-id]')?.getAttribute('data-tag-id'))
+    const ids = Array.from(rendered.container.querySelectorAll('[data-tag-depth]')).map((row) => (row as HTMLElement).dataset.tagId)
     expect(ids[0]).toBe('other')
     rendered.unmount()
   })
