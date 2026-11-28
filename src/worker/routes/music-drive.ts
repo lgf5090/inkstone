@@ -496,7 +496,9 @@ musicDriveRoutes.post('/transfer', async (c) => {
     throw error
   }
   if (bounded.bytes() === 0) {
-    if (cleanup) await cleanup().catch(() => undefined)
+    if (cleanup) await cleanup().catch((cleanupError: unknown) => {
+      console.warn('[inkstone] An empty transferred music file could not be removed:', cleanupError)
+    })
     throw new ApiError(502, 'music_source_unavailable', 'The music source returned an empty file')
   }
   const writtenBytes = Number.isFinite(declared) && declared > 0 ? declared : bounded.bytes()
@@ -656,7 +658,9 @@ musicDriveRoutes.put('/webdav/upload', async (c) => {
     throw error
   }
   if (bounded.bytes() === 0) {
-    await deleteMusicObject(ctx, target).catch(() => undefined)
+    await deleteMusicObject(ctx, target).catch((cleanupError: unknown) => {
+      console.warn('[inkstone] An empty WebDAV upload could not be removed:', cleanupError)
+    })
     throw ApiError.badRequest('That file is empty.')
   }
   const result: MusicDriveUploadResult = {
@@ -922,7 +926,9 @@ musicDriveRoutes.put('/alist/:id/upload', async (c) => {
     throw error
   }
   if (bounded.bytes() === 0) {
-    await removeAlistFile(ctx, target).catch(() => undefined)
+    await removeAlistFile(ctx, target).catch((cleanupError: unknown) => {
+      console.warn('[inkstone] An empty Alist upload could not be removed:', cleanupError)
+    })
     throw ApiError.badRequest('That file is empty.')
   }
   const result: MusicDriveUploadResult = {
