@@ -47701,8 +47701,8 @@ const allowed = new Map([
   ]],
   ["src/worker/youtube/settings.ts", [
     "/** The instance-level YouTube settings row and the key resolution that reads it. */",
-    "/**\n * The key the next upstream call should sign with: the stored key when the vault can open it,\n * otherwise the deployment's secret. A stored key that cannot be opened is reported and skipped,\n * never replaced by pretending the stored one is in force.\n */",
     "/** The stored region/quota, with the deployment's values as the fallback. */",
+    "/** Resolve the usable key and report the source actually used, including any stored-key failure. */",
   ]],
   ["src/worker/youtube/store.ts", [
     "/**\n * The saved YouTube library in D1.\n *\n * Every statement here is scoped by `user_id`; nothing reads a row by id alone. Rows keep the full\n * upstream snapshot in `data_json` and only the columns the list views sort or render beside it. The\n * helpers below translate between those rows and the shared model, and every failure the client can\n * cause is an `ApiError` so the route layer never has to invent an error shape.\n */",

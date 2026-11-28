@@ -8,6 +8,7 @@ import { requireOwner } from '../middleware/auth'
 import { youtubeApiBase, youtubeDailyLimit } from './config'
 import { youtubeImageBase } from './media'
 import {
+  inspectYouTubeApiKey,
   readStoredYouTubeSettings,
   saveStoredYouTubeSettings,
   type StoredYouTubeSettings,
@@ -22,32 +23,39 @@ interface SettingsBody {
   dailyQuota?: unknown
 }
 
-function viewFor(env: AppBindings['Bindings'], stored: StoredYouTubeSettings, role: string): YouTubeSettingsView {
-  const hasEnvKey = Boolean((env.YOUTUBE_API_KEY ?? '').trim())
-  const hasStoredKey = Boolean(stored.ciphertext)
+type MemberSettingsView = { canEdit: false; api: { configured: boolean } }
+type SettingsView = YouTubeSettingsView | OwnerSettingsView | MemberSettingsView
+
+async function viewFor(
+  env: AppBindings['Bindings'],
+  stored: StoredYouTubeSettings | null,
+  role: string,
+): Promise<SettingsView> {
+  const resolution = await inspectYouTubeApiKey(env, stored)
+  if (role !== 'owner') return { canEdit: false, api: { configured: Boolean(resolution.apiKey) } }
   const vaultAvailable = Boolean(env.CREDENTIAL_VAULT)
-  const configured = (hasStoredKey && vaultAvailable) || hasEnvKey
-  let region: string | null = stored.region || (env.YOUTUBE_REGION_CODE ?? '').trim() || null
+  let region: string | null = stored?.region || (env.YOUTUBE_REGION_CODE ?? '').trim() || null
   if (region && !/^[A-Z]{2}$/.test(region)) region = null
   return {
-    canEdit: role === 'owner',
+    canEdit: true,
     api: {
-      configured,
-      source: hasStoredKey && vaultAvailable ? 'stored' : hasEnvKey ? 'env' : 'none',
-      hasStoredKey,
-      hasEnvKey,
+      configured: Boolean(resolution.apiKey),
+      source: resolution.source,
+      hasStoredKey: Boolean(stored?.ciphertext),
+      hasEnvKey: Boolean((env.YOUTUBE_API_KEY ?? '').trim()),
       region,
-      dailyQuota: stored.dailyQuota ?? youtubeDailyLimit(env),
+      dailyQuota: stored?.dailyQuota ?? youtubeDailyLimit(env),
       vaultAvailable,
       apiBase: youtubeApiBase(env),
       imageBase: youtubeImageBase(env),
       r2Available: Boolean(env.FILES),
       searchAttemptsPerTenMinutes: 10,
+      error: resolution.error,
     },
   }
 }
 
-async function currentView(env: AppBindings['Bindings'], db: D1Database, role: string): Promise<YouTubeSettingsView> {
+async function currentView(env: AppBindings['Bindings'], db: D1Database, role: string): Promise<SettingsView> {
   return viewFor(env, await readStoredYouTubeSettings(db), role)
 }
 
@@ -58,9 +66,9 @@ youtubeSettingsRoutes.get('/', async (c) => {
 youtubeSettingsRoutes.put('/', requireOwner, async (c) => {
   const body = await readJson<SettingsBody>(c, JSON_BODY_LIMITS.youtube)
   const stored = await readStoredYouTubeSettings(c.env.DB)
-  let ciphertext = stored.ciphertext
-  let region = stored.region
-  let dailyQuota = stored.dailyQuota
+  let ciphertext = stored?.ciphertext ?? ''
+  let region = stored?.region ?? ''
+  let dailyQuota = stored?.dailyQuota ?? null
 
   if (Object.prototype.hasOwnProperty.call(body, 'apiKey')) {
     if (body.apiKey === null || body.apiKey === '') {
