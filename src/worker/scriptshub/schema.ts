@@ -51,6 +51,7 @@ export const SCRIPTSHUB_SCHEMA_STATEMENTS: readonly string[] = [
     copy_count INTEGER NOT NULL DEFAULT 0,
     download_count INTEGER NOT NULL DEFAULT 0,
     rev INTEGER NOT NULL DEFAULT 0,
+    row_version INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     last_used_at INTEGER,
@@ -66,6 +67,13 @@ export const SCRIPTSHUB_SCHEMA_STATEMENTS: readonly string[] = [
      ON scriptshub_snippets(user_id, is_pinned, updated_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_scriptshub_snippets_user_title
      ON scriptshub_snippets(user_id, title)`,
+
+  `CREATE TRIGGER IF NOT EXISTS trg_scriptshub_snippets_save_guard
+     BEFORE UPDATE OF row_version ON scriptshub_snippets
+     WHEN NEW.row_version < 0
+     BEGIN
+       SELECT RAISE(ABORT, 'stale_revision');
+     END`,
 
   `CREATE TABLE IF NOT EXISTS scriptshub_files (
     user_id TEXT NOT NULL,
@@ -234,7 +242,7 @@ export const SCRIPTSHUB_REQUIRED_COLUMNS: Readonly<Record<string, readonly strin
   scriptshub_tags: ['user_id', 'id', 'name', 'parent_id', 'color', 'created_at', 'updated_at'],
   scriptshub_snippets: [
     'user_id', 'id', 'title', 'description', 'folder_id', 'language', 'source_url', 'notes',
-    'is_favorite', 'is_pinned', 'is_deprecated', 'copy_count', 'download_count', 'rev',
+    'is_favorite', 'is_pinned', 'is_deprecated', 'copy_count', 'download_count', 'rev', 'row_version',
     'created_at', 'updated_at', 'last_used_at',
   ],
   scriptshub_files: ['user_id', 'id', 'snippet_id', 'name', 'language', 'content', 'position', 'created_at', 'updated_at'],

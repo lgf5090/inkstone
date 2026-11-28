@@ -67,6 +67,7 @@ export interface ScriptSnippetSummary {
 
 export interface ScriptSnippetDetail extends ScriptSnippetSummary {
   rev: number
+  rowVersion: number
   sourceUrl: string
   notes: string
   files: ScriptFile[]
@@ -194,6 +195,7 @@ export interface ScriptSnippetSaveInput {
   tags: string[]
   files: ScriptFileInput[]
   expectedRev?: number
+  expectedRowVersion?: number
 }
 
 export type ScriptBatchAction = 'tag' | 'move' | 'delete'
@@ -332,6 +334,7 @@ export interface ScriptStatsSnippets {
 
 export interface ScriptStatsResponse {
   range: ScriptStatsRange
+  timeZone: string
   since: number
   generatedAt: number
   overview: ScriptStatsOverview

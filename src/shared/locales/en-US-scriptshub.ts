@@ -323,7 +323,7 @@ export const EN_US_SCRIPTSHUB = {
   "scriptshub.stats.revisions": "{count} revisions",
   "scriptshub.stats.trend": "Daily downloads and visitors",
   "scriptshub.stats.trend_label": "{downloads} downloads by {visitors} unique visitors across the window",
-  "scriptshub.stats.utc_days": "Days are UTC",
+  "scriptshub.stats.local_days": "Days use {timeZone}",
   "scriptshub.stats.languages": "Language mix",
   "scriptshub.stats.top_scripts": "Most downloaded",
   "scriptshub.stats.referrers": "Referrers",

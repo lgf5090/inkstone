@@ -240,7 +240,9 @@ scriptshubRoutes.delete('/publications/:id', async (c) => {
 
 scriptshubRoutes.get('/stats', async (c) => {
   const query = parse(statsQuerySchema, c.req.query())
-  return c.json(await store(c).stats(query.range ?? '30d'))
+  return c.json(query.timeZone
+    ? await store(c).stats(query.range ?? '30d', query.timeZone)
+    : await store(c).stats(query.range ?? '30d'))
 })
 
 scriptshubRoutes.get('/snippets/:id/assets', async (c) => c.json({ assets: await store(c).listAssets(routeId(c)) }))

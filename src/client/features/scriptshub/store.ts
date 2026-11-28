@@ -203,7 +203,7 @@ export const useScriptsHub = create<ScriptsHubState>()((set, get) => ({
   async select(id) {
     const request = ++detailRequestSequence
     if (!id) {
-      set({ selectedId: null, detail: null, detailError: null })
+      set({ selectedId: null, detail: null, detailLoading: false, detailError: null })
       return
     }
     const changed = get().selectedId !== id

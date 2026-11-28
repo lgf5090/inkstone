@@ -14,7 +14,7 @@ beforeEach(() => {
   store = new ScriptsHubStore(makeD1(sqlite), 'user-a')
 })
 
-function saveInput(detail: Awaited<ReturnType<ScriptsHubStore['getSnippet']>>, content: string, expectedRev?: number) {
+function saveInput(detail: Awaited<ReturnType<ScriptsHubStore['getSnippet']>>, content: string, _expectedRev?: number) {
   return {
     title: detail.title,
     description: detail.description,
@@ -24,7 +24,8 @@ function saveInput(detail: Awaited<ReturnType<ScriptsHubStore['getSnippet']>>, c
     notes: detail.notes,
     tags: detail.tags.map((tag) => tag.id),
     files: [{ id: detail.files[0]!.id, name: detail.files[0]!.name, language: detail.files[0]!.language, content }],
-    ...(expectedRev !== undefined ? { expectedRev } : {}),
+    expectedRev: detail.rev,
+    expectedRowVersion: detail.rowVersion,
   }
 }
 
@@ -37,6 +38,21 @@ describe('optimistic snippet saves', () => {
     const current = await store.getSnippet(created.id)
     expect(current.rev).toBe(first.rev)
     expect(current.files[0]!.content).toBe('first\n')
+  })
+
+  it('maps a same-version metadata collision to a conflict and keeps one complete save', async () => {
+    const created = await store.createSnippet({ title: 'Metadata collision', language: 'shell' })
+    const results = await Promise.allSettled([
+      store.saveSnippet(created.id, { ...saveInput(created, ''), notes: 'left' }),
+      store.saveSnippet(created.id, { ...saveInput(created, ''), notes: 'right' }),
+    ])
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
+    const rejected = results.find((result) => result.status === 'rejected')
+    expect(rejected).toMatchObject({ status: 'rejected', reason: { status: 409 } })
+    const current = await store.getSnippet(created.id)
+    expect(['left', 'right']).toContain(current.notes)
+    expect(current.rowVersion).toBe(1)
+    expect(current.rev).toBe(created.rev)
   })
 
   it('maps a same-version revision collision to a conflict and keeps one complete save', async () => {

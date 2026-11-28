@@ -205,6 +205,12 @@ describe('ScriptsHub authenticated request validation', () => {
     expect(mocks.methods.stats).not.toHaveBeenCalled()
   })
 
+  it('rejects an invalid stats timezone', async () => {
+    const response = await app.request('/api/scriptshub/stats?timeZone=Not%2FAZone', {}, env())
+    expect(response.status).toBe(400)
+    expect(mocks.methods.stats).not.toHaveBeenCalled()
+  })
+
   it.each(['xml', ''])('rejects invalid export format %s', async (format) => {
     const response = await app.request(`/api/scriptshub/export?format=${format}`, {}, env())
     expect(response.status).toBe(400)
@@ -298,6 +304,9 @@ describe('ScriptsHub valid request compatibility', () => {
     const response = await app.request('/api/scriptshub/stats?range=7d', {}, env())
     expect(response.status).toBe(200)
     expect(mocks.methods.stats).toHaveBeenLastCalledWith('7d')
+    const zoned = await app.request('/api/scriptshub/stats?range=7d&timeZone=Asia%2FShanghai', {}, env())
+    expect(zoned.status).toBe(200)
+    expect(mocks.methods.stats).toHaveBeenLastCalledWith('7d', 'Asia/Shanghai')
   })
 
   it('keeps masscode export shape', async () => {

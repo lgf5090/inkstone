@@ -143,8 +143,8 @@ export const scriptshubApi = {
   deletePublication: (id: string) =>
     request<{ ok: true }>(`/api/scriptshub/publications/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
-  stats: (range: ScriptStatsRange) =>
-    request<ScriptStatsResponse>(`/api/scriptshub/stats${queryString({ range })}`),
+  stats: (range: ScriptStatsRange, timeZone?: string) =>
+    request<ScriptStatsResponse>(`/api/scriptshub/stats${queryString({ range, timeZone })}`),
 
   importEntries: (input: ScriptImportInput) =>
     request<ScriptImportResult>('/api/scriptshub/import', { method: 'POST', body: input }),

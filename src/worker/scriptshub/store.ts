@@ -43,7 +43,7 @@ import type {
 import { ApiError } from '../lib/errors'
 import { newId, newSlug, isValidId } from '../lib/id'
 import { sha256Hex, timingSafeEqual } from '../lib/encoding'
-import { parseScriptStatsRange, scriptStatsSince } from '@shared/scriptshub/stats'
+import { normalizeScriptStatsTimeZone, parseScriptStatsRange, scriptStatsLocalDay, scriptStatsSince, scriptStatsSinceSeconds } from '@shared/scriptshub/stats'
 
 const TITLE_MAX = 160
 const DESCRIPTION_MAX = 400
@@ -89,6 +89,7 @@ interface SnippetRow {
   updated_at: number
   last_used_at: number | null
   rev: number
+  row_version: number
   file_count?: number
   char_count?: number
   preview?: string
@@ -679,7 +680,7 @@ export class ScriptsHubStore {
     const row = await this.db.prepare(
       `SELECT s.id, s.title, s.description, s.folder_id, s.language, s.source_url, s.notes,
               s.is_favorite, s.is_pinned, s.is_deprecated, s.copy_count, s.download_count,
-              s.created_at, s.updated_at, s.last_used_at, s.rev,
+              s.created_at, s.updated_at, s.last_used_at, s.rev, s.row_version,
               (SELECT COUNT(*) FROM scriptshub_files f WHERE f.user_id = s.user_id AND f.snippet_id = s.id) AS file_count,
               (SELECT COALESCE(SUM(length(f.content)), 0) FROM scriptshub_files f
                 WHERE f.user_id = s.user_id AND f.snippet_id = s.id) AS char_count,
@@ -711,6 +712,7 @@ export class ScriptsHubStore {
     return {
       ...summary,
       rev: row.rev,
+      rowVersion: row.row_version,
       sourceUrl: row.source_url,
       notes: row.notes,
       files: files.map((file) => ({
@@ -814,15 +816,12 @@ export class ScriptsHubStore {
       binds.push(patch.isDeprecated ? 1 : 0)
     }
     if (!sets.length && patch.tags === undefined) throw ApiError.badRequest('Nothing to change')
-    const statements = []
-    if (sets.length) {
-      sets.push('updated_at = ?')
-      binds.push(Date.now())
-      statements.push(
-        this.db.prepare(`UPDATE scriptshub_snippets SET ${sets.join(', ')} WHERE user_id = ? AND id = ?`)
-          .bind(...binds, this.user, id),
-      )
-    }
+    sets.push('updated_at = ?', 'row_version = row_version + 1')
+    binds.push(Date.now())
+    const statements = [
+      this.db.prepare(`UPDATE scriptshub_snippets SET ${sets.join(', ')} WHERE user_id = ? AND id = ?`)
+        .bind(...binds, this.user, id),
+    ]
     if (patch.tags !== undefined) {
       const tagIds = await this.validTagIds(patch.tags)
       statements.push(this.db.prepare('DELETE FROM scriptshub_snippet_tags WHERE user_id = ? AND snippet_id = ?').bind(this.user, id))
@@ -851,6 +850,14 @@ export class ScriptsHubStore {
         throw ApiError.badRequest('The expected revision must be a positive integer')
       }
       if (input.expectedRev !== existing.rev) {
+        throw ApiError.conflict('This snippet changed in another session. Reload it before saving')
+      }
+    }
+    if (input.expectedRowVersion !== undefined) {
+      if (!Number.isSafeInteger(input.expectedRowVersion) || input.expectedRowVersion < 0) {
+        throw ApiError.badRequest('The expected row version must be a non-negative integer')
+      }
+      if (input.expectedRowVersion !== existing.row_version) {
         throw ApiError.conflict('This snippet changed in another session. Reload it before saving')
       }
     }
@@ -911,7 +918,8 @@ export class ScriptsHubStore {
       this.db.prepare(
         `UPDATE scriptshub_snippets
             SET title = ?, description = ?, folder_id = ?, language = ?, source_url = ?, notes = ?,
-                rev = ?, updated_at = ?
+                rev = ?, updated_at = ?,
+                row_version = CASE WHEN row_version = ? THEN row_version + 1 ELSE -1 END
           WHERE user_id = ? AND id = ?`,
       ).bind(
         title,
@@ -922,6 +930,7 @@ export class ScriptsHubStore {
         notes,
         nextVersion,
         now,
+        existing.row_version,
         this.user,
         id,
       ),
@@ -976,7 +985,7 @@ export class ScriptsHubStore {
     try {
       await this.db.batch(statements)
     } catch (error) {
-      if (input.expectedRev !== undefined && error instanceof Error && error.message.includes('scriptshub_revisions')) {
+      if (error instanceof Error && (error.message.includes('scriptshub_revisions') || error.message.includes('stale_revision'))) {
         throw ApiError.conflict('This snippet changed in another session. Reload it before saving')
       }
       throw error
@@ -1028,14 +1037,14 @@ export class ScriptsHubStore {
               .bind(this.user, id, tagId),
           )
         }
-        statements.push(this.db.prepare('UPDATE scriptshub_snippets SET updated_at = ? WHERE user_id = ? AND id = ?')
+        statements.push(this.db.prepare('UPDATE scriptshub_snippets SET updated_at = ?, row_version = row_version + 1 WHERE user_id = ? AND id = ?')
           .bind(Date.now(), this.user, id))
       }
       await this.db.batch(statements)
     } else if (input.action === 'move') {
       if (input.folderId) await this.assertFolder(input.folderId)
       await this.db.prepare(
-        `UPDATE scriptshub_snippets SET folder_id = ?, updated_at = ?
+        `UPDATE scriptshub_snippets SET folder_id = ?, updated_at = ?, row_version = row_version + 1
           WHERE user_id = ? AND id IN (${[...found].map(() => '?').join(', ')})`,
       ).bind(input.folderId ?? null, Date.now(), this.user, ...found).run()
     } else {
@@ -1058,9 +1067,9 @@ export class ScriptsHubStore {
     return { affected: found.size, skipped: ids.length - found.size }
   }
 
-  private async snippetState(id: string): Promise<{ rev: number } | null> {
-    return this.db.prepare('SELECT rev FROM scriptshub_snippets WHERE user_id = ? AND id = ?')
-      .bind(this.user, id).first<{ rev: number }>()
+  private async snippetState(id: string): Promise<{ rev: number; row_version: number } | null> {
+    return this.db.prepare('SELECT rev, row_version FROM scriptshub_snippets WHERE user_id = ? AND id = ?')
+      .bind(this.user, id).first<{ rev: number; row_version: number }>()
   }
 
   /** The newest snapshot, used to decide whether a save would add anything to the history. */
@@ -1350,17 +1359,18 @@ export class ScriptsHubStore {
     ])
   }
 
-  async stats(range: ScriptStatsRange): Promise<ScriptStatsResponse> {
+  async stats(range: ScriptStatsRange, timeZone = 'UTC'): Promise<ScriptStatsResponse> {
     const normalized = parseScriptStatsRange(range)
+    const zone = normalizeScriptStatsTimeZone(timeZone)
     const now = Date.now()
     const since = scriptStatsSince(normalized, now)
-    const sinceSeconds = Math.floor(since / 1000)
+    const sinceSeconds = scriptStatsSinceSeconds(normalized, now)
     const [overview, distribution, snippets] = await Promise.all([
       this.statsOverview(now),
-      this.statsDistribution(sinceSeconds, now),
-      this.statsSnippets(sinceSeconds),
+      this.statsDistribution(sinceSeconds, now, zone),
+      this.statsSnippets(since),
     ])
-    return { range: normalized, since, generatedAt: now, overview, distribution, snippets }
+    return { range: normalized, timeZone: zone, since, generatedAt: now, overview, distribution, snippets }
   }
 
   private async statsOverview(now: number): Promise<ScriptStatsResponse['overview']> {
@@ -1412,7 +1422,7 @@ export class ScriptsHubStore {
     }
   }
 
-  private async statsDistribution(since: number, now: number): Promise<ScriptStatsResponse['distribution']> {
+  private async statsDistribution(since: number, now: number, timeZone: string): Promise<ScriptStatsResponse['distribution']> {
     const [totals, daily, top, referrers, browsers, devices, failures] = await Promise.all([
       this.db.prepare(
         `SELECT
@@ -1422,14 +1432,10 @@ export class ScriptsHubStore {
         WHERE user_id = ? AND at >= ? AND at <= ?`,
       ).bind(this.user, since, Math.floor(now / 1000)).first<{ downloads: number; visitors: number }>(),
       this.db.prepare(
-        `SELECT date(at, 'unixepoch') AS day,
-                SUM(CASE WHEN kind = 'download' THEN 1 ELSE 0 END) AS downloads,
-                COUNT(DISTINCT CASE WHEN kind = 'download' THEN visitor_fp END) AS visitors,
-                SUM(CASE WHEN kind <> 'download' AND status IN (403, 404) THEN 1 ELSE 0 END) AS failures
-           FROM scriptshub_events
+        `SELECT at, kind, status, visitor_fp FROM scriptshub_events
           WHERE user_id = ? AND at >= ? AND at <= ?
-          GROUP BY day ORDER BY day`,
-      ).bind(this.user, since, Math.floor(now / 1000)).all<{ day: string; downloads: number; visitors: number; failures: number }>(),
+          ORDER BY at`,
+      ).bind(this.user, since, Math.floor(now / 1000)).all<{ at: number; kind: string; status: number; visitor_fp: string | null }>(),
       this.db.prepare(
         `SELECT p.snippet_id AS id, s.title AS title, p.path AS path,
                 p.file_id AS file_id, f.name AS file_name,
@@ -1464,15 +1470,29 @@ export class ScriptsHubStore {
           GROUP BY path ORDER BY value DESC LIMIT 10`,
       ).bind(this.user, since, Math.floor(now / 1000)).all<{ label: string; value: number }>(),
     ])
+    const dailyByDay = new Map<string, { day: string; downloads: number; visitors: Set<string>; failures: number }>()
+    for (const row of daily.results) {
+      const day = scriptStatsLocalDay(Number(row.at), timeZone)
+      const bucket = dailyByDay.get(day) ?? { day, downloads: 0, visitors: new Set<string>(), failures: 0 }
+      if (row.kind === 'download') {
+        bucket.downloads += 1
+        if (row.visitor_fp) bucket.visitors.add(row.visitor_fp)
+      } else if (row.status === 403 || row.status === 404) {
+        bucket.failures += 1
+      }
+      dailyByDay.set(day, bucket)
+    }
     return {
       downloads: Number(totals?.downloads ?? 0),
       uniqueVisitors: Number(totals?.visitors ?? 0),
-      daily: daily.results.map((row) => ({
-        day: row.day,
-        downloads: Number(row.downloads),
-        visitors: Number(row.visitors),
-        failures: Number(row.failures),
-      })),
+      daily: [...dailyByDay.values()]
+        .sort((left, right) => left.day.localeCompare(right.day))
+        .map((bucket) => ({
+          day: bucket.day,
+          downloads: bucket.downloads,
+          visitors: bucket.visitors.size,
+          failures: bucket.failures,
+        })),
       topScripts: top.results.map((row) => ({
         id: row.id,
         title: row.title,

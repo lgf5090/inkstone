@@ -323,7 +323,7 @@ export const ZH_CN_SCRIPTSHUB = {
   "scriptshub.stats.revisions": "{count} 个修订",
   "scriptshub.stats.trend": "每日下载与访客",
   "scriptshub.stats.trend_label": "所选范围内共 {downloads} 次下载，来自 {visitors} 位独立访客",
-  "scriptshub.stats.utc_days": "按 UTC 日期统计",
+  "scriptshub.stats.local_days": "按 {timeZone} 日期统计",
   "scriptshub.stats.languages": "语言分布",
   "scriptshub.stats.top_scripts": "下载最多",
   "scriptshub.stats.referrers": "来源",

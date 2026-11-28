@@ -34483,13 +34483,11 @@ const allowed = new Map([
     "/** The headers every script response carries, before its body-specific ones. */",
   ]],
   ["src/shared/scriptshub/stats.ts", [
-    "/**\n * The range arithmetic the statistics screen and its routes share.\n *\n * A range is one of three named windows, never an arbitrary pair of dates: the SQL and the chart\n * labels have to agree on how many buckets a window holds, and an unbounded input would turn a\n * dashboard request into a full-table scan. The caller's own timezone is not applied here — the\n * buckets are UTC days, which is what D1 stores and what a public distribution's visitors span.\n */",
     "/** The number of days a range covers, and the only numbers the route accepts. */",
     "/** The first instant in the window, in milliseconds. */",
     "/** The first instant in the window, in seconds, for the event table's `at` column. */",
-    "/** How many points a daily trend may hold; the chart never draws more than this. */",
-    "/** The day a trend row is labelled with, from the SQL `date(...)` answer. */",
-    "/** The share of published snippets, floored to a whole percent and guarded against a zero denominator. */",
+    "/**\n * The range arithmetic the statistics screen and its routes share.\n *\n * A range is one of three named windows, never an arbitrary pair of dates: the SQL and the chart\n * labels have to agree on how many buckets a window holds, and an unbounded input would turn a\n * dashboard request into a full-table scan. Event timestamps stay in UTC; the requested IANA time\n * zone is applied only when daily buckets are built, so the chart follows the reader's calendar.\n */",
+    "/** The share of published snippets, rounded to a whole percent and guarded against a zero denominator. */",
   ]],
   ["src/shared/scriptshub/types.ts", [
     "/**\n * What the ScriptsHub screens and routes exchange.\n *\n * Timestamps are milliseconds, the same unit every other D1-backed store in this app writes, so a\n * client never has to guess whether a number is seconds. A publication's token never appears here:\n * the plaintext is returned once by the rotation route and only its hash stays in the database.\n */",

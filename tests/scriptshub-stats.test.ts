@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   SCRIPT_STATS_DAYS,
+  normalizeScriptStatsTimeZone,
   parseScriptStatsRange,
   publishedShare,
-  scriptStatsDailyLimit,
-  scriptStatsDayLabel,
+  scriptStatsDayKeys,
+  scriptStatsLocalDay,
   scriptStatsSince,
   scriptStatsSinceSeconds,
 } from '../src/shared/scriptshub/stats'
@@ -17,7 +18,6 @@ describe('statistics windows', () => {
       const days = SCRIPT_STATS_DAYS[range]
       expect(scriptStatsSince(range, now)).toBe(now - days * 24 * 60 * 60 * 1000)
       expect(scriptStatsSinceSeconds(range, now)).toBe(Math.floor((now - days * 24 * 60 * 60 * 1000) / 1000))
-      expect(scriptStatsDailyLimit(range)).toBe(days)
     }
   })
 
@@ -28,9 +28,18 @@ describe('statistics windows', () => {
     expect(parseScriptStatsRange(undefined)).toBe('30d')
   })
 
-  it('turns a SQL day column into a label and a zero denominator into zero percent', () => {
-    expect(scriptStatsDayLabel('2026-11-04')).toBe('2026-11-04')
-    expect(scriptStatsDayLabel(null)).toBe('1970-01-01')
+  it('builds calendar day keys in the requested timezone', () => {
+    const now = Date.parse('2026-11-28T16:30:00Z')
+    expect(scriptStatsDayKeys('7d', now, 'Asia/Shanghai')).toEqual([
+      '2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26',
+      '2026-11-27', '2026-11-28', '2026-11-29',
+    ])
+    expect(scriptStatsLocalDay(Date.parse('2026-11-28T16:30:00Z') / 1000, 'Asia/Shanghai')).toBe('2026-11-29')
+    expect(scriptStatsLocalDay(Date.parse('2026-11-28T16:30:00Z') / 1000, 'UTC')).toBe('2026-11-28')
+    expect(normalizeScriptStatsTimeZone('Not/AZone')).toBe('UTC')
+  })
+
+  it('turns a zero denominator into zero percent', () => {
     expect(publishedShare(0, 0)).toBe(0)
     expect(publishedShare(3, 12)).toBe(25)
   })

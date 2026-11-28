@@ -259,6 +259,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
   }, [detail.id])
 
   const modify = (change: (current: Draft) => Draft) => {
+    if (saving) return
     setDraft((current) => change(current))
     setDirty(true)
   }
@@ -291,6 +292,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
           content: file.content,
         })),
         expectedRev: detail.rev,
+        expectedRowVersion: detail.rowVersion,
       })
       const next = draftFromDetail(saved)
       setDraft(next)
@@ -314,8 +316,6 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
     if (!dirty) return true
     const agreed = await confirmScriptsHubDraftDiscard()
     if (!agreed) return false
-    clearStoredDraft(detail.id)
-    setDirty(false)
     return true
   }
 

@@ -10,7 +10,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import type { ChartConfiguration } from 'chart.js'
 import type { ScriptStatsRange, ScriptStatsResponse } from '@shared/scriptshub/types'
-import { SCRIPT_STATS_DAYS } from '@shared/scriptshub/stats'
+import { scriptStatsDayKeys } from '@shared/scriptshub/stats'
 import { languageFor } from '@shared/scriptshub/languages'
 import { t } from '../../lib/i18n'
 import { formatNumber } from '../../lib/time'
@@ -19,15 +19,6 @@ import { Badge, Button, Spinner } from '../../components/primitives'
 import { SelectMenu } from '../../components/select-menu'
 import { ChartCanvas } from '../../components/chart-canvas'
 import { scriptshubApi } from './api'
-
-function dayKeys(range: ScriptStatsRange, now: number): string[] {
-  const days = SCRIPT_STATS_DAYS[range]
-  const out: string[] = []
-  for (let offset = days - 1; offset >= 0; offset--) {
-    out.push(new Date(now - offset * 24 * 60 * 60 * 1000).toISOString().slice(0, 10))
-  }
-  return out
-}
 
 function Card({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
   return (
@@ -72,12 +63,13 @@ export function StatsPage({ onBack }: { onBack: () => void }) {
   const [data, setData] = useState<ScriptStatsResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 
   useEffect(() => {
     let alive = true
     setLoading(true)
     setError(null)
-    void scriptshubApi.stats(range).then((response) => {
+    void scriptshubApi.stats(range, timeZone).then((response) => {
       if (alive) setData(response)
     }).catch((loadError: unknown) => {
       if (alive) setError(loadError instanceof Error ? loadError.message : String(loadError))
@@ -87,10 +79,10 @@ export function StatsPage({ onBack }: { onBack: () => void }) {
     return () => {
       alive = false
     }
-  }, [range])
+  }, [range, timeZone])
 
   const daily = data?.distribution.daily ?? []
-  const keys = useMemo(() => dayKeys(range, data?.generatedAt ?? Date.now()), [range, data?.generatedAt])
+  const keys = useMemo(() => scriptStatsDayKeys(range, data?.generatedAt ?? Date.now(), data?.timeZone ?? timeZone), [range, data?.generatedAt, data?.timeZone, timeZone])
   const trend = useMemo(() => {
     const byDay = new Map(daily.map((point) => [point.day, point]))
     return keys.map((day) => ({
@@ -206,7 +198,7 @@ export function StatsPage({ onBack }: { onBack: () => void }) {
         <section className="mt-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-3">
           <div className="flex items-center justify-between">
             <h2 className="text-[length:var(--text-12)] font-semibold text-[var(--text-secondary)]">{t('scriptshub.stats.trend')}</h2>
-            <span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('scriptshub.stats.utc_days')}</span>
+            <span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('scriptshub.stats.local_days', { timeZone: data.timeZone })}</span>
           </div>
           <ChartCanvas
             height="h-[220px] mt-2"

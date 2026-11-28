@@ -5281,6 +5281,24 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
       `ALTER TABLE scriptshub_publications ADD COLUMN allow_versions INTEGER NOT NULL DEFAULT 0`,
     ],
   },
+  {
+    version: 481,
+    skipIfColumnExists: { table: 'scriptshub_snippets', column: 'row_version' },
+    statements: [
+      `ALTER TABLE scriptshub_snippets ADD COLUMN row_version INTEGER NOT NULL DEFAULT 0`,
+    ],
+  },
+  {
+    version: 482,
+    statements: [
+      `CREATE TRIGGER IF NOT EXISTS trg_scriptshub_snippets_save_guard
+         BEFORE UPDATE OF row_version ON scriptshub_snippets
+         WHEN NEW.row_version < 0
+         BEGIN
+           SELECT RAISE(ABORT, 'stale_revision');
+         END`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

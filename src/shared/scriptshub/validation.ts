@@ -119,6 +119,14 @@ export const publicationPatchSchema = z.object({
 
 export const statsQuerySchema = z.object({
   range: z.enum(['7d', '30d', '365d']).optional(),
+  timeZone: z.string().min(1).max(64).refine((value) => {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: value })
+      return true
+    } catch {
+      return false
+    }
+  }, 'Invalid time zone').optional(),
 }).strict()
 
 export const exportQuerySchema = z.object({

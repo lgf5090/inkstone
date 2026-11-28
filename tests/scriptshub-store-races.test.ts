@@ -24,6 +24,7 @@ function detail(id: string) {
   return {
     id,
     rev: 1,
+    rowVersion: 0,
     title: id,
     description: '',
     folderId: null,
@@ -81,6 +82,14 @@ describe('ScriptsHub request ordering', () => {
 
     expect(useScriptsHub.getState().snippets.map((item) => item.id)).toEqual(['new'])
     expect(useScriptsHub.getState().query.search).toBe('new')
+  })
+
+  it('clears the loading state when a pending detail selection is cancelled', async () => {
+    useScriptsHub.setState({ selectedId: 'a', detail: detail('a'), detailLoading: true })
+    await useScriptsHub.getState().select(null)
+    expect(useScriptsHub.getState().selectedId).toBeNull()
+    expect(useScriptsHub.getState().detail).toBeNull()
+    expect(useScriptsHub.getState().detailLoading).toBe(false)
   })
 
   it('does not let a late save replace the detail of a newly selected snippet', async () => {

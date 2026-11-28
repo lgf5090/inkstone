@@ -65,12 +65,9 @@ async function visitorFingerprint(
   ip: string,
   userAgent: string,
   secret: string | undefined,
-  now: number,
 ): Promise<string | null> {
-  if (!ip && !userAgent) return null
-  const day = new Date(now).toISOString().slice(0, 10)
-  const salt = await sha256Hex(`${secret ?? 'inkstone-scriptshub'}|${day}`)
-  return (await sha256Hex(`${ip}|${userAgent}|${salt}`)).slice(0, 16)
+  if (!secret || (!ip && !userAgent)) return null
+  return (await sha256Hex(`${secret}|${ip}|${userAgent}`)).slice(0, 16)
 }
 
 function recordEvent(
@@ -87,7 +84,7 @@ function recordEvent(
   const referrer = parseReferrerHost(c.req.header('referer'))
   const country = c.req.header('cf-ipcountry') ?? null
   const record = (async () => {
-    const fingerprint = knownFingerprint ?? await visitorFingerprint(ip, ua, c.env.SHORTLINKS_SECRET, now)
+    const fingerprint = knownFingerprint ?? await visitorFingerprint(ip, ua, c.env.SHORTLINKS_SECRET)
     const statements = [
       c.env.DB.prepare(
         `INSERT INTO scriptshub_events
@@ -248,7 +245,7 @@ async function handleScript(c: Context<AppBindings>): Promise<Response> {
   // rolling cap. The row is already written per served request, so counting them costs no extra table.
   const ip = (c.req.header('cf-connecting-ip') ?? '').trim()
   const ua = c.req.header('user-agent') ?? ''
-  const fingerprint = await visitorFingerprint(ip, ua, c.env.SHORTLINKS_SECRET, now)
+  const fingerprint = await visitorFingerprint(ip, ua, c.env.SHORTLINKS_SECRET)
   if (fingerprint) {
     const since = Math.floor(now / 1000) - 60
     const recent = await c.env.DB.prepare(
