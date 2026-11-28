@@ -206,8 +206,14 @@ export function VideoList({
   }, [visible.length, mode, library.videos.length, total, onSummary])
 
   useEffect(() => {
-    onVideoFound(selectedId ? sourceVideos.find((video) => video.id === selectedId) ?? null : null)
-  }, [selectedId, sourceVideos, onVideoFound])
+    if (!selectedId) {
+      onVideoFound(null)
+      return
+    }
+    const found = sourceVideos.find((video) => video.id === selectedId)
+    if (found) onVideoFound(found)
+    else if (mode === 'library') onVideoFound(null)
+  }, [selectedId, sourceVideos, mode, onVideoFound])
 
   const savedById = useMemo(
     () => new Map(library.videos.map((row) => [row.id, row])),

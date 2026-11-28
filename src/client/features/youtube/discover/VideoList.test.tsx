@@ -169,6 +169,30 @@ describe('VideoList request keys', () => {
     })
   })
 
+  it('keeps the selected video when a remote page no longer contains it', async () => {
+    const onVideoFound = vi.fn()
+    vi.mocked(fetchDiscover)
+      .mockResolvedValueOnce({ items: popular, total: 42, nextPageToken: null, prevPageToken: null, mode: 'popular' })
+      .mockResolvedValueOnce({ items: [popular[1]!], total: 42, nextPageToken: null, prevPageToken: null, mode: 'popular' })
+    const node = (category: string | null) => <VideoList
+      address={address({ range: 'all', category })}
+      refreshKey={0}
+      selectedId="vid00000001"
+      onSelect={() => {}}
+      onSummary={() => {}}
+      onBusyChange={() => {}}
+      onVideoFound={onVideoFound}
+    />
+    rendered = renderElement(node(null))
+    await settle()
+    expect(onVideoFound).toHaveBeenLastCalledWith(popular[0])
+
+    rendered.rerender(node('20'))
+    await settle()
+    expect(onVideoFound).not.toHaveBeenCalledWith(null)
+    expect(onVideoFound).toHaveBeenLastCalledWith(popular[0])
+  })
+
   it('does not refetch channel or playlist pages for client-only controls', async () => {
     vi.mocked(fetchChannelVideos).mockResolvedValue({ items: popular, total: 2, nextPageToken: null, prevPageToken: null })
     rendered = renderElement(list(address({ view: { kind: 'channel', channelId: 'UCabcdefghijklmnopqrstuv' } })))
