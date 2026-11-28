@@ -175,14 +175,15 @@ function CategoryRow({ label, icon, count, active, locked, small, expanded, hasC
       {!small && (
         <span className="flex size-9 shrink-0 items-center justify-center md:size-7">
           {hasChildren ? (
-            <button type="button" onClick={onToggle} aria-label={expanded ? t('nav.collapse_sidebar') : t('nav.expand_sidebar')} aria-expanded={expanded} className="flex size-9 items-center justify-center rounded-[var(--r-xs)] hover:bg-[var(--bg-active)] md:size-7">
+            <IconButton label={expanded ? t('nav.collapse_sidebar') : t('nav.expand_sidebar')} onClick={onToggle} aria-expanded={expanded}>
               {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-            </button>
+            </IconButton>
           ) : null}
         </span>
       )}
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="sm"
         onClick={() => { if (suppressed.current) { suppressed.current = false; return } onSelect() }}
         onKeyDown={(event) => {
           if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
@@ -196,13 +197,13 @@ function CategoryRow({ label, icon, count, active, locked, small, expanded, hasC
         onPointerCancel={endPress}
         onPointerLeave={endPress}
         aria-current={active ? 'page' : undefined}
-        className={cn('flex min-h-11 min-w-0 flex-1 items-center gap-1.5 py-2 pr-1 text-left md:min-h-0 md:py-1.5', small ? 'pl-2 text-[length:var(--text-11-5)]' : 'text-[length:var(--text-12)]')}
+        className={cn('flex min-h-11 min-w-0 flex-1 items-center gap-1.5 px-0 py-2 pr-1 text-left md:min-h-0 md:px-0 md:py-1.5', small ? 'pl-2 text-[length:var(--text-11-5)]' : 'text-[length:var(--text-12)]')}
       >
         <NavIcon name={icon} size={small ? 13 : 15} className="shrink-0" />
         <span className="min-w-0 flex-1 truncate">{label}</span>
         {locked && <Lock size={11} className="shrink-0 text-[var(--warning)]" aria-label={t('nav.locked')} role="img" />}
         <span className={cn('shrink-0 text-[length:var(--text-10)]', active ? 'text-[var(--accent-on-soft)]' : 'text-[var(--text-quaternary)]')}>{count === null ? <span aria-hidden="true">—</span> : count}</span>
-      </button>
+      </Button>
     </div>
   )
 }
@@ -826,13 +827,13 @@ function NavAppContent() {
                 onChange={(value) => { setRootScope(value as 'all' | 'self'); selectCategory(selectedRoot!.id, null) }}
                 options={[{ value: 'all', label: t('nav.category.scope_all') }, { value: 'self', label: t('nav.category.scope_self') }]}
               />
-              <button type="button" aria-current={!selectedSubcategory ? 'true' : undefined} onClick={() => selectCategory(selectedRoot!.id, null)} className={cn('min-h-11 rounded-full px-2.5 py-1 text-[length:var(--text-11-5)] md:min-h-0', !selectedSubcategory ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent-on-soft)]' : 'bg-[var(--bg-raised)] text-[var(--text-secondary)]')}>
+              <Button variant={!selectedSubcategory ? 'secondary' : 'subtle'} size="sm" aria-current={!selectedSubcategory ? 'true' : undefined} onClick={() => selectCategory(selectedRoot!.id, null)} className={cn('min-h-11 rounded-full px-2.5 py-1 text-[length:var(--text-11-5)] md:min-h-0', !selectedSubcategory ? 'border-transparent bg-[var(--accent-soft)] font-medium text-[var(--accent-on-soft)] hover:bg-[var(--accent-soft)]' : '')}>
                 {t('nav.all')}<span className="ml-1 opacity-70">{categoryCount(selectedRoot!) ?? '—'}</span>
-              </button>
+              </Button>
               {subcategories.map((sub) => (
-                <button key={sub.id} type="button" aria-current={selectedSubcategory === sub.id ? 'true' : undefined} onClick={() => chooseCategory(selectedRoot, sub.id)} className={cn('flex min-h-11 items-center gap-1 rounded-full px-2.5 py-1 text-[length:var(--text-11-5)] md:min-h-0', selectedSubcategory === sub.id ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent-on-soft)]' : 'bg-[var(--bg-raised)] text-[var(--text-secondary)]')}>
+                <Button key={sub.id} variant={selectedSubcategory === sub.id ? 'secondary' : 'subtle'} size="sm" aria-current={selectedSubcategory === sub.id ? 'true' : undefined} onClick={() => chooseCategory(selectedRoot, sub.id)} className={cn('flex min-h-11 items-center gap-1 rounded-full px-2.5 py-1 text-[length:var(--text-11-5)] md:min-h-0', selectedSubcategory === sub.id ? 'border-transparent bg-[var(--accent-soft)] font-medium text-[var(--accent-on-soft)] hover:bg-[var(--accent-soft)]' : '')}>
                   <NavIcon name={sub.icon} size={12} />{categoryDisplayName(sub.name, sub.kind)}{isLocked(sub) && <Lock size={10} className="text-[var(--warning)]" aria-label={t('nav.locked')} role="img" />}<span className="opacity-70">{categoryCount(sub) ?? '—'}</span>
-                </button>
+                </Button>
               ))}
             </div>
           )}

@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react'
 import { isEmojiIcon, normalizeIconName } from '@shared/nav/model'
 import { NAV_ICON_NAMES } from '@shared/nav/icon-catalog'
 import { Input, Segmented } from '../../components/form'
+import { IconButton } from '../../components/primitives'
 import { t } from '../../lib/i18n'
-import { cn } from '../../lib/cn'
 import { EMOJI_ICON_ENTRIES } from '../../lib/emoji-catalog-data'
 import { searchEmojiIn } from '../../lib/emoji-catalog-core'
 import { usePinyinVersion } from '../../lib/pinyin'
@@ -99,45 +99,30 @@ export function IconPicker({ value, onChange }: { value: string; onChange: (valu
             ? emojiEntries.map((entry) => {
                 const active = value === entry.char
                 return (
-                  <button
+                  <IconButton
                     key={entry.char}
-                    type="button"
-                    aria-label={entry.char}
-                    aria-pressed={active}
+                    label={entry.char}
+                    active={active}
                     tabIndex={roving(emojiEntries.findIndex((item) => item.char === entry.char), active)}
-                    title={entry.keys}
                     onClick={() => onChange(entry.char)}
-                    className={cn(
-                      'flex size-9 items-center justify-center rounded-[var(--r-sm)] text-[length:var(--text-15)] leading-none transition-colors',
-                      active
-                        ? 'bg-[var(--accent-soft)] ring-1 ring-[var(--accent-ring)]'
-                        : 'hover:bg-[var(--bg-hover)]',
-                    )}
+                    className="text-[length:var(--text-15)] leading-none"
                   >
                     <span aria-hidden="true">{entry.char}</span>
-                  </button>
+                  </IconButton>
                 )
               })
             : lucideNames.map((name) => {
                 const active = normalized === name
                 return (
-                  <button
+                  <IconButton
                     key={name}
-                    type="button"
+                    label={name}
+                    active={active}
                     tabIndex={roving(lucideNames.indexOf(name), active)}
-                    aria-label={name}
-                    aria-pressed={active}
-                    title={name}
                     onClick={() => onChange(name)}
-                    className={cn(
-                      'flex size-9 items-center justify-center rounded-[var(--r-sm)] transition-colors',
-                      active
-                        ? 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)] ring-1 ring-[var(--accent-ring)]'
-                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
-                    )}
                   >
                     <NavIcon name={name} size={17} />
-                  </button>
+                  </IconButton>
                 )
               })}
         </div>
