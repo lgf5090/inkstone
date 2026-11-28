@@ -2,6 +2,7 @@ import {
   IMGBED_SETTINGS_DEFAULTS,
   type ImgbedSettingsMap,
 } from '@shared/imgbed/settings'
+import { categoryFor } from '@shared/imgbed/model'
 import type {
   ImgbedFile,
   ImgbedListQuery,
@@ -344,6 +345,10 @@ function normalizeDirectory(input: string | undefined): string {
   return dir
 }
 
+function likePrefix(value: string): string {
+  return `${value.replace(/[\\%_]/g, '\\$&')}%`
+}
+
 interface SqlParts {
   where: string
   binds: unknown[]
@@ -355,7 +360,7 @@ function buildListWhere(query: ImgbedListQuery, dirPrefix: string, includeDirect
   const bind = (value: unknown) => { binds.push(value); return `?${binds.length}` }
 
   if (includeDirectory) {
-    if (dirPrefix) clauses.push(`f.directory LIKE ${bind(`${dirPrefix}%`)}`)
+    if (dirPrefix) clauses.push(`f.directory LIKE ${bind(likePrefix(dirPrefix))} ESCAPE '\\'`)
     else clauses.push('1 = 1')
   }
   const search = String(query.search ?? '').trim().toLowerCase()
@@ -438,8 +443,8 @@ export async function listFiles(db: D1Database, query: ImgbedListQuery): Promise
   const dir = normalizeDirectory(query.dir)
   const recursive = query.recursive === true
   const base = buildListWhere(query, dir, false)
-  const dirClause = dir ? `f.directory ${recursive ? 'LIKE' : '='} ?` : recursive ? '1 = 1' : "f.directory = ''"
-  const dirBind = dir ? `${dir}${recursive ? '%' : ''}` : undefined
+  const dirClause = dir ? `f.directory ${recursive ? "LIKE ? ESCAPE '\\'" : '= ?'}` : recursive ? '1 = 1' : "f.directory = ''"
+  const dirBind = dir ? (recursive ? likePrefix(dir) : dir) : undefined
   const where = `${base.where} AND ${dirClause}`
   const binds = dirBind === undefined ? [...base.binds] : [...base.binds, dirBind]
 
@@ -451,8 +456,8 @@ export async function listFiles(db: D1Database, query: ImgbedListQuery): Promise
     ? await db.prepare(`SELECT COUNT(*) AS n FROM imgbed_files f WHERE ${directWhere}`).bind(...directBinds).first<{ n: number }>()
     : totalRow
 
-  const dirWhere = `${base.where} AND ${dir ? 'f.directory LIKE ?' : '1 = 1'}`
-  const dirBinds = dir ? [...base.binds, `${dir}%`] : [...base.binds]
+  const dirWhere = `${base.where} AND ${dir ? "f.directory LIKE ? ESCAPE '\\'" : '1 = 1'}`
+  const dirBinds = dir ? [...base.binds, likePrefix(dir)] : [...base.binds]
   const dirRows = query.skipDirectories === true
     ? { results: [] as { directory: string }[] }
     : await db.prepare(
@@ -492,7 +497,7 @@ export async function listFiles(db: D1Database, query: ImgbedListQuery): Promise
     files: (results ?? []).map((row) => rowToFile(row, tags.get(row.id) ?? [])),
     directories: [...directorySet].sort((a, b) => a.localeCompare(b)),
     totalCount: Number(totalRow?.n ?? 0),
-    directFileCount: recursive ? Number(totalRow?.n ?? 0) : Number(directRow?.n ?? 0),
+    directFileCount: Number(directRow?.n ?? 0),
     directFolderCount: directorySet.size,
     returnedCount: results?.length ?? 0,
   }
@@ -507,8 +512,8 @@ export async function randomFile(
   const clauses = [base.where]
   const binds = [...base.binds]
   if (dir) {
-    clauses.push('f.directory LIKE ?')
-    binds.push(`${dir}%`)
+    clauses.push("f.directory LIKE ? ESCAPE '\\'")
+    binds.push(likePrefix(dir))
   }
   if (query.orientation === 'landscape') clauses.push('f.width IS NOT NULL AND f.height IS NOT NULL AND f.width > f.height * 1.1')
   if (query.orientation === 'portrait') clauses.push('f.width IS NOT NULL AND f.height IS NOT NULL AND f.width < f.height * 0.9')
@@ -568,8 +573,8 @@ export async function getStats(
        FROM imgbed_files`,
   ).first<{ n: number; bytes: number; oldest: number | null; newest: number | null; updated: number | null; dirs: number }>()
   const category = await db.prepare(
-    `SELECT file_type AS type, COUNT(*) AS n FROM imgbed_files GROUP BY file_type`,
-  ).all<{ type: string; n: number }>()
+    `SELECT file_type AS type, file_name AS name, COUNT(*) AS n FROM imgbed_files GROUP BY file_type, file_name`,
+  ).all<{ type: string; name: string; n: number }>()
   const access = await db.prepare(
     `SELECT
        SUM(CASE WHEN list_type = 'Block' OR (label = 'adult' AND list_type <> 'White') THEN 0 ELSE 1 END) AS normal,
@@ -581,10 +586,7 @@ export async function getStats(
   ).all<{ label: string; n: number }>()
   const categoryStats: Record<string, number> = {}
   for (const row of category.results ?? []) {
-    const key = row.type.startsWith('image/') ? 'images'
-      : row.type.startsWith('video/') ? 'videos'
-        : row.type.startsWith('audio/') ? 'audios'
-          : row.type.startsWith('text/') ? 'txt' : 'other'
+    const key = categoryFor(row.type, row.name)
     categoryStats[key] = (categoryStats[key] ?? 0) + row.n
   }
   const labelStats: Record<string, number> = {}
@@ -612,19 +614,16 @@ export async function getStats(
       return start === end ? dayLabel(start) : `${dayLabel(start)}~${dayLabel(end)}`
     })
     const rows = await db.prepare(
-      `SELECT created_at, file_type, directory FROM imgbed_files WHERE created_at >= ?1 AND created_at < ?2`,
+      `SELECT created_at, file_type, file_name, directory FROM imgbed_files WHERE created_at >= ?1 AND created_at < ?2`,
     ).bind(rangeStart * 86_400_000 + offset * 60_000, (rangeEnd + 1) * 86_400_000 + offset * 60_000)
-      .all<{ created_at: number; file_type: string; directory: string }>()
+      .all<{ created_at: number; file_type: string; file_name: string; directory: string }>()
     const total = Array(buckets).fill(0) as number[]
     const groups = { category: new Map<string, number[]>(), directory: new Map<string, number[]>() }
     for (const row of rows.results ?? []) {
       const index = Math.floor((localDay(row.created_at, offset) - rangeStart) / bucket)
       if (index < 0 || index >= buckets) continue
       total[index] += 1
-      const categoryName = row.file_type.startsWith('image/') ? 'images'
-        : row.file_type.startsWith('video/') ? 'videos'
-          : row.file_type.startsWith('audio/') ? 'audios'
-            : row.file_type.startsWith('text/') ? 'txt' : 'other'
+      const categoryName = categoryFor(row.file_type, row.file_name)
       for (const [map, name] of [[groups.category, categoryName], [groups.directory, row.directory || '/']] as const) {
         const data = map.get(name) ?? Array(buckets).fill(0)
         data[index] += 1
@@ -743,14 +742,9 @@ export async function getSidebarData(
   const days = Math.max(7, Math.min(366, Math.trunc(options.days ?? 90)))
   const cutoff = Date.now() - days * 86_400_000
   const counts = await db.prepare(
-    `SELECT COUNT(*) AS total,
-            COALESCE(SUM(favorite), 0) AS favorite,
-            COALESCE(SUM(pinned), 0) AS pinned,
-            COALESCE(SUM(CASE WHEN file_type LIKE 'image/%' THEN 1 ELSE 0 END), 0) AS images,
-            COALESCE(SUM(CASE WHEN file_type LIKE 'video/%' THEN 1 ELSE 0 END), 0) AS videos,
-            COALESCE(SUM(CASE WHEN file_type LIKE 'audio/%' THEN 1 ELSE 0 END), 0) AS audios
-       FROM imgbed_files`,
-  ).first<{ total: number; favorite: number; pinned: number; images: number; videos: number; audios: number }>()
+    `SELECT file_type, file_name, COUNT(*) AS n, SUM(favorite) AS favorite, SUM(pinned) AS pinned
+       FROM imgbed_files GROUP BY file_type, file_name`,
+  ).all<{ file_type: string; file_name: string; n: number; favorite: number; pinned: number }>()
   const channelRows = await db.prepare(
     `SELECT channel, channel_name AS channelName, COUNT(*) AS n
        FROM imgbed_files GROUP BY channel, channel_name ORDER BY n DESC, channel, channel_name`,
@@ -762,15 +756,26 @@ export async function getSidebarData(
     `SELECT strftime('%Y-%m-%d', (created_at + ?1 * 60000) / 1000, 'unixepoch') AS day, COUNT(*) AS n
        FROM imgbed_files WHERE created_at >= ?2 GROUP BY day ORDER BY day`,
   ).bind(offset, cutoff).all<{ day: string; n: number }>()
-  const total = Number(counts?.total ?? 0)
-  const images = Number(counts?.images ?? 0)
-  const videos = Number(counts?.videos ?? 0)
-  const audios = Number(counts?.audios ?? 0)
+  let total = 0
+  let favorite = 0
+  let pinned = 0
+  let images = 0
+  let videos = 0
+  let audios = 0
+  for (const row of counts.results ?? []) {
+    total += Number(row.n)
+    favorite += Number(row.favorite ?? 0)
+    pinned += Number(row.pinned ?? 0)
+    const category = categoryFor(row.file_type, row.file_name)
+    if (category === 'images') images += Number(row.n)
+    else if (category === 'videos') videos += Number(row.n)
+    else if (category === 'audios') audios += Number(row.n)
+  }
   return {
     counts: {
       all: total,
-      favorite: Number(counts?.favorite ?? 0),
-      pinned: Number(counts?.pinned ?? 0),
+      favorite,
+      pinned,
       images, videos, audios,
       other: Math.max(0, total - images - videos - audios),
     },

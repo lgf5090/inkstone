@@ -7,6 +7,7 @@ import {
   linkContentsFor,
   linkFor,
   normalizeTags,
+  parseSearchQuery,
   sanitizeFileName,
   sanitizeFolderPath,
   type ImgbedFile,
@@ -60,13 +61,14 @@ export const imgbedManageRoutes = new Hono<AppBindings>()
 function queryList(c: { req: { url: string } }): ImgbedListQuery {
   const url = new URL(c.req.url)
   const list = (key: string) => (url.searchParams.get(key) ?? '').split(',').map((item) => item.trim()).filter(Boolean)
+  const search = parseSearchQuery(url.searchParams.get('search') ?? '')
   return {
     dir: url.searchParams.get('dir') ?? '',
     start: Number(url.searchParams.get('start') ?? 0),
     count: url.searchParams.get('count') === null ? 50 : Number(url.searchParams.get('count')),
-    search: url.searchParams.get('search') ?? '',
-    includeTags: list('includeTags'),
-    excludeTags: list('excludeTags'),
+    search: search.keywords,
+    includeTags: [...list('includeTags'), ...search.includeTags],
+    excludeTags: [...list('excludeTags'), ...search.excludeTags],
     listType: list('listType'),
     accessStatus: list('accessStatus'),
     label: list('label'),

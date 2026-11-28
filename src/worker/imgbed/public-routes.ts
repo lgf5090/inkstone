@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import type { AppBindings } from '../env'
-import type { ImgbedFile } from '@shared/imgbed/model'
+import { parseSearchQuery, type ImgbedFile } from '@shared/imgbed/model'
 import { parseSecuritySettings } from '@shared/imgbed/settings'
 import { getSettingsGroup, listFiles, randomFile } from './store'
 import { requestClientIp } from '../lib/request'
@@ -48,7 +48,7 @@ imgbedPublicRoutes.get('/public/list', async (c) => {
   if (!(root && allowed.length > 0) && !publicDirectoryAllowed(dir.replace(/\/$/, ''), others.publicBrowse.allowedDir)) {
     return c.json({ error: 'Directory not allowed' }, 403)
   }
-  const search = (url.searchParams.get('search') ?? '').trim().toLowerCase()
+  const search = parseSearchQuery(url.searchParams.get('search') ?? '')
   const type = url.searchParams.get('type') ?? ''
   const recursive = url.searchParams.get('recursive') === 'true'
   const start = Math.max(0, Number(url.searchParams.get('start') ?? 0))
@@ -56,7 +56,9 @@ imgbedPublicRoutes.get('/public/list', async (c) => {
   const sort = url.searchParams.get('sort')
   const sortOrder = url.searchParams.get('sortOrder')
   const result = await listFiles(c.env.DB, {
-    dir, start, count, search, recursive,
+    dir, start, count, search: search.keywords, recursive,
+    includeTags: search.includeTags,
+    excludeTags: search.excludeTags,
     fileType: type ? [type] : undefined,
     accessStatus: ['normal'],
     sort: sort === 'size' || sort === 'fileName' || sort === 'rawName' ? sort : 'time',
