@@ -66,6 +66,7 @@ export interface ScriptSnippetSummary {
 }
 
 export interface ScriptSnippetDetail extends ScriptSnippetSummary {
+  rev: number
   sourceUrl: string
   notes: string
   files: ScriptFile[]

@@ -72,6 +72,53 @@ describe('a save only spends a version when something changed', () => {
     expect(snapshot.files.map((file) => file.name).sort()).toEqual(['helper.sh', 'main.sh'])
   })
 
+  it('keeps rev advancing after the retained history reaches its cap and preserves saved file ids', async () => {
+    const created = await store.createSnippet({ title: 'Capped history', language: 'shell' })
+    const first = created.files[0]!
+    let detail = created
+    for (let version = 2; version <= 102; version++) {
+      detail = await withFiles(created.id, [{ id: first.id, name: first.name, content: `v${version}\n` }], 'Capped history')
+    }
+    expect(detail.rev).toBe(102)
+    expect(detail.revisionCount).toBe(100)
+
+    detail = await store.saveSnippet(created.id, {
+      title: detail.title,
+      description: detail.description,
+      folderId: detail.folderId,
+      language: detail.language,
+      sourceUrl: detail.sourceUrl,
+      notes: detail.notes,
+      tags: [],
+      files: [
+        { id: first.id, name: first.name, language: 'shell', content: 'v102\n' },
+        { name: 'new.sh', language: 'shell', content: 'echo new\n' },
+      ],
+    })
+    const added = detail.files.find((file) => file.name === 'new.sh')!
+    expect(added.id).toEqual(expect.any(String))
+    await store.createPublication(created.id, { fileId: added.id, path: 'tools/new.sh', visibility: 'public' })
+
+    const savedAgain = await store.saveSnippet(created.id, {
+      title: detail.title,
+      description: detail.description,
+      folderId: detail.folderId,
+      language: detail.language,
+      sourceUrl: detail.sourceUrl,
+      notes: detail.notes,
+      tags: [],
+      files: detail.files.map((file) => ({
+        id: file.id,
+        name: file.name,
+        language: file.language,
+        content: file.content,
+      })),
+    })
+    expect(savedAgain.rev).toBe(detail.rev)
+    expect(savedAgain.revisionCount).toBe(100)
+    expect(savedAgain.publications.map((entry) => entry.path)).toEqual(['tools/new.sh'])
+  })
+
   it('restoring an older version writes a new version rather than rewinding', async () => {
     const created = await store.createSnippet({ title: 'Script', language: 'shell' })
     const first = created.files[0]!

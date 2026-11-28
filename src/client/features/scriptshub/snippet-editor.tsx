@@ -135,7 +135,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
     setDraft(next)
     setActiveKey((current) => (next.files.some((file) => file.key === current) ? current : next.files[0]?.key ?? ''))
     setDirty(false)
-  }, [detail.id, detail.revisionCount])
+  }, [detail.id, detail.rev])
 
   // A row's "version history" or "publication" menu item selects the snippet and asks the editor to
   // open that surface; it is handled once and then cleared so a later selection starts on the code.
@@ -180,7 +180,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
     if (!first) return
     setSaving(true)
     try {
-      await save(detail.id, {
+      const saved = await save(detail.id, {
         title: draft.title,
         description: draft.description,
         folderId: draft.folderId,
@@ -195,6 +195,9 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
           content: file.content,
         })),
       })
+      const next = draftFromDetail(saved)
+      setDraft(next)
+      setActiveKey((current) => (next.files.some((file) => file.key === current) ? current : next.files[0]?.key ?? ''))
       setDirty(false)
       toast({ title: t('scriptshub.editor.saved'), tone: 'success' })
     } catch (error) {
@@ -414,6 +417,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
           <div className="min-w-0 flex-1">
             <Input
               value={draft.title}
+              disabled={saving}
               aria-label={t('scriptshub.editor.title')}
               onChange={(event) => modify((current) => ({ ...current, title: event.target.value }))}
               className="h-8 border-transparent bg-transparent px-1 text-[length:var(--text-16)] font-semibold md:h-8"
@@ -469,7 +473,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
         <div className="min-h-0 flex-1 overflow-y-auto xl:flex xl:overflow-hidden">
           <main className="flex min-w-0 flex-col p-3 md:p-4 xl:min-h-0 xl:flex-1 xl:overflow-hidden">
             <div className="flex flex-wrap items-center gap-1.5">
-              <Button size="sm" variant="secondary" onClick={() => setFolderOpen(true)} className="max-w-full">
+              <Button size="sm" variant="secondary" disabled={saving} onClick={() => setFolderOpen(true)} className="max-w-full">
                 <span className="truncate">{folderLabel}</span>
               </Button>
               {tagList.map((tag) => (
@@ -478,6 +482,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                   <span className="truncate">#{tag.name}</span>
                   <button
                     type="button"
+                    disabled={saving}
                     aria-label={t('scriptshub.editor.remove_tag', { name: tag.name })}
                     onClick={() => modify((current) => ({ ...current, tags: current.tags.filter((id) => id !== tag.id) }))}
                     className="text-[var(--text-quaternary)] hover:text-[var(--danger)]"
@@ -486,7 +491,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                   </button>
                 </span>
               ))}
-              <Button size="sm" variant="ghost" icon={<Plus size={11} aria-hidden="true" />} onClick={() => setTagOpen(true)}>
+              <Button size="sm" variant="ghost" disabled={saving} icon={<Plus size={11} aria-hidden="true" />} onClick={() => setTagOpen(true)}>
                 {t('scriptshub.editor.add_tag')}
               </Button>
             </div>
@@ -510,6 +515,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                     {renamingFile === file.key ? (
                       <Input
                         autoFocus
+                        disabled={saving}
                         aria-label={t('scriptshub.menu.rename_file')}
                         value={fileDraft}
                         onChange={(event) => setFileDraft(event.target.value)}
@@ -551,6 +557,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                     <IconButton
                       label={t('scriptshub.editor.remove_file', { name: file.name })}
                       size="xs"
+                      disabled={saving}
                       onClick={() => void deleteFile(file.key)}
                       className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
                     >
@@ -559,7 +566,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                   </div>
                   )
                 })}
-                <IconButton label={t('scriptshub.editor.add_file')} size="sm" onClick={openAddFile} className="ml-1">
+                <IconButton label={t('scriptshub.editor.add_file')} size="sm" disabled={saving} onClick={openAddFile} className="ml-1">
                   <Plus size={13} aria-hidden="true" />
                 </IconButton>
               </div>
@@ -587,6 +594,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                     minHeight={mobile ? 300 : 420}
                     fill={wide}
                     wrap={wrap}
+                    readOnly={saving}
                     scrollKey={`${detail.id}:${activeFile.key}`}
                     className="mt-2"
                   />
@@ -636,6 +644,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                 <span className="text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)]">{t('scriptshub.editor.description')}</span>
                 <Textarea
                   rows={2}
+                  disabled={saving}
                   value={draft.description}
                   placeholder={t('scriptshub.editor.description_placeholder')}
                   onChange={(event) => modify((current) => ({ ...current, description: event.target.value }))}
@@ -645,6 +654,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                 <span className="text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)]">{t('scriptshub.editor.source_url')}</span>
                 <Input
                   type="url"
+                  disabled={saving}
                   value={draft.sourceUrl}
                   placeholder="https://"
                   onChange={(event) => modify((current) => ({ ...current, sourceUrl: event.target.value }))}
@@ -654,6 +664,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                 <span className="text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)]">{t('scriptshub.editor.notes')}</span>
                 <Textarea
                   rows={4}
+                  disabled={saving}
                   value={draft.notes}
                   placeholder={t('scriptshub.editor.notes_placeholder')}
                   onChange={(event) => modify((current) => ({ ...current, notes: event.target.value }))}
@@ -662,6 +673,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
               <label className="flex items-center gap-2.5">
                 <Switch
                   checked={detail.isDeprecated}
+                  disabled={saving}
                   label={t('scriptshub.editor.deprecated')}
                   onChange={(next) => void patch(detail.id, { isDeprecated: next })}
                 />

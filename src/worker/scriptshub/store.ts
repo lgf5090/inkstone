@@ -710,6 +710,7 @@ export class ScriptsHubStore {
     ])
     return {
       ...summary,
+      rev: row.rev,
       sourceUrl: row.source_url,
       notes: row.notes,
       files: files.map((file) => ({
