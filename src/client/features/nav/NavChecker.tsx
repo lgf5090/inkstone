@@ -24,15 +24,15 @@ import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
 import { relativeTime } from '../../lib/time'
 import { ApiError } from '../../lib/api'
-import { useSession } from '../../store/session'
 import { useUi } from '../../store/ui'
 import { Checkbox, Segmented, Select } from '../../components/form'
 import { Modal, confirm, prompt } from '../../components/overlay'
 import { Button, IconButton, Spinner } from '../../components/primitives'
-import { categoryDisplayName, categoryOptions, isNavCheckLevel, navApi } from './api'
+import { categoryDisplayName, categoryOptions, navApi } from './api'
 import { navErrorToast } from './errors'
 import { NavIcon } from './nav-icons'
 import { useNavStore } from './nav-store'
+import { CACHE_TTL_MS, normalizedLinkUrl, readCache, writeCache, type CheckRow } from './checker-cache'
 
 /** The reference implementation scans eight links per request and keeps three requests in flight. */
 const CHECK_BATCH = 8
@@ -42,21 +42,7 @@ const LIVE_STATE_LIMIT = 400
 const PUBLISH_INTERVAL_MS = 250
 const CACHE_INTERVAL_MS = 2000
 const SCAN_DEADLINE_MS = 10 * 60_000
-// How much of the last scan survives a reload. Twenty thousand rows was a copy of the whole bookmark list
-// sitting in localStorage for a day; two thousand still covers every filter page a reader works through,
-// and what falls outside it is simply rescanned. `tests/nav-checker-cache.test.ts` holds this to that
-// promise, because a constant nobody quotes can drift back to a whole-collection copy.
-export const CACHE_LIMIT = 2_000
-const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const MODAL_WIDTH = 960
-
-/** Newest first, at most `CACHE_LIMIT` of them: what falls outside is rescanned rather than kept. */
-export function trimCache(rows: Record<string, CheckRow>, now = Date.now()): [string, CheckRow][] {
-  return Object.entries(rows)
-    .filter(([, row]) => now - row.checkedAt < CACHE_TTL_MS)
-    .sort((left, right) => right[1].checkedAt - left[1].checkedAt)
-    .slice(0, CACHE_LIMIT)
-}
 /** A 429 is a window, not a verdict: wait it out rather than cancel a long scan. */
 const RATE_LIMIT_RETRY_MS = 20_000
 const RATE_LIMIT_RETRIES = 3
@@ -72,27 +58,6 @@ interface BatchReport {
   result: NavBatchResult
 }
 
-interface CheckRow {
-  url: string
-  status: number | null
-  ok: boolean
-  level: NavCheckLevel
-  durationMs: number
-  errorCode?: NavCheckError
-  finalUrl?: string
-  checkedAt: number
-}
-
-const CHECK_ERRORS: ReadonlySet<string> = new Set<NavCheckError>([
-  'timeout',
-  'network',
-  'dns_unavailable',
-  'blocked_target',
-  'invalid_url',
-  'too_many_redirects',
-  'http_error',
-])
-
 /** One tree or the other, never both: the table and the list used to mount the same rows twice. */
 function useIsDesktop(): boolean {
   const [desktop, setDesktop] = useState(() => (typeof window === 'undefined' ? true : window.matchMedia(DESKTOP_QUERY).matches))
@@ -103,83 +68,6 @@ function useIsDesktop(): boolean {
     return () => media.removeEventListener('change', onChange)
   }, [])
   return desktop
-}
-
-function cacheKey(): string | null {
-  const userId = useSession.getState().user?.id
-  return userId ? `inkstone.nav.linkCheck.${userId}` : null
-}
-
-function normalizedLinkUrl(link: NavLink): string {
-  return normalizeLinkUrl(link.url) ?? link.url
-}
-
-function parseRow(value: unknown): CheckRow | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const raw = value as Record<string, unknown>
-  if (typeof raw.url !== 'string') return null
-  if (typeof raw.checkedAt !== 'number' || !Number.isFinite(raw.checkedAt)) return null
-  if (typeof raw.durationMs !== 'number' || !Number.isFinite(raw.durationMs)) return null
-  if (typeof raw.ok !== 'boolean') return null
-  if (typeof raw.level !== 'string' || !isNavCheckLevel(raw.level)) return null
-  if (raw.status !== null && typeof raw.status !== 'number') return null
-  const row: CheckRow = {
-    url: normalizeLinkUrl(raw.url) ?? raw.url,
-    status: raw.status as number | null,
-    ok: raw.ok,
-    level: raw.level,
-    durationMs: raw.durationMs,
-    checkedAt: raw.checkedAt,
-  }
-  if (typeof raw.errorCode === 'string' && CHECK_ERRORS.has(raw.errorCode)) {
-    row.errorCode = raw.errorCode as NavCheckError
-  }
-  if (typeof raw.finalUrl === 'string') row.finalUrl = raw.finalUrl
-  return row
-}
-
-function readCache(links: readonly NavLink[], now = Date.now()): { rows: Record<string, CheckRow>; lastCheckedAt: number | null } {
-  const empty = { rows: {} as Record<string, CheckRow>, lastCheckedAt: null }
-  if (typeof window === 'undefined') return empty
-  const key = cacheKey()
-  if (!key) return empty
-  const byId = new Map(links.map((link) => [link.id, link]))
-  try {
-    const raw = window.localStorage.getItem(key)
-    if (!raw) return empty
-    const parsed = JSON.parse(raw) as unknown
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return empty
-    const rows: Record<string, CheckRow> = {}
-    for (const [linkId, value] of Object.entries(parsed as Record<string, unknown>)) {
-      const link = byId.get(linkId)
-      const row = parseRow(value)
-      if (!link || !row || row.url !== normalizedLinkUrl(link) || now - row.checkedAt >= CACHE_TTL_MS) continue
-      rows[linkId] = row
-    }
-    const kept = trimCache(rows, now)
-    const lastCheckedAt = kept.reduce((latest, [, row]) => Math.max(latest, row.checkedAt), 0)
-    return { rows: Object.fromEntries(kept), lastCheckedAt: lastCheckedAt || null }
-  } catch {
-    // A corrupt cache only costs a rescan; opening the checker must never fail because of it.
-    return empty
-  }
-}
-
-function writeCache(rows: Record<string, CheckRow>, now = Date.now()): void {
-  if (typeof window === 'undefined') return
-  const key = cacheKey()
-  if (!key) return
-  const byId = new Map(useNavStore.getState().links.map((link) => [link.id, link]))
-  const current = Object.fromEntries(Object.entries(rows).filter(([id, row]) => {
-    const link = byId.get(id)
-    return link && row.url === normalizedLinkUrl(link)
-  }))
-  const kept = trimCache(current, now)
-  try {
-    window.localStorage.setItem(key, JSON.stringify(Object.fromEntries(kept)))
-  } catch {
-    // The scan itself still worked; a full or unavailable storage only loses the cache.
-  }
 }
 
 function toRow(result: NavCheckResult, checkedAt: number, sourceUrl: string): CheckRow {

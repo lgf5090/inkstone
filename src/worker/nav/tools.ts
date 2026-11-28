@@ -12,7 +12,8 @@ import {
 } from '@shared/nav/model'
 import type { ToolContext } from '../assistant/tools'
 import { resolveUnlockedCategoryIds } from './access'
-import { NavStore, hiddenCategories, visibleLinks } from './store'
+import { NavStore } from './store'
+import { hiddenCategories, visibleLinks } from './selectors'
 
 export class NavToolError extends Error {
   constructor(message: string) {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { CACHE_LIMIT, trimCache } from '../src/client/features/nav/NavChecker'
+import { CACHE_LIMIT, trimCache } from '../src/client/features/nav/checker-cache'
 
 type CacheRows = Parameters<typeof trimCache>[0]
 

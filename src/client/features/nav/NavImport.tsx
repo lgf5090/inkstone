@@ -16,10 +16,10 @@ import { navApi } from './api'
 import { requestTokens, useNavStore } from './nav-store'
 import { navErrorMessage, navErrorToast } from './errors'
 import { importIdFactory, importSeed } from '@shared/nav/import-id'
+import { runChunkedImport, type ChunkedImportPlan, type ImportCounts } from './import-plan'
 
 const MAX_IMPORT_BYTES = 10 * 1024 * 1024
 const MAX_JSON_BYTES = NAV_LIMITS.restoreBytes
-const IMPORT_CHUNK = NAV_LIMITS.importLinksPerRequest
 const IMPORT_WIDTH = 560
 const QR_WIDTH = 360
 const QR_SIZE = 220
@@ -29,18 +29,6 @@ type JsonStatus = 'idle' | 'reading' | 'importing' | 'done' | 'error'
 type JsonPreview =
   | { kind: 'inkstone'; backup: NavBackup }
   | { kind: 'cloudnav'; parsed: CloudNavParseResult }
-
-interface ImportCounts {
-  imported: number
-  skipped: number
-  remapped: number
-}
-
-interface ChunkedImportPlan {
-  links: Parameters<typeof navApi.importBookmarks>[0]['links']
-  categories: Parameters<typeof navApi.importBookmarks>[0]['categories']
-  skipExisting: boolean
-}
 
 function isBookmarkFile(file: File): boolean {
   const name = file.name.toLowerCase()
@@ -59,46 +47,6 @@ function absoluteUrl(raw: string): string {
     // Nothing to resolve against: the panel still shows exactly what it was handed.
     return raw
   }
-}
-
-/**
- * Netscape bookmark import and export.
- *
- * Import is chunked so a large file never becomes one oversized request and the progress line stays
- * truthful between chunks; export walks the same format so a file this app writes can be read back by
- * this app or by a browser.
- */
-/**
- * Send one parsed tree in `IMPORT_CHUNK` pieces, reporting the running totals as they go.
- *
- * The bookmark file and the CloudNav backup used to carry their own copy of this loop, their own counter
- * pair and their own finish sequence; the two had already drifted in how they seeded `skipped`.
- */
-async function runChunkedImport(
-  plan: ChunkedImportPlan,
-  startOffset: number,
-  initialCounts: ImportCounts,
-  onProgress: (counts: ImportCounts, nextOffset: number | null) => void,
-): Promise<ImportCounts> {
-  const counts = { ...initialCounts }
-  onProgress(counts, plan.links.length ? startOffset : null)
-  if (!plan.links.length) {
-    if (plan.categories.length && startOffset === 0) await navApi.importBookmarks({ categories: plan.categories, links: [], skipExisting: plan.skipExisting })
-    return counts
-  }
-  for (let index = startOffset; index < plan.links.length; index += IMPORT_CHUNK) {
-    const result = await navApi.importBookmarks({
-      categories: index === 0 ? plan.categories : [],
-      links: plan.links.slice(index, index + IMPORT_CHUNK),
-      skipExisting: plan.skipExisting,
-    })
-    counts.imported += result.imported
-    counts.skipped += result.skipped
-    counts.remapped += result.remapped
-    const next = index + IMPORT_CHUNK
-    onProgress(counts, next < plan.links.length ? next : null)
-  }
-  return counts
 }
 
 export function ImportExportModal({ open, onClose }: { open: boolean; onClose: () => void }) {

@@ -22,7 +22,8 @@ import {
   NavWebdavSettingsPutSchema,
 } from '@shared/nav/validation'
 import { NAV_LIMITS, isNavId, normalizeLinkUrl } from '@shared/nav/model'
-import { NavStore, hiddenCategories } from './store'
+import { NavStore } from './store'
+import { hiddenCategories } from './selectors'
 import { withNavWriteLease } from './lease'
 import {
   clearCategoryUnlocks,

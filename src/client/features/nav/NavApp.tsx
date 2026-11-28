@@ -1,14 +1,14 @@
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  AlertCircle, ArrowDown, ArrowUp, Bot, CheckCircle2, ChevronDown, ChevronRight, Cloud,
+  AlertCircle, Bot, CheckCircle2, ChevronDown, ChevronRight, Cloud,
   ChevronsDown, ChevronsUp,
   Copy, ExternalLink, FolderCog, FolderPlus, GripVertical, History, LayoutGrid, List, Lock,
   RefreshCw,
-  MoreHorizontal, PanelLeft, Pencil, Pin, Plus, QrCode, Rows3, Search, Settings,
+  PanelLeft, Pencil, Pin, Plus, QrCode, Rows3, Search, Settings,
   Trash2, TrendingUp, Unplug, Upload, X,
 } from 'lucide-react'
 import { compileQuery, queryMatches, type Query } from '../../lib/query-match'
-import { t, tCount } from '../../lib/i18n'
+import { t } from '../../lib/i18n'
 import { cn } from '../../lib/cn'
 import { copyText } from '../../lib/clipboard'
 import { usePinyinVersion } from '../../lib/pinyin'
@@ -24,7 +24,7 @@ import { useSession } from '../../store/session'
 import { useAssistantToolRefresh } from '../chat/tool-refresh'
 import { AssistantDock } from '../chat/AssistantDock'
 import {
-  avatarTint, buildSearchUrl, initialFor, isHttpUrl, linkMatchesQuery,
+  buildSearchUrl, isHttpUrl, linkMatchesQuery,
   type NavCategory, type NavLink,
 } from '@shared/nav/model'
 import type { NavAssistantContext } from '@shared/nav/assistant-context'
@@ -33,6 +33,7 @@ import { navErrorMessage, navErrorToast } from './errors'
 import { requestTokens, useNavStore } from './nav-store'
 import { NavIcon } from './nav-icons'
 import { NavLinkEditor } from './NavLinkEditor'
+import { LinkCard } from './NavLinkCard'
 import { NavLinkGrid } from './NavLinkGrid'
 import { NavSettingsModal } from './NavSettings'
 import { NavBackupModal } from './NavBackupPanel'
@@ -52,9 +53,6 @@ const NAV_WRITE_TOOLS = new Set([
   'nav_delete_category',
 ])
 
-/** How much of a letter avatar's plate is the chart colour itself; the rest is the card surface. */
-const AVATAR_TINT_MIX = 18
-const AVATAR_GLYPH_RATIO = 0.38
 function restoreMoveFocus(linkId: string, direction: -1 | 1, trigger: HTMLButtonElement): void {
   const active = document.activeElement
   // A reader who deliberately tabbed elsewhere during the write keeps their new focus.
@@ -95,22 +93,6 @@ function createMatcher(query: Query): (link: NavLink) => boolean {
   return (link) => queryMatches(query, link.title) !== null || linkMatchesQuery(link, text)
 }
 
-function LinkIcon({ link, size = 40 }: { link: NavLink; size?: number }) {
-  const [failedIcon, setFailedIcon] = useState<string | null>(null)
-  if (link.icon && failedIcon !== link.icon) {
-    return (
-      <span className="flex shrink-0 items-center justify-center overflow-hidden rounded-[var(--r-md)] bg-[var(--bg-inset)]" style={{ width: size, height: size }}>
-        <img src={link.icon} alt="" width={size * 0.7} height={size * 0.7} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="object-contain" onError={() => setFailedIcon(link.icon)} />
-      </span>
-    )
-  }
-  return (
-    <span className="flex shrink-0 items-center justify-center rounded-[var(--r-md)] font-semibold text-[var(--text-primary)]" style={{ width: size, height: size, fontSize: size * AVATAR_GLYPH_RATIO, background: `color-mix(in oklab, ${avatarTint(link.title || link.url)} ${AVATAR_TINT_MIX}%, var(--bg-surface))` }} aria-hidden>
-      {initialFor(link.title, link.url)}
-    </span>
-  )
-}
-
 function SyncBadge({ status }: { status: 'idle' | 'saving' | 'saved' | 'error' }) {
   if (status === 'idle') return null
   return (
@@ -118,84 +100,6 @@ function SyncBadge({ status }: { status: 'idle' | 'saving' | 'saved' | 'error' }
       {status === 'saved' ? <CheckCircle2 size={12} aria-hidden="true" /> : status === 'error' ? <AlertCircle size={12} aria-hidden="true" /> : <span className="size-2 animate-pulse rounded-full bg-current" aria-hidden="true" />}
       {status === 'saving' ? t('nav.sync.saving') : status === 'saved' ? t('nav.sync.saved') : t('nav.sync.error')}
     </span>
-  )
-}
-
-interface CardProps {
-  link: NavLink
-  detailed: boolean
-  visitCount?: number
-  sorting: boolean
-  onOpen: (link: NavLink) => void
-  onEdit: (link: NavLink) => void
-  onDelete: (link: NavLink) => void
-  onMenu: (link: NavLink, point: { x: number; y: number }) => void
-  onMove: (link: NavLink, direction: -1 | 1, trigger: HTMLButtonElement) => void
-  onDropOn: (target: NavLink) => void
-  onDragStart?: (link: NavLink) => void
-  onDragEnd?: () => void
-}
-
-// An off-screen card is skipped by `content-visibility: auto`, so only these numbers hold its place.
-// Both are the content box of a card that has really been laid out, measured in the browser: reserve
-// more and a band shows two heights while it scrolls in, reserve less and the rows jump as they render.
-const CARD_DETAILED_CLASS = 'gap-1 p-3 [contain-intrinsic-size:auto_86px]'
-const CARD_SIMPLE_CLASS = 'min-h-[56px] justify-center p-2.5 [contain-intrinsic-size:auto_35px]'
-
-function LinkCard({ link, detailed, visitCount, sorting, onOpen, onEdit, onDelete, onMenu, onMove, onDropOn, onDragStart, onDragEnd }: CardProps) {
-  const titleId = `nav-title-${link.id}`
-  const anchorProps = isHttpUrl(link.url)
-    ? { href: link.url, target: '_blank', rel: 'noopener noreferrer' }
-    : { href: link.url }
-  return (
-    <article
-      draggable={sorting}
-      className={cn(
-        'group relative flex min-w-0 flex-col rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] transition-[transform,box-shadow,border-color,background-color] duration-[var(--dur-fast)] hover:-translate-y-0.5 hover:border-[var(--border-default)] hover:bg-[var(--bg-raised)] hover:shadow-[var(--shadow-soft)] [content-visibility:auto]',
-        detailed ? CARD_DETAILED_CLASS : CARD_SIMPLE_CLASS,
-        sorting && 'cursor-grab',
-      )}
-      onContextMenu={(event) => { event.preventDefault(); onMenu(link, { x: event.clientX, y: event.clientY }) }}
-      onDragStart={(event) => { if (!sorting) { event.preventDefault(); return }; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', link.id); onDragStart?.(link) }}
-      onDragEnd={() => onDragEnd?.()}
-      onDragOver={(event) => { if (sorting) event.preventDefault() }}
-      onDrop={(event) => { if (sorting) { event.preventDefault(); onDropOn(link) } }}
-    >
-      <a {...anchorProps} draggable={sorting ? false : undefined} aria-labelledby={titleId} className="absolute inset-0 z-0 rounded-[var(--r-md)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]" onClick={() => onOpen(link)} onAuxClick={(event) => { if (event.button === 1) onOpen(link) }} />
-      <div className="pointer-events-none relative z-10 flex min-w-0 items-center gap-2.5">
-        <LinkIcon link={link} size={detailed ? 40 : 32} />
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 pr-9 [@media(hover:hover)]:pr-0">
-          <span id={titleId} className={cn('min-w-0 truncate font-medium text-[var(--text-primary)]', detailed ? 'text-[length:var(--text-14)]' : 'text-[length:var(--text-13)]')}>{link.title}</span>
-          {link.pinned && <Pin size={11} className="shrink-0 text-[var(--warning)]" aria-label={t('nav.pinned')} role="img" />}
-          {typeof visitCount === 'number' && visitCount > 0 && <Badge tone="neutral" className="shrink-0 whitespace-nowrap">{tCount('nav.visit_count', visitCount)}</Badge>}
-        </div>
-        <div className={cn('pointer-events-auto absolute right-0.5 top-0.5 z-20 flex items-center gap-0.5', !sorting && 'opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100')}>
-          {/* Four stops per card made the list the longest tab ring in the app; the same two actions are
-              in the menu below, which is keyboard reachable and announces itself. */}
-          <span className="hidden [@media(hover:hover)]:inline-flex"><IconButton label={t('nav.edit')} tabIndex={-1} onClick={() => onEdit(link)}><Pencil size={13} /></IconButton><IconButton label={t('nav.delete')} tabIndex={-1} onClick={() => onDelete(link)}><Trash2 size={13} /></IconButton></span>
-          <IconButton label={t('nav.more')} onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); onMenu(link, { x: rect.right, y: rect.bottom }) }}><MoreHorizontal size={14} /></IconButton>
-        </div>
-      </div>
-      {/* Reserved even when empty, and clamped to one line: with a two-line clamp and an optional row the
-          same band rendered 86, 112 and 131 pixel cards side by side, which reads as a broken grid. */}
-      {detailed && (
-        <p className="pointer-events-none relative z-10 mt-0.5 line-clamp-1 text-[length:var(--text-12)] leading-relaxed text-[var(--text-tertiary)]">{link.description || '\u00A0'}</p>
-      )}
-      {detailed && (
-        <p className="pointer-events-none relative z-10 truncate text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{link.url}</p>
-      )}
-      {sorting && (
-        <div className="pointer-events-auto relative z-10 mt-1 flex items-center justify-between gap-1 text-[length:var(--text-10)] text-[var(--text-quaternary)]">
-          <span aria-hidden="true" className="inline-flex cursor-grab items-center gap-1 rounded-[var(--r-xs)] px-1 py-0.5">
-            <GripVertical size={12} /> {t('nav.sort')}
-          </span>
-          <span className="flex items-center gap-0.5">
-            <IconButton label={t('nav.move_up')} onClick={(event) => onMove(link, -1, event.currentTarget)}><ArrowUp size={13} /></IconButton>
-            <IconButton label={t('nav.move_down')} onClick={(event) => onMove(link, 1, event.currentTarget)}><ArrowDown size={13} /></IconButton>
-          </span>
-        </div>
-      )}
-    </article>
   )
 }
 
