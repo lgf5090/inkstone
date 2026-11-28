@@ -52,7 +52,7 @@
 | M24 | P2 | MediaSession 播放位置持续更新 | DONE | 5be951718 |
 | M25 | P2 | 大队列窗口化渲染 | TODO | - |
 | M26 | P2 | MusicApp 页面级懒加载 | TODO | - |
-| M27 | P2 | LRC offset、AI 补译、YRC 导出 | TODO | - |
+| M27 | P2 | LRC offset、AI 补译、YRC 导出 | DONE | c251754ef |
 | M28 | P2 | 编辑当前曲同步播放器与 MediaSession | DONE | d5d4d6e5a |
 | M29 | P2 | FullLyrics 评论跳转可见 | DONE | 4deca8cef |
 | M30 | P2 | MV 与音乐播放互斥 | DONE | 4deca8cef |
@@ -66,10 +66,10 @@
 | M38 | P2 | 历史聚合表、阈值/Cron 裁剪与跨年统计 | DONE | 5b267e161 |
 | M39 | P3 | 收敛 5 处直接 fetch 与请求错误语义 | TODO | - |
 | M40 | P3 | player store 与 UI toast 解耦 | TODO | - |
-| M41 | P3 | 静默 catch/回滚日志与不可达分支清理 | TODO | - |
+| M41 | P3 | 静默 catch/回滚日志与不可达分支清理 | DONE | c251754ef |
 | M42 | P3 | 逐曲 source override 补完或删除死链路 | DONE | 5b267e161 |
 | M43 | P3 | listbox/table ARIA 与焦点模型 | DONE | 4deca8cef |
-| M44 | P3 | 静态颜色/阴影迁入设计令牌 | TODO | - |
+| M44 | P3 | 静态颜色/阴影迁入设计令牌 | DONE | c251754ef |
 | M45 | P3 | 拆分超大模块职责 | TODO | - |
 | M46 | P1 | sourcePriority 按顺序解析并支持回退 | DONE | 3fe0e3d22 + d06a8f5c7 |
 | M47 | P1 | 有效播放阈值、时长/完播补报、服务端去重 | DONE | 5be951718 + 5b267e161 |
@@ -195,6 +195,7 @@
 - `d9e5db0c3`：WP3 批量 upsert、艺人/LIKE 搜索、封面配额、Range 单查询、304 与索引迁移；6 个定点测试文件通过。
 - `5be951718`：WP4 切歌 generation、同曲刷新、MediaSession、大队列快照与助手效果串行；音乐全套 58 文件 / 533 用例通过。
 - `5b267e161`：WP5 有效播放、30 秒去重、按日聚合/热力图、迁移 481 与逐曲音源；类型检查与音乐全套通过。
+- `c251754ef`：WP8 歌词 offset/补译/YRC、设计令牌与静默失败日志；歌词测试通过。
 
 ## 提交规范
 
