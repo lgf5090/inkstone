@@ -59,7 +59,9 @@ import { articleDisplayHtml } from './sanitize'
 import { appendToDailyNote, dailyNoteTitle, openSavedNote, savedNoteId, saveArticleAsNote } from './notes'
 import { runArticleAi, type RssAiKind } from './ai'
 import { useAssistant } from '../chat/assistant-store'
+import { usePinyinVersion } from '../../lib/pinyin'
 import { useRss, type RssReadingVersion } from './store'
+import { selectRssArticles } from './selection'
 import { ExcerptPopup } from './ExcerptPopup'
 import { reloadEntry } from './rssMenus'
 import { printArticle } from './print'
@@ -107,8 +109,10 @@ export function RssReader({ onBack, focus, onToggleFocus }: { onBack?: () => voi
   const [ai, setAi] = useState<{ kind: RssAiKind, text: string, running: boolean, error: string } | null>(null)
 
   const key = channelKey(channel)
+  const pinyinVersion = usePinyinVersion()
   const view = views[key] ?? { entryId: '', filter: 'all' as const, query: '', sort: 'newest' as const, version: 'original' as const, platform: 'all' as const, listTop: 0, readerTop: 0 }
-  const entries = useMemo(() => channelEntries({ library, articles }, channel), [library, articles, channel])
+  const channelItems = useMemo(() => channelEntries({ library, articles }, channel), [library, articles, channel])
+  const entries = useMemo(() => selectRssArticles(library, articles, channel, view).entries, [library, articles, channel, view.filter, view.sort, view.query, view.platform, pinyinVersion])
   // The channel list is a filter, and an open article can leave it: marking the only unread article
   // read, unstarring the only starred one, hiding it. That article is still the page the reader is
   // looking at, so it is resolved from what this device holds rather than from what still matches —
@@ -116,18 +120,20 @@ export function RssReader({ onBack, focus, onToggleFocus }: { onBack?: () => voi
   const entry = useMemo(() => {
     const listed = entries.find(item => item.id === view.entryId)
     if (listed) return listed
+    const left = channelItems.find(item => item.id === view.entryId)
+    if (left) return left
     for (const list of Object.values(articles)) {
-      const left = list.find(item => item.id === view.entryId)
-      if (left) return left
+      const held = list.find(item => item.id === view.entryId)
+      if (held) return held
     }
     return null
-  }, [entries, articles, view.entryId])
+  }, [entries, channelItems, articles, view.entryId])
   const feed = entry ? findFeed(library, entry.feedId) : undefined
   const audioQueue = useMemo(() => {
-    const playable = entries.filter(item => playableAudio(item.audioUrl))
+    const playable = channelItems.filter(item => playableAudio(item.audioUrl))
     if (entry && playableAudio(entry.audioUrl) && !playable.some(item => item.id === entry.id)) playable.unshift(entry)
     return playable
-  }, [entries, entry])
+  }, [channelItems, entry])
   const index = entry ? entries.findIndex(item => item.id === entry.id) : -1
   const read = entry ? isEntryRead(entry, new Set(library.readIds), feed?.readBefore) : false
   const starred = entry ? library.favorites.includes(entry.id) : false

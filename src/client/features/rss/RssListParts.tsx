@@ -15,7 +15,7 @@ import { IconButton } from '../../components/primitives'
 import { Menu, Tooltip, type MenuItem } from '../../components/overlay'
 export const MIN_LIST_WIDTH = 260
 export const MAX_LIST_WIDTH = 560
-import { findFeed } from '@shared/rss/reading'
+import { findFeed, isEntryRead } from '@shared/rss/reading'
 import type { RssChannel, RssFilter, RssSort } from '@shared/rss/reading'
 import { PLATFORMS, type LinkPlatform } from '@shared/rss/platform'
 import type { MessageKey } from '@shared/locales/en-US'
@@ -320,10 +320,12 @@ export function PlatformButton({ value, counts, onPick }: {
 }
 
 /** The bar a reader gets once more than one row is picked. Every action there is one click away. */
-export function BulkBar({ ids, library, onClear }: { ids: string[], library: RssLibrary, onClear: () => void }): ReactElement {
+export function BulkBar({ ids, library, readIds, onClear }: { ids: string[], library: RssLibrary, readIds: Set<string>, onClear: () => void }): ReactElement {
   const state = useRss()
-  const read = new Set(library.readIds)
-  const anyUnread = ids.some(id => !read.has(id))
+  const anyUnread = ids.some(id => {
+    const entry = findEntry(library, id)
+    return !entry || !isEntryRead(entry, readIds, findFeed(library, entry.feedId)?.readBefore)
+  })
   const toast = (title: string): void => {
     useUi.getState().toast({ title, tone: 'success' })
   }

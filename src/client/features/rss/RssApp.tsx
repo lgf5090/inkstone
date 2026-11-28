@@ -270,6 +270,11 @@ export function RssApp(): ReactElement {
               </div>
             </div>
           )
+        : status === 'loading' && library.feeds.length === 0 ? (
+            <div role="status" className="flex min-h-0 flex-1 items-center justify-center px-6 text-[length:var(--text-13)] text-[var(--text-tertiary)]">
+              {t('rss.loading')}
+            </div>
+          )
         : (
             <div className="relative flex min-h-0 flex-1">
               {!railHidden && !focus && (
@@ -334,13 +339,13 @@ export function RssApp(): ReactElement {
       />
       <RssKeys open={keys} onClose={() => setKeys(false)} enabled={keyboardShortcuts} />
       {offline && status === 'ready' && (
-        <div className="flex items-center gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-2">
+        <div role="status" className="flex items-center gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-2">
           <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('rss.error.offline_cache')}</span>
           <Button size="sm" onClick={() => void useRss.getState().reconcile()}>{t('rss.retry')}</Button>
         </div>
       )}
       {status === 'error' && (
-        <div className="flex items-center gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-2">
+        <div role="alert" className="flex items-center gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-2">
           <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)] text-[var(--danger)]">{saveError ?? t('rss.error.load_failed')}</span>
           <Button size="sm" onClick={() => void useRss.getState().load()}>{t('rss.retry')}</Button>
         </div>

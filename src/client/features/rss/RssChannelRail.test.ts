@@ -11,7 +11,7 @@
  */
 import { act, createElement } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { initI18n } from '../../lib/i18n'
+import { initI18n, t } from '../../lib/i18n'
 import { renderElement, type RenderedElement } from '../../lib/test-render'
 import { emptyLibrary, newFeed, newGroup } from '@shared/rss/model'
 import { useRss } from './store'
@@ -82,6 +82,13 @@ afterEach(() => {
 })
 
 describe('RssChannelRail folder row', () => {
+  it('announces what each top-level count represents', () => {
+    const container = rail()
+    const all = [...container.querySelectorAll<HTMLButtonElement>('button')]
+      .find(button => button.textContent?.includes(t('rss.channel_all')))
+    expect(all?.querySelector('[aria-label]')?.getAttribute('aria-label')).toBe(t('rss.count_feeds', { n: 1 }))
+  })
+
   it('names the collapse toggle and points it at the region it opens', () => {
     const container = rail()
     const toggle = toggleOf(folderRow(container))

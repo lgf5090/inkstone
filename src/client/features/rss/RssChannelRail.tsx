@@ -69,6 +69,7 @@ import { vaultChannels } from './vault'
 import { FeedMark, feedIconUrl } from './FeedMark'
 import { useRss } from './store'
 import { feedCacheLine } from './cacheLine'
+import type { MessageKey } from '@shared/locales/en-US'
 
 export const RSS_FEED_DRAG = 'application/x-inkstone-rss-feed'
 export const RSS_GROUP_DRAG = 'application/x-inkstone-rss-group'
@@ -185,13 +186,13 @@ export function RssChannelRail({ onPick }: { onPick?: () => void }) {
       className="rss-tap-target flex h-full w-full min-w-0 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] lg:w-56"
     >
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
-        <Row label={t('rss.channel_all')} icon={Layers} count={counts.total} active={active === 'all'} onSelect={() => go({ kind: 'all' })} />
-        <Row label={t('rss.channel_unread')} icon={MailOpen} count={counts.total} active={active === 'unread'} onSelect={() => go({ kind: 'unread' })} />
-        <Row label={t('rss.channel_starred')} icon={Star} count={library.favorites.length} active={active === 'starred'} onSelect={() => go({ kind: 'starred' })} />
-        <Row label={t('rss.channel_later')} icon={Bookmark} count={library.readLater.length} active={active === 'later'} onSelect={() => go({ kind: 'later' })} />
-        <Row label={t('rss.channel_recent')} icon={Clock} count={Object.keys(library.opened).length} active={active === 'recent'} onSelect={() => go({ kind: 'recent' })} />
+        <Row label={t('rss.channel_all')} icon={Layers} count={library.feeds.length} countKind="feeds" active={active === 'all'} onSelect={() => go({ kind: 'all' })} />
+        <Row label={t('rss.channel_unread')} icon={MailOpen} count={counts.total} countKind="unread" active={active === 'unread'} onSelect={() => go({ kind: 'unread' })} />
+        <Row label={t('rss.channel_starred')} icon={Star} count={library.favorites.length} countKind="articles" active={active === 'starred'} onSelect={() => go({ kind: 'starred' })} />
+        <Row label={t('rss.channel_later')} icon={Bookmark} count={library.readLater.length} countKind="articles" active={active === 'later'} onSelect={() => go({ kind: 'later' })} />
+        <Row label={t('rss.channel_recent')} icon={Clock} count={Object.keys(library.opened).length} countKind="opened" active={active === 'recent'} onSelect={() => go({ kind: 'recent' })} />
         {hiddenCount > 0 && (
-          <Row label={t('rss.channel_hidden')} icon={FolderMinus} count={hiddenCount} active={active === 'hidden'} onSelect={() => go({ kind: 'hidden' })} onContextMenu={event => openMenu(event, { kind: 'blank' })} />
+          <Row label={t('rss.channel_hidden')} icon={FolderMinus} count={hiddenCount} countKind="articles" active={active === 'hidden'} onSelect={() => go({ kind: 'hidden' })} onContextMenu={event => openMenu(event, { kind: 'blank' })} />
         )}
 
         <div className="mt-4 mb-1 flex items-center gap-1 px-2">
@@ -261,6 +262,7 @@ export function RssChannelRail({ onPick }: { onPick?: () => void }) {
                 label={folder.name}
                 icon={FolderOpen}
                 count={folder.count}
+                countKind="items"
                 active={active === `vault:${folder.id}`}
                 onSelect={() => go({ kind: 'vault', folderId: folder.id })}
               />
@@ -279,6 +281,7 @@ export function RssChannelRail({ onPick }: { onPick?: () => void }) {
                 label={tagDisplay.get(tag) ?? tag}
                 icon={Hash}
                 count={total}
+                countKind="subscriptions"
                 active={active === `tag:${tag}`}
                 onSelect={() => go({ kind: 'tag', tag })}
                 menuTarget={`tag:${tag}`}
@@ -382,9 +385,7 @@ function FolderBranch({ node, depth, setSize, posInSet, shelfFeeds, counts, arti
               : (collapsed ? <FolderClosed size={13} className="shrink-0 opacity-70" /> : <FolderOpen size={13} className="shrink-0 opacity-70" />)}
           <span className="min-w-0 flex-1 truncate">{node.name}</span>
           {(counts.groups.get(node.id) ?? 0) > 0 && (
-            <span className="shrink-0 text-[length:var(--text-10-5)] font-medium tabular-nums text-[var(--text-quaternary)]">
-              {(counts.groups.get(node.id) ?? 0) > 99 ? '99+' : counts.groups.get(node.id)}
-            </span>
+            <CountBadge value={counts.groups.get(node.id) ?? 0} kind="unread" />
           )}
         </button>
       </div>
@@ -502,9 +503,7 @@ function FeedRow({ feed, unread, loaded, active, depth, setSize, posInSet, dropT
       {feed.pinned && <Pin size={10} className="shrink-0 opacity-55" aria-hidden="true" />}
       <span className="min-w-0 flex-1 truncate">{feed.title}</span>
       {feed.tags.length > 0 && <Hash size={10} className="shrink-0 opacity-45" aria-hidden="true" />}
-      {loaded && unread > 0 && (
-        <span className="shrink-0 text-[length:var(--text-10-5)] font-medium tabular-nums text-[var(--text-quaternary)]">{unread > 99 ? '99+' : unread}</span>
-      )}
+      {loaded && unread > 0 && <CountBadge value={unread} kind="unread" />}
     </button>
   )
   // The row is one line tall and the count has nowhere to go but here: what this device holds for
@@ -536,10 +535,22 @@ function dropOnGroup(event: React.DragEvent, groupId: string): void {
   if (moved && moved !== groupId) state.moveGroupTo(moved, groupId)
 }
 
-function Row({ icon: Icon, label, count, active, onSelect, trailing, hint, muted, showCount = true, menuTarget, onContextMenu }: {
+type CountKind = 'feeds' | 'unread' | 'articles' | 'opened' | 'subscriptions' | 'items'
+
+function CountBadge({ value, kind }: { value: number, kind: CountKind }): React.ReactElement {
+  const label = t(`rss.count_${kind}` as MessageKey, { n: value })
+  return (
+    <span aria-label={label} className="shrink-0 text-[length:var(--text-10-5)] font-medium tabular-nums text-[var(--text-quaternary)]">
+      {value > 99 ? '99+' : value}
+    </span>
+  )
+}
+
+function Row({ icon: Icon, label, count, countKind = 'items', active, onSelect, trailing, hint, muted, showCount = true, menuTarget, onContextMenu }: {
   icon?: typeof Rss
   label: string
   count: number
+  countKind?: CountKind
   active: boolean
   onSelect: () => void
   trailing?: React.ReactNode
@@ -571,9 +582,7 @@ function Row({ icon: Icon, label, count, active, onSelect, trailing, hint, muted
     >
       {Icon && <Icon size={13} className="shrink-0 opacity-70" />}
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {showCount && count > 0 && (
-        <span className="shrink-0 text-[length:var(--text-10-5)] font-medium tabular-nums text-[var(--text-quaternary)]">{count > 99 ? '99+' : count}</span>
-      )}
+      {showCount && count > 0 && <CountBadge value={count} kind={countKind} />}
       {trailing}
     </button>
   )

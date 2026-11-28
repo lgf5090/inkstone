@@ -138,6 +138,24 @@ describe('the article toolbar', () => {
   })
 })
 
+describe('reader navigation scope', () => {
+  it('does not step from the visible unread result into a filtered-out read article', async () => {
+    const unread = entryFor(PLAIN_LINK, 'visible-unread')
+    const read = entryFor(PLAIN_LINK, 'filtered-read')
+    useRss.setState({
+      ...original,
+      status: 'ready',
+      library: { ...emptyLibrary(), feeds: [feed], readIds: [read.id] },
+      articles: { [FEED_ID]: [unread, read] },
+      channel: { kind: 'all' },
+      views: { all: { entryId: unread.id, filter: 'unread', query: '', sort: 'newest', version: 'original', platform: 'all', listTop: 0, readerTop: 0 } },
+      openEntry: vi.fn(async () => {}),
+    })
+    await act(async () => { root.render(createElement(RssReader)) })
+    expect(toolbar(t('rss.next_article'))?.disabled).toBe(true)
+  })
+})
+
 describe('copying an article link', () => {
   it('shows a danger toast when the clipboard refuses the write', async () => {
     await mount(entryFor(PLAIN_LINK, 'copy-entry'))
