@@ -24,6 +24,9 @@ interface SettingsBody {
 }
 
 type MemberSettingsView = { canEdit: false; api: { configured: boolean } }
+type OwnerSettingsView = YouTubeSettingsView & {
+  api: YouTubeSettingsView['api'] & { error?: string | null }
+}
 type SettingsView = YouTubeSettingsView | OwnerSettingsView | MemberSettingsView
 
 async function viewFor(
