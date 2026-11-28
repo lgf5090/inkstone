@@ -22,6 +22,8 @@ describe('podcast progress store', () => {
     await store.save('episode-1', 1_000, 60_000)
     await store.save('episode-1', 2_000, 60_000)
     expect(await store.get('episode-1')).toMatchObject({ programId: 'episode-1', positionMs: 2_000, durationMs: 60_000 })
+    await store.save('episode-1', 59_500, 60_000)
+    expect(await store.get('episode-1')).toMatchObject({ positionMs: 59_500, listened: true })
     expect(sqlite.prepare(`SELECT COUNT(*) AS count FROM music_podcast_progress`).get()).toEqual({ count: 1 })
     const other = new MusicPodcastProgressStore(makeD1(sqlite), 'u2')
     expect(await other.get('episode-1')).toBeNull()

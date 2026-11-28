@@ -4,6 +4,7 @@ export interface MusicPodcastProgress {
   programId: string
   positionMs: number
   durationMs: number
+  listened: boolean
   updatedAt: number
 }
 
@@ -25,6 +26,7 @@ export class MusicPodcastProgressStore {
       programId: row.program_id,
       positionMs: row.position_ms,
       durationMs: row.duration_ms,
+      listened: row.duration_ms > 0 && row.position_ms >= row.duration_ms - 1_000,
       updatedAt: row.updated_at,
     } : null
   }
@@ -41,6 +43,6 @@ export class MusicPodcastProgressStore {
          duration_ms = excluded.duration_ms,
          updated_at = excluded.updated_at`,
     ).bind(this.userId, programId, position, duration, updatedAt).run()
-    return { programId, positionMs: position, durationMs: duration, updatedAt }
+    return { programId, positionMs: position, durationMs: duration, listened: duration > 0 && position >= duration - 1_000, updatedAt }
   }
 }
