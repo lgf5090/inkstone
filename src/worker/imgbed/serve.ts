@@ -53,49 +53,73 @@ function parseByteRange(value: string, total: number): { start: number; end: num
   return { start, end: Math.min(end, total - 1) }
 }
 
+async function* chunkBytes(
+  parts: ImgbedPart[],
+  channel: NonNullable<Awaited<ReturnType<typeof resolveChannel>>>,
+  range: { start: number; end: number } | null,
+): AsyncGenerator<Uint8Array> {
+  let cursor = 0
+  for (const part of parts) {
+    const size = Number(part.size ?? 0)
+    const partStart = cursor
+    const partEnd = cursor + size - 1
+    cursor += size
+    if (range && (partEnd < range.start || partStart > range.end)) continue
+    const response = await fetchChunkPart(channel, part)
+    if (!response?.ok) throw new Error('Chunked part unavailable')
+    if (!response.body) throw new Error('Chunked part has no body')
+    const reader = response.body.getReader()
+    const skip = range ? Math.max(0, range.start - partStart) : 0
+    let remaining = range ? Math.max(0, Math.min(size, range.end - partStart + 1) - skip) : size
+    let skipped = 0
+    try {
+      while (remaining > 0) {
+        const { done, value } = await reader.read()
+        if (done) break
+        let chunk = value
+        if (skipped < skip) {
+          const take = Math.min(skip - skipped, chunk.byteLength)
+          skipped += take
+          chunk = chunk.subarray(take)
+        }
+        if (!chunk.byteLength) continue
+        const take = Math.min(remaining, chunk.byteLength)
+        yield chunk.subarray(0, take)
+        remaining -= take
+      }
+      if (remaining > 0) throw new Error('Chunked part ended before its declared size')
+    } finally {
+      await reader.cancel().catch(() => {})
+    }
+  }
+}
+
 async function chunkedResponse(file: ImgbedFile, channel: NonNullable<Awaited<ReturnType<typeof resolveChannel>>>, range: string | null, headers: Headers): Promise<Response | null> {
   const parts = (file.parts ?? []).toSorted((a, b) => a.index - b.index)
   if (!parts.length) return null
   const total = parts.reduce((sum, part) => sum + Number(part.size ?? 0), 0)
   headers.set('ETag', `"${file.createdAt}-${total}"`)
-  if (range) {
-    const parsed = parseByteRange(range, total)
-    if (!parsed) return new Response('Range Not Satisfiable', { status: 416 })
-    const chunks: Uint8Array[] = []
-    let cursor = 0
-    for (const part of parts) {
-      const size = Number(part.size ?? 0)
-      const partStart = cursor
-      const partEnd = cursor + size - 1
-      if (partEnd >= parsed.start && partStart <= parsed.end) {
-        const response = await fetchChunkPart(channel, part)
-        if (!response?.ok) return null
-        const bytes = new Uint8Array(await response.arrayBuffer())
-        const from = Math.max(0, parsed.start - partStart)
-        const to = Math.min(bytes.byteLength, parsed.end - partStart + 1)
-        chunks.push(bytes.subarray(from, to))
-      }
-      cursor += size
-    }
-    const output = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0))
-    let offset = 0
-    for (const chunk of chunks) { output.set(chunk, offset); offset += chunk.byteLength }
-    headers.set('Content-Range', `bytes ${parsed.start}-${parsed.end}/${total}`)
-    headers.set('Content-Length', String(output.byteLength))
-    return new Response(output, { status: 206, headers })
-  }
-  headers.set('Content-Length', String(total))
+  const parsed = range ? parseByteRange(range, total) : null
+  if (range && !parsed) return new Response('Range Not Satisfiable', { status: 416, headers: { 'Content-Range': `bytes */${total}` } })
+  const length = parsed ? parsed.end - parsed.start + 1 : total
+  if (parsed) headers.set('Content-Range', `bytes ${parsed.start}-${parsed.end}/${total}`)
+  headers.set('Content-Length', String(length))
+  const iterator = chunkBytes(parts, channel, parsed)
   const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      for (const part of parts) {
-        const response = await fetchChunkPart(channel, part)
-        if (!response?.ok) { controller.error(new Error('Chunked part unavailable')); return }
-        controller.enqueue(new Uint8Array(await response.arrayBuffer()))
+    async pull(controller) {
+      try {
+        const { done, value } = await iterator.next()
+        if (done) controller.close()
+        else controller.enqueue(value)
+      } catch (error) {
+        controller.error(error)
       }
-      controller.close()
+    },
+    async cancel() {
+      await iterator.return(undefined)
     },
   })
-  return new Response(stream, { status: 200, headers })
+  return new Response(stream, { status: parsed ? 206 : 200, headers })
 }
 
 async function transformResponse(
