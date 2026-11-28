@@ -1,4 +1,4 @@
-import { act } from 'react'
+import { act, StrictMode } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SavedYouTubeVideo, YouTubeAddress, YouTubeVideo } from '@shared/youtube/model'
 import { initI18n, t } from '../../../lib/i18n'
@@ -118,6 +118,13 @@ function list(value: YouTubeAddress, onPageChange?: (token: string | null) => vo
 }
 
 describe('VideoList request keys', () => {
+  it('retries the first request after StrictMode aborts the abandoned effect', async () => {
+    rendered = renderElement(<StrictMode>{list(address({ range: 'all' }))}</StrictMode>)
+    await settle()
+    expect(fetchDiscover).toHaveBeenCalledTimes(2)
+    expect(rendered.container.querySelectorAll('[data-video-id]')).toHaveLength(2)
+  })
+
   it('reuses the popular response when only range or sort changes', async () => {
     rendered = renderElement(list(address()))
     await settle()

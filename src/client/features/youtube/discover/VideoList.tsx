@@ -174,6 +174,7 @@ export function VideoList({
     return () => {
       generationRef.current++
       abortRef.current?.abort()
+      if (lastRequestKeyRef.current === requestKey) lastRequestKeyRef.current = ''
     }
   }, [mode, queryKey, sortKey, rangeKey, categoryKey, refreshKey, channelId, playlistId, address.pageToken, requestPage])
 
