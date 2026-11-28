@@ -16,7 +16,7 @@ import {
 } from '@shared/imgbed/model'
 import { parseSettingsGroup, type ImgbedOthersSettings, type ImgbedSecuritySettings } from '@shared/imgbed/settings'
 import { requireImgbedActor, type ImgbedActor } from './auth'
-import { getResolvedChannel, listResolvedChannels } from './channels'
+import { getResolvedChannel, listResolvedChannels, publicChannel } from './channels'
 import {
   addFileTags,
   allDirectories,
@@ -49,7 +49,7 @@ export function actorCanManage(actor: ImgbedActor | null): boolean {
 
 export function redactImgbedFile(file: ImgbedFile, privileged: boolean): ImgbedFile {
   if (privileged) return file
-  return { ...file, objectKey: '', uploadIp: null, uploadAddress: null, parts: null }
+  return { ...file, objectKey: '', uploadIp: null, uploadAddress: null, externalLink: null, parts: null }
 }
 
 export const imgbedManageRoutes = new Hono<AppBindings>()
@@ -158,7 +158,7 @@ imgbedManageRoutes.get('/manage/quota', async (c) => {
   await requireImgbedActor(c, 'manage')
   const channels = await listResolvedChannels(c.env, c.env.DB, true)
   const usage = await getChannelUsage(c.env.DB)
-  return c.json({ channels, usage })
+  return c.json({ channels: channels.map((channel) => publicChannel(channel)), usage })
 })
 
 imgbedManageRoutes.get('/manage/files/links', async (c) => {
@@ -240,7 +240,8 @@ imgbedManageRoutes.post('/manage/files/rename', async (c) => {
   if (!channel) throw ApiError.badRequest('The file channel is not configured')
   const move = await moveWholeFile(c.env, channel, file, newId, file.fileType)
   await renameFileRow(c.env.DB, file.id, newId, move.objectKey)
-  return c.json(await getFile(c.env.DB, newId))
+  const renamed = await getFile(c.env.DB, newId)
+  return c.json(renamed ? redactImgbedFile(renamed, actorCanManage(actor)) : null)
 })
 
 imgbedManageRoutes.post('/manage/files/move', async (c) => {

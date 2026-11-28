@@ -24,6 +24,23 @@ export interface ResolvedChannel extends ImgbedChannel {
   credentials: ImgbedSecretRecord
 }
 
+export function publicChannel(channel: ResolvedChannel, includeSensitiveConfig = false): ImgbedChannel {
+  const config = { ...channel.config }
+  if (!includeSensitiveConfig && config.headers && typeof config.headers === 'object' && !Array.isArray(config.headers)) {
+    config.headers = Object.fromEntries(Object.keys(config.headers).map((key) => [key, '']))
+  }
+  return {
+    id: channel.id,
+    type: channel.type,
+    name: channel.name,
+    config,
+    enabled: channel.enabled,
+    fixed: channel.fixed,
+    quota: channel.quota,
+    hasCredentials: channel.hasCredentials,
+  }
+}
+
 const ENV_CHANNEL_IDS: Record<ImgbedChannelType, string> = {
   telegram: 'env_telegram_0000000000000000',
   cfr2: 'env_cfr2_00000000000000000000',

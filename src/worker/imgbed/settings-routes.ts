@@ -25,6 +25,7 @@ import {
   deleteChannel,
   getChannelRow,
   listResolvedChannels,
+  publicChannel,
   saveChannel,
   type ResolvedChannel,
 } from './channels'
@@ -36,14 +37,6 @@ export const imgbedSettingsRoutes = new Hono<AppBindings>()
 function settingsError(error: unknown): never {
   if (error instanceof ImgbedSettingsError) throw ApiError.badRequest(error.message)
   throw error
-}
-
-function publicChannel(channel: ResolvedChannel) {
-  return {
-    id: channel.id, type: channel.type, name: channel.name, config: channel.config,
-    enabled: channel.enabled, fixed: channel.fixed, quota: channel.quota,
-    hasCredentials: channel.hasCredentials,
-  }
 }
 
 function channelSecrets(channel: ResolvedChannel): { hasPassword: boolean; hasToken: boolean } {
@@ -72,9 +65,14 @@ imgbedSettingsRoutes.get('/config', async (c) => {
 
 imgbedSettingsRoutes.get('/channels', async (c) => {
   const actor = await requireImgbedActor(c, 'list')
-  const includeDisabled = new URL(c.req.url).searchParams.get('includeDisabled') === 'true' && actor!.role === 'owner'
+  const ownerSession = actor!.kind === 'session' && actor!.role === 'owner'
+  const includeDisabled = new URL(c.req.url).searchParams.get('includeDisabled') === 'true' && ownerSession
   const channels = await listResolvedChannels(c.env, c.env.DB, includeDisabled)
-  return c.json({ channels: channels.map((channel) => ({ ...publicChannel(channel), ...channelSecrets(channel) })) })
+  return c.json({
+    channels: channels.map((channel) => ownerSession
+      ? { ...publicChannel(channel, true), ...channelSecrets(channel) }
+      : { id: channel.id, type: channel.type, name: channel.name, fixed: channel.fixed }),
+  })
 })
 
 imgbedSettingsRoutes.post('/channels', async (c) => {
