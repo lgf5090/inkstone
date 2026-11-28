@@ -40,6 +40,8 @@ const SAVE_DELAY_MS = 600
 export const MUSIC_RATE_RANGE = { min: 0.5, max: 3, step: 0.25 } as const
 export const MUSIC_VOLUME_RANGE = { min: 0, max: 1 } as const
 export const MUSIC_CROSSFADE_RANGE = { min: 2, max: 12, step: 1 } as const
+export const MUSIC_OFFLINE_LIMITS = [512, 1024, 2048, 4096] as const
+export const DEFAULT_MUSIC_OFFLINE_LIMIT_MB = 1024
 
 export const LYRIC_FONT_SIZE_RANGE = { min: 14, max: 40 } as const
 export const LYRIC_LINE_HEIGHT_RANGE = { min: 1.2, max: 2.6 } as const
@@ -69,6 +71,7 @@ export interface MusicLocalPreferences {
   rate: number
   transitionMode: 'gapless' | 'crossfade' | 'off'
   crossfadeSeconds: number
+  offlineLimitMb: number
   eq: EqSettings
   lyrics: MusicLyricPreferences
   stageStyle: MusicStageStyle
@@ -86,6 +89,7 @@ export function defaultLocalPreferences(): MusicLocalPreferences {
     rate: 1,
     transitionMode: 'gapless',
     crossfadeSeconds: 6,
+    offlineLimitMb: DEFAULT_MUSIC_OFFLINE_LIMIT_MB,
     eq: { ...DEFAULT_EQ_SETTINGS, gains: [...DEFAULT_EQ_GAINS] },
     lyrics: { ...DEFAULT_LYRIC_PREFERENCES },
     stageStyle: 'classic',
@@ -183,6 +187,7 @@ function readLocal(value: unknown): MusicLocalPreferences {
       MUSIC_CROSSFADE_RANGE.min,
       MUSIC_CROSSFADE_RANGE.max,
     )),
+    offlineLimitMb: MUSIC_OFFLINE_LIMITS.find((limit) => limit === value.offlineLimitMb) ?? defaults.offlineLimitMb,
     eq: sanitizeEqSettings(value.eq),
     lyrics: readLyrics(value.lyrics),
     stageStyle: oneOf(value.stageStyle, MUSIC_STAGE_STYLES, defaults.stageStyle),
@@ -229,6 +234,7 @@ function mergeLocal(current: MusicLocalPreferences, patch: Partial<MusicLocalPre
   next.rate = clamp(next.rate, MUSIC_RATE_RANGE.min, MUSIC_RATE_RANGE.max)
   next.transitionMode = oneOf(next.transitionMode, ['gapless', 'crossfade', 'off'] as const, current.transitionMode)
   next.crossfadeSeconds = Math.trunc(clamp(next.crossfadeSeconds, MUSIC_CROSSFADE_RANGE.min, MUSIC_CROSSFADE_RANGE.max))
+  next.offlineLimitMb = MUSIC_OFFLINE_LIMITS.find((limit) => limit === next.offlineLimitMb) ?? current.offlineLimitMb
   if (!isPlayMode(next.mode)) next.mode = current.mode
   next.stageStyle = oneOf(next.stageStyle, MUSIC_STAGE_STYLES, current.stageStyle)
   next.preferredLyricsPane = next.preferredLyricsPane === 'stage' ? 'stage' : 'lyrics'

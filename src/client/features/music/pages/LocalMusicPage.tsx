@@ -3,17 +3,21 @@ import { useEffect, useId, useMemo, useState, type ReactElement } from 'react'
 import { formatBytes, formatDuration } from '@shared/music/format'
 import { MUSIC_LIMITS } from '@shared/music/constants'
 import type { MusicTrack } from '@shared/music/model'
-import { Clock3, HardDrive, ListChecks, Music, Pencil, Search, Trash2, X } from 'lucide-react'
+import { Clock3, Download, HardDrive, ListChecks, Music, Pencil, Search, Trash2, WifiOff, X } from 'lucide-react'
 import { Button } from '../../../components/primitives'
 import { Input, Segmented } from '../../../components/form'
 import { Empty } from '../../../components/feedback'
-import { Modal, confirm } from '../../../components/overlay'
+import { Modal, confirm, type MenuItem } from '../../../components/overlay'
 import { navigateToAddress } from '../../../lib/app-history'
+import { useSession } from '../../../store/session'
 import { useUi } from '../../../store/ui'
 import { musicApi } from '../api'
 import { useMusicQuery } from '../query'
 import { useMusicLibrary } from '../store/library'
 import { useMusicPlayer } from '../store/player'
+import { useMusicSettings } from '../store/settings'
+import { listOfflineTracks, removeOfflineTrack, saveOfflineTrackFromStream } from '../offline/store'
+import { OfflineLibraryPanel } from '../components/OfflineLibraryPanel'
 import { SongList } from '../components/SongList'
 import {
   mergeVisibleOrder,
@@ -52,6 +56,9 @@ export function LocalMusicPage(): ReactElement {
   const [editing, setEditing] = useState<MusicTrack | null>(null)
   const [filter, setFilter] = useState('')
   const [source, setSource] = useState<SourceFilter>('all')
+  const [offlineOnly, setOfflineOnly] = useState(false)
+  const [offlineRevision, setOfflineRevision] = useState(0)
+  const [savingIds, setSavingIds] = useState<ReadonlySet<string>>(new Set())
   const [sort, setSort] = useState<MusicTrackSort | null>(null)
   const [manualOrder, setManualOrder] = useState<string[]>(() => readTrackOrder(ORDER_KEY))
   const [selectionMode, setSelectionMode] = useState(false)
@@ -65,6 +72,8 @@ export function LocalMusicPage(): ReactElement {
   const [moreHasMore, setMoreHasMore] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const trackRevision = useMusicLibrary((state) => state.trackRevision)
+  const userId = useSession((state) => state.user?.id ?? null)
+  const offlineLimitMb = useMusicSettings((state) => state.local.offlineLimitMb)
   const playlists = useMusicLibrary((state) => state.playlists)
   const addPlaylistTracks = useMusicLibrary((state) => state.addPlaylistTracks)
   const query = useMusicQuery(async () => {
@@ -81,6 +90,8 @@ export function LocalMusicPage(): ReactElement {
       total: answers.reduce((sum, answer) => sum + (answer.total ?? answer.items.length), 0),
     }
   }, [trackRevision])
+  const offlineQuery = useMusicQuery(() => listOfflineTracks(userId ?? ''), [userId, offlineRevision])
+  const offlineIds = useMemo(() => new Set((offlineQuery.data ?? []).map((item) => item.trackId)), [offlineQuery.data])
   const baseTracks = query.data?.tracks ?? []
   const tracks = useMemo(() => {
     if (moreTracks.length === 0) return baseTracks
@@ -103,6 +114,7 @@ export function LocalMusicPage(): ReactElement {
   const visible = useMemo(() => {
     const keyword = filter.trim().toLowerCase()
     let list = source === 'all' ? tracks : tracks.filter((track) => trackSource(track) === source)
+    if (offlineOnly) list = list.filter((track) => offlineIds.has(track.id))
     if (keyword) {
       list = list.filter((track) => {
         const haystack = `${track.title} ${track.artists.map((artist) => artist.name).join(' ')} ${track.album}`.toLowerCase()
@@ -112,7 +124,7 @@ export function LocalMusicPage(): ReactElement {
     if (sort) return sortTracks(list, sort)
     if (manualOrder.length > 0) return orderByManualIds(list, manualOrder)
     return list
-  }, [tracks, filter, source, sort, manualOrder])
+  }, [tracks, filter, source, offlineOnly, offlineIds, sort, manualOrder])
 
   const shown = useMemo(() => visible.slice(0, renderLimit), [visible, renderLimit])
 
@@ -125,11 +137,52 @@ export function LocalMusicPage(): ReactElement {
   useEffect(() => {
     setSelectedIds(new Set())
     setRenderLimit(200)
-  }, [filter, source, sort])
+  }, [filter, source, offlineOnly, sort])
 
   const play = (track: MusicTrack, queue: readonly MusicTrack[]): void => {
     void useMusicPlayer.getState().playTrack(track, { queue })
   }
+
+  const toggleOffline = async (track: MusicTrack): Promise<void> => {
+    if (!userId) return
+    const saved = offlineIds.has(track.id)
+    if (saved) {
+      const approved = await confirm({
+        title: musicText('music.offline.remove'),
+        description: musicText('music.offline.remove_body', { name: track.title }),
+        confirmLabel: musicText('music.offline.remove'),
+        tone: 'danger',
+      })
+      if (!approved) return
+    }
+    setSavingIds((current) => new Set(current).add(track.id))
+    try {
+      if (saved) {
+        await removeOfflineTrack(userId, track.id)
+        useUi.getState().toast({ title: musicText('music.offline.removed'), tone: 'success' })
+      } else {
+        await saveOfflineTrackFromStream(userId, track, musicApi.streamUrl(track.id), offlineLimitMb * 1024 * 1024)
+        useUi.getState().toast({ title: musicText('music.offline.saved'), tone: 'success' })
+      }
+      setOfflineRevision((revision) => revision + 1)
+    } catch (error) {
+      toastFailure(musicText('music.offline.failed'), error)
+    } finally {
+      setSavingIds((current) => {
+        const next = new Set(current)
+        next.delete(track.id)
+        return next
+      })
+    }
+  }
+
+  const offlineMenuItems = (track: MusicTrack): MenuItem[] => [{
+    id: 'offline',
+    label: musicText(savingIds.has(track.id) ? 'music.offline.saving' : offlineIds.has(track.id) ? 'music.offline.remove' : 'music.offline.save'),
+    icon: offlineIds.has(track.id) ? <Trash2 size={14} /> : <Download size={14} />,
+    disabled: savingIds.has(track.id),
+    onSelect: () => { void toggleOffline(track) },
+  }]
 
   const loadMore = async (): Promise<void> => {
     const nextPage = morePage + 1
@@ -285,6 +338,7 @@ export function LocalMusicPage(): ReactElement {
   const clearFilters = (): void => {
     setFilter('')
     setSource('all')
+    setOfflineOnly(false)
   }
 
   const sourceOptions = SOURCE_OPTIONS.map((option) => ({ value: option.value, label: musicText(option.key) }))
@@ -324,6 +378,15 @@ export function LocalMusicPage(): ReactElement {
           size="sm"
           label={musicText('music.local.source_filter')}
         />
+        <Button
+          size="sm"
+          variant={offlineOnly ? 'primary' : 'secondary'}
+          aria-pressed={offlineOnly}
+          icon={<WifiOff size={14} aria-hidden="true" />}
+          onClick={() => setOfflineOnly((current) => !current)}
+        >
+          {musicText('music.offline.filter')}
+        </Button>
         <span className="text-[length:var(--text-11)] tabular-nums text-[var(--text-tertiary)]">
           {musicText('music.local.filter_count', { shown: visible.length, total: totalCount })}
         </span>
@@ -360,6 +423,13 @@ export function LocalMusicPage(): ReactElement {
       )}
 
       <LibraryHealthPanel tracks={tracks} />
+      {userId && (
+        <OfflineLibraryPanel
+          userId={userId}
+          revision={offlineRevision}
+          onChange={() => setOfflineRevision((revision) => revision + 1)}
+        />
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-[var(--sp-2)]">
         <M3UActions tracks={visible} />
@@ -432,6 +502,8 @@ export function LocalMusicPage(): ReactElement {
             onPlay={play}
             onEditTrack={setEditing}
             onRemoveTrack={() => setSelectedIds(new Set())}
+            extraMenuItemsFor={offlineMenuItems}
+            offlineIds={offlineIds}
             columns={{ source: true, size: true }}
             sort={sort}
             onSort={cycleSort}

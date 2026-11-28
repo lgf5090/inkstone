@@ -20,6 +20,7 @@ import {
   LYRIC_FONT_SIZE_RANGE,
   LYRIC_LINE_HEIGHT_RANGE,
   MUSIC_CROSSFADE_RANGE,
+  MUSIC_OFFLINE_LIMITS,
   useMusicSettings,
 } from '../store/settings'
 import { useMusicUi } from '../store/ui'
@@ -123,6 +124,10 @@ export function MusicSettingsPage(): ReactElement {
   const singleModes = SINGLE_MODES.map((option) => ({ value: option.value, label: t(option.key) }))
   const alignModes = ALIGN_MODES.map((option) => ({ value: option.value, label: t(option.key) }))
   const transitionModes = TRANSITION_MODES.map((option) => ({ value: option.value, label: t(option.key) }))
+  const offlineLimits = MUSIC_OFFLINE_LIMITS.map((limit) => ({
+    value: String(limit),
+    label: t('music.offline.limit_option', { size: limit }),
+  }))
 
   return (
     <div className="music-settings">
@@ -210,6 +215,14 @@ export function MusicSettingsPage(): ReactElement {
             />
           </SettingRow>
         )}
+        <SettingRow title={t('music.offline.limit')} description={t('music.offline.limit_hint')}>
+          <SelectMenu
+            label={t('music.offline.limit')}
+            value={String(local.offlineLimitMb)}
+            options={offlineLimits}
+            onChange={(value) => setLocal({ offlineLimitMb: Number(value) })}
+          />
+        </SettingRow>
         <SettingRow title={t('music.settings.pure_mode.title')} description={t('music.settings.pure_mode.description')}>
           <Switch checked={server.pureMode} disabled={!serverLoaded} onChange={(pureMode) => save({ pureMode })} label={t('music.settings.pure_mode.title')} />
         </SettingRow>

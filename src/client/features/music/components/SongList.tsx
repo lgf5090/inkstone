@@ -36,6 +36,8 @@ export interface SongListProps {
   /** `queue` is the list the pressed track started from, so the player can continue through it. */
   onPlay: (track: MusicTrack, queue: readonly MusicTrack[]) => void
   menuItemsFor?: (track: MusicTrack) => MenuItem[]
+  extraMenuItemsFor?: (track: MusicTrack) => MenuItem[]
+  offlineIds?: ReadonlySet<string>
   onEditTrack?: (track: MusicTrack) => void
   onRemoveTrack?: (track: MusicTrack) => void
   /** The merged library table adds source and size cells. */
@@ -117,6 +119,8 @@ export function SongList({
   loading = false,
   onPlay,
   menuItemsFor,
+  extraMenuItemsFor,
+  offlineIds,
   onEditTrack,
   onRemoveTrack,
   columns,
@@ -256,6 +260,8 @@ export function SongList({
                   active={current?.id === track.id}
                   playing={playing}
                   menuItems={menuItemsFor?.(track)}
+                  extraMenuItems={extraMenuItemsFor?.(track)}
+                  offline={offlineIds?.has(track.id)}
                   onPlay={(next) => onPlay(next, bucket.tracks)}
                   onEditTrack={onEditTrack}
                   onRemoveTrack={onRemoveTrack}

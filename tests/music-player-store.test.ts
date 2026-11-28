@@ -33,6 +33,16 @@ const engineMock = vi.hoisted(() => {
   }
 })
 const toastMock = vi.hoisted(() => vi.fn())
+const offlineMock = vi.hoisted(() => ({ get: vi.fn(async () => null as string | null) }))
+
+vi.mock('../src/client/store/session', () => ({
+  useSession: { getState: () => ({ user: { id: 'user-1' } }) },
+}))
+
+vi.mock('../src/client/features/music/offline/store', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/client/features/music/offline/store')>()
+  return { ...actual, getOfflinePlaybackUrl: offlineMock.get, revokeOfflineUrls: vi.fn() }
+})
 
 vi.mock('../src/client/store/ui', () => ({
   useUi: { getState: () => ({ toast: toastMock }) },
@@ -69,6 +79,7 @@ vi.mock('../src/client/features/music/player/engine', () => {
   }
 })
 
+import { musicApi } from '../src/client/features/music/api'
 import { MusicAutoplayBlockedError } from '../src/client/features/music/player/engine'
 import { emptyQueue, MAX_CONSECUTIVE_FAILURES } from '../src/client/features/music/player/queue'
 import {
@@ -170,6 +181,7 @@ beforeEach(() => {
   engineMock.setMuted.mockReset()
   engineMock.setRate.mockReset()
   toastMock.mockReset()
+  offlineMock.get.mockReset().mockResolvedValue(null)
   useMusicSettings.getState().resetLocal()
   resetPlayer()
   useMusicLibrary.getState().reset()
@@ -308,6 +320,30 @@ describe('music player store', () => {
     await Promise.resolve()
     expect(engineMock.preload).not.toHaveBeenCalled()
     expect(engineMock.clearPreload).toHaveBeenCalled()
+  })
+
+  it('prefers an offline object URL and skips network metadata preparation', async () => {
+    const offline = track('offline', { provider: 'upload', source: 'upload', updatedAt: 1 })
+    offlineMock.get.mockResolvedValue('blob:https://inkstone.test/offline-track')
+    const upsert = vi.spyOn(musicApi, 'upsertTracks').mockResolvedValue({ tracks: [offline] })
+    const probe = vi.spyOn(musicApi, 'mediaProbe')
+
+    await expect(useMusicPlayer.getState().playTrack(offline)).resolves.toBe(true)
+    expect(offlineMock.get).toHaveBeenCalledWith('user-1', offline.id)
+    expect(engineMock.play.mock.calls.at(-1)?.[0]).toMatchObject({ url: 'blob:https://inkstone.test/offline-track' })
+    expect(upsert).not.toHaveBeenCalled()
+    expect(probe).not.toHaveBeenCalled()
+  })
+
+  it('fails explicitly when a missing offline track is played without a network', async () => {
+    const offline = track('missing', { provider: 'upload', source: 'upload', updatedAt: 1 })
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const probe = vi.spyOn(musicApi, 'mediaProbe')
+
+    await expect(useMusicPlayer.getState().playTrack(offline)).resolves.toBe(false)
+    expect(useMusicPlayer.getState().status).toBe('error')
+    expect(useMusicPlayer.getState().error).toBe(MUSIC_PLAYER_ERROR_KEYS.playback)
+    expect(probe).not.toHaveBeenCalled()
   })
 
   it('keeps Web Audio off when the stream HEAD leaves this origin, and on when it stays', async () => {

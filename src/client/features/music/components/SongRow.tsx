@@ -67,6 +67,8 @@ export interface SongRowProps {
   disabledReason?: string
   /** Extra or replacement menu rows. Omitted means the built-in "play next" row. */
   menuItems?: MenuItem[]
+  extraMenuItems?: MenuItem[]
+  offline?: boolean
   onPlay: (track: MusicTrack) => void
   /** A page that owns an edit dialog can add the metadata action to the default menu. */
   onEditTrack?: (track: MusicTrack) => void
@@ -98,6 +100,8 @@ export function SongRow({
   playing = false,
   disabledReason,
   menuItems,
+  extraMenuItems,
+  offline = false,
   onPlay,
   onEditTrack,
   onRemoveTrack,
@@ -293,7 +297,7 @@ export function SongRow({
         : []),
   ]
 
-  const items = menuItems ?? [
+  const items = menuItems ? [...menuItems, ...(extraMenuItems ?? [])] : [
     {
       id: 'play',
       label: musicText('music.song.play'),
@@ -453,6 +457,7 @@ export function SongRow({
         void toggleFavorite(track)
       },
     },
+    ...(extraMenuItems ?? []),
   ]
   const hasMenu = items.length > 0
   const menuOpen = moreOpen || context.point !== null
@@ -514,6 +519,11 @@ export function SongRow({
               aria-label={musicText('music.song.pinned')}
               className="ms-1 inline-block text-[var(--accent)] align-[-1px]"
             />
+          )}
+          {offline && (
+            <span className="ms-1 inline-block rounded-[var(--r-sm)] bg-[var(--accent-soft)] px-1 align-[1px] text-[length:var(--text-9)] font-medium text-[var(--accent-on-soft)]">
+              {musicText('music.offline.available')}
+            </span>
           )}
         </span>
         <span className="music-row__meta" title={musicArtistNames(track)}>{musicArtistNames(track)}</span>

@@ -14,7 +14,9 @@ import { musicArtistNames } from '@shared/music/format'
 import type { MusicPlayMode, MusicTrack } from '@shared/music/model'
 import { ApiError } from '../../../lib/api'
 import { IS_DEMO_MODE } from '../../../lib/runtime'
+import { useSession } from '../../../store/session'
 import { musicApi } from '../api'
+import { getOfflinePlaybackUrl, OfflineStorageError, revokeOfflineUrls } from '../offline/store'
 import { musicText } from '../components/labels'
 import {
   MAX_CONSECUTIVE_FAILURES,
@@ -388,14 +390,20 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       syncMediaSession(get())
       return false
     }
+    if (error instanceof OfflineStorageError) {
+      set({ status: 'error', error: MUSIC_PLAYER_ERROR_KEYS.playback, errorDetail: detail })
+      syncMediaSession(get())
+      return false
+    }
     const current = currentTrack(state.queue)
     const code = error instanceof MusicPlaybackError ? error.code : null
     if (current && refreshedStreamTrackId !== current.id && (code === null || code === 2 || code === 4)) {
       refreshedStreamTrackId = current.id
       musicAudioEngine.stop()
+      const source = await resolvePlaybackSource(current)
       set({
         status: 'loading',
-        sourceUrl: `${streamUrlFor(current)}?retry=${Date.now()}`,
+        sourceUrl: source.offline ? source.url : `${source.url}?retry=${Date.now()}`,
         error: null,
         errorDetail: null,
       })
@@ -437,15 +445,32 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     musicAudioEngine.clearPreload()
   }
 
+  const resolvePlaybackSource = async (track: MusicTrack): Promise<{ url: string; offline: boolean }> => {
+    const userId = useSession.getState().user?.id
+    const online = typeof navigator === 'undefined' || navigator.onLine
+    if (userId) {
+      try {
+        const url = await getOfflinePlaybackUrl(userId, track.id)
+        if (url) return { url, offline: true }
+      } catch (error) {
+        if (!online) throw error
+        console.warn('[inkstone] Offline music lookup failed; using the network stream:', error)
+      }
+    }
+    if (!online) throw new OfflineStorageError('offline', 'This track is not saved for offline playback')
+    return { url: streamUrlFor(track), offline: false }
+  }
+
   const resolveTrackLoad = async (
     track: MusicTrack,
     sourceUrl: string,
     requestGeneration: number,
+    offline = false,
   ): Promise<ResolvedTrackLoad | null> => {
     const prefs = useMusicSettings.getState().local
     const graphWanted = prefs.eq.enabled || prefs.eq.leveling || prefs.normalize
     if (graphWanted) musicAudioEngine.prepareEqualizer()
-    if (track.updatedAt === 0) {
+    if (!offline && track.updatedAt === 0) {
       try {
         await musicApi.upsertTracks([track])
       } catch (error) {
@@ -458,7 +483,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     let peak = 0
     let preview = false
     let graphAllowed = true
-    if (track.provider === 'netease' && !track.r2Key) {
+    if (!offline && track.provider === 'netease' && !track.r2Key) {
       try {
         const response = await musicApi.mediaProbe(sourceUrl, {
           method: 'HEAD',
@@ -512,24 +537,26 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     if (!track || track.id === currentTrack(state.queue)?.id) return
     if (transitionCandidate?.sourceQueue === state.queue && transitionCandidate.track.id === track.id) return
     cancelTransition()
-    const sourceUrl = streamUrlFor(track)
     const candidate: TransitionCandidate = {
       sourceQueue: state.queue,
       queue: step.queue,
       track,
-      sourceUrl,
+      sourceUrl: '',
       generation,
       request: null,
     }
     transitionCandidate = candidate
-    musicAudioEngine.preload({
-      url: sourceUrl,
-      autoplay: false,
-      volume: state.volume,
-      muted: state.muted,
-      rate: state.rate,
-    })
-    void resolveTrackLoad(track, sourceUrl, generation).then((resolved) => {
+    void resolvePlaybackSource(track).then(async (source) => {
+      if (transitionCandidate !== candidate || candidate.generation !== generation) return
+      candidate.sourceUrl = source.url
+      musicAudioEngine.preload({
+        url: source.url,
+        autoplay: false,
+        volume: get().volume,
+        muted: get().muted,
+        rate: get().rate,
+      })
+      const resolved = await resolveTrackLoad(track, source.url, generation, source.offline)
       if (transitionCandidate !== candidate || candidate.generation !== generation) return
       candidate.request = resolved?.request ?? null
     }).catch((error: unknown) => {
@@ -614,9 +641,17 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       set({ status: 'idle', sourceUrl: '', error: null, errorDetail: null })
       return false
     }
-    const sourceUrl = state.sourceUrl || streamUrlFor(track)
     const request = ++generation
     cancelTransition()
+    let source: { url: string; offline: boolean }
+    try {
+      source = await resolvePlaybackSource(track)
+    } catch (error) {
+      if (request !== generation) return false
+      return handleFailure(error)
+    }
+    if (request !== generation) return false
+    const sourceUrl = source.url
     set({
       status: 'loading',
       sourceUrl,
@@ -629,7 +664,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       streamPeak: 0,
       bufferedFraction: 0,
     })
-    const resolved = await resolveTrackLoad(track, sourceUrl, request)
+    const resolved = await resolveTrackLoad(track, sourceUrl, request, source.offline)
     if (!resolved || request !== generation) return false
     const prefs = useMusicSettings.getState().local
     const graphWanted = prefs.eq.enabled || prefs.eq.leveling || prefs.normalize
@@ -1362,6 +1397,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
 function persistOnPageHide(): void {
   const state = useMusicPlayer.getState()
   persistPlayer(state.queue, musicAudioEngine.currentTimeMs() || state.positionMs)
+  revokeOfflineUrls(useSession.getState().user?.id)
 }
 
 if (typeof window !== 'undefined') {
