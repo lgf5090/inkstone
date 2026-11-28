@@ -34,7 +34,7 @@ import { newId } from '../lib/id'
 import { encryptMusicMountToken } from '../lib/crypto'
 import { readFormDataWithinLimit, readJson } from '../lib/request'
 import { MusicDownloadStore } from '../music/download-store'
-import { MusicStore } from '../music/store'
+import { MusicStore, normalizeMusicPage } from '../music/store'
 import { musicProviderFor } from '../music/providers/account'
 import { createMusicSourceResolver, resolveMusicSource } from '../music/providers/source'
 import { MusicProviderError, type MusicStreamSource } from '../music/providers/types'
@@ -105,7 +105,8 @@ musicDriveRoutes.get('/', async (c) => {
 /** The account's R2 objects, with the track snapshot that names each one when it still exists. */
 musicDriveRoutes.get('/r2', async (c) => {
   const store = new MusicStore(c.env.DB, c.get('userId'))
-  const objects = await store.listObjects(500)
+  const page = normalizeMusicPage(c.req.query('page'))
+  const objects = await store.listObjects(500, (page - 1) * 500)
   const result: MusicDriveR2Listing = {
     entries: objects.map((object) => ({
       key: object.r2Key,
@@ -117,6 +118,7 @@ musicDriveRoutes.get('/r2', async (c) => {
       createdAt: object.createdAt,
     })),
     truncated: objects.length >= 500,
+    page,
   }
   return c.json(result)
 })

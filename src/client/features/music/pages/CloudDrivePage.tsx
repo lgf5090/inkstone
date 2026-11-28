@@ -207,6 +207,7 @@ export function CloudDrivePage(): ReactElement {
     : null
   const [source, setSource] = useState<CloudSource>(requestedSource ?? 'r2')
   const [path, setPath] = useState('')
+  const [r2Page, setR2Page] = useState(1)
   const [pendingPath, setPendingPath] = useState<string | null>(null)
   const [uploadTask, setUploadTask] = useState<CloudUploadTask | null>(null)
   const [selectedPaths, setSelectedPaths] = useState<ReadonlySet<string>>(new Set())
@@ -267,11 +268,11 @@ export function CloudDrivePage(): ReactElement {
   const r2Query = useMusicQuery(async () => {
     const [drive, r2, uploads] = await Promise.all([
       musicApi.drive(),
-      musicApi.driveR2(),
+      musicApi.driveR2(r2Page),
       musicApi.tracks('upload'),
     ])
-    return { drive, entries: r2.entries, truncated: r2.truncated, tracks: uploads.items }
-  }, [], { enabled: source === 'r2' })
+    return { drive, entries: r2.entries, truncated: r2.truncated, page: r2.page, tracks: uploads.items }
+  }, [r2Page], { enabled: source === 'r2' })
   const webdavQuery = useMusicQuery(async () => {
     const [tracks, listing] = await Promise.all([musicApi.tracks('webdav'), musicApi.driveWebdav(path)])
     return { tracks: tracks.items, listing }
@@ -830,8 +831,28 @@ export function CloudDrivePage(): ReactElement {
                           onToggle={(key) => setSelectedKeys(toggle(selectedKeys, key))}
                           onEdit={(entry) => { void editR2Entry(entry) }}
                         />
-                        {r2Data.truncated && (
-                          <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{musicText('music.cloud.r2_truncated')}</p>
+                        {(r2Data.page > 1 || r2Data.truncated) && (
+                          <div className="flex items-center justify-between gap-[var(--sp-2)]">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              disabled={r2Data.page <= 1 || r2Query.status === 'loading'}
+                              onClick={() => setR2Page((page) => Math.max(1, page - 1))}
+                            >
+                              {musicText('music.pager.previous')}
+                            </Button>
+                            <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                              {musicText('music.pager.page', { page: r2Data.page })}
+                            </span>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              disabled={!r2Data.truncated || r2Query.status === 'loading'}
+                              onClick={() => setR2Page((page) => page + 1)}
+                            >
+                              {musicText('music.pager.next')}
+                            </Button>
+                          </div>
                         )}
                       </>
                     )

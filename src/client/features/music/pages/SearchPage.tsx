@@ -81,7 +81,7 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
   const resultKey = JSON.stringify([term, type, page])
   const hot = useMusicQuery(() => musicApi.hot(), [], { enabled: !searching })
   const resultQuery = useMusicQuery(
-    async () => ({ key: resultKey, result: await musicApi.search(type, term, page, PAGE_SIZE) }),
+    async (signal) => ({ key: resultKey, result: await musicApi.search(type, term, page, PAGE_SIZE, signal) }),
     [term, type, page],
     { enabled: searching },
   )

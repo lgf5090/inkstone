@@ -250,6 +250,9 @@ export function LocalMusicPage(): ReactElement {
         tone: skipped.length > 0 ? 'warning' : 'success',
       })
     } catch (error) {
+      for (const id of removed) await useMusicPlayer.getState().removeFromQueue(id)
+      useMusicLibrary.getState().bumpTrackRevision()
+      query.reload()
       useUi.getState().toast({
         title: musicText('music.local.batch_remove_failed'),
         description: error instanceof Error ? error.message : String(error),

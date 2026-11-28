@@ -170,7 +170,7 @@ describe('SearchPage', () => {
       resolvePageTwo({ ...emptyResult('song'), tracks: [track('p2', 'Page two result')], total: 31 })
       await Promise.resolve()
     })
-    expect(search).toHaveBeenLastCalledWith('song', 'pages', 2, 30)
+    expect(search).toHaveBeenLastCalledWith('song', 'pages', 2, 30, expect.any(AbortSignal))
     expect(rendered.container.textContent).toContain('Page two result')
   })
 
@@ -192,7 +192,7 @@ describe('SearchPage', () => {
       resolveNext({ ...emptyResult('song'), tracks: [track('new', 'New result')], total: 1 })
       await Promise.resolve()
     })
-    expect(search).toHaveBeenLastCalledWith('song', 'new', 1, 30)
+    expect(search).toHaveBeenLastCalledWith('song', 'new', 1, 30, expect.any(AbortSignal))
     expect(rendered.container.textContent).toContain('New result')
   })
 })

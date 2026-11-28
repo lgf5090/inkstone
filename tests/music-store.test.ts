@@ -702,6 +702,20 @@ describe('music remediation data contracts', () => {
     expect(refreshed[0]?.id).toBe(saved[0]?.id)
   })
 
+  it('pages stored objects without dropping rows after the first page', async () => {
+    const insert = sqlite.prepare(
+      `INSERT INTO music_object (user_id, r2_key, track_id, format, quality, size, sha256, created_at)
+       VALUES ('u1', ?, NULL, 'mp3', 'original', 1, '', ?)`,
+    )
+    insert.run('music/mp3/u1/a.mp3', 1)
+    insert.run('music/mp3/u1/b.mp3', 2)
+    insert.run('music/mp3/u1/c.mp3', 3)
+    const first = await store.listObjects(2, 0)
+    const second = await store.listObjects(2, 2)
+    expect(first.map((entry) => entry.r2Key)).toEqual(['music/mp3/u1/c.mp3', 'music/mp3/u1/b.mp3'])
+    expect(second.map((entry) => entry.r2Key)).toEqual(['music/mp3/u1/a.mp3'])
+  })
+
   it('deduplicates a play window and accumulates duration in the daily aggregate', async () => {
     const track = await createTrack()
     const first = await store.recordHistory({ trackId: track.id, playedAt: 1_000, durationPlayed: 10_000 })

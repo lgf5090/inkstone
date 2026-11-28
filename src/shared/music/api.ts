@@ -361,6 +361,7 @@ export interface MusicDriveR2Entry {
 export interface MusicDriveR2Listing {
   entries: MusicDriveR2Entry[]
   truncated: boolean
+  page: number
 }
 
 export interface MusicDriveBatchResult {

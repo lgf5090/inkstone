@@ -2257,15 +2257,16 @@ export class MusicStore {
     return row?.id ?? null
   }
 
-  async listObjects(limit = 100): Promise<MusicObjectSummary[]> {
+  async listObjects(limit = 100, offset = 0): Promise<MusicObjectSummary[]> {
     const capped = Math.max(1, Math.min(500, Math.trunc(limit)))
+    const start = Math.max(0, Math.trunc(offset))
     const { results } = await this.db.prepare(
       `SELECT o.r2_key, o.track_id, o.size, o.format, o.created_at,
               t.title, t.artists, t.duration_ms
          FROM music_object o
          LEFT JOIN music_track t ON t.user_id = o.user_id AND t.id = o.track_id
-        WHERE o.user_id = ?1 ORDER BY o.created_at DESC, o.r2_key DESC LIMIT ?2`,
-    ).bind(this.userId, capped).all<ObjectRow>()
+        WHERE o.user_id = ?1 ORDER BY o.created_at DESC, o.r2_key DESC LIMIT ?2 OFFSET ?3`,
+    ).bind(this.userId, capped, start).all<ObjectRow>()
     return results.map(toObjectSummary)
   }
 

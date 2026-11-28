@@ -97,7 +97,7 @@ export const musicApi = {
   health: () => request<MusicHealth>('/api/music/health'),
 
   drive: () => request<MusicDriveSummary>('/api/music/drive'),
-  driveR2: () => request<MusicDriveR2Listing>('/api/music/drive/r2'),
+  driveR2: (page = 1) => request<MusicDriveR2Listing>(`/api/music/drive/r2${query({ page })}`),
   driveR2Delete: (keys: string[]) =>
     request<MusicDriveBatchResult>('/api/music/drive/r2/delete', { method: 'POST', body: { keys } }),
   alistMounts: () => request<{ mounts: MusicMount[] }>('/api/music/drive/alist'),
@@ -200,8 +200,8 @@ export const musicApi = {
       body: { commentId, liked },
     }),
 
-  search: (type: MusicSearchType, keywords: string, page = 1, limit = 30) =>
-    request<MusicSearchResult>(`/api/music/search${query({ type, q: keywords, page, limit })}`),
+  search: (type: MusicSearchType, keywords: string, page = 1, limit = 30, signal?: AbortSignal) =>
+    request<MusicSearchResult>(`/api/music/search${query({ type, q: keywords, page, limit })}`, { signal }),
   suggest: (keywords: string) =>
     request<{ items: MusicSearchSuggestion[] }>(`/api/music/search/suggest${query({ q: keywords })}`),
   hot: () => request<{ items: string[] }>('/api/music/search/hot'),

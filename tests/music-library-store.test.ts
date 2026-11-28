@@ -76,6 +76,23 @@ describe('music library favourites sync', () => {
     expect(state.favorites[0]?.id).toBe('track-0')
   })
 
+  it('does not roll back a concurrent favourite when another write fails', async () => {
+    useMusicLibrary.setState({ status: 'ready', favorites: [favorite(0)], favoritesTotal: 1, favoritesComplete: true })
+    let rejectFirst: ((reason: Error) => void) | undefined
+    vi.stubGlobal('fetch', async (_input: URL | string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { track?: { id?: string } }
+      if (body.track?.id === 'track-1') {
+        return await new Promise<Response>((_resolve, reject) => { rejectFirst = reject })
+      }
+      return Response.json({ ok: true })
+    })
+    const first = useMusicLibrary.getState().toggleFavorite(favorite(1))
+    await useMusicLibrary.getState().toggleFavorite(favorite(2))
+    rejectFirst?.(new Error('first write failed'))
+    await first
+    expect(useMusicLibrary.getState().favorites.map((entry) => entry.id)).toEqual(['track-2', 'track-0'])
+  })
+
   it('keeps the shelves that answered and names the partial failure', async () => {
     const all = Array.from({ length: 3 }, (_, index) => favorite(index))
     vi.stubGlobal('fetch', async (input: URL | string) => {

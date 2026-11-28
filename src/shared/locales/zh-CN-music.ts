@@ -271,6 +271,7 @@ export const ZH_CN_MUSIC = {
   'music.pager.label': '分页',
   'music.pager.previous': '上一页',
   'music.pager.next': '下一页',
+  'music.pager.page': '第 {page} 页',
   'music.pager.load_more': '加载更多',
   'music.playbar.label': '播放器',
   'music.playbar.play': '播放',

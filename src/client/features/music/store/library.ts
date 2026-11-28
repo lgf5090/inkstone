@@ -347,10 +347,17 @@ export const useMusicLibrary = create<MusicLibraryState>((set, get) => ({
         break
       }
     }
+    const current = get().favorites
+    const currentIds = new Set(current.map((entry) => entry.id))
+    const initialIds = new Set(favorites.map((entry) => entry.id))
+    const merged = [
+      ...current,
+      ...all.filter((entry) => !currentIds.has(entry.id) && !initialIds.has(entry.id)),
+    ]
     set({
-      favorites: all,
-      favoritesTotal: Math.max(favoritesTotal, all.length),
-      favoritesComplete: all.length >= favoritesTotal,
+      favorites: merged,
+      favoritesTotal: Math.max(favoritesTotal, merged.length),
+      favoritesComplete: merged.length >= favoritesTotal,
     })
   },
 
@@ -410,22 +417,30 @@ export const useMusicLibrary = create<MusicLibraryState>((set, get) => ({
       }
       return !exists
     } catch (error) {
-      set({
-        favorites: before,
-        favoritesTotal: beforeTotal,
-        favoritesComplete: beforeComplete,
-        error: MUSIC_LIBRARY_ERROR_KEYS.favorite,
-        errorDetail: describe(error),
+      set((state) => {
+        const favorites = exists
+          ? state.favorites.some((entry) => entry.id === track.id)
+            ? state.favorites
+            : [{ ...track, pinnedAt: null }, ...state.favorites]
+          : state.favorites.filter((entry) => entry.id !== track.id)
+        const total = Math.max(favorites.length, beforeTotal + (exists ? 1 : -1))
+        return {
+          favorites,
+          favoritesTotal: total,
+          favoritesComplete: favorites.length >= total,
+          error: MUSIC_LIBRARY_ERROR_KEYS.favorite,
+          errorDetail: describe(error),
+        }
       })
       return exists
     }
   },
 
   async setFavoritePinned(trackId, pinned) {
-    const before = get().favorites
+    const previousPinnedAt = get().favorites.find((entry) => entry.id === trackId)?.pinnedAt ?? null
     const pinnedAt = pinned ? Date.now() : null
     set({
-      favorites: before.map((entry) => (
+      favorites: get().favorites.map((entry) => (
         entry.id === trackId ? { ...entry, pinnedAt } : entry
       )),
       error: null,
@@ -444,7 +459,9 @@ export const useMusicLibrary = create<MusicLibraryState>((set, get) => ({
       return true
     } catch (error) {
       set({
-        favorites: before,
+        favorites: get().favorites.map((entry) => (
+          entry.id === trackId ? { ...entry, pinnedAt: previousPinnedAt } : entry
+        )),
         error: MUSIC_LIBRARY_ERROR_KEYS.favorite,
         errorDetail: describe(error),
       })
@@ -516,6 +533,7 @@ export const useMusicLibrary = create<MusicLibraryState>((set, get) => ({
   },
 
   async updatePlaylist(id, patch) {
+    const previous = get().playlists.find((playlist) => playlist.id === id)
     const before = get().playlists
     const optimistic = before.map((playlist) => (
       playlist.id === id
@@ -543,7 +561,21 @@ export const useMusicLibrary = create<MusicLibraryState>((set, get) => ({
       }
       return true
     } catch (error) {
-      set({ playlists: before, error: MUSIC_LIBRARY_ERROR_KEYS.playlist, errorDetail: describe(error) })
+      set({
+        playlists: orderedPlaylists(get().playlists.map((entry) => (
+          entry.id === id && previous
+            ? {
+                ...entry,
+                ...(patch.name === undefined ? {} : { name: previous.name }),
+                ...(patch.description === undefined ? {} : { description: previous.description }),
+                ...(patch.coverUrl === undefined ? {} : { coverUrl: previous.coverUrl }),
+                ...(patch.pinned === undefined ? {} : { pinnedAt: previous.pinnedAt }),
+              }
+            : entry
+        ))),
+        error: MUSIC_LIBRARY_ERROR_KEYS.playlist,
+        errorDetail: describe(error),
+      })
       return false
     }
   },

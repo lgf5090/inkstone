@@ -271,6 +271,7 @@ export const EN_US_MUSIC = {
   'music.pager.label': 'Pages',
   'music.pager.previous': 'Previous page',
   'music.pager.next': 'Next page',
+  'music.pager.page': 'Page {page}',
   'music.pager.load_more': 'Load more',
   'music.playbar.label': 'Player',
   'music.playbar.play': 'Play',
