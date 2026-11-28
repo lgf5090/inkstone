@@ -1,6 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  AlertCircle, Bot, CheckCircle2, ChevronDown, ChevronRight, Cloud,
+  AlertCircle, Bot, BookOpen, CheckCircle2, ChevronDown, ChevronRight, Cloud,
   ChevronsDown, ChevronsUp,
   Copy, ExternalLink, FolderCog, FolderPlus, GripVertical, History, LayoutGrid, List, Lock,
   RefreshCw,
@@ -40,6 +40,7 @@ import { CategoryManagerModal, UnlockModal } from './NavCategories'
 import { LinkCheckerModal } from './NavChecker'
 import { NavDuplicatesModal } from './NavDuplicatesModal'
 import { NavTrashModal } from './NavTrashModal'
+import { NavArchiveModal } from './NavArchiveModal'
 import { ImportExportModal, QrModal } from './NavImport'
 
 const NAV_WRITE_TOOLS = new Set([
@@ -288,6 +289,7 @@ function NavAppContent() {
   const [checkerOpen, setCheckerOpen] = useState(false)
   const [duplicatesOpen, setDuplicatesOpen] = useState(false)
   const [trashOpen, setTrashOpen] = useState(false)
+  const [archiveLink, setArchiveLink] = useState<NavLink | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [backupOpen, setBackupOpen] = useState(false)
@@ -799,6 +801,7 @@ function NavAppContent() {
     { id: 'open', label: t('nav.open'), icon: <ExternalLink size={13} />, onSelect: () => { recordOpen(menuLink); if (settings.display.openInNewTab) window.open(menuLink.url, '_blank', 'noopener,noreferrer'); else window.location.href = menuLink.url } },
     { id: 'copy', label: t('nav.copy'), icon: <Copy size={13} />, onSelect: () => void copyLink(menuLink) },
     { id: 'qr', label: t('nav.qr'), icon: <QrCode size={13} />, onSelect: () => setQr({ url: menuLink.url, title: menuLink.title }) },
+    { id: 'archive', label: menuLink.archived ? t('nav.archive.read') : t('nav.archive.capture'), icon: <BookOpen size={13} />, onSelect: () => setArchiveLink(menuLink) },
     { id: 'pin', label: menuLink.pinned ? t('nav.unpin') : t('nav.pin'), icon: <Pin size={13} />, onSelect: () => void togglePin(menuLink) },
     { id: 'edit', label: t('nav.edit'), icon: <Pencil size={13} />, separatorBefore: true, onSelect: () => openEditor(menuLink) },
     { id: 'delete', label: t('nav.delete'), icon: <Trash2 size={13} />, tone: 'danger', onSelect: () => void removeLink(menuLink) },
@@ -1145,6 +1148,7 @@ function NavAppContent() {
       <LinkCheckerModal open={checkerOpen} onClose={() => setCheckerOpen(false)} onEditLink={(link) => { setCheckerOpen(false); openEditor(link) }} />
       <NavDuplicatesModal open={duplicatesOpen} onClose={() => setDuplicatesOpen(false)} />
       <NavTrashModal open={trashOpen} onClose={() => setTrashOpen(false)} />
+      <NavArchiveModal link={archiveLink} onClose={() => setArchiveLink(null)} />
       <ImportExportModal open={importOpen} onClose={() => setImportOpen(false)} />
       <QrModal open={Boolean(qr)} onClose={() => setQr(null)} url={qr?.url ?? ''} title={qr?.title ?? ''} />
       <NavSettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />

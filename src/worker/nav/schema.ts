@@ -135,6 +135,31 @@ export const NAV_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_nav_link_tags_user_tag
      ON nav_link_tags(user_id, tag, link_id)`,
 
+  `CREATE TABLE IF NOT EXISTS nav_archives (
+    user_id TEXT NOT NULL,
+    link_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    object_key TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    content_text TEXT NOT NULL,
+    byte_size INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, link_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS nav_highlights (
+    user_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    link_id TEXT NOT NULL,
+    quote TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_nav_highlights_link
+     ON nav_highlights(user_id, link_id, created_at)`,
+
+  `CREATE VIRTUAL TABLE IF NOT EXISTS nav_archive_fts USING fts5(link_id, user_id, text, tokenize='unicode61')`,
+
   `CREATE TABLE IF NOT EXISTS nav_collections (
     user_id TEXT NOT NULL,
     id TEXT NOT NULL,
@@ -204,6 +229,8 @@ export const NAV_REQUIRED_TABLES = [
   'nav_health_runs',
   'nav_api_tokens',
   'nav_collections',
+  'nav_archives',
+  'nav_highlights',
   'nav_category_unlocks',
   'nav_secrets',
 ] as const
@@ -223,6 +250,8 @@ export const NAV_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> =
   nav_health_runs: ['user_id', 'last_run_at', 'cursor'],
   nav_api_tokens: ['user_id', 'id', 'name', 'token_hash', 'created_at', 'last_used_at'],
   nav_collections: ['user_id', 'id', 'slug', 'title', 'description', 'category_id', 'enabled', 'created_at', 'updated_at'],
+  nav_archives: ['user_id', 'link_id', 'title', 'object_key', 'content_type', 'content_text', 'byte_size', 'created_at'],
+  nav_highlights: ['user_id', 'id', 'link_id', 'quote', 'note', 'created_at'],
   nav_category_unlocks: ['user_id', 'category_id', 'token_hash', 'expires_at', 'created_at'],
   nav_secrets: ['user_id', 'key', 'ciphertext', 'hint', 'updated_at'],
 }
@@ -238,6 +267,7 @@ export const NAV_REQUIRED_INDEXES = [
   'idx_nav_trash_user_time',
   'idx_nav_api_tokens_user',
   'idx_nav_collections_user',
+  'idx_nav_highlights_link',
   'idx_nav_link_tags_user_tag',
   'idx_nav_unlocks_expiry',
   'idx_nav_unlocks_category',

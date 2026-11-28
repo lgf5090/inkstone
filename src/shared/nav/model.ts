@@ -61,6 +61,7 @@ export interface NavLink {
   description: string | null
   categoryId: string
   tags: string[]
+  archived?: boolean
   health?: NavLinkHealth
   pinned: boolean
   pinnedOrder: number
@@ -184,6 +185,22 @@ export type NavBatchResult =
   | { moved: number; failed: string[] }
   | { updated: Array<{ id: string; url: string }>; failed: Array<{ id: string; error: string }> }
   | { tagged: string[]; failed: string[] }
+
+export interface NavHighlight {
+  id: string
+  linkId: string
+  quote: string
+  note: string
+  createdAt: number
+}
+
+export interface NavArchive {
+  linkId: string
+  title: string
+  text: string
+  createdAt: number
+  highlights: NavHighlight[]
+}
 
 export interface NavCollection {
   id: string

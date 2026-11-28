@@ -1763,6 +1763,8 @@ export type ApiErrorCode =
   | 'nav_ai_invalid_response'
   | 'nav_metadata_unavailable'
   | 'nav_metadata_invalid'
+  | 'nav_archive_unavailable'
+  | 'nav_archive_invalid'
   | 'nav_blocked_target'
   | 'nav_default_password_not_configured'
   | 'nav_webdav_failed'

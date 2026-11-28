@@ -96,6 +96,13 @@ export const NavBatchSchema = z.object({
   tags: tags.optional(),
 })
 
+export const NavArchiveSchema = z.object({ linkId: navId })
+export const NavHighlightSchema = z.object({
+  linkId: navId,
+  quote: z.string().trim().min(1).max(2000),
+  note: z.string().trim().max(500).default(''),
+})
+
 export const NavMetadataSchema = z.object({ url: linkUrl })
 
 export const NavAiSuggestSchema = z.object({

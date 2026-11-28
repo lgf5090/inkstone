@@ -5395,6 +5395,34 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
          ON nav_collections(user_id, created_at DESC)`,
     ],
   },
+  {
+    version: 488,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS nav_archives (
+        user_id TEXT NOT NULL,
+        link_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        object_key TEXT NOT NULL,
+        content_type TEXT NOT NULL,
+        content_text TEXT NOT NULL,
+        byte_size INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, link_id)
+      )`,
+      `CREATE TABLE IF NOT EXISTS nav_highlights (
+        user_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        link_id TEXT NOT NULL,
+        quote TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, id)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_nav_highlights_link
+         ON nav_highlights(user_id, link_id, created_at)`,
+      `CREATE VIRTUAL TABLE IF NOT EXISTS nav_archive_fts USING fts5(link_id, user_id, text, tokenize='unicode61')`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

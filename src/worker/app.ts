@@ -119,6 +119,7 @@ import { navAiRoutes } from './nav/ai'
 import { navMetadataRoutes } from './nav/metadata'
 import { navPublicApiRoutes, navTokenRoutes } from './nav/api-tokens'
 import { navCollectionRoutes, navPublicCollectionRoutes } from './nav/collections'
+import { navArchiveRoutes } from './nav/archive-routes'
 import { navCheckRoutes } from './nav/check'
 import { calendarRoutes } from './routes/calendar'
 import { projectRoutes, projectPublicRoutes } from './project/routes'
@@ -297,6 +298,7 @@ export function createApp() {
   app.route('/api/nav', navMetadataRoutes)
   app.route('/api/nav', navTokenRoutes)
   app.route('/api/nav', navCollectionRoutes)
+  app.route('/api/nav', navArchiveRoutes)
   app.route('/api/public/nav', navPublicApiRoutes)
   app.route('/nav-collections', navPublicCollectionRoutes)
   app.route('/api/nav/check', navCheckRoutes)
