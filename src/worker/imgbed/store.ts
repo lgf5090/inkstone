@@ -128,6 +128,52 @@ export async function getFile(db: D1Database, id: string): Promise<ImgbedFile | 
   return rowToFile(row, tags)
 }
 
+async function tagsByFile(db: D1Database, ids: readonly string[]): Promise<Map<string, string[]>> {
+  const tags = new Map<string, string[]>()
+  for (let offset = 0; offset < ids.length; offset += 90) {
+    const chunk = ids.slice(offset, offset + 90)
+    const placeholders = chunk.map((_, index) => `?${index + 1}`).join(',')
+    const { results } = await db.prepare(
+      `SELECT file_id, tag FROM imgbed_file_tags WHERE file_id IN (${placeholders}) ORDER BY tag`,
+    ).bind(...chunk).all<{ file_id: string; tag: string }>()
+    for (const row of results ?? []) {
+      const list = tags.get(row.file_id) ?? []
+      list.push(row.tag)
+      tags.set(row.file_id, list)
+    }
+  }
+  return tags
+}
+
+export async function getFilesByIds(db: D1Database, ids: readonly string[]): Promise<ImgbedFile[]> {
+  const unique = [...new Set(ids)]
+  const rows: FileRow[] = []
+  for (let offset = 0; offset < unique.length; offset += 90) {
+    const chunk = unique.slice(offset, offset + 90)
+    const placeholders = chunk.map((_, index) => `?${index + 1}`).join(',')
+    const { results } = await db.prepare(`SELECT * FROM imgbed_files WHERE id IN (${placeholders})`).bind(...chunk).all<FileRow>()
+    rows.push(...(results ?? []))
+  }
+  const tags = await tagsByFile(db, rows.map((row) => row.id))
+  return rows.map((row) => rowToFile(row, tags.get(row.id) ?? []))
+}
+
+export async function listFilesForBackup(
+  db: D1Database,
+  after: { createdAt: number; id: string } | null,
+  count = 500,
+): Promise<ImgbedFile[]> {
+  const rows = after
+    ? await db.prepare(
+      `SELECT * FROM imgbed_files
+       WHERE created_at < ?1 OR (created_at = ?1 AND id < ?2)
+       ORDER BY created_at DESC, id DESC LIMIT ?3`,
+    ).bind(after.createdAt, after.id, count).all<FileRow>()
+    : await db.prepare('SELECT * FROM imgbed_files ORDER BY created_at DESC, id DESC LIMIT ?1').bind(count).all<FileRow>()
+  const tags = await tagsByFile(db, (rows.results ?? []).map((row) => row.id))
+  return (rows.results ?? []).map((row) => rowToFile(row, tags.get(row.id) ?? []))
+}
+
 export interface InsertFileInput {
   id: string
   objectKey: string
@@ -203,11 +249,20 @@ export async function updateFileMetadata(
     .bind(...binds as [unknown, ...unknown[]]).run()
 }
 
+export async function deleteFileRows(db: D1Database, ids: readonly string[]): Promise<void> {
+  if (!ids.length) return
+  const statements: D1PreparedStatement[] = []
+  for (let offset = 0; offset < ids.length; offset += 90) {
+    const chunk = ids.slice(offset, offset + 90)
+    const placeholders = chunk.map((_, index) => `?${index + 1}`).join(',')
+    statements.push(db.prepare(`DELETE FROM imgbed_file_tags WHERE file_id IN (${placeholders})`).bind(...chunk))
+    statements.push(db.prepare(`DELETE FROM imgbed_files WHERE id IN (${placeholders})`).bind(...chunk))
+  }
+  await db.batch(statements)
+}
+
 export async function deleteFileRow(db: D1Database, id: string): Promise<void> {
-  await db.batch([
-    db.prepare('DELETE FROM imgbed_file_tags WHERE file_id = ?1').bind(id),
-    db.prepare('DELETE FROM imgbed_files WHERE id = ?1').bind(id),
-  ])
+  await deleteFileRows(db, [id])
 }
 
 export async function getFileTags(db: D1Database, id: string): Promise<string[]> {
@@ -229,18 +284,17 @@ export async function setFileTags(db: D1Database, id: string, tags: string[]): P
 
 export async function addFileTags(db: D1Database, id: string, tags: string[]): Promise<void> {
   const now = Date.now()
-  for (const tag of tags) {
-    await db.prepare('INSERT OR IGNORE INTO imgbed_file_tags (file_id, tag, created_at) VALUES (?1, ?2, ?3)')
-      .bind(id, tag, now).run()
-  }
-  await db.prepare('UPDATE imgbed_files SET updated_at = ?2 WHERE id = ?1').bind(id, now).run()
+  const statements = tags.map((tag) => db.prepare('INSERT OR IGNORE INTO imgbed_file_tags (file_id, tag, created_at) VALUES (?1, ?2, ?3)')
+    .bind(id, tag, now))
+  statements.push(db.prepare('UPDATE imgbed_files SET updated_at = ?2 WHERE id = ?1').bind(id, now))
+  await db.batch(statements)
 }
 
 export async function removeFileTags(db: D1Database, id: string, tags: string[]): Promise<void> {
-  for (const tag of tags) {
-    await db.prepare('DELETE FROM imgbed_file_tags WHERE file_id = ?1 AND tag = ?2').bind(id, tag).run()
-  }
-  await db.prepare('UPDATE imgbed_files SET updated_at = ?2 WHERE id = ?1').bind(id, Date.now()).run()
+  const now = Date.now()
+  const statements = tags.map((tag) => db.prepare('DELETE FROM imgbed_file_tags WHERE file_id = ?1 AND tag = ?2').bind(id, tag))
+  statements.push(db.prepare('UPDATE imgbed_files SET updated_at = ?2 WHERE id = ?1').bind(id, now))
+  await db.batch(statements)
 }
 
 export async function autocompleteTags(db: D1Database, prefix: string, limit: number): Promise<string[]> {

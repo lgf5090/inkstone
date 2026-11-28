@@ -23,16 +23,18 @@ import {
   getSidebarData,
   setFileFlags,
   autocompleteTags,
-  deleteFileRow,
+  deleteFileRows,
   fileExists,
   filesByIp,
   getFile,
+  getFilesByIds,
   getFileTags,
   getSettingsGroup,
   getStats,
   getChannelUsage,
   insertFile,
   listFiles,
+  listFilesForBackup,
   renameFileRow,
   removeFileTags,
   replaceFileTags,
@@ -288,22 +290,30 @@ imgbedManageRoutes.post('/manage/files/move', async (c) => {
 imgbedManageRoutes.post('/manage/files/delete', async (c) => {
   await requireImgbedActor(c, 'delete')
   const body = await c.req.json().catch(() => null) as { ids?: string[] } | null
-  const ids = Array.isArray(body?.ids) ? body.ids.filter((id) => typeof id === 'string').slice(0, 1000) : []
+  const ids = Array.isArray(body?.ids) ? body.ids.filter((id) => typeof id === 'string') : []
   if (!ids.length) throw ApiError.badRequest('ids are required')
-  let deleted = 0
-  const failed: { id: string; error: string }[] = []
+  if (ids.length > 1000) throw ApiError.tooLarge('Delete at most 1000 files at once')
+  const files = await getFilesByIds(c.env.DB, ids)
+  const byId = new Map(files.map((file) => [file.id, file]))
+  const failed: { id: string; error: string }[] = ids.filter((id) => !byId.has(id)).map((id) => ({ id, error: 'not_found' }))
+  const channels = new Map<string, Awaited<ReturnType<typeof resolveFileChannel>>>()
+  const deletedIds: string[] = []
   for (const id of ids) {
-    const file = await getFile(c.env.DB, id)
-    if (!file) { failed.push({ id, error: 'not_found' }); continue }
+    const file = byId.get(id)
+    if (!file) continue
     try {
-      const channel = await resolveFileChannel(c.env, c.env.DB, file)
-      if (!channel) throw new Error('channel_not_configured')
-      await deleteWholeFile(c.env, channel, file)
-      await deleteFileRow(c.env.DB, file.id)
-      deleted += 1
+      if (file.source !== 'external') {
+        const key = `${file.source}:${file.channelId || file.channelName}`
+        if (!channels.has(key)) channels.set(key, await resolveFileChannel(c.env, c.env.DB, file))
+        const channel = channels.get(key)
+        if (!channel) throw new Error('channel_not_configured')
+        await deleteWholeFile(c.env, channel, file)
+      }
+      deletedIds.push(file.id)
     } catch (error) { failed.push({ id, error: error instanceof Error ? error.message : 'delete_failed' }) }
   }
-  return c.json({ deleted, failed }, failed.length ? 207 : 200)
+  await deleteFileRows(c.env.DB, deletedIds)
+  return c.json({ deleted: deletedIds.length, failed }, failed.length ? 207 : 200)
 })
 
 imgbedManageRoutes.delete('/manage/files', async (c) => {
@@ -315,19 +325,25 @@ imgbedManageRoutes.delete('/manage/files', async (c) => {
     ? (await listFiles(c.env.DB, { dir: id, count: -1, recursive: true })).files
     : await getFile(c.env.DB, id).then((file) => file ? [file] : [])
   if (!files.length) throw ApiError.notFound('File not found')
-  const failed: unknown[] = []
-  let deleted = 0
+  const failed: { id: string; error: string }[] = []
+  const deletedIds: string[] = []
+  const channels = new Map<string, Awaited<ReturnType<typeof resolveFileChannel>>>()
   for (const file of files) {
-    const channel = await resolveFileChannel(c.env, c.env.DB, file)
     try {
-      if (channel) await deleteWholeFile(c.env, channel, file)
-      await deleteFileRow(c.env.DB, file.id)
-      deleted++
+      if (file.source !== 'external') {
+        const key = `${file.source}:${file.channelId || file.channelName}`
+        if (!channels.has(key)) channels.set(key, await resolveFileChannel(c.env, c.env.DB, file))
+        const channel = channels.get(key)
+        if (!channel) throw new Error('channel_not_configured')
+        await deleteWholeFile(c.env, channel, file)
+      }
+      deletedIds.push(file.id)
     } catch (error) {
       failed.push({ id: file.id, error: error instanceof Error ? error.message : 'delete_failed' })
     }
   }
-  return c.json({ deleted, failed: failed.length, errors: failed }, failed.length ? 207 : 200)
+  await deleteFileRows(c.env.DB, deletedIds)
+  return c.json({ deleted: deletedIds.length, failed: failed.length, errors: failed }, failed.length ? 207 : 200)
 })
 
 imgbedManageRoutes.post('/manage/files/copy-links', async (c) => {
@@ -336,10 +352,12 @@ imgbedManageRoutes.post('/manage/files/copy-links', async (c) => {
   const format = (IMGBED_LINK_FORMATS as readonly string[]).includes(body?.format ?? '') ? body!.format as ImgbedLinkFormat : 'originUrl'
   const page = await getSettingsGroup(c.env.DB, 'page')
   const base = page.urlPrefix || `${new URL(c.req.url).origin}/imgbed/file`
-  const ids = Array.isArray(body?.ids) ? body.ids : []
+  const ids = Array.isArray(body?.ids) ? body.ids.filter((id) => typeof id === 'string') : []
+  if (ids.length > 1000) throw ApiError.tooLarge('Copy at most 1000 links at once')
+  const files = new Map((await getFilesByIds(c.env.DB, ids)).map((file) => [file.id, file]))
   const links: string[] = []
   for (const id of ids) {
-    const file = await getFile(c.env.DB, id)
+    const file = files.get(id)
     if (file) links.push(linkFor(file, format, base))
   }
   return c.json({ links: links.join('\n'), count: links.length })
@@ -423,18 +441,17 @@ imgbedManageRoutes.get('/manage/backup', async (c) => {
       const push = (chunk: string): void => { controller.enqueue(encoder.encode(chunk)) }
       try {
         push(`{"format":"inkstone-imgbed-backup","version":1,"timestamp":${timestamp},"files":[`)
-        let start = 0
-        let total = Number.POSITIVE_INFINITY
+        let after: { createdAt: number; id: string } | null = null
         let first = true
-        while (start < total) {
-          const page = await listFiles(c.env.DB, { start, count: 500, recursive: true, skipDirectories: true })
-          if (start === 0) total = page.totalCount
-          for (const file of page.files) {
+        while (true) {
+          const page = await listFilesForBackup(c.env.DB, after, 500)
+          for (const file of page) {
             push((first ? '' : ',') + JSON.stringify(fileForBackup(file)))
             first = false
           }
-          if (!page.files.length) break
-          start += page.files.length
+          if (page.length < 500) break
+          const last = page[page.length - 1]!
+          after = { createdAt: last.createdAt, id: last.id }
         }
         push('],"settings":')
         const settings = {
