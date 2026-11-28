@@ -50,7 +50,7 @@ import {
 import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
 import { confirm, prompt, submenuFor, Tooltip, type MenuItem } from '../../components/overlay'
-import { TREE_INDENT_STEP, treeIndent, treeItemProps, useTreeKeyboard } from '../../lib/tree'
+import { TREE_INDENT_STEP, treeIndent, treeItemProps, useTreeKeyboard, useTreeRovingTabIndex } from '../../lib/tree'
 import { FolderColorMenu, FolderIconMenu } from '../folders/FolderAppearanceMenus'
 import { buildFolderTree, type FolderNode } from '../../store/notes'
 import { leftDropTarget } from '../../lib/note-drag'
@@ -123,6 +123,7 @@ export function RssChannelRail({ onPick }: { onPick?: () => void }) {
     markReadBefore: current.markReadBefore,
   })))
   const library = state.library
+  const rovingTreeRef = useTreeRovingTabIndex()
   const counts = useMemo(() => unreadCounts({ library, articles: state.articles }), [library, state.articles])
   const active = channelKey(state.channel)
   const [menu, setMenu] = useState<MenuState | null>(null)
@@ -181,7 +182,7 @@ export function RssChannelRail({ onPick }: { onPick?: () => void }) {
       aria-label={t('rss.subscriptions')}
       onContextMenu={event => openMenu(event, { kind: 'blank' })}
       {...longPress}
-      className="flex h-full w-full min-w-0 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] lg:w-56"
+      className="rss-tap-target flex h-full w-full min-w-0 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] lg:w-56"
     >
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
         <Row label={t('rss.channel_all')} icon={Layers} count={counts.total} active={active === 'all'} onSelect={() => go({ kind: 'all' })} />
@@ -201,7 +202,7 @@ export function RssChannelRail({ onPick }: { onPick?: () => void }) {
             <button
               type="button"
               aria-label={t('rss.new_folder')}
-              className="grid size-5 place-items-center rounded-[var(--r-sm)] text-[var(--text-quaternary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+              className="relative ink-tap-pad grid size-5 place-items-center rounded-[var(--r-sm)] text-[var(--text-quaternary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
               onClick={() => void newFolder(state, null)}
             >
               <FolderPlus size={13} />
@@ -213,7 +214,7 @@ export function RssChannelRail({ onPick }: { onPick?: () => void }) {
             to be told which level each row sits at and which branch it is inside. Everything under
             this heading is one tree, so `useTreeKeyboard` walks the unfiled feeds and the folders
             with the same arrow keys. */}
-        <div role="tree" aria-label={t('rss.subscriptions')}>
+        <div ref={rovingTreeRef} role="tree" aria-label={t('rss.subscriptions')}>
           {tree.map((node, index) => (
             <FolderBranch
               key={node.id}
@@ -362,7 +363,7 @@ function FolderBranch({ node, depth, setSize, posInSet, shelfFeeds, counts, arti
           aria-controls={`${node.id}-children`}
           aria-label={`${collapsed ? t('rss.expand') : t('rss.collapse')} ${node.name}`}
           onClick={() => toggle(node.id)}
-          className="grid size-4 shrink-0 place-items-center rounded-[var(--r-sm)] text-[var(--text-quaternary)] hover:bg-[var(--bg-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+          className="relative ink-tap-pad grid size-4 shrink-0 place-items-center rounded-[var(--r-sm)] text-[var(--text-quaternary)] hover:bg-[var(--bg-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
         >
           <ChevronRight size={12} className={cn('transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)]', !collapsed && 'rotate-90')} />
         </button>

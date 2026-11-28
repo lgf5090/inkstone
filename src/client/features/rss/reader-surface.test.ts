@@ -127,6 +127,17 @@ describe('the reading versions', () => {
   })
 })
 
+describe('the article toolbar', () => {
+  it('groups reading, saving and view actions under one named toolbar', async () => {
+    await mount(entryFor(PLAIN_LINK, 'toolbar-entry'))
+    const toolbarNode = container.querySelector('[role="toolbar"]')
+    expect(toolbarNode?.getAttribute('aria-label')).toBe(t('rss.toolbar_actions'))
+    expect(toolbarNode?.querySelectorAll('[role="group"]')).toHaveLength(3)
+    expect(toolbar(t('rss.save_note'))).toBeTruthy()
+    expect(toolbar(t('rss.typography'))).toBeTruthy()
+  })
+})
+
 describe('copying an article link', () => {
   it('shows a danger toast when the clipboard refuses the write', async () => {
     await mount(entryFor(PLAIN_LINK, 'copy-entry'))

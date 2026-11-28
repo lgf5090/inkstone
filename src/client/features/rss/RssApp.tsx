@@ -189,14 +189,16 @@ export function RssApp(): ReactElement {
 
   return (
     <section className="flex h-full min-h-0 flex-col bg-[var(--bg-base)]">
-      <header data-print="hide" className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3">
-        <IconButton
-          label={railOpen ? t('rss.collapse') : t('rss.expand')}
-          size="sm"
-          onClick={toggleRail}
-        >
-          {railOpen ? <PanelLeftClose size={15} /> : <PanelLeftOpen size={15} />}
-        </IconButton>
+      <header data-print="hide" className="rss-tap-target flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3">
+        <Tooltip label={railOpen ? t('rss.collapse') : t('rss.expand')}>
+          <IconButton
+            label={railOpen ? t('rss.collapse') : t('rss.expand')}
+            size="sm"
+            onClick={toggleRail}
+          >
+            {railOpen ? <PanelLeftClose size={15} /> : <PanelLeftOpen size={15} />}
+          </IconButton>
+        </Tooltip>
         <Rss size={15} className="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
         <h1 className="min-w-0 truncate text-[length:var(--text-13-5)] font-semibold text-[var(--text-primary)]">{title}</h1>
         {progress && (

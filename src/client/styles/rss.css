@@ -20,6 +20,14 @@
   font-variant-numeric: lining-nums tabular-nums;
 }
 
+@media (pointer: coarse) {
+  .rss-tap-target button,
+  .rss-tap-target a {
+    min-width: var(--tap-target);
+    min-height: var(--tap-target);
+  }
+}
+
 .rss-prose > h1:first-child {
   --heading-1-size: 1.45em;
   --heading-line: 1.35;

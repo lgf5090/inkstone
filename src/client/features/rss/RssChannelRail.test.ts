@@ -209,6 +209,24 @@ describe('RssChannelRail tree', () => {
     expect(toggleOf(folderRow(container)).querySelector('svg')!.getAttribute('class')).toContain('rotate-90')
   })
 
+  it('keeps one tree row in the tab order while arrow keys move focus', async () => {
+    const container = rail()
+    click(toggleOf(folderRow(container)))
+    await act(async () => { await Promise.resolve() })
+    const go = nameButton(container)
+    const feed = feedRowOf(container)
+    const rows = [...tree(container).querySelectorAll<HTMLButtonElement>('[data-tree-row]')]
+
+    expect(rows.filter(row => row.tabIndex === 0)).toHaveLength(1)
+    focus(go)
+    expect(go.tabIndex).toBe(0)
+    expect(feed.tabIndex).toBe(-1)
+    press(go, 'ArrowDown')
+    expect(document.activeElement).toBe(feed)
+    expect(feed.tabIndex).toBe(0)
+    expect(go.tabIndex).toBe(-1)
+  })
+
   it('walks the visible rows with the arrow keys and folds the branch back from the child', () => {
     const container = rail()
     click(toggleOf(folderRow(container)))

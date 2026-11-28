@@ -43,10 +43,11 @@ export interface RowCallbacks {
    * right click are the same question asked by two different kinds of hand. */
   onMenu: (entry: RssEntry, point: { x: number, y: number }) => void
   onPreview: (entry: RssEntry, feed: RssFeed | undefined, rect: DOMRect) => void
+  onPreviewEnd: () => void
 }
 
 /** The list body: rows, with a shelf label whenever the day (or the source) changes. */
-export function EntryRows({ entries, library, readIds, starred, picked, selected, density, images, thumbnail, groupByDay, onPick, onMenu, onPreview }: {
+export function EntryRows({ entries, library, readIds, starred, picked, selected, density, images, thumbnail, groupByDay, onPick, onMenu, onPreview, onPreviewEnd }: {
   entries: RssEntry[]
   library: RssLibrary
   readIds: Set<string>
@@ -90,6 +91,7 @@ export function EntryRows({ entries, library, readIds, starred, picked, selected
         onPick={onPick}
         onMenu={onMenu}
         onPreview={onPreview}
+        onPreviewEnd={onPreviewEnd}
       />,
     )
   }
@@ -113,7 +115,7 @@ function dayLabelOf(entry: RssEntry): string {
   return formatDate(entry.publishedTs)
 }
 
-function ArticleRow({ entry, feed, unread, starred, picked, open, density, images, thumbnail, onPick, onMenu, onPreview }: {
+function ArticleRow({ entry, feed, unread, starred, picked, open, density, images, thumbnail, onPick, onMenu, onPreview, onPreviewEnd }: {
   entry: RssEntry
   feed: RssFeed | undefined
   unread: boolean
@@ -161,7 +163,15 @@ function ArticleRow({ entry, feed, unread, starred, picked, open, density, image
           }
         : undefined}
       onMouseLeave={() => window.clearTimeout(timer.current)}
-      onFocus={() => window.clearTimeout(timer.current)}
+      onFocus={event => {
+        window.clearTimeout(timer.current)
+        onPreview(entry, feed, event.currentTarget.getBoundingClientRect())
+      }}
+      onBlur={() => {
+        window.clearTimeout(timer.current)
+        onPreviewEnd()
+      }}
+      onKeyDown={event => { if (event.key === 'Escape') onPreviewEnd() }}
       aria-current={open ? 'true' : undefined}
       aria-label={entry.title || t('rss.untitled')}
       aria-pressed={picked}
@@ -319,44 +329,40 @@ export function BulkBar({ ids, library, onClear }: { ids: string[], library: Rss
   }
 
   return (
-    <div className="absolute inset-x-2 bottom-2 z-30 flex items-center gap-1 rounded-[var(--r-lg)] border border-[var(--border-default)] bg-[var(--bg-overlay)] px-2 py-1.5 shadow-[var(--shadow-pop)]">
+    <div role="toolbar" aria-label={t('rss.bulk_actions')} className="rss-tap-target absolute inset-x-2 bottom-2 z-30 flex items-center gap-1 rounded-[var(--r-lg)] border border-[var(--border-default)] bg-[var(--bg-overlay)] px-2 py-1.5 shadow-[var(--shadow-pop)]">
       <span className="min-w-0 shrink-0 text-[length:var(--text-11-5)] font-medium tabular-nums text-[var(--text-secondary)]">
         {t('rss.picked_count', { n: ids.length })}
       </span>
       <div className="ml-auto flex min-w-0 items-center gap-0.5 overflow-x-auto">
-        <IconButton
+        <BulkAction
           label={anyUnread ? t('rss.mark_read') : t('rss.mark_unread')}
-          size="xs"
           onClick={() => {
             state.markRead(ids, !anyUnread)
             onClear()
           }}
         >
           <CheckCheck size={14} />
-        </IconButton>
-        <IconButton
+        </BulkAction>
+        <BulkAction
           label={t('rss.channel_starred')}
-          size="xs"
           onClick={() => {
             for (const id of ids) if (!library.favorites.includes(id)) state.toggleFavorite(id)
             onClear()
           }}
         >
           <Star size={14} />
-        </IconButton>
-        <IconButton
+        </BulkAction>
+        <BulkAction
           label={t('rss.channel_later')}
-          size="xs"
           onClick={() => {
             for (const id of ids) if (!library.readLater.includes(id)) state.toggleLater(id)
             onClear()
           }}
         >
           <Bookmark size={14} />
-        </IconButton>
-        <IconButton
+        </BulkAction>
+        <BulkAction
           label={t('rss.add_to_daily')}
-          size="xs"
           onClick={() => {
             void (async () => {
               let added = 0
@@ -372,10 +378,9 @@ export function BulkBar({ ids, library, onClear }: { ids: string[], library: Rss
           }}
         >
           <Clock size={14} />
-        </IconButton>
-        <IconButton
+        </BulkAction>
+        <BulkAction
           label={t('rss.save_as_note')}
-          size="xs"
           onClick={() => {
             void (async () => {
               let saved = 0
@@ -391,10 +396,9 @@ export function BulkBar({ ids, library, onClear }: { ids: string[], library: Rss
           }}
         >
           <NotebookPen size={14} />
-        </IconButton>
-        <IconButton
+        </BulkAction>
+        <BulkAction
           label={t('rss.hide_article')}
-          size="xs"
           onClick={() => {
             state.hideEntries(ids, true)
             useUi.getState().toast({
@@ -405,12 +409,20 @@ export function BulkBar({ ids, library, onClear }: { ids: string[], library: Rss
           }}
         >
           <EyeOff size={14} />
-        </IconButton>
-        <IconButton label={t('rss.clear_selection')} size="xs" onClick={onClear}>
+        </BulkAction>
+        <BulkAction label={t('rss.clear_selection')} onClick={onClear}>
           <X size={14} />
-        </IconButton>
+        </BulkAction>
       </div>
     </div>
+  )
+}
+
+function BulkAction({ label, onClick, children }: { label: string, onClick: () => void, children: ReactElement }): ReactElement {
+  return (
+    <Tooltip label={label}>
+      <IconButton label={label} size="xs" onClick={onClick}>{children}</IconButton>
+    </Tooltip>
   )
 }
 

@@ -274,7 +274,7 @@ export function RssArticleList({ onOpen, onManage }: { onOpen: () => void, onMan
 
   return (
     <div
-      className="relative flex h-full min-h-0 w-full flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-base)] md:w-[300px] md:shrink-0 lg:w-[var(--list-w)]"
+      className="rss-tap-target relative flex h-full min-h-0 w-full flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-base)] md:w-[300px] md:shrink-0 lg:w-[var(--list-w)]"
       style={{ '--list-w': `${width}px` } as CSSProperties}
     >
       <div className="flex shrink-0 items-center gap-1 px-2 py-2">
@@ -402,6 +402,7 @@ export function RssArticleList({ onOpen, onManage }: { onOpen: () => void, onMan
             menu.openAt(point)
           }}
           onPreview={(entry, feed, rect) => { if (!vaultFolderId) setPreview({ entry, feed, rect }) }}
+        onPreviewEnd={() => setPreview(null)}
         />
         {entries.length > limit && (
           <div className="px-2 pt-2">

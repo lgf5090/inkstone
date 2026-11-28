@@ -47,6 +47,7 @@ import { openFolderView } from '../../lib/folders'
 import { navigateToPath } from '../../lib/app-history'
 import { appTab } from '../shell/app-tabs'
 import { Button, IconButton } from '../../components/primitives'
+import { TooltipIconButton } from '../../components/tooltip-icon-button'
 import { Drawer, Tooltip } from '../../components/overlay'
 import { Field, Input, Segmented, Select, Slider } from '../../components/form'
 import { fullTime, shortSince } from '../../lib/time'
@@ -283,7 +284,7 @@ export function RssReader({ onBack, focus, onToggleFocus }: { onBack?: () => voi
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg-base)]">
-      <header data-print="hide" className="flex min-h-11 shrink-0 flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1">
+      <header data-print="hide" className="rss-tap-target flex min-h-11 shrink-0 flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1">
         {onBack && (
           <IconButton label={t('rss.back')} size="sm" onClick={onBack} className="lg:hidden">
             <ArrowLeft size={15} />
@@ -300,56 +301,64 @@ export function RssReader({ onBack, focus, onToggleFocus }: { onBack?: () => voi
             {wordCount(entry) > 0 ? ` · ${t('rss.words', { n: wordCount(entry).toLocaleString() })}` : ''}
           </div>
         </div>
-        <IconButton label={starred ? t('rss.unstar') : t('rss.star')} size="sm" active={starred} onClick={() => toggleFavorite(entry.id)}>
-          <Star size={15} fill={starred ? 'currentColor' : 'none'} />
-        </IconButton>
-        <IconButton label={read ? t('rss.mark_unread') : t('rss.mark_read')} size="sm" active={read} onClick={() => markRead([entry.id], !read)}>
-          {read ? <Check size={15} /> : <Undo2 size={15} />}
-        </IconButton>
-        <IconButton label={later ? t('rss.not_later') : t('rss.read_later')} size="sm" active={later} onClick={() => toggleLater(entry.id)}>
-          <Bookmark size={15} fill={later ? 'currentColor' : 'none'} />
-        </IconButton>
-        <IconButton label={t('rss.save_note')} size="sm" onClick={() => void save()}>
-          <FileType2 size={15} />
-        </IconButton>
-        {noteId && (
-          <IconButton label={t('rss.open_saved_note')} size="sm" onClick={() => openSavedNote(noteId)}>
-            <BookOpen size={15} />
-          </IconButton>
-        )}
-        {settings.dailyNoteTitle.trim() && (
-          <IconButton label={t('rss.append_daily')} size="sm" onClick={() => void append()}>
-            <NotebookPen size={15} />
-          </IconButton>
-        )}
-        <IconButton
-          label={t('rss.hide_article')}
-          size="sm"
-          onClick={() => {
-            hideEntries([entry.id], true)
-            const next = entries[index + 1] ?? entries[index - 1]
-            if (next) openEntry(next.id)
-            else closeEntry()
-            useUi.getState().toast({
-              title: t('rss.hidden_toast', { n: 1 }),
-              action: { label: t('rss.undo'), run: () => hideEntries([entry.id], false) },
-            })
-            onBack?.()
-          }}
-        >
-          <EyeOff size={15} />
-        </IconButton>
-        {onToggleFocus && (
-          <IconButton label={t('rss.focus_mode')} size="sm" active={focus} onClick={onToggleFocus}>
-            <Focus size={15} />
-          </IconButton>
-        )}
-        <IconButton label={t('rss.typography')} size="sm" onClick={() => setTypography(true)}>
-          <Type size={15} />
-        </IconButton>
-        <IconButton label={t('rss.next_article')} size="sm" disabled={index < 0 || index >= entries.length - 1} onClick={() => step(1)}>
-          <ArrowLeft size={15} className="rotate-180" />
-        </IconButton>
+        <div role="toolbar" aria-label={t('rss.toolbar_actions')} className="flex flex-wrap items-center gap-1">
+          <div role="group" aria-label={t('rss.toolbar_reading')} className="flex items-center gap-1 first:border-l-0 first:pl-0">
+            <TooltipIconButton label={starred ? t('rss.unstar') : t('rss.star')} size="sm" active={starred} onClick={() => toggleFavorite(entry.id)}>
+              <Star size={15} fill={starred ? 'currentColor' : 'none'} />
+            </TooltipIconButton>
+            <TooltipIconButton label={read ? t('rss.mark_unread') : t('rss.mark_read')} size="sm" active={read} onClick={() => markRead([entry.id], !read)}>
+              {read ? <Check size={15} /> : <Undo2 size={15} />}
+            </TooltipIconButton>
+            <TooltipIconButton label={later ? t('rss.not_later') : t('rss.read_later')} size="sm" active={later} onClick={() => toggleLater(entry.id)}>
+              <Bookmark size={15} fill={later ? 'currentColor' : 'none'} />
+            </TooltipIconButton>
+          </div>
+          <div role="group" aria-label={t('rss.toolbar_save')} className="flex items-center gap-1 border-l border-[var(--border-subtle)] pl-1">
+            <TooltipIconButton label={t('rss.save_note')} size="sm" onClick={() => void save()}>
+              <FileType2 size={15} />
+            </TooltipIconButton>
+            {noteId && (
+              <TooltipIconButton label={t('rss.open_saved_note')} size="sm" onClick={() => openSavedNote(noteId)}>
+                <BookOpen size={15} />
+              </TooltipIconButton>
+            )}
+            {settings.dailyNoteTitle.trim() && (
+              <TooltipIconButton label={t('rss.append_daily')} size="sm" onClick={() => void append()}>
+                <NotebookPen size={15} />
+              </TooltipIconButton>
+            )}
+          </div>
+          <div role="group" aria-label={t('rss.toolbar_view')} className="flex items-center gap-1 border-l border-[var(--border-subtle)] pl-1">
+            <TooltipIconButton
+              label={t('rss.hide_article')}
+              size="sm"
+              onClick={() => {
+                hideEntries([entry.id], true)
+                const next = entries[index + 1] ?? entries[index - 1]
+                if (next) openEntry(next.id)
+                else closeEntry()
+                useUi.getState().toast({
+                  title: t('rss.hidden_toast', { n: 1 }),
+                  action: { label: t('rss.undo'), run: () => hideEntries([entry.id], false) },
+                })
+                onBack?.()
+              }}
+            >
+              <EyeOff size={15} />
+            </TooltipIconButton>
+            {onToggleFocus && (
+              <TooltipIconButton label={t('rss.focus_mode')} size="sm" active={focus} onClick={onToggleFocus}>
+                <Focus size={15} />
+              </TooltipIconButton>
+            )}
+            <TooltipIconButton label={t('rss.typography')} size="sm" onClick={() => setTypography(true)}>
+              <Type size={15} />
+            </TooltipIconButton>
+            <TooltipIconButton label={t('rss.next_article')} size="sm" disabled={index < 0 || index >= entries.length - 1} onClick={() => step(1)}>
+              <ArrowLeft size={15} className="rotate-180" />
+            </TooltipIconButton>
+          </div>
+        </div>
       </header>
 
       {settings.aiEnabled && (
@@ -486,7 +495,7 @@ export function RssReader({ onBack, focus, onToggleFocus }: { onBack?: () => voi
 
       </div>
 
-      <footer data-print="hide" className="flex shrink-0 flex-wrap items-center gap-1 border-t border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1.5">
+      <footer data-print="hide" className="rss-tap-target flex shrink-0 flex-wrap items-center gap-1 border-t border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1.5">
         <IconButton label={t('rss.previous_article')} size="sm" disabled={index <= 0} onClick={() => step(-1)}>
           <ArrowLeft size={15} />
         </IconButton>
