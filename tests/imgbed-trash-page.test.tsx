@@ -37,8 +37,9 @@ function mockTrashApi(): { calls: { url: string; method: string; body: unknown }
     const rawBody = typeof init?.body === 'string' ? JSON.parse(init.body) as unknown : null
     calls.push({ url, method, body: rawBody })
     if (url.includes('/manage/trash/restore')) return jsonResponse({ restored: 1, failed: [] })
-    if (url.includes('/manage/trash')) return jsonResponse({ deleted: 1, failed: [] })
-    return jsonResponse({ files: [file], directories: [], totalCount: 1, directFileCount: 1, directFolderCount: 0, returnedCount: 1 })
+    if (method === 'DELETE' && url.includes('/manage/trash')) return jsonResponse({ deleted: 1, failed: [] })
+    if (method === 'GET' && url.includes('/manage/trash')) return jsonResponse({ files: [file], directories: [], totalCount: 1, directFileCount: 1, directFolderCount: 0, returnedCount: 1 })
+    return jsonResponse({ files: [], directories: [], totalCount: 0, directFileCount: 0, directFolderCount: 0, returnedCount: 0 })
   }))
   return { calls }
 }

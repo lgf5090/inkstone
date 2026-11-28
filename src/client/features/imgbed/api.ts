@@ -325,7 +325,7 @@ export async function imgbedDeleteMany(ids: string[]): Promise<{ deleted: number
 }
 
 export function imgbedTrash(params: Record<string, string | number | boolean | string[] | undefined>): Promise<ImgbedListResult> {
-  return imgbedList({ ...params, deleted: true })
+  return imgbedApi(`/api/imgbed/manage/trash${imgbedQuery(params)}`)
 }
 
 export async function imgbedRestoreTrash(ids: string[]): Promise<{ restored: number; failed: { id: string; error: string }[] }> {
