@@ -1171,6 +1171,64 @@ export class MusicStore {
 
   // Playlists ----------------------------------------------------------------------------------
 
+  async mergeTracks(keeperId: string, duplicateIds: readonly string[]): Promise<{ removed: string[]; queuedObjects: string[] }> {
+    const duplicates = [...new Set(duplicateIds.filter((id) => id && id !== keeperId))]
+    if (!duplicates.length) throw new ApiError(400, 'bad_request', 'Name at least one duplicate track')
+    if (duplicates.length > MUSIC_LIMITS.trackBatchMax) {
+      throw new ApiError(400, 'bad_request', `At most ${MUSIC_LIMITS.trackBatchMax} tracks may be merged at once`)
+    }
+    const keeper = await this.trackRow(keeperId)
+    if (!keeper) throw ApiError.notFound('The track to keep does not exist')
+    const found = await this.getTracks(duplicates)
+    if (found.length !== duplicates.length) throw ApiError.notFound('One of the duplicate tracks does not exist')
+
+    const statements: D1PreparedStatement[] = []
+    for (const chunk of idChunks(duplicates)) {
+      const marks = chunk.map((_, index) => `?${index + 2}`).join(', ')
+      const keeperMarks = chunk.map((_, index) => `?${index + 3}`).join(', ')
+      const active = await this.db.prepare(
+        `SELECT COUNT(*) AS count FROM music_download
+          WHERE user_id = ?1 AND track_id IN (${marks}) AND status IN ('queued', 'running', 'paused')`,
+      ).bind(this.userId, ...chunk).first<{ count: number }>()
+      if ((active?.count ?? 0) > 0) {
+        throw new ApiError(409, 'conflict', 'Pause or cancel duplicate downloads before merging their tracks')
+      }
+      statements.push(
+        this.db.prepare(
+          `INSERT OR IGNORE INTO music_playlist_item (user_id, playlist_id, track_id, position, added_at)
+           SELECT user_id, playlist_id, ?1, position, added_at FROM music_playlist_item
+            WHERE user_id = ?2 AND track_id IN (${keeperMarks})`,
+        ).bind(keeperId, this.userId, ...chunk),
+        this.db.prepare(`DELETE FROM music_playlist_item WHERE user_id = ?1 AND track_id IN (${marks})`)
+          .bind(this.userId, ...chunk),
+        this.db.prepare(
+          `INSERT OR IGNORE INTO music_favorite (user_id, track_id, created_at, pinned_at)
+           SELECT user_id, ?1, MIN(created_at), MAX(pinned_at) FROM music_favorite
+            WHERE user_id = ?2 AND track_id IN (${keeperMarks}) GROUP BY user_id`,
+        ).bind(keeperId, this.userId, ...chunk),
+        this.db.prepare(`DELETE FROM music_favorite WHERE user_id = ?1 AND track_id IN (${marks})`)
+          .bind(this.userId, ...chunk),
+        this.db.prepare(`UPDATE music_history SET track_id = ?1 WHERE user_id = ?2 AND track_id IN (${keeperMarks})`)
+          .bind(keeperId, this.userId, ...chunk),
+        this.db.prepare(
+          `INSERT INTO music_play_daily (user_id, day, track_id, plays, duration_ms)
+           SELECT user_id, day, ?1, SUM(plays), SUM(duration_ms) FROM music_play_daily
+            WHERE user_id = ?2 AND track_id IN (${keeperMarks}) GROUP BY user_id, day
+           ON CONFLICT(user_id, day, track_id) DO UPDATE SET
+             plays = music_play_daily.plays + excluded.plays,
+             duration_ms = music_play_daily.duration_ms + excluded.duration_ms`,
+        ).bind(keeperId, this.userId, ...chunk),
+        this.db.prepare(`DELETE FROM music_play_daily WHERE user_id = ?1 AND track_id IN (${marks})`)
+          .bind(this.userId, ...chunk),
+        this.db.prepare(`UPDATE music_download SET track_id = ?1 WHERE user_id = ?2 AND track_id IN (${keeperMarks})`)
+          .bind(keeperId, this.userId, ...chunk),
+      )
+    }
+    await this.runStatements(statements)
+    const removed = await this.deleteTracks(duplicates)
+    return { removed: removed.removed, queuedObjects: removed.queuedObjects }
+  }
+
   async listPlaylists(): Promise<MusicPlaylist[]> {
     const { results } = await this.db.prepare(
       `SELECT p.user_id, p.id, p.name, p.description, p.cover_url, p.cover_key, p.provider,

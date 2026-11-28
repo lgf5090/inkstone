@@ -107,6 +107,43 @@ describe('music track snapshots', () => {
   })
 })
 
+describe('music track merging', () => {
+  it('moves playlist, favourite, history and daily statistics to the keeper before cleanup', async () => {
+    const keeper = await createTrack({ provider: 'upload', providerId: 'keeper' })
+    const duplicate = await createTrack({ provider: 'upload', providerId: 'duplicate', r2Key: 'music/mp3/u1/duplicate.mp3' })
+    await store.registerObject({ r2Key: duplicate.r2Key!, trackId: duplicate.id, format: 'mp3', quality: 'original', size: 100 })
+    const playlist = await store.createPlaylist({ name: 'Merged' })
+    await store.addPlaylistItem(playlist.id, keeper.id)
+    await store.addPlaylistItem(playlist.id, duplicate.id)
+    await store.addFavorite(keeper.id)
+    await store.addFavorite(duplicate.id)
+    await store.recordHistory({ trackId: keeper.id, playedAt: 1_000, durationPlayed: 1_000 })
+    await store.recordHistory({ trackId: duplicate.id, playedAt: 40_000, durationPlayed: 2_000 })
+
+    const result = await store.mergeTracks(keeper.id, [duplicate.id])
+
+    expect(result.removed).toEqual([duplicate.id])
+    expect(result.queuedObjects).toEqual([duplicate.r2Key])
+    expect(await store.getTrack(duplicate.id)).toBeNull()
+    expect((await store.listPlaylistItems(playlist.id, { page: 1, limit: 10 }))?.items.map((item) => item.track.id)).toEqual([keeper.id])
+    expect((await store.listFavorites()).items.map((item) => item.id)).toEqual([keeper.id])
+    expect((await store.listHistory()).items.map((item) => item.trackId)).toEqual([keeper.id, keeper.id])
+    expect(sqlite.prepare(`SELECT track_id, SUM(plays) AS plays, SUM(duration_ms) AS duration_ms FROM music_play_daily GROUP BY track_id`).get())
+      .toEqual({ track_id: keeper.id, plays: 2, duration_ms: 3_000 })
+  })
+
+  it('refuses to merge a duplicate with an active download', async () => {
+    const keeper = await createTrack({ provider: 'upload', providerId: 'keeper' })
+    const duplicate = await createTrack({ provider: 'upload', providerId: 'duplicate' })
+    sqlite.prepare(
+      `INSERT INTO music_download (user_id, id, track_id, quality, format, r2_key, created_at, updated_at)
+       VALUES ('u1', 'd1', ?, 'original', 'mp3', 'music/mp3/u1/d1.mp3', 1, 1)`,
+    ).run(duplicate.id)
+    await expect(store.mergeTracks(keeper.id, [duplicate.id])).rejects.toThrow(/Pause or cancel/)
+    expect(await store.getTrack(duplicate.id)).not.toBeNull()
+  })
+})
+
 describe('music playlists', () => {
   it('creates, lists and updates a local playlist', async () => {
     const playlist = await store.createPlaylist({ name: 'Morning' })

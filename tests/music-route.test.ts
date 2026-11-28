@@ -344,6 +344,23 @@ describe('discovery routes', () => {
 })
 
 describe('library routes', () => {
+  it('merges owned duplicate tracks and rejects an empty duplicate list', async () => {
+    const store = new MusicStore(env.DB, OWNER)
+    const keeper = await store.upsertTrack(track({ provider: 'upload', providerId: 'keeper' }))
+    const duplicate = await store.upsertTrack(track({ provider: 'upload', providerId: 'duplicate' }))
+    const merged = await call('POST', '/api/music/library/tracks/merge', {
+      body: { keeperId: keeper.id, duplicateIds: [duplicate.id] },
+    })
+    expect(merged.status).toBe(200)
+    await expect(json(merged)).resolves.toEqual({ removed: [duplicate.id] })
+    expect(await store.getTrack(duplicate.id)).toBeNull()
+
+    const invalid = await call('POST', '/api/music/library/tracks/merge', {
+      body: { keeperId: keeper.id, duplicateIds: [] },
+    })
+    expect(invalid.status).toBe(400)
+  })
+
   it('keeps one account out of another account playlist', async () => {
     const created = await call('POST', '/api/music/library/playlists', {
       user: OWNER,

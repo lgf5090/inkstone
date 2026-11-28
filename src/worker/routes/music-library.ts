@@ -302,6 +302,39 @@ musicLibraryRoutes.patch('/tracks/:trackId', async (c) => {
  * uses. A foreign or already-gone id is reported as a skip so a page can select a mixed batch without
  * treating another account's id as an error it caused.
  */
+musicLibraryRoutes.post('/tracks/merge', async (c) => {
+  const body = await readJson<{ keeperId?: unknown; duplicateIds?: unknown }>(c, TRACK_BODY_LIMIT)
+  const keeperId = typeof body.keeperId === 'string' ? body.keeperId.trim() : ''
+  if (!keeperId || keeperId.length > 128) throw ApiError.badRequest('Name the track to keep')
+  if (!Array.isArray(body.duplicateIds) || body.duplicateIds.length === 0) {
+    throw ApiError.badRequest('Name at least one duplicate track')
+  }
+  if (body.duplicateIds.length > TRACK_BATCH_MAX) {
+    throw ApiError.badRequest(`Merge at most ${TRACK_BATCH_MAX} tracks at a time`)
+  }
+  const duplicateIds = [...new Set(body.duplicateIds
+    .filter((entry): entry is string => typeof entry === 'string')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0 && entry.length <= 128 && entry !== keeperId))]
+  if (duplicateIds.length === 0) throw ApiError.badRequest('Name at least one duplicate track')
+
+  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const result = await store.mergeTracks(keeperId, duplicateIds)
+  if (result.queuedObjects.length > 0) {
+    try {
+      await deleteMusicObjects(c.env, store, result.queuedObjects)
+      for (const key of result.queuedObjects) {
+        await store.dropCleanup(key).catch((error: unknown) => {
+          console.warn('[inkstone] Merged track cleanup could not be marked done:', error)
+        })
+      }
+    } catch (error) {
+      console.warn('[inkstone] Merged tracks left objects for the cleanup queue:', error)
+    }
+  }
+  return c.json({ removed: result.removed })
+})
+
 musicLibraryRoutes.post('/tracks/delete', async (c) => {
   const body = await readJson<{ ids?: unknown }>(c, TRACK_BODY_LIMIT)
   if (!Array.isArray(body.ids) || body.ids.length === 0) {

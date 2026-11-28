@@ -307,6 +307,11 @@ export const musicApi = {
       method: 'POST',
       body: { ids },
     }),
+  mergeTracks: (keeperId: string, duplicateIds: string[]) =>
+    request<{ removed: string[] }>('/api/music/library/tracks/merge', {
+      method: 'POST',
+      body: { keeperId, duplicateIds },
+    }),
   favorites: () => request<{ items: MusicFavoriteTrack[] }>('/api/music/library/favorites'),
   addFavorite: (track: MusicTrack) =>
     request<{ ok: true }>('/api/music/library/favorites', { method: 'POST', body: { track } }),
