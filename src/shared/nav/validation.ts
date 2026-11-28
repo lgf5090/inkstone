@@ -91,6 +91,8 @@ export const NavBatchSchema = z.object({
   template: z.string().max(NAV_LIMITS.url).optional(),
 })
 
+export const NavMetadataSchema = z.object({ url: linkUrl })
+
 export const NavAiSuggestSchema = z.object({
   title: z.string().trim().min(1).max(NAV_LIMITS.title),
   // Checked with the same rule a stored link gets: this string is interpolated straight into the model's

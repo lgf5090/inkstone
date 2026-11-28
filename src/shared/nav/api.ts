@@ -32,6 +32,12 @@ export interface NavCheckResponse {
   results: NavCheckResult[]
 }
 
+export interface NavMetadataResponse {
+  title: string
+  description: string
+  icon: string | null
+}
+
 export interface NavAiModel {
   id: string
   label: string

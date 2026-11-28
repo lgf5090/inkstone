@@ -260,6 +260,21 @@ describe('navigation focus and accessible names', () => {
     expect(useUi.getState().toasts.map((item) => item.title)).not.toContain(t('nav.link.icon_uploaded'))
   })
 
+  it('fills title, description and proxied icon from page metadata', async () => {
+    vi.spyOn(navApi, 'fetchMetadata').mockResolvedValue({ title: 'Fetched title', description: 'Fetched description', icon: 'https://example.com/icon.png' })
+    vi.spyOn(navApi, 'captureIcon').mockResolvedValue({ icon: { id: 'a'.repeat(26), url: '/api/nav/icons/' + 'a'.repeat(26), width: 32, height: 32 } })
+    rendered = renderElement(<NavLinkEditor open link={null} initial={{ title: '', url: 'https://example.com/' }} onClose={() => {}} />)
+    await flush()
+    click(buttonByText(t('nav.link.metadata_fetch')))
+    await flush()
+    await flush()
+    const fields = [...dialog().querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')]
+    expect(fields.some((field) => field.value === 'Fetched title')).toBe(true)
+    expect(fields.some((field) => field.value === 'Fetched description')).toBe(true)
+    expect(fields.some((field) => field.value === '/api/nav/icons/' + 'a'.repeat(26))).toBe(true)
+    expect(navApi.captureIcon).toHaveBeenCalledWith('https://example.com/icon.png')
+  })
+
   it('ignores an AI response after the URL changes', async () => {
     useNavStore.setState((state) => ({
       settings: { ...state.settings, display: { ...state.settings.display, autoFetchIcon: false } },

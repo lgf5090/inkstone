@@ -25,6 +25,8 @@ const NAV_HTTP_FILES = [
   'src/worker/nav/backup.ts',
   'src/worker/nav/ai.ts',
   'src/worker/nav/icons.ts',
+  'src/worker/nav/metadata.ts',
+  'src/worker/nav/check.ts',
 ]
 
 function walk(dir: string, out: string[] = []): string[] {

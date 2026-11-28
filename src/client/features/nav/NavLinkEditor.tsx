@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ImagePlus, Loader2, Pin, Sparkles, Trash2, Wand2, X } from 'lucide-react'
+import { Globe2, ImagePlus, Loader2, Pin, Sparkles, Trash2, Wand2, X } from 'lucide-react'
 import type { NavLink } from '@shared/nav/model'
-import { extractDomain, initialFor, NAV_UNCATEGORIZED, normalizeLinkUrl } from '@shared/nav/model'
+import { extractDomain, initialFor, NAV_LIMITS, NAV_UNCATEGORIZED, normalizeLinkUrl } from '@shared/nav/model'
 import { faviconUrl } from '@shared/nav/favicon-paths'
 import { Modal, confirm } from '../../components/overlay'
 import { Button, IconButton } from '../../components/primitives'
@@ -42,12 +42,14 @@ export function NavLinkEditor({ open, link, initial, defaultCategoryId, onClose 
   const [saving, setSaving] = useState(false)
   const [iconBusy, setIconBusy] = useState<'fetch' | 'detect' | 'upload' | null>(null)
   const [aiBusy, setAiBusy] = useState(false)
+  const [metadataBusy, setMetadataBusy] = useState(false)
   const [iconBroken, setIconBroken] = useState(false)
   const [aiAvailable, setAiAvailable] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const epochRef = useRef(0)
   const iconRequestRef = useRef(0)
   const aiRequestRef = useRef(0)
+  const metadataRequestRef = useRef(0)
   const options = useMemo(() => categoryOptions(categories), [categories])
 
   useEffect(() => {
@@ -56,6 +58,7 @@ export function NavLinkEditor({ open, link, initial, defaultCategoryId, onClose 
       setSaving(false)
       setIconBusy(null)
       setAiBusy(false)
+      setMetadataBusy(false)
       if (fileRef.current) fileRef.current.value = ''
       return
     }
@@ -316,6 +319,34 @@ export function NavLinkEditor({ open, link, initial, defaultCategoryId, onClose 
     }
   }
 
+  async function fetchMetadata(): Promise<void> {
+    if (!url.trim() || metadataBusy) return
+    const epoch = epochRef.current
+    const sequence = ++metadataRequestRef.current
+    setMetadataBusy(true)
+    try {
+      const result = await navApi.fetchMetadata(url.trim())
+      if (epoch !== epochRef.current || sequence !== metadataRequestRef.current) return
+      if (result.title) setTitle(result.title.slice(0, NAV_LIMITS.title))
+      if (result.description) setDescription(result.description.slice(0, NAV_LIMITS.description))
+      if (result.icon) {
+        try {
+          const captured = await navApi.captureIcon(result.icon)
+          if (epoch !== epochRef.current || sequence !== metadataRequestRef.current) return
+          setIcon(captured.icon.url)
+          setIconBroken(false)
+        } catch (error) {
+          console.warn('[inkstone] Metadata icon capture failed:', error)
+        }
+      }
+      toast({ title: t('nav.link.metadata_done'), tone: 'success' })
+    } catch (error) {
+      if (epoch === epochRef.current && sequence === metadataRequestRef.current) toast({ ...navErrorToast(error), tone: 'danger' })
+    } finally {
+      if (epoch === epochRef.current && sequence === metadataRequestRef.current) setMetadataBusy(false)
+    }
+  }
+
   const iconPreview = icon.trim()
   return (
     <Modal open={open} onClose={closeEditor} className="nav-surface" title={link ? t('nav.link.edit_title') : t('nav.link.add_title')} width={560}>
@@ -337,7 +368,12 @@ export function NavLinkEditor({ open, link, initial, defaultCategoryId, onClose 
           <Input value={title} onChange={(event) => setTitle(event.target.value)} data-autofocus placeholder="Example" />
         </Field>
         <Field label={t('nav.link.url')}>
-          <Input value={url} onChange={(event) => updateUrl(event.target.value)} placeholder="https://example.com" />
+          <div className="flex items-center gap-2">
+            <Input value={url} onChange={(event) => updateUrl(event.target.value)} placeholder="https://example.com" className="min-w-0 flex-1" />
+            <Button size="sm" variant="secondary" icon={metadataBusy ? <Loader2 size={13} className="animate-spin" /> : <Globe2 size={13} />} onClick={() => void fetchMetadata()} disabled={!url.trim() || metadataBusy}>
+              {t('nav.link.metadata_fetch')}
+            </Button>
+          </div>
         </Field>
         <Field
           label={t('nav.link.icon')}
