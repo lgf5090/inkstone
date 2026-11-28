@@ -58,17 +58,28 @@ const METHOD_MODES = [
   { value: 'POST', label: 'POST' },
 ] as const
 
-function Section({ title, children }: { title: string; children: ReactElement | ReactElement[] }): ReactElement {
+function Section({
+  title,
+  children,
+  disabled = false,
+}: {
+  title: string
+  children: ReactElement | ReactElement[]
+  disabled?: boolean
+}): ReactElement {
   return (
     <section className="rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4">
       <SectionHeader title={title} className="pt-4" />
-      {children}
+      <fieldset disabled={disabled} aria-label={title} className="min-w-0">
+        {children}
+      </fieldset>
     </section>
   )
 }
 
 export function MusicSettingsPage(): ReactElement {
   const server = useMusicSettings((state) => state.server)
+  const serverLoaded = useMusicSettings((state) => state.serverLoaded)
   const local = useMusicSettings((state) => state.local)
   const serverStatus = useMusicSettings((state) => state.serverStatus)
   const serverError = useMusicSettings((state) => state.serverError)
@@ -92,7 +103,9 @@ export function MusicSettingsPage(): ReactElement {
     setResolverPath(server.customResolverResponsePath)
   }, [server.downloadNameFormat, server.customResolverUrl, server.customResolverResponsePath])
 
-  const save = (patch: Partial<MusicSettings>): void => saveServer(patch)
+  const save = (patch: Partial<MusicSettings>): void => {
+    if (serverLoaded) saveServer(patch)
+  }
   const qualityOptions = QUALITY_OPTIONS.map((option) => ({ value: option.value, label: t(option.key) }))
   const downloadOptions = DOWNLOAD_FORMATS.map((option) => ({
     value: option.value,
@@ -105,9 +118,14 @@ export function MusicSettingsPage(): ReactElement {
     <div className="music-settings">
       <SectionHeader level={1} title={t('music.settings.title')} description={t('music.settings.description')} />
       {serverError && (
-        <p role="alert" className="rounded-[var(--r-md)] border border-[var(--danger)]/30 bg-[var(--danger)]/8 px-3 py-2 text-[length:var(--text-12)] text-[var(--danger)]">
-          {t(serverError as MessageKey)}
-        </p>
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-[var(--danger)]/30 bg-[var(--danger)]/8 px-3 py-2 text-[length:var(--text-12)] text-[var(--danger)]">
+          <span>{t(serverError as MessageKey)}</span>
+          {!serverLoaded && (
+            <Button size="sm" variant="secondary" disabled={serverStatus === 'loading'} onClick={() => { void loadServer() }}>
+              {t('music.error.retry')}
+            </Button>
+          )}
+        </div>
       )}
       {serverStatus === 'loading' && <LoadingBlock label={t('common.loading')} />}
 
@@ -117,7 +135,18 @@ export function MusicSettingsPage(): ReactElement {
           description={t('music.settings.account.description')}
         >
           <div className="flex items-center gap-2">
-            {account.status === 'ready' && account.data?.account ? (
+            {account.status === 'loading' ? (
+              <span role="status" className="text-[length:var(--text-12-5)] text-[var(--text-tertiary)]">
+                {t('common.loading')}
+              </span>
+            ) : account.status === 'error' ? (
+              <div role="alert" className="flex items-center gap-2 text-[length:var(--text-12)] text-[var(--danger)]">
+                <span>{t('music.error.title')}</span>
+                <Button size="sm" variant="secondary" onClick={account.reload}>
+                  {t('music.error.retry')}
+                </Button>
+              </div>
+            ) : account.data?.account ? (
               <span className="text-[length:var(--text-12-5)] text-[var(--text-secondary)]">
                 {account.data.account.nickname}
               </span>
@@ -133,7 +162,7 @@ export function MusicSettingsPage(): ReactElement {
         </SettingRow>
       </Section>
 
-      <CloudSourceSettings />
+      {serverLoaded && <CloudSourceSettings />}
 
       <Section title={t('music.settings.playback.title')}>
         <SettingRow title={t('music.settings.quality.title')} description={t('music.settings.quality.description')}>
@@ -141,14 +170,15 @@ export function MusicSettingsPage(): ReactElement {
             label={t('music.settings.quality.title')}
             value={server.quality}
             options={qualityOptions.filter((option) => option.value !== 'original')}
+            disabled={!serverLoaded}
             onChange={(quality) => save({ quality: quality as MusicSettings['quality'] })}
           />
         </SettingRow>
         <SettingRow title={t('music.settings.autoplay.title')}>
-          <Switch checked={server.autoPlay} onChange={(autoPlay) => save({ autoPlay })} label={t('music.settings.autoplay.title')} />
+          <Switch checked={server.autoPlay} disabled={!serverLoaded} onChange={(autoPlay) => save({ autoPlay })} label={t('music.settings.autoplay.title')} />
         </SettingRow>
         <SettingRow title={t('music.settings.pure_mode.title')} description={t('music.settings.pure_mode.description')}>
-          <Switch checked={server.pureMode} onChange={(pureMode) => save({ pureMode })} label={t('music.settings.pure_mode.title')} />
+          <Switch checked={server.pureMode} disabled={!serverLoaded} onChange={(pureMode) => save({ pureMode })} label={t('music.settings.pure_mode.title')} />
         </SettingRow>
         <SettingRow title={t('music.eq.leveling')} description={t('music.eq.leveling_hint')}>
           <Switch
@@ -193,13 +223,14 @@ export function MusicSettingsPage(): ReactElement {
           <Segmented
             value={server.singleTrackMode}
             options={singleModes}
+            disabled={!serverLoaded}
             onChange={(singleTrackMode) => save({ singleTrackMode })}
             label={t('music.settings.single_mode.title')}
           />
         </SettingRow>
       </Section>
 
-      <Section title={t('music.settings.download.title')}>
+      <Section title={t('music.settings.download.title')} disabled={!serverLoaded}>
         <SettingRow title={t('music.settings.download_quality.title')}>
           <SelectMenu
             label={t('music.settings.download_quality.title')}
@@ -294,7 +325,7 @@ export function MusicSettingsPage(): ReactElement {
         </SettingRow>
       </Section>
 
-      <Section title={t('music.settings.sources.title')}>
+      <Section title={t('music.settings.sources.title')} disabled={!serverLoaded}>
         <SettingRow title={t('music.settings.sources_enabled.title')} description={t('music.settings.sources_enabled.description')}>
           <Switch
             checked={server.customResolverEnabled}

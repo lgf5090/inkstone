@@ -4,6 +4,7 @@ import { Button } from '../../../components/primitives'
 import { Input } from '../../../components/form'
 import { Modal } from '../../../components/overlay'
 import { musicApi } from '../api'
+import { useMusicPlayer } from '../store/player'
 import { musicText } from './labels'
 
 /** Edit the display snapshot of a saved library track; provider identity and bytes stay unchanged. */
@@ -56,6 +57,7 @@ export function EditTrackDialog({
         artists,
         album: album.trim(),
       })
+      useMusicPlayer.getState().updateTrackSnapshot(answer.track)
       onSaved(answer.track)
       onClose()
     } catch (reason) {

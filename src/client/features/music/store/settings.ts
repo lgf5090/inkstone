@@ -100,6 +100,7 @@ export const MUSIC_SETTINGS_ERROR_KEYS = {
 export interface MusicSettingsState {
   local: MusicLocalPreferences
   server: MusicSettings
+  serverLoaded: boolean
   serverStatus: 'idle' | 'loading' | 'saving' | 'error'
   serverError: string | null
   serverErrorDetail: string | null
@@ -329,46 +330,49 @@ function describe(error: unknown): string {
 
 export const useMusicSettings = create<MusicSettingsState>((set, get) => {
   let saveTimer: ReturnType<typeof setTimeout> | null = null
-  let dirty = false
-  let revision = 0
+  let loadRevision = 0
   let inFlight: Promise<void> | null = null
-  let serverBefore: MusicSettings | null = null
+  let confirmed = defaultServerSettings()
+  let saveFailure: { key: string; detail: string } | null = null
+  const pending: Array<Partial<MusicSettings>> = []
+
+  const applyPending = (): MusicSettings => normalizeMusicSettings(
+    pending.reduce((settings, patch) => ({ ...settings, ...patch }), confirmed),
+  )
 
   const commit = (): Promise<void> => {
-    if (inFlight) {
-      return inFlight.then(() => commit())
-    }
-    if (!dirty) return Promise.resolve()
-    dirty = false
-    const savingRevision = revision
+    if (inFlight) return inFlight.then(() => commit())
+    if (!get().serverLoaded || pending.length === 0) return Promise.resolve()
+    const patches = pending.slice()
     const settings = get().server
-    inFlight = (async () => {
+    set({ serverStatus: 'saving' })
+    const request = (async () => {
       try {
         const answer = await settingsRequest({ method: 'PUT', body: JSON.stringify({ settings }) })
-        if (savingRevision === revision) {
-          set({
-            server: normalizeMusicSettings(answer.settings ?? get().server),
-            serverStatus: 'idle',
-            serverError: null,
-            serverErrorDetail: null,
-          })
-          serverBefore = null
-        }
+        confirmed = normalizeMusicSettings(answer.settings ?? settings)
+        pending.splice(0, patches.length)
+        set({
+          server: applyPending(),
+          serverStatus: pending.length > 0 ? 'saving' : 'idle',
+          serverError: saveFailure?.key ?? null,
+          serverErrorDetail: saveFailure?.detail ?? null,
+        })
       } catch (error) {
-        if (savingRevision === revision) {
-          set({
-            server: serverBefore ?? settings,
-            serverStatus: 'error',
-            serverError: MUSIC_SETTINGS_ERROR_KEYS.save,
-            serverErrorDetail: describe(error),
-          })
-          serverBefore = null
-        }
+        pending.splice(0, patches.length)
+        const hasPending = pending.length > 0
+        saveFailure = { key: MUSIC_SETTINGS_ERROR_KEYS.save, detail: describe(error) }
+        set({
+          server: applyPending(),
+          serverStatus: hasPending ? 'saving' : 'error',
+          serverError: saveFailure.key,
+          serverErrorDetail: saveFailure.detail,
+        })
       } finally {
         inFlight = null
       }
     })()
-    return inFlight
+    inFlight = request
+    return request.then(() => pending.length > 0 ? commit() : undefined)
   }
 
   const local = loadLocal()
@@ -377,7 +381,8 @@ export const useMusicSettings = create<MusicSettingsState>((set, get) => {
   return {
     local,
     server: defaultServerSettings(),
-    serverStatus: 'idle',
+    serverLoaded: false,
+    serverStatus: 'loading',
     serverError: null,
     serverErrorDetail: null,
 
@@ -430,21 +435,28 @@ export const useMusicSettings = create<MusicSettingsState>((set, get) => {
     },
 
     async loadServer() {
-      const startedAt = revision
-      set({ serverStatus: 'loading', serverError: null, serverErrorDetail: null })
+      if (saveTimer) {
+        clearTimeout(saveTimer)
+        saveTimer = null
+      }
+      if (inFlight || pending.length > 0) await commit()
+      const startedAt = ++loadRevision
+      saveFailure = null
+      set({ serverLoaded: false, serverStatus: 'loading', serverError: null, serverErrorDetail: null })
       try {
         const answer = await settingsRequest()
-        // An edit made while the first read was in flight owns the newer value; the load must not
-        // overwrite it with the server's older answer.
-        if (revision !== startedAt) return
+        if (startedAt !== loadRevision) return
+        const server = normalizeMusicSettings(answer.settings)
+        confirmed = server
         set({
-          server: normalizeMusicSettings(answer.settings),
+          server,
+          serverLoaded: true,
           serverStatus: 'idle',
           serverError: null,
           serverErrorDetail: null,
         })
       } catch (error) {
-        if (revision !== startedAt) return
+        if (startedAt !== loadRevision) return
         set({
           serverStatus: 'error',
           serverError: MUSIC_SETTINGS_ERROR_KEYS.load,
@@ -454,10 +466,10 @@ export const useMusicSettings = create<MusicSettingsState>((set, get) => {
     },
 
     saveServer(patch) {
+      if (!get().serverLoaded) return
       const before = get().server
-      if (!serverBefore) serverBefore = before
-      revision++
-      dirty = true
+      saveFailure = null
+      pending.push(patch)
       set({
         server: normalizeMusicSettings({ ...before, ...patch }),
         serverStatus: 'saving',
