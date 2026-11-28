@@ -67,7 +67,8 @@ export async function importNeteasePlaylist(
     // itself fails the original error still names the failure the reader can act on.
     try {
       await musicApi.deletePlaylist(playlist.id)
-    } catch {
+    } catch (rollbackError) {
+      console.warn('[inkstone] A half-imported music playlist could not be removed:', rollbackError)
       // Best-effort rollback; the server may already have removed it or be unreachable.
     }
     throw error

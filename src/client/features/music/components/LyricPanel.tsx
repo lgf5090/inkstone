@@ -60,7 +60,7 @@ export interface MusicLyricDocument {
   status: MusicLyricStatus
   error: string | null
   /** Whether the provider supplied a translation line of its own; the AI action only fills a gap. */
-  providerTranslation: boolean
+  providerTranslationIncomplete: boolean
   retry: () => void
   /**
    * Merge translated lines into the current document. Lines the provider already translated are left
@@ -180,7 +180,7 @@ export function useTrackLyrics(track: MusicTrack | null): MusicLyricDocument {
   const [lines, setLines] = useState<LyricLine[]>([])
   const [status, setStatus] = useState<MusicLyricStatus>('idle')
   const [error, setError] = useState<string | null>(null)
-  const [providerTranslation, setProviderTranslation] = useState(false)
+  const [providerTranslationIncomplete, setProviderTranslationIncomplete] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const trackId = track?.id ?? null
   const isPodcast = track?.kind === 'podcast'
@@ -190,14 +190,14 @@ export function useTrackLyrics(track: MusicTrack | null): MusicLyricDocument {
       setLines([])
       setStatus(isPodcast ? 'ready' : 'idle')
       setError(null)
-      setProviderTranslation(false)
+      setProviderTranslationIncomplete(false)
       return
     }
     let active = true
     setLines([])
     setStatus('loading')
     setError(null)
-    setProviderTranslation(false)
+    setProviderTranslationIncomplete(false)
     musicApi.lyrics(trackId)
       .then((answer) => {
         if (!active) return
@@ -206,7 +206,8 @@ export function useTrackLyrics(track: MusicTrack | null): MusicLyricDocument {
         setLines(next)
         setStatus('ready')
         setError(parsed.ok ? null : parsed.error)
-        setProviderTranslation(next.some((line) => Boolean(line.translation) && line.startTime >= 0))
+        const timed = next.filter((line) => line.startTime >= 0 && line.fullText.trim())
+        setProviderTranslationIncomplete(timed.some((line) => !line.translation))
       })
       .catch((reason: unknown) => {
         if (!active) return
@@ -253,7 +254,7 @@ export function useTrackLyrics(track: MusicTrack | null): MusicLyricDocument {
     })
   }, [])
 
-  return { lines, status, error, providerTranslation, retry, mergeTranslation }
+  return { lines, status, error, providerTranslationIncomplete, retry, mergeTranslation }
 }
 
 /** The persisted offset for one track, reloaded when the track changes. */
@@ -447,7 +448,7 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
   const instrumental = isInstrumentalLyrics(lyric.lines)
   const offerAiTranslation = lyric.status === 'ready'
     && hasTimedLines
-    && !lyric.providerTranslation
+    && lyric.providerTranslationIncomplete
   const estimatedRhythm = preferences.wordByWord
     && lyric.lines.some((line) => line.startTime >= 0 && line.fullText.trim() && line.words.length === 0)
 

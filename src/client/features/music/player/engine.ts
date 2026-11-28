@@ -470,7 +470,8 @@ export class MusicAudioEngine {
     for (const listener of set) {
       try {
         listener(payload)
-      } catch {
+      } catch (error) {
+        console.warn('[inkstone] A music engine subscriber failed:', error)
         // One subscriber failing must not stop the others or the audio element's own event handler.
       }
     }

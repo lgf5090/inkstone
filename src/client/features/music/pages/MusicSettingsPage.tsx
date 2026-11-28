@@ -11,7 +11,7 @@ import { MUSIC_STAGE_STYLES, type MusicQuality, type MusicSettings } from '@shar
 import { Button } from '../../../components/primitives'
 import { Input, Segmented, SettingRow, Slider, Switch } from '../../../components/form'
 import { SelectMenu } from '../../../components/select-menu'
-import { Empty, LoadingBlock } from '../../../components/feedback'
+import { LoadingBlock } from '../../../components/feedback'
 import { navigateToPath } from '../../../lib/app-history'
 import { t } from '../../../lib/i18n'
 import { CloudSourceSettings } from '../components/CloudSourceSettings'
@@ -239,7 +239,10 @@ export function MusicSettingsPage(): ReactElement {
             onChange={(downloadQuality) => save({ downloadQuality: downloadQuality as MusicSettings['downloadQuality'] })}
           />
         </SettingRow>
-        <SettingRow title={t('music.settings.download_format.title')}>
+        <SettingRow
+          title={t('music.settings.download_format.title')}
+          description={t('music.settings.download_format.description')}
+        >
           <SelectMenu
             label={t('music.settings.download_format.title')}
             value={server.downloadFormat}
@@ -374,9 +377,6 @@ export function MusicSettingsPage(): ReactElement {
         </SettingRow>
       </Section>
 
-      {serverStatus === 'idle' && !server && (
-        <Empty title={t('music.settings.empty')} description={t('music.settings.empty_hint')} compact />
-      )}
     </div>
   )
 }

@@ -241,7 +241,8 @@ export function SongRow({
   }
   const downloadLyrics = (): void => {
     void musicApi.lyrics(track.id).then((lyric) => {
-      const text = [lyric.lrc.trim(), lyric.tlyric.trim()].filter(Boolean).join('\n\n')
+      const primary = lyric.lrc.trim() || lyric.yrc.trim()
+      const text = [primary, lyric.tlyric.trim()].filter(Boolean).join('\n\n')
       if (!text) {
         useUi.getState().toast({ title: musicText('music.song.lyrics_unavailable'), tone: 'warning' })
         return
@@ -249,7 +250,7 @@ export function SongRow({
       const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
       const anchor = document.createElement('a')
       anchor.href = url
-      anchor.download = buildExportFilename(settings.downloadNameFormat, track, 'lrc')
+      anchor.download = buildExportFilename(settings.downloadNameFormat, track, lyric.lrc.trim() ? 'lrc' : 'yrc')
       anchor.click()
       URL.revokeObjectURL(url)
     }).catch((error: unknown) => fail(musicText('music.song.download_lyrics_failed'), error))

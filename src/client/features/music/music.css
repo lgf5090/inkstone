@@ -1541,23 +1541,23 @@
 
 /* Each palette is a component token set: the grid, legend and swatches read the same four steps. */
 .music-heatmap--green {
-  --heat-color: oklch(70% 0.15 150);
+  --heat-color: var(--music-heat-green);
 }
 
 .music-heatmap--blue {
-  --heat-color: oklch(66% 0.14 250);
+  --heat-color: var(--music-heat-blue);
 }
 
 .music-heatmap--orange {
-  --heat-color: oklch(72% 0.16 65);
+  --heat-color: var(--music-heat-orange);
 }
 
 .music-heatmap--purple {
-  --heat-color: oklch(64% 0.17 300);
+  --heat-color: var(--music-heat-purple);
 }
 
 .music-heatmap--red {
-  --heat-color: oklch(62% 0.19 25);
+  --heat-color: var(--music-heat-red);
 }
 
 .music-heatmap {

@@ -43,6 +43,15 @@ describe('music lyric parsing', () => {
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.data.lines.map((line) => line.fullText)).toEqual(['line'])
+    expect(result.data.lines[0]?.startTime).toBe(1_500)
+  })
+
+  it('applies a negative LRC offset without moving YRC word timings', () => {
+    const result = parseLyrics('[offset:-500]\n[00:01.00]line\n[2000,1000](2000,500,0)word')
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.data.lines.find((line) => line.fullText === 'line')?.startTime).toBe(500)
+    expect(result.data.lines.find((line) => line.fullText === 'word')?.startTime).toBe(2_000)
   })
 
   it('parses YRC word timing and keeps inter-word spaces', () => {
