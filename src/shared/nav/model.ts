@@ -168,6 +168,11 @@ export type NavBatchResult =
   | { moved: number; failed: string[] }
   | { updated: Array<{ id: string; url: string }>; failed: Array<{ id: string; error: string }> }
 
+export interface NavDuplicateGroup {
+  key: string
+  links: NavLink[]
+}
+
 export interface NavImportCategory {
   id: string
   name: string

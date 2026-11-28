@@ -23,6 +23,7 @@ import {
 } from '@shared/nav/validation'
 import { NAV_LIMITS, isNavId, normalizeLinkUrl } from '@shared/nav/model'
 import { NavStore } from './store'
+import { navDuplicateGroups } from './duplicates'
 import { hiddenCategories } from './selectors'
 import { withNavWriteLease } from './lease'
 import {
@@ -150,6 +151,10 @@ navDataRoutes.get('/search', async (c) => {
   const includeChildren = c.req.query('includeChildren') === '1'
   const offset = pageOffset(c.req.query('offset'))
   return c.json(await nav.search(await unlocked(c), query, categoryId, includeChildren, offset))
+})
+
+navDataRoutes.get('/duplicates', async (c) => {
+  return c.json({ groups: await navDuplicateGroups(store(c), await unlocked(c)) }, 200, { 'Cache-Control': 'no-store' })
 })
 
 navDataRoutes.post('/categories', async (c) => {

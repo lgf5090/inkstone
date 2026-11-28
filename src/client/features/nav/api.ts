@@ -25,6 +25,7 @@ import type {
   NavCategory,
   NavCategoryKind,
   NavCheckResult,
+  NavDuplicateGroup,
   NavImportCategory,
   NavImportLink,
   NavSearchResult,
@@ -100,6 +101,7 @@ export async function navFetch<T>(path: string, options: NavRequestOptions = {})
 
 export const navApi = {
   bootstrap: (unlocks: readonly string[], offset = 0) => navFetch<NavBootstrapResponse>(`/api/nav${offset ? `?offset=${offset}` : ''}`, { unlocks }),
+  duplicates: (unlocks?: readonly string[]) => navFetch<{ groups: NavDuplicateGroup[] }>('/api/nav/duplicates', { unlocks }),
   search: (query: string, categoryId: string | null, includeChildren: boolean, offset = 0, unlocks?: readonly string[]) => {
     const params = new URLSearchParams({ q: query, offset: String(offset), includeChildren: includeChildren ? '1' : '0' })
     if (categoryId) params.set('categoryId', categoryId)

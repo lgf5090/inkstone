@@ -2459,6 +2459,16 @@ describe('navigation pagination and server search', () => {
     expect(scoped.nextOffset).toBeNull()
   })
 
+  it('groups semantic duplicate links for the duplicate dashboard', async () => {
+    const category = await createCategory(USER_A, 'Duplicates')
+    await createLink(USER_A, category.id, 'First', { url: 'https://example.com/path?utm_source=a#one' })
+    await createLink(USER_A, category.id, 'Second', { url: 'http://example.com/path' })
+    await createLink(USER_A, category.id, 'Unique', { url: 'https://unique.example.com/' })
+    const result = await json<{ groups: Array<{ links: Array<{ title: string }> }> }>(await call('GET', '/api/nav/duplicates'))
+    expect(result.groups).toHaveLength(1)
+    expect(result.groups[0]?.links.map((link) => link.title)).toEqual(['First', 'Second'])
+  })
+
   it('ranks exact and prefix title matches ahead of description matches', async () => {
     const category = await createCategory(USER_A, 'Relevance')
     await createLink(USER_A, category.id, 'Alpha target', { description: 'target' })
