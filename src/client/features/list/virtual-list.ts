@@ -131,5 +131,5 @@ export function useVirtualList<T extends HTMLElement = HTMLDivElement>(
     setViewport({ scrollTop: node.scrollTop, height: node.clientHeight })
   }, [count, offsets])
 
-  return { containerRef, ...range, offsets, scrollToIndex, onScroll }
+  return { containerRef, ...range, offsets, scrollToIndex, onScroll, viewportHeight: viewport.height }
 }

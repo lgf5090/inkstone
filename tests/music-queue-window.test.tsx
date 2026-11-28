@@ -90,6 +90,7 @@ describe('windowed music queue', () => {
     rendered = renderElement(createElement(QueuePane))
 
     const list = rendered.container.querySelector<HTMLOListElement>('ol.music-queue')!
+    setViewport(list, 0, 200)
     const rows = list.querySelectorAll<HTMLLIElement>('[data-queue-index]')
     expect(rows.length).toBeGreaterThan(0)
     expect(rows.length).toBeLessThan(30)
@@ -98,11 +99,20 @@ describe('windowed music queue', () => {
     expect(rowAt(list, 2_500)?.getAttribute('aria-posinset')).toBe('2501')
   })
 
+  it('repositions the current row when a hidden queue becomes visible', () => {
+    setQueue(5_000, 2_500)
+    rendered = renderElement(createElement(QueuePane))
+    const list = rendered.container.querySelector<HTMLOListElement>('ol.music-queue')!
+    setViewport(list, 0, 0)
+    setViewport(list, 0, 200)
+    expect(list.querySelector('[aria-current="true"]')?.closest('li')?.getAttribute('data-queue-index')).toBe('2500')
+  })
+
   it('replaces the mounted rows when the queue scrolls', () => {
     setQueue(5_000)
     rendered = renderElement(createElement(QueuePane))
     const list = rendered.container.querySelector<HTMLOListElement>('ol.music-queue')!
-
+    setViewport(list, 0, 200)
     setViewport(list, 50_000)
 
     const rows = [...list.querySelectorAll<HTMLLIElement>('[data-queue-index]')]
@@ -164,6 +174,7 @@ describe('windowed music queue', () => {
     rendered = renderElement(createElement(QueueDrawer))
 
     const list = document.querySelector<HTMLOListElement>('[role="dialog"] ol.music-queue')!
+    setViewport(list, 0, 200)
     expect(list).toBeTruthy()
     expect(list.querySelectorAll('[data-queue-index]').length).toBeLessThan(30)
     const current = list.querySelector<HTMLLIElement>('[data-queue-index="2500"]')!

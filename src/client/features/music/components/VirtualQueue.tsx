@@ -31,8 +31,8 @@ export function VirtualQueue({ tracks, currentIndex, onPlay, actions, className 
   const [pendingFocus, setPendingFocus] = useState<PendingFocus | null>(null)
 
   useEffect(() => {
-    if (currentIndex >= 0) scrollToIndex.current(currentIndex)
-  }, [currentIndex])
+    if (currentIndex >= 0 && virtual.viewportHeight > 0) scrollToIndex.current(currentIndex)
+  }, [currentIndex, virtual.viewportHeight])
 
   useLayoutEffect(() => {
     if (!pendingFocus || pendingFocus.index < virtual.start || pendingFocus.index >= virtual.end) return
