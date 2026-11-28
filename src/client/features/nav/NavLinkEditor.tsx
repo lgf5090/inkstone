@@ -126,8 +126,8 @@ export function NavLinkEditor({ open, link, initial, defaultCategoryId, onClose 
           if (epoch !== epochRef.current || sequence !== iconRequestRef.current) return
           setIcon(captured.icon.url)
           await navApi.cacheFavicon(domain, captured.icon.url)
-        } catch {
-          // Automatic fetching is best-effort; the field stays empty and the reader can retry manually.
+        } catch (error) {
+          console.warn('[inkstone] Automatic navigation icon fetch failed:', error)
         }
       })()
     }, DEBOUNCE_MS)
@@ -199,7 +199,7 @@ export function NavLinkEditor({ open, link, initial, defaultCategoryId, onClose 
       if (link) await updateLink(link.id, body)
       else await createLink(body)
       const domain = extractDomain(normalized)
-      if (domain && icon.startsWith('http')) await navApi.cacheFavicon(domain, icon.trim()).catch(() => null)
+      if (domain && icon.startsWith('http')) await navApi.cacheFavicon(domain, icon.trim()).catch((error) => console.warn('[inkstone] Navigation favicon cache write failed:', error))
       toast({ title: link ? t('nav.link.saved') : t('nav.link.added'), tone: 'success' })
       if (batchMode && !link) {
         setTitle('')
@@ -243,7 +243,7 @@ export function NavLinkEditor({ open, link, initial, defaultCategoryId, onClose 
       if (epoch !== epochRef.current || sequence !== iconRequestRef.current) return
       setIcon(captured.icon.url)
       const domain = extractDomain(requestUrl)
-      if (domain) await navApi.cacheFavicon(domain, captured.icon.url).catch(() => null)
+      if (domain) await navApi.cacheFavicon(domain, captured.icon.url).catch((error) => console.warn('[inkstone] Navigation favicon cache write failed:', error))
       if (epoch !== epochRef.current || sequence !== iconRequestRef.current) return
       if (manual) toast({ title: t('nav.link.icon_detected'), tone: 'success' })
     } catch (error) {
@@ -265,7 +265,7 @@ export function NavLinkEditor({ open, link, initial, defaultCategoryId, onClose 
       if (epoch !== epochRef.current || sequence !== iconRequestRef.current) return
       setIcon(captured.icon.url)
       const domain = extractDomain(requestUrl)
-      if (domain) await navApi.cacheFavicon(domain, captured.icon.url).catch(() => null)
+      if (domain) await navApi.cacheFavicon(domain, captured.icon.url).catch((error) => console.warn('[inkstone] Navigation favicon cache write failed:', error))
       if (epoch !== epochRef.current || sequence !== iconRequestRef.current) return
       toast({ title: t('nav.link.icon_detected'), tone: 'success' })
     } catch (error) {

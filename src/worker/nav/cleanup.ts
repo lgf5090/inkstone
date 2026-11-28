@@ -1,5 +1,5 @@
 import type { Env } from '../env'
-import { pruneOrphanIcons, retryNavIconDeletions } from './icons'
+import { pruneOrphanIcons, retryNavIconDeletions } from './icon-store'
 import { runScheduledNavBackups } from './backup-scheduler'
 
 async function runStep(name: string, task: () => Promise<unknown>): Promise<void> {

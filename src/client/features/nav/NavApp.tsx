@@ -74,8 +74,8 @@ function readSidebarHidden(userId: string): boolean {
   if (typeof window === 'undefined' || !userId) return false
   try {
     return window.localStorage.getItem(sidebarHiddenKey(userId)) === '1'
-  } catch {
-    // Private mode or a blocked store: the default — sidebar shown — is the only answer we can verify.
+  } catch (error) {
+    console.warn('[inkstone] Navigation sidebar preference could not be read:', error)
     return false
   }
 }
@@ -302,9 +302,8 @@ function NavAppContent() {
     if (typeof window === 'undefined' || !userId) return
     try {
       window.localStorage.setItem(sidebarHiddenKey(userId), sidebarHidden ? '1' : '0')
-    } catch {
-      // A full or blocked store costs the remembered value only: the panel still toggles for this session,
-      // and the next successful write replaces it.
+    } catch (error) {
+      console.warn('[inkstone] Navigation sidebar preference could not be written:', error)
     }
   }, [sidebarHidden, userId])
   useEffect(() => {

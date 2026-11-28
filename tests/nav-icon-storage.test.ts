@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { NAV_ICON_QUOTA, assertNavIconQuota, pruneOrphanIcons, retryNavIconDeletions } from '../src/worker/nav/icons'
+import { NAV_ICON_QUOTA, assertNavIconQuota, pruneOrphanIcons, retryNavIconDeletions } from '../src/worker/nav/icon-store'
 import { NAV_SCHEMA_STATEMENTS } from '../src/worker/nav/schema'
 import { makeD1 } from './doubles/d1-sqlite'
 import { testBindings, testR2Bucket } from './doubles/bindings'

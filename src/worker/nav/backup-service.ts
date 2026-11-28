@@ -13,7 +13,7 @@ import type { WebdavConfig } from '@shared/types'
 import { NavStore } from './store'
 import { navWriteLeaseKey, withNavWriteLeaseForUser } from './lease'
 import { getNavObject, selectNavStorage } from './storage'
-import { restoreNavIcon } from './icons'
+import { restoreNavIcon } from './icon-store'
 
 export interface NavBackupResult {
   ok: true

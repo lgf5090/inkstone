@@ -86,7 +86,8 @@ export function readCache(links: readonly NavLink[], now = Date.now()): { rows: 
     const kept = trimCache(rows, now)
     const lastCheckedAt = kept.reduce((latest, [, row]) => Math.max(latest, row.checkedAt), 0)
     return { rows: Object.fromEntries(kept), lastCheckedAt: lastCheckedAt || null }
-  } catch {
+  } catch (error) {
+    console.warn('[inkstone] Navigation check cache could not be read:', error)
     return empty
   }
 }
@@ -103,7 +104,7 @@ export function writeCache(rows: Record<string, CheckRow>, now = Date.now()): vo
   const kept = trimCache(current, now)
   try {
     window.localStorage.setItem(key, JSON.stringify(Object.fromEntries(kept)))
-  } catch {
-    // The scan itself still worked; a full or unavailable storage only loses the cache.
+  } catch (error) {
+    console.warn('[inkstone] Navigation check cache could not be written:', error)
   }
 }

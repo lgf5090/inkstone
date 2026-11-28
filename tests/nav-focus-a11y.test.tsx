@@ -406,6 +406,20 @@ describe('navigation focus and accessible names', () => {
       .not.toContain(t('nav.link.icon_broken').slice(0, 12))
   })
 
+  it('shows an AI model loading failure instead of an empty model list', async () => {
+    vi.mocked(navApi.aiModels).mockRejectedValueOnce(new Error('models unavailable'))
+    rendered = renderElement(<NavSettingsModal open onClose={() => {}} />)
+    await flush()
+    const aiTab = [...dialog().querySelectorAll<HTMLElement>('[role="tab"]')].find(
+      (tab) => tab.textContent?.trim() === t('nav.settings.ai'),
+    )
+    if (!aiTab) throw new Error('No AI settings tab')
+    click(aiTab)
+    await flush()
+    expect(dialog().querySelector('[role="alert"]')?.textContent).toContain('models unavailable')
+    expect(dialog().textContent).not.toContain(t('nav.settings.no_model'))
+  })
+
   it('names the search-source enable box for what it does and ties its error to the field', async () => {
     rendered = renderElement(
       <>

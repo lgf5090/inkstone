@@ -118,7 +118,8 @@ function readUnlocks(userId: string): Record<string, StoredUnlock> {
       out[key] = { token: entry.token, expiresAt: entry.expiresAt }
     }
     return trimUnlocks(out)
-  } catch {
+  } catch (error) {
+    console.warn('[inkstone] Navigation unlocks could not be read:', error)
     return {}
   }
 }
@@ -127,8 +128,8 @@ function writeUnlocks(userId: string, unlocks: Record<string, StoredUnlock>): vo
   if (typeof window === 'undefined') return
   try {
     window.sessionStorage.setItem(unlockKey(userId), JSON.stringify(unlocks))
-  } catch {
-    // A full session storage must not take the navigation app down; the tokens live in memory too.
+  } catch (error) {
+    console.warn('[inkstone] Navigation unlocks could not be persisted:', error)
   }
 }
 

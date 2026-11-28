@@ -17,7 +17,7 @@ import { useUi } from '../../store/ui'
 import { t } from '../../lib/i18n'
 import { navApi } from './api'
 import { useNavStore } from './nav-store'
-import { navErrorToast } from './errors'
+import { navErrorMessage, navErrorToast } from './errors'
 
 interface ModalProps {
   open: boolean
@@ -38,6 +38,7 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
   const [modelId, setModelId] = useState(settings.ai.modelId)
   const [models, setModels] = useState<NavAiModel[]>([])
   const [modelsLoading, setModelsLoading] = useState(false)
+  const [modelsError, setModelsError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const initial = useMemo(() => JSON.stringify({ display: settings.display, search: settings.search, modelId: settings.ai.modelId }), [settings])
   const dirty = JSON.stringify({ display, search, modelId }) !== initial
@@ -49,7 +50,17 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
     setModelId(settings.ai.modelId)
     setTab('display')
     setModelsLoading(true)
-    navApi.aiModels().then((result) => setModels(result.models)).catch(() => setModels([])).finally(() => setModelsLoading(false))
+    setModelsError(null)
+    let active = true
+    navApi.aiModels()
+      .then((result) => { if (active) setModels(result.models) })
+      .catch((error) => {
+        if (!active) return
+        setModels([])
+        setModelsError(navErrorMessage(error))
+      })
+      .finally(() => { if (active) setModelsLoading(false) })
+    return () => { active = false }
   }, [open])
 
   async function requestClose() {
@@ -196,7 +207,8 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
                 {models.filter((model) => model.available).map((model) => <option key={model.id} value={model.id}>{model.label}{model.providerLabel ? ` · ${model.providerLabel}` : ''}</option>)}
               </Select>
             </Field>
-            {!modelsLoading && models.filter((model) => model.available).length === 0 && (
+            {modelsError && <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{modelsError}</p>}
+            {!modelsLoading && !modelsError && models.filter((model) => model.available).length === 0 && (
               <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('nav.settings.no_model')}</p>
             )}
             {modelsLoading && <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('nav.loading')}</p>}

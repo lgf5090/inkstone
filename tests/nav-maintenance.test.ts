@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   runScheduledNavBackups: vi.fn(),
 }))
 
-vi.mock('../src/worker/nav/icons', () => ({
+vi.mock('../src/worker/nav/icon-store', () => ({
   pruneOrphanIcons: mocks.pruneOrphanIcons,
   retryNavIconDeletions: mocks.retryNavIconDeletions,
 }))
