@@ -58,14 +58,14 @@ import { emptyQueue, MAX_CONSECUTIVE_FAILURES } from '../src/client/features/mus
 import {
   MUSIC_PLAYER_ERROR_KEYS,
   MUSIC_RADIO_ERROR_KEYS,
-  subscribeMusicPlayerNotices,
   useMusicPlayer,
-  type MusicPlayerNotice,
 } from '../src/client/features/music/store/player'
+import { subscribeMusicPlayerNotices, type MusicPlayerNotice } from '../src/client/features/music/player/notices'
 import { useMusicSettings } from '../src/client/features/music/store/settings'
 import { MUSIC_LIBRARY_ERROR_KEYS, useMusicLibrary } from '../src/client/features/music/store/library'
 import { useMusicUi } from '../src/client/features/music/store/ui'
 import { musicPathFor, parseMusicAddress } from '../src/client/features/music/music-address'
+import { MUSIC_SEEK_STEP_MS, musicHotkeys } from '../src/client/features/music/shortcuts'
 
 function track(id: string, overrides: Partial<MusicTrack> = {}): MusicTrack {
   return {
@@ -543,6 +543,31 @@ describe('music address', () => {
     expect(parseMusicAddress('/music/playlist').kind).toBe('notFound')
     expect(parseMusicAddress('/music/nope').kind).toBe('notFound')
     expect(parseMusicAddress('/other').kind).toBe('notFound')
+  })
+})
+
+describe('music shortcuts', () => {
+  it('seeks in five-second steps and toggles mute only with a current track', () => {
+    const hotkeys = musicHotkeys()
+    const seekBack = hotkeys.find((entry) => entry.id === 'music-seek-back')!
+    const seekForward = hotkeys.find((entry) => entry.id === 'music-seek-forward')!
+    const mute = hotkeys.find((entry) => entry.id === 'music-mute')!
+    useMusicPlayer.setState({ queue: emptyQueue('order'), muted: false })
+    expect(mute.enabled?.()).toBe(false)
+    useMusicPlayer.setState({
+      queue: { tracks: [track('a')], index: 0, mode: 'order', original: null },
+      positionMs: 10_000,
+      durationMs: 60_000,
+    })
+    expect(mute.enabled?.()).toBe(true)
+    seekBack.handler(new KeyboardEvent('keydown'))
+    expect(useMusicPlayer.getState().positionMs).toBe(10_000 - MUSIC_SEEK_STEP_MS)
+    seekForward.handler(new KeyboardEvent('keydown'))
+    expect(useMusicPlayer.getState().positionMs).toBe(10_000)
+    mute.handler(new KeyboardEvent('keydown'))
+    expect(useMusicPlayer.getState().muted).toBe(true)
+    mute.handler(new KeyboardEvent('keydown'))
+    expect(useMusicPlayer.getState().muted).toBe(false)
   })
 })
 

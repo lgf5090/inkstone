@@ -17,7 +17,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react'
-import { Languages, Maximize2, Minus, Music2, Plus, RefreshCw, Settings2, Sparkles } from 'lucide-react'
+import { Download, Languages, Maximize2, Minus, Music2, Plus, RefreshCw, Settings2, Sparkles } from 'lucide-react'
 import {
   findActiveLineIndex,
   isInstrumentalLyrics,
@@ -31,6 +31,7 @@ import type { MusicLyricResponse } from '@shared/music/api'
 import { ApiError } from '../../../lib/api'
 import { cn } from '../../../lib/cn'
 import { IS_DEMO_MODE } from '../../../lib/runtime'
+import { useUi } from '../../../store/ui'
 import { Button, IconButton, Spinner } from '../../../components/primitives'
 import { musicApi } from '../api'
 import { defaultLyricTranslationLang, translateTrackLyrics } from '../lyrics-ai'
@@ -38,6 +39,7 @@ import { selectCurrentTrack, useMusicPlayer } from '../store/player'
 import { musicAudioEngine } from '../player/engine'
 import { KaraokeLine } from '../lyrics/karaoke-line'
 import { useActiveLineScroll } from '../lyrics/lyrics-scroll'
+import { downloadLyricPoster, renderLyricPoster } from '../lyrics/poster'
 import { QuietCommentLayer } from '../comments/QuietCommentLayer'
 
 export { useActiveLineScroll } from '../lyrics/lyrics-scroll'
@@ -387,6 +389,7 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
   const preferences = useMusicSettings((state) => state.local.lyrics)
   const setLyrics = useMusicSettings((state) => state.setLyrics)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [posterBusy, setPosterBusy] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const lyric = useTrackLyrics(resolved)
   const [offset, setOffset] = useLyricOffset(resolved)
@@ -465,6 +468,29 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
     seek(Math.max(0, line.startTime - offset))
   }
 
+  const exportPoster = async (): Promise<void> => {
+    if (!resolved || posterBusy) return
+    setPosterBusy(true)
+    try {
+      const blob = await renderLyricPoster({
+        track: resolved,
+        lines: lyric.lines,
+        activeIndex,
+        showTranslation: preferences.showTranslation,
+      })
+      downloadLyricPoster(blob, resolved)
+      useUi.getState().toast({ title: musicText('music.lyrics.poster_success'), tone: 'success' })
+    } catch (error) {
+      useUi.getState().toast({
+        title: musicText('music.lyrics.poster_failed'),
+        description: describe(error),
+        tone: 'danger',
+      })
+    } finally {
+      setPosterBusy(false)
+    }
+  }
+
   return (
     <section
       aria-label={musicText('music.lyrics.panel')}
@@ -480,6 +506,14 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
         <h2 className="min-w-0 flex-1 truncate text-[length:var(--text-12)] font-semibold tracking-[var(--tracking-section)] uppercase text-[var(--text-tertiary)]">
           {musicText('music.lyrics.title')}
         </h2>
+        <IconButton
+          size="xs"
+          label={musicText('music.lyrics.poster')}
+          disabled={!resolved || lyric.lines.length === 0 || posterBusy}
+          onClick={() => { void exportPoster() }}
+        >
+          {posterBusy ? <Spinner size={12} /> : <Download size={14} />}
+        </IconButton>
         <IconButton
           size="xs"
           label={musicText('music.lyrics.settings')}

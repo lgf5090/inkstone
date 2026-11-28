@@ -22,12 +22,16 @@ export const MUSIC_SHORTCUTS = {
   next: 'shift+arrowright',
   volumeUp: 'shift+arrowup',
   volumeDown: 'shift+arrowdown',
+  seekBack: 'alt+arrowleft',
+  seekForward: 'alt+arrowright',
+  mute: 'm',
   favorite: 'f',
   lyrics: 'l',
   queue: 'q',
 } as const
 
 export const MUSIC_VOLUME_STEP = 0.05
+export const MUSIC_SEEK_STEP_MS = 5_000
 
 function hasTrack(): boolean {
   return Boolean(selectCurrentTrack(useMusicPlayer.getState()))
@@ -84,6 +88,33 @@ export function musicHotkeys(): Hotkey[] {
         const player = useMusicPlayer.getState()
         player.setVolume(player.volume - MUSIC_VOLUME_STEP)
       },
+    },
+    {
+      id: 'music-seek-back',
+      combo: MUSIC_SHORTCUTS.seekBack,
+      description: () => musicText('music.shortcuts.seek_back'),
+      group,
+      allowInOverlay: true,
+      enabled: hasTrack,
+      handler: () => useMusicPlayer.getState().seekBy(-MUSIC_SEEK_STEP_MS),
+    },
+    {
+      id: 'music-seek-forward',
+      combo: MUSIC_SHORTCUTS.seekForward,
+      description: () => musicText('music.shortcuts.seek_forward'),
+      group,
+      allowInOverlay: true,
+      enabled: hasTrack,
+      handler: () => useMusicPlayer.getState().seekBy(MUSIC_SEEK_STEP_MS),
+    },
+    {
+      id: 'music-mute',
+      combo: MUSIC_SHORTCUTS.mute,
+      description: () => musicText('music.shortcuts.mute'),
+      group,
+      allowInOverlay: true,
+      enabled: hasTrack,
+      handler: () => useMusicPlayer.getState().toggleMute(),
     },
     {
       id: 'music-favorite',

@@ -44,10 +44,10 @@ import { NowPlaying } from './components/NowPlaying'
 import { PlayBar } from './components/PlayBar'
 import { QueueDrawer } from './components/QueueDrawer'
 import { useMusicLibrary } from './store/library'
-import { normalizationGainFrom, subscribeMusicPlayerNotices, useMusicPlayer } from './store/player'
+import { normalizationGainFrom, useMusicPlayer } from './store/player'
+import { subscribeMusicPlayerNotices } from './player/notices'
 import { musicAudioEngine } from './player/engine'
 import { useMusicSettings } from './store/settings'
-import { useMusicShortcuts } from './shortcuts'
 import { useMusicAssistantContext } from './assistant-surface'
 import { useMusicUi } from './store/ui'
 
@@ -200,7 +200,6 @@ export function MusicApp(): ReactElement {
   const musicContext = useMusicAssistantContext(page)
   const assistantDockOpen = useUi((state) => state.assistantDockOpen)
   const normalize = useMusicSettings((state) => state.local.normalize)
-  useMusicShortcuts()
 
   // A restored queue is a promise the browser will not let us keep without a gesture: it comes back
   // paused, and the bar says so. Restore is idempotent, which is what makes the StrictMode second

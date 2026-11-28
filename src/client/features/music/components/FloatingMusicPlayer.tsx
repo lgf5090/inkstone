@@ -56,6 +56,7 @@ import { useMusicLibrary } from '../store/library'
 import { useMusicSettings } from '../store/settings'
 import { useMusicUi } from '../store/ui'
 import { useMusicToolEffects } from '../use-tool-effects'
+import { useMusicShortcuts } from '../shortcuts'
 import { musicText } from './labels'
 
 const STORAGE_KEY = 'inkstone.music.floating'
@@ -133,6 +134,7 @@ export function FloatingMusicPlayer(): ReactElement | null {
   // carried out. Mounted here rather than in MusicApp: a turn that asks for music while the reader is
   // reading a note has to be heard, and that frame never mounted MusicApp at all.
   useMusicToolEffects()
+  useMusicShortcuts()
   const pathname = usePathname()
   const hidden = pathname.startsWith('/music') || pathname.startsWith('/m/')
   const current = useMusicPlayer(selectCurrentTrack)

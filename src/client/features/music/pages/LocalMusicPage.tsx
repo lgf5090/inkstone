@@ -30,6 +30,7 @@ import {
 import { EditTrackDialog } from '../components/EditTrackDialog'
 import { M3UActions } from '../components/M3UActions'
 import { MusicStatCard } from './parts/StatCard'
+import { LibraryHealthPanel } from '../components/LibraryHealthPanel'
 import { SectionHeader } from '../components/SectionHeader'
 import { musicText } from '../components/labels'
 import { PageError } from './parts/PageState'
@@ -355,6 +356,8 @@ export function LocalMusicPage(): ReactElement {
           <MusicStatCard icon={<HardDrive size={16} aria-hidden="true" />} label={musicText('music.local.stats.size')} value={formatBytes(totalSize)} />
         </div>
       )}
+
+      <LibraryHealthPanel tracks={tracks} />
 
       <div className="flex flex-wrap items-center justify-between gap-[var(--sp-2)]">
         <M3UActions tracks={visible} />

@@ -7,7 +7,7 @@
  * second call could disagree with the feed on screen. A section with no rows is not drawn; when every
  * shelf is empty the page says so with one action instead of showing six empty headings.
  */
-import { useId, useState, type ReactElement } from 'react'
+import { useId, useMemo, useState, type ReactElement } from 'react'
 import { ArrowUpRight, LogIn, Play, Radio } from 'lucide-react'
 import type { MusicAlbumSummary, MusicArtistSummary, MusicPlaylistSummary } from '@shared/music/api'
 import type { MusicFmMode } from '@shared/music/model'
@@ -24,6 +24,8 @@ import { useMusicQuery } from '../query'
 import { RadioModeMenu } from '../radio/RadioModeMenu'
 import { useMusicPlayer } from '../store/player'
 import { useMusicSettings } from '../store/settings'
+import { useMusicLibrary } from '../store/library'
+import { recommendTracksFromHistory } from '../recommendations'
 import { DetailHeroSkeleton } from './parts/Hero'
 import { CardGridSkeleton, MusicCard } from './parts/MediaCards'
 import { MusicPageBody, PageError, TrackListSkeleton } from './parts/PageState'
@@ -76,9 +78,12 @@ export function HomePage(): ReactElement {
   const albumsId = useId()
   const tracksId = useId()
   const artistsId = useId()
+  const localId = useId()
   const fmTitleId = useId()
   const connectTitleId = useId()
   const pureMode = useMusicSettings((state) => state.server.pureMode)
+  const history = useMusicLibrary((state) => state.history)
+  const localRecommendations = useMemo(() => recommendTracksFromHistory(history, TRACK_SHELF_LIMIT), [history])
   const home = useMusicQuery(() => musicApi.home(), [])
   const data = home.data
   const daily = data?.dailyTracks ?? []
@@ -89,6 +94,7 @@ export function HomePage(): ReactElement {
   const connected = Boolean(data?.fmEnabled)
   const hasContent = connected
     || daily.length > 0
+    || localRecommendations.length > 0
     || (!pureMode && (
       recommended.length > 0
       || albums.length > 0
@@ -287,6 +293,16 @@ export function HomePage(): ReactElement {
         </div>
       ) : (
         aside
+      )}
+
+      {localRecommendations.length > 0 && (
+        <section aria-labelledby={localId}>
+          <SectionHeader id={localId} title={musicText('music.home.section.for_you')} />
+          <SongList
+            tracks={localRecommendations}
+            onPlay={(track, queue) => playTracks(queue, track)}
+          />
+        </section>
       )}
 
       {!pureMode && recommended.length > 0 && (

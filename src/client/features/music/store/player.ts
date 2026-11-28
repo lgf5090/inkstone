@@ -59,6 +59,7 @@ import {
 import { MUSIC_RATE_RANGE, MUSIC_VOLUME_RANGE, useMusicSettings } from './settings'
 import { useMusicLibrary } from './library'
 import { musicSourceOverride } from '../player/source-overrides'
+import { notifyMusicPlayer as notify } from '../player/notices'
 
 const STORAGE_KEY = IS_DEMO_MODE ? 'inkstone.demo.music.player' : 'inkstone.music.player'
 
@@ -92,36 +93,6 @@ export const MUSIC_RADIO_ERROR_KEYS = {
   stopped: 'music.radio.stopped',
   dislike: 'music.song.action_failed',
 } as const
-
-export type MusicPlayerNoticeTone = 'default' | 'success' | 'warning' | 'danger'
-
-export interface MusicPlayerNotice {
-  key: string
-  tone: MusicPlayerNoticeTone
-  description?: string
-}
-
-type MusicPlayerNoticeListener = (notice: MusicPlayerNotice) => void
-const musicPlayerNoticeListeners = new Set<MusicPlayerNoticeListener>()
-
-/** The display layer owns copy and toasts; the player only reports that a reader needs a notice. */
-export function subscribeMusicPlayerNotices(listener: MusicPlayerNoticeListener): () => void {
-  musicPlayerNoticeListeners.add(listener)
-  return () => musicPlayerNoticeListeners.delete(listener)
-}
-
-function notify(key: string, tone: MusicPlayerNoticeTone, description?: string): void {
-  const notice: MusicPlayerNotice = { key, tone, ...(description ? { description } : {}) }
-  // Copied first: a listener that unsubscribes while being called must not shift the set being walked.
-  for (const listener of [...musicPlayerNoticeListeners]) {
-    try {
-      listener(notice)
-    } catch (error) {
-      // A broken display listener must not turn a handled playback refusal into a rejected action.
-      console.error('[inkstone] Music player notice listener failed', error)
-    }
-  }
-}
 
 export interface SetQueueOptions {
   startIndex?: number
@@ -186,6 +157,7 @@ export interface MusicPlayerState {
   toggle: () => Promise<boolean>
   pause: () => void
   seek: (positionMs: number) => void
+  seekBy: (deltaMs: number) => void
   setMode: (mode: MusicPlayMode) => void
   setVolume: (volume: number) => void
   setMuted: (muted: boolean) => void
@@ -974,6 +946,10 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       musicAudioEngine.seek(target)
       set({ positionMs: target })
       syncMediaSession(get())
+    },
+
+    seekBy(deltaMs) {
+      get().seek(get().positionMs + deltaMs)
     },
 
     setMode(mode) {
