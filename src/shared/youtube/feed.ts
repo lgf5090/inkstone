@@ -1,4 +1,3 @@
-/** The quota-free subscription feed contract, shared by the Worker and the YouTube reader. */
 import type { YouTubeVideo } from './model'
 
 export const YOUTUBE_FEED_HOSTS = ['www.youtube.com', 'youtube.com'] as const
@@ -12,7 +11,6 @@ export interface YouTubeFeedVideo extends Pick<YouTubeVideo,
   'id' | 'title' | 'description' | 'publishedAt' | 'channelId' | 'channelTitle' | 'thumbnailUrl' | 'thumbnailHighUrl'
 > {}
 
-/** The normalized RSS/Atom or JSON Feed shape produced by the Worker's existing feed parser. */
 export interface YouTubeFeedDocument {
   title?: unknown
   entries?: unknown
@@ -48,11 +46,6 @@ export interface YouTubeFeedResponse {
 
 export class YouTubeFeedParseError extends Error {}
 
-/**
- * htmlparser2 intentionally repairs malformed markup. That is useful for RSS at large, but a YouTube
- * feed has one known XML shape and an unclosed response must not become a successful empty stream.
- * This scanner checks XML structure and entities only; field parsing stays in the existing RSS parser.
- */
 export function assertYouTubeFeedXml(value: string): void {
   const xml = value.replace(/^\uFEFF/, '')
   const stack: string[] = []
@@ -147,7 +140,6 @@ function cleanText(value: unknown, max: number): string {
   return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : ''
 }
 
-/** Only ordinary YouTube watch URLs identify feed videos; handles and channel URLs do not. */
 export function youtubeVideoIdFromUrl(value: unknown): string | null {
   if (typeof value !== 'string' || value.length > 2_048) return null
   let url: URL
@@ -169,7 +161,6 @@ export function youtubeChannelFeedUrl(channelId: string): string {
   return `https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`
 }
 
-/** Project a normalized feed into the small, explicit contract a subscription stream needs. */
 export function parseYouTubeFeedDocument(document: YouTubeFeedDocument, channelId: string): Omit<YouTubeFeedChannel, 'cached' | 'error'> {
   if (!YOUTUBE_CHANNEL_ID_RE.test(channelId) || !Array.isArray(document.entries)) {
     throw new YouTubeFeedParseError('Not a YouTube channel feed')
@@ -212,7 +203,6 @@ export function parseYouTubeFeedDocument(document: YouTubeFeedDocument, channelI
   return { channelId, title, items, skipped }
 }
 
-/** Cache entries are untrusted input too; never return a malformed cached payload. */
 export function parseCachedYouTubeFeedChannel(value: unknown, channelId: string): YouTubeFeedChannel | null {
   const row = record(value)
   if (!row || row.channelId !== channelId || row.error !== null || typeof row.cached !== 'boolean') return null

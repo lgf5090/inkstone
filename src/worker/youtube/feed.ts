@@ -1,11 +1,3 @@
-/**
- * Quota-free uploads for saved YouTube channels.
- *
- * The request address is never supplied by the caller: ownership is checked first, then the official
- * channel Atom URL is constructed. RSS fetching supplies the timeout, redirect and bounded-body
- * primitives; RSS parsing supplies the XML/JSON normalization. This service adds the narrower host
- * policy, per-channel Cache API entries, bounded fan-out and isolated failures.
- */
 import { isBlockedTarget } from '@shared/ai-proxy-guard'
 import {
   YOUTUBE_FEED_MAX_CHANNELS,
@@ -184,7 +176,6 @@ async function savedChannelIds(db: D1Database, userId: string, requested: readon
   return { ids, truncated: false }
 }
 
-/** Read only channels owned by this account; one failed upstream never rejects its neighbours. */
 export async function readYouTubeFeed(env: Env, userId: string, requested?: readonly string[]): Promise<YouTubeFeedResponse> {
   const { ids, truncated } = await savedChannelIds(env.DB, userId, requested)
   const cache = typeof caches === 'undefined' ? undefined : caches.default

@@ -1,4 +1,3 @@
-/** Read-only subscription uploads, mounted at `/api/youtube/feed` behind session authentication. */
 import { Hono } from 'hono'
 import { YOUTUBE_CHANNEL_ID_RE, YOUTUBE_FEED_MAX_CHANNELS } from '@shared/youtube/feed'
 import type { AppBindings } from '../env'

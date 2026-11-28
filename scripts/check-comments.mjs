@@ -21707,7 +21707,6 @@ const allowed = new Map([
   ]],
   ["src/client/features/youtube/store.ts", [
     "/** The YouTube tab's one store: the saved library, its writes, and the layout the reader chose. */",
-    "/** The same defaults the persisted loader starts from, for tests and a reset button. */",
     "// reloadLibrary already stored libraryError, which the sidebar and list render; this is a boot kick, not a second reporter.",
     "// A failed predecessor still rejects to its caller; the queue only continues with later work.",
   ]],
@@ -47659,6 +47658,10 @@ const allowed = new Map([
   ]],
   ["src/worker/youtube/config.ts", [
     "/** Deployment-level YouTube configuration: the upstream base, region and local quota budget. */",
+  ]],
+  ["src/worker/youtube/feed.ts", [
+    "// Best-effort connection cleanup; the refusal below is the error the caller needs to see.",
+    "// Caching is best-effort; a successful upstream read is still a successful channel result.",
   ]],
   ["src/worker/youtube/media.ts", [
     "/**\n * The icon address a saved channel row may be fetched from.\n *\n * The snapshot is written by the client, so its `thumbnailUrl` is not trusted as a fetch target: only\n * an https address on one of Google's two image hosts is allowed, and anything else is refused\n * before the network is touched.\n */",
