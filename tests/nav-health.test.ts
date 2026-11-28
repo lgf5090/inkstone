@@ -8,7 +8,7 @@ import { testBindings } from './doubles/bindings'
 import { makeD1 } from './doubles/d1-sqlite'
 
 const checkMock = vi.hoisted(() => vi.fn())
-vi.mock('../src/worker/nav/check', () => ({ checkOne: checkMock }))
+vi.mock('../src/worker/nav/link-check', () => ({ checkOne: checkMock }))
 
 const USER = 'health-user'
 let sqlite: DatabaseSync

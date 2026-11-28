@@ -4,6 +4,8 @@ import { getLocale, t } from '../../lib/i18n'
 import type {
   NavAiModelsResponse,
   NavAiSuggestResponse,
+  NavApiToken,
+  NavApiTokenCreated,
   NavBackupConfigResponse,
   NavBootstrapResponse,
   NavCategoryResponse,
@@ -148,6 +150,9 @@ export const navApi = {
   favicon: (domain: string) => navFetch<NavFaviconResponse>(`/api/nav/favicon?domain=${encodeURIComponent(domain)}`),
   cacheFavicon: (domain: string, icon: string) => navFetch<{ ok: true }>('/api/nav/favicon', { method: 'POST', body: { domain, icon } }),
   aiModels: () => navFetch<NavAiModelsResponse>('/api/nav/ai/models'),
+  listApiTokens: () => navFetch<{ tokens: NavApiToken[] }>('/api/nav/tokens'),
+  createApiToken: (name: string) => navFetch<NavApiTokenCreated>('/api/nav/tokens', { method: 'POST', body: { name } }),
+  revokeApiToken: (id: string) => navFetch<{ ok: true }>(`/api/nav/tokens/${id}`, { method: 'DELETE' }),
   fetchMetadata: (url: string) => navFetch<NavMetadataResponse>('/api/nav/metadata', { method: 'POST', body: { url } }),
   aiSuggest: (body: { title: string; url: string }) => navFetch<NavAiSuggestResponse>('/api/nav/ai/suggest', { method: 'POST', body }),
   check: (urls: string[], signal?: AbortSignal) => navFetch<NavCheckResponse>('/api/nav/check', { method: 'POST', body: { urls }, signal }),

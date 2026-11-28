@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Check, Loader2, Plus, Trash2 } from 'lucide-react'
-import type { NavAiModel } from '@shared/nav/api'
+import type { NavAiModel, NavApiToken } from '@shared/nav/api'
 import {
   NAV_LIMITS,
   isHttpUrl,
@@ -25,7 +25,7 @@ interface ModalProps {
   onClose: () => void
 }
 
-type SettingsTab = 'display' | 'search' | 'ai' | 'share'
+type SettingsTab = 'display' | 'search' | 'ai' | 'share' | 'api'
 
 export function NavSettingsModal({ open, onClose }: ModalProps) {
   const settings = useNavStore((state) => state.settings)
@@ -40,6 +40,11 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
   const [models, setModels] = useState<NavAiModel[]>([])
   const [modelsLoading, setModelsLoading] = useState(false)
   const [modelsError, setModelsError] = useState<string | null>(null)
+  const [apiTokens, setApiTokens] = useState<NavApiToken[]>([])
+  const [tokenName, setTokenName] = useState('')
+  const [createdToken, setCreatedToken] = useState<string | null>(null)
+  const [tokensLoading, setTokensLoading] = useState(false)
+  const [tokensError, setTokensError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const initial = useMemo(() => JSON.stringify({ display: settings.display, search: settings.search, modelId: settings.ai.modelId }), [settings])
   const dirty = JSON.stringify({ display, search, modelId }) !== initial
@@ -61,6 +66,18 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
         setModelsError(navErrorMessage(error))
       })
       .finally(() => { if (active) setModelsLoading(false) })
+    return () => { active = false }
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    setTokensLoading(true)
+    setTokensError(null)
+    void navApi.listApiTokens()
+      .then((result) => { if (active) setApiTokens(result.tokens) })
+      .catch((error) => { if (active) setTokensError(navErrorMessage(error)) })
+      .finally(() => { if (active) setTokensLoading(false) })
     return () => { active = false }
   }, [open])
 
@@ -126,6 +143,31 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
     })
   }
 
+  async function createToken(): Promise<void> {
+    if (!tokenName.trim()) return
+    setTokensLoading(true)
+    try {
+      const result = await navApi.createApiToken(tokenName.trim())
+      setApiTokens((current) => [result.tokenInfo, ...current])
+      setCreatedToken(result.token)
+      setTokenName('')
+    } catch (error) {
+      toast({ ...navErrorToast(error), tone: 'danger' })
+    } finally {
+      setTokensLoading(false)
+    }
+  }
+
+  async function revokeToken(id: string): Promise<void> {
+    if (!(await confirm({ title: t('nav.settings.token_revoke'), confirmLabel: t('nav.delete'), tone: 'danger' }))) return
+    try {
+      await navApi.revokeApiToken(id)
+      setApiTokens((current) => current.filter((token) => token.id !== id))
+    } catch (error) {
+      toast({ ...navErrorToast(error), tone: 'danger' })
+    }
+  }
+
   const origin = typeof window === 'undefined' ? '' : window.location.origin
   const bookmarklet = `javascript:(()=>{window.open('${origin}/nav?add_url='+encodeURIComponent(location.href)+'&add_title='+encodeURIComponent(document.title),'_blank','noopener')})()`
   const shareTarget = `${origin}/share-target?target=nav`
@@ -147,6 +189,7 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
             { id: 'search', label: t('nav.settings.search') },
             { id: 'ai', label: t('nav.settings.ai') },
             { id: 'share', label: t('nav.settings.share') },
+            { id: 'api', label: t('nav.settings.api') },
           ]}
         />
         {tab === 'display' && (
@@ -245,6 +288,39 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
                 <Button size="sm" variant="secondary" onClick={() => void copyEntry(shareTarget, t('nav.settings.copied'))}>{t('nav.copy')}</Button>
               </div>
             </Field>
+          </div>
+        )}
+        {tab === 'api' && (
+          <div className="flex flex-col gap-3">
+            <Field label={t('nav.settings.token_base')} hint={t('nav.settings.token_hint')}>
+              <Input readOnly value={`${origin}/api/public/nav`} aria-label={t('nav.settings.token_base')} />
+            </Field>
+            <Field label={t('nav.settings.token_name')}>
+              <div className="flex gap-2">
+                <Input value={tokenName} onChange={(event) => setTokenName(event.target.value)} maxLength={60} placeholder={t('nav.settings.token_name')} />
+                <Button size="sm" variant="primary" loading={tokensLoading} disabled={!tokenName.trim()} onClick={() => void createToken()}>{t('nav.settings.token_create')}</Button>
+              </div>
+            </Field>
+            {createdToken && (
+              <Field label={t('nav.settings.token_created')}>
+                <div className="flex gap-2">
+                  <Input readOnly value={createdToken} aria-label={t('nav.settings.token_created')} className="font-mono" />
+                  <Button size="sm" variant="secondary" onClick={() => void copyEntry(createdToken, t('nav.settings.copied'))}>{t('nav.copy')}</Button>
+                </div>
+              </Field>
+            )}
+            {tokensError && <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{tokensError}</p>}
+            <div className="flex flex-col gap-2">
+              {apiTokens.map((token) => (
+                <div key={token.id} className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{token.name}</p>
+                    <p className="text-[length:var(--text-10.5)] text-[var(--text-tertiary)]">{new Date(token.createdAt).toLocaleDateString()}</p>
+                  </div>
+                  <Button size="sm" variant="ghost" onClick={() => void revokeToken(token.id)}>{t('nav.settings.token_revoke')}</Button>
+                </div>
+              ))}
+            </div>
           </div>
         )}
         {tab === 'ai' && (

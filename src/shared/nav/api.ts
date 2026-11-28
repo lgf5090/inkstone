@@ -8,6 +8,18 @@ import type {
   NavWebdavSettings,
 } from './model'
 
+export interface NavApiToken {
+  id: string
+  name: string
+  createdAt: number
+  lastUsedAt: number | null
+}
+
+export interface NavApiTokenCreated {
+  token: string
+  tokenInfo: NavApiToken
+}
+
 export interface NavApiErrorBody {
   error: { code: string; message: string }
 }

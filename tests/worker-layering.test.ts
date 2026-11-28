@@ -26,6 +26,7 @@ const NAV_HTTP_FILES = [
   'src/worker/nav/ai.ts',
   'src/worker/nav/icons.ts',
   'src/worker/nav/metadata.ts',
+  'src/worker/nav/api-tokens.ts',
   'src/worker/nav/check.ts',
 ]
 

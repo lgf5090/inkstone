@@ -5358,6 +5358,23 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
       )`,
     ],
   },
+  {
+    version: 486,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS nav_api_tokens (
+        user_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        token_hash TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        last_used_at INTEGER,
+        PRIMARY KEY (user_id, id),
+        UNIQUE (token_hash)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_nav_api_tokens_user
+         ON nav_api_tokens(user_id, created_at DESC)`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

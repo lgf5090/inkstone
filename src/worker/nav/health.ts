@@ -1,7 +1,7 @@
 import type { Env } from '../env'
 import { NavStore } from './store'
 import { hiddenCategories } from './selectors'
-import { checkOne } from './check'
+import { checkOne } from './link-check'
 
 const HEALTH_BATCH = 10
 const DAY_MS = 24 * 60 * 60 * 1000
