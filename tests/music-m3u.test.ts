@@ -57,6 +57,13 @@ describe('M3U import and export', () => {
     expect(byTitle.unmatched).toBe(0)
   })
 
+  it('escapes metadata line breaks and writes CRLF records', () => {
+    const text = buildM3U([track('a', 'First\r\n#EXTINF:999,Injected', 'Artist\nTwo')])
+    expect(text).toContain('#EXTINF:180,Artist Two - First #EXTINF:999,Injected\r\nmusic/track/a')
+    expect(text.split('\r\n')).toHaveLength(3)
+    expect(text).not.toContain('\n#EXTINF:999')
+  })
+
   it('reports entries the visible list cannot answer', () => {
     const result = matchM3UTracks(parseM3U('#EXTINF:10,Someone - Else\nmissing'), [track('a', '宝船', 'DOUDOU')])
     expect(result).toEqual({ matched: [], unmatched: 1 })

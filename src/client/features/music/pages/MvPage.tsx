@@ -1,5 +1,5 @@
 /** Music videos: a card grid and a detail screen that plays the video through the same-origin stream. */
-import { useEffect, useId, useState, type ReactElement } from 'react'
+import { useEffect, useId, useRef, useState, type ReactElement } from 'react'
 import { ChevronLeft } from 'lucide-react'
 import { formatDuration, formatPlayCount } from '@shared/music/format'
 import type { MusicMvDetail, MusicMvSummary } from '@shared/music/api'
@@ -124,12 +124,20 @@ function MvDetailPage({ id }: { id: string }): ReactElement {
   const [videoFailed, setVideoFailed] = useState(false)
   const [videoError, setVideoError] = useState<string | null>(null)
   const [videoKey, setVideoKey] = useState(0)
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const playerStatus = useMusicPlayer((state) => state.status)
 
   const trackId = query.data?.track.id ?? ''
   useEffect(() => {
     setVideoFailed(false)
     setVideoError(null)
   }, [trackId, videoKey])
+
+  // The video and the music engine are two media elements. Starting either one pauses the other,
+  // including a track started from a compact player while this page remains mounted.
+  useEffect(() => {
+    if (playerStatus === 'playing' || playerStatus === 'loading') videoRef.current?.pause()
+  }, [playerStatus, trackId, videoKey])
 
   const backHref = musicPathFor({ kind: 'mv' })
   const detail: MusicMvDetail | null = query.data?.detail ?? null
@@ -168,10 +176,13 @@ function MvDetailPage({ id }: { id: string }): ReactElement {
           <div className="overflow-hidden rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-inset)]">
             <video
               key={videoKey}
+              ref={videoRef}
               controls
               playsInline
               preload="metadata"
-              poster={detail.mv.coverUrl || undefined}
+              poster={detail.mv.coverUrl && /^https?:\/\//i.test(detail.mv.coverUrl)
+                ? musicApi.providerCoverUrl(detail.mv.coverUrl)
+                : detail.mv.coverUrl || undefined}
               src={musicApi.streamUrl(query.data.track.id)}
               aria-label={musicText('music.mv.play_aria', { title: detail.mv.name })}
               className="aspect-video w-full"

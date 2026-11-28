@@ -5,7 +5,7 @@
  * read and appends the next page. Pictures and avatars go through the cover route, which proxies
  * the provider host; an attached song starts playing, and an attached album or playlist opens.
  */
-import { useCallback, useEffect, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { Heart, MessageCircle } from 'lucide-react'
 import type { MusicAlbumSummary, MusicArtistEvent, MusicPlaylistSummary } from '@shared/music/api'
 import type { MusicTrack } from '@shared/music/model'
@@ -192,43 +192,48 @@ export function ArtistEvents({ artistId }: { artistId: string }): ReactElement {
   const [loadingMore, setLoadingMore] = useState(false)
   const [moreError, setMoreError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
+  const generation = useRef(0)
 
   useEffect(() => {
-    let active = true
+    const currentGeneration = ++generation.current
     setItems([])
     setBefore(null)
     setStatus('loading')
     setError(null)
     setMoreError(null)
+    setLoadingMore(false)
     musicApi.artistEvents(artistId, null, PAGE_SIZE)
       .then((page) => {
-        if (!active) return
+        if (generation.current !== currentGeneration) return
         setItems(page.items)
         setBefore(page.before)
         setStatus('ready')
       })
       .catch((reason: unknown) => {
-        if (!active) return
+        if (generation.current !== currentGeneration) return
         setError(musicErrorMessage(reason))
         setStatus('error')
       })
     return () => {
-      active = false
+      if (generation.current === currentGeneration) generation.current += 1
     }
   }, [artistId, reloadKey])
 
   const loadMore = useCallback(async (): Promise<void> => {
     if (before === null || loadingMore) return
+    const currentGeneration = generation.current
     setLoadingMore(true)
     setMoreError(null)
     try {
       const page = await musicApi.artistEvents(artistId, before, PAGE_SIZE)
+      if (generation.current !== currentGeneration) return
       setItems((current) => appendUnique(current, page.items))
       setBefore(page.before)
     } catch (reason: unknown) {
+      if (generation.current !== currentGeneration) return
       setMoreError(musicErrorMessage(reason))
     } finally {
-      setLoadingMore(false)
+      if (generation.current === currentGeneration) setLoadingMore(false)
     }
   }, [artistId, before, loadingMore])
 

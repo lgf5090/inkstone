@@ -21,6 +21,7 @@ import { installTestGlobals, renderElement, type RenderedElement } from '../src/
 import { musicApi } from '../src/client/features/music/api'
 import { musicText } from '../src/client/features/music/components/labels'
 import { ArtistPage } from '../src/client/features/music/pages/ArtistPage'
+import { ArtistEvents } from '../src/client/features/music/pages/parts/ArtistEvents'
 import { useMusicLibrary } from '../src/client/features/music/store/library'
 import { useUi } from '../src/client/store/ui'
 
@@ -185,6 +186,29 @@ describe('ArtistPage follow', () => {
       .toBe('false')
     expect(useUi.getState().toasts.at(-1)?.title).toBe(musicText('music.artist.follow_login'))
     expect(window.location.pathname).toBe('/music/login')
+  })
+})
+
+describe('ArtistEvents', () => {
+  it('drops a load-more answer after the artist generation changes', async () => {
+    let resolveMore!: (value: MusicArtistEventPage) => void
+    vi.spyOn(musicApi, 'artistEvents')
+      .mockResolvedValueOnce({ items: [event()], before: 123 })
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveMore = resolve }))
+      .mockResolvedValueOnce({ items: [event({ id: 'event-b', content: 'Artist B update.', pictures: [], album: null })], before: null })
+    rendered = renderElement(createElement(ArtistEvents, { artistId: 'artist-a' }))
+    await flush()
+
+    act(() => buttonByText(rendered!.container, musicText('music.artist.events.load_more'))!.click())
+    rendered.rerender(createElement(ArtistEvents, { artistId: 'artist-b' }))
+    await flush()
+    await act(async () => {
+      resolveMore({ items: [event({ id: 'late', content: 'Late artist A update.', pictures: [], album: null })], before: null })
+      await Promise.resolve()
+    })
+
+    expect(rendered.container.textContent).toContain('Artist B update.')
+    expect(rendered.container.textContent).not.toContain('Late artist A update.')
   })
 })
 

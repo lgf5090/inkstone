@@ -65,7 +65,10 @@ export function UserPage({ page }: { page: MusicPage }): ReactElement {
   const displayName = profile?.nickname
     ?? data?.account?.nickname
     ?? musicText('music.user.local_title')
-  const avatarUrl = profile?.avatarUrl || data?.account?.avatarUrl || ''
+  const remoteAvatarUrl = profile?.avatarUrl || data?.account?.avatarUrl || ''
+  const avatarUrl = remoteAvatarUrl && /^https?:\/\//i.test(remoteAvatarUrl)
+    ? musicApi.providerCoverUrl(remoteAvatarUrl)
+    : remoteAvatarUrl
   if (!isMe && data && !connected) {
     return (
       <section aria-label={musicText('music.page.user')} className={PAGE_STACK}>

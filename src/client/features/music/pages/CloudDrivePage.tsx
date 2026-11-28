@@ -6,7 +6,7 @@
  * names them, a WebDAV delete leaves the imported reference behind, and an Alist delete never touches
  * the library. Importing still never moves audio.
  */
-import { useEffect, useRef, useState, type DragEvent, type ReactElement } from 'react'
+import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactElement } from 'react'
 import { CheckSquare, ChevronLeft, Cloud, FileAudio, Folder, HardDrive, Music, Pencil, Search, Trash2, Upload, X } from 'lucide-react'
 import {
   MUSIC_DRIVE_IMPORT_MAX_PATHS,
@@ -44,6 +44,14 @@ const UPLOAD_ACCEPT = MUSIC_ALL_FORMATS.map((format) => `.${format}`).join(',')
 const LIBRARY_ADDRESS = musicPathFor({ kind: 'favorites' })
 const MAX_UPLOAD_LABEL = Math.round(MUSIC_DRIVE_UPLOAD_MAX_BYTES / (1024 * 1024))
 const R2_DELETE_BATCH = 100
+
+interface CloudUploadTask {
+  label: string
+  target: string
+  cancelled: boolean
+  controller: AbortController | null
+  uploadId: string | null
+}
 
 function chunks<T>(items: readonly T[], size: number): T[][] {
   const out: T[][] = []
@@ -200,8 +208,7 @@ export function CloudDrivePage(): ReactElement {
   const [source, setSource] = useState<CloudSource>(requestedSource ?? 'r2')
   const [path, setPath] = useState('')
   const [pendingPath, setPendingPath] = useState<string | null>(null)
-  const [uploadingName, setUploadingName] = useState<string | null>(null)
-  const [r2Progress, setR2Progress] = useState<{ done: number; total: number } | null>(null)
+  const [uploadTask, setUploadTask] = useState<CloudUploadTask | null>(null)
   const [selectedPaths, setSelectedPaths] = useState<ReadonlySet<string>>(new Set())
   const [selectedKeys, setSelectedKeys] = useState<ReadonlySet<string>>(new Set())
   const [editingTrack, setEditingTrack] = useState<MusicTrack | null>(null)
@@ -210,6 +217,50 @@ export function CloudDrivePage(): ReactElement {
   const [alistFileMatches, setAlistFileMatches] = useState(0)
   const webdavInput = useRef<HTMLInputElement>(null)
   const r2Input = useRef<HTMLInputElement>(null)
+  const activeUpload = useRef<CloudUploadTask | null>(null)
+
+  const cancelUpload = useCallback((): void => {
+    const task = activeUpload.current
+    if (!task) return
+    task.cancelled = true
+    task.controller?.abort()
+    activeUpload.current = null
+    setUploadTask(null)
+  }, [])
+
+  const startUpload = useCallback((label: string, target: string): CloudUploadTask => {
+    cancelUpload()
+    const task: CloudUploadTask = { label, target, cancelled: false, controller: null, uploadId: null }
+    activeUpload.current = task
+    setUploadTask({ ...task })
+    return task
+  }, [cancelUpload])
+
+  const updateUpload = useCallback((task: CloudUploadTask, label: string): void => {
+    task.label = label
+    if (activeUpload.current === task) setUploadTask({ ...task })
+  }, [])
+
+  const finishUpload = useCallback((task: CloudUploadTask): void => {
+    if (activeUpload.current !== task) return
+    activeUpload.current = null
+    setUploadTask(null)
+  }, [])
+
+  const isCurrentUpload = (task: CloudUploadTask): boolean => activeUpload.current === task && !task.cancelled
+
+  const goToPath = useCallback((next: string): void => {
+    cancelUpload()
+    setPath(next)
+  }, [cancelUpload])
+
+  // A folder/source change invalidates the old target even when it was triggered by browser history or
+  // a settings shortcut rather than one of the controls below.
+  useEffect(() => {
+    cancelUpload()
+  }, [source, path, cancelUpload])
+
+  useEffect(() => () => cancelUpload(), [cancelUpload])
 
   // One source, one loader. A WebDAV server that is slow or offline must not hold the R2 tab on a
   // spinner, so each tab only asks for what it is about to show.
@@ -310,13 +361,21 @@ export function CloudDrivePage(): ReactElement {
       toastNothingUploadable(files)
       return
     }
+    const targetPath = path
+    const targetPathLabel = targetPath ? `/${targetPath.replace(/^\/+/, '')}` : '/'
+    const target = `${musicText('music.cloud.source.webdav')} · ${targetPathLabel}`
+    const task = startUpload(musicText('music.cloud.upload_progress', { done: 0, total: valid.length }), target)
     let failed = 0
+    let completed = 0
     for (const [index, file] of valid.entries()) {
-      setUploadingName(valid.length > 1
+      if (!isCurrentUpload(task)) break
+      updateUpload(task, valid.length > 1
         ? musicText('music.cloud.upload_progress', { done: index + 1, total: valid.length })
         : musicText('music.cloud.uploading', { name: file.name }))
       try {
-        const result = await musicApi.driveWebdavUpload(path, file)
+        const result = await musicApi.driveWebdavUpload(targetPath, file)
+        completed += 1
+        if (!isCurrentUpload(task)) break
         if (valid.length === 1) {
           useUi.getState().toast({
             title: musicText('music.cloud.upload_done', { name: baseName(result.path) }),
@@ -324,11 +383,13 @@ export function CloudDrivePage(): ReactElement {
           })
         }
       } catch (error) {
+        if (!isCurrentUpload(task)) break
         failed += 1
         if (valid.length === 1) toastFailure(musicText('music.cloud.upload_failed'), error)
       }
     }
-    setUploadingName(null)
+    if (completed > 0) webdavQuery.reload()
+    if (!isCurrentUpload(task)) return
     if (valid.length > 1) {
       useUi.getState().toast({
         title: musicText(failed === valid.length ? 'music.cloud.upload_failed' : 'music.cloud.upload_summary', {
@@ -338,7 +399,7 @@ export function CloudDrivePage(): ReactElement {
         tone: failed > 0 ? 'warning' : 'success',
       })
     }
-    webdavQuery.reload()
+    finishUpload(task)
   }
 
   const uploadR2 = async (files: readonly File[]): Promise<void> => {
@@ -348,14 +409,26 @@ export function CloudDrivePage(): ReactElement {
       return
     }
     const { parseUploadMetadata } = await import('../upload-metadata')
+    const task = startUpload(
+      musicText('music.cloud.upload_progress', { done: 0, total: valid.length }),
+      musicText('music.cloud.source.r2'),
+    )
+    const controller = new AbortController()
+    task.controller = controller
     let failed = 0
-    setR2Progress({ done: 0, total: valid.length })
+    let completed = 0
     for (const [index, file] of valid.entries()) {
+      if (!isCurrentUpload(task)) break
+      updateUpload(task, valid.length > 1
+        ? musicText('music.cloud.upload_progress', { done: index + 1, total: valid.length })
+        : musicText('music.cloud.uploading', { name: file.name }))
       const format = formatFromFilename(file.name)
       let uploadId: string | null = null
+      let finished = false
       try {
         if (!format) throw new Error('Unsupported audio format')
         const parsed = await parseUploadMetadata(file)
+        if (!isCurrentUpload(task)) throw new DOMException('Upload cancelled', 'AbortError')
         const metadata = parsed.ok
           ? parsed.data
           : {
@@ -380,32 +453,45 @@ export function CloudDrivePage(): ReactElement {
             bitrate: metadata.bitrate,
             lyrics: metadata.lyrics,
           },
-        })
+        }, controller.signal)
         uploadId = init.uploadId
+        task.uploadId = uploadId
+        if (!isCurrentUpload(task)) throw new DOMException('Upload cancelled', 'AbortError')
         const partSize = init.partSize > 0 ? init.partSize : file.size
         const totalParts = Math.ceil(file.size / partSize)
         for (let partNumber = 1; partNumber <= totalParts; partNumber += 1) {
+          if (!isCurrentUpload(task)) throw new DOMException('Upload cancelled', 'AbortError')
           const start = (partNumber - 1) * partSize
           await musicApi.uploadPart(
             uploadId,
             partNumber,
             file.slice(start, Math.min(start + partSize, file.size)),
+            undefined,
+            controller.signal,
           )
         }
-        if (metadata.cover) await musicApi.uploadCover(uploadId, metadata.cover)
-        await musicApi.completeUpload(uploadId)
+        if (metadata.cover) await musicApi.uploadCover(uploadId, metadata.cover, undefined, controller.signal)
+        if (!isCurrentUpload(task)) throw new DOMException('Upload cancelled', 'AbortError')
+        await musicApi.completeUpload(uploadId, controller.signal)
+        finished = true
+        completed += 1
       } catch (error) {
-        failed += 1
-        console.warn('[inkstone] A cloud-drive upload failed:', error)
-        if (uploadId) {
+        if (isCurrentUpload(task)) {
+          failed += 1
+          console.warn('[inkstone] A cloud-drive upload failed:', error)
+        }
+      } finally {
+        if (uploadId && !finished) {
           await musicApi.abortUpload(uploadId).catch((abortError: unknown) => {
-            console.warn('[inkstone] A failed cloud-drive upload could not be released:', abortError)
+            console.warn('[inkstone] Cloud-drive upload cleanup failed:', { uploadId, error: abortError })
           })
         }
       }
-      setR2Progress({ done: index + 1, total: valid.length })
+      if (!isCurrentUpload(task)) break
+      updateUpload(task, musicText('music.cloud.upload_progress', { done: index + 1, total: valid.length }))
     }
-    setR2Progress(null)
+    if (completed > 0) r2Query.reload()
+    if (!isCurrentUpload(task)) return
     useUi.getState().toast({
       title: musicText(failed === valid.length ? 'music.cloud.upload_failed' : 'music.cloud.upload_summary', {
         count: valid.length - failed,
@@ -413,7 +499,7 @@ export function CloudDrivePage(): ReactElement {
       description: failed > 0 ? musicText('music.cloud.upload_partial', { count: failed }) : undefined,
       tone: failed > 0 ? 'warning' : 'success',
     })
-    r2Query.reload()
+    finishUpload(task)
   }
 
   const removeRemote = async (entry: MusicCloudEntry): Promise<void> => {
@@ -596,6 +682,7 @@ export function CloudDrivePage(): ReactElement {
           value={source}
           label={musicText('music.cloud.sources')}
           onChange={(next) => {
+            cancelUpload()
             setSource(next)
             setPath('')
           }}
@@ -632,6 +719,17 @@ export function CloudDrivePage(): ReactElement {
         )}
       </div>
 
+      {uploadTask && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3 py-2">
+          <p role="status" className="min-w-0 flex-1 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+            {uploadTask.label} · {uploadTask.target}
+          </p>
+          <Button size="sm" variant="ghost" onClick={cancelUpload}>
+            {musicText('music.upload.cancel')}
+          </Button>
+        </div>
+      )}
+
       <div className="min-h-0 flex-1">
         {source === 'r2' && r2Query.status === 'loading' && !r2Data && (
           <LoadingBlock label={musicText('music.cloud.loading')} />
@@ -663,7 +761,7 @@ export function CloudDrivePage(): ReactElement {
               size="sm"
               variant="secondary"
               icon={<Upload size={13} />}
-              loading={r2Progress !== null}
+              loading={uploadTask !== null}
               onClick={() => r2Input.current?.click()}
             >
               {musicText('music.cloud.upload_files')}
@@ -681,11 +779,6 @@ export function CloudDrivePage(): ReactElement {
               }}
             />
           </div>
-          {r2Progress && (
-            <p role="status" className="shrink-0 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
-              {musicText('music.cloud.upload_progress', r2Progress)}
-            </p>
-          )}
           <div className="grid min-h-0 flex-1 grid-rows-2 gap-3 lg:grid-cols-2 lg:grid-rows-1">
             <CloudPane title={musicText('music.cloud.imported_tracks')} count={r2Tracks.length}>
               <ImportedTracks
@@ -722,7 +815,7 @@ export function CloudDrivePage(): ReactElement {
                   <SelectionBar
                     count={selectedKeys.size}
                     importable={0}
-                    busy={r2Progress !== null}
+                    busy={uploadTask !== null}
                     onImport={() => undefined}
                     onDelete={() => { void deleteR2Selection() }}
                     onClear={() => setSelectedKeys(new Set())}
@@ -779,7 +872,7 @@ export function CloudDrivePage(): ReactElement {
               <button
                 type="button"
                 className="rounded-[var(--r-sm)] px-1.5 py-0.5 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                onClick={() => setPath('')}
+                onClick={() => goToPath('')}
               >
                 {webdavData.listing.dir || '/'}
               </button>
@@ -791,7 +884,7 @@ export function CloudDrivePage(): ReactElement {
                     <button
                       type="button"
                       className="rounded-[var(--r-sm)] px-1.5 py-0.5 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                      onClick={() => setPath(target)}
+                      onClick={() => goToPath(target)}
                     >
                       {segment}
                     </button>
@@ -799,7 +892,7 @@ export function CloudDrivePage(): ReactElement {
                 )
               })}
               {path && (
-                <Button size="sm" variant="ghost" icon={<ChevronLeft size={13} />} onClick={() => setPath(parentOf(path))}>
+                <Button size="sm" variant="ghost" icon={<ChevronLeft size={13} />} onClick={() => goToPath(parentOf(path))}>
                   {musicText('music.cloud.up')}
                 </Button>
               )}
@@ -808,7 +901,7 @@ export function CloudDrivePage(): ReactElement {
                 size="sm"
                 variant="secondary"
                 icon={<Upload size={13} />}
-                loading={uploadingName !== null}
+                loading={uploadTask !== null}
                 onClick={() => webdavInput.current?.click()}
               >
                 {musicText('music.cloud.upload')}
@@ -826,9 +919,6 @@ export function CloudDrivePage(): ReactElement {
                 }}
               />
             </div>
-          )}
-          {uploadingName && (
-            <p role="status" className="shrink-0 text-[length:var(--text-12)] text-[var(--text-tertiary)]">{uploadingName}</p>
           )}
           <div className="grid min-h-0 flex-1 grid-rows-2 gap-3 lg:grid-cols-2 lg:grid-rows-1">
             <CloudPane title={musicText('music.cloud.imported_tracks')} count={webdavTracks.length}>
@@ -915,18 +1005,22 @@ export function CloudDrivePage(): ReactElement {
                                   onChange={() => setSelectedPaths(toggle(selectedPaths, entry.path))}
                                 />
                               )}
-                              <button
-                                type="button"
-                                disabled={!entry.isDirectory && !entry.isMedia}
-                                onClick={() => {
-                                  if (entry.isDirectory) setPath(entry.path)
-                                }}
-                                className="flex min-w-0 flex-1 items-center gap-3 rounded-[var(--r-sm)] py-1 text-left transition-colors hover:text-[var(--text-primary)] disabled:cursor-default disabled:opacity-50"
-                              >
-                                {entry.isDirectory ? <Folder size={15} className="shrink-0 text-[var(--text-tertiary)]" /> : <FileAudio size={15} className="shrink-0 text-[var(--text-tertiary)]" />}
-                                <span className="min-w-0 flex-1 truncate text-[length:var(--text-12-5)] text-[var(--text-primary)]">{entry.name}</span>
-                                {!entry.isDirectory && <span className="shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{formatBytes(entry.sizeBytes)}</span>}
-                              </button>
+                              {entry.isDirectory ? (
+                                <button
+                                  type="button"
+                                  onClick={() => goToPath(entry.path)}
+                                  className="flex min-w-0 flex-1 items-center gap-3 rounded-[var(--r-sm)] py-1 text-left transition-colors hover:text-[var(--text-primary)]"
+                                >
+                                  <Folder size={15} className="shrink-0 text-[var(--text-tertiary)]" />
+                                  <span className="min-w-0 flex-1 truncate text-[length:var(--text-12-5)] text-[var(--text-primary)]">{entry.name}</span>
+                                </button>
+                              ) : (
+                                <div className="flex min-w-0 flex-1 items-center gap-3 py-1">
+                                  <FileAudio size={15} className="shrink-0 text-[var(--text-tertiary)]" />
+                                  <span className="min-w-0 flex-1 truncate text-[length:var(--text-12-5)] text-[var(--text-primary)]">{entry.name}</span>
+                                  <span className="shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{formatBytes(entry.sizeBytes)}</span>
+                                </div>
+                              )}
                               {!entry.isDirectory && entry.isMedia && (
                                 <Button
                                   size="sm"

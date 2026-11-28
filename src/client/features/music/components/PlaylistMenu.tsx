@@ -273,7 +273,10 @@ function EditPlaylistDialog({ playlist, open, onClose }: {
     return () => URL.revokeObjectURL(url)
   }, [coverFile])
 
-  const preview = coverRemoved ? '' : fileUrl || (playlist.coverUrl.startsWith('/api/') ? playlist.coverUrl : coverUrl)
+  const remotePreview = playlist.coverUrl.startsWith('/api/') ? playlist.coverUrl : coverUrl
+  const preview = coverRemoved
+    ? ''
+    : fileUrl || (/^https?:\/\//i.test(remotePreview) ? musicApi.providerCoverUrl(remotePreview) : remotePreview)
 
   const chooseCover = (file: File | undefined): void => {
     if (!file) return
