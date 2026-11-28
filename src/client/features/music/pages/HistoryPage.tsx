@@ -20,6 +20,7 @@ import { useMusicQuery } from '../query'
 import { Cover } from '../components/Cover'
 import { MusicTabs, type MusicTabItem } from '../components/Tabs'
 import { MusicSearchField } from '../components/MusicSearchField'
+import { HistoryReportPanel } from '../components/HistoryReportPanel'
 import { musicText } from '../components/labels'
 import { MediaCard } from './parts/P2MediaCard'
 import {
@@ -313,6 +314,8 @@ export function HistoryPage(): ReactElement {
       ) : summary ? (
         <Stats summary={summary} />
       ) : null}
+
+      <HistoryReportPanel />
 
       <section
         aria-label={musicText('music.history.heatmap')}
