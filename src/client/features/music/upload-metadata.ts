@@ -2,6 +2,7 @@
 import { parseBlob } from 'music-metadata'
 import { formatFromFilename } from '@shared/music/constants'
 import { asciiAt } from '@shared/bytes'
+import { musicApi } from './api'
 
 export interface UploadMetadata {
   title: string
@@ -179,7 +180,7 @@ export async function parseUploadMetadata(file: File): Promise<UploadMetadataRes
 /** Read the first `limit` bytes of a same-origin stream and stop paying for the rest. */
 async function readHead(url: string, limit: number): Promise<{ bytes: Uint8Array; complete: boolean }> {
   const signal = AbortSignal.timeout(REMOTE_HEAD_TIMEOUT_MS)
-  const response = await fetch(url, {
+  const response = await musicApi.mediaProbe(url, {
     headers: { Range: `bytes=0-${limit - 1}` },
     signal,
   })

@@ -1,5 +1,5 @@
 /** The music app's only door to `/api/music`; pages and stores never call fetch directly. */
-import { request } from '../../lib/api'
+import { request, type RequestOptions } from '../../lib/api'
 import { uploadWithProgress } from '../../lib/transfer'
 import type {
   MusicAccountStatus,
@@ -94,6 +94,9 @@ export interface MusicWebdavListing {
 }
 
 export const musicApi = {
+  request: <T>(path: string, options: RequestOptions = {}): Promise<T> => request<T>(path, options),
+  mediaProbe: (url: string, init: RequestInit = {}): Promise<Response> => fetch(url, init),
+
   health: () => request<MusicHealth>('/api/music/health'),
 
   drive: () => request<MusicDriveSummary>('/api/music/drive'),
@@ -335,7 +338,7 @@ export const musicApi = {
       body: { trackIds },
     }),
 
-  history: (limit = 100, q = '') => request<{ items: Array<MusicHistoryEntry & { track: MusicTrack | null }> }>(`/api/music/library/history${query({ limit, q })}`),
+  history: (limit = 100, q = '', page = 1) => request<{ items: Array<MusicHistoryEntry & { track: MusicTrack | null }>; total: number; hasMore: boolean }>(`/api/music/library/history${query({ limit, q, page })}`),
   historySummary: () => request<MusicHistorySummary>(
     `/api/music/library/history/summary${query({ tzOffset: -new Date().getTimezoneOffset() })}`,
   ),
@@ -388,7 +391,7 @@ export const musicApi = {
     request<{ ok: true }>(`/api/music/uploads/${encodeURIComponent(uploadId)}`, { method: 'DELETE' }),
 
   lyrics: (trackId: string) => request<MusicLyricResponse>(`/api/music/library/lyrics/${encodeURIComponent(trackId)}`),
-  settings: () => request<{ settings: MusicSettings }>('/api/music/settings'),
+  settings: (options: RequestOptions = {}) => request<{ settings: MusicSettings }>('/api/music/settings', options),
   saveSettings: (settings: MusicSettings) =>
     request<{ settings: MusicSettings }>('/api/music/settings', { method: 'PUT', body: { settings } }),
   sourceOverride: (trackKey: string) =>

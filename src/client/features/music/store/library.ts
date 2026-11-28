@@ -10,9 +10,10 @@
  * need while the backend catches up.
  */
 import { create } from 'zustand'
-import { CLIENT_HEADER } from '@shared/constants'
 import { MUSIC_LIMITS } from '@shared/music/constants'
 import type { MusicDownloadListPayload } from '@shared/music/api'
+import { ApiError, type RequestOptions } from '../../../lib/api'
+import { musicApi } from '../api'
 import type {
   MusicDownload,
   MusicFavorite,
@@ -92,8 +93,8 @@ interface DownloadAnswer {
 export class MusicLibraryError extends Error {
   readonly status: number
 
-  constructor(status: number, message: string) {
-    super(message)
+  constructor(status: number, message: string, options?: ErrorOptions) {
+    super(message, options)
     this.name = 'MusicLibraryError'
     this.status = status
   }
@@ -103,44 +104,25 @@ function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-interface MusicRequestInit extends RequestInit {
-  /** Sent as the body instead of JSON; the browser supplies the multipart boundary. */
-  formData?: FormData
-}
+type MusicRequestOptions = RequestOptions & { formData?: FormData }
 
-async function musicRequest<T>(path: string, init?: MusicRequestInit): Promise<T> {
-  const { formData, ...rest } = init ?? {}
-  const headers: Record<string, string> = {
-    [CLIENT_HEADER]: '1',
-    Accept: 'application/json',
-  }
-  if (rest.body !== undefined && rest.body !== null) headers['Content-Type'] = 'application/json'
-  const response = await fetch(path, {
-    credentials: 'same-origin',
-    keepalive: true,
-    ...rest,
-    ...(formData ? { body: formData } : {}),
-    headers: { ...headers, ...(rest.headers as Record<string, string> | undefined) },
-  })
-  if (!response.ok) {
-    // Reading the body is diagnostic only: a failure to read it must not hide the status.
-    const text = await response.text().catch(() => '')
-    throw new MusicLibraryError(response.status, text.slice(0, 300) || response.statusText)
-  }
-  if (response.status === 204) return undefined as T
+async function musicRequest<T>(path: string, options: MusicRequestOptions = {}): Promise<T> {
   try {
-    return await response.json() as T
+    return await musicApi.request<T>(path, options)
   } catch (error) {
-    throw new MusicLibraryError(response.status, `The library answer could not be read: ${describe(error)}`)
+    if (error instanceof ApiError) {
+      throw new MusicLibraryError(error.status, error.serverMessage ?? error.message, { cause: error })
+    }
+    throw error
   }
 }
 
-function requestBody(body: unknown): RequestInit {
-  return { method: 'POST', body: JSON.stringify(body) }
+function requestBody(body: unknown): MusicRequestOptions {
+  return { method: 'POST', body }
 }
 
-function patchBody(body: unknown): RequestInit {
-  return { method: 'PATCH', body: JSON.stringify(body) }
+function patchBody(body: unknown): MusicRequestOptions {
+  return { method: 'PATCH', body }
 }
 
 function itemsOf<T>(answer: ItemsAnswer<T> | undefined): T[] | null {
@@ -386,7 +368,6 @@ export const useMusicLibrary = create<MusicLibraryState>((set, get) => ({
   async toggleFavorite(track) {
     const before = get().favorites
     const beforeTotal = get().favoritesTotal
-    const beforeComplete = get().favoritesComplete
     const exists = before.some((entry) => entry.id === track.id)
     const optimistic = exists
       ? before.filter((entry) => entry.id !== track.id)

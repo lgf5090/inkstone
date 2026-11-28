@@ -12,7 +12,6 @@
  * The endpoints are the planned ones from the port; this module does not implement routes.
  */
 import { create } from 'zustand'
-import { CLIENT_HEADER } from '@shared/constants'
 import {
   DEFAULT_MUSIC_SETTINGS,
   MUSIC_PLAY_MODES,
@@ -23,6 +22,7 @@ import {
 } from '@shared/music/model'
 import { isDownloadableQuality } from '@shared/music/format'
 import { IS_DEMO_MODE } from '../../../lib/runtime'
+import type { RequestOptions } from '../../../lib/api'
 import {
   DEFAULT_EQ_GAINS,
   DEFAULT_EQ_SETTINGS,
@@ -31,6 +31,7 @@ import {
   type EqSettings,
 } from '../player/eq'
 import { musicAudioEngine } from '../player/engine'
+import { musicApi } from '../api'
 
 const STORAGE_KEY = IS_DEMO_MODE ? 'inkstone.demo.music.settings' : 'inkstone.music.settings'
 const SAVE_DELAY_MS = 600
@@ -297,31 +298,8 @@ function defaultServerSettings(): MusicSettings {
   }
 }
 
-interface SettingsAnswer {
-  settings?: unknown
-}
-
-async function settingsRequest(init?: RequestInit): Promise<SettingsAnswer> {
-  const headers: Record<string, string> = {
-    [CLIENT_HEADER]: '1',
-    Accept: 'application/json',
-    ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-  }
-  const response = await fetch('/api/music/settings', {
-    credentials: 'same-origin',
-    ...init,
-    headers: { ...headers, ...(init?.headers as Record<string, string> | undefined) },
-  })
-  if (!response.ok) {
-    const detail = await response.text().catch(() => '')
-    throw new Error(`The music settings request failed (${response.status})${detail ? `: ${detail.slice(0, 300)}` : ''}`)
-  }
-  if (response.status === 204) return {}
-  try {
-    return await response.json() as SettingsAnswer
-  } catch (error) {
-    throw new Error('The music settings answer could not be read', { cause: error })
-  }
+function settingsRequest(options: RequestOptions = {}): ReturnType<typeof musicApi.settings> {
+  return musicApi.settings(options)
 }
 
 function describe(error: unknown): string {
@@ -348,7 +326,7 @@ export const useMusicSettings = create<MusicSettingsState>((set, get) => {
     set({ serverStatus: 'saving' })
     const request = (async () => {
       try {
-        const answer = await settingsRequest({ method: 'PUT', body: JSON.stringify({ settings }) })
+        const answer = await settingsRequest({ method: 'PUT', body: { settings } })
         confirmed = normalizeMusicSettings(answer.settings ?? settings)
         pending.splice(0, patches.length)
         set({

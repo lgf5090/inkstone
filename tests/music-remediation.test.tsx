@@ -116,7 +116,7 @@ beforeEach(async () => {
   })
   vi.spyOn(musicApi, 'tracks').mockResolvedValue({ items: [], total: 0, hasMore: false })
   vi.spyOn(musicApi, 'drive').mockResolvedValue({ r2: { bytes: 0, objects: 0 }, webdav: { configured: true }, mounts: 0 })
-  vi.spyOn(musicApi, 'driveR2').mockResolvedValue({ entries: [], truncated: false })
+  vi.spyOn(musicApi, 'driveR2').mockResolvedValue({ entries: [], truncated: false, page: 1 })
   vi.spyOn(musicApi, 'driveWebdav').mockResolvedValue({
     configured: true,
     dir: '/',

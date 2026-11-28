@@ -138,7 +138,7 @@ export function SongRow({
     try {
       // A preview is playable but must not be saved as the song; the stream route marks it before
       // the browser follows the provider's redirect.
-      const probe = await fetch(url, { headers: { Range: 'bytes=0-0' } })
+      const probe = await musicApi.mediaProbe(url, { headers: { Range: 'bytes=0-0' }, signal: AbortSignal.timeout(4_000) })
       preview = probe.headers.get('x-music-free-trial') === '1'
       refused = !probe.ok && probe.status !== 206
       await probe.body?.cancel().catch((error: unknown) => {

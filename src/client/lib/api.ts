@@ -383,12 +383,13 @@ export function routeApiError(status: number, body: unknown, retryAfterMs?: numb
   const error = (body as { error?: RouteErrorBody } | null | undefined)?.error
   const code = error?.code ?? 'unknown'
   const fallback = error?.message ?? t('api.request_failed_status', { status })
+  const reason = typeof body === 'string' ? body : error?.message
   return new ApiError(
     status,
     code,
     translateApiError(code, fallback),
     error?.details,
-    serverReason(error?.message, error?.details),
+    serverReason(reason, error?.details),
     retryAfterMs,
   )
 }
@@ -557,6 +558,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
           invalidJson = true
         }
       }
+    } else if (!response.ok) {
+      data = await response.text()
     }
 
     if (!response.ok) throw routeApiError(response.status, data, retryAfterMs(response.headers))

@@ -229,9 +229,9 @@ export function LocalMusicPage(): ReactElement {
     })
     if (!approved) return
     setBatchBusy(true)
+    const removed: string[] = []
+    const skipped: Array<{ id: string }> = []
     try {
-      const removed: string[] = []
-      const skipped: Array<{ id: string }> = []
       // The route caps one request; a select-all action must not turn into a 400 after the first
       // hundred rows.
       for (let start = 0; start < ids.length; start += MUSIC_LIMITS.trackBatchMax) {
