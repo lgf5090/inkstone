@@ -29,7 +29,7 @@
 | M01 | P1 | 外部 upstream 禁止完整 Cookie 进入 URL | DONE | 3fe0e3d22 |
 | M02 | P1 | 修复切歌旧音频与旧 ended 竞态 | TODO | - |
 | M03 | P1 | 播放中 403/过期 URL 同曲刷新续播 | TODO | - |
-| M04 | P1 | 设置加载完成前禁止保存，避免整文档覆盖 | TODO | - |
+| M04 | P1 | 设置加载完成前禁止保存，避免整文档覆盖 | DONE | d5d4d6e5a |
 | M05 | P1 | 助手客户端效果串行执行 | TODO | - |
 | M06 | P1 | 上传完成锁冲突可恢复，不遗留 multipart | TODO | - |
 | M07 | P1 | 封面写入纳入配额 lease | TODO | - |
@@ -53,12 +53,12 @@
 | M25 | P2 | 大队列窗口化渲染 | TODO | - |
 | M26 | P2 | MusicApp 页面级懒加载 | TODO | - |
 | M27 | P2 | LRC offset、AI 补译、YRC 导出 | TODO | - |
-| M28 | P2 | 编辑当前曲同步播放器与 MediaSession | TODO | - |
+| M28 | P2 | 编辑当前曲同步播放器与 MediaSession | DONE | d5d4d6e5a |
 | M29 | P2 | FullLyrics 评论跳转可见 | TODO | - |
 | M30 | P2 | MV 与音乐播放互斥 | TODO | - |
 | M31 | P2 | M3U 导出转义换行 | TODO | - |
 | M32 | P2 | 远程封面同源代理与 Alist token 清理 | TODO | - |
-| M33 | P2 | 账号/分享错误不再伪装成未连接或不存在 | TODO | - |
+| M33 | P2 | 账号/分享错误不再伪装成未连接或不存在 | WIP | d5d4d6e5a（账号错误已修；分享错误待 WP8） |
 | M34 | P2 | 艺人动态加载更多 generation 隔离 | TODO | - |
 | M35 | P2 | 空上传远端清理失败可观测 | TODO | - |
 | M36 | P2 | 助手补齐队列/打开效果生产者 | TODO | - |
@@ -187,7 +187,8 @@
 ## 执行日志
 
 - `8e67a54d5`：建立任务账本；基线音乐 53 文件 / 486 用例通过。
-- `3fe0e3d22`：WP1 音源顺序、Cookie header、响应上限、Provider 预算、分享限流与通用 limiter；9 个定点测试文件 / 128 用例通过，Worker/client/tests TypeScript 通过。外部浏览器验收待 WP12 统一执行。
+- `3fe0e3d22`：WP1 音源顺序、Cookie header、响应上限、Provider 预算、分享限流与通用 limiter；9 个定点测试文件 / 128 用例通过，Worker/client/tests TypeScript 通过。
+- `d5d4d6e5a`：WP6 设置加载竞态、账号错误三态与当前曲编辑同步；5 个定点测试文件 / 39 用例通过。
 
 ## 提交规范
 
