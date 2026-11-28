@@ -18,6 +18,7 @@ import {
   type NavVisit,
 } from '@shared/nav/model'
 import { rowToCategory, type NavCategoryRow } from './access'
+import { navWriteLeaseKey } from './lease'
 import { parseAiSettings, parseDisplaySettings, parseNavBackupState, parseSearchSettings } from '@shared/nav/validation'
 
 export interface NavLinkRow {
@@ -791,12 +792,16 @@ export class NavStore {
   async restore(backup: NavBackup): Promise<{ restoredLinks: number; restoredCategories: number; restoredVisits: number; unlockedCategoryNames: string[] }> {
     const release = await acquireLease(
       this.db,
-      `nav-restore:${this.userId}`,
+      navWriteLeaseKey(this.userId),
       30 * 60_000,
       'A navigation restore is already running',
     )
     try {
-      return await this.restoreSnapshot(backup)
+      const result = await this.restoreSnapshot(backup)
+      if (backup.settings?.display) await this.saveSettingsGroup('display', backup.settings.display)
+      if (backup.settings?.search) await this.saveSettingsGroup('search', backup.settings.search)
+      if (backup.settings?.ai) await this.saveSettingsGroup('ai', backup.settings.ai)
+      return result
     } finally {
       await release()
     }

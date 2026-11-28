@@ -9,6 +9,8 @@ import { runScheduledNavBackups } from '../src/worker/nav/backup-scheduler'
 import { navDataRoutes, navSettingsRoutes } from '../src/worker/nav/routes'
 import { errorResponse } from '../src/worker/lib/errors'
 import { sha256Hex } from '../src/worker/lib/encoding'
+import { acquireLease } from '../src/worker/lib/lease'
+import { navWriteLeaseKey } from '../src/worker/nav/lease'
 import { DEFAULT_NAV_SETTINGS, NAV_LIMITS, NAV_UNCATEGORIZED, newNavId, type NavBackup, type NavBackupConfig, type NavBootstrap, type NavCategory, type NavLink, type NavSettings } from '../src/shared/nav/model'
 import type { AppBindings, Env } from '../src/worker/env'
 import { testBindings, testDurableObjectNamespace } from './doubles/bindings'
@@ -2079,3 +2081,174 @@ describe('local JSON backup', () => {
 function importCategoryForBackup(id: string, name: string, parentId: string | null) {
   return { id, name, icon: 'folder', parentId, sortOrder: 0, createdAt: 1, hasPassword: false }
 }
+
+describe('WebDAV backup versions and credential-based recovery', () => {
+  const NAV_USER = 'c'.repeat(26)
+  const OLDER = 'inkstone-nav-backup_2026-01-01_00-00-00.json'
+  const LATEST = 'inkstone-nav-backup_2026-01-02_00-00-00.json'
+
+  function backupPayload(name: string): NavBackup {
+    const categoryId = newNavId()
+    return {
+      format: 'inkstone-nav-backup',
+      version: 1,
+      categories: [{ id: categoryId, name, icon: 'folder', parentId: null, sortOrder: 0, createdAt: 1, hasPassword: false, passwordMode: 'none' }],
+      links: [],
+      visits: {},
+      settings: DEFAULT_NAV_SETTINGS,
+    }
+  }
+
+  function webdavVersionsStub(payloads: Record<string, NavBackup>, listing?: string): Array<{ method: string; url: string; depth: string | null; authorization: string | null }> {
+    const calls: Array<{ method: string; url: string; depth: string | null; authorization: string | null }> = []
+    const xml = listing ?? `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">
+      <D:response><D:href>/root/${OLDER}</D:href></D:response>
+      <D:response><D:href>https://dav.example.com/root/${LATEST}</D:href></D:response>
+      <D:response><D:href>/root/inkstone-nav-backup.json</D:href></D:response>
+      <D:response><D:href>/root/nested/inkstone-nav-backup_2026-01-03_00-00-00.json</D:href></D:response>
+      <D:response><D:href>/root/unrelated.txt</D:href></D:response>
+    </D:multistatus>`
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      const method = (init?.method ?? 'GET').toUpperCase()
+      const headers = new Headers(init?.headers)
+      calls.push({ method, url, depth: headers.get('Depth'), authorization: headers.get('Authorization') })
+      if (method === 'PROPFIND') return new Response(xml, { status: 207, headers: { 'Content-Type': 'application/xml' } })
+      const filename = Object.keys(payloads).find((candidate) => url.endsWith(candidate))
+      if (!filename) return new Response(null, { status: 404 })
+      return Response.json(payloads[filename])
+    }))
+    return calls
+  }
+
+  async function configureSavedTarget(): Promise<void> {
+    env = testBindings(makeD1(sqlite), { CREDENTIAL_VAULT: makeVault() })
+    const response = await call('PUT', '/api/nav/webdav/config', {
+      user: NAV_USER,
+      body: { url: 'https://dav.example.com/root', username: 'alice', password: 'dav-password' },
+    })
+    expect(response.status).toBe(200)
+  }
+
+  it('lists only timestamped files in the configured directory, newest first', async () => {
+    await configureSavedTarget()
+    const calls = webdavVersionsStub({})
+    const response = await call('GET', '/api/nav/webdav/backups', { user: NAV_USER })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(await json(response)).toEqual({
+      versions: [
+        { filename: LATEST, createdAt: Date.parse('2026-01-02T00:00:00Z') },
+        { filename: OLDER, createdAt: Date.parse('2026-01-01T00:00:00Z') },
+      ],
+    })
+    expect(calls).toEqual([{
+      method: 'PROPFIND',
+      url: 'https://dav.example.com/root/',
+      depth: '1',
+      authorization: `Basic ${btoa('alice:dav-password')}`,
+    }])
+    expect((await call('GET', '/api/nav/webdav/backups', { user: null })).status).toBe(401)
+  })
+
+  it('restores a selected file with one-time credentials and no stored config or vault', async () => {
+    env = testBindings(makeD1(sqlite))
+    const calls = webdavVersionsStub({ [OLDER]: backupPayload('Recovered') })
+    const response = await call('POST', '/api/nav/webdav/restore', {
+      user: NAV_USER,
+      body: {
+        filename: OLDER,
+        url: 'https://dav.example.com/root',
+        username: 'alice',
+        password: 'one-time-password',
+      },
+    })
+    expect(response.status, await response.clone().text()).toBe(200)
+    expect(await json(response)).toMatchObject({ filename: OLDER, restoredCategories: 1 })
+    expect(calls.map((entry) => entry.method)).toEqual(['GET'])
+    expect(calls[0]?.authorization).toBe(`Basic ${btoa('alice:one-time-password')}`)
+    const after = await json<NavBootstrap>(await call('GET', '/api/nav', { user: NAV_USER }))
+    expect(after.categories.map((category) => category.name)).toEqual(['Recovered'])
+    expect(count('nav_secrets')).toBe(0)
+  })
+
+  it('falls back through remote versions when the latest file is missing', async () => {
+    await configureSavedTarget()
+    const calls = webdavVersionsStub({ [OLDER]: backupPayload('Fallback') })
+    const response = await call('POST', '/api/nav/webdav/restore', { user: NAV_USER, body: {} })
+    expect(response.status, await response.clone().text()).toBe(200)
+    expect(await json(response)).toMatchObject({ filename: OLDER, restoredCategories: 1 })
+    expect(calls.map((entry) => entry.url)).toEqual([
+      'https://dav.example.com/root/',
+      `https://dav.example.com/root/${LATEST}`,
+      `https://dav.example.com/root/${OLDER}`,
+    ])
+  })
+
+  it('reports a missing selected file without silently restoring another version', async () => {
+    await configureSavedTarget()
+    const calls = webdavVersionsStub({ [OLDER]: backupPayload('Wrong version') })
+    const response = await call('POST', '/api/nav/webdav/restore', { user: NAV_USER, body: { filename: LATEST } })
+    expect(response.status).toBe(404)
+    expect(await errorCode(response)).toBe('not_found')
+    expect(calls.map((entry) => entry.method)).toEqual(['GET'])
+    expect(count('nav_categories')).toBe(0)
+  })
+
+  it('reports when every listed remote version is missing', async () => {
+    await configureSavedTarget()
+    webdavVersionsStub({})
+    const response = await call('POST', '/api/nav/webdav/restore', { user: NAV_USER, body: {} })
+    expect(response.status).toBe(404)
+    expect(await errorCode(response)).toBe('not_found')
+  })
+
+  it('rejects unsafe filenames and URLs before contacting WebDAV', async () => {
+    await configureSavedTarget()
+    const calls = webdavVersionsStub({})
+    for (const filename of ['../secret.json', 'inkstone-nav-backup.json', `${LATEST}?x=1`, 42]) {
+      const response = await call('POST', '/api/nav/webdav/restore', { user: NAV_USER, body: { filename } })
+      expect(response.status).toBe(400)
+    }
+    const insecure = await call('POST', '/api/nav/webdav/restore', {
+      user: NAV_USER,
+      body: { url: 'http://dav.example.com/root', username: 'alice', password: 'one-time-password' },
+    })
+    expect(insecure.status).toBe(400)
+    expect(calls).toEqual([])
+  })
+
+  it('keeps the category-unlock authorization check on WebDAV restore', async () => {
+    await configureSavedTarget()
+    await createCategory(NAV_USER, 'Locked', { passwordMode: 'custom', password: 'category-password' })
+    const calls = webdavVersionsStub({ [OLDER]: backupPayload('Recovered') })
+    const response = await call('POST', '/api/nav/webdav/restore', { user: NAV_USER, body: { filename: OLDER } })
+    expect(response.status).toBe(403)
+    expect(await errorCode(response)).toBe('nav_locked_categories')
+    expect(calls).toEqual([])
+  })
+
+  it('surfaces malformed or cross-origin directory XML as a WebDAV failure', async () => {
+    await configureSavedTarget()
+    webdavVersionsStub({}, '<html><body>not a multistatus</body></html>')
+    const malformed = await call('GET', '/api/nav/webdav/backups', { user: NAV_USER })
+    expect(malformed.status).toBe(502)
+    expect(await errorCode(malformed)).toBe('nav_webdav_failed')
+
+    webdavVersionsStub({}, '<D:multistatus xmlns:D="DAV:"><D:response><D:href>https://other.example/root/inkstone-nav-backup_2026-01-03_00-00-00.json</D:href></D:response></D:multistatus>')
+    const crossOrigin = await call('GET', '/api/nav/webdav/backups', { user: NAV_USER })
+    expect(crossOrigin.status).toBe(502)
+    expect(await errorCode(crossOrigin)).toBe('nav_webdav_failed')
+  })
+})
+
+describe('navigation write lease', () => {
+  it('rejects an ordinary write while another navigation write holds the tenant lease', async () => {
+    const release = await acquireLease(env.DB, navWriteLeaseKey(USER_A), 30_000, 'held')
+    const blocked = await call('POST', '/api/nav/categories', { body: { name: 'Blocked', icon: 'folder' } })
+    expect(blocked.status).toBe(409)
+    await release()
+    const accepted = await call('POST', '/api/nav/categories', { body: { name: 'Accepted', icon: 'folder' } })
+    expect(accepted.status).toBe(200)
+  })
+})

@@ -100,7 +100,7 @@ export const NavAiSuggestSchema = z.object({
 })
 
 export const NavCheckSchema = z.object({
-  urls: z.array(linkUrl).max(NAV_LIMITS.checkBatch),
+  urls: z.array(z.string().max(NAV_LIMITS.normalizedUrl)).max(NAV_LIMITS.checkBatch),
 })
 
 const searchSourceSchema = z.object({

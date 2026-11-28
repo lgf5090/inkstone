@@ -14,6 +14,7 @@ import type {
   NavLinkResponse,
   NavRestoreResponse,
   NavWebdavBackupResponse,
+  NavWebdavBackupsResponse,
   NavWebdavTestResponse,
 } from '@shared/nav/api'
 import { NAV_UNCATEGORIZED } from '@shared/nav/model'
@@ -109,8 +110,11 @@ export const navApi = {
   backupConfig: () => navFetch<NavBackupConfigResponse>('/api/nav/webdav/config'),
   saveBackupConfig: (body: { url?: string; username?: string; password?: string; schedule?: string; retention?: number }) => navFetch<NavBackupConfigResponse>('/api/nav/webdav/config', { method: 'PUT', body }),
   webdavTest: (config?: { url?: string; username?: string; password?: string }) => navFetch<NavWebdavTestResponse>('/api/nav/webdav/test', { method: 'POST', body: config ?? {} }),
-  webdavBackup: (body: { timestamped?: boolean; url?: string; username?: string; password?: string }, unlocks?: readonly string[]) => navFetch<NavWebdavBackupResponse>('/api/nav/webdav/backup', { method: 'POST', body, unlocks }),
-  webdavRestore: (body: { url?: string; username?: string; password?: string }, unlocks?: readonly string[]) => navFetch<NavRestoreResponse>('/api/nav/webdav/restore', { method: 'POST', body, unlocks }),
+  webdavBackup: (body: { timestamped?: boolean }, unlocks?: readonly string[]) => navFetch<NavWebdavBackupResponse>('/api/nav/webdav/backup', { method: 'POST', body, unlocks }),
+  webdavBackups: (config?: { url: string; username: string; password: string }) => config
+    ? navFetch<NavWebdavBackupsResponse>('/api/nav/webdav/backups', { method: 'POST', body: config })
+    : navFetch<NavWebdavBackupsResponse>('/api/nav/webdav/backups'),
+  webdavRestore: (body: { filename?: string; url?: string; username?: string; password?: string }, unlocks?: readonly string[]) => navFetch<NavRestoreResponse>('/api/nav/webdav/restore', { method: 'POST', body, unlocks }),
   exportBackup: (unlocks?: readonly string[]) => navFetch<NavBackup>('/api/nav/backup', { unlocks }),
   restoreBackup: (body: NavBackup, unlocks?: readonly string[]) => navFetch<NavRestoreResponse>('/api/nav/backup/restore', { method: 'POST', body, unlocks }),
   webdavForget: () => navFetch<{ ok: true }>('/api/nav/webdav/forget', { method: 'POST' }),

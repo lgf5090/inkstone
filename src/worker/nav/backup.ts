@@ -10,18 +10,24 @@ import type { WebdavConfig } from '@shared/types'
 import { parseBackupEndpoint } from '../backup/validation'
 import { webdavTest } from '../backup/webdav'
 import { friendlyError } from '../backup/common'
+import { readBytesWithinLimit } from '../lib/request'
 import { NavStore, hiddenCategories } from './store'
 import { parseUnlockTokens, resolveUnlockedCategoryIds } from './access'
+import { withNavWriteLease, withNavWriteLeaseForUser } from './lease'
 import {
-  applyBackupSettings,
   buildBackup,
+  listNavBackups,
   navBackupStatus,
   performNavBackup,
   restoreNavBackup,
+  validateNavBackupFilename,
 } from './backup-service'
 
 export const navBackupRoutes = new Hono<AppBindings>()
 navBackupRoutes.use('*', requireAuth)
+navBackupRoutes.use('/webdav/config', withNavWriteLease)
+navBackupRoutes.use('/webdav/secret', withNavWriteLease)
+navBackupRoutes.use('/webdav/forget', withNavWriteLease)
 
 function userId(c: Context<AppBindings>): string {
   const id = c.get('userId') ?? c.get('user')?.id
@@ -43,6 +49,7 @@ interface RequestConfig {
   username?: string
   password?: string
   timestamped?: boolean
+  filename?: string
 }
 
 async function resolveConfig(c: Context<AppBindings>, raw: RequestConfig | null): Promise<{ config: WebdavConfig; password: string }> {
@@ -74,10 +81,11 @@ async function resolveConfig(c: Context<AppBindings>, raw: RequestConfig | null)
  * from `/webdav/test` is a difference the caller can use to learn something about the address.
  */
 async function readWebdavRequest(c: Context<AppBindings>): Promise<RequestConfig | null> {
-  const raw = await c.req.json().catch(() => null)
+  const raw: unknown = await c.req.json().catch(() => null)
   const parsed = NavWebdavRequestSchema.safeParse(raw ?? {})
   if (!parsed.success) throw ApiError.badRequest('Invalid WebDAV request')
-  return parsed.data
+  const filename = validateNavBackupFilename(raw !== null && typeof raw === 'object' && 'filename' in raw ? raw.filename : undefined)
+  return { ...parsed.data, ...(filename === undefined ? {} : { filename }) }
 }
 
 navBackupRoutes.post('/webdav/test', async (c) => {
@@ -124,16 +132,17 @@ navBackupRoutes.put('/webdav/config', async (c) => {
     } catch (error) {
       throw ApiError.badRequest(error instanceof Error ? error.message : 'Invalid WebDAV URL')
     }
-    if (input.clearPassword === true) await nav.clearWebdavSecret()
-    if (input.password?.trim()) {
-      let ciphertext: string
+    const nextPassword = input.password?.trim()
+    let ciphertext: string | undefined
+    if (nextPassword) {
       try {
-        ciphertext = await encryptNavSecret(c.env, userId(c), input.password.trim())
+        ciphertext = await encryptNavSecret(c.env, userId(c), nextPassword)
       } catch {
         throw new ApiError(503, 'storage_unavailable', 'The credential vault is not available')
       }
-      await nav.saveWebdavSecret(ciphertext)
     }
+    if (input.clearPassword === true && !nextPassword) await nav.clearWebdavSecret()
+    if (ciphertext) await nav.saveWebdavSecret(ciphertext)
     if (!(await nav.webdavSecret())) throw new ApiError(401, 'wrong_password', 'A WebDAV password is required')
     await nav.saveWebdavConfig(url, username)
   }
@@ -151,8 +160,30 @@ navBackupRoutes.put('/webdav/config', async (c) => {
   return c.json(await navBackupStatus(nav))
 })
 
+navBackupRoutes.get('/webdav/backups', async (c) => {
+  try {
+    return c.json(await listNavBackups(c.env, userId(c)), 200, { 'Cache-Control': 'no-store' })
+  } catch (error) {
+    if (error instanceof ApiError) throw error
+    throw new ApiError(502, 'nav_webdav_failed', friendlyError(error))
+  }
+})
+
+navBackupRoutes.post('/webdav/backups', async (c) => {
+  const raw = await readWebdavRequest(c)
+  try {
+    return c.json(await listNavBackups(c.env, userId(c), raw ?? {}), 200, { 'Cache-Control': 'no-store' })
+  } catch (error) {
+    if (error instanceof ApiError) throw error
+    throw new ApiError(502, 'nav_webdav_failed', friendlyError(error))
+  }
+})
+
 navBackupRoutes.post('/webdav/backup', async (c) => {
   await assertAllCategoriesUnlocked(c)
+  await assertAttemptBudget(() => consumeAttemptBudget(c.env.DB, [
+    { key: `nav-webdav-run:${userId(c)}`, maxAttempts: 10, windowMs: 60_000 },
+  ]))
   const raw = await readWebdavRequest(c)
   try {
     const result = await performNavBackup(c.env, userId(c), { timestamped: raw?.timestamped !== false })
@@ -165,8 +196,12 @@ navBackupRoutes.post('/webdav/backup', async (c) => {
 
 navBackupRoutes.post('/webdav/restore', async (c) => {
   await assertAllCategoriesUnlocked(c)
+  await assertAttemptBudget(() => consumeAttemptBudget(c.env.DB, [
+    { key: `nav-webdav-run:${userId(c)}`, maxAttempts: 10, windowMs: 60_000 },
+  ]))
+  const raw = await readWebdavRequest(c)
   try {
-    const result = await restoreNavBackup(c.env, userId(c))
+    const result = await restoreNavBackup(c.env, userId(c), raw ?? {})
     return c.json(result)
   } catch (error) {
     if (error instanceof ApiError) throw error
@@ -176,18 +211,16 @@ navBackupRoutes.post('/webdav/restore', async (c) => {
 
 navBackupRoutes.get('/backup', async (c) => {
   await assertAllCategoriesUnlocked(c)
-  const nav = new NavStore(c.env.DB, userId(c))
-  return c.json(await buildBackup(nav), 200, { 'Cache-Control': 'no-store' })
+  const user = userId(c)
+  const backup = await withNavWriteLeaseForUser(c.env.DB, user, () => buildBackup(new NavStore(c.env.DB, user)))
+  return c.json(backup, 200, { 'Cache-Control': 'no-store' })
 })
 
 navBackupRoutes.post('/backup/restore', async (c) => {
   await assertAllCategoriesUnlocked(c)
   // The declared header is the client's own account of its body — a chunked request carries no
   // `content-length` at all — so measuring the bytes is the only way the limit means anything.
-  const bytes = await c.req.arrayBuffer()
-  if (bytes.byteLength > NAV_LIMITS.restoreBytes + 64 * 1024) {
-    throw new ApiError(413, 'payload_too_large', 'Backup file is too large')
-  }
+  const bytes = await readBytesWithinLimit(c.req.raw.body, NAV_LIMITS.restoreBytes + 64 * 1024)
   let raw: unknown
   try {
     raw = JSON.parse(new TextDecoder().decode(bytes))
@@ -198,7 +231,6 @@ navBackupRoutes.post('/backup/restore', async (c) => {
   if (!parsed.success) throw ApiError.badRequest('Backup file has an unsupported format')
   const nav = new NavStore(c.env.DB, userId(c))
   const result = await nav.restore(parsed.data as NavBackup)
-  await applyBackupSettings(nav, parsed.data.settings)
   return c.json(result)
 })
 

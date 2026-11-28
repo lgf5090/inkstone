@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AlertCircle, Check, CloudUpload, Loader2, Pencil, RefreshCw, Trash2 } from 'lucide-react'
 import type { NavBackupConfig, NavBackupSchedule } from '@shared/nav/model'
+import type { NavWebdavBackupVersion } from '@shared/nav/api'
 import { Modal, confirm } from '../../components/overlay'
 import { Button, IconButton } from '../../components/primitives'
 import { Field, Input, Select, SettingRow } from '../../components/form'
@@ -58,6 +59,10 @@ export function NavBackupModal({ open, onClose }: ModalProps) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
+  const [versions, setVersions] = useState<NavWebdavBackupVersion[]>([])
+  const [versionsLoading, setVersionsLoading] = useState(false)
+  const [versionsError, setVersionsError] = useState<string | null>(null)
+  const [selectedFilename, setSelectedFilename] = useState('')
   const [status, setStatus] = useState<BackupStatus>({ kind: 'idle' })
   const lastRun = useRelativeTime(config?.lastRunAt ?? 0, Boolean(config?.lastRunAt))
   const configured = Boolean(config?.url && config.username && config.hasPassword)
@@ -78,10 +83,27 @@ export function NavBackupModal({ open, onClose }: ModalProps) {
       setUsername(next.username)
       setPassword('')
       setEditing(!next.url || !next.username || !next.hasPassword)
+      if (next.url && next.username && next.hasPassword) await refreshVersions()
     } catch (error) {
       setLoadError(navErrorLine(error))
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function refreshVersions(config?: { url: string; username: string; password: string }): Promise<void> {
+    setVersionsLoading(true)
+    setVersionsError(null)
+    try {
+      const result = await navApi.webdavBackups(config)
+      setVersions(result.versions)
+      setSelectedFilename((current) => result.versions.some((version) => version.filename === current) ? current : '')
+    } catch (error) {
+      setVersions([])
+      setSelectedFilename('')
+      setVersionsError(navErrorLine(error))
+    } finally {
+      setVersionsLoading(false)
     }
   }
 
@@ -165,7 +187,7 @@ export function NavBackupModal({ open, onClose }: ModalProps) {
     }
   }
 
-  async function restoreLatest(): Promise<void> {
+  async function restoreSelected(): Promise<void> {
     if (!(await confirm({
       title: t('nav.backup.restore_confirm'),
       description: t('nav.backup.restore_locked_hint'),
@@ -175,7 +197,10 @@ export function NavBackupModal({ open, onClose }: ModalProps) {
     setBusy(true)
     setStatus({ kind: 'loading', text: t('nav.backup.restoring') })
     try {
-      const result = await navApi.webdavRestore({}, requestTokens(useNavStore.getState().unlocks))
+      const result = await navApi.webdavRestore({
+        ...(selectedFilename ? { filename: selectedFilename } : {}),
+        ...(!configured ? { url: url.trim(), username: username.trim(), password } : {}),
+      }, requestTokens(useNavStore.getState().unlocks))
       setStatus({ kind: 'success', text: t('nav.backup.restored') })
       toast({
         title: t('nav.backup.restored'),
@@ -384,17 +409,64 @@ export function NavBackupModal({ open, onClose }: ModalProps) {
               <p className="px-1 pt-1 text-[length:var(--text-11)] leading-relaxed text-[var(--text-quaternary)]">{t('nav.backup.cron_hint')}</p>
             </section>
 
-            {configured && (
-              <section className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3">
-                <div className="min-w-0">
-                  <p className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('nav.backup.restore_hint')}</p>
-                  <p className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('nav.backup.hidden_hint')}</p>
+            <section className="flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-3">
+              {!configured && (
+                <div className="flex flex-col gap-2">
+                  <h3 className="text-[length:var(--text-11)] font-semibold text-[var(--text-secondary)]">{t('nav.backup.recovery')}</h3>
+                  <p className="text-[length:var(--text-11)] leading-relaxed text-[var(--text-quaternary)]">{t('nav.backup.recovery_hint')}</p>
+                  <div className="flex flex-wrap items-end gap-2">
+                    <Field label={t('nav.backup.url')}>
+                      <Input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://dav.example.com/root" />
+                    </Field>
+                    <Field label={t('nav.backup.username')}>
+                      <Input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" />
+                    </Field>
+                    <Field label={t('nav.backup.password')}>
+                      <Input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" />
+                    </Field>
+                    <Button size="sm" variant="secondary" disabled={busy || versionsLoading || !url.trim() || !username.trim() || !password} onClick={() => void refreshVersions({ url: url.trim(), username: username.trim(), password })}>
+                      {t('nav.backup.list_versions')}
+                    </Button>
+                  </div>
                 </div>
-                <Button size="sm" variant="secondary" icon={<RefreshCw size={13} />} disabled={busy || !(config?.lastFilename || config?.history?.length)} onClick={() => void restoreLatest()}>
-                  {t('nav.backup.restore')}
-                </Button>
+              )}
+              <div className="flex flex-wrap items-end justify-between gap-2">
+                  <Field label={t('nav.backup.restore_hint')}>
+                    <div className="flex items-center gap-1.5">
+                      <Select
+                        aria-label={t('nav.backup.restore_hint')}
+                        className="min-w-72 flex-1"
+                        value={selectedFilename}
+                        disabled={busy || editing || versionsLoading}
+                        onChange={(event) => setSelectedFilename(event.target.value)}
+                      >
+                        <option value="">{t('nav.backup.restore')}</option>
+                        {versions.map((version) => (
+                          <option key={version.filename} value={version.filename}>{version.filename}</option>
+                        ))}
+                      </Select>
+                      <IconButton label={t('nav.refresh')} onClick={() => void refreshVersions(configured ? undefined : { url: url.trim(), username: username.trim(), password })} disabled={busy || editing || versionsLoading || (!configured && (!url.trim() || !username.trim() || !password))}>
+                        <RefreshCw size={13} className={versionsLoading ? 'animate-spin' : undefined} />
+                      </IconButton>
+                    </div>
+                  </Field>
+                  <Button size="sm" variant="secondary" icon={<RefreshCw size={13} />} disabled={busy || editing || versionsLoading || (!configured && (!url.trim() || !username.trim() || !password))} onClick={() => void restoreSelected()}>
+                    {t('nav.backup.restore')}
+                  </Button>
+                </div>
+                {versionsLoading && <p className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('nav.loading')}</p>}
+                {!versionsLoading && !versionsError && !versions.length && (
+                  <p className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('nav.backup.never')}</p>
+                )}
+                {versionsError && (
+                  <div role="alert" className="flex items-center gap-2 text-[length:var(--text-11)] text-[var(--danger)]">
+                    <AlertCircle size={13} />
+                    <span className="min-w-0 flex-1">{versionsError}</span>
+                    <Button size="sm" variant="ghost" onClick={() => void refreshVersions(configured ? undefined : { url: url.trim(), username: username.trim(), password })} disabled={busy}>{t('nav.retry')}</Button>
+                  </div>
+                )}
+                <p className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('nav.backup.hidden_hint')}</p>
               </section>
-            )}
           </>
         )}
 

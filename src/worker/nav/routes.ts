@@ -22,15 +22,15 @@ import {
 } from '@shared/nav/validation'
 import { NAV_LIMITS, normalizeLinkUrl } from '@shared/nav/model'
 import { NavStore, hiddenCategories } from './store'
+import { withNavWriteLease } from './lease'
 import {
-  assertUnlockAllowed,
   clearCategoryUnlocks,
   clearUnlockFailures,
   createCategoryUnlock,
   newCategoryPasswordHash,
   parseUnlockTokens,
   passwordModeOf,
-  recordUnlockFailure,
+  reserveUnlockAttempt,
   resolveUnlockedCategoryIds,
   verifyCategoryPassword,
   type NavCategoryRow,
@@ -39,6 +39,14 @@ import {
 export const navDataRoutes = new Hono<AppBindings>()
 
 navDataRoutes.use('*', requireAuth)
+navDataRoutes.use('*', async (c, next) => {
+  const path = c.req.path
+  if (path === '/api/nav' || path.startsWith('/api/nav/categories') || path.startsWith('/api/nav/links') || path === '/api/nav/visits' || path === '/api/nav/import') {
+    await withNavWriteLease(c, next)
+    return
+  }
+  await next()
+})
 
 function userId(c: Context<AppBindings>): string {
   const id = c.get('userId') ?? c.get('user')?.id
@@ -198,13 +206,10 @@ navDataRoutes.post('/categories/:id/unlock', async (c) => {
   if (!category) throw ApiError.notFound('Category not found')
   const clientIp = requestClientIp(c)
   const sharedSecret = Boolean(category.use_default_password)
-  await assertUnlockAllowed(c.env.DB, user, id, clientIp, sharedSecret)
   const input = await body(c, zod(NavUnlockSchema))
+  await reserveUnlockAttempt(c.env.DB, user, id, clientIp, sharedSecret)
   const ok = await verifyCategoryPassword(category, input.password, c.env.NAV_DEFAULT_CATEGORY_PASSWORD)
-  if (!ok) {
-    await recordUnlockFailure(c.env.DB, user, id, clientIp, sharedSecret)
-    throw new ApiError(401, 'wrong_password', 'Wrong category password')
-  }
+  if (!ok) throw new ApiError(401, 'wrong_password', 'Wrong category password')
   await clearUnlockFailures(c.env.DB, user, id, clientIp, sharedSecret)
   const unlock = await createCategoryUnlock(c.env.DB, user, id)
   return c.json(unlock)
@@ -336,6 +341,7 @@ navDataRoutes.post('/links/batch', async (c) => {
 
 export const navSettingsRoutes = new Hono<AppBindings>()
 navSettingsRoutes.use('*', requireAuth)
+navSettingsRoutes.use('*', withNavWriteLease)
 
 navSettingsRoutes.get('/', async (c) => {
   const nav = store(c)

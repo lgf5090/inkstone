@@ -41,6 +41,7 @@ function context(unlockTokens: string[] = []): ToolContext {
 beforeEach(() => {
   sqlite = new DatabaseSync(':memory:')
   for (const statement of NAV_SCHEMA_STATEMENTS) sqlite.exec(statement)
+  sqlite.exec('CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
   env = testBindings(makeD1(sqlite))
 })
 

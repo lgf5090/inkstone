@@ -177,6 +177,7 @@ import {
 } from '../email/agent'
 import { listWebsshToolHosts, listWebsshToolSessions } from '../webssh/assistant-tools'
 import { NavStore } from '../nav/store'
+import { withNavWriteLeaseForUser } from '../nav/lease'
 import {
   NavToolError,
   navCategoryTarget,
@@ -3893,9 +3894,9 @@ async function resolveSubscriptionOrThrow(ref: unknown, ctx: ToolContext): Promi
   throw new ToolError(`No subscription matches "${wanted.slice(0, 80)}". List them to find the exact name.`)
 }
 
-async function withNavTool<T>(task: () => Promise<T>): Promise<T> {
+async function withNavTool<T>(task: () => Promise<T>, ctx?: ToolContext): Promise<T> {
   try {
-    return await task()
+    return ctx ? await withNavWriteLeaseForUser(ctx.env.DB, ctx.store.userId, task) : await task()
   } catch (error) {
     if (error instanceof NavToolError) throw new ToolError(error.message)
     throw error
@@ -3976,7 +3977,7 @@ export const NAV_TOOLS: ToolDefinition[] = [
       pinned: { type: 'boolean', description: 'Pin the new link.', optional: true },
     },
     async run(args, ctx) {
-      return withNavTool(async () => navCreateLink(args, await navToolScope(ctx)))
+      return withNavTool(async () => navCreateLink(args, await navToolScope(ctx)), ctx)
     },
   }),
   tool({
@@ -3995,7 +3996,7 @@ export const NAV_TOOLS: ToolDefinition[] = [
       pinned: { type: 'boolean', description: 'Pin or unpin.', optional: true },
     },
     async run(args, ctx) {
-      return withNavTool(async () => navUpdateLink(args, await navToolScope(ctx)))
+      return withNavTool(async () => navUpdateLink(args, await navToolScope(ctx)), ctx)
     },
   }),
   tool({
@@ -4009,7 +4010,7 @@ export const NAV_TOOLS: ToolDefinition[] = [
       categoryName: { type: 'string', description: 'Destination category name.', maxLength: 60, optional: true },
     },
     async run(args, ctx) {
-      return withNavTool(async () => navMoveLinks(args, await navToolScope(ctx)))
+      return withNavTool(async () => navMoveLinks(args, await navToolScope(ctx)), ctx)
     },
   }),
   tool({
@@ -4022,7 +4023,7 @@ export const NAV_TOOLS: ToolDefinition[] = [
       template: { type: 'string', description: 'Template using {old}, {old_host} or {path}.', minLength: 1, maxLength: 2048 },
     },
     async run(args, ctx) {
-      return withNavTool(async () => navRewriteLinks(args, await navToolScope(ctx)))
+      return withNavTool(async () => navRewriteLinks(args, await navToolScope(ctx)), ctx)
     },
   }),
   tool({
@@ -4037,7 +4038,7 @@ export const NAV_TOOLS: ToolDefinition[] = [
       parentName: { type: 'string', description: 'Parent category name.', maxLength: 60, optional: true },
     },
     async run(args, ctx) {
-      return withNavTool(async () => navCreateCategory(args, await navToolScope(ctx)))
+      return withNavTool(async () => navCreateCategory(args, await navToolScope(ctx)), ctx)
     },
   }),
   tool({
@@ -4052,7 +4053,7 @@ export const NAV_TOOLS: ToolDefinition[] = [
       icon: { type: 'string', description: 'New emoji or kebab-case Lucide name.', maxLength: 80, optional: true },
     },
     async run(args, ctx) {
-      return withNavTool(async () => navUpdateCategory(args, await navToolScope(ctx)))
+      return withNavTool(async () => navUpdateCategory(args, await navToolScope(ctx)), ctx)
     },
   }),
   tool({
@@ -4067,7 +4068,7 @@ export const NAV_TOOLS: ToolDefinition[] = [
       by: { type: 'string', description: 'title, recent or created.', enum: ['title', 'recent', 'created'], optional: true },
     },
     async run(args, ctx) {
-      return withNavTool(async () => navSortLinks(args, await navToolScope(ctx)))
+      return withNavTool(async () => navSortLinks(args, await navToolScope(ctx)), ctx)
     },
   }),
   tool({
@@ -4090,8 +4091,10 @@ export const NAV_TOOLS: ToolDefinition[] = [
     },
     async commit(_targetId, ctx, args) {
       const ids = Array.isArray(args.ids) ? args.ids.filter((id): id is string => typeof id === 'string') : []
-      const result = await new NavStore(ctx.env.DB, ctx.store.userId).deleteLinks(ids)
-      return { deleted: result.deleted, failed: result.failed }
+      return withNavWriteLeaseForUser(ctx.env.DB, ctx.store.userId, async () => {
+        const result = await new NavStore(ctx.env.DB, ctx.store.userId).deleteLinks(ids)
+        return { deleted: result.deleted, failed: result.failed }
+      })
     },
   }),
   tool({
@@ -4113,19 +4116,21 @@ export const NAV_TOOLS: ToolDefinition[] = [
       })
     },
     async commit(targetId, ctx, args) {
-      const nav = new NavStore(ctx.env.DB, ctx.store.userId)
-      const categories = await nav.categories()
-      const find = (ref: unknown): string => {
-        const value = typeof ref === 'string' ? ref.trim() : ''
-        const byId = categories.find((category) => category.id === value)
-        if (byId) return byId.id
-        const byName = categories.filter((category) => category.name === value)
-        if (byName.length === 1) return byName[0]!.id
-        throw new ToolError('The fallback category no longer exists.')
-      }
-      const fallbackId = find(args.fallbackId ?? args.fallbackName)
-      await nav.deleteCategory(targetId, fallbackId)
-      return { deleted: targetId, fallbackId }
+      return withNavWriteLeaseForUser(ctx.env.DB, ctx.store.userId, async () => {
+        const nav = new NavStore(ctx.env.DB, ctx.store.userId)
+        const categories = await nav.categories()
+        const find = (ref: unknown): string => {
+          const value = typeof ref === 'string' ? ref.trim() : ''
+          const byId = categories.find((category) => category.id === value)
+          if (byId) return byId.id
+          const byName = categories.filter((category) => category.name === value)
+          if (byName.length === 1) return byName[0]!.id
+          throw new ToolError('The fallback category no longer exists.')
+        }
+        const fallbackId = find(args.fallbackId ?? args.fallbackName)
+        await nav.deleteCategory(targetId, fallbackId)
+        return { deleted: targetId, fallbackId }
+      })
     },
   }),
 ]

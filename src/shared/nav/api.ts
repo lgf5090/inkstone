@@ -84,6 +84,15 @@ export interface NavWebdavBackupResponse {
   verified: boolean
 }
 
+export interface NavWebdavBackupVersion {
+  filename: string
+  createdAt: number
+}
+
+export interface NavWebdavBackupsResponse {
+  versions: NavWebdavBackupVersion[]
+}
+
 export type NavBackupConfigResponse = NavBackupConfig
 
 export type NavBootstrapResponse = NavBootstrap
