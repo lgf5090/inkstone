@@ -80,6 +80,8 @@ export const ZH_CN_YOUTUBE = {
   "youtube.video.comments": "评论数",
   "youtube.video.published": "发布时间",
   "youtube.video.live": "直播",
+  "youtube.video.upcoming": "待开播",
+  "youtube.video.shorts": "Shorts",
   "youtube.video.duration": "时长",
   "youtube.tags.assign": "分配标签",
   "youtube.tags.add_tag": "加标签",

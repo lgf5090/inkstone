@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Copy, Eye, ExternalLink, Heart, MessageCircle, Pin, Play, ThumbsUp, TriangleAlert } from 'lucide-react'
 import type { SavedYouTubeVideo, YouTubeTag, YouTubeVideo } from '@shared/youtube/model'
-import { formatCount, formatPublished, parseDuration } from '@shared/youtube/model'
+import { formatCount, formatPublished, isShortVideo, isUpcomingVideo, parseDuration } from '@shared/youtube/model'
 import { cn } from '../../../lib/cn'
 import { getLocale, t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
@@ -50,6 +50,8 @@ export function VideoRow({
     setSourceIndex((index) => index + 1)
   }
   const duration = parseDuration(video.duration) || (/^\d+(?::\d{2}){1,2}$/.test(video.duration) ? video.duration : '')
+  const upcoming = isUpcomingVideo(video)
+  const shorts = isShortVideo(video)
   const published = formatPublished(video.publishedAt, getLocale())
   const assignedTags = useMemo(() => {
     const assigned = new Set(saved?.tagIds ?? [])
@@ -176,11 +178,23 @@ export function VideoRow({
               <span className="sr-only">{t('youtube.failed')}</span>
             </span>
           )}
-          {video.isLive && (
-            <span className="absolute top-1 left-1 rounded-[var(--r-xs)] bg-[var(--yt-scrim)] px-1 text-[length:var(--text-10)] font-semibold text-[var(--yt-scrim-fg)]">
-              {t('youtube.video.live')}
-            </span>
-          )}
+          <div className="absolute top-1 left-1 flex flex-col items-start gap-1">
+            {video.isLive && (
+              <span className="rounded-[var(--r-xs)] bg-[var(--yt-scrim)] px-1 text-[length:var(--text-10)] font-semibold text-[var(--yt-scrim-fg)]">
+                {t('youtube.video.live')}
+              </span>
+            )}
+            {upcoming && (
+              <span className="rounded-[var(--r-xs)] bg-[var(--yt-scrim)] px-1 text-[length:var(--text-10)] font-semibold text-[var(--yt-scrim-fg)]">
+                {t('youtube.video.upcoming')}
+              </span>
+            )}
+            {shorts && (
+              <span className="rounded-[var(--r-xs)] bg-[var(--yt-scrim)] px-1 text-[length:var(--text-10)] font-semibold text-[var(--yt-scrim-fg)]">
+                {t('youtube.video.shorts')}
+              </span>
+            )}
+          </div>
           {duration && !video.isLive && (
             <span className="tabular absolute right-1 bottom-1 rounded-[var(--r-xs)] bg-[var(--yt-scrim)] px-1 text-[length:var(--text-10)] text-[var(--yt-scrim-fg)]">
               {duration}

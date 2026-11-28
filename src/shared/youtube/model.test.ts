@@ -5,6 +5,8 @@ import {
   countVideosRemovedByTag,
   formatCount,
   formatPublished,
+  isShortVideo,
+  isUpcomingVideo,
   parseDuration,
   parseYouTubeAddress,
   rangeCutoff,
@@ -16,6 +18,7 @@ import {
   youtubeSearchParams,
   youtubeViewPath,
   type YouTubeTag,
+  type YouTubeVideo,
 } from './model'
 
 const tag = (id: string, parentId: string | null = null, sortOrder = 0, createdAt = 1): YouTubeTag => ({
@@ -26,6 +29,28 @@ const tag = (id: string, parentId: string | null = null, sortOrder = 0, createdA
   sortOrder,
   pinned: false,
   createdAt,
+})
+
+describe('YouTube video status labels', () => {
+  const video: YouTubeVideo = {
+    id: 'vid00000001', title: '', description: '', publishedAt: '2026-11-30T00:00:00Z',
+    channelId: '', channelTitle: '', thumbnailUrl: '', thumbnailHighUrl: '', duration: '',
+    viewCount: 0, likeCount: 0, commentCount: 0, tags: [], categoryId: '', isLive: false,
+  }
+
+  it('recognizes upcoming broadcasts without labelling ordinary future-dated rows', () => {
+    expect(isUpcomingVideo({ ...video, liveBroadcastContent: 'upcoming' }, 0)).toBe(true)
+    expect(isUpcomingVideo(video, Date.parse('2026-11-29T00:00:00Z'))).toBe(true)
+    expect(isUpcomingVideo({ ...video, liveBroadcastContent: 'none' }, 0)).toBe(false)
+    expect(isUpcomingVideo({ ...video, isLive: true }, 0)).toBe(false)
+  })
+
+  it('only labels Shorts when the creator explicitly used the hashtag', () => {
+    expect(isShortVideo({ ...video, description: 'A clip #Shorts\nMore' })).toBe(true)
+    expect(isShortVideo({ ...video, description: '#shorts' })).toBe(true)
+    expect(isShortVideo({ ...video, description: '#ShortsArchive' })).toBe(false)
+    expect(isShortVideo({ ...video, duration: 'PT30S' })).toBe(false)
+  })
 })
 
 describe('the YouTube address', () => {

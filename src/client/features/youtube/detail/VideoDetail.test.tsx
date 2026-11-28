@@ -165,6 +165,29 @@ describe('VideoDetail', () => {
     expect(frame?.allowFullscreen).toBe(true)
   })
 
+  it('links description URLs and seeks the embed from a timestamp', async () => {
+    const subject = video({
+      description: 'Read https://example.com/docs. Jump to 1:02 #Shorts',
+      liveBroadcastContent: 'upcoming',
+    })
+    view = renderElement(createElement(VideoDetail, { video: subject, showComments: false }))
+    await flush()
+
+    const link = Array.from(view.container.querySelectorAll('a')).find((entry) => entry.textContent === 'https://example.com/docs')
+    expect(link?.getAttribute('href')).toBe('https://example.com/docs')
+    expect(view.container.textContent).toContain(t('youtube.video.upcoming'))
+    expect(view.container.textContent).toContain(t('youtube.video.shorts'))
+
+    const timestamp = Array.from(view.container.querySelectorAll('a')).find((entry) => entry.textContent === '1:02')
+    expect(timestamp).toBeDefined()
+    act(() => {
+      timestamp?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+    expect(view.container.querySelector('iframe')?.getAttribute('src')).toBe(
+      'https://www.youtube-nocookie.com/embed/abc123?rel=0&start=62',
+    )
+  })
+
   it('runs the mobile back button', async () => {
     const onBack = vi.fn()
     view = renderElement(createElement(VideoDetail, { video: video(), onBack }))

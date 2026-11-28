@@ -80,6 +80,8 @@ export const EN_US_YOUTUBE = {
   "youtube.video.comments": "Comments",
   "youtube.video.published": "Published",
   "youtube.video.live": "Live",
+  "youtube.video.upcoming": "Upcoming",
+  "youtube.video.shorts": "Shorts",
   "youtube.video.duration": "Duration",
   "youtube.tags.assign": "Assign tags",
   "youtube.tags.add_tag": "Add tag",

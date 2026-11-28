@@ -24,6 +24,7 @@ export interface YouTubeVideo {
   tags: string[]
   categoryId: string
   isLive: boolean
+  liveBroadcastContent?: 'none' | 'live' | 'upcoming'
 }
 
 export interface YouTubeChannel {
@@ -322,6 +323,17 @@ export function formatCount(value: number): string {
 
 function trimZero(value: number): string {
   return value.toFixed(1).replace(/\.0$/, '')
+}
+
+export function isUpcomingVideo(video: YouTubeVideo, now: number = Date.now()): boolean {
+  if (video.isLive) return false
+  if (video.liveBroadcastContent === 'upcoming') return true
+  const published = Date.parse(video.publishedAt)
+  return video.liveBroadcastContent === undefined && Number.isFinite(published) && published > now
+}
+
+export function isShortVideo(video: YouTubeVideo): boolean {
+  return /(?:^|\s)#shorts(?:\s|$)/i.test(video.description)
 }
 
 /** Parses an ISO 8601 duration (`PT1H2M3S`) into `1:02:03`. */

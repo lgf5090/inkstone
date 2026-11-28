@@ -149,6 +149,9 @@ export function videoFromItem(item: unknown): YouTubeVideo {
     tags: asArray(snippet.tags).filter((tag): tag is string => typeof tag === 'string'),
     categoryId: asString(snippet.categoryId),
     isLive: snippet.liveBroadcastContent === 'live' || Boolean(started && !ended),
+    liveBroadcastContent: snippet.liveBroadcastContent === 'live' || snippet.liveBroadcastContent === 'upcoming'
+      ? snippet.liveBroadcastContent
+      : 'none',
   }
 }
 
@@ -176,6 +179,9 @@ export function videoFromSearchItem(item: unknown): YouTubeVideo {
     tags: [],
     categoryId: '',
     isLive: snippet.liveBroadcastContent === 'live',
+    liveBroadcastContent: snippet.liveBroadcastContent === 'live' || snippet.liveBroadcastContent === 'upcoming'
+      ? snippet.liveBroadcastContent
+      : 'none',
   }
 }
 

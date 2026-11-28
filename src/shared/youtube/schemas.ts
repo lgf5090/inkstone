@@ -27,6 +27,7 @@ export const youtubeVideoSnapshotSchema = z.object({
   tags: z.array(z.string().max(200)).max(100),
   categoryId: z.string().max(32),
   isLive: z.boolean(),
+  liveBroadcastContent: z.enum(['none', 'live', 'upcoming']).optional(),
 }).passthrough()
 
 export const youtubeChannelSnapshotSchema = z.object({
