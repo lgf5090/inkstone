@@ -84,10 +84,11 @@ function fileChanges(previous: ScriptFile | null, current: ScriptFile | null): {
   return { added, removed }
 }
 
-export function RevisionsPanel({ detail, activeFileId, beforeRestore, onClose }: {
+export function RevisionsPanel({ detail, activeFileId, confirmDiscard, onRestored, onClose }: {
   detail: ScriptSnippetDetail
   activeFileId: string | null
-  beforeRestore?: () => Promise<boolean>
+  confirmDiscard?: () => Promise<boolean>
+  onRestored?: () => void
   onClose: () => void
 }) {
   const toast = useUi((state) => state.toast)
@@ -128,6 +129,8 @@ export function RevisionsPanel({ detail, activeFileId, beforeRestore, onClose }:
     let alive = true
     setLoading(true)
     setError(null)
+    setSnapshot(null)
+    setPrevious(null)
     void Promise.all([
       scriptshubApi.readRevision(detail.id, selected),
       selected > 1
@@ -154,7 +157,10 @@ export function RevisionsPanel({ detail, activeFileId, beforeRestore, onClose }:
     }
   }, [activeFileId, detail.id, selected])
 
-  const currentFile = snapshot?.files.find((file) => file.id === fileId) ?? snapshot?.files[0] ?? null
+  const snapshotCurrent = snapshot?.version === selected
+  const currentFile = snapshotCurrent
+    ? snapshot?.files.find((file) => file.id === fileId) ?? snapshot?.files[0] ?? null
+    : null
   const previousFile = currentFile
     ? previous?.files.find((entry) => entry.id === currentFile.id) ?? null
     : null
@@ -164,18 +170,19 @@ export function RevisionsPanel({ detail, activeFileId, beforeRestore, onClose }:
   )
 
   const restore = async () => {
-    if (selected === null) return
-    if (beforeRestore && !await beforeRestore()) return
+    if (selected === null || loading || !snapshot || snapshot.version !== selected) return
     const agreed = await confirm({
       title: t('scriptshub.revisions.restore_title', { version: selected }),
       description: t('scriptshub.revisions.restore_body'),
       confirmLabel: t('scriptshub.revisions.restore'),
     })
     if (!agreed) return
+    if (confirmDiscard && !await confirmDiscard()) return
     setRestoring(true)
     try {
       await scriptshubApi.restoreRevision(detail.id, selected)
       await useScriptsHub.getState().select(detail.id)
+      onRestored?.()
       toast({ title: t('scriptshub.revisions.restored'), tone: 'success' })
       onClose()
     } catch (restoreError) {
@@ -190,7 +197,7 @@ export function RevisionsPanel({ detail, activeFileId, beforeRestore, onClose }:
   }
 
   const toggleProtected = async () => {
-    if (selected === null || !snapshot) return
+    if (selected === null || !snapshotCurrent || !snapshot) return
     setProtectionBusy(true)
     try {
       const updated = await scriptshubApi.setRevisionProtected(detail.id, selected, !snapshot.isProtected)
@@ -225,7 +232,7 @@ export function RevisionsPanel({ detail, activeFileId, beforeRestore, onClose }:
         </span>
         <IconButton
           label={t(snapshot?.isProtected ? 'scriptshub.revisions.unprotect' : 'scriptshub.revisions.protect')}
-          disabled={!snapshot || protectionBusy}
+          disabled={!snapshotCurrent || protectionBusy}
           onClick={() => void toggleProtected()}
         >
           {snapshot?.isProtected ? <ShieldOff size={14} aria-hidden="true" /> : <Shield size={14} aria-hidden="true" />}
@@ -235,14 +242,18 @@ export function RevisionsPanel({ detail, activeFileId, beforeRestore, onClose }:
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <aside className="max-h-[40%] shrink-0 overflow-y-auto border-b border-[var(--border-subtle)] p-1.5 md:max-h-none md:w-[262px] md:border-r md:border-b-0">
           {loading && revisions.length === 0 && <div className="flex justify-center py-6"><Spinner size={16} /></div>}
-          {!loading && revisions.length === 0 && (
+          {!loading && !error && revisions.length === 0 && (
             <p className="px-2 py-6 text-center text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{t('scriptshub.revisions.empty')}</p>
           )}
           {revisions.map((revision) => (
             <button
               key={revision.version}
               type="button"
-              onClick={() => setSelected(revision.version)}
+              onClick={() => {
+                setSnapshot(null)
+                setPrevious(null)
+                setSelected(revision.version)
+              }}
               aria-pressed={selected === revision.version}
               className={cn(
                 'flex w-full flex-col gap-0.5 rounded-[var(--r-sm)] px-2 py-1.5 text-left',

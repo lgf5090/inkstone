@@ -356,12 +356,9 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
     setConflict(false)
   }
 
-  const discardDraft = async () => {
+  const confirmDiscard = async () => {
     if (!dirty) return true
-    const agreed = await confirmScriptsHubDraftDiscard()
-    if (!agreed) return false
-    loadServerDraft()
-    return true
+    return confirmScriptsHubDraftDiscard()
   }
 
   useEffect(() => {
@@ -383,8 +380,12 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
       tone: 'danger',
     })
     if (!agreed) return
-    await remove(detail.id)
-    onBack()
+    try {
+      await remove(detail.id)
+      onBack()
+    } catch (error) {
+      toast({ title: t('scriptshub.toast.action_failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' })
+    }
   }
 
   const copyActive = async () => {
@@ -445,7 +446,15 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
     })
     if (!agreed) return
     modify((current) => ({ ...current, files: current.files.filter((file) => file.key !== key) }))
-    if (activeKey === key) setActiveKey(draft.files[0]?.key ?? '')
+    if (activeKey === key) {
+      const next = draft.files.find((file) => file.key !== key)
+      setActiveKey(next?.key ?? '')
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          if (next) document.getElementById(`scriptshub-file-tab-${next.key}`)?.focus()
+        })
+      })
+    }
   }
 
   const startFileRename = (file: DraftFile) => {
@@ -542,8 +551,12 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
       tone: 'danger',
     })
     if (!agreed) return
-    await scriptshubApi.deleteAsset(asset.id)
-    setAssets((current) => current.filter((entry) => entry.id !== asset.id))
+    try {
+      await scriptshubApi.deleteAsset(asset.id)
+      setAssets((current) => current.filter((entry) => entry.id !== asset.id))
+    } catch (error) {
+      toast({ title: t('scriptshub.toast.action_failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' })
+    }
   }
 
   const folderLabel = folderPathOf(folders, draft.folderId).map((folder) => folder.name).join(' / ') || t('scriptshub.sidebar.unfiled')
@@ -615,7 +628,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
         </header>
 
         {conflict && (
-          <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-[var(--danger)]/40 bg-[var(--danger-soft)] px-3 py-2 text-[length:var(--text-11)] text-[var(--danger)]">
+          <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-[var(--danger)]/40 bg-[var(--danger-soft)] px-3 py-2 text-[length:var(--text-11)] text-[var(--text-primary)]">
             <span className="min-w-0 flex-1">{t('scriptshub.editor.save_conflict_body')}</span>
             <Button size="sm" variant="secondary" onClick={loadServerDraft}>{t('scriptshub.editor.load_server')}</Button>
           </div>
@@ -625,7 +638,8 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
           <RevisionsPanel
             detail={detail}
             activeFileId={activeFile?.id ?? null}
-            beforeRestore={discardDraft}
+            confirmDiscard={confirmDiscard}
+            onRestored={loadServerDraft}
             onClose={() => setHistoryOpen(false)}
           />
         ) : (

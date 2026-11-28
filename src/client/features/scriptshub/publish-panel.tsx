@@ -284,7 +284,7 @@ export function PublishPanel({ detail, activeFileId }: {
                         <a href={`/l/${publication.shortSlug}`} target="_blank" rel="noopener noreferrer" className="min-w-0 truncate text-[var(--accent)] hover:underline">
                           {`${window.location.origin}/l/${publication.shortSlug}`}
                         </a>
-                        <CopyButton text={`${window.location.origin}/l/${publication.shortSlug}`} label={t('scriptshub.publish.copy_short')} className="size-5" />
+                        <CopyButton text={`${window.location.origin}/l/${publication.shortSlug}`} label={t('scriptshub.publish.copy_short')} />
                       </div>
                     )}
                     {fileMinted && (
@@ -292,7 +292,7 @@ export function PublishPanel({ detail, activeFileId }: {
                         <p className="text-[length:var(--text-10)] font-medium text-[var(--warning)]">{t('scriptshub.publish.token_once')}</p>
                         <div className="flex items-center gap-1">
                           <code className="min-w-0 flex-1 truncate font-mono text-[length:var(--text-10)]">{fileMinted}</code>
-                          <CopyButton text={fileMinted} label={t('scriptshub.publish.copy_token')} className="size-5" />
+                          <CopyButton text={fileMinted} label={t('scriptshub.publish.copy_token')} />
                         </div>
                       </div>
                     )}
@@ -376,7 +376,7 @@ export function PublishPanel({ detail, activeFileId }: {
                 </span>
               </span>
             </label>
-          <div className="rounded-[var(--r-md)] bg-[var(--bg-inset)] p-2.5 font-mono text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+          <div className="rounded-[var(--r-md)] bg-[var(--bg-inset)] p-2.5 font-mono text-[length:var(--text-11)] whitespace-pre-wrap break-all text-[var(--text-tertiary)]">
             {commandFor(path, detail.files.find((file) => file.id === fileId)?.name ?? 'script', detail.files.find((file) => file.id === fileId)?.language ?? detail.language)}
           </div>
           {error && <p className="text-[length:var(--text-12)] text-[var(--danger)]" role="alert">{error}</p>}

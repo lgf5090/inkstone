@@ -63,6 +63,7 @@ export function StatsPage({ onBack }: { onBack: () => void }) {
   const [data, setData] = useState<ScriptStatsResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [reloadToken, setReloadToken] = useState(0)
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 
   useEffect(() => {
@@ -79,7 +80,7 @@ export function StatsPage({ onBack }: { onBack: () => void }) {
     return () => {
       alive = false
     }
-  }, [range, timeZone])
+  }, [range, reloadToken, timeZone])
 
   const daily = data?.distribution.daily ?? []
   const keys = useMemo(() => scriptStatsDayKeys(range, data?.generatedAt ?? Date.now(), data?.timeZone ?? timeZone), [range, data?.generatedAt, data?.timeZone, timeZone])
@@ -156,14 +157,17 @@ export function StatsPage({ onBack }: { onBack: () => void }) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
         <p className="text-[length:var(--text-12-5)] text-[var(--danger)]">{error}</p>
-        <Button size="sm" variant="secondary" onClick={onBack}>{t('scriptshub.common.back')}</Button>
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="secondary" onClick={() => setReloadToken((value) => value + 1)}>{t('scriptshub.common.retry')}</Button>
+          <Button size="sm" variant="ghost" onClick={onBack}>{t('scriptshub.common.back')}</Button>
+        </div>
       </div>
     )
   }
   if (!data) return null
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[var(--bg-base)]">
+    <div aria-busy={loading} className="flex h-full min-h-0 flex-col bg-[var(--bg-base)]">
       <header className="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] px-4 py-2.5">
         <Button size="sm" variant="ghost" icon={<ArrowLeft size={13} aria-hidden="true" />} onClick={onBack}>
           {t('scriptshub.common.back')}
@@ -172,11 +176,17 @@ export function StatsPage({ onBack }: { onBack: () => void }) {
           <h1 className="truncate text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">{t('scriptshub.stats.title')}</h1>
           <p className="truncate text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('scriptshub.stats.subtitle')}</p>
         </div>
+        {loading && data && (
+          <div role="status" className="flex items-center gap-2 px-4 py-1.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+            <Spinner size={13} />{t('common.loading')}
+          </div>
+        )}
         <SelectMenu
           size="sm"
           width={150}
           label={t('scriptshub.stats.range')}
           value={range}
+          disabled={loading}
           onChange={setRange}
           options={[
             { value: '7d', label: t('scriptshub.stats.range_7d') },

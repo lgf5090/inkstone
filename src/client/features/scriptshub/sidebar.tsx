@@ -15,7 +15,7 @@ import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
 import type { MessageKey } from '@shared/locales/en-US'
 import { navigateToPath } from '../../lib/app-history'
-import { IconButton, Button } from '../../components/primitives'
+import { IconButton, Button, Spinner } from '../../components/primitives'
 import { Input, commitOnEnter } from '../../components/form'
 import { ColorWellField } from '../../components/color-field'
 import { Swatch } from '../../components/color-swatch'
@@ -29,7 +29,7 @@ import { ORGANIZER_COLORS, organizerColorLabel } from '@shared/organizer-colors'
 import { LIMITS } from '@shared/constants'
 import { copyText } from '../../lib/clipboard'
 import { useUi } from '../../store/ui'
-import type { ScriptFolder, ScriptTag } from '@shared/scriptshub/types'
+import type { ScriptFolder, ScriptSnippetInput, ScriptTag } from '@shared/scriptshub/types'
 import { TagColorMenu } from './tag-color-menu'
 
 /** The payload a snippet row writes and a folder row accepts; the two modules share this name. */
@@ -57,14 +57,15 @@ interface NameDialogState {
   color: string | null
 }
 
-export function SnippetsSidebar({ mobile = false, open = true, onNavigate, onBeforeCreate, onBeforeStats }: {
+export function SnippetsSidebar({ mobile = false, open = true, onNavigate, onCreate, onBeforeStats }: {
   mobile?: boolean
   open?: boolean
   onNavigate?: () => void
-  onBeforeCreate?: () => Promise<boolean>
+  onCreate?: (input: ScriptSnippetInput) => Promise<void>
   onBeforeStats?: () => Promise<boolean>
 }) {
   const overview = useScriptsHub((state) => state.overview)
+  const overviewLoading = useScriptsHub((state) => state.overviewLoading)
   const overviewError = useScriptsHub((state) => state.overviewError)
   const refreshOverview = useScriptsHub((state) => state.refreshOverview)
   const query = useScriptsHub((state) => state.query)
@@ -188,14 +189,21 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate, onBef
   }
 
   const createInFolder = async (folderId: string | null) => {
-    if (onBeforeCreate && !await onBeforeCreate()) return
     try {
-      const detail = await useScriptsHub.getState().create({
-        title: t('scriptshub.defaults.new_title'),
-        folderId,
-        language: 'shell',
-      })
-      await useScriptsHub.getState().select(detail.id)
+      if (onCreate) {
+        await onCreate({
+          title: t('scriptshub.defaults.new_title'),
+          folderId,
+          language: 'shell',
+        })
+      } else {
+        const detail = await useScriptsHub.getState().create({
+          title: t('scriptshub.defaults.new_title'),
+          folderId,
+          language: 'shell',
+        })
+        await useScriptsHub.getState().select(detail.id)
+      }
       onNavigate?.()
     } catch (error) {
       reportError(error)
@@ -281,7 +289,10 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate, onBef
             </IconButton>
           </div>
           <div role="group" aria-label={t('scriptshub.sidebar.folders')} className="mt-1 space-y-px">
-            {folderTree.length === 0 && (
+            {overviewLoading && folderTree.length === 0 && (
+              <div role="status" aria-label={t('common.loading')} className="flex px-2 py-2"><Spinner size={14} /></div>
+            )}
+            {!overviewLoading && folderTree.length === 0 && (
               <p className="px-2 py-2 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('scriptshub.sidebar.no_folders')}</p>
             )}
             {folderTree.map((node, index) => (
@@ -344,7 +355,10 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate, onBef
             </IconButton>
           </div>
           <div role="group" aria-label={t('scriptshub.sidebar.tags')} className="mt-1 space-y-px">
-            {tagTree.length === 0 && (
+            {overviewLoading && tagTree.length === 0 && (
+              <div role="status" aria-label={t('common.loading')} className="flex px-2 py-2"><Spinner size={14} /></div>
+            )}
+            {!overviewLoading && tagTree.length === 0 && (
               <p className="px-2 py-2 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('scriptshub.sidebar.no_tags')}</p>
             )}
             {tagTree.map((node) => (
@@ -724,9 +738,10 @@ function buildTagTree(tags: readonly ScriptTag[]): TagTreeNode[] {
 }
 
 function TagNode({
-  node, expanded, onToggle, activeId, onChoose, onNew, onRename, onStyle, onDelete,
+  node, depth = 0, expanded, onToggle, activeId, onChoose, onNew, onRename, onStyle, onDelete,
 }: {
   node: TagTreeNode
+  depth?: number
   expanded: Set<string>
   onToggle: (id: string) => void
   activeId: string | null
@@ -772,6 +787,7 @@ function TagNode({
           'group flex h-9 items-center gap-1.5 rounded-[var(--r-md)] px-2 md:h-[26px]',
           activeId === node.tag.id ? 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
         )}
+        style={{ paddingLeft: treeIndent(depth) }}
       >
         <button
           type="button"
@@ -828,6 +844,7 @@ function TagNode({
         <TagNode
           key={child.tag.id}
           node={child}
+          depth={depth + 1}
           expanded={expanded}
           onToggle={onToggle}
           activeId={activeId}

@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bot, Download, Menu as MenuIcon, PanelLeft, Upload } from 'lucide-react'
 import { t } from '../../lib/i18n'
 import { navigateToAddress, usePathname } from '../../lib/app-history'
-import { useBreakpoint } from '../../lib/hooks'
+import { useBreakpoint, useMediaQuery } from '../../lib/hooks'
 import { useUi } from '../../store/ui'
 import { Button, IconButton } from '../../components/primitives'
 import { Drawer, Menu, hasOpenLayer, type MenuItem } from '../../components/overlay'
@@ -40,7 +40,9 @@ function downloadText(text: string, fileName: string, type: string): void {
 export function ScriptsHubApp() {
   const pathname = usePathname()
   const breakpoint = useBreakpoint()
-  const mobile = breakpoint === 'mobile'
+  const wideEnoughForDock = useMediaQuery('(min-width: 1600px)')
+  const assistantDockOpen = useUi((state) => state.assistantDockOpen)
+  const compact = breakpoint !== 'desktop' || (assistantDockOpen && !wideEnoughForDock)
   const bootstrap = useScriptsHub((state) => state.bootstrap)
   const overview = useScriptsHub((state) => state.overview)
   const query = useScriptsHub((state) => state.query)
@@ -51,7 +53,6 @@ export function ScriptsHubApp() {
   const detailLoading = useScriptsHub((state) => state.detailLoading)
   const detailError = useScriptsHub((state) => state.detailError)
   const select = useScriptsHub((state) => state.select)
-  const assistantDockOpen = useUi((state) => state.assistantDockOpen)
   const toast = useUi((state) => state.toast)
   const [sidebarOpen, setSidebarOpen] = useState(() => {
     try {
@@ -87,13 +88,22 @@ export function ScriptsHubApp() {
     if (!await discardCurrentDraft()) return
     await select(id)
     navigateToAddress(id ? `/scripts/${encodeURIComponent(id)}` : '/scripts')
-  }, [discardCurrentDraft, select, selectedId])
+  }, [discardCurrentDraft, navigateToAddress, select, selectedId])
+  const guardSelectRef = useRef(guardSelect)
+  guardSelectRef.current = guardSelect
 
   const guardCreate = useCallback(async (input: ScriptSnippetInput) => {
     if (!await discardCurrentDraft()) return
     const detail = await useScriptsHub.getState().create(input)
     navigateToAddress(`/scripts/${encodeURIComponent(detail.id)}`)
   }, [discardCurrentDraft])
+
+  const guardDuplicate = useCallback(async (id: string) => {
+    if (!await discardCurrentDraft()) return
+    const detail = await useScriptsHub.getState().duplicate(id)
+    await useScriptsHub.getState().select(detail.id)
+    navigateToAddress(`/scripts/${encodeURIComponent(detail.id)}`)
+  }, [discardCurrentDraft, navigateToAddress])
 
   const openPanel = useCallback(async (id: string, panel: 'history' | 'publish') => {
     await guardSelect(id)
@@ -129,13 +139,18 @@ export function ScriptsHubApp() {
   }, [bootstrap])
 
   useEffect(() => {
-    if (!routeId || routeId === 'stats') return
+    if (isStats) return
+    if (!routeId) {
+      if (useScriptsHub.getState().selectedId) void guardSelectRef.current(null)
+      return
+    }
     try {
-      void select(decodeURIComponent(routeId))
+      const id = decodeURIComponent(routeId)
+      if (id !== 'stats') void guardSelectRef.current(id)
     } catch {
       navigateToAddress('/scripts')
     }
-  }, [navigateToAddress, routeId, select])
+  }, [isStats, navigateToAddress, routeId])
 
   useEffect(() => {
     try {
@@ -210,7 +225,7 @@ export function ScriptsHubApp() {
         detail={detail}
         folders={folders}
         tags={tags}
-        mobile={mobile}
+        mobile={compact}
         openPanel={panelRequest?.id === detail.id ? panelRequest.panel : null}
         onPanelHandled={() => setPanelRequest(null)}
         onBack={() => void guardSelect(null)}
@@ -243,10 +258,10 @@ export function ScriptsHubApp() {
           />
         )
 
-  if (mobile) {
+  if (compact) {
     return (
       <div className="flex h-full min-h-0 flex-col bg-[var(--bg-base)]">
-        <header className="flex items-center gap-1.5 border-b border-[var(--border-subtle)] px-2 py-2">
+        <header className="flex items-center gap-1.5 border-b border-[var(--border-subtle)] px-2 pt-[calc(0.5rem+env(safe-area-inset-top))] pb-2">
           <IconButton label={t('scriptshub.sidebar.title')} onClick={() => setDrawerOpen(true)}>
             <MenuIcon size={17} aria-hidden="true" />
           </IconButton>
@@ -269,15 +284,17 @@ export function ScriptsHubApp() {
           <SnippetList
             searchRef={searchRef}
             onSelectRow={(id) => guardSelect(id)}
+            onCreate={(input) => guardCreate(input)}
+            onDuplicate={guardDuplicate}
             onOpenPanel={(id, panel) => void openPanel(id, panel)}
           />
         </div>
         {selectedId && (
-          <Drawer open side="right" width={window.innerWidth} onClose={() => void guardSelect(null)} ariaLabel={t('scriptshub.sidebar.title')} bodyClassName="overflow-hidden">
+          <Drawer open side="right" width={Math.min(window.innerWidth, 760)} onClose={() => void guardSelect(null)} ariaLabel={t('scriptshub.sidebar.title')} bodyClassName="overflow-hidden">
             {editor}
           </Drawer>
         )}
-        {drawerOpen && <SnippetsSidebar mobile onNavigate={() => setDrawerOpen(false)} onBeforeCreate={() => discardCurrentDraft()} onBeforeStats={() => discardCurrentDraft()} />}
+        {drawerOpen && <SnippetsSidebar mobile onCreate={(input) => guardCreate(input)} onNavigate={() => setDrawerOpen(false)} onBeforeStats={() => discardCurrentDraft()} />}
         <ImportDialog open={importOpen} folders={folders} onClose={() => setImportOpen(false)} onImported={() => void bootstrap()} />
         {assistantDockOpen && <AssistantDock surface="scriptshub" pageContext={pageContext} />}
       </div>
@@ -312,11 +329,13 @@ export function ScriptsHubApp() {
         </IconButton>
       </header>
       <div className="flex min-h-0 flex-1">
-        <SnippetsSidebar open={sidebarOpen} onBeforeCreate={() => discardCurrentDraft()} onBeforeStats={() => discardCurrentDraft()} />
+        <SnippetsSidebar open={sidebarOpen} onCreate={(input) => guardCreate(input)} onBeforeStats={() => discardCurrentDraft()} />
         <SnippetList
           searchRef={searchRef}
           expanded={!sidebarOpen}
           onSelectRow={(id) => guardSelect(id)}
+          onCreate={(input) => guardCreate(input)}
+          onDuplicate={guardDuplicate}
           onOpenPanel={(id, panel) => void openPanel(id, panel)}
         />
         <div className="min-w-0 flex-1">{editor}</div>

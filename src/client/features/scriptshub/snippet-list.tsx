@@ -33,7 +33,7 @@ import { asNotebookFolders, SNIPPET_DRAG } from './sidebar'
 import { scriptshubApi } from './api'
 import { TagPills } from './tag-pill'
 import { exportCodeCard } from './code-image'
-import type { ScriptFolder, ScriptSnippetSummary, ScriptTag } from '@shared/scriptshub/types'
+import type { ScriptFolder, ScriptSnippetInput, ScriptSnippetSummary, ScriptTag } from '@shared/scriptshub/types'
 
 const SEARCH_DELAY_MS = 260
 
@@ -76,10 +76,12 @@ function commandFor(path: string, fileName: string, language: string): string {
   return scriptInstallCommand({ origin: window.location.origin, path, fileName, language })
 }
 
-export function SnippetList({ searchRef, onOpenPanel, onSelectRow, expanded = false }: {
+export function SnippetList({ searchRef, onOpenPanel, onSelectRow, onCreate, onDuplicate, expanded = false }: {
   searchRef: RefObject<HTMLInputElement | null>
   onOpenPanel?: (id: string, panel: PanelKind) => void
   onSelectRow?: (id: string) => Promise<void>
+  onCreate?: (input: ScriptSnippetInput) => Promise<void>
+  onDuplicate?: (id: string) => Promise<void>
   expanded?: boolean
 }) {
   const snippets = useScriptsHub((state) => state.snippets)
@@ -87,6 +89,7 @@ export function SnippetList({ searchRef, onOpenPanel, onSelectRow, expanded = fa
   const loading = useScriptsHub((state) => state.listLoading)
   const error = useScriptsHub((state) => state.listError)
   const query = useScriptsHub((state) => state.query)
+  const selectedId = useScriptsHub((state) => state.selectedId)
   const overview = useScriptsHub((state) => state.overview)
   const select = useScriptsHub((state) => state.select)
   const loadList = useScriptsHub((state) => state.loadList)
@@ -174,11 +177,16 @@ export function SnippetList({ searchRef, onOpenPanel, onSelectRow, expanded = fa
   }
 
   const newSnippet = () => {
-    void useScriptsHub.getState().create({
+    const input = {
       title: t('scriptshub.defaults.new_title'),
       folderId: useScriptsHub.getState().query.folderId,
-      language: 'shell',
-    }).then((detail) => {
+      language: 'shell' as const,
+    }
+    if (onCreate) {
+      void onCreate(input).catch(reportError)
+      return
+    }
+    void useScriptsHub.getState().create(input).then((detail) => {
       void select(detail.id)
     }).catch(reportError)
   }
@@ -333,6 +341,8 @@ export function SnippetList({ searchRef, onOpenPanel, onSelectRow, expanded = fa
               layout={layout}
               density={density}
               chosen={chosen}
+              selectedId={selectedId}
+              onDuplicate={onDuplicate}
               folders={overview?.folders ?? []}
               tags={tags}
               onOpen={open}
@@ -395,11 +405,13 @@ export function SnippetList({ searchRef, onOpenPanel, onSelectRow, expanded = fa
   )
 }
 
-function SnippetRows({ snippets, layout, density, chosen, folders, tags, onOpen, onToggle, onOpenPanel, onListChanged }: {
+function SnippetRows({ snippets, layout, density, chosen, selectedId, onDuplicate, folders, tags, onOpen, onToggle, onOpenPanel, onListChanged }: {
   snippets: ScriptSnippetSummary[]
   layout: Layout
   density: Density
   chosen: Set<string>
+  selectedId: string | null
+  onDuplicate?: (id: string) => Promise<void>
   folders: readonly ScriptFolder[]
   tags: ScriptTag[]
   onOpen: (snippet: ScriptSnippetSummary) => void
@@ -416,6 +428,8 @@ function SnippetRows({ snippets, layout, density, chosen, folders, tags, onOpen,
           layout="grid"
           density="compact"
           on={chosen.has(snippet.id)}
+          active={selectedId === snippet.id}
+          onDuplicate={onDuplicate}
           folders={folders}
           tags={tags}
           onOpen={onOpen}
@@ -434,6 +448,8 @@ function SnippetRows({ snippets, layout, density, chosen, folders, tags, onOpen,
           layout="list"
           density={density}
           on={chosen.has(snippet.id)}
+          active={selectedId === snippet.id}
+          onDuplicate={onDuplicate}
           folders={folders}
           tags={tags}
           onOpen={onOpen}
@@ -446,11 +462,13 @@ function SnippetRows({ snippets, layout, density, chosen, folders, tags, onOpen,
   )
 }
 
-function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onToggle, onOpenPanel, onListChanged }: {
+function SnippetRow({ snippet, layout, density, on, active, onDuplicate, folders, tags, onOpen, onToggle, onOpenPanel, onListChanged }: {
   snippet: ScriptSnippetSummary
   layout: Layout
   density: Density
   on: boolean
+  active: boolean
+  onDuplicate?: (id: string) => Promise<void>
   folders: readonly ScriptFolder[]
   tags: ScriptTag[]
   onOpen: (snippet: ScriptSnippetSummary) => void
@@ -529,9 +547,13 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
   }
 
   const copyCurl = async (publication: ScriptSnippetSummary['publications'][number]) => {
-    const files = (await scriptshubApi.getSnippet(snippet.id)).files
-    const file = files.find((entry) => entry.id === publication.fileId)
-    await copyValue(commandFor(publication.path, file?.name ?? snippet.title, file?.language ?? snippet.language))
+    try {
+      const files = (await scriptshubApi.getSnippet(snippet.id)).files
+      const file = files.find((entry) => entry.id === publication.fileId)
+      await copyValue(commandFor(publication.path, file?.name ?? snippet.title, file?.language ?? snippet.language))
+    } catch (error) {
+      reportError(error)
+    }
   }
 
   const exportOne = async (format: 'generic' | 'masscode' | 'vscode' | 'file') => {
@@ -566,9 +588,13 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
   }
 
   const copyAllFiles = async () => {
-    const detail = await scriptshubApi.getSnippet(snippet.id)
-    const text = detail.files.map((file) => `# ${file.name}\n${file.content}`).join('\n\n')
-    await copyValue(text)
+    try {
+      const detail = await scriptshubApi.getSnippet(snippet.id)
+      const text = detail.files.map((file) => `# ${file.name}\n${file.content}`).join('\n\n')
+      await copyValue(text)
+    } catch (error) {
+      reportError(error)
+    }
   }
 
   const exportImage = async () => {
@@ -584,21 +610,33 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
   }
 
   const openProperties = async () => {
-    const detail = await scriptshubApi.getSnippet(snippet.id)
-    const lines = detail.files.reduce((total, file) => total + (file.content ? file.content.split('\n').length : 1), 0)
-    const chars = detail.files.reduce((total, file) => total + file.content.length, 0)
-    setProperties({ lines, chars, created: detail.createdAt, updated: detail.updatedAt })
-    setPropertiesOpen(true)
+    try {
+      const detail = await scriptshubApi.getSnippet(snippet.id)
+      const lines = detail.files.reduce((total, file) => total + (file.content ? file.content.split('\n').length : 1), 0)
+      const chars = detail.files.reduce((total, file) => total + file.content.length, 0)
+      setProperties({ lines, chars, created: detail.createdAt, updated: detail.updatedAt })
+      setPropertiesOpen(true)
+    } catch (error) {
+      reportError(error)
+    }
   }
 
   const togglePublish = async (publication: ScriptSnippetSummary['publications'][number], enabled: boolean) => {
-    await useScriptsHub.getState().updatePublication(publication.id, { isEnabled: enabled })
+    try {
+      await useScriptsHub.getState().updatePublication(publication.id, { isEnabled: enabled })
+    } catch (error) {
+      reportError(error)
+    }
   }
 
   const allActions: MenuItem[] = [
     { id: 'open', label: t('scriptshub.menu.open'), icon: <FilePlus2 size={13} aria-hidden="true" />, combo: '↵', onSelect: () => onOpen(snippet) },
     { id: 'rename', label: t('scriptshub.menu.rename_snippet'), icon: <Pencil size={13} aria-hidden="true" />, combo: 'F2', onSelect: startRename },
     { id: 'duplicate', label: t('scriptshub.menu.duplicate'), icon: <CopyPlus size={13} aria-hidden="true" />, onSelect: () => {
+      if (onDuplicate) {
+        void onDuplicate(snippet.id).catch((error: unknown) => toast({ title: t('scriptshub.toast.duplicate_failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' }))
+        return
+      }
       void duplicate(snippet.id).then(() => toast({ title: t('scriptshub.toast.duplicated'), tone: 'success' })).catch((error: unknown) => {
         toast({ title: t('scriptshub.toast.duplicate_failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' })
       })
@@ -849,7 +887,8 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
         <div
           role="listitem"
           tabIndex={0}
-          aria-current={on ? 'true' : undefined}
+          aria-current={active ? 'true' : undefined}
+          data-active={active ? 'true' : undefined}
           data-scriptshub-snippet-drag
           draggable
           onDragStart={(event) => {
@@ -875,7 +914,7 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
           className={cn(
             'group flex min-h-[104px] cursor-default flex-col gap-1.5 rounded-[var(--r-lg)] border p-2.5 transition-colors duration-[var(--dur-fast)]',
             'focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]',
-            on ? 'border-[var(--accent)]/40 bg-[var(--accent-soft)]/45' : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)]',
+            on ? 'border-[var(--accent)]/40 bg-[var(--accent-soft)]/45' : active ? 'border-[var(--accent)]/30 bg-[var(--accent-soft)]/25' : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)]',
           )}
         >
           <div className="flex min-w-0 items-center gap-1.5">
@@ -907,7 +946,8 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
       <div
         role="listitem"
         tabIndex={0}
-        aria-current={on ? 'true' : undefined}
+        aria-current={active ? 'true' : undefined}
+        data-active={active ? 'true' : undefined}
         data-scriptshub-row
         data-scriptshub-snippet-drag
         draggable
@@ -935,7 +975,7 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
           'group relative flex cursor-default items-start gap-2 border-b border-[var(--border-subtle)] px-3 transition-colors duration-[var(--dur-fast)]',
           density === 'compact' ? 'py-1.5' : 'py-2.5',
           'focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]',
-          on ? 'bg-[var(--accent-soft)]/35' : 'hover:bg-[var(--bg-hover)]',
+          on ? 'bg-[var(--accent-soft)]/35' : active ? 'bg-[var(--accent-soft)]/20' : 'hover:bg-[var(--bg-hover)]',
         )}
       >
         <span onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
