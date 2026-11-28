@@ -1383,6 +1383,18 @@ describe('bookmark import', () => {
     expect(count('nav_links')).toBe(1)
   })
 
+  it('deduplicates semantic URL variants during import when requested', async () => {
+    const categoryId = newNavId()
+    const categories = [importCategory(categoryId, 'Semantic')]
+    const firstLink = importLink(newNavId(), 'https://example.com/path?b=2&utm_source=x&a=1#section', categoryId)
+    const first = await call('POST', '/api/nav/import', { body: { categories, links: [firstLink], skipExisting: true, semanticDedup: true } })
+    expect(await json(first)).toMatchObject({ imported: 1, skipped: 0 })
+    const duplicate = importLink(newNavId(), 'http://example.com/path?a=1&b=2', categoryId)
+    const second = await call('POST', '/api/nav/import', { body: { categories, links: [duplicate], skipExisting: true, semanticDedup: true } })
+    expect(await json(second)).toMatchObject({ imported: 0, skipped: 1 })
+    expect(count('nav_links')).toBe(1)
+  })
+
   it('deduplicates repeated URLs inside one request', async () => {
     const categoryId = newNavId()
     const response = await call('POST', '/api/nav/import', {

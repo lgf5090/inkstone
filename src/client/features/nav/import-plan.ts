@@ -13,6 +13,7 @@ export interface ChunkedImportPlan {
   links: Parameters<typeof navApi.importBookmarks>[0]['links']
   categories: Parameters<typeof navApi.importBookmarks>[0]['categories']
   skipExisting: boolean
+  semanticDedup: boolean
 }
 
 export async function runChunkedImport(
@@ -24,7 +25,7 @@ export async function runChunkedImport(
   const counts = { ...initialCounts }
   onProgress(counts, plan.links.length ? startOffset : null)
   if (!plan.links.length) {
-    if (plan.categories.length && startOffset === 0) await navApi.importBookmarks({ categories: plan.categories, links: [], skipExisting: plan.skipExisting })
+    if (plan.categories.length && startOffset === 0) await navApi.importBookmarks({ categories: plan.categories, links: [], skipExisting: plan.skipExisting, semanticDedup: plan.semanticDedup })
     return counts
   }
   for (let index = startOffset; index < plan.links.length; index += IMPORT_CHUNK) {
@@ -32,6 +33,7 @@ export async function runChunkedImport(
       categories: index === 0 ? plan.categories : [],
       links: plan.links.slice(index, index + IMPORT_CHUNK),
       skipExisting: plan.skipExisting,
+      semanticDedup: plan.semanticDedup,
     })
     counts.imported += result.imported
     counts.skipped += result.skipped

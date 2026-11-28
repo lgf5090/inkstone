@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Globe2, ImagePlus, Loader2, Pin, Sparkles, Trash2, Wand2, X } from 'lucide-react'
 import type { NavLink } from '@shared/nav/model'
-import { extractDomain, initialFor, NAV_LIMITS, NAV_UNCATEGORIZED, normalizeLinkUrl } from '@shared/nav/model'
+import { extractDomain, initialFor, NAV_LIMITS, NAV_UNCATEGORIZED, normalizeLinkUrl, semanticUrlKey } from '@shared/nav/model'
 import { faviconUrl } from '@shared/nav/favicon-paths'
 import { Modal, confirm } from '../../components/overlay'
 import { Button, IconButton } from '../../components/primitives'
@@ -177,7 +177,7 @@ export function NavLinkEditor({ open, link, initial, defaultCategoryId, onClose 
     try {
       const normalized = normalizeLinkUrl(url)!
       if (!link) {
-        const duplicate = links.find((item) => item.url === normalized)
+        const duplicate = links.find((item) => semanticUrlKey(item.url) === semanticUrlKey(normalized))
         if (duplicate) {
           const keep = await confirm({
             title: t('nav.link.duplicate'),

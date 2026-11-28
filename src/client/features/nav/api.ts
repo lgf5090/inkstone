@@ -115,7 +115,7 @@ export const navApi = {
   deleteLink: (id: string, unlocks?: readonly string[]) => navFetch<{ ok: true }>(`/api/nav/links/${id}`, { method: 'DELETE', unlocks }),
   orderLinks: (body: { scope: 'pinned' | 'category'; categoryId?: string; orderedIds: string[] }, unlocks?: readonly string[]) => navFetch<{ ok: true }>('/api/nav/links/order', { method: 'POST', body, unlocks }),
   visits: (batchId: string, visits: { linkId: string; count: number }[], keepalive = false) => navFetch<{ ok: true }>('/api/nav/visits', { method: 'POST', body: { batchId, visits }, keepalive }),
-  importBookmarks: (body: { categories: NavImportCategory[]; links: NavImportLink[]; skipExisting?: boolean }) => navFetch<NavImportResponse>('/api/nav/import', { method: 'POST', body: { ...body, fallbackCategoryName: NAV_UNCATEGORIZED } }),
+  importBookmarks: (body: { categories: NavImportCategory[]; links: NavImportLink[]; skipExisting?: boolean; semanticDedup?: boolean }) => navFetch<NavImportResponse>('/api/nav/import', { method: 'POST', body: { ...body, fallbackCategoryName: NAV_UNCATEGORIZED } }),
   batch: (body: { action: 'delete' | 'move' | 'rewrite'; ids: string[]; fallbackCategoryId?: string; template?: string }, unlocks?: readonly string[]) => navFetch<NavBatchResult>('/api/nav/links/batch', { method: 'POST', body, unlocks }),
   saveSettings: <K extends keyof NavSettings>(group: K, value: NavSettings[K]) => navFetch<{ value: NavSettings[K] }>(`/api/nav/settings/${group}`, { method: 'PUT', body: value }),
   backupConfig: () => navFetch<NavBackupConfigResponse>('/api/nav/webdav/config'),

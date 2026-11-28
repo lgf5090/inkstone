@@ -7,7 +7,7 @@ import { NavBackupSchema } from '@shared/nav/validation'
 import { NAV_LIMITS, NAV_UNCATEGORIZED, type NavBackup } from '@shared/nav/model'
 import { Modal, confirm } from '../../components/overlay'
 import { Button } from '../../components/primitives'
-import { Checkbox } from '../../components/form'
+import { Checkbox, Field, Select } from '../../components/form'
 import { t, tCount } from '../../lib/i18n'
 import { downloadTextFile } from '../../lib/export-note'
 import { cn } from '../../lib/cn'
@@ -57,6 +57,8 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
   const jsonRef = useRef<HTMLInputElement>(null)
   const [skipExisting, setSkipExisting] = useState(true)
   const [skipExistingJson, setSkipExistingJson] = useState(false)
+  const [semanticDedup, setSemanticDedup] = useState(true)
+  const [importPreset, setImportPreset] = useState<'browser' | 'cloudnav' | 'custom'>('browser')
   const [status, setStatus] = useState<ImportStatus>('idle')
   const [htmlError, setHtmlError] = useState<string | null>(null)
   const [fileName, setFileName] = useState('')
@@ -182,6 +184,7 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
       links: parsed.links,
       categories: parsed.categories,
       skipExisting,
+      semanticDedup,
     }
     const initialCounts = { imported: 0, skipped: parsed.skipped, remapped: 0 }
     setHtmlPlan(plan)
@@ -343,6 +346,7 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
       links: parsed.links,
       categories: parsed.categories,
       skipExisting: skipExistingJson,
+      semanticDedup,
     }
     const initialCounts = { imported: 0, skipped: parsed.stats.skippedLinks, remapped: 0 }
     setJsonPlan(plan)
@@ -482,12 +486,20 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
                 )}
               </ul>
               {jsonPreview.kind === 'cloudnav' && (
-                <Checkbox
-                  checked={skipExistingJson}
-                  onChange={setSkipExistingJson}
-                  label={t('nav.json.skip_existing')}
-                  disabled={busy}
-                />
+                <>
+                  <Checkbox
+                    checked={skipExistingJson}
+                    onChange={setSkipExistingJson}
+                    label={t('nav.json.skip_existing')}
+                    disabled={busy}
+                  />
+                  <Checkbox
+                    checked={semanticDedup}
+                    onChange={setSemanticDedup}
+                    label={t('nav.import.semantic_dedupe')}
+                    disabled={busy}
+                  />
+                </>
               )}
               <div className="flex flex-wrap justify-end gap-2">
                 <Button variant="ghost" onClick={resetJson} disabled={busy}>
@@ -527,10 +539,36 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
           <p className="text-[length:var(--text-12)] leading-relaxed text-[var(--text-tertiary)]">
             {t('nav.import.hint')}
           </p>
+          <Field label={t('nav.import.preset')}>
+            <Select
+              value={importPreset}
+              onChange={(event) => {
+                const preset = event.target.value as typeof importPreset
+                setImportPreset(preset)
+                if (preset === 'browser') {
+                  setSkipExisting(true)
+                  setSemanticDedup(true)
+                } else if (preset === 'cloudnav') {
+                  setSkipExistingJson(false)
+                  setSemanticDedup(false)
+                }
+              }}
+            >
+              <option value="browser">{t('nav.import.preset_browser')}</option>
+              <option value="cloudnav">{t('nav.import.preset_cloudnav')}</option>
+              <option value="custom">{t('nav.import.preset_custom')}</option>
+            </Select>
+          </Field>
           <Checkbox
             checked={skipExisting}
             onChange={setSkipExisting}
             label={t('nav.import.skip_existing')}
+            disabled={busy}
+          />
+          <Checkbox
+            checked={semanticDedup}
+            onChange={setSemanticDedup}
+            label={t('nav.import.semantic_dedupe')}
             disabled={busy}
           />
           <input

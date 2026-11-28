@@ -6,6 +6,7 @@ import {
   normalizeCategoryName,
   normalizeIconName,
   normalizeLinkUrl,
+  semanticUrlKey,
   type NavCategory,
   type NavLink,
   type NavVisit,
@@ -181,9 +182,9 @@ export async function navGetLink(args: Record<string, unknown>, scope: NavToolSc
 export async function navFindDuplicates(scope: NavToolScope): Promise<Record<string, unknown>> {
   const groups = new Map<string, NavLink[]>()
   for (const link of scope.visible) {
-    const group = groups.get(link.url) ?? []
+    const group = groups.get(semanticUrlKey(link.url) ?? link.url) ?? []
     group.push(link)
-    groups.set(link.url, group)
+    groups.set(semanticUrlKey(link.url) ?? link.url, group)
   }
   const duplicates = [...groups.entries()]
     .filter(([, group]) => group.length > 1)

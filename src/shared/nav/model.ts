@@ -320,6 +320,23 @@ export function normalizeLinkUrl(raw: string): string | null {
   return null
 }
 
+export function semanticUrlKey(raw: string): string | null {
+  const normalized = normalizeLinkUrl(raw)
+  if (!normalized) return null
+  try {
+    const url = new URL(normalized)
+    url.hash = ''
+    if (url.protocol === 'https:') url.protocol = 'http:'
+    for (const key of [...url.searchParams.keys()]) {
+      if (/^utm_[a-z0-9_-]+$/i.test(key) || /^(fbclid|gclid|dclid|msclkid|mc_cid|mc_eid|igshid)$/i.test(key)) url.searchParams.delete(key)
+    }
+    url.searchParams.sort()
+    return url.toString()
+  } catch {
+    return null
+  }
+}
+
 export function isHttpUrl(raw: string): boolean {
   try {
     const url = new URL(raw)

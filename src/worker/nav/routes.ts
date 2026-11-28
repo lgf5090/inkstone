@@ -349,7 +349,7 @@ navDataRoutes.post('/import', async (c) => {
   if (input.categories.some((category) => hidden.has(category.id)) || links.some((link) => hidden.has(link.categoryId))) {
     throw ApiError.notFound('Category not found')
   }
-  const result = await nav.importData(input.categories, links, input.skipExisting !== false, true, true, false, hidden)
+  const result = await nav.importData(input.categories, links, input.skipExisting !== false, true, true, false, hidden, input.semanticDedup === true)
   // The store also reports how many categories landed, which the restore path needs; the import answer
   // carries the three counts its readers act on.
   return c.json({ imported: result.imported, skipped: result.skipped, remapped })

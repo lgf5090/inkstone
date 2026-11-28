@@ -3,6 +3,7 @@ import { acquireLease } from '../lib/lease'
 import { newId } from '../lib/id'
 import {
   normalizeLinkUrl,
+  semanticUrlKey,
   NAV_LIMITS,
   type NavAiSettings,
   type NavBackup,
@@ -695,6 +696,7 @@ export class NavStore {
     reuseCategories = true,
     updateKind = false,
     excludedCategoryIds: ReadonlySet<string> = new Set(),
+    semanticDedup = false,
   ): Promise<{
     imported: number
     importedCategories: number
@@ -705,7 +707,9 @@ export class NavStore {
     linkIdMap: Record<string, string>
   }> {
     if (checkMergedNesting) await this.assertTwoLevelTree(categories)
-    const existingUrls = skipExisting ? await this.existingLinkUrls() : new Set<string>()
+    const existingUrls = skipExisting
+      ? new Set([...await this.existingLinkUrls()].map((url) => semanticDedup ? semanticUrlKey(url) ?? url : url))
+      : new Set<string>()
     const foreignCategories = await this.idsOwnedByAnotherUser('nav_categories', categories.map((category) => category.id))
     const foreignLinks = await this.idsOwnedByAnotherUser('nav_links', links.map((link) => link.id))
     const categoryIdMap: Record<string, string> = Object.fromEntries([...foreignCategories].map((id) => [id, newId()]))
@@ -753,12 +757,13 @@ export class NavStore {
         && Boolean(row.pinned) === link.pinned && row.pinned_order === link.pinnedOrder && row.sort_order === link.sortOrder
     }).map((link) => link.id))
     const keep = remappedLinks.filter((link) => {
+      const urlKey = semanticDedup ? semanticUrlKey(link.url) ?? link.url : link.url
       if (skipExisting) {
-        if (existingUrls.has(link.url) && !retryIds.has(link.id)) {
+        if (existingUrls.has(urlKey) && !retryIds.has(link.id)) {
           skipped += 1
           return false
         }
-        existingUrls.add(link.url)
+        existingUrls.add(urlKey)
       }
       return true
     })

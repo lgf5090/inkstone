@@ -240,6 +240,7 @@ export const NavImportSchema = z.object({
     createdAt: z.number().int().nonnegative(),
   })).max(NAV_LIMITS.importLinksPerRequest),
   skipExisting: z.boolean().optional(),
+  semanticDedup: z.boolean().optional(),
   fallbackCategoryName: categoryName.optional(),
 }).superRefine(refineUniqueBulkIds)
 
