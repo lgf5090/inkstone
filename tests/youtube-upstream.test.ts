@@ -9,12 +9,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   rangeCutoff,
   startOfLocalDay,
-  type YouTubeCommentList,
   type YouTubeDiscoverResult,
   type YouTubeListResult,
   type YouTubeVideo,
 } from '../src/shared/youtube/model'
 import type { AppBindings, Env } from '../src/worker/env'
+import type { YouTubeCommentPage } from '../src/shared/youtube/comments'
 import { errorResponse } from '../src/worker/lib/errors'
 import { youtubeUpstreamRoutes } from '../src/worker/youtube/routes-upstream'
 import { YOUTUBE_SCHEMA_STATEMENTS } from '../src/worker/youtube/schema'
@@ -234,7 +234,7 @@ function playlistItemEntry(videoId: string): Record<string, unknown> {
 
 function commentThread(id: string, videoId: string): Record<string, unknown> {
   return {
-    id,
+    id: `thread-${id}`,
     snippet: {
       totalReplyCount: 2,
       topLevelComment: {
@@ -250,6 +250,22 @@ function commentThread(id: string, videoId: string): Record<string, unknown> {
           updatedAt: '2026-10-02T00:00:00Z',
         },
       },
+    },
+  }
+}
+
+function commentReply(id: string, videoId: string): Record<string, unknown> {
+  return {
+    id,
+    snippet: {
+      videoId,
+      authorDisplayName: 'Grace',
+      authorProfileImageUrl: '',
+      textDisplay: '<i>reply</i>',
+      textOriginal: 'reply',
+      likeCount: '1',
+      publishedAt: '2026-10-03T00:00:00Z',
+      updatedAt: '2026-10-03T00:00:00Z',
     },
   }
 }
@@ -868,13 +884,65 @@ describe('youtube list routes', () => {
 
     const response = await get('/videos/vid00000001/comments?order=time&pageToken=TOKEN')
     expect(response.status).toBe(200)
-    const body = await read<YouTubeCommentList>(response)
+    const body = await read<YouTubeCommentPage>(response)
     expect(body.items).toHaveLength(1)
+    expect(body.items[0]!.id).toBe('comment-1')
     expect(body.items[0]!.authorDisplayName).toBe('Ada')
     expect(body.items[0]!.textDisplay).toBe('<b>hello</b>')
     expect(body.items[0]!.replyCount).toBe(2)
     expect(body.total).toBe(1)
     expect(body.nextPageToken).toBe('NEXT')
+    expect(body.commentsDisabled).toBe(false)
+  })
+
+  it('loads a reply page through comments.list with its parent id and token', async () => {
+    stubFetch((url) => {
+      expect(url.pathname).toBe('/youtube/v3/comments')
+      expect(url.searchParams.get('part')).toBe('snippet')
+      expect(url.searchParams.get('parentId')).toBe('comment-1')
+      expect(url.searchParams.get('pageToken')).toBe('REPLY_TOKEN')
+      expect(url.searchParams.get('videoId')).toBeNull()
+      expect(url.searchParams.get('order')).toBeNull()
+      return json({
+        items: [commentReply('reply-1', 'vid00000001')],
+        pageInfo: { totalResults: 2 },
+        nextPageToken: 'NEXT_REPLY',
+      })
+    })
+
+    const response = await get('/videos/vid00000001/comments?parentId=comment-1&pageToken=REPLY_TOKEN')
+    expect(response.status).toBe(200)
+    const body = await read<YouTubeCommentPage>(response)
+    expect(body.items[0]).toMatchObject({ id: 'reply-1', authorDisplayName: 'Grace', textDisplay: '<i>reply</i>' })
+    expect(body.total).toBe(2)
+    expect(body.nextPageToken).toBe('NEXT_REPLY')
+    expect(body.commentsDisabled).toBe(false)
+    expect(await usageRow('comments')).toEqual({ units: 1, count: 1 })
+  })
+
+  it('rejects an invalid reply parent before spending a request', async () => {
+    stubFetch(() => json({ items: [] }))
+    const response = await get('/videos/vid00000001/comments?parentId=%3Cscript%3E')
+    expect(response.status).toBe(400)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('maps the commentsDisabled refusal to a dedicated successful state', async () => {
+    stubFetch(() => json({
+      error: {
+        message: 'The video has disabled comments',
+        errors: [{ reason: 'commentsDisabled' }],
+      },
+    }, 403))
+
+    const response = await get('/videos/vid00000001/comments')
+    expect(response.status).toBe(200)
+    expect(await read(response)).toEqual({
+      items: [],
+      total: 0,
+      nextPageToken: null,
+      commentsDisabled: true,
+    })
   })
 })
 

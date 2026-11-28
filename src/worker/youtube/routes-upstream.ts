@@ -37,6 +37,7 @@ import {
   videoFromItem,
   videoFromSearchItem,
   ytFetch,
+  YouTubeCommentsDisabledError,
   type YouTubeQuotaCost,
   type YouTubeQuotaReservation,
 } from './upstream'
@@ -76,7 +77,6 @@ const PLAYLIST_VIDEOS_COST: YouTubeQuotaCost = {
   units: (YOUTUBE_QUOTA_COSTS.playlistItems ?? 1) + (YOUTUBE_QUOTA_COSTS.videos ?? 1),
 }
 const VIDEO_COST = SHARED_COST('videos')
-const COMMENTS_COST = SHARED_COST('commentThreads')
 
 const VIDEO_PART = 'snippet,statistics,contentDetails'
 const CHANNEL_PART = 'snippet,statistics,contentDetails'
@@ -130,6 +130,13 @@ function commentOrder(c: Ctx): 'relevance' | 'time' {
   const raw = c.req.query('order') ?? ''
   if (!raw) return 'relevance'
   if (raw !== 'relevance' && raw !== 'time') throw ApiError.badRequest('The comment order is not supported')
+  return raw
+}
+
+function commentParentId(c: Ctx): string | null {
+  const raw = c.req.query('parentId') ?? ''
+  if (!raw) return null
+  if (!isSafePageToken(raw)) throw ApiError.badRequest('The parent comment id is not valid')
   return raw
 }
 
@@ -516,21 +523,41 @@ youtubeUpstreamRoutes.get('/videos/:id', async (c) => {
 
 youtubeUpstreamRoutes.get('/videos/:id/comments', async (c) => {
   const videoId = videoIdParam(c)
-  return withQuota(c, COMMENTS_COST, async (reservation) => {
-    const params: Record<string, string> = {
-      part: 'snippet',
-      videoId,
-      maxResults: String(SEARCH_PAGE_SIZE),
-      order: commentOrder(c),
-    }
-    const token = pageToken(c)
+  const parentId = commentParentId(c)
+  const token = pageToken(c)
+  const cost = SHARED_COST(parentId ? 'comments' : 'commentThreads')
+  return withQuota(c, cost, async (reservation) => {
+    const params: Record<string, string> = parentId
+      ? {
+          part: 'snippet',
+          parentId,
+          maxResults: String(SEARCH_PAGE_SIZE),
+        }
+      : {
+          part: 'snippet',
+          videoId,
+          maxResults: String(SEARCH_PAGE_SIZE),
+          order: commentOrder(c),
+        }
     if (token) params.pageToken = token
-    const data = await ytFetch(c.env, c.env.DB, 'commentThreads', params, reservation)
+
+    let data: Record<string, unknown>
+    try {
+      data = await ytFetch(c.env, c.env.DB, parentId ? 'comments' : 'commentThreads', params, reservation)
+    }
+    catch (error) {
+      if (error instanceof YouTubeCommentsDisabledError) {
+        return c.json({ items: [], total: 0, nextPageToken: null, commentsDisabled: true })
+      }
+      throw error
+    }
+
     const items = itemsOf(data).map(commentFromItem)
     return c.json({
       items,
       total: pageTotal(data, items.length),
       nextPageToken: textToken(data.nextPageToken),
+      commentsDisabled: false,
     })
   })
 })

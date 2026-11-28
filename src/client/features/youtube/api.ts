@@ -17,8 +17,15 @@ import type {
   YouTubeVideo,
 } from '@shared/youtube/model'
 import type { YouTubeSettingsPatch, YouTubeSettingsView } from '@shared/youtube/settings'
+import type {
+  FetchYouTubeCommentsOptions,
+  YouTubeCommentPage,
+  YouTubeCommentSort,
+} from '@shared/youtube/comments'
 
 export type {
+  YouTubeCommentPage,
+  YouTubeCommentSort,
   YouTubeCommentList,
   YouTubeDiscoverResult,
   YouTubeLibrary,
@@ -64,8 +71,18 @@ export function fetchVideo(id: string, signal?: AbortSignal): Promise<{ video: Y
   return request(`/api/youtube/videos/${encodeURIComponent(id)}`, { signal })
 }
 
-export function fetchComments(id: string, pageToken?: string, signal?: AbortSignal): Promise<YouTubeCommentList> {
-  return request(`/api/youtube/videos/${encodeURIComponent(id)}/comments${page(pageToken)}`, { signal })
+export function fetchComments(
+  id: string,
+  options: FetchYouTubeCommentsOptions = {},
+): Promise<YouTubeCommentPage> {
+  const params = new URLSearchParams()
+  if (options.parentId) params.set('parentId', options.parentId)
+  if (options.order) params.set('order', options.order === 'date' ? 'time' : options.order)
+  if (options.pageToken) params.set('pageToken', options.pageToken)
+  const query = params.toString()
+  return request(`/api/youtube/videos/${encodeURIComponent(id)}/comments${query ? `?${query}` : ''}`, {
+    signal: options.signal,
+  })
 }
 
 export function fetchYouTubeSettings(signal?: AbortSignal): Promise<YouTubeSettingsView> {

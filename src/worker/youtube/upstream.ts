@@ -41,6 +41,7 @@ export type YouTubeEndpoint =
   | 'playlists'
   | 'playlistItems'
   | 'commentThreads'
+  | 'comments'
 
 export interface YouTubeQuotaCost {
   search: number
@@ -228,7 +229,7 @@ export function commentFromItem(item: unknown): YouTubeComment {
   const snippet = Object.keys(top).length ? asObject(top.snippet) : thread
 
   return {
-    id: asString(row.id),
+    id: asString(top.id) || asString(row.id),
     videoId: asString(snippet.videoId),
     authorDisplayName: asString(snippet.authorDisplayName),
     authorProfileImageUrl: asString(snippet.authorProfileImageUrl),
@@ -443,12 +444,22 @@ function redact(message: string, key: string): string {
   return message.replaceAll(key, '[redacted]')
 }
 
-function upstreamRefusal(status: number, body: JsonObject | null, key: string): ApiError {
+export class YouTubeCommentsDisabledError extends Error {
+  constructor(message = 'Comments are disabled for this video') {
+    super(message)
+    this.name = 'YouTubeCommentsDisabledError'
+  }
+}
+
+function upstreamRefusal(status: number, body: JsonObject | null, key: string): ApiError | YouTubeCommentsDisabledError {
   const error = asObject(body?.error)
   const first = asObject(asArray(error.errors)[0])
   const message = redact(asString(error.message), key)
   const reason = asString(first.reason)
 
+  if (status === 403 && reason === 'commentsDisabled') {
+    return new YouTubeCommentsDisabledError(message || undefined)
+  }
   if (status === 403 || status === 429) {
     const effective = reason || (status === 429 ? 'rateLimitExceeded' : '')
     if (effective === 'quotaExceeded' || effective === 'rateLimitExceeded' || status === 429) {
