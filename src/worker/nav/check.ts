@@ -53,7 +53,7 @@ function failure(url: string, started: number, errorCode: NavCheckError, finalUr
   return { url, status: null, ok: false, level, durationMs: Date.now() - started, errorCode, finalUrl }
 }
 
-async function checkOne(url: string): Promise<NavCheckResult> {
+export async function checkOne(url: string): Promise<NavCheckResult> {
   const started = Date.now()
   if (!isHttpUrl(url)) return { url, status: null, ok: false, level: 'skipped', durationMs: 0, errorCode: 'invalid_url' }
   let result = await guardedFetch(url, { method: 'HEAD', timeoutMs: 8000, maxRedirects: 5 })

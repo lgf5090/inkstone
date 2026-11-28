@@ -216,12 +216,13 @@ describe('navigation focus and accessible names', () => {
   })
 
   it('shows link tags and filters the grid by the selected tag', async () => {
-    const tagged = { ...LINK, tags: ['work'] }
+    const tagged = { ...LINK, tags: ['work'], health: { level: 'broken' as const, status: 404, checkedAt: Date.now() } }
     const other = { ...LINK, id: 'link-other-tag', title: 'Other tag', tags: ['personal'] }
     useNavStore.setState({ tags: ['personal', 'work'] })
     mountNavApp([tagged, other])
     await flush()
     expect(document.body.textContent).toContain('work')
+    expect(document.body.textContent).toContain(t('nav.health.broken'))
     const filter = document.querySelector(`select[aria-label="${t('nav.tags.filter')}"]`) as HTMLSelectElement | null
     if (!filter) throw new Error('No tag filter')
     act(() => {

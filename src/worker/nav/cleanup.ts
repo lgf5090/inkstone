@@ -1,6 +1,7 @@
 import type { Env } from '../env'
 import { pruneOrphanIcons, retryNavIconDeletions } from './icon-store'
 import { runScheduledNavBackups } from './backup-scheduler'
+import { runScheduledNavHealthChecks } from './health'
 
 async function runStep(name: string, task: () => Promise<unknown>): Promise<void> {
   try {
@@ -15,4 +16,5 @@ export async function runNavMaintenance(env: Env): Promise<void> {
   await runStep('orphan icon cleanup', () => pruneOrphanIcons(env))
   await runStep('icon deletion retry', () => retryNavIconDeletions(env))
   await runStep('scheduled backup', () => runScheduledNavBackups(env))
+  await runStep('scheduled health checks', () => runScheduledNavHealthChecks(env))
 }

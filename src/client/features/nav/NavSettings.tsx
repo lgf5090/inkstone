@@ -163,6 +163,13 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
             <Field label={t('nav.settings.density')}>
               <Segmented value={display.density} onChange={(value) => setDisplay({ ...display, density: value as NavDisplaySettings['density'] })} options={[{ value: 'comfortable', label: t('nav.settings.density_comfortable') }, { value: 'compact', label: t('nav.settings.density_compact') }]} />
             </Field>
+            <Field label={t('nav.settings.health_schedule')}>
+              <Select value={display.healthSchedule} onChange={(event) => setDisplay({ ...display, healthSchedule: event.target.value as NavDisplaySettings['healthSchedule'] })}>
+                <option value="off">{t('nav.settings.health_off')}</option>
+                <option value="daily">{t('nav.settings.health_daily')}</option>
+                <option value="weekly">{t('nav.settings.health_weekly')}</option>
+              </Select>
+            </Field>
             {display.layout === 'grid' && (
               <Field label={t('nav.settings.columns')}>
                 <Segmented value={String(display.columns)} onChange={(value) => setDisplay({ ...display, columns: value === 'auto' ? 'auto' : Number(value) as 2 | 3 | 4 })} options={[{ value: 'auto', label: t('nav.settings.columns_auto') }, { value: '2', label: '2' }, { value: '3', label: '3' }, { value: '4', label: '4' }]} />

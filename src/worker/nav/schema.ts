@@ -135,6 +135,21 @@ export const NAV_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_nav_link_tags_user_tag
      ON nav_link_tags(user_id, tag, link_id)`,
 
+  `CREATE TABLE IF NOT EXISTS nav_link_health (
+    user_id TEXT NOT NULL,
+    link_id TEXT NOT NULL,
+    level TEXT NOT NULL,
+    status INTEGER,
+    error_code TEXT,
+    checked_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, link_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS nav_health_runs (
+    user_id TEXT PRIMARY KEY,
+    last_run_at INTEGER NOT NULL,
+    cursor TEXT NOT NULL DEFAULT ''
+  )`,
+
   `CREATE TABLE IF NOT EXISTS nav_secrets (
     user_id TEXT NOT NULL,
     key TEXT NOT NULL,
@@ -156,6 +171,8 @@ export const NAV_REQUIRED_TABLES = [
   'nav_favicons',
   'nav_trash',
   'nav_link_tags',
+  'nav_link_health',
+  'nav_health_runs',
   'nav_category_unlocks',
   'nav_secrets',
 ] as const
@@ -171,6 +188,8 @@ export const NAV_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> =
   nav_favicons: ['user_id', 'domain', 'icon', 'updated_at'],
   nav_trash: ['user_id', 'link_id', 'payload', 'deleted_at'],
   nav_link_tags: ['user_id', 'link_id', 'tag'],
+  nav_link_health: ['user_id', 'link_id', 'level', 'status', 'error_code', 'checked_at'],
+  nav_health_runs: ['user_id', 'last_run_at', 'cursor'],
   nav_category_unlocks: ['user_id', 'category_id', 'token_hash', 'expires_at', 'created_at'],
   nav_secrets: ['user_id', 'key', 'ciphertext', 'hint', 'updated_at'],
 }

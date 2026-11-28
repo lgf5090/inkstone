@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowDown, ArrowUp, GripVertical, MoreHorizontal, Pencil, Pin, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, GripVertical, MoreHorizontal, Pencil, Pin, Trash2 } from 'lucide-react'
 import { avatarTint, initialFor, isHttpUrl, type NavLink } from '@shared/nav/model'
 import { t, tCount } from '../../lib/i18n'
 import { cn } from '../../lib/cn'
@@ -86,6 +86,11 @@ export function LinkCard({ link, detailed, visitCount, sorting, selected, onSele
       )}
       {detailed && (
         <p className="pointer-events-none relative z-10 truncate text-[length:var(--text-10.5)] text-[var(--text-quaternary)]">{link.url}</p>
+      )}
+      {link.health && link.health.level !== 'ok' && (
+        <Badge tone={link.health.level === 'broken' ? 'danger' : link.health.level === 'warning' ? 'warning' : 'neutral'} className="relative z-10 mt-1 w-fit">
+          <AlertTriangle size={11} aria-hidden="true" /> {t(`nav.health.${link.health.level}`)}
+        </Badge>
       )}
       {link.tags?.length ? (
         <div className="pointer-events-none relative z-10 mt-1 flex flex-wrap gap-1">

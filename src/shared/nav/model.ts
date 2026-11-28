@@ -35,6 +35,7 @@ export type NavCardStyle = 'detailed' | 'simple'
 export type NavLayout = 'grid' | 'list'
 export type NavDensity = 'comfortable' | 'compact'
 export type NavColumns = 'auto' | 2 | 3 | 4
+export type NavHealthSchedule = 'off' | 'daily' | 'weekly'
 export type NavSearchMode = 'internal' | 'external'
 export type NavPasswordMode = 'none' | 'custom' | 'default'
 /** Reserved categories the blog projects; every other category stays private to the nav app. */
@@ -60,11 +61,19 @@ export interface NavLink {
   description: string | null
   categoryId: string
   tags: string[]
+  health?: NavLinkHealth
   pinned: boolean
   pinnedOrder: number
   sortOrder: number
   createdAt: number
   updatedAt: number
+}
+
+export interface NavLinkHealth {
+  level: NavCheckLevel
+  status: number | null
+  errorCode?: NavCheckError
+  checkedAt: number
 }
 
 export interface NavVisit {
@@ -78,6 +87,7 @@ export interface NavDisplaySettings {
   layout: NavLayout
   density: NavDensity
   columns: NavColumns
+  healthSchedule: NavHealthSchedule
   recentLinksCount: number
   frequentLinksCount: number
   autoFetchIcon: boolean
@@ -252,6 +262,7 @@ export const DEFAULT_NAV_DISPLAY: NavDisplaySettings = {
   layout: 'grid',
   density: 'comfortable',
   columns: 'auto',
+  healthSchedule: 'off',
   recentLinksCount: 10,
   frequentLinksCount: 10,
   autoFetchIcon: true,

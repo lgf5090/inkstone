@@ -126,6 +126,7 @@ export const NavDisplaySettingsSchema = z.object({
   layout: z.enum(['grid', 'list']).default('grid'),
   density: z.enum(['comfortable', 'compact']).default('comfortable'),
   columns: z.union([z.enum(['auto']), z.literal(2), z.literal(3), z.literal(4)]).default('auto'),
+  healthSchedule: z.enum(['off', 'daily', 'weekly']).default('off'),
   recentLinksCount: z.number().int().min(0).max(NAV_LIMITS.recentLinks).default(10),
   frequentLinksCount: z.number().int().min(0).max(NAV_LIMITS.frequentLinks).default(10),
   autoFetchIcon: z.boolean().default(true),

@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   pruneOrphanIcons: vi.fn(),
   retryNavIconDeletions: vi.fn(),
   runScheduledNavBackups: vi.fn(),
+  runScheduledNavHealthChecks: vi.fn(),
 }))
 
 vi.mock('../src/worker/nav/icon-store', () => ({
@@ -16,6 +17,7 @@ vi.mock('../src/worker/nav/icon-store', () => ({
   retryNavIconDeletions: mocks.retryNavIconDeletions,
 }))
 vi.mock('../src/worker/nav/backup-scheduler', () => ({ runScheduledNavBackups: mocks.runScheduledNavBackups }))
+vi.mock('../src/worker/nav/health', () => ({ runScheduledNavHealthChecks: mocks.runScheduledNavHealthChecks }))
 
 import { runNavMaintenance } from '../src/worker/nav/cleanup'
 
@@ -29,6 +31,7 @@ beforeEach(() => {
   mocks.pruneOrphanIcons.mockReset().mockResolvedValue(0)
   mocks.retryNavIconDeletions.mockReset().mockResolvedValue(0)
   mocks.runScheduledNavBackups.mockReset().mockResolvedValue(undefined)
+  mocks.runScheduledNavHealthChecks.mockReset().mockResolvedValue(0)
 })
 
 afterEach(() => {
