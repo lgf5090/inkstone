@@ -252,7 +252,7 @@ export const EN_US_IMGBED = {
   'imgbed.settings.nsfw_path': 'NSFW API URL',
   'imgbed.settings.public_browse': 'Public gallery',
   'imgbed.settings.random_api': 'Random image API',
-  'imgbed.settings.allowed_dir': 'Allowed folders',
+  'imgbed.settings.allowed_dir': 'Empty keeps it private; * allows all',
   'imgbed.settings.webdav_enabled': 'Enable WebDAV',
   'imgbed.settings.webdav_channel': 'WebDAV upload channel',
   'imgbed.settings.webdav_channel_name': 'Channel name',

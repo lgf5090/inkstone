@@ -159,6 +159,8 @@ export function PublicApp(): ReactElement {
   const pathname = usePathname()
   const dir = useMemo(() => directoryOf(pathname), [pathname])
   const [enabled, setEnabled] = useState<boolean | null>(null)
+  const [configError, setConfigError] = useState('')
+  const loadSeq = useRef(0)
   const [data, setData] = useState<PublicList | null>(null)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
@@ -178,6 +180,7 @@ export function PublicApp(): ReactElement {
   }, [data])
 
   const load = useCallback(async (reset: boolean) => {
+    const sequence = ++loadSeq.current
     setLoading(true)
     setError('')
     try {
@@ -193,6 +196,7 @@ export function PublicApp(): ReactElement {
           : body?.error
         throw new Error(known ?? t('imgbed.common.error'))
       }
+      if (sequence !== loadSeq.current) return
       if (reset) {
         setData(body)
         setStart(body.files.length)
@@ -201,18 +205,22 @@ export function PublicApp(): ReactElement {
         setStart((current) => current + body.files.length)
       }
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : t('imgbed.common.error'))
+      if (sequence === loadSeq.current) setError(loadError instanceof Error ? loadError.message : t('imgbed.common.error'))
     } finally {
-      setLoading(false)
+      if (sequence === loadSeq.current) setLoading(false)
     }
   }, [dir, search, type, sort, start])
 
-  useEffect(() => {
+  const loadConfig = useCallback(() => {
+    setEnabled(null)
+    setConfigError('')
     fetch('/api/imgbed/public/config', { credentials: 'same-origin' })
       .then((response) => response.json())
       .then((body: { enabled: boolean }) => setEnabled(Boolean(body.enabled)))
-      .catch(() => setEnabled(false))
+      .catch(() => setConfigError(t('imgbed.common.error')))
   }, [])
+
+  useEffect(() => { loadConfig() }, [loadConfig])
 
   useEffect(() => { if (enabled) void load(true) }, [enabled, dir, search, type, sort])
 
@@ -223,6 +231,7 @@ export function PublicApp(): ReactElement {
     window.dispatchEvent(new PopStateEvent('popstate'))
   }
 
+  if (configError) return <div className="flex h-full items-center justify-center p-8"><Empty art="search" title={configError} action={<Button onClick={loadConfig}>{t('imgbed.common.retry')}</Button>} /></div>
   if (enabled === null) return <div className="flex h-full items-center justify-center"><LoadingBlock label={t('imgbed.common.loading')} /></div>
   if (!enabled) return <div className="flex h-full items-center justify-center p-8"><Empty art="search" title={t('imgbed.public.disabled')} /></div>
 

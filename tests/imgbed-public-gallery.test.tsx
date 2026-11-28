@@ -36,6 +36,16 @@ afterEach(() => {
 })
 
 describe('public gallery', () => {
+  it('shows a retryable error when public configuration fails', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('network') }))
+    rendered = renderElement(createElement(PublicApp))
+    for (let attempt = 0; attempt < 20 && !rendered.container.querySelector('button'); attempt += 1) {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    }
+    expect(rendered.container.querySelector('button')).not.toBeNull()
+    expect(rendered.container.textContent).not.toContain('Public gallery is disabled')
+  })
+
   it('lays files out in the shared 4/3 grid instead of CSS columns', async () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)

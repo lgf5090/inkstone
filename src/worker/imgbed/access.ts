@@ -39,7 +39,8 @@ export function fileAccessDecision(input: FileAccessInput): { allowed: boolean; 
 
 export function publicDirectoryAllowed(dir: string, allowed: string): boolean {
   const entries = String(allowed ?? '').split(',').map((entry) => entry.trim().replace(/^\/+|\/+$/g, '')).filter(Boolean)
-  if (!entries.length || entries.includes('*')) return true
+  if (!entries.length) return false
+  if (entries.includes('*')) return true
   const normalized = String(dir ?? '').replace(/^\/+|\/+$/g, '')
   return entries.some((entry) => normalized === entry || normalized.startsWith(`${entry}/`))
 }

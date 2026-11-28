@@ -53,10 +53,14 @@ imgbedPublicRoutes.get('/public/list', async (c) => {
   const recursive = url.searchParams.get('recursive') === 'true'
   const start = Math.max(0, Number(url.searchParams.get('start') ?? 0))
   const count = Math.max(1, Math.min(200, Number(url.searchParams.get('count') ?? 50)))
+  const sort = url.searchParams.get('sort')
+  const sortOrder = url.searchParams.get('sortOrder')
   const result = await listFiles(c.env.DB, {
     dir, start, count, search, recursive,
     fileType: type ? [type] : undefined,
     accessStatus: ['normal'],
+    sort: sort === 'size' || sort === 'fileName' || sort === 'rawName' ? sort : 'time',
+    sortOrder: sortOrder === 'asc' ? 'asc' : 'desc',
     ...(security.access.whiteListMode ? { listType: ['White'] } : {}),
   })
   const hideRootFiles = root && allowed.length > 0 && !rootEntryAllowed
@@ -141,7 +145,8 @@ imgbedRandomRoutes.get('/random', async (c) => {
   })
   const pick = async (targetOrientation: string | undefined): Promise<ImgbedFile | null> => {
     if (dir) return randomFile(c.env.DB, query(dir, targetOrientation))
-    if (!allowed.length || allAllowed) return randomFile(c.env.DB, query('', targetOrientation))
+    if (!allowed.length) return null
+    if (allAllowed) return randomFile(c.env.DB, query('', targetOrientation))
     const candidates = allowedDirs.toSorted(() => Math.random() - 0.5)
     for (const candidate of candidates) {
       const file = await randomFile(c.env.DB, query(candidate, targetOrientation))

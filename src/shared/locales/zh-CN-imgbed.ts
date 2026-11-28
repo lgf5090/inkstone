@@ -252,7 +252,7 @@ export const ZH_CN_IMGBED = {
   'imgbed.settings.nsfw_path': 'NSFW API 地址',
   'imgbed.settings.public_browse': '公开画廊',
   'imgbed.settings.random_api': '随机图 API',
-  'imgbed.settings.allowed_dir': '允许目录',
+  'imgbed.settings.allowed_dir': '留空不公开，* 表示全部',
   'imgbed.settings.webdav_enabled': '启用 WebDAV',
   'imgbed.settings.webdav_channel': 'WebDAV 上传渠道',
   'imgbed.settings.webdav_channel_name': '渠道名称',
