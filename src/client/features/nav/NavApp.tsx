@@ -21,8 +21,7 @@ import { Drawer, Menu, confirm, hasOpenLayer, useContextMenu, type MenuItem } fr
 import { SelectMenu } from '../../components/select-menu'
 import { useUi } from '../../store/ui'
 import { useSession } from '../../store/session'
-import { useAssistantToolRefresh } from '../chat/tool-refresh'
-import { AssistantDock } from '../chat/AssistantDock'
+import { AssistantDock, useAssistantToolRefresh } from '../chat'
 import {
   buildSearchUrl, isHttpUrl, linkMatchesQuery,
   type NavCategory, type NavLink,

@@ -7,9 +7,7 @@ import { decryptNavSecret, encryptNavSecret } from '../lib/crypto'
 import { NavBackupConfigSchema, NavBackupSchema, NavWebdavRequestSchema } from '@shared/nav/validation'
 import { NAV_LIMITS, type NavBackup } from '@shared/nav/model'
 import type { WebdavConfig } from '@shared/types'
-import { parseBackupEndpoint } from '../backup/validation'
-import { webdavTest } from '../backup/webdav'
-import { friendlyError } from '../backup/common'
+import { parseBackupEndpoint, webdavTest, friendlyError } from '../backup'
 import { readBytesWithinLimit } from '../lib/request'
 import { NavStore } from './store'
 import { hiddenCategories } from './selectors'
@@ -27,6 +25,12 @@ import {
 
 export const navBackupRoutes = new Hono<AppBindings>()
 navBackupRoutes.use('*', requireAuth)
+navBackupRoutes.use('/webdav/secret', async (c, next) => {
+  c.header('Deprecation', 'true')
+  c.header('Sunset', 'Mon, 31 May 2027 00:00:00 GMT')
+  c.header('Link', '</api/nav/webdav/config>; rel="successor-version"')
+  await next()
+})
 navBackupRoutes.use('/webdav/config', withNavWriteLease)
 navBackupRoutes.use('/webdav/secret', withNavWriteLease)
 navBackupRoutes.use('/webdav/forget', withNavWriteLease)

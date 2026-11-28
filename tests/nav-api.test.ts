@@ -1908,6 +1908,9 @@ describe('WebDAV settings and secrets', () => {
 
     const cleared = await call('PUT', '/api/nav/webdav/secret', { body: { clear: true } })
     expect(cleared.status).toBe(200)
+    expect(cleared.headers.get('deprecation')).toBe('true')
+    expect(cleared.headers.get('sunset')).toBe('Mon, 31 May 2027 00:00:00 GMT')
+    expect(cleared.headers.get('link')).toContain('/api/nav/webdav/config')
     expect(await json(cleared)).toEqual({ hasPassword: false })
     expect(count('nav_secrets')).toBe(0)
   })
@@ -1915,6 +1918,7 @@ describe('WebDAV settings and secrets', () => {
   it('answers 503 when asked to encrypt a WebDAV password without a vault', async () => {
     const response = await call('PUT', '/api/nav/webdav/secret', { body: { password: 'dav-password' } })
     expect(response.status).toBe(503)
+    expect(response.headers.get('deprecation')).toBe('true')
     expect(await errorCode(response)).toBe('storage_unavailable')
     expect(count('nav_secrets')).toBe(0)
     expect((await call('PUT', '/api/nav/webdav/secret', { body: {} })).status).toBe(400)

@@ -129,16 +129,11 @@ export const NavSearchSettingsSchema = z.object({
 
 export const NavAiSettingsSchema = z.object({ modelId: z.string().max(64).default('') })
 
-export const NavWebdavSettingsSchema = z.object({
-  url: z.string().trim().max(NAV_LIMITS.url).default(''),
-  username: z.string().trim().max(200).default(''),
-})
-
 /**
  * What a `PUT /settings/webdav` body has to carry.
  *
  * The reader is saving a target, so a request that omits one of the two is a mistake rather than a
- * request to clear it — the defaults on `NavWebdavSettingsSchema` exist for reading a stored row back.
+ * request to clear it.
  */
 export const NavWebdavSettingsPutSchema = z.object({
   url: z.string().trim().max(NAV_LIMITS.url),

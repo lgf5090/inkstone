@@ -443,11 +443,6 @@ export class NavStore {
     return row?.n ?? 0
   }
 
-  async nextPinnedOrder(): Promise<number> {
-    const row = await this.db.prepare('SELECT COALESCE(MAX(pinned_order), -1) + 1 AS n FROM nav_links WHERE user_id = ?1 AND pinned = 1').bind(this.userId).first<{ n: number }>()
-    return row?.n ?? 0
-  }
-
   async updateLink(id: string, patch: NavLinkPatch): Promise<NavLink> {
     const existing = await this.linkRow(id)
     if (!existing) throw ApiError.notFound('Link not found')

@@ -110,7 +110,6 @@ function readUnlocks(userId: string): Record<string, StoredUnlock> {
     for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
       // A token the server has already expired still reads as unlocked on this client, which is how a
       // protected folder ends up looking empty rather than locked.
-      if (typeof value === 'string') continue
       if (!value || typeof value !== 'object') continue
       const entry = value as { token?: unknown; expiresAt?: unknown }
       if (typeof entry.token !== 'string' || typeof entry.expiresAt !== 'number') continue

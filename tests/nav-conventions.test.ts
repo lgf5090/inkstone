@@ -14,11 +14,19 @@ describe('navigation layout conventions', () => {
     expect(files.filter((file) => /\[-?\d+(?:\.\d+)?px\]/.test(readFileSync(file, 'utf8')))).toEqual([])
   })
 
-  it('uses shared limits and icon paths', () => {
+  it('keeps shared limits and icon paths', () => {
     expect(NAV_LIMITS.navTitle).toBe(60)
     expect(NAV_LIMITS.categoryName).toBe(60)
     expect(navIconPath('a'.repeat(26))).toBe(`${NAV_ICON_PATH_PREFIX}${'a'.repeat(26)}`)
     expect(COMMON_FAVICON_PATHS).toContain(DEFAULT_FAVICON_PATH)
     expect(faviconUrl('https://example.com')).toBe('https://example.com/favicon.ico')
+  })
+
+  it('removes dead internals and uses public module entries', () => {
+    expect(readFileSync('src/worker/nav/store.ts', 'utf8')).not.toContain('nextPinnedOrder')
+    expect(readFileSync('src/shared/nav/validation.ts', 'utf8')).not.toContain('NavWebdavSettingsSchema')
+    expect(readFileSync('src/worker/nav/ai.ts', 'utf8')).toContain("from '../assistant'")
+    expect(readFileSync('src/worker/nav/backup.ts', 'utf8')).toContain("from '../backup'")
+    expect(readFileSync('src/client/features/nav/NavApp.tsx', 'utf8')).toContain("from '../chat'")
   })
 })
