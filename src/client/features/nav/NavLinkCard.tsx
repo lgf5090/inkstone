@@ -7,8 +7,8 @@ import { Badge, IconButton } from '../../components/primitives'
 
 const AVATAR_TINT_MIX = 18
 const AVATAR_GLYPH_RATIO = 0.38
-const CARD_DETAILED_CLASS = 'gap-1 p-3 [contain-intrinsic-size:auto_86px]'
-const CARD_SIMPLE_CLASS = 'min-h-[56px] justify-center p-2.5 [contain-intrinsic-size:auto_35px]'
+const CARD_DETAILED_CLASS = 'gap-1 p-3 [contain-intrinsic-size:auto_var(--nav-card-detailed-contain-height)]'
+const CARD_SIMPLE_CLASS = 'min-h-[var(--nav-card-simple-min-height)] justify-center p-2.5 [contain-intrinsic-size:auto_var(--nav-card-simple-contain-height)]'
 
 interface CardProps {
   link: NavLink

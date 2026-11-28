@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ImagePlus, Loader2, Pin, Sparkles, Trash2, Wand2, X } from 'lucide-react'
 import type { NavLink } from '@shared/nav/model'
 import { extractDomain, initialFor, NAV_UNCATEGORIZED, normalizeLinkUrl } from '@shared/nav/model'
+import { faviconUrl } from '@shared/nav/favicon-paths'
 import { Modal, confirm } from '../../components/overlay'
 import { Button, IconButton } from '../../components/primitives'
 import { Checkbox, Field, Input, Select, Textarea } from '../../components/form'
@@ -121,7 +122,7 @@ export function NavLinkEditor({ open, link, initial, defaultCategoryId, onClose 
             return
           }
           const origin = new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`).origin
-          const captured = await navApi.captureIcon(`${origin}/favicon.ico`)
+          const captured = await navApi.captureIcon(faviconUrl(origin))
           if (epoch !== epochRef.current || sequence !== iconRequestRef.current) return
           setIcon(captured.icon.url)
           await navApi.cacheFavicon(domain, captured.icon.url)
@@ -238,7 +239,7 @@ export function NavLinkEditor({ open, link, initial, defaultCategoryId, onClose 
     setIconBusy('fetch')
     try {
       const origin = new URL(/^https?:\/\//i.test(requestUrl) ? requestUrl : `https://${requestUrl}`).origin
-      const captured = await navApi.captureIcon(`${origin}/favicon.ico`)
+      const captured = await navApi.captureIcon(faviconUrl(origin))
       if (epoch !== epochRef.current || sequence !== iconRequestRef.current) return
       setIcon(captured.icon.url)
       const domain = extractDomain(requestUrl)

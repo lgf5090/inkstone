@@ -130,7 +130,7 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
         {tab === 'display' && (
           <div className="flex flex-col gap-3">
             <Field label={t('nav.settings.nav_title')}>
-              <Input value={display.navTitle} onChange={(event) => setDisplay({ ...display, navTitle: event.target.value })} placeholder={t('nav.title')} maxLength={60} />
+              <Input value={display.navTitle} onChange={(event) => setDisplay({ ...display, navTitle: event.target.value })} placeholder={t('nav.title')} maxLength={NAV_LIMITS.navTitle} />
             </Field>
             <Field label={t('nav.settings.card_style')}>
               <Segmented value={display.cardStyle} onChange={(value) => setDisplay({ ...display, cardStyle: value as NavDisplaySettings['cardStyle'] })} options={[{ value: 'detailed', label: t('nav.card_detailed') }, { value: 'simple', label: t('nav.card_simple') }]} />

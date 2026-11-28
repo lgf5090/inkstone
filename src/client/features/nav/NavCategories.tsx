@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronUp, FolderPlus, Lock, Pencil, Plus, Search, Trash2 } from 'lucide-react'
-import { NAV_UNCATEGORIZED, normalizeCategoryName, type NavCategory, type NavPasswordMode } from '@shared/nav/model'
+import { NAV_LIMITS, NAV_UNCATEGORIZED, normalizeCategoryName, type NavCategory, type NavPasswordMode } from '@shared/nav/model'
 import { Modal, confirm } from '../../components/overlay'
 import { Button, IconButton } from '../../components/primitives'
 import { Field, Input, Segmented, Select } from '../../components/form'
@@ -14,7 +14,6 @@ import { NavIcon } from './nav-icons'
 import { useNavStore } from './nav-store'
 import { IconPicker } from './IconPicker'
 
-const CATEGORY_NAME_LIMIT = 60
 const PASSWORD_MIN_LENGTH = 8
 
 /**
@@ -274,7 +273,7 @@ export function CategoryManagerModal({ open, onClose, initialEditId = null, init
   }
 
   const trimmedName = editor ? normalizeCategoryName(editor.name) : ''
-  const nameValid = trimmedName.length > 0 && trimmedName.length <= CATEGORY_NAME_LIMIT
+  const nameValid = trimmedName.length > 0 && trimmedName.length <= NAV_LIMITS.categoryName
   const passwordValid = !editor || editor.passwordMode !== 'custom'
     || editor.password.length >= PASSWORD_MIN_LENGTH
     || (editor.hasCustomPassword && editor.password.length === 0)
@@ -406,7 +405,7 @@ export function CategoryManagerModal({ open, onClose, initialEditId = null, init
     >
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[150px] flex-1">
+          <div className="relative min-w-[var(--nav-parent-min-width)] flex-1">
             <Search size={13} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[var(--text-quaternary)]" />
             <Input
               value={filter}
@@ -453,7 +452,7 @@ export function CategoryManagerModal({ open, onClose, initialEditId = null, init
                 <Input
                   value={editor.name}
                   onChange={(event) => setEditor((current) => (current ? { ...current, name: event.target.value } : current))}
-                  maxLength={CATEGORY_NAME_LIMIT}
+                  maxLength={NAV_LIMITS.categoryName}
                   required
                   data-autofocus
                 />

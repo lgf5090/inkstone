@@ -756,8 +756,8 @@ function NavAppContent() {
         <div className="flex flex-wrap items-center gap-2">
           <IconButton label={t('nav.categories')} className="min-h-11 min-w-11 md:hidden" onClick={() => setMobileOpen(true)}><PanelLeft size={16} /></IconButton>
           {sidebarHidden && <IconButton label={t('nav.expand_sidebar')} className="hidden md:inline-flex" onClick={() => setSidebarHidden(false)}><PanelLeft size={16} /></IconButton>}
-          <h1 className="min-w-0 max-w-[180px] truncate text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">{settings.display.navTitle || t('nav.title')}</h1>
-          <form onSubmit={(event) => void submitSearch(event)} className="flex min-w-[240px] flex-1 flex-wrap items-center gap-1.5">
+          <h1 className="min-w-0 max-w-[var(--nav-title-max-width)] truncate text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">{settings.display.navTitle || t('nav.title')}</h1>
+          <form onSubmit={(event) => void submitSearch(event)} className="flex min-w-[var(--nav-search-min-width)] flex-1 flex-wrap items-center gap-1.5">
             {/* Named for what it actually switches: which search Enter submits to. Filtering the list is
                 always on, so the old pair read as a scope filter over the bookmarks themselves. */}
             <Segmented size="sm" value={settings.search.mode} onChange={(value) => changeMode(value as 'internal' | 'external')} options={[{ value: 'internal', label: t('nav.search.internal') }, { value: 'external', label: t('nav.search.external') }]} label={t('nav.settings.mode')} />
@@ -769,7 +769,7 @@ function NavAppContent() {
                 options={settings.search.sources.filter((source) => source.enabled).map((source) => ({ value: source.id, label: source.name }))}
                 onChange={changeEngine}
                 placeholder={t('nav.search.engine')}
-                className="max-w-[150px]"
+                className="max-w-[var(--nav-engine-max-width)]"
               />
             )}
             <FilterInput
@@ -780,7 +780,7 @@ function NavAppContent() {
               label={t('nav.search.placeholder')}
               placeholder={activeSearchSource && settings.search.mode === 'external' ? t('nav.search.use_engine', { name: activeSearchSource.name }) : t('nav.search.placeholder')}
               size="panel"
-              className="mt-0 min-w-[160px] flex-1"
+              className="mt-0 min-w-[var(--nav-search-field-min-width)] flex-1"
             />
           </form>
           <SyncBadge status={sync} />
@@ -798,7 +798,7 @@ function NavAppContent() {
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {!sidebarHidden && (
-          <aside onContextMenu={(event) => { if (event.target === event.currentTarget) openCategoryMenu(event, null) }} className="hidden w-[228px] shrink-0 overflow-y-auto border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] md:block">
+          <aside onContextMenu={(event) => { if (event.target === event.currentTarget) openCategoryMenu(event, null) }} className="hidden w-[var(--nav-sidebar-width)] shrink-0 overflow-y-auto border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] md:block">
             <div className="flex items-center justify-between px-3 py-2">
               <span className="text-[length:var(--text-10-5)] font-semibold uppercase tracking-wide text-[var(--text-quaternary)]">{t('nav.categories')}</span>
               <div className="flex items-center gap-0.5">

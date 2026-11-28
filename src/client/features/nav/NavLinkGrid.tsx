@@ -5,6 +5,9 @@ import type { NavLink } from '@shared/nav/model'
 const VIRTUAL_THRESHOLD = 80
 const MIN_CARD_WIDTH = 220
 const OVERSCAN_ROWS = 2
+const CARD_DETAILED_ROW_HEIGHT = 86
+const CARD_SIMPLE_ROW_HEIGHT = 56
+const SORTING_ROW_HEIGHT = 30
 
 export interface NavGridRange {
   start: number
@@ -47,7 +50,7 @@ export function NavLinkGrid({ links, detailed, sorting, resetKey, scrollRootRef,
   const advancedFocusRow = useRef<number | null>(null)
   const virtualized = links.length > VIRTUAL_THRESHOLD
   const gap = detailed ? 12 : 8
-  const estimatedRow = (detailed ? 86 : 56) + (sorting ? 30 : 0)
+  const estimatedRow = (detailed ? CARD_DETAILED_ROW_HEIGHT : CARD_SIMPLE_ROW_HEIGHT) + (sorting ? SORTING_ROW_HEIGHT : 0)
 
   useEffect(() => {
     const node = gridRef.current

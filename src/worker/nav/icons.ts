@@ -5,7 +5,7 @@ import { requireAuth } from '../middleware/auth'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 import { newId } from '../lib/id'
 import { hasExpectedImageSignature, readImageSize } from '../lib/image'
-import { NAV_LIMITS, isNavId, isSafeIconValue, type NavBackupIcon } from '@shared/nav/model'
+import { NAV_ICON_PATH_PREFIX, NAV_LIMITS, isNavId, isSafeIconValue, navIconPath as iconUrl, type NavBackupIcon } from '@shared/nav/model'
 import { COMMON_FAVICON_PATHS } from '@shared/nav/favicon-paths'
 import { NavFaviconSchema, NavIconCaptureSchema } from '@shared/nav/validation'
 import { guardedFetch, readGuardedBytes } from './safe-fetch'
@@ -52,10 +52,6 @@ interface IconRow {
   source: string
   source_url: string | null
   created_at: number
-}
-
-function iconUrl(id: string): string {
-  return `/api/nav/icons/${id}`
 }
 
 interface Sniffed {
@@ -374,9 +370,9 @@ export async function pruneOrphanIcons(env: AppBindings['Bindings']): Promise<nu
   const cutoff = Date.now() - ORPHAN_RETENTION_MS
   const { results } = await env.DB.prepare(`SELECT i.user_id, i.id, i.object_key FROM nav_icons i
     WHERE i.created_at < ?1
-      AND NOT EXISTS (SELECT 1 FROM nav_links l WHERE l.user_id = i.user_id AND l.icon = '/api/nav/icons/' || i.id)
-      AND NOT EXISTS (SELECT 1 FROM nav_categories c WHERE c.user_id = i.user_id AND c.icon = '/api/nav/icons/' || i.id)
-      AND NOT EXISTS (SELECT 1 FROM nav_favicons f WHERE f.user_id = i.user_id AND f.icon = '/api/nav/icons/' || i.id)
+      AND NOT EXISTS (SELECT 1 FROM nav_links l WHERE l.user_id = i.user_id AND l.icon = '${NAV_ICON_PATH_PREFIX}' || i.id)
+      AND NOT EXISTS (SELECT 1 FROM nav_categories c WHERE c.user_id = i.user_id AND c.icon = '${NAV_ICON_PATH_PREFIX}' || i.id)
+      AND NOT EXISTS (SELECT 1 FROM nav_favicons f WHERE f.user_id = i.user_id AND f.icon = '${NAV_ICON_PATH_PREFIX}' || i.id)
     LIMIT ?2`).bind(cutoff, ICON_PRUNE_BATCH).all<{ user_id: string; id: string; object_key: string }>()
   let removed = 0
   for (const row of results) {

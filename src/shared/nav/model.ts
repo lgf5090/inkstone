@@ -1,8 +1,14 @@
 export const NAV_ID_ALPHABET = '0123456789abcdefghjkmnpqrstvwxyz'
 export const NAV_ID_PATTERN = /^[0-9a-hjkmnp-tv-z]{26}$/
+export const NAV_ICON_PATH_PREFIX = '/api/nav/icons/'
+
+export function navIconPath(id: string): string {
+  return `${NAV_ICON_PATH_PREFIX}${id}`
+}
 
 export const NAV_LIMITS = {
   title: 200,
+  navTitle: 60,
   url: 2048,
   normalizedUrl: 16_384,
   description: 500,
@@ -318,7 +324,7 @@ export function isSafeIconValue(raw: unknown): raw is string {
   if (typeof raw !== 'string') return false
   const value = raw.trim()
   if (!value) return true
-  if (/^\/api\/nav\/icons\/[0-9a-hjkmnp-tv-z]{26}$/.test(value)) return true
+  if (value.startsWith(NAV_ICON_PATH_PREFIX) && NAV_ID_PATTERN.test(value.slice(NAV_ICON_PATH_PREFIX.length))) return true
   if (!/^https?:\/\//i.test(value)) return false
   try {
     const url = new URL(value)

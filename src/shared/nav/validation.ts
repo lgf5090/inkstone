@@ -114,7 +114,7 @@ const searchSourceSchema = z.object({
 })
 
 export const NavDisplaySettingsSchema = z.object({
-  navTitle: z.string().max(60).default(''),
+  navTitle: z.string().max(NAV_LIMITS.navTitle).default(''),
   cardStyle: z.enum(['detailed', 'simple']).default('detailed'),
   recentLinksCount: z.number().int().min(0).max(NAV_LIMITS.recentLinks).default(10),
   frequentLinksCount: z.number().int().min(0).max(NAV_LIMITS.frequentLinks).default(10),

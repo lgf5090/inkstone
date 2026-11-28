@@ -14,6 +14,7 @@ import {
   initialFor,
   isHttpUrl,
   normalizeLinkUrl,
+  NAV_ICON_PATH_PREFIX,
   type NavCheckError,
   type NavCheckLevel,
   type NavCheckResult,
@@ -120,7 +121,7 @@ function LinkGlyph({ link }: { link: NavLink }) {
   // A bookmark's icon URL is reader-typed and rots; the card grid already answers that with the
   // initial, and this row was painting the browser's torn-image glyph instead. Same rule, same fallback.
   const [failedIcon, setFailedIcon] = useState<string | null>(null)
-  if (icon && (isHttpUrl(icon) || icon.startsWith('/api/nav/icons/')) && failedIcon !== icon) {
+  if (icon && (isHttpUrl(icon) || icon.startsWith(NAV_ICON_PATH_PREFIX)) && failedIcon !== icon) {
     return (
       <img
         src={icon}
@@ -984,8 +985,8 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
                         <span className="sr-only">{t('nav.checker.select_current')}</span>
                       </th>
                       <th scope="col" className="pb-2">{t('nav.link.title')}</th>
-                      <th scope="col" className="w-[190px] pb-2">{t('nav.checker.title')}</th>
-                      <th scope="col" className="w-[132px] pb-2 text-right">
+                      <th scope="col" className="w-[var(--nav-checker-title-width)] pb-2">{t('nav.checker.title')}</th>
+                      <th scope="col" className="w-[var(--nav-checker-status-width)] pb-2 text-right">
                         <span className="sr-only">{t('nav.more')}</span>
                       </th>
                     </tr>

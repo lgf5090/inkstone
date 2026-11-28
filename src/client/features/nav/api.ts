@@ -17,7 +17,7 @@ import type {
   NavWebdavBackupsResponse,
   NavWebdavTestResponse,
 } from '@shared/nav/api'
-import { NAV_UNCATEGORIZED } from '@shared/nav/model'
+import { navIconPath, NAV_UNCATEGORIZED } from '@shared/nav/model'
 import type {
   NavBackup,
   NavBatchResult,
@@ -133,7 +133,7 @@ export const navApi = {
   },
   captureIcon: (url: string) => navFetch<NavIconsResponse>('/api/nav/icons/capture', { method: 'POST', body: { url } }),
   probeIcon: (url: string) => navFetch<NavIconsResponse>('/api/nav/icons/probe', { method: 'POST', body: { url } }),
-  deleteIcon: (id: string) => navFetch<{ ok: true }>(`/api/nav/icons/${id}`, { method: 'DELETE' }),
+  deleteIcon: (id: string) => navFetch<{ ok: true }>(navIconPath(id), { method: 'DELETE' }),
   favicon: (domain: string) => navFetch<NavFaviconResponse>(`/api/nav/favicon?domain=${encodeURIComponent(domain)}`),
   cacheFavicon: (domain: string, icon: string) => navFetch<{ ok: true }>('/api/nav/favicon', { method: 'POST', body: { domain, icon } }),
   aiModels: () => navFetch<NavAiModelsResponse>('/api/nav/ai/models'),
