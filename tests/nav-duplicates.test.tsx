@@ -18,7 +18,7 @@ let rendered: RenderedElement | null = null
 
 async function flush(): Promise<void> { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) }) }
 function click(element: Element): void { act(() => { (element as HTMLElement).click() }) }
-function button(text: string, root: ParentNode = document): HTMLButtonElement {
+function button(text: string, root: Element | Document = document): HTMLButtonElement {
   const found = [...root.querySelectorAll<HTMLButtonElement>('button')].find((item) => item.textContent?.trim() === text)
   if (!found) throw new Error(`No button ${text}`)
   return found
