@@ -232,9 +232,14 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
   const start = async (): Promise<void> => {
     if (!items.length || busy) return
     setBusy(true)
-    for (const item of items.filter((entry) => entry.status === 'waiting' || entry.status === 'failed')) {
-      await uploadItem(item)
-    }
+    const queue = items.filter((entry) => entry.status === 'waiting' || entry.status === 'failed')
+    let cursor = 0
+    await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {
+      while (cursor < queue.length) {
+        const item = queue[cursor++]!
+        await uploadItem(item)
+      }
+    }))
     setBusy(false)
   }
 

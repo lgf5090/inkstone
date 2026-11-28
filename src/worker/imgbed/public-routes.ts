@@ -63,6 +63,8 @@ imgbedPublicRoutes.get('/public/list', async (c) => {
     accessStatus: ['normal'],
     sort: sort === 'size' || sort === 'fileName' || sort === 'rawName' ? sort : 'time',
     sortOrder: sortOrder === 'asc' ? 'asc' : 'desc',
+    afterCreatedAt: url.searchParams.has('afterCreatedAt') ? Number(url.searchParams.get('afterCreatedAt')) : undefined,
+    afterId: url.searchParams.get('afterId') ?? undefined,
     ...(security.access.whiteListMode ? { listType: ['White'] } : {}),
   })
   const hideRootFiles = root && allowed.length > 0 && !rootEntryAllowed

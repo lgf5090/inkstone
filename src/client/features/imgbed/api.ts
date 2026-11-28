@@ -170,7 +170,7 @@ async function imgbedChunkedUpload(
   }
   try {
     let next = 0
-    const workers = Array.from({ length: Math.min(1, totalParts) }, async () => {
+    const workers = Array.from({ length: Math.min(3, totalParts) }, async () => {
       while (next < totalParts) {
         const index = next++
         await uploadPart(index)

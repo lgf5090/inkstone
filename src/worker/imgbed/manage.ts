@@ -17,7 +17,7 @@ import {
 } from '@shared/imgbed/model'
 import { parseSettingsGroup, type ImgbedOthersSettings, type ImgbedSecuritySettings } from '@shared/imgbed/settings'
 import { requireImgbedActor, type ImgbedActor } from './auth'
-import { listResolvedChannels, publicChannel, resolveFileChannel } from './channels'
+import { invalidateChannelUsage, listResolvedChannels, publicChannel, resolveFileChannel } from './channels'
 import {
   addFileTags,
   allDirectories,
@@ -84,6 +84,9 @@ function queryList(c: { req: { url: string } }): ImgbedListQuery {
     skipDirectories: url.searchParams.get('skipDirectories') === 'true',
     sort: (url.searchParams.get('sort') ?? 'time') as ImgbedListQuery['sort'],
     sortOrder: (url.searchParams.get('sortOrder') ?? 'desc') as ImgbedListQuery['sortOrder'],
+    afterCreatedAt: url.searchParams.has('afterCreatedAt') ? Number(url.searchParams.get('afterCreatedAt')) : undefined,
+    afterId: url.searchParams.get('afterId') ?? undefined,
+    afterPinned: url.searchParams.has('afterPinned') ? url.searchParams.get('afterPinned') === 'true' : undefined,
   }
 }
 
@@ -315,6 +318,7 @@ imgbedManageRoutes.post('/manage/files/delete', async (c) => {
     } catch (error) { failed.push({ id, error: error instanceof Error ? error.message : 'delete_failed' }) }
   }
   await deleteFileRows(c.env.DB, deletedIds)
+  if (deletedIds.length) invalidateChannelUsage()
   return c.json({ deleted: deletedIds.length, failed }, failed.length ? 207 : 200)
 })
 
@@ -345,6 +349,7 @@ imgbedManageRoutes.delete('/manage/files', async (c) => {
     }
   }
   await deleteFileRows(c.env.DB, deletedIds)
+  if (deletedIds.length) invalidateChannelUsage()
   return c.json({ deleted: deletedIds.length, failed: failed.length, errors: failed }, failed.length ? 207 : 200)
 })
 

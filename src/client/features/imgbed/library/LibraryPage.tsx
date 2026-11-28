@@ -195,8 +195,10 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
     setError('')
     try {
       const offset = reset ? 0 : start
+      const last = reset ? undefined : data?.files.at(-1)
       const next = await imgbedList({
         dir: globalScope ? '' : dir, search, sort, count: PAGE_SIZE, start: offset,
+        ...(last && sort === 'time' ? { afterCreatedAt: last.createdAt, afterId: last.id, afterPinned: last.pinned } : {}),
         recursive: globalScope || Boolean(search),
         skipDirectories: globalScope,
         favorite: quick === 'favorite' || undefined,
@@ -223,7 +225,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
         setLoadingMore(false)
       }
     }
-  }, [dir, search, sort, typeFilter, accessFilter, channelFilter, quick, tagFilter, globalScope, start])
+  }, [dir, search, sort, typeFilter, accessFilter, channelFilter, quick, tagFilter, globalScope, start, data])
 
   const loadSidebar = useCallback(async (force = false): Promise<void> => {
     if (!force && Date.now() - sidebarFetchedAt.current < 10_000) return

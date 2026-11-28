@@ -8,7 +8,7 @@ import { makeD1 } from './doubles/d1-sqlite'
 import { testBindings } from './doubles/bindings'
 import { createToken } from '../src/worker/imgbed/tokens'
 import { imgbedManageRoutes } from '../src/worker/imgbed/manage'
-import { listFilesForBackup } from '../src/worker/imgbed/store'
+import { listFiles, listFilesForBackup } from '../src/worker/imgbed/store'
 import type { AppBindings } from '../src/worker/env'
 
 function setup(count: number) {
@@ -43,6 +43,18 @@ describe('imgbed D1 query budget', () => {
     expect(response.status).toBe(200)
     expect(queries).toBeLessThanOrEqual(50)
     expect(await db.prepare('SELECT COUNT(*) AS n FROM imgbed_files').first<{ n: number }>()).toEqual({ n: 0 })
+  })
+
+  it('paginates the default library order by keyset without duplicates', async () => {
+    const { db } = setup(5)
+    const first = await listFiles(db, { dir: '', count: 2, recursive: true, skipDirectories: true, sort: 'time', sortOrder: 'desc' })
+    const last = first.files.at(-1)!
+    const second = await listFiles(db, {
+      dir: '', count: 2, recursive: true, skipDirectories: true, sort: 'time', sortOrder: 'desc',
+      afterCreatedAt: last.createdAt, afterId: last.id, afterPinned: last.pinned,
+    })
+    expect(first.files.map((file) => file.id)).toEqual(['file-0004.png', 'file-0003.png'])
+    expect(second.files.map((file) => file.id)).toEqual(['file-0002.png', 'file-0001.png'])
   })
 
   it('walks backup pages by keyset without gaps or duplicates', async () => {

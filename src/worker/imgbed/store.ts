@@ -15,6 +15,7 @@ export interface FileRow {
   object_key: string
   file_name: string
   file_type: string
+  category: string
   file_size_bytes: number
   width: number | null
   height: number | null
@@ -191,6 +192,7 @@ export interface InsertFileInput {
   objectKey: string
   fileName: string
   fileType: string
+  category?: string
   sizeBytes: number
   width: number | null
   height: number | null
@@ -213,12 +215,12 @@ export async function insertFile(db: D1Database, file: InsertFileInput): Promise
   const directory = file.id.includes('/') ? file.id.slice(0, file.id.lastIndexOf('/') + 1) : ''
   await db.prepare(
     `INSERT INTO imgbed_files (
-       id, object_key, file_name, file_type, file_size_bytes, width, height, upload_ip,
+       id, object_key, file_name, file_type, category, file_size_bytes, width, height, upload_ip,
        upload_address, list_type, label, directory, source, external_link, channel, channel_name, channel_id,
        is_chunked, parts, uploader_id, created_at, updated_at
-     ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?21)
+     ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?22)
      ON CONFLICT(id) DO UPDATE SET
-       object_key=excluded.object_key, file_name=excluded.file_name, file_type=excluded.file_type,
+       object_key=excluded.object_key, file_name=excluded.file_name, file_type=excluded.file_type, category=excluded.category,
        file_size_bytes=excluded.file_size_bytes, width=excluded.width, height=excluded.height,
        upload_ip=excluded.upload_ip, upload_address=excluded.upload_address,
        list_type=excluded.list_type, label=excluded.label, directory=excluded.directory,
@@ -227,7 +229,7 @@ export async function insertFile(db: D1Database, file: InsertFileInput): Promise
        is_chunked=excluded.is_chunked, parts=excluded.parts,
        uploader_id=excluded.uploader_id, updated_at=excluded.updated_at`,
   ).bind(
-    file.id, file.objectKey, file.fileName, file.fileType, file.sizeBytes, file.width, file.height,
+    file.id, file.objectKey, file.fileName, file.fileType, file.category ?? categoryFor(file.fileType, file.fileName), file.sizeBytes, file.width, file.height,
     file.uploadIp, file.uploadAddress, file.listType ?? 'None', file.label ?? 'None', directory,
     file.source, file.externalLink ?? null, file.channel, file.channelName, file.channelId,
     file.isChunked ? 1 : 0, file.parts ? JSON.stringify(file.parts) : null, file.uploaderId,
@@ -318,23 +320,11 @@ export async function autocompleteTags(db: D1Database, prefix: string, limit: nu
   return results.map((row) => row.tag)
 }
 
-const FILE_TYPE_EXTENSIONS: Record<string, string[]> = {
-  image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'bmp', 'ico', 'tif', 'tiff', 'heic'],
-  video: ['mp4', 'webm', 'mov', 'm4v', 'mkv', 'avi', '3gp', 'mpeg', 'mpg', 'ts', 'flv', 'wmv', 'rmvb'],
-  audio: ['mp3', 'wav', 'flac', 'aac', 'm4a', 'ogg', 'opus', 'wma', 'ape'],
-}
-
 function fileTypeCondition(category: string, bind: (value: unknown) => string): string {
-  const extensions = FILE_TYPE_EXTENSIONS[category]
-  if (extensions) {
-    const mime = category === 'image' ? 'image/' : category === 'video' ? 'video/' : 'audio/'
-    const extensionSql = extensions.map((ext) => `lower(f.id) LIKE ${bind(`%.${ext}`)}`).join(' OR ')
-    return `(f.file_type LIKE ${bind(`${mime}%`)} OR ${extensionSql})`
-  }
-  if (category === 'other') {
-    const parts = Object.entries(FILE_TYPE_EXTENSIONS).map(([key]) => fileTypeCondition(key, bind))
-    return `NOT (${parts.join(' OR ')})`
-  }
+  if (category === 'image') return `f.category = ${bind('images')}`
+  if (category === 'video') return `f.category = ${bind('videos')}`
+  if (category === 'audio') return `f.category = ${bind('audios')}`
+  if (category === 'other') return `f.category NOT IN (${bind('images')}, ${bind('videos')}, ${bind('audios')})`
   return '1 = 1'
 }
 
@@ -473,10 +463,18 @@ export async function listFiles(db: D1Database, query: ImgbedListQuery): Promise
 
   const start = Math.max(0, Number(query.start) || 0)
   const count = query.count === -1 ? -1 : Math.min(Math.max(1, Number(query.count) || 50), 1000)
-  const limitSql = count === -1 ? '' : ` LIMIT ${count} OFFSET ${start}`
+  const keyset = count !== -1 && query.afterId && Number.isFinite(query.afterCreatedAt)
+    && (query.sort ?? 'time') === 'time' && query.sortOrder !== 'asc'
+  const pageWhere = keyset
+    ? `${where} AND (f.pinned < ? OR (f.pinned = ? AND (f.created_at < ? OR (f.created_at = ? AND f.id < ?))))`
+    : where
+  const pageBinds = keyset
+    ? [...binds, query.afterPinned ? 1 : 0, query.afterPinned ? 1 : 0, query.afterCreatedAt, query.afterCreatedAt, query.afterId]
+    : binds
+  const limitSql = count === -1 ? '' : keyset ? ` LIMIT ${count}` : ` LIMIT ${count} OFFSET ${start}`
   const { results } = await db.prepare(
-    `SELECT f.* FROM imgbed_files f WHERE ${where} ORDER BY ${sortSql(query)}${limitSql}`,
-  ).bind(...binds).all<FileRow>()
+    `SELECT f.* FROM imgbed_files f WHERE ${pageWhere} ORDER BY ${sortSql(query)}${limitSql}`,
+  ).bind(...pageBinds).all<FileRow>()
 
   const tags = new Map<string, string[]>()
   const ids = (results ?? []).map((row) => row.id)
@@ -518,9 +516,14 @@ export async function randomFile(
   if (query.orientation === 'landscape') clauses.push('f.width IS NOT NULL AND f.height IS NOT NULL AND f.width > f.height * 1.1')
   if (query.orientation === 'portrait') clauses.push('f.width IS NOT NULL AND f.height IS NOT NULL AND f.width < f.height * 0.9')
   if (query.orientation === 'square') clauses.push('f.width IS NOT NULL AND f.height IS NOT NULL AND f.width >= f.height * 0.9 AND f.width <= f.height * 1.1')
+  const where = clauses.join(' AND ')
+  const countRow = await db.prepare(`SELECT COUNT(*) AS n FROM imgbed_files f WHERE ${where}`).bind(...binds).first<{ n: number }>()
+  const total = Number(countRow?.n ?? 0)
+  if (!total) return null
+  const offset = Math.floor(Math.random() * total)
   const row = await db.prepare(
-    `SELECT f.* FROM imgbed_files f WHERE ${clauses.join(' AND ')} ORDER BY RANDOM() LIMIT 1`,
-  ).bind(...binds).first<FileRow>()
+    `SELECT f.* FROM imgbed_files f WHERE ${where} LIMIT 1 OFFSET ?${binds.length + 1}`,
+  ).bind(...binds, offset).first<FileRow>()
   return row ? rowToFile(row) : null
 }
 
@@ -573,8 +576,8 @@ export async function getStats(
        FROM imgbed_files`,
   ).first<{ n: number; bytes: number; oldest: number | null; newest: number | null; updated: number | null; dirs: number }>()
   const category = await db.prepare(
-    `SELECT file_type AS type, file_name AS name, COUNT(*) AS n FROM imgbed_files GROUP BY file_type, file_name`,
-  ).all<{ type: string; name: string; n: number }>()
+    `SELECT category, COUNT(*) AS n FROM imgbed_files GROUP BY category`,
+  ).all<{ category: string; n: number }>()
   const access = await db.prepare(
     `SELECT
        SUM(CASE WHEN list_type = 'Block' OR (label = 'adult' AND list_type <> 'White') THEN 0 ELSE 1 END) AS normal,
@@ -586,8 +589,7 @@ export async function getStats(
   ).all<{ label: string; n: number }>()
   const categoryStats: Record<string, number> = {}
   for (const row of category.results ?? []) {
-    const key = categoryFor(row.type, row.name)
-    categoryStats[key] = (categoryStats[key] ?? 0) + row.n
+    categoryStats[row.category] = (categoryStats[row.category] ?? 0) + row.n
   }
   const labelStats: Record<string, number> = {}
   for (const row of labels.results ?? []) labelStats[row.label || 'None'] = row.n
@@ -614,16 +616,16 @@ export async function getStats(
       return start === end ? dayLabel(start) : `${dayLabel(start)}~${dayLabel(end)}`
     })
     const rows = await db.prepare(
-      `SELECT created_at, file_type, file_name, directory FROM imgbed_files WHERE created_at >= ?1 AND created_at < ?2`,
+      `SELECT created_at, category, directory FROM imgbed_files WHERE created_at >= ?1 AND created_at < ?2`,
     ).bind(rangeStart * 86_400_000 + offset * 60_000, (rangeEnd + 1) * 86_400_000 + offset * 60_000)
-      .all<{ created_at: number; file_type: string; file_name: string; directory: string }>()
+      .all<{ created_at: number; category: string; directory: string }>()
     const total = Array(buckets).fill(0) as number[]
     const groups = { category: new Map<string, number[]>(), directory: new Map<string, number[]>() }
     for (const row of rows.results ?? []) {
       const index = Math.floor((localDay(row.created_at, offset) - rangeStart) / bucket)
       if (index < 0 || index >= buckets) continue
       total[index] += 1
-      const categoryName = categoryFor(row.file_type, row.file_name)
+      const categoryName = row.category
       for (const [map, name] of [[groups.category, categoryName], [groups.directory, row.directory || '/']] as const) {
         const data = map.get(name) ?? Array(buckets).fill(0)
         data[index] += 1
@@ -742,9 +744,9 @@ export async function getSidebarData(
   const days = Math.max(7, Math.min(366, Math.trunc(options.days ?? 90)))
   const cutoff = Date.now() - days * 86_400_000
   const counts = await db.prepare(
-    `SELECT file_type, file_name, COUNT(*) AS n, SUM(favorite) AS favorite, SUM(pinned) AS pinned
-       FROM imgbed_files GROUP BY file_type, file_name`,
-  ).all<{ file_type: string; file_name: string; n: number; favorite: number; pinned: number }>()
+    `SELECT category, COUNT(*) AS n, SUM(favorite) AS favorite, SUM(pinned) AS pinned
+       FROM imgbed_files GROUP BY category`,
+  ).all<{ category: string; n: number; favorite: number; pinned: number }>()
   const channelRows = await db.prepare(
     `SELECT channel, channel_name AS channelName, COUNT(*) AS n
        FROM imgbed_files GROUP BY channel, channel_name ORDER BY n DESC, channel, channel_name`,
@@ -766,10 +768,9 @@ export async function getSidebarData(
     total += Number(row.n)
     favorite += Number(row.favorite ?? 0)
     pinned += Number(row.pinned ?? 0)
-    const category = categoryFor(row.file_type, row.file_name)
-    if (category === 'images') images += Number(row.n)
-    else if (category === 'videos') videos += Number(row.n)
-    else if (category === 'audios') audios += Number(row.n)
+    if (row.category === 'images') images += Number(row.n)
+    else if (row.category === 'videos') videos += Number(row.n)
+    else if (row.category === 'audios') audios += Number(row.n)
   }
   return {
     counts: {

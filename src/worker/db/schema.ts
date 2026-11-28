@@ -5317,6 +5317,25 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     skipIfColumnExists: { table: 'imgbed_upload_sessions', column: 'declared_size' },
     statements: [`ALTER TABLE imgbed_upload_sessions ADD COLUMN declared_size INTEGER NOT NULL DEFAULT 0`],
   },
+  {
+    version: 483,
+    skipIfColumnExists: { table: 'imgbed_files', column: 'category' },
+    statements: [
+      `ALTER TABLE imgbed_files ADD COLUMN category TEXT NOT NULL DEFAULT 'other'`,
+      `UPDATE imgbed_files
+         SET category = CASE
+           WHEN file_type LIKE 'image/%' OR lower(file_name) GLOB '*.png' OR lower(file_name) GLOB '*.jpg' OR lower(file_name) GLOB '*.jpeg' OR lower(file_name) GLOB '*.gif' OR lower(file_name) GLOB '*.webp' OR lower(file_name) GLOB '*.avif' OR lower(file_name) GLOB '*.svg' OR lower(file_name) GLOB '*.bmp' OR lower(file_name) GLOB '*.ico' OR lower(file_name) GLOB '*.tif' OR lower(file_name) GLOB '*.tiff' OR lower(file_name) GLOB '*.heic' THEN 'images'
+           WHEN file_type LIKE 'video/%' OR lower(file_name) GLOB '*.mp4' OR lower(file_name) GLOB '*.webm' OR lower(file_name) GLOB '*.mov' OR lower(file_name) GLOB '*.m4v' OR lower(file_name) GLOB '*.mkv' OR lower(file_name) GLOB '*.avi' OR lower(file_name) GLOB '*.3gp' OR lower(file_name) GLOB '*.mpeg' OR lower(file_name) GLOB '*.mpg' OR lower(file_name) GLOB '*.ts' OR lower(file_name) GLOB '*.flv' OR lower(file_name) GLOB '*.wmv' OR lower(file_name) GLOB '*.rmvb' THEN 'videos'
+           WHEN file_type LIKE 'audio/%' OR lower(file_name) GLOB '*.mp3' OR lower(file_name) GLOB '*.wav' OR lower(file_name) GLOB '*.flac' OR lower(file_name) GLOB '*.aac' OR lower(file_name) GLOB '*.m4a' OR lower(file_name) GLOB '*.ogg' OR lower(file_name) GLOB '*.opus' OR lower(file_name) GLOB '*.wma' OR lower(file_name) GLOB '*.ape' THEN 'audios'
+           WHEN file_type LIKE 'text/%' OR lower(file_name) GLOB '*.txt' OR lower(file_name) GLOB '*.md' OR lower(file_name) GLOB '*.markdown' OR lower(file_name) GLOB '*.json' OR lower(file_name) GLOB '*.xml' OR lower(file_name) GLOB '*.yaml' OR lower(file_name) GLOB '*.yml' OR lower(file_name) GLOB '*.csv' OR lower(file_name) GLOB '*.tsv' OR lower(file_name) GLOB '*.log' OR lower(file_name) GLOB '*.ini' OR lower(file_name) GLOB '*.conf' OR lower(file_name) GLOB '*.html' OR lower(file_name) GLOB '*.htm' OR lower(file_name) GLOB '*.css' OR lower(file_name) GLOB '*.js' OR lower(file_name) GLOB '*.mjs' OR lower(file_name) GLOB '*.ts' OR lower(file_name) GLOB '*.sh' OR lower(file_name) GLOB '*.py' OR lower(file_name) GLOB '*.sql' THEN 'txt'
+           WHEN lower(file_name) GLOB '*.pdf' OR lower(file_name) GLOB '*.doc' OR lower(file_name) GLOB '*.docx' OR lower(file_name) GLOB '*.odt' OR lower(file_name) GLOB '*.rtf' OR lower(file_name) GLOB '*.xls' OR lower(file_name) GLOB '*.xlsx' OR lower(file_name) GLOB '*.ods' OR lower(file_name) GLOB '*.ppt' OR lower(file_name) GLOB '*.pptx' OR lower(file_name) GLOB '*.odp' THEN 'documents'
+           WHEN lower(file_name) GLOB '*.zip' OR lower(file_name) GLOB '*.rar' OR lower(file_name) GLOB '*.7z' OR lower(file_name) GLOB '*.tar' OR lower(file_name) GLOB '*.gz' OR lower(file_name) GLOB '*.tgz' OR lower(file_name) GLOB '*.bz2' OR lower(file_name) GLOB '*.xz' THEN 'archives'
+           ELSE 'other'
+         END
+       WHERE category = 'other'`,
+      `CREATE INDEX IF NOT EXISTS idx_imgbed_files_category ON imgbed_files(category, created_at DESC)`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

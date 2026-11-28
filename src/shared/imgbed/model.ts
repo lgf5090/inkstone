@@ -404,6 +404,9 @@ export interface ImgbedListQuery {
   skipDirectories?: boolean
   sort?: 'time' | 'size' | 'rawName' | 'fileName'
   sortOrder?: 'asc' | 'desc'
+  afterCreatedAt?: number
+  afterId?: string
+  afterPinned?: boolean
 }
 
 export interface ImgbedListResult {

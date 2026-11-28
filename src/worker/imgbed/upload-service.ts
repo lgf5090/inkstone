@@ -24,7 +24,7 @@ import {
   putWholeFile,
   type StorageFile,
 } from './storage'
-import { availableChannelsForUpload, type ResolvedChannel } from './channels'
+import { availableChannelsForUpload, invalidateChannelUsage, type ResolvedChannel } from './channels'
 import { imgbedMetric } from './metrics'
 import { newId } from '../lib/id'
 import { assertUploadAllowed, detectUploadFileType, IMGBED_SINGLE_UPLOAD_MAX_BYTES } from './upload-guard'
@@ -306,6 +306,7 @@ export async function uploadSingle(
       parts: telegramParts, uploaderId: actor.userId, createdAt: now,
     })
     await moderateUploadedImage(env, db, request, { id, fileType })
+    invalidateChannelUsage()
   } catch (error) {
     await deleteFileRow(db, id).catch((cleanupError) => {
       imgbedMetric('warn', 'maintenance.failure', { stage: 'upload-row-rollback', error: (cleanupError as Error).message })

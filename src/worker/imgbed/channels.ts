@@ -334,9 +334,22 @@ function canonicalChannelType(type: string): string {
     : type === 'discord' ? 'Discord' : type === 'huggingface' ? 'HuggingFace' : 'WebDAV'
 }
 
+let channelUsageCache: { at: number; rows: Awaited<ReturnType<typeof getChannelUsage>> } | null = null
+
+export function invalidateChannelUsage(): void {
+  channelUsageCache = null
+}
+
+async function cachedChannelUsage(db: D1Database): Promise<Awaited<ReturnType<typeof getChannelUsage>>> {
+  if (channelUsageCache && Date.now() - channelUsageCache.at < 10_000) return channelUsageCache.rows
+  const rows = await getChannelUsage(db)
+  channelUsageCache = { at: Date.now(), rows }
+  return rows
+}
+
 export async function availableChannelsForUpload(env: Env, db: D1Database): Promise<ResolvedChannel[]> {
   const channels = await listResolvedChannels(env, db)
-  const usage = await getChannelUsage(db)
+  const usage = await cachedChannelUsage(db)
   return channels.filter((channel) => {
     if (!channel.quota.enabled || !channel.quota.limitGB) return true
     const used = usage.find((row) => row.channelName === channel.name || row.channel === canonicalChannelType(channel.type))

@@ -9,7 +9,7 @@ import { deleteFileRow, deleteUploadParts, fileExists, getSettingsGroup, insertF
 import { parseSecuritySettings } from '@shared/imgbed/settings'
 import { lookupAddress } from './upload-service'
 import { assertUploadAllowed, detectUploadFileType, readUploadBody, readUploadForm, readUploadJson } from './upload-guard'
-import { availableChannelsForUpload, resolveSessionChannel } from './channels'
+import { availableChannelsForUpload, invalidateChannelUsage, resolveSessionChannel } from './channels'
 import { pickChannel } from './upload-service'
 import { abortMultipart, completeMultipart, createMultipart, deleteWholeFile, putDiscordPart, putTelegramPart, uploadMultipartPart, type MultipartSession } from './storage'
 import { newId } from '../lib/id'
@@ -251,6 +251,7 @@ imgbedUploadRoutes.post('/uploads/:id/complete', async (c) => {
         parts: storedParts, uploaderId: actor!.userId, createdAt: now,
       })
       await moderateUploadedImage(c.env, c.env.DB, c.req.raw, fileRecord)
+      invalidateChannelUsage()
     } catch (error) {
       await deleteFileRow(c.env.DB, fileRecord.id).catch((cleanupError) => {
         imgbedMetric('warn', 'maintenance.failure', { stage: 'chunk-row-rollback', error: (cleanupError as Error).message })

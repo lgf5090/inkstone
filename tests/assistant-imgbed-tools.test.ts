@@ -43,7 +43,7 @@ function seed(role: 'owner' | 'member' = 'owner'): Seeded {
     );
     CREATE TABLE imgbed_files (
       id TEXT PRIMARY KEY, object_key TEXT NOT NULL, file_name TEXT NOT NULL, file_type TEXT NOT NULL,
-      file_size_bytes INTEGER NOT NULL, width INTEGER, height INTEGER, upload_ip TEXT,
+      category TEXT NOT NULL DEFAULT 'other', file_size_bytes INTEGER NOT NULL, width INTEGER, height INTEGER, upload_ip TEXT,
       upload_address TEXT, list_type TEXT NOT NULL DEFAULT 'None', label TEXT NOT NULL DEFAULT 'None',
       directory TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT 'upload', external_link TEXT,
       channel TEXT NOT NULL DEFAULT 'CloudflareR2', channel_name TEXT NOT NULL DEFAULT 'R2_env',
@@ -88,11 +88,11 @@ function seed(role: 'owner' | 'member' = 'owner'): Seeded {
   for (const row of rows) {
     sqlite.prepare(
       `INSERT INTO imgbed_files (
-         id, object_key, file_name, file_type, file_size_bytes, width, height, directory,
+         id, object_key, file_name, file_type, category, file_size_bytes, width, height, directory,
          source, channel, channel_name, channel_id, uploader_id, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'cfr2', 'CloudflareR2', 'R2_env', 'env_cfr2_00000000000000000000', ?, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, CASE WHEN ? = 'image/png' OR ? = 'image/jpeg' THEN 'images' ELSE 'other' END, ?, ?, ?, ?, 'cfr2', 'CloudflareR2', 'R2_env', 'env_cfr2_00000000000000000000', ?, ?, ?)`,
     ).run(
-      row.id, row.key, row.name, row.type, row.size, row.width, row.height,
+      row.id, row.key, row.name, row.type, row.type, row.type, row.size, row.width, row.height,
       row.id.slice(0, row.id.lastIndexOf('/') + 1), OWNER, row.created, row.created,
     )
     const rowid = sqlite.prepare('SELECT rowid AS id FROM imgbed_files WHERE id = ?').get(row.id) as { id: number }
