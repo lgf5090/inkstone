@@ -23,6 +23,7 @@ import { YoutubeSidebar } from './sidebar/YoutubeSidebar'
 import { DiscoverToolbar } from './discover/DiscoverToolbar'
 import { RangeChips } from './discover/RangeChips'
 import { VideoList } from './discover/VideoList'
+import { SubscriptionFeed } from './discover/SubscriptionFeed'
 import { VideoDetail } from './detail/VideoDetail'
 import { QuotaDialog } from './quota/QuotaDialog'
 import { YouTubeSettingsModal } from './settings/YouTubeSettingsModal'
@@ -219,6 +220,7 @@ export function YoutubeApp() {
       const tag = library.tags.find((entry) => entry.id === view.tagId)
       return tag ? `${t('youtube.view.tag')} · ${tag.name}` : t('youtube.view.tag')
     }
+    if (view.kind === 'feed') return t('youtube.feed.title')
     if (view.kind === 'channel') {
       return library.channels.find((entry) => entry.id === view.channelId)?.data.title ?? t('youtube.view.channel')
     }
@@ -286,17 +288,28 @@ export function YoutubeApp() {
         </section>
       )}
       <div className="min-h-0 flex-1">
-        <VideoList
-          key={viewKey}
-          address={address}
-          refreshKey={refreshKey}
-          selectedId={address.videoId}
-          onSelect={selectVideo}
-          onSummary={handleSummary}
-          onBusyChange={handleBusy}
-          onVideoFound={handleFound}
-          onPageChange={changePage}
-        />
+        {view.kind === 'feed' ? (
+          <SubscriptionFeed
+            key={viewKey}
+            refreshKey={refreshKey}
+            selectedId={address.videoId}
+            onSelect={selectVideo}
+            onSummary={handleSummary}
+            onBusyChange={handleBusy}
+          />
+        ) : (
+          <VideoList
+            key={viewKey}
+            address={address}
+            refreshKey={refreshKey}
+            selectedId={address.videoId}
+            onSelect={selectVideo}
+            onSummary={handleSummary}
+            onBusyChange={handleBusy}
+            onVideoFound={handleFound}
+            onPageChange={changePage}
+          />
+        )}
       </div>
     </div>
   )

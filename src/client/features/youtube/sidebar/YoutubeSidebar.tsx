@@ -8,6 +8,7 @@ import {
   PanelLeftOpen,
   Pin,
   Plus,
+  Rss,
   Settings,
   Settings2,
   Tags,
@@ -353,6 +354,14 @@ export function YoutubeSidebar({
           />
           <SidebarLink
             collapsed
+            href="/youtube/feed"
+            label={t('youtube.feed.title')}
+            icon={<Rss size={16} />}
+            active={activeView.kind === 'feed'}
+            onActivate={() => go({ kind: 'feed' })}
+          />
+          <SidebarLink
+            collapsed
             href="/youtube/all"
             label={t('youtube.sidebar.all')}
             icon={<ListVideo size={16} />}
@@ -472,6 +481,13 @@ export function YoutubeSidebar({
             icon={<Compass size={15} />}
             active={activeView.kind === 'explore'}
             onActivate={() => go({ kind: 'explore' })}
+          />
+          <SidebarLink
+            href="/youtube/feed"
+            label={t('youtube.feed.title')}
+            icon={<Rss size={15} />}
+            active={activeView.kind === 'feed'}
+            onActivate={() => go({ kind: 'feed' })}
           />
           <SidebarLink
             href="/youtube/all"

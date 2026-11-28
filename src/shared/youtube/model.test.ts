@@ -59,6 +59,7 @@ describe('the YouTube address', () => {
     expect(parseYouTubeAddress('/youtube/all', '').view).toEqual({ kind: 'library', filter: 'all' })
     expect(parseYouTubeAddress('/youtube/pinned/', '').view).toEqual({ kind: 'library', filter: 'pinned' })
     expect(parseYouTubeAddress('/youtube/favorites', '').view).toEqual({ kind: 'library', filter: 'favorites' })
+    expect(parseYouTubeAddress('/youtube/feed', '').view).toEqual({ kind: 'feed' })
     expect(parseYouTubeAddress('/youtube/tags/abc', '').view).toEqual({ kind: 'tag', tagId: 'abc' })
     expect(parseYouTubeAddress('/youtube/channels/UC123', '').view).toEqual({ kind: 'channel', channelId: 'UC123' })
     expect(parseYouTubeAddress('/youtube/playlists/PL1', '').view).toEqual({ kind: 'playlist', playlistId: 'PL1' })

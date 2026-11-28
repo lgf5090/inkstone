@@ -148,6 +148,7 @@ export type YouTubeView =
   | { kind: 'tag'; tagId: string }
   | { kind: 'channel'; channelId: string }
   | { kind: 'playlist'; playlistId: string }
+  | { kind: 'feed' }
 
 export interface YouTubeAddress {
   view: YouTubeView
@@ -236,6 +237,7 @@ function viewForPath(path: string): YouTubeView {
   if (path === '/youtube/all') return { kind: 'library', filter: 'all' }
   if (path === '/youtube/pinned') return { kind: 'library', filter: 'pinned' }
   if (path === '/youtube/favorites') return { kind: 'library', filter: 'favorites' }
+  if (path === '/youtube/feed') return { kind: 'feed' }
   const tag = /^\/youtube\/tags\/([^/]+)$/.exec(path)
   if (tag) return { kind: 'tag', tagId: decodeSegment(tag[1]!) }
   const channel = /^\/youtube\/channels\/([^/]+)$/.exec(path)
@@ -263,6 +265,8 @@ export function youtubeViewPath(view: YouTubeView): string {
       return `/youtube/channels/${encodeURIComponent(view.channelId)}`
     case 'playlist':
       return `/youtube/playlists/${encodeURIComponent(view.playlistId)}`
+    case 'feed':
+      return '/youtube/feed'
     default:
       return '/youtube'
   }
@@ -278,6 +282,8 @@ export function youtubeViewKey(view: YouTubeView): string {
       return `channel:${view.channelId}`
     case 'playlist':
       return `playlist:${view.playlistId}`
+    case 'feed':
+      return 'feed'
     default:
       return 'explore'
   }

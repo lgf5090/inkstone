@@ -22,6 +22,7 @@ import type {
   YouTubeCommentPage,
   YouTubeCommentSort,
 } from '@shared/youtube/comments'
+import type { YouTubeFeedResponse } from '@shared/youtube/feed'
 
 export type {
   YouTubeCommentPage,
@@ -107,6 +108,10 @@ export function testYouTubeConnection(apiKey?: string): Promise<{ ok: true }> {
 
 export function fetchQuota(signal?: AbortSignal): Promise<YouTubeQuotaData> {
   return request('/api/youtube/quota', { signal })
+}
+
+export function fetchSubscriptionFeed(signal?: AbortSignal): Promise<YouTubeFeedResponse> {
+  return request('/api/youtube/feed', { signal })
 }
 
 export function fetchLibrary(signal?: AbortSignal): Promise<YouTubeLibrary> {
