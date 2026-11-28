@@ -733,6 +733,21 @@ export class NavStore {
     return { moved: valid.length, failed: ids.filter((id) => !owned.has(id)) }
   }
 
+  async tagLinks(ids: readonly string[], tags: readonly string[]): Promise<{ tagged: string[]; failed: string[] }> {
+    const owned = new Set((await this.linksByIds(ids)).map((row) => row.id))
+    const valid = ids.filter((id) => owned.has(id))
+    const normalized = normalizeNavTags(tags)
+    const now = Date.now()
+    const statements: D1PreparedStatement[] = []
+    for (const id of valid) {
+      statements.push(this.db.prepare('DELETE FROM nav_link_tags WHERE user_id = ?1 AND link_id = ?2').bind(this.userId, id))
+      statements.push(this.db.prepare('UPDATE nav_links SET updated_at = ?1 WHERE user_id = ?2 AND id = ?3').bind(now, this.userId, id))
+      for (const tag of normalized) statements.push(this.db.prepare('INSERT INTO nav_link_tags (user_id, link_id, tag) VALUES (?1, ?2, ?3)').bind(this.userId, id, tag))
+    }
+    for (const chunk of inChunks(statements, MAX_BATCH_STATEMENTS)) await this.db.batch(chunk)
+    return { tagged: valid, failed: ids.filter((id) => !owned.has(id)) }
+  }
+
   async rewriteLinks(ids: readonly string[], template: string): Promise<{ updated: { id: string; url: string }[]; failed: { id: string; error: string }[] }> {
     const rows = new Map((await this.linksByIds(ids)).map((row) => [row.id, row]))
     const updated: { id: string; url: string }[] = []

@@ -412,6 +412,10 @@ navDataRoutes.post('/links/batch', async (c) => {
     if (hidden.has(input.fallbackCategoryId)) throw ApiError.notFound('Category not found')
     return c.json(await nav.moveLinks(input.ids, input.fallbackCategoryId))
   }
+  if (input.action === 'tags') {
+    if (!input.tags) throw ApiError.badRequest('tags are required')
+    return c.json(await nav.tagLinks(input.ids, input.tags))
+  }
   if (!input.template) throw ApiError.badRequest('template is required')
   return c.json(await nav.rewriteLinks(input.ids, input.template))
 })

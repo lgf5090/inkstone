@@ -89,10 +89,11 @@ export const NavVisitsSchema = z.object({
 })
 
 export const NavBatchSchema = z.object({
-  action: z.enum(['delete', 'move', 'rewrite']),
+  action: z.enum(['delete', 'move', 'rewrite', 'tags']),
   ids: z.array(navId).min(1).max(500),
   fallbackCategoryId: navId.optional(),
   template: z.string().max(NAV_LIMITS.url).optional(),
+  tags: tags.optional(),
 })
 
 export const NavMetadataSchema = z.object({ url: linkUrl })

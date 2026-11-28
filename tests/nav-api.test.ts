@@ -1744,6 +1744,18 @@ describe('batch link operations', () => {
     expect(unlocked.entries.map((entry) => entry.link.id)).toContain(link.id)
   })
 
+  it('applies tags to a batch of links and reports unowned ids', async () => {
+    const category = await createCategory(USER_A, 'Batch tags')
+    const first = await createLink(USER_A, category.id, 'First tagged')
+    const second = await createLink(USER_A, category.id, 'Second tagged')
+    const missing = newNavId()
+    const response = await call('POST', '/api/nav/links/batch', { body: { action: 'tags', ids: [first.id, second.id, missing], tags: ['Batch', 'batch'] } })
+    expect(response.status).toBe(200)
+    expect(await json(response)).toEqual({ tagged: [first.id, second.id], failed: [missing] })
+    const result = await json<NavSearchResult>(await call('GET', '/api/nav/search?tag=batch'))
+    expect(result.links.map((link) => link.id).sort()).toEqual([first.id, second.id].sort())
+  })
+
   it('moves links to another owned category and reports missing ids', async () => {
     const from = await createCategory(USER_A, 'From')
     const to = await createCategory(USER_A, 'To')

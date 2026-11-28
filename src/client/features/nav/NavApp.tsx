@@ -23,7 +23,7 @@ import { useUi } from '../../store/ui'
 import { useSession } from '../../store/session'
 import { AssistantDock, useAssistantToolRefresh } from '../chat'
 import {
-  buildSearchUrl, isHttpUrl, linkMatchesQuery,
+  buildSearchUrl, isHttpUrl, linkMatchesQuery, normalizeNavTags,
   type NavCategory, type NavLink,
 } from '@shared/nav/model'
 import type { NavAssistantContext } from '@shared/nav/assistant-context'
@@ -139,11 +139,13 @@ interface CategoryRowProps {
   onToggle?: () => void
   onContextMenu?: (event: React.MouseEvent) => void
   onMenuAt?: (point: { x: number; y: number }) => void
+  onDragOver?: (event: React.DragEvent) => void
+  onDropLink?: (event: React.DragEvent) => void
 }
 
 const LONG_PRESS_MS = 480
 
-function CategoryRow({ label, icon, count, active, locked, small, expanded, hasChildren, onSelect, onToggle, onContextMenu, onMenuAt }: CategoryRowProps) {
+function CategoryRow({ label, icon, count, active, locked, small, expanded, hasChildren, onSelect, onToggle, onContextMenu, onMenuAt, onDragOver, onDropLink }: CategoryRowProps) {
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null)
   const suppressed = useRef(false)
 
@@ -180,6 +182,8 @@ function CategoryRow({ label, icon, count, active, locked, small, expanded, hasC
   return (
     <div
       onContextMenu={onContextMenu}
+      onDragOver={onDragOver}
+      onDrop={onDropLink}
       className={cn('flex items-center gap-0.5 rounded-[var(--r-sm)]', active ? 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]')}
     >
       {!small && (
@@ -301,6 +305,9 @@ function NavAppContent() {
   const [suggestionIndex, setSuggestionIndex] = useState(-1)
   const [searchAttempt, setSearchAttempt] = useState(0)
   const [dragId, setDragId] = useState<string | null>(null)
+  const [selectedLinks, setSelectedLinks] = useState<Set<string>>(new Set())
+  const [bulkTags, setBulkTags] = useState('')
+  const [bulkCategory, setBulkCategory] = useState('')
   const [menuLink, setMenuLink] = useState<NavLink | null>(null)
   const [categoryMenu, setCategoryMenu] = useState<{ category: NavCategory | null; point: { x: number; y: number } } | null>(null)
   const context = useContextMenu()
@@ -335,6 +342,7 @@ function NavAppContent() {
   useEffect(() => {
     setSortingPinned(false)
     setSortingNormal(false)
+    setSelectedLinks(new Set())
   }, [pageKey])
   useEffect(() => { setRootScope('all') }, [selectedCategory])
   // The handler closes over `openEditor`, which is rebuilt every render, so the latest one is parked in a
@@ -604,6 +612,52 @@ function NavAppContent() {
     try { await deleteLink(link.id) } catch (reason) { toast({ ...navErrorToast(reason) , tone: 'danger' }) }
   }
 
+  function toggleLinkSelection(link: NavLink): void {
+    setSelectedLinks((current) => {
+      const next = new Set(current)
+      if (next.has(link.id)) next.delete(link.id)
+      else next.add(link.id)
+      return next
+    })
+  }
+
+  async function bulkMove(): Promise<void> {
+    if (!bulkCategory || selectedLinks.size === 0) return
+    try {
+      await useNavStore.getState().batch({ action: 'move', ids: [...selectedLinks], fallbackCategoryId: bulkCategory })
+      setSelectedLinks(new Set())
+      toast({ title: t('nav.bulk.moved'), tone: 'success' })
+    } catch (reason) { toast({ ...navErrorToast(reason), tone: 'danger' }) }
+  }
+
+  async function bulkTag(): Promise<void> {
+    if (selectedLinks.size === 0) return
+    try {
+      await useNavStore.getState().batch({ action: 'tags', ids: [...selectedLinks], tags: normalizeNavTags(bulkTags.split(',')) })
+      setSelectedLinks(new Set())
+      setBulkTags('')
+      toast({ title: t('nav.bulk.tagged'), tone: 'success' })
+    } catch (reason) { toast({ ...navErrorToast(reason), tone: 'danger' }) }
+  }
+
+  async function bulkDelete(): Promise<void> {
+    if (selectedLinks.size === 0) return
+    if (!(await confirm({ title: t('nav.bulk.delete_confirm'), description: t('nav.checker.selected', { count: selectedLinks.size }), confirmLabel: t('nav.delete'), tone: 'danger' }))) return
+    try {
+      await useNavStore.getState().batch({ action: 'delete', ids: [...selectedLinks] })
+      setSelectedLinks(new Set())
+      toast({ title: t('nav.bulk.deleted'), tone: 'success' })
+    } catch (reason) { toast({ ...navErrorToast(reason), tone: 'danger' }) }
+  }
+
+  function dropLinkIntoCategory(event: React.DragEvent, categoryId: string): void {
+    if (!dragId) return
+    event.preventDefault()
+    const id = dragId
+    setDragId(null)
+    void updateLink(id, { categoryId }).catch((reason) => toast({ ...navErrorToast(reason), tone: 'danger' }))
+  }
+
   async function togglePin(link: NavLink): Promise<void> {
     try { await updateLink(link.id, { pinned: !link.pinned }) } catch (reason) { toast({ ...navErrorToast(reason) , tone: 'danger' }) }
   }
@@ -794,6 +848,8 @@ function NavAppContent() {
                 onToggle={() => setExpanded((current) => { const next = new Set(current); if (next.has(root.id)) next.delete(root.id); else next.add(root.id); return next })}
                 onSelect={() => chooseCategory(root)}
                 onContextMenu={(event) => openCategoryMenu(event, root)} onMenuAt={(point) => setCategoryMenu({ category: root, point })}
+                onDragOver={(event) => { if (dragId) { event.preventDefault(); event.dataTransfer.dropEffect = 'move' } }}
+                onDropLink={(event) => dropLinkIntoCategory(event, root.id)}
               />
               {open && children.map((child) => (
                 <div key={child.id} className="ml-3 border-l border-[var(--border-subtle)] pl-1">
@@ -806,6 +862,8 @@ function NavAppContent() {
                     small
                     onSelect={() => chooseCategory(root, child.id)}
                     onContextMenu={(event) => openCategoryMenu(event, child)} onMenuAt={(point) => setCategoryMenu({ category: child, point })}
+                    onDragOver={(event) => { if (dragId) { event.preventDefault(); event.dataTransfer.dropEffect = 'move' } }}
+                    onDropLink={(event) => dropLinkIntoCategory(event, child.id)}
                   />
                 </div>
               ))}
@@ -951,6 +1009,21 @@ function NavAppContent() {
             </div>
           )}
 
+          {selectedLinks.size > 0 && (
+            <section aria-label={t('nav.bulk.title')} className="mb-3 flex flex-wrap items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-2">
+              <span className="text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{t('nav.checker.selected', { count: selectedLinks.size })}</span>
+              <Input value={bulkTags} onChange={(event) => setBulkTags(event.target.value)} placeholder={t('nav.bulk.tags_placeholder')} aria-label={t('nav.bulk.tags')} className="w-40" />
+              <Button size="sm" variant="secondary" onClick={() => void bulkTag()}>{t('nav.bulk.tag')}</Button>
+              <Select value={bulkCategory} onChange={(event) => setBulkCategory(event.target.value)} aria-label={t('nav.bulk.move')} className="w-40">
+                <option value="">{t('nav.bulk.move')}</option>
+                {categories.map((category) => <option key={category.id} value={category.id}>{categoryDisplayName(category.name, category.kind)}</option>)}
+              </Select>
+              <Button size="sm" variant="secondary" disabled={!bulkCategory} onClick={() => void bulkMove()}>{t('nav.bulk.move')}</Button>
+              <Button size="sm" variant="danger" onClick={() => void bulkDelete()}>{t('nav.delete')}</Button>
+              <Button size="sm" variant="ghost" onClick={() => setSelectedLinks(new Set())}>{t('nav.bulk.clear')}</Button>
+            </section>
+          )}
+
           {showSmart && recent.length > 0 && (
             <section className="mb-5">
               <SectionTitle icon={<History size={14} />} title={t('nav.recent')} count={recent.length} action={<span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('nav.recent_quota', { shown: recent.length, quota: settings.display.recentLinksCount })}</span>} />
@@ -992,7 +1065,7 @@ function NavAppContent() {
                 columns={settings.display.columns}
                 resetKey={`pinned:${pageKey}`}
                 scrollRootRef={mainRef}
-                renderLink={(link) => <LinkCard key={link.id} link={link} detailed={detailed} sorting={sortingPinned} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={(item, direction, trigger) => void moveWithin(pinned, item, direction, null, trigger)} onDropOn={(target) => dropOn(pinned, target, null)} onDragStart={(item) => setDragId(item.id)} onDragEnd={() => setDragId(null)} />}
+                renderLink={(link) => <LinkCard key={link.id} link={link} detailed={detailed} sorting={sortingPinned} selected={selectedLinks.has(link.id)} onSelect={toggleLinkSelection} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={(item, direction, trigger) => void moveWithin(pinned, item, direction, null, trigger)} onDropOn={(target) => dropOn(pinned, target, null)} onDragStart={(item) => setDragId(item.id)} onDragEnd={() => setDragId(null)} />}
               />
               {hasMorePinned && (
                 <div className="mt-3 flex justify-center">
@@ -1025,7 +1098,7 @@ function NavAppContent() {
                   columns={settings.display.columns}
                   resetKey={`normal:${pageKey}`}
                   scrollRootRef={mainRef}
-                  renderLink={(link) => <LinkCard key={link.id} link={link} detailed={detailed} sorting={sortingNormal} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={(item, direction, trigger) => void moveWithin(normal, item, direction, normalScopeId, trigger)} onDropOn={(target) => dropOn(normal, target, normalScopeId)} onDragStart={(item) => setDragId(item.id)} onDragEnd={() => setDragId(null)} />}
+                  renderLink={(link) => <LinkCard key={link.id} link={link} detailed={detailed} sorting={sortingNormal} selected={selectedLinks.has(link.id)} onSelect={toggleLinkSelection} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={(item, direction, trigger) => void moveWithin(normal, item, direction, normalScopeId, trigger)} onDropOn={(target) => dropOn(normal, target, normalScopeId)} onDragStart={(item) => setDragId(item.id)} onDragEnd={() => setDragId(null)} />}
                 />
                 {hasMoreNormal && (
                   <div ref={loadMoreRef} className="mt-3 flex justify-center">

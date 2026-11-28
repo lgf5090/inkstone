@@ -4,6 +4,7 @@ import { avatarTint, initialFor, isHttpUrl, type NavLink } from '@shared/nav/mod
 import { t, tCount } from '../../lib/i18n'
 import { cn } from '../../lib/cn'
 import { Badge, IconButton } from '../../components/primitives'
+import { Checkbox } from '../../components/form'
 
 const AVATAR_TINT_MIX = 18
 const AVATAR_GLYPH_RATIO = 0.38
@@ -15,6 +16,8 @@ interface CardProps {
   detailed: boolean
   visitCount?: number
   sorting: boolean
+  selected?: boolean
+  onSelect?: (link: NavLink) => void
   onOpen: (link: NavLink) => void
   onEdit: (link: NavLink) => void
   onDelete: (link: NavLink) => void
@@ -41,26 +44,26 @@ function LinkIcon({ link, size = 40 }: { link: NavLink; size?: number }) {
   )
 }
 
-export function LinkCard({ link, detailed, visitCount, sorting, onOpen, onEdit, onDelete, onMenu, onMove, onDropOn, onDragStart, onDragEnd }: CardProps) {
+export function LinkCard({ link, detailed, visitCount, sorting, selected, onSelect, onOpen, onEdit, onDelete, onMenu, onMove, onDropOn, onDragStart, onDragEnd }: CardProps) {
   const titleId = `nav-title-${link.id}`
   const anchorProps = isHttpUrl(link.url)
     ? { href: link.url, target: '_blank', rel: 'noopener noreferrer' }
     : { href: link.url }
   return (
     <article
-      draggable={sorting}
+      draggable
       className={cn(
         'group relative flex min-w-0 flex-col rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] transition-[transform,box-shadow,border-color,background-color] duration-[var(--dur-fast)] hover:-translate-y-0.5 hover:border-[var(--border-default)] hover:bg-[var(--bg-raised)] hover:shadow-[var(--shadow-soft)] [content-visibility:auto]',
         detailed ? CARD_DETAILED_CLASS : CARD_SIMPLE_CLASS,
         sorting && 'cursor-grab',
       )}
       onContextMenu={(event) => { event.preventDefault(); onMenu(link, { x: event.clientX, y: event.clientY }) }}
-      onDragStart={(event) => { if (!sorting) { event.preventDefault(); return }; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', link.id); onDragStart?.(link) }}
+      onDragStart={(event) => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', link.id); onDragStart?.(link) }}
       onDragEnd={() => onDragEnd?.()}
       onDragOver={(event) => { if (sorting) event.preventDefault() }}
       onDrop={(event) => { if (sorting) { event.preventDefault(); onDropOn(link) } }}
     >
-      <a {...anchorProps} draggable={sorting ? false : undefined} aria-labelledby={titleId} className="absolute inset-0 z-0 rounded-[var(--r-md)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]" onClick={() => onOpen(link)} onAuxClick={(event) => { if (event.button === 1) onOpen(link) }} />
+      <a {...anchorProps} draggable={false} aria-labelledby={titleId} className="absolute inset-0 z-0 rounded-[var(--r-md)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]" onClick={() => onOpen(link)} onAuxClick={(event) => { if (event.button === 1) onOpen(link) }} />
       <div className="pointer-events-none relative z-10 flex min-w-0 items-center gap-2.5">
         <LinkIcon link={link} size={detailed ? 40 : 32} />
         <div className="flex min-w-0 flex-1 items-center gap-1.5 pr-9 [@media(hover:hover)]:pr-0">
@@ -68,7 +71,8 @@ export function LinkCard({ link, detailed, visitCount, sorting, onOpen, onEdit, 
           {link.pinned && <Pin size={11} className="shrink-0 text-[var(--warning)]" aria-label={t('nav.pinned')} role="img" />}
           {typeof visitCount === 'number' && visitCount > 0 && <Badge tone="neutral" className="shrink-0 whitespace-nowrap">{tCount('nav.visit_count', visitCount)}</Badge>}
         </div>
-        <div className={cn('pointer-events-auto absolute right-0.5 top-0.5 z-20 flex items-center gap-0.5', !sorting && 'opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100')}>
+        <div className={cn('pointer-events-auto absolute right-0.5 top-0.5 z-20 flex items-center gap-0.5', !sorting && !selected && 'opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100')}>
+          {onSelect && <Checkbox checked={Boolean(selected)} onChange={() => onSelect(link)} ariaLabel={`${t('nav.select')} ${link.title}`} className="bg-[var(--bg-surface)]" />}
           {/* Four stops per card made the list the longest tab ring in the app; the same two actions are
               in the menu below, which is keyboard reachable and announces itself. */}
           <span className="hidden [@media(hover:hover)]:inline-flex"><IconButton label={t('nav.edit')} tabIndex={-1} onClick={() => onEdit(link)}><Pencil size={13} /></IconButton><IconButton label={t('nav.delete')} tabIndex={-1} onClick={() => onDelete(link)}><Trash2 size={13} /></IconButton></span>

@@ -234,6 +234,35 @@ describe('navigation focus and accessible names', () => {
     expect(document.body.textContent).not.toContain('Other tag')
   })
 
+  it('applies bulk tags to selected cards through the batch endpoint', async () => {
+    const batch = vi.spyOn(navApi, 'batch').mockResolvedValue({ tagged: [LINK.id], failed: [] })
+    mountNavApp([LINK])
+    await flush()
+    click(buttonByLabel(`${t('nav.select')} ${LINK.title}`, document))
+    const tags = document.querySelector<HTMLInputElement>(`input[aria-label="${t('nav.bulk.tags')}"]`)!
+    setInputValue(tags, 'bulk, work')
+    click(buttonByText(t('nav.bulk.tag'), document))
+    await flush()
+    expect(batch).toHaveBeenCalledWith({ action: 'tags', ids: [LINK.id], tags: ['bulk', 'work'] }, [])
+  })
+
+  it('drops a dragged card onto a sidebar category', async () => {
+    const update = vi.spyOn(navApi, 'updateLink').mockResolvedValue({ link: LINK })
+    mountNavApp([LINK])
+    await flush()
+    const card = document.querySelector('article')!
+    const dataTransfer = { setData: vi.fn(), effectAllowed: '', dropEffect: '' }
+    const dragStart = new Event('dragstart', { bubbles: true })
+    Object.defineProperty(dragStart, 'dataTransfer', { value: dataTransfer })
+    act(() => card.dispatchEvent(dragStart))
+    const categoryButton = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim().startsWith('Tools'))!
+    const drop = new Event('drop', { bubbles: true, cancelable: true })
+    Object.defineProperty(drop, 'dataTransfer', { value: dataTransfer })
+    act(() => categoryButton.parentElement!.dispatchEvent(drop))
+    await flush()
+    expect(update).toHaveBeenCalledWith(LINK.id, { categoryId: CATEGORY.id }, [])
+  })
+
   it('puts the caret in the title field when the link editor opens', async () => {
     rendered = renderElement(
       <>

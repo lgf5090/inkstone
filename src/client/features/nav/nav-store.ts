@@ -51,7 +51,7 @@ interface NavState {
   updateLink: (id: string, body: unknown) => Promise<NavLink>
   deleteLink: (id: string) => Promise<void>
   reorderLinks: (scope: 'pinned' | 'category', orderedIds: string[], categoryId?: string) => Promise<void>
-  batch: (body: { action: 'delete' | 'move' | 'rewrite'; ids: string[]; fallbackCategoryId?: string; template?: string }) => Promise<NavBatchResult>
+  batch: (body: { action: 'delete' | 'move' | 'rewrite' | 'tags'; ids: string[]; fallbackCategoryId?: string; template?: string; tags?: string[] }) => Promise<NavBatchResult>
   saveDisplay: (value: NavDisplaySettings) => Promise<void>
   saveSearch: (value: NavSearchSettings) => Promise<void>
   saveAiModel: (modelId: string) => Promise<void>
@@ -388,6 +388,17 @@ export const useNavStore = create<NavState>((set, get) => {
               failed.push(...page.failed)
             }
             return { moved, failed }
+          }
+          if (body.action === 'tags') {
+            const tagged: string[] = []
+            const failed: string[] = []
+            for (let index = 0; index < body.ids.length; index += BATCH_CHUNK) {
+              const page = await navApi.batch({ ...body, ids: body.ids.slice(index, index + BATCH_CHUNK) }, unlocks)
+              if (!('tagged' in page)) throw new Error('Unexpected batch response')
+              tagged.push(...page.tagged)
+              failed.push(...page.failed)
+            }
+            return { tagged, failed }
           }
           const updated: Array<{ id: string; url: string }> = []
           const failed: Array<{ id: string; error: string }> = []
