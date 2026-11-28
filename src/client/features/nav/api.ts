@@ -46,6 +46,7 @@ const ERROR_KEYS: Record<string, string> = {
   nav_webdav_failed: 'nav.error.webdav',
   internal: 'nav.error.internal',
   nav_order_mismatch: 'nav.error.order_mismatch',
+  nav_locked_categories: 'nav.error.locked_categories',
 }
 
 function localizedError(code: string, fallback: string): string {
@@ -92,10 +93,10 @@ export async function navFetch<T>(path: string, options: NavRequestOptions = {})
 
 export const navApi = {
   bootstrap: (unlocks: readonly string[]) => navFetch<NavBootstrapResponse>('/api/nav', { unlocks }),
-  createCategory: (body: unknown) => navFetch<NavCategoryResponse>('/api/nav/categories', { method: 'POST', body }),
-  updateCategory: (id: string, body: unknown) => navFetch<NavCategoryResponse>(`/api/nav/categories/${id}`, { method: 'PATCH', body }),
-  deleteCategory: (id: string, fallbackCategoryId: string) => navFetch<{ ok: true }>(`/api/nav/categories/${id}`, { method: 'DELETE', body: { fallbackCategoryId } }),
-  orderCategories: (parentId: string | null, orderedIds: string[]) => navFetch<{ ok: true }>('/api/nav/categories/order', { method: 'POST', body: { parentId, orderedIds } }),
+  createCategory: (body: unknown, unlocks?: readonly string[]) => navFetch<NavCategoryResponse>('/api/nav/categories', { method: 'POST', body, unlocks }),
+  updateCategory: (id: string, body: unknown, unlocks?: readonly string[]) => navFetch<NavCategoryResponse>(`/api/nav/categories/${id}`, { method: 'PATCH', body, unlocks }),
+  deleteCategory: (id: string, fallbackCategoryId: string, unlocks?: readonly string[]) => navFetch<{ ok: true }>(`/api/nav/categories/${id}`, { method: 'DELETE', body: { fallbackCategoryId }, unlocks }),
+  orderCategories: (parentId: string | null, orderedIds: string[], unlocks?: readonly string[]) => navFetch<{ ok: true }>('/api/nav/categories/order', { method: 'POST', body: { parentId, orderedIds }, unlocks }),
   unlockCategory: (id: string, password: string) => navFetch<{ token: string; expiresAt: number }>(`/api/nav/categories/${id}/unlock`, { method: 'POST', body: { password } }),
   createLink: (body: unknown, unlocks?: readonly string[]) => navFetch<NavLinkResponse>('/api/nav/links', { method: 'POST', body, unlocks }),
   updateLink: (id: string, body: unknown, unlocks?: readonly string[]) => navFetch<NavLinkResponse>(`/api/nav/links/${id}`, { method: 'PATCH', body, unlocks }),
@@ -108,10 +109,10 @@ export const navApi = {
   backupConfig: () => navFetch<NavBackupConfigResponse>('/api/nav/webdav/config'),
   saveBackupConfig: (body: { url?: string; username?: string; password?: string; schedule?: string; retention?: number }) => navFetch<NavBackupConfigResponse>('/api/nav/webdav/config', { method: 'PUT', body }),
   webdavTest: (config?: { url?: string; username?: string; password?: string }) => navFetch<NavWebdavTestResponse>('/api/nav/webdav/test', { method: 'POST', body: config ?? {} }),
-  webdavBackup: (body: { timestamped?: boolean; url?: string; username?: string; password?: string }) => navFetch<NavWebdavBackupResponse>('/api/nav/webdav/backup', { method: 'POST', body }),
-  webdavRestore: (body: { url?: string; username?: string; password?: string }) => navFetch<NavRestoreResponse>('/api/nav/webdav/restore', { method: 'POST', body }),
-  exportBackup: () => navFetch<NavBackup>('/api/nav/backup'),
-  restoreBackup: (body: NavBackup) => navFetch<NavRestoreResponse>('/api/nav/backup/restore', { method: 'POST', body }),
+  webdavBackup: (body: { timestamped?: boolean; url?: string; username?: string; password?: string }, unlocks?: readonly string[]) => navFetch<NavWebdavBackupResponse>('/api/nav/webdav/backup', { method: 'POST', body, unlocks }),
+  webdavRestore: (body: { url?: string; username?: string; password?: string }, unlocks?: readonly string[]) => navFetch<NavRestoreResponse>('/api/nav/webdav/restore', { method: 'POST', body, unlocks }),
+  exportBackup: (unlocks?: readonly string[]) => navFetch<NavBackup>('/api/nav/backup', { unlocks }),
+  restoreBackup: (body: NavBackup, unlocks?: readonly string[]) => navFetch<NavRestoreResponse>('/api/nav/backup/restore', { method: 'POST', body, unlocks }),
   webdavForget: () => navFetch<{ ok: true }>('/api/nav/webdav/forget', { method: 'POST' }),
   uploadIcon: (file: File) => {
     const form = new FormData()

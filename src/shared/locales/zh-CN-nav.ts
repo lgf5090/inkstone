@@ -80,6 +80,7 @@ export const ZH_CN_NAV = {
   'nav.error.icon_invalid': '该图片不能用作图标',
   'nav.error.webdav': 'WebDAV 请求失败',
   'nav.error.order_mismatch': '列表已变化，请刷新后重试',
+  'nav.error.locked_categories': '请先解锁全部受保护分类，再导出或恢复导航数据',
   'nav.link.add_title': '添加链接',
   'nav.link.edit_title': '编辑链接',
   'nav.link.title': '标题',

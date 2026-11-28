@@ -246,6 +246,7 @@ interface EditorState {
   name: string
   icon: string
   passwordMode: NavPasswordMode
+  initialPasswordMode: NavPasswordMode
   password: string
   /** Editing a category that already carries a custom password: a blank field means "keep it". */
   hasCustomPassword: boolean
@@ -258,6 +259,7 @@ const EMPTY_EDITOR: EditorState = {
   name: '',
   icon: 'folder',
   passwordMode: 'none',
+  initialPasswordMode: 'none',
   password: '',
   hasCustomPassword: false,
 }
@@ -275,6 +277,7 @@ interface DeleteState {
 export function CategoryManagerModal({ open, onClose, initialEditId = null, initialParentId, initialDeleteId = null }: { open: boolean; onClose: () => void; initialEditId?: string | null; initialParentId?: string | null; initialDeleteId?: string | null }) {
   const categories = useNavStore((state) => state.categories)
   const links = useNavStore((state) => state.links)
+  const unlocks = useNavStore((state) => state.unlocks)
   const createCategory = useNavStore((state) => state.createCategory)
   const updateCategory = useNavStore((state) => state.updateCategory)
   const deleteCategory = useNavStore((state) => state.deleteCategory)
@@ -355,7 +358,11 @@ export function CategoryManagerModal({ open, onClose, initialEditId = null, init
   function fallbackChoices(target: NavCategory): { value: string; label: string }[] {
     const removed = new Set<string>([target.id])
     for (const child of tree.children.get(target.id) ?? []) removed.add(child.id)
-    return categoryOptions(categories).filter((option) => !removed.has(option.value))
+    return categoryOptions(categories).filter((option) => {
+      if (removed.has(option.value)) return false
+      const category = categories.find((item) => item.id === option.value)
+      return !category?.hasPassword || Boolean(unlocks[category.id])
+    })
   }
 
   function startCreate(parent: NavCategory | null) {
@@ -376,6 +383,7 @@ export function CategoryManagerModal({ open, onClose, initialEditId = null, init
       name: category.name,
       icon: category.icon || 'folder',
       passwordMode: category.passwordMode,
+      initialPasswordMode: category.passwordMode,
       password: '',
       hasCustomPassword: category.passwordMode === 'custom' && category.hasPassword,
     })
@@ -418,12 +426,14 @@ export function CategoryManagerModal({ open, onClose, initialEditId = null, init
 
   async function save() {
     if (!editor || !canSave) return
-    const body: { name: string; icon: string; passwordMode: NavPasswordMode; password?: string } = {
+    const body: { name: string; icon: string; passwordMode?: NavPasswordMode; password?: string } = {
       name: trimmedName,
       icon: editor.icon || 'folder',
-      passwordMode: editor.passwordMode,
     }
-    if (editor.passwordMode === 'custom' && editor.password) body.password = editor.password
+    if (editor.passwordMode !== editor.initialPasswordMode || editor.password) {
+      body.passwordMode = editor.passwordMode
+      if (editor.passwordMode === 'custom' && editor.password) body.password = editor.password
+    }
     setBusy(true)
     try {
       if (editor.id) {

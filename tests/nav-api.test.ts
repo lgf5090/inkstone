@@ -495,7 +495,7 @@ describe('category passwords and unlock tokens', () => {
 
   it('drops the unlock rows of the categories a restore removes', async () => {
     const doomed = await createCategory(USER_A, 'Doomed folder', { passwordMode: 'custom', password: 'restore-password' })
-    await seedUnlock(USER_A, doomed.id, 'restore-password')
+    const headers = await seedUnlock(USER_A, doomed.id, 'restore-password')
     const keep = await createCategory(USER_A, 'Keeper')
     expect(count('nav_category_unlocks')).toBe(1)
 
@@ -508,7 +508,7 @@ describe('category passwords and unlock tokens', () => {
       visits: {},
       settings: DEFAULT_NAV_SETTINGS,
     }
-    const restored = await call('POST', '/api/nav/backup/restore', { body: backup })
+    const restored = await call('POST', '/api/nav/backup/restore', { headers, body: backup })
     expect(restored.status, await restored.clone().text()).toBe(200)
     expect(categoryRow(doomed.id)).toBeUndefined()
     // A token left behind would open a folder re-created later under that same id.
@@ -693,6 +693,15 @@ describe('category passwords and unlock tokens', () => {
     const unlock = await json<{ token: string }>(await call('POST', `/api/nav/categories/${locked.id}/unlock`, { body: { password: 'category-password' } }))
     const headers = { 'X-Nav-Unlocks': unlock.token }
     expect((await call('PATCH', `/api/nav/categories/${locked.id}`, { headers, body: { name: 'Renamed' } })).status).toBe(200)
+    const originalHash = categoryRow(locked.id)!.password_hash
+    const preserved = await call('PATCH', `/api/nav/categories/${locked.id}`, {
+      headers,
+      body: { name: 'Renamed again', passwordMode: 'custom' },
+    })
+    expect(preserved.status).toBe(200)
+    expect(categoryRow(locked.id)!.password_hash).toBe(originalHash)
+    const child = await createCategory(USER_A, 'Child', { parentId: locked.id }, headers)
+    expect(child.parentId).toBe(locked.id)
     expect((await call('POST', '/api/nav/links/order', { headers, body: { scope: 'category', categoryId: locked.id, orderedIds: [hiddenLink.id] } })).status).toBe(200)
     expect((await call('DELETE', `/api/nav/categories/${locked.id}`, { headers, body: { fallbackCategoryId: open.id } })).status).toBe(200)
     const merged = await json<NavBootstrap>(await call('GET', '/api/nav'))
@@ -939,7 +948,17 @@ describe('category passwords and unlock tokens', () => {
     expect(row.use_default_password).toBe(1)
 
     expect((await call('POST', `/api/nav/categories/${created.id}/unlock`, { body: { password: 'nope' } })).status).toBe(401)
-    expect((await call('POST', `/api/nav/categories/${created.id}/unlock`, { body: { password: 'server-default-password' } })).status).toBe(200)
+    const unlock = await json<{ token: string }>(await call('POST', `/api/nav/categories/${created.id}/unlock`, { body: { password: 'server-default-password' } }))
+    expect(unlock.token).toBeTruthy()
+    const headers = { 'X-Nav-Unlocks': unlock.token }
+    await createLink(USER_A, created.id, 'Default hidden', {}, headers)
+    const renamed = await call('PATCH', `/api/nav/categories/${created.id}`, {
+      headers,
+      body: { name: 'Default renamed', passwordMode: 'default' },
+    })
+    expect(renamed.status).toBe(200)
+    const stillUnlocked = await json<NavBootstrap>(await call('GET', '/api/nav', { headers }))
+    expect(stillUnlocked.links.map((link) => link.title)).toContain('Default hidden')
 
     delete env.NAV_DEFAULT_CATEGORY_PASSWORD
     const unavailable = await call('POST', `/api/nav/categories/${created.id}/unlock`, { body: { password: 'server-default-password' } })
@@ -1935,7 +1954,8 @@ describe('local JSON backup', () => {
     await call('POST', '/api/nav/visits', { body: { visits: [{ linkId: openLink.id, count: 2 }] } })
     await call('PUT', '/api/nav/settings/display', { body: { navTitle: 'Snapshot' } })
 
-    const exportedResponse = await call('GET', '/api/nav/backup')
+    expect((await call('GET', '/api/nav/backup')).status).toBe(403)
+    const exportedResponse = await call('GET', '/api/nav/backup', { headers: seedHeaders })
     expect(exportedResponse.status).toBe(200)
     expect(exportedResponse.headers.get('cache-control')).toBe('no-store')
     const exported = await json<NavBackup>(exportedResponse)
@@ -1950,7 +1970,7 @@ describe('local JSON backup', () => {
     await createLink(USER_A, open.id, 'Extra Link')
     await call('PUT', '/api/nav/settings/display', { body: { navTitle: 'Changed' } })
 
-    const restoredResponse = await call('POST', '/api/nav/backup/restore', { body: exported })
+    const restoredResponse = await call('POST', '/api/nav/backup/restore', { headers: seedHeaders, body: exported })
     expect(restoredResponse.status).toBe(200)
     const restored = await json<{ restoredLinks: number; restoredCategories: number; unlockedCategoryNames: string[] }>(restoredResponse)
     expect(restored.restoredLinks).toBe(2)

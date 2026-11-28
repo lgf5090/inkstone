@@ -10,7 +10,8 @@ import type { WebdavConfig } from '@shared/types'
 import { parseBackupEndpoint } from '../backup/validation'
 import { webdavTest } from '../backup/webdav'
 import { friendlyError } from '../backup/common'
-import { NavStore } from './store'
+import { NavStore, hiddenCategories } from './store'
+import { parseUnlockTokens, resolveUnlockedCategoryIds } from './access'
 import {
   applyBackupSettings,
   buildBackup,
@@ -26,6 +27,15 @@ function userId(c: Context<AppBindings>): string {
   const id = c.get('userId') ?? c.get('user')?.id
   if (!id) throw ApiError.unauthenticated()
   return id
+}
+
+async function assertAllCategoriesUnlocked(c: Context<AppBindings>): Promise<void> {
+  const user = userId(c)
+  const nav = new NavStore(c.env.DB, user)
+  const unlocked = await resolveUnlockedCategoryIds(c.env.DB, user, parseUnlockTokens(c.req.header('x-nav-unlocks')))
+  if (hiddenCategories(await nav.categories(), unlocked).size) {
+    throw new ApiError(403, 'nav_locked_categories', 'Unlock every protected category before backing up or restoring navigation data')
+  }
 }
 
 interface RequestConfig {
@@ -142,6 +152,7 @@ navBackupRoutes.put('/webdav/config', async (c) => {
 })
 
 navBackupRoutes.post('/webdav/backup', async (c) => {
+  await assertAllCategoriesUnlocked(c)
   const raw = await readWebdavRequest(c)
   try {
     const result = await performNavBackup(c.env, userId(c), { timestamped: raw?.timestamped !== false })
@@ -153,6 +164,7 @@ navBackupRoutes.post('/webdav/backup', async (c) => {
 })
 
 navBackupRoutes.post('/webdav/restore', async (c) => {
+  await assertAllCategoriesUnlocked(c)
   try {
     const result = await restoreNavBackup(c.env, userId(c))
     return c.json(result)
@@ -163,11 +175,13 @@ navBackupRoutes.post('/webdav/restore', async (c) => {
 })
 
 navBackupRoutes.get('/backup', async (c) => {
+  await assertAllCategoriesUnlocked(c)
   const nav = new NavStore(c.env.DB, userId(c))
   return c.json(await buildBackup(nav), 200, { 'Cache-Control': 'no-store' })
 })
 
 navBackupRoutes.post('/backup/restore', async (c) => {
+  await assertAllCategoriesUnlocked(c)
   // The declared header is the client's own account of its body — a chunked request carries no
   // `content-length` at all — so measuring the bytes is the only way the limit means anything.
   const bytes = await c.req.arrayBuffer()

@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { exportBookmarkHtml, parseBookmarkHtml } from '../src/shared/nav/bookmark'
 import {
   DEFAULT_NAV_SETTINGS,
+  normalizeLinkUrl,
   type NavBootstrap,
   type NavCategory,
   type NavLink,
@@ -243,7 +244,7 @@ describe('JSON backup import', () => {
     links: [{
       id: linkId,
       title: 'Restored link',
-      url: 'https://restored.example.com/',
+      url: normalizeLinkUrl(`https://restored.example.com/${'汉'.repeat(1000)}`)!,
       icon: null,
       description: null,
       categoryId,
@@ -273,7 +274,7 @@ describe('JSON backup import', () => {
     await flush()
   }
 
-  it('previews and replaces with a complete Inkstone backup after confirmation', async () => {
+  it('previews and replaces a backup containing a 1000-character Unicode URL', async () => {
     const restore = vi.spyOn(navApi, 'restoreBackup').mockResolvedValue({
       restoredLinks: 1,
       restoredCategories: 1,
@@ -300,7 +301,7 @@ describe('JSON backup import', () => {
     await flush()
     await flush()
 
-    expect(restore).toHaveBeenCalledWith(backup)
+    expect(restore).toHaveBeenCalledWith(backup, [])
     expect(useUi.getState().toasts.at(-1)?.title).toBe(t('nav.json.restore_done'))
   })
 

@@ -9,7 +9,7 @@ import { t, tCount, translateServiceMessage } from '../../lib/i18n'
 import { useRelativeTime } from '../../lib/hooks'
 import { cn } from '../../lib/cn'
 import { navApi } from './api'
-import { useNavStore } from './nav-store'
+import { requestTokens, useNavStore } from './nav-store'
 import { navErrorLine } from './errors'
 
 interface ModalProps {
@@ -154,7 +154,7 @@ export function NavBackupModal({ open, onClose }: ModalProps) {
     setBusy(true)
     setStatus({ kind: 'loading', text: t('nav.backup.running') })
     try {
-      const result = await navApi.webdavBackup({ timestamped: true })
+      const result = await navApi.webdavBackup({ timestamped: true }, requestTokens(useNavStore.getState().unlocks))
       await refresh()
       setStatus({ kind: 'success', text: t('nav.backup.backup_ok', { name: result.filename }) })
       toast({ title: t('nav.backup.backup_ok', { name: result.filename }), tone: 'success' })
@@ -175,7 +175,7 @@ export function NavBackupModal({ open, onClose }: ModalProps) {
     setBusy(true)
     setStatus({ kind: 'loading', text: t('nav.backup.restoring') })
     try {
-      const result = await navApi.webdavRestore({})
+      const result = await navApi.webdavRestore({}, requestTokens(useNavStore.getState().unlocks))
       setStatus({ kind: 'success', text: t('nav.backup.restored') })
       toast({
         title: t('nav.backup.restored'),

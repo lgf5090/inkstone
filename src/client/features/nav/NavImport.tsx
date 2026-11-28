@@ -13,7 +13,7 @@ import { downloadTextFile } from '../../lib/export-note'
 import { cn } from '../../lib/cn'
 import { useUi } from '../../store/ui'
 import { navApi } from './api'
-import { useNavStore } from './nav-store'
+import { requestTokens, useNavStore } from './nav-store'
 import { navErrorMessage, navErrorToast } from './errors'
 
 const MAX_IMPORT_BYTES = 10 * 1024 * 1024
@@ -243,7 +243,7 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
     setJsonStatus('reading')
     setJsonError(null)
     try {
-      const backup = await navApi.exportBackup()
+      const backup = await navApi.exportBackup(requestTokens(useNavStore.getState().unlocks))
       const stamp = new Date().toISOString().slice(0, 19).replace('T', '-').replace(/:/g, '-')
       downloadTextFile(`inkstone-nav-backup-${stamp}.json`, JSON.stringify(backup, null, 2), 'application/json;charset=utf-8')
       setJsonStatus('idle')
@@ -265,7 +265,7 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
     setJsonStatus('importing')
     setJsonError(null)
     try {
-      const result = await navApi.restoreBackup(backup)
+      const result = await navApi.restoreBackup(backup, requestTokens(useNavStore.getState().unlocks))
       setJsonStatus('done')
       setJsonPreview(null)
       toast({

@@ -29,9 +29,11 @@ import {
   createCategoryUnlock,
   newCategoryPasswordHash,
   parseUnlockTokens,
+  passwordModeOf,
   recordUnlockFailure,
   resolveUnlockedCategoryIds,
   verifyCategoryPassword,
+  type NavCategoryRow,
 } from './access'
 
 export const navDataRoutes = new Hono<AppBindings>()
@@ -77,6 +79,7 @@ async function unlocked(c: Context<AppBindings>): Promise<Set<string>> {
 async function passwordFields(
   c: Context<AppBindings>,
   input: { passwordMode?: 'none' | 'custom' | 'default'; password?: string },
+  existing?: NavCategoryRow | null,
 ): Promise<{ passwordHash: string | null; useDefaultPassword: boolean }> {
   if (input.passwordMode === 'default') {
     if (!c.env.NAV_DEFAULT_CATEGORY_PASSWORD) {
@@ -85,8 +88,11 @@ async function passwordFields(
     return { passwordHash: null, useDefaultPassword: true }
   }
   if (input.passwordMode === 'custom') {
-    if (!input.password) throw ApiError.badRequest('A category password is required')
-    return { passwordHash: await newCategoryPasswordHash(input.password), useDefaultPassword: false }
+    if (input.password) return { passwordHash: await newCategoryPasswordHash(input.password), useDefaultPassword: false }
+    if (existing?.password_hash && !existing.use_default_password) {
+      return { passwordHash: existing.password_hash, useDefaultPassword: false }
+    }
+    throw ApiError.badRequest('A category password is required')
   }
   return { passwordHash: null, useDefaultPassword: false }
 }
@@ -152,10 +158,12 @@ navDataRoutes.patch('/categories/:id', async (c) => {
   if (input.name !== undefined) patch.name = input.name
   if (input.icon !== undefined) patch.icon = input.icon
   if (input.passwordMode !== undefined) {
-    const password = await passwordFields(c, input)
+    const password = await passwordFields(c, input, existing)
     patch.passwordHash = password.passwordHash
     patch.useDefaultPassword = password.useDefaultPassword
-    await clearCategoryUnlocks(c.env.DB, userId(c), id)
+    if (input.passwordMode !== passwordModeOf(existing) || input.password) {
+      await clearCategoryUnlocks(c.env.DB, userId(c), id)
+    }
   }
   const category = await nav.updateCategory(id, patch)
   return c.json({ category })

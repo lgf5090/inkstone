@@ -104,7 +104,7 @@ describe('NavBackupModal', () => {
     if (!back) throw new Error('No backup button')
     act(() => back.click())
     await flush()
-    expect(navApi.webdavBackup).toHaveBeenCalledWith({ timestamped: true })
+    expect(navApi.webdavBackup).toHaveBeenCalledWith({ timestamped: true }, [])
   })
 
   it('starts with a setup form when no target exists', async () => {

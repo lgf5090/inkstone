@@ -80,6 +80,7 @@ export const EN_US_NAV = {
   'nav.error.icon_invalid': 'That image cannot be used as an icon',
   'nav.error.webdav': 'WebDAV request failed',
   'nav.error.order_mismatch': 'The list changed. Refresh and try again',
+  'nav.error.locked_categories': 'Unlock every protected category before exporting or restoring navigation data',
   'nav.link.add_title': 'Add a link',
   'nav.link.edit_title': 'Edit link',
   'nav.link.title': 'Title',

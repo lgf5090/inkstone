@@ -65,6 +65,10 @@ let cache: CacheEntry | null = null
 let visitTimer: ReturnType<typeof setTimeout> | null = null
 let pendingVisits = new Map<string, number>()
 let listenersInstalled = false
+let loadEpoch = 0
+let visitEpoch = 0
+let unlockUserId: string | null = null
+let visitUserId: string | null = null
 
 function currentUserId(): string | null {
   return useSession.getState().user?.id ?? null
@@ -171,12 +175,19 @@ export const useNavStore = create<NavState>((set, get) => {
 
   const refresh = async (): Promise<void> => {
     const user = currentUserId()
+    const epoch = ++loadEpoch
     if (!user) {
       set({ status: 'error', error: 'unauthenticated' })
       return
     }
-    const unlocks = { ...get().unlocks, ...readUnlocks(user) }
+    const now = Date.now()
+    const current = unlockUserId === user
+      ? Object.fromEntries(Object.entries(get().unlocks).filter(([, entry]) => entry.expiresAt > now))
+      : {}
+    const unlocks = { ...current, ...readUnlocks(user) }
+    unlockUserId = user
     const data = await navApi.bootstrap(requestTokens(unlocks))
+    if (epoch !== loadEpoch || currentUserId() !== user) return
     cache = { userId: user, data }
     set({ ...applyBootstrap(data), unlocks })
   }
@@ -198,11 +209,17 @@ export const useNavStore = create<NavState>((set, get) => {
     async load(force = false) {
       installVisitFlush()
       const user = currentUserId()
+      const epoch = ++loadEpoch
       if (!user) {
         set({ status: 'error', error: 'unauthenticated' })
         return
       }
-      const unlocks = readUnlocks(user)
+      const now = Date.now()
+      const current = unlockUserId === user
+        ? Object.fromEntries(Object.entries(get().unlocks).filter(([, entry]) => entry.expiresAt > now))
+        : {}
+      const unlocks = { ...current, ...readUnlocks(user) }
+      unlockUserId = user
       if (!force && cache?.userId === user) {
         set({ ...applyBootstrap(cache.data), unlocks })
       } else {
@@ -210,9 +227,11 @@ export const useNavStore = create<NavState>((set, get) => {
       }
       try {
         const data = await navApi.bootstrap(requestTokens(unlocks))
+        if (epoch !== loadEpoch || currentUserId() !== user) return
         cache = { userId: user, data }
         set({ ...applyBootstrap(data), unlocks })
       } catch (error) {
+        if (epoch !== loadEpoch || currentUserId() !== user) return
         if (cache?.userId === user) {
           set({ status: 'ready', error: error instanceof Error ? error.message : 'load_failed' })
         } else {
@@ -227,6 +246,7 @@ export const useNavStore = create<NavState>((set, get) => {
       const { token, expiresAt } = await run(() => navApi.unlockCategory(categoryId, password))
       // Trimmed on write as well as on read, so the store can never hold more than the server reads back.
       const unlocks = trimUnlocks({ ...get().unlocks, [categoryId]: { token, expiresAt } })
+      unlockUserId = user
       writeUnlocks(user, unlocks)
       set({ unlocks })
       await refresh()
@@ -241,19 +261,19 @@ export const useNavStore = create<NavState>((set, get) => {
     },
 
     async createCategory(body) {
-      const { category } = await run(() => navApi.createCategory(body))
+      const { category } = await run(() => navApi.createCategory(body, requestTokens(get().unlocks)))
       await refresh()
       return category
     },
 
     async updateCategory(id, body) {
-      const { category } = await run(() => navApi.updateCategory(id, body))
+      const { category } = await run(() => navApi.updateCategory(id, body, requestTokens(get().unlocks)))
       await refresh()
       return category
     },
 
     async deleteCategory(id, fallbackCategoryId) {
-      await run(() => navApi.deleteCategory(id, fallbackCategoryId))
+      await run(() => navApi.deleteCategory(id, fallbackCategoryId, requestTokens(get().unlocks)))
       if (get().selectedCategory === id || get().selectedSubcategory === id) {
         set({ selectedCategory: null, selectedSubcategory: null })
       }
@@ -261,13 +281,14 @@ export const useNavStore = create<NavState>((set, get) => {
     },
 
     async reorderCategories(parentId, orderedIds) {
-      await run(() => navApi.orderCategories(parentId, orderedIds))
+      await run(() => navApi.orderCategories(parentId, orderedIds, requestTokens(get().unlocks)))
       await refresh()
     },
 
     async reorderCategoryGroups(groups) {
+      const unlocks = requestTokens(get().unlocks)
       await run(async () => {
-        for (const group of groups) await navApi.orderCategories(group.parentId, group.orderedIds)
+        for (const group of groups) await navApi.orderCategories(group.parentId, group.orderedIds, unlocks)
       })
       await refresh()
     },
@@ -321,6 +342,13 @@ export const useNavStore = create<NavState>((set, get) => {
     },
 
     recordVisit(link) {
+      const user = currentUserId()
+      if (!user) return
+      if (visitUserId && visitUserId !== user) {
+        visitEpoch += 1
+        pendingVisits = new Map()
+      }
+      visitUserId = user
       const previous = get().visits[link.id] ?? { lastVisitedAt: 0, visitCount: 0 }
       const next = { lastVisitedAt: Date.now(), visitCount: previous.visitCount + 1 }
       set({ visits: { ...get().visits, [link.id]: next } })
@@ -334,12 +362,19 @@ export const useNavStore = create<NavState>((set, get) => {
         clearTimeout(visitTimer)
         visitTimer = null
       }
-      if (!pendingVisits.size) return
+      const user = visitUserId ?? currentUserId()
+      const epoch = visitEpoch
+      if (!user || !pendingVisits.size) return
       const visits = [...pendingVisits].map(([linkId, count]) => ({ linkId, count }))
       pendingVisits = new Map()
-      void navApi.visits(visits, keepalive).catch((error) => {
+      void navApi.visits(visits, keepalive).then(() => {
+        if (epoch === visitEpoch && currentUserId() === user) set({ sync: 'saved' })
+      }).catch((error) => {
+        if (epoch !== visitEpoch || currentUserId() !== user) return
         for (const visit of visits) pendingVisits.set(visit.linkId, (pendingVisits.get(visit.linkId) ?? 0) + visit.count)
-        console.warn('[inkstone] Navigation visit sync failed', error instanceof Error ? error.message : error)
+        set({ sync: 'error' })
+        console.warn('[inkstone] Navigation visit sync failed; retrying', error instanceof Error ? error.message : error)
+        if (!visitTimer) visitTimer = setTimeout(() => get().flushVisits(false), 5000)
       })
     },
   }
@@ -349,6 +384,10 @@ export function clearNavSessionState(): void {
   // One sweep, shared with the shell's session-cleared listener: whichever path signs the reader out, the
   // same prefixes leave the same way.
   clearNavSessionStorage()
+  loadEpoch += 1
+  visitEpoch += 1
+  unlockUserId = null
+  visitUserId = null
   if (visitTimer) clearTimeout(visitTimer)
   visitTimer = null
   pendingVisits = new Map()

@@ -219,7 +219,8 @@ describe('navigation focus and accessible names', () => {
     act(() => pending.resolve({ description: 'old description', categoryId: 'cat-old' }))
     await flush()
     expect(dialog().querySelector<HTMLTextAreaElement>('textarea')?.value).toBe('')
-    expect(dialog().querySelector<HTMLSelectElement>('select')?.value).toBe(CATEGORY.id)
+    const select = dialog().querySelector('select') as HTMLSelectElement | null
+    expect(select?.value).toBe(CATEGORY.id)
   })
 
   it('associates the description textarea with its visible field label', async () => {
