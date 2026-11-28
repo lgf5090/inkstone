@@ -8576,6 +8576,8 @@ const allowed = new Map([
     "/**\n * The search field with its two suggestion sources: this device's history when the box is empty,\n * and the provider's typed suggestions while typing. The listbox is optional for the mouse, but\n * arrow keys and Enter are the same path a reader can use without one.\n */",
     "/** Opens a suggested entity directly; without it a pick falls back to searching its name. */",
     "// A failed suggestion is a quiet miss: the reader can still press Enter to search.",
+    "// Options belong to the term that produced them. Clear the previous term's rows immediately so",
+    "// Enter cannot commit a stale suggestion while the next request is settling.",
   ]],
   ["src/client/features/music/components/MusicSearchField.tsx", [
     "/** The quiet search box the favourites and history shelves share. */",
@@ -8655,11 +8657,10 @@ const allowed = new Map([
     "/**\n * One track in a list, a compact stack or a card grid.\n *\n * The row is a `<li>` holding a real `<button>`: the button is the press target that starts the\n * track, and the favourite and overflow controls are its siblings rather than children, so the row\n * never nests one control inside another. A right-click on the row opens the same menu at the\n * pointer; the overflow button opens it under itself.\n *\n * Enter and Space are handled explicitly because the tests drive keydown directly and because the row\n * must start playback even when a future variant is not a native button; the default action is\n * cancelled so the browser does not fire the click a second time.\n */",
   ]],
   ["src/client/features/music/components/SourcePicker.tsx", [
-    "/**\n * Which resolver the player asks first, and (later) a per-track override.\n *\n * The account preference is a real server setting: the segmented control writes\n * `sourcePriority` through the settings store, which debounces the PUT and rolls the panel back when\n * the write fails. Per-track overrides have no route yet, so that half of the panel is shown as a\n * disabled explanation instead of a control that would appear to save and silently do nothing.\n */",
     "// A panel opened straight from the player has not necessarily loaded the account row yet. Editing",
     "// is held back until that read succeeds, because a save writes the whole settings document and a",
     "// default-filled one would replace choices the reader made elsewhere.",
-    "/*\n          TODO(music): per-track overrides need a route over `music_source_override` (the table and\n          `MusicSourceOverride` already exist). Until that route lands this control stays disabled:\n          showing a saved state the server never received would be worse than showing none.\n        */",
+    "/**\n * Which resolver the player asks first, plus the current track's source override.\n *\n * The account preference is a real server setting. The per-track control writes the same\n * `music_source_override` row that playback reads before resolving a stream.\n */",
   ]],
   ["src/client/features/music/components/Tabs.tsx", [
     "/**\n * A tab strip with the two behaviours the ARIA tab pattern asks for: one tab stop for the group and\n * arrow keys that move the selection. It is a `tablist` rather than a segmented control because a\n * search result set, an artist page and a library view all switch panels rather than a setting, and\n * the page can name the panel with `aria-labelledby` from the tab it selected.\n */",
@@ -8689,6 +8690,8 @@ const allowed = new Map([
   ["src/client/features/music/m3u.ts", [
     "/** M3U parsing, matching and export for the tracks this app can already see. */",
     "/** Match entries to the list the reader can see; no library-wide guess is made from another shelf. */",
+    "// EXTINF is one physical line. Provider metadata must not be able to inject another directive or",
+    "// turn the exported location into a separate entry.",
   ]],
   ["src/client/features/music/music-address.ts", [
     "/**\n * The music app's address space, parsed into the screen it names.\n *\n * The shell owns this shape rather than the tab table: `/music` is one tab, and every screen under it\n * — a playlist, an album, a podcast — is the container's own sub-address. Keeping the parse pure means\n * a deep link can be read in a test, and the back button works without a router.\n */",
@@ -8764,7 +8767,7 @@ const allowed = new Map([
     "/* The cover may publish its own tint on this element; until it does, the app accent is the answer.\n     Do not alias --accent back to --music-accent: that is a cycle and leaves both undefined. */",
   ]],
   ["src/client/features/music/pages/AlbumPage.tsx", [
-    "/**\n * One album: the release facts, the description the catalog sometimes has, and its tracks.\n *\n * Albums paginate like playlists because the provider answers in pages; the header keeps the facts\n * from the first answer while a later page is in flight, so the screen does not flash back to a\n * skeleton when the reader asks for the next page.\n */",
+    "/**\n * One album: the release facts, the description the catalog sometimes has, and its tracks.\n *\n * Albums paginate like playlists because the provider answers in pages; the header keeps the facts\n * from the first answer while a later page is in flight, so the screen does not flash back to a\n * skeleton when the reader asks for the next page. The Worker slices the provider's full album answer\n * into the requested page, so `page` and `limit` always describe the rows rendered below.\n */",
   ]],
   ["src/client/features/music/pages/ArtistPage.tsx", [
     "/**\n * One artist: portrait, the numbers that identify them, the biography, and four views of the work.\n *\n * Songs are the provider's 50-row hot prefix; latest asks for the same artist ordered by release\n * time; albums are paged separately because the detail answer only carries the first shelf; events\n * are the artist's own account feed. Following is optimistic and rolls back on a refusal, including\n * the one that means no provider account is connected.\n */",
@@ -8781,6 +8784,8 @@ const allowed = new Map([
     "// Rows imported before metadata reading existed (or while the remote file was unreachable) repair",
     "// themselves when their tab is opened. The helper marks attempts, so a reload cannot loop.",
     "// The reload callbacks belong to the app-level query hook, so finishing after navigation is safe.",
+    "// A folder/source change invalidates the old target even when it was triggered by browser history or",
+    "// a settings shortcut rather than one of the controls below.",
   ]],
   ["src/client/features/music/pages/DailyPage.tsx", [
     "/**\n * Today's recommendation list, opened from the discovery hero.\n *\n * The hero only has room for one cover and a Play button; the reader who wants to choose a song\n * lands here. It reads the same daily endpoint the hero summarises, so both screens agree on the\n * list and the page can be deep-linked like any other collection.\n */",
@@ -8828,6 +8833,8 @@ const allowed = new Map([
   ["src/client/features/music/pages/MvPage.tsx", [
     "/** Music videos: a card grid and a detail screen that plays the video through the same-origin stream. */",
     "/** The stream route resolves a library track, so the provider's MV identity is saved before playback. */",
+    "// The video and the music engine are two media elements. Starting either one pauses the other,",
+    "// including a track started from a compact player while this page remains mounted.",
   ]],
   ["src/client/features/music/pages/PlaylistPage.tsx", [
     "/**\n * One playlist: the header that says what it is, the toolbar that makes a long list usable, and the\n * rows themselves.\n *\n * The filter is local to the page — it narrows the tracks already fetched rather than asking the\n * provider for a new search — so a reader can find a track in a 500-row playlist without leaving it.\n * Compact rows and \"locate current\" are the other two tools a long list needs; neither changes what\n * the player queued, which remains the list the pressed row came from.\n */",
@@ -8851,10 +8858,9 @@ const allowed = new Map([
     "/**\n * A ranking: its own header and rows, followed by the other rankings the catalog publishes.\n *\n * The list endpoint is cheap and already names every chart, so it rides along as a \"more\" shelf\n * instead of requiring a second route for an index screen. Picking one replaces the address; the\n * detail query owns the new id and the page count starts over.\n */",
   ]],
   ["src/client/features/music/pages/UploadsPage.tsx", [
-    "/**\n * Local music uploads.\n *\n * A file is read in the browser for its tags, then sent whole when small (or as 8 MiB parts) into the Worker's multipart\n * upload. Nothing is trusted from the browser: the server sniffs the container and trims the tags.\n * The queue is this tab's own state; completed tasks come back from `/api/music/uploads` so a\n * reload still shows what reached the library.\n */",
-    "// Leaving the page stops this tab's transfers and tells the server to discard their tasks; a",
-    "// half-written multipart upload is paid for by nobody after the page that owned it is gone.",
     "// The same file may be chosen again after it was removed from the queue.",
+    "/**\n * Local music uploads.\n *\n * A file is read in the browser for its tags, then sent whole when small (or as 8 MiB parts) into the Worker's multipart\n * upload. Nothing is trusted from the browser: the server sniffs the container and trims the tags.\n * The queue is this tab's own state; completed tasks come back from `/api/music/uploads` so a\n * reload still shows what reached the library. Active transfers keep their durable task when this page\n * unmounts, and a retry reads the server's accepted parts before sending more bytes.\n */",
+    "// A cancelled or failed task has no resumable multipart session; start a fresh durable task.",
   ]],
   ["src/client/features/music/pages/UserPage.tsx", [
     "/**\n * A Netease profile, and for `/music/user` the account's own centre: local plays and playlists stay\n * visible even before a Netease account is connected, because the Inkstone library is still theirs.\n */",
@@ -9178,7 +9184,6 @@ const allowed = new Map([
   ]],
   ["src/client/features/music/store/player.ts", [
     "/**\n * The player: queue, transport state and the bridge to the one audio element.\n *\n * The store never touches an `<audio>` node directly. It asks `musicAudioEngine` to load, pause, seek\n * and change volume, and listens to the engine's events for what actually happened. That split is\n * what lets the whole transport be tested without sound, and what keeps a StrictMode remount from\n * creating a second element.\n *\n * Queue arithmetic lives in `player/queue.ts`; this file only applies its answers and sequences the\n * effects (load, persist, media session).\n */",
-    "/**\n * A queue longer than this is not written to localStorage. A 5,000-track playlist would approach the\n * origin's quota, and a queue that fails to persist is better than a write that evicts other state.\n */",
     "/** Where the first track starts, in milliseconds. */",
     "/** The list the track was picked from. Passing it replaces the queue with that context. */",
     "/** A URL the caller already resolved. Omitted means the server's streaming route. */",
@@ -9195,8 +9200,6 @@ const allowed = new Map([
     "// A track opened from discovery has no library id yet; saving the snapshot is what lets the",
     "// stream and cover routes find it. An already-saved track is not written again: the queue's copy",
     "// may be older than the reader's edited metadata, and preservation is the server's default then.",
-    "// One place records a play, so leaving and re-entering the music tab (or the floating player",
-    "// remounting) cannot append the same listen again. The library still deduplicates within 30s.",
     "// A page can hand the list it rendered with a track that arrived later (a recommendation,",
     "// a search row). The track has to be in the queue it starts, or the bar and the sound",
     "// would name different songs.",
@@ -9233,6 +9236,7 @@ const allowed = new Map([
     "// itself, because a restored session still waits for the reader's first gesture.",
     "// A HEAD follows the worker's direct-source fallback; if it left this origin, capturing",
     "// the element would render the whole track as silence.",
+    "/**\n * Keep a bounded window around the current track. A huge playlist must not evict unrelated origin\n * storage or leave an older, unrelated queue as the restore snapshot.\n */",
   ]],
   ["src/client/features/music/store/settings.ts", [
     "/**\n * The music app's preferences, split by who owns them.\n *\n * `local` is this device: volume, mute, playback mode and rate, the equalizer curve and how lyrics\n * look. It is written to localStorage on every change, because losing a volume setting after a\n * reload is a worse trade than an occasional write.\n *\n * `server` is the account's music settings row, read and written through `/api/music/settings` with\n * the same shapes the worker stores. Edits are optimistic and debounced; a failed PUT is rolled back\n * so the panel never shows a setting the account does not have.\n *\n * The endpoints are the planned ones from the port; this module does not implement routes.\n */",
@@ -9241,8 +9245,6 @@ const allowed = new Map([
     "// Private mode and a full quota both land here. The setting still applies for this session;",
     "// only the next launch forgets it.",
     "/**\n * Merge an account row over the defaults, keeping only values the shape allows.\n *\n * The Worker is the only writer of this row, but a backup restored from another version can hold\n * settings this build does not know. Valid values survive; everything else falls back.\n */",
-    "// An edit made while the first read was in flight owns the newer value; the load must not",
-    "// overwrite it with the server's older answer.",
   ]],
   ["src/client/features/music/store/ui.ts", [
     "/**\n * What the music shell is showing, as opposed to what the player is playing.\n *\n * The page is mirrored here from the address so a pane can read it with one selector; the address\n * remains the source of truth and `MusicApp` writes the parse result after every navigation. The\n * overlays are transient by design — a queue drawer or a Now Playing layer reopened after a reload\n * would be a surprise. Now Playing remembers which tab it was left on within the session only.\n *\n * Search history is the only persisted value: it is per device, and it is what makes the search box\n * useful on the second visit. It is capped at the shared limit so the record cannot grow forever.\n */",
@@ -9289,12 +9291,8 @@ const allowed = new Map([
     "/**\n * Turns the refs the model named into tracks the player can hold.\n *\n * The queue comes first because it is already in memory and is what \"add this\" usually means. The\n * library is read only when something is still missing; a ref that is in neither library nor queue is\n * reported rather than dropped silently.\n */",
     "// `addNext` inserts directly after the current track, so the list is added back to front to read",
     "// in the order the model named it.",
-    "// Only the overlays this port already has. A now-playing or cloud destination without its own",
-    "// screen is left alone rather than opening the wrong thing.",
     "// The failure is the reader's to see: the model's words already say something happened.",
     "/**\n * Runs every unclaimed success effect on a turn.\n *\n * Exported rather than buried in the hook so the decision — which turn, which activity, once — can be\n * read and tested without a renderer.\n */",
-    "// One at a time: a step can ask for a play and a pause, and running both at once would decide which",
-    "// landed last by network timing rather than by the order the model asked for.",
     "/** Watches the local turn for playback effects. Historical messages are never a turn. */",
   ]],
   ["src/client/features/music/wall/WallPane.test.tsx", [
@@ -33724,6 +33722,7 @@ const allowed = new Map([
     "/** One entity a typed query may be after; the client opens it directly. */",
     "/** The artist's own account id, whose feed holds their events; empty when it has none. */",
     "/** The cursor for the next page; null when the feed ended. */",
+    "/** The durable task snapshot used to resume a multipart upload after a lost response or retry. */",
   ]],
   ["src/shared/music/assistant-context.ts", [
     "/**\n * What the assistant may know about the music screen the reader is looking at.\n *\n * The dock sits beside the music app the same way it sits beside mail: the page and the thing under\n * the reader's eyes make \"play this\" or \"what is this album\" answerable without them naming it. Every\n * string is bounded here because the value crosses the wire from a page to a prompt, and the cap is\n * part of the contract rather than something the worker has to remember to apply.\n *\n * The context is a pointer, not a payload: no lyrics, no credentials and no hidden default target for\n * a write. Tools that change something still take an explicit trackRef or id.\n */",
@@ -33739,7 +33738,6 @@ const allowed = new Map([
   ["src/shared/music/constants.ts", [
     "/** Ceilings and route-level constants for the music app, shared by both sides. */",
     "/** One uploaded file. Parts are 8 MiB, so no single request approaches the Worker body ceiling. */",
-    "/** A file this small is uploaded as one part: local R2 multipart has lost sessions across parts. */",
     "/** Per-account R2 usage across every format and quality. */",
     "/** The init body carries up to 20k characters of embedded lyrics plus tags. */",
     "/** 20k lyric characters can be ~60 KB in UTF-8 before JSON escaping. */",
@@ -33749,6 +33747,7 @@ const allowed = new Map([
     "/** Upload/download job lists return this many newest tasks and say when older ones exist. */",
     "/**\n * The largest timestamp `Date` can represent. A history play is converted to a local date by\n * adding the reader's UTC offset, so the offset has to fit under this ceiling too.\n */",
     "/** `music/{format}/{user}/{track}-{quality}.{ext}`, the layout the deployment backs up by prefix. */",
+    "/** A file this small is uploaded as one part; larger files use the bounded 8 MiB part size. */",
   ]],
   ["src/shared/music/format.ts", [
     "/** Presentation helpers shared by the library, the player bar and the export flow. */",
@@ -38956,8 +38955,6 @@ const allowed = new Map([
     "/**\n * How many tracks one play call may name. The catalog keeps 100 as the wire limit; a turn that plays\n * more than this is a generated playlist pretending to be a single instruction.\n */",
     "/** The library tools' own ceiling. A model naming more tracks is building a list, not asking for one. */",
     "/**\n * Turn the refs a model was shown back into rows this account owns.\n *\n * An internal id is looked up directly; a `netease:<id>` ref names a provider identity that only\n * becomes a library row once the track has been played, saved or favourited. Requiring that row is\n * deliberate: a write tool may name tracks the reader has already seen, not invent library entries\n * from an id the model guessed.\n */",
-    "// Anonymous search still reaches the public catalogue; a vault problem must not turn into",
-    "// \"search is broken\" for a reader whose stored session simply cannot be opened here.",
     "// The effect is the only channel back to the player; the result beside it is what the model reads.",
     "// Artist search is not a catalogue endpoint: the song search is the one that names artists,",
     "// so its results are folded into distinct names instead of pretending to be a song list.",
@@ -42575,8 +42572,8 @@ const allowed = new Map([
     "/** The declared media type, or empty when the response said nothing. Never a guess. */",
   ]],
   ["src/worker/lib/rate-limit.ts", [
-    "/** Per-isolate ceiling on tracked callers; a busy minute of distinct users resets the table rather than growing without bound. */",
     "/**\n * Builds a per-caller, per-minute budget held in the isolate's memory.\n *\n * This is a brake on a runaway client, not a quota: it lives and dies with the isolate and every\n * deployment sees its own. Each caller gets `limit` spends per wall-clock minute; the next spend over\n * the limit answers `429` with `message`.\n */",
+    "/** Per-isolate ceiling on tracked callers; expired windows are pruned and the oldest key is evicted. */",
   ]],
   ["src/worker/lib/request.ts", [
     "/**\n * The one capped stream reader.\n *\n * The request-body reader, the chat attachment fetch, the RSS relay, the update check and the backup\n * transports each carried their own copy of the same loop — `getReader`, add up `byteLength`, cancel\n * once the total passes the ceiling, join the chunks back. The loop is the same in all five and only\n * the answer differs, so this holds the loop and answers with `null` when the ceiling is passed: the\n * caller turns that into its own status, its own message, or its own \"no body\" value.\n *\n * Counting while streaming is the point. Reading the whole body and checking its length afterwards\n * lets whoever is on the other side decide how much memory this request holds.\n */",
@@ -42935,7 +42932,6 @@ const allowed = new Map([
   ]],
   ["src/worker/music/backup.ts", [
     "/**\n * The music library as a backup can carry it.\n *\n * A backup is a file that leaves the server, so the document holds only the library a listener would\n * miss: saved track snapshots, playlists and their order, favourites, play history, recent containers,\n * the R2 object ledger, per-track source choices and podcast/artist/album subscriptions. Audio bytes\n * are not copied — the deployment backs up the `music/` prefix separately — and the object keys stay in\n * the document so a restored track can be marked missing when its bytes are not in the bucket.\n *\n * The excluded tables are deliberate:\n *\n *  - `music_account`, because its columns include the encrypted Netease cookie. A backup that carried\n *    the ciphertext would put every connected account one stolen archive away from a stranger.\n *  - the `secret` column of `music_mount`: a mount travels as coordinates, and a restore leaves the\n *    credential empty so the reader re-enters it.\n *  - `music_lyric`, because cached lyrics are third-party content and can be fetched again.\n *  - `music_upload`, `music_download` and `music_cleanup`, because they are transient job state rather\n *    than a library, and restoring a half-finished download would invent a queue entry that never ran.\n *\n * The restore is additive and idempotent: an account that already owns a row keeps it, and importing\n * the same document twice leaves the same rows. That is what makes a restore safe to retry after a\n * partial network failure, and it is why every insert is `INSERT OR IGNORE` rather than a delete and\n * rewrite. Anything that cannot be understood is refused before the first write, with the same 400 a\n * malformed request gets — a backup is external input and gets the same trust boundary.\n */",
-    "/** Version 1 documents carry no `mounts`; its pin fields are optional too and still restore. */",
     "/** Ceilings on a restore. Above these the file is not a personal music library. */",
     "/** The field ceilings the library routes already use for their own writes. */",
     "/**\n * Rows per `json_each` statement.\n *\n * A document may carry fifty thousand history entries. One prepared statement per row would spend\n * hundreds of D1 subrequests before the restore finished, so each statement inserts a window of rows\n * through a single bound JSON array. The window stays small enough that the JSON text is comfortably\n * below D1's statement payload limit even for the widest table here.\n */",
@@ -42964,6 +42960,8 @@ const allowed = new Map([
     "// exactly as written instead of growing two fields the caller never mentioned.",
     "// The config column is where a future resolver would keep a key or token. A backup leaves the",
     "// machine, so the coordinates are blanked even though this table has no writer today.",
+    "/** Versions 1 and 2 predate playlist cover keys; missing keys restore as an empty cover. */",
+    "/** Version 3 carries the R2 cover key; versions 1 and 2 leave it empty. */",
   ]],
   ["src/worker/music/cleanup.ts", [
     "/**\n * Maintenance for the music module's durable bookkeeping.\n *\n * Three kinds of state can outlive the request that created them: R2 keys whose delete failed, upload\n * jobs the browser abandoned mid-multipart, and download rows that were queued while the queue alarm\n * could not be reached. The hourly sweep owns all three so a transient failure becomes a retry rather\n * than a permanent leak.\n */",
@@ -43049,8 +43047,6 @@ const allowed = new Map([
   ]],
   ["src/worker/music/lyrics-ai.ts", [
     "/** The provider's own text, read from the lyric cache or fetched once and cached beside it. */",
-    "// Anonymous reads still reach the public catalogue; a vault problem must not make the reader",
-    "// believe the track has no lyric.",
     "/** A cached LRC payload back to wire lines. A payload that no longer parses is treated as a miss. */",
     "// A Chinese source character can become a whole English phrase; budgeting by source length",
     "// alone truncated the JSON mid-object on a full song. The floor keeps a hundred short lines.",
@@ -43074,8 +43070,6 @@ const allowed = new Map([
   ]],
   ["src/worker/music/providers/account.ts", [
     "/**\n * The provider a reader's account reads through.\n *\n * The stored Netease cookie is a ciphertext, so it is decrypted only for this call. A vault that\n * cannot open it degrades to anonymous reads (public tracks still play) and says so in the log rather\n * than pretending the account is connected. A deployment that points `MUSIC_UPSTREAM_API` at a\n * self-hosted NCM server uses the same cookie through that adapter.\n */",
-    "// Playback resolves a source for every Range request; the stream route passes false and relies on",
-    "// its short-lived source cache instead of spending the discovery budget on a seek.",
   ]],
   ["src/worker/music/providers/budget.ts", [
     "/**\n * One per-account budget for every path that makes the worker call the music provider.\n *\n * Discovery, lyrics, account status, online playback and download slices each build a provider and\n * spend an upstream request; keeping the counter beside the provider factory is what stops a client\n * from bypassing discovery's old route-local limit through one of the other doors.\n */",
@@ -43085,8 +43079,6 @@ const allowed = new Map([
   ]],
   ["src/worker/music/providers/netease/client.ts", [
     "/**\n * The native Netease provider. Methods are thin: build an endpoint call, insist on a successful\n * envelope, hand the payload to `normalize.ts`. Pagination and composition (artist detail, radio\n * detail, home) live here because they span more than one endpoint.\n */",
-    "// A public home feed must still render when the stored login has expired; the account",
-    "// status endpoint is what marks it expired, so only the auth failure is absorbed here.",
     "// The detail endpoint carries the whole track-id list but only returns the first `n` full",
     "// snapshots. Ask for none, slice the ids for this page and fetch exactly those songs; a 100k",
     "// request would make every playlist page pay for the entire catalogue payload.",
@@ -43108,8 +43100,7 @@ const allowed = new Map([
     "/**\n * Upstream endpoint table. Each builder only assembles the path and the body the reference module\n * sends; the response is normalized elsewhere.\n *\n * The reference package defaults to POST through either `eapi` or `weapi`; the crypto column here is\n * copied from the same modules. The few literals that are protocol vocabulary (an \"all\" category and\n * the MV tag keys) stay escaped so the source tree remains ASCII-only.\n */",
   ]],
   ["src/worker/music/providers/netease/external.ts", [
-    "/**\n * The `MUSIC_UPSTREAM_API` fallback: the same provider interface over a self-hosted NCM REST API.\n *\n * The reference server exposes one route per module (`/cloudsearch`, `/song/url/v1`, ...) and accepts\n * the cookie as a query parameter, so this adapter only maps calls and reuses `normalize.ts`. It is a\n * direct HTTPS origin: redirects are refused rather than followed, and the base URL must be HTTPS\n * (localhost is allowed for a development deployment).\n */",
-    "// Same contract as the native provider: public blocks still render when the login expired.",
+    "/**\n * The `MUSIC_UPSTREAM_API` fallback: the same provider interface over a self-hosted NCM REST API.\n *\n * The reference server exposes one route per module (`/cloudsearch`, `/song/url/v1`, ...). This adapter\n * sends the account cookie in the standard Cookie header rather than the URL so access logs cannot\n * capture it. It is a direct HTTPS origin: redirects are refused rather than followed, and the base URL\n * must be HTTPS (localhost is allowed for a development deployment).\n */",
   ]],
   ["src/worker/music/providers/netease/login.ts", [
     "/**\n * Login flows shared by the native and upstream-backed providers.\n *\n * The QR image is drawn by the browser from the URL this returns; no placeholder bitmap is produced\n * here. A confirmed scan leaves the new cookie in the transport (the caller persists it encrypted),\n * and polling leaks nothing before that point.\n */",
@@ -43140,10 +43131,7 @@ const allowed = new Map([
     "/** The in-memory jar as a raw Cookie header; the wire encoding happens once in `cookieToString`. */",
   ]],
   ["src/worker/music/providers/source.ts", [
-    "/**\n * Choose between the official provider and the account's configured HTTP resolver.\n *\n * The resolver is only consulted when it is enabled and its coordinates are present; the priority\n * list decides whether it is tried before or after the official source. A failure on a custom-first\n * attempt falls through to the official source when that source is still allowed, because a resolver\n * outage must not make the library unplayable.\n */",
-    "/** `null` means the caller should use the official provider for this quality. */",
-    "// A disabled resolver falls back to the official path even if the stored priority names custom",
-    "// only; otherwise a stale toggle would make every track unplayable.",
+    "/**\n * Choose between the official provider and the account's configured HTTP resolver.\n *\n * The priority array is authoritative: a custom-first account tries the resolver before the official\n * provider, while an official-first account only sends the resolver a request after the official\n * provider fails. A disabled resolver always leaves the official path available.\n */",
   ]],
   ["src/worker/music/providers/types.ts", [
     "/** A page whose next request is addressed by the upstream's own cursor rather than an offset. */",
@@ -43213,7 +43201,6 @@ const allowed = new Map([
     "// soon instead of treating the whole queue as empty.",
     "/** Keep or release every task's cursor after a parallel alarm. */",
     "/** How soon the next alarm should run, or null when the queue has nothing left to do. */",
-    "/** Parked cursors are only useful while their task can still be resumed; the rest are forgotten. */",
     "/**\n * The download queue: one 8 MiB slice per alarm, into an R2 multipart upload.\n *\n * A Worker request cannot hold a 300 MB body, and a download that only exists while the reader keeps\n * the page open is not a library copy. So the queue lives in a Durable Object keyed by the account id:\n * `alarm()` reads the task from D1, asks the provider for a fresh URL, fetches exactly one slice with a\n * Range request, uploads it as one multipart part, records the progress and schedules the next slice.\n * The multipart id and the parts already stored sit in the object's own storage, keyed by task, so a\n * paused task keeps its bytes and a crash resumes at the next part instead of starting over.\n *\n * The engine below is deliberately separate from the object: `runMusicDownloadSlice` takes the cursor\n * it should continue, the provider and the stores, and returns the cursor to keep. A test can run it\n * with an in-memory bucket and a fake provider, and the object only owns storage and alarms.\n *\n * Pause, resume, cancel and retry arrive as status changes in D1. The engine checks the status before\n * every slice and after every upload part, so a task paused mid-slice stops at the part boundary\n * rather than at the end of the file; a canceled task's multipart is aborted, never completed.\n */",
     "/**\n * Where one task stands between slices. Everything here is JSON: the object stores it as is, and the\n * parts are the ones R2 will merge, so a resumed task never re-uploads a part it already paid for.\n */",
     "/**\n * Run one slice of one task.\n *\n * Every path answers with the cursor the object should keep. A throw from this function is an\n * infrastructure failure the queue can only retry later: the task-level outcomes (failed, paused,\n * canceled) are values, because the object still has to park or drop the cursor for them.\n */",
@@ -43235,10 +43222,7 @@ const allowed = new Map([
     "// Display-only; the settings route overwrites it with this deployment's constant.",
   ]],
   ["src/worker/music/share-limiter.ts", [
-    "// Input gates do not make a get/put pair atomic, so a burst from two callers could otherwise",
-    "// read the same count and write 2 twice. The counter update is tiny; blocking here is the cost.",
-    "/**\n * The cross-isolate brake for public playlist links.\n *\n * A public link has no session to meter, and an isolate-local bucket disappears the moment Cloudflare\n * runs the next request somewhere else. This object is the one shared counter: every public page,\n * API read and cover request for one caller and slug lands here, so a hot link cannot multiply its\n * budget by arriving on a new isolate. The isolate budget in `music-share.ts` remains the fallback\n * for a deployment that has not bound this object yet.\n */",
-    "/**\n * Ask the shared counter. `null` means this deployment has no binding or the object could not answer;\n * the caller then keeps the isolate budget instead of failing the link outright.\n */",
+    "/**\n * The cross-isolate brake for public playlist links.\n *\n * Public pages have no session to meter. The shared Durable Object stores one counter per key, and\n * public links are sharded so a hot playlist cannot serialize every other link in the deployment.\n */",
   ]],
   ["src/worker/music/storage.ts", [
     "/** Covers are replaced under the same key, so the browser must revalidate; R2 supplies the ETag. */",
@@ -44755,6 +44739,8 @@ const allowed = new Map([
     "// A toplist is a Netease playlist; the detail endpoint is the same call.",
     "// The Netease MV filter expects its own Chinese tag labels; the app's public axis uses stable",
     "// ASCII names so a translated screen never changes what the request means.",
+    "// Both Netease adapters return the complete album in one upstream answer. Page that answer here",
+    "// rather than ignoring the client's page/limit and drawing a pager over the same full list.",
   ]],
   ["src/worker/routes/music-downloads.ts", [
     "// The page's storage gauge must describe the whole account, not the rows on this page.",
@@ -44831,10 +44817,6 @@ const allowed = new Map([
     "// owner-only; this general document must not become the side door around that guard.",
   ]],
   ["src/worker/routes/music-share.ts", [
-    "// A public slug has no session to meter; the caller address plus the slug keeps one hot link from",
-    "// spending the deployment's D1 budget without making the same visitor's other links share a bucket.",
-    "// A deployment without the binding, or a limiter that could not answer, keeps the old",
-    "// per-isolate brake rather than failing the link outright.",
     "// The store caps one page at a hundred rows; the public projection walks pages up to its own ceiling.",
     "// Revoking the slug is the only way this address stops answering; a stored copy would outlive it.",
     "/** Uploaded covers point at the owner's private media route; the public page gets its own address. */",
@@ -44854,8 +44836,6 @@ const allowed = new Map([
     "// A provider session is not the Inkstone session: 401 here would make the client sign the",
     "// reader out of the app. 409 names the reconnect action without touching the account session.",
     "/**\n * Build the provider for this request.\n *\n * The stored cookie is ciphertext; a vault that cannot open it degrades to anonymous reads (public\n * catalogue and non-VIP playback still work) and logs why, rather than presenting the account as\n * connected. Login routes ask for `anonymous` because a QR scan or a pasted cookie must not be mixed\n * with whatever session was stored before.\n */",
-    "// Anonymous fallback is the honest answer: the account row exists but this deployment cannot",
-    "// read it, and failing every read would hide the public catalogue behind a vault problem.",
     "// `MusicHealth` freezes the provider axis as native/external; `account` mirrors its netease flag",
     "// for readers of the older plan shape. No URL, key or cookie crosses this boundary.",
     "/**\n * One track's lyrics, cached for a month.\n *\n * The cache is keyed by provider identity rather than by the local row id so a re-imported track\n * finds the same lyric. A provider that has no lyric is answered as \"no lyrics\", not as a failed\n * request: the player keeps playing.\n */",

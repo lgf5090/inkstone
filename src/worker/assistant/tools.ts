@@ -4889,6 +4889,46 @@ const MUSIC_TOOLS: ToolDefinition[] = [
     },
   }),
   tool({
+    name: 'music_queue',
+    permission: 'write',
+    description: 'Add tracks to the play queue, remove them, or clear the queue. This does not start playback.',
+    fields: {
+      action: { type: 'string', enum: ['add', 'remove', 'clear'] as const },
+      trackRefs: {
+        type: 'array',
+        items: 'string',
+        maxItems: MUSIC_PLAY_MAX_TRACK_REFS,
+        maxLength: MAX_MUSIC_EFFECT_TRACK_REF_CHARS,
+        optional: true,
+        description: 'Track refs returned by a music tool. Required for add and remove.',
+      },
+    },
+    async run(args) {
+      const action = args.action
+      const trackRefs = stringRefs(args.trackRefs)
+      if (action !== 'clear' && trackRefs.length === 0) throw new ToolError('Name at least one track.')
+      return { effect: { kind: 'music.queue', action, trackRefs }, result: { ok: true } }
+    },
+  }),
+  tool({
+    name: 'music_open',
+    permission: 'write',
+    description: 'Open the Now Playing screen, lyrics, queue, or cloud drive in the reader\'s music app.',
+    fields: {
+      view: { type: 'string', enum: ['nowPlaying', 'lyrics', 'queue', 'cloud'] as const },
+      path: {
+        type: 'string',
+        maxLength: 2_048,
+        optional: true,
+        description: 'Optional /music path for the cloud view.',
+      },
+    },
+    async run(args) {
+      const path = typeof args.path === 'string' && args.path.startsWith('/music') ? args.path : undefined
+      return { effect: { kind: 'music.open', view: args.view, path }, result: { ok: true } }
+    },
+  }),
+  tool({
     name: 'music_search',
     permission: 'read',
     description: 'Search the Netease catalogue. Returns compact results with a trackRef for each match; nothing is saved to the library. Use music_favorite or music_play with a returned ref afterwards.',

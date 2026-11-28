@@ -9318,6 +9318,8 @@ const CORE_MESSAGES_TAIL = {
     "assistant.tool.fetch_url": "Read a web page",
     "assistant.tool.web_search": "Search the web",
     "assistant.tool.music_play": "Play music",
+    "assistant.tool.music_queue": "Change play queue",
+    "assistant.tool.music_open": "Open music view",
     "assistant.tool.music_search": "Search music",
     "assistant.tool.music_favorite": "Favourite tracks",
     "assistant.tool.music_pin": "Pin a favourite",

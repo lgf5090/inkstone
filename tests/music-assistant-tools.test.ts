@@ -137,6 +137,22 @@ describe('music library tools', () => {
       .rejects.toBeInstanceOf(ToolError)
   })
 
+  it('produces bounded queue effects without starting playback', async () => {
+    const tracks = await seedTracks()
+    const add = await runTool('music_queue', { action: 'add', trackRefs: [tracks.first.trackRef] })
+    expect(add).toMatchObject({ effect: { kind: 'music.queue', action: 'add', trackRefs: [tracks.first.trackRef] }, result: { ok: true } })
+    expect(await runTool('music_queue', { action: 'clear' }))
+      .toMatchObject({ effect: { kind: 'music.queue', action: 'clear', trackRefs: [] } })
+    await expect(runTool('music_queue', { action: 'remove', trackRefs: [] })).rejects.toThrow(/at least one track/)
+  })
+
+  it('opens only music views and discards unrelated paths', async () => {
+    expect(await runTool('music_open', { view: 'cloud', path: '/music/cloud/r2?page=2' }))
+      .toMatchObject({ effect: { kind: 'music.open', view: 'cloud', path: '/music/cloud/r2?page=2' } })
+    expect(await runTool('music_open', { view: 'lyrics', path: 'https://example.com' }))
+      .toMatchObject({ effect: { kind: 'music.open', view: 'lyrics' } })
+  })
+
   it('searches the provider and returns compact refs without saving rows', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
       code: 200,

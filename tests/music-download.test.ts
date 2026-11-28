@@ -652,7 +652,7 @@ describe('music queue object', () => {
     cursor.updatedAt = Date.now() - 8 * 24 * 60 * 60 * 1000
     await queue.alarm()
     expect(cursors[pausedId]).toBeUndefined()
-    expect(() => env.FILES.resumeMultipartUpload(cursor.key, cursor.uploadId)).toThrow()
+    expect(() => env.FILES!.resumeMultipartUpload(cursor.key, cursor.uploadId)).toThrow()
   })
 
   it('answers 503 when the deployment has no queue binding', async () => {

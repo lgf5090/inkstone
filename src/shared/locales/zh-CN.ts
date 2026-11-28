@@ -9310,6 +9310,8 @@ console.log(\`Hello, \${name}!\`)
     "assistant.tool.fetch_url": "读取网页",
     "assistant.tool.web_search": "联网搜索",
     "assistant.tool.music_play": "播放音乐",
+    "assistant.tool.music_queue": "调整播放队列",
+    "assistant.tool.music_open": "打开音乐界面",
     "assistant.tool.music_search": "搜索音乐",
     "assistant.tool.music_favorite": "收藏歌曲",
     "assistant.tool.music_pin": "置顶收藏",
