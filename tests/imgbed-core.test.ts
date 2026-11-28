@@ -135,7 +135,7 @@ describe('imgbed WebDAV move', () => {
       return new Response(null, { status: 201 })
     }))
     try {
-      const result = await moveWholeFile({} as unknown as Env, channel(true), file, 'to/renamed.png', 'image/png')
+      const result = await moveWholeFile({} as unknown as Env, channel(true), file, 'to/renamed.png', 'image/png', async () => {})
       expect(result.objectKey).toBe('to/renamed.png')
       expect(calls.map((call) => call.method)).toEqual(['MKCOL', 'MOVE'])
       expect(calls[0]!.url).toBe('https://dav.test/base/to')
@@ -152,7 +152,7 @@ describe('imgbed WebDAV move', () => {
       return new Response(null, { status: 201 })
     }))
     try {
-      await moveWholeFile({} as unknown as Env, channel(false), file, 'to/renamed.png', 'image/png')
+      await moveWholeFile({} as unknown as Env, channel(false), file, 'to/renamed.png', 'image/png', async () => {})
       expect(methods).toEqual(['MOVE'])
     } finally {
       vi.unstubAllGlobals()

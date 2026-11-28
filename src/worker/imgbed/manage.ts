@@ -227,7 +227,7 @@ imgbedManageRoutes.post('/manage/files/access', async (c) => {
 })
 
 imgbedManageRoutes.post('/manage/files/rename', async (c) => {
-  await requireImgbedActor(c, 'delete')
+  const actor = await requireImgbedActor(c, 'delete')
   const body = await c.req.json().catch(() => null) as { id?: string; newId?: string } | null
   if (!body?.id || !body.newId) throw ApiError.badRequest('id and newId are required')
   const file = await getFile(c.env.DB, body.id)
@@ -235,11 +235,14 @@ imgbedManageRoutes.post('/manage/files/rename', async (c) => {
   const newId = sanitizeFolderPath(body.newId)
   if (!newId || newId.startsWith('/')) throw ApiError.badRequest('newId is invalid')
   if (newId !== body.id && await fileExists(c.env.DB, newId)) throw ApiError.conflict('The target file already exists')
-  const channels = await listResolvedChannels(c.env, c.env.DB, true)
-  const channel = channels.find((item) => item.type === file.source && item.name === file.channelName)
-  if (!channel) throw ApiError.badRequest('The file channel is not configured')
-  const move = await moveWholeFile(c.env, channel, file, newId, file.fileType)
-  await renameFileRow(c.env.DB, file.id, newId, move.objectKey)
+  if (file.source === 'external') {
+    await renameFileRow(c.env.DB, file.id, newId, '')
+  } else {
+    const channels = await listResolvedChannels(c.env, c.env.DB, true)
+    const channel = channels.find((item) => item.type === file.source && item.name === file.channelName)
+    if (!channel) throw ApiError.badRequest('The file channel is not configured')
+    await moveWholeFile(c.env, channel, file, newId, file.fileType, (objectKey) => renameFileRow(c.env.DB, file.id, newId, objectKey))
+  }
   const renamed = await getFile(c.env.DB, newId)
   return c.json(renamed ? redactImgbedFile(renamed, actorCanManage(actor)) : null)
 })
@@ -248,24 +251,38 @@ imgbedManageRoutes.post('/manage/files/move', async (c) => {
   await requireImgbedActor(c, 'delete')
   const body = await c.req.json().catch(() => null) as { ids?: string[]; dist?: string; folder?: string } | null
   const dist = sanitizeFolderPath(body?.dist ?? '')
-  const ids = Array.isArray(body?.ids) ? body.ids : body?.folder ? [body.folder] : []
+  const ids = Array.isArray(body?.ids) ? body.ids.filter((id) => typeof id === 'string') : body?.folder ? [body.folder] : []
   if (!ids.length) throw ApiError.badRequest('ids are required')
-  const processed: unknown[] = []
-  const failed: unknown[] = []
-  for (const id of ids.slice(0, 50)) {
+  if (ids.length > 50) throw ApiError.tooLarge('Move at most 50 files at once')
+  const files = []
+  for (const id of ids) {
     const file = await getFile(c.env.DB, id)
-    if (!file) { failed.push({ id, error: 'not_found' }); continue }
+    if (!file) throw ApiError.notFound(`File not found: ${id}`)
+    files.push(file)
+  }
+  const targets = new Set<string>()
+  for (const file of files) {
+    const newId = dist ? `${dist}/${file.id.split('/').pop()}` : file.id.split('/').pop()!
+    if (targets.has(newId)) throw ApiError.conflict(`Multiple files map to ${newId}`)
+    if (newId !== file.id && await fileExists(c.env.DB, newId)) throw ApiError.conflict(`The target file already exists: ${newId}`)
+    targets.add(newId)
+  }
+  const channels = await listResolvedChannels(c.env, c.env.DB, true)
+  const processed: { id: string; newId: string }[] = []
+  const failed: { id: string; error: string }[] = []
+  for (const file of files) {
     const newId = dist ? `${dist}/${file.id.split('/').pop()}` : file.id.split('/').pop()!
     try {
-      const channels = await listResolvedChannels(c.env, c.env.DB, true)
-      const channel = channels.find((item) => item.type === file.source && item.name === file.channelName)
-        ?? channels.find((item) => item.type === file.source)
-      if (!channel) throw new Error('channel_not_configured')
-      const move = await moveWholeFile(c.env, channel, file, newId, file.fileType)
-      await renameFileRow(c.env.DB, id, newId, move.objectKey)
-      processed.push({ id, newId })
+      if (file.source === 'external') {
+        await renameFileRow(c.env.DB, file.id, newId, '')
+      } else {
+        const channel = channels.find((item) => item.type === file.source && item.name === file.channelName)
+        if (!channel) throw new Error('channel_not_configured')
+        await moveWholeFile(c.env, channel, file, newId, file.fileType, (objectKey) => renameFileRow(c.env.DB, file.id, newId, objectKey))
+      }
+      processed.push({ id: file.id, newId })
     } catch (error) {
-      failed.push({ id, error: error instanceof Error ? error.message : 'move_failed' })
+      failed.push({ id: file.id, error: error instanceof Error ? error.message : 'move_failed' })
     }
   }
   return c.json({ processed, failed })

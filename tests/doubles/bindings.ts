@@ -195,8 +195,14 @@ class InMemoryR2Bucket implements TestR2Bucket {
     value: PutValue | null,
     options?: R2PutOptions,
   ): Promise<R2Object> {
-    if (options?.onlyIf) {
-      throw new TypeError('the test R2 double does not serve conditional writes')
+    const onlyIf = options?.onlyIf
+    if (onlyIf && !(onlyIf instanceof Headers)) {
+      // The binding types omit R2's nullable conditional-write result.
+      if (onlyIf.etagDoesNotMatch === '*' && this.objects.has(key)) return null as unknown as R2Object
+      if (onlyIf.etagMatches) {
+        const current = this.objects.get(key)
+        if (!current || `"${fingerprint(current)}"` !== onlyIf.etagMatches) return null as unknown as R2Object
+      }
     }
     if (value === null) {
       // Real R2 drops the object and answers with the one it removed; this double cannot name that

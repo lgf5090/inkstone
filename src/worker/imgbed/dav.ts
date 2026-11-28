@@ -4,7 +4,7 @@ import { ApiError } from '../lib/errors'
 import { verifyPassword } from '../lib/password'
 import { parseOthersSettings } from '@shared/imgbed/settings'
 import { baseNameOf } from '@shared/imgbed/model'
-import { getSettingsGroup, getFile, listFiles } from './store'
+import { getSettingsGroup, getFile, listFiles, fileExists } from './store'
 import { getResolvedChannel } from './channels'
 import { getWholeFile, deleteWholeFile, moveWholeFile } from './storage'
 import { deleteFileRow, renameFileRow } from './store'
@@ -209,13 +209,18 @@ imgbedDavRoutes.on(['MOVE'], '*', async (c) => {
   if (dest.host !== new URL(c.req.url).host) return new Response('Cross-host moves are not allowed', { status: 502 })
   const target = decodeURIComponent(dest.pathname.replace(/^\/imgbed\/dav\/?/, '')).replace(/\/+$/, '')
   if (!target || target.includes('..')) return new Response('Invalid destination', { status: 400 })
+  const overwrite = c.req.header('overwrite')?.toUpperCase() !== 'F'
   const file = await getFile(c.env.DB, source)
   if (file) {
-    const channel = await channelFor(c.env, c.env.DB, file)
-    if (!channel) return new Response('Channel is not configured', { status: 503 })
     try {
-      const move = await moveWholeFile(c.env, channel, file, target, file.fileType)
-      await renameFileRow(c.env.DB, source, target, move.objectKey)
+      if (file.source === 'external') {
+        if (!overwrite && await fileExists(c.env.DB, target)) return new Response('Target exists', { status: 412 })
+        await renameFileRow(c.env.DB, source, target, '')
+      } else {
+        const channel = await channelFor(c.env, c.env.DB, file)
+        if (!channel) return new Response('Channel is not configured', { status: 503 })
+        await moveWholeFile(c.env, channel, file, target, file.fileType, (objectKey) => renameFileRow(c.env.DB, source, target, objectKey), { overwrite })
+      }
       return new Response(null, { status: 201 })
     } catch (error) {
       return new Response(error instanceof Error ? error.message : 'move_failed', { status: 502 })
@@ -224,16 +229,25 @@ imgbedDavRoutes.on(['MOVE'], '*', async (c) => {
   const folder = source.replace(/\/$/, '')
   const files = (await listFiles(c.env.DB, { dir: folder, count: -1, recursive: true })).files
   if (!files.length) return new Response('Not Found', { status: 404 })
+  if (!overwrite) {
+    for (const item of files) {
+      const relative = item.id.slice(folder.length + 1)
+      if (await fileExists(c.env.DB, `${target}/${relative}`)) return new Response('Target exists', { status: 412 })
+    }
+  }
   const results: { href: string; status: number; message?: string }[] = []
   let moved = 0
   for (const item of files) {
-    const channel = await channelFor(c.env, c.env.DB, item)
     const relative = item.id.slice(folder.length + 1)
     const newId = `${target}/${relative}`
     try {
-      if (!channel) throw new Error('channel_not_configured')
-      const move = await moveWholeFile(c.env, channel, item, newId, item.fileType)
-      await renameFileRow(c.env.DB, item.id, newId, move.objectKey)
+      if (item.source === 'external') {
+        await renameFileRow(c.env.DB, item.id, newId, '')
+      } else {
+        const channel = await channelFor(c.env, c.env.DB, item)
+        if (!channel) throw new Error('channel_not_configured')
+        await moveWholeFile(c.env, channel, item, newId, item.fileType, (objectKey) => renameFileRow(c.env.DB, item.id, newId, objectKey), { overwrite })
+      }
       moved += 1
     } catch (error) {
       results.push({ href: `/imgbed/dav/${item.id}`, status: 500, message: error instanceof Error ? error.message : 'move_failed' })

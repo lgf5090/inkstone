@@ -119,14 +119,22 @@ export async function deleteS3Object(channel: ResolvedChannel, key: string): Pro
   await response.body?.cancel().catch(() => {})
 }
 
-export async function moveS3Object(channel: ResolvedChannel, oldKey: string, newKey: string, contentType?: string): Promise<void> {
+async function copyS3Object(channel: ResolvedChannel, oldKey: string, newKey: string, contentType?: string, overwrite = false): Promise<void> {
   const aws = s3Client(channel)
-  const headers: Record<string, string> = { 'x-amz-copy-source': `/${channelConfig(channel, 'bucketName', '')}/${oldKey}` }
-  if (contentType) headers['x-amz-metadata-directive'] = 'REPLACE'
+  const bucket = encodeURIComponent(channelConfig(channel, 'bucketName', ''))
+  const sourceKey = oldKey.split('/').map((segment) => encodeURIComponent(segment)).join('/')
+  const headers: Record<string, string> = { 'x-amz-copy-source': `/${bucket}/${sourceKey}` }
+  if (!overwrite) headers['If-None-Match'] = '*'
+  if (contentType) {
+    headers['x-amz-metadata-directive'] = 'REPLACE'
+    headers['Content-Type'] = contentType
+  }
   const response = await aws.fetch(s3ObjectUrl(channel, newKey), { method: 'PUT', headers, redirect: 'manual' })
-  if (!response.ok) throw new StorageError(`S3 copy failed (${response.status})`, 502)
-  await response.body?.cancel().catch(() => {})
-  await deleteS3Object(channel, oldKey)
+  const body = await response.text()
+  if (!response.ok || /<Error(?:\s|>)/i.test(body)) {
+    const code = /<Code>([^<]+)<\/Code>/i.exec(body)?.[1]
+    throw new StorageError(`S3 copy failed${code ? ` (${code})` : ` (${response.status})`}`, response.status === 412 ? 409 : 502)
+  }
 }
 
 function telegramBase(channel: ResolvedChannel): string {
@@ -452,28 +460,67 @@ export async function deleteWholeFile(env: Env, channel: ResolvedChannel, file: 
   }
 }
 
+export interface MoveWholeFileOptions {
+  overwrite?: boolean
+}
+
 export async function moveWholeFile(
   env: Env,
   channel: ResolvedChannel,
   file: ImgbedFile,
   newId: string,
   newFileType: string,
+  commit: (objectKey: string) => Promise<void>,
+  options: MoveWholeFileOptions = {},
 ): Promise<{ objectKey: string; metadata: Record<string, string> }> {
-  if ((channel.type as string) === 'external') return { objectKey: '', metadata: {} }
+  if (newId === file.id) {
+    await commit(file.objectKey)
+    return { objectKey: file.objectKey, metadata: {} }
+  }
+  if ((channel.type as string) === 'external') {
+    await commit('')
+    return { objectKey: '', metadata: {} }
+  }
   const oldKey = file.objectKey || file.id
+  const overwrite = options.overwrite === true
   switch (channel.type) {
     case 'cfr2': {
       if (!env.FILES) throw new StorageError('R2 storage is not configured', 503)
       const object = await env.FILES.get(oldKey)
       if (!object) throw new StorageError('R2 object not found', 404)
       const newKey = r2ObjectKey(newId, newFileType, newId)
-      await env.FILES.put(newKey, object.body, { httpMetadata: { contentType: newFileType } })
-      await env.FILES.delete(oldKey)
+      const written = await env.FILES.put(newKey, object.body, {
+        httpMetadata: { contentType: newFileType },
+        ...(overwrite ? {} : { onlyIf: { etagDoesNotMatch: '*' } }),
+      })
+      if (!written) throw new StorageError('The target file already exists', 409)
+      try {
+        await commit(newKey)
+      } catch (error) {
+        await env.FILES.delete(newKey).catch((cleanupError) => {
+          imgbedMetric('warn', 'maintenance.failure', { stage: 'r2-move-rollback', error: (cleanupError as Error).message })
+        })
+        throw error
+      }
+      await env.FILES.delete(oldKey).catch((cleanupError) => {
+        imgbedMetric('warn', 'maintenance.failure', { stage: 'r2-move-cleanup', error: (cleanupError as Error).message })
+      })
       return { objectKey: newKey, metadata: {} }
     }
     case 's3': {
       const newKey = newId
-      await moveS3Object(channel, oldKey, newKey, newFileType)
+      await copyS3Object(channel, oldKey, newKey, newFileType, overwrite)
+      try {
+        await commit(newKey)
+      } catch (error) {
+        await deleteS3Object(channel, newKey).catch((cleanupError) => {
+          imgbedMetric('warn', 'maintenance.failure', { stage: 's3-move-rollback', error: (cleanupError as Error).message })
+        })
+        throw error
+      }
+      await deleteS3Object(channel, oldKey).catch((cleanupError) => {
+        imgbedMetric('warn', 'maintenance.failure', { stage: 's3-move-cleanup', error: (cleanupError as Error).message })
+      })
       return { objectKey: newKey, metadata: { S3FileKey: newKey } }
     }
     case 'webdav': {
@@ -483,19 +530,33 @@ export async function moveWholeFile(
         for (const folder of folders) {
           prefix = prefix ? `${prefix}/${folder}` : folder
           await fetch(webdavUrl(channel, prefix), { method: 'MKCOL', headers: webdavHeaders(channel) })
-            .then((res) => res.body?.cancel()).catch(() => {})
+            .then((res) => res.body?.cancel()).catch((error) => {
+              imgbedMetric('warn', 'maintenance.failure', { stage: 'webdav-mkcol', error: (error as Error).message })
+            })
         }
       }
       const response = await fetch(webdavUrl(channel, oldKey), {
         method: 'MOVE',
-        headers: { ...webdavHeaders(channel), Destination: webdavUrl(channel, newId), Overwrite: 'T' },
+        headers: { ...webdavHeaders(channel), Destination: webdavUrl(channel, newId), Overwrite: overwrite ? 'T' : 'F' },
       })
       await response.body?.cancel().catch(() => {})
-      if (!response.ok) throw new StorageError(`WebDAV move failed (${response.status})`, 502)
+      if (!response.ok) throw new StorageError(`WebDAV move failed (${response.status})`, response.status === 412 ? 409 : 502)
+      try {
+        await commit(newId)
+      } catch (error) {
+        await fetch(webdavUrl(channel, newId), {
+          method: 'MOVE',
+          headers: { ...webdavHeaders(channel), Destination: webdavUrl(channel, oldKey), Overwrite: 'F' },
+        }).then((res) => res.body?.cancel()).catch((cleanupError) => {
+          imgbedMetric('warn', 'maintenance.failure', { stage: 'webdav-move-rollback', error: (cleanupError as Error).message })
+        })
+        throw error
+      }
       return { objectKey: newId, metadata: { WebDAVFilePath: newId } }
     }
     case 'telegram':
     case 'discord':
+      await commit(oldKey)
       return { objectKey: oldKey, metadata: {} }
     case 'huggingface':
       throw new StorageError('HuggingFace rename is not supported', 400)
