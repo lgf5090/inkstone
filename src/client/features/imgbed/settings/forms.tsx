@@ -95,6 +95,9 @@ export function UploadSettingsForm(): ReactElement {
     ...value,
     allowedFileTypes: allowedFileTypes.split(',').map((item) => item.trim().replace(/^\./, '').toLowerCase()).filter(Boolean),
   })
+  const setWatermark = <K extends keyof ImgbedUploadSettings['watermark']>(key: K, next: ImgbedUploadSettings['watermark'][K]): void => {
+    setValue({ ...value, watermark: { ...value.watermark, [key]: next } })
+  }
   return (
     <Panel>
       <div className="grid gap-3 md:grid-cols-2">
@@ -102,6 +105,21 @@ export function UploadSettingsForm(): ReactElement {
         <Field label={t('imgbed.settings.chunk_threshold')}><Input type="number" value={value.chunkThresholdMB} onChange={(event) => setValue({ ...value, chunkThresholdMB: Number(event.target.value) })} /></Field>
         <Field label={t('imgbed.settings.allowed_file_types')} hint={t('imgbed.settings.allowed_file_types_hint')} className="md:col-span-2"><Input value={allowedFileTypes} onChange={(event) => setAllowedFileTypes(event.target.value)} placeholder={t('imgbed.settings.allowed_file_types_placeholder')} /></Field>
         <Field label={t('imgbed.settings.strip_metadata')} hint={t('imgbed.settings.strip_metadata_hint')}><Switch checked={value.stripMetadata} onChange={(next) => setValue({ ...value, stripMetadata: next })} label={t('imgbed.settings.enabled')} /></Field>
+        <Field label={t('imgbed.settings.watermark')} hint={t('imgbed.settings.watermark_hint')}><Switch checked={value.watermark.enabled} onChange={(next) => setWatermark('enabled', next)} label={t('imgbed.settings.enabled')} /></Field>
+        <Field label={t('imgbed.settings.watermark_text')} className="md:col-span-2"><Input maxLength={80} value={value.watermark.text} onChange={(event) => setWatermark('text', event.target.value)} placeholder={t('imgbed.settings.watermark_text_placeholder')} /></Field>
+        <Field label={t('imgbed.settings.watermark_position')}>
+          <Select value={value.watermark.position} onChange={(event) => setWatermark('position', event.target.value as ImgbedUploadSettings['watermark']['position'])}>
+            {([
+              ['top-left', 'imgbed.settings.watermark_position_top_left'],
+              ['top-right', 'imgbed.settings.watermark_position_top_right'],
+              ['bottom-left', 'imgbed.settings.watermark_position_bottom_left'],
+              ['bottom-right', 'imgbed.settings.watermark_position_bottom_right'],
+              ['center', 'imgbed.settings.watermark_position_center'],
+            ] as const).map(([position, label]) => <option key={position} value={position}>{t(label)}</option>)}
+          </Select>
+        </Field>
+        <Field label={t('imgbed.settings.watermark_opacity')}><Input type="number" min={0.1} max={1} step={0.1} value={value.watermark.opacity} onChange={(event) => setWatermark('opacity', Number(event.target.value))} /></Field>
+        <Field label={t('imgbed.settings.watermark_size')}><Input type="number" min={12} max={96} value={value.watermark.size} onChange={(event) => setWatermark('size', Number(event.target.value))} /></Field>
         <Field label={t('imgbed.settings.load_balance')} className="md:col-span-2">
           <div className="flex flex-wrap gap-3">
             {(['telegram', 'cfr2', 's3', 'discord', 'huggingface', 'webdav'] as const).map((type) => (

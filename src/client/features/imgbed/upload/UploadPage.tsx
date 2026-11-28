@@ -13,6 +13,7 @@ import { useUi } from '../../../store/ui'
 import { findImgbedUploadSession, imgbedApi, imgbedExternalUpload, imgbedFetchUrl, imgbedUpload, type ImgbedConfigResponse } from '../api'
 import { formatImgbedLink, imgbedChannelDisplayName, imgbedChannelLabel } from '@shared/imgbed/model'
 import type { MessageKey } from '@shared/locales/en-US'
+import { applyUploadWatermark } from './watermark'
 
 
 interface UploadItem {
@@ -177,7 +178,7 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
         file,
         status: 'waiting' as const,
         progress: 0,
-        resumeId: findImgbedUploadSession(file, folder.replace(/^\/+/, ''), nameType, channel, channelName),
+        resumeId: config?.upload.watermark.enabled ? undefined : findImgbedUploadSession(file, folder.replace(/^\/+/, ''), nameType, channel, channelName),
       })),
     ])
   }
@@ -199,6 +200,7 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
       let file = item.file
       if (compress) file = await compressToTarget(file, compressBar, compressQuality)
       if (webp) file = await toWebp(file)
+      if (config?.upload.watermark.enabled) file = await applyUploadWatermark(file, config.upload.watermark)
       const uploadFolder = folder.replace(/^\/+/, '')
       const result = await imgbedUpload(file, uploadFolder, nameType, channel, channelName, (percent) => {
         setItems((current) => current.map((entry) => entry.key === item.key ? { ...entry, progress: percent } : entry))

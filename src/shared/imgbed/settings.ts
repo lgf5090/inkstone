@@ -31,12 +31,23 @@ export interface ImgbedPageSettings {
   urlPrefix: string
 }
 
+export type ImgbedWatermarkPosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' | 'center'
+
+export interface ImgbedWatermarkSettings {
+  enabled: boolean
+  text: string
+  position: ImgbedWatermarkPosition
+  opacity: number
+  size: number
+}
+
 export interface ImgbedUploadSettings {
   maxFileSizeMB: number
   chunkThresholdMB: number
   partSizeMB: number
   allowedFileTypes: string[]
   stripMetadata: boolean
+  watermark: ImgbedWatermarkSettings
   loadBalance: Record<ImgbedChannelType, boolean>
 }
 
@@ -126,6 +137,7 @@ export const IMGBED_SETTINGS_DEFAULTS: ImgbedSettingsMap = {
     partSizeMB: IMGBED_PART_SIZE_MB,
     allowedFileTypes: [...IMGBED_KNOWN_EXTENSIONS],
     stripMetadata: false,
+    watermark: { enabled: false, text: '', position: 'bottom-right', opacity: 0.65, size: 32 },
     loadBalance: Object.fromEntries(IMGBED_CHANNEL_TYPES.map((type) => [type, false])) as Record<ImgbedChannelType, boolean>,
   },
   security: {
@@ -274,10 +286,13 @@ export function parsePageSettings(input: unknown, previous?: ImgbedPageSettings)
   }
 }
 
+const WATERMARK_POSITIONS: readonly ImgbedWatermarkPosition[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right', 'center']
+
 export function parseUploadSettings(input: unknown, previous?: ImgbedUploadSettings): ImgbedUploadSettings {
   const value = record(input)
   const prev = previous ?? IMGBED_SETTINGS_DEFAULTS.upload
   const balance = record(value.loadBalance)
+  const watermark = record(value.watermark)
   const loadBalance = Object.fromEntries(
     IMGBED_CHANNEL_TYPES.map((type) => [type, bool(balance[type], prev.loadBalance[type])]),
   ) as Record<ImgbedChannelType, boolean>
@@ -287,6 +302,13 @@ export function parseUploadSettings(input: unknown, previous?: ImgbedUploadSetti
     partSizeMB: int(value.partSizeMB, 5, 64, prev.partSizeMB),
     allowedFileTypes: normalizeAllowedFileTypes(value.allowedFileTypes, prev.allowedFileTypes),
     stripMetadata: bool(value.stripMetadata, prev.stripMetadata),
+    watermark: {
+      enabled: bool(watermark.enabled, prev.watermark.enabled),
+      text: text(watermark.text, 80, prev.watermark.text),
+      position: oneOf(watermark.position, WATERMARK_POSITIONS, prev.watermark.position),
+      opacity: number(watermark.opacity, 0.1, 1, prev.watermark.opacity),
+      size: int(watermark.size, 12, 96, prev.watermark.size),
+    },
     loadBalance,
   }
 }

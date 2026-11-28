@@ -46,6 +46,22 @@ describe('imgbed settings and upload sessions', () => {
     expect((await getSettingsGroup(db, 'upload')).partSizeMB).toBe(32)
   })
 
+  it('persists and validates web upload watermark settings', async () => {
+    const { db, env, app } = setup()
+    const bearer = (await createToken(db, { name: 'manager', scopes: ['manage'], expiresAt: null, autoDelete: false, createdBy: 'owner' })).token
+    const headers = { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' }
+    const response = await app.request('/api/imgbed/settings/upload', {
+      method: 'PUT', headers,
+      body: JSON.stringify({ watermark: { enabled: true, text: '© Inkstone', position: 'center', opacity: 0.4, size: 48 } }),
+    }, env)
+    expect(response.status).toBe(200)
+    expect((await getSettingsGroup(db, 'upload')).watermark).toEqual({ enabled: true, text: '© Inkstone', position: 'center', opacity: 0.4, size: 48 })
+    const invalid = await app.request('/api/imgbed/settings/upload', {
+      method: 'PUT', headers, body: JSON.stringify({ watermark: { position: 'diagonal', opacity: 2 } }),
+    }, env)
+    expect(invalid.status).toBe(400)
+  })
+
   it('deep-merges nested settings with defaults', async () => {
     const { db } = setup()
     await saveSettingsGroup(db, 'security', { access: { whiteListMode: true } })
