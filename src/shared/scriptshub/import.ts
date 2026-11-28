@@ -11,9 +11,9 @@
 import { defaultFileNames, isScriptLanguage, languageFromFileName, type ScriptLanguageId } from './languages'
 import type { ScriptImportEntry, ScriptImportFile, ScriptImportSource } from './types'
 
-const MAX_ENTRIES = 500
-const MAX_FILES_PER_ENTRY = 20
-const MAX_CONTENT_CHARS = 512_000
+export const MAX_IMPORT_ENTRIES = 500
+export const MAX_FILES_PER_ENTRY = 20
+export const MAX_IMPORT_CONTENT_CHARS = 512_000
 
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -26,7 +26,7 @@ function text(value: unknown): string {
 }
 
 function clipped(value: string): string {
-  return value.length > MAX_CONTENT_CHARS ? value.slice(0, MAX_CONTENT_CHARS) : value
+  return value.length > MAX_IMPORT_CONTENT_CHARS ? value.slice(0, MAX_IMPORT_CONTENT_CHARS) : value
 }
 
 function tagsOf(value: unknown): string[] {
@@ -75,7 +75,7 @@ function parseMasscode(value: unknown): ScriptImportEntry[] {
   const root = Array.isArray(value) ? value : record(value)?.snippets
   if (!Array.isArray(root)) return []
   const entries: ScriptImportEntry[] = []
-  for (const item of root.slice(0, MAX_ENTRIES)) {
+  for (const item of root.slice(0, MAX_IMPORT_ENTRIES)) {
     const snippet = record(item)
     if (!snippet) continue
     const title = text(snippet.name) || text(snippet.title)
@@ -105,7 +105,7 @@ function parseVsCode(value: unknown): ScriptImportEntry[] {
   const root = record(value)
   if (!root) return []
   const entries: ScriptImportEntry[] = []
-  for (const [title, item] of Object.entries(root).slice(0, MAX_ENTRIES)) {
+  for (const [title, item] of Object.entries(root).slice(0, MAX_IMPORT_ENTRIES)) {
     const snippet = record(item)
     if (!snippet) continue
     const body = Array.isArray(snippet.body)
@@ -125,7 +125,7 @@ function parseGeneric(value: unknown): ScriptImportEntry[] {
   const root = Array.isArray(value) ? value : record(value)?.snippets
   if (!Array.isArray(root)) return []
   const entries: ScriptImportEntry[] = []
-  for (const item of root.slice(0, MAX_ENTRIES)) {
+  for (const item of root.slice(0, MAX_IMPORT_ENTRIES)) {
     const snippet = record(item)
     if (!snippet) continue
     const title = text(snippet.title) || text(snippet.name)

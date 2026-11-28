@@ -10,7 +10,7 @@
 import { defaultFileNames, languageFor, type ScriptLanguageId } from '@shared/scriptshub/languages'
 import { diffLines } from 'diff'
 import { publicationPathProblem } from '@shared/scriptshub/path'
-import { importTitleDecision } from '@shared/scriptshub/import'
+import { importTitleDecision, MAX_FILES_PER_ENTRY, MAX_IMPORT_CONTENT_CHARS, MAX_IMPORT_ENTRIES } from '@shared/scriptshub/import'
 import { publishedShare } from '@shared/scriptshub/stats'
 import type {
   ScriptBatchInput,
@@ -61,6 +61,18 @@ const LIST_LIMIT_MAX = 100
 const SEARCH_TOKENS_MAX = 5
 const SEARCH_TOKEN_MAX = 28
 const DAY_MS = 24 * 60 * 60 * 1000
+// D1's 2,000,000-byte string and row ceilings. Keep room for JSON escaping and the revision's
+// other columns so a source-character limit alone can never admit an unbindable snapshot.
+const D1_MAX_VALUE_BYTES = 2_000_000
+const D1_VALUE_HEADROOM_BYTES = 100_000
+const SNAPSHOT_MAX_BYTES = D1_MAX_VALUE_BYTES - D1_VALUE_HEADROOM_BYTES
+const textEncoder = new TextEncoder()
+
+function assertSnapshotFits(value: string): void {
+  if (textEncoder.encode(value).byteLength > SNAPSHOT_MAX_BYTES) {
+    throw ApiError.tooLarge('This snippet snapshot exceeds the D1 2 MB storage limit')
+  }
+}
 
 export interface ScriptAssetRow {
   id: string
@@ -242,9 +254,13 @@ function publicationRow(row: {
   }
 }
 
-function clampedLimit(value: unknown): number {
-  const number = typeof value === 'number' ? Math.trunc(value) : LIST_LIMIT_MAX
-  return Math.min(LIST_LIMIT_MAX, Math.max(1, number))
+function listPagination(value: unknown, fallback: number, max?: number): number {
+  if (value === undefined) return fallback
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || (max !== undefined && value > max)) {
+    throw ApiError.badRequest(max === undefined ? 'Offset must be a non-negative integer' : `Limit must be an integer between 1 and ${max}`)
+  }
+  if (max !== undefined && value < 1) throw ApiError.badRequest(`Limit must be an integer between 1 and ${max}`)
+  return value
 }
 
 /**
@@ -584,15 +600,15 @@ export class ScriptsHubStore {
   // --------------------------------------------------------------- snippets
 
   async listSnippets(query: ScriptListQuery): Promise<ScriptListResponse> {
-    const limit = clampedLimit(query.limit)
-    const offset = Math.max(0, Math.trunc(query.offset ?? 0))
+    const limit = listPagination(query.limit, LIST_LIMIT_MAX, LIST_LIMIT_MAX)
+    const offset = listPagination(query.offset, 0)
     const where = ['s.user_id = ?']
     const binds: Array<string | number> = [this.user]
     if (query.folderId) {
       const descendants = await this.folderDescendants(query.folderId)
       if (!descendants.length) return { items: [], total: 0, limit, offset }
-      where.push(`s.folder_id IN (${descendants.map(() => '?').join(', ')})`)
-      binds.push(...descendants)
+      where.push('s.folder_id IN (SELECT value FROM json_each(?))')
+      binds.push(JSON.stringify(descendants))
     }
     if (query.tagId) {
       where.push('EXISTS (SELECT 1 FROM scriptshub_snippet_tags st WHERE st.user_id = s.user_id AND st.snippet_id = s.id AND st.tag_id = ?)')
@@ -645,22 +661,22 @@ export class ScriptsHubStore {
 
   private async attachListRelations(items: ScriptSnippetSummary[]): Promise<void> {
     const ids = items.map((item) => item.id)
-    const placeholders = ids.map(() => '?').join(', ')
+    const idsJson = JSON.stringify(ids)
     const [{ results: tagRows }, { results: publicationRows }] = await Promise.all([
       this.db.prepare(
         `SELECT st.snippet_id, t.id, t.name, t.parent_id, t.color, t.created_at, t.updated_at
            FROM scriptshub_snippet_tags st
            JOIN scriptshub_tags t ON t.user_id = st.user_id AND t.id = st.tag_id
-          WHERE st.user_id = ? AND st.snippet_id IN (${placeholders})
+          WHERE st.user_id = ? AND st.snippet_id IN (SELECT value FROM json_each(?))
           ORDER BY t.name COLLATE NOCASE`,
-      ).bind(this.user, ...ids).all<{ snippet_id: string } & TagRow>(),
+      ).bind(this.user, idsJson).all<{ snippet_id: string } & TagRow>(),
       this.db.prepare(
         `SELECT id, snippet_id, file_id, path, is_enabled, visibility, allow_versions, token_hash, expires_at, short_slug,
                 created_at, updated_at, last_served_at
            FROM scriptshub_publications
-          WHERE user_id = ? AND snippet_id IN (${placeholders})
+          WHERE user_id = ? AND snippet_id IN (SELECT value FROM json_each(?))
           ORDER BY created_at DESC`,
-      ).bind(this.user, ...ids).all<{ snippet_id: string } & Parameters<typeof publicationRow>[0]>(),
+      ).bind(this.user, idsJson).all<{ snippet_id: string } & Parameters<typeof publicationRow>[0]>(),
     ])
     const tagById = new Map(items.map((item) => [item.id, [] as ScriptTag[]]))
     for (const row of tagRows) tagById.get(row.snippet_id)?.push(tagRow(row))
@@ -913,6 +929,7 @@ export class ScriptsHubStore {
       position: file.position,
       updatedAt: now,
     })))
+    assertSnapshotFits(snapshot)
     const charCount = files.reduce((total, file) => total + file.content.length, 0)
     const statements = [
       this.db.prepare(
@@ -1020,33 +1037,35 @@ export class ScriptsHubStore {
   }
 
   async batch(input: ScriptBatchInput): Promise<{ affected: number; skipped: number }> {
-    const ids = (input.ids ?? []).filter((id) => isValidId(id)).slice(0, MAX_BATCH)
+    const selected = input.ids ?? []
+    if (selected.length > MAX_BATCH) throw ApiError.badRequest(`A batch may hold at most ${MAX_BATCH} snippets`)
+    const ids = selected.filter((id) => isValidId(id))
     if (!ids.length) throw ApiError.badRequest('Select at least one snippet')
+    const idsJson = JSON.stringify([...new Set(ids)])
     const rows = await this.db.prepare(
-      `SELECT id FROM scriptshub_snippets WHERE user_id = ? AND id IN (${ids.map(() => '?').join(', ')})`,
-    ).bind(this.user, ...ids).all<{ id: string }>()
+      `SELECT id FROM scriptshub_snippets WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))`,
+    ).bind(this.user, idsJson).all<{ id: string }>()
     const found = new Set(rows.results.map((row) => row.id))
     if (!found.size) throw ApiError.notFound('No selected snippet was found')
     if (input.action === 'tag') {
       const tagIds = await this.validTagIds(input.tagIds ?? [])
-      const statements = []
-      for (const id of found) {
-        for (const tagId of tagIds) {
-          statements.push(
-            this.db.prepare('INSERT OR IGNORE INTO scriptshub_snippet_tags (user_id, snippet_id, tag_id) VALUES (?, ?, ?)')
-              .bind(this.user, id, tagId),
-          )
-        }
-        statements.push(this.db.prepare('UPDATE scriptshub_snippets SET updated_at = ?, row_version = row_version + 1 WHERE user_id = ? AND id = ?')
-          .bind(Date.now(), this.user, id))
-      }
-      await this.db.batch(statements)
+      await this.db.batch([
+        this.db.prepare(
+          `INSERT OR IGNORE INTO scriptshub_snippet_tags (user_id, snippet_id, tag_id)
+           SELECT s.user_id, s.id, tag_ids.value FROM scriptshub_snippets s, json_each(?2) AS tag_ids
+            WHERE s.user_id = ?1 AND s.id IN (SELECT value FROM json_each(?3))`,
+        ).bind(this.user, JSON.stringify(tagIds), idsJson),
+        this.db.prepare(
+          `UPDATE scriptshub_snippets SET updated_at = ?, row_version = row_version + 1
+            WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))`,
+        ).bind(Date.now(), this.user, idsJson),
+      ])
     } else if (input.action === 'move') {
       if (input.folderId) await this.assertFolder(input.folderId)
       await this.db.prepare(
         `UPDATE scriptshub_snippets SET folder_id = ?, updated_at = ?, row_version = row_version + 1
-          WHERE user_id = ? AND id IN (${[...found].map(() => '?').join(', ')})`,
-      ).bind(input.folderId ?? null, Date.now(), this.user, ...found).run()
+          WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))`,
+      ).bind(input.folderId ?? null, Date.now(), this.user, idsJson).run()
     } else {
       // One batch for every selected snippet: D1 runs it as a transaction, so a failure halfway does
       // not leave the account with half of the selection deleted.
@@ -1112,8 +1131,8 @@ export class ScriptsHubStore {
     const unique = [...new Set(ids.filter((id) => isValidId(id)))]
     if (!unique.length) return []
     const { results } = await this.db.prepare(
-      `SELECT id FROM scriptshub_tags WHERE user_id = ? AND id IN (${unique.map(() => '?').join(', ')})`,
-    ).bind(this.user, ...unique).all<{ id: string }>()
+      `SELECT id FROM scriptshub_tags WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))`,
+    ).bind(this.user, JSON.stringify(unique)).all<{ id: string }>()
     if (results.length !== unique.length) throw ApiError.badRequest('One or more tags do not exist')
     return unique
   }
@@ -1593,124 +1612,210 @@ export class ScriptsHubStore {
     folderId: string | null,
   ): Promise<ScriptImportResult> {
     const result: ScriptImportResult = { created: 0, overwritten: 0, skipped: 0, renamed: 0, tags: 0 }
-    if (entries.length > 500) throw ApiError.badRequest('An import may hold at most 500 snippets')
+    if (entries.length > MAX_IMPORT_ENTRIES) throw ApiError.badRequest(`An import may hold at most ${MAX_IMPORT_ENTRIES} snippets`)
     if (folderId) await this.assertFolder(folderId)
     const existingTags = await this.listTags()
-    const tagsBefore = new Set(existingTags.map((tag) => tag.name.toLowerCase()))
-    // One read of the account's tags serves the whole import; asking per entry made a 500-snippet
-    // file 500 queries against the same table.
-    const knownTags = new Map(
-      existingTags.filter((tag) => !tag.parentId).map((tag) => [tag.name.toLowerCase(), tag]),
-    )
+    const knownTags = new Map(existingTags.filter((tag) => !tag.parentId).map((tag) => [tag.name.toLowerCase(), tag]))
+    const { results: snippets } = await this.db.prepare(
+      `SELECT s.id, s.title, s.description, s.language, s.rev, s.row_version
+         FROM scriptshub_snippets s WHERE s.user_id = ? ORDER BY s.created_at, s.id`,
+    ).bind(this.user).all<{
+      id: string; title: string; description: string; language: string; rev: number; row_version: number
+    }>()
+    const titleKey = (title: string, language: string) => `${language}\0${title.toLowerCase()}`
+    const existingByTitle = new Map<string, typeof snippets[number]>()
+    for (const snippet of snippets) {
+      const key = titleKey(snippet.title, snippet.language)
+      if (!existingByTitle.has(key)) existingByTitle.set(key, snippet)
+    }
+    const takenTitles = new Set(existingByTitle.keys())
+    const plannedByTitle = new Map<string, number>()
+    const plans: Array<{
+      title: string
+      description: string
+      language: string
+      tags: string[]
+      sourceFiles: ScriptImportEntry['files']
+      overwrite: typeof snippets[number] | null
+    }> = []
     for (const entry of entries) {
+      if (entry.files.length > MAX_FILES_PER_ENTRY) throw ApiError.badRequest(`An imported snippet may hold at most ${MAX_FILES_PER_ENTRY} files`)
       const title = entry.title.trim().slice(0, TITLE_MAX)
       if (!title || !entry.files.length) {
         result.skipped += 1
         continue
       }
-      const language = entry.files[0]!.language
-      const existing = await this.db.prepare(
-        `SELECT id FROM scriptshub_snippets
-          WHERE user_id = ? AND lower(title) = lower(?) AND language = ? LIMIT 1`,
-      ).bind(this.user, title, language).first<{ id: string }>()
-      const decision = importTitleDecision(title, conflict, Boolean(existing))
+      const language = languageFor(entry.files[0]!.language).id
+      const key = titleKey(title, language)
+      const existing = existingByTitle.get(key) ?? null
+      const plannedIndex = plannedByTitle.get(key)
+      if (!existing && conflict === 'overwrite' && plannedIndex !== undefined) {
+        const plan = plans[plannedIndex]!
+        plan.description = entry.description.slice(0, DESCRIPTION_MAX)
+        plan.tags = entry.tags
+        plan.sourceFiles = entry.files
+        result.overwritten += 1
+        continue
+      }
+      const decision = importTitleDecision(title, conflict, Boolean(existing) || takenTitles.has(key))
       if (decision.action === 'skip') {
         result.skipped += 1
         continue
       }
-      const tagIds = await this.ensureTags(entry.tags, tagsBefore, knownTags, result)
-      if (decision.action === 'overwrite') {
-        const current = await this.getSnippet(existing!.id)
-        const existingIds = new Map(current.files.map((file) => [file.name.trim().toLowerCase(), file.id]))
-        await this.saveSnippet(existing!.id, {
-          title,
-          description: entry.description,
-          folderId,
-          language,
-          sourceUrl: '',
-          notes: '',
-          tags: tagIds,
-          files: entry.files.map((file) => ({
-            ...(existingIds.has(file.name.trim().toLowerCase()) ? { id: existingIds.get(file.name.trim().toLowerCase())! } : {}),
-            name: file.name,
-            language: file.language,
-            content: file.content,
-          })),
-        }, 'overwrite')
+      let finalTitle = title
+      if (decision.action === 'rename') {
+        finalTitle = nextImportTitle(title, language, takenTitles)
+        takenTitles.add(titleKey(finalTitle, language))
+        result.renamed += 1
+      } else {
+        takenTitles.add(titleKey(title, language))
+      }
+      plans.push({
+        title: finalTitle,
+        description: entry.description.slice(0, DESCRIPTION_MAX),
+        language,
+        tags: entry.tags,
+        sourceFiles: entry.files,
+        overwrite: decision.action === 'overwrite' ? existing : null,
+      })
+      plannedByTitle.set(titleKey(finalTitle, language), plans.length - 1)
+    }
+
+    // One read supplies the file identities for every overwrite; no entry asks for a detail or saves
+    // through the public path. All statements are then committed in one D1 batch (one transaction).
+    const overwriteIds = [...new Set(plans.flatMap((plan) => plan.overwrite ? [plan.overwrite.id] : []))]
+    const fileIdsByName = new Map<string, Map<string, string>>()
+    const latestBySnippet = new Map<string, string>()
+    if (overwriteIds.length) {
+      const overwriteIdsJson = JSON.stringify(overwriteIds)
+      const [{ results: revisions }, { results: files }] = await Promise.all([
+        this.db.prepare(
+          `SELECT r.snippet_id, r.files_json FROM scriptshub_revisions r
+            WHERE r.user_id = ? AND r.snippet_id IN (SELECT value FROM json_each(?))
+              AND r.version = (SELECT MAX(previous.version) FROM scriptshub_revisions previous
+                                WHERE previous.user_id = r.user_id AND previous.snippet_id = r.snippet_id)`,
+        ).bind(this.user, overwriteIdsJson).all<{ snippet_id: string; files_json: string }>(),
+        this.db.prepare(
+          `SELECT snippet_id, name, id FROM scriptshub_files
+            WHERE user_id = ? AND snippet_id IN (SELECT value FROM json_each(?))`,
+        ).bind(this.user, overwriteIdsJson).all<{ snippet_id: string; name: string; id: string }>(),
+      ])
+      for (const revision of revisions) latestBySnippet.set(revision.snippet_id, revision.files_json)
+      for (const file of files) {
+        const names = fileIdsByName.get(file.snippet_id) ?? new Map<string, string>()
+        names.set(file.name.trim().toLowerCase(), file.id)
+        fileIdsByName.set(file.snippet_id, names)
+      }
+    }
+    const statements: D1PreparedStatement[] = []
+    for (const plan of plans) {
+      const tagIds: string[] = []
+      for (const raw of plan.tags) {
+        const name = cleanTagName(raw)
+        const key = name.toLowerCase()
+        let tag = knownTags.get(key)
+        if (!tag) {
+          const id = newId()
+          const now = Date.now()
+          statements.push(this.db.prepare(
+            `INSERT INTO scriptshub_tags (user_id, id, name, parent_id, color, created_at, updated_at)
+             VALUES (?, ?, ?, NULL, NULL, ?, ?)`,
+          ).bind(this.user, id, name, now, now))
+          tag = { id, name, parentId: null, color: null, createdAt: now, updatedAt: now, snippetCount: 0 }
+          knownTags.set(key, tag)
+          result.tags += 1
+        }
+        if (!tagIds.includes(tag.id)) tagIds.push(tag.id)
+      }
+      const existingIds = plan.overwrite ? fileIdsByName.get(plan.overwrite.id) ?? new Map<string, string>() : new Map<string, string>()
+      const files = cleanImportFiles(plan.sourceFiles, existingIds)
+      const now = Date.now()
+      const snapshot = JSON.stringify(files.map((file) => ({ ...file, updatedAt: now })))
+      assertSnapshotFits(snapshot)
+      const charCount = files.reduce((total, file) => total + file.content.length, 0)
+      if (plan.overwrite) {
+        const existing = plan.overwrite
+        const previousJson = latestBySnippet.get(existing.id) ?? ''
+        const contentSame = revisionMatches({
+          title: existing.title, description: existing.description, files_json: previousJson,
+        }, { title: plan.title, description: plan.description, files })
+        const nextVersion = contentSame ? existing.rev : existing.rev + 1
+        const fileIdsJson = JSON.stringify(files.map((file) => file.id))
+        statements.push(
+          this.db.prepare(
+            `UPDATE scriptshub_snippets
+                SET title = ?, description = ?, folder_id = ?, language = ?, source_url = '', notes = '',
+                    rev = ?, updated_at = ?,
+                    row_version = CASE WHEN row_version = ? THEN row_version + 1 ELSE -1 END
+              WHERE user_id = ? AND id = ?`,
+          ).bind(plan.title, plan.description, folderId, plan.language, nextVersion, now, existing.row_version, this.user, existing.id),
+          this.db.prepare('DELETE FROM scriptshub_files WHERE user_id = ? AND snippet_id = ?').bind(this.user, existing.id),
+          this.db.prepare(
+            `DELETE FROM scriptshub_publications WHERE user_id = ? AND snippet_id = ?
+              AND file_id NOT IN (SELECT value FROM json_each(?))`,
+          ).bind(this.user, existing.id, fileIdsJson),
+          this.db.prepare('DELETE FROM scriptshub_snippet_tags WHERE user_id = ? AND snippet_id = ?').bind(this.user, existing.id),
+        )
+        for (const file of files) {
+          statements.push(this.db.prepare(
+            `INSERT INTO scriptshub_files (user_id, id, snippet_id, name, language, content, position, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ).bind(this.user, file.id, existing.id, file.name, file.language, file.content, file.position, now, now))
+        }
+        for (const tagId of tagIds) {
+          statements.push(this.db.prepare('INSERT INTO scriptshub_snippet_tags (user_id, snippet_id, tag_id) VALUES (?, ?, ?)')
+            .bind(this.user, existing.id, tagId))
+        }
+        if (!contentSame) {
+          statements.push(this.db.prepare(
+            `INSERT INTO scriptshub_revisions
+              (user_id, snippet_id, version, title, description, files_json, file_count, char_count, diff_stat, source, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'overwrite', ?)`,
+          ).bind(this.user, existing.id, nextVersion, plan.title, plan.description, snapshot, files.length, charCount,
+            JSON.stringify(lineChanges(previousJson, files)), now))
+        }
+        latestBySnippet.set(existing.id, snapshot)
+        existing.rev = nextVersion
+        existing.row_version += 1
         result.overwritten += 1
         continue
       }
-      let finalTitle = title
-      if (decision.action === 'rename') {
-        finalTitle = await this.nextAvailableTitle(title, language)
-        result.renamed += 1
+      const id = newId()
+      statements.push(
+        this.db.prepare(
+          `INSERT INTO scriptshub_snippets
+            (user_id, id, title, description, folder_id, language, rev, row_version, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?, ?)`,
+        ).bind(this.user, id, plan.title, plan.description, folderId, plan.language, now, now),
+        this.db.prepare(
+          `INSERT INTO scriptshub_revisions
+            (user_id, snippet_id, version, title, description, files_json, file_count, char_count, source, created_at)
+           VALUES (?, ?, 1, ?, ?, ?, ?, ?, 'import', ?)`,
+        ).bind(this.user, id, plan.title, plan.description, snapshot, files.length, charCount, now),
+      )
+      for (const file of files) {
+        statements.push(this.db.prepare(
+          `INSERT INTO scriptshub_files (user_id, id, snippet_id, name, language, content, position, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(this.user, file.id, id, file.name, file.language, file.content, file.position, now, now))
       }
-      await this.createSnippet({
-        title: finalTitle,
-        description: entry.description,
-        folderId,
-        language,
-        tags: tagIds,
-      })
-      const created = await this.latestSnippetByTitle(finalTitle)
-      if (created) {
-        await this.saveSnippet(created, {
-          title: finalTitle,
-          description: entry.description,
-          folderId,
-          language,
-          sourceUrl: '',
-          notes: '',
-          tags: tagIds,
-          files: entry.files.map((file) => ({ name: file.name, language: file.language, content: file.content })),
-        }, 'import')
+      for (const tagId of tagIds) {
+        statements.push(this.db.prepare('INSERT INTO scriptshub_snippet_tags (user_id, snippet_id, tag_id) VALUES (?, ?, ?)')
+          .bind(this.user, id, tagId))
       }
       result.created += 1
     }
+    if (statements.length) {
+      try {
+        await this.db.batch(statements)
+      } catch (error) {
+        if (error instanceof Error && error.message.includes('stale_revision')) {
+          throw ApiError.conflict('This snippet changed in another session. Reload it before overwriting')
+        }
+        throw error
+      }
+    }
     return result
-  }
-
-  private async ensureTags(
-    names: readonly string[],
-    known: Set<string>,
-    existing: Map<string, ScriptTag>,
-    result: ScriptImportResult,
-  ): Promise<string[]> {
-    const ids: string[] = []
-    for (const raw of names) {
-      const name = cleanTagName(raw)
-      const key = name.toLowerCase()
-      let tag = existing.get(key)
-      if (!tag) {
-        tag = await this.createTag({ name })
-        existing.set(key, tag)
-      }
-      if (!known.has(key)) {
-        known.add(key)
-        result.tags += 1
-      }
-      ids.push(tag.id)
-    }
-    return ids
-  }
-
-  private async nextAvailableTitle(title: string, language: string): Promise<string> {
-    for (let index = 2; index < 100; index++) {
-      const candidate = `${title} (${index})`
-      const row = await this.db.prepare(
-        'SELECT 1 AS present FROM scriptshub_snippets WHERE user_id = ? AND lower(title) = lower(?) AND language = ? LIMIT 1',
-      ).bind(this.user, candidate, language).first<{ present: number }>()
-      if (!row) return candidate
-    }
-    return `${title} (${Date.now()})`
-  }
-
-  private async latestSnippetByTitle(title: string): Promise<string | null> {
-    const row = await this.db.prepare(
-      `SELECT id FROM scriptshub_snippets WHERE user_id = ? AND title = ?
-        ORDER BY created_at DESC LIMIT 1`,
-    ).bind(this.user, title).first<{ id: string }>()
-    return row?.id ?? null
   }
 
   // ---------------------------------------------------------------- export
@@ -1722,24 +1827,42 @@ export class ScriptsHubStore {
     folder: string | null
     files: Array<{ name: string; language: ScriptLanguageId; content: string }>
   }>> {
-    const { results } = await this.db.prepare(
-      `SELECT id, title, description, folder_id, language FROM scriptshub_snippets
-        WHERE user_id = ? ORDER BY created_at`,
-    ).bind(this.user).all<{ id: string; title: string; description: string; folder_id: string | null; language: string }>()
+    const [{ results }, { results: files }, { results: tagLinks }] = await Promise.all([
+      this.db.prepare(
+        `SELECT id, title, description, folder_id, language FROM scriptshub_snippets
+          WHERE user_id = ? ORDER BY created_at, id`,
+      ).bind(this.user).all<{ id: string; title: string; description: string; folder_id: string | null; language: string }>(),
+      this.db.prepare(
+        `SELECT snippet_id, name, language, content FROM scriptshub_files
+          WHERE user_id = ? ORDER BY snippet_id, position, created_at`,
+      ).bind(this.user).all<{ snippet_id: string; name: string; language: string; content: string }>(),
+      this.db.prepare(
+        `SELECT st.snippet_id, t.name FROM scriptshub_snippet_tags st
+          JOIN scriptshub_tags t ON t.user_id = st.user_id AND t.id = st.tag_id
+          WHERE st.user_id = ? ORDER BY t.name COLLATE NOCASE`,
+      ).bind(this.user).all<{ snippet_id: string; name: string }>(),
+    ])
     const folders = await this.listFolders()
     const folderNames = new Map(folders.map((folder) => [folder.id, folder.name]))
-    const out = []
-    for (const row of results) {
-      const detail = await this.getSnippet(row.id)
-      out.push({
-        title: row.title,
-        description: row.description,
-        tags: detail.tags.map((tag) => tag.name),
-        folder: row.folder_id ? folderNames.get(row.folder_id) ?? null : null,
-        files: detail.files.map((file) => ({ name: file.name, language: file.language, content: file.content })),
-      })
+    const filesBySnippet = new Map<string, Array<{ name: string; language: ScriptLanguageId; content: string }>>()
+    for (const file of files) {
+      const list = filesBySnippet.get(file.snippet_id) ?? []
+      list.push({ name: file.name, language: languageFor(file.language).id, content: file.content })
+      filesBySnippet.set(file.snippet_id, list)
     }
-    return out
+    const tagsBySnippet = new Map<string, string[]>()
+    for (const tag of tagLinks) {
+      const list = tagsBySnippet.get(tag.snippet_id) ?? []
+      list.push(tag.name)
+      tagsBySnippet.set(tag.snippet_id, list)
+    }
+    return results.map((row) => ({
+      title: row.title,
+      description: row.description,
+      tags: tagsBySnippet.get(row.id) ?? [],
+      folder: row.folder_id ? folderNames.get(row.folder_id) ?? null : null,
+      files: filesBySnippet.get(row.id) ?? [],
+    }))
   }
 
   /** The publication route's own token check, isolated so the public route cannot borrow a session. */
@@ -1747,6 +1870,48 @@ export class ScriptsHubStore {
     if (!hash) return false
     return timingSafeEqual(await sha256Hex(token), hash)
   }
+}
+
+function nextImportTitle(title: string, language: string, taken: ReadonlySet<string>): string {
+  const key = (candidate: string) => `${language}\0${candidate.toLowerCase()}`
+  for (let index = 2; index < 100; index++) {
+    const candidate = `${title} (${index})`
+    if (!taken.has(key(candidate))) return candidate
+  }
+  const stamp = Date.now()
+  let candidate = `${title} (${stamp})`
+  for (let index = 1; taken.has(key(candidate)); index++) candidate = `${title} (${stamp}-${index})`
+  return candidate
+}
+
+function cleanImportFiles(
+  source: ScriptImportEntry['files'],
+  existingIds: ReadonlyMap<string, string>,
+): Array<{ id: string; name: string; language: string; content: string; position: number }> {
+  const files = source.map((file, position) => {
+    const name = clip(file.name, NAME_MAX).trim()
+    if (!name) throw ApiError.badRequest('Every file needs a name')
+    if (name.includes('/') || name.includes('\\')) throw ApiError.badRequest('A file name cannot contain a path separator')
+    const content = typeof file.content === 'string' ? file.content : ''
+    if (content.length > MAX_IMPORT_CONTENT_CHARS) throw ApiError.badRequest(`A file may hold at most ${MAX_IMPORT_CONTENT_CHARS} characters`)
+    return {
+      id: existingIds.get(name.toLowerCase()) ?? newId(),
+      name,
+      language: languageFor(file.language).id,
+      content,
+      position,
+    }
+  })
+  if (new Set(files.map((file) => file.name.toLowerCase())).size !== files.length) {
+    throw ApiError.badRequest('Two files in one snippet cannot share a name')
+  }
+  if (new Set(files.map((file) => file.id)).size !== files.length) {
+    throw ApiError.badRequest('Two files in one snippet cannot share an id')
+  }
+  if (files.reduce((total, file) => total + file.content.length, 0) > TOTAL_CHARS_MAX) {
+    throw ApiError.badRequest('This snippet is too large to import in one piece')
+  }
+  return files
 }
 
 function publicationVisibility(value: unknown): ScriptPublicationVisibility {
