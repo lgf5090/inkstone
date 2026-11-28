@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ExternalLink, PanelLeft } from 'lucide-react'
+import { ExternalLink, ListVideo, PanelLeft, RefreshCw } from 'lucide-react'
 import type { SortKey, TimeRange, YouTubeVideo } from '@shared/youtube/model'
 import {
   youtubeSearchParams,
@@ -10,22 +10,25 @@ import { t } from '../../lib/i18n'
 import { useBreakpoint } from '../../lib/hooks'
 import { navigateToAddress, replaceAddress } from '../../lib/app-history'
 import { IS_DEMO_MODE } from '../../lib/runtime'
-import { IconButton } from '../../components/primitives'
+import { IconButton, Button } from '../../components/primitives'
 import { Drawer, Tooltip } from '../../components/overlay'
+import { Empty } from '../../components/feedback'
 import { useUi } from '../../store/ui'
 import { Resizer } from '../shell/Resizer'
 import { useYouTubeAddress } from './address'
 import { fetchVideo } from './api'
 import { useYoutubeStore } from './store'
-import { YOUTUBE_SIDEBAR_WIDTH, YOUTUBE_SPLIT_RATIO } from './prefs'
+import { YOUTUBE_SIDEBAR_WIDTH, YOUTUBE_SPLIT_RATIO, RANGE_LABELS } from './prefs'
 import { YoutubeSidebar } from './sidebar/YoutubeSidebar'
 import { DiscoverToolbar } from './discover/DiscoverToolbar'
-import { RangeChips, RANGE_LABELS } from './discover/RangeChips'
+import { RangeChips } from './discover/RangeChips'
 import { VideoList } from './discover/VideoList'
+import { SubscriptionFeed } from './discover/SubscriptionFeed'
 import { VideoDetail } from './detail/VideoDetail'
 import { QuotaDialog } from './quota/QuotaDialog'
 import { YouTubeSettingsModal } from './settings/YouTubeSettingsModal'
 import { SplitPane } from '../../components/split-pane'
+import { YOUTUBE_MAX_QUERY_LENGTH } from '@shared/youtube/validate'
 import './youtube.css'
 
 export function YoutubeApp() {
@@ -54,9 +57,15 @@ export function YoutubeApp() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
   const [listBusy, setListBusy] = useState(false)
-  const [summary, setSummary] = useState<number | null>(null)
+  const [summary, setSummary] = useState<{ shown: number; total: number } | null>(null)
   const [foundVideo, setFoundVideo] = useState<YouTubeVideo | null>(null)
-  const [linkedVideo, setLinkedVideo] = useState<YouTubeVideo | null>(null)
+  const [linkedVideoState, setLinkedVideoState] = useState<{
+    videoId: string
+    status: 'loading' | 'error' | 'ready'
+    video: YouTubeVideo | null
+    error: string | null
+  } | null>(null)
+  const [linkedRetry, setLinkedRetry] = useState(0)
 
   const viewKey = youtubeViewKey(address.view)
 
@@ -67,16 +76,16 @@ export function YoutubeApp() {
   useEffect(() => {
     setSummary(null)
     setFoundVideo(null)
-    setLinkedVideo(null)
+    setLinkedVideoState(null)
     setListBusy(false)
   }, [viewKey])
 
-  const handleSummary = useCallback((count: number) => setSummary(count), [])
+  const handleSummary = useCallback((shown: number, total: number) => setSummary({ shown, total }), [])
   const handleBusy = useCallback((busy: boolean) => setListBusy(busy), [])
   const handleFound = useCallback((video: YouTubeVideo | null) => setFoundVideo(video), [])
 
   const writeAddress = useCallback(
-    (next: { q: string; sort: SortKey; range: TimeRange; videoId: string | null }) => {
+    (next: { q: string; sort: SortKey; range: TimeRange; videoId: string | null; category?: string | null; pageToken?: string | null }) => {
       replaceAddress(
         youtubeViewPath(address.view),
         youtubeSearchParams({
@@ -84,6 +93,8 @@ export function YoutubeApp() {
           sort: next.sort,
           range: next.range,
           videoId: next.videoId,
+          category: next.category,
+          pageToken: next.pageToken,
           prefs: { sort, range },
         }),
       )
@@ -101,33 +112,45 @@ export function YoutubeApp() {
         sort: address.sort,
         range: address.range,
         videoId: video.id,
+        category: address.category,
+        pageToken: address.pageToken,
         prefs: { sort, range },
       }),
     )
   }
 
   const backToList = () => {
-    writeAddress({ q: address.q, sort: address.sort, range: address.range, videoId: null })
+    writeAddress({ q: address.q, sort: address.sort, range: address.range, videoId: null, category: address.category, pageToken: address.pageToken })
   }
 
   const changeQuery = (query: string) => {
     writeAddress({
-      q: query.slice(0, 200),
+      q: query.slice(0, YOUTUBE_MAX_QUERY_LENGTH),
       sort: address.sort,
       range: address.range,
       videoId: address.view.kind === 'explore' ? null : address.videoId,
+      category: address.category,
+      pageToken: null,
     })
   }
 
   const changeSort = (next: SortKey) => {
-    writeAddress({ q: address.q, sort: next, range: address.range, videoId: address.videoId })
+    writeAddress({ q: address.q, sort: next, range: address.range, videoId: address.videoId, category: address.category, pageToken: null })
     setPrefs({ sort: next })
   }
 
   const changeRange = (next: TimeRange) => {
-    writeAddress({ q: address.q, sort: address.sort, range: next, videoId: address.videoId })
+    writeAddress({ q: address.q, sort: address.sort, range: next, videoId: address.videoId, category: address.category, pageToken: null })
     setPrefs({ range: next })
   }
+
+  const changeCategory = (category: string | null) => {
+    writeAddress({ q: address.q, sort: address.sort, range: address.range, videoId: address.videoId, category, pageToken: null })
+  }
+
+  const changePage = useCallback((pageToken: string | null) => {
+    writeAddress({ q: address.q, sort: address.sort, range: address.range, videoId: address.videoId, category: address.category, pageToken })
+  }, [address.q, address.sort, address.range, address.videoId, address.category, writeAddress])
 
   const refresh = () => {
     if (address.view.kind === 'library' || address.view.kind === 'tag') {
@@ -143,25 +166,43 @@ export function YoutubeApp() {
     setRefreshKey((value) => value + 1)
   }
 
+  const hasLibraryVideo = Boolean(address.videoId && library.videos.some((video) => video.id === address.videoId))
+  const linkedVideo = linkedVideoState?.videoId === address.videoId ? linkedVideoState.video : null
+
   const selectedVideo = useMemo(() => {
     if (!address.videoId) return null
     if (foundVideo?.id === address.videoId) return foundVideo
-    if (linkedVideo?.id === address.videoId) return linkedVideo
+    if (linkedVideo) return linkedVideo
     return library.videos.find((video) => video.id === address.videoId)?.data ?? null
   }, [address.videoId, foundVideo, linkedVideo, library.videos])
 
   useEffect(() => {
     const videoId = address.videoId
-    if (!videoId || foundVideo?.id === videoId || library.videos.some((video) => video.id === videoId)) {
-      setLinkedVideo(null)
+    if (!videoId || foundVideo?.id === videoId || hasLibraryVideo) {
+      setLinkedVideoState(null)
       return
     }
     const controller = new AbortController()
+    let active = true
+    setLinkedVideoState({ videoId, status: 'loading', video: null, error: null })
     void fetchVideo(videoId, controller.signal)
-      .then(({ video }) => setLinkedVideo(video))
-      .catch(() => { /* The list or the saved snapshot still has a chance to answer. */ })
-    return () => controller.abort()
-  }, [address.videoId, foundVideo, library.videos])
+      .then(({ video }) => {
+        if (active) setLinkedVideoState({ videoId, status: 'ready', video: video ?? null, error: null })
+      })
+      .catch((cause: unknown) => {
+        if (!active || (cause instanceof Error && cause.name === 'AbortError')) return
+        setLinkedVideoState({
+          videoId,
+          status: 'error',
+          video: null,
+          error: cause instanceof Error ? cause.message : String(cause),
+        })
+      })
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [address.videoId, foundVideo, hasLibraryVideo, linkedRetry])
 
   const view = address.view
   const viewTitle = (() => {
@@ -179,6 +220,7 @@ export function YoutubeApp() {
       const tag = library.tags.find((entry) => entry.id === view.tagId)
       return tag ? `${t('youtube.view.tag')} · ${tag.name}` : t('youtube.view.tag')
     }
+    if (view.kind === 'feed') return t('youtube.feed.title')
     if (view.kind === 'channel') {
       return library.channels.find((entry) => entry.id === view.channelId)?.data.title ?? t('youtube.view.channel')
     }
@@ -198,6 +240,11 @@ export function YoutubeApp() {
           }
         : null
 
+  const favoritePlaylists = useMemo(
+    () => library.playlists.filter((playlist) => playlist.favorited),
+    [library.playlists],
+  )
+
   const busy = listBusy || libraryStatus === 'loading'
 
   if (IS_DEMO_MODE) {
@@ -209,16 +256,86 @@ export function YoutubeApp() {
   }
 
   const list = (
-    <VideoList
-      key={viewKey}
-      address={address}
-      refreshKey={refreshKey}
-      selectedId={address.videoId}
-      onSelect={selectVideo}
-      onSummary={handleSummary}
-      onBusyChange={handleBusy}
-      onVideoFound={handleFound}
-    />
+    <div className="flex h-full min-h-0 flex-col">
+      {view.kind === 'library' && view.filter === 'favorites' && favoritePlaylists.length > 0 && (
+        <section className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-[var(--sp-3)]">
+          <h3 className="text-[length:var(--text-11)] font-semibold text-[var(--text-secondary)]">
+            {t('youtube.sidebar.favorite_playlists')}
+          </h3>
+          <ul className="mt-[var(--sp-2)] flex flex-wrap gap-[var(--sp-1-5)]">
+            {favoritePlaylists.map((playlist) => (
+              <li key={playlist.id}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={<ListVideo size={13} />}
+                  onClick={() => navigateToAddress(
+                    youtubeViewPath({ kind: 'playlist', playlistId: playlist.id }),
+                    youtubeSearchParams({
+                      q: address.q,
+                      sort: address.sort,
+                      range: address.range,
+                      category: address.category,
+                      prefs: { sort, range },
+                    }),
+                  )}
+                >
+                  {playlist.data.title || playlist.id}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <div className="min-h-0 flex-1">
+        {view.kind === 'feed' ? (
+          <SubscriptionFeed
+            key={viewKey}
+            refreshKey={refreshKey}
+            selectedId={address.videoId}
+            onSelect={selectVideo}
+            onSummary={handleSummary}
+            onBusyChange={handleBusy}
+          />
+        ) : (
+          <VideoList
+            key={viewKey}
+            address={address}
+            refreshKey={refreshKey}
+            selectedId={address.videoId}
+            onSelect={selectVideo}
+            onSummary={handleSummary}
+            onBusyChange={handleBusy}
+            onVideoFound={handleFound}
+            onPageChange={changePage}
+          />
+        )}
+      </div>
+    </div>
+  )
+
+  const linkedStatus = linkedVideoState?.videoId === address.videoId ? linkedVideoState.status : 'loading'
+  const detail = address.videoId && !selectedVideo ? (
+    <div className="flex h-full min-h-0 flex-col items-center justify-center gap-3 p-6 text-center" role="status" aria-live="polite">
+      {linkedStatus === 'error' ? (
+        <>
+          <p className="text-[length:var(--text-13)] font-medium text-[var(--danger)]">{t('youtube.failed')}</p>
+          {linkedVideoState?.error && <p className="max-w-[60ch] text-[length:var(--text-11)] text-[var(--text-tertiary)]">{linkedVideoState.error}</p>}
+          <Button size="sm" variant="secondary" icon={<RefreshCw size={13} />} onClick={() => setLinkedRetry((value) => value + 1)}>
+            {t('common.retry')}
+          </Button>
+        </>
+      ) : linkedStatus === 'ready' ? (
+        <Empty art="select" title={t('youtube.error.not_found')} compact />
+      ) : (
+        <div className="flex items-center gap-2 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+          <RefreshCw size={14} className="animate-[ink-spin_0.7s_linear_infinite]" />
+          {t('common.loading')}
+        </div>
+      )}
+    </div>
+  ) : (
+    <VideoDetail video={selectedVideo} onBack={isMobile ? backToList : undefined} showComments={showComments} />
   )
 
   return (
@@ -279,6 +396,7 @@ export function YoutubeApp() {
             busy={busy}
             onQueryChange={changeQuery}
             onSortChange={changeSort}
+            onCategoryChange={changeCategory}
             onRefresh={refresh}
             onOpenQuota={() => setQuotaOpen(true)}
           />
@@ -300,15 +418,21 @@ export function YoutubeApp() {
             )}
             {summary !== null && (
               <span className="tabular ml-auto text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-                {t('youtube.view.count', { count: summary })}
+                {t('youtube.view.count', { count: summary.shown })}
+                {summary.total > summary.shown && ` · ${t('youtube.view.total', { count: summary.total })}`}
               </span>
             )}
           </div>
+          {view.kind === 'explore' && !address.q.trim() && (
+            <p className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+              {t('youtube.popular_limit')}
+            </p>
+          )}
 
           <div className="min-h-0 flex-1">
             {isMobile ? (
               address.videoId ? (
-                <VideoDetail video={selectedVideo} onBack={backToList} showComments={showComments} />
+                detail
               ) : (
                 list
               )
@@ -319,9 +443,9 @@ export function YoutubeApp() {
                 onChange={setSplitRatio}
                 min={YOUTUBE_SPLIT_RATIO.min}
                 max={YOUTUBE_SPLIT_RATIO.max}
-                label={t('youtube.sidebar.resize')}
+                label={t('youtube.detail.resize')}
                 first={list}
-                second={<VideoDetail video={selectedVideo} showComments={showComments} />}
+                second={detail}
               />
             )}
           </div>

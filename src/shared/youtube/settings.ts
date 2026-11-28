@@ -10,7 +10,6 @@ export interface YouTubeApiSettingsView {
   apiBase: string
   imageBase: string
   r2Available: boolean
-  searchAttemptsPerTenMinutes: number
 }
 
 export interface YouTubeSettingsView {

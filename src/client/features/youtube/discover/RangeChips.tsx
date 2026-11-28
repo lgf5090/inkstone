@@ -1,20 +1,11 @@
 import { TIME_RANGES, type TimeRange } from '@shared/youtube/model'
-import type { MessageKey } from '@shared/locales/en-US'
 import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
-
-export const RANGE_LABELS: Record<TimeRange, MessageKey> = {
-  today: 'youtube.range.today',
-  week: 'youtube.range.week',
-  month: 'youtube.range.month',
-  quarter: 'youtube.range.quarter',
-  year: 'youtube.range.year',
-  all: 'youtube.range.all',
-}
+import { RANGE_LABELS } from '../prefs'
 
 export function RangeChips({ value, onChange }: { value: TimeRange; onChange: (range: TimeRange) => void }) {
   return (
-    <div className="-mx-px flex gap-1 overflow-x-auto px-3 py-1.5 [scrollbar-width:none]">
+    <div role="group" aria-label={t('youtube.range.filter')} className="-mx-px flex gap-1 overflow-x-auto px-3 py-1.5 [scrollbar-width:none]">
       {TIME_RANGES.map((range) => {
         const active = range === value
         return (

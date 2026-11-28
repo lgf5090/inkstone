@@ -13,6 +13,7 @@ import { treeIndent } from '../../../lib/tree/indent'
 import { installTestGlobals, renderElement } from '../../../lib/test-render'
 import { useYoutubeStore } from '../store'
 import { YoutubeSidebar } from './YoutubeSidebar'
+import { libraryTagMenuItems } from './LibraryTagSubmenu'
 
 function video(id: string): YouTubeVideo {
   return {
@@ -112,6 +113,8 @@ const library: YouTubeLibrary = {
   truncated: false,
 }
 
+const originalAddTag = useYoutubeStore.getState().addTag
+
 beforeAll(async () => {
   installTestGlobals()
   await initI18n()
@@ -124,6 +127,7 @@ beforeEach(() => {
     libraryError: null,
     expandedSections: ['channels', 'playlists'],
     expandedTags: ['root'],
+    addTag: originalAddTag,
   })
 })
 
@@ -146,6 +150,67 @@ describe('YoutubeSidebar', () => {
     rendered.unmount()
   })
 
+  it('counts favorite playlists with favorite videos', () => {
+    useYoutubeStore.setState({ library: { ...library, playlists: [{ ...savedPlaylist, favorited: true }] } })
+    const rendered = renderElement(
+      <YoutubeSidebar activeView={{ kind: 'explore' }} sort="viewCount" range="week" />,
+    )
+    expect(rendered.container.querySelector('a[href="/youtube/favorites"]')?.textContent).toContain('2')
+    rendered.unmount()
+  })
+
+  it('builds channel and playlist tag choices from their assigned ids', () => {
+    const onToggle = vi.fn()
+    const items = libraryTagMenuItems(tags, ['child'], onToggle)
+    expect(items.find((item) => item.id === 'child')?.checked).toBe(true)
+    expect(items.find((item) => item.id === 'root')?.checked).toBe(false)
+    items.find((item) => item.id === 'root')?.onSelect?.()
+    expect(onToggle).toHaveBeenCalledWith('root')
+  })
+
+  it('keeps channel and playlist more actions visible for keyboard focus', () => {
+    const rendered = renderElement(
+      <YoutubeSidebar activeView={{ kind: 'explore' }} sort="viewCount" range="week" />,
+    )
+    for (const href of ['/youtube/channels/channel', '/youtube/playlists/playlist']) {
+      const link = rendered.container.querySelector(`a[href="${href}"]`)
+      const button = link?.parentElement?.querySelector<HTMLButtonElement>(`button[aria-label="${t('common.more_actions')}"]`)
+      expect(button).not.toBeNull()
+      expect(button?.classList.contains('md:focus-visible:opacity-100')).toBe(true)
+    }
+    rendered.unmount()
+  })
+
+  it('loads saved channel and playlist images through same-origin proxies', () => {
+    const channelThumbnail = 'https://yt3.googleusercontent.com/channel.jpg'
+    const playlistThumbnail = 'https://i.ytimg.com/playlist.jpg'
+    useYoutubeStore.setState({
+      library: {
+        ...library,
+        channels: [{
+          ...savedChannel,
+          data: { ...savedChannel.data, thumbnailUrl: channelThumbnail },
+        }],
+        playlists: [{
+          ...savedPlaylist,
+          data: { ...savedPlaylist.data, thumbnailUrl: playlistThumbnail },
+        }],
+      },
+    })
+    const rendered = renderElement(
+      <YoutubeSidebar activeView={{ kind: 'explore' }} sort="viewCount" range="week" />,
+    )
+    const channelImage = rendered.container.querySelector('a[href="/youtube/channels/channel"] img')
+    const playlistImage = rendered.container.querySelector('a[href="/youtube/playlists/playlist"] img')
+
+    expect(channelImage?.getAttribute('src')).toBe('/api/youtube/media/channel/channel')
+    expect(playlistImage?.getAttribute('src')).toBe(
+      `/api/cloudflare/store/image?url=${encodeURIComponent(playlistThumbnail)}`,
+    )
+
+    rendered.unmount()
+  })
+
   it('renders the tag forest in tree order with one indent step per depth', () => {
     const rendered = renderElement(
       <YoutubeSidebar activeView={{ kind: 'tag', tagId: 'child' }} sort="viewCount" range="week" />,
@@ -163,6 +228,47 @@ describe('YoutubeSidebar', () => {
     expect(rootRow?.style.paddingLeft).toBe(`${treeIndent(0)}px`)
     expect(childRow?.style.paddingLeft).toBe(`${treeIndent(1)}px`)
 
+    rendered.unmount()
+  })
+
+  it('moves keyboard focus through the tag tree with the shared tree contract', async () => {
+    const rendered = renderElement(
+      <YoutubeSidebar activeView={{ kind: 'explore' }} sort="viewCount" range="week" />,
+    )
+    const rows = Array.from(rendered.container.querySelectorAll<HTMLElement>('[data-tree-row]'))
+    expect(rows).toHaveLength(3)
+    expect(rows[0]?.tabIndex).toBe(0)
+    expect(rendered.container.querySelector('[data-tree-toggle]')?.getAttribute('aria-label')).toContain('Root')
+    act(() => { rows[0]?.focus() })
+    act(() => { rows[0]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })) })
+    expect(document.activeElement).toBe(rows[1])
+    act(() => { rows[1]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true })) })
+    expect(document.activeElement).toBe(rows[2])
+    act(() => { rows[2]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })) })
+    expect(document.activeElement).toBe(rows[0])
+    rendered.unmount()
+  })
+
+  it('focuses a newly created tag row after the draft commits', async () => {
+    const created: YouTubeTag = { id: 'created', name: 'Created', color: '#64748b', parentId: null, sortOrder: 3, pinned: false, createdAt: 4 }
+    const addTag = vi.fn(async () => {
+      useYoutubeStore.setState((state) => ({ library: { ...state.library, tags: [...state.library.tags, created] } }))
+      return created
+    })
+    useYoutubeStore.setState({ addTag })
+    const rendered = renderElement(
+      <YoutubeSidebar activeView={{ kind: 'explore' }} sort="viewCount" range="week" />,
+    )
+    act(() => {
+      rendered.container.querySelector<HTMLButtonElement>(`button[aria-label="${t('youtube.sidebar.new_tag')}"]`)!.click()
+    })
+    const input = rendered.container.querySelector<HTMLInputElement>(`input[aria-label="${t('tags.rename')}"]`)!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Created')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    await vi.waitFor(() => expect(document.activeElement).toBe(rendered.container.querySelector('[data-tree-row][data-tag-id="created"]')))
     rendered.unmount()
   })
 
@@ -245,7 +351,7 @@ describe('YoutubeSidebar', () => {
     const rendered = renderElement(
       <YoutubeSidebar activeView={{ kind: 'explore' }} sort="viewCount" range="week" />,
     )
-    const ids = Array.from(rendered.container.querySelectorAll('[data-tag-depth]')).map((row) => (row as HTMLElement).dataset.tagId)
+    const ids = Array.from(rendered.container.querySelectorAll('[data-tag-depth]')).map((row) => row.closest('[data-tag-id]')?.getAttribute('data-tag-id'))
     expect(ids[0]).toBe('other')
     rendered.unmount()
   })

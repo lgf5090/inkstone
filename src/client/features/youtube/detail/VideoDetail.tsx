@@ -5,7 +5,7 @@
  * videos and tags for most of them, and a saved row written by an older build can miss a field
  * outright — so a missing value draws nothing rather than the word "undefined" or an empty pill.
  */
-import type { ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Calendar,
   ChevronLeft,
@@ -16,13 +16,19 @@ import {
   ThumbsUp,
 } from 'lucide-react'
 import type { YouTubeVideo } from '@shared/youtube/model'
-import { formatCount, formatPublished, parseDuration } from '@shared/youtube/model'
+import { formatCount, formatPublished, isShortVideo, isUpcomingVideo, parseDuration } from '@shared/youtube/model'
 import { getLocale, t } from '../../../lib/i18n'
 import { Button } from '../../../components/primitives'
+import { Field, Textarea } from '../../../components/form'
 import { Empty } from '../../../components/feedback'
 import { TagPill } from '../../../components/TagChip'
+import { useUi } from '../../../store/ui'
+import { useYoutubeStore } from '../store'
+import { MetadataRefreshButton } from '../MetadataRefreshButton'
+import { YOUTUBE_MAX_NOTES_LENGTH } from '@shared/youtube/validate'
 import { CommentList } from './CommentList'
 import { Player } from './Player'
+import { Description } from './Description'
 
 export function VideoDetail({
   video,
@@ -43,7 +49,7 @@ export function VideoDetail({
         </div>
       )}
       {video ? (
-        <VideoBody video={video} showComments={showComments} />
+        <VideoBody key={video.id} video={video} showComments={showComments} />
       ) : (
         <div className="flex min-h-0 flex-1 items-center justify-center">
           <Empty art="select" title={t('youtube.detail.empty')} compact />
@@ -53,7 +59,11 @@ export function VideoDetail({
   )
 }
 
-function VideoBody({ video, showComments }: { video: YouTubeVideo; showComments: boolean }) {
+function VideoBody({ video: selectedVideo, showComments }: { video: YouTubeVideo; showComments: boolean }) {
+  const refreshedVideo = useYoutubeStore((state) => state.refreshedVideos[selectedVideo.id])
+  const libraryVideos = useYoutubeStore((state) => state.library.videos)
+  const video = refreshedVideo ?? selectedVideo
+  const libraryVideoIds = libraryVideos.map((entry) => entry.id)
   const title = video.title?.trim() || video.id
   const channelTitle = video.channelTitle?.trim() || ''
   const channelId = video.channelId?.trim() || ''
@@ -69,15 +79,38 @@ function VideoBody({ video, showComments }: { video: YouTubeVideo; showComments:
   const likes = Number.isFinite(video.likeCount) && video.likeCount > 0 ? video.likeCount : 0
   const comments =
     Number.isFinite(video.commentCount) && video.commentCount > 0 ? video.commentCount : 0
+  const [playerStart, setPlayerStart] = useState(0)
+  const upcoming = isUpcomingVideo(video)
+  const shorts = isShortVideo(video)
 
   return (
     <>
-      <Player video={video} />
+      <Player video={video} startSeconds={playerStart} />
 
       <div className="border-b border-[var(--border-subtle)] p-[var(--sp-4)]">
         <h2 className="text-[length:var(--text-16)] leading-snug font-semibold break-words text-[var(--text-primary)]">
           {title}
         </h2>
+
+        {(video.isLive || upcoming || shorts) && (
+          <div className="mt-[var(--sp-2)] flex flex-wrap gap-[var(--sp-1-5)]">
+            {video.isLive && (
+              <span className="rounded-[var(--r-full)] bg-[var(--danger)] px-[var(--sp-2)] py-[var(--sp-0-5)] text-[length:var(--text-10-5)] font-semibold text-[var(--text-inverse)]">
+                {t('youtube.video.live')}
+              </span>
+            )}
+            {upcoming && (
+              <span className="rounded-[var(--r-full)] bg-[var(--accent-soft)] px-[var(--sp-2)] py-[var(--sp-0-5)] text-[length:var(--text-10-5)] font-semibold text-[var(--accent)]">
+                {t('youtube.video.upcoming')}
+              </span>
+            )}
+            {shorts && (
+              <span className="rounded-[var(--r-full)] bg-[var(--bg-hover)] px-[var(--sp-2)] py-[var(--sp-0-5)] text-[length:var(--text-10-5)] font-semibold text-[var(--text-secondary)]">
+                {t('youtube.video.shorts')}
+              </span>
+            )}
+          </div>
+        )}
 
         {channelTitle &&
           (channelId ? (
@@ -157,6 +190,13 @@ function VideoBody({ video, showComments }: { video: YouTubeVideo; showComments:
           </ul>
         )}
 
+        <div className="mt-[var(--sp-3)] flex flex-wrap items-start gap-[var(--sp-2)]">
+          <MetadataRefreshButton videoIds={[video.id]} />
+          {libraryVideoIds.length > 0 && <MetadataRefreshButton videoIds={libraryVideoIds} batch all />}
+        </div>
+
+        <NotesEditor video={video} />
+
         {description.trim() && (
           <div
             role="region"
@@ -164,7 +204,7 @@ function VideoBody({ video, showComments }: { video: YouTubeVideo; showComments:
             tabIndex={0}
             className="mt-[var(--sp-3)] max-h-48 overflow-y-auto whitespace-pre-wrap rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-[var(--sp-3)] text-[length:var(--text-12)] leading-relaxed break-words text-[var(--text-secondary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
           >
-            {description}
+            <Description videoId={video.id} text={description} onSeek={setPlayerStart} />
           </div>
         )}
 
@@ -185,6 +225,87 @@ function VideoBody({ video, showComments }: { video: YouTubeVideo; showComments:
         </div>
       )}
     </>
+  )
+}
+
+function NotesEditor({ video }: { video: YouTubeVideo }) {
+  const saved = useYoutubeStore((state) => state.library.videos.find((entry) => entry.id === video.id))
+  const saveVideo = useYoutubeStore((state) => state.saveVideo)
+  const savedNotes = saved?.notes ?? ''
+  const [draft, setDraft] = useState(savedNotes)
+  const [dirty, setDirty] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const draftRef = useRef(draft)
+  const dirtyRef = useRef(false)
+  const errorId = `youtube-notes-error-${video.id}`
+
+  useEffect(() => {
+    if (dirtyRef.current) return
+    draftRef.current = savedNotes
+    setDraft(savedNotes)
+  }, [savedNotes])
+
+  const submit = async () => {
+    if (saving || !dirtyRef.current) return
+    const submitted = draftRef.current
+    setSaving(true)
+    setError(null)
+    try {
+      await saveVideo(video, { notes: submitted })
+      if (draftRef.current === submitted) {
+        dirtyRef.current = false
+        setDirty(false)
+      }
+    } catch (cause) {
+      const message = cause instanceof Error && cause.message ? cause.message : String(cause)
+      setError(message)
+      useUi.getState().toast({
+        title: t('youtube.detail.notes_save_failed'),
+        description: message,
+        tone: 'danger',
+      })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form
+      className="mt-[var(--sp-3)]"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void submit()
+      }}
+    >
+      <Field label={t('youtube.detail.notes')} hint={t('youtube.detail.notes_hint')}>
+        <Textarea
+          value={draft}
+          rows={4}
+          maxLength={YOUTUBE_MAX_NOTES_LENGTH}
+          placeholder={t('youtube.detail.notes_placeholder')}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
+          onChange={(event) => {
+            draftRef.current = event.target.value
+            dirtyRef.current = true
+            setDraft(event.target.value)
+            setDirty(true)
+            setError(null)
+          }}
+        />
+      </Field>
+      {error && (
+        <p id={errorId} role="alert" className="mt-[var(--sp-2)] text-[length:var(--text-11-5)] text-[var(--danger)]">
+          {t('youtube.detail.notes_save_failed')}
+        </p>
+      )}
+      <div className="mt-[var(--sp-2)] flex justify-end">
+        <Button type="submit" variant="primary" size="sm" loading={saving} disabled={!dirty || saving}>
+          {saving ? t('youtube.detail.notes_saving') : t('youtube.detail.notes_save')}
+        </Button>
+      </div>
+    </form>
   )
 }
 

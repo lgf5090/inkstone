@@ -9,6 +9,7 @@ import { Hono } from 'hono'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { JSON_BODY_LIMITS, readJson } from '../lib/request'
+import { deleteChannelIconCache } from './media'
 import {
   createTag,
   deleteChannel,
@@ -16,6 +17,7 @@ import {
   deleteTag,
   deleteVideo,
   readLibrary,
+  nextLibraryCursor,
   reorderChannels,
   reorderPlaylists,
   reorderTags,
@@ -37,7 +39,14 @@ function idsField(body: LibraryBody): string[] {
 export const youtubeLibraryRoutes = new Hono<AppBindings>()
 
 youtubeLibraryRoutes.get('/', async (c) => {
-  return c.json(await readLibrary(c.env.DB, c.get('userId')))
+  const rawLimit = c.req.query('limit')
+  const library = await readLibrary(c.env.DB, c.get('userId'), {
+    limit: rawLimit === undefined ? undefined : Number(rawLimit),
+    cursor: c.req.query('cursor'),
+  })
+  const nextCursor = nextLibraryCursor(library)
+  if (nextCursor) c.header('X-YouTube-Next-Cursor', nextCursor)
+  return c.json(library)
 })
 
 youtubeLibraryRoutes.put('/videos/:id', async (c) => {
@@ -64,7 +73,9 @@ youtubeLibraryRoutes.patch('/channels/order', async (c) => {
 })
 
 youtubeLibraryRoutes.delete('/channels/:id', async (c) => {
-  await deleteChannel(c.env.DB, c.get('userId'), c.req.param('id'))
+  const id = c.req.param('id')
+  await deleteChannel(c.env.DB, c.get('userId'), id)
+  await deleteChannelIconCache(c.env, id)
   return c.body(null, 204)
 })
 

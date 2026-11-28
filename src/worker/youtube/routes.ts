@@ -13,6 +13,7 @@ import { youtubeQuotaRoutes } from './routes-quota'
 import { youtubeLibraryRoutes } from './routes-library'
 import { youtubeUpstreamRoutes } from './routes-upstream'
 import { youtubeSettingsRoutes } from './routes-settings'
+import { youtubeFeedRoutes } from './routes-feed'
 
 export const youtubeRoutes = new Hono<AppBindings>()
 
@@ -20,5 +21,6 @@ youtubeRoutes.use('*', requireAuth)
 youtubeRoutes.route('/media', youtubeMediaRoutes)
 youtubeRoutes.route('/quota', youtubeQuotaRoutes)
 youtubeRoutes.route('/library', youtubeLibraryRoutes)
+youtubeRoutes.route('/feed', youtubeFeedRoutes)
 youtubeRoutes.route('/settings', youtubeSettingsRoutes)
 youtubeRoutes.route('/', youtubeUpstreamRoutes)

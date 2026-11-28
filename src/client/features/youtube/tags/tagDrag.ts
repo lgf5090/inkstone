@@ -22,7 +22,3 @@ export function droppedTagId(dataTransfer: DataTransfer): string | null {
   if (!isTagDrag(dataTransfer)) return null
   return dataTransfer.getData(TAG_DRAG_MIME) || activeTagId
 }
-
-export function currentTagDrag(): string | null {
-  return activeTagId
-}

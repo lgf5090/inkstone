@@ -17,8 +17,16 @@ import type {
   YouTubeVideo,
 } from '@shared/youtube/model'
 import type { YouTubeSettingsPatch, YouTubeSettingsView } from '@shared/youtube/settings'
+import type {
+  FetchYouTubeCommentsOptions,
+  YouTubeCommentPage,
+  YouTubeCommentSort,
+} from '@shared/youtube/comments'
+import type { YouTubeFeedResponse } from '@shared/youtube/feed'
 
 export type {
+  YouTubeCommentPage,
+  YouTubeCommentSort,
   YouTubeCommentList,
   YouTubeDiscoverResult,
   YouTubeLibrary,
@@ -28,7 +36,7 @@ export type {
 }
 
 export function fetchDiscover(
-  input: { q: string; sort: YouTubePrefs['sort']; range: YouTubePrefs['range']; pageToken?: string },
+  input: { q: string; sort: YouTubePrefs['sort']; range: YouTubePrefs['range']; pageToken?: string; category?: string | null; publishedAfter?: string },
   signal?: AbortSignal,
 ): Promise<YouTubeDiscoverResult> {
   const params = new URLSearchParams()
@@ -36,6 +44,8 @@ export function fetchDiscover(
   if (input.q) params.set('order', input.sort)
   if (input.q) params.set('range', input.range)
   if (input.pageToken) params.set('pageToken', input.pageToken)
+  if (input.category) params.set('videoCategoryId', input.category)
+  if (input.publishedAfter) params.set('after', input.publishedAfter)
   const query = params.toString()
   return request<YouTubeDiscoverResult>(`/api/youtube/discover${query ? `?${query}` : ''}`, { signal })
 }
@@ -64,8 +74,18 @@ export function fetchVideo(id: string, signal?: AbortSignal): Promise<{ video: Y
   return request(`/api/youtube/videos/${encodeURIComponent(id)}`, { signal })
 }
 
-export function fetchComments(id: string, pageToken?: string, signal?: AbortSignal): Promise<YouTubeCommentList> {
-  return request(`/api/youtube/videos/${encodeURIComponent(id)}/comments${page(pageToken)}`, { signal })
+export function fetchComments(
+  id: string,
+  options: FetchYouTubeCommentsOptions = {},
+): Promise<YouTubeCommentPage> {
+  const params = new URLSearchParams()
+  if (options.parentId) params.set('parentId', options.parentId)
+  if (options.order) params.set('order', options.order === 'date' ? 'time' : options.order)
+  if (options.pageToken) params.set('pageToken', options.pageToken)
+  const query = params.toString()
+  return request(`/api/youtube/videos/${encodeURIComponent(id)}/comments${query ? `?${query}` : ''}`, {
+    signal: options.signal,
+  })
 }
 
 export function fetchYouTubeSettings(signal?: AbortSignal): Promise<YouTubeSettingsView> {
@@ -79,8 +99,19 @@ export function updateYouTubeSettings(patch: YouTubeSettingsPatch): Promise<YouT
   })
 }
 
+export function testYouTubeConnection(apiKey?: string): Promise<{ ok: true }> {
+  return request('/api/youtube/settings/test', {
+    method: 'POST',
+    body: apiKey === undefined ? {} : { apiKey },
+  })
+}
+
 export function fetchQuota(signal?: AbortSignal): Promise<YouTubeQuotaData> {
   return request('/api/youtube/quota', { signal })
+}
+
+export function fetchSubscriptionFeed(signal?: AbortSignal): Promise<YouTubeFeedResponse> {
+  return request('/api/youtube/feed', { signal })
 }
 
 export function fetchLibrary(signal?: AbortSignal): Promise<YouTubeLibrary> {
