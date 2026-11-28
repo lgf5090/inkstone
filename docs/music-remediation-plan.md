@@ -26,15 +26,15 @@
 
 | ID | 优先级 | 任务 | 状态 | 完成提交 |
 |---|---|---|---|---|
-| M01 | P1 | 外部 upstream 禁止完整 Cookie 进入 URL | TODO | - |
+| M01 | P1 | 外部 upstream 禁止完整 Cookie 进入 URL | DONE | 3fe0e3d22 |
 | M02 | P1 | 修复切歌旧音频与旧 ended 竞态 | TODO | - |
 | M03 | P1 | 播放中 403/过期 URL 同曲刷新续播 | TODO | - |
 | M04 | P1 | 设置加载完成前禁止保存，避免整文档覆盖 | TODO | - |
 | M05 | P1 | 助手客户端效果串行执行 | TODO | - |
 | M06 | P1 | 上传完成锁冲突可恢复，不遗留 multipart | TODO | - |
 | M07 | P1 | 封面写入纳入配额 lease | TODO | - |
-| M08 | P1 | 分享限流规范化 key、可信 IP、防降级绕过 | TODO | - |
-| M09 | P1 | 外部 upstream 响应体上限与流式读取 | TODO | - |
+| M08 | P1 | 分享限流规范化 key、可信 IP、防降级绕过 | DONE | 3fe0e3d22 |
+| M09 | P1 | 外部 upstream 响应体上限与流式读取 | DONE | 3fe0e3d22 |
 | M10 | P1 | 100 首批量 upsert 改为批量 D1 写入 | TODO | - |
 | M11 | P1 | 云盘媒体文件名死点击修复 | TODO | - |
 | M12 | P1 | 专辑详情分页真实生效 | TODO | - |
@@ -71,24 +71,24 @@
 | M43 | P3 | listbox/table ARIA 与焦点模型 | TODO | - |
 | M44 | P3 | 静态颜色/阴影迁入设计令牌 | TODO | - |
 | M45 | P3 | 拆分超大模块职责 | TODO | - |
-| M46 | P1 | sourcePriority 按顺序解析并支持回退 | TODO | - |
+| M46 | P1 | sourcePriority 按顺序解析并支持回退 | WIP | 3fe0e3d22（stream/drive；queue 待 WP2） |
 | M47 | P1 | 有效播放阈值、时长/完播补报、服务端去重 | TODO | - |
 | M48 | P1 | 超过 500 首队列不恢复旧快照 | TODO | - |
 | M49 | P2 | 艺人搜索不使用 JSON 原文 LIKE | TODO | - |
 | M51 | P2 | 上传初始化预留进行中字节 | TODO | - |
-| M52 | P1 | Provider 工厂统一与 AI/播放预算计量 | TODO | - |
+| M52 | P1 | Provider 工厂统一与 AI/播放预算计量 | DONE | 3fe0e3d22 |
 | M53 | P1 | 64 MiB 分片改小或流式上传 | TODO | - |
 | M54 | P2 | 在线 Range 合并 D1 读取并延迟解密 | TODO | - |
-| M55 | P2 | 自定义 resolver 短 TTL 缓存与并发合并 | TODO | - |
+| M55 | P2 | 自定义 resolver 短 TTL 缓存与并发合并 | WIP | 3fe0e3d22（缓存已实现；配置隔离待 WP3） |
 | M56 | P2 | 起播 HEAD 短超时并继续 GET | TODO | - |
 | M57 | P2 | 历史 playedAt 禁止未来挤占 | TODO | - |
 | M58 | P2 | 补齐/删除重复索引并更新清单 | TODO | - |
-| M59 | P2 | 分享 DO 逐 key/分片与 fallback 不全清 | TODO | - |
+| M59 | P2 | 分享 DO 逐 key/分片与 fallback 不全清 | DONE | 3fe0e3d22 |
 | M60 | P2 | 首页并行请求与公共目录缓存 | TODO | - |
-| M61 | P2 | 媒体 host/封面代理滥用面收敛 | TODO | - |
+| M61 | P2 | 媒体 host/封面代理滥用面收敛 | WIP | 3fe0e3d22（媒体 host 已收窄；封面配额待 WP3） |
 | M62 | P2 | 封面 304 使用 head/条件读取 | TODO | - |
 | M63 | P3 | 兼容字段/旧 URL/零调用端点 deprecation | TODO | - |
-| M64 | P3 | 消除反向依赖并去重 Provider/加密/重定向/MIME | TODO | - |
+| M64 | P3 | 消除反向依赖并去重 Provider/加密/重定向/MIME | WIP | 3fe0e3d22（limiter 反向依赖已消除；其余待 WP10） |
 | F01 | P2 | 下一首预加载与 gapless | TODO | - |
 | F02 | P2 | crossfade | TODO | - |
 | F03 | P2 | 浏览器离线音乐库 | TODO | - |
@@ -183,6 +183,11 @@
 - [ ] 全量类型、测试类型、音乐测试、跨模块守护、i18n/comments/hooks/a11y、build、npm audit。
 - [ ] 外部浏览器 375/768/1440 与核心交互矩阵。
 - [ ] 所有任务状态更新为 DONE，记录提交与验证证据。
+
+## 执行日志
+
+- `8e67a54d5`：建立任务账本；基线音乐 53 文件 / 486 用例通过。
+- `3fe0e3d22`：WP1 音源顺序、Cookie header、响应上限、Provider 预算、分享限流与通用 limiter；9 个定点测试文件 / 128 用例通过，Worker/client/tests TypeScript 通过。外部浏览器验收待 WP12 统一执行。
 
 ## 提交规范
 
