@@ -51,6 +51,7 @@ const POPULAR_PAGE_SIZE = 50
 const PLAYLIST_PAGE_SIZE = 20
 const CHANNEL_PLAYLIST_PAGE_SIZE = 25
 const MAX_CHANNEL_REFERENCE_LENGTH = 512
+const POPULAR_CACHE_TTL_SECONDS = 300
 
 const SHARED_COST = (endpoint: keyof typeof YOUTUBE_QUOTA_COSTS): YouTubeQuotaCost => ({
   search: 0,
@@ -129,6 +130,13 @@ function commentOrder(c: Ctx): 'relevance' | 'time' {
   const raw = c.req.query('order') ?? ''
   if (!raw) return 'relevance'
   if (raw !== 'relevance' && raw !== 'time') throw ApiError.badRequest('The comment order is not supported')
+  return raw
+}
+
+function popularCategory(c: Ctx): string | null {
+  const raw = c.req.query('videoCategoryId') ?? ''
+  if (!raw) return null
+  if (!/^\d{1,3}$/.test(raw)) throw ApiError.badRequest('The video category is not valid')
   return raw
 }
 
@@ -311,23 +319,51 @@ youtubeUpstreamRoutes.get('/discover', async (c) => {
   const token = pageToken(c)
 
   if (!query) {
+    const category = popularCategory(c)
+    const { region } = await resolveYouTubeLimits(c.env, c.env.DB)
+    const cache = typeof caches === 'undefined' ? null : caches.default
+    const cacheKey = new Request(`https://inkstone.invalid/youtube/popular/${region ?? 'default'}/${category ?? 'all'}`)
+    let cached: Response | null = null
+    if (cache) {
+      try {
+        cached = await cache.match(cacheKey)
+      }
+      catch (error) {
+        console.warn('[youtube] popular cache read failed', error)
+      }
+    }
+    if (cached) {
+      return c.json(await cached.json(), 200, { 'X-YouTube-Cache': 'hit' })
+    }
     return withQuota(c, POPULAR_COST, async (reservation) => {
       const params: Record<string, string> = {
         part: VIDEO_PART,
         chart: 'mostPopular',
         maxResults: String(POPULAR_PAGE_SIZE),
       }
-      const { region } = await resolveYouTubeLimits(c.env, c.env.DB)
       if (region) params.regionCode = region
+      if (category) params.videoCategoryId = category
       const data = await ytFetch(c.env, c.env.DB, 'videos', params, reservation)
       const items = itemsOf(data).map(videoFromItem)
-      return c.json({
+      const body = {
         items,
         total: pageTotal(data, items.length),
         nextPageToken: null,
         prevPageToken: null,
         mode: 'popular',
-      })
+      }
+      const response = c.json(body)
+      if (cache) {
+        try {
+          await cache.put(cacheKey, Response.json(body, {
+            headers: { 'Cache-Control': `public, max-age=${POPULAR_CACHE_TTL_SECONDS}` },
+          }))
+        }
+        catch (error) {
+          console.warn('[youtube] popular cache write failed', error)
+        }
+      }
+      return response
     })
   }
 

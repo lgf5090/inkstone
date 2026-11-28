@@ -100,6 +100,9 @@ export function VideoList({
     [mode, submittedQuery, sort, range, channelId, playlistId],
   )
 
+  const loadRef = useRef(load)
+  loadRef.current = load
+
   const requestPage = useCallback(
     (tokens: string[], index: number) => {
       const generation = ++generationRef.current
@@ -107,10 +110,14 @@ export function VideoList({
       const controller = new AbortController()
       abortRef.current = controller
       setPager({ tokens, index })
-      void load(tokens[index] ?? '', generation, controller.signal)
+      void loadRef.current(tokens[index] ?? '', generation, controller.signal)
     },
-    [load],
+    [],
   )
+
+  const queryKey = mode === 'search' ? submittedQuery : ''
+  const sortKey = mode === 'search' ? sort : ''
+  const rangeKey = mode === 'search' ? range : ''
 
   useEffect(() => {
     if (mode === 'library') {
@@ -130,7 +137,7 @@ export function VideoList({
       generationRef.current++
       abortRef.current?.abort()
     }
-  }, [mode, submittedQuery, sort, range, refreshKey, channelId, playlistId, requestPage])
+  }, [mode, queryKey, sortKey, rangeKey, refreshKey, channelId, playlistId, requestPage])
 
   useEffect(() => {
     onBusyChange(status === 'loading')

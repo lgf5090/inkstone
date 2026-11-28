@@ -1,0 +1,129 @@
+import { act } from 'react'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { YouTubeAddress, YouTubeVideo } from '@shared/youtube/model'
+import { initI18n } from '../../../lib/i18n'
+import { renderElement, type RenderedElement } from '../../../lib/test-render'
+import { useYoutubeStore } from '../store'
+import { fetchChannelVideos, fetchDiscover, fetchPlaylistVideos } from '../api'
+import { VideoList } from './VideoList'
+
+vi.mock('../api', () => ({
+  fetchDiscover: vi.fn(),
+  fetchChannelVideos: vi.fn(),
+  fetchPlaylistVideos: vi.fn(),
+}))
+
+vi.mock('./VideoRow', () => ({
+  VideoRow: ({ video }: { video: YouTubeVideo }) => <li data-video-id={video.id}>{video.title}</li>,
+}))
+
+function video(id: string, title: string, viewCount: number, publishedAt: string): YouTubeVideo {
+  return {
+    id,
+    title,
+    description: '',
+    publishedAt,
+    channelId: 'UCabcdefghijklmnopqrstuv',
+    channelTitle: 'Channel',
+    thumbnailUrl: '',
+    thumbnailHighUrl: '',
+    duration: '',
+    viewCount,
+    likeCount: 0,
+    commentCount: 0,
+    tags: [],
+    categoryId: '',
+    isLive: false,
+  }
+}
+
+const popular = [
+  video('vid00000001', 'Older popular', 100, '2026-11-01T00:00:00Z'),
+  video('vid00000002', 'Newer popular', 50, '2026-11-28T00:00:00Z'),
+]
+
+function address(overrides: Partial<YouTubeAddress> = {}): YouTubeAddress {
+  return {
+    view: { kind: 'explore' },
+    q: '',
+    sort: 'viewCount',
+    range: 'week',
+    videoId: null,
+    ...overrides,
+  }
+}
+
+let rendered: RenderedElement | null = null
+
+beforeAll(async () => {
+  await initI18n()
+})
+
+beforeEach(() => {
+  useYoutubeStore.setState({
+    library: { tags: [], videos: [], channels: [], playlists: [], truncated: false },
+    libraryStatus: 'ready',
+    libraryError: null,
+  })
+  vi.mocked(fetchDiscover).mockReset()
+  vi.mocked(fetchChannelVideos).mockReset()
+  vi.mocked(fetchPlaylistVideos).mockReset()
+  vi.mocked(fetchDiscover).mockResolvedValue({ items: popular, total: 2, nextPageToken: null, prevPageToken: null, mode: 'popular' })
+})
+
+afterEach(() => {
+  rendered?.unmount()
+  rendered = null
+})
+
+async function settle(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+}
+
+function list(value: YouTubeAddress) {
+  return <VideoList
+    address={value}
+    refreshKey={0}
+    selectedId={null}
+    onSelect={() => {}}
+    onSummary={() => {}}
+    onBusyChange={() => {}}
+    onVideoFound={() => {}}
+  />
+}
+
+describe('VideoList request keys', () => {
+  it('reuses the popular response when only range or sort changes', async () => {
+    rendered = renderElement(list(address()))
+    await settle()
+    expect(fetchDiscover).toHaveBeenCalledTimes(1)
+
+    rendered.rerender(list(address({ range: 'month', sort: 'date' })))
+    await settle()
+    expect(fetchDiscover).toHaveBeenCalledTimes(1)
+    expect(rendered.container.querySelector('[data-video-id="vid00000002"]')).not.toBeNull()
+  })
+
+  it('does not refetch channel or playlist pages for client-only controls', async () => {
+    vi.mocked(fetchChannelVideos).mockResolvedValue({ items: popular, total: 2, nextPageToken: null, prevPageToken: null })
+    rendered = renderElement(list(address({ view: { kind: 'channel', channelId: 'UCabcdefghijklmnopqrstuv' } })))
+    await settle()
+    expect(fetchChannelVideos).toHaveBeenCalledTimes(1)
+
+    rendered.rerender(list(address({
+      view: { kind: 'channel', channelId: 'UCabcdefghijklmnopqrstuv' },
+      range: 'year',
+      sort: 'rating',
+      q: 'popular',
+    })))
+    await settle()
+    expect(fetchChannelVideos).toHaveBeenCalledTimes(1)
+
+    vi.mocked(fetchPlaylistVideos).mockResolvedValue({ items: popular, total: 2, nextPageToken: null, prevPageToken: null })
+    rendered.rerender(list(address({ view: { kind: 'playlist', playlistId: 'PLabcdefghijklmnopqrstuv' } })))
+    await settle()
+    expect(fetchPlaylistVideos).toHaveBeenCalledTimes(1)
+  })
+})

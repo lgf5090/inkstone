@@ -292,6 +292,35 @@ describe('youtube discover', () => {
     expect(body.items[2]!.isLive).toBe(false)
   })
 
+  it('caches popular responses by region and category without spending another upstream call', async () => {
+    const stored = new Map<string, Response>()
+    vi.stubGlobal('caches', {
+      default: {
+        match: vi.fn(async (key: Request) => stored.get(key.url)?.clone() ?? null),
+        put: vi.fn(async (key: Request, response: Response) => { stored.set(key.url, response.clone()) }),
+      },
+    })
+    stubFetch(() => json({ items: [videoItem('vid00000001')], pageInfo: { totalResults: 1 } }))
+
+    const first = await get('/discover?videoCategoryId=20', envWith({ YOUTUBE_REGION_CODE: 'US' }))
+    expect(first.status).toBe(200)
+    expect(first.headers.get('x-youtube-cache')).toBeNull()
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.searchParams.get('videoCategoryId')).toBe('20')
+
+    const second = await get('/discover?videoCategoryId=20', envWith({ YOUTUBE_REGION_CODE: 'US' }))
+    expect(second.status).toBe(200)
+    expect(second.headers.get('x-youtube-cache')).toBe('hit')
+    expect(calls).toHaveLength(1)
+  })
+
+  it('rejects an invalid popular category before spending a request', async () => {
+    stubFetch(() => json({ items: [] }))
+    const response = await get('/discover?videoCategoryId=invalid')
+    expect(response.status).toBe(400)
+    expect(calls).toHaveLength(0)
+  })
+
   it('searches with order, range and token, then merges the detailed video rows', async () => {
     const before = Date.now()
     stubFetch((url) => {
