@@ -8194,6 +8194,10 @@ const allowed = new Map([
     "// `calendar-activity.test.ts` can hold the fast answer against this slow oracle.",
     "/** The newest edit the note list could actually show (archived and deleted are out); null when nothing qualifies. */",
   ]],
+  ["src/client/features/list/virtual-list.ts", [
+    "// Keep callers such as the music queue in sync without waiting for the browser's next scroll",
+    "// event; that also makes the target row available to focus immediately.",
+  ]],
   ["src/client/features/memos/MemosApp.tsx", [
     "// The dock's facts follow the same state the feed reads: moving to another space, typing a search, or",
     "// opening a memo changes what \"this page\" means, so the chip below the composer must move with it.",
@@ -8424,6 +8428,8 @@ const allowed = new Map([
     "// Leveling a track that is already sounding must not wait for the next song. The graph is only",
     "// attached when the stream is same-origin, which is the normal path; a cross-origin fallback keeps",
     "// playing through the element untouched.",
+    "// Playback and radio failures belong to the store's control flow, but their copy and toast belong",
+    "// to this mounted display layer. The unsubscribe also keeps StrictMode's probe mount silent.",
   ]],
   ["src/client/features/music/api.ts", [
     "/** The music app's only door to `/api/music`; pages and stores never call fetch directly. */",
@@ -8667,6 +8673,10 @@ const allowed = new Map([
     "/** A small trailing count, e.g. how many results the tab holds. */",
     "/** The strip's accessible name; every page provides one. */",
   ]],
+  ["src/client/features/music/components/VirtualQueue.tsx", [
+    "// A queue row is a 48px press target plus the 2px flex gap from music.css. Keeping the estimate",
+    "// fixed avoids measuring thousands of off-screen rows while still matching the rendered stride.",
+  ]],
   ["src/client/features/music/components/labels.ts", [
     "/**\n * Music copy is served from the `music` locale fragment. Until that fragment carries a key, `t`\n * answers with the key itself, which is readable in development and keeps a half-translated label\n * from drifting into copy that has to be translated twice. The cast is the seam the fragment removes.\n */",
   ]],
@@ -8701,6 +8711,7 @@ const allowed = new Map([
     "// The standalone page folded into history; old bookmarks land on the cards that replaced it.",
     "/** The address a screen is linked with, so a rail button and a pasted URL say the same thing. */",
     "/** Whether an address belongs to the music container at all. */",
+    "// Deprecated since 2026-11-28; remove after 2027-03-31 once external bookmark telemetry is clear.",
   ]],
   ["src/client/features/music/music.css", [
     "/* ── The feature root ────────────────────────────────────────────────────────────────────────── */",
@@ -8859,8 +8870,7 @@ const allowed = new Map([
   ]],
   ["src/client/features/music/pages/UploadsPage.tsx", [
     "// The same file may be chosen again after it was removed from the queue.",
-    "/**\n * Local music uploads.\n *\n * A file is read in the browser for its tags, then sent whole when small (or as 8 MiB parts) into the Worker's multipart\n * upload. Nothing is trusted from the browser: the server sniffs the container and trims the tags.\n * The queue is this tab's own state; completed tasks come back from `/api/music/uploads` so a\n * reload still shows what reached the library. Active transfers keep their durable task when this page\n * unmounts, and a retry reads the server's accepted parts before sending more bytes.\n */",
-    "// A cancelled or failed task has no resumable multipart session; start a fresh durable task.",
+    "/**\n * Local music uploads.\n *\n * A file is read in the browser for its tags, then sent whole when small (or as 8 MiB parts) into the Worker's multipart\n * upload. Nothing is trusted from the browser: the server sniffs the container and trims the tags.\n * The queue is this tab's own state; completed tasks come back from `/api/music/uploads` so a\n * reload still shows what reached the library. The module store owns active transfers and bulk\n * progress, so leaving the page neither cancels them nor forgets which ready file runs next.\n */",
   ]],
   ["src/client/features/music/pages/UserPage.tsx", [
     "/**\n * A Netease profile, and for `/music/user` the account's own centre: local plays and playlists stay\n * visible even before a Netease account is connected, because the Inkstone library is still theirs.\n */",
@@ -9161,8 +9171,6 @@ const allowed = new Map([
   ["src/client/features/music/store/library.ts", [
     "/**\n * The account's music library as this device last saw it.\n *\n * Reads follow the planned `/api/music/library/*` routes; writes are optimistic and rolled back when\n * the Worker refuses them. The server is still the authority: a successful write replaces the local\n * row with whatever came back, and a reload replaces the whole cache.\n *\n * The endpoints and answer shapes are the port's contract. No Worker route is implemented here; a\n * missing route surfaces as the same error a failed one does, which is what the three-state pages\n * need while the backend catches up.\n */",
     "/** A history write for the same track inside this window is dropped: playing on repeat is not 30 rows. */",
-    "/** Sent as the body instead of JSON; the browser supplies the multipart boundary. */",
-    "// Reading the body is diagnostic only: a failure to read it must not hide the status.",
     "/** The planned routes differ on whether a row comes back bare or wrapped; accept either. */",
     "/** Pinned playlists lead, then the shelf order the server keeps; pinning should move a row now. */",
     "/** The server's total, so a page knows whether the loaded window is the whole list. */",
@@ -9259,6 +9267,11 @@ const allowed = new Map([
     "// One surface at a time: the layer owns the queue and the lyric panel inside it, so leaving the",
     "// drawer or the standalone lyric layer behind it would stack two transports.",
     "/** The panes the full-screen Now Playing layer offers. */",
+  ]],
+  ["src/client/features/music/store/uploads.ts", [
+    "/** The tab-local upload queue and its transfer controllers, independent of any page mount. */",
+    "/** Lets the mounted uploads page refresh its server-backed task list after a completion. */",
+    "// A cancelled or failed task has no resumable multipart session; start a fresh durable task.",
   ]],
   ["src/client/features/music/track-order.ts", [
     "/** A downloaded online track is an R2 file even though its snapshot keeps the provider identity. */",
@@ -42930,15 +42943,15 @@ const allowed = new Map([
     "/**\n * The music screen, read from a turn's body and written into its prompt.\n *\n * This is the trust boundary for the music context: the client is not allowed to decide what the\n * model sees. Only a page the app actually has, bounded strings and one enumerated cloud source get\n * through, and anything else is dropped rather than passed along as an empty value the prompt would\n * have to interpret.\n */",
     "/** Collapses a value to one line, so a stored title cannot forge a line of the prompt. */",
   ]],
-  ["src/worker/music/backup.ts", [
-    "/**\n * The music library as a backup can carry it.\n *\n * A backup is a file that leaves the server, so the document holds only the library a listener would\n * miss: saved track snapshots, playlists and their order, favourites, play history, recent containers,\n * the R2 object ledger, per-track source choices and podcast/artist/album subscriptions. Audio bytes\n * are not copied — the deployment backs up the `music/` prefix separately — and the object keys stay in\n * the document so a restored track can be marked missing when its bytes are not in the bucket.\n *\n * The excluded tables are deliberate:\n *\n *  - `music_account`, because its columns include the encrypted Netease cookie. A backup that carried\n *    the ciphertext would put every connected account one stolen archive away from a stranger.\n *  - the `secret` column of `music_mount`: a mount travels as coordinates, and a restore leaves the\n *    credential empty so the reader re-enters it.\n *  - `music_lyric`, because cached lyrics are third-party content and can be fetched again.\n *  - `music_upload`, `music_download` and `music_cleanup`, because they are transient job state rather\n *    than a library, and restoring a half-finished download would invent a queue entry that never ran.\n *\n * The restore is additive and idempotent: an account that already owns a row keeps it, and importing\n * the same document twice leaves the same rows. That is what makes a restore safe to retry after a\n * partial network failure, and it is why every insert is `INSERT OR IGNORE` rather than a delete and\n * rewrite. Anything that cannot be understood is refused before the first write, with the same 400 a\n * malformed request gets — a backup is external input and gets the same trust boundary.\n */",
+  ["src/worker/music/backup-codec.ts", [
+    "/**\n * The pure backup boundary: database rows in, a validated JSON document out, and validated document\n * rows ready for the SQL layer. This module performs no I/O and owns no D1 statements.\n */",
+    "/** Versions 1 and 2 predate playlist cover keys; missing keys restore as an empty cover. */",
     "/** Ceilings on a restore. Above these the file is not a personal music library. */",
     "/** The field ceilings the library routes already use for their own writes. */",
-    "/**\n * Rows per `json_each` statement.\n *\n * A document may carry fifty thousand history entries. One prepared statement per row would spend\n * hundreds of D1 subrequests before the restore finished, so each statement inserts a window of rows\n * through a single bound JSON array. The window stays small enough that the JSON text is comfortably\n * below D1's statement payload limit even for the widest table here.\n */",
+    "/** Version 3 carries the R2 cover key; versions 1 and 2 leave it empty. */",
     "/**\n * A cloud mount without its credential.\n *\n * A backup is copied around, so the encrypted token never travels with it. A restore recreates the\n * mount with an empty secret; `hasSecret` then reads false and the reader re-enters the token.\n */",
-    "/**\n * The account's music library as JSON, or null when the account has none of the data a backup carries.\n *\n * Null rather than an empty document: a listener who never opened the music app should not grow a\n * `music.json` that a restore then treats as \"this account has no library\". The document is a snapshot\n * of the tables the app owns, in a stable order, so two exports of an unchanged library differ only in\n * `exportedAt`.\n */",
-    "// The secret column is never selected: a mount travels as coordinates only.",
-    "/**\n * Put a carried music document back into the account.\n *\n * The whole document is validated before the first write, including every R2 key: a track row is\n * served and deleted by its key alone, so a key that names another account's object would turn a\n * backup into a way to read or destroy someone else's bytes. Only keys under `music/` with the\n * restoring account's own id as a path segment are accepted.\n *\n * Tracks are merged by id first and by provider identity second. A track this account already owns\n * under the same `(provider, provider_id)` keeps its existing library id, and playlist items,\n * favourites and history that named the document's id are remapped to it — otherwise a second import\n * would leave the references pointing at an id that was ignored.\n */",
+    "/** The already-queried rows; their SQL order and column selection belong to the D1 layer. */",
+    "/** Build the export without letting stored resolver or source credentials leave the server. */",
     "// Parsing ---------------------------------------------------------------------------------------",
     "// A version 1 file written before pinning simply has no field, and unpinned is what it meant.",
     "// The resolver coordinates never travel through a backup, so a hand-edited file cannot point this",
@@ -42946,10 +42959,8 @@ const allowed = new Map([
     "// also means a wrong type is refused at import instead of making the drive routes throw later.",
     "// Planning --------------------------------------------------------------------------------------",
     "/**\n * Map every document track id to the id it will have in this account, and list what must be inserted.\n *\n * The provider identity is the second key the table enforces. When this account already saved the same\n * upstream track under a different id, the document's id is remapped to the existing one instead of\n * being inserted and rejected by the unique index, so a playlist item written from the same backup\n * still resolves to a row.\n */",
-    "// Statements ------------------------------------------------------------------------------------",
-    "/**\n * Recreate mounts without their credential. `INSERT OR IGNORE` keeps an existing mount, including\n * one whose token is already stored, so restoring onto a configured account does not wipe it.\n */",
-    "/** Trim to the same ceiling `MusicStore.recordHistory` enforces, keeping the newest plays. */",
-    "// Row shaping -----------------------------------------------------------------------------------",
+    "/** Apply the planned track identities to every table that references a track. */",
+    "// SQL row serialization -------------------------------------------------------------------------",
     "// Field validation ------------------------------------------------------------------------------",
     "/**\n * A mount address. Credentials never live in the URL, and a plain-HTTP drive would send whatever\n * token it is given in the clear, so only HTTPS without user info is accepted.\n */",
     "/** An absolute drive path with no traversal segment; `/` is the default. */",
@@ -42960,8 +42971,16 @@ const allowed = new Map([
     "// exactly as written instead of growing two fields the caller never mentioned.",
     "// The config column is where a future resolver would keep a key or token. A backup leaves the",
     "// machine, so the coordinates are blanked even though this table has no writer today.",
-    "/** Versions 1 and 2 predate playlist cover keys; missing keys restore as an empty cover. */",
-    "/** Version 3 carries the R2 cover key; versions 1 and 2 leave it empty. */",
+  ]],
+  ["src/worker/music/backup.ts", [
+    "/**\n * The music library as a backup can carry it.\n *\n * A backup is a file that leaves the server, so the document holds only the library a listener would\n * miss: saved track snapshots, playlists and their order, favourites, play history, recent containers,\n * the R2 object ledger, per-track source choices and podcast/artist/album subscriptions. Audio bytes\n * are not copied — the deployment backs up the `music/` prefix separately — and the object keys stay in\n * the document so a restored track can be marked missing when its bytes are not in the bucket.\n *\n * The excluded tables are deliberate:\n *\n *  - `music_account`, because its columns include the encrypted Netease cookie. A backup that carried\n *    the ciphertext would put every connected account one stolen archive away from a stranger.\n *  - the `secret` column of `music_mount`: a mount travels as coordinates, and a restore leaves the\n *    credential empty so the reader re-enters it.\n *  - `music_lyric`, because cached lyrics are third-party content and can be fetched again.\n *  - `music_upload`, `music_download` and `music_cleanup`, because they are transient job state rather\n *    than a library, and restoring a half-finished download would invent a queue entry that never ran.\n *\n * The restore is additive and idempotent: an account that already owns a row keeps it, and importing\n * the same document twice leaves the same rows. That is what makes a restore safe to retry after a\n * partial network failure, and it is why every insert is `INSERT OR IGNORE` rather than a delete and\n * rewrite. Anything that cannot be understood is refused before the first write, with the same 400 a\n * malformed request gets — a backup is external input and gets the same trust boundary.\n */",
+    "/**\n * Rows per `json_each` statement.\n *\n * A document may carry fifty thousand history entries. One prepared statement per row would spend\n * hundreds of D1 subrequests before the restore finished, so each statement inserts a window of rows\n * through a single bound JSON array. The window stays small enough that the JSON text is comfortably\n * below D1's statement payload limit even for the widest table here.\n */",
+    "/**\n * The account's music library as JSON, or null when the account has none of the data a backup carries.\n *\n * Null rather than an empty document: a listener who never opened the music app should not grow a\n * `music.json` that a restore then treats as \"this account has no library\". The document is a snapshot\n * of the tables the app owns, in a stable order, so two exports of an unchanged library differ only in\n * `exportedAt`.\n */",
+    "// The secret column is never selected: a mount travels as coordinates only.",
+    "/**\n * Put a carried music document back into the account.\n *\n * The whole document is validated before the first write, including every R2 key: a track row is\n * served and deleted by its key alone, so a key that names another account's object would turn a\n * backup into a way to read or destroy someone else's bytes. Only keys under `music/` with the\n * restoring account's own id as a path segment are accepted.\n *\n * Tracks are merged by id first and by provider identity second. A track this account already owns\n * under the same `(provider, provider_id)` keeps its existing library id, and playlist items,\n * favourites and history that named the document's id are remapped to it — otherwise a second import\n * would leave the references pointing at an id that was ignored.\n */",
+    "// Statements ------------------------------------------------------------------------------------",
+    "/**\n * Recreate mounts without their credential. `INSERT OR IGNORE` keeps an existing mount, including\n * one whose token is already stored, so restoring onto a configured account does not wipe it.\n */",
+    "/** Trim to the same ceiling `MusicStore.recordHistory` enforces, keeping the newest plays. */",
   ]],
   ["src/worker/music/cleanup.ts", [
     "/**\n * Maintenance for the music module's durable bookkeeping.\n *\n * Three kinds of state can outlive the request that created them: R2 keys whose delete failed, upload\n * jobs the browser abandoned mid-multipart, and download rows that were queued while the queue alarm\n * could not be reached. The hourly sweep owns all three so a transient failure becomes a retry rather\n * than a permanent leak.\n */",
