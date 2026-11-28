@@ -32,18 +32,18 @@
 | M04 | P1 | 设置加载完成前禁止保存，避免整文档覆盖 | DONE | d5d4d6e5a |
 | M05 | P1 | 助手客户端效果串行执行 | TODO | - |
 | M06 | P1 | 上传完成锁冲突可恢复，不遗留 multipart | DONE | d06a8f5c7 |
-| M07 | P1 | 封面写入纳入配额 lease | TODO | - |
+| M07 | P1 | 封面写入纳入配额 lease | DONE | d9e5db0c3 |
 | M08 | P1 | 分享限流规范化 key、可信 IP、防降级绕过 | DONE | 3fe0e3d22 |
 | M09 | P1 | 外部 upstream 响应体上限与流式读取 | DONE | 3fe0e3d22 |
-| M10 | P1 | 100 首批量 upsert 改为批量 D1 写入 | TODO | - |
+| M10 | P1 | 100 首批量 upsert 改为批量 D1 写入 | DONE | d9e5db0c3 |
 | M11 | P1 | 云盘媒体文件名死点击修复 | DONE | 4deca8cef |
 | M12 | P1 | 专辑详情分页真实生效 | DONE | 130e061b4 |
 | M13 | P1 | 大歌单播放全部覆盖全分页 | DONE | 130e061b4 |
 | M14 | P1 | 云盘上传取消与旧目标隔离 | DONE | 4deca8cef |
-| M15 | P1 | 历史搜索遵守 D1 LIKE 50 字节限制 | TODO | - |
+| M15 | P1 | 历史搜索遵守 D1 LIKE 50 字节限制 | DONE | d9e5db0c3 |
 | M16 | P1 | 上传队列移出页面并支持续传/取消 | WIP | 130e061b4（续传/取消已修；全局队列待 WP8） |
 | M17 | P1 | 备份恢复保留播放列表封面关联 | DONE | 130e061b4 |
-| M18 | P1 | 删除轨道与下载完成竞态 | WIP | d06a8f5c7（完成条件已修；删除清理待 WP3） |
+| M18 | P1 | 删除轨道与下载完成竞态 | DONE | d06a8f5c7 + d9e5db0c3 |
 | M19 | P2 | 暂停游标不占下载并发槽 | DONE | d06a8f5c7 |
 | M20 | P2 | 超期下载游标清理时 abort multipart | DONE | d06a8f5c7 |
 | M21 | P2 | 历史与 R2 对象列表游标分页 | TODO | - |
@@ -74,19 +74,19 @@
 | M46 | P1 | sourcePriority 按顺序解析并支持回退 | DONE | 3fe0e3d22 + d06a8f5c7 |
 | M47 | P1 | 有效播放阈值、时长/完播补报、服务端去重 | TODO | - |
 | M48 | P1 | 超过 500 首队列不恢复旧快照 | TODO | - |
-| M49 | P2 | 艺人搜索不使用 JSON 原文 LIKE | TODO | - |
+| M49 | P2 | 艺人搜索不使用 JSON 原文 LIKE | DONE | d9e5db0c3 |
 | M51 | P2 | 上传初始化预留进行中字节 | DONE | d06a8f5c7 |
 | M52 | P1 | Provider 工厂统一与 AI/播放预算计量 | DONE | 3fe0e3d22 |
 | M53 | P1 | 64 MiB 分片改小或流式上传 | DONE | d06a8f5c7 |
-| M54 | P2 | 在线 Range 合并 D1 读取并延迟解密 | TODO | - |
-| M55 | P2 | 自定义 resolver 短 TTL 缓存与并发合并 | WIP | 3fe0e3d22（缓存已实现；配置隔离待 WP3） |
+| M54 | P2 | 在线 Range 合并 D1 读取并延迟解密 | DONE | d9e5db0c3 |
+| M55 | P2 | 自定义 resolver 短 TTL 缓存与并发合并 | DONE | 3fe0e3d22 + d9e5db0c3 |
 | M56 | P2 | 起播 HEAD 短超时并继续 GET | TODO | - |
-| M57 | P2 | 历史 playedAt 禁止未来挤占 | TODO | - |
-| M58 | P2 | 补齐/删除重复索引并更新清单 | TODO | - |
+| M57 | P2 | 历史 playedAt 禁止未来挤占 | DONE | d9e5db0c3 |
+| M58 | P2 | 补齐/删除重复索引并更新清单 | DONE | d9e5db0c3 |
 | M59 | P2 | 分享 DO 逐 key/分片与 fallback 不全清 | DONE | 3fe0e3d22 |
 | M60 | P2 | 首页并行请求与公共目录缓存 | TODO | - |
-| M61 | P2 | 媒体 host/封面代理滥用面收敛 | WIP | 3fe0e3d22（媒体 host 已收窄；封面配额待 WP3） |
-| M62 | P2 | 封面 304 使用 head/条件读取 | TODO | - |
+| M61 | P2 | 媒体 host/封面代理滥用面收敛 | DONE | 3fe0e3d22 + d9e5db0c3 |
+| M62 | P2 | 封面 304 使用 head/条件读取 | DONE | d9e5db0c3 |
 | M63 | P3 | 兼容字段/旧 URL/零调用端点 deprecation | TODO | - |
 | M64 | P3 | 消除反向依赖并去重 Provider/加密/重定向/MIME | WIP | 3fe0e3d22（limiter 反向依赖已消除；其余待 WP10） |
 | F01 | P2 | 下一首预加载与 gapless | TODO | - |
@@ -192,6 +192,7 @@
 - `130e061b4`：WP7 专辑分页、歌单全量播放、上传续传与备份 v3 封面；5 个定点测试文件 / 44 用例通过。
 - `4deca8cef`：WP8 云盘死点击、上传隔离、搜索 key、评论跳转、MV 互斥、M3U 与 ARIA；6 个定点测试文件 / 42 用例通过。
 - `d06a8f5c7`：WP2 上传配额/完成锁、下载暂停饥饿/超期清理与 8 MiB 分片；3 个定点测试文件通过。
+- `d9e5db0c3`：WP3 批量 upsert、艺人/LIKE 搜索、封面配额、Range 单查询、304 与索引迁移；6 个定点测试文件通过。
 
 ## 提交规范
 
