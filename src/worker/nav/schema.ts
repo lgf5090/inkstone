@@ -1,3 +1,15 @@
+export const NAV_ICON_DELETION_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS nav_icon_deletions (
+    user_id TEXT NOT NULL,
+    object_key TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, object_key)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_nav_icon_deletions_created
+     ON nav_icon_deletions(created_at, user_id, object_key)`,
+]
+
 export const NAV_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS nav_categories (
     user_id TEXT NOT NULL,
@@ -74,6 +86,8 @@ export const NAV_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_nav_icons_user
      ON nav_icons(user_id, created_at DESC)`,
 
+  ...NAV_ICON_DELETION_STATEMENTS,
+
   `CREATE TABLE IF NOT EXISTS nav_favicons (
     user_id TEXT NOT NULL,
     domain TEXT NOT NULL,
@@ -111,6 +125,7 @@ export const NAV_REQUIRED_TABLES = [
   'nav_link_visits',
   'nav_settings',
   'nav_icons',
+  'nav_icon_deletions',
   'nav_favicons',
   'nav_category_unlocks',
   'nav_secrets',
@@ -122,6 +137,7 @@ export const NAV_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> =
   nav_link_visits: ['user_id', 'link_id', 'last_visited_at', 'visit_count'],
   nav_settings: ['user_id', 'key', 'value', 'updated_at'],
   nav_icons: ['id', 'user_id', 'object_key', 'content_type', 'byte_size', 'width', 'height', 'source', 'source_url', 'created_at'],
+  nav_icon_deletions: ['user_id', 'object_key', 'created_at', 'attempts'],
   nav_favicons: ['user_id', 'domain', 'icon', 'updated_at'],
   nav_category_unlocks: ['user_id', 'category_id', 'token_hash', 'expires_at', 'created_at'],
   nav_secrets: ['user_id', 'key', 'ciphertext', 'hint', 'updated_at'],
@@ -134,6 +150,7 @@ export const NAV_REQUIRED_INDEXES = [
   'idx_nav_links_user_created',
   'idx_nav_visits_user_time',
   'idx_nav_icons_user',
+  'idx_nav_icon_deletions_created',
   'idx_nav_unlocks_expiry',
   'idx_nav_unlocks_category',
 ] as const

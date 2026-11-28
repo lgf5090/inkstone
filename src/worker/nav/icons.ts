@@ -9,14 +9,31 @@ import { NAV_LIMITS, isNavId, isSafeIconValue } from '@shared/nav/model'
 import { COMMON_FAVICON_PATHS } from '@shared/nav/favicon-paths'
 import { NavFaviconSchema, NavIconCaptureSchema } from '@shared/nav/validation'
 import { guardedFetch, readGuardedBytes } from './safe-fetch'
-import { deleteNavObject, getNavObject, navIconObjectKey, putNavObject, selectNavStorage, type NavStorageKind } from './storage'
+import { deleteNavObject, getNavObject, navIconObjectKey, putNavObject, selectNavStorage } from './storage'
+import { withNavWriteLease } from './lease'
+import { readBytesWithinLimit } from '../lib/request'
 
 export const navIconRoutes = new Hono<AppBindings>()
 navIconRoutes.use('*', requireAuth)
+navIconRoutes.use('*', async (c, next) => {
+  const path = c.req.path
+  if (path.startsWith('/api/nav/icons') || path === '/api/nav/favicon') {
+    await withNavWriteLease(c, next)
+    return
+  }
+  await next()
+})
 
 /** Candidates are probed this many at a time, and only until the whole walk runs out of budget. */
 const PROBE_BATCH = 8
 const PROBE_BUDGET_MS = 20_000
+const ORPHAN_RETENTION_MS = 24 * 60 * 60 * 1000
+const ICON_PRUNE_BATCH = 100
+
+export const NAV_ICON_QUOTA = {
+  maxIcons: 500,
+  maxBytes: 50 * 1024 * 1024,
+} as const
 
 function userId(c: Context<AppBindings>): string {
   const id = c.get('userId') ?? c.get('user')?.id
@@ -48,6 +65,35 @@ interface Sniffed {
   height: number | null
 }
 
+function avifSize(bytes: Uint8Array): { width: number; height: number } | null {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const walk = (start: number, end: number, depth: number): { width: number; height: number } | null => {
+    let offset = start
+    while (offset + 8 <= end) {
+      const declared = view.getUint32(offset)
+      const header = declared === 1 ? 16 : 8
+      if (declared !== 0 && declared !== 1 && declared < header) return null
+      if (offset + header > end) return null
+      const size = declared === 0 ? end - offset : declared === 1 ? Number(view.getBigUint64(offset + 8)) : declared
+      if (!Number.isSafeInteger(size) || size < header || offset + size > end) return null
+      const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8))
+      if (type === 'ispe') {
+        if (size < 20) return null
+        const width = view.getUint32(offset + 12)
+        const height = view.getUint32(offset + 16)
+        return width > 0 && height > 0 ? { width, height } : null
+      }
+      if (depth < 4 && (type === 'meta' || type === 'iprp')) {
+        const found = walk(offset + header + (type === 'meta' ? 4 : 0), offset + size, depth + 1)
+        if (found) return found
+      }
+      offset += size
+    }
+    return null
+  }
+  return walk(0, bytes.byteLength, 0)
+}
+
 function sniffIcon(bytes: Uint8Array): Sniffed | null {
   if (bytes.length >= 4 && bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 1 && bytes[3] === 0) {
     const count = bytes.length >= 6 ? bytes[4]! | (bytes[5]! << 8) : 0
@@ -61,11 +107,45 @@ function sniffIcon(bytes: Uint8Array): Sniffed | null {
   }
   for (const contentType of ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'] as const) {
     if (!hasExpectedImageSignature(bytes, contentType)) continue
-    const size = readImageSize(bytes, contentType)
+    const size = contentType === 'image/avif' ? avifSize(bytes) : readImageSize(bytes, contentType)
+    // AVIF's dimensions live in an ispe box rather than a fixed raster header. Without one there is
+    // no size check to enforce, so a malformed AVIF is rejected instead of being stored unchecked.
+    if (contentType === 'image/avif' && !size) return null
     const extension = contentType === 'image/jpeg' ? 'jpg' : contentType.split('/')[1]!.replace('svg+xml', 'svg')
     return { contentType, extension, width: size?.width ?? null, height: size?.height ?? null }
   }
   return null
+}
+
+export async function assertNavIconQuota(env: AppBindings['Bindings'], user: string, incomingBytes = 0): Promise<void> {
+  const usage = await env.DB.prepare('SELECT COUNT(*) AS count, COALESCE(SUM(byte_size), 0) AS bytes FROM nav_icons WHERE user_id = ?1')
+    .bind(user).first<{ count: number; bytes: number }>()
+  if (!usage || usage.count >= NAV_ICON_QUOTA.maxIcons || usage.bytes + incomingBytes > NAV_ICON_QUOTA.maxBytes) {
+    throw new ApiError(413, 'payload_too_large', 'Icon storage quota exceeded')
+  }
+}
+
+async function queueNavIconDeletion(env: AppBindings['Bindings'], user: string, objectKey: string): Promise<void> {
+  await env.DB.prepare(`INSERT INTO nav_icon_deletions (user_id, object_key, created_at, attempts)
+    VALUES (?1, ?2, ?3, 0) ON CONFLICT(user_id, object_key) DO NOTHING`)
+    .bind(user, objectKey, Date.now()).run()
+}
+
+/** Object deletion is retryable only after its outbox row is durable. */
+async function removeNavIconObject(env: AppBindings['Bindings'], user: string, objectKey: string): Promise<void> {
+  try {
+    const kind = selectNavStorage(env)
+    if (!kind) throw new Error('Icon storage is not configured')
+    await deleteNavObject(env, kind, objectKey)
+  } catch (error) {
+    try {
+      await queueNavIconDeletion(env, user, objectKey)
+    } catch (outboxError) {
+      console.error('[inkstone] Failed to queue navigation icon deletion:', { objectKey, error, outboxError })
+      throw new Error('Failed to queue navigation icon deletion', { cause: outboxError })
+    }
+    console.warn('[inkstone] Queued navigation icon deletion for retry:', { objectKey, error })
+  }
 }
 
 async function insertIcon(
@@ -81,6 +161,7 @@ async function insertIcon(
   if (sniffed.width && sniffed.height && (sniffed.width > NAV_LIMITS.iconDimension || sniffed.height > NAV_LIMITS.iconDimension)) {
     throw new ApiError(413, 'payload_too_large', 'Icon dimensions are too large')
   }
+  await assertNavIconQuota(c.env, userId(c), bytes.byteLength)
   const id = newId()
   const key = navIconObjectKey(id, sniffed.extension)
   await putNavObject(c.env, kind, key, bytes, sniffed.contentType)
@@ -103,7 +184,8 @@ navIconRoutes.post('/icons', async (c) => {
   ]))
   const declared = Number(c.req.header('content-length') ?? 0)
   if (declared > NAV_LIMITS.iconBytes + 64 * 1024) throw new ApiError(413, 'payload_too_large', 'Icon is too large')
-  const form = await c.req.formData().catch(() => null)
+  const body = await readBytesWithinLimit(c.req.raw.body, NAV_LIMITS.iconBytes + 64 * 1024)
+  const form = await new Response(body, { headers: c.req.raw.headers }).formData().catch(() => null)
   const file = form?.get('file')
   if (!(file instanceof File)) throw ApiError.badRequest('A file field is required')
   if (file.size <= 0 || file.size > NAV_LIMITS.iconBytes) throw new ApiError(413, 'payload_too_large', 'Icon is too large')
@@ -143,9 +225,6 @@ navIconRoutes.post('/icons/capture', async (c) => {
  */
 navIconRoutes.post('/icons/probe', async (c) => {
   const user = userId(c)
-  await assertAttemptBudget(() => consumeAttemptBudget(c.env.DB, [
-    { key: `nav-icon-probe:${user}`, maxAttempts: 20, windowMs: 60_000 },
-  ]))
   const raw = await c.req.json().catch(() => null)
   const parsed = NavIconCaptureSchema.safeParse(raw)
   if (!parsed.success) throw ApiError.badRequest('A valid url is required')
@@ -156,6 +235,10 @@ navIconRoutes.post('/icons/probe', async (c) => {
     throw ApiError.badRequest('A valid url is required')
   }
   const candidates = COMMON_FAVICON_PATHS.filter((path) => !path.endsWith('.svg'))
+  const probeCost = candidates.length * 3
+  await assertAttemptBudget(() => consumeAttemptBudget(c.env.DB, [
+    { key: `nav-icon-probe:${user}`, maxAttempts: probeCost * 20, windowMs: 60_000, amount: probeCost },
+  ]))
   const deadline = Date.now() + PROBE_BUDGET_MS
   let found: string | null = null
   for (let index = 0; index < candidates.length && !found; index += PROBE_BATCH) {
@@ -205,7 +288,7 @@ navIconRoutes.get('/icons/:id', async (c) => {
     'Content-Type': row.content_type,
     'X-Content-Type-Options': 'nosniff',
     'Content-Disposition': 'inline',
-    'Cache-Control': 'private, max-age=31536000, immutable',
+    'Cache-Control': 'private, no-cache',
   })
   if (object.size !== null) headers.set('Content-Length', String(object.size))
   if (object.etag) headers.set('ETag', object.etag)
@@ -224,8 +307,7 @@ navIconRoutes.delete('/icons/:id', async (c) => {
   if (used) throw ApiError.conflict('Icon is still in use')
   await c.env.DB.prepare('DELETE FROM nav_favicons WHERE user_id = ?1 AND icon = ?2').bind(user, url).run()
   await c.env.DB.prepare('DELETE FROM nav_icons WHERE user_id = ?1 AND id = ?2').bind(user, id).run()
-  const kind = selectNavStorage(c.env)
-  if (kind) await deleteNavObject(c.env, kind, row.object_key).catch(() => null)
+  await removeNavIconObject(c.env, user, row.object_key)
   return c.json({ ok: true })
 })
 
@@ -258,21 +340,47 @@ navIconRoutes.post('/favicon', async (c) => {
 })
 
 export async function pruneOrphanIcons(env: AppBindings['Bindings']): Promise<number> {
-  const kind: NavStorageKind | null = selectNavStorage(env)
-  if (!kind) return 0
-  const cutoff = Date.now() - 24 * 60 * 60 * 1000
+  const cutoff = Date.now() - ORPHAN_RETENTION_MS
   const { results } = await env.DB.prepare(`SELECT i.user_id, i.id, i.object_key FROM nav_icons i
     WHERE i.created_at < ?1
       AND NOT EXISTS (SELECT 1 FROM nav_links l WHERE l.user_id = i.user_id AND l.icon = '/api/nav/icons/' || i.id)
       AND NOT EXISTS (SELECT 1 FROM nav_categories c WHERE c.user_id = i.user_id AND c.icon = '/api/nav/icons/' || i.id)
-      -- A favicon-cache reference is a use. Without it the prune deleted the icon, then deleted the row
-      -- that pointed at it, and the next bookmark on that host paid for a fresh outbound capture.
       AND NOT EXISTS (SELECT 1 FROM nav_favicons f WHERE f.user_id = i.user_id AND f.icon = '/api/nav/icons/' || i.id)
-    LIMIT 100`).bind(cutoff).all<{ user_id: string; id: string; object_key: string }>()
+    LIMIT ?2`).bind(cutoff, ICON_PRUNE_BATCH).all<{ user_id: string; id: string; object_key: string }>()
+  let removed = 0
   for (const row of results) {
-    await deleteNavObject(env, kind, row.object_key).catch(() => null)
-    await env.DB.prepare('DELETE FROM nav_favicons WHERE user_id = ?1 AND icon = ?2').bind(row.user_id, iconUrl(row.id)).run().catch(() => null)
-    await env.DB.prepare('DELETE FROM nav_icons WHERE user_id = ?1 AND id = ?2').bind(row.user_id, row.id).run().catch(() => null)
+    try {
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM nav_favicons WHERE user_id = ?1 AND icon = ?2').bind(row.user_id, iconUrl(row.id)),
+        env.DB.prepare('DELETE FROM nav_icons WHERE user_id = ?1 AND id = ?2').bind(row.user_id, row.id),
+      ])
+    } catch (error) {
+      console.warn('[inkstone] Failed to remove navigation icon metadata:', { id: row.id, error })
+      continue
+    }
+    await removeNavIconObject(env, row.user_id, row.object_key)
+    removed += 1
   }
-  return results.length
+  return removed
+}
+
+export async function retryNavIconDeletions(env: AppBindings['Bindings']): Promise<number> {
+  const kind = selectNavStorage(env)
+  if (!kind) return 0
+  const { results } = await env.DB.prepare('SELECT user_id, object_key, attempts FROM nav_icon_deletions ORDER BY created_at ASC LIMIT ?1')
+    .bind(ICON_PRUNE_BATCH).all<{ user_id: string; object_key: string; attempts: number }>()
+  let removed = 0
+  for (const row of results) {
+    try {
+      await deleteNavObject(env, kind, row.object_key)
+      await env.DB.prepare('DELETE FROM nav_icon_deletions WHERE user_id = ?1 AND object_key = ?2')
+        .bind(row.user_id, row.object_key).run()
+      removed += 1
+    } catch (error) {
+      await env.DB.prepare('UPDATE nav_icon_deletions SET attempts = attempts + 1 WHERE user_id = ?1 AND object_key = ?2')
+        .bind(row.user_id, row.object_key).run()
+      console.warn('[inkstone] Navigation icon deletion retry failed:', { objectKey: row.object_key, attempts: row.attempts + 1, error })
+    }
+  }
+  return removed
 }

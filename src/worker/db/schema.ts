@@ -55,6 +55,7 @@ import {
   INKNOTE_SCHEMA_STATEMENTS,
 } from '../inknote/schema'
 import {
+  NAV_ICON_DELETION_STATEMENTS,
   NAV_REQUIRED_COLUMNS,
   NAV_REQUIRED_INDEXES,
   NAV_REQUIRED_TABLES,
@@ -5295,6 +5296,10 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
       `CREATE INDEX idx_nav_unlocks_expiry ON nav_category_unlocks(expires_at)`,
       `CREATE INDEX idx_nav_unlocks_category ON nav_category_unlocks(user_id, category_id, expires_at)`,
     ],
+  },
+  {
+    version: 481,
+    statements: NAV_ICON_DELETION_STATEMENTS,
   },
 ]
 

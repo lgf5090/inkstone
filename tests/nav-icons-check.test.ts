@@ -96,6 +96,24 @@ function icoBytes(width = 32, height = 16): Uint8Array {
   return bytes
 }
 
+function avifBytes(width = 32, height = 16): Uint8Array {
+  const bytes = new Uint8Array(64)
+  const view = new DataView(bytes.buffer)
+  view.setUint32(0, 24)
+  bytes.set([0x66, 0x74, 0x79, 0x70], 4)
+  bytes.set([0x61, 0x76, 0x69, 0x66], 8)
+  bytes.set([0x61, 0x76, 0x69, 0x66], 16)
+  view.setUint32(24, 40)
+  bytes.set([0x6d, 0x65, 0x74, 0x61], 28)
+  view.setUint32(36, 28)
+  bytes.set([0x69, 0x70, 0x72, 0x70], 40)
+  view.setUint32(44, 20)
+  bytes.set([0x69, 0x73, 0x70, 0x65], 48)
+  view.setUint32(56, width)
+  view.setUint32(60, height)
+  return bytes
+}
+
 function uploadForm(bytes: Uint8Array, name = 'icon.png', type = 'image/png'): FormData {
   const form = new FormData()
   form.set('file', new File([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], name, { type }))
@@ -122,6 +140,7 @@ function iconRow(id: string): Record<string, unknown> | undefined {
 beforeEach(() => {
   sqlite = new DatabaseSync(':memory:')
   for (const statement of NAV_SCHEMA_STATEMENTS) sqlite.exec(statement)
+  sqlite.exec('CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
   sqlite.exec('CREATE TABLE IF NOT EXISTS login_attempts (key TEXT PRIMARY KEY, fails INTEGER NOT NULL DEFAULT 0, last_fail_at INTEGER NOT NULL, locked_until INTEGER)')
   r2 = testR2Bucket()
   env = testBindings(makeD1(sqlite), { FILES: r2 })
@@ -168,6 +187,16 @@ describe('icon upload', () => {
     expect(body.icon).toMatchObject({ width: 32, height: 16 })
     expect(r2.types.get(`nav/icons/${body.icon.id}.ico`)).toBe('image/x-icon')
     expect(iconRow(body.icon.id)!.content_type).toBe('image/x-icon')
+  })
+
+  it('reads AVIF dimensions and rejects an oversized ispe box', async () => {
+    const accepted = await upload(USER_A, avifBytes(32, 16), 'icon.avif', 'image/avif')
+    expect(accepted.status).toBe(200)
+    expect((await json<NavIconsResponse>(accepted)).icon).toMatchObject({ width: 32, height: 16 })
+
+    const oversized = await upload(USER_A, avifBytes(NAV_LIMITS.iconDimension + 1, 1), 'large.avif', 'image/avif')
+    expect(oversized.status).toBe(413)
+    expect(await errorCode(oversized)).toBe('payload_too_large')
   })
 
   it('rejects bytes that are not a supported image without writing a row or object', async () => {
@@ -323,7 +352,7 @@ describe('icon delivery', () => {
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toBe('image/png')
     expect(response.headers.get('x-content-type-options')).toBe('nosniff')
-    expect(response.headers.get('cache-control')).toBe('private, max-age=31536000, immutable')
+    expect(response.headers.get('cache-control')).toBe('private, no-cache')
     expect(response.headers.get('content-length')).toBe(String(bytes.byteLength))
     const etag = response.headers.get('etag')
     expect(etag).not.toBeNull()
