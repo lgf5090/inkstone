@@ -204,13 +204,13 @@ describe('music history', () => {
   it('records a play and lists the newest entries with their track', async () => {
     const track = await createTrack()
     const early = await store.recordHistory({ trackId: track.id, playedAt: 1000 })
-    const late = await store.recordHistory({ trackId: track.id, playedAt: 2000, completed: true })
+    const late = await store.recordHistory({ trackId: track.id, playedAt: 40_000, completed: true })
     expect(early).not.toBeNull()
     expect(late?.completed).toBe(true)
 
     const page = await store.listHistory({ limit: 1 })
     expect(page.total).toBe(2)
-    expect(page.items[0]).toMatchObject({ playedAt: 2000, track: { id: track.id } })
+    expect(page.items[0]).toMatchObject({ playedAt: 40_000, track: { id: track.id } })
   })
 
   it('refuses another account and trims to the ceiling', async () => {
@@ -234,7 +234,7 @@ describe('music history', () => {
     }
     expect(count('music_history')).toBe(MUSIC_LIMITS.historyEntries)
 
-    await store.recordHistory({ trackId: track.id, playedAt: MUSIC_LIMITS.historyEntries + 1 })
+    await store.recordHistory({ trackId: track.id, playedAt: MUSIC_LIMITS.historyEntries + 60_000 })
     expect(count('music_history')).toBe(MUSIC_LIMITS.historyEntries)
     expect(sqlite.prepare(`SELECT MIN(played_at) AS oldest FROM music_history`).get()).toEqual({ oldest: 2 })
   })
@@ -243,11 +243,11 @@ describe('music history', () => {
     const first = await createTrack()
     const second = await createTrack({ providerId: '43', title: 'Second' })
     const plays = [
-      await store.recordHistory({ trackId: first.id, playedAt: Date.UTC(2026, 0, 1, 23, 30) }),
-      await store.recordHistory({ trackId: first.id, playedAt: Date.UTC(2026, 0, 1, 23, 45) }),
-      await store.recordHistory({ trackId: second.id, playedAt: Date.UTC(2026, 0, 2, 1, 0) }),
-      await store.recordHistory({ trackId: second.id, playedAt: Date.UTC(2026, 0, 2, 17, 0) }),
-      await store.recordHistory({ trackId: first.id, playedAt: Date.UTC(2026, 0, 3, 0, 0) }),
+      await store.recordHistory({ trackId: first.id, playedAt: Date.UTC(2026, 0, 1, 23, 30), timezoneOffset: 480 }),
+      await store.recordHistory({ trackId: first.id, playedAt: Date.UTC(2026, 0, 1, 23, 50), timezoneOffset: 480 }),
+      await store.recordHistory({ trackId: second.id, playedAt: Date.UTC(2026, 0, 2, 1, 0), timezoneOffset: 480 }),
+      await store.recordHistory({ trackId: second.id, playedAt: Date.UTC(2026, 0, 2, 17, 0), timezoneOffset: 480 }),
+      await store.recordHistory({ trackId: first.id, playedAt: Date.UTC(2026, 0, 3, 0, 0), timezoneOffset: 480 }),
     ]
 
     const summary = await store.historySummary(480)
@@ -700,6 +700,26 @@ describe('music remediation data contracts', () => {
     expect(count('music_track')).toBe(100)
     const refreshed = await store.upsertTracks([inputs[0]!])
     expect(refreshed[0]?.id).toBe(saved[0]?.id)
+  })
+
+  it('deduplicates a play window and accumulates duration in the daily aggregate', async () => {
+    const track = await createTrack()
+    const first = await store.recordHistory({ trackId: track.id, playedAt: 1_000, durationPlayed: 10_000 })
+    const second = await store.recordHistory({ trackId: track.id, playedAt: 2_000, durationPlayed: 20_000, completed: true })
+    expect(second?.id).toBe(first?.id)
+    expect(second).toMatchObject({ durationPlayed: 20_000, completed: true })
+    expect((await store.listHistory()).total).toBe(1)
+    expect((await store.historySummary()).totalPlays).toBe(1)
+    expect(sqlite.prepare(`SELECT plays, duration_ms FROM music_play_daily`).get()).toEqual({ plays: 1, duration_ms: 20_000 })
+  })
+
+  it('reads a per-track source override with the playback context', async () => {
+    const track = await createTrack()
+    await store.saveSourceOverride({ trackKey: `netease:${track.providerId}`, source: 'custom', config: {} })
+    const playback = await store.getPlaybackTrack(track.id)
+    expect(playback?.sourceOverride).toBe('custom')
+    await store.deleteSourceOverride(`netease:${track.providerId}`)
+    expect((await store.getPlaybackTrack(track.id))?.sourceOverride).toBeNull()
   })
 
   it('searches artist names without matching JSON keys and rejects oversized patterns', async () => {

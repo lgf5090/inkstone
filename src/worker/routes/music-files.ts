@@ -63,14 +63,20 @@ musicFileRoutes.get('/stream/:trackId', async (c) => {
   const userId = c.get('userId')
   const playback = await new MusicStore(c.env.DB, userId).getPlaybackTrack(id)
   if (!playback) throw ApiError.notFound('Track not found')
-  const { track, settings, cookieCiphertext } = playback
+  const { track, settings, cookieCiphertext, sourceOverride } = playback
   if (track.provider === 'webdav') return serveWebdavTrack(c, track)
   if (track.provider === 'alist') return serveAlistTrack(c, track)
   const provider = track.r2Key ? undefined : await musicProviderFor(c.env, userId, {
     spendBudget: false,
     cookieCiphertext,
   })
-  const resolver = settings ? createMusicSourceResolver(track, settings) : undefined
+  const effectiveSettings = settings && (sourceOverride === 'official' || sourceOverride === 'custom')
+    ? {
+        ...settings,
+        sourcePriority: [sourceOverride, ...settings.sourcePriority.filter((entry) => entry !== sourceOverride)] as Array<'official' | 'custom'>,
+      }
+    : settings
+  const resolver = effectiveSettings ? createMusicSourceResolver(track, effectiveSettings) : undefined
   const cacheKey = track.r2Key ? undefined : `${userId}:${track.id}:${settings?.quality ?? ''}:${resolver?.cacheKey ?? ''}`
   return serveMusicStream(c.env, track, c.req.raw, provider, settings?.quality, resolver, cacheKey)
 })

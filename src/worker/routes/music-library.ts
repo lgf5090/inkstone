@@ -648,6 +648,7 @@ musicLibraryRoutes.post('/history', async (c) => {
     completed: body.completed === true,
     contextType: text(body.contextType, 32, 'Context type'),
     contextId: text(body.contextId, PROVIDER_ID_MAX, 'Context id'),
+    timezoneOffset: integer(body.timezoneOffset, -840, 840, 0, 'Timezone offset'),
   }
   const entry: MusicHistoryEntry | null = await store.recordHistory(input)
   if (!entry) throw ApiError.notFound('That track does not exist')

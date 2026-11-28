@@ -95,11 +95,23 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_music_favorite_pinned
     ON music_favorite(user_id, pinned_at DESC)`,
 
+  `CREATE TABLE IF NOT EXISTS music_play_daily (
+    user_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    track_id TEXT NOT NULL,
+    plays INTEGER NOT NULL DEFAULT 0,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, day, track_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_music_play_daily_day
+    ON music_play_daily(user_id, day)`,
+
   `CREATE TABLE IF NOT EXISTS music_history (
     user_id TEXT NOT NULL,
     id TEXT NOT NULL,
     track_id TEXT NOT NULL,
     played_at INTEGER NOT NULL,
+    day TEXT NOT NULL DEFAULT '',
     duration_played INTEGER NOT NULL DEFAULT 0,
     completed INTEGER NOT NULL DEFAULT 0,
     context_type TEXT NOT NULL DEFAULT '',
@@ -278,6 +290,7 @@ export const MUSIC_REQUIRED_TABLES: readonly string[] = [
   'music_playlist',
   'music_playlist_item',
   'music_favorite',
+  'music_play_daily',
   'music_history',
   'music_recent',
   'music_download',
@@ -306,6 +319,7 @@ export const MUSIC_REQUIRED_INDEXES: readonly string[] = [
   'idx_music_playlist_item_track',
   'idx_music_favorite_recent',
   'idx_music_favorite_pinned',
+  'idx_music_play_daily_day',
   'idx_music_history_recent',
   'idx_music_history_track',
   'idx_music_recent_time',
@@ -330,8 +344,9 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
   ],
   music_playlist_item: ['user_id', 'playlist_id', 'track_id', 'position', 'added_at'],
   music_favorite: ['user_id', 'track_id', 'created_at', 'pinned_at'],
+  music_play_daily: ['user_id', 'day', 'track_id', 'plays', 'duration_ms'],
   music_history: [
-    'user_id', 'id', 'track_id', 'played_at', 'duration_played', 'completed', 'context_type',
+    'user_id', 'id', 'track_id', 'played_at', 'day', 'duration_played', 'completed', 'context_type',
     'context_id',
   ],
   music_recent: [

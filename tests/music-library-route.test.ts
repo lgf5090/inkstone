@@ -137,14 +137,16 @@ describe('music routes', () => {
     expect(await json<{ removed: number }>(cleared)).toEqual({ ok: true, removed: 1 })
   })
 
-  it('removes every play of one track by its library id', async () => {
+  it('deduplicates repeated plays and removes every play of one track by its library id', async () => {
     const first = await send('POST', '/library/history', { track })
-    const { entry } = await json<{ entry: { trackId: string } }>(first)
-    await send('POST', '/library/history', { track })
+    const { entry } = await json<{ entry: { trackId: string; id: string } }>(first)
+    const second = await send('POST', '/library/history', { track, durationPlayed: 500 })
+    const repeated = await json<{ entry: { id: string } }>(second)
+    expect(repeated.entry.id).toBe(entry.id)
 
     const removed = await send('DELETE', `/library/history/track/${entry.trackId}`)
     expect(removed.status).toBe(200)
-    expect(await json<{ removed: number }>(removed)).toEqual({ ok: true, removed: 2 })
+    expect(await json<{ removed: number }>(removed)).toEqual({ ok: true, removed: 1 })
     expect((await json<{ totalPlays: number }>(await send('GET', '/library/history/summary'))).totalPlays).toBe(0)
   })
 

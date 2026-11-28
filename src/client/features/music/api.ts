@@ -52,6 +52,7 @@ import type {
   MusicPlaylist,
   MusicSearchType,
   MusicSettings,
+  MusicSourceOverride,
   MusicSubscription,
   MusicTrack,
   MusicUpload,
@@ -390,6 +391,15 @@ export const musicApi = {
   settings: () => request<{ settings: MusicSettings }>('/api/music/settings'),
   saveSettings: (settings: MusicSettings) =>
     request<{ settings: MusicSettings }>('/api/music/settings', { method: 'PUT', body: { settings } }),
+  sourceOverride: (trackKey: string) =>
+    request<{ override: MusicSourceOverride | null }>(`/api/music/settings/source-overrides/${encodeURIComponent(trackKey)}`),
+  saveSourceOverride: (trackKey: string, source: 'official' | 'custom') =>
+    request<{ override: MusicSourceOverride }>(`/api/music/settings/source-overrides/${encodeURIComponent(trackKey)}`, {
+      method: 'PUT',
+      body: { source },
+    }),
+  deleteSourceOverride: (trackKey: string) =>
+    request<{ removed: boolean }>(`/api/music/settings/source-overrides/${encodeURIComponent(trackKey)}`, { method: 'DELETE' }),
 
   subscriptions: () => request<{ items: MusicSubscription[] }>('/api/music/library/subscriptions'),
   streamUrl: (trackId: string) => `/api/music/media/stream/${encodeURIComponent(trackId)}`,

@@ -117,6 +117,7 @@ async function musicRequest<T>(path: string, init?: MusicRequestInit): Promise<T
   if (rest.body !== undefined && rest.body !== null) headers['Content-Type'] = 'application/json'
   const response = await fetch(path, {
     credentials: 'same-origin',
+    keepalive: true,
     ...rest,
     ...(formData ? { body: formData } : {}),
     headers: { ...headers, ...(rest.headers as Record<string, string> | undefined) },
@@ -466,6 +467,7 @@ export const useMusicLibrary = create<MusicLibraryState>((set, get) => ({
         completed: input.completed ?? false,
         contextType: input.contextType ?? '',
         contextId: input.contextId ?? '',
+        timezoneOffset: -new Date().getTimezoneOffset(),
       }))
       const entry: MusicHistoryItem = { ...answer.entry, track: input.track }
       set({ history: [entry, ...get().history].slice(0, MUSIC_LIMITS.historyEntries) })

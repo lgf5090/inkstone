@@ -359,6 +359,7 @@ export const ZH_CN_MUSIC = {
   'music.settings.download.title': '下载',
   'music.settings.download_quality.title': '下载音质',
   'music.settings.download_format.title': '下载格式',
+  'music.settings.download_format.description': '保留音源原始格式；仅当音源未报告格式时使用此选项作为兜底，不进行转码。',
   'music.settings.download_concurrency.title': '批量下载并发数',
   'music.settings.download_concurrency.description': '同时提交到队列的任务数；服务端仍逐个下载。',
   'music.settings.download_name.title': '导出文件名',
@@ -417,8 +418,7 @@ export const ZH_CN_MUSIC = {
   'music.settings.storage_quota.description': '音频保存在部署的 R2 桶中，配额由服务端执行。',
   'music.settings.storage_search.title': '本机搜索历史',
   'music.settings.storage_clear': '清除',
-  'music.settings.empty': '还没有音乐设置',
-  'music.settings.empty_hint': '播放一首歌后会创建账号设置行。',
+
 
   'music.quality.standard': '标准',
   'music.quality.higher': '较高',
@@ -828,7 +828,7 @@ export const ZH_CN_MUSIC = {
   'music.source.title': '音源',
   'music.source.track_override': '单曲音源',
   'music.source.track_override_hint': '为当前歌曲单独选择音源。',
-  'music.source.track_override_unavailable': '单曲音源暂不可用。',
+  'music.source.track_override_unavailable': '请先选择一首歌曲再设置单曲音源。',
 
   'music.panel.eq': '均衡器',
   'music.panel.sleep': '定时关闭',

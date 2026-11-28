@@ -359,6 +359,7 @@ export const EN_US_MUSIC = {
   'music.settings.download.title': 'Downloads',
   'music.settings.download_quality.title': 'Download quality',
   'music.settings.download_format.title': 'Download format',
+  'music.settings.download_format.description': "The provider's original format is kept. This choice is only a fallback when the source does not report one; no transcoding is performed.",
   'music.settings.download_concurrency.title': 'Bulk download requests',
   'music.settings.download_concurrency.description': 'How many tasks are submitted at once; the queue still downloads them one by one.',
   'music.settings.download_name.title': 'Export filename',
@@ -417,8 +418,7 @@ export const EN_US_MUSIC = {
   'music.settings.storage_quota.description': 'Audio kept in the deployment R2 bucket. The quota is enforced by the server.',
   'music.settings.storage_search.title': 'Search history on this device',
   'music.settings.storage_clear': 'Clear',
-  'music.settings.empty': 'No music settings yet',
-  'music.settings.empty_hint': 'Play a track once to create the account row.',
+
 
   'music.quality.standard': 'Standard',
   'music.quality.higher': 'Higher',
@@ -828,7 +828,7 @@ export const EN_US_MUSIC = {
   'music.source.title': 'Audio source',
   'music.source.track_override': 'Per-track source',
   'music.source.track_override_hint': 'Choose a source for this track only.',
-  'music.source.track_override_unavailable': 'Per-track overrides are not available yet.',
+  'music.source.track_override_unavailable': 'Choose a track to set its source.',
 
   'music.panel.eq': 'Equalizer',
   'music.panel.sleep': 'Sleep timer',

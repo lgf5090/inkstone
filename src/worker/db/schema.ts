@@ -5287,6 +5287,30 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
         ON music_history(user_id, track_id)`,
     ],
   },
+  {
+    version: 481,
+    skipIfColumnExists: { table: 'music_history', column: 'day' },
+    statements: [
+      `CREATE TABLE IF NOT EXISTS music_play_daily (
+        user_id TEXT NOT NULL,
+        day TEXT NOT NULL,
+        track_id TEXT NOT NULL,
+        plays INTEGER NOT NULL DEFAULT 0,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (user_id, day, track_id)
+      )`,
+      `ALTER TABLE music_history ADD COLUMN day TEXT NOT NULL DEFAULT ''`,
+      `UPDATE music_history SET day = substr(datetime(played_at / 1000, 'unixepoch'), 1, 10)
+        WHERE day = ''`,
+      `INSERT INTO music_play_daily (user_id, day, track_id, plays, duration_ms)
+       SELECT user_id, day, track_id, COUNT(*), SUM(duration_played)
+         FROM music_history GROUP BY user_id, day, track_id
+       ON CONFLICT(user_id, day, track_id) DO UPDATE SET
+         plays = excluded.plays, duration_ms = excluded.duration_ms`,
+      `CREATE INDEX IF NOT EXISTS idx_music_play_daily_day
+        ON music_play_daily(user_id, day)`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

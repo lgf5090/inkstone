@@ -14,6 +14,7 @@ import { Hono } from 'hono'
 import { MUSIC_LIMITS } from '@shared/music/constants'
 import type { MusicSettings } from '@shared/music/model'
 import type { AppBindings } from '../env'
+import { ApiError } from '../lib/errors'
 import { readJson } from '../lib/request'
 import { requireOwner } from '../middleware/auth'
 import { MusicStore } from '../music/store'
@@ -106,4 +107,36 @@ musicSettingsRoutes.put('/sources', requireOwner, async (c) => {
   const current = await loadSettings(store)
   const settings = mergeSources(current, body.sources ?? body)
   return c.json({ sources: sourcesOf(await store.saveSettings(settings)) })
+})
+
+function sourceOverrideKey(value: string | undefined): string {
+  const key = (value ?? '').trim()
+  if (!key || key.length > 256) throw ApiError.badRequest('A valid track key is required')
+  return key
+}
+
+musicSettingsRoutes.get('/source-overrides/:trackKey', async (c) => {
+  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const override = await store.getSourceOverride(sourceOverrideKey(c.req.param('trackKey')))
+  return c.json({ override })
+})
+
+musicSettingsRoutes.put('/source-overrides/:trackKey', async (c) => {
+  const body = await readJson<Record<string, unknown>>(c, 8 * 1024)
+  if (body.source !== 'official' && body.source !== 'custom') {
+    throw ApiError.badRequest('The source must be official or custom')
+  }
+  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const override = await store.saveSourceOverride({
+    trackKey: sourceOverrideKey(c.req.param('trackKey')),
+    source: body.source,
+    config: {},
+  })
+  return c.json({ override })
+})
+
+musicSettingsRoutes.delete('/source-overrides/:trackKey', async (c) => {
+  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const removed = await store.deleteSourceOverride(sourceOverrideKey(c.req.param('trackKey')))
+  return c.json({ removed })
 })

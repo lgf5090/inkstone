@@ -147,6 +147,7 @@ export interface MusicHistoryInput {
   completed?: boolean
   contextType?: string
   contextId?: string
+  timezoneOffset?: number
 }
 
 export interface MusicRecentInput {
@@ -725,18 +726,20 @@ export class MusicStore {
     })
   }
 
-  async getPlaybackTrack(id: string): Promise<{ track: MusicTrack; cookieCiphertext: string | null; settings: MusicSettings | null } | null> {
+  async getPlaybackTrack(id: string): Promise<{ track: MusicTrack; cookieCiphertext: string | null; settings: MusicSettings | null; sourceOverride: string | null } | null> {
     const row = await this.db.prepare(
       `SELECT ${TRACK_COLUMNS_T},
               (SELECT cookie_ciphertext FROM music_account
                 WHERE user_id = t.user_id AND provider = 'netease') AS account_cookie,
-              (SELECT settings FROM music_setting WHERE user_id = t.user_id) AS settings_json
+              (SELECT settings FROM music_setting WHERE user_id = t.user_id) AS settings_json,
+              (SELECT source FROM music_source_override
+                WHERE user_id = t.user_id AND track_key = t.provider || ':' || t.provider_id) AS override_source
          FROM music_track t
         WHERE t.user_id = ?1
           AND (t.id = ?2 OR (t.provider = 'netease' AND t.provider_id = ?2))
         ORDER BY CASE WHEN t.id = ?2 THEN 0 ELSE 1 END
         LIMIT 1`,
-    ).bind(this.userId, id).first<TrackRow & { account_cookie: string | null; settings_json: string | null }>()
+    ).bind(this.userId, id).first<TrackRow & { account_cookie: string | null; settings_json: string | null; override_source: string | null }>()
     if (!row) return null
     let settings: MusicSettings | null = null
     if (row.settings_json) {
@@ -746,7 +749,7 @@ export class MusicStore {
         console.warn('[inkstone] Music settings could not be read; using defaults:', error)
       }
     }
-    return { track: toTrack(row), cookieCiphertext: row.account_cookie, settings }
+    return { track: toTrack(row), cookieCiphertext: row.account_cookie, settings, sourceOverride: row.override_source }
   }
 
   async findTrack(provider: MusicProviderId, providerId: string): Promise<MusicTrack | null> {
@@ -1035,6 +1038,8 @@ export class MusicStore {
         .bind(this.userId, id),
       this.db.prepare(`DELETE FROM music_history WHERE user_id = ?1 AND track_id = ?2`)
         .bind(this.userId, id),
+      this.db.prepare(`DELETE FROM music_play_daily WHERE user_id = ?1 AND track_id = ?2`)
+        .bind(this.userId, id),
       this.db.prepare(`DELETE FROM music_download
         WHERE user_id = ?1 AND track_id = ?2 AND status IN ('queued', 'running', 'paused')`)
         .bind(this.userId, id),
@@ -1143,6 +1148,8 @@ export class MusicStore {
       this.db.prepare(`DELETE FROM music_favorite
         WHERE user_id = ?1 AND track_id IN (SELECT value FROM json_each(?2))`).bind(this.userId, idsJson),
       this.db.prepare(`DELETE FROM music_history
+        WHERE user_id = ?1 AND track_id IN (SELECT value FROM json_each(?2))`).bind(this.userId, idsJson),
+      this.db.prepare(`DELETE FROM music_play_daily
         WHERE user_id = ?1 AND track_id IN (SELECT value FROM json_each(?2))`).bind(this.userId, idsJson),
       this.db.prepare(`DELETE FROM music_download
         WHERE user_id = ?1 AND track_id IN (SELECT value FROM json_each(?2))
@@ -1538,32 +1545,82 @@ export class MusicStore {
   async recordHistory(input: MusicHistoryInput): Promise<MusicHistoryEntry | null> {
     if (!(await this.getTrack(input.trackId))) return null
     const playedAt = input.playedAt ?? Date.now()
-    const entry: MusicHistoryEntry = {
-      id: newId(),
-      trackId: input.trackId,
-      playedAt,
-      durationPlayed: input.durationPlayed ?? 0,
-      completed: input.completed ?? false,
-      contextType: input.contextType ?? '',
-      contextId: input.contextId ?? '',
-    }
-    await this.db.batch([
-      this.db.prepare(
+    const durationPlayed = Math.max(0, Math.trunc(input.durationPlayed ?? 0))
+    const completed = input.completed === true
+    const recent = await this.db.prepare(
+      `SELECT id, track_id, played_at, day, duration_played, completed, context_type, context_id
+         FROM music_history
+        WHERE user_id = ?1 AND track_id = ?2 AND played_at BETWEEN ?3 AND ?4
+        ORDER BY played_at DESC, id DESC LIMIT 1`,
+    ).bind(this.userId, input.trackId, playedAt - 30_000, playedAt).first<{
+      id: string; track_id: string; played_at: number; day: string; duration_played: number; completed: number; context_type: string; context_id: string
+    }>()
+    const offset = Math.max(-840, Math.min(840, Math.trunc(input.timezoneOffset ?? 0)))
+    const aggregateAt = recent?.played_at ?? playedAt
+    const day = recent?.day || new Date(aggregateAt + offset * 60_000).toISOString().slice(0, 10)
+    let entry: MusicHistoryEntry
+    let deltaPlays = 0
+    let deltaDuration = durationPlayed
+    const statements: D1PreparedStatement[] = []
+    if (recent) {
+      deltaPlays = 0
+      deltaDuration = Math.max(0, durationPlayed - recent.duration_played)
+      entry = {
+        id: recent.id,
+        trackId: recent.track_id,
+        playedAt: recent.played_at,
+        durationPlayed: Math.max(recent.duration_played, durationPlayed),
+        completed: recent.completed === 1 || completed,
+        contextType: recent.context_type || input.contextType || '',
+        contextId: recent.context_id || input.contextId || '',
+      }
+      statements.push(this.db.prepare(
+        `UPDATE music_history SET duration_played = ?3, completed = ?4, context_type = ?5, context_id = ?6
+          WHERE user_id = ?1 AND id = ?2`,
+      ).bind(
+        this.userId,
+        entry.id,
+        entry.durationPlayed,
+        entry.completed ? 1 : 0,
+        entry.contextType,
+        entry.contextId,
+      ))
+    } else {
+      deltaPlays = 1
+      entry = {
+        id: newId(),
+        trackId: input.trackId,
+        playedAt,
+        durationPlayed,
+        completed,
+        contextType: input.contextType ?? '',
+        contextId: input.contextId ?? '',
+      }
+      statements.push(this.db.prepare(
         `INSERT INTO music_history
-           (user_id, id, track_id, played_at, duration_played, completed, context_type, context_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+           (user_id, id, track_id, played_at, day, duration_played, completed, context_type, context_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
       ).bind(
         this.userId,
         entry.id,
         entry.trackId,
         entry.playedAt,
+        day,
         entry.durationPlayed,
         entry.completed ? 1 : 0,
         entry.contextType,
         entry.contextId,
-      ),
-      this.trimHistoryStatement(),
-    ])
+      ))
+      statements.push(this.trimHistoryStatement())
+    }
+    statements.push(this.db.prepare(
+      `INSERT INTO music_play_daily (user_id, day, track_id, plays, duration_ms)
+       VALUES (?1, ?2, ?3, ?4, ?5)
+       ON CONFLICT(user_id, day, track_id) DO UPDATE SET
+         plays = music_play_daily.plays + excluded.plays,
+         duration_ms = music_play_daily.duration_ms + excluded.duration_ms`,
+    ).bind(this.userId, day, input.trackId, deltaPlays, deltaDuration))
+    await this.db.batch(statements)
     return entry
   }
 
@@ -1619,21 +1676,18 @@ export class MusicStore {
    * that local day, not to the UTC one.
    */
   async historySummary(timezoneOffsetMinutes = 0): Promise<MusicHistorySummary> {
-    const offsetMinutes = Math.max(-840, Math.min(840, Math.trunc(timezoneOffsetMinutes)))
-    const offsetMs = offsetMinutes * 60_000
+    void timezoneOffsetMinutes
     const { results } = await this.db.prepare(
-      `SELECT track_id, played_at FROM music_history
+      `SELECT day, track_id, plays, duration_ms
+         FROM music_play_daily
         WHERE user_id = ?1
-        ORDER BY played_at DESC, id DESC`,
-    ).bind(this.userId).all<{ track_id: string; played_at: number }>()
-
+        ORDER BY day DESC, plays DESC, track_id`,
+    ).bind(this.userId).all<{ day: string; track_id: string; plays: number; duration_ms: number }>()
     const perDay = new Map<string, number>()
+    const perTrack = new Map<string, number>()
     for (const row of results) {
-      if (!Number.isFinite(row.played_at) || row.played_at <= 0) continue
-      const local = new Date(row.played_at + offsetMs)
-      if (!Number.isFinite(local.getTime())) continue
-      const date = local.toISOString().slice(0, 10)
-      perDay.set(date, (perDay.get(date) ?? 0) + 1)
+      perDay.set(row.day, (perDay.get(row.day) ?? 0) + row.plays)
+      perTrack.set(row.track_id, (perTrack.get(row.track_id) ?? 0) + row.plays)
     }
     const days = [...perDay.entries()]
       .map(([date, count]) => ({ date, count }))
@@ -1648,29 +1702,25 @@ export class MusicStore {
         mostActiveDay = day
       }
     }
-
-    const { results: topRows } = await this.db.prepare(
-      `SELECT track_id, COUNT(*) AS count, MAX(played_at) AS latest
-         FROM music_history
-        WHERE user_id = ?1
-        GROUP BY track_id
-        ORDER BY count DESC, latest DESC
-        LIMIT 5`,
-    ).bind(this.userId).all<{ track_id: string; count: number; latest: number }>()
+    const topRows = [...perTrack.entries()]
+      .map(([trackId, count]) => ({ trackId, count }))
+      .sort((left, right) => right.count - left.count || left.trackId.localeCompare(right.trackId))
+      .slice(0, 5)
     const topTracksById = new Map(
-      (await this.getTracks(topRows.map((row) => row.track_id))).map((track) => [track.id, track]),
+      (await this.getTracks(topRows.map((row) => row.trackId))).map((track) => [track.id, track]),
     )
     const topTracks = topRows.flatMap((row) => {
-      const track = topTracksById.get(row.track_id)
+      const track = topTracksById.get(row.trackId)
       return track ? [{ track, count: row.count }] : []
     })
-
-    const latestRow = results[0]
+    const latestRow = await this.db.prepare(
+      `SELECT track_id, played_at FROM music_history
+        WHERE user_id = ?1 ORDER BY played_at DESC, id DESC LIMIT 1`,
+    ).bind(this.userId).first<{ track_id: string; played_at: number }>()
     const latestTrack = latestRow ? await this.getTrack(latestRow.track_id) : null
-
     return {
       days,
-      totalPlays: results.length,
+      totalPlays: [...perTrack.values()].reduce((sum, count) => sum + count, 0),
       activeDays: perDay.size,
       topTracks,
       mostActiveDay,
@@ -1679,24 +1729,37 @@ export class MusicStore {
   }
 
   async deleteHistoryForTrack(trackId: string): Promise<number> {
-    const result = await this.db.prepare(
-      `DELETE FROM music_history WHERE user_id = ?1 AND track_id = ?2`,
-    ).bind(this.userId, trackId).run()
-    return result.meta.changes ?? 0
+    const results = await this.db.batch([
+      this.db.prepare(`DELETE FROM music_history WHERE user_id = ?1 AND track_id = ?2`).bind(this.userId, trackId),
+      this.db.prepare(`DELETE FROM music_play_daily WHERE user_id = ?1 AND track_id = ?2`).bind(this.userId, trackId),
+    ])
+    return results[0]?.meta.changes ?? 0
   }
 
   async deleteHistory(id: string): Promise<boolean> {
-    const result = await this.db.prepare(
-      `DELETE FROM music_history WHERE user_id = ?1 AND id = ?2`,
-    ).bind(this.userId, id).run()
-    return (result.meta.changes ?? 0) > 0
+    const row = await this.db.prepare(
+      `SELECT track_id, day, duration_played FROM music_history WHERE user_id = ?1 AND id = ?2`,
+    ).bind(this.userId, id).first<{ track_id: string; day: string; duration_played: number }>()
+    if (!row) return false
+    const results = await this.db.batch([
+      this.db.prepare(`DELETE FROM music_history WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id),
+      this.db.prepare(
+        `UPDATE music_play_daily SET plays = MAX(0, plays - 1), duration_ms = MAX(0, duration_ms - ?3)
+          WHERE user_id = ?1 AND day = ?2 AND track_id = ?4`,
+      ).bind(this.userId, row.day, row.duration_played, row.track_id),
+      this.db.prepare(
+        `DELETE FROM music_play_daily WHERE user_id = ?1 AND day = ?2 AND track_id = ?3 AND plays <= 0`,
+      ).bind(this.userId, row.day, row.track_id),
+    ])
+    return (results[0]?.meta.changes ?? 0) > 0
   }
 
   async clearHistory(): Promise<number> {
-    const result = await this.db.prepare(
-      `DELETE FROM music_history WHERE user_id = ?1`,
-    ).bind(this.userId).run()
-    return result.meta.changes ?? 0
+    const results = await this.db.batch([
+      this.db.prepare(`DELETE FROM music_history WHERE user_id = ?1`).bind(this.userId),
+      this.db.prepare(`DELETE FROM music_play_daily WHERE user_id = ?1`).bind(this.userId),
+    ])
+    return results[0]?.meta.changes ?? 0
   }
 
   // Recent containers --------------------------------------------------------------------------
@@ -2339,10 +2402,12 @@ export class MusicStore {
 
   private trimHistoryStatement(): D1PreparedStatement {
     return this.db.prepare(
-      `DELETE FROM music_history WHERE user_id = ?1 AND id NOT IN (
-         SELECT id FROM music_history WHERE user_id = ?1
-          ORDER BY played_at DESC, id DESC LIMIT ?2
-       )`,
+      `DELETE FROM music_history WHERE user_id = ?1
+        AND (SELECT COUNT(*) FROM music_history WHERE user_id = ?1) > ?2
+        AND id NOT IN (
+          SELECT id FROM music_history WHERE user_id = ?1
+           ORDER BY played_at DESC, id DESC LIMIT ?2
+        )`,
     ).bind(this.userId, MUSIC_HISTORY_LIMIT)
   }
 
