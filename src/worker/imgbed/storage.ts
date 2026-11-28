@@ -459,7 +459,7 @@ export async function deleteWholeFile(env: Env, channel: ResolvedChannel, file: 
       const response = await fetch(`https://huggingface.co/api/datasets/${repo}/commit/main`, {
         method: 'POST',
         headers: { ...huggingFaceHeaders(channel), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ summary: `delete ${file.id}`, files: [{ path: key, deleted: true }] }),
+        body: JSON.stringify({ summary: `delete ${file.id}`, deletedEntries: [{ path: key }] }),
       })
       await response.body?.cancel().catch(() => {})
       if (!response.ok) throw new StorageError(`HuggingFace delete failed (${response.status})`, 502)
