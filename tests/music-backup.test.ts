@@ -16,6 +16,14 @@ import {
   type MusicBackupDocument,
   type MusicBackupObject,
 } from '../src/worker/music/backup'
+import {
+  musicBackupHistoryJson,
+  musicBackupOverrideJson,
+  musicBackupTrackJson,
+  parseMusicBackup,
+  planMusicBackupTracks,
+  resolveMusicBackupTrackReferences,
+} from '../src/worker/music/backup-codec'
 import { MusicStore } from '../src/worker/music/store'
 import { makeD1 } from './doubles/d1-sqlite'
 
@@ -212,6 +220,107 @@ async function plantExcludedData(): Promise<void> {
      VALUES ('music/mp3/u1/SECRET-CLEANUP.mp3', ?, 1)`,
   ).run(USER)
 }
+
+describe('backup codec', () => {
+  it('normalizes legacy defaults without inventing version 3 fields', () => {
+    const parsed = parseMusicBackup(JSON.stringify({
+      version: 1,
+      tracks: [{
+        id: 'track-1',
+        provider: 'netease',
+        providerId: '42',
+        title: 'Legacy song',
+        artists: [{ name: 'Artist' }],
+      }],
+      playlists: [{ id: 'playlist-1', name: 'Legacy list' }],
+      favorites: [{ trackId: 'track-1' }],
+    }), USER)
+
+    expect(parsed.version).toBe(MUSIC_BACKUP_VERSION)
+    expect(parsed.tracks[0]).toMatchObject({
+      kind: 'song',
+      coverKey: '',
+      durationMs: 0,
+      r2Key: null,
+      artists: [{ id: '', name: 'Artist' }],
+    })
+    expect(parsed.playlists[0]).toMatchObject({ coverKey: '', provider: 'local', kind: 'manual', sortOrder: 0 })
+    expect(parsed.favorites[0]?.pinnedAt).toBeNull()
+    expect(parsed.mounts).toEqual([])
+  })
+
+  it('keeps SQL row fields and encodes nested or boolean values', () => {
+    const trackRow = musicBackupTrackJson(track('track-1'))
+    expect(Object.keys(trackRow).sort()).toEqual([
+      'id', 'provider', 'providerId', 'kind', 'title', 'artists', 'album', 'albumId', 'coverUrl',
+      'coverKey', 'durationMs', 'format', 'bitrate', 'size', 'sha256', 'r2Key', 'source',
+      'sourceQuality', 'programId', 'description', 'createdAt', 'updatedAt',
+    ].sort())
+    expect(trackRow.artists).toBe(JSON.stringify(artists()))
+    expect(trackRow.programId).toBe('')
+    expect(trackRow.description).toBe('')
+
+    const historyRow = musicBackupHistoryJson({
+      id: 'history-1',
+      trackId: 'track-1',
+      playedAt: 1,
+      durationPlayed: 1,
+      completed: true,
+      contextType: '',
+      contextId: '',
+    })
+    expect(Object.keys(historyRow)).toEqual([
+      'id', 'trackId', 'playedAt', 'durationPlayed', 'completed', 'contextType', 'contextId',
+    ])
+    expect(historyRow.completed).toBe(1)
+
+    const overrideRow = musicBackupOverrideJson({
+      trackKey: 'netease:42',
+      source: 'custom',
+      config: { url: 'https://example.test/resolve' },
+      updatedAt: 1,
+    })
+    expect(Object.keys(overrideRow)).toEqual(['trackKey', 'source', 'config', 'updatedAt'])
+    expect(overrideRow.config).toBe(JSON.stringify({ url: 'https://example.test/resolve' }))
+  })
+
+  it('plans provider remaps and keeps the first row when references collapse onto one track', () => {
+    const backupTrack = track('backup-id', { providerId: '42' })
+    const { trackInserts, trackIdMap } = planMusicBackupTracks([backupTrack], [
+      { id: 'existing-id', provider: 'netease', provider_id: '42' },
+    ])
+    expect(trackInserts).toEqual([])
+    expect(trackIdMap.get('backup-id')).toBe('existing-id')
+
+    const doc = document({
+      tracks: [backupTrack, track('existing-id', { providerId: '42' })],
+      playlistItems: [
+        { playlistId: 'playlist-1', trackId: 'backup-id', position: 1, addedAt: 1 },
+        { playlistId: 'playlist-1', trackId: 'existing-id', position: 2, addedAt: 2 },
+      ],
+      favorites: [
+        { trackId: 'backup-id', createdAt: 1, pinnedAt: null },
+        { trackId: 'existing-id', createdAt: 2, pinnedAt: null },
+      ],
+      history: [{
+        id: 'history-1', trackId: 'backup-id', playedAt: 1, durationPlayed: 1,
+        completed: false, contextType: '', contextId: '',
+      }],
+      objects: [object('music/mp3/u1/backup.mp3', 'backup-id')],
+    })
+    const planned = planMusicBackupTracks(doc.tracks, [
+      { id: 'existing-id', provider: 'netease', provider_id: '42' },
+    ])
+    expect(planned.trackIdMap.get('existing-id')).toBe('existing-id')
+    const resolved = resolveMusicBackupTrackReferences(doc, planned.trackIdMap)
+    expect(resolved.playlistItems).toEqual([
+      { playlistId: 'playlist-1', trackId: 'existing-id', position: 1, addedAt: 1 },
+    ])
+    expect(resolved.favorites).toEqual([{ trackId: 'existing-id', createdAt: 1, pinnedAt: null }])
+    expect(resolved.history[0]?.trackId).toBe('existing-id')
+    expect(resolved.objects[0]?.trackId).toBe('existing-id')
+  })
+})
 
 describe('export', () => {
   it('answers null when the account has nothing the backup carries', async () => {
@@ -429,6 +538,33 @@ describe('restore', () => {
       hasSecret: false,
     })
     expect(sqlite.prepare('SELECT secret FROM music_mount WHERE user_id = ?').get(USER)).toEqual({ secret: '' })
+  })
+
+  it('keeps an existing mount credential when the backup restores the same mount', async () => {
+    const existing = await store.createMount({
+      kind: 'alist',
+      name: 'Office drive',
+      baseUrl: 'https://alist.example.test',
+      rootPath: '/music',
+      secret: 'EXISTING-MOUNT-SECRET',
+    })
+
+    await applyBackupMusic(db, USER, serialized({
+      mounts: [{
+        id: existing.id,
+        kind: 'alist',
+        name: 'Office drive',
+        baseUrl: 'https://alist.example.test',
+        rootPath: '/music',
+        status: 'active',
+        createdAt: 1_000,
+        updatedAt: 1_000,
+      }],
+    }))
+
+    expect(sqlite.prepare('SELECT secret FROM music_mount WHERE user_id = ?').get(USER))
+      .toEqual({ secret: 'EXISTING-MOUNT-SECRET' })
+    expect(count('music_mount')).toBe(1)
   })
 
   it('refuses a mount address that would send a token in the clear', async () => {
