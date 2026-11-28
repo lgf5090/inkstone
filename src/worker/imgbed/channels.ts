@@ -1,4 +1,4 @@
-import { IMGBED_CHANNEL_TYPES, type ImgbedChannel, type ImgbedChannelType } from '@shared/imgbed/model'
+import { IMGBED_CHANNEL_TYPES, type ImgbedChannel, type ImgbedChannelType, type ImgbedFile } from '@shared/imgbed/model'
 import { decryptImgbedSecret, encryptImgbedSecret, type ImgbedSecretRecord } from '../lib/crypto'
 import type { Env } from '../env'
 import { newId } from '../lib/id'
@@ -211,6 +211,43 @@ export async function getResolvedChannel(
   const channel = toChannel(row)
   const credentials = await resolveChannelCredentials(env, channel, row.credentials_ciphertext) ?? {}
   return { ...channel, credentials }
+}
+
+export async function getResolvedChannelById(env: Env, db: D1Database, id: string): Promise<ResolvedChannel | null> {
+  if (!id) return null
+  for (const type of IMGBED_CHANNEL_TYPES) {
+    const virtual = envChannel(env, type)
+    if (virtual?.id === id) return virtual
+  }
+  const row = await db.prepare('SELECT * FROM imgbed_channels WHERE id = ?1 LIMIT 1').bind(id).first<ChannelRow>()
+  if (!row) return null
+  const channel = toChannel(row)
+  const credentials = await resolveChannelCredentials(env, channel, row.credentials_ciphertext) ?? {}
+  return { ...channel, credentials }
+}
+
+export async function resolveFileChannel(env: Env, db: D1Database, file: ImgbedFile): Promise<ResolvedChannel | null> {
+  if (file.channelId) return getResolvedChannelById(env, db, file.channelId)
+  return getResolvedChannel(env, db, file.source as ImgbedChannelType, file.channelName)
+}
+
+export async function resolveSessionChannel(
+  env: Env,
+  db: D1Database,
+  session: { channel: string; channelName: string; channelId: string },
+): Promise<ResolvedChannel | null> {
+  if (session.channelId) return getResolvedChannelById(env, db, session.channelId)
+  return getResolvedChannel(env, db, session.channel as ImgbedChannelType, session.channelName)
+}
+
+export async function channelInUse(db: D1Database, id: string): Promise<boolean> {
+  const row = await db.prepare(
+    `SELECT 1 AS found FROM imgbed_files WHERE channel_id = ?1
+     UNION ALL
+     SELECT 1 AS found FROM imgbed_upload_sessions WHERE channel_id = ?2 AND status <> 'completed'
+     LIMIT 1`,
+  ).bind(id, id).first<{ found: number }>()
+  return Boolean(row?.found)
 }
 
 export async function getChannelRow(db: D1Database, id: string): Promise<ChannelRow | null> {

@@ -166,7 +166,7 @@ describe('imgbed random selection', () => {
     const { db } = database()
     const base = {
       fileType: 'image/png', uploadIp: null, uploadAddress: null, source: 'cfr2',
-      channel: 'CloudflareR2', channelName: 'R2', uploaderId: null, createdAt: 1,
+      channel: 'CloudflareR2', channelName: 'R2', channelId: 'env_cfr2_00000000000000000000', uploaderId: null, createdAt: 1,
     }
     await insertFile(db, { ...base, id: 'landscape.png', objectKey: 'k1', fileName: 'landscape.png', sizeBytes: 1, width: 200, height: 100 })
     await insertFile(db, { ...base, id: 'portrait.png', objectKey: 'k2', fileName: 'portrait.png', sizeBytes: 1, width: 100, height: 200 })
@@ -230,7 +230,7 @@ describe('imgbed flags, tag scope and sidebar', () => {
     const { db } = database()
     const base = {
       fileType: 'image/png', width: null, height: null, uploadIp: null, uploadAddress: null,
-      source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2', uploaderId: null, createdAt: 1,
+      source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2', channelId: 'env_cfr2_00000000000000000000', uploaderId: null, createdAt: 1,
     }
     await insertFile(db, { ...base, id: 'root.png', objectKey: 'k1', fileName: 'root.png', sizeBytes: 1 })
     await insertFile(db, { ...base, id: 'a/one.png', objectKey: 'k2', fileName: 'one.png', sizeBytes: 1 })
@@ -256,7 +256,7 @@ describe('imgbed list', () => {
     const { db } = database()
     const base = {
       fileType: 'image/png', width: null, height: null, uploadIp: null, uploadAddress: null,
-      source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2', uploaderId: null, createdAt: 1,
+      source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2', channelId: 'env_cfr2_00000000000000000000', uploaderId: null, createdAt: 1,
     }
     await insertFile(db, { ...base, id: 'root.png', objectKey: 'k1', fileName: 'root.png', sizeBytes: 1 })
     await insertFile(db, { ...base, id: 'a/one.png', objectKey: 'k2', fileName: 'one.png', sizeBytes: 1 })
@@ -276,7 +276,7 @@ describe('imgbed list', () => {
 describe('imgbed search index', () => {
   const base = {
     fileType: 'image/png', width: null, height: null, uploadIp: null, uploadAddress: null,
-    source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2', uploaderId: null, createdAt: 1,
+    source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2', channelId: 'env_cfr2_00000000000000000000', uploaderId: null, createdAt: 1,
   }
   async function seeded() {
     const { db } = database()

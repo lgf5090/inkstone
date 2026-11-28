@@ -17,13 +17,12 @@ import { dayBounds, localDate } from '@shared/assistant-time'
 import { formatBytes } from '@shared/byte-format'
 import {
   normalizeTag,
-  type ImgbedChannelType,
   type ImgbedFile,
   type ImgbedListQuery,
 } from '@shared/imgbed/model'
 import { parseAiSettings } from '@shared/imgbed/settings'
 import { callModel, parseTags, promptFor } from '../imgbed/ai'
-import { getResolvedChannel } from '../imgbed/channels'
+import { resolveFileChannel } from '../imgbed/channels'
 import {
   addFileTags,
   deleteFileRow,
@@ -218,7 +217,7 @@ async function visionTags(ctx: ToolContext, file: ImgbedFile, signal: AbortSigna
   const settings = parseAiSettings(await getSettingsGroup(ctx.env.DB, 'ai'))
   if (!settings.enabled || !settings.modelId) throw new Error('AI tagging is disabled in the image bed settings')
   if (file.source === 'external') throw new Error('an external link has no stored bytes to look at')
-  const channel = await getResolvedChannel(ctx.env, ctx.env.DB, file.source as ImgbedChannelType, file.channelName)
+  const channel = await resolveFileChannel(ctx.env, ctx.env.DB, file)
   if (!channel) throw new Error('the file\'s storage channel is not configured')
   const response = await getWholeFile(ctx.env, channel, file)
   if (!response) throw new Error('the file could not be read from its storage channel')
@@ -461,7 +460,7 @@ export const IMGBED_TOOLS: ToolDefinition[] = [
         const file = await getFile(ctx.env.DB, id)
         if (!file) { failed.push({ id, error: 'not_found' }); continue }
         try {
-          const channel = await getResolvedChannel(ctx.env, ctx.env.DB, file.source as ImgbedChannelType, file.channelName)
+          const channel = await resolveFileChannel(ctx.env, ctx.env.DB, file)
           if (!channel) throw new Error('channel_not_configured')
           await deleteWholeFile(ctx.env, channel, file)
           await deleteFileRow(ctx.env.DB, file.id)

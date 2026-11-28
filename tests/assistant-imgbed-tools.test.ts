@@ -47,7 +47,7 @@ function seed(role: 'owner' | 'member' = 'owner'): Seeded {
       upload_address TEXT, list_type TEXT NOT NULL DEFAULT 'None', label TEXT NOT NULL DEFAULT 'None',
       directory TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT 'upload', external_link TEXT,
       channel TEXT NOT NULL DEFAULT 'CloudflareR2', channel_name TEXT NOT NULL DEFAULT 'R2_env',
-      is_chunked INTEGER NOT NULL DEFAULT 0, parts TEXT, uploader_id TEXT,
+      channel_id TEXT NOT NULL DEFAULT '', is_chunked INTEGER NOT NULL DEFAULT 0, parts TEXT, uploader_id TEXT,
       favorite INTEGER NOT NULL DEFAULT 0, pinned INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
     );
@@ -89,8 +89,8 @@ function seed(role: 'owner' | 'member' = 'owner'): Seeded {
     sqlite.prepare(
       `INSERT INTO imgbed_files (
          id, object_key, file_name, file_type, file_size_bytes, width, height, directory,
-         source, channel, channel_name, uploader_id, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'cfr2', 'CloudflareR2', 'R2_env', ?, ?, ?)`,
+         source, channel, channel_name, channel_id, uploader_id, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'cfr2', 'CloudflareR2', 'R2_env', 'env_cfr2_00000000000000000000', ?, ?, ?)`,
     ).run(
       row.id, row.key, row.name, row.type, row.size, row.width, row.height,
       row.id.slice(0, row.id.lastIndexOf('/') + 1), OWNER, row.created, row.created,

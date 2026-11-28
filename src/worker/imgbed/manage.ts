@@ -12,11 +12,10 @@ import {
   type ImgbedFile,
   type ImgbedLinkFormat,
   type ImgbedListQuery,
-  type ImgbedChannelType,
 } from '@shared/imgbed/model'
 import { parseSettingsGroup, type ImgbedOthersSettings, type ImgbedSecuritySettings } from '@shared/imgbed/settings'
 import { requireImgbedActor, type ImgbedActor } from './auth'
-import { getResolvedChannel, listResolvedChannels, publicChannel } from './channels'
+import { listResolvedChannels, publicChannel, resolveFileChannel } from './channels'
 import {
   addFileTags,
   allDirectories,
@@ -88,7 +87,7 @@ function fileForBackup(file: ImgbedFile) {
     sizeBytes: file.sizeBytes, width: file.width, height: file.height,
     uploadIp: file.uploadIp, uploadAddress: file.uploadAddress, listType: file.listType,
     label: file.label, directory: file.directory, source: file.source, externalLink: file.externalLink,
-    channel: file.channel, channelName: file.channelName, isChunked: file.isChunked,
+    channel: file.channel, channelName: file.channelName, channelId: file.channelId, isChunked: file.isChunked,
     parts: file.parts, uploaderId: file.uploaderId, createdAt: file.createdAt,
     updatedAt: file.updatedAt, favorite: file.favorite, pinned: file.pinned, tags: file.tags,
   }
@@ -167,8 +166,7 @@ imgbedManageRoutes.get('/manage/files/links', async (c) => {
   const file = await getFile(c.env.DB, id)
   if (!file) throw ApiError.notFound('File not found')
   if (!actorCanManage(actor)) return c.json({ links: [{ kind: 'originUrl', value: `/imgbed/file/${file.id}` }] })
-  const channels = await listResolvedChannels(c.env, c.env.DB, true)
-  const channel = channels.find((item) => item.type === file.source && item.name === file.channelName)
+  const channel = await resolveFileChannel(c.env, c.env.DB, file)
   const base = String(channel?.config.publicUrl ?? channel?.config.cdnDomain ?? '').replace(/\/+$/, '')
   const links = linkContentsFor(file.channel).map((kind) => {
     if (kind === 'tgId') return { kind, value: file.objectKey }
@@ -238,8 +236,7 @@ imgbedManageRoutes.post('/manage/files/rename', async (c) => {
   if (file.source === 'external') {
     await renameFileRow(c.env.DB, file.id, newId, '')
   } else {
-    const channels = await listResolvedChannels(c.env, c.env.DB, true)
-    const channel = channels.find((item) => item.type === file.source && item.name === file.channelName)
+    const channel = await resolveFileChannel(c.env, c.env.DB, file)
     if (!channel) throw ApiError.badRequest('The file channel is not configured')
     await moveWholeFile(c.env, channel, file, newId, file.fileType, (objectKey) => renameFileRow(c.env.DB, file.id, newId, objectKey))
   }
@@ -267,7 +264,6 @@ imgbedManageRoutes.post('/manage/files/move', async (c) => {
     if (newId !== file.id && await fileExists(c.env.DB, newId)) throw ApiError.conflict(`The target file already exists: ${newId}`)
     targets.add(newId)
   }
-  const channels = await listResolvedChannels(c.env, c.env.DB, true)
   const processed: { id: string; newId: string }[] = []
   const failed: { id: string; error: string }[] = []
   for (const file of files) {
@@ -276,7 +272,7 @@ imgbedManageRoutes.post('/manage/files/move', async (c) => {
       if (file.source === 'external') {
         await renameFileRow(c.env.DB, file.id, newId, '')
       } else {
-        const channel = channels.find((item) => item.type === file.source && item.name === file.channelName)
+        const channel = await resolveFileChannel(c.env, c.env.DB, file)
         if (!channel) throw new Error('channel_not_configured')
         await moveWholeFile(c.env, channel, file, newId, file.fileType, (objectKey) => renameFileRow(c.env.DB, file.id, newId, objectKey))
       }
@@ -299,7 +295,7 @@ imgbedManageRoutes.post('/manage/files/delete', async (c) => {
     const file = await getFile(c.env.DB, id)
     if (!file) { failed.push({ id, error: 'not_found' }); continue }
     try {
-      const channel = await getResolvedChannel(c.env, c.env.DB, file.source as ImgbedChannelType, file.channelName)
+      const channel = await resolveFileChannel(c.env, c.env.DB, file)
       if (!channel) throw new Error('channel_not_configured')
       await deleteWholeFile(c.env, channel, file)
       await deleteFileRow(c.env.DB, file.id)
@@ -318,11 +314,10 @@ imgbedManageRoutes.delete('/manage/files', async (c) => {
     ? (await listFiles(c.env.DB, { dir: id, count: -1, recursive: true })).files
     : await getFile(c.env.DB, id).then((file) => file ? [file] : [])
   if (!files.length) throw ApiError.notFound('File not found')
-  const channels = await listResolvedChannels(c.env, c.env.DB, true)
   const failed: unknown[] = []
   let deleted = 0
   for (const file of files) {
-    const channel = channels.find((item) => item.type === file.source && item.name === file.channelName)
+    const channel = await resolveFileChannel(c.env, c.env.DB, file)
     try {
       if (channel) await deleteWholeFile(c.env, channel, file)
       await deleteFileRow(c.env.DB, file.id)
@@ -495,6 +490,7 @@ imgbedManageRoutes.post('/manage/restore', async (c) => {
         externalLink: typeof raw.externalLink === 'string' ? raw.externalLink : null,
         channel: String(raw.channel ?? 'CloudflareR2'),
         channelName: String(raw.channelName ?? 'R2'),
+        channelId: String(raw.channelId ?? ''),
         isChunked: raw.isChunked === true || raw.isChunked === 1,
         parts: Array.isArray(raw.parts) ? raw.parts as never : null,
         uploaderId: typeof raw.uploaderId === 'string' ? raw.uploaderId : null,

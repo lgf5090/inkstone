@@ -56,6 +56,7 @@ export const IMGBED_SCHEMA_STATEMENTS: readonly string[] = [
     external_link TEXT,
     channel TEXT NOT NULL DEFAULT 'CloudflareR2',
     channel_name TEXT NOT NULL DEFAULT 'R2',
+    channel_id TEXT NOT NULL DEFAULT '',
     is_chunked INTEGER NOT NULL DEFAULT 0,
     parts TEXT,
     uploader_id TEXT,
@@ -76,6 +77,8 @@ export const IMGBED_SCHEMA_STATEMENTS: readonly string[] = [
      ON imgbed_files(upload_ip, created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_imgbed_files_channel
      ON imgbed_files(channel, channel_name, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_imgbed_files_channel_id
+     ON imgbed_files(channel_id, created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_imgbed_files_favorite
      ON imgbed_files(favorite, created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_imgbed_files_pinned
@@ -163,6 +166,7 @@ export const IMGBED_SCHEMA_STATEMENTS: readonly string[] = [
     name_type TEXT NOT NULL DEFAULT 'default',
     channel TEXT NOT NULL DEFAULT 'cfr2',
     channel_name TEXT NOT NULL DEFAULT '',
+    channel_id TEXT NOT NULL DEFAULT '',
     total_parts INTEGER NOT NULL,
     part_size INTEGER NOT NULL,
     remote_upload_id TEXT NOT NULL,
@@ -191,7 +195,7 @@ export const IMGBED_REQUIRED_TABLES = [
 const FILES_COLUMNS = [
   'id', 'object_key', 'file_name', 'file_type', 'file_size_bytes', 'width', 'height',
   'upload_ip', 'upload_address', 'list_type', 'label', 'directory', 'source', 'external_link',
-  'channel', 'channel_name', 'is_chunked', 'parts', 'uploader_id', 'favorite', 'pinned', 'created_at', 'updated_at',
+  'channel', 'channel_name', 'channel_id', 'is_chunked', 'parts', 'uploader_id', 'favorite', 'pinned', 'created_at', 'updated_at',
 ]
 const CHANNEL_COLUMNS = [
   'id', 'type', 'name', 'config', 'credentials_ciphertext', 'credentials_hint', 'enabled',
@@ -209,7 +213,7 @@ export const IMGBED_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>
   ],
   imgbed_blocked_ips: ['ip', 'note', 'created_at'],
   imgbed_upload_sessions: [
-    'id', 'actor_key', 'file_name', 'file_type', 'folder', 'name_type', 'channel', 'channel_name',
+    'id', 'actor_key', 'file_name', 'file_type', 'folder', 'name_type', 'channel', 'channel_name', 'channel_id',
     'total_parts', 'part_size', 'remote_upload_id', 'object_key', 'parts', 'status', 'file_id',
     'created_at', 'expires_at',
   ],
@@ -223,6 +227,7 @@ export const IMGBED_REQUIRED_INDEXES = [
   'idx_imgbed_files_access',
   'idx_imgbed_files_ip',
   'idx_imgbed_files_channel',
+  'idx_imgbed_files_channel_id',
   'idx_imgbed_files_favorite',
   'idx_imgbed_files_pinned',
   'idx_imgbed_channels_type',

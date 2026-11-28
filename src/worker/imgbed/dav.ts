@@ -5,12 +5,11 @@ import { verifyPassword } from '../lib/password'
 import { parseOthersSettings } from '@shared/imgbed/settings'
 import { baseNameOf } from '@shared/imgbed/model'
 import { getSettingsGroup, getFile, listFiles, fileExists } from './store'
-import { getResolvedChannel } from './channels'
+import { resolveFileChannel } from './channels'
 import { getWholeFile, deleteWholeFile, moveWholeFile } from './storage'
 import { deleteFileRow, renameFileRow } from './store'
 import type { ImgbedFile } from '@shared/imgbed/model'
 import type { ImgbedActor } from './auth'
-import type { ImgbedChannelType } from '@shared/imgbed/model'
 import { imgbedResponseHeaders } from './file-headers'
 import { requestClientIp } from '../lib/request'
 import { ThrottleError, assertNotLocked, clearLoginFailures, recordLoginFailure } from '../lib/throttle'
@@ -73,7 +72,7 @@ async function ownerId(c: { env: AppBindings['Bindings'] }): Promise<string> {
 }
 
 async function channelFor(env: AppBindings['Bindings'], db: D1Database, file: ImgbedFile) {
-  return getResolvedChannel(env, db, file.source as ImgbedChannelType, file.channelName)
+  return resolveFileChannel(env, db, file)
 }
 
 imgbedDavRoutes.on(['OPTIONS'], '*', () => new Response(null, {

@@ -9,7 +9,7 @@ import { deleteUploadParts, fileExists, getSettingsGroup, insertFile, listUpload
 import { parseSecuritySettings } from '@shared/imgbed/settings'
 import { requestClientIp } from '../lib/request'
 import { lookupAddress } from './upload-service'
-import { availableChannelsForUpload, getResolvedChannel } from './channels'
+import { availableChannelsForUpload, resolveSessionChannel } from './channels'
 import { pickChannel } from './upload-service'
 import { abortMultipart, completeMultipart, createMultipart, putDiscordPart, putTelegramPart, uploadMultipartPart, type MultipartSession } from './storage'
 import { newId } from '../lib/id'
@@ -67,6 +67,7 @@ interface SessionRow {
   name_type: string
   channel: string
   channel_name: string
+  channel_id: string
   total_parts: number
   part_size: number
   remote_upload_id: string
@@ -134,10 +135,10 @@ imgbedUploadRoutes.post('/uploads/init', async (c) => {
     }
     await c.env.DB.prepare(
       `INSERT INTO imgbed_upload_sessions
-         (id, actor_key, file_name, file_type, folder, name_type, channel, channel_name,
+         (id, actor_key, file_name, file_type, folder, name_type, channel, channel_name, channel_id,
           total_parts, part_size, remote_upload_id, object_key, parts, status, file_id, created_at, expires_at)
-       VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,'[]','uploading',?13,?14,?15)`,
-    ).bind(id, actor.actorKey, fileName, fileType, folder, nameType, channel.type, channel.name,
+       VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,'[]','uploading',?14,?15,?16)`,
+    ).bind(id, actor.actorKey, fileName, fileType, folder, nameType, channel.type, channel.name, channel.id,
       totalParts, partSize, multipart?.uploadId ?? '', multipart?.objectKey ?? '', fileId, Date.now(), expiresAt).run()
     return c.json({ mode: channel.type === 'telegram' || channel.type === 'discord' ? 'chunked' : 'multipart', uploadId: id, partSize, totalParts, channel: channel.type, channelName: channel.name })
   } catch (error) { return uploadFailure(c, error) }
@@ -152,7 +153,7 @@ imgbedUploadRoutes.put('/uploads/:id/parts/:index', async (c) => {
     if (!Number.isInteger(index) || index < 0 || index >= row.total_parts) throw ApiError.badRequest('Invalid part index')
     const bytes = new Uint8Array(await c.req.arrayBuffer())
     if (bytes.byteLength > row.part_size + 1024) throw new StorageError('Part is too large', 413)
-    const channel = await getResolvedChannel(c.env, c.env.DB, row.channel as ImgbedChannelType, row.channel_name)
+    const channel = await resolveSessionChannel(c.env, c.env.DB, { channel: row.channel, channelName: row.channel_name, channelId: row.channel_id })
     if (!channel) throw new StorageError('The upload channel is no longer configured', 503)
     let part: Record<string, unknown>
     if (channel.type === 'telegram') {
@@ -196,7 +197,7 @@ imgbedUploadRoutes.post('/uploads/:id/complete', async (c) => {
       }))
     }
     if (parts.length !== row.total_parts) throw ApiError.badRequest(`Expected ${row.total_parts} parts, received ${parts.length}`)
-    const channel = await getResolvedChannel(c.env, c.env.DB, row.channel as ImgbedChannelType, row.channel_name)
+    const channel = await resolveSessionChannel(c.env, c.env.DB, { channel: row.channel, channelName: row.channel_name, channelId: row.channel_id })
     if (!channel) throw new StorageError('The upload channel is no longer configured', 503)
     let objectKey = row.object_key
     let storedParts: ImgbedPart[] | null = null
@@ -220,7 +221,7 @@ imgbedUploadRoutes.post('/uploads/:id/complete', async (c) => {
     await insertFile(c.env.DB, {
       id: row.file_id!, objectKey, fileName: row.file_name, fileType: row.file_type, sizeBytes: size,
       width: null, height: null, uploadIp: ip, uploadAddress: address, source: channel.type,
-      channel: canonical(channel.type), channelName: channel.name, isChunked: Boolean(storedParts),
+      channel: canonical(channel.type), channelName: channel.name, channelId: channel.id, isChunked: Boolean(storedParts),
       parts: storedParts, uploaderId: actor!.userId, createdAt: Date.now(),
     })
     await c.env.DB.prepare("UPDATE imgbed_upload_sessions SET status = 'completed', file_id = ?2, expires_at = ?3 WHERE id = ?1")
@@ -236,7 +237,7 @@ imgbedUploadRoutes.delete('/uploads/:id', async (c) => {
     const row = await session(c, c.req.param('id'))
     if (row.actor_key !== actor?.actorKey) throw ApiError.forbidden('This upload belongs to another actor')
     if (row.remote_upload_id) {
-      const channel = await getResolvedChannel(c.env, c.env.DB, row.channel as ImgbedChannelType, row.channel_name)
+      const channel = await resolveSessionChannel(c.env, c.env.DB, { channel: row.channel, channelName: row.channel_name, channelId: row.channel_id })
       if (channel) await abortMultipart(c.env, channel, { uploadId: row.remote_upload_id, objectKey: row.object_key })
     }
     await deleteUploadParts(c.env.DB, row.id)

@@ -46,7 +46,7 @@ async function seedFile(db: D1Database, bucket: ReturnType<typeof testR2Bucket>,
     id, objectKey: key, fileName, fileType, sizeBytes: bytes.byteLength,
     width: null, height: null, uploadIp: null, uploadAddress: null,
     listType: options.listType ?? 'None', label: options.label ?? 'None',
-    source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2_env', uploaderId: null, createdAt: 1,
+    source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2_env', channelId: 'env_cfr2_00000000000000000000', uploaderId: null, createdAt: 1,
   })
 }
 

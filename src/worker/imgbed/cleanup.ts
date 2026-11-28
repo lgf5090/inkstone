@@ -1,18 +1,17 @@
 import type { Env } from '../env'
 import { purgeTokens } from './tokens'
-import { listResolvedChannels } from './channels'
+import { resolveSessionChannel } from './channels'
 import { abortMultipart, deleteDiscordMessage, deleteTelegramMessage } from './storage'
 import { deleteUploadParts, listUploadParts } from './store'
 import { imgbedMetric } from './metrics'
 
 export async function runImgbedMaintenance(env: Env, now = Date.now()): Promise<{ sessions: number; tokens: number }> {
   const sessions = await env.DB.prepare(
-    "SELECT id, object_key, remote_upload_id, channel, channel_name FROM imgbed_upload_sessions WHERE expires_at < ?1 AND status <> 'completed'",
-  ).bind(now).all<{ id: string; object_key: string; remote_upload_id: string; channel: string; channel_name: string }>()
-  const channels = (sessions.results ?? []).length ? await listResolvedChannels(env, env.DB, true) : []
+    "SELECT id, object_key, remote_upload_id, channel, channel_name, channel_id FROM imgbed_upload_sessions WHERE expires_at < ?1 AND status <> 'completed'",
+  ).bind(now).all<{ id: string; object_key: string; remote_upload_id: string; channel: string; channel_name: string; channel_id: string }>()
   let removed = 0
   for (const session of sessions.results ?? []) {
-    const channel = channels.find((item) => item.type === session.channel && item.name === session.channel_name)
+    const channel = await resolveSessionChannel(env, env.DB, { channel: session.channel, channelName: session.channel_name, channelId: session.channel_id })
     try {
       if ((session.channel === 'cfr2' || session.channel === 's3') && channel && session.remote_upload_id) {
         await abortMultipart(env, channel, { uploadId: session.remote_upload_id, objectKey: session.object_key })

@@ -217,7 +217,7 @@ export async function uploadSingle(
     await insertFile(db, {
       id, objectKey: '', fileName, fileType, sizeBytes: 0, width: null, height: null,
       uploadIp: ip, uploadAddress: address, source: 'external', externalLink: safe.href,
-      channel: 'External', channelName: 'External', uploaderId: actor.userId, createdAt: now,
+      channel: 'External', channelName: 'External', channelId: 'external', uploaderId: actor.userId, createdAt: now,
     })
     return {
       src: `/imgbed/file/${id}`, url: `/imgbed/file/${id}`,
@@ -264,7 +264,7 @@ export async function uploadSingle(
     width: null, height: null, uploadIp: ip, uploadAddress: address,
     listType: 'None' as const, label: 'None' as const, directory: '', source: channel.type,
     externalLink: null, channel: canonicalChannel(channel),
-    channelName: channel.name, isChunked: false, parts: null, uploaderId: actor.userId,
+    channelName: channel.name, channelId: channel.id, isChunked: false, parts: null, uploaderId: actor.userId,
     favorite: false, pinned: false,
     createdAt: now, updatedAt: now, tags: [],
   } satisfies ImgbedFile
@@ -276,7 +276,7 @@ export async function uploadSingle(
       id, objectKey: put.objectKey, fileName, fileType, sizeBytes: size,
       width: dimensions?.width ?? null, height: dimensions?.height ?? null,
       uploadIp: ip, uploadAddress: address, label,
-      source: channel.type, channel: canonicalChannel(channel), channelName: channel.name,
+      source: channel.type, channel: canonicalChannel(channel), channelName: channel.name, channelId: channel.id,
       uploaderId: actor.userId, createdAt: now,
     })
   } catch (error) {

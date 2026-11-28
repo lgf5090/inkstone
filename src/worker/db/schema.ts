@@ -5274,6 +5274,44 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     skipIfColumnExists: { table: 'rss_article', column: 'content_released' },
     statements: [`ALTER TABLE rss_article ADD COLUMN content_released INTEGER NOT NULL DEFAULT 0`],
   },
+  {
+    version: 480,
+    skipIfColumnExists: { table: 'imgbed_files', column: 'channel_id' },
+    statements: [
+      `ALTER TABLE imgbed_files ADD COLUMN channel_id TEXT NOT NULL DEFAULT ''`,
+      `UPDATE imgbed_files
+         SET channel_id = CASE
+           WHEN source = 'external' THEN 'external'
+           WHEN source = 'cfr2' AND channel_name = 'R2_env' THEN 'env_cfr2_00000000000000000000'
+           WHEN source = 'telegram' AND channel_name = 'Telegram_env' THEN 'env_telegram_0000000000000000'
+           WHEN source = 's3' AND channel_name = 'S3_env' THEN 'env_s3_0000000000000000000000'
+           WHEN source = 'discord' AND channel_name = 'Discord_env' THEN 'env_discord_00000000000000000'
+           WHEN source = 'huggingface' AND channel_name = 'HuggingFace_env' THEN 'env_huggingface_00000000000'
+           WHEN source = 'webdav' AND channel_name = 'WebDAV_env' THEN 'env_webdav_00000000000000000'
+           ELSE COALESCE((SELECT c.id FROM imgbed_channels c WHERE c.type = imgbed_files.source AND c.name = imgbed_files.channel_name LIMIT 1), '')
+         END
+       WHERE channel_id = ''`,
+      `CREATE INDEX IF NOT EXISTS idx_imgbed_files_channel_id ON imgbed_files(channel_id, created_at DESC)`,
+    ],
+  },
+  {
+    version: 481,
+    skipIfColumnExists: { table: 'imgbed_upload_sessions', column: 'channel_id' },
+    statements: [
+      `ALTER TABLE imgbed_upload_sessions ADD COLUMN channel_id TEXT NOT NULL DEFAULT ''`,
+      `UPDATE imgbed_upload_sessions
+         SET channel_id = CASE
+           WHEN channel = 'cfr2' AND channel_name = 'R2_env' THEN 'env_cfr2_00000000000000000000'
+           WHEN channel = 'telegram' AND channel_name = 'Telegram_env' THEN 'env_telegram_0000000000000000'
+           WHEN channel = 's3' AND channel_name = 'S3_env' THEN 'env_s3_0000000000000000000000'
+           WHEN channel = 'discord' AND channel_name = 'Discord_env' THEN 'env_discord_00000000000000000'
+           WHEN channel = 'huggingface' AND channel_name = 'HuggingFace_env' THEN 'env_huggingface_00000000000'
+           WHEN channel = 'webdav' AND channel_name = 'WebDAV_env' THEN 'env_webdav_00000000000000000'
+           ELSE COALESCE((SELECT c.id FROM imgbed_channels c WHERE c.type = imgbed_upload_sessions.channel AND c.name = imgbed_upload_sessions.channel_name LIMIT 1), '')
+         END
+       WHERE channel_id = ''`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

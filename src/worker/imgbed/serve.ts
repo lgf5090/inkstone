@@ -3,8 +3,7 @@ import type { AppBindings } from '../env'
 import type { ImgbedFile, ImgbedPart } from '@shared/imgbed/model'
 import { getFileRow, getSettingsGroup, rowToFile } from './store'
 import { parseSecuritySettings } from '@shared/imgbed/settings'
-import { getResolvedChannel } from './channels'
-import type { ImgbedChannelType } from '@shared/imgbed/model'
+import { resolveFileChannel } from './channels'
 import { getWholeFile } from './storage'
 import { fileAccessDecision } from './access'
 import { optionalAdminActor } from './auth'
@@ -31,7 +30,7 @@ function denied(reason: 'blocked' | 'whitelist' | 'domain'): Response {
 }
 
 async function resolveChannel(env: AppBindings['Bindings'], db: D1Database, file: ImgbedFile) {
-  return getResolvedChannel(env, db, file.source as ImgbedChannelType, file.channelName)
+  return resolveFileChannel(env, db, file)
 }
 
 async function fetchChunkPart(channel: NonNullable<Awaited<ReturnType<typeof resolveChannel>>>, part: ImgbedPart): Promise<Response | null> {

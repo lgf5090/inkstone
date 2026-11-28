@@ -22,6 +22,7 @@ import {
   saveSecretRow,
 } from './store'
 import {
+  channelInUse,
   deleteChannel,
   getChannelRow,
   listResolvedChannels,
@@ -122,7 +123,9 @@ imgbedSettingsRoutes.put('/channels/:id', async (c) => {
 
 imgbedSettingsRoutes.delete('/channels/:id', async (c) => {
   await requireImgbedActor(c, 'manage')
-  if (!(await deleteChannel(c.env.DB, c.req.param('id')))) throw ApiError.badRequest('Channel cannot be deleted')
+  const id = c.req.param('id')
+  if (await channelInUse(c.env.DB, id)) throw ApiError.conflict('Channel is still used by files or uploads')
+  if (!(await deleteChannel(c.env.DB, id))) throw ApiError.badRequest('Channel cannot be deleted')
   return c.json({ ok: true })
 })
 

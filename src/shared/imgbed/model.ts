@@ -353,6 +353,7 @@ export interface ImgbedFile {
   externalLink: string | null
   channel: string
   channelName: string
+  channelId: string
   isChunked: boolean
   parts: ImgbedPart[] | null
   uploaderId: string | null
@@ -414,11 +415,11 @@ export interface ImgbedListResult {
 }
 
 export function fileIdentity(file: Pick<ImgbedFile,
-  'createdAt' | 'fileName' | 'fileType' | 'sizeBytes' | 'channel' | 'channelName' |
+  'createdAt' | 'fileName' | 'fileType' | 'sizeBytes' | 'channel' | 'channelName' | 'channelId' |
   'source' | 'externalLink' | 'objectKey'>): Promise<string> {
   const fields = [
     file.createdAt, file.fileName, file.fileType, file.sizeBytes, file.channel,
-    file.channelName, file.source, file.externalLink, file.objectKey,
+    file.channelName, file.channelId, file.source, file.externalLink, file.objectKey,
   ]
   return crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(fields)))
     .then((digest) => Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join(''))

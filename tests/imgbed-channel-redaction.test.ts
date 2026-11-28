@@ -61,7 +61,7 @@ describe('imgbed channel and file redaction', () => {
     await insertFile(db, {
       id: 'external.png', objectKey: '', fileName: 'external.png', fileType: 'image/png', sizeBytes: 0,
       width: null, height: null, uploadIp: null, uploadAddress: null, source: 'external',
-      externalLink: 'https://example.com/private.png', channel: 'External', channelName: 'External', uploaderId: null, createdAt: 1,
+      externalLink: 'https://example.com/private.png', channel: 'External', channelName: 'External', channelId: 'external', uploaderId: null, createdAt: 1,
     })
     const bearer = await token(db, ['list'])
     const response = await app.request('/api/imgbed/manage/list', { headers: { authorization: `Bearer ${bearer}` } }, testBindings(db))

@@ -26,6 +26,7 @@ export interface FileRow {
   external_link: string | null
   channel: string
   channel_name: string
+  channel_id: string
   is_chunked: number
   parts: string | null
   uploader_id: string | null
@@ -57,6 +58,7 @@ export function rowToFile(row: FileRow, tags: string[] = []): ImgbedFile {
     externalLink: row.external_link,
     channel: row.channel,
     channelName: row.channel_name,
+    channelId: row.channel_id,
     isChunked: row.is_chunked === 1,
     parts,
     uploaderId: row.uploader_id,
@@ -142,6 +144,7 @@ export interface InsertFileInput {
   externalLink?: string | null
   channel: string
   channelName: string
+  channelId: string
   isChunked?: boolean
   parts?: ImgbedPart[] | null
   uploaderId: string | null
@@ -153,21 +156,22 @@ export async function insertFile(db: D1Database, file: InsertFileInput): Promise
   await db.prepare(
     `INSERT INTO imgbed_files (
        id, object_key, file_name, file_type, file_size_bytes, width, height, upload_ip,
-       upload_address, list_type, label, directory, source, external_link, channel, channel_name,
+       upload_address, list_type, label, directory, source, external_link, channel, channel_name, channel_id,
        is_chunked, parts, uploader_id, created_at, updated_at
-     ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?20)
+     ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?21)
      ON CONFLICT(id) DO UPDATE SET
        object_key=excluded.object_key, file_name=excluded.file_name, file_type=excluded.file_type,
        file_size_bytes=excluded.file_size_bytes, width=excluded.width, height=excluded.height,
        upload_ip=excluded.upload_ip, upload_address=excluded.upload_address,
        list_type=excluded.list_type, label=excluded.label, directory=excluded.directory,
        source=excluded.source, external_link=excluded.external_link, channel=excluded.channel,
-       channel_name=excluded.channel_name, is_chunked=excluded.is_chunked, parts=excluded.parts,
+       channel_name=excluded.channel_name, channel_id=excluded.channel_id,
+       is_chunked=excluded.is_chunked, parts=excluded.parts,
        uploader_id=excluded.uploader_id, updated_at=excluded.updated_at`,
   ).bind(
     file.id, file.objectKey, file.fileName, file.fileType, file.sizeBytes, file.width, file.height,
     file.uploadIp, file.uploadAddress, file.listType ?? 'None', file.label ?? 'None', directory,
-    file.source, file.externalLink ?? null, file.channel, file.channelName,
+    file.source, file.externalLink ?? null, file.channel, file.channelName, file.channelId,
     file.isChunked ? 1 : 0, file.parts ? JSON.stringify(file.parts) : null, file.uploaderId,
     file.createdAt,
   ).run()
