@@ -5,6 +5,7 @@ export const ZH_CN_YOUTUBE = {
   "youtube.sidebar.all": "全部",
   "youtube.sidebar.pinned": "置顶",
   "youtube.sidebar.favorites": "收藏",
+  "youtube.sidebar.favorite_playlists": "收藏的播放列表",
   "youtube.sidebar.channels": "订阅频道",
   "youtube.sidebar.playlists": "收藏播放列表",
   "youtube.sidebar.tags": "标签",

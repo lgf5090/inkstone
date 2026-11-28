@@ -17,7 +17,6 @@ const SETTINGS: YouTubeSettingsView = {
   api: {
     configured: true, source: 'env', hasStoredKey: false, hasEnvKey: true, region: 'GB', dailyQuota: 4321,
     vaultAvailable: true, apiBase: 'https://api.example', imageBase: 'https://images.example', r2Available: true,
-    searchAttemptsPerTenMinutes: 10,
   },
 }
 

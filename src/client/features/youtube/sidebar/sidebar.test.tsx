@@ -13,6 +13,7 @@ import { treeIndent } from '../../../lib/tree/indent'
 import { installTestGlobals, renderElement } from '../../../lib/test-render'
 import { useYoutubeStore } from '../store'
 import { YoutubeSidebar } from './YoutubeSidebar'
+import { libraryTagMenuItems } from './LibraryTagSubmenu'
 
 function video(id: string): YouTubeVideo {
   return {
@@ -144,6 +145,24 @@ describe('YoutubeSidebar', () => {
     expect(rendered.container.querySelector('a[href="/youtube"][aria-current="page"]')).not.toBeNull()
 
     rendered.unmount()
+  })
+
+  it('counts favorite playlists with favorite videos', () => {
+    useYoutubeStore.setState({ library: { ...library, playlists: [{ ...savedPlaylist, favorited: true }] } })
+    const rendered = renderElement(
+      <YoutubeSidebar activeView={{ kind: 'explore' }} sort="viewCount" range="week" />,
+    )
+    expect(rendered.container.querySelector('a[href="/youtube/favorites"]')?.textContent).toContain('2')
+    rendered.unmount()
+  })
+
+  it('builds channel and playlist tag choices from their assigned ids', () => {
+    const onToggle = vi.fn()
+    const items = libraryTagMenuItems(tags, ['child'], onToggle)
+    expect(items.find((item) => item.id === 'child')?.checked).toBe(true)
+    expect(items.find((item) => item.id === 'root')?.checked).toBe(false)
+    items.find((item) => item.id === 'root')?.onSelect?.()
+    expect(onToggle).toHaveBeenCalledWith('root')
   })
 
   it('keeps channel and playlist more actions visible for keyboard focus', () => {

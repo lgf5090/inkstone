@@ -5,6 +5,7 @@ export const EN_US_YOUTUBE = {
   "youtube.sidebar.all": "All videos",
   "youtube.sidebar.pinned": "Pinned",
   "youtube.sidebar.favorites": "Favorites",
+  "youtube.sidebar.favorite_playlists": "Favorite playlists",
   "youtube.sidebar.channels": "Subscriptions",
   "youtube.sidebar.playlists": "Playlists",
   "youtube.sidebar.tags": "Tags",

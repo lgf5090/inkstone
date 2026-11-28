@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppBindings } from '../src/worker/env'
 import { errorResponse } from '../src/worker/lib/errors'
 import { youtubeLibraryRoutes } from '../src/worker/youtube/routes-library'
-import { YOUTUBE_SCHEMA_STATEMENTS } from '../src/worker/youtube/schema'
+import { YOUTUBE_REQUIRED_INDEXES, YOUTUBE_SCHEMA_STATEMENTS } from '../src/worker/youtube/schema'
 import {
   YOUTUBE_MAX_LIBRARY_CHANNELS,
   YOUTUBE_MAX_LIBRARY_PLAYLISTS,
@@ -177,6 +177,15 @@ async function putPlaylist(
 }
 
 describe('youtube library store', () => {
+  it('drops the retired channel index without weakening the required schema', () => {
+    sqlite.exec('CREATE INDEX idx_youtube_videos_user_channel ON youtube_videos(user_id, channel_id, updated_at DESC)')
+    for (const statement of YOUTUBE_SCHEMA_STATEMENTS) sqlite.exec(statement)
+    const indexes = sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all() as Array<{ name: string }>
+    const names = new Set(indexes.map((row) => row.name))
+    expect(names.has('idx_youtube_videos_user_channel')).toBe(false)
+    for (const index of YOUTUBE_REQUIRED_INDEXES) expect(names.has(index), index).toBe(true)
+  })
+
   it('round-trips all three saved kinds and keeps accounts apart', async () => {
     const tag = await createTag(ALICE, 'Watch later')
     expect(tag.id).toMatch(/^[0-9a-hjkmnp-tv-z]{26}$/)

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ExternalLink, PanelLeft, RefreshCw } from 'lucide-react'
+import { ExternalLink, ListVideo, PanelLeft, RefreshCw } from 'lucide-react'
 import type { SortKey, TimeRange, YouTubeVideo } from '@shared/youtube/model'
 import {
   youtubeSearchParams,
@@ -237,6 +237,11 @@ export function YoutubeApp() {
           }
         : null
 
+  const favoritePlaylists = useMemo(
+    () => library.playlists.filter((playlist) => playlist.favorited),
+    [library.playlists],
+  )
+
   const busy = listBusy || libraryStatus === 'loading'
 
   if (IS_DEMO_MODE) {
@@ -248,17 +253,51 @@ export function YoutubeApp() {
   }
 
   const list = (
-    <VideoList
-      key={viewKey}
-      address={address}
-      refreshKey={refreshKey}
-      selectedId={address.videoId}
-      onSelect={selectVideo}
-      onSummary={handleSummary}
-      onBusyChange={handleBusy}
-      onVideoFound={handleFound}
-      onPageChange={changePage}
-    />
+    <div className="flex h-full min-h-0 flex-col">
+      {view.kind === 'library' && view.filter === 'favorites' && favoritePlaylists.length > 0 && (
+        <section className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-[var(--sp-3)]">
+          <h3 className="text-[length:var(--text-11)] font-semibold text-[var(--text-secondary)]">
+            {t('youtube.sidebar.favorite_playlists')}
+          </h3>
+          <ul className="mt-[var(--sp-2)] flex flex-wrap gap-[var(--sp-1-5)]">
+            {favoritePlaylists.map((playlist) => (
+              <li key={playlist.id}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={<ListVideo size={13} />}
+                  onClick={() => navigateToAddress(
+                    youtubeViewPath({ kind: 'playlist', playlistId: playlist.id }),
+                    youtubeSearchParams({
+                      q: address.q,
+                      sort: address.sort,
+                      range: address.range,
+                      category: address.category,
+                      prefs: { sort, range },
+                    }),
+                  )}
+                >
+                  {playlist.data.title || playlist.id}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <div className="min-h-0 flex-1">
+        <VideoList
+          key={viewKey}
+          address={address}
+          refreshKey={refreshKey}
+          selectedId={address.videoId}
+          onSelect={selectVideo}
+          onSummary={handleSummary}
+          onBusyChange={handleBusy}
+          onVideoFound={handleFound}
+          onPageChange={changePage}
+        />
+      </div>
+    </div>
   )
 
   const linkedStatus = linkedVideoState?.videoId === address.videoId ? linkedVideoState.status : 'loading'

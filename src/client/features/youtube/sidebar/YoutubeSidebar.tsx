@@ -93,8 +93,12 @@ export function YoutubeSidebar({
       if (video.pinned) pinned++
       if (video.favorited) favorites++
     }
-    return { all: library.videos.length, pinned, favorites }
-  }, [library.videos])
+    return {
+      all: library.videos.length,
+      pinned,
+      favorites: favorites + library.playlists.filter((playlist) => playlist.favorited).length,
+    }
+  }, [library.videos, library.playlists])
 
   const tagCounts = useMemo(() => {
     const map = new Map<string, number>()

@@ -52,7 +52,6 @@ async function viewFor(
       apiBase: youtubeApiBase(env),
       imageBase: youtubeImageBase(env),
       r2Available: Boolean(env.FILES),
-      searchAttemptsPerTenMinutes: 10,
       error: resolution.error,
     },
   }

@@ -1,6 +1,6 @@
 /** The subscribed channels: pin/reorder, a right-click menu, and a touch-reachable more button. */
 import { useMemo, useRef, useState, type DragEvent } from 'react'
-import { ArrowDown, ArrowUp, ChevronRight, Copy, ExternalLink, MoreHorizontal, Pin, Plus, Trash2, Tv } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronRight, Copy, ExternalLink, MoreHorizontal, Pin, Plus, Tags, Trash2, Tv } from 'lucide-react'
 import type { SavedYouTubeChannel } from '@shared/youtube/model'
 import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
@@ -10,6 +10,7 @@ import { useUi } from '../../../store/ui'
 import { channelIconUrl } from '../api'
 import { useYoutubeStore } from '../store'
 import { SidebarLink } from './SidebarLink'
+import { LibraryTagSubmenu, libraryTagMenuItems } from './LibraryTagSubmenu'
 
 export function ChannelSection({
   channels,
@@ -147,6 +148,7 @@ function ChannelRow({
 }) {
   const updateChannel = useYoutubeStore((state) => state.updateChannel)
   const removeChannel = useYoutubeStore((state) => state.removeChannel)
+  const tags = useYoutubeStore((state) => state.library.tags)
   const menu = useContextMenu()
   const rowRef = useRef<HTMLDivElement>(null)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -155,6 +157,13 @@ function ChannelRow({
 
   const togglePin = () => {
     void updateChannel({ ...channel, pinned: !channel.pinned, updatedAt: Date.now() }).catch(reportFailure)
+  }
+
+  const toggleTag = (tagId: string) => {
+    const tagIds = channel.tagIds.includes(tagId)
+      ? channel.tagIds.filter((id) => id !== tagId)
+      : [...channel.tagIds, tagId]
+    void updateChannel({ ...channel, tagIds, updatedAt: Date.now() }).catch(reportFailure)
   }
 
   const remove = async () => {
@@ -181,7 +190,15 @@ function ChannelRow({
     }).catch(reportFailure)
   }
 
+  const tagItems = libraryTagMenuItems(tags, channel.tagIds, toggleTag)
   const items: MenuItem[] = [
+    {
+      id: 'tags',
+      label: t('youtube.tags.assign'),
+      icon: <Tags size={13} />,
+      subItems: tagItems,
+      submenu: () => <LibraryTagSubmenu tags={tags} tagIds={channel.tagIds} onToggle={toggleTag} />,
+    },
     {
       id: 'pin',
       label: channel.pinned ? t('youtube.sidebar.unpin') : t('youtube.sidebar.pin'),
@@ -263,7 +280,12 @@ function ChannelRow({
         href={`/youtube/channels/${encodeURIComponent(channel.id)}`}
         label={title}
         icon={<ChannelAvatar channel={channel} />}
-        badge={channel.pinned ? <Pin size={10} aria-hidden="true" className="shrink-0 text-[var(--text-quaternary)]" /> : undefined}
+        badge={channel.pinned || channel.tagIds.length > 0 ? (
+          <span className="flex shrink-0 items-center gap-1" title={channel.tagIds.map((id) => tags.find((tag) => tag.id === id)?.name ?? id).join(', ')}>
+            {channel.tagIds.length > 0 && <Tags size={10} aria-hidden="true" className="text-[var(--text-quaternary)]" />}
+            {channel.pinned && <Pin size={10} aria-hidden="true" className="text-[var(--text-quaternary)]" />}
+          </span>
+        ) : undefined}
         active={active}
         onActivate={() => onSelect(channel.id)}
         className="pr-8"
