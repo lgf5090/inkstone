@@ -86,6 +86,7 @@ afterEach(() => {
   rendered?.unmount()
   rendered = null
   useMusicUi.setState({ queueOpen: false, lyricsOpen: false })
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -288,5 +289,33 @@ describe('FloatingMusicPlayer', () => {
     act(() => orb!.click())
     expect(document.querySelector('.music-floating--expanded')).toBeTruthy()
     expect(document.querySelector('.music-floating--expanded')!.textContent).toContain(sample.title)
+  })
+
+  it('uploads playback progress every ten seconds and on leaving the player', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(musicApi, 'lyrics').mockResolvedValue({ lrc: '', tlyric: '', yrc: '', source: 'upload', fetchedAt: 0 })
+    const save = vi.spyOn(musicApi, 'savePlaybackState').mockResolvedValue({
+      state: { track: track(), positionMs: 45_000, durationMs: 185_000, updatedAt: 1 },
+    })
+    const sample = track()
+    useMusicLibrary.setState({ status: 'ready' })
+    useMusicPlayer.setState({
+      queue: { tracks: [sample], index: 0, mode: 'order', original: null },
+      status: 'playing',
+      durationMs: sample.durationMs,
+      positionMs: 30_000,
+    })
+    await act(async () => {
+      rendered = renderElement(createElement(FloatingMusicPlayer))
+      await Promise.resolve()
+    })
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    expect(save).toHaveBeenCalledWith(sample.id, 30_000, sample.durationMs)
+
+    await act(async () => { useMusicPlayer.setState({ positionMs: 45_000 }) })
+    await act(async () => { rendered!.unmount() })
+    rendered = null
+    expect(save).toHaveBeenLastCalledWith(sample.id, 45_000, sample.durationMs)
+    vi.useRealTimers()
   })
 })

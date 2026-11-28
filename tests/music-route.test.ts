@@ -107,13 +107,18 @@ function track(overrides: Partial<MusicTrackInput> = {}): MusicTrackInput {
 
 describe('music route authentication and health', () => {
   it('refuses every path without a session, including health', async () => {
-    for (const path of ['/api/music/health', '/api/music/home', '/api/music/library']) {
+    for (const path of ['/api/music/health', '/api/music/home', '/api/music/library', '/api/music/library/playback-state']) {
       const response = await call('GET', path, { user: null })
       expect(response.status).toBe(401)
       expect((await json<{ error: { code: string } }>(response)).error.code).toBe('unauthenticated')
     }
     const match = await call('POST', '/api/music/library/lyrics/local-1/match', { user: null })
     expect(match.status).toBe(401)
+    const playback = await call('PUT', '/api/music/library/playback-state', {
+      user: null,
+      body: { trackId: 'track-1', positionMs: 1, durationMs: 2 },
+    })
+    expect(playback.status).toBe(401)
     expect((await json<{ error: { code: string } }>(match)).error.code).toBe('unauthenticated')
   })
 
@@ -344,6 +349,31 @@ describe('discovery routes', () => {
 })
 
 describe('library routes', () => {
+  it('stores cross-device playback state per account and rejects foreign tracks', async () => {
+    const store = new MusicStore(env.DB, OWNER)
+    const owned = await store.upsertTrack(track({ provider: 'upload', providerId: 'resume' }))
+    await expect(json(await call('GET', '/api/music/library/playback-state'))).resolves.toEqual({ state: null })
+
+    const saved = await call('PUT', '/api/music/library/playback-state', {
+      body: { trackId: owned.id, positionMs: 12_345, durationMs: 180_000 },
+    })
+    expect(saved.status).toBe(200)
+    const loaded = await call('GET', '/api/music/library/playback-state')
+    await expect(json(loaded)).resolves.toMatchObject({
+      state: { track: { id: owned.id, title: 'A Song' }, positionMs: 12_345, durationMs: 180_000 },
+    })
+    await expect(json(await call('GET', '/api/music/library/playback-state', { user: MEMBER }))).resolves.toEqual({ state: null })
+    expect((await call('PUT', '/api/music/library/playback-state', {
+      user: MEMBER,
+      body: { trackId: owned.id, positionMs: 1, durationMs: 2 },
+    })).status).toBe(404)
+    const clamped = await call('PUT', '/api/music/library/playback-state', {
+      body: { trackId: owned.id, positionMs: -1, durationMs: 180_000 },
+    })
+    expect(clamped.status).toBe(200)
+    await expect(json(clamped)).resolves.toMatchObject({ state: { positionMs: 0 } })
+  })
+
   it('stores podcast progress per account', async () => {
     const saved = await call('PUT', '/api/music/library/podcasts/episode-1/progress', { body: { positionMs: 12_000, durationMs: 60_000 } })
     expect(saved.status).toBe(200)

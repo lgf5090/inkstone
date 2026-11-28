@@ -108,6 +108,8 @@ export interface PlayTrackOptions {
   queue?: readonly MusicTrack[]
   /** A URL the caller already resolved. Omitted means the server's streaming route. */
   sourceUrl?: string
+  autoplay?: boolean
+  startAtMs?: number
 }
 
 /** `ended` is the engine's natural finish; `user` is a press; `failure` is a load that gave up. */
@@ -693,6 +695,10 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       radioRequest++
       feedRequest = null
       const preferences = useMusicSettings.getState().server
+      const autoplay = options.autoplay ?? preferences.autoPlay
+      const startAtMs = options.startAtMs === undefined
+        ? undefined
+        : clamp(options.startAtMs, 0, track.durationMs > 0 ? track.durationMs : Number.MAX_SAFE_INTEGER)
       let queue: MusicQueue
       if (options.queue) {
         // A page can hand the list it rendered with a track that arrived later (a recommendation,
@@ -714,11 +720,11 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
         queue = createQueue({ tracks: [track], mode: state.queue.mode, trackId: track.id })
       }
       generation++
-      if (!preferences.autoPlay) musicAudioEngine.stop()
+      if (!autoplay) musicAudioEngine.stop()
       set({
         queue,
-        status: preferences.autoPlay ? 'loading' : 'paused',
-        positionMs: 0,
+        status: autoplay ? 'loading' : 'paused',
+        positionMs: startAtMs ?? 0,
         durationMs: track.durationMs,
         sourceUrl: options.sourceUrl ?? streamUrlFor(track),
         error: null,
@@ -734,9 +740,9 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
         radioLoading: false,
         radioFailures: 0,
       })
-      persistPlayer(queue, 0)
+      persistPlayer(queue, startAtMs ?? 0)
       syncMediaSession(get())
-      return preferences.autoPlay ? playCurrent() : false
+      return autoplay ? playCurrent(startAtMs) : false
     },
 
     async startRadio(name, mode, seedProviderId) {

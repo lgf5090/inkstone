@@ -354,6 +354,12 @@ export const musicApi = {
     `/api/music/library/history/summary${query({ tzOffset: -new Date().getTimezoneOffset() })}`,
   ),
   podcastProgress: (programId: string) => request<{ progress: { programId: string; positionMs: number; durationMs: number; listened: boolean; updatedAt: number } | null }>(`/api/music/library/podcasts/${encodeURIComponent(programId)}/progress`),
+  playbackState: () => request<{ state: { track: MusicTrack; positionMs: number; durationMs: number; updatedAt: number } | null }>('/api/music/library/playback-state'),
+  savePlaybackState: (trackId: string, positionMs: number, durationMs: number) =>
+    request<{ state: { track: MusicTrack; positionMs: number; durationMs: number; updatedAt: number } }>('/api/music/library/playback-state', {
+      method: 'PUT',
+      body: { trackId, positionMs, durationMs },
+    }),
   savePodcastProgress: (programId: string, positionMs: number, durationMs: number) =>
     request<{ progress: { programId: string; positionMs: number; durationMs: number; listened: boolean; updatedAt: number } }>(`/api/music/library/podcasts/${encodeURIComponent(programId)}/progress`, {
       method: 'PUT',

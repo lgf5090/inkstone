@@ -681,6 +681,8 @@ export const EN_US_MUSIC = {
   'music.radio.stopped': 'The station stopped',
   'music.home.fm.title': 'Personal FM',
   'music.home.recommended.eyebrow': 'Featured playlist',
+  'music.home.continue': 'Continue listening',
+  'music.home.continue_hint': 'Pick up where you left off on another device',
   'music.home.section.hot_artists': 'Hot artists',
   'music.home.section.new_albums': 'New albums',
   'music.home.section.new_tracks': 'New songs',

@@ -192,6 +192,28 @@ describe('music player store', () => {
     }))
   })
 
+  it('starts an explicit resume at the requested offset even when autoplay is disabled', async () => {
+    const previousAutoPlay = useMusicSettings.getState().server.autoPlay
+    useMusicSettings.setState((state) => ({ server: { ...state.server, autoPlay: false } }))
+    try {
+      const resume = track('resume', { provider: 'upload', source: 'upload', updatedAt: 1 })
+      await expect(useMusicPlayer.getState().playTrack(resume, { autoplay: true, startAtMs: 42_000 })).resolves.toBe(true)
+      expect(engineMock.play.mock.calls.at(-1)?.[0]).toMatchObject({
+        url: '/api/music/media/stream/resume',
+        autoplay: true,
+        startAtMs: 42_000,
+      })
+      expect(useMusicPlayer.getState().status).toBe('playing')
+      expect(useMusicPlayer.getState().positionMs).toBe(42_000)
+      expect(JSON.parse(localStorage.getItem(playerStorageKey) ?? '{}').positionMs).toBe(42_000)
+      await useMusicPlayer.getState().playTrack(resume, { autoplay: true, startAtMs: 999_999 })
+      expect(engineMock.play.mock.calls.at(-1)?.[0]).toMatchObject({ startAtMs: 180_000 })
+      expect(useMusicPlayer.getState().positionMs).toBe(180_000)
+    } finally {
+      useMusicSettings.setState((state) => ({ server: { ...state.server, autoPlay: previousAutoPlay } }))
+    }
+  })
+
   it('keeps Web Audio off when the stream HEAD leaves this origin, and on when it stays', async () => {
     useMusicSettings.getState().setLocal({ normalize: true })
     const cacheHeaders = new Headers({ 'x-music-quality': 'exhigh', 'x-music-gain': '-6', 'x-music-peak': '0.9' })

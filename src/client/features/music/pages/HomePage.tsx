@@ -10,6 +10,7 @@
 import { useId, useMemo, useState, type ReactElement } from 'react'
 import { ArrowUpRight, LogIn, Play, Radio } from 'lucide-react'
 import type { MusicAlbumSummary, MusicArtistSummary, MusicPlaylistSummary } from '@shared/music/api'
+import { formatDuration, musicArtistNames } from '@shared/music/format'
 import type { MusicFmMode } from '@shared/music/model'
 import { Button, Badge } from '../../../components/primitives'
 import { Empty, Skeleton } from '../../../components/feedback'
@@ -30,6 +31,7 @@ import { DetailHeroSkeleton } from './parts/Hero'
 import { CardGridSkeleton, MusicCard } from './parts/MediaCards'
 import { MusicPageBody, PageError, TrackListSkeleton } from './parts/PageState'
 import { playTracks } from './parts/playback'
+import { toastFailure } from './parts/P2QueryState'
 
 /** Six to eight cards per shelf is what the spec asks for; more than that is a browse screen. */
 const SHELF_LIMIT = 8
@@ -79,12 +81,15 @@ export function HomePage(): ReactElement {
   const tracksId = useId()
   const artistsId = useId()
   const localId = useId()
+  const resumeId = useId()
   const fmTitleId = useId()
   const connectTitleId = useId()
   const pureMode = useMusicSettings((state) => state.server.pureMode)
   const history = useMusicLibrary((state) => state.history)
   const localRecommendations = useMemo(() => recommendTracksFromHistory(history, TRACK_SHELF_LIMIT), [history])
   const home = useMusicQuery(() => musicApi.home(), [])
+  const playback = useMusicQuery(() => musicApi.playbackState(), [])
+  const resume = playback.data?.state ?? null
   const data = home.data
   const daily = data?.dailyTracks ?? []
   const recommended = data?.recommendedPlaylists ?? []
@@ -93,6 +98,8 @@ export function HomePage(): ReactElement {
   const newTracks = data?.newTracks ?? []
   const connected = Boolean(data?.fmEnabled)
   const hasContent = connected
+    || resume !== null
+    || playback.status !== 'ready'
     || daily.length > 0
     || localRecommendations.length > 0
     || (!pureMode && (
@@ -285,6 +292,9 @@ export function HomePage(): ReactElement {
       {home.status === 'error' && (
         <PageError compact error={home.error} onRetry={home.reload} />
       )}
+      {playback.status === 'error' && (
+        <PageError compact error={playback.error} onRetry={playback.reload} />
+      )}
 
       {hero ? (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
@@ -293,6 +303,37 @@ export function HomePage(): ReactElement {
         </div>
       ) : (
         aside
+      )}
+
+      {resume && (
+        <section aria-labelledby={resumeId}>
+          <SectionHeader
+            id={resumeId}
+            title={musicText('music.home.continue')}
+            description={musicText('music.home.continue_hint')}
+          />
+          <Button
+            variant="ghost"
+            className="h-auto w-full justify-start gap-[var(--sp-3)] rounded-[var(--r-lg)] border border-[var(--border)] bg-[var(--bg-surface)] px-[var(--sp-3)] py-[var(--sp-3)] text-left hover:bg-[var(--bg-hover)] [&>span]:min-w-0 [&>span]:flex-1"
+            onClick={() => {
+              void useMusicPlayer.getState().playTrack(resume.track, {
+                autoplay: true,
+                startAtMs: resume.positionMs,
+              }).catch((error: unknown) => {
+                toastFailure(musicText('music.player.error.playback'), error)
+              })
+            }}
+          >
+            <Cover trackId={resume.track.id} version={resume.track.updatedAt} size="md" radius="md" />
+            <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
+              <span className="w-full truncate text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">{resume.track.title}</span>
+              <span className="w-full truncate text-[length:var(--text-12)] text-[var(--text-secondary)]">
+                {[musicArtistNames(resume.track), `${formatDuration(resume.positionMs)} / ${formatDuration(resume.durationMs)}`].filter(Boolean).join(' · ')}
+              </span>
+            </span>
+            <Play size={18} aria-hidden="true" className="shrink-0 text-[var(--accent)]" />
+          </Button>
+        </section>
       )}
 
       {localRecommendations.length > 0 && (

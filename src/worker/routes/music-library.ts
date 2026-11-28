@@ -51,6 +51,7 @@ import { inspectMusicCover } from '../music/metadata'
 import { translateMusicLyrics } from '../music/lyrics-ai'
 import { MusicSmartPlaylistStore } from '../music/smart-playlist-store'
 import { MusicPodcastProgressStore, MUSIC_PODCAST_PROGRESS_MAX_MS } from '../music/podcast-progress-store'
+import { MusicPlaybackStateStore } from '../music/playback-state-store'
 
 const TITLE_MAX = 500
 const NAME_MAX = 200
@@ -366,6 +367,24 @@ musicLibraryRoutes.post('/tracks/delete', async (c) => {
     }
   }
   return c.json({ removed: result.removed, skipped: result.skipped })
+})
+
+musicLibraryRoutes.get('/playback-state', async (c) => {
+  const store = new MusicPlaybackStateStore(c.env.DB, c.get('userId'))
+  return c.json({ state: await store.get() })
+})
+
+musicLibraryRoutes.put('/playback-state', async (c) => {
+  const body = await readJson<{ trackId?: unknown; positionMs?: unknown; durationMs?: unknown }>(c, SMALL_BODY_LIMIT)
+  const trackId = typeof body.trackId === 'string' ? body.trackId.trim() : ''
+  if (!trackId || trackId.length > 128) throw ApiError.badRequest('A valid track id is required')
+  const track = await new MusicStore(c.env.DB, c.get('userId')).getTrack(trackId)
+  if (!track) throw ApiError.notFound('That track does not exist')
+  const positionMs = integer(body.positionMs, 0, MUSIC_PODCAST_PROGRESS_MAX_MS, 0, 'Playback position')
+  const durationMs = integer(body.durationMs, 0, MUSIC_PODCAST_PROGRESS_MAX_MS, 0, 'Playback duration')
+  const store = new MusicPlaybackStateStore(c.env.DB, c.get('userId'))
+  await store.save(trackId, positionMs, durationMs)
+  return c.json({ state: await store.get() })
 })
 
 musicLibraryRoutes.get('/podcasts/:programId/progress', async (c) => {

@@ -681,6 +681,8 @@ export const ZH_CN_MUSIC = {
   'music.radio.stopped': '电台已停止',
   'music.home.fm.title': '私人 FM',
   'music.home.recommended.eyebrow': '精选歌单',
+  'music.home.continue': '继续播放',
+  'music.home.continue_hint': '从其他设备上次停下的位置接着听',
   'music.home.section.hot_artists': '热门歌手',
   'music.home.section.new_albums': '新碟上架',
   'music.home.section.new_tracks': '新歌速递',

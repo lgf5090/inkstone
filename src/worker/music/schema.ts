@@ -276,6 +276,13 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     UNIQUE (user_id, kind, provider_id)
   )`,
 
+  `CREATE TABLE IF NOT EXISTS music_playback_state (
+    user_id TEXT NOT NULL PRIMARY KEY,
+    track_id TEXT NOT NULL,
+    position_ms INTEGER NOT NULL DEFAULT 0,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS music_podcast_progress (
     user_id TEXT NOT NULL,
     program_id TEXT NOT NULL,
@@ -306,6 +313,7 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
 
 export const MUSIC_REQUIRED_TABLES: readonly string[] = [
   'music_track',
+  'music_playback_state',
   'music_playlist',
   'music_playlist_item',
   'music_favorite',
@@ -360,6 +368,7 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
     'cover_url', 'cover_key', 'duration_ms', 'format', 'bitrate', 'size', 'sha256', 'r2_key',
     'source', 'source_quality', 'program_id', 'description', 'created_at', 'updated_at',
   ],
+  music_playback_state: ['user_id', 'track_id', 'position_ms', 'duration_ms', 'updated_at'],
   music_playlist: [
     'user_id', 'id', 'name', 'description', 'cover_url', 'cover_key', 'provider', 'provider_id',
     'kind', 'sort_order', 'pinned_at', 'share_slug', 'created_at', 'updated_at',

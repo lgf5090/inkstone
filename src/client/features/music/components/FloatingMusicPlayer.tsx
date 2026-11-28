@@ -45,6 +45,7 @@ import { findActiveLineIndex } from '@shared/music/lyrics'
 import { formatDuration, musicArtistNames } from '@shared/music/format'
 import { MUSIC_PLAY_MODES } from '@shared/music/model'
 import { navigateToPath, usePathname } from '../../../lib/app-history'
+import { musicApi } from '../api'
 import { Button, IconButton } from '../../../components/primitives'
 import { Input, Slider } from '../../../components/form'
 import { Cover } from './Cover'
@@ -180,6 +181,23 @@ export function FloatingMusicPlayer(): ReactElement | null {
       void useMusicSettings.getState().loadServer()
     }
   }, [])
+
+  useEffect(() => {
+    if (!current || status !== 'playing') return
+    const trackId = current.id
+    const save = (): void => {
+      const state = useMusicPlayer.getState()
+      if (state.queue.tracks[state.queue.index]?.id !== trackId) return
+      void musicApi.savePlaybackState(trackId, state.positionMs, state.durationMs).catch((error: unknown) => {
+        console.warn('[inkstone] Cross-device playback progress could not be saved:', error)
+      })
+    }
+    const timer = window.setInterval(save, 10_000)
+    return () => {
+      window.clearInterval(timer)
+      save()
+    }
+  }, [current?.id, status])
 
   useEffect(() => {
     if (!current) return
