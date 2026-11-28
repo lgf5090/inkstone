@@ -13,3 +13,9 @@ export const YOUTUBE_SEARCH_RATE_LIMIT = {
   windowMs: 10 * 60 * 1000,
   lockMs: 2 * 60 * 1000,
 } as const
+
+export const YOUTUBE_SETTINGS_TEST_RATE_LIMIT = {
+  maxAttempts: 6,
+  windowMs: 60 * 1000,
+  lockMs: 30 * 1000,
+} as const

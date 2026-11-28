@@ -96,6 +96,7 @@ export interface YouTubeState extends YouTubeUiPrefs {
   expandTag: (tagId: string) => void
   setExpandedTags: (ids: string[]) => void
   saveVideo: (video: YouTubeVideo, patch: VideoPatch) => Promise<void>
+  deleteVideos: (ids: readonly string[]) => Promise<{ deleted: string[]; failures: Array<{ id: string; message: string }> }>
   saveChannel: (channel: YouTubeChannel) => Promise<void>
   updateChannel: (channel: SavedYouTubeChannel) => Promise<void>
   removeChannel: (id: string) => Promise<void>
@@ -544,6 +545,44 @@ export const useYoutubeStore = create<YouTubeState>((set, get) => {
           throw error
         }
       })
+    },
+
+    async deleteVideos(ids) {
+      const uniqueIds = [...new Set(ids)]
+      const deleted: string[] = []
+      const failures: Array<{ id: string; message: string }> = []
+      let cursor = 0
+      const worker = async () => {
+        while (cursor < uniqueIds.length) {
+          const id = uniqueIds[cursor++]!
+          try {
+            await serialize(`video:${id}`, async () => {
+              const previous = get().library
+              const existing = previous.videos.find((entry) => entry.id === id)
+              if (!existing) return
+              set({ library: { ...previous, videos: previous.videos.filter((entry) => entry.id !== id) } })
+              try {
+                await apiDeleteVideo(id)
+              }
+              catch (error) {
+                set((state) => ({
+                  library: {
+                    ...state.library,
+                    videos: restoreItem(state.library.videos, id, existing, (entry) => entry.id),
+                  },
+                }))
+                throw error
+              }
+            })
+            deleted.push(id)
+          }
+          catch (error) {
+            failures.push({ id, message: messageOf(error) })
+          }
+        }
+      }
+      await Promise.all(Array.from({ length: Math.min(5, uniqueIds.length) }, worker))
+      return { deleted, failures }
     },
 
     async saveChannel(channel) {

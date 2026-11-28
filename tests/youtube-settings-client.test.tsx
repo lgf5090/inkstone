@@ -3,12 +3,13 @@ import { act } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { initI18n } from '../src/client/lib/i18n'
 import { renderElement } from '../src/client/lib/test-render'
-import { fetchYouTubeSettings } from '../src/client/features/youtube/api'
+import { fetchYouTubeSettings, testYouTubeConnection } from '../src/client/features/youtube/api'
 import { YouTubeSettingsModal } from '../src/client/features/youtube/settings/YouTubeSettingsModal'
 import type { YouTubeSettingsView } from '../src/shared/youtube/settings'
 
 vi.mock('../src/client/features/youtube/api', () => ({
   fetchYouTubeSettings: vi.fn(),
+  testYouTubeConnection: vi.fn(),
   updateYouTubeSettings: vi.fn(),
 }))
 
@@ -22,6 +23,8 @@ const SETTINGS: YouTubeSettingsView = {
 
 beforeEach(async () => {
   vi.clearAllMocks()
+  vi.mocked(fetchYouTubeSettings).mockResolvedValue(SETTINGS)
+  vi.mocked(testYouTubeConnection).mockResolvedValue({ ok: true })
   await initI18n()
 })
 
@@ -63,6 +66,16 @@ describe('YouTube settings loading', () => {
     })
     expect(fetchYouTubeSettings).toHaveBeenCalledTimes(2)
     expect(vi.mocked(fetchYouTubeSettings).mock.calls[0]![0]?.aborted).toBe(true)
+    view.unmount()
+  })
+
+  it('tests the configured connection and reports success', async () => {
+    const view = renderElement(<YouTubeSettingsModal open onClose={() => {}} />)
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Test connection'))
+    const button = [...document.body.querySelectorAll('button')].find((entry) => entry.textContent?.includes('Test connection'))!
+    await act(async () => { button.click() })
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Connection succeeded'))
+    expect(testYouTubeConnection).toHaveBeenCalledWith(undefined)
     view.unmount()
   })
 })

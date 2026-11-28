@@ -187,6 +187,23 @@ describe('youtube settings', () => {
     expect((await request('/settings', 'PUT', { apiKey: ' short ' })).status).toBe(400)
   })
 
+  it('tests a temporary key without storing it', async () => {
+    const response = await request('/settings/test', 'POST', { apiKey: 'temporary-key-12345' })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true })
+    expect(calls[0]?.searchParams.get('key')).toBe('temporary-key-12345')
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM youtube_settings').get()).toEqual({ count: 0 })
+  })
+
+  it('refuses connection tests from members and invalid keys', async () => {
+    role = 'member'
+    expect((await request('/settings/test', 'POST', {})).status).toBe(403)
+    expect(calls).toHaveLength(0)
+    role = 'owner'
+    expect((await request('/settings/test', 'POST', { apiKey: 'short' })).status).toBe(400)
+    expect(calls).toHaveLength(0)
+  })
+
   it('refuses to store a key when the vault is not bound, but still reports the secret', async () => {
     const noVault = envWith({ CREDENTIAL_VAULT: undefined })
     const response = await request('/settings', 'PUT', { apiKey: 'stored-key-abcdefgh' }, noVault)

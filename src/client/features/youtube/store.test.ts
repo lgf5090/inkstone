@@ -263,6 +263,20 @@ describe('refreshing video metadata', () => {
   })
 })
 
+describe('deleting videos in batches', () => {
+  it('removes only the requested rows and reports per-video failures', async () => {
+    const first = saved({ id: 'vid00000001', pinned: true })
+    const second = saved({ id: 'vid00000002', favorited: true })
+    reset({ videos: [first, second] })
+    vi.mocked(api.deleteVideo).mockRejectedValueOnce(new Error('offline'))
+
+    const result = await useYoutubeStore.getState().deleteVideos([first.id, second.id])
+
+    expect(result).toEqual({ deleted: [second.id], failures: [{ id: first.id, message: 'offline' }] })
+    expect(useYoutubeStore.getState().library.videos).toEqual([first])
+  })
+})
+
 describe('reordering the sidebar', () => {
   it('applies the new order optimistically and persists it', async () => {
     reset({

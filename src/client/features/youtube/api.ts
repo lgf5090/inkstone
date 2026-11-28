@@ -98,6 +98,13 @@ export function updateYouTubeSettings(patch: YouTubeSettingsPatch): Promise<YouT
   })
 }
 
+export function testYouTubeConnection(apiKey?: string): Promise<{ ok: true }> {
+  return request('/api/youtube/settings/test', {
+    method: 'POST',
+    body: apiKey === undefined ? {} : { apiKey },
+  })
+}
+
 export function fetchQuota(signal?: AbortSignal): Promise<YouTubeQuotaData> {
   return request('/api/youtube/quota', { signal })
 }

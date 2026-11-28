@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { CheckSquare, ChevronLeft, ChevronRight, Tags, Trash2 } from 'lucide-react'
 import type { MessageKey } from '@shared/locales/en-US'
 import type { YouTubeAddress, YouTubeVideo } from '@shared/youtube/model'
 import { rangeCutoff } from '@shared/youtube/model'
 import { t } from '../../../lib/i18n'
 import { Button } from '../../../components/primitives'
 import { Empty, LoadingBlock, Skeleton } from '../../../components/feedback'
+import { confirm, Menu, type MenuItem } from '../../../components/overlay'
 import { useUi } from '../../../store/ui'
 import { fetchChannelVideos, fetchDiscover, fetchPlaylistVideos } from '../api'
 import { messageOf } from '../errors'
@@ -55,6 +56,8 @@ export function VideoList({
   const libraryStatus = useYoutubeStore((state) => state.libraryStatus)
   const libraryError = useYoutubeStore((state) => state.libraryError)
   const reloadLibrary = useYoutubeStore((state) => state.reloadLibrary)
+  const saveVideo = useYoutubeStore((state) => state.saveVideo)
+  const deleteVideos = useYoutubeStore((state) => state.deleteVideos)
 
   const [status, setStatus] = useState<LoadStatus>(mode === 'library' ? 'ready' : 'loading')
   const [error, setError] = useState<string | null>(null)
@@ -62,6 +65,11 @@ export function VideoList({
   const [total, setTotal] = useState(0)
   const [pager, setPager] = useState<{ tokens: string[]; index: number }>({ tokens: [''], index: 0 })
   const [nextToken, setNextToken] = useState<string | null>(null)
+  const [selectionActive, setSelectionActive] = useState(false)
+  const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set())
+  const [batchBusy, setBatchBusy] = useState(false)
+  const [tagMenuOpen, setTagMenuOpen] = useState(false)
+  const tagMenuAnchor = useRef<HTMLButtonElement>(null)
   const generationRef = useRef(0)
   const abortRef = useRef<AbortController | null>(null)
   const onPageChangeRef = useRef(onPageChange)
@@ -220,6 +228,101 @@ export function VideoList({
     () => new Map(library.videos.map((row) => [row.id, row])),
     [library.videos],
   )
+  const selectedRows = useMemo(
+    () => library.videos.filter((row) => checkedIds.has(row.id)),
+    [checkedIds, library.videos],
+  )
+
+  useEffect(() => {
+    setCheckedIds((current) => {
+      const next = new Set([...current].filter((id) => library.videos.some((row) => row.id === id)))
+      return next.size === current.size ? current : next
+    })
+  }, [library.videos])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+      if (event.key !== 'j' && event.key !== 'k') return
+      const target = event.target instanceof HTMLElement ? event.target : null
+      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"]')) return
+      if (!visible.length) return
+      event.preventDefault()
+      const current = selectedId ? visible.findIndex((video) => video.id === selectedId) : -1
+      const next = event.key === 'j'
+        ? Math.min(visible.length - 1, current + 1)
+        : current < 0 ? visible.length - 1 : Math.max(0, current - 1)
+      const video = visible[next]!
+      onSelect(video)
+      document.getElementById(`youtube-video-${video.id}`)?.scrollIntoView({ block: 'nearest' })
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onSelect, selectedId, visible])
+
+  const toggleChecked = (id: string, checked: boolean) => {
+    setCheckedIds((current) => {
+      const next = new Set(current)
+      if (checked) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }
+
+  const assignTag = async (tagId: string) => {
+    if (!selectedRows.length || batchBusy) return
+    setBatchBusy(true)
+    const results = await Promise.allSettled(selectedRows.map((row) => saveVideo(row.data, {
+      tagIds: row.tagIds.includes(tagId) ? row.tagIds : [...row.tagIds, tagId],
+    })))
+    const failures = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+    setBatchBusy(false)
+    setCheckedIds(new Set())
+    setSelectionActive(false)
+    if (failures.length) {
+      useUi.getState().toast({
+        title: t('youtube.batch.partial'),
+        description: t('youtube.batch.failed', { count: failures.length }),
+        tone: 'warning',
+      })
+    }
+    else {
+      useUi.getState().toast({ title: t('youtube.batch.tagged', { count: selectedRows.length }), tone: 'success' })
+    }
+  }
+
+  const removeSelected = async () => {
+    if (!selectedRows.length || batchBusy) return
+    const confirmed = await confirm({
+      title: t('youtube.batch.delete_title'),
+      description: t('youtube.batch.delete_desc', { count: selectedRows.length }),
+      confirmLabel: t('youtube.batch.delete'),
+      tone: 'danger',
+    })
+    if (!confirmed) return
+    setBatchBusy(true)
+    const result = await deleteVideos(selectedRows.map((row) => row.id))
+    setBatchBusy(false)
+    setCheckedIds(new Set())
+    setSelectionActive(false)
+    if (result.failures.length) {
+      useUi.getState().toast({
+        title: t('youtube.batch.partial'),
+        description: t('youtube.batch.failed', { count: result.failures.length }),
+        tone: 'warning',
+      })
+    }
+    else {
+      useUi.getState().toast({ title: t('youtube.batch.deleted', { count: result.deleted.length }), tone: 'success' })
+    }
+  }
+
+  const tagItems: MenuItem[] = library.tags.map((tag) => ({
+    id: tag.id,
+    label: tag.name,
+    checked: selectedRows.every((row) => row.tagIds.includes(tag.id)),
+    onSelect: () => { void assignTag(tag.id) },
+  }))
 
   const retry = () => requestPage(pager.tokens, pager.index, false)
   const retryLibrary = () => {
@@ -274,10 +377,49 @@ export function VideoList({
     </div>
   ) : null
 
+  const selectionControls = mode === 'library' && (
+    <div role="toolbar" aria-label={t('youtube.batch.title')} className="flex shrink-0 flex-wrap items-center gap-[var(--sp-2)] border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-1.5">
+      {selectionActive ? (
+        <>
+          <span role="status" className="text-[length:var(--text-11-5)] text-[var(--text-secondary)]">
+            {t('youtube.batch.selected', { count: checkedIds.size })}
+          </span>
+          <Button size="sm" variant="ghost" disabled={batchBusy} onClick={() => {
+            setSelectionActive(false)
+            setCheckedIds(new Set())
+          }}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            ref={tagMenuAnchor}
+            size="sm"
+            variant="secondary"
+            icon={<Tags size={13} />}
+            disabled={!checkedIds.size || !library.tags.length || batchBusy}
+            onClick={() => setTagMenuOpen(true)}
+          >
+            {t('youtube.batch.tag')}
+          </Button>
+          <Button size="sm" variant="danger" icon={<Trash2 size={13} />} loading={batchBusy} disabled={!checkedIds.size} onClick={() => void removeSelected()}>
+            {t('youtube.batch.delete')}
+          </Button>
+        </>
+      ) : (
+        <Button size="sm" variant="ghost" icon={<CheckSquare size={13} />} onClick={() => setSelectionActive(true)}>
+          {t('youtube.batch.select_action')}
+        </Button>
+      )}
+      {tagMenuOpen && (
+        <Menu anchor={tagMenuAnchor} open onClose={() => setTagMenuOpen(false)} items={tagItems} />
+      )}
+    </div>
+  )
+
   if (visible.length === 0) {
     return (
       <div className="flex h-full min-h-0 flex-col">
         {truncationNotice}
+        {selectionControls}
         <div className="flex min-h-0 flex-1 items-center justify-center">
           <Empty art={emptyArt(mode)} title={t(emptyCopy(mode))} />
         </div>
@@ -288,6 +430,7 @@ export function VideoList({
   return (
     <div className="flex h-full min-h-0 flex-col">
       {truncationNotice}
+      {selectionControls}
       <div className="min-h-0 flex-1 overflow-y-auto">
         <ul role="list" className="divide-y divide-[var(--border-subtle)]">
           {visible.map((video) => (
@@ -297,6 +440,8 @@ export function VideoList({
               saved={savedById.get(video.id)}
               allTags={library.tags}
               selected={video.id === selectedId}
+              checked={checkedIds.has(video.id)}
+              onCheckedChange={mode === 'library' && selectionActive ? (checked) => toggleChecked(video.id, checked) : undefined}
               onSelect={onSelect}
             />
           ))}

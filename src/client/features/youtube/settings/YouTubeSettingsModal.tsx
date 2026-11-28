@@ -3,7 +3,7 @@
  * defaults and layout for everyone.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { KeyRound, RefreshCw } from 'lucide-react'
+import { KeyRound, PlugZap, RefreshCw } from 'lucide-react'
 import {
   SORT_KEYS,
   TIME_RANGES,
@@ -17,7 +17,7 @@ import { Modal } from '../../../components/overlay'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { useYoutubeStore } from '../store'
-import { fetchYouTubeSettings, updateYouTubeSettings } from '../api'
+import { fetchYouTubeSettings, testYouTubeConnection, updateYouTubeSettings } from '../api'
 import { RANGE_LABELS, SORT_LABELS, YOUTUBE_SIDEBAR_WIDTH, YOUTUBE_SPLIT_RATIO } from '../prefs'
 
 type OwnerSettingsView = YouTubeSettingsView & {
@@ -49,6 +49,8 @@ export function YouTubeSettingsModal({ open, onClose }: { open: boolean; onClose
   const [region, setRegion] = useState('')
   const [quota, setQuota] = useState('')
   const [saving, setSaving] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const [testResult, setTestResult] = useState<{ status: 'success' | 'error'; message: string } | null>(null)
   const generation = useRef(0)
   const requestController = useRef<AbortController | null>(null)
   const ownerData = data?.canEdit && 'apiBase' in data.api ? data : null
@@ -81,6 +83,8 @@ export function YouTubeSettingsModal({ open, onClose }: { open: boolean; onClose
       requestController.current?.abort()
       requestController.current = null
       setApiKey('')
+      setTesting(false)
+      setTestResult(null)
       setData(null)
       setLoadState({ status: 'idle', error: null })
       return
@@ -145,6 +149,26 @@ export function YouTubeSettingsModal({ open, onClose }: { open: boolean; onClose
   const removeKey = () => {
     if (!ownerData?.api.hasStoredKey) return
     void saveApi({ apiKey: null }, 'key_removed')
+  }
+
+  const testConnection = async () => {
+    if (testing || saving) return
+    const current = generation.current
+    setTesting(true)
+    setTestResult(null)
+    try {
+      await testYouTubeConnection(apiKey.trim() || undefined)
+      if (current !== generation.current) return
+      setTestResult({ status: 'success', message: t('youtube.settings.test_success') })
+    }
+    catch (cause) {
+      if (current !== generation.current) return
+      const message = cause instanceof Error && cause.message ? cause.message : String(cause)
+      setTestResult({ status: 'error', message })
+    }
+    finally {
+      if (current === generation.current) setTesting(false)
+    }
   }
 
   const resetLayout = () => {
@@ -221,7 +245,10 @@ export function YouTubeSettingsModal({ open, onClose }: { open: boolean; onClose
                 disabled={!data.canEdit || !ownerData.api.vaultAvailable}
                 placeholder={t('youtube.settings.key_placeholder')}
                 autoComplete="new-password"
-                onChange={(event) => setApiKey(event.target.value)}
+                onChange={(event) => {
+                  setApiKey(event.target.value)
+                  setTestResult(null)
+                }}
               />
             </Field>
             <div className="flex flex-wrap items-center gap-2">
@@ -235,12 +262,27 @@ export function YouTubeSettingsModal({ open, onClose }: { open: boolean; onClose
               >
                 {t('youtube.settings.save')}
               </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<PlugZap size={13} />}
+                loading={testing}
+                disabled={!data.canEdit || saving || (!apiKey.trim() && !ownerData.api.configured)}
+                onClick={() => void testConnection()}
+              >
+                {t('youtube.settings.test_connection')}
+              </Button>
               {ownerData.api.hasStoredKey && (
                 <Button size="sm" variant="ghost" disabled={!data.canEdit || saving} onClick={removeKey}>
                   {t('youtube.settings.key_remove')}
                 </Button>
               )}
             </div>
+            {testResult && (
+              <p role={testResult.status === 'error' ? 'alert' : 'status'} className={testResult.status === 'error' ? 'text-[length:var(--text-11-5)] text-[var(--danger)]' : 'text-[length:var(--text-11-5)] text-[var(--success)]'}>
+                {testResult.message}
+              </p>
+            )}
             <div className="grid gap-[var(--sp-3)] sm:grid-cols-2">
               <Field label={t('youtube.settings.region')} hint={t('youtube.settings.region_hint')}>
                 <Input

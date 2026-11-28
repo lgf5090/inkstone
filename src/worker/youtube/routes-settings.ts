@@ -5,11 +5,15 @@ import { ApiError } from '../lib/errors'
 import { encryptYoutubeApiKey } from '../lib/crypto'
 import { JSON_BODY_LIMITS, readJson } from '../lib/request'
 import { requireOwner } from '../middleware/auth'
+import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 import { youtubeApiBase, youtubeDailyLimit } from './config'
 import { youtubeImageBase } from './media'
+import { YOUTUBE_SETTINGS_TEST_RATE_LIMIT } from './limits'
+import { releaseYouTubeQuota, reserveYouTubeQuota, ytFetch } from './upstream'
 import {
   inspectYouTubeApiKey,
   readStoredYouTubeSettings,
+  resolveYouTubeLimits,
   saveStoredYouTubeSettings,
   type StoredYouTubeSettings,
 } from './settings'
@@ -21,6 +25,16 @@ interface SettingsBody {
   apiKey?: unknown
   regionCode?: unknown
   dailyQuota?: unknown
+}
+
+function normalizeApiKey(value: unknown): string | null {
+  if (value === null || value === '') return null
+  if (typeof value !== 'string') throw ApiError.badRequest('apiKey must be a string or null')
+  const trimmed = value.trim()
+  if (trimmed.length < 8 || trimmed.length > 512 || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+    throw ApiError.badRequest('apiKey must be 8 to 512 printable characters')
+  }
+  return trimmed
 }
 
 type MemberSettingsView = { canEdit: false; api: { configured: boolean } }
@@ -73,21 +87,15 @@ youtubeSettingsRoutes.put('/', requireOwner, async (c) => {
   let dailyQuota = stored?.dailyQuota ?? null
 
   if (Object.prototype.hasOwnProperty.call(body, 'apiKey')) {
-    if (body.apiKey === null || body.apiKey === '') {
+    const apiKey = normalizeApiKey(body.apiKey)
+    if (apiKey === null) {
       ciphertext = ''
-    }
-    else if (typeof body.apiKey !== 'string') {
-      throw ApiError.badRequest('apiKey must be a string or null')
     }
     else {
       if (!c.env.CREDENTIAL_VAULT) {
         throw new ApiError(503, 'server_misconfigured', 'CREDENTIAL_VAULT is not bound, so the API key cannot be stored safely')
       }
-      const trimmed = body.apiKey.trim()
-      if (trimmed.length < 8 || trimmed.length > 512 || /[\u0000-\u001f\u007f]/.test(trimmed)) {
-        throw ApiError.badRequest('apiKey must be 8 to 512 printable characters')
-      }
-      ciphertext = await encryptYoutubeApiKey(c.env, trimmed)
+      ciphertext = await encryptYoutubeApiKey(c.env, apiKey)
     }
   }
 
@@ -117,4 +125,29 @@ youtubeSettingsRoutes.put('/', requireOwner, async (c) => {
 
   await saveStoredYouTubeSettings(c.env.DB, { ciphertext, region, dailyQuota })
   return c.json(await currentView(c.env, c.env.DB, c.get('user').role))
+})
+
+youtubeSettingsRoutes.post('/test', requireOwner, async (c) => {
+  const body = await readJson<SettingsBody>(c, JSON_BODY_LIMITS.youtube)
+  const keyOverride = Object.prototype.hasOwnProperty.call(body, 'apiKey')
+    ? normalizeApiKey(body.apiKey) ?? undefined
+    : undefined
+  await assertAttemptBudget(() => consumeAttemptBudget(c.env.DB, [{
+    key: `youtube-settings-test:${c.get('userId')}`,
+    ...YOUTUBE_SETTINGS_TEST_RATE_LIMIT,
+  }]), 'Too many YouTube connection tests')
+  const { region } = await resolveYouTubeLimits(c.env, c.env.DB)
+  const reservation = await reserveYouTubeQuota(c.env, c.env.DB, { search: 0, units: 1 })
+  try {
+    await ytFetch(c.env, c.env.DB, 'videos', {
+      part: 'snippet',
+      chart: 'mostPopular',
+      maxResults: '1',
+      regionCode: region ?? 'US',
+    }, reservation, keyOverride)
+  }
+  finally {
+    await releaseYouTubeQuota(c.env.DB, reservation)
+  }
+  return c.json({ ok: true })
 })

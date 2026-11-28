@@ -6,6 +6,7 @@ import { cn } from '../../../lib/cn'
 import { getLocale, t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { IconButton } from '../../../components/primitives'
+import { Checkbox } from '../../../components/form'
 import { Menu, useContextMenu, type MenuItem } from '../../../components/overlay'
 import { TagAssignBar } from '../tags/TagAssignBar'
 import { thumbnailUrl } from '../api'
@@ -17,12 +18,16 @@ export function VideoRow({
   allTags,
   selected,
   onSelect,
+  checked,
+  onCheckedChange,
 }: {
   video: YouTubeVideo
   saved?: SavedYouTubeVideo
   allTags: YouTubeTag[]
   selected: boolean
   onSelect: (video: YouTubeVideo) => void
+  checked?: boolean
+  onCheckedChange?: (checked: boolean) => void
 }) {
   const saveVideo = useYoutubeStore((state) => state.saveVideo)
   const [sourceIndex, setSourceIndex] = useState(0)
@@ -130,6 +135,7 @@ export function VideoRow({
 
   return (
     <li
+      id={`youtube-video-${video.id}`}
       onContextMenu={(event) => {
         menu.onContextMenu(event)
       }}
@@ -240,6 +246,13 @@ export function VideoRow({
           </div>
 
           <div className="yt-row-actions pointer-events-auto mt-1 flex items-center justify-end gap-0.5 sm:absolute sm:top-0 sm:right-0 sm:mt-0">
+            {onCheckedChange && (
+              <Checkbox
+                checked={Boolean(checked)}
+                ariaLabel={t('youtube.batch.select', { title: video.title })}
+                onChange={onCheckedChange}
+              />
+            )}
             <IconButton
               label={saved?.pinned ? t('youtube.video.unpin') : t('youtube.video.pin')}
               size="sm"

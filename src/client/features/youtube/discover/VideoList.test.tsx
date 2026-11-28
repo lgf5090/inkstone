@@ -1,6 +1,6 @@
 import { act } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { YouTubeAddress, YouTubeVideo } from '@shared/youtube/model'
+import type { SavedYouTubeVideo, YouTubeAddress, YouTubeVideo } from '@shared/youtube/model'
 import { initI18n, t } from '../../../lib/i18n'
 import { renderElement, type RenderedElement } from '../../../lib/test-render'
 import { useYoutubeStore } from '../store'
@@ -14,7 +14,12 @@ vi.mock('../api', () => ({
 }))
 
 vi.mock('./VideoRow', () => ({
-  VideoRow: ({ video }: { video: YouTubeVideo }) => <li data-video-id={video.id}>{video.title}</li>,
+  VideoRow: ({ video, checked, onCheckedChange }: { video: YouTubeVideo; checked?: boolean; onCheckedChange?: (checked: boolean) => void }) => (
+    <li data-video-id={video.id}>
+      {video.title}
+      {onCheckedChange && <button type="button" role="checkbox" aria-checked={checked} onClick={() => onCheckedChange(!checked)}>select</button>}
+    </li>
+  ),
 }))
 
 function video(id: string, title: string, viewCount: number, publishedAt: string): YouTubeVideo {
@@ -41,6 +46,23 @@ const popular = [
   video('vid00000001', 'Older popular', 100, '2026-11-01T00:00:00Z'),
   video('vid00000002', 'Newer popular', 50, '2026-11-28T00:00:00Z'),
 ]
+
+function saved(entry: YouTubeVideo): SavedYouTubeVideo {
+  return {
+    id: entry.id,
+    title: entry.title,
+    thumbnailUrl: entry.thumbnailUrl,
+    channelId: entry.channelId,
+    channelTitle: entry.channelTitle,
+    data: entry,
+    tagIds: [],
+    pinned: false,
+    favorited: false,
+    notes: '',
+    createdAt: 1,
+    updatedAt: 1,
+  }
+}
 
 function address(overrides: Partial<YouTubeAddress> = {}): YouTubeAddress {
   return {
@@ -212,5 +234,51 @@ describe('VideoList request keys', () => {
     rendered.rerender(list(address({ view: { kind: 'playlist', playlistId: 'PLabcdefghijklmnopqrstuv' } })))
     await settle()
     expect(fetchPlaylistVideos).toHaveBeenCalledTimes(1)
+  })
+
+  it('moves through visible videos with j and k without stealing form keys', async () => {
+    const onSelect = vi.fn()
+    const node = (selectedId: string | null) => <VideoList
+      address={address({ range: 'all' })}
+      refreshKey={0}
+      selectedId={selectedId}
+      onSelect={onSelect}
+      onSummary={() => {}}
+      onBusyChange={() => {}}
+      onVideoFound={() => {}}
+    />
+    rendered = renderElement(node(null))
+    await settle()
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true })) })
+    expect(onSelect).toHaveBeenLastCalledWith(popular[0])
+    rendered.rerender(node(popular[0]!.id))
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true })) })
+    expect(onSelect).toHaveBeenLastCalledWith(popular[1])
+    rendered.rerender(node(popular[1]!.id))
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true })) })
+    expect(onSelect).toHaveBeenLastCalledWith(popular[0])
+
+    const input = document.createElement('input')
+    document.body.appendChild(input)
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }))
+    expect(onSelect).toHaveBeenCalledTimes(3)
+    input.remove()
+  })
+
+  it('selects library rows for batch actions', async () => {
+    useYoutubeStore.setState({
+      library: { tags: [], videos: popular.map(saved), channels: [], playlists: [], truncated: false },
+      libraryStatus: 'ready',
+      libraryError: null,
+    })
+    rendered = renderElement(list(address({ view: { kind: 'library', filter: 'all' } })))
+    await settle()
+    const select = [...rendered.container.querySelectorAll('button')].find((button) => button.textContent?.includes(t('youtube.batch.select_action')))
+    expect(select).toBeDefined()
+    act(() => { select!.click() })
+    const checkboxes = [...rendered.container.querySelectorAll('[role="checkbox"]')]
+    expect(checkboxes).toHaveLength(2)
+    act(() => { checkboxes[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+    expect(rendered.container.textContent).toContain(t('youtube.batch.selected', { count: 1 }))
   })
 })

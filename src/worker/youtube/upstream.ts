@@ -68,8 +68,8 @@ export async function youtubeConfigured(env: Env, db: D1Database): Promise<boole
 }
 
 /** The resolved configuration for a real upstream call; a missing key is the 503 the API promises. */
-export async function youtubeConfig(env: Env, db: D1Database): Promise<YouTubeConfig> {
-  const key = await resolveYouTubeApiKey(env, db)
+export async function youtubeConfig(env: Env, db: D1Database, keyOverride?: string): Promise<YouTubeConfig> {
+  const key = keyOverride ?? await resolveYouTubeApiKey(env, db)
   if (!key) {
     throw new ApiError(503, 'youtube_not_configured', 'The YouTube API key is not configured on this deployment')
   }
@@ -508,8 +508,9 @@ export async function ytFetch(
   endpoint: YouTubeEndpoint,
   params: Record<string, string>,
   reservation: YouTubeQuotaReservation,
+  keyOverride?: string,
 ): Promise<JsonObject> {
-  const config = await youtubeConfig(env, db)
+  const config = await youtubeConfig(env, db, keyOverride)
   const url = new URL(`${config.base}/${endpoint}`)
   for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value)
   url.searchParams.set('key', config.key)
