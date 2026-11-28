@@ -344,6 +344,15 @@ describe('discovery routes', () => {
 })
 
 describe('library routes', () => {
+  it('stores podcast progress per account', async () => {
+    const saved = await call('PUT', '/api/music/library/podcasts/episode-1/progress', { body: { positionMs: 12_000, durationMs: 60_000 } })
+    expect(saved.status).toBe(200)
+    const loaded = await call('GET', '/api/music/library/podcasts/episode-1/progress')
+    await expect(json(loaded)).resolves.toMatchObject({ progress: { programId: 'episode-1', positionMs: 12_000, durationMs: 60_000 } })
+    const foreign = await call('GET', '/api/music/library/podcasts/episode-1/progress', { user: MEMBER })
+    await expect(json(foreign)).resolves.toEqual({ progress: null })
+  })
+
   it('stores smart playlist rules and isolates them by account', async () => {
     const created = await call('POST', '/api/music/library/smart-playlists', {
       body: { name: 'Rain', rules: { query: 'rain', source: 'webdav', favoritesOnly: true, sort: 'duration' } },

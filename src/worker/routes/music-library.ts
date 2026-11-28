@@ -50,6 +50,7 @@ import { markMusicRouteDeprecated } from '../music/deprecation'
 import { inspectMusicCover } from '../music/metadata'
 import { translateMusicLyrics } from '../music/lyrics-ai'
 import { MusicSmartPlaylistStore } from '../music/smart-playlist-store'
+import { MusicPodcastProgressStore, MUSIC_PODCAST_PROGRESS_MAX_MS } from '../music/podcast-progress-store'
 
 const TITLE_MAX = 500
 const NAME_MAX = 200
@@ -365,6 +366,23 @@ musicLibraryRoutes.post('/tracks/delete', async (c) => {
     }
   }
   return c.json({ removed: result.removed, skipped: result.skipped })
+})
+
+musicLibraryRoutes.get('/podcasts/:programId/progress', async (c) => {
+  const programId = c.req.param('programId') ?? ''
+  if (!programId || programId.length > 128) throw ApiError.badRequest('A valid programme id is required')
+  const store = new MusicPodcastProgressStore(c.env.DB, c.get('userId'))
+  return c.json({ progress: await store.get(programId) })
+})
+
+musicLibraryRoutes.put('/podcasts/:programId/progress', async (c) => {
+  const programId = c.req.param('programId') ?? ''
+  if (!programId || programId.length > 128) throw ApiError.badRequest('A valid programme id is required')
+  const body = await readJson<{ positionMs?: unknown; durationMs?: unknown }>(c, SMALL_BODY_LIMIT)
+  const positionMs = integer(body.positionMs, 0, MUSIC_PODCAST_PROGRESS_MAX_MS, 0, 'Playback position')
+  const durationMs = integer(body.durationMs, 0, MUSIC_PODCAST_PROGRESS_MAX_MS, 0, 'Episode duration')
+  const store = new MusicPodcastProgressStore(c.env.DB, c.get('userId'))
+  return c.json({ progress: await store.save(programId, positionMs, durationMs) })
 })
 
 musicLibraryRoutes.get('/smart-playlists', async (c) => {

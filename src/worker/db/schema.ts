@@ -5327,6 +5327,19 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
         ON music_smart_playlist(user_id, updated_at DESC)`,
     ],
   },
+  {
+    version: 483,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS music_podcast_progress (
+        user_id TEXT NOT NULL,
+        program_id TEXT NOT NULL,
+        position_ms INTEGER NOT NULL DEFAULT 0,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, program_id)
+      )`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

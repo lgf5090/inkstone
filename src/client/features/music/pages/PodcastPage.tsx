@@ -246,8 +246,21 @@ function PodcastDetailPage({ id }: { id: string }): ReactElement {
     }
   }
 
-  const playProgram = (track: MusicTrack, queue: readonly MusicTrack[]): void => {
-    void useMusicPlayer.getState().playTrack(track, { queue })
+  const playProgram = async (track: MusicTrack, queue: readonly MusicTrack[]): Promise<void> => {
+    const player = useMusicPlayer.getState()
+    const programId = track.programId ?? track.id
+    let resumeMs = 0
+    try {
+      const answer = await musicApi.podcastProgress(programId)
+      if (answer.progress && answer.progress.positionMs > 1_000) {
+        const duration = answer.progress.durationMs || track.durationMs
+        if (duration <= 0 || answer.progress.positionMs < duration - 5_000) resumeMs = answer.progress.positionMs
+      }
+    } catch (error) {
+      console.warn('[inkstone] Podcast progress could not be read; starting from the beginning:', error)
+    }
+    await player.playTrack(track, { queue })
+    if (resumeMs > 0) player.seek(resumeMs)
     if (radio) {
       void useMusicLibrary.getState().touchRecent({
         kind: 'radio',
@@ -257,6 +270,25 @@ function PodcastDetailPage({ id }: { id: string }): ReactElement {
       })
     }
   }
+
+  const currentTrack = useMusicPlayer((state) => state.queue.tracks[state.queue.index] ?? null)
+  const playerStatus = useMusicPlayer((state) => state.status)
+  useEffect(() => {
+    if (!currentTrack || currentTrack.kind !== 'podcast' || playerStatus !== 'playing') return
+    const programId = currentTrack.programId ?? currentTrack.id
+    const save = (): void => {
+      const state = useMusicPlayer.getState()
+      if (state.queue.tracks[state.queue.index]?.id !== currentTrack.id) return
+      void musicApi.savePodcastProgress(programId, state.positionMs, state.durationMs).catch((error: unknown) => {
+        console.warn('[inkstone] Podcast progress could not be saved:', error)
+      })
+    }
+    const timer = window.setInterval(save, 10_000)
+    return () => {
+      window.clearInterval(timer)
+      save()
+    }
+  }, [currentTrack?.id, playerStatus])
 
   const backHref = musicPathFor({ kind: 'podcast' })
 
@@ -345,7 +377,11 @@ function PodcastDetailPage({ id }: { id: string }): ReactElement {
                 <SongList
                   tracks={programs}
                   loading={query.status === 'loading'}
-                  onPlay={playProgram}
+                  onPlay={(track, queue) => {
+                    void playProgram(track, queue).catch((error: unknown) => {
+                      toastFailure(musicText('music.player.error.playback'), error)
+                    })
+                  }}
                 />
                 <Pager page={pageIndex} pageCount={pageCount} onChange={setPageIndex} />
               </>

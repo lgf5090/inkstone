@@ -353,6 +353,12 @@ export const musicApi = {
   historySummary: () => request<MusicHistorySummary>(
     `/api/music/library/history/summary${query({ tzOffset: -new Date().getTimezoneOffset() })}`,
   ),
+  podcastProgress: (programId: string) => request<{ progress: { programId: string; positionMs: number; durationMs: number; updatedAt: number } | null }>(`/api/music/library/podcasts/${encodeURIComponent(programId)}/progress`),
+  savePodcastProgress: (programId: string, positionMs: number, durationMs: number) =>
+    request<{ progress: { programId: string; positionMs: number; durationMs: number; updatedAt: number } }>(`/api/music/library/podcasts/${encodeURIComponent(programId)}/progress`, {
+      method: 'PUT',
+      body: { positionMs, durationMs },
+    }),
   deleteHistory: (id: string) =>
     request<{ ok: true }>(`/api/music/library/history/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   clearHistory: () =>
