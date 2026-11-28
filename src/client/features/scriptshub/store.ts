@@ -28,6 +28,7 @@ import { t } from '../../lib/i18n'
 export interface ScriptsHubState {
   overview: ScriptsHubOverview | null
   overviewLoading: boolean
+  overviewError: string | null
   snippets: ScriptSnippetSummary[]
   total: number
   listLoading: boolean
@@ -157,6 +158,7 @@ function patchRow(
 export const useScriptsHub = create<ScriptsHubState>()((set, get) => ({
   overview: null,
   overviewLoading: false,
+  overviewError: null,
   snippets: [],
   total: 0,
   listLoading: false,
@@ -172,13 +174,12 @@ export const useScriptsHub = create<ScriptsHubState>()((set, get) => ({
   },
 
   async refreshOverview() {
-    set({ overviewLoading: true })
+    set({ overviewLoading: true, overviewError: null })
     try {
       const overview = await scriptshubApi.overview()
       set({ overview, overviewLoading: false })
     } catch (error) {
-      set({ overviewLoading: false })
-      throw error
+      set({ overviewLoading: false, overviewError: messageOf(error) })
     }
   },
 

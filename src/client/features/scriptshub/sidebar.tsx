@@ -64,9 +64,16 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate, onBef
   onBeforeStats?: () => Promise<boolean>
 }) {
   const overview = useScriptsHub((state) => state.overview)
+  const overviewError = useScriptsHub((state) => state.overviewError)
+  const refreshOverview = useScriptsHub((state) => state.refreshOverview)
   const query = useScriptsHub((state) => state.query)
   const loadList = useScriptsHub((state) => state.loadList)
   const toast = useUi((state) => state.toast)
+  const reportError = (error: unknown) => toast({
+    title: t('scriptshub.toast.action_failed'),
+    description: error instanceof Error ? error.message : String(error),
+    tone: 'danger',
+  })
   const folders = overview?.folders ?? []
   const tags = overview?.tags ?? []
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set())
@@ -82,10 +89,20 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate, onBef
   const moveTree = useMemo(() => folderTree.map(toMoveFolder), [folderTree])
 
   const moveSnippet = async (snippetId: string, folderId: string | null) => {
-    await useScriptsHub.getState().patchSnippet(snippetId, { folderId })
-    onNavigate?.()
+    try {
+      await useScriptsHub.getState().patchSnippet(snippetId, { folderId })
+      onNavigate?.()
+    } catch (error) {
+      reportError(error)
+    }
   }
-  const arrangeFolders = (orderedIds: readonly string[]) => useScriptsHub.getState().arrangeFolderSiblings(orderedIds)
+  const arrangeFolders = async (orderedIds: readonly string[]) => {
+    try {
+      await useScriptsHub.getState().arrangeFolderSiblings(orderedIds)
+    } catch (error) {
+      reportError(error)
+    }
+  }
 
   const chooseFilter = (id: FilterId) => {
     void loadList({ quick: id, folderId: null, tagId: null, offset: 0 })
@@ -116,6 +133,8 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate, onBef
         await useScriptsHub.getState().updateTag(dialog.id, { name: dialog.name, color: dialog.color })
       }
       setDialog(null)
+    } catch (error) {
+      reportError(error)
     } finally {
       setSaving(false)
     }
@@ -128,7 +147,12 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate, onBef
       confirmLabel: t('scriptshub.common.delete'),
       tone: 'danger',
     })
-    if (agreed) await useScriptsHub.getState().deleteFolder(folder.id)
+    if (!agreed) return
+    try {
+      await useScriptsHub.getState().deleteFolder(folder.id)
+    } catch (error) {
+      reportError(error)
+    }
   }
 
   const deleteTag = async (tag: ScriptTag) => {
@@ -138,13 +162,22 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate, onBef
       confirmLabel: t('scriptshub.common.delete'),
       tone: 'danger',
     })
-    if (agreed) await useScriptsHub.getState().deleteTag(tag.id)
+    if (!agreed) return
+    try {
+      await useScriptsHub.getState().deleteTag(tag.id)
+    } catch (error) {
+      reportError(error)
+    }
   }
 
   const moveFolder = async (folderId: string, parentId: string | null, position?: number) => {
     const targetPath = folderPathOf(folders, parentId)
     if (targetPath.some((entry) => entry.id === folderId)) return
-    await useScriptsHub.getState().updateFolder(folderId, { parentId, ...(position === undefined ? {} : { position }) })
+    try {
+      await useScriptsHub.getState().updateFolder(folderId, { parentId, ...(position === undefined ? {} : { position }) })
+    } catch (error) {
+      reportError(error)
+    }
   }
 
   const copyFolderPath = async (folder: ScriptFolder) => {
@@ -155,13 +188,17 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate, onBef
 
   const createInFolder = async (folderId: string | null) => {
     if (onBeforeCreate && !await onBeforeCreate()) return
-    const detail = await useScriptsHub.getState().create({
-      title: t('scriptshub.defaults.new_title'),
-      folderId,
-      language: 'shell',
-    })
-    await useScriptsHub.getState().select(detail.id)
-    onNavigate?.()
+    try {
+      const detail = await useScriptsHub.getState().create({
+        title: t('scriptshub.defaults.new_title'),
+        folderId,
+        language: 'shell',
+      })
+      await useScriptsHub.getState().select(detail.id)
+      onNavigate?.()
+    } catch (error) {
+      reportError(error)
+    }
   }
 
   const content = (
@@ -219,6 +256,13 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate, onBef
         </button>
       </nav>
 
+      {overviewError && (
+        <div role="alert" className="mx-2 mt-2 rounded-[var(--r-md)] border border-[var(--danger)]/40 bg-[var(--danger-soft)] p-2 text-[length:var(--text-11)] text-[var(--danger)]">
+          <p>{t('scriptshub.sidebar.overview_error')}</p>
+          <Button size="sm" variant="ghost" className="mt-1" onClick={() => void refreshOverview()}>{t('scriptshub.common.retry')}</Button>
+        </div>
+      )}
+
       <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pb-3">
         <section aria-labelledby="scriptshub-folders-heading">
           <div className="flex items-center gap-1 px-1.5">
@@ -253,7 +297,7 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate, onBef
                 onChoose={chooseFolder}
                 onNew={(parentId) => setDialog({ kind: 'folder', mode: 'create', parentId, name: '', color: null })}
                 onRename={(folder) => setDialog({ kind: 'folder', mode: 'rename', id: folder.id, name: folder.name, color: folder.color })}
-                onStyle={(folder, patch) => void useScriptsHub.getState().updateFolder(folder.id, patch)}
+                onStyle={(folder, patch) => void useScriptsHub.getState().updateFolder(folder.id, patch).catch(reportError)}
                 onDelete={deleteFolder}
                 onMove={moveFolder}
                 onArrange={arrangeFolders}
@@ -310,7 +354,7 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate, onBef
                 onChoose={chooseTag}
                 onNew={(parentId) => setDialog({ kind: 'tag', mode: 'create', parentId, name: '', color: null })}
                 onRename={(tag) => setDialog({ kind: 'tag', mode: 'rename', id: tag.id, name: tag.name, color: tag.color })}
-                onStyle={(tag, patch) => void useScriptsHub.getState().updateTag(tag.id, patch)}
+                onStyle={(tag, patch) => void useScriptsHub.getState().updateTag(tag.id, patch).catch(reportError)}
                 onDelete={deleteTag}
               />
             ))}

@@ -155,6 +155,13 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
 }) {
   const wide = useMediaQuery('(min-width: 1280px)')
   const toast = useUi((state) => state.toast)
+  const patchSafely = (input: Parameters<typeof patch>[1]) => {
+    void patch(detail.id, input).catch((error: unknown) => toast({
+      title: t('scriptshub.toast.action_failed'),
+      description: error instanceof Error ? error.message : String(error),
+      tone: 'danger',
+    }))
+  }
   const save = useScriptsHub((state) => state.save)
   const remove = useScriptsHub((state) => state.remove)
   const patch = useScriptsHub((state) => state.patchSnippet)
@@ -175,6 +182,9 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
   const [fileMenuKey, setFileMenuKey] = useState<string | null>(null)
   const publishRef = useRef<HTMLDivElement>(null)
   const [assets, setAssets] = useState<ScriptAsset[]>([])
+  const [assetsLoading, setAssetsLoading] = useState(false)
+  const [assetsError, setAssetsError] = useState<string | null>(null)
+  const [assetReload, setAssetReload] = useState(0)
   const [assetBusy, setAssetBusy] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
   const moreAnchor = useRef<HTMLButtonElement>(null)
@@ -246,17 +256,22 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
 
   useEffect(() => {
     let alive = true
+    setAssetsLoading(true)
+    setAssetsError(null)
     void scriptshubApi.assets(detail.id).then((response) => {
-      if (alive) setAssets(response.assets)
-    }).catch(() => {
-      // Attachments are supplementary: a refused list leaves the panel empty instead of taking the
-      // editor down, and the upload button still reports its own failure.
-      if (alive) setAssets([])
+      if (!alive) return
+      setAssets(response.assets)
+    }).catch((error: unknown) => {
+      if (!alive) return
+      setAssets([])
+      setAssetsError(error instanceof Error ? error.message : String(error))
+    }).finally(() => {
+      if (alive) setAssetsLoading(false)
     })
     return () => {
       alive = false
     }
-  }, [detail.id])
+  }, [assetReload, detail.id])
 
   const modify = (change: (current: Draft) => Draft) => {
     if (saving) return
@@ -544,14 +559,14 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                 <IconButton
                   label={detail.isFavorite ? t('scriptshub.editor.unfavorite') : t('scriptshub.editor.favorite')}
                   active={detail.isFavorite}
-                  onClick={() => void patch(detail.id, { isFavorite: !detail.isFavorite })}
+                  onClick={() => patchSafely({ isFavorite: !detail.isFavorite })}
                 >
                   <Star size={15} aria-hidden="true" />
                 </IconButton>
                 <IconButton
                   label={detail.isPinned ? t('scriptshub.editor.unpin') : t('scriptshub.editor.pin')}
                   active={detail.isPinned}
-                  onClick={() => void patch(detail.id, { isPinned: !detail.isPinned })}
+                  onClick={() => patchSafely({ isPinned: !detail.isPinned })}
                 >
                   <Pin size={15} aria-hidden="true" />
                 </IconButton>
@@ -593,7 +608,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                     disabled={saving}
                     aria-label={t('scriptshub.editor.remove_tag', { name: tag.name })}
                     onClick={() => modify((current) => ({ ...current, tags: current.tags.filter((id) => id !== tag.id) }))}
-                    className="text-[var(--text-quaternary)] hover:text-[var(--danger)]"
+                    className="inline-flex min-h-6 min-w-6 items-center justify-center text-[var(--text-quaternary)] hover:text-[var(--danger)]"
                   >
                     ×
                   </button>
@@ -606,7 +621,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
 
             <div className="mt-2.5 flex min-h-0 flex-1 flex-col">
               <div role="tablist" aria-label={t('scriptshub.editor.files')} className="flex items-center gap-0.5 overflow-x-auto border-b border-[var(--border-subtle)] pb-1">
-                {draft.files.map((file) => {
+                {draft.files.map((file, index) => {
                   const publication = detail.publications.find((entry) => entry.fileId === file.id) ?? null
                   return (
                   <div
@@ -645,8 +660,23 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                       <button
                         type="button"
                         role="tab"
+                        id={`scriptshub-file-tab-${file.key}`}
+                        aria-controls="scriptshub-file-panel"
                         aria-selected={activeKey === file.key}
+                        tabIndex={activeKey === file.key ? 0 : -1}
                         onClick={() => setActiveKey(file.key)}
+                        onKeyDown={(event) => {
+                          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+                          event.preventDefault()
+                          const tabs = [...event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []]
+                          const next = event.key === 'Home' ? 0
+                            : event.key === 'End' ? draft.files.length - 1
+                              : (index + (event.key === 'ArrowRight' ? 1 : -1) + draft.files.length) % draft.files.length
+                          const target = draft.files[next]
+                          if (!target) return
+                          setActiveKey(target.key)
+                          tabs[next]?.focus()
+                        }}
                         onDoubleClick={() => startFileRename(file)}
                         className={cn(
                           'flex h-8 max-w-[200px] items-center gap-1.5 px-2 text-[length:var(--text-11-5)]',
@@ -659,7 +689,10 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                     )}
                     {publication && (
                       <Tooltip label={t('scriptshub.publish.tab_published', { path: publication.path })} side="bottom">
-                        <span className="mx-0.5 size-1.5 shrink-0 rounded-full bg-[var(--success)]" aria-hidden="true" />
+                        <span className="mx-0.5 inline-flex size-1.5 shrink-0 items-center justify-center">
+                          <span aria-hidden="true" className="block size-1.5 rounded-full bg-[var(--success)]" />
+                          <span className="sr-only">{t('scriptshub.publish.tab_published', { path: publication.path })}</span>
+                        </span>
                       </Tooltip>
                     )}
                     <IconButton
@@ -667,7 +700,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                       size="xs"
                       disabled={saving}
                       onClick={() => void deleteFile(file.key)}
-                      className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+                      className="opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
                     >
                       <Trash2 size={10} aria-hidden="true" />
                     </IconButton>
@@ -692,7 +725,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
               )}
 
               {activeFile && (
-                <>
+                <div id="scriptshub-file-panel" role="tabpanel" aria-labelledby={`scriptshub-file-tab-${activeFile.key}`} className="min-h-0">
                   <ScriptCodeEditor
                     value={activeFile.content}
                     language={activeFile.language}
@@ -741,7 +774,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                       />
                     </div>
                   </div>
-                </>
+                </div>
               )}
             </div>
           </main>
@@ -783,7 +816,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                   checked={detail.isDeprecated}
                   disabled={saving}
                   label={t('scriptshub.editor.deprecated')}
-                  onChange={(next) => void patch(detail.id, { isDeprecated: next })}
+                  onChange={(next) => patchSafely({ isDeprecated: next })}
                 />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)]">{t('scriptshub.editor.deprecated')}</span>
@@ -808,7 +841,14 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                   {assetBusy ? <Spinner size={11} /> : <Plus size={12} aria-hidden="true" />}
                 </IconButton>
               </div>
-              {assets.length === 0 ? (
+              {assetsLoading ? (
+                <div className="mt-2 flex justify-center py-2"><Spinner size={13} /></div>
+              ) : assetsError ? (
+                <div role="alert" className="mt-2 space-y-1 text-[length:var(--text-10-5)] text-[var(--danger)]">
+                  <p>{t('scriptshub.assets.load_failed')}</p>
+                  <Button size="sm" variant="ghost" onClick={() => setAssetReload((value) => value + 1)}>{t('scriptshub.common.retry')}</Button>
+                </div>
+              ) : assets.length === 0 ? (
                 <p className="mt-2 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('scriptshub.assets.empty')}</p>
               ) : (
                 <ul className="mt-2 space-y-1">

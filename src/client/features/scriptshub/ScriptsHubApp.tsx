@@ -14,7 +14,7 @@ import { navigateToPath, usePathname } from '../../lib/app-history'
 import { useBreakpoint } from '../../lib/hooks'
 import { useUi } from '../../store/ui'
 import { Button, IconButton } from '../../components/primitives'
-import { Menu, hasOpenLayer, type MenuItem } from '../../components/overlay'
+import { Drawer, Menu, hasOpenLayer, type MenuItem } from '../../components/overlay'
 import { AssistantDock } from '../chat/AssistantDock'
 import { SnippetsSidebar } from './sidebar'
 import { SnippetList } from './snippet-list'
@@ -45,6 +45,7 @@ export function ScriptsHubApp() {
   const overview = useScriptsHub((state) => state.overview)
   const query = useScriptsHub((state) => state.query)
   const snippets = useScriptsHub((state) => state.snippets)
+  const total = useScriptsHub((state) => state.total)
   const selectedId = useScriptsHub((state) => state.selectedId)
   const detail = useScriptsHub((state) => state.detail)
   const detailLoading = useScriptsHub((state) => state.detailLoading)
@@ -66,7 +67,7 @@ export function ScriptsHubApp() {
   const searchRef = useRef<HTMLInputElement>(null)
   const exportAnchor = useRef<HTMLButtonElement>(null)
   const draftDirtyRef = useRef(false)
-  const isStats = pathname === '/scripts/stats' || pathname.startsWith('/scripts/stats?')
+  const isStats = pathname === '/scripts/stats'
   const setDraftDirty = useCallback((dirty: boolean) => {
     draftDirtyRef.current = dirty
   }, [])
@@ -238,7 +239,7 @@ export function ScriptsHubApp() {
           </IconButton>
           <div className="min-w-0 flex-1">
             <p className="truncate text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">{t('scriptshub.sidebar.title')}</p>
-            <p className="truncate text-[length:var(--text-10)] text-[var(--text-quaternary)]">{t('scriptshub.list.count', { count: snippets.length })}</p>
+            <p className="truncate text-[length:var(--text-10)] text-[var(--text-quaternary)]">{t('scriptshub.list.count', { count: total })}</p>
           </div>
           <IconButton label={t('scriptshub.import.title')} onClick={() => setImportOpen(true)}>
             <Upload size={16} aria-hidden="true" />
@@ -260,9 +261,9 @@ export function ScriptsHubApp() {
           />
         </div>
         {selectedId && (
-          <div className="fixed inset-0 z-[var(--z-drawer)] flex flex-col bg-[var(--bg-base)] pt-[env(safe-area-inset-top)]">
-            <div className="min-h-0 flex-1">{editor}</div>
-          </div>
+          <Drawer open side="right" width={window.innerWidth} onClose={() => void guardSelect(null)} ariaLabel={t('scriptshub.sidebar.title')} bodyClassName="overflow-hidden">
+            {editor}
+          </Drawer>
         )}
         {drawerOpen && <SnippetsSidebar mobile onNavigate={() => setDrawerOpen(false)} onBeforeCreate={() => discardCurrentDraft()} onBeforeStats={() => discardCurrentDraft()} />}
         <ImportDialog open={importOpen} folders={folders} onClose={() => setImportOpen(false)} onImported={() => void bootstrap()} />

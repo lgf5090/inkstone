@@ -31,7 +31,7 @@ import type {
   ScriptTagInput,
   ScriptsHubOverview,
 } from '@shared/scriptshub/types'
-import { request } from '../../lib/api'
+import { request, routeApiError } from '../../lib/api'
 
 function queryString(query: Record<string, string | number | null | undefined>): string {
   const params = new URLSearchParams()
@@ -154,7 +154,10 @@ export const scriptshubApi = {
       headers: { 'X-Inkstone-Client': '1' },
       credentials: 'same-origin',
     })
-    if (!response.ok) throw new Error(`Export failed (${response.status})`)
+    if (!response.ok) {
+      const body = await response.json().catch(() => null) as unknown
+      throw routeApiError(response.status, body)
+    }
     return response.text()
   },
 

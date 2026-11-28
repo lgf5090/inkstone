@@ -14596,8 +14596,6 @@ const allowed = new Map([
   ]],
   ["src/client/features/scriptshub/snippet-editor.tsx", [
     "/**\n * One snippet's editor.\n *\n * The draft is local until Save: every file tab, the description, the tags and the folder are edited\n * here and written together, so a version is a version of the whole snippet rather than of whichever\n * text box happened to be focused. The right column holds the facts that are not code — source,\n * notes, publication, assets and history — and it is the same column on a phone, below the editor.\n */",
-    "// Attachments are supplementary: a refused list leaves the panel empty instead of taking the",
-    "// editor down, and the upload button still reports its own failure.",
     "// A row's \"version history\" or \"publication\" menu item selects the snippet and asks the editor to",
     "// open that surface; it is handled once and then cleared so a later selection starts on the code.",
   ]],

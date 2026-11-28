@@ -53,6 +53,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   useScriptsHub.setState({
     overview: null,
+    overviewLoading: false,
+    overviewError: null,
     snippets: [],
     total: 0,
     query: { search: '', folderId: null, tagId: null, quick: 'all', sort: 'updated', limit: 50, offset: 0 },
@@ -66,6 +68,13 @@ beforeEach(() => {
 })
 
 describe('ScriptsHub request ordering', () => {
+  it('records overview failures without creating an unhandled rejection', async () => {
+    vi.mocked(scriptshubApi.overview).mockRejectedValueOnce(new Error('offline'))
+    await expect(useScriptsHub.getState().refreshOverview()).resolves.toBeUndefined()
+    expect(useScriptsHub.getState().overviewError).toBe('offline')
+    expect(useScriptsHub.getState().overviewLoading).toBe(false)
+  })
+
   it('ignores an older list response that arrives after the newest query', async () => {
     const older = deferred<ScriptListResponse>()
     const newer = deferred<ScriptListResponse>()

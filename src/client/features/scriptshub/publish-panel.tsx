@@ -111,12 +111,17 @@ export function PublishPanel({ detail, activeFileId }: {
     setError(null)
     try {
       if (editing) {
-        const updated = await updatePublication(editing.id, {
-          path,
-          visibility,
-          allowVersions,
-          expiresAt: expiresOn ? Date.parse(`${expiresOn}T23:59:59`) : null,
-        })
+        const expiresAt = expiresOn ? Date.parse(`${expiresOn}T23:59:59`) : null
+        const patch: Parameters<typeof updatePublication>[1] = {}
+        if (path !== editing.path) patch.path = path
+        if (visibility !== editing.visibility) patch.visibility = visibility
+        if (allowVersions !== editing.allowVersions) patch.allowVersions = allowVersions
+        if (expiresAt !== editing.expiresAt) patch.expiresAt = expiresAt
+        if (Object.keys(patch).length === 0) {
+          setOpen(false)
+          return
+        }
+        const updated = await updatePublication(editing.id, patch)
         if (updated.token) setMinted((current) => ({ ...current, [editing.id]: updated.token! }))
         toast({ title: t('scriptshub.publish.updated'), tone: 'success' })
       } else {
@@ -146,7 +151,11 @@ export function PublishPanel({ detail, activeFileId }: {
   }
 
   const toggleEnabled = async (publication: NonNullable<ScriptSnippetDetail['publications'][number]>, next: boolean) => {
-    await updatePublication(publication.id, { isEnabled: next })
+    try {
+      await updatePublication(publication.id, { isEnabled: next })
+    } catch (error) {
+      toast({ title: t('scriptshub.publish.failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' })
+    }
   }
 
   const rotate = async (publication: NonNullable<ScriptSnippetDetail['publications'][number]>) => {
@@ -173,7 +182,12 @@ export function PublishPanel({ detail, activeFileId }: {
       confirmLabel: t('scriptshub.publish.unpublish'),
       tone: 'danger',
     })
-    if (agreed) await deletePublication(publication.id)
+    if (!agreed) return
+    try {
+      await deletePublication(publication.id)
+    } catch (error) {
+      toast({ title: t('scriptshub.publish.failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' })
+    }
   }
 
   return (

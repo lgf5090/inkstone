@@ -129,7 +129,12 @@ export function RevisionsPanel({ detail, activeFileId, beforeRestore, onClose }:
     setError(null)
     void Promise.all([
       scriptshubApi.readRevision(detail.id, selected),
-      selected > 1 ? scriptshubApi.readRevision(detail.id, selected - 1) : Promise.resolve(null),
+      selected > 1
+        ? scriptshubApi.readRevision(detail.id, selected - 1).catch((readError: unknown) => {
+            if ((readError as { status?: number }).status === 404) return null
+            throw readError
+          })
+        : Promise.resolve(null),
     ]).then(([read, prior]) => {
       if (!alive) return
       setSnapshot(read)
