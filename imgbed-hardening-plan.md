@@ -20,8 +20,8 @@
 ### P0：安全与数据安全
 
 - [x] P0-1 对外接口脱敏渠道凭据、敏感 headers 与外链
-- [ ] P0-2 移动/重命名目标预检、防覆盖与 DB 失败补偿
-- [ ] P0-3 S3 CopyObject 编码、Content-Type 与 200 内嵌错误处理
+- [x] P0-2 移动/重命名目标预检、防覆盖与 DB 失败补偿
+- [x] P0-3 S3 CopyObject 编码、Content-Type 与 200 内嵌错误处理
 - [ ] P0-4 文件引用稳定渠道 ID，渠道改名/删除引用保护
 - [ ] P0-5 Block/白名单文件禁止公开直链绕过
 
@@ -74,7 +74,9 @@
 |---|---|---|---|
 | 初始化 | `a196333e0` | worktree 与分支创建、依赖安装中 | 完成 |
 | P0-1 | `c4823c6db` | 3 个脱敏回归 + 25 个现有测试通过 | 完成 |
+| P0-2/P0-3 | `591b52419` | 6 个移动安全 + 35 个现有测试、类型检查通过 | 完成 |
 
 ## 验证记录
 
 - P0-1：`imgbed-channel-redaction.test.ts`、`imgbed-core.test.ts`、`imgbed-routes.test.ts` 共 28 个用例通过。
+- P0-2/P0-3：移动安全、核心与路由集成共 41 个用例通过；`typecheck`、`typecheck:tests` 通过。
