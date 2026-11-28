@@ -332,4 +332,3 @@ function IssueList({ issues }: { issues: YouTubeSubscriptionTransferPreview['iss
     </div>
   )
 }
-
