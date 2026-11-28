@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Copy, Eye, ExternalLink, Heart, MessageCircle, Pin, Play, ThumbsUp } from 'lucide-react'
+import { Check, Copy, Eye, ExternalLink, Heart, MessageCircle, Pin, Play, ThumbsUp, TriangleAlert } from 'lucide-react'
 import type { SavedYouTubeVideo, YouTubeTag, YouTubeVideo } from '@shared/youtube/model'
 import { formatCount, formatPublished, parseDuration } from '@shared/youtube/model'
 import { cn } from '../../../lib/cn'
@@ -27,21 +27,34 @@ export function VideoRow({
   const saveVideo = useYoutubeStore((state) => state.saveVideo)
   const [sourceIndex, setSourceIndex] = useState(0)
   const [copied, setCopied] = useState(false)
-  const [menuOpen, setMenuOpen] = useState(false)
-  const rowRef = useRef<HTMLLIElement>(null)
   const menu = useContextMenu()
   const copyTimer = useRef(0)
 
   useEffect(() => () => window.clearTimeout(copyTimer.current), [])
+  useEffect(() => setSourceIndex(0), [video.id])
 
   const sources = useMemo(
-    () => [thumbnailUrl(video.id), video.thumbnailUrl, video.thumbnailHighUrl].filter((src): src is string => Boolean(src)),
+    () => [
+      thumbnailUrl(video.id),
+      proxiedImageUrl(video.thumbnailUrl),
+      proxiedImageUrl(video.thumbnailHighUrl),
+    ].filter((src): src is string => Boolean(src)),
     [video.id, video.thumbnailUrl, video.thumbnailHighUrl],
   )
   const imageSrc = sources[sourceIndex]
+  const advanceImageSource = () => {
+    if (sourceIndex >= sources.length - 1) return
+    if (sourceIndex === 0) {
+      console.warn('[youtube] same-origin thumbnail failed; using the proxied remote fallback', video.id)
+    }
+    setSourceIndex((index) => index + 1)
+  }
   const duration = parseDuration(video.duration) || (/^\d+(?::\d{2}){1,2}$/.test(video.duration) ? video.duration : '')
   const published = formatPublished(video.publishedAt, getLocale())
-  const assignedTags = allTags.filter((tag) => saved?.tagIds.includes(tag.id))
+  const assignedTags = useMemo(() => {
+    const assigned = new Set(saved?.tagIds ?? [])
+    return allTags.filter((tag) => assigned.has(tag.id))
+  }, [allTags, saved?.tagIds])
 
   const fail = (error: unknown) => {
     useUi.getState().toast({
@@ -115,9 +128,7 @@ export function VideoRow({
 
   return (
     <li
-      ref={rowRef}
       onContextMenu={(event) => {
-        setMenuOpen(false)
         menu.onContextMenu(event)
       }}
       className={cn(
@@ -147,12 +158,22 @@ export function VideoRow({
               alt=""
               loading="lazy"
               referrerPolicy="no-referrer"
-              onError={() => setSourceIndex((index) => index + 1)}
+              onError={advanceImageSource}
               className="size-full object-cover"
             />
           ) : (
             <span className="flex size-full items-center justify-center text-[var(--text-quaternary)]">
               <Play size={20} aria-hidden="true" />
+            </span>
+          )}
+          {sourceIndex > 0 && imageSrc && (
+            <span
+              role="status"
+              title={t('youtube.failed')}
+              className="absolute top-1 right-1 rounded-[var(--r-xs)] bg-[var(--yt-scrim)] p-0.5 text-[var(--yt-scrim-fg)]"
+            >
+              <TriangleAlert size={12} aria-hidden="true" />
+              <span className="sr-only">{t('youtube.failed')}</span>
             </span>
           )}
           {video.isLive && (
@@ -235,8 +256,11 @@ export function VideoRow({
           </div>
         </div>
       </div>
-      {menuOpen && <Menu anchor={rowRef} open onClose={() => setMenuOpen(false)} items={items} align="end" />}
       {menu.point && <Menu anchor={menu.point} open onClose={menu.close} items={items} />}
     </li>
   )
+}
+
+function proxiedImageUrl(value: string): string {
+  return value ? `/api/cloudflare/store/image?url=${encodeURIComponent(value)}` : ''
 }

@@ -120,7 +120,9 @@ describe('AddChannelDialog', () => {
       t('youtube.channels.subscriber_count', { count: formatCount(channel.subscriberCount) }),
     )
     expect(document.body.textContent).toContain(channel.customUrl ?? '')
-    expect(document.body.querySelector('img')?.getAttribute('src')).toBe(channel.thumbnailUrl)
+    expect(document.body.querySelector('img')?.getAttribute('src')).toBe(
+      `/api/cloudflare/store/image?url=${encodeURIComponent(channel.thumbnailUrl)}`,
+    )
 
     await click(t('youtube.channels.add_subscription'))
 
@@ -131,6 +133,21 @@ describe('AddChannelDialog', () => {
       pinned: false,
     })
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('uses an icon when an unsaved channel preview cannot be proxied', async () => {
+    vi.mocked(fetchChannel).mockResolvedValue({ channel })
+    rendered = renderElement(<AddChannelDialog open onClose={() => {}} existingIds={new Set()} />)
+
+    await type(node(document.body.querySelector('input'), 'the channel field'), channel.id)
+    await click(t('youtube.channels.query'))
+    const image = node(document.body.querySelector('img'), 'the channel preview image')
+    await act(async () => {
+      image.dispatchEvent(new Event('error'))
+    })
+
+    expect(document.body.querySelector('img')).toBeNull()
+    expect(document.body.textContent).toContain(channel.title)
   })
 
   it('clears a stale preview as soon as the channel reference changes', async () => {
@@ -200,6 +217,16 @@ describe('AddPlaylistDialog', () => {
 
     expect(vi.mocked(fetchChannel)).toHaveBeenCalledWith('@studio', expect.any(AbortSignal))
     expect(vi.mocked(fetchChannelPlaylists)).toHaveBeenCalledWith(channel.id, undefined, expect.any(AbortSignal))
+    expect(document.body.textContent).toContain('First playlist')
+    const preview = node(document.body.querySelector('img'), 'the playlist preview image')
+    expect(preview.getAttribute('src')).toBe(
+      `/api/cloudflare/store/image?url=${encodeURIComponent(playlist('PLfirst', 'First playlist').thumbnailUrl)}`,
+    )
+
+    await act(async () => {
+      preview.dispatchEvent(new Event('error'))
+    })
+    expect(document.body.querySelector('img')).toBeNull()
     expect(document.body.textContent).toContain('First playlist')
   })
 

@@ -36,6 +36,7 @@ export function AddPlaylistDialog({
   const [error, setError] = useState<string | null>(null)
   const [addedIds, setAddedIds] = useState<string[]>([])
   const [savingId, setSavingId] = useState<string | null>(null)
+  const [failedThumbnails, setFailedThumbnails] = useState<Set<string>>(() => new Set())
   // Late pages of a lookup the reader has replaced must not append to the new list.
   const generationRef = useRef(0)
   const controllerRef = useRef<AbortController | null>(null)
@@ -53,6 +54,7 @@ export function AddPlaylistDialog({
     setError(null)
     setAddedIds([])
     setSavingId(null)
+    setFailedThumbnails(new Set())
   }, [open])
 
   useEffect(() => () => controllerRef.current?.abort(), [])
@@ -76,6 +78,7 @@ export function AddPlaylistDialog({
       setNextPageToken(null)
       setQueried(false)
       setLookupValue('')
+      setFailedThumbnails(new Set())
     }
     try {
       const channelId = /^UC[A-Za-z0-9_-]{22}$/.test(reference)
@@ -147,6 +150,7 @@ export function AddPlaylistDialog({
               setQueried(false)
               setLookupValue('')
               setAddedIds([])
+              setFailedThumbnails(new Set())
               if (error) setError(null)
             }}
             onKeyDown={(event) => {
@@ -183,12 +187,17 @@ export function AddPlaylistDialog({
                   className="flex items-center gap-[var(--sp-2-5)] bg-[var(--bg-sunken)] p-[var(--sp-2)]"
                 >
                   <div className="flex h-[54px] w-[96px] shrink-0 items-center justify-center overflow-hidden rounded-[var(--r-sm)] bg-[var(--bg-hover)]">
-                    {playlist.thumbnailUrl ? (
+                    {playlist.thumbnailUrl && !failedThumbnails.has(playlist.id) ? (
                       <img
-                        src={playlist.thumbnailUrl}
+                        src={proxiedPreviewUrl(playlist.thumbnailUrl)}
                         alt=""
                         loading="lazy"
                         referrerPolicy="no-referrer"
+                        onError={() => setFailedThumbnails((current) => {
+                          const next = new Set(current)
+                          next.add(playlist.id)
+                          return next
+                        })}
                         className="size-full object-cover"
                       />
                     ) : (
@@ -288,4 +297,8 @@ function barePlaylist(id: string): YouTubePlaylist {
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+function proxiedPreviewUrl(value: string): string {
+  return `/api/cloudflare/store/image?url=${encodeURIComponent(value)}`
 }

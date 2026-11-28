@@ -1,5 +1,5 @@
 /** The subscribed channels: pin/reorder, a right-click menu, and a touch-reachable more button. */
-import { useRef, useState, type DragEvent } from 'react'
+import { useMemo, useRef, useState, type DragEvent } from 'react'
 import { ArrowDown, ArrowUp, ChevronRight, Copy, ExternalLink, MoreHorizontal, Pin, Plus, Trash2, Tv } from 'lucide-react'
 import type { SavedYouTubeChannel } from '@shared/youtube/model'
 import { cn } from '../../../lib/cn'
@@ -7,6 +7,7 @@ import { t } from '../../../lib/i18n'
 import { confirm, Menu, Tooltip, useContextMenu, type MenuItem } from '../../../components/overlay'
 import { Button, IconButton } from '../../../components/primitives'
 import { useUi } from '../../../store/ui'
+import { channelIconUrl } from '../api'
 import { useYoutubeStore } from '../store'
 import { SidebarLink } from './SidebarLink'
 
@@ -27,9 +28,19 @@ export function ChannelSection({
 }) {
   const reorderChannels = useYoutubeStore((state) => state.reorderChannels)
   const [draggingId, setDraggingId] = useState<string | null>(null)
-  const ordered = channels.toSorted((left, right) => Number(right.pinned) - Number(left.pinned)
+  const { ordered, edges } = useMemo(() => {
+    const ordered = channels.toSorted((left, right) => Number(right.pinned) - Number(left.pinned)
       || left.sortOrder - right.sortOrder
       || right.updatedAt - left.updatedAt)
+    const edges = new Map<string, { first: boolean; last: boolean }>()
+    for (const pinned of [true, false]) {
+      const group = ordered.filter((entry) => entry.pinned === pinned)
+      for (const [index, entry] of group.entries()) {
+        edges.set(entry.id, { first: index === 0, last: index === group.length - 1 })
+      }
+    }
+    return { ordered, edges }
+  }, [channels])
 
   const move = (channel: SavedYouTubeChannel, direction: -1 | 1) => {
     const group = ordered.filter((entry) => entry.pinned === channel.pinned)
@@ -87,14 +98,14 @@ export function ChannelSection({
             </div>
           ) : (
             ordered.map((channel) => {
-              const group = ordered.filter((entry) => entry.pinned === channel.pinned)
+              const edge = edges.get(channel.id)
               return (
               <ChannelRow
                 key={channel.id}
                 channel={channel}
                 active={activeChannelId === channel.id}
-                first={group[0]?.id === channel.id}
-                last={group[group.length - 1]?.id === channel.id}
+                first={edge?.first ?? false}
+                last={edge?.last ?? false}
                 dragging={draggingId === channel.id}
                 onSelect={onSelect}
                 onMove={move}
@@ -282,7 +293,7 @@ function ChannelAvatar({ channel }: { channel: SavedYouTubeChannel }) {
   if (failed || !channel.data.thumbnailUrl) return <Tv size={14} />
   return (
     <img
-      src={channel.data.thumbnailUrl}
+      src={channelIconUrl(channel.id)}
       alt=""
       loading="lazy"
       referrerPolicy="no-referrer"

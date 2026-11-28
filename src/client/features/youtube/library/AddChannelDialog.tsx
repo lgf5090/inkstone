@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Search } from 'lucide-react'
+import { Search, Tv } from 'lucide-react'
 import { formatCount, type YouTubeChannel } from '@shared/youtube/model'
 import { Button, Spinner } from '../../../components/primitives'
 import { Input, commitOnEnter } from '../../../components/form'
@@ -7,7 +7,7 @@ import { Modal } from '../../../components/overlay'
 import { ApiError } from '../../../lib/api'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
-import { channelIconUrl, fetchChannel } from '../api'
+import { fetchChannel } from '../api'
 import { useYoutubeStore } from '../store'
 
 /**
@@ -33,6 +33,7 @@ export function AddChannelDialog({
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [previewFailed, setPreviewFailed] = useState(false)
   // A response that belongs to a lookup the reader has already replaced must not paint.
   const generationRef = useRef(0)
   const controllerRef = useRef<AbortController | null>(null)
@@ -47,6 +48,7 @@ export function AddChannelDialog({
     setLoading(false)
     setSaving(false)
     setError(null)
+    setPreviewFailed(false)
   }, [open])
 
   useEffect(() => () => controllerRef.current?.abort(), [])
@@ -60,6 +62,7 @@ export function AddChannelDialog({
     controllerRef.current = controller
     setLoading(true)
     setError(null)
+    setPreviewFailed(false)
     setChannel(null)
     setLookupValue('')
     try {
@@ -127,6 +130,7 @@ export function AddChannelDialog({
               setValue(event.target.value)
               setChannel(null)
               setLookupValue('')
+              setPreviewFailed(false)
               if (error) setError(null)
             }}
             onKeyDown={(event) => {
@@ -163,13 +167,20 @@ export function AddChannelDialog({
 
         {channel && (
           <div className="flex items-center gap-[var(--sp-3)] rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-[var(--sp-3)]">
-            <img
-              src={channel.thumbnailUrl || channelIconUrl(channel.id)}
-              alt=""
-              loading="lazy"
-              referrerPolicy="no-referrer"
-              className="size-10 shrink-0 rounded-full bg-[var(--bg-hover)] object-cover"
-            />
+            {channel.thumbnailUrl && !previewFailed ? (
+              <img
+                src={proxiedPreviewUrl(channel.thumbnailUrl)}
+                alt=""
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                onError={() => setPreviewFailed(true)}
+                className="size-10 shrink-0 rounded-full bg-[var(--bg-hover)] object-cover"
+              />
+            ) : (
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[var(--bg-hover)] text-[var(--text-quaternary)]">
+                <Tv size={18} aria-hidden="true" />
+              </span>
+            )}
             <div className="min-w-0 flex-1">
               <p className="truncate text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
                 {channel.title}
@@ -215,4 +226,8 @@ function queryError(cause: unknown): string {
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+function proxiedPreviewUrl(value: string): string {
+  return `/api/cloudflare/store/image?url=${encodeURIComponent(value)}`
 }

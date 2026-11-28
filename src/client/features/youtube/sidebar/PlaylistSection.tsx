@@ -1,5 +1,5 @@
 /** The saved playlists: pin/reorder, a right-click menu, and a touch-reachable more button. */
-import { useRef, useState, type DragEvent } from 'react'
+import { useMemo, useRef, useState, type DragEvent } from 'react'
 import { ArrowDown, ArrowUp, ChevronRight, Copy, ExternalLink, ListVideo, MoreHorizontal, Pin, Plus, Trash2 } from 'lucide-react'
 import type { SavedYouTubePlaylist } from '@shared/youtube/model'
 import { cn } from '../../../lib/cn'
@@ -27,9 +27,19 @@ export function PlaylistSection({
 }) {
   const reorderPlaylists = useYoutubeStore((state) => state.reorderPlaylists)
   const [draggingId, setDraggingId] = useState<string | null>(null)
-  const ordered = playlists.toSorted((left, right) => Number(right.pinned) - Number(left.pinned)
+  const { ordered, edges } = useMemo(() => {
+    const ordered = playlists.toSorted((left, right) => Number(right.pinned) - Number(left.pinned)
       || left.sortOrder - right.sortOrder
       || right.updatedAt - left.updatedAt)
+    const edges = new Map<string, { first: boolean; last: boolean }>()
+    for (const pinned of [true, false]) {
+      const group = ordered.filter((entry) => entry.pinned === pinned)
+      for (const [index, entry] of group.entries()) {
+        edges.set(entry.id, { first: index === 0, last: index === group.length - 1 })
+      }
+    }
+    return { ordered, edges }
+  }, [playlists])
 
   const move = (playlist: SavedYouTubePlaylist, direction: -1 | 1) => {
     const group = ordered.filter((entry) => entry.pinned === playlist.pinned)
@@ -87,14 +97,14 @@ export function PlaylistSection({
             </div>
           ) : (
             ordered.map((playlist) => {
-              const group = ordered.filter((entry) => entry.pinned === playlist.pinned)
+              const edge = edges.get(playlist.id)
               return (
               <PlaylistRow
                 key={playlist.id}
                 playlist={playlist}
                 active={activePlaylistId === playlist.id}
-                first={group[0]?.id === playlist.id}
-                last={group[group.length - 1]?.id === playlist.id}
+                first={edge?.first ?? false}
+                last={edge?.last ?? false}
                 dragging={draggingId === playlist.id}
                 onSelect={onSelect}
                 onMove={move}
@@ -283,7 +293,7 @@ function PlaylistThumb({ playlist }: { playlist: SavedYouTubePlaylist }) {
   if (failed || !playlist.data.thumbnailUrl) return <ListVideo size={14} />
   return (
     <img
-      src={playlist.data.thumbnailUrl}
+      src={proxiedPlaylistThumbnailUrl(playlist.data.thumbnailUrl)}
       alt=""
       loading="lazy"
       referrerPolicy="no-referrer"
@@ -291,6 +301,10 @@ function PlaylistThumb({ playlist }: { playlist: SavedYouTubePlaylist }) {
       className="h-4 w-4 shrink-0 rounded-[var(--r-xs)] object-cover"
     />
   )
+}
+
+function proxiedPlaylistThumbnailUrl(value: string): string {
+  return `/api/cloudflare/store/image?url=${encodeURIComponent(value)}`
 }
 
 function reportFailure(error: unknown): void {

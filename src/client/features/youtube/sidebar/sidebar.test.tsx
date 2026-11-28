@@ -159,6 +159,36 @@ describe('YoutubeSidebar', () => {
     rendered.unmount()
   })
 
+  it('loads saved channel and playlist images through same-origin proxies', () => {
+    const channelThumbnail = 'https://yt3.googleusercontent.com/channel.jpg'
+    const playlistThumbnail = 'https://i.ytimg.com/playlist.jpg'
+    useYoutubeStore.setState({
+      library: {
+        ...library,
+        channels: [{
+          ...savedChannel,
+          data: { ...savedChannel.data, thumbnailUrl: channelThumbnail },
+        }],
+        playlists: [{
+          ...savedPlaylist,
+          data: { ...savedPlaylist.data, thumbnailUrl: playlistThumbnail },
+        }],
+      },
+    })
+    const rendered = renderElement(
+      <YoutubeSidebar activeView={{ kind: 'explore' }} sort="viewCount" range="week" />,
+    )
+    const channelImage = rendered.container.querySelector('a[href="/youtube/channels/channel"] img')
+    const playlistImage = rendered.container.querySelector('a[href="/youtube/playlists/playlist"] img')
+
+    expect(channelImage?.getAttribute('src')).toBe('/api/youtube/media/channel/channel')
+    expect(playlistImage?.getAttribute('src')).toBe(
+      `/api/cloudflare/store/image?url=${encodeURIComponent(playlistThumbnail)}`,
+    )
+
+    rendered.unmount()
+  })
+
   it('renders the tag forest in tree order with one indent step per depth', () => {
     const rendered = renderElement(
       <YoutubeSidebar activeView={{ kind: 'tag', tagId: 'child' }} sort="viewCount" range="week" />,
