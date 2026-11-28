@@ -5,6 +5,7 @@ import {
   NAV_LIMITS,
   isHttpUrl,
   normalizeSearchSource,
+  type NavCollection,
   type NavDisplaySettings,
   type NavSearchSettings,
   type NavSearchSource,
@@ -15,8 +16,8 @@ import { Checkbox, Field, Input, Select, Segmented } from '../../components/form
 import { Tabs } from '../../components/tabs'
 import { useUi } from '../../store/ui'
 import { t } from '../../lib/i18n'
-import { navApi } from './api'
-import { useNavStore } from './nav-store'
+import { categoryDisplayName, navApi } from './api'
+import { requestTokens, useNavStore } from './nav-store'
 import { navErrorMessage, navErrorToast } from './errors'
 import { copyText } from '../../lib/clipboard'
 
@@ -25,10 +26,11 @@ interface ModalProps {
   onClose: () => void
 }
 
-type SettingsTab = 'display' | 'search' | 'ai' | 'share' | 'api'
+type SettingsTab = 'display' | 'search' | 'ai' | 'share' | 'api' | 'collections'
 
 export function NavSettingsModal({ open, onClose }: ModalProps) {
   const settings = useNavStore((state) => state.settings)
+  const categories = useNavStore((state) => state.categories)
   const saveDisplay = useNavStore((state) => state.saveDisplay)
   const saveSearch = useNavStore((state) => state.saveSearch)
   const saveAiModel = useNavStore((state) => state.saveAiModel)
@@ -45,6 +47,9 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
   const [createdToken, setCreatedToken] = useState<string | null>(null)
   const [tokensLoading, setTokensLoading] = useState(false)
   const [tokensError, setTokensError] = useState<string | null>(null)
+  const [collections, setCollections] = useState<NavCollection[]>([])
+  const [collectionForm, setCollectionForm] = useState({ title: '', slug: '', description: '', categoryId: '', enabled: true })
+  const [collectionsError, setCollectionsError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const initial = useMemo(() => JSON.stringify({ display: settings.display, search: settings.search, modelId: settings.ai.modelId }), [settings])
   const dirty = JSON.stringify({ display, search, modelId }) !== initial
@@ -78,6 +83,15 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
       .then((result) => { if (active) setApiTokens(result.tokens) })
       .catch((error) => { if (active) setTokensError(navErrorMessage(error)) })
       .finally(() => { if (active) setTokensLoading(false) })
+    return () => { active = false }
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    void navApi.listCollections(requestTokens(useNavStore.getState().unlocks))
+      .then((result) => { if (active) setCollections(result.collections) })
+      .catch((error) => { if (active) setCollectionsError(navErrorMessage(error)) })
     return () => { active = false }
   }, [open])
 
@@ -168,6 +182,36 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
     }
   }
 
+  async function createCollection(): Promise<void> {
+    if (!collectionForm.title.trim() || !collectionForm.slug.trim() || !collectionForm.categoryId) return
+    try {
+      const result = await navApi.saveCollection({ ...collectionForm, title: collectionForm.title.trim(), slug: collectionForm.slug.trim().toLowerCase() }, undefined, requestTokens(useNavStore.getState().unlocks))
+      setCollections((current) => [result.collection, ...current])
+      setCollectionForm({ title: '', slug: '', description: '', categoryId: categories[0]?.id ?? '', enabled: true })
+    } catch (error) {
+      toast({ ...navErrorToast(error), tone: 'danger' })
+    }
+  }
+
+  async function toggleCollection(collection: NavCollection): Promise<void> {
+    try {
+      const result = await navApi.saveCollection({ slug: collection.slug, title: collection.title, description: collection.description, categoryId: collection.categoryId, enabled: !collection.enabled }, collection.id, requestTokens(useNavStore.getState().unlocks))
+      setCollections((current) => current.map((item) => item.id === collection.id ? result.collection : item))
+    } catch (error) {
+      toast({ ...navErrorToast(error), tone: 'danger' })
+    }
+  }
+
+  async function removeCollection(collection: NavCollection): Promise<void> {
+    if (!(await confirm({ title: t('nav.collections.delete_confirm'), description: collection.title, confirmLabel: t('nav.delete'), tone: 'danger' }))) return
+    try {
+      await navApi.deleteCollection(collection.id)
+      setCollections((current) => current.filter((item) => item.id !== collection.id))
+    } catch (error) {
+      toast({ ...navErrorToast(error), tone: 'danger' })
+    }
+  }
+
   const origin = typeof window === 'undefined' ? '' : window.location.origin
   const bookmarklet = `javascript:(()=>{window.open('${origin}/nav?add_url='+encodeURIComponent(location.href)+'&add_title='+encodeURIComponent(document.title),'_blank','noopener')})()`
   const shareTarget = `${origin}/share-target?target=nav`
@@ -190,6 +234,7 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
             { id: 'ai', label: t('nav.settings.ai') },
             { id: 'share', label: t('nav.settings.share') },
             { id: 'api', label: t('nav.settings.api') },
+            { id: 'collections', label: t('nav.collections.title') },
           ]}
         />
         {tab === 'display' && (
@@ -290,6 +335,48 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
             </Field>
           </div>
         )}
+        {tab === 'collections' && (
+          <div className="flex flex-col gap-3">
+            <p className="text-[length:var(--text-12)] leading-relaxed text-[var(--text-tertiary)]">{t('nav.collections.hint')}</p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Field label={t('nav.collections.name')}>
+                <Input value={collectionForm.title} onChange={(event) => setCollectionForm((current) => ({ ...current, title: event.target.value }))} maxLength={NAV_LIMITS.title} />
+              </Field>
+              <Field label={t('nav.collections.slug')}>
+                <Input value={collectionForm.slug} onChange={(event) => setCollectionForm((current) => ({ ...current, slug: event.target.value }))} maxLength={48} placeholder="my-links" />
+              </Field>
+            </div>
+            <Field label={t('nav.collections.description')}>
+              <Input value={collectionForm.description} onChange={(event) => setCollectionForm((current) => ({ ...current, description: event.target.value }))} maxLength={NAV_LIMITS.description} />
+            </Field>
+            <Field label={t('nav.collections.category')}>
+              <Select value={collectionForm.categoryId} onChange={(event) => setCollectionForm((current) => ({ ...current, categoryId: event.target.value }))}>
+                <option value="">{t('nav.collections.category')}</option>
+                {categories.map((category) => <option key={category.id} value={category.id}>{categoryDisplayName(category.name, category.kind)}</option>)}
+              </Select>
+            </Field>
+            <div className="flex items-center justify-between gap-2">
+              <Checkbox checked={collectionForm.enabled} onChange={(enabled) => setCollectionForm((current) => ({ ...current, enabled }))} label={t('nav.collections.enabled')} />
+              <Button size="sm" variant="primary" disabled={!collectionForm.title.trim() || !collectionForm.slug.trim() || !collectionForm.categoryId} onClick={() => void createCollection()}>{t('nav.collections.create')}</Button>
+            </div>
+            {collectionsError && <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{collectionsError}</p>}
+            {collections.map((collection) => (
+              <div key={collection.id} className="rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{collection.title}</p>
+                    <p className="truncate text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{[origin, 'nav-collections', collection.slug].join('/')}</p>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <Checkbox checked={collection.enabled} onChange={() => void toggleCollection(collection)} label={t('nav.collections.enabled')} />
+                    <Button size="sm" variant="ghost" onClick={() => void copyEntry([origin, 'nav-collections', collection.slug].join('/'), t('nav.settings.copied'))}>{t('nav.copy')}</Button>
+                    <Button size="sm" variant="ghost" onClick={() => void removeCollection(collection)}>{t('nav.delete')}</Button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
         {tab === 'api' && (
           <div className="flex flex-col gap-3">
             <Field label={t('nav.settings.token_base')} hint={t('nav.settings.token_hint')}>
@@ -315,7 +402,7 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
                 <div key={token.id} className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2">
                   <div className="min-w-0">
                     <p className="truncate text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{token.name}</p>
-                    <p className="text-[length:var(--text-10.5)] text-[var(--text-tertiary)]">{new Date(token.createdAt).toLocaleDateString()}</p>
+                    <p className="text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{new Date(token.createdAt).toLocaleDateString()}</p>
                   </div>
                   <Button size="sm" variant="ghost" onClick={() => void revokeToken(token.id)}>{t('nav.settings.token_revoke')}</Button>
                 </div>

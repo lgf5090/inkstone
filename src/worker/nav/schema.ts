@@ -135,6 +135,22 @@ export const NAV_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_nav_link_tags_user_tag
      ON nav_link_tags(user_id, tag, link_id)`,
 
+  `CREATE TABLE IF NOT EXISTS nav_collections (
+    user_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    slug TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    category_id TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, id),
+    UNIQUE (slug)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_nav_collections_user
+     ON nav_collections(user_id, created_at DESC)`,
+
   `CREATE TABLE IF NOT EXISTS nav_api_tokens (
     user_id TEXT NOT NULL,
     id TEXT NOT NULL,
@@ -187,6 +203,7 @@ export const NAV_REQUIRED_TABLES = [
   'nav_link_health',
   'nav_health_runs',
   'nav_api_tokens',
+  'nav_collections',
   'nav_category_unlocks',
   'nav_secrets',
 ] as const
@@ -205,6 +222,7 @@ export const NAV_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> =
   nav_link_health: ['user_id', 'link_id', 'level', 'status', 'error_code', 'checked_at'],
   nav_health_runs: ['user_id', 'last_run_at', 'cursor'],
   nav_api_tokens: ['user_id', 'id', 'name', 'token_hash', 'created_at', 'last_used_at'],
+  nav_collections: ['user_id', 'id', 'slug', 'title', 'description', 'category_id', 'enabled', 'created_at', 'updated_at'],
   nav_category_unlocks: ['user_id', 'category_id', 'token_hash', 'expires_at', 'created_at'],
   nav_secrets: ['user_id', 'key', 'ciphertext', 'hint', 'updated_at'],
 }
@@ -219,6 +237,7 @@ export const NAV_REQUIRED_INDEXES = [
   'idx_nav_icon_deletions_created',
   'idx_nav_trash_user_time',
   'idx_nav_api_tokens_user',
+  'idx_nav_collections_user',
   'idx_nav_link_tags_user_tag',
   'idx_nav_unlocks_expiry',
   'idx_nav_unlocks_category',

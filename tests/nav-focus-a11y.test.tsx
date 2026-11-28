@@ -104,6 +104,8 @@ beforeEach(() => {
   useSession.setState({ user: USER })
   useUi.setState({ toasts: [] })
   vi.spyOn(navApi, 'aiModels').mockResolvedValue({ models: [], selected: '', available: false, reason: 'no_model' })
+  vi.spyOn(navApi, 'listApiTokens').mockResolvedValue({ tokens: [] })
+  vi.spyOn(navApi, 'listCollections').mockResolvedValue({ collections: [] })
   useNavStore.setState({
     status: 'ready', error: null, categories: [CATEGORY], links: [LINK], visits: {},
     counts: { total: 1, byCategory: { [CATEGORY.id]: 1 } },

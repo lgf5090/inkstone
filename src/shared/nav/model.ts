@@ -185,6 +185,17 @@ export type NavBatchResult =
   | { updated: Array<{ id: string; url: string }>; failed: Array<{ id: string; error: string }> }
   | { tagged: string[]; failed: string[] }
 
+export interface NavCollection {
+  id: string
+  slug: string
+  title: string
+  description: string
+  categoryId: string
+  enabled: boolean
+  createdAt: number
+  updatedAt: number
+}
+
 export interface NavTrashEntry {
   link: NavLink
   deletedAt: number

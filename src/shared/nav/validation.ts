@@ -142,6 +142,14 @@ export const NavSearchSettingsSchema = z.object({
 
 export const NavTrashRestoreSchema = z.object({ fallbackCategoryId: navId.optional() })
 
+export const NavCollectionInputSchema = z.object({
+  slug: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{1,47}$/),
+  title: z.string().trim().min(1).max(NAV_LIMITS.title),
+  description: z.string().trim().max(NAV_LIMITS.description).default(''),
+  categoryId: navId,
+  enabled: z.boolean().default(false),
+})
+
 export const NavAiSettingsSchema = z.object({ modelId: z.string().max(64).default('') })
 
 /**
