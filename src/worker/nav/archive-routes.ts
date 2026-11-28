@@ -26,9 +26,7 @@ async function visibleLink(c: Context<AppBindings>, nav: NavStore, id: string) {
 }
 
 export const navArchiveRoutes = new Hono<AppBindings>()
-navArchiveRoutes.use('*', requireAuth)
-navArchiveRoutes.use('*', withNavWriteLease)
-navArchiveRoutes.post('/archive', async (c) => {
+navArchiveRoutes.post('/archive', requireAuth, withNavWriteLease, async (c) => {
   const parsed = NavArchiveSchema.safeParse(await c.req.json().catch(() => null))
   if (!parsed.success) throw ApiError.badRequest('Invalid link')
   await assertAttemptBudget(() => consumeAttemptBudget(c.env.DB, [
@@ -38,21 +36,21 @@ navArchiveRoutes.post('/archive', async (c) => {
   const row = await visibleLink(c, nav, parsed.data.linkId)
   return c.json({ archive: await captureNavArchive(c.env, userId(c), rowToLink(row)) }, 200, { 'Cache-Control': 'no-store' })
 })
-navArchiveRoutes.get('/archive/:linkId', async (c) => {
+navArchiveRoutes.get('/archive/:linkId', requireAuth, withNavWriteLease, async (c) => {
   const nav = new NavStore(c.env.DB, userId(c))
   await visibleLink(c, nav, c.req.param('linkId'))
   const archive = await readNavArchive(c.env, userId(c), c.req.param('linkId'))
   if (!archive) throw ApiError.notFound('Archive not found')
   return c.json({ archive }, 200, { 'Cache-Control': 'no-store' })
 })
-navArchiveRoutes.post('/highlights', async (c) => {
+navArchiveRoutes.post('/highlights', requireAuth, withNavWriteLease, async (c) => {
   const parsed = NavHighlightSchema.safeParse(await c.req.json().catch(() => null))
   if (!parsed.success) throw ApiError.badRequest('Invalid highlight')
   const nav = new NavStore(c.env.DB, userId(c))
   await visibleLink(c, nav, parsed.data.linkId)
   return c.json({ highlight: await addNavHighlight(c.env.DB, userId(c), parsed.data.linkId, parsed.data.quote, parsed.data.note) }, 201)
 })
-navArchiveRoutes.delete('/highlights/:id', async (c) => {
+navArchiveRoutes.delete('/highlights/:id', requireAuth, withNavWriteLease, async (c) => {
   const id = c.req.param('id')
   if (!isNavId(id)) throw ApiError.badRequest('Invalid highlight id')
   const nav = new NavStore(c.env.DB, userId(c))

@@ -24,16 +24,14 @@ async function assertPublishable(c: Context<AppBindings>, categoryId: string): P
 }
 
 export const navCollectionRoutes = new Hono<AppBindings>()
-navCollectionRoutes.use('*', requireAuth)
-navCollectionRoutes.use('*', withNavWriteLease)
-navCollectionRoutes.get('/collections', async (c) => c.json({ collections: await listNavCollections(c.env.DB, userId(c)) }))
-navCollectionRoutes.post('/collections', async (c) => {
+navCollectionRoutes.get('/collections', requireAuth, withNavWriteLease, async (c) => c.json({ collections: await listNavCollections(c.env.DB, userId(c)) }))
+navCollectionRoutes.post('/collections', requireAuth, withNavWriteLease, async (c) => {
   const parsed = NavCollectionInputSchema.safeParse(await c.req.json().catch(() => null))
   if (!parsed.success) throw ApiError.badRequest('Invalid collection')
   await assertPublishable(c, parsed.data.categoryId)
   return c.json({ collection: await saveNavCollection(c.env.DB, userId(c), parsed.data) }, 201)
 })
-navCollectionRoutes.put('/collections/:id', async (c) => {
+navCollectionRoutes.put('/collections/:id', requireAuth, withNavWriteLease, async (c) => {
   const id = c.req.param('id')
   if (!isNavId(id)) throw ApiError.badRequest('Invalid collection id')
   const parsed = NavCollectionInputSchema.safeParse(await c.req.json().catch(() => null))
@@ -41,7 +39,7 @@ navCollectionRoutes.put('/collections/:id', async (c) => {
   await assertPublishable(c, parsed.data.categoryId)
   return c.json({ collection: await saveNavCollection(c.env.DB, userId(c), parsed.data, id) })
 })
-navCollectionRoutes.delete('/collections/:id', async (c) => {
+navCollectionRoutes.delete('/collections/:id', requireAuth, withNavWriteLease, async (c) => {
   await deleteNavCollection(c.env.DB, userId(c), c.req.param('id'))
   return c.json({ ok: true })
 })

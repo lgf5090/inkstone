@@ -18,20 +18,18 @@ function userId(c: Context<AppBindings>): string {
 }
 
 export const navTokenRoutes = new Hono<AppBindings>()
-navTokenRoutes.use('*', requireAuth)
-navTokenRoutes.use('*', withNavWriteLease)
-navTokenRoutes.get('/tokens', async (c) => {
+navTokenRoutes.get('/tokens', requireAuth, withNavWriteLease, async (c) => {
   const tokens = await listNavApiTokens(c.env.DB, userId(c))
   return c.json({ tokens: tokens.map((token) => ({ id: token.id, name: token.name, createdAt: token.created_at, lastUsedAt: token.last_used_at })) })
 })
-navTokenRoutes.post('/tokens', async (c) => {
+navTokenRoutes.post('/tokens', requireAuth, withNavWriteLease, async (c) => {
   const raw: unknown = await c.req.json().catch(() => null)
   const name = raw && typeof raw === 'object' && 'name' in raw && typeof raw.name === 'string' ? raw.name.trim().slice(0, 60) : ''
   if (!name) throw ApiError.badRequest('A token name is required')
   const { token, tokenInfo } = await createNavApiToken(c.env.DB, userId(c), name)
   return c.json({ token, tokenInfo: { id: tokenInfo.id, name: tokenInfo.name, createdAt: tokenInfo.created_at, lastUsedAt: null } }, 201)
 })
-navTokenRoutes.delete('/tokens/:id', async (c) => {
+navTokenRoutes.delete('/tokens/:id', requireAuth, withNavWriteLease, async (c) => {
   const id = c.req.param('id')
   if (!isNavId(id)) throw ApiError.badRequest('Invalid token id')
   await revokeNavApiToken(c.env.DB, userId(c), id)

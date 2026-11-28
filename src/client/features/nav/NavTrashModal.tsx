@@ -92,7 +92,7 @@ export function NavTrashModal({ open, onClose }: { open: boolean; onClose: () =>
                 <div className="min-w-0">
                   <p className="truncate text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">{entry.link.title}</p>
                   <p className="truncate text-[length:var(--text-11.5)] text-[var(--text-tertiary)]">{entry.link.url}</p>
-                  <p className="mt-1 text-[length:var(--text-10.5)] text-[var(--text-quaternary)]">{relativeTime(entry.deletedAt)}</p>
+                  <p className="mt-1 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{relativeTime(entry.deletedAt)}</p>
                 </div>
                 <div className="flex shrink-0 gap-1">
                   <Button size="sm" variant="secondary" icon={<RotateCcw size={13} />} loading={busyId === entry.link.id} disabled={!categoryExists && categories.length === 0} onClick={() => void restore(entry)}>{t('nav.trash.restore')}</Button>

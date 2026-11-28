@@ -9354,43 +9354,32 @@ const allowed = new Map([
   ["src/client/features/music/wall/wall.css", [
     "/* The song wall: a still heading over one oversized plane of queue covers.\n   wall-layout.ts owns the geometry; this file only paints what the layout placed. */",
   ]],
+  ["src/client/features/nav/IconPicker.tsx", [
+    "// One tab stop for the whole grid: a few hundred buttons in the tab ring made the keyboard walk out of",
+    "// the dialog before reaching the fields below it. Arrows move the cursor inside the grid instead.",
+  ]],
   ["src/client/features/nav/NavApp.tsx", [
     "// A locked folder's size is not sent to this client at all, so say nothing rather than show a confident",
     "// zero — an empty-looking protected folder reads as a bug.",
-    "// The pinned band used to render every match, so the pagination ceiling the ordinary list got never",
-    "// applied to an account that pins most of its bookmarks.",
-    "/* Four stops per card made the list the longest tab ring in the app; the same two actions are\n              in the menu below, which is keyboard reachable and announces itself. */",
     "// The handler closes over `openEditor`, which is rebuilt every render, so the latest one is parked in a",
     "// ref and the listener itself is registered exactly once. It used to be re-added on every render, which",
     "// meant a keypress per keystroke in the search box.",
     "/* Named for what it actually switches: which search Enter submits to. Filtering the list is\n                always on, so the old pair read as a scope filter over the bookmarks themselves. */",
-    "/** How much of a letter avatar's plate is the chart colour itself; the rest is the card surface. */",
-    "/* Reserved even when empty, and clamped to one line: with a two-line clamp and an optional row the\n          same band rendered 86, 112 and 131 pixel cards side by side, which reads as a broken grid. */",
-    "// An off-screen card is skipped by `content-visibility: auto`, so only these numbers hold its place.",
-    "// Both are the content box of a card that has really been laid out, measured in the browser: reserve",
-    "// more and a band shows two heights while it scrolls in, reserve less and the rows jump as they render.",
-    "// Private mode or a blocked store: the default — sidebar shown — is the only answer we can verify.",
     "// The toggle belongs to the account whose session is loaded, so an account switch reads that account's",
     "// own value instead of inheriting the one left on the screen.",
-    "// A full or blocked store costs the remembered value only: the panel still toggles for this session,",
-    "// and the next successful write replaces it.",
+    "// A reader who deliberately tabbed elsewhere during the write keeps their new focus.",
   ]],
   ["src/client/features/nav/NavBackupPanel.tsx", [
     "/**\n * The storage layer answers in English whatever the interface language is, and the shared catalogue\n * already keys those sentences by their exact text. Re-deriving a navigation-only list of regular\n * expressions here meant two tables to keep in step — and the panel's own \"last failure\" line bypassed\n * both and printed the raw English.\n */",
   ]],
   ["src/client/features/nav/NavCategories.tsx", [
-    "/**\n * The category icon picker: the curated Lucide set and the emoji catalogue, with one search box\n * narrowing whichever tab is showing. Every tile is a button that names itself, and the current\n * value stays visible above the grid so a pick is confirmed without leaving the form.\n */",
     "/** Editing a category that already carries a custom password: a blank field means \"keep it\". */",
     "/**\n * Category management: roots with their direct children, each group reorderable with buttons that\n * work from a keyboard and a touch screen. The form edits one category at a time, and a delete asks\n * for the category that receives the orphaned links before the confirmation dialog opens.\n */",
     "/**\n * Unlocks one protected category for the tab's session. The dialog owns the in-flight state so a\n * refused password leaves the field where the reader can correct it, and a success closes it.\n */",
-    "// One tab stop for the whole grid: a few hundred buttons in the tab ring made the keyboard walk out of",
-    "// the dialog before reaching the fields below it. Arrows move the cursor inside the grid instead.",
     "/**\n * One comparator for both places that order categories by name.\n *\n * The drag-sort button persisted a `zh-CN` collation while the list rendered with the runtime default, so\n * an English reader got pinyin order and then saw the stored sequence disagree with what was drawn.\n * `Intl.Collator` is cached because building one per comparison is measurably slower on a large tree.\n */",
   ]],
   ["src/client/features/nav/NavChecker.tsx", [
     "/** The reference implementation scans eight links per request and keeps three requests in flight. */",
-    "// A corrupt cache only costs a rescan; opening the checker must never fail because of it.",
-    "// The scan itself still worked; a full or unavailable storage only loses the cache.",
     "/**\n * The link checker: every bookmark scanned in small batches, filtered and selectively acted on.\n *\n * The panel only holds what the reader is looking at — results live in a per-user cache keyed by link\n * id, so a refresh within a day brings the last verdicts back without touching the network.\n */",
     "/** A 429 is a window, not a verdict: wait it out rather than cancel a long scan. */",
     "/** One tree or the other, never both: the table and the list used to mount the same rows twice. */",
@@ -9410,24 +9399,16 @@ const allowed = new Map([
     "// a state most scans never produce.",
     "// A bookmark's icon URL is reader-typed and rots; the card grid already answers that with the",
     "// initial, and this row was painting the browser's torn-image glyph instead. Same rule, same fallback.",
-    "// How much of the last scan survives a reload. Twenty thousand rows was a copy of the whole bookmark list",
-    "// sitting in localStorage for a day; two thousand still covers every filter page a reader works through,",
-    "// and what falls outside it is simply rescanned. `tests/nav-checker-cache.test.ts` holds this to that",
-    "// promise, because a constant nobody quotes can drift back to a whole-collection copy.",
-    "/** Newest first, at most `CACHE_LIMIT` of them: what falls outside is rescanned rather than kept. */",
   ]],
   ["src/client/features/nav/NavImport.tsx", [
     "// Nothing to resolve against: the panel still shows exactly what it was handed.",
-    "/**\n * Netscape bookmark import and export.\n *\n * Import is chunked so a large file never becomes one oversized request and the progress line stays\n * truthful between chunks; export walks the same format so a file this app writes can be read back by\n * this app or by a browser.\n */",
-    "// Entries the parser had to drop (unsupported schemes, malformed hrefs) count as skipped too.",
     "/**\n * The link as a code a phone camera can read. The plate stays white in both themes, because a dark\n * frame would cut into the quiet zone the scanner needs around the code.\n */",
-    "/**\n * Send one parsed tree in `IMPORT_CHUNK` pieces, reporting the running totals as they go.\n *\n * The bookmark file and the CloudNav backup used to carry their own copy of this loop, their own counter\n * pair and their own finish sequence; the two had already drifted in how they seeded `skipped`.\n */",
-    "// Categories ride with the first piece only: the endpoint upserts, and repeating them per chunk",
-    "// would resend the whole tree once per page of links.",
-    "// The server names the folder it had to file strays in; the reader hears it only if any moved.",
+  ]],
+  ["src/client/features/nav/NavLinkCard.tsx", [
+    "/* Four stops per card made the list the longest tab ring in the app; the same two actions are\n              in the menu below, which is keyboard reachable and announces itself. */",
+    "/* Reserved even when empty, and clamped to one line: with a two-line clamp and an optional row the\n          same band rendered 86, 112 and 131 pixel cards side by side, which reads like a broken grid. */",
   ]],
   ["src/client/features/nav/NavLinkEditor.tsx", [
-    "// Automatic fetching is best-effort; the field stays empty and the reader can retry manually.",
     "// Seeded on the closed→open edge only. This effect also depended on `categories` and `settings`, whose",
     "// array identity changes on every store refresh — so an assistant write while the dialog was open",
     "// wiped whatever the reader had typed. The category is backfilled by the effect below instead.",
@@ -9436,6 +9417,7 @@ const allowed = new Map([
     "// `iconBroken` is the memory that a fetch already produced something this browser could not render.",
     "// Without it, clearing the field on error re-armed this effect, and the two looped for as long as the",
     "// dialog stayed open.",
+    "// Invalidate at the input boundary, before a request can settle in the same event turn.",
   ]],
   ["src/client/features/nav/NavSettings.tsx", [
     "// The field label is not a reason: say the rule the row broke, the one the inline error gives.",
@@ -9450,7 +9432,6 @@ const allowed = new Map([
     "/**\n * Codes whose localised line already says everything the route said.\n *\n * `nav_webdav_failed` rides along with the server's sentence because it names the path that refused. The\n * limit answer restates a number the reader's own line already carries, so printing both turned a Chinese\n * interface back into a bilingual one — the thing U2-02 was about. The text stays on the wire for the\n * status strip and the console, where the numbers are the point.\n */",
   ]],
   ["src/client/features/nav/nav-store.ts", [
-    "// A full session storage must not take the navigation app down; the tokens live in memory too.",
     "// The store is a module singleton, so this listener is intentionally never removed; a page is the",
     "// lifetime of this app and a second one after a full reload starts from a new module graph.",
     "/** A persisted unlock, with the expiry the server answered with so a stale entry can be dropped on read. */",
@@ -9475,8 +9456,6 @@ const allowed = new Map([
     "// The check cache is, in effect, a list of the reader's bookmarks with the address each one finally",
     "// landed on. It exists to save a rescan, not to keep a record, so it goes with the session — the",
     "// departed account's copy included, which nobody is left to read it.",
-    "// Private mode or a blocked store: there is nothing left we can do about the bytes, and the",
-    "// in-memory state the caller clears still does its job.",
   ]],
   ["src/client/features/notes/LockedNoteView.tsx", [
     "/** The workspace surface for a sealed note that has not been unlocked in this session. */",
@@ -33820,6 +33799,9 @@ const allowed = new Map([
   ["src/shared/nav/icon-catalog.ts", [
     "/** The category icons the picker offers, as kebab-case Lucide names. */",
   ]],
+  ["src/shared/nav/import-id.ts", [
+    "// A self-hosted instance may be opened over plain HTTP on a LAN, where SubtleCrypto is unavailable.",
+  ]],
   ["src/shared/nav/model.ts", [
     "/** A URL a bookmark may store, or null. Mail and phone links are kept but never fetched. */",
     "/** Reserved categories the blog projects; every other category stays private to the nav app. */",
@@ -33837,7 +33819,7 @@ const allowed = new Map([
     "/**\n * The body a WebDAV call may carry.\n *\n * Every field is optional because a saved config supplies them, but they still have to arrive as strings:\n * the handler used to cast the parsed JSON and call `.trim()` on whatever came back, so `{\"url\":123}`\n * answered with a TypeError instead of a 400.\n */",
     "// Keyed by link id, so the cap follows the link cap: without it a single document could carry millions",
     "// of visit entries that survive parsing and only get dropped later, one Map lookup at a time.",
-    "/**\n * What a `PUT /settings/webdav` body has to carry.\n *\n * The reader is saving a target, so a request that omits one of the two is a mistake rather than a\n * request to clear it — the defaults on `NavWebdavSettingsSchema` exist for reading a stored row back.\n */",
+    "/**\n * What a `PUT /settings/webdav` body has to carry.\n *\n * The reader is saving a target, so a request that omits one of the two is a mistake rather than a\n * request to clear it.\n */",
   ]],
   ["src/shared/note-template-render.test.ts", [
     "// The offset is the place the answer goes, in the content that was actually saved.",
@@ -36545,7 +36527,7 @@ const allowed = new Map([
     "/**\n * The vision model's tags for one file, read through the image bed's own AI settings.\n *\n * The bytes come from the file's own storage channel rather than from a public URL: a library with\n * referer rules and a whitelist mode may legitimately refuse an anonymous fetch of a file its owner\n * can see. The ceiling is the same preview ceiling the tagging route applies, because that is the size\n * the prompt was written for; a larger original is reported rather than truncated into a different\n * picture.\n */",
   ]],
   ["src/worker/assistant/index.ts", [
-    "/** Assistant store entry point used by the memos module. */",
+    "/** Assistant store entry point used by other worker modules. */",
   ]],
   ["src/worker/assistant/key-probe.ts", [
     "/**\n * Asking a provider whether a stored key still works.\n *\n * The only question a probe may answer is \"did the provider accept this credential\". It is deliberately\n * not a chat call: the cheapest free door every supported protocol has is its model listing, and a probe\n * that costs tokens is a probe nobody runs. When a provider does not publish that door the answer is\n * `probe_incompatible` rather than a guess.\n *\n * The shape of the answer is three outcomes, not two. A 429, a timeout or a 5xx says nothing about the\n * key, and reporting those as invalid is how a working credential gets deleted — so \"cannot tell\" is its\n * own result, with a reason that tells the reader whether to wait, retry later, or replace the key.\n */",
@@ -41967,6 +41949,9 @@ const allowed = new Map([
     "// The attendee table is authoritative. Backfill only rows that never had table guests, then",
     "// remove the legacy JSON copy. The marker makes an intentionally empty guest list permanent if a",
     "// database is restored without this migration's ledger entry.",
+    "// SQLite cannot change a primary key in place. The migration batch is atomic, so the staging table",
+    "// cannot be left behind by a failed attempt; running the completed sequence again copies the current",
+    "// rows through the same rebuild rather than treating the already-migrated table as empty.",
   ]],
   ["src/worker/db/writes.ts", [
     "/** Keeps tags, backlinks, full-text indexes, and change records consistent with note writes. */",
@@ -43372,6 +43357,7 @@ const allowed = new Map([
     "// A `default` folder is opened by the deployment's own password, which every such folder shares. The",
     "// per-category budget would let that one secret be tried against folder after folder; this counter is",
     "// the one that has to answer for it.",
+    "/**\n * Atomically spends one password-verification attempt before the caller verifies the secret.\n *\n * The UPDATE refuses both an active lock and the attempt beyond the ceiling. Returning no row is\n * therefore a denial, not a budget that was consumed; the caller must not run password verification.\n */",
   ]],
   ["src/worker/nav/ai.ts", [
     "// Each call spends the account's own model quota, so it is metered like the outbound endpoints that",
@@ -43387,13 +43373,7 @@ const allowed = new Map([
     "// The declared header is the client's own account of its body — a chunked request carries no",
     "// `content-length` at all — so measuring the bytes is the only way the limit means anything.",
   ]],
-  ["src/worker/nav/check.ts", [
-    "// 404 and 410 are not \"suspicious\", they are the two commonest ways a bookmark stops existing. The old",
-    "// blanket 4xx → warning left them out of the \"broken\" filter, so \"recheck broken\" and the bulk delete",
-    "// both skipped precisely the links a reader opened this panel to find.",
-  ]],
   ["src/worker/nav/icons.ts", [
-    "/** Candidates are probed this many at a time, and only until the whole walk runs out of budget. */",
     "/**\n * Find the site's own logo by asking the candidate paths from here instead of from the reader's browser.\n *\n * The client used to walk the whole candidate list with `new Image()`, which meant up to 76 requests\n * straight from the reader to a third-party origin: their IP and browsing exposed, no way to cancel, and —\n * because a browser request never passes the host guard — a free intranet port probe for anyone who typed\n * a private address into the URL field. Doing it here puts every candidate behind the same resolver check\n * and budget as the rest of the outbound surface, and answers in one round trip.\n */",
     "// A refusal is not a miss: answering \"no icon found\" for a blocked address would let a caller read",
     "// the guard's decisions as an absence, which is the same oracle the literal check exists to remove.",
@@ -43424,13 +43404,14 @@ const allowed = new Map([
     "// The reader's one hot query is the whole-list read that every write path follows, and it orders by",
     "// creation, not by category: without this index that ORDER BY runs in a temporary B-tree.",
   ]],
-  ["src/worker/nav/store.ts", [
+  ["src/worker/nav/selectors.ts", [
     "// Walk the whole parent chain rather than one hop: a category is hidden when *any* ancestor is locked.",
     "// The one-level rule is enforced on every write path, but a tree that predates it — or one built by a",
     "// bulk import — must not silently leak a grandchild's links behind a locked root.",
+    "/**\n * The rows a lock hides *behind* it: any category with a locked, still-locked-out ancestor.\n *\n * Unlike `hiddenCategories`, the locked folder itself is not in here — the reader has to see it to know\n * what to unlock — but everything filed under it is exactly what its password is for, so its name, icon\n * and parent id stay on the server instead of riding along in the bootstrap payload.\n */",
     "/** Per-category totals over the links a reader may actually see; a hidden folder gets no entry at all. */",
-    "// Counted from the links the reader may see, never from the table: how many bookmarks a locked",
-    "// folder holds is exactly what its password exists to keep from a session without the key.",
+  ]],
+  ["src/worker/nav/store.ts", [
     "// Naming something that is not in this group is still an error — that is how a request carrying another",
     "// tenant's id gets refused — and a repeated id would silently collapse the order.",
     "// A reader who cannot see a locked category cannot order it either, so completeness is judged over the",
@@ -43443,13 +43424,9 @@ const allowed = new Map([
     "// a link at the same moment otherwise both observe the same MAX and both claim it.",
     "// `0` already answers \"not pinned\" for every unpinned row, so the head of the pinned list takes 1",
     "// rather than sharing one value with two meanings.",
-    "// Two statements per link — the visit row and the link itself — so the id chunk is halved against the",
-    "// batch ceiling rather than measured in the wrong unit.",
     "// One await per link would turn a 500-link rewrite into 500 round trips; the statements are",
     "// collected here and shipped in bounded batches below.",
     "/**\n   * Replace the whole tree with a snapshot, one restore at a time per account.\n   *\n   * A restore writes the incoming rows first and only then deletes what the snapshot does not contain, so a\n   * failure part-way through leaves a superset — old rows still alongside the new — and a retry reconciles\n   * it. What must not happen is two restores interleaving, or a restore racing a scheduled backup, which\n   * would let each delete the other's work. The backup path already holds a lease; this is the same guard\n   * on the entry point that writes.\n   */",
-    "// Report what actually landed: `importData` drops rows owned by another account, and a restore that",
-    "// claims to have brought them back would be describing a state the database does not have.",
     "// Without this line a damaged row and an unset one look identical from the outside: the reader finds",
     "// their preferences quietly back at their defaults with no way to tell which happened.",
     "// A batch is one transaction and D1 bounds it by statement count, so nothing here may grow with the",
@@ -43457,7 +43434,6 @@ const allowed = new Map([
     "// per-category deletes go out in their own chunks. A run interrupted between chunks leaves a superset",
     "// — links partly moved, categories still there — and deleting again finishes it, which is the same",
     "// contract the restore path documents.",
-    "/**\n * The rows a lock hides *behind* it: any category with a locked, still-locked-out ancestor.\n *\n * Unlike `hiddenCategories`, the locked folder itself is not in here — the reader has to see it to know\n * what to unlock — but everything filed under it is exactly what its password is for, so its name, icon\n * and parent id stay on the server instead of riding along in the bootstrap payload.\n */",
     "// What the reader may not see stays unsent, rather than sent and hidden by the client: a locked",
     "// folder's contents, down to the names of the folders inside it, are the thing being protected.",
     "// The group being renumbered, read from the index that already covers it — a drag inside one folder has",
@@ -43473,6 +43449,8 @@ const allowed = new Map([
     "/** How many bookmarks the account holds. A count, so a limit check costs one row of output, not the list. */",
     "// The unlock rows go with the categories they opened: `deleteCategory` already clears them, and a",
     "// snapshot that leaves one behind would let a stale token pass a folder re-created under that id.",
+    "// Five statements per link — trash snapshot, visits, tags, health and the link itself.",
+    "// Report what actually landed after foreign ids were remapped, never the pre-remap snapshot shape.",
   ]],
   ["src/worker/nav/tools.ts", [
     "// A protected folder's name, icon, parent and size are exactly what its password is for, and this view",
@@ -51057,8 +51035,6 @@ const allowed = new Map([
     "// The write paths refuse a third level, so reach one the way legacy data would: re-parent after creation.",
     "// A folder the expired token no longer opens contributes nothing to the totals either.",
     "// The lease is given back on the way out, so a later restore is not locked out for its whole TTL.",
-    "// The foreign rows are dropped rather than adopted, so claiming them would describe a database that",
-    "// does not contain them.",
     "// The first and the last row of the run both landed: a chunk loop that stops early or overshoots",
     "// shows up here, because 120 links is more than one batch may carry.",
     "// The head of the pinned list takes 1, because 0 is what every unpinned row already carries.",
@@ -53816,7 +53792,7 @@ const allowed = new Map([
   ]],
   ["tests/webssh-schema.test.ts", [
     "// The project tables append 385–396 after this lane's own block; later migrations add assistant,",
-    "// email, query indexes, properties, webhooks, task reminders, attachment encryption, CloudDrive remediation, all-day to-dos, calendar reliability, subscription remediation, project collaboration and server-side RSS reading through 479.",
+    "// email, query indexes, properties, webhooks, task reminders, attachment encryption, CloudDrive remediation, all-day to-dos, calendar reliability, subscription remediation, project collaboration, server-side RSS reading, navigation reliability and navigation product capabilities through 488.",
   ]],
   ["tests/webssh-session-routes.test.ts", [
     "// W2 REST surface against a real SQLite database: create, ticket, status, owner isolation and the",
@@ -53898,11 +53874,11 @@ const allowed = new Map([
   ["tests/worker-layering.test.ts", [
     "/**\n * The worker's layers point one way: a route adapts HTTP, a store talks to D1, and nothing imports\n * upward (`AGENTS.md` rule 3).\n *\n * Both halves were violated at once in this repository. Nine routes carried raw SQL, and the fix\n * exposed the other direction: `notes/store.ts` imported `buildFtsQuery` from `routes/search`, and\n * `mcp/retrieval.ts` imported `searchUserNotes` from the same file — a persistence layer and a\n * non-HTTP consumer reaching into the presentation layer for behaviour. Counting only \"SQL inside a\n * route\" never finds that, so both are measured here, in both directions, with an empty allowance\n * list: a new violation fails this file rather than a review comment.\n *\n * `app.ts` is the one module allowed to name the route modules, because wiring the HTTP surface is\n * what its whole job is.\n */",
     "/** Every `.prepare(` / `.batch(` a route file writes, as `file:line`. */",
-    "/** Every import of a route module written by something that is not a route and is not the wiring. */",
     "// The rule is only meaningful while the layers still exist: app.ts must name routes, and a route",
     "// must still be a thing a store could wrongly import.",
     "// Positive control: both halves of this rule were violated for months, so a scan that could not",
     "// see either would be reporting the world it wishes for rather than the one it is in.",
+    "/** Every import of an HTTP route written by something that is not a route and is not the wiring. */",
   ]],
   ["tests/youtube-library.test.ts", [
     "// Behavioural coverage for the saved-library half of the YouTube app: the three saved kinds, the tag",

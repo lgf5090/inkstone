@@ -86,7 +86,7 @@ export function LinkCard({ link, detailed, openInNewTab = true, visitCount, sort
         <p className="pointer-events-none relative z-10 mt-0.5 line-clamp-1 text-[length:var(--text-12)] leading-relaxed text-[var(--text-tertiary)]">{link.description || '\u00A0'}</p>
       )}
       {detailed && (
-        <p className="pointer-events-none relative z-10 truncate text-[length:var(--text-10.5)] text-[var(--text-quaternary)]">{link.url}</p>
+        <p className="pointer-events-none relative z-10 truncate text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{link.url}</p>
       )}
       {link.health && link.health.level !== 'ok' && (
         <Badge tone={link.health.level === 'broken' ? 'danger' : link.health.level === 'warning' ? 'warning' : 'neutral'} className="relative z-10 mt-1 w-fit">

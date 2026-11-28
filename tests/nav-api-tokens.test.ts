@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { NAV_SCHEMA_STATEMENTS } from '../src/worker/nav/schema'
 import { navPublicApiRoutes, navTokenRoutes } from '../src/worker/nav/api-tokens'
 import { navDataRoutes } from '../src/worker/nav/routes'
+import { navCollectionRoutes } from '../src/worker/nav/collections'
+import { navArchiveRoutes } from '../src/worker/nav/archive-routes'
 import { errorResponse } from '../src/worker/lib/errors'
 import type { AppBindings, Env } from '../src/worker/env'
 import { testBindings } from './doubles/bindings'
@@ -25,6 +27,8 @@ app.use('*', async (c, next) => {
 })
 app.route('/api/nav', navDataRoutes)
 app.route('/api/nav', navTokenRoutes)
+app.route('/api/nav', navCollectionRoutes)
+app.route('/api/nav', navArchiveRoutes)
 app.route('/api/public/nav', navPublicApiRoutes)
 
 beforeEach(() => {
@@ -44,6 +48,14 @@ function publicApi(path: string, method = 'GET', body?: unknown, token?: string)
 }
 
 describe('navigation REST API tokens', () => {
+  it('scopes management middleware so sibling routers cannot nest tenant leases', () => {
+    const broadMiddleware = [navTokenRoutes, navCollectionRoutes, navArchiveRoutes]
+      .flatMap((router) => router.routes)
+      .filter((route) => route.method === 'ALL' && route.path === '/*')
+      .map((route) => ({ method: route.method, path: route.path }))
+    expect(broadMiddleware).toEqual([])
+  })
+
   it('issues a one-time token, stores only its hash and supports revocable link CRUD', async () => {
     const created = await management('/tokens', 'POST', { name: 'Automation' })
     expect(created.status).toBe(201)

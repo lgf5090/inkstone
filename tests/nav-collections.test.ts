@@ -3,8 +3,9 @@ import { DatabaseSync } from 'node:sqlite'
 import { Hono } from 'hono'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { NAV_SCHEMA_STATEMENTS } from '../src/worker/nav/schema'
-import { navDataRoutes } from '../src/worker/nav/routes'
+import { navDataRoutes, navSettingsRoutes } from '../src/worker/nav/routes'
 import { navCollectionRoutes, navPublicCollectionRoutes } from '../src/worker/nav/collections'
+import { navArchiveRoutes } from '../src/worker/nav/archive-routes'
 import { errorResponse } from '../src/worker/lib/errors'
 import type { AppBindings, Env } from '../src/worker/env'
 import { testBindings } from './doubles/bindings'
@@ -23,8 +24,10 @@ app.use('*', async (c, next) => {
   }
   await next()
 })
+app.route('/api/nav/settings', navSettingsRoutes)
 app.route('/api/nav', navDataRoutes)
 app.route('/api/nav', navCollectionRoutes)
+app.route('/api/nav', navArchiveRoutes)
 app.route('/nav-collections', navPublicCollectionRoutes)
 
 beforeEach(() => {
@@ -44,6 +47,14 @@ function publicPage(path: string): Promise<Response> {
 }
 
 describe('public navigation collections', () => {
+  it('keeps settings writes usable when sibling navigation routers are mounted', async () => {
+    const saved = await manage('/settings/display', 'PUT', { navTitle: 'Mounted settings' })
+    expect(saved.status).toBe(200)
+    const settings = await manage('/settings')
+    expect(settings.status).toBe(200)
+    expect((await settings.json() as { display: { navTitle: string } }).display.navTitle).toBe('Mounted settings')
+  })
+
   it('publishes an escaped read-only page and RSS feed only while enabled', async () => {
     const category = (await (await manage('/categories', 'POST', { name: 'Public', icon: 'folder' })).json() as { category: { id: string } }).category
     await manage('/links', 'POST', { title: '<script>alert(1)</script>', url: 'https://example.com/?a=1&b=2', description: 'A & B', categoryId: category.id })
