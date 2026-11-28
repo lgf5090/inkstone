@@ -33,6 +33,7 @@ import { navErrorMessage, navErrorToast } from './errors'
 import { requestTokens, useNavStore } from './nav-store'
 import { NavIcon } from './nav-icons'
 import { NavLinkEditor } from './NavLinkEditor'
+import { NavLinkGrid } from './NavLinkGrid'
 import { NavSettingsModal } from './NavSettings'
 import { NavBackupModal } from './NavBackupPanel'
 import { CategoryManagerModal, UnlockModal } from './NavCategories'
@@ -51,7 +52,6 @@ const NAV_WRITE_TOOLS = new Set([
   'nav_delete_category',
 ])
 
-const NAV_RENDER_PAGE = 120
 /** How much of a letter avatar's plate is the chart colour itself; the rest is the card surface. */
 const AVATAR_TINT_MIX = 18
 const AVATAR_GLYPH_RATIO = 0.38
@@ -379,8 +379,6 @@ function NavAppContent() {
   const [searchLoading, setSearchLoading] = useState(false)
   const [searchError, setSearchError] = useState<string | null>(null)
   const [searchAttempt, setSearchAttempt] = useState(0)
-  const [renderPage, setRenderPage] = useState({ key: pageKey, limit: NAV_RENDER_PAGE })
-  const renderLimit = renderPage.key === pageKey ? renderPage.limit : NAV_RENDER_PAGE
   const [dragId, setDragId] = useState<string | null>(null)
   const [menuLink, setMenuLink] = useState<NavLink | null>(null)
   const [categoryMenu, setCategoryMenu] = useState<{ category: NavCategory | null; point: { x: number; y: number } } | null>(null)
@@ -391,6 +389,7 @@ function NavAppContent() {
   const settingsAnchor = useRef<HTMLButtonElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const loadMoreRef = useRef<HTMLDivElement>(null)
+  const mainRef = useRef<HTMLElement>(null)
 
   useEffect(() => { void load(true) }, [load, userId])
   useAssistantToolRefresh(NAV_WRITE_TOOLS, () => load(true))
@@ -418,9 +417,6 @@ function NavAppContent() {
     setSortingNormal(false)
   }, [pageKey])
   useEffect(() => { setRootScope('all') }, [selectedCategory])
-  useEffect(() => {
-    setRenderPage((current) => current.key === pageKey ? current : { key: pageKey, limit: NAV_RENDER_PAGE })
-  }, [pageKey])
   // The handler closes over `openEditor`, which is rebuilt every render, so the latest one is parked in a
   // ref and the listener itself is registered exactly once. It used to be re-added on every render, which
   // meant a keypress per keystroke in the search box.
@@ -579,43 +575,33 @@ function NavAppContent() {
     unlockTokens: requestTokens(unlocks),
   }), [selectedCategory, selectedRoot?.name, selectedSubcategory, selectedSubcategoryName, query, counts.total, scopedLinks.length, pinned.length, categories, unlocks])
   const normal = useMemo(() => scopedLinks.filter((link) => !link.pinned).sort((a, b) => a.sortOrder - b.sortOrder), [scopedLinks])
-  const visibleNormal = normal.slice(0, renderLimit)
   const displayNormalTotal = paged && effectiveQuery ? remoteNormalTotal : (selectedCategory || selectedSubcategory ? normal.length : (normalTotal ?? normal.length))
-  const hasMoreNormal = visibleNormal.length < normal.length || (paged && (effectiveQuery ? remoteNextOffset !== null && remoteNormalTotal > 0 : nextOffset !== null))
-  // The pinned band used to render every match, so the pagination ceiling the ordinary list got never
-  // applied to an account that pins most of their bookmarks.
-  const visiblePinned = pinned.slice(0, renderLimit)
+  const hasMoreNormal = paged && (effectiveQuery ? remoteNextOffset !== null && remoteNormalTotal > 0 : nextOffset !== null)
   const displayPinnedTotal = paged && effectiveQuery ? remotePinnedTotal : (selectedCategory || selectedSubcategory ? pinned.length : (pinnedTotal ?? pinned.length))
-  const hasMorePinned = visiblePinned.length < pinned.length || (paged && (effectiveQuery ? remoteNextOffset !== null && remotePinnedTotal > 0 : nextOffset !== null))
+  const hasMorePinned = paged && (effectiveQuery ? remoteNextOffset !== null && remotePinnedTotal > 0 : nextOffset !== null)
   useEffect(() => {
     const node = loadMoreRef.current
     if (!node || !hasMoreNormal || searchLoading || loadingMore) return
     const observer = new IntersectionObserver((entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return
-      if (visibleNormal.length < normal.length) {
-        expandRenderWindow(visibleNormal.length + NAV_RENDER_PAGE)
-      } else if (effectiveQuery) {
-        void loadMoreSearch()
-      } else {
-        void loadMore()
+      if (entries.some((entry) => entry.isIntersecting)) {
+        if (effectiveQuery) void loadMoreSearch()
+        else void loadMore()
       }
     }, { rootMargin: '800px 0px' })
     observer.observe(node)
     return () => observer.disconnect()
-  }, [hasMoreNormal, hasMorePinned, visibleNormal.length, normal.length, effectiveQuery, searchLoading, loadingMore, pageKey, loadMore, pinned.length])
+  }, [hasMoreNormal, effectiveQuery, searchLoading, loadingMore, pageKey, loadMore])
   const collectionPartial = paged && nextOffset !== null
   const canSortPinned = !selectedCategory && !effectiveQuery && !collectionPartial
   const normalScopeId = selectedSubcategory ?? (selectedRoot && (subcategories.length === 0 || rootScope === 'self') ? selectedRoot.id : null)
   const canSortNormal = !effectiveQuery && Boolean(normalScopeId) && !collectionPartial
   const pageLoading = effectiveQuery ? searchLoading : loadingMore
   function advancePinned(): void {
-    if (visiblePinned.length < pinned.length) expandRenderWindow(visiblePinned.length + NAV_RENDER_PAGE)
-    else if (effectiveQuery) void loadMoreSearch()
+    if (effectiveQuery) void loadMoreSearch()
     else void loadMore()
   }
   function advanceNormal(): void {
-    if (visibleNormal.length < normal.length) expandRenderWindow(visibleNormal.length + NAV_RENDER_PAGE)
-    else if (effectiveQuery) void loadMoreSearch()
+    if (effectiveQuery) void loadMoreSearch()
     else void loadMore()
   }
   const detailed = settings.display.cardStyle === 'detailed'
@@ -725,23 +711,12 @@ function NavAppContent() {
     ]
   }
 
-  function expandRenderWindow(required: number): void {
-    setRenderPage((current) => {
-      const base = current.key === pageKey ? current.limit : NAV_RENDER_PAGE
-      const limit = Math.max(base, Math.ceil(required / NAV_RENDER_PAGE) * NAV_RENDER_PAGE)
-      return current.key === pageKey && current.limit === limit ? current : { key: pageKey, limit }
-    })
-  }
-
   async function moveWithin(list: NavLink[], link: NavLink, direction: -1 | 1, categoryId: string | null, trigger: HTMLButtonElement): Promise<void> {
     const index = list.findIndex((item) => item.id === link.id)
     const target = index + direction
     if (index < 0 || target < 0 || target >= list.length) return
     const next = [...list]
     ;[next[index], next[target]] = [next[target]!, next[index]!]
-    // Moving the last rendered card down would otherwise drop it beyond the window as soon as the
-    // server order returns. Grow first so neither the card nor its focused action leaves the DOM.
-    if (target + 1 > renderLimit) expandRenderWindow(target + 1)
     const restoreFocus = document.activeElement === trigger
     try {
       await reorderLinks(categoryId ? 'category' : 'pinned', next.map((item) => item.id), categoryId ?? undefined)
@@ -937,7 +912,7 @@ function NavAppContent() {
             {sidebar()}
           </aside>
         )}
-        <main className="min-h-0 flex-1 overflow-y-auto p-2 sm:p-3">
+        <main ref={mainRef} className="min-h-0 flex-1 overflow-y-auto p-2 sm:p-3">
           {subcategories.length > 0 && (
             <div className="mb-3 flex flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] pb-2">
               <Segmented
@@ -991,13 +966,18 @@ function NavAppContent() {
                 count={displayPinnedTotal}
                 action={canSortPinned ? <Button size="sm" variant={sortingPinned ? 'primary' : 'ghost'} icon={<GripVertical size={13} />} onClick={() => setSortingPinned(!sortingPinned)}>{sortingPinned ? t('nav.sort_done') : t('nav.sort')}</Button> : undefined}
               />
-              <div className={cn('grid items-start [grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]', detailed ? 'gap-3' : 'gap-2')}>
-                {visiblePinned.map((link) => <LinkCard key={link.id} link={link} detailed={detailed} sorting={sortingPinned} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={(item, direction, trigger) => void moveWithin(pinned, item, direction, null, trigger)} onDropOn={(target) => dropOn(pinned, target, null)} onDragStart={(item) => setDragId(item.id)} onDragEnd={() => setDragId(null)} />)}
-              </div>
+              <NavLinkGrid
+                links={pinned}
+                detailed={detailed}
+                sorting={sortingPinned}
+                resetKey={`pinned:${pageKey}`}
+                scrollRootRef={mainRef}
+                renderLink={(link) => <LinkCard key={link.id} link={link} detailed={detailed} sorting={sortingPinned} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={(item, direction, trigger) => void moveWithin(pinned, item, direction, null, trigger)} onDropOn={(target) => dropOn(pinned, target, null)} onDragStart={(item) => setDragId(item.id)} onDragEnd={() => setDragId(null)} />}
+              />
               {hasMorePinned && (
                 <div className="mt-3 flex justify-center">
                   <Button size="sm" variant="secondary" loading={pageLoading} onClick={advancePinned}>
-                    {t('nav.load_more', { shown: visiblePinned.length, total: displayPinnedTotal })}
+                    {t('nav.load_more', { shown: pinned.length, total: displayPinnedTotal })}
                   </Button>
                 </div>
               )}
@@ -1017,13 +997,18 @@ function NavAppContent() {
               <Empty art="folder" title={effectiveQuery ? t('nav.empty_search.title') : t('nav.empty.title')} description={effectiveQuery ? t('nav.empty_search.description') : t('nav.empty.description')} action={!effectiveQuery ? <div className="flex flex-wrap justify-center gap-2"><Button icon={<Plus size={13} />} onClick={() => openEditor()}>{t('nav.add')}</Button><Button variant="secondary" icon={<Upload size={13} />} onClick={() => setImportOpen(true)}>{t('nav.import_short')}</Button></div> : undefined} />
             ) : (
               <>
-                <div className={cn('grid items-start [grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]', detailed ? 'gap-3' : 'gap-2')}>
-                  {visibleNormal.map((link) => <LinkCard key={link.id} link={link} detailed={detailed} sorting={sortingNormal} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={(item, direction, trigger) => void moveWithin(normal, item, direction, normalScopeId, trigger)} onDropOn={(target) => dropOn(normal, target, normalScopeId)} onDragStart={(item) => setDragId(item.id)} onDragEnd={() => setDragId(null)} />)}
-                </div>
+                <NavLinkGrid
+                  links={normal}
+                  detailed={detailed}
+                  sorting={sortingNormal}
+                  resetKey={`normal:${pageKey}`}
+                  scrollRootRef={mainRef}
+                  renderLink={(link) => <LinkCard key={link.id} link={link} detailed={detailed} sorting={sortingNormal} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={(item, direction, trigger) => void moveWithin(normal, item, direction, normalScopeId, trigger)} onDropOn={(target) => dropOn(normal, target, normalScopeId)} onDragStart={(item) => setDragId(item.id)} onDragEnd={() => setDragId(null)} />}
+                />
                 {hasMoreNormal && (
                   <div ref={loadMoreRef} className="mt-3 flex justify-center">
                     <Button size="sm" variant="secondary" loading={pageLoading} onClick={advanceNormal}>
-                      {t('nav.load_more', { shown: visibleNormal.length, total: displayNormalTotal })}
+                      {t('nav.load_more', { shown: normal.length, total: displayNormalTotal })}
                     </Button>
                   </div>
                 )}

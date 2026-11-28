@@ -492,6 +492,8 @@ describe('navigation focus and accessible names', () => {
   })
 
   it('keeps the moved boundary card rendered and focused after sorting', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
     const links = Array.from({ length: 414 }, (_, index) => ({
       ...LINK,
       id: `boundary-${index}`,
@@ -502,7 +504,7 @@ describe('navigation focus and accessible names', () => {
     mountNavApp(links, CATEGORY.id)
     await flush()
     await flush()
-    expect(document.querySelectorAll('article')).toHaveLength(120)
+    expect(document.querySelectorAll('article').length).toBeLessThan(100)
 
     const reorder = vi.fn(async (_scope: 'pinned' | 'category', orderedIds: string[]) => {
       const byId = new Map(links.map((link) => [link.id, link]))
@@ -514,6 +516,11 @@ describe('navigation focus and accessible names', () => {
     })
     useNavStore.setState({ reorderLinks: reorder })
     click(buttonByText(t('nav.sort'), document))
+    const root = document.querySelector<HTMLElement>('main')!
+    const grid = document.querySelector<HTMLElement>('.relative.w-full')!
+    Object.defineProperty(grid, 'getBoundingClientRect', { configurable: true, value: () => ({ top: -3200 }) })
+    root.scrollTop = 3200
+    await act(async () => { root.dispatchEvent(new Event('scroll')) })
 
     const moved = links[119]!
     const card = document.getElementById(`nav-title-${moved.id}`)!.closest('article')!
@@ -527,10 +534,7 @@ describe('navigation focus and accessible names', () => {
     await flush()
 
     expect(reorder).toHaveBeenCalledWith('category', expect.any(Array), CATEGORY.id)
-    expect(document.querySelectorAll('article')).toHaveLength(240)
-    const titles = [...document.querySelectorAll('article')]
-      .map((article) => article.querySelector<HTMLElement>('span[id^="nav-title-"]')?.textContent)
-    expect(titles[120]).toBe(moved.title)
+    expect(document.querySelectorAll('article').length).toBeLessThan(100)
     const movedCard = document.getElementById(`nav-title-${moved.id}`)!.closest('article')!
     expect(document.activeElement?.closest('article')).toBe(movedCard)
     expect((document.activeElement as HTMLElement).getAttribute('aria-label')).toBe(t('nav.move_down'))

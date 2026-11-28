@@ -318,7 +318,7 @@ export class NavStore {
     const matchesQuery = navSearchMatcher(query)
     const matches = links
       .filter((link) => (!scope || scope.has(link.categoryId)) && matchesQuery(link))
-      .sort((left, right) => Number(right.pinned) - Number(left.pinned) || left.sortOrder - right.sortOrder || left.createdAt - right.createdAt || left.id.localeCompare(right.id))
+      .sort((left, right) => Number(right.pinned) - Number(left.pinned) || (left.pinned ? left.pinnedOrder - right.pinnedOrder : left.sortOrder - right.sortOrder) || left.createdAt - right.createdAt || left.id.localeCompare(right.id))
     const page = matches.slice(offset, offset + NAV_LIMITS.pageSize)
     const pinnedTotal = matches.filter((link) => link.pinned).length
     return {
