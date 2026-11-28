@@ -2,7 +2,6 @@
 import { create } from 'zustand'
 import {
   shouldDeleteSavedVideo,
-  tagSubtreeIds,
   type SavedYouTubeChannel,
   type SavedYouTubePlaylist,
   type SavedYouTubeVideo,
@@ -79,6 +78,21 @@ export interface YouTubeState extends YouTubeUiPrefs {
 const initialPrefs = loadYouTubeUiPrefs()
 
 export const useYoutubeStore = create<YouTubeState>((set, get) => {
+  const writes = new Map<string, Promise<void>>()
+  let reloadGeneration = 0
+
+  const serialize = <T>(key: string, write: () => Promise<T>): Promise<T> => {
+    const previous = writes.get(key)
+    // A failed predecessor still rejects to its caller; the queue only continues with later work.
+    const run = previous ? previous.catch(() => undefined).then(write) : write()
+    const tail = run.then(() => undefined, () => undefined)
+    writes.set(key, tail)
+    void tail.then(() => {
+      if (writes.get(key) === tail) writes.delete(key)
+    })
+    return run
+  }
+
   const persist = (patch: Partial<YouTubeUiPrefs>) => {
     const next = { ...readPrefs(get()), ...patch }
     saveYouTubeUiPrefs(next)
@@ -93,11 +107,14 @@ export const useYoutubeStore = create<YouTubeState>((set, get) => {
     pending: [],
 
     async reloadLibrary() {
+      const generation = ++reloadGeneration
       set({ libraryStatus: 'loading', libraryError: null })
       try {
         const library = normalizeLibrary(await fetchLibrary())
+        if (generation !== reloadGeneration) return
         set({ library, libraryStatus: 'ready', libraryError: null })
       } catch (error) {
+        if (generation !== reloadGeneration) throw error
         set({ libraryStatus: 'error', libraryError: messageOf(error) })
         throw error
       }
@@ -156,223 +173,316 @@ export const useYoutubeStore = create<YouTubeState>((set, get) => {
     },
 
     async saveVideo(video, patch) {
-      const previous = get().library
-      const existing = previous.videos.find((entry) => entry.id === video.id)
-      const now = Date.now()
-      const next: SavedYouTubeVideo = {
-        id: video.id,
-        title: video.title,
-        thumbnailUrl: video.thumbnailUrl,
-        channelId: video.channelId,
-        channelTitle: video.channelTitle,
-        data: video,
-        tagIds: existing?.tagIds ?? [],
-        pinned: existing?.pinned ?? false,
-        favorited: existing?.favorited ?? false,
-        notes: existing?.notes ?? '',
-        createdAt: existing?.createdAt ?? now,
-        updatedAt: now,
-        ...patch,
-      }
-      const remove = shouldDeleteSavedVideo(next)
-      const optimistic = remove
-        ? previous.videos.filter((entry) => entry.id !== video.id)
-        : upsert(previous.videos, next, (entry) => entry.id)
-      set({ library: { ...previous, videos: optimistic } })
-      try {
-        if (remove) {
-          await apiDeleteVideo(video.id)
-        } else {
-          const saved = await putVideo(next)
-          set({ library: { ...get().library, videos: upsert(get().library.videos, saved.video, (entry) => entry.id) } })
+      return await serialize(`video:${video.id}`, async () => {
+        const previous = get().library
+        const existing = previous.videos.find((entry) => entry.id === video.id)
+        const now = Date.now()
+        const next: SavedYouTubeVideo = {
+          id: video.id,
+          title: video.title,
+          thumbnailUrl: video.thumbnailUrl,
+          channelId: video.channelId,
+          channelTitle: video.channelTitle,
+          data: video,
+          tagIds: existing?.tagIds ?? [],
+          pinned: existing?.pinned ?? false,
+          favorited: existing?.favorited ?? false,
+          notes: existing?.notes ?? '',
+          createdAt: existing?.createdAt ?? now,
+          updatedAt: now,
+          ...patch,
         }
-      } catch (error) {
-        set({ library: previous })
-        throw error
-      }
+        const remove = shouldDeleteSavedVideo(next)
+        const optimistic = remove
+          ? previous.videos.filter((entry) => entry.id !== video.id)
+          : upsert(previous.videos, next, (entry) => entry.id)
+        set({ library: { ...previous, videos: optimistic } })
+        try {
+          if (remove) {
+            await apiDeleteVideo(video.id)
+          } else {
+            const saved = await putVideo(next)
+            set({ library: { ...get().library, videos: upsert(get().library.videos, saved.video, (entry) => entry.id) } })
+          }
+        } catch (error) {
+          set((state) => ({
+            library: {
+              ...state.library,
+              videos: restoreItem(state.library.videos, video.id, existing ?? null, (entry) => entry.id),
+            },
+          }))
+          throw error
+        }
+      })
     },
 
     async saveChannel(channel) {
-      const previous = get().library
-      const now = Date.now()
-      const existing = previous.channels.find((entry) => entry.id === channel.id)
-      const next: SavedYouTubeChannel = existing ?? {
-        id: channel.id,
-        data: channel,
-        tagIds: [],
-        pinned: false,
-        sortOrder: 0,
-        notes: '',
-        createdAt: now,
-        updatedAt: now,
-      }
-      set({ library: { ...previous, channels: upsert(previous.channels, next, (entry) => entry.id) } })
-      try {
-        const saved = await putChannel(next)
-        set({ library: { ...get().library, channels: upsert(get().library.channels, saved.channel, (entry) => entry.id) } })
-      } catch (error) {
-        set({ library: previous })
-        throw error
-      }
+      return await serialize(`channel:${channel.id}`, async () => {
+        const previous = get().library
+        const now = Date.now()
+        const existing = previous.channels.find((entry) => entry.id === channel.id)
+        const next: SavedYouTubeChannel = existing ?? {
+          id: channel.id,
+          data: channel,
+          tagIds: [],
+          pinned: false,
+          sortOrder: 0,
+          notes: '',
+          createdAt: now,
+          updatedAt: now,
+        }
+        set({ library: { ...previous, channels: upsert(previous.channels, next, (entry) => entry.id) } })
+        try {
+          const saved = await putChannel(next)
+          set({ library: { ...get().library, channels: upsert(get().library.channels, saved.channel, (entry) => entry.id) } })
+        } catch (error) {
+          set((state) => ({
+            library: {
+              ...state.library,
+              channels: restoreItem(state.library.channels, channel.id, existing ?? null, (entry) => entry.id),
+            },
+          }))
+          throw error
+        }
+      })
     },
 
     async updateChannel(channel) {
-      const previous = get().library
-      set({ library: { ...previous, channels: upsert(previous.channels, channel, (entry) => entry.id) } })
-      try {
-        const saved = await putChannel(channel)
-        set({ library: { ...get().library, channels: upsert(get().library.channels, saved.channel, (entry) => entry.id) } })
-      } catch (error) {
-        set({ library: previous })
-        throw error
-      }
+      return await serialize(`channel:${channel.id}`, async () => {
+        const previous = get().library
+        const existing = previous.channels.find((entry) => entry.id === channel.id)
+        set({ library: { ...previous, channels: upsert(previous.channels, channel, (entry) => entry.id) } })
+        try {
+          const saved = await putChannel(channel)
+          set({ library: { ...get().library, channels: upsert(get().library.channels, saved.channel, (entry) => entry.id) } })
+        } catch (error) {
+          set((state) => ({
+            library: {
+              ...state.library,
+              channels: restoreItem(state.library.channels, channel.id, existing ?? null, (entry) => entry.id),
+            },
+          }))
+          throw error
+        }
+      })
     },
 
     async removeChannel(id) {
-      const previous = get().library
-      set({ library: { ...previous, channels: previous.channels.filter((entry) => entry.id !== id) } })
-      try {
-        await apiDeleteChannel(id)
-      } catch (error) {
-        set({ library: previous })
-        throw error
-      }
+      return await serialize(`channel:${id}`, async () => {
+        const previous = get().library
+        const existing = previous.channels.find((entry) => entry.id === id)
+        set({ library: { ...previous, channels: previous.channels.filter((entry) => entry.id !== id) } })
+        try {
+          await apiDeleteChannel(id)
+        } catch (error) {
+          set((state) => ({
+            library: {
+              ...state.library,
+              channels: restoreItem(state.library.channels, id, existing ?? null, (entry) => entry.id),
+            },
+          }))
+          throw error
+        }
+      })
     },
 
     async savePlaylist(playlist) {
-      const previous = get().library
-      const now = Date.now()
-      const existing = previous.playlists.find((entry) => entry.id === playlist.id)
-      const next: SavedYouTubePlaylist = existing ?? {
-        id: playlist.id,
-        data: playlist,
-        tagIds: [],
-        pinned: false,
-        favorited: false,
-        sortOrder: 0,
-        notes: '',
-        createdAt: now,
-        updatedAt: now,
-      }
-      set({ library: { ...previous, playlists: upsert(previous.playlists, next, (entry) => entry.id) } })
-      try {
-        const saved = await putPlaylist(next)
-        set({ library: { ...get().library, playlists: upsert(get().library.playlists, saved.playlist, (entry) => entry.id) } })
-      } catch (error) {
-        set({ library: previous })
-        throw error
-      }
+      return await serialize(`playlist:${playlist.id}`, async () => {
+        const previous = get().library
+        const now = Date.now()
+        const existing = previous.playlists.find((entry) => entry.id === playlist.id)
+        const next: SavedYouTubePlaylist = existing ?? {
+          id: playlist.id,
+          data: playlist,
+          tagIds: [],
+          pinned: false,
+          favorited: false,
+          sortOrder: 0,
+          notes: '',
+          createdAt: now,
+          updatedAt: now,
+        }
+        set({ library: { ...previous, playlists: upsert(previous.playlists, next, (entry) => entry.id) } })
+        try {
+          const saved = await putPlaylist(next)
+          set({ library: { ...get().library, playlists: upsert(get().library.playlists, saved.playlist, (entry) => entry.id) } })
+        } catch (error) {
+          set((state) => ({
+            library: {
+              ...state.library,
+              playlists: restoreItem(state.library.playlists, playlist.id, existing ?? null, (entry) => entry.id),
+            },
+          }))
+          throw error
+        }
+      })
     },
 
     async updatePlaylist(playlist) {
-      const previous = get().library
-      set({ library: { ...previous, playlists: upsert(previous.playlists, playlist, (entry) => entry.id) } })
-      try {
-        const saved = await putPlaylist(playlist)
-        set({ library: { ...get().library, playlists: upsert(get().library.playlists, saved.playlist, (entry) => entry.id) } })
-      } catch (error) {
-        set({ library: previous })
-        throw error
-      }
+      return await serialize(`playlist:${playlist.id}`, async () => {
+        const previous = get().library
+        const existing = previous.playlists.find((entry) => entry.id === playlist.id)
+        set({ library: { ...previous, playlists: upsert(previous.playlists, playlist, (entry) => entry.id) } })
+        try {
+          const saved = await putPlaylist(playlist)
+          set({ library: { ...get().library, playlists: upsert(get().library.playlists, saved.playlist, (entry) => entry.id) } })
+        } catch (error) {
+          set((state) => ({
+            library: {
+              ...state.library,
+              playlists: restoreItem(state.library.playlists, playlist.id, existing ?? null, (entry) => entry.id),
+            },
+          }))
+          throw error
+        }
+      })
     },
 
     async removePlaylist(id) {
-      const previous = get().library
-      set({ library: { ...previous, playlists: previous.playlists.filter((entry) => entry.id !== id) } })
-      try {
-        await apiDeletePlaylist(id)
-      } catch (error) {
-        set({ library: previous })
-        throw error
-      }
+      return await serialize(`playlist:${id}`, async () => {
+        const previous = get().library
+        const existing = previous.playlists.find((entry) => entry.id === id)
+        set({ library: { ...previous, playlists: previous.playlists.filter((entry) => entry.id !== id) } })
+        try {
+          await apiDeletePlaylist(id)
+        } catch (error) {
+          set((state) => ({
+            library: {
+              ...state.library,
+              playlists: restoreItem(state.library.playlists, id, existing ?? null, (entry) => entry.id),
+            },
+          }))
+          throw error
+        }
+      })
     },
 
     async addTag(input) {
-      const { tag } = await createTag(input)
-      const library = get().library
-      set({ library: { ...library, tags: [...library.tags, tag] } })
-      return tag
+      return await serialize('tags:create', async () => {
+        const { tag } = await createTag(input)
+        const library = get().library
+        set({ library: { ...library, tags: [...library.tags, tag] } })
+        return tag
+      })
     },
 
     async editTag(id, patch) {
-      const { tag } = await updateTag(id, patch)
-      const library = get().library
-      set({ library: { ...library, tags: library.tags.map((entry) => (entry.id === id ? tag : entry)) } })
+      return await serialize(`tag:${id}`, async () => {
+        const { tag } = await updateTag(id, patch)
+        const library = get().library
+        set({ library: { ...library, tags: library.tags.map((entry) => (entry.id === id ? tag : entry)) } })
+      })
     },
 
     async reorderChannels(ids) {
-      const previous = get().library
-      const order = new Map(ids.map((id, index) => [id, index]))
-      set({
-        library: {
-          ...previous,
-          channels: previous.channels.map((channel) => (
-            order.has(channel.id) ? { ...channel, sortOrder: order.get(channel.id)! } : channel
-          )),
-        },
+      return await serialize('channels:order', async () => {
+        const previous = get().library
+        const order = new Map(ids.map((id, index) => [id, index]))
+        set({
+          library: {
+            ...previous,
+            channels: previous.channels.map((channel) => (
+              order.has(channel.id) ? { ...channel, sortOrder: order.get(channel.id)! } : channel
+            )),
+          },
+        })
+        try {
+          await apiReorderChannels(ids)
+        } catch (error) {
+          const previousOrder = new Map(previous.channels.map((channel) => [channel.id, channel.sortOrder]))
+          set((state) => ({
+            library: {
+              ...state.library,
+              channels: state.library.channels.map((channel) => (
+                previousOrder.has(channel.id)
+                  ? { ...channel, sortOrder: previousOrder.get(channel.id)! }
+                  : channel
+              )),
+            },
+          }))
+          throw error
+        }
       })
-      try {
-        await apiReorderChannels(ids)
-      } catch (error) {
-        set({ library: previous })
-        throw error
-      }
     },
 
     async reorderPlaylists(ids) {
-      const previous = get().library
-      const order = new Map(ids.map((id, index) => [id, index]))
-      set({
-        library: {
-          ...previous,
-          playlists: previous.playlists.map((playlist) => (
-            order.has(playlist.id) ? { ...playlist, sortOrder: order.get(playlist.id)! } : playlist
-          )),
-        },
+      return await serialize('playlists:order', async () => {
+        const previous = get().library
+        const order = new Map(ids.map((id, index) => [id, index]))
+        set({
+          library: {
+            ...previous,
+            playlists: previous.playlists.map((playlist) => (
+              order.has(playlist.id) ? { ...playlist, sortOrder: order.get(playlist.id)! } : playlist
+            )),
+          },
+        })
+        try {
+          await apiReorderPlaylists(ids)
+        } catch (error) {
+          const previousOrder = new Map(previous.playlists.map((playlist) => [playlist.id, playlist.sortOrder]))
+          set((state) => ({
+            library: {
+              ...state.library,
+              playlists: state.library.playlists.map((playlist) => (
+                previousOrder.has(playlist.id)
+                  ? { ...playlist, sortOrder: previousOrder.get(playlist.id)! }
+                  : playlist
+              )),
+            },
+          }))
+          throw error
+        }
       })
-      try {
-        await apiReorderPlaylists(ids)
-      } catch (error) {
-        set({ library: previous })
-        throw error
-      }
     },
 
     async reorderTags(ids) {
-      const previous = get().library
-      const order = new Map(ids.map((id, index) => [id, index]))
-      set({
-        library: {
-          ...previous,
-          tags: previous.tags.map((tag) => (
-            order.has(tag.id) ? { ...tag, sortOrder: order.get(tag.id)! } : tag
-          )),
-        },
+      return await serialize('tags:order', async () => {
+        const previous = get().library
+        const order = new Map(ids.map((id, index) => [id, index]))
+        set({
+          library: {
+            ...previous,
+            tags: previous.tags.map((tag) => (
+              order.has(tag.id) ? { ...tag, sortOrder: order.get(tag.id)! } : tag
+            )),
+          },
+        })
+        try {
+          await apiReorderTags(ids)
+        } catch (error) {
+          const previousOrder = new Map(previous.tags.map((tag) => [tag.id, tag.sortOrder]))
+          set((state) => ({
+            library: {
+              ...state.library,
+              tags: state.library.tags.map((tag) => (
+                previousOrder.has(tag.id) ? { ...tag, sortOrder: previousOrder.get(tag.id)! } : tag
+              )),
+            },
+          }))
+          throw error
+        }
       })
-      try {
-        await apiReorderTags(ids)
-      } catch (error) {
-        set({ library: previous })
-        throw error
-      }
     },
 
     async removeTag(id) {
-      const { removedTagIds } = await apiDeleteTag(id)
-      const removed = new Set(removedTagIds.length ? removedTagIds : [...tagSubtreeIds(get().library.tags, id)])
-      const library = get().library
-      const strip = (tagIds: string[]) => tagIds.filter((tagId) => !removed.has(tagId))
-      const videos = library.videos
-        .map((video) => ({ ...video, tagIds: strip(video.tagIds) }))
-        .filter((video) => !shouldDeleteSavedVideo(video))
-      set({
-        library: {
-          ...library,
-          tags: library.tags.filter((tag) => !removed.has(tag.id)),
-          videos,
-          channels: library.channels.map((channel) => ({ ...channel, tagIds: strip(channel.tagIds) })),
-          playlists: library.playlists.map((playlist) => ({ ...playlist, tagIds: strip(playlist.tagIds) })),
-        },
+      return await serialize(`tag:${id}`, async () => {
+        const { removedTagIds } = await apiDeleteTag(id)
+        const removed = new Set(removedTagIds)
+        const library = get().library
+        const strip = (tagIds: string[]) => tagIds.filter((tagId) => !removed.has(tagId))
+        const videos = library.videos
+          .map((video) => ({ ...video, tagIds: strip(video.tagIds) }))
+          .filter((video) => !shouldDeleteSavedVideo(video))
+        set({
+          library: {
+            ...library,
+            tags: library.tags.filter((tag) => !removed.has(tag.id)),
+            videos,
+            channels: library.channels.map((channel) => ({ ...channel, tagIds: strip(channel.tagIds) })),
+            playlists: library.playlists.map((playlist) => ({ ...playlist, tagIds: strip(playlist.tagIds) })),
+          },
+        })
       })
     },
   }
@@ -408,6 +518,11 @@ function upsert<T>(list: T[], item: T, key: (value: T) => string): T[] {
   const next = list.slice()
   next[index] = item
   return next
+}
+
+function restoreItem<T>(list: T[], id: string, previous: T | null, key: (value: T) => string): T[] {
+  if (previous) return upsert(list, previous, key)
+  return list.filter((entry) => key(entry) !== id)
 }
 
 function messageOf(error: unknown): string {

@@ -9,6 +9,7 @@ import type { AppBindings, Env } from '../src/worker/env'
 import { errorResponse } from '../src/worker/lib/errors'
 import { youtubeMediaRoutes } from '../src/worker/youtube/routes-media'
 import { YOUTUBE_SCHEMA_STATEMENTS } from '../src/worker/youtube/schema'
+import { YOUTUBE_MEDIA_RATE_LIMIT } from '../src/worker/youtube/limits'
 import { testBindings, testR2Bucket } from './doubles/bindings'
 import { makeD1 } from './doubles/d1-sqlite'
 
@@ -40,6 +41,12 @@ let calls: URL[]
 beforeEach(() => {
   sqlite = new DatabaseSync(':memory:')
   sqlite.exec(YOUTUBE_SCHEMA_STATEMENTS.join(';'))
+  sqlite.exec(`CREATE TABLE login_attempts (
+    key TEXT PRIMARY KEY,
+    fails INTEGER NOT NULL DEFAULT 0,
+    last_fail_at INTEGER NOT NULL,
+    locked_until INTEGER
+  )`)
   db = makeD1(sqlite)
   calls = []
   mocks.userId = 'u1'
@@ -165,6 +172,20 @@ describe('youtube thumbnail media', () => {
     const response = await get(`/thumbnail/${VIDEO_ID}`, envWith({ FILES: bucket }))
     expect(response.status).toBe(502)
     expect(bucket.objects.size).toBe(0)
+  })
+
+  it('throttles media requests with the shared attempt budget', async () => {
+    const bucket = testR2Bucket()
+    stubFetch(() => imageResponse())
+    const env = envWith({ FILES: bucket })
+
+    for (let index = 0; index < YOUTUBE_MEDIA_RATE_LIMIT.maxAttempts; index += 1) {
+      expect((await get(`/thumbnail/${VIDEO_ID}`, env)).status).toBe(200)
+    }
+    const limited = await get(`/thumbnail/${VIDEO_ID}`, env)
+    expect(limited.status).toBe(429)
+    expect((await readError(limited)).error.code).toBe('too_many_attempts')
+    expect(calls).toHaveLength(1)
   })
 
   it('rejects a malformed video id before any fetch', async () => {

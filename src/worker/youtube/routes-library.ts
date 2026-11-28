@@ -16,6 +16,7 @@ import {
   deleteTag,
   deleteVideo,
   readLibrary,
+  nextLibraryCursor,
   reorderChannels,
   reorderPlaylists,
   reorderTags,
@@ -37,7 +38,14 @@ function idsField(body: LibraryBody): string[] {
 export const youtubeLibraryRoutes = new Hono<AppBindings>()
 
 youtubeLibraryRoutes.get('/', async (c) => {
-  return c.json(await readLibrary(c.env.DB, c.get('userId')))
+  const rawLimit = c.req.query('limit')
+  const library = await readLibrary(c.env.DB, c.get('userId'), {
+    limit: rawLimit === undefined ? undefined : Number(rawLimit),
+    cursor: c.req.query('cursor'),
+  })
+  const nextCursor = nextLibraryCursor(library)
+  if (nextCursor) c.header('X-YouTube-Next-Cursor', nextCursor)
+  return c.json(library)
 })
 
 youtubeLibraryRoutes.put('/videos/:id', async (c) => {

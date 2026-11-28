@@ -9,6 +9,11 @@ import type { AppBindings } from '../src/worker/env'
 import { errorResponse } from '../src/worker/lib/errors'
 import { youtubeLibraryRoutes } from '../src/worker/youtube/routes-library'
 import { YOUTUBE_SCHEMA_STATEMENTS } from '../src/worker/youtube/schema'
+import {
+  YOUTUBE_MAX_LIBRARY_CHANNELS,
+  YOUTUBE_MAX_LIBRARY_PLAYLISTS,
+  YOUTUBE_MAX_LIBRARY_TAGS,
+} from '../src/worker/youtube/limits'
 import type {
   SavedYouTubeChannel,
   SavedYouTubePlaylist,
@@ -44,7 +49,7 @@ let now: number
 beforeEach(() => {
   sqlite = new DatabaseSync(':memory:')
   for (const statement of YOUTUBE_SCHEMA_STATEMENTS) sqlite.exec(statement)
-  db = makeD1(sqlite)
+  db = makeD1(sqlite, { maxBatchStatements: 100 })
   now = 1_700_000_000_000
   vi.spyOn(Date, 'now').mockImplementation(() => now)
 })
@@ -275,6 +280,48 @@ describe('youtube library store', () => {
     expect(lib.videos).toHaveLength(1)
   })
 
+  it('merges concurrent disjoint patches without restoring omitted fields', async () => {
+    const video = videoData('vid000000001')
+    const firstVideo = await putVideo(ALICE, video, { pinned: true, notes: 'first' })
+    now += 1_000
+    await Promise.all([
+      putVideo(ALICE, video, { pinned: false }),
+      putVideo(ALICE, video, { notes: 'second' }),
+    ])
+    const savedVideo = (await library()).videos[0]!
+    expect(savedVideo.pinned).toBe(false)
+    expect(savedVideo.notes).toBe('second')
+    expect(savedVideo.createdAt).toBe(firstVideo.createdAt)
+
+    const channel = channelData('UCabcdefghijklmnopqrstuv')
+    const firstChannel = await putChannel(ALICE, channel, {
+      pinned: true,
+      sortOrder: 4,
+      notes: 'channel note',
+    })
+    now += 1_000
+    const channelSnapshot = await putChannel(ALICE, channelData(channel.id, { title: 'Renamed' }))
+    expect(channelSnapshot.pinned).toBe(true)
+    expect(channelSnapshot.sortOrder).toBe(4)
+    expect(channelSnapshot.notes).toBe('channel note')
+    expect(channelSnapshot.createdAt).toBe(firstChannel.createdAt)
+
+    const playlist = playlistData('PLabcdefghijklmnopqrstuv')
+    const firstPlaylist = await putPlaylist(ALICE, playlist, {
+      pinned: true,
+      favorited: true,
+      sortOrder: 3,
+      notes: 'playlist note',
+    })
+    now += 1_000
+    const playlistSnapshot = await putPlaylist(ALICE, playlistData(playlist.id, { title: 'Renamed' }))
+    expect(playlistSnapshot.pinned).toBe(true)
+    expect(playlistSnapshot.favorited).toBe(true)
+    expect(playlistSnapshot.sortOrder).toBe(3)
+    expect(playlistSnapshot.notes).toBe('playlist note')
+    expect(playlistSnapshot.createdAt).toBe(firstPlaylist.createdAt)
+  })
+
   it('rejects a data snapshot whose id disagrees with the path', async () => {
     const response = await send(ALICE, 'PUT', '/videos/vid000000001', {
       data: videoData('vid000000002'),
@@ -396,6 +443,89 @@ describe('youtube library store', () => {
     expect(bob.videos).toHaveLength(0)
   })
 
+  it('supports optional keyset pagination while keeping the default response unchanged', async () => {
+    await putVideo(ALICE, videoData('vid000000001'))
+    now += 1_000
+    await putVideo(ALICE, videoData('vid000000002'))
+    now += 1_000
+    await putVideo(ALICE, videoData('vid000000003'))
+
+    const first = await send(ALICE, 'GET', '?limit=2')
+    expect(first.status).toBe(200)
+    const firstPage = await read<YouTubeLibrary>(first)
+    expect(firstPage.videos.map((video) => video.id)).toEqual(['vid000000003', 'vid000000002'])
+    expect(firstPage.truncated).toBe(true)
+    const cursor = first.headers.get('X-YouTube-Next-Cursor')
+    expect(cursor).toBe(`${firstPage.videos.at(-1)!.updatedAt}:vid000000002`)
+
+    const second = await send(ALICE, 'GET', `?limit=2&cursor=${encodeURIComponent(cursor!)}`)
+    expect(second.status).toBe(200)
+    const secondPage = await read<YouTubeLibrary>(second)
+    expect(secondPage.videos.map((video) => video.id)).toEqual(['vid000000001'])
+    expect(secondPage.truncated).toBe(false)
+    expect(second.headers.get('X-YouTube-Next-Cursor')).toBeNull()
+
+    expect((await library()).videos).toHaveLength(3)
+    expect((await send(ALICE, 'GET', '?limit=0')).status).toBe(400)
+    expect((await send(ALICE, 'GET', '?cursor=bad')).status).toBe(400)
+  })
+
+  it('enforces per-account limits and makes the video ceiling atomic', async () => {
+    sqlite.exec(`WITH RECURSIVE n(x) AS (
+      SELECT 1
+      UNION ALL SELECT x + 1 FROM n WHERE x < ${YOUTUBE_MAX_LIBRARY_VIDEOS - 1}
+    )
+    INSERT INTO youtube_videos
+      (user_id, id, title, thumbnail_url, channel_id, channel_title, data_json, tag_ids,
+       pinned, favorited, notes, created_at, updated_at)
+    SELECT '${ALICE}', printf('seed-%06d', x), 'Seed', '', '', '', '{}', '[]', 0, 0, '', x, x
+    FROM n`)
+    const videoResults = await Promise.all([
+      send(ALICE, 'PUT', '/videos/vid000000001', { data: videoData('vid000000001') }),
+      send(ALICE, 'PUT', '/videos/vid000000002', { data: videoData('vid000000002') }),
+    ])
+    expect(videoResults.map((response) => response.status).sort()).toEqual([200, 409])
+    const videoCount = sqlite.prepare('SELECT COUNT(*) AS count FROM youtube_videos WHERE user_id = ?').get(ALICE) as { count: number }
+    expect(videoCount.count).toBe(YOUTUBE_MAX_LIBRARY_VIDEOS)
+
+    sqlite.exec(`WITH RECURSIVE n(x) AS (
+      SELECT 1
+      UNION ALL SELECT x + 1 FROM n WHERE x < ${YOUTUBE_MAX_LIBRARY_CHANNELS - 1}
+    )
+    INSERT INTO youtube_channels
+      (user_id, id, data_json, tag_ids, pinned, sort_order, notes, created_at, updated_at)
+    SELECT '${ALICE}', printf('UC%022d', x), '{}', '[]', 0, x, '', x, x FROM n`)
+    expect((await send(ALICE, 'PUT', '/channels/UCaaaaaaaaaaaaaaaaaaaaaa', {
+      data: channelData('UCaaaaaaaaaaaaaaaaaaaaaa'),
+    })).status).toBe(200)
+    expect((await send(ALICE, 'PUT', '/channels/UCbbbbbbbbbbbbbbbbbbbbbb', {
+      data: channelData('UCbbbbbbbbbbbbbbbbbbbbbb'),
+    })).status).toBe(409)
+
+    sqlite.exec(`WITH RECURSIVE n(x) AS (
+      SELECT 1
+      UNION ALL SELECT x + 1 FROM n WHERE x < ${YOUTUBE_MAX_LIBRARY_PLAYLISTS - 1}
+    )
+    INSERT INTO youtube_playlists
+      (user_id, id, data_json, tag_ids, pinned, favorited, sort_order, notes, created_at, updated_at)
+    SELECT '${ALICE}', printf('PL%022d', x), '{}', '[]', 0, 0, x, '', x, x FROM n`)
+    expect((await send(ALICE, 'PUT', '/playlists/PLaaaaaaaaaaaaaaaaaaaaaa', {
+      data: playlistData('PLaaaaaaaaaaaaaaaaaaaaaa'),
+    })).status).toBe(200)
+    expect((await send(ALICE, 'PUT', '/playlists/PLbbbbbbbbbbbbbbbbbbbbbb', {
+      data: playlistData('PLbbbbbbbbbbbbbbbbbbbbbb'),
+    })).status).toBe(409)
+
+    sqlite.exec(`WITH RECURSIVE n(x) AS (
+      SELECT 1
+      UNION ALL SELECT x + 1 FROM n WHERE x < ${YOUTUBE_MAX_LIBRARY_TAGS - 1}
+    )
+    INSERT INTO youtube_tags (user_id, id, name, color, parent_id, sort_order, pinned, created_at)
+    SELECT '${ALICE}', printf('%026d', x), 'Seed', '#64748b', NULL, x, 0, x FROM n`)
+    expect((await send(ALICE, 'POST', '/tags', { name: 'Last', color: '#2563eb' })).status).toBe(200)
+    expect((await send(ALICE, 'POST', '/tags', { name: 'Over', color: '#2563eb' })).status).toBe(409)
+  })
+
   it('deletes a tag subtree, repairs every reference and drops zombie videos', async () => {
     const root = await createTag(ALICE, 'Root')
     const child = await createTag(ALICE, 'Child', root.id)
@@ -463,6 +593,27 @@ describe('youtube library store', () => {
 
     lib = await library()
     expect(lib.tags.find((tag) => tag.id === b.id)?.parentId).toBeNull()
+  })
+
+  it('serializes concurrent parent moves so they cannot create a cycle', async () => {
+    const a = await createTag(ALICE, 'A')
+    const b = await createTag(ALICE, 'B')
+    const responses = await Promise.all([
+      send(ALICE, 'PATCH', `/tags/${a.id}`, { parentId: b.id }),
+      send(ALICE, 'PATCH', `/tags/${b.id}`, { parentId: a.id }),
+    ])
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 400])
+
+    const tags = new Map((await library()).tags.map((tag) => [tag.id, tag]))
+    for (const start of [a.id, b.id]) {
+      const seen = new Set<string>()
+      let current: string | null = start
+      while (current) {
+        expect(seen.has(current)).toBe(false)
+        seen.add(current)
+        current = tags.get(current)?.parentId ?? null
+      }
+    }
   })
 
   it('returns 404 for an unknown tag patch and leaves other accounts untouched', async () => {
@@ -559,6 +710,24 @@ describe('youtube sidebar ordering', () => {
     lib = await library()
     expect(lib.tags.map((tag) => tag.id)).toEqual([firstTag.id, secondTag.id])
     expect(lib.tags[0]?.pinned).toBe(true)
+  })
+
+  it('reorders more than one thousand rows with one set update', async () => {
+    const total = 1_001
+    sqlite.exec(`WITH RECURSIVE n(x) AS (
+      SELECT 1
+      UNION ALL SELECT x + 1 FROM n WHERE x < ${total}
+    )
+    INSERT INTO youtube_channels
+      (user_id, id, data_json, tag_ids, pinned, sort_order, notes, created_at, updated_at)
+    SELECT '${ALICE}', printf('UC%022d', x), '{}', '[]', 0, x, '', x, x FROM n`)
+    const ids = Array.from({ length: total }, (_, index) => `UC${String(total - index).padStart(22, '0')}`)
+    const response = await send(ALICE, 'PATCH', '/channels/order', { ids })
+    expect(response.status).toBe(204)
+    const row = sqlite.prepare(
+      'SELECT sort_order FROM youtube_channels WHERE user_id = ? AND id = ?',
+    ).get(ALICE, ids[0]) as { sort_order: number }
+    expect(row.sort_order).toBe(0)
   })
 
   it('refuses an order list that names another account', async () => {

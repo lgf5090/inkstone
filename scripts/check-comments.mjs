@@ -21712,6 +21712,7 @@ const allowed = new Map([
     "/** The YouTube tab's one store: the saved library, its writes, and the layout the reader chose. */",
     "/** The same defaults the persisted loader starts from, for tests and a reset button. */",
     "// reloadLibrary already stored libraryError, which the sidebar and list render; this is a boot kick, not a second reporter.",
+    "// A failed predecessor still rejects to its caller; the queue only continues with later work.",
   ]],
   ["src/client/features/youtube/tags/TagAssignBar.tsx", [
     "/** Walk the tree in the order it is drawn, so a child is listed directly below its parent. */",
@@ -47711,11 +47712,14 @@ const allowed = new Map([
     "/**\n * A snapshot or tag list that cannot be parsed is read as empty rather than as an error: one bad\n * row must not make the whole library unreadable, and the write path always stores canonical JSON.\n */",
     "// Corrupt JSON is handled by the empty-object answer below.",
     "// Corrupt JSON is handled by the empty-list answer below.",
-    "// One row past the ceiling answers \"was there more\" without a second count query.",
     "/** Every tag a write names has to belong to the same account that owns the row. */",
     "/**\n * Delete a tag and everything below it, then repair every reference in the same transaction.\n *\n * The subtree is collected with a recursive CTE (UNION also stops a loop written by an older build),\n * and the write batch removes the tags, strips their ids from all three `tag_ids` columns, and drops\n * videos that are left with no pin, no favourite and no tag at all.\n */",
     "// A video whose every tag is leaving the tree ends the batch as a row with no tag at all. It is",
     "// removed only when that emptiness is caused by this deletion, not because it was already empty.",
+    "// One row past the requested ceiling answers \"was there more\" without a second count query.",
+    "// The count and insert share one statement, so concurrent creates cannot both take the last slot.",
+    "// The descendant check runs inside the write statement. SQLite serializes writers, so a second",
+    "// concurrent move observes the first move before deciding whether it would close a cycle.",
   ]],
   ["src/worker/youtube/upstream.ts", [
     "/**\n * The YouTube Data API client and the deployment's quota ledger.\n *\n * The API key belongs to the deployment, so every reader spends one shared daily budget. `ytFetch`\n * records each request it actually puts on the wire, successful or not, and the routes preflight a\n * composite call against the ledger before spending it. Upstream responses are capped and must be\n * JSON; refusals are translated into the app's own `ApiError` vocabulary so no route has to read\n * upstream status codes.\n */",
