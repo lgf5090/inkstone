@@ -14,7 +14,6 @@ import { musicArtistNames } from '@shared/music/format'
 import type { MusicPlayMode, MusicTrack } from '@shared/music/model'
 import { ApiError } from '../../../lib/api'
 import { IS_DEMO_MODE } from '../../../lib/runtime'
-import { useUi } from '../../../store/ui'
 import { musicApi } from '../api'
 import { musicText } from '../components/labels'
 import {
@@ -68,6 +67,7 @@ const STORAGE_KEY = IS_DEMO_MODE ? 'inkstone.demo.music.player' : 'inkstone.musi
  * storage or leave an older, unrelated queue as the restore snapshot.
  */
 const MAX_PERSISTED_QUEUE_TRACKS = 500
+const STREAM_PROBE_TIMEOUT_MS = 1_500
 
 export type MusicPlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'ended' | 'error'
 
@@ -93,12 +93,34 @@ export const MUSIC_RADIO_ERROR_KEYS = {
   dislike: 'music.song.action_failed',
 } as const
 
-function notify(key: string, tone: 'default' | 'success' | 'warning' | 'danger', description?: string): void {
-  useUi.getState().toast({
-    title: musicText(key),
-    tone,
-    ...(description ? { description } : {}),
-  })
+export type MusicPlayerNoticeTone = 'default' | 'success' | 'warning' | 'danger'
+
+export interface MusicPlayerNotice {
+  key: string
+  tone: MusicPlayerNoticeTone
+  description?: string
+}
+
+type MusicPlayerNoticeListener = (notice: MusicPlayerNotice) => void
+const musicPlayerNoticeListeners = new Set<MusicPlayerNoticeListener>()
+
+/** The display layer owns copy and toasts; the player only reports that a reader needs a notice. */
+export function subscribeMusicPlayerNotices(listener: MusicPlayerNoticeListener): () => void {
+  musicPlayerNoticeListeners.add(listener)
+  return () => musicPlayerNoticeListeners.delete(listener)
+}
+
+function notify(key: string, tone: MusicPlayerNoticeTone, description?: string): void {
+  const notice: MusicPlayerNotice = { key, tone, ...(description ? { description } : {}) }
+  // Copied first: a listener that unsubscribes while being called must not shift the set being walked.
+  for (const listener of [...musicPlayerNoticeListeners]) {
+    try {
+      listener(notice)
+    } catch (error) {
+      // A broken display listener must not turn a handled playback refusal into a rejected action.
+      console.error('[inkstone] Music player notice listener failed', error)
+    }
+  }
 }
 
 export interface SetQueueOptions {
@@ -459,7 +481,13 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       try {
         // The audio element cannot read response headers, so a HEAD names the real level and the
         // loudness before the first frame; an answer that fails only leaves the defaults.
-        const response = await fetch(sourceUrl, { method: 'HEAD' })
+        const response = await musicApi.mediaProbe(sourceUrl, {
+          method: 'HEAD',
+          signal: AbortSignal.timeout(STREAM_PROBE_TIMEOUT_MS),
+        })
+        await response.body?.cancel().catch((error: unknown) => {
+          console.warn('[inkstone] Music stream probe body could not be cancelled:', error)
+        })
         if (graphWanted) {
           // A HEAD follows the worker's direct-source fallback; if it left this origin, capturing
           // the element would render the whole track as silence.

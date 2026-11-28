@@ -44,7 +44,7 @@ import { NowPlaying } from './components/NowPlaying'
 import { PlayBar } from './components/PlayBar'
 import { QueueDrawer } from './components/QueueDrawer'
 import { useMusicLibrary } from './store/library'
-import { normalizationGainFrom, useMusicPlayer } from './store/player'
+import { normalizationGainFrom, subscribeMusicPlayerNotices, useMusicPlayer } from './store/player'
 import { musicAudioEngine } from './player/engine'
 import { useMusicSettings } from './store/settings'
 import { useMusicShortcuts } from './shortcuts'
@@ -213,6 +213,16 @@ export function MusicApp(): ReactElement {
       void useMusicSettings.getState().loadServer()
     }
   }, [])
+
+  // Playback and radio failures belong to the store's control flow, but their copy and toast belong
+  // to this mounted display layer. The unsubscribe also keeps StrictMode's probe mount silent.
+  useEffect(() => subscribeMusicPlayerNotices(({ key, tone, description }) => {
+    useUi.getState().toast({
+      title: musicText(key),
+      tone,
+      ...(description ? { description } : {}),
+    })
+  }), [])
 
   // The address is the source of truth; the store mirrors it so panels can read one selector.
   useEffect(() => {

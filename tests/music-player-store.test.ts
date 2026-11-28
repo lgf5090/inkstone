@@ -16,6 +16,11 @@ const engineMock = vi.hoisted(() => ({
   durationMs: vi.fn(() => 0),
   hasSource: vi.fn(() => false),
 }))
+const toastMock = vi.hoisted(() => vi.fn())
+
+vi.mock('../src/client/store/ui', () => ({
+  useUi: { getState: () => ({ toast: toastMock }) },
+}))
 
 vi.mock('../src/client/features/music/player/engine', () => {
   class MusicPlaybackError extends Error {
@@ -52,7 +57,10 @@ import { MusicAutoplayBlockedError } from '../src/client/features/music/player/e
 import { emptyQueue, MAX_CONSECUTIVE_FAILURES } from '../src/client/features/music/player/queue'
 import {
   MUSIC_PLAYER_ERROR_KEYS,
+  MUSIC_RADIO_ERROR_KEYS,
+  subscribeMusicPlayerNotices,
   useMusicPlayer,
+  type MusicPlayerNotice,
 } from '../src/client/features/music/store/player'
 import { useMusicSettings } from '../src/client/features/music/store/settings'
 import { MUSIC_LIBRARY_ERROR_KEYS, useMusicLibrary } from '../src/client/features/music/store/library'
@@ -112,6 +120,7 @@ function ok(body: unknown): Response {
     ok: true,
     status: 200,
     statusText: 'OK',
+    headers: new Headers({ 'content-type': 'application/json' }),
     json: async () => body,
     text: async () => JSON.stringify(body),
   } as Response
@@ -122,6 +131,7 @@ function failed(status: number, text: string): Response {
     ok: false,
     status,
     statusText: 'Server Error',
+    headers: new Headers({ 'content-type': 'application/json' }),
     json: async () => ({}),
     text: async () => text,
   } as Response
@@ -138,6 +148,7 @@ beforeEach(() => {
   engineMock.setVolume.mockReset()
   engineMock.setMuted.mockReset()
   engineMock.setRate.mockReset()
+  toastMock.mockReset()
   useMusicSettings.getState().resetLocal()
   resetPlayer()
   useMusicLibrary.getState().reset()
@@ -335,6 +346,70 @@ describe('music player store', () => {
     expect(await useMusicPlayer.getState().toggle()).toBe(true)
     expect(useMusicPlayer.getState().status).toBe('playing')
     expect(useMusicPlayer.getState().awaitingGesture).toBe(false)
+  })
+
+  it('continues to audio playback when the bounded HEAD probe fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'HEAD') throw new DOMException('probe timed out', 'TimeoutError')
+      return ok({ ok: true })
+    }))
+    try {
+      await expect(useMusicPlayer.getState().playTrack(track('a', { updatedAt: 1 }))).resolves.toBe(true)
+      expect(timeout).toHaveBeenCalledWith(1_500)
+      expect(engineMock.play).toHaveBeenCalledWith(expect.objectContaining({ url: '/api/music/media/stream/a', autoplay: true }))
+      expect(warn).toHaveBeenCalled()
+    } finally {
+      timeout.mockRestore()
+      warn.mockRestore()
+    }
+  })
+
+  it('publishes reader notices for the display layer without calling UI toast', async () => {
+    const notices: MusicPlayerNotice[] = []
+    const unsubscribe = subscribeMusicPlayerNotices((notice) => notices.push(notice))
+    try {
+      expect(await useMusicPlayer.getState().startRadio('FM', 'heart')).toBe(false)
+      expect(notices).toEqual([{ key: MUSIC_RADIO_ERROR_KEYS.needTrack, tone: 'warning' }])
+
+      vi.stubGlobal('fetch', vi.fn(async () => failed(500, 'radio unavailable')))
+      expect(await useMusicPlayer.getState().startRadio('FM', 'DEFAULT')).toBe(false)
+      expect(notices[1]).toEqual({
+        key: MUSIC_RADIO_ERROR_KEYS.start,
+        tone: 'danger',
+        description: expect.any(String),
+      })
+      expect(useMusicPlayer.getState().radioLoading).toBe(false)
+
+      vi.stubGlobal('fetch', vi.fn(async () => ok({ tracks: [] })))
+      expect(await useMusicPlayer.getState().startRadio('FM', 'DEFAULT')).toBe(false)
+      expect(notices[2]).toEqual({ key: MUSIC_RADIO_ERROR_KEYS.empty, tone: 'warning' })
+      expect(useMusicPlayer.getState().radioLoading).toBe(false)
+      expect(toastMock).not.toHaveBeenCalled()
+    } finally {
+      unsubscribe()
+    }
+
+    expect(await useMusicPlayer.getState().startRadio('FM', 'heart')).toBe(false)
+    expect(notices).toHaveLength(3)
+  })
+
+  it('logs a broken notice listener and still notifies the remaining display layers', async () => {
+    const failure = new Error('display failed')
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const listener = vi.fn()
+    const unsubscribeBroken = subscribeMusicPlayerNotices(() => { throw failure })
+    const unsubscribe = subscribeMusicPlayerNotices(listener)
+    try {
+      expect(await useMusicPlayer.getState().startRadio('FM', 'heart')).toBe(false)
+      expect(listener).toHaveBeenCalledWith({ key: MUSIC_RADIO_ERROR_KEYS.needTrack, tone: 'warning' })
+      expect(consoleError).toHaveBeenCalledWith('[inkstone] Music player notice listener failed', failure)
+    } finally {
+      unsubscribeBroken()
+      unsubscribe()
+      consoleError.mockRestore()
+    }
   })
 
   it('persists a bounded window around the current track for a huge queue', () => {
