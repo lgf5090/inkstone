@@ -19,7 +19,7 @@ export interface PutResult {
 }
 
 export class StorageError extends Error {
-  constructor(message: string, readonly status = 502) {
+  constructor(message: string, readonly status = 502, readonly code = 'UPLOAD_FAILED') {
     super(message)
     this.name = 'StorageError'
   }
@@ -173,7 +173,7 @@ async function telegramSend(channel: ResolvedChannel, file: StorageFile, method:
 }
 
 async function putTelegram(channel: ResolvedChannel, file: StorageFile): Promise<PutResult> {
-  if (file.bytes.byteLength > 20 * 1024 * 1024) throw new StorageError('Telegram single uploads are limited to 20 MB; use the chunked endpoint', 413)
+  if (file.bytes.byteLength > 20 * 1024 * 1024) throw new StorageError('Telegram single uploads are limited to 20 MB; use the chunked endpoint', 413, 'file_too_large')
   const choice = telegramMethod(file.fileType, file.fileName)
   const sent = await telegramSend(channel, file, choice.method, choice.name)
   return { objectKey: sent.fileId, metadata: { TgFileId: sent.fileId, ...(sent.messageId ? { TgMessageId: sent.messageId } : {}), FileSizeBytes: sent.size } }

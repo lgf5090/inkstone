@@ -36,7 +36,7 @@ function uploadFailure(c: { json: (body: unknown, status?: number) => Response }
     return c.json({ error: { code: error.code, message: error.message } }, error.status)
   }
   if (error instanceof StorageError) {
-    return c.json({ error: { code: 'UPLOAD_FAILED', message: error.message } }, error.status as 400 | 413 | 502 | 503)
+    return c.json({ error: { code: error.code, message: error.message } }, error.status as 400 | 413 | 502 | 503)
   }
   if (error instanceof ImgbedSettingsError) {
     return c.json({ error: { code: 'INVALID_SETTINGS', message: error.message } }, 400)
@@ -108,15 +108,15 @@ imgbedUploadRoutes.post('/uploads/init', async (c) => {
     const fileName = sanitizeFileName(body?.fileName ?? '')
     const size = Number(body?.size ?? 0)
     if (!fileName || !Number.isFinite(size) || size <= 0) throw ApiError.badRequest('fileName and size are required')
-    if (size > 5 * 1024 * 1024 * 1024) throw new StorageError('File exceeds the 5 GB limit', 413)
+    if (size > 5 * 1024 * 1024 * 1024) throw new StorageError('File exceeds the 5 GB limit', 413, 'file_too_large')
     const page = await getSettingsGroup(c.env.DB, 'page')
     const upload = await getSettingsGroup(c.env.DB, 'upload')
     const configuredMax = Math.max(1, Number(upload.maxFileSizeMB) || 5000) * 1024 * 1024
-    if (size > configuredMax) throw new StorageError(`File exceeds ${upload.maxFileSizeMB} MB`, 413)
+    if (size > configuredMax) throw new StorageError(`File exceeds ${upload.maxFileSizeMB} MB`, 413, 'file_too_large')
     const requested = (body?.channel ?? page.defaultUploadChannel) as ImgbedChannelType
     const channels = await availableChannelsForUpload(c.env, c.env.DB)
     const channel = pickChannel(channels, requested, body?.channelName, upload.loadBalance[requested] === true) ?? channels[0] ?? null
-    if (!channel) throw new StorageError('No upload channel is configured', 400)
+    if (!channel) throw new StorageError('No upload channel is configured', 400, 'no_channel')
     const fileType = resolveFileType(fileName, body?.fileType)
     const folder = sanitizeFolderPath(body?.folder ?? page.defaultFolder)
     const nameType = (body?.nameType ?? page.defaultNameType) as 'default' | 'index' | 'origin' | 'short'
@@ -124,13 +124,13 @@ imgbedUploadRoutes.post('/uploads/init', async (c) => {
     const id = newId()
     const expiresAt = Date.now() + 24 * 3600 * 1000
     if (channel.type === 'huggingface' || channel.type === 'webdav') {
-      if (size > Math.min(configuredMax, 100 * 1024 * 1024)) throw new StorageError('This channel does not support files above 100 MB', 413)
+      if (size > Math.min(configuredMax, 100 * 1024 * 1024)) throw new StorageError('This channel does not support files above 100 MB', 413, 'file_too_large')
       return c.json({ mode: 'single', uploadId: '', partSize: 0, totalParts: 0, channel: channel.type, channelName: channel.name })
     }
     const partSizeMB = boundedPartSizeMB(Number(upload.partSizeMB), channel.type)
     const partSize = partSizeMB * 1024 * 1024
     const totalParts = Math.ceil(size / partSize)
-    if (totalParts > 10_000) throw new StorageError('Too many parts', 413)
+    if (totalParts > 10_000) throw new StorageError('Too many parts', 413, 'too_many_parts')
     let multipart: MultipartSession | null = null
     if (channel.type === 'cfr2' || channel.type === 's3') {
       multipart = await createMultipart(c.env, channel, { id: fileId, fileName, fileType, bytes: new Uint8Array() })
@@ -159,7 +159,7 @@ imgbedUploadRoutes.put('/uploads/:id/parts/:index', async (c) => {
     if (index === 0) {
       const detected = detectUploadFileType(row.file_name, row.file_type, bytes)
       if (detected !== row.file_type && (detected === 'text/html' || detected === 'image/svg+xml' || row.file_type.startsWith('image/'))) {
-        throw new StorageError('File content does not match its declared type', 415)
+        throw new StorageError('File content does not match its declared type', 415, 'invalid_file_type')
       }
     }
     const channel = await resolveSessionChannel(c.env, c.env.DB, { channel: row.channel, channelName: row.channel_name, channelId: row.channel_id })
@@ -231,7 +231,7 @@ imgbedUploadRoutes.post('/uploads/:id/complete', async (c) => {
       }))
     }
     const size = parts.reduce((sum, part) => sum + part.size, 0)
-    if (size !== row.declared_size) throw new StorageError('Uploaded size does not match the declared size', 400)
+    if (size !== row.declared_size) throw new StorageError('Uploaded size does not match the declared size', 400, 'size_mismatch')
     const security = parseSecuritySettings(await getSettingsGroup(c.env.DB, 'security'))
     const address = await lookupAddress(security, ip)
     const now = Date.now()

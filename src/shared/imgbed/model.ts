@@ -429,17 +429,28 @@ export function fileIdentity(file: Pick<ImgbedFile,
     .then((digest) => Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join(''))
 }
 
+function escapeHtmlAttribute(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+function escapeMarkdownLabel(value: string): string {
+  return value.replace(/[\\[\]]/g, '\\$&')
+}
+
+export function formatImgbedLink(url: string, name: string, format: ImgbedLinkFormat): string {
+  switch (format) {
+    case 'mdUrl': return `![${escapeMarkdownLabel(name)}](${url})`
+    case 'htmlUrl': return `<img src="${escapeHtmlAttribute(url)}" alt="${escapeHtmlAttribute(name)}" width="100%" />`
+    case 'bbUrl': return `[img]${url}[/img]`
+    default: return url
+  }
+}
+
 export function linkFor(file: ImgbedFile, format: ImgbedLinkFormat, base: string): string {
   const url = file.source === 'external'
     ? file.externalLink ?? ''
     : `${base.replace(/\/+$/, '')}/${file.id}`
-  const name = file.fileName || baseNameOf(file.id)
-  switch (format) {
-    case 'mdUrl': return `![${name}](${url})`
-    case 'htmlUrl': return `<img src="${url}" alt="${name}" width=100% />`
-    case 'bbUrl': return `[img]${url}[/img]`
-    default: return url
-  }
+  return formatImgbedLink(url, file.fileName || baseNameOf(file.id), format)
 }
 
 export const IMGBED_LINK_CONTENT_GROUPS = {

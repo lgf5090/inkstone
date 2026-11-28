@@ -158,7 +158,7 @@ export const IMGBED_SETTINGS_DEFAULTS: ImgbedSettingsMap = {
 }
 
 export class ImgbedSettingsError extends Error {
-  constructor(message: string) {
+  constructor(message: string, readonly code: 'bad_request' | 'password_length' = 'bad_request') {
     super(message)
     this.name = 'ImgbedSettingsError'
   }

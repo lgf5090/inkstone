@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { makeD1 } from './doubles/d1-sqlite'
 import { IMGBED_SCHEMA_STATEMENTS } from '../src/worker/imgbed/schema'
-import { buildFileId, categoryFor, normalizeTags, parseSearchQuery, sanitizeFolderPath, sanitizeFileName } from '../src/shared/imgbed/model'
+import { buildFileId, categoryFor, formatImgbedLink, normalizeTags, parseSearchQuery, sanitizeFolderPath, sanitizeFileName } from '../src/shared/imgbed/model'
 import { fileAccessDecision, publicDirectoryAllowed } from '../src/worker/imgbed/access'
 import { scopeAllows } from '../src/worker/imgbed/tokens'
 import { deleteFileRow, deleteUploadParts, getSidebarData, insertFile, listFiles, getFileTags, listUploadParts, randomFile, renameFileRow, setFileFlags, setFileTags, addFileTags, removeFileTags, upsertUploadPart } from '../src/worker/imgbed/store'
@@ -63,6 +63,11 @@ describe('imgbed naming', () => {
   it('sanitizes traversal and unsafe characters', () => {
     expect(sanitizeFolderPath('../a/./b//c')).toBe('_/a/_/b/c')
     expect(sanitizeFileName('a b?.jpg')).toBe('a_b_.jpg')
+  })
+
+  it('escapes HTML link attributes and quotes the width', () => {
+    expect(formatImgbedLink('https://example.com/a?x=1&y=2', 'a"<b>.png', 'htmlUrl'))
+      .toBe('<img src="https://example.com/a?x=1&amp;y=2" alt="a&quot;&lt;b&gt;.png" width="100%" />')
   })
 
   it('classifies files and normalizes tags', () => {

@@ -123,7 +123,7 @@ export async function moderateContent(security: ImgbedSecuritySettings, url: str
   if (!security.moderate.enabled) return 'None'
   const unavailable = (reason: string): never => {
     imgbedMetric('error', 'moderation.failure', { provider: security.moderate.channel, reason })
-    throw new StorageError('Content moderation is unavailable', 503)
+    throw new StorageError('Content moderation is unavailable', 503, 'moderation_unavailable')
   }
   if (security.moderate.channel === 'moderatecontent.com') {
     if (!apiKey) unavailable('missing-key')
@@ -209,14 +209,14 @@ export async function uploadSingle(
   const fileName = sanitizeFileName(external ? externalName : file instanceof File ? file.name : '')
   if (!fileName) throw new StorageError('fileType or fileName is wrong', 400)
   let fileType = external ? mimeFromExtension(fileName) : resolveFileType(fileName, file instanceof File ? file.type : 'text/plain')
-  if (fileType === null) throw new StorageError('fileType is wrong', 400)
-  if (file instanceof File && file.size > upload.maxFileSizeMB * 1024 * 1024) throw new StorageError(`File exceeds ${upload.maxFileSizeMB} MB`, 413)
-  if (file instanceof File && file.size > IMGBED_SINGLE_UPLOAD_MAX_BYTES) throw new StorageError('This request is too large for a single upload; use the chunked endpoint', 413)
+  if (fileType === null) throw new StorageError('fileType is wrong', 400, 'invalid_file_type')
+  if (file instanceof File && file.size > upload.maxFileSizeMB * 1024 * 1024) throw new StorageError(`File exceeds ${upload.maxFileSizeMB} MB`, 413, 'file_too_large')
+  if (file instanceof File && file.size > IMGBED_SINGLE_UPLOAD_MAX_BYTES) throw new StorageError('This request is too large for a single upload; use the chunked endpoint', 413, 'file_too_large')
   const bytes = file instanceof File ? new Uint8Array(await file.arrayBuffer()) : new Uint8Array()
   if (!external) fileType = detectUploadFileType(fileName, fileType, bytes)
   const size = external ? 0 : bytes.byteLength
-  if (size > upload.maxFileSizeMB * 1024 * 1024) throw new StorageError(`File exceeds ${upload.maxFileSizeMB} MB`, 413)
-  if (size > IMGBED_SINGLE_UPLOAD_MAX_BYTES) throw new StorageError('This request is too large for a single upload; use the chunked endpoint', 413)
+  if (size > upload.maxFileSizeMB * 1024 * 1024) throw new StorageError(`File exceeds ${upload.maxFileSizeMB} MB`, 413, 'file_too_large')
+  if (size > IMGBED_SINGLE_UPLOAD_MAX_BYTES) throw new StorageError('This request is too large for a single upload; use the chunked endpoint', 413, 'file_too_large')
 
   const folder = sanitizeFolderPath(query.uploadFolder ?? page.defaultFolder)
   const nameType = (query.uploadNameType ?? page.defaultNameType) as 'default' | 'index' | 'origin' | 'short'
@@ -237,7 +237,7 @@ export async function uploadSingle(
     let safe: URL
     try { safe = await assertExternalHttpUrl(externalUrl.trim()) }
     catch (error) {
-      if (error instanceof UrlGuardError) throw new StorageError('A public http(s) external URL is required', 400)
+      if (error instanceof UrlGuardError) throw new StorageError('A public http(s) external URL is required', 400, 'invalid_external_url')
       throw error
     }
     await insertFile(db, {
@@ -257,7 +257,7 @@ export async function uploadSingle(
   const chosen = pickChannel(available, requestedType, query.channelName, upload.loadBalance[requestedType] === true)
     ?? available[0]
     ?? null
-  if (!chosen) throw new StorageError(`No enabled ${requestedType} channel is configured`, 400)
+  if (!chosen) throw new StorageError(`No enabled ${requestedType} channel is configured`, 400, 'no_channel')
 
   const storageFile: StorageFile = { id: storageId, fileName, fileType, bytes }
   const attempts: ResolvedChannel[] = [chosen]

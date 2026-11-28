@@ -4,6 +4,7 @@ import { useRef } from 'react'
 import { Button, Badge, IconButton } from '../../../components/primitives'
 import { Checkbox, Field, Input, Select, Switch, Textarea } from '../../../components/form'
 import { DatePicker } from '../../../components/date-picker'
+import { Tabs } from '../../../components/tabs'
 import { Empty, LoadingBlock } from '../../../components/feedback'
 import { confirm as confirmDialog } from '../../../components/overlay'
 import { Modal, confirm } from '../../../components/overlay'
@@ -29,21 +30,22 @@ export function SettingsPage(): ReactElement {
   const [tab, setTab] = useState<Tab>('status')
   return (
     <div className="flex flex-col gap-3 p-3 md:p-5">
-      <div className="flex flex-wrap gap-1" role="tablist" aria-label={t('imgbed.settings.title')}>
-        {TABS.map((item) => (
-          <button key={item.id} type="button" role="tab" aria-selected={tab === item.id}
-            onClick={() => setTab(item.id)}
-            className={`rounded-[var(--r-md)] px-2.5 py-1.5 text-[length:var(--text-12)] ${tab === item.id ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent-on-soft)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'}`}>
-            {t(item.label as never)}
-          </button>
-        ))}
+      <Tabs
+        value={tab}
+        onChange={setTab}
+        items={TABS.map((item) => ({ id: item.id, label: t(item.label as never) }))}
+        label={t('imgbed.settings.title')}
+        panelId="imgbed-settings-panel"
+        className="flex-wrap"
+      />
+      <div id="imgbed-settings-panel" role="tabpanel" aria-labelledby={`imgbed-settings-panel-tab-${tab}`} className="flex flex-col gap-3">
+        {tab === 'status' && <StatusTab />}
+        {tab === 'upload' && <><UploadSettingsForm /><ChannelsPanel /></>}
+        {tab === 'security' && <><SecuritySettingsForm /><TokensPanel /></>}
+        {tab === 'page' && <PageSettingsForm />}
+        {tab === 'others' && <OthersSettingsForm />}
+        {tab === 'ai' && <AiSettingsForm />}
       </div>
-      {tab === 'status' && <StatusTab />}
-      {tab === 'upload' && <div className="flex flex-col gap-3"><UploadSettingsForm /><ChannelsPanel /></div>}
-      {tab === 'security' && <div className="flex flex-col gap-3"><SecuritySettingsForm /><TokensPanel /></div>}
-      {tab === 'page' && <PageSettingsForm />}
-      {tab === 'others' && <OthersSettingsForm />}
-      {tab === 'ai' && <AiSettingsForm />}
     </div>
   )
 }

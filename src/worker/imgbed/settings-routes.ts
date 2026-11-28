@@ -36,7 +36,7 @@ import { testChannel } from './storage'
 export const imgbedSettingsRoutes = new Hono<AppBindings>()
 
 function settingsError(error: unknown): never {
-  if (error instanceof ImgbedSettingsError) throw ApiError.badRequest(error.message)
+  if (error instanceof ImgbedSettingsError) throw new ApiError(400, error.code, error.message)
   throw error
 }
 
@@ -190,7 +190,7 @@ imgbedSettingsRoutes.put('/settings/:group', async (c) => {
       const password = typeof inputWebdav.password === 'string' ? inputWebdav.password.trim() : ''
       if (inputWebdav.clearPassword === true) others.webDAV.passwordHash = ''
       else if (password) {
-        if (password.length < 8 || password.length > 128) throw new ImgbedSettingsError('WebDAV password must be 8-128 characters')
+        if (password.length < 8 || password.length > 128) throw new ImgbedSettingsError('WebDAV password must be 8-128 characters', 'password_length')
         others.webDAV.passwordHash = await hashPassword(password)
       } else others.webDAV.passwordHash = previousOthers.webDAV.passwordHash
       parsed = others as ImgbedSettingsMap[typeof group]

@@ -132,6 +132,7 @@ describe('imgbed moderation', () => {
       method: 'POST', headers: { authorization: `Bearer ${uploader}` }, body: form,
     }, env)
     expect(response.status).toBe(503)
+    expect(await response.json()).toMatchObject({ error: { code: 'moderation_unavailable' } })
     expect(await db.prepare("SELECT id FROM imgbed_files WHERE file_name = 'photo.png'").first()).toBeNull()
     expect(bucket.objects.size).toBe(0)
   })

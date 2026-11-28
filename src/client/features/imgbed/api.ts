@@ -7,7 +7,7 @@ import type {
 import type { ImgbedPageSettings, ImgbedUploadSettings } from '@shared/imgbed/settings'
 import { CLIENT_HEADER } from '@shared/constants'
 import { IMGBED_SINGLE_UPLOAD_MAX_MB } from '@shared/imgbed/model'
-import { request } from '../../lib/api'
+import { ApiError, request } from '../../lib/api'
 import { t } from '../../lib/i18n'
 
 export interface ImgbedConfigResponse {
@@ -79,20 +79,24 @@ export function imgbedQuery(params: Record<string, string | number | boolean | s
   return text ? `?${text}` : ''
 }
 
+const IMGBED_ERROR_KEYS: Record<string, string> = {
+  file_too_large: 'imgbed.error.file_too_large',
+  remote_too_large: 'imgbed.error.remote_too_large',
+  invalid_file_type: 'imgbed.error.invalid_file_type',
+  invalid_external_url: 'imgbed.error.external_url',
+  password_length: 'imgbed.error.password_length',
+  size_mismatch: 'imgbed.error.size_mismatch',
+  too_many_attempts: 'imgbed.error.rate_limited',
+  no_channel: 'imgbed.error.no_channel',
+  moderation_unavailable: 'imgbed.error.moderation',
+}
+
 export function imgbedApi<T>(path: string, options: Parameters<typeof request>[1] = {}): Promise<T> {
   return request<T>(path, options).catch((error: unknown) => {
-    if (!(error instanceof Error)) throw error
-    const message = error.message
-    const mapped = /File exceeds .* MB/.test(message) ? t('imgbed.error.file_too_large' as never)
-      : /The remote file exceeds 10 MB/.test(message) ? t('imgbed.error.remote_too_large' as never)
-        : /(valid|public).*external URL/i.test(message) ? t('imgbed.error.external_url' as never)
-          : /No (enabled|upload) .*channel/i.test(message) ? t('imgbed.error.no_channel' as never)
-            : /Content moderation is unavailable/.test(message) ? t('imgbed.error.moderation' as never)
-              : /WebDAV password must be/.test(message) ? t('imgbed.error.password_length' as never)
-                : /is required$/.test(message) ? t('imgbed.error.required' as never)
-                  : null
-    if (mapped) throw new Error(mapped)
-    throw error
+    if (!(error instanceof ApiError)) throw error
+    const key = IMGBED_ERROR_KEYS[error.code]
+    if (!key) throw error
+    throw new ApiError(error.status, error.code, t(key as never), error.details, error.serverMessage, error.retryAfterMs)
   })
 }
 
@@ -106,7 +110,14 @@ function uploadRequest(file: File, folder: string, nameType: string, channel: st
     xhr.setRequestHeader(CLIENT_HEADER, '1')
     xhr.responseType = 'json'
     xhr.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100)) }
-    xhr.onload = () => { const body = xhr.response as { error?: { message?: string } } | unknown[] | null; if (xhr.status >= 200 && xhr.status < 300) resolve(body as { src: string }[]); else reject(new Error((body as { error?: { message?: string } })?.error?.message ?? `Upload failed (${xhr.status})`)) }
+    xhr.onload = () => {
+      const body = xhr.response as { error?: { code?: string; message?: string } } | unknown[] | null
+      if (xhr.status >= 200 && xhr.status < 300) resolve(body as { src: string }[])
+      else {
+        const failure = (body as { error?: { code?: string; message?: string } } | null)?.error
+        reject(new ApiError(xhr.status, failure?.code ?? 'UPLOAD_FAILED', failure?.message ?? `Upload failed (${xhr.status})`))
+      }
+    }
     xhr.onerror = () => reject(new Error('Upload failed'))
     xhr.onabort = () => reject(new DOMException('Aborted', 'AbortError'))
     if (signal) signal.addEventListener('abort', () => xhr.abort(), { once: true })
@@ -160,7 +171,11 @@ async function imgbedChunkedUpload(
       xhr.open('PUT', `/api/imgbed/uploads/${init.uploadId}/parts/${index}`)
       xhr.setRequestHeader(CLIENT_HEADER, '1')
       xhr.upload.onprogress = (event) => { if (event.lengthComputable) { progress[index] = Math.round((event.loaded / event.total) * 100); update() } }
-      xhr.onload = () => xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`Part ${index + 1} failed (${xhr.status})`))
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) { resolve(); return }
+        const body = xhr.response as { error?: { code?: string; message?: string } } | null
+        reject(new ApiError(xhr.status, body?.error?.code ?? 'UPLOAD_FAILED', body?.error?.message ?? `Part ${index + 1} failed (${xhr.status})`))
+      }
       xhr.onerror = () => reject(new Error(`Part ${index + 1} failed`))
       if (signal) signal.addEventListener('abort', () => xhr.abort(), { once: true })
       xhr.send(chunk)

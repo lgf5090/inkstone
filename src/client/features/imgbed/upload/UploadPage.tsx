@@ -11,7 +11,7 @@ import { renderMarkdown } from '../../../lib/markdown/renderer'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { imgbedApi, imgbedExternalUpload, imgbedFetchUrl, imgbedUpload, type ImgbedConfigResponse } from '../api'
-import { imgbedChannelDisplayName, imgbedChannelLabel } from '@shared/imgbed/model'
+import { formatImgbedLink, imgbedChannelDisplayName, imgbedChannelLabel } from '@shared/imgbed/model'
 
 
 interface UploadItem {
@@ -265,10 +265,8 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
 
   const formatLink = (url: string, name: string): string => {
     const absolute = url.startsWith('http') ? url : `${location.origin}${url}`
-    if (copyFormat === 'md') return `![${name}](${absolute})`
-    if (copyFormat === 'html') return `<img src="${absolute}" alt="${name}" width=100% />`
-    if (copyFormat === 'bb') return `[img]${absolute}[/img]`
-    return absolute
+    const format = copyFormat === 'md' ? 'mdUrl' : copyFormat === 'html' ? 'htmlUrl' : copyFormat === 'bb' ? 'bbUrl' : 'originUrl'
+    return formatImgbedLink(absolute, name, format)
   }
 
   const copy = async (url: string, name: string): Promise<void> => {
@@ -384,13 +382,13 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
       ) : (
         <div className="flex flex-col gap-1">
         <p className="text-right text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('imgbed.upload.progress' as never, { done: items.filter((item) => item.status === 'done').length, total: items.length })}</p>
-        <ul className="divide-y divide-[var(--border-subtle)] rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+        <ul aria-live="polite" className="divide-y divide-[var(--border-subtle)] rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
           {items.map((item) => (
             <li key={item.key} className="flex items-center gap-2 px-3 py-2">
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[length:var(--text-12)] text-[var(--text-primary)]">{item.name}</div>
                 <div className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{formatSize(item.file.size)} · {t(UPLOAD_STATUS_LABEL[item.status] as never)}</div>
-                {item.status === 'uploading' && <div className="mt-1 h-1 overflow-hidden rounded-full bg-[var(--bg-inset)]"><div className="h-full bg-[var(--accent)] transition-[width]" style={{ width: `${item.progress}%` }} /></div>}
+                {item.status === 'uploading' && <div role="progressbar" aria-label={item.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={item.progress} aria-valuetext={`${item.progress}%`} className="mt-1 h-1 overflow-hidden rounded-full bg-[var(--bg-inset)]"><div className="h-full bg-[var(--accent)] transition-[width]" style={{ width: `${item.progress}%` }} /></div>}
                 {item.error && <div className="text-[length:var(--text-11)] text-[var(--danger)]">{item.error}</div>}
               </div>
               {item.status === 'uploading' && <Loader2 size={14} className="animate-spin text-[var(--text-tertiary)]" />}

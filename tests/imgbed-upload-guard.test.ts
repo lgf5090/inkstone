@@ -73,6 +73,7 @@ describe('imgbed upload guard', () => {
       method: 'POST', headers: { authorization: `Bearer ${bearer}` },
     }, env)
     expect(complete.status).toBe(400)
+    expect(await complete.json()).toMatchObject({ error: { code: 'size_mismatch' } })
   })
 
   it('caps request bodies while streaming', async () => {
