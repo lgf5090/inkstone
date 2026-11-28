@@ -168,7 +168,7 @@ function VideoBody({ video: selectedVideo, showComments }: { video: YouTubeVideo
 
         <div className="mt-[var(--sp-3)] flex flex-wrap items-start gap-[var(--sp-2)]">
           <MetadataRefreshButton videoIds={[video.id]} />
-          {libraryVideoIds.length > 0 && <MetadataRefreshButton videoIds={libraryVideoIds} batch />}
+          {libraryVideoIds.length > 0 && <MetadataRefreshButton videoIds={libraryVideoIds} batch all />}
         </div>
 
         <NotesEditor video={video} />

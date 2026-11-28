@@ -1,17 +1,29 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SavedYouTubeVideo, YouTubeVideo } from '@shared/youtube/model'
+import type { SavedYouTubeChannel, SavedYouTubePlaylist, SavedYouTubeVideo, YouTubeChannel, YouTubePlaylist, YouTubeVideo } from '@shared/youtube/model'
 import * as api from './api'
 import {
+  fetchChannelMetadata,
+  fetchPlaylistMetadata,
   fetchVideoMetadata,
+  mergeChannelMetadata,
+  mergePlaylistMetadata,
   mergeVideoMetadata,
   METADATA_REFRESH_BATCH_SIZE,
   METADATA_REFRESH_CONCURRENCY,
+  refreshChannelMetadataBatch,
   refreshMetadataBatch,
+  refreshPlaylistMetadataBatch,
+  refreshSavedChannelMetadata,
+  refreshSavedPlaylistMetadata,
   refreshSavedVideoMetadata,
 } from './metadata'
 
 vi.mock('./api', () => ({
+  fetchChannel: vi.fn(),
+  fetchPlaylist: vi.fn(),
   fetchVideo: vi.fn(),
+  putChannel: vi.fn(),
+  putPlaylist: vi.fn(),
   putVideo: vi.fn(),
 }))
 
@@ -55,6 +67,93 @@ function saved(): SavedYouTubeVideo {
 
 beforeEach(() => {
   vi.clearAllMocks()
+})
+
+describe('channel and playlist metadata refresh', () => {
+  it('refreshes channel metadata while keeping local fields', async () => {
+    const id = `UC${'a'.repeat(22)}`
+    const channel: YouTubeChannel = {
+      id,
+      title: 'Fresh channel',
+      description: 'Fresh description',
+      customUrl: '@fresh',
+      thumbnailUrl: '',
+      subscriberCount: 10,
+      videoCount: 2,
+      uploadsPlaylistId: `UU${'a'.repeat(22)}`,
+      publishedAt: '2026-01-01T00:00:00Z',
+    }
+    const saved: SavedYouTubeChannel = {
+      id,
+      data: { ...channel, title: 'Old channel' },
+      tagIds: ['tag1'],
+      pinned: true,
+      sortOrder: 4,
+      notes: 'Keep channel note',
+      createdAt: 1,
+      updatedAt: 2,
+    }
+    vi.mocked(api.fetchChannel).mockResolvedValue({ channel })
+    vi.mocked(api.putChannel).mockResolvedValue({ channel: mergeChannelMetadata(saved, channel) })
+
+    await expect(fetchChannelMetadata(id)).resolves.toEqual(channel)
+    await expect(refreshSavedChannelMetadata(saved)).resolves.toMatchObject({
+      data: channel,
+      notes: 'Keep channel note',
+      pinned: true,
+      sortOrder: 4,
+    })
+    expect(api.putChannel).toHaveBeenCalledWith(expect.objectContaining({ notes: 'Keep channel note' }))
+  })
+
+  it('refreshes playlist metadata while keeping local fields', async () => {
+    const id = `PL${'a'.repeat(22)}`
+    const playlist: YouTubePlaylist = {
+      id,
+      title: 'Fresh playlist',
+      description: 'Fresh description',
+      channelId: `UC${'b'.repeat(22)}`,
+      channelTitle: 'Fresh channel',
+      thumbnailUrl: '',
+      itemCount: 9,
+      publishedAt: '2026-01-01T00:00:00Z',
+    }
+    const saved: SavedYouTubePlaylist = {
+      id,
+      data: { ...playlist, title: 'Old playlist' },
+      tagIds: ['tag1'],
+      pinned: true,
+      favorited: true,
+      sortOrder: 3,
+      notes: 'Keep playlist note',
+      createdAt: 1,
+      updatedAt: 2,
+    }
+    vi.mocked(api.fetchPlaylist).mockResolvedValue({ playlist })
+    vi.mocked(api.putPlaylist).mockResolvedValue({ playlist: mergePlaylistMetadata(saved, playlist) })
+
+    await expect(fetchPlaylistMetadata(id)).resolves.toEqual(playlist)
+    await expect(refreshSavedPlaylistMetadata(saved)).resolves.toMatchObject({
+      data: playlist,
+      notes: 'Keep playlist note',
+      favorited: true,
+      sortOrder: 3,
+    })
+    expect(api.putPlaylist).toHaveBeenCalledWith(expect.objectContaining({ notes: 'Keep playlist note' }))
+  })
+
+  it('keeps bounded concurrency for channel and playlist batches', async () => {
+    const channel = {
+      id: `UC${'a'.repeat(22)}`, title: 'Channel', description: '', customUrl: null,
+      thumbnailUrl: '', subscriberCount: 0, videoCount: 0, uploadsPlaylistId: '', publishedAt: '',
+    }
+    const playlist = {
+      id: `PL${'a'.repeat(22)}`, title: 'Playlist', description: '', channelId: channel.id,
+      channelTitle: 'Channel', thumbnailUrl: '', itemCount: 0, publishedAt: '',
+    }
+    await expect(refreshChannelMetadataBatch([channel.id], async () => channel)).resolves.toMatchObject({ total: 1, succeeded: 1 })
+    await expect(refreshPlaylistMetadataBatch([playlist.id], async () => playlist)).resolves.toMatchObject({ total: 1, succeeded: 1 })
+  })
 })
 
 describe('video metadata refresh', () => {

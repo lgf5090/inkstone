@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SavedYouTubeVideo, YouTubeTag, YouTubeVideo } from '@shared/youtube/model'
+import type { SavedYouTubeChannel, SavedYouTubePlaylist, SavedYouTubeVideo, YouTubeTag, YouTubeVideo } from '@shared/youtube/model'
 import * as api from './api'
 import { useYoutubeStore } from './store'
 
@@ -9,7 +9,9 @@ vi.mock('./api', () => ({
   deletePlaylist: vi.fn(),
   deleteTag: vi.fn(),
   deleteVideo: vi.fn(),
+  fetchChannel: vi.fn(),
   fetchLibrary: vi.fn(),
+  fetchPlaylist: vi.fn(),
   fetchVideo: vi.fn(),
   putChannel: vi.fn(),
   putPlaylist: vi.fn(),
@@ -213,6 +215,40 @@ describe('refreshing video metadata', () => {
       succeeded: 1,
       failed: 1,
     })
+  })
+
+  it('refreshes videos, channels and playlists in one library-wide operation', async () => {
+    const channelId = 'UCaaaaaaaaaaaaaaaaaaaaaa'
+    const playlistId = 'PLaaaaaaaaaaaaaaaaaaaaaa'
+    const channel: SavedYouTubeChannel = {
+      id: channelId,
+      data: {
+        id: channelId, title: 'Old channel', description: '', customUrl: null,
+        thumbnailUrl: '', subscriberCount: 0, videoCount: 0, uploadsPlaylistId: '', publishedAt: '',
+      },
+      tagIds: [], pinned: false, sortOrder: 0, notes: 'Channel note', createdAt: 1, updatedAt: 2,
+    }
+    const playlist: SavedYouTubePlaylist = {
+      id: playlistId,
+      data: {
+        id: playlistId, title: 'Old playlist', description: '', channelId,
+        channelTitle: 'Old channel', thumbnailUrl: '', itemCount: 0, publishedAt: '',
+      },
+      tagIds: [], pinned: false, favorited: true, sortOrder: 0, notes: 'Playlist note', createdAt: 1, updatedAt: 2,
+    }
+    reset({ videos: [saved()], channels: [channel], playlists: [playlist] })
+    vi.mocked(api.fetchVideo).mockResolvedValue({ video: { ...video, title: 'Fresh video' } })
+    vi.mocked(api.fetchChannel).mockResolvedValue({ channel: { ...channel.data, title: 'Fresh channel' } })
+    vi.mocked(api.fetchPlaylist).mockResolvedValue({ playlist: { ...playlist.data, title: 'Fresh playlist' } })
+    vi.mocked(api.putChannel).mockImplementation(async (row) => ({ channel: row }))
+    vi.mocked(api.putPlaylist).mockImplementation(async (row) => ({ playlist: row }))
+
+    const result = await useYoutubeStore.getState().refreshAllMetadata()
+
+    expect(result).toMatchObject({ total: 3, succeeded: 3, failed: 0 })
+    expect(useYoutubeStore.getState().library.videos[0]?.data.title).toBe('Fresh video')
+    expect(useYoutubeStore.getState().library.channels[0]).toMatchObject({ data: { title: 'Fresh channel' }, notes: 'Channel note' })
+    expect(useYoutubeStore.getState().library.playlists[0]).toMatchObject({ data: { title: 'Fresh playlist' }, notes: 'Playlist note', favorited: true })
   })
 
   it('refreshes an unsaved detail without adding it to the library', async () => {

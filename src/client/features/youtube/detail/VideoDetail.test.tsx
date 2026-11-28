@@ -95,7 +95,7 @@ function saveNotesButton(): HTMLButtonElement {
 
 function metadataButton(batch = false): HTMLButtonElement {
   const pattern = batch
-    ? /批量刷新库内元数据|Refresh library metadata/
+    ? /刷新全部元数据|Refresh all metadata/
     : /刷新元数据|Refresh metadata/
   const button = Array.from(view?.container.querySelectorAll('button') ?? []).find(
     (entry) => pattern.test(entry.textContent?.trim() ?? ''),

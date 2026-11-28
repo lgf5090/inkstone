@@ -27,9 +27,17 @@ import {
   updateTag,
 } from './api'
 import {
+  fetchChannelMetadata,
+  fetchPlaylistMetadata,
   fetchVideoMetadata,
+  mergeChannelMetadata,
+  mergePlaylistMetadata,
   mergeVideoMetadata,
+  refreshChannelMetadataBatch,
   refreshMetadataBatch,
+  refreshPlaylistMetadataBatch,
+  refreshSavedChannelMetadata,
+  refreshSavedPlaylistMetadata,
   refreshSavedVideoMetadata,
   type MetadataRefreshSummary,
 } from './metadata'
@@ -75,6 +83,9 @@ export interface YouTubeState extends YouTubeUiPrefs {
   refreshedVideos: Record<string, YouTubeVideo>
   metadataRefresh: MetadataRefreshState
   refreshMetadata: (ids: readonly string[]) => Promise<MetadataRefreshSummary>
+  refreshChannelsMetadata: (ids: readonly string[]) => Promise<MetadataRefreshSummary>
+  refreshPlaylistsMetadata: (ids: readonly string[]) => Promise<MetadataRefreshSummary>
+  refreshAllMetadata: () => Promise<MetadataRefreshSummary>
   reloadLibrary: () => Promise<void>
   ensureLibrary: () => void
   setPrefs: (patch: Partial<YouTubeUiPrefs>) => void
@@ -126,6 +137,73 @@ export const useYoutubeStore = create<YouTubeState>((set, get) => {
     set(patch as Partial<YouTubeState>)
   }
 
+  const beginMetadataRefresh = (ids: readonly string[]) => {
+    metadataController?.abort()
+    const controller = new AbortController()
+    metadataController = controller
+    const generation = ++metadataGeneration
+    const uniqueIds = [...new Set(ids.filter((id) => id.trim().length > 0))]
+    const total = uniqueIds.length
+    set({
+      metadataRefresh: {
+        status: total > 0 ? 'loading' : 'success',
+        total,
+        completed: 0,
+        succeeded: 0,
+        failed: 0,
+        failures: [],
+        error: null,
+      },
+    })
+    return { controller, generation, uniqueIds, total }
+  }
+
+  const recordMetadataProgress = (
+    generation: number,
+    result: { id: string; message?: string },
+  ): void => {
+    if (generation !== metadataGeneration) return
+    const succeeded = result.message === undefined
+    set((state) => ({
+      metadataRefresh: {
+        ...state.metadataRefresh,
+        completed: state.metadataRefresh.completed + 1,
+        succeeded: state.metadataRefresh.succeeded + (succeeded ? 1 : 0),
+        failed: state.metadataRefresh.failed + (succeeded ? 0 : 1),
+        failures: succeeded ? state.metadataRefresh.failures : [...state.metadataRefresh.failures, result],
+      },
+    }))
+  }
+
+  const finishMetadataRefresh = (
+    generation: number,
+    summary: MetadataRefreshSummary,
+  ): MetadataRefreshSummary => {
+    if (generation === metadataGeneration) {
+      const status = summary.failed === 0 ? 'success' : summary.succeeded === 0 ? 'error' : 'partial'
+      set((state) => ({
+        metadataRefresh: {
+          ...state.metadataRefresh,
+          status,
+          total: summary.total,
+          completed: summary.total,
+          succeeded: summary.succeeded,
+          failed: summary.failed,
+          failures: summary.failures,
+          error: summary.failures[0]?.message ?? null,
+        },
+      }))
+    }
+    return summary
+  }
+
+  const failMetadataRefresh = (generation: number, error: unknown): void => {
+    if (generation !== metadataGeneration) return
+    set((state) => ({
+      metadataRefresh: { ...state.metadataRefresh, status: 'error', error: messageOf(error) },
+    }))
+  }
+
   return {
     ...initialPrefs,
     library: EMPTY_LIBRARY,
@@ -136,24 +214,7 @@ export const useYoutubeStore = create<YouTubeState>((set, get) => {
     metadataRefresh: EMPTY_METADATA_REFRESH,
 
     async refreshMetadata(ids) {
-      metadataController?.abort()
-      const controller = new AbortController()
-      metadataController = controller
-      const generation = ++metadataGeneration
-      const uniqueIds = [...new Set(ids.filter((id) => id.trim().length > 0))]
-      const total = uniqueIds.length
-      set({
-        metadataRefresh: {
-          status: total > 0 ? 'loading' : 'success',
-          total,
-          completed: 0,
-          succeeded: 0,
-          failed: 0,
-          failures: [],
-          error: null,
-        },
-      })
-
+      const { controller, generation, uniqueIds } = beginMetadataRefresh(ids)
       try {
         const summary = await refreshMetadataBatch(
           uniqueIds,
@@ -183,43 +244,194 @@ export const useYoutubeStore = create<YouTubeState>((set, get) => {
                   }
                 })
               }
-              set((state) => ({
-                metadataRefresh: {
-                  ...state.metadataRefresh,
-                  completed: state.metadataRefresh.completed + 1,
-                  succeeded: state.metadataRefresh.succeeded + ('video' in result ? 1 : 0),
-                  failed: state.metadataRefresh.failed + ('video' in result ? 0 : 1),
-                  failures: 'video' in result ? state.metadataRefresh.failures : [...state.metadataRefresh.failures, result],
-                },
-              }))
+              recordMetadataProgress(generation, 'video' in result ? { id: result.id } : result)
             },
           },
         )
-        if (generation !== metadataGeneration) return summary
-        const status = summary.failed === 0 ? 'success' : summary.succeeded === 0 ? 'error' : 'partial'
-        set((state) => ({
-          metadataRefresh: {
-            ...state.metadataRefresh,
-            status,
-            total: summary.total,
-            completed: summary.total,
-            succeeded: summary.succeeded,
-            failed: summary.failed,
-            failures: summary.failures,
-            error: summary.failures[0]?.message ?? null,
-          },
-        }))
-        return summary
+        return finishMetadataRefresh(generation, summary)
       } catch (error) {
-        if (generation === metadataGeneration) {
-          set((state) => ({
-            metadataRefresh: {
-              ...state.metadataRefresh,
-              status: 'error',
-              error: messageOf(error),
+        failMetadataRefresh(generation, error)
+        throw error
+      } finally {
+        if (metadataController === controller) metadataController = null
+      }
+    },
+
+    async refreshChannelsMetadata(ids) {
+      const { controller, generation, uniqueIds } = beginMetadataRefresh(ids)
+      try {
+        const summary = await refreshChannelMetadataBatch(
+          uniqueIds,
+          (id) => serialize(`channel:${id}`, async () => {
+            const saved = get().library.channels.find((entry) => entry.id === id)
+            return saved
+              ? refreshSavedChannelMetadata(saved, controller.signal).then((row) => row.data)
+              : fetchChannelMetadata(id, controller.signal)
+          }),
+          {
+            signal: controller.signal,
+            onResult(result) {
+              if (generation !== metadataGeneration) return
+              if ('channel' in result) {
+                set((state) => ({
+                  library: {
+                    ...state.library,
+                    channels: state.library.channels.map((entry) => (
+                      entry.id === result.id ? mergeChannelMetadata(entry, result.channel) : entry
+                    )),
+                  },
+                }))
+              }
+              recordMetadataProgress(generation, 'channel' in result ? { id: result.id } : result)
             },
-          }))
-        }
+          },
+        )
+        return finishMetadataRefresh(generation, summary)
+      } catch (error) {
+        failMetadataRefresh(generation, error)
+        throw error
+      } finally {
+        if (metadataController === controller) metadataController = null
+      }
+    },
+
+    async refreshPlaylistsMetadata(ids) {
+      const { controller, generation, uniqueIds } = beginMetadataRefresh(ids)
+      try {
+        const summary = await refreshPlaylistMetadataBatch(
+          uniqueIds,
+          (id) => serialize(`playlist:${id}`, async () => {
+            const saved = get().library.playlists.find((entry) => entry.id === id)
+            return saved
+              ? refreshSavedPlaylistMetadata(saved, controller.signal).then((row) => row.data)
+              : fetchPlaylistMetadata(id, controller.signal)
+          }),
+          {
+            signal: controller.signal,
+            onResult(result) {
+              if (generation !== metadataGeneration) return
+              if ('playlist' in result) {
+                set((state) => ({
+                  library: {
+                    ...state.library,
+                    playlists: state.library.playlists.map((entry) => (
+                      entry.id === result.id ? mergePlaylistMetadata(entry, result.playlist) : entry
+                    )),
+                  },
+                }))
+              }
+              recordMetadataProgress(generation, 'playlist' in result ? { id: result.id } : result)
+            },
+          },
+        )
+        return finishMetadataRefresh(generation, summary)
+      } catch (error) {
+        failMetadataRefresh(generation, error)
+        throw error
+      } finally {
+        if (metadataController === controller) metadataController = null
+      }
+    },
+
+    async refreshAllMetadata() {
+      const videoIds = get().library.videos.map((entry) => entry.id)
+      const channelIds = get().library.channels.map((entry) => entry.id)
+      const playlistIds = get().library.playlists.map((entry) => entry.id)
+      const { controller, generation } = beginMetadataRefresh([
+        ...videoIds.map((id) => `video:${id}`),
+        ...channelIds.map((id) => `channel:${id}`),
+        ...playlistIds.map((id) => `playlist:${id}`),
+      ])
+      const summaries: MetadataRefreshSummary[] = []
+      try {
+        summaries.push(await refreshMetadataBatch(
+          videoIds,
+          (id) => serialize(`video:${id}`, async () => {
+            const saved = get().library.videos.find((entry) => entry.id === id)
+            return saved
+              ? refreshSavedVideoMetadata(saved, controller.signal).then((row) => row.data)
+              : fetchVideoMetadata(id, controller.signal)
+          }),
+          {
+            signal: controller.signal,
+            onResult(result) {
+              if (generation !== metadataGeneration) return
+              if ('video' in result) {
+                set((state) => ({
+                  refreshedVideos: { ...state.refreshedVideos, [result.id]: result.video },
+                  library: {
+                    ...state.library,
+                    videos: state.library.videos.map((entry) => (
+                      entry.id === result.id ? mergeVideoMetadata(entry, result.video) : entry
+                    )),
+                  },
+                }))
+              }
+              recordMetadataProgress(generation, 'video' in result ? { id: result.id } : result)
+            },
+          },
+        ))
+        summaries.push(await refreshChannelMetadataBatch(
+          channelIds,
+          (id) => serialize(`channel:${id}`, async () => {
+            const saved = get().library.channels.find((entry) => entry.id === id)
+            return saved
+              ? refreshSavedChannelMetadata(saved, controller.signal).then((row) => row.data)
+              : fetchChannelMetadata(id, controller.signal)
+          }),
+          {
+            signal: controller.signal,
+            onResult(result) {
+              if (generation !== metadataGeneration) return
+              if ('channel' in result) {
+                set((state) => ({
+                  library: {
+                    ...state.library,
+                    channels: state.library.channels.map((entry) => (
+                      entry.id === result.id ? mergeChannelMetadata(entry, result.channel) : entry
+                    )),
+                  },
+                }))
+              }
+              recordMetadataProgress(generation, 'channel' in result ? { id: result.id } : result)
+            },
+          },
+        ))
+        summaries.push(await refreshPlaylistMetadataBatch(
+          playlistIds,
+          (id) => serialize(`playlist:${id}`, async () => {
+            const saved = get().library.playlists.find((entry) => entry.id === id)
+            return saved
+              ? refreshSavedPlaylistMetadata(saved, controller.signal).then((row) => row.data)
+              : fetchPlaylistMetadata(id, controller.signal)
+          }),
+          {
+            signal: controller.signal,
+            onResult(result) {
+              if (generation !== metadataGeneration) return
+              if ('playlist' in result) {
+                set((state) => ({
+                  library: {
+                    ...state.library,
+                    playlists: state.library.playlists.map((entry) => (
+                      entry.id === result.id ? mergePlaylistMetadata(entry, result.playlist) : entry
+                    )),
+                  },
+                }))
+              }
+              recordMetadataProgress(generation, 'playlist' in result ? { id: result.id } : result)
+            },
+          },
+        ))
+        const summary = summaries.reduce((total, item) => ({
+          total: total.total + item.total,
+          succeeded: total.succeeded + item.succeeded,
+          failed: total.failed + item.failed,
+          failures: [...total.failures, ...item.failures],
+        }), { total: 0, succeeded: 0, failed: 0, failures: [] } satisfies MetadataRefreshSummary)
+        return finishMetadataRefresh(generation, summary)
+      } catch (error) {
+        failMetadataRefresh(generation, error)
         throw error
       } finally {
         if (metadataController === controller) metadataController = null

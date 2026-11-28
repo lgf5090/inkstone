@@ -7,11 +7,14 @@ import { useYoutubeStore, type MetadataRefreshState } from './store'
 export function MetadataRefreshButton({
   videoIds,
   batch = false,
+  all = false,
 }: {
   videoIds: readonly string[]
   batch?: boolean
+  all?: boolean
 }) {
   const refreshMetadata = useYoutubeStore((state) => state.refreshMetadata)
+  const refreshAllMetadata = useYoutubeStore((state) => state.refreshAllMetadata)
   const active = useYoutubeStore((state) => state.metadataRefresh.status === 'loading')
   const progress = useYoutubeStore((state) => state.metadataRefresh)
   const [running, setRunning] = useState(false)
@@ -23,7 +26,7 @@ export function MetadataRefreshButton({
     setRunning(true)
     setSummary(null)
     try {
-      await refreshMetadata(videoIds)
+      await (all ? refreshAllMetadata() : refreshMetadata(videoIds))
       setSummary(useYoutubeStore.getState().metadataRefresh)
     } catch (error) {
       setSummary({
