@@ -322,6 +322,7 @@ export interface ImgbedPart {
 export interface ImgbedFile {
   id: string
   objectKey: string
+  thumbnailKey: string
   fileName: string
   fileType: string
   sizeBytes: number

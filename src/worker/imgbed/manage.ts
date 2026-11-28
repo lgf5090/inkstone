@@ -92,7 +92,7 @@ function queryList(c: { req: { url: string } }): ImgbedListQuery {
 
 function fileForBackup(file: ImgbedFile) {
   return {
-    id: file.id, objectKey: file.objectKey, fileName: file.fileName, fileType: file.fileType,
+    id: file.id, objectKey: file.objectKey, thumbnailKey: file.thumbnailKey, fileName: file.fileName, fileType: file.fileType,
     sizeBytes: file.sizeBytes, width: file.width, height: file.height,
     uploadIp: file.uploadIp, uploadAddress: file.uploadAddress, listType: file.listType,
     label: file.label, directory: file.directory, source: file.source, externalLink: file.externalLink,
@@ -508,6 +508,7 @@ imgbedManageRoutes.post('/manage/restore', async (c) => {
       await insertFile(c.env.DB, {
         id,
         objectKey: String(raw.objectKey ?? ''),
+        thumbnailKey: String(raw.thumbnailKey ?? ''),
         fileName: String(raw.fileName ?? id.split('/').pop() ?? id),
         fileType: String(raw.fileType ?? 'application/octet-stream'),
         sizeBytes: Number(raw.sizeBytes ?? 0),

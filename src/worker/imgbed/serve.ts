@@ -129,6 +129,7 @@ async function transformResponse(
   policy: ImgbedTransformPolicy,
   headers: Headers,
   head: boolean,
+  outputFormat = fileType,
 ): Promise<Response> {
   if (!env.IMAGES) {
     if (policy.fallback) {
@@ -151,7 +152,7 @@ async function transformResponse(
     }
     const output = await images.input(response.body as ReadableStream)
       .transform({ ...(policy.width ? { width: policy.width } : {}), ...(policy.height ? { height: policy.height } : {}), ...(policy.fit ? { fit: policy.fit } : {}) })
-      .output({ format: fileType })
+      .output({ format: outputFormat })
     const transformed = output.response()
     const merged = imgbedTransformHeaders(headers, transformed, policy)
     return new Response(head ? null : transformed.body, { status: transformed.status, headers: merged })
@@ -188,6 +189,21 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
   })
   if (!decision.allowed) return denied(decision.reason ?? 'blocked')
   if (file.source === 'external') return Response.redirect(file.externalLink ?? '', 302)
+  if (url.searchParams.get('thumbnail') === '1' && file.thumbnailKey && c.env.FILES) {
+    const thumbnail = await c.env.FILES.get(file.thumbnailKey)
+    if (thumbnail) {
+      const headers = new Headers()
+      thumbnail.writeHttpMetadata(headers)
+      headers.set('Content-Type', 'image/webp')
+      headers.set('Cache-Control', adminActor ? 'private, max-age=60' : 'public, max-age=300')
+      headers.set('X-Content-Type-Options', 'nosniff')
+      if (c.req.method === 'HEAD') {
+        await thumbnail.body?.cancel()
+        return new Response(null, { status: 200, headers })
+      }
+      return new Response(thumbnail.body, { status: 200, headers })
+    }
+  }
   const transform = imgbedTransformPolicy(url.searchParams, security.access)
   if (!transform.ok) return new Response(transform.message, { status: transform.status, headers: { 'Cache-Control': 'no-store' } })
   const range = c.req.header('range') ?? null
@@ -219,6 +235,14 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
   if (!response) return new Response('File not found', { status: 404 })
   const etag = response.headers.get('etag') ?? `"${file.createdAt}-${file.sizeBytes}"`
   headers.set('ETag', etag)
+  const accept = c.req.header('accept') ?? ''
+  const negotiatedFormat = !transform.policy.requested && c.env.IMAGES && ['image/jpeg', 'image/png', 'image/webp'].includes(file.fileType)
+    ? (accept.includes('image/avif') ? 'avif' : accept.includes('image/webp') ? 'webp' : '')
+    : ''
+  if (negotiatedFormat) {
+    headers.set('Vary', 'Range, Accept')
+    return transformResponse(c.env, response, file.fileType, { requested: false, fallback: true }, headers, c.req.method === 'HEAD', negotiatedFormat)
+  }
   const inm = c.req.header('if-none-match')
   if (inm && inm === etag) {
     await response.body?.cancel().catch(() => {})

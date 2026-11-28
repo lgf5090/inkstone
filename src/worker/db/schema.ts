@@ -5341,6 +5341,11 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     skipIfColumnMissing: { table: 'imgbed_upload_sessions', column: 'parts' },
     statements: [`ALTER TABLE imgbed_upload_sessions DROP COLUMN parts`],
   },
+  {
+    version: 487,
+    skipIfColumnExists: { table: 'imgbed_files', column: 'thumbnail_key' },
+    statements: [`ALTER TABLE imgbed_files ADD COLUMN thumbnail_key TEXT NOT NULL DEFAULT ''`],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

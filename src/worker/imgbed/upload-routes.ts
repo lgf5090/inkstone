@@ -226,7 +226,7 @@ imgbedUploadRoutes.post('/uploads/:id/complete', async (c) => {
     const address = await lookupAddress(security, ip)
     const now = Date.now()
     const fileRecord = {
-      id: row.file_id!, objectKey, fileName: row.file_name, fileType: row.file_type, sizeBytes: size,
+      id: row.file_id!, objectKey, thumbnailKey: '', fileName: row.file_name, fileType: row.file_type, sizeBytes: size,
       width: null, height: null, uploadIp: ip, uploadAddress: address,
       listType: 'None' as const, label: 'None' as const, directory: '', source: channel.type,
       externalLink: null, channel: canonical(channel.type), channelName: channel.name, channelId: channel.id,

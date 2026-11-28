@@ -279,7 +279,7 @@ export function PublicApp(): ReactElement {
                   <button key={file.name} type="button" onClick={() => setPreview(file)} className="block w-full overflow-hidden rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-left">
                     <div className="flex aspect-[4/3] items-center justify-center overflow-hidden bg-[var(--bg-inset)]">
                       {fileType.startsWith('image/') && fileType !== 'image/svg+xml'
-                        ? <img src={`${url}&width=480&height=360&fit=cover&fallback=original`} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
+                        ? <img src={`${url}&thumbnail=1`} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
                         : fileType.startsWith('video/')
                           ? <video src={url} className="size-full object-cover" muted playsInline preload="metadata" />
                           : <FileText size={26} className="text-[var(--text-quaternary)]" />}

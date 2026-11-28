@@ -100,6 +100,14 @@ describe('imgbed serve integration', () => {
 
     const download = await app.request('/imgbed/file/photo.png?download=1', {}, env)
     expect(download.headers.get('content-disposition')).toContain('attachment;')
+
+    await db.prepare("UPDATE imgbed_files SET thumbnail_key = 'imgbed/thumbnails/photo.webp' WHERE id = 'photo.png'").run()
+    bucket.objects.set('imgbed/thumbnails/photo.webp', new TextEncoder().encode('thumb'))
+    bucket.types.set('imgbed/thumbnails/photo.webp', 'image/webp')
+    const thumbnail = await app.request('/imgbed/file/photo.png?thumbnail=1', {}, env)
+    expect(thumbnail.status).toBe(200)
+    expect(await thumbnail.text()).toBe('thumb')
+    expect(thumbnail.headers.get('content-type')).toBe('image/webp')
   })
 
   it('applies the blocked, whitelist, domain and admin access matrix', async () => {
@@ -182,6 +190,12 @@ describe('imgbed serve integration', () => {
     const noBinding = await app.request('/imgbed/file/photo.png?width=100&height=50&fallback=original', {}, testBindings(db, { FILES: bucket }))
     expect(noBinding.status).toBe(200)
     expect(await noBinding.text()).toBe('images-bytes')
+
+    const negotiated = await app.request('/imgbed/file/photo.png', { headers: { accept: 'image/webp' } }, env)
+    expect(negotiated.status).toBe(200)
+    expect(await negotiated.text()).toBe('resized')
+    expect(negotiated.headers.get('vary')).toContain('Accept')
+    expect(calls.at(-1)?.output.format).toBe('webp')
   })
 })
 

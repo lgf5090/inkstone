@@ -45,6 +45,7 @@ export const IMGBED_SCHEMA_STATEMENTS: readonly string[] = [
     file_name TEXT NOT NULL,
     file_type TEXT NOT NULL,
     category TEXT NOT NULL DEFAULT 'other',
+    thumbnail_key TEXT NOT NULL DEFAULT '',
     file_size_bytes INTEGER NOT NULL,
     width INTEGER,
     height INTEGER,
@@ -196,7 +197,7 @@ export const IMGBED_REQUIRED_TABLES = [
 ] as const
 
 const FILES_COLUMNS = [
-  'id', 'object_key', 'file_name', 'file_type', 'category', 'file_size_bytes', 'width', 'height',
+  'id', 'object_key', 'file_name', 'file_type', 'category', 'thumbnail_key', 'file_size_bytes', 'width', 'height',
   'upload_ip', 'upload_address', 'list_type', 'label', 'directory', 'source', 'external_link',
   'channel', 'channel_name', 'channel_id', 'is_chunked', 'parts', 'uploader_id', 'favorite', 'pinned', 'created_at', 'updated_at',
 ]

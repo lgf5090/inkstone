@@ -13,6 +13,7 @@ import type {
 export interface FileRow {
   id: string
   object_key: string
+  thumbnail_key: string
   file_name: string
   file_type: string
   category: string
@@ -46,6 +47,7 @@ export function rowToFile(row: FileRow, tags: string[] = []): ImgbedFile {
   return {
     id: row.id,
     objectKey: row.object_key,
+    thumbnailKey: row.thumbnail_key,
     fileName: row.file_name,
     fileType: row.file_type,
     sizeBytes: row.file_size_bytes,
@@ -190,6 +192,7 @@ export async function listFilesForBackup(
 export interface InsertFileInput {
   id: string
   objectKey: string
+  thumbnailKey?: string
   fileName: string
   fileType: string
   category?: string
@@ -215,13 +218,13 @@ export async function insertFile(db: D1Database, file: InsertFileInput): Promise
   const directory = file.id.includes('/') ? file.id.slice(0, file.id.lastIndexOf('/') + 1) : ''
   await db.prepare(
     `INSERT INTO imgbed_files (
-       id, object_key, file_name, file_type, category, file_size_bytes, width, height, upload_ip,
+       id, object_key, file_name, file_type, category, thumbnail_key, file_size_bytes, width, height, upload_ip,
        upload_address, list_type, label, directory, source, external_link, channel, channel_name, channel_id,
        is_chunked, parts, uploader_id, created_at, updated_at
-     ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?22)
+     ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?23)
      ON CONFLICT(id) DO UPDATE SET
        object_key=excluded.object_key, file_name=excluded.file_name, file_type=excluded.file_type, category=excluded.category,
-       file_size_bytes=excluded.file_size_bytes, width=excluded.width, height=excluded.height,
+       thumbnail_key=excluded.thumbnail_key, file_size_bytes=excluded.file_size_bytes, width=excluded.width, height=excluded.height,
        upload_ip=excluded.upload_ip, upload_address=excluded.upload_address,
        list_type=excluded.list_type, label=excluded.label, directory=excluded.directory,
        source=excluded.source, external_link=excluded.external_link, channel=excluded.channel,
@@ -229,7 +232,7 @@ export async function insertFile(db: D1Database, file: InsertFileInput): Promise
        is_chunked=excluded.is_chunked, parts=excluded.parts,
        uploader_id=excluded.uploader_id, updated_at=excluded.updated_at`,
   ).bind(
-    file.id, file.objectKey, file.fileName, file.fileType, file.category ?? categoryFor(file.fileType, file.fileName), file.sizeBytes, file.width, file.height,
+    file.id, file.objectKey, file.fileName, file.fileType, file.category ?? categoryFor(file.fileType, file.fileName), file.thumbnailKey ?? '', file.sizeBytes, file.width, file.height,
     file.uploadIp, file.uploadAddress, file.listType ?? 'None', file.label ?? 'None', directory,
     file.source, file.externalLink ?? null, file.channel, file.channelName, file.channelId,
     file.isChunked ? 1 : 0, file.parts ? JSON.stringify(file.parts) : null, file.uploaderId,

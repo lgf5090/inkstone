@@ -19,6 +19,7 @@ import { UrlGuardError, assertExternalHttpUrl, assertPublicHttpUrl } from './url
 import {
   StorageError,
   clientPublicFileUrl,
+  createR2Thumbnail,
   deleteWholeFile,
   putWholeFile,
   type StorageFile,
@@ -284,11 +285,12 @@ export async function uploadSingle(
     throw lastError instanceof StorageError ? lastError : new StorageError('All upload channels failed', 502)
   }
 
+  const thumbnailKey = fileTypeCategory(fileType) === 'image' ? await createR2Thumbnail(env, id, fileType, bytes) : ''
   const telegramParts = channel.type === 'telegram' && put.metadata.TgMessageId !== undefined
     ? [{ index: 0, fileId: put.objectKey, messageId: String(put.metadata.TgMessageId), size }]
     : null
   const fileRecord = {
-    id: storageId, objectKey: put.objectKey, fileName, fileType, sizeBytes: size,
+    id: storageId, objectKey: put.objectKey, thumbnailKey, fileName, fileType, sizeBytes: size,
     width: null, height: null, uploadIp: ip, uploadAddress: address,
     listType: 'None' as const, label: 'None' as const, directory: '', source: channel.type,
     externalLink: null, channel: canonicalChannel(channel),
@@ -298,7 +300,7 @@ export async function uploadSingle(
   } satisfies ImgbedFile
   try {
     await insertFile(db, {
-      id, objectKey: put.objectKey, fileName, fileType, sizeBytes: size,
+      id, objectKey: put.objectKey, thumbnailKey, fileName, fileType, sizeBytes: size,
       width: dimensions?.width ?? null, height: dimensions?.height ?? null,
       uploadIp: ip, uploadAddress: address, label: 'None',
       source: channel.type, channel: canonicalChannel(channel), channelName: channel.name, channelId: channel.id,

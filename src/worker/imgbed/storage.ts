@@ -52,6 +52,27 @@ export function clientPublicFileUrl(channel: ResolvedChannel, id: string, fileTy
   return channel.config.directUrlEnabled === true ? publicFileUrl(channel, id, fileType, fileName) : ''
 }
 
+export async function createR2Thumbnail(env: Env, id: string, fileType: string, bytes: Uint8Array): Promise<string> {
+  if (!env.IMAGES || !env.FILES || !['image/jpeg', 'image/png', 'image/webp'].includes(fileType)) return ''
+  try {
+    const images = env.IMAGES as unknown as {
+      input(body: ReadableStream): { transform(options: Record<string, unknown>): { output(options: Record<string, unknown>): Promise<{ response(): Response }> } }
+    }
+    const stream = new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(bytes); controller.close() } })
+    const output = await images.input(stream)
+      .transform({ width: 480, height: 360, fit: 'cover' })
+      .output({ format: 'webp' })
+    const response = output.response()
+    if (!response.ok) throw new Error(`thumbnail_http_${response.status}`)
+    const key = `imgbed/thumbnails/${id}.webp`
+    await env.FILES.put(key, await response.arrayBuffer(), { httpMetadata: { contentType: 'image/webp' } })
+    return key
+  } catch (error) {
+    imgbedMetric('warn', 'maintenance.failure', { stage: 'thumbnail-create', error: (error as Error).message })
+    return ''
+  }
+}
+
 export async function putWholeFile(env: Env, channel: ResolvedChannel, file: StorageFile): Promise<PutResult> {
   switch (channel.type) {
     case 'cfr2': return await putR2(env, file)

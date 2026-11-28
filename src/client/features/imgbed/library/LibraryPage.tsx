@@ -564,7 +564,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
                 >
                   <div className="flex aspect-[4/3] items-center justify-center overflow-hidden bg-[var(--bg-inset)]">
                     {image
-                      ? <img src={`/imgbed/file/${filePath(file.id)}?from=admin&v=${file.updatedAt}&width=480&height=360&fit=cover&fallback=original`} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
+                      ? <img src={`/imgbed/file/${filePath(file.id)}?from=admin&v=${file.updatedAt}&thumbnail=1`} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
                       : <FileText size={26} className="text-[var(--text-quaternary)]" />}
                   </div>
                   <div className="px-2 py-1.5">
