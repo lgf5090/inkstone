@@ -11,6 +11,7 @@ import {
   Settings,
   Settings2,
   Tags,
+  Upload,
 } from 'lucide-react'
 import type { SortKey, TimeRange, YouTubeTag, YouTubeTagNode, YouTubeView } from '@shared/youtube/model'
 import {
@@ -33,6 +34,8 @@ import { useUi } from '../../../store/ui'
 import { useYoutubeStore } from '../store'
 import { AddChannelDialog } from '../library/AddChannelDialog'
 import { AddPlaylistDialog } from '../library/AddPlaylistDialog'
+import { YouTubeSubscriptionTransferModal } from '../library/YouTubeSubscriptionTransferModal'
+import { fetchChannelMetadata } from '../metadata'
 import { TagManagerModal } from '../tags/TagManagerModal'
 import { SidebarLink } from './SidebarLink'
 import { ChannelSection } from './ChannelSection'
@@ -72,6 +75,7 @@ export function YoutubeSidebar({
   const addTag = useYoutubeStore((state) => state.addTag)
   const editTag = useYoutubeStore((state) => state.editTag)
   const removeTag = useYoutubeStore((state) => state.removeTag)
+  const saveChannel = useYoutubeStore((state) => state.saveChannel)
   const reorderTags = useYoutubeStore((state) => state.reorderTags)
   const expandTag = useYoutubeStore((state) => state.expandTag)
   const setExpandedTags = useYoutubeStore((state) => state.setExpandedTags)
@@ -80,6 +84,7 @@ export function YoutubeSidebar({
   const [addChannelOpen, setAddChannelOpen] = useState(false)
   const [addPlaylistOpen, setAddPlaylistOpen] = useState(false)
   const [tagManagerOpen, setTagManagerOpen] = useState(false)
+  const [transferOpen, setTransferOpen] = useState(false)
   const [tagFilterText, setTagFilterText] = useState('')
   const [renamingTagId, setRenamingTagId] = useState<string | null>(null)
   const [draftParent, setDraftParent] = useState<string | null | undefined>(undefined)
@@ -140,6 +145,11 @@ export function YoutubeSidebar({
   const expandedTagSet = useMemo(() => new Set(expandedTags), [expandedTags])
   const existingChannelIds = useMemo(() => new Set(library.channels.map((channel) => channel.id)), [library.channels])
   const existingPlaylistIds = useMemo(() => new Set(library.playlists.map((playlist) => playlist.id)), [library.playlists])
+  const transferChannels = useMemo(() => library.channels.map((channel) => ({
+    id: channel.id,
+    title: channel.data.title || channel.id,
+    url: `https://www.youtube.com/channel/${encodeURIComponent(channel.id)}`,
+  })), [library.channels])
 
   const go = (view: YouTubeView) => {
     navigateToAddress(
@@ -257,6 +267,26 @@ export function YoutubeSidebar({
     onNavigate?.()
   }
 
+  const importChannels = async (entries: typeof transferChannels) => {
+    const outcomes: Array<{ id: string; status: 'imported' } | { id: string; status: 'failed'; error: string }> = []
+    let cursor = 0
+    const worker = async () => {
+      while (cursor < entries.length) {
+        const entry = entries[cursor++]!
+        try {
+          const channel = await fetchChannelMetadata(entry.id)
+          await saveChannel(channel)
+          outcomes.push({ id: entry.id, status: 'imported' })
+        }
+        catch (error) {
+          outcomes.push({ id: entry.id, status: 'failed', error: error instanceof Error ? error.message : String(error) })
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(4, entries.length) }, worker))
+    return outcomes
+  }
+
   const dialogs = (
     <>
       <AddChannelDialog
@@ -270,6 +300,13 @@ export function YoutubeSidebar({
         existingIds={existingPlaylistIds}
       />
       <TagManagerModal open={tagManagerOpen} onClose={() => setTagManagerOpen(false)} tags={library.tags} videos={library.videos} />
+      <YouTubeSubscriptionTransferModal
+        open={transferOpen}
+        onClose={() => setTransferOpen(false)}
+        channels={transferChannels}
+        existingChannelIds={existingChannelIds}
+        onImport={importChannels}
+      />
     </>
   )
 
@@ -347,6 +384,11 @@ export function YoutubeSidebar({
               <Tags size={16} />
             </IconButton>
           </Tooltip>
+          <Tooltip label={t('youtube.transfer.title')} side="right">
+            <IconButton label={t('youtube.transfer.title')} size="sm" onClick={() => setTransferOpen(true)}>
+              <Upload size={16} />
+            </IconButton>
+          </Tooltip>
           {onOpenSettings && (
             <Tooltip label={t('youtube.settings.open')} side="right">
               <IconButton label={t('youtube.settings.open')} size="sm" onClick={onOpenSettings}>
@@ -380,6 +422,11 @@ export function YoutubeSidebar({
             {t('app.tabs.youtube')}
           </span>
         </a>
+        <Tooltip label={t('youtube.transfer.title')} side="bottom">
+          <IconButton label={t('youtube.transfer.title')} size="sm" onClick={() => setTransferOpen(true)}>
+            <Upload size={15} />
+          </IconButton>
+        </Tooltip>
         {onOpenSettings && (
           <Tooltip label={t('youtube.settings.open')} side="bottom">
             <IconButton label={t('youtube.settings.open')} size="sm" onClick={onOpenSettings}>
@@ -575,11 +622,16 @@ export function YoutubeSidebar({
           )}
         </section>
       </nav>
-      {hideHeader && onOpenSettings && (
-        <div className="shrink-0 border-t border-[var(--border-subtle)] p-2">
-          <Button variant="ghost" size="sm" icon={<Settings size={14} />} className="w-full justify-start" onClick={onOpenSettings}>
-            {t('youtube.settings.open')}
+      {hideHeader && (
+        <div className="shrink-0 space-y-1 border-t border-[var(--border-subtle)] p-2">
+          <Button variant="ghost" size="sm" icon={<Upload size={14} />} className="w-full justify-start" onClick={() => setTransferOpen(true)}>
+            {t('youtube.transfer.title')}
           </Button>
+          {onOpenSettings && (
+            <Button variant="ghost" size="sm" icon={<Settings size={14} />} className="w-full justify-start" onClick={onOpenSettings}>
+              {t('youtube.settings.open')}
+            </Button>
+          )}
         </div>
       )}
       {dialogs}
