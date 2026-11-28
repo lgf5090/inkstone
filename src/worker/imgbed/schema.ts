@@ -47,6 +47,7 @@ export const IMGBED_SCHEMA_STATEMENTS: readonly string[] = [
     category TEXT NOT NULL DEFAULT 'other',
     thumbnail_key TEXT NOT NULL DEFAULT '',
     file_size_bytes INTEGER NOT NULL,
+    sha256 TEXT,
     width INTEGER,
     height INTEGER,
     upload_ip TEXT,
@@ -69,6 +70,8 @@ export const IMGBED_SCHEMA_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_imgbed_files_created
      ON imgbed_files(created_at DESC, id)`,
+  `CREATE INDEX IF NOT EXISTS idx_imgbed_files_sha256
+     ON imgbed_files(sha256, file_size_bytes)`,
   `CREATE INDEX IF NOT EXISTS idx_imgbed_files_dir
      ON imgbed_files(directory, created_at DESC, id)`,
   `CREATE INDEX IF NOT EXISTS idx_imgbed_files_type
@@ -197,7 +200,7 @@ export const IMGBED_REQUIRED_TABLES = [
 ] as const
 
 const FILES_COLUMNS = [
-  'id', 'object_key', 'file_name', 'file_type', 'category', 'thumbnail_key', 'file_size_bytes', 'width', 'height',
+  'id', 'object_key', 'file_name', 'file_type', 'category', 'thumbnail_key', 'file_size_bytes', 'sha256', 'width', 'height',
   'upload_ip', 'upload_address', 'list_type', 'label', 'directory', 'source', 'external_link',
   'channel', 'channel_name', 'channel_id', 'is_chunked', 'parts', 'uploader_id', 'favorite', 'pinned', 'created_at', 'updated_at',
 ]
@@ -226,6 +229,7 @@ export const IMGBED_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>
 
 export const IMGBED_REQUIRED_INDEXES = [
   'idx_imgbed_files_created',
+  'idx_imgbed_files_sha256',
   'idx_imgbed_files_dir',
   'idx_imgbed_files_type',
   'idx_imgbed_files_category',

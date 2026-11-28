@@ -34,11 +34,12 @@ describe('imgbed schema', () => {
       'imgbed_api_tokens', 'imgbed_blocked_ips', 'imgbed_upload_sessions', 'imgbed_upload_parts',
       'imgbed_files_fts',
     ]))
-    expect(indexes.map((row) => row.name)).toEqual(expect.arrayContaining(['idx_imgbed_files_dir', 'idx_imgbed_file_tags_tag', 'idx_imgbed_upload_parts_session']))
+    expect(indexes.map((row) => row.name)).toEqual(expect.arrayContaining(['idx_imgbed_files_dir', 'idx_imgbed_files_sha256', 'idx_imgbed_file_tags_tag', 'idx_imgbed_upload_parts_session']))
     const triggers = (sqlite.prepare("SELECT name FROM sqlite_master WHERE type='trigger'").all() as { name: string }[]).map((row) => row.name)
     expect(triggers).toEqual(expect.arrayContaining(['imgbed_files_fts_ai', 'imgbed_files_fts_au', 'imgbed_files_fts_ad', 'imgbed_file_tags_fts_ai', 'imgbed_file_tags_fts_ad', 'imgbed_file_tags_fts_au']))
     const columns = (sqlite.prepare("PRAGMA table_info(imgbed_files)").all() as { name: string }[]).map((row) => row.name)
-    expect(columns).toEqual(expect.arrayContaining(['favorite', 'pinned']))
+    expect(columns).toEqual(expect.arrayContaining(['favorite', 'pinned', 'sha256']))
+    expect(indexes.map((row) => row.name)).toEqual(expect.arrayContaining(['idx_imgbed_files_sha256']))
   })
 })
 

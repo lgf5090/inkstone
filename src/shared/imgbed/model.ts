@@ -130,6 +130,8 @@ const MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
   xz: 'application/x-xz',
 }
 
+export const IMGBED_KNOWN_EXTENSIONS: readonly string[] = Object.freeze(Object.keys(MIME_BY_EXTENSION))
+
 export function extensionOf(fileName: string): string {
   return /\.([A-Za-z0-9]{1,8})$/.exec(fileName)?.[1]?.toLowerCase() ?? ''
 }
@@ -326,6 +328,7 @@ export interface ImgbedFile {
   fileName: string
   fileType: string
   sizeBytes: number
+  sha256: string | null
   width: number | null
   height: number | null
   uploadIp: string | null

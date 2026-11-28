@@ -3,6 +3,7 @@ import {
   IMGBED_CHANNEL_TYPES,
   IMGBED_CHUNK_THRESHOLD_MB,
   IMGBED_MAX_FILE_SIZE_MB,
+  IMGBED_KNOWN_EXTENSIONS,
   IMGBED_NAME_TYPES,
   IMGBED_PART_SIZE_MB,
   type ImgbedChannelType,
@@ -34,6 +35,8 @@ export interface ImgbedUploadSettings {
   maxFileSizeMB: number
   chunkThresholdMB: number
   partSizeMB: number
+  allowedFileTypes: string[]
+  stripMetadata: boolean
   loadBalance: Record<ImgbedChannelType, boolean>
 }
 
@@ -120,6 +123,8 @@ export const IMGBED_SETTINGS_DEFAULTS: ImgbedSettingsMap = {
     maxFileSizeMB: IMGBED_MAX_FILE_SIZE_MB,
     chunkThresholdMB: IMGBED_CHUNK_THRESHOLD_MB,
     partSizeMB: IMGBED_PART_SIZE_MB,
+    allowedFileTypes: [...IMGBED_KNOWN_EXTENSIONS],
+    stripMetadata: false,
     loadBalance: Object.fromEntries(IMGBED_CHANNEL_TYPES.map((type) => [type, false])) as Record<ImgbedChannelType, boolean>,
   },
   security: {
@@ -231,6 +236,19 @@ function normalizeAllowedSizes(value: unknown): string {
   return out.join(',')
 }
 
+function normalizeAllowedFileTypes(value: unknown, fallback: readonly string[]): string[] {
+  if (value === undefined) return [...fallback]
+  if (!Array.isArray(value) || value.length > 100) throw new ImgbedSettingsError('allowedFileTypes must be an array of at most 100 extensions')
+  const out: string[] = []
+  for (const item of value) {
+    if (typeof item !== 'string') throw new ImgbedSettingsError('allowedFileTypes entries must be strings')
+    const extension = item.trim().toLowerCase().replace(/^\./, '')
+    if (!/^[a-z0-9]{1,8}$/.test(extension)) throw new ImgbedSettingsError(`Invalid file extension ${item}`)
+    if (!out.includes(extension)) out.push(extension)
+  }
+  return out
+}
+
 export function parsePageSettings(input: unknown, previous?: ImgbedPageSettings): ImgbedPageSettings {
   const value = record(input)
   const prev = previous ?? IMGBED_SETTINGS_DEFAULTS.page
@@ -265,6 +283,8 @@ export function parseUploadSettings(input: unknown, previous?: ImgbedUploadSetti
     maxFileSizeMB: int(value.maxFileSizeMB, 1, IMGBED_MAX_FILE_SIZE_MB, prev.maxFileSizeMB),
     chunkThresholdMB: int(value.chunkThresholdMB, 5, 1024, prev.chunkThresholdMB),
     partSizeMB: int(value.partSizeMB, 5, 64, prev.partSizeMB),
+    allowedFileTypes: normalizeAllowedFileTypes(value.allowedFileTypes, prev.allowedFileTypes),
+    stripMetadata: bool(value.stripMetadata, prev.stripMetadata),
     loadBalance,
   }
 }

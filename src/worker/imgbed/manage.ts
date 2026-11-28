@@ -93,7 +93,7 @@ function queryList(c: { req: { url: string } }): ImgbedListQuery {
 function fileForBackup(file: ImgbedFile) {
   return {
     id: file.id, objectKey: file.objectKey, thumbnailKey: file.thumbnailKey, fileName: file.fileName, fileType: file.fileType,
-    sizeBytes: file.sizeBytes, width: file.width, height: file.height,
+    sizeBytes: file.sizeBytes, sha256: file.sha256, width: file.width, height: file.height,
     uploadIp: file.uploadIp, uploadAddress: file.uploadAddress, listType: file.listType,
     label: file.label, directory: file.directory, source: file.source, externalLink: file.externalLink,
     channel: file.channel, channelName: file.channelName, channelId: file.channelId, isChunked: file.isChunked,
@@ -505,6 +505,10 @@ imgbedManageRoutes.post('/manage/restore', async (c) => {
       if (!id) throw new Error('invalid id')
       const createdAt = Number.isFinite(Number(raw.createdAt)) ? Number(raw.createdAt) : Date.now()
       const updatedAt = Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : createdAt
+      const sha256 = raw.sha256 === null || raw.sha256 === undefined
+        ? null
+        : typeof raw.sha256 === 'string' && /^[a-f0-9]{64}$/.test(raw.sha256) ? raw.sha256 : null
+      if (raw.sha256 !== null && raw.sha256 !== undefined && sha256 === null) throw new Error('invalid sha256')
       await insertFile(c.env.DB, {
         id,
         objectKey: String(raw.objectKey ?? ''),
@@ -512,6 +516,7 @@ imgbedManageRoutes.post('/manage/restore', async (c) => {
         fileName: String(raw.fileName ?? id.split('/').pop() ?? id),
         fileType: String(raw.fileType ?? 'application/octet-stream'),
         sizeBytes: Number(raw.sizeBytes ?? 0),
+        sha256,
         width: raw.width === null || raw.width === undefined ? null : Number(raw.width),
         height: raw.height === null || raw.height === undefined ? null : Number(raw.height),
         uploadIp: typeof raw.uploadIp === 'string' ? raw.uploadIp : null,

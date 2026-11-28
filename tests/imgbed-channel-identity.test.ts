@@ -89,12 +89,12 @@ describe('imgbed channel identity', () => {
     const { db, env, app } = setup()
     const bearer = await token(db, ['upload'])
     const form = new FormData()
-    form.append('file', new File([new TextEncoder().encode('hello')], 'hello.png', { type: 'image/png' }))
+    form.append('file', new File([new TextEncoder().encode('hello')], 'hello.txt', { type: 'text/plain' }))
     const response = await app.request('/api/imgbed/upload?uploadChannel=cfr2', {
       method: 'POST', headers: { authorization: `Bearer ${bearer}` }, body: form,
     }, env)
     expect(response.status).toBe(200)
-    const row = await db.prepare("SELECT channel_id FROM imgbed_files WHERE file_name = 'hello.png'").first<{ channel_id: string }>()
+    const row = await db.prepare("SELECT channel_id FROM imgbed_files WHERE file_name = 'hello.txt'").first<{ channel_id: string }>()
     expect(row?.channel_id).toBe('env_cfr2_00000000000000000000')
   })
 })

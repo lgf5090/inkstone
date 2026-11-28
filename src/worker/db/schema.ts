@@ -5342,6 +5342,14 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     statements: [`ALTER TABLE imgbed_upload_sessions DROP COLUMN parts`],
   },
   {
+    version: 485,
+    skipIfColumnExists: { table: 'imgbed_files', column: 'sha256' },
+    statements: [
+      `ALTER TABLE imgbed_files ADD COLUMN sha256 TEXT`,
+      `CREATE INDEX IF NOT EXISTS idx_imgbed_files_sha256 ON imgbed_files(sha256, file_size_bytes)`,
+    ],
+  },
+  {
     version: 487,
     skipIfColumnExists: { table: 'imgbed_files', column: 'thumbnail_key' },
     statements: [`ALTER TABLE imgbed_files ADD COLUMN thumbnail_key TEXT NOT NULL DEFAULT ''`],

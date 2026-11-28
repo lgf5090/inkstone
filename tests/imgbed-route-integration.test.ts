@@ -214,7 +214,7 @@ describe('imgbed upload integration', () => {
     const { db, bucket, env, app } = uploadEnvironment()
     const bearer = await token(db, ['upload'])
     const form = new FormData()
-    form.append('file', new File([new TextEncoder().encode('hello')], 'hello.png', { type: 'image/png' }))
+    form.append('file', new File([new TextEncoder().encode('hello')], 'hello.txt', { type: 'text/plain' }))
     const response = await app.request('/api/imgbed/upload?uploadChannel=cfr2', {
       method: 'POST', headers: { authorization: `Bearer ${bearer}` }, body: form,
     }, env)
@@ -222,10 +222,10 @@ describe('imgbed upload integration', () => {
     const [result] = await response.json() as { id: string; src: string; channel: string }[]
     expect(result?.src).toBe(`/imgbed/file/${result?.id}`)
     expect(result?.channel).toBe('CloudflareR2')
-    const key = `imgbed/images/${result?.id}`
+    const key = `imgbed/txt/${result?.id}`
     expect(new TextDecoder().decode(bucket.objects.get(key))).toBe('hello')
     const row = await db.prepare('SELECT file_name, channel, object_key FROM imgbed_files WHERE id = ?1').bind(result?.id).first<{ file_name: string; channel: string; object_key: string }>()
-    expect(row).toMatchObject({ file_name: 'hello.png', channel: 'CloudflareR2', object_key: key })
+    expect(row).toMatchObject({ file_name: 'hello.txt', channel: 'CloudflareR2', object_key: key })
     const served = await appFor('/imgbed', imgbedServeRoutes).request(`/imgbed/file/${result?.id}`, {}, env)
     expect(await served.text()).toBe('hello')
   })

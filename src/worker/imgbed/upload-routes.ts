@@ -8,7 +8,7 @@ import { buildFileId, resolveFileType, sanitizeFileName, sanitizeFolderPath, typ
 import { deleteFileRow, deleteUploadParts, fileExists, getSettingsGroup, insertFile, listUploadParts, upsertUploadPart } from './store'
 import { parseSecuritySettings } from '@shared/imgbed/settings'
 import { lookupAddress } from './upload-service'
-import { assertUploadAllowed, detectUploadFileType, readUploadBody, readUploadForm, readUploadJson } from './upload-guard'
+import { assertUploadAllowed, assertUploadFileType, detectUploadFileType, readUploadBody, readUploadForm, readUploadJson } from './upload-guard'
 import { availableChannelsForUpload, invalidateChannelUsage, resolveSessionChannel } from './channels'
 import { pickChannel } from './upload-service'
 import { abortMultipart, completeMultipart, createMultipart, deleteWholeFile, putDiscordPart, putTelegramPart, uploadMultipartPart, type MultipartSession } from './storage'
@@ -16,6 +16,7 @@ import { newId } from '../lib/id'
 import { ImgbedSettingsError } from '@shared/imgbed/settings'
 import { imgbedMetric } from './metrics'
 import { UrlGuardError, assertPublicHttpUrl } from './url-guard'
+import { stripImageMetadata } from './metadata'
 
 export const imgbedUploadRoutes = new Hono<AppBindings>()
 
@@ -36,7 +37,7 @@ function uploadFailure(c: { json: (body: unknown, status?: number) => Response }
     return c.json({ error: { code: error.code, message: error.message } }, error.status)
   }
   if (error instanceof StorageError) {
-    return c.json({ error: { code: error.code, message: error.message } }, error.status as 400 | 413 | 502 | 503)
+    return c.json({ error: { code: error.code, message: error.message } }, error.status as 400 | 413 | 415 | 502 | 503)
   }
   if (error instanceof ImgbedSettingsError) {
     return c.json({ error: { code: 'INVALID_SETTINGS', message: error.message } }, 400)
@@ -117,6 +118,7 @@ imgbedUploadRoutes.post('/uploads/init', async (c) => {
     const channel = pickChannel(channels, requested, body?.channelName, upload.loadBalance[requested] === true) ?? channels[0] ?? null
     if (!channel) throw new StorageError('No upload channel is configured', 400, 'no_channel')
     const fileType = resolveFileType(fileName, body?.fileType)
+    assertUploadFileType(fileName, fileType, upload.allowedFileTypes)
     const folder = sanitizeFolderPath(body?.folder ?? page.defaultFolder)
     const nameType = (body?.nameType ?? page.defaultNameType) as 'default' | 'index' | 'origin' | 'short'
     const fileId = await buildFileId({ fileName, fileType, folder, nameType, exists: (candidate) => fileExists(c.env.DB, candidate) })
@@ -129,6 +131,7 @@ imgbedUploadRoutes.post('/uploads/init', async (c) => {
     const partSizeMB = boundedPartSizeMB(Number(upload.partSizeMB), channel.type)
     const partSize = partSizeMB * 1024 * 1024
     const totalParts = Math.ceil(size / partSize)
+    if (upload.stripMetadata && totalParts > 1) throw new StorageError('Metadata stripping requires a single-part upload', 400, 'unsupported_metadata_strip')
     if (totalParts > 10_000) throw new StorageError('Too many parts', 413, 'too_many_parts')
     let multipart: MultipartSession | null = null
     if (channel.type === 'cfr2' || channel.type === 's3') {
@@ -178,11 +181,19 @@ imgbedUploadRoutes.put('/uploads/:id/parts/:index', async (c) => {
     if (row.status !== 'uploading') throw ApiError.conflict('Upload session is not accepting parts')
     const index = Number(c.req.param('index'))
     if (!Number.isInteger(index) || index < 0 || index >= row.total_parts) throw ApiError.badRequest('Invalid part index')
-    const bytes = await readUploadBody(c.req.raw, row.part_size + 1024)
+    let bytes = await readUploadBody(c.req.raw, row.part_size + 1024)
     if (index === 0) {
+      const upload = await getSettingsGroup(c.env.DB, 'upload')
       const detected = detectUploadFileType(row.file_name, row.file_type, bytes)
-      if (detected !== row.file_type && (detected === 'text/html' || detected === 'image/svg+xml' || row.file_type.startsWith('image/'))) {
-        throw new StorageError('File content does not match its declared type', 415, 'invalid_file_type')
+      assertUploadFileType(row.file_name, detected, upload.allowedFileTypes)
+      if (upload.stripMetadata) {
+        const expectedSize = row.total_parts === 1 ? row.declared_size : row.part_size
+        if (bytes.byteLength !== expectedSize) throw new StorageError('Uploaded size does not match the declared size', 400, 'size_mismatch')
+        bytes = stripImageMetadata(bytes, detected)
+      }
+      if (detected !== row.file_type) {
+        row.file_type = detected
+        await c.env.DB.prepare('UPDATE imgbed_upload_sessions SET file_type = ?2 WHERE id = ?1').bind(row.id, detected).run()
       }
     }
     const channel = await resolveSessionChannel(c.env, c.env.DB, { channel: row.channel, channelName: row.channel_name, channelId: row.channel_id })
@@ -225,6 +236,8 @@ imgbedUploadRoutes.post('/uploads/:id/complete', async (c) => {
       .bind(row.id).run()
     if ((claim.meta.changes ?? 0) === 0) throw ApiError.conflict('Upload session is already being completed')
     claimedSessionId = row.id
+    const upload = await getSettingsGroup(c.env.DB, 'upload')
+    assertUploadFileType(row.file_name, row.file_type, upload.allowedFileTypes)
     const parts = await listUploadParts(c.env.DB, row.id)
     if (parts.length !== row.total_parts) throw ApiError.badRequest(`Expected ${row.total_parts} parts, received ${parts.length}`)
     const channel = await resolveSessionChannel(c.env, c.env.DB, { channel: row.channel, channelName: row.channel_name, channelId: row.channel_id })
@@ -245,12 +258,12 @@ imgbedUploadRoutes.post('/uploads/:id/complete', async (c) => {
       }))
     }
     const size = parts.reduce((sum, part) => sum + part.size, 0)
-    if (size !== row.declared_size) throw new StorageError('Uploaded size does not match the declared size', 400, 'size_mismatch')
+    if (!upload.stripMetadata && size !== row.declared_size) throw new StorageError('Uploaded size does not match the declared size', 400, 'size_mismatch')
     const security = parseSecuritySettings(await getSettingsGroup(c.env.DB, 'security'))
     const address = await lookupAddress(security, ip)
     const now = Date.now()
     const fileRecord = {
-      id: row.file_id!, objectKey, thumbnailKey: '', fileName: row.file_name, fileType: row.file_type, sizeBytes: size,
+      id: row.file_id!, objectKey, thumbnailKey: '', fileName: row.file_name, fileType: row.file_type, sizeBytes: size, sha256: null,
       width: null, height: null, uploadIp: ip, uploadAddress: address,
       listType: 'None' as const, label: 'None' as const, directory: '', source: channel.type,
       externalLink: null, channel: canonical(channel.type), channelName: channel.name, channelId: channel.id,
@@ -259,7 +272,7 @@ imgbedUploadRoutes.post('/uploads/:id/complete', async (c) => {
     } satisfies ImgbedFile
     try {
       await insertFile(c.env.DB, {
-        id: fileRecord.id, objectKey, fileName: row.file_name, fileType: row.file_type, sizeBytes: size,
+        id: fileRecord.id, objectKey, fileName: row.file_name, fileType: row.file_type, sizeBytes: size, sha256: null,
         width: null, height: null, uploadIp: ip, uploadAddress: address, source: channel.type,
         channel: canonical(channel.type), channelName: channel.name, channelId: channel.id, isChunked: Boolean(storedParts),
         parts: storedParts, uploaderId: actor!.userId, createdAt: now,

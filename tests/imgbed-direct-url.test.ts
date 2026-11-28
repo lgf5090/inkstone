@@ -43,7 +43,7 @@ describe('imgbed direct URL policy', () => {
       .bind(JSON.stringify({ publicUrl: 'https://cdn.example.com', directUrlEnabled: false })).run()
     const bearer = (await createToken(db, { name: 'upload', scopes: ['upload'], expiresAt: null, autoDelete: false, createdBy: 'owner' })).token
     const form = new FormData()
-    form.append('file', new File([new TextEncoder().encode('hello')], 'hello.png', { type: 'image/png' }))
+    form.append('file', new File([new TextEncoder().encode('hello')], 'hello.txt', { type: 'text/plain' }))
     const response = await app.request('/api/imgbed/upload?uploadChannel=cfr2&channelName=Custom', {
       method: 'POST', headers: { authorization: `Bearer ${bearer}` }, body: form,
     }, env)

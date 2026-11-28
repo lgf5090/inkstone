@@ -88,12 +88,20 @@ export function PageSettingsForm(): ReactElement {
 
 export function UploadSettingsForm(): ReactElement {
   const { value, setValue, loaded, saving, save } = useGroup<ImgbedUploadSettings>('upload')
+  const [allowedFileTypes, setAllowedFileTypes] = useState('')
+  useEffect(() => { if (value) setAllowedFileTypes(value.allowedFileTypes.join(', ')) }, [loaded])
   if (!loaded || !value) return <LoadingBlock label={t('imgbed.common.loading')} />
+  const saveUpload = (): Promise<void> => save({
+    ...value,
+    allowedFileTypes: allowedFileTypes.split(',').map((item) => item.trim().replace(/^\./, '').toLowerCase()).filter(Boolean),
+  })
   return (
     <Panel>
       <div className="grid gap-3 md:grid-cols-2">
         <Field label={t('imgbed.settings.max_file_size')} hint={t('imgbed.settings.max_file_hint')}><Input type="number" value={value.maxFileSizeMB} onChange={(event) => setValue({ ...value, maxFileSizeMB: Number(event.target.value) })} /></Field>
         <Field label={t('imgbed.settings.chunk_threshold')}><Input type="number" value={value.chunkThresholdMB} onChange={(event) => setValue({ ...value, chunkThresholdMB: Number(event.target.value) })} /></Field>
+        <Field label={t('imgbed.settings.allowed_file_types')} hint={t('imgbed.settings.allowed_file_types_hint')} className="md:col-span-2"><Input value={allowedFileTypes} onChange={(event) => setAllowedFileTypes(event.target.value)} placeholder={t('imgbed.settings.allowed_file_types_placeholder')} /></Field>
+        <Field label={t('imgbed.settings.strip_metadata')} hint={t('imgbed.settings.strip_metadata_hint')}><Switch checked={value.stripMetadata} onChange={(next) => setValue({ ...value, stripMetadata: next })} label={t('imgbed.settings.enabled')} /></Field>
         <Field label={t('imgbed.settings.load_balance')} className="md:col-span-2">
           <div className="flex flex-wrap gap-3">
             {(['telegram', 'cfr2', 's3', 'discord', 'huggingface', 'webdav'] as const).map((type) => (
@@ -102,7 +110,7 @@ export function UploadSettingsForm(): ReactElement {
           </div>
         </Field>
       </div>
-      <div className="mt-3"><SaveRow saving={saving} save={save} /></div>
+      <div className="mt-3"><SaveRow saving={saving} save={saveUpload} /></div>
     </Panel>
   )
 }

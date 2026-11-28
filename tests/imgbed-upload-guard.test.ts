@@ -44,7 +44,7 @@ describe('imgbed upload guard', () => {
     expect(init.status).toBe(403)
   })
 
-  it('normalizes active content instead of trusting the reported image MIME', async () => {
+  it('rejects active HTML content disguised as an image instead of trusting the reported MIME', async () => {
     const { db, env, app } = setup()
     const bearer = await token(db)
     const form = new FormData()
@@ -52,9 +52,9 @@ describe('imgbed upload guard', () => {
     const response = await app.request('/api/imgbed/upload?uploadChannel=cfr2', {
       method: 'POST', headers: { authorization: `Bearer ${bearer}` }, body: form,
     }, env)
-    expect(response.status).toBe(200)
-    const row = await db.prepare("SELECT file_type FROM imgbed_files WHERE file_name = 'photo.png'").first<{ file_type: string }>()
-    expect(row?.file_type).toBe('text/html')
+    expect(response.status).toBe(415)
+    expect(await response.json()).toMatchObject({ error: { code: 'invalid_file_type' } })
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM imgbed_files').first<{ n: number }>()).toEqual({ n: 0 })
   })
 
   it('rejects a completed multipart upload whose bytes do not match the declared size', async () => {

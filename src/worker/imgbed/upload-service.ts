@@ -14,7 +14,7 @@ import type { Env } from '../env'
 import { readImageSize } from '../lib/image'
 import { requestClientIp } from '../lib/request'
 import type { ImgbedActor } from './auth'
-import { deleteFileRow, getSettingsGroup, getSecretRow, insertFile, updateFileMetadata, fileExists } from './store'
+import { deleteFileRow, fileExists, findActiveFileBySha256, getSettingsGroup, getSecretRow, insertFile, updateFileMetadata } from './store'
 import { UrlGuardError, assertExternalHttpUrl, assertPublicHttpUrl } from './url-guard'
 import {
   StorageError,
@@ -24,11 +24,12 @@ import {
   putWholeFile,
   type StorageFile,
 } from './storage'
-import { availableChannelsForUpload, invalidateChannelUsage, type ResolvedChannel } from './channels'
+import { availableChannelsForUpload, invalidateChannelUsage, resolveFileChannel, type ResolvedChannel } from './channels'
 import { imgbedMetric } from './metrics'
 import { newId } from '../lib/id'
-import { assertUploadAllowed, detectUploadFileType, IMGBED_SINGLE_UPLOAD_MAX_BYTES } from './upload-guard'
+import { assertUploadAllowed, assertUploadFileType, detectUploadFileType, IMGBED_SINGLE_UPLOAD_MAX_BYTES, sha256 } from './upload-guard'
 import { decryptImgbedSecret, IMGBED_SETTINGS_SECRET_SCOPE } from '../lib/crypto'
+import { stripImageMetadata } from './metadata'
 
 export interface UploadQuery {
   uploadChannel?: string
@@ -209,14 +210,35 @@ export async function uploadSingle(
   const fileName = sanitizeFileName(external ? externalName : file instanceof File ? file.name : '')
   if (!fileName) throw new StorageError('fileType or fileName is wrong', 400)
   let fileType = external ? mimeFromExtension(fileName) : resolveFileType(fileName, file instanceof File ? file.type : 'text/plain')
-  if (fileType === null) throw new StorageError('fileType is wrong', 400, 'invalid_file_type')
+  if (!external) assertUploadFileType(fileName, fileType, upload.allowedFileTypes)
   if (file instanceof File && file.size > upload.maxFileSizeMB * 1024 * 1024) throw new StorageError(`File exceeds ${upload.maxFileSizeMB} MB`, 413, 'file_too_large')
   if (file instanceof File && file.size > IMGBED_SINGLE_UPLOAD_MAX_BYTES) throw new StorageError('This request is too large for a single upload; use the chunked endpoint', 413, 'file_too_large')
-  const bytes = file instanceof File ? new Uint8Array(await file.arrayBuffer()) : new Uint8Array()
-  if (!external) fileType = detectUploadFileType(fileName, fileType, bytes)
+  let bytes: Uint8Array = file instanceof File ? new Uint8Array(await file.arrayBuffer()) : new Uint8Array()
+  if (!external) {
+    fileType = detectUploadFileType(fileName, fileType, bytes)
+    assertUploadFileType(fileName, fileType, upload.allowedFileTypes)
+    if (upload.stripMetadata) bytes = stripImageMetadata(bytes, fileType)
+  }
   const size = external ? 0 : bytes.byteLength
   if (size > upload.maxFileSizeMB * 1024 * 1024) throw new StorageError(`File exceeds ${upload.maxFileSizeMB} MB`, 413, 'file_too_large')
   if (size > IMGBED_SINGLE_UPLOAD_MAX_BYTES) throw new StorageError('This request is too large for a single upload; use the chunked endpoint', 413, 'file_too_large')
+
+  const checksum = external ? null : await sha256(bytes)
+  const duplicate = !external && !options.replaceId && checksum
+    ? await findActiveFileBySha256(db, size, checksum)
+    : null
+  if (duplicate) {
+    const src = query.returnFormat === 'full'
+      ? `${new URL(request.url).origin}/imgbed/file/${duplicate.id}`
+      : `/imgbed/file/${duplicate.id}`
+    const duplicateChannel = await resolveFileChannel(env, db, duplicate)
+    const publicUrl = duplicateChannel ? clientPublicFileUrl(duplicateChannel, duplicate.id, duplicate.fileType, duplicate.fileName) : ''
+    return {
+      src, url: src, ...(publicUrl ? { publicUrl } : {}), id: duplicate.id,
+      fileName: duplicate.fileName, fileType: duplicate.fileType, size: duplicate.sizeBytes,
+      width: duplicate.width, height: duplicate.height, channel: duplicate.channel, channelName: duplicate.channelName,
+    }
+  }
 
   const folder = sanitizeFolderPath(query.uploadFolder ?? page.defaultFolder)
   const nameType = (query.uploadNameType ?? page.defaultNameType) as 'default' | 'index' | 'origin' | 'short'
@@ -290,7 +312,7 @@ export async function uploadSingle(
     ? [{ index: 0, fileId: put.objectKey, messageId: String(put.metadata.TgMessageId), size }]
     : null
   const fileRecord = {
-    id: storageId, objectKey: put.objectKey, thumbnailKey, fileName, fileType, sizeBytes: size,
+    id: storageId, objectKey: put.objectKey, thumbnailKey, fileName, fileType, sizeBytes: size, sha256: checksum,
     width: null, height: null, uploadIp: ip, uploadAddress: address,
     listType: 'None' as const, label: 'None' as const, directory: '', source: channel.type,
     externalLink: null, channel: canonicalChannel(channel),
@@ -300,7 +322,7 @@ export async function uploadSingle(
   } satisfies ImgbedFile
   try {
     await insertFile(db, {
-      id, objectKey: put.objectKey, thumbnailKey, fileName, fileType, sizeBytes: size,
+      id, objectKey: put.objectKey, thumbnailKey, fileName, fileType, sizeBytes: size, sha256: checksum,
       width: dimensions?.width ?? null, height: dimensions?.height ?? null,
       uploadIp: ip, uploadAddress: address, label: 'None',
       source: channel.type, channel: canonicalChannel(channel), channelName: channel.name, channelId: channel.id,
