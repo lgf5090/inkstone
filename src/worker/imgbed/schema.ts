@@ -167,6 +167,7 @@ export const IMGBED_SCHEMA_STATEMENTS: readonly string[] = [
     channel TEXT NOT NULL DEFAULT 'cfr2',
     channel_name TEXT NOT NULL DEFAULT '',
     channel_id TEXT NOT NULL DEFAULT '',
+    declared_size INTEGER NOT NULL DEFAULT 0,
     total_parts INTEGER NOT NULL,
     part_size INTEGER NOT NULL,
     remote_upload_id TEXT NOT NULL,
@@ -214,7 +215,7 @@ export const IMGBED_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>
   imgbed_blocked_ips: ['ip', 'note', 'created_at'],
   imgbed_upload_sessions: [
     'id', 'actor_key', 'file_name', 'file_type', 'folder', 'name_type', 'channel', 'channel_name', 'channel_id',
-    'total_parts', 'part_size', 'remote_upload_id', 'object_key', 'parts', 'status', 'file_id',
+    'declared_size', 'total_parts', 'part_size', 'remote_upload_id', 'object_key', 'parts', 'status', 'file_id',
     'created_at', 'expires_at',
   ],
   imgbed_upload_parts: ['session_id', 'part_index', 'part_number', 'etag', 'file_id', 'message_id', 'size', 'created_at'],

@@ -16,7 +16,6 @@ import { readImageSize } from '../lib/image'
 import { requestClientIp } from '../lib/request'
 import type { ImgbedActor } from './auth'
 import { getSettingsGroup, insertFile, fileExists } from './store'
-import { isIpBlocked } from './tokens'
 import { UrlGuardError, assertExternalHttpUrl, assertPublicHttpUrl } from './url-guard'
 import {
   StorageError,
@@ -29,6 +28,7 @@ import {
 import { availableChannelsForUpload, type ResolvedChannel } from './channels'
 import { imgbedMetric } from './metrics'
 import { newId } from '../lib/id'
+import { assertUploadAllowed, detectUploadFileType, IMGBED_SINGLE_UPLOAD_MAX_BYTES } from './upload-guard'
 
 export interface UploadQuery {
   uploadChannel?: string
@@ -62,6 +62,7 @@ export interface UploadOptions {
    * overwrite leave this out and get the usual generated id.
    */
   replaceId?: string
+  skipUploadGuard?: boolean
 }
 
 const CHANNEL_FALLBACK_ORDER: ImgbedChannelType[] = ['cfr2', 'telegram', 's3', 'huggingface', 'webdav', 'discord']
@@ -173,8 +174,9 @@ export async function uploadSingle(
   const page = await getSettingsGroup(db, 'page')
   const upload = await getSettingsGroup(db, 'upload')
   const security = parseSecuritySettings(await getSettingsGroup(db, 'security'))
-  const ip = requestClientIp(request)
-  if (await isIpBlocked(db, ip)) throw new StorageError('Your IP is blocked', 403)
+  const ip = options.skipUploadGuard
+    ? requestClientIp(request, env.TRUSTED_PROXY_CIDRS)
+    : await assertUploadAllowed(env, request)
 
   const requestedType = channelTypeFromQuery(query.uploadChannel ?? page.defaultUploadChannel)
   const external = requestedType === 'external'
@@ -186,12 +188,15 @@ export async function uploadSingle(
   }
   const fileName = sanitizeFileName(external ? externalName : file instanceof File ? file.name : '')
   if (!fileName) throw new StorageError('fileType or fileName is wrong', 400)
-  const fileType = external ? mimeFromExtension(fileName) : resolveFileType(fileName, file instanceof File ? file.type : 'text/plain')
+  let fileType = external ? mimeFromExtension(fileName) : resolveFileType(fileName, file instanceof File ? file.type : 'text/plain')
   if (fileType === null) throw new StorageError('fileType is wrong', 400)
+  if (file instanceof File && file.size > upload.maxFileSizeMB * 1024 * 1024) throw new StorageError(`File exceeds ${upload.maxFileSizeMB} MB`, 413)
+  if (file instanceof File && file.size > IMGBED_SINGLE_UPLOAD_MAX_BYTES) throw new StorageError('This request is too large for a single upload; use the chunked endpoint', 413)
   const bytes = file instanceof File ? new Uint8Array(await file.arrayBuffer()) : new Uint8Array()
+  if (!external) fileType = detectUploadFileType(fileName, fileType, bytes)
   const size = external ? 0 : bytes.byteLength
   if (size > upload.maxFileSizeMB * 1024 * 1024) throw new StorageError(`File exceeds ${upload.maxFileSizeMB} MB`, 413)
-  if (size > 50 * 1024 * 1024) throw new StorageError('This request is too large for a single upload; use the chunked endpoint', 413)
+  if (size > IMGBED_SINGLE_UPLOAD_MAX_BYTES) throw new StorageError('This request is too large for a single upload; use the chunked endpoint', 413)
 
   const folder = sanitizeFolderPath(query.uploadFolder ?? page.defaultFolder)
   const nameType = (query.uploadNameType ?? page.defaultNameType) as 'default' | 'index' | 'origin' | 'short'

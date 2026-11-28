@@ -217,11 +217,11 @@ describe('imgbed upload integration', () => {
     const init = await app.request('/api/imgbed/uploads/init', {
       method: 'POST',
       headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ fileName: 'chunk.txt', fileType: 'text/plain', size: 17 * 1024 * 1024, channel: 'cfr2' }),
+      body: JSON.stringify({ fileName: 'chunk.txt', fileType: 'text/plain', size: 4, channel: 'cfr2' }),
     }, env)
     expect(init.status).toBe(200)
     const upload = await init.json() as { uploadId: string; partSize: number; totalParts: number; channel: string }
-    expect(upload).toMatchObject({ partSize: 16 * 1024 * 1024, totalParts: 2, channel: 'cfr2' })
+    expect(upload).toMatchObject({ partSize: 16 * 1024 * 1024, totalParts: 1, channel: 'cfr2' })
 
     const tooLarge = await app.request('/api/imgbed/uploads/init', {
       method: 'POST',
@@ -229,7 +229,7 @@ describe('imgbed upload integration', () => {
       body: JSON.stringify({ fileName: 'huge.bin', fileType: 'application/octet-stream', size: 6 * 1024 * 1024 * 1024, channel: 'cfr2' }),
     }, env)
     expect(tooLarge.status).toBe(413)
-    const outOfRange = await app.request(`/api/imgbed/uploads/${upload.uploadId}/parts/2`, {
+    const outOfRange = await app.request(`/api/imgbed/uploads/${upload.uploadId}/parts/1`, {
       method: 'PUT', headers: { authorization: `Bearer ${bearer}` }, body: new Uint8Array([1]),
     }, env)
     expect(outOfRange.status).toBe(400)
@@ -240,12 +240,10 @@ describe('imgbed upload integration', () => {
     }, env)
     expect(stolen.status).toBe(403)
 
-    for (const [index, body] of [['0', 'aa'], ['1', 'bb']] as const) {
-      const part = await app.request(`/api/imgbed/uploads/${upload.uploadId}/parts/${index}`, {
-        method: 'PUT', headers: { authorization: `Bearer ${bearer}` }, body: new TextEncoder().encode(body),
-      }, env)
-      expect(part.status).toBe(200)
-    }
+    const part = await app.request(`/api/imgbed/uploads/${upload.uploadId}/parts/0`, {
+      method: 'PUT', headers: { authorization: `Bearer ${bearer}` }, body: new TextEncoder().encode('aabb'),
+    }, env)
+    expect(part.status).toBe(200)
     const complete = await app.request(`/api/imgbed/uploads/${upload.uploadId}/complete`, {
       method: 'POST', headers: { authorization: `Bearer ${bearer}` },
     }, env)

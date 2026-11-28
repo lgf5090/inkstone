@@ -5312,6 +5312,11 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
        WHERE channel_id = ''`,
     ],
   },
+  {
+    version: 482,
+    skipIfColumnExists: { table: 'imgbed_upload_sessions', column: 'declared_size' },
+    statements: [`ALTER TABLE imgbed_upload_sessions ADD COLUMN declared_size INTEGER NOT NULL DEFAULT 0`],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

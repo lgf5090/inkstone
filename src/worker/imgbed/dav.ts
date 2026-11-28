@@ -13,6 +13,7 @@ import type { ImgbedActor } from './auth'
 import { imgbedResponseHeaders } from './file-headers'
 import { requestClientIp } from '../lib/request'
 import { ThrottleError, assertNotLocked, clearLoginFailures, recordLoginFailure } from '../lib/throttle'
+import { assertUploadAllowed, IMGBED_SINGLE_UPLOAD_MAX_BYTES, readUploadBody } from './upload-guard'
 
 export const imgbedDavRoutes = new Hono<AppBindings>()
 const DAV_LIST_LIMIT = 2000
@@ -112,8 +113,8 @@ imgbedDavRoutes.put('*', async (c) => {
   if (auth.response) return auth.response
   const path = davPath(c)
   if (!path || path.endsWith('/')) return new Response('Invalid file name', { status: 400 })
-  const bytes = new Uint8Array(await c.req.raw.arrayBuffer())
-  if (bytes.byteLength > 50 * 1024 * 1024) return new Response('File is too large', { status: 413 })
+  await assertUploadAllowed(c.env, c.req.raw)
+  const bytes = await readUploadBody(c.req.raw, IMGBED_SINGLE_UPLOAD_MAX_BYTES)
   const existing = await getFile(c.env.DB, path)
   const fileName = baseNameOf(path)
   const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1).replace(/\/$/, '') : ''
@@ -133,7 +134,7 @@ imgbedDavRoutes.put('*', async (c) => {
     channelName: auth.settings.webDAV.channelName || undefined,
     uploadFolder: folder,
     uploadNameType: 'origin',
-  }, { replaceId: path })
+  }, { replaceId: path, skipUploadGuard: true })
   if (existing) {
     const previousChannel = await channelFor(c.env, c.env.DB, existing)
     if (previousChannel) await deleteWholeFile(c.env, previousChannel, existing).catch(() => {})
