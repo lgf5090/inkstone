@@ -331,7 +331,7 @@ export function BulkBar({ ids, library, readIds, onClear }: { ids: string[], lib
   }
 
   return (
-    <div role="toolbar" aria-label={t('rss.bulk_actions')} className="rss-tap-target absolute inset-x-2 bottom-2 z-30 flex items-center gap-1 rounded-[var(--r-lg)] border border-[var(--border-default)] bg-[var(--bg-overlay)] px-2 py-1.5 shadow-[var(--shadow-pop)]">
+    <div role="toolbar" aria-label={t('rss.bulk_actions')} className="rss-tap-target mx-2 mb-2 flex shrink-0 items-center gap-1 rounded-[var(--r-lg)] border border-[var(--border-default)] bg-[var(--bg-overlay)] px-2 py-1.5 shadow-[var(--shadow-pop)]">
       <span className="min-w-0 shrink-0 text-[length:var(--text-11-5)] font-medium tabular-nums text-[var(--text-secondary)]">
         {t('rss.picked_count', { n: ids.length })}
       </span>

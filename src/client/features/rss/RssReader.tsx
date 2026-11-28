@@ -80,7 +80,7 @@ const THEME_SWATCHES: Array<[RssReadingTheme, string, string]> = [
   ['black', 'var(--rss-theme-black-bg)', 'var(--rss-theme-black-ink)'],
 ]
 
-export function RssReader({ onBack, focus, onToggleFocus }: { onBack?: () => void, focus?: boolean, onToggleFocus?: () => void }) {
+export function RssReader({ onBack, focus, onToggleFocus, forceBack }: { onBack?: () => void, focus?: boolean, onToggleFocus?: () => void, forceBack?: boolean }) {
   const library = useRss(state => state.library)
   const articles = useRss(state => state.articles)
   const channel = useRss(state => state.channel)
@@ -289,10 +289,10 @@ export function RssReader({ onBack, focus, onToggleFocus }: { onBack?: () => voi
   }
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg-base)]">
+    <div className="@container rss-reader flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg-base)]">
       <header data-print="hide" className="rss-tap-target flex min-h-11 shrink-0 flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1">
         {onBack && (
-          <IconButton label={t('rss.back')} size="sm" onClick={onBack} className="lg:hidden">
+          <IconButton label={t('rss.back')} size="sm" onClick={onBack} className={forceBack ? undefined : 'lg:hidden'}>
             <ArrowLeft size={15} />
           </IconButton>
         )}
@@ -501,38 +501,36 @@ export function RssReader({ onBack, focus, onToggleFocus }: { onBack?: () => voi
 
       </div>
 
-      <footer data-print="hide" className="rss-tap-target flex shrink-0 flex-wrap items-center gap-1 border-t border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1.5">
-        <IconButton label={t('rss.previous_article')} size="sm" disabled={index <= 0} onClick={() => step(-1)}>
-          <ArrowLeft size={15} />
-        </IconButton>
-        <a
-          href={entry.link || undefined}
-          target="_blank"
-          rel="noopener noreferrer nofollow"
-          aria-disabled={!entry.link}
-          className={cn(
-            'inline-flex h-9 items-center gap-1.5 rounded-[var(--r-md)] px-2 text-[length:var(--text-12)] font-medium',
-            'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
-            !entry.link && 'pointer-events-none opacity-45',
+      <footer data-print="hide" className="rss-reader-footer rss-tap-target flex shrink-0 flex-wrap items-center gap-1 border-t border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1.5">
+        <div className="rss-reader-footer-primary flex shrink-0 items-center gap-1">
+          <IconButton label={t('rss.previous_article')} size="sm" disabled={index <= 0} onClick={() => step(-1)}>
+            <ArrowLeft size={15} />
+          </IconButton>
+          <a
+            href={entry.link || undefined}
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+            aria-disabled={!entry.link}
+            className={cn(
+              'inline-flex h-9 items-center gap-1.5 rounded-[var(--r-md)] px-2 text-[length:var(--text-12)] font-medium',
+              'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
+              !entry.link && 'pointer-events-none opacity-45',
+            )}
+          >
+            <ExternalLink size={13} aria-hidden="true" />
+            {t('rss.open_original')}
+          </a>
+          <Button size="sm" variant="ghost" icon={<Link2 size={13} aria-hidden="true" />} onClick={() => void copy()}>
+            {t('rss.copy_link')}
+          </Button>
+        </div>
+        <div className="rss-reader-footer-secondary flex min-w-0 flex-wrap items-center gap-1">
+          <ToolButton label={t('rss.save_note_to')} icon={<FolderInput size={13} aria-hidden="true" />} onClick={() => setPicking(true)} />
+          <ToolButton label={t('rss.save_another_note')} icon={<CopyPlus size={13} aria-hidden="true" />} onClick={() => void saveFresh()} />
+          <ToolButton label={t('rss.print_article')} icon={<Printer size={13} aria-hidden="true" />} onClick={printArticle} />
+          {!entry.content && (
+            <ToolButton label={t('rss.reload_article')} icon={<RefreshCw size={13} aria-hidden="true" />} onClick={() => reloadEntry(entry)} />
           )}
-        >
-          <ExternalLink size={13} aria-hidden="true" />
-          {t('rss.open_original')}
-        </a>
-        <Button size="sm" variant="ghost" icon={<Link2 size={13} aria-hidden="true" />} onClick={() => void copy()}>
-          {t('rss.copy_link')}
-        </Button>
-        <ToolButton label={t('rss.save_note_to')} icon={<FolderInput size={13} aria-hidden="true" />} onClick={() => setPicking(true)} />
-        <ToolButton label={t('rss.save_another_note')} icon={<CopyPlus size={13} aria-hidden="true" />} onClick={() => void saveFresh()} />
-        <Tooltip label={t('rss.print_hint')} side="top">
-          <span className="inline-flex">
-            <ToolButton label={t('rss.print_article')} icon={<Printer size={13} aria-hidden="true" />} onClick={printArticle} />
-          </span>
-        </Tooltip>
-        {!entry.content && (
-          <ToolButton label={t('rss.reload_article')} icon={<RefreshCw size={13} aria-hidden="true" />} onClick={() => reloadEntry(entry)} />
-        )}
-        <div className="flex flex-wrap items-center gap-1">
           {settings.aiEnabled && version === 'original' && (
             <>
               <ToolButton label={t('rss.ai.summarise')} icon={<Sparkles size={13} aria-hidden="true" />} onClick={() => { setVersion('summary'); void ask('summary') }} />
@@ -560,9 +558,11 @@ export function RssReader({ onBack, focus, onToggleFocus }: { onBack?: () => voi
 
 function ToolButton({ label, icon, onClick }: { label: string, icon: ReactNode, onClick: () => void }): ReactElement {
   return (
-    <Button size="sm" variant="ghost" icon={icon} onClick={onClick}>
-      {label}
-    </Button>
+    <Tooltip label={label} side="top">
+      <Button size="sm" variant="ghost" icon={icon} aria-label={label} onClick={onClick}>
+        <span className="sr-only @lg:not-sr-only">{label}</span>
+      </Button>
+    </Tooltip>
   )
 }
 

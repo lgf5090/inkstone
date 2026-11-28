@@ -7,6 +7,9 @@ const css = fs.readFileSync(path.join('src', 'client', 'styles', 'rss.css'), 'ut
 const reader = fs.readFileSync(path.join('src', 'client', 'features', 'rss', 'RssReader.tsx'), 'utf8')
 const rail = fs.readFileSync(path.join('src', 'client', 'features', 'rss', 'RssChannelRail.tsx'), 'utf8')
 const overlay = fs.readFileSync(path.join('src', 'client', 'components', 'overlay.tsx'), 'utf8')
+const listParts = fs.readFileSync(path.join('src', 'client', 'features', 'rss', 'RssListParts.tsx'), 'utf8')
+const sourceHealth = fs.readFileSync(path.join('src', 'client', 'features', 'rss', 'SourceHealth.tsx'), 'utf8')
+const app = fs.readFileSync(path.join('src', 'client', 'features', 'rss', 'RssApp.tsx'), 'utf8')
 
 function rule(selector: string): string {
   const start = css.indexOf(`${selector} {`)
@@ -50,5 +53,38 @@ describe('RSS typography contract', () => {
   it('uses the shared roving tab stop for the subscription tree', () => {
     expect(rail).toContain('useTreeRovingTabIndex')
     expect(rail).toContain('ref={rovingTreeRef}')
+  })
+})
+
+describe('RSS responsive layout contract', () => {
+  it('keeps the reader footer to two scrollable rows and respects the safe area', () => {
+    expect(reader).toContain('@container rss-reader')
+    expect(reader).toContain('rss-reader-footer-primary')
+    expect(reader).toContain('rss-reader-footer-secondary')
+    expect(rule('.rss-reader-footer')).toContain('env(safe-area-inset-bottom, 0px)')
+    expect(css).toContain('@container (max-width: 560px)')
+    expect(css).toContain('flex-direction: column')
+    expect(css).toContain('overflow-x: auto')
+  })
+
+  it('keeps bulk actions in flow instead of covering the final article row', () => {
+    expect(listParts).toContain('role="toolbar" aria-label={t(\'rss.bulk_actions\')}')
+    expect(listParts).toContain('mx-2 mb-2 flex shrink-0')
+    expect(listParts).not.toContain('absolute inset-x-2 bottom-2')
+  })
+
+  it('contains and exposes the source health table to horizontal scrolling', () => {
+    expect(sourceHealth).toContain('role="region"')
+    expect(sourceHealth).toContain('aria-label={t(\'rss.health\')}')
+    expect(sourceHealth).toContain('tabIndex={0}')
+    expect(sourceHealth).toContain('overflow-auto')
+    expect(sourceHealth).toContain('min-w-[640px]')
+  })
+
+  it('hides the list when the assistant dock would leave the reader too narrow', () => {
+    expect(app).toContain('const MIN_READER_WIDTH = 480')
+    expect(app).toContain('listHiddenForDock')
+    expect(app).toContain('!focus && !listHiddenForDock')
+    expect(app).toContain('forceBack={listHiddenForDock}')
   })
 })
