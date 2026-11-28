@@ -21,6 +21,7 @@ import { ApiError } from '../lib/errors'
 import { contentDisposition, parseByteRange } from '../lib/http-range'
 import { MusicProviderError, type MusicProvider, type MusicStreamSource } from './providers/types'
 import { resolveMusicSource, type MusicSourceResolver } from './providers/source'
+import { followMusicRedirects } from './redirects'
 import {
   MUSIC_AUDIO_CACHE_CONTROL,
   headMusicObject,
@@ -29,7 +30,6 @@ import {
   requireMusicStorage,
 } from './storage'
 
-const MAX_REDIRECTS = 3
 /** How long to wait for response headers. The body of a track may legitimately stream for minutes. */
 const HEADER_TIMEOUT_MS = 8_000
 const DEFAULT_STREAM_QUALITY: MusicQuality = 'exhigh'
@@ -68,51 +68,26 @@ export async function fetchRelayableMusicSource(rawUrl: string, init: RequestIni
 type UrlPolicy = (raw: string) => URL | null
 
 async function fetchWithPolicy(rawUrl: string, init: RequestInit, policy: UrlPolicy): Promise<Response> {
-  let url = policy(rawUrl)
-  if (!url) throw sourceUnavailable('The music source address is not allowed')
-
+  if (!policy(rawUrl)) throw sourceUnavailable('The music source address is not allowed')
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), HEADER_TIMEOUT_MS)
   // The header deadline must not outlive the response: a whole song takes longer than eight seconds.
   // A caller that needs a body deadline passes its own signal, and it stays connected for the body.
   const signal = init.signal ? AbortSignal.any([controller.signal, init.signal]) : controller.signal
   try {
-    for (let redirects = 0; ; redirects += 1) {
-      let response: Response
+    return await followMusicRedirects(rawUrl, policy, async (url) => {
       try {
-        response = await fetch(url.toString(), {
-          ...init,
-          redirect: 'manual',
-          signal,
-        })
+        return await fetch(url, { ...init, redirect: 'manual', signal })
       } catch (error) {
         controller.abort()
         throw sourceUnavailable('The music source could not be reached', error)
       }
-      if (!isRedirect(response.status)) return response
-
-      const location = response.headers.get('location')
-      await cancelBody(response)
-      if (!location) {
-        controller.abort()
-        throw sourceUnavailable('The music source redirected without a location')
-      }
-      if (redirects >= MAX_REDIRECTS) {
-        controller.abort()
-        throw sourceUnavailable('The music source redirected too many times')
-      }
-      let next: URL | null
-      try {
-        next = policy(new URL(location, url).toString())
-      } catch {
-        next = null
-      }
-      if (!next) {
-        controller.abort()
-        throw sourceUnavailable('The music source redirected to an address this worker will not follow')
-      }
-      url = next
-    }
+    }, (reason) => {
+      controller.abort()
+      if (reason === 'missing_location') throw sourceUnavailable('The music source redirected without a location')
+      if (reason === 'too_many') throw sourceUnavailable('The music source redirected too many times')
+      throw sourceUnavailable('The music source redirected to an address this worker will not follow')
+    })
   } finally {
     clearTimeout(timer)
   }
@@ -469,10 +444,6 @@ function forgetSources(key: string): void {
     forgetSource(cacheKey)
     streamSourcePending.delete(cacheKey)
   }
-}
-
-function isRedirect(status: number): boolean {
-  return status === 301 || status === 302 || status === 303 || status === 307 || status === 308
 }
 
 async function cancelBody(response: Response): Promise<void> {

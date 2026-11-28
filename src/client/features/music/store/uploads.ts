@@ -2,6 +2,8 @@
 import { create } from 'zustand'
 import {
   MUSIC_LIMITS,
+  MUSIC_COVER_MIME_TYPES,
+  normalizeMusicCoverMime,
   MUSIC_MIME_BY_FORMAT,
   formatFromFilename,
   type MusicFormat,
@@ -52,9 +54,7 @@ export interface MusicUploadsState {
   reset: () => void
 }
 
-const COVER_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif'])
-
-export const UPLOAD_COVER_ACCEPT = Array.from(COVER_TYPES).join(',')
+export const UPLOAD_COVER_ACCEPT = MUSIC_COVER_MIME_TYPES.join(',')
 
 export function isQueueItemBusy(item: QueueItem): boolean {
   return item.status === 'uploading' || item.status === 'cover' || item.status === 'completing'
@@ -62,8 +62,8 @@ export function isQueueItemBusy(item: QueueItem): boolean {
 
 export function acceptableUploadCover(blob: Blob | null): { blob: Blob | null; note: string | null } {
   if (!blob || blob.size === 0) return { blob: null, note: null }
-  const type = blob.type.split(';', 1)[0]?.trim().toLocaleLowerCase() ?? ''
-  if (!COVER_TYPES.has(type)) {
+  const type = normalizeMusicCoverMime(blob.type)
+  if (!type) {
     return { blob: null, note: musicText('music.upload.cover_invalid') }
   }
   if (blob.size > MUSIC_LIMITS.coverMaxBytes) {

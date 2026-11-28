@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactElement } from 'react'
 import { FileDown, FileUp, Image as ImageIcon, Pencil, Pin, PinOff, Play, Share2, Trash2 } from 'lucide-react'
 import type { MusicPlaylist, MusicTrack } from '@shared/music/model'
+import { MUSIC_COVER_MIME_TYPES, MUSIC_LIMITS, normalizeMusicCoverMime } from '@shared/music/constants'
 import { Button } from '../../../components/primitives'
 import { Field, Input, Textarea } from '../../../components/form'
 import { Menu, Modal, confirm, type MenuItem } from '../../../components/overlay'
@@ -28,9 +29,6 @@ export interface PlaylistMenuTriggerProps {
   'aria-haspopup': 'menu'
   'aria-expanded': boolean
 }
-
-const COVER_MAX_BYTES = 5 * 1024 * 1024
-const COVER_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp'])
 
 export function PlaylistMenu({ playlist, onDeleted, onChanged, children }: {
   playlist: MusicPlaylist
@@ -280,11 +278,11 @@ function EditPlaylistDialog({ playlist, open, onClose }: {
 
   const chooseCover = (file: File | undefined): void => {
     if (!file) return
-    if (!COVER_TYPES.has(file.type)) {
+    if (!normalizeMusicCoverMime(file.type)) {
       setError(musicText('music.playlist.cover_invalid'))
       return
     }
-    if (file.size > COVER_MAX_BYTES) {
+    if (file.size > MUSIC_LIMITS.coverMaxBytes) {
       setError(musicText('music.playlist.cover_too_large'))
       return
     }
@@ -388,7 +386,7 @@ function EditPlaylistDialog({ playlist, open, onClose }: {
               ref={fileInput}
               type="file"
               hidden
-              accept={Array.from(COVER_TYPES).join(',')}
+              accept={MUSIC_COVER_MIME_TYPES.join(',')}
               onChange={(event) => {
                 chooseCover(event.target.files?.[0])
                 event.target.value = ''

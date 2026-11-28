@@ -12,6 +12,7 @@ import { ApiError } from '../../lib/errors'
 import { readStreamWithinLimit } from '../../lib/request'
 import type { Env } from '../../env'
 import { MusicStore } from '../store'
+import { followMusicRedirects } from '../redirects'
 import type { MusicMount } from '@shared/music/model'
 import { isBlockedTarget } from '@shared/ai-proxy-guard'
 import { uploadBodyInit } from './request-body'
@@ -408,11 +409,10 @@ export async function fetchAlistStream(
   if (!info || info.isDirectory || !info.rawUrl) {
     throw new ApiError(502, 'music_source_unavailable', 'The Alist file has no playable download address.')
   }
-  let url = mediaUrl(ctx, info.rawUrl)
-  for (let redirects = 0; ; redirects += 1) {
-    let response: Response
+  mediaUrl(ctx, info.rawUrl)
+  return await followMusicRedirects(info.rawUrl, (raw) => mediaUrl(ctx, raw), async (url) => {
     try {
-      response = await fetch(url, {
+      return await fetch(url, {
         method: 'GET',
         redirect: 'manual',
         headers: range ? { Range: range } : undefined,
@@ -422,17 +422,11 @@ export async function fetchAlistStream(
       if (error instanceof Error && error.name === 'AbortError') throw error
       throw new ApiError(502, 'music_source_unavailable', 'The Alist file host could not be reached.')
     }
-    if (response.status < 300 || response.status >= 400) return response
-    const location = response.headers.get('location')
-    await response.body?.cancel().catch(() => undefined)
-    if (!location) throw new ApiError(502, 'music_source_unavailable', 'The Alist file host redirected without a location.')
-    if (redirects >= 3) throw new ApiError(502, 'music_source_unavailable', 'The Alist file host redirected too many times.')
-    try {
-      url = mediaUrl(ctx, new URL(location, url).toString())
-    } catch {
-      throw new ApiError(502, 'music_source_unavailable', 'The Alist file host redirected to an address this app will not follow.')
-    }
-  }
+  }, (reason) => {
+    if (reason === 'missing_location') throw new ApiError(502, 'music_source_unavailable', 'The Alist file host redirected without a location.')
+    if (reason === 'too_many') throw new ApiError(502, 'music_source_unavailable', 'The Alist file host redirected too many times.')
+    throw new ApiError(502, 'music_source_unavailable', 'The Alist file host redirected to an address this app will not follow.')
+  })
 }
 
 /**

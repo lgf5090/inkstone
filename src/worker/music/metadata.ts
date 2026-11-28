@@ -7,9 +7,11 @@
  * affordable on a 300 MB upload.
  */
 import {
+  MUSIC_COVER_EXTENSION_BY_MIME,
   MUSIC_FORMAT_EXTENSIONS,
   formatFromFilename,
   isMusicFormat,
+  normalizeMusicCoverMime,
   type MusicFormat,
 } from '@shared/music/constants'
 import { truncateText } from '@shared/text-utils'
@@ -31,14 +33,6 @@ const MAX_ALBUM_CHARS = 300
 const MAX_DURATION_MS = 24 * 60 * 60 * 1000
 const MAX_BITRATE = 2_000_000
 const MAX_FILENAME_CHARS = 180
-
-const COVER_EXTENSIONS: Record<string, string> = {
-  'image/png': 'png',
-  'image/jpeg': 'jpg',
-  'image/gif': 'gif',
-  'image/webp': 'webp',
-  'image/avif': 'avif',
-}
 
 export interface MusicUploadMetadata {
   title: string
@@ -171,7 +165,7 @@ export function formatCompatibleWithContainer(declared: MusicFormat, sniffed: Mu
  * purpose: it is executable markup, not a picture this app renders from user input.
  */
 export function inspectMusicCover(bytes: Uint8Array, reportedMime: string): MusicCoverInfo {
-  const mime = normalizeCoverMime(reportedMime)
+  const mime = normalizeMusicCoverMime(reportedMime)
   if (!mime) throw invalidCover('The cover must be a PNG, JPEG, GIF, WebP or AVIF image')
   if (!hasExpectedImageSignature(bytes, mime)) {
     throw invalidCover('The cover bytes do not match the declared image type')
@@ -182,7 +176,7 @@ export function inspectMusicCover(bytes: Uint8Array, reportedMime: string): Musi
   }
   return {
     mime,
-    extension: COVER_EXTENSIONS[mime]!,
+    extension: MUSIC_COVER_EXTENSION_BY_MIME[mime]!,
     width: dimensions?.width ?? null,
     height: dimensions?.height ?? null,
   }
@@ -191,12 +185,6 @@ export function inspectMusicCover(bytes: Uint8Array, reportedMime: string): Musi
 /** The canonical extension for a format, used only when a filename must be synthesised. */
 export function extensionForMusicFormat(format: MusicFormat): string {
   return MUSIC_FORMAT_EXTENSIONS[format][0] ?? format
-}
-
-function normalizeCoverMime(reported: string): string | null {
-  const raw = reported.trim().toLowerCase().split(';', 1)[0] ?? ''
-  const mime = raw === 'image/jpg' || raw === 'image/pjpeg' ? 'image/jpeg' : raw
-  return COVER_EXTENSIONS[mime] ? mime : null
 }
 
 function invalidCover(message: string): ApiError {

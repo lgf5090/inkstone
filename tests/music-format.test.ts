@@ -8,7 +8,7 @@ import {
   musicQualityRank,
   sanitizeMusicFilename,
 } from '../src/shared/music/format'
-import { formatFromFilename, musicCoverKey, musicObjectKey } from '../src/shared/music/constants'
+import { formatFromFilename, musicCoverKey, musicObjectKey, normalizeMusicCoverMime } from '../src/shared/music/constants'
 import type { MusicTrack } from '../src/shared/music/model'
 
 const track: MusicTrack = {
@@ -60,6 +60,13 @@ describe('music formatting', () => {
   it('formats play counts without assuming a locale', () => {
     expect(formatPlayCount(0)).toBe('0')
     expect(formatPlayCount(12_300, 'en')).toBe('12.3K')
+  })
+
+  it('normalizes cover MIME aliases through the shared allowlist', () => {
+    expect(normalizeMusicCoverMime('IMAGE/JPG; charset=binary')).toBe('image/jpeg')
+    expect(normalizeMusicCoverMime('image/pjpeg')).toBe('image/jpeg')
+    expect(normalizeMusicCoverMime('image/avif')).toBe('image/avif')
+    expect(normalizeMusicCoverMime('image/svg+xml')).toBeNull()
   })
 
   it('keeps the R2 keys under the music prefix and disambiguates mp4 from m4a', () => {

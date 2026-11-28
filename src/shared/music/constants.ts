@@ -69,6 +69,27 @@ export const MUSIC_MIME_BY_FORMAT: Record<MusicFormat, string> = {
   mp4: 'video/mp4',
 }
 
+export const MUSIC_COVER_MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: 'image/avif',
+}
+
+export const MUSIC_COVER_EXTENSION_BY_MIME: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(MUSIC_COVER_MIME_BY_EXTENSION).map(([extension, mime]) => [mime, extension]),
+)
+
+export const MUSIC_COVER_MIME_TYPES = Object.keys(MUSIC_COVER_EXTENSION_BY_MIME)
+
+export function normalizeMusicCoverMime(reported: string): string | null {
+  const raw = reported.trim().toLowerCase().split(';', 1)[0] ?? ''
+  const mime = raw === 'image/jpg' || raw === 'image/pjpeg' ? 'image/jpeg' : raw
+  return MUSIC_COVER_EXTENSION_BY_MIME[mime] ? mime : null
+}
+
 export function isMusicFormat(value: string): value is MusicFormat {
   return (MUSIC_ALL_FORMATS as readonly string[]).includes(value)
 }
