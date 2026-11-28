@@ -333,6 +333,7 @@ export class MusicDownloadStore {
          SELECT ?1, ?3, ?4, ?5, ?6, ?7, '', ?8
           WHERE EXISTS (
             SELECT 1 FROM music_download WHERE user_id = ?1 AND id = ?2 AND status = 'running'
+              AND EXISTS (SELECT 1 FROM music_track WHERE user_id = ?1 AND id = ?4)
           )
          ON CONFLICT(user_id, r2_key) DO UPDATE SET
            track_id = excluded.track_id,
@@ -346,13 +347,15 @@ export class MusicDownloadStore {
           WHERE user_id = ?1 AND id = ?2
             AND EXISTS (
               SELECT 1 FROM music_download WHERE user_id = ?1 AND id = ?8 AND status = 'running'
+                AND EXISTS (SELECT 1 FROM music_track WHERE user_id = ?1 AND id = ?2)
             )`,
       ).bind(this.userId, input.trackId, input.r2Key, input.format, input.size, input.quality, now, id),
       this.db.prepare(
         `UPDATE music_download SET status = 'done', progress = 100, size = ?3, r2_key = ?4,
            error = '', completed_at = ?5, updated_at = ?5
-          WHERE user_id = ?1 AND id = ?2 AND status = 'running'`,
-      ).bind(this.userId, id, input.size, input.r2Key, now),
+          WHERE user_id = ?1 AND id = ?2 AND status = 'running'
+           AND EXISTS (SELECT 1 FROM music_track WHERE user_id = ?1 AND id = ?6)`,
+      ).bind(this.userId, id, input.size, input.r2Key, now, input.trackId),
     ])
     return (results[2]?.meta.changes ?? 0) > 0
   }

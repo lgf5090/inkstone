@@ -68,4 +68,9 @@ describe('music upload validation', () => {
     expect(musicPartCount(size, size)).toBe(1)
     expect(musicPartLength(size, 1, size)).toBe(size)
   })
+
+  it('keeps every single-part upload at the bounded part size', () => {
+    expect(MUSIC_LIMITS.uploadSinglePartBytes).toBeLessThanOrEqual(MUSIC_LIMITS.uploadPartBytes)
+    expect(MUSIC_LIMITS.uploadSinglePartBytes).toBe(8 * 1024 * 1024)
+  })
 })

@@ -30,7 +30,7 @@ import { evaluateInternalGuard } from '../lib/internal-auth'
 import { MusicDownloadStore } from './download-store'
 import { MusicStore } from './store'
 import { musicProviderFor } from './providers/account'
-import { createMusicSourceResolver, type MusicSourceResolver } from './providers/source'
+import { createMusicSourceResolver, resolveMusicSource, type MusicSourceResolver } from './providers/source'
 import {
   MUSIC_AUDIO_CACHE_CONTROL,
   assertMusicQuota,
@@ -463,17 +463,11 @@ async function downloadSourceWithResolver(
   quality: string,
   resolver: MusicSourceResolver,
 ): Promise<{ source: MusicStreamSource; custom: boolean }> {
-  try {
-    const custom = await resolver.resolveCustom(quality)
-    if (custom) return { source: custom, custom: true }
-  } catch (error) {
-    if (!resolver.officialAllowed) {
-      throw new DownloadFailure(error instanceof Error ? error.message : 'The custom resolver could not provide this track')
-    }
-    console.warn('[inkstone] Custom music resolver failed for a download; using the official source:',
-      error instanceof Error ? error.message : error)
-  }
-  return { source: await downloadSource(provider, track, quality), custom: false }
+  return await resolveMusicSource(
+    quality,
+    () => downloadSource(provider, track, quality),
+    resolver,
+  )
 }
 
 async function downloadSource(
@@ -837,10 +831,18 @@ export class MusicQueue implements DurableObject {
       const cursorIds = Object.keys(cursors)
         .filter((id) => Boolean(cursors[id]))
         .sort((left, right) => (cursors[left]!.updatedAt - cursors[right]!.updatedAt) || left.localeCompare(right))
-        .slice(0, concurrency)
-      if (cursorIds.length === 0 && !(await downloads.hasQueued())) return
+      const cursorStatuses = await Promise.all(cursorIds.map(async (id) => ({
+        id,
+        status: (await downloads.get(id))?.status,
+      })))
+      const paused = new Set(cursorStatuses.filter((entry) => entry.status === 'paused').map((entry) => entry.id))
+      const runnableCursorIds = cursorIds.filter((id) => !paused.has(id)).slice(0, concurrency)
+      if (runnableCursorIds.length === 0 && !(await downloads.hasQueued())) {
+        await this.remember([], cursors)
+        return
+      }
       const provider = await musicProviderFor(this.env, userId)
-      const jobs = cursorIds.map((id) => runMusicDownloadSlice({
+      const jobs = runnableCursorIds.map((id) => runMusicDownloadSlice({
         env: this.env,
         userId,
         provider,
@@ -850,7 +852,7 @@ export class MusicQueue implements DurableObject {
         preferredId: null,
         settings,
       }))
-      for (let slot = cursorIds.length; slot < concurrency; slot += 1) {
+      for (let slot = runnableCursorIds.length; slot < concurrency; slot += 1) {
         jobs.push(runMusicDownloadSlice({
           env: this.env,
           userId,
@@ -858,7 +860,7 @@ export class MusicQueue implements DurableObject {
           downloads,
           musicStore,
           cursor: null,
-          preferredId: slot === cursorIds.length ? activeId : null,
+          preferredId: slot === runnableCursorIds.length ? activeId : null,
           settings,
         }))
       }
@@ -899,7 +901,12 @@ export class MusicQueue implements DurableObject {
     results: readonly MusicSliceResult[],
     cursors: Record<string, MusicDownloadCursor>,
   ): Promise<void> {
-    let changed = false
+    const now = Date.now()
+    for (const [id, cursor] of Object.entries(cursors)) {
+      if (now - cursor.updatedAt <= CURSOR_TTL_MS) continue
+      await abortMultipart(requireMusicBucket(this.env), cursor)
+      delete cursors[id]
+    }
     let active: string | null = null
     for (const result of results) {
       if (!result.downloadId) continue
@@ -910,9 +917,8 @@ export class MusicQueue implements DurableObject {
         delete cursors[result.downloadId]
         if (result.outcome === 'progress' && !active) active = result.downloadId
       }
-      changed = true
     }
-    if (changed) await this.state.storage.put(CURSORS_KEY, pruneCursors(cursors, Date.now()))
+    await this.state.storage.put(CURSORS_KEY, cursors)
     if (active) await this.state.storage.put(ACTIVE_KEY, active)
     else await this.state.storage.delete(ACTIVE_KEY)
   }
@@ -937,16 +943,4 @@ function nextSliceDelay(outcome: MusicSliceOutcome): number | null {
     case 'canceled':
       return NEXT_SLICE_DELAY_MS
   }
-}
-
-/** Parked cursors are only useful while their task can still be resumed; the rest are forgotten. */
-function pruneCursors(
-  cursors: Record<string, MusicDownloadCursor>,
-  now: number,
-): Record<string, MusicDownloadCursor> {
-  const kept: Record<string, MusicDownloadCursor> = {}
-  for (const [id, cursor] of Object.entries(cursors)) {
-    if (now - cursor.updatedAt <= CURSOR_TTL_MS) kept[id] = cursor
-  }
-  return kept
 }
