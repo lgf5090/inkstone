@@ -1112,6 +1112,17 @@
   list-style: none;
 }
 
+.music-queue-drawer__body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.music-queue--drawer {
+  flex: 1 1 auto;
+  min-block-size: 0;
+}
+
 .music-queue__row {
   display: flex;
   align-items: center;
@@ -1194,6 +1205,7 @@
 
 .music-queue__footer {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: var(--sp-1-5);
   margin: 0;
