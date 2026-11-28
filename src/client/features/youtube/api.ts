@@ -35,7 +35,7 @@ export type {
 }
 
 export function fetchDiscover(
-  input: { q: string; sort: YouTubePrefs['sort']; range: YouTubePrefs['range']; pageToken?: string },
+  input: { q: string; sort: YouTubePrefs['sort']; range: YouTubePrefs['range']; pageToken?: string; category?: string | null; publishedAfter?: string },
   signal?: AbortSignal,
 ): Promise<YouTubeDiscoverResult> {
   const params = new URLSearchParams()
@@ -43,6 +43,8 @@ export function fetchDiscover(
   if (input.q) params.set('order', input.sort)
   if (input.q) params.set('range', input.range)
   if (input.pageToken) params.set('pageToken', input.pageToken)
+  if (input.category) params.set('videoCategoryId', input.category)
+  if (input.publishedAfter) params.set('after', input.publishedAfter)
   const query = params.toString()
   return request<YouTubeDiscoverResult>(`/api/youtube/discover${query ? `?${query}` : ''}`, { signal })
 }

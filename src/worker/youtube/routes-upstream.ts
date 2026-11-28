@@ -148,8 +148,16 @@ function popularCategory(c: Ctx): string | null {
 }
 
 /** The RFC 3339 boundary a range chip means; `all` has none. */
-function publishedAfter(range: TimeRange, now: number = Date.now()): string | null {
-  const cutoff = rangeCutoff(range, now)
+function publishedAfter(c: Ctx, range: TimeRange): string | null {
+  const raw = c.req.query('after') ?? ''
+  if (raw) {
+    const time = Date.parse(raw)
+    if (!Number.isFinite(time) || time > Date.now() + 5 * 60_000) {
+      throw ApiError.badRequest('The published-after boundary is not valid')
+    }
+    return new Date(time).toISOString()
+  }
+  const cutoff = rangeCutoff(range, Date.now())
   return cutoff === null ? null : new Date(cutoff).toISOString()
 }
 
@@ -343,7 +351,7 @@ youtubeUpstreamRoutes.get('/discover', async (c) => {
     const { region } = await resolveYouTubeLimits(c.env, c.env.DB)
     const cache = typeof caches === 'undefined' ? null : caches.default
     const cacheKey = new Request(`https://inkstone.invalid/youtube/popular/${region ?? 'default'}/${category ?? 'all'}`)
-    let cached: Response | null = null
+    let cached: Response | null | undefined = null
     if (cache) {
       try {
         cached = await cache.match(cacheKey)
@@ -399,7 +407,7 @@ youtubeUpstreamRoutes.get('/discover', async (c) => {
       maxResults: String(SEARCH_PAGE_SIZE),
     }
     if (token) params.pageToken = token
-    const after = publishedAfter(range)
+    const after = publishedAfter(c, range)
     if (after) params.publishedAfter = after
 
     const data = await ytFetch(c.env, c.env.DB, 'search', params, reservation)

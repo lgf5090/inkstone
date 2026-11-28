@@ -45,17 +45,21 @@ describe('the YouTube address', () => {
   })
 
   it('keeps the query on the address and drops an invalid one', () => {
-    const address = parseYouTubeAddress('/youtube', '?q=dune&sort=date&range=month&v=abcDEF12345')
+    const address = parseYouTubeAddress('/youtube', '?q=dune&sort=date&range=month&v=abcDEF12345&category=20&page=TOKEN')
     expect(address).toEqual({
       view: { kind: 'explore' },
       q: 'dune',
       sort: 'date',
       range: 'month',
       videoId: 'abcDEF12345',
+      category: '20',
+      pageToken: 'TOKEN',
     })
     expect(parseYouTubeAddress('/youtube', '?sort=nope&range=nope&v=x').sort).toBe(DEFAULT_YOUTUBE_PREFS.sort)
     expect(parseYouTubeAddress('/youtube', '?sort=nope&range=nope&v=x').range).toBe(DEFAULT_YOUTUBE_PREFS.range)
     expect(parseYouTubeAddress('/youtube', '?sort=nope&range=nope&v=x').videoId).toBeNull()
+    expect(parseYouTubeAddress('/youtube', '?sort=nope&range=nope&v=x&category=nope&page=bad!').category).toBeNull()
+    expect(parseYouTubeAddress('/youtube', '?sort=nope&range=nope&v=x&category=nope&page=bad!').pageToken).toBeNull()
   })
 
   it('writes a path back for every view', () => {
@@ -67,7 +71,7 @@ describe('the YouTube address', () => {
 
   it('only writes the discover parameters that differ from the defaults', () => {
     expect(youtubeSearchParams({ q: 'x', sort: 'viewCount', range: 'week' })).toBe('q=x')
-    expect(youtubeSearchParams({ sort: 'date', range: 'all', videoId: 'v1' })).toBe('sort=date&range=all&v=v1')
+    expect(youtubeSearchParams({ sort: 'date', range: 'all', videoId: 'v1', category: '20', pageToken: 'TOKEN' })).toBe('sort=date&range=all&v=v1&category=20&page=TOKEN')
   })
 })
 

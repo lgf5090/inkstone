@@ -337,6 +337,20 @@ describe('youtube discover', () => {
     expect(calls).toHaveLength(0)
   })
 
+  it('uses the client-provided published-after boundary for search', async () => {
+    stubFetch(() => json({ items: [] }))
+    const response = await get('/discover?q=space&range=today&after=2026-11-28T00%3A00%3A00.000Z')
+    expect(response.status).toBe(200)
+    expect(calls[0]?.searchParams.get('publishedAfter')).toBe('2026-11-28T00:00:00.000Z')
+  })
+
+  it('rejects an invalid client-provided published-after boundary', async () => {
+    stubFetch(() => json({ items: [] }))
+    const response = await get('/discover?q=space&after=2999-01-01T00%3A00%3A00.000Z')
+    expect(response.status).toBe(400)
+    expect(calls).toHaveLength(0)
+  })
+
   it('searches with order, range and token, then merges the detailed video rows', async () => {
     const before = Date.now()
     stubFetch((url) => {

@@ -55,7 +55,7 @@ export function YoutubeApp() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
   const [listBusy, setListBusy] = useState(false)
-  const [summary, setSummary] = useState<number | null>(null)
+  const [summary, setSummary] = useState<{ shown: number; total: number } | null>(null)
   const [foundVideo, setFoundVideo] = useState<YouTubeVideo | null>(null)
   const [linkedVideoState, setLinkedVideoState] = useState<{
     videoId: string
@@ -78,12 +78,12 @@ export function YoutubeApp() {
     setListBusy(false)
   }, [viewKey])
 
-  const handleSummary = useCallback((count: number) => setSummary(count), [])
+  const handleSummary = useCallback((shown: number, total: number) => setSummary({ shown, total }), [])
   const handleBusy = useCallback((busy: boolean) => setListBusy(busy), [])
   const handleFound = useCallback((video: YouTubeVideo | null) => setFoundVideo(video), [])
 
   const writeAddress = useCallback(
-    (next: { q: string; sort: SortKey; range: TimeRange; videoId: string | null }) => {
+    (next: { q: string; sort: SortKey; range: TimeRange; videoId: string | null; category?: string | null; pageToken?: string | null }) => {
       replaceAddress(
         youtubeViewPath(address.view),
         youtubeSearchParams({
@@ -91,6 +91,8 @@ export function YoutubeApp() {
           sort: next.sort,
           range: next.range,
           videoId: next.videoId,
+          category: next.category,
+          pageToken: next.pageToken,
           prefs: { sort, range },
         }),
       )
@@ -108,13 +110,15 @@ export function YoutubeApp() {
         sort: address.sort,
         range: address.range,
         videoId: video.id,
+        category: address.category,
+        pageToken: address.pageToken,
         prefs: { sort, range },
       }),
     )
   }
 
   const backToList = () => {
-    writeAddress({ q: address.q, sort: address.sort, range: address.range, videoId: null })
+    writeAddress({ q: address.q, sort: address.sort, range: address.range, videoId: null, category: address.category, pageToken: address.pageToken })
   }
 
   const changeQuery = (query: string) => {
@@ -123,18 +127,28 @@ export function YoutubeApp() {
       sort: address.sort,
       range: address.range,
       videoId: address.view.kind === 'explore' ? null : address.videoId,
+      category: address.category,
+      pageToken: null,
     })
   }
 
   const changeSort = (next: SortKey) => {
-    writeAddress({ q: address.q, sort: next, range: address.range, videoId: address.videoId })
+    writeAddress({ q: address.q, sort: next, range: address.range, videoId: address.videoId, category: address.category, pageToken: null })
     setPrefs({ sort: next })
   }
 
   const changeRange = (next: TimeRange) => {
-    writeAddress({ q: address.q, sort: address.sort, range: next, videoId: address.videoId })
+    writeAddress({ q: address.q, sort: address.sort, range: next, videoId: address.videoId, category: address.category, pageToken: null })
     setPrefs({ range: next })
   }
+
+  const changeCategory = (category: string | null) => {
+    writeAddress({ q: address.q, sort: address.sort, range: address.range, videoId: address.videoId, category, pageToken: null })
+  }
+
+  const changePage = useCallback((pageToken: string | null) => {
+    writeAddress({ q: address.q, sort: address.sort, range: address.range, videoId: address.videoId, category: address.category, pageToken })
+  }, [address.q, address.sort, address.range, address.videoId, address.category, writeAddress])
 
   const refresh = () => {
     if (address.view.kind === 'library' || address.view.kind === 'tag') {
@@ -243,6 +257,7 @@ export function YoutubeApp() {
       onSummary={handleSummary}
       onBusyChange={handleBusy}
       onVideoFound={handleFound}
+      onPageChange={changePage}
     />
   )
 
@@ -328,6 +343,7 @@ export function YoutubeApp() {
             busy={busy}
             onQueryChange={changeQuery}
             onSortChange={changeSort}
+            onCategoryChange={changeCategory}
             onRefresh={refresh}
             onOpenQuota={() => setQuotaOpen(true)}
           />
@@ -349,7 +365,8 @@ export function YoutubeApp() {
             )}
             {summary !== null && (
               <span className="tabular ml-auto text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-                {t('youtube.view.count', { count: summary })}
+                {t('youtube.view.count', { count: summary.shown })}
+                {summary.total > summary.shown && ` · ${t('youtube.view.total', { count: summary.total })}`}
               </span>
             )}
           </div>

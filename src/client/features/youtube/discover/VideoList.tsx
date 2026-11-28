@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import type { MessageKey } from '@shared/locales/en-US'
 import type { YouTubeAddress, YouTubeVideo } from '@shared/youtube/model'
+import { rangeCutoff } from '@shared/youtube/model'
 import { t } from '../../../lib/i18n'
 import { Button } from '../../../components/primitives'
 import { Empty, LoadingBlock, Skeleton } from '../../../components/feedback'
@@ -22,14 +23,16 @@ export function VideoList({
   onSummary,
   onBusyChange,
   onVideoFound,
+  onPageChange,
 }: {
   address: YouTubeAddress
   refreshKey: number
   selectedId: string | null
   onSelect: (video: YouTubeVideo) => void
-  onSummary: (count: number) => void
+  onSummary: (count: number, total: number) => void
   onBusyChange: (busy: boolean) => void
   onVideoFound: (video: YouTubeVideo | null) => void
+  onPageChange?: (pageToken: string | null) => void
 }) {
   const view = address.view
   const mode: ListMode =
@@ -44,6 +47,8 @@ export function VideoList({
   const channelId = view.kind === 'channel' ? view.channelId : ''
   const playlistId = view.kind === 'playlist' ? view.playlistId : ''
   const { sort, range } = address
+  const rangeNow = useMemo(() => Date.now(), [range])
+  const searchAfter = range === 'all' ? null : new Date(rangeCutoff(range, rangeNow)!).toISOString()
 
   const library = useYoutubeStore((state) => state.library)
   const libraryStatus = useYoutubeStore((state) => state.libraryStatus)
@@ -53,10 +58,15 @@ export function VideoList({
   const [status, setStatus] = useState<LoadStatus>(mode === 'library' ? 'ready' : 'loading')
   const [error, setError] = useState<string | null>(null)
   const [remote, setRemote] = useState<YouTubeVideo[]>([])
+  const [total, setTotal] = useState(0)
   const [pager, setPager] = useState<{ tokens: string[]; index: number }>({ tokens: [''], index: 0 })
   const [nextToken, setNextToken] = useState<string | null>(null)
   const generationRef = useRef(0)
   const abortRef = useRef<AbortController | null>(null)
+  const onPageChangeRef = useRef(onPageChange)
+  onPageChangeRef.current = onPageChange
+  const requestKeyRef = useRef('')
+  const lastRequestKeyRef = useRef('')
 
   const load = useCallback(
     async (token: string, generation: number, signal: AbortSignal) => {
@@ -65,30 +75,36 @@ export function VideoList({
       try {
         let items: YouTubeVideo[] = []
         let next: string | null = null
+        let resultTotal = 0
         if (mode === 'popular') {
-          const result = await fetchDiscover({ q: '', sort, range }, signal)
+          const result = await fetchDiscover({ q: '', sort, range, category: address.category }, signal)
           items = result.items
+          resultTotal = result.total
         } else if (mode === 'search') {
           const result = await fetchDiscover(
-            { q: submittedQuery, sort, range, pageToken: token || undefined },
+            { q: submittedQuery, sort, range, pageToken: token || undefined, publishedAfter: searchAfter ?? undefined },
             signal,
           )
           items = result.items
           next = result.nextPageToken
+          resultTotal = result.total
         } else if (mode === 'channel') {
           const result = await fetchChannelVideos(channelId, token || undefined, signal)
           items = result.items
           next = result.nextPageToken
+          resultTotal = result.total
         } else if (mode === 'playlist') {
           const result = await fetchPlaylistVideos(playlistId, token || undefined, signal)
           items = result.items
           next = result.nextPageToken
+          resultTotal = result.total
         } else {
           setStatus('ready')
           return
         }
         if (generation !== generationRef.current) return
         setRemote(items)
+        setTotal(resultTotal)
         setNextToken(next)
         setStatus('ready')
       } catch (cause) {
@@ -97,19 +113,23 @@ export function VideoList({
         setStatus('error')
       }
     },
-    [mode, submittedQuery, sort, range, channelId, playlistId],
+    [mode, submittedQuery, sort, range, rangeNow, searchAfter, address.category, channelId, playlistId],
   )
 
   const loadRef = useRef(load)
   loadRef.current = load
 
   const requestPage = useCallback(
-    (tokens: string[], index: number) => {
+    (tokens: string[], index: number, syncAddress = true) => {
       const generation = ++generationRef.current
       abortRef.current?.abort()
       const controller = new AbortController()
       abortRef.current = controller
       setPager({ tokens, index })
+      if (syncAddress) {
+        lastRequestKeyRef.current = requestKeyRef.current
+        onPageChangeRef.current?.(tokens[index] || null)
+      }
       void loadRef.current(tokens[index] ?? '', generation, controller.signal)
     },
     [],
@@ -118,26 +138,35 @@ export function VideoList({
   const queryKey = mode === 'search' ? submittedQuery : ''
   const sortKey = mode === 'search' ? sort : ''
   const rangeKey = mode === 'search' ? range : ''
+  const categoryKey = mode === 'popular' ? address.category ?? '' : ''
+  requestKeyRef.current = [mode, queryKey, sortKey, rangeKey, categoryKey, refreshKey, channelId, playlistId].join('|')
 
   useEffect(() => {
     if (mode === 'library') {
+      lastRequestKeyRef.current = ''
       generationRef.current++
       abortRef.current?.abort()
       setRemote([])
+      setTotal(0)
       setNextToken(null)
       setPager({ tokens: [''], index: 0 })
       setStatus('ready')
       setError(null)
       return
     }
+    const token = address.pageToken ?? ''
+    const requestKey = `${requestKeyRef.current}|${token}`
+    if (lastRequestKeyRef.current === requestKey) return
+    lastRequestKeyRef.current = requestKey
     setRemote([])
+    setTotal(0)
     setNextToken(null)
-    requestPage([''], 0)
+    requestPage(token ? [token] : [''], 0, false)
     return () => {
       generationRef.current++
       abortRef.current?.abort()
     }
-  }, [mode, queryKey, sortKey, rangeKey, refreshKey, channelId, playlistId, requestPage])
+  }, [mode, queryKey, sortKey, rangeKey, categoryKey, refreshKey, channelId, playlistId, address.pageToken, requestPage])
 
   useEffect(() => {
     onBusyChange(status === 'loading')
@@ -160,12 +189,12 @@ export function VideoList({
       rows.sort((left, right) => right.updatedAt - left.updatedAt)
       return rows.map((row) => row.data)
     }
-    if (mode === 'popular') return filterPopular(remote, range, sort)
+    if (mode === 'popular') return filterPopular(remote, range, sort, rangeNow)
     if (mode === 'search') return remote
     const needle = address.q.trim().toLowerCase()
     if (!needle) return remote
     return remote.filter((video) => matches(video, needle))
-  }, [mode, view, address.q, library.videos, remote, range, sort])
+  }, [mode, view, address.q, library.videos, remote, range, rangeNow, sort])
 
   const sourceVideos = useMemo(
     () => (mode === 'library' ? library.videos.map((row) => row.data) : remote),
@@ -173,8 +202,8 @@ export function VideoList({
   )
 
   useEffect(() => {
-    onSummary(visible.length)
-  }, [visible.length, onSummary])
+    onSummary(visible.length, mode === 'library' ? library.videos.length : total)
+  }, [visible.length, mode, library.videos.length, total, onSummary])
 
   useEffect(() => {
     onVideoFound(selectedId ? sourceVideos.find((video) => video.id === selectedId) ?? null : null)
@@ -185,7 +214,7 @@ export function VideoList({
     [library.videos],
   )
 
-  const retry = () => requestPage([''], 0)
+  const retry = () => requestPage(pager.tokens, pager.index, false)
   const retryLibrary = () => {
     void reloadLibrary().catch((cause) => {
       useUi.getState().toast({
@@ -232,17 +261,26 @@ export function VideoList({
     )
   }
 
+  const truncationNotice = mode === 'library' && library.truncated ? (
+    <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-1.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+      {t('youtube.truncated')}
+    </div>
+  ) : null
+
   if (visible.length === 0) {
-    return <Empty art={emptyArt(mode)} title={t(emptyCopy(mode))} />
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        {truncationNotice}
+        <div className="flex min-h-0 flex-1 items-center justify-center">
+          <Empty art={emptyArt(mode)} title={t(emptyCopy(mode))} />
+        </div>
+      </div>
+    )
   }
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {mode === 'library' && library.truncated && (
-        <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-1.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-          {t('youtube.truncated')}
-        </div>
-      )}
+      {truncationNotice}
       <div className="min-h-0 flex-1 overflow-y-auto">
         <ul role="list" className="divide-y divide-[var(--border-subtle)]">
           {visible.map((video) => (

@@ -17,7 +17,7 @@ import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
 import { Button, IconButton, Spinner } from '../../../components/primitives'
 import { Menu, type MenuItem } from '../../../components/overlay'
-import { Input } from '../../../components/form'
+import { Input, Select } from '../../../components/form'
 
 const SORT_LABELS: Record<SortKey, MessageKey> = {
   relevance: 'youtube.sort.relevance',
@@ -33,11 +33,24 @@ const SORT_ICONS: Record<SortKey, typeof Sparkles> = {
   rating: ThumbsUp,
 }
 
+const CATEGORY_OPTIONS: ReadonlyArray<{ id: string; label: MessageKey }> = [
+  { id: '', label: 'youtube.category.all' },
+  { id: '10', label: 'youtube.category.music' },
+  { id: '20', label: 'youtube.category.gaming' },
+  { id: '17', label: 'youtube.category.sports' },
+  { id: '23', label: 'youtube.category.comedy' },
+  { id: '27', label: 'youtube.category.education' },
+  { id: '28', label: 'youtube.category.technology' },
+  { id: '22', label: 'youtube.category.people' },
+  { id: '1', label: 'youtube.category.film' },
+]
+
 export function DiscoverToolbar({
   address,
   busy,
   onQueryChange,
   onSortChange,
+  onCategoryChange,
   onRefresh,
   onOpenQuota,
 }: {
@@ -45,6 +58,7 @@ export function DiscoverToolbar({
   busy: boolean
   onQueryChange: (query: string) => void
   onSortChange: (sort: SortKey) => void
+  onCategoryChange: (category: string | null) => void
   onRefresh: () => void
   onOpenQuota: () => void
 }) {
@@ -155,6 +169,17 @@ export function DiscoverToolbar({
             <span className="hidden sm:inline">{t('youtube.toolbar.sort')}</span>
             <span className="tabular text-[var(--text-tertiary)]">{t(SORT_LABELS[address.sort])}</span>
           </Button>
+        )}
+        {isExplore && !address.q.trim() && (
+          <Select
+            value={address.category ?? ''}
+            aria-label={t('youtube.category.filter')}
+            onChange={(event) => onCategoryChange(event.target.value || null)}
+          >
+            {CATEGORY_OPTIONS.map((category) => (
+              <option key={category.id} value={category.id}>{t(category.label)}</option>
+            ))}
+          </Select>
         )}
         <IconButton
           label={t('youtube.toolbar.refresh')}

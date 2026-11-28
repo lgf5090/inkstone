@@ -152,6 +152,8 @@ export interface YouTubeAddress {
   sort: SortKey
   range: TimeRange
   videoId: string | null
+  category?: string | null
+  pageToken?: string | null
 }
 
 export interface YouTubeListResult<T> {
@@ -211,6 +213,8 @@ export function parseYouTubeAddress(
   const rawSort = params.get('sort') ?? ''
   const rawRange = params.get('range') ?? ''
   const rawVideo = params.get('v') ?? ''
+  const rawCategory = params.get('category') ?? ''
+  const rawPageToken = params.get('page') ?? ''
   const sort = isSortKey(rawSort) ? rawSort : prefs.sort
   const range = isTimeRange(rawRange) ? rawRange : prefs.range
 
@@ -220,6 +224,8 @@ export function parseYouTubeAddress(
     sort,
     range,
     videoId: /^[A-Za-z0-9_-]{6,64}$/.test(rawVideo) ? rawVideo : null,
+    category: /^\d{1,3}$/.test(rawCategory) ? rawCategory : null,
+    pageToken: /^[A-Za-z0-9_=-]{1,512}$/.test(rawPageToken) ? rawPageToken : null,
   }
 }
 
@@ -280,6 +286,8 @@ export function youtubeSearchParams(input: {
   sort?: SortKey
   range?: TimeRange
   videoId?: string | null
+  category?: string | null
+  pageToken?: string | null
   prefs?: YouTubePrefs
 }): string {
   const prefs = input.prefs ?? DEFAULT_YOUTUBE_PREFS
@@ -288,6 +296,8 @@ export function youtubeSearchParams(input: {
   if (input.sort && input.sort !== prefs.sort) params.set('sort', input.sort)
   if (input.range && input.range !== prefs.range) params.set('range', input.range)
   if (input.videoId) params.set('v', input.videoId)
+  if (input.category) params.set('category', input.category)
+  if (input.pageToken) params.set('page', input.pageToken)
   return params.toString()
 }
 

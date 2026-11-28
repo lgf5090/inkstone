@@ -1,7 +1,7 @@
 import { act } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { YouTubeAddress, YouTubeVideo } from '@shared/youtube/model'
-import { initI18n } from '../../../lib/i18n'
+import { initI18n, t } from '../../../lib/i18n'
 import { renderElement, type RenderedElement } from '../../../lib/test-render'
 import { useYoutubeStore } from '../store'
 import { fetchChannelVideos, fetchDiscover, fetchPlaylistVideos } from '../api'
@@ -68,7 +68,7 @@ beforeEach(() => {
   vi.mocked(fetchDiscover).mockReset()
   vi.mocked(fetchChannelVideos).mockReset()
   vi.mocked(fetchPlaylistVideos).mockReset()
-  vi.mocked(fetchDiscover).mockResolvedValue({ items: popular, total: 2, nextPageToken: null, prevPageToken: null, mode: 'popular' })
+  vi.mocked(fetchDiscover).mockResolvedValue({ items: popular, total: 42, nextPageToken: null, prevPageToken: null, mode: 'popular' })
 })
 
 afterEach(() => {
@@ -82,7 +82,7 @@ async function settle(): Promise<void> {
   })
 }
 
-function list(value: YouTubeAddress) {
+function list(value: YouTubeAddress, onPageChange?: (token: string | null) => void) {
   return <VideoList
     address={value}
     refreshKey={0}
@@ -91,6 +91,7 @@ function list(value: YouTubeAddress) {
     onSummary={() => {}}
     onBusyChange={() => {}}
     onVideoFound={() => {}}
+    onPageChange={onPageChange}
   />
 }
 
@@ -104,6 +105,68 @@ describe('VideoList request keys', () => {
     await settle()
     expect(fetchDiscover).toHaveBeenCalledTimes(1)
     expect(rendered.container.querySelector('[data-video-id="vid00000002"]')).not.toBeNull()
+  })
+
+  it('refetches the popular response when its category changes', async () => {
+    rendered = renderElement(list(address()))
+    await settle()
+    expect(fetchDiscover).toHaveBeenCalledTimes(1)
+
+    rendered.rerender(list(address({ category: '20' })))
+    await settle()
+    expect(fetchDiscover).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(fetchDiscover).mock.calls[1]?.[0]).toMatchObject({ category: '20' })
+  })
+
+  it('loads a page token from the address and publishes the next token', async () => {
+    vi.mocked(fetchChannelVideos).mockResolvedValue({ items: popular, total: 4, nextPageToken: 'NEXT', prevPageToken: null })
+    const onPageChange = vi.fn()
+    rendered = renderElement(list(address({
+      view: { kind: 'channel', channelId: 'UCabcdefghijklmnopqrstuv' },
+      pageToken: 'CURRENT',
+    }), onPageChange))
+    await settle()
+    expect(fetchChannelVideos).toHaveBeenCalledWith('UCabcdefghijklmnopqrstuv', 'CURRENT', expect.any(AbortSignal))
+
+    const next = [...rendered.container.querySelectorAll('button')].find((entry) => entry.textContent?.includes(t('youtube.pagination.next')))
+    expect(next).toBeDefined()
+    await act(async () => { next!.click(); await Promise.resolve() })
+    expect(onPageChange).toHaveBeenCalledWith('NEXT')
+  })
+
+  it('keeps the truncation notice visible when a library filter is empty', async () => {
+    useYoutubeStore.setState({
+      library: { tags: [], videos: [], channels: [], playlists: [], truncated: true },
+      libraryStatus: 'ready',
+      libraryError: null,
+    })
+    rendered = renderElement(list(address({ view: { kind: 'library', filter: 'all' } })))
+    await settle()
+    expect(rendered.container.textContent).toContain(t('youtube.truncated'))
+  })
+
+  it('reports shown and total counts separately', async () => {
+    const onSummary = vi.fn()
+    rendered = renderElement(<VideoList
+      address={address({ range: 'all' })}
+      refreshKey={0}
+      selectedId={null}
+      onSelect={() => {}}
+      onSummary={onSummary}
+      onBusyChange={() => {}}
+      onVideoFound={() => {}}
+    />)
+    await settle()
+    expect(onSummary).toHaveBeenLastCalledWith(2, 42)
+  })
+
+  it('sends one client-computed cutoff to search', async () => {
+    rendered = renderElement(list(address({ q: 'space', range: 'today' })))
+    await settle()
+    expect(vi.mocked(fetchDiscover).mock.calls[0]?.[0]).toMatchObject({
+      q: 'space',
+      publishedAfter: expect.any(String),
+    })
   })
 
   it('does not refetch channel or playlist pages for client-only controls', async () => {
