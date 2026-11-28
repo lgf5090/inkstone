@@ -63,10 +63,10 @@
 - [x] F-8 相册/合集
 - [ ] F-9 水印
 - [x] F-10 单文件访问/流量统计与热门排行
-- [ ] F-11 CIDR/IP 上传频率限制
+- [x] F-11 CIDR/IP 上传频率限制
 - [ ] F-12 可选访客上传
 - [ ] F-13 完整备份与对象清单
-- [ ] F-14 WebDAV class 2 与空目录持久化
+- [x] F-14 WebDAV class 2 与空目录持久化
 
 ## 提交记录
 
@@ -97,6 +97,7 @@
 | F-1/F-5 | `61ad989e1` | 24 个图床测试文件 126 用例、类型、测试类型与 i18n 检查通过 | 完成 |
 | F-6/F-10 | `821bc2ef8` | 27 个测试文件 158 用例、类型、ESLint 与静态门禁通过 | 完成 |
 | F-7/F-8 | `d6e30747c` | 28 个图床测试文件 152 用例、类型、ESLint 与静态门禁通过 | 完成 |
+| F-11/F-14 | `2df126ab9` | 30 个图床测试文件 165 用例、类型、ESLint 与静态门禁通过 | 完成 |
 
 ## 验证记录
 
@@ -124,3 +125,4 @@
 - F-1/F-5：上传扩展名白名单、内容签名校验、JPEG/PNG 元数据清理、SHA-256 迁移与单文件秒传落地；24 个图床测试文件、126 个用例及 `typecheck`、`typecheck:tests`、`i18n:check` 通过。启用元数据清理时明确拒绝多分片上传，避免只清理半张图片。
 - F-6/F-10：删除统一进入回收站，支持保留期、恢复、永久清除与失败重试；成功 GET/Range 按稳定采样写入访问量和流量，并展示热门排行。27 个测试文件、158 个用例及 `typecheck`、`typecheck:tests`、ESLint、i18n、a11y、comments、hooks 门禁通过；备份恢复保真校验和、删除状态与访问统计。
 - F-7/F-8：单文件与相册能力令牌只存哈希，支持有效期、撤销、密码 HttpOnly 会话与解锁限流；公开文件及缩略图强制私有缓存，元数据继续遵守 Block/白名单规则。28 个图床测试文件、152 个用例及 `typecheck`、`typecheck:tests`、ESLint、i18n、a11y、comments、hooks 门禁通过。
+- F-11/F-14：IPv4/IPv6 CIDR 黑名单规范化并接入上传、WebDAV 与客户标记；WebDAV 增加持久空目录、LOCK/UNLOCK、PROPPATCH、COPY 和存储失败补偿。30 个图床测试文件、165 个用例及 `typecheck`、`typecheck:tests`、ESLint、i18n、a11y、comments、hooks 门禁通过。
