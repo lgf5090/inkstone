@@ -59,13 +59,13 @@ import {
 } from '../radio/radio-feed'
 import { MUSIC_RATE_RANGE, MUSIC_VOLUME_RANGE, useMusicSettings } from './settings'
 import { useMusicLibrary } from './library'
-import { musicLibraryIntegrationEnabled, musicSourceOverride } from '../player/source-overrides'
+import { musicSourceOverride } from '../player/source-overrides'
 
 const STORAGE_KEY = IS_DEMO_MODE ? 'inkstone.demo.music.player' : 'inkstone.music.player'
 
 /**
- * A queue longer than this is not written to localStorage. A 5,000-track playlist would approach the
- * origin's quota, and a queue that fails to persist is better than a write that evicts other state.
+ * Keep a bounded window around the current track. A huge playlist must not evict unrelated origin
+ * storage or leave an older, unrelated queue as the restore snapshot.
  */
 const MAX_PERSISTED_QUEUE_TRACKS = 500
 
@@ -226,11 +226,15 @@ interface PersistedPlayer {
 
 function persistPlayer(queue: MusicQueue, positionMs: number): void {
   if (typeof localStorage === 'undefined') return
-  if (queue.tracks.length > MAX_PERSISTED_QUEUE_TRACKS) return
+  const start = Math.max(0, Math.min(queue.index - Math.floor(MAX_PERSISTED_QUEUE_TRACKS / 2), queue.tracks.length - MAX_PERSISTED_QUEUE_TRACKS))
+  const tracks = queue.tracks.length > MAX_PERSISTED_QUEUE_TRACKS
+    ? queue.tracks.slice(start, start + MAX_PERSISTED_QUEUE_TRACKS)
+    : queue.tracks
+  const persistedQueue = tracks === queue.tracks ? queue : { ...queue, tracks, index: queue.index - start, original: null }
   const radio = useMusicPlayer.getState().radio
   const snapshot: PersistedPlayer = {
     version: 1,
-    queue,
+    queue: persistedQueue,
     positionMs,
     ...(radio ? { radio } : {}),
   }
@@ -299,6 +303,11 @@ function syncMediaSession(state: Pick<MusicPlayerState, 'queue' | 'status' | 'po
 export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
   /** Increments whenever the track the element should hold changes; stale loads compare against it. */
   let generation = 0
+  let refreshedStreamTrackId: string | null = null
+  let lastMediaPositionUpdate = 0
+  let listenTrackId: string | null = null
+  let listenPositionMs = 0
+  let listenRecorded = false
   /** Invalidates a station request whose answer arrived after the reader left that station. */
   let radioRequest = 0
   /** One feed request at a time; next and prefetch share the batch instead of fetching twice. */
@@ -330,6 +339,25 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     notify(MUSIC_RADIO_ERROR_KEYS.stopped, 'warning')
   }
 
+  const finishListen = (completed = false): void => {
+    const trackId = listenTrackId
+    const durationPlayed = listenPositionMs
+    listenTrackId = null
+    listenPositionMs = 0
+    if (listenRecorded) return
+    listenRecorded = false
+    if (!trackId || (!completed && durationPlayed < 30_000)) return
+    const track = currentTrack(get().queue)
+    if (!track || track.id !== trackId) return
+    listenRecorded = true
+    void useMusicLibrary.getState().recordHistory({
+      track,
+      durationPlayed,
+      completed,
+      contextType: 'player',
+    })
+  }
+
   const handleFailure = async (error: unknown): Promise<boolean> => {
     const state = get()
     const detail = describe(error)
@@ -342,6 +370,19 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       set({ status: 'error', error: MUSIC_PLAYER_ERROR_KEYS.unsupported, errorDetail: detail })
       syncMediaSession(get())
       return false
+    }
+    const current = currentTrack(state.queue)
+    const code = error instanceof MusicPlaybackError ? error.code : null
+    if (current && refreshedStreamTrackId !== current.id && (code === null || code === 2 || code === 4)) {
+      refreshedStreamTrackId = current.id
+      musicAudioEngine.stop()
+      set({
+        status: 'loading',
+        sourceUrl: `${streamUrlFor(current)}?retry=${Date.now()}`,
+        error: null,
+        errorDetail: null,
+      })
+      return playCurrent(state.positionMs)
     }
     const failures = state.consecutiveFailures + 1
     set({
@@ -449,9 +490,11 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       })
       if (request !== generation) return false
       set({ status: 'playing', consecutiveFailures: 0, error: null, errorDetail: null })
-      // One place records a play, so leaving and re-entering the music tab (or the floating player
-      // remounting) cannot append the same listen again. The library still deduplicates within 30s.
-      if (musicLibraryIntegrationEnabled()) void useMusicLibrary.getState().recordHistory({ track, contextType: 'player' })
+      if (listenTrackId !== track.id || listenRecorded) {
+        listenTrackId = track.id
+        listenPositionMs = startAtMs ?? get().positionMs
+        listenRecorded = false
+      }
       syncMediaSession(get())
       return true
     } catch (error) {
@@ -468,6 +511,9 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     }
     const track = currentTrack(step.queue)
     generation++
+    finishListen(false)
+    musicAudioEngine.stop()
+    refreshedStreamTrackId = null
     set({
       queue: step.queue,
       status: 'loading',
@@ -486,6 +532,14 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
 
   musicAudioEngine.subscribe('timeupdate', ({ positionMs, durationMs, bufferedFraction }) => {
     set({ positionMs, durationMs, bufferedFraction })
+    if (listenTrackId && currentTrack(get().queue)?.id === listenTrackId) {
+      listenPositionMs = Math.max(listenPositionMs, positionMs)
+    }
+    const now = Date.now()
+    if (now - lastMediaPositionUpdate < 1_000) return
+    lastMediaPositionUpdate = now
+    const state = get()
+    updateMediaSessionPosition(state.positionMs, state.durationMs, state.rate)
   })
   musicAudioEngine.subscribe('durationchange', ({ positionMs, durationMs, bufferedFraction }) => {
     set({ positionMs, durationMs, bufferedFraction })
@@ -508,12 +562,14 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     if (get().status === 'playing' || get().status === 'loading') set({ status: 'loading' })
   })
   musicAudioEngine.subscribe('pause', () => {
+    finishListen(false)
     const status = get().status
     if (status === 'loading' || status === 'ended' || status === 'error' || status === 'idle') return
     set({ status: 'paused' })
     syncMediaSession(get())
   })
   musicAudioEngine.subscribe('ended', () => {
+    finishListen(true)
     void get().next('ended')
   })
   musicAudioEngine.subscribe('error', (failure: MusicEngineFailure) => {
@@ -530,6 +586,10 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     })
     syncMediaSession(get())
   })
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', () => finishListen(false))
+  }
 
   bindMediaSessionHandlers({
     play: () => {
@@ -587,7 +647,9 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       })
       const track = currentTrack(queue)
       generation++
-      if (!options.autoplay) musicAudioEngine.stop()
+      finishListen(false)
+      musicAudioEngine.stop()
+      refreshedStreamTrackId = null
       set({
         queue,
         status: track ? (options.autoplay ? 'loading' : 'paused') : 'idle',

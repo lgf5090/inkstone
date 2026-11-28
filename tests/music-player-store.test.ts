@@ -314,7 +314,7 @@ describe('music player store', () => {
     const played = await useMusicPlayer.getState().playTrack(many[0]!)
 
     expect(played).toBe(false)
-    expect(engineMock.play).toHaveBeenCalledTimes(MAX_CONSECUTIVE_FAILURES)
+    expect(engineMock.play).toHaveBeenCalledTimes(MAX_CONSECUTIVE_FAILURES * 2)
     expect(useMusicPlayer.getState().consecutiveFailures).toBe(MAX_CONSECUTIVE_FAILURES)
     expect(useMusicPlayer.getState().queue.index).toBe(MAX_CONSECUTIVE_FAILURES - 1)
     expect(useMusicPlayer.getState().status).toBe('error')
@@ -335,6 +335,20 @@ describe('music player store', () => {
     expect(await useMusicPlayer.getState().toggle()).toBe(true)
     expect(useMusicPlayer.getState().status).toBe('playing')
     expect(useMusicPlayer.getState().awaitingGesture).toBe(false)
+  })
+
+  it('persists a bounded window around the current track for a huge queue', () => {
+    const many = Array.from({ length: 600 }, (_, index) => track(`q${index}`))
+    useMusicPlayer.getState().setQueue(many, { startIndex: 599 })
+    const snapshot = JSON.parse(localStorage.getItem(playerStorageKey) ?? '{}') as {
+      queue: { tracks: Array<{ id: string }>; index: number }
+    }
+    expect(snapshot.queue.tracks).toHaveLength(500)
+    expect(snapshot.queue.index).toBe(499)
+    expect(snapshot.queue.tracks.at(-1)?.id).toBe('q599')
+    useMusicPlayer.setState({ queue: { tracks: [], index: 0, mode: 'order', original: null } })
+    expect(useMusicPlayer.getState().restore()).toBe(true)
+    expect(useMusicPlayer.getState().queue.tracks.at(-1)?.id).toBe('q599')
   })
 
   it('restores a persisted queue paused, without pretending it is playing', () => {

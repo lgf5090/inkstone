@@ -17,6 +17,7 @@ import { isMusicClientEffect, type MusicClientEffect, type ToolActivity } from '
 import { musicTrackKey, type MusicTrack } from '@shared/music/model'
 import { useAssistant } from '../chat/assistant-store'
 import { useUi } from '../../store/ui'
+import { navigateToAddress } from '../../lib/app-history'
 import { musicApi } from './api'
 import { musicText } from './components/labels'
 import { useMusicPlayer } from './store/player'
@@ -207,10 +208,13 @@ async function runEffect(effect: MusicClientEffect): Promise<void> {
       case 'music.queue':
         return await queue(effect)
       case 'music.open':
-        // Only the overlays this port already has. A now-playing or cloud destination without its own
-        // screen is left alone rather than opening the wrong thing.
         if (effect.view === 'lyrics') useMusicUi.getState().setLyricsOpen(true)
         else if (effect.view === 'queue') useMusicUi.getState().setQueueOpen(true)
+        else if (effect.view === 'nowPlaying') useMusicUi.getState().setNowPlayingOpen(true)
+        else if (effect.view === 'cloud') {
+          const path = effect.path?.startsWith('/music') ? effect.path : '/music/cloud'
+          navigateToAddress(path)
+        }
         return
     }
   } catch {
@@ -229,15 +233,19 @@ export interface MusicEffectTurn {
  * Exported rather than buried in the hook so the decision — which turn, which activity, once — can be
  * read and tested without a renderer.
  */
-export async function runPendingMusicEffects(turn: MusicEffectTurn | null, remoteStreaming: boolean): Promise<void> {
-  if (!turn || remoteStreaming) return
-  // One at a time: a step can ask for a play and a pause, and running both at once would decide which
-  // landed last by network timing rather than by the order the model asked for.
-  for (const tool of turn.tools) {
-    if (tool.status !== 'success' || !tool.effect || !isMusicClientEffect(tool.effect)) continue
-    if (!claim(tool.id)) continue
-    await runEffect(tool.effect)
-  }
+let effectQueue: Promise<void> = Promise.resolve()
+
+export function runPendingMusicEffects(turn: MusicEffectTurn | null, remoteStreaming: boolean): Promise<void> {
+  const task = effectQueue.then(async () => {
+    if (!turn || remoteStreaming) return
+    for (const tool of turn.tools) {
+      if (tool.status !== 'success' || !tool.effect || !isMusicClientEffect(tool.effect)) continue
+      if (!claim(tool.id)) continue
+      await runEffect(tool.effect)
+    }
+  })
+  effectQueue = task.then(() => undefined, () => undefined)
+  return task
 }
 
 /** Watches the local turn for playback effects. Historical messages are never a turn. */
