@@ -1353,6 +1353,36 @@ describe('bookmark import', () => {
     expect(linkRow(linkId)!.title).toBe('Changed')
   })
 
+  it('does not reuse a locked same-named category during an unlocked import', async () => {
+    await createCategory(USER_A, 'Secret', { passwordMode: 'custom', password: '12345678' })
+    const categoryId = 'e'.repeat(26)
+    const linkId = 'f'.repeat(26)
+    const response = await call('POST', '/api/nav/import', {
+      body: {
+        categories: [{ id: categoryId, name: 'Secret', icon: 'folder', parentId: null, sortOrder: 1, createdAt: 1 }],
+        links: [{ id: linkId, title: 'Open link', url: 'https://open.example.com/', icon: null, description: null, categoryId, pinned: false, pinnedOrder: 0, sortOrder: 0, createdAt: 1 }],
+        skipExisting: true,
+      },
+    })
+    expect(response.status).toBe(200)
+    expect(linkRow(linkId)?.category_id).toBe(categoryId)
+    const bootstrap = await json<NavBootstrap>(await call('GET', '/api/nav'))
+    expect(bootstrap.links.map((link) => link.id)).toContain(linkId)
+  })
+
+  it('counts a deterministic retry as an upsert instead of a duplicate skip', async () => {
+    const categoryId = 'c'.repeat(26)
+    const linkId = 'd'.repeat(26)
+    const body = {
+      categories: [{ id: categoryId, name: 'Retry', icon: 'folder', parentId: null, sortOrder: 0, createdAt: 1 }],
+      links: [{ id: linkId, title: 'Retry link', url: 'https://retry.example.com/', icon: null, description: null, categoryId, pinned: false, pinnedOrder: 0, sortOrder: 0, createdAt: 1 }],
+      skipExisting: true,
+    }
+    expect(await json(await call('POST', '/api/nav/import', { body }))).toMatchObject({ imported: 1, skipped: 0 })
+    expect(await json(await call('POST', '/api/nav/import', { body }))).toMatchObject({ imported: 1, skipped: 0 })
+    expect(count('nav_links')).toBe(1)
+  })
+
   it('deduplicates repeated URLs inside one request', async () => {
     const categoryId = newNavId()
     const response = await call('POST', '/api/nav/import', {

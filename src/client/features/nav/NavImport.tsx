@@ -15,6 +15,7 @@ import { useUi } from '../../store/ui'
 import { navApi } from './api'
 import { requestTokens, useNavStore } from './nav-store'
 import { navErrorMessage, navErrorToast } from './errors'
+import { importIdFactory, importSeed } from '@shared/nav/import-id'
 
 const MAX_IMPORT_BYTES = 10 * 1024 * 1024
 const MAX_JSON_BYTES = NAV_LIMITS.restoreBytes
@@ -28,6 +29,18 @@ type JsonStatus = 'idle' | 'reading' | 'importing' | 'done' | 'error'
 type JsonPreview =
   | { kind: 'inkstone'; backup: NavBackup }
   | { kind: 'cloudnav'; parsed: CloudNavParseResult }
+
+interface ImportCounts {
+  imported: number
+  skipped: number
+  remapped: number
+}
+
+interface ChunkedImportPlan {
+  links: Parameters<typeof navApi.importBookmarks>[0]['links']
+  categories: Parameters<typeof navApi.importBookmarks>[0]['categories']
+  skipExisting: boolean
+}
 
 function isBookmarkFile(file: File): boolean {
   const name = file.name.toLowerCase()
@@ -62,35 +75,30 @@ function absoluteUrl(raw: string): string {
  * pair and their own finish sequence; the two had already drifted in how they seeded `skipped`.
  */
 async function runChunkedImport(
-  links: Parameters<typeof navApi.importBookmarks>[0]['links'],
-  categories: Parameters<typeof navApi.importBookmarks>[0]['categories'],
-  skipExisting: boolean,
-  initialSkipped: number,
-  onProgress: (counts: { imported: number; skipped: number; remapped: number }) => void,
-): Promise<{ imported: number; skipped: number; remapped: number }> {
-  let imported = 0
-  let skipped = initialSkipped
-  let remapped = 0
-  onProgress({ imported, skipped, remapped })
-  if (!links.length) {
-    if (categories.length) await navApi.importBookmarks({ categories, links: [], skipExisting })
-    return { imported, skipped, remapped }
+  plan: ChunkedImportPlan,
+  startOffset: number,
+  initialCounts: ImportCounts,
+  onProgress: (counts: ImportCounts, nextOffset: number | null) => void,
+): Promise<ImportCounts> {
+  const counts = { ...initialCounts }
+  onProgress(counts, plan.links.length ? startOffset : null)
+  if (!plan.links.length) {
+    if (plan.categories.length && startOffset === 0) await navApi.importBookmarks({ categories: plan.categories, links: [], skipExisting: plan.skipExisting })
+    return counts
   }
-  for (let index = 0; index < links.length; index += IMPORT_CHUNK) {
+  for (let index = startOffset; index < plan.links.length; index += IMPORT_CHUNK) {
     const result = await navApi.importBookmarks({
-      // Categories ride with the first piece only: the endpoint upserts, and repeating them per chunk
-      // would resend the whole tree once per page of links.
-      categories: index === 0 ? categories : [],
-      links: links.slice(index, index + IMPORT_CHUNK),
-      skipExisting,
+      categories: index === 0 ? plan.categories : [],
+      links: plan.links.slice(index, index + IMPORT_CHUNK),
+      skipExisting: plan.skipExisting,
     })
-    imported += result.imported
-    skipped += result.skipped
-    // The server names the folder it had to file strays in; the reader hears it only if any moved.
-    remapped += result.remapped
-    onProgress({ imported, skipped, remapped })
+    counts.imported += result.imported
+    counts.skipped += result.skipped
+    counts.remapped += result.remapped
+    const next = index + IMPORT_CHUNK
+    onProgress(counts, next < plan.links.length ? next : null)
   }
-  return { imported, skipped, remapped }
+  return counts
 }
 
 export function ImportExportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -102,25 +110,35 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
   const [skipExisting, setSkipExisting] = useState(true)
   const [skipExistingJson, setSkipExistingJson] = useState(false)
   const [status, setStatus] = useState<ImportStatus>('idle')
+  const [htmlError, setHtmlError] = useState<string | null>(null)
   const [fileName, setFileName] = useState('')
-  const [counts, setCounts] = useState({ imported: 0, skipped: 0, remapped: 0 })
+  const [counts, setCounts] = useState<ImportCounts>({ imported: 0, skipped: 0, remapped: 0 })
+  const [htmlPlan, setHtmlPlan] = useState<ChunkedImportPlan | null>(null)
+  const [htmlOffset, setHtmlOffset] = useState(0)
   const [jsonStatus, setJsonStatus] = useState<JsonStatus>('idle')
   const [jsonPreview, setJsonPreview] = useState<JsonPreview | null>(null)
   const [jsonFileName, setJsonFileName] = useState('')
   const [jsonError, setJsonError] = useState<string | null>(null)
-  const [jsonCounts, setJsonCounts] = useState({ imported: 0, skipped: 0, remapped: 0 })
+  const [jsonCounts, setJsonCounts] = useState<ImportCounts>({ imported: 0, skipped: 0, remapped: 0 })
+  const [jsonPlan, setJsonPlan] = useState<ChunkedImportPlan | null>(null)
+  const [jsonOffset, setJsonOffset] = useState(0)
   const [dragging, setDragging] = useState(false)
 
   useEffect(() => {
     if (!open) return
     setStatus('idle')
+    setHtmlError(null)
     setFileName('')
     setCounts({ imported: 0, skipped: 0, remapped: 0 })
+    setHtmlPlan(null)
+    setHtmlOffset(0)
     setJsonStatus('idle')
     setJsonPreview(null)
     setJsonFileName('')
     setJsonError(null)
     setJsonCounts({ imported: 0, skipped: 0, remapped: 0 })
+    setJsonPlan(null)
+    setJsonOffset(0)
     setDragging(false)
     if (fileRef.current) fileRef.current.value = ''
     if (jsonRef.current) jsonRef.current.value = ''
@@ -132,6 +150,39 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
     [categories],
   )
 
+  async function executeHtmlImport(plan: ChunkedImportPlan, offset: number, initialCounts: ImportCounts): Promise<void> {
+    setStatus('importing')
+    setHtmlError(null)
+    try {
+      const result = await runChunkedImport(plan, offset, initialCounts, (nextCounts, nextOffset) => {
+        setCounts(nextCounts)
+        setHtmlOffset(nextOffset ?? plan.links.length)
+      })
+      useNavStore.getState().selectCategory(null)
+      await useNavStore.getState().load(true)
+      const refreshError = useNavStore.getState().error
+      if (refreshError) {
+        setStatus('error')
+        setHtmlError(navErrorMessage(new Error(refreshError)))
+        return
+      }
+      setStatus('done')
+      setHtmlPlan(null)
+      toast({
+        title: t('nav.import.done'),
+        description: result.remapped > 0
+          ? `${t('nav.import.progress', { imported: result.imported, skipped: result.skipped })} · ${t('nav.import.remapped', { remapped: result.remapped })}`
+          : t('nav.import.progress', { imported: result.imported, skipped: result.skipped }),
+        tone: 'success',
+      })
+    } catch (error) {
+      setStatus('error')
+      setHtmlError(navErrorMessage(error))
+      toast({ ...navErrorToast(error), tone: 'danger' })
+      await useNavStore.getState().load(true)
+    }
+  }
+
   async function importFile(file: File): Promise<void> {
     if (!isBookmarkFile(file)) {
       toast({ title: t('nav.error.bad_request'), tone: 'danger' })
@@ -142,6 +193,9 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
       return
     }
     setFileName(file.name)
+    setHtmlError(null)
+    setHtmlPlan(null)
+    setHtmlOffset(0)
     setCounts({ imported: 0, skipped: 0, remapped: 0 })
     setStatus('reading')
     let text: string
@@ -149,14 +203,21 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
       text = await file.text()
     } catch (error) {
       setStatus('error')
+      setHtmlError(navErrorMessage(error))
       toast({ ...navErrorToast(error), tone: 'danger' })
       return
     }
     let parsed: ReturnType<typeof parseBookmarkHtml>
     try {
-      parsed = parseBookmarkHtml(text, { uncategorizedName: NAV_UNCATEGORIZED })
+      const seed = await importSeed(text)
+      parsed = parseBookmarkHtml(text, {
+        uncategorizedName: NAV_UNCATEGORIZED,
+        newId: importIdFactory(seed),
+        now: file.lastModified || Date.now(),
+      })
     } catch (error) {
       setStatus('error')
+      setHtmlError(navErrorMessage(error))
       toast({ ...navErrorToast(error), tone: 'danger' })
       return
     }
@@ -169,24 +230,16 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
       })
       return
     }
-    setStatus('importing')
-    try {
-      // Entries the parser had to drop (unsupported schemes, malformed hrefs) count as skipped too.
-      const { imported, skipped, remapped } = await runChunkedImport(parsed.links, parsed.categories, skipExisting, parsed.skipped, setCounts)
-      setStatus('done')
-      toast({
-        title: t('nav.import.done'),
-        description: remapped > 0
-          ? `${t('nav.import.progress', { imported, skipped })} · ${t('nav.import.remapped', { remapped })}`
-          : t('nav.import.progress', { imported, skipped }),
-        tone: 'success',
-      })
-      useNavStore.getState().selectCategory(null)
-      await useNavStore.getState().load(true)
-    } catch (error) {
-      setStatus('error')
-      toast({ ...navErrorToast(error), tone: 'danger' })
+    const plan: ChunkedImportPlan = {
+      links: parsed.links,
+      categories: parsed.categories,
+      skipExisting,
     }
+    const initialCounts = { imported: 0, skipped: parsed.skipped, remapped: 0 }
+    setHtmlPlan(plan)
+    setHtmlOffset(0)
+    setCounts(initialCounts)
+    await executeHtmlImport(plan, 0, initialCounts)
   }
 
   function resetJson(): void {
@@ -195,6 +248,8 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
     setJsonFileName('')
     setJsonError(null)
     setJsonCounts({ imported: 0, skipped: 0, remapped: 0 })
+    setJsonPlan(null)
+    setJsonOffset(0)
     if (jsonRef.current) jsonRef.current.value = ''
   }
 
@@ -208,10 +263,14 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
     setJsonPreview(null)
     setJsonFileName(file.name)
     setJsonError(null)
+    setJsonPlan(null)
+    setJsonOffset(0)
     setJsonCounts({ imported: 0, skipped: 0, remapped: 0 })
     let raw: unknown
+    let text = ''
     try {
-      raw = JSON.parse(await file.text())
+      text = await file.text()
+      raw = JSON.parse(text)
     } catch {
       setJsonStatus('error')
       setJsonError(t('nav.json.invalid'))
@@ -231,7 +290,14 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
     }
     if (record && record.format === undefined && Array.isArray(record.categories) && Array.isArray(record.links)) {
       try {
-        setJsonPreview({ kind: 'cloudnav', parsed: parseCloudNavBackup(record, { uncategorizedName: NAV_UNCATEGORIZED }) })
+        setJsonPreview({
+          kind: 'cloudnav',
+          parsed: parseCloudNavBackup(record, {
+            uncategorizedName: NAV_UNCATEGORIZED,
+            newId: importIdFactory(await importSeed(text)),
+            now: file.lastModified || Date.now(),
+          }),
+        })
         setJsonStatus('idle')
       } catch {
         setJsonStatus('error')
@@ -287,30 +353,54 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
     }
   }
 
+  async function executeJsonImport(plan: ChunkedImportPlan, offset: number, initialCounts: ImportCounts): Promise<void> {
+    setJsonStatus('importing')
+    setJsonError(null)
+    try {
+      const result = await runChunkedImport(plan, offset, initialCounts, (nextCounts, nextOffset) => {
+        setJsonCounts(nextCounts)
+        setJsonOffset(nextOffset ?? plan.links.length)
+      })
+      useNavStore.getState().selectCategory(null)
+      await useNavStore.getState().load(true)
+      const refreshError = useNavStore.getState().error
+      if (refreshError) {
+        setJsonStatus('error')
+        setJsonError(navErrorMessage(new Error(refreshError)))
+        return
+      }
+      setJsonStatus('done')
+      setJsonPlan(null)
+      setJsonPreview(null)
+      toast({
+        title: t('nav.import.done'),
+        description: result.remapped > 0
+          ? `${t('nav.import.progress', { imported: result.imported, skipped: result.skipped })} · ${t('nav.import.remapped', { remapped: result.remapped })}`
+          : t('nav.import.progress', { imported: result.imported, skipped: result.skipped }),
+        tone: 'success',
+      })
+    } catch (error) {
+      setJsonStatus('error')
+      setJsonError(navErrorMessage(error))
+      await useNavStore.getState().load(true)
+    }
+  }
+
   async function importCloudNav(parsed: CloudNavParseResult): Promise<void> {
     if (!parsed.links.length && !parsed.categories.length) {
       setJsonError(t('nav.json.empty'))
       return
     }
-    setJsonStatus('importing')
-    setJsonError(null)
-    try {
-      const { imported, skipped, remapped } = await runChunkedImport(parsed.links, parsed.categories, skipExistingJson, parsed.stats.skippedLinks, setJsonCounts)
-      setJsonStatus('done')
-      setJsonPreview(null)
-      toast({
-        title: t('nav.import.done'),
-        description: remapped > 0
-          ? `${t('nav.import.progress', { imported, skipped })} · ${t('nav.import.remapped', { remapped })}`
-          : t('nav.import.progress', { imported, skipped }),
-        tone: 'success',
-      })
-      useNavStore.getState().selectCategory(null)
-      await useNavStore.getState().load(true)
-    } catch (error) {
-      setJsonStatus('error')
-      setJsonError(navErrorMessage(error))
+    const plan: ChunkedImportPlan = {
+      links: parsed.links,
+      categories: parsed.categories,
+      skipExisting: skipExistingJson,
     }
+    const initialCounts = { imported: 0, skipped: parsed.stats.skippedLinks, remapped: 0 }
+    setJsonPlan(plan)
+    setJsonOffset(0)
+    setJsonCounts(initialCounts)
+    await executeJsonImport(plan, 0, initialCounts)
   }
 
   function cloudNavWarnings(parsed: CloudNavParseResult): string[] {
@@ -478,7 +568,10 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
             <p role="status" className="text-[length:var(--text-12)] text-[var(--success)]">{t('nav.json.restore_done')}</p>
           )}
           {jsonError && (
-            <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{jsonError}</p>
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-[length:var(--text-12)] text-[var(--danger)]">
+              <span>{jsonError}</span>
+              {jsonPlan && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void executeJsonImport(jsonPlan, jsonOffset, jsonCounts)}>{t('nav.retry')}</Button>}
+            </div>
           )}
         </section>
 
@@ -525,9 +618,10 @@ export function ImportExportModal({ open, onClose }: { open: boolean; onClose: (
             </p>
           )}
           {status === 'error' && (
-            <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">
-              {t('nav.import.failed')}
-            </p>
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-[length:var(--text-12)] text-[var(--danger)]">
+              <span>{htmlError ?? t('nav.import.failed')}</span>
+              {htmlPlan && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void executeHtmlImport(htmlPlan, htmlOffset, counts)}>{t('nav.retry')}</Button>}
+            </div>
           )}
         </section>
 

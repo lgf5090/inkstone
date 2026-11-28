@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type {
   NavBootstrap,
+  NavBatchResult,
   NavCategory,
   NavCounts,
   NavDisplaySettings,
@@ -49,7 +50,7 @@ interface NavState {
   updateLink: (id: string, body: unknown) => Promise<NavLink>
   deleteLink: (id: string) => Promise<void>
   reorderLinks: (scope: 'pinned' | 'category', orderedIds: string[], categoryId?: string) => Promise<void>
-  batch: (body: { action: 'delete' | 'move' | 'rewrite'; ids: string[]; fallbackCategoryId?: string; template?: string }) => Promise<void>
+  batch: (body: { action: 'delete' | 'move' | 'rewrite'; ids: string[]; fallbackCategoryId?: string; template?: string }) => Promise<NavBatchResult>
   saveDisplay: (value: NavDisplaySettings) => Promise<void>
   saveSearch: (value: NavSearchSettings) => Promise<void>
   saveAiModel: (modelId: string) => Promise<void>
@@ -360,12 +361,47 @@ export const useNavStore = create<NavState>((set, get) => {
 
     async batch(body) {
       const unlocks = requestTokens(get().unlocks)
-      await run(async () => {
-        for (let index = 0; index < body.ids.length; index += BATCH_CHUNK) {
-          await navApi.batch({ ...body, ids: body.ids.slice(index, index + BATCH_CHUNK) }, unlocks)
-        }
-      })
-      await refresh()
+      let result: NavBatchResult
+      try {
+        result = await run(async () => {
+          if (body.action === 'delete') {
+            let deleted = 0
+            const failed: string[] = []
+            for (let index = 0; index < body.ids.length; index += BATCH_CHUNK) {
+              const page = await navApi.batch({ ...body, ids: body.ids.slice(index, index + BATCH_CHUNK) }, unlocks)
+              if (!('deleted' in page)) throw new Error('Unexpected batch response')
+              deleted += page.deleted
+              failed.push(...page.failed)
+            }
+            return { deleted, failed }
+          }
+          if (body.action === 'move') {
+            let moved = 0
+            const failed: string[] = []
+            for (let index = 0; index < body.ids.length; index += BATCH_CHUNK) {
+              const page = await navApi.batch({ ...body, ids: body.ids.slice(index, index + BATCH_CHUNK) }, unlocks)
+              if (!('moved' in page)) throw new Error('Unexpected batch response')
+              moved += page.moved
+              failed.push(...page.failed)
+            }
+            return { moved, failed }
+          }
+          const updated: Array<{ id: string; url: string }> = []
+          const failed: Array<{ id: string; error: string }> = []
+          for (let index = 0; index < body.ids.length; index += BATCH_CHUNK) {
+            const page = await navApi.batch({ ...body, ids: body.ids.slice(index, index + BATCH_CHUNK) }, unlocks)
+            if (!('updated' in page)) throw new Error('Unexpected batch response')
+            updated.push(...page.updated)
+            failed.push(...page.failed)
+          }
+          return { updated, failed }
+        })
+      } catch (error) {
+        await get().load(true)
+        throw error
+      }
+      await get().load(true)
+      return result
     },
 
     async saveDisplay(value) {

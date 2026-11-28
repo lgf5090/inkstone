@@ -17,6 +17,7 @@ import {
   type NavCheckError,
   type NavCheckLevel,
   type NavCheckResult,
+  type NavBatchResult,
   type NavLink,
 } from '@shared/nav/model'
 import { cn } from '../../lib/cn'
@@ -63,6 +64,13 @@ const DESKTOP_QUERY = '(min-width: 768px)'
 
 type CheckPhase = 'idle' | 'scanning' | 'done' | 'cancelled'
 type CheckFilter = 'all' | 'broken' | 'warning' | 'ok' | 'skipped'
+
+interface BatchReport {
+  action: 'delete' | 'move' | 'rewrite'
+  ids: string[]
+  titles: Record<string, string>
+  result: NavBatchResult
+}
 
 interface CheckRow {
   url: string
@@ -309,6 +317,7 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
   const [renderPage, setRenderPage] = useState({ key: 'all', limit: CHECK_RENDER_PAGE })
   const [busy, setBusy] = useState(false)
   const [moveTarget, setMoveTarget] = useState('')
+  const [batchReport, setBatchReport] = useState<BatchReport | null>(null)
   const isDesktop = useIsDesktop()
 
   const abortRef = useRef<AbortController | null>(null)
@@ -354,6 +363,7 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
     setProgress({ checked: 0, total: 0 })
     setBusy(false)
     setMoveTarget('')
+    setBatchReport(null)
     setRenderPage({ key: 'all', limit: CHECK_RENDER_PAGE })
   }, [open])
 
@@ -391,6 +401,15 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
     for (const category of categories) names.set(category.id, category.name)
     return names
   }, [categories])
+
+  const batchFailures = batchReport
+    ? 'updated' in batchReport.result
+      ? batchReport.result.failed
+      : batchReport.result.failed.map((id) => ({ id, error: 'not_found' }))
+    : []
+  const failedBatchIds = new Set(batchFailures.map((item) => item.id))
+  const successfulBatchIds = batchReport?.ids.filter((id) => !failedBatchIds.has(id)) ?? []
+  const rewrittenUrls = new Map(batchReport && 'updated' in batchReport.result ? batchReport.result.updated.map((item) => [item.id, item.url]) : [])
 
   const counts = useMemo(() => {
     const next = { ok: 0, warning: 0, broken: 0, skipped: 0 }
@@ -708,6 +727,11 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
     setSelected(new Set(brokenLinks.map((link) => link.id)))
   }
 
+  function reportBatch(action: BatchReport['action'], ids: string[], result: NavBatchResult): void {
+    const titles = new Map(links.map((link) => [link.id, link.title]))
+    setBatchReport({ action, ids, titles: Object.fromEntries(ids.map((id) => [id, titles.get(id) ?? id])), result })
+  }
+
   async function bulkDelete(): Promise<void> {
     const ids = [...selected]
     if (!ids.length || busy) return
@@ -721,9 +745,11 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
     if (!confirmed) return
     setBusy(true)
     try {
-      await batch({ action: 'delete', ids })
-      clearResults(ids)
-      setSelected(new Set())
+      const result = await batch({ action: 'delete', ids })
+      reportBatch('delete', ids, result)
+      const failed = new Set('deleted' in result ? result.failed : [])
+      clearResults(ids.filter((id) => !failed.has(id)))
+      setSelected(failed)
     } catch (error) {
       toast({ ...navErrorToast(error), tone: 'danger' })
     } finally {
@@ -742,9 +768,12 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
     if (!template) return
     setBusy(true)
     try {
-      await batch({ action: 'rewrite', ids, template })
-      clearResults(ids)
-      setSelected(new Set())
+      const result = await batch({ action: 'rewrite', ids, template })
+      reportBatch('rewrite', ids, result)
+      const updatedIds = 'updated' in result ? result.updated.map((item) => item.id) : []
+      const failedIds = 'updated' in result ? result.failed.map((item) => item.id) : ids
+      clearResults(updatedIds)
+      setSelected(new Set(failedIds))
     } catch (error) {
       toast({ ...navErrorToast(error), tone: 'danger' })
     } finally {
@@ -757,8 +786,10 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
     if (!ids.length || !moveTarget || busy) return
     setBusy(true)
     try {
-      await batch({ action: 'move', ids, fallbackCategoryId: moveTarget })
-      setSelected(new Set())
+      const result = await batch({ action: 'move', ids, fallbackCategoryId: moveTarget })
+      reportBatch('move', ids, result)
+      const failed = new Set('moved' in result ? result.failed : [])
+      setSelected(failed)
       setMoveTarget('')
     } catch (error) {
       toast({ ...navErrorToast(error), tone: 'danger' })
@@ -1017,6 +1048,32 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
               </>
             )}
           </div>
+
+          {batchReport && (
+            <section aria-live="polite" className="mb-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-[length:var(--text-12)]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-semibold text-[var(--text-primary)]">{t('nav.checker.batch_result')}</h3>
+                <span className="text-[var(--text-tertiary)]">{t('nav.checker.batch_updated', { count: successfulBatchIds.length })} · {t('nav.checker.batch_failed', { count: batchFailures.length })}</span>
+              </div>
+              {batchFailures.length > 0 && (
+                <ul className="mt-2 space-y-1 text-[var(--danger)]">
+                  {batchFailures.map((failure) => (
+                    <li key={failure.id}>{batchReport.titles[failure.id]}: {failure.error === 'invalid_url' ? t('nav.checker.error.invalid_url') : t('nav.error.not_found')}</li>
+                  ))}
+                </ul>
+              )}
+              {successfulBatchIds.length > 0 && (
+                <details className="mt-2 text-[var(--text-secondary)]">
+                  <summary className="cursor-pointer">{t('nav.checker.batch_updated', { count: successfulBatchIds.length })}</summary>
+                  <ul className="mt-1 space-y-1">
+                    {successfulBatchIds.map((id) => (
+                      <li key={id} className="min-w-0 truncate">{batchReport.titles[id]}{rewrittenUrls.has(id) ? `: ${rewrittenUrls.get(id)}` : ''}</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </section>
+          )}
 
           {visibleLinks.length === 0 ? (
             <p className="py-8 text-center text-[length:var(--text-12)] text-[var(--text-quaternary)]">

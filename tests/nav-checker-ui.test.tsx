@@ -15,7 +15,7 @@ import { useUi } from '../src/client/store/ui'
 import { ApiError } from '../src/client/lib/api'
 import { navApi } from '../src/client/features/nav/api'
 import { LinkCheckerModal } from '../src/client/features/nav/NavChecker'
-import { ConfirmHost } from '../src/client/components/overlay'
+import { ConfirmHost, PromptHost } from '../src/client/components/overlay'
 import { initI18n, t } from '../src/client/lib/i18n'
 import { renderElement, type RenderedElement } from '../src/client/lib/test-render'
 
@@ -118,6 +118,14 @@ function buttonByLabel(label: string, root: Element | Document = document): HTML
   return match
 }
 
+function fillInput(input: HTMLInputElement, value: string): void {
+  act(() => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    setter?.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
 function lastDialog(): HTMLElement {
   const dialogs = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')]
   const dialog = dialogs.at(-1)
@@ -132,6 +140,7 @@ function mount(): { onClose: ReturnType<typeof vi.fn>; onEditLink: ReturnType<ty
     <>
       <LinkCheckerModal open onClose={onClose} onEditLink={onEditLink} />
       <ConfirmHost />
+      <PromptHost />
     </>,
   )
   return { onClose, onEditLink }
@@ -153,7 +162,7 @@ beforeEach(() => {
   checkSpy = vi.spyOn(navApi, 'check').mockImplementation(async (urls: string[]) => ({
     results: urls.map((url) => RESULTS.get(url) ?? { url, status: 200, ok: true, level: 'ok', durationMs: 10 }),
   }))
-  batchSpy = vi.spyOn(navApi, 'batch').mockResolvedValue({})
+  batchSpy = vi.spyOn(navApi, 'batch').mockResolvedValue({ deleted: 0, failed: [] })
   bootstrapSpy = vi.spyOn(navApi, 'bootstrap').mockResolvedValue(BOOTSTRAP)
   seed([BROKEN, WARNING, OK, SKIPPED])
 })
@@ -348,6 +357,41 @@ describe('LinkCheckerModal', () => {
     await flush()
 
     expect(batchSpy).toHaveBeenCalledWith(expect.objectContaining({ action: 'delete', ids: [BROKEN.id] }), expect.any(Array))
+    expect(bootstrapSpy).toHaveBeenCalled()
+  })
+
+  it('shows per-item rewrite outcomes and keeps failed rows selected', async () => {
+    window.localStorage.setItem('inkstone.nav.linkCheck.user-1', JSON.stringify({
+      [BROKEN.id]: cacheRow('broken', Date.now(), BROKEN.url),
+      [WARNING.id]: cacheRow('warning', Date.now(), WARNING.url),
+    }))
+    const rewritten = { ...BROKEN, url: 'https://fixed.example/path' }
+    bootstrapSpy.mockResolvedValue({
+      ...BOOTSTRAP,
+      categories: [CATEGORY],
+      links: [rewritten, WARNING],
+      counts: { total: 2, byCategory: { [CATEGORY.id]: 2 } },
+    })
+    batchSpy.mockResolvedValue({
+      updated: [{ id: BROKEN.id, url: rewritten.url }],
+      failed: [{ id: WARNING.id, error: 'invalid_url' }],
+    })
+    mount()
+    await flush()
+
+    click(buttonByText(t('nav.checker.select_current')))
+    click(buttonByText(t('nav.checker.batch_rewrite')))
+    const promptInput = lastDialog().querySelector<HTMLInputElement>('input')!
+    fillInput(promptInput, 'https://fixed.example{path}')
+    click(buttonByText(t('overlay.confirm'), lastDialog()))
+    await flush()
+    await flush()
+    await flush()
+
+    expect(document.body.textContent).toContain(t('nav.checker.batch_result'))
+    expect(document.body.textContent).toContain(`${BROKEN.title}: ${rewritten.url}`)
+    expect(document.body.textContent).toContain(`${WARNING.title}: ${t('nav.checker.error.invalid_url')}`)
+    expect(document.body.textContent).toContain(t('nav.checker.selected', { count: 1 }))
     expect(bootstrapSpy).toHaveBeenCalled()
   })
 

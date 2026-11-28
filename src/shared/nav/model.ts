@@ -151,6 +151,11 @@ export interface NavSearchResult {
   normalTotal: number
 }
 
+export type NavBatchResult =
+  | { deleted: number; failed: string[] }
+  | { moved: number; failed: string[] }
+  | { updated: Array<{ id: string; url: string }>; failed: Array<{ id: string; error: string }> }
+
 export interface NavImportCategory {
   id: string
   name: string

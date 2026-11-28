@@ -211,6 +211,79 @@ describe('ImportExportModal', () => {
     expect(document.body.textContent).toContain(t('nav.import.progress', { imported: 201, skipped: 0 }))
   })
 
+  it('resumes a failed chunk with the same deterministic ids instead of reparsing duplicates', async () => {
+    const tools = makeCategory({ id: 'cat-tools', name: 'Tools' })
+    const links = Array.from({ length: 201 }, (_, index) => makeLink({
+      id: `link-${index}`,
+      title: `Bookmark ${index}`,
+      url: `https://example.com/${index}`,
+      categoryId: tools.id,
+      sortOrder: index,
+    }))
+    const html = exportBookmarkHtml(links, [tools])
+    const importSpy = vi.spyOn(navApi, 'importBookmarks')
+      .mockResolvedValueOnce({ imported: 200, skipped: 0, remapped: 0 })
+      .mockRejectedValueOnce(new Error('chunk failed'))
+      .mockResolvedValueOnce({ imported: 1, skipped: 0, remapped: 0 })
+    const bootstrap = vi.spyOn(navApi, 'bootstrap').mockResolvedValue(BOOTSTRAP)
+    rendered = renderElement(<ImportExportModal open onClose={vi.fn()} />)
+    const input = document.querySelector<HTMLInputElement>('input[accept*=".html"]')!
+    const file = new File([html], 'bookmarks.html', { type: 'text/html' })
+    Object.defineProperty(file, 'text', { value: async () => html })
+    Object.defineProperty(input, 'files', { configurable: true, value: [file] })
+    act(() => input.dispatchEvent(new Event('change', { bubbles: true })))
+    await flush()
+    await flush()
+    await flush()
+
+    expect(importSpy).toHaveBeenCalledTimes(2)
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('chunk failed')
+    expect(bootstrap).toHaveBeenCalledTimes(1)
+    const retry = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === t('nav.retry'))
+    if (!retry) throw new Error('No import retry button')
+    act(() => retry.click())
+    await flush()
+    await flush()
+    await flush()
+
+    expect(importSpy).toHaveBeenCalledTimes(3)
+    const failedChunk = importSpy.mock.calls[1]![0]
+    const retriedChunk = importSpy.mock.calls[2]![0]
+    expect(retriedChunk.links.map((link) => link.id)).toEqual(failedChunk.links.map((link) => link.id))
+    expect(retriedChunk.categories).toEqual([])
+    expect(retriedChunk.links).toHaveLength(1)
+    expect(document.body.textContent).toContain(t('nav.import.progress', { imported: 201, skipped: 0 }))
+  })
+
+  it('does not report import success until the refreshed library is readable', async () => {
+    const tools = makeCategory({ id: 'cat-tools', name: 'Tools' })
+    const html = exportBookmarkHtml([makeLink({ id: 'link-1', title: 'One', url: 'https://one.example/', categoryId: tools.id })], [tools])
+    const importSpy = vi.spyOn(navApi, 'importBookmarks').mockResolvedValue({ imported: 1, skipped: 0, remapped: 0 })
+    const bootstrap = vi.spyOn(navApi, 'bootstrap')
+      .mockRejectedValueOnce(new Error('refresh failed'))
+      .mockResolvedValueOnce(BOOTSTRAP)
+    rendered = renderElement(<ImportExportModal open onClose={vi.fn()} />)
+    const input = document.querySelector<HTMLInputElement>('input[accept*=".html"]')!
+    const file = new File([html], 'bookmarks.html', { type: 'text/html' })
+    Object.defineProperty(file, 'text', { value: async () => html })
+    Object.defineProperty(input, 'files', { configurable: true, value: [file] })
+    act(() => input.dispatchEvent(new Event('change', { bubbles: true })))
+    await flush()
+    await flush()
+    await flush()
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('refresh failed')
+    expect(useUi.getState().toasts.some((toast) => toast.title === t('nav.import.done'))).toBe(false)
+    const retry = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === t('nav.retry'))!
+    act(() => retry.click())
+    await flush()
+    await flush()
+    await flush()
+    expect(importSpy).toHaveBeenCalledTimes(1)
+    expect(bootstrap).toHaveBeenCalledTimes(2)
+    expect(useUi.getState().toasts.at(-1)?.title).toBe(t('nav.import.done'))
+  })
+
   it('warns when locked categories are left out of the export', () => {
     seed([
       makeCategory({ id: 'cat-locked', name: 'Locked', hasPassword: true, passwordMode: 'custom' }),

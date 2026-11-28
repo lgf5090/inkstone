@@ -832,6 +832,7 @@ export class NavStore {
     checkMergedNesting = true,
     reuseCategories = true,
     updateKind = false,
+    excludedCategoryIds: ReadonlySet<string> = new Set(),
   ): Promise<{
     imported: number
     importedCategories: number
@@ -853,7 +854,7 @@ export class NavStore {
       if (categoryIdMap[category.id]) continue
       const parentId = category.parentId && categoryIdMap[category.parentId] ? categoryIdMap[category.parentId]! : category.parentId
       const existing = existingCategories.find((row) =>
-        (row.parent_id ?? null) === parentId && row.name.toLowerCase() === category.name.toLowerCase(),
+        !excludedCategoryIds.has(row.id) && (row.parent_id ?? null) === parentId && row.name.toLowerCase() === category.name.toLowerCase(),
       )
       if (existing) {
         categoryIdMap[category.id] = existing.id
@@ -882,9 +883,16 @@ export class NavStore {
           ON CONFLICT(user_id, id) DO UPDATE SET name = excluded.name, icon = excluded.icon, parent_id = excluded.parent_id, sort_order = excluded.sort_order${categoryConflict}, updated_at = excluded.updated_at`)
         .bind(category.id, this.userId, category.name, category.icon, category.parentId, category.sortOrder, category.createdAt, category.kind ?? 'normal')))
     }
+    const existingById = skipExisting ? new Map((await this.linksByIds(remappedLinks.map((link) => link.id))).map((row) => [row.id, row])) : new Map<string, NavLinkRow>()
+    const retryIds = new Set(remappedLinks.filter((link) => {
+      const row = existingById.get(link.id)
+      return row && row.title === link.title && row.url === link.url && row.icon === link.icon
+        && row.description === link.description && row.category_id === link.categoryId
+        && Boolean(row.pinned) === link.pinned && row.pinned_order === link.pinnedOrder && row.sort_order === link.sortOrder
+    }).map((link) => link.id))
     const keep = remappedLinks.filter((link) => {
       if (skipExisting) {
-        if (existingUrls.has(link.url)) {
+        if (existingUrls.has(link.url) && !retryIds.has(link.id)) {
           skipped += 1
           return false
         }
