@@ -261,6 +261,12 @@ export interface MusicUploadInit {
   uploadedParts: number[]
 }
 
+/** The durable task snapshot used to resume a multipart upload after a lost response or retry. */
+export interface MusicUploadSnapshot {
+  upload: MusicUpload
+  uploadedParts: number[]
+}
+
 export interface MusicUploadPartResult {
   partNumber: number
   etag: string

@@ -23,6 +23,7 @@ import { useMusicLibrary } from '../store/library'
 import { selectCurrentTrack, useMusicPlayer } from '../store/player'
 import { DetailHero, DetailHeroSkeleton } from './parts/Hero'
 import { MusicPageBody, PageError, TrackListSkeleton } from './parts/PageState'
+import { toastFailure } from './parts/P2QueryState'
 import { playTracks } from './parts/playback'
 
 const PAGE_SIZE = 100
@@ -35,7 +36,9 @@ export function PlaylistPage({ id }: PlaylistPageProps): ReactElement {
   const [page, setPage] = useState(1)
   const [filter, setFilter] = useState('')
   const [compact, setCompact] = useState(false)
+  const [loadingAll, setLoadingAll] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
+  const playAllController = useRef<AbortController | null>(null)
   const recentRecorded = useRef<string | null>(null)
   const current = useMusicPlayer(selectCurrentTrack)
   const localPlaylists = useMusicLibrary((state) => state.playlists)
@@ -44,7 +47,7 @@ export function PlaylistPage({ id }: PlaylistPageProps): ReactElement {
   // deep link correct on the first render, before the library store has answered.
   const provider = localPlaylist ? 'local' : /^\d+$/.test(id) ? 'netease' : 'local'
   const query = useMusicQuery(
-    () => musicApi.playlist(id, provider, page, PAGE_SIZE),
+    (signal) => musicApi.playlist(id, provider, page, PAGE_SIZE, signal),
     [id, page, provider],
   )
 
@@ -52,7 +55,15 @@ export function PlaylistPage({ id }: PlaylistPageProps): ReactElement {
     setPage(1)
     setFilter('')
     setCompact(false)
+    playAllController.current?.abort()
+    playAllController.current = null
+    setLoadingAll(false)
   }, [id])
+
+  useEffect(() => () => {
+    playAllController.current?.abort()
+    playAllController.current = null
+  }, [])
 
   const detail = query.data?.playlist.id === id ? query.data : null
   const tracks = detail?.tracks ?? []
@@ -83,6 +94,24 @@ export function PlaylistPage({ id }: PlaylistPageProps): ReactElement {
     if (!row) return
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     row.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' })
+  }
+
+  const playAll = async (): Promise<void> => {
+    if (loadingAll) return
+    const controller = new AbortController()
+    playAllController.current = controller
+    setLoadingAll(true)
+    try {
+      const allTracks = await musicApi.playlistAll(id, provider, PAGE_SIZE, { signal: controller.signal })
+      if (!controller.signal.aborted) playTracks(allTracks)
+    } catch (error) {
+      if (!controller.signal.aborted) toastFailure(musicText('music.playlist.load_failed'), error)
+    } finally {
+      if (playAllController.current === controller) {
+        playAllController.current = null
+        setLoadingAll(false)
+      }
+    }
   }
 
   if (!detail) {
@@ -131,7 +160,10 @@ export function PlaylistPage({ id }: PlaylistPageProps): ReactElement {
               variant="primary"
               icon={<Play size={14} />}
               disabled={tracks.length === 0}
-              onClick={() => playTracks(tracks)}
+              loading={loadingAll}
+              onClick={() => {
+                void playAll()
+              }}
             >
               {musicText('music.common.play_all')}
             </Button>

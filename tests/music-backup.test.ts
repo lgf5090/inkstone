@@ -154,6 +154,7 @@ async function seedFullLibrary(): Promise<{ trackId: string; playlistId: string 
     bitrate: 320_000,
   })
   const playlist = await store.createPlaylist({ name: 'Morning', description: 'Slow start' })
+  await store.updatePlaylist(playlist.id, { coverKey: 'music/covers/u1/playlist.jpg' })
   await store.addPlaylistItem(playlist.id, saved.id)
   await store.addFavorite(saved.id)
   await store.recordHistory({
@@ -246,6 +247,10 @@ describe('export', () => {
     expect((payload.settings as { quality: string }).quality).toBe('lossless')
     expect(payload.tracks).toHaveLength(1)
     expect(payload.playlists).toHaveLength(1)
+    expect(payload.playlists).toEqual([expect.objectContaining({
+      name: 'Morning',
+      coverKey: 'music/covers/u1/playlist.jpg',
+    })])
     expect(payload.playlistItems).toHaveLength(1)
     expect(payload.favorites).toHaveLength(1)
     expect(payload.history).toHaveLength(1)
@@ -323,10 +328,9 @@ describe('export', () => {
 
 describe('restore', () => {
   it('round-trips every carried table and the settings', async () => {
-    await seedFullLibrary()
+    const { playlistId } = await seedFullLibrary()
     const before = (await readBackupMusic(db, USER))!
     const beforePayload = JSON.parse(before) as Record<string, unknown>
-
     wipeLibrary()
     const summary = await applyBackupMusic(db, USER, before)
     expect(summary).toEqual({
@@ -344,6 +348,7 @@ describe('restore', () => {
 
     const after = (await readBackupMusic(db, USER))!
     const afterPayload = JSON.parse(after) as Record<string, unknown>
+    expect(await store.getPlaylistCoverKey(playlistId)).toBe('music/covers/u1/playlist.jpg')
     delete beforePayload.exportedAt
     delete afterPayload.exportedAt
     expect(afterPayload).toEqual(beforePayload)
@@ -361,7 +366,7 @@ describe('restore', () => {
     expect(counts()).toEqual(once)
   })
 
-  it('restores a version 1 document and exports version 2 with its pin order intact', async () => {
+  it('restores a version 1 document and exports the current version with its pin order intact', async () => {
     const saved = track('legacy')
     const legacy = {
       ...document({
@@ -374,12 +379,38 @@ describe('restore', () => {
     const summary = await applyBackupMusic(db, USER, JSON.stringify(legacy))
     expect(summary.mounts).toBe(0)
     const payload = JSON.parse((await readBackupMusic(db, USER))!) as MusicBackupDocument
-    expect(payload.version).toBe(2)
+    expect(payload.version).toBe(3)
     expect(payload.mounts).toEqual([])
     expect(payload.favorites[0]?.pinnedAt).toBe(2_000)
 
     const favorites = await store.listFavorites({ page: 1, limit: 10 })
     expect(favorites.items[0]?.pinnedAt).toBe(2_000)
+  })
+
+  it('reads a version 2 playlist without a cover key and exports version 3', async () => {
+    const legacy = {
+      ...document(),
+      playlists: [{
+        id: 'playlist-1',
+        name: 'Legacy list',
+        description: '',
+        coverUrl: '',
+        provider: 'local',
+        providerId: '',
+        kind: 'manual',
+        sortOrder: 0,
+        pinnedAt: null,
+        createdAt: 1_000,
+        updatedAt: 1_000,
+      }],
+      version: 2,
+    }
+
+    await applyBackupMusic(db, USER, JSON.stringify(legacy))
+    expect(await store.getPlaylistCoverKey('playlist-1')).toBeNull()
+    const payload = JSON.parse((await readBackupMusic(db, USER))!) as MusicBackupDocument
+    expect(payload.version).toBe(3)
+    expect(payload.playlists[0]?.coverKey).toBe('')
   })
 
   it('restores mounts without their credential so the reader can re-enter it', async () => {
@@ -425,6 +456,7 @@ describe('restore', () => {
         name: 'List',
         description: '',
         coverUrl: '',
+        coverKey: '',
         provider: 'local',
         providerId: '',
         kind: 'manual',
@@ -598,7 +630,24 @@ describe('R2 key namespace', () => {
     await badRequest(applyBackupMusic(db, USER, serialized({
       tracks: [track('track-1', { coverKey: 'music/covers/u2/cover.jpg' })],
     })))
+    await badRequest(applyBackupMusic(db, USER, serialized({
+      playlists: [{
+        id: 'playlist-1',
+        name: 'List',
+        description: '',
+        coverUrl: '',
+        coverKey: 'music/covers/u2/playlist.jpg',
+        provider: 'local',
+        providerId: '',
+        kind: 'manual',
+        sortOrder: 0,
+        pinnedAt: null,
+        createdAt: 1_000,
+        updatedAt: 1_000,
+      }],
+    })))
     expect(count('music_track')).toBe(0)
+    expect(count('music_playlist')).toBe(0)
   })
 
   it('keeps an account-owned track key and object key for a later missing marker', async () => {

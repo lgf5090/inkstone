@@ -205,6 +205,66 @@ describe('discovery routes', () => {
     expect(calls).toContain('search:1:0')
   })
 
+  it('pages an album whose upstream detail returns every song at once', async () => {
+    const albumIds: string[] = []
+    const { local } = discoveryApp({
+      album: async (id: string) => {
+        albumIds.push(id)
+        return {
+          album: {
+            id,
+            name: 'Album',
+            coverUrl: '',
+            artists: [],
+            publishTime: 0,
+            trackCount: 5,
+          },
+          description: '',
+          tracks: Array.from({ length: 5 }, (_, index) => ({
+            id: String(index + 1),
+            provider: 'netease',
+            providerId: String(index + 1),
+            kind: 'song',
+            title: `Track ${index + 1}`,
+            artists: [],
+            album: 'Album',
+            albumId: id,
+            coverUrl: '',
+            coverKey: '',
+            durationMs: 1_000,
+            format: 'mp3',
+            bitrate: null,
+            size: null,
+            sha256: '',
+            r2Key: null,
+            source: 'netease',
+            sourceQuality: '',
+            createdAt: 0,
+            updatedAt: 0,
+          })),
+          total: 5,
+          hasMore: false,
+        }
+      },
+    })
+
+    const second = await local.fetch(new Request('http://localhost/api/music/albums/9?page=2&limit=2'))
+    expect(second.status).toBe(200)
+    await expect(json(second)).resolves.toMatchObject({
+      total: 5,
+      hasMore: true,
+      tracks: [{ id: '3' }, { id: '4' }],
+    })
+
+    const last = await local.fetch(new Request('http://localhost/api/music/albums/9?page=3&limit=2'))
+    await expect(json(last)).resolves.toMatchObject({
+      total: 5,
+      hasMore: false,
+      tracks: [{ id: '5' }],
+    })
+    expect(albumIds).toEqual(['9', '9'])
+  })
+
   it('rejects an unknown search type', async () => {
     const { local } = discoveryApp()
     const response = await local.fetch(new Request('http://localhost/api/music/search?q=x&type=video'))

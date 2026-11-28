@@ -4,7 +4,8 @@
  * A file is read in the browser for its tags, then sent whole when small (or as 8 MiB parts) into the Worker's multipart
  * upload. Nothing is trusted from the browser: the server sniffs the container and trims the tags.
  * The queue is this tab's own state; completed tasks come back from `/api/music/uploads` so a
- * reload still shows what reached the library.
+ * reload still shows what reached the library. Active transfers keep their durable task when this page
+ * unmounts, and a retry reads the server's accepted parts before sending more bytes.
  */
 import {
   useEffect,
@@ -115,21 +116,6 @@ export function UploadsPage(): ReactElement {
     serverUploadsRef.current = serverUploads
   }, [serverUploads])
 
-  // Leaving the page stops this tab's transfers and tells the server to discard their tasks; a
-  // half-written multipart upload is paid for by nobody after the page that owned it is gone.
-  useEffect(() => () => {
-    for (const item of itemsRef.current) {
-      const active = item.status === 'uploading' || item.status === 'cover' || item.status === 'completing'
-      if (!active) continue
-      item.controller?.abort()
-      if (item.uploadId) {
-        void musicApi.abortUpload(item.uploadId).catch((error) => {
-          console.warn('[inkstone] Music upload could not be aborted while leaving the page:', error)
-        })
-      }
-    }
-  }, [])
-
   const mutate = (updater: (current: QueueItem[]) => QueueItem[]): void => {
     const next = updater(itemsRef.current)
     itemsRef.current = next
@@ -236,7 +222,7 @@ export function UploadsPage(): ReactElement {
 
   const parsedLyrics = (item: QueueItem): string => item.lyrics
 
-  const uploadItem = async (id: string): Promise<void> => {
+  const uploadItem = async (id: string, resumeUploadId?: string): Promise<void> => {
     const item = itemsRef.current.find((entry) => entry.id === id)
     if (!item || item.status === 'uploading' || item.status === 'cover' || item.status === 'completing') return
     const controller = new AbortController()
@@ -244,58 +230,97 @@ export function UploadsPage(): ReactElement {
       status: 'uploading',
       progress: 0,
       error: null,
-      uploadId: null,
+      uploadId: resumeUploadId ?? null,
       track: null,
       controller,
     })
 
-    let uploadId: string | null = null
+    let uploadId: string | null = resumeUploadId ?? null
     try {
-      const init = await musicApi.initUpload({
-        filename: item.file.name,
-        mime: MUSIC_MIME_BY_FORMAT[item.format],
-        size: item.file.size,
-        format: item.format,
-        metadata: {
-          title: item.title,
-          artists: item.artists,
-          album: item.album,
-          durationMs: item.durationMs,
-          bitrate: item.bitrate,
-          lyrics: parsedLyrics(item),
-        },
-      })
-      uploadId = init.uploadId
-      patchItem(id, { uploadId })
-      if (controller.signal.aborted) {
-        await musicApi.abortUpload(uploadId).catch((error) => {
-          console.warn('[inkstone] An upload canceled before its first part could not be aborted:', error)
-        })
-        throw abortError()
+      let partSize = item.file.size <= MUSIC_LIMITS.uploadSinglePartBytes
+        ? item.file.size
+        : MUSIC_LIMITS.uploadPartBytes
+      let uploadedParts = new Set<number>()
+      let completedServerSide = false
+      let coverStored = false
+
+      if (resumeUploadId) {
+        const snapshot = await musicApi.uploadSnapshot(resumeUploadId, controller.signal)
+        uploadId = resumeUploadId
+        coverStored = Boolean(snapshot.upload.coverKey)
+        if (snapshot.upload.status === 'completed') {
+          completedServerSide = true
+        } else if (snapshot.upload.status === 'uploading') {
+          uploadedParts = new Set(snapshot.uploadedParts)
+        } else {
+          // A cancelled or failed task has no resumable multipart session; start a fresh durable task.
+          uploadId = null
+          patchItem(id, { uploadId: null })
+        }
       }
 
-      const partSize = init.partSize > 0 ? init.partSize : MUSIC_LIMITS.uploadPartBytes
-      const totalParts = Math.ceil(item.file.size / partSize)
-      let lastProgress = -1
-      for (let partNumber = 1; partNumber <= totalParts; partNumber++) {
-        if (controller.signal.aborted) throw abortError()
-        const start = (partNumber - 1) * partSize
-        const chunk = item.file.slice(start, Math.min(start + partSize, item.file.size))
-        await musicApi.uploadPart(uploadId, partNumber, chunk, (sent) => {
-          const loaded = start + Math.min(sent, chunk.size)
-          const percent = Math.min(99, Math.round((loaded / item.file.size) * 100))
-          if (percent <= lastProgress) return
-          lastProgress = percent
-          patchItem(id, { progress: percent })
+      if (!uploadId) {
+        const init = await musicApi.initUpload({
+          filename: item.file.name,
+          mime: MUSIC_MIME_BY_FORMAT[item.format],
+          size: item.file.size,
+          format: item.format,
+          metadata: {
+            title: item.title,
+            artists: item.artists,
+            album: item.album,
+            durationMs: item.durationMs,
+            bitrate: item.bitrate,
+            lyrics: parsedLyrics(item),
+          },
         }, controller.signal)
+        uploadId = init.uploadId
+        partSize = init.partSize > 0 ? init.partSize : partSize
+        uploadedParts = new Set(init.uploadedParts)
+        patchItem(id, { uploadId })
+        if (controller.signal.aborted) {
+          await musicApi.abortUpload(uploadId).catch((error) => {
+            console.warn('[inkstone] An upload canceled before its first part could not be aborted:', error)
+          })
+          throw abortError()
+        }
       }
 
-      if (item.cover) {
-        patchItem(id, { status: 'cover' })
-        await musicApi.uploadCover(uploadId, item.cover, undefined, controller.signal)
+      if (!completedServerSide) {
+        const totalParts = Math.ceil(item.file.size / partSize)
+        uploadedParts = new Set([...uploadedParts].filter(
+          (partNumber) => Number.isInteger(partNumber) && partNumber >= 1 && partNumber <= totalParts,
+        ))
+        let uploadedBytes = [...uploadedParts].reduce(
+          (sum, partNumber) => sum + Math.min(partSize, item.file.size - (partNumber - 1) * partSize),
+          0,
+        )
+        patchItem(id, { progress: Math.min(99, Math.round((uploadedBytes / item.file.size) * 100)) })
+        let lastProgress = Math.min(99, Math.round((uploadedBytes / item.file.size) * 100))
+        for (let partNumber = 1; partNumber <= totalParts; partNumber++) {
+          if (controller.signal.aborted) throw abortError()
+          if (uploadedParts.has(partNumber)) continue
+          const start = (partNumber - 1) * partSize
+          const chunk = item.file.slice(start, Math.min(start + partSize, item.file.size))
+          await musicApi.uploadPart(uploadId, partNumber, chunk, (sent) => {
+            const loaded = uploadedBytes + Math.min(sent, chunk.size)
+            const percent = Math.min(99, Math.round((loaded / item.file.size) * 100))
+            if (percent <= lastProgress) return
+            lastProgress = percent
+            patchItem(id, { progress: percent })
+          }, controller.signal)
+          uploadedParts.add(partNumber)
+          uploadedBytes += chunk.size
+        }
+
+        if (item.cover && !coverStored) {
+          patchItem(id, { status: 'cover' })
+          await musicApi.uploadCover(uploadId, item.cover, undefined, controller.signal)
+        }
+        patchItem(id, { status: 'completing', progress: 100 })
       }
-      patchItem(id, { status: 'completing', progress: 100 })
-      const completed = await musicApi.completeUpload(uploadId)
+
+      const completed = await musicApi.completeUpload(uploadId, controller.signal)
       useMusicLibrary.getState().upsertUpload(completed.upload)
       patchItem(id, {
         status: 'done',
@@ -354,13 +379,8 @@ export function UploadsPage(): ReactElement {
 
   const retry = (item: QueueItem): void => {
     const previous = item.uploadId
-    patchItem(item.id, { status: 'ready', progress: 0, error: null, uploadId: null })
-    if (previous) {
-      void musicApi.abortUpload(previous).catch((error) => {
-        console.warn('[inkstone] A failed music upload task could not be discarded before retrying:', error)
-      })
-    }
-    void uploadItem(item.id)
+    patchItem(item.id, { status: 'ready', progress: 0, error: null })
+    void uploadItem(item.id, previous ?? undefined)
   }
 
   const remove = (item: QueueItem): void => {

@@ -33,6 +33,7 @@ import type {
   MusicToplistSummary,
   MusicUploadInit,
   MusicUploadPartResult,
+  MusicUploadSnapshot,
   MusicUserProfile,
   MusicPublicPlaylistPayload,
   MusicDriveBatchResult,
@@ -207,15 +208,38 @@ export const musicApi = {
   playlistSquare: (page = 1, limit = 30, cat = '', order = 'hot') =>
     request<MusicPage<MusicPlaylistSummary>>(`/api/music/playlists${query({ page, limit, cat, order })}`),
   playlistCategories: () => request<{ items: Array<{ name: string; hot: boolean }> }>('/api/music/playlists/categories'),
-  playlist: (id: string, provider: 'netease' | 'local' = 'netease', page = 1, limit = 100) =>
-    request<MusicPlaylistDetail>(`/api/music/playlists/${encodeURIComponent(id)}${query({ provider, page, limit })}`),
+  playlist: (id: string, provider: 'netease' | 'local' = 'netease', page = 1, limit = 100, signal?: AbortSignal) =>
+    request<MusicPlaylistDetail>(`/api/music/playlists/${encodeURIComponent(id)}${query({ provider, page, limit })}`, { signal }),
+  playlistAll: async (
+    id: string,
+    provider: 'netease' | 'local' = 'netease',
+    limit = 100,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<MusicTrack[]> => {
+    const tracks: MusicTrack[] = []
+    const seen = new Set<string>()
+    let page = 1
+    let total = 0
+    for (;;) {
+      const detail = await musicApi.playlist(id, provider, page, limit, options.signal)
+      total = detail.total
+      for (const track of detail.tracks) {
+        if (seen.has(track.id)) continue
+        seen.add(track.id)
+        tracks.push(track)
+      }
+      if (!detail.hasMore || detail.tracks.length === 0 || tracks.length >= total) break
+      page += 1
+    }
+    return tracks
+  },
   publicPlaylist: (slug: string) =>
     request<MusicPublicPlaylistPayload>(`/api/public/music/playlists/${encodeURIComponent(slug)}`),
 
   newAlbums: (area = 'ALL', page = 1, limit = 30) =>
     request<MusicPage<MusicAlbumSummary>>(`/api/music/albums/new${query({ area, page, limit })}`),
-  album: (id: string, page = 1, limit = 100) =>
-    request<MusicAlbumDetail>(`/api/music/albums/${encodeURIComponent(id)}${query({ page, limit })}`),
+  album: (id: string, page = 1, limit = 100, signal?: AbortSignal) =>
+    request<MusicAlbumDetail>(`/api/music/albums/${encodeURIComponent(id)}${query({ page, limit })}`, { signal }),
 
   artist: (id: string) => request<MusicArtistDetail>(`/api/music/artists/${encodeURIComponent(id)}`),
   artistSongs: (id: string, page = 1, limit = 50, order: 'hot' | 'time' = 'hot') =>
@@ -337,8 +361,10 @@ export const musicApi = {
     request<{ items: MusicUpload[]; total?: number; hasMore?: boolean }>(
       `/api/music/uploads${query({ page, limit })}`,
     ),
-  initUpload: (input: { filename: string; mime: string; size: number; format: string; metadata?: Record<string, unknown> }) =>
-    request<MusicUploadInit>('/api/music/uploads', { method: 'POST', body: input }),
+  uploadSnapshot: (uploadId: string, signal?: AbortSignal) =>
+    request<MusicUploadSnapshot>(`/api/music/uploads/${encodeURIComponent(uploadId)}`, { signal }),
+  initUpload: (input: { filename: string; mime: string; size: number; format: string; metadata?: Record<string, unknown> }, signal?: AbortSignal) =>
+    request<MusicUploadInit>('/api/music/uploads', { method: 'POST', body: input, signal }),
   uploadPart: (uploadId: string, partNumber: number, chunk: Blob, onProgress?: (sent: number, total: number) => void, signal?: AbortSignal) =>
     uploadWithProgress<MusicUploadPartResult>(
       `/api/music/uploads/${encodeURIComponent(uploadId)}/parts/${partNumber}`,
@@ -355,8 +381,8 @@ export const musicApi = {
       onProgress,
       signal,
     ),
-  completeUpload: (uploadId: string) =>
-    request<{ track: MusicTrack; upload: MusicUpload }>(`/api/music/uploads/${encodeURIComponent(uploadId)}/complete`, { method: 'POST' }),
+  completeUpload: (uploadId: string, signal?: AbortSignal) =>
+    request<{ track: MusicTrack; upload: MusicUpload }>(`/api/music/uploads/${encodeURIComponent(uploadId)}/complete`, { method: 'POST', signal }),
   abortUpload: (uploadId: string) =>
     request<{ ok: true }>(`/api/music/uploads/${encodeURIComponent(uploadId)}`, { method: 'DELETE' }),
 

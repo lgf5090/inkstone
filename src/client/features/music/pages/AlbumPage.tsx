@@ -3,7 +3,8 @@
  *
  * Albums paginate like playlists because the provider answers in pages; the header keeps the facts
  * from the first answer while a later page is in flight, so the screen does not flash back to a
- * skeleton when the reader asks for the next page.
+ * skeleton when the reader asks for the next page. The Worker slices the provider's full album answer
+ * into the requested page, so `page` and `limit` always describe the rows rendered below.
  */
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { Play } from 'lucide-react'
@@ -35,7 +36,7 @@ export function AlbumPage({ id }: AlbumPageProps): ReactElement {
     [locale],
   )
   const query = useMusicQuery(
-    () => musicApi.album(id, page, PAGE_SIZE),
+    (signal) => musicApi.album(id, page, PAGE_SIZE, signal),
     [id, page],
   )
 

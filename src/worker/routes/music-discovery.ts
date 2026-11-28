@@ -246,7 +246,20 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
 
   routes.get('/albums/:id', (c) => {
     const id = boundedId(c.req.param('id'), 'album')
-    return guarded(c, async (provider) => c.json(await provider.album(id)))
+    return guarded(c, async (provider) => {
+      const page = pageOf(c)
+      // Both Netease adapters return the complete album in one upstream answer. Page that answer here
+      // rather than ignoring the client's page/limit and drawing a pager over the same full list.
+      const detail = await provider.album(id)
+      const total = Math.max(detail.total, detail.tracks.length)
+      const tracks = detail.tracks.slice(page.offset, page.offset + page.limit)
+      return c.json({
+        ...detail,
+        tracks,
+        total,
+        hasMore: page.offset + tracks.length < total,
+      })
+    })
   })
 
   routes.get('/artists/:id/songs', (c) => {

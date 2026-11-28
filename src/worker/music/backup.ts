@@ -52,9 +52,9 @@ import { MAX_BATCH_STATEMENTS } from '../db/writes'
 import { ApiError } from '../lib/errors'
 import { MusicStore } from './store'
 
-export const MUSIC_BACKUP_VERSION = 2 as const
-/** Version 1 documents carry no `mounts`; its pin fields are optional too and still restore. */
-export const MUSIC_BACKUP_LEGACY_VERSION = 1 as const
+export const MUSIC_BACKUP_VERSION = 3 as const
+/** Versions 1 and 2 predate playlist cover keys; missing keys restore as an empty cover. */
+export const MUSIC_BACKUP_LEGACY_VERSIONS = [1, 2] as const
 
 /** Ceilings on a restore. Above these the file is not a personal music library. */
 const MAX_TRACKS = 20_000
@@ -105,7 +105,10 @@ const SOURCE_OVERRIDE_CHUNK = 100
 const SUBSCRIPTION_CHUNK = 100
 const MOUNT_CHUNK = 100
 
-export type MusicBackupPlaylist = Omit<MusicPlaylist, 'trackCount' | 'shareSlug'>
+export type MusicBackupPlaylist = Omit<MusicPlaylist, 'trackCount' | 'shareSlug'> & {
+  /** Version 3 carries the R2 cover key; versions 1 and 2 leave it empty. */
+  coverKey: string
+}
 
 /**
  * A cloud mount without its credential.
@@ -193,6 +196,7 @@ interface PlaylistBackupRow {
   name: string
   description: string
   cover_url: string
+  cover_key: string
   provider: string
   provider_id: string
   kind: string
@@ -296,7 +300,7 @@ export async function readBackupMusic(db: D1Database, userId: string): Promise<s
            FROM music_track WHERE user_id = ?1 ORDER BY created_at, id`,
       ).bind(userId).all<TrackBackupRow>(),
       db.prepare(
-        `SELECT id, name, description, cover_url, provider, provider_id, kind, sort_order,
+        `SELECT id, name, description, cover_url, cover_key, provider, provider_id, kind, sort_order,
                 pinned_at, created_at, updated_at
            FROM music_playlist WHERE user_id = ?1 ORDER BY sort_order, created_at, id`,
       ).bind(userId).all<PlaylistBackupRow>(),
@@ -443,13 +447,14 @@ function parseDocument(text: string, userId: string): MusicBackupDocument {
     throw ApiError.badRequest('The music backup is not valid JSON')
   }
   const source = asRecord(value, 'The music backup')
-  if (source.version !== MUSIC_BACKUP_LEGACY_VERSION && source.version !== MUSIC_BACKUP_VERSION) {
+  if (source.version !== MUSIC_BACKUP_VERSION
+    && !(MUSIC_BACKUP_LEGACY_VERSIONS as readonly number[]).includes(source.version as number)) {
     throw ApiError.badRequest(`Unsupported music backup version: ${String(source.version)}`)
   }
 
   const tracks = rowsOf(source.tracks, MAX_TRACKS, 'tracks').map((row, index) => parseTrack(row, index, userId))
   const playlists = rowsOf(source.playlists, MAX_PLAYLISTS, 'playlists')
-    .map((row, index) => parsePlaylist(row, index))
+    .map((row, index) => parsePlaylist(row, index, userId))
   const playlistItems = rowsOf(source.playlistItems, MAX_PLAYLIST_ITEMS, 'playlist items')
     .map((row, index) => parsePlaylistItem(row, index))
   const favorites = rowsOf(source.favorites, MAX_FAVORITES, 'favourites')
@@ -562,13 +567,16 @@ function parseTrack(value: unknown, index: number, userId: string): MusicTrack {
   }
 }
 
-function parsePlaylist(value: unknown, index: number): MusicBackupPlaylist {
+function parsePlaylist(value: unknown, index: number, userId: string): MusicBackupPlaylist {
   const row = asRecord(value, `Playlist ${index + 1}`)
+  const coverKey = optionalText(row.coverKey, OBJECT_KEY_MAX, `Playlist ${index + 1} coverKey`)
+  if (coverKey) ownedMusicKey(coverKey, `Playlist ${index + 1} coverKey`, userId)
   return {
     id: requiredText(row.id, ID_MAX, `Playlist ${index + 1} id`),
     name: requiredText(row.name, NAME_MAX, `Playlist ${index + 1} name`),
     description: optionalText(row.description, DESCRIPTION_MAX, `Playlist ${index + 1} description`),
     coverUrl: optionalUrl(row.coverUrl, `Playlist ${index + 1} coverUrl`),
+    coverKey,
     provider: oneOf(row.provider ?? 'local', ['local', 'netease'] as const, `Playlist ${index + 1} provider`),
     providerId: optionalText(row.providerId, PROVIDER_ID_MAX, `Playlist ${index + 1} providerId`),
     kind: oneOf(row.kind ?? 'manual', ['manual', 'imported', 'favorites'] as const, `Playlist ${index + 1} kind`),
@@ -890,7 +898,7 @@ function playlistStatements(
 ): D1PreparedStatement[] {
   return chunk(rows, PLAYLIST_CHUNK).map((window) => db.prepare(
     `INSERT OR IGNORE INTO music_playlist (
-       user_id, id, name, description, cover_url, provider, provider_id, kind, sort_order,
+       user_id, id, name, description, cover_url, cover_key, provider, provider_id, kind, sort_order,
        pinned_at, created_at, updated_at
      )
      SELECT ?1,
@@ -898,6 +906,7 @@ function playlistStatements(
        json_extract(j.value, '$.name'),
        json_extract(j.value, '$.description'),
        json_extract(j.value, '$.coverUrl'),
+       json_extract(j.value, '$.coverKey'),
        json_extract(j.value, '$.provider'),
        json_extract(j.value, '$.providerId'),
        json_extract(j.value, '$.kind'),
@@ -1333,6 +1342,7 @@ function toBackupPlaylist(row: PlaylistBackupRow): MusicBackupPlaylist {
     name: row.name,
     description: row.description,
     coverUrl: row.cover_url,
+    coverKey: row.cover_key,
     provider: row.provider as MusicPlaylist['provider'],
     providerId: row.provider_id,
     kind: row.kind as MusicPlaylist['kind'],
