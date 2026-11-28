@@ -136,6 +136,8 @@ export const NavSearchSettingsSchema = z.object({
   selectedSourceId: z.string().max(64).nullable().default(null),
 })
 
+export const NavTrashRestoreSchema = z.object({ fallbackCategoryId: navId.optional() })
+
 export const NavAiSettingsSchema = z.object({ modelId: z.string().max(64).default('') })
 
 /**

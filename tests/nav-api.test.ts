@@ -11,7 +11,7 @@ import { errorResponse } from '../src/worker/lib/errors'
 import { sha256Hex } from '../src/worker/lib/encoding'
 import { acquireLease } from '../src/worker/lib/lease'
 import { navWriteLeaseKey } from '../src/worker/nav/lease'
-import { DEFAULT_NAV_SETTINGS, NAV_LIMITS, NAV_UNCATEGORIZED, newNavId, type NavBackup, type NavBackupConfig, type NavBootstrap, type NavCategory, type NavLink, type NavSearchResult, type NavSettings } from '../src/shared/nav/model'
+import { DEFAULT_NAV_SETTINGS, NAV_LIMITS, NAV_UNCATEGORIZED, newNavId, type NavBackup, type NavBackupConfig, type NavBootstrap, type NavCategory, type NavLink, type NavSearchResult, type NavSettings, type NavTrashEntry } from '../src/shared/nav/model'
 import type { AppBindings, Env } from '../src/worker/env'
 import { testBindings, testDurableObjectNamespace } from './doubles/bindings'
 import { makeD1 } from './doubles/d1-sqlite'
@@ -1713,6 +1713,37 @@ describe('batch link operations', () => {
     expect(count('nav_link_visits')).toBe(0)
   })
 
+  it('restores a trashed link with its tags and visits, then purges it permanently', async () => {
+    const category = await createCategory(USER_A, 'Trash restore')
+    const link = await createLink(USER_A, category.id, 'Restore me', { tags: ['saved'] })
+    await call('POST', '/api/nav/visits', { body: { visits: [{ linkId: link.id, count: 3 }] } })
+    expect((await call('DELETE', `/api/nav/links/${link.id}`)).status).toBe(200)
+    expect(linkRow(link.id)).toBeUndefined()
+    const trash = await json<{ entries: NavTrashEntry[] }>(await call('GET', '/api/nav/trash'))
+    expect(trash.entries[0]).toMatchObject({ link: { id: link.id, tags: ['saved'] }, visit: { visitCount: 3 } })
+
+    const restored = await call('POST', `/api/nav/trash/${link.id}/restore`, { body: {} })
+    expect(restored.status).toBe(200)
+    expect((await json<{ link: NavLink }>(restored)).link.tags).toEqual(['saved'])
+    const bootstrap = await json<NavBootstrap>(await call('GET', '/api/nav'))
+    expect(bootstrap.visits[link.id]?.visitCount).toBe(3)
+
+    await call('DELETE', `/api/nav/links/${link.id}`)
+    expect((await call('DELETE', `/api/nav/trash/${link.id}`)).status).toBe(200)
+    expect((await json<{ entries: NavTrashEntry[] }>(await call('GET', '/api/nav/trash'))).entries).toEqual([])
+    expect((await call('POST', `/api/nav/trash/${link.id}/restore`, { body: {} })).status).toBe(404)
+  })
+
+  it('hides trashed links behind a locked category', async () => {
+    const category = await createCategory(USER_A, 'Locked trash', { passwordMode: 'custom', password: '12345678' })
+    const headers = await seedUnlock(USER_A, category.id, '12345678')
+    const link = await createLink(USER_A, category.id, 'Secret trashed', {}, headers)
+    await call('DELETE', `/api/nav/links/${link.id}`, { headers })
+    expect((await json<{ entries: NavTrashEntry[] }>(await call('GET', '/api/nav/trash'))).entries).toEqual([])
+    const unlocked = await json<{ entries: NavTrashEntry[] }>(await call('GET', '/api/nav/trash', { headers }))
+    expect(unlocked.entries.map((entry) => entry.link.id)).toContain(link.id)
+  })
+
   it('moves links to another owned category and reports missing ids', async () => {
     const from = await createCategory(USER_A, 'From')
     const to = await createCategory(USER_A, 'To')
@@ -1813,6 +1844,9 @@ describe('settings groups', () => {
     expect(initial.display).toEqual({
       navTitle: '',
       cardStyle: 'detailed',
+      layout: 'grid',
+      density: 'comfortable',
+      columns: 'auto',
       recentLinksCount: 10,
       frequentLinksCount: 10,
       autoFetchIcon: true,
@@ -1830,6 +1864,9 @@ describe('settings groups', () => {
     expect((await json<{ value: NavSettings['display'] }>(display)).value).toEqual({
       navTitle: 'My Nav',
       cardStyle: 'simple',
+      layout: 'grid',
+      density: 'comfortable',
+      columns: 'auto',
       recentLinksCount: 5,
       frequentLinksCount: 0,
       autoFetchIcon: false,

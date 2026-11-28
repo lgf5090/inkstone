@@ -13,6 +13,7 @@ import {
   NavLinkCreateSchema,
   NavLinkPatchSchema,
   NavOrderSchema,
+  NavTrashRestoreSchema,
   NavUnlockSchema,
   NavVisitsSchema,
   NavBatchSchema,
@@ -44,7 +45,7 @@ export const navDataRoutes = new Hono<AppBindings>()
 navDataRoutes.use('*', requireAuth)
 navDataRoutes.use('*', async (c, next) => {
   const path = c.req.path
-  if (path === '/api/nav' || path.startsWith('/api/nav/categories') || path.startsWith('/api/nav/links') || path === '/api/nav/visits' || path === '/api/nav/import') {
+  if (path === '/api/nav' || path.startsWith('/api/nav/categories') || path.startsWith('/api/nav/links') || path === '/api/nav/visits' || path === '/api/nav/import' || path === '/api/nav/trash' || path.startsWith('/api/nav/trash/')) {
     await withNavWriteLease(c, next)
     return
   }
@@ -158,6 +159,35 @@ navDataRoutes.get('/search', async (c) => {
 
 navDataRoutes.get('/duplicates', async (c) => {
   return c.json({ groups: await navDuplicateGroups(store(c), await unlocked(c)) }, 200, { 'Cache-Control': 'no-store' })
+})
+
+navDataRoutes.get('/trash', async (c) => {
+  const nav = store(c)
+  const hidden = await hiddenFor(c, nav)
+  const entries = (await nav.trash()).filter((entry) => !hidden.has(entry.link.categoryId))
+  return c.json({ entries }, 200, { 'Cache-Control': 'no-store' })
+})
+
+navDataRoutes.post('/trash/:id/restore', async (c) => {
+  const nav = store(c)
+  const id = c.req.param('id')
+  if (!isNavId(id)) throw ApiError.badRequest('Invalid link id')
+  const input = await body(c, zod(NavTrashRestoreSchema))
+  const hidden = await hiddenFor(c, nav)
+  const entry = (await nav.trash()).find((item) => item.link.id === id)
+  if (!entry || hidden.has(entry.link.categoryId) || (input.fallbackCategoryId && hidden.has(input.fallbackCategoryId))) throw ApiError.notFound('Trashed link not found')
+  return c.json({ link: await nav.restoreTrash(id, input.fallbackCategoryId) })
+})
+
+navDataRoutes.delete('/trash/:id', async (c) => {
+  const nav = store(c)
+  const id = c.req.param('id')
+  if (!isNavId(id)) throw ApiError.badRequest('Invalid link id')
+  const hidden = await hiddenFor(c, nav)
+  const entry = (await nav.trash()).find((item) => item.link.id === id)
+  if (!entry || hidden.has(entry.link.categoryId)) throw ApiError.notFound('Trashed link not found')
+  await nav.purgeTrash(id)
+  return c.json({ ok: true })
 })
 
 navDataRoutes.post('/categories', async (c) => {

@@ -172,6 +172,12 @@ export type NavBatchResult =
   | { moved: number; failed: string[] }
   | { updated: Array<{ id: string; url: string }>; failed: Array<{ id: string; error: string }> }
 
+export interface NavTrashEntry {
+  link: NavLink
+  deletedAt: number
+  visit?: NavVisit
+}
+
 export interface NavDuplicateGroup {
   key: string
   links: NavLink[]

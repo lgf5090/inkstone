@@ -18,6 +18,7 @@ import {
   type NavLink,
   type NavSearchResult,
   type NavSearchSettings,
+  type NavTrashEntry,
   type NavVisit,
 } from '@shared/nav/model'
 import { rowToCategory, type NavCategoryRow } from './access'
@@ -525,11 +526,7 @@ export class NavStore {
   async deleteLink(id: string): Promise<void> {
     const existing = await this.linkRow(id)
     if (!existing) throw ApiError.notFound('Link not found')
-    await this.db.batch([
-      this.db.prepare('DELETE FROM nav_link_visits WHERE user_id = ?1 AND link_id = ?2').bind(this.userId, id),
-      this.db.prepare('DELETE FROM nav_link_tags WHERE user_id = ?1 AND link_id = ?2').bind(this.userId, id),
-      this.db.prepare('DELETE FROM nav_links WHERE user_id = ?1 AND id = ?2').bind(this.userId, id),
-    ])
+    await this.deleteLinks([id])
   }
 
   async reorderLinks(scope: 'pinned' | 'category', orderedIds: readonly string[], categoryId?: string, hiddenCategoryIds?: ReadonlySet<string>): Promise<void> {
@@ -637,17 +634,88 @@ export class NavStore {
   }
 
   async deleteLinks(ids: readonly string[]): Promise<{ deleted: number; failed: string[] }> {
-    const owned = new Set((await this.linksByIds(ids)).map((row) => row.id))
+    const ownedRows = await this.linksByIds(ids)
+    const owned = new Set(ownedRows.map((row) => row.id))
     const valid = ids.filter((id) => owned.has(id))
-    // Three statements per link — visits, tags and the link itself — so the id chunk follows the batch ceiling.
-    for (const chunk of inChunks(valid, Math.floor(MAX_BATCH_STATEMENTS / 3))) {
-      await this.db.batch(chunk.flatMap((id) => [
-        this.db.prepare('DELETE FROM nav_link_visits WHERE user_id = ?1 AND link_id = ?2').bind(this.userId, id),
-        this.db.prepare('DELETE FROM nav_link_tags WHERE user_id = ?1 AND link_id = ?2').bind(this.userId, id),
-        this.db.prepare('DELETE FROM nav_links WHERE user_id = ?1 AND id = ?2').bind(this.userId, id),
-      ]))
+    if (valid.length) {
+      const [tagRows, visits] = await Promise.all([this.linkTagRows(), this.visits()])
+      const tagsByLink = new Map<string, string[]>()
+      for (const row of tagRows) {
+        const tags = tagsByLink.get(row.link_id) ?? []
+        tags.push(row.tag)
+        tagsByLink.set(row.link_id, tags)
+      }
+      const byId = new Map(ownedRows.map((row) => [row.id, row]))
+      const deletedAt = Date.now()
+      // Four statements per link — trash snapshot, visits, tags and the link itself.
+      for (const chunk of inChunks(valid, Math.floor(MAX_BATCH_STATEMENTS / 4))) {
+        await this.db.batch(chunk.flatMap((id) => {
+          const row = byId.get(id)!
+          const entry: NavTrashEntry = {
+            link: { ...rowToLink(row), tags: tagsByLink.get(id) ?? [] },
+            deletedAt,
+            ...(visits[id] ? { visit: visits[id] } : {}),
+          }
+          return [
+            this.db.prepare(`INSERT INTO nav_trash (user_id, link_id, payload, deleted_at) VALUES (?1, ?2, ?3, ?4)
+              ON CONFLICT(user_id, link_id) DO UPDATE SET payload = excluded.payload, deleted_at = excluded.deleted_at`)
+              .bind(this.userId, id, JSON.stringify(entry), deletedAt),
+            this.db.prepare('DELETE FROM nav_link_visits WHERE user_id = ?1 AND link_id = ?2').bind(this.userId, id),
+            this.db.prepare('DELETE FROM nav_link_tags WHERE user_id = ?1 AND link_id = ?2').bind(this.userId, id),
+            this.db.prepare('DELETE FROM nav_links WHERE user_id = ?1 AND id = ?2').bind(this.userId, id),
+          ]
+        }))
+      }
     }
     return { deleted: valid.length, failed: ids.filter((id) => !owned.has(id)) }
+  }
+
+  private parseTrash(row: { link_id: string; payload: string; deleted_at: number }): NavTrashEntry | null {
+    try {
+      const parsed = JSON.parse(row.payload) as Partial<NavTrashEntry>
+      if (!parsed.link || typeof parsed.link.id !== 'string' || typeof parsed.link.title !== 'string' || typeof parsed.link.url !== 'string') {
+        console.warn('[inkstone] Navigation trash payload is invalid:', row.link_id)
+        return null
+      }
+      return { link: { ...parsed.link, tags: parsed.link.tags ?? [] }, deletedAt: row.deleted_at, ...(parsed.visit ? { visit: parsed.visit } : {}) }
+    } catch (error) {
+      console.warn('[inkstone] Navigation trash payload could not be read:', { linkId: row.link_id, error })
+      return null
+    }
+  }
+
+  async trash(): Promise<NavTrashEntry[]> {
+    const { results } = await this.db.prepare('SELECT link_id, payload, deleted_at FROM nav_trash WHERE user_id = ?1 ORDER BY deleted_at DESC, link_id ASC')
+      .bind(this.userId).all<{ link_id: string; payload: string; deleted_at: number }>()
+    return results.map((row) => this.parseTrash(row)).filter((entry): entry is NavTrashEntry => entry !== null)
+  }
+
+  async restoreTrash(id: string, fallbackCategoryId?: string): Promise<NavLink> {
+    const row = await this.db.prepare('SELECT link_id, payload, deleted_at FROM nav_trash WHERE user_id = ?1 AND link_id = ?2')
+      .bind(this.userId, id).first<{ link_id: string; payload: string; deleted_at: number }>()
+    const entry = row ? this.parseTrash(row) : null
+    if (!entry) throw ApiError.notFound('Trashed link not found')
+    if (await this.linkRow(id)) throw ApiError.conflict('Link already exists')
+    const categoryId = await this.category(entry.link.categoryId) ? entry.link.categoryId : fallbackCategoryId
+    if (!categoryId || !(await this.category(categoryId))) throw ApiError.conflict('Choose an existing category')
+    const link = { ...entry.link, categoryId }
+    await this.db.prepare(`INSERT INTO nav_links (id, user_id, title, url, icon, description, category_id, pinned, pinned_order, sort_order, created_at, updated_at)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+      ON CONFLICT(user_id, id) DO UPDATE SET title = excluded.title, url = excluded.url, icon = excluded.icon, description = excluded.description, category_id = excluded.category_id, pinned = excluded.pinned, pinned_order = excluded.pinned_order, sort_order = excluded.sort_order, updated_at = excluded.updated_at`)
+      .bind(link.id, this.userId, link.title, link.url, link.icon, link.description, link.categoryId, link.pinned ? 1 : 0, link.pinnedOrder, link.sortOrder, link.createdAt, Date.now())
+      .run()
+    await this.setLinkTags(link.id, link.tags)
+    if (entry.visit) {
+      await this.db.prepare(`INSERT INTO nav_link_visits (user_id, link_id, last_visited_at, visit_count) VALUES (?1, ?2, ?3, ?4)
+        ON CONFLICT(user_id, link_id) DO UPDATE SET visit_count = excluded.visit_count, last_visited_at = excluded.last_visited_at`)
+        .bind(this.userId, link.id, entry.visit.lastVisitedAt, entry.visit.visitCount).run()
+    }
+    await this.db.prepare('DELETE FROM nav_trash WHERE user_id = ?1 AND link_id = ?2').bind(this.userId, id).run()
+    return link
+  }
+
+  async purgeTrash(id: string): Promise<void> {
+    await this.db.prepare('DELETE FROM nav_trash WHERE user_id = ?1 AND link_id = ?2').bind(this.userId, id).run()
   }
 
   async moveLinks(ids: readonly string[], categoryId: string): Promise<{ moved: number; failed: string[] }> {
@@ -906,6 +974,7 @@ export class NavStore {
       ])
     }
     await this.db.prepare('DELETE FROM nav_link_visits WHERE user_id = ?1').bind(this.userId).run()
+    await this.db.prepare('DELETE FROM nav_trash WHERE user_id = ?1').bind(this.userId).run()
     const visits = Object.entries(backup.visits ?? {})
       .map(([id, visit]) => [written.linkIdMap[id] ?? id, visit] as const)
       .filter(([id]) => linkIds.has(id))

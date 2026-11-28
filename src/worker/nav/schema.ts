@@ -116,6 +116,16 @@ export const NAV_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_nav_unlocks_category
      ON nav_category_unlocks(user_id, category_id, expires_at)`,
 
+  `CREATE TABLE IF NOT EXISTS nav_trash (
+    user_id TEXT NOT NULL,
+    link_id TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    deleted_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, link_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_nav_trash_user_time
+     ON nav_trash(user_id, deleted_at)`,
+
   `CREATE TABLE IF NOT EXISTS nav_link_tags (
     user_id TEXT NOT NULL,
     link_id TEXT NOT NULL,
@@ -144,6 +154,7 @@ export const NAV_REQUIRED_TABLES = [
   'nav_icons',
   'nav_icon_deletions',
   'nav_favicons',
+  'nav_trash',
   'nav_link_tags',
   'nav_category_unlocks',
   'nav_secrets',
@@ -158,6 +169,7 @@ export const NAV_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> =
   nav_icons: ['id', 'user_id', 'object_key', 'content_type', 'byte_size', 'width', 'height', 'source', 'source_url', 'created_at'],
   nav_icon_deletions: ['user_id', 'object_key', 'created_at', 'attempts'],
   nav_favicons: ['user_id', 'domain', 'icon', 'updated_at'],
+  nav_trash: ['user_id', 'link_id', 'payload', 'deleted_at'],
   nav_link_tags: ['user_id', 'link_id', 'tag'],
   nav_category_unlocks: ['user_id', 'category_id', 'token_hash', 'expires_at', 'created_at'],
   nav_secrets: ['user_id', 'key', 'ciphertext', 'hint', 'updated_at'],
@@ -171,6 +183,7 @@ export const NAV_REQUIRED_INDEXES = [
   'idx_nav_visits_user_time',
   'idx_nav_icons_user',
   'idx_nav_icon_deletions_created',
+  'idx_nav_trash_user_time',
   'idx_nav_link_tags_user_tag',
   'idx_nav_unlocks_expiry',
   'idx_nav_unlocks_category',

@@ -39,6 +39,7 @@ import { NavBackupModal } from './NavBackupPanel'
 import { CategoryManagerModal, UnlockModal } from './NavCategories'
 import { LinkCheckerModal } from './NavChecker'
 import { NavDuplicatesModal } from './NavDuplicatesModal'
+import { NavTrashModal } from './NavTrashModal'
 import { ImportExportModal, QrModal } from './NavImport'
 
 const NAV_WRITE_TOOLS = new Set([
@@ -282,6 +283,7 @@ function NavAppContent() {
   const [categoryFilter, setCategoryFilter] = useState('')
   const [checkerOpen, setCheckerOpen] = useState(false)
   const [duplicatesOpen, setDuplicatesOpen] = useState(false)
+  const [trashOpen, setTrashOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [backupOpen, setBackupOpen] = useState(false)
@@ -899,6 +901,7 @@ function NavAppContent() {
             <Button size="sm" variant="secondary" className="min-h-11 md:min-h-0" icon={detailed ? <Rows3 size={14} /> : <LayoutGrid size={14} />} onClick={toggleCardStyle} title={t('nav.card_style')}><span className="hidden sm:inline">{detailed ? t('nav.card_switch_simple') : t('nav.card_switch_detailed')}</span></Button>
             <Button size="sm" variant="secondary" className="min-h-11 md:min-h-0" icon={<Unplug size={14} />} onClick={() => setCheckerOpen(true)} title={t('nav.checker')}><span className="hidden sm:inline">{t('nav.checker')}</span></Button>
             <Button size="sm" variant="secondary" className="min-h-11 md:min-h-0" icon={<Copy size={14} />} onClick={() => setDuplicatesOpen(true)} title={t('nav.duplicates.title')}><span className="hidden sm:inline">{t('nav.duplicates.title')}</span></Button>
+            <Button size="sm" variant="secondary" className="min-h-11 md:min-h-0" icon={<Trash2 size={14} />} onClick={() => setTrashOpen(true)} title={t('nav.trash.title')}><span className="hidden sm:inline">{t('nav.trash.title')}</span></Button>
             <Button size="sm" variant="primary" className="min-h-11 md:min-h-0" icon={<Plus size={14} />} onClick={() => openEditor()}>{t('nav.add')}</Button>
             <IconButton label={t('nav.ai.open')} className="min-h-11 min-w-11 md:min-h-0 md:min-w-0" active={assistantDockOpen} onClick={() => setAssistantDock(!assistantDockOpen)}><Bot size={15} /></IconButton>
             <IconButton ref={settingsAnchor} label={t('nav.settings')} className="min-h-11 min-w-11 md:min-h-0 md:min-w-0" onClick={() => setSettingsMenuOpen(true)}><Settings size={15} /></IconButton>
@@ -1063,6 +1066,7 @@ function NavAppContent() {
       />
       <LinkCheckerModal open={checkerOpen} onClose={() => setCheckerOpen(false)} onEditLink={(link) => { setCheckerOpen(false); openEditor(link) }} />
       <NavDuplicatesModal open={duplicatesOpen} onClose={() => setDuplicatesOpen(false)} />
+      <NavTrashModal open={trashOpen} onClose={() => setTrashOpen(false)} />
       <ImportExportModal open={importOpen} onClose={() => setImportOpen(false)} />
       <QrModal open={Boolean(qr)} onClose={() => setQr(null)} url={qr?.url ?? ''} title={qr?.title ?? ''} />
       <NavSettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />

@@ -28,7 +28,9 @@ import type {
   NavDuplicateGroup,
   NavImportCategory,
   NavImportLink,
+  NavLink,
   NavSearchResult,
+  NavTrashEntry,
   NavSettings,
 } from '@shared/nav/model'
 
@@ -102,6 +104,9 @@ export async function navFetch<T>(path: string, options: NavRequestOptions = {})
 export const navApi = {
   bootstrap: (unlocks: readonly string[], offset = 0) => navFetch<NavBootstrapResponse>(`/api/nav${offset ? `?offset=${offset}` : ''}`, { unlocks }),
   duplicates: (unlocks?: readonly string[]) => navFetch<{ groups: NavDuplicateGroup[] }>('/api/nav/duplicates', { unlocks }),
+  trash: (unlocks?: readonly string[]) => navFetch<{ entries: NavTrashEntry[] }>('/api/nav/trash', { unlocks }),
+  restoreTrash: (id: string, fallbackCategoryId?: string, unlocks?: readonly string[]) => navFetch<{ link: NavLink }>(`/api/nav/trash/${id}/restore`, { method: 'POST', body: { fallbackCategoryId }, unlocks }),
+  purgeTrash: (id: string, unlocks?: readonly string[]) => navFetch<{ ok: true }>(`/api/nav/trash/${id}`, { method: 'DELETE', unlocks }),
   search: (query: string, categoryId: string | null, includeChildren: boolean, offset = 0, unlocks?: readonly string[], tag?: string | null) => {
     const params = new URLSearchParams({ q: query, offset: String(offset), includeChildren: includeChildren ? '1' : '0' })
     if (tag) params.set('tag', tag)
