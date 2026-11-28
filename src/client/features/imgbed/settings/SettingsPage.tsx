@@ -64,10 +64,15 @@ function StatusTab(): ReactElement {
     try {
       const payload = JSON.parse(await file.text()) as { files?: unknown[]; settings?: unknown }
       const files = Array.isArray(payload.files) ? payload.files : []
-      for (let index = 0; index < files.length; index += 50) {
-        await imgbedApi('/api/imgbed/manage/restore', { method: 'POST', body: { format: 'inkstone-imgbed-backup', version: 1, files: files.slice(index, index + 50), settings: index === 0 ? payload.settings : undefined } })
+      let failedFiles = 0
+      let failedSettings = 0
+      for (let index = 0; index < Math.max(1, files.length); index += 50) {
+        const result = await imgbedApi<{ failedFiles: number; settingErrors: unknown[] }>('/api/imgbed/manage/restore', { method: 'POST', body: { format: 'inkstone-imgbed-backup', version: 1, files: files.slice(index, index + 50), settings: index === 0 ? payload.settings : undefined } })
+        failedFiles += result.failedFiles
+        failedSettings += result.settingErrors.length
       }
-      toast({ title: t('imgbed.settings.restore_done' as never), tone: 'success' })
+      if (failedFiles || failedSettings) toast({ title: t('imgbed.settings.restore_partial' as never, { files: failedFiles, settings: failedSettings }), tone: 'warning' })
+      else toast({ title: t('imgbed.settings.restore_done' as never), tone: 'success' })
       load()
     } catch (reason) { toast({ title: reason instanceof Error ? reason.message : t('imgbed.common.error'), tone: 'danger' }) }
   }

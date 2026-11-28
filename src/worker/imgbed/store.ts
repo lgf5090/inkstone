@@ -177,6 +177,16 @@ export async function insertFile(db: D1Database, file: InsertFileInput): Promise
   ).run()
 }
 
+export async function restoreFileState(
+  db: D1Database,
+  id: string,
+  state: { createdAt: number; updatedAt: number; favorite: boolean; pinned: boolean },
+): Promise<void> {
+  await db.prepare(
+    'UPDATE imgbed_files SET created_at = ?2, updated_at = ?3, favorite = ?4, pinned = ?5 WHERE id = ?1',
+  ).bind(id, state.createdAt, state.updatedAt, state.favorite ? 1 : 0, state.pinned ? 1 : 0).run()
+}
+
 export async function updateFileMetadata(
   db: D1Database,
   id: string,

@@ -1,0 +1,102 @@
+// @vitest-environment node
+import { Hono } from 'hono'
+import { DatabaseSync } from 'node:sqlite'
+import { describe, expect, it } from 'vitest'
+import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
+import { errorResponse } from '../src/worker/lib/errors'
+import { makeD1 } from './doubles/d1-sqlite'
+import { testBindings } from './doubles/bindings'
+import { createToken } from '../src/worker/imgbed/tokens'
+import { imgbedManageRoutes } from '../src/worker/imgbed/manage'
+import { insertFile } from '../src/worker/imgbed/store'
+import type { AppBindings } from '../src/worker/env'
+
+function setup() {
+  const sqlite = new DatabaseSync(':memory:')
+  for (const statement of SCHEMA_STATEMENTS) sqlite.exec(statement)
+  const db = makeD1(sqlite)
+  const env = testBindings(db)
+  const app = new Hono<AppBindings>()
+  app.onError((error, c) => errorResponse(c, error))
+  app.route('/api/imgbed', imgbedManageRoutes)
+  return { db, env, app }
+}
+
+async function token(db: D1Database) {
+  return (await createToken(db, { name: 'restore', scopes: ['manage'], expiresAt: null, autoDelete: false, createdBy: 'owner' })).token
+}
+
+function rawFile(id: string) {
+  return {
+    id, objectKey: '', fileName: id.split('/').pop(), fileType: 'image/png', sizeBytes: 0,
+    width: null, height: null, uploadIp: null, uploadAddress: null, listType: 'None', label: 'None',
+    directory: '', source: 'external', externalLink: 'https://example.com/x.png', channel: 'External',
+    channelName: 'External', channelId: 'external', isChunked: false, parts: null, uploaderId: null,
+    createdAt: 100, updatedAt: 200, favorite: false, pinned: false, tags: [],
+  }
+}
+
+describe('imgbed backup restore', () => {
+  it('rejects more than 50 files instead of silently truncating', async () => {
+    const { db, env, app } = setup()
+    const bearer = await token(db)
+    const response = await app.request('/api/imgbed/manage/restore', {
+      method: 'POST', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ format: 'inkstone-imgbed-backup', version: 1, files: Array.from({ length: 51 }, (_, index) => rawFile(`a/${index}.png`)) }),
+    }, env)
+    expect(response.status).toBe(413)
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM imgbed_files').first<{ n: number }>()).toEqual({ n: 0 })
+  })
+
+  it('returns per-file errors while restoring valid records', async () => {
+    const { db, env, app } = setup()
+    const bearer = await token(db)
+    const response = await app.request('/api/imgbed/manage/restore', {
+      method: 'POST', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ format: 'inkstone-imgbed-backup', version: 1, files: [rawFile(''), rawFile('valid.png')] }),
+    }, env)
+    expect(response.status).toBe(207)
+    const body = await response.json() as { restoredFiles: number; failedFiles: number; fileErrors: { id: string; error: string }[] }
+    expect(body.restoredFiles).toBe(1)
+    expect(body.failedFiles).toBe(1)
+    expect(body.fileErrors[0]?.error).toBe('invalid id')
+    expect(await db.prepare("SELECT id FROM imgbed_files WHERE id = 'valid.png'").first()).toBeTruthy()
+  })
+
+  it('restores timestamps and false favorite/pinned values faithfully', async () => {
+    const { db, env, app } = setup()
+    await insertFile(db, {
+      id: 'same.png', objectKey: '', fileName: 'same.png', fileType: 'image/png', sizeBytes: 0,
+      width: null, height: null, uploadIp: null, uploadAddress: null, source: 'external',
+      externalLink: 'https://example.com/old.png', channel: 'External', channelName: 'External', channelId: 'external',
+      uploaderId: null, createdAt: 1, listType: 'None', label: 'None',
+    })
+    await db.prepare("UPDATE imgbed_files SET favorite = 1, pinned = 1, updated_at = 2 WHERE id = 'same.png'").run()
+    const bearer = await token(db)
+    const response = await app.request('/api/imgbed/manage/restore', {
+      method: 'POST', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ format: 'inkstone-imgbed-backup', version: 1, files: [rawFile('same.png')] }),
+    }, env)
+    expect(response.status).toBe(200)
+    const row = await db.prepare("SELECT created_at, updated_at, favorite, pinned FROM imgbed_files WHERE id = 'same.png'").first()
+    expect(row).toEqual({ created_at: 100, updated_at: 200, favorite: 0, pinned: 0 })
+  })
+
+  it('reports invalid settings groups instead of swallowing them', async () => {
+    const { db, env, app } = setup()
+    const bearer = await token(db)
+    const response = await app.request('/api/imgbed/manage/restore', {
+      method: 'POST', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        format: 'inkstone-imgbed-backup', version: 1, files: [],
+        settings: { page: { urlPrefix: 'not-a-url' }, upload: { maxFileSizeMB: 123 } },
+      }),
+    }, env)
+    expect(response.status).toBe(207)
+    const body = await response.json() as { restoredSettings: number; settingErrors: { group: string; error: string }[] }
+    expect(body.restoredSettings).toBe(1)
+    expect(body.settingErrors[0]?.group).toBe('page')
+    const upload = await db.prepare("SELECT value FROM imgbed_settings WHERE key = 'upload'").first<{ value: string }>()
+    expect(JSON.parse(upload!.value).maxFileSizeMB).toBe(123)
+  })
+})

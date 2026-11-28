@@ -12,6 +12,7 @@ import {
   type ImgbedFile,
   type ImgbedLinkFormat,
   type ImgbedListQuery,
+  type ImgbedPart,
 } from '@shared/imgbed/model'
 import { parseSettingsGroup, type ImgbedOthersSettings, type ImgbedSecuritySettings } from '@shared/imgbed/settings'
 import { requireImgbedActor, type ImgbedActor } from './auth'
@@ -35,6 +36,7 @@ import {
   renameFileRow,
   removeFileTags,
   replaceFileTags,
+  restoreFileState,
   saveSettingsGroup,
   customerRows,
 } from './store'
@@ -467,12 +469,18 @@ imgbedManageRoutes.post('/manage/restore', async (c) => {
     format?: string; version?: number; files?: Record<string, unknown>[]; settings?: Record<string, unknown>
   } | null
   if (body?.format !== 'inkstone-imgbed-backup' || body.version !== 1) throw ApiError.badRequest('Unsupported backup format')
+  if (body.files !== undefined && !Array.isArray(body.files)) throw ApiError.badRequest('files must be an array')
+  if (body.settings !== undefined && (!body.settings || typeof body.settings !== 'object' || Array.isArray(body.settings))) throw ApiError.badRequest('settings must be an object')
+  const files = body.files ?? []
+  if (files.length > 50) throw ApiError.tooLarge('Restore at most 50 files per request')
   let restoredFiles = 0
-  let failedFiles = 0
-  for (const raw of (body.files ?? []).slice(0, 50)) {
+  const fileErrors: { id: string; error: string }[] = []
+  for (const raw of files) {
+    const id = sanitizeFolderPath(String(raw.id ?? ''))
     try {
-      const id = sanitizeFolderPath(String(raw.id ?? ''))
       if (!id) throw new Error('invalid id')
+      const createdAt = Number.isFinite(Number(raw.createdAt)) ? Number(raw.createdAt) : Date.now()
+      const updatedAt = Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : createdAt
       await insertFile(c.env.DB, {
         id,
         objectKey: String(raw.objectKey ?? ''),
@@ -491,23 +499,24 @@ imgbedManageRoutes.post('/manage/restore', async (c) => {
         channelName: String(raw.channelName ?? 'R2'),
         channelId: String(raw.channelId ?? ''),
         isChunked: raw.isChunked === true || raw.isChunked === 1,
-        parts: Array.isArray(raw.parts) ? raw.parts as never : null,
+        parts: Array.isArray(raw.parts) ? raw.parts as ImgbedPart[] : null,
         uploaderId: typeof raw.uploaderId === 'string' ? raw.uploaderId : null,
-        createdAt: Number.isFinite(Number(raw.createdAt)) ? Number(raw.createdAt) : Date.now(),
+        createdAt,
       })
       if (Array.isArray(raw.tags)) await replaceFileTags(c.env.DB, id, normalizeTags(raw.tags.map(String)))
-      if (raw.favorite === true || raw.favorite === 1 || raw.pinned === true || raw.pinned === 1) {
-        await setFileFlags(c.env.DB, [id], {
-          ...(raw.favorite === true || raw.favorite === 1 ? { favorite: true } : {}),
-          ...(raw.pinned === true || raw.pinned === 1 ? { pinned: true } : {}),
-        })
-      }
+      await restoreFileState(c.env.DB, id, {
+        createdAt,
+        updatedAt,
+        favorite: raw.favorite === true || raw.favorite === 1,
+        pinned: raw.pinned === true || raw.pinned === 1,
+      })
       restoredFiles++
-    } catch {
-      failedFiles++
+    } catch (error) {
+      fileErrors.push({ id, error: error instanceof Error ? error.message : 'restore_failed' })
     }
   }
   let restoredSettings = 0
+  const settingErrors: { group: string; error: string }[] = []
   if (body.settings) {
     for (const group of ['page', 'upload', 'security', 'others', 'ai'] as const) {
       const value = body.settings[group]
@@ -525,11 +534,18 @@ imgbedManageRoutes.post('/manage/restore', async (c) => {
         }
         await saveSettingsGroup(c.env.DB, group, parsed)
         restoredSettings++
-      } catch {
+      } catch (error) {
+        settingErrors.push({ group, error: error instanceof Error ? error.message : 'restore_failed' })
       }
     }
   }
-  return c.json({ restoredFiles, failedFiles, restoredSettings }, failedFiles ? 207 : 200)
+  return c.json({
+    restoredFiles,
+    failedFiles: fileErrors.length,
+    fileErrors,
+    restoredSettings,
+    settingErrors,
+  }, fileErrors.length || settingErrors.length ? 207 : 200)
 })
 
 imgbedManageRoutes.get('/manage/customers', async (c) => {
