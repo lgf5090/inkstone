@@ -87,4 +87,10 @@ describe('RSS responsive layout contract', () => {
     expect(app).toContain('!focus && !listHiddenForDock')
     expect(app).toContain('forceBack={listHiddenForDock}')
   })
+
+  it('reinforces active filters and open rows with more than color', () => {
+    expect(rule(".rss-tap-target [role='radio'][aria-checked='true']")).toContain('font-weight: 600')
+    expect(rule(".rss-tap-target [role='radio'][aria-checked='false']")).toContain('font-weight: 400')
+    expect(listParts).toContain('ring-1 ring-inset ring-[var(--accent)]')
+  })
 })

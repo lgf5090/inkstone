@@ -180,7 +180,9 @@ function ArticleRow({ entry, feed, unread, starred, picked, open, density, image
         'transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)]',
         'focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]',
         compact ? 'py-1.5' : 'py-2.5',
-        open ? 'bg-[var(--accent-soft)]' : picked ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]',
+        open
+          ? 'bg-[var(--accent-soft)] ring-1 ring-inset ring-[var(--accent)]'
+          : picked ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]',
       )}
     >
       <span

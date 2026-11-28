@@ -28,6 +28,14 @@
   }
 }
 
+.rss-tap-target [role='radio'][aria-checked='true'] {
+  font-weight: 600;
+}
+
+.rss-tap-target [role='radio'][aria-checked='false'] {
+  font-weight: 400;
+}
+
 .rss-reader-footer {
   padding-bottom: calc(0.375rem + env(safe-area-inset-bottom, 0px));
 }
