@@ -16,6 +16,7 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { requireAuth } from '../middleware/auth'
 import { MusicStore } from '../music/store'
+import { MUSIC_DEPRECATION_SUNSET } from '../music/deprecation'
 import { selectMusicStorage } from '../music/storage'
 import { musicProviderFor } from '../music/providers/account'
 import { MusicProviderError, type MusicProvider } from '../music/providers/types'
@@ -105,6 +106,11 @@ musicRoutes.get('/health', async (c) => {
     netease: Boolean(account),
     upstream: upstream === 'external',
     account: { netease: Boolean(account) },
+    deprecations: {
+      fields: ['netease', 'upstream', 'account'],
+      replacement: { netease: 'provider', upstream: 'provider', account: null },
+      sunset: MUSIC_DEPRECATION_SUNSET,
+    },
   })
 })
 

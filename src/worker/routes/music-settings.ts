@@ -18,6 +18,7 @@ import { ApiError } from '../lib/errors'
 import { readJson } from '../lib/request'
 import { requireOwner } from '../middleware/auth'
 import { MusicStore } from '../music/store'
+import { markMusicRouteDeprecated } from '../music/deprecation'
 import { normalizeMusicSettings, recordOf } from '../music/settings'
 
 const SETTINGS_BODY_LIMIT = MUSIC_LIMITS.settingsMaxBytes
@@ -136,6 +137,7 @@ musicSettingsRoutes.put('/source-overrides/:trackKey', async (c) => {
 })
 
 musicSettingsRoutes.delete('/source-overrides/:trackKey', async (c) => {
+  markMusicRouteDeprecated(c, '/api/music/settings/source-overrides/{trackKey}')
   const store = new MusicStore(c.env.DB, c.get('userId'))
   const removed = await store.deleteSourceOverride(sourceOverrideKey(c.req.param('trackKey')))
   return c.json({ removed })

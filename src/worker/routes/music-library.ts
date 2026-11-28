@@ -46,6 +46,7 @@ import {
   type MusicTrackInput,
 } from '../music/store'
 import { listMusicUploads } from '../music/upload-store'
+import { markMusicRouteDeprecated } from '../music/deprecation'
 import { inspectMusicCover } from '../music/metadata'
 import { translateMusicLyrics } from '../music/lyrics-ai'
 
@@ -582,6 +583,7 @@ musicLibraryRoutes.post('/playlists/:id/items', async (c) => {
 })
 
 musicLibraryRoutes.put('/playlists/:id/items/order', async (c) => {
+  markMusicRouteDeprecated(c)
   const body = await readJson<{ trackIds?: unknown }>(c, TRACK_BODY_LIMIT)
   if (!Array.isArray(body.trackIds)) throw ApiError.badRequest('trackIds must be a list')
   if (body.trackIds.length > MUSIC_LIMITS.playlistItems) {

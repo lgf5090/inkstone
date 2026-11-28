@@ -253,6 +253,11 @@ export interface MusicHealth {
   netease: boolean
   upstream: boolean
   account?: { netease: boolean }
+  deprecations?: {
+    fields: string[]
+    replacement: Record<string, string | null>
+    sunset: string
+  }
 }
 
 export interface MusicUploadInit {

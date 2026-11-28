@@ -34,6 +34,7 @@ import { newId } from '../lib/id'
 import { encryptMusicMountToken } from '../lib/crypto'
 import { readFormDataWithinLimit, readJson } from '../lib/request'
 import { MusicDownloadStore } from '../music/download-store'
+import { markMusicRouteDeprecated } from '../music/deprecation'
 import { MusicStore, normalizeMusicPage } from '../music/store'
 import { musicProviderFor } from '../music/providers/account'
 import { createMusicSourceResolver, resolveMusicSource } from '../music/providers/source'
@@ -808,6 +809,7 @@ musicDriveRoutes.post('/alist', async (c) => {
 })
 
 musicDriveRoutes.patch('/alist/:id', async (c) => {
+  markMusicRouteDeprecated(c)
   const body = await readJson<Record<string, unknown>>(c, MOUNT_BODY_LIMIT)
   const store = new MusicStore(c.env.DB, c.get('userId'))
   const id = c.req.param('id')
@@ -971,6 +973,7 @@ musicDriveRoutes.get('/alist/:id/search', async (c) => {
 })
 
 musicDriveRoutes.post('/alist/:id/test', async (c) => {
+  markMusicRouteDeprecated(c)
   const store = new MusicStore(c.env.DB, c.get('userId'))
   const id = c.req.param('id')
   try {

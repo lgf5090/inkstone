@@ -124,7 +124,19 @@ describe('music route authentication and health', () => {
       netease: false,
       upstream: false,
       account: { netease: false },
+      deprecations: {
+        fields: ['netease', 'upstream', 'account'],
+        replacement: { netease: 'provider', upstream: 'provider', account: null },
+        sunset: '2027-03-31T00:00:00Z',
+      },
     })
+  })
+  it('marks the legacy source-override delete with a migration window', async () => {
+    const response = await call('DELETE', '/api/music/settings/source-overrides/netease%3A42')
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Deprecation')).toBe('true')
+    expect(response.headers.get('Sunset')).toBe('Wed, 31 Mar 2027 00:00:00 GMT')
+    expect(response.headers.get('Link')).toContain('rel="successor-version"')
   })
 })
 
