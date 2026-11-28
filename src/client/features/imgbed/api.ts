@@ -13,7 +13,7 @@ import { t } from '../../lib/i18n'
 
 export interface ImgbedConfigResponse {
   page: ImgbedPageSettings
-  upload: Pick<ImgbedUploadSettings, 'maxFileSizeMB' | 'chunkThresholdMB' | 'partSizeMB' | 'allowedFileTypes' | 'stripMetadata' | 'watermark' | 'loadBalance'>
+  upload: Pick<ImgbedUploadSettings, 'maxFileSizeMB' | 'chunkThresholdMB' | 'partSizeMB' | 'allowedFileTypes' | 'stripMetadata' | 'watermark' | 'guestUpload' | 'loadBalance'>
   channels: { id: string; type: string; name: string; fixed: boolean }[]
   user: { id: string; role: string | null }
 }

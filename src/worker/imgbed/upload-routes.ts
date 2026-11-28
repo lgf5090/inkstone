@@ -1,12 +1,12 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
-import { requireImgbedActor } from './auth'
+import { requireImgbedActor, resolveImgbedActor, type ImgbedActor } from './auth'
 import { StorageError } from './storage'
 import { moderateUploadedImage, uploadSingle, type UploadQuery } from './upload-service'
 import { buildFileId, resolveFileType, sanitizeFileName, sanitizeFolderPath, type ImgbedFile, type ImgbedPart, type ImgbedChannelType } from '@shared/imgbed/model'
 import { deleteFileRow, deleteUploadParts, fileExists, getSettingsGroup, insertFile, listUploadParts, upsertUploadPart } from './store'
-import { parseSecuritySettings } from '@shared/imgbed/settings'
+import { parseSecuritySettings, parseUploadSettings } from '@shared/imgbed/settings'
 import { lookupAddress } from './upload-service'
 import { assertUploadAllowed, assertUploadFileType, detectUploadFileType, readUploadBody, readUploadForm, readUploadJson } from './upload-guard'
 import { availableChannelsForUpload, invalidateChannelUsage, resolveSessionChannel } from './channels'
@@ -17,6 +17,7 @@ import { ImgbedSettingsError } from '@shared/imgbed/settings'
 import { imgbedMetric } from './metrics'
 import { UrlGuardError, assertPublicHttpUrl } from './url-guard'
 import { stripImageMetadata } from './metadata'
+import { requestClientIp } from '../lib/request'
 
 export const imgbedUploadRoutes = new Hono<AppBindings>()
 
@@ -46,13 +47,33 @@ function uploadFailure(c: { json: (body: unknown, status?: number) => Response }
   return c.json({ error: { code: 'UPLOAD_FAILED', message: 'The upload failed' } }, 500)
 }
 
+async function requireUploadActor(c: Context<AppBindings>): Promise<ImgbedActor> {
+  const actor = await resolveImgbedActor(c)
+  if (actor) {
+    const authorized = await requireImgbedActor(c, 'upload')
+    if (!authorized) throw ApiError.unauthenticated()
+    return authorized
+  }
+  if (c.req.header('authorization')) throw ApiError.unauthenticated()
+  const upload = parseUploadSettings(await getSettingsGroup(c.env.DB, 'upload'))
+  if (!upload.guestUpload.enabled) throw ApiError.unauthenticated()
+  const ip = requestClientIp(c.req.raw, c.env.TRUSTED_PROXY_CIDRS)
+  return { kind: 'guest', userId: 'guest', role: null, scopes: ['upload'], actorKey: `guest:${ip}` }
+}
+
+async function queryForActor(c: Context<AppBindings>, actor: ImgbedActor, query: UploadQuery): Promise<UploadQuery> {
+  if (actor.kind !== 'guest') return query
+  const upload = parseUploadSettings(await getSettingsGroup(c.env.DB, 'upload'))
+  return { ...query, uploadFolder: upload.guestUpload.folder, uploadChannel: undefined, channelName: undefined, uploadNameType: undefined }
+}
+
 imgbedUploadRoutes.post('/upload', async (c) => {
   try {
-    const actor = await requireImgbedActor(c, 'upload')
-    if (!actor) throw ApiError.unauthenticated()
-    await assertUploadAllowed(c.env, c.req.raw)
+    const actor = await requireUploadActor(c)
+    await assertUploadAllowed(c.env, c.req.raw, actor.kind === 'guest')
     const form = await readUploadForm(c.req.raw)
-    const result = await uploadSingle(c.env, c.env.DB, actor, c.req.raw, form, queryFrom(c.req.url), { skipUploadGuard: true })
+    const query = await queryForActor(c, actor, queryFrom(c.req.url))
+    const result = await uploadSingle(c.env, c.env.DB, actor, c.req.raw, form, query, { skipUploadGuard: true })
     return c.json([result])
   } catch (error) {
     return uploadFailure(c, error)
@@ -98,9 +119,8 @@ function canonical(type: string): string {
 
 imgbedUploadRoutes.post('/uploads/init', async (c) => {
   try {
-    const actor = await requireImgbedActor(c, 'upload')
-    if (!actor) throw ApiError.unauthenticated()
-    await assertUploadAllowed(c.env, c.req.raw)
+    const actor = await requireUploadActor(c)
+    await assertUploadAllowed(c.env, c.req.raw, actor.kind === 'guest')
     const body = await readUploadJson<{
       fileName?: string; fileType?: string; size?: number; folder?: string; nameType?: string;
       channel?: string; channelName?: string
@@ -113,14 +133,15 @@ imgbedUploadRoutes.post('/uploads/init', async (c) => {
     const upload = await getSettingsGroup(c.env.DB, 'upload')
     const configuredMax = Math.max(1, Number(upload.maxFileSizeMB) || 5000) * 1024 * 1024
     if (size > configuredMax) throw new StorageError(`File exceeds ${upload.maxFileSizeMB} MB`, 413, 'file_too_large')
-    const requested = (body?.channel ?? page.defaultUploadChannel) as ImgbedChannelType
+    const guest = actor.kind === 'guest'
+    const requested = (guest ? page.defaultUploadChannel : body?.channel ?? page.defaultUploadChannel) as ImgbedChannelType
     const channels = await availableChannelsForUpload(c.env, c.env.DB)
-    const channel = pickChannel(channels, requested, body?.channelName, upload.loadBalance[requested] === true) ?? channels[0] ?? null
+    const channel = pickChannel(channels, requested, guest ? '' : body?.channelName, upload.loadBalance[requested] === true) ?? channels[0] ?? null
     if (!channel) throw new StorageError('No upload channel is configured', 400, 'no_channel')
     const fileType = resolveFileType(fileName, body?.fileType)
     assertUploadFileType(fileName, fileType, upload.allowedFileTypes)
-    const folder = sanitizeFolderPath(body?.folder ?? page.defaultFolder)
-    const nameType = (body?.nameType ?? page.defaultNameType) as 'default' | 'index' | 'origin' | 'short'
+    const folder = sanitizeFolderPath(guest ? upload.guestUpload.folder : body?.folder ?? page.defaultFolder)
+    const nameType = (guest ? page.defaultNameType : body?.nameType ?? page.defaultNameType) as 'default' | 'index' | 'origin' | 'short'
     const fileId = await buildFileId({ fileName, fileType, folder, nameType, exists: (candidate) => fileExists(c.env.DB, candidate) })
     const id = newId()
     const expiresAt = Date.now() + 24 * 3600 * 1000
@@ -150,7 +171,7 @@ imgbedUploadRoutes.post('/uploads/init', async (c) => {
 
 imgbedUploadRoutes.get('/uploads/:id', async (c) => {
   try {
-    const actor = await requireImgbedActor(c, 'upload')
+    const actor = await requireUploadActor(c)
     const row = await session(c, c.req.param('id'))
     if (row.actor_key !== actor?.actorKey) throw ApiError.forbidden('This upload belongs to another actor')
     const parts = await listUploadParts(c.env.DB, row.id)
@@ -174,8 +195,8 @@ imgbedUploadRoutes.get('/uploads/:id', async (c) => {
 
 imgbedUploadRoutes.put('/uploads/:id/parts/:index', async (c) => {
   try {
-    const actor = await requireImgbedActor(c, 'upload')
-    await assertUploadAllowed(c.env, c.req.raw)
+    const actor = await requireUploadActor(c)
+    await assertUploadAllowed(c.env, c.req.raw, actor.kind === 'guest')
     const row = await session(c, c.req.param('id'))
     if (row.actor_key !== actor?.actorKey) throw ApiError.forbidden('This upload belongs to another actor')
     if (row.status !== 'uploading') throw ApiError.conflict('Upload session is not accepting parts')
@@ -224,8 +245,8 @@ imgbedUploadRoutes.put('/uploads/:id/parts/:index', async (c) => {
 imgbedUploadRoutes.post('/uploads/:id/complete', async (c) => {
   let claimedSessionId: string | null = null
   try {
-    const actor = await requireImgbedActor(c, 'upload')
-    const ip = await assertUploadAllowed(c.env, c.req.raw)
+    const actor = await requireUploadActor(c)
+    const ip = await assertUploadAllowed(c.env, c.req.raw, actor.kind === 'guest')
     const row = await session(c, c.req.param('id'))
     if (row.actor_key !== actor?.actorKey) throw ApiError.forbidden('This upload belongs to another actor')
     if (row.status === 'completed' && row.file_id) {
@@ -303,8 +324,8 @@ imgbedUploadRoutes.post('/uploads/:id/complete', async (c) => {
 
 imgbedUploadRoutes.delete('/uploads/:id', async (c) => {
   try {
-    const actor = await requireImgbedActor(c, 'upload')
-    await assertUploadAllowed(c.env, c.req.raw)
+    const actor = await requireUploadActor(c)
+    await assertUploadAllowed(c.env, c.req.raw, actor.kind === 'guest')
     const row = await session(c, c.req.param('id'))
     if (row.actor_key !== actor?.actorKey) throw ApiError.forbidden('This upload belongs to another actor')
     if (row.status === 'completing') throw ApiError.conflict('Upload session is being completed')
@@ -346,8 +367,8 @@ async function readCapped(response: Response, cap: number): Promise<Uint8Array> 
 
 imgbedUploadRoutes.post('/fetch-url', async (c) => {
   try {
-    await requireImgbedActor(c, 'upload')
-    await assertUploadAllowed(c.env, c.req.raw)
+    const actor = await requireUploadActor(c)
+    await assertUploadAllowed(c.env, c.req.raw, actor.kind === 'guest')
     const body = await readUploadJson<{ url?: unknown }>(c.req.raw)
     const raw = typeof body?.url === 'string' ? body.url.trim() : ''
     if (!raw || raw.length > 2048) throw new ApiError(400, 'bad_request', 'A URL is required')

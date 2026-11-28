@@ -5,7 +5,7 @@ import { ApiError } from '../lib/errors'
 import { resolveToken, scopeAllows } from './tokens'
 
 export interface ImgbedActor {
-  kind: 'session' | 'token'
+  kind: 'session' | 'token' | 'guest'
   userId: string
   role: 'owner' | 'member' | null
   scopes: ImgbedTokenScope[]
@@ -49,6 +49,10 @@ export async function requireImgbedActor(
     if (options.allowMissingSession) return null
     throw ApiError.unauthenticated()
   }
+  if (actor.kind === 'guest') {
+    if (scope !== 'upload') throw ApiError.forbidden('Guest access only permits uploads')
+    return actor
+  }
   if (actor.kind === 'session' && actor.role !== 'owner') {
     if (scope === 'delete' || scope === 'manage') throw ApiError.forbidden('Owner access required')
     return actor
@@ -61,7 +65,7 @@ export async function requireImgbedActor(
 
 export async function optionalAdminActor(c: ImgbedContext): Promise<ImgbedActor | null> {
   const actor = await resolveImgbedActor(c)
-  if (!actor) return null
+  if (!actor || actor.kind === 'guest') return null
   if (actor.kind === 'session' && actor.role !== 'owner') return null
   if (actor.kind === 'token' && !scopeAllows(actor.scopes, 'manage')) return null
   return actor

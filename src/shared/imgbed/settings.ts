@@ -41,6 +41,11 @@ export interface ImgbedWatermarkSettings {
   size: number
 }
 
+export interface ImgbedGuestUploadSettings {
+  enabled: boolean
+  folder: string
+}
+
 export interface ImgbedUploadSettings {
   maxFileSizeMB: number
   chunkThresholdMB: number
@@ -48,6 +53,7 @@ export interface ImgbedUploadSettings {
   allowedFileTypes: string[]
   stripMetadata: boolean
   watermark: ImgbedWatermarkSettings
+  guestUpload: ImgbedGuestUploadSettings
   loadBalance: Record<ImgbedChannelType, boolean>
 }
 
@@ -138,6 +144,7 @@ export const IMGBED_SETTINGS_DEFAULTS: ImgbedSettingsMap = {
     allowedFileTypes: [...IMGBED_KNOWN_EXTENSIONS],
     stripMetadata: false,
     watermark: { enabled: false, text: '', position: 'bottom-right', opacity: 0.65, size: 32 },
+    guestUpload: { enabled: false, folder: '' },
     loadBalance: Object.fromEntries(IMGBED_CHANNEL_TYPES.map((type) => [type, false])) as Record<ImgbedChannelType, boolean>,
   },
   security: {
@@ -293,6 +300,7 @@ export function parseUploadSettings(input: unknown, previous?: ImgbedUploadSetti
   const prev = previous ?? IMGBED_SETTINGS_DEFAULTS.upload
   const balance = record(value.loadBalance)
   const watermark = record(value.watermark)
+  const guestUpload = record(value.guestUpload)
   const loadBalance = Object.fromEntries(
     IMGBED_CHANNEL_TYPES.map((type) => [type, bool(balance[type], prev.loadBalance[type])]),
   ) as Record<ImgbedChannelType, boolean>
@@ -308,6 +316,10 @@ export function parseUploadSettings(input: unknown, previous?: ImgbedUploadSetti
       position: oneOf(watermark.position, WATERMARK_POSITIONS, prev.watermark.position),
       opacity: number(watermark.opacity, 0.1, 1, prev.watermark.opacity),
       size: int(watermark.size, 12, 96, prev.watermark.size),
+    },
+    guestUpload: {
+      enabled: bool(guestUpload.enabled, prev.guestUpload.enabled),
+      folder: text(guestUpload.folder, 2048, prev.guestUpload.folder),
     },
     loadBalance,
   }

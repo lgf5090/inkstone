@@ -58,7 +58,7 @@ imgbedSettingsRoutes.get('/config', async (c) => {
     .map((channel) => ({ type: channel.type, name: channel.name, id: channel.id, fixed: channel.fixed }))
   return c.json({
     page,
-    upload: { maxFileSizeMB: upload.maxFileSizeMB, chunkThresholdMB: upload.chunkThresholdMB, partSizeMB: upload.partSizeMB, allowedFileTypes: upload.allowedFileTypes, stripMetadata: upload.stripMetadata, watermark: upload.watermark, loadBalance: upload.loadBalance },
+    upload: { maxFileSizeMB: upload.maxFileSizeMB, chunkThresholdMB: upload.chunkThresholdMB, partSizeMB: upload.partSizeMB, allowedFileTypes: upload.allowedFileTypes, stripMetadata: upload.stripMetadata, watermark: upload.watermark, guestUpload: upload.guestUpload, loadBalance: upload.loadBalance },
     channels,
     user: { id: actor!.userId, role: actor!.role },
   })

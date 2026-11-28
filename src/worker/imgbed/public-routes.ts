@@ -45,6 +45,23 @@ imgbedPublicRoutes.get('/public/config', async (c) => {
   })
 })
 
+imgbedPublicRoutes.get('/public/upload-config', async (c) => {
+  const [page, upload] = await Promise.all([
+    getSettingsGroup(c.env.DB, 'page'),
+    getSettingsGroup(c.env.DB, 'upload'),
+  ])
+  return c.json({
+    enabled: upload.guestUpload.enabled,
+    folder: upload.guestUpload.folder,
+    maxFileSizeMB: upload.maxFileSizeMB,
+    chunkThresholdMB: upload.chunkThresholdMB,
+    allowedFileTypes: upload.allowedFileTypes,
+    watermark: upload.watermark,
+    channel: page.defaultUploadChannel,
+    nameType: page.defaultNameType,
+  }, 200, { 'Cache-Control': 'private, no-store' })
+})
+
 imgbedPublicRoutes.get('/public/share', async (c) => {
   const token = new URL(c.req.url).searchParams.get('token') ?? ''
   if (!isShareToken(token)) throw ApiError.notFound('Share not found')

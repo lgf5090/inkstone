@@ -12,10 +12,10 @@ export const IMGBED_SINGLE_REQUEST_MAX_BYTES = 51 * 1024 * 1024
 export const IMGBED_FETCH_URL_MAX_BYTES = 10 * 1024 * 1024
 export const IMGBED_JSON_MAX_BYTES = 16 * 1024
 
-export async function assertUploadAllowed(env: Env, request: Request): Promise<string> {
+export async function assertUploadAllowed(env: Env, request: Request, guest = false): Promise<string> {
   const ip = requestClientIp(request, env.TRUSTED_PROXY_CIDRS)
   if (await isIpBlocked(env.DB, ip)) throw ApiError.forbidden('Your IP is blocked')
-  const limit = checkRateLimit(`imgbed-upload:${ip}`, 60, 60_000)
+  const limit = checkRateLimit(`imgbed-upload${guest ? '-guest' : ''}:${ip}`, guest ? 10 : 60, 60_000)
   if (!limit.ok) throw new ApiError(429, 'too_many_attempts', 'Too many upload requests')
   return ip
 }

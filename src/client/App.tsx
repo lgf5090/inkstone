@@ -173,7 +173,7 @@ export function App() {
   const [isPresenter] = useState(() => new URLSearchParams(location.search).has('presenter'))
   const [memoSurface] = useState(() => classifyMemoSurface(location.pathname))
   const memoAlwaysPublic = memoSurface.kind === 'public'
-  const [imgbedPublic] = useState(() => /^\/imgbed\/(?:browse|share|album)(\/|$)/.test(location.pathname))
+  const [imgbedPublic] = useState(() => /^\/imgbed\/(?:browse|share|album|guest)(\/|$)/.test(location.pathname))
   const [driveShareSlug] = useState(() => {
     const match = /^\/d\/([A-Za-z0-9_-]{20})\/?$/.exec(location.pathname)
     return match?.[1] ?? null

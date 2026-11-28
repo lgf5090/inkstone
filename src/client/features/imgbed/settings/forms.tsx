@@ -98,6 +98,9 @@ export function UploadSettingsForm(): ReactElement {
   const setWatermark = <K extends keyof ImgbedUploadSettings['watermark']>(key: K, next: ImgbedUploadSettings['watermark'][K]): void => {
     setValue({ ...value, watermark: { ...value.watermark, [key]: next } })
   }
+  const setGuestUpload = <K extends keyof ImgbedUploadSettings['guestUpload']>(key: K, next: ImgbedUploadSettings['guestUpload'][K]): void => {
+    setValue({ ...value, guestUpload: { ...value.guestUpload, [key]: next } })
+  }
   return (
     <Panel>
       <div className="grid gap-3 md:grid-cols-2">
@@ -120,6 +123,8 @@ export function UploadSettingsForm(): ReactElement {
         </Field>
         <Field label={t('imgbed.settings.watermark_opacity')}><Input type="number" min={0.1} max={1} step={0.1} value={value.watermark.opacity} onChange={(event) => setWatermark('opacity', Number(event.target.value))} /></Field>
         <Field label={t('imgbed.settings.watermark_size')}><Input type="number" min={12} max={96} value={value.watermark.size} onChange={(event) => setWatermark('size', Number(event.target.value))} /></Field>
+        <Field label={t('imgbed.settings.guest_upload')} hint={t('imgbed.settings.guest_upload_hint')}><Switch checked={value.guestUpload.enabled} onChange={(next) => setGuestUpload('enabled', next)} label={t('imgbed.settings.enabled')} /></Field>
+        <Field label={t('imgbed.settings.guest_upload_folder')}><Input value={value.guestUpload.folder} onChange={(event) => setGuestUpload('folder', event.target.value)} placeholder={t('imgbed.settings.folder_placeholder')} /></Field>
         <Field label={t('imgbed.settings.load_balance')} className="md:col-span-2">
           <div className="flex flex-wrap gap-3">
             {(['telegram', 'cfr2', 's3', 'discord', 'huggingface', 'webdav'] as const).map((type) => (

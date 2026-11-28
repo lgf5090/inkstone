@@ -8,6 +8,7 @@ import { copyText } from '../../../lib/clipboard'
 import { t } from '../../../lib/i18n'
 import { usePathname } from '../../../lib/app-history'
 import { SharedAlbumPage, SharedFilePage } from './SharedApp'
+import { GuestUploadPage } from './GuestUploadPage'
 
 interface PublicFile {
   name: string
@@ -160,6 +161,7 @@ export function ImgbedPublicApp(): ReactElement {
   const pathname = usePathname()
   const fileShare = /^\/imgbed\/share\/([A-Za-z0-9_-]+)\/?$/.exec(pathname)
   const albumShare = /^\/imgbed\/album\/([A-Za-z0-9_-]+)\/?$/.exec(pathname)
+  if (pathname === '/imgbed/guest' || pathname === '/imgbed/guest/') return <GuestUploadPage />
   if (fileShare?.[1]) return <SharedFilePage token={fileShare[1]} />
   if (albumShare?.[1]) return <SharedAlbumPage token={albumShare[1]} />
   return <PublicApp />
