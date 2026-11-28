@@ -9,10 +9,12 @@ import type {
   NavSearchSettings,
   NavVisit,
 } from '@shared/nav/model'
-import { DEFAULT_NAV_SETTINGS, NAV_LIMITS } from '@shared/nav/model'
+import { DEFAULT_NAV_SETTINGS, NAV_LIMITS, newNavId, normalizeLinkUrl, normalizeNavTags } from '@shared/nav/model'
+import { ApiError } from '../../lib/api'
 import { useSession } from '../../store/session'
 import { navApi } from './api'
 import { clearNavSessionStorage } from './session-storage'
+import { clearOfflineCache, isOfflineFailure, readOfflineCache, readOfflineQueue, writeOfflineCache, writeOfflineQueue, type OfflineMutation } from './offline'
 
 export type NavSyncState = 'idle' | 'saving' | 'saved' | 'error'
 export type NavStatus = 'loading' | 'ready' | 'error'
@@ -192,6 +194,39 @@ export const useNavStore = create<NavState>((set, get) => {
     }
   }
 
+  const persistOffline = (user: string, data: NavBootstrap): void => {
+    if (data.settings.display.offlineLibrary) writeOfflineCache(user, data)
+    else clearOfflineCache(user)
+  }
+
+  const replayOffline = async (user: string, unlocks: string[]): Promise<boolean> => {
+    const queue = readOfflineQueue(user)
+    for (let index = 0; index < queue.length; index++) {
+      const mutation = queue[index]!
+      try {
+        if (mutation.kind === 'create') await navApi.createLink(mutation.body, unlocks)
+        else if (mutation.kind === 'update') await navApi.updateLink(mutation.id, mutation.body, unlocks)
+        else await navApi.deleteLink(mutation.id, unlocks)
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 404 || error.status === 409)) continue
+        writeOfflineQueue(user, queue.slice(index))
+        return false
+      }
+    }
+    writeOfflineQueue(user, [])
+    return true
+  }
+
+  const queueOffline = (user: string, mutation: OfflineMutation): void => {
+    writeOfflineQueue(user, [...readOfflineQueue(user), mutation])
+    const base = cache?.userId === user ? cache.data : readOfflineCache(user)
+    if (base) {
+      const state = get()
+      writeOfflineCache(user, { ...base, links: state.links, counts: state.counts, visits: state.visits, tags: state.tags })
+    }
+    set({ sync: 'error' })
+  }
+
   const refresh = async (): Promise<void> => {
     const user = currentUserId()
     const epoch = ++loadEpoch
@@ -208,6 +243,7 @@ export const useNavStore = create<NavState>((set, get) => {
     const data = await navApi.bootstrap(requestTokens(unlocks))
     if (epoch !== loadEpoch || currentUserId() !== user) return
     cache = { userId: user, data }
+    persistOffline(user, data)
     set({ ...applyBootstrap(data), unlocks })
   }
 
@@ -245,21 +281,31 @@ export const useNavStore = create<NavState>((set, get) => {
         ? Object.fromEntries(Object.entries(get().unlocks).filter(([, entry]) => entry.expiresAt > now))
         : {}
       const unlocks = { ...current, ...readUnlocks(user) }
+      const tokens = requestTokens(unlocks)
       unlockUserId = user
+      let queueFailed = false
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        if (readOfflineQueue(user).length) queueFailed = !(await replayOffline(user, tokens))
+      }
       if (!force && cache?.userId === user) {
         set({ ...applyBootstrap(cache.data), unlocks })
       } else {
         set({ status: 'loading', error: null })
       }
       try {
-        const data = await navApi.bootstrap(requestTokens(unlocks))
+        const data = await navApi.bootstrap(tokens)
         if (epoch !== loadEpoch || currentUserId() !== user) return
         cache = { userId: user, data }
-        set({ ...applyBootstrap(data), unlocks })
+        persistOffline(user, data)
+        set({ ...applyBootstrap(data), unlocks, ...(queueFailed ? { error: 'offline_queue' } : {}) })
       } catch (error) {
         if (epoch !== loadEpoch || currentUserId() !== user) return
-        if (cache?.userId === user) {
-          set({ status: 'ready', error: error instanceof Error ? error.message : 'load_failed' })
+        const offline = readOfflineCache(user)
+        if (offline) {
+          cache = { userId: user, data: offline }
+          set({ ...applyBootstrap(offline), unlocks, status: 'ready', error: 'offline' })
+        } else if (cache?.userId === user) {
+          set({ status: 'ready', error: 'offline' })
         } else {
           set({ status: 'error', error: error instanceof Error ? error.message : 'load_failed' })
         }
@@ -341,19 +387,105 @@ export const useNavStore = create<NavState>((set, get) => {
     },
 
     async createLink(body) {
-      const { link } = await run(() => navApi.createLink(body, requestTokens(get().unlocks)))
+      const user = currentUserId()
+      if (!user) throw new Error('unauthenticated')
+      let link: NavLink
+      try {
+        ({ link } = await run(() => navApi.createLink(body, requestTokens(get().unlocks))))
+      } catch (error) {
+        if (!get().settings.display.offlineLibrary || !isOfflineFailure(error)) throw error
+        const data = body as Record<string, unknown>
+        const title = typeof data.title === 'string' ? data.title.trim() : ''
+        const url = typeof data.url === 'string' ? normalizeLinkUrl(data.url) : null
+        const categoryId = typeof data.categoryId === 'string' ? data.categoryId : ''
+        if (!title || !url || !get().categories.some((category) => category.id === categoryId)) throw error
+        const now = Date.now()
+        const pinned = data.pinned === true
+        link = {
+          id: newNavId(), title, url, categoryId,
+          icon: typeof data.icon === 'string' ? data.icon : null,
+          description: typeof data.description === 'string' ? data.description : null,
+          tags: normalizeNavTags(Array.isArray(data.tags) ? data.tags.filter((tag): tag is string => typeof tag === 'string') : []),
+          pinned,
+          pinnedOrder: pinned ? Math.max(-1, ...get().links.filter((item) => item.pinned).map((item) => item.pinnedOrder)) + 1 : 0,
+          sortOrder: Math.max(-1, ...get().links.filter((item) => item.categoryId === categoryId).map((item) => item.sortOrder)) + 1,
+          createdAt: now,
+          updatedAt: now,
+        }
+        const state = get()
+        set({
+          links: [...state.links, link],
+          counts: { total: state.counts.total + 1, byCategory: { ...state.counts.byCategory, [categoryId]: (state.counts.byCategory[categoryId] ?? 0) + 1 } },
+          tags: [...new Set([...state.tags, ...link.tags])].sort(),
+        })
+        queueOffline(user, { kind: 'create', body: { ...data, id: link.id, title, url, tags: link.tags } })
+        return link
+      }
       await refresh()
       return link
     },
 
     async updateLink(id, body) {
-      const { link } = await run(() => navApi.updateLink(id, body, requestTokens(get().unlocks)))
+      const user = currentUserId()
+      if (!user) throw new Error('unauthenticated')
+      let link: NavLink
+      try {
+        ({ link } = await run(() => navApi.updateLink(id, body, requestTokens(get().unlocks))))
+      } catch (error) {
+        if (!get().settings.display.offlineLibrary || !isOfflineFailure(error)) throw error
+        const existing = get().links.find((item) => item.id === id)
+        if (!existing) throw error
+        const data = body as Record<string, unknown>
+        const patch: Record<string, unknown> = {}
+        if (typeof data.title === 'string') patch.title = data.title.trim()
+        if (typeof data.url === 'string') {
+          const url = normalizeLinkUrl(data.url)
+          if (!url) throw error
+          patch.url = url
+        }
+        if (typeof data.icon === 'string' || data.icon === null) patch.icon = data.icon
+        if (typeof data.description === 'string' || data.description === null) patch.description = data.description
+        if (Array.isArray(data.tags)) patch.tags = normalizeNavTags(data.tags.filter((tag): tag is string => typeof tag === 'string'))
+        if (typeof data.categoryId === 'string') {
+          if (!get().categories.some((category) => category.id === data.categoryId)) throw error
+          patch.categoryId = data.categoryId
+        }
+        if (typeof data.pinned === 'boolean') patch.pinned = data.pinned
+        link = { ...existing, ...patch, updatedAt: Date.now() } as NavLink
+        if (patch.categoryId && patch.categoryId !== existing.categoryId) link.sortOrder = Math.max(-1, ...get().links.filter((item) => item.categoryId === link.categoryId).map((item) => item.sortOrder)) + 1
+        if (patch.pinned === true && !existing.pinned) link.pinnedOrder = Math.max(-1, ...get().links.filter((item) => item.pinned).map((item) => item.pinnedOrder)) + 1
+        if (patch.pinned === false) link.pinnedOrder = 0
+        const state = get()
+        const byCategory = { ...state.counts.byCategory }
+        if (existing.categoryId !== link.categoryId) {
+          byCategory[existing.categoryId] = Math.max(0, (byCategory[existing.categoryId] ?? 1) - 1)
+          byCategory[link.categoryId] = (byCategory[link.categoryId] ?? 0) + 1
+        }
+        set({ links: state.links.map((item) => item.id === id ? link : item), counts: { ...state.counts, byCategory }, tags: [...new Set([...state.tags, ...link.tags])].sort() })
+        queueOffline(user, { kind: 'update', id, body: patch })
+        return link
+      }
       await refresh()
       return link
     },
 
     async deleteLink(id) {
-      await run(() => navApi.deleteLink(id, requestTokens(get().unlocks)))
+      const user = currentUserId()
+      if (!user) throw new Error('unauthenticated')
+      try {
+        await run(() => navApi.deleteLink(id, requestTokens(get().unlocks)))
+      } catch (error) {
+        if (!get().settings.display.offlineLibrary || !isOfflineFailure(error)) throw error
+        const existing = get().links.find((item) => item.id === id)
+        if (!existing) throw error
+        const state = get()
+        set({
+          links: state.links.filter((item) => item.id !== id),
+          counts: { total: Math.max(0, state.counts.total - 1), byCategory: { ...state.counts.byCategory, [existing.categoryId]: Math.max(0, (state.counts.byCategory[existing.categoryId] ?? 1) - 1) } },
+        })
+        queueOffline(user, { kind: 'delete', id })
+        return
+      }
       await refresh()
     },
 
@@ -421,6 +553,13 @@ export const useNavStore = create<NavState>((set, get) => {
     async saveDisplay(value) {
       await run(() => navApi.saveSettings('display', value))
       set({ settings: { ...get().settings, display: value } })
+      const user = currentUserId()
+      if (user && !value.offlineLibrary) clearOfflineCache(user)
+      else if (user && cache?.userId === user) {
+        const data = { ...cache.data, settings: { ...cache.data.settings, display: value } }
+        cache = { userId: user, data }
+        writeOfflineCache(user, data)
+      }
     },
 
     async saveSearch(value) {

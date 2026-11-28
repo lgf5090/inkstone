@@ -88,6 +88,8 @@ export interface NavDisplaySettings {
   density: NavDensity
   columns: NavColumns
   healthSchedule: NavHealthSchedule
+  openInNewTab: boolean
+  offlineLibrary: boolean
   recentLinksCount: number
   frequentLinksCount: number
   autoFetchIcon: boolean
@@ -263,6 +265,8 @@ export const DEFAULT_NAV_DISPLAY: NavDisplaySettings = {
   density: 'comfortable',
   columns: 'auto',
   healthSchedule: 'off',
+  openInNewTab: true,
+  offlineLibrary: false,
   recentLinksCount: 10,
   frequentLinksCount: 10,
   autoFetchIcon: true,

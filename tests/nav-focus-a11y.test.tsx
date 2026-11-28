@@ -264,6 +264,16 @@ describe('navigation focus and accessible names', () => {
     expect(update).toHaveBeenCalledWith(LINK.id, { categoryId: CATEGORY.id }, [])
   })
 
+  it('honors the current-tab and new-tab open policy on cards', async () => {
+    mountNavApp([LINK])
+    await flush()
+    const anchor = () => document.querySelector<HTMLAnchorElement>(`a[href="${LINK.url}"]`)!
+    expect(anchor().target).toBe('_blank')
+    act(() => useNavStore.setState((state) => ({ settings: { ...state.settings, display: { ...state.settings.display, openInNewTab: false } } })))
+    await flush()
+    expect(anchor().target).toBe('')
+  })
+
   it('puts the caret in the title field when the link editor opens', async () => {
     rendered = renderElement(
       <>

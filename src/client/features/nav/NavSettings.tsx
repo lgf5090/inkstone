@@ -184,6 +184,9 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
               </Field>
             </div>
             <Checkbox checked={display.autoFetchIcon} onChange={(checked) => setDisplay({ ...display, autoFetchIcon: checked })} label={t('nav.settings.auto_icon')} />
+            <Checkbox checked={display.openInNewTab} onChange={(checked) => setDisplay({ ...display, openInNewTab: checked })} label={t('nav.settings.open_new_tab')} />
+            <Checkbox checked={display.offlineLibrary} onChange={(checked) => setDisplay({ ...display, offlineLibrary: checked })} label={t('nav.settings.offline_library')} />
+            {display.offlineLibrary && <p className="text-[length:var(--text-11.5)] text-[var(--text-tertiary)]">{t('nav.settings.offline_hint')}</p>}
           </div>
         )}
         {tab === 'search' && (

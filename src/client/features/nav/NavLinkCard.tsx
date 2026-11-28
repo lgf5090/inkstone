@@ -14,6 +14,7 @@ const CARD_SIMPLE_CLASS = 'min-h-[var(--nav-card-simple-min-height)] justify-cen
 interface CardProps {
   link: NavLink
   detailed: boolean
+  openInNewTab?: boolean
   visitCount?: number
   sorting: boolean
   selected?: boolean
@@ -44,10 +45,10 @@ function LinkIcon({ link, size = 40 }: { link: NavLink; size?: number }) {
   )
 }
 
-export function LinkCard({ link, detailed, visitCount, sorting, selected, onSelect, onOpen, onEdit, onDelete, onMenu, onMove, onDropOn, onDragStart, onDragEnd }: CardProps) {
+export function LinkCard({ link, detailed, openInNewTab = true, visitCount, sorting, selected, onSelect, onOpen, onEdit, onDelete, onMenu, onMove, onDropOn, onDragStart, onDragEnd }: CardProps) {
   const titleId = `nav-title-${link.id}`
   const anchorProps = isHttpUrl(link.url)
-    ? { href: link.url, target: '_blank', rel: 'noopener noreferrer' }
+    ? { href: link.url, target: openInNewTab ? '_blank' : undefined, rel: openInNewTab ? 'noopener noreferrer' : undefined }
     : { href: link.url }
   return (
     <article
