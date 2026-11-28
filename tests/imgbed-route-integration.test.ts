@@ -86,6 +86,18 @@ describe('imgbed serve integration', () => {
     expect(head.headers.get('content-length')).toBe('12')
     expect(await head.text()).toBe('')
 
+    const suffix = await app.request('/imgbed/file/photo.png', { headers: { range: 'bytes=-4' } }, env)
+    expect(suffix.status).toBe(206)
+    expect(await suffix.text()).toBe('ytes')
+    expect(suffix.headers.get('content-range')).toBe('bytes 8-11/12')
+    expect(suffix.headers.get('content-length')).toBe('4')
+
+    const open = await app.request('/imgbed/file/photo.png', { headers: { range: 'bytes=4-' } }, env)
+    expect(open.status).toBe(206)
+    expect(await open.text()).toBe('es-bytes')
+    expect(open.headers.get('content-range')).toBe('bytes 4-11/12')
+    expect(open.headers.get('content-length')).toBe('8')
+
     const download = await app.request('/imgbed/file/photo.png?download=1', {}, env)
     expect(download.headers.get('content-disposition')).toContain('attachment;')
   })
@@ -165,6 +177,11 @@ describe('imgbed serve integration', () => {
     expect(original.status).toBe(200)
     expect(await original.text()).toBe('images-bytes')
     expect((await app.request('/imgbed/file/photo.png?width=100&height=50', {}, env)).status).toBe(403)
+
+    await saveSettingsGroup(db, 'security', { access: { imageTransformEnabled: true } })
+    const noBinding = await app.request('/imgbed/file/photo.png?width=100&height=50&fallback=original', {}, testBindings(db, { FILES: bucket }))
+    expect(noBinding.status).toBe(200)
+    expect(await noBinding.text()).toBe('images-bytes')
   })
 })
 

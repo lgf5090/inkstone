@@ -60,6 +60,12 @@ function filePath(id: string): string {
   return id.split('/').map(encodeURIComponent).join('/')
 }
 
+function fileUrl(file: ImgbedFile, admin = false): string {
+  const query = new URLSearchParams({ v: String(file.updatedAt) })
+  if (admin) query.set('from', 'admin')
+  return `/imgbed/file/${filePath(file.id)}?${query.toString()}`
+}
+
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
@@ -631,7 +637,8 @@ function FileDetail({ file, onClose, onChanged, onToggleFlag }: { file: ImgbedFi
     imgbedApi<{ enabled: boolean }>('/api/imgbed/ai/tags').then((result) => setAiEnabled(result.enabled)).catch(() => setAiEnabled(false))
   }, [file?.id])
   if (!file) return <Modal open={false} onClose={onClose} title="">{null}</Modal>
-  const url = `/imgbed/file/${filePath(file.id)}?v=${file.updatedAt}`
+  const url = fileUrl(file)
+  const adminUrl = fileUrl(file, true)
   const channelLabel = imgbedChannelLabel(file.channel)
   const channelDisplay = imgbedChannelDisplayName(file.channelName)
   const channelValue = channelDisplay === channelLabel ? channelDisplay : `${channelDisplay} (${channelLabel})`
@@ -663,7 +670,7 @@ function FileDetail({ file, onClose, onChanged, onToggleFlag }: { file: ImgbedFi
     setAiBusy(true)
     setAiTags(null)
     try {
-      const response = await fetch(`${url}?from=admin`)
+      const response = await fetch(adminUrl)
       if (!response.ok) throw new Error(t('imgbed.common.error'))
       const bitmap = await createImageBitmap(await response.blob())
       const scale = Math.min(1, 512 / Math.max(bitmap.width, bitmap.height))
@@ -705,7 +712,7 @@ function FileDetail({ file, onClose, onChanged, onToggleFlag }: { file: ImgbedFi
     }>
       <div className="grid gap-3 md:grid-cols-[1fr_260px]">
         <div className="flex min-h-[180px] items-center justify-center overflow-hidden rounded-[var(--r-md)] bg-[var(--bg-inset)]">
-          {image ? <img src={`${url}?from=admin&v=${file.updatedAt}`} alt={file.fileName} className="max-h-[420px] max-w-full object-contain" /> : file.fileType.startsWith('video/') ? <video src={`${url}?from=admin&v=${file.updatedAt}`} controls className="max-h-[420px] max-w-full" /> : file.fileType.startsWith('audio/') ? <audio src={`${url}?from=admin&v=${file.updatedAt}`} controls /> : <FileText size={36} className="text-[var(--text-quaternary)]" />}
+          {image ? <img src={adminUrl} alt={file.fileName} className="max-h-[420px] max-w-full object-contain" /> : file.fileType.startsWith('video/') ? <video src={adminUrl} controls className="max-h-[420px] max-w-full" /> : file.fileType.startsWith('audio/') ? <audio src={adminUrl} controls /> : <FileText size={36} className="text-[var(--text-quaternary)]" />}
         </div>
         <dl className="space-y-1.5 text-[length:var(--text-11-5)]">
           <Row label={t('imgbed.library.channel')} value={channelValue} />
@@ -721,7 +728,7 @@ function FileDetail({ file, onClose, onChanged, onToggleFlag }: { file: ImgbedFi
               if (moreLinks) { setMoreLinks(null); return }
               imgbedFileLinks(file.id).then(setMoreLinks).catch((reason: Error) => toast({ title: reason.message, tone: 'danger' }))
             }}>{t('imgbed.library.more_links' as never)}</Button>
-            <a href={`${url}&download=1`} className="inline-flex min-h-8 items-center gap-1 rounded-[var(--r-sm)] border border-[var(--border-default)] px-2 text-[length:var(--text-11-5)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"><Download size={12} />{t('imgbed.library.download')}</a>
+            <a href={`${adminUrl}&download=1`} className="inline-flex min-h-8 items-center gap-1 rounded-[var(--r-sm)] border border-[var(--border-default)] px-2 text-[length:var(--text-11-5)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"><Download size={12} />{t('imgbed.library.download')}</a>
           </div>
           {moreLinks && <ul className="space-y-1 pt-1">{moreLinks.map((link) => {
             const value = link.value.startsWith('/') ? `${location.origin}${link.value}` : link.value

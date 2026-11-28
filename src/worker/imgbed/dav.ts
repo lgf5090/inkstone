@@ -34,7 +34,7 @@ async function davSettings(c: { env: AppBindings['Bindings']; req: { header: (na
   const others = parseOthersSettings(await getSettingsGroup(c.env.DB, 'others'))
   if (!others.webDAV.enabled) throw new ApiError(503, 'internal', 'WebDAV is disabled')
   if (!others.webDAV.username || !others.webDAV.passwordHash) throw new ApiError(503, 'internal', 'WebDAV credentials are not configured')
-  const key = `imgbed-dav:${requestClientIp(c.req.raw)}`
+  const key = `imgbed-dav:${requestClientIp(c.req.raw, c.env.TRUSTED_PROXY_CIDRS)}`
   try { await assertNotLocked(c.env.DB, [{ key, freeFails: 5 }]) }
   catch (error) {
     if (error instanceof ThrottleError) return { settings: others, response: new Response('Too many attempts', { status: 429, headers: { 'Retry-After': String(error.retryAfterSec) } }) }

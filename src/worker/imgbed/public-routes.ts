@@ -25,7 +25,7 @@ imgbedPublicRoutes.get('/public/config', async (c) => {
 })
 
 imgbedPublicRoutes.get('/public/list', async (c) => {
-  const limit = checkRateLimit(`imgbed-public-list:${requestClientIp(c.req.raw)}`, 240, 60_000)
+  const limit = checkRateLimit(`imgbed-public-list:${requestClientIp(c.req.raw, c.env.TRUSTED_PROXY_CIDRS)}`, 240, 60_000)
   if (!limit.ok) {
     if (limit.firstBlock) imgbedMetric('warn', 'rate_limit.blocked', { route: 'public-list', retryAfterSec: limit.retryAfterSec })
     return c.json({ error: 'Too many requests' }, 429, { 'Retry-After': String(limit.retryAfterSec), 'Access-Control-Allow-Origin': '*' })
@@ -107,7 +107,7 @@ function resolveOrientation(device: DeviceInfo): string {
 }
 
 imgbedRandomRoutes.get('/random', async (c) => {
-  const limit = checkRateLimit(`imgbed-random:${requestClientIp(c.req.raw)}`, 120, 60_000)
+  const limit = checkRateLimit(`imgbed-random:${requestClientIp(c.req.raw, c.env.TRUSTED_PROXY_CIDRS)}`, 120, 60_000)
   if (!limit.ok) {
     if (limit.firstBlock) imgbedMetric('warn', 'rate_limit.blocked', { route: 'random', retryAfterSec: limit.retryAfterSec })
     return c.json({ error: 'Too many requests' }, 429, { 'Retry-After': String(limit.retryAfterSec), 'Access-Control-Allow-Origin': '*' })

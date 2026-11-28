@@ -215,7 +215,7 @@ export async function storeGeneratedImage(
   if (existing) {
     const channel = await resolveFileChannel(env, db, existing)
     if (channel && await imageStillAvailable(env, channel, existing)) {
-      const direct = publicFileUrl(channel, existing.id)
+      const direct = publicFileUrl(channel, existing.id, existing.fileType, existing.fileName)
       if (security.moderate.enabled && !direct) {
         throw new GatewayStorageError('Content moderation needs a channel direct URL', 'image_moderation_unavailable')
       }

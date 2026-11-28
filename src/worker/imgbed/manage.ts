@@ -171,7 +171,7 @@ imgbedManageRoutes.get('/manage/files/links', async (c) => {
   if (!file) throw ApiError.notFound('File not found')
   if (!actorCanManage(actor)) return c.json({ links: [{ kind: 'originUrl', value: `/imgbed/file/${file.id}` }] })
   const channel = await resolveFileChannel(c.env, c.env.DB, file)
-  const directUrl = channel ? clientPublicFileUrl(channel, file.objectKey || file.id) : ''
+  const directUrl = channel ? clientPublicFileUrl(channel, file.objectKey || file.id, file.fileType, file.fileName) : ''
   const links = linkContentsFor(file.channel).map((kind) => {
     if (kind === 'tgId') return { kind, value: file.objectKey }
     if (kind === 's3Location') return { kind, value: file.objectKey }

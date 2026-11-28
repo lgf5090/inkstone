@@ -319,7 +319,7 @@ export async function uploadSingle(
   const src = query.returnFormat === 'full'
     ? `${new URL(request.url).origin}/imgbed/file/${id}`
     : `/imgbed/file/${id}`
-  const publicUrl = clientPublicFileUrl(channel, id) || undefined
+  const publicUrl = clientPublicFileUrl(channel, id, fileType, fileName) || undefined
   return {
     src, url: src, ...(publicUrl ? { publicUrl } : {}), id, fileName, fileType, size,
     width: dimensions?.width ?? null, height: dimensions?.height ?? null,

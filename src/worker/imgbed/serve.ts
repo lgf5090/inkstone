@@ -4,7 +4,7 @@ import type { ImgbedFile, ImgbedPart } from '@shared/imgbed/model'
 import { getFileRow, getSettingsGroup, rowToFile } from './store'
 import { parseSecuritySettings } from '@shared/imgbed/settings'
 import { resolveFileChannel } from './channels'
-import { getWholeFile } from './storage'
+import { getWholeFile, StorageError } from './storage'
 import { fileAccessDecision } from './access'
 import { optionalAdminActor } from './auth'
 import { loadSession } from '../middleware/auth'
@@ -106,9 +106,19 @@ async function transformResponse(
   headers: Headers,
   head: boolean,
 ): Promise<Response> {
-  if (!env.IMAGES) return new Response('Image resizing is not configured', { status: 503 })
+  if (!env.IMAGES) {
+    if (policy.fallback) {
+      if (head) await response.body?.cancel()
+      return new Response(head ? null : response.body, { status: response.status, headers })
+    }
+    return new Response('Image resizing is not configured', { status: 503 })
+  }
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(fileType)) {
-    return policy.fallback ? new Response(head ? null : response.body, { status: response.status, headers }) : new Response('Unsupported image type for resizing', { status: 415 })
+    if (policy.fallback) {
+      if (head) await response.body?.cancel()
+      return new Response(head ? null : response.body, { status: response.status, headers })
+    }
+    return new Response('Unsupported image type for resizing', { status: 415 })
   }
   const fallback = policy.fallback ? response.clone() : null
   try {
@@ -175,7 +185,13 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
     }
     return reconstructed
   }
-  const response = await getWholeFile(c.env, channel, file, range)
+  let response: Response | null
+  try {
+    response = await getWholeFile(c.env, channel, file, range)
+  } catch (error) {
+    if (error instanceof StorageError) return new Response(error.message, { status: error.status as 416, headers: { 'Cache-Control': 'no-store' } })
+    throw error
+  }
   if (!response) return new Response('File not found', { status: 404 })
   const etag = response.headers.get('etag') ?? `"${file.createdAt}-${file.sizeBytes}"`
   headers.set('ETag', etag)

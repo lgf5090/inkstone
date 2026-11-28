@@ -1,6 +1,6 @@
 import { AwsClient } from 'aws4fetch'
 import { sha256Hex } from '../lib/encoding'
-import { categoryFor } from '@shared/imgbed/model'
+import { categoryFor, mimeFromExtension } from '@shared/imgbed/model'
 import type { ImgbedFile, ImgbedPart } from '@shared/imgbed/model'
 import type { Env } from '../env'
 import type { ResolvedChannel } from './channels'
@@ -39,13 +39,17 @@ export function r2ObjectKey(id: string, fileType: string, fileName: string): str
   return `imgbed/${categoryFor(fileType, fileName)}/${id}`
 }
 
-export function publicFileUrl(channel: ResolvedChannel, id: string): string {
+export function publicFileUrl(channel: ResolvedChannel, id: string, fileType?: string, fileName?: string): string {
   const prefix = String(channel.config.publicUrl ?? channel.config.cdnDomain ?? '').replace(/\/+$/, '')
-  return prefix ? `${prefix}/${id}` : ''
+  if (!prefix) return ''
+  if (channel.type !== 'cfr2') return `${prefix}/${id}`
+  const name = fileName ?? id
+  const type = fileType ?? mimeFromExtension(name)
+  return `${prefix}/${r2ObjectKey(id, type, name)}`
 }
 
-export function clientPublicFileUrl(channel: ResolvedChannel, id: string): string {
-  return channel.config.directUrlEnabled === true ? publicFileUrl(channel, id) : ''
+export function clientPublicFileUrl(channel: ResolvedChannel, id: string, fileType?: string, fileName?: string): string {
+  return channel.config.directUrlEnabled === true ? publicFileUrl(channel, id, fileType, fileName) : ''
 }
 
 export async function putWholeFile(env: Env, channel: ResolvedChannel, file: StorageFile): Promise<PutResult> {
@@ -380,14 +384,16 @@ export async function getWholeFile(
       const headers = new Headers()
       object.writeHttpMetadata(headers)
       headers.set('ETag', object.httpEtag)
-      const ranged = Boolean(range) && 'range' in object && object.range && 'offset' in object.range
-      headers.set('Content-Length', String(ranged ? object.range.length ?? object.size : object.size))
-      if (ranged && object.range) {
-        const offset = object.range.offset ?? 0
-        const length = object.range.length ?? object.size - offset
+      const rangeInfo = range && 'range' in object ? object.range : undefined
+      let contentLength = object.size
+      if (rangeInfo) {
+        const offset = 'suffix' in rangeInfo ? Math.max(0, object.size - rangeInfo.suffix) : (rangeInfo.offset ?? 0)
+        const length = 'suffix' in rangeInfo ? Math.min(object.size, rangeInfo.suffix) : (rangeInfo.length ?? object.size - offset)
+        contentLength = length
         headers.set('Content-Range', `bytes ${offset}-${offset + length - 1}/${object.size}`)
       }
-      return new Response(object.body, { status: ranged ? 206 : 200, headers })
+      headers.set('Content-Length', String(contentLength))
+      return new Response(object.body, { status: rangeInfo ? 206 : 200, headers })
     }
     case 's3': return await getS3Object(channel, key, range)
     case 'telegram': return await getTelegramContent(channel, key)
@@ -416,6 +422,12 @@ export async function getWholeFile(
 }
 
 function parseRange(value: string): R2Range {
+  const suffix = /^bytes=-(\d+)$/.exec(value)
+  if (suffix) {
+    const length = Number(suffix[1])
+    if (!length) throw new StorageError('Invalid range', 416)
+    return { suffix: length }
+  }
   const match = /^bytes=(\d+)-(\d*)$/.exec(value)
   if (!match) throw new StorageError('Unsupported range', 416)
   const offset = Number(match[1])

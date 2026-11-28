@@ -32,7 +32,7 @@ describe('imgbed direct URL policy', () => {
     }
     expect(clientPublicFileUrl(channel, 'a.png')).toBe('')
     expect(clientPublicFileUrl({ ...channel, config: { ...channel.config, directUrlEnabled: true } }, 'a.png'))
-      .toBe('https://cdn.example.com/a.png')
+      .toBe('https://cdn.example.com/imgbed/images/a.png')
   })
 
   it('omits publicUrl from upload responses by default', async () => {
