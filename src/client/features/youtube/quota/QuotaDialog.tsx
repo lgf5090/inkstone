@@ -21,6 +21,7 @@ const ENDPOINT_KEYS: Readonly<Record<string, MessageKey>> = {
   playlists: 'youtube.endpoint.playlists',
   playlistItems: 'youtube.endpoint.playlist_items',
   commentThreads: 'youtube.endpoint.comments',
+  comments: 'youtube.endpoint.comment_replies',
 }
 
 /** One token per endpoint, so the breakdown rows stay distinguishable without a colour table. */
@@ -31,6 +32,7 @@ const ENDPOINT_BARS: Readonly<Record<string, string>> = {
   playlists: 'bg-[var(--warning)]',
   playlistItems: 'bg-[var(--text-tertiary)]',
   commentThreads: 'bg-[var(--text-quaternary)]',
+  comments: 'bg-[var(--accent-soft)]',
 }
 
 const WARNING_PERCENT = 70

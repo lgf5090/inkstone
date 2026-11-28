@@ -20,6 +20,7 @@ const COSTS = {
   playlists: 1,
   playlistItems: 1,
   commentThreads: 1,
+  comments: 1,
 }
 
 function quota(overrides: Partial<YouTubeQuotaData> = {}): YouTubeQuotaData {

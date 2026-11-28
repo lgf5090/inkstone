@@ -494,6 +494,7 @@ export const YOUTUBE_QUOTA_COSTS: Readonly<Record<string, number>> = {
   playlists: 1,
   playlistItems: 1,
   commentThreads: 1,
+  comments: 1,
 }
 
 export const YOUTUBE_DAILY_QUOTA_DEFAULT = 10_000
