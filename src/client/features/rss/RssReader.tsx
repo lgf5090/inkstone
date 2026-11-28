@@ -527,7 +527,7 @@ export function RssReader({ onBack, focus, onToggleFocus, forceBack }: { onBack?
         <div className="rss-reader-footer-secondary flex min-w-0 flex-wrap items-center gap-1">
           <ToolButton label={t('rss.save_note_to')} icon={<FolderInput size={13} aria-hidden="true" />} onClick={() => setPicking(true)} />
           <ToolButton label={t('rss.save_another_note')} icon={<CopyPlus size={13} aria-hidden="true" />} onClick={() => void saveFresh()} />
-          <ToolButton label={t('rss.print_article')} icon={<Printer size={13} aria-hidden="true" />} onClick={printArticle} />
+          <ToolButton label={t('rss.print_article')} tooltip={t('rss.print_hint')} icon={<Printer size={13} aria-hidden="true" />} onClick={printArticle} />
           {!entry.content && (
             <ToolButton label={t('rss.reload_article')} icon={<RefreshCw size={13} aria-hidden="true" />} onClick={() => reloadEntry(entry)} />
           )}
@@ -556,9 +556,9 @@ export function RssReader({ onBack, focus, onToggleFocus, forceBack }: { onBack?
   )
 }
 
-function ToolButton({ label, icon, onClick }: { label: string, icon: ReactNode, onClick: () => void }): ReactElement {
+function ToolButton({ label, tooltip = label, icon, onClick }: { label: string, tooltip?: string, icon: ReactNode, onClick: () => void }): ReactElement {
   return (
-    <Tooltip label={label} side="top">
+    <Tooltip label={tooltip} side="top">
       <Button size="sm" variant="ghost" icon={icon} aria-label={label} onClick={onClick}>
         <span className="sr-only @lg:not-sr-only">{label}</span>
       </Button>
