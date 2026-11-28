@@ -7,14 +7,16 @@ import { DatePicker } from '../../../components/date-picker'
 import { Tabs } from '../../../components/tabs'
 import { Empty, LoadingBlock } from '../../../components/feedback'
 import { confirm as confirmDialog } from '../../../components/overlay'
-import { Modal, confirm } from '../../../components/overlay'
+import { Modal, confirm, prompt } from '../../../components/overlay'
 import { copyText } from '../../../lib/clipboard'
+import { downloadBlob } from '../../../lib/export-note'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { imgbedApi, type ImgbedChannelResponse, type ImgbedStatsResponse, type ImgbedToken } from '../api'
 import { imgbedChannelDisplayName, imgbedChannelLabel } from '@shared/imgbed/model'
 import type { MessageKey } from '@shared/locales/en-US'
 import { AiSettingsForm, OthersSettingsForm, PageSettingsForm, SecuritySettingsForm, UploadSettingsForm } from './forms'
+import { picgoConfig, sharexConfig } from '../client-config'
 
 type Tab = 'status' | 'upload' | 'security' | 'page' | 'others' | 'ai'
 
@@ -42,7 +44,7 @@ export function SettingsPage(): ReactElement {
       <div id="imgbed-settings-panel" role="tabpanel" aria-labelledby={`imgbed-settings-panel-tab-${tab}`} className="flex flex-col gap-3">
         {tab === 'status' && <StatusTab />}
         {tab === 'upload' && <><UploadSettingsForm /><ChannelsPanel /></>}
-        {tab === 'security' && <><SecuritySettingsForm /><TokensPanel /></>}
+        {tab === 'security' && <><SecuritySettingsForm /><TokensPanel /><ClientConfigExport /></>}
         {tab === 'page' && <PageSettingsForm />}
         {tab === 'others' && <OthersSettingsForm />}
         {tab === 'ai' && <AiSettingsForm />}
@@ -375,6 +377,27 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel: ImgbedChannelRe
         {quotaEnabled && <Field label={t('imgbed.channel.quota_limit')}><Input type="number" value={quotaLimit} onChange={(event) => setQuotaLimit(Number(event.target.value))} /></Field>}
       </div>
     </Modal>
+  )
+}
+
+function ClientConfigExport(): ReactElement {
+  const [channel, setChannel] = useState('cfr2')
+  const toast = useUi((state) => state.toast)
+  const exportConfig = async (kind: 'picgo' | 'sharex'): Promise<void> => {
+    const token = await prompt({ title: t('imgbed.settings.client_token'), description: t('imgbed.settings.client_token_hint') })
+    if (!token?.trim()) return
+    const config = kind === 'picgo' ? picgoConfig(location.origin, token.trim(), channel) : sharexConfig(location.origin, token.trim(), channel)
+    downloadBlob(kind === 'picgo' ? 'inkstone-picgo.json' : 'inkstone.sxcu', new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' }))
+    toast({ title: t('imgbed.settings.client_exported'), tone: 'success' })
+  }
+  return (
+    <div className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label={t('imgbed.upload.channel')}><Select value={channel} onChange={(event) => setChannel(event.target.value)}>{['cfr2', 's3', 'telegram', 'discord', 'huggingface', 'webdav'].map((item) => <option key={item} value={item}>{imgbedChannelLabel(item)}</option>)}</Select></Field>
+        <Button variant="secondary" onClick={() => void exportConfig('picgo')}>{t('imgbed.settings.export_picgo')}</Button>
+        <Button variant="secondary" onClick={() => void exportConfig('sharex')}>{t('imgbed.settings.export_sharex')}</Button>
+      </div>
+    </div>
   )
 }
 
