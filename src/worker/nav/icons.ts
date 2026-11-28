@@ -5,7 +5,7 @@ import { requireAuth } from '../middleware/auth'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 import { newId } from '../lib/id'
 import { hasExpectedImageSignature, readImageSize } from '../lib/image'
-import { NAV_LIMITS, isNavId, isSafeIconValue } from '@shared/nav/model'
+import { NAV_LIMITS, isNavId, isSafeIconValue, type NavBackupIcon } from '@shared/nav/model'
 import { COMMON_FAVICON_PATHS } from '@shared/nav/favicon-paths'
 import { NavFaviconSchema, NavIconCaptureSchema } from '@shared/nav/validation'
 import { guardedFetch, readGuardedBytes } from './safe-fetch'
@@ -32,7 +32,7 @@ const ICON_PRUNE_BATCH = 100
 
 export const NAV_ICON_QUOTA = {
   maxIcons: 500,
-  maxBytes: 50 * 1024 * 1024,
+  maxBytes: 10 * 1024 * 1024,
 } as const
 
 function userId(c: Context<AppBindings>): string {
@@ -94,7 +94,7 @@ function avifSize(bytes: Uint8Array): { width: number; height: number } | null {
   return walk(0, bytes.byteLength, 0)
 }
 
-function sniffIcon(bytes: Uint8Array): Sniffed | null {
+export function sniffIcon(bytes: Uint8Array): Sniffed | null {
   if (bytes.length >= 4 && bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 1 && bytes[3] === 0) {
     const count = bytes.length >= 6 ? bytes[4]! | (bytes[5]! << 8) : 0
     let width = 0
@@ -175,6 +175,37 @@ async function insertIcon(
     throw error
   }
   return { id, url: iconUrl(id), width: sniffed.width, height: sniffed.height }
+}
+
+export async function restoreNavIcon(env: AppBindings['Bindings'], user: string, icon: NavBackupIcon): Promise<void> {
+  const existing = await env.DB.prepare('SELECT 1 FROM nav_icons WHERE user_id = ?1 AND id = ?2').bind(user, icon.id).first()
+  if (existing) return
+  if (icon.data.length > 1_500_000) throw ApiError.tooLarge('Icon is too large')
+  let binary: string
+  try {
+    binary = atob(icon.data)
+  } catch {
+    throw new ApiError(400, 'nav_icon_invalid', 'Backup icon data is not valid base64')
+  }
+  const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0))
+  if (!bytes.byteLength || bytes.byteLength > NAV_LIMITS.iconBytes) throw ApiError.tooLarge('Icon is too large')
+  const sniffed = sniffIcon(bytes)
+  if (!sniffed || sniffed.contentType !== icon.contentType) {
+    throw new ApiError(400, 'nav_icon_invalid', 'Backup icon content does not match its declared type')
+  }
+  await assertNavIconQuota(env, user, bytes.byteLength)
+  const kind = selectNavStorage(env)
+  if (!kind) throw new ApiError(503, 'storage_unavailable', 'Icon storage is not configured')
+  const key = navIconObjectKey(icon.id, sniffed.extension)
+  await putNavObject(env, kind, key, bytes, sniffed.contentType)
+  try {
+    await env.DB.prepare(`INSERT INTO nav_icons (id, user_id, object_key, content_type, byte_size, width, height, source, source_url, created_at)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'captured', NULL, ?8)`)
+      .bind(icon.id, user, key, sniffed.contentType, bytes.byteLength, sniffed.width, sniffed.height, Date.now()).run()
+  } catch (error) {
+    await deleteNavObject(env, kind, key).catch(() => null)
+    throw error
+  }
 }
 
 navIconRoutes.post('/icons', async (c) => {

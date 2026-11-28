@@ -11,7 +11,9 @@ import { NavBackupSchema } from '@shared/nav/validation'
 import type { NavBackup, NavBackupState } from '@shared/nav/model'
 import type { WebdavConfig } from '@shared/types'
 import { NavStore } from './store'
-import { navWriteLeaseKey } from './lease'
+import { navWriteLeaseKey, withNavWriteLeaseForUser } from './lease'
+import { getNavObject, selectNavStorage } from './storage'
+import { restoreNavIcon } from './icons'
 
 export interface NavBackupResult {
   ok: true
@@ -49,16 +51,38 @@ export function validateNavBackupFilename(value: unknown): string | undefined {
   return value
 }
 
-export async function buildBackup(nav: NavStore): Promise<NavBackup> {
-  const [categories, links, visits, settings] = await Promise.all([
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = ''
+  for (let offset = 0; offset < bytes.byteLength; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000))
+  }
+  return btoa(binary)
+}
+
+export async function buildBackup(nav: NavStore, env: Env): Promise<NavBackup> {
+  const [categories, links, visits, settings, iconRows] = await Promise.all([
     nav.categories(),
     nav.links(),
     nav.visits(),
     nav.settings(),
+    env.DB.prepare('SELECT id, object_key, content_type FROM nav_icons WHERE user_id = ?1 ORDER BY created_at ASC, id ASC')
+      .bind(nav.userId).all<{ id: string; object_key: string; content_type: string }>(),
   ])
+  const kind = selectNavStorage(env)
+  const icons: NonNullable<NavBackup['icons']> = []
+  if (kind) {
+    for (const row of iconRows.results) {
+      const object = await getNavObject(env, kind, row.object_key)
+      if (!object) continue
+      const bytes = object.body instanceof ArrayBuffer
+        ? new Uint8Array(object.body)
+        : new Uint8Array(await new Response(object.body).arrayBuffer())
+      icons.push({ id: row.id, contentType: row.content_type, data: bytesToBase64(bytes) })
+    }
+  }
   return {
     format: 'inkstone-nav-backup',
-    version: 1,
+    version: 2,
     createdAt: Date.now(),
     categories: categories.map((category) => ({
       id: category.id,
@@ -85,7 +109,15 @@ export async function buildBackup(nav: NavStore): Promise<NavBackup> {
     })),
     visits,
     settings,
+    ...(icons.length ? { icons } : {}),
   }
+}
+
+export async function restoreBackupIcons(env: Env, userId: string, icons: NavBackup['icons']): Promise<void> {
+  if (!icons?.length) return
+  await withNavWriteLeaseForUser(env.DB, userId, async () => {
+    for (const icon of icons) await restoreNavIcon(env, userId, icon)
+  })
 }
 
 async function loadConnection(
@@ -209,7 +241,7 @@ export async function performNavBackup(env: Env, userId: string, options: { time
   )
   try {
     const connection = await loadConnection(env, userId, nav)
-    const backup = await buildBackup(nav)
+    const backup = await buildBackup(nav, env)
     const filename = backupFilename(options.timestamped)
     const base = baseUrl(connection.config)
     const auth = authHeader(connection.config, { password: connection.password })
@@ -384,5 +416,6 @@ export async function restoreNavBackup(
   }
   if (!downloaded) throw new ApiError(404, 'not_found', 'Backup file not found')
   const result = await nav.restore(downloaded.backup)
+  await restoreBackupIcons(env, userId, downloaded.backup.icons)
   return { ...result, filename: downloaded.filename }
 }

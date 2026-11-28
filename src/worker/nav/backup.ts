@@ -20,6 +20,7 @@ import {
   navBackupStatus,
   performNavBackup,
   restoreNavBackup,
+  restoreBackupIcons,
   validateNavBackupFilename,
 } from './backup-service'
 
@@ -212,7 +213,7 @@ navBackupRoutes.post('/webdav/restore', async (c) => {
 navBackupRoutes.get('/backup', async (c) => {
   await assertAllCategoriesUnlocked(c)
   const user = userId(c)
-  const backup = await withNavWriteLeaseForUser(c.env.DB, user, () => buildBackup(new NavStore(c.env.DB, user)))
+  const backup = await withNavWriteLeaseForUser(c.env.DB, user, () => buildBackup(new NavStore(c.env.DB, user), c.env))
   return c.json(backup, 200, { 'Cache-Control': 'no-store' })
 })
 
@@ -231,6 +232,7 @@ navBackupRoutes.post('/backup/restore', async (c) => {
   if (!parsed.success) throw ApiError.badRequest('Backup file has an unsupported format')
   const nav = new NavStore(c.env.DB, userId(c))
   const result = await nav.restore(parsed.data as NavBackup)
+  await restoreBackupIcons(c.env, userId(c), parsed.data.icons)
   return c.json(result)
 })
 

@@ -266,6 +266,11 @@ const backupLink = z.object({
   createdAt: z.number().int().nonnegative(),
 })
 const backupVisit = z.object({ lastVisitedAt: z.number().int().nonnegative(), visitCount: z.number().int().nonnegative() })
+const backupIcon = z.object({
+  id: navId,
+  contentType: z.enum(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'image/x-icon']),
+  data: z.string().min(1).max(1_500_000).regex(/^[A-Za-z0-9+/]*={0,2}$/),
+})
 
 export const NavBackupScheduleSchema = z.enum(['off', 'hourly', 'sixHourly', 'daily', 'weekly'])
 
@@ -295,7 +300,7 @@ export function parseNavBackupState(raw: unknown): NavBackupState {
 
 export const NavBackupSchema = z.object({
   format: z.literal('inkstone-nav-backup'),
-  version: z.literal(1),
+  version: z.union([z.literal(1), z.literal(2)]),
   createdAt: z.number().int().nonnegative().optional(),
   categories: z.array(backupCategory).max(5000),
   links: z.array(backupLink).max(NAV_LIMITS.importMaxLinks),
@@ -306,6 +311,7 @@ export const NavBackupSchema = z.object({
     'Too many visit entries',
   ),
   settings: NavSettingsGroupSchema.partial().optional(),
+  icons: z.array(backupIcon).max(500).optional(),
 }).superRefine(refineSnapshotTree)
 
 export const NavIconCaptureSchema = z.object({ url: z.string().trim().min(1).max(NAV_LIMITS.url) })

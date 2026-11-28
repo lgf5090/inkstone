@@ -17,7 +17,7 @@ export const NAV_LIMITS = {
   checkBatch: 10,
   importLinksPerRequest: 200,
   importMaxLinks: 20000,
-  restoreBytes: 20 * 1024 * 1024,
+  restoreBytes: 32 * 1024 * 1024,
   unlockTokens: 20,
   visitsPerRequest: 200,
 } as const
@@ -160,14 +160,21 @@ export interface NavImportLink {
   createdAt: number
 }
 
+export interface NavBackupIcon {
+  id: string
+  contentType: string
+  data: string
+}
+
 export interface NavBackup {
   format: 'inkstone-nav-backup'
-  version: 1
+  version: 1 | 2
   createdAt: number
   categories: Array<NavImportCategory & { hasPassword: boolean; passwordMode: NavPasswordMode }>
   links: NavImportLink[]
   visits: Record<string, NavVisit>
   settings: NavSettings
+  icons?: NavBackupIcon[]
 }
 
 export type NavCheckLevel = 'ok' | 'warning' | 'broken' | 'skipped'
