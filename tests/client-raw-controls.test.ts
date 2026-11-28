@@ -856,7 +856,7 @@ const PLAIN_Z_INDEX_BASELINE = new Map<string, { values: Record<string, number>;
   ['src/client/features/preview/Outline.tsx', { values: { '10': 1 }, reason: LOCAL_OVERLAY_REASON }],
   ['src/client/features/quickadd/note-name-input.tsx', { values: { '20': 1 }, reason: 'Suggestion list layered over the quick-add field’s own row.' }],
   ['src/client/features/rss/RssApp.tsx', { values: { '40': 1 }, reason: 'Mobile navigation panel layered inside the RSS shell.' }],
-  ['src/client/features/rss/RssListParts.tsx', { values: { '10': 1, '20': 1, '30': 1 }, reason: 'Sticky section head, floating actions and resize handle are local to the RSS list.' }],
+  ['src/client/features/rss/RssListParts.tsx', { values: { '10': 1, '20': 1 }, reason: 'Sticky section head and resize handle are local to the RSS list.' }],
   ['src/client/features/settings/ExcalidrawSettings.tsx', { values: { '10': 1 }, reason: LOCAL_STICKY_REASON }],
   ['src/client/features/share/ConversationSharePage.tsx', { values: { '10': 1 }, reason: LOCAL_STICKY_REASON }],
   ['src/client/features/share/SharePage.tsx', { values: { '10': 1 }, reason: LOCAL_STICKY_REASON }],
