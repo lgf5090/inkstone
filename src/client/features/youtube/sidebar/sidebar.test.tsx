@@ -113,6 +113,8 @@ const library: YouTubeLibrary = {
   truncated: false,
 }
 
+const originalAddTag = useYoutubeStore.getState().addTag
+
 beforeAll(async () => {
   installTestGlobals()
   await initI18n()
@@ -125,6 +127,7 @@ beforeEach(() => {
     libraryError: null,
     expandedSections: ['channels', 'playlists'],
     expandedTags: ['root'],
+    addTag: originalAddTag,
   })
 })
 
@@ -243,6 +246,29 @@ describe('YoutubeSidebar', () => {
     expect(document.activeElement).toBe(rows[2])
     act(() => { rows[2]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })) })
     expect(document.activeElement).toBe(rows[0])
+    rendered.unmount()
+  })
+
+  it('focuses a newly created tag row after the draft commits', async () => {
+    const created: YouTubeTag = { id: 'created', name: 'Created', color: '#64748b', parentId: null, sortOrder: 3, pinned: false, createdAt: 4 }
+    const addTag = vi.fn(async () => {
+      useYoutubeStore.setState((state) => ({ library: { ...state.library, tags: [...state.library.tags, created] } }))
+      return created
+    })
+    useYoutubeStore.setState({ addTag })
+    const rendered = renderElement(
+      <YoutubeSidebar activeView={{ kind: 'explore' }} sort="viewCount" range="week" />,
+    )
+    act(() => {
+      rendered.container.querySelector<HTMLButtonElement>(`button[aria-label="${t('youtube.sidebar.new_tag')}"]`)!.click()
+    })
+    const input = rendered.container.querySelector<HTMLInputElement>(`input[aria-label="${t('tags.rename')}"]`)!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Created')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    await vi.waitFor(() => expect(document.activeElement).toBe(rendered.container.querySelector('[data-tree-row][data-tag-id="created"]')))
     rendered.unmount()
   })
 

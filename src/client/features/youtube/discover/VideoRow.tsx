@@ -161,7 +161,7 @@ export function VideoRow({
         className="absolute inset-0 z-0 rounded-[var(--r-sm)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
       />
       <div className="pointer-events-none relative z-10 flex min-w-0 flex-1 gap-3">
-        <div className="relative aspect-video w-32 shrink-0 overflow-hidden rounded-[var(--r-sm)] bg-[var(--bg-hover)]">
+        <div className="relative aspect-video w-28 shrink-0 overflow-hidden rounded-[var(--r-sm)] bg-[var(--bg-hover)] @xl:w-32">
           {imageSrc ? (
             <img
               src={imageSrc}
@@ -210,7 +210,7 @@ export function VideoRow({
           )}
         </div>
 
-        <div className="min-w-0 flex-1 sm:pr-20">
+        <div className="min-w-0 flex-1 @xl:pr-20">
           <p className="line-clamp-2 text-[length:var(--text-13)] leading-snug font-medium text-[var(--text-primary)]">
             {video.title}
           </p>
@@ -248,7 +248,7 @@ export function VideoRow({
           </div>
 
           {!readOnly && (
-            <div className="yt-row-actions pointer-events-auto mt-1 flex items-center justify-end gap-0.5 sm:absolute sm:top-0 sm:right-0 sm:mt-0">
+            <div className="yt-row-actions pointer-events-auto mt-1 flex items-center justify-end gap-0.5 @xl:absolute @xl:top-0 @xl:right-0 @xl:mt-0">
               {onCheckedChange && (
                 <Checkbox
                   checked={Boolean(checked)}

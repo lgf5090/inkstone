@@ -246,7 +246,7 @@ export function VideoList({
       if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
       if (event.key !== 'j' && event.key !== 'k') return
       const target = event.target instanceof HTMLElement ? event.target : null
-      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"]')) return
+      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"], [data-youtube-tag-picker]')) return
       if (!visible.length) return
       event.preventDefault()
       const current = selectedId ? visible.findIndex((video) => video.id === selectedId) : -1
@@ -416,6 +416,32 @@ export function VideoList({
     </div>
   )
 
+  const paginationControls = (mode === 'search' || mode === 'channel' || mode === 'playlist') && (
+    <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[var(--border-subtle)] px-3 py-2">
+      <Button
+        size="sm"
+        variant="secondary"
+        icon={<ChevronLeft size={13} />}
+        disabled={pager.index === 0 || status === 'loading'}
+        onClick={() => requestPage(pager.tokens, pager.index - 1)}
+      >
+        {t('youtube.pagination.prev')}
+      </Button>
+      <Button
+        size="sm"
+        variant="secondary"
+        trailing={<ChevronRight size={13} />}
+        disabled={!nextToken || status === 'loading'}
+        onClick={() => {
+          if (!nextToken) return
+          requestPage([...pager.tokens.slice(0, pager.index + 1), nextToken], pager.index + 1)
+        }}
+      >
+        {t('youtube.pagination.next')}
+      </Button>
+    </div>
+  )
+
   if (visible.length === 0) {
     return (
       <div className="flex h-full min-h-0 flex-col">
@@ -424,6 +450,7 @@ export function VideoList({
         <div className="flex min-h-0 flex-1 items-center justify-center">
           <Empty art={emptyArt(mode)} title={t(emptyCopy(mode))} />
         </div>
+        {paginationControls}
       </div>
     )
   }
@@ -432,7 +459,7 @@ export function VideoList({
     <div className="flex h-full min-h-0 flex-col">
       {truncationNotice}
       {selectionControls}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto @container">
         <ul role="list" className="divide-y divide-[var(--border-subtle)]">
           {visible.map((video) => (
             <VideoRow
@@ -447,31 +474,7 @@ export function VideoList({
             />
           ))}
         </ul>
-        {(mode === 'search' || mode === 'channel' || mode === 'playlist') && (
-          <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] px-3 py-2">
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={<ChevronLeft size={13} />}
-              disabled={pager.index === 0 || status === 'loading'}
-              onClick={() => requestPage(pager.tokens, pager.index - 1)}
-            >
-              {t('youtube.pagination.prev')}
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              trailing={<ChevronRight size={13} />}
-              disabled={!nextToken || status === 'loading'}
-              onClick={() => {
-                if (!nextToken) return
-                requestPage([...pager.tokens.slice(0, pager.index + 1), nextToken], pager.index + 1)
-              }}
-            >
-              {t('youtube.pagination.next')}
-            </Button>
-          </div>
-        )}
+        {paginationControls}
       </div>
     </div>
   )

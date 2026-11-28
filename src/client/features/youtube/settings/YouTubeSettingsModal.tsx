@@ -83,6 +83,7 @@ export function YouTubeSettingsModal({ open, onClose }: { open: boolean; onClose
       requestController.current?.abort()
       requestController.current = null
       setApiKey('')
+      setSaving(false)
       setTesting(false)
       setTestResult(null)
       setData(null)

@@ -95,6 +95,7 @@ export function TagAssignBar(props: {
       role="group"
       aria-label={t('youtube.tags.assign')}
       data-video-id={props.video.id}
+      data-youtube-tag-picker
       className="flex flex-wrap items-center gap-1"
     >
       {assignedTags.map((tag) => (

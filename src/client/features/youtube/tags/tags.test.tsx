@@ -33,6 +33,7 @@ const tags: YouTubeTag[] = [
 ]
 
 let mounted: RenderedElement[] = []
+const originalEditTag = useYoutubeStore.getState().editTag
 
 function render(node: ReactNode): RenderedElement {
   const rendered = renderElement(node)
@@ -55,6 +56,7 @@ beforeEach(() => {
     library: { tags, videos: [], channels: [], playlists: [], truncated: false },
     libraryStatus: 'ready',
     libraryError: null,
+    editTag: originalEditTag,
   })
 })
 
@@ -102,6 +104,24 @@ describe('TagAssignBar', () => {
 })
 
 describe('TagManagerModal', () => {
+  it('does not let an old save close a newly reopened editor', async () => {
+    let resolveSave!: () => void
+    const pending = new Promise<void>((resolve) => { resolveSave = resolve })
+    const editTag = vi.fn(() => pending)
+    useYoutubeStore.setState({ editTag })
+    const rendered = render(<TagManagerModal open onClose={() => {}} tags={tags} videos={[]} />)
+    act(() => click(document.querySelector(`button[aria-label="${t('youtube.tags.edit')}"]`)))
+    const form = document.querySelector(`input[aria-label="${t('youtube.tags.name')}"]`)?.closest('form')
+    expect(form).not.toBeNull()
+    await act(async () => { form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+    rendered.rerender(<TagManagerModal open={false} onClose={() => {}} tags={tags} videos={[]} />)
+    rendered.rerender(<TagManagerModal open onClose={() => {}} tags={tags} videos={[]} />)
+    act(() => click(document.querySelector(`button[aria-label="${t('youtube.tags.edit')}"]`)))
+    expect(document.querySelector(`input[aria-label="${t('youtube.tags.name')}"]`)).not.toBeNull()
+    await act(async () => { resolveSave() })
+    expect(document.querySelector(`input[aria-label="${t('youtube.tags.name')}"]`)).not.toBeNull()
+  })
+
   it('keeps the edited tag and its descendants out of the parent choices', () => {
     render(<TagManagerModal open onClose={() => {}} tags={tags} videos={[]} />)
 

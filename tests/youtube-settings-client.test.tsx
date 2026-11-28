@@ -3,7 +3,7 @@ import { act } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { initI18n } from '../src/client/lib/i18n'
 import { renderElement } from '../src/client/lib/test-render'
-import { fetchYouTubeSettings, testYouTubeConnection } from '../src/client/features/youtube/api'
+import { fetchYouTubeSettings, testYouTubeConnection, updateYouTubeSettings } from '../src/client/features/youtube/api'
 import { YouTubeSettingsModal } from '../src/client/features/youtube/settings/YouTubeSettingsModal'
 import type { YouTubeSettingsView } from '../src/shared/youtube/settings'
 
@@ -66,6 +66,22 @@ describe('YouTube settings loading', () => {
     })
     expect(fetchYouTubeSettings).toHaveBeenCalledTimes(2)
     expect(vi.mocked(fetchYouTubeSettings).mock.calls[0]![0]?.aborted).toBe(true)
+    view.unmount()
+  })
+
+  it('clears a pending save when closed so reopening never sticks in loading', async () => {
+    let resolveSave!: (value: YouTubeSettingsView) => void
+    vi.mocked(updateYouTubeSettings).mockImplementationOnce(() => new Promise((resolve) => { resolveSave = resolve }))
+    const view = renderElement(<YouTubeSettingsModal open onClose={() => {}} />)
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Test connection'))
+    const save = [...document.body.querySelectorAll('button')].filter((button) => button.textContent?.trim() === 'Save').at(-1)!
+    await act(async () => { save.click() })
+    view.rerender(<YouTubeSettingsModal open={false} onClose={() => {}} />)
+    view.rerender(<YouTubeSettingsModal open onClose={() => {}} />)
+    await vi.waitFor(() => expect(fetchYouTubeSettings).toHaveBeenCalledTimes(2))
+    await act(async () => { resolveSave(SETTINGS) })
+    const saves = [...document.body.querySelectorAll('button')].filter((button) => button.textContent?.trim() === 'Save')
+    expect(saves.some((button) => !button.disabled)).toBe(true)
     view.unmount()
   })
 

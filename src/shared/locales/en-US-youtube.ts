@@ -247,7 +247,7 @@ export const EN_US_YOUTUBE = {
   "youtube.empty.channel": "This channel has no videos.",
   "youtube.empty.playlist": "This playlist has no videos.",
   "youtube.empty.library": "No saved videos yet.",
-  "youtube.failed": "Could not load this view.",
+  "youtube.failed": "Something went wrong.",
   "youtube.retry": "Try again",
   "youtube.truncated": "Showing the 2000 most recently updated saved videos.",
   "youtube.settings.open": "YouTube settings",

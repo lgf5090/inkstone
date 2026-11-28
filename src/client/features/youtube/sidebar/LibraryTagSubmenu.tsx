@@ -25,10 +25,12 @@ export function LibraryTagSubmenu({
   onToggle: (tagId: string) => void
 }) {
   return (
-    <MenuSubmenuList
-      label={t('youtube.tags.assign')}
-      items={libraryTagMenuItems(tags, tagIds, onToggle)}
-      width={220}
-    />
+    <div className="max-h-[min(20rem,calc(100vh-2rem))] overflow-y-auto overscroll-contain">
+      <MenuSubmenuList
+        label={t('youtube.tags.assign')}
+        items={libraryTagMenuItems(tags, tagIds, onToggle)}
+        width={220}
+      />
+    </div>
   )
 }

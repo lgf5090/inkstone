@@ -73,6 +73,7 @@ export function TagManagerModal({
   const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const editInputRef = useRef<HTMLInputElement>(null)
+  const generation = useRef(0)
 
   const options = useMemo(() => flattenTagTree(buildTagTree(tags)), [tags])
   const tagsById = useMemo(() => new Map(tags.map((tag) => [tag.id, tag])), [tags])
@@ -89,6 +90,7 @@ export function TagManagerModal({
 
   useEffect(() => {
     if (open) return
+    generation.current++
     setEditingId(null)
     setSaving(false)
     setDeletingId(null)
@@ -105,19 +107,23 @@ export function TagManagerModal({
   const submitAdd = async () => {
     const trimmed = name.trim()
     if (!trimmed || adding) return
+    const current = generation.current
     setAdding(true)
     try {
       await addTag({ name: trimmed, color, parentId: parentId || null })
+      if (current !== generation.current) return
       setName('')
       setParentId('')
     } catch (error) {
-      fail(error)
+      if (current === generation.current) fail(error)
     } finally {
-      setAdding(false)
+      if (current === generation.current) setAdding(false)
     }
   }
 
   const startEdit = (tag: YouTubeTag) => {
+    if (saving) return
+    generation.current++
     setEditingId(tag.id)
     setEditName(tag.name)
     setEditColor(tag.color)
@@ -130,14 +136,16 @@ export function TagManagerModal({
     if (!trimmed) return
     const nextParentId = editParentId || null
     if (wouldCreateTagCycle(tags, editingId, nextParentId)) return
+    const current = generation.current
+    const id = editingId
     setSaving(true)
     try {
-      await editTag(editingId, { name: trimmed, color: editColor, parentId: nextParentId })
-      setEditingId(null)
+      await editTag(id, { name: trimmed, color: editColor, parentId: nextParentId })
+      if (current === generation.current) setEditingId(null)
     } catch (error) {
-      fail(error)
+      if (current === generation.current) fail(error)
     } finally {
-      setSaving(false)
+      if (current === generation.current) setSaving(false)
     }
   }
 
@@ -153,14 +161,15 @@ export function TagManagerModal({
       tone: 'danger',
     })
     if (!confirmed) return
+    const current = generation.current
     setDeletingId(tag.id)
     try {
       await removeTag(tag.id)
-      if (editingId === tag.id) setEditingId(null)
+      if (current === generation.current && editingId === tag.id) setEditingId(null)
     } catch (error) {
-      fail(error)
+      if (current === generation.current) fail(error)
     } finally {
-      setDeletingId(null)
+      if (current === generation.current) setDeletingId(null)
     }
   }
 
@@ -279,7 +288,7 @@ export function TagManagerModal({
                           </Select>
                         </Field>
                         <div className="flex justify-end gap-1.5">
-                          <Button variant="ghost" size="sm" onClick={() => setEditingId(null)}>
+                          <Button variant="ghost" size="sm" disabled={saving} onClick={() => setEditingId(null)}>
                             {t('common.cancel')}
                           </Button>
                           <Button
@@ -316,7 +325,7 @@ export function TagManagerModal({
                         {t('youtube.tags.parent_of', { name: parent.name })}
                       </span>
                     ) : null}
-                    <IconButton label={t('youtube.tags.edit')} size="sm" onClick={() => startEdit(tag)}>
+                    <IconButton label={t('youtube.tags.edit')} size="sm" disabled={saving} onClick={() => startEdit(tag)}>
                       <Pencil size={13} aria-hidden="true" />
                     </IconButton>
                     <IconButton

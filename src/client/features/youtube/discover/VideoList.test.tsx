@@ -163,6 +163,19 @@ describe('VideoList request keys', () => {
     expect(onPageChange).toHaveBeenCalledWith('NEXT')
   })
 
+  it('keeps pagination available when the current page filter has no matches', async () => {
+    vi.mocked(fetchChannelVideos).mockResolvedValue({ items: popular, total: 4, nextPageToken: 'NEXT', prevPageToken: null })
+    rendered = renderElement(list(address({
+      view: { kind: 'channel', channelId: 'UCabcdefghijklmnopqrstuv' },
+      q: 'no-such-video',
+    })))
+    await settle()
+    expect(rendered.container.querySelectorAll('[data-video-id]')).toHaveLength(0)
+    const next = [...rendered.container.querySelectorAll('button')].find((entry) => entry.textContent?.includes(t('youtube.pagination.next')))
+    expect(next).toBeDefined()
+    expect(next?.disabled).toBe(false)
+  })
+
   it('keeps the truncation notice visible when a library filter is empty', async () => {
     useYoutubeStore.setState({
       library: { tags: [], videos: [], channels: [], playlists: [], truncated: true },
@@ -270,6 +283,15 @@ describe('VideoList request keys', () => {
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }))
     expect(onSelect).toHaveBeenCalledTimes(3)
     input.remove()
+
+    const picker = document.createElement('div')
+    picker.setAttribute('data-youtube-tag-picker', '')
+    const pickerButton = document.createElement('button')
+    picker.appendChild(pickerButton)
+    document.body.appendChild(picker)
+    pickerButton.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }))
+    expect(onSelect).toHaveBeenCalledTimes(3)
+    picker.remove()
   })
 
   it('selects library rows for batch actions', async () => {

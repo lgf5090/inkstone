@@ -3,7 +3,7 @@
  * "more" button, rename in place, drag onto another tag to re-parent, and accept a colour from the
  * same flyout the notebook uses.
  */
-import { useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import {
   ArrowDown,
   ArrowUp,
@@ -237,8 +237,13 @@ function TagRow({
 } & TagRowActions) {
   const menu = useContextMenu()
   const rowRef = useRef<HTMLDivElement>(null)
+  const wasRenaming = useRef(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [dropActive, setDropActive] = useState(false)
+  useEffect(() => {
+    if (wasRenaming.current && renamingId !== tag.id) rowRef.current?.focus({ preventScroll: true })
+    wasRenaming.current = renamingId === tag.id
+  }, [renamingId, tag.id])
   const index = siblings.findIndex((entry) => entry.id === tag.id)
   const items: MenuItem[] = [
     {
@@ -360,6 +365,7 @@ function TagRow({
       <div
         ref={rowRef}
         data-tree-row
+        data-tag-id={tag.id}
         data-tag-depth={depth}
         tabIndex={-1}
         onKeyDown={(event) => {

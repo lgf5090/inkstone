@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   ChevronsUpDown,
   Compass,
@@ -89,6 +89,7 @@ export function YoutubeSidebar({
   const [transferOpen, setTransferOpen] = useState(false)
   const [tagFilterText, setTagFilterText] = useState('')
   const [renamingTagId, setRenamingTagId] = useState<string | null>(null)
+  const [focusTagId, setFocusTagId] = useState<string | null>(null)
   const [draftParent, setDraftParent] = useState<string | null | undefined>(undefined)
   const [draggingTagId, setDraggingTagId] = useState<string | null>(null)
   const [dropTargetId, setDropTargetId] = useState<string | null>(null)
@@ -153,6 +154,14 @@ export function YoutubeSidebar({
     url: `https://www.youtube.com/channel/${encodeURIComponent(channel.id)}`,
   })), [library.channels])
 
+  useEffect(() => {
+    if (!focusTagId) return
+    const row = document.querySelector<HTMLElement>(`[data-tree-row][data-tag-id="${focusTagId}"]`)
+    if (!row) return
+    row.focus({ preventScroll: true })
+    setFocusTagId(null)
+  }, [focusTagId, library.tags])
+
   const go = (view: YouTubeView) => {
     navigateToAddress(
       youtubeViewPath(view),
@@ -194,8 +203,9 @@ export function YoutubeSidebar({
     setDraftParent(undefined)
     if (!trimmed) return
     void addTag({ name: trimmed, color: ORGANIZER_COLORS[0], parentId })
-      .then(() => {
+      .then((created) => {
         if (parentId) expandTag(parentId)
+        setFocusTagId(created.id)
       })
       .catch(reportTagFailure)
   }

@@ -247,7 +247,7 @@ export const ZH_CN_YOUTUBE = {
   "youtube.empty.channel": "该频道暂无视频。",
   "youtube.empty.playlist": "该播放列表暂无视频。",
   "youtube.empty.library": "还没有保存的视频。",
-  "youtube.failed": "加载失败。",
+  "youtube.failed": "操作失败。",
   "youtube.retry": "重试",
   "youtube.truncated": "仅显示最近更新的 2000 条已保存视频。",
   "youtube.settings.open": "YouTube 设置",
