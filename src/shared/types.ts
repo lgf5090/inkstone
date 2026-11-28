@@ -1454,6 +1454,7 @@ export interface ExportBundle {
   folders: Folder[]
   tags: Tag[]
   quickadd?: unknown
+  youtube?: unknown
   notes: Note[]
 
   attachments: ExportAttachment[]

@@ -54,6 +54,7 @@ import { applyBackupTodos } from '../todos/backup'
 import { applyBackupMusic } from '../music/backup'
 import { applyBackupInknote } from '../inknote/backup'
 import { applyBackupCalendar } from '../calendar/backup'
+import { applyBackupYouTube } from '../youtube/backup'
 import {
   backupEmailAttachmentPath,
   backupEmailRawMimePath,
@@ -312,6 +313,9 @@ transferRoutes.post('/import', async (c) => {
           if (backup.manifest.calendar) {
             expected.add(`${backup.rootPrefix}${backup.manifest.calendar.path}`.toLowerCase())
           }
+          if (backup.manifest.youtube) {
+            expected.add(`${backup.rootPrefix}${backup.manifest.youtube.path}`.toLowerCase())
+          }
           if (backup.manifest.email) {
             expected.add(`${backup.rootPrefix}${backup.manifest.email.path}`.toLowerCase())
           }
@@ -520,6 +524,7 @@ async function importBackupFileBatch(
   const todosByPath = manifest.todos?.path.toLowerCase() ?? null
   const musicByPath = manifest.music?.path.toLowerCase() ?? null
   const calendarByPath = manifest.calendar?.path.toLowerCase() ?? null
+  const youtubeByPath = manifest.youtube?.path.toLowerCase() ?? null
   const inknoteByPath = manifest.inknote?.path.toLowerCase() ?? null
   const emailByPath = manifest.email?.path.toLowerCase() ?? null
   const emailItem = emailByPath === null
@@ -579,14 +584,15 @@ async function importBackupFileBatch(
     const todos = todosByPath !== null && key === todosByPath
     const music = musicByPath !== null && key === musicByPath
     const calendar = calendarByPath !== null && key === calendarByPath
+    const youtube = youtubeByPath !== null && key === youtubeByPath
     const inknote = inknoteByPath !== null && key === inknoteByPath
     const email = emailByPath !== null && key === emailByPath
     const emailAttachment = emailAttachmentByPath.get(key) ?? null
     const emailRawMime = emailRawMimeByPath.get(key) ?? null
-    if (!note && !attachment && !templates && !automation && !subscriptions && !rss && !todos && !music && !calendar && !email && !emailAttachment && !emailRawMime && !inknote) {
+    if (!note && !attachment && !templates && !automation && !subscriptions && !rss && !todos && !music && !calendar && !youtube && !email && !emailAttachment && !emailRawMime && !inknote) {
       throw new Error(`The file is not listed in the backup manifest: ${path}`)
     }
-    return { file, path, note, attachment, templates, automation, subscriptions, rss, todos, music, calendar, email, emailAttachment, emailRawMime, inknote }
+    return { file, path, note, attachment, templates, automation, subscriptions, rss, todos, music, calendar, youtube, email, emailAttachment, emailRawMime, inknote }
   })
 
   const cachedBytes = new Map<string, Uint8Array>()
@@ -640,6 +646,7 @@ async function importBackupFileBatch(
       ?? (item.todos ? manifest.todos ?? null : null)
       ?? (item.music ? manifest.music ?? null : null)
       ?? (item.calendar ? manifest.calendar ?? null : null)
+      ?? (item.youtube ? manifest.youtube ?? null : null)
       ?? (item.inknote ? manifest.inknote ?? null : null)
     if (!entry) continue
     const bytes = new Uint8Array(await item.file.arrayBuffer())
@@ -652,6 +659,7 @@ async function importBackupFileBatch(
         : item.music ? manifest.music!.bytes
         : item.todos ? manifest.todos!.bytes
         : item.calendar ? manifest.calendar!.bytes
+        : item.youtube ? manifest.youtube!.bytes
         : item.inknote ? manifest.inknote!.bytes
         : item.rss ? manifest.rss!.bytes
         : manifest.subscriptions!.bytes,
@@ -671,7 +679,7 @@ async function importBackupFileBatch(
         }
       }
       noteTextByPath.set(item.path.toLowerCase(), text)
-    } else if (item.templates || item.automation || item.subscriptions || item.rss || item.todos || item.music || item.calendar || item.inknote) {
+    } else if (item.templates || item.automation || item.subscriptions || item.rss || item.todos || item.music || item.calendar || item.youtube || item.inknote) {
       decodeBackupText(bytes, entry.path)
     }
   }
@@ -750,6 +758,19 @@ async function importBackupFileBatch(
     )
     const summary = await applyBackupCalendar(c.env.DB, userId, text)
     ctx.result.calendarEvents = (ctx.result.calendarEvents ?? 0) + summary.events
+  }
+  const youtubeItem = planned.find((item) => item.youtube)
+  if (youtubeItem) {
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(
+      new Uint8Array(await youtubeItem.file.arrayBuffer()),
+    )
+    let youtube: unknown
+    try {
+      youtube = JSON.parse(text)
+    } catch {
+      throw new Error('The YouTube backup is not valid JSON')
+    }
+    await applyBackupYouTube(c.env.DB, userId, youtube)
   }
   const inknoteItem = planned.find((item) => item.inknote)
   if (inknoteItem) {
@@ -1377,6 +1398,7 @@ async function importBundle(
   if (tagRows.length) await ctx.store.restoreTagMetadata(tagRows)
 
   if (bundle.quickadd !== undefined) await applyBackupQuickAdd(c.env.DB, userId, bundle.quickadd)
+  if (bundle.youtube !== undefined) await applyBackupYouTube(c.env.DB, userId, bundle.youtube)
 }
 
 interface PreparedAttachmentCandidate {

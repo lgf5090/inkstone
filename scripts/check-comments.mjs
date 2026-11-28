@@ -32949,7 +32949,6 @@ const allowed = new Map([
     "/** The account's QuickAdd library, kept beside the templates it can call. */",
     "/** The subscription app's plans, receipts and reminder rules. */",
     "/** The music library's metadata, never its audio objects. */",
-    "/** Version 2 nested everything under snapshots/<stamp>/, version 3 flattened it and added the\n *  template library, version 4 adds the automation library. All three still restore. */",
     "/**\n * The subscription app's own data.\n *\n * A separate file rather than rows folded into the note tree, because a subscription is not a document:\n * it has no Markdown, no folder and no attachment, and a reader who unzips a backup should be able to\n * open this one in a spreadsheet and read their spending.\n */",
     "/**\n * The to-do app's own rows.\n *\n * One file for the whole app, in the shape a row dump takes, because a task is neither a document nor a\n * subscription: it has lists, tags, steps, alarms, a worklog and habits hanging off it, and every one of\n * them is written by its id. Splitting them across files would put the order a restore has to follow in\n * the archive's own layout rather than in the one module that owns the tables.\n */",
     "/** The to-do app's tasks, lists, tags, steps, alarms, worklog, habits and their history. */",
@@ -32960,6 +32959,9 @@ const allowed = new Map([
     "/** Missing on backups written before locked notes existed; treated as false. */",
     "/** Present together only for a note-lock-v1 envelope; ordinary attachments leave all four absent. */",
     "/** RSS subscriptions, reading marks and bounded server-side articles. */",
+    "/** Version 2 nested everything under snapshots/<stamp>/, version 3 flattened it and added the\n *  template library, version 4 added the automation library, and version 5 added the YouTube\n *  library. All earlier versions still restore. */",
+    "/** The account's saved YouTube tags, videos, channels and playlists, without deployment settings. */",
+    "/** The saved YouTube library; deployment settings and quota state never travel. */",
   ]],
   ["src/shared/blog/model.ts", [
     "/** Blog records, public projections and the render snapshot contract shared by every surface. */",

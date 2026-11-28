@@ -38,6 +38,7 @@ interface BackupSelection {
   rss: { file: File; path: string } | null
   todos: { file: File; path: string } | null
   calendar: { file: File; path: string } | null
+  youtube: { file: File; path: string } | null
   inknote: { file: File; path: string } | null
   email: { file: File; path: string } | null
   emailAttachments: SelectedEmailAttachment[]
@@ -87,6 +88,7 @@ export async function restoreMarkdownBackupFolder(
     [selection.rss, selection.manifest.rss],
     [selection.todos, selection.manifest.todos],
     [selection.calendar, selection.manifest.calendar],
+    [selection.youtube, selection.manifest.youtube],
     [selection.inknote, selection.manifest.inknote],
   ] as const) {
     if (!selected || !entry) continue
@@ -237,7 +239,7 @@ export async function restoreMarkdownBackupFolder(
       ),
     )
   }
-  for (const selected of [selection.subscriptions, selection.rss, selection.todos, selection.calendar, selection.inknote]) {
+  for (const selected of [selection.subscriptions, selection.rss, selection.todos, selection.calendar, selection.youtube, selection.inknote]) {
     if (!selected) continue
     mergeResult(
       result,
@@ -365,6 +367,7 @@ async function selectLatestCompleteBackup(files: readonly File[]): Promise<Backu
       rss: resolveLibrary(manifest.rss),
       todos: resolveLibrary(manifest.todos),
       calendar: resolveLibrary(manifest.calendar),
+      youtube: resolveLibrary(manifest.youtube),
       inknote: resolveLibrary(manifest.inknote),
       email,
       emailAttachments,
