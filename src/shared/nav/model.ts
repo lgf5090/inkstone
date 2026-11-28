@@ -20,6 +20,7 @@ export const NAV_LIMITS = {
   restoreBytes: 32 * 1024 * 1024,
   unlockTokens: 20,
   visitsPerRequest: 200,
+  pageSize: 500,
 } as const
 
 export type NavCardStyle = 'detailed' | 'simple'
@@ -135,6 +136,19 @@ export interface NavBootstrap {
   webdav: NavWebdavSettings
   counts: NavCounts
   serverTime: number
+  nextOffset?: number | null
+  pinnedTotal?: number
+  normalTotal?: number
+  recentLinks?: NavLink[]
+  frequentLinks?: Array<{ link: NavLink; count: number }>
+}
+
+export interface NavSearchResult {
+  links: NavLink[]
+  total: number
+  nextOffset: number | null
+  pinnedTotal: number
+  normalTotal: number
 }
 
 export interface NavImportCategory {

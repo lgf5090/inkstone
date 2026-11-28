@@ -21,7 +21,7 @@ import {
   NavSearchSettingsSchema,
   NavWebdavSettingsPutSchema,
 } from '@shared/nav/validation'
-import { NAV_LIMITS, normalizeLinkUrl } from '@shared/nav/model'
+import { NAV_LIMITS, isNavId, normalizeLinkUrl } from '@shared/nav/model'
 import { NavStore, hiddenCategories } from './store'
 import { withNavWriteLease } from './lease'
 import {
@@ -126,12 +126,29 @@ async function sentinelCategory(nav: NavStore, name = 'Uncategorized'): Promise<
   return created.id
 }
 
+function pageOffset(raw: string | undefined): number {
+  const value = Number(raw ?? 0)
+  if (!Number.isSafeInteger(value) || value < 0) throw ApiError.badRequest('Invalid pagination offset')
+  return value
+}
+
 navDataRoutes.get('/', async (c) => {
   const nav = store(c)
-  const data = await nav.bootstrap(await unlocked(c))
+  const offset = pageOffset(c.req.query('offset'))
+  const data = await nav.bootstrap(await unlocked(c), offset)
   const visible = new Set(data.links.map((link) => link.id))
   data.visits = Object.fromEntries(Object.entries(data.visits).filter(([id]) => visible.has(id)))
   return c.json(data)
+})
+
+navDataRoutes.get('/search', async (c) => {
+  const nav = store(c)
+  const query = (c.req.query('q') ?? '').slice(0, 500)
+  const categoryId = c.req.query('categoryId') ?? null
+  if (categoryId && !isNavId(categoryId)) throw ApiError.badRequest('Invalid category id')
+  const includeChildren = c.req.query('includeChildren') === '1'
+  const offset = pageOffset(c.req.query('offset'))
+  return c.json(await nav.search(await unlocked(c), query, categoryId, includeChildren, offset))
 })
 
 navDataRoutes.post('/categories', async (c) => {

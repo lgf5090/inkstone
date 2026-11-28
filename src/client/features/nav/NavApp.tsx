@@ -28,8 +28,8 @@ import {
   type NavCategory, type NavLink,
 } from '@shared/nav/model'
 import type { NavAssistantContext } from '@shared/nav/assistant-context'
-import { categoryDisplayName } from './api'
-import { navErrorToast } from './errors'
+import { categoryDisplayName, navApi } from './api'
+import { navErrorMessage, navErrorToast } from './errors'
 import { requestTokens, useNavStore } from './nav-store'
 import { NavIcon } from './nav-icons'
 import { NavLinkEditor } from './NavLinkEditor'
@@ -55,8 +55,6 @@ const NAV_RENDER_PAGE = 120
 /** How much of a letter avatar's plate is the chart colour itself; the rest is the card surface. */
 const AVATAR_TINT_MIX = 18
 const AVATAR_GLYPH_RATIO = 0.38
-const AUTO_LOAD_LIMIT = 600
-
 function restoreMoveFocus(linkId: string, direction: -1 | 1, trigger: HTMLButtonElement): void {
   const active = document.activeElement
   // A reader who deliberately tabbed elsewhere during the write keeps their new focus.
@@ -319,6 +317,12 @@ function NavAppContent() {
   const links = useNavStore((state) => state.links)
   const visits = useNavStore((state) => state.visits)
   const counts = useNavStore((state) => state.counts)
+  const nextOffset = useNavStore((state) => state.nextOffset)
+  const loadingMore = useNavStore((state) => state.loadingMore)
+  const pinnedTotal = useNavStore((state) => state.pinnedTotal)
+  const normalTotal = useNavStore((state) => state.normalTotal)
+  const recentLinks = useNavStore((state) => state.recentLinks)
+  const frequentLinks = useNavStore((state) => state.frequentLinks)
   const settings = useNavStore((state) => state.settings)
   const sync = useNavStore((state) => state.sync)
   const unlocks = useNavStore((state) => state.unlocks)
@@ -326,6 +330,7 @@ function NavAppContent() {
   const selectedSubcategory = useNavStore((state) => state.selectedSubcategory)
   const query = useNavStore((state) => state.query)
   const load = useNavStore((state) => state.load)
+  const loadMore = useNavStore((state) => state.loadMore)
   const setQuery = useNavStore((state) => state.setQuery)
   const selectCategory = useNavStore((state) => state.selectCategory)
   const saveDisplay = useNavStore((state) => state.saveDisplay)
@@ -367,12 +372,22 @@ function NavAppContent() {
   const [sortingPinned, setSortingPinned] = useState(false)
   const [sortingNormal, setSortingNormal] = useState(false)
   const [rootScope, setRootScope] = useState<'all' | 'self'>('all')
+  const [remoteLinks, setRemoteLinks] = useState<NavLink[]>([])
+  const [remotePinnedTotal, setRemotePinnedTotal] = useState(0)
+  const [remoteNormalTotal, setRemoteNormalTotal] = useState(0)
+  const [remoteNextOffset, setRemoteNextOffset] = useState<number | null>(null)
+  const [searchLoading, setSearchLoading] = useState(false)
+  const [searchError, setSearchError] = useState<string | null>(null)
+  const [searchAttempt, setSearchAttempt] = useState(0)
   const [renderPage, setRenderPage] = useState({ key: pageKey, limit: NAV_RENDER_PAGE })
   const renderLimit = renderPage.key === pageKey ? renderPage.limit : NAV_RENDER_PAGE
   const [dragId, setDragId] = useState<string | null>(null)
   const [menuLink, setMenuLink] = useState<NavLink | null>(null)
   const [categoryMenu, setCategoryMenu] = useState<{ category: NavCategory | null; point: { x: number; y: number } } | null>(null)
   const context = useContextMenu()
+  const paged = nextOffset !== null || pinnedTotal !== null || normalTotal !== null
+  const searchRequestId = useRef(0)
+  const searchPagePending = useRef(false)
   const settingsAnchor = useRef<HTMLButtonElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const loadMoreRef = useRef<HTMLDivElement>(null)
@@ -436,6 +451,61 @@ function NavAppContent() {
   const subcategories = useMemo(() => selectedRoot ? categories.filter((category) => category.parentId === selectedRoot.id).sort((a, b) => a.sortOrder - b.sortOrder) : [], [categories, selectedRoot])
   const expandableRoots = useMemo(() => categories.filter((category) => !category.parentId && categories.some((item) => item.parentId === category.id)), [categories])
   const allRootsExpanded = expandableRoots.length > 0 && expandableRoots.every((category) => expanded.has(category.id))
+  useEffect(() => {
+    const requestId = ++searchRequestId.current
+    searchPagePending.current = false
+    if (!paged || !effectiveQuery) {
+      setRemoteLinks([])
+      setRemotePinnedTotal(0)
+      setRemoteNormalTotal(0)
+      setRemoteNextOffset(null)
+      setSearchError(null)
+      setSearchLoading(false)
+      return
+    }
+    let active = true
+    setSearchLoading(true)
+    setSearchError(null)
+    void navApi.search(effectiveQuery, selectedSubcategory ?? selectedCategory, Boolean(selectedRoot && !selectedSubcategory && rootScope === 'all'), 0, requestTokens(unlocks))
+      .then((result) => {
+        if (!active || requestId !== searchRequestId.current) return
+        setRemoteLinks(result.links)
+          setRemotePinnedTotal(result.pinnedTotal)
+        setRemoteNormalTotal(result.normalTotal)
+        setRemoteNextOffset(result.nextOffset)
+      })
+      .catch((error) => {
+        if (!active || requestId !== searchRequestId.current) return
+        setRemoteLinks([])
+          setRemotePinnedTotal(0)
+        setRemoteNormalTotal(0)
+        setRemoteNextOffset(null)
+        setSearchError(navErrorMessage(error))
+      })
+      .finally(() => { if (active && requestId === searchRequestId.current) setSearchLoading(false) })
+    return () => { active = false }
+  }, [paged, effectiveQuery, selectedCategory, selectedSubcategory, selectedRoot, rootScope, unlocks, searchAttempt])
+  async function loadMoreSearch(): Promise<void> {
+    const offset = remoteNextOffset
+    if (!paged || !effectiveQuery || offset === null || searchPagePending.current) return
+    const requestId = searchRequestId.current
+    searchPagePending.current = true
+    setSearchLoading(true)
+    setSearchError(null)
+    try {
+      const result = await navApi.search(effectiveQuery, selectedSubcategory ?? selectedCategory, Boolean(selectedRoot && !selectedSubcategory && rootScope === 'all'), offset, requestTokens(unlocks))
+      if (requestId !== searchRequestId.current) return
+      setRemoteLinks((current) => [...new Map([...current, ...result.links].map((link) => [link.id, link])).values()])
+      setRemotePinnedTotal(result.pinnedTotal)
+      setRemoteNormalTotal(result.normalTotal)
+      setRemoteNextOffset(result.nextOffset)
+    } catch (error) {
+      if (requestId === searchRequestId.current) setSearchError(navErrorMessage(error))
+    } finally {
+      searchPagePending.current = false
+      if (requestId === searchRequestId.current) setSearchLoading(false)
+    }
+  }
   const sidebarTree = useMemo(() => {
     const roots = categories.filter((category) => !category.parentId).sort((a, b) => a.sortOrder - b.sortOrder)
     const children = new Map<string, NavCategory[]>()
@@ -459,6 +529,7 @@ function NavAppContent() {
     return { roots: visibleRoots, children: visibleChildren, filtering: true }
   }, [categories, categoryFilter, pinyinVersion])
   const scopedLinks = useMemo(() => {
+    if (paged && effectiveQuery) return remoteLinks
     let scoped = links
     if (selectedSubcategory) scoped = links.filter((link) => link.categoryId === selectedSubcategory)
     else if (selectedRoot && subcategories.length > 0 && rootScope === 'self') scoped = links.filter((link) => link.categoryId === selectedRoot.id)
@@ -467,10 +538,11 @@ function NavAppContent() {
       scoped = links.filter((link) => scope.has(link.categoryId))
     }
     return scoped.filter(matcher)
-  }, [links, selectedCategory, selectedSubcategory, categories, matcher, selectedRoot, subcategories.length, rootScope])
+  }, [links, selectedCategory, selectedSubcategory, categories, matcher, selectedRoot, subcategories.length, rootScope, paged, effectiveQuery, remoteLinks])
   const showSmart = !selectedCategory && !selectedSubcategory && !effectiveQuery
   const recent = useMemo(() => {
     if (!showSmart) return []
+    if (paged) return recentLinks
     const quota = Math.max(0, settings.display.recentLinksCount)
     if (!quota) return []
     const byId = new Map(links.map((link) => [link.id, link]))
@@ -479,9 +551,10 @@ function NavAppContent() {
       .sort((a, b) => b[1].lastVisitedAt - a[1].lastVisitedAt)
       .slice(0, quota)
       .map(([id]) => byId.get(id)!)
-  }, [showSmart, settings.display.recentLinksCount, visits, links])
+  }, [showSmart, paged, recentLinks, settings.display.recentLinksCount, visits, links])
   const frequent = useMemo(() => {
     if (!showSmart) return []
+    if (paged) return frequentLinks
     const quota = Math.max(0, settings.display.frequentLinksCount)
     if (!quota) return []
     const byId = new Map(links.map((link) => [link.id, link]))
@@ -490,7 +563,7 @@ function NavAppContent() {
       .sort((a, b) => b[1].visitCount - a[1].visitCount || b[1].lastVisitedAt - a[1].lastVisitedAt)
       .slice(0, quota)
       .map(([id]) => ({ link: byId.get(id)!, count: visits[id]!.visitCount }))
-  }, [showSmart, settings.display.frequentLinksCount, visits, links])
+  }, [showSmart, paged, frequentLinks, settings.display.frequentLinksCount, visits, links])
   const pinned = useMemo(() => scopedLinks.filter((link) => link.pinned).sort((a, b) => a.pinnedOrder - b.pinnedOrder), [scopedLinks])
   const selectedSubcategoryName = categories.find((category) => category.id === selectedSubcategory)?.name ?? null
   const navContext = useMemo<NavAssistantContext>(() => ({
@@ -499,36 +572,52 @@ function NavAppContent() {
     subcategoryId: selectedSubcategory,
     subcategoryName: selectedSubcategoryName,
     query: query.trim() || null,
-    totalLinks: links.length,
+    totalLinks: counts.total,
     visibleLinks: scopedLinks.length,
     pinnedCount: pinned.length,
     lockedCategories: categories.filter((category) => category.hasPassword && !unlocks[category.id]).length,
     unlockTokens: requestTokens(unlocks),
-  }), [selectedCategory, selectedRoot?.name, selectedSubcategory, selectedSubcategoryName, query, links.length, scopedLinks.length, pinned.length, categories, unlocks])
+  }), [selectedCategory, selectedRoot?.name, selectedSubcategory, selectedSubcategoryName, query, counts.total, scopedLinks.length, pinned.length, categories, unlocks])
   const normal = useMemo(() => scopedLinks.filter((link) => !link.pinned).sort((a, b) => a.sortOrder - b.sortOrder), [scopedLinks])
   const visibleNormal = normal.slice(0, renderLimit)
-  const hasMoreNormal = visibleNormal.length < normal.length
+  const displayNormalTotal = paged && effectiveQuery ? remoteNormalTotal : (selectedCategory || selectedSubcategory ? normal.length : (normalTotal ?? normal.length))
+  const hasMoreNormal = visibleNormal.length < normal.length || (paged && (effectiveQuery ? remoteNextOffset !== null && remoteNormalTotal > 0 : nextOffset !== null))
   // The pinned band used to render every match, so the pagination ceiling the ordinary list got never
-  // applied to an account that pins most of its bookmarks.
+  // applied to an account that pins most of their bookmarks.
   const visiblePinned = pinned.slice(0, renderLimit)
-  const hasMorePinned = visiblePinned.length < pinned.length
+  const displayPinnedTotal = paged && effectiveQuery ? remotePinnedTotal : (selectedCategory || selectedSubcategory ? pinned.length : (pinnedTotal ?? pinned.length))
+  const hasMorePinned = visiblePinned.length < pinned.length || (paged && (effectiveQuery ? remoteNextOffset !== null && remotePinnedTotal > 0 : nextOffset !== null))
   useEffect(() => {
     const node = loadMoreRef.current
-    if (!node || renderLimit >= AUTO_LOAD_LIMIT) return
+    if (!node || !hasMoreNormal || searchLoading || loadingMore) return
     const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        setRenderPage((current) => ({
-          key: pageKey,
-          limit: (current.key === pageKey ? current.limit : NAV_RENDER_PAGE) + NAV_RENDER_PAGE,
-        }))
+      if (!entries.some((entry) => entry.isIntersecting)) return
+      if (visibleNormal.length < normal.length) {
+        expandRenderWindow(visibleNormal.length + NAV_RENDER_PAGE)
+      } else if (effectiveQuery) {
+        void loadMoreSearch()
+      } else {
+        void loadMore()
       }
     }, { rootMargin: '800px 0px' })
     observer.observe(node)
     return () => observer.disconnect()
-  }, [hasMoreNormal, normal.length, pageKey, renderLimit])
-  const canSortPinned = !selectedCategory && !effectiveQuery
+  }, [hasMoreNormal, hasMorePinned, visibleNormal.length, normal.length, effectiveQuery, searchLoading, loadingMore, pageKey, loadMore, pinned.length])
+  const collectionPartial = paged && nextOffset !== null
+  const canSortPinned = !selectedCategory && !effectiveQuery && !collectionPartial
   const normalScopeId = selectedSubcategory ?? (selectedRoot && (subcategories.length === 0 || rootScope === 'self') ? selectedRoot.id : null)
-  const canSortNormal = !effectiveQuery && Boolean(normalScopeId)
+  const canSortNormal = !effectiveQuery && Boolean(normalScopeId) && !collectionPartial
+  const pageLoading = effectiveQuery ? searchLoading : loadingMore
+  function advancePinned(): void {
+    if (visiblePinned.length < pinned.length) expandRenderWindow(visiblePinned.length + NAV_RENDER_PAGE)
+    else if (effectiveQuery) void loadMoreSearch()
+    else void loadMore()
+  }
+  function advanceNormal(): void {
+    if (visibleNormal.length < normal.length) expandRenderWindow(visibleNormal.length + NAV_RENDER_PAGE)
+    else if (effectiveQuery) void loadMoreSearch()
+    else void loadMore()
+  }
   const detailed = settings.display.cardStyle === 'detailed'
   const activeSearchSource = settings.search.sources.find((source) => source.id === settings.search.selectedSourceId && source.enabled) ?? null
 
@@ -886,12 +975,20 @@ function NavAppContent() {
             </section>
           )}
 
+          {paged && effectiveQuery && searchError && (
+            <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--danger)] bg-[var(--danger-soft)] px-3 py-2 text-[length:var(--text-12)] text-[var(--danger)]">
+              <span>{searchError}</span>
+              <Button size="sm" variant="ghost" onClick={() => remoteNextOffset !== null ? void loadMoreSearch() : setSearchAttempt((value) => value + 1)}>{t('common.retry')}</Button>
+            </div>
+          )}
+          {paged && effectiveQuery && searchLoading && remoteLinks.length === 0 && <LoadingBlock label={t('common.loading')} />}
+
           {pinned.length > 0 && (
             <section className="mb-5">
               <SectionTitle
                 icon={<Pin size={14} />}
                 title={t('nav.pinned')}
-                count={pinned.length}
+                count={displayPinnedTotal}
                 action={canSortPinned ? <Button size="sm" variant={sortingPinned ? 'primary' : 'ghost'} icon={<GripVertical size={13} />} onClick={() => setSortingPinned(!sortingPinned)}>{sortingPinned ? t('nav.sort_done') : t('nav.sort')}</Button> : undefined}
               />
               <div className={cn('grid items-start [grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]', detailed ? 'gap-3' : 'gap-2')}>
@@ -899,8 +996,8 @@ function NavAppContent() {
               </div>
               {hasMorePinned && (
                 <div className="mt-3 flex justify-center">
-                  <Button size="sm" variant="secondary" onClick={() => setRenderPage({ key: pageKey, limit: renderLimit + NAV_RENDER_PAGE })}>
-                    {t('nav.load_more', { shown: visiblePinned.length, total: pinned.length })}
+                  <Button size="sm" variant="secondary" loading={pageLoading} onClick={advancePinned}>
+                    {t('nav.load_more', { shown: visiblePinned.length, total: displayPinnedTotal })}
                   </Button>
                 </div>
               )}
@@ -911,12 +1008,12 @@ function NavAppContent() {
             <SectionTitle
               icon={<List size={14} />}
               title={selectedSubcategory ? categoryDisplayName(categories.find((category) => category.id === selectedSubcategory)?.name ?? '', categories.find((category) => category.id === selectedSubcategory)?.kind) : selectedRoot?.name ? categoryDisplayName(selectedRoot.name, selectedRoot.kind) : t('nav.all')}
-              count={normal.length}
+              count={displayNormalTotal}
               action={canSortNormal ? <Button size="sm" variant={sortingNormal ? 'primary' : 'ghost'} icon={<GripVertical size={13} />} onClick={() => setSortingNormal(!sortingNormal)}>{sortingNormal ? t('nav.sort_done') : t('nav.sort')}</Button> : undefined}
             />
-            {normal.length === 0 && pinned.length > 0 ? (
+            {normal.length === 0 && !hasMoreNormal && pinned.length > 0 ? (
               <p className="rounded-[var(--r-md)] border border-dashed border-[var(--border-subtle)] px-3 py-5 text-center text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('nav.empty.no_more')}</p>
-            ) : normal.length === 0 ? (
+            ) : normal.length === 0 && !hasMoreNormal ? (
               <Empty art="folder" title={effectiveQuery ? t('nav.empty_search.title') : t('nav.empty.title')} description={effectiveQuery ? t('nav.empty_search.description') : t('nav.empty.description')} action={!effectiveQuery ? <div className="flex flex-wrap justify-center gap-2"><Button icon={<Plus size={13} />} onClick={() => openEditor()}>{t('nav.add')}</Button><Button variant="secondary" icon={<Upload size={13} />} onClick={() => setImportOpen(true)}>{t('nav.import_short')}</Button></div> : undefined} />
             ) : (
               <>
@@ -925,8 +1022,8 @@ function NavAppContent() {
                 </div>
                 {hasMoreNormal && (
                   <div ref={loadMoreRef} className="mt-3 flex justify-center">
-                    <Button size="sm" variant="secondary" onClick={() => setRenderPage({ key: pageKey, limit: renderLimit + NAV_RENDER_PAGE })}>
-                      {t('nav.load_more', { shown: visibleNormal.length, total: normal.length })}
+                    <Button size="sm" variant="secondary" loading={pageLoading} onClick={advanceNormal}>
+                      {t('nav.load_more', { shown: visibleNormal.length, total: displayNormalTotal })}
                     </Button>
                   </div>
                 )}

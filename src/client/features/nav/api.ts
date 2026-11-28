@@ -25,6 +25,7 @@ import type {
   NavCheckResult,
   NavImportCategory,
   NavImportLink,
+  NavSearchResult,
   NavSettings,
 } from '@shared/nav/model'
 
@@ -94,7 +95,12 @@ export async function navFetch<T>(path: string, options: NavRequestOptions = {})
 }
 
 export const navApi = {
-  bootstrap: (unlocks: readonly string[]) => navFetch<NavBootstrapResponse>('/api/nav', { unlocks }),
+  bootstrap: (unlocks: readonly string[], offset = 0) => navFetch<NavBootstrapResponse>(`/api/nav${offset ? `?offset=${offset}` : ''}`, { unlocks }),
+  search: (query: string, categoryId: string | null, includeChildren: boolean, offset = 0, unlocks?: readonly string[]) => {
+    const params = new URLSearchParams({ q: query, offset: String(offset), includeChildren: includeChildren ? '1' : '0' })
+    if (categoryId) params.set('categoryId', categoryId)
+    return navFetch<NavSearchResult>(`/api/nav/search?${params}`, { unlocks })
+  },
   createCategory: (body: unknown, unlocks?: readonly string[]) => navFetch<NavCategoryResponse>('/api/nav/categories', { method: 'POST', body, unlocks }),
   updateCategory: (id: string, body: unknown, unlocks?: readonly string[]) => navFetch<NavCategoryResponse>(`/api/nav/categories/${id}`, { method: 'PATCH', body, unlocks }),
   deleteCategory: (id: string, fallbackCategoryId: string, unlocks?: readonly string[]) => navFetch<{ ok: true }>(`/api/nav/categories/${id}`, { method: 'DELETE', body: { fallbackCategoryId }, unlocks }),

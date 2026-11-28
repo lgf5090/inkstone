@@ -11,7 +11,7 @@ import { errorResponse } from '../src/worker/lib/errors'
 import { sha256Hex } from '../src/worker/lib/encoding'
 import { acquireLease } from '../src/worker/lib/lease'
 import { navWriteLeaseKey } from '../src/worker/nav/lease'
-import { DEFAULT_NAV_SETTINGS, NAV_LIMITS, NAV_UNCATEGORIZED, newNavId, type NavBackup, type NavBackupConfig, type NavBootstrap, type NavCategory, type NavLink, type NavSettings } from '../src/shared/nav/model'
+import { DEFAULT_NAV_SETTINGS, NAV_LIMITS, NAV_UNCATEGORIZED, newNavId, type NavBackup, type NavBackupConfig, type NavBootstrap, type NavCategory, type NavLink, type NavSearchResult, type NavSettings } from '../src/shared/nav/model'
 import type { AppBindings, Env } from '../src/worker/env'
 import { testBindings, testDurableObjectNamespace } from './doubles/bindings'
 import { makeD1 } from './doubles/d1-sqlite'
@@ -1263,6 +1263,7 @@ describe('visits', () => {
     const backup: NavBackup = {
       format: 'inkstone-nav-backup',
       version: 2,
+      createdAt: 1,
       categories: [{ id: category.id, name: category.name, icon: category.icon, parentId: null, sortOrder: 0, createdAt: 1, hasPassword: false, passwordMode: 'none' }],
       links: [{ id: link.id, title: link.title, url: link.url, icon: null, description: null, categoryId: category.id, pinned: false, pinnedOrder: 0, sortOrder: 0, createdAt: 1 }],
       visits: { [link.id]: { lastVisitedAt: 1, visitCount: 2 } },
@@ -2210,6 +2211,7 @@ describe('WebDAV backup versions and credential-based recovery', () => {
     return {
       format: 'inkstone-nav-backup',
       version: 1,
+      createdAt: 1,
       categories: [{ id: categoryId, name, icon: 'folder', parentId: null, sortOrder: 0, createdAt: 1, hasPassword: false, passwordMode: 'none' }],
       links: [],
       visits: {},
@@ -2357,6 +2359,64 @@ describe('WebDAV backup versions and credential-based recovery', () => {
     const crossOrigin = await call('GET', '/api/nav/webdav/backups', { user: NAV_USER })
     expect(crossOrigin.status).toBe(502)
     expect(await errorCode(crossOrigin)).toBe('nav_webdav_failed')
+  })
+})
+
+describe('navigation pagination and server search', () => {
+  async function seedLargeLibrary(): Promise<NavCategory> {
+    const category = await createCategory(USER_A, 'Large')
+    const insert = sqlite.prepare(`INSERT INTO nav_links
+      (id, user_id, title, url, icon, description, category_id, pinned, pinned_order, sort_order, created_at, updated_at)
+      VALUES (?, ?, ?, ?, NULL, NULL, ?, 0, 0, ?, ?, ?)`)
+    sqlite.exec('BEGIN')
+    for (let index = 0; index < 501; index++) {
+      const id = `link-${String(index).padStart(21, '0')}`
+      insert.run(id, USER_A, index === 500 ? 'Match Needle beyond first page' : `Match ${String(index).padStart(3, '0')}`, `https://example.com/${index}`, category.id, index, index + 1, index + 1)
+    }
+    sqlite.exec('COMMIT')
+    return category
+  }
+
+  it('returns a bounded bootstrap page and the remaining links on request', async () => {
+    await seedLargeLibrary()
+    const first = await json<NavBootstrap>(await call('GET', '/api/nav'))
+    expect(first.links).toHaveLength(NAV_LIMITS.pageSize)
+    expect(first.counts.total).toBe(501)
+    expect(first.normalTotal).toBe(501)
+    expect(first.nextOffset).toBe(500)
+
+    const second = await json<NavBootstrap>(await call('GET', '/api/nav?offset=500'))
+    expect(second.links).toHaveLength(1)
+    expect(second.links[0]?.title).toBe('Match Needle beyond first page')
+    expect(second.nextOffset).toBeNull()
+  })
+
+  it('finds and paginates matches outside the first bootstrap page', async () => {
+    const category = await seedLargeLibrary()
+    const found = await json<NavSearchResult>(await call('GET', '/api/nav/search?q=Needle'))
+    expect(found.total).toBe(1)
+    expect(found.links[0]?.title).toBe('Match Needle beyond first page')
+    expect(found.nextOffset).toBeNull()
+
+    const first = await json<NavSearchResult>(await call('GET', '/api/nav/search?q=Match'))
+    expect(first.links).toHaveLength(500)
+    expect(first.total).toBe(501)
+    expect(first.nextOffset).toBe(500)
+
+    const second = await json<NavSearchResult>(await call('GET', '/api/nav/search?q=Match&offset=500'))
+    expect(second.links).toHaveLength(1)
+    expect(second.links[0]?.title).toBe('Match Needle beyond first page')
+    expect(second.nextOffset).toBeNull()
+
+    const scoped = await json<NavSearchResult>(await call('GET', `/api/nav/search?q=Match&categoryId=${category.id}&includeChildren=1&offset=500`))
+    expect(scoped.links).toHaveLength(1)
+    expect(scoped.nextOffset).toBeNull()
+  })
+
+  it('rejects invalid paging offsets instead of silently restarting at zero', async () => {
+    await seedLargeLibrary()
+    expect((await call('GET', '/api/nav?offset=-1')).status).toBe(400)
+    expect((await call('GET', '/api/nav/search?q=x&offset=1.5')).status).toBe(400)
   })
 })
 

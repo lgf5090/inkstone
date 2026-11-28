@@ -139,7 +139,7 @@ describe('NavBackupModal', () => {
     rendered = renderElement(<NavBackupModal open onClose={vi.fn()} />)
     await flush()
 
-    const select = document.querySelector<HTMLSelectElement>(`select[aria-label="${t('nav.backup.restore_hint')}"]`)
+    const select = document.querySelector(`select[aria-label="${t('nav.backup.restore_hint')}"]`) as HTMLSelectElement | null
     if (!select) throw new Error('No backup version select')
     expect([...select.options].map((option) => option.value)).toEqual(['', CONFIGURED.lastFilename, older])
     selectValue(select, older)
@@ -190,7 +190,7 @@ describe('NavBackupModal', () => {
     await flush()
 
     expect(list).toHaveBeenCalledWith({ url: 'https://dav.example.com/root', username: 'alice', password: 'one-time-password' })
-    expect(document.querySelector(`select[aria-label="${t('nav.backup.restore_hint')}"]`)?.value).toBe('')
+    expect((document.querySelector(`select[aria-label="${t('nav.backup.restore_hint')}"]`) as HTMLSelectElement | null)?.value).toBe('')
   })
 
   it('starts with a setup form when no target exists', async () => {

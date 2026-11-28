@@ -3,6 +3,7 @@ import { acquireLease } from '../lib/lease'
 import { newId } from '../lib/id'
 import {
   normalizeLinkUrl,
+  NAV_LIMITS,
   type NavAiSettings,
   type NavBackup,
   type NavBackupState,
@@ -14,12 +15,46 @@ import {
   type NavImportCategory,
   type NavImportLink,
   type NavLink,
+  type NavSearchResult,
   type NavSearchSettings,
   type NavVisit,
 } from '@shared/nav/model'
 import { rowToCategory, type NavCategoryRow } from './access'
 import { navWriteLeaseKey } from './lease'
 import { parseAiSettings, parseDisplaySettings, parseNavBackupState, parseSearchSettings } from '@shared/nav/validation'
+import { patternSafety } from '@shared/regex-safety'
+
+function navSearchMatcher(query: string): (link: NavLink) => boolean {
+  const text = query.trim()
+  const syntax = /^\/(.+)\/([a-z]*)$/s.exec(text)
+  if (syntax) {
+    if (patternSafety(syntax[1]!, 160)) return () => false
+    let flags = 'i'
+    for (const flag of syntax[2]!) if ('imsu'.includes(flag) && !flags.includes(flag)) flags += flag
+    try {
+      const pattern = new RegExp(syntax[1]!, `${flags}g`)
+      return (link) => [link.title, link.description ?? '', link.url].some((subject) => {
+        pattern.lastIndex = 0
+        return pattern.test(subject)
+      })
+    } catch {
+      return () => false
+    }
+  }
+  const needle = text.toLowerCase()
+  return (link) => [link.title, link.description ?? '', link.url].some((subject) => {
+    const haystack = subject.toLowerCase()
+    if (haystack.includes(needle)) return true
+    let cursor = 0
+    for (const char of needle) {
+      if (char === ' ') continue
+      const found = haystack.indexOf(char, cursor)
+      if (found < 0) return false
+      cursor = found + 1
+    }
+    return true
+  })
+}
 
 export interface NavLinkRow {
   id: string
@@ -217,7 +252,7 @@ export class NavStore {
     return Object.fromEntries(results.map((row) => [row.link_id, { lastVisitedAt: row.last_visited_at, visitCount: row.visit_count }]))
   }
 
-  async bootstrap(unlocked: ReadonlySet<string>): Promise<NavBootstrap> {
+  async bootstrap(unlocked: ReadonlySet<string>, offset = 0): Promise<NavBootstrap> {
     const [categoryRows, linkRows, visits, display, search, ai, webdav] = await Promise.all([
       this.categoryRows(),
       this.linkRows(),
@@ -231,17 +266,67 @@ export class NavStore {
     // What the reader may not see stays unsent, rather than sent and hidden by the client: a locked
     // folder's contents, down to the names of the folders inside it, are the thing being protected.
     const behind = categoriesBehindLock(categories, unlocked)
-    const links = visibleLinks(linkRows.map(rowToLink), categories, unlocked)
+    const visible = visibleLinks(linkRows.map(rowToLink), categories, unlocked)
+    const counts = countVisibleLinks(visible)
+    if (visible.length <= NAV_LIMITS.pageSize) {
+      return {
+        categories: categories.filter((category) => !behind.has(category.id)),
+        links: visible,
+        visits,
+        settings: { display, search, ai },
+        webdav,
+        counts,
+        serverTime: Date.now(),
+      }
+    }
+    const pinned = visible.filter((link) => link.pinned).sort((left, right) => left.pinnedOrder - right.pinnedOrder)
+    const normal = visible.filter((link) => !link.pinned).sort((left, right) => left.sortOrder - right.sortOrder)
+    const combined = [...pinned, ...normal]
+    const page = combined.slice(offset, offset + NAV_LIMITS.pageSize)
+    const byId = new Map(visible.map((link) => [link.id, link]))
+    const recentLinks = Object.entries(visits)
+      .filter(([id, visit]) => visit.lastVisitedAt > 0 && byId.has(id))
+      .sort((left, right) => right[1].lastVisitedAt - left[1].lastVisitedAt)
+      .slice(0, display.recentLinksCount)
+      .map(([id]) => byId.get(id)!)
+    const frequentLinks = Object.entries(visits)
+      .filter(([id, visit]) => visit.visitCount > 0 && byId.has(id))
+      .sort((left, right) => right[1].visitCount - left[1].visitCount || right[1].lastVisitedAt - left[1].lastVisitedAt)
+      .slice(0, display.frequentLinksCount)
+      .map(([id]) => ({ link: byId.get(id)!, count: visits[id]!.visitCount }))
+    const included = new Set([...page, ...recentLinks, ...frequentLinks.map((entry) => entry.link)].map((link) => link.id))
     return {
       categories: categories.filter((category) => !behind.has(category.id)),
-      links,
-      visits,
+      links: page,
+      visits: Object.fromEntries(Object.entries(visits).filter(([id]) => included.has(id))),
       settings: { display, search, ai },
       webdav,
-      // Counted from the links the reader may see, never from the table: how many bookmarks a locked
-      // folder holds is exactly what its password exists to keep from a session without the key.
-      counts: countVisibleLinks(links),
+      counts,
       serverTime: Date.now(),
+      nextOffset: offset + page.length < combined.length ? offset + page.length : null,
+      pinnedTotal: pinned.length,
+      normalTotal: normal.length,
+      recentLinks,
+      frequentLinks,
+    }
+  }
+
+  async search(unlocked: ReadonlySet<string>, query: string, categoryId: string | null, includeChildren: boolean, offset = 0): Promise<NavSearchResult> {
+    const categories = await this.categories()
+    const links = visibleLinks(await this.links(), categories, unlocked)
+    const scope = categoryId ? new Set([categoryId, ...(includeChildren ? categories.filter((category) => category.parentId === categoryId).map((category) => category.id) : [])]) : null
+    const matchesQuery = navSearchMatcher(query)
+    const matches = links
+      .filter((link) => (!scope || scope.has(link.categoryId)) && matchesQuery(link))
+      .sort((left, right) => Number(right.pinned) - Number(left.pinned) || left.sortOrder - right.sortOrder || left.createdAt - right.createdAt || left.id.localeCompare(right.id))
+    const page = matches.slice(offset, offset + NAV_LIMITS.pageSize)
+    const pinnedTotal = matches.filter((link) => link.pinned).length
+    return {
+      links: page,
+      total: matches.length,
+      nextOffset: offset + page.length < matches.length ? offset + page.length : null,
+      pinnedTotal,
+      normalTotal: matches.length - pinnedTotal,
     }
   }
 

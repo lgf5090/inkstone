@@ -26,10 +26,17 @@ interface NavState {
   settings: NavBootstrap['settings']
   sync: NavSyncState
   unlocks: Record<string, StoredUnlock>
+  nextOffset: number | null
+  loadingMore: boolean
+  pinnedTotal: number | null
+  normalTotal: number | null
+  recentLinks: NavLink[]
+  frequentLinks: Array<{ link: NavLink; count: number }>
   selectedCategory: string | null
   selectedSubcategory: string | null
   query: string
   load: (force?: boolean) => Promise<void>
+  loadMore: () => Promise<void>
   unlock: (categoryId: string, password: string) => Promise<void>
   setQuery: (query: string) => void
   selectCategory: (categoryId: string | null, subcategoryId?: string | null) => void
@@ -69,6 +76,7 @@ let loadEpoch = 0
 let visitEpoch = 0
 let unlockUserId: string | null = null
 let visitUserId: string | null = null
+let loadingMore = false
 
 function currentUserId(): string | null {
   return useSession.getState().user?.id ?? null
@@ -143,15 +151,23 @@ function installVisitFlush(): void {
   // lifetime of this app and a second one after a full reload starts from a new module graph.
 }
 
-function applyBootstrap(data: NavBootstrap): Partial<NavState> {
+function applyBootstrap(data: NavBootstrap, append = false): Partial<NavState> {
+  const links = append
+    ? [...new Map([...useNavStore.getState().links, ...data.links].map((link) => [link.id, link])).values()]
+    : data.links
   return {
     status: 'ready',
     error: null,
     categories: data.categories,
-    links: data.links,
-    visits: data.visits,
+    links,
+    visits: { ...(append ? useNavStore.getState().visits : {}), ...data.visits },
     counts: data.counts,
     settings: data.settings,
+    nextOffset: data.nextOffset ?? null,
+    pinnedTotal: data.pinnedTotal ?? null,
+    normalTotal: data.normalTotal ?? null,
+    recentLinks: data.recentLinks ?? [],
+    frequentLinks: data.frequentLinks ?? [],
   }
 }
 
@@ -202,6 +218,12 @@ export const useNavStore = create<NavState>((set, get) => {
     settings: DEFAULT_NAV_SETTINGS,
     sync: 'idle',
     unlocks: {},
+    nextOffset: null,
+    loadingMore: false,
+    pinnedTotal: null,
+    normalTotal: null,
+    recentLinks: [],
+    frequentLinks: [],
     selectedCategory: null,
     selectedSubcategory: null,
     query: '',
@@ -237,6 +259,27 @@ export const useNavStore = create<NavState>((set, get) => {
         } else {
           set({ status: 'error', error: error instanceof Error ? error.message : 'load_failed' })
         }
+      }
+    },
+
+    async loadMore() {
+      const offset = get().nextOffset
+      const user = currentUserId()
+      if (offset === null || !user || loadingMore) return
+      const epoch = loadEpoch
+      loadingMore = true
+      set({ loadingMore: true })
+      try {
+        const data = await navApi.bootstrap(requestTokens(get().unlocks), offset)
+        if (epoch !== loadEpoch || currentUserId() !== user) return
+        set(applyBootstrap(data, true))
+      } catch (error) {
+        if (epoch === loadEpoch && currentUserId() === user) {
+          set({ error: error instanceof Error ? error.message : 'load_failed' })
+        }
+      } finally {
+        loadingMore = false
+        if (epoch === loadEpoch && currentUserId() === user) set({ loadingMore: false })
       }
     },
 
@@ -402,6 +445,12 @@ export function clearNavSessionState(): void {
     settings: DEFAULT_NAV_SETTINGS,
     sync: 'idle',
     unlocks: {},
+    nextOffset: null,
+    loadingMore: false,
+    pinnedTotal: null,
+    normalTotal: null,
+    recentLinks: [],
+    frequentLinks: [],
     selectedCategory: null,
     selectedSubcategory: null,
     query: '',

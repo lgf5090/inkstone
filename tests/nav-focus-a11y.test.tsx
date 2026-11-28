@@ -87,6 +87,7 @@ function mountNavApp(links: NavLink[], selectedCategory: string | null = null): 
   useNavStore.setState({
     status: 'ready', error: null, categories: data.categories, links, visits: {}, counts: data.counts,
     settings: data.settings, sync: 'idle', unlocks: {}, selectedCategory, selectedSubcategory: null, query: '',
+    nextOffset: null, loadingMore: false, pinnedTotal: null, normalTotal: null, recentLinks: [], frequentLinks: [],
   })
   vi.spyOn(navApi, 'bootstrap').mockResolvedValue(data)
   rendered = renderElement(<NavApp />)
@@ -108,6 +109,7 @@ beforeEach(() => {
     counts: { total: 1, byCategory: { [CATEGORY.id]: 1 } },
     settings: DEFAULT_NAV_SETTINGS,
     sync: 'idle', unlocks: {}, selectedCategory: null, selectedSubcategory: null, query: '',
+    nextOffset: null, loadingMore: false, pinnedTotal: null, normalTotal: null, recentLinks: [], frequentLinks: [],
     reorderLinks: originalReorderLinks,
   })
 })
@@ -139,6 +141,44 @@ describe('navigation focus and accessible names', () => {
     await flush()
     expect(document.body.textContent).toContain('Example')
     expect(document.body.textContent).not.toContain('Child link')
+  })
+
+  it('loads another server search page from the visible load-more control', async () => {
+    const first = { ...LINK, id: 'remote-first', title: 'Remote first' }
+    const second = { ...LINK, id: 'remote-second', title: 'Remote second' }
+    const data: NavBootstrap = {
+      categories: [CATEGORY], links: [LINK], visits: {}, settings: DEFAULT_NAV_SETTINGS,
+      webdav: { url: '', username: '', hasPassword: false },
+      counts: { total: 2, byCategory: { [CATEGORY.id]: 2 } }, serverTime: 1,
+      nextOffset: 500, pinnedTotal: 0, normalTotal: 2, recentLinks: [], frequentLinks: [],
+    }
+    useNavStore.setState({
+      status: 'ready', error: null, categories: data.categories, links: data.links, visits: {}, counts: data.counts,
+      settings: data.settings, sync: 'idle', unlocks: {}, selectedCategory: null, selectedSubcategory: null, query: '',
+      nextOffset: 500, loadingMore: false, pinnedTotal: 0, normalTotal: 2, recentLinks: [], frequentLinks: [],
+    })
+    vi.spyOn(navApi, 'bootstrap').mockResolvedValue(data)
+    const search = vi.spyOn(navApi, 'search')
+      .mockResolvedValueOnce({ links: [first], total: 2, nextOffset: 500, pinnedTotal: 0, normalTotal: 2 })
+      .mockResolvedValueOnce({ links: [second], total: 2, nextOffset: null, pinnedTotal: 0, normalTotal: 2 })
+    rendered = renderElement(<NavApp />)
+    await flush()
+
+    const input = document.querySelector<HTMLInputElement>(`input[aria-label="${t('nav.search.placeholder')}"]`)
+    if (!input) throw new Error('No navigation search input')
+    setInputValue(input, 'Remote')
+    await flush()
+    await flush()
+    expect(document.body.textContent).toContain('Remote first')
+    expect(document.body.textContent).not.toContain('Remote second')
+
+    const more = [...document.querySelectorAll<HTMLButtonElement>('button')]
+      .find((button) => button.textContent?.includes(t('nav.load_more', { shown: 1, total: 2 })))
+    if (!more) throw new Error('No search load-more button')
+    click(more)
+    await flush()
+    expect(search).toHaveBeenLastCalledWith('Remote', null, false, 500, [])
+    expect(document.body.textContent).toContain('Remote second')
   })
 
   it('puts the caret in the title field when the link editor opens', async () => {
