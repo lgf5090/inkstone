@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ExternalLink, PanelLeft } from 'lucide-react'
+import { ExternalLink, PanelLeft, RefreshCw } from 'lucide-react'
 import type { SortKey, TimeRange, YouTubeVideo } from '@shared/youtube/model'
 import {
   youtubeSearchParams,
@@ -10,8 +10,9 @@ import { t } from '../../lib/i18n'
 import { useBreakpoint } from '../../lib/hooks'
 import { navigateToAddress, replaceAddress } from '../../lib/app-history'
 import { IS_DEMO_MODE } from '../../lib/runtime'
-import { IconButton } from '../../components/primitives'
+import { IconButton, Button } from '../../components/primitives'
 import { Drawer, Tooltip } from '../../components/overlay'
+import { Empty } from '../../components/feedback'
 import { useUi } from '../../store/ui'
 import { Resizer } from '../shell/Resizer'
 import { useYouTubeAddress } from './address'
@@ -56,7 +57,13 @@ export function YoutubeApp() {
   const [listBusy, setListBusy] = useState(false)
   const [summary, setSummary] = useState<number | null>(null)
   const [foundVideo, setFoundVideo] = useState<YouTubeVideo | null>(null)
-  const [linkedVideo, setLinkedVideo] = useState<YouTubeVideo | null>(null)
+  const [linkedVideoState, setLinkedVideoState] = useState<{
+    videoId: string
+    status: 'loading' | 'error' | 'ready'
+    video: YouTubeVideo | null
+    error: string | null
+  } | null>(null)
+  const [linkedRetry, setLinkedRetry] = useState(0)
 
   const viewKey = youtubeViewKey(address.view)
 
@@ -67,7 +74,7 @@ export function YoutubeApp() {
   useEffect(() => {
     setSummary(null)
     setFoundVideo(null)
-    setLinkedVideo(null)
+    setLinkedVideoState(null)
     setListBusy(false)
   }, [viewKey])
 
@@ -143,25 +150,43 @@ export function YoutubeApp() {
     setRefreshKey((value) => value + 1)
   }
 
+  const hasLibraryVideo = Boolean(address.videoId && library.videos.some((video) => video.id === address.videoId))
+  const linkedVideo = linkedVideoState?.videoId === address.videoId ? linkedVideoState.video : null
+
   const selectedVideo = useMemo(() => {
     if (!address.videoId) return null
     if (foundVideo?.id === address.videoId) return foundVideo
-    if (linkedVideo?.id === address.videoId) return linkedVideo
+    if (linkedVideo) return linkedVideo
     return library.videos.find((video) => video.id === address.videoId)?.data ?? null
   }, [address.videoId, foundVideo, linkedVideo, library.videos])
 
   useEffect(() => {
     const videoId = address.videoId
-    if (!videoId || foundVideo?.id === videoId || library.videos.some((video) => video.id === videoId)) {
-      setLinkedVideo(null)
+    if (!videoId || foundVideo?.id === videoId || hasLibraryVideo) {
+      setLinkedVideoState(null)
       return
     }
     const controller = new AbortController()
+    let active = true
+    setLinkedVideoState({ videoId, status: 'loading', video: null, error: null })
     void fetchVideo(videoId, controller.signal)
-      .then(({ video }) => setLinkedVideo(video))
-      .catch(() => { /* The list or the saved snapshot still has a chance to answer. */ })
-    return () => controller.abort()
-  }, [address.videoId, foundVideo, library.videos])
+      .then(({ video }) => {
+        if (active) setLinkedVideoState({ videoId, status: 'ready', video: video ?? null, error: null })
+      })
+      .catch((cause: unknown) => {
+        if (!active || (cause instanceof Error && cause.name === 'AbortError')) return
+        setLinkedVideoState({
+          videoId,
+          status: 'error',
+          video: null,
+          error: cause instanceof Error ? cause.message : String(cause),
+        })
+      })
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [address.videoId, foundVideo, hasLibraryVideo, linkedRetry])
 
   const view = address.view
   const viewTitle = (() => {
@@ -219,6 +244,30 @@ export function YoutubeApp() {
       onBusyChange={handleBusy}
       onVideoFound={handleFound}
     />
+  )
+
+  const linkedStatus = linkedVideoState?.videoId === address.videoId ? linkedVideoState.status : 'loading'
+  const detail = address.videoId && !selectedVideo ? (
+    <div className="flex h-full min-h-0 flex-col items-center justify-center gap-3 p-6 text-center" role="status" aria-live="polite">
+      {linkedStatus === 'error' ? (
+        <>
+          <p className="text-[length:var(--text-13)] font-medium text-[var(--danger)]">{t('youtube.failed')}</p>
+          {linkedVideoState?.error && <p className="max-w-[60ch] text-[length:var(--text-11)] text-[var(--text-tertiary)]">{linkedVideoState.error}</p>}
+          <Button size="sm" variant="secondary" icon={<RefreshCw size={13} />} onClick={() => setLinkedRetry((value) => value + 1)}>
+            {t('common.retry')}
+          </Button>
+        </>
+      ) : linkedStatus === 'ready' ? (
+        <Empty art="select" title={t('youtube.error.not_found')} compact />
+      ) : (
+        <div className="flex items-center gap-2 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+          <RefreshCw size={14} className="animate-[ink-spin_0.7s_linear_infinite]" />
+          {t('common.loading')}
+        </div>
+      )}
+    </div>
+  ) : (
+    <VideoDetail video={selectedVideo} onBack={isMobile ? backToList : undefined} showComments={showComments} />
   )
 
   return (
@@ -308,7 +357,7 @@ export function YoutubeApp() {
           <div className="min-h-0 flex-1">
             {isMobile ? (
               address.videoId ? (
-                <VideoDetail video={selectedVideo} onBack={backToList} showComments={showComments} />
+                detail
               ) : (
                 list
               )
@@ -321,7 +370,7 @@ export function YoutubeApp() {
                 max={YOUTUBE_SPLIT_RATIO.max}
                 label={t('youtube.detail.resize')}
                 first={list}
-                second={<VideoDetail video={selectedVideo} showComments={showComments} />}
+                second={detail}
               />
             )}
           </div>
