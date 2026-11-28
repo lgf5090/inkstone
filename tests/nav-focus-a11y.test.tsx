@@ -181,6 +181,39 @@ describe('navigation focus and accessible names', () => {
     expect(document.body.textContent).toContain('Remote second')
   })
 
+  it('offers keyboard-selectable link and category search suggestions', async () => {
+    mountNavApp([LINK])
+    await flush()
+    const search = document.querySelector<HTMLInputElement>('input[type="search"]')!
+    setInputValue(search, 'Exam')
+    await flush()
+    const option = document.querySelector<HTMLElement>('[role="option"]')
+    expect(option?.textContent).toContain('Example')
+    act(() => search.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+    act(() => search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })))
+    expect(search.value).toBe('Example')
+
+    setInputValue(search, 'Tools')
+    await flush()
+    expect(document.querySelector('[role="option"]')?.textContent).toContain('Tools')
+    act(() => search.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+    act(() => search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })))
+    expect(search.value).toBe('')
+    expect(useNavStore.getState().selectedCategory).toBe(CATEGORY.id)
+  })
+
+  it('routes a bang query to the named external engine even in internal mode', async () => {
+    mountNavApp([LINK])
+    await flush()
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const search = document.querySelector<HTMLInputElement>('input[type="search"]')!
+    setInputValue(search, '!bing cloudflare docs')
+    await act(async () => {
+      search.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    expect(open).toHaveBeenCalledWith('https://www.bing.com/search?q=cloudflare%20docs', '_blank', 'noopener,noreferrer')
+  })
+
   it('puts the caret in the title field when the link editor opens', async () => {
     rendered = renderElement(
       <>

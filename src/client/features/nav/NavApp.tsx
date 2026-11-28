@@ -52,6 +52,15 @@ const NAV_WRITE_TOOLS = new Set([
   'nav_delete_category',
 ])
 
+interface SearchSuggestion {
+  id: string
+  label: string
+  kind: 'category' | 'link'
+  categoryId: string
+  subcategoryId: string | null
+  query: string
+}
+
 function restoreMoveFocus(linkId: string, direction: -1 | 1, trigger: HTMLButtonElement): void {
   const active = document.activeElement
   // A reader who deliberately tabbed elsewhere during the write keeps their new focus.
@@ -282,6 +291,7 @@ function NavAppContent() {
   const [remoteNextOffset, setRemoteNextOffset] = useState<number | null>(null)
   const [searchLoading, setSearchLoading] = useState(false)
   const [searchError, setSearchError] = useState<string | null>(null)
+  const [suggestionIndex, setSuggestionIndex] = useState(-1)
   const [searchAttempt, setSearchAttempt] = useState(0)
   const [dragId, setDragId] = useState<string | null>(null)
   const [menuLink, setMenuLink] = useState<NavLink | null>(null)
@@ -347,6 +357,29 @@ function NavAppContent() {
   }, [])
 
   const selectedRoot = categories.find((category) => category.id === selectedCategory && !category.parentId) ?? null
+  const suggestions = useMemo(() => {
+    const text = query.trim()
+    if (!text || text.startsWith('!') || text.startsWith('/')) return []
+    const compiled = compileQuery(text)
+    if (compiled.error) return []
+    const categoryMatches: SearchSuggestion[] = categories
+      .filter((category) => queryMatches(compiled, categoryDisplayName(category.name, category.kind)) !== null)
+      .slice(0, 4)
+      .map((category) => ({
+        id: `category:${category.id}`,
+        label: categoryDisplayName(category.name, category.kind),
+        kind: 'category',
+        categoryId: category.parentId ?? category.id,
+        subcategoryId: category.parentId ? category.id : null,
+        query: '',
+      }))
+    const linkMatches: SearchSuggestion[] = links
+      .filter((link) => queryMatches(compiled, link.title) !== null || linkMatchesQuery(link, text))
+      .slice(0, 6)
+      .map((link) => ({ id: `link:${link.id}`, label: link.title, kind: 'link', categoryId: link.categoryId, subcategoryId: null, query: link.title }))
+    return [...categoryMatches, ...linkMatches].slice(0, 8)
+  }, [query, categories, links, pinyinVersion])
+  useEffect(() => { setSuggestionIndex(-1) }, [query])
   const subcategories = useMemo(() => selectedRoot ? categories.filter((category) => category.parentId === selectedRoot.id).sort((a, b) => a.sortOrder - b.sortOrder) : [], [categories, selectedRoot])
   const expandableRoots = useMemo(() => categories.filter((category) => !category.parentId && categories.some((item) => item.parentId === category.id)), [categories])
   const allRootsExpanded = expandableRoots.length > 0 && expandableRoots.every((category) => expanded.has(category.id))
@@ -644,14 +677,47 @@ function NavAppContent() {
     })
   }
 
+  function applySuggestion(suggestion: SearchSuggestion): void {
+    if (suggestion.kind === 'category') {
+      chooseCategory(categories.find((category) => category.id === suggestion.categoryId) ?? null, suggestion.subcategoryId)
+      setQuery('')
+    } else setQuery(suggestion.query)
+    setSuggestionIndex(-1)
+  }
+
+  function handleSearchKeyDown(event: React.KeyboardEvent<HTMLInputElement>): void {
+    if (!suggestions.length) return
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      setSuggestionIndex((current) => (current + step + suggestions.length) % suggestions.length)
+      return
+    }
+    if (event.key === 'Enter' && suggestionIndex >= 0) {
+      event.preventDefault()
+      applySuggestion(suggestions[suggestionIndex]!)
+      return
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      setSuggestionIndex(-1)
+    }
+  }
+
   async function submitSearch(event: React.FormEvent): Promise<void> {
     event.preventDefault()
-    if (settings.search.mode !== 'external' || !query.trim()) return
-    if (!activeSearchSource) {
+    const text = query.trim()
+    if (!text) return
+    const bang = /^!([^\s]+)\s+(.+)$/.exec(text)
+    if (!bang && settings.search.mode !== 'external') return
+    const source = bang
+      ? settings.search.sources.find((item) => item.enabled && (item.id === bang[1] || item.name.toLowerCase() === bang[1]!.toLowerCase()))
+      : activeSearchSource
+    if (!source) {
       toast({ title: t('nav.search.no_source'), tone: 'warning' })
       return
     }
-    const target = buildSearchUrl(activeSearchSource, query)
+    const target = buildSearchUrl(source, bang?.[2] ?? text)
     if (target) window.open(target, '_blank', 'noopener,noreferrer')
   }
 
@@ -770,16 +836,45 @@ function NavAppContent() {
                 className="max-w-[var(--nav-engine-max-width)]"
               />
             )}
-            <FilterInput
-              inputRef={searchRef}
-              value={query}
-              onChange={setQuery}
-              query={compiledQuery}
-              label={t('nav.search.placeholder')}
-              placeholder={activeSearchSource && settings.search.mode === 'external' ? t('nav.search.use_engine', { name: activeSearchSource.name }) : t('nav.search.placeholder')}
-              size="panel"
-              className="mt-0 min-w-[var(--nav-search-field-min-width)] flex-1"
-            />
+            <div className="relative min-w-[var(--nav-search-field-min-width)] flex-1">
+              <FilterInput
+                inputRef={searchRef}
+                value={query}
+                onChange={setQuery}
+                onKeyDown={handleSearchKeyDown}
+                query={compiledQuery}
+                label={t('nav.search.placeholder')}
+                placeholder={activeSearchSource && settings.search.mode === 'external' ? t('nav.search.use_engine', { name: activeSearchSource.name }) : t('nav.search.placeholder')}
+                size="panel"
+                className="mt-0 w-full"
+                role="combobox"
+                aria-expanded={suggestions.length > 0}
+                aria-controls={suggestions.length > 0 ? 'nav-search-suggestions' : undefined}
+                aria-activedescendant={suggestionIndex >= 0 ? `nav-search-suggestion-${suggestionIndex}` : undefined}
+              />
+              {suggestions.length > 0 && (
+                <div id="nav-search-suggestions" role="listbox" className="absolute inset-x-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-[var(--r-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 shadow-[var(--shadow-lg)]">
+                  {suggestions.map((suggestion, index) => (
+                    <Button
+                      key={suggestion.id}
+                      id={`nav-search-suggestion-${index}`}
+                      role="option"
+                      aria-selected={suggestionIndex === index}
+                      variant="ghost"
+                      size="sm"
+                      block
+                      className={cn('justify-start text-left', suggestionIndex === index && 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)]')}
+                      onMouseEnter={() => setSuggestionIndex(index)}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => applySuggestion(suggestion)}
+                    >
+                      {suggestion.kind === 'category' ? <FolderCog size={13} /> : <Search size={13} />}
+                      <span className="truncate">{suggestion.label}</span>
+                    </Button>
+                  ))}
+                </div>
+              )}
+            </div>
           </form>
           <SyncBadge status={sync} />
           <div className="ml-auto flex items-center gap-1">

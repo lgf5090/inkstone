@@ -2447,6 +2447,15 @@ describe('navigation pagination and server search', () => {
     expect(scoped.nextOffset).toBeNull()
   })
 
+  it('ranks exact and prefix title matches ahead of description matches', async () => {
+    const category = await createCategory(USER_A, 'Relevance')
+    await createLink(USER_A, category.id, 'Alpha target', { description: 'target' })
+    await createLink(USER_A, category.id, 'Target extended')
+    await createLink(USER_A, category.id, 'Target')
+    const result = await json<NavSearchResult>(await call('GET', '/api/nav/search?q=target'))
+    expect(result.links.map((link) => link.title)).toEqual(['Target', 'Target extended', 'Alpha target'])
+  })
+
   it('rejects invalid paging offsets instead of silently restarting at zero', async () => {
     await seedLargeLibrary()
     expect((await call('GET', '/api/nav?offset=-1')).status).toBe(400)

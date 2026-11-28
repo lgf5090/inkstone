@@ -64,6 +64,16 @@ export function navSearchMatcher(query: string): (link: NavLink) => boolean {
   })
 }
 
+export function navSearchRank(link: NavLink, query: string): number {
+  const needle = query.trim().toLowerCase()
+  const title = link.title.toLowerCase()
+  if (!needle || title === needle) return 0
+  if (title.startsWith(needle)) return 1
+  if (title.includes(needle)) return 2
+  if ((link.description ?? '').toLowerCase().includes(needle)) return 3
+  return 4
+}
+
 export function hiddenCategories(categories: readonly NavCategory[], unlocked: ReadonlySet<string>): Set<string> {
   const locked = new Set(categories
     .filter((category) => category.hasPassword && !unlocked.has(category.id))
