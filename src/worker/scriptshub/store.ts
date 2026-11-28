@@ -1214,7 +1214,7 @@ export class ScriptsHubStore {
       'SELECT id FROM scriptshub_publications WHERE user_id = ? AND snippet_id = ? AND file_id = ?',
     ).bind(this.user, snippetId, input.fileId).first<{ id: string }>()
     if (already) throw ApiError.conflict('This file already has a distribution; edit it instead')
-    const visibility = normalizeVisibility(input.visibility)
+    const visibility = publicationVisibility(input.visibility)
     const taken = await this.db.prepare(
       'SELECT 1 AS present FROM scriptshub_publications WHERE lower(path) = lower(?) LIMIT 1',
     ).bind(input.path).first<{ present: number }>()
@@ -1234,13 +1234,14 @@ export class ScriptsHubStore {
     return { ...publication, ...(token ? { token } : {}) }
   }
 
-  async updatePublication(id: string, patch: ScriptPublicationPatch): Promise<ScriptPublication> {
+  async updatePublication(id: string, patch: ScriptPublicationPatch): Promise<ScriptPublicationCreated> {
     const existing = await this.db.prepare(
-      'SELECT id, visibility FROM scriptshub_publications WHERE user_id = ? AND id = ?',
-    ).bind(this.user, id).first<{ id: string; visibility: string }>()
+      'SELECT id, visibility, token_hash FROM scriptshub_publications WHERE user_id = ? AND id = ?',
+    ).bind(this.user, id).first<{ id: string; visibility: string; token_hash: string | null }>()
     if (!existing) throw ApiError.notFound('Publication not found')
     const sets: string[] = []
     const binds: Array<string | number | null> = []
+    let mintedToken: string | undefined
     if (patch.path !== undefined) {
       const problem = publicationPathProblem(patch.path)
       if (problem) throw ApiError.badRequest(problem)
@@ -1252,10 +1253,15 @@ export class ScriptsHubStore {
       binds.push(patch.path)
     }
     if (patch.visibility !== undefined) {
+      const visibility = publicationVisibility(patch.visibility)
       sets.push('visibility = ?')
-      binds.push(normalizeVisibility(patch.visibility))
-      if (patch.visibility === 'public') {
+      binds.push(visibility)
+      if (visibility === 'public') {
         sets.push('token_hash = NULL')
+      } else if (!existing.token_hash) {
+        mintedToken = newSlug()
+        sets.push('token_hash = ?')
+        binds.push(await sha256Hex(mintedToken))
       }
     }
     if (patch.allowVersions !== undefined) {
@@ -1278,7 +1284,7 @@ export class ScriptsHubStore {
     ).bind(...binds, this.user, id).run()
     const publication = (await this.listPublications()).find((entry) => entry.id === id)
     if (!publication) throw ApiError.notFound('Publication not found')
-    return publication
+    return { ...publication, ...(mintedToken ? { token: mintedToken } : {}) }
   }
 
   /** Mint a new gate token and return the plaintext once; the row keeps only its hash. */
@@ -1699,8 +1705,9 @@ export class ScriptsHubStore {
   }
 }
 
-function normalizeVisibility(value: unknown): ScriptPublicationVisibility {
-  return value === 'token' ? 'token' : 'public'
+function publicationVisibility(value: unknown): ScriptPublicationVisibility {
+  if (value === 'public' || value === 'token') return value
+  throw ApiError.badRequest('A publication visibility must be public or token')
 }
 
 function validExpiresAt(value: unknown): number | null {

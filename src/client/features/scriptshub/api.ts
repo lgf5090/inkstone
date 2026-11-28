@@ -129,7 +129,7 @@ export const scriptshubApi = {
     }),
 
   updatePublication: (id: string, input: ScriptPublicationPatch) =>
-    request<ScriptPublication>(`/api/scriptshub/publications/${encodeURIComponent(id)}`, {
+    request<ScriptPublicationCreated>(`/api/scriptshub/publications/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: input,
     }),

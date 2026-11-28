@@ -111,12 +111,13 @@ export function PublishPanel({ detail, activeFileId }: {
     setError(null)
     try {
       if (editing) {
-        await updatePublication(editing.id, {
+        const updated = await updatePublication(editing.id, {
           path,
           visibility,
           allowVersions,
           expiresAt: expiresOn ? Date.parse(`${expiresOn}T23:59:59`) : null,
         })
+        if (updated.token) setMinted((current) => ({ ...current, [editing.id]: updated.token! }))
         toast({ title: t('scriptshub.publish.updated'), tone: 'success' })
       } else {
         const created = await publish(detail.id, {

@@ -11,7 +11,6 @@ import type {
   ScriptFolder,
   ScriptFolderInput,
   ScriptListQuery,
-  ScriptPublication,
   ScriptPublicationCreated,
   ScriptPublicationInput,
   ScriptPublicationPatch,
@@ -56,7 +55,7 @@ export interface ScriptsHubState {
   updateTag: (id: string, input: Partial<ScriptTagInput>) => Promise<void>
   deleteTag: (id: string) => Promise<void>
   publish: (snippetId: string, input: ScriptPublicationInput) => Promise<ScriptPublicationCreated>
-  updatePublication: (id: string, input: ScriptPublicationPatch) => Promise<ScriptPublication>
+  updatePublication: (id: string, input: ScriptPublicationPatch) => Promise<ScriptPublicationCreated>
   deletePublication: (id: string) => Promise<void>
 }
 
