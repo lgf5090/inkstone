@@ -145,6 +145,30 @@ imgbedUploadRoutes.post('/uploads/init', async (c) => {
   } catch (error) { return uploadFailure(c, error) }
 })
 
+imgbedUploadRoutes.get('/uploads/:id', async (c) => {
+  try {
+    const actor = await requireImgbedActor(c, 'upload')
+    const row = await session(c, c.req.param('id'))
+    if (row.actor_key !== actor?.actorKey) throw ApiError.forbidden('This upload belongs to another actor')
+    const parts = await listUploadParts(c.env.DB, row.id)
+    return c.json({
+      uploadId: row.id,
+      fileName: row.file_name,
+      fileType: row.file_type,
+      size: row.declared_size,
+      partSize: row.part_size,
+      totalParts: row.total_parts,
+      folder: row.folder,
+      nameType: row.name_type,
+      channel: row.channel,
+      channelName: row.channel_name,
+      status: row.status,
+      fileId: row.file_id,
+      uploadedParts: parts.map((part) => part.index),
+    })
+  } catch (error) { return uploadFailure(c, error) }
+})
+
 imgbedUploadRoutes.put('/uploads/:id/parts/:index', async (c) => {
   try {
     const actor = await requireImgbedActor(c, 'upload')

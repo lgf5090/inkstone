@@ -275,6 +275,9 @@ describe('imgbed upload integration', () => {
       method: 'PUT', headers: { authorization: `Bearer ${bearer}` }, body: new TextEncoder().encode('aabb'),
     }, env)
     expect(part.status).toBe(200)
+    const status = await app.request(`/api/imgbed/uploads/${upload.uploadId}`, { headers: { authorization: `Bearer ${bearer}` } }, env)
+    expect(status.status).toBe(200)
+    expect(await status.json()).toMatchObject({ fileName: 'chunk.txt', size: 4, uploadedParts: [0], status: 'uploading' })
     const complete = await app.request(`/api/imgbed/uploads/${upload.uploadId}/complete`, {
       method: 'POST', headers: { authorization: `Bearer ${bearer}` },
     }, env)

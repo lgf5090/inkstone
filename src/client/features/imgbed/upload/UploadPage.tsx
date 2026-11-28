@@ -10,7 +10,7 @@ import { isImeComposing } from '../../../lib/ime'
 import { renderMarkdown } from '../../../lib/markdown/renderer'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
-import { imgbedApi, imgbedExternalUpload, imgbedFetchUrl, imgbedUpload, type ImgbedConfigResponse } from '../api'
+import { findImgbedUploadSession, imgbedApi, imgbedExternalUpload, imgbedFetchUrl, imgbedUpload, type ImgbedConfigResponse } from '../api'
 import { formatImgbedLink, imgbedChannelDisplayName, imgbedChannelLabel } from '@shared/imgbed/model'
 import type { MessageKey } from '@shared/locales/en-US'
 
@@ -24,6 +24,7 @@ interface UploadItem {
   url?: string
   error?: string
   controller?: AbortController
+  resumeId?: string
 }
 
 const HISTORY_KEY = 'imgbed.upload_history'
@@ -176,6 +177,7 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
         file,
         status: 'waiting' as const,
         progress: 0,
+        resumeId: findImgbedUploadSession(file, folder.replace(/^\/+/, ''), nameType, channel, channelName),
       })),
     ])
   }
@@ -200,7 +202,7 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
       const uploadFolder = folder.replace(/^\/+/, '')
       const result = await imgbedUpload(file, uploadFolder, nameType, channel, channelName, (percent) => {
         setItems((current) => current.map((entry) => entry.key === item.key ? { ...entry, progress: percent } : entry))
-      }, controller.signal, config?.upload.chunkThresholdMB)
+      }, controller.signal, config?.upload.chunkThresholdMB, item.resumeId)
       const first = result[0]
       setItems((current) => current.map((entry) => entry.key === item.key ? { ...entry, status: 'done', progress: 100, url: first?.url } : entry))
       const actualType: Record<string, string> = { CloudflareR2: 'cfr2', TelegramNew: 'telegram', S3: 's3', Discord: 'discord', HuggingFace: 'huggingface', WebDAV: 'webdav' }
@@ -354,6 +356,10 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
       <div
         onDragOver={(event) => event.preventDefault()}
         onDrop={onDrop}
+        onPaste={(event) => {
+          const files = Array.from(event.clipboardData.files)
+          if (files.length) { event.preventDefault(); addFiles(files) }
+        }}
         className="flex min-h-[180px] flex-col items-center justify-center gap-3 rounded-[var(--r-lg)] border-2 border-dashed border-[var(--border-default)] bg-[var(--bg-surface)] p-5 text-center"
       >
         <ImagePlus size={28} className="text-[var(--text-quaternary)]" />

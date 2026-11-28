@@ -126,6 +126,42 @@ function uploadRequest(file: File, folder: string, nameType: string, channel: st
   })
 }
 
+const UPLOAD_SESSION_KEY = 'imgbed.upload.sessions.v1'
+
+interface StoredUploadSession {
+  uploadId: string
+  fileName: string
+  size: number
+  lastModified: number
+  folder: string
+  nameType: string
+  channel: string
+  channelName: string
+}
+
+function readUploadSessions(): StoredUploadSession[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(UPLOAD_SESSION_KEY) || '[]') as unknown
+    return Array.isArray(parsed) ? parsed.filter((entry): entry is StoredUploadSession => Boolean(entry && typeof entry === 'object' && 'uploadId' in entry && 'fileName' in entry && 'size' in entry)) : []
+  } catch {
+    return []
+  }
+}
+
+function saveUploadSession(session: StoredUploadSession): void {
+  const sessions = readUploadSessions().filter((entry) => entry.uploadId !== session.uploadId)
+  localStorage.setItem(UPLOAD_SESSION_KEY, JSON.stringify([session, ...sessions].slice(0, 20)))
+}
+
+function removeUploadSession(uploadId: string): void {
+  localStorage.setItem(UPLOAD_SESSION_KEY, JSON.stringify(readUploadSessions().filter((entry) => entry.uploadId !== uploadId)))
+}
+
+export function findImgbedUploadSession(file: File, folder: string, nameType: string, channel: string, channelName: string): string | undefined {
+  return readUploadSessions().find((entry) => entry.fileName === file.name && entry.size === file.size && entry.lastModified === file.lastModified
+    && entry.folder === folder && entry.nameType === nameType && entry.channel === channel && entry.channelName === channelName)?.uploadId
+}
+
 export function imgbedUpload(
   file: File,
   folder: string,
@@ -135,8 +171,9 @@ export function imgbedUpload(
   onProgress: (percent: number) => void,
   signal?: AbortSignal,
   chunkThresholdMB = 20,
+  resumeId?: string,
 ): Promise<{ src: string; url?: string; publicUrl?: string; id?: string; channel?: string; channelName?: string }[]> {
-  if (file.size > chunkThresholdMB * 1024 * 1024) return imgbedChunkedUpload(file, folder, nameType, channel, channelName, onProgress, signal)
+  if (file.size > chunkThresholdMB * 1024 * 1024) return imgbedChunkedUpload(file, folder, nameType, channel, channelName, onProgress, signal, resumeId)
   return uploadRequest(file, folder, nameType, channel, channelName, onProgress, signal)
 }
 
@@ -148,23 +185,36 @@ async function imgbedChunkedUpload(
   channelName: string,
   onProgress: (percent: number) => void,
   signal?: AbortSignal,
+  resumeId?: string,
 ): Promise<{ src: string; url?: string; publicUrl?: string; id?: string }[]> {
-  let init: { mode?: string; uploadId?: string; partSize?: number; totalParts?: number }
-  try {
-    init = await imgbedApi('/api/imgbed/uploads/init', { method: 'POST', body: { fileName: file.name, fileType: file.type || 'application/octet-stream', size: file.size, folder, nameType, channel, channelName } })
-  } catch (error) {
-    if (file.size <= IMGBED_SINGLE_UPLOAD_MAX_MB * 1024 * 1024) return uploadRequest(file, folder, nameType, channel, channelName, onProgress, signal)
-    throw error
+  let init: { mode?: string; uploadId?: string; partSize?: number; totalParts?: number; fileName?: string; size?: number; uploadedParts?: number[]; folder?: string; nameType?: string; channel?: string; channelName?: string }
+  if (resumeId) {
+    init = await imgbedApi(`/api/imgbed/uploads/${resumeId}`)
+    if (init.fileName !== file.name || init.size !== file.size || init.folder !== folder || init.nameType !== nameType || init.channel !== channel || init.channelName !== channelName) {
+      throw new Error('The selected file or upload options do not match the interrupted upload')
+    }
+  } else {
+    try {
+      init = await imgbedApi('/api/imgbed/uploads/init', { method: 'POST', body: { fileName: file.name, fileType: file.type || 'application/octet-stream', size: file.size, folder, nameType, channel, channelName } })
+    } catch (error) {
+      if (file.size <= IMGBED_SINGLE_UPLOAD_MAX_MB * 1024 * 1024) return uploadRequest(file, folder, nameType, channel, channelName, onProgress, signal)
+      throw error
+    }
   }
   if (init.mode === 'single' || !init.uploadId || !init.partSize || !init.totalParts) {
     return uploadRequest(file, folder, nameType, channel, channelName, onProgress, signal)
   }
+  if (!resumeId) saveUploadSession({ uploadId: init.uploadId, fileName: file.name, size: file.size, lastModified: file.lastModified, folder, nameType, channel, channelName })
   const partSize = init.partSize
   const totalParts = init.totalParts
+  const uploaded = new Set(init.uploadedParts ?? [])
   const progress = new Array(totalParts).fill(0)
+  for (const index of uploaded) progress[index] = 100
   let complete = false
-  const update = (): void => { const sum = progress.reduce((a, b) => a + b, 0); onProgress(Math.round(sum / totalParts)) }
+  const update = (): void => { onProgress(Math.round(progress.reduce((sum, value) => sum + value, 0) / totalParts)) }
+  update()
   const uploadPart = async (index: number): Promise<void> => {
+    if (uploaded.has(index)) return
     const start = index * partSize
     const chunk = file.slice(start, Math.min(start + partSize, file.size))
     await new Promise<void>((resolve, reject) => {
@@ -181,6 +231,7 @@ async function imgbedChunkedUpload(
       if (signal) signal.addEventListener('abort', () => xhr.abort(), { once: true })
       xhr.send(chunk)
     })
+    uploaded.add(index)
     progress[index] = 100
     update()
   }
@@ -195,13 +246,15 @@ async function imgbedChunkedUpload(
     await Promise.all(workers)
     complete = true
     const result = await imgbedApi<{ src: string; url?: string; id?: string; channel?: string; channelName?: string }>(`/api/imgbed/uploads/${init.uploadId}/complete`, { method: 'POST' })
+    removeUploadSession(init.uploadId)
     onProgress(100)
     return [result]
   } catch (error) {
     if (complete) throw error
-    await imgbedApi(`/api/imgbed/uploads/${init.uploadId}`, { method: 'DELETE' }).catch((error) => {
-      console.warn('[inkstone] Image bed upload cleanup failed', error)
+    await imgbedApi(`/api/imgbed/uploads/${init.uploadId}`, { method: 'DELETE' }).catch((cleanupError) => {
+      console.warn('[inkstone] Image bed upload cleanup failed', cleanupError)
     })
+    removeUploadSession(init.uploadId)
     throw error
   }
 }
