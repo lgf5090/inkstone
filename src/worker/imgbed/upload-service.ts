@@ -285,12 +285,15 @@ export async function uploadSingle(
     throw lastError instanceof StorageError ? lastError : new StorageError('All upload channels failed', 502)
   }
 
+  const telegramParts = channel.type === 'telegram' && put.metadata.TgMessageId !== undefined
+    ? [{ index: 0, fileId: put.objectKey, messageId: String(put.metadata.TgMessageId), size }]
+    : null
   const fileRecord = {
     id: storageId, objectKey: put.objectKey, fileName, fileType, sizeBytes: size,
     width: null, height: null, uploadIp: ip, uploadAddress: address,
     listType: 'None' as const, label: 'None' as const, directory: '', source: channel.type,
     externalLink: null, channel: canonicalChannel(channel),
-    channelName: channel.name, channelId: channel.id, isChunked: false, parts: null, uploaderId: actor.userId,
+    channelName: channel.name, channelId: channel.id, isChunked: false, parts: telegramParts, uploaderId: actor.userId,
     favorite: false, pinned: false,
     createdAt: now, updatedAt: now, tags: [],
   } satisfies ImgbedFile
@@ -300,7 +303,7 @@ export async function uploadSingle(
       width: dimensions?.width ?? null, height: dimensions?.height ?? null,
       uploadIp: ip, uploadAddress: address, label: 'None',
       source: channel.type, channel: canonicalChannel(channel), channelName: channel.name, channelId: channel.id,
-      uploaderId: actor.userId, createdAt: now,
+      parts: telegramParts, uploaderId: actor.userId, createdAt: now,
     })
     await moderateUploadedImage(env, db, request, { id, fileType })
   } catch (error) {

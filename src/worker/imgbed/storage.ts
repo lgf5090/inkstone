@@ -147,12 +147,7 @@ function telegramBase(channel: ResolvedChannel): string {
   return `${host}/bot${channelSecret(channel, 'botToken')}`
 }
 
-function telegramMethod(fileType: string, fileName: string): { method: string; name: string } {
-  const lower = fileName.toLowerCase()
-  if (lower.endsWith('.gif') || lower.endsWith('.webp')) return { method: 'sendAnimation', name: fileName.replace(/\.(gif|webp)$/i, '.jpeg') }
-  if (fileType.startsWith('image/') && !/svg|icon/.test(fileType)) return { method: 'sendPhoto', name: fileName }
-  if (fileType.startsWith('video/')) return { method: 'sendVideo', name: fileName }
-  if (fileType.startsWith('audio/')) return { method: 'sendAudio', name: fileName }
+function telegramMethod(_fileType: string, fileName: string): { method: string; name: string } {
   return { method: 'sendDocument', name: fileName }
 }
 
@@ -174,9 +169,10 @@ async function telegramSend(channel: ResolvedChannel, file: StorageFile, method:
 }
 
 async function putTelegram(channel: ResolvedChannel, file: StorageFile): Promise<PutResult> {
+  if (file.bytes.byteLength > 20 * 1024 * 1024) throw new StorageError('Telegram single uploads are limited to 20 MB; use the chunked endpoint', 413)
   const choice = telegramMethod(file.fileType, file.fileName)
   const sent = await telegramSend(channel, file, choice.method, choice.name)
-  return { objectKey: sent.fileId, metadata: { TgFileId: sent.fileId, FileSizeBytes: sent.size } }
+  return { objectKey: sent.fileId, metadata: { TgFileId: sent.fileId, ...(sent.messageId ? { TgMessageId: sent.messageId } : {}), FileSizeBytes: sent.size } }
 }
 
 export async function putTelegramPart(channel: ResolvedChannel, file: StorageFile, index: number): Promise<ImgbedPart> {
@@ -197,8 +193,9 @@ export async function deleteTelegramMessage(channel: ResolvedChannel, messageId:
 
 export async function getTelegramContent(channel: ResolvedChannel, fileId: string): Promise<Response> {
   const infoResponse = await fetch(`${telegramBase(channel)}/getFile?file_id=${encodeURIComponent(fileId)}`)
-  const info = await infoResponse.json().catch(() => null) as { ok?: boolean; result?: { file_path?: string } } | null
+  const info = await infoResponse.json().catch(() => null) as { ok?: boolean; result?: { file_path?: string; file_size?: number } } | null
   if (!infoResponse.ok || !info?.ok || !info.result?.file_path) throw new StorageError('Telegram file path unavailable', 502)
+  if ((info.result.file_size ?? 0) > 20 * 1024 * 1024) throw new StorageError('Telegram downloads are limited to 20 MB', 413)
   const proxy = channelConfig(channel, 'proxyUrl', '')
   const host = proxy ? `https://${proxy}` : 'https://api.telegram.org'
   const response = await fetch(`${host}/file/bot${channelSecret(channel, 'botToken')}/${info.result.file_path}`)
@@ -436,13 +433,27 @@ export async function deleteWholeFile(env: Env, channel: ResolvedChannel, file: 
       if (env.FILES && key) await env.FILES.delete(key)
       return
     case 's3': await deleteS3Object(channel, key); return
-    case 'telegram': return
-    case 'discord':
-      for (const part of file.parts ?? []) {
-        if (part.messageId) await deleteDiscordMessage(channel, part.messageId).catch(() => {})
+    case 'telegram': {
+      const messageIds = new Set((file.parts ?? []).map((part) => part.messageId).filter((id): id is string => Boolean(id)))
+      if (!messageIds.size) {
+        imgbedMetric('warn', 'maintenance.failure', { stage: 'telegram-delete', error: 'missing_message_id' })
+        return
       }
-      if (!file.isChunked && key) await deleteDiscordMessage(channel, key)
+      for (const messageId of messageIds) await deleteTelegramMessage(channel, messageId)
       return
+    }
+    case 'discord': {
+      const failures: string[] = []
+      for (const part of file.parts ?? []) {
+        if (!part.messageId) continue
+        try { await deleteDiscordMessage(channel, part.messageId) } catch (error) { failures.push((error as Error).message) }
+      }
+      if (!file.isChunked && key) {
+        try { await deleteDiscordMessage(channel, key) } catch (error) { failures.push((error as Error).message) }
+      }
+      if (failures.length) throw new StorageError(`Discord delete failed: ${failures.join('; ')}`, 502)
+      return
+    }
     case 'huggingface': {
       const repo = channelConfig(channel, 'repo', '')
       const response = await fetch(`https://huggingface.co/api/datasets/${repo}/commit/main`, {
