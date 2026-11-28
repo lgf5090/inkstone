@@ -144,7 +144,7 @@ export function VideoRow({
           {imageSrc ? (
             <img
               src={imageSrc}
-              alt={video.title}
+              alt=""
               loading="lazy"
               referrerPolicy="no-referrer"
               onError={() => setSourceIndex((index) => index + 1)}

@@ -3,7 +3,7 @@
  * "more" button, rename in place, drag onto another tag to re-parent, and accept a colour from the
  * same flyout the notebook uses.
  */
-import { useRef, useState, type DragEvent, type MouseEvent } from 'react'
+import { useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import {
   ArrowDown,
   ArrowUp,
@@ -22,7 +22,7 @@ import {
 import type { Query } from '../../../lib/query-match'
 import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
-import { treeIndent } from '../../../lib/tree'
+import { treeIndent, treeItemProps, useTreeKeyboard, useTreeRovingTabIndex } from '../../../lib/tree'
 import { youtubeViewPath, type YouTubeTag, type YouTubeTagNode } from '@shared/youtube/model'
 import { YOUTUBE_DEFAULT_TAG_COLOR } from '@shared/youtube/validate'
 import { IconButton } from '../../../components/primitives'
@@ -51,6 +51,7 @@ export interface TagRowActions {
   draggingId: string | null
   dropTargetId: string | null
   renamingId: string | null
+  onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void
 }
 
 export interface TagTreeProps extends TagRowActions {
@@ -79,9 +80,14 @@ export function TagTree({
   onDraftCancel,
   ...actions
 }: TagTreeProps) {
+  const treeRef = useRef<HTMLDivElement>(null)
+  const rovingTreeRef = useTreeRovingTabIndex(treeRef)
+  const onTreeKeyDown = useTreeKeyboard()
+  const rowActions = { ...actions, onKeyDown: onTreeKeyDown }
+
   if (flat) {
     return (
-      <div role="tree" aria-label={t('youtube.sidebar.tags')}>
+      <div ref={rovingTreeRef} role="tree" aria-label={t('youtube.sidebar.tags')}>
         {draft?.parentId === null && <TagDraftRow depth={0} onCommit={onDraftCommit} onCancel={onDraftCancel} />}
         {flat.map(({ tag, depth }) => (
           <TagRow
@@ -94,14 +100,14 @@ export function TagTree({
             count={countFor(tag.id)}
             query={query}
             siblings={siblingsOf(tag)}
-            {...actions}
+            {...rowActions}
           />
         ))}
       </div>
     )
   }
   return (
-    <div role="tree" aria-label={t('youtube.sidebar.tags')}>
+    <div ref={rovingTreeRef} role="tree" aria-label={t('youtube.sidebar.tags')}>
       {draft?.parentId === null && <TagDraftRow depth={0} onCommit={onDraftCommit} onCancel={onDraftCancel} />}
       {nodes.map((node) => (
         <TagBranch
@@ -116,7 +122,7 @@ export function TagTree({
           draft={draft}
           onDraftCommit={onDraftCommit}
           onDraftCancel={onDraftCancel}
-          {...actions}
+          {...rowActions}
         />
       ))}
     </div>
@@ -148,25 +154,25 @@ function TagBranch({
   onDraftCancel: () => void
 } & TagRowActions) {
   const open = expanded.has(node.id)
+  const showChildren = draft?.parentId === node.id || (open && node.children.length > 0)
   return (
-    <>
-      <TagRow
-        tag={node}
-        depth={depth}
-        hasChildren={node.children.length > 0}
-        expanded={open}
-        active={activeTagId === node.id}
-        count={countFor(node.id)}
-        query={query}
-        siblings={siblingsOf(node)}
-        {...actions}
-      />
-      {draft?.parentId === node.id && (
-        <TagDraftRow depth={depth + 1} onCommit={onDraftCommit} onCancel={onDraftCancel} />
-      )}
-      {open && node.children.length > 0 && (
+    <TagRow
+      tag={node}
+      depth={depth}
+      hasChildren={node.children.length > 0}
+      expanded={open}
+      active={activeTagId === node.id}
+      count={countFor(node.id)}
+      query={query}
+      siblings={siblingsOf(node)}
+      {...actions}
+    >
+      {showChildren && (
         <div role="group">
-          {node.children.map((child) => (
+          {draft?.parentId === node.id && (
+            <TagDraftRow depth={depth + 1} onCommit={onDraftCommit} onCancel={onDraftCancel} />
+          )}
+          {open && node.children.map((child) => (
             <TagBranch
               key={child.id}
               node={child}
@@ -184,7 +190,7 @@ function TagBranch({
           ))}
         </div>
       )}
-    </>
+    </TagRow>
   )
 }
 
@@ -216,6 +222,8 @@ function TagRow({
   draggingId,
   dropTargetId,
   renamingId,
+  onKeyDown,
+  children,
 }: {
   tag: YouTubeTag
   depth: number
@@ -225,6 +233,7 @@ function TagRow({
   count: number
   query: Query
   siblings: YouTubeTag[]
+  children?: ReactNode
 } & TagRowActions) {
   const menu = useContextMenu()
   const rowRef = useRef<HTMLDivElement>(null)
@@ -308,13 +317,14 @@ function TagRow({
 
   return (
     <div
-      ref={rowRef}
-      role="treeitem"
-      aria-level={depth + 1}
-      aria-expanded={hasChildren ? expanded : undefined}
-      aria-selected={active}
+      {...treeItemProps({
+        level: depth + 1,
+        expanded: hasChildren ? expanded : undefined,
+        selected: active,
+        setSize: siblings.length,
+        posInSet: index < 0 ? undefined : index + 1,
+      })}
       data-tag-id={tag.id}
-      data-tag-depth={depth}
       onContextMenu={(event) => {
         setMenuOpen(false)
         menu.onContextMenu(event)
@@ -346,18 +356,28 @@ function TagRow({
         event.stopPropagation()
         onDrop(source, tag.id)
       }}
-      className={cn(
-        'group relative flex h-8 items-center gap-1 rounded-[var(--r-sm)] pr-1 text-[length:var(--text-12)] transition-colors duration-[var(--dur-fast)]',
-        active ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
-        draggingId === tag.id && 'opacity-45',
-        (dropTargetId === tag.id || dropActive) && 'ring-1 ring-[var(--accent)] bg-[var(--accent-soft)]',
-      )}
-      style={{ paddingLeft: treeIndent(depth) }}
     >
+      <div
+        ref={rowRef}
+        data-tree-row
+        data-tag-depth={depth}
+        tabIndex={-1}
+        onKeyDown={(event) => {
+          if (!(event.target instanceof HTMLInputElement)) onKeyDown?.(event)
+        }}
+        className={cn(
+          'group relative flex h-8 items-center gap-1 rounded-[var(--r-sm)] pr-1 text-[length:var(--text-12)] transition-colors duration-[var(--dur-fast)]',
+          active ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
+          draggingId === tag.id && 'opacity-45',
+          (dropTargetId === tag.id || dropActive) && 'ring-1 ring-[var(--accent)] bg-[var(--accent-soft)]',
+        )}
+        style={{ paddingLeft: treeIndent(depth) }}
+      >
       {hasChildren ? (
         <button
           type="button"
-          aria-label={expanded ? t('tags.collapse_children') : t('tags.expand_children')}
+          data-tree-toggle
+          aria-label={`${expanded ? t('tags.collapse_children') : t('tags.expand_children')}: ${tag.name}`}
           onClick={() => onToggle(tag.id)}
           className="flex size-5 shrink-0 items-center justify-center rounded text-[var(--text-quaternary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)]"
         >
@@ -410,6 +430,8 @@ function TagRow({
           </Tooltip>
         </>
       )}
+      </div>
+      {children}
       {menuOpen && <Menu anchor={rowRef} open onClose={() => setMenuOpen(false)} items={items} align="end" />}
       {menu.point && <Menu anchor={menu.point} open onClose={menu.close} items={items} />}
     </div>
@@ -426,7 +448,15 @@ export function TagDraftRow({
   onCancel: () => void
 }) {
   return (
-    <div className="relative flex h-8 items-center gap-1" style={{ paddingLeft: treeIndent(depth) }}>
+    <div
+      role="treeitem"
+      aria-level={depth + 1}
+      aria-selected={false}
+      data-tree-row
+      tabIndex={-1}
+      className="relative flex h-8 items-center gap-1"
+      style={{ paddingLeft: treeIndent(depth) }}
+    >
       <span className="size-5 shrink-0" />
       <Check size={11} aria-hidden="true" className="shrink-0 text-[var(--text-quaternary)]" />
       <TagRenameField initial="" onCommit={onCommit} onCancel={onCancel} />

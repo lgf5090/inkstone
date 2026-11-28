@@ -319,7 +319,7 @@ export function YoutubeApp() {
                 onChange={setSplitRatio}
                 min={YOUTUBE_SPLIT_RATIO.min}
                 max={YOUTUBE_SPLIT_RATIO.max}
-                label={t('youtube.sidebar.resize')}
+                label={t('youtube.detail.resize')}
                 first={list}
                 second={<VideoDetail video={selectedVideo} showComments={showComments} />}
               />

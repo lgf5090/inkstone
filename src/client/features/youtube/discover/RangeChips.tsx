@@ -14,7 +14,7 @@ export const RANGE_LABELS: Record<TimeRange, MessageKey> = {
 
 export function RangeChips({ value, onChange }: { value: TimeRange; onChange: (range: TimeRange) => void }) {
   return (
-    <div className="-mx-px flex gap-1 overflow-x-auto px-3 py-1.5 [scrollbar-width:none]">
+    <div role="group" aria-label={t('youtube.range.filter')} className="-mx-px flex gap-1 overflow-x-auto px-3 py-1.5 [scrollbar-width:none]">
       {TIME_RANGES.map((range) => {
         const active = range === value
         return (

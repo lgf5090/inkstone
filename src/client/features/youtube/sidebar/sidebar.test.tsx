@@ -179,6 +179,24 @@ describe('YoutubeSidebar', () => {
     rendered.unmount()
   })
 
+  it('moves keyboard focus through the tag tree with the shared tree contract', async () => {
+    const rendered = renderElement(
+      <YoutubeSidebar activeView={{ kind: 'explore' }} sort="viewCount" range="week" />,
+    )
+    const rows = Array.from(rendered.container.querySelectorAll<HTMLElement>('[data-tree-row]'))
+    expect(rows).toHaveLength(3)
+    expect(rows[0]?.tabIndex).toBe(0)
+    expect(rendered.container.querySelector('[data-tree-toggle]')?.getAttribute('aria-label')).toContain('Root')
+    act(() => { rows[0]?.focus() })
+    act(() => { rows[0]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })) })
+    expect(document.activeElement).toBe(rows[1])
+    act(() => { rows[1]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true })) })
+    expect(document.activeElement).toBe(rows[2])
+    act(() => { rows[2]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })) })
+    expect(document.activeElement).toBe(rows[0])
+    rendered.unmount()
+  })
+
   it('collapses to icon-only links with accessible names', () => {
     const rendered = renderElement(
       <YoutubeSidebar collapsed activeView={{ kind: 'library', filter: 'all' }} sort="viewCount" range="week" />,
