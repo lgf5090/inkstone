@@ -51,6 +51,7 @@ export interface YouTubeQuotaCost {
 export interface YouTubeQuotaReservation {
   date: string
   remaining: YouTubeQuotaCost
+  config: YouTubeConfig
 }
 
 export interface YouTubeConfig {
@@ -375,7 +376,7 @@ export async function reserveYouTubeQuota(
     )
   }
 
-  return { date, remaining: { ...cost } }
+  return { date, remaining: { ...cost }, config }
 }
 
 /** Mark one request as committed; its budget reservation stays in the ledger as real usage. */
@@ -510,7 +511,9 @@ export async function ytFetch(
   reservation: YouTubeQuotaReservation,
   keyOverride?: string,
 ): Promise<JsonObject> {
-  const config = await youtubeConfig(env, db, keyOverride)
+  const config = keyOverride === undefined
+    ? reservation.config
+    : await youtubeConfig(env, db, keyOverride)
   const url = new URL(`${config.base}/${endpoint}`)
   for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value)
   url.searchParams.set('key', config.key)

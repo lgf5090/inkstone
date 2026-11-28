@@ -423,6 +423,11 @@ export function YoutubeApp() {
               </span>
             )}
           </div>
+          {view.kind === 'explore' && !address.q.trim() && (
+            <p className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+              {t('youtube.popular_limit')}
+            </p>
+          )}
 
           <div className="min-h-0 flex-1">
             {isMobile ? (

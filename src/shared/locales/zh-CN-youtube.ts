@@ -115,6 +115,7 @@ export const ZH_CN_YOUTUBE = {
   "youtube.range.all": "全部",
   "youtube.view.search": "搜索：{query}",
   "youtube.view.popular": "热门视频 · {range}",
+  "youtube.popular_limit": "热门结果仅展示 YouTube 返回的前 50 条视频。",
   "youtube.view.all": "全部视频",
   "youtube.view.pinned": "置顶视频",
   "youtube.view.favorites": "收藏视频",

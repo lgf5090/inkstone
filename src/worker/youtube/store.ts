@@ -250,35 +250,40 @@ export async function readLibrary(
   }
   const limit = Math.min(options.limit ?? defaultLimit, defaultLimit)
   const cursor = parseLibraryCursor(options.cursor)
-  const tags = await db.prepare(
-    `SELECT ${TAG_COLUMNS} FROM youtube_tags
-     WHERE user_id = ?1
-     ORDER BY pinned DESC, sort_order ASC, created_at ASC, id ASC`,
-  ).bind(userId).all<TagRow>()
-
-  // One row past the requested ceiling answers "was there more" without a second count query.
-  const videos = await db.prepare(
-    `SELECT ${VIDEO_COLUMNS} FROM youtube_videos
-     WHERE user_id = ?1
-       ${cursor ? 'AND (updated_at < ?2 OR (updated_at = ?2 AND id > ?3))' : ''}
-     ORDER BY updated_at DESC, id ASC
-     LIMIT ?${cursor ? 4 : 2}`,
-  ).bind(
-    userId,
-    ...(cursor ? [cursor.updatedAt, cursor.id, limit + 1] : [limit + 1]),
-  ).all<VideoRow>()
-
-  const channels = await db.prepare(
-    `SELECT ${CHANNEL_COLUMNS} FROM youtube_channels
-     WHERE user_id = ?1
-     ORDER BY pinned DESC, sort_order ASC, updated_at DESC, id ASC`,
-  ).bind(userId).all<ChannelRow>()
-
-  const playlists = await db.prepare(
-    `SELECT ${PLAYLIST_COLUMNS} FROM youtube_playlists
-     WHERE user_id = ?1
-     ORDER BY pinned DESC, sort_order ASC, updated_at DESC, id ASC`,
-  ).bind(userId).all<PlaylistRow>()
+  const results = await db.batch([
+    db.prepare(
+      `SELECT ${TAG_COLUMNS} FROM youtube_tags
+       WHERE user_id = ?1
+       ORDER BY pinned DESC, sort_order ASC, created_at ASC, id ASC`,
+    ).bind(userId),
+    // One row past the requested ceiling answers "was there more" without a second count query.
+    db.prepare(
+      `SELECT ${VIDEO_COLUMNS} FROM youtube_videos
+       WHERE user_id = ?1
+         ${cursor ? 'AND (updated_at < ?2 OR (updated_at = ?2 AND id > ?3))' : ''}
+       ORDER BY updated_at DESC, id ASC
+       LIMIT ?${cursor ? 4 : 2}`,
+    ).bind(
+      userId,
+      ...(cursor ? [cursor.updatedAt, cursor.id, limit + 1] : [limit + 1]),
+    ),
+    db.prepare(
+      `SELECT ${CHANNEL_COLUMNS} FROM youtube_channels
+       WHERE user_id = ?1
+       ORDER BY pinned DESC, sort_order ASC, updated_at DESC, id ASC`,
+    ).bind(userId),
+    db.prepare(
+      `SELECT ${PLAYLIST_COLUMNS} FROM youtube_playlists
+       WHERE user_id = ?1
+       ORDER BY pinned DESC, sort_order ASC, updated_at DESC, id ASC`,
+    ).bind(userId),
+  ])
+  const [tags, videos, channels, playlists] = results as [
+    D1Result<TagRow>,
+    D1Result<VideoRow>,
+    D1Result<ChannelRow>,
+    D1Result<PlaylistRow>,
+  ]
 
   const truncated = videos.results.length > limit
   return {
@@ -346,24 +351,6 @@ async function assertTagsExist(db: D1Database, userId: string, tagIds: readonly 
   }
 }
 
-async function videoRow(db: D1Database, userId: string, id: string): Promise<VideoRow | null> {
-  return await db.prepare(
-    `SELECT ${VIDEO_COLUMNS} FROM youtube_videos WHERE user_id = ?1 AND id = ?2`,
-  ).bind(userId, id).first<VideoRow>()
-}
-
-async function channelRow(db: D1Database, userId: string, id: string): Promise<ChannelRow | null> {
-  return await db.prepare(
-    `SELECT ${CHANNEL_COLUMNS} FROM youtube_channels WHERE user_id = ?1 AND id = ?2`,
-  ).bind(userId, id).first<ChannelRow>()
-}
-
-async function playlistRow(db: D1Database, userId: string, id: string): Promise<PlaylistRow | null> {
-  return await db.prepare(
-    `SELECT ${PLAYLIST_COLUMNS} FROM youtube_playlists WHERE user_id = ?1 AND id = ?2`,
-  ).bind(userId, id).first<PlaylistRow>()
-}
-
 export async function saveVideo(
   db: D1Database,
   userId: string,
@@ -392,7 +379,7 @@ export async function saveVideo(
   updates.push('updated_at = excluded.updated_at')
 
   // The count and insert share one statement, so concurrent creates cannot both take the last slot.
-  await db.prepare(
+  const saved = await db.prepare(
     `INSERT INTO youtube_videos
        (user_id, id, title, thumbnail_url, channel_id, channel_title, data_json, tag_ids,
         pinned, favorited, notes, created_at, updated_at)
@@ -403,7 +390,8 @@ export async function saveVideo(
        SELECT COUNT(*) FROM youtube_videos WHERE user_id = ?1
      ) < ?14
      ON CONFLICT(user_id, id) DO UPDATE SET
-       ${updates.join(',\n       ')}`,
+       ${updates.join(',\n       ')}
+     RETURNING ${VIDEO_COLUMNS}`,
   ).bind(
     userId,
     id,
@@ -419,9 +407,8 @@ export async function saveVideo(
     now,
     now,
     YOUTUBE_MAX_LIBRARY_VIDEOS,
-  ).run()
+  ).first<VideoRow>()
 
-  const saved = await videoRow(db, userId, id)
   if (!saved) throw limitReached('video')
   return rowToVideo(saved)
 }
@@ -451,7 +438,7 @@ export async function saveChannel(
   if (input.sortOrder !== undefined) updates.push('sort_order = excluded.sort_order')
   updates.push('updated_at = excluded.updated_at')
 
-  await db.prepare(
+  const saved = await db.prepare(
     `INSERT INTO youtube_channels
        (user_id, id, data_json, tag_ids, pinned, sort_order, notes, created_at, updated_at)
      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
@@ -461,7 +448,8 @@ export async function saveChannel(
        SELECT COUNT(*) FROM youtube_channels WHERE user_id = ?1
      ) < ?10
      ON CONFLICT(user_id, id) DO UPDATE SET
-       ${updates.join(',\n       ')}`,
+       ${updates.join(',\n       ')}
+     RETURNING ${CHANNEL_COLUMNS}`,
   ).bind(
     userId,
     id,
@@ -473,9 +461,8 @@ export async function saveChannel(
     now,
     now,
     YOUTUBE_MAX_LIBRARY_CHANNELS,
-  ).run()
+  ).first<ChannelRow>()
 
-  const saved = await channelRow(db, userId, id)
   if (!saved) throw limitReached('channel')
   return rowToChannel(saved)
 }
@@ -507,7 +494,7 @@ export async function savePlaylist(
   if (input.sortOrder !== undefined) updates.push('sort_order = excluded.sort_order')
   updates.push('updated_at = excluded.updated_at')
 
-  await db.prepare(
+  const saved = await db.prepare(
     `INSERT INTO youtube_playlists
        (user_id, id, data_json, tag_ids, pinned, favorited, sort_order, notes, created_at, updated_at)
      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
@@ -517,7 +504,8 @@ export async function savePlaylist(
        SELECT COUNT(*) FROM youtube_playlists WHERE user_id = ?1
      ) < ?11
      ON CONFLICT(user_id, id) DO UPDATE SET
-       ${updates.join(',\n       ')}`,
+       ${updates.join(',\n       ')}
+     RETURNING ${PLAYLIST_COLUMNS}`,
   ).bind(
     userId,
     id,
@@ -530,9 +518,8 @@ export async function savePlaylist(
     now,
     now,
     YOUTUBE_MAX_LIBRARY_PLAYLISTS,
-  ).run()
+  ).first<PlaylistRow>()
 
-  const saved = await playlistRow(db, userId, id)
   if (!saved) throw limitReached('playlist')
   return rowToPlaylist(saved)
 }

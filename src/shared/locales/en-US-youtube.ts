@@ -115,6 +115,7 @@ export const EN_US_YOUTUBE = {
   "youtube.range.all": "All time",
   "youtube.view.search": "Search: {query}",
   "youtube.view.popular": "Popular · {range}",
+  "youtube.popular_limit": "Popular results are limited to the 50 videos returned by YouTube.",
   "youtube.view.all": "All videos",
   "youtube.view.pinned": "Pinned videos",
   "youtube.view.favorites": "Favorite videos",

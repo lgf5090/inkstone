@@ -140,7 +140,7 @@ export function VideoRow({
         menu.onContextMenu(event)
       }}
       className={cn(
-        'yt-row group relative flex gap-3 px-2 py-2 transition-colors duration-[var(--dur-fast)]',
+        'yt-row group relative flex gap-3 px-2 py-2 transition-colors duration-[var(--dur-fast)] [content-visibility:auto] [contain-intrinsic-size:auto_180px]',
         selected ? 'bg-[var(--bg-hover)]' : 'hover:bg-[var(--bg-hover)]',
       )}
     >

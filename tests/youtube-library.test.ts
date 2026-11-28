@@ -177,6 +177,14 @@ async function putPlaylist(
 }
 
 describe('youtube library store', () => {
+  it('reads all library collections in one D1 batch', async () => {
+    const batch = vi.spyOn(db, 'batch')
+    const response = await send(ALICE, 'GET', '')
+    expect(response.status).toBe(200)
+    expect(batch).toHaveBeenCalledTimes(1)
+    expect(batch.mock.calls[0]?.[0]).toHaveLength(4)
+  })
+
   it('drops the retired channel index without weakening the required schema', () => {
     sqlite.exec('CREATE INDEX idx_youtube_videos_user_channel ON youtube_videos(user_id, channel_id, updated_at DESC)')
     for (const statement of YOUTUBE_SCHEMA_STATEMENTS) sqlite.exec(statement)
