@@ -185,6 +185,7 @@ export const ZH_CN_IMGBED = {
   'imgbed.channel.token': 'Token',
   'imgbed.channel.proxy_url': '代理地址',
   'imgbed.channel.public_url': '公开访问 URL',
+  'imgbed.channel.direct_url': '向客户端返回公开直链',
   'imgbed.channel.endpoint': '端点',
   'imgbed.channel.region': '区域',
   'imgbed.channel.bucket_name': '存储桶',

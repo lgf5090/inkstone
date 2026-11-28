@@ -44,6 +44,10 @@ export function publicFileUrl(channel: ResolvedChannel, id: string): string {
   return prefix ? `${prefix}/${id}` : ''
 }
 
+export function clientPublicFileUrl(channel: ResolvedChannel, id: string): string {
+  return channel.config.directUrlEnabled === true ? publicFileUrl(channel, id) : ''
+}
+
 export async function putWholeFile(env: Env, channel: ResolvedChannel, file: StorageFile): Promise<PutResult> {
   switch (channel.type) {
     case 'cfr2': return await putR2(env, file)

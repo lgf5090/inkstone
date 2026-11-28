@@ -39,7 +39,7 @@ import {
   customerRows,
 } from './store'
 import { blockedIps, blockIp, scopeAllows, unblockIp } from './tokens'
-import { deleteWholeFile, moveWholeFile } from './storage'
+import { clientPublicFileUrl, deleteWholeFile, moveWholeFile } from './storage'
 
 export function actorCanManage(actor: ImgbedActor | null): boolean {
   if (!actor) return false
@@ -167,12 +167,11 @@ imgbedManageRoutes.get('/manage/files/links', async (c) => {
   if (!file) throw ApiError.notFound('File not found')
   if (!actorCanManage(actor)) return c.json({ links: [{ kind: 'originUrl', value: `/imgbed/file/${file.id}` }] })
   const channel = await resolveFileChannel(c.env, c.env.DB, file)
-  const base = String(channel?.config.publicUrl ?? channel?.config.cdnDomain ?? '').replace(/\/+$/, '')
+  const directUrl = channel ? clientPublicFileUrl(channel, file.objectKey || file.id) : ''
   const links = linkContentsFor(file.channel).map((kind) => {
     if (kind === 'tgId') return { kind, value: file.objectKey }
     if (kind === 's3Location') return { kind, value: file.objectKey }
-    if (kind === 's3CdnFileUrl') return { kind, value: base ? `${base}/${file.objectKey}` : '' }
-    if (kind === 'webdavPublicUrl') return { kind, value: base ? `${base}/${file.objectKey}` : '' }
+    if (kind === 's3CdnFileUrl' || kind === 'webdavPublicUrl') return { kind, value: directUrl }
     return { kind, value: `/imgbed/file/${file.id}` }
   }).filter((item) => item.value)
   return c.json({ links })

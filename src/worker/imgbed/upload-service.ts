@@ -20,6 +20,7 @@ import { isIpBlocked } from './tokens'
 import { UrlGuardError, assertExternalHttpUrl, assertPublicHttpUrl } from './url-guard'
 import {
   StorageError,
+  clientPublicFileUrl,
   deleteWholeFile,
   publicFileUrl,
   putWholeFile,
@@ -221,7 +222,7 @@ export async function uploadSingle(
     })
     return {
       src: `/imgbed/file/${id}`, url: `/imgbed/file/${id}`,
-      publicUrl: safe.href, id, fileName, fileType, size: 0, width: null, height: null,
+      id, fileName, fileType, size: 0, width: null, height: null,
       channel: 'External', channelName: 'External',
     }
   }
@@ -289,7 +290,7 @@ export async function uploadSingle(
   const src = query.returnFormat === 'full'
     ? `${new URL(request.url).origin}/imgbed/file/${id}`
     : `/imgbed/file/${id}`
-  const publicUrl = publicFileUrl(channel, id) || undefined
+  const publicUrl = clientPublicFileUrl(channel, id) || undefined
   return {
     src, url: src, ...(publicUrl ? { publicUrl } : {}), id, fileName, fileType, size,
     width: dimensions?.width ?? null, height: dimensions?.height ?? null,

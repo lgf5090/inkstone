@@ -185,6 +185,7 @@ export const EN_US_IMGBED = {
   'imgbed.channel.token': 'Token',
   'imgbed.channel.proxy_url': 'Proxy URL',
   'imgbed.channel.public_url': 'Public URL',
+  'imgbed.channel.direct_url': 'Return public direct URLs to clients',
   'imgbed.channel.endpoint': 'Endpoint',
   'imgbed.channel.region': 'Region',
   'imgbed.channel.bucket_name': 'Bucket',

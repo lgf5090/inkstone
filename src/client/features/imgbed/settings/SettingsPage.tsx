@@ -238,6 +238,7 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel: ImgbedChannelRe
     isNitro: initial.isNitro === true,
     isPrivate: initial.isPrivate === true,
     createDirectory: initial.createDirectory !== false,
+    directUrlEnabled: initial.directUrlEnabled === true,
   })
   const [secrets, setSecrets] = useState<Record<string, string>>({})
   const [enabled, setEnabled] = useState(channel.enabled)
@@ -269,12 +270,12 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel: ImgbedChannelRe
       const trim = (key: string): string => (values[key] ?? '').trim()
       const config: Record<string, unknown> = {}
       if (type === 'telegram') Object.assign(config, { chatId: trim('chatId'), proxyUrl: trim('proxyUrl') })
-      if (type === 'cfr2') config.publicUrl = trim('publicUrl')
-      if (type === 's3') Object.assign(config, { endpoint: trim('endpoint'), region: trim('region') || 'auto', bucketName: trim('bucketName'), pathStyle: flags.pathStyle, cdnDomain: trim('cdnDomain'), userAgent: trim('userAgent') })
+      if (type === 'cfr2') Object.assign(config, { publicUrl: trim('publicUrl'), directUrlEnabled: flags.directUrlEnabled })
+      if (type === 's3') Object.assign(config, { endpoint: trim('endpoint'), region: trim('region') || 'auto', bucketName: trim('bucketName'), pathStyle: flags.pathStyle, cdnDomain: trim('cdnDomain'), userAgent: trim('userAgent'), directUrlEnabled: flags.directUrlEnabled })
       if (type === 'discord') Object.assign(config, { channelId: trim('channelId'), proxyUrl: trim('proxyUrl'), isNitro: flags.isNitro })
       if (type === 'huggingface') Object.assign(config, { repo: trim('repo'), isPrivate: flags.isPrivate })
       if (type === 'webdav') {
-        Object.assign(config, { baseUrl: trim('baseUrl'), publicUrl: trim('publicUrl'), createDirectory: flags.createDirectory })
+        Object.assign(config, { baseUrl: trim('baseUrl'), publicUrl: trim('publicUrl'), createDirectory: flags.createDirectory, directUrlEnabled: flags.directUrlEnabled })
         if (values.headers?.trim()) {
           let parsed: unknown
           try { parsed = JSON.parse(values.headers) } catch { throw new Error(t('imgbed.channel.headers_invalid' as never)) }
@@ -342,6 +343,7 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel: ImgbedChannelRe
           {field('token', t('imgbed.channel.token'), { password: true, savedHint: true })}
           <Field label={t('imgbed.channel.private_repo')}><Switch checked={flags.isPrivate} onChange={(next) => setFlags((current) => ({ ...current, isPrivate: next }))} /></Field>
         </>}
+        {(type === 'cfr2' || type === 's3' || type === 'webdav') && <Field label={t('imgbed.channel.direct_url')}><Switch checked={flags.directUrlEnabled} onChange={(next) => setFlags((current) => ({ ...current, directUrlEnabled: next }))} /></Field>}
         {type === 'webdav' && <>
           {field('baseUrl', t('imgbed.channel.base_url'))}
           {field('publicUrl', t('imgbed.channel.public_url'))}
