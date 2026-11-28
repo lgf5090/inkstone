@@ -62,17 +62,17 @@
 | M34 | P2 | 艺人动态加载更多 generation 隔离 | DONE | 4deca8cef |
 | M35 | P2 | 空上传远端清理失败可观测 | WIP | 4deca8cef（客户端日志已修；服务端待 WP2） |
 | M36 | P2 | 助手补齐队列/打开效果生产者 | TODO | - |
-| M37 | P2 | 下载格式明确源格式或真实转码边界 | TODO | - |
-| M38 | P2 | 历史聚合表、阈值/Cron 裁剪与跨年统计 | TODO | - |
+| M37 | P2 | 下载格式明确源格式或真实转码边界 | DONE | 5b267e161 |
+| M38 | P2 | 历史聚合表、阈值/Cron 裁剪与跨年统计 | DONE | 5b267e161 |
 | M39 | P3 | 收敛 5 处直接 fetch 与请求错误语义 | TODO | - |
 | M40 | P3 | player store 与 UI toast 解耦 | TODO | - |
 | M41 | P3 | 静默 catch/回滚日志与不可达分支清理 | TODO | - |
-| M42 | P3 | 逐曲 source override 补完或删除死链路 | TODO | - |
+| M42 | P3 | 逐曲 source override 补完或删除死链路 | DONE | 5b267e161 |
 | M43 | P3 | listbox/table ARIA 与焦点模型 | DONE | 4deca8cef |
 | M44 | P3 | 静态颜色/阴影迁入设计令牌 | TODO | - |
 | M45 | P3 | 拆分超大模块职责 | TODO | - |
 | M46 | P1 | sourcePriority 按顺序解析并支持回退 | DONE | 3fe0e3d22 + d06a8f5c7 |
-| M47 | P1 | 有效播放阈值、时长/完播补报、服务端去重 | TODO | - |
+| M47 | P1 | 有效播放阈值、时长/完播补报、服务端去重 | DONE | 5be951718 + 5b267e161 |
 | M48 | P1 | 超过 500 首队列不恢复旧快照 | DONE | 5be951718 |
 | M49 | P2 | 艺人搜索不使用 JSON 原文 LIKE | DONE | d9e5db0c3 |
 | M51 | P2 | 上传初始化预留进行中字节 | DONE | d06a8f5c7 |
@@ -194,6 +194,7 @@
 - `d06a8f5c7`：WP2 上传配额/完成锁、下载暂停饥饿/超期清理与 8 MiB 分片；3 个定点测试文件通过。
 - `d9e5db0c3`：WP3 批量 upsert、艺人/LIKE 搜索、封面配额、Range 单查询、304 与索引迁移；6 个定点测试文件通过。
 - `5be951718`：WP4 切歌 generation、同曲刷新、MediaSession、大队列快照与助手效果串行；音乐全套 58 文件 / 533 用例通过。
+- `5b267e161`：WP5 有效播放、30 秒去重、按日聚合/热力图、迁移 481 与逐曲音源；类型检查与音乐全套通过。
 
 ## 提交规范
 
