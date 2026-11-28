@@ -87,7 +87,7 @@
 | M60 | P2 | 首页并行请求与公共目录缓存 | DONE | fafbc57aa |
 | M61 | P2 | 媒体 host/封面代理滥用面收敛 | DONE | 3fe0e3d22 + d9e5db0c3 |
 | M62 | P2 | 封面 304 使用 head/条件读取 | DONE | d9e5db0c3 |
-| M63 | P3 | 兼容字段/旧 URL/零调用端点 deprecation | TODO | - |
+| M63 | P3 | 兼容字段/旧 URL/零调用端点 deprecation | DONE | ab415702d |
 | M64 | P3 | 消除反向依赖并去重 Provider/加密/重定向/MIME | WIP | 3fe0e3d22（limiter 反向依赖已消除；其余待 WP10） |
 | F01 | P2 | 下一首预加载与 gapless | TODO | - |
 | F02 | P2 | crossfade | TODO | - |
@@ -203,6 +203,22 @@
 - `c35d86486`：WP8 大队列窗口化，保留当前曲滚动、列表语义与跨窗口键盘焦点；5 个窗口化用例及联合 46 用例通过，ESLint/Stylelint 通过。
 - `e6e7abb36`：WP10 音乐 fetch 全部收敛到 API 层，纯文本错误详情统一脱敏；补齐历史分页与批量删除类型契约，85 个音乐回归与 15 个 API 错误用例通过，完整 tsc -b 通过。
 - `29cda5195`：WP4/WP10 播放器提示改由展示层订阅，HEAD 探针 1.5 秒超时后继续起播；播放器 25 用例通过，完整 tsc -b 与 ESLint 通过。
+- `ab415702d`：WP10 兼容表面弃用治理；健康检查字段、旧 URL 与 4 个当前确认无调用的端点给出 2027-03-31 移除窗口，路由/云盘 56 用例通过。
+
+## 兼容表面移除窗口
+
+弃用统一发生于 2026-11-28，最早移除日为 2027-03-31；到期前需先检查外部消费者与访问记录，不能仅凭仓内零调用删除。
+
+| 表面 | 当前处理 | 替代/迁移 |
+|---|---|---|
+| `GET /api/music/health` 的 `netease`、`upstream`、`account` | 响应保留并返回 `deprecations` 清单 | 读取 `provider`；账号状态不再单独镜像 |
+| `/music/heatmap` | 继续解析为历史页并替换为 `/music/history` | 更新书签与站外链接 |
+| `PATCH /api/music/drive/alist/:id` | 返回 `Deprecation`/`Sunset` | 当前 UI 无调用；到期按外部消费者审计决定删除或恢复 |
+| `POST /api/music/drive/alist/:id/test` | 返回 `Deprecation`/`Sunset` | 当前 UI 无调用；到期按外部消费者审计决定删除或恢复 |
+| `PUT /api/music/library/playlists/:id/items/order` | 返回 `Deprecation`/`Sunset` | 当前 UI 使用设备端顺序；到期确认服务端排序需求 |
+| `DELETE /api/music/settings/source-overrides/:trackKey` | 返回弃用头与 successor Link | 改为 `PUT` 同路径并传 `{"source":"official"}` |
+
+审计初稿的“14 个零调用端点”按当前代码重新核对后，部分端点只是被 store 间接调用或已有 UI 调用，因此没有误标弃用；剩余候选需在移除窗口内结合访问日志再次确认。
 
 ## 提交规范
 
