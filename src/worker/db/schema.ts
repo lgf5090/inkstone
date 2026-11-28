@@ -5299,6 +5299,115 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
          END`,
     ],
   },
+  {
+    version: 483,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS scriptshub_restore_stage (
+         user_id TEXT NOT NULL,
+         table_name TEXT NOT NULL,
+         position INTEGER NOT NULL,
+         row_json TEXT NOT NULL,
+         PRIMARY KEY (user_id, table_name, position)
+       )`,
+    ],
+  },
+  {
+    version: 484,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS scriptshub_rate_limits (
+         user_id TEXT NOT NULL,
+         scope TEXT NOT NULL,
+         window_start INTEGER NOT NULL,
+         count INTEGER NOT NULL DEFAULT 0,
+         PRIMARY KEY (user_id, scope, window_start)
+       )`,
+    ],
+  },
+  {
+    version: 485,
+    statements: [
+      `CREATE VIRTUAL TABLE IF NOT EXISTS scriptshub_files_fts USING fts5(
+         file_id UNINDEXED,
+         user_id UNINDEXED,
+         snippet_id UNINDEXED,
+         name,
+         content,
+         tokenize = "trigram"
+       )`,
+      `CREATE TRIGGER IF NOT EXISTS trg_scriptshub_files_fts_insert AFTER INSERT ON scriptshub_files BEGIN
+         INSERT INTO scriptshub_files_fts (rowid, file_id, user_id, snippet_id, name, content)
+         VALUES (NEW.rowid, NEW.id, NEW.user_id, NEW.snippet_id, NEW.name, NEW.content);
+       END`,
+      `CREATE TRIGGER IF NOT EXISTS trg_scriptshub_files_fts_delete AFTER DELETE ON scriptshub_files BEGIN
+         DELETE FROM scriptshub_files_fts WHERE rowid = OLD.rowid;
+       END`,
+      `CREATE TRIGGER IF NOT EXISTS trg_scriptshub_files_fts_update AFTER UPDATE ON scriptshub_files BEGIN
+         DELETE FROM scriptshub_files_fts WHERE rowid = OLD.rowid;
+         INSERT INTO scriptshub_files_fts (rowid, file_id, user_id, snippet_id, name, content)
+         VALUES (NEW.rowid, NEW.id, NEW.user_id, NEW.snippet_id, NEW.name, NEW.content);
+       END`,
+      `INSERT INTO scriptshub_files_fts (rowid, file_id, user_id, snippet_id, name, content)
+       SELECT rowid, id, user_id, snippet_id, name, content FROM scriptshub_files`,
+    ],
+  },
+  {
+    version: 486,
+    skipIfColumnExists: { table: 'scriptshub_snippets', column: 'deleted_at' },
+    statements: [
+      `ALTER TABLE scriptshub_snippets ADD COLUMN deleted_at INTEGER`,
+      `CREATE INDEX IF NOT EXISTS idx_scriptshub_snippets_user_trash
+         ON scriptshub_snippets(user_id, deleted_at, updated_at DESC)`,
+    ],
+  },
+  {
+    version: 487,
+    skipIfColumnExists: { table: 'scriptshub_revisions', column: 'is_protected' },
+    statements: [
+      `ALTER TABLE scriptshub_revisions ADD COLUMN is_protected INTEGER NOT NULL DEFAULT 0`,
+    ],
+  },
+  {
+    version: 488,
+    skipIfColumnExists: { table: 'scriptshub_snippets', column: 'content_safe' },
+    statements: [
+      `ALTER TABLE scriptshub_snippets ADD COLUMN content_safe INTEGER NOT NULL DEFAULT 0`,
+      `UPDATE scriptshub_publications SET is_enabled = 0 WHERE is_enabled = 1 AND allow_versions = 1`,
+    ],
+  },
+  {
+    version: 489,
+    skipIfColumnExists: { table: 'scriptshub_snippets', column: 'history_safe' },
+    statements: [
+      `ALTER TABLE scriptshub_snippets ADD COLUMN history_safe INTEGER NOT NULL DEFAULT 0`,
+    ],
+  },
+  {
+    version: 490,
+    skipIfColumnExists: { table: 'scriptshub_snippets', column: 'file_count' },
+    statements: [
+      `ALTER TABLE scriptshub_snippets ADD COLUMN file_count INTEGER NOT NULL DEFAULT 0`,
+    ],
+  },
+  {
+    version: 491,
+    skipIfColumnExists: { table: 'scriptshub_snippets', column: 'char_count' },
+    statements: [
+      `ALTER TABLE scriptshub_snippets ADD COLUMN char_count INTEGER NOT NULL DEFAULT 0`,
+    ],
+  },
+  {
+    version: 492,
+    skipIfColumnExists: { table: 'scriptshub_snippets', column: 'preview' },
+    statements: [
+      `ALTER TABLE scriptshub_snippets ADD COLUMN preview TEXT NOT NULL DEFAULT ''`,
+      `UPDATE scriptshub_snippets SET
+         file_count = (SELECT COUNT(*) FROM scriptshub_files f WHERE f.user_id = scriptshub_snippets.user_id AND f.snippet_id = scriptshub_snippets.id),
+         char_count = (SELECT COALESCE(SUM(length(f.content)), 0) FROM scriptshub_files f WHERE f.user_id = scriptshub_snippets.user_id AND f.snippet_id = scriptshub_snippets.id),
+         preview = COALESCE((SELECT substr(replace(replace(f.content, char(13), ' '), char(10), ' '), 1, 200)
+           FROM scriptshub_files f WHERE f.user_id = scriptshub_snippets.user_id AND f.snippet_id = scriptshub_snippets.id
+           ORDER BY f.position, f.created_at LIMIT 1), '')`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

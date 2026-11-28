@@ -54,6 +54,7 @@ import { applyBackupTodos } from '../todos/backup'
 import { applyBackupMusic } from '../music/backup'
 import { applyBackupInknote } from '../inknote/backup'
 import { applyBackupCalendar } from '../calendar/backup'
+import { applyBackupScriptsHub } from '../scriptshub/backup'
 import {
   backupEmailAttachmentPath,
   backupEmailRawMimePath,
@@ -312,6 +313,9 @@ transferRoutes.post('/import', async (c) => {
           if (backup.manifest.calendar) {
             expected.add(`${backup.rootPrefix}${backup.manifest.calendar.path}`.toLowerCase())
           }
+          if (backup.manifest.scriptshub) {
+            expected.add(`${backup.rootPrefix}${backup.manifest.scriptshub.path}`.toLowerCase())
+          }
           if (backup.manifest.email) {
             expected.add(`${backup.rootPrefix}${backup.manifest.email.path}`.toLowerCase())
           }
@@ -520,6 +524,7 @@ async function importBackupFileBatch(
   const todosByPath = manifest.todos?.path.toLowerCase() ?? null
   const musicByPath = manifest.music?.path.toLowerCase() ?? null
   const calendarByPath = manifest.calendar?.path.toLowerCase() ?? null
+  const scriptsHubByPath = manifest.scriptshub?.path.toLowerCase() ?? null
   const inknoteByPath = manifest.inknote?.path.toLowerCase() ?? null
   const emailByPath = manifest.email?.path.toLowerCase() ?? null
   const emailItem = emailByPath === null
@@ -579,18 +584,20 @@ async function importBackupFileBatch(
     const todos = todosByPath !== null && key === todosByPath
     const music = musicByPath !== null && key === musicByPath
     const calendar = calendarByPath !== null && key === calendarByPath
+    const scriptsHub = scriptsHubByPath !== null && key === scriptsHubByPath
     const inknote = inknoteByPath !== null && key === inknoteByPath
     const email = emailByPath !== null && key === emailByPath
     const emailAttachment = emailAttachmentByPath.get(key) ?? null
     const emailRawMime = emailRawMimeByPath.get(key) ?? null
-    if (!note && !attachment && !templates && !automation && !subscriptions && !rss && !todos && !music && !calendar && !email && !emailAttachment && !emailRawMime && !inknote) {
+    if (!note && !attachment && !templates && !automation && !subscriptions && !rss && !todos && !music && !calendar && !scriptsHub && !email && !emailAttachment && !emailRawMime && !inknote) {
       throw new Error(`The file is not listed in the backup manifest: ${path}`)
     }
-    return { file, path, note, attachment, templates, automation, subscriptions, rss, todos, music, calendar, email, emailAttachment, emailRawMime, inknote }
+    return { file, path, note, attachment, templates, automation, subscriptions, rss, todos, music, calendar, scriptsHub, email, emailAttachment, emailRawMime, inknote }
   })
 
   const cachedBytes = new Map<string, Uint8Array>()
   const noteTextByPath = new Map<string, string>()
+  let scriptsHubText: string | null = null
   for (const item of planned) {
     if (item.email) {
       await verifyBackupEntry(
@@ -640,6 +647,7 @@ async function importBackupFileBatch(
       ?? (item.todos ? manifest.todos ?? null : null)
       ?? (item.music ? manifest.music ?? null : null)
       ?? (item.calendar ? manifest.calendar ?? null : null)
+      ?? (item.scriptsHub ? manifest.scriptshub ?? null : null)
       ?? (item.inknote ? manifest.inknote ?? null : null)
     if (!entry) continue
     const bytes = new Uint8Array(await item.file.arrayBuffer())
@@ -652,6 +660,7 @@ async function importBackupFileBatch(
         : item.music ? manifest.music!.bytes
         : item.todos ? manifest.todos!.bytes
         : item.calendar ? manifest.calendar!.bytes
+        : item.scriptsHub ? manifest.scriptshub!.bytes
         : item.inknote ? manifest.inknote!.bytes
         : item.rss ? manifest.rss!.bytes
         : manifest.subscriptions!.bytes,
@@ -671,8 +680,9 @@ async function importBackupFileBatch(
         }
       }
       noteTextByPath.set(item.path.toLowerCase(), text)
-    } else if (item.templates || item.automation || item.subscriptions || item.rss || item.todos || item.music || item.calendar || item.inknote) {
-      decodeBackupText(bytes, entry.path)
+    } else if (item.templates || item.automation || item.subscriptions || item.rss || item.todos || item.music || item.calendar || item.scriptsHub || item.inknote) {
+      const text = decodeBackupText(bytes, entry.path)
+      if (item.scriptsHub) scriptsHubText = text
     }
   }
 
@@ -681,6 +691,12 @@ async function importBackupFileBatch(
     .filter(Boolean) as string[]
   await prefetchExistingNoteIndexes(plannedNoteIds, ctx)
   await assertLockedBackupCanRestore(planned, noteTextByPath, ctx)
+  if (scriptsHubText !== null) {
+    const summary = await applyBackupScriptsHub(c.env, userId, scriptsHubText)
+    if (summary.missingAssets.length) {
+      addWarning(ctx.result, `${summary.missingAssets.length} ScriptsHub assets were not present in the backup`)
+    }
+  }
 
   for (const item of planned.filter((entry) => entry.attachment && entry.attachment.encryption !== 'note-lock-v1')) {
     const entry = item.attachment!
@@ -1168,6 +1184,13 @@ async function importBundle(
   }
   if (bundle.notes.length > LIMITS.importArchiveEntriesMax * 4) {
     throw new Error(`A single import supports at most ${LIMITS.importArchiveEntriesMax * 4} notes`)
+  }
+
+  if (bundle.scriptshub !== undefined) {
+    const summary = await applyBackupScriptsHub(c.env, userId, bundle.scriptshub)
+    if (summary.missingAssets.length) {
+      addWarning(ctx.result, `${summary.missingAssets.length} ScriptsHub assets were not present in the backup`)
+    }
   }
 
   const rawFolders = Array.isArray(bundle.folders) ? bundle.folders : []

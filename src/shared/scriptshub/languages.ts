@@ -109,7 +109,7 @@ export const SCRIPT_LANGUAGES: readonly ScriptLanguage[] = [
     id: 'javascript',
     labelKey: 'scriptshub.language.javascript',
     extensions: ['js', 'mjs', 'cjs'],
-    contentType: 'text/javascript; charset=utf-8',
+    contentType: 'text/plain; charset=utf-8',
     icon: 'javascript',
     defaultExtension: 'js',
   },

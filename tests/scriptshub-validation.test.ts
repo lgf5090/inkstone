@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
     recordCopy: vi.fn(),
     listRevisions: vi.fn(),
     readRevision: vi.fn(),
+    setRevisionProtected: vi.fn(),
     restoreRevision: vi.fn(),
     listPublications: vi.fn(),
     createPublication: vi.fn(),
@@ -71,6 +72,7 @@ vi.mock('../src/worker/scriptshub/store', () => ({
     recordCopy = mocks.methods.recordCopy
     listRevisions = mocks.methods.listRevisions
     readRevision = mocks.methods.readRevision
+    setRevisionProtected = mocks.methods.setRevisionProtected
     restoreRevision = mocks.methods.restoreRevision
     listPublications = mocks.methods.listPublications
     createPublication = mocks.methods.createPublication
@@ -95,7 +97,12 @@ app.onError((error, c) => errorResponse(c, error))
 app.route('/api/scriptshub', scriptshubRoutes)
 
 function env(files?: R2Bucket): Env {
-  return { DB: {} as D1Database, ...(files ? { FILES: files } : {}) } as Env
+  const DB = {
+    prepare: () => ({
+      bind: () => ({ first: async () => ({ count: 0, bytes: 0 }) }),
+    }),
+  } as unknown as D1Database
+  return { DB, ...(files ? { FILES: files } : {}) } as Env
 }
 
 function json(method: string, body: unknown): RequestInit {
@@ -120,6 +127,7 @@ beforeEach(() => {
     method.mockReset()
     method.mockRejectedValue(new TypeError('malformed input reached the store'))
   }
+  mocks.methods.listPublications.mockResolvedValue([])
 })
 
 describe('ScriptsHub authenticated request validation', () => {
@@ -149,6 +157,7 @@ describe('ScriptsHub authenticated request validation', () => {
     { name: 'save file content', path: `/snippets/${ID}`, init: json('PUT', saveBody({ files: [{ name: 'backup.sh', language: 'shell', content: 1 }] })), storeMethod: 'saveSnippet' },
     { name: 'save file language', path: `/snippets/${ID}`, init: json('PUT', saveBody({ files: [{ name: 'backup.sh', language: 'nonesuch', content: '' }] })), storeMethod: 'saveSnippet' },
     { name: 'save revision', path: `/snippets/${ID}`, init: json('PUT', saveBody({ expectedRev: 0 })), storeMethod: 'saveSnippet' },
+    { name: 'save row version', path: `/snippets/${ID}`, init: json('PUT', saveBody({ expectedRowVersion: -1 })), storeMethod: 'saveSnippet' },
     { name: 'save tags', path: `/snippets/${ID}`, init: json('PUT', saveBody({ tags: [false] })), storeMethod: 'saveSnippet' },
     { name: 'batch action', path: '/snippets/batch', init: json('POST', { action: 'archive', ids: [ID] }), storeMethod: 'batch' },
     { name: 'batch ids', path: '/snippets/batch', init: json('POST', { action: 'delete', ids: 'bad' }), storeMethod: 'batch' },
@@ -172,6 +181,8 @@ describe('ScriptsHub authenticated request validation', () => {
     { name: 'malformed token publication id', path: '/publications/not-an-id/token', init: { method: 'POST' }, storeMethod: 'rotatePublicationToken' },
     { name: 'malformed asset id', path: '/assets/not-an-id', storeMethod: 'assetRow' },
     { name: 'malformed revision', path: `/snippets/${ID}/revisions/NaN`, storeMethod: 'readRevision' },
+    { name: 'revision protection type', path: `/snippets/${ID}/revisions/1`, init: json('PATCH', { isProtected: 1 }), storeMethod: 'setRevisionProtected' },
+    { name: 'revision protection unknown field', path: `/snippets/${ID}/revisions/1`, init: json('PATCH', { isProtected: true, force: true }), storeMethod: 'setRevisionProtected' },
   ]
 
   it.each(invalidRequests)('returns 400 before the store for $name', async ({ path, init, storeMethod }) => {
@@ -270,11 +281,36 @@ describe('ScriptsHub valid request compatibility', () => {
   })
 
   it('keeps a valid full snippet save unchanged', async () => {
-    const body = saveBody()
+    const body = saveBody({ expectedRev: 1, expectedRowVersion: 0 })
     mocks.methods.saveSnippet.mockResolvedValue({ id: ID })
     const response = await put(`/snippets/${ID}`, body)
     expect(response.status).toBe(200)
     expect(mocks.methods.saveSnippet).toHaveBeenCalledWith(ID, body)
+  })
+
+  it('accepts generic export metadata without weakening strict input validation', async () => {
+    const entry = {
+      ...importEntry(),
+      folder: 'Ops/Shell',
+      sourceUrl: 'https://example.com/script',
+      notes: 'Run locally',
+      isFavorite: true,
+      isPinned: false,
+      isDeprecated: true,
+    }
+    mocks.methods.importEntries.mockResolvedValue({ created: 1, overwritten: 0, skipped: 0, renamed: 0, tags: 1 })
+    const response = await post('/import', importBody({ entries: [entry] }))
+    expect(response.status).toBe(200)
+    expect(mocks.methods.importEntries).toHaveBeenCalledWith([entry], 'skip', null)
+  })
+
+  it('changes revision protection through the validated route', async () => {
+    const revision = { version: 1, isProtected: true }
+    mocks.methods.setRevisionProtected.mockResolvedValue(revision)
+    const response = await patch(`/snippets/${ID}/revisions/1`, { isProtected: true })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual(revision)
+    expect(mocks.methods.setRevisionProtected).toHaveBeenCalledWith(ID, 1, true)
   })
 
   it('keeps publication creation and response shape', async () => {
@@ -318,7 +354,7 @@ describe('ScriptsHub valid request compatibility', () => {
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual([{
       name: 'Backup', description: 'Nightly', tags: ['ops'],
-      content: [{ language: 'shell', value: 'echo ok' }],
+      content: [{ language: 'shell', name: 'backup.sh', value: 'echo ok' }],
     }])
   })
 

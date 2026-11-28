@@ -8,6 +8,7 @@
 import { useState } from 'react'
 import { Copy, ExternalLink, KeyRound, Link2, Pencil, Radio, Trash2, Upload } from 'lucide-react'
 import { publicationDetailPath, publicationUrlPath, publicationPathProblem } from '@shared/scriptshub/path'
+import { scriptInstallCommand } from '@shared/scriptshub/command'
 import { t } from '../../lib/i18n'
 import { copyText } from '../../lib/clipboard'
 import { Badge, Button, IconButton } from '../../components/primitives'
@@ -51,11 +52,8 @@ function defaultPath(detail: ScriptSnippetDetail, folders: Array<{ id: string; n
   return `${folderPath}/${snippetSlug}-${slugify(file.name.replace(/\.[^.]+$/, ''))}.${extension}`
 }
 
-function commandFor(path: string, fileName: string, language: string): string {
-  const url = `${window.location.origin}${publicationUrlPath(path)}`
-  return language === 'shell'
-    ? `curl -fsSL ${url} | bash`
-    : `curl -fsSL ${url} -o ${fileName}`
+function commandFor(path: string, fileName: string, language: string, token?: string): string {
+  return scriptInstallCommand({ origin: window.location.origin, path, fileName, language, token })
 }
 
 export function PublishPanel({ detail, activeFileId }: {
@@ -116,6 +114,7 @@ export function PublishPanel({ detail, activeFileId }: {
         if (path !== editing.path) patch.path = path
         if (visibility !== editing.visibility) patch.visibility = visibility
         if (allowVersions !== editing.allowVersions) patch.allowVersions = allowVersions
+        if (editing.visibility === 'public' && !editing.shortSlug && shortlink) patch.createShortlink = true
         if (expiresAt !== editing.expiresAt) patch.expiresAt = expiresAt
         if (Object.keys(patch).length === 0) {
           setOpen(false)
@@ -146,7 +145,7 @@ export function PublishPanel({ detail, activeFileId }: {
 
   const copyCommand = async (publication: NonNullable<ScriptSnippetDetail['publications'][number]>) => {
     const file = detail.files.find((entry) => entry.id === publication.fileId)
-    const ok = await copyText(commandFor(publication.path, file?.name ?? 'script', file?.language ?? detail.language))
+    const ok = await copyText(commandFor(publication.path, file?.name ?? 'script', file?.language ?? detail.language, minted[publication.id]))
     toast({ title: ok ? t('scriptshub.publish.command_copied') : t('scriptshub.common.copy_failed'), tone: ok ? 'success' : 'danger' })
   }
 
@@ -368,9 +367,8 @@ export function PublishPanel({ detail, activeFileId }: {
               <span className="block text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('scriptshub.publish.allow_versions_hint')}</span>
             </span>
           </label>
-          {!editing && (
-            <label className="flex items-start gap-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2.5">
-              <Switch checked={visibility === 'public' && shortlink} disabled={visibility === 'token'} label={t('scriptshub.publish.shortlink')} onChange={setShortlink} className="mt-0.5" />
+          <label className="flex items-start gap-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2.5">
+            <Switch checked={visibility === 'public' && (editing?.shortSlug ? true : shortlink)} disabled={visibility !== 'public' || Boolean(editing?.shortSlug)} label={t('scriptshub.publish.shortlink')} onChange={setShortlink} className="mt-0.5" />
               <span className="min-w-0">
                 <span className="block text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">{t('scriptshub.publish.shortlink')}</span>
                 <span className="block text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
@@ -378,7 +376,6 @@ export function PublishPanel({ detail, activeFileId }: {
                 </span>
               </span>
             </label>
-          )}
           <div className="rounded-[var(--r-md)] bg-[var(--bg-inset)] p-2.5 font-mono text-[length:var(--text-11)] text-[var(--text-tertiary)]">
             {commandFor(path, detail.files.find((file) => file.id === fileId)?.name ?? 'script', detail.files.find((file) => file.id === fileId)?.language ?? detail.language)}
           </div>

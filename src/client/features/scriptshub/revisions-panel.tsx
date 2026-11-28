@@ -8,7 +8,7 @@
  * rewind; the way forward stays readable.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Copy, RotateCcw, Wand2 } from 'lucide-react'
+import { ArrowLeft, Copy, RotateCcw, Shield, ShieldOff, Wand2 } from 'lucide-react'
 import { diffLines } from 'diff'
 import type {
   ScriptRevisionMeta,
@@ -100,6 +100,7 @@ export function RevisionsPanel({ detail, activeFileId, beforeRestore, onClose }:
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [restoring, setRestoring] = useState(false)
+  const [protectionBusy, setProtectionBusy] = useState(false)
   const author = user?.name || user?.username || t('scriptshub.revisions.author_you')
 
   useEffect(() => {
@@ -188,6 +189,21 @@ export function RevisionsPanel({ detail, activeFileId, beforeRestore, onClose }:
     }
   }
 
+  const toggleProtected = async () => {
+    if (selected === null || !snapshot) return
+    setProtectionBusy(true)
+    try {
+      const updated = await scriptshubApi.setRevisionProtected(detail.id, selected, !snapshot.isProtected)
+      setRevisions((current) => current.map((entry) => entry.version === updated.version ? updated : entry))
+      setSnapshot((current) => current ? { ...current, isProtected: updated.isProtected } : current)
+      toast({ title: t(updated.isProtected ? 'scriptshub.revisions.protected' : 'scriptshub.revisions.unprotected'), tone: 'success' })
+    } catch (error) {
+      toast({ title: t('scriptshub.revisions.protection_failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' })
+    } finally {
+      setProtectionBusy(false)
+    }
+  }
+
   const copyVersion = async () => {
     if (!currentFile) return
     const ok = await copyText(currentFile.content)
@@ -207,6 +223,13 @@ export function RevisionsPanel({ detail, activeFileId, beforeRestore, onClose }:
         <span className="shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
           {t('scriptshub.revisions.count', { count: revisions.length })}
         </span>
+        <IconButton
+          label={t(snapshot?.isProtected ? 'scriptshub.revisions.unprotect' : 'scriptshub.revisions.protect')}
+          disabled={!snapshot || protectionBusy}
+          onClick={() => void toggleProtected()}
+        >
+          {snapshot?.isProtected ? <ShieldOff size={14} aria-hidden="true" /> : <Shield size={14} aria-hidden="true" />}
+        </IconButton>
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">

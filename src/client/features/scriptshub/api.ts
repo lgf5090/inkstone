@@ -81,6 +81,12 @@ export const scriptshubApi = {
   deleteSnippet: (id: string) =>
     request<{ ok: true }>(`/api/scriptshub/snippets/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
+  restoreSnippet: (id: string) =>
+    request<ScriptSnippetDetail>(`/api/scriptshub/snippets/${encodeURIComponent(id)}/restore`, { method: 'POST' }),
+
+  purgeSnippet: (id: string) =>
+    request<{ ok: true }>(`/api/scriptshub/snippets/${encodeURIComponent(id)}/purge`, { method: 'DELETE' }),
+
   batch: (input: ScriptBatchInput) =>
     request<ScriptBatchResult>('/api/scriptshub/snippets/batch', { method: 'POST', body: input }),
 
@@ -95,6 +101,12 @@ export const scriptshubApi = {
 
   readRevision: (id: string, version: number) =>
     request<ScriptRevisionSnapshot>(`/api/scriptshub/snippets/${encodeURIComponent(id)}/revisions/${version}`),
+
+  setRevisionProtected: (id: string, version: number, isProtected: boolean) =>
+    request<ScriptRevisionMeta>(`/api/scriptshub/snippets/${encodeURIComponent(id)}/revisions/${version}`, {
+      method: 'PATCH',
+      body: { isProtected },
+    }),
 
   restoreRevision: (id: string, version: number) =>
     request<ScriptSnippetDetail>(`/api/scriptshub/snippets/${encodeURIComponent(id)}/revisions/${version}/restore`, {

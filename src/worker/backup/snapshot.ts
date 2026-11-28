@@ -6,6 +6,7 @@ import {
   backupCompletePath,
   backupManifestPath,
   backupCalendarPath,
+  backupScriptsHubPath,
   backupMusicPath,
   backupInknotePath,
   backupSubscriptionsPath,
@@ -40,6 +41,7 @@ import { readBackupTodos } from '../todos/backup'
 import { readBackupMusic } from '../music/backup'
 import { readBackupInknote } from '../inknote/backup'
 import { readBackupCalendar } from '../calendar/backup'
+import { readBackupScriptsHub } from '../scriptshub/backup'
 import { readBackupEmail } from '../email/backup'
 import { loadRssLibrary, loadServerRssArticleBackup } from '../lib/rss-store'
 import { attachmentObjectKey } from '../attachments/keys'
@@ -50,7 +52,7 @@ import { sha256Hex } from '../lib/encoding'
 import { ApiError } from '../lib/errors'
 import { safeAttachmentMime } from '../lib/image'
 
-export type BackupFileKind = 'note' | 'attachment' | 'readme' | 'manifest' | 'complete' | 'templates' | 'automation' | 'subscriptions' | 'rss' | 'todos' | 'music' | 'calendar' | 'email' | 'email-attachment' | 'email-raw-mime' | 'inknote'
+export type BackupFileKind = 'note' | 'attachment' | 'readme' | 'manifest' | 'complete' | 'templates' | 'automation' | 'subscriptions' | 'rss' | 'todos' | 'music' | 'calendar' | 'scriptshub' | 'email' | 'email-attachment' | 'email-raw-mime' | 'inknote'
 
 export interface BackupFile {
   path: string
@@ -395,6 +397,15 @@ export async function buildSnapshot(env: Env, userId: string, options: SnapshotO
       'application/json; charset=utf-8',
       'calendar',
     )
+  const scriptsHubText = includeAuxiliary ? await readBackupScriptsHub(env, userId) : null
+  const scriptsHubFile = scriptsHubText === null
+    ? null
+    : await staticFile(
+      backupScriptsHubPath(stamp),
+      scriptsHubText,
+      'application/json; charset=utf-8',
+      'scriptshub',
+    )
   const settingsRow = includeAuxiliary
     ? await env.DB.prepare(
       `SELECT settings FROM users WHERE id = ?1`,
@@ -437,6 +448,9 @@ export async function buildSnapshot(env: Env, userId: string, options: SnapshotO
     calendar: calendarFile
       ? { path: calendarFile.path, bytes: calendarFile.byteLength, sha256: calendarFile.sha256 }
       : undefined,
+    scriptshub: scriptsHubFile
+      ? { path: scriptsHubFile.path, bytes: scriptsHubFile.byteLength, sha256: scriptsHubFile.sha256 }
+      : undefined,
     inknote: inknoteFile
       ? { path: inknoteFile.path, bytes: inknoteFile.byteLength, sha256: inknoteFile.sha256 }
       : undefined,
@@ -478,6 +492,7 @@ export async function buildSnapshot(env: Env, userId: string, options: SnapshotO
     ...(todosFile ? [todosFile] : []),
     ...(musicFile ? [musicFile] : []),
     ...(calendarFile ? [calendarFile] : []),
+    ...(scriptsHubFile ? [scriptsHubFile] : []),
     ...(inknoteFile ? [inknoteFile] : []),
     ...(emailFile ? [emailFile] : []),
     ...(emailResult?.attachments ?? []),
@@ -662,6 +677,7 @@ export async function buildJsonExport(env: Env, userId: string): Promise<Uint8Ar
   ])
   const user = (userRows.results[0] as { login: string; name: string; quickadd: string | null } | undefined) ?? null
   const quickadd = quickAddLibraryFromStored(user?.quickadd)
+  const scriptsHubText = await readBackupScriptsHub(env, userId)
   const metadata: Omit<ExportBundle, 'notes' | 'attachments'> = {
     format: 'inkstone-export',
     version: 1,
@@ -670,6 +686,7 @@ export async function buildJsonExport(env: Env, userId: string): Promise<Uint8Ar
     folders: (folderRows as D1Result<FolderRow>).results.map(toFolder),
     tags: (tagRows as D1Result<TagRow>).results.map(toTag),
     ...(quickadd ? { quickadd } : {}),
+    ...(scriptsHubText === null ? {} : { scriptshub: JSON.parse(scriptsHubText) as unknown }),
   }
   const chunks: Uint8Array[] = []
   let byteLength = 0

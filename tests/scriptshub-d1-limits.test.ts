@@ -31,8 +31,8 @@ function validId(index: number): string {
 function seedSnippet(index: number): string {
   const id = validId(index)
   const now = index + 1
-  sqlite.prepare(`INSERT INTO scriptshub_snippets (user_id, id, title, description, rev, row_version, created_at, updated_at)
-    VALUES ('user-a', ?, ?, '', 1, 0, ?, ?)`).run(id, `Snippet ${index}`, now, now)
+  sqlite.prepare(`INSERT INTO scriptshub_snippets (user_id, id, title, description, rev, row_version, file_count, char_count, preview, created_at, updated_at)
+    VALUES ('user-a', ?, ?, '', 1, 0, 1, ?, ?, ?, ?)`).run(id, `Snippet ${index}`, `echo ${index}\n`.length, `echo ${index} `, now, now)
   sqlite.prepare(`INSERT INTO scriptshub_files (user_id, id, snippet_id, name, language, content, position, created_at, updated_at)
     VALUES ('user-a', ?, ?, 'main.sh', 'shell', ?, 0, ?, ?)`).run(`file-${id}`, id, `echo ${index}\n`, now, now)
   return id
@@ -78,7 +78,9 @@ describe('ScriptsHub D1 bound parameter limits', () => {
     const result = await store.batch({ action, ids, ...(action === 'tag' ? { tagIds: [tag.id] } : {}) })
     expect(result).toEqual({ affected: 100, skipped: 0 })
     const count = sqlite.prepare('SELECT COUNT(*) AS n FROM scriptshub_snippets WHERE user_id = ?').get('user-a')
-    expect(Number((count as { n: number }).n)).toBe(action === 'delete' ? 0 : 100)
+    const active = sqlite.prepare('SELECT COUNT(*) AS n FROM scriptshub_snippets WHERE user_id = ? AND deleted_at IS NULL').get('user-a')
+    expect(Number((active as { n: number }).n)).toBe(action === 'delete' ? 0 : 100)
+    expect(Number((count as { n: number }).n)).toBe(100)
     if (action === 'tag') {
       expect(sqlite.prepare('SELECT COUNT(*) AS n FROM scriptshub_snippet_tags').get()).toEqual({ n: 100 })
     }

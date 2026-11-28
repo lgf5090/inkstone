@@ -63,6 +63,7 @@ export interface ScriptSnippetSummary {
   createdAt: number
   updatedAt: number
   lastUsedAt: number | null
+  deletedAt: number | null
 }
 
 export interface ScriptSnippetDetail extends ScriptSnippetSummary {
@@ -93,7 +94,6 @@ export interface ScriptPublication extends ScriptPublicationSummary {
   snippetId: string
   snippetTitle: string
   fileName: string
-  fileCount: number
   downloadCount: number
   uniqueVisitors: number
 }
@@ -111,6 +111,7 @@ export interface ScriptRevisionMeta {
   title: string
   description: string
   source: ScriptRevisionSource
+  isProtected: boolean
   fileCount: number
   charCount: number
   /** Lines this version added and removed against the version before it. */
@@ -138,7 +139,7 @@ export interface ScriptListQuery {
   search?: string
   folderId?: string | null
   tagId?: string | null
-  quick?: 'all' | 'favorites' | 'pinned' | 'deprecated' | 'published'
+  quick?: 'all' | 'favorites' | 'pinned' | 'deprecated' | 'published' | 'trash'
   sort?: 'updated' | 'created' | 'title' | 'uses'
   limit?: number
   offset?: number
@@ -226,6 +227,26 @@ export interface ScriptImportEntry {
   description: string
   tags: string[]
   files: ScriptImportFile[]
+  /** Generic exports keep the folder path so an atomic import can recreate the hierarchy. */
+  folder?: string | null
+  sourceUrl?: string
+  notes?: string
+  isFavorite?: boolean
+  isPinned?: boolean
+  isDeprecated?: boolean
+}
+
+export interface ScriptExportEntry {
+  title: string
+  description: string
+  tags: string[]
+  folder: string | null
+  sourceUrl: string
+  notes: string
+  isFavorite: boolean
+  isPinned: boolean
+  isDeprecated: boolean
+  files: ScriptImportFile[]
 }
 
 export interface ScriptImportInput {
@@ -256,6 +277,7 @@ export interface ScriptPublicationPatch {
   path?: string
   visibility?: ScriptPublicationVisibility
   allowVersions?: boolean
+  createShortlink?: boolean
   expiresAt?: number | null
   isEnabled?: boolean
 }
@@ -351,5 +373,6 @@ export interface ScriptsHubOverview {
     pinned: number
     deprecated: number
     published: number
+    trash: number
   }
 }

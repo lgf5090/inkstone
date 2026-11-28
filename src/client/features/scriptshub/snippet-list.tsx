@@ -9,9 +9,10 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import {
   Copy, CopyPlus, Download, FileCode2, FilePlus2, FolderInput, Image as ImageIcon, Info, LayoutGrid, List,
-  Pencil, Pin, Plus, Radio, Rows3, Rows4, Search, Star, Tag as TagIcon, Trash2, Upload, Wand2, X,
+  Pencil, Pin, Plus, Radio, RotateCcw, Rows3, Rows4, Search, Star, Tag as TagIcon, Trash2, Upload, Wand2, X,
 } from 'lucide-react'
 import { publicationUrlPath } from '@shared/scriptshub/path'
+import { scriptInstallCommand } from '@shared/scriptshub/command'
 import { serializeScriptExport } from '@shared/scriptshub/import'
 import { cn } from '../../lib/cn'
 import { isImeComposing } from '../../lib/ime'
@@ -72,13 +73,11 @@ function downloadJson(text: string, fileName: string): void {
 }
 
 function commandFor(path: string, fileName: string, language: string): string {
-  const url = `${window.location.origin}${publicationUrlPath(path)}`
-  return language === 'shell' ? `curl -fsSL ${url} | bash` : `curl -fsSL ${url} -o ${fileName}`
+  return scriptInstallCommand({ origin: window.location.origin, path, fileName, language })
 }
 
-export function SnippetList({ searchRef, onOpenDetail, onOpenPanel, onSelectRow, expanded = false }: {
+export function SnippetList({ searchRef, onOpenPanel, onSelectRow, expanded = false }: {
   searchRef: RefObject<HTMLInputElement | null>
-  onOpenDetail?: () => void
   onOpenPanel?: (id: string, panel: PanelKind) => void
   onSelectRow?: (id: string) => Promise<void>
   expanded?: boolean
@@ -148,11 +147,10 @@ export function SnippetList({ searchRef, onOpenDetail, onOpenPanel, onSelectRow,
 
   const open = (snippet: ScriptSnippetSummary) => {
     if (onSelectRow) {
-      void onSelectRow(snippet.id).then(() => onOpenDetail?.())
+      void onSelectRow(snippet.id)
       return
     }
     void select(snippet.id)
-    onOpenDetail?.()
   }
 
   const removeChosen = async () => {
@@ -182,7 +180,6 @@ export function SnippetList({ searchRef, onOpenDetail, onOpenPanel, onSelectRow,
       language: 'shell',
     }).then((detail) => {
       void select(detail.id)
-      onOpenDetail?.()
     }).catch(reportError)
   }
 
@@ -512,6 +509,8 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
         notes: detail.notes,
         tags: detail.tags.map((tag) => tag.id),
         files: detail.files.map((file) => ({ id: file.id, name: file.name, language: file.language, content: file.content })),
+        expectedRev: detail.rev,
+        expectedRowVersion: detail.rowVersion,
       })
       toast({ title: t('scriptshub.toast.renamed'), tone: 'success' })
     } catch (error) {
@@ -545,12 +544,20 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
         toast({ title: ok ? t('scriptshub.editor.copied') : t('scriptshub.common.copy_failed'), tone: ok ? 'success' : 'danger' })
         return
       }
+      const folder = folderPathOf(useScriptsHub.getState().overview?.folders ?? [], detail.folderId)
+        .map((entry) => entry.name).join('/')
       const text = serializeScriptExport([{
         title: detail.title,
         description: detail.description,
         tags: detail.tags.map((tag) => tag.name),
+        folder: folder || null,
+        sourceUrl: detail.sourceUrl,
+        notes: detail.notes,
+        isFavorite: detail.isFavorite,
+        isPinned: detail.isPinned,
+        isDeprecated: detail.isDeprecated,
         files: detail.files.map((file) => ({ name: file.name, language: file.language, content: file.content })),
-      }])
+      }], format)
       downloadJson(text, `${snippet.title.replace(/[\/:*?"<>|]/g, '-')}.json`)
       toast({ title: t('scriptshub.export.done'), tone: 'success' })
     } catch (error) {
@@ -588,7 +595,7 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
     await useScriptsHub.getState().updatePublication(publication.id, { isEnabled: enabled })
   }
 
-  const actions: MenuItem[] = [
+  const allActions: MenuItem[] = [
     { id: 'open', label: t('scriptshub.menu.open'), icon: <FilePlus2 size={13} aria-hidden="true" />, combo: '↵', onSelect: () => onOpen(snippet) },
     { id: 'rename', label: t('scriptshub.menu.rename_snippet'), icon: <Pencil size={13} aria-hidden="true" />, combo: 'F2', onSelect: startRename },
     { id: 'duplicate', label: t('scriptshub.menu.duplicate'), icon: <CopyPlus size={13} aria-hidden="true" />, onSelect: () => {
@@ -653,6 +660,37 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
     { id: 'properties', label: t('scriptshub.menu.properties'), icon: <Info size={13} aria-hidden="true" />, onSelect: () => void openProperties() },
     { id: 'delete', label: t('scriptshub.common.delete'), icon: <Trash2 size={13} aria-hidden="true" />, tone: 'danger', separatorBefore: true, onSelect: () => void removeSnippet() },
   ]
+
+  const actions: MenuItem[] = snippet.deletedAt !== null ? [
+    { id: 'restore', label: t('scriptshub.trash.restore'), icon: <RotateCcw size={13} aria-hidden="true" />, onSelect: () => void restoreSnippet() },
+    { id: 'properties', label: t('scriptshub.menu.properties'), icon: <Info size={13} aria-hidden="true" />, onSelect: () => void openProperties() },
+    { id: 'purge', label: t('scriptshub.trash.purge'), icon: <Trash2 size={13} aria-hidden="true" />, tone: 'danger', separatorBefore: true, onSelect: () => void purgeSnippet() },
+  ] : allActions
+
+  async function restoreSnippet() {
+    try {
+      await useScriptsHub.getState().restore(snippet.id)
+      toast({ title: t('scriptshub.trash.restored'), tone: 'success' })
+    } catch (error) {
+      reportError(error)
+    }
+  }
+
+  async function purgeSnippet() {
+    const agreed = await confirm({
+      title: t('scriptshub.trash.purge_title', { title: snippet.title }),
+      description: t('scriptshub.trash.purge_body'),
+      confirmLabel: t('scriptshub.trash.purge'),
+      tone: 'danger',
+    })
+    if (!agreed) return
+    try {
+      await useScriptsHub.getState().purge(snippet.id)
+      toast({ title: t('scriptshub.trash.purged'), tone: 'success' })
+    } catch (error) {
+      reportError(error)
+    }
+  }
 
   async function removeSnippet() {
     const agreed = await confirm({

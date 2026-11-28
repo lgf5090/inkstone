@@ -12,8 +12,33 @@ import { defaultFileNames, isScriptLanguage, languageFromFileName, type ScriptLa
 import type { ScriptImportEntry, ScriptImportFile, ScriptImportSource } from './types'
 
 export const MAX_IMPORT_ENTRIES = 500
-export const MAX_FILES_PER_ENTRY = 20
+export const MAX_FILES_PER_ENTRY = 32
 export const MAX_IMPORT_CONTENT_CHARS = 512_000
+
+const VS_CODE_SCOPES: Record<ScriptLanguageId, string> = {
+  shell: 'shellscript',
+  powershell: 'powershell',
+  python: 'python',
+  javascript: 'javascript',
+  typescript: 'typescript',
+  json: 'jsonc',
+  yaml: 'yaml',
+  toml: 'toml',
+  sql: 'sql',
+  markdown: 'markdown',
+  ruby: 'ruby',
+  go: 'go',
+  rust: 'rust',
+  php: 'php',
+  lua: 'lua',
+  batch: 'bat',
+  dockerfile: 'dockerfile',
+  text: 'plaintext',
+}
+
+const SCRIPT_LANGUAGES_BY_SCOPE = new Map(
+  Object.entries(VS_CODE_SCOPES).map(([language, scope]) => [scope, language as ScriptLanguageId]),
+)
 
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -23,10 +48,6 @@ function record(value: unknown): Record<string, unknown> | null {
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value : ''
-}
-
-function clipped(value: string): string {
-  return value.length > MAX_IMPORT_CONTENT_CHARS ? value.slice(0, MAX_IMPORT_CONTENT_CHARS) : value
 }
 
 function tagsOf(value: unknown): string[] {
@@ -46,27 +67,49 @@ function tagsOf(value: unknown): string[] {
 
 function languageOf(value: unknown, fileName: string): ScriptLanguageId {
   if (isScriptLanguage(value)) return value
-  const fromName = languageFromFileName(fileName)
-  return fromName.id
+  if (typeof value === 'string') {
+    const fromScope = SCRIPT_LANGUAGES_BY_SCOPE.get(value.split(',')[0]?.trim().toLowerCase() ?? '')
+    if (fromScope) return fromScope
+  }
+  return languageFromFileName(fileName).id
 }
 
 function fileOf(name: string | null, language: unknown, content: unknown): ScriptImportFile | null {
   const body = text(content)
   if (!body.trim()) return null
+  if (body.length > MAX_IMPORT_CONTENT_CHARS) {
+    throw new Error(`A file may hold at most ${MAX_IMPORT_CONTENT_CHARS} characters`)
+  }
   const languageId = languageOf(language, name ?? '')
   const fileName = (name?.trim() || defaultFileNames(languageId)[0]!).slice(0, 128)
-  return { name: fileName, language: languageId, content: clipped(body) }
+  return { name: fileName, language: languageId, content: body }
 }
 
-function entryOf(title: string, description: string, files: Array<ScriptImportFile | null>, tags: string[]): ScriptImportEntry | null {
+function entryOf(
+  title: string,
+  description: string,
+  files: Array<ScriptImportFile | null>,
+  tags: string[],
+  metadata: Partial<Pick<ScriptImportEntry, 'folder' | 'sourceUrl' | 'notes' | 'isFavorite' | 'isPinned' | 'isDeprecated'>> = {},
+): ScriptImportEntry | null {
   const cleanTitle = title.trim().slice(0, 160)
-  const usable = files.filter((file): file is ScriptImportFile => file !== null).slice(0, MAX_FILES_PER_ENTRY)
+  const usable = files.filter((file): file is ScriptImportFile => file !== null)
+  if (usable.length > MAX_FILES_PER_ENTRY) {
+    throw new Error(`A snippet may hold at most ${MAX_FILES_PER_ENTRY} files`)
+  }
   if (!cleanTitle || !usable.length) return null
   return {
     title: cleanTitle,
     description: description.trim().slice(0, 400),
     tags,
     files: usable,
+    ...metadata,
+  }
+}
+
+function assertEntryCount(value: unknown[]): void {
+  if (value.length > MAX_IMPORT_ENTRIES) {
+    throw new Error(`An import may hold at most ${MAX_IMPORT_ENTRIES} snippets`)
   }
 }
 
@@ -74,8 +117,9 @@ function entryOf(title: string, description: string, files: Array<ScriptImportFi
 function parseMasscode(value: unknown): ScriptImportEntry[] {
   const root = Array.isArray(value) ? value : record(value)?.snippets
   if (!Array.isArray(root)) return []
+  assertEntryCount(root)
   const entries: ScriptImportEntry[] = []
-  for (const item of root.slice(0, MAX_IMPORT_ENTRIES)) {
+  for (const item of root) {
     const snippet = record(item)
     if (!snippet) continue
     const title = text(snippet.name) || text(snippet.title)
@@ -83,7 +127,10 @@ function parseMasscode(value: unknown): ScriptImportEntry[] {
     const tags = tagsOf(snippet.tags)
     const files: Array<ScriptImportFile | null> = []
     if (Array.isArray(snippet.content)) {
-      for (const piece of snippet.content.slice(0, MAX_FILES_PER_ENTRY)) {
+      if (snippet.content.length > MAX_FILES_PER_ENTRY) {
+        throw new Error(`A snippet may hold at most ${MAX_FILES_PER_ENTRY} files`)
+      }
+      for (const piece of snippet.content) {
         const part = record(piece)
         if (!part) continue
         const language = part.language
@@ -104,8 +151,10 @@ function parseMasscode(value: unknown): ScriptImportEntry[] {
 function parseVsCode(value: unknown): ScriptImportEntry[] {
   const root = record(value)
   if (!root) return []
+  const snippets = Object.entries(root)
+  assertEntryCount(snippets)
   const entries: ScriptImportEntry[] = []
-  for (const [title, item] of Object.entries(root).slice(0, MAX_IMPORT_ENTRIES)) {
+  for (const [title, item] of snippets) {
     const snippet = record(item)
     if (!snippet) continue
     const body = Array.isArray(snippet.body)
@@ -124,8 +173,9 @@ function parseVsCode(value: unknown): ScriptImportEntry[] {
 function parseGeneric(value: unknown): ScriptImportEntry[] {
   const root = Array.isArray(value) ? value : record(value)?.snippets
   if (!Array.isArray(root)) return []
+  assertEntryCount(root)
   const entries: ScriptImportEntry[] = []
-  for (const item of root.slice(0, MAX_IMPORT_ENTRIES)) {
+  for (const item of root) {
     const snippet = record(item)
     if (!snippet) continue
     const title = text(snippet.title) || text(snippet.name)
@@ -133,7 +183,10 @@ function parseGeneric(value: unknown): ScriptImportEntry[] {
     const tags = tagsOf(snippet.tags)
     const files: Array<ScriptImportFile | null> = []
     if (Array.isArray(snippet.files)) {
-      for (const piece of snippet.files.slice(0, MAX_FILES_PER_ENTRY)) {
+      if (snippet.files.length > MAX_FILES_PER_ENTRY) {
+        throw new Error(`A snippet may hold at most ${MAX_FILES_PER_ENTRY} files`)
+      }
+      for (const piece of snippet.files) {
         const part = record(piece)
         if (!part) continue
         files.push(fileOf(text(part.name) || null, part.language, part.content))
@@ -143,14 +196,24 @@ function parseGeneric(value: unknown): ScriptImportEntry[] {
       files.push(fileOf(null, language, snippet.content))
       const extra = record(snippet)
       if (Array.isArray(extra?.extraFiles)) {
-        for (const piece of extra.extraFiles.slice(0, MAX_FILES_PER_ENTRY - 1)) {
+        if (extra.extraFiles.length + 1 > MAX_FILES_PER_ENTRY) {
+          throw new Error(`A snippet may hold at most ${MAX_FILES_PER_ENTRY} files`)
+        }
+        for (const piece of extra.extraFiles) {
           const part = record(piece)
           if (!part) continue
           files.push(fileOf(text(part.name) || null, part.language, part.content))
         }
       }
     }
-    const entry = entryOf(title, description, files, tags)
+    const entry = entryOf(title, description, files, tags, {
+      folder: text(snippet.folder) || null,
+      sourceUrl: text(snippet.sourceUrl),
+      notes: text(snippet.notes),
+      isFavorite: snippet.isFavorite === true,
+      isPinned: snippet.isPinned === true,
+      isDeprecated: snippet.isDeprecated === true,
+    })
     if (entry) entries.push(entry)
   }
   return entries
@@ -179,9 +242,70 @@ export function detectScriptImportSource(value: unknown): ScriptImportSource {
   return 'generic'
 }
 
+function assertExportFits(entries: readonly ScriptImportEntry[]): void {
+  if (entries.length > MAX_IMPORT_ENTRIES) {
+    throw new Error(`An export may hold at most ${MAX_IMPORT_ENTRIES} snippets`)
+  }
+  for (const entry of entries) {
+    if (entry.files.length > MAX_FILES_PER_ENTRY) {
+      throw new Error(`A snippet may hold at most ${MAX_FILES_PER_ENTRY} files`)
+    }
+    for (const file of entry.files) {
+      if (file.content.length > MAX_IMPORT_CONTENT_CHARS) {
+        throw new Error(`A file may hold at most ${MAX_IMPORT_CONTENT_CHARS} characters`)
+      }
+    }
+  }
+}
+
 /** The entries as this app's own export shape, so an export can be imported by the same parser. */
-export function serializeScriptExport(entries: Array<{ title: string; description: string; tags: string[]; files: Array<{ name: string; language: string; content: string }> }>): string {
+export function serializeGenericExport(entries: readonly ScriptImportEntry[]): string {
+  assertExportFits(entries)
   return JSON.stringify({ format: 'inkstone-scriptshub', version: 1, snippets: entries }, null, 2)
+}
+
+/** masscode's native snippet array, including fragment names so file identity survives a round trip. */
+export function serializeMasscodeExport(entries: readonly ScriptImportEntry[]): string {
+  assertExportFits(entries)
+  return JSON.stringify(entries.map((entry) => ({
+    name: entry.title,
+    description: entry.description,
+    tags: entry.tags,
+    content: entry.files.map((file) => ({ name: file.name, language: file.language, value: file.content })),
+  })), null, 2)
+}
+
+/** VS Code snippets hold one body, so each source file becomes a distinctly named snippet. */
+export function serializeVsCodeExport(entries: readonly ScriptImportEntry[]): string {
+  assertExportFits(entries)
+  const out: Record<string, { scope: string; body: string[]; description?: string }> = {}
+  const put = (base: string, value: { scope: string; body: string[]; description?: string }) => {
+    let title = base
+    for (let index = 2; Object.hasOwn(out, title); index++) title = `${base} (${index})`
+    out[title] = value
+  }
+  for (const entry of entries) {
+    if (!entry.files.length) throw new Error(`"${entry.title}" has no files to export`)
+    for (const [index, file] of entry.files.entries()) {
+      const dot = file.name.lastIndexOf('.')
+      const base = index === 0 ? entry.title : file.name.slice(0, dot > 0 ? dot : undefined)
+      put(base, {
+        scope: VS_CODE_SCOPES[file.language],
+        body: file.content.split('\n'),
+        ...(entry.description ? { description: entry.description } : {}),
+      })
+    }
+  }
+  return JSON.stringify(out, null, 2)
+}
+
+export function serializeScriptExport(
+  entries: readonly ScriptImportEntry[],
+  format: 'generic' | 'masscode' | 'vscode' = 'generic',
+): string {
+  if (format === 'masscode') return serializeMasscodeExport(entries)
+  if (format === 'vscode') return serializeVsCodeExport(entries)
+  return serializeGenericExport(entries)
 }
 
 export type ImportTitleDecision =

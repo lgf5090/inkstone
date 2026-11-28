@@ -46,6 +46,7 @@ function detail(id: string) {
     createdAt: 1,
     updatedAt: 1,
     lastUsedAt: null,
+    deletedAt: null,
   }
 }
 
@@ -108,7 +109,7 @@ describe('ScriptsHub request ordering', () => {
     vi.mocked(scriptshubApi.getSnippet).mockReturnValueOnce(reading.promise)
     vi.mocked(scriptshubApi.saveSnippet).mockReturnValueOnce(saving.promise)
     vi.mocked(scriptshubApi.listSnippets).mockResolvedValue({ items: [], total: 0, limit: 50, offset: 0 })
-    vi.mocked(scriptshubApi.overview).mockResolvedValue({ folders: [], tags: [], counts: { snippets: 0, favorites: 0, pinned: 0, deprecated: 0, published: 0 } })
+    vi.mocked(scriptshubApi.overview).mockResolvedValue({ folders: [], tags: [], counts: { snippets: 0, favorites: 0, pinned: 0, deprecated: 0, published: 0, trash: 0 } })
 
     const selection = useScriptsHub.getState().select('b')
     const save = useScriptsHub.getState().save('a', {

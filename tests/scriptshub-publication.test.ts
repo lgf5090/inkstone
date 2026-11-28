@@ -10,6 +10,7 @@ import {
   requestedRevision,
   scriptCacheControl,
   scriptEtag,
+  scriptResponseHeaders,
 } from '../src/shared/scriptshub/publication'
 
 describe('script language mapping', () => {
@@ -53,6 +54,18 @@ describe('conditional distribution headers', () => {
     expect(scriptCacheControl('public', true)).toBe('public, max-age=60, must-revalidate')
     expect(scriptCacheControl('token', true)).toBe('private, no-store')
     expect(scriptCacheControl('public', false)).toBe('no-store')
+  })
+
+  it('sandboxes distributed content and keeps it same-origin only', () => {
+    const headers = scriptResponseHeaders({
+      contentType: 'text/plain; charset=utf-8',
+      fileName: 'script.js',
+      sha256: 'a'.repeat(64),
+      visibility: 'public',
+      enabled: true,
+    })
+    expect(headers['Content-Security-Policy']).toBe("sandbox; default-src 'none'")
+    expect(headers['Cross-Origin-Resource-Policy']).toBe('same-origin')
   })
 
   it('builds a filename header that cannot be split by a quote or a newline', () => {

@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bot, Download, Menu as MenuIcon, PanelLeft, Upload } from 'lucide-react'
 import { t } from '../../lib/i18n'
-import { navigateToPath, usePathname } from '../../lib/app-history'
+import { navigateToAddress, usePathname } from '../../lib/app-history'
 import { useBreakpoint } from '../../lib/hooks'
 import { useUi } from '../../store/ui'
 import { Button, IconButton } from '../../components/primitives'
@@ -68,6 +68,7 @@ export function ScriptsHubApp() {
   const exportAnchor = useRef<HTMLButtonElement>(null)
   const draftDirtyRef = useRef(false)
   const isStats = pathname === '/scripts/stats'
+  const routeId = pathname.startsWith('/scripts/') ? pathname.slice('/scripts/'.length) : null
   const setDraftDirty = useCallback((dirty: boolean) => {
     draftDirtyRef.current = dirty
   }, [])
@@ -85,11 +86,13 @@ export function ScriptsHubApp() {
     if (id === selectedId) return
     if (!await discardCurrentDraft()) return
     await select(id)
+    navigateToAddress(id ? `/scripts/${encodeURIComponent(id)}` : '/scripts')
   }, [discardCurrentDraft, select, selectedId])
 
   const guardCreate = useCallback(async (input: ScriptSnippetInput) => {
     if (!await discardCurrentDraft()) return
-    await useScriptsHub.getState().create(input)
+    const detail = await useScriptsHub.getState().create(input)
+    navigateToAddress(`/scripts/${encodeURIComponent(detail.id)}`)
   }, [discardCurrentDraft])
 
   const openPanel = useCallback(async (id: string, panel: 'history' | 'publish') => {
@@ -117,12 +120,22 @@ export function ScriptsHubApp() {
       pinned: 'scriptshub.sidebar.pinned',
       published: 'scriptshub.sidebar.published',
       deprecated: 'scriptshub.sidebar.deprecated',
+      trash: 'scriptshub.sidebar.trash',
     }[quick] as 'scriptshub.sidebar.all')
   }, [folders, query.folderId, query.quick, query.tagId, tags])
 
   useEffect(() => {
     void bootstrap()
   }, [bootstrap])
+
+  useEffect(() => {
+    if (!routeId || routeId === 'stats') return
+    try {
+      void select(decodeURIComponent(routeId))
+    } catch {
+      navigateToAddress('/scripts')
+    }
+  }, [navigateToAddress, routeId, select])
 
   useEffect(() => {
     try {
@@ -188,7 +201,7 @@ export function ScriptsHubApp() {
   }
 
   if (isStats) {
-    return <StatsPage onBack={() => navigateToPath('/scripts')} />
+    return <StatsPage onBack={() => navigateToAddress(selectedId ? `/scripts/${encodeURIComponent(selectedId)}` : '/scripts')} />
   }
 
   const editor = detail
@@ -255,7 +268,6 @@ export function ScriptsHubApp() {
         <div className="min-h-0 flex-1">
           <SnippetList
             searchRef={searchRef}
-            onOpenDetail={() => undefined}
             onSelectRow={(id) => guardSelect(id)}
             onOpenPanel={(id, panel) => void openPanel(id, panel)}
           />

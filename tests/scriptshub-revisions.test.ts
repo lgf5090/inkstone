@@ -72,6 +72,14 @@ describe('a save only spends a version when something changed', () => {
     expect(snapshot.files.map((file) => file.name).sort()).toEqual(['helper.sh', 'main.sh'])
   })
 
+  it('keeps list counts and previews in sync with the saved files', async () => {
+    const created = await store.createSnippet({ title: 'Preview', language: 'shell' })
+    const first = created.files[0]!
+    await withFiles(created.id, [{ id: first.id, name: first.name, content: 'one\ntwo\n' }], 'Preview')
+    const listed = await store.listSnippets({ search: 'Preview' })
+    expect(listed.items[0]).toMatchObject({ fileCount: 1, charCount: 8, preview: 'one two ' })
+  })
+
   it('keeps rev advancing after the retained history reaches its cap and preserves saved file ids', async () => {
     const created = await store.createSnippet({ title: 'Capped history', language: 'shell' })
     const first = created.files[0]!
@@ -117,6 +125,33 @@ describe('a save only spends a version when something changed', () => {
     expect(savedAgain.rev).toBe(detail.rev)
     expect(savedAgain.revisionCount).toBe(100)
     expect(savedAgain.publications.map((entry) => entry.path)).toEqual(['tools/new.sh'])
+  })
+
+  it('keeps protected versions beyond the history cap and prunes them once unprotected', async () => {
+    const created = await store.createSnippet({ title: 'Protected history', language: 'shell' })
+    const first = created.files[0]!
+    await withFiles(created.id, [{ id: first.id, name: first.name, content: 'keep me\n' }])
+    const protectedRevision = await store.setRevisionProtected(created.id, 1, true)
+    expect(protectedRevision.isProtected).toBe(true)
+
+    let detail = created
+    for (let version = 2; version <= 102; version++) {
+      detail = await withFiles(created.id, [{ id: first.id, name: first.name, content: `v${version}\n` }], 'Protected history')
+    }
+    expect(detail.revisionCount).toBe(101)
+    expect(await store.readRevision(created.id, 1)).toMatchObject({ version: 1, isProtected: true })
+
+    await store.setRevisionProtected(created.id, 1, false)
+    detail = await withFiles(created.id, [{ id: first.id, name: first.name, content: 'v103\n' }], 'Protected history')
+    expect(detail.revisionCount).toBe(100)
+    await expect(store.readRevision(created.id, 1)).rejects.toThrow(/not found/i)
+  })
+
+  it('does not let another account change revision protection', async () => {
+    const other = new ScriptsHubStore(makeD1(sqlite), OTHER)
+    const created = await store.createSnippet({ title: 'Private history', language: 'shell' })
+    await expect(other.setRevisionProtected(created.id, 1, true)).rejects.toThrow(/not found/i)
+    expect((await store.readRevision(created.id, 1)).isProtected).toBe(false)
   })
 
   it('restoring an older version writes a new version rather than rewinding', async () => {

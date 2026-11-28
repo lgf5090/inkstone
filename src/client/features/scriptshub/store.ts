@@ -46,6 +46,8 @@ export interface ScriptsHubState {
   duplicate: (id: string) => Promise<ScriptSnippetDetail>
   save: (id: string, input: ScriptSnippetSaveInput) => Promise<ScriptSnippetDetail>
   remove: (id: string) => Promise<void>
+  restore: (id: string) => Promise<ScriptSnippetDetail>
+  purge: (id: string) => Promise<void>
   batch: (input: Parameters<typeof scriptshubApi.batch>[0]) => Promise<void>
   patchSnippet: (id: string, input: Parameters<typeof scriptshubApi.updateSnippet>[1]) => Promise<void>
   createFolder: (input: ScriptFolderInput) => Promise<ScriptFolder>
@@ -270,6 +272,24 @@ export const useScriptsHub = create<ScriptsHubState>()((set, get) => ({
     const remaining = get().snippets.filter((item) => item.id !== id)
     set({
       snippets: remaining,
+      total: Math.max(0, get().total - 1),
+      selectedId: get().selectedId === id ? null : get().selectedId,
+      detail: get().selectedId === id ? null : get().detail,
+    })
+    await get().refreshOverview()
+  },
+
+  async restore(id) {
+    const detail = await scriptshubApi.restoreSnippet(id)
+    await Promise.all([get().loadList(), get().refreshOverview()])
+    await get().select(id)
+    return detail
+  },
+
+  async purge(id) {
+    await scriptshubApi.purgeSnippet(id)
+    set({
+      snippets: get().snippets.filter((item) => item.id !== id),
       total: Math.max(0, get().total - 1),
       selectedId: get().selectedId === id ? null : get().selectedId,
       detail: get().selectedId === id ? null : get().detail,

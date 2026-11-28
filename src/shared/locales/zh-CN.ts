@@ -7647,6 +7647,7 @@ console.log(\`Hello, \${name}!\`)
     "assistant.approval.memo_comment": "要以你的名义评论 {title} 吗？",
     "assistant.approval.memo_delete": "要删除 {title} 吗？",
     "assistant.approval.blog_publish": "要发布 {title} 吗？发布后会在博客站点公开可见。",
+    "assistant.approval.scriptshub_publish": "要发布 {title} 吗？发布后可从账号外访问。",
     "assistant.approval.purge_subscription": "要彻底删除 {title} 及其全部扣款历史？这无法撤销。",
     "assistant.approval.title": "需要确认",
     "assistant.approval.hint": "未经批准不会有任何改动。",

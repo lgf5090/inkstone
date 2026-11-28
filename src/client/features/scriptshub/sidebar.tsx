@@ -37,7 +37,7 @@ export const SNIPPET_DRAG = 'application/x-scriptshub-snippet'
 
 const FOLDER_DRAG = 'application/x-scriptshub-folder'
 
-type FilterId = 'all' | 'favorites' | 'pinned' | 'published' | 'deprecated'
+type FilterId = 'all' | 'favorites' | 'pinned' | 'published' | 'deprecated' | 'trash'
 
 const FILTERS: Array<{ id: FilterId; labelKey: MessageKey; icon: typeof Star }> = [
   { id: 'all', labelKey: 'scriptshub.sidebar.all', icon: FileCode2 },
@@ -45,6 +45,7 @@ const FILTERS: Array<{ id: FilterId; labelKey: MessageKey; icon: typeof Star }> 
   { id: 'pinned', labelKey: 'scriptshub.sidebar.pinned', icon: Pin },
   { id: 'published', labelKey: 'scriptshub.sidebar.published', icon: Upload },
   { id: 'deprecated', labelKey: 'scriptshub.sidebar.deprecated', icon: Trash2 },
+  { id: 'trash', labelKey: 'scriptshub.sidebar.trash', icon: Trash2 },
 ]
 
 interface NameDialogState {
@@ -215,7 +216,9 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate, onBef
                 ? overview?.counts.pinned
                 : filter.id === 'published'
                   ? overview?.counts.published
-                  : overview?.counts.deprecated
+                  : filter.id === 'deprecated'
+                    ? overview?.counts.deprecated
+                    : overview?.counts.trash
           return (
             <button
               key={filter.id}

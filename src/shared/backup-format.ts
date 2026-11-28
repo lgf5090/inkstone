@@ -41,6 +41,8 @@ export const BACKUP_INKNOTE_NAME = 'inknote.json'
 export const BACKUP_TODOS_NAME = 'todos.json'
 /** The calendar app's calendars, events and preferences, without remote credentials. */
 export const BACKUP_CALENDAR_NAME = 'calendar.json'
+/** ScriptsHub folders, snippets, revisions, disabled publications and embedded asset bytes. */
+export const BACKUP_SCRIPTSHUB_NAME = 'scriptshub.json'
 
 export type MarkdownBackupNoteState = 'notes' | 'archived' | 'trash'
 
@@ -120,6 +122,8 @@ export interface MarkdownBackupCalendarEntry {
   sha256: string
 }
 
+export type MarkdownBackupScriptsHubEntry = MarkdownBackupTemplatesEntry
+
 export interface MarkdownBackupEmailEntry {
   path: string
   bytes: number
@@ -147,6 +151,7 @@ export interface MarkdownBackupManifest {
   todos?: MarkdownBackupTodosEntry
   music?: MarkdownBackupMusicEntry
   calendar?: MarkdownBackupCalendarEntry
+  scriptshub?: MarkdownBackupScriptsHubEntry
   email?: MarkdownBackupEmailEntry
   /** The hand-written notebook, absent from a backup taken before it existed. */
   inknote?: MarkdownBackupInknoteEntry
@@ -250,6 +255,15 @@ export function backupCalendarPath(
   if (version === 2) return `${backupSnapshotDir(stamp)}/${BACKUP_CALENDAR_NAME}`
   if (!STAMP_RE.test(stamp)) throw new Error('Invalid backup snapshot name')
   return BACKUP_CALENDAR_NAME
+}
+
+export function backupScriptsHubPath(
+  stamp: string,
+  version: MarkdownBackupVersion = MARKDOWN_BACKUP_VERSION,
+): string {
+  if (version === 2) return `${backupSnapshotDir(stamp)}/${BACKUP_SCRIPTSHUB_NAME}`
+  if (!STAMP_RE.test(stamp)) throw new Error('Invalid backup snapshot name')
+  return BACKUP_SCRIPTSHUB_NAME
 }
 
 export function backupAttachmentPath(sha256: string, filename: string): string {
@@ -501,6 +515,20 @@ export function parseMarkdownBackupManifest(value: unknown): MarkdownBackupManif
     calendar = { path: expectedPath, bytes: value.calendar.bytes, sha256: value.calendar.sha256 }
   }
 
+  let scriptshub: MarkdownBackupScriptsHubEntry | undefined
+  if (value.scriptshub !== undefined) {
+    if (!isRecord(value.scriptshub)) return null
+    const expectedPath = backupScriptsHubPath(value.snapshot, value.version)
+    if (
+      value.scriptshub.path !== expectedPath ||
+      !isSafeSize(value.scriptshub.bytes) ||
+      value.scriptshub.bytes > LIMITS.importUploadMaxBytes ||
+      typeof value.scriptshub.sha256 !== 'string' ||
+      !HASH_RE.test(value.scriptshub.sha256)
+    ) return null
+    scriptshub = { path: expectedPath, bytes: value.scriptshub.bytes, sha256: value.scriptshub.sha256 }
+  }
+
   let email: MarkdownBackupEmailEntry | undefined
   if (value.email !== undefined) {
     if (!isRecord(value.email)) return null
@@ -550,6 +578,7 @@ export function parseMarkdownBackupManifest(value: unknown): MarkdownBackupManif
     todos,
     music,
     calendar,
+    scriptshub,
     email,
     inknote,
   }

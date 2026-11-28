@@ -6,6 +6,7 @@ import { scriptshubPublicRoutes } from '../src/worker/scriptshub/public'
 import { ScriptsHubStore } from '../src/worker/scriptshub/store'
 import { makeD1 } from './doubles/d1-sqlite'
 import { testBindings } from './doubles/bindings'
+import { sha256Hex } from '../src/worker/lib/encoding'
 
 const ME = 'user-a'
 
@@ -76,6 +77,37 @@ describe('published file history', () => {
     const currentRevision = await request('/sc/tools/public.sh@3')
     expect(currentRevision.status).toBe(200)
     expect(await currentRevision.text()).toBe('PUBLIC-SECOND-FILE')
+  })
+
+  it('stops serving a publication as soon as the snippet moves to trash', async () => {
+    const created = await store.createSnippet({ title: 'Trashed publication', language: 'shell' })
+    await store.createPublication(created.id, {
+      fileId: created.files[0]!.id,
+      path: 'tools/trashed.sh',
+      visibility: 'public',
+    })
+    await store.deleteSnippet(created.id)
+    const response = await request('/sc/tools/trashed.sh')
+    expect(response.status).toBe(404)
+  })
+
+  it('rate limits repeated forbidden requests before token evaluation', async () => {
+    const created = await store.createSnippet({ title: 'Rate limited', language: 'shell' })
+    await store.createPublication(created.id, {
+      fileId: created.files[0]!.id,
+      path: 'tools/rate-limited.sh',
+      visibility: 'token',
+    })
+    const fingerprint = (await sha256Hex('test-secret|203.0.113.1|audit-test')).slice(0, 16)
+    const windowStart = Math.floor(Date.now() / 1000 / 60) * 60
+    sqlite.prepare(
+      'INSERT INTO scriptshub_rate_limits (user_id, scope, window_start, count) VALUES (?, ?, ?, 120)',
+    ).run(ME, fingerprint, windowStart)
+
+    const response = await request('/sc/tools/rate-limited.sh')
+    expect(response.status).toBe(429)
+    expect(response.headers.get('retry-after')).toBeTruthy()
+    await response.text()
   })
 
   it('keeps historical versions disabled unless the publication opts in', async () => {

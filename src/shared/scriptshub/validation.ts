@@ -76,13 +76,18 @@ export const snippetSaveSchema = z.object({
   tags: z.array(scriptshubIdSchema),
   files: z.array(snippetFileSchema).min(1).max(MAX_FILES),
   expectedRev: scriptshubRevisionSchema.optional(),
+  expectedRowVersion: z.number().int().min(0).optional(),
+}).strict()
+
+export const revisionPatchSchema = z.object({
+  isProtected: z.boolean(),
 }).strict()
 
 export const snippetListQuerySchema = z.object({
   search: z.string().optional(),
   folderId: queryIdSchema,
   tagId: queryIdSchema,
-  quick: z.enum(['all', 'favorites', 'pinned', 'deprecated', 'published']).default('all'),
+  quick: z.enum(['all', 'favorites', 'pinned', 'deprecated', 'published', 'trash']).default('all'),
   sort: z.enum(['updated', 'created', 'title', 'uses']).default('updated'),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().nonnegative().default(0),
@@ -113,6 +118,7 @@ export const publicationPatchSchema = z.object({
   path: z.string().optional(),
   visibility: z.enum(['public', 'token']).optional(),
   allowVersions: z.boolean().optional(),
+  createShortlink: z.boolean().optional(),
   expiresAt: expirySchema,
   isEnabled: z.boolean().optional(),
 }).strict()
@@ -140,16 +146,22 @@ export const assetUploadSchema = z.object({
 export const emptyBodySchema = z.object({}).strict()
 
 export const importFileSchema = z.object({
-  name: z.string(),
+  name: z.string().max(128),
   language: languageSchema,
-  content: z.string(),
+  content: z.string().max(512_000),
 }).strict()
 
 export const importEntrySchema = z.object({
-  title: z.string(),
-  description: z.string(),
-  tags: z.array(z.string()),
-  files: z.array(importFileSchema),
+  title: z.string().max(160),
+  description: z.string().max(400),
+  tags: z.array(z.string().max(64)).max(12),
+  files: z.array(importFileSchema).min(1).max(MAX_FILES),
+  folder: z.string().max(500).nullable().optional(),
+  sourceUrl: z.string().max(500).optional(),
+  notes: z.string().max(2000).optional(),
+  isFavorite: z.boolean().optional(),
+  isPinned: z.boolean().optional(),
+  isDeprecated: z.boolean().optional(),
 }).strict()
 
 export const scriptImportSchema = z.object({

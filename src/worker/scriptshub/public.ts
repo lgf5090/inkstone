@@ -12,18 +12,16 @@ import { EN_US_SCRIPTSHUB_PUBLIC } from '@shared/locales/en-US-scriptshub-public
 import { ZH_CN_SCRIPTSHUB_PUBLIC } from '@shared/locales/zh-CN-scriptshub-public'
 import type { ScriptshubPublicCopy } from '@shared/locales/en-US-scriptshub-public'
 import { contentTypeForFile, languageFor } from '@shared/scriptshub/languages'
+import { scriptInstallCommand } from '@shared/scriptshub/command'
 import { parsePublicationRequestPath, publicationUrlPath } from '@shared/scriptshub/path'
 import { etagMatches, requestedRevision, scriptEtag, scriptResponseHeaders } from '@shared/scriptshub/publication'
 import type { ScriptLanguageId } from '@shared/scriptshub/languages'
 import type { AppBindings } from '../env'
 import { escapeHtml, sha256Hex } from '../lib/encoding'
 import { newId } from '../lib/id'
-import { parseBrowser, parseDeviceType } from '../tools/shortlinks/ua'
-import { parseReferrerHost } from '../tools/shortlinks/referrer'
+import { parseBrowser, parseDeviceType, parseReferrerHost } from '../tools/shortlinks'
 import { ScriptsHubStore } from './store'
-
-/** How many distribution requests one visitor may make in a rolling minute. */
-const REQUESTS_PER_MINUTE = 120
+import { consumeScriptsHubRateLimit, SCRIPTSHUB_IP_REQUESTS_PER_WINDOW } from './rate-limit'
 
 const PUBLIC_PATH_PREFIX = '/sc/'
 const DETAIL_PREFIX = '/sc-view/'
@@ -136,6 +134,7 @@ async function publicationByPath(db: D1Database, path: string): Promise<Publicat
             s.title, s.description, s.language, s.source_url, s.updated_at
        FROM scriptshub_publications p
        JOIN scriptshub_snippets s ON s.user_id = p.user_id AND s.id = p.snippet_id
+        AND s.deleted_at IS NULL
       WHERE p.path = ?`,
   ).bind(path).first<PublicationRow>()
 }
@@ -190,6 +189,32 @@ function textResponse(status: number, message: string, extra: Record<string, str
   })
 }
 
+async function rateLimitResponse(c: Context<AppBindings>, publication: PublicationRow, now: number): Promise<Response | null> {
+  const ip = (c.req.header('cf-connecting-ip') ?? '').trim()
+  const ua = c.req.header('user-agent') ?? ''
+  const fingerprint = await visitorFingerprint(ip, ua, c.env.SHORTLINKS_SECRET)
+  const ipScope = `ip:${publication.id}:${ip ? await sha256Hex(ip) : 'unknown'}`
+  const limit = await consumeScriptsHubRateLimit(
+    c.env.DB,
+    publication.user_id,
+    ipScope,
+    now,
+    SCRIPTSHUB_IP_REQUESTS_PER_WINDOW,
+  )
+  if (limit.allowed && fingerprint) {
+    const visitorLimit = await consumeScriptsHubRateLimit(c.env.DB, publication.user_id, fingerprint, now)
+    if (!visitorLimit.allowed) {
+      recordEvent(c, publication, 'rate_limited', 429, null, fingerprint)
+      return textResponse(429, 'Too many requests', { 'Retry-After': String(visitorLimit.retryAfter) })
+    }
+  }
+  if (!limit.allowed) {
+    recordEvent(c, publication, 'rate_limited', 429, null, fingerprint)
+    return textResponse(429, 'Too many requests', { 'Retry-After': String(limit.retryAfter) })
+  }
+  return null
+}
+
 async function handleScript(c: Context<AppBindings>): Promise<Response> {
   const rawPath = c.req.path.startsWith(PUBLIC_PATH_PREFIX)
     ? c.req.path.slice(PUBLIC_PATH_PREFIX.length)
@@ -205,6 +230,8 @@ async function handleScript(c: Context<AppBindings>): Promise<Response> {
   const row = await publicationByPath(c.env.DB, parsed.path)
   if (!row) return textResponse(404, 'Not found')
   const now = Date.now()
+  const limited = await rateLimitResponse(c, row, now)
+  if (limited) return limited
   if (row.is_enabled !== 1) {
     recordEvent(c, row, 'disabled', 404, parsed.version)
     return textResponse(404, 'Not found')
@@ -240,21 +267,6 @@ async function handleScript(c: Context<AppBindings>): Promise<Response> {
   if (!file) {
     recordEvent(c, row, 'missing_file', 404, version)
     return textResponse(404, 'Not found')
-  }
-  // A distribution path is public, so the only thing standing between it and a retry loop is this
-  // rolling cap. The row is already written per served request, so counting them costs no extra table.
-  const ip = (c.req.header('cf-connecting-ip') ?? '').trim()
-  const ua = c.req.header('user-agent') ?? ''
-  const fingerprint = await visitorFingerprint(ip, ua, c.env.SHORTLINKS_SECRET)
-  if (fingerprint) {
-    const since = Math.floor(now / 1000) - 60
-    const recent = await c.env.DB.prepare(
-      'SELECT COUNT(*) AS n FROM scriptshub_events WHERE user_id = ? AND visitor_fp = ? AND at >= ?',
-    ).bind(row.user_id, fingerprint, since).first<{ n: number }>()
-    if (Number(recent?.n ?? 0) >= REQUESTS_PER_MINUTE) {
-      recordEvent(c, row, 'rate_limited', 429, version, fingerprint)
-      return textResponse(429, 'Too many requests', { 'Retry-After': '60' })
-    }
   }
   const sha256 = await sha256Hex(file.content)
   const headers = scriptResponseHeaders({
@@ -321,9 +333,13 @@ async function handleDetail(c: Context<AppBindings>): Promise<Response> {
             s.title, s.description, s.language, s.source_url, s.updated_at
        FROM scriptshub_publications p
        JOIN scriptshub_snippets s ON s.user_id = p.user_id AND s.id = p.snippet_id
+        AND s.deleted_at IS NULL
       WHERE p.id = ?`,
   ).bind(id).first<PublicationRow>()
-  if (!row || row.is_enabled !== 1 || row.visibility !== 'public'
+  if (!row) return renderUnavailable(locale, copy)
+  const limited = await rateLimitResponse(c, row, Date.now())
+  if (limited) return limited
+  if (row.is_enabled !== 1 || row.visibility !== 'public'
     || (row.expires_at !== null && row.expires_at <= Date.now())) {
     return renderUnavailable(locale, copy)
   }
@@ -380,7 +396,7 @@ async function handleDetail(c: Context<AppBindings>): Promise<Response> {
       <span>${escapeHtml(copy.checksum)}: <code>${escapeHtml(sha256.slice(0, 16))}…</code></span>
     </div>
     <h2>${escapeHtml(copy.install)}</h2>
-    <div class="cmd"><span class="prefix">$ </span>curl -fsSL ${escapeHtml(c.req.url.replace(/\/sc-view\/.*/, rawHref))} | bash</div>
+    <div class="cmd"><span class="prefix">$ </span>${escapeHtml(scriptInstallCommand({ origin: new URL(c.req.url).origin, path: row.path, fileName: file.name, language: file.language }))}</div>
     <h2>${escapeHtml(copy.files)}</h2>
     <pre><code>${escapeHtml(file.content)}</code></pre>
     <div class="foot">
