@@ -21638,9 +21638,6 @@ const allowed = new Map([
   ["src/client/features/workspace/versions-diff.test.ts", [
     "/** The pre-change implementation: materialize every line, then truncate the array. */",
   ]],
-  ["src/client/features/youtube/YoutubeApp.tsx", [
-    "/* The list or the saved snapshot still has a chance to answer. */",
-  ]],
   ["src/client/features/youtube/address.ts", [
     "/** The tab's address, read from the browser and answered with the same parser the tests use. */",
   ]],
