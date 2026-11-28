@@ -1584,6 +1584,8 @@ export class ScriptsHubStore {
       }
       const tagIds = await this.ensureTags(entry.tags, tagsBefore, knownTags, result)
       if (decision.action === 'overwrite') {
+        const current = await this.getSnippet(existing!.id)
+        const existingIds = new Map(current.files.map((file) => [file.name.trim().toLowerCase(), file.id]))
         await this.saveSnippet(existing!.id, {
           title,
           description: entry.description,
@@ -1592,7 +1594,12 @@ export class ScriptsHubStore {
           sourceUrl: '',
           notes: '',
           tags: tagIds,
-          files: entry.files.map((file) => ({ name: file.name, language: file.language, content: file.content })),
+          files: entry.files.map((file) => ({
+            ...(existingIds.has(file.name.trim().toLowerCase()) ? { id: existingIds.get(file.name.trim().toLowerCase())! } : {}),
+            name: file.name,
+            language: file.language,
+            content: file.content,
+          })),
         }, 'overwrite')
         result.overwritten += 1
         continue
