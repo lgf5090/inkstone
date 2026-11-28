@@ -119,12 +119,13 @@ export function assertYouTubeFeedXml(value: string): void {
     const selfClosing = /\/\s*$/.test(tag)
     const body = selfClosing ? tag.replace(/\/\s*$/, '') : tag
     const name = /^([A-Za-z_][\w.:-]*)/.exec(body)?.[1]
-    if (!name) fail()
+    if (!name) return fail()
     let attributes = body.slice(name.length)
     const seen = new Set<string>()
     while (attributes.trim()) {
       const attribute = /^\s+([A-Za-z_][\w.:-]*)\s*=\s*(["'])(.*?)\2/.exec(attributes)
-      if (!attribute || seen.has(attribute[1]!)) fail()
+      if (!attribute) return fail()
+      if (seen.has(attribute[1]!)) return fail()
       seen.add(attribute[1]!)
       attributes = attributes.slice(attribute[0].length)
     }
@@ -229,8 +230,9 @@ export function parseCachedYouTubeFeedChannel(value: unknown, channelId: string)
       }) : null,
     }, channelId)
     if (!Array.isArray(row.items) || row.items.length !== parsed.items.length) return null
-    if (!Number.isSafeInteger(row.skipped) || (row.skipped ?? -1) < 0) return null
-    return { ...parsed, skipped: row.skipped as number, cached: true, error: null }
+    const skipped = row.skipped
+    if (typeof skipped !== 'number' || !Number.isSafeInteger(skipped) || skipped < 0) return null
+    return { ...parsed, skipped, cached: true, error: null }
   }
   catch {
     return null

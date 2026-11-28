@@ -98,7 +98,7 @@ async function get(path = '', user = USER, env: Env = testBindings(db)): Promise
   return await app.request(`/api/youtube/feed${path}`, { method: 'GET' }, env, ctx)
 }
 
-class MemoryCache implements CacheStorage {
+class MemoryCache {
   readonly entries = new Map<string, Response>()
   async delete(request: RequestInfo | URL): Promise<boolean> { return this.entries.delete(String(request)) }
   async match(request: RequestInfo | URL): Promise<Response | undefined> {

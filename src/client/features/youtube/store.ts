@@ -163,14 +163,13 @@ export const useYoutubeStore = create<YouTubeState>((set, get) => {
     result: { id: string; message?: string },
   ): void => {
     if (generation !== metadataGeneration) return
-    const succeeded = result.message === undefined
     set((state) => ({
       metadataRefresh: {
         ...state.metadataRefresh,
         completed: state.metadataRefresh.completed + 1,
-        succeeded: state.metadataRefresh.succeeded + (succeeded ? 1 : 0),
-        failed: state.metadataRefresh.failed + (succeeded ? 0 : 1),
-        failures: succeeded ? state.metadataRefresh.failures : [...state.metadataRefresh.failures, result],
+        succeeded: state.metadataRefresh.succeeded + (result.message === undefined ? 1 : 0),
+        failed: state.metadataRefresh.failed + (result.message === undefined ? 0 : 1),
+        failures: result.message === undefined ? state.metadataRefresh.failures : [...state.metadataRefresh.failures, { id: result.id, message: result.message }],
       },
     }))
   }

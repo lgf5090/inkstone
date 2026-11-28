@@ -36,6 +36,7 @@ import { useYoutubeStore } from '../store'
 import { AddChannelDialog } from '../library/AddChannelDialog'
 import { AddPlaylistDialog } from '../library/AddPlaylistDialog'
 import { YouTubeSubscriptionTransferModal } from '../library/YouTubeSubscriptionTransferModal'
+import type { YouTubeSubscriptionTransferChannel } from '../library/subscription-transfer'
 import { fetchChannelMetadata } from '../metadata'
 import { TagManagerModal } from '../tags/TagManagerModal'
 import { SidebarLink } from './SidebarLink'
@@ -268,7 +269,7 @@ export function YoutubeSidebar({
     onNavigate?.()
   }
 
-  const importChannels = async (entries: typeof transferChannels) => {
+  const importChannels = async (entries: readonly YouTubeSubscriptionTransferChannel[]) => {
     const outcomes: Array<{ id: string; status: 'imported' } | { id: string; status: 'failed'; error: string }> = []
     let cursor = 0
     const worker = async () => {

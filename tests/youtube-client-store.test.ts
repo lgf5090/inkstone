@@ -107,7 +107,7 @@ function deferred<T>() {
 
 beforeEach(() => {
   vi.resetAllMocks()
-  useYoutubeStore.setState({ library: emptyLibrary(), libraryStatus: 'ready', libraryError: null, pending: [] })
+  useYoutubeStore.setState({ library: emptyLibrary(), libraryStatus: 'ready', libraryError: null })
 })
 
 describe('youtube client store concurrency', () => {

@@ -14,7 +14,7 @@ import { useYoutubeStore } from '../store'
 import { filterPopular } from './popular-filter'
 import { VideoRow } from './VideoRow'
 
-type ListMode = 'popular' | 'search' | 'channel' | 'playlist' | 'library'
+type ListMode = 'popular' | 'search' | 'channel' | 'playlist' | 'library' | 'feed'
 type LoadStatus = 'loading' | 'ready' | 'error'
 
 export function VideoList({

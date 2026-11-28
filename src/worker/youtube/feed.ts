@@ -74,7 +74,7 @@ async function cancelBody(response: Response): Promise<void> {
   }
 }
 
-async function readCached(cache: CacheStorage | undefined, channelId: string): Promise<YouTubeFeedChannel | null> {
+async function readCached(cache: Cache | undefined, channelId: string): Promise<YouTubeFeedChannel | null> {
   if (!cache) return null
   try {
     const response = await cache.match(cacheKey(channelId))
@@ -89,7 +89,7 @@ async function readCached(cache: CacheStorage | undefined, channelId: string): P
   }
 }
 
-async function writeCached(cache: CacheStorage | undefined, channel: YouTubeFeedChannel): Promise<void> {
+async function writeCached(cache: Cache | undefined, channel: YouTubeFeedChannel): Promise<void> {
   if (!cache || channel.error) return
   try {
     await cache.put(cacheKey(channel.channelId), Response.json(channel, {
@@ -102,7 +102,7 @@ async function writeCached(cache: CacheStorage | undefined, channel: YouTubeFeed
   }
 }
 
-async function fetchChannel(channelId: string, cache: CacheStorage | undefined): Promise<YouTubeFeedChannel> {
+async function fetchChannel(channelId: string, cache: Cache | undefined): Promise<YouTubeFeedChannel> {
   const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS)
   const feedUrl = youtubeChannelFeedUrl(channelId)
   try {
