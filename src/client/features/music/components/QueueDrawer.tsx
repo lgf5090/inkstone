@@ -95,6 +95,7 @@ export function QueueDrawer(): ReactElement {
         <VirtualQueue
           tracks={queue.tracks}
           currentIndex={queue.index}
+          active={open}
           onPlay={(track) => { void playTrack(track) }}
           className="music-queue--drawer"
           actions={(track, index) => (

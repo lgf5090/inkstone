@@ -97,6 +97,7 @@ describe('windowed music queue', () => {
     expect(list.querySelector('[aria-current="true"]')?.closest('li')?.getAttribute('data-queue-index')).toBe('2500')
     expect(rowAt(list, 2_500)?.getAttribute('aria-setsize')).toBe('5000')
     expect(rowAt(list, 2_500)?.getAttribute('aria-posinset')).toBe('2501')
+    expect(list.querySelector<HTMLLIElement>('li[aria-hidden="true"]')?.style.flexShrink).toBe('0')
   })
 
   it('repositions the current row when a hidden queue becomes visible', () => {

@@ -14,6 +14,7 @@ const QUEUE_OVERSCAN = 6
 interface VirtualQueueProps {
   tracks: readonly MusicTrack[]
   currentIndex: number
+  active?: boolean
   onPlay: (track: MusicTrack) => void
   actions?: (track: MusicTrack, index: number) => ReactNode
   className?: string
@@ -24,15 +25,18 @@ interface PendingFocus {
   edge: 'first' | 'last'
 }
 
-export function VirtualQueue({ tracks, currentIndex, onPlay, actions, className }: VirtualQueueProps): ReactElement {
+export function VirtualQueue({ tracks, currentIndex, active = true, onPlay, actions, className }: VirtualQueueProps): ReactElement {
   const virtual = useVirtualList<HTMLOListElement>(tracks.length, QUEUE_ROW_STRIDE, 'music-queue', QUEUE_OVERSCAN)
   const scrollToIndex = useRef(virtual.scrollToIndex)
   scrollToIndex.current = virtual.scrollToIndex
   const [pendingFocus, setPendingFocus] = useState<PendingFocus | null>(null)
 
   useEffect(() => {
-    if (currentIndex >= 0 && virtual.viewportHeight > 0) scrollToIndex.current(currentIndex)
-  }, [currentIndex, virtual.viewportHeight])
+    if (!active || currentIndex < 0) return
+    scrollToIndex.current(currentIndex)
+    const frame = requestAnimationFrame(() => scrollToIndex.current(currentIndex))
+    return () => cancelAnimationFrame(frame)
+  }, [active, currentIndex, virtual.viewportHeight])
 
   useLayoutEffect(() => {
     if (!pendingFocus || pendingFocus.index < virtual.start || pendingFocus.index >= virtual.end) return
@@ -74,7 +78,7 @@ export function VirtualQueue({ tracks, currentIndex, onPlay, actions, className 
       aria-label={musicText('music.queue.title')}
       onKeyDown={onKeyDown}
     >
-      {virtual.offset > 0 && <li aria-hidden="true" style={{ height: virtual.offset }} />}
+      {virtual.offset > 0 && <li aria-hidden="true" style={{ height: virtual.offset, flexShrink: 0 }} />}
       {tracks.slice(virtual.start, virtual.end).map((track, offset) => {
         const index = virtual.start + offset
         const active = index === currentIndex
@@ -104,7 +108,7 @@ export function VirtualQueue({ tracks, currentIndex, onPlay, actions, className 
           </li>
         )
       })}
-      {virtual.bottom > 0 && <li aria-hidden="true" style={{ height: virtual.bottom }} />}
+      {virtual.bottom > 0 && <li aria-hidden="true" style={{ height: virtual.bottom, flexShrink: 0 }} />}
     </ol>
   )
 }
