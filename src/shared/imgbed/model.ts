@@ -327,6 +327,7 @@ export interface ImgbedFile {
   thumbnailKey: string
   fileName: string
   fileType: string
+  category?: ImgbedCategory
   sizeBytes: number
   sha256: string | null
   width: number | null

@@ -278,6 +278,7 @@ export const ZH_CN_IMGBED = {
   'imgbed.ai.apply': '应用标签',
   'imgbed.ai.empty': '没有建议',
   'imgbed.settings.export': '导出元数据备份',
+  'imgbed.settings.export_archive': '导出完整 ZIP',
   'imgbed.settings.restore': '恢复元数据备份',
   'imgbed.settings.restore_confirm': '恢复这个元数据备份？同 ID 的记录会被覆盖；备份不包含文件本体、渠道或令牌。',
   'imgbed.settings.restore_done': '元数据备份已恢复',

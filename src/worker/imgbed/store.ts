@@ -54,6 +54,7 @@ export function rowToFile(row: FileRow, tags: string[] = []): ImgbedFile {
     thumbnailKey: row.thumbnail_key,
     fileName: row.file_name,
     fileType: row.file_type,
+    category: row.category as ImgbedFile['category'],
     sizeBytes: row.file_size_bytes,
     sha256: row.sha256,
     width: row.width,

@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactElement } from 'react'
+import { downloadZip } from 'client-zip'
 import { Check, Copy, KeyRound, Plus, RefreshCw, Trash2, Zap } from 'lucide-react'
 import { useRef } from 'react'
 import { Button, Badge, IconButton } from '../../../components/primitives'
@@ -54,11 +55,35 @@ export function SettingsPage(): ReactElement {
   )
 }
 
+interface ImgbedBackupArchive {
+  objects: { fileId: string; objectKey: string; thumbnailKey: string }[]
+}
+
+async function exportFullBackup(): Promise<void> {
+  const backup = await imgbedApi<ImgbedBackupArchive>('/api/imgbed/manage/backup')
+  const entries: { name: string; input: Response | string }[] = [{ name: 'metadata.json', input: JSON.stringify(backup) }]
+  for (const [index, object] of backup.objects.entries()) {
+    const base = `objects/${index.toString().padStart(6, '0')}/${encodeURIComponent(object.fileId)}`
+    if (object.objectKey) {
+      const response = await fetch(`/api/imgbed/manage/backup/object?${new URLSearchParams({ id: object.fileId })}`, { credentials: 'same-origin' })
+      if (!response.ok) throw new Error(t('imgbed.common.error'))
+      entries.push({ name: base, input: response })
+    }
+    if (object.thumbnailKey) {
+      const response = await fetch(`/api/imgbed/manage/backup/object?${new URLSearchParams({ id: object.fileId, thumbnail: '1' })}`, { credentials: 'same-origin' })
+      if (!response.ok) throw new Error(t('imgbed.common.error'))
+      entries.push({ name: `${base}.webp`, input: response })
+    }
+  }
+  downloadBlob(`imgbed-full-${new Date().toISOString().slice(0, 10)}.zip`, await downloadZip(entries).blob())
+}
+
 function StatusTab(): ReactElement {
   const [stats, setStats] = useState<ImgbedStatsResponse | null>(null)
   const [error, setError] = useState('')
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
+  const [exporting, setExporting] = useState(false)
   const restoreRef = useRef<HTMLInputElement>(null)
   const toast = useUi((state) => state.toast)
   const restore = async (event: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
@@ -68,12 +93,17 @@ function StatusTab(): ReactElement {
     if (!file) return
     if (!(await confirmDialog({ title: t('imgbed.settings.restore_confirm'), tone: 'danger', confirmLabel: t('imgbed.settings.restore') }))) return
     try {
-      const payload = JSON.parse(await file.text()) as { files?: unknown[]; settings?: unknown }
+      const payload = JSON.parse(await file.text()) as { files?: unknown[]; settings?: unknown; shares?: unknown[]; albums?: unknown[]; albumFiles?: unknown[]; davDirectories?: unknown[]; davProperties?: unknown[] }
       const files = Array.isArray(payload.files) ? payload.files : []
       let failedFiles = 0
       let failedSettings = 0
       for (let index = 0; index < Math.max(1, files.length); index += 50) {
-        const result = await imgbedApi<{ failedFiles: number; settingErrors: unknown[] }>('/api/imgbed/manage/restore', { method: 'POST', body: { format: 'inkstone-imgbed-backup', version: 1, files: files.slice(index, index + 50), settings: index === 0 ? payload.settings : undefined } })
+        const result = await imgbedApi<{ failedFiles: number; settingErrors: unknown[] }>('/api/imgbed/manage/restore', { method: 'POST', body: {
+          format: 'inkstone-imgbed-backup', version: 2, files: files.slice(index, index + 50), settings: index === 0 ? payload.settings : undefined,
+          shares: index === 0 ? payload.shares : undefined, albums: index === 0 ? payload.albums : undefined,
+          albumFiles: index === 0 ? payload.albumFiles : undefined, davDirectories: index === 0 ? payload.davDirectories : undefined,
+          davProperties: index === 0 ? payload.davProperties : undefined,
+        } })
         failedFiles += result.failedFiles
         failedSettings += result.settingErrors.length
       }
@@ -130,7 +160,12 @@ function StatusTab(): ReactElement {
           </div>
         )}
       </div>
-      <div className="flex flex-wrap gap-2"><a href="/api/imgbed/manage/backup" className="inline-flex min-h-8 items-center rounded-[var(--r-sm)] border border-[var(--border-default)] px-2 text-[length:var(--text-11-5)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]">{t('imgbed.settings.export')}</a><Button size="sm" variant="secondary" onClick={() => restoreRef.current?.click()}>{t('imgbed.settings.restore')}</Button><input ref={restoreRef} type="file" accept="application/json,.json" hidden onChange={(event) => void restore(event)} /></div>
+      <div className="flex flex-wrap gap-2">
+        <a href="/api/imgbed/manage/backup" className="inline-flex min-h-8 items-center rounded-[var(--r-sm)] border border-[var(--border-default)] px-2 text-[length:var(--text-11.5)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]">{t('imgbed.settings.export')}</a>
+        <Button size="sm" variant="secondary" loading={exporting} onClick={() => { setExporting(true); void exportFullBackup().catch((reason: Error) => toast({ title: reason.message, tone: 'danger' })).finally(() => setExporting(false)) }}>{t('imgbed.settings.export_archive')}</Button>
+        <Button size="sm" variant="secondary" onClick={() => restoreRef.current?.click()}>{t('imgbed.settings.restore')}</Button>
+        <input ref={restoreRef} type="file" accept="application/json,.json" hidden onChange={(event) => void restore(event)} />
+      </div>
     </div>
   )
 }

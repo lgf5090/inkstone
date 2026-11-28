@@ -278,6 +278,7 @@ export const EN_US_IMGBED = {
   'imgbed.ai.apply': 'Apply tags',
   'imgbed.ai.empty': 'No suggestions',
   'imgbed.settings.export': 'Export metadata backup',
+  'imgbed.settings.export_archive': 'Export full ZIP',
   'imgbed.settings.restore': 'Restore metadata',
   'imgbed.settings.restore_confirm': 'Restore this metadata backup? Records with the same id are overwritten. File bytes, channels and tokens are not included.',
   'imgbed.settings.restore_done': 'Metadata backup restored',

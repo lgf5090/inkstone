@@ -45,8 +45,9 @@ import {
   customerRows,
 } from './store'
 import { blockedIps, blockIp, isIpBlockedByEntries, scopeAllows, unblockIp } from './tokens'
-import { clientPublicFileUrl, moveWholeFile } from './storage'
+import { clientPublicFileUrl, getWholeFile, moveWholeFile, StorageError } from './storage'
 import { purgeFiles } from './trash'
+import { readBackupExtras, restoreBackupExtras, type ImgbedBackupExtras } from './backup'
 
 export function actorCanManage(actor: ImgbedActor | null): boolean {
   if (!actor) return false
@@ -95,7 +96,7 @@ function queryList(c: { req: { url: string } }): ImgbedListQuery {
 function fileForBackup(file: ImgbedFile) {
   return {
     id: file.id, objectKey: file.objectKey, thumbnailKey: file.thumbnailKey, fileName: file.fileName, fileType: file.fileType,
-    sizeBytes: file.sizeBytes, sha256: file.sha256, width: file.width, height: file.height,
+    category: file.category, sizeBytes: file.sizeBytes, sha256: file.sha256, width: file.width, height: file.height,
     uploadIp: file.uploadIp, uploadAddress: file.uploadAddress, listType: file.listType,
     label: file.label, directory: file.directory, source: file.source, externalLink: file.externalLink,
     channel: file.channel, channelName: file.channelName, channelId: file.channelId, isChunked: file.isChunked,
@@ -458,20 +459,38 @@ imgbedManageRoutes.get('/manage/backup', async (c) => {
     async start(controller) {
       const push = (chunk: string): void => { controller.enqueue(encoder.encode(chunk)) }
       try {
-        push(`{"format":"inkstone-imgbed-backup","version":1,"timestamp":${timestamp},"files":[`)
+        push(`{"format":"inkstone-imgbed-backup","version":2,"timestamp":${timestamp},"files":[`)
+        const objects: Record<string, unknown>[] = []
         let after: { createdAt: number; id: string } | null = null
         let first = true
         while (true) {
           const page = await listFilesForBackup(c.env.DB, after, 500)
           for (const file of page) {
             push((first ? '' : ',') + JSON.stringify(fileForBackup(file)))
+            objects.push({
+              fileId: file.id,
+              objectKey: file.objectKey,
+              thumbnailKey: file.thumbnailKey,
+              sizeBytes: file.sizeBytes,
+              sha256: file.sha256,
+              fileType: file.fileType,
+              source: file.source,
+              channelId: file.channelId,
+            })
             first = false
           }
           if (page.length < 500) break
           const last = page[page.length - 1]!
           after = { createdAt: last.createdAt, id: last.id }
         }
-        push('],"settings":')
+        push(`],"objects":${JSON.stringify(objects)}`)
+        const extras = await readBackupExtras(c.env.DB)
+        push(`,"shares":${JSON.stringify(extras.shares)}`)
+        push(`,"albums":${JSON.stringify(extras.albums)}`)
+        push(`,"albumFiles":${JSON.stringify(extras.albumFiles)}`)
+        push(`,"davDirectories":${JSON.stringify(extras.davDirectories)}`)
+        push(`,"davProperties":${JSON.stringify(extras.davProperties)}`)
+        push(',"settings":')
         const settings = {
           page: await getSettingsGroup(c.env.DB, 'page'),
           upload: await getSettingsGroup(c.env.DB, 'upload'),
@@ -498,14 +517,45 @@ imgbedManageRoutes.get('/manage/backup', async (c) => {
   })
 })
 
+imgbedManageRoutes.get('/manage/backup/object', async (c) => {
+  await requireImgbedActor(c, 'manage')
+  const url = new URL(c.req.url)
+  const id = url.searchParams.get('id') ?? ''
+  if (!id) throw ApiError.badRequest('id is required')
+  const file = await getFile(c.env.DB, id, true)
+  if (!file) throw ApiError.notFound('File not found')
+  if (url.searchParams.get('thumbnail') === '1') {
+    if (!file.thumbnailKey || !c.env.FILES) throw ApiError.notFound('Thumbnail not found')
+    const thumbnail = await c.env.FILES.get(file.thumbnailKey)
+    if (!thumbnail) throw ApiError.notFound('Thumbnail not found')
+    const headers = new Headers()
+    thumbnail.writeHttpMetadata(headers)
+    headers.set('Cache-Control', 'private, no-store')
+    return new Response(thumbnail.body, { headers })
+  }
+  if (file.source === 'external') throw ApiError.badRequest('External files have no stored object')
+  const channel = await resolveFileChannel(c.env, c.env.DB, file)
+  if (!channel) throw new StorageError('The upload channel is no longer configured', 503)
+  const response = await getWholeFile(c.env, channel, file)
+  if (!response) throw ApiError.notFound('Object not found')
+  const headers = new Headers(response.headers)
+  headers.set('Cache-Control', 'private, no-store')
+  return new Response(response.body, { status: response.status, headers })
+})
+
 imgbedManageRoutes.post('/manage/restore', async (c) => {
   await requireImgbedActor(c, 'manage')
   const body = await c.req.json().catch(() => null) as {
     format?: string; version?: number; files?: Record<string, unknown>[]; settings?: Record<string, unknown>
+    shares?: Record<string, unknown>[]; albums?: Record<string, unknown>[]; albumFiles?: Record<string, unknown>[]
+    davDirectories?: Record<string, unknown>[]; davProperties?: Record<string, unknown>[]
   } | null
-  if (body?.format !== 'inkstone-imgbed-backup' || body.version !== 1) throw ApiError.badRequest('Unsupported backup format')
+  if (body?.format !== 'inkstone-imgbed-backup' || (body.version !== 1 && body.version !== 2)) throw ApiError.badRequest('Unsupported backup format')
   if (body.files !== undefined && !Array.isArray(body.files)) throw ApiError.badRequest('files must be an array')
   if (body.settings !== undefined && (!body.settings || typeof body.settings !== 'object' || Array.isArray(body.settings))) throw ApiError.badRequest('settings must be an object')
+  for (const key of ['shares', 'albums', 'albumFiles', 'davDirectories', 'davProperties'] as const) {
+    if (body[key] !== undefined && !Array.isArray(body[key])) throw ApiError.badRequest(`${key} must be an array`)
+  }
   const files = body.files ?? []
   if (files.length > 50) throw ApiError.tooLarge('Restore at most 50 files per request')
   let restoredFiles = 0
@@ -526,6 +576,7 @@ imgbedManageRoutes.post('/manage/restore', async (c) => {
         thumbnailKey: String(raw.thumbnailKey ?? ''),
         fileName: String(raw.fileName ?? id.split('/').pop() ?? id),
         fileType: String(raw.fileType ?? 'application/octet-stream'),
+        category: typeof raw.category === 'string' && ['images', 'videos', 'audios', 'txt', 'documents', 'archives', 'other'].includes(raw.category) ? raw.category : undefined,
         sizeBytes: Number(raw.sizeBytes ?? 0),
         sha256,
         width: raw.width === null || raw.width === undefined ? null : Number(raw.width),
@@ -583,13 +634,22 @@ imgbedManageRoutes.post('/manage/restore', async (c) => {
       }
     }
   }
+  const backupErrors: { scope: string; error: string }[] = []
+  let restoredExtras: Awaited<ReturnType<typeof restoreBackupExtras>> | null = null
+  try {
+    restoredExtras = await restoreBackupExtras(c.env.DB, body as unknown as Partial<ImgbedBackupExtras>)
+  } catch (error) {
+    backupErrors.push({ scope: 'extras', error: error instanceof Error ? error.message : 'restore_failed' })
+  }
   return c.json({
     restoredFiles,
     failedFiles: fileErrors.length,
     fileErrors,
     restoredSettings,
     settingErrors,
-  }, fileErrors.length || settingErrors.length ? 207 : 200)
+    restoredExtras,
+    backupErrors,
+  }, fileErrors.length || settingErrors.length || backupErrors.length ? 207 : 200)
 })
 
 imgbedManageRoutes.get('/manage/customers', async (c) => {
