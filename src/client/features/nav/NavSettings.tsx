@@ -18,13 +18,14 @@ import { t } from '../../lib/i18n'
 import { navApi } from './api'
 import { useNavStore } from './nav-store'
 import { navErrorMessage, navErrorToast } from './errors'
+import { copyText } from '../../lib/clipboard'
 
 interface ModalProps {
   open: boolean
   onClose: () => void
 }
 
-type SettingsTab = 'display' | 'search' | 'ai'
+type SettingsTab = 'display' | 'search' | 'ai' | 'share'
 
 export function NavSettingsModal({ open, onClose }: ModalProps) {
   const settings = useNavStore((state) => state.settings)
@@ -125,6 +126,15 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
     })
   }
 
+  const origin = typeof window === 'undefined' ? '' : window.location.origin
+  const bookmarklet = `javascript:(()=>{window.open('${origin}/nav?add_url='+encodeURIComponent(location.href)+'&add_title='+encodeURIComponent(document.title),'_blank','noopener')})()`
+  const shareTarget = `${origin}/share-target?target=nav`
+
+  async function copyEntry(value: string, message: string): Promise<void> {
+    if (await copyText(value)) toast({ title: message, tone: 'success' })
+    else toast({ title: t('nav.error.generic'), tone: 'danger' })
+  }
+
   return (
     <Modal open={open} onClose={() => void requestClose()} className="nav-surface" title={t('nav.settings.title')} width={640}>
       <div className="flex flex-col gap-4">
@@ -136,6 +146,7 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
             { id: 'display', label: t('nav.settings.display') },
             { id: 'search', label: t('nav.settings.search') },
             { id: 'ai', label: t('nav.settings.ai') },
+            { id: 'share', label: t('nav.settings.share') },
           ]}
         />
         {tab === 'display' && (
@@ -197,6 +208,22 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
                 </div>
               ))}
             </div>
+          </div>
+        )}
+        {tab === 'share' && (
+          <div className="flex flex-col gap-3">
+            <Field label={t('nav.settings.bookmarklet')} hint={t('nav.settings.bookmarklet_hint')}>
+              <div className="flex flex-wrap items-center gap-2">
+                <Input readOnly value={bookmarklet} aria-label={t('nav.settings.bookmarklet')} className="min-w-0 flex-1 font-mono" />
+                <Button size="sm" variant="secondary" onClick={() => void copyEntry(bookmarklet, t('nav.settings.copied'))}>{t('nav.copy')}</Button>
+              </div>
+            </Field>
+            <Field label={t('nav.settings.share_target')} hint={t('nav.settings.share_target_hint')}>
+              <div className="flex flex-wrap items-center gap-2">
+                <Input readOnly value={shareTarget} aria-label={t('nav.settings.share_target')} className="min-w-0 flex-1" />
+                <Button size="sm" variant="secondary" onClick={() => void copyEntry(shareTarget, t('nav.settings.copied'))}>{t('nav.copy')}</Button>
+              </div>
+            </Field>
           </div>
         )}
         {tab === 'ai' && (

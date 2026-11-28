@@ -421,6 +421,19 @@ describe('navigation focus and accessible names', () => {
       .not.toContain(t('nav.link.icon_broken').slice(0, 12))
   })
 
+  it('offers a bookmarklet and a navigation system-share address', async () => {
+    rendered = renderElement(<NavSettingsModal open onClose={() => {}} />)
+    await flush()
+    const shareTab = [...dialog().querySelectorAll<HTMLElement>('[role="tab"]')].find(
+      (tab) => tab.textContent?.trim() === t('nav.settings.share'),
+    )
+    if (!shareTab) throw new Error('No share settings tab')
+    click(shareTab)
+    const values = [...dialog().querySelectorAll<HTMLInputElement>('input')].map((input) => input.value)
+    expect(values.some((value) => value.includes('/nav?add_url=') && value.startsWith('javascript:'))).toBe(true)
+    expect(values).toContain(`${window.location.origin}/share-target?target=nav`)
+  })
+
   it('shows an AI model loading failure instead of an empty model list', async () => {
     vi.mocked(navApi.aiModels).mockRejectedValueOnce(new Error('models unavailable'))
     rendered = renderElement(<NavSettingsModal open onClose={() => {}} />)
