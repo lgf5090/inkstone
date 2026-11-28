@@ -83,6 +83,11 @@ export function LinkCard({ link, detailed, visitCount, sorting, onOpen, onEdit, 
       {detailed && (
         <p className="pointer-events-none relative z-10 truncate text-[length:var(--text-10.5)] text-[var(--text-quaternary)]">{link.url}</p>
       )}
+      {link.tags?.length ? (
+        <div className="pointer-events-none relative z-10 mt-1 flex flex-wrap gap-1">
+          {link.tags.slice(0, 3).map((tag) => <Badge key={tag} tone="neutral">{tag}</Badge>)}
+        </div>
+      ) : null}
       {sorting && (
         <div className="pointer-events-auto relative z-10 mt-1 flex items-center justify-between gap-1 text-[length:var(--text-10)] text-[var(--text-quaternary)]">
           <span aria-hidden="true" className="inline-flex cursor-grab items-center gap-1 rounded-[var(--r-xs)] px-1 py-0.5">

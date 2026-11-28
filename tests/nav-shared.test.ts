@@ -40,6 +40,7 @@ function navLink(overrides: Partial<NavLink> & Pick<NavLink, 'id' | 'title' | 'u
   return {
     icon: null,
     description: null,
+    tags: [],
     pinned: false,
     pinnedOrder: 0,
     sortOrder: 0,

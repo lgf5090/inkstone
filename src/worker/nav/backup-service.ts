@@ -101,6 +101,7 @@ export async function buildBackup(nav: NavStore, env: Env): Promise<NavBackup> {
       url: link.url,
       icon: link.icon,
       description: link.description,
+      tags: link.tags,
       categoryId: link.categoryId,
       pinned: link.pinned,
       pinnedOrder: link.pinnedOrder,

@@ -59,6 +59,7 @@ function makeLink(overrides: { id: string; title: string; url: string } & Partia
     icon: null,
     description: null,
     categoryId: CATEGORY.id,
+    tags: [],
     pinned: false,
     pinnedOrder: 0,
     sortOrder: 0,

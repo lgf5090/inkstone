@@ -3,6 +3,7 @@ import { acquireLease } from '../lib/lease'
 import { newId } from '../lib/id'
 import {
   normalizeLinkUrl,
+  normalizeNavTags,
   semanticUrlKey,
   NAV_LIMITS,
   type NavAiSettings,
@@ -42,6 +43,7 @@ export interface NavLinkInput {
   icon: string | null
   description: string | null
   categoryId: string
+  tags?: string[]
   pinned: boolean
 }
 
@@ -51,6 +53,7 @@ export interface NavLinkPatch {
   icon?: string | null
   description?: string | null
   categoryId?: string
+  tags?: string[]
   pinned?: boolean
 }
 
@@ -109,7 +112,30 @@ export class NavStore {
   }
 
   async links(): Promise<NavLink[]> {
-    return (await this.linkRows()).map(rowToLink)
+    const [rows, tags] = await Promise.all([this.linkRows(), this.linkTagRows()])
+    return this.withTags(rows.map(rowToLink), tags)
+  }
+
+  private async linkTagRows(): Promise<Array<{ link_id: string; tag: string }>> {
+    const { results } = await this.db.prepare('SELECT link_id, tag FROM nav_link_tags WHERE user_id = ?1 ORDER BY tag ASC').bind(this.userId).all<{ link_id: string; tag: string }>()
+    return results
+  }
+
+  private withTags(links: NavLink[], rows: Array<{ link_id: string; tag: string }>): NavLink[] {
+    const byLink = new Map<string, string[]>()
+    for (const row of rows) {
+      const tags = byLink.get(row.link_id) ?? []
+      tags.push(row.tag)
+      byLink.set(row.link_id, tags)
+    }
+    return links.map((link) => ({ ...link, tags: byLink.get(link.id) ?? [] }))
+  }
+
+  async setLinkTags(id: string, tags: readonly string[]): Promise<void> {
+    const normalized = normalizeNavTags(tags)
+    const statements: D1PreparedStatement[] = [this.db.prepare('DELETE FROM nav_link_tags WHERE user_id = ?1 AND link_id = ?2').bind(this.userId, id)]
+    for (const tag of normalized) statements.push(this.db.prepare('INSERT INTO nav_link_tags (user_id, link_id, tag) VALUES (?1, ?2, ?3)').bind(this.userId, id, tag))
+    for (const chunk of inChunks(statements, MAX_BATCH_STATEMENTS)) await this.db.batch(chunk)
   }
 
   async visits(): Promise<Record<string, NavVisit>> {
@@ -121,9 +147,10 @@ export class NavStore {
   }
 
   async bootstrap(unlocked: ReadonlySet<string>, offset = 0): Promise<NavBootstrap> {
-    const [categoryRows, linkRows, visits, display, search, ai, webdav] = await Promise.all([
+    const [categoryRows, linkRows, tagRows, visits, display, search, ai, webdav] = await Promise.all([
       this.categoryRows(),
       this.linkRows(),
+      this.linkTagRows(),
       this.visits(),
       this.settingsGroup('display'),
       this.settingsGroup('search'),
@@ -134,8 +161,10 @@ export class NavStore {
     // What the reader may not see stays unsent, rather than sent and hidden by the client: a locked
     // folder's contents, down to the names of the folders inside it, are the thing being protected.
     const behind = categoriesBehindLock(categories, unlocked)
-    const visible = visibleLinks(linkRows.map(rowToLink), categories, unlocked)
+    const visible = this.withTags(visibleLinks(linkRows.map(rowToLink), categories, unlocked), tagRows)
     const counts = countVisibleLinks(visible)
+    const visibleIds = new Set(visible.map((link) => link.id))
+    const tags = [...new Set(tagRows.filter((row) => visibleIds.has(row.link_id)).map((row) => row.tag))].sort((left, right) => left.localeCompare(right))
     if (visible.length <= NAV_LIMITS.pageSize) {
       return {
         categories: categories.filter((category) => !behind.has(category.id)),
@@ -145,6 +174,7 @@ export class NavStore {
         webdav,
         counts,
         serverTime: Date.now(),
+        tags,
       }
     }
     const pinned = visible.filter((link) => link.pinned).sort((left, right) => left.pinnedOrder - right.pinnedOrder)
@@ -171,6 +201,7 @@ export class NavStore {
       webdav,
       counts,
       serverTime: Date.now(),
+      tags,
       nextOffset: offset + page.length < combined.length ? offset + page.length : null,
       pinnedTotal: pinned.length,
       normalTotal: normal.length,
@@ -179,13 +210,13 @@ export class NavStore {
     }
   }
 
-  async search(unlocked: ReadonlySet<string>, query: string, categoryId: string | null, includeChildren: boolean, offset = 0): Promise<NavSearchResult> {
+  async search(unlocked: ReadonlySet<string>, query: string, categoryId: string | null, includeChildren: boolean, offset = 0, tag: string | null = null): Promise<NavSearchResult> {
     const categories = await this.categories()
     const links = visibleLinks(await this.links(), categories, unlocked)
     const scope = categoryId ? new Set([categoryId, ...(includeChildren ? categories.filter((category) => category.parentId === categoryId).map((category) => category.id) : [])]) : null
     const matchesQuery = navSearchMatcher(query)
     const matches = links
-      .filter((link) => (!scope || scope.has(link.categoryId)) && matchesQuery(link))
+      .filter((link) => (!scope || scope.has(link.categoryId)) && (!tag || link.tags.includes(tag)) && matchesQuery(link))
       .sort((left, right) => navSearchRank(left, query) - navSearchRank(right, query) || Number(right.pinned) - Number(left.pinned) || (left.pinned ? left.pinnedOrder - right.pinnedOrder : left.sortOrder - right.sortOrder) || left.createdAt - right.createdAt || left.id.localeCompare(right.id))
     const page = matches.slice(offset, offset + NAV_LIMITS.pageSize)
     const pinnedTotal = matches.filter((link) => link.pinned).length
@@ -432,7 +463,9 @@ export class NavStore {
       if (isConstraintFailure(error)) throw ApiError.conflict('Link already exists')
       throw error
     }
-    return rowToLink((await this.linkRow(id))!)
+    const tags = normalizeNavTags(input.tags ?? [])
+    await this.setLinkTags(id, tags)
+    return { ...rowToLink((await this.linkRow(id))!), tags }
   }
 
   async linkRow(id: string): Promise<NavLinkRow | null> {
@@ -472,12 +505,21 @@ export class NavStore {
         args.push(this.userId)
       } else if (!patch.pinned) push('pinned_order', 0)
     }
-    if (!fields.length) return rowToLink(existing)
-    push('updated_at', Date.now())
-    await this.db.prepare(`UPDATE nav_links SET ${fields.join(', ')} WHERE user_id = ?${args.length + 1} AND id = ?${args.length + 2}`)
-      .bind(...args, this.userId, id)
-      .run()
-    return rowToLink((await this.linkRow(id))!)
+    if (!fields.length && patch.tags === undefined) {
+      const tags = (await this.linkTagRows()).filter((row) => row.link_id === id).map((row) => row.tag)
+      return { ...rowToLink(existing), tags }
+    }
+    if (fields.length || patch.tags !== undefined) {
+      push('updated_at', Date.now())
+      await this.db.prepare(`UPDATE nav_links SET ${fields.join(', ')} WHERE user_id = ?${args.length + 1} AND id = ?${args.length + 2}`)
+        .bind(...args, this.userId, id)
+        .run()
+    }
+    const tags = patch.tags === undefined
+      ? (await this.linkTagRows()).filter((row) => row.link_id === id).map((row) => row.tag)
+      : normalizeNavTags(patch.tags)
+    if (patch.tags !== undefined) await this.setLinkTags(id, tags)
+    return { ...rowToLink((await this.linkRow(id))!), tags }
   }
 
   async deleteLink(id: string): Promise<void> {
@@ -485,6 +527,7 @@ export class NavStore {
     if (!existing) throw ApiError.notFound('Link not found')
     await this.db.batch([
       this.db.prepare('DELETE FROM nav_link_visits WHERE user_id = ?1 AND link_id = ?2').bind(this.userId, id),
+      this.db.prepare('DELETE FROM nav_link_tags WHERE user_id = ?1 AND link_id = ?2').bind(this.userId, id),
       this.db.prepare('DELETE FROM nav_links WHERE user_id = ?1 AND id = ?2').bind(this.userId, id),
     ])
   }
@@ -596,11 +639,11 @@ export class NavStore {
   async deleteLinks(ids: readonly string[]): Promise<{ deleted: number; failed: string[] }> {
     const owned = new Set((await this.linksByIds(ids)).map((row) => row.id))
     const valid = ids.filter((id) => owned.has(id))
-    // Two statements per link — the visit row and the link itself — so the id chunk is halved against the
-    // batch ceiling rather than measured in the wrong unit.
-    for (const chunk of inChunks(valid, Math.floor(MAX_BATCH_STATEMENTS / 2))) {
+    // Three statements per link — visits, tags and the link itself — so the id chunk follows the batch ceiling.
+    for (const chunk of inChunks(valid, Math.floor(MAX_BATCH_STATEMENTS / 3))) {
       await this.db.batch(chunk.flatMap((id) => [
         this.db.prepare('DELETE FROM nav_link_visits WHERE user_id = ?1 AND link_id = ?2').bind(this.userId, id),
+        this.db.prepare('DELETE FROM nav_link_tags WHERE user_id = ?1 AND link_id = ?2').bind(this.userId, id),
         this.db.prepare('DELETE FROM nav_links WHERE user_id = ?1 AND id = ?2').bind(this.userId, id),
       ]))
     }
@@ -774,6 +817,13 @@ export class NavStore {
           ON CONFLICT(user_id, id) DO UPDATE SET title = excluded.title, url = excluded.url, icon = excluded.icon, description = excluded.description, category_id = excluded.category_id, pinned = excluded.pinned, pinned_order = excluded.pinned_order, sort_order = excluded.sort_order, updated_at = excluded.updated_at`)
         .bind(link.id, this.userId, link.title, link.url, link.icon, link.description, link.categoryId, link.pinned ? 1 : 0, link.pinnedOrder, link.sortOrder, link.createdAt, now)))
     }
+    for (const chunk of inChunks(keep.map((link) => link.id), 90)) {
+      await this.db.prepare(`DELETE FROM nav_link_tags WHERE user_id = ?1 AND link_id IN (${chunk.map((_, index) => `?${index + 2}`).join(', ')})`)
+        .bind(this.userId, ...chunk).run()
+    }
+    const tagStatements = keep.flatMap((link) => normalizeNavTags(link.tags ?? []).map((tag) =>
+      this.db.prepare('INSERT INTO nav_link_tags (user_id, link_id, tag) VALUES (?1, ?2, ?3)').bind(this.userId, link.id, tag)))
+    for (const chunk of inChunks(tagStatements, MAX_BATCH_STATEMENTS)) await this.db.batch(chunk)
     return {
       imported: keep.length,
       importedCategories: remappedCategories.length,
@@ -839,9 +889,10 @@ export class NavStore {
     const existingLinks = await this.linkRows()
     const removeCategories = existingCategories.map((row) => row.id).filter((id) => !categoryIds.has(id))
     const removeLinks = existingLinks.map((row) => row.id).filter((id) => !linkIds.has(id))
-    for (const chunk of inChunks(removeLinks, Math.floor(MAX_BATCH_STATEMENTS / 2))) {
+    for (const chunk of inChunks(removeLinks, Math.floor(MAX_BATCH_STATEMENTS / 3))) {
       await this.db.batch(chunk.flatMap((id) => [
         this.db.prepare('DELETE FROM nav_link_visits WHERE user_id = ?1 AND link_id = ?2').bind(this.userId, id),
+        this.db.prepare('DELETE FROM nav_link_tags WHERE user_id = ?1 AND link_id = ?2').bind(this.userId, id),
         this.db.prepare('DELETE FROM nav_links WHERE user_id = ?1 AND id = ?2').bind(this.userId, id),
       ]))
     }

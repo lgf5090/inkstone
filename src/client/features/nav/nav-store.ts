@@ -24,6 +24,7 @@ interface NavState {
   links: NavLink[]
   visits: Record<string, NavVisit>
   counts: NavCounts
+  tags: string[]
   settings: NavBootstrap['settings']
   sync: NavSyncState
   unlocks: Record<string, StoredUnlock>
@@ -163,6 +164,7 @@ function applyBootstrap(data: NavBootstrap, append = false): Partial<NavState> {
     links,
     visits: { ...(append ? useNavStore.getState().visits : {}), ...data.visits },
     counts: data.counts,
+    tags: data.tags ?? [...new Set(links.flatMap((link) => link.tags))].sort(),
     settings: data.settings,
     nextOffset: data.nextOffset ?? null,
     pinnedTotal: data.pinnedTotal ?? null,
@@ -216,6 +218,7 @@ export const useNavStore = create<NavState>((set, get) => {
     links: [],
     visits: {},
     counts: { total: 0, byCategory: {} },
+    tags: [],
     settings: DEFAULT_NAV_SETTINGS,
     sync: 'idle',
     unlocks: {},
@@ -478,6 +481,7 @@ export function clearNavSessionState(): void {
     links: [],
     visits: {},
     counts: { total: 0, byCategory: {} },
+    tags: [],
     settings: DEFAULT_NAV_SETTINGS,
     sync: 'idle',
     unlocks: {},

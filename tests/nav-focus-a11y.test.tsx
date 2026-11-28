@@ -21,7 +21,7 @@ const CATEGORY: NavCategory = {
 }
 const LINK: NavLink = {
   id: 'link-a', title: 'Example', url: 'https://example.com/', icon: null, description: null,
-  categoryId: CATEGORY.id, pinned: false, pinnedOrder: 0, sortOrder: 0, createdAt: 1, updatedAt: 1,
+  categoryId: CATEGORY.id, tags: [], pinned: false, pinnedOrder: 0, sortOrder: 0, createdAt: 1, updatedAt: 1,
 }
 
 const USER: PublicUser = {
@@ -107,6 +107,7 @@ beforeEach(() => {
   useNavStore.setState({
     status: 'ready', error: null, categories: [CATEGORY], links: [LINK], visits: {},
     counts: { total: 1, byCategory: { [CATEGORY.id]: 1 } },
+    tags: [],
     settings: DEFAULT_NAV_SETTINGS,
     sync: 'idle', unlocks: {}, selectedCategory: null, selectedSubcategory: null, query: '',
     nextOffset: null, loadingMore: false, pinnedTotal: null, normalTotal: null, recentLinks: [], frequentLinks: [],
@@ -177,7 +178,7 @@ describe('navigation focus and accessible names', () => {
     if (!more) throw new Error('No search load-more button')
     click(more)
     await flush()
-    expect(search).toHaveBeenLastCalledWith('Remote', null, false, 500, [])
+    expect(search).toHaveBeenLastCalledWith('Remote', null, false, 500, [], null)
     expect(document.body.textContent).toContain('Remote second')
   })
 
@@ -212,6 +213,25 @@ describe('navigation focus and accessible names', () => {
       search.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     })
     expect(open).toHaveBeenCalledWith('https://www.bing.com/search?q=cloudflare%20docs', '_blank', 'noopener,noreferrer')
+  })
+
+  it('shows link tags and filters the grid by the selected tag', async () => {
+    const tagged = { ...LINK, tags: ['work'] }
+    const other = { ...LINK, id: 'link-other-tag', title: 'Other tag', tags: ['personal'] }
+    useNavStore.setState({ tags: ['personal', 'work'] })
+    mountNavApp([tagged, other])
+    await flush()
+    expect(document.body.textContent).toContain('work')
+    const filter = document.querySelector(`select[aria-label="${t('nav.tags.filter')}"]`) as HTMLSelectElement | null
+    if (!filter) throw new Error('No tag filter')
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!
+      setter.call(filter, 'work')
+      filter.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await flush()
+    expect(document.body.textContent).toContain('Example')
+    expect(document.body.textContent).not.toContain('Other tag')
   })
 
   it('puts the caret in the title field when the link editor opens', async () => {

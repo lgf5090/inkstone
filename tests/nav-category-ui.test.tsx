@@ -60,6 +60,7 @@ function makeLink(categoryId: string): NavLink {
     icon: null,
     description: null,
     categoryId,
+    tags: [],
     pinned: false,
     pinnedOrder: 0,
     sortOrder: 0,

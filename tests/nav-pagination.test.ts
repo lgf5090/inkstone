@@ -21,6 +21,7 @@ const links: NavLink[] = Array.from({ length: 501 }, (_, index) => ({
   icon: null,
   description: null,
   categoryId: category.id,
+  tags: [],
   pinned: false,
   pinnedOrder: 0,
   sortOrder: index,

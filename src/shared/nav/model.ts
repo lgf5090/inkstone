@@ -26,6 +26,8 @@ export const NAV_LIMITS = {
   restoreBytes: 32 * 1024 * 1024,
   unlockTokens: 20,
   visitsPerRequest: 200,
+  tagsPerLink: 20,
+  tagLength: 24,
   pageSize: 500,
 } as const
 
@@ -57,6 +59,7 @@ export interface NavLink {
   icon: string | null
   description: string | null
   categoryId: string
+  tags: string[]
   pinned: boolean
   pinnedOrder: number
   sortOrder: number
@@ -148,6 +151,7 @@ export interface NavBootstrap {
   webdav: NavWebdavSettings
   counts: NavCounts
   serverTime: number
+  tags?: string[]
   nextOffset?: number | null
   pinnedTotal?: number
   normalTotal?: number
@@ -190,6 +194,7 @@ export interface NavImportLink {
   icon: string | null
   description: string | null
   categoryId: string
+  tags?: string[]
   pinned: boolean
   pinnedOrder: number
   sortOrder: number
@@ -396,6 +401,14 @@ export function isUncategorizedName(name: string): boolean {
 
 export function normalizeCategoryName(raw: string): string {
   return raw.trim().replace(/\s+/g, ' ')
+}
+
+export function normalizeNavTag(raw: string): string {
+  return raw.trim().replace(/\s+/g, ' ').toLowerCase().slice(0, NAV_LIMITS.tagLength)
+}
+
+export function normalizeNavTags(raw: readonly string[]): string[] {
+  return [...new Set(raw.map(normalizeNavTag).filter(Boolean))].slice(0, NAV_LIMITS.tagsPerLink)
 }
 
 export function extractDomain(raw: string): string {

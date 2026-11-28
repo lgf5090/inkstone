@@ -90,11 +90,11 @@ describe('navigation unlock store', () => {
     useSession.setState({ user: { ...USER, id: 'user-2', username: 'user-2' } })
     const second = useNavStore.getState().load(true)
     resolveB?.({ ...BOOTSTRAP, counts: { total: 2, byCategory: {} }, links: [
-      { id: 'b', title: 'B', url: 'https://b.example.com/', icon: null, description: null, categoryId: 'cat', pinned: false, pinnedOrder: 0, sortOrder: 0, createdAt: 0, updatedAt: 0 },
+      { id: 'b', title: 'B', url: 'https://b.example.com/', icon: null, description: null, categoryId: 'cat', tags: [], pinned: false, pinnedOrder: 0, sortOrder: 0, createdAt: 0, updatedAt: 0 },
     ] })
     await second
     resolveA?.({ ...BOOTSTRAP, counts: { total: 1, byCategory: {} }, links: [
-      { id: 'a', title: 'A', url: 'https://a.example.com/', icon: null, description: null, categoryId: 'cat', pinned: false, pinnedOrder: 0, sortOrder: 0, createdAt: 0, updatedAt: 0 },
+      { id: 'a', title: 'A', url: 'https://a.example.com/', icon: null, description: null, categoryId: 'cat', tags: [], pinned: false, pinnedOrder: 0, sortOrder: 0, createdAt: 0, updatedAt: 0 },
     ] })
     await first
     expect(useNavStore.getState().links.map((link) => link.title)).toEqual(['B'])

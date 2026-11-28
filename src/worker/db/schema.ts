@@ -5312,6 +5312,19 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
       )`,
     ],
   },
+  {
+    version: 483,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS nav_link_tags (
+        user_id TEXT NOT NULL,
+        link_id TEXT NOT NULL,
+        tag TEXT NOT NULL,
+        PRIMARY KEY (user_id, link_id, tag)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_nav_link_tags_user_tag
+         ON nav_link_tags(user_id, tag, link_id)`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

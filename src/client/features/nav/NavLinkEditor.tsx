@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Globe2, ImagePlus, Loader2, Pin, Sparkles, Trash2, Wand2, X } from 'lucide-react'
 import type { NavLink } from '@shared/nav/model'
-import { extractDomain, initialFor, NAV_LIMITS, NAV_UNCATEGORIZED, normalizeLinkUrl, semanticUrlKey } from '@shared/nav/model'
+import { extractDomain, initialFor, NAV_LIMITS, NAV_UNCATEGORIZED, normalizeLinkUrl, normalizeNavTags, semanticUrlKey } from '@shared/nav/model'
 import { faviconUrl } from '@shared/nav/favicon-paths'
 import { Modal, confirm } from '../../components/overlay'
 import { Button, IconButton } from '../../components/primitives'
@@ -35,6 +35,7 @@ export function NavLinkEditor({ open, link, initial, defaultCategoryId, onClose 
   const [url, setUrl] = useState('')
   const [icon, setIcon] = useState('')
   const [description, setDescription] = useState('')
+  const [tagText, setTagText] = useState('')
   const [categoryId, setCategoryId] = useState('')
   const [pinned, setPinned] = useState(false)
   const [batchMode, setBatchMode] = useState(false)
@@ -68,6 +69,7 @@ export function NavLinkEditor({ open, link, initial, defaultCategoryId, onClose 
     setUrl(link?.url ?? initial?.url ?? '')
     setIcon(link?.icon ?? '')
     setDescription(link?.description ?? '')
+    setTagText(link?.tags?.join(', ') ?? '')
     setCategoryId(link?.categoryId ?? preferred)
     setPinned(link?.pinned ?? false)
     setBatchMode(false)
@@ -196,6 +198,7 @@ export function NavLinkEditor({ open, link, initial, defaultCategoryId, onClose 
         url: normalized,
         icon: icon.trim() || null,
         description: description.trim() || null,
+        tags: normalizeNavTags(tagText.split(',')),
         categoryId: targetCategory,
         pinned,
       }
@@ -411,6 +414,9 @@ export function NavLinkEditor({ open, link, initial, defaultCategoryId, onClose 
         )}
         <Field label={t('nav.link.description')}>
           <Textarea value={description} onChange={(event) => setDescription(event.target.value)} rows={3} placeholder={t('nav.no_description')} />
+        </Field>
+        <Field label={t('nav.link.tags')} hint={t('nav.link.tags_hint')}>
+          <Input value={tagText} onChange={(event) => setTagText(event.target.value)} placeholder={t('nav.link.tags_placeholder')} />
         </Field>
         <Field label={t('nav.link.category')}>
           <Select value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>

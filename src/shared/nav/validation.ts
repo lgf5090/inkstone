@@ -11,6 +11,7 @@ import {
   normalizeCategoryName,
   normalizeIconName,
   normalizeLinkUrl,
+  normalizeNavTags,
   normalizeSearchSource,
   type NavBackupState,
   type NavSearchSettings,
@@ -28,6 +29,7 @@ const linkTitle = z.string().trim().min(1).max(NAV_LIMITS.title)
 const linkUrl = z.string().trim().min(1).max(NAV_LIMITS.normalizedUrl).refine((value) => normalizeLinkUrl(value) !== null, 'unsupported url')
 const iconUrl = z.union([z.string().trim().max(NAV_LIMITS.url).refine(isSafeIconValue, 'unsupported icon'), z.null()])
 const description = z.union([z.string().max(NAV_LIMITS.description), z.null()])
+const tags = z.array(z.string().max(NAV_LIMITS.tagLength)).max(NAV_LIMITS.tagsPerLink).transform(normalizeNavTags)
 
 export const NavLinkCreateSchema = z.object({
   id: navId.optional(),
@@ -35,6 +37,7 @@ export const NavLinkCreateSchema = z.object({
   url: linkUrl,
   icon: iconUrl.optional(),
   description: description.optional(),
+  tags: tags.optional(),
   categoryId: navId,
   pinned: z.boolean().optional(),
 })
@@ -45,6 +48,7 @@ export const NavLinkPatchSchema = z.object({
   url: linkUrl.optional(),
   icon: iconUrl.optional(),
   description: description.optional(),
+  tags: tags.optional(),
   categoryId: navId.optional(),
   pinned: z.boolean().optional(),
 })
@@ -233,6 +237,7 @@ export const NavImportSchema = z.object({
     url: linkUrl,
     icon: iconUrl,
     description,
+    tags: tags.optional(),
     categoryId: navId,
     pinned: z.boolean(),
     pinnedOrder: z.number().int().min(0),
@@ -261,6 +266,7 @@ const backupLink = z.object({
   url: linkUrl,
   icon: iconUrl,
   description,
+  tags: tags.optional(),
   categoryId: navId,
   pinned: z.boolean(),
   pinnedOrder: z.number().int().min(0),

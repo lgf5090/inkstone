@@ -25,7 +25,7 @@ describe('navigation grid windowing', () => {
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
     const links: NavLink[] = Array.from({ length: 100 }, (_, index) => ({
       id: String(index).padStart(26, '0'), title: `Link ${index}`, url: `https://example.com/${index}`,
-      icon: null, description: null, categoryId: 'a'.repeat(26), pinned: false, pinnedOrder: 0,
+      icon: null, description: null, categoryId: 'a'.repeat(26), tags: [], pinned: false, pinnedOrder: 0,
       sortOrder: index, createdAt: index + 1, updatedAt: index + 1,
     }))
     function Harness() {
@@ -48,7 +48,7 @@ describe('navigation grid windowing', () => {
       url: `https://example.com/${index}`,
       icon: null,
       description: null,
-      categoryId: 'a'.repeat(26),
+      categoryId: 'a'.repeat(26), tags: [],
       pinned: false,
       pinnedOrder: 0,
       sortOrder: index,

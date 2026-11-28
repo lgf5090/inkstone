@@ -14,7 +14,7 @@ import { copyText } from '../../lib/clipboard'
 import { usePinyinVersion } from '../../lib/pinyin'
 import { IS_DEMO_MODE } from '../../lib/runtime'
 import { Button, Badge, IconButton } from '../../components/primitives'
-import { Input, Segmented } from '../../components/form'
+import { Input, Segmented, Select } from '../../components/form'
 import { Empty, LoadingBlock } from '../../components/feedback'
 import { FilterInput } from '../../components/FilterInput'
 import { Drawer, Menu, confirm, hasOpenLayer, useContextMenu, type MenuItem } from '../../components/overlay'
@@ -231,6 +231,7 @@ function NavAppContent() {
   const links = useNavStore((state) => state.links)
   const visits = useNavStore((state) => state.visits)
   const counts = useNavStore((state) => state.counts)
+  const tags = useNavStore((state) => state.tags)
   const nextOffset = useNavStore((state) => state.nextOffset)
   const loadingMore = useNavStore((state) => state.loadingMore)
   const pinnedTotal = useNavStore((state) => state.pinnedTotal)
@@ -243,6 +244,7 @@ function NavAppContent() {
   const selectedCategory = useNavStore((state) => state.selectedCategory)
   const selectedSubcategory = useNavStore((state) => state.selectedSubcategory)
   const query = useNavStore((state) => state.query)
+  const [tagFilter, setTagFilter] = useState<string | null>(null)
   const load = useNavStore((state) => state.load)
   const loadMore = useNavStore((state) => state.loadMore)
   const setQuery = useNavStore((state) => state.setQuery)
@@ -261,7 +263,8 @@ function NavAppContent() {
   const [validFilter, setValidFilter] = useState<Query>(() => compiledQuery.error ? compileQuery('') : compiledQuery)
   const matcher = useMemo(() => createMatcher(validFilter), [validFilter, pinyinVersion])
   const effectiveQuery = validFilter.text.trim()
-  const pageKey = `${selectedCategory ?? ''}|${selectedSubcategory ?? ''}|${validFilter.text}`
+  const remoteFilter = Boolean(effectiveQuery || tagFilter)
+  const pageKey = `${selectedCategory ?? ''}|${selectedSubcategory ?? ''}|${validFilter.text}|${tagFilter ?? ''}`
   useLayoutEffect(() => {
     if (!compiledQuery.error) setValidFilter(compiledQuery)
   }, [compiledQuery])
@@ -388,7 +391,7 @@ function NavAppContent() {
   useEffect(() => {
     const requestId = ++searchRequestId.current
     searchPagePending.current = false
-    if (!paged || !effectiveQuery) {
+    if (!paged || !remoteFilter) {
       setRemoteLinks([])
       setRemotePinnedTotal(0)
       setRemoteNormalTotal(0)
@@ -400,7 +403,7 @@ function NavAppContent() {
     let active = true
     setSearchLoading(true)
     setSearchError(null)
-    void navApi.search(effectiveQuery, selectedSubcategory ?? selectedCategory, Boolean(selectedRoot && !selectedSubcategory && rootScope === 'all'), 0, requestTokens(unlocks))
+    void navApi.search(effectiveQuery, selectedSubcategory ?? selectedCategory, Boolean(selectedRoot && !selectedSubcategory && rootScope === 'all'), 0, requestTokens(unlocks), tagFilter)
       .then((result) => {
         if (!active || requestId !== searchRequestId.current) return
         setRemoteLinks(result.links)
@@ -418,16 +421,16 @@ function NavAppContent() {
       })
       .finally(() => { if (active && requestId === searchRequestId.current) setSearchLoading(false) })
     return () => { active = false }
-  }, [paged, effectiveQuery, selectedCategory, selectedSubcategory, selectedRoot, rootScope, unlocks, searchAttempt])
+  }, [paged, remoteFilter, effectiveQuery, tagFilter, selectedCategory, selectedSubcategory, selectedRoot, rootScope, unlocks, searchAttempt])
   async function loadMoreSearch(): Promise<void> {
     const offset = remoteNextOffset
-    if (!paged || !effectiveQuery || offset === null || searchPagePending.current) return
+    if (!paged || !remoteFilter || offset === null || searchPagePending.current) return
     const requestId = searchRequestId.current
     searchPagePending.current = true
     setSearchLoading(true)
     setSearchError(null)
     try {
-      const result = await navApi.search(effectiveQuery, selectedSubcategory ?? selectedCategory, Boolean(selectedRoot && !selectedSubcategory && rootScope === 'all'), offset, requestTokens(unlocks))
+      const result = await navApi.search(effectiveQuery, selectedSubcategory ?? selectedCategory, Boolean(selectedRoot && !selectedSubcategory && rootScope === 'all'), offset, requestTokens(unlocks), tagFilter)
       if (requestId !== searchRequestId.current) return
       setRemoteLinks((current) => [...new Map([...current, ...result.links].map((link) => [link.id, link])).values()])
       setRemotePinnedTotal(result.pinnedTotal)
@@ -463,7 +466,7 @@ function NavAppContent() {
     return { roots: visibleRoots, children: visibleChildren, filtering: true }
   }, [categories, categoryFilter, pinyinVersion])
   const scopedLinks = useMemo(() => {
-    if (paged && effectiveQuery) return remoteLinks
+    if (paged && remoteFilter) return remoteLinks
     let scoped = links
     if (selectedSubcategory) scoped = links.filter((link) => link.categoryId === selectedSubcategory)
     else if (selectedRoot && subcategories.length > 0 && rootScope === 'self') scoped = links.filter((link) => link.categoryId === selectedRoot.id)
@@ -471,9 +474,9 @@ function NavAppContent() {
       const scope = new Set([selectedCategory, ...categories.filter((category) => category.parentId === selectedCategory).map((category) => category.id)])
       scoped = links.filter((link) => scope.has(link.categoryId))
     }
-    return scoped.filter(matcher)
-  }, [links, selectedCategory, selectedSubcategory, categories, matcher, selectedRoot, subcategories.length, rootScope, paged, effectiveQuery, remoteLinks])
-  const showSmart = !selectedCategory && !selectedSubcategory && !effectiveQuery
+    return scoped.filter((link) => (!tagFilter || link.tags.includes(tagFilter)) && matcher(link))
+  }, [links, selectedCategory, selectedSubcategory, categories, matcher, selectedRoot, subcategories.length, rootScope, paged, remoteFilter, remoteLinks, tagFilter])
+  const showSmart = !selectedCategory && !selectedSubcategory && !remoteFilter
   const recent = useMemo(() => {
     if (!showSmart) return []
     if (paged) return recentLinks
@@ -513,33 +516,33 @@ function NavAppContent() {
     unlockTokens: requestTokens(unlocks),
   }), [selectedCategory, selectedRoot?.name, selectedSubcategory, selectedSubcategoryName, query, counts.total, scopedLinks.length, pinned.length, categories, unlocks])
   const normal = useMemo(() => scopedLinks.filter((link) => !link.pinned).sort((a, b) => a.sortOrder - b.sortOrder), [scopedLinks])
-  const displayNormalTotal = paged && effectiveQuery ? remoteNormalTotal : (selectedCategory || selectedSubcategory ? normal.length : (normalTotal ?? normal.length))
-  const hasMoreNormal = paged && (effectiveQuery ? remoteNextOffset !== null && remoteNormalTotal > 0 : nextOffset !== null)
-  const displayPinnedTotal = paged && effectiveQuery ? remotePinnedTotal : (selectedCategory || selectedSubcategory ? pinned.length : (pinnedTotal ?? pinned.length))
-  const hasMorePinned = paged && (effectiveQuery ? remoteNextOffset !== null && remotePinnedTotal > 0 : nextOffset !== null)
+  const displayNormalTotal = paged && remoteFilter ? remoteNormalTotal : (selectedCategory || selectedSubcategory ? normal.length : (normalTotal ?? normal.length))
+  const hasMoreNormal = paged && (remoteFilter ? remoteNextOffset !== null && remoteNormalTotal > 0 : nextOffset !== null)
+  const displayPinnedTotal = paged && remoteFilter ? remotePinnedTotal : (selectedCategory || selectedSubcategory ? pinned.length : (pinnedTotal ?? pinned.length))
+  const hasMorePinned = paged && (remoteFilter ? remoteNextOffset !== null && remotePinnedTotal > 0 : nextOffset !== null)
   useEffect(() => {
     const node = loadMoreRef.current
     if (!node || !hasMoreNormal || searchLoading || loadingMore) return
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) {
-        if (effectiveQuery) void loadMoreSearch()
+        if (remoteFilter) void loadMoreSearch()
         else void loadMore()
       }
     }, { rootMargin: '800px 0px' })
     observer.observe(node)
     return () => observer.disconnect()
-  }, [hasMoreNormal, effectiveQuery, searchLoading, loadingMore, pageKey, loadMore])
+  }, [hasMoreNormal, remoteFilter, searchLoading, loadingMore, pageKey, loadMore])
   const collectionPartial = paged && nextOffset !== null
-  const canSortPinned = !selectedCategory && !effectiveQuery && !collectionPartial
+  const canSortPinned = !selectedCategory && !remoteFilter && !collectionPartial
   const normalScopeId = selectedSubcategory ?? (selectedRoot && (subcategories.length === 0 || rootScope === 'self') ? selectedRoot.id : null)
-  const canSortNormal = !effectiveQuery && Boolean(normalScopeId) && !collectionPartial
-  const pageLoading = effectiveQuery ? searchLoading : loadingMore
+  const canSortNormal = !remoteFilter && Boolean(normalScopeId) && !collectionPartial
+  const pageLoading = remoteFilter ? searchLoading : loadingMore
   function advancePinned(): void {
-    if (effectiveQuery) void loadMoreSearch()
+    if (remoteFilter) void loadMoreSearch()
     else void loadMore()
   }
   function advanceNormal(): void {
-    if (effectiveQuery) void loadMoreSearch()
+    if (remoteFilter) void loadMoreSearch()
     else void loadMore()
   }
   const detailed = settings.display.cardStyle === 'detailed' && settings.display.density === 'comfortable'
@@ -838,6 +841,17 @@ function NavAppContent() {
                 className="max-w-[var(--nav-engine-max-width)]"
               />
             )}
+            {tags.length > 0 && (
+              <Select
+                aria-label={t('nav.tags.filter')}
+                value={tagFilter ?? ''}
+                onChange={(event) => setTagFilter(event.target.value || null)}
+                className="max-w-[var(--nav-tag-filter-max-width)]"
+              >
+                <option value="">{t('nav.tags.all')}</option>
+                {tags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
+              </Select>
+            )}
             <div className="relative min-w-[var(--nav-search-field-min-width)] flex-1">
               <FilterInput
                 inputRef={searchRef}
@@ -951,13 +965,13 @@ function NavAppContent() {
             </section>
           )}
 
-          {paged && effectiveQuery && searchError && (
+          {paged && remoteFilter && searchError && (
             <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--danger)] bg-[var(--danger-soft)] px-3 py-2 text-[length:var(--text-12)] text-[var(--danger)]">
               <span>{searchError}</span>
               <Button size="sm" variant="ghost" onClick={() => remoteNextOffset !== null ? void loadMoreSearch() : setSearchAttempt((value) => value + 1)}>{t('common.retry')}</Button>
             </div>
           )}
-          {paged && effectiveQuery && searchLoading && remoteLinks.length === 0 && <LoadingBlock label={t('common.loading')} />}
+          {paged && remoteFilter && searchLoading && remoteLinks.length === 0 && <LoadingBlock label={t('common.loading')} />}
 
           {pinned.length > 0 && (
             <section className="mb-5">
@@ -997,7 +1011,7 @@ function NavAppContent() {
             {normal.length === 0 && !hasMoreNormal && pinned.length > 0 ? (
               <p className="rounded-[var(--r-md)] border border-dashed border-[var(--border-subtle)] px-3 py-5 text-center text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('nav.empty.no_more')}</p>
             ) : normal.length === 0 && !hasMoreNormal ? (
-              <Empty art="folder" title={effectiveQuery ? t('nav.empty_search.title') : t('nav.empty.title')} description={effectiveQuery ? t('nav.empty_search.description') : t('nav.empty.description')} action={!effectiveQuery ? <div className="flex flex-wrap justify-center gap-2"><Button icon={<Plus size={13} />} onClick={() => openEditor()}>{t('nav.add')}</Button><Button variant="secondary" icon={<Upload size={13} />} onClick={() => setImportOpen(true)}>{t('nav.import_short')}</Button></div> : undefined} />
+              <Empty art="folder" title={remoteFilter ? t('nav.empty_search.title') : t('nav.empty.title')} description={remoteFilter ? t('nav.empty_search.description') : t('nav.empty.description')} action={!remoteFilter ? <div className="flex flex-wrap justify-center gap-2"><Button icon={<Plus size={13} />} onClick={() => openEditor()}>{t('nav.add')}</Button><Button variant="secondary" icon={<Upload size={13} />} onClick={() => setImportOpen(true)}>{t('nav.import_short')}</Button></div> : undefined} />
             ) : (
               <>
                 <NavLinkGrid

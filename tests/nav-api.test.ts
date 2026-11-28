@@ -1109,6 +1109,35 @@ describe('link CRUD, pinning and ordering', () => {
     })).status).toBe(400)
   })
 
+  it('normalizes, persists and filters link tags without leaking locked tags', async () => {
+    const open = await createCategory(USER_A, 'Open tags')
+    const tagged = await createLink(USER_A, open.id, 'Tagged', { tags: ['Work', 'work', '阅读'] })
+    expect(tagged.tags).toEqual(['work', '阅读'])
+    const byTag = await json<NavSearchResult>(await call('GET', `/api/nav/search?tag=${encodeURIComponent('work')}`))
+    expect(byTag.links.map((link) => link.id)).toContain(tagged.id)
+
+    const locked = await createCategory(USER_A, 'Locked tags', { passwordMode: 'custom', password: '12345678' })
+    const unlockHeaders = await seedUnlock(USER_A, locked.id, '12345678')
+    await createLink(USER_A, locked.id, 'Hidden tagged', { tags: ['secret-tag'] }, unlockHeaders)
+    const bootstrap = await json<NavBootstrap>(await call('GET', '/api/nav'))
+    expect(bootstrap.tags).toContain('work')
+    expect(bootstrap.tags).not.toContain('secret-tag')
+    expect((await json<NavSearchResult>(await call('GET', '/api/nav/search?tag=secret-tag'))).total).toBe(0)
+
+    const patched = await call('PATCH', `/api/nav/links/${tagged.id}`, { body: { tags: ['new'] } })
+    expect((await json<{ link: NavLink }>(patched)).link.tags).toEqual(['new'])
+  })
+
+  it('round-trips link tags through backup v2', async () => {
+    const category = await createCategory(USER_A, 'Backup tags')
+    await createLink(USER_A, category.id, 'Tagged backup', { tags: ['backup', 'reading'] })
+    const backup = await json<NavBackup>(await call('GET', '/api/nav/backup'))
+    expect(backup.links[0]?.tags).toEqual(['backup', 'reading'])
+    expect((await call('POST', '/api/nav/backup/restore', { body: backup })).status).toBe(200)
+    const result = await json<NavSearchResult>(await call('GET', '/api/nav/search?tag=backup'))
+    expect(result.links[0]?.tags).toEqual(['backup', 'reading'])
+  })
+
   it('patches fields, moves categories, pins and unpins, and deletes visits', async () => {
     const firstCategory = await createCategory(USER_A, 'First')
     const secondCategory = await createCategory(USER_A, 'Second')

@@ -11,7 +11,7 @@ import { initI18n, t } from '../src/client/lib/i18n'
 import { renderElement, type RenderedElement } from '../src/client/lib/test-render'
 
 const category: NavCategory = { id: 'a'.repeat(26), name: 'Tools', icon: 'folder', parentId: null, hasPassword: false, passwordMode: 'none', sortOrder: 0, createdAt: 1 }
-const first: NavLink = { id: 'b'.repeat(26), title: 'First', url: 'https://example.com/path?utm_source=a', icon: null, description: null, categoryId: category.id, pinned: false, pinnedOrder: 0, sortOrder: 0, createdAt: 1, updatedAt: 1 }
+const first: NavLink = { id: 'b'.repeat(26), title: 'First', url: 'https://example.com/path?utm_source=a', icon: null, description: null, categoryId: category.id, tags: [], pinned: false, pinnedOrder: 0, sortOrder: 0, createdAt: 1, updatedAt: 1 }
 const second: NavLink = { ...first, id: 'c'.repeat(26), title: 'Second', url: 'http://example.com/path', sortOrder: 1 }
 const bootstrap: NavBootstrap = { categories: [category], links: [], visits: {}, settings: DEFAULT_NAV_SETTINGS, webdav: { url: '', username: '', hasPassword: false }, counts: { total: 0, byCategory: {} }, serverTime: 1 }
 let rendered: RenderedElement | null = null

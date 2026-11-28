@@ -44,6 +44,7 @@ function makeLink(overrides: Partial<NavLink> & Pick<NavLink, 'id' | 'title' | '
   return {
     icon: null,
     description: null,
+    tags: [],
     pinned: false,
     pinnedOrder: 0,
     sortOrder: 0,
@@ -429,6 +430,7 @@ describe('JSON backup import', () => {
         { id: '10', title: 'One', url: 'https://one.example.com/', icon: null, description: null, categoryId: '1', pinned: false, pinnedOrder: 0, sortOrder: 0, createdAt: 1_700_000_000 },
       ],
     })
+    await flush()
     const merge = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === t('nav.json.merge'))
     if (!merge) throw new Error('No merge button')
     act(() => merge.click())

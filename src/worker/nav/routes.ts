@@ -21,7 +21,7 @@ import {
   NavSearchSettingsSchema,
   NavWebdavSettingsPutSchema,
 } from '@shared/nav/validation'
-import { NAV_LIMITS, isNavId, normalizeLinkUrl } from '@shared/nav/model'
+import { NAV_LIMITS, isNavId, normalizeLinkUrl, normalizeNavTag } from '@shared/nav/model'
 import { NavStore } from './store'
 import { navDuplicateGroups } from './duplicates'
 import { hiddenCategories } from './selectors'
@@ -149,8 +149,11 @@ navDataRoutes.get('/search', async (c) => {
   const categoryId = c.req.query('categoryId') ?? null
   if (categoryId && !isNavId(categoryId)) throw ApiError.badRequest('Invalid category id')
   const includeChildren = c.req.query('includeChildren') === '1'
+  const rawTag = c.req.query('tag') ?? ''
+  if (rawTag.length > NAV_LIMITS.tagLength) throw ApiError.badRequest('Invalid tag')
+  const tag = rawTag ? normalizeNavTag(rawTag) : null
   const offset = pageOffset(c.req.query('offset'))
-  return c.json(await nav.search(await unlocked(c), query, categoryId, includeChildren, offset))
+  return c.json(await nav.search(await unlocked(c), query, categoryId, includeChildren, offset, tag))
 })
 
 navDataRoutes.get('/duplicates', async (c) => {
@@ -266,6 +269,7 @@ navDataRoutes.post('/links', async (c) => {
     url,
     icon: input.icon?.trim() || null,
     description: input.description?.trim() || null,
+    tags: input.tags,
     categoryId: input.categoryId,
     pinned: Boolean(input.pinned),
   })
@@ -285,6 +289,7 @@ navDataRoutes.patch('/links/:id', async (c) => {
   }
   if (input.icon !== undefined) patch.icon = input.icon?.trim() || null
   if (input.description !== undefined) patch.description = input.description?.trim() || null
+  if (input.tags !== undefined) patch.tags = input.tags
   if (input.categoryId !== undefined) patch.categoryId = input.categoryId
   if (input.pinned !== undefined) patch.pinned = input.pinned
   const link = await nav.updateLink(c.req.param('id'), patch)

@@ -24,6 +24,7 @@ export function rowToLink(row: NavLinkRow): NavLink {
     icon: row.icon,
     description: row.description,
     categoryId: row.category_id,
+    tags: [],
     pinned: Boolean(row.pinned),
     pinnedOrder: row.pinned_order,
     sortOrder: row.sort_order,
