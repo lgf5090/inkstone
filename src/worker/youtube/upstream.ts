@@ -471,7 +471,15 @@ function upstreamRefusal(status: number, body: JsonObject | null, key: string): 
       )
     }
   }
-  if (status === 400 || status === 404) {
+  if (reason === 'keyInvalid' || reason === 'keyExpired' || reason === 'accessNotConfigured') {
+    return new ApiError(
+      503,
+      'youtube_not_configured',
+      message || 'The YouTube API key is invalid or cannot access the YouTube Data API',
+      { reason },
+    )
+  }
+  if (status === 404) {
     return new ApiError(404, 'youtube_not_found', message || 'The YouTube resource was not found')
   }
   if (status >= 500) {

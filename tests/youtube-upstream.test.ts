@@ -961,23 +961,67 @@ describe('youtube list routes', () => {
 })
 
 describe('youtube upstream errors', () => {
-  it('maps a quota refusal to 429 with the upstream reason', async () => {
+  it.each([
+    ['keyInvalid', 400],
+    ['keyExpired', 400],
+    ['accessNotConfigured', 403],
+  ])('maps the upstream %s refusal to a localized configuration error', async (reason, status) => {
+    stubFetch(() => json({
+      error: {
+        message: `The API key test-key is not valid (${reason})`,
+        errors: [{ reason }],
+      },
+    }, status))
+
+    const response = await get('/videos/vid00000001')
+    expect(response.status).toBe(503)
+    const body = await read<ApiErrorBody>(response)
+    expect(body.error.code).toBe('youtube_not_configured')
+    expect(body.error.details?.reason).toBe(reason)
+    expect(body.error.message).not.toContain('test-key')
+  })
+
+  it.each([
+    ['invalidParameter', 400],
+    ['unknown', 400],
+  ])('keeps an ordinary upstream 400 with reason %s out of the not-found mapping', async (reason, status) => {
+    stubFetch(() => json({
+      error: { message: 'The request parameters are invalid', errors: [{ reason }] },
+    }, status))
+
+    const response = await get('/videos/vid00000001')
+    expect(response.status).toBe(502)
+    const body = await read<ApiErrorBody>(response)
+    expect(body.error.code).toBe('youtube_upstream')
+  })
+
+  it.each([
+    ['quotaExceeded', 403],
+    ['rateLimitExceeded', 403],
+    ['', 429],
+  ])('keeps the upstream %s refusal on the dedicated quota state', async (reason, status) => {
     stubFetch(() => json({
       error: {
         message: 'The request cannot be completed because you have exceeded your quota.',
-        errors: [{ reason: 'quotaExceeded' }],
+        errors: reason ? [{ reason }] : [],
       },
-    }, 403))
+    }, status))
 
     const response = await get('/videos/vid00000001')
     expect(response.status).toBe(429)
     const body = await read<ApiErrorBody>(response)
     expect(body.error.code).toBe('youtube_quota_exceeded')
-    expect(body.error.details?.reason).toBe('quotaExceeded')
+    expect(body.error.details?.reason).toBe(reason || 'rateLimitExceeded')
   })
 
-  it('maps an upstream 404 to youtube_not_found', async () => {
-    stubFetch(() => json({ error: { message: 'Video not found' } }, 404))
+  it.each([
+    ['', 404],
+    ['videoNotFound', 404],
+  ])('keeps the upstream %s refusal on the not-found state', async (reason, status) => {
+    stubFetch(() => json({
+      error: { message: 'Video not found', errors: reason ? [{ reason }] : [] },
+    }, status))
+
     const response = await get('/videos/vid00000001')
     expect(response.status).toBe(404)
     const body = await read<ApiErrorBody>(response)
