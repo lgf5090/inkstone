@@ -531,7 +531,7 @@ describe('deleting a track', () => {
     expect(await store.quotaUsage()).toEqual({ bytes: 0, count: 0 })
   })
 
-  it('keeps an object a download still names', async () => {
+  it('cancels active downloads and releases their object reference when the track is deleted', async () => {
     const key = 'music/mp3/u1/t1-original.mp3'
     const track = await createTrack({ r2Key: key })
     await store.registerObject({ r2Key: key, trackId: track.id, format: 'mp3', quality: 'original', size: 100 })
@@ -541,10 +541,11 @@ describe('deleting a track', () => {
     ).run(track.id, key)
 
     const result = await store.deleteTrack(track.id)
-    expect(result.queuedObjects).toEqual([])
-    expect(await store.objectReferenceCount(key)).toBe(1)
-    expect(await store.quotaUsage()).toEqual({ bytes: 100, count: 1 })
-    expect(await store.removeObject(key)).toBe(false)
+    expect(result.queuedObjects).toEqual([key])
+    expect(await store.objectReferenceCount(key)).toBe(0)
+    expect(await store.quotaUsage()).toEqual({ bytes: 0, count: 0 })
+    expect(sqlite.prepare(`SELECT COUNT(*) AS count FROM music_download WHERE id = 'd1'`).get()).toEqual({ count: 0 })
+    expect(await store.removeObject(key)).toBe(true)
   })
 })
 
@@ -684,5 +685,29 @@ describe('music pagination', () => {
     expect(musicPageOffset(1, 50)).toBe(0)
     expect(musicPageOffset(3, 20)).toBe(40)
     expect(musicPageOffset(0, 0)).toBe(0)
+  })
+})
+
+describe('music remediation data contracts', () => {
+  it('bulk-upserts one hundred new tracks without changing provider identities', async () => {
+    const inputs = Array.from({ length: 100 }, (_, index) => trackInput({
+      providerId: `bulk-${index}`,
+      title: `Bulk ${index}`,
+    }))
+    const saved = await store.upsertTracks(inputs)
+    expect(saved).toHaveLength(100)
+    expect(new Set(saved.map((track) => track.id)).size).toBe(100)
+    expect(count('music_track')).toBe(100)
+    const refreshed = await store.upsertTracks([inputs[0]!])
+    expect(refreshed[0]?.id).toBe(saved[0]?.id)
+  })
+
+  it('searches artist names without matching JSON keys and rejects oversized patterns', async () => {
+    const track = await createTrack({ title: 'Only Song', artists: [{ id: 'artist-1', name: 'Alice' }] })
+    await store.recordHistory({ trackId: track.id })
+    expect((await store.listHistory({ q: 'name' })).total).toBe(0)
+    expect((await store.listHistory({ q: 'id' })).total).toBe(0)
+    expect((await store.listHistory({ q: 'Alice' })).total).toBe(1)
+    await expect(store.listHistory({ q: '汉'.repeat(30) })).rejects.toThrow('too long')
   })
 })

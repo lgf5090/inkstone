@@ -5274,6 +5274,19 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     skipIfColumnExists: { table: 'rss_article', column: 'content_released' },
     statements: [`ALTER TABLE rss_article ADD COLUMN content_released INTEGER NOT NULL DEFAULT 0`],
   },
+  {
+    version: 480,
+    statements: [
+      `DROP INDEX IF EXISTS idx_music_track_provider`,
+      `DROP INDEX IF EXISTS idx_music_lyric_ai_track`,
+      `CREATE INDEX IF NOT EXISTS idx_music_track_provider_updated
+        ON music_track(user_id, provider, updated_at DESC, id DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_music_playlist_item_track
+        ON music_playlist_item(user_id, track_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_music_history_track
+        ON music_history(user_id, track_id)`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

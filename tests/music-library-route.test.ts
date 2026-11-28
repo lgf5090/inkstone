@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { Hono } from 'hono'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
+import { MUSIC_LIMITS } from '../src/shared/music/constants'
 import { errorResponse } from '../src/worker/lib/errors'
 import type { AppBindings } from '../src/worker/env'
 import { musicRoutes } from '../src/worker/routes/music'
@@ -481,6 +482,22 @@ describe('music routes', () => {
     expect([...bucket.objects.keys()].some((key) => key.includes(playlist.id))).toBe(false)
   })
 
+  it('counts playlist covers against the same storage quota', async () => {
+    await db.prepare(
+      `INSERT INTO music_object (user_id, r2_key, track_id, format, quality, size, sha256, created_at)
+       VALUES (?, 'music/mp3/full.mp3', NULL, 'mp3', 'original', ?, '', 1)`,
+    ).bind(ALICE, MUSIC_LIMITS.quotaBytes - 1).run()
+    const playlist = await json<{ id: string }>(await send('POST', '/library/playlists', { name: 'Quota' }))
+    const form = new FormData()
+    form.append('cover', new File([PNG_1PX], 'cover.png', { type: 'image/png' }))
+    const response = await app.request(`/api/music/library/playlists/${playlist.id}/cover`, {
+      method: 'POST',
+      body: form,
+    }, env())
+    expect(response.status).toBe(413)
+    expect([...bucket.objects.keys()].some((key) => key.includes(playlist.id))).toBe(false)
+  })
+
   it('refuses a playedAt outside the Date range instead of poisoning the summary', async () => {
     const saved = await json<{ tracks: Array<{ id: string }> }>(
       await send('POST', '/library/tracks', { tracks: [track] }),
@@ -491,6 +508,17 @@ describe('music routes', () => {
     })
     expect(rejected.status).toBe(400)
     expect((await send('GET', '/library/history/summary')).status).toBe(200)
+  })
+
+  it('refuses a future playedAt instead of letting it evict real history', async () => {
+    const saved = await json<{ tracks: Array<{ id: string }> }>(
+      await send('POST', '/library/tracks', { tracks: [track] }),
+    )
+    const rejected = await send('POST', '/library/history', {
+      trackId: saved.tracks[0]!.id,
+      playedAt: Date.now() + 10 * 60_000,
+    })
+    expect(rejected.status).toBe(400)
   })
 
   it('caps a reorder request before building D1 statements', async () => {

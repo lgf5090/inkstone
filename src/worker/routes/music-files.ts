@@ -10,10 +10,11 @@
 import { Hono, type Context } from 'hono'
 import { MUSIC_LIMITS, MUSIC_MIME_BY_FORMAT, isMusicFormat } from '@shared/music/constants'
 import { parseMusicAlistProviderId, parseMusicWebdavProviderId, type MusicTrack } from '@shared/music/model'
-import type { AppBindings } from '../env'
+import type { AppBindings, Env } from '../env'
 import { ApiError } from '../lib/errors'
 import { contentDisposition } from '../lib/http-range'
 import { readStreamWithinLimit } from '../lib/request'
+import { createMinuteBudget } from '../lib/rate-limit'
 import { requireAuth } from '../middleware/auth'
 import { MusicStore } from '../music/store'
 import { musicProviderFor } from '../music/providers/account'
@@ -24,8 +25,10 @@ import { fetchMusicObject } from '../music/cloud/webdav'
 import {
   MUSIC_COVER_CACHE_CONTROL,
   hasMusicStorage,
+  headMusicObject,
   readMusicObjectStream,
   requireMusicStorage,
+  type MusicObjectStream,
 } from '../music/storage'
 import {
   fetchRelayableMusicSource,
@@ -41,6 +44,7 @@ const COVER_MIME_BY_EXTENSION: Record<string, string> = {
   avif: 'image/avif',
 }
 const COVER_FETCH_TIMEOUT_MS = 15_000
+const providerCoverBudget = createMinuteBudget(60, 'Too many cover requests. Try again in a minute.')
 /** Raster formats only: an SVG from a cover host is markup, not a picture this route should relay. */
 const COVER_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'])
 /** Netease's image CDN labels JPEG as `image/jpg`, which is not the registered `image/jpeg` type. */
@@ -54,14 +58,20 @@ export const musicFileRoutes = new Hono<AppBindings>()
 musicFileRoutes.use('*', requireAuth)
 
 musicFileRoutes.get('/stream/:trackId', async (c) => {
-  const track = await ownedTrack(c, 'trackId')
+  const id = c.req.param('trackId')
+  if (!id || id.length > 128) throw ApiError.notFound('Track not found')
+  const userId = c.get('userId')
+  const playback = await new MusicStore(c.env.DB, userId).getPlaybackTrack(id)
+  if (!playback) throw ApiError.notFound('Track not found')
+  const { track, settings, cookieCiphertext } = playback
   if (track.provider === 'webdav') return serveWebdavTrack(c, track)
   if (track.provider === 'alist') return serveAlistTrack(c, track)
-  const userId = c.get('userId')
-  const provider = track.r2Key ? undefined : await musicProviderFor(c.env, userId, { spendBudget: false })
-  const settings = track.r2Key ? null : await new MusicStore(c.env.DB, userId).getSettings()
+  const provider = track.r2Key ? undefined : await musicProviderFor(c.env, userId, {
+    spendBudget: false,
+    cookieCiphertext,
+  })
   const resolver = settings ? createMusicSourceResolver(track, settings) : undefined
-  const cacheKey = track.r2Key ? undefined : `${userId}:${track.id}:${settings?.quality ?? ''}`
+  const cacheKey = track.r2Key ? undefined : `${userId}:${track.id}:${settings?.quality ?? ''}:${resolver?.cacheKey ?? ''}`
   return serveMusicStream(c.env, track, c.req.raw, provider, settings?.quality, resolver, cacheKey)
 })
 
@@ -177,6 +187,7 @@ async function bodyForMethod(method: string, upstream: Response): Promise<BodyIn
 musicFileRoutes.get('/provider-cover', async (c) => {
   const url = c.req.query('url') ?? ''
   if (!url || url.length > 2_048) throw ApiError.badRequest('A cover address is required')
+  providerCoverBudget(c.get('userId'))
   return proxiedProviderCoverResponse(url, c.req.raw)
 })
 
@@ -184,8 +195,13 @@ musicFileRoutes.get('/cover/:trackId', async (c) => {
   const track = await ownedTrack(c, 'trackId')
 
   if (track.coverKey && hasMusicStorage(c.env)) {
-    const object = await readMusicObjectStream(c.env, track.coverKey)
-    if (object) return storedCoverResponse(object, track, c.req.header('if-none-match'))
+    const stored = await storedMusicObjectResponse(
+      c.env,
+      track.coverKey,
+      c.req.header('if-none-match'),
+      (object) => storedCoverResponse(object, track, c.req.header('if-none-match')),
+    )
+    if (stored) return stored
   }
   if (track.coverUrl) return proxiedProviderCoverResponse(track.coverUrl, c.req.raw)
   if (track.coverKey) requireMusicStorage(c.env)
@@ -200,9 +216,14 @@ musicFileRoutes.get('/cover/playlist/:playlistId', async (c) => {
   const key = await store.getPlaylistCoverKey(id)
   if (!key) throw ApiError.notFound('This playlist has no cover')
   requireMusicStorage(c.env)
-  const object = await readMusicObjectStream(c.env, key)
-  if (!object) throw ApiError.notFound('This playlist cover is no longer stored')
-  return storedImageResponse(object, key, c.req.header('if-none-match'))
+  const stored = await storedMusicObjectResponse(
+    c.env,
+    key,
+    c.req.header('if-none-match'),
+    (object) => storedImageResponse(object, key, c.req.header('if-none-match')),
+  )
+  if (stored) return stored
+  throw ApiError.notFound('This playlist cover is no longer stored')
 })
 
 musicFileRoutes.get('/export/track/:id', async (c) => {
@@ -247,6 +268,26 @@ function storedCoverResponse(
   ifNoneMatch?: string,
 ): Response {
   return storedImageResponse(object, track.coverKey ?? '', ifNoneMatch)
+}
+
+function etagMatches(etag: string | null, ifNoneMatch?: string): boolean {
+  return Boolean(etag && ifNoneMatch && ifNoneMatch.split(',').some((tag) => tag.trim() === etag))
+}
+
+async function storedMusicObjectResponse(
+  env: Env,
+  key: string,
+  ifNoneMatch: string | undefined,
+  render: (object: MusicObjectStream) => Response,
+): Promise<Response | null> {
+  if (ifNoneMatch) {
+    const head = await headMusicObject(env, key)
+    if (etagMatches(head?.etag ?? null, ifNoneMatch)) {
+      return new Response(null, { status: 304, headers: { ETag: head!.etag! } })
+    }
+  }
+  const object = await readMusicObjectStream(env, key)
+  return object ? render(object) : null
 }
 
 function storedImageResponse(

@@ -725,6 +725,30 @@ export class MusicStore {
     })
   }
 
+  async getPlaybackTrack(id: string): Promise<{ track: MusicTrack; cookieCiphertext: string | null; settings: MusicSettings | null } | null> {
+    const row = await this.db.prepare(
+      `SELECT ${TRACK_COLUMNS_T},
+              (SELECT cookie_ciphertext FROM music_account
+                WHERE user_id = t.user_id AND provider = 'netease') AS account_cookie,
+              (SELECT settings FROM music_setting WHERE user_id = t.user_id) AS settings_json
+         FROM music_track t
+        WHERE t.user_id = ?1
+          AND (t.id = ?2 OR (t.provider = 'netease' AND t.provider_id = ?2))
+        ORDER BY CASE WHEN t.id = ?2 THEN 0 ELSE 1 END
+        LIMIT 1`,
+    ).bind(this.userId, id).first<TrackRow & { account_cookie: string | null; settings_json: string | null }>()
+    if (!row) return null
+    let settings: MusicSettings | null = null
+    if (row.settings_json) {
+      try {
+        settings = normalizeMusicSettings(parseStoredObject<MusicSettings>(row.settings_json, 'music settings'))
+      } catch (error) {
+        console.warn('[inkstone] Music settings could not be read; using defaults:', error)
+      }
+    }
+    return { track: toTrack(row), cookieCiphertext: row.account_cookie, settings }
+  }
+
   async findTrack(provider: MusicProviderId, providerId: string): Promise<MusicTrack | null> {
     const row = await this.trackRowByProvider(provider, providerId)
     return row ? toTrack(row) : null
@@ -839,6 +863,111 @@ export class MusicStore {
     return created
   }
 
+  async upsertTracks(inputs: readonly MusicTrackInput[]): Promise<MusicTrack[]> {
+    if (inputs.length === 0) return []
+    const identities = JSON.stringify(inputs.map((input) => ({ provider: input.provider, providerId: input.providerId })))
+    const { results } = await this.db.prepare(
+      `SELECT ${TRACK_COLUMNS} FROM music_track
+        WHERE user_id = ?1
+          AND EXISTS (
+            SELECT 1 FROM json_each(?2) AS identity
+             WHERE json_extract(identity.value, '$.provider') = provider
+               AND json_extract(identity.value, '$.providerId') = provider_id
+          )`,
+    ).bind(this.userId, identities).all<TrackRow>()
+    const existing = new Map(results.map((row) => [`${row.provider}:${row.provider_id}`, row]))
+    const created = new Map<string, string>()
+    const statements: D1PreparedStatement[] = []
+    const ids = inputs.map((input) => {
+      const key = `${input.provider}:${input.providerId}`
+      const row = existing.get(key)
+      if (row) {
+        if (input.updatedAt === 0) {
+          const programId = row.program_id || input.programId || ''
+          const description = row.description || input.description || ''
+          if (programId !== row.program_id || description !== row.description) {
+            statements.push(this.db.prepare(
+              `UPDATE music_track SET program_id = ?3, description = ?4 WHERE user_id = ?1 AND id = ?2`,
+            ).bind(this.userId, row.id, programId, description))
+          }
+          return row.id
+        }
+        const now = Date.now()
+        statements.push(this.db.prepare(
+          `UPDATE music_track SET
+             kind = ?3, title = ?4, artists = ?5, album = ?6, album_id = ?7, cover_url = ?8,
+             cover_key = ?9, duration_ms = ?10, format = ?11, bitrate = ?12, size = ?13,
+             sha256 = ?14, r2_key = ?15, source = ?16, source_quality = ?17, program_id = ?18,
+             description = ?19, updated_at = ?20
+           WHERE user_id = ?1 AND id = ?2`,
+        ).bind(
+          this.userId,
+          row.id,
+          input.kind ?? row.kind,
+          input.title,
+          JSON.stringify(input.artists ?? parseArtists(row.artists)),
+          input.album ?? row.album,
+          input.albumId ?? row.album_id,
+          input.coverUrl ?? row.cover_url,
+          input.coverKey ?? row.cover_key,
+          input.durationMs ?? row.duration_ms,
+          input.format ?? row.format,
+          input.bitrate === undefined ? row.bitrate : input.bitrate,
+          input.size === undefined ? row.size : input.size,
+          input.sha256 ?? row.sha256,
+          input.r2Key === undefined ? row.r2_key : input.r2Key,
+          input.source ?? (row.source || input.provider),
+          input.sourceQuality ?? row.source_quality,
+          input.programId ?? row.program_id,
+          input.description ?? row.description,
+          now,
+        ))
+        return row.id
+      }
+      const prior = created.get(key)
+      if (prior) return prior
+      const id = input.id ?? newId()
+      created.set(key, id)
+      const now = Date.now()
+      statements.push(this.db.prepare(
+        `INSERT INTO music_track (${TRACK_COLUMNS})
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)`,
+      ).bind(
+        this.userId,
+        id,
+        input.provider,
+        input.providerId,
+        input.kind ?? 'song',
+        input.title,
+        JSON.stringify(input.artists ?? []),
+        input.album ?? '',
+        input.albumId ?? '',
+        input.coverUrl ?? '',
+        input.coverKey ?? '',
+        input.durationMs ?? 0,
+        input.format ?? '',
+        input.bitrate ?? null,
+        input.size ?? null,
+        input.sha256 ?? '',
+        input.r2Key ?? null,
+        input.source ?? input.provider,
+        input.sourceQuality ?? '',
+        input.programId ?? '',
+        input.description ?? '',
+        now,
+        now,
+      ))
+      return id
+    })
+    if (statements.length > 0) await this.db.batch(statements)
+    const saved = await this.getTracks(ids)
+    const byId = new Map(saved.map((track) => [track.id, track]))
+    return ids.flatMap((id) => {
+      const track = byId.get(id)
+      return track ? [track] : []
+    })
+  }
+
   /**
    * Delete one track and every row that names it.
    *
@@ -868,7 +997,9 @@ export class MusicStore {
       const refs = await this.db.prepare(
         `SELECT
            (SELECT COUNT(*) FROM music_track WHERE user_id = ?1 AND r2_key = ?2 AND id <> ?3) AS track_refs,
-           (SELECT COUNT(*) FROM music_download WHERE user_id = ?1 AND r2_key = ?2) AS download_refs`,
+           (SELECT COUNT(*) FROM music_download
+             WHERE user_id = ?1 AND r2_key = ?2
+               AND status NOT IN ('queued', 'running', 'paused')) AS download_refs`,
       ).bind(this.userId, key, id).first<{ track_refs: number; download_refs: number }>()
       if ((refs?.track_refs ?? 0) > 0 || (refs?.download_refs ?? 0) > 0) continue
       queued.push(key)
@@ -903,6 +1034,9 @@ export class MusicStore {
       this.db.prepare(`DELETE FROM music_favorite WHERE user_id = ?1 AND track_id = ?2`)
         .bind(this.userId, id),
       this.db.prepare(`DELETE FROM music_history WHERE user_id = ?1 AND track_id = ?2`)
+        .bind(this.userId, id),
+      this.db.prepare(`DELETE FROM music_download
+        WHERE user_id = ?1 AND track_id = ?2 AND status IN ('queued', 'running', 'paused')`)
         .bind(this.userId, id),
       this.db.prepare(`DELETE FROM music_lyric WHERE user_id = ?1 AND track_key = ?2`)
         .bind(this.userId, trackKey),
@@ -970,7 +1104,8 @@ export class MusicStore {
              WHERE user_id = ?1 AND cover_key = j.value
                AND id NOT IN (SELECT value FROM json_each(?3))) AS cover_refs,
            (SELECT COUNT(*) FROM music_download
-             WHERE user_id = ?1 AND r2_key = j.value) AS download_refs
+             WHERE user_id = ?1 AND r2_key = j.value
+               AND status NOT IN ('queued', 'running', 'paused')) AS download_refs
          FROM json_each(?2) AS j`,
       ).bind(this.userId, keysJson, idsJson).all<{
         key: string
@@ -1009,6 +1144,9 @@ export class MusicStore {
         WHERE user_id = ?1 AND track_id IN (SELECT value FROM json_each(?2))`).bind(this.userId, idsJson),
       this.db.prepare(`DELETE FROM music_history
         WHERE user_id = ?1 AND track_id IN (SELECT value FROM json_each(?2))`).bind(this.userId, idsJson),
+      this.db.prepare(`DELETE FROM music_download
+        WHERE user_id = ?1 AND track_id IN (SELECT value FROM json_each(?2))
+          AND status IN ('queued', 'running', 'paused')`).bind(this.userId, idsJson),
       this.db.prepare(`DELETE FROM music_lyric
         WHERE user_id = ?1 AND track_key IN (SELECT value FROM json_each(?2))`).bind(this.userId, trackKeysJson),
       this.db.prepare(`DELETE FROM music_lyric_ai
@@ -1437,7 +1575,12 @@ export class MusicStore {
     // `~` escapes LIKE's own wildcards, so a typed % or _ searches for that character instead of
     // widening the match. The value is still bound as a parameter; it is never concatenated into SQL.
     const pattern = rawQuery ? `%${rawQuery.replace(/[~%_]/g, '~$&')}%` : ''
-    const matches = `(?2 = '' OR t.title LIKE ?2 ESCAPE '~' OR t.artists LIKE ?2 ESCAPE '~'
+    if (pattern && new TextEncoder().encode(pattern).byteLength > 50) {
+      throw ApiError.badRequest('The history search is too long')
+    }
+    const matches = `(?2 = '' OR t.title LIKE ?2 ESCAPE '~'
+      OR EXISTS (SELECT 1 FROM json_each(t.artists) AS artist
+                  WHERE json_extract(artist.value, '$.name') LIKE ?2 ESCAPE '~')
       OR t.album LIKE ?2 ESCAPE '~')`
     const totalRow = await this.db.prepare(
       `SELECT COUNT(*) AS count FROM music_history h

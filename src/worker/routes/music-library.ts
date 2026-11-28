@@ -32,8 +32,10 @@ import { readFormDataWithinLimit, readJson } from '../lib/request'
 import {
   deleteMusicObjects,
   discardMusicObjects,
+  headMusicObject,
   musicCoverKeyFor,
   putMusicObject,
+  withMusicQuotaLease,
 } from '../music/storage'
 import {
   MUSIC_PAGE_LIMIT_MAX,
@@ -92,7 +94,8 @@ function integer(value: unknown, min: number, max: number, fallback: number, fie
 function historyPlayedAt(value: unknown): number | undefined {
   if (value === undefined) return undefined
   const parsed = typeof value === 'number' ? value : Number(value)
-  if (!Number.isFinite(parsed) || parsed < 0 || parsed > MUSIC_MAX_HISTORY_PLAYED_AT) {
+  const latest = Math.min(MUSIC_MAX_HISTORY_PLAYED_AT, Date.now() + 60_000)
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > latest) {
     throw ApiError.badRequest('Played time is outside the supported range')
   }
   return Math.trunc(parsed)
@@ -173,9 +176,7 @@ function trackInputOf(value: unknown): MusicTrackInput {
 }
 
 async function saveTracks(store: MusicStore, inputs: readonly MusicTrackInput[]): Promise<MusicTrack[]> {
-  const saved: MusicTrack[] = []
-  for (const input of inputs) saved.push(await store.upsertTrack(input))
-  return saved
+  return await store.upsertTracks(inputs)
 }
 
 export const musicLibraryRoutes = new Hono<AppBindings>()
@@ -471,30 +472,39 @@ musicLibraryRoutes.post('/playlists/:id/cover', async (c) => {
   const image = inspectMusicCover(bytes, file.type)
 
   const key = musicCoverKeyFor({ userId: c.get('userId'), trackId: id, extension: image.extension })
-  await putMusicObject(c.env, key, bytes, {
-    contentType: image.mime,
-    userId: c.get('userId'),
-    trackId: id,
-    kind: 'cover',
-  })
-  await store.registerObject({
-    r2Key: key,
-    trackId: id,
-    format: 'cover',
-    quality: 'original',
-    size: bytes.byteLength,
-  })
   const previous = await store.getPlaylistCoverKey(id)
-  const playlist = await store.updatePlaylist(id, {
-    coverKey: key,
-    coverUrl: `/api/music/media/cover/playlist/${id}?v=${Date.now()}`,
-  })
-  if (!playlist) throw ApiError.notFound('That playlist does not exist')
-  if (previous && previous !== key) {
-    if (await discardMusicObjects(c.env, store, [previous])) {
-      await store.unregisterObject(previous)
-    }
-  }
+  const previousSize = previous ? (await headMusicObject(c.env, previous))?.size ?? 0 : 0
+  const playlist = await withMusicQuotaLease(
+    c.env,
+    store,
+    Math.max(0, bytes.byteLength - previousSize),
+    async () => {
+      await putMusicObject(c.env, key, bytes, {
+        contentType: image.mime,
+        userId: c.get('userId'),
+        trackId: id,
+        kind: 'cover',
+      })
+      await store.registerObject({
+        r2Key: key,
+        trackId: id,
+        format: 'cover',
+        quality: 'original',
+        size: bytes.byteLength,
+      })
+      const updated = await store.updatePlaylist(id, {
+        coverKey: key,
+        coverUrl: `/api/music/media/cover/playlist/${id}?v=${Date.now()}`,
+      })
+      if (!updated) throw ApiError.notFound('That playlist does not exist')
+      if (previous && previous !== key) {
+        if (await discardMusicObjects(c.env, store, [previous])) {
+          await store.unregisterObject(previous)
+        }
+      }
+      return updated
+    },
+  )
   return c.json({ playlist })
 })
 

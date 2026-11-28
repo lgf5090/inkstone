@@ -39,7 +39,8 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     PRIMARY KEY (user_id, id),
     UNIQUE (user_id, provider, provider_id)
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_music_track_provider ON music_track(user_id, provider, provider_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_music_track_provider_updated
+    ON music_track(user_id, provider, updated_at DESC, id DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_music_track_sha ON music_track(user_id, sha256)`,
   `CREATE INDEX IF NOT EXISTS idx_music_track_size ON music_track(user_id, size)`,
   `CREATE INDEX IF NOT EXISTS idx_music_track_r2_key ON music_track(user_id, r2_key)`,
@@ -79,6 +80,8 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_music_playlist_item_order
     ON music_playlist_item(user_id, playlist_id, position)`,
+  `CREATE INDEX IF NOT EXISTS idx_music_playlist_item_track
+    ON music_playlist_item(user_id, track_id)`,
 
   `CREATE TABLE IF NOT EXISTS music_favorite (
     user_id TEXT NOT NULL,
@@ -105,6 +108,8 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_music_history_recent
     ON music_history(user_id, played_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_music_history_track
+    ON music_history(user_id, track_id)`,
 
   `CREATE TABLE IF NOT EXISTS music_recent (
     user_id TEXT NOT NULL,
@@ -202,8 +207,6 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, track_key, kind, lang)
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_music_lyric_ai_track
-    ON music_lyric_ai(user_id, track_key)`,
 
   `CREATE TABLE IF NOT EXISTS music_account (
     user_id TEXT NOT NULL,
@@ -291,22 +294,26 @@ export const MUSIC_REQUIRED_TABLES: readonly string[] = [
 ]
 
 export const MUSIC_REQUIRED_INDEXES: readonly string[] = [
-  'idx_music_track_provider',
+  'idx_music_track_provider_updated',
   'idx_music_track_sha',
   'idx_music_track_size',
+  'idx_music_track_r2_key',
+  'idx_music_track_cover_key',
   'idx_music_playlist_user',
   'idx_music_playlist_pinned',
   'idx_music_playlist_share',
   'idx_music_playlist_item_order',
+  'idx_music_playlist_item_track',
   'idx_music_favorite_recent',
   'idx_music_favorite_pinned',
   'idx_music_history_recent',
+  'idx_music_history_track',
   'idx_music_recent_time',
   'idx_music_download_queue',
+  'idx_music_download_key',
   'idx_music_object_sha',
   'idx_music_object_track',
   'idx_music_upload_status',
-  'idx_music_lyric_ai_track',
   'idx_music_mount_user',
   'idx_music_cleanup_created',
 ]
