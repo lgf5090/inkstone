@@ -51,7 +51,7 @@
 | M23 | P2 | 乐观更新逐项回滚与批量删除刷新 | TODO | - |
 | M24 | P2 | MediaSession 播放位置持续更新 | DONE | 5be951718 |
 | M25 | P2 | 大队列窗口化渲染 | TODO | - |
-| M26 | P2 | MusicApp 页面级懒加载 | TODO | - |
+| M26 | P2 | MusicApp 页面级懒加载 | DONE | fafbc57aa |
 | M27 | P2 | LRC offset、AI 补译、YRC 导出 | DONE | c251754ef |
 | M28 | P2 | 编辑当前曲同步播放器与 MediaSession | DONE | d5d4d6e5a |
 | M29 | P2 | FullLyrics 评论跳转可见 | DONE | 4deca8cef |
@@ -60,7 +60,7 @@
 | M32 | P2 | 远程封面同源代理与 Alist token 清理 | DONE | 4deca8cef |
 | M33 | P2 | 账号/分享错误不再伪装成未连接或不存在 | DONE | d5d4d6e5a + 4deca8cef |
 | M34 | P2 | 艺人动态加载更多 generation 隔离 | DONE | 4deca8cef |
-| M35 | P2 | 空上传远端清理失败可观测 | WIP | 4deca8cef（客户端日志已修；服务端待 WP2） |
+| M35 | P2 | 空上传远端清理失败可观测 | DONE | fafbc57aa |
 | M36 | P2 | 助手补齐队列/打开效果生产者 | TODO | - |
 | M37 | P2 | 下载格式明确源格式或真实转码边界 | DONE | 5b267e161 |
 | M38 | P2 | 历史聚合表、阈值/Cron 裁剪与跨年统计 | DONE | 5b267e161 |
@@ -84,7 +84,7 @@
 | M57 | P2 | 历史 playedAt 禁止未来挤占 | DONE | d9e5db0c3 |
 | M58 | P2 | 补齐/删除重复索引并更新清单 | DONE | d9e5db0c3 |
 | M59 | P2 | 分享 DO 逐 key/分片与 fallback 不全清 | DONE | 3fe0e3d22 |
-| M60 | P2 | 首页并行请求与公共目录缓存 | TODO | - |
+| M60 | P2 | 首页并行请求与公共目录缓存 | DONE | fafbc57aa |
 | M61 | P2 | 媒体 host/封面代理滥用面收敛 | DONE | 3fe0e3d22 + d9e5db0c3 |
 | M62 | P2 | 封面 304 使用 head/条件读取 | DONE | d9e5db0c3 |
 | M63 | P3 | 兼容字段/旧 URL/零调用端点 deprecation | TODO | - |
@@ -196,6 +196,7 @@
 - `5be951718`：WP4 切歌 generation、同曲刷新、MediaSession、大队列快照与助手效果串行；音乐全套 58 文件 / 533 用例通过。
 - `5b267e161`：WP5 有效播放、30 秒去重、按日聚合/热力图、迁移 481 与逐曲音源；类型检查与音乐全套通过。
 - `c251754ef`：WP8 歌词 offset/补译/YRC、设计令牌与静默失败日志；歌词测试通过。
+- `fafbc57aa`：WP9 页面懒加载、公共目录缓存与空上传清理日志；音乐全套通过。
 
 ## 提交规范
 
