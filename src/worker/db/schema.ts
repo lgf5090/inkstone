@@ -5274,6 +5274,28 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     skipIfColumnExists: { table: 'rss_article', column: 'content_released' },
     statements: [`ALTER TABLE rss_article ADD COLUMN content_released INTEGER NOT NULL DEFAULT 0`],
   },
+  {
+    // SQLite cannot change a primary key in place. The migration batch is atomic, so the staging table
+    // cannot be left behind by a failed attempt; running the completed sequence again copies the current
+    // rows through the same rebuild rather than treating the already-migrated table as empty.
+    version: 480,
+    statements: [
+      `CREATE TABLE nav_category_unlocks_multi (
+         user_id TEXT NOT NULL,
+         category_id TEXT NOT NULL,
+         token_hash TEXT NOT NULL,
+         expires_at INTEGER NOT NULL,
+         created_at INTEGER NOT NULL,
+         PRIMARY KEY (user_id, token_hash)
+       )`,
+      `INSERT INTO nav_category_unlocks_multi (user_id, category_id, token_hash, expires_at, created_at)
+       SELECT user_id, category_id, token_hash, expires_at, created_at FROM nav_category_unlocks`,
+      `DROP TABLE nav_category_unlocks`,
+      `ALTER TABLE nav_category_unlocks_multi RENAME TO nav_category_unlocks`,
+      `CREATE INDEX idx_nav_unlocks_expiry ON nav_category_unlocks(expires_at)`,
+      `CREATE INDEX idx_nav_unlocks_category ON nav_category_unlocks(user_id, category_id, expires_at)`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

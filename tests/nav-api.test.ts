@@ -445,9 +445,9 @@ describe('category passwords and unlock tokens', () => {
     expect(unlockBody.token).toMatch(/^[A-Za-z0-9_-]{43}$/)
     expect(unlockBody.expiresAt).toBeGreaterThan(Date.now() + 11 * 60 * 60 * 1000)
     const stored = sqlite.prepare('SELECT token_hash FROM nav_category_unlocks WHERE user_id = ? AND category_id = ?')
-      .get(USER_A, locked.id) as { token_hash: string }
-    expect(stored.token_hash).not.toBe(unlockBody.token)
-    expect(stored.token_hash).toBe(await sha256Hex(unlockBody.token))
+      .all(USER_A, locked.id) as Array<{ token_hash: string }>
+    expect(stored.some((row) => row.token_hash === unlockBody.token)).toBe(false)
+    expect(stored.map((row) => row.token_hash)).toContain(await sha256Hex(unlockBody.token))
 
     const unlocked = await json<NavBootstrap>(await call('GET', '/api/nav', {
       headers: { 'X-Nav-Unlocks': unlockBody.token },

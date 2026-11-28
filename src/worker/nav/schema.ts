@@ -88,10 +88,12 @@ export const NAV_SCHEMA_STATEMENTS: readonly string[] = [
     token_hash TEXT NOT NULL,
     expires_at INTEGER NOT NULL,
     created_at INTEGER NOT NULL,
-    PRIMARY KEY (user_id, category_id)
+    PRIMARY KEY (user_id, token_hash)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_nav_unlocks_expiry
      ON nav_category_unlocks(expires_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_nav_unlocks_category
+     ON nav_category_unlocks(user_id, category_id, expires_at)`,
 
   `CREATE TABLE IF NOT EXISTS nav_secrets (
     user_id TEXT NOT NULL,
@@ -133,4 +135,5 @@ export const NAV_REQUIRED_INDEXES = [
   'idx_nav_visits_user_time',
   'idx_nav_icons_user',
   'idx_nav_unlocks_expiry',
+  'idx_nav_unlocks_category',
 ] as const

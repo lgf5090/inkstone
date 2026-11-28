@@ -114,13 +114,22 @@ export async function createCategoryUnlock(
   const bytes = new Uint8Array(32)
   crypto.getRandomValues(bytes)
   const token = toBase64Url(bytes)
-  const expiresAt = Date.now() + UNLOCK_TTL_MS
-  await db
-    .prepare(`INSERT INTO nav_category_unlocks (user_id, category_id, token_hash, expires_at, created_at)
-      VALUES (?1, ?2, ?3, ?4, ?5)
-      ON CONFLICT(user_id, category_id) DO UPDATE SET token_hash = excluded.token_hash, expires_at = excluded.expires_at, created_at = excluded.created_at`)
-    .bind(userId, categoryId, await sha256Hex(token), expiresAt, Date.now())
-    .run()
+  const now = Date.now()
+  const expiresAt = now + UNLOCK_TTL_MS
+  await db.batch([
+    db.prepare(`INSERT INTO nav_category_unlocks (user_id, category_id, token_hash, expires_at, created_at)
+      VALUES (?1, ?2, ?3, ?4, ?5)`)
+      .bind(userId, categoryId, await sha256Hex(token), expiresAt, now),
+    db.prepare(`DELETE FROM nav_category_unlocks
+      WHERE user_id = ?1 AND category_id = ?2
+        AND rowid NOT IN (
+          SELECT rowid FROM nav_category_unlocks
+           WHERE user_id = ?1 AND category_id = ?2
+           ORDER BY created_at DESC, rowid DESC
+           LIMIT ?3
+        )`)
+      .bind(userId, categoryId, NAV_LIMITS.unlockTokens),
+  ])
   return { token, expiresAt }
 }
 
