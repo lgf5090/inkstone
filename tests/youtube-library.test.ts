@@ -337,8 +337,29 @@ describe('youtube library store', () => {
     expect((await library()).videos).toHaveLength(0)
   })
 
+  it('rejects malformed snapshot fields before writing them', async () => {
+    const badVideo = await send(ALICE, 'PUT', '/videos/vid000000001', {
+      data: { ...videoData('vid000000001'), title: 42 },
+    })
+    expect(badVideo.status).toBe(400)
+    expect((await errorBody(badVideo)).error.code).toBe('youtube_invalid_input')
+
+    const badChannel = await send(ALICE, 'PUT', '/channels/UCabcdefghijklmnopqrstuv', {
+      data: { ...channelData('UCabcdefghijklmnopqrstuv'), subscriberCount: -2 },
+    })
+    expect(badChannel.status).toBe(400)
+
+    const badPlaylist = await send(ALICE, 'PUT', '/playlists/PLabcdefghijklmnopqrstuv', {
+      data: { ...playlistData('PLabcdefghijklmnopqrstuv'), itemCount: -1 },
+    })
+    expect(badPlaylist.status).toBe(400)
+    expect((await library()).videos).toHaveLength(0)
+    expect((await library()).channels).toHaveLength(0)
+    expect((await library()).playlists).toHaveLength(0)
+  })
+
   it('rejects a snapshot above the byte ceiling with 413', async () => {
-    const oversized = videoData('vid000000001', { description: 'x'.repeat(YOUTUBE_MAX_DATA_BYTES) })
+    const oversized = { ...videoData('vid000000001'), extra: 'x'.repeat(YOUTUBE_MAX_DATA_BYTES) }
     const response = await send(ALICE, 'PUT', '/videos/vid000000001', { data: oversized })
     expect(response.status).toBe(413)
     expect((await errorBody(response)).error.code).toBe('payload_too_large')

@@ -6,6 +6,12 @@
  * helpers below translate between those rows and the shared model, and every failure the client can
  * cause is an `ApiError` so the route layer never has to invent an error shape.
  */
+import type { ZodTypeAny } from 'zod'
+import {
+  youtubeChannelSnapshotSchema,
+  youtubePlaylistSnapshotSchema,
+  youtubeVideoSnapshotSchema,
+} from '@shared/youtube/schemas'
 import type {
   SavedYouTubeChannel,
   SavedYouTubePlaylist,
@@ -288,15 +294,17 @@ function assertPathId(id: string): void {
   if (!isYoutubeId(id)) throw ApiError.badRequest('The YouTube id is invalid')
 }
 
-function assertData(data: unknown, id: string): Record<string, unknown> {
+function assertData(data: unknown, id: string, schema: ZodTypeAny): Record<string, unknown> {
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
     throw invalidInput('data must be an object')
   }
-  const record = data as Record<string, unknown>
-  if (!isYoutubeId(record.id) || record.id !== id) {
+  const parsed = schema.safeParse(data)
+  if (!parsed.success) throw invalidInput('data does not match the saved snapshot schema')
+  const record = parsed.data as Record<string, unknown>
+  if (record.id !== id) {
     throw invalidInput('data.id must match the id in the path')
   }
-  if (jsonByteLength(data) > YOUTUBE_MAX_DATA_BYTES) {
+  if (jsonByteLength(record) > YOUTUBE_MAX_DATA_BYTES) {
     throw ApiError.tooLarge('The saved snapshot is too large')
   }
   return record
@@ -363,7 +371,7 @@ export async function saveVideo(
   input: SaveWriteInput,
 ): Promise<SavedYouTubeVideo> {
   assertPathId(id)
-  const data = assertData(input.data, id)
+  const data = assertData(input.data, id, youtubeVideoSnapshotSchema)
   const pinned = input.pinned === undefined ? false : booleanField(input.pinned, 'pinned')
   const favorited = input.favorited === undefined ? false : booleanField(input.favorited, 'favorited')
   const tagIds = input.tagIds === undefined ? [] : tagIdsField(input.tagIds)
@@ -429,7 +437,7 @@ export async function saveChannel(
   input: SaveWriteInput,
 ): Promise<SavedYouTubeChannel> {
   assertPathId(id)
-  const data = assertData(input.data, id)
+  const data = assertData(input.data, id, youtubeChannelSnapshotSchema)
   const pinned = input.pinned === undefined ? false : booleanField(input.pinned, 'pinned')
   const tagIds = input.tagIds === undefined ? [] : tagIdsField(input.tagIds)
   if (input.tagIds !== undefined) await assertTagsExist(db, userId, tagIds)
@@ -483,7 +491,7 @@ export async function savePlaylist(
   input: SaveWriteInput,
 ): Promise<SavedYouTubePlaylist> {
   assertPathId(id)
-  const data = assertData(input.data, id)
+  const data = assertData(input.data, id, youtubePlaylistSnapshotSchema)
   const pinned = input.pinned === undefined ? false : booleanField(input.pinned, 'pinned')
   const favorited = input.favorited === undefined ? false : booleanField(input.favorited, 'favorited')
   const tagIds = input.tagIds === undefined ? [] : tagIdsField(input.tagIds)
