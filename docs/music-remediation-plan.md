@@ -27,10 +27,10 @@
 | ID | 优先级 | 任务 | 状态 | 完成提交 |
 |---|---|---|---|---|
 | M01 | P1 | 外部 upstream 禁止完整 Cookie 进入 URL | DONE | 3fe0e3d22 |
-| M02 | P1 | 修复切歌旧音频与旧 ended 竞态 | TODO | - |
-| M03 | P1 | 播放中 403/过期 URL 同曲刷新续播 | TODO | - |
+| M02 | P1 | 修复切歌旧音频与旧 ended 竞态 | DONE | 5be951718 |
+| M03 | P1 | 播放中 403/过期 URL 同曲刷新续播 | DONE | 5be951718 |
 | M04 | P1 | 设置加载完成前禁止保存，避免整文档覆盖 | DONE | d5d4d6e5a |
-| M05 | P1 | 助手客户端效果串行执行 | TODO | - |
+| M05 | P1 | 助手客户端效果串行执行 | DONE | 5be951718 |
 | M06 | P1 | 上传完成锁冲突可恢复，不遗留 multipart | DONE | d06a8f5c7 |
 | M07 | P1 | 封面写入纳入配额 lease | DONE | d9e5db0c3 |
 | M08 | P1 | 分享限流规范化 key、可信 IP、防降级绕过 | DONE | 3fe0e3d22 |
@@ -49,7 +49,7 @@
 | M21 | P2 | 历史与 R2 对象列表游标分页 | TODO | - |
 | M22 | P2 | 查询取消与搜索结果 key 校验 | WIP | 4deca8cef（结果 key/任务取消已修；底层 signal 待 WP8） |
 | M23 | P2 | 乐观更新逐项回滚与批量删除刷新 | TODO | - |
-| M24 | P2 | MediaSession 播放位置持续更新 | TODO | - |
+| M24 | P2 | MediaSession 播放位置持续更新 | DONE | 5be951718 |
 | M25 | P2 | 大队列窗口化渲染 | TODO | - |
 | M26 | P2 | MusicApp 页面级懒加载 | TODO | - |
 | M27 | P2 | LRC offset、AI 补译、YRC 导出 | TODO | - |
@@ -73,7 +73,7 @@
 | M45 | P3 | 拆分超大模块职责 | TODO | - |
 | M46 | P1 | sourcePriority 按顺序解析并支持回退 | DONE | 3fe0e3d22 + d06a8f5c7 |
 | M47 | P1 | 有效播放阈值、时长/完播补报、服务端去重 | TODO | - |
-| M48 | P1 | 超过 500 首队列不恢复旧快照 | TODO | - |
+| M48 | P1 | 超过 500 首队列不恢复旧快照 | DONE | 5be951718 |
 | M49 | P2 | 艺人搜索不使用 JSON 原文 LIKE | DONE | d9e5db0c3 |
 | M51 | P2 | 上传初始化预留进行中字节 | DONE | d06a8f5c7 |
 | M52 | P1 | Provider 工厂统一与 AI/播放预算计量 | DONE | 3fe0e3d22 |
@@ -193,6 +193,7 @@
 - `4deca8cef`：WP8 云盘死点击、上传隔离、搜索 key、评论跳转、MV 互斥、M3U 与 ARIA；6 个定点测试文件 / 42 用例通过。
 - `d06a8f5c7`：WP2 上传配额/完成锁、下载暂停饥饿/超期清理与 8 MiB 分片；3 个定点测试文件通过。
 - `d9e5db0c3`：WP3 批量 upsert、艺人/LIKE 搜索、封面配额、Range 单查询、304 与索引迁移；6 个定点测试文件通过。
+- `5be951718`：WP4 切歌 generation、同曲刷新、MediaSession、大队列快照与助手效果串行；音乐全套 58 文件 / 533 用例通过。
 
 ## 提交规范
 
