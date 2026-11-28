@@ -5275,21 +5275,21 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     statements: [`ALTER TABLE rss_article ADD COLUMN content_released INTEGER NOT NULL DEFAULT 0`],
   },
   {
-    version: 480,
+    version: 498,
     skipIfColumnExists: { table: 'scriptshub_publications', column: 'allow_versions' },
     statements: [
       `ALTER TABLE scriptshub_publications ADD COLUMN allow_versions INTEGER NOT NULL DEFAULT 0`,
     ],
   },
   {
-    version: 481,
+    version: 499,
     skipIfColumnExists: { table: 'scriptshub_snippets', column: 'row_version' },
     statements: [
       `ALTER TABLE scriptshub_snippets ADD COLUMN row_version INTEGER NOT NULL DEFAULT 0`,
     ],
   },
   {
-    version: 482,
+    version: 500,
     statements: [
       `CREATE TRIGGER IF NOT EXISTS trg_scriptshub_snippets_save_guard
          BEFORE UPDATE OF row_version ON scriptshub_snippets
@@ -5300,7 +5300,7 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     ],
   },
   {
-    version: 483,
+    version: 501,
     statements: [
       `CREATE TABLE IF NOT EXISTS scriptshub_restore_stage (
          user_id TEXT NOT NULL,
@@ -5312,7 +5312,7 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     ],
   },
   {
-    version: 484,
+    version: 502,
     statements: [
       `CREATE TABLE IF NOT EXISTS scriptshub_rate_limits (
          user_id TEXT NOT NULL,
@@ -5324,7 +5324,7 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     ],
   },
   {
-    version: 485,
+    version: 503,
     statements: [
       `CREATE VIRTUAL TABLE IF NOT EXISTS scriptshub_files_fts USING fts5(
          file_id UNINDEXED,
@@ -5351,7 +5351,7 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     ],
   },
   {
-    version: 486,
+    version: 504,
     skipIfColumnExists: { table: 'scriptshub_snippets', column: 'deleted_at' },
     statements: [
       `ALTER TABLE scriptshub_snippets ADD COLUMN deleted_at INTEGER`,
@@ -5360,14 +5360,14 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     ],
   },
   {
-    version: 487,
+    version: 505,
     skipIfColumnExists: { table: 'scriptshub_revisions', column: 'is_protected' },
     statements: [
       `ALTER TABLE scriptshub_revisions ADD COLUMN is_protected INTEGER NOT NULL DEFAULT 0`,
     ],
   },
   {
-    version: 488,
+    version: 506,
     skipIfColumnExists: { table: 'scriptshub_snippets', column: 'content_safe' },
     statements: [
       `ALTER TABLE scriptshub_snippets ADD COLUMN content_safe INTEGER NOT NULL DEFAULT 0`,
@@ -5375,28 +5375,28 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     ],
   },
   {
-    version: 489,
+    version: 507,
     skipIfColumnExists: { table: 'scriptshub_snippets', column: 'history_safe' },
     statements: [
       `ALTER TABLE scriptshub_snippets ADD COLUMN history_safe INTEGER NOT NULL DEFAULT 0`,
     ],
   },
   {
-    version: 490,
+    version: 508,
     skipIfColumnExists: { table: 'scriptshub_snippets', column: 'file_count' },
     statements: [
       `ALTER TABLE scriptshub_snippets ADD COLUMN file_count INTEGER NOT NULL DEFAULT 0`,
     ],
   },
   {
-    version: 491,
+    version: 509,
     skipIfColumnExists: { table: 'scriptshub_snippets', column: 'char_count' },
     statements: [
       `ALTER TABLE scriptshub_snippets ADD COLUMN char_count INTEGER NOT NULL DEFAULT 0`,
     ],
   },
   {
-    version: 492,
+    version: 510,
     skipIfColumnExists: { table: 'scriptshub_snippets', column: 'preview' },
     statements: [
       `ALTER TABLE scriptshub_snippets ADD COLUMN preview TEXT NOT NULL DEFAULT ''`,

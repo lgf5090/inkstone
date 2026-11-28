@@ -130,8 +130,8 @@ async function request(form: FormData, bindings: AppBindings['Bindings'] = env):
 beforeEach(async () => {
   sqlite = new DatabaseSync(':memory:')
   sqlite.exec(SCHEMA_STATEMENTS.join(';'))
-  const migration = SCHEMA_MIGRATIONS.find((entry) => entry.version === 483)
-  expect(migration, 'migration 483 must create the restore staging table').toBeDefined()
+  const migration = SCHEMA_MIGRATIONS.find((entry) => entry.version === 501)
+  expect(migration, 'migration 501 must create the restore staging table').toBeDefined()
   for (const statement of migration!.statements) sqlite.exec(statement)
   account(USER)
   account(OTHER)

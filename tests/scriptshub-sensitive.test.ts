@@ -47,7 +47,7 @@ describe('published script secret scan', () => {
   })
 
   it('pauses existing version-enabled publications until history is rescanned', () => {
-    const migration = SCHEMA_MIGRATIONS.find((entry) => entry.version === 488)
+    const migration = SCHEMA_MIGRATIONS.find((entry) => entry.version === 506)
     expect(migration?.statements).toContain(
       'UPDATE scriptshub_publications SET is_enabled = 0 WHERE is_enabled = 1 AND allow_versions = 1',
     )
