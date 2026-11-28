@@ -91,7 +91,8 @@ describe('the pure formatting rules', () => {
 
   it('reads a published time in the reader locale', () => {
     const now = new Date('2026-10-29T12:00:00Z').getTime()
-    expect(formatPublished('2200-01-01T00:00:00Z', 'en-US', now)).toBe('now')
+    expect(formatPublished(new Date(now + 60_000).toISOString(), 'en-US', now)).toBe('in 1 minute')
+    expect(formatPublished(new Date(now + 3_600_000).toISOString(), 'en-US', now)).toBe('in 1 hour')
     expect(formatPublished('2026-10-29T09:00:00Z', 'en-US', now)).toBe('3 hours ago')
     expect(formatPublished('2026-10-20T09:00:00Z', 'en-US', now)).toBe('10/20/2026')
     expect(formatPublished('', 'en-US', now)).toBe('')

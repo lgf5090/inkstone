@@ -333,6 +333,13 @@ export function formatPublished(iso: string, locale: string, now: number = Date.
   const time = new Date(iso).getTime()
   if (!Number.isFinite(time)) return ''
   const diff = now - time
+  if (diff < 0) {
+    const until = -diff
+    if (until < 3_600_000) return relative(locale, Math.max(1, Math.ceil(until / 60_000)), 'minute')
+    if (until < 86_400_000) return relative(locale, Math.ceil(until / 3_600_000), 'hour')
+    if (until < 7 * 86_400_000) return relative(locale, Math.ceil(until / 86_400_000), 'day')
+    return new Intl.DateTimeFormat(locale, { year: 'numeric', month: '2-digit', day: '2-digit' }).format(time)
+  }
   if (diff < 60_000) return relative(locale, 0, 'second')
   if (diff < 3_600_000) return relative(locale, -Math.floor(diff / 60_000), 'minute')
   if (diff < 86_400_000) return relative(locale, -Math.floor(diff / 3_600_000), 'hour')
