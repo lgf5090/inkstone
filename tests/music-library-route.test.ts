@@ -280,6 +280,50 @@ describe('music routes', () => {
     expect(after.items[0]).toMatchObject({ id: playlist.id, folderId: null })
   })
 
+  it('lets an accepted editor change items without granting owner-only controls', async () => {
+    const playlist = await json<{ id: string }>(await send('POST', '/library/playlists', { name: 'Shared mix' }))
+    const cover = new FormData()
+    cover.append('cover', new File([PNG_1PX], 'cover.png', { type: 'image/png' }))
+    expect((await app.request(`/api/music/library/playlists/${playlist.id}/cover`, {
+      method: 'POST', body: cover,
+    }, env())).status).toBe(200)
+    await db.prepare(
+      `INSERT INTO music_playlist_member
+         (owner_user_id, playlist_id, user_id, role, status, created_at, updated_at)
+       VALUES (?1, ?2, ?3, 'editor', 'accepted', 1, 1)`,
+    ).bind(ALICE, playlist.id, BOB).run()
+
+    mocks.userId = BOB
+    const shared = await json<{ items: Array<{ id: string; ownerId: string; role: string }> }>(
+      await send('GET', '/library/playlists'),
+    )
+    expect(shared.items.find((entry) => entry.id === playlist.id)).toMatchObject({ ownerId: ALICE, role: 'editor' })
+    expect((await send('GET', `/media/cover/playlist/${playlist.id}`)).status).toBe(200)
+    expect((await send('GET', `/library/playlists/${playlist.id}/items`)).status).toBe(200)
+    const added = await send('POST', `/library/playlists/${playlist.id}/items`, {
+      tracks: [{ ...track, providerId: 'shared-editor-track', title: 'Editor pick', r2Key: 'music/mp3/bob/private.mp3' }],
+    })
+    expect(added.status).toBe(200)
+    expect(await json<{ items: Array<{ title: string }> }>(added)).toMatchObject({ items: [{ title: 'Editor pick' }] })
+    expect((await send('PATCH', `/library/playlists/${playlist.id}`, { name: 'No' })).status).toBe(404)
+    expect((await send('DELETE', `/library/playlists/${playlist.id}`)).status).toBe(404)
+    expect((await send('POST', `/library/playlists/${playlist.id}/share`)).status).toBe(404)
+
+    mocks.userId = ALICE
+    const ownerView = await json<{ items: Array<{ title: string; r2Key: string | null }> }>(await send('GET', `/library/playlists/${playlist.id}/items`))
+    expect(ownerView.items.map((entry) => entry.title)).toEqual(['Editor pick'])
+    expect(ownerView.items[0]?.r2Key).toBeNull()
+
+    mocks.userId = BOB
+    await db.prepare(
+      `DELETE FROM music_playlist_member WHERE owner_user_id = ?1 AND playlist_id = ?2 AND user_id = ?3`,
+    ).bind(ALICE, playlist.id, BOB).run()
+    expect((await send('GET', `/library/playlists/${playlist.id}/items`)).status).toBe(404)
+
+    mocks.userId = 'c'.repeat(26)
+    expect((await send('GET', `/library/playlists/${playlist.id}/items`)).status).toBe(404)
+  })
+
   it('publishes a read-only playlist projection and revokes it on demand', async () => {
     const playlist = await json<{ id: string }>(await send('POST', '/library/playlists', {
       name: 'Shared',

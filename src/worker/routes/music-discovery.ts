@@ -231,7 +231,10 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     if (c.req.query('provider') === 'local') {
       return guarded(c, async () => {
         const page = pageOf(c)
-        const store = new MusicStore(c.env.DB, c.get('userId'))
+        const caller = new MusicStore(c.env.DB, c.get('userId'))
+        const access = await caller.resolvePlaylistAccess(id)
+        if (!access) throw ApiError.notFound('That playlist does not exist')
+        const store = access.ownerId === c.get('userId') ? caller : new MusicStore(c.env.DB, access.ownerId)
         const playlist = await store.getPlaylist(id)
         if (!playlist) throw ApiError.notFound('That playlist does not exist')
         const items = await store.listPlaylistItems(id, { page: page.page, limit: page.limit })

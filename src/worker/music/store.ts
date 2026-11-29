@@ -325,6 +325,8 @@ interface PlaylistFolderRow {
 
 interface PlaylistRow {
   user_id: string
+  owner_id?: string
+  role?: string
   id: string
   name: string
   description: string
@@ -522,6 +524,8 @@ function toTrack(row: TrackRow): MusicTrack {
 function toPlaylist(row: PlaylistRow): MusicPlaylist {
   return {
     id: row.id,
+    ownerId: row.owner_id ?? row.user_id,
+    role: row.role === 'editor' ? 'editor' : 'owner',
     name: row.name,
     description: row.description,
     coverUrl: row.cover_url,
@@ -766,20 +770,20 @@ export class MusicStore {
     })
   }
 
-  async getPlaybackTrack(id: string): Promise<{ track: MusicTrack; cookieCiphertext: string | null; settings: MusicSettings | null; sourceOverride: string | null } | null> {
+  async getPlaybackTrack(id: string, accountUserId = this.userId): Promise<{ track: MusicTrack; cookieCiphertext: string | null; settings: MusicSettings | null; sourceOverride: string | null } | null> {
     const row = await this.db.prepare(
       `SELECT ${TRACK_COLUMNS_T},
               (SELECT cookie_ciphertext FROM music_account
-                WHERE user_id = t.user_id AND provider = 'netease') AS account_cookie,
-              (SELECT settings FROM music_setting WHERE user_id = t.user_id) AS settings_json,
+                WHERE user_id = ?3 AND provider = 'netease') AS account_cookie,
+              (SELECT settings FROM music_setting WHERE user_id = ?3) AS settings_json,
               (SELECT source FROM music_source_override
-                WHERE user_id = t.user_id AND track_key = t.provider || ':' || t.provider_id) AS override_source
+                WHERE user_id = ?3 AND track_key = t.provider || ':' || t.provider_id) AS override_source
          FROM music_track t
         WHERE t.user_id = ?1
           AND (t.id = ?2 OR (t.provider = 'netease' AND t.provider_id = ?2))
         ORDER BY CASE WHEN t.id = ?2 THEN 0 ELSE 1 END
         LIMIT 1`,
-    ).bind(this.userId, id).first<TrackRow & { account_cookie: string | null; settings_json: string | null; override_source: string | null }>()
+    ).bind(this.userId, id, accountUserId).first<TrackRow & { account_cookie: string | null; settings_json: string | null; override_source: string | null }>()
     if (!row) return null
     let settings: MusicSettings | null = null
     if (row.settings_json) {
@@ -1336,16 +1340,63 @@ export class MusicStore {
 
   async listPlaylists(): Promise<MusicPlaylist[]> {
     const { results } = await this.db.prepare(
-      `SELECT p.user_id, p.id, p.name, p.description, p.cover_url, p.cover_key, p.provider,
-              p.provider_id, p.kind, p.folder_id, p.sort_order, p.pinned_at, p.share_slug, p.created_at,
+      `SELECT p.user_id AS owner_id, p.id, p.name, p.description, p.cover_url, p.cover_key, p.provider,
+              p.provider_id, p.kind,
+              CASE WHEN p.user_id = ?1 THEN p.folder_id ELSE NULL END AS folder_id,
+              p.sort_order,
+              CASE WHEN p.user_id = ?1 THEN p.pinned_at ELSE NULL END AS pinned_at,
+              CASE WHEN p.user_id = ?1 THEN p.share_slug ELSE NULL END AS share_slug,
+              p.created_at,
               p.updated_at,
+              CASE WHEN p.user_id = ?1 THEN 'owner' ELSE m.role END AS role,
               (SELECT COUNT(*) FROM music_playlist_item i
                 WHERE i.user_id = p.user_id AND i.playlist_id = p.id) AS track_count
          FROM music_playlist p
-        WHERE p.user_id = ?1
-        ORDER BY (p.pinned_at IS NULL), p.pinned_at DESC, p.sort_order, p.created_at, p.id`,
+         LEFT JOIN music_playlist_member m
+           ON m.owner_user_id = p.user_id AND m.playlist_id = p.id
+          AND m.user_id = ?1 AND m.status = 'accepted'
+        WHERE p.user_id = ?1 OR m.user_id IS NOT NULL
+        ORDER BY CASE WHEN p.user_id = ?1 THEN 0 ELSE 1 END,
+                 (p.pinned_at IS NULL), p.pinned_at DESC, p.sort_order, p.created_at, p.id`,
     ).bind(this.userId).all<PlaylistRow>()
-    return results.map(toPlaylist)
+    const seen = new Set<string>()
+    return results.filter((row) => {
+      if (seen.has(row.id)) return false
+      seen.add(row.id)
+      return true
+    }).map(toPlaylist)
+  }
+
+  async resolvePlaylistAccess(id: string): Promise<{ ownerId: string; role: 'owner' | 'editor' } | null> {
+    const row = await this.db.prepare(
+      `SELECT p.user_id AS owner_id,
+              CASE WHEN p.user_id = ?1 THEN 'owner' ELSE m.role END AS role
+         FROM music_playlist p
+         LEFT JOIN music_playlist_member m
+           ON m.owner_user_id = p.user_id AND m.playlist_id = p.id
+          AND m.user_id = ?1 AND m.status = 'accepted'
+        WHERE p.id = ?2 AND (p.user_id = ?1 OR m.user_id IS NOT NULL)
+        ORDER BY CASE WHEN p.user_id = ?1 THEN 0 ELSE 1 END
+        LIMIT 1`,
+    ).bind(this.userId, id).first<{ owner_id: string; role: string }>()
+    if (!row) return null
+    return { ownerId: row.owner_id, role: row.role === 'editor' ? 'editor' : 'owner' }
+  }
+
+  async resolveTrackAccess(id: string): Promise<{ ownerId: string } | null> {
+    if (await this.getTrack(id)) return { ownerId: this.userId }
+    const row = await this.db.prepare(
+      `SELECT i.user_id AS owner_id
+         FROM music_playlist_item i
+         JOIN music_playlist p ON p.user_id = i.user_id AND p.id = i.playlist_id
+         LEFT JOIN music_playlist_member m
+           ON m.owner_user_id = p.user_id AND m.playlist_id = p.id
+          AND m.user_id = ?1 AND m.status = 'accepted'
+        WHERE i.track_id = ?2
+          AND (p.user_id = ?1 OR m.user_id IS NOT NULL)
+        LIMIT 1`,
+    ).bind(this.userId, id).first<{ owner_id: string }>()
+    return row ? { ownerId: row.owner_id } : null
   }
 
   async getPlaylist(id: string): Promise<MusicPlaylist | null> {
@@ -1487,6 +1538,8 @@ export class MusicStore {
 
   async deletePlaylist(id: string): Promise<boolean> {
     const results = await this.db.batch([
+      this.db.prepare(`DELETE FROM music_playlist_member WHERE owner_user_id = ?1 AND playlist_id = ?2`)
+        .bind(this.userId, id),
       this.db.prepare(`DELETE FROM music_playlist_item WHERE user_id = ?1 AND playlist_id = ?2`)
         .bind(this.userId, id),
       this.db.prepare(`DELETE FROM music_playlist WHERE user_id = ?1 AND id = ?2`)
@@ -1495,7 +1548,7 @@ export class MusicStore {
         WHERE user_id = ?1 AND kind = 'playlist' AND provider_id = ?2`)
         .bind(this.userId, id),
     ])
-    return Boolean(results[1]?.meta.changes)
+    return Boolean(results[2]?.meta.changes)
   }
 
   /** Write the shelf order the reader dragged: the ids become positions zero through n. */

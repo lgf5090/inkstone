@@ -189,6 +189,30 @@ describe('music playlists', () => {
     expect((await store.listPlaylistFolders()).map((entry) => entry.id)).toEqual([second.id])
   })
 
+  it('lists accepted shared playlists at the collaborator root and resolves editor access without copying the playlist', async () => {
+    const folder = await store.createPlaylistFolder('Owner folder')
+    const playlist = await store.createPlaylist({ name: 'Shared', folderId: folder.id })
+    const track = await createTrack({ providerId: 'shared-track' })
+    await store.addPlaylistItem(playlist.id, track.id)
+    sqlite.prepare(
+      `INSERT INTO music_playlist_member
+         (owner_user_id, playlist_id, user_id, role, status, created_at, updated_at)
+       VALUES ('u1', ?1, 'u2', 'editor', 'accepted', 1, 1)`,
+    ).run(playlist.id)
+
+    expect(await other.listPlaylists()).toEqual([
+      expect.objectContaining({ id: playlist.id, ownerId: 'u1', role: 'editor', folderId: null, pinnedAt: null, shareSlug: null }),
+    ])
+    expect(await other.resolvePlaylistAccess(playlist.id)).toEqual({ ownerId: 'u1', role: 'editor' })
+    expect(await other.resolveTrackAccess(track.id)).toEqual({ ownerId: 'u1' })
+    expect(await store.resolveTrackAccess(track.id)).toEqual({ ownerId: 'u1' })
+    expect(await store.resolvePlaylistAccess(playlist.id)).toEqual({ ownerId: 'u1', role: 'owner' })
+    expect(await other.getPlaylist(playlist.id)).toBeNull()
+
+    await store.deletePlaylist(playlist.id)
+    expect(count('music_playlist_member')).toBe(0)
+  })
+
   it('adds, orders, reorders and removes items', async () => {
     const playlist = await store.createPlaylist({ name: 'List' })
     const first = await createTrack({ providerId: '1' })
@@ -801,6 +825,7 @@ describe('music remediation data contracts', () => {
     await store.saveSourceOverride({ trackKey: `netease:${track.providerId}`, source: 'custom', config: {} })
     const playback = await store.getPlaybackTrack(track.id)
     expect(playback?.sourceOverride).toBe('custom')
+    expect((await store.getPlaybackTrack(track.id, 'u2'))?.sourceOverride).toBeNull()
     await store.deleteSourceOverride(`netease:${track.providerId}`)
     expect((await store.getPlaybackTrack(track.id))?.sourceOverride).toBeNull()
   })

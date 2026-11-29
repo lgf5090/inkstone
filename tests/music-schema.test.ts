@@ -143,6 +143,20 @@ describe('the music tables', () => {
     expect(() => insertTrack('u2', 't2', '42')).not.toThrow()
   })
 
+  it('keeps one membership per account, owner and playlist', () => {
+    const insert = (userId: string, ownerId: string, playlistId: string): void => {
+      sqlite.prepare(
+        `INSERT INTO music_playlist_member
+           (user_id, owner_user_id, playlist_id, role, status, created_at, updated_at)
+         VALUES (?1, ?2, ?3, 'editor', 'pending', 1, 1)`,
+      ).run(userId, ownerId, playlistId)
+    }
+    insert('u2', 'u1', 'p1')
+    expect(() => insert('u2', 'u1', 'p1')).toThrow()
+    expect(() => insert('u3', 'u1', 'p1')).not.toThrow()
+    expect(() => insert('u2', 'u4', 'p1')).not.toThrow()
+  })
+
   it('keep one row per playlist item, favourite, recent container, download and subscription', () => {
     sqlite.prepare(
       `INSERT INTO music_playlist_item (user_id, playlist_id, track_id, position, added_at)

@@ -9,6 +9,7 @@ import { cn } from '../../../lib/cn'
 import { navigateToAddress } from '../../../lib/app-history'
 import { musicText } from './labels'
 import { PlaylistFolderSection } from './PlaylistFolderSection'
+import { PlaylistInvitesSection } from './PlaylistInvitesSection'
 
 interface NavItem {
   path: string
@@ -97,6 +98,7 @@ export function MusicSidebar({
         </p>
         {SHELF.map((item) => <NavLink key={item.path} item={item} current={pathname} />)}
       </div>
+      <PlaylistInvitesSection />
       <PlaylistFolderSection pathname={pathname} />
       <div className="mt-2 flex flex-col gap-0.5 border-t border-[var(--border-subtle)] pt-2">
         <NavLink item={{ path: '/music/user', labelKey: 'music.user.me', icon: UserRound }} current={pathname} />

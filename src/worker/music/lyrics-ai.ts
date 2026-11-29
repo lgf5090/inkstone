@@ -133,7 +133,11 @@ function oneShotError(error: unknown): ApiError {
 
 export async function translateMusicLyrics(input: TranslateMusicLyricsInput): Promise<MusicAiTranslateResponse> {
   const store = new MusicStore(input.env.DB, input.userId)
-  const track = await store.getTrack(input.trackId) ?? await store.findTrack('netease', input.trackId)
+  const localTrack = await store.getTrack(input.trackId) ?? await store.findTrack('netease', input.trackId)
+  const access = localTrack ? { ownerId: input.userId } : await store.resolveTrackAccess(input.trackId)
+  if (!access) throw ApiError.notFound('That track does not exist')
+  const trackStore = access.ownerId === input.userId ? store : new MusicStore(input.env.DB, access.ownerId)
+  const track = await trackStore.getTrack(input.trackId) ?? await trackStore.findTrack('netease', input.trackId)
   if (!track) throw ApiError.notFound('That track does not exist')
   if (track.provider !== 'netease') throw ApiError.notFound('No lyrics are available for this track')
   const trackKey = musicTrackKey(track.provider, track.providerId)

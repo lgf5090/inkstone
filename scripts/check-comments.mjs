@@ -43068,6 +43068,11 @@ const allowed = new Map([
     "/**\n * Decide the container from its leading bytes.\n *\n * ISO BMFF cannot tell an audio-only m4a from an mp4 without walking the boxes, so the declared\n * extension breaks that one tie; everything else is identified by its own signature. `null` means\n * the upload is not one of the accepted containers and must be refused.\n */",
     "/**\n * Validate a cover through the same image sniffing the attachment pipeline uses. SVG is absent on\n * purpose: it is executable markup, not a picture this app renders from user input.\n */",
   ]],
+  ["src/worker/music/playlist-members.ts", [
+    "/** Playlist invitations and the editor access granted when an invitee accepts. */",
+    "/** A repeated invite reopens a declined invitation but never changes a decided accepted one. */",
+    "/** Leave an accepted playlist, or withdraw an invitation before answering it. */",
+  ]],
   ["src/worker/music/providers/account.ts", [
     "/**\n * The provider a reader's account reads through.\n *\n * The stored Netease cookie is a ciphertext, so it is decrypted only for this call. A vault that\n * cannot open it degrades to anonymous reads (public tracks still play) and says so in the log rather\n * than pretending the account is connected. A deployment that points `MUSIC_UPSTREAM_API` at a\n * self-hosted NCM server uses the same cookie through that adapter.\n */",
   ]],
@@ -44808,6 +44813,10 @@ const allowed = new Map([
     "/**\n * Translate one track's provider lyric with the reader's own assistant model.\n *\n * Only an explicit request from the reader reaches this path: the lyric is sent to the model\n * provider they configured, and the answer is cached under the lyric's own hash so a second open is\n * free. Failures are separated by what the reader can do about them — activate a model, wait for the\n * daily ceiling, try a track that has lyrics, or retry the provider.\n */",
     "/**\n * One library snapshot by id. The uploads page keeps only the task row, so this is how a finished\n * upload becomes a playable track without listing the whole library on that screen.\n */",
     "/**\n * Remove library snapshots in one batch.\n *\n * Removing a snapshot is not deleting a remote file: a WebDAV or Alist reference only loses the row\n * that named it, while an R2 upload releases its object through the same ledger rule a single delete\n * uses. A foreign or already-gone id is reported as a skip so a page can select a mixed batch without\n * treating another account's id as an error it caused.\n */",
+  ]],
+  ["src/worker/routes/music-playlist-members.ts", [
+    "/** Owner-managed collaborators and the invitee's own accept/decline/leave actions. */",
+    "// Unknown usernames and self-invites have the same response as a delivered invitation.",
   ]],
   ["src/worker/routes/music-settings.ts", [
     "/**\n * Music preferences, plus the owner's custom resolver coordinates.\n *\n * Settings are one JSON document per account because they are only ever read as a whole. Every field\n * is rebuilt from `DEFAULT_MUSIC_SETTINGS` on the way in, so a stored document written by an older\n * build (or edited by hand) cannot leave the client with a missing property. `storageQuotaBytes` is\n * display-only and is always the server constant, never a client value.\n *\n * The resolver is configuration, not code: it stores a URL, HTTP method, parameters, a response path\n * and a quality map. Nothing here executes a script, and only the owner may change it because the\n * worker will later make outbound requests on those coordinates.\n */",

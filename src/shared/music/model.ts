@@ -115,6 +115,25 @@ export interface MusicTrack {
   updatedAt: number
 }
 
+export type MusicPlaylistRole = 'owner' | 'editor'
+
+export interface MusicPlaylistMember {
+  userId: string
+  username: string
+  name: string
+  role: 'editor'
+  status: 'pending' | 'accepted' | 'declined'
+  createdAt: number
+}
+
+export interface MusicPlaylistInvite {
+  playlistId: string
+  playlistName: string
+  ownerId: string
+  ownerName: string
+  createdAt: number
+}
+
 export interface MusicPlaylistFolder {
   id: string
   name: string
@@ -125,6 +144,8 @@ export interface MusicPlaylistFolder {
 
 export interface MusicPlaylist {
   id: string
+  ownerId: string
+  role: MusicPlaylistRole
   name: string
   description: string
   coverUrl: string

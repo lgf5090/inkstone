@@ -21,6 +21,7 @@ import type {
   MusicHistoryEntry,
   MusicPlaylist,
   MusicPlaylistFolder,
+  MusicPlaylistInvite,
   MusicRecentEntry,
   MusicSettings,
   MusicTrack,
@@ -58,6 +59,7 @@ export const MUSIC_LIBRARY_ERROR_KEYS = {
   history: 'music.library.error.history',
   recent: 'music.library.error.recent',
   playlist: 'music.library.error.playlist',
+  collaboration: 'music.library.error.collaboration',
   download: 'music.library.error.download',
 } as const
 
@@ -197,6 +199,7 @@ export interface MusicLibraryState {
   recent: MusicRecentEntry[]
   playlists: MusicPlaylist[]
   playlistFolders: MusicPlaylistFolder[]
+  playlistInvites: MusicPlaylistInvite[]
   downloads: MusicDownloadItem[]
   uploads: MusicUpload[]
   loadedAt: number
@@ -221,8 +224,12 @@ export interface MusicLibraryState {
   sharePlaylist: (id: string, shared: boolean) => Promise<string | null>
   uploadPlaylistCover: (id: string, cover: Blob, filename?: string) => Promise<void>
   removePlaylistCover: (id: string) => Promise<void>
+  invitePlaylistMember: (id: string, username: string) => Promise<boolean>
+  removePlaylistMember: (id: string, memberId: string) => Promise<boolean>
+  respondToPlaylistInvite: (playlistId: string, status: 'accepted' | 'declined') => Promise<boolean>
+  leavePlaylist: (id: string) => Promise<boolean>
   addPlaylistTracks: (id: string, tracks: readonly MusicTrack[]) => Promise<void>
-  removePlaylistTrack: (id: string, trackId: string) => Promise<void>
+  removePlaylistTrack: (id: string, trackId: string) => Promise<boolean>
   requestDownload: (
     track: MusicTrack,
     quality: MusicSettings['downloadQuality'],
@@ -247,6 +254,7 @@ export const useMusicLibrary = create<MusicLibraryState>((set, get) => ({
   recent: [],
   playlists: [],
   playlistFolders: [],
+  playlistInvites: [],
   downloads: [],
   uploads: [],
   loadedAt: 0,
@@ -265,7 +273,7 @@ export const useMusicLibrary = create<MusicLibraryState>((set, get) => ({
         musicRequest<ItemsAnswer<MusicFavoriteTrack>>(`${ENDPOINTS.favorites}?limit=${MUSIC_LIMITS.libraryPageSize * 2}`),
         musicRequest<ItemsAnswer<MusicHistoryItem>>(ENDPOINTS.history),
         musicRequest<ItemsAnswer<MusicRecentEntry>>(ENDPOINTS.recent),
-        musicRequest<ItemsAnswer<MusicPlaylist> & { folders?: MusicPlaylistFolder[] }>(ENDPOINTS.playlists),
+        musicRequest<ItemsAnswer<MusicPlaylist> & { folders?: MusicPlaylistFolder[]; invites?: MusicPlaylistInvite[] }>(ENDPOINTS.playlists),
         musicRequest<MusicDownloadListPayload>(ENDPOINTS.downloads),
         musicRequest<ItemsAnswer<MusicUpload>>(ENDPOINTS.uploads),
       ])
@@ -278,7 +286,7 @@ export const useMusicLibrary = create<MusicLibraryState>((set, get) => ({
       const favorites = valueAt<ItemsAnswer<MusicFavoriteTrack>>(0, { items: [] })
       const history = valueAt<ItemsAnswer<MusicHistoryItem>>(1, { items: [] })
       const recent = valueAt<ItemsAnswer<MusicRecentEntry>>(2, { items: [] })
-      const playlists = valueAt<ItemsAnswer<MusicPlaylist> & { folders?: MusicPlaylistFolder[] }>(3, { items: [] })
+      const playlists = valueAt<ItemsAnswer<MusicPlaylist> & { folders?: MusicPlaylistFolder[]; invites?: MusicPlaylistInvite[] }>(3, { items: [] })
       const downloads = valueAt<MusicDownloadListPayload>(4, { items: [] })
       const uploads = valueAt<ItemsAnswer<MusicUpload>>(5, { items: [] })
       const favoriteItems = itemsOf(favorites) ?? []
@@ -294,6 +302,7 @@ export const useMusicLibrary = create<MusicLibraryState>((set, get) => ({
         recent: itemsOf(recent) ?? [],
         playlists: itemsOf(playlists) ?? [],
         playlistFolders: Array.isArray(playlists.folders) ? playlists.folders : [],
+        playlistInvites: Array.isArray(playlists.invites) ? playlists.invites : [],
         downloads: Array.isArray(downloads.items) ? downloads.items : [],
         uploads: itemsOf(uploads) ?? [],
         loadedAt: Date.now(),
@@ -365,6 +374,7 @@ export const useMusicLibrary = create<MusicLibraryState>((set, get) => ({
       recent: [],
       playlists: [],
       playlistFolders: [],
+      playlistInvites: [],
       downloads: [],
       uploads: [],
       loadedAt: 0,
@@ -706,6 +716,72 @@ export const useMusicLibrary = create<MusicLibraryState>((set, get) => ({
     }
   },
 
+  async invitePlaylistMember(id, username) {
+    set({ error: null, errorDetail: null })
+    try {
+      await musicApi.invitePlaylistMember(id, username)
+      return true
+    } catch (error) {
+      set({ error: MUSIC_LIBRARY_ERROR_KEYS.collaboration, errorDetail: describe(error) })
+      return false
+    }
+  },
+
+  async removePlaylistMember(id, memberId) {
+    set({ error: null, errorDetail: null })
+    try {
+      await musicApi.removePlaylistMember(id, memberId)
+      return true
+    } catch (error) {
+      set({ error: MUSIC_LIBRARY_ERROR_KEYS.collaboration, errorDetail: describe(error) })
+      return false
+    }
+  },
+
+  async respondToPlaylistInvite(playlistId, status) {
+    const before = get().playlistInvites
+    set({
+      playlistInvites: before.filter((invite) => invite.playlistId !== playlistId),
+      error: null,
+      errorDetail: null,
+    })
+    try {
+      await musicApi.respondToPlaylistInvite(playlistId, status)
+      if (status === 'accepted') await get().load()
+      return true
+    } catch (error) {
+      set({
+        playlistInvites: before,
+        error: MUSIC_LIBRARY_ERROR_KEYS.collaboration,
+        errorDetail: describe(error),
+      })
+      return false
+    }
+  },
+
+  async leavePlaylist(id) {
+    const beforeInvites = get().playlistInvites
+    const beforePlaylists = get().playlists
+    set({
+      playlists: beforePlaylists.filter((playlist) => playlist.id !== id),
+      playlistInvites: beforeInvites.filter((invite) => invite.playlistId !== id),
+      error: null,
+      errorDetail: null,
+    })
+    try {
+      await musicApi.leavePlaylist(id)
+      return true
+    } catch (error) {
+      set({
+        playlists: beforePlaylists,
+        playlistInvites: beforeInvites,
+        error: MUSIC_LIBRARY_ERROR_KEYS.collaboration,
+        errorDetail: describe(error),
+      })
+      return false
+    }
+  },
+
   async deletePlaylist(id) {
     const before = get().playlists
     set({ playlists: before.filter((playlist) => playlist.id !== id), error: null, errorDetail: null })
@@ -774,8 +850,10 @@ export const useMusicLibrary = create<MusicLibraryState>((set, get) => ({
         `${ENDPOINTS.playlists}/${encodeURIComponent(id)}/items/${encodeURIComponent(trackId)}`,
         { method: 'DELETE' },
       )
+      return true
     } catch (error) {
       set({ playlists: before, error: MUSIC_LIBRARY_ERROR_KEYS.playlist, errorDetail: describe(error) })
+      return false
     }
   },
 

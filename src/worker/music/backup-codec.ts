@@ -65,7 +65,7 @@ const BITRATE_MAX = 10_000_000
 const SOURCE_CONFIG_MAX_BYTES = 16 * 1024
 const TIMESTAMP_MAX = 8_640_000_000_000_000
 
-export type MusicBackupPlaylist = Omit<MusicPlaylist, 'trackCount' | 'shareSlug'> & {
+export type MusicBackupPlaylist = Omit<MusicPlaylist, 'trackCount' | 'shareSlug' | 'ownerId' | 'role'> & {
   /** Version 3 carries the R2 cover key; versions 1 and 2 leave it empty. */
   coverKey: string
 }

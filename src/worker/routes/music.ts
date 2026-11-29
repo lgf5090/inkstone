@@ -24,6 +24,7 @@ import { createMusicDiscoveryRoutes } from './music-discovery'
 import { createMusicCommentsRoutes } from './music-comments'
 import { musicDriveRoutes } from './music-drive'
 import { musicLibraryRoutes } from './music-library'
+import { musicPlaylistMemberRoutes } from './music-playlist-members'
 import { createMusicAccountRoutes } from './music-account'
 import { musicDownloadRoutes } from './music-downloads'
 import { musicFileRoutes } from './music-files'
@@ -144,7 +145,11 @@ musicRoutes.get('/library/lyrics/:trackId', async (c) => {
   const trackId = c.req.param('trackId') ?? ''
   if (!trackId || trackId.length > 128) throw ApiError.notFound('That track does not exist')
   const store = new MusicStore(c.env.DB, c.get('userId'))
-  const track = await store.getTrack(trackId) ?? await store.findTrack('netease', trackId)
+  const localTrack = await store.getTrack(trackId) ?? await store.findTrack('netease', trackId)
+  const access = localTrack ? { ownerId: c.get('userId') } : await store.resolveTrackAccess(trackId)
+  if (!access) throw ApiError.notFound('That track does not exist')
+  const trackStore = access.ownerId === c.get('userId') ? store : new MusicStore(c.env.DB, access.ownerId)
+  const track = await trackStore.getTrack(trackId) ?? await trackStore.findTrack('netease', trackId)
   if (!track) throw ApiError.notFound('That track does not exist')
   const cached = await store.getLyric(musicTrackKey(track.provider, track.providerId))
   if (cached) return c.json(cached)
@@ -186,7 +191,11 @@ musicRoutes.post('/library/lyrics/:trackId/match', async (c) => {
   const trackId = c.req.param('trackId') ?? ''
   if (!trackId || trackId.length > 128) throw ApiError.notFound('That track does not exist')
   const store = new MusicStore(c.env.DB, c.get('userId'))
-  const track = await store.getTrack(trackId) ?? await store.findTrack('netease', trackId)
+  const localTrack = await store.getTrack(trackId) ?? await store.findTrack('netease', trackId)
+  const access = localTrack ? { ownerId: c.get('userId') } : await store.resolveTrackAccess(trackId)
+  if (!access) throw ApiError.notFound('That track does not exist')
+  const trackStore = access.ownerId === c.get('userId') ? store : new MusicStore(c.env.DB, access.ownerId)
+  const track = await trackStore.getTrack(trackId) ?? await trackStore.findTrack('netease', trackId)
   if (!track) throw ApiError.notFound('That track does not exist')
   if (track.provider === 'netease' || track.kind !== 'song') {
     throw new ApiError(409, 'music_lyric_match_unsupported', 'Only local songs can match online lyrics')
@@ -259,6 +268,7 @@ const deps: MusicRouteDeps = {
 // it does not own with its own 404 before the next router saw the request, so every router gets a
 // prefix and discovery is the only app left at the root, registered last.
 musicRoutes.route('/library', musicLibraryRoutes)
+musicRoutes.route('/library', musicPlaylistMemberRoutes)
 musicRoutes.route('/account', createMusicAccountRoutes(deps))
 musicRoutes.route('/media', musicFileRoutes)
 musicRoutes.route('/uploads', musicUploadRoutes)

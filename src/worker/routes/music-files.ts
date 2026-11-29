@@ -61,12 +61,17 @@ musicFileRoutes.get('/stream/:trackId', async (c) => {
   const id = c.req.param('trackId')
   if (!id || id.length > 128) throw ApiError.notFound('Track not found')
   const userId = c.get('userId')
-  const playback = await new MusicStore(c.env.DB, userId).getPlaybackTrack(id)
+  const caller = new MusicStore(c.env.DB, userId)
+  const localTrack = await caller.getTrack(id) ?? await caller.findTrack('netease', id)
+  const access = localTrack ? { ownerId: userId } : await caller.resolveTrackAccess(id)
+  if (!access) throw ApiError.notFound('Track not found')
+  const playbackUserId = access.ownerId
+  const playback = await new MusicStore(c.env.DB, playbackUserId).getPlaybackTrack(id, userId)
   if (!playback) throw ApiError.notFound('Track not found')
   const { track, settings, cookieCiphertext, sourceOverride } = playback
   let response: Response
-  if (track.provider === 'webdav') response = await serveWebdavTrack(c, track)
-  else if (track.provider === 'alist') response = await serveAlistTrack(c, track)
+  if (track.provider === 'webdav') response = await serveWebdavTrack(c, track, playbackUserId)
+  else if (track.provider === 'alist') response = await serveAlistTrack(c, track, playbackUserId)
   else {
     const provider = track.r2Key ? undefined : await musicProviderFor(c.env, userId, {
       spendBudget: false,
@@ -104,7 +109,7 @@ async function musicDownloadResponse(response: Response, track: MusicTrack): Pro
  * stream. The reference embeds the target it was imported from, so a changed target is refused
  * rather than silently reading a same-named file from a different server.
  */
-async function serveWebdavTrack(c: Context<AppBindings>, track: MusicTrack): Promise<Response> {
+async function serveWebdavTrack(c: Context<AppBindings>, track: MusicTrack, ownerId: string): Promise<Response> {
   const reference = parseMusicWebdavProviderId(track.providerId)
   if (!reference) {
     throw new ApiError(
@@ -117,8 +122,8 @@ async function serveWebdavTrack(c: Context<AppBindings>, track: MusicTrack): Pro
   if (!contentType || !/^(?:audio|video)\//.test(contentType)) {
     throw new ApiError(502, 'music_source_unavailable', 'This WebDAV track has no playable media type.')
   }
-  const store = new MusicStore(c.env.DB, c.get('userId'))
-  const ctx = await resolveMusicWebdav(c.env, store, c.get('userId'))
+  const store = new MusicStore(c.env.DB, ownerId)
+  const ctx = await resolveMusicWebdav(c.env, store, ownerId)
   if (reference.targetId !== ctx.targetId) {
     throw new ApiError(
       502,
@@ -147,7 +152,7 @@ async function serveWebdavTrack(c: Context<AppBindings>, track: MusicTrack): Pro
 }
 
 /** An Alist reference: the mount resolves a fresh download address on every play. */
-async function serveAlistTrack(c: Context<AppBindings>, track: MusicTrack): Promise<Response> {
+async function serveAlistTrack(c: Context<AppBindings>, track: MusicTrack, ownerId: string): Promise<Response> {
   const reference = parseMusicAlistProviderId(track.providerId)
   if (!reference) {
     throw new ApiError(
@@ -160,7 +165,7 @@ async function serveAlistTrack(c: Context<AppBindings>, track: MusicTrack): Prom
   if (!contentType || !/^(?:audio|video)\//.test(contentType)) {
     throw new ApiError(502, 'music_source_unavailable', 'This Alist track has no playable media type.')
   }
-  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const store = new MusicStore(c.env.DB, ownerId)
   const ctx = await resolveAlistMount(c.env, store, reference.mountId)
   const request = c.req.raw
   const upstream = await fetchAlistStream(ctx, reference.path, request.headers.get('Range'), request.signal)
@@ -233,7 +238,10 @@ musicFileRoutes.get('/cover/:trackId', async (c) => {
 musicFileRoutes.get('/cover/playlist/:playlistId', async (c) => {
   const id = c.req.param('playlistId')
   if (!id || id.length > 128) throw ApiError.notFound('Playlist not found')
-  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const caller = new MusicStore(c.env.DB, c.get('userId'))
+  const access = await caller.resolvePlaylistAccess(id)
+  if (!access) throw ApiError.notFound('Playlist not found')
+  const store = access.ownerId === c.get('userId') ? caller : new MusicStore(c.env.DB, access.ownerId)
   const key = await store.getPlaylistCoverKey(id)
   if (!key) throw ApiError.notFound('This playlist has no cover')
   requireMusicStorage(c.env)
@@ -277,7 +285,11 @@ async function ownedTrack(
   // Resolving the provider identity as a fallback is what lets a track played straight from search
   // stream before the reader has saved it to the library.
   if (!id || id.length > 128) throw ApiError.notFound('Track not found')
-  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const caller = new MusicStore(c.env.DB, c.get('userId'))
+  const localTrack = await caller.getTrack(id) ?? await caller.findTrack('netease', id)
+  const access = localTrack ? { ownerId: c.get('userId') } : await caller.resolveTrackAccess(id)
+  if (!access) throw ApiError.notFound('Track not found')
+  const store = access.ownerId === c.get('userId') ? caller : new MusicStore(c.env.DB, access.ownerId)
   const track = await store.getTrack(id) ?? await store.findTrack('netease', id)
   if (!track) throw ApiError.notFound('Track not found')
   return track

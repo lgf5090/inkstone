@@ -2,7 +2,7 @@
 import { act, createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MusicAlbumDetail, MusicPlaylistDetail } from '../src/shared/music/api'
-import type { MusicTrack } from '../src/shared/music/model'
+import type { MusicPlaylist, MusicTrack } from '../src/shared/music/model'
 import { initI18n } from '../src/client/lib/i18n'
 import { installTestGlobals, renderElement, type RenderedElement } from '../src/client/lib/test-render'
 import { musicApi } from '../src/client/features/music/api'
@@ -142,6 +142,28 @@ describe('PlaylistPage play all', () => {
     expect(useMusicPlayer.getState().playTrack).toHaveBeenCalledWith(track('1'), {
       queue: [track('1'), track('2'), track('3')],
     })
+  })
+
+  it('offers editors a row action that removes a track from the shared playlist', async () => {
+    const local: MusicPlaylist = {
+      id: 'shared-1', ownerId: 'owner-1', role: 'editor', name: 'Shared mix', description: '', coverUrl: '',
+      provider: 'local', providerId: '', kind: 'manual', folderId: null, sortOrder: 0, pinnedAt: null,
+      shareSlug: null, trackCount: 1, createdAt: 0, updatedAt: 0,
+    }
+    useMusicLibrary.setState({ playlists: [local] })
+    vi.spyOn(musicApi, 'playlist').mockResolvedValue({
+      playlist: { id: local.id, provider: 'local', providerId: '', name: local.name, description: '', coverUrl: '', trackCount: 1 },
+      tracks: [track('owner-track')], total: 1, hasMore: false,
+    })
+    const request = vi.spyOn(musicApi, 'request').mockResolvedValue({ ok: true })
+    rendered = renderElement(createElement(PlaylistPage, { id: local.id }))
+    await flush()
+
+    const more = rendered.container.querySelector<HTMLButtonElement>(`button[aria-label="${musicText('music.song.more')}"]`)!
+    act(() => more.click())
+    act(() => buttonByText(document.body, musicText('music.playlist.remove_track'))!.click())
+    await flush()
+    expect(request).toHaveBeenCalledWith('/api/music/library/playlists/shared-1/items/owner-track', { method: 'DELETE' })
   })
 
   it('does not queue a partial playlist when a later page fails', async () => {

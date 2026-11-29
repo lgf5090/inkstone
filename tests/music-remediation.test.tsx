@@ -2,7 +2,7 @@
 import { act, createElement, Fragment } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MusicMvDetail, MusicPublicPlaylistPayload } from '../src/shared/music/api'
-import type { MusicAccount, MusicMount, MusicPlaylist, MusicPlaylistFolder, MusicTrack } from '../src/shared/music/model'
+import type { MusicAccount, MusicMount, MusicPlaylist, MusicPlaylistFolder, MusicPlaylistMember, MusicTrack } from '../src/shared/music/model'
 import { ApiError } from '../src/client/lib/api'
 import { initI18n } from '../src/client/lib/i18n'
 import { installTestGlobals, renderElement, type RenderedElement } from '../src/client/lib/test-render'
@@ -52,7 +52,7 @@ function track(id = 'track-1'): MusicTrack {
 
 function playlist(id: string, name: string, folderId: string | null = null): MusicPlaylist {
   return {
-    id, name, description: '', coverUrl: '', provider: 'local', providerId: '', kind: 'manual',
+    id, ownerId: 'owner-1', role: 'owner', name, description: '', coverUrl: '', provider: 'local', providerId: '', kind: 'manual',
     folderId, sortOrder: 0, pinnedAt: null, shareSlug: null, trackCount: 0, createdAt: 0, updatedAt: 0,
   }
 }
@@ -112,6 +112,15 @@ function chooseFiles(input: HTMLInputElement, files: File[]): void {
   act(() => input.dispatchEvent(new Event('change', { bubbles: true })))
 }
 
+function changeValue(control: HTMLInputElement | HTMLSelectElement, value: string): void {
+  const prototype = control instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype
+  const setter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set
+  act(() => {
+    setter?.call(control, value)
+    control.dispatchEvent(new Event(control instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }))
+  })
+}
+
 let rendered: RenderedElement | null = null
 
 beforeEach(async () => {
@@ -120,7 +129,7 @@ beforeEach(async () => {
   await initI18n()
   useUi.setState({ toasts: [] })
   useMusicLibrary.setState({
-    status: 'ready', error: null, errorDetail: null, favorites: [], playlists: [], playlistFolders: [],
+    status: 'ready', error: null, errorDetail: null, favorites: [], playlists: [], playlistFolders: [], playlistInvites: [],
   })
   useMusicPlayer.setState({
     queue: emptyQueue('order'),
@@ -315,7 +324,7 @@ describe('public playlist failures and proxied artwork', () => {
 
   it('proxies a remote playlist cover in the edit preview', async () => {
     const playlist: MusicPlaylist = {
-      id: 'playlist-1', name: 'Playlist', description: '', coverUrl: 'https://provider.example/cover.jpg',
+      id: 'playlist-1', ownerId: 'owner-1', role: 'owner', name: 'Playlist', description: '', coverUrl: 'https://provider.example/cover.jpg',
       provider: 'local', providerId: '', kind: 'manual', folderId: null, sortOrder: 0, pinnedAt: null,
       shareSlug: null, trackCount: 0, createdAt: 0, updatedAt: 0,
     }
@@ -336,15 +345,6 @@ describe('playlist folders in the music sidebar', () => {
       createElement(MusicSidebar, { pathname: '/music/playlists', assistantOpen: false, onToggleAssistant: vi.fn() }),
       createElement(ConfirmHost),
     ))
-  }
-
-  function changeValue(control: HTMLInputElement | HTMLSelectElement, value: string): void {
-    const prototype = control instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype
-    const setter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set
-    act(() => {
-      setter?.call(control, value)
-      control.dispatchEvent(new Event(control instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }))
-    })
   }
 
   function folderSection(scope: HTMLElement, name: string): HTMLElement {
@@ -482,6 +482,68 @@ describe('playlist folders in the music sidebar', () => {
     const unfiled = [...rendered!.container.querySelectorAll<HTMLElement>('section')]
       .find((section) => section.querySelector('p')?.textContent === musicText('music.playlist.folder.root'))!
     expect(unfiled.querySelector('a[href="/music/playlist/playlist-1"]')?.textContent).toContain('Keep me')
+  })
+})
+
+describe('playlist collaboration UI', () => {
+  it('shows pending invitations only when present and responds optimistically', async () => {
+    const invite = { playlistId: 'shared-1', playlistName: 'Shared mix', ownerId: 'owner-1', ownerName: 'Owner', createdAt: 1 }
+    useMusicLibrary.setState({ playlistInvites: [invite] })
+    const respond = vi.spyOn(musicApi, 'respondToPlaylistInvite').mockResolvedValue({ ok: true })
+    rendered = renderElement(createElement(MusicSidebar, { pathname: '/music', assistantOpen: false, onToggleAssistant: vi.fn() }))
+
+    expect(rendered.container.textContent).toContain(musicText('music.playlist.invites_title'))
+    expect(rendered.container.textContent).toContain('Shared mix')
+    act(() => buttonByText(rendered!.container, musicText('music.playlist.accept_invite'))!.click())
+    await flush()
+    expect(respond).toHaveBeenCalledWith('shared-1', 'accepted')
+    expect(useMusicLibrary.getState().playlistInvites).toEqual([])
+    expect(rendered.container.textContent).not.toContain(musicText('music.playlist.invites_title'))
+  })
+
+  it('opens the owner collaborator dialog and invites and removes members', async () => {
+    const member: MusicPlaylistMember = { userId: 'member-1', username: 'bobby', name: 'Bobby', role: 'editor', status: 'pending', createdAt: 1 }
+    const members = vi.spyOn(musicApi, 'playlistMembers')
+      .mockResolvedValueOnce({ members: [] })
+      .mockResolvedValue({ members: [member] })
+    const invite = vi.spyOn(musicApi, 'invitePlaylistMember').mockResolvedValue({ invited: true })
+    const remove = vi.spyOn(musicApi, 'removePlaylistMember').mockResolvedValue({ ok: true })
+    useMusicLibrary.setState({ playlists: [playlist('playlist-1', 'Shared mix')] })
+    rendered = renderElement(createElement(PlaylistMenu, {
+      playlist: playlist('playlist-1', 'Shared mix'),
+      children: (props: PlaylistMenuTriggerProps) => createElement('button', { ...props, type: 'button' }, 'Open menu'),
+    }))
+
+    act(() => buttonByText(rendered!.container, 'Open menu')!.click())
+    act(() => buttonByText(document.body, musicText('music.playlist.collaborators'))!.click())
+    await flush()
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+    expect(dialog.textContent).toContain(musicText('music.playlist.collaborators_empty'))
+    changeValue(dialog.querySelector<HTMLInputElement>('input')!, 'bobby')
+    act(() => buttonByText(dialog, musicText('music.playlist.invite'))!.click())
+    await flush()
+    expect(invite).toHaveBeenCalledWith('playlist-1', 'bobby')
+    expect(dialog.textContent).toContain('bobby')
+    act(() => buttonByText(dialog, musicText('music.playlist.remove_member_short'))!.click())
+    await flush()
+    expect(remove).toHaveBeenCalledWith('playlist-1', 'member-1')
+    expect(dialog.textContent).not.toContain('bobby')
+    expect(members).toHaveBeenCalledTimes(2)
+  })
+
+  it('limits editors to playback, export and leaving the collaboration', () => {
+    const shared = { ...playlist('shared-1', 'Shared mix'), ownerId: 'owner-1', role: 'editor' as const }
+    rendered = renderElement(createElement(PlaylistMenu, {
+      playlist: shared,
+      children: (props: PlaylistMenuTriggerProps) => createElement('button', { ...props, type: 'button' }, 'Open menu'),
+    }))
+    act(() => buttonByText(rendered!.container, 'Open menu')!.click())
+
+    expect(buttonByText(document.body, musicText('music.playlist.leave'))).toBeDefined()
+    expect(buttonByText(document.body, musicText('music.playlist.export'))).toBeDefined()
+    for (const key of ['music.playlist.pin', 'music.playlist.edit', 'music.playlist.import', 'music.playlist.share', 'music.playlist.delete', 'music.playlist.collaborators']) {
+      expect(buttonByText(document.body, musicText(key))).toBeUndefined()
+    }
   })
 })
 

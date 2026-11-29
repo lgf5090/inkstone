@@ -5395,6 +5395,13 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
          ON music_playlist(user_id, folder_id, sort_order, created_at)`,
     ],
   },
+  {
+    version: 491,
+    statements: [
+      `CREATE INDEX IF NOT EXISTS idx_music_playlist_item_track_access
+         ON music_playlist_item(track_id, user_id, playlist_id)`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

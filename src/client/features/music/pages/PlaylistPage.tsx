@@ -8,10 +8,11 @@
  * the player queued, which remains the list the pressed row came from.
  */
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
-import { LocateFixed, MoreHorizontal, Play, Rows3, Search } from 'lucide-react'
+import { LocateFixed, MoreHorizontal, Play, Rows3, Search, Trash2 } from 'lucide-react'
 import { musicArtistNames } from '@shared/music/format'
 import { Button, IconButton } from '../../../components/primitives'
 import { Input } from '../../../components/form'
+import type { MenuItem } from '../../../components/overlay'
 import { navigateToAddress } from '../../../lib/app-history'
 import { musicApi } from '../api'
 import { Pager } from '../components/Pager'
@@ -218,6 +219,22 @@ export function PlaylistPage({ id }: PlaylistPageProps): ReactElement {
           tracks={visibleTracks}
           loading={query.status === 'loading'}
           onPlay={(track, queue) => playTracks(queue, track)}
+          extraMenuItemsFor={localPlaylist?.role === 'editor' ? (track): MenuItem[] => [{
+            id: 'remove-from-playlist',
+            label: musicText('music.playlist.remove_track'),
+            icon: <Trash2 size={14} />,
+            tone: 'danger',
+            separatorBefore: true,
+            onSelect: () => {
+              void useMusicLibrary.getState().removePlaylistTrack(localPlaylist.id, track.id).then((removed) => {
+                if (!removed) {
+                  toastFailure(musicText('music.playlist.remove_track_failed'), new Error(musicText('music.library.error.playlist')))
+                  return
+                }
+                query.reload()
+              })
+            },
+          }] : undefined}
           emptyAction={needle ? (
             <Button size="sm" variant="secondary" onClick={() => setFilter('')}>
               {musicText('music.playlist.clear_filter')}

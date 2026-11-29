@@ -51,6 +51,8 @@ import type {
   MusicHistoryEntry,
   MusicPlaylist,
   MusicPlaylistFolder,
+  MusicPlaylistInvite,
+  MusicPlaylistMember,
   MusicSearchType,
   MusicSettings,
   MusicSmartPlaylist,
@@ -321,7 +323,21 @@ export const musicApi = {
     request<{ ok: true }>(`/api/music/library/favorites/${encodeURIComponent(trackId)}`, { method: 'DELETE' }),
   pinFavorite: (trackId: string, pinned: boolean) =>
     request<MusicFavorite>(`/api/music/library/favorites/${encodeURIComponent(trackId)}`, { method: 'PATCH', body: { pinned } }),
-  playlists: () => request<{ items: MusicPlaylist[]; folders: MusicPlaylistFolder[] }>('/api/music/library/playlists'),
+  playlists: () => request<{ items: MusicPlaylist[]; folders: MusicPlaylistFolder[]; invites: MusicPlaylistInvite[] }>('/api/music/library/playlists'),
+  playlistMembers: (id: string) =>
+    request<{ members: MusicPlaylistMember[] }>(`/api/music/library/playlists/${encodeURIComponent(id)}/members`),
+  invitePlaylistMember: (id: string, username: string) =>
+    request<{ invited: true }>(`/api/music/library/playlists/${encodeURIComponent(id)}/members`, {
+      method: 'POST', body: { username },
+    }),
+  removePlaylistMember: (id: string, memberId: string) =>
+    request<{ ok: true }>(`/api/music/library/playlists/${encodeURIComponent(id)}/members/${encodeURIComponent(memberId)}`, { method: 'DELETE' }),
+  respondToPlaylistInvite: (playlistId: string, status: 'accepted' | 'declined') =>
+    request<{ ok: true }>(`/api/music/library/playlist-invitations/${encodeURIComponent(playlistId)}/response`, {
+      method: 'POST', body: { status },
+    }),
+  leavePlaylist: (playlistId: string) =>
+    request<{ ok: true }>(`/api/music/library/playlist-invitations/${encodeURIComponent(playlistId)}`, { method: 'DELETE' }),
   playlistFolders: () => request<{ items: MusicPlaylistFolder[] }>('/api/music/library/playlist-folders'),
   createPlaylistFolder: (name: string) =>
     request<MusicPlaylistFolder>('/api/music/library/playlist-folders', { method: 'POST', body: { name } }),

@@ -12,7 +12,7 @@
  * track row at another account's bytes. Those columns are written only by the upload and download
  * flows, and `upsertTrack` preserves them across a metadata refresh.
  */
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import type { MusicLibraryPayload } from '@shared/music/api'
 import { parseMusicAiTranslateBody } from '@shared/music/lyrics-ai'
 import type {
@@ -52,6 +52,7 @@ import { translateMusicLyrics } from '../music/lyrics-ai'
 import { MusicSmartPlaylistStore } from '../music/smart-playlist-store'
 import { MusicPodcastProgressStore, MUSIC_PODCAST_PROGRESS_MAX_MS } from '../music/podcast-progress-store'
 import { MusicPlaybackStateStore } from '../music/playback-state-store'
+import { listInvites } from '../music/playlist-members'
 
 const TITLE_MAX = 500
 const NAME_MAX = 200
@@ -181,6 +182,21 @@ function trackInputOf(value: unknown): MusicTrackInput {
 
 async function saveTracks(store: MusicStore, inputs: readonly MusicTrackInput[]): Promise<MusicTrack[]> {
   return await store.upsertTracks(inputs)
+}
+
+async function accessiblePlaylist(c: Context<AppBindings>, id: string): Promise<{
+  caller: MusicStore
+  owner: MusicStore
+  role: 'owner' | 'editor'
+}> {
+  const caller = new MusicStore(c.env.DB, c.get('userId'))
+  const access = await caller.resolvePlaylistAccess(id)
+  if (!access) throw ApiError.notFound('That playlist does not exist')
+  return {
+    caller,
+    owner: access.ownerId === c.get('userId') ? caller : new MusicStore(c.env.DB, access.ownerId),
+    role: access.role,
+  }
 }
 
 export const musicLibraryRoutes = new Hono<AppBindings>()
@@ -496,8 +512,12 @@ musicLibraryRoutes.delete('/playlist-folders/:id', async (c) => {
 
 musicLibraryRoutes.get('/playlists', async (c) => {
   const store = new MusicStore(c.env.DB, c.get('userId'))
-  const [items, folders] = await Promise.all([store.listPlaylists(), store.listPlaylistFolders()])
-  return c.json({ items, folders })
+  const [items, folders, invites] = await Promise.all([
+    store.listPlaylists(),
+    store.listPlaylistFolders(),
+    listInvites(c.env.DB, c.get('userId')),
+  ])
+  return c.json({ items, folders, invites })
 })
 
 musicLibraryRoutes.post('/playlists', async (c) => {
@@ -684,8 +704,8 @@ musicLibraryRoutes.delete('/playlists/:id', async (c) => {
 musicLibraryRoutes.get('/playlists/:id/items', async (c) => {
   const page = normalizeMusicPage(c.req.query('page'))
   const limit = normalizeMusicLimit(c.req.query('limit'))
-  const store = new MusicStore(c.env.DB, c.get('userId'))
-  const items = await store.listPlaylistItems(c.req.param('id'), { page, limit })
+  const { owner } = await accessiblePlaylist(c, c.req.param('id'))
+  const items = await owner.listPlaylistItems(c.req.param('id'), { page, limit })
   if (!items) throw ApiError.notFound('That playlist does not exist')
   return c.json({
     items: items.items.map((item) => item.track),
@@ -696,7 +716,7 @@ musicLibraryRoutes.get('/playlists/:id/items', async (c) => {
 
 musicLibraryRoutes.post('/playlists/:id/items', async (c) => {
   const body = await readJson<{ tracks?: unknown; trackIds?: unknown }>(c, TRACK_BODY_LIMIT)
-  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const { caller, owner, role } = await accessiblePlaylist(c, c.req.param('id'))
   const playlistId = c.req.param('id')
 
   let trackIds: string[]
@@ -705,20 +725,30 @@ musicLibraryRoutes.post('/playlists/:id/items', async (c) => {
     if (body.tracks.length > TRACK_BATCH_MAX) {
       throw ApiError.badRequest(`At most ${TRACK_BATCH_MAX} tracks may be added at once`)
     }
-    trackIds = (await saveTracks(store, body.tracks.map(trackInputOf))).map((track) => track.id)
+    const callerTracks = await saveTracks(caller, body.tracks.map(trackInputOf))
+    const ownerTracks = role === 'owner'
+      ? callerTracks
+      : await saveTracks(owner, callerTracks.map(trackInputOf))
+    trackIds = ownerTracks.map((track) => track.id)
   } else {
     if (!Array.isArray(body.trackIds)) throw ApiError.badRequest('tracks must be a list')
     if (body.trackIds.length > TRACK_BATCH_MAX) {
       throw ApiError.badRequest(`At most ${TRACK_BATCH_MAX} tracks may be added at once`)
     }
-    trackIds = body.trackIds
+    const requestedIds = body.trackIds
       .filter((id): id is string => typeof id === 'string' && id.length > 0)
+    if (role === 'owner') {
+      trackIds = requestedIds
+    } else {
+      const callerTracks = await caller.getTracks(requestedIds)
+      trackIds = (await saveTracks(owner, callerTracks.map(trackInputOf))).map((track) => track.id)
+    }
   }
-  if (await store.addPlaylistItems(playlistId, trackIds) === null) {
+  if (await owner.addPlaylistItems(playlistId, trackIds) === null) {
     throw ApiError.notFound('That playlist does not exist')
   }
 
-  const items = await store.listPlaylistItems(playlistId, { page: 1, limit: MUSIC_PAGE_LIMIT_MAX })
+  const items = await owner.listPlaylistItems(playlistId, { page: 1, limit: MUSIC_PAGE_LIMIT_MAX })
   if (!items) throw ApiError.notFound('That playlist does not exist')
   return c.json({
     items: items.items.map((item) => item.track),
@@ -736,16 +766,16 @@ musicLibraryRoutes.put('/playlists/:id/items/order', async (c) => {
   }
   const trackIds = body.trackIds
     .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
-  const store = new MusicStore(c.env.DB, c.get('userId'))
-  if (await store.reorderPlaylistItems(c.req.param('id'), trackIds) === null) {
+  const { owner } = await accessiblePlaylist(c, c.req.param('id'))
+  if (await owner.reorderPlaylistItems(c.req.param('id'), trackIds) === null) {
     throw ApiError.notFound('That playlist does not exist')
   }
   return c.json({ ok: true })
 })
 
 musicLibraryRoutes.delete('/playlists/:id/items/:trackId', async (c) => {
-  const store = new MusicStore(c.env.DB, c.get('userId'))
-  if (!(await store.removePlaylistItem(c.req.param('id'), c.req.param('trackId')))) {
+  const { owner } = await accessiblePlaylist(c, c.req.param('id'))
+  if (!(await owner.removePlaylistItem(c.req.param('id'), c.req.param('trackId')))) {
     throw ApiError.notFound('That playlist item does not exist')
   }
   return c.json({ ok: true })
