@@ -180,12 +180,31 @@ describe('the Xget request validation', () => {
     expect(overlong.status).toBe(414)
   })
 
-  it('lets protocol requests use any known method', async () => {
+  it('allows only read methods on Git discovery endpoints', async () => {
+    const fetchMock = stubFetch(async () => new Response('ok', { status: 200 }))
+    expect((await call('/gh/owner/repo/info/refs?service=git-upload-pack')).status).toBe(200)
+    expect((await call('/gh/owner/repo/info/refs?service=git-upload-pack', { method: 'POST' })).status).toBe(405)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('allows POST on Git pack and LFS batch endpoints', async () => {
     stubFetch(async () => new Response('ok', { status: 200 }))
-    const response = await call('/gh/owner/repo/info/refs?service=git-upload-pack', {
-      method: 'POST',
-    })
-    expect(response.status).toBe(200)
+    expect((await call('/gh/owner/repo/git-upload-pack', { method: 'POST', body: 'payload' })).status).toBe(200)
+    expect((await call('/gh/owner/repo/info/lfs/objects/batch', { method: 'POST', body: '{}' })).status).toBe(200)
+  })
+
+  it('does not let Git or Docker hints widen ordinary platform methods', async () => {
+    const fetchMock = stubFetch(async () => new Response('ok', { status: 200 }))
+    const headerCases: Record<string, string>[] = [
+      { 'User-Agent': 'git/2.42.0' },
+      { 'User-Agent': 'docker/27.0.0' },
+      { 'Content-Type': 'application/x-git-receive-pack-request' },
+    ]
+    for (const headers of headerCases) {
+      const response = await call('/npm/react?service=git-receive-pack', { method: 'POST', headers })
+      expect(response.status).toBe(405)
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('applies the shared configuration bounds', () => {
@@ -592,9 +611,7 @@ describe('the Xget performance metrics', () => {
 
   it('keeps the metrics header off protocol responses', async () => {
     stubFetch(async () => new Response('ok', { status: 200 }))
-    const response = await call('/npm/react', {
-      headers: { 'User-Agent': 'git/2.42.0' },
-    })
+    const response = await call('/gh/owner/repo/info/refs?service=git-upload-pack')
     expect(response.status).toBe(200)
     expect(response.headers.get('x-performance-metrics')).toBeNull()
   })

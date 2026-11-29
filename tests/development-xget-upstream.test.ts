@@ -228,26 +228,36 @@ describe('the Xget upstream retries', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
-  it('reuses the buffered request body across retries', async () => {
+  it('does not retry a buffered non-idempotent request body', async () => {
     const sentBodies: string[] = []
-    let calls = 0
     const fetchMock = stubFetch(async (_input, init) => {
-      calls += 1
       const body = init?.body
       sentBodies.push(body instanceof Uint8Array ? new TextDecoder().decode(body) : '')
-      if (calls === 1) return new Response('retry', { status: 500 })
-      return new Response('ok', { status: 200 })
+      return new Response('failed', { status: 500 })
     })
 
     const response = await call(
       '/gh/owner/repo/git-receive-pack',
       { method: 'POST', body: 'payload' },
-      { MAX_RETRIES: 2, RETRY_DELAY_MS: 0 },
+      { MAX_RETRIES: 3, RETRY_DELAY_MS: 0 },
     )
 
-    expect(response.status).toBe(200)
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(sentBodies).toEqual(['payload', 'payload'])
+    expect(response.status).toBe(500)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(sentBodies).toEqual(['payload'])
+  })
+
+  it('does not retry an AI POST after a server error', async () => {
+    const fetchMock = stubFetch(async () => new Response('failed', { status: 500 }))
+
+    const response = await call(
+      '/ip/openai/v1/chat/completions',
+      { method: 'POST', body: JSON.stringify({ model: 'test' }) },
+      { MAX_RETRIES: 3, RETRY_DELAY_MS: 0 },
+    )
+
+    expect(response.status).toBe(500)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('does not retry a streamed body', async () => {

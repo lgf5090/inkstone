@@ -477,7 +477,8 @@ export async function fetchUpstreamResponse({
   const streamingBody = preparedBody.buffered
     ? undefined
     : (preparedBody.body as ReadableStream<Uint8Array>)
-  const canRetryBody = preparedBody.buffered
+  const canRetryRequest =
+    preparedBody.buffered && (request.method === 'GET' || request.method === 'HEAD')
 
   const { fetchOptions, requestHeaders } = createFetchOptions({
     authorization,
@@ -535,7 +536,11 @@ export async function fetchUpstreamResponse({
         break
       }
 
-      if (requestContext.isDocker && response.status === 401) {
+      if (
+        requestContext.isDocker &&
+        (request.method === 'GET' || request.method === 'HEAD') &&
+        response.status === 401
+      ) {
         monitor.mark('docker_auth_challenge')
         response = await retryDockerWithAnonymousToken({
           effectivePath,
@@ -557,7 +562,7 @@ export async function fetchUpstreamResponse({
         break
       }
 
-      if (!canRetryBody) {
+      if (!canRetryRequest) {
         monitor.mark('streaming_body_no_retry')
         break
       }
@@ -585,7 +590,7 @@ export async function fetchUpstreamResponse({
         error instanceof Error ? error.name : 'unknown error',
       )
 
-      if (!canRetryBody || attempts >= config.MAX_RETRIES) {
+      if (!canRetryRequest || attempts >= config.MAX_RETRIES) {
         response = createErrorResponse('Upstream request failed', 502)
         responseGeneratedLocally = true
         break

@@ -3,36 +3,21 @@
 const GIT_LFS_OBJECT_PATH = /\/objects\/[a-fA-F0-9]{64}$/
 
 export function isGitRequest(request: Request, url: URL): boolean {
-  if (url.pathname.endsWith('/info/refs')) return true
-  if (url.pathname.endsWith('/git-upload-pack') || url.pathname.endsWith('/git-receive-pack')) {
-    return true
-  }
-
-  const userAgent = request.headers.get('User-Agent') || ''
-  if (userAgent.includes('git/')) return true
-
-  if (url.searchParams.has('service')) {
-    const service = url.searchParams.get('service')
-    return service === 'git-upload-pack' || service === 'git-receive-pack'
-  }
-
-  const contentType = request.headers.get('Content-Type') || ''
-  return contentType.includes('git-upload-pack') || contentType.includes('git-receive-pack')
+  void request
+  return (
+    url.pathname.endsWith('/info/refs') ||
+    url.pathname.endsWith('/git-upload-pack') ||
+    url.pathname.endsWith('/git-receive-pack')
+  )
 }
 
 export function isGitLFSRequest(request: Request, url: URL): boolean {
-  if (url.pathname.includes('/info/lfs')) return true
-  if (url.pathname.includes('/objects/batch')) return true
-  if (GIT_LFS_OBJECT_PATH.test(url.pathname)) return true
-
-  const accept = request.headers.get('Accept') || ''
-  const contentType = request.headers.get('Content-Type') || ''
-  if (accept.includes('application/vnd.git-lfs') || contentType.includes('application/vnd.git-lfs')) {
-    return true
-  }
-
-  const userAgent = request.headers.get('User-Agent') || ''
-  return userAgent.includes('git-lfs')
+  void request
+  return (
+    url.pathname.includes('/info/lfs') ||
+    url.pathname.includes('/objects/batch') ||
+    GIT_LFS_OBJECT_PATH.test(url.pathname)
+  )
 }
 
 export function configureGitHeaders(
