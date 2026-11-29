@@ -22,6 +22,8 @@ const USER_A = '0123456789abcdefghjkmnpqrs'
 const USER_B = '0123456789abcdefghjkmnpqrt'
 const GIST_ID = 'abcdef12'
 const TOKEN = 'ghp_route_token_1234567890'
+const TOKEN_A = 'ghp_route_token_a_1234567890'
+const TOKEN_B = 'ghp_route_token_b_1234567890'
 
 interface Envelope<T> {
   ok?: boolean
@@ -161,9 +163,9 @@ function gistBody(id: string, tagIds: string[] = []): Record<string, unknown> {
   }
 }
 
-async function createAccount(login = 'octocat'): Promise<GithubAccountView> {
+async function createAccount(login = 'octocat', token = TOKEN): Promise<GithubAccountView> {
   stubGithub((url) => jsonResponse({ login, avatar_url: `https://avatar/${login}` }))
-  const response = await call('POST', '/accounts', { body: { token: TOKEN } })
+  const response = await call('POST', '/accounts', { body: { token } })
   expect(response.status).toBe(200)
   const envelope = await bodyOf<{ account: GithubAccountView }>(response)
   expect(envelope.ok).toBe(true)
@@ -818,6 +820,44 @@ describe('development github proxies', () => {
     const response = await call('GET', `/gist/github-gists/${GIST_ID}`)
     expect(response.status).toBe(200)
     expect(calls).toBe(1)
+  })
+
+  it('uses the selected account for private gist reads and writes', async () => {
+    const alice = await createAccount('alice', TOKEN_A)
+    const bob = await createAccount('bob', TOKEN_B)
+    sqlite.prepare('UPDATE development_github_accounts SET updated_at = ? WHERE user_id = ? AND id = ?')
+      .run(Date.now() + 1_000, USER_A, bob.id)
+    const raw = {
+      id: GIST_ID,
+      description: 'Alice private gist',
+      html_url: 'https://gist.github.com/abcdef12',
+      public: false,
+      owner: { login: 'alice', avatar_url: '' },
+      files: {},
+      created_at: '2024-01-01T00:00:00Z',
+      updated_at: '2024-01-02T00:00:00Z',
+    }
+    stubGithub((url, init) => {
+      const authorized = new Headers(init?.headers).get('authorization')
+      if (authorized !== `Bearer ${TOKEN_A}`) return new Response(null, { status: 404 })
+      if (init?.method === 'DELETE') return new Response(null, { status: 204 })
+      return jsonResponse(init?.method === 'PATCH' ? { ...raw, description: 'Updated' } : raw)
+    })
+
+    const detail = await call('GET', `/gist/detail?gist=${GIST_ID}&account=${alice.id}`)
+    expect(detail.status).toBe(200)
+    const remote = await call('GET', `/gist/github-gists/${GIST_ID}?account=${alice.id}`)
+    expect(remote.status).toBe(200)
+    expect((await call('GET', `/gist/github-gists/${GIST_ID}`)).status).toBe(404)
+
+    const updated = await call('PATCH', `/gist/github-gists/${GIST_ID}`, {
+      body: { description: 'Updated', account: alice.id },
+    })
+    expect(updated.status).toBe(200)
+    expect((await call('PATCH', `/gist/github-gists/${GIST_ID}`, {
+      body: { description: 'Wrong account', account: bob.id },
+    })).status).toBe(404)
+    expect((await call('DELETE', `/gist/github-gists/${GIST_ID}?account=${alice.id}`)).status).toBe(200)
   })
 
   it('checks gist ownership before updating or deleting', async () => {

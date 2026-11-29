@@ -198,6 +198,24 @@ describe('GitHub API client', () => {
     expect(githubApi.exportUrl('e 1')).toBe('/api/development/github/exports/e%201')
   })
 
+  it('carries the selected GitHub account through remote gist reads and writes', async () => {
+    fetchMock.mockImplementation(async () => envelope({ gist: { id: 'abcdef12' } }))
+    await githubApi.gistDetail('abcdef12', 'account-a')
+    expect(requestUrl(0).pathname).toBe('/api/development/github/gist/detail')
+    expect(requestUrl(0).searchParams.get('account')).toBe('account-a')
+
+    await githubApi.remoteGistDetail('abcdef12', 'account-a')
+    expect(requestUrl(1).pathname).toBe('/api/development/github/gist/github-gists/abcdef12')
+    expect(requestUrl(1).searchParams.get('account')).toBe('account-a')
+
+    await githubApi.updateRemoteGist('abcdef12', { description: 'Updated' }, 'account-a')
+    expect(JSON.parse(String(requestInit(2).body))).toEqual({ description: 'Updated', account: 'account-a' })
+
+    await githubApi.deleteRemoteGist('abcdef12', 'account-a')
+    expect(requestUrl(3).searchParams.get('account')).toBe('account-a')
+    expect(requestInit(3).method).toBe('DELETE')
+  })
+
   it('throws ApiError with the server code and status', async () => {
     fetchMock.mockResolvedValueOnce(json({
       error: { code: 'github_rate_limited', message: 'slow down' },

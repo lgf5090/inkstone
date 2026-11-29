@@ -12,7 +12,7 @@ import { Input, Switch, Textarea } from '../../../../components/form'
 import { Modal } from '../../../../components/overlay'
 import { SelectMenu } from '../../../../components/select-menu'
 
-export function GistImportDialog({ open, onClose, onImport }: { open: boolean; onClose: () => void; onImport: (gist: GistItem) => void }) {
+export function GistImportDialog({ open, onClose, onImport, accountId }: { open: boolean; onClose: () => void; onImport: (gist: GistItem) => void; accountId?: string | null }) {
   const [url, setUrl] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -25,7 +25,7 @@ export function GistImportDialog({ open, onClose, onImport }: { open: boolean; o
     setLoading(true)
     setError(null)
     try {
-      const gist = await githubApi.gistDetail(id)
+      const gist = await githubApi.gistDetail(id, accountId)
       onImport(gist)
       setUrl('')
       onClose()

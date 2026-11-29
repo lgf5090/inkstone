@@ -402,13 +402,16 @@ export const githubApi = {
     return readData(`/starred?${query.toString()}`, { signal })
   },
 
-  gistDetail(id: string, signal?: AbortSignal): Promise<GistItem> {
+  gistDetail(id: string, accountId?: string | null, signal?: AbortSignal): Promise<GistItem> {
     const query = new URLSearchParams({ gist: id })
+    if (accountId) query.set('account', accountId)
     return readData(`/gist/detail?${query.toString()}`, { signal })
   },
 
-  remoteGistDetail(id: string, signal?: AbortSignal): Promise<GistItem> {
-    return readData<{ gist: GistItem }>(`/gist/github-gists/${encodeURIComponent(id)}`, { signal })
+  remoteGistDetail(id: string, accountId?: string | null, signal?: AbortSignal): Promise<GistItem> {
+    const query = new URLSearchParams({ account: accountId ?? '' })
+    const suffix = accountId ? `?${query.toString()}` : ''
+    return readData<{ gist: GistItem }>(`/gist/github-gists/${encodeURIComponent(id)}${suffix}`, { signal })
       .then((response) => response.gist)
   },
 
@@ -438,16 +441,18 @@ export const githubApi = {
     }).then((response) => response.gist)
   },
 
-  updateRemoteGist(id: string, input: UpdateRemoteGistInput, signal?: AbortSignal): Promise<GistItem> {
+  updateRemoteGist(id: string, input: UpdateRemoteGistInput, accountId?: string | null, signal?: AbortSignal): Promise<GistItem> {
     return readData<{ gist: GistItem }>(`/gist/github-gists/${encodeURIComponent(id)}`, {
       method: 'PATCH',
-      body: input,
+      body: accountId ? { ...input, account: accountId } : input,
       signal,
     }).then((response) => response.gist)
   },
 
-  deleteRemoteGist(id: string, signal?: AbortSignal): Promise<void> {
-    return request<{ ok: true }>(`${BASE}/gist/github-gists/${encodeURIComponent(id)}`, {
+  deleteRemoteGist(id: string, accountId?: string | null, signal?: AbortSignal): Promise<void> {
+    const query = new URLSearchParams({ account: accountId ?? '' })
+    const suffix = accountId ? `?${query.toString()}` : ''
+    return request<{ ok: true }>(`${BASE}/gist/github-gists/${encodeURIComponent(id)}${suffix}`, {
       method: 'DELETE',
       signal,
     }).then(() => undefined)

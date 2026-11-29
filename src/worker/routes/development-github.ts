@@ -163,6 +163,7 @@ const GithubGistUpdateSchema = z
   .object({
     description: z.string().max(8000).optional(),
     files: z.record(z.string(), GistFilePatchSchema).optional(),
+    account: z.string().min(1).max(100).optional(),
   })
   .refine((value) => value.description !== undefined || value.files !== undefined, {
     message: 'Provide a description or files to update',
@@ -211,6 +212,7 @@ const StarredQuerySchema = z.object({
 
 const GistDetailQuerySchema = z.object({
   gist: z.string().min(8).max(64),
+  account: z.string().min(1).max(100).optional(),
 })
 
 function userIdOf(c: Context<AppBindings>): string {
@@ -271,6 +273,13 @@ function gistPathId(c: Context<AppBindings>, name = 'id'): string {
 function accountPathId(c: Context<AppBindings>): string {
   const value = c.req.param('id')
   if (!value || !isValidId(value)) throw ApiError.badRequest('Invalid account id')
+  return value
+}
+
+function accountQuery(c: Context<AppBindings>): string | undefined {
+  const value = c.req.query('account')?.trim()
+  if (!value) return undefined
+  if (!isValidId(value)) throw ApiError.badRequest('Invalid account id')
   return value
 }
 
@@ -352,14 +361,15 @@ function assertSavedGistData(gist: GistItem): void {
   }
 }
 
-async function resolveGistWriteToken(c: Context<AppBindings>, gistId: string): Promise<string> {
+async function resolveGistWriteToken(c: Context<AppBindings>, gistId: string, accountId?: string): Promise<string> {
   const userId = userIdOf(c)
-  const token = requireToken(
-    await effectiveGithubToken(c.env, c.env.DB, userId),
-    'Add a GitHub account before changing gists',
-  )
+  const account = await effectiveGithubAccount(c.env, c.env.DB, userId, accountId)
+  const token = requireToken(account?.token ?? null, 'Add a GitHub account before changing gists')
   const gist = await fetchGistDetail(gistId, token)
   const owner = gist.owner?.login ?? ''
+  if (accountId && owner.toLowerCase() !== account?.record.username.toLowerCase()) {
+    throw githubNotFound('Gist not found for this account')
+  }
   const ownerToken = owner
     ? await githubTokenForUsername(c.env, c.env.DB, userId, owner)
     : null
@@ -974,7 +984,7 @@ developmentGithubRoutes.get('/gist/detail', async (c) => {
   await detailBudget.spend(c.env, userId)
   const query = parseQuery(c, GistDetailQuerySchema)
   if (!isGistId(query.gist)) throw ApiError.badRequest('Invalid gist id')
-  const token = await effectiveGithubToken(c.env, c.env.DB, userId)
+  const token = await effectiveGithubToken(c.env, c.env.DB, userId, query.account)
   const gist = await fetchGistDetail(query.gist, token)
   return c.json({ ok: true, data: gist })
 })
@@ -1045,7 +1055,7 @@ developmentGithubRoutes.get('/gist/github-gists/:id', async (c) => {
   await detailBudget.spend(c.env, userIdOf(c))
   const id = gistPathId(c)
   const token = requireToken(
-    await effectiveGithubToken(c.env, c.env.DB, userIdOf(c)),
+    await effectiveGithubToken(c.env, c.env.DB, userIdOf(c), accountQuery(c)),
     'Add a GitHub account before changing gists',
   )
   const gist = await fetchGistDetail(id, token)
@@ -1056,7 +1066,7 @@ developmentGithubRoutes.patch('/gist/github-gists/:id', async (c) => {
   await writeBudget.spend(c.env, userIdOf(c))
   const id = gistPathId(c)
   const body = await parseBody(c, GithubGistUpdateSchema, GIST_BODY_LIMIT)
-  const token = await resolveGistWriteToken(c, id)
+  const token = await resolveGistWriteToken(c, id, body.account)
   const gist = await updateGithubGist(id, { description: body.description, files: body.files }, token)
   return c.json({ ok: true, data: { gist } })
 })
@@ -1064,7 +1074,7 @@ developmentGithubRoutes.patch('/gist/github-gists/:id', async (c) => {
 developmentGithubRoutes.delete('/gist/github-gists/:id', async (c) => {
   await writeBudget.spend(c.env, userIdOf(c))
   const id = gistPathId(c)
-  const token = await resolveGistWriteToken(c, id)
+  const token = await resolveGistWriteToken(c, id, accountQuery(c))
   await deleteGithubGist(id, token)
   return c.json({ ok: true, data: { ok: true } })
 })

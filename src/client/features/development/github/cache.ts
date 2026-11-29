@@ -237,7 +237,7 @@ export function useRemoteGists(
     githubApi.remoteGists(type, username, page, accountId, signal))
 }
 
-export function useGistDetailRemote(id: string | null | undefined): GithubQuery<GistItem> {
-  const key = id ? cacheKey('gist-detail', id) : null
-  return useGithubQuery(key, DETAIL_TTL_MS, Boolean(id), (signal) => githubApi.gistDetail(id!, signal))
+export function useGistDetailRemote(id: string | null | undefined, accountId?: string | null): GithubQuery<GistItem> {
+  const key = id ? cacheKey('gist-detail', id, accountId ?? '') : null
+  return useGithubQuery(key, DETAIL_TTL_MS, Boolean(id), (signal) => githubApi.gistDetail(id!, accountId, signal))
 }
