@@ -18,12 +18,14 @@ export interface MemoRelationsProps {
 
 function RelationList({
   label,
+  direction,
   relations,
   onOpen,
   onRemove,
   removingId,
 }: {
   label: string
+  direction: 'incoming' | 'outgoing'
   relations: MemoRelation[]
   onOpen: (id: string) => void
   onRemove?: (relation: MemoRelation) => void
@@ -36,28 +38,31 @@ function RelationList({
         {label}
       </p>
       <ul className="mt-1 space-y-1">
-        {relations.map((relation) => (
-          <li key={`${relation.memoId}:${relation.relatedMemoId}`} className="flex items-center gap-0.5">
-            <button
-              type="button"
-              onClick={() => onOpen(relation.relatedMemoId)}
-              className="flex min-h-10 w-full min-w-0 flex-1 items-center gap-1.5 rounded-[var(--r-sm)] px-1.5 text-left text-[length:var(--text-11-5)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:min-h-0 md:h-7"
-            >
-              <CornerDownRight size={11} aria-hidden="true" className="shrink-0 text-[var(--text-quaternary)]" />
-              <span className="min-w-0 flex-1 truncate">{relation.relatedSnippet || relation.relatedMemoId}</span>
-            </button>
-            {onRemove ? (
-              <TooltipIconButton
-                label={t('memos.relations.remove', { name: relation.relatedSnippet || relation.relatedMemoId })}
-                size="xs"
-                disabled={removingId !== null}
-                onClick={() => onRemove(relation)}
+        {relations.map((relation) => {
+          const targetId = direction === 'incoming' ? relation.memoId : relation.relatedMemoId
+          return (
+            <li key={`${relation.memoId}:${relation.relatedMemoId}`} className="flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => onOpen(targetId)}
+                className="flex min-h-10 w-full min-w-0 flex-1 items-center gap-1.5 rounded-[var(--r-sm)] px-1.5 text-left text-[length:var(--text-11-5)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:min-h-0 md:h-7"
               >
-                <X size={12} />
-              </TooltipIconButton>
-            ) : null}
-          </li>
-        ))}
+                <CornerDownRight size={11} aria-hidden="true" className="shrink-0 text-[var(--text-quaternary)]" />
+                <span className="min-w-0 flex-1 truncate">{relation.relatedSnippet || targetId}</span>
+              </button>
+              {onRemove ? (
+                <TooltipIconButton
+                  label={t('memos.relations.remove', { name: relation.relatedSnippet || relation.relatedMemoId })}
+                  size="xs"
+                  disabled={removingId !== null}
+                  onClick={() => onRemove(relation)}
+                >
+                  <X size={12} />
+                </TooltipIconButton>
+              ) : null}
+            </li>
+          )
+        })}
       </ul>
     </div>
   )
@@ -146,6 +151,7 @@ export function MemoRelations({ memo, onOpen }: MemoRelationsProps): ReactElemen
         <div className="mt-1.5 space-y-2">
           <RelationList
             label={t('memos.relations.outgoing')}
+            direction="outgoing"
             relations={outgoing}
             onOpen={onOpen}
             onRemove={(relation) => void removeOutgoing(relation)}
@@ -153,6 +159,7 @@ export function MemoRelations({ memo, onOpen }: MemoRelationsProps): ReactElemen
           />
           <RelationList
             label={t('memos.relations.incoming')}
+            direction="incoming"
             relations={incoming}
             onOpen={onOpen}
           />

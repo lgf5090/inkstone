@@ -151,6 +151,9 @@ describe('the public memo surface', () => {
     expect(host.querySelector('textarea')).toBeNull()
     expect(host.textContent).not.toContain(t('memos.card.actions'))
     expect(host.textContent).not.toContain(t('memos.comments.placeholder'))
+    const home = host.querySelector<HTMLAnchorElement>('header a[href="/"]')
+    expect(home?.textContent).toContain('Inkstone')
+    expect(home?.classList.contains('min-h-10')).toBe(true)
   })
 
   it('shows the not-found state for a share that no longer resolves', async () => {

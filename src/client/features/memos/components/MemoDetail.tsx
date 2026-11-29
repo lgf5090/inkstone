@@ -134,6 +134,7 @@ export function MemoDetail({
       .find((element) => element.id === id)
     if (!heading) return
     event.preventDefault()
+    heading.tabIndex = -1
     heading.focus({ preventScroll: true })
     heading.scrollIntoView({ block: 'start' })
   }

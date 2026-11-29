@@ -1,5 +1,5 @@
-import { useState, useMemo, type MouseEvent, type ReactElement } from 'react'
-import { Lock, MessageCircle, MapPin, Pin } from 'lucide-react'
+import { useEffect, useState, useMemo, useRef, type MouseEvent, type ReactElement } from 'react'
+import { ExternalLink, Lock, MessageCircle, MapPin, Pin } from 'lucide-react'
 import { MEMOS_APP_PATH } from '@shared/memos/constants'
 import { scanMemoTags } from '@shared/memos/markdown'
 import type { Memo, MemoOrderField, MemoTagRule, MemoVisibility } from '@shared/memos/types'
@@ -35,6 +35,8 @@ const VISIBILITY_TONES: Record<MemoVisibility, 'neutral' | 'accent' | 'warning'>
 }
 
 const NO_TAG_RULES: readonly MemoTagRule[] = []
+const OPEN_DELAY_MS = 250
+const INTERACTIVE_TARGET = 'a, button, input, textarea, select, label, video, audio, [contenteditable="true"], [role="button"]'
 
 export interface MemoCardProps {
   memo: Memo
@@ -78,6 +80,7 @@ export function MemoCard({
   const [contextPoint, setContextPoint] = useState<{ x: number; y: number } | null>(null)
   const [unlockOpen, setUnlockOpen] = useState(false)
   const [unlocking, setUnlocking] = useState(false)
+  const openTimer = useRef<number | null>(null)
   const decrypted = useMemoLock((state) => state.plaintext[memo.id] ?? null)
   const sealedLocked = memo.encrypted && decrypted === null
   const revealedContent = decrypted ?? memo.content
@@ -101,16 +104,40 @@ export function MemoCard({
     [memo.tags, tagRules],
   )
   const blurred = memoTagRuleBlursContent(memo.tags, tagRules ?? NO_TAG_RULES)
+  useEffect(() => () => {
+    if (openTimer.current !== null) window.clearTimeout(openTimer.current)
+  }, [])
   const onLinkClick = (event: MouseEvent<HTMLAnchorElement>): void => {
     if (event.defaultPrevented || event.button !== 0
       || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     event.preventDefault()
     onOpen(memo.id)
   }
+  const onCardClick = (event: MouseEvent<HTMLElement>): void => {
+    if (event.defaultPrevented || event.button !== 0 || event.detail > 1 || editing
+      || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    const target = event.target instanceof Element ? event.target : null
+    if (target?.closest(INTERACTIVE_TARGET)) return
+    const selection = window.getSelection()
+    if (selection && !selection.isCollapsed) return
+    if (!doubleClickEdit) {
+      onOpen(memo.id)
+      return
+    }
+    if (openTimer.current !== null) window.clearTimeout(openTimer.current)
+    openTimer.current = window.setTimeout(() => {
+      openTimer.current = null
+      const selection = window.getSelection()
+      if (selection && !selection.isCollapsed) return
+      onOpen(memo.id)
+    }, OPEN_DELAY_MS)
+  }
   const onCardDoubleClick = (event: MouseEvent<HTMLElement>): void => {
+    if (openTimer.current !== null) window.clearTimeout(openTimer.current)
+    openTimer.current = null
     if (!doubleClickEdit || editing || memo.state !== 'normal') return
     const target = event.target instanceof Element ? event.target : null
-    if (target?.closest('a, button, input, textarea, select, [contenteditable="true"]')) return
+    if (target?.closest(INTERACTIVE_TARGET)) return
     if (sealedLocked) {
       useUi.getState().toast({ title: t('memos.cipher.unlock_first'), tone: 'warning' })
       return
@@ -157,6 +184,7 @@ export function MemoCard({
     <article
       data-memo-id={memo.id}
       data-memo-encrypted={memo.encrypted ? 'true' : undefined}
+      onClick={onCardClick}
       onDoubleClick={onCardDoubleClick}
       onContextMenu={onContextMenu}
       className={cn(
@@ -265,6 +293,14 @@ export function MemoCard({
               reactions={reactionOptions}
               readOnly={memo.state === 'archived'}
             />
+            <a
+              href={href}
+              onClick={onLinkClick}
+              className="inline-flex min-h-10 items-center gap-1 rounded-[var(--r-sm)] px-1.5 text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] md:min-h-0"
+            >
+              <ExternalLink size={13} aria-hidden="true" />
+              {t('memos.card.open')}
+            </a>
             <a
               href={href}
               onClick={onLinkClick}

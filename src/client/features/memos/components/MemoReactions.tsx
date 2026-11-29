@@ -28,6 +28,7 @@ function toggleReaction(
     return nextReacted ? [...current, { type, count: 1, reacted: true }] : current
   }
   const reaction = current[index]!
+  if (reaction.reacted === nextReacted) return current
   const count = reaction.count + (nextReacted ? 1 : -1)
   if (count <= 0) return current.filter((_, position) => position !== index)
   const next = [...current]
@@ -45,37 +46,71 @@ export function MemoReactions({
   const [open, setOpen] = useState(false)
   const anchorRef = useRef<HTMLButtonElement>(null)
   const pending = useRef(new Set<string>())
+  const queuesRef = useRef(new Map<string, Promise<void>>())
+  const memoIdRef = useRef(memo.id)
+  const mountedRef = useRef(true)
+  memoIdRef.current = memo.id
   const choices = reactionChoices && reactionChoices.length > 0
     ? [...new Set(reactionChoices)]
     : MEMO_DEFAULT_REACTIONS
   useEffect(() => {
     setReactions(memo.reactions)
   }, [memo.id, memo.reactions])
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   if (readOnly && reactions.length === 0) return null
 
-  const toggle = async (type: string, nextReacted: boolean): Promise<void> => {
-    if (readOnly || pending.current.has(type)) return
-    pending.current.add(type)
-    const previous = reactions
-    setReactions((current) => toggleReaction(current, type, nextReacted))
-    try {
-      const result = nextReacted
-        ? await memosApi.reactions.upsert(memo.id, { type })
-        : await memosApi.reactions.delete(memo.id, type)
-      setReactions(result.reactions)
-      bump('list')
-      bump('detail')
-    } catch (error) {
-      setReactions(previous)
-      useUi.getState().toast({
-        title: t('memos.reactions.failed'),
-        description: memoErrorMessage(error),
-        tone: 'danger',
-      })
-    } finally {
-      pending.current.delete(type)
+  const toggle = (type: string, nextReacted: boolean): void => {
+    const memoId = memo.id
+    const pendingKey = `${memoId}:${type}`
+    if (readOnly || pending.current.has(pendingKey)) return
+    pending.current.add(pendingKey)
+    const isCurrent = (): boolean => mountedRef.current && memoIdRef.current === memoId
+    const run = async (): Promise<void> => {
+      if (!isCurrent()) return
+      setReactions((current) => toggleReaction(current, type, nextReacted))
+      try {
+        const result = nextReacted
+          ? await memosApi.reactions.upsert(memoId, { type })
+          : await memosApi.reactions.delete(memoId, type)
+        if (!isCurrent()) return
+        setReactions(result.reactions)
+        bump('list')
+        bump('detail')
+      } catch (error) {
+        if (!isCurrent()) return
+        useUi.getState().toast({
+          title: t('memos.reactions.failed'),
+          description: memoErrorMessage(error),
+          tone: 'danger',
+        })
+        try {
+          const latest = await memosApi.reactions.list(memoId)
+          if (!isCurrent()) return
+          setReactions(latest.reactions)
+        } catch (refreshError) {
+          if (!isCurrent()) return
+          setReactions((current) => toggleReaction(current, type, !nextReacted))
+          useUi.getState().toast({
+            title: t('memos.reactions.failed'),
+            description: memoErrorMessage(refreshError),
+            tone: 'danger',
+          })
+        }
+      }
     }
+    const previous = queuesRef.current.get(memoId) ?? Promise.resolve()
+    const operation = previous.then(run, run)
+    queuesRef.current.set(memoId, operation)
+    void operation.finally(() => {
+      pending.current.delete(pendingKey)
+      if (queuesRef.current.get(memoId) === operation) queuesRef.current.delete(memoId)
+    })
   }
 
   const items: MenuItem[] = choices.map((type) => ({

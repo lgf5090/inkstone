@@ -179,10 +179,10 @@ describe('the comment composer', () => {
     expect(view.container.textContent).toContain('notes.txt')
   })
 
-  it('rolls back uploaded attachments when posting fails', async () => {
+  it('keeps uploaded attachments when posting fails so the comment can be retried', async () => {
     const uploaded = attachment()
     api.attachments.upload.mockResolvedValue(uploaded)
-    api.comments.create.mockRejectedValue(new ApiError(500, 'internal', 'Comment failed.'))
+    api.comments.create.mockRejectedValueOnce(new ApiError(500, 'internal', 'Comment failed.'))
     view = renderElement(createElement(MemoComments, { memoId: 'memo-1', initialCount: 0 }))
     await flush()
 
@@ -191,10 +191,18 @@ describe('the comment composer', () => {
     click(buttonNamed(t('memos.comments.submit')))
     await flush()
 
-    expect(api.attachments.delete).toHaveBeenCalledWith('att-1')
-    expect(view.container.textContent).not.toContain('notes.txt')
+    expect(api.attachments.delete).not.toHaveBeenCalled()
+    expect(view.container.textContent).toContain('notes.txt')
     expect(view.container.textContent).toContain('Comment failed.')
     expect(view.container.textContent).toContain('hello')
+
+    api.comments.create.mockResolvedValueOnce(memo({ content: 'hello', attachments: [uploaded] }))
+    click(buttonNamed(t('memos.comments.submit')))
+    await flush()
+    expect(api.comments.create).toHaveBeenLastCalledWith('memo-1', {
+      content: 'hello',
+      attachmentIds: ['att-1'],
+    })
   })
 
   it('renders the attachments of an existing comment', async () => {
