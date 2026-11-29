@@ -50,7 +50,7 @@ export interface GithubStore {
   deleteTag: (id: string) => Promise<void>
   upsertGistTag: (tag: GithubTag) => Promise<void>
   deleteGistTag: (id: string) => Promise<void>
-  upsertRepo: (repo: SavedGithubRepo) => Promise<void>
+  upsertRepo: (repo: SavedGithubRepo) => Promise<boolean>
   deleteRepo: (id: string) => Promise<void>
   batchDeleteRepos: (ids: string[]) => Promise<void>
   batchUpdateRepos: (ids: string[], patch: RepoBatchPatch) => Promise<void>
@@ -243,6 +243,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
 
   const applyBootstrap = (data: GithubBootstrap, sequence: number): void => {
     if (sequence !== bootstrapSequence) return
+    for (const collection of COLLECTION_KEYS) bump(collection)
     const accounts = data.accounts ?? []
     const current = get().activeAccountId
     const activeAccountId = accounts.some((account) => account.id === current)
@@ -358,7 +359,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
       const next = { ...tag, updatedAt: Date.now() }
       const revision = bump('tags')
       set((state) => ({ tags: upsertById(state.tags, next) }))
-      await enqueue(`tag:${tag.id}`, async () => {
+      await enqueue('tags', async () => {
         try {
           const saved = await githubApi.upsertTag(next)
           if (isCurrent('tags', revision)) set((state) => ({ tags: upsertById(state.tags, saved) }))
@@ -377,7 +378,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
         tags: state.tags.filter((tag) => !removed.has(tag.id)),
         repos: stripTags(state.repos, removed),
       }))
-      await enqueue(`tag:${id}`, async () => {
+      await enqueue('tags', async () => {
         try {
           await githubApi.deleteTag(id)
         } catch (error) {
@@ -394,7 +395,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
       const next = { ...tag, updatedAt: Date.now() }
       const revision = bump('gistTags')
       set((state) => ({ gistTags: upsertById(state.gistTags, next) }))
-      await enqueue(`gist-tag:${tag.id}`, async () => {
+      await enqueue('gistTags', async () => {
         try {
           const saved = await githubApi.upsertGistTag(next)
           if (isCurrent('gistTags', revision)) set((state) => ({ gistTags: upsertById(state.gistTags, saved) }))
@@ -413,7 +414,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
         gistTags: state.gistTags.filter((tag) => !removed.has(tag.id)),
         gists: stripTags(state.gists, removed),
       }))
-      await enqueue(`gist-tag:${id}`, async () => {
+      await enqueue('gistTags', async () => {
         try {
           await githubApi.deleteGistTag(id)
         } catch (error) {
@@ -430,15 +431,17 @@ export const useGithubStore = create<GithubStore>((set, get) => {
       const next = { ...repo, updatedAt: Date.now() }
       const revision = bump('repos')
       set((state) => ({ repos: upsertById(state.repos, next) }))
-      await enqueue(`repo:${repo.id}`, async () => {
+      return enqueue('repos', async () => {
         try {
           const saved = await githubApi.upsertRepo(next)
           if (isCurrent('repos', revision)) set((state) => ({ repos: upsertById(state.repos, saved) }))
+          return true
         } catch (error) {
           notifyFailure(error)
           if (isCurrent('repos', revision)) await reconcile(['repos'])
+          return false
         }
-      })
+      }, () => false)
     },
 
     deleteRepo: async (id) => {
@@ -450,7 +453,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
         repos: state.repos.filter((repo) => repo.id !== id),
         collections: stripRepoIdsFromCollections(state.collections, new Set([id])),
       }))
-      await enqueue(`repo:${id}`, async () => {
+      await enqueue('repos', async () => {
         try {
           await githubApi.deleteRepo(id)
           if (removed) {
@@ -487,7 +490,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
         repos: state.repos.filter((repo) => !removed.has(repo.id)),
         collections: stripRepoIdsFromCollections(state.collections, removed),
       }))
-      await enqueue('repos:batch', async () => {
+      await enqueue('repos', async () => {
         try {
           await githubApi.batchDeleteRepos(Array.from(removed))
         } catch (error) {
@@ -504,7 +507,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
       const next = { ...collection, updatedAt: Date.now() }
       const revision = bump('collections')
       set((state) => ({ collections: upsertCollectionById(state.collections, next) }))
-      await enqueue(`collection:${collection.id}`, async () => {
+      await enqueue('collections', async () => {
         try {
           const saved = await githubApi.upsertCollection(next)
           if (isCurrent('collections', revision)) {
@@ -520,7 +523,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
     deleteCollection: async (id) => {
       const revision = bump('collections')
       set((state) => ({ collections: state.collections.filter((collection) => collection.id !== id) }))
-      await enqueue(`collection:${id}`, async () => {
+      await enqueue('collections', async () => {
         try {
           await githubApi.deleteCollection(id)
         } catch (error) {
@@ -537,7 +540,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
       set((state) => ({
         repos: state.repos.map((repo) => (targets.has(repo.id) ? applyBatchPatch(repo, patch) : repo)),
       }))
-      await enqueue('repos:batch', async () => {
+      await enqueue('repos', async () => {
         try {
           await githubApi.batchUpdateRepos(Array.from(targets), patch)
         } catch (error) {
@@ -551,7 +554,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
       const next = { ...gist, updatedAt: Date.now() }
       const revision = bump('gists')
       set((state) => ({ gists: upsertById(state.gists, next) }))
-      await enqueue(`gist:${gist.id}`, async () => {
+      await enqueue('gists', async () => {
         try {
           const saved = await githubApi.upsertGist(next)
           if (isCurrent('gists', revision)) set((state) => ({ gists: upsertById(state.gists, saved) }))
@@ -566,7 +569,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
       const removed = get().gists.find((gist) => gist.id === id) ?? null
       const revision = bump('gists')
       set((state) => ({ gists: state.gists.filter((gist) => gist.id !== id) }))
-      await enqueue(`gist:${id}`, async () => {
+      await enqueue('gists', async () => {
         try {
           await githubApi.deleteGist(id)
           if (removed) {
@@ -590,7 +593,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
     patchGist: async (id, patch) => {
       const revision = bump('gists')
       set((state) => ({ gists: state.gists.map((gist) => (gist.id === id ? applyGistMeta(gist, patch) : gist)) }))
-      await enqueue(`gist:${id}`, async () => {
+      await enqueue('gists', async () => {
         try {
           const saved = await githubApi.patchSavedGist(id, patch)
           if (isCurrent('gists', revision)) {
@@ -612,7 +615,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
       if (removed.size === 0) return
       const revision = bump('gists')
       set((state) => ({ gists: state.gists.filter((gist) => !removed.has(gist.id)) }))
-      await enqueue('gists:batch', async () => {
+      await enqueue('gists', async () => {
         try {
           await githubApi.batchDeleteGists(Array.from(removed))
         } catch (error) {
@@ -629,7 +632,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
       set((state) => ({
         gists: state.gists.map((gist) => (targets.has(gist.id) ? applyBatchPatch(gist, patch) : gist)),
       }))
-      await enqueue('gists:batch', async () => {
+      await enqueue('gists', async () => {
         try {
           await githubApi.batchUpdateGists(Array.from(targets), patch)
         } catch (error) {

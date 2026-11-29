@@ -298,15 +298,14 @@ export async function countTags(db: D1Database, userId: string): Promise<number>
 
 export async function upsertTag(db: D1Database, userId: string, input: TagUpsert): Promise<GithubTag> {
   const existing = await findTag(db, userId, input.id)
-  if (!existing && (await countTags(db, userId)) >= MAX_TAGS) {
-    throw ApiError.badRequest(`Tags are limited to ${MAX_TAGS} per account`)
-  }
   const now = Date.now()
   const createdAt = existing?.createdAt ?? input.createdAt ?? now
-  await db
+  const result = await db
     .prepare(
       `INSERT INTO development_github_tags (user_id, id, name, color, parent_id, sort_order, created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
+       WHERE (SELECT COUNT(*) FROM development_github_tags WHERE user_id = ?1) < ${MAX_TAGS}
+          OR EXISTS (SELECT 1 FROM development_github_tags WHERE user_id = ?1 AND id = ?2)
        ON CONFLICT (user_id, id) DO UPDATE SET
          name = excluded.name,
          color = excluded.color,
@@ -316,6 +315,7 @@ export async function upsertTag(db: D1Database, userId: string, input: TagUpsert
     )
     .bind(userId, input.id, input.name, input.color, input.parentId, input.sortOrder, createdAt, now)
     .run()
+  if (result.meta.changes === 0) throw ApiError.badRequest(`Tags are limited to ${MAX_TAGS} per account`)
   return {
     id: input.id,
     name: input.name,
@@ -423,16 +423,15 @@ export async function upsertRepo(
   input: RepoUpsert,
 ): Promise<SavedGithubRepo> {
   const existing = await findRepo(db, userId, input.id)
-  if (!existing && (await countRepos(db, userId)) >= MAX_REPOS) {
-    throw ApiError.badRequest(`Repositories are limited to ${MAX_REPOS} per account`)
-  }
   const now = Date.now()
   const createdAt = existing?.createdAt ?? input.createdAt ?? now
-  await db
+  const result = await db
     .prepare(
       `INSERT INTO development_github_repos
          (user_id, id, full_name, url, data_json, tag_ids, pinned, favorited, notes, created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11
+       WHERE (SELECT COUNT(*) FROM development_github_repos WHERE user_id = ?1) < ${MAX_REPOS}
+          OR EXISTS (SELECT 1 FROM development_github_repos WHERE user_id = ?1 AND id = ?2)
        ON CONFLICT (user_id, id) DO UPDATE SET
          full_name = excluded.full_name,
          url = excluded.url,
@@ -457,6 +456,7 @@ export async function upsertRepo(
       now,
     )
     .run()
+  if (result.meta.changes === 0) throw ApiError.badRequest(`Repositories are limited to ${MAX_REPOS} per account`)
   return {
     id: input.id,
     fullName: input.fullName,
@@ -517,17 +517,16 @@ export async function upsertCollection(
   input: CollectionUpsert,
 ): Promise<GithubCollection> {
   const existing = await findCollection(db, userId, input.id)
-  if (!existing && (await countCollections(db, userId)) >= MAX_COLLECTIONS) {
-    throw ApiError.badRequest(`Collections are limited to ${MAX_COLLECTIONS} per account`)
-  }
   const now = Date.now()
   const createdAt = existing?.createdAt ?? input.createdAt ?? now
   const repoIds = Array.from(new Set(input.repoIds))
-  await db
+  const result = await db
     .prepare(
       `INSERT INTO development_github_collections
          (user_id, id, name, description, parent_id, repo_ids, created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
+       WHERE (SELECT COUNT(*) FROM development_github_collections WHERE user_id = ?1) < ${MAX_COLLECTIONS}
+          OR EXISTS (SELECT 1 FROM development_github_collections WHERE user_id = ?1 AND id = ?2)
        ON CONFLICT (user_id, id) DO UPDATE SET
          name = excluded.name,
          description = excluded.description,
@@ -546,6 +545,7 @@ export async function upsertCollection(
       now,
     )
     .run()
+  if (result.meta.changes === 0) throw ApiError.badRequest(`Collections are limited to ${MAX_COLLECTIONS} per account`)
   return {
     id: input.id,
     name: input.name,
@@ -652,15 +652,14 @@ export async function upsertGistTag(
   input: TagUpsert,
 ): Promise<GithubTag> {
   const existing = await findGistTag(db, userId, input.id)
-  if (!existing && (await countGistTags(db, userId)) >= MAX_TAGS) {
-    throw ApiError.badRequest(`Gist tags are limited to ${MAX_TAGS} per account`)
-  }
   const now = Date.now()
   const createdAt = existing?.createdAt ?? input.createdAt ?? now
-  await db
+  const result = await db
     .prepare(
       `INSERT INTO development_github_gist_tags (user_id, id, name, color, parent_id, sort_order, created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
+       WHERE (SELECT COUNT(*) FROM development_github_gist_tags WHERE user_id = ?1) < ${MAX_TAGS}
+          OR EXISTS (SELECT 1 FROM development_github_gist_tags WHERE user_id = ?1 AND id = ?2)
        ON CONFLICT (user_id, id) DO UPDATE SET
          name = excluded.name,
          color = excluded.color,
@@ -670,6 +669,7 @@ export async function upsertGistTag(
     )
     .bind(userId, input.id, input.name, input.color, input.parentId, input.sortOrder, createdAt, now)
     .run()
+  if (result.meta.changes === 0) throw ApiError.badRequest(`Gist tags are limited to ${MAX_TAGS} per account`)
   return {
     id: input.id,
     name: input.name,

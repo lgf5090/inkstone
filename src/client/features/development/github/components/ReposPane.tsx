@@ -191,7 +191,7 @@ export function ReposPane({
     const next: SavedGithubRepo = existing
       ? { ...existing, ...patch, updatedAt: now }
       : { id, fullName: repo.fullName, url: repo.url, data: repo, tagIds: [], pinned: false, favorited: false, notes: '', createdAt: now, updatedAt: now, ...patch }
-    void upsertRepo(next)
+    return upsertRepo(next)
   }, [upsertRepo])
 
   const togglePin = useCallback((repo: GithubRepo) => {
@@ -356,10 +356,12 @@ export function ReposPane({
       const existing = new Set(useGithubStore.getState().repos.map((repo) => repo.id))
       const result = await syncStarredRepositories(existing, (repo) => saveRepo(repo, {}))
       toast({
-        title: result.truncated
-          ? t('development.github.repos.stars_synced_partial', { added: result.added, total: result.scanned, pages: result.pages })
-          : t('development.github.repos.stars_synced', { added: result.added, total: result.scanned }),
-        tone: result.truncated ? 'warning' : 'success',
+        title: result.failed > 0
+          ? t('development.github.repos.stars_synced_with_failures', { added: result.added, failed: result.failed })
+          : result.truncated
+            ? t('development.github.repos.stars_synced_partial', { added: result.added, total: result.scanned, pages: result.pages })
+            : t('development.github.repos.stars_synced', { added: result.added, total: result.scanned }),
+        tone: result.failed > 0 || result.truncated ? 'warning' : 'success',
       })
     } catch (error) {
       toast({ title: t('development.github.repos.stars_sync_failed'), description: error instanceof Error ? error.message : undefined, tone: 'danger' })

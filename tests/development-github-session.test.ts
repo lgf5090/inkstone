@@ -98,6 +98,20 @@ describe('GitHub application account isolation', () => {
     expect(useGithubStore.getState().repos).toEqual([])
   })
 
+  it('serializes single repository writes with batch deletion', async () => {
+    const second = { ...privateRepo, id: '2', fullName: 'owner/second' }
+    let resolveWrite!: (value: SavedGithubRepo) => void
+    vi.spyOn(githubApi, 'upsertRepo').mockImplementation(() => new Promise((resolve) => { resolveWrite = resolve }))
+    vi.spyOn(githubApi, 'batchDeleteRepos').mockResolvedValue({ count: 1 })
+    const write = useGithubStore.getState().upsertRepo(second)
+    const remove = useGithubStore.getState().batchDeleteRepos(['2'])
+    await Promise.resolve()
+    expect(githubApi.batchDeleteRepos).not.toHaveBeenCalled()
+    resolveWrite(second)
+    await Promise.all([write, remove])
+    expect(useGithubStore.getState().repos.some((repo) => repo.id === '2')).toBe(false)
+  })
+
   it('ignores a bootstrap response that arrives after session clear', async () => {
     useGithubStore.setState({ status: 'idle' })
     let resolveBootstrap!: (value: Awaited<ReturnType<typeof githubApi.bootstrap>>) => void

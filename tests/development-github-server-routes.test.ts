@@ -391,6 +391,11 @@ describe('development github tags and repositories', () => {
     expect(
       (await call('PUT', '/collections/other', { body: { name: 'curated' } })).status,
     ).toBe(400)
+    expect((await call('PUT', '/collections/other', { body: { name: 'Other', parentId: 'missing' } })).status).toBe(400)
+    expect((await call('PUT', '/collections/curated', { body: { name: 'Curated', parentId: 'curated' } })).status).toBe(400)
+    expect((await call('PUT', '/collections/child', { body: { name: 'Child', parentId: 'curated' } })).status).toBe(200)
+    expect((await call('PUT', '/collections/curated', { body: { name: 'Curated', parentId: 'child' } })).status).toBe(400)
+    expect((await call('DELETE', '/collections/child')).status).toBe(200)
     const missing = await call('PUT', '/collections/other', {
       body: { name: 'Other', repoIds: ['999'] },
     })

@@ -32,7 +32,7 @@ import {
   SavedGistInputSchema,
   SavedGithubRepoInputSchema,
 } from '@shared/development/github/schemas'
-import type { GistItem, GithubRepoDetailPart, GithubTag, GithubTrackedApp } from '@shared/development/github/types'
+import type { GistItem, GithubCollection, GithubRepoDetailPart, GithubTag, GithubTrackedApp } from '@shared/development/github/types'
 import { utf8ByteLength } from '@shared/text-utils'
 import {
   MAX_GITHUB_IMAGE_URL_CHARS,
@@ -305,6 +305,20 @@ async function assertTagParent(
   }
 }
 
+async function assertCollectionParent(
+  collections: readonly GithubCollection[],
+  id: string,
+  parentId: string | null,
+): Promise<void> {
+  if (!parentId) return
+  if (parentId === id || collectDescendantTagIds(collections, id).includes(parentId)) {
+    throw ApiError.badRequest('A collection cannot be nested under itself or its descendant')
+  }
+  if (!collections.some((collection) => collection.id === parentId)) {
+    throw ApiError.badRequest('The parent collection does not exist')
+  }
+}
+
 function assertTagNameAvailable(
   tags: readonly GithubTag[],
   id: string,
@@ -568,6 +582,7 @@ developmentGithubRoutes.put('/collections/:id', async (c) => {
   if (collections.some((collection) => collection.id !== id && collection.name.trim().toLowerCase() === name)) {
     throw ApiError.badRequest('A collection with this name already exists')
   }
+  await assertCollectionParent(collections, id, body.parentId ?? null)
   const missing = await findMissingRepoIds(c.env.DB, userId, body.repoIds)
   if (missing.length > 0) throw ApiError.badRequest('Some repositories do not exist', { missing })
   const collection = await upsertCollection(c.env.DB, userId, {
