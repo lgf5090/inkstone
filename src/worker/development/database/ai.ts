@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { normalizeAssistantSettings, type AssistantSettings } from '@shared/assistant'
 import { DATABASE_AI_SYSTEM_PROMPT, DATABASE_AGENT_SYSTEM_PROMPT } from '@shared/development/database/prompt'
 import { DATABASE_TOOL_DEFS } from '@shared/development/database/tools'
-import { isWriteSql } from '@shared/development/database/sql-utils'
+import { isWriteSql, splitSqlStatements } from '@shared/development/database/sql-utils'
 import type { AssistantModel } from '@shared/assistant'
 import type { Env } from '../../env'
 import { AssistantStore, type ProviderRow } from '../../assistant/store'
@@ -23,7 +23,9 @@ export const AGENT_WRITE_REFUSAL =
   'Writes are off for this conversation. Ask the reader to turn on the write switch in the Agent panel, or run the statement from the query editor.'
 
 export function isAgentWrite(name: string, args: Record<string, unknown>): boolean {
-  return name === 'run_query' && isWriteSql(String(args.sql ?? ''))
+  if (name !== 'run_query' && name !== 'explain_query') return false
+  const sql = String(args.sql ?? '')
+  return splitSqlStatements(sql).length !== 1 || isWriteSql(sql)
 }
 
 export interface ResolvedDatabaseAi {  store: AssistantStore

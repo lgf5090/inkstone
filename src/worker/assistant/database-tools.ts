@@ -237,7 +237,10 @@ export const DATABASE_TOOLS: ToolDefinition[] = [
     fields: { connectionId: CONNECTION_FIELD, sql: { ...SQL_FIELD, description: 'The SELECT/WITH statement to explain.' } },
     async run(args, ctx) {
       const connectionId = connectionIdOf(args, ctx)
-      return compact(await run(ctx, connectionId, explainSql(String(args.sql))), 200)
+      const statements = splitSqlStatements(String(args.sql))
+      if (statements.length !== 1) throw new ToolError('Run one statement at a time.')
+      if (isWriteSql(statements[0]!)) throw new ToolError('Explain accepts only read-only statements.')
+      return compact(await run(ctx, connectionId, explainSql(statements[0]!)), 200)
     },
   },
   {

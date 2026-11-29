@@ -97,8 +97,18 @@ describe('database tool executor', () => {
     expect(state.queries[0]?.params).toEqual([])
   })
 
-  it('prefixes explain queries', async () => {
+  it('prefixes explain queries and refuses writes or scripts', async () => {
     await executeDatabaseTool(env, 'u1', 'explain_query', { connectionId: '0123456789abcdefghjkmnpqrs', sql: 'select 1' })
     expect(state.queries[0]?.sql).toBe('EXPLAIN QUERY PLAN select 1')
+
+    await expect(executeDatabaseTool(env, 'u1', 'explain_query', {
+      connectionId: '0123456789abcdefghjkmnpqrs',
+      sql: 'select 1; delete from t',
+    })).rejects.toThrow('one statement')
+    await expect(executeDatabaseTool(env, 'u1', 'explain_query', {
+      connectionId: '0123456789abcdefghjkmnpqrs',
+      sql: 'delete from t',
+    })).rejects.toThrow('read-only')
+    expect(state.queries).toHaveLength(1)
   })
 })

@@ -143,8 +143,14 @@ export async function executeD1Query(options: D1QueryOptions): Promise<D1RawResu
       firstErrorMessage(body, 'Cloudflare API did not accept the query'),
     )
   }
-  const entry = Array.isArray(envelope.result) ? envelope.result[0] : undefined
-  return entryToResult(entry, response.status, body)
+  const entries = Array.isArray(envelope.result) ? envelope.result : []
+  if (entries.length !== 1) {
+    throw new D1ApiError(
+      response.status,
+      `Cloudflare API returned ${entries.length} result(s) for one statement`,
+    )
+  }
+  return entryToResult(entries[0], response.status, body)
 }
 
 // D1 REST batch is the transaction boundary: a failed entry rolls the whole sequence back.
