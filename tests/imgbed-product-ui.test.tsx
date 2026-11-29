@@ -26,7 +26,7 @@ const stats = {
   newestAt: null,
   lastUpdatedAt: null,
   uploadTrend: {
-    labels: [], total: [], range: null,
+    labels: ['2026-11-29'], total: [7], range: null,
     groupBy: { category: { series: [], limited: false }, directory: { series: [], limited: false } },
   },
 }
@@ -83,6 +83,8 @@ describe('imgbed product UI remediation', () => {
     await click([...rendered.container.querySelectorAll('button')].find((button) => button.textContent === t('imgbed.common.retry'))!)
     await settle(() => rendered!.container.textContent?.includes('7') ?? false)
     expect(rendered.container.textContent).not.toContain(t('imgbed.common.retry'))
+    expect(rendered.container.querySelector('details summary')?.textContent).toBe(t('imgbed.settings.trend_data'))
+    expect(rendered.container.querySelector('details table')?.textContent).toContain('2026-11-29')
 
     const refresh = rendered.container.querySelector<HTMLButtonElement>('button[aria-label="Refresh"]')!
     await click(refresh)

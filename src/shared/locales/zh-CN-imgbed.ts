@@ -116,6 +116,7 @@ export const ZH_CN_IMGBED = {
   'imgbed.library.saved': '已保存',
   'imgbed.settings.title': '图床设置',
   'imgbed.settings.status': '状态',
+  'imgbed.settings.trend_data': '查看趋势数据',
   'imgbed.settings.upload': '上传',
   'imgbed.settings.security': '安全',
   'imgbed.settings.page': '页面',

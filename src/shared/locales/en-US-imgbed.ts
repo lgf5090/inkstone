@@ -116,6 +116,7 @@ export const EN_US_IMGBED = {
   'imgbed.library.saved': 'Saved',
   'imgbed.settings.title': 'Image bed settings',
   'imgbed.settings.status': 'Status',
+  'imgbed.settings.trend_data': 'View trend data',
   'imgbed.settings.upload': 'Upload',
   'imgbed.settings.security': 'Security',
   'imgbed.settings.page': 'Page',

@@ -13,6 +13,8 @@ import { copyText } from '../../../lib/clipboard'
 import { downloadBlob } from '../../../lib/export-note'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
+import { useThemeDark } from '../../../lib/hooks'
+import { chartPalette } from '../../../lib/markdown/chart'
 import { imgbedApi, type ImgbedChannelResponse, type ImgbedStatsResponse, type ImgbedToken } from '../api'
 import { imgbedChannelDisplayName, imgbedChannelLabel } from '@shared/imgbed/model'
 import { formatBytes } from '@shared/byte-format'
@@ -160,6 +162,7 @@ function StatusTab(): ReactElement {
         </div>
         <CategoryDonut stats={stats.categoryStats} />
         {!stats.uploadTrend.labels.length ? <p className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('imgbed.settings.no_data')}</p> : (
+          <>
           <div className="flex h-32 items-end gap-1">
             {stats.uploadTrend.total.map((value, index) => (
               <div key={index} className="flex min-w-0 flex-1 flex-col items-center gap-1">
@@ -170,6 +173,17 @@ function StatusTab(): ReactElement {
               </div>
             ))}
           </div>
+          <details className="mt-2 text-[length:var(--text-11)] text-[var(--text-secondary)]">
+            <summary className="cursor-pointer rounded-[var(--r-sm)] px-1 py-0.5 hover:bg-[var(--bg-hover)]">{t('imgbed.settings.trend_data')}</summary>
+            <div className="mt-2 max-h-48 overflow-auto rounded-[var(--r-sm)] border border-[var(--border-subtle)]">
+              <table className="w-full text-left">
+                <caption className="sr-only">{t('imgbed.settings.trend_data')}</caption>
+                <thead className="bg-[var(--bg-sunken)] text-[var(--text-quaternary)]"><tr><th scope="col" className="p-2">{t('imgbed.settings.trend_start')}</th><th scope="col" className="p-2">{t('imgbed.settings.total_files')}</th></tr></thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]">{stats.uploadTrend.labels.map((label, index) => <tr key={label}><td className="p-2">{label}</td><td className="p-2 tabular">{stats.uploadTrend.total[index]}</td></tr>)}</tbody>
+              </table>
+            </div>
+          </details>
+          </>
         )}
       </div>
       <div className="flex flex-wrap gap-2">
@@ -205,7 +219,6 @@ function PopularFiles({ title, files, metric }: { title: string; files: ImgbedSt
   )
 }
 
-const CHART_STROKES = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)']
 const CATEGORY_LABELS: Record<string, MessageKey> = {
   images: 'imgbed.category.images', videos: 'imgbed.category.videos', audios: 'imgbed.category.audios',
   txt: 'imgbed.category.txt', documents: 'imgbed.category.documents', archives: 'imgbed.category.archives', other: 'imgbed.category.other',
@@ -215,6 +228,8 @@ const TOKEN_SCOPE_LABELS: Record<string, MessageKey> = {
 }
 
 function CategoryDonut({ stats }: { stats: Record<string, number> }): ReactElement {
+  const dark = useThemeDark()
+  const palette = chartPalette(dark)
   const entries = Object.entries(stats).filter(([, value]) => value > 0)
   const total = entries.reduce((sum, [, value]) => sum + value, 0)
   if (!total) return <p className="mb-3 text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('imgbed.settings.no_data')}</p>
@@ -227,7 +242,7 @@ function CategoryDonut({ stats }: { stats: Record<string, number> }): ReactEleme
         <circle cx="60" cy="60" r={radius} fill="none" stroke="var(--bg-inset)" strokeWidth="14" />
         {entries.map(([key, value], index) => {
           const dash = (value / total) * circumference
-          const circle = <circle key={key} cx="60" cy="60" r={radius} fill="none" stroke={CHART_STROKES[index % CHART_STROKES.length]} strokeWidth="14" strokeDasharray={`${dash} ${circumference - dash}`} strokeDashoffset={-offset} transform="rotate(-90 60 60)" />
+          const circle = <circle key={key} cx="60" cy="60" r={radius} fill="none" stroke={palette[index % palette.length]} strokeWidth="14" strokeDasharray={`${dash} ${circumference - dash}`} strokeDashoffset={-offset} transform="rotate(-90 60 60)" />
           offset += dash
           return circle
         })}
@@ -235,7 +250,7 @@ function CategoryDonut({ stats }: { stats: Record<string, number> }): ReactEleme
       <ul className="flex flex-wrap gap-x-3 gap-y-1 text-[length:var(--text-11)]">
         {entries.map(([key, value], index) => (
           <li key={key} className="flex items-center gap-1.5">
-            <span className="size-2 rounded-full" style={{ background: CHART_STROKES[index % CHART_STROKES.length] }} />
+            <span className="size-2 rounded-full" style={{ background: palette[index % palette.length] }} />
             <span className="text-[var(--text-secondary)]">{t(CATEGORY_LABELS[key] ?? 'imgbed.public.other')}</span>
             <span className="text-[var(--text-quaternary)]">{value}</span>
           </li>
