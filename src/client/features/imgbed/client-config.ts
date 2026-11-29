@@ -61,6 +61,18 @@ export function sharexConfig(origin: string, token: string, channel: string) {
   }
 }
 
+export function mwebConfig(origin: string, token: string, channel: string) {
+  return {
+    name: 'Inkstone imgbed',
+    apiUrl: uploadUrl(origin, channel),
+    postFileName: 'file',
+    headers: JSON.stringify({ Authorization: `Bearer ${token}` }),
+    body: '{}',
+    imageUrlPath: '0/url',
+    imageUrlPrefix: '',
+  }
+}
+
 export function upicConfig(origin: string, token: string, channel: string) {
   return {
     name: 'Inkstone imgbed',

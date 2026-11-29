@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { picgoConfig, picListConfig, picListWebdavConfig, sharexConfig, upicConfig } from '../src/client/features/imgbed/client-config'
+import { mwebConfig, picgoConfig, picListConfig, picListWebdavConfig, sharexConfig, upicConfig } from '../src/client/features/imgbed/client-config'
 
 const origin = 'https://img.example.com'
 const token = 'img_token'
@@ -61,6 +61,18 @@ describe('imgbed client config export', () => {
       ErrorMessage: '{json:error.message}',
     })
     expect(config).not.toHaveProperty('ResponsePath')
+  })
+
+  it('builds the documented MWeb custom uploader fields', () => {
+    expect(mwebConfig(origin, token, 'cfr2')).toEqual({
+      name: 'Inkstone imgbed',
+      apiUrl: `${origin}/api/imgbed/upload?returnFormat=full&uploadChannel=cfr2`,
+      postFileName: 'file',
+      headers: JSON.stringify({ Authorization: `Bearer ${token}` }),
+      body: '{}',
+      imageUrlPath: '0/url',
+      imageUrlPrefix: '',
+    })
   })
 
   it('builds the documented uPic custom uploader fields', () => {

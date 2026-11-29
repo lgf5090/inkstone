@@ -18,7 +18,7 @@ import { imgbedChannelDisplayName, imgbedChannelLabel } from '@shared/imgbed/mod
 import { formatBytes } from '@shared/byte-format'
 import type { MessageKey } from '@shared/locales/en-US'
 import { AiSettingsForm, OthersSettingsForm, PageSettingsForm, SecuritySettingsForm, UploadSettingsForm } from './forms'
-import { picgoConfig, picListConfig, picListWebdavConfig, sharexConfig, upicConfig } from '../client-config'
+import { mwebConfig, picgoConfig, picListConfig, picListWebdavConfig, sharexConfig, upicConfig } from '../client-config'
 
 type Tab = 'status' | 'upload' | 'security' | 'page' | 'others' | 'ai'
 
@@ -448,7 +448,7 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel: ImgbedChannelRe
 function ClientConfigExport(): ReactElement {
   const [channel, setChannel] = useState('cfr2')
   const toast = useUi((state) => state.toast)
-  const exportConfig = async (kind: 'picgo' | 'piclist' | 'piclist-webdav' | 'sharex' | 'upic'): Promise<void> => {
+  const exportConfig = async (kind: 'picgo' | 'piclist' | 'piclist-webdav' | 'sharex' | 'upic' | 'mweb'): Promise<void> => {
     const username = kind === 'piclist-webdav' ? await prompt({ title: t('imgbed.settings.webdav_user') }) : null
     if (kind === 'piclist-webdav' && username === null) return
     const password = kind === 'piclist-webdav' ? await prompt({ title: t('imgbed.settings.webdav_password') }) : null
@@ -463,9 +463,10 @@ function ClientConfigExport(): ReactElement {
       : kind === 'piclist' ? picListConfig(location.origin, token!.trim(), channel)
         : kind === 'piclist-webdav' ? picListWebdavConfig(location.origin, username!, password!, '')
           : kind === 'sharex' ? sharexConfig(location.origin, token!.trim(), channel)
-            : upicConfig(location.origin, token!.trim(), channel)
+            : kind === 'mweb' ? mwebConfig(location.origin, token!.trim(), channel)
+              : upicConfig(location.origin, token!.trim(), channel)
     const name = kind === 'picgo' ? 'inkstone-picgo.json' : kind === 'piclist' ? 'inkstone-piclist.json'
-      : kind === 'piclist-webdav' ? 'inkstone-piclist-webdav.json' : kind === 'sharex' ? 'inkstone.sxcu' : 'inkstone-upic.json'
+      : kind === 'piclist-webdav' ? 'inkstone-piclist-webdav.json' : kind === 'sharex' ? 'inkstone.sxcu' : kind === 'mweb' ? 'inkstone-mweb.json' : 'inkstone-upic.json'
     downloadBlob(name, new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' }))
     toast({ title: t('imgbed.settings.client_exported'), tone: 'success' })
   }
@@ -477,6 +478,7 @@ function ClientConfigExport(): ReactElement {
         <Button variant="secondary" onClick={() => void exportConfig('piclist')}>{t('imgbed.settings.export_piclist')}</Button>
         <Button variant="secondary" onClick={() => void exportConfig('piclist-webdav')}>{t('imgbed.settings.export_piclist_webdav')}</Button>
         <Button variant="secondary" onClick={() => void exportConfig('sharex')}>{t('imgbed.settings.export_sharex')}</Button>
+        <Button variant="secondary" onClick={() => void exportConfig('mweb')}>{t('imgbed.settings.export_mweb')}</Button>
         <Button variant="secondary" onClick={() => void exportConfig('upic')}>{t('imgbed.settings.export_upic')}</Button>
       </div>
     </div>
