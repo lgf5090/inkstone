@@ -629,6 +629,15 @@ describe('development github proxies', () => {
     expect(last).toBe(429)
   })
 
+  it('shares the anonymous search budget across application users', async () => {
+    stubGithub(() => jsonResponse({ total_count: 0, items: [] }))
+    expect((await call('GET', '/search?q=x', { user: USER_A })).status).toBe(200)
+    for (let index = 0; index < 9; index += 1) {
+      expect((await call('GET', '/search?q=x', { user: USER_B })).status).toBe(200)
+    }
+    expect((await call('GET', '/search?q=x', { user: USER_A })).status).toBe(429)
+  })
+
   it('proxies README images and rejects non-images', async () => {
     stubGithub(() => new Response(new Uint8Array([1, 2, 3]), {
       status: 200,

@@ -128,6 +128,8 @@ export const developmentGithubRoutes = new Hono<AppBindings>()
 developmentGithubRoutes.use('*', requireAuth)
 
 const searchBudget = createGithubBudget(20, 'search', 'Too many GitHub searches. Try again in a minute.')
+const anonymousSearchBudget = createGithubBudget(10, 'search-anonymous', 'Too many anonymous GitHub searches. Try again in a minute.')
+const anonymousDiscoverBudget = createGithubBudget(2, 'discover-anonymous', 'Too many anonymous GitHub discovery requests. Try again in a minute.')
 const detailBudget = createGithubBudget(40, 'detail', 'Too many GitHub detail requests. Try again in a minute.')
 const listBudget = createGithubBudget(60, 'list', 'Too many GitHub list requests. Try again in a minute.')
 const writeBudget = createGithubBudget(30, 'write', 'Too many GitHub write requests. Try again in a minute.')
@@ -796,9 +798,10 @@ developmentGithubRoutes.delete('/accounts/:id', async (c) => {
 
 developmentGithubRoutes.get('/search', async (c) => {
   const userId = userIdOf(c)
-  await searchBudget.spend(c.env, userId)
   const query = parseQuery(c, GithubSearchQuerySchema)
   const token = await effectiveGithubToken(c.env, c.env.DB, userId)
+  if (token) await searchBudget.spend(c.env, userId)
+  else await anonymousSearchBudget.spend(c.env, 'shared')
   const result = await searchRepositories(
     {
       q: query.q,
@@ -816,10 +819,11 @@ developmentGithubRoutes.get('/search', async (c) => {
 
 developmentGithubRoutes.get('/discover', async (c) => {
   const userId = userIdOf(c)
-  await discoverBudget.spend(c.env, userId)
   const query = parseQuery(c, GithubDiscoverQuerySchema)
   const account = await effectiveGithubAccount(c.env, c.env.DB, userId)
   const token = account?.token ?? null
+  if (token) await discoverBudget.spend(c.env, userId)
+  else await anonymousDiscoverBudget.spend(c.env, 'shared')
   const identity = {
     userId,
     accountId: account?.record.id ?? null,
@@ -852,10 +856,11 @@ developmentGithubRoutes.get('/discover', async (c) => {
 
 developmentGithubRoutes.get('/search/store', async (c) => {
   const userId = userIdOf(c)
-  await searchBudget.spend(c.env, userId)
   const query = parseQuery(c, GithubStoreSearchQuerySchema)
   const account = await effectiveGithubAccount(c.env, c.env.DB, userId)
   const token = account?.token ?? null
+  if (token) await searchBudget.spend(c.env, userId)
+  else await anonymousSearchBudget.spend(c.env, 'shared')
   const identity = {
     userId,
     accountId: account?.record.id ?? null,
