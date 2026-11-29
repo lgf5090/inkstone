@@ -31,7 +31,7 @@
 - [x] C-16 长答案续写崩溃丢失（`8eefeb137`）
 - [x] C-17 done 后租约占用导致 409（`df393be81`）
 - [x] C-18 队列发送失败丢文（`df393be81`）
-- [ ] C-19 路由内部异常不记录
+- [x] C-19 路由内部异常不记录（`e668d2146`）
 - [ ] C-20 服务端错误国际化不完整
 
 ### 0.2 安全与成本
@@ -93,6 +93,7 @@
 - [x] 重复导入回归（`assistant-session-import` 24 用例、schema convergence 25 用例，exit 0；源码/测试类型、ESLint、注释门禁通过）
 - [x] 答案版本快照回归（`assistant-routes` 248 用例，exit 0；源码/测试类型、ESLint、注释门禁通过）
 - [x] 备份附件回归（`assistant-routes` 249 用例，exit 0；覆盖字节往返、缺字节降级、临时附件排除；类型/lint/注释门禁通过）
+- [x] 内部异常日志回归（日志脱敏 2 用例 + 流式注入 1 用例，exit 0；类型/lint/注释门禁通过）
 - [x] UI 定向测试（基线 29 文件；修复后 8 文件 / 100 用例，覆盖 composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
 - [x] lint（聊天 ESLint + chat/app Stylelint，exit 0）
 - [x] 构建（Worker/client/blog/music 四阶段，exit 0）
