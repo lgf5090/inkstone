@@ -115,30 +115,23 @@ describe('github tracked apps store', () => {
 })
 
 describe('github update check', () => {
-  it('picks the newest stable release and its platform asset', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify([
-      {
-        id: 3,
-        tag_name: 'v2.0.0-beta.1',
-        prerelease: true,
-        published_at: '2026-11-05T00:00:00Z',
-        html_url: 'https://github.com/owner/app/releases/tag/v2.0.0-beta.1',
-        assets: [],
-      },
-      {
-        id: 2,
-        tag_name: 'v1.4.0',
-        prerelease: false,
-        published_at: '2026-11-01T00:00:00Z',
-        html_url: 'https://github.com/owner/app/releases/tag/v1.4.0',
-        assets: [
-          { id: 10, name: 'app-x64.exe', size: 20, browser_download_url: 'https://example.com/app-x64.exe', download_count: 4 },
-          { id: 11, name: 'app-arm64.apk', size: 10, browser_download_url: 'https://example.com/app-arm64.apk', download_count: 8 },
-        ],
-      },
-    ]), { status: 200, headers: { 'content-type': 'application/json' } })))
+  it('uses the official latest release endpoint and picks its platform asset', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) => new Response(JSON.stringify({
+      id: 2,
+      tag_name: 'v1.4.0',
+      prerelease: false,
+      created_at: '2026-10-01T00:00:00Z',
+      published_at: '2026-11-01T00:00:00Z',
+      html_url: 'https://github.com/owner/app/releases/tag/v1.4.0',
+      assets: [
+        { id: 10, name: 'app-x64.exe', size: 20, browser_download_url: 'https://example.com/app-x64.exe', download_count: 4 },
+        { id: 11, name: 'app-arm64.apk', size: 10, browser_download_url: 'https://example.com/app-arm64.apk', download_count: 8 },
+      ],
+    }), { status: 200, headers: { 'content-type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
 
     const outcomes = await checkAppUpdates([app(Date.now())], 'token')
+    expect(new URL(String(fetchMock.mock.calls[0]?.[0])).pathname).toBe('/repos/owner/app/releases/latest')
     expect(outcomes).toHaveLength(1)
     expect(outcomes[0]?.error).toBeNull()
     expect(outcomes[0]?.patch?.latestTag).toBe('v1.4.0')
@@ -146,15 +139,10 @@ describe('github update check', () => {
   })
 
   it('reports a failure when the repository has no stable release', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify([
-      {
-        id: 3,
-        tag_name: 'v2.0.0-beta.1',
-        prerelease: true,
-        published_at: '2026-11-05T00:00:00Z',
-        assets: [],
-      },
-    ]), { status: 200, headers: { 'content-type': 'application/json' } })))
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ message: 'Not Found' }), {
+      status: 404,
+      headers: { 'content-type': 'application/json' },
+    })))
 
     const outcomes = await checkAppUpdates([app(Date.now())], 'token')
     expect(outcomes[0]?.patch).toBeNull()

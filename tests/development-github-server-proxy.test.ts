@@ -691,13 +691,14 @@ describe('development github repository detail edges', () => {
     expect(detail.warnings).toEqual([])
   })
 
-  it('marks the newest published release as latest regardless of list order', async () => {
+  it('marks the official latest release by created date and excludes drafts and prereleases', async () => {
     stubFetch(() => jsonResponse([
-      { id: 1, tag_name: 'v1.0.0', published_at: '2025-01-01T00:00:00Z', prerelease: false, assets: [] },
-      { id: 2, tag_name: 'v2.0.0', published_at: '2025-06-01T00:00:00Z', prerelease: false, assets: [] },
-      { id: 3, tag_name: 'v3.0.0-beta', published_at: '2025-09-01T00:00:00Z', prerelease: true, assets: [] },
+      { id: 1, tag_name: 'v1.0.0', created_at: '2025-01-01T00:00:00Z', published_at: '2025-06-01T00:00:00Z', prerelease: false, assets: [] },
+      { id: 2, tag_name: 'v2.0.0', created_at: '2025-02-01T00:00:00Z', published_at: '2025-01-15T00:00:00Z', prerelease: false, assets: [] },
+      { id: 3, tag_name: 'draft', created_at: '2025-09-01T00:00:00Z', published_at: null, draft: true, prerelease: false, assets: [] },
+      { id: 4, tag_name: 'v3.0.0-beta', created_at: '2025-10-01T00:00:00Z', published_at: '2025-10-01T00:00:00Z', prerelease: true, assets: [] },
     ], 200))
     const detail = await fetchRepoDetail('releases/demo', 'main', undefined, ['releases'])
-    expect(detail.releases.map((release) => release.isLatest)).toEqual([false, true, false])
+    expect(detail.releases.map((release) => release.isLatest)).toEqual([false, true, false, false])
   })
 })

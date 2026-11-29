@@ -260,7 +260,7 @@ export function normalizeLatestStableRelease(values: readonly unknown[]): Github
   for (const value of values) {
     const raw = isRecord(value) ? value : {}
     if (raw.draft === true || raw.prerelease === true) continue
-    const publishedAt = Date.parse(String(raw.published_at ?? raw.created_at ?? ''))
+    const publishedAt = Date.parse(String(raw.created_at ?? raw.published_at ?? ''))
     if (!Number.isFinite(publishedAt)) continue
     if (!latest || publishedAt > latest.publishedAt) {
       latest = { release: normalizeRelease(value, false), publishedAt }
@@ -273,10 +273,10 @@ function latestReleaseId(values: readonly unknown[]): string | null {
   let latest: { id: string; publishedAt: number } | null = null
   for (const value of values) {
     const raw = isRecord(value) ? value : {}
-    if (raw.prerelease === true) continue
+    if (raw.draft === true || raw.prerelease === true) continue
     const id = String(readInteger(raw.id))
     if (id === '0') continue
-    const publishedAt = Date.parse(String(raw.published_at ?? raw.created_at ?? ''))
+    const publishedAt = Date.parse(String(raw.created_at ?? raw.published_at ?? ''))
     if (!Number.isFinite(publishedAt)) continue
     if (!latest || publishedAt > latest.publishedAt) latest = { id, publishedAt }
   }

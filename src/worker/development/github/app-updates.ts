@@ -18,11 +18,11 @@ async function checkOne(app: GithubTrackedApp, token: string | null): Promise<Ap
     return { id: app.id, patch: null, error: ApiError.badRequest('A tracked app needs a valid repository name') }
   }
   try {
-    const { data } = await githubJson<unknown[]>(
-      `/repos/${encodeURIComponent(parts[0]!)}/${encodeURIComponent(parts[1]!)}/releases?per_page=10`,
+    const { data } = await githubJson<unknown>(
+      `/repos/${encodeURIComponent(parts[0]!)}/${encodeURIComponent(parts[1]!)}/releases/latest`,
       { token, timeoutMs: GITHUB_DETAIL_TIMEOUT_MS },
     )
-    const release = normalizeLatestStableRelease(Array.isArray(data) ? data : [])
+    const release = normalizeLatestStableRelease([data])
     if (!release) {
       return { id: app.id, patch: null, error: new ApiError(404, 'github_not_found', 'This repository has no stable release') }
     }
