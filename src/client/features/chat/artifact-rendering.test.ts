@@ -39,12 +39,13 @@ const BODY = [
   'Dates are in ![[Roadmap]].',
 ].join('\n')
 
-const { updateArtifact, removeArtifact, noteRead } = vi.hoisted(() => ({
+const { updateArtifact, removeArtifact, noteRead, downloadTextFile } = vi.hoisted(() => ({
   updateArtifact: vi.fn(async (_conversation: string, artifactId: string, patch: Record<string, unknown>) => ({
     artifact: { id: artifactId, conversationId: 'c1', title: 'A plan', content: 'x', noteId: null, createdAt: 1, updatedAt: 2, ...patch },
   })),
   removeArtifact: vi.fn(async () => ({ ok: true })),
   noteRead: vi.fn(async () => { throw new Error('the notebook did not answer') }),
+  downloadTextFile: vi.fn(),
 }))
 
 vi.mock('../../lib/api', () => ({
@@ -54,6 +55,10 @@ vi.mock('../../lib/api', () => ({
     notes: { get: noteRead },
     files: { byName: vi.fn(async () => ({ files: [] })), upload: vi.fn(async () => ({ url: '', filename: '', mime: '' })) },
   },
+}))
+vi.mock('../../lib/export-note', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../lib/export-note')>(),
+  downloadTextFile,
 }))
 
 // CodeMirror is not what is under test here; the textarea says which mode is mounted and holds the body.
@@ -238,6 +243,15 @@ describe('the draft copy entry', () => {
     return [...document.querySelectorAll<HTMLButtonElement>('button')]
       .find((node) => !node.hasAttribute('data-copy') && node.textContent?.includes(t('assistant.canvas.copy')))!
   }
+
+  it('downloads the draft as Markdown with a safe file name', async () => {
+    await drawDraft(BODY)
+    const download = [...document.querySelectorAll<HTMLButtonElement>('button')]
+      .find((node) => node.textContent?.includes(t('assistant.canvas.download')))
+    expect(download).toBeTruthy()
+    await act(async () => { download!.click() })
+    expect(downloadTextFile).toHaveBeenCalledWith('A plan.md', BODY, 'text/markdown;charset=utf-8')
+  })
 
   it('says copied only when the clipboard took the draft', async () => {
     const writeText = vi.fn(async (_text: string) => undefined)

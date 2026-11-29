@@ -21,7 +21,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { ArrowLeft, Check, Copy, FileText, Link2Off, Loader2, NotebookPen, PanelRight, Plus, RefreshCw, Sparkles, Trash2, X } from 'lucide-react'
+import { ArrowLeft, Check, Copy, Download, FileText, Link2Off, Loader2, NotebookPen, PanelRight, Plus, RefreshCw, Sparkles, Trash2, X } from 'lucide-react'
 import type { AssistantArtifact } from '@shared/assistant'
 import { DEBOUNCE } from '@shared/constants'
 import { cn } from '../../lib/cn'
@@ -31,6 +31,7 @@ import { COPY_RESET_MS } from '../../lib/motion'
 import { relativeTime } from '../../lib/time'
 import { api, ApiError } from '../../lib/api'
 import { copyText } from '../../lib/clipboard'
+import { downloadTextFile, safeFileName } from '../../lib/export-note'
 import { Button, IconButton, Spinner } from '../../components/primitives'
 import { Input } from '../../components/form'
 import { Drawer, Menu, Modal, confirm, type MenuItem } from '../../components/overlay'
@@ -1047,6 +1048,14 @@ function ArtifactEditor({ artifact, onSave, onRemove }: {
       <div className="flex shrink-0 items-center gap-1 border-t border-[var(--border-subtle)] px-2 py-1.5">
         <Button size="sm" variant="ghost" icon={copied ? <Check size={12} /> : <Copy size={12} />} onClick={copy}>
           {copied ? t('assistant.canvas.copied') : t('assistant.canvas.copy')}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={<Download size={12} />}
+          onClick={() => downloadTextFile(`${safeFileName(title) || 'artifact'}.md`, content, 'text/markdown;charset=utf-8')}
+        >
+          {t('assistant.canvas.download')}
         </Button>
         {linkedNoteId ? (
           <Button size="sm" variant="ghost" icon={<RefreshCw size={12} />} onClick={() => void push()}>

@@ -22,6 +22,7 @@ import {
   ChevronRight,
   CheckCheck,
   Copy,
+  Download,
   ExternalLink,
   FileText,
   List,
@@ -51,6 +52,7 @@ import { getLocale, t, translateAssistantMessage, type MessageKey } from '../../
 import { formatInZone } from './time-format'
 import { full as fullTokenCount } from './usage-format'
 import { copyText } from '../../lib/clipboard'
+import { downloadTextFile } from '../../lib/export-note'
 import { useLocale } from '../../lib/i18n'
 import { Button, IconButton } from '../../components/primitives'
 import { Tooltip } from '../../components/overlay'
@@ -462,6 +464,16 @@ function ToolCallRow({ tool, messageId, open, onToggle }: {
               >
                 {copied ? <Check size={11} /> : <Copy size={11} />}
                 {copied ? t('assistant.chat.copied') : t('assistant.chat.copy')}
+              </button>
+            )}
+            {tool.name === 'code_execute' && tool.result && (
+              <button
+                type="button"
+                onClick={() => downloadTextFile('inkstone-code-result.txt', tool.result ?? '', 'text/plain;charset=utf-8')}
+                className="ink-tap-pad relative inline-flex items-center gap-1 rounded-[var(--r-sm)] px-1 py-0.5 text-[length:var(--text-11)] text-[var(--text-quaternary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)]"
+              >
+                <Download size={11} />
+                {t('assistant.chat.download_result')}
               </button>
             )}
             {external && messageId && tool.args && tool.status !== 'running' && (

@@ -16,6 +16,9 @@ import { installTestGlobals } from '../../lib/test-render'
 import { ToolCallList } from './MessageParts'
 import { useAssistant } from './assistant-store'
 
+const { downloadTextFile } = vi.hoisted(() => ({ downloadTextFile: vi.fn() }))
+vi.mock('../../lib/export-note', () => ({ downloadTextFile }))
+
 const CALLS: ToolActivity[] = [
   {
     id: 't1',
@@ -136,6 +139,18 @@ describe('a turn’s calls', () => {
     expect(document.body.textContent).toContain(t('assistant.chat.tool_running'))
     render([CALLS[0]!])
     expect(group()?.getAttribute('aria-expanded')).toBe('false')
+  })
+})
+
+describe('code output', () => {
+  it('downloads the exact code result as a text file', () => {
+    render([{ id: 'code1', name: 'code_execute', status: 'success', args: '{}', result: 'a,b\n1,2' }])
+    click(group())
+    click(row('code_execute'))
+    const download = [...document.body.querySelectorAll<HTMLButtonElement>('button')]
+      .find((node) => node.textContent?.includes(t('assistant.chat.download_result')))
+    click(download)
+    expect(downloadTextFile).toHaveBeenCalledWith('inkstone-code-result.txt', 'a,b\n1,2', 'text/plain;charset=utf-8')
   })
 })
 
