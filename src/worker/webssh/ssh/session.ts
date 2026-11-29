@@ -9,6 +9,7 @@ import {
   SSH_MSG_CHANNEL_EOF,
   SSH_MSG_CHANNEL_EXTENDED_DATA,
   SSH_MSG_CHANNEL_FAILURE,
+  SSH_MSG_CHANNEL_OPEN,
   SSH_MSG_CHANNEL_OPEN_CONFIRMATION,
   SSH_MSG_CHANNEL_OPEN_FAILURE,
   SSH_MSG_CHANNEL_REQUEST,
@@ -60,8 +61,8 @@ const MAX_VERSION_BYTES = 8192
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 20_000
 const HOST_CONFIRM_TIMEOUT_MS = 30_000
 const KEEPALIVE_INTERVAL_MS = 25_000
+const REKEY_INTERVAL_MS = 30 * 60_000
 const MAX_KEEPALIVE_PENDING = 3
-const SHELL_READY_FALLBACK_MS = 3_000
 const SUBSYSTEM_OPEN_TIMEOUT_MS = 30_000
 const KEEPALIVE_NAME = new TextEncoder().encode('keepalive@openssh.com')
 
@@ -129,6 +130,7 @@ interface AuxiliaryEntry {
   waiters: Array<{ resolve: () => void; reject: (error: unknown) => void }>
   exitCode: number | null
   exitSignal: string | null
+  closeNotified: boolean
 }
 
 type ChannelEntry = ShellEntry | AuxiliaryEntry
@@ -185,9 +187,11 @@ export class SSHSession {
   private flushingInput = false
   private keepaliveTimer: ReturnType<typeof setInterval> | null = null
   private keepalivePending = 0
+  private lastKexCompletedAt = Date.now()
   private ignoreNextKexPacket = false
-  private shellTimer: ReturnType<typeof setTimeout> | null = null
+  private rekeyActive = false
   private handshakeTimer: ReturnType<typeof setTimeout> | null = null
+  private rekeyTimer: ReturnType<typeof setTimeout> | null = null
   private exitCode: number | null = null
   private exitSignal: string | null = null
   private readTask: Promise<void> | null = null
@@ -283,6 +287,7 @@ export class SSHSession {
       waiters: [],
       exitCode: null,
       exitSignal: null,
+      closeNotified: false,
     }
     this.channels.set(localId, entry)
     const opened = Promise.withResolvers<void>()
@@ -357,11 +362,11 @@ export class SSHSession {
 
   private clearTimers(): void {
     if (this.keepaliveTimer) clearInterval(this.keepaliveTimer)
-    if (this.shellTimer) clearTimeout(this.shellTimer)
     if (this.handshakeTimer) clearTimeout(this.handshakeTimer)
+    if (this.rekeyTimer) clearTimeout(this.rekeyTimer)
     this.keepaliveTimer = null
-    this.shellTimer = null
     this.handshakeTimer = null
+    this.rekeyTimer = null
   }
 
   private async readLoop(): Promise<void> {
@@ -470,6 +475,30 @@ export class SSHSession {
       if (packet.payload.length !== 5) throw new SSHSessionError('protocol_error', 'Malformed SSH unimplemented message')
       return
     }
+    if (type === SSH_MSG_EXT_INFO) {
+      if (this.authRequestSent && !this.rekeyActive) throw new SSHSessionError('protocol_error', 'Unexpected SSH extension information after authentication started')
+      this.serverSigAlgs = parseServerSigAlgs(packet.payload)
+      return
+    }
+    if (this.phase === 'kex' || this.phase === 'host-confirm') {
+      if (type === SSH_MSG_KEXINIT || type === SSH_MSG_KEX_ECDH_REPLY || type === SSH_MSG_NEWKEYS) {
+        await this.handleKex(type, packet.payload)
+        return
+      }
+      if (type === SSH_MSG_IGNORE || type === SSH_MSG_DEBUG) return
+      throw new SSHSessionError('protocol_error', 'Unexpected SSH packet during initial key exchange')
+    }
+    if (this.rekeyActive && (type === SSH_MSG_KEXINIT || type === SSH_MSG_KEX_ECDH_REPLY || type === SSH_MSG_NEWKEYS)) {
+      await this.handleKex(type, packet.payload)
+      return
+    }
+    if (type === SSH_MSG_KEXINIT) {
+      this.rekeyActive = true
+      this.ignoreNextKexPacket = false
+      this.rekeyTimer = setTimeout(() => this.fail(new SSHSessionError('kex_failed', 'SSH rekey did not complete in time')), DEFAULT_HANDSHAKE_TIMEOUT_MS)
+      await this.handleKex(type, packet.payload)
+      return
+    }
     if (type === SSH_MSG_GLOBAL_REQUEST) {
       await this.handleGlobalRequest(packet.payload)
       return
@@ -478,12 +507,15 @@ export class SSHSession {
       this.keepalivePending = 0
       return
     }
-    if (type === SSH_MSG_KEXINIT && this.phase !== 'kex' && this.phase !== 'host-confirm') {
-      throw new SSHSessionError('protocol_error', 'Server-initiated SSH rekey is not supported')
+    if (type === SSH_MSG_CHANNEL_OPEN) {
+      if (this.phase !== 'ready') throw new SSHSessionError('protocol_error', 'Unexpected SSH channel open request')
+      await this.rejectChannelOpen(packet.payload)
+      return
     }
-    if (this.phase === 'kex' || this.phase === 'host-confirm') await this.handleKex(type, packet.payload)
-    else if (this.phase === 'auth') await this.handleAuth(type, packet.payload)
-    else if (this.phase === 'pty' || this.phase === 'shell' || this.phase === 'ready') await this.handleChannel(type, packet.payload)
+    if (this.phase === 'auth') await this.handleAuth(type, packet.payload)
+    else if (this.phase === 'pty' || this.phase === 'shell' || this.phase === 'ready') {
+      await this.handleChannel(type, packet.payload, packet.sequenceNumber ?? this.parser.getSeqNum())
+    } else await this.sendUnimplemented(packet.sequenceNumber ?? this.parser.getSeqNum())
   }
 
   private async handleKex(type: number, payload: Uint8Array): Promise<void> {
@@ -494,7 +526,7 @@ export class SSHSession {
       return
     }
     if (type === SSH_MSG_KEXINIT) {
-      if (this.encryptor) throw new SSHSessionError('kex_failed', 'SSH rekey is not supported by this terminal session')
+      this.rekeyActive = true
       this.remoteKex = payload
       const client = parseKEXInit(this.localKex!)
       const server = parseKEXInit(payload)
@@ -524,9 +556,17 @@ export class SSHSession {
       if (!this.keys || !this.encryptor) throw new SSHSessionError('kex_failed', 'Received NEWKEYS before completing key exchange')
       // The server's new keys apply only to subsequent inbound packets.
       await this.enableInboundEncryption()
-      this.phase = 'auth'
-      this.sink.status('authenticating', 'Encrypted transport established; authenticating')
-      await this.sendEncrypted(new Uint8Array([SSH_MSG_SERVICE_REQUEST, ...encodeString('ssh-userauth')]))
+      this.rekeyActive = false
+      this.lastKexCompletedAt = Date.now()
+      if (this.rekeyTimer) clearTimeout(this.rekeyTimer)
+      this.rekeyTimer = null
+      if (!this.authRequestSent) {
+        this.phase = 'auth'
+        this.sink.status('authenticating', 'Encrypted transport established; authenticating')
+        await this.sendEncrypted(new Uint8Array([SSH_MSG_SERVICE_REQUEST, ...encodeString('ssh-userauth')]))
+      } else {
+        this.sink.status('rekey_complete', 'SSH transport keys renewed')
+      }
     }
   }
 
@@ -534,13 +574,17 @@ export class SSHSession {
     if (this.kexName && isCurve25519KEXAlgorithm(this.kexName)) {
       this.curvePair = await Curve25519KeyExchange.generateKeyPair()
       this.clientPublic = await Curve25519KeyExchange.exportRawPublicKey(this.curvePair)
-      await this.sendPlain(Curve25519KeyExchange.buildInit(this.clientPublic))
+      const init = Curve25519KeyExchange.buildInit(this.clientPublic)
+      if (this.authRequestSent) await this.sendEncrypted(init)
+      else await this.sendPlain(init)
       return
     }
     if (this.kexName === KEX_ALGORITHM_ECDH_NISTP256) {
       this.ecdhPair = await ECDHKeyExchange.generateKeyPair()
       this.clientPublic = await ECDHKeyExchange.exportRawPublicKey(this.ecdhPair)
-      await this.sendPlain(ECDHKeyExchange.buildInit(this.clientPublic))
+      const init = ECDHKeyExchange.buildInit(this.clientPublic)
+      if (this.authRequestSent) await this.sendEncrypted(init)
+      else await this.sendPlain(init)
       return
     }
     throw new SSHSessionError('kex_failed', `Unsupported key exchange algorithm: ${this.kexName ?? 'none'}`)
@@ -617,8 +661,11 @@ export class SSHSession {
     )
     // Each direction switches independently at its NEWKEYS boundary. Sending ours now also
     // works with servers that wait before sending their NEWKEYS.
-    await this.sendPlain(new Uint8Array([SSH_MSG_NEWKEYS]))
+    const newKeys = new Uint8Array([SSH_MSG_NEWKEYS])
+    if (this.authRequestSent) await this.sendEncrypted(newKeys)
+    else await this.sendPlain(newKeys)
     await this.enableOutboundEncryption()
+    this.sendSequence = 0
   }
 
   private async confirmHostKey(fingerprint: string, expectedFingerprint?: string): Promise<boolean> {
@@ -730,6 +777,7 @@ export class SSHSession {
       ? new SSHAESGCMCipher(this.keys.encKeyServerToClient.subarray(0, s2c.keyLength), this.keys.ivServerToClient)
       : new SSHAESCTRCipher(this.keys.encKeyServerToClient.subarray(0, s2c.keyLength), this.keys.ivServerToClient)
     await this.decryptor.init()
+    this.parser.resetSequenceNumber()
     if (!s2c.aead) {
       this.verifier = new SSHHMAC(this.macS2C, this.keys.integrityKeyS2C)
       await this.verifier.init()
@@ -737,11 +785,6 @@ export class SSHSession {
   }
 
   private async handleAuth(type: number, payload: Uint8Array): Promise<void> {
-    if (type === SSH_MSG_EXT_INFO) {
-      if (this.authRequestSent) throw new SSHSessionError('protocol_error', 'Unexpected SSH extension information after authentication started')
-      this.serverSigAlgs = parseServerSigAlgs(payload)
-      return
-    }
     if (type === SSH_MSG_SERVICE_ACCEPT) {
       const service = this.readString(payload, 1)
       if (service.next !== payload.length || service.value !== 'ssh-userauth') {
@@ -801,9 +844,13 @@ export class SSHSession {
       this.config.privateKeyPassphrase = undefined
       if (this.handshakeTimer) clearTimeout(this.handshakeTimer)
       this.handshakeTimer = null
-      this.sink.status('auth_success', 'SSH authentication succeeded; opening terminal')
-      this.phase = 'pty'
+      this.sink.status('auth_success', this.config.openShell === false ? 'SSH authentication succeeded; opening tunnel' : 'SSH authentication succeeded; opening terminal')
       this.startKeepalive()
+      if (this.config.openShell === false) {
+        this.markReady()
+        return
+      }
+      this.phase = 'pty'
       // The shell keeps local channel id 0 so its on-the-wire behaviour is unchanged.
       this.channels.set(0, { kind: 'shell', channel: this.shellChannel })
       await this.sendEncrypted(this.shellChannel.buildOpenSession(0))
@@ -825,19 +872,19 @@ export class SSHSession {
     }
   }
 
-  private async handleChannel(type: number, payload: Uint8Array): Promise<void> {
+  private async handleChannel(type: number, payload: Uint8Array, sequence: number): Promise<void> {
     if (payload.length < 5) throw new SSHSessionError('protocol_error', 'Malformed SSH channel message')
     const channelID = readUint32(payload, 1)
     const entry = this.channels.get(channelID)
     if (!entry) throw new SSHSessionError('protocol_error', 'SSH channel message has an unknown recipient')
     if (entry.kind === 'shell') {
-      await this.handleShellChannel(type, payload, entry.channel)
+      await this.handleShellChannel(type, payload, entry.channel, sequence)
       return
     }
-    await this.handleAuxiliaryChannel(type, payload, entry)
+    await this.handleAuxiliaryChannel(type, payload, entry, sequence)
   }
 
-  private async handleShellChannel(type: number, payload: Uint8Array, channel: SSHChannel): Promise<void> {
+  private async handleShellChannel(type: number, payload: Uint8Array, channel: SSHChannel, sequence: number): Promise<void> {
     if (type === SSH_MSG_CHANNEL_OPEN_CONFIRMATION) {
       channel.handleOpenConfirmation(payload)
       if (this.phase !== 'pty') throw new SSHSessionError('protocol_error', 'Unexpected shell channel open confirmation')
@@ -867,7 +914,6 @@ export class SSHSession {
         this.phase = 'shell'
         this.pendingChannelRequest = 'shell'
         await this.sendEncrypted(channel.buildShellRequest())
-        this.shellTimer = setTimeout(() => this.markReady(), SHELL_READY_FALLBACK_MS)
       } else {
         this.markReady()
       }
@@ -875,14 +921,12 @@ export class SSHSession {
     }
     if (type === SSH_MSG_CHANNEL_DATA) {
       const output = channel.handleChannelData(payload)
-      if (this.phase === 'shell') this.markReady()
       this.sink.output(output)
       await this.adjustLocalWindow(channel)
       return
     }
     if (type === SSH_MSG_CHANNEL_EXTENDED_DATA) {
       const output = channel.handleExtendedData(payload)
-      if (this.phase === 'shell') this.markReady()
       // stderr and stdout reach the terminal in arrival order, exactly as a real tty does.
       this.sink.output(output)
       await this.adjustLocalWindow(channel)
@@ -911,9 +955,22 @@ export class SSHSession {
       this.finish('session_ended')
       return
     }
+    await this.sendUnimplemented(sequence)
   }
 
-  private async handleAuxiliaryChannel(type: number, payload: Uint8Array, entry: AuxiliaryEntry): Promise<void> {
+  private async handleAuxiliaryChannel(type: number, payload: Uint8Array, entry: AuxiliaryEntry, sequence: number): Promise<void> {
+    if (entry.stage === 'closed') {
+      if (type === SSH_MSG_CHANNEL_CLOSE) {
+        try {
+          entry.channel.handleClose(payload)
+        } catch {
+          // A repeated CLOSE after our own close is harmless.
+        }
+        this.removeAuxiliary(entry)
+        this.notifyAuxiliaryClosed(entry)
+      }
+      return
+    }
     if (type === SSH_MSG_CHANNEL_OPEN_CONFIRMATION) {
       entry.channel.handleOpenConfirmation(payload)
       if (entry.stage !== 'opening') throw new SSHSessionError('protocol_error', 'Unexpected auxiliary channel open confirmation')
@@ -982,10 +1039,17 @@ export class SSHSession {
         await this.sendEncrypted(entry.channel.buildClose()).catch(() => undefined)
       }
       this.removeAuxiliary(entry)
-      entry.handlers.onExit?.(entry.exitCode, entry.exitSignal)
-      entry.handlers.onClose?.()
+      this.notifyAuxiliaryClosed(entry)
       return
     }
+    await this.sendUnimplemented(sequence)
+  }
+
+  private notifyAuxiliaryClosed(entry: AuxiliaryEntry): void {
+    if (entry.closeNotified) return
+    entry.closeNotified = true
+    entry.handlers.onExit?.(entry.exitCode, entry.exitSignal)
+    entry.handlers.onClose?.()
   }
 
   private markAuxiliaryReady(entry: AuxiliaryEntry): void {
@@ -1073,7 +1137,7 @@ export class SSHSession {
     entry.openReject = null
     reject?.(normalized)
     this.rejectAuxiliaryWaiters(entry, normalized)
-    entry.handlers.onClose?.()
+    this.notifyAuxiliaryClosed(entry)
   }
 
   private removeAuxiliary(entry: AuxiliaryEntry): void {
@@ -1090,8 +1154,7 @@ export class SSHSession {
       entry.openResolve = null
       entry.openReject = null
       this.rejectAuxiliaryWaiters(entry, error)
-      entry.handlers.onExit?.(entry.exitCode, entry.exitSignal)
-      entry.handlers.onClose?.()
+      this.notifyAuxiliaryClosed(entry)
     }
     this.channels.clear()
   }
@@ -1122,8 +1185,7 @@ export class SSHSession {
 
   private markReady(): void {
     if (this.phase === 'ready' || this.phase === 'closed') return
-    if (this.shellTimer) clearTimeout(this.shellTimer)
-    this.shellTimer = null
+    if (this.phase !== 'shell' && !(this.phase === 'auth' && this.config.openShell === false)) return
     this.pendingChannelRequest = null
     this.phase = 'ready'
     this.sink.ready({
@@ -1136,8 +1198,32 @@ export class SSHSession {
       hostKeyFingerprint: this.hostKeyFingerprint,
       hostKeyType: this.hostKeyType,
     })
-    this.sink.status('shell_ready', 'Shell is ready')
+    this.sink.status(this.config.openShell === false ? 'tunnel_ready' : 'shell_ready', this.config.openShell === false ? 'SSH tunnel is ready' : 'Shell is ready')
     void this.flushInput().catch((error) => this.fail(error))
+  }
+
+  private async sendUnimplemented(sequence: number): Promise<void> {
+    const payload = new Uint8Array(5)
+    payload[0] = SSH_MSG_UNIMPLEMENTED
+    new DataView(payload.buffer).setUint32(1, sequence, false)
+    if (this.encryptor) await this.sendEncrypted(payload)
+    else await this.sendPlain(payload)
+  }
+
+  private async rejectChannelOpen(payload: Uint8Array): Promise<void> {
+    const sender = this.readUint32Field(payload, 1)
+    const type = this.readString(payload, sender.next)
+    const failure = new Uint8Array(17)
+    failure[0] = SSH_MSG_CHANNEL_OPEN_FAILURE
+    new DataView(failure.buffer).setUint32(1, sender.value, false)
+    new DataView(failure.buffer).setUint32(5, 1, false)
+    await this.sendEncrypted(failure)
+    this.sink.status('channel_open_rejected', `SSH server requested unsupported channel type ${type.value}`)
+  }
+
+  private readUint32Field(bytes: Uint8Array, offset: number): { value: number; next: number } {
+    if (offset + 4 > bytes.length) throw new SSHSessionError('protocol_error', 'Malformed SSH channel open message')
+    return { value: readUint32(bytes, offset), next: offset + 4 }
   }
 
   private async handleGlobalRequest(payload: Uint8Array): Promise<void> {
@@ -1154,9 +1240,22 @@ export class SSHSession {
     if (wantsReply && this.encryptor) await this.sendEncrypted(new Uint8Array([SSH_MSG_REQUEST_FAILURE]))
   }
 
+  private async startRekey(): Promise<void> {
+    if (this.rekeyActive || this.phase === 'closed' || !this.encryptor) return
+    this.rekeyActive = true
+    this.ignoreNextKexPacket = false
+    this.localKex = KEXInitBuilder.build()
+    this.sink.status('rekey_started', 'Renewing SSH transport keys')
+    this.rekeyTimer = setTimeout(() => this.fail(new SSHSessionError('kex_failed', 'SSH rekey did not complete in time')), DEFAULT_HANDSHAKE_TIMEOUT_MS)
+    await this.sendEncrypted(this.localKex)
+  }
+
   private startKeepalive(): void {
     this.keepaliveTimer = setInterval(() => {
       if (this.phase === 'closed') return
+      if (!this.rekeyActive && Date.now() - this.lastKexCompletedAt >= REKEY_INTERVAL_MS) {
+        void this.startRekey().catch((error) => this.fail(error))
+      }
       if (this.keepalivePending >= MAX_KEEPALIVE_PENDING) {
         this.fail(new SSHSessionError('keepalive_timeout', 'SSH keepalive timed out'))
         return

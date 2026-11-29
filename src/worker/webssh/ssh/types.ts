@@ -6,6 +6,8 @@ export interface SSHPacket {
   paddingLength: number
   payload: Uint8Array
   mac?: Uint8Array
+  /** Receive sequence number before this packet was consumed. */
+  sequenceNumber?: number
 }
 
 export interface KEXInitMessage {
@@ -57,6 +59,8 @@ export interface SSHConnectionConfig {
   expectedFingerprint?: string
   /** Bound on version exchange + key exchange + authentication. Defaults to 20 seconds. */
   handshakeTimeoutMs?: number
+  /** ProxyJump authenticates without requesting a shell; terminal sessions keep the default. */
+  openShell?: boolean
 }
 
 /**
@@ -189,6 +193,7 @@ export function normalizeConnectionConfig(input: SSHConnectionConfig): SSHConnec
   if (input.handshakeTimeoutMs !== undefined && (!Number.isInteger(input.handshakeTimeoutMs) || input.handshakeTimeoutMs < 500 || input.handshakeTimeoutMs > 120_000)) {
     throw new Error('Invalid handshake timeout')
   }
+  if (input.openShell !== undefined && typeof input.openShell !== 'boolean') throw new Error('Invalid shell option')
   const size = normalizeTerminalSize(input.cols, input.rows)
   if (!size) throw new Error('Invalid terminal size')
   const term = /^[A-Za-z0-9._+-]{1,64}$/.test(input.term) ? input.term : 'xterm-256color'
@@ -205,5 +210,6 @@ export function normalizeConnectionConfig(input: SSHConnectionConfig): SSHConnec
     term,
     expectedFingerprint: input.expectedFingerprint,
     handshakeTimeoutMs: input.handshakeTimeoutMs,
+    openShell: input.openShell ?? true,
   }
 }

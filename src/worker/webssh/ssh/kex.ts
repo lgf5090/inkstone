@@ -20,7 +20,7 @@ export class KEXInitBuilder {
     parts.push(cookie)
 
     const algorithmLists = [
-      ['ext-info-c', ...SUPPORTED_KEX_ALGORITHMS].join(','),
+      ['ext-info-c', 'strict-kex-c', ...SUPPORTED_KEX_ALGORITHMS].join(','),
       'ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,rsa-sha2-512,rsa-sha2-256',
       SUPPORTED_ENCRYPTION_ALGORITHMS.join(','),
       SUPPORTED_ENCRYPTION_ALGORITHMS.join(','),
@@ -150,5 +150,5 @@ export function parseServerSigAlgs(payload: Uint8Array): string[] {
 }
 
 export function filterExtInfo(list: string[]): string[] {
-  return list.filter((algorithm) => !algorithm.startsWith('ext-info-'))
+  return list.filter((algorithm) => !algorithm.startsWith('ext-info-') && !algorithm.startsWith('strict-kex-'))
 }
