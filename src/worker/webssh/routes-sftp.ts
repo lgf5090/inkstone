@@ -25,16 +25,12 @@ import {
 } from './sftp/limits'
 import { normalizeSftpPath, SftpPathError } from './sftp/paths'
 import { SftpOperationError, validateSftpUploadParts } from './sftp/operations'
+import { WebsshRepository } from './repository'
 
 export const websshSftpRoutes = new Hono<AppBindings>()
 
 /** Paths may be 4 KiB, and rename carries two of them, so the JSON body bound is wider than 4 KiB. */
 const SFTP_JSON_LIMIT = 16 * 1024
-
-interface SessionRow {
-  status: string
-  host_id: string
-}
 
 interface UploadMeta {
   path: string
@@ -44,18 +40,14 @@ interface UploadMeta {
   createdAt: number
 }
 
-async function loadOwnedSession(c: Context<AppBindings>, userId: string, sessionId: string): Promise<SessionRow> {
+async function loadOwnedSession(c: Context<AppBindings>, userId: string, sessionId: string): Promise<{ status: string; host_id: string }> {
   if (!isValidId(sessionId)) throw ApiError.badRequest('Invalid session id')
-  const row = await c.env.DB.prepare(
-    `SELECT status, host_id FROM webssh_sessions WHERE id = ?1 AND user_id = ?2`,
-  )
-    .bind(sessionId, userId)
-    .first<SessionRow>()
+  const row = await new WebsshRepository(c.env.DB, userId).sessionStatusHost(sessionId)
   if (!row) throw ApiError.notFound('That session does not exist')
   return row
 }
 
-function requireActive(row: SessionRow): void {
+function requireActive(row: { status: string }): void {
   if (row.status !== 'active') {
     throw new ApiError(409, 'session_not_ready', 'The SSH session is not active yet')
   }
@@ -187,8 +179,15 @@ function requireCompleteCoverage(parts: R2Object[], prefix: string, size: number
   }
 }
 
-async function readUploadBody(body: ReadableStream<Uint8Array> | null): Promise<Uint8Array> {
+async function readUploadBody(body: ReadableStream<Uint8Array> | null, contentLength: string | null): Promise<Uint8Array> {
   if (!body) throw new ApiError(400, 'bad_request', 'An upload block may not be empty')
+  const expected = Number(contentLength)
+  if (Number.isSafeInteger(expected) && expected > WEBSSH_SFTP_MAX_BLOCK_BYTES) {
+    throw new ApiError(413, 'block_too_large', 'An upload block may not exceed 64 MiB')
+  }
+  const preallocated = Number.isSafeInteger(expected) && expected > 0 && expected <= WEBSSH_SFTP_MAX_BLOCK_BYTES
+    ? new Uint8Array(expected)
+    : null
   const reader = body.getReader()
   const chunks: Uint8Array[] = []
   let received = 0
@@ -201,12 +200,21 @@ async function readUploadBody(body: ReadableStream<Uint8Array> | null): Promise<
         await reader.cancel().catch(() => undefined)
         throw new ApiError(413, 'block_too_large', 'An upload block may not exceed 64 MiB')
       }
-      if (value.byteLength > 0) chunks.push(value)
+      if (preallocated) {
+        if (received > preallocated.byteLength) throw new ApiError(400, 'size_mismatch', 'The upload body does not match its content length')
+        preallocated.set(value, received - value.byteLength)
+      } else if (value.byteLength > 0) {
+        chunks.push(value)
+      }
     }
   } finally {
     reader.releaseLock()
   }
   if (received === 0) throw new ApiError(400, 'bad_request', 'An upload block may not be empty')
+  if (preallocated) {
+    if (received !== preallocated.byteLength) throw new ApiError(400, 'size_mismatch', 'The upload body does not match its content length')
+    return preallocated
+  }
   const bytes = new Uint8Array(received)
   let offset = 0
   for (const chunk of chunks) {
@@ -424,7 +432,7 @@ websshSftpRoutes.put('/sessions/:id/sftp/uploads/:transferId', async (c) => {
   }
   if (offset >= meta.size) throw new ApiError(409, 'size_mismatch', 'The upload block starts past the declared file size')
   const existing = await listUploadParts(r2, prefix)
-  const bytes = await readUploadBody(c.req.raw.body)
+  const bytes = await readUploadBody(c.req.raw.body, c.req.header('Content-Length') ?? null)
   if (offset + bytes.byteLength > meta.size) {
     throw new ApiError(409, 'size_mismatch', 'The upload block extends past the declared file size')
   }

@@ -293,6 +293,18 @@ describe('forward session routes', () => {
     expect(doRequests[0]?.url.searchParams.get('t')).toBe(token)
   })
 
+  it('blocks cross-site GET requests before they reach the session runtime', async () => {
+    const id = newId()
+    insertSession(id, userId, 'active')
+    const before = doRequests.length
+    const response = await request(`/api/webssh/sessions/${id}/forward/${newId()}/delete`, {
+      headers: { 'Sec-Fetch-Site': 'cross-site' },
+    })
+    expect(response.status).toBe(403)
+    expect((await json(response)).error).toMatchObject({ code: 'forward_csrf_blocked' })
+    expect(doRequests).toHaveLength(before)
+  })
+
   it('passes through marked upstream errors and Location without rewriting them', async () => {
     const id = newId()
     insertSession(id, userId, 'active')

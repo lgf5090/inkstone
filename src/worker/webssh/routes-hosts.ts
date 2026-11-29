@@ -169,7 +169,7 @@ websshHostRoutes.post('/hosts/batch', async (c) => {
     input.tags = tags
   }
   if (action === 'provider') input.provider = normalizeHostProvider(body.provider)
-  return c.json(await hostsStore(c).batch(input))
+  return c.json(await hostsStore(c).applyBatch(input))
 })
 
 websshHostRoutes.post('/hosts/:id/duplicate', async (c) => {

@@ -15,6 +15,7 @@ import { hashAuditValue, recordAudit } from './audit'
 import { isProxyAllowed, isWebsshRegionHint, parseHostEgress, resolveEgressPlan } from './egress'
 import { readWebsshSettings } from './settings'
 import { WEBSSH_EGRESS_TEST_RATE_PER_MINUTE } from './constants'
+import { WebsshRepository } from './repository'
 
 export const websshEgressRoutes = new Hono<AppBindings>()
 
@@ -26,11 +27,6 @@ const consumeEgressTestBudget = createMinuteBudget(
 )
 
 const PROBE_MAX_REGIONS = 3
-
-interface HostRow {
-  id: string
-  egress: string
-}
 
 function readProbeRegions(value: unknown, fallback: WebsshRegionHint[]): WebsshRegionHint[] {
   if (value === undefined || value === null) return fallback.slice(0, PROBE_MAX_REGIONS)
@@ -58,13 +54,9 @@ function stepSummary(result: WebsshEgressTestResult): { phase: string; elapsedMs
   }
 }
 
-async function loadHost(c: Context<AppBindings>, userId: string, hostId: string): Promise<HostRow> {
+async function loadHost(c: Context<AppBindings>, userId: string, hostId: string): Promise<{ id: string; egress: string }> {
   if (!isValidId(hostId)) throw ApiError.notFound('That host does not exist')
-  const row = await c.env.DB.prepare(
-    `SELECT id, egress FROM webssh_hosts WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`,
-  )
-    .bind(userId, hostId)
-    .first<HostRow>()
+  const row = await new WebsshRepository(c.env.DB, userId).hostEgress(hostId)
   if (!row) throw ApiError.notFound('That host does not exist')
   return row
 }

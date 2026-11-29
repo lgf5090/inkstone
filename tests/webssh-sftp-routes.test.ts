@@ -251,6 +251,14 @@ describe('SFTP upload staging', () => {
     })
     expect(tooBig.status).toBe(413)
 
+    const mismatch = await request(`/api/webssh/sessions/${id}/sftp/uploads/${transferId}`, {
+      method: 'PUT',
+      headers: { 'x-webssh-offset': '0', 'content-length': '9' },
+      body: new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]),
+    })
+    expect(mismatch.status).toBe(400)
+    expect((await json(mismatch)).error).toMatchObject({ code: 'size_mismatch' })
+
     const stored = await request(`/api/webssh/sessions/${id}/sftp/uploads/${transferId}`, {
       method: 'PUT',
       headers: { 'x-webssh-offset': '0' },
