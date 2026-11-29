@@ -95,7 +95,7 @@ describe('imgbed owner isolation contract', () => {
     const { app, env, db } = context
     const flags = await app.request('/api/imgbed/manage/files/flags', { method: 'POST', headers: { ...auth(alice), 'content-type': 'application/json' }, body: JSON.stringify({ ids: ['alice.txt', 'bob.txt'], favorite: true }) }, env)
     expect(flags.status).toBe(207)
-    expect(await flags.json()).toEqual({ ok: false, updated: 1 })
+    expect(await flags.json()).toEqual({ ok: false, updated: 1, results: [{ id: 'alice.txt', ok: true }, { id: 'bob.txt', ok: false }] })
     const bobFlags = await db.prepare('SELECT favorite FROM imgbed_files WHERE id = ?1').bind('bob.txt').first<{ favorite: number }>()
     expect(bobFlags).toEqual({ favorite: 0 })
     const deleted = await app.request('/api/imgbed/manage/files/delete', { method: 'POST', headers: { ...auth(alice), 'content-type': 'application/json' }, body: JSON.stringify({ ids: ['alice.txt', 'bob.txt'] }) }, env)

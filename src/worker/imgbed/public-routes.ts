@@ -11,6 +11,7 @@ import { checkRateLimit } from '../lib/rate-limit'
 import { imgbedMetric } from './metrics'
 import { fileAccessDecision, publicDirectoryAllowed } from './access'
 import { getAlbumFiles, resolveAlbumShare } from './albums'
+import { listTagColors } from './tags'
 import { GUEST_CLAIM_COOKIE, readGuestClaimCookie } from './guest-claims'
 import { resolveFileShare } from './shares'
 import {
@@ -194,12 +195,17 @@ imgbedPublicRoutes.get('/public/list', async (c) => {
   })
   const hideRootFiles = root && allowed.length > 0 && !rootEntryAllowed
   const directories = result.directories.filter((entry) => publicDirectoryAllowed(entry.replace(/\/$/, ''), others.publicBrowse.allowedDir))
+  const visibleFiles = hideRootFiles ? [] : result.files
+  const tagColors = others.publicBrowse.showTags
+    ? await listTagColors(c.env.DB, visibleFiles.flatMap((file) => file.tags))
+    : {}
   return c.json({
-    files: hideRootFiles ? [] : result.files.map((file) => publicFile(file, others.publicBrowse.showOriginalNames, others.publicBrowse.showTags)),
+    files: visibleFiles.map((file) => publicFile(file, others.publicBrowse.showOriginalNames, others.publicBrowse.showTags)),
     directories,
     totalCount: hideRootFiles ? 0 : result.totalCount,
     returnedCount: hideRootFiles ? 0 : result.returnedCount,
     allowedDirs: allowed,
+    tagColors,
     fromCache: false,
   }, 200, { 'Cache-Control': 'public, max-age=60', 'Access-Control-Allow-Origin': '*' })
 })

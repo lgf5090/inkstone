@@ -63,6 +63,15 @@ describe('imgbed gallery publishing and smart filters', () => {
     expect(body.files.map((file) => file.name).sort()).toEqual(['bob.txt', 'published.txt'])
   })
 
+  it('returns colors only for visible public tags', async () => {
+    await saveSettingsGroup(context.db, 'others', { publicBrowse: { enabled: true, allowedDir: '*', autoPublish: false, showTags: true } })
+    await context.db.prepare("INSERT INTO imgbed_file_tags (file_id, tag, created_at) VALUES ('published.txt','review',1)").run()
+    await context.db.prepare("INSERT INTO imgbed_tags (name, color, created_at, updated_at) VALUES ('review','#2563eb',1,1)").run()
+    const response = await context.app.request('/api/imgbed/public/list', {}, context.env)
+    const body = await response.json() as { tagColors: Record<string, string> }
+    expect(body.tagColors).toEqual({ review: '#2563eb' })
+  })
+
   it('publishes only owned files and reports partial failures', async () => {
     const token = await createToken(context.db, { name: 'alice', scopes: ['manage'], expiresAt: null, autoDelete: false, createdBy: 'alice' })
     const response = await context.app.request('/api/imgbed/manage/files/publish', {

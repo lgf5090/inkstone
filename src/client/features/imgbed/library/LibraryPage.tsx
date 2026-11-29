@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactElement, type PointerEvent as ReactPointerEvent } from 'react'
 import { downloadZip } from 'client-zip'
-import { ArrowLeft, Copy, Download, ExternalLink, Eye, FileText, Folder, FolderInput, Image, Images, Link2, ListFilter, Maximize2, MoreHorizontal, PanelLeft, Pencil, Pin, QrCode, RefreshCw, Save, ScanLine, Search, Star, Tag, Trash2, X } from 'lucide-react'
+import { ArrowLeft, Check, Copy, Download, ExternalLink, Eye, FileText, Folder, FolderInput, Image, Images, Link2, ListFilter, Maximize2, MoreHorizontal, PanelLeft, Pencil, Pin, QrCode, RefreshCw, Save, ScanLine, Search, Star, Tag, Trash2, X } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import type { ImgbedFile, ImgbedListResult } from '@shared/imgbed/model'
-import { formatImgbedLink, imgbedChannelDisplayName, imgbedChannelLabel } from '@shared/imgbed/model'
+import { formatImgbedLink, IMGBED_TAG_COLOR_PALETTE, imgbedChannelDisplayName, imgbedChannelLabel, type ImgbedTagColor } from '@shared/imgbed/model'
 import type { AssistantPageContext } from '@shared/assistant'
 import type { MessageKey } from '@shared/locales/en-US'
 import { Button, Badge, IconButton } from '../../../components/primitives'
@@ -16,7 +16,7 @@ import { downloadBlob } from '../../../lib/export-note'
 import { QR_BG_COLOR, QR_FG_COLOR } from '../../../lib/qr-export'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
-import { imgbedApi, imgbedAddAlbumFiles, imgbedCopyLinks, imgbedCreateShare, imgbedDelete, imgbedDeleteMany, imgbedFileLinks, imgbedList, imgbedListAlbums, imgbedListShares, imgbedMove, imgbedRename, imgbedSetAccess, imgbedSetAlbumCover, imgbedSetFlags, imgbedSetTags, imgbedSidebar, imgbedTagMany, type ImgbedAlbum, type ImgbedSidebarResponse } from '../api'
+import { imgbedApi, imgbedAddAlbumFiles, imgbedClearTagColor, imgbedCopyLinks, imgbedCreateShare, imgbedDelete, imgbedDeleteMany, imgbedFileLinks, imgbedList, imgbedListAlbums, imgbedListShares, imgbedMove, imgbedRename, imgbedSetAccess, imgbedSetAlbumCover, imgbedSetFlags, imgbedSetTagColor, imgbedSetTags, imgbedSidebar, imgbedTagColors, imgbedTagMany, type ImgbedAlbum, type ImgbedSidebarResponse } from '../api'
 import { cn } from '../../../lib/cn'
 import { ImgbedSidebar, type ImgbedFilters } from './ImgbedSidebar'
 import { ShareDialog, type ShareTarget } from './ShareDialog'
@@ -192,9 +192,12 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
   const [filterAlbumsError, setFilterAlbumsError] = useState('')
   const [bulkAlbumOpen, setBulkAlbumOpen] = useState(false)
   const [bulkBusy, setBulkBusy] = useState(false)
+  const [batchFailed, setBatchFailed] = useState<string[]>([])
   const [sidebar, setSidebar] = useState<ImgbedSidebarResponse | null>(null)
   const [sidebarLoading, setSidebarLoading] = useState(true)
   const [sidebarError, setSidebarError] = useState('')
+  const [tagColors, setTagColors] = useState<Record<string, ImgbedTagColor>>({})
+  const [tagColorsOpen, setTagColorsOpen] = useState(false)
   const [sidebarHidden, setSidebarHidden] = useState(() => { try { return localStorage.getItem('inkstone.imgbed.sidebarHidden') === '1' } catch (error) { console.warn('[inkstone] Image bed sidebar preference is unreadable', error); return false } })
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [menuFile, setMenuFile] = useState<ImgbedFile | null>(null)
@@ -420,8 +423,26 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
   }, [searchInput])
   useEffect(() => { void load(true) }, [dir, search, sort, typeFilter, accessFilter, channelFilter, quick, tagFilter, sharedOnly, publishedFilter, untaggedOnly, duplicateOnly, minSizeMB, albumFilter])
   useEffect(() => { void loadSidebar() }, [loadSidebar])
+  useEffect(() => {
+    let active = true
+    imgbedTagColors()
+      .then((colors) => { if (active) setTagColors(colors) })
+      .catch((reason: unknown) => { if (active) console.warn('[inkstone] Image bed tag colors could not be loaded', reason) })
+    return () => { active = false }
+  }, [])
   useEffect(() => () => {
     if (longPressRef.current) window.clearTimeout(longPressRef.current.timer)
+  }, [])
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== '?' || event.metaKey || event.ctrlKey || event.altKey) return
+      const target = event.target
+      if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"]')) return
+      event.preventDefault()
+      window.open('/imgbed/help/keyboard-shortcuts', '_blank', 'noopener,noreferrer')
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
   }, [])
 
   /**
@@ -467,9 +488,10 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
     })
   }
 
-  const notifyBatch = (failed: number, total: number): void => {
-    toast(failed
-      ? { title: t('imgbed.library.batch_partial', { failed, total }), tone: 'warning' }
+  const notifyBatch = (failed: string[], total: number): void => {
+    setBatchFailed(failed)
+    toast(failed.length
+      ? { title: t('imgbed.library.batch_partial', { failed: failed.length, total }), tone: 'warning' }
       : { title: t('imgbed.library.batch_success', { count: total }), tone: 'success' })
   }
   const flagSelected = async (key: 'favorite' | 'pinned', value: boolean): Promise<void> => {
@@ -477,7 +499,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
     setBulkBusy(true)
     try {
       const result = await imgbedSetFlags(ids, { [key]: value })
-      notifyBatch(ids.length - result.updated, ids.length)
+      notifyBatch(result.results.filter((item) => !item.ok).map((item) => item.id), ids.length)
       await refresh()
     } catch (error) { toast({ title: error instanceof Error ? error.message : t('imgbed.common.error'), tone: 'danger' }) }
     finally { setBulkBusy(false) }
@@ -488,7 +510,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
     setBulkBusy(true)
     try {
       const result = await imgbedApi<{ results: { id: string; ok: boolean }[] }>('/api/imgbed/manage/files/publish', { method: 'POST', body: { ids, published } })
-      notifyBatch(result.results.filter((item) => !item.ok).length, ids.length)
+      notifyBatch(result.results.filter((item) => !item.ok).map((item) => item.id), ids.length)
       await refresh()
     } catch (error) { toast({ title: error instanceof Error ? error.message : t('imgbed.common.error'), tone: 'danger' }) }
     finally { setBulkBusy(false) }
@@ -538,7 +560,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
     const tags = value.split(',').map((tag) => tag.trim()).filter(Boolean)
     try {
       const result = await imgbedTagMany(ids, tags, 'add')
-      notifyBatch(result.results.filter((item) => !item.ok).length, ids.length)
+      notifyBatch(result.results.filter((item) => !item.ok).map((item) => item.id), ids.length)
       await refresh()
     } catch (tagError) {
       toast({ title: tagError instanceof Error ? tagError.message : t('imgbed.common.error'), tone: 'danger' })
@@ -572,7 +594,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
     if (!ids.length) return
     try {
       const result = await imgbedSetAccess(ids, listType)
-      notifyBatch(result.results.filter((item) => !item.ok).length, ids.length)
+      notifyBatch(result.results.filter((item) => !item.ok).map((item) => item.id), ids.length)
       await load(true)
     } catch (accessError) {
       toast({ title: accessError instanceof Error ? accessError.message : t('imgbed.common.error'), tone: 'danger' })
@@ -604,6 +626,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
         counts: { ...current.counts, [key]: Math.max(0, current.counts[key] + (next ? 1 : -1)) },
       } : current)
       if (quick !== 'all') await load(true)
+      toast({ title: t('imgbed.library.saved'), tone: 'success' })
     } catch (error) {
       patchFile(file.id, { [key]: previous })
       toast({ title: error instanceof Error ? error.message : t('imgbed.common.error'), tone: 'danger' })
@@ -732,7 +755,8 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
   const cardMenuItems = (file: ImgbedFile): MenuItem[] => {
     const gallery = file as LibraryFile
     return [
-      { id: 'open', label: t('imgbed.library.preview'), icon: <Eye size={13} />, onSelect: () => setDetail(file) },
+      { id: 'open', label: t('imgbed.library.preview'), icon: <Eye size={13} />, combo: 'Enter', onSelect: () => setDetail(file) },
+      { id: 'select', label: t('imgbed.library.select_file', { name: file.fileName }), icon: <Check size={13} />, combo: 'Space', checked: selected.has(file.id), onSelect: () => toggle(file.id) },
       { id: 'new-tab', label: t('imgbed.library.open_new_tab'), icon: <ExternalLink size={13} />, onSelect: () => openFileInNewTab(file) },
       { id: 'download', label: t('imgbed.library.download'), icon: <Download size={13} />, onSelect: () => downloadFile(file) },
       { id: 'download-thumbnail', label: libraryText('thumbnail'), icon: <Image size={13} />, disabled: !file.thumbnailKey, reason: file.thumbnailKey ? undefined : libraryText('no_thumbnail'), onSelect: () => downloadFile(file, true) },
@@ -743,18 +767,18 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
       { id: 'copy-id', label: libraryText('copy_id'), icon: <Link2 size={13} />, onSelect: () => void copyFileValue(file.id) },
       { id: 'copy-path', label: libraryText('copy_path'), icon: <Folder size={13} />, onSelect: () => void copyFileValue(file.objectKey || file.id) },
       { id: 'qr', label: libraryText('qr'), icon: <QrCode size={13} />, onSelect: () => setQrFile(file) },
-      { id: 'share', label: t('imgbed.share.title'), icon: <Link2 size={13} />, separatorBefore: true, onSelect: () => setShareTarget({ kind: 'file', id: file.id, name: file.fileName }) },
-      { id: 'favorite', label: t((file.favorite ? 'imgbed.library.unfavorite' : 'imgbed.library.favorite')), icon: <Star size={13} />, checked: file.favorite, disabled: busyFlags.has(`${file.id}:favorite`), onSelect: () => void toggleFlag(file, 'favorite') },
-      { id: 'pinned', label: t((file.pinned ? 'imgbed.library.unpin' : 'imgbed.library.pinned')), icon: <Pin size={13} />, checked: file.pinned, disabled: busyFlags.has(`${file.id}:pinned`), onSelect: () => void toggleFlag(file, 'pinned') },
+      { id: 'share', label: t('imgbed.share.title'), icon: <Link2 size={13} />, combo: 'S', separatorBefore: true, onSelect: () => setShareTarget({ kind: 'file', id: file.id, name: file.fileName }) },
+      { id: 'favorite', label: t((file.favorite ? 'imgbed.library.unfavorite' : 'imgbed.library.favorite')), icon: <Star size={13} />, combo: 'F', checked: file.favorite, disabled: busyFlags.has(`${file.id}:favorite`), onSelect: () => void toggleFlag(file, 'favorite') },
+      { id: 'pinned', label: t((file.pinned ? 'imgbed.library.unpin' : 'imgbed.library.pinned')), icon: <Pin size={13} />, combo: 'P', checked: file.pinned, disabled: busyFlags.has(`${file.id}:pinned`), onSelect: () => void toggleFlag(file, 'pinned') },
       { id: 'album', label: libraryText('add_album'), icon: <Images size={13} />, separatorBefore: true, onSelect: () => { setAlbumMode('add'); setAlbumFile(file) } },
       { id: 'cover', label: libraryText('cover'), icon: <Image size={13} />, disabled: busyFlags.has(`${file.id}:cover`), onSelect: () => { setAlbumMode('cover'); setAlbumFile(file) } },
       { id: 'gallery', label: libraryText((gallery.galleryPublished ?? gallery.publicGalleryStatus?.published) ? 'gallery_remove' : 'gallery_publish'), icon: <Images size={13} />, checked: gallery.galleryPublished ?? gallery.publicGalleryStatus?.published, disabled: busyFlags.has(`${file.id}:gallery`), onSelect: () => void setFileGallery(file) },
-      { id: 'tags', label: t('imgbed.library.tags'), icon: <Tag size={13} />, onSelect: () => void tagFile(file) },
+      { id: 'tags', label: t('imgbed.library.tags'), icon: <Tag size={13} />, combo: 'T', onSelect: () => void tagFile(file) },
       { id: 'rename', label: t('imgbed.library.rename'), icon: <Pencil size={13} />, onSelect: () => void renameFile(file) },
       { id: 'move', label: t('imgbed.library.move'), icon: <FolderInput size={13} />, onSelect: () => void moveFile(file) },
       { id: 'white', label: t('imgbed.library.white'), icon: <Star size={13} />, separatorBefore: true, checked: file.listType === 'White', onSelect: () => void setFileAccess(file, 'White') },
       { id: 'block', label: t('imgbed.library.blocked'), icon: <X size={13} />, checked: file.listType === 'Block', tone: file.listType === 'Block' ? 'danger' : 'default', onSelect: () => void setFileAccess(file, 'Block') },
-      { id: 'delete', label: t('imgbed.library.delete'), icon: <Trash2 size={13} />, tone: 'danger', separatorBefore: true, onSelect: () => void deleteFile(file) },
+      { id: 'delete', label: t('imgbed.library.delete'), icon: <Trash2 size={13} />, combo: 'Delete', tone: 'danger', separatorBefore: true, onSelect: () => void deleteFile(file) },
     ]
   }
   const up = (): void => {
@@ -811,6 +835,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
         <Button size="sm" variant="secondary" icon={<Save size={13} />} onClick={() => void saveCurrentView()}>{t('imgbed.library.save_view')}</Button>
         {activeViewId ? <IconButton size="sm" label={t('imgbed.library.delete_view')} variant="danger" onClick={() => void deleteCurrentView()}><Trash2 size={13} /></IconButton> : null}
         <Button size="sm" variant="secondary" icon={<ListFilter size={13} />} onClick={openSmartFilters}>{t('imgbed.library.smart_filters')}</Button>
+        <Button size="sm" variant="secondary" icon={<Tag size={13} />} onClick={() => setTagColorsOpen(true)}>{t('imgbed.library.tag_colors')}</Button>
       </div>
       {globalScope ? (
         <div className="flex flex-wrap items-center gap-1.5">
@@ -831,6 +856,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
       <div className="flex flex-wrap items-center gap-2">
         <Checkbox checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(data?.files.map((file) => file.id) ?? []))} label={t('imgbed.library.select_page')} />
         {ids.length > 0 && <span className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('imgbed.library.selected', { count: ids.length })}</span>}
+        {bulkBusy ? <span role="status" className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('imgbed.library.batch_busy', { count: ids.length })}</span> : null}
         {ids.length > 0 && (
           <div className="hidden flex-wrap items-center gap-1 md:flex">
             <Button size="sm" variant="secondary" icon={<Copy size={13} />} onClick={() => void copySelected()}>{t('imgbed.library.copy_links')}</Button>
@@ -898,10 +924,20 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
                     setDetail(file)
                   }}
                   onKeyDown={(event) => {
-                    if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
-                    event.preventDefault()
-                    const rect = event.currentTarget.getBoundingClientRect()
-                    openCardMenu(file, { x: rect.left + 12, y: rect.top + 12 })
+                    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+                      event.preventDefault()
+                      const rect = event.currentTarget.getBoundingClientRect()
+                      openCardMenu(file, { x: rect.left + 12, y: rect.top + 12 })
+                      return
+                    }
+                    if (event.metaKey || event.ctrlKey || event.altKey || event.repeat || event.key === 'Enter') return
+                    if (event.key === ' ') { event.preventDefault(); toggle(file.id); return }
+                    if (event.key === 'Delete') { event.preventDefault(); void deleteFile(file); return }
+                    const key = event.key.toLowerCase()
+                    if (key === 'f') { event.preventDefault(); void toggleFlag(file, 'favorite'); return }
+                    if (key === 'p') { event.preventDefault(); void toggleFlag(file, 'pinned'); return }
+                    if (key === 's') { event.preventDefault(); setShareTarget({ kind: 'file', id: file.id, name: file.fileName }); return }
+                    if (key === 't') { event.preventDefault(); void tagFile(file) }
                   }}
                   className="block w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
                 >
@@ -918,7 +954,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
                   </div>
                 </button>
                 <div className="px-2 pb-1">
-                  {file.tags.length ? <div className="flex flex-wrap gap-1">{file.tags.slice(0, 3).map((tag) => <TagCapsule key={tag} tag={tag} onClick={() => { setTagFilter(tag); setQuick('all') }} />)}{file.tags.length > 3 ? <span className="self-center text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">+{file.tags.length - 3}</span> : null}</div> : null}
+                  {file.tags.length ? <div className="flex flex-wrap gap-1">{file.tags.slice(0, 3).map((tag) => <TagCapsule key={tag} tag={tag} color={tagColors[tag]} onClick={() => { setTagFilter(tag); setQuick('all') }} />)}{file.tags.length > 3 ? <span className="self-center text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">+{file.tags.length - 3}</span> : null}</div> : null}
                 </div>
                 <div data-card-actions className="flex flex-wrap items-center justify-end gap-0.5 border-t border-[var(--border-subtle)] p-1">
                   <TooltipIconButton size="xs" className="size-10 sm:size-7" data-card-action="favorite" data-card-status={file.favorite ? 'favorite' : undefined} label={t((file.favorite ? 'imgbed.library.unfavorite' : 'imgbed.library.favorite'))} active={file.favorite} disabled={busyFlags.has(`${file.id}:favorite`)} onClick={() => void toggleFlag(file, 'favorite')}><Star size={13} /></TooltipIconButton>
@@ -975,6 +1011,12 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
         </div>
       </Modal>
 
+      <Modal open={batchFailed.length > 0} onClose={() => setBatchFailed([])} title={t('imgbed.library.batch_failed_title')} width={480} footer={
+        <div className="flex justify-end gap-2"><Button onClick={() => setBatchFailed([])}>{t('imgbed.common.close')}</Button><Button variant="primary" onClick={() => { setSelected(new Set(batchFailed)); setBatchFailed([]) }}>{t('imgbed.library.batch_retry')}</Button></div>
+      }>
+        <ul className="max-h-[40vh] space-y-1 overflow-auto">{batchFailed.map((id) => <li key={id} className="break-all rounded-[var(--r-sm)] bg-[var(--bg-inset)] px-2 py-1 text-[length:var(--text-12)] text-[var(--text-secondary)]">{id}</li>)}</ul>
+      </Modal>
+
       <SmartFiltersDialog
         open={smartOpen}
         draft={smartDraft}
@@ -987,11 +1029,14 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
       />
       <BulkAlbumDialog open={bulkAlbumOpen && ids.length > 0} count={ids.length} busy={bulkBusy} onClose={() => setBulkAlbumOpen(false)} onPick={(album) => void addSelectedToAlbum(album)} />
 
+      <TagColorDialog open={tagColorsOpen} tags={[...new Set([...(sidebar?.tags.map((item) => item.tag) ?? []), ...Object.keys(tagColors)])]} colors={tagColors} onClose={() => setTagColorsOpen(false)} onSaved={(name, color) => setTagColors((current) => { const next = { ...current }; if (color) next[name] = color; else delete next[name]; return next })} />
+
       <FileDetail
         file={detail}
         onClose={() => setDetail(null)}
         onChanged={(close = false) => { if (close) setDetail(null); void refresh() }}
         busyFlags={busyFlags}
+        tagColors={tagColors}
         onToggleFlag={(file, key) => void toggleFlag(file, key)}
         onAccess={(file, listType) => void setFileAccess(file, listType)}
         onShare={(file) => { setDetail(null); setShareTarget({ kind: 'file', id: file.id, name: file.fileName }) }}
@@ -1093,11 +1138,50 @@ function BulkAlbumDialog({ open, count, busy, onClose, onPick }: { open: boolean
   )
 }
 
-function FileDetail({ file, onClose, onChanged, busyFlags, onToggleFlag, onAccess, onShare, onAlbum, onCover, onGallery, onQr }: {
+function TagColorDialog({ open, tags, colors, onClose, onSaved }: { open: boolean; tags: readonly string[]; colors: Record<string, ImgbedTagColor>; onClose: () => void; onSaved: (name: string, color: ImgbedTagColor | null) => void }): ReactElement {
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  useEffect(() => { if (open) setError('') }, [open])
+  if (!open) return <Modal open={false} onClose={onClose} title="">{null}</Modal>
+  const save = async (name: string, color: ImgbedTagColor | null): Promise<void> => {
+    setBusy(name)
+    setError('')
+    try {
+      if (color) await imgbedSetTagColor(name, color)
+      else await imgbedClearTagColor(name)
+      onSaved(name, color)
+    } catch (reason) { setError(reason instanceof Error ? reason.message : t('imgbed.common.error')) }
+    finally { setBusy('') }
+  }
+  return (
+    <Modal open onClose={onClose} title={t('imgbed.library.tag_colors')} width={520}>
+      <div className="space-y-3">
+        <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('imgbed.library.tag_colors_hint')}</p>
+        {error ? <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{error}</p> : null}
+        {!tags.length ? <Empty art="search" title={t('imgbed.library.tags_empty')} /> : (
+          <div className="max-h-[50vh] space-y-2 overflow-auto">
+            {tags.map((tag) => (
+              <div key={tag} className="flex items-center gap-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)] p-2">
+                <TagCapsule tag={tag} color={colors[tag]} />
+                <Select value={colors[tag] ?? ''} disabled={busy === tag} aria-label={t('imgbed.library.tag_color', { tag })} onChange={(event) => void save(tag, event.target.value ? event.target.value as ImgbedTagColor : null)}>
+                  <option value="">{t('imgbed.library.tag_color_auto')}</option>
+                  {IMGBED_TAG_COLOR_PALETTE.map((color) => <option key={color} value={color}>{color}</option>)}
+                </Select>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </Modal>
+  )
+}
+
+function FileDetail({ file, onClose, onChanged, busyFlags, tagColors, onToggleFlag, onAccess, onShare, onAlbum, onCover, onGallery, onQr }: {
   file: ImgbedFile | null
   onClose: () => void
   onChanged: (close?: boolean) => void
   busyFlags: Set<string>
+  tagColors: Record<string, ImgbedTagColor>
   onToggleFlag: (file: ImgbedFile, key: 'favorite' | 'pinned') => void
   onAccess: (file: ImgbedFile, listType: ImgbedFile['listType']) => void
   onShare: (file: ImgbedFile) => void
@@ -1251,7 +1335,7 @@ function FileDetail({ file, onClose, onChanged, busyFlags, onToggleFlag, onAcces
             {image ? <Button size="sm" variant="secondary" icon={<Copy size={12} />} onClick={() => void copyImage()}>{libraryText('copy_image')}</Button> : null}
             <section aria-label={t('imgbed.library.tags')} className="space-y-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2">
               <div className="flex flex-wrap gap-1.5">
-                {file.tags.map((tag) => <span key={tag} className="inline-flex items-center gap-1"><TagCapsule tag={tag} /><IconButton size="xs" label={libraryText('remove_tag').replace('{tag}', tag)} disabled={busy} onClick={() => void saveTags([tag], 'remove')}><X size={11} /></IconButton></span>)}
+                {file.tags.map((tag) => <span key={tag} className="inline-flex items-center gap-1"><TagCapsule tag={tag} color={tagColors[tag]} /><IconButton size="xs" label={libraryText('remove_tag').replace('{tag}', tag)} disabled={busy} onClick={() => void saveTags([tag], 'remove')}><X size={11} /></IconButton></span>)}
                 {!file.tags.length ? <span className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">—</span> : null}
               </div>
               <form className="flex gap-2" onSubmit={(event) => void addTags(event)}>

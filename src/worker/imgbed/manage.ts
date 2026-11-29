@@ -167,8 +167,8 @@ imgbedManageRoutes.post('/manage/files/flags', async (c) => {
   if (!ids.length) throw ApiError.badRequest('ids are required')
   const flags = { ...(typeof body?.favorite === 'boolean' ? { favorite: body.favorite } : {}), ...(typeof body?.pinned === 'boolean' ? { pinned: body.pinned } : {}) }
   if (!Object.keys(flags).length) throw ApiError.badRequest('favorite or pinned is required')
-  const updated = await setFileFlags(c.env.DB, ids, flags, imgbedFileScope(actor))
-  return c.json({ ok: updated === ids.length, updated }, updated === ids.length ? 200 : 207)
+  const result = await setFileFlags(c.env.DB, ids, flags, imgbedFileScope(actor))
+  return c.json({ ok: result.updated === ids.length, ...result }, result.updated === ids.length ? 200 : 207)
 })
 
 imgbedManageRoutes.get('/manage/stats', async (c) => {
@@ -472,7 +472,7 @@ imgbedManageRoutes.get('/manage/tags/autocomplete', async (c) => {
 })
 
 imgbedManageRoutes.get('/manage/tags/colors', async (c) => {
-  await requireImgbedActor(c, 'manage')
+  await requireImgbedActor(c, 'list')
   const values = new URL(c.req.url).searchParams.getAll('tags').flatMap((value) => value.split(','))
   if (!values.length) return c.json({ colors: await listAllTagColors(c.env.DB) })
   if (values.length > 100) throw ApiError.tooLarge('Query at most 100 tag colors at once')
@@ -571,6 +571,7 @@ imgbedManageRoutes.get('/manage/backup', async (c) => {
         push(`,"albumFiles":${JSON.stringify(extras.albumFiles)}`)
         push(`,"davDirectories":${JSON.stringify(extras.davDirectories)}`)
         push(`,"davProperties":${JSON.stringify(extras.davProperties)}`)
+        push(`,"tagColors":${JSON.stringify(await listAllTagColors(c.env.DB))}`)
         push(',"settings":')
         const settings = {
           page: await getSettingsGroup(c.env.DB, 'page'),
@@ -630,6 +631,7 @@ imgbedManageRoutes.post('/manage/restore', async (c) => {
     format?: string; version?: number; files?: Record<string, unknown>[]; settings?: Record<string, unknown>
     shares?: Record<string, unknown>[]; albums?: Record<string, unknown>[]; albumFiles?: Record<string, unknown>[]
     davDirectories?: Record<string, unknown>[]; davProperties?: Record<string, unknown>[]
+    tagColors?: Record<string, unknown>
   } | null
   if (body?.format !== 'inkstone-imgbed-backup' || (body.version !== 1 && body.version !== 2)) throw ApiError.badRequest('Unsupported backup format')
   if (body.files !== undefined && !Array.isArray(body.files)) throw ApiError.badRequest('files must be an array')
@@ -637,6 +639,7 @@ imgbedManageRoutes.post('/manage/restore', async (c) => {
   for (const key of ['shares', 'albums', 'albumFiles', 'davDirectories', 'davProperties'] as const) {
     if (body[key] !== undefined && !Array.isArray(body[key])) throw ApiError.badRequest(`${key} must be an array`)
   }
+  if (body.tagColors !== undefined && (!body.tagColors || typeof body.tagColors !== 'object' || Array.isArray(body.tagColors))) throw ApiError.badRequest('tagColors must be an object')
   const files = body.files ?? []
   if (files.length > 50) throw ApiError.tooLarge('Restore at most 50 files per request')
   let restoredFiles = 0
@@ -691,6 +694,12 @@ imgbedManageRoutes.post('/manage/restore', async (c) => {
     } catch (error) {
       fileErrors.push({ id, error: error instanceof Error ? error.message : 'restore_failed' })
     }
+  }
+  for (const [rawName, rawColor] of Object.entries(body.tagColors ?? {})) {
+    const name = normalizeTag(rawName)
+    const color = normalizeImgbedTagColor(rawColor)
+    if (!name || !color) throw ApiError.badRequest('Invalid tag color entry')
+    await upsertTagColor(c.env.DB, name, color)
   }
   let restoredSettings = 0
   const settingErrors: { group: string; error: string }[] = []

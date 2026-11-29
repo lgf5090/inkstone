@@ -945,21 +945,22 @@ export async function setFileFlags(
   ids: readonly string[],
   flags: { favorite?: boolean; pinned?: boolean },
   scope?: FileScope,
-): Promise<number> {
+): Promise<{ updated: number; results: { id: string; ok: boolean }[] }> {
   const now = Date.now()
   const sets: string[] = []
   const values: number[] = []
   if (typeof flags.favorite === 'boolean') { values.push(flags.favorite ? 1 : 0); sets.push(`favorite = ?${values.length}`) }
   if (typeof flags.pinned === 'boolean') { values.push(flags.pinned ? 1 : 0); sets.push(`pinned = ?${values.length}`) }
-  if (!sets.length) return 0
+  if (!sets.length) return { updated: 0, results: ids.map((id) => ({ id, ok: false })) }
   const nowIndex = values.length + 1
   const ownerClause = scope?.userId === undefined ? '' : ` AND uploader_id = ?${nowIndex + 2}`
   const statements = ids.map((id) => db.prepare(
     `UPDATE imgbed_files SET ${sets.join(', ')}, updated_at = ?${nowIndex} WHERE id = ?${nowIndex + 1} AND deleted_at IS NULL${ownerClause}`,
   ).bind(...values, now, id, ...(scope?.userId === undefined ? [] : [scope.userId])))
-  if (!statements.length) return 0
+  if (!statements.length) return { updated: 0, results: [] }
   const results = await db.batch(statements)
-  return results.reduce((sum, result) => sum + (result.meta.changes ?? 0), 0)
+  const items = ids.map((id, index) => ({ id, ok: (results[index]?.meta.changes ?? 0) > 0 }))
+  return { updated: items.filter((item) => item.ok).length, results: items }
 }
 
 export interface ImgbedSidebarData {

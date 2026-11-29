@@ -11,6 +11,7 @@ import { usePathname } from '../../../lib/app-history'
 import { SharedAlbumPage, SharedFilePage } from './SharedApp'
 import { GuestUploadPage } from './GuestUploadPage'
 import { TagCapsule } from '../library/tag-capsule'
+import type { ImgbedTagColor } from '@shared/imgbed/model'
 
 interface PublicFile {
   name: string
@@ -24,6 +25,7 @@ interface PublicList {
   directories: string[]
   totalCount: number
   allowedDirs: string[]
+  tagColors?: Record<string, ImgbedTagColor>
 }
 
 function directoryOf(pathname: string): string {
@@ -274,7 +276,7 @@ export function PublicApp(): ReactElement {
 
   const previewUrl = preview ? `${location.origin}/imgbed/file/${filePath(preview.name)}?v=${preview.metadata.UpdatedAt ?? preview.metadata.TimeStamp ?? 0}` : ''
   const sharePreview = async (): Promise<void> => {
-    if (!preview || !navigator.share) return
+    if (!preview || !('share' in navigator)) return
     try { await navigator.share({ title: preview.displayName ?? preview.name, url: previewUrl }) }
     catch (error) {
       if (!(error instanceof DOMException && error.name === 'AbortError')) setPreviewError(t('imgbed.common.error'))
@@ -318,7 +320,7 @@ export function PublicApp(): ReactElement {
                 ))}
               </div>
             ) : null}
-            {availableTags.length ? <div className="flex flex-wrap items-center gap-1.5" aria-label={t('imgbed.library.tags')}>{availableTags.map((tag) => <TagCapsule key={tag} tag={tag} selected={selectedTag === tag} onClick={() => setSelectedTag((current) => current === tag ? '' : tag)} />)}</div> : null}
+            {availableTags.length ? <div className="flex flex-wrap items-center gap-1.5" aria-label={t('imgbed.library.tags')}>{availableTags.map((tag) => <TagCapsule key={tag} tag={tag} color={data?.tagColors?.[tag]} selected={selectedTag === tag} onClick={() => setSelectedTag((current) => current === tag ? '' : tag)} />)}</div> : null}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
               {data?.files.map((file) => {
                 const fileType = file.metadata.FileType ?? ''
@@ -332,7 +334,7 @@ export function PublicApp(): ReactElement {
                           ? <video src={url} className="size-full object-cover" muted playsInline preload="metadata" />
                           : <FileText size={26} className="text-[var(--text-quaternary)]" />}
                     </div>
-                    <div className="p-2 text-[length:var(--text-10-5)] text-[var(--text-tertiary)]"><span className="block truncate">{file.displayName ?? file.name.split('/').pop()}</span>{formatSize(file.metadata.FileSize)}{file.metadata.TimeStamp ? ` · ${new Date(file.metadata.TimeStamp).toLocaleDateString()}` : ''}{file.tags?.length ? <div className="mt-1 flex flex-wrap gap-1">{file.tags.slice(0, 3).map((tag) => <TagCapsule key={tag} tag={tag} />)}</div> : null}</div>
+                    <div className="p-2 text-[length:var(--text-10-5)] text-[var(--text-tertiary)]"><span className="block truncate">{file.displayName ?? file.name.split('/').pop()}</span>{formatSize(file.metadata.FileSize)}{file.metadata.TimeStamp ? ` · ${new Date(file.metadata.TimeStamp).toLocaleDateString()}` : ''}{file.tags?.length ? <div className="mt-1 flex flex-wrap gap-1">{file.tags.slice(0, 3).map((tag) => <TagCapsule key={tag} tag={tag} color={data?.tagColors?.[tag]} />)}</div> : null}</div>
                   </button>
                 )
               })}
@@ -342,7 +344,7 @@ export function PublicApp(): ReactElement {
           {data && data.files.length > 0 && start < data.totalCount && <div className="flex flex-wrap items-center justify-center gap-2 p-3"><span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('imgbed.library.loaded_count', { loaded: data.files.length, total: data.totalCount })}</span><Button loading={loading} onClick={() => void load(false)}>{t('imgbed.library.load_more')}</Button></div>}
         </>
       )}
-      <Modal open={Boolean(preview)} onClose={() => setPreview(null)} title={preview?.displayName ?? preview?.name.split('/').pop() ?? ''} width={900} footer={preview ? <div className="flex flex-wrap items-center justify-end gap-2">{previewError ? <span role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">{previewError}</span> : null}{preview.metadata.FileType?.startsWith('image/') ? <Button variant="secondary" icon={slideshow ? <Pause size={13} /> : <Play size={13} />} onClick={() => setSlideshow((current) => !current)}>{slideshow ? t('imgbed.public.pause') : t('imgbed.public.slideshow')}</Button> : null}<Button variant="secondary" icon={<QrCode size={13} />} onClick={() => setShowQr((current) => !current)}>{t('imgbed.public.qr')}</Button>{navigator.share ? <Button variant="secondary" icon={<Share2 size={13} />} onClick={() => void sharePreview()}>{t('imgbed.public.share')}</Button> : null}<Button icon={<Copy size={13} />} onClick={() => void copyText(previewUrl)}>{t('imgbed.upload.copy')}</Button><a href={`${previewUrl}&download=1`} className="inline-flex items-center gap-1 text-[length:var(--text-12)] text-[var(--accent)]"><Download size={13} />{t('imgbed.library.download')}</a></div> : null}>
+      <Modal open={Boolean(preview)} onClose={() => setPreview(null)} title={preview?.displayName ?? preview?.name.split('/').pop() ?? ''} width={900} footer={preview ? <div className="flex flex-wrap items-center justify-end gap-2">{previewError ? <span role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">{previewError}</span> : null}{preview.metadata.FileType?.startsWith('image/') ? <Button variant="secondary" icon={slideshow ? <Pause size={13} /> : <Play size={13} />} onClick={() => setSlideshow((current) => !current)}>{slideshow ? t('imgbed.public.pause') : t('imgbed.public.slideshow')}</Button> : null}<Button variant="secondary" icon={<QrCode size={13} />} onClick={() => setShowQr((current) => !current)}>{t('imgbed.public.qr')}</Button>{'share' in navigator ? <Button variant="secondary" icon={<Share2 size={13} />} onClick={() => void sharePreview()}>{t('imgbed.public.share')}</Button> : null}<Button icon={<Copy size={13} />} onClick={() => void copyText(previewUrl)}>{t('imgbed.upload.copy')}</Button><a href={`${previewUrl}&download=1`} className="inline-flex items-center gap-1 text-[length:var(--text-12)] text-[var(--accent)]"><Download size={13} />{t('imgbed.library.download')}</a></div> : null}>
         {preview && (() => {
           const fileType = preview.metadata.FileType ?? ''
           const url = `/imgbed/file/${filePath(preview.name)}?v=${preview.metadata.UpdatedAt ?? preview.metadata.TimeStamp ?? 0}`

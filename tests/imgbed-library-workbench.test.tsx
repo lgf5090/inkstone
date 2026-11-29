@@ -35,7 +35,7 @@ const listResult = (file: ImgbedFile = richFile) => ({
 })
 const sidebar = {
   counts: { all: 1, favorite: 1, pinned: 1, images: 1, videos: 0, audios: 0, other: 0 },
-  channels: [], tags: [], activity: [],
+  channels: [], tags: [{ tag: 'travel', count: 1 }], activity: [],
 }
 
 let rendered: RenderedElement | null = null
@@ -55,6 +55,7 @@ afterEach(() => {
   rendered?.unmount()
   rendered = null
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   if (clipboardDescriptor) Object.defineProperty(navigator, 'clipboard', clipboardDescriptor)
   else Reflect.deleteProperty(navigator, 'clipboard')
 })
@@ -76,13 +77,14 @@ function mockLibrary(options: { file?: ImgbedFile; flags?: () => Promise<Respons
     if (url.includes('/api/imgbed/manage/list')) return jsonResponse(listResult(file))
     if (url.includes('/api/imgbed/manage/sidebar')) return jsonResponse(sidebar)
     if (url.includes('/api/imgbed/ai/tags')) return jsonResponse({ enabled: false })
-    if (url.includes('/api/imgbed/manage/files/flags')) return options.flags ? options.flags() : jsonResponse({ ok: true, updated: 1 })
+    if (url.includes('/api/imgbed/manage/files/flags')) return options.flags ? options.flags() : jsonResponse({ ok: true, updated: 1, results: [{ id: file.id, ok: true }] })
     if (url.includes('/api/imgbed/manage/files/access')) return jsonResponse({ results: [{ id: file.id, ok: true }] })
     if (url.includes('/api/imgbed/manage/files/publish')) return jsonResponse({ results: [{ id: file.id, ok: true }] })
     if (url.includes('/api/imgbed/manage/shares') && method === 'GET') return jsonResponse({ shares: options.shares ?? [] })
     if (url.includes('/api/imgbed/manage/shares') && method === 'POST') return jsonResponse({ share: { id: 'share-1' }, token: 'valid-token', url: '/imgbed/share/valid-token' }, 201)
     if (url.includes('/api/imgbed/manage/albums') && method === 'GET') return jsonResponse({ albums: options.albums ?? [{ id: 'album-1', name: 'Trips', description: '', coverFileId: null, fileCount: 3, hasPublicShare: false, shareHasPassword: false, shareExpiresAt: null, createdAt: 1, updatedAt: 1 }] })
     if (url.includes('/api/imgbed/manage/albums/album-1/cover')) return jsonResponse({ album: { id: 'album-1', coverFileId: file.id } })
+    if (url.includes('/api/imgbed/manage/tags/colors')) return jsonResponse({ colors: {} })
     if (url.includes('/api/imgbed/manage/tags')) return jsonResponse({ results: [{ id: file.id, tags: file.tags, ok: true }] })
     return jsonResponse({})
   })
@@ -119,6 +121,28 @@ describe('imgbed library workbench', () => {
     await click(card().querySelector<HTMLElement>('[data-card-status="share"]')!)
     await settle(() => dialog().textContent?.includes(t('imgbed.share.create')) ?? false)
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/manage/shares'))).toBe(true)
+  })
+
+  it('supports card selection, favorite and share shortcuts without intercepting form input', async () => {
+    const fetchMock = await renderLibrary()
+    const preview = card().querySelector<HTMLButtonElement>('[data-card-preview]')!
+    act(() => { preview.focus() })
+    await act(async () => { preview.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true, cancelable: true })) })
+    await settle(() => fetchMock.mock.calls.some(([url]) => String(url).includes('/files/flags')))
+    await act(async () => { preview.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })) })
+    expect(card().querySelector('[role="checkbox"]')?.getAttribute('aria-checked')).toBe('true')
+    await act(async () => { preview.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true, cancelable: true })) })
+    await settle(() => document.querySelector('[role="dialog"]')?.textContent?.includes(t('imgbed.share.create')) ?? false)
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const input = document.createElement('input')
+    document.body.appendChild(input)
+    act(() => { input.focus(); input.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true, cancelable: true })) })
+    expect(open).not.toHaveBeenCalled()
+    input.remove()
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    await settle(() => !document.querySelector('[role="dialog"]'))
+    act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true, cancelable: true })) })
+    expect(open).toHaveBeenCalledWith('/imgbed/help/keyboard-shortcuts', '_blank', 'noopener,noreferrer')
   })
 
   it('hides aggregate badges when X-01 fields are absent', async () => {
@@ -257,6 +281,19 @@ describe('imgbed library workbench', () => {
     await settle(() => fetchMock.mock.calls.some(([url, init]) => String(url).includes('/albums/album-1/files') && init?.method === 'POST'))
   })
 
+  it('saves a custom tag color and applies it to card capsules', async () => {
+    const fetchMock = await renderLibrary()
+    await click([...rendered!.container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Tag colors')!)
+    await settle(() => document.querySelector('[role="dialog"]')?.textContent?.includes('Tag colors') ?? false)
+    const select = dialog().querySelector<HTMLElement>('select[aria-label="Color for travel"]') as unknown as HTMLSelectElement
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set
+    await act(async () => { setter!.call(select, '#2563eb'); select.dispatchEvent(new Event('change', { bubbles: true })) })
+    await settle(() => fetchMock.mock.calls.some(([url, init]) => String(url).includes('/manage/tags/colors') && init?.method === 'PATCH'))
+    const call = fetchMock.mock.calls.find(([url, init]) => String(url).includes('/manage/tags/colors') && init?.method === 'PATCH')!
+    expect(JSON.parse(String(call[1]?.body))).toEqual({ name: 'travel', color: '#2563eb' })
+    expect(card().querySelector('button[aria-label="travel"]')?.getAttribute('style')).toContain('--tag-color: #2563eb')
+  })
+
   it('publishes or removes a file from the gallery through the real API', async () => {
     const fetchMock = await renderLibrary()
     const gallery = card().querySelector<HTMLButtonElement>('[data-card-action="gallery"]')!
@@ -265,6 +302,17 @@ describe('imgbed library workbench', () => {
     await settle(() => fetchMock.mock.calls.some(([url, init]) => String(url).includes('/files/publish') && init?.method === 'POST'))
     const call = fetchMock.mock.calls.find(([url, init]) => String(url).includes('/files/publish') && init?.method === 'POST')!
     expect(JSON.parse(String(call[1]?.body))).toEqual({ ids: [baseFile.id], published: false })
+  })
+
+  it('lists failed bulk items and selects them for retry', async () => {
+    await renderLibrary({ flags: async () => jsonResponse({ ok: false, updated: 0, results: [{ id: baseFile.id, ok: false }] }, 207) })
+    await click(card().querySelector<HTMLButtonElement>('[role="checkbox"]')!)
+    await settle(() => Boolean(document.querySelector('[data-bulk-action="favorite"]')))
+    await click(document.querySelector<HTMLButtonElement>('[data-bulk-action="favorite"]')!)
+    await settle(() => document.querySelector('[role="dialog"]')?.textContent?.includes('Files that need retry') ?? false)
+    expect(dialog().textContent).toContain(baseFile.id)
+    await click([...dialog().querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Select failed files')!)
+    expect(card().querySelector('[role="checkbox"]')?.getAttribute('aria-checked')).toBe('true')
   })
 
   it('sets an album cover through the album picker', async () => {

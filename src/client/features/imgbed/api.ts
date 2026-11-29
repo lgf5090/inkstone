@@ -2,6 +2,7 @@ import type {
   ImgbedChannel,
   ImgbedFile,
   ImgbedListResult,
+  ImgbedTagColor,
   ImgbedTokenScope,
 } from '@shared/imgbed/model'
 import type { ImgbedPageSettings, ImgbedUploadSettings } from '@shared/imgbed/settings'
@@ -116,7 +117,7 @@ export function imgbedSidebar(tz: number, days = 120): Promise<ImgbedSidebarResp
   return imgbedApi(`/api/imgbed/manage/sidebar${imgbedQuery({ tz, days })}`)
 }
 
-export async function imgbedSetFlags(ids: string[], flags: { favorite?: boolean; pinned?: boolean }): Promise<{ ok: boolean; updated: number }> {
+export async function imgbedSetFlags(ids: string[], flags: { favorite?: boolean; pinned?: boolean }): Promise<{ ok: boolean; updated: number; results: { id: string; ok: boolean }[] }> {
   return imgbedApi('/api/imgbed/manage/files/flags', { method: 'POST', body: { ids, ...flags } })
 }
 
@@ -451,6 +452,19 @@ export async function imgbedFileLinks(id: string): Promise<{ kind: string; value
 export async function imgbedSetTags(id: string, tags: string[], action: 'set' | 'add' | 'remove' = 'add'): Promise<string[]> {
   const result = await imgbedApi<{ results: { tags: string[] }[] }>('/api/imgbed/manage/tags', { method: 'POST', body: { id, tags, action } })
   return result.results[0]?.tags ?? []
+}
+
+export async function imgbedTagColors(): Promise<Record<string, ImgbedTagColor>> {
+  const result = await imgbedApi<{ colors: Record<string, ImgbedTagColor> }>('/api/imgbed/manage/tags/colors')
+  return result.colors
+}
+
+export async function imgbedSetTagColor(name: string, color: ImgbedTagColor): Promise<void> {
+  await imgbedApi('/api/imgbed/manage/tags/colors', { method: 'PATCH', body: { name, color } })
+}
+
+export async function imgbedClearTagColor(name: string): Promise<void> {
+  await imgbedApi(`/api/imgbed/manage/tags/colors${imgbedQuery({ name })}`, { method: 'DELETE' })
 }
 
 export async function imgbedList(params: Record<string, string | number | boolean | string[] | undefined>, signal?: AbortSignal): Promise<ImgbedListResult> {

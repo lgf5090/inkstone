@@ -15,12 +15,13 @@ import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { useThemeDark } from '../../../lib/hooks'
 import { chartPalette } from '../../../lib/markdown/chart'
+import { CLIENT_HEADER } from '@shared/constants'
 import { imgbedApi, type ImgbedChannelResponse, type ImgbedStatsResponse, type ImgbedToken } from '../api'
 import { imgbedChannelDisplayName, imgbedChannelLabel } from '@shared/imgbed/model'
 import { formatBytes } from '@shared/byte-format'
 import type { MessageKey } from '@shared/locales/en-US'
 import { AiSettingsForm, OthersSettingsForm, PageSettingsForm, SecuritySettingsForm, UploadSettingsForm } from './forms'
-import { mwebConfig, picgoConfig, picListConfig, picListWebdavConfig, sharexConfig, upicConfig } from '../client-config'
+import { mwebConfig, picgoConfig, picListConfig, picListWebdavConfig, sharexConfig, upicConfig, uploadUrl } from '../client-config'
 
 type Tab = 'status' | 'upload' | 'security' | 'page' | 'others' | 'ai'
 
@@ -482,7 +483,31 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel: ImgbedChannelRe
 
 function ClientConfigExport(): ReactElement {
   const [channel, setChannel] = useState('cfr2')
+  const [testing, setTesting] = useState(false)
+  const [testUrl, setTestUrl] = useState('')
+  const [testError, setTestError] = useState('')
   const toast = useUi((state) => state.toast)
+  const testUpload = async (): Promise<void> => {
+    const token = await prompt({ title: t('imgbed.settings.client_token'), description: t('imgbed.settings.client_test_token_hint') })
+    if (!token?.trim()) return
+    setTesting(true)
+    setTestError('')
+    setTestUrl('')
+    try {
+      const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6nKsAAAAASUVORK5CYII='), (character) => character.charCodeAt(0))
+      const form = new FormData()
+      form.append('file', new Blob([bytes], { type: 'image/png' }), 'inkstone-test.png')
+      const response = await fetch(uploadUrl(location.origin, channel), { method: 'POST', headers: { Authorization: `Bearer ${token.trim()}`, [CLIENT_HEADER]: '1' }, body: form })
+      const body = await response.json().catch(() => null) as { src?: string; url?: string; error?: { message?: string } }[] | { error?: { message?: string } } | null
+      if (!response.ok) throw new Error((body as { error?: { message?: string } } | null)?.error?.message ?? t('imgbed.common.error'))
+      const result = (body as { url?: string; src?: string }[])[0]
+      if (!result?.url && !result?.src) throw new Error(t('imgbed.common.error'))
+      setTestUrl(result.url ?? result.src!)
+      toast({ title: t('imgbed.settings.client_test_success'), tone: 'success' })
+    } catch (error) {
+      setTestError(error instanceof Error ? error.message : t('imgbed.common.error'))
+    } finally { setTesting(false) }
+  }
   const exportConfig = async (kind: 'picgo' | 'piclist' | 'piclist-webdav' | 'sharex' | 'upic' | 'mweb'): Promise<void> => {
     const username = kind === 'piclist-webdav' ? await prompt({ title: t('imgbed.settings.webdav_user') }) : null
     if (kind === 'piclist-webdav' && username === null) return
@@ -515,7 +540,41 @@ function ClientConfigExport(): ReactElement {
         <Button variant="secondary" onClick={() => void exportConfig('sharex')}>{t('imgbed.settings.export_sharex')}</Button>
         <Button variant="secondary" onClick={() => void exportConfig('mweb')}>{t('imgbed.settings.export_mweb')}</Button>
         <Button variant="secondary" onClick={() => void exportConfig('upic')}>{t('imgbed.settings.export_upic')}</Button>
+        <Button variant="secondary" loading={testing} onClick={() => void testUpload()}>{t('imgbed.settings.client_test')}</Button>
       </div>
+      {testError ? <p role="alert" className="mt-2 text-[length:var(--text-12)] text-[var(--danger)]">{testError}</p> : null}
+      {testUrl ? <div className="mt-2 flex flex-wrap items-center gap-2"><Input readOnly value={testUrl} aria-label={t('imgbed.settings.client_test_result')} className="min-w-0 flex-1" /><Button size="sm" variant="secondary" icon={<Copy size={13} />} onClick={() => void copyText(testUrl).then((ok) => toast({ title: t(ok ? 'imgbed.upload.copied' : 'imgbed.common.error'), tone: ok ? 'success' : 'danger' }))}>{t('imgbed.upload.copy')}</Button></div> : null}
+      {(() => {
+        const endpoint = uploadUrl(location.origin, channel)
+        const headers = `'Authorization': 'Bearer YOUR_TOKEN', '${CLIENT_HEADER}': '1'`
+        const examples = [
+          {
+            title: t('imgbed.settings.example_curl'),
+            code: `curl -X POST '${endpoint}' \\\n  -H 'Authorization: Bearer YOUR_TOKEN' \\\n  -H '${CLIENT_HEADER}: 1' \\\n  -F 'file=@./image.png'`,
+          },
+          {
+            title: t('imgbed.settings.example_fetch'),
+            code: `const form = new FormData()\nform.append('file', file)\nconst response = await fetch('${endpoint}', {\n  method: 'POST',\n  headers: { ${headers} },\n  body: form,\n})\nconst [result] = await response.json()`,
+          },
+          {
+            title: t('imgbed.settings.example_chunk'),
+            code: `const init = await fetch('/api/imgbed/uploads/init', {\n  method: 'POST',\n  headers: { ${headers}, 'Content-Type': 'application/json' },\n  body: JSON.stringify({ fileName: file.name, fileType: file.type, size: file.size, folder: 'uploads', nameType: 'origin', channel: '${channel}' }),\n}).then(r => r.json())\nfor (let index = 0; index < init.totalParts; index++) {\n  const part = file.slice(index * init.partSize, (index + 1) * init.partSize)\n  await fetch('/api/imgbed/uploads/' + init.uploadId + '/parts/' + index, {\n    method: 'PUT', headers: { ${headers} }, body: part,\n  })\n}\nconst result = await fetch('/api/imgbed/uploads/' + init.uploadId + '/complete', {\n  method: 'POST', headers: { ${headers} },\n}).then(r => r.json())`,
+          },
+          {
+            title: t('imgbed.settings.example_manage'),
+            code: `await fetch('/api/imgbed/manage/files/move', {\n  method: 'POST', headers: { ${headers}, 'Content-Type': 'application/json' },\n  body: JSON.stringify({ ids: ['FILE_ID'], dist: 'archive' }),\n})\nawait fetch('/api/imgbed/manage/files/delete', {\n  method: 'POST', headers: { ${headers}, 'Content-Type': 'application/json' },\n  body: JSON.stringify({ ids: ['FILE_ID'] }),\n})`,
+          },
+        ]
+        return <details className="mt-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-3">
+          <summary className="cursor-pointer text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{t('imgbed.settings.api_examples')}</summary>
+          <p className="mt-2 text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('imgbed.settings.example_errors')}</p>
+          <div className="mt-2 space-y-3">{examples.map((example) => <section key={example.title} className="space-y-1">
+            <div className="flex items-center justify-between gap-2"><h3 className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">{example.title}</h3><Button size="sm" variant="secondary" icon={<Copy size={12} />} onClick={() => void copyText(example.code).then((ok) => toast({ title: ok ? t('imgbed.upload.copied') : t('imgbed.common.error'), tone: ok ? 'success' : 'danger' }))}>{t('imgbed.upload.copy')}</Button></div>
+            <pre className="overflow-auto rounded-[var(--r-sm)] bg-[var(--bg-inset)] p-2 text-[length:var(--text-10-5)] text-[var(--text-secondary)]"><code>{example.code}</code></pre>
+          </section>)}</div>
+        </details>
+      })()}
+
     </div>
   )
 }
