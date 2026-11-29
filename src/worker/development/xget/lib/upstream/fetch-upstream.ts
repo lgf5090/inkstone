@@ -21,6 +21,7 @@ import type { PerformanceMonitor } from '../utils/performance'
 import { createErrorResponse } from '../utils/security'
 import type { RequestTraits } from '../utils/validation'
 import type { CachePolicy } from './cache-policy'
+import { fetchWithSafeRedirects } from './outbound'
 
 const MEDIA_FILE_PATTERN =
   /\.(mp4|avi|mkv|mov|wmv|flv|webm|mp3|wav|flac|aac|ogg|jpg|jpeg|png|gif|bmp|svg|pdf|zip|rar|7z|tar|gz|bz2|xz)$/i
@@ -296,7 +297,7 @@ function createFetchOptions({
   const fetchOptions: RequestInit = {
     method: request.method,
     headers: new Headers(),
-    redirect: 'follow',
+    redirect: 'manual',
   }
   const requestHeaders = fetchOptions.headers as Headers
 
@@ -345,64 +346,28 @@ function createFetchOptions({
   return { fetchOptions, requestHeaders }
 }
 
-async function followDockerRedirectIfNeeded(
-  response: Response,
-  targetUrl: string,
-  finalFetchOptions: RequestInit,
-): Promise<Response> {
-  if (![301, 302, 303, 307, 308].includes(response.status)) return response
-
-  const location = response.headers.get('Location')
-  if (!location) return response
-
-  let locationUrl: URL
-  try {
-    locationUrl = new URL(location, targetUrl)
-  } catch {
-    console.warn('[xget] Docker redirect target is invalid')
-    return response
-  }
-  if (locationUrl.protocol !== 'https:' && locationUrl.protocol !== 'http:') {
-    console.warn('[xget] Docker redirect target uses an unsupported protocol')
-    return response
-  }
-
-  const redirectHeaders = new Headers(finalFetchOptions.headers as Headers)
-  redirectHeaders.delete('Authorization')
-
-  return await fetch(locationUrl, {
-    ...finalFetchOptions,
-    headers: redirectHeaders,
-    redirect: 'follow',
-  })
-}
-
 async function executeFetch({
   fetchOptions,
   request,
-  requestContext,
   requestHeaders,
   targetUrl,
 }: {
   fetchOptions: RequestInit
   request: Request
-  requestContext: { isDocker: boolean }
   requestHeaders: Headers
   targetUrl: string
 }): Promise<Response> {
-  const finalFetchOptions: RequestInit = { ...fetchOptions, signal: fetchOptions.signal }
-  if (requestContext.isDocker) finalFetchOptions.redirect = 'manual'
-
-  let response: Response
+  const finalFetchOptions: RequestInit = { ...fetchOptions, signal: fetchOptions.signal, redirect: 'manual' }
+  const upstreamUrl = new URL(targetUrl)
 
   if (request.method === 'HEAD') {
-    response = await fetch(targetUrl, finalFetchOptions)
+    const response = await fetchWithSafeRedirects(upstreamUrl, finalFetchOptions)
 
     if (response.ok && !response.headers.get('Content-Length')) {
       const rangeHeaders = new Headers(requestHeaders)
       rangeHeaders.set('Range', 'bytes=0-0')
 
-      const rangeResponse = await fetch(targetUrl, {
+      const rangeResponse = await fetchWithSafeRedirects(upstreamUrl, {
         ...finalFetchOptions,
         method: 'GET',
         headers: rangeHeaders,
@@ -420,22 +385,18 @@ async function executeFetch({
       if (contentLength) {
         const headHeaders = new Headers(response.headers)
         headHeaders.set('Content-Length', contentLength)
-        response = new Response(null, {
+        return new Response(null, {
           status: response.status,
           statusText: response.statusText,
           headers: headHeaders,
         })
       }
     }
-  } else {
-    response = await fetch(targetUrl, finalFetchOptions)
+
+    return response
   }
 
-  if (requestContext.isDocker) {
-    response = await followDockerRedirectIfNeeded(response, targetUrl, finalFetchOptions)
-  }
-
-  return response
+  return await fetchWithSafeRedirects(upstreamUrl, finalFetchOptions)
 }
 
 async function retryDockerWithAnonymousToken({
@@ -479,11 +440,7 @@ async function retryDockerWithAnonymousToken({
             redirect: 'manual',
           }
 
-          const retryResponse = await followDockerRedirectIfNeeded(
-            await fetch(targetUrl, retryOptions),
-            targetUrl,
-            retryOptions,
-          )
+          const retryResponse = await fetchWithSafeRedirects(new URL(targetUrl), retryOptions)
 
           if (retryResponse.ok) return retryResponse
         }
@@ -589,7 +546,6 @@ export async function fetchUpstreamResponse({
       response = await executeFetch({
         fetchOptions: attemptOptions,
         request,
-        requestContext,
         requestHeaders,
         targetUrl,
       })

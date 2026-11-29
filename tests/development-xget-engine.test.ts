@@ -618,6 +618,22 @@ describe('the Docker authentication proxy', () => {
     expect(response.status).toBe(502)
   })
 
+  it('rejects a private registry token realm without contacting it', async () => {
+    const fetchMock = stubFetch(async () =>
+      new Response('{}', {
+        status: 401,
+        headers: {
+          'WWW-Authenticate': 'Bearer realm="https://127.0.0.1/token",service="registry.example"',
+        },
+      }),
+    )
+
+    const response = await call('/cr/docker/v2/auth?scope=repository:library/nginx:pull')
+
+    expect(response.status).toBe(502)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('returns 502 when the registry auth probe times out', async () => {
     stubFetch(
       (_input, init) =>
