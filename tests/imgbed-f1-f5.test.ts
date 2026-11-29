@@ -23,6 +23,10 @@ function setup() {
   const files = testR2Bucket()
   const env = testBindings(db, { FILES: files })
   const app = new Hono<AppBindings>()
+  app.use('*', async (c, next) => {
+    if (c.req.header('x-test-user') === 'owner') c.set('user', { id: 'owner', username: 'owner', name: 'owner', avatarUrl: '', login: 'owner', role: 'owner', createdAt: 1, settingsRaw: '' })
+    await next()
+  })
   app.onError((error, c) => errorResponse(c, error))
   app.route('/api/imgbed', imgbedSettingsRoutes)
   app.route('/api/imgbed', imgbedUploadRoutes)
@@ -206,15 +210,14 @@ describe('imgbed F-1 upload type and metadata policy', () => {
 
   it('persists the new upload settings through the settings API', async () => {
     const { db, env, app } = setup()
-    const bearer = await token(db, ['manage'])
     const response = await app.request('/api/imgbed/settings/upload', {
-      method: 'PUT', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+      method: 'PUT', headers: { 'x-test-user': 'owner', 'content-type': 'application/json' },
       body: JSON.stringify({ allowedFileTypes: ['PNG', '.txt'], stripMetadata: true }),
     }, env)
     expect(response.status).toBe(200)
     expect(await getSettingsGroup(db, 'upload')).toMatchObject({ allowedFileTypes: ['png', 'txt'], stripMetadata: true })
     const invalid = await app.request('/api/imgbed/settings/upload', {
-      method: 'PUT', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+      method: 'PUT', headers: { 'x-test-user': 'owner', 'content-type': 'application/json' },
       body: JSON.stringify({ allowedFileTypes: ['image/png'] }),
     }, env)
     expect(invalid.status).toBe(400)

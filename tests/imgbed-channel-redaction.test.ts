@@ -17,6 +17,10 @@ function setup() {
   for (const statement of SCHEMA_STATEMENTS) sqlite.exec(statement)
   const db = makeD1(sqlite)
   const app = new Hono<AppBindings>()
+  app.use('*', async (c, next) => {
+    if (c.req.header('x-test-user') === 'owner') c.set('user', { id: 'owner', username: 'owner', name: 'owner', avatarUrl: '', login: 'owner', role: 'owner', createdAt: 1, settingsRaw: '' })
+    await next()
+  })
   app.onError((error, c) => errorResponse(c, error))
   app.route('/api/imgbed', imgbedManageRoutes)
   app.route('/api/imgbed', imgbedSettingsRoutes)
@@ -30,13 +34,12 @@ async function token(db: D1Database, scopes: ('list' | 'upload' | 'delete' | 'ma
 describe('imgbed channel and file redaction', () => {
   it('never returns resolved channel credentials from quota', async () => {
     const { db, app } = setup()
-    const bearer = await token(db, ['manage'])
     const env = testBindings(db, {
       S3_ACCESS_KEY_ID: 'AKIA_REDACTION',
       S3_SECRET_ACCESS_KEY: 'SECRET_REDACTION',
       S3_BUCKET_NAME: 'bucket',
     })
-    const response = await app.request('/api/imgbed/manage/quota', { headers: { authorization: `Bearer ${bearer}` } }, env)
+    const response = await app.request('/api/imgbed/manage/quota', { headers: { 'x-test-user': 'owner' } }, env)
     const text = await response.text()
     expect(response.status).toBe(200)
     expect(text).not.toContain('SECRET_REDACTION')
@@ -65,7 +68,7 @@ describe('imgbed channel and file redaction', () => {
     })
     const bearer = await token(db, ['list'])
     const response = await app.request('/api/imgbed/manage/list', { headers: { authorization: `Bearer ${bearer}` } }, testBindings(db))
-    const body = await response.json() as { files: { externalLink: string | null }[] }
-    expect(body.files[0]?.externalLink).toBeNull()
+    const body = await response.json() as { files: { externalLink?: string | null }[] }
+    expect(body.files[0]?.externalLink).toBeUndefined()
   })
 })
