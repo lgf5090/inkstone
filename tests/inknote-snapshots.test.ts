@@ -6,7 +6,7 @@ import type { InknoteSnapshotMeta } from '../src/shared/inknote/types'
 import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import type { AppBindings, Env } from '../src/worker/env'
 import { errorResponse } from '../src/worker/lib/errors'
-import { inknoteSnapshotObjectKey } from '../src/worker/inknote/snapshots'
+import { inknoteSnapshotObjectKey, pruneInknoteSnapshots } from '../src/worker/inknote/snapshots'
 import { inknoteSnapshotsRoutes } from '../src/worker/routes/inknote-snapshots'
 import { makeD1 } from './doubles/d1-sqlite'
 import { testBindings, testR2Bucket, type TestR2Bucket } from './doubles/bindings'
@@ -294,6 +294,34 @@ describe('inknote snapshots', () => {
 
     const list = await json<{ snapshots: InknoteSnapshotMeta[] }>(await send('GET', '/snapshots'))
     expect(list.snapshots.some((entry) => entry.label === 'pre-restore')).toBe(true)
+  })
+
+  it('rolls back to the pre-restore snapshot when an insert batch fails', async () => {
+    library()
+    const snapshot = await json<InknoteSnapshotMeta>(await send('POST', '/snapshots', { label: 'before-change' }))
+    sqlite.prepare(`UPDATE inknote_notes SET title = 'Changed' WHERE user_id = ? AND id = ?`).run(ALICE, NOTE)
+
+    const original = env.DB
+    let batchCalls = 0
+    env.DB = new Proxy(original, {
+      get(target, property) {
+        if (property === 'batch') {
+          return (...args: unknown[]) => {
+            batchCalls += 1
+            if (batchCalls === 2) throw new Error('injected restore failure')
+            return Reflect.apply(target.batch, target, args)
+          }
+        }
+        const value = Reflect.get(target, property)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+
+    const response = await send('POST', `/snapshots/${snapshot.id}/restore`)
+    expect(response.status).toBe(500)
+    const row = sqlite.prepare('SELECT title FROM inknote_notes WHERE user_id = ? AND id = ?').get(ALICE, NOTE) as { title: string }
+    expect(row.title).toBe('Changed')
+    expect(count('SELECT COUNT(*) AS n FROM inknote_pages WHERE user_id = ?', ALICE)).toBe(1)
   })
 
   it('reports assets the snapshot names but the account no longer has', async () => {

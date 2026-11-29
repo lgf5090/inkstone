@@ -22,7 +22,7 @@ import {
 import type { AttachmentObjectStorage } from '../attachments/keys'
 import type { Env } from '../env'
 import { sha256Hex } from '../lib/encoding'
-import { ApiError } from '../lib/errors'
+import { ApiError, errorLogContext } from '../lib/errors'
 import { newId } from '../lib/id'
 import { acquireLease } from '../lib/lease'
 import { drainInknoteCleanup, scheduleInknoteCleanup } from './assets'
@@ -646,7 +646,7 @@ export async function pruneInknoteSnapshots(
     }
   }
   if (statements.length) await env.DB.batch(statements)
-  return { removed: stale.length }
+  return { removed: doomed.length }
 }
 
 export async function deleteInknoteSnapshot(
@@ -716,20 +716,66 @@ function insertStatements(
   )
 }
 
+async function readSnapshotForRestore(
+  env: Env,
+  userId: string,
+  id: string,
+): Promise<{ snapshot: ReturnType<typeof parseSnapshot> }> {
+  const meta = await snapshotMetaById(env.DB, userId, id)
+  if (!meta) throw ApiError.notFound('Snapshot not found')
+  const bytes = await readSnapshotObject(env, meta.object_key)
+  if (!bytes) throw ApiError.notFound('Snapshot data is missing')
+  if (bytes.byteLength > INKNOTE_LIMITS.snapshotMaxBytes) {
+    throw ApiError.tooLarge('The snapshot exceeds the 16 MB limit')
+  }
+  let raw: unknown
+  try {
+    raw = JSON.parse(new TextDecoder().decode(bytes))
+  } catch {
+    throw corrupt()
+  }
+  return { snapshot: parseSnapshot(raw, userId) }
+}
+
+async function replaceLibraryFromSnapshot(
+  env: Env,
+  userId: string,
+  snapshot: ReturnType<typeof parseSnapshot>,
+): Promise<void> {
+  const deletes: D1PreparedStatement[] = SNAPSHOT_TABLES.map((table) =>
+    env.DB.prepare(`DELETE FROM ${table.table} WHERE user_id = ?1`).bind(userId),
+  )
+  deletes.push(env.DB.prepare(`DELETE FROM inknote_settings WHERE user_id = ?1`).bind(userId))
+  await env.DB.batch(deletes)
+
+  let statements: D1PreparedStatement[] = []
+  const flush = async (): Promise<void> => {
+    if (!statements.length) return
+    await env.DB.batch(statements)
+    statements = []
+  }
+  for (const table of SNAPSHOT_TABLES) {
+    for (const statement of insertStatements(env.DB, table, userId, snapshot.rows[table.key])) {
+      statements.push(statement)
+      if (statements.length >= WRITE_BATCH) await flush()
+    }
+  }
+  statements.push(env.DB.prepare(
+    `INSERT INTO inknote_settings (user_id, config, updated_at) VALUES (?1, ?2, ?3)`,
+  ).bind(userId, JSON.stringify(snapshot.settings), Date.now()))
+  await flush()
+}
+
 /**
- * Replace the library with a snapshot.
- *
- * The current state is snapshotted first, the restore lease keeps a second restore out, and rows are
- * deleted then inserted in batches of at most 100 statements. Asset rows are deliberately untouched.
+ * Replace the library with a snapshot and roll back to the pre-restore snapshot on any failure.
+ * Asset rows are deliberately untouched; the restore lease keeps concurrent restores out.
  */
 export async function restoreInknoteSnapshot(
   env: Env,
   userId: string,
   id: string,
 ): Promise<{ restored: true; missingAssets: string[] }> {
-  const meta = await snapshotMetaById(env.DB, userId, id)
-  if (!meta) throw ApiError.notFound('Snapshot not found')
-
+  const { snapshot } = await readSnapshotForRestore(env, userId, id)
   const release = await acquireLease(
     env.DB,
     `inknote-snapshot-restore:${userId}`,
@@ -737,45 +783,19 @@ export async function restoreInknoteSnapshot(
     'Another snapshot restore is already running for this account',
   )
   try {
-    const bytes = await readSnapshotObject(env, meta.object_key)
-    if (!bytes) throw ApiError.notFound('Snapshot data is missing')
-    if (bytes.byteLength > INKNOTE_LIMITS.snapshotMaxBytes) {
-      throw ApiError.tooLarge('The snapshot exceeds the 16 MB limit')
-    }
-    let raw: unknown
+    const preRestore = await createInknoteSnapshot(env, userId, 'pre-restore')
     try {
-      raw = JSON.parse(new TextDecoder().decode(bytes))
-    } catch {
-      throw corrupt()
-    }
-    const snapshot = parseSnapshot(raw, userId)
-
-    await createInknoteSnapshot(env, userId, 'pre-restore')
-
-    const deletes: D1PreparedStatement[] = SNAPSHOT_TABLES.map((table) =>
-      env.DB.prepare(`DELETE FROM ${table.table} WHERE user_id = ?1`).bind(userId),
-    )
-    deletes.push(env.DB.prepare(`DELETE FROM inknote_settings WHERE user_id = ?1`).bind(userId))
-    await env.DB.batch(deletes)
-
-    let statements: D1PreparedStatement[] = []
-    const flush = async (): Promise<void> => {
-      if (!statements.length) return
-      await env.DB.batch(statements)
-      statements = []
-    }
-    for (const table of SNAPSHOT_TABLES) {
-      for (const statement of insertStatements(env.DB, table, userId, snapshot.rows[table.key])) {
-        statements.push(statement)
-        if (statements.length >= WRITE_BATCH) await flush()
+      await replaceLibraryFromSnapshot(env, userId, snapshot)
+    } catch (error) {
+      try {
+        const rollback = await readSnapshotForRestore(env, userId, preRestore.id)
+        await replaceLibraryFromSnapshot(env, userId, rollback.snapshot)
+      } catch (rollbackError) {
+        console.error('[inkstone] Snapshot restore rollback failed', errorLogContext(error), errorLogContext(rollbackError))
+        throw new ApiError(500, 'internal', 'Snapshot restore failed and the rollback failed')
       }
+      throw error
     }
-    const restoredAt = Date.now()
-    statements.push(env.DB.prepare(
-      `INSERT INTO inknote_settings (user_id, config, updated_at) VALUES (?1, ?2, ?3)`,
-    ).bind(userId, JSON.stringify(snapshot.settings), restoredAt))
-    await flush()
-
     const missingAssets = await missingAssetIds(env.DB, userId, snapshotAssetIds(snapshot))
     return { restored: true, missingAssets }
   } finally {
