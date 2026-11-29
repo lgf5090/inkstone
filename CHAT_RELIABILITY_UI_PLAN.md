@@ -74,7 +74,7 @@
 
 ### 0.5 产品补全
 
-- [x] P-01 可恢复备份（附件/脱敏配置/知识库/MCP）（`398e0b0d0`）
+- [x] P-01 可恢复备份（附件/脱敏配置/知识库/MCP）（`398e0b0d0`，`40082543f`）
 - [x] P-02 后台续跑与跨设备深度研究（`9cb43cc14`）
 - [x] P-03 消息级分支 DAG/树导航（`e19184b49`）
 - [x] P-04 会话搜索质量（`edabd5f68`）
@@ -141,7 +141,7 @@
 - [x] 桌面入口回归（PWA manifest 8 + Quick Ask launch 2 用例，exit 0；Chrome 从 `/?quickAsk=1` 打开面板并消费参数；截图 `tmp/product-quick-ask.png`）
 - [x] 多模态边界回归（upload gate 8 + unreadable 9 + model target 15 + audio accept 6，共 38 用例，exit 0；视频始终明确不可读且不上传）
 - [x] 会话搜索回归（路由 13 + chat search 7 + omnisearch 14 用例，exit 0；Chrome 验证精确标题→标题子串→正文顺序；截图 `tmp/search-quality.png`）
-- [x] 可恢复配置回归（config transfer 9 + backup ceiling 7 用例，exit 0；Chrome 还原知识库/MCP、保持安全设置不变并确认 MCP 停用/ask；截图 `tmp/config-restore-data.png`）
+- [x] 可恢复配置回归（config transfer 9 + backup ceiling 7 + MCP 路由 20 用例，exit 0；Chrome 还原知识库/MCP、保持安全设置不变并确认 MCP 停用/ask；截图 `tmp/config-restore-data.png`）
 - [x] 消息分支回归（路由 3 + branch bar 5 + message branches 2 + schema 25，exit 0；Chrome 从源消息打开复制分支并定位成功；截图 `tmp/message-branches-menu.png`）
 - [x] 跨设备研究回归（shared 2 + store 2 + client 17 + schema 25，共 46 用例，exit 0；Chrome 清空本地记录后从服务端恢复、刷新后仍保留并可删除；截图 `tmp/research-sync.png`）
 - [x] UI 定向测试（基线 29 文件；修复后 8 文件 / 100 用例，覆盖 composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
