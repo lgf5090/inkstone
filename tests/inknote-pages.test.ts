@@ -169,6 +169,33 @@ describe('inknote pages', () => {
     expect(response.status).toBe(400)
   })
 
+  it('rejects a stale note metadata revision without overwriting the winner', async () => {
+    const created = await createNote('CAS title')
+    const first = await send('PATCH', `/notes/${created.note.id}`, { title: 'Winner', baseRev: 1 })
+    expect(first.status).toBe(200)
+    const stale = await send('PATCH', `/notes/${created.note.id}`, { title: 'Loser', baseRev: 1 })
+    expect(stale.status).toBe(409)
+    const current = await read<InknoteNoteResponse>(await send('GET', `/notes/${created.note.id}`))
+    expect(current.note.title).toBe('Winner')
+  })
+
+  it('rejects page saves and structure changes for a trashed note', async () => {
+    const created = await createNote('Trashed pages')
+    expect((await send('DELETE', `/notes/${created.note.id}`)).status).toBe(200)
+    expect((await send('PUT', `/notes/${created.note.id}/pages/${created.pages[0]!.id}`, { content: textContent('no'), baseRev: 1 })).status).toBe(404)
+    expect((await send('POST', `/notes/${created.note.id}/pages`, {})).status).toBe(404)
+    expect((await send('POST', `/notes/${created.note.id}/pages/reorder`, { pageIds: [created.pages[0]!.id] })).status).toBe(404)
+  })
+
+  it('keeps content bytes aligned with the canonical stored page', async () => {
+    const created = await createNote('Canonical bytes')
+    const raw = `  ${textContent('canonical')}  `
+    expect((await send('PUT', `/notes/${created.note.id}/pages/${created.pages[0]!.id}`, { content: raw, baseRev: 1 })).status).toBe(200)
+    const page = sqlite.prepare('SELECT content FROM inknote_pages WHERE id = ?').get(created.pages[0]!.id) as { content: string }
+    const note = sqlite.prepare('SELECT content_bytes FROM inknote_notes WHERE id = ?').get(created.note.id) as { content_bytes: number }
+    expect(Number(note.content_bytes)).toBe(Buffer.byteLength(page.content))
+  })
+
   it('saves a page, bumps its rev, rejects a stale rev and returns the server copy', async () => {
     const created = await createNote()
     const noteId = created.note.id
