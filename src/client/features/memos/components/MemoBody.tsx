@@ -13,6 +13,31 @@ import { findMemoTasks, toggleMemoTask } from '../task-toggle'
 
 const NO_TAG_RULES: readonly MemoTagRule[] = []
 const HIGHLIGHT_SKIP = 'code, pre, a, script, style, mark'
+const MARKUP_CACHE_LIMIT = 100
+const MARKUP_CACHE_MAX_CONTENT = 100_000
+const markupCache = new Map<string, ReturnType<typeof memoMarkup>>()
+
+function cachedMemoMarkup(
+  content: string,
+  interactiveTasks: boolean,
+  interactiveTags: boolean,
+  tagRules: readonly MemoTagRule[],
+  highlight: readonly string[] | undefined,
+): ReturnType<typeof memoMarkup> {
+  if (content.length > MARKUP_CACHE_MAX_CONTENT) {
+    return memoMarkup(content, interactiveTasks, interactiveTags, tagRules, highlight)
+  }
+  const key = JSON.stringify([content, interactiveTasks, interactiveTags, tagRules, highlight])
+  const cached = markupCache.get(key)
+  if (cached) return cached
+  const rendered = memoMarkup(content, interactiveTasks, interactiveTags, tagRules, highlight)
+  markupCache.set(key, rendered)
+  if (markupCache.size > MARKUP_CACHE_LIMIT) {
+    const oldest = markupCache.keys().next().value
+    if (oldest !== undefined) markupCache.delete(oldest)
+  }
+  return rendered
+}
 
 export interface MemoBodyProps {
   content: string
@@ -161,7 +186,7 @@ export function MemoBody({
   const interactiveTags = onTagPress !== undefined
   const markup = useMemo(
     () => (content.trim()
-      ? memoMarkup(content, interactiveTasks, interactiveTags, tagRules, highlight)
+      ? cachedMemoMarkup(content, interactiveTasks, interactiveTags, tagRules, highlight)
       : null),
     [content, interactiveTasks, interactiveTags, tagRules, highlight],
   )
@@ -231,7 +256,7 @@ export function MemoBody({
   return (
     <div
       ref={hostRef}
-      className={cn('ink-prose ink-memo-prose min-w-0 text-[length:var(--text-13)]', className)}
+      className={cn('ink-prose ink-memo-prose min-w-0 text-[length:var(--text-13)] [content-visibility:auto] [contain-intrinsic-size:auto_160px]', className)}
       onClick={onClick}
       onKeyDown={onKeyDown}
       dangerouslySetInnerHTML={{ __html: markup.html }}
