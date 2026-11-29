@@ -44,6 +44,7 @@ export function CastPlayer({ loadSlice, durationMs, autoPlay = true, initialSeek
   const writeRef = useRef<(data: string) => void>(() => {})
 
   const [loading, setLoading] = useState(true)
+  const [ready, setReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [playing, setPlaying] = useState(autoPlay)
   const [time, setTime] = useState(0)
@@ -63,10 +64,17 @@ export function CastPlayer({ loadSlice, durationMs, autoPlay = true, initialSeek
     onCopyRequest: () => undefined,
     onPasteRequest: () => undefined,
     onClearRequest: () => undefined,
+    onReady: () => setReady(true),
   })
   writeRef.current = xterm.write
 
   useEffect(() => {
+    const frame = requestAnimationFrame(() => xterm.fit())
+    return () => cancelAnimationFrame(frame)
+  }, [ready, loading, error, xterm])
+
+  useEffect(() => {
+    if (!ready) return
     let cancelled = false
     eventsRef.current = []
     indexRef.current = 0
@@ -96,7 +104,7 @@ export function CastPlayer({ loadSlice, durationMs, autoPlay = true, initialSeek
     return () => {
       cancelled = true
     }
-  }, [loadSlice])
+  }, [loadSlice, ready])
 
   const draw = (targetSeconds: number) => {
     xterm.clear()
@@ -171,13 +179,20 @@ export function CastPlayer({ loadSlice, durationMs, autoPlay = true, initialSeek
 
   return (
     <div className="flex min-h-0 flex-col gap-2">
-      <div className="flex min-h-0 items-center justify-center rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-editor)]">
-        {loading ? (
-          <div className="flex items-center gap-2 py-16"><Spinner size={16} /><span className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('webssh.replay.loading')}</span></div>
-        ) : error ? (
-          <p className="p-6 text-[length:var(--text-12-5)] text-[var(--danger)]">{error}</p>
-        ) : (
-          <div ref={containerRef} className="webssh-terminal h-[52vh] w-full px-2 py-1" />
+      <div className="relative flex min-h-0 items-center justify-center overflow-hidden rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-editor)]">
+        <div
+          ref={containerRef}
+          role="region"
+          aria-label={t('webssh.replay.title')}
+          className="webssh-terminal h-[52vh] min-h-[240px] w-full px-2 py-1"
+        />
+        {loading && (
+          <div className="absolute inset-0 flex items-center justify-center gap-2 bg-[var(--bg-editor)]">
+            <Spinner size={16} /><span className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('webssh.replay.loading')}</span>
+          </div>
+        )}
+        {error && (
+          <p role="alert" className="absolute inset-0 flex items-center justify-center p-6 text-center text-[length:var(--text-12-5)] text-[var(--danger)]">{error}</p>
         )}
       </div>
       {!loading && !error && (
