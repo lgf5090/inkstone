@@ -71,7 +71,7 @@ export function StudioCommandPalette({
       list.push({ id: `table-${table.name}`, label: table.name, hint: t('development.database.palette.hint_data'), group: t('development.database.palette.group_tables'), icon: 'table', location: { kind: 'table', name: table.name }, run: () => onOpenData(table.name) })
       list.push({ id: `schema-${table.name}`, label: table.name, hint: t('development.database.palette.hint_schema'), group: t('development.database.palette.group_tables'), icon: 'table', location: { kind: 'table', name: table.name }, run: () => onOpenSchema(table.name) })
       for (const column of table.columns) {
-        list.push({ id: `col-${table.name}-${column.name}`, label: `${table.name}.${column.name}`, hint: column.type || t('development.database.palette.group_columns'), group: t('development.database.palette.group_columns'), icon: 'column', location: { kind: 'column', table: table.name, name: column.name }, run: () => onOpenSchema(table.name) })
+        list.push({ id: `col-${encodeURIComponent(table.name)}-${encodeURIComponent(column.name)}`, label: `${table.name}.${column.name}`, hint: column.type || t('development.database.palette.group_columns'), group: t('development.database.palette.group_columns'), icon: 'column', location: { kind: 'column', table: table.name, name: column.name }, run: () => onOpenSchema(table.name) })
       }
     }
     for (const view of schema?.views ?? []) {

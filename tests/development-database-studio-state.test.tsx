@@ -2,12 +2,13 @@
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DatabaseConnectionView, SchemaModel } from '../src/shared/development/database/types'
-import { initI18n } from '../src/client/lib/i18n'
+import { initI18n, t } from '../src/client/lib/i18n'
 import { renderElement, type RenderedElement } from '../src/client/lib/test-render'
 
 const state = vi.hoisted(() => ({
   connections: [] as DatabaseConnectionView[],
   pending: new Map<string, (schema: SchemaModel) => void>(),
+  confirm: vi.fn(),
 }))
 
 vi.mock('../src/client/lib/hooks', () => ({
@@ -35,6 +36,49 @@ vi.mock('../src/client/features/development/database/QueryTab', () => ({
   QueryTab: () => <div data-testid="query-tab" />,
 }))
 
+vi.mock('../src/client/components/overlay', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../src/client/components/overlay')>(),
+  confirm: state.confirm,
+}))
+
+vi.mock('../src/client/features/development/database/DataTable', () => ({
+  DataTable: ({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) => (
+    <div data-testid="data-table">
+      <button type="button" onClick={() => onDirtyChange?.(true)}>Mark data dirty</button>
+    </div>
+  ),
+}))
+
+vi.mock('../src/client/features/development/database/SchemaEditor', () => ({
+  SchemaEditor: ({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) => (
+    <div data-testid="schema-editor">
+      <button type="button" onClick={() => onDirtyChange?.(true)}>Mark schema dirty</button>
+    </div>
+  ),
+}))
+
+vi.mock('../src/client/features/development/database/StudioSidebar', () => ({
+  StudioSidebar: ({ connections, schema, onSelectSaved, onOpenData, onOpenSchema }: {
+    connections: DatabaseConnectionView[]
+    schema: SchemaModel | null
+    onSelectSaved: (id: string) => void
+    onOpenData: (table: string) => void
+    onOpenSchema: (table: string) => void
+  }) => (
+    <aside>
+      {connections.map((connection) => (
+        <button key={connection.id} type="button" onClick={() => onSelectSaved(connection.id)}>{connection.name}</button>
+      ))}
+      {schema?.tables.map((table) => (
+        <div key={table.name}>
+          <button type="button" onClick={() => onOpenData(table.name)}>{table.name}</button>
+          <button type="button" aria-label="edit-schema" onClick={() => onOpenSchema(table.name)}>{table.name} schema</button>
+        </div>
+      ))}
+    </aside>
+  ),
+}))
+
 vi.mock('../src/client/features/development/database/api', () => ({
   listConnections: async () => state.connections,
   deleteConnection: vi.fn(),
@@ -43,7 +87,8 @@ vi.mock('../src/client/features/development/database/api', () => ({
   updateConnectionFlags: vi.fn(),
 }))
 
-vi.mock('../src/client/features/development/database/drivers', () => ({
+vi.mock('../src/client/features/development/database/drivers', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../src/client/features/development/database/drivers')>(),
   createDriver: ({ connectionId, label, type }: { connectionId: string; label: string; type: 'd1' | 'turso' }) => ({
     type,
     label,
@@ -115,9 +160,32 @@ async function settle(): Promise<void> {
   })
 }
 
+function button(label: string): HTMLButtonElement {
+  const found = [...document.querySelectorAll<HTMLButtonElement>('button')].find((entry) => (
+    entry.getAttribute('aria-label') === label || entry.textContent?.trim() === label
+  ))
+  if (!found) throw new Error(`missing button ${label}`)
+  return found
+}
+
+function connectionButton(name: string): HTMLButtonElement {
+  const found = [...document.querySelectorAll<HTMLButtonElement>('button')]
+    .find((entry) => entry.textContent?.includes(name))
+  if (!found) throw new Error(`missing connection ${name}`)
+  return found
+}
+
+async function openAlpha(): Promise<void> {
+  act(() => connectionButton('Alpha').click())
+  await settle()
+  await act(async () => state.pending.get('Alpha')!(schema('items')))
+  await settle()
+}
+
 beforeEach(async () => {
   state.connections = [connection('0123456789abcdefghjkmnpqrs', 'Alpha'), connection('0123456789abcdefghjkmnpqrst', 'Beta')]
   state.pending.clear()
+  state.confirm.mockReset().mockResolvedValue(true)
   await initI18n()
   rendered = renderElement(<StudioApp />)
   await settle()
@@ -151,5 +219,75 @@ describe('StudioApp schema requests', () => {
     await settle()
     expect(document.body.textContent).toContain('beta_table')
     expect(document.body.textContent).not.toContain('alpha_table')
+  })
+
+  it('keeps a dirty schema tab open until discard is confirmed', async () => {
+    await openAlpha()
+    act(() => button('edit-schema').click())
+    await settle()
+    act(() => button('Mark schema dirty').click())
+    await settle()
+    const title = t('development.database.app.tab_with_table', {
+      title: t('development.database.app.schema'),
+      table: 'items',
+    })
+    state.confirm.mockResolvedValue(false)
+
+    act(() => button(`${t('development.database.app.close_tab')} ${title}`).click())
+    await settle()
+    expect(state.confirm).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('[data-testid="schema-editor"]')).toBeTruthy()
+
+    state.confirm.mockResolvedValue(true)
+    act(() => button(`${t('development.database.app.close_tab')} ${title}`).click())
+    await settle()
+    expect(state.confirm).toHaveBeenCalledTimes(2)
+    expect(document.querySelector('[data-testid="schema-editor"]')).toBeNull()
+  })
+
+  it('keeps a dirty data tab open until discard is confirmed', async () => {
+    await openAlpha()
+    act(() => connectionButton('items').click())
+    await settle()
+    act(() => button('Mark data dirty').click())
+    await settle()
+    const title = t('development.database.app.tab_with_table', {
+      title: t('development.database.app.data'),
+      table: 'items',
+    })
+    state.confirm.mockResolvedValue(false)
+
+    act(() => button(`${t('development.database.app.close_tab')} ${title}`).click())
+    await settle()
+    expect(state.confirm).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('[data-testid="data-table"]')).toBeTruthy()
+
+    state.confirm.mockResolvedValue(true)
+    act(() => button(`${t('development.database.app.close_tab')} ${title}`).click())
+    await settle()
+    expect(state.confirm).toHaveBeenCalledTimes(2)
+    expect(document.querySelector('[data-testid="data-table"]')).toBeNull()
+  })
+
+  it('does not switch connections with a dirty data tab until discard is confirmed', async () => {
+    await openAlpha()
+    act(() => connectionButton('items').click())
+    await settle()
+    act(() => button('Mark data dirty').click())
+    await settle()
+    state.confirm.mockResolvedValue(false)
+
+    act(() => connectionButton('Beta').click())
+    await settle()
+    expect(state.confirm).toHaveBeenCalledTimes(1)
+    expect(state.pending.has('Beta')).toBe(false)
+    expect(document.querySelector('[data-testid="data-table"]')).toBeTruthy()
+
+    state.confirm.mockResolvedValue(true)
+    act(() => connectionButton('Beta').click())
+    await settle()
+    expect(state.confirm).toHaveBeenCalledTimes(2)
+    expect(state.pending.has('Beta')).toBe(true)
+    expect(document.querySelector('[data-testid="data-table"]')).toBeNull()
   })
 })

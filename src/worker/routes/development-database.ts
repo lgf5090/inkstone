@@ -21,6 +21,9 @@ import {
   UpdateConnectionSchema,
 } from '@shared/development/database/schemas'
 import {
+  D1_NATIVE_IMPORT_MAX_BYTES,
+  MAX_AI_MESSAGE_CHARS,
+  MAX_AI_MESSAGES,
   MAX_CONNECTIONS,
   MAX_EXPORT_BYTES,
   MAX_HISTORY_SQL_LENGTH,
@@ -28,6 +31,7 @@ import {
   MAX_SAVED_QUERIES,
   MAX_SAVED_SQL_LENGTH,
   MAX_SQL_LENGTH,
+  type TursoPlatformAccessInput,
 } from '@shared/development/database/types'
 import { splitSqlStatements } from '@shared/development/database/sql-utils'
 import { utf8ByteLength } from '@shared/text-utils'
@@ -38,9 +42,33 @@ import { ApiError, errorLogContext } from '../lib/errors'
 import { JSON_BODY_LIMITS, readJson, requestClientIp } from '../lib/request'
 import { assertAttemptBudget, consumeAttemptBudget, consumeCallerBudget, ThrottleError } from '../lib/throttle'
 import { requireAuth } from '../middleware/auth'
-import { executeD1Query, listD1Databases } from '../development/database/d1'
+import { executeD1Query, listD1DatabasePage, listD1Databases } from '../development/database/d1'
+import {
+  createD1Database,
+  deleteD1Database,
+  getD1TimeTravelInfo,
+  pollD1SqlImport,
+  requestD1Export,
+  restoreD1Bookmark,
+  startD1SqlImport,
+} from '../development/database/platform'
 import { databaseAiStatus, streamDatabaseAgent, streamDatabaseAi, streamResponse } from '../development/database/ai'
-import { assertTursoUrl, executeTursoQuery } from '../development/database/turso'
+import {
+  assertTursoUrl,
+  decodeTursoConnectionSecret,
+  encodeTursoConnectionSecret,
+  executeTursoQuery,
+} from '../development/database/turso'
+import {
+  createTursoDatabase,
+  createTursoDatabaseToken,
+  createTursoPlatformToken,
+  deleteTursoDatabase,
+  getTursoPlatformOverview,
+  listTursoPlatformTokens,
+  revokeTursoPlatformToken,
+  TursoPlatformError,
+} from '../development/database/turso-platform'
 import {
   executeBatch,
   executeQuery,
@@ -48,7 +76,10 @@ import {
   failureFromError,
   failureToApiError,
   QueryFailure,
+  assertWritePolicy,
+  resolveQueryTarget,
 } from '../development/database/query'
+import type { QueryTarget } from '../development/database/query'
 import {
   clearHistory,
   countConnections,
@@ -101,7 +132,11 @@ const BATCH_BODY_LIMIT = MAX_QUERY_BYTES
 const SAVED_QUERY_BODY_LIMIT = MAX_SAVED_SQL_LENGTH * 2 + 64 * 1024
 const EXPORT_BODY_LIMIT = MAX_EXPORT_BYTES * 2
 const SETTINGS_BODY_LIMIT = JSON_BODY_LIMITS.small
-const AI_BODY_LIMIT = 64 * 1024
+const MAX_JSON_ESCAPED_BYTES_PER_CHAR = 6
+const AI_BODY_LIMIT = MAX_AI_MESSAGE_CHARS * MAX_JSON_ESCAPED_BYTES_PER_CHAR * 3 + JSON_BODY_LIMITS.small
+const AGENT_BODY_LIMIT = MAX_AI_MESSAGES * MAX_AI_MESSAGE_CHARS * MAX_JSON_ESCAPED_BYTES_PER_CHAR + JSON_BODY_LIMITS.small
+const D1_IMPORT_BODY_LIMIT = D1_NATIVE_IMPORT_MAX_BYTES * 2 + 64 * 1024
+const TURSO_PLATFORM_BODY_LIMIT = 16 * 1024
 
 const MINUTE_MS = 60 * 1000
 const DAY_MS = 24 * 60 * 60 * 1_000
@@ -119,6 +154,9 @@ const WORK_BUDGETS = {
   agent: { maxAttempts: 8, windowMs: MINUTE_MS },
   connections: { maxAttempts: 60, windowMs: MINUTE_MS },
   'connections-test': { maxAttempts: 20, windowMs: MINUTE_MS },
+  'd1-platform': { maxAttempts: 30, windowMs: MINUTE_MS },
+  'd1-transfer': { maxAttempts: 90, windowMs: MINUTE_MS },
+  'turso-platform': { maxAttempts: 30, windowMs: MINUTE_MS },
   exports: { maxAttempts: 60, windowMs: MINUTE_MS },
 } as const
 
@@ -281,7 +319,7 @@ async function recordQueryRun(
       now,
     )
   } catch (cause) {
-    console.warn('[inkstone] Recording development database history failed:', cause)
+    console.warn('[inkstone] Recording development database history failed:', errorLogContext(cause))
   }
 }
 
@@ -508,6 +546,478 @@ developmentDatabaseRoutes.post('/d1/databases', async (c) => {
   } catch (error) {
     queryFailure(failureFromError(error, [apiToken]))
   }
+})
+
+const D1DatabaseIdSchema = z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9-]+$/, 'Invalid database id')
+const D1BookmarkSchema = z.string().min(1).max(512).regex(/^[A-Za-z0-9_-]+$/, 'Invalid bookmark')
+const D1DatabasePageSchema = z
+  .object({
+    accountId: z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).optional(),
+    apiToken: z.string().min(1).max(4_096).optional(),
+    connectionId: DatabaseIdSchema.optional(),
+    page: z.number().int().min(1).max(10_000).default(1),
+    perPage: z.number().int().min(10).max(100).default(20),
+    name: z.string().trim().max(200).optional(),
+  })
+  .refine(
+    (value) => Boolean(value.connectionId) || Boolean(value.accountId && value.apiToken),
+    'Provide connectionId or accountId with apiToken',
+  )
+const D1CreateDatabaseSchema = z
+  .object({
+    connectionId: DatabaseIdSchema.optional(),
+    accountId: z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).optional(),
+    apiToken: z.string().min(1).max(4_096).optional(),
+    name: z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/, 'Invalid database name'),
+  })
+  .refine(
+    (value) => Boolean(value.connectionId) || Boolean(value.accountId && value.apiToken),
+    'Provide connectionId or accountId with apiToken',
+  )
+const D1DeleteDatabaseSchema = z.object({
+  connectionId: DatabaseIdSchema,
+  databaseId: D1DatabaseIdSchema,
+  confirmDelete: z.literal(true),
+})
+const D1TimeTravelSchema = z.object({
+  connectionId: DatabaseIdSchema,
+  timestamp: z.string().datetime({ offset: true }).max(64)
+    .refine((value) => Date.parse(value) <= Date.now(), 'Time Travel timestamp cannot be in the future')
+    .refine((value) => Date.parse(value) >= Date.now() - 30 * DAY_MS, 'Time Travel timestamp is outside the 30 day retention window')
+    .optional(),
+})
+const D1RestoreSchema = z.object({
+  connectionId: DatabaseIdSchema,
+  bookmark: D1BookmarkSchema,
+  confirmDestructive: z.literal(true),
+})
+const D1ExportSchema = z.object({
+  connectionId: DatabaseIdSchema,
+  currentBookmark: D1BookmarkSchema.optional(),
+})
+const D1ImportSchema = z.object({
+  connectionId: DatabaseIdSchema,
+  sql: z.string().min(1).max(D1_NATIVE_IMPORT_MAX_BYTES),
+  confirmImport: z.literal(true),
+})
+const D1ImportPollSchema = z.object({
+  connectionId: DatabaseIdSchema,
+  currentBookmark: D1BookmarkSchema,
+})
+
+async function requireD1Target(c: Context<AppBindings>, connectionId: string): Promise<QueryTarget> {
+  const target = await resolveQueryTarget(c.env, c.env.DB, userIdOf(c), connectionId)
+  if (target.connection.type !== 'd1') {
+    throw ApiError.badRequest('The saved connection is not a D1 connection')
+  }
+  return target
+}
+
+function d1TargetRequest(c: Context<AppBindings>, target: QueryTarget) {
+  return {
+    accountId: target.connection.d1AccountId,
+    apiToken: target.token,
+    databaseId: target.connection.d1DatabaseId,
+    signal: c.req.raw.signal,
+  }
+}
+
+function assertD1Destructive(target: QueryTarget): void {
+  // Platform restore/import/delete have the same data-loss risk as an unqualified SQL DELETE. The
+  // caller's explicit destructive confirmation also satisfies the production guard; read-only still
+  // requires the existing timed unlock.
+  assertWritePolicy(target.connection, [{ sql: 'DELETE FROM "__d1_platform_operation__"' }], {
+    confirmProduction: true,
+  })
+}
+
+function throwD1PlatformError(error: unknown, target: QueryTarget): never {
+  return queryFailure(failureFromError(error, [target.token, target.connection.secretCiphertext]))
+}
+
+developmentDatabaseRoutes.post('/d1/database-page', async (c) => {
+  await enforceWorkBudget(c, 'd1-platform')
+  const body = await parseBody(c, D1DatabasePageSchema, CONNECTION_BODY_LIMIT)
+  let accountId: string
+  let apiToken: string
+  if (body.connectionId) {
+    const target = await requireD1Target(c, body.connectionId)
+    accountId = target.connection.d1AccountId
+    apiToken = target.token
+  } else {
+    accountId = body.accountId!
+    apiToken = body.apiToken!
+  }
+  try {
+    const page = await listD1DatabasePage({
+      accountId,
+      apiToken,
+      page: body.page,
+      perPage: body.perPage,
+      ...(body.name ? { name: body.name } : {}),
+      signal: c.req.raw.signal,
+    })
+    return c.json({ ok: true, data: page })
+  } catch (error) {
+    queryFailure(failureFromError(error, [apiToken]))
+  }
+})
+
+developmentDatabaseRoutes.post('/d1/databases/create', async (c) => {
+  await enforceWorkBudget(c, 'd1-platform')
+  const body = await parseBody(c, D1CreateDatabaseSchema, CONNECTION_BODY_LIMIT)
+  let accountId: string
+  let apiToken: string
+  let ciphertext = ''
+  if (body.connectionId) {
+    const target = await requireD1Target(c, body.connectionId)
+    accountId = target.connection.d1AccountId
+    apiToken = target.token
+    ciphertext = target.connection.secretCiphertext
+  } else {
+    accountId = body.accountId!
+    apiToken = body.apiToken!
+  }
+  try {
+    const database = await createD1Database({
+      accountId,
+      apiToken,
+      name: body.name,
+      signal: c.req.raw.signal,
+    })
+    return c.json({ ok: true, data: database })
+  } catch (error) {
+    queryFailure(failureFromError(error, [apiToken, ciphertext]))
+  }
+})
+
+developmentDatabaseRoutes.post('/d1/databases/delete', async (c) => {
+  await enforceWorkBudget(c, 'd1-platform')
+  const body = await parseBody(c, D1DeleteDatabaseSchema, CONNECTION_BODY_LIMIT)
+  const target = await requireD1Target(c, body.connectionId)
+  assertD1Destructive(target)
+  try {
+    await deleteD1Database({
+      accountId: target.connection.d1AccountId,
+      apiToken: target.token,
+      databaseId: body.databaseId,
+      signal: c.req.raw.signal,
+    })
+    return c.json({ ok: true, data: { deleted: true } })
+  } catch (error) {
+    throwD1PlatformError(error, target)
+  }
+})
+
+developmentDatabaseRoutes.post('/d1/time-travel', async (c) => {
+  await enforceWorkBudget(c, 'd1-platform')
+  const body = await parseBody(c, D1TimeTravelSchema, CONNECTION_BODY_LIMIT)
+  const target = await requireD1Target(c, body.connectionId)
+  try {
+    const info = await getD1TimeTravelInfo({
+      ...d1TargetRequest(c, target),
+      ...(body.timestamp ? { timestamp: body.timestamp } : {}),
+    })
+    return c.json({ ok: true, data: info })
+  } catch (error) {
+    throwD1PlatformError(error, target)
+  }
+})
+
+developmentDatabaseRoutes.post('/d1/time-travel/restore', async (c) => {
+  await enforceWorkBudget(c, 'd1-platform')
+  const body = await parseBody(c, D1RestoreSchema, CONNECTION_BODY_LIMIT)
+  const target = await requireD1Target(c, body.connectionId)
+  assertD1Destructive(target)
+  try {
+    const result = await restoreD1Bookmark({ ...d1TargetRequest(c, target), bookmark: body.bookmark })
+    return c.json({ ok: true, data: result })
+  } catch (error) {
+    throwD1PlatformError(error, target)
+  }
+})
+
+developmentDatabaseRoutes.post('/d1/export', async (c) => {
+  await enforceWorkBudget(c, 'd1-transfer')
+  const body = await parseBody(c, D1ExportSchema, CONNECTION_BODY_LIMIT)
+  const target = await requireD1Target(c, body.connectionId)
+  try {
+    const result = await requestD1Export({
+      ...d1TargetRequest(c, target),
+      ...(body.currentBookmark ? { currentBookmark: body.currentBookmark } : {}),
+    })
+    return c.json({ ok: true, data: result })
+  } catch (error) {
+    throwD1PlatformError(error, target)
+  }
+})
+
+developmentDatabaseRoutes.post('/d1/import', async (c) => {
+  await enforceWorkBudget(c, 'd1-transfer')
+  const body = await parseBody(c, D1ImportSchema, D1_IMPORT_BODY_LIMIT)
+  if (utf8ByteLength(body.sql) > D1_NATIVE_IMPORT_MAX_BYTES) {
+    throw ApiError.tooLarge(`Native D1 SQL imports are limited to ${D1_NATIVE_IMPORT_MAX_BYTES} bytes in Studio`)
+  }
+  const target = await requireD1Target(c, body.connectionId)
+  assertD1Destructive(target)
+  try {
+    const result = await startD1SqlImport({ ...d1TargetRequest(c, target), sql: body.sql })
+    return c.json({ ok: true, data: result })
+  } catch (error) {
+    throwD1PlatformError(error, target)
+  }
+})
+
+developmentDatabaseRoutes.post('/d1/import/poll', async (c) => {
+  await enforceWorkBudget(c, 'd1-transfer')
+  const body = await parseBody(c, D1ImportPollSchema, CONNECTION_BODY_LIMIT)
+  const target = await requireD1Target(c, body.connectionId)
+  try {
+    const result = await pollD1SqlImport({ ...d1TargetRequest(c, target), currentBookmark: body.currentBookmark })
+    return c.json({ ok: true, data: result })
+  } catch (error) {
+    throwD1PlatformError(error, target)
+  }
+})
+
+const TursoOrganizationSchema = z.string().trim().min(1).max(64).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Invalid Turso organization')
+const TursoDatabaseNameSchema = z.string().trim().min(1).max(64).regex(/^[a-z0-9][a-z0-9-]*$/, 'Invalid Turso database name')
+const TursoGroupSchema = z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/, 'Invalid Turso group')
+const TursoPlatformTokenSchema = z.string().trim().min(1).max(4_096).refine(
+  (value) => !/[\u0000-\u001f\u007f]/.test(value),
+  'Invalid Turso platform token',
+)
+const TursoPlatformAccessSchema = z.object({
+  connectionId: DatabaseIdSchema.optional(),
+  organization: TursoOrganizationSchema.optional(),
+  platformToken: TursoPlatformTokenSchema.optional(),
+}).refine(
+  (value) => Boolean(value.connectionId || (value.organization && value.platformToken)),
+  'Provide connectionId or organization with platformToken',
+)
+const TursoCreateDatabaseSchema = TursoPlatformAccessSchema.extend({
+  name: TursoDatabaseNameSchema,
+  group: TursoGroupSchema,
+  sourceDatabaseName: TursoDatabaseNameSchema.optional(),
+  timestamp: z.string().trim().min(1).max(64).optional(),
+}).refine((value) => !value.timestamp || Boolean(value.sourceDatabaseName), 'A recovery timestamp requires a source database')
+const TursoDeleteDatabaseSchema = TursoPlatformAccessSchema.extend({
+  name: TursoDatabaseNameSchema,
+  confirmation: z.string().trim().min(1).max(64),
+}).refine((value) => value.confirmation === value.name, 'Database name confirmation does not match')
+const TursoDatabaseTokenSchema = TursoPlatformAccessSchema.extend({
+  databaseName: TursoDatabaseNameSchema,
+  authorization: z.enum(['full-access', 'read-only']).default('full-access'),
+  expiration: z.string().trim().min(1).max(64).optional(),
+})
+const TursoPlatformTokenCreateSchema = TursoPlatformAccessSchema.extend({
+  name: z.string().trim().min(1).max(100).regex(/^[A-Za-z0-9._-]+$/, 'Invalid token name'),
+  group: TursoGroupSchema.optional(),
+  scopes: z.array(z.enum([
+    'read', 'db:create', 'db:delete', 'db:configure', 'db:mint-token', 'db:rotate-creds',
+    'group:configure', 'group:mint-token', 'group:rotate-creds', 'group:create', 'group:delete',
+    'org:read', 'read-only', 'full-access',
+  ])).max(32).default([]),
+})
+const TursoPlatformTokenRevokeSchema = TursoPlatformAccessSchema.extend({
+  tokenId: z.string().trim().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/, 'Invalid token id'),
+})
+const TursoPlatformCredentialsSchema = z.object({
+  connectionId: DatabaseIdSchema,
+  organization: TursoOrganizationSchema,
+  platformToken: TursoPlatformTokenSchema,
+})
+const TursoConnectionCredentialsSchema = z.object({
+  name: z.string().trim().min(1).max(100).optional(),
+  tursoUrl: z.string().trim().min(1).max(2_048).optional(),
+  databaseToken: TursoPlatformTokenSchema,
+})
+
+async function requireTursoConnection(c: Context<AppBindings>, id: string): Promise<ConnectionRecord> {
+  const connection = await requireConnection(c, id)
+  if (connection.type !== 'turso') throw ApiError.badRequest('The saved connection is not a Turso connection')
+  return connection
+}
+
+async function openTursoConnectionBundle(
+  c: Context<AppBindings>,
+  connection: ConnectionRecord,
+): Promise<ReturnType<typeof decodeTursoConnectionSecret>> {
+  try {
+    return decodeTursoConnectionSecret(await openConnectionSecret(c.env, connection.id, connection.secretCiphertext))
+  } catch (error) {
+    if (error instanceof ApiError) throw error
+    throw ApiError.badRequest('The stored Turso credential bundle is invalid')
+  }
+}
+
+async function resolveTursoPlatformAccess(
+  c: Context<AppBindings>,
+  body: TursoPlatformAccessInput,
+): Promise<{ organization: string; token: string; connection?: ConnectionRecord }> {
+  let stored: ReturnType<typeof decodeTursoConnectionSecret> | undefined
+  let connection: ConnectionRecord | undefined
+  if (body.connectionId) {
+    connection = await requireTursoConnection(c, body.connectionId)
+    if (connection.secretCiphertext) stored = await openTursoConnectionBundle(c, connection)
+  }
+  const organization = body.organization?.trim() || stored?.organization
+  const token = body.platformToken?.trim() || stored?.platformToken
+  if (!organization || !token) {
+    throw ApiError.badRequest('Turso Platform API requires a separate organization-scoped platform token; the database token cannot manage databases')
+  }
+  return { organization, token, ...(connection ? { connection } : {}) }
+}
+
+function tursoPlatformFailure(error: unknown, token: string): never {
+  if (error instanceof ApiError) throw error
+  const failure = failureFromError(error, [token])
+  if (!(error instanceof TursoPlatformError)) queryFailure(failure)
+  const upstreamStatus = error.status
+  const status = upstreamStatus === 401 ? 403
+    : upstreamStatus === 403 ? 403
+      : upstreamStatus === 404 ? 404
+        : upstreamStatus === 409 ? 409
+          : upstreamStatus === 413 ? 413
+            : upstreamStatus === 429 ? 429
+              : upstreamStatus === 400 ? 400 : 502
+  const code = status === 403 ? 'forbidden'
+    : status === 404 ? 'not_found'
+      : status === 409 ? 'conflict'
+        : status === 413 ? 'payload_too_large'
+          : status === 429 ? 'too_many_attempts'
+            : status === 502 ? 'upstream_unavailable' : 'bad_request'
+  throw new ApiError(status, code, failure.detail || failure.message, { kind: failure.kind })
+}
+
+function tursoPlatformJson<T>(c: Context<AppBindings>, data: T): Response {
+  c.header('Cache-Control', 'no-store')
+  return c.json({ ok: true, data })
+}
+
+async function runTursoPlatform<T>(
+  c: Context<AppBindings>,
+  body: TursoPlatformAccessInput,
+  run: (access: { organization: string; token: string; signal?: AbortSignal }) => Promise<T>,
+  options: { destructive?: boolean } = {},
+): Promise<Response> {
+  const access = await resolveTursoPlatformAccess(c, body)
+  if (options.destructive && access.connection) {
+    assertWritePolicy(access.connection, [{ sql: 'DELETE FROM "__turso_platform_operation__"' }], {
+      confirmProduction: true,
+    })
+  }
+  try {
+    return tursoPlatformJson(c, await run({ organization: access.organization, token: access.token, signal: c.req.raw.signal }))
+  } catch (error) {
+    tursoPlatformFailure(error, access.token)
+  }
+}
+
+developmentDatabaseRoutes.put('/turso/platform/credentials', async (c) => {
+  await enforceWorkBudget(c, 'connections')
+  const body = await parseBody(c, TursoPlatformCredentialsSchema, TURSO_PLATFORM_BODY_LIMIT)
+  const connection = await requireTursoConnection(c, body.connectionId)
+  const stored = await openTursoConnectionBundle(c, connection)
+  let secret: string
+  try {
+    secret = encodeTursoConnectionSecret({ ...stored, organization: body.organization, platformToken: body.platformToken })
+  } catch (error) {
+    throw ApiError.badRequest(error instanceof Error ? error.message : 'The Turso credentials could not be stored')
+  }
+  const secretCiphertext = await sealConnectionSecret(c.env, connection.id, secret)
+  await updateConnection(c.env.DB, userIdOf(c), connection.id, { secretCiphertext }, Date.now())
+  return tursoPlatformJson(c, { configured: true, organization: body.organization })
+})
+
+developmentDatabaseRoutes.patch('/turso/connections/:id/credentials', async (c) => {
+  await enforceWorkBudget(c, 'connections')
+  const id = pathId(c)
+  const body = await parseBody(c, TursoConnectionCredentialsSchema, TURSO_PLATFORM_BODY_LIMIT)
+  const connection = await requireTursoConnection(c, id)
+  let tursoUrl = connection.tursoUrl
+  if (body.tursoUrl !== undefined) {
+    try {
+      tursoUrl = assertTursoUrl(body.tursoUrl)
+    } catch (error) {
+      throw ApiError.badRequest(error instanceof Error ? error.message : 'The Turso URL is not valid')
+    }
+  }
+  const stored = await openTursoConnectionBundle(c, connection)
+  let secret: string
+  try {
+    secret = encodeTursoConnectionSecret({ ...stored, databaseToken: body.databaseToken })
+  } catch (error) {
+    throw ApiError.badRequest(error instanceof Error ? error.message : 'The Turso credentials could not be stored')
+  }
+  const secretCiphertext = await sealConnectionSecret(c.env, id, secret)
+  await updateConnection(c.env.DB, userIdOf(c), id, {
+    ...(body.name !== undefined ? { name: body.name } : {}),
+    tursoUrl,
+    secretCiphertext,
+  }, Date.now())
+  return tursoPlatformJson(c, toConnectionView(await requireConnection(c, id)))
+})
+
+developmentDatabaseRoutes.post('/turso/platform/databases', async (c) => {
+  await enforceWorkBudget(c, 'turso-platform')
+  const body = await parseBody(c, TursoPlatformAccessSchema, TURSO_PLATFORM_BODY_LIMIT)
+  return runTursoPlatform(c, body, getTursoPlatformOverview)
+})
+
+developmentDatabaseRoutes.post('/turso/platform/databases/create', async (c) => {
+  await enforceWorkBudget(c, 'turso-platform')
+  const body = await parseBody(c, TursoCreateDatabaseSchema, TURSO_PLATFORM_BODY_LIMIT)
+  if (body.timestamp && (!Number.isFinite(Date.parse(body.timestamp)) || Date.parse(body.timestamp) > Date.now())) {
+    throw ApiError.badRequest('The recovery timestamp must be a valid time that is not in the future')
+  }
+  return runTursoPlatform(c, body, (access) => createTursoDatabase({
+    ...access,
+    name: body.name,
+    group: body.group,
+    ...(body.sourceDatabaseName ? { sourceDatabaseName: body.sourceDatabaseName } : {}),
+    ...(body.timestamp ? { timestamp: new Date(body.timestamp).toISOString() } : {}),
+  }))
+})
+
+developmentDatabaseRoutes.post('/turso/platform/databases/delete', async (c) => {
+  await enforceWorkBudget(c, 'turso-platform')
+  const body = await parseBody(c, TursoDeleteDatabaseSchema, TURSO_PLATFORM_BODY_LIMIT)
+  return runTursoPlatform(c, body, (access) => deleteTursoDatabase({ ...access, databaseName: body.name }), { destructive: true })
+})
+
+developmentDatabaseRoutes.post('/turso/platform/databases/token', async (c) => {
+  await enforceWorkBudget(c, 'turso-platform')
+  const body = await parseBody(c, TursoDatabaseTokenSchema, TURSO_PLATFORM_BODY_LIMIT)
+  return runTursoPlatform(c, body, (access) => createTursoDatabaseToken({
+    ...access,
+    databaseName: body.databaseName,
+    authorization: body.authorization,
+    ...(body.expiration ? { expiration: body.expiration } : {}),
+  }))
+})
+
+developmentDatabaseRoutes.post('/turso/platform/tokens', async (c) => {
+  await enforceWorkBudget(c, 'turso-platform')
+  const body = await parseBody(c, TursoPlatformAccessSchema, TURSO_PLATFORM_BODY_LIMIT)
+  return runTursoPlatform(c, body, listTursoPlatformTokens)
+})
+
+developmentDatabaseRoutes.post('/turso/platform/tokens/create', async (c) => {
+  await enforceWorkBudget(c, 'turso-platform')
+  const body = await parseBody(c, TursoPlatformTokenCreateSchema, TURSO_PLATFORM_BODY_LIMIT)
+  return runTursoPlatform(c, body, (access) => createTursoPlatformToken({
+    ...access,
+    name: body.name,
+    ...(body.group ? { group: body.group } : {}),
+    scopes: body.scopes,
+  }))
+})
+
+developmentDatabaseRoutes.post('/turso/platform/tokens/revoke', async (c) => {
+  await enforceWorkBudget(c, 'turso-platform')
+  const body = await parseBody(c, TursoPlatformTokenRevokeSchema, TURSO_PLATFORM_BODY_LIMIT)
+  return runTursoPlatform(c, body, (access) => revokeTursoPlatformToken({ ...access, tokenId: body.tokenId }))
 })
 
 developmentDatabaseRoutes.post('/query', async (c) => {
@@ -813,6 +1323,6 @@ developmentDatabaseRoutes.post('/ai/chat', async (c) => {
 
 developmentDatabaseRoutes.post('/agent/chat', async (c) => {
   await enforceWorkBudget(c, 'agent')
-  const body = await parseBody(c, AgentChatSchema, AI_BODY_LIMIT)
+  const body = await parseBody(c, AgentChatSchema, AGENT_BODY_LIMIT)
   return streamResponse(streamDatabaseAgent(c.env, userIdOf(c), body.messages, c.req.raw.signal, body.allowWrites === true))
 })
