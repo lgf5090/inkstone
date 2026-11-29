@@ -81,6 +81,52 @@ describe('SFTP client operations', () => {
     expect(server.writes).toEqual([{ offset: 3, length: 2 }])
   })
 
+  it('discards a late response after its request timed out', async () => {
+    let client!: SFTPClient
+    let statCalls = 0
+    client = new SFTPClient((frame) => {
+      const body = frame.subarray(4)
+      const id = new DataView(body.buffer, body.byteOffset + 1, 4).getUint32(0, false)
+      if (body[0] === SFTP_PACKET_TYPES.INIT) {
+        client.feed(join([uint32(5), typeByte(SFTP_PACKET_TYPES.VERSION), uint32(3)]))
+        return
+      }
+      if (body[0] !== SFTP_PACKET_TYPES.STAT) return
+      statCalls += 1
+      if (statCalls > 1) {
+        client.feed(join([uint32(9), typeByte(SFTP_PACKET_TYPES.ATTRS), uint32(id), uint32(0)]))
+      }
+    }, { requestTimeoutMs: 5 })
+    await client.initialize()
+    await expect(client.stat('/slow')).rejects.toMatchObject({ name: 'SFTPTimeoutError' })
+    const late = join([typeByte(SFTP_PACKET_TYPES.ATTRS), uint32(1), uint32(0)])
+    expect(() => client.feed(join([uint32(late.length), late]))).not.toThrow()
+    await expect(client.stat('/fast')).resolves.toMatchObject({ flags: 0 })
+  })
+
+  it('falls back to replacement text for a non-UTF-8 directory name', async () => {
+    let client!: SFTPClient
+    client = new SFTPClient((frame) => {
+      const body = frame.subarray(4)
+      const id = body.length >= 5 ? new DataView(body.buffer, body.byteOffset + 1, 4).getUint32(0, false) : 0
+      if (body[0] === SFTP_PACKET_TYPES.INIT) {
+        client.feed(join([uint32(5), typeByte(SFTP_PACKET_TYPES.VERSION), uint32(3)]))
+      } else if (body[0] === SFTP_PACKET_TYPES.OPENDIR) {
+        client.feed(join([uint32(10), typeByte(SFTP_PACKET_TYPES.HANDLE), uint32(id), sshString(new Uint8Array([1]))]))
+      } else if (body[0] === SFTP_PACKET_TYPES.READDIR) {
+        const packet = join([
+          typeByte(SFTP_PACKET_TYPES.NAME), uint32(id), uint32(1),
+          sshString(new Uint8Array([0x66, 0xff])), sshString(''), uint32(0),
+        ])
+        client.feed(join([uint32(packet.length), packet]))
+      }
+    })
+    await client.initialize()
+    const handle = await client.openDir('/tmp')
+    const entries = await client.readDir(handle)
+    expect(entries?.[0]?.filename).toContain('\uFFFD')
+  })
+
   it('maps a STATUS error to SFTPStatusError', async () => {
     let client!: SFTPClient
     client = new SFTPClient((frame) => {

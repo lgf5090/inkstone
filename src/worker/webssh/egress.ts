@@ -10,6 +10,7 @@ import type {
 import { WEBSSH_REGION_HINTS, WEBSSH_REGION_HINTS_NEARBY } from '@shared/webssh/types'
 import { ApiError } from '../lib/errors'
 import { isValidId } from '../lib/id'
+import { isValidHost } from './ssh/types'
 
 export const WEBSSH_DEFAULT_REGION_CANDIDATES: readonly WebsshRegionHint[] = ['apac', 'weur', 'enam', 'wnam']
 export const WEBSSH_MAX_REGION_CANDIDATES = 6
@@ -30,9 +31,6 @@ export interface WebsshEgressSettings {
 
 export interface WebsshEgressPlan {
   mode: WebsshEgressMode
-  available: boolean
-  /** Relay modes are reserved until a relay node exists. */
-  unavailableReason: 'relay_requires_node' | null
   region: 'auto' | WebsshRegionHint
   regionHint: WebsshRegionHint
   regionSource: 'host' | 'global' | 'resolved' | 'auto' | 'request'
@@ -49,8 +47,44 @@ export function isWebsshRegionHint(value: unknown): value is WebsshRegionHint {
   return typeof value === 'string' && REGION_SET.has(value)
 }
 
-export function isRelayMode(mode: WebsshEgressMode): boolean {
-  return mode !== 'direct'
+function normalizedAllowlistHost(value: string): string {
+  return value.trim().replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase()
+}
+
+/** Exact host or host:port entries only; an empty list denies every proxy. */
+export function isProxyAllowed(proxy: WebsshEgressProxyConfig, allowlist: readonly string[]): boolean {
+  const host = normalizedAllowlistHost(proxy.host)
+  return allowlist.some((entry) => {
+    const normalized = entry.trim()
+    if (!normalized) return false
+    if (normalized.startsWith('[')) {
+      const close = normalized.indexOf(']')
+      if (close < 0) return false
+      const entryHost = normalizedAllowlistHost(normalized.slice(0, close + 1))
+      const suffix = normalized.slice(close + 1)
+      return entryHost === host && (suffix === '' || (suffix.startsWith(':') && Number(suffix.slice(1)) === proxy.port))
+    }
+    const colon = normalized.indexOf(':')
+    if (colon >= 0) {
+      return normalizedAllowlistHost(normalized.slice(0, colon)) === host
+        && Number(normalized.slice(colon + 1)) === proxy.port
+    }
+    return normalizedAllowlistHost(normalized) === host
+  })
+}
+
+export function assertProxyAllowed(proxy: WebsshEgressProxyConfig, allowlist: readonly string[]): void {
+  if (!isProxyAllowed(proxy, allowlist)) {
+    throw new WebsshProxyBlockedError('This proxy host and port are not in the account allowlist')
+  }
+}
+
+export class WebsshProxyBlockedError extends Error {
+  readonly code = 'proxy_blocked'
+  constructor(message: string) {
+    super(message)
+    this.name = 'WebsshProxyBlockedError'
+  }
 }
 
 export function defaultProxyConfig(): WebsshEgressProxyConfig {
@@ -172,7 +206,7 @@ function normalizeProxyInput(value: unknown, fallback: WebsshEgressProxyConfig):
   if (/[\0\r\n]/.test(host)) throw ApiError.badRequest('The proxy host cannot contain control characters')
   const portValue = record.port === undefined || record.port === null || record.port === '' ? fallback.port : Number(record.port)
   if (!Number.isInteger(portValue) || portValue < 0 || portValue > 65535) {
-    throw ApiError.badRequest('The proxy port must be an integer between 1 and 65535')
+    throw ApiError.badRequest('The proxy port must be an integer between 0 and 65535')
   }
   const auth = record.auth === undefined || record.auth === null ? fallback.auth : record.auth
   if (auth !== 'none' && auth !== 'password') throw ApiError.badRequest('The proxy auth method must be none or password')
@@ -232,6 +266,11 @@ export function normalizeHostEgressInput(value: unknown, fallback: WebsshHostEgr
   if ((mode === 'socks5' || mode === 'http-connect') && (!proxy.host || !proxy.port)) {
     throw ApiError.badRequest('A proxy host and port are required for this egress mode')
   }
+  if (mode === 'jump' && !jumpHostId) throw ApiError.badRequest('A jump host is required for ProxyJump')
+  if (fallbackMode === 'jump' && !jumpHostId) throw ApiError.badRequest('A jump host is required for ProxyJump fallback')
+  if ((fallbackMode === 'socks5' || fallbackMode === 'http-connect') && (!proxy.host || !proxy.port)) {
+    throw ApiError.badRequest('A proxy host and port are required for this fallback mode')
+  }
   return {
     mode: mode as '' | WebsshEgressMode,
     region: region as '' | 'auto' | WebsshRegionHint,
@@ -241,16 +280,40 @@ export function normalizeHostEgressInput(value: unknown, fallback: WebsshHostEgr
   }
 }
 
-/** Settings writes stay on the direct path until a relay node exists. */
+function normalizeAllowlistEntry(value: unknown): string {
+  if (typeof value !== 'string') throw ApiError.badRequest('A proxy allowlist entry is invalid')
+  const entry = value.trim()
+  if (!entry || entry.length > WEBSSH_PROXY_ALLOWLIST_ENTRY_MAX || /[\0\r\n]/.test(entry)) {
+    throw ApiError.badRequest('A proxy allowlist entry is invalid')
+  }
+  if (entry.startsWith('[')) {
+    const close = entry.indexOf(']')
+    if (close < 0 || !isValidHost(entry.slice(1, close))) throw ApiError.badRequest('A proxy allowlist entry is invalid')
+    const suffix = entry.slice(close + 1)
+    if (suffix && (!suffix.startsWith(':') || !Number.isInteger(Number(suffix.slice(1))) || Number(suffix.slice(1)) < 1 || Number(suffix.slice(1)) > 65535)) {
+      throw ApiError.badRequest('A proxy allowlist entry is invalid')
+    }
+    return entry
+  }
+  const colon = entry.indexOf(':')
+  const host = colon < 0 ? entry : entry.slice(0, colon)
+  if (!isValidHost(host)) throw ApiError.badRequest('A proxy allowlist entry is invalid')
+  if (colon >= 0 && (!/^\d+$/.test(entry.slice(colon + 1)) || Number(entry.slice(colon + 1)) < 1 || Number(entry.slice(colon + 1)) > 65535)) {
+    throw ApiError.badRequest('A proxy allowlist entry is invalid')
+  }
+  return entry
+}
+
+/** Validates all supported egress defaults and the account's exact proxy allowlist. */
 export function normalizeEgressSettingsInput(value: unknown, current: WebsshEgressSettings): WebsshEgressSettings {
   const record = asRecord(value)
   if (!record) throw ApiError.badRequest('egress settings must be an object')
   const next: WebsshEgressSettings = { ...current, regionCandidates: [...current.regionCandidates], proxyAllowlist: [...current.proxyAllowlist] }
   if (record.defaultMode !== undefined) {
-    if (record.defaultMode !== 'direct') {
-      throw new ApiError(400, 'egress_mode_unavailable', 'Relay egress modes need a relay node and are not available yet')
+    if (typeof record.defaultMode !== 'string' || !MODE_SET.has(record.defaultMode)) {
+      throw ApiError.badRequest('defaultMode is not supported')
     }
-    next.defaultMode = 'direct'
+    next.defaultMode = record.defaultMode as WebsshEgressMode
   }
   if (record.defaultRegion !== undefined) {
     if (record.defaultRegion !== 'auto' && !isWebsshRegionHint(record.defaultRegion)) {
@@ -272,16 +335,8 @@ export function normalizeEgressSettingsInput(value: unknown, current: WebsshEgre
   }
   if (record.proxyAllowlist !== undefined) {
     if (!Array.isArray(record.proxyAllowlist)) throw ApiError.badRequest('proxyAllowlist must be an array')
-    const entries = record.proxyAllowlist
-      .filter((entry): entry is string => typeof entry === 'string')
-      .map((entry) => entry.trim())
-      .filter(Boolean)
+    const entries = record.proxyAllowlist.map(normalizeAllowlistEntry)
     if (entries.length > WEBSSH_MAX_PROXY_ALLOWLIST) throw ApiError.badRequest('The proxy allowlist is too long')
-    for (const entry of entries) {
-      if (entry.length > WEBSSH_PROXY_ALLOWLIST_ENTRY_MAX || /[\0\r\n]/.test(entry)) {
-        throw ApiError.badRequest('A proxy allowlist entry is invalid')
-      }
-    }
     next.proxyAllowlist = [...new Set(entries)]
   }
   return next
@@ -311,7 +366,6 @@ export function resolveEgressPlan(
   options: ResolveEgressPlanOptions = {},
 ): WebsshEgressPlan {
   const configuredMode = host.mode || settings.defaultMode
-  const available = !isRelayMode(configuredMode)
   const hostRegion = host.region
   const globalRegion = settings.defaultRegion
   let configuredRegion: 'auto' | WebsshRegionHint
@@ -351,8 +405,6 @@ export function resolveEgressPlan(
 
   return {
     mode: configuredMode,
-    available,
-    unavailableReason: available ? null : 'relay_requires_node',
     region: configuredRegion,
     regionHint,
     regionSource,
@@ -384,6 +436,6 @@ export function websshEgressSettingsView(settings: WebsshEgressSettings): Webssh
     regionCandidates: settings.regionCandidates,
     fallbackEnabled: settings.fallbackEnabled,
     proxyAllowlist: settings.proxyAllowlist,
-    relayModesAvailable: false,
+    relayModesAvailable: true,
   }
 }

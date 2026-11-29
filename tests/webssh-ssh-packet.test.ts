@@ -42,6 +42,7 @@ describe('SSH packet framing', () => {
     const parsed = await parser.nextPacket(8, (data) => data)
     expect(parsed).not.toBeNull()
     expect(parsed?.payload).toEqual(payload)
+    expect(parsed?.sequenceNumber).toBe(0)
     expect(parsed?.length).toBe(packet.length - 4)
     expect(parser.getSeqNum()).toBe(1)
     expect(parser.getBufferLength()).toBe(0)
@@ -57,6 +58,17 @@ describe('SSH packet framing', () => {
     parser.feed(packet.subarray(split))
     const parsed = await parser.nextPacket(8, (data) => data)
     expect(parsed?.payload).toEqual(payload)
+  })
+
+  it('resets the receive sequence number at a strict-kex NEWKEYS boundary', async () => {
+    const parser = new SSHPacketParser()
+    const first = await SSHPacketBuilder.build(new Uint8Array([21]), 8, null, 0)
+    parser.feed(first)
+    expect((await parser.nextPacket(8, (data) => data))?.sequenceNumber).toBe(0)
+    parser.resetSequenceNumber()
+    const second = await SSHPacketBuilder.build(new Uint8Array([2, 0, 0, 0, 0]), 8, null, 0)
+    parser.feed(second)
+    expect((await parser.nextPacket(8, (data) => data))?.sequenceNumber).toBe(0)
   })
 
   it('wraps the sequence number at 32 bits', () => {
@@ -100,7 +112,9 @@ describe('KEXINIT', () => {
     const built = KEXInitBuilder.build()
     const parsed = parseKEXInit(built)
     expect(parsed.kexAlgorithms[0]).toBe('ext-info-c')
+    expect(parsed.kexAlgorithms[1]).toBe('strict-kex-c')
     expect(filterExtInfo(parsed.kexAlgorithms)).toContain('curve25519-sha256')
+    expect(filterExtInfo(parsed.kexAlgorithms).some((name) => name.startsWith('strict-kex-'))).toBe(false)
     expect(parsed.encryptionC2S).toEqual(SUPPORTED_ENCRYPTION_ALGORITHMS)
     expect(parsed.macC2S).toEqual(SUPPORTED_MAC_ALGORITHMS)
     expect(parsed.compressionC2S).toEqual(['none'])

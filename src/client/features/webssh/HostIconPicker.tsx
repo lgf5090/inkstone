@@ -175,7 +175,11 @@ export function HostIconPicker({
                     host?.provider === provider.id && !host.iconKind && 'border-[var(--accent)] bg-[var(--accent-soft)]',
                   )}
                 >
-                  <span aria-hidden="true" className="size-5 shrink-0 rounded-[var(--r-xs)]" style={{ backgroundColor: provider.color || '#475569' }} />
+                  <HostIcon
+                    host={{ name: label, provider: provider.id, iconKind: '', iconValue: '', iconUrl: '' }}
+                    providers={providers}
+                    size={20}
+                  />
                   <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)] text-[var(--text-secondary)]">{label}</span>
                 </button>
               )

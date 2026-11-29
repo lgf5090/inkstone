@@ -120,14 +120,14 @@ websshShareRoutes.post('/sessions/:id/recording/share', async (c) => {
     })
   if (!row) throw new ApiError(409, 'conflict', 'Share state changed. Refresh and try again')
 
-  void recordAudit(c.env.DB, {
+  await recordAudit(c.env.DB, {
     userId,
     sessionId: recording.session_id,
     hostId: recording.host_id,
     eventType: 'share_create',
     metadata: { recordingId: recording.id, hasPassword: row.passcode_hash !== '', maxViews, expiresAt },
     now,
-  }).catch(() => undefined)
+  })
   return c.json<{ share: WebsshShareView }>({ share: shareView(row, new URL(c.req.url).origin) })
 })
 
@@ -136,13 +136,13 @@ websshShareRoutes.delete('/sessions/:id/recording/share', async (c) => {
   const recording = await loadSessionRecording(c.env, userId, c.req.param('id'))
   const revoked = await revokeShare(c.env.DB, userId, recording.id)
   if (revoked) {
-    void recordAudit(c.env.DB, {
+    await recordAudit(c.env.DB, {
       userId,
       sessionId: recording.session_id,
       hostId: recording.host_id,
       eventType: 'share_revoke',
       metadata: { recordingId: recording.id },
-    }).catch(() => undefined)
+    })
   }
   return c.json({ ok: true })
 })
@@ -184,14 +184,14 @@ websshPublicShareRoutes.post('/shares/:slug', async (c) => {
     secure: new URL(c.req.url).protocol === 'https:',
   })
 
-  void recordAudit(c.env.DB, {
+  await recordAudit(c.env.DB, {
     userId: share.share.user_id,
     sessionId: share.recording.session_id,
     hostId: share.recording.host_id,
     eventType: 'share_access',
     metadata: { recordingId: share.recording.id, action: 'open' },
     now,
-  }).catch(() => undefined)
+  })
   return c.json<WebsshPublicShareView>({
     share: {
       slug: share.share.slug,

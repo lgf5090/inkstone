@@ -173,6 +173,44 @@ const FOCUSABLE_SELECTOR = [
     '[tabindex]:not([tabindex="-1"]):not([disabled])',
 ].join(',');
 
+export function useDialogInert<T extends HTMLElement>(active: boolean, panelRef: RefObject<T | null>): void {
+    useEffect(() => {
+        if (!active)
+            return;
+        const restored: Array<{ element: HTMLElement; inert: boolean; ariaHidden: string | null }> = [];
+        const hide = (element: HTMLElement) => {
+            restored.push({ element, inert: element.hasAttribute('inert'), ariaHidden: element.getAttribute('aria-hidden') });
+            element.setAttribute('inert', '');
+            element.setAttribute('aria-hidden', 'true');
+        };
+        let branch: HTMLElement | null = panelRef.current;
+        while (branch?.parentElement && branch.parentElement !== document.body) {
+            const parent = branch.parentElement;
+            for (const sibling of parent.children) {
+                if (sibling !== branch && sibling instanceof HTMLElement)
+                    hide(sibling);
+            }
+            branch = parent;
+        }
+        if (branch?.parentElement === document.body) {
+            for (const sibling of document.body.children) {
+                if (sibling !== branch && sibling instanceof HTMLElement)
+                    hide(sibling);
+            }
+        }
+        return () => {
+            for (const entry of restored) {
+                if (!entry.inert)
+                    entry.element.removeAttribute('inert');
+                if (entry.ariaHidden === null)
+                    entry.element.removeAttribute('aria-hidden');
+                else
+                    entry.element.setAttribute('aria-hidden', entry.ariaHidden);
+            }
+        };
+    }, [active, panelRef]);
+}
+
 export function useDialogFocus<T extends HTMLElement>(active: boolean, panelRef: RefObject<T | null>, initialFocusRef?: RefObject<HTMLElement | null>): void {
     useEffect(() => {
         if (!active)

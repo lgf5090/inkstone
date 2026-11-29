@@ -49,13 +49,14 @@ import {
 import {
   boundedString,
   parseJsonObject,
+  sanitizeAiText,
+  sanitizeSingleLineCommand,
   readConfidence,
   readInteger,
   readRiskLevel,
   readSeverity,
   readStringList,
   sanitizeTerminalText,
-  stripTerminalControl,
   tailString,
 } from './text'
 
@@ -108,7 +109,7 @@ async function callModel(
       '[inkstone] WebSSH AI upstream failed:',
       error instanceof OneShotError ? error.message : error instanceof Error ? error.name : error,
     )
-    void recordAudit(env.DB, {
+    await recordAudit(env.DB, {
       userId,
       eventType: 'ai_request',
       sessionId: scope.sessionId ?? '',
@@ -118,12 +119,10 @@ async function callModel(
         ok: false,
         reason: error instanceof OneShotError ? error.kind : 'upstream',
       },
-    }).catch((auditError) => {
-      console.warn('[inkstone] WebSSH AI failure audit write failed:', (auditError as Error).message)
     })
     throw mapOneShotError(error)
   }
-  void recordAudit(env.DB, {
+  await recordAudit(env.DB, {
     userId,
     eventType: 'ai_request',
     sessionId: scope.sessionId ?? '',
@@ -135,8 +134,6 @@ async function callModel(
       inputTokens: answer.usage.inputTokens,
       outputTokens: answer.usage.outputTokens,
     },
-  }).catch((auditError) => {
-    console.warn('[inkstone] WebSSH AI audit write failed:', (auditError as Error).message)
   })
   return { ...answer, model: answer.modelLabel }
 }
@@ -242,12 +239,12 @@ export async function generateCommand(
     signal,
   })
   const row = requireObject(answer)
-  const command = boundedString(row.command, WEBSSH_AI_LIMITS.commandChars)
+  const command = sanitizeSingleLineCommand(row.command, WEBSSH_AI_LIMITS.commandChars)
   return {
     command,
-    explanation: boundedString(row.explanation, 1200),
+    explanation: boundedString(sanitizeAiText(row.explanation), 1200),
     risk: readRiskLevel(row.risk),
-    riskReason: boundedString(row.riskReason, 600),
+    riskReason: boundedString(sanitizeAiText(row.riskReason), 600),
     model: answer.model,
   }
 }
@@ -278,17 +275,17 @@ export async function diagnoseCommand(
     ? row.fixes.slice(0, 4).flatMap((item) => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) return []
       const fix = item as Record<string, unknown>
-      const command = boundedString(fix.command, WEBSSH_AI_LIMITS.commandChars)
+      const command = sanitizeSingleLineCommand(fix.command, WEBSSH_AI_LIMITS.commandChars)
       if (!command) return []
       return [{
         command,
-        explanation: boundedString(fix.explanation, 800),
+        explanation: boundedString(sanitizeAiText(fix.explanation), 800),
         risk: readRiskLevel(fix.risk),
       }]
     })
     : []
   return {
-    summary: boundedString(row.summary, 1600),
+    summary: boundedString(sanitizeAiText(row.summary), 1600),
     causes: readStringList(row.causes, 6, 500),
     fixes,
     confidence: readConfidence(row.confidence),
@@ -319,7 +316,7 @@ export async function assessCommandRisk(
   return {
     level: readRiskLevel(row.level),
     reasons: readStringList(row.reasons, 5, 500),
-    saferAlternative: boundedString(row.saferAlternative, WEBSSH_AI_LIMITS.commandChars) || null,
+    saferAlternative: sanitizeSingleLineCommand(row.saferAlternative, WEBSSH_AI_LIMITS.commandChars) || null,
     model: answer.model,
   }
 }
@@ -344,7 +341,7 @@ export async function summarizeSession(
   })
   const row = requireObject(answer)
   const result: WebsshAiSummaryResult = {
-    summary: boundedString(row.summary, 2400),
+    summary: boundedString(sanitizeAiText(row.summary), 2400),
     highlights: readStringList(row.highlights, 8, 500),
     // The handoff persists only when a host is known; `savedAt` is the caller's proof it landed.
     openIssues: readStringList(row.openIssues, 8, 500),
@@ -395,7 +392,7 @@ export async function latestHandoff(env: Env, userId: string, hostId: string): P
     .first<{ summary: string, highlights: string, open_issues: string, next_steps: string, model: string, created_at: number }>()
   if (!row) return null
   return {
-    summary: String(row.summary ?? '').slice(0, 2400),
+    summary: boundedString(sanitizeAiText(row.summary), 2400),
     highlights: parseStringJson(row.highlights, 8, 500),
     openIssues: parseStringJson(row.open_issues, 8, 500),
     nextSteps: parseStringJson(row.next_steps, 8, 500),
@@ -419,8 +416,9 @@ export async function askFile(
   signal?: AbortSignal,
 ): Promise<WebsshAiFileResult> {
   const loaded = await loadPromptScope(env, userId, input.scope)
-  const raw = boundedString(input.content, WEBSSH_AI_LIMITS.fileChars)
-  const truncated = raw.length < input.content.trim().length
+  const cleanContent = sanitizeAiText(input.content)
+  const raw = boundedString(cleanContent, WEBSSH_AI_LIMITS.fileChars)
+  const truncated = raw.length < cleanContent.trim().length
   const prompt = filePrompt({
     path: boundedString(input.path, 400),
     content: raw,
@@ -441,12 +439,12 @@ export async function askFile(
       return [{
         line: readInteger(finding.line, 1, 1_000_000),
         severity: readSeverity(finding.severity),
-        message: boundedString(finding.message, 800),
+        message: boundedString(sanitizeAiText(finding.message), 800),
       }]
     })
     : []
   return {
-    answer: boundedString(row.answer, 3000),
+    answer: boundedString(sanitizeAiText(row.answer), 3000),
     findings,
     truncated,
     model: answer.model,
@@ -486,7 +484,7 @@ export async function searchRecording(
     if (!parsed.event || parsed.event[1] !== 'o') continue
     const atMs = Math.round(parsed.event[0] * 1000)
     scannedMs = Math.max(scannedMs, atMs)
-    for (const line of stripTerminalControl(parsed.event[2]).split('\n')) {
+    for (const line of sanitizeTerminalText(parsed.event[2]).split('\n')) {
       const clean = line.trim()
       if (!clean) continue
       lines.push(`[${atMs}] ${clean}`)
@@ -516,8 +514,8 @@ export async function searchRecording(
       if (atMs === null) return []
       return [{
         atMs,
-        text: boundedString(match.text, 500),
-        reason: boundedString(match.reason, 500),
+        text: boundedString(sanitizeAiText(match.text), 500),
+        reason: boundedString(sanitizeAiText(match.reason), 500),
       }]
     })
     : []
@@ -592,13 +590,13 @@ export async function summarizeAudit(
       if (!item || typeof item !== 'object' || Array.isArray(item)) return []
       const anomaly = item as Record<string, unknown>
       const severity = anomaly.severity === 'danger' ? 'danger' : 'warning'
-      const title = boundedString(anomaly.title, 300)
+      const title = boundedString(sanitizeAiText(anomaly.title), 300)
       if (!title) return []
-      return [{ severity, title, detail: boundedString(anomaly.detail, 900) }]
+      return [{ severity, title, detail: boundedString(sanitizeAiText(anomaly.detail), 900) }]
     })
     : []
   return {
-    overview: boundedString(parsed.overview, 2000),
+    overview: boundedString(sanitizeAiText(parsed.overview), 2000),
     anomalies,
     recommendations: readStringList(parsed.recommendations, 5, 500),
     model: answer.model,

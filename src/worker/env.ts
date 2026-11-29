@@ -56,9 +56,9 @@ export interface Env {
   WEBSSH_SESSION?: DurableObjectNamespace
 
   /**
-   * Development-only escape hatch for the WebSSH outbound gate. Setting it to `1` lets a local
-   * `wrangler dev` connect to a Docker sshd on a private or loopback address; production must leave
-   * it unset, and port 25 and Cloudflare's own ranges stay blocked either way.
+   * Development-only escape hatch for the WebSSH outbound gate. `1` or `true` lets a local
+   * `wrangler dev` connect to a private or loopback address. Request-facing gates reject an armed
+   * switch on a non-local origin, and port 25 and Cloudflare's own ranges stay blocked either way.
    */
   WEBSSH_DEV_ALLOW_PRIVATE_HOSTS?: string
 

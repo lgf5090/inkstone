@@ -45,6 +45,7 @@ import { runDueCloudDriveJobs } from './clouddrive/routes-jobs'
 import { resumeCloudDriveIndexTasks } from './clouddrive/routes-admin'
 import { resumeCloudDriveRemoteTasks } from './clouddrive/remote'
 import { runWebsshRetention } from './webssh/retention'
+import { pruneWebsshAudits } from './webssh/audit'
 import type { IconQueueMessage } from './development/icons/queue'
 
 /**
@@ -234,6 +235,10 @@ export default {
             }),
             runWebsshRetention(env, event.scheduledTime).catch((error) => {
               console.warn('[inkstone] WebSSH retention sweep failed:', (error as Error).message)
+              return 0
+            }),
+            pruneWebsshAudits(env.DB, event.scheduledTime).catch((error) => {
+              console.warn('[inkstone] WebSSH audit retention failed:', (error as Error).message)
               return 0
             }),
             runImgbedMaintenanceSafely(env),

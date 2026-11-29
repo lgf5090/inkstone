@@ -1,25 +1,26 @@
-// SFTP text editor (W5-03). It reads a whole file through the same bounded download route the
-// browser uses, refuses anything that is not UTF-8 text within the editing ceiling, and writes back
-// through staged upload chunks only after an explicit overwrite confirmation.
-
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { WebsshSftpEntry } from '@shared/webssh/types'
 import { Button, Spinner } from '../../components/primitives'
 import { Modal, confirm } from '../../components/overlay'
-import { ApiError } from '../../lib/api'
+import { ApiError, request } from '../../lib/api'
 import { t } from '../../lib/i18n'
 import { useUi } from '../../store/ui'
-import { websshApi } from './api'
 import { SftpCodeEditor, fileEditorLanguage } from './SftpCodeEditor'
-// The editor's write ceiling and the shared read ceiling are the same number on purpose.
-import { readSftpText, SFTP_TEXT_READ_LIMIT as EDIT_LIMIT } from './sftp-text'
+import { putSftpChunk, readSftpText, SFTP_TEXT_READ_LIMIT as EDIT_LIMIT } from './sftp-text'
+
+interface EditorError {
+  kind: 'read' | 'write'
+  message: string
+}
 
 function errorText(caught: unknown): string {
-  // Local guards (size, encoding) throw plain Errors with a user-facing message; only show a generic
-  // string when nothing carried one.
   if (caught instanceof ApiError) return caught.message
   if (caught instanceof Error && caught.message) return caught.message
   return t('webssh.error.generic')
+}
+
+function throwIfAborted(signal: AbortSignal): void {
+  if (signal.aborted) throw signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError')
 }
 
 function formatBytes(value: number): string {
@@ -39,32 +40,44 @@ export function FileEditorDialog({ open, entry, sessionId, onClose, onSaved }: {
   const [original, setOriginal] = useState('')
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<EditorError | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
   const [baseMtime, setBaseMtime] = useState<number | null>(null)
+  const loadControllerRef = useRef<AbortController | null>(null)
+  const saveControllerRef = useRef<AbortController | null>(null)
+  const entryRef = useRef(entry)
+  const contextKeyRef = useRef('')
+  entryRef.current = entry
+  const entryPath = entry?.path ?? ''
+  const contextKey = `${open ? sessionId : ''}:${entryPath}`
+  contextKeyRef.current = contextKey
 
   useEffect(() => {
-    if (!open || !entry) return
-    let cancelled = false
+    loadControllerRef.current?.abort()
+    saveControllerRef.current?.abort()
+    setSaving(false)
+    if (!open || !entryPath) return
+    const controller = new AbortController()
+    loadControllerRef.current = controller
+    const target = entryRef.current
+    if (!target) return
     setLoading(true)
     setError(null)
     setText('')
     setOriginal('')
-    setBaseMtime(entry.mtime)
+    setBaseMtime(target.mtime)
     void (async () => {
-      const decoded = await readSftpText(sessionId, entry, EDIT_LIMIT)
-      if (cancelled) return
+      const decoded = await readSftpText(sessionId, target, EDIT_LIMIT, controller.signal)
+      throwIfAborted(controller.signal)
       setText(decoded)
       setOriginal(decoded)
     })().catch((caught: unknown) => {
-      if (!cancelled) setError(errorText(caught))
+      if (!controller.signal.aborted) setError({ kind: 'read', message: errorText(caught) })
     }).finally(() => {
-      if (!cancelled) setLoading(false)
+      if (!controller.signal.aborted) setLoading(false)
     })
-    return () => {
-      cancelled = true
-    }
-  }, [open, entry, sessionId, reloadToken])
+    return () => controller.abort()
+  }, [open, sessionId, entryPath, reloadToken])
 
   const dirty = text !== original
   const lines = useMemo(() => (text ? text.split('\n').length : 0), [text])
@@ -86,56 +99,81 @@ export function FileEditorDialog({ open, entry, sessionId, onClose, onSaved }: {
   }
 
   const save = async () => {
-    if (!entry || !dirty) return
+    const target = entryRef.current
+    if (!target || !dirty || saving) return
     const buffer = new TextEncoder().encode(text)
     if (buffer.byteLength > EDIT_LIMIT) {
-      setError(t('webssh.editor.too_large', { name: entry.name }))
+      setError({ kind: 'write', message: t('webssh.editor.too_large', { name: target.name }) })
       return
     }
+    const controller = new AbortController()
+    saveControllerRef.current = controller
+    const savedText = text
     setSaving(true)
     setError(null)
+    let transferId = ''
+    let committed = false
     try {
-      const latest = await websshApi.stat(sessionId, entry.path)
-      const changed = baseMtime !== null && latest.mtime !== null && latest.mtime !== baseMtime
+      const latest = await request<{ entry: WebsshSftpEntry }>(`/api/webssh/sessions/${sessionId}/sftp/stat`, {
+        method: 'POST',
+        body: { path: target.path },
+        signal: controller.signal,
+      })
+      throwIfAborted(controller.signal)
+      const changed = baseMtime !== null && latest.entry.mtime !== null && latest.entry.mtime !== baseMtime
       const approved = await confirm({
         title: changed ? t('webssh.editor.conflict_title') : t('webssh.editor.overwrite_title'),
         description: changed
-          ? t('webssh.editor.conflict_description', { name: entry.name })
-          : t('webssh.editor.overwrite_description', { name: entry.name }),
+          ? t('webssh.editor.conflict_description', { name: target.name })
+          : t('webssh.editor.overwrite_description', { name: target.name }),
         tone: 'danger',
         confirmLabel: changed ? t('webssh.editor.confirm_conflict') : t('webssh.editor.confirm_overwrite'),
       })
-      if (!approved) {
-        setSaving(false)
-        return
-      }
-      const created = await websshApi.createUpload(sessionId, entry.path, buffer.byteLength)
+      throwIfAborted(controller.signal)
+      if (!approved) return
+      const created = await request<{ transferId: string; chunkSize: number }>(`/api/webssh/sessions/${sessionId}/sftp/uploads`, {
+        method: 'POST',
+        body: { path: target.path, size: buffer.byteLength },
+        signal: controller.signal,
+      })
+      transferId = created.transferId
+      throwIfAborted(controller.signal)
       let offset = 0
-      try {
-        while (offset < buffer.byteLength) {
-          const chunk = buffer.slice(offset, Math.min(offset + created.chunkSize, buffer.byteLength))
-          await websshApi.putChunk(sessionId, created.transferId, offset, new Blob([chunk]))
-          offset += chunk.byteLength
-        }
-        await websshApi.completeUpload(sessionId, created.transferId)
-      } catch (caught) {
-        // Staging cleanup is best effort: the completed save already failed, and a leftover transfer
-        // is collected by the 24-hour sweep.
-        await websshApi.cancelUpload(sessionId, created.transferId).catch((error: unknown) => {
-          console.warn('[inkstone] Could not cancel staged editor upload:', error)
-        })
-        throw caught
+      while (offset < buffer.byteLength) {
+        throwIfAborted(controller.signal)
+        const chunk = buffer.slice(offset, Math.min(offset + created.chunkSize, buffer.byteLength))
+        await putSftpChunk(sessionId, transferId, offset, new Blob([chunk]), controller.signal)
+        offset += chunk.byteLength
       }
-      const after = await websshApi.stat(sessionId, entry.path).catch(() => null)
-      setBaseMtime(after?.mtime ?? latest.mtime)
-      setOriginal(text)
-      useUi.getState().toast({ title: t('webssh.editor.saved', { name: entry.name }), tone: 'success' })
+      throwIfAborted(controller.signal)
+      await request(`/api/webssh/sessions/${sessionId}/sftp/uploads/${transferId}/complete`, {
+        method: 'POST',
+        signal: controller.signal,
+      })
+      committed = true
+      if (controller.signal.aborted || contextKeyRef.current !== contextKey) return
+      const after = await request<{ entry: WebsshSftpEntry }>(`/api/webssh/sessions/${sessionId}/sftp/stat`, {
+        method: 'POST',
+        body: { path: target.path },
+        signal: controller.signal,
+      }).catch(() => null)
+      if (controller.signal.aborted || contextKeyRef.current !== contextKey) return
+      setBaseMtime(after?.entry.mtime ?? latest.entry.mtime)
+      setOriginal(savedText)
+      useUi.getState().toast({ title: t('webssh.editor.saved', { name: target.name }), tone: 'success' })
       onSaved()
       onClose()
     } catch (caught) {
-      setError(errorText(caught))
+      if (!committed && transferId) {
+        await request(`/api/webssh/sessions/${sessionId}/sftp/uploads/${transferId}`, { method: 'DELETE' }).catch((cleanupError: unknown) => {
+          console.warn('[inkstone] Could not cancel staged editor upload:', cleanupError)
+        })
+      }
+      if (controller.signal.aborted || contextKeyRef.current !== contextKey) return
+      setError({ kind: 'write', message: errorText(caught) })
     } finally {
-      setSaving(false)
+      if (saveControllerRef.current === controller) saveControllerRef.current = null
+      if (contextKeyRef.current === contextKey) setSaving(false)
     }
   }
 
@@ -153,7 +191,7 @@ export function FileEditorDialog({ open, entry, sessionId, onClose, onSaved }: {
           <Button
             variant="primary"
             loading={saving}
-            disabled={!dirty || loading || saving || error !== null}
+            disabled={!dirty || loading || saving}
             onClick={() => void save()}
           >
             {t('webssh.editor.save')}
@@ -170,24 +208,27 @@ export function FileEditorDialog({ open, entry, sessionId, onClose, onSaved }: {
           {dirty && <span className="text-[var(--warning)]">{t('webssh.editor.modified')}</span>}
         </div>
 
-        {error ? (
+        {error && (
           <div className="space-y-2">
-            <p role="alert" className="text-[length:var(--text-12-5)] text-[var(--danger)]">{error}</p>
-            <Button size="sm" onClick={() => setReloadToken((value) => value + 1)}>{t('webssh.actions.retry')}</Button>
+            <p role="alert" className="text-[length:var(--text-12-5)] text-[var(--danger)]">{error.message}</p>
+            {error.kind === 'read' && (
+              <Button size="sm" onClick={() => setReloadToken((value) => value + 1)}>{t('webssh.actions.retry')}</Button>
+            )}
           </div>
-        ) : loading ? (
+        )}
+        {loading ? (
           <div className="flex items-center gap-2 py-6 text-[length:var(--text-12-5)] text-[var(--text-tertiary)]">
             <Spinner size={14} />
             {t('webssh.editor.loading', { name: entry?.name ?? '' })}
           </div>
-        ) : (
+        ) : error?.kind !== 'read' ? (
           <SftpCodeEditor
             value={text}
             onChange={setText}
             language={language}
             ariaLabel={t('webssh.editor.title')}
           />
-        )}
+        ) : null}
       </div>
     </Modal>
   )

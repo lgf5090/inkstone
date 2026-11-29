@@ -119,6 +119,7 @@ import {
   WEBSSH_AI_SUMMARY_SCHEMA_STATEMENTS,
   WEBSSH_REQUIRED_TABLES,
   WEBSSH_SESSION_REGION_STATEMENTS,
+  WEBSSH_SECRET_LIFECYCLE_STATEMENTS,
   WEBSSH_SCHEMA_STATEMENTS,
 } from '../webssh/schema'
 import {
@@ -5695,6 +5696,10 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
          ON nav_highlights(user_id, link_id, created_at)`,
       `CREATE VIRTUAL TABLE IF NOT EXISTS nav_archive_fts USING fts5(link_id, user_id, text, tokenize='unicode61')`,
     ],
+  },
+  {
+    version: 520,
+    statements: WEBSSH_SECRET_LIFECYCLE_STATEMENTS,
   },
 ]
 

@@ -2,7 +2,7 @@
 // RFC 8731 curve25519-sha256. Workers WebCrypto exposes X25519, so no JS curve implementation is needed.
 
 import { SSH_MSG_KEX_ECDH_INIT } from './types'
-import { concat, readUint32, encodeString, toBufferSource, x25519SecretToSSHMPInt } from './utils'
+import { concat, encodeString, toBufferSource, x25519SecretToSSHMPInt } from './utils'
 
 type X25519SubtleCrypto = {
   generateKey(algorithm: { name: 'X25519' }, extractable: boolean, keyUsages: string[]): Promise<CryptoKeyPair>
@@ -39,36 +39,6 @@ export class Curve25519KeyExchange {
     }
 
     return concat(new Uint8Array([SSH_MSG_KEX_ECDH_INIT]), encodeString(clientRawPublicKey))
-  }
-
-  static parseReply(data: Uint8Array): {
-    hostKey: Uint8Array
-    serverRawPublicKey: Uint8Array
-    signature: Uint8Array
-  } {
-    if (data.length < 13 || data[0] !== 31) throw new Error('Malformed Curve25519 reply')
-    let offset = 1
-
-    const hostKeyLen = readUint32(data, offset)
-    offset += 4
-    if (hostKeyLen === 0 || hostKeyLen > data.length - offset) throw new Error('Malformed Curve25519 host key')
-    const hostKey = data.slice(offset, offset + hostKeyLen)
-    offset += hostKeyLen
-
-    if (offset + 4 > data.length) throw new Error('Malformed Curve25519 server key')
-    const qSLen = readUint32(data, offset)
-    offset += 4
-    if (qSLen !== 32 || qSLen > data.length - offset) throw new Error('Malformed Curve25519 server key')
-    const serverRawPublicKey = data.slice(offset, offset + qSLen)
-    offset += qSLen
-
-    if (offset + 4 > data.length) throw new Error('Malformed Curve25519 signature')
-    const sigLen = readUint32(data, offset)
-    offset += 4
-    if (sigLen === 0 || sigLen !== data.length - offset) throw new Error('Malformed Curve25519 signature')
-    const signature = data.slice(offset, offset + sigLen)
-
-    return { hostKey, serverRawPublicKey, signature }
   }
 
   static async computeSharedSecret(privateKey: CryptoKey, serverRawPublicKey: Uint8Array): Promise<Uint8Array> {

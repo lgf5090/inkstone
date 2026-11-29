@@ -9,7 +9,8 @@ import { errorResponse } from '../src/worker/lib/errors'
 import { newId } from '../src/worker/lib/id'
 import { websshRoutes } from '../src/worker/webssh/routes'
 import { WEBSSH_FORWARD_TTL_MS } from '../src/worker/webssh/constants'
-import { isForwardMethod, isLoopbackTargetHost, normalizeForwardHost, normalizeForwardPort } from '../src/worker/webssh/forwarding/proxy'
+import { forwardHttpRequest, isForwardMethod, isLoopbackTargetHost, normalizeForwardHost, normalizeForwardPort } from '../src/worker/webssh/forwarding/proxy'
+import type { SSHSession } from '../src/worker/webssh/ssh/session'
 
 const ORIGIN = 'https://notes.example.com'
 
@@ -20,6 +21,7 @@ let userId: string
 let app: Hono<AppBindings>
 let doRequests: Array<{ url: URL; body: Record<string, unknown> }>
 let doResponse: ((body: Record<string, unknown>) => Response) | null
+let doProxyResponse: Response | null
 
 function makeApp(ownerId: string): Hono<AppBindings> {
   const instance = new Hono<AppBindings>()
@@ -69,6 +71,7 @@ async function json(response: Response): Promise<Record<string, unknown>> {
 beforeEach(() => {
   doRequests = []
   doResponse = null
+  doProxyResponse = null
   sqlite = new DatabaseSync(':memory:')
   sqlite.exec(`
     CREATE TABLE webssh_sessions (
@@ -121,6 +124,7 @@ beforeEach(() => {
     WEBSSH_SESSION: testDurableObjectNamespace(async (incoming) => {
       if (incoming.url.includes('/internal/forward/proxy')) {
         doRequests.push({ url: new URL(incoming.url), body: {} })
+        if (doProxyResponse) return doProxyResponse.clone()
         return new Response('proxied', {
           status: 200,
           headers: { 'content-type': 'text/plain', 'x-webssh-forward-path': incoming.headers.get('x-webssh-forward-path') ?? '' },
@@ -133,6 +137,18 @@ beforeEach(() => {
     }),
   })
 })
+
+function sessionReturning(bytes: Uint8Array): SSHSession {
+  return {
+    async openForward(_host: string, _port: number, handlers: { onData: (data: Uint8Array) => void, onEof: () => void }) {
+      queueMicrotask(() => {
+        handlers.onData(bytes)
+        handlers.onEof()
+      })
+      return { write: async () => undefined, close: async () => undefined }
+    },
+  } as unknown as SSHSession
+}
 
 describe('forward target rules', () => {
   it('accepts only loopback targets and well-formed ports', () => {
@@ -183,6 +199,31 @@ describe('forward rule CRUD', () => {
     })
     expect(response.status).toBe(403)
     expect((await json(response)).error).toMatchObject({ code: 'forward_blocked' })
+  })
+
+  it('fails fast when the private-host development switch is armed on a public origin', async () => {
+    const hostId = newId()
+    insertHost(hostId, userId)
+    env.WEBSSH_DEV_ALLOW_PRIVATE_HOSTS = '1'
+    const response = await request('/api/webssh/forward/rules', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Private', hostId, targetHost: '192.0.2.5', targetPort: 80 }),
+    })
+    expect(response.status).toBe(503)
+    expect((await json(response)).error).toMatchObject({ code: 'server_misconfigured' })
+  })
+
+  it('accepts the exact development switch values only on a local origin', async () => {
+    const hostId = newId()
+    insertHost(hostId, userId)
+    env.WEBSSH_DEV_ALLOW_PRIVATE_HOSTS = 'true'
+    const response = await app.request('http://localhost/api/webssh/forward/rules', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Private', hostId, targetHost: '192.0.2.5', targetPort: 80 }),
+    }, env)
+    expect(response.status).toBe(201)
   })
 
   it('answers 404 for another account host', async () => {
@@ -252,6 +293,39 @@ describe('forward session routes', () => {
     expect(doRequests[0]?.url.searchParams.get('t')).toBe(token)
   })
 
+  it('blocks cross-site GET requests before they reach the session runtime', async () => {
+    const id = newId()
+    insertSession(id, userId, 'active')
+    const before = doRequests.length
+    const response = await request(`/api/webssh/sessions/${id}/forward/${newId()}/delete`, {
+      headers: { 'Sec-Fetch-Site': 'cross-site' },
+    })
+    expect(response.status).toBe(403)
+    expect((await json(response)).error).toMatchObject({ code: 'forward_csrf_blocked' })
+    expect(doRequests).toHaveLength(before)
+  })
+
+  it('passes through marked upstream errors and Location without rewriting them', async () => {
+    const id = newId()
+    insertSession(id, userId, 'active')
+    doProxyResponse = new Response('missing', {
+      status: 404,
+      headers: {
+        'x-webssh-forward-response': '1',
+        location: '/login',
+        'set-cookie': 'session=unsafe',
+        'content-security-policy': "default-src *",
+      },
+    })
+    const response = await request(`/api/webssh/sessions/${id}/forward/${newId()}/docs`)
+    expect(response.status).toBe(404)
+    expect(response.headers.get('location')).toBe('/login')
+    expect(response.headers.get('set-cookie')).toBeNull()
+    expect(response.headers.get('x-webssh-forward-response')).toBeNull()
+    expect(response.headers.get('content-security-policy')).toContain('sandbox')
+    expect(await response.text()).toBe('missing')
+  })
+
   it('rejects WebSocket upgrades with 405', async () => {
     const id = newId()
     insertSession(id, userId, 'active')
@@ -260,5 +334,61 @@ describe('forward session routes', () => {
       headers: { Upgrade: 'websocket' },
     })
     expect(upgrade.status).toBe(405)
+  })
+})
+
+describe('forward HTTP response parsing', () => {
+  it('keeps binary bytes intact and strips upstream trust headers', async () => {
+    const body = new Uint8Array([0x00, 0xff, 0xc3, 0x28, 0x0a])
+    const head = new TextEncoder().encode([
+      'HTTP/1.1 200 OK',
+      'Content-Type: application/octet-stream',
+      `Content-Length: ${body.length}`,
+      'Set-Cookie: session=unsafe',
+      'Service-Worker-Allowed: /',
+      'Access-Control-Allow-Origin: *',
+      'Cross-Origin-Opener-Policy: same-origin',
+      'Content-Security-Policy: default-src *',
+      '',
+      '',
+    ].join('\r\n'))
+    const bytes = new Uint8Array(head.length + body.length)
+    bytes.set(head)
+    bytes.set(body, head.length)
+    const response = await forwardHttpRequest(sessionReturning(bytes), '127.0.0.1', 8080, {
+      method: 'GET', path: '/binary', headers: new Headers(), body: new Uint8Array(),
+    })
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(body)
+    expect(response.headers.get('content-length')).toBe(String(body.length))
+    expect(response.headers.get('set-cookie')).toBeNull()
+    expect(response.headers.get('service-worker-allowed')).toBeNull()
+    expect(response.headers.get('access-control-allow-origin')).toBeNull()
+    expect(response.headers.get('cross-origin-opener-policy')).toBeNull()
+    expect(response.headers.get('content-security-policy')).toContain('sandbox')
+    expect(response.headers.get('content-security-policy')).not.toContain('allow-same-origin')
+  })
+
+  it('decodes chunked bodies by bytes and preserves redirects', async () => {
+    const head = new TextEncoder().encode('HTTP/1.1 302 Found\r\nTransfer-Encoding: chunked\r\nLocation: /next\r\n\r\n')
+    const chunk = new Uint8Array([...head, 0x33, 0x0d, 0x0a, 0x00, 0xff, 0x41, 0x0d, 0x0a, 0x30, 0x0d, 0x0a, 0x0d, 0x0a])
+    const response = await forwardHttpRequest(sessionReturning(chunk), '127.0.0.1', 8080, {
+      method: 'GET', path: '/', headers: new Headers(), body: new Uint8Array(),
+    })
+    expect(response.status).toBe(302)
+    expect(response.headers.get('location')).toBe('/next')
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([0x00, 0xff, 0x41]))
+  })
+
+  it.each([
+    ['HEAD', 200, 'OK'],
+    ['GET', 204, 'No Content'],
+    ['GET', 304, 'Not Modified'],
+  ] as const)('returns a null body for %s %i', async (method, status, statusText) => {
+    const bytes = new TextEncoder().encode(`HTTP/1.1 ${status} ${statusText}\r\nContent-Length: 9\r\n\r\nnot-a-body`)
+    const response = await forwardHttpRequest(sessionReturning(bytes), '127.0.0.1', 8080, {
+      method, path: '/', headers: new Headers(), body: new Uint8Array(),
+    })
+    expect(response.status).toBe(status)
+    expect(response.body).toBeNull()
   })
 })

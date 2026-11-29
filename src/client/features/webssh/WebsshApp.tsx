@@ -143,7 +143,9 @@ function downloadText(text: string, fileName: string, type: string): void {
 }
 
 export function WebsshApp() {
-  const isMobile = useBreakpoint() === 'mobile'
+  const breakpoint = useBreakpoint()
+  const isMobile = breakpoint === 'mobile'
+  const compactHeader = breakpoint !== 'desktop'
   const [keys, setKeys] = useState<WebsshKey[]>([])
   const [credentials, setCredentials] = useState<WebsshCredential[]>([])
   const [overview, setOverview] = useState<WebsshHostsOverview | null>(null)
@@ -176,6 +178,7 @@ export function WebsshApp() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [pinnedHost, setPinnedHost] = useState<WebsshHost | null>(null)
   const [workspaceHost, setWorkspaceHost] = useState<WebsshHost | null>(null)
+  const [workspaceOpen, setWorkspaceOpen] = useState(false)
   const [newTabToken, setNewTabToken] = useState(0)
   const [hostDialog, setHostDialog] = useState<{ open: boolean; host: WebsshHost | null; groupId?: string }>({ open: false, host: null })
   const [credentialsOpen, setCredentialsOpen] = useState(false)
@@ -268,7 +271,7 @@ export function WebsshApp() {
    * this page never reads into a prompt.
    */
   const pageContext = useMemo<AssistantPageContext>(() => {
-    const host = workspaceHost
+    const host = workspaceOpen ? workspaceHost : null
     if (!host) {
       return { surface: 'webssh', label: t('webssh.app.title'), facts: [`saved hosts: ${total}`] }
     }
@@ -283,7 +286,7 @@ export function WebsshApp() {
       facts.push(`session status: ${activeSession.status ?? 'unknown'}`)
     }
     return { surface: 'webssh', label: host.name, facts }
-  }, [workspaceHost, total, activeSession])
+  }, [workspaceOpen, workspaceHost, total, activeSession])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -346,12 +349,38 @@ export function WebsshApp() {
     }
   }, [query, quick, folderId, tag, sort, filters, page, pageSize, refreshToken])
 
+  const leaveWorkspace = async (): Promise<boolean> => {
+    const live = activeSession !== null && ['connecting', 'open', 'reconnecting'].includes(activeSession.status ?? '')
+    if (workspaceOpen && live && workspaceHost) {
+      const approved = await confirm({
+        title: t('webssh.tabs.close', { name: workspaceHost.name }),
+        confirmLabel: t('webssh.actions.close'),
+      })
+      if (!approved) return false
+    }
+    setWorkspaceOpen(false)
+    setActiveSession(null)
+    return true
+  }
+
   const selectHost = (id: string) => {
-    setSelectedId(id || null)
-    setPinnedHost(null)
-    setPreflight(null)
-    setFingerprints([])
-    setWorkspaceHost(null)
+    const apply = () => {
+      setSelectedId(id || null)
+      setPinnedHost(null)
+      setPreflight(null)
+      setFingerprints([])
+    }
+    if (workspaceOpen) void leaveWorkspace().then((approved) => { if (approved) apply() })
+    else apply()
+  }
+
+  const openWorkspace = async (host: WebsshHost) => {
+    if (workspaceOpen && workspaceHost?.id !== host.id && !(await leaveWorkspace())) return
+    setSelectedId(host.id)
+    setPinnedHost(host)
+    setWorkspaceHost(host)
+    setWorkspaceOpen(true)
+    setDrawerOpen(false)
   }
 
   const selectQuick = (next: WebsshHostQuickView) => {
@@ -399,17 +428,15 @@ export function WebsshApp() {
   }
 
   const connectHost = (host: WebsshHost) => {
-    setSelectedId(host.id)
-    setPinnedHost(host)
-    setWorkspaceHost(host)
+    void openWorkspace(host)
   }
 
   const openHostTab = (host: WebsshHost) => {
-    if (workspaceHost?.id === host.id) setNewTabToken((value) => value + 1)
-    else {
-      setSelectedId(host.id)
-      setPinnedHost(host)
-      setWorkspaceHost(host)
+    if (workspaceHost?.id === host.id) {
+      if (!workspaceOpen) void openWorkspace(host)
+      else setNewTabToken((value) => value + 1)
+    } else {
+      void openWorkspace(host)
     }
   }
 
@@ -471,6 +498,8 @@ export function WebsshApp() {
       setSelectedId(null)
       setPinnedHost(null)
       setPreflight(null)
+      setWorkspaceOpen(false)
+      setActiveSession(null)
       setWorkspaceHost(null)
       refresh()
     } catch (caught) {
@@ -482,11 +511,16 @@ export function WebsshApp() {
   }
 
   const workspace = workspaceHost ? (
-    <section className="flex min-h-0 flex-1 flex-col" aria-label={workspaceHost.name}>
+    <section
+      className={workspaceOpen ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'hidden'}
+      hidden={!workspaceOpen}
+      inert={!workspaceOpen}
+      aria-hidden={!workspaceOpen}
+      aria-label={workspaceHost.name}
+    >
       <div className="flex shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1.5">
         <IconButton label={t('webssh.actions.back')} size="sm" onClick={() => {
-          setWorkspaceHost(null)
-          refresh()
+          void leaveWorkspace().then((approved) => { if (approved) refresh() })
         }}>
           <ArrowLeft size={15} aria-hidden="true" />
         </IconButton>
@@ -498,7 +532,9 @@ export function WebsshApp() {
         </span>
       </div>
       <TerminalWorkspace
+        key={workspaceHost.id}
         host={workspaceHost}
+        active={workspaceOpen}
         newTabToken={newTabToken}
         appearance={appearance}
         onActiveSession={setActiveSession}
@@ -515,7 +551,7 @@ export function WebsshApp() {
       keyLabel={keys.find((key) => key.id === selected.keyId)?.label ?? null}
       preflight={preflight}
       onBack={isMobile ? () => setSelectedId(null) : undefined}
-      onConnect={() => setWorkspaceHost(selected)}
+      onConnect={() => void openWorkspace(selected)}
       onEdit={() => setHostDialog({ open: true, host: selected })}
       onDelete={removeHost}
       onCheck={runPreflight}
@@ -531,7 +567,7 @@ export function WebsshApp() {
     </div>
   )
 
-  const rightPane = workspace ?? detail
+  const rightPane = workspaceOpen ? null : detail
   const viewLabel = tag
     ? `#${tag}`
     : folderId
@@ -546,9 +582,12 @@ export function WebsshApp() {
     { id: 'csv', label: t('webssh.export.csv'), icon: <Download size={13} aria-hidden="true" />, onSelect: () => void runExport('csv') },
   ]
   const mobileActions: MenuItem[] = [
+    { id: 'groups', label: t('webssh.actions.groups'), icon: <FolderTree size={13} aria-hidden="true" />, onSelect: () => setGroupsOpen(true) },
     { id: 'credentials', label: t('webssh.actions.credentials'), onSelect: () => setCredentialsOpen(true) },
     { id: 'keys', label: t('webssh.actions.keys'), icon: <KeyRound size={13} aria-hidden="true" />, onSelect: () => setKeysOpen(true) },
     { id: 'snippets', label: t('webssh.snippet.open'), icon: <ScrollText size={13} aria-hidden="true" />, onSelect: () => setSnippetsOpen(true) },
+    { id: 'appearance', label: t('webssh.appearance.open'), icon: <Palette size={13} aria-hidden="true" />, onSelect: () => setAppearanceOpen(true) },
+    { id: 'assistant', label: t('webssh.ai.title'), icon: <Sparkles size={13} aria-hidden="true" />, onSelect: () => useUi.getState().setAssistantDock(!assistantDockOpen) },
     { id: 'import', label: t('webssh.actions.import'), icon: <Upload size={13} aria-hidden="true" />, onSelect: () => setImportOpen(true) },
     { id: 'recordings', label: t('webssh.recordings.open'), icon: <History size={13} aria-hidden="true" />, onSelect: () => setRecordingsOpen(true) },
     { id: 'audit', label: t('webssh.audit.open'), icon: <ShieldCheck size={13} aria-hidden="true" />, onSelect: () => setAuditOpen(true) },
@@ -597,7 +636,8 @@ export function WebsshApp() {
           </h1>
           <span className="min-w-0 truncate text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{viewLabel}</span>
         </div>
-        <div className="ml-auto hidden shrink-0 items-center gap-1 md:flex">
+        {!compactHeader && (
+        <div className="ml-auto flex shrink-0 items-center gap-1">
           <Button size="sm" variant="ghost" onClick={() => setGroupsOpen(true)} icon={<FolderTree size={13} aria-hidden="true" />}>
             {t('webssh.actions.groups')}
           </Button>
@@ -627,7 +667,8 @@ export function WebsshApp() {
             {t('webssh.actions.export')}
           </Button>
         </div>
-        {isMobile && (
+        )}
+        {compactHeader && (
           <IconButton ref={headerMenuAnchor} label={t('webssh.list.more_actions')} onClick={() => setHeaderMenuOpen(true)}>
             <MoreHorizontal size={17} aria-hidden="true" />
           </IconButton>
@@ -670,7 +711,7 @@ export function WebsshApp() {
           }}
           onChanged={refresh}
         />
-        {(!isMobile || (!selected && !workspaceHost)) && (
+        {(!compactHeader || (!selected && !workspaceOpen)) && (
           <HostList
             hosts={hosts}
             groups={groups}
@@ -714,7 +755,8 @@ export function WebsshApp() {
             onChanged={refresh}
           />
         )}
-        {(!isMobile || selected || workspaceHost) && rightPane}
+        {workspace}
+        {(!isMobile || selected || !workspaceHost) && rightPane}
         </div>
         {assistantDockOpen && <AssistantDock surface="webssh" pageContext={pageContext} />}
       </div>

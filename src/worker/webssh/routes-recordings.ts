@@ -8,7 +8,8 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { recordAudit } from './audit'
 import { clampPage, clampPageSize } from './hosts'
-import { loadSessionRecording, RECORDING_COLUMNS, requireReadyRecording, type RecordingRow } from './recording/repository'
+import { loadSessionRecording, requireReadyRecording, type RecordingRow } from './recording/repository'
+import { WebsshRepository } from './repository'
 import { purgeExpiredRecording } from './recording/retention'
 import { parseSliceBounds, readCastSlice } from './recording/slice'
 
@@ -29,48 +30,31 @@ function toView(row: RecordingRow): WebsshRecordingView {
   }
 }
 
-function auditAccess(c: Context<AppBindings>, row: RecordingRow, action: 'metadata' | 'content'): void {
+async function auditAccess(c: Context<AppBindings>, row: RecordingRow, action: 'metadata' | 'content'): Promise<void> {
   const userId = c.get('userId')
   if (!userId) return
-  void recordAudit(c.env.DB, {
+  await recordAudit(c.env.DB, {
     userId,
     sessionId: row.session_id,
     hostId: row.host_id,
     eventType: 'recording_access',
     metadata: { recordingId: row.id, action },
-  }).catch(() => undefined)
+  })
 }
 
 export const websshRecordingRoutes = new Hono<AppBindings>()
-
-interface RecordingListRow extends RecordingRow {
-  host_name: string
-}
 
 /** The owner's recording library, newest first and joined with the host label. */
 websshRecordingRoutes.get('/recordings', async (c) => {
   const userId = c.get('userId')
   const now = Date.now()
   const pageSize = clampPageSize(c.req.query('pageSize'))
-  const where = `r.user_id = ?1 AND r.status != 'deleted' AND r.deleted_at IS NULL AND r.expires_at > ?2`
-  const totalRow = await c.env.DB.prepare(`SELECT COUNT(*) AS total FROM webssh_recordings r WHERE ${where}`)
-    .bind(userId, now)
-    .first<{ total: number }>()
-  const total = Number(totalRow?.total ?? 0)
+  const repository = new WebsshRepository(c.env.DB, userId)
+  const total = await repository.recordingTotal(now)
   const page = Math.min(clampPage(c.req.query('page'), 1), Math.max(1, Math.ceil(total / pageSize) || 1))
-  const rows = await c.env.DB.prepare(
-    `SELECT ${RECORDING_COLUMNS.split(', ').map((column) => `r.${column}`).join(', ')},
-            COALESCE(h.name, '') AS host_name
-       FROM webssh_recordings r
-       LEFT JOIN webssh_hosts h ON h.user_id = r.user_id AND h.id = r.host_id
-      WHERE ${where}
-      ORDER BY r.created_at DESC
-      LIMIT ?3 OFFSET ?4`,
-  )
-    .bind(userId, now, pageSize, (page - 1) * pageSize)
-    .all<RecordingListRow>()
+  const rows = await repository.recordingRows(now, pageSize, (page - 1) * pageSize)
   return c.json<WebsshRecordingListResponse>({
-    items: rows.results.map((row) => ({ ...toView(row), hostName: row.host_name })),
+    items: rows.map((row) => ({ ...toView(row), hostName: row.host_name })),
     total,
     page,
     pageSize,
@@ -79,7 +63,7 @@ websshRecordingRoutes.get('/recordings', async (c) => {
 
 websshRecordingRoutes.get('/sessions/:id/recording', async (c) => {
   const row = await loadSessionRecording(c.env, c.get('userId'), c.req.param('id'))
-  auditAccess(c, row, 'metadata')
+  await auditAccess(c, row, 'metadata')
   return c.json<WebsshRecordingView>(toView(row))
 })
 
@@ -124,7 +108,7 @@ websshRecordingRoutes.get('/sessions/:id/recording/content', async (c) => {
   if (!bucket) throw new ApiError(503, 'storage_unavailable', 'The recording store is not bound')
   const object = await bucket.get(row.r2_key)
   if (!object) throw ApiError.notFound('The recording object is missing')
-  auditAccess(c, row, 'content')
+  await auditAccess(c, row, 'content')
   return new Response(object.body, {
     headers: {
       'content-type': 'application/x-asciicast',

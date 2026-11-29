@@ -98,7 +98,7 @@ export function MobileKeyBar({
       role="group"
       aria-label={t('webssh.mobile.label')}
       className={cn(
-        'flex max-w-full shrink-0 flex-wrap items-center gap-1 border-t border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1.5',
+        'flex max-w-full shrink-0 flex-nowrap items-center gap-0.5 overflow-x-auto overscroll-x-contain border-t border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-1 py-0.5',
         className,
       )}
     >
@@ -106,9 +106,10 @@ export function MobileKeyBar({
         size="sm"
         variant={ctrl ? 'primary' : 'subtle'}
         aria-pressed={ctrl}
+        onPointerDown={(event) => event.preventDefault()}
         onClick={() => setCtrl((value) => !value)}
         disabled={disabled}
-        className="min-w-11 md:min-w-0 [@media(pointer:coarse)]:min-h-[var(--tap-target)]"
+        className="h-8 min-h-8 min-w-8 px-1 md:h-7 md:min-h-0 [@media(pointer:coarse)]:min-h-[var(--tap-target)]"
       >
         {t('webssh.mobile.ctrl')}
       </Button>
@@ -116,9 +117,10 @@ export function MobileKeyBar({
         size="sm"
         variant={alt ? 'primary' : 'subtle'}
         aria-pressed={alt}
+        onPointerDown={(event) => event.preventDefault()}
         onClick={() => setAlt((value) => !value)}
         disabled={disabled}
-        className="min-w-11 md:min-w-0 [@media(pointer:coarse)]:min-h-[var(--tap-target)]"
+        className="h-8 min-h-8 min-w-8 px-1 md:h-7 md:min-h-0 [@media(pointer:coarse)]:min-h-[var(--tap-target)]"
       >
         {t('webssh.mobile.alt')}
       </Button>
@@ -129,8 +131,9 @@ export function MobileKeyBar({
           variant="subtle"
           aria-label={t(key.nameKey)}
           disabled={disabled}
+          onPointerDown={(event) => event.preventDefault()}
           onClick={() => press(key)}
-          className="min-w-9 px-1.5 md:min-w-0 [@media(pointer:coarse)]:min-h-[var(--tap-target)]"
+          className="h-8 min-h-8 min-w-8 shrink-0 px-1 md:h-7 md:min-h-0 [@media(pointer:coarse)]:min-h-[var(--tap-target)]"
         >
           {key.label}
         </Button>

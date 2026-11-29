@@ -2,9 +2,11 @@
 // W5 operation limits and path rules, including the cases the live run cannot easily provoke.
 
 import { describe, expect, it } from 'vitest'
-import { listDirectory, readFileRange, writeFileChunks, SftpOperationError } from '../src/worker/webssh/sftp/operations'
+import { SFTPStatusError } from '../src/worker/webssh/sftp/client'
+import { SFTP_PACKET_TYPES } from '../src/worker/webssh/sftp/types'
+import { listDirectory, readFileRange, validateSftpUploadParts, writeFileChunks, SftpOperationError } from '../src/worker/webssh/sftp/operations'
 import { normalizeSftpPath, SftpPathError, joinRemotePath } from '../src/worker/webssh/sftp/paths'
-import { WEBSSH_SFTP_WIRE_CHUNK_BYTES } from '../src/worker/webssh/sftp/limits'
+import { WEBSSH_SFTP_MAX_BLOCK_BYTES, WEBSSH_SFTP_PIPELINE_DEPTH, WEBSSH_SFTP_WIRE_CHUNK_BYTES } from '../src/worker/webssh/sftp/limits'
 import { connectFake } from './webssh-sftp-test-utils'
 
 describe('SFTP path rules', () => {
@@ -75,6 +77,26 @@ describe('SFTP read limits', () => {
   })
 })
 
+describe('SFTP staged part validation', () => {
+  const prefix = 'webssh/documents/uploads/user/transfer/'
+
+  it('accepts only gap-free coverage', () => {
+    expect(validateSftpUploadParts([
+      { key: `${prefix}parts/000000000000`, size: 4 },
+      { key: `${prefix}parts/000000000004`, size: 4 },
+    ], prefix, 8)).toBe(8)
+    expect(validateSftpUploadParts([], prefix, 0)).toBe(0)
+    expect(() => validateSftpUploadParts([
+      { key: `${prefix}parts/000000000000`, size: 4 },
+      { key: `${prefix}parts/000000000005`, size: 3 },
+    ], prefix, 8)).toThrow(SftpOperationError)
+    expect(() => validateSftpUploadParts([
+      { key: `${prefix}parts/000000000000`, size: 5 },
+      { key: `${prefix}parts/000000000004`, size: 4 },
+    ], prefix, 8)).toThrow(SftpOperationError)
+  })
+})
+
 describe('SFTP write limits', () => {
   it('splits large chunks into 64 KiB WRITEs and checks the declared size', async () => {
     const { client, server } = connectFake()
@@ -87,12 +109,65 @@ describe('SFTP write limits', () => {
     ])
   })
 
+  it('pipelines reads and writes up to eight requests', async () => {
+    const content = new Uint8Array(WEBSSH_SFTP_WIRE_CHUNK_BYTES * WEBSSH_SFTP_PIPELINE_DEPTH + 1).fill(0x61)
+    const { client, server } = connectFake({ fileContent: content, fileAttrs: { size: content.length, permissions: 0o100644, mtime: 1 } })
+    await client.initialize()
+    const range = await readFileRange(client, '/big.txt', 0)
+    expect(range.data).toEqual(content)
+    expect(server.requestTypes.filter((type) => type === SFTP_PACKET_TYPES.READ)).toHaveLength(WEBSSH_SFTP_PIPELINE_DEPTH + 1)
+
+    await writeFileChunks(client, '/home/test/upload.bin', content.length, (async function* () { yield content })())
+    expect(server.writes).toHaveLength(WEBSSH_SFTP_PIPELINE_DEPTH + 1)
+  })
+
+  it('writes a temporary file and atomically renames it over the target', async () => {
+    const { client, server } = connectFake()
+    await client.initialize()
+    await writeFileChunks(client, '/home/test/upload.bin', 3, (async function* () { yield new Uint8Array([1, 2, 3]) })())
+    expect(server.opens).toHaveLength(1)
+    expect(server.opens[0]).not.toBe('/home/test/upload.bin')
+    expect(server.renames.at(-1)).toEqual({ from: 'posix-rename@openssh.com', to: server.opens[0], overwrite: true })
+  })
+
+  it('removes the temporary file and leaves the target untouched when rename fails', async () => {
+    const { client, server } = connectFake({ failRename: true })
+    await client.initialize()
+    await expect(writeFileChunks(client, '/home/test/upload.bin', 3, (async function* () { yield new Uint8Array([1, 2, 3]) })()))
+      .rejects.toBeInstanceOf(SFTPStatusError)
+    expect(server.opens[0]).not.toBe('/home/test/upload.bin')
+    expect(server.removes).toContain(server.opens[0])
+    expect(server.renames).toHaveLength(0)
+  })
+
+  it('rejects an upload before opening a temporary file when atomic rename is unavailable', async () => {
+    const { client, server } = connectFake({ posixRename: false })
+    await client.initialize()
+    await expect(writeFileChunks(client, '/home/test/upload.bin', 0, (async function* () {})()))
+      .rejects.toMatchObject({ code: 'atomic_overwrite_unsupported' })
+    expect(server.opens).toHaveLength(0)
+  })
+
   it('rejects a declared size larger than the streamed bytes', async () => {
     const { client } = connectFake()
     await client.initialize()
     await expect(writeFileChunks(client, '/home/test/upload.bin', 100, (async function* () { yield new Uint8Array(10) })()))
       .rejects.toMatchObject({ code: 'size_mismatch' })
   })
+
+  it('streams exactly 2 GiB with bounded chunks', async () => {
+    const { client, server } = connectFake()
+    await client.initialize()
+    const size = 2 * 1024 * 1024 * 1024
+    const chunk = new Uint8Array(WEBSSH_SFTP_MAX_BLOCK_BYTES)
+    async function* chunks() {
+      for (let offset = 0; offset < size; offset += chunk.length) yield chunk
+    }
+    await writeFileChunks(client, '/home/test/2g.bin', size, chunks())
+    expect(server.writes).toHaveLength(size / WEBSSH_SFTP_WIRE_CHUNK_BYTES)
+    expect(server.writes[0]).toEqual({ offset: 0, length: WEBSSH_SFTP_WIRE_CHUNK_BYTES })
+    expect(server.writes.at(-1)).toEqual({ offset: size - WEBSSH_SFTP_WIRE_CHUNK_BYTES, length: WEBSSH_SFTP_WIRE_CHUNK_BYTES })
+  }, 30_000)
 
   it('rejects an upload larger than 2 GiB before opening the file', async () => {
     const { client, server } = connectFake()

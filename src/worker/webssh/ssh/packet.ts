@@ -161,6 +161,7 @@ export class SSHPacketParser {
       }
       const payload = decrypted.subarray(1, packetLength - paddingLength)
 
+      const sequenceNumber = this.seqNum
       this.seqNum = nextSequenceNumber(this.seqNum)
 
       return {
@@ -168,6 +169,7 @@ export class SSHPacketParser {
         paddingLength,
         payload,
         mac: raw.subarray(4 + packetLength),
+        sequenceNumber,
       }
     }
 
@@ -213,6 +215,7 @@ export class SSHPacketParser {
     }
     const payload = decrypted.subarray(5, 5 + packetLength - 1 - paddingLength)
 
+    const sequenceNumber = this.seqNum
     this.seqNum = nextSequenceNumber(this.seqNum)
 
     return {
@@ -220,11 +223,16 @@ export class SSHPacketParser {
       paddingLength,
       payload,
       mac,
+      sequenceNumber,
     }
   }
 
   getSeqNum(): number {
     return this.seqNum
+  }
+
+  resetSequenceNumber(): void {
+    this.seqNum = 0
   }
 
   getBufferLength(): number {

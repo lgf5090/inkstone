@@ -18,8 +18,10 @@ import { describe, expect, it } from 'vitest'
  * what its whole job is.
  */
 const ROUTES_DIR = path.join('src', 'worker', 'routes')
+const WEBSSH_ROUTES_DIR = path.join('src', 'worker', 'webssh')
 const WORKER_DIR = 'src/worker'
 const WIRING = 'src/worker/app.ts'
+const WEBSSH_WIRING = 'src/worker/webssh/routes.ts'
 const NAV_HTTP_FILES = [
   'src/worker/nav/routes.ts',
   'src/worker/nav/backup.ts',
@@ -42,7 +44,13 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 
 const repoPath = (file: string): string => path.relative(process.cwd(), file).replaceAll('\\', '/')
-const routeFiles = (): string[] => [...walk(ROUTES_DIR), ...NAV_HTTP_FILES]
+const routeFiles = (): string[] => [...walk(ROUTES_DIR), ...NAV_HTTP_FILES, ...websshRouteFiles()]
+
+function websshRouteFiles(): string[] {
+  return fs.readdirSync(WEBSSH_ROUTES_DIR, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && /^routes-.*\.ts$/.test(entry.name))
+    .map((entry) => path.join(WEBSSH_ROUTES_DIR, entry.name))
+}
 
 /** Every `.prepare(` / `.batch(` a route file writes, as `file:line`. */
 function sqlInRoutes(): string[] {
@@ -63,7 +71,7 @@ function upwardImports(): string[] {
   const routes = new Set(routeFiles().map((file) => repoPath(path.resolve(file))))
   for (const file of walk(WORKER_DIR)) {
     const name = repoPath(file)
-    if (routes.has(name) || name === WIRING) continue
+    if (routes.has(name) || name === WIRING || name === WEBSSH_WIRING) continue
     const lines = fs.readFileSync(file, 'utf8').split('\n')
     lines.forEach((line, index) => {
       for (const match of line.matchAll(/from '([^']+)'/g)) {
@@ -90,7 +98,9 @@ describe('the worker talks downward, never sideways into the HTTP layer', () => 
 
   it('measures something, so a broken scan cannot look like a clean worker', () => {
     const routes = walk(ROUTES_DIR)
+    const websshRoutes = websshRouteFiles()
     expect(routes.length, 'the scan found no route files, so it cannot be trusted').toBeGreaterThan(20)
+    expect(websshRoutes.length, 'the WebSSH route scan found no files').toBeGreaterThan(5)
     const stores = walk(WORKER_DIR).filter((file) => /store\.ts$/.test(file))
     expect(stores.length, 'the scan found no store modules, so it cannot be trusted').toBeGreaterThan(8)
     // The rule is only meaningful while the layers still exist: app.ts must name routes, and a route
