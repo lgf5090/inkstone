@@ -47,7 +47,7 @@ async function loaded() {
   const { useInknoteStore } = await import('./store')
   useInknoteStore.setState({
     note: note(),
-    pages: [page('p1', 1), page('p2', 2)],
+    pages: [page('p1', 0), page('p2', 1)],
     activePageId: 'p1',
     activePageIndex: 0,
     library: {
@@ -120,6 +120,17 @@ describe('page saving', () => {
     expect(mocks.savePage).toHaveBeenCalledTimes(2)
     expect(mocks.savePage.mock.calls[1]![2]).toContain('later')
     await store.getState().saveAll()
+  })
+
+  it('advances the thumbnail content version only when the first page changes', async () => {
+    const store = await loaded()
+    store.getState().touchPage()
+    await store.getState().savePage('p1')
+    const firstVersion = store.getState().library?.notes[0]?.contentVersion
+    expect(firstVersion).toBeGreaterThan(0)
+    store.getState().replacePageContent('p2', emptyPageContent())
+    await store.getState().savePage('p2')
+    expect(store.getState().library?.notes[0]?.contentVersion).toBe(firstVersion)
   })
 
   it('persists automatic backup failures and clears them after a successful retry', async () => {

@@ -928,6 +928,14 @@ describe('performance budgets', () => {
     expect(rasterContext.count('stroke')).toBeLessThanOrEqual(3)
   })
 
+  it('publishes a canonical appended stroke snapshot to the host', () => {
+    const strokes = Array.from({ length: 300 }, (_, index) => testStroke(`s${index}`, [[10 + index, 10], [30 + index, 40]]))
+    const { engine, canvas, page, onCommit } = setup({ page: blankPage({ strokes }) })
+    drawStroke(canvas, engine, [{ x: 100, y: 100 }, { x: 300, y: 200 }])
+    expect(onCommit).toHaveBeenCalledTimes(1)
+    expect(onCommit.mock.calls[0]![1]).toBe(serializePageContent(page))
+  })
+
   it('repaints the raster when a new stroke belongs to a lower layer', () => {
     const upper = testStroke('upper', [[10, 10], [30, 40]])
     upper.layer = 'upper'

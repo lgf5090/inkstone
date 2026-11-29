@@ -38,6 +38,7 @@ import {
 import { paperLineStep } from '../../../lib/inknote/paper'
 import { detectShape, snapToGrid } from '../../../lib/inknote/shape-recognition'
 import { pressureFilter } from '../../../lib/inknote/stroke-math'
+import { appendStrokeSnapshot } from '../../../lib/inknote/snapshot-delta'
 import { isLayerVisible, layerIdOf, layersOf } from '@shared/inknote/layers'
 import { InknoteHistory } from './history'
 import {
@@ -1752,7 +1753,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
       this.requestRender()
       return false
     }
-    const after = serializePageContent(page)
+    const after = appended ? appendStrokeSnapshot(before, appended) : serializePageContent(page)
     if (before === after) {
       this.requestRender()
       return false

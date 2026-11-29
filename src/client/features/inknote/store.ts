@@ -125,6 +125,7 @@ const IMAGE_INSERT_MAX_WIDTH = 0.44
 const IMAGE_INSERT_MAX_HEIGHT = 0.3
 const syncChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('inknote-tabs')
 let autoSnapshotAt = Date.now()
+const contentVersions = new Map<string, number>()
 const coverAttemptAt = new Map<string, number>()
 const coverUploaded = new Set<string>()
 let autoSnapshotInFlight = false
@@ -268,6 +269,8 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
     try {
       const content = serializePageContent(page.content)
       const saved = await inknoteApi.savePage(noteId, pageId, content, page.rev)
+      if (page.position === 0) contentVersions.set(noteId, (contentVersions.get(noteId) ?? 0) + 1)
+      const contentVersion = contentVersions.get(noteId)
       await deleteInknoteDraft(`inknote-draft:${noteId}:${pageId}`)
         .catch((error) => console.warn('[inkstone] Could not remove the saved Inknote draft:', error))
       // Only the rows that moved are rebuilt. A save that changed nothing used to hand every page and
@@ -287,7 +290,7 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
             : state.pages,
           note: noteMoved && state.note ? { ...state.note, updatedAt: saved.updatedAt } : state.note,
           library: state.library
-            ? { ...state.library, notes: state.library.notes.map((entry) => entry.id === noteId ? { ...entry, updatedAt: saved.updatedAt } : entry) }
+            ? { ...state.library, notes: state.library.notes.map((entry) => entry.id === noteId ? { ...entry, updatedAt: saved.updatedAt, ...(contentVersion === undefined ? {} : { contentVersion }) } : entry) }
             : state.library,
           drafts,
           saveState: 'saved',
@@ -483,7 +486,7 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
           library: {
             subjects: library.subjects,
             notebooks: library.notebooks,
-            notes: library.notes,
+            notes: library.notes.map((entry) => contentVersions.has(entry.id) ? { ...entry, contentVersion: contentVersions.get(entry.id) } : entry),
             settings: sanitizeInknoteSettings(settings.config),
             templates: templates.templates,
           },
@@ -517,7 +520,7 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
             library: {
               subjects: library.subjects,
               notebooks: library.notebooks,
-              notes: library.notes,
+              notes: library.notes.map((entry) => contentVersions.has(entry.id) ? { ...entry, contentVersion: contentVersions.get(entry.id) } : entry),
               settings: state.library?.settings ?? sanitizeInknoteSettings(library.settings),
               templates: state.library?.templates ?? library.templates,
             },

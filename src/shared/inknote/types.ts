@@ -135,6 +135,7 @@ export interface InknoteNoteMeta {
   createdAt: number
   updatedAt: number
   deletedAt: number | null
+  contentVersion?: number
 }
 
 export interface InknotePage {

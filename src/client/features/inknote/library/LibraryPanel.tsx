@@ -84,11 +84,12 @@ function tagColorLabel(color: string): string {
 function NoteCover({ note }: { note: InknoteNoteMeta }) {
   const surface = paperSurfaceFor(note.paper.color)
   const holder = useRef<HTMLSpanElement>(null)
+  const cacheKey = `${note.id}:${note.contentVersion ?? 0}`
   const [visible, setVisible] = useState(false)
-  const [src, setSrc] = useState<string | null>(note.coverUrl ?? coverCache.get(note.id) ?? null)
+  const [src, setSrc] = useState<string | null>(note.contentVersion ? null : note.coverUrl ?? coverCache.get(cacheKey) ?? null)
   useEffect(() => {
-    if (note.coverUrl) setSrc(note.coverUrl)
-  }, [note.coverUrl])
+    setSrc(note.contentVersion ? null : note.coverUrl ?? coverCache.get(cacheKey) ?? null)
+  }, [note.coverUrl, note.contentVersion, cacheKey])
   useEffect(() => {
     if (src || visible) return
     // An empty note has no cover yet and no ink to preview; fetching its detail only to render a blank
@@ -116,13 +117,13 @@ function NoteCover({ note }: { note: InknoteNoteMeta }) {
         if (cancelled) return
         const canvas = renderPageToCanvas(detail.pages[0].content, note.paper, { width: note.pageWidth, height: note.pageHeight, contentWidth: note.contentWidth, contentHeight: note.contentHeight }, 90, fontStackFor('system'))
         const data = canvas?.toDataURL('image/jpeg', 0.72) ?? null
-        if (data && !cancelled) { rememberCover(note.id, data); setSrc(data) }
+        if (data && !cancelled) { rememberCover(cacheKey, data); setSrc(data) }
       } catch (error) {
         console.warn('[inkstone] The note cover could not be rendered:', error)
       }
     })
     return () => { cancelled = true }
-  }, [note.id, note.paper, note.pageWidth, note.pageHeight, note.contentWidth, note.contentHeight, src, visible])
+  }, [note.id, note.contentVersion, cacheKey, note.paper, note.pageWidth, note.pageHeight, note.contentWidth, note.contentHeight, src, visible])
   return (
     <span ref={holder} className="relative flex h-12 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[3px] border border-[var(--border-subtle)] text-[length:var(--text-12)] font-semibold" style={{ background: surface.bg, color: surface.dark ? '#f8fafc' : '#475569' }}>
       {src ? <img src={src} alt="" className="size-full object-cover" loading="lazy" /> : note.title.slice(0, 1)}
