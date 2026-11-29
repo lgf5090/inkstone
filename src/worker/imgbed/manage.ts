@@ -247,6 +247,27 @@ imgbedManageRoutes.post('/manage/files/access', async (c) => {
   return c.json({ results }, results.every((result) => result.ok) ? 200 : 207)
 })
 
+imgbedManageRoutes.post('/manage/files/publish', async (c) => {
+  const actor = await requireImgbedActor(c, 'delete')
+  const body = await c.req.json().catch(() => null) as { ids?: unknown; published?: unknown } | null
+  const ids = Array.isArray(body?.ids) ? body.ids.filter((id): id is string => typeof id === 'string').slice(0, 1000) : []
+  if (!ids.length || typeof body?.published !== 'boolean') throw ApiError.badRequest('ids and published are required')
+  const files = await getFilesByIds(c.env.DB, ids, false, imgbedFileScope(actor))
+  const owned = new Set(files.map((file) => file.id))
+  const results: { id: string; ok: boolean }[] = ids.filter((id) => !owned.has(id)).map((id) => ({ id, ok: false }))
+  const ownedIds = ids.filter((id) => owned.has(id))
+  const now = Date.now()
+  for (let offset = 0; offset < ownedIds.length; offset += 50) {
+    const chunk = ownedIds.slice(offset, offset + 50)
+    const updated = await c.env.DB.batch(chunk.map((id) => c.env.DB.prepare(
+      'UPDATE imgbed_files SET gallery_published = ?2, updated_at = ?3 WHERE id = ?1 AND deleted_at IS NULL',
+    ).bind(id, body.published ? 1 : 0, now)))
+    results.push(...chunk.map((id, index) => ({ id, ok: (updated[index]?.meta.changes ?? 0) > 0 })))
+  }
+  results.sort((left, right) => ids.indexOf(left.id) - ids.indexOf(right.id))
+  return c.json({ results }, results.every((result) => result.ok) ? 200 : 207)
+})
+
 imgbedManageRoutes.post('/manage/files/rename', async (c) => {
   const actor = await requireImgbedActor(c, 'delete')
   const body = await c.req.json().catch(() => null) as { id?: string; newId?: string } | null
