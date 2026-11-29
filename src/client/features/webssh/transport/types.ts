@@ -43,12 +43,27 @@ export interface TransportPhaseEvent {
   terminal?: boolean
 }
 
+export interface TerminalHostKeyRequest {
+  fingerprint: string
+  keyType: string
+  trust: 'first-seen' | 'changed'
+  expectedFingerprint?: string
+}
+
+export interface TerminalAuthChallenge {
+  name: string
+  instruction: string
+  prompts: Array<{ text: string; echo: boolean }>
+}
+
 export interface TerminalTransportHandlers {
   onPhase: (event: TransportPhaseEvent) => void
   /** Raw bytes from the shell. They are written to xterm untouched. */
-  onOutput: (data: string) => void
+  onOutput: (data: string, ack: () => void) => void
   /** The session the server created for this transport, once it exists. */
   onSession?: (sessionId: string) => void
+  onHostKey?: (request: TerminalHostKeyRequest) => Promise<boolean> | boolean
+  onAuthChallenge?: (challenge: TerminalAuthChallenge) => Promise<string[]> | string[]
 }
 
 export interface TransportConnectOptions {

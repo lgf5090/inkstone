@@ -2,7 +2,7 @@
 // W1 session lifecycle and chaos paths: handshake timeout, banner rejection, socket errors and
 // configuration validation. The happy path runs against a real OpenSSH server in the live test.
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { SSHSession } from '../src/worker/webssh/ssh/session'
 import { SSHSessionError } from '../src/worker/webssh/ssh/errors'
 import { classifyHostKey } from '../src/worker/webssh/ssh/host-key'
@@ -151,6 +151,48 @@ describe('session chaos paths', () => {
     await harness.handleAuxiliaryChannel(97, close, entry, 3)
     expect(closes).toBe(1)
     expect(harness.channels.has(1)).toBe(false)
+    session.close()
+  })
+
+  it('accepts partial-success and asks the UI for the remaining keyboard-interactive factor', async () => {
+    const memory = makeMemorySocket()
+    const sink = makeTestSink()
+    const authChallenge = vi.fn(async () => ['123456'])
+    const session = new SSHSession(memory.socket, baseConfig, { ...sink, authChallenge })
+    const harness = session as unknown as {
+      config: SSHConnectionConfig
+      passwordAuthMethod: 'password' | 'keyboard-interactive'
+      authRequestSent: boolean
+      sendEncrypted(data: Uint8Array): Promise<void>
+      handleAuth(type: number, payload: Uint8Array): Promise<void>
+      validateAuthFailure(payload: Uint8Array): { methods: string[]; partialSuccess: boolean }
+    }
+    harness.passwordAuthMethod = 'keyboard-interactive'
+    harness.authRequestSent = true
+    harness.config.password = undefined
+    harness.sendEncrypted = vi.fn(async () => {})
+    const encode = (value: string) => {
+      const bytes = new TextEncoder().encode(value)
+      const length = new Uint8Array(4)
+      new DataView(length.buffer).setUint32(0, bytes.length)
+      return [...length, ...bytes]
+    }
+    const count = new Uint8Array(4)
+    new DataView(count.buffer).setUint32(0, 1)
+    const challenge = new Uint8Array([
+      60,
+      ...encode(''), ...encode(''), ...encode('en'),
+      ...count, ...encode('Verification code:'), 0,
+    ])
+    await harness.handleAuth(60, challenge)
+    expect(authChallenge).toHaveBeenCalledWith({
+      name: '', instruction: '', language: 'en', prompts: [{ text: 'Verification code:', echo: false }],
+    })
+    expect(harness.sendEncrypted).toHaveBeenCalledOnce()
+
+    const methods = new TextEncoder().encode('keyboard-interactive')
+    const failure = new Uint8Array([51, 0, 0, 0, methods.length, ...methods, 1])
+    expect(harness.validateAuthFailure(failure)).toEqual({ methods: ['keyboard-interactive'], partialSuccess: true })
     session.close()
   })
 

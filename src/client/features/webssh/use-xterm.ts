@@ -33,7 +33,7 @@ export interface XtermOptions {
 }
 
 export interface XtermController {
-  write: (data: string) => void
+  write: (data: string, callback?: () => void) => void
   focus: () => void
   fit: () => void
   clear: () => void
@@ -195,7 +195,7 @@ export function useXterm(containerRef: RefObject<HTMLDivElement | null>, options
   }, [options.theme, options.fontSize, options.cursorBlink])
 
   const controller = useRef<XtermController>({
-    write: (data) => terminalRef.current?.write(data),
+    write: (data, callback) => terminalRef.current?.write(data, callback),
     focus: () => terminalRef.current?.focus(),
     fit: () => {
       const container = containerRef.current

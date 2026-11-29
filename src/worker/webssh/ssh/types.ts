@@ -100,8 +100,13 @@ export interface SSHReadyInfo {
  */
 export interface SSHSessionSink {
   status(event: string, message: string): void
-  output(data: Uint8Array): void
+  output(data: Uint8Array): void | Promise<void>
   hostKey(info: SSHHostKeyInfo): Promise<boolean> | boolean
+  authChallenge?(challenge: {
+    name: string
+    instruction: string
+    prompts: Array<{ text: string; echo: boolean }>
+  }): Promise<string[]> | string[]
   ready(info: SSHReadyInfo): void
   exit(info: { exitCode: number | null; signal: string | null }): void
   closed(reason: string, error?: Error): void

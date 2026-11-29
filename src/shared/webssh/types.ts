@@ -509,6 +509,8 @@ export type WebsshClientFrame =
   | { type: 'resize'; cols: number; rows: number }
   | { type: 'ping' }
   | { type: 'host-key-result'; fingerprint: string; accepted: boolean }
+  | { type: 'auth-challenge-result'; responses: string[] }
+  | { type: 'output-ack'; bytes: number }
 
 /**
  * Server -> client frames.
@@ -518,10 +520,11 @@ export type WebsshClientFrame =
  */
 export type WebsshServerFrame =
   | { type: 'ready'; cols: number; rows: number; egress?: WebsshSessionEgressInfo }
-  | { type: 'output'; data: string }
+  | { type: 'output'; data: string; bytes: number }
   | { type: 'exit'; reason: WebsshCloseReason; message?: string; exitCode?: number | null; signal?: string | null }
   | { type: 'error'; code: string; message?: string; egress?: WebsshEgressFailure }
   | { type: 'host-key'; fingerprint: string; keyType: string; trust: 'first-seen' | 'changed'; expectedFingerprint?: string }
+  | { type: 'auth-challenge'; name: string; instruction: string; prompts: Array<{ text: string; echo: boolean }> }
   | { type: 'pong' }
 
 export type WebsshAuthMethod = 'password' | 'publickey'

@@ -74,13 +74,7 @@ import {
   WEBSSH_MONITOR_COMMAND,
   type MonitorCounters,
 } from '../monitor/snapshot'
-import {
-  autoTrustHostKey,
-  hostKeyDecision,
-  markHostConnected,
-  recordHostKeySighting,
-  trustedFingerprint,
-} from './host-key'
+import { WebsshHostKeysStore } from '../host-keys'
 
 /** A failure that belongs to this runtime rather than to the SSH protocol core. */
 class WebsshSessionFailure extends Error {
@@ -109,6 +103,20 @@ interface HostKeyDecisionPending {
   timer: ReturnType<typeof setTimeout>
 }
 
+interface AuthChallengePending {
+  promptCount: number
+  resolve: (responses: string[]) => void
+  reject: (error: Error) => void
+  timer: ReturnType<typeof setTimeout>
+}
+
+interface OutputAckPending {
+  bytes: number
+  resolve: () => void
+  reject: (error: Error) => void
+  timer: ReturnType<typeof setTimeout>
+}
+
 interface RuntimeConfig {
   config: SSHConnectionConfig
   initialCommand: string
@@ -126,6 +134,9 @@ interface ForwardGrantRow {
 }
 
 const HANDSHAKE_TIMEOUT_MS = 20_000
+const AUTH_CHALLENGE_TIMEOUT_MS = 60_000
+const AUTH_CHALLENGE_MAX_RESPONSE_LENGTH = 4096
+const OUTPUT_ACK_TIMEOUT_MS = 60_000
 const TERM_PATTERN = /^[A-Za-z0-9._+-]{1,64}$/
 const MONITOR_CACHE_MS = 3_000
 const MONITOR_EXEC_TIMEOUT_MS = 15_000
@@ -216,6 +227,8 @@ export class WebsshSession implements DurableObject {
   private sessionStartedAt = 0
   private readyInfo: SSHReadyInfo | null = null
   private hostKeyPending: HostKeyDecisionPending | null = null
+  private authChallengePending: AuthChallengePending | null = null
+  private outputAckPending: OutputAckPending | null = null
   private queue: Promise<void> = Promise.resolve()
   private finalized = false
   private initialCommand = ''
@@ -713,7 +726,7 @@ export class WebsshSession implements DurableObject {
       privateKey = secret.privateKey
     }
 
-    const expectedFingerprint = await trustedFingerprint(this.env.DB, this.userId, hostId)
+    const expectedFingerprint = await new WebsshHostKeysStore(this.env.DB, this.userId).anyTrusted(hostId)
     const term = TERM_PATTERN.test(host.term_type) ? host.term_type : 'xterm-256color'
     const config: SSHConnectionConfig = {
       host: host.host,
@@ -812,6 +825,7 @@ export class WebsshSession implements DurableObject {
       },
       output: (data) => this.onOutput(data),
       hostKey: (info) => this.onHostKey(info),
+      authChallenge: (challenge) => this.confirmAuthChallenge(challenge),
       ready: (info) => { void this.onReady(info).catch((error) => { void this.fail(error) }) },
       exit: (info) => {
         this.exitInfo = info
@@ -830,8 +844,9 @@ export class WebsshSession implements DurableObject {
       metadata: { algorithm: info.keyType, fingerprint: info.fingerprint, trust: info.trust },
     })
     try {
-      await recordHostKeySighting(this.env.DB, this.userId, hostId, info.keyType, info.fingerprint)
-      const decision = await hostKeyDecision(this.env.DB, this.userId, hostId, info.keyType, info.fingerprint)
+      const hostKeys = new WebsshHostKeysStore(this.env.DB, this.userId)
+      await hostKeys.recordSighting(hostId, info.keyType, info.fingerprint)
+      const decision = await hostKeys.check(hostId, info.keyType, info.fingerprint)
       if (decision.state === 'revoked') {
         await this.audit('host_key_changed', {
           hostId,
@@ -846,7 +861,7 @@ export class WebsshSession implements DurableObject {
       if (!(await isWebsshAutoTrustFirst(this.env.DB, this.userId))) {
         const accepted = await this.confirmFirstSeenHostKey(info)
         if (!accepted) return false
-        await autoTrustHostKey(this.env.DB, this.userId, hostId, info.keyType, info.fingerprint, Date.now())
+        await hostKeys.trust(hostId, info.keyType, info.fingerprint, Date.now())
         await this.audit('host_key_trusted', {
           hostId,
           metadata: { algorithm: info.keyType, fingerprint: info.fingerprint, mode: 'manual', reason: 'first_seen' },
@@ -854,7 +869,7 @@ export class WebsshSession implements DurableObject {
         return true
       }
       const now = Date.now()
-      await autoTrustHostKey(this.env.DB, this.userId, hostId, info.keyType, info.fingerprint, now)
+      await hostKeys.trust(hostId, info.keyType, info.fingerprint, now)
       await this.audit('host_key_trusted', {
         hostId,
         metadata: {
@@ -897,6 +912,46 @@ export class WebsshSession implements DurableObject {
     pending.resolve(accepted)
   }
 
+  private confirmAuthChallenge(challenge: {
+    name: string
+    instruction: string
+    prompts: Array<{ text: string; echo: boolean }>
+  }): Promise<string[]> {
+    if (this.authChallengePending || this.finalized || !this.ws) {
+      return Promise.reject(new SSHSessionError('auth_failed', 'SSH authentication challenge is unavailable'))
+    }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (this.authChallengePending?.timer !== timer) return
+        this.authChallengePending = null
+        reject(new SSHSessionError('auth_failed', 'SSH authentication challenge timed out'))
+      }, AUTH_CHALLENGE_TIMEOUT_MS)
+      this.authChallengePending = { promptCount: challenge.prompts.length, resolve, reject, timer }
+      this.sendFrame({
+        type: 'auth-challenge',
+        name: challenge.name,
+        instruction: challenge.instruction,
+        prompts: challenge.prompts,
+      })
+    })
+  }
+
+  private settleAuthChallenge(responses: string[] | null): void {
+    const pending = this.authChallengePending
+    if (!pending) return
+    this.authChallengePending = null
+    clearTimeout(pending.timer)
+    if (responses === null) {
+      pending.reject(new SSHSessionError('auth_failed', 'SSH authentication challenge was cancelled'))
+      return
+    }
+    if (responses.length !== pending.promptCount || responses.some((response) => typeof response !== 'string')) {
+      pending.reject(new SSHSessionError('auth_failed', 'Invalid SSH authentication challenge response'))
+      return
+    }
+    pending.resolve(responses)
+  }
+
   private async onReady(info: SSHReadyInfo): Promise<void> {
     if (this.finalized) return
     const now = Date.now()
@@ -908,15 +963,15 @@ export class WebsshSession implements DurableObject {
     )
       .bind(this.sessionId, this.userId, now)
       .run()
-    await recordHostKeySighting(
-      this.env.DB,
-      this.userId,
-      this.hostId,
-      info.hostKeyType,
-      info.hostKeyFingerprint,
-      now,
-    ).catch((error) => console.warn('[inkstone] WebSSH host key sighting failed:', failureMessage(error)))
-    await markHostConnected(this.env.DB, this.userId, this.hostId, now)
+    await new WebsshHostKeysStore(this.env.DB, this.userId)
+      .recordSighting(this.hostId, info.hostKeyType, info.hostKeyFingerprint, now)
+      .catch((error) => console.warn('[inkstone] WebSSH host key sighting failed:', failureMessage(error)))
+    await this.env.DB.prepare(
+      `UPDATE webssh_hosts SET last_connected_at = ?3
+        WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`,
+    )
+      .bind(this.userId, this.hostId, now)
+      .run()
       .catch((error) => console.warn('[inkstone] WebSSH host connected marker failed:', failureMessage(error)))
     void rememberRegionSuccess(this.env.DB, this.userId, this.hostId, this.egressRegion, now)
       .catch((error) => console.warn('[inkstone] WebSSH region memory failed:', failureMessage(error)))
@@ -961,7 +1016,10 @@ export class WebsshSession implements DurableObject {
       },
     })
     this.readySent = true
-    for (const chunk of this.preReadyOutput) this.writeOutput(chunk)
+    for (const chunk of this.preReadyOutput) {
+      const text = this.outputDecoder.decode(chunk, { stream: true })
+      if (text) this.sendFrame({ type: 'output', data: text, bytes: chunk.length })
+    }
     this.preReadyOutput = []
     this.preReadyBytes = 0
   }
@@ -1509,7 +1567,7 @@ export class WebsshSession implements DurableObject {
   }
 
 
-  private onOutput(data: Uint8Array): void {
+  private async onOutput(data: Uint8Array): Promise<void> {
     this.bytesOut += data.length
     if (this.recorder) this.recorder.tapOutput(data)
     else if (this.recordingRequested) {
@@ -1525,7 +1583,7 @@ export class WebsshSession implements DurableObject {
     }
     this.touch()
     if (this.readySent) {
-      this.writeOutput(data)
+      await this.writeOutput(data)
       return
     }
     if (this.preReadyBytes + data.length > WEBSSH_PRE_READY_OUTPUT_LIMIT) {
@@ -1536,9 +1594,27 @@ export class WebsshSession implements DurableObject {
     this.preReadyBytes += data.length
   }
 
-  private writeOutput(data: Uint8Array): void {
+  private async writeOutput(data: Uint8Array): Promise<void> {
     const text = this.outputDecoder.decode(data, { stream: true })
-    if (text) this.sendFrame({ type: 'output', data: text })
+    if (!text || !this.ws || this.outputAckPending) return
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (this.outputAckPending?.timer !== timer) return
+        this.outputAckPending = null
+        reject(new WebsshSessionFailure('output_backpressure', 'The browser did not acknowledge terminal output'))
+      }, OUTPUT_ACK_TIMEOUT_MS)
+      this.outputAckPending = { bytes: data.length, resolve, reject, timer }
+      this.sendFrame({ type: 'output', data: text, bytes: data.length })
+    })
+  }
+
+  private settleOutputAck(bytes: number | null): void {
+    const pending = this.outputAckPending
+    if (!pending) return
+    if (bytes !== null && bytes !== pending.bytes) return
+    this.outputAckPending = null
+    clearTimeout(pending.timer)
+    pending.resolve()
   }
 
   private writeInput(text: string): void {
@@ -1555,7 +1631,7 @@ export class WebsshSession implements DurableObject {
   private async onClosed(reason: string, error?: Error): Promise<void> {
     if (this.finalized) return
     const tail = this.outputDecoder.decode()
-    if (tail && this.readySent) this.sendFrame({ type: 'output', data: tail })
+    if (tail && this.readySent) this.sendFrame({ type: 'output', data: tail, bytes: 0 })
 
     if (error) {
       const code = failureCode(error)
@@ -1706,6 +1782,8 @@ export class WebsshSession implements DurableObject {
     if (this.finalized) return
     this.finalized = true
     this.settleHostKeyDecision(false)
+    this.settleAuthChallenge(null)
+    this.settleOutputAck(null)
     this.clearTimers()
     this.disposeSftp(new Error('The WebSSH session ended'))
     this.monitorSnapshot = null
@@ -1816,6 +1894,23 @@ export class WebsshSession implements DurableObject {
         return
       }
       if (this.hostKeyPending?.fingerprint === frame.fingerprint) this.settleHostKeyDecision(frame.accepted)
+      return
+    }
+    if (frame.type === 'output-ack') {
+      if (!Number.isSafeInteger(frame.bytes) || (frame.bytes as number) < 0) {
+        this.sendFrame({ type: 'error', code: 'bad_request', message: 'Invalid output acknowledgement' })
+        return
+      }
+      this.settleOutputAck(frame.bytes as number)
+      return
+    }
+    if (frame.type === 'auth-challenge-result') {
+      if (!Array.isArray(frame.responses) || frame.responses.length > 16
+        || frame.responses.some((response) => typeof response !== 'string' || response.length > AUTH_CHALLENGE_MAX_RESPONSE_LENGTH)) {
+        this.sendFrame({ type: 'error', code: 'bad_request', message: 'Invalid authentication challenge response' })
+        return
+      }
+      this.settleAuthChallenge(frame.responses)
       return
     }
     if (frame.type === 'resize') {

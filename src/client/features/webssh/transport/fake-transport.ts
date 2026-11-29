@@ -94,7 +94,7 @@ export class FakeTerminalTransport implements TerminalTransport {
   }
 
   private emit(text: string): void {
-    this.handlers.onOutput(text)
+    this.handlers.onOutput(text, () => {})
   }
 
   private handleChar(char: string): void {

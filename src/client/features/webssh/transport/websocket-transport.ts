@@ -26,11 +26,18 @@ const TERMINAL_ERROR_CODES = new Set([
   'forbidden',
   'host_key_changed',
   'host_key_rejected',
+  'host_invalid',
+  'host_blocked',
   'host_signature_invalid',
   'input_limit',
   'input_rejected',
+  'jump_failed',
+  'no_public_address',
   'not_found',
+  'port_blocked',
   'protocol_error',
+  'proxy_auth_failed',
+  'proxy_blocked',
   'pty_rejected',
   'session_expired',
   'ticket_expired',
@@ -132,8 +139,20 @@ export class WebSocketTerminalTransport implements TerminalTransport {
         this.clearPongTimer()
         return
       }
+      if (frame.type === 'host-key') {
+        void Promise.resolve(this.handlers.onHostKey?.(frame) ?? false)
+          .then((accepted) => this.sendFrame({ type: 'host-key-result', fingerprint: frame.fingerprint, accepted }))
+          .catch(() => this.sendFrame({ type: 'host-key-result', fingerprint: frame.fingerprint, accepted: false }))
+        return
+      }
+      if (frame.type === 'auth-challenge') {
+        void Promise.resolve(this.handlers.onAuthChallenge?.(frame) ?? [])
+          .then((responses) => this.sendFrame({ type: 'auth-challenge-result', responses }))
+          .catch(() => this.sendFrame({ type: 'auth-challenge-result', responses: [] }))
+        return
+      }
       if (frame.type === 'output') {
-        this.handlers.onOutput(frame.data)
+        this.handlers.onOutput(frame.data, () => this.sendFrame({ type: 'output-ack', bytes: frame.bytes }))
         return
       }
       if (frame.type === 'exit') {
@@ -143,7 +162,7 @@ export class WebSocketTerminalTransport implements TerminalTransport {
         return
       }
       if (frame.type === 'error') {
-        const retryRegion = regionRetryTarget(frame.egress, this.regionRetryUsed)
+        const retryRegion = isTerminalErrorCode(frame.code) ? null : regionRetryTarget(frame.egress, this.regionRetryUsed)
         if (retryRegion) {
           this.regionRetryUsed = true
           this.retryFrom = this.currentRegion
@@ -158,7 +177,7 @@ export class WebSocketTerminalTransport implements TerminalTransport {
             // The old socket is already going away; the new session is the next attempt.
           }
           this.handlers.onPhase({ phase: 'connecting' })
-          this.handlers.onOutput(`\r\n\x1b[33m${t('webssh.egress.region.retry_note', { region: retryRegion })}\x1b[0m\r\n`)
+          this.handlers.onOutput(`\r\n\x1b[33m${t('webssh.egress.region.retry_note', { region: retryRegion })}\x1b[0m\r\n`, () => {})
           void this.open()
           return
         }

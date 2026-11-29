@@ -179,7 +179,6 @@ export class SSHSession {
   private authRequestSent = false
   private passwordAuthMethod: 'password' | 'keyboard-interactive' = 'password'
   private keyboardInteractiveRounds = 0
-  private keyboardInteractivePasswordSent = false
   private pendingChannelRequest: 'pty' | 'shell' | null = null
   private inputQueue: Uint8Array[] = []
   private queueHeadOffset = 0
@@ -819,18 +818,23 @@ export class SSHSession {
       let responses: string[]
       if (challenge.prompts.length === 0) {
         responses = []
-      } else {
-        if (this.keyboardInteractivePasswordSent || this.config.password === undefined) {
-          throw new SSHSessionError('auth_failed', 'SSH keyboard-interactive requested credentials more than once')
+      } else if (this.config.password !== undefined
+        && SSHAuth.isSupportedPasswordPrompt(challenge, { username: this.config.username, host: this.config.host })) {
+        responses = [this.config.password]
+      } else if (this.sink.authChallenge) {
+        responses = await this.sink.authChallenge(challenge)
+        if (!Array.isArray(responses) || responses.length !== challenge.prompts.length
+          || responses.some((response) => typeof response !== 'string')) {
+          throw new SSHSessionError('auth_failed', 'Invalid SSH keyboard-interactive response')
         }
-        responses = SSHAuth.passwordResponsesForChallenge(challenge, this.config.password, {
+      } else {
+        responses = SSHAuth.passwordResponsesForChallenge(challenge, this.config.password ?? '', {
           username: this.config.username,
           host: this.config.host,
         })
       }
       const response = SSHAuth.buildKeyboardInteractiveResponse(responses)
       if (responses.length > 0) {
-        this.keyboardInteractivePasswordSent = true
         this.config.password = undefined
       }
       await this.sendEncrypted(response)
@@ -859,10 +863,19 @@ export class SSHSession {
     if (type === SSH_MSG_USERAUTH_FAILURE) {
       if (!this.authRequestSent) throw new SSHSessionError('auth_failed', 'SSH authentication failed before credentials were sent')
       const methods = this.validateAuthFailure(payload)
+      if (methods.partialSuccess) {
+        this.config.password = undefined
+        if (this.config.authMethod === 'password' && methods.methods.includes('keyboard-interactive')) {
+          this.passwordAuthMethod = 'keyboard-interactive'
+          await this.sendEncrypted(SSHAuth.buildKeyboardInteractiveAuthRequest(this.config.username))
+          return
+        }
+        throw new SSHSessionError('auth_failed', 'The remaining SSH authentication factor is not supported')
+      }
       if (this.config.authMethod === 'password'
         && this.passwordAuthMethod === 'password'
         && this.config.password !== undefined
-        && methods.includes('keyboard-interactive')) {
+        && methods.methods.includes('keyboard-interactive')) {
         this.passwordAuthMethod = 'keyboard-interactive'
         await this.sendEncrypted(SSHAuth.buildKeyboardInteractiveAuthRequest(this.config.username))
         return
@@ -921,14 +934,14 @@ export class SSHSession {
     }
     if (type === SSH_MSG_CHANNEL_DATA) {
       const output = channel.handleChannelData(payload)
-      this.sink.output(output)
+      await this.sink.output(output)
       await this.adjustLocalWindow(channel)
       return
     }
     if (type === SSH_MSG_CHANNEL_EXTENDED_DATA) {
       const output = channel.handleExtendedData(payload)
       // stderr and stdout reach the terminal in arrival order, exactly as a real tty does.
-      this.sink.output(output)
+      await this.sink.output(output)
       await this.adjustLocalWindow(channel)
       return
     }
@@ -1415,7 +1428,7 @@ export class SSHSession {
     if (offset !== payload.length) throw new SSHSessionError('protocol_error', 'Malformed SSH debug message')
   }
 
-  private validateAuthFailure(payload: Uint8Array): string[] {
+  private validateAuthFailure(payload: Uint8Array): { methods: string[]; partialSuccess: boolean } {
     if (payload.length < 6) throw new SSHSessionError('auth_failed', 'Malformed SSH authentication failure')
     const methodsLength = readUint32(payload, 1)
     if (methodsLength > payload.length - 6 || methodsLength + 6 !== payload.length) {
@@ -1423,7 +1436,6 @@ export class SSHSession {
     }
     const partialSuccess = payload[payload.length - 1]
     if (partialSuccess > 1) throw new SSHSessionError('auth_failed', 'Malformed SSH authentication partial-success flag')
-    if (partialSuccess === 1) throw new SSHSessionError('auth_failed', 'Multi-factor SSH authentication is not supported')
     let methods: string
     try {
       methods = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(payload.subarray(5, 5 + methodsLength))
@@ -1433,7 +1445,7 @@ export class SSHSession {
     if (methods && methods.split(',').some((method) => method.length === 0 || !/^[A-Za-z0-9@._+-]+$/.test(method))) {
       throw new SSHSessionError('auth_failed', 'Malformed SSH authentication methods')
     }
-    return methods ? methods.split(',') : []
+    return { methods: methods ? methods.split(',') : [], partialSuccess: partialSuccess === 1 }
   }
 
   private isHostKeyAlgorithmCompatible(negotiated: string | null, keyType: string): boolean {

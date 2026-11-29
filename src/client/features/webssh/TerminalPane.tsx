@@ -27,6 +27,7 @@ import { copyText } from '../../lib/clipboard'
 import { useMediaQuery } from '../../lib/hooks'
 import { useUi } from '../../store/ui'
 import { Button, IconButton, Spinner } from '../../components/primitives'
+import { Field, Input } from '../../components/form'
 import { Modal, Tooltip, confirm, useDialogFocus, useEscape, useLockScroll } from '../../components/overlay'
 import { assessInput, commandFromPromptLine, detectCommandRisk, stripInputSequences, type CommandRiskMatch, type CommandRiskResult } from './command-risk'
 import type { WebsshAiTerminalSource } from './WebsshAiPanel'
@@ -35,7 +36,7 @@ import type { WebsshAppearance } from './appearance'
 import { TERMINAL_SEARCH_DECORATIONS, resolveTerminalTheme } from './terminal-themes'
 import { TerminalSearchBar } from './TerminalSearchBar'
 import type { TerminalSettings } from './prefs'
-import type { TerminalTransportFactory } from './transport/types'
+import type { TerminalAuthChallenge, TerminalHostKeyRequest, TerminalTransportFactory } from './transport/types'
 import { MAX_RECONNECT_ATTEMPTS } from './session-retry'
 import { useTerminalSession, type TerminalSessionPhase } from './use-terminal-session'
 import { useXterm, type XtermController } from './use-xterm'
@@ -104,7 +105,7 @@ export function TerminalPane({
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const paneRef = useRef<HTMLDivElement | null>(null)
-  const writeRef = useRef<(data: string) => void>(() => {})
+  const writeRef = useRef<(data: string, callback?: () => void) => void>(() => {})
   const apiRef = useRef<XtermController | null>(null)
   const insertTokenRef = useRef(0)
   const cwdRef = useRef(homePath)
@@ -123,6 +124,11 @@ export function TerminalPane({
   const [searchResults, setSearchResults] = useState({ resultIndex: -1, resultCount: 0 })
   const [riskNotice, setRiskNotice] = useState<CommandRiskResult>({ level: 'safe', matches: [] })
   const [pendingDanger, setPendingDanger] = useState<{ command: string; matches: CommandRiskMatch[]; sendOnConfirm: string } | null>(null)
+  const [hostKeyRequest, setHostKeyRequest] = useState<TerminalHostKeyRequest | null>(null)
+  const hostKeyResolverRef = useRef<((accepted: boolean) => void) | null>(null)
+  const [authChallenge, setAuthChallenge] = useState<TerminalAuthChallenge | null>(null)
+  const [authResponses, setAuthResponses] = useState<string[]>([])
+  const authResolverRef = useRef<((responses: string[]) => void) | null>(null)
 
   const coarsePointer = useMediaQuery('(pointer: coarse)')
   const narrow = useMediaQuery('(max-width: 767px)')
@@ -138,23 +144,73 @@ export function TerminalPane({
     [settings.theme, isDark, appearance.terminalColors, appearance.surfaceOpacity],
   )
 
+  const requestHostKey = (request: TerminalHostKeyRequest): Promise<boolean> => {
+    hostKeyResolverRef.current?.(false)
+    return new Promise((resolve) => {
+      hostKeyResolverRef.current = resolve
+      setHostKeyRequest(request)
+    })
+  }
+
+  const settleHostKey = (accepted: boolean) => {
+    hostKeyResolverRef.current?.(accepted)
+    hostKeyResolverRef.current = null
+    setHostKeyRequest(null)
+    apiRef.current?.focus()
+  }
+
+  const requestAuthChallenge = (challenge: TerminalAuthChallenge): Promise<string[]> => {
+    authResolverRef.current?.([])
+    return new Promise((resolve) => {
+      authResolverRef.current = resolve
+      setAuthResponses(challenge.prompts.map(() => ''))
+      setAuthChallenge(challenge)
+    })
+  }
+
+  const settleAuthChallenge = (responses: string[] | null) => {
+    authResolverRef.current?.(responses ?? [])
+    authResolverRef.current = null
+    setAuthChallenge(null)
+    setAuthResponses([])
+    apiRef.current?.focus()
+  }
+
+  useEffect(() => () => {
+    hostKeyResolverRef.current?.(false)
+    authResolverRef.current?.([])
+  }, [])
+
   const connection = useTerminalSession({
     createTransport,
     initialCols: dimensions.cols,
     initialRows: dimensions.rows,
-    onOutput: (data) => {
+    onOutput: (data, ack) => {
       const oscPath = parseOsc7Path(data)
       if (oscPath) {
         cwdRef.current = oscPath
         onCwd?.(oscPath)
       }
-      writeRef.current(data)
+      writeRef.current(data, ack)
       // The last command's output is what a diagnosis needs; keep a bounded tail so a noisy build
       // cannot grow the buffer without limit.
       outputSinceCommandRef.current = (outputSinceCommandRef.current + data).slice(-20000)
     },
     onSessionId,
+    onHostKey: requestHostKey,
+    onAuthChallenge: requestAuthChallenge,
   })
+
+  useEffect(() => {
+    if (connection.phase !== 'closed' && connection.phase !== 'failed') return
+    hostKeyResolverRef.current?.(false)
+    authResolverRef.current?.([])
+    hostKeyResolverRef.current = null
+    authResolverRef.current = null
+    setHostKeyRequest(null)
+    setAuthChallenge(null)
+    setAuthResponses([])
+  }, [connection.phase])
 
   /**
    * Typed input, with the line tracker, the cwd tracker and the danger gate on the way through.
@@ -505,7 +561,7 @@ export function TerminalPane({
       aria-labelledby={fullscreen ? undefined : `${panelId}-tab-${session.id}`}
       aria-hidden={!active}
       className={cn(
-        'flex min-h-0 flex-col',
+        'flex min-h-0 min-w-0 flex-col overflow-hidden',
         fullscreen
           ? 'fixed inset-0 z-[var(--z-top)] bg-[var(--bg-base)]'
           : cn('absolute inset-0', appearance.background ? 'bg-transparent' : 'bg-[var(--bg-editor)]'),
@@ -645,6 +701,73 @@ export function TerminalPane({
           )}
         </div>
       </div>
+      <Modal
+        open={authChallenge !== null}
+        onClose={() => settleAuthChallenge(null)}
+        title={t('webssh.auth.title')}
+        description={t('webssh.auth.description')}
+        width={520}
+        footer={
+          <>
+            <Button variant="ghost" data-autofocus onClick={() => settleAuthChallenge(null)}>
+              {t('webssh.actions.cancel')}
+            </Button>
+            <Button variant="primary" onClick={() => settleAuthChallenge(authResponses)}>
+              {t('webssh.auth.submit')}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          {authChallenge?.name && <p className="text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">{authChallenge.name}</p>}
+          {authChallenge?.instruction && <p className="whitespace-pre-wrap text-[length:var(--text-12-5)] text-[var(--text-secondary)]">{authChallenge.instruction}</p>}
+          {authChallenge?.prompts.map((prompt, index) => (
+            <Field key={`${index}-${prompt.text}`} label={prompt.text || t('webssh.auth.prompt', { index: index + 1 })}>
+              <Input
+                type={prompt.echo ? 'text' : 'password'}
+                value={authResponses[index] ?? ''}
+                maxLength={4096}
+                autoComplete="off"
+                onChange={(event) => setAuthResponses((current) => current.map((value, position) => position === index ? event.target.value : value))}
+              />
+            </Field>
+          ))}
+        </div>
+      </Modal>
+      <Modal
+        open={hostKeyRequest !== null}
+        onClose={() => settleHostKey(false)}
+        title={t('webssh.fingerprint.title')}
+        description={t('webssh.fingerprint.description')}
+        width={540}
+        footer={
+          <>
+            <Button variant="ghost" data-autofocus onClick={() => settleHostKey(false)}>
+              {t('webssh.actions.cancel')}
+            </Button>
+            <Button variant="primary" onClick={() => settleHostKey(true)}>
+              {t('webssh.fingerprint.trust')}
+            </Button>
+          </>
+        }
+      >
+        <dl className="space-y-3 text-[length:var(--text-12-5)]">
+          <div>
+            <dt className="text-[var(--text-tertiary)]">{t('webssh.fingerprint.algorithm')}</dt>
+            <dd className="font-mono text-[var(--text-primary)]">{hostKeyRequest?.keyType}</dd>
+          </div>
+          <div>
+            <dt className="text-[var(--text-tertiary)]">{t('webssh.fingerprint.value')}</dt>
+            <dd className="break-all font-mono text-[var(--text-primary)]">{hostKeyRequest?.fingerprint}</dd>
+          </div>
+          {hostKeyRequest?.expectedFingerprint && (
+            <div>
+              <dt className="text-[var(--text-tertiary)]">{t('webssh.fingerprint.trusted_fingerprint', { fingerprint: '' })}</dt>
+              <dd className="break-all font-mono text-[var(--text-danger)]">{hostKeyRequest.expectedFingerprint}</dd>
+            </div>
+          )}
+        </dl>
+      </Modal>
       <Modal
         open={pendingDanger !== null}
         onClose={() => {
