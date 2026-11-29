@@ -158,7 +158,7 @@ export function LocalMaintenancePanel({ driver, schema, ensureWritable, onSchema
             <Input value={ftsName} onChange={(event) => setFtsName(event.target.value)} aria-label={t('development.database.local.fts_name')} className="h-8 w-40" spellCheck={false} />
           </Field>
           <Field label={t('development.database.local.fts_columns')}>
-            <Input value={ftsColumns} onChange={(event) => setFtsColumns(event.target.value)} placeholder="title, body" aria-label={t('development.database.local.fts_columns')} className="h-8 min-w-48 flex-1" spellCheck={false} />
+            <Input value={ftsColumns} onChange={(event) => setFtsColumns(event.target.value)} placeholder={t('development.database.local.fts_columns_placeholder')} aria-label={t('development.database.local.fts_columns')} className="h-8 min-w-48 flex-1" spellCheck={false} />
           </Field>
           <Field label={t('development.database.local.fts_content')}>
             <Input value={ftsContent} onChange={(event) => setFtsContent(event.target.value)} aria-label={t('development.database.local.fts_content')} className="h-8 w-40" spellCheck={false} />

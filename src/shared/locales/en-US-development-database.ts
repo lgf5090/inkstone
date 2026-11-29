@@ -991,6 +991,7 @@ export const EN_US_DEVELOPMENT_DATABASE = {
   "development.database.local.fts5": "FTS5 virtual tables",
   "development.database.local.fts_name": "Table name",
   "development.database.local.fts_columns": "Columns (comma-separated)",
+  "development.database.local.fts_columns_placeholder": "title, body",
   "development.database.local.fts_content": "Content table (optional)",
   "development.database.local.fts_create": "Create FTS5 table",
   "development.database.local.integrity": "Check integrity",

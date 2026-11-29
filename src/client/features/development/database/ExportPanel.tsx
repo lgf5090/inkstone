@@ -10,6 +10,7 @@ import { confirm } from '../../../components/overlay'
 import { ToolbarPanel } from './ToolbarPanel'
 import { createExport, deleteExport, fetchExportBlob, listExports } from './api'
 import { downloadBlob, exportFilename, exportMimeType, selectExportRows, toCsv, toDelimited, toInsertSql, toJson, type ExportRowScope } from './export-utils'
+import { readJsonPreference, writeJsonPreference } from './preferences'
 
 type UiFormat = 'csv' | 'delimited' | 'json' | 'sql'
 type Target = 'clipboard' | 'file'
@@ -38,18 +39,11 @@ const DEFAULTS: ExportSettings = {
 }
 
 function loadSettings(): ExportSettings {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return DEFAULTS
-    const parsed = JSON.parse(raw) as Partial<ExportSettings>
-    const scope = parsed.scope === 'page' || parsed.scope === 'selected' || parsed.scope === 'visible'
-      ? parsed.scope
-      : DEFAULTS.scope
-    return { ...DEFAULTS, ...parsed, scope }
-  } catch (error) {
-    console.warn('[inkstone] Development database export preferences could not be read:', error)
-    return DEFAULTS
-  }
+  const parsed = readJsonPreference<Partial<ExportSettings>>(STORAGE_KEY, {})
+  const scope = parsed.scope === 'page' || parsed.scope === 'selected' || parsed.scope === 'visible'
+    ? parsed.scope
+    : DEFAULTS.scope
+  return { ...DEFAULTS, ...parsed, scope }
 }
 
 function parseEscapes(value: string): string {
@@ -131,11 +125,7 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
   }
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
-    } catch (error) {
-      console.warn('[inkstone] Development database export preferences could not be saved:', error)
-    }
+    writeJsonPreference(STORAGE_KEY, settings)
   }, [settings])
 
   const selected = selectExportRows(rows, selectedRows, settings.scope, pageRows)

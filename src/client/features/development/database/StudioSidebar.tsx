@@ -39,6 +39,7 @@ import { Modal, Tooltip } from '../../../components/overlay'
 import { GuardPanel } from './GuardPanel'
 import { getDatabaseCapabilities, type LocalSqliteRecent } from './drivers'
 import { databaseCapabilitySummary } from './capability-text'
+import { readJsonPreference, writeJsonPreference } from './preferences'
 import type { ConnectionGuard } from './guards'
 import { consumePendingStudioObjectLocation, STUDIO_OBJECT_LOCATION_EVENT, type StudioObjectLocation, type StudioSelection } from './types'
 
@@ -131,38 +132,27 @@ function metadataText(value: unknown, max: number): string {
 }
 
 function readConnectionMetadata(): ConnectionMetadataMap {
-  try {
-    const raw = localStorage.getItem(CONNECTION_METADATA_STORAGE_KEY)
-    if (!raw) return {}
-    const parsed: unknown = JSON.parse(raw)
-    if (!isRecord(parsed)) return {}
-    const next: ConnectionMetadataMap = Object.create(null) as ConnectionMetadataMap
-    for (const [id, value] of Object.entries(parsed)) {
-      if (!id || id.length > 200 || !isRecord(value)) continue
-      const color = CONNECTION_COLORS.find((candidate) => candidate === value.color) ?? 'accent'
-      const lastUsedAt = typeof value.lastUsedAt === 'number' && Number.isFinite(value.lastUsedAt)
-        ? Math.max(0, Math.floor(value.lastUsedAt))
-        : 0
-      next[id] = {
-        group: metadataText(value.group, CONNECTION_GROUP_MAX_CHARS),
-        color,
-        environment: metadataText(value.environment, CONNECTION_ENVIRONMENT_MAX_CHARS),
-        lastUsedAt,
-      }
+  const parsed = readJsonPreference<unknown>(CONNECTION_METADATA_STORAGE_KEY, {})
+  if (!isRecord(parsed)) return {}
+  const next: ConnectionMetadataMap = Object.create(null) as ConnectionMetadataMap
+  for (const [id, value] of Object.entries(parsed)) {
+    if (!id || id.length > 200 || !isRecord(value)) continue
+    const color = CONNECTION_COLORS.find((candidate) => candidate === value.color) ?? 'accent'
+    const lastUsedAt = typeof value.lastUsedAt === 'number' && Number.isFinite(value.lastUsedAt)
+      ? Math.max(0, Math.floor(value.lastUsedAt))
+      : 0
+    next[id] = {
+      group: metadataText(value.group, CONNECTION_GROUP_MAX_CHARS),
+      color,
+      environment: metadataText(value.environment, CONNECTION_ENVIRONMENT_MAX_CHARS),
+      lastUsedAt,
     }
-    return next
-  } catch (error) {
-    console.warn('[inkstone] Development database connection metadata could not be read:', error)
-    return {}
   }
+  return next
 }
 
 function writeConnectionMetadata(metadata: ConnectionMetadataMap): void {
-  try {
-    localStorage.setItem(CONNECTION_METADATA_STORAGE_KEY, JSON.stringify(metadata))
-  } catch (error) {
-    console.warn('[inkstone] Development database connection metadata could not be saved:', error)
-  }
+  writeJsonPreference(CONNECTION_METADATA_STORAGE_KEY, metadata)
 }
 
 function metadataFor(connection: DatabaseConnectionView, metadata: ConnectionMetadataMap): ConnectionMetadata {

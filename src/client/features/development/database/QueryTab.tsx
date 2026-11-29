@@ -56,6 +56,7 @@ import { getDatabaseCapabilities, isAbortError, type StudioDriver } from './driv
 import { databaseCapabilityReason } from './capability-text'
 import { useQueryExecution } from './use-query-execution'
 import { buildQueryInsights } from './query-insights'
+import { readJsonPreference, writeJsonPreference } from './preferences'
 import { bindPlaceholders, bindSqlStatements, findPlaceholders, type PlaceholderValues } from './placeholders'
 import { formatSql } from './format-sql'
 import {
@@ -136,7 +137,7 @@ function savedQueryEntry(value: unknown, connectionId: string): SavedQuery | nul
 }
 
 function readSavedQueryMetadata(connectionId: string): SavedQueryMetadataMap {
-  const value = readLocal<unknown>(`${LOCAL_SAVED_METADATA_PREFIX}${connectionId}`, {})
+  const value = readJsonPreference<unknown>(`${LOCAL_SAVED_METADATA_PREFIX}${connectionId}`, {})
   if (!isRecord(value)) return {}
   const metadata: SavedQueryMetadataMap = Object.create(null) as SavedQueryMetadataMap
   for (const [id, entry] of Object.entries(value)) {
@@ -193,24 +194,6 @@ function withSavedQueryMetadata(entry: SavedQuery, parameters: SavedParameterTem
 
 function savedQueryKey(name: string, namespace: string): string {
   return `${namespace.trim().toLowerCase()}\u0000${name.trim().toLowerCase()}`
-}
-
-function readLocal<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as T) : fallback
-  } catch (error) {
-    console.warn('[inkstone] Development database local data could not be read:', error)
-    return fallback
-  }
-}
-
-function writeLocal(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value))
-  } catch (error) {
-    console.warn('[inkstone] Development database local data could not be saved:', error)
-  }
 }
 
 function historyEntry(value: unknown): QueryHistoryEntry {
@@ -390,8 +373,8 @@ export function QueryTab({
 
   const commitSaved = useCallback((next: SavedQuery[]) => {
     setSaved(next)
-    if (isLocal) writeLocal(`${LOCAL_SAVED_PREFIX}${connectionId}`, next)
-    else writeLocal(`${LOCAL_SAVED_METADATA_PREFIX}${connectionId}`, savedQueryMetadata(next))
+    if (isLocal) writeJsonPreference(`${LOCAL_SAVED_PREFIX}${connectionId}`, next)
+    else writeJsonPreference(`${LOCAL_SAVED_METADATA_PREFIX}${connectionId}`, savedQueryMetadata(next))
   }, [connectionId, isLocal])
 
   const namespace = useMemo(() => {
@@ -443,12 +426,12 @@ export function QueryTab({
             metadata,
           )
           setSaved(merged)
-          writeLocal(`${LOCAL_SAVED_METADATA_PREFIX}${connectionId}`, savedQueryMetadata(merged))
+          writeJsonPreference(`${LOCAL_SAVED_METADATA_PREFIX}${connectionId}`, savedQueryMetadata(merged))
         })
         .catch((cause) => onError(describeError(cause)))
     } else {
-      setHistory(readLocal<unknown[]>(`${LOCAL_HISTORY_PREFIX}${connectionId}`, []).slice(0, HISTORY_LIMIT_MAX).map(historyEntry))
-      setSaved(readLocal<unknown[]>(`${LOCAL_SAVED_PREFIX}${connectionId}`, [])
+      setHistory(readJsonPreference<unknown[]>(`${LOCAL_HISTORY_PREFIX}${connectionId}`, []).slice(0, HISTORY_LIMIT_MAX).map(historyEntry))
+      setSaved(readJsonPreference<unknown[]>(`${LOCAL_SAVED_PREFIX}${connectionId}`, [])
         .map((entry) => savedQueryEntry(entry, connectionId))
         .filter((entry): entry is SavedQuery => entry !== null))
     }
@@ -485,7 +468,7 @@ export function QueryTab({
     }
     setHistory((current) => {
       const next = [entry, ...current.filter((item) => item.query !== text)].slice(0, historyLimited)
-      if (isLocal) writeLocal(`${LOCAL_HISTORY_PREFIX}${connectionId}`, next)
+      if (isLocal) writeJsonPreference(`${LOCAL_HISTORY_PREFIX}${connectionId}`, next)
       return next
     })
   }, [connectionId, historyLimited, isLocal])
@@ -895,7 +878,7 @@ export function QueryTab({
       } else {
         const next = history.slice(0, historyLimited)
         setHistory(next)
-        writeLocal(`${LOCAL_HISTORY_PREFIX}${connectionId}`, next)
+        writeJsonPreference(`${LOCAL_HISTORY_PREFIX}${connectionId}`, next)
       }
       setSettingsOpen(false)
     } catch (cause) {
@@ -1307,7 +1290,7 @@ export function QueryTab({
             if (!ok) return
             if (!isLocal) await clearHistory(connectionId)
             setHistory([])
-            if (isLocal) writeLocal(`${LOCAL_HISTORY_PREFIX}${connectionId}`, [])
+            if (isLocal) writeJsonPreference(`${LOCAL_HISTORY_PREFIX}${connectionId}`, [])
           })().catch((cause) => onError(cause instanceof Error ? cause.message : String(cause))) }}>
             <Trash2 size={13} />
             {t('development.database.query.clear_history')}

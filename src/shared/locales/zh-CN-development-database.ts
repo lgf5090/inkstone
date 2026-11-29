@@ -991,6 +991,7 @@ export const ZH_CN_DEVELOPMENT_DATABASE = {
   "development.database.local.fts5": "FTS5 虚拟表",
   "development.database.local.fts_name": "表名",
   "development.database.local.fts_columns": "列（逗号分隔）",
+  "development.database.local.fts_columns_placeholder": "标题, 正文",
   "development.database.local.fts_content": "内容表（可选）",
   "development.database.local.fts_create": "创建 FTS5 表",
   "development.database.local.integrity": "完整性检查",

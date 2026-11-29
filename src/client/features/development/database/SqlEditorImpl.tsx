@@ -48,27 +48,20 @@ import { RangeSet, RangeSetBuilder } from '@codemirror/state'
 import { t } from '../../../lib/i18n'
 import { findStatementRangeAt } from '@shared/development/database/sql-utils'
 import { SQLITE_FUNCTIONS } from './sqlite-functions'
+import { readTextPreference, writeTextPreference } from './preferences'
 
 const FONT_SIZE_KEY = 'inkstone.development.database.editor-font'
 const FONT_SIZE_MIN = 10
 const FONT_SIZE_MAX = 24
 
 function loadFontSize(): number {
-  try {
-    const value = Number.parseInt(localStorage.getItem(FONT_SIZE_KEY) ?? '', 10)
-    if (Number.isFinite(value)) return Math.max(FONT_SIZE_MIN, Math.min(FONT_SIZE_MAX, value))
-  } catch (error) {
-    console.warn('[inkstone] Development database editor font size could not be read:', error)
-  }
+  const value = Number.parseInt(readTextPreference(FONT_SIZE_KEY) ?? '', 10)
+  if (Number.isFinite(value)) return Math.max(FONT_SIZE_MIN, Math.min(FONT_SIZE_MAX, value))
   return 13
 }
 
 function saveFontSize(value: number): void {
-  try {
-    localStorage.setItem(FONT_SIZE_KEY, String(value))
-  } catch (error) {
-    console.warn('[inkstone] Development database editor font size could not be saved:', error)
-  }
+  writeTextPreference(FONT_SIZE_KEY, String(value))
 }
 
 type DecorationSet = RangeSet<Decoration>
