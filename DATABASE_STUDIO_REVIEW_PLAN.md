@@ -718,6 +718,7 @@ npm run build
 | DATA-FIX-02/07 | P1 | TODO | - | - |
 | DATA-FIX-05 | P1 | DONE | 8e4d5b899 | 完整列/表约束差异 10 项通过 |
 | DATA-FIX-08 | P1 | DONE | 8e4d5b899 | Compare 截断/重复键/并发重读 14 项通过；core 47 项通过 |
+| DATA-GEN-01 | P2 | DONE | ca29d541a | 数据生成配置边界与 UI 错误态 1 项通过；ESLint 通过 |
 | UI-FIX-01/03/04 | P1 | TODO | - | - |
 | RES-01 | P1/P2 | DONE | b09cc2e20 | 限流/并发/导出配额 69 项通过 |
 | RES-02 | P1/P2 | DONE | b09cc2e20 | MCP 真实 tools/call 预算通过 |
