@@ -146,6 +146,7 @@ async function fileAccessForRow(
   viewerId: string | null,
   shareToken: string | undefined,
 ): Promise<FileAccess | null> {
+  if (row.memo_deleted === 1 || row.memo_parent_deleted === 1) return null
   if (viewerId && viewerId === row.user_id) return 'owner'
   if (row.memo_encrypted === 1 || row.memo_parent_encrypted === 1) return null
   if (!row.memo_id) return null

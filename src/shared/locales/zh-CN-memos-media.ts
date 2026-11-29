@@ -52,7 +52,6 @@ export const ZH_CN_MEMOS_MEDIA = {
     "memos.attachments.library.delete_failed": "附件删除失败",
     "memos.attachments.library.source_memo": "来自 {title}",
     "memos.attachments.library.source_memo_untitled": "无标题 memo",
-    "memos.attachments.library.counts_failed": "筛选计数不可用。",
     "memos.attachments.library.load_more_failed": "更多附件加载失败",
     "memos.attachments.library.error_title": "附件加载失败",
     "memos.map.count": "{count} 条带位置的 memo",

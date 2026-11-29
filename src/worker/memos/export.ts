@@ -135,7 +135,7 @@ export async function buildMemoExport(
     `SELECT COUNT(*) AS memos,
             COALESCE(SUM(LENGTH(CAST(content AS BLOB)) + LENGTH(CAST(content_cipher AS BLOB))), 0) AS content_bytes
        FROM memos_items
-      WHERE user_id = ?1`,
+      WHERE user_id = ?1 AND deleted_at IS NULL`,
   )
     .bind(userId)
     .first<MemoAggregateRow>()
@@ -143,7 +143,7 @@ export async function buildMemoExport(
     `SELECT COUNT(*) AS attachments,
             COALESCE(SUM(a.size), 0) AS attachment_bytes
        FROM memos_attachments a
-       JOIN memos_items i ON i.id = a.memo_id AND i.user_id = ?1
+       JOIN memos_items i ON i.id = a.memo_id AND i.user_id = ?1 AND i.deleted_at IS NULL
       WHERE a.user_id = ?1`,
   )
     .bind(userId)
@@ -173,7 +173,7 @@ export async function buildMemoExport(
   const memoRows = (await env.DB.prepare(
     `SELECT ${MEMO_COLUMNS}
        FROM memos_items
-      WHERE user_id = ?1
+      WHERE user_id = ?1 AND deleted_at IS NULL
       ORDER BY parent_id IS NOT NULL ASC, created_at ASC, id ASC`,
   )
     .bind(userId)
@@ -181,7 +181,7 @@ export async function buildMemoExport(
   const tagRows = (await env.DB.prepare(
     `SELECT t.memo_id, t.tag
        FROM memos_tags t
-       JOIN memos_items i ON i.id = t.memo_id AND i.user_id = ?1
+       JOIN memos_items i ON i.id = t.memo_id AND i.user_id = ?1 AND i.deleted_at IS NULL
       ORDER BY t.memo_id ASC, t.tag ASC`,
   )
     .bind(userId)
@@ -189,8 +189,8 @@ export async function buildMemoExport(
   const relationRows = (await env.DB.prepare(
     `SELECT r.memo_id, r.related_memo_id
        FROM memos_relations r
-       JOIN memos_items source ON source.id = r.memo_id AND source.user_id = ?1
-       JOIN memos_items target ON target.id = r.related_memo_id AND target.user_id = ?1
+       JOIN memos_items source ON source.id = r.memo_id AND source.user_id = ?1 AND source.deleted_at IS NULL
+       JOIN memos_items target ON target.id = r.related_memo_id AND target.user_id = ?1 AND target.deleted_at IS NULL
       ORDER BY r.memo_id ASC, r.created_at ASC, r.related_memo_id ASC`,
   )
     .bind(userId)

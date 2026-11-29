@@ -310,7 +310,7 @@ export function MemosPublicApp({ route }: { route: MemoPublicView }): ReactEleme
           className="ml-auto inline-flex min-h-10 shrink-0 items-center gap-1 rounded-[var(--r-sm)] px-1.5 text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] md:min-h-0"
         >
           <ArrowLeft size={13} aria-hidden="true" />
-          <span>Inkstone</span>
+          <span>{t('memos.public.back_to_inkstone')}</span>
         </a>
       </header>
       <main className="min-h-0 flex-1 overflow-y-auto">

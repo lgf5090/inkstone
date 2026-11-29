@@ -93,6 +93,18 @@ describe('memo list and detail', () => {
     expect(callOf(fetchMock, 2)[0]).toBe('/api/memos/memo1/restore')
     expect(callOf(fetchMock, 2)[1].method).toBe('POST')
   })
+
+  it('lists trash and permanently deletes or restores versions', async () => {
+    const fetchMock = stubFetch({ items: [], nextCursor: null, versions: [], id: 'memo1' })
+    await memosApi.purge('memo1')
+    await memosApi.trash.list('next')
+    await memosApi.versions.list('memo1')
+    await memosApi.versions.restore('memo1', 'version1')
+    expect(callOf(fetchMock, 0)).toEqual(['/api/memos/memo1?purge=1', expect.objectContaining({ method: 'DELETE' })])
+    expect(callOf(fetchMock, 1)[0]).toBe('/api/memos/trash?cursor=next&limit=50')
+    expect(callOf(fetchMock, 2)[0]).toBe('/api/memos/memo1/versions')
+    expect(callOf(fetchMock, 3)).toEqual(['/api/memos/memo1/versions/version1/restore', expect.objectContaining({ method: 'POST' })])
+  })
 })
 
 describe('comments and relations', () => {

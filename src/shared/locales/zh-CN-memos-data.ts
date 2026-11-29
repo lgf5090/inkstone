@@ -236,7 +236,6 @@ export const ZH_CN_MEMOS_DATA = {
   "memos.cipher.open_confirm": "解锁",
   "memos.cipher.unseal_confirm": "取消加密",
   "memos.cipher.passphrase_label": "口令",
-  "memos.cipher.passphrase_hint": "本标签页内所有加密 memo 复用同一口令，且只保存在本标签页的会话存储中。",
   "memos.cipher.security_note": "正文使用 AES-GCM 加密，密钥由该口令以 scrypt 级强度派生，只有密文进入 D1。附件、标签、时间和可见范围不加密；加密时标题、摘要与全文搜索索引会被清空，因此加密正文无法被搜索。口令一旦丢失，正文无法恢复。",
   "memos.cipher.failed": "加密状态修改失败",
   "memos.cipher.wrong_passphrase": "口令不正确，未能打开这条 memo",

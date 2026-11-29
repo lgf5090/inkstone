@@ -8249,13 +8249,13 @@ const allowed = new Map([
     "/** A body sealed by the deleted `memo-crypto.ts`, kept as literal bytes to prove old rows still open. */",
   ]],
   ["src/client/features/memos/memo-lock.ts", [
-    "/**\n * The passphrase the tab is currently using, and per-memo reveal timestamps.\n *\n * The passphrase lives in `sessionStorage`, not `localStorage`: closing the tab forgets it, and a\n * reader who shares a machine does not leave the key behind. Decrypted bodies are kept only in\n * memory, so a reload with a lost session storage can never render stale plaintext. This is a real\n * sealed-body scheme — the server never receives the passphrase or the plaintext — with the honest\n * caveat that a script running in this origin could read the session value, as it could read any\n * page.\n */",
     "/** memo id → epoch ms at which the reveal expires (0 = until the tab closes). */",
-    "// Private-mode storage refusal only costs the reader a passphrase re-entry; it is not a failure",
-    "// worth interrupting the unlock that is already visible.",
-    "// See writeJson: the unlock still works for this page even when storage is unavailable.",
     "/** The decrypted body when this memo is revealed, or null while it stays sealed. */",
-    "/**\n * Open a sealed memo with the shared envelope, keeping the two error messages the memo reader shows.\n *\n * The shared module distinguishes `wrong-password` from `invalid-envelope`; this layer maps those\n * back to the copy Memos already uses, so removing the private crypto module changes no visible text.\n */",
+    "/** The latest in-memory passphrase, used only as a hint by the existing reveal controls. */",
+    "/** Each memo owns the derived key that opened or created its sealed body. */",
+    "// Reveal timestamps are optional; the in-memory lock remains authoritative when storage refuses.",
+    "// Storage may be unavailable in private mode; no passphrase is read or written by this store.",
+    "/** Open a sealed memo with a one-off session, keeping the memo reader's established error copy. */",
   ]],
   ["src/client/features/memos/motion-photo.ts", [
     "/**\n * Pairs picked files that belong together before any upload starts.\n *\n * A Live Photo arrives as two files with one stem, and an Android Motion Photo carries its video\n * inside the JPEG. Both become one still/video group so the gallery can play the motion instead of\n * showing a second, separate attachment. Anything that does not pair uploads exactly as before.\n */",
@@ -33685,9 +33685,10 @@ const allowed = new Map([
     "/**\n * The plaintext ceiling for a memo that is going to be sealed. AES-GCM ciphertext plus its base64\n * envelope is about 1.4x the plaintext, and a D1 row is capped at 2 MB; keeping the encrypted form\n * well under that leaves room for tags, timestamps and the rest of the row.\n */",
     "/** The ceiling on a stored sealed value, including the version prefix, salt and nonce. */",
     "/** `<prefix><salt>:<nonce>:<ciphertext>` — the shared sealed-text prefix, so both features match. */",
+    "// D1 caps a row at 2 MB; plaintext and its search copy must fit with metadata.",
   ]],
   ["src/shared/memos/export.ts", [
-    "/** The body was sealed in the browser and is not part of this plaintext archive. */",
+    "/** The body is stored as a sealed envelope and requires the original passphrase to open. */",
   ]],
   ["src/shared/memos/map-endpoints.ts", [
     "/** External endpoints shared by the memo map client and the Worker CSP. */",
@@ -42865,9 +42866,6 @@ const allowed = new Map([
     "/**\n * The token ledger and the account archive stay behind a session or an explicit owner-scope token.\n *\n * Everything else a `memos` token reaches is ordinary memo data; a leaked automation credential must\n * not be able to list and mint more tokens (renewing itself) or download the whole account archive.\n */",
     "// Resolve the credential first: a delegating call that only reports its refusal afterwards cannot",
     "// catch the scope it just learned, and the route would already have run.",
-  ]],
-  ["src/worker/memos/export.ts", [
-    "/**\n * What a sealed memo's content file says.\n *\n * The archive is plaintext by design: an importer has no key, and shipping the ciphertext would only\n * create a file nobody can read. Saying so in the body is the honest alternative to an empty entry.\n */",
   ]],
   ["src/worker/memos/pat.ts", [
     "/** A token's reach, named explicitly; anything else would silently become a session. */",

@@ -27,6 +27,8 @@ const api = vi.hoisted(() => ({
   spaces: { list: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
   attachments: { list: vi.fn(), upload: vi.fn(), delete: vi.fn(), batchDelete: vi.fn(), prune: vi.fn() },
   stats: { get: vi.fn() },
+  trash: { list: vi.fn() },
+  versions: { list: vi.fn(), restore: vi.fn() },
   publicMemos: { explore: vi.fn(), userMemos: vi.fn(), userMemo: vi.fn(), share: vi.fn() },
 }))
 
@@ -113,6 +115,8 @@ beforeEach(async () => {
   })
   api.comments.list.mockResolvedValue(emptyList())
   api.relations.get.mockResolvedValue({ outgoing: [], incoming: [] })
+  api.trash.list.mockResolvedValue({ items: [], nextCursor: null })
+  api.versions.list.mockResolvedValue({ versions: [] })
   api.get.mockResolvedValue(memo())
 })
 
@@ -153,6 +157,11 @@ describe('the memos container', () => {
     expect(host.querySelector('[data-memos-feed="archived"]')).not.toBeNull()
     expect(link(host, t('memos.nav.archived')).getAttribute('aria-current')).toBe('page')
     expect(api.list.mock.calls.at(-1)?.[0]).toMatchObject({ state: 'archived' })
+
+    act(() => navigateToPath('/memos/trash'))
+    await flush()
+    expect(host.querySelector('[data-memos-trash]')).not.toBeNull()
+    expect(link(host, t('memos.nav.trash')).getAttribute('aria-current')).toBe('page')
 
     act(() => navigateToPath('/memos/calendar'))
     await flush()

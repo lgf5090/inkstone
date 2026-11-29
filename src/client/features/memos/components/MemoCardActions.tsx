@@ -2,6 +2,7 @@ import { useRef, useState, type ReactElement } from 'react'
 import {
   Archive,
   Copy,
+  History,
   Link2,
   ListChecks,
   ListX,
@@ -33,6 +34,7 @@ import {
 import { useMemos } from '../state'
 import { setAllMemoTasks } from '../task-toggle'
 import { MemoPassphraseDialog, type MemoCipherMode } from './MemoPassphraseDialog'
+import { MemoHistoryDialog } from './MemoHistoryDialog'
 import { MemoShareDialog } from './MemoShareDialog'
 
 export interface MemoCardActionsProps {
@@ -57,6 +59,7 @@ export function MemoCardActions({
 }: MemoCardActionsProps): ReactElement {
   const [open, setOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [cipherMode, setCipherMode] = useState<MemoCipherMode | null>(null)
   const anchorRef = useRef<HTMLButtonElement>(null)
   const notify = (title: string, tone: 'default' | 'success' | 'danger' | 'warning', description?: string): void => {
@@ -254,6 +257,13 @@ export function MemoCardActions({
     onSelect: () => void copyContent(),
   })
   items.push({
+    id: 'history',
+    label: t('memos.history.title'),
+    icon: <History size={13} />,
+    separatorBefore: true,
+    onSelect: () => setHistoryOpen(true),
+  })
+  items.push({
     id: 'delete',
     label: t('memos.common.delete'),
     icon: <Trash2 size={13} />,
@@ -296,6 +306,7 @@ export function MemoCardActions({
         />
       ) : null}
       <MemoShareDialog memoId={memo.id} memo={memo} open={shareOpen} onClose={() => setShareOpen(false)} />
+      <MemoHistoryDialog memoId={memo.id} open={historyOpen} onClose={() => setHistoryOpen(false)} />
       <MemoPassphraseDialog
         open={cipherMode !== null}
         mode={cipherMode ?? cipherAction}

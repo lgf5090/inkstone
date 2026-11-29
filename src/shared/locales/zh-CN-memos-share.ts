@@ -34,6 +34,7 @@ export const ZH_CN_MEMOS_SHARE = {
     "memos.share.image_failed": "生成图片失败。",
     "memos.share.image_author": "作者 {name} @{username}",
     "memos.public.share_title": "分享的 memo",
+    "memos.public.back_to_inkstone": "返回 Inkstone",
     "memos.public.explore_title": "发现",
     "memos.public.explore_description": "这个服务器上的公开 memo。",
     "memos.public.profile_title": "主页",

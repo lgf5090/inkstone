@@ -1,6 +1,6 @@
 import type { Memo, MemoListResponse } from '@shared/memos/types'
 import { listMemoComments } from './comments'
-import { deleteMemo, type MemoDeleteResult } from './deletion'
+import { purgeMemo, trashMemo, type MemoDeleteResult } from './deletion'
 import { readMemo } from './hydrate'
 import { listMemos, type MemoListOptions } from './list'
 import {
@@ -63,7 +63,11 @@ export class MemosStore {
   }
 
   async delete(id: string): Promise<MemoDeleteResult | null> {
-    return deleteMemo(this.db, this.userId, id)
+    return trashMemo(this.db, this.userId, id)
+  }
+
+  async purge(id: string): Promise<MemoDeleteResult | null> {
+    return purgeMemo(this.db, this.userId, id)
   }
 
   async relations(id: string): Promise<MemoRelationsPair | null> {

@@ -340,7 +340,24 @@ export async function patchMemo(
       WHERE id = ?${start} AND user_id = ?${start + 1} AND rev = ?${start + 2}
         AND content = ?${start + 3} AND updated_at = ?${start + 4})`
 
-  const statements: D1PreparedStatement[] = [
+  const statements: D1PreparedStatement[] = []
+  const snapshotContent = contentChanged || cipherChanged
+  if (snapshotContent) {
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO memos_versions (
+             id, user_id, memo_id, rev, content, content_cipher, encrypted, tags_json, created_at
+           )
+           SELECT ?1, ?2, id, rev, content, content_cipher, encrypted,
+                  COALESCE((SELECT json_group_array(tag) FROM memos_tags WHERE memo_id = id), '[]'), ?3
+             FROM memos_items
+            WHERE id = ?4 AND user_id = ?2 AND rev = ?5 AND deleted_at IS NULL`,
+        )
+        .bind(newId(), userId, changeAt, id, current.rev),
+    )
+  }
+  statements.push(
     db
       .prepare(
         `UPDATE memos_items
@@ -381,7 +398,7 @@ export async function patchMemo(
         JSON.stringify(attachmentIdsToBind),
         attachmentIdsToBind.length,
       ),
-  ]
+  )
 
   if (tagReplacement !== null) {
     statements.push(
@@ -460,7 +477,7 @@ export async function patchMemo(
   )
 
   const results = await db.batch(statements)
-  if (!results[0]?.meta.changes) {
+  if (!results[snapshotContent ? 1 : 0]?.meta.changes) {
     const latest = await readMemo(db, userId, id)
     return latest ? { status: 'conflict', current: latest } : { status: 'missing' }
   }
@@ -472,17 +489,19 @@ export async function restoreMemo(
   userId: string,
   id: string,
 ): Promise<Memo | null> {
-  const current = await loadMemoRow(db, userId, id)
+  const current = await loadMemoRow(db, userId, id, true)
   if (!current) return null
   const updatedAt = Math.max(nowSeconds(), current.updated_at + 1)
   await db.batch([
     db
       .prepare(
         `UPDATE memos_items
-            SET state = 'normal', rev = rev + 1, updated_at = ?3
-          WHERE id = ?1 AND user_id = ?2`,
+            SET deleted_at = NULL,
+                state = CASE WHEN ?3 = 1 AND parent_id IS NULL THEN 'normal' ELSE state END,
+                rev = rev + 1, updated_at = ?4
+          WHERE user_id = ?2 AND (id = ?1 OR parent_id = ?1)`,
       )
-      .bind(id, userId, updatedAt),
+      .bind(id, userId, current.deleted_at === null && current.parent_id === null ? 1 : 0, updatedAt),
     db
       .prepare('INSERT INTO memos_changes (user_id, kind, memo_id, at) VALUES (?1, ?2, ?3, ?4)')
       .bind(userId, current.parent_id ? 'comment' : 'memo', id, nowSeconds()),

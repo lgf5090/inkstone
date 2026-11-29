@@ -10,6 +10,7 @@ export type MemoRoute =
   | { kind: 'home' }
   | { kind: 'explore' }
   | { kind: 'archived' }
+  | { kind: 'trash' }
   | { kind: 'calendar'; spaceId: string | null; date: MemoCalendarDate | null }
   | { kind: 'attachments'; spaceId: string | null }
   | { kind: 'inbox' }
@@ -67,6 +68,8 @@ export function parseMemoPath(pathname: string): MemoRoute {
       return rest.length === 0 ? { kind: 'explore' } : NOT_FOUND
     case 'archived':
       return rest.length === 0 ? { kind: 'archived' } : NOT_FOUND
+    case 'trash':
+      return rest.length === 0 ? { kind: 'trash' } : NOT_FOUND
     case 'calendar':
       return calendarRoute(rest, null)
     case 'attachments':

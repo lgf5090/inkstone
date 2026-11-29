@@ -5567,6 +5567,35 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     skipIfColumnExists: { table: 'memos_import_sessions', column: 'commit_expires_at' },
     statements: [`ALTER TABLE memos_import_sessions ADD COLUMN commit_expires_at INTEGER NOT NULL DEFAULT 0`],
   },
+  {
+    version: 515,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS memos_versions (
+         id TEXT PRIMARY KEY,
+         user_id TEXT NOT NULL,
+         memo_id TEXT NOT NULL,
+         rev INTEGER NOT NULL,
+         content TEXT NOT NULL DEFAULT '',
+         content_cipher TEXT NOT NULL DEFAULT '',
+         encrypted INTEGER NOT NULL DEFAULT 0,
+         tags_json TEXT NOT NULL DEFAULT '[]',
+         created_at INTEGER NOT NULL
+       )`,
+      `CREATE INDEX IF NOT EXISTS idx_memos_versions_memo
+         ON memos_versions(user_id, memo_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_memos_versions_created
+         ON memos_versions(created_at)`,
+    ],
+  },
+  {
+    version: 516,
+    skipIfColumnExists: { table: 'memos_items', column: 'deleted_at' },
+    statements: [
+      `ALTER TABLE memos_items ADD COLUMN deleted_at INTEGER`,
+      `CREATE INDEX IF NOT EXISTS idx_memos_trash
+         ON memos_items(user_id, deleted_at DESC, id DESC)`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

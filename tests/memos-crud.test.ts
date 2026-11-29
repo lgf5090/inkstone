@@ -2,11 +2,12 @@
 import { DatabaseSync } from 'node:sqlite'
 import type { ExecutionContext } from 'hono'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import type { Memo, MemoListResponse, MemoRelation } from '../src/shared/memos/types'
+import type { Memo, MemoListResponse, MemoRelation, MemoTrashPage, MemoVersion } from '../src/shared/memos/types'
 import { MEMO_CONTENT_MAX_BYTES } from '../src/shared/memos/constants'
 import { createApp } from '../src/worker/app'
 import type { Env } from '../src/worker/env'
 import { hashToken } from '../src/worker/lib/session-store'
+import { pruneExpiredMemoTrash } from '../src/worker/memos/trash'
 import { testBindings, testR2Bucket, type TestR2Bucket } from './doubles/bindings'
 import { makeD1 } from './doubles/d1-sqlite'
 
@@ -115,6 +116,7 @@ beforeEach(async () => {
   sqlite.exec('DELETE FROM memos_attachments')
   sqlite.exec('DELETE FROM memos_shares')
   sqlite.exec('DELETE FROM memos_changes')
+  sqlite.exec('DELETE FROM memos_versions')
   sqlite.exec('DELETE FROM memos_spaces')
   sqlite.exec('DELETE FROM sessions')
   sqlite.exec('DELETE FROM users')
@@ -346,7 +348,7 @@ describe('memo CRUD', () => {
     expect(stampedMemo.updatedAt).toBe(750)
   })
 
-  it('cascades tags, reactions, and shares when a memo is deleted', async () => {
+  it('moves a memo to trash, revokes shares, and restores its recoverable data', async () => {
     const memo = await createMemo({ content: '#keep reaction' })
     sqlite.prepare('INSERT INTO memos_reactions (id, user_id, memo_id, type, created_at) VALUES (?, ?, ?, ?, ?)')
       .run('r'.repeat(26), OWNER_ID, memo.id, '👍', 1_000)
@@ -355,9 +357,50 @@ describe('memo CRUD', () => {
     ).run('s'.repeat(26), OWNER_ID, memo.id, 'token-hash', 1_000)
 
     expect((await call('DELETE', `/api/memos/${memo.id}`)).status).toBe(200)
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_tags').get()).toEqual({ count: 1 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_reactions').get()).toEqual({ count: 1 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_shares').get()).toEqual({ count: 0 })
+    expect(sqlite.prepare('SELECT deleted_at FROM memos_items WHERE id = ?').get(memo.id)).not.toEqual({ deleted_at: null })
+    expect((await call('GET', `/api/memos/${memo.id}`)).status).toBe(404)
+    expect((await listMemos()).items).toEqual([])
+    const trash = await json<{ items: Array<{ id: string }> }>(await call('GET', '/api/memos/trash'))
+    expect(trash.items.map((entry) => entry.id)).toEqual([memo.id])
+
+    expect((await call('POST', `/api/memos/${memo.id}/restore`)).status).toBe(200)
+    expect((await call('GET', `/api/memos/${memo.id}`)).status).toBe(200)
+    expect((await json<MemoTrashPage>(await call('GET', '/api/memos/trash'))).items).toEqual([])
+
+    expect((await call('DELETE', `/api/memos/${memo.id}?purge=1`)).status).toBe(200)
     expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_tags').get()).toEqual({ count: 0 })
     expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_reactions').get()).toEqual({ count: 0 })
-    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_shares').get()).toEqual({ count: 0 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_items').get()).toEqual({ count: 0 })
+  })
+
+  it('permanently prunes expired trash and its attachment objects', async () => {
+    const attachmentId = 't'.repeat(26)
+    insertAttachmentRow({ id: attachmentId, userId: OWNER_ID, storageKey: 'memos/expired' })
+    bucket.objects.set('memos/expired', new Uint8Array([1]))
+    const memo = await createMemo({ content: 'expired', attachmentIds: [attachmentId] })
+    expect((await call('DELETE', `/api/memos/${memo.id}`)).status).toBe(200)
+    sqlite.prepare('UPDATE memos_items SET deleted_at = 1 WHERE id = ?').run(memo.id)
+
+    await expect(pruneExpiredMemoTrash(env, Math.floor(Date.now() / 1000))).resolves.toBe(1)
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_items').get()).toEqual({ count: 0 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_attachments').get()).toEqual({ count: 0 })
+    expect(bucket.objects.has('memos/expired')).toBe(false)
+  })
+
+  it('snapshots text changes and restores an earlier version without losing the current one', async () => {
+    const memo = await createMemo({ content: 'first version' })
+    expect((await call('PATCH', `/api/memos/${memo.id}`, { body: { rev: 1, content: 'second version' } })).status).toBe(200)
+    const history = await json<{ versions: MemoVersion[] }>(await call('GET', `/api/memos/${memo.id}/versions`))
+    expect(history.versions).toHaveLength(1)
+    expect(history.versions[0]).toMatchObject({ rev: 1, preview: 'first version' })
+    const restored = await call('POST', `/api/memos/${memo.id}/versions/${history.versions[0]!.id}/restore`)
+    expect(restored.status, await restored.clone().text()).toBe(200)
+    expect((await json<Memo>(restored)).content).toBe('first version')
+    const nextHistory = await json<{ versions: MemoVersion[] }>(await call('GET', `/api/memos/${memo.id}/versions`))
+    expect(nextHistory.versions.some((version) => version.preview === 'second version')).toBe(true)
   })
 })
 
@@ -542,6 +585,12 @@ describe('memo attachments', () => {
 
     const removed = await call('DELETE', `/api/memos/${memo.id}`)
     expect(removed.status).toBe(200)
+    await Promise.all(pending)
+    expect(bucket.objects.has('memos/first')).toBe(true)
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_attachments WHERE memo_id IS NOT NULL').get())
+      .toEqual({ count: 1 })
+
+    expect((await call('DELETE', `/api/memos/${memo.id}?purge=1`)).status).toBe(200)
     await Promise.all(pending)
     expect(bucket.objects.has('memos/first')).toBe(false)
     expect(bucket.objects.has('memos/second')).toBe(true)

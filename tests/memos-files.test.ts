@@ -169,6 +169,15 @@ describe('memo file access', () => {
     await expectBody(anonymousPublic, publicBytes)
   })
 
+  it('stops serving files as soon as their memo moves to trash', async () => {
+    insertMemo(id(90), 'public')
+    insertAttachment({ attachmentId: id(91), memoId: id(90), storageKey: 'memo/trashed' })
+    await putR2('memo/trashed', textBytes('trashed'), 'text/plain')
+    sqlite.prepare('UPDATE memos_items SET deleted_at = ? WHERE id = ?').run(2, id(90))
+    expect((await request(`/api/memos/files/${id(91)}`, viewer(ALICE))).status).toBe(404)
+    expect((await request(`/api/memos/files/${id(91)}`)).status).toBe(404)
+  })
+
   it('keeps an unbound attachment private to its owner', async () => {
     const bytes = textBytes('orphan')
     await putR2(`memo/${ALICE}/${id(20)}.bin`, bytes, 'text/plain')

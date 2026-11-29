@@ -52,7 +52,6 @@ export const EN_US_MEMOS_MEDIA = {
     "memos.attachments.library.delete_failed": "The attachment could not be deleted",
     "memos.attachments.library.source_memo": "From {title}",
     "memos.attachments.library.source_memo_untitled": "Untitled memo",
-    "memos.attachments.library.counts_failed": "Filter counts are unavailable.",
     "memos.attachments.library.load_more_failed": "More attachments could not be loaded",
     "memos.attachments.library.error_title": "Attachments could not be loaded",
     "memos.map.count": "{count} located memos",

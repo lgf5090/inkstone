@@ -182,6 +182,12 @@ export default {
             return 0
           })
         : Promise.resolve(0)
+      const memoTrashTick = new Date(event.scheduledTime).getUTCMinutes() === 0
+        ? import('./memos/trash').then(({ pruneExpiredMemoTrash }) => pruneExpiredMemoTrash(env, event.scheduledTime)).catch((error) => {
+            console.warn('[inkstone] memo trash retention failed:', (error as Error).message)
+            return 0
+          })
+        : Promise.resolve(0)
       const cloudflareTick = runDueCloudflareTasks(env, event.scheduledTime).catch((error) => {
         console.warn('[inkstone] Cloudflare scheduled tasks failed:', (error as Error).message)
         return null
@@ -204,7 +210,7 @@ export default {
         return null
       })
       if (!isDrainFire(event.scheduledTime)) {
-        await Promise.all([assistantTick, subscriptionTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, noteWebhookTick, projectRetentionTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, shortlinksTick, scriptshubRetentionTick, compareTick, clouddriveTick])
+        await Promise.all([assistantTick, subscriptionTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, noteWebhookTick, projectRetentionTick, memoTrashTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, shortlinksTick, scriptshubRetentionTick, compareTick, clouddriveTick])
         return
       }
       const drains: Promise<unknown>[] = [

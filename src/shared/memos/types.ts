@@ -148,6 +148,29 @@ export interface MemoListResponse {
   nextCursor: string | null
 }
 
+export interface MemoTrashEntry {
+  id: string
+  content: string
+  snippet: string
+  encrypted: boolean
+  deletedAt: number
+  createdAt: number
+  updatedAt: number
+}
+
+export interface MemoTrashPage {
+  items: MemoTrashEntry[]
+  nextCursor: string | null
+}
+
+export interface MemoVersion {
+  id: string
+  rev: number
+  createdAt: number
+  encrypted: boolean
+  preview: string
+}
+
 export interface MemoCreateInput {
   id?: string
   content: string

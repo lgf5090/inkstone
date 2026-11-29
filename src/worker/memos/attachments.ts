@@ -91,6 +91,8 @@ export interface MemoAttachmentFileRow extends MemoAttachmentRow {
   memo_state: MemoState | null
   memo_encrypted: number | null
   memo_parent_encrypted: number | null
+  memo_deleted: number | null
+  memo_parent_deleted: number | null
 }
 
 export interface MemoAttachmentMemoSummary {
@@ -168,6 +170,8 @@ const ATTACHMENT_LIST_COLUMNS = `${ATTACHMENT_COLUMNS}, m.title AS memo_title,
 
 const MEMO_FILE_COLUMNS = `${ATTACHMENT_COLUMNS}, m.encrypted AS memo_encrypted,
   parent_memo.encrypted AS memo_parent_encrypted,
+  (m.deleted_at IS NOT NULL) AS memo_deleted,
+  (parent_memo.deleted_at IS NOT NULL) AS memo_parent_deleted,
   COALESCE(parent_memo.visibility, m.visibility) AS memo_visibility,
   COALESCE(parent_memo.state, m.state) AS memo_state`
 
@@ -337,7 +341,7 @@ export async function listMemoAttachments(
   options: MemoAttachmentListOptions,
 ): Promise<MemoAttachmentListPage> {
   const summaryValues: Array<string | number> = [userId]
-  const summaryClauses = ['a.user_id = ?1']
+  const summaryClauses = ['a.user_id = ?1', '(a.memo_id IS NULL OR m.deleted_at IS NULL)']
   if (options.spaceId) {
     summaryValues.push(options.spaceId)
     summaryClauses.push(`m.space_id = ?${summaryValues.length}`)
@@ -358,7 +362,7 @@ export async function listMemoAttachments(
     .bind(...summaryValues)
     .first<MemoAttachmentSummaryRow>()
 
-  const clauses = ['a.user_id = ?1']
+  const clauses = ['a.user_id = ?1', '(a.memo_id IS NULL OR m.deleted_at IS NULL)']
   const values: Array<string | number> = [userId]
   if (options.scope === 'media') {
     clauses.push(`(a.mime LIKE 'image/%' OR a.mime LIKE 'video/%')`)
@@ -520,7 +524,7 @@ export async function shareVouchesForAttachment(
        JOIN memos_items m ON m.id = s.memo_id AND m.user_id = s.user_id
       WHERE s.token_hash = ?1 AND s.user_id = ?2 AND s.memo_id = ?3
         AND s.revoked_at IS NULL AND (s.expires_at IS NULL OR s.expires_at > ?4)
-        AND m.state = 'normal'
+        AND m.state = 'normal' AND m.deleted_at IS NULL
       LIMIT 1`,
   )
     .bind(tokenHash, userId, memoId, now)
@@ -555,7 +559,7 @@ export function toMemoAttachmentView(
 
 async function memoBelongsToUser(db: D1Database, userId: string, memoId: string): Promise<boolean> {
   const row = await db.prepare(
-    'SELECT id FROM memos_items WHERE id = ?1 AND user_id = ?2',
+    'SELECT id FROM memos_items WHERE id = ?1 AND user_id = ?2 AND deleted_at IS NULL',
   )
     .bind(memoId, userId)
     .first<{ id: string }>()

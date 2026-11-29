@@ -35,7 +35,20 @@ export const MEMOS_SCHEMA_STATEMENTS: readonly string[] = [
     content_cipher TEXT NOT NULL DEFAULT '',
     rev INTEGER NOT NULL DEFAULT 1,
     created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER
+  )`,
+
+  `CREATE TABLE IF NOT EXISTS memos_versions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    memo_id TEXT NOT NULL,
+    rev INTEGER NOT NULL,
+    content TEXT NOT NULL DEFAULT '',
+    content_cipher TEXT NOT NULL DEFAULT '',
+    encrypted INTEGER NOT NULL DEFAULT 0,
+    tags_json TEXT NOT NULL DEFAULT '[]',
+    created_at INTEGER NOT NULL
   )`,
 
   `CREATE TABLE IF NOT EXISTS memos_tags (
@@ -174,6 +187,12 @@ export const MEMOS_SCHEMA_STATEMENTS: readonly string[] = [
     ON memos_items(parent_id, created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_memos_public
     ON memos_items(visibility, state, created_at DESC, id DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_memos_trash
+    ON memos_items(user_id, deleted_at DESC, id DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_memos_versions_memo
+    ON memos_versions(user_id, memo_id, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_memos_versions_created
+    ON memos_versions(created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_memos_tags_tag
     ON memos_tags(tag, memo_id)`,
   `CREATE INDEX IF NOT EXISTS idx_memos_attachments_user
@@ -198,6 +217,7 @@ export const MEMOS_SCHEMA_STATEMENTS: readonly string[] = [
 
 export const MEMOS_REQUIRED_TABLES: readonly string[] = [
   'memos_items',
+  'memos_versions',
   'memos_spaces',
   'memos_tags',
   'memos_relations',
@@ -219,6 +239,9 @@ export const MEMOS_REQUIRED_INDEXES: readonly string[] = [
   'idx_memos_user_space',
   'idx_memos_parent',
   'idx_memos_public',
+  'idx_memos_trash',
+  'idx_memos_versions_memo',
+  'idx_memos_versions_created',
   'idx_memos_tags_tag',
   'idx_memos_attachments_user',
   'idx_memos_attachments_memo',
@@ -237,7 +260,10 @@ export const MEMOS_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
     'id', 'user_id', 'space_id', 'parent_id', 'content', 'content_search', 'title', 'snippet',
     'visibility', 'state', 'pinned', 'has_link', 'has_code', 'has_task_list', 'has_incomplete_tasks',
     'has_location', 'location_placeholder', 'latitude', 'longitude', 'encrypted', 'content_cipher',
-    'rev', 'created_at', 'updated_at',
+    'rev', 'created_at', 'updated_at', 'deleted_at',
+  ],
+  memos_versions: [
+    'id', 'user_id', 'memo_id', 'rev', 'content', 'content_cipher', 'encrypted', 'tags_json', 'created_at',
   ],
   memos_tags: ['memo_id', 'tag'],
   memos_relations: ['memo_id', 'related_memo_id', 'created_at'],

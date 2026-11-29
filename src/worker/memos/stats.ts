@@ -96,7 +96,7 @@ export async function getMemoStats(
          COALESCE(SUM(CASE WHEN i.parent_id IS NULL AND i.state = 'archived' THEN 1 ELSE 0 END), 0) AS archived,
          COALESCE(SUM(CASE WHEN i.parent_id IS NOT NULL AND i.state = 'normal' THEN 1 ELSE 0 END), 0) AS comments
        FROM memos_items i
-       WHERE i.user_id = ?1${scopeSql}`,
+       WHERE i.user_id = ?1 AND i.deleted_at IS NULL${scopeSql}`,
     )
     .bind(...scopeParams)
     .first<OverviewRow>()
@@ -106,7 +106,7 @@ export async function getMemoStats(
       `SELECT t.tag AS tag, COUNT(*) AS count
          FROM memos_tags t
          JOIN memos_items i ON i.id = t.memo_id
-        WHERE i.user_id = ?1 AND i.state = 'normal' AND i.parent_id IS NULL${scopeSql}
+        WHERE i.user_id = ?1 AND i.deleted_at IS NULL AND i.state = 'normal' AND i.parent_id IS NULL${scopeSql}
         GROUP BY t.tag
         ORDER BY t.tag ASC`,
     )
@@ -121,14 +121,17 @@ export async function getMemoStats(
          COALESCE(SUM(i.has_task_list), 0) AS todo,
          COALESCE(SUM(i.has_incomplete_tasks), 0) AS undo
        FROM memos_items i
-       WHERE i.user_id = ?1 AND i.state = 'normal' AND i.parent_id IS NULL${scopeSql}`,
+       WHERE i.user_id = ?1 AND i.deleted_at IS NULL AND i.state = 'normal' AND i.parent_id IS NULL${scopeSql}`,
     )
     .bind(...scopeParams)
     .first<TypeCountRow>()
 
   const bytesRow = spaceId === null
     ? await db
-        .prepare('SELECT COALESCE(SUM(size), 0) AS bytes FROM memos_attachments WHERE user_id = ?1')
+        .prepare(`SELECT COALESCE(SUM(a.size), 0) AS bytes
+                    FROM memos_attachments a
+                    LEFT JOIN memos_items i ON i.id = a.memo_id AND i.user_id = a.user_id
+                   WHERE a.user_id = ?1 AND (a.memo_id IS NULL OR i.deleted_at IS NULL)`)
         .bind(userId)
         .first<BytesRow>()
     : await db
@@ -136,13 +139,13 @@ export async function getMemoStats(
           `SELECT COALESCE(SUM(a.size), 0) AS bytes
              FROM memos_attachments a
              JOIN memos_items i ON i.id = a.memo_id AND i.user_id = a.user_id
-            WHERE a.user_id = ?1 AND i.space_id = ?2`,
+            WHERE a.user_id = ?1 AND i.space_id = ?2 AND i.deleted_at IS NULL`,
         )
         .bind(userId, spaceId)
         .first<BytesRow>()
 
   const dayColumn = timeBasis === 'updated' ? 'updated_at' : 'created_at'
-  const dayWhere = ['i.user_id = ?1', `i.state = 'normal'`, 'i.parent_id IS NULL']
+  const dayWhere = ['i.user_id = ?1', `i.state = 'normal'`, 'i.deleted_at IS NULL', 'i.parent_id IS NULL']
   const dayParams: unknown[] = [userId]
   if (spaceId !== null) {
     dayParams.push(spaceId)

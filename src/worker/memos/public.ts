@@ -195,7 +195,7 @@ export async function listPublicMemos(
   viewerId: string | null,
   options: MemoPublicListOptions = {},
 ): Promise<MemoListResponse | null> {
-  const where = [`i.state = 'normal'`, 'i.parent_id IS NULL', visibilityWhere(viewerId)]
+  const where = [`i.state = 'normal'`, 'i.deleted_at IS NULL', 'i.parent_id IS NULL', visibilityWhere(viewerId)]
   const params: unknown[] = []
   if (options.username !== undefined) {
     const ownerId = await findUserIdByUsername(db, options.username)

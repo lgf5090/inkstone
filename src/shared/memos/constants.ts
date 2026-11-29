@@ -45,6 +45,8 @@ export const MEMO_DRAFT_DEBOUNCE_MS = 500
 export const MEMO_SYNC_POLL_MS = 25_000
 
 export const MEMO_SHARE_EXPIRY_DAYS = [0, 1, 7, 30] as const
+export const MEMO_TRASH_TTL_SECONDS = 30 * 24 * 60 * 60
+export const MEMO_VERSION_TTL_SECONDS = 30 * 24 * 60 * 60
 
 export const MEMO_PAT_PREFIX = 'memo_pat_'
 export const MEMO_PAT_BYTES = 32

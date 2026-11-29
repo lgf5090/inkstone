@@ -198,13 +198,14 @@ export async function deleteSpace(
       db.prepare(`DELETE FROM memos_reactions WHERE memo_id IN ${scope}`).bind(userId, id),
       db.prepare(`DELETE FROM memos_shares WHERE memo_id IN ${scope}`).bind(userId, id),
       db.prepare(`DELETE FROM memos_tags WHERE memo_id IN ${scope}`).bind(userId, id),
+      db.prepare(`DELETE FROM memos_versions WHERE user_id = ?1 AND memo_id IN ${scope}`).bind(userId, id),
       db.prepare(`INSERT INTO memos_changes (user_id, kind, memo_id, at)
                   SELECT ?1, 'memo', id, ?2 FROM memos_items
                    WHERE user_id = ?1 AND space_id = ?3 AND parent_id IS NULL`).bind(userId, changeAt, id),
       db.prepare(`DELETE FROM memos_items WHERE user_id = ?1 AND space_id = ?2`).bind(userId, id),
       db.prepare('DELETE FROM memos_spaces WHERE id = ?2 AND user_id = ?1').bind(userId, id),
     ])
-    return { deleted: (results[7]?.meta.changes ?? 0) > 0, attachmentObjects }
+    return { deleted: (results[8]?.meta.changes ?? 0) > 0, attachmentObjects }
   }
 
   const results = await db.batch([

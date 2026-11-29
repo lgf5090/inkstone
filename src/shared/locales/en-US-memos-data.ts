@@ -236,7 +236,6 @@ export const EN_US_MEMOS_DATA = {
   "memos.cipher.open_confirm": "Unlock",
   "memos.cipher.unseal_confirm": "Remove seal",
   "memos.cipher.passphrase_label": "Passphrase",
-  "memos.cipher.passphrase_hint": "The same passphrase is reused for every sealed memo in this tab. It stays in this tab's session storage only.",
   "memos.cipher.security_note": "The body is sealed with AES-GCM and a scrypt-strength key derived from this passphrase, and only the ciphertext reaches D1. Attachments, tags, timestamps and visibility are not sealed; the title, snippet and full-text search index are cleared when a memo is sealed, so sealed bodies are not searchable. Losing the passphrase means the body cannot be recovered.",
   "memos.cipher.failed": "The seal could not be changed",
   "memos.cipher.wrong_passphrase": "That passphrase did not open this memo",

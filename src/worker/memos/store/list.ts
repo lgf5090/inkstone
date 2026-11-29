@@ -269,7 +269,7 @@ export async function listMemos(
   const timeZone = resolveMemoTimeZone(options.tz)
 
   // Anonymous placeholders so a compiled filter can append its own parameters in order.
-  const where = ['i.user_id = ?', 'i.state = ?']
+  const where = ['i.user_id = ?', 'i.state = ?', 'i.deleted_at IS NULL']
   const params: unknown[] = [userId, state]
   if (options.spaceId === null) {
     where.push('i.space_id IS NULL')

@@ -21,6 +21,7 @@ import { MemoExplorePage } from './pages/MemoExplorePage'
 import { MemoInboxPage } from './pages/MemoInboxPage'
 import { MemoMapPage } from './pages/MemoMapPage'
 import { MemoSettingsPage } from './pages/MemoSettingsPage'
+import { MemoTrashPage } from './pages/MemoTrashPage'
 import { MemoPlaceholderPage } from './pages/MemoPlaceholderPage'
 import { MemoViewsPage } from './pages/MemoViewsPage'
 import { parseMemoPath, type MemoRoute } from './route'
@@ -49,6 +50,7 @@ const SECTION_KEYS: Partial<Record<MemoRoute['kind'], MessageKey>> = {
   home: 'memos.nav.home',
   explore: 'memos.nav.explore',
   archived: 'memos.nav.archived',
+  trash: 'memos.nav.trash',
   calendar: 'memos.nav.calendar',
   attachments: 'memos.nav.attachments',
   map: 'memos.nav.map',
@@ -315,6 +317,8 @@ export function MemosApp(): ReactElement {
   let content: ReactElement
   if (route.kind === 'home' || route.kind === 'archived' || route.kind === 'space') {
     content = missingSpace ? <MemoPlaceholderPage kind="spaceMissing" /> : feed
+  } else if (route.kind === 'trash') {
+    content = <MemoTrashPage />
   } else if (route.kind === 'memo') {
     content = desktop ? feed : (
       <MemoDetail

@@ -26,6 +26,8 @@ import type {
   MemoToken,
   MemoTokenCreateInput,
   MemoTokenCreateResult,
+  MemoTrashPage,
+  MemoVersion,
   MemoView,
   MemoViewInput,
   MemoViewValidation,
@@ -156,8 +158,27 @@ export const memosApi = {
     return memoRequest<{ ok: true }>(`/${encodeURIComponent(id)}`, { method: 'DELETE' })
   },
 
+  purge(id: string): Promise<{ ok: true }> {
+    return memoRequest<{ ok: true }>(`/${encodeURIComponent(id)}?purge=1`, { method: 'DELETE' })
+  },
+
   restore(id: string): Promise<Memo> {
     return memoRequest<Memo>(`/${encodeURIComponent(id)}/restore`, { method: 'POST' })
+  },
+
+  trash: {
+    list(cursor?: string | null, signal?: AbortSignal): Promise<MemoTrashPage> {
+      return memoRequest<MemoTrashPage>(`/trash${queryString({ cursor, limit: 50 })}`, { signal })
+    },
+  },
+
+  versions: {
+    list(id: string, signal?: AbortSignal): Promise<{ versions: MemoVersion[] }> {
+      return memoRequest<{ versions: MemoVersion[] }>(`/${encodeURIComponent(id)}/versions`, { signal })
+    },
+    restore(id: string, versionId: string): Promise<Memo> {
+      return memoRequest<Memo>(`/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/restore`, { method: 'POST' })
+    },
   },
 
   comments: {
