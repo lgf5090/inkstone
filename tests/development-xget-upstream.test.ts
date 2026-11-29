@@ -80,7 +80,6 @@ describe('the Xget cache policy matrix', () => {
 
     expect(policy).toMatchObject({
       allowCacheApi: true,
-      allowFetchCache: true,
       browserTtl: 3600,
       edgeTtl: 86400,
       mode: 'edge',
@@ -126,7 +125,6 @@ describe('the Xget cache policy matrix', () => {
 
     expect(policy).toMatchObject({
       allowCacheApi: false,
-      allowFetchCache: false,
       mode: 'private',
       cacheControl: 'private, no-store',
     })
@@ -573,6 +571,33 @@ describe('the Xget edge cache', () => {
     expect(response.headers.get('cache-control')).toBe('private, no-store')
     expect(cache.match).not.toHaveBeenCalled()
     expect(cache.put).not.toHaveBeenCalled()
+  })
+
+  it('does not force edge caching before the response policy is known', async () => {
+    let edgeOptions: unknown
+    stubFetch(async (_input, init) => {
+      edgeOptions = (init as RequestInit & { cf?: unknown } | undefined)?.cf
+      return new Response('fresh', { status: 200 })
+    })
+
+    const response = await call('/npm/react')
+
+    expect(response.status).toBe(200)
+    expect(edgeOptions).toBeUndefined()
+  })
+
+  it('keeps protocol responses private and non-cacheable', async () => {
+    stubFetch(async () =>
+      new Response('refs', {
+        status: 200,
+        headers: { 'Cache-Control': 'public, max-age=60' },
+      }),
+    )
+
+    const response = await call('/gh/owner/repo/info/refs?service=git-upload-pack')
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('private, no-store')
   })
 
   it('keeps upstream Set-Cookie responses out of the shared cache and response', async () => {

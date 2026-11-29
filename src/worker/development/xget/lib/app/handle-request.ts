@@ -152,7 +152,6 @@ export async function handleXgetRequest(
                   responseGeneratedLocally: upstreamResponseGeneratedLocally,
                 } = await fetchUpstreamResponse({
                   authorization,
-                  cachePolicy,
                   canUseCache,
                   config,
                   effectivePath,
@@ -203,6 +202,7 @@ export async function handleXgetRequest(
     : addCorsHeaders(stripUpstreamResponseHeaders(new Headers(response.headers)), request, config)
   if (!preservePreflightHeaders && isProtocolRequest(requestContext)) {
     addSecurityHeaders(finalizedHeaders)
+    finalizedHeaders.set('Cache-Control', 'private, no-store')
   }
 
   const responseWithCors = new Response(response.body, {

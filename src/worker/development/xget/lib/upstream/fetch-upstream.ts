@@ -20,7 +20,6 @@ import { stripOutboundRequestHeaders } from '../utils/headers'
 import type { PerformanceMonitor } from '../utils/performance'
 import { createErrorResponse } from '../utils/security'
 import type { RequestTraits } from '../utils/validation'
-import type { CachePolicy } from './cache-policy'
 import { fetchWithSafeRedirects } from './outbound'
 
 const MEDIA_FILE_PATTERN =
@@ -276,8 +275,6 @@ export async function prepareRequestBody(
 
 function createFetchOptions({
   authorization,
-  cachePolicy,
-  config,
   platform,
   request,
   requestContext,
@@ -285,8 +282,6 @@ function createFetchOptions({
   targetUrl,
 }: {
   authorization: string | null
-  cachePolicy?: Pick<CachePolicy, 'allowFetchCache' | 'edgeTtl'>
-  config: XgetConfig
   platform: string
   request: Request
   requestContext: RequestTraits & { url: URL }
@@ -310,17 +305,6 @@ function createFetchOptions({
     if (isHF) configureHuggingFaceHeaders(requestHeaders, request)
 
     return { fetchOptions, requestHeaders }
-  }
-
-  if (!cachePolicy || cachePolicy.allowFetchCache) {
-    Object.assign(fetchOptions, {
-      cf: {
-        http3: true,
-        cacheTtl: cachePolicy ? cachePolicy.edgeTtl : config.CACHE_DURATION,
-        cacheEverything: true,
-        preconnect: true,
-      },
-    })
   }
 
   requestHeaders.set('Accept-Encoding', 'gzip, deflate, br')
@@ -458,7 +442,6 @@ async function retryDockerWithAnonymousToken({
 
 export async function fetchUpstreamResponse({
   authorization,
-  cachePolicy,
   canUseCache,
   config,
   effectivePath,
@@ -470,7 +453,6 @@ export async function fetchUpstreamResponse({
   targetUrl,
 }: {
   authorization: string | null
-  cachePolicy?: Pick<CachePolicy, 'allowFetchCache' | 'edgeTtl'>
   canUseCache: boolean
   config: XgetConfig
   effectivePath: string
@@ -499,8 +481,6 @@ export async function fetchUpstreamResponse({
 
   const { fetchOptions, requestHeaders } = createFetchOptions({
     authorization,
-    cachePolicy,
-    config,
     platform,
     request,
     requestContext,

@@ -159,7 +159,6 @@ function buildPublicCacheControl(
 
 export interface CachePolicy {
   allowCacheApi: boolean
-  allowFetchCache: boolean
   browserTtl: number
   cacheControl: string
   edgeTtl: number
@@ -198,7 +197,6 @@ export function resolveCachePolicy({
   if (hasSensitiveHeaders) {
     return {
       allowCacheApi: false,
-      allowFetchCache: false,
       browserTtl: 0,
       cacheControl: 'private, no-store',
       edgeTtl: 0,
@@ -210,7 +208,6 @@ export function resolveCachePolicy({
   if (!canUseCache || isProtocol || hasOriginBoundRewrite) {
     return {
       allowCacheApi: false,
-      allowFetchCache: false,
       browserTtl: 0,
       cacheControl: 'no-store',
       edgeTtl: 0,
@@ -222,7 +219,6 @@ export function resolveCachePolicy({
   if (isImmutableArtifactRequest(platform, effectivePath, targetUrl)) {
     return {
       allowCacheApi: request.method === 'GET',
-      allowFetchCache: true,
       browserTtl: IMMUTABLE_BROWSER_TTL_SECONDS,
       cacheControl: buildPublicCacheControl(
         IMMUTABLE_BROWSER_TTL_SECONDS,
@@ -238,7 +234,6 @@ export function resolveCachePolicy({
   if (isMetadataOrIndexPath(platform, effectivePath)) {
     return {
       allowCacheApi: request.method === 'GET',
-      allowFetchCache: true,
       browserTtl: 0,
       cacheControl: buildPublicCacheControl(0, METADATA_EDGE_TTL_SECONDS, false),
       edgeTtl: METADATA_EDGE_TTL_SECONDS,
@@ -253,7 +248,6 @@ export function resolveCachePolicy({
 
   return {
     allowCacheApi: request.method === 'GET',
-    allowFetchCache: true,
     browserTtl: 0,
     cacheControl: buildPublicCacheControl(0, fallbackEdgeTtl, false),
     edgeTtl: fallbackEdgeTtl,
