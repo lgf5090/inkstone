@@ -21,7 +21,7 @@
 - [x] C-05 重试删除旧答案丢失窗口（`8eefeb137`）
 - [x] C-06 工具裁剪标记读回丢失（`8eefeb137`）
 - [x] C-07 删除响应覆盖新会话（`df393be81`）
-- [ ] C-08 备份丢聊天附件
+- [x] C-08 备份丢聊天附件（`0aebcfca9`）
 - [x] C-09 临时会话 purge 留附件/子表（`8eefeb137`）
 - [x] C-10 同毫秒分页合并丢消息（`53eb99d87`）
 - [x] C-11 重复导入复活已删消息（`d607f5547`）
@@ -92,6 +92,7 @@
 - [x] 同毫秒分页回归（`assistant-thread-merge` 2 用例，exit 0；测试类型、ESLint、注释门禁通过）
 - [x] 重复导入回归（`assistant-session-import` 24 用例、schema convergence 25 用例，exit 0；源码/测试类型、ESLint、注释门禁通过）
 - [x] 答案版本快照回归（`assistant-routes` 248 用例，exit 0；源码/测试类型、ESLint、注释门禁通过）
+- [x] 备份附件回归（`assistant-routes` 249 用例，exit 0；覆盖字节往返、缺字节降级、临时附件排除；类型/lint/注释门禁通过）
 - [x] UI 定向测试（基线 29 文件；修复后 8 文件 / 100 用例，覆盖 composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
 - [x] lint（聊天 ESLint + chat/app Stylelint，exit 0）
 - [x] 构建（Worker/client/blog/music 四阶段，exit 0）
