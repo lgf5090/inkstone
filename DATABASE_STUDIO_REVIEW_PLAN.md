@@ -577,7 +577,7 @@ UI 根据能力隐藏/禁用功能，并显示原因；不要让用户点击后�
 | RES-03 | DONE | RES-01 | 上游流预算、batch 聚合、transaction 无行物化 | D1 超预算中止；行上限前置；26 项通过 |
 | RES-04 | DONE | 无 | Agent tool call 逐步预算 | 超限调用不执行；6 项 AI 测试通过 |
 | RES-05 | DONE | 无 | R2 清理重试/定时任务/指标 | 失败批次保留元数据；后台 TTL 待维护入口 |
-| A11Y-01 | TODO | 无 | Modal/SelectMenu 焦点陷阱 | Tab/Shift+Tab 不逃逸 |
+| A11Y-01 | DONE | 无 | Modal/SelectMenu 焦点陷阱 | 4 项焦点与 28 项相邻回归通过 |
 | A11Y-02 | TODO | 无 | ERD 关系键盘、pan、屏外节点 | 全键盘 ERD 流程 |
 | A11Y-03 | TODO | 无 | Command palette combobox/listbox | 屏幕阅读器宣布当前项 |
 | A11Y-04 | TODO | 无 | Grid ARIA/横向滚动/列宽键盘 | 扩展现有 grid 测试 |
@@ -720,7 +720,8 @@ npm run build
 | RES-03 | P1/P2 | DONE | 0cc784ce8 | D1 流预算/行上限 26 项通过 |
 | RES-04 | P1/P2 | DONE | ae9e9f9d9 | Agent 单步工具预算 6 项通过 |
 | RES-05 | P1/P2 | DONE | b09cc2e20 | R2 失败批次保留与重试通过 |
-| A11Y-01~06 | P1/P2 | TODO | - | - |
+| A11Y-01 | P1/P2 | DONE | 待提交 | Modal 菜单焦点 32 项通过 |
+| A11Y-02~06 | P1/P2 | TODO | - | - |
 | UI-RESP-01~02 | P2 | TODO | - | - |
 | PERF-UI-01 | P2 | TODO | - | - |
 | FEAT-CAP-01 | P2 | TODO | - | - |
