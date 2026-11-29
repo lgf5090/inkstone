@@ -55,6 +55,8 @@ export function InknoteApp() {
   const activePageId = useInknoteStore((state) => state.activePageId)
   const tabs = useInknoteStore((state) => state.tabs)
   const saveState = useInknoteStore((state) => state.saveState)
+  const backupError = useInknoteStore((state) => state.backupError)
+  const retryAutoSnapshot = useInknoteStore((state) => state.retryAutoSnapshot)
   const conflicts = useInknoteStore((state) => state.conflicts)
   const drafts = useInknoteStore((state) => state.drafts)
   const restoreDrafts = useInknoteStore((state) => state.restoreDrafts)
@@ -441,6 +443,13 @@ export function InknoteApp() {
           <span className="min-w-0 flex-1 truncate">{t('inknote.drafts.found', { count: String(Object.keys(drafts).length) })}</span>
           <button type="button" className="underline" onClick={() => void restoreDrafts()}>{t('inknote.drafts.restore')}</button>
           <button type="button" className="underline" onClick={() => { void discardDrafts().then((ok) => { if (!ok) toast({ title: t('inknote.save_failed'), tone: 'danger' }) }) }}>{t('inknote.drafts.discard')}</button>
+        </div>
+      )}
+      {settings?.autoBackup && backupError && (
+        <div role="alert" className="flex shrink-0 items-center gap-2 border-b border-[var(--danger)] bg-[var(--danger-soft)] px-3 py-1.5 text-[length:var(--text-12)]">
+          <span className="min-w-0 flex-1 truncate" title={backupError}>{t('inknote.backup_failed')}</span>
+          <button type="button" className="underline" onClick={() => void retryAutoSnapshot()}>{t('inknote.backup_retry')}</button>
+          <button type="button" className="underline" onClick={() => void exportNotebookFile().catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' }))}>{t('inknote.backup_export')}</button>
         </div>
       )}
       {(saveState === 'offline' || saveState === 'error') && !conflictPage && (

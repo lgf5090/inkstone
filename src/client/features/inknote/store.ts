@@ -46,6 +46,8 @@ interface InknoteState {
   contentVersion: number
   saveState: InknoteSaveState
   saveError: string | null
+  backupError: string | null
+  backupRetryAt: number
   conflicts: Record<string, Conflict>
   /** Drafts left by a failed save, keyed by page id; the reader decides whether to restore. */
   drafts: Record<string, { content: InknotePageContent; savedAt: number; offline: boolean }>
@@ -74,6 +76,7 @@ interface InknoteState {
   appendText: (pageId: string, items: InknoteTextBox[]) => Promise<boolean>
   savePage: (pageId?: string) => Promise<boolean>
   saveAll: () => Promise<void>
+  retryAutoSnapshot: () => Promise<boolean>
   createNote: (notebookId?: string, title?: string) => Promise<string | null>
   updateNoteMeta: (patch: Partial<Pick<InknoteNoteMeta, 'title' | 'notebookId' | 'paper' | 'pageWidth' | 'pageHeight' | 'colorTag' | 'pinned'>>) => Promise<boolean>
   patchNotesMeta: (ids: string[], patch: Partial<Pick<InknoteNoteMeta, 'notebookId' | 'colorTag' | 'pinned'>>) => Promise<{ changed: number; failed: number }>
@@ -125,6 +128,9 @@ let autoSnapshotAt = Date.now()
 const coverAttemptAt = new Map<string, number>()
 const coverUploaded = new Set<string>()
 let autoSnapshotInFlight = false
+let autoSnapshotRetryAt = readBackupError()?.retryAt ?? 0
+const AUTO_SNAPSHOT_RETRY_DELAY = 5 * 60 * 1000
+const BACKUP_ERROR_KEY = 'inknote-backup-error'
 let settingsTimer: number | undefined
 let pendingSettings: InknoteSettings | null = null
 
@@ -162,14 +168,54 @@ async function uploadFirstPageCover(noteId: string, note: InknoteNoteMeta, page:
   }
 }
 
+interface StoredBackupError {
+  message: string
+  retryAt: number
+}
+
+function readBackupError(): StoredBackupError | null {
+  if (typeof localStorage === 'undefined') return null
+  try {
+    const raw = localStorage.getItem(BACKUP_ERROR_KEY)
+    if (!raw) return null
+    const value = JSON.parse(raw) as Partial<StoredBackupError>
+    return typeof value.message === 'string' && typeof value.retryAt === 'number' ? value as StoredBackupError : null
+  } catch (error) {
+    console.warn('[inkstone] Could not read the automatic backup error:', error)
+    return null
+  }
+}
+
+function writeBackupError(value: StoredBackupError | null): void {
+  if (typeof localStorage === 'undefined') return
+  try {
+    if (value) localStorage.setItem(BACKUP_ERROR_KEY, JSON.stringify(value))
+    else localStorage.removeItem(BACKUP_ERROR_KEY)
+  } catch (error) {
+    console.warn('[inkstone] Could not persist the automatic backup error:', error)
+  }
+}
+
 /** The server keeps ten snapshots and the account may have switched automatic backups off. */
-function maybeAutoSnapshot(autoBackup: boolean): void {
-  if (!autoBackup || autoSnapshotInFlight || Date.now() - autoSnapshotAt < AUTO_SNAPSHOT_DELAY) return
+async function maybeAutoSnapshot(autoBackup: boolean): Promise<void> {
+  const now = Date.now()
+  if (!autoBackup || autoSnapshotInFlight || now < autoSnapshotRetryAt || now - autoSnapshotAt < AUTO_SNAPSHOT_DELAY) return
   autoSnapshotInFlight = true
-  void inknoteApi.createSnapshot('auto')
-    .then(() => { autoSnapshotAt = Date.now() })
-    .catch((error) => { console.warn('[inkstone] Automatic snapshot failed; the next save retries:', error) })
-    .finally(() => { autoSnapshotInFlight = false })
+  try {
+    await inknoteApi.createSnapshot('auto')
+    autoSnapshotAt = Date.now()
+    autoSnapshotRetryAt = 0
+    writeBackupError(null)
+    useInknoteStore.setState({ backupError: null, backupRetryAt: 0 })
+  } catch (error) {
+    autoSnapshotRetryAt = Date.now() + AUTO_SNAPSHOT_RETRY_DELAY
+    const backupError = message(error)
+    writeBackupError({ message: backupError, retryAt: autoSnapshotRetryAt })
+    useInknoteStore.setState({ backupError, backupRetryAt: autoSnapshotRetryAt })
+    console.warn('[inkstone] Automatic snapshot failed; a retry is scheduled:', error)
+  } finally {
+    autoSnapshotInFlight = false
+  }
 }
 
 function message(error: unknown): string {
@@ -253,7 +299,7 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
         const current = get()
         if (current.note?.id === noteId) void uploadFirstPageCover(noteId, current.note, page)
       }
-      maybeAutoSnapshot(get().library?.settings.autoBackup ?? true)
+      void maybeAutoSnapshot(get().library?.settings.autoBackup ?? true)
       return true
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
@@ -421,6 +467,8 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
     contentVersion: 0,
     saveState: 'idle',
     saveError: null,
+    backupError: readBackupError()?.message ?? null,
+    backupRetryAt: readBackupError()?.retryAt ?? 0,
     conflicts: {},
     drafts: {},
     replaying: false,
@@ -635,6 +683,13 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
       await flushSettings()
       const ids = [...dirtyPages]
       for (const id of ids) await persist(id)
+    },
+
+    async retryAutoSnapshot() {
+      autoSnapshotAt = 0
+      autoSnapshotRetryAt = 0
+      await maybeAutoSnapshot(true)
+      return !get().backupError
     },
 
     async createNote(notebookId, title) {

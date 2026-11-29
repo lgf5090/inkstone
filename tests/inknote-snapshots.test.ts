@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { DatabaseSync } from 'node:sqlite'
+import { LIMITS } from '../src/shared/constants'
 import { Hono } from 'hono'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { InknoteSnapshotMeta } from '../src/shared/inknote/types'
@@ -7,6 +8,7 @@ import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import type { AppBindings, Env } from '../src/worker/env'
 import { errorResponse } from '../src/worker/lib/errors'
 import { inknoteSnapshotObjectKey, pruneInknoteSnapshots } from '../src/worker/inknote/snapshots'
+import { inknoteUsage } from '../src/worker/inknote/usage'
 import { inknoteSnapshotsRoutes } from '../src/worker/routes/inknote-snapshots'
 import { inknoteRoutes } from '../src/worker/routes/inknote'
 import { inknoteAssetsRoutes } from '../src/worker/routes/inknote-assets'
@@ -211,6 +213,31 @@ describe('inknote snapshots', () => {
 
     const list = await json<{ snapshots: InknoteSnapshotMeta[] }>(await send('GET', '/snapshots'))
     expect(list.snapshots).toEqual([meta])
+    const usage = await inknoteUsage(env, ALICE)
+    expect(usage.snapshotsBytes).toBe(meta.size)
+    expect(usage.snapshotsBytes).toBeGreaterThan(0)
+  })
+
+  it('counts snapshot bytes against the attachment quota before writing', async () => {
+    library()
+    sqlite.prepare(
+      `INSERT INTO attachments (
+         id, user_id, scope, note_id, folder_id, filename, mime, size, sha256, object_key,
+         width, height, is_starred, is_pinned, tags, storage, created_at
+       ) VALUES (?, ?, 'notes', NULL, NULL, 'full', 'text/plain', ?, 'hash', 'full', NULL, NULL, 0, 0, '[]', 'r2', 1)`,
+    ).run(id(500), ALICE, LIMITS.attachmentQuotaBytes)
+
+    expect((await send('POST', '/snapshots', { label: 'over-quota' })).status).toBe(413)
+    expect(count('SELECT COUNT(*) AS n FROM inknote_snapshots WHERE user_id = ?', ALICE)).toBe(0)
+    expect(bucket.objects.size).toBe(0)
+  })
+
+  it('rate limits manual snapshot creation', async () => {
+    library()
+    for (let index = 0; index < 20; index++) {
+      expect((await send('POST', '/snapshots', { label: `manual-${index}` })).status).toBe(201)
+    }
+    expect((await send('POST', '/snapshots', { label: 'one-too-many' })).status).toBe(429)
   })
 
   it('keeps the ten newest snapshots', async () => {

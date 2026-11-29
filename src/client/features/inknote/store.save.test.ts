@@ -66,7 +66,9 @@ async function loaded() {
 }
 
 beforeEach(() => {
+  localStorage.clear()
   mocks.savePage.mockReset()
+  mocks.createSnapshot.mockReset()
   mocks.copyPage.mockReset()
   mocks.uploadAsset.mockReset()
   mocks.createSnapshot.mockReset()
@@ -118,6 +120,19 @@ describe('page saving', () => {
     expect(mocks.savePage).toHaveBeenCalledTimes(2)
     expect(mocks.savePage.mock.calls[1]![2]).toContain('later')
     await store.getState().saveAll()
+  })
+
+  it('persists automatic backup failures and clears them after a successful retry', async () => {
+    const store = await loaded()
+    mocks.createSnapshot.mockRejectedValue(new ApiError(500, 'internal', 'Backup unavailable'))
+    await expect(store.getState().retryAutoSnapshot()).resolves.toBe(false)
+    expect(store.getState().backupError).toContain('Backup unavailable')
+    expect(JSON.parse(localStorage.getItem('inknote-backup-error')!)).toMatchObject({ message: 'Backup unavailable' })
+
+    mocks.createSnapshot.mockResolvedValue({ id: 'snapshot' })
+    await expect(store.getState().retryAutoSnapshot()).resolves.toBe(true)
+    expect(store.getState().backupError).toBeNull()
+    expect(localStorage.getItem('inknote-backup-error')).toBeNull()
   })
 
   it('does not copy a page whose latest save failed', async () => {

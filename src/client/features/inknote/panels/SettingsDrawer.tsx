@@ -36,8 +36,13 @@ export function SettingsDrawer({ open, onClose, note, settings, onOpenSnapshots,
   onDeleteBlankPages?: () => void
 }) {
   const [section, setSection] = useState<string>('tools')
-  const [usage, setUsage] = useState<{ assetsBytes: number; quotaBytes: number; notes: number; pages: number; assets: number } | null>(null)
-  useEffect(() => { if (open) void inknoteApi.usage().then(setUsage).catch(() => setUsage(null)) }, [open])
+  const [usage, setUsage] = useState<{ assetsBytes: number; snapshotsBytes: number; quotaBytes: number; notes: number; pages: number; assets: number } | null>(null)
+  const [usageError, setUsageError] = useState(false)
+  useEffect(() => {
+    if (!open) return
+    setUsageError(false)
+    void inknoteApi.usage().then((value) => { setUsage(value); setUsageError(false) }).catch(() => setUsageError(true))
+  }, [open])
   const updateSettings = useInknoteStore((state) => state.updateSettings)
   const resetSettings = useInknoteStore((state) => state.resetSettings)
   const updateNoteMeta = useInknoteStore((state) => state.updateNoteMeta)
@@ -131,7 +136,7 @@ export function SettingsDrawer({ open, onClose, note, settings, onOpenSnapshots,
           {section === 'data' && (
             <div>
               <SettingRow title={t('inknote.settings.auto_backup')}><Switch checked={settings.autoBackup} onChange={(value) => void updateSettings({ autoBackup: value })} label={t('inknote.settings.auto_backup')} /></SettingRow>
-              <SettingRow title={t('inknote.settings.usage')}><span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{usage ? `${(usage.assetsBytes / 1024 / 1024).toFixed(1)} MB / ${(usage.quotaBytes / 1024 / 1024 / 1024).toFixed(1)} GB · ${usage.notes} / ${usage.pages}` : '—'}</span></SettingRow>
+              <SettingRow title={t('inknote.settings.usage')}><span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{usageError ? t('inknote.load_failed') : usage ? `${(usage.assetsBytes / 1024 / 1024).toFixed(1)} MB / ${(usage.quotaBytes / 1024 / 1024 / 1024).toFixed(1)} GB · ${usage.notes} / ${usage.pages} · ${t('inknote.settings.usage_snapshots', { size: `${(usage.snapshotsBytes / 1024 / 1024).toFixed(1)} MB` })}` : '—'}</span></SettingRow>
               <div className="space-y-1 pt-2">
                 <Button block variant="secondary" onClick={onOpenSnapshots}>{t('inknote.settings.snapshots')}</Button>
                 <Button block variant="ghost" onClick={() => void confirm({ title: t('inknote.settings.cleanup'), confirmLabel: t('inknote.settings.cleanup') }).then((ok) => ok ? prune() : undefined)}>{t('inknote.settings.cleanup')}</Button>

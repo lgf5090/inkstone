@@ -13,6 +13,7 @@ import {
 import { sanitizeInknoteSettings } from '@shared/inknote/settings'
 import type { InknoteSettings, InknoteSnapshotMeta } from '@shared/inknote/types'
 import {
+  attachmentQuotaBytesForEnv,
   deleteAttachmentObjects,
   hasAttachmentStorage,
   putAttachmentObject,
@@ -20,6 +21,7 @@ import {
   selectAttachmentStorage,
 } from '../attachments/backend'
 import type { AttachmentObjectStorage } from '../attachments/keys'
+import { withAttachmentQuotaLease } from '../attachments/storage'
 import type { Env } from '../env'
 import { sha256Hex } from '../lib/encoding'
 import { ApiError, errorLogContext } from '../lib/errors'
@@ -526,59 +528,65 @@ export async function createInknoteSnapshot(
   }
   const json = JSON.stringify(payload)
   const bytes = new TextEncoder().encode(json)
-  if (bytes.byteLength > INKNOTE_LIMITS.snapshotMaxBytes) {
+  const assetRefsBytes = new TextEncoder().encode(JSON.stringify({ assetIds }))
+  const totalSize = bytes.byteLength + assetRefsBytes.byteLength
+  if (totalSize > INKNOTE_LIMITS.snapshotMaxBytes) {
     throw ApiError.tooLarge('The library is too large for a snapshot; export a .notebook file instead')
   }
 
-  const id = newId()
-  const objectKey = inknoteSnapshotObjectKey(userId, id)
-  const assetRefsKey = `${objectKey}.assets.json`
-  await putAttachmentObject(env, storage, objectKey, bytes, {
-    userId,
-    objectId: id,
-    kind: 'import',
-    filename: `snapshot-${id}.json`,
-    mime: 'application/json',
-    sha256: await sha256Hex(bytes),
-  })
-  try {
-    const assetRefsBytes = new TextEncoder().encode(JSON.stringify({ assetIds }))
-    await putAttachmentObject(env, storage, assetRefsKey, assetRefsBytes, {
+  return await withAttachmentQuotaLease(env, userId, async (usedBytes) => {
+    if (usedBytes + totalSize > attachmentQuotaBytesForEnv(env)) {
+      throw ApiError.tooLarge('The account attachment quota has been reached')
+    }
+    const id = newId()
+    const objectKey = inknoteSnapshotObjectKey(userId, id)
+    const assetRefsKey = `${objectKey}.assets.json`
+    await putAttachmentObject(env, storage, objectKey, bytes, {
       userId,
       objectId: id,
       kind: 'import',
-      filename: `snapshot-${id}-assets.json`,
+      filename: `snapshot-${id}.json`,
       mime: 'application/json',
-      sha256: await sha256Hex(assetRefsBytes),
+      sha256: await sha256Hex(bytes),
     })
-  } catch (error) {
-    await deleteAttachmentObjects(env, storage, [objectKey]).catch((cleanupError) => console.warn('[inkstone] Could not remove a snapshot without asset references:', cleanupError))
-    throw error
-  }
-
-  try {
-    await env.DB.prepare(
-      `INSERT INTO inknote_snapshots (user_id, id, label, note_count, size, object_key, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
-    ).bind(userId, id, snapshotLabelValue, rows.notes.length, bytes.byteLength, objectKey, now).run()
-  } catch (error) {
     try {
-      await deleteAttachmentObjects(env, storage, [objectKey, assetRefsKey])
-    } catch (cleanupError) {
-      await scheduleInknoteCleanup(env.DB, userId, [{ objectKey, storage }]).catch((queueError) => { console.warn('[inkstone] Snapshot cleanup queue write failed after a rollback:', queueError) })
-      console.warn('[inkstone] Snapshot cleanup after a write rollback will retry later:', cleanupError)
+      await putAttachmentObject(env, storage, assetRefsKey, assetRefsBytes, {
+        userId,
+        objectId: id,
+        kind: 'import',
+        filename: `snapshot-${id}-assets.json`,
+        mime: 'application/json',
+        sha256: await sha256Hex(assetRefsBytes),
+      })
+    } catch (error) {
+      await deleteAttachmentObjects(env, storage, [objectKey]).catch((cleanupError) => console.warn('[inkstone] Could not remove a snapshot without asset references:', cleanupError))
+      throw error
     }
-    throw error
-  }
 
-  await pruneInknoteSnapshots(env, userId).catch((error) => {
-    console.warn('[inkstone] Snapshot retention will retry on the next save:', error)
-  })
-  await drainInknoteCleanup(env, userId).catch((error) => {
-    console.warn('[inkstone] Snapshot cleanup will retry later:', error)
-  })
+    try {
+      await env.DB.prepare(
+        `INSERT INTO inknote_snapshots (user_id, id, label, note_count, size, object_key, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
+      ).bind(userId, id, snapshotLabelValue, rows.notes.length, totalSize, objectKey, now).run()
+    } catch (error) {
+      try {
+        await deleteAttachmentObjects(env, storage, [objectKey, assetRefsKey])
+      } catch (cleanupError) {
+        await scheduleInknoteCleanup(env.DB, userId, [{ objectKey, storage }]).catch((queueError) => { console.warn('[inkstone] Snapshot cleanup queue write failed after a rollback:', queueError) })
+        console.warn('[inkstone] Snapshot cleanup after a write rollback will retry later:', cleanupError)
+      }
+      throw error
+    }
 
-  return { id, label: snapshotLabelValue, noteCount: rows.notes.length, size: bytes.byteLength, createdAt: now }
+    await pruneInknoteSnapshots(env, userId).catch((error) => {
+      console.warn('[inkstone] Snapshot retention will retry on the next save:', error)
+    })
+    await drainInknoteCleanup(env, userId).catch((error) => {
+      console.warn('[inkstone] Snapshot cleanup will retry later:', error)
+    })
+
+    return { id, label: snapshotLabelValue, noteCount: rows.notes.length, size: totalSize, createdAt: now }
+  })
 }
 
 export async function listInknoteSnapshots(
