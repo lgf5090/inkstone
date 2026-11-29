@@ -363,6 +363,22 @@ describe('showing a stored key to its owner', () => {
     expect(activity).toHaveLength(2)
   })
 
+  it('reports unreadable ciphertext instead of treating it as an empty key', async () => {
+    const response = await send('POST', '/api/assistant/providers', newProvider(FIRST))
+    const id = (await response.json() as { provider: { id: string } }).provider.id
+    await store.putSearchKey('tavily', SECOND)
+    sqlite.prepare('UPDATE chat_providers SET key_ciphertext = ? WHERE id = ?').run('broken-ciphertext', id)
+    sqlite.prepare('UPDATE chat_search_keys SET key_ciphertext = ? WHERE user_id = ? AND engine = ?')
+      .run('broken-ciphertext', USER, 'tavily')
+    const record = await store.providerRecord(id)
+    await expect(store.pickProviderKey(record!)).rejects.toMatchObject({ code: 'credential_unreadable' })
+    await expect(store.providerKeySecrets(id)).rejects.toMatchObject({ code: 'credential_unreadable' })
+    await expect(store.searchApiKey('tavily')).rejects.toMatchObject({ code: 'credential_unreadable' })
+    const revealed = await send('POST', `/api/assistant/providers/${id}/reveal`, { password: PASSWORD })
+    expect(revealed.status).toBe(502)
+    expect(await revealed.json()).toMatchObject({ error: { code: 'credential_unreadable' } })
+  })
+
   it('will not hand a key to a caller who names the wrong provider', async () => {
     const first = await send('POST', '/api/assistant/providers', newProvider(FIRST))
     const firstId = (await first.json() as { provider: { id: string } }).provider.id

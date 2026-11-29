@@ -1547,6 +1547,10 @@ function upcomingBoundary(dayEnd: number, timeZone: string): number {
   ).getTime()
 }
 
+function unreadableStoredCredential(): ApiError {
+  return new ApiError(502, 'credential_unreadable', 'A stored credential could not be decrypted. Enter it again.')
+}
+
 export class AssistantStore {
   constructor(
     private readonly db: D1Database,
@@ -1564,7 +1568,8 @@ export class AssistantStore {
   private async decryptKey(ciphertext: string): Promise<string> {
     const held = this.decryptedKeys.get(ciphertext)
     if (held !== undefined) return held
-    const key = (await decryptAssistantKey(this.env, this.userId, ciphertext)) ?? ''
+    const key = await decryptAssistantKey(this.env, this.userId, ciphertext)
+    if (!key) throw unreadableStoredCredential()
     this.decryptedKeys.set(ciphertext, key)
     return key
   }
@@ -1883,7 +1888,9 @@ export class AssistantStore {
       this.userId, engine,
     )
     if (!row?.key_ciphertext) return ''
-    return (await decryptAssistantKey(this.env, this.userId, row.key_ciphertext)) ?? ''
+    const key = await decryptAssistantKey(this.env, this.userId, row.key_ciphertext)
+    if (!key) throw unreadableStoredCredential()
+    return key
   }
 
   /** Stores, or replaces, the key one engine is searched with. */
@@ -1994,7 +2001,8 @@ export class AssistantStore {
     if (!record) return { baseUrl: '', keys: [] }
     const out: Array<{ keyId: string, key: string, label: string, keyHint: string }> = []
     if (record.key_ciphertext) {
-      const key = (await decryptAssistantKey(this.env, this.userId, record.key_ciphertext)) ?? ''
+      const key = await decryptAssistantKey(this.env, this.userId, record.key_ciphertext)
+      if (!key) throw unreadableStoredCredential()
       // The provider's own key carries no label of its own: its row is the provider, and the screen calls it
       // the primary one. `keyId: ''` is how every other surface already names that same key.
       if (key) out.push({ keyId: '', key, label: '', keyHint: record.key_hint ?? '' })
@@ -2006,7 +2014,8 @@ export class AssistantStore {
     )
     for (const row of extras) {
       if (!row.key_ciphertext) continue
-      const key = (await decryptAssistantKey(this.env, this.userId, row.key_ciphertext)) ?? ''
+      const key = await decryptAssistantKey(this.env, this.userId, row.key_ciphertext)
+      if (!key) throw unreadableStoredCredential()
       if (key) out.push({ keyId: row.id, key, label: row.label, keyHint: row.key_hint ?? '' })
     }
     return { baseUrl: record.base_url, keys: out }
@@ -2152,7 +2161,8 @@ export class AssistantStore {
     if (keyId && !row?.key_ciphertext) return null
     const ciphertext = keyId ? (row?.key_ciphertext ?? '') : (record.key_ciphertext ?? '')
     if (!ciphertext) return null
-    const key = (await decryptAssistantKey(this.env, this.userId, ciphertext)) ?? ''
+    const key = await decryptAssistantKey(this.env, this.userId, ciphertext)
+    if (!key) throw unreadableStoredCredential()
     if (!key) return null
     const hint = keyId ? (row?.key_hint ?? '') : (record.key_hint ?? '')
     await this.recordActivity('key.revealed', `${record.label} ····${hint}`)
@@ -4923,7 +4933,11 @@ export class AssistantStore {
     )
     if (!r) return null
     const ciphertext = r.header_ciphertext ?? ''
-    const plaintext = ciphertext ? (await decryptAssistantKey(this.env, this.userId, ciphertext)) ?? '' : ''
+    let plaintext = ''
+    if (ciphertext) {
+      plaintext = await decryptAssistantKey(this.env, this.userId, ciphertext) ?? ''
+      if (!plaintext) throw unreadableStoredCredential()
+    }
     return { row: toMcpServer(r), ciphertext, headers: parseMcpHeaderBlob(plaintext) }
   }
 

@@ -24,6 +24,11 @@ describe('assistant error localization', () => {
       .toBe('此账号已达到聊天附件上限。请删除不再使用的文件后重试。')
   })
 
+  it('distinguishes an unreadable stored credential from a missing key', () => {
+    expect(translateAssistantMessage('A stored credential could not be decrypted. Enter it again.'))
+      .toBe('已保存的凭据无法解密，请重新录入。')
+  })
+
   it('localizes assistant route details while leaving other routes untouched', () => {
     const body = { error: { code: 'conflict', message: 'Nothing to retry.' } }
     expect(routeApiError(409, body, undefined, true).serverMessage).toBe('没有可重试的回答。')

@@ -58,6 +58,7 @@ const apiCodeMessages: Record<string, MessageKey> = {
     reader_fetch_failed: 'api.error.reader_fetch_failed',
     note_quota_exceeded: 'api.error.note_quota_exceeded',
     realtime_refused: 'api.error.realtime_refused',
+    credential_unreadable: 'api.error.credential_unreadable',
     music_provider_unavailable: 'api.error.music_provider_unavailable',
     music_provider_auth_required: 'api.error.music_provider_auth_required',
     music_heart_unavailable: 'api.error.music_heart_unavailable',
@@ -285,6 +286,7 @@ export function translateAssistantMessage(message: string | null | undefined): s
     if (message === 'That answer has nothing to continue from; ask it again instead.') return t('assistant.error.empty_answer_to_continue');
     if (message.startsWith('This account has reached its chat attachment limit')) return t('assistant.error.attachment_quota');
     if (message === 'The current password is incorrect') return t('assistant.error.wrong_password');
+    if (message === 'A stored credential could not be decrypted. Enter it again.') return t('assistant.error.credential_unreadable');
     return t('assistant.error.provider_detail');
 }
 
