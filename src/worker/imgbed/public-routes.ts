@@ -117,7 +117,7 @@ imgbedPublicRoutes.get('/public/album', async (c) => {
     passwordRequired: false,
     expiresAt: share.expiresAt,
     album: { id: share.id, name: share.name, description: share.description, fileCount: files.length },
-    files: files.map(publicFile),
+    files: files.map((file) => publicFile(file)),
   }, 200, { 'Cache-Control': 'private, no-store' })
 })
 
@@ -187,7 +187,7 @@ imgbedPublicRoutes.get('/public/list', async (c) => {
   const hideRootFiles = root && allowed.length > 0 && !rootEntryAllowed
   const directories = result.directories.filter((entry) => publicDirectoryAllowed(entry.replace(/\/$/, ''), others.publicBrowse.allowedDir))
   return c.json({
-    files: hideRootFiles ? [] : result.files.map(publicFile),
+    files: hideRootFiles ? [] : result.files.map((file) => publicFile(file, others.publicBrowse.showOriginalNames)),
     directories,
     totalCount: hideRootFiles ? 0 : result.totalCount,
     returnedCount: hideRootFiles ? 0 : result.returnedCount,
@@ -196,9 +196,10 @@ imgbedPublicRoutes.get('/public/list', async (c) => {
   }, 200, { 'Cache-Control': 'public, max-age=60', 'Access-Control-Allow-Origin': '*' })
 })
 
-function publicFile(file: ImgbedFile) {
+function publicFile(file: ImgbedFile, showOriginalNames = false) {
   return {
     name: file.id,
+    displayName: showOriginalNames ? file.fileName : file.id,
     metadata: {
       FileType: file.fileType,
       TimeStamp: file.createdAt,

@@ -12,6 +12,7 @@ import { GuestUploadPage } from './GuestUploadPage'
 
 interface PublicFile {
   name: string
+  displayName?: string
   metadata: { FileType?: string; TimeStamp?: number; UpdatedAt?: number; FileSize?: string; Width?: number; Height?: number }
 }
 
@@ -307,7 +308,7 @@ export function PublicApp(): ReactElement {
                           ? <video src={url} className="size-full object-cover" muted playsInline preload="metadata" />
                           : <FileText size={26} className="text-[var(--text-quaternary)]" />}
                     </div>
-                    <div className="p-2 text-[length:var(--text-10-5)] text-[var(--text-tertiary)]"><span className="block truncate">{file.name.split('/').pop()}</span>{formatSize(file.metadata.FileSize)}{file.metadata.TimeStamp ? ` · ${new Date(file.metadata.TimeStamp).toLocaleDateString()}` : ''}</div>
+                    <div className="p-2 text-[length:var(--text-10-5)] text-[var(--text-tertiary)]"><span className="block truncate">{file.displayName ?? file.name.split('/').pop()}</span>{formatSize(file.metadata.FileSize)}{file.metadata.TimeStamp ? ` · ${new Date(file.metadata.TimeStamp).toLocaleDateString()}` : ''}</div>
                   </button>
                 )
               })}

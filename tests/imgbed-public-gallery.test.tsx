@@ -125,6 +125,23 @@ describe('public gallery', () => {
     expect(rendered.container.querySelector('[role=alert]')).not.toBeNull()
   })
 
+  it('shows the original file name without using it as the file URL', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/imgbed/public/config')) return jsonResponse({ enabled: true })
+      return jsonResponse({
+        files: [{ name: 'internal-id.png', displayName: 'original-name.png', metadata: { FileType: 'image/png', TimeStamp: 1 } }],
+        directories: [], totalCount: 1, allowedDirs: [],
+      })
+    }))
+    rendered = renderElement(createElement(PublicApp))
+    for (let attempt = 0; attempt < 20 && !rendered.container.querySelector('img'); attempt += 1) {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    }
+    expect(rendered.container.textContent).toContain('original-name.png')
+    expect(rendered.container.querySelector('img')?.getAttribute('src')).toContain('internal-id.png')
+  })
+
   it('lays files out in the shared 4/3 grid instead of CSS columns', async () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
