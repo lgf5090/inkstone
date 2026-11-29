@@ -37,7 +37,7 @@ function GistRow({ gist, tags, selected, checked, remote, savedRemote, onCheck, 
           <div className="flex items-center gap-2">
             {gist.data.isPublic ? <Globe size={13} className="shrink-0 text-[var(--success)]" /> : <Lock size={13} className="shrink-0 text-[var(--warning)]" />}
             <button type="button" data-slot="gist-select" onClick={(event) => { event.stopPropagation(); onSelect() }} aria-current={selected ? 'true' : undefined} className="min-w-0 flex-1 truncate bg-transparent text-left text-[length:var(--text-13)] font-medium hover:text-[var(--accent)] hover:underline focus-visible:underline focus-visible:outline-none" title={title}>{title}</button>
-            <div className="flex shrink-0 items-center gap-0.5 opacity-100 md:opacity-0 md:transition-opacity md:group-hover:opacity-100 md:group-focus-within:opacity-100">
+            <div className="github-row-actions flex shrink-0 items-center gap-0.5">
               {remote ? (
                 <>
                   <IconButton label={savedRemote ? t('development.github.gists.saved_local') : t('development.github.gists.save_local')} size="sm" onClick={(event) => { event.stopPropagation(); if (!savedRemote) onSaveToLocal() }}>{savedRemote ? <Check size={13} className="text-[var(--success)]" /> : <Download size={13} />}</IconButton>
@@ -196,6 +196,7 @@ export function GistList({
   const [tagOpen, setTagOpen] = useState(false)
   const { visibleItems, remaining, onScroll: onListScroll, showMore } = useWindowedRows(items)
   const allSelected = items.length > 0 && items.every((gist) => selectedIds.has(gist.id))
+  const someSelected = items.some((gist) => selectedIds.has(gist.id))
   const savedOnPage = remote && savedRemoteIds
     ? items.reduce((count, gist) => count + (savedRemoteIds.has(gist.id) ? 1 : 0), 0)
     : 0
@@ -217,13 +218,13 @@ export function GistList({
     ...tags.map((tag) => ({ id: `tag-remove-${tag.id}`, label: tag.name, icon: <span className="size-2.5 rounded-full" style={{ backgroundColor: tag.color }} />, onSelect: () => onBatchTag(tag.id, 'remove') })),
   ] : [{ id: 'none', label: t('development.github.tags.no_tags'), disabled: true }]
   return (
-    <div className="flex h-full min-w-0 flex-col border-r border-[var(--border-subtle)]" data-slot="gist-list">
+    <div className="github-list flex h-full min-w-0 flex-col border-r border-[var(--border-subtle)]" data-slot="gist-list">
       <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)]">
         <div className="flex items-center gap-1.5 px-2 py-2">
           <IconButton label={t('development.github.common.toggle_sidebar')} size="sm" className="size-8 md:size-8" onClick={toggleSidebar}><PanelLeft size={15} /></IconButton>
-          {!remote && <Checkbox checked={allSelected} onChange={onSelectAll} ariaLabel={t('development.github.gists.select_all')} className="hidden shrink-0 sm:inline-flex" />}
+          {!remote && <Checkbox checked={allSelected} indeterminate={someSelected && !allSelected} onChange={onSelectAll} ariaLabel={t('development.github.gists.select_all')} className="github-gist-select-all shrink-0" />}
           <div className="min-w-0 flex-1"><Input ref={searchRef} type="search" value={query} onChange={(event) => onQueryChange(event.target.value)} onKeyDown={(event) => { if (isImeComposing(event)) return; if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (query) onClear(); else event.currentTarget.blur() } }} placeholder={t('development.github.gists.search_placeholder')} aria-label={t('development.github.gists.search_placeholder')} title={remote ? t('development.github.gists.page_search_hint') : undefined} className="h-8 pr-11 text-[length:var(--text-12)] md:pr-9" trailing={query ? <IconButton label={t('common.clear')} size="sm" onClick={() => { onClear(); searchRef?.current?.focus() }}><X size={12} /></IconButton> : undefined} /></div>
-          <div className="hidden shrink-0 items-center rounded-[var(--r-sm)] border border-[var(--border-default)] sm:flex">
+          <div className="github-gist-view-toggle shrink-0 items-center rounded-[var(--r-sm)] border border-[var(--border-default)]">
             <IconButton label={t('development.github.gists.list_view')} size="sm" className="size-8 md:size-8" variant={viewMode === 'list' ? 'subtle' : 'ghost'} onClick={() => onViewModeChange('list')}><List size={13} /></IconButton>
             <IconButton label={t('development.github.gists.card_view')} size="sm" className="size-8 md:size-8" variant={viewMode === 'card' ? 'subtle' : 'ghost'} onClick={() => onViewModeChange('card')}><LayoutGrid size={13} /></IconButton>
           </div>

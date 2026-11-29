@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, Calendar, Code2, Copy, Download, Edit3, ExternalLink, FileText, GitBranch, Globe, Heart, History, Package, PackagePlus, Save, Scale, Sparkles, Star, Tag as TagIcon, Terminal, User } from 'lucide-react'
-import type { GithubMirrorSource, GithubRelease, GithubReleaseAsset, GithubRepo } from '@shared/development/github/types'
+import type { GithubMirrorSource, GithubRelease, GithubReleaseAsset, GithubRepo, GithubWarningSource } from '@shared/development/github/types'
 import { assetPlatform } from '@shared/development/github/platforms'
-import { t } from '../../../../lib/i18n'
+import { t, type MessageKey } from '../../../../lib/i18n'
 import { navigateToPath } from '../../../../lib/app-history'
 import { useAssistant } from '../../../chat/assistant-store'
 import { copyText } from '../../../../lib/clipboard'
@@ -41,6 +41,15 @@ function Stat({ icon, label, value }: { icon: React.ReactNode; label: string; va
       <span className="ml-auto min-w-0 truncate text-[length:var(--text-11)] font-medium" title={value}>{value}</span>
     </div>
   )
+}
+
+const WARNING_LABEL_KEYS: Record<GithubWarningSource, MessageKey> = {
+  branches: 'development.github.repos.warning_branches',
+  tags: 'development.github.repos.warning_tags',
+  languages: 'development.github.repos.warning_languages',
+  releases: 'development.github.repos.warning_releases',
+  readme: 'development.github.repos.warning_readme',
+  commits: 'development.github.repos.warning_commits',
 }
 
 function ReleaseMenu({ releases, index, onChange }: { releases: GithubRelease[]; index: number; onChange: (index: number) => void }) {
@@ -264,7 +273,7 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
   return (
     <div className="gh-detail h-full min-w-0 overflow-y-auto overscroll-contain" data-slot="repo-detail">
       {detail.rateLimited && <div className="flex items-start gap-2 border-b border-[color-mix(in_oklab,var(--warning)_35%,transparent)] bg-[color-mix(in_oklab,var(--warning)_10%,transparent)] p-3 text-[length:var(--text-11)] text-[var(--warning)]"><AlertCircle size={14} className="mt-0.5 shrink-0" /><div><p className="font-medium">{t('development.github.repos.rate_limited_title')}</p><p className="mt-0.5">{t('development.github.repos.rate_limited_hint')}</p></div></div>}
-      {!detail.rateLimited && detail.warnings.length > 0 && <div className="flex items-start gap-2 border-b border-[color-mix(in_oklab,var(--warning)_30%,transparent)] p-3 text-[length:var(--text-11)] text-[var(--warning)]"><AlertCircle size={14} className="mt-0.5 shrink-0" /><div><p className="font-medium">{t('development.github.repos.partial_failed')}</p><ul className="mt-0.5 list-inside list-disc">{detail.warnings.map((warning, index) => <li key={`${warning.source}-${index}`}>{warning.source}: {warning.message}</li>)}</ul></div></div>}
+      {!detail.rateLimited && detail.warnings.length > 0 && <div className="flex items-start gap-2 border-b border-[color-mix(in_oklab,var(--warning)_30%,transparent)] p-3 text-[length:var(--text-11)] text-[var(--warning)]"><AlertCircle size={14} className="mt-0.5 shrink-0" /><div><p className="font-medium">{t('development.github.repos.partial_failed')}</p><ul className="mt-0.5 list-inside list-disc">{detail.warnings.map((warning, index) => <li key={`${warning.source}-${index}`}>{t(WARNING_LABEL_KEYS[warning.source])}: {warning.message}</li>)}</ul></div></div>}
 
       <div className="border-b border-[var(--border-subtle)] p-4">
         <div className="gh-detail-head">

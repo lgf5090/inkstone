@@ -87,6 +87,7 @@ export function AccountsView({
         <div>
           <p className="font-medium text-[var(--text-secondary)]">{t('development.github.accounts.desc_title')}</p>
           <p className="mt-0.5">{t('development.github.accounts.desc')}</p>
+          <p className="mt-1 text-[var(--text-tertiary)]">{t('development.github.accounts.current_scope_hint')}</p>
         </div>
       </div>
 

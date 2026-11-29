@@ -9,7 +9,7 @@ import { treeIndent } from '../../../../lib/tree/indent'
 
 export function SidebarItem({ icon, label, count, active, onClick, badge, pressed, onContextMenu, onKeyDown }: { icon: ReactNode; label: string; count?: number; active: boolean; onClick: () => void; badge?: ReactNode; pressed?: boolean; onContextMenu?: (event: React.MouseEvent) => void; onKeyDown?: (event: React.KeyboardEvent) => void }) {
   return (
-    <button type="button" onClick={onClick} onContextMenu={onContextMenu} onKeyDown={onKeyDown} aria-pressed={pressed} data-active={active || undefined} className={cn('flex w-full items-center gap-2 rounded-[var(--r-md)] px-2 py-1.5 text-[length:var(--text-12)] transition-colors', active ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent-on-soft)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]')}>
+    <button type="button" onClick={onClick} onContextMenu={onContextMenu} onKeyDown={onKeyDown} aria-pressed={pressed} aria-current={active ? 'page' : undefined} data-active={active || undefined} className={cn('flex w-full items-center gap-2 rounded-[var(--r-md)] px-2 py-1.5 text-[length:var(--text-12)] transition-colors', active ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent-on-soft)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]')}>
       <span className="shrink-0">{icon}</span>
       <span className="min-w-0 flex-1 truncate text-left">{label}</span>
       {count !== undefined && <span className="shrink-0 rounded-full bg-[var(--bg-raised)] px-1.5 py-0.5 text-[length:var(--text-11)] tabular text-[var(--text-tertiary)]">{count}</span>}
@@ -31,11 +31,11 @@ function TagTreeItem({ node, selectedView, onSelect, expanded, onToggleExpand, c
     <div>
       <div className="flex items-center gap-1" style={{ paddingLeft: treeIndent(depth) }}>
         {hasChildren ? (
-          <IconButton label={open ? t('development.github.common.collapse') : t('development.github.common.expand')} size="sm" onClick={() => onToggleExpand(node.id)}>
+          <IconButton label={open ? t('development.github.common.collapse_named', { name: node.name }) : t('development.github.common.expand_named', { name: node.name })} size="sm" onClick={() => onToggleExpand(node.id)}>
             {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
           </IconButton>
         ) : <span className="w-6 shrink-0" />}
-        <button type="button" onClick={() => onSelect(viewId)} onContextMenu={(event) => { event.preventDefault(); onContextMenu?.(node, event) }} onKeyDown={(event) => onContextKeyDown?.(node, event)} data-active={active || undefined} className={cn('flex min-w-0 flex-1 items-center gap-1.5 rounded-[var(--r-md)] px-1.5 py-1.5 text-[length:var(--text-12)] transition-colors', active ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent-on-soft)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]')}>
+        <button type="button" onClick={() => onSelect(viewId)} onContextMenu={(event) => { event.preventDefault(); onContextMenu?.(node, event) }} onKeyDown={(event) => onContextKeyDown?.(node, event)} aria-current={active ? 'page' : undefined} data-active={active || undefined} className={cn('flex min-w-0 flex-1 items-center gap-1.5 rounded-[var(--r-md)] px-1.5 py-1.5 text-[length:var(--text-12)] transition-colors', active ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent-on-soft)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]')}>
           <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: node.color }} />
           <span className="min-w-0 flex-1 truncate text-left">{node.name}</span>
           <span className="shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{countForTag(node.id)}</span>

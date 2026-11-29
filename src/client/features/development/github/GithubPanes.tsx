@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { cn } from '../../../lib/cn'
-import { useMediaQuery } from '../../../lib/hooks'
+import { useResizeObserver } from '../../../lib/hooks'
 import { Drawer } from '../../../components/overlay'
 import { Resizer, SplitResizer } from '../../shell/Resizer'
 import { loadLayoutPrefs, saveLayoutPrefs, type GithubLayoutPrefs } from './prefs'
 
-const WIDE_QUERY = '(min-width: 1280px)'
-const TWO_PANE_QUERY = '(min-width: 1024px)'
+const WIDE_MIN_WIDTH = 1280
+const TWO_PANE_MIN_WIDTH = 1024
+const MIN_DETAIL_RATIO = 0.3
+const MAX_DETAIL_RATIO = 0.7
 
 export interface ListPaneControls {
   toggleSidebar: () => void
@@ -43,12 +45,21 @@ export function GithubPanes({
   autoHideDetail = false,
   active = true,
 }: GithubPanesProps) {
-  const wide = useMediaQuery(WIDE_QUERY)
-  const twoPane = useMediaQuery(TWO_PANE_QUERY)
+  const [containerWidth, setContainerWidth] = useState(() => typeof window === 'undefined' ? 0 : window.innerWidth)
+  const containerRef = useRef<HTMLDivElement>(null)
+  useResizeObserver(containerRef, (rect) => {
+    if (rect.width > 0) setContainerWidth(rect.width)
+  })
+  useLayoutEffect(() => {
+    const width = containerRef.current?.getBoundingClientRect().width
+    if (width) setContainerWidth(width)
+  }, [])
+  const wide = containerWidth >= WIDE_MIN_WIDTH
+  const twoPane = containerWidth >= TWO_PANE_MIN_WIDTH
   const [initial] = useState(loadLayoutPrefs)
   const [sidebarWidth, setSidebarWidth] = useState(() => Math.min(300, Math.max(200, initial.sidebarWidth)))
   const [sidebarHidden, setSidebarHidden] = useState(false)
-  const [detailRatio, setDetailRatio] = useState(() => Math.min(0.7, Math.max(0.3, initial.detailRatio)))
+  const [detailRatio, setDetailRatio] = useState(() => Math.min(MAX_DETAIL_RATIO, Math.max(MIN_DETAIL_RATIO, initial.detailRatio)))
   const [sidebarDrawer, setSidebarDrawer] = useState(false)
   const [detailDrawer, setDetailDrawer] = useState(false)
   const [detailHidden, setDetailHidden] = useState(() => autoHideDetail && !detailKey)
@@ -125,7 +136,7 @@ export function GithubPanes({
 
   if (!twoPane) {
     return (
-      <div className="flex h-full min-h-0 flex-col" data-testid="github-panes-compact">
+      <div ref={containerRef} className="flex h-full min-h-0 flex-col" data-testid="github-panes-compact">
         {tabsBar}
         <div className="min-h-0 flex-1 overflow-hidden">{listContent}</div>
         <Drawer open={sidebarDrawer} onClose={() => setSidebarDrawer(false)} side="left" width={300} title={title}>
@@ -147,10 +158,10 @@ export function GithubPanes({
 
   if (!wide) {
     return (
-      <div className="flex h-full min-h-0 flex-col" data-testid="github-panes-two">
+      <div ref={containerRef} className="flex h-full min-h-0 flex-col" data-testid="github-panes-two">
         {tabsBar}
         <div ref={splitRef} className="flex min-h-0 flex-1 overflow-hidden">
-          <div className="min-w-0 flex-1 overflow-hidden" style={detailHidden ? undefined : { flexBasis: `${(1 - detailRatio) * 100}%` }}>
+          <div className="min-w-[280px] flex-1 overflow-hidden" style={detailHidden ? undefined : { flexBasis: `${(1 - detailRatio) * 100}%` }}>
             {listContent}
           </div>
           {!detailHidden && (
@@ -159,13 +170,18 @@ export function GithubPanes({
                 label={title}
                 containerRef={splitRef}
                 ratio={detailRatio}
+                min={MIN_DETAIL_RATIO}
+                max={MAX_DETAIL_RATIO}
                 onChange={(next) => {
                   setDetailRatio(next)
                   scheduleLayoutSave({ detailRatio: next })
                 }}
-                onReset={() => setDetailRatio(0.5)}
+                onReset={() => {
+                  setDetailRatio(0.5)
+                  scheduleLayoutSave({ detailRatio: 0.5 })
+                }}
               />
-              <div className="min-w-0 flex-1 overflow-hidden" style={{ flexBasis: `${detailRatio * 100}%` }}>
+              <div className="min-w-[280px] flex-1 overflow-hidden" style={{ flexBasis: `${detailRatio * 100}%` }}>
                 {detail}
               </div>
             </>
@@ -179,7 +195,7 @@ export function GithubPanes({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col" data-testid="github-panes-wide">
+    <div ref={containerRef} className="flex h-full min-h-0 flex-col" data-testid="github-panes-wide">
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {!sidebarHidden && (
           <>
@@ -195,12 +211,15 @@ export function GithubPanes({
                 setSidebarWidth(next)
                 scheduleLayoutSave({ sidebarWidth: next })
               }}
-              onReset={() => setSidebarWidth(240)}
+              onReset={() => {
+                setSidebarWidth(240)
+                scheduleLayoutSave({ sidebarWidth: 240 })
+              }}
             />
           </>
         )}
         <div ref={splitRef} className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-          <div className={cn('min-w-0 overflow-hidden', 'flex-1')} style={detailHidden ? undefined : { flexBasis: `${(1 - detailRatio) * 100}%` }}>
+          <div className={cn('min-w-[280px] overflow-hidden', 'flex-1')} style={detailHidden ? undefined : { flexBasis: `${(1 - detailRatio) * 100}%` }}>
             {listContent}
           </div>
           {!detailHidden && (
@@ -209,13 +228,18 @@ export function GithubPanes({
                 label={title}
                 containerRef={splitRef}
                 ratio={detailRatio}
+                min={MIN_DETAIL_RATIO}
+                max={MAX_DETAIL_RATIO}
                 onChange={(next) => {
                   setDetailRatio(next)
                   scheduleLayoutSave({ detailRatio: next })
                 }}
-                onReset={() => setDetailRatio(0.5)}
+                onReset={() => {
+                  setDetailRatio(0.5)
+                  scheduleLayoutSave({ detailRatio: 0.5 })
+                }}
               />
-              <div className="min-w-0 overflow-hidden" style={{ flexBasis: `${detailRatio * 100}%` }}>
+              <div className="min-w-[280px] overflow-hidden" style={{ flexBasis: `${detailRatio * 100}%` }}>
                 {detail}
               </div>
             </>

@@ -44,7 +44,12 @@ export function DiscoverCard({
   const releases = detail.data?.releases ?? []
   const items: MenuItem[] = detail.loading && releases.length === 0
     ? [{ id: 'loading', label: t('development.github.common.loading'), disabled: true }]
-    : releases.slice(0, 20).map((candidate) => ({
+    : detail.error
+      ? [
+        { id: 'error', label: t('development.github.common.load_failed'), disabled: true },
+        { id: 'retry', label: t('development.github.common.retry'), onSelect: () => void detail.refetch() },
+      ]
+      : releases.slice(0, 20).map((candidate) => ({
       id: candidate.tagName,
       label: `${candidate.tagName}${candidate.publishedAt ? ` · ${formatDate(candidate.publishedAt)}` : ''}`,
       checked: candidate.tagName === release?.tagName,
