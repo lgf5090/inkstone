@@ -15,7 +15,7 @@ import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
 import type { MessageKey } from '@shared/locales/en-US'
 import { navigateToPath } from '../../lib/app-history'
-import { IconButton, Button } from '../../components/primitives'
+import { IconButton, Button, Spinner } from '../../components/primitives'
 import { Input, commitOnEnter } from '../../components/form'
 import { ColorWellField } from '../../components/color-field'
 import { Swatch } from '../../components/color-swatch'
@@ -29,7 +29,7 @@ import { ORGANIZER_COLORS, organizerColorLabel } from '@shared/organizer-colors'
 import { LIMITS } from '@shared/constants'
 import { copyText } from '../../lib/clipboard'
 import { useUi } from '../../store/ui'
-import type { ScriptFolder, ScriptTag } from '@shared/scriptshub/types'
+import type { ScriptFolder, ScriptSnippetInput, ScriptTag } from '@shared/scriptshub/types'
 import { TagColorMenu } from './tag-color-menu'
 
 /** The payload a snippet row writes and a folder row accepts; the two modules share this name. */
@@ -37,7 +37,7 @@ export const SNIPPET_DRAG = 'application/x-scriptshub-snippet'
 
 const FOLDER_DRAG = 'application/x-scriptshub-folder'
 
-type FilterId = 'all' | 'favorites' | 'pinned' | 'published' | 'deprecated'
+type FilterId = 'all' | 'favorites' | 'pinned' | 'published' | 'deprecated' | 'trash'
 
 const FILTERS: Array<{ id: FilterId; labelKey: MessageKey; icon: typeof Star }> = [
   { id: 'all', labelKey: 'scriptshub.sidebar.all', icon: FileCode2 },
@@ -45,6 +45,7 @@ const FILTERS: Array<{ id: FilterId; labelKey: MessageKey; icon: typeof Star }> 
   { id: 'pinned', labelKey: 'scriptshub.sidebar.pinned', icon: Pin },
   { id: 'published', labelKey: 'scriptshub.sidebar.published', icon: Upload },
   { id: 'deprecated', labelKey: 'scriptshub.sidebar.deprecated', icon: Trash2 },
+  { id: 'trash', labelKey: 'scriptshub.sidebar.trash', icon: Trash2 },
 ]
 
 interface NameDialogState {
@@ -56,15 +57,25 @@ interface NameDialogState {
   color: string | null
 }
 
-export function SnippetsSidebar({ mobile = false, open = true, onNavigate }: {
+export function SnippetsSidebar({ mobile = false, open = true, onNavigate, onCreate, onBeforeStats }: {
   mobile?: boolean
   open?: boolean
   onNavigate?: () => void
+  onCreate?: (input: ScriptSnippetInput) => Promise<void>
+  onBeforeStats?: () => Promise<boolean>
 }) {
   const overview = useScriptsHub((state) => state.overview)
+  const overviewLoading = useScriptsHub((state) => state.overviewLoading)
+  const overviewError = useScriptsHub((state) => state.overviewError)
+  const refreshOverview = useScriptsHub((state) => state.refreshOverview)
   const query = useScriptsHub((state) => state.query)
   const loadList = useScriptsHub((state) => state.loadList)
   const toast = useUi((state) => state.toast)
+  const reportError = (error: unknown) => toast({
+    title: t('scriptshub.toast.action_failed'),
+    description: error instanceof Error ? error.message : String(error),
+    tone: 'danger',
+  })
   const folders = overview?.folders ?? []
   const tags = overview?.tags ?? []
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set())
@@ -80,10 +91,20 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate }: {
   const moveTree = useMemo(() => folderTree.map(toMoveFolder), [folderTree])
 
   const moveSnippet = async (snippetId: string, folderId: string | null) => {
-    await useScriptsHub.getState().patchSnippet(snippetId, { folderId })
-    onNavigate?.()
+    try {
+      await useScriptsHub.getState().patchSnippet(snippetId, { folderId })
+      onNavigate?.()
+    } catch (error) {
+      reportError(error)
+    }
   }
-  const arrangeFolders = (orderedIds: readonly string[]) => useScriptsHub.getState().arrangeFolderSiblings(orderedIds)
+  const arrangeFolders = async (orderedIds: readonly string[]) => {
+    try {
+      await useScriptsHub.getState().arrangeFolderSiblings(orderedIds)
+    } catch (error) {
+      reportError(error)
+    }
+  }
 
   const chooseFilter = (id: FilterId) => {
     void loadList({ quick: id, folderId: null, tagId: null, offset: 0 })
@@ -114,6 +135,8 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate }: {
         await useScriptsHub.getState().updateTag(dialog.id, { name: dialog.name, color: dialog.color })
       }
       setDialog(null)
+    } catch (error) {
+      reportError(error)
     } finally {
       setSaving(false)
     }
@@ -126,7 +149,12 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate }: {
       confirmLabel: t('scriptshub.common.delete'),
       tone: 'danger',
     })
-    if (agreed) await useScriptsHub.getState().deleteFolder(folder.id)
+    if (!agreed) return
+    try {
+      await useScriptsHub.getState().deleteFolder(folder.id)
+    } catch (error) {
+      reportError(error)
+    }
   }
 
   const deleteTag = async (tag: ScriptTag) => {
@@ -136,13 +164,22 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate }: {
       confirmLabel: t('scriptshub.common.delete'),
       tone: 'danger',
     })
-    if (agreed) await useScriptsHub.getState().deleteTag(tag.id)
+    if (!agreed) return
+    try {
+      await useScriptsHub.getState().deleteTag(tag.id)
+    } catch (error) {
+      reportError(error)
+    }
   }
 
   const moveFolder = async (folderId: string, parentId: string | null, position?: number) => {
     const targetPath = folderPathOf(folders, parentId)
     if (targetPath.some((entry) => entry.id === folderId)) return
-    await useScriptsHub.getState().updateFolder(folderId, { parentId, ...(position === undefined ? {} : { position }) })
+    try {
+      await useScriptsHub.getState().updateFolder(folderId, { parentId, ...(position === undefined ? {} : { position }) })
+    } catch (error) {
+      reportError(error)
+    }
   }
 
   const copyFolderPath = async (folder: ScriptFolder) => {
@@ -151,13 +188,26 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate }: {
     toast({ title: ok ? t('scriptshub.toast.path_copied') : t('scriptshub.common.copy_failed'), tone: ok ? 'success' : 'danger' })
   }
 
-  const createInFolder = (folderId: string | null) => {
-    void useScriptsHub.getState().create({
-      title: t('scriptshub.defaults.new_title'),
-      folderId,
-      language: 'shell',
-    }).then((detail) => useScriptsHub.getState().select(detail.id))
-    onNavigate?.()
+  const createInFolder = async (folderId: string | null) => {
+    try {
+      if (onCreate) {
+        await onCreate({
+          title: t('scriptshub.defaults.new_title'),
+          folderId,
+          language: 'shell',
+        })
+      } else {
+        const detail = await useScriptsHub.getState().create({
+          title: t('scriptshub.defaults.new_title'),
+          folderId,
+          language: 'shell',
+        })
+        await useScriptsHub.getState().select(detail.id)
+      }
+      onNavigate?.()
+    } catch (error) {
+      reportError(error)
+    }
   }
 
   const content = (
@@ -174,7 +224,9 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate }: {
                 ? overview?.counts.pinned
                 : filter.id === 'published'
                   ? overview?.counts.published
-                  : overview?.counts.deprecated
+                  : filter.id === 'deprecated'
+                    ? overview?.counts.deprecated
+                    : overview?.counts.trash
           return (
             <button
               key={filter.id}
@@ -197,6 +249,14 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate }: {
         <button
           type="button"
           onClick={() => {
+            if (onBeforeStats) {
+              void onBeforeStats().then((allowed) => {
+                if (!allowed) return
+                navigateToPath('/scripts/stats')
+                onNavigate?.()
+              })
+              return
+            }
             navigateToPath('/scripts/stats')
             onNavigate?.()
           }}
@@ -206,6 +266,13 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate }: {
           <span className="min-w-0 flex-1 truncate">{t('scriptshub.sidebar.stats')}</span>
         </button>
       </nav>
+
+      {overviewError && (
+        <div role="alert" className="mx-2 mt-2 rounded-[var(--r-md)] border border-[var(--danger)]/40 bg-[var(--danger-soft)] p-2 text-[length:var(--text-11)] text-[var(--danger)]">
+          <p>{t('scriptshub.sidebar.overview_error')}</p>
+          <Button size="sm" variant="ghost" className="mt-1" onClick={() => void refreshOverview()}>{t('scriptshub.common.retry')}</Button>
+        </div>
+      )}
 
       <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pb-3">
         <section aria-labelledby="scriptshub-folders-heading">
@@ -222,7 +289,10 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate }: {
             </IconButton>
           </div>
           <div role="group" aria-label={t('scriptshub.sidebar.folders')} className="mt-1 space-y-px">
-            {folderTree.length === 0 && (
+            {overviewLoading && folderTree.length === 0 && (
+              <div role="status" aria-label={t('common.loading')} className="flex px-2 py-2"><Spinner size={14} /></div>
+            )}
+            {!overviewLoading && folderTree.length === 0 && (
               <p className="px-2 py-2 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('scriptshub.sidebar.no_folders')}</p>
             )}
             {folderTree.map((node, index) => (
@@ -241,7 +311,7 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate }: {
                 onChoose={chooseFolder}
                 onNew={(parentId) => setDialog({ kind: 'folder', mode: 'create', parentId, name: '', color: null })}
                 onRename={(folder) => setDialog({ kind: 'folder', mode: 'rename', id: folder.id, name: folder.name, color: folder.color })}
-                onStyle={(folder, patch) => void useScriptsHub.getState().updateFolder(folder.id, patch)}
+                onStyle={(folder, patch) => void useScriptsHub.getState().updateFolder(folder.id, patch).catch(reportError)}
                 onDelete={deleteFolder}
                 onMove={moveFolder}
                 onArrange={arrangeFolders}
@@ -285,7 +355,10 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate }: {
             </IconButton>
           </div>
           <div role="group" aria-label={t('scriptshub.sidebar.tags')} className="mt-1 space-y-px">
-            {tagTree.length === 0 && (
+            {overviewLoading && tagTree.length === 0 && (
+              <div role="status" aria-label={t('common.loading')} className="flex px-2 py-2"><Spinner size={14} /></div>
+            )}
+            {!overviewLoading && tagTree.length === 0 && (
               <p className="px-2 py-2 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('scriptshub.sidebar.no_tags')}</p>
             )}
             {tagTree.map((node) => (
@@ -298,7 +371,7 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate }: {
                 onChoose={chooseTag}
                 onNew={(parentId) => setDialog({ kind: 'tag', mode: 'create', parentId, name: '', color: null })}
                 onRename={(tag) => setDialog({ kind: 'tag', mode: 'rename', id: tag.id, name: tag.name, color: tag.color })}
-                onStyle={(tag, patch) => void useScriptsHub.getState().updateTag(tag.id, patch)}
+                onStyle={(tag, patch) => void useScriptsHub.getState().updateTag(tag.id, patch).catch(reportError)}
                 onDelete={deleteTag}
               />
             ))}
@@ -665,9 +738,10 @@ function buildTagTree(tags: readonly ScriptTag[]): TagTreeNode[] {
 }
 
 function TagNode({
-  node, expanded, onToggle, activeId, onChoose, onNew, onRename, onStyle, onDelete,
+  node, depth = 0, expanded, onToggle, activeId, onChoose, onNew, onRename, onStyle, onDelete,
 }: {
   node: TagTreeNode
+  depth?: number
   expanded: Set<string>
   onToggle: (id: string) => void
   activeId: string | null
@@ -713,6 +787,7 @@ function TagNode({
           'group flex h-9 items-center gap-1.5 rounded-[var(--r-md)] px-2 md:h-[26px]',
           activeId === node.tag.id ? 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
         )}
+        style={{ paddingLeft: treeIndent(depth) }}
       >
         <button
           type="button"
@@ -769,6 +844,7 @@ function TagNode({
         <TagNode
           key={child.tag.id}
           node={child}
+          depth={depth + 1}
           expanded={expanded}
           onToggle={onToggle}
           activeId={activeId}

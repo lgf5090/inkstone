@@ -8,36 +8,77 @@
  */
 
 import { Hono, type Context } from 'hono'
-import { isScriptLanguage } from '@shared/scriptshub/languages'
+import type { ZodType } from 'zod'
 import { publicationUrlPath } from '@shared/scriptshub/path'
-import { serializeScriptExport } from '@shared/scriptshub/import'
-import type {
-  ScriptBatchInput,
-  ScriptImportInput,
-  ScriptListQuery,
-  ScriptPublicationInput,
-  ScriptPublicationPatch,
-  ScriptSnippetInput,
-  ScriptSnippetSaveInput,
-  ScriptTagInput,
-  ScriptStatsRange,
-} from '@shared/scriptshub/types'
+import { serializeMasscodeExport, serializeScriptExport, serializeVsCodeExport } from '@shared/scriptshub/import'
+import {
+  assetUploadSchema,
+  emptyBodySchema,
+  exportQuerySchema,
+  folderCreateSchema,
+  folderPatchSchema,
+  publicationCreateSchema,
+  publicationPatchSchema,
+  revisionPatchSchema,
+  scriptImportSchema,
+  scriptshubIdSchema,
+  scriptshubRevisionSchema,
+  snippetBatchSchema,
+  snippetCopySchema,
+  snippetCreateSchema,
+  snippetListQuerySchema,
+  snippetPatchSchema,
+  snippetSaveSchema,
+  statsQuerySchema,
+  tagCreateSchema,
+  tagPatchSchema,
+} from '@shared/scriptshub/validation'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
-import { JSON_BODY_LIMITS, readFormDataWithinLimit, readJson } from '../lib/request'
+import { JSON_BODY_LIMITS, readFormDataWithinLimit, readJson, readOptionalJson } from '../lib/request'
 import { requireAuth } from '../middleware/auth'
-import { newId, isValidId } from '../lib/id'
-import { ShortlinksStore } from '../tools/shortlinks/store'
+import { newId } from '../lib/id'
+import { createScriptsHubShortlink, disableScriptsHubShortlink, enableScriptsHubShortlink, updateScriptsHubShortlink } from './publication-links'
+import { ASSET_MAX_BYTES, validateAssetContent } from './assets'
 import { ScriptsHubStore } from './store'
 
 const BODY_MAX = 8 * 1024 * 1024
-const ASSET_MAX_BYTES = 10 * 1024 * 1024
 const ASSET_MIME = /^(image\/(?!svg)[a-z0-9.+-]+|application\/(pdf|zip|octet-stream)|text\/plain|application\/json)$/i
 
 export const scriptshubRoutes = new Hono<AppBindings>()
 
 function store(c: Context<AppBindings>): ScriptsHubStore {
   return new ScriptsHubStore(c.env.DB, c.get('userId'))
+}
+
+async function disableShortlinks(c: Context<AppBindings>, slugs: readonly (string | null)[]): Promise<void> {
+  await Promise.all([...new Set(slugs.filter((slug): slug is string => Boolean(slug)))].map((slug) =>
+    disableScriptsHubShortlink(c.env, c.get('userId'), slug).catch((error: unknown) => {
+      console.warn('[inkstone] scriptshub shortlink disable failed:', error instanceof Error ? error.message : error)
+    }),
+  ))
+}
+
+function parse<T>(schema: ZodType<T>, value: unknown): T {
+  const result = schema.safeParse(value)
+  if (!result.success) {
+    const issue = result.error.issues[0]
+    const path = issue?.path.map(String).join('.')
+    throw ApiError.badRequest(issue ? `${path ? `${path}: ` : ''}${issue.message}` : 'Validation failed')
+  }
+  return result.data
+}
+
+async function body<T>(c: Context<AppBindings>, schema: ZodType<T>, maxBytes: number): Promise<T> {
+  return parse(schema, await readJson<unknown>(c, maxBytes))
+}
+
+function routeId(c: Context<AppBindings>): string {
+  return parse(scriptshubIdSchema, c.req.param('id'))
+}
+
+function routeRevision(c: Context<AppBindings>): number {
+  return parse(scriptshubRevisionSchema, c.req.param('version'))
 }
 
 scriptshubRoutes.use('*', requireAuth)
@@ -47,89 +88,102 @@ scriptshubRoutes.get('/overview', async (c) => c.json(await store(c).overview())
 scriptshubRoutes.get('/folders', async (c) => c.json({ folders: await store(c).listFolders() }))
 
 scriptshubRoutes.post('/folders', async (c) => {
-  const body = await readJson<{ name?: string; parentId?: string | null; icon?: string | null; color?: string | null }>(c, JSON_BODY_LIMITS.small)
+  const input = await body(c, folderCreateSchema, JSON_BODY_LIMITS.small)
   const folder = await store(c).createFolder({
-    name: body.name ?? '',
-    parentId: body.parentId ?? null,
-    icon: body.icon,
-    color: body.color,
+    name: input.name,
+    parentId: input.parentId ?? null,
+    icon: input.icon,
+    color: input.color,
   })
   return c.json(folder, 201)
 })
 
 scriptshubRoutes.patch('/folders/:id', async (c) => {
-  const body = await readJson<{ name?: string; parentId?: string | null; icon?: string | null; color?: string | null; position?: number }>(c, JSON_BODY_LIMITS.small)
-  return c.json(await store(c).updateFolder(c.req.param('id'), body))
+  const input = await body(c, folderPatchSchema, JSON_BODY_LIMITS.small)
+  return c.json(await store(c).updateFolder(routeId(c), input))
 })
 
 scriptshubRoutes.delete('/folders/:id', async (c) => {
-  await store(c).deleteFolder(c.req.param('id'))
+  await store(c).deleteFolder(routeId(c))
   return c.json({ ok: true })
 })
 
 scriptshubRoutes.get('/tags', async (c) => c.json({ tags: await store(c).listTags() }))
 
 scriptshubRoutes.post('/tags', async (c) => {
-  const body = await readJson<ScriptTagInput>(c, JSON_BODY_LIMITS.small)
-  return c.json(await store(c).createTag(body), 201)
+  const input = await body(c, tagCreateSchema, JSON_BODY_LIMITS.small)
+  return c.json(await store(c).createTag(input), 201)
 })
 
 scriptshubRoutes.patch('/tags/:id', async (c) => {
-  const body = await readJson<Partial<ScriptTagInput>>(c, JSON_BODY_LIMITS.small)
-  return c.json(await store(c).updateTag(c.req.param('id'), body))
+  const input = await body(c, tagPatchSchema, JSON_BODY_LIMITS.small)
+  return c.json(await store(c).updateTag(routeId(c), input))
 })
 
 scriptshubRoutes.delete('/tags/:id', async (c) => {
-  await store(c).deleteTag(c.req.param('id'))
+  await store(c).deleteTag(routeId(c))
   return c.json({ ok: true })
 })
 
-function queryOf(c: Context<AppBindings>): ScriptListQuery {
-  const quick = c.req.query('quick')
-  const sort = c.req.query('sort')
+function queryOf(c: Context<AppBindings>) {
+  const query = parse(snippetListQuerySchema, c.req.query())
   return {
-    search: c.req.query('search') ?? '',
-    folderId: c.req.query('folderId') || null,
-    tagId: c.req.query('tagId') || null,
-    quick: quick === 'favorites' || quick === 'pinned' || quick === 'deprecated' || quick === 'published'
-      ? quick
-      : 'all',
-    sort: sort === 'created' || sort === 'title' || sort === 'uses' ? sort : 'updated',
-    limit: Number(c.req.query('limit') ?? 50),
-    offset: Number(c.req.query('offset') ?? 0),
+    search: query.search ?? '',
+    folderId: query.folderId || null,
+    tagId: query.tagId || null,
+    quick: query.quick,
+    sort: query.sort,
+    limit: query.limit,
+    offset: query.offset,
   }
 }
 
 scriptshubRoutes.get('/snippets', async (c) => c.json(await store(c).listSnippets(queryOf(c))))
 
 scriptshubRoutes.post('/snippets', async (c) => {
-  const body = await readJson<ScriptSnippetInput>(c, JSON_BODY_LIMITS.small)
-  if (!body.language || !isScriptLanguage(body.language)) body.language = 'shell'
-  return c.json(await store(c).createSnippet(body), 201)
+  const input = await body(c, snippetCreateSchema, JSON_BODY_LIMITS.small)
+  input.language ??= 'shell'
+  return c.json(await store(c).createSnippet(input), 201)
 })
 
-scriptshubRoutes.get('/snippets/:id', async (c) => c.json(await store(c).getSnippet(c.req.param('id'))))
+scriptshubRoutes.get('/snippets/:id', async (c) => c.json(await store(c).getSnippet(routeId(c))))
 
 scriptshubRoutes.patch('/snippets/:id', async (c) => {
-  const body = await readJson<Partial<ScriptSnippetInput> & {
-    isFavorite?: boolean
-    isPinned?: boolean
-    isDeprecated?: boolean
-  }>(c, BODY_MAX)
-  return c.json(await store(c).updateSnippet(c.req.param('id'), body))
+  const input = await body(c, snippetPatchSchema, BODY_MAX)
+  return c.json(await store(c).updateSnippet(routeId(c), input))
 })
 
 scriptshubRoutes.put('/snippets/:id', async (c) => {
-  const body = await readJson<ScriptSnippetSaveInput>(c, BODY_MAX)
-  if (!body.language || !isScriptLanguage(body.language)) body.language = 'shell'
-  return c.json(await store(c).saveSnippet(c.req.param('id'), body))
+  const input = await body(c, snippetSaveSchema, BODY_MAX)
+  const s = store(c)
+  const id = routeId(c)
+  const before = (await s.listPublications()).filter((entry) => entry.snippetId === id)
+  const saved = await s.saveSnippet(id, input)
+  const removed = before.filter((entry) => !saved.publications.some((current) => current.id === entry.id))
+  await disableShortlinks(c, removed.map((entry) => entry.shortSlug))
+  return c.json(saved)
 })
 
 scriptshubRoutes.delete('/snippets/:id', async (c) => {
   const s = store(c)
-  const id = c.req.param('id')
-  const keys = c.env.FILES ? await s.assetKeysForSnippet(id) : []
+  const id = routeId(c)
+  const publications = (await s.listPublications()).filter((entry) => entry.snippetId === id)
   await s.deleteSnippet(id)
+  await disableShortlinks(c, publications.map((entry) => entry.shortSlug))
+  return c.json({ ok: true })
+})
+
+scriptshubRoutes.post('/snippets/:id/restore', async (c) => {
+  return c.json(await store(c).restoreSnippet(routeId(c)))
+})
+
+scriptshubRoutes.delete('/snippets/:id/purge', async (c) => {
+  const s = store(c)
+  const id = routeId(c)
+  const keys = c.env.FILES ? await s.assetKeysForSnippet(id) : []
+  const publications = (await s.listPublications()).filter((entry) => entry.snippetId === id)
+  await s.purgeSnippet(id)
+  await disableShortlinks(c, publications.map((entry) => entry.shortSlug))
   if (c.env.FILES && keys.length) {
     const removal = c.env.FILES.delete(keys).catch((error: unknown) => {
       console.warn('[inkstone] scriptshub asset cleanup failed:', error instanceof Error ? error.message : error)
@@ -144,52 +198,49 @@ scriptshubRoutes.delete('/snippets/:id', async (c) => {
 })
 
 scriptshubRoutes.post('/snippets/batch', async (c) => {
-  const body = await readJson<ScriptBatchInput>(c, JSON_BODY_LIMITS.small)
-  if (body.action !== 'tag' && body.action !== 'move' && body.action !== 'delete') {
-    throw ApiError.badRequest('Unknown batch action')
-  }
-  return c.json(await store(c).batch(body))
+  const input = await body(c, snippetBatchSchema, JSON_BODY_LIMITS.small)
+  const s = store(c)
+  const publications = input.action === 'delete'
+    ? (await s.listPublications()).filter((entry) => input.ids.includes(entry.snippetId))
+    : []
+  const result = await s.batch(input)
+  await disableShortlinks(c, publications.map((entry) => entry.shortSlug))
+  return c.json(result)
 })
 
 scriptshubRoutes.post('/snippets/:id/copies', async (c) => {
-  const body = await readJson<{ fileId?: string; surface?: string }>(c, JSON_BODY_LIMITS.small)
-  const fileId = body.fileId && isValidId(body.fileId) ? body.fileId : null
-  await store(c).recordCopy(c.req.param('id'), fileId, body.surface ?? 'app')
+  const input = await body(c, snippetCopySchema, JSON_BODY_LIMITS.small)
+  await store(c).recordCopy(routeId(c), input.fileId ?? null, input.surface ?? 'app')
   return c.json({ ok: true })
 })
 
-scriptshubRoutes.get('/snippets/:id/revisions', async (c) => c.json({ revisions: await store(c).listRevisions(c.req.param('id')) }))
+scriptshubRoutes.get('/snippets/:id/revisions', async (c) => c.json({ revisions: await store(c).listRevisions(routeId(c)) }))
 
 scriptshubRoutes.get('/snippets/:id/revisions/:version', async (c) => {
-  const version = Number(c.req.param('version'))
-  if (!Number.isSafeInteger(version) || version < 1) throw ApiError.badRequest('A revision number is a positive integer')
-  return c.json(await store(c).readRevision(c.req.param('id'), version))
+  const version = routeRevision(c)
+  return c.json(await store(c).readRevision(routeId(c), version))
+})
+
+scriptshubRoutes.patch('/snippets/:id/revisions/:version', async (c) => {
+  const input = await body(c, revisionPatchSchema, JSON_BODY_LIMITS.small)
+  return c.json(await store(c).setRevisionProtected(routeId(c), routeRevision(c), input.isProtected))
 })
 
 scriptshubRoutes.post('/snippets/:id/revisions/:version/restore', async (c) => {
-  const version = Number(c.req.param('version'))
-  if (!Number.isSafeInteger(version) || version < 1) throw ApiError.badRequest('A revision number is a positive integer')
-  return c.json(await store(c).restoreRevision(c.req.param('id'), version))
+  const version = routeRevision(c)
+  return c.json(await store(c).restoreRevision(routeId(c), version))
 })
 
 scriptshubRoutes.get('/publications', async (c) => c.json({ publications: await store(c).listPublications() }))
 
 scriptshubRoutes.post('/snippets/:id/publications', async (c) => {
-  const body = await readJson<ScriptPublicationInput>(c, JSON_BODY_LIMITS.small)
+  const input = await body(c, publicationCreateSchema, JSON_BODY_LIMITS.small)
   const s = store(c)
-  const created = await s.createPublication(c.req.param('id'), body)
+  const created = await s.createPublication(routeId(c), input)
   let shortUrl: string | undefined
-  if (body.createShortlink) {
+  if (input.createShortlink && created.visibility === 'public') {
     try {
-      const absolute = new URL(publicationUrlPath(created.path), c.req.url).toString()
-      const link = await new ShortlinksStore(c.env.DB, c.get('userId')).createLink({
-        url: absolute,
-        label: created.path,
-        allow_duplicate: true,
-        created_via: 'scriptshub',
-      })
-      const slug = link.slugs.find((entry) => entry.is_primary)?.slug ?? link.slugs[0]?.slug
-      if (!slug) throw new Error('The short link answered without a slug')
+      const slug = await createScriptsHubShortlink(c.env, c.get('userId'), new URL(c.req.url).origin, created.path)
       await s.setShortSlug(created.id, slug)
       created.shortSlug = slug
       shortUrl = `/l/${slug}`
@@ -203,36 +254,73 @@ scriptshubRoutes.post('/snippets/:id/publications', async (c) => {
 })
 
 scriptshubRoutes.patch('/publications/:id', async (c) => {
-  const body = await readJson<ScriptPublicationPatch>(c, JSON_BODY_LIMITS.small)
-  return c.json(await store(c).updatePublication(c.req.param('id'), body))
+  const input = await body(c, publicationPatchSchema, JSON_BODY_LIMITS.small)
+  const s = store(c)
+  const before = (await s.listPublications()).find((entry) => entry.id === routeId(c)) ?? null
+  const updated = await s.updatePublication(routeId(c), input)
+  try {
+    if (before?.shortSlug && updated.visibility === 'token') {
+      await disableScriptsHubShortlink(c.env, c.get('userId'), before.shortSlug)
+    } else if (before?.shortSlug) {
+      if (before.path !== updated.path) {
+        await updateScriptsHubShortlink(c.env, c.get('userId'), before.shortSlug, new URL(c.req.url).origin, updated.path)
+      }
+      if (before.visibility === 'token') {
+        await enableScriptsHubShortlink(c.env, c.get('userId'), before.shortSlug)
+      }
+    }
+    if (input.createShortlink && updated.visibility === 'public' && !updated.shortSlug) {
+      const slug = await createScriptsHubShortlink(c.env, c.get('userId'), new URL(c.req.url).origin, updated.path)
+      await s.setShortSlug(updated.id, slug)
+      updated.shortSlug = slug
+    }
+  } catch (error) {
+    console.warn('[inkstone] scriptshub shortlink sync failed:', error instanceof Error ? error.message : error)
+  }
+  return c.json(updated)
 })
 
 scriptshubRoutes.post('/publications/:id/token', async (c) => {
-  const result = await store(c).rotatePublicationToken(c.req.param('id'))
+  const id = routeId(c)
+  parse(emptyBodySchema, await readOptionalJson(c, JSON_BODY_LIMITS.small, {}))
+  const result = await store(c).rotatePublicationToken(id)
+  if (result.publication.shortSlug) {
+    await disableScriptsHubShortlink(c.env, c.get('userId'), result.publication.shortSlug).catch((error: unknown) => {
+      console.warn('[inkstone] scriptshub shortlink disable failed:', error instanceof Error ? error.message : error)
+    })
+  }
   const absolute = new URL(publicationUrlPath(result.publication.path), c.req.url).toString()
   return c.json({ ...result, tokenUrl: `${absolute}?token=${encodeURIComponent(result.token)}` })
 })
 
 scriptshubRoutes.delete('/publications/:id', async (c) => {
-  await store(c).deletePublication(c.req.param('id'))
+  const s = store(c)
+  const before = (await s.listPublications()).find((entry) => entry.id === routeId(c)) ?? null
+  await s.deletePublication(routeId(c))
+  if (before?.shortSlug) {
+    await disableScriptsHubShortlink(c.env, c.get('userId'), before.shortSlug).catch((error: unknown) => {
+      console.warn('[inkstone] scriptshub shortlink disable failed:', error instanceof Error ? error.message : error)
+    })
+  }
   return c.json({ ok: true })
 })
 
 scriptshubRoutes.get('/stats', async (c) => {
-  const range = c.req.query('range') as ScriptStatsRange | undefined
-  return c.json(await store(c).stats(range ?? '30d'))
+  const query = parse(statsQuerySchema, c.req.query())
+  return c.json(query.timeZone
+    ? await store(c).stats(query.range ?? '30d', query.timeZone)
+    : await store(c).stats(query.range ?? '30d'))
 })
 
-scriptshubRoutes.get('/snippets/:id/assets', async (c) => c.json({ assets: await store(c).listAssets(c.req.param('id')) }))
+scriptshubRoutes.get('/snippets/:id/assets', async (c) => c.json({ assets: await store(c).listAssets(routeId(c)) }))
 
 scriptshubRoutes.post('/snippets/:id/assets', async (c) => {
+  const snippetId = routeId(c)
   if (!c.env.FILES) throw new ApiError(503, 'storage_unavailable', 'Asset storage is not configured')
   const s = store(c)
-  const snippetId = c.req.param('id')
   await s.getSnippet(snippetId)
   const form = await readFormDataWithinLimit({ raw: c.req.raw }, ASSET_MAX_BYTES + 512 * 1024)
-  const upload = form.get('file')
-  if (!(upload instanceof File)) throw ApiError.badRequest('An asset is expected in the "file" field')
+  const { file: upload } = parse(assetUploadSchema, Object.fromEntries(form.entries()))
   const name = upload.name.replace(/[\\/]/g, '_').trim().slice(0, 128)
   if (!name) throw ApiError.badRequest('The file needs a name')
   const type = upload.type || 'application/octet-stream'
@@ -242,19 +330,31 @@ scriptshubRoutes.post('/snippets/:id/assets', async (c) => {
   const extension = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase().replace(/[^a-z0-9]/g, '') : ''
   const folder = type.startsWith('image/') ? 'images' : 'files'
   const key = `scriptshub/${folder}/${c.get('userId')}/${id}${extension ? `.${extension}` : ''}`
-  const bytes = await upload.arrayBuffer()
+  const bytes = new Uint8Array(await upload.arrayBuffer())
+  validateAssetContent(name, type, bytes)
   await c.env.FILES.put(key, bytes, {
-    httpMetadata: { contentType: type, contentDisposition: `inline; filename="${name.replace(/["\\]/g, '_')}"` },
+    httpMetadata: {
+      contentType: type,
+      contentDisposition: `${type.startsWith('image/') ? 'inline' : 'attachment'}; filename="${name.replace(/["\\]/g, '_')}"`,
+    },
   })
-  await s.createAsset({ snippetId, id, fileName: name, contentType: type, byteSize: upload.size, r2Key: key })
+  try {
+    await s.createAsset({ snippetId, id, fileName: name, contentType: type, byteSize: upload.size, r2Key: key })
+  } catch (error) {
+    await c.env.FILES.delete(key).catch((cleanupError: unknown) => {
+      console.warn('[inkstone] scriptshub asset upload rollback failed:', cleanupError instanceof Error ? cleanupError.message : cleanupError)
+    })
+    throw error
+  }
   return c.json({
     asset: { id, snippetId, fileName: name, contentType: type, byteSize: upload.size, createdAt: Date.now() },
   }, 201)
 })
 
 scriptshubRoutes.get('/assets/:id', async (c) => {
+  const id = routeId(c)
   if (!c.env.FILES) throw new ApiError(503, 'storage_unavailable', 'Asset storage is not configured')
-  const row = await store(c).assetRow(c.req.param('id'))
+  const row = await store(c).assetRow(id)
   if (!row) throw ApiError.notFound('Asset not found')
   const object = await c.env.FILES.get(row.r2_key)
   if (!object) throw ApiError.notFound('Asset not found')
@@ -262,7 +362,7 @@ scriptshubRoutes.get('/assets/:id', async (c) => {
     headers: {
       'Content-Type': row.content_type,
       'Content-Length': String(row.byte_size),
-      'Content-Disposition': `inline; filename="${row.file_name.replace(/["\\]/g, '_')}"`,
+      'Content-Disposition': `${row.content_type.startsWith('image/') ? 'inline' : 'attachment'}; filename="${row.file_name.replace(/["\\]/g, '_')}"`,
       'Cache-Control': 'private, max-age=3600',
       'X-Content-Type-Options': 'nosniff',
     },
@@ -270,7 +370,7 @@ scriptshubRoutes.get('/assets/:id', async (c) => {
 })
 
 scriptshubRoutes.delete('/assets/:id', async (c) => {
-  const row = await store(c).deleteAsset(c.req.param('id'))
+  const row = await store(c).deleteAsset(routeId(c))
   if (!row) throw ApiError.notFound('Asset not found')
   if (c.env.FILES) {
     const removal = c.env.FILES.delete(row.r2_key).catch((error: unknown) => {
@@ -286,43 +386,16 @@ scriptshubRoutes.delete('/assets/:id', async (c) => {
 })
 
 scriptshubRoutes.post('/import', async (c) => {
-  const body = await readJson<ScriptImportInput>(c, BODY_MAX)
-  if (body.source !== 'masscode' && body.source !== 'vscode' && body.source !== 'generic') {
-    throw ApiError.badRequest('Unknown import source')
-  }
-  if (body.conflict !== 'skip' && body.conflict !== 'rename' && body.conflict !== 'overwrite') {
-    throw ApiError.badRequest('Unknown conflict policy')
-  }
-  if (!Array.isArray(body.entries)) throw ApiError.badRequest('The import carries no snippets')
-  return c.json(await store(c).importEntries(body.entries, body.conflict, body.folderId ?? null))
+  const input = await body(c, scriptImportSchema, BODY_MAX)
+  return c.json(await store(c).importEntries(input.entries, input.conflict, input.folderId ?? null))
 })
 
 scriptshubRoutes.get('/export', async (c) => {
-  const format = c.req.query('format') === 'masscode' || c.req.query('format') === 'vscode'
-    ? c.req.query('format')!
-    : 'generic'
+  const query = parse(exportQuerySchema, c.req.query())
+  const format = query.format ?? 'generic'
   const entries = await store(c).exportEntries()
-  if (format === 'masscode') {
-    return c.json(entries.map((entry) => ({
-      name: entry.title,
-      description: entry.description,
-      tags: entry.tags,
-      content: entry.files.map((file) => ({ language: file.language, value: file.content })),
-    })))
-  }
-  if (format === 'vscode') {
-    const out: Record<string, { scope?: string; body: string[]; description?: string }> = {}
-    for (const entry of entries) {
-      const file = entry.files[0]
-      if (!file) continue
-      out[entry.title] = {
-        scope: file.language,
-        body: file.content.split('\n'),
-        ...(entry.description ? { description: entry.description } : {}),
-      }
-    }
-    return c.json(out)
-  }
+  if (format === 'masscode') return c.json(JSON.parse(serializeMasscodeExport(entries)))
+  if (format === 'vscode') return c.json(JSON.parse(serializeVsCodeExport(entries)))
   return new Response(serializeScriptExport(entries), {
     headers: { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="scriptshub.json"' },
   })

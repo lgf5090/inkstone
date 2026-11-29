@@ -60,8 +60,3 @@ export function LanguageIcon({ id, size = 16, className }: {
     </svg>
   )
 }
-
-/** The small, unlabelled alias a text-only row uses. */
-export function languageIconId(value: string | null | undefined): ScriptIconId {
-  return (value && value in MARKS ? value : 'text') as ScriptIconId
-}

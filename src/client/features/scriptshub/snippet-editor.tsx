@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import type { ScriptFolder, ScriptSnippetDetail, ScriptTag } from '@shared/scriptshub/types'
 import { publicationUrlPath } from '@shared/scriptshub/path'
+import { scriptInstallCommand } from '@shared/scriptshub/command'
 import {
   SCRIPT_LANGUAGES, defaultFileNames, languageFor, languageFromFileName, type ScriptLanguageId,
 } from '@shared/scriptshub/languages'
@@ -56,6 +57,58 @@ interface Draft {
   files: DraftFile[]
 }
 
+interface StoredDraft {
+  draft: Draft
+  baseRev: number
+  baseRowVersion: number
+  savedAt: number
+  stale?: boolean
+}
+
+const DRAFT_KEY_PREFIX = 'scriptshub:draft:'
+
+function draftKey(id: string): string {
+  return `${DRAFT_KEY_PREFIX}${id}`
+}
+
+function readStoredDraft(detail: ScriptSnippetDetail): StoredDraft | null {
+  try {
+    const raw = window.sessionStorage.getItem(draftKey(detail.id))
+    if (!raw) return null
+    const value = JSON.parse(raw) as Partial<StoredDraft>
+    if (!value.draft || typeof value.draft.title !== 'string' || !Array.isArray(value.draft.files)) {
+      window.sessionStorage.removeItem(draftKey(detail.id))
+      console.warn('[inkstone] scriptshub draft was invalid and has been removed')
+      return null
+    }
+    if (value.baseRev !== detail.rev || value.baseRowVersion !== detail.rowVersion) {
+      console.warn('[inkstone] scriptshub draft belonged to an older revision and has been kept for conflict review')
+      return { ...(value as StoredDraft), stale: true }
+    }
+    return value as StoredDraft
+  } catch (error) {
+    console.warn('[inkstone] scriptshub draft could not be read:', error instanceof Error ? error.message : error)
+    return null
+  }
+}
+
+export function clearStoredDraft(id: string): void {
+  try {
+    window.sessionStorage.removeItem(draftKey(id))
+  } catch (error) {
+    console.warn('[inkstone] scriptshub draft could not be cleared:', error instanceof Error ? error.message : error)
+  }
+}
+
+export async function confirmScriptsHubDraftDiscard(): Promise<boolean> {
+  return confirm({
+    title: t('scriptshub.editor.discard_title'),
+    description: t('scriptshub.editor.discard_body'),
+    confirmLabel: t('scriptshub.editor.discard_confirm'),
+    tone: 'danger',
+  })
+}
+
 function draftFromDetail(detail: ScriptSnippetDetail): Draft {
   return {
     title: detail.title,
@@ -92,7 +145,7 @@ function lineCount(text: string): number {
   return text ? text.split('\n').length : 1
 }
 
-export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPanelHandled, onBack }: {
+export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPanelHandled, onBack, onDirtyChange }: {
   detail: ScriptSnippetDetail
   folders: readonly ScriptFolder[]
   tags: readonly ScriptTag[]
@@ -100,16 +153,28 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
   openPanel?: 'history' | 'publish' | null
   onPanelHandled?: () => void
   onBack: () => void
+  onDirtyChange?: (dirty: boolean) => void
 }) {
   const wide = useMediaQuery('(min-width: 1280px)')
   const toast = useUi((state) => state.toast)
+  const patchSafely = (input: Parameters<typeof patch>[1]) => {
+    if (trashed) return
+    void patch(detail.id, input).catch((error: unknown) => toast({
+      title: t('scriptshub.toast.action_failed'),
+      description: error instanceof Error ? error.message : String(error),
+      tone: 'danger',
+    }))
+  }
   const save = useScriptsHub((state) => state.save)
   const remove = useScriptsHub((state) => state.remove)
+  const restore = useScriptsHub((state) => state.restore)
   const patch = useScriptsHub((state) => state.patchSnippet)
   const createTag = useScriptsHub((state) => state.createTag)
-  const [draft, setDraft] = useState<Draft>(() => draftFromDetail(detail))
-  const [activeKey, setActiveKey] = useState(detail.files[0]?.id ?? '')
-  const [dirty, setDirty] = useState(false)
+  const [initialDraft] = useState(() => readStoredDraft(detail))
+  const [draft, setDraft] = useState<Draft>(() => initialDraft?.draft ?? draftFromDetail(detail))
+  const [activeKey, setActiveKey] = useState(initialDraft?.draft.files[0]?.key ?? detail.files[0]?.id ?? '')
+  const [dirty, setDirty] = useState(Boolean(initialDraft))
+  const [conflict, setConflict] = useState(Boolean(initialDraft?.stale))
   const [saving, setSaving] = useState(false)
   const [folderOpen, setFolderOpen] = useState(false)
   const [tagOpen, setTagOpen] = useState(false)
@@ -122,20 +187,75 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
   const [fileMenuKey, setFileMenuKey] = useState<string | null>(null)
   const publishRef = useRef<HTMLDivElement>(null)
   const [assets, setAssets] = useState<ScriptAsset[]>([])
+  const [assetsLoading, setAssetsLoading] = useState(false)
+  const [assetsError, setAssetsError] = useState<string | null>(null)
+  const [assetReload, setAssetReload] = useState(0)
   const [assetBusy, setAssetBusy] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
   const moreAnchor = useRef<HTMLButtonElement>(null)
   const uploadRef = useRef<HTMLInputElement>(null)
   const saveRef = useRef<() => void>(() => {})
+  const syncedDetailRef = useRef(`${detail.id}:${detail.rev}:${detail.rowVersion}`)
+  const draftBaseRef = useRef({
+    rev: initialDraft?.baseRev ?? detail.rev,
+    rowVersion: initialDraft?.baseRowVersion ?? detail.rowVersion,
+  })
+  const skipDraftPersistRef = useRef(false)
   const folderInputs = useMemo(() => asNotebookFolders(folders), [folders])
   const activeFile = draft.files.find((file) => file.key === activeKey) ?? draft.files[0]
+  const trashed = detail.deletedAt !== null
 
   useEffect(() => {
-    const next = draftFromDetail(detail)
+    const token = `${detail.id}:${detail.rev}:${detail.rowVersion}`
+    const previous = syncedDetailRef.current
+    if (previous === token) return
+    syncedDetailRef.current = token
+    const sameSnippet = previous.startsWith(`${detail.id}:`)
+    if (sameSnippet && dirty) {
+      setConflict(true)
+      return
+    }
+    skipDraftPersistRef.current = true
+    const stored = sameSnippet ? null : readStoredDraft(detail)
+    if (sameSnippet) clearStoredDraft(detail.id)
+    const next = stored?.draft ?? draftFromDetail(detail)
+    draftBaseRef.current = {
+      rev: stored?.baseRev ?? detail.rev,
+      rowVersion: stored?.baseRowVersion ?? detail.rowVersion,
+    }
     setDraft(next)
     setActiveKey((current) => (next.files.some((file) => file.key === current) ? current : next.files[0]?.key ?? ''))
-    setDirty(false)
-  }, [detail.id, detail.revisionCount])
+    setDirty(Boolean(stored))
+    setConflict(false)
+  }, [detail.id, detail.rev, detail.rowVersion])
+
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
+
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
+
+  useEffect(() => {
+    if (skipDraftPersistRef.current) {
+      skipDraftPersistRef.current = false
+      return
+    }
+    if (!dirty) {
+      clearStoredDraft(detail.id)
+      return
+    }
+    try {
+      const stored: StoredDraft = {
+        draft,
+        baseRev: draftBaseRef.current.rev,
+        baseRowVersion: draftBaseRef.current.rowVersion,
+        savedAt: Date.now(),
+      }
+      window.sessionStorage.setItem(draftKey(detail.id), JSON.stringify(stored))
+    } catch (error) {
+      console.warn('[inkstone] scriptshub draft could not be stored:', error instanceof Error ? error.message : error)
+    }
+  }, [detail.id, detail.rev, detail.rowVersion, draft, dirty])
 
   // A row's "version history" or "publication" menu item selects the snippet and asks the editor to
   // open that surface; it is handled once and then cleared so a later selection starts on the code.
@@ -150,19 +270,25 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
 
   useEffect(() => {
     let alive = true
+    setAssetsLoading(true)
+    setAssetsError(null)
     void scriptshubApi.assets(detail.id).then((response) => {
-      if (alive) setAssets(response.assets)
-    }).catch(() => {
-      // Attachments are supplementary: a refused list leaves the panel empty instead of taking the
-      // editor down, and the upload button still reports its own failure.
-      if (alive) setAssets([])
+      if (!alive) return
+      setAssets(response.assets)
+    }).catch((error: unknown) => {
+      if (!alive) return
+      setAssets([])
+      setAssetsError(error instanceof Error ? error.message : String(error))
+    }).finally(() => {
+      if (alive) setAssetsLoading(false)
     })
     return () => {
       alive = false
     }
-  }, [detail.id])
+  }, [assetReload, detail.id])
 
   const modify = (change: (current: Draft) => Draft) => {
+    if (saving || trashed) return
     setDraft((current) => change(current))
     setDirty(true)
   }
@@ -180,7 +306,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
     if (!first) return
     setSaving(true)
     try {
-      await save(detail.id, {
+      const saved = await save(detail.id, {
         title: draft.title,
         description: draft.description,
         folderId: draft.folderId,
@@ -194,13 +320,23 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
           language: file.language,
           content: file.content,
         })),
+        expectedRev: draftBaseRef.current.rev,
+        expectedRowVersion: draftBaseRef.current.rowVersion,
       })
+      const next = draftFromDetail(saved)
+      draftBaseRef.current = { rev: saved.rev, rowVersion: saved.rowVersion }
+      syncedDetailRef.current = `${saved.id}:${saved.rev}:${saved.rowVersion}`
+      setDraft(next)
+      setActiveKey((current) => (next.files.some((file) => file.key === current) ? current : next.files[0]?.key ?? ''))
       setDirty(false)
+      setConflict(false)
       toast({ title: t('scriptshub.editor.saved'), tone: 'success' })
     } catch (error) {
+      const conflict = (error as { status?: number }).status === 409
+      if (conflict) setConflict(true)
       toast({
-        title: t('scriptshub.editor.save_failed'),
-        description: error instanceof Error ? error.message : String(error),
+        title: t(conflict ? 'scriptshub.editor.save_conflict' : 'scriptshub.editor.save_failed'),
+        description: conflict ? undefined : error instanceof Error ? error.message : String(error),
         tone: 'danger',
       })
     } finally {
@@ -208,6 +344,22 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
     }
   }
   saveRef.current = () => void doSave()
+
+  const loadServerDraft = () => {
+    clearStoredDraft(detail.id)
+    const next = draftFromDetail(detail)
+    draftBaseRef.current = { rev: detail.rev, rowVersion: detail.rowVersion }
+    syncedDetailRef.current = `${detail.id}:${detail.rev}:${detail.rowVersion}`
+    setDraft(next)
+    setActiveKey(next.files[0]?.key ?? '')
+    setDirty(false)
+    setConflict(false)
+  }
+
+  const confirmDiscard = async () => {
+    if (!dirty) return true
+    return confirmScriptsHubDraftDiscard()
+  }
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -228,8 +380,12 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
       tone: 'danger',
     })
     if (!agreed) return
-    await remove(detail.id)
-    onBack()
+    try {
+      await remove(detail.id)
+      onBack()
+    } catch (error) {
+      toast({ title: t('scriptshub.toast.action_failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' })
+    }
   }
 
   const copyActive = async () => {
@@ -290,7 +446,15 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
     })
     if (!agreed) return
     modify((current) => ({ ...current, files: current.files.filter((file) => file.key !== key) }))
-    if (activeKey === key) setActiveKey(draft.files[0]?.key ?? '')
+    if (activeKey === key) {
+      const next = draft.files.find((file) => file.key !== key)
+      setActiveKey(next?.key ?? '')
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          if (next) document.getElementById(`scriptshub-file-tab-${next.key}`)?.focus()
+        })
+      })
+    }
   }
 
   const startFileRename = (file: DraftFile) => {
@@ -358,8 +522,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
       } },
       { id: 'copy-curl', label: t('scriptshub.menu.copy_curl'), icon: <Download size={13} aria-hidden="true" />, disabled: !publication, reason: publication ? undefined : t('scriptshub.menu.reason_no_publication'), onSelect: () => {
         if (!publication) return
-        const url = `${window.location.origin}${publicationUrlPath(publication.path)}`
-        void copyPublished(file.language === 'shell' ? `curl -fsSL ${url} | bash` : `curl -fsSL ${url} -o ${file.name}`)
+        void copyPublished(scriptInstallCommand({ origin: window.location.origin, path: publication.path, fileName: file.name, language: file.language }))
       } },
       { id: 'delete-file', label: t('scriptshub.common.delete'), icon: <Trash2 size={13} aria-hidden="true" />, tone: 'danger', separatorBefore: true, onSelect: () => void deleteFile(file.key) },
     ]
@@ -388,8 +551,12 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
       tone: 'danger',
     })
     if (!agreed) return
-    await scriptshubApi.deleteAsset(asset.id)
-    setAssets((current) => current.filter((entry) => entry.id !== asset.id))
+    try {
+      await scriptshubApi.deleteAsset(asset.id)
+      setAssets((current) => current.filter((entry) => entry.id !== asset.id))
+    } catch (error) {
+      toast({ title: t('scriptshub.toast.action_failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' })
+    }
   }
 
   const folderLabel = folderPathOf(folders, draft.folderId).map((folder) => folder.name).join(' / ') || t('scriptshub.sidebar.unfiled')
@@ -414,6 +581,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
           <div className="min-w-0 flex-1">
             <Input
               value={draft.title}
+              disabled={saving || trashed}
               aria-label={t('scriptshub.editor.title')}
               onChange={(event) => modify((current) => ({ ...current, title: event.target.value }))}
               className="h-8 border-transparent bg-transparent px-1 text-[length:var(--text-16)] font-semibold md:h-8"
@@ -433,14 +601,14 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                 <IconButton
                   label={detail.isFavorite ? t('scriptshub.editor.unfavorite') : t('scriptshub.editor.favorite')}
                   active={detail.isFavorite}
-                  onClick={() => void patch(detail.id, { isFavorite: !detail.isFavorite })}
+                  onClick={() => patchSafely({ isFavorite: !detail.isFavorite })}
                 >
                   <Star size={15} aria-hidden="true" />
                 </IconButton>
                 <IconButton
                   label={detail.isPinned ? t('scriptshub.editor.unpin') : t('scriptshub.editor.pin')}
                   active={detail.isPinned}
-                  onClick={() => void patch(detail.id, { isPinned: !detail.isPinned })}
+                  onClick={() => patchSafely({ isPinned: !detail.isPinned })}
                 >
                   <Pin size={15} aria-hidden="true" />
                 </IconButton>
@@ -449,7 +617,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                 </IconButton>
               </>
             )}
-            <Button variant="primary" size="sm" loading={saving} disabled={!dirty} icon={<Save size={12} aria-hidden="true" />} onClick={() => void doSave()}>
+            <Button variant="primary" size="sm" loading={saving} disabled={!dirty || trashed || conflict} icon={<Save size={12} aria-hidden="true" />} onClick={() => void doSave()}>
               {t('scriptshub.common.save')}
             </Button>
             <IconButton ref={moreAnchor} label={t('scriptshub.common.more')} onClick={() => setMoreOpen(true)}>
@@ -459,17 +627,34 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
           <Menu anchor={moreAnchor} open={moreOpen} onClose={() => setMoreOpen(false)} items={menuItems} align="end" width={210} />
         </header>
 
+        {conflict && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-[var(--danger)]/40 bg-[var(--danger-soft)] px-3 py-2 text-[length:var(--text-11)] text-[var(--text-primary)]">
+            <span className="min-w-0 flex-1">{t('scriptshub.editor.save_conflict_body')}</span>
+            <Button size="sm" variant="secondary" onClick={loadServerDraft}>{t('scriptshub.editor.load_server')}</Button>
+          </div>
+        )}
+
         {historyOpen ? (
           <RevisionsPanel
             detail={detail}
             activeFileId={activeFile?.id ?? null}
+            confirmDiscard={confirmDiscard}
+            onRestored={loadServerDraft}
             onClose={() => setHistoryOpen(false)}
           />
         ) : (
         <div className="min-h-0 flex-1 overflow-y-auto xl:flex xl:overflow-hidden">
           <main className="flex min-w-0 flex-col p-3 md:p-4 xl:min-h-0 xl:flex-1 xl:overflow-hidden">
+            {trashed && (
+              <div role="status" className="mb-2 flex flex-wrap items-center gap-2 rounded-[var(--r-md)] border border-[var(--warning)]/40 bg-[var(--warning-soft)] p-2 text-[length:var(--text-11)] text-[var(--warning)]">
+                <span className="min-w-0 flex-1">{t('scriptshub.trash.editor_banner')}</span>
+                <Button size="sm" variant="secondary" onClick={() => void restore(detail.id).then(() => toast({ title: t('scriptshub.trash.restored'), tone: 'success' })).catch((error: unknown) => toast({ title: t('scriptshub.toast.action_failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' }))}>
+                  {t('scriptshub.trash.restore')}
+                </Button>
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-1.5">
-              <Button size="sm" variant="secondary" onClick={() => setFolderOpen(true)} className="max-w-full">
+              <Button size="sm" variant="secondary" disabled={saving || trashed} onClick={() => setFolderOpen(true)} className="max-w-full">
                 <span className="truncate">{folderLabel}</span>
               </Button>
               {tagList.map((tag) => (
@@ -478,22 +663,23 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                   <span className="truncate">#{tag.name}</span>
                   <button
                     type="button"
+                    disabled={saving || trashed}
                     aria-label={t('scriptshub.editor.remove_tag', { name: tag.name })}
                     onClick={() => modify((current) => ({ ...current, tags: current.tags.filter((id) => id !== tag.id) }))}
-                    className="text-[var(--text-quaternary)] hover:text-[var(--danger)]"
+                    className="inline-flex min-h-6 min-w-6 items-center justify-center text-[var(--text-quaternary)] hover:text-[var(--danger)]"
                   >
                     ×
                   </button>
                 </span>
               ))}
-              <Button size="sm" variant="ghost" icon={<Plus size={11} aria-hidden="true" />} onClick={() => setTagOpen(true)}>
+              <Button size="sm" variant="ghost" disabled={saving || trashed} icon={<Plus size={11} aria-hidden="true" />} onClick={() => setTagOpen(true)}>
                 {t('scriptshub.editor.add_tag')}
               </Button>
             </div>
 
             <div className="mt-2.5 flex min-h-0 flex-1 flex-col">
               <div role="tablist" aria-label={t('scriptshub.editor.files')} className="flex items-center gap-0.5 overflow-x-auto border-b border-[var(--border-subtle)] pb-1">
-                {draft.files.map((file) => {
+                {draft.files.map((file, index) => {
                   const publication = detail.publications.find((entry) => entry.fileId === file.id) ?? null
                   return (
                   <div
@@ -510,6 +696,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                     {renamingFile === file.key ? (
                       <Input
                         autoFocus
+                        disabled={saving || trashed}
                         aria-label={t('scriptshub.menu.rename_file')}
                         value={fileDraft}
                         onChange={(event) => setFileDraft(event.target.value)}
@@ -531,8 +718,23 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                       <button
                         type="button"
                         role="tab"
+                        id={`scriptshub-file-tab-${file.key}`}
+                        aria-controls="scriptshub-file-panel"
                         aria-selected={activeKey === file.key}
+                        tabIndex={activeKey === file.key ? 0 : -1}
                         onClick={() => setActiveKey(file.key)}
+                        onKeyDown={(event) => {
+                          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+                          event.preventDefault()
+                          const tabs = [...event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []]
+                          const next = event.key === 'Home' ? 0
+                            : event.key === 'End' ? draft.files.length - 1
+                              : (index + (event.key === 'ArrowRight' ? 1 : -1) + draft.files.length) % draft.files.length
+                          const target = draft.files[next]
+                          if (!target) return
+                          setActiveKey(target.key)
+                          tabs[next]?.focus()
+                        }}
                         onDoubleClick={() => startFileRename(file)}
                         className={cn(
                           'flex h-8 max-w-[200px] items-center gap-1.5 px-2 text-[length:var(--text-11-5)]',
@@ -545,21 +747,25 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                     )}
                     {publication && (
                       <Tooltip label={t('scriptshub.publish.tab_published', { path: publication.path })} side="bottom">
-                        <span className="mx-0.5 size-1.5 shrink-0 rounded-full bg-[var(--success)]" aria-hidden="true" />
+                        <span className="mx-0.5 inline-flex size-1.5 shrink-0 items-center justify-center">
+                          <span aria-hidden="true" className="block size-1.5 rounded-full bg-[var(--success)]" />
+                          <span className="sr-only">{t('scriptshub.publish.tab_published', { path: publication.path })}</span>
+                        </span>
                       </Tooltip>
                     )}
                     <IconButton
                       label={t('scriptshub.editor.remove_file', { name: file.name })}
                       size="xs"
+                      disabled={saving || trashed}
                       onClick={() => void deleteFile(file.key)}
-                      className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+                      className="opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
                     >
                       <Trash2 size={10} aria-hidden="true" />
                     </IconButton>
                   </div>
                   )
                 })}
-                <IconButton label={t('scriptshub.editor.add_file')} size="sm" onClick={openAddFile} className="ml-1">
+                <IconButton label={t('scriptshub.editor.add_file')} size="sm" disabled={saving || trashed} onClick={openAddFile} className="ml-1">
                   <Plus size={13} aria-hidden="true" />
                 </IconButton>
               </div>
@@ -577,7 +783,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
               )}
 
               {activeFile && (
-                <>
+                <div id="scriptshub-file-panel" role="tabpanel" aria-labelledby={`scriptshub-file-tab-${activeFile.key}`} className="min-h-0">
                   <ScriptCodeEditor
                     value={activeFile.content}
                     language={activeFile.language}
@@ -587,6 +793,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                     minHeight={mobile ? 300 : 420}
                     fill={wide}
                     wrap={wrap}
+                    readOnly={saving || trashed}
                     scrollKey={`${detail.id}:${activeFile.key}`}
                     className="mt-2"
                   />
@@ -625,7 +832,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                       />
                     </div>
                   </div>
-                </>
+                </div>
               )}
             </div>
           </main>
@@ -636,6 +843,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                 <span className="text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)]">{t('scriptshub.editor.description')}</span>
                 <Textarea
                   rows={2}
+                  disabled={saving || trashed}
                   value={draft.description}
                   placeholder={t('scriptshub.editor.description_placeholder')}
                   onChange={(event) => modify((current) => ({ ...current, description: event.target.value }))}
@@ -645,6 +853,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                 <span className="text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)]">{t('scriptshub.editor.source_url')}</span>
                 <Input
                   type="url"
+                  disabled={saving || trashed}
                   value={draft.sourceUrl}
                   placeholder="https://"
                   onChange={(event) => modify((current) => ({ ...current, sourceUrl: event.target.value }))}
@@ -654,6 +863,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                 <span className="text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)]">{t('scriptshub.editor.notes')}</span>
                 <Textarea
                   rows={4}
+                  disabled={saving || trashed}
                   value={draft.notes}
                   placeholder={t('scriptshub.editor.notes_placeholder')}
                   onChange={(event) => modify((current) => ({ ...current, notes: event.target.value }))}
@@ -662,8 +872,9 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
               <label className="flex items-center gap-2.5">
                 <Switch
                   checked={detail.isDeprecated}
+                  disabled={saving || trashed}
                   label={t('scriptshub.editor.deprecated')}
-                  onChange={(next) => void patch(detail.id, { isDeprecated: next })}
+                  onChange={(next) => patchSafely({ isDeprecated: next })}
                 />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)]">{t('scriptshub.editor.deprecated')}</span>
@@ -688,7 +899,14 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
                   {assetBusy ? <Spinner size={11} /> : <Plus size={12} aria-hidden="true" />}
                 </IconButton>
               </div>
-              {assets.length === 0 ? (
+              {assetsLoading ? (
+                <div className="mt-2 flex justify-center py-2"><Spinner size={13} /></div>
+              ) : assetsError ? (
+                <div role="alert" className="mt-2 space-y-1 text-[length:var(--text-10-5)] text-[var(--danger)]">
+                  <p>{t('scriptshub.assets.load_failed')}</p>
+                  <Button size="sm" variant="ghost" onClick={() => setAssetReload((value) => value + 1)}>{t('scriptshub.common.retry')}</Button>
+                </div>
+              ) : assets.length === 0 ? (
                 <p className="mt-2 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('scriptshub.assets.empty')}</p>
               ) : (
                 <ul className="mt-2 space-y-1">
@@ -742,7 +960,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
 
       {dirty && mobile && (
         <div className="pointer-events-none fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom))] z-[var(--z-sticky)] flex justify-center">
-          <Button variant="primary" loading={saving} icon={<Save size={13} aria-hidden="true" />} onClick={() => void doSave()} className="pointer-events-auto shadow-[var(--shadow-pop)]">
+          <Button variant="primary" loading={saving} disabled={conflict} icon={<Save size={13} aria-hidden="true" />} onClick={() => void doSave()} className="pointer-events-auto shadow-[var(--shadow-pop)]">
             {t('scriptshub.editor.save_changes')}
           </Button>
         </div>

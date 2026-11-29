@@ -1455,6 +1455,7 @@ export interface ExportBundle {
   tags: Tag[]
   quickadd?: unknown
   youtube?: unknown
+  scriptshub?: unknown
   notes: Note[]
 
   attachments: ExportAttachment[]
