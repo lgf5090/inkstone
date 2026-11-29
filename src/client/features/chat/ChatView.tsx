@@ -9,7 +9,7 @@
  * `styles/chat.css` keeps the typography and drops the page furniture.
  */
 import { Z_INDEX } from '../../lib/z-index'
-import { type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent, type KeyboardEvent, Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent, type KeyboardEvent, Fragment, memo, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {Archive, ArrowUp, ArrowUpRight, AudioLines, Check, Copy, FileText, FolderOpen, Ghost, History, Link2Off, ListChecks, ListTree, MoreHorizontal, NotebookPen, PanelRight, Paperclip, Pencil, Plus, Search, Settings2, Square, Sparkles, Star, Trash2, X } from 'lucide-react'
 import type { AssistantConversation, AssistantMessage, AssistantTurnScope, ChatAttachment } from '@shared/assistant'
 import { EPHEMERAL_CONVERSATION_RETENTION_DAYS, RUN_PARTIAL_MAX_CHARS, SEARCH_NATIVE_PROTOCOLS, looksLikeSearchTool, mcpToolModeFor, webSearchConfigured } from '@shared/assistant'
@@ -177,10 +177,106 @@ const NOTHING_EXCLUDED: ReadonlySet<string> = new Set<string>()
 /** The `lg` breakpoint asked as a question, so one surface can decide where the conversation list lives. */
 const CHAT_RAIL_QUERY = '(min-width: 1024px)'
 
+type ChatTurn = NonNullable<ReturnType<typeof useAssistant.getState>['turn']>
+
+export const MessageTranscript = memo(function MessageTranscript({
+  messages,
+  timezone,
+  streaming,
+  selected,
+  lastAnswerId,
+  onTogglePicked,
+  onRetry,
+  onRerunWithModel,
+  onStartPicking,
+  onShare,
+}: {
+  messages: AssistantMessage[]
+  timezone: string | undefined
+  streaming: boolean
+  selected: ReadonlySet<string> | null
+  lastAnswerId: string | null
+  onTogglePicked: (id: string) => void
+  onRetry?: (messageId: string) => void
+  onRerunWithModel?: (messageId: string, modelId: string) => void
+  onStartPicking?: (messageId: string) => void
+  onShare?: (messageId: string) => void
+}) {
+  return (
+    <>
+      {messages.map((message, index) => {
+        const previous = messages[index - 1]
+        const startsDay = !previous || dayKey(previous.createdAt, timezone) !== dayKey(message.createdAt, timezone)
+        return (
+          <Fragment key={message.id}>
+            {startsDay && (
+              <div className="flex items-center gap-2 py-1">
+                <span aria-hidden className="h-px flex-1 bg-[var(--border-subtle)]" />
+                <time
+                  dateTime={new Date(message.createdAt).toISOString()}
+                  className="shrink-0 text-[length:var(--text-10-5)] uppercase tracking-wide text-[var(--text-quaternary)]"
+                >
+                  {formatDay(message.createdAt, timezone)}
+                </time>
+                <span aria-hidden className="h-px flex-1 bg-[var(--border-subtle)]" />
+              </div>
+            )}
+            <div className="ink-chat-row">
+              <MessageRow
+                message={message}
+                busy={streaming}
+                onRetry={message.role === 'assistant' && !streaming ? onRetry : undefined}
+                onRerunWithModel={message.role === 'assistant' && !streaming ? onRerunWithModel : undefined}
+                canContinue={canContinueAnswer(message, streaming, lastAnswerId)}
+                canAskNext={canAskNextAnswer(message, streaming, lastAnswerId)}
+                onStartPicking={onStartPicking}
+                onShare={onShare}
+                selection={selected ? { active: true, checked: selected.has(message.id), onToggle: () => onTogglePicked(message.id) } : undefined}
+              />
+            </div>
+          </Fragment>
+        )
+      })}
+    </>
+  )
+})
+
+export const LiveTurnBubble = memo(function LiveTurnBubble({
+  turn,
+  fileIndex,
+  error,
+  errorCode,
+}: {
+  turn: ChatTurn
+  fileIndex: ReturnType<typeof useAssistant.getState>['fileIndex']
+  error: string | null
+  errorCode: string | null
+}) {
+  return (
+    <>
+      {turn.userText && <UserBubble text={turn.userText} attachments={turn.attachments} fileIndex={fileIndex} />}
+      <AssistantBubble
+        text={turn.text}
+        reasoning={turn.reasoning}
+        tools={turn.tools}
+        error={error}
+        errorCode={errorCode}
+        streaming={!turn.done}
+        stage={turn.stage}
+        sources={turn.sources}
+        ttftMs={turn.ttftMs ?? null}
+        usage={turn.usage ?? null}
+        durationMs={turn.startedAt ? Date.now() - turn.startedAt : 0}
+      />
+    </>
+  )
+})
+
 export function ChatView() {
   const conversations = useAssistant((state) => state.conversations)
   const activeId = useAssistant((state) => state.activeId)
   const messages = useAssistant((state) => state.messages)
+  const deferredMessages = useDeferredValue(messages)
   const messagesReady = useAssistant((state) => state.messagesReady)
   const messagesError = useAssistant((state) => state.messagesError)
   // The uploads the composer just accepted are already indexed; the turn's chips read from there.
@@ -882,70 +978,25 @@ export function ChatView() {
                   <p className="mt-0.5 whitespace-pre-wrap leading-relaxed">{activeConversation.summary}</p>
                 </details>
               )}
-              {messages.map((message, index) => {
-                // A long thread crosses days, and a run of bubbles with no date is a transcript the
-                // reader has to guess the shape of. The separator belongs to the turn that starts the day.
-                const previous = messages[index - 1]
-                const startsDay = !previous || dayKey(previous.createdAt, timezone) !== dayKey(message.createdAt, timezone)
-                return (
-                <Fragment key={message.id}>
-                {startsDay && (
-                  <div className="flex items-center gap-2 py-1">
-                    <span aria-hidden className="h-px flex-1 bg-[var(--border-subtle)]" />
-                    <time
-                      // A separator's content is dropped by assistive tech, and this date is the only
-                      // thing the reader learns from the row — so it is a real time element, not a
-                      // separator carrying text.
-                      dateTime={new Date(message.createdAt).toISOString()}
-                      className="shrink-0 text-[length:var(--text-10-5)] uppercase tracking-wide text-[var(--text-quaternary)]"
-                    >
-                      {formatDay(message.createdAt, timezone)}
-                    </time>
-                    <span aria-hidden className="h-px flex-1 bg-[var(--border-subtle)]" />
-                  </div>
-                )}
-                <div className="ink-chat-row">
-                <MessageRow
-                  key={message.id}
-                  message={message}
-                  busy={streaming}
-                  // Every stored answer can be asked again; the newest one is the plain retry, an older
-                  // one confirms that the turns below it will be removed with it.
-                  onRetry={message.role === 'assistant' && !streaming ? retryAnswer : undefined}
-                  onRerunWithModel={message.role === 'assistant' && !streaming ? rerunWithModel : undefined}
-                  canContinue={canContinueAnswer(message, streaming, lastAnswer?.id ?? null)}
-                  canAskNext={canAskNextAnswer(message, streaming, lastAnswer?.id ?? null)}
-                  onStartPicking={startPicking}
-                  onShare={shareMessage}
-                  selection={selected ? { active: true, checked: selected.has(message.id), onToggle: () => togglePicked(message.id) } : undefined}
-                />
-                </div>
-                </Fragment>
-                )
-              })}
+              <MessageTranscript
+                messages={deferredMessages}
+                timezone={timezone}
+                streaming={streaming}
+                selected={selected}
+                lastAnswerId={lastAnswer?.id ?? null}
+                onTogglePicked={togglePicked}
+                onRetry={retryAnswer}
+                onRerunWithModel={rerunWithModel}
+                onStartPicking={startPicking}
+                onShare={shareMessage}
+              />
               {turnHere && (
-                <>
-                  {turnHere.userText && (
-                    <UserBubble
-                      text={turnHere.userText}
-                      attachments={turnHere.attachments}
-                      fileIndex={fileIndexForTurn}
-                    />
-                  )}
-                  <AssistantBubble
-                    text={turnHere.text}
-                    reasoning={turnHere.reasoning}
-                    tools={turnHere.tools}
-                    error={turnError}
-                    errorCode={turnErrorCode}
-                    streaming={!turnHere.done}
-                    stage={turnHere.stage}
-                    sources={turnHere.sources}
-                    ttftMs={turnHere.ttftMs ?? null}
-                    usage={turnHere.usage ?? null}
-                    durationMs={turnHere.startedAt ? Date.now() - turnHere.startedAt : 0}
-                  />
-                </>
+                <LiveTurnBubble
+                  turn={turnHere}
+                  fileIndex={fileIndexForTurn}
+                  error={turnError}
+                  errorCode={turnErrorCode}
+                />
               )}
               {remoteStreaming && !turnHere && (
                 <div className="flex flex-col gap-1.5">
@@ -1037,7 +1088,7 @@ export function ChatView() {
             // The stored rows plus a finished answer that is not adopted into them yet. A stream still
             // arriving is deliberately not counted: the marks are DOM edits inside the subtree React is
             // writing into, so they are remade when the text settles rather than on every token.
-            revision={transcriptRevision(messages, turnHere)}
+            revision={transcriptRevision(deferredMessages, turnHere)}
             // The panel searches this page and has to be able to say so, so it is told what the thread
             // still holds. Both controls are the ones the top and the bottom of the transcript already
             // run — the store's own paging — and a page that arrives remakes the marks through `revision`.

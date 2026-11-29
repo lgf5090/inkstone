@@ -306,6 +306,15 @@ describe('a memoised answer row', () => {
     expect(harness.bubbles.get('m-old')?.onRetry, 'the row was handed a new callback').toBe(oldRetry)
   })
 
+  it('does not re-render historical rows for each live token', async () => {
+    await mountView({ turn: liveTurn({ text: 'first token' }) })
+    const beforeOld = renders('m-old')
+    const beforeNew = renders('m-new')
+    await act(async () => { useAssistant.setState({ turn: liveTurn({ text: 'first token and more' }) }) })
+    expect(renders('m-old') - beforeOld).toBe(0)
+    expect(renders('m-new') - beforeNew).toBe(0)
+  })
+
   it('asks the newest answer again straight out, and an older one only after confirming', async () => {
     await mountView()
     await click(document.querySelector<HTMLElement>('[data-answer="m-new"] button'), 'the newest answer’s retry')
