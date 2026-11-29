@@ -62,6 +62,16 @@ describe('TooltipIconButton', () => {
     const tip = tooltip()
     expect(tip?.textContent).toContain('Attach files')
     expect(tip?.parentElement).toBe(document.body)
+    expect(button?.getAttribute('aria-describedby')).toBe(tip?.id)
+  })
+
+  it('closes on Escape and removes the description link', () => {
+    render({ label: 'Attach files', onClick: () => {} })
+    hover()
+    expect(tooltip()).not.toBeNull()
+    act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+    expect(tooltip()).toBeNull()
+    expect(view!.container.querySelector('button')?.getAttribute('aria-describedby')).toBeNull()
   })
 
   it('explains a disabled control instead of leaving it silent', () => {

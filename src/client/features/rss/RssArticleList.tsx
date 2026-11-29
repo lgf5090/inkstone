@@ -18,7 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { CheckCheck, Eye, RefreshCw, Settings2 } from 'lucide-react'
 import { t } from '../../lib/i18n'
 import { compileQuery } from '../../lib/query-match'
-import { parseRssSearchQuery, rssEntryMatchesAdvancedQuery } from '@shared/rss/query'
+import { parseRssSearchQuery } from '@shared/rss/query'
 import { usePinyinVersion } from '../../lib/pinyin'
 import { useSession } from '../../store/session'
 import { Button, IconButton } from '../../components/primitives'
@@ -27,24 +27,21 @@ import { Segmented } from '../../components/form'
 import { Menu, Tooltip, hasOpenLayer, useContextMenu } from '../../components/overlay'
 import { isEditableTarget } from '../../lib/hotkeys'
 import {
-  channelEntries,
   feedsForChannel,
   findFeed,
   isEntryRead,
-  selectEntries,
-  sortEntries,
   stepIndex,
   type RssFilter,
 } from '@shared/rss/reading'
 import type { RssEntry, RssFeed } from '@shared/rss/model'
-import { searchEntries } from './search'
 import { entryMenuItems } from './rssMenus'
 import { ArticlePreviewCard } from './ArticlePreviewCard'
 import { BulkBar, EmptyRow, EntryRows, ListDivider, MAX_LIST_WIDTH, MIN_LIST_WIDTH, PlatformButton, SortButton } from './RssListParts'
-import { filterByPlatform, platformCounts } from '@shared/rss/platform'
+import { platformCounts } from '@shared/rss/platform'
 import { useRss } from './store'
 import { channelCachedSince } from './cacheLine'
-import { vaultEntries, vaultFeedId } from './vault'
+import { selectRssArticles } from './selection'
+import { vaultEntries } from './vault'
 import { useNotes } from '../../store/notes'
 import { useUi } from '../../store/ui'
 import { openSavedNote } from './notes'
@@ -66,8 +63,7 @@ export function RssArticleList({ onOpen, onManage }: { onOpen: () => void, onMan
   const [preview, setPreview] = useState<{ entry: RssEntry, feed?: RssFeed, rect: DOMRect } | null>(null)
   const view = state.view()
   const pinyinVersion = usePinyinVersion()
-  const advanced = useMemo(() => parseRssSearchQuery(view.query), [view.query])
-  const query = useMemo(() => compileQuery(advanced.text), [advanced.text, pinyinVersion])
+  const query = useMemo(() => compileQuery(parseRssSearchQuery(view.query).text), [view.query, pinyinVersion])
   // A note folder read as a channel: the rows are the folder's notes, newest first, and the filters
   // that only mean something for articles (unread, starred, later) are not offered for them.
   const vaultFolderId = state.channel.kind === 'vault' ? state.channel.folderId : ''
@@ -89,29 +85,23 @@ export function RssArticleList({ onOpen, onManage }: { onOpen: () => void, onMan
     return read
   }, [state.library.readIds, state.library.feeds, state.articles])
 
-  const listed = useMemo(() => {
-    const all = vaultFolderId ? vaultRows : channelEntries({ library: state.library, articles: state.articles }, state.channel)
-    const ordered = sortEntries(all, view.sort, state.library.feeds)
-    const filtered = vaultFolderId
-      ? ordered
-      : selectEntries(ordered, { filter: view.filter }, { library: state.library, articles: state.articles })
-    if (vaultFolderId) return filtered
-    if (advanced.error) return []
-    const hasAdvanced = Boolean(advanced.author || advanced.after || advanced.before || advanced.mark || advanced.field !== 'any')
-    if (!query.text && !hasAdvanced) return filtered
-    const names = new Map(state.library.feeds.map(feed => [feed.id, feed.title]))
-    for (const folder of noteFolders) names.set(vaultFeedId(folder.id), folder.name)
-    const matches = query.text ? searchEntries(filtered, query, names) : filtered.map(entry => ({ entry, ranges: [] }))
-    const marks = {
-      read: readIds,
-      starred: new Set(state.library.favorites),
-      later: new Set(state.library.readLater),
-    }
-    return matches.filter(item => rssEntryMatchesAdvancedQuery(item.entry, advanced, marks)).map(item => item.entry)
-  }, [state.library, state.articles, state.channel, view.filter, view.sort, query, advanced, readIds, pinyinVersion, vaultFolderId, vaultRows, noteFolders])
+  const selection = useMemo(() => (vaultFolderId
+    ? { listed: vaultRows, entries: vaultRows, error: null }
+    : selectRssArticles(state.library, state.articles, state.channel, view)), [
+    state.library,
+    state.articles,
+    state.channel,
+    view.filter,
+    view.sort,
+    view.query,
+    view.platform,
+    pinyinVersion,
+    vaultFolderId,
+    vaultRows,
+  ])
+  const { listed, entries, error: selectionError } = selection
   // The counts are taken before the platform filter, so choosing one never hides the others away.
   const platforms = useMemo(() => platformCounts(listed), [listed])
-  const entries = useMemo(() => filterByPlatform(listed, view.platform), [listed, view.platform])
   const starred = useMemo(() => new Set(state.library.favorites), [state.library.favorites])
   const shown = entries.slice(0, limit)
   const selected = view.entryId
@@ -138,7 +128,7 @@ export function RssArticleList({ onOpen, onManage }: { onOpen: () => void, onMan
   useEffect(() => {
     setPicked(new Set())
     setLastPicked('')
-  }, [state.channel])
+  }, [state.channel, view.filter, view.query, view.platform])
 
   useEffect(() => {
     const host = listRef.current
@@ -165,7 +155,7 @@ export function RssArticleList({ onOpen, onManage }: { onOpen: () => void, onMan
       openSavedNote(entry.id)
       return
     }
-    const index = entries.findIndex(item => item.id === entry.id)
+    const index = shown.findIndex(item => item.id === entry.id)
     if (event.metaKey || event.ctrlKey) {
       const next = new Set(picked)
       if (next.has(entry.id)) next.delete(entry.id)
@@ -175,18 +165,18 @@ export function RssArticleList({ onOpen, onManage }: { onOpen: () => void, onMan
       return
     }
     if (event.shiftKey && lastPicked && index >= 0) {
-      const from = entries.findIndex(item => item.id === lastPicked)
+      const from = shown.findIndex(item => item.id === lastPicked)
       if (from >= 0) {
         const [lo, hi] = from <= index ? [from, index] : [index, from]
         const next = new Set(picked)
-        for (const item of entries.slice(lo, hi + 1)) next.add(item.id)
+        for (const item of shown.slice(lo, hi + 1)) next.add(item.id)
         setPicked(next)
         return
       }
     }
     state.openEntry(entry.id)
     onOpen()
-  }, [entries, lastPicked, onOpen, picked, state, vaultFolderId])
+  }, [shown, lastPicked, onOpen, picked, state, vaultFolderId])
 
   // Keyboard: j/k walk the list, Enter opens, x picks, s stars, Escape leaves the selection.
   useEffect(() => {
@@ -274,7 +264,7 @@ export function RssArticleList({ onOpen, onManage }: { onOpen: () => void, onMan
 
   return (
     <div
-      className="relative flex h-full min-h-0 w-full flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-base)] md:w-[300px] md:shrink-0 lg:w-[var(--list-w)]"
+      className="rss-tap-target relative flex h-full min-h-0 w-full flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-base)] md:w-[300px] md:shrink-0 lg:w-[var(--list-w)]"
       style={{ '--list-w': `${width}px` } as CSSProperties}
     >
       <div className="flex shrink-0 items-center gap-1 px-2 py-2">
@@ -378,7 +368,17 @@ export function RssArticleList({ onOpen, onManage }: { onOpen: () => void, onMan
               markScrolled(node)
             })
           }
-          setPreview(null)
+          const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null
+          const focusedEntry = focused?.dataset.entry ? shown.find(entry => entry.id === focused.dataset.entry) : undefined
+          if (focused && focusedEntry) {
+            setPreview({
+              entry: focusedEntry,
+              feed: state.library.feeds.find(feed => feed.id === focusedEntry.feedId),
+              rect: focused.getBoundingClientRect(),
+            })
+          } else {
+            setPreview(null)
+          }
         }}
         className="min-h-0 flex-1 overflow-y-auto px-1 pb-3"
       >
@@ -402,19 +402,23 @@ export function RssArticleList({ onOpen, onManage }: { onOpen: () => void, onMan
             menu.openAt(point)
           }}
           onPreview={(entry, feed, rect) => { if (!vaultFolderId) setPreview({ entry, feed, rect }) }}
+        onPreviewEnd={() => setPreview(null)}
         />
         {entries.length > limit && (
           <div className="px-2 pt-2">
             <Button size="sm" block onClick={() => setLimit(value => value + PAGE)}>{t('rss.load_more')}</Button>
           </div>
         )}
-        {!entries.length && <EmptyRow channel={state.channel} filter={view.filter} query={view.query} hasFeeds={state.library.feeds.length > 0} />}
+        {!entries.length && (selectionError
+          ? <p role="alert" className="px-2 py-6 text-center text-[length:var(--text-12-5)] text-[var(--danger)]">{t('rss.search_invalid')}</p>
+          : <EmptyRow channel={state.channel} filter={view.filter} query={view.query} hasFeeds={state.library.feeds.length > 0} />)}
       </div>
 
       {picked.size > 0 && (
         <BulkBar
           ids={[...picked]}
           library={state.library}
+          readIds={readIds}
           onClear={() => setPicked(new Set())}
         />
       )}
