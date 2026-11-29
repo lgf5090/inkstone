@@ -1,3 +1,4 @@
+import { useSession } from '../../../store/session'
 import {
   DEFAULT_GIST_PREFS,
   DEFAULT_GITHUB_MIRRORS,
@@ -15,18 +16,37 @@ import {
 } from '@shared/development/github/types'
 
 const PREFIX = 'inkstone.development.github'
-const REPO_PREFS_KEY = `${PREFIX}.prefs`
-const MIRROR_KEY = `${PREFIX}.mirror`
-const GIST_PREFS_KEY = `${PREFIX}.gist-prefs`
-const GIST_VIEW_KEY = `${PREFIX}.gist-view-mode`
-const LAYOUT_KEY = `${PREFIX}.layout`
-const ACCOUNT_KEY = `${PREFIX}.account`
-const SEARCH_HISTORY_KEY = `${PREFIX}.search-history`
+const REPO_PREFS_KEY = 'prefs'
+const MIRROR_KEY = 'mirror'
+const GIST_PREFS_KEY = 'gist-prefs'
+const GIST_VIEW_KEY = 'gist-view-mode'
+const LAYOUT_KEY = 'layout'
+const ACCOUNT_KEY = 'account'
+const SEARCH_HISTORY_KEY = 'search-history'
 const SEARCH_HISTORY_LIMIT = 8
-const RECENT_REPOS_KEY = `${PREFIX}.recent-repos`
+const RECENT_REPOS_KEY = 'recent-repos'
 const RECENT_REPOS_LIMIT = 8
-const STORE_KEY = `${PREFIX}.store`
-const STORE_VIEW_PREFIX = `${PREFIX}.store-view`
+const STORE_KEY = 'store'
+const STORE_VIEW_KEY = 'store-view'
+
+function preferenceKey(suffix: string): string {
+  return `${PREFIX}.${useSession.getState().user?.id ?? 'anonymous'}.${suffix}`
+}
+
+export function clearGithubSessionStorage(): void {
+  const store = storage()
+  if (!store) return
+  try {
+    const keys: string[] = []
+    for (let index = 0; index < store.length; index += 1) {
+      const key = store.key(index)
+      if (key?.startsWith(PREFIX)) keys.push(key)
+    }
+    for (const key of keys) store.removeItem(key)
+  } catch (error) {
+    console.warn('[inkstone] GitHub session preferences could not be cleared:', error)
+  }
+}
 
 export type GithubSectionView = 'list' | 'grid'
 
@@ -106,7 +126,7 @@ function boundedNumber(value: unknown, fallback: number, minimum: number, maximu
 }
 
 export function loadRepoPrefs(): GithubPrefs {
-  const parsed = readJson(REPO_PREFS_KEY)
+  const parsed = readJson(preferenceKey(REPO_PREFS_KEY))
   if (!parsed) return { ...DEFAULT_GITHUB_PREFS }
   return {
     range: oneOf(parsed.range, RANGES, DEFAULT_GITHUB_PREFS.range),
@@ -117,14 +137,14 @@ export function loadRepoPrefs(): GithubPrefs {
 }
 
 export function saveRepoPrefs(prefs: GithubPrefs): void {
-  writeJson(REPO_PREFS_KEY, prefs)
+  writeJson(preferenceKey(REPO_PREFS_KEY), prefs)
 }
 
 export function loadCurrentMirrorId(): string {
   const store = storage()
   if (!store) return DEFAULT_GITHUB_MIRRORS[0]!.id
   try {
-    return store.getItem(MIRROR_KEY) || DEFAULT_GITHUB_MIRRORS[0]!.id
+    return store.getItem(preferenceKey(MIRROR_KEY)) || DEFAULT_GITHUB_MIRRORS[0]!.id
   } catch (error) {
     console.warn('[inkstone] GitHub mirror preference could not be read', error)
     return DEFAULT_GITHUB_MIRRORS[0]!.id
@@ -135,14 +155,14 @@ export function saveCurrentMirrorId(id: string): void {
   const store = storage()
   if (!store) return
   try {
-    store.setItem(MIRROR_KEY, id)
+    store.setItem(preferenceKey(MIRROR_KEY), id)
   } catch (error) {
     console.warn('[inkstone] GitHub mirror preference could not be saved', error)
   }
 }
 
 export function loadGistPrefs(): GistPrefs {
-  const parsed = readJson(GIST_PREFS_KEY)
+  const parsed = readJson(preferenceKey(GIST_PREFS_KEY))
   if (!parsed) return { ...DEFAULT_GIST_PREFS }
   return {
     sort: oneOf(parsed.sort, GIST_SORTS, DEFAULT_GIST_PREFS.sort),
@@ -151,14 +171,14 @@ export function loadGistPrefs(): GistPrefs {
 }
 
 export function saveGistPrefs(prefs: GistPrefs): void {
-  writeJson(GIST_PREFS_KEY, prefs)
+  writeJson(preferenceKey(GIST_PREFS_KEY), prefs)
 }
 
 export function loadGistViewMode(): GistListViewMode {
   const store = storage()
   if (!store) return 'list'
   try {
-    return store.getItem(GIST_VIEW_KEY) === 'card' ? 'card' : 'list'
+    return store.getItem(preferenceKey(GIST_VIEW_KEY)) === 'card' ? 'card' : 'list'
   } catch (error) {
     console.warn('[inkstone] GitHub gist view preference could not be read', error)
     return 'list'
@@ -169,14 +189,14 @@ export function saveGistViewMode(mode: GistListViewMode): void {
   const store = storage()
   if (!store) return
   try {
-    store.setItem(GIST_VIEW_KEY, mode)
+    store.setItem(preferenceKey(GIST_VIEW_KEY), mode)
   } catch (error) {
     console.warn('[inkstone] GitHub gist view preference could not be saved', error)
   }
 }
 
 export function loadLayoutPrefs(): GithubLayoutPrefs {
-  const parsed = readJson(LAYOUT_KEY)
+  const parsed = readJson(preferenceKey(LAYOUT_KEY))
   if (!parsed) return { ...DEFAULT_LAYOUT_PREFS }
   return {
     sidebarWidth: boundedNumber(parsed.sidebarWidth, DEFAULT_LAYOUT_PREFS.sidebarWidth, 200, 300),
@@ -190,14 +210,14 @@ export function saveLayoutPrefs(patch: Partial<GithubLayoutPrefs>): void {
     sidebarWidth: boundedNumber(patch.sidebarWidth, previous.sidebarWidth, 200, 300),
     detailRatio: boundedNumber(patch.detailRatio, previous.detailRatio, 0.3, 0.7),
   }
-  writeJson(LAYOUT_KEY, next)
+  writeJson(preferenceKey(LAYOUT_KEY), next)
 }
 
 export function loadActiveAccountId(): string | null {
   const store = storage()
   if (!store) return null
   try {
-    return store.getItem(ACCOUNT_KEY) || null
+    return store.getItem(preferenceKey(ACCOUNT_KEY)) || null
   } catch (error) {
     console.warn('[inkstone] GitHub active account could not be read', error)
     return null
@@ -208,8 +228,8 @@ export function saveActiveAccountId(id: string | null): void {
   const store = storage()
   if (!store) return
   try {
-    if (id) store.setItem(ACCOUNT_KEY, id)
-    else store.removeItem(ACCOUNT_KEY)
+    if (id) store.setItem(preferenceKey(ACCOUNT_KEY), id)
+    else store.removeItem(preferenceKey(ACCOUNT_KEY))
   } catch (error) {
     console.warn('[inkstone] GitHub active account could not be saved', error)
   }
@@ -219,7 +239,7 @@ export function loadSearchHistory(): string[] {
   const store = storage()
   if (!store) return []
   try {
-    const raw = store.getItem(SEARCH_HISTORY_KEY)
+    const raw = store.getItem(preferenceKey(SEARCH_HISTORY_KEY))
     if (!raw) return []
     const parsed: unknown = JSON.parse(raw)
     return Array.isArray(parsed)
@@ -232,14 +252,14 @@ export function loadSearchHistory(): string[] {
 }
 
 export function saveSearchHistory(entries: readonly string[]): void {
-  writeJson(SEARCH_HISTORY_KEY, entries.slice(0, SEARCH_HISTORY_LIMIT))
+  writeJson(preferenceKey(SEARCH_HISTORY_KEY), entries.slice(0, SEARCH_HISTORY_LIMIT))
 }
 
 export function loadRecentRepos(): RecentRepoRef[] {
   const store = storage()
   if (!store) return []
   try {
-    const raw = store.getItem(RECENT_REPOS_KEY)
+    const raw = store.getItem(preferenceKey(RECENT_REPOS_KEY))
     if (!raw) return []
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
@@ -263,17 +283,17 @@ export function recordRecentRepo(fullName: string, avatarUrl: string): RecentRep
     { fullName: normalized, avatarUrl },
     ...loadRecentRepos().filter((entry) => entry.fullName.toLowerCase() !== normalized.toLowerCase()),
   ].slice(0, RECENT_REPOS_LIMIT)
-  writeJson(RECENT_REPOS_KEY, next)
+  writeJson(preferenceKey(RECENT_REPOS_KEY), next)
   return next
 }
 
 export function clearRecentRepos(): RecentRepoRef[] {
-  writeJson(RECENT_REPOS_KEY, [])
+  writeJson(preferenceKey(RECENT_REPOS_KEY), [])
   return []
 }
 
 export function loadStorePrefs(): StorePrefs {
-  const parsed = readJson(STORE_KEY)
+  const parsed = readJson(preferenceKey(STORE_KEY))
   if (!parsed) return { ...DEFAULT_STORE_PREFS }
   return {
     platform: oneOf(parsed.platform, STORE_PLATFORMS, DEFAULT_STORE_PREFS.platform),
@@ -288,14 +308,14 @@ export function loadStorePrefs(): StorePrefs {
 }
 
 export function saveStorePrefs(prefs: StorePrefs): void {
-  writeJson(STORE_KEY, prefs)
+  writeJson(preferenceKey(STORE_KEY), prefs)
 }
 
 export function loadSectionView(section: 'apps' | 'favorites'): GithubSectionView {
   const store = storage()
   if (!store) return 'list'
   try {
-    return store.getItem(`${STORE_VIEW_PREFIX}.${section}`) === 'grid' ? 'grid' : 'list'
+    return store.getItem(preferenceKey(`${STORE_VIEW_KEY}.${section}`)) === 'grid' ? 'grid' : 'list'
   } catch (error) {
     console.warn('[inkstone] GitHub section view could not be read', section, error)
     return 'list'
@@ -306,7 +326,7 @@ export function saveSectionView(section: 'apps' | 'favorites', view: GithubSecti
   const store = storage()
   if (!store) return
   try {
-    store.setItem(`${STORE_VIEW_PREFIX}.${section}`, view)
+    store.setItem(preferenceKey(`${STORE_VIEW_KEY}.${section}`), view)
   } catch (error) {
     console.warn('[inkstone] GitHub section view could not be saved', section, error)
   }

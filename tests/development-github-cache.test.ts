@@ -1,7 +1,7 @@
 import { act, createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GithubSearchParams } from '@shared/development/github/types'
-import { clearGithubCache, useGithubSearch } from '../src/client/features/development/github/cache'
+import { clearGithubCache, setGithubCacheUserId, useGithubSearch } from '../src/client/features/development/github/cache'
 import { renderElement } from '../src/client/lib/test-render'
 
 function json(body: unknown): Response {
@@ -47,6 +47,7 @@ function Host({ params }: { params: GithubSearchParams }) {
 let fetchMock: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
+  setGithubCacheUserId(null)
   clearGithubCache()
   fetchMock = vi.fn()
   vi.stubGlobal('fetch', fetchMock)
@@ -86,6 +87,42 @@ describe('GitHub query cache', () => {
     await waitForText(view, '3')
     expect(fetchMock).toHaveBeenCalledTimes(3)
     view.unmount()
+  })
+
+  it('does not expose a cached page to another application user', async () => {
+    setGithubCacheUserId('user-a')
+    fetchMock.mockResolvedValueOnce(envelope({ total: 1, items: [] }))
+    const view = renderElement(createElement(Host, { params: PARAMS }))
+    await waitForText(view, '1')
+
+    setGithubCacheUserId('user-b')
+    fetchMock.mockResolvedValueOnce(envelope({ total: 2, items: [] }))
+    view.rerender(createElement(Host, { params: PARAMS }))
+    await waitForText(view, '2')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    view.unmount()
+  })
+
+  it('does not let a response from the previous cache epoch populate the cache', async () => {
+    setGithubCacheUserId('user-a')
+    let resolveFetch!: (response: Response) => void
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { resolveFetch = resolve }))
+    const view = renderElement(createElement(Host, { params: PARAMS }))
+    await act(async () => {
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    })
+    clearGithubCache()
+    await act(async () => {
+      resolveFetch(envelope({ total: 1, items: [] }))
+      await Promise.resolve()
+    })
+    view.unmount()
+
+    fetchMock.mockResolvedValueOnce(envelope({ total: 2, items: [] }))
+    const next = renderElement(createElement(Host, { params: PARAMS }))
+    await waitForText(next, '2')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    next.unmount()
   })
 
   it('aborts the in-flight request when the hook unmounts', async () => {
