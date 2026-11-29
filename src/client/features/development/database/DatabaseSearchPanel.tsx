@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Loader2, Square, Table2 } from 'lucide-react'
 import type { ParsedTable } from '@shared/development/database/types'
 import { t } from '../../../lib/i18n'
@@ -24,6 +24,10 @@ interface TableHit {
   columns: string[]
 }
 
+type SearchOutcome =
+  | { status: 'complete' }
+  | { status: 'cancelled'; done: number; total: number }
+
 export function DatabaseSearchPanel({ open, tables, driver, onClose, onOpenTable, onError }: DatabaseSearchPanelProps) {
   const [keyword, setKeyword] = useState('')
   const [limit, setLimit] = useState('20')
@@ -31,25 +35,42 @@ export function DatabaseSearchPanel({ open, tables, driver, onClose, onOpenTable
   const [progress, setProgress] = useState<{ done: number; total: number; table: string } | null>(null)
   const [hits, setHits] = useState<TableHit[]>([])
   const [failures, setFailures] = useState<Array<{ table: string; message: string }>>([])
-  const [searched, setSearched] = useState(false)
+  const [outcome, setOutcome] = useState<SearchOutcome | null>(null)
   const cancelled = useRef(false)
+  const requestSeq = useRef(0)
+  const completedTables = useRef(0)
+
+  useEffect(() => {
+    if (open) return
+    requestSeq.current += 1
+    cancelled.current = true
+    setRunning(false)
+    setProgress(null)
+  }, [open])
+
+  useEffect(() => () => {
+    requestSeq.current += 1
+    cancelled.current = true
+  }, [])
 
   const reset = () => {
     setHits([])
     setFailures([])
     setProgress(null)
-    setSearched(false)
+    setOutcome(null)
   }
 
   const close = () => {
-    cancelled.current = true
+    if (running) stop()
     onClose()
   }
 
   const run = async () => {
     const text = keyword.trim()
     if (!text || running) return
+    const request = ++requestSeq.current
     reset()
+    completedTables.current = 0
     cancelled.current = false
     setRunning(true)
     const perTable = Math.max(1, Math.min(DATA_SEARCH_LIMIT_MAX, Math.trunc(Number(limit)) || 20))
@@ -57,33 +78,48 @@ export function DatabaseSearchPanel({ open, tables, driver, onClose, onOpenTable
     const errors: Array<{ table: string; message: string }> = []
     try {
       for (let index = 0; index < tables.length; index++) {
-        if (cancelled.current) break
+        if (request !== requestSeq.current || cancelled.current) return
         const table = tables[index]!
         setProgress({ done: index, total: tables.length, table: table.name })
         const columns = searchableColumns(table.columns)
         const built = buildDataSearchSql(table.name, columns, text, perTable)
-        if (!built) continue
+        if (!built) {
+          completedTables.current = index + 1
+          continue
+        }
         try {
           const result = await driver.query(built.sql, built.params)
+          if (request !== requestSeq.current || cancelled.current) return
           if (result.rows.length > 0) found.push({ table: table.name, rows: result.rows, columns: result.columns })
         } catch (error) {
+          if (request !== requestSeq.current || cancelled.current) return
           errors.push({ table: table.name, message: error instanceof Error ? error.message : String(error) })
         }
+        completedTables.current = index + 1
         if (found.length > 0) setHits([...found])
       }
+      if (request !== requestSeq.current || cancelled.current) return
       setHits(found)
       setFailures(errors)
-      setSearched(true)
+      setOutcome({ status: 'complete' })
       if (errors.length > 0) {
         onError(t('development.database.search.table_failed', { table: errors[0]!.table, message: errors[0]!.message }))
       }
     } finally {
-      setRunning(false)
-      setProgress(null)
+      if (request === requestSeq.current) {
+        setRunning(false)
+        setProgress(null)
+      }
     }
   }
 
-  const stop = () => { cancelled.current = true }
+  const stop = () => {
+    cancelled.current = true
+    requestSeq.current += 1
+    setOutcome({ status: 'cancelled', done: completedTables.current, total: tables.length })
+    setRunning(false)
+    setProgress(null)
+  }
 
   return (
     <Modal
@@ -100,6 +136,7 @@ export function DatabaseSearchPanel({ open, tables, driver, onClose, onOpenTable
             <span className="mb-1 block text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.database.search.keyword')}</span>
             <Input
               value={keyword}
+              disabled={running}
               onChange={(event) => setKeyword(event.target.value)}
               onKeyDown={(event) => { if (isImeComposing(event)) return; if (isEnterKey(event)) void run() }}
               placeholder={t('development.database.search.placeholder')}
@@ -108,7 +145,7 @@ export function DatabaseSearchPanel({ open, tables, driver, onClose, onOpenTable
           </label>
           <label className="w-28 shrink-0">
             <span className="mb-1 block text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.database.search.limit')}</span>
-            <Input value={limit} onChange={(event) => setLimit(event.target.value)} className="h-8" inputMode="numeric" />
+            <Input value={limit} disabled={running} onChange={(event) => setLimit(event.target.value)} className="h-8" inputMode="numeric" />
           </label>
           {running ? (
             <Button variant="secondary" size="sm" onClick={stop}>
@@ -128,6 +165,11 @@ export function DatabaseSearchPanel({ open, tables, driver, onClose, onOpenTable
             {t('development.database.search.progress', { done: progress.done, total: progress.total, table: progress.table })}
           </div>
         )}
+        {outcome?.status === 'cancelled' && !running && (
+          <p role="status" data-testid="database-search-cancelled" className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+            {t('tasks.edit_cancelled')} · {t('settings.partially_completed_value0_value1', { value0: outcome.done, value1: outcome.total })}
+          </p>
+        )}
 
         <div className="max-h-80 space-y-2 overflow-y-auto">
           {failures.length > 0 && (
@@ -137,7 +179,7 @@ export function DatabaseSearchPanel({ open, tables, driver, onClose, onOpenTable
               ))}
             </div>
           )}
-          {hits.length === 0 && searched && !running && (
+          {hits.length === 0 && outcome?.status === 'complete' && !running && (
             <p className="py-6 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('development.database.search.no_results')}</p>
           )}
           {hits.map((hit) => (

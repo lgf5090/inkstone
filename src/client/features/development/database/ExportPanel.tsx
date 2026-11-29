@@ -9,11 +9,11 @@ import { Input, Segmented } from '../../../components/form'
 import { confirm } from '../../../components/overlay'
 import { ToolbarPanel } from './ToolbarPanel'
 import { createExport, deleteExport, fetchExportBlob, listExports } from './api'
-import { downloadBlob, exportMimeType, toCsv, toDelimited, toInsertSql, toJson } from './export-utils'
+import { downloadBlob, exportFilename, exportMimeType, selectExportRows, toCsv, toDelimited, toInsertSql, toJson, type ExportRowScope } from './export-utils'
 
 type UiFormat = 'csv' | 'delimited' | 'json' | 'sql'
 type Target = 'clipboard' | 'file'
-type Scope = 'all' | 'selected'
+type Scope = ExportRowScope
 
 interface ExportSettings {
   format: UiFormat
@@ -30,7 +30,7 @@ const STORAGE_KEY = 'inkstone.development.database.export'
 const DEFAULTS: ExportSettings = {
   format: 'csv',
   target: 'clipboard',
-  scope: 'all',
+  scope: 'visible',
   delimiter: ',',
   lineTerminator: '\\r\\n',
   encloser: '"',
@@ -40,7 +40,12 @@ const DEFAULTS: ExportSettings = {
 function loadSettings(): ExportSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    return raw ? { ...DEFAULTS, ...(JSON.parse(raw) as Partial<ExportSettings>) } : DEFAULTS
+    if (!raw) return DEFAULTS
+    const parsed = JSON.parse(raw) as Partial<ExportSettings>
+    const scope = parsed.scope === 'page' || parsed.scope === 'selected' || parsed.scope === 'visible'
+      ? parsed.scope
+      : DEFAULTS.scope
+    return { ...DEFAULTS, ...parsed, scope }
   } catch (error) {
     console.warn('[inkstone] Development database export preferences could not be read:', error)
     return DEFAULTS
@@ -62,10 +67,11 @@ export interface ExportPanelProps {
   rows: unknown[][]
   tableName: string
   selectedRows: Set<number>
+  pageRows?: unknown[][]
   truncated?: boolean
 }
 
-export function ExportPanel({ columns, rows, tableName, selectedRows, truncated = false }: ExportPanelProps) {
+export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows = rows, truncated = false }: ExportPanelProps) {
   const anchor = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const [settings, setSettings] = useState<ExportSettings>(loadSettings)
@@ -132,9 +138,7 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, truncated 
     }
   }, [settings])
 
-  const selected = settings.scope === 'selected'
-    ? Array.from(selectedRows).sort((left, right) => left - right).map((index) => rows[index]).filter((row): row is unknown[] => Boolean(row))
-    : rows
+  const selected = selectExportRows(rows, selectedRows, settings.scope, pageRows)
 
   const content = (): string => {
     if (settings.format === 'json') return toJson(columns, selected)
@@ -155,7 +159,7 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, truncated 
   }
 
   const extension = settings.format === 'delimited' ? 'csv' : settings.format
-  const filename = `${tableName || 'query_result'}.${extension}`
+  const filename = exportFilename(tableName, extension, truncated)
   const formatForServer: ExportFormat = settings.format === 'delimited' ? 'csv' : settings.format
 
   const invalidSettings = (settings.format === 'csv' || settings.format === 'delimited')
@@ -177,6 +181,7 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, truncated 
         const ok = await copyText(text)
         useUi.getState().toast({
           title: ok ? t('development.database.export.copied', { count: selected.length }) : t('development.database.common.copy_failed'),
+          ...(ok && truncated ? { description: t('development.database.export.truncated_note') } : {}),
           tone: ok ? 'success' : 'danger',
         })
       } else {
@@ -184,13 +189,18 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, truncated 
           const created = await createExport({ format: formatForServer, filename, content: text })
           const blob = await fetchExportBlob(created.id)
           downloadBlob(filename, blob)
-          useUi.getState().toast({ title: t('development.database.export.downloaded', { count: selected.length }), tone: 'success' })
+          useUi.getState().toast({
+            title: t('development.database.export.downloaded', { count: selected.length }),
+            ...(truncated ? { description: t('development.database.export.truncated_note') } : {}),
+            tone: 'success',
+          })
           void refreshRecent()
         } catch (error) {
           downloadBlob(filename, new Blob([text], { type: `${exportMimeType(formatForServer)};charset=utf-8` }))
+          const message = error instanceof Error ? error.message : String(error)
           useUi.getState().toast({
             title: t('development.database.export.local_fallback'),
-            description: error instanceof Error ? error.message : String(error),
+            description: truncated ? `${message} — ${t('development.database.export.truncated_note')}` : message,
             tone: 'warning',
           })
         }
@@ -241,8 +251,9 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, truncated 
               onChange={(value) => set('scope', value)}
               label={t('development.database.export.scope')}
               options={[
-                { value: 'all', label: t('development.database.export.all_rows', { count: rows.length }) },
+                { value: 'page', label: `${t('development.database.table.page')} (${pageRows.length})` },
                 { value: 'selected', label: t('development.database.export.selected_rows', { count: selectedRows.size }) },
+                { value: 'visible', label: t('development.database.export.all_rows', { count: rows.length }) },
               ]}
             />
           </div>

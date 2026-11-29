@@ -3,6 +3,7 @@ import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
 import { SvgFlow } from './SvgFlow'
 import { layoutExplainTree, type ExplainPlanRow } from './flow-layout'
+import { buildPlanInsights } from './query-insights'
 
 export type { ExplainPlanRow }
 
@@ -52,8 +53,9 @@ export function toExplainPlanRows(rows: unknown[][]): ExplainPlanRow[] {
     .filter((row) => Number.isFinite(row.id))
 }
 
-export function ExplainPlanView({ rows, className }: { rows: ExplainPlanRow[]; className?: string }) {
+export function ExplainPlanView({ rows, sql, className }: { rows: ExplainPlanRow[]; sql?: string; className?: string }) {
   const layout = useMemo(() => layoutExplainTree(rows), [rows])
+  const insights = useMemo(() => buildPlanInsights(sql ?? '', rows), [rows, sql])
   const [nodes, setNodes] = useState(layout.nodes)
   useEffect(() => { setNodes(layout.nodes) }, [layout])
   const move = (id: string, x: number, y: number) => {
@@ -66,7 +68,21 @@ export function ExplainPlanView({ rows, className }: { rows: ExplainPlanRow[]; c
     return { title: KIND_LABEL[kind], lines: [row.detail] }
   }
   return (
-    <div className={cn('h-full w-full', className)}>
+    <div className={cn('flex h-full w-full flex-col gap-2', className)}>
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5 text-[length:var(--text-11)]">
+        <span role="status" className="rounded bg-[var(--bg-inset)] px-2 py-1 text-[var(--text-tertiary)]">
+          {t('development.database.explain.insights_summary', { scans: insights.scans.length, temp: insights.tempBtrees })}
+        </span>
+        {insights.suggestions.length > 0 && (
+          <ul aria-label={t('development.database.explain.suggestions_label')} className="flex min-w-0 flex-wrap gap-1.5">
+            {insights.suggestions.map((suggestion) => (
+              <li key={`${suggestion.table}:${suggestion.columns.join(',')}`} className="rounded bg-[var(--warning-soft)] px-2 py-1 text-[var(--warning)]">
+                {t('development.database.explain.index_suggestion', { table: suggestion.table, columns: suggestion.columns.join(', ') })}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
       <SvgFlow
         nodes={nodes}
         edges={layout.edges}
@@ -90,7 +106,7 @@ export function ExplainPlanView({ rows, className }: { rows: ExplainPlanRow[]; c
         onError={(message) => {
           console.warn('[inkstone] explain plan export failed:', message)
         }}
-        className="h-full w-full"
+        className="h-full min-h-0 w-full flex-1"
       />
     </div>
   )

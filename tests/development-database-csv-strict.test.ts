@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initI18n, t } from '../src/client/lib/i18n'
 import { installTestGlobals, renderElement, type RenderedElement } from '../src/client/lib/test-render'
 import { CsvImportDialog } from '../src/client/features/development/database/CsvImportDialog'
-import type { StudioDriver } from '../src/client/features/development/database/drivers'
+import type { StudioDriver, StudioQueryOptions } from '../src/client/features/development/database/drivers'
 import { parseCreateTable } from '../src/client/features/development/database/schema-parse'
 import { runSqliteQuery, runSqliteTransaction } from '../src/client/features/development/database/sqlite-query'
 import {
@@ -323,6 +323,44 @@ describe('CsvImportDialog strict import states', () => {
     expect(onSchemaChanged).toHaveBeenCalledTimes(1)
     expect(onImported).toHaveBeenCalledTimes(1)
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('aborts an active import transaction and keeps the non-dismissible dialog open', async () => {
+    let rejectTransaction!: (reason?: unknown) => void
+    let signal: AbortSignal | undefined
+    const transaction = vi.fn<StudioDriver['transaction']>((_statements, options) => new Promise<void>((_resolve, reject) => {
+      signal = options?.signal
+      rejectTransaction = reject
+    }))
+    const driver: StudioDriver = {
+      type: 'sqlite',
+      label: 'csv-cancel',
+      query: async () => ({ columns: [], rows: [], durationMs: 0 }),
+      transaction,
+      isDirty: () => false,
+      markSaved: () => undefined,
+      close: () => undefined,
+    }
+    const { onSchemaChanged, onImported, onClose, onError } = mountImport(driver)
+    await chooseFile(csvFile(new TextEncoder().encode('id,name\n1,Ada')))
+    click(t('development.database.import.run'))
+    await settle()
+
+    expect(signal).toBeInstanceOf(AbortSignal)
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    await act(async () => dialog.parentElement!.firstElementChild!.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    expect(onClose).not.toHaveBeenCalled()
+    click(t('development.database.query.file_stop'))
+    expect(signal?.aborted).toBe(true)
+    await act(async () => rejectTransaction(new DOMException('The operation was aborted.', 'AbortError')))
+    await settle()
+
+    expect(document.body.textContent).toContain(t('tasks.edit_cancelled'))
+    expect(onError).not.toHaveBeenCalled()
+    expect(onSchemaChanged).not.toHaveBeenCalled()
+    expect(onImported).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it('reports transaction failure without claiming a successful import', async () => {

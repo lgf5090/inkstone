@@ -7,8 +7,10 @@ import { Checkbox, Segmented } from '../../../components/form'
 import { Modal, confirm } from '../../../components/overlay'
 import { SelectMenu } from '../../../components/select-menu'
 import { useUi } from '../../../store/ui'
-import { createDriver, type StudioDriver } from './drivers'
+import { createDriver, isAbortError, type StudioDriver } from './drivers'
 import { buildTransferPlan, DataTransferCancelledError, DEFAULT_TRANSFER_BUDGET } from './transfer-ops'
+
+const TARGET_TRANSACTION_CANCEL_MESSAGE = 'Cancellation was requested while the target transaction was running; it may have completed.'
 
 type Mode = 'both' | 'structure' | 'data'
 type Status = { state: 'pending' | 'running' | 'done' | 'failed' | 'cancelled'; rows?: number; message?: string }
@@ -32,7 +34,7 @@ export function DataTransferDialog({ open, sourceDriver, sourceLabel, sourceConn
   const [running, setRunning] = useState(false)
   const [status, setStatus] = useState<Record<string, Status>>({})
   const [progress, setProgress] = useState<{ index: number; total: number; table: string } | null>(null)
-  const cancelRef = useRef(false)
+  const cancelRef = useRef<AbortController | null>(null)
 
   const tableNames = useMemo(() => schema.tables.map((table) => table.name), [schema.tables])
 
@@ -64,36 +66,42 @@ export function DataTransferDialog({ open, sourceDriver, sourceLabel, sourceConn
       })
       if (!ok) return
     }
-    cancelRef.current = false
+    const controller = new AbortController()
+    cancelRef.current = controller
     setRunning(true)
     const nextStatus: Record<string, Status> = {}
     for (const name of chosen) nextStatus[name] = { state: 'pending' }
     setStatus(nextStatus)
     let targetDriver: StudioDriver
+    let writing = false
     try {
       targetDriver = createDriver({ kind: 'remote', connectionId: target.id, type: target.type, label: target.name })
     } catch (error) {
+      if (cancelRef.current === controller) cancelRef.current = null
       onError(error instanceof Error ? error.message : String(error))
       setRunning(false)
       return
     }
     try {
-      const plan = await buildTransferPlan(sourceDriver, schema, chosen, {
+      const plan = await buildTransferPlan({
+        query: (sql, params) => sourceDriver.query(sql, params, { signal: controller.signal }),
+      }, schema, chosen, {
         includeStructure: mode !== 'data',
         includeData: mode !== 'structure',
-        shouldCancel: () => cancelRef.current,
+        shouldCancel: () => controller.signal.aborted,
         onProgress: (table, index, total) => {
           setProgress({ index, total, table })
           setStatus((current) => ({ ...current, [table]: { state: 'running' } }))
         },
       })
-      if (cancelRef.current) throw new DataTransferCancelledError()
-      await targetDriver.transaction(plan.statements, { confirmProduction: true })
-      if (cancelRef.current) {
+      if (controller.signal.aborted) throw new DataTransferCancelledError()
+      writing = true
+      await targetDriver.transaction(plan.statements, { confirmProduction: true, signal: controller.signal })
+      if (controller.signal.aborted) {
         for (const name of chosen) {
           setStatus((current) => ({
             ...current,
-            [name]: { state: 'cancelled', message: 'Cancellation was requested while the target transaction was running; it may have completed.' },
+            [name]: { state: 'cancelled', message: TARGET_TRANSACTION_CANCEL_MESSAGE },
           }))
         }
         return
@@ -107,9 +115,12 @@ export function DataTransferDialog({ open, sourceDriver, sourceLabel, sourceConn
       })
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      if (error instanceof DataTransferCancelledError) {
+      if (error instanceof DataTransferCancelledError || isAbortError(error)) {
+        const cancelledMessage = writing
+          ? TARGET_TRANSACTION_CANCEL_MESSAGE
+          : new DataTransferCancelledError().message
         for (const name of chosen) {
-          setStatus((current) => ({ ...current, [name]: { state: 'cancelled', message } }))
+          setStatus((current) => ({ ...current, [name]: { state: 'cancelled', message: cancelledMessage } }))
         }
         return
       }
@@ -118,6 +129,7 @@ export function DataTransferDialog({ open, sourceDriver, sourceLabel, sourceConn
       }
       onError(message)
     } finally {
+      if (cancelRef.current === controller) cancelRef.current = null
       targetDriver.close()
       setRunning(false)
       setProgress(null)
@@ -128,6 +140,7 @@ export function DataTransferDialog({ open, sourceDriver, sourceLabel, sourceConn
     <Modal
       open={open}
       onClose={() => { if (!running) onClose() }}
+      dismissible={!running}
       title={t('development.database.transfer.title')}
       description={t('development.database.transfer.hint', { source: sourceLabel })}
       width={620}
@@ -209,7 +222,7 @@ export function DataTransferDialog({ open, sourceDriver, sourceLabel, sourceConn
               <div className="flex items-center gap-2 text-[length:var(--text-11)] text-[var(--text-tertiary)]" role="status">
                 <Loader2 size={12} className="animate-spin" />
                 {t('development.database.transfer.progress', { table: progress.table, index: progress.index + 1, total: progress.total })}
-                <Button variant="ghost" size="sm" onClick={() => { cancelRef.current = true }}>{t('development.database.transfer.stop')}</Button>
+                <Button variant="ghost" size="sm" onClick={() => cancelRef.current?.abort()}>{t('development.database.transfer.stop')}</Button>
               </div>
             )}
           </>

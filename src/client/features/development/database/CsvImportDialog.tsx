@@ -8,7 +8,8 @@ import { Checkbox, Input, Segmented } from '../../../components/form'
 import { Modal } from '../../../components/overlay'
 import { SelectMenu } from '../../../components/select-menu'
 import { useUi } from '../../../store/ui'
-import type { StudioDriver, StudioStatement } from './drivers'
+import { isAbortError, type StudioDriver, type StudioStatement } from './drivers'
+import { databaseCapabilityReason } from './capability-text'
 import {
   CsvParseError,
   MAX_CSV_ROWS,
@@ -61,8 +62,10 @@ export function CsvImportDialog({ open, table, driver, ensureWritable, onClose, 
   const [newName, setNewName] = useState('')
   const [mapping, setMapping] = useState<string[]>([])
   const [running, setRunning] = useState(false)
+  const [cancelledMessage, setCancelledMessage] = useState<string | null>(null)
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  const cancelRef = useRef<AbortController | null>(null)
 
   const parseState = useMemo<CsvParseState | null>(() => {
     if (!fileSelected || fileFailure || loadingFile) return null
@@ -88,6 +91,7 @@ export function CsvImportDialog({ open, table, driver, ensureWritable, onClose, 
     setLoadingFile(false)
     setMapping([])
     setProgress(null)
+    setCancelledMessage(null)
     setHasHeader(true)
     setNullText('')
     setMode('existing')
@@ -133,6 +137,9 @@ export function CsvImportDialog({ open, table, driver, ensureWritable, onClose, 
       return
     }
     if (ensureWritable && !(await ensureWritable())) return
+    const controller = new AbortController()
+    cancelRef.current = controller
+    setCancelledMessage(null)
     setRunning(true)
     const targetTable = mode === 'new' ? newName.trim() : table.name
     try {
@@ -154,7 +161,8 @@ export function CsvImportDialog({ open, table, driver, ensureWritable, onClose, 
         throw new Error(t('development.database.transfer.too_many_statements', { max: MAX_TRANSACTION_STATEMENTS }))
       }
       setProgress({ done: 0, total: rows.length })
-      await driver.transaction(statements, { confirmProduction: true })
+      await driver.transaction(statements, { confirmProduction: true, signal: controller.signal })
+      controller.signal.throwIfAborted()
       setProgress({ done: rows.length, total: rows.length })
       useUi.getState().toast({
         title: t('development.database.import.done', { count: rows.length }),
@@ -165,8 +173,19 @@ export function CsvImportDialog({ open, table, driver, ensureWritable, onClose, 
       reset()
       onClose()
     } catch (error) {
+      if (isAbortError(error) || controller.signal.aborted) {
+        const cancelled = t('tasks.edit_cancelled')
+        const reason = driver.canCancelQuery === false
+          ? isAbortError(error) && error.message.includes('main-thread')
+            ? t('development.database.capability.cancel_sqlite')
+            : databaseCapabilityReason(driver.type, 'canCancelQuery')
+          : undefined
+        setCancelledMessage(reason ? `${cancelled} — ${reason}` : cancelled)
+        return
+      }
       onError(error instanceof Error ? error.message : String(error))
     } finally {
+      if (cancelRef.current === controller) cancelRef.current = null
       setRunning(false)
       setProgress(null)
     }
@@ -176,6 +195,7 @@ export function CsvImportDialog({ open, table, driver, ensureWritable, onClose, 
     <Modal
       open={open}
       onClose={() => { if (!running && !loadingFile) onClose() }}
+      dismissible={!running && !loadingFile}
       title={t('development.database.import.title', { table: table.name })}
       description={t('development.database.import.hint', { max: MAX_IMPORT_ROWS })}
       width={620}
@@ -295,8 +315,10 @@ export function CsvImportDialog({ open, table, driver, ensureWritable, onClose, 
           <div className="flex items-center gap-2 text-[length:var(--text-11)] text-[var(--text-tertiary)]" role="status">
             <Loader2 size={12} className="animate-spin" />
             {t('development.database.import.progress', { done: progress.done, total: progress.total })}
+            <Button variant="ghost" size="sm" onClick={() => cancelRef.current?.abort()}>{t('development.database.query.file_stop')}</Button>
           </div>
         )}
+        {cancelledMessage && <p role="status" className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{cancelledMessage}</p>}
       </div>
     </Modal>
   )
