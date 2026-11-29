@@ -47,7 +47,8 @@ describe('the WebSocket transport', () => {
     vi.spyOn(websshApi, 'issueTicket').mockResolvedValue({ ticket: 'ticket', url: '/ws', expiresAt: 1 })
     const onHostKey = vi.fn(async () => true)
     const onAuthChallenge = vi.fn(async () => ['123456'])
-    const onOutput = vi.fn((_data: string, ack: () => void) => ack())
+    const outputAck: { current: (() => void) | null } = { current: null }
+    const onOutput = vi.fn((_data: string, ack: () => void) => { outputAck.current = ack })
     const phases: TransportPhaseEvent[] = []
     const transport = new WebSocketTerminalTransport({ onPhase: (event) => phases.push(event), onOutput, onHostKey, onAuthChallenge }, {
       hostId: 'host-1', cols: 80, rows: 24,
@@ -58,6 +59,8 @@ describe('the WebSocket transport', () => {
     socket.onopen?.()
     socket.onmessage?.({ data: JSON.stringify({ type: 'output', data: 'hello', bytes: 5 }) })
     expect(onOutput).toHaveBeenCalledWith('hello', expect.any(Function))
+    expect(socket.send).not.toHaveBeenCalledWith(JSON.stringify({ type: 'output-ack', bytes: 5 }))
+    outputAck.current?.()
     expect(socket.send).toHaveBeenCalledWith(JSON.stringify({ type: 'output-ack', bytes: 5 }))
     socket.onmessage?.({ data: JSON.stringify({ type: 'host-key', fingerprint: 'SHA256:test', keyType: 'ssh-ed25519', trust: 'first-seen' }) })
     for (let index = 0; index < 4; index += 1) await Promise.resolve()

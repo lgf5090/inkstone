@@ -268,6 +268,39 @@ describe('SFTP upload staging', () => {
     expect(await json(stored)).toMatchObject({ transferId, received: 8, size: 8 })
   })
 
+  it('accepts a slow streaming upload body without buffering past the block limit', async () => {
+    const id = newId()
+    insertSession(id, userId, 'active')
+    const created = await json(await request(`/api/webssh/sessions/${id}/sftp/uploads`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: '/home/test/slow.bin', size: 1024 * 1024 }),
+    }))
+    const transferId = String(created.transferId)
+    const payload = new Uint8Array(1024 * 1024).fill(7)
+    let offset = 0
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (offset >= payload.length) {
+          controller.close()
+          return
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1))
+        const end = Math.min(payload.length, offset + 64 * 1024)
+        controller.enqueue(payload.subarray(offset, end))
+        offset = end
+      },
+    })
+    const response = await request(`/api/webssh/sessions/${id}/sftp/uploads/${transferId}`, {
+      method: 'PUT',
+      headers: { 'x-webssh-offset': '0', 'content-length': String(payload.length) },
+      body: body as unknown as BodyInit,
+      duplex: 'half',
+    } as RequestInit)
+    expect(response.status).toBe(200)
+    expect(await json(response)).toMatchObject({ transferId, received: payload.length, size: payload.length })
+  })
+
   it('rejects overlapping and duplicate staged blocks', async () => {
     const id = newId()
     insertSession(id, userId, 'active')

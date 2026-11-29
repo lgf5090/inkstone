@@ -6,7 +6,7 @@ import { SFTPStatusError } from '../src/worker/webssh/sftp/client'
 import { SFTP_PACKET_TYPES } from '../src/worker/webssh/sftp/types'
 import { listDirectory, readFileRange, validateSftpUploadParts, writeFileChunks, SftpOperationError } from '../src/worker/webssh/sftp/operations'
 import { normalizeSftpPath, SftpPathError, joinRemotePath } from '../src/worker/webssh/sftp/paths'
-import { WEBSSH_SFTP_PIPELINE_DEPTH, WEBSSH_SFTP_WIRE_CHUNK_BYTES } from '../src/worker/webssh/sftp/limits'
+import { WEBSSH_SFTP_MAX_BLOCK_BYTES, WEBSSH_SFTP_PIPELINE_DEPTH, WEBSSH_SFTP_WIRE_CHUNK_BYTES } from '../src/worker/webssh/sftp/limits'
 import { connectFake } from './webssh-sftp-test-utils'
 
 describe('SFTP path rules', () => {
@@ -154,6 +154,20 @@ describe('SFTP write limits', () => {
     await expect(writeFileChunks(client, '/home/test/upload.bin', 100, (async function* () { yield new Uint8Array(10) })()))
       .rejects.toMatchObject({ code: 'size_mismatch' })
   })
+
+  it('streams exactly 2 GiB with bounded chunks', async () => {
+    const { client, server } = connectFake()
+    await client.initialize()
+    const size = 2 * 1024 * 1024 * 1024
+    const chunk = new Uint8Array(WEBSSH_SFTP_MAX_BLOCK_BYTES)
+    async function* chunks() {
+      for (let offset = 0; offset < size; offset += chunk.length) yield chunk
+    }
+    await writeFileChunks(client, '/home/test/2g.bin', size, chunks())
+    expect(server.writes).toHaveLength(size / WEBSSH_SFTP_WIRE_CHUNK_BYTES)
+    expect(server.writes[0]).toEqual({ offset: 0, length: WEBSSH_SFTP_WIRE_CHUNK_BYTES })
+    expect(server.writes.at(-1)).toEqual({ offset: size - WEBSSH_SFTP_WIRE_CHUNK_BYTES, length: WEBSSH_SFTP_WIRE_CHUNK_BYTES })
+  }, 30_000)
 
   it('rejects an upload larger than 2 GiB before opening the file', async () => {
     const { client, server } = connectFake()
