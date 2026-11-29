@@ -104,7 +104,7 @@
 | F02 | P2 | crossfade | DONE | 47d5e033c |
 | F03 | P2 | 浏览器离线音乐库 | DONE | 2d4b358b5 |
 | F04 | P2 | 跨设备播放接续 | DONE | 1e093a114 |
-| F05 | P2 | Remote Playback 投屏 | WIP | 633de0c45 + 0c826fe70 + afdfbe371 + b5ebc88f5（代码完成；取消、重复 prompt、错误文案、断开预加载恢复与切歌元素保留已修复；Chrome 158 实测 audio.remote 可用，但无真实投屏设备，真机验收仍待做） |
+| F05 | P2 | Remote Playback 投屏 | WIP | 633de0c45 + 0c826fe70 + afdfbe371 + b5ebc88f5 + 3a13f6070（代码完成；取消、重复 prompt、错误文案、断开预加载恢复、切歌元素保留与连接状态 UI 已修复；Chrome 158 实测 audio.remote 可用，但无真实投屏设备，真机验收仍待做） |
 | F06 | P2 | seek/静音快捷键与全局生效 | DONE | 5aff08287 |
 | F07 | P2 | 本地曲目 ReplayGain/R128 | DONE | 667afe282 |
 | F08 | P2 | 多平台歌单文本导入 | DONE | 5aff08287 |
@@ -254,6 +254,7 @@
 - `0c826fe70`：F05 修复审查发现的取消与重复触发缺陷：跨 realm `NotAllowedError` 按 `name` 判定为用户取消，不再弹危险 Toast；设备选择期间禁用按钮并暴露 `aria-busy`，真实失败显示中英文排查提示而非原始浏览器文案。新增 3 项组件测试，相关 49 项测试、测试类型、i18n、a11y、comments、hooks、ESLint 与生产构建通过。生产源码 ephemeral dev + 外部 Chrome 真实点击验证：Remote Playback API 可用，关闭系统选择器后按钮恢复、无失败 Toast、1280px 无横向溢出、无页面异常，截图见 `tmp/music-remote-playback-ui/after-cancel.png`；该证据只覆盖取消路径，不替代真实接收设备投屏验收。
 - `afdfbe371`：F05 补齐远端连接状态事件：音频引擎转发真实 `RemotePlayback.statechange`，播放器在 connecting/connected 时取消本地交接、在 disconnected 时重新准备下一首预加载，避免投屏断开后当前曲失去无缝切换。新增 2 项状态测试，相关 54 项测试、测试类型、ESLint 与生产构建通过。外部 Chrome 以浏览器内生成的有效 blob WAV 和真实 `RemotePlayback` EventTarget 验证 connected/disconnected 事件顺序（状态值本身为测试注入，明确不冒充真实设备）；取消路径复跑仍无错误 Toast、无横向溢出、无页面异常。真实接收设备上的连接、切歌与断开验收仍待硬件。
 - `b5ebc88f5`：F05 修复切歌释放音频元素可能断开远端会话的问题：`stop` 在远端播放时只暂停并保留元素与 `src`，下一首、上一首、失败重试、换队列和移除当前曲均请求保留远端元素，再由同一元素加载新源。新增 2 项回归测试，相关 56 项测试、测试类型、ESLint、comments、hooks、a11y 与生产构建通过。外部 Chrome 以有效 blob WAV 和模拟 connected 状态实测 `retainedAfterStop=true`、`retainedAfterSourceChange=true`，同一元素完成第二次换源且 connected 状态保留；取消路径复跑无错误 Toast、1280px 无横向溢出、无页面异常。该证据验证元素与事件通道，不替代真实接收设备上的远端切歌验收。
+- `3a13f6070`：F05 补齐可见连接状态：引擎公开 `remotePlaybackState()`，投屏按钮订阅状态变化并显示 connecting/connected 文案、`aria-pressed` 与忙碌态，连接中禁止重复触发。新增 2 项 UI 测试，相关 55 项测试、测试类型、i18n 27,125 键、ESLint、a11y、comments 与生产构建通过。外部 Chrome 以明确标注的模拟状态验证 connected 标签为 `Remote playback active, manage devices` 且 `aria-pressed=true`，connecting 标签正确且 `disabled/aria-busy=true`，断开后恢复默认标签；取消与同元素换源复跑仍通过，无页面异常。
 - 投屏修复后最终回归：音乐全套最终重跑 87 文件 / 753 用例全部通过；完整 ESLint、测试类型、comments、hooks、a11y 与生产构建通过。此前两次全套分别出现公开分享 60 秒限流窗口 flake 与全量并发下 `initI18n` 10 秒 hook 超时，两个失败文件隔离复跑 25/25 通过，最终全套重跑全绿；未把失败轮次伪报为通过。F05 仍只缺真实接收设备验收，计划已附可重复检查清单。
 - `db773125d`：WP11 完成 F20：以本地协作歌单为一起听房间，owner 控制、accepted editor 跟随；新增版本化房间状态、15 秒心跳/45 秒过期、实时 SyncHub 事件、播放位置同步、自动播放拒绝处理、离开关闭、成员撤销定向通知、删歌单通知和定时清理。联合音乐套件 84 文件 / 734 用例通过，清理与生命周期定点 10 项、类型、ESLint、i18n/comments/hooks/a11y 和生产构建通过。生产 Worker + 外部 Chrome 房主 UI 与真实双账号 API 实测创建房间、双方看到同一曲目、播放状态同步、Leave 后房间关闭、移除 editor 后其 GET 返回 404；1440/768/375 无横向溢出、无页面异常。
 - `df1aae4e3`：WP11 完成 F24：WebDAV MOVE 与 Alist fs/move 支持已导入曲目移动/重命名，保持曲目 ID 并事务迁移歌词、AI 歌词和音源覆盖，数据库失败时反向补偿；R2 新增 deleted_at 软删除、恢复、彻底删除、回收站视图与迁移 492/493，活跃库查询隐藏回收站数据且备份排除。最终音乐套件 84 文件 / 737 用例、Schema/迁移 52 项、普通类型检查、i18n/comments/hooks/a11y/ESLint/Stylelint 与生产构建通过；`typecheck:force` 超过 10 分钟工具上限，已停止而未伪报通过。生产 Worker + 外部 Chrome 以真实 16,044 字节 WAV 验证软删除后配额不变、回收站可见、恢复后回到文件列表、彻底删除后字节精确减少 16,044；1440/768/375 无横向溢出、无页面异常，并修复 375px 回收站行标题被按钮挤没的问题。
