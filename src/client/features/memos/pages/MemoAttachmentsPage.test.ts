@@ -1,14 +1,13 @@
 // @vitest-environment jsdom
 import { act, createElement, Fragment } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MEMO_MAX_PAGE_SIZE } from '@shared/memos/constants'
 import type { MemoAttachment } from '@shared/memos/types'
-import { ConfirmHost } from '../../../components/overlay'
 import { initI18n, t } from '../../../lib/i18n'
+import { ConfirmHost } from '../../../components/overlay'
 import { renderElement, type RenderedElement } from '../../../lib/test-render'
 import { useUi } from '../../../store/ui'
 import type { MemoAttachmentQuery } from '../api'
-import type { MemoAttachmentWithSource } from '../attachment-groups'
+import { summarizeAttachments, type MemoAttachmentWithSource } from '../attachment-groups'
 import { MemoAttachmentsPage } from './MemoAttachmentsPage'
 
 const api = vi.hoisted(() => ({
@@ -171,10 +170,14 @@ beforeEach(() => {
     spaceItems[spaceId] = entries.map((item) => ({ ...item }))
   }
   deleted = new Set()
-  api.attachments.list.mockImplementation((query: MemoAttachmentQuery = {}) => Promise.resolve({
-    items: scopeItems(query.scope, query.spaceId),
-    nextCursor: null,
-  }))
+  api.attachments.list.mockImplementation((query: MemoAttachmentQuery = {}) => {
+    const source = query.spaceId ? spaceItems[query.spaceId] ?? [] : items
+    return Promise.resolve({
+      items: scopeItems(query.scope, query.spaceId),
+      nextCursor: null,
+      summary: summarizeAttachments(source.filter((item) => !deleted.has(item.id))),
+    })
+  })
   api.attachments.delete.mockImplementation(async (id: string) => {
     deleted.add(id)
     return { ok: true }
@@ -210,6 +213,29 @@ describe('the attachment library', () => {
     )
   })
 
+  it('uses one summary request for a library of 3000 attachments', async () => {
+    const many = Array.from({ length: 3000 }, (_, index) => attachment(`bulk-${index}`, { size: 1 }))
+    const summary = summarizeAttachments(many)
+    api.attachments.list.mockResolvedValue({
+      items: many.slice(0, 24),
+      nextCursor: 'next-page',
+      summary,
+    })
+    renderPage()
+    await flush()
+
+    expect(api.attachments.list).toHaveBeenCalledTimes(1)
+    expect(api.attachments.list).toHaveBeenCalledWith(
+      { scope: 'all', spaceId: null, limit: 24 },
+      expect.anything(),
+    )
+    expect(radio('All').textContent).toContain('3000')
+    expect(radio('Media').textContent).toContain('3000')
+    expect(document.querySelector('h2')?.parentElement?.textContent).toContain(
+      t('memos.attachments.library.usage', { count: 3000, size: '2.9 KB' }),
+    )
+  })
+
   it('groups media by month, links the source memo and previews images as a carousel', async () => {
     const opened: string[] = []
     const rendered = renderPage({ onOpenMemo: (id) => opened.push(id) })
@@ -223,6 +249,8 @@ describe('the attachment library', () => {
     const source = rendered.container.querySelector<HTMLAnchorElement>('a[href="/memos/m/memo-1"]')
     expect(source).not.toBeNull()
     expect(source?.textContent).toContain(t('memos.attachments.library.source_memo', { title: 'May trip' }))
+    expect(source?.classList.contains('min-h-10')).toBe(true)
+    expect(source?.classList.contains('md:min-h-0')).toBe(true)
     click(source!)
     expect(opened).toEqual(['memo-1'])
 
@@ -300,13 +328,14 @@ describe('the attachment library', () => {
 
   it('loads the next page when the cursor is present', async () => {
     api.attachments.list.mockImplementation((query: MemoAttachmentQuery = {}) => {
+      const summary = summarizeAttachments(items)
       if (!query.scope) {
-        return Promise.resolve({ items: scopeItems('all'), nextCursor: null })
+        return Promise.resolve({ items: scopeItems('all'), nextCursor: null, summary })
       }
       if (query.cursor === 'next-page') {
-        return Promise.resolve({ items: scopeItems('all').slice(2), nextCursor: null })
+        return Promise.resolve({ items: scopeItems('all').slice(2), nextCursor: null, summary })
       }
-      return Promise.resolve({ items: scopeItems('all').slice(0, 2), nextCursor: 'next-page' })
+      return Promise.resolve({ items: scopeItems('all').slice(0, 2), nextCursor: 'next-page', summary })
     })
     renderPage()
     await flush()
@@ -329,6 +358,7 @@ describe('the attachment library', () => {
     api.attachments.list.mockImplementation(() => Promise.resolve({
       items: [],
       nextCursor: null,
+      summary: summarizeAttachments([]),
     }))
     renderPage()
     await flush()
@@ -336,29 +366,24 @@ describe('the attachment library', () => {
     expect(document.body.textContent).toContain(t('memos.attachments.library.empty_audio_description'))
   })
 
-  it('renders an error with a retry, and keeps the counts failure separate', async () => {
-    api.attachments.list.mockImplementation((query: MemoAttachmentQuery = {}) => (
-      query.scope
-        ? Promise.reject(new Error('offline'))
-        : Promise.resolve({ items: [], nextCursor: null })
-    ))
+  it('renders a list error with a retry that also restores the summary', async () => {
+    api.attachments.list.mockRejectedValue(new Error('offline'))
     renderPage()
     await flush()
     expect(document.body.textContent).toContain(t('memos.attachments.library.error_title'))
     expect(buttonWithText(t('memos.common.retry'))).not.toBeNull()
+    expect(radio('All').textContent).not.toContain('5')
 
-    api.attachments.list.mockImplementation((query: MemoAttachmentQuery = {}) => (
-      query.scope
-        ? Promise.resolve({ items: [], nextCursor: null })
-        : Promise.reject(new Error('offline'))
-    ))
-    act(() => { view?.unmount() })
-    view = null
-    document.body.innerHTML = ''
-    renderPage()
+    api.attachments.list.mockImplementation((query: MemoAttachmentQuery = {}) => Promise.resolve({
+      items: scopeItems(query.scope, query.spaceId),
+      nextCursor: null,
+      summary: summarizeAttachments(items),
+    }))
+    click(buttonWithText(t('memos.common.retry')))
     await flush()
-    expect(document.body.textContent).toContain(t('memos.attachments.library.counts_failed'))
-    expect(buttonWithText(t('memos.common.retry'))).not.toBeNull()
+    expect(document.body.textContent).toContain('photo-may.jpg')
+    expect(radio('All').textContent).toContain('5')
+    expect(api.attachments.list).toHaveBeenCalledTimes(2)
   })
 
   it('shows the loading state while the first page is in flight', () => {
@@ -373,12 +398,9 @@ describe('the attachment library', () => {
     renderPage()
     await flush()
 
+    expect(api.attachments.list).toHaveBeenCalledTimes(1)
     expect(api.attachments.list).toHaveBeenCalledWith(
       { scope: 'all', spaceId: 'space-1', limit: 24 },
-      expect.anything(),
-    )
-    expect(api.attachments.list).toHaveBeenCalledWith(
-      { spaceId: 'space-1', cursor: null, limit: MEMO_MAX_PAGE_SIZE },
       expect.anything(),
     )
     expect(radio('All').textContent).toContain('2')
@@ -407,10 +429,6 @@ describe('the attachment library', () => {
 
     expect(api.attachments.list).toHaveBeenCalledWith(
       { scope: 'all', spaceId: 'space-2', limit: 24 },
-      expect.anything(),
-    )
-    expect(api.attachments.list).toHaveBeenCalledWith(
-      { spaceId: 'space-2', cursor: null, limit: MEMO_MAX_PAGE_SIZE },
       expect.anything(),
     )
     expect(radio('All').textContent).toContain('1')

@@ -20,6 +20,7 @@ import { assertAttemptBudget, consumeAttemptBudget } from '../../lib/throttle'
 import { requireMemoUser } from '../../memos/auth'
 import {
   MEMO_ATTACHMENT_SCOPES,
+  MEMO_THUMBNAIL_MAX_BYTES,
   MemoAttachmentError,
   deleteMemoAttachments,
   getMemoAttachment,
@@ -79,11 +80,11 @@ memoAttachmentRoutes.post('/', async (c) => {
   if (thumbnailField !== null && !(thumbnailField instanceof File)) {
     throw ApiError.badRequest('Invalid thumbnail field')
   }
-  if (thumbnailField instanceof File && thumbnailField.size > MEMO_ATTACHMENT_MAX_BYTES) {
+  if (thumbnailField instanceof File && thumbnailField.size > MEMO_THUMBNAIL_MAX_BYTES) {
     throw new MemoAttachmentError(
       413,
       'memo_attachment_too_large',
-      `The thumbnail exceeds the ${MEMO_ATTACHMENT_MAX_BYTES / 1024 / 1024} MB limit`,
+      `The thumbnail exceeds the ${MEMO_THUMBNAIL_MAX_BYTES / 1024 / 1024} MB limit`,
     )
   }
 
@@ -179,6 +180,7 @@ memoAttachmentRoutes.get('/', async (c) => {
   return c.json({
     items: page.rows.map(toMemoAttachmentView),
     nextCursor: page.nextOffset === null ? null : encodeOffsetCursor(page.nextOffset),
+    summary: page.summary,
   })
 })
 

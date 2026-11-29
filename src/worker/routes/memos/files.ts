@@ -43,7 +43,8 @@ memoFileRoutes.get('/:id', async (c) => {
   if (!row) throw notFound()
 
   const viewerId = c.get('userId') || null
-  const access = await fileAccessForRow(c.env.DB, row, viewerId, c.req.query('share'))
+  const shareToken = c.req.query('share')
+  const access = await fileAccessForRow(c.env.DB, row, viewerId, shareToken)
   if (!access) throw notFound()
 
   const wantsMotion = c.req.query('motion') === '1'
@@ -54,15 +55,25 @@ memoFileRoutes.get('/:id', async (c) => {
   let contentType = row.mime
   let filename = row.filename
   let variant: FileVariant = 'original'
+  let responseAccess: FileAccess = access
 
   if (wantsMotion) {
     const video = await motionVideoForAttachment(c.env.DB, row)
     if (!video) throw notFound()
+    const videoAccess = await fileAccessForRow(c.env.DB, video, viewerId, shareToken)
+    if (!videoAccess) throw notFound()
+    responseAccess = access === 'public' && videoAccess === 'public' ? 'public' : 'protected'
     objectRow = video
     objectKey = video.storage_key
     contentType = video.mime
     filename = video.filename
     variant = 'motion'
+  } else if (row.mime.startsWith('image/') && access !== 'owner') {
+    if (!row.thumbnail_key) throw notFound()
+    objectKey = row.thumbnail_key
+    contentType = 'image/jpeg'
+    filename = filename.replace(/\.[^.]+$/, '') + '.jpg'
+    variant = 'thumb'
   } else if (wantsThumb && row.thumbnail_key) {
     objectKey = row.thumbnail_key
     variant = 'thumb'
@@ -71,7 +82,7 @@ memoFileRoutes.get('/:id', async (c) => {
   const etag = variant === 'thumb'
     ? `"${row.id}-thumb-${row.updated_at}"`
     : `"${objectRow.id}-${objectRow.updated_at}"`
-  const cacheControl = cacheControlFor(access)
+  const cacheControl = cacheControlFor(responseAccess)
   const headers = new Headers({
     'Cache-Control': cacheControl,
     'ETag': etag,
@@ -136,6 +147,7 @@ async function fileAccessForRow(
   shareToken: string | undefined,
 ): Promise<FileAccess | null> {
   if (viewerId && viewerId === row.user_id) return 'owner'
+  if (row.memo_encrypted === 1 || row.memo_parent_encrypted === 1) return null
   if (!row.memo_id) return null
 
   if (shareToken && shareToken.length <= SHARE_TOKEN_MAX_CHARS) {

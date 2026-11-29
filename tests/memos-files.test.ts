@@ -51,11 +51,17 @@ function viewer(viewerId: string | null): Record<string, string> {
   return viewerId ? { 'x-test-user': viewerId } : {}
 }
 
-function insertMemo(memoId: string, visibility: 'private' | 'protected' | 'public', state = 'normal'): void {
+function insertMemo(
+  memoId: string,
+  visibility: 'private' | 'protected' | 'public',
+  state = 'normal',
+  options: { encrypted?: number; parentId?: string | null } = {},
+): void {
   sqlite.prepare(
-    `INSERT INTO memos_items (id, user_id, content, visibility, state, rev, created_at, updated_at)
-     VALUES (?, ?, '', ?, ?, 1, 1, 1)`,
-  ).run(memoId, ALICE, visibility, state)
+    `INSERT INTO memos_items
+       (id, user_id, parent_id, content, visibility, state, encrypted, rev, created_at, updated_at)
+     VALUES (?, ?, ?, '', ?, ?, ?, 1, 1, 1)`,
+  ).run(memoId, ALICE, options.parentId ?? null, visibility, state, options.encrypted ?? 0)
 }
 
 function insertAttachment(options: {
@@ -106,6 +112,13 @@ function pngBytes(): Uint8Array {
 
 function jpegBytes(): Uint8Array {
   return new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46])
+}
+
+function videoBytes(): Uint8Array {
+  const video = new Uint8Array(24)
+  new DataView(video.buffer).setUint32(0, 24)
+  video.set([0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d], 4)
+  return video
 }
 
 function textBytes(value: string): Uint8Array {
@@ -202,6 +215,74 @@ describe('memo file access', () => {
     expect((await request(`/api/memos/files/${id(31)}?share=${'x'.repeat(300)}`)).status).toBe(404)
   })
 
+  it('keeps encrypted public memo attachments owner-only, including through shares', async () => {
+    insertMemo(id(100), 'public', 'normal', { encrypted: 1 })
+    const bytes = textBytes('sealed')
+    const key = `memo/${ALICE}/${id(101)}.bin`
+    await putR2(key, bytes, 'text/plain')
+    insertAttachment({ attachmentId: id(101), memoId: id(100), mime: 'text/plain', storageKey: key, size: bytes.byteLength })
+    const share = await createShareToken()
+    insertShare(id(102), id(100), share.hash, null, null)
+
+    expect((await request(`/api/memos/files/${id(101)}`)).status).toBe(404)
+    expect((await request(`/api/memos/files/${id(101)}`, { headers: viewer(BOB) })).status).toBe(404)
+    expect((await request(`/api/memos/files/${id(101)}?share=${share.token}`)).status).toBe(404)
+    const owner = await request(`/api/memos/files/${id(101)}`, { headers: viewer(ALICE) })
+    expect(owner.status).toBe(200)
+    await expectBody(owner, bytes)
+  })
+
+  it('stops serving attachments through a share once its memo is archived', async () => {
+    insertMemo(id(110), 'private')
+    const bytes = textBytes('shared then archived')
+    const key = `memo/${ALICE}/${id(111)}.bin`
+    await putR2(key, bytes, 'text/plain')
+    insertAttachment({ attachmentId: id(111), memoId: id(110), mime: 'text/plain', storageKey: key, size: bytes.byteLength })
+    const share = await createShareToken()
+    insertShare(id(112), id(110), share.hash, null, null)
+
+    expect((await request(`/api/memos/files/${id(111)}?share=${share.token}`)).status).toBe(200)
+    sqlite.prepare('UPDATE memos_items SET state = ? WHERE id = ?').run('archived', id(110))
+    expect((await request(`/api/memos/files/${id(111)}?share=${share.token}`)).status).toBe(404)
+    expect((await request(`/api/memos/files/${id(111)}`, { headers: viewer(ALICE) })).status).toBe(200)
+  })
+
+  it('uses the parent memo visibility for comment attachments', async () => {
+    insertMemo(id(120), 'public')
+    insertMemo(id(121), 'public', 'normal', { parentId: id(120) })
+    const bytes = textBytes('comment attachment')
+    const key = `memo/${ALICE}/${id(122)}.bin`
+    await putR2(key, bytes, 'text/plain')
+    insertAttachment({ attachmentId: id(122), memoId: id(121), mime: 'text/plain', storageKey: key, size: bytes.byteLength })
+
+    expect((await request(`/api/memos/files/${id(122)}`)).status).toBe(200)
+    sqlite.prepare('UPDATE memos_items SET visibility = ? WHERE id = ?').run('private', id(120))
+    expect((await request(`/api/memos/files/${id(122)}`)).status).toBe(404)
+    expect((await request(`/api/memos/files/${id(122)}`, { headers: viewer(BOB) })).status).toBe(404)
+    expect((await request(`/api/memos/files/${id(122)}`, { headers: viewer(ALICE) })).status).toBe(200)
+  })
+
+  it('keeps comment attachments private when their parent memo is encrypted', async () => {
+    insertMemo(id(130), 'public', 'normal', { encrypted: 1 })
+    insertMemo(id(131), 'public', 'normal', { parentId: id(130) })
+    const bytes = textBytes('sealed parent comment')
+    const key = `memo/${ALICE}/${id(132)}.bin`
+    await putR2(key, bytes, 'text/plain')
+    insertAttachment({
+      attachmentId: id(132),
+      memoId: id(131),
+      mime: 'text/plain',
+      storageKey: key,
+      size: bytes.byteLength,
+    })
+
+    expect((await request(`/api/memos/files/${id(132)}`)).status).toBe(404)
+    expect((await request(`/api/memos/files/${id(132)}`, { headers: viewer(BOB) })).status).toBe(404)
+    const owner = await request(`/api/memos/files/${id(132)}`, { headers: viewer(ALICE) })
+    expect(owner.status).toBe(200)
+    await expectBody(owner, bytes)
+  })
+
   it('answers 404 for an unknown id, a missing object and an archived public memo', async () => {
     expect((await request(`/api/memos/files/${id(40)}`)).status).toBe(404)
     expect((await request('/api/memos/files/not-an-id')).status).toBe(404)
@@ -246,6 +327,34 @@ describe('memo file caching and variants', () => {
     expect(stale.status).toBe(200)
   })
 
+  it('serves only the metadata-free derivative of a public image to non-owners', async () => {
+    insertMemo(id(64), 'public')
+    const original = textBytes('original with EXIF')
+    const thumbnail = jpegBytes()
+    await putR2(`memo/${ALICE}/${id(65)}.bin`, original, 'image/jpeg')
+    await putR2(`memo/${ALICE}/${id(65)}-thumb.jpg`, thumbnail, 'image/jpeg')
+    insertAttachment({
+      attachmentId: id(65),
+      memoId: id(64),
+      mime: 'image/jpeg',
+      filename: 'photo.jpg',
+      size: original.byteLength,
+      storageKey: `memo/${ALICE}/${id(65)}.bin`,
+      thumbnailKey: `memo/${ALICE}/${id(65)}-thumb.jpg`,
+    })
+
+    const anonymous = await request(`/api/memos/files/${id(65)}`)
+    expect(anonymous.status).toBe(200)
+    expect(anonymous.headers.get('content-type')).toBe('image/jpeg')
+    await expectBody(anonymous, thumbnail)
+    const owner = await request(`/api/memos/files/${id(65)}`, { headers: viewer(ALICE) })
+    await expectBody(owner, original)
+
+    insertMemo(id(66), 'public')
+    insertAttachment({ attachmentId: id(67), memoId: id(66), mime: 'image/heic', filename: 'photo.heic' })
+    expect((await request(`/api/memos/files/${id(67)}`)).status).toBe(404)
+  })
+
   it('serves the thumbnail when asked and falls back to the original', async () => {
     insertMemo(id(60), 'private')
     const original = textBytes('original')
@@ -281,9 +390,7 @@ describe('memo file caching and variants', () => {
   })
 
   it('serves the video member of a motion group and 404s without one', async () => {
-    const video = new Uint8Array(24)
-    new DataView(video.buffer).setUint32(0, 24)
-    video.set([0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d], 4)
+    const video = videoBytes()
     await putR2(`memo/${ALICE}/${id(71)}.bin`, textBytes('still'), 'image/jpeg')
     await putR2(`memo/${ALICE}/${id(72)}.bin`, video, 'video/mp4')
     insertAttachment({
@@ -315,6 +422,72 @@ describe('memo file caching and variants', () => {
     expect((await request(`/api/memos/files/${id(73)}?motion=1`, { headers: viewer(ALICE) })).status).toBe(404)
   })
 
+  it('does not expose a private video through a public still in the same motion group', async () => {
+    insertMemo(id(150), 'public')
+    insertMemo(id(151), 'private')
+    const still = textBytes('public still')
+    const video = videoBytes()
+    await putR2(`memo/${ALICE}/${id(152)}.bin`, still, 'image/jpeg')
+    await putR2(`memo/${ALICE}/${id(152)}-thumb.jpg`, jpegBytes(), 'image/jpeg')
+    await putR2(`memo/${ALICE}/${id(153)}.bin`, video, 'video/mp4')
+    insertAttachment({
+      attachmentId: id(152),
+      memoId: id(150),
+      mime: 'image/jpeg',
+      size: still.byteLength,
+      motionGroupId: id(154),
+      motionRole: 'still',
+      thumbnailKey: `memo/${ALICE}/${id(152)}-thumb.jpg`,
+    })
+    insertAttachment({
+      attachmentId: id(153),
+      memoId: id(151),
+      mime: 'video/mp4',
+      size: video.byteLength,
+      motionGroupId: id(154),
+      motionRole: 'video',
+    })
+
+    expect((await request(`/api/memos/files/${id(152)}`)).status).toBe(200)
+    expect((await request(`/api/memos/files/${id(152)}?motion=1`)).status).toBe(404)
+    expect((await request(`/api/memos/files/${id(153)}`)).status).toBe(404)
+    expect((await request(`/api/memos/files/${id(153)}`, { headers: viewer(ALICE) })).status).toBe(200)
+
+    const share = await createShareToken()
+    insertShare(id(155), id(151), share.hash, null, null)
+    const separatelyAuthorized = await request(`/api/memos/files/${id(152)}?motion=1&share=${share.token}`)
+    expect(separatelyAuthorized.status).toBe(200)
+    expect(separatelyAuthorized.headers.get('cache-control')).toBe(PRIVATE_CACHE)
+    await expectBody(separatelyAuthorized, video)
+  })
+
+  it('serves a public motion video from the same memo', async () => {
+    insertMemo(id(160), 'public')
+    const video = videoBytes()
+    await putR2(`memo/${ALICE}/${id(161)}.bin`, textBytes('still'), 'image/jpeg')
+    await putR2(`memo/${ALICE}/${id(162)}.bin`, video, 'video/mp4')
+    insertAttachment({
+      attachmentId: id(161),
+      memoId: id(160),
+      mime: 'image/jpeg',
+      motionGroupId: id(163),
+      motionRole: 'still',
+    })
+    insertAttachment({
+      attachmentId: id(162),
+      memoId: id(160),
+      mime: 'video/mp4',
+      size: video.byteLength,
+      motionGroupId: id(163),
+      motionRole: 'video',
+    })
+
+    const motion = await request(`/api/memos/files/${id(161)}?motion=1`)
+    expect(motion.status).toBe(200)
+    expect(motion.headers.get('cache-control')).toBe(PUBLIC_CACHE)
+    await expectBody(motion, video)
+  })
+
   it('marks download-only types and leaves images inline', async () => {
     insertMemo(id(80), 'public')
     const cases = [
@@ -335,12 +508,15 @@ describe('memo file caching and variants', () => {
     }
 
     for (const item of cases) {
-      const response = await request(`/api/memos/files/${id(item.n)}`)
+      const ownerImage = item.mime.startsWith('image/')
+      const response = await request(`/api/memos/files/${id(item.n)}`, {
+        headers: ownerImage ? viewer(ALICE) : {},
+      })
       expect(response.status).toBe(200)
       expect(response.headers.get('content-type')).toBe(item.mime)
       expect(response.headers.get('content-disposition')).toContain(item.disposition)
       expect(response.headers.get('x-content-type-options')).toBe('nosniff')
-      expect(response.headers.get('cache-control')).toBe(PUBLIC_CACHE)
+      expect(response.headers.get('cache-control')).toBe(ownerImage ? PRIVATE_CACHE : PUBLIC_CACHE)
       expect(response.headers.get('accept-ranges')).toBe('bytes')
     }
   })

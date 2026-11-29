@@ -42,6 +42,11 @@ export interface MemoRelationsPair {
 export interface MemoAttachmentPage {
   items: MemoAttachment[]
   nextCursor: string | null
+  summary: {
+    totalBytes: number
+    unusedBytes: number
+    counts: Record<MemoAttachmentScope, number>
+  }
 }
 
 export interface MemoAttachmentQuery {
@@ -276,7 +281,7 @@ export const memosApi = {
       )
     },
 
-    upload(input: MemoAttachmentUploadInput): Promise<MemoAttachment> {
+    upload(input: MemoAttachmentUploadInput, signal?: AbortSignal): Promise<MemoAttachment> {
       const form = new FormData()
       form.append('file', input.file)
       if (input.thumbnail) form.append('thumbnail', input.thumbnail)
