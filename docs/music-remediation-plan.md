@@ -93,7 +93,7 @@
 | F02 | P2 | crossfade | DONE | 47d5e033c |
 | F03 | P2 | 浏览器离线音乐库 | DONE | 2d4b358b5 |
 | F04 | P2 | 跨设备播放接续 | DONE | 1e093a114 |
-| F05 | P2 | Remote Playback 投屏 | WIP | 633de0c45（代码完成；真实投屏设备验收待做） |
+| F05 | P2 | Remote Playback 投屏 | WIP | 633de0c45（代码完成；Chrome 158 实测 audio.remote 可用，但设备选择器被关闭且无真实投屏设备，真机验收仍待做） |
 | F06 | P2 | seek/静音快捷键与全局生效 | DONE | 5aff08287 |
 | F07 | P2 | 本地曲目 ReplayGain/R128 | DONE | 667afe282 |
 | F08 | P2 | 多平台歌单文本导入 | DONE | 5aff08287 |
@@ -227,6 +227,7 @@
 - `50b72c5`：F15 浏览器复验发现 768px 正在播放窄侧栏的相似曲目双列过窄，文字逐字竖排；改为仅超宽屏双列。最终构建后外部 Chrome 复测 768px 为完整单行卡片，1440/768/375 无横向溢出。
 - `eef5cdb59`：WP11 完成 F18：新增网易云评论发布与回复，服务端要求已连接账号、校验 1–500 字与控制字符、限制回复 ID 并做写入限流；客户端提供未登录引导、500 字编辑器、回复目标、发布中状态、失败保留与发布后刷新。评论路由/Store/面板定点 15 项通过，联合音乐套件 79 文件 / 716 用例、生产/测试类型、i18n/comments/hooks/a11y/ESLint/Stylelint 与生产构建通过。生产 Worker + 外部 Chrome 以 mocked Provider 验证真实 UI 通道：回复 payload 为 `comment-1`、发布后新评论出现、token/凭据不落浏览器存储，1440/768/375 无横向溢出；上游真实发表由路由与 Provider 测试覆盖，未持有真实网易云账号进行外发。
 - `54fc0a090`：WP11 完成 F17：新增 Last.fm/ListenBrainz 账号绑定、Last.fm 授权交换、令牌加密、now-playing/30 秒/完成/切歌/暂停上报、服务端幂等队列、指数退避、鉴权失败停止、定时 drain、事件状态与手动重试；修复 Last.fm scrobble 参数名与值颠倒缺陷。63 项同步定点测试通过，联合音乐套件 79 文件 / 716 用例、生产/测试类型、i18n/comments/hooks/a11y/ESLint/Stylelint 与生产构建通过。生产 Worker + 外部 Chrome 以 mocked Provider 验证 ListenBrainz token 保存后清空且不落 localStorage、失败事件重试请求与 1440/768/375 布局；真实 Last.fm/ListenBrainz 外发未使用个人账号，签名与请求体由自动测试锁定。
+- F05 真机验收探针：Chrome 158 在安全上下文创建的真实 `HTMLAudioElement.remote` 存在且初始为 `disconnected`；通过 CDP 真实鼠标事件触发 `remote.prompt()` 返回 `NotAllowedError: The prompt was dismissed.`，当前环境没有可连接的 Chromecast/AirPlay/远程播放设备，因此 F05 继续标记 WIP，不宣称真机通过。
 
 ## 兼容表面移除窗口
 
