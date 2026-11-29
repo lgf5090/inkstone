@@ -614,12 +614,12 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - [x] P2-03 助手信任客户端正文（`d6a03ae56`；从 D1 重读页面、标题、笔记本并钳制页数，跨租户/回收站测试通过）
 - [x] P2-04 AVIF 像素与嵌套校验（`d6a03ae56`；ispe 尺寸、40MP、深度上限，640×480/7000×7000/深嵌套测试通过）
 - [ ] P2-05 导入解析预算
-- [ ] P2-06 封面 URL 版本与封面刷新
-- [ ] P2-07 dropped 计数与保存响应回报
-- [ ] P2-08 删除页/失败文案
+- [x] P2-06 封面 URL 版本与封面刷新（`1af18241a`；封面 URL 带 v、笔记 rev/updated_at 随更新，内容版本变化后重生成；外部 Chrome 两次封面 URL 不同且 noteCover 等于第二次）
+- [x] P2-07 dropped 计数与保存响应回报（`1af18241a`；无效点计入 dropped，API 返回且客户端 Toast；外部 Chrome dropped=1）
+- [x] P2-08 删除页/失败文案（`1af18241a`；删除页专用危险确认，页面操作失败均 Toast；外部 Chrome 中文确认文案通过）
 - [ ] P2-09 硬编码字符串与限额
 - [ ] P2-10 ownerOf 存在性预言
-- [ ] P2-11 租约日志脱敏
+- [x] P2-11 租约日志脱敏（`1af18241a`；锁键 SHA-256 后入日志，故障注入测试通过）
 
 ### 13.6 主流功能
 
@@ -659,6 +659,7 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - 2026-11-29：UI 像素矩阵完成；外部 Chrome 覆盖 320×568、360×640、390×844、844×390、667×375、768×1024、1179×800、1180×800、1366×600、1440×900，document/app/header 横向溢出均为 0，并复查三张代表截图。
 - 2026-11-29：PERF-01/03/05、CODE-01/02、P2-01～04 完成，commit `d6a03ae56`；相关 38 项测试、typecheck/typecheck:tests、eslint、comments、build 通过；外部 Chrome 保存 rev 1→2、搜索 total 1、AVIF 640×480、savedState=saved。
 - 2026-11-29：PERF-02/04 完成，commit `061f4c757`；67 项相关测试、typecheck/typecheck:tests、eslint、comments、build 通过；外部 Chrome 引用资产删除 409、解除引用后 200、tx=15/ty=-10 原样回读且控制台无错误。
+- 2026-11-29：P2-06/07/08/11 完成，commit `1af18241a`；47 项相关测试、typecheck/typecheck:tests、eslint、i18n、build 通过；外部 Chrome 封面版本变化、dropped=1、删除页危险确认文案通过且控制台无错误。
 
 ## Sources
 
