@@ -29,16 +29,16 @@ function toView(row: RecordingRow): WebsshRecordingView {
   }
 }
 
-function auditAccess(c: Context<AppBindings>, row: RecordingRow, action: 'metadata' | 'content'): void {
+async function auditAccess(c: Context<AppBindings>, row: RecordingRow, action: 'metadata' | 'content'): Promise<void> {
   const userId = c.get('userId')
   if (!userId) return
-  void recordAudit(c.env.DB, {
+  await recordAudit(c.env.DB, {
     userId,
     sessionId: row.session_id,
     hostId: row.host_id,
     eventType: 'recording_access',
     metadata: { recordingId: row.id, action },
-  }).catch(() => undefined)
+  })
 }
 
 export const websshRecordingRoutes = new Hono<AppBindings>()
@@ -79,7 +79,7 @@ websshRecordingRoutes.get('/recordings', async (c) => {
 
 websshRecordingRoutes.get('/sessions/:id/recording', async (c) => {
   const row = await loadSessionRecording(c.env, c.get('userId'), c.req.param('id'))
-  auditAccess(c, row, 'metadata')
+  await auditAccess(c, row, 'metadata')
   return c.json<WebsshRecordingView>(toView(row))
 })
 
@@ -124,7 +124,7 @@ websshRecordingRoutes.get('/sessions/:id/recording/content', async (c) => {
   if (!bucket) throw new ApiError(503, 'storage_unavailable', 'The recording store is not bound')
   const object = await bucket.get(row.r2_key)
   if (!object) throw ApiError.notFound('The recording object is missing')
-  auditAccess(c, row, 'content')
+  await auditAccess(c, row, 'content')
   return new Response(object.body, {
     headers: {
       'content-type': 'application/x-asciicast',
