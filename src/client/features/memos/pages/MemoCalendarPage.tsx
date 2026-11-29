@@ -301,7 +301,7 @@ export function MemoCalendarPage({ onOpenMemo }: MemoCalendarPageProps): ReactEl
             <section
               aria-labelledby={monthHeadingId}
               aria-busy={listLoading || stats.status === 'loading'}
-              className="min-w-0 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 shadow-sm"
+              className="min-w-0 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 shadow-[var(--shadow-sm)]"
             >
               <div className="flex flex-wrap items-center gap-1.5">
                 <TooltipIconButton
@@ -438,7 +438,7 @@ export function MemoCalendarPage({ onOpenMemo }: MemoCalendarPageProps): ReactEl
             </section>
             <section
               aria-labelledby={dayHeadingId}
-              className="min-w-0 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 shadow-sm"
+              className="min-w-0 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 shadow-[var(--shadow-sm)]"
             >
               <div className="flex flex-wrap items-center gap-2">
                 <div className="min-w-0 flex-1">

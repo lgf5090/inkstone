@@ -32,6 +32,7 @@ function readJson<T>(key: string, fallback: T): T {
     if (!raw) return fallback
     return JSON.parse(raw) as T
   } catch {
+    // Corrupt or unavailable session storage only discards optional reveal timestamps.
     return fallback
   }
 }

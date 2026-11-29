@@ -8253,6 +8253,7 @@ const allowed = new Map([
     "// Reveal timestamps are optional; the in-memory lock remains authoritative when storage refuses.",
     "// Storage may be unavailable in private mode; no passphrase is read or written by this store.",
     "/** Open a sealed memo with a one-off session, keeping the memo reader's established error copy. */",
+    "// Corrupt or unavailable session storage only discards optional reveal timestamps.",
   ]],
   ["src/client/features/memos/motion-photo.ts", [
     "/**\n * Pairs picked files that belong together before any upload starts.\n *\n * A Live Photo arrives as two files with one stem, and an Android Motion Photo carries its video\n * inside the JPEG. Both become one still/video group so the gallery can play the motion instead of\n * showing a second, separate attachment. Anything that does not pair uploads exactly as before.\n */",

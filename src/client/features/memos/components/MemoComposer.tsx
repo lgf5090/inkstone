@@ -682,7 +682,7 @@ export function MemoComposer({
     <form
       onSubmit={onSubmit}
       className={cn(
-        'rounded-[var(--r-lg)] border bg-[var(--bg-surface)] p-2.5 shadow-sm',
+        'rounded-[var(--r-lg)] border bg-[var(--bg-surface)] p-2.5 shadow-[var(--shadow-sm)]',
         dragActive ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)]',
       )}
       data-memo-composer=""

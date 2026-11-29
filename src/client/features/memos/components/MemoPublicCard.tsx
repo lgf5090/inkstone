@@ -75,7 +75,7 @@ export function MemoPublicCard({ memo, href }: MemoPublicCardProps): ReactElemen
   return (
     <article
       data-public-memo-id={memo.id}
-      className="flex min-w-0 flex-col rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-sm"
+      className="flex min-w-0 flex-col rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-[var(--shadow-sm)]"
     >
       <header className="flex min-w-0 flex-wrap items-center gap-1.5">
         <MemoCreator memo={memo} />
@@ -113,7 +113,7 @@ export function MemoPublicArticle({ memo, backHref, backLabel }: MemoPublicArtic
   return (
     <article
       data-public-memo-id={memo.id}
-      className="min-w-0 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-sm md:p-4"
+      className="min-w-0 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-[var(--shadow-sm)] md:p-4"
     >
       {backHref && backLabel ? (
         <a

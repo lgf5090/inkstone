@@ -5568,7 +5568,7 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     statements: [`ALTER TABLE memos_import_sessions ADD COLUMN commit_expires_at INTEGER NOT NULL DEFAULT 0`],
   },
   {
-    version: 515,
+    version: 521,
     statements: [
       `CREATE TABLE IF NOT EXISTS memos_versions (
          id TEXT PRIMARY KEY,
@@ -5588,7 +5588,7 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     ],
   },
   {
-    version: 516,
+    version: 522,
     skipIfColumnExists: { table: 'memos_items', column: 'deleted_at' },
     statements: [
       `ALTER TABLE memos_items ADD COLUMN deleted_at INTEGER`,
@@ -5597,22 +5597,22 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     ],
   },
   {
-    version: 517,
+    version: 523,
     skipIfColumnExists: { table: 'memos_attachments', column: 'position' },
     statements: [`ALTER TABLE memos_attachments ADD COLUMN position INTEGER NOT NULL DEFAULT 0`],
   },
   {
-    version: 518,
+    version: 524,
     skipIfColumnExists: { table: 'memos_items', column: 'source' },
     statements: [`ALTER TABLE memos_items ADD COLUMN source TEXT NOT NULL DEFAULT 'web'`],
   },
   {
-    version: 519,
+    version: 525,
     skipIfColumnExists: { table: 'memos_items', column: 'word_count' },
     statements: [`ALTER TABLE memos_items ADD COLUMN word_count INTEGER NOT NULL DEFAULT 0`],
   },
   {
-    version: 520,
+    version: 526,
     statements: [
       `CREATE TABLE IF NOT EXISTS memos_webhook_deliveries (
          id TEXT PRIMARY KEY,
@@ -5637,7 +5637,7 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     ],
   },
   {
-    version: 521,
+    version: 527,
     statements: [
       `ALTER TABLE memos_tokens RENAME TO memos_tokens_read_scope_old`,
       `CREATE TABLE memos_tokens (
@@ -5661,7 +5661,7 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     ],
   },
   {
-    version: 522,
+    version: 528,
     statements: [
       `CREATE VIRTUAL TABLE IF NOT EXISTS memos_fts USING fts5(
          id UNINDEXED,
@@ -5689,7 +5689,7 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     ],
   },
   {
-    version: 523,
+    version: 529,
     statements: [
       `CREATE TABLE IF NOT EXISTS memos_file_grants (
          token_hash TEXT PRIMARY KEY,

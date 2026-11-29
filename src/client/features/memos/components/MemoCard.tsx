@@ -198,7 +198,7 @@ export function MemoCard({
       onDoubleClick={onCardDoubleClick}
       onContextMenu={onContextMenu}
       className={cn(
-        'flex min-w-0 flex-col rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-sm',
+        'flex min-w-0 flex-col rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-[var(--shadow-sm)]',
         compact ? 'p-2.5' : 'p-3',
       )}
     >

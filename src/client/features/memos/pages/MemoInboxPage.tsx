@@ -104,7 +104,7 @@ export function MemoInboxPage(): ReactElement {
             {items.map((comment) => (
               <li
                 key={comment.id}
-                className="rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-sm"
+                className="rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-[var(--shadow-sm)]"
               >
                 <header className="flex items-center gap-1.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
                   <CornerDownRight size={12} aria-hidden="true" />

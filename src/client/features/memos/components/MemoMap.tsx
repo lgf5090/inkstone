@@ -33,7 +33,7 @@ const MAP_CLUSTER_CLASS = [
 const MAP_BADGE_CLASS = [
   'absolute -right-1 -top-1 inline-flex min-w-[var(--memo-pin-badge-min)] items-center justify-center rounded-full',
   'border border-[var(--border-default)] bg-[var(--bg-surface)] px-1 text-[length:var(--text-10)]',
-  'font-semibold tabular text-[var(--text-primary)] shadow-sm',
+  'font-semibold tabular text-[var(--text-primary)] shadow-[var(--shadow-sm)]',
 ].join(' ')
 
 function pinLabel(group: MemoMapPinGroup): string {
@@ -284,7 +284,7 @@ export function MemoMap({
           label={t('memos.map.zoom_in')}
           size="sm"
           variant="secondary"
-          className="bg-[var(--bg-surface)] shadow-sm"
+          className="bg-[var(--bg-surface)] shadow-[var(--shadow-sm)]"
           onClick={() => mapRef.current?.zoomIn()}
         >
           <Plus size={15} aria-hidden="true" />
@@ -293,7 +293,7 @@ export function MemoMap({
           label={t('memos.map.zoom_out')}
           size="sm"
           variant="secondary"
-          className="bg-[var(--bg-surface)] shadow-sm"
+          className="bg-[var(--bg-surface)] shadow-[var(--shadow-sm)]"
           onClick={() => mapRef.current?.zoomOut()}
         >
           <Minus size={15} aria-hidden="true" />
@@ -302,7 +302,7 @@ export function MemoMap({
           label={t('memos.map.fit_all')}
           size="sm"
           variant="secondary"
-          className="bg-[var(--bg-surface)] shadow-sm"
+          className="bg-[var(--bg-surface)] shadow-[var(--shadow-sm)]"
           onClick={fitAll}
         >
           <Maximize2 size={14} aria-hidden="true" />

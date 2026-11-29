@@ -112,7 +112,7 @@ export function LocationPickerMap({ point, label, onPick }: LocationPickerMapPro
           label={t('memos.map.zoom_in')}
           size="sm"
           variant="secondary"
-          className="bg-[var(--bg-surface)] shadow-sm"
+          className="bg-[var(--bg-surface)] shadow-[var(--shadow-sm)]"
           onClick={() => mapRef.current?.zoomIn()}
         >
           <Plus size={15} aria-hidden="true" />
@@ -121,14 +121,14 @@ export function LocationPickerMap({ point, label, onPick }: LocationPickerMapPro
           label={t('memos.map.zoom_out')}
           size="sm"
           variant="secondary"
-          className="bg-[var(--bg-surface)] shadow-sm"
+          className="bg-[var(--bg-surface)] shadow-[var(--shadow-sm)]"
           onClick={() => mapRef.current?.zoomOut()}
         >
           <Minus size={15} aria-hidden="true" />
         </TooltipIconButton>
       </div>
       {point ? (
-        <p className="absolute bottom-2 left-2 z-[var(--z-sticky)] rounded-[var(--r-sm)] bg-[var(--bg-overlay)] px-2 py-1 text-[length:var(--text-11)] tabular text-[var(--text-secondary)] shadow-sm">
+        <p className="absolute bottom-2 left-2 z-[var(--z-sticky)] rounded-[var(--r-sm)] bg-[var(--bg-overlay)] px-2 py-1 text-[length:var(--text-11)] tabular text-[var(--text-secondary)] shadow-[var(--shadow-sm)]">
           {formatCoordinate(point.latitude)}, {formatCoordinate(point.longitude)}
         </p>
       ) : null}
