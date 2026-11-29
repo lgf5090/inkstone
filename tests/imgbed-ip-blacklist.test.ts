@@ -20,6 +20,10 @@ function setup() {
   const db = makeD1(sqlite)
   const env = testBindings(db, { TRUSTED_PROXY_CIDRS: '127.0.0.1' })
   const app = new Hono<AppBindings>()
+  app.use('*', async (c, next) => {
+    if (c.req.header('x-test-user') === 'owner') c.set('user', { id: 'owner', username: 'owner', name: 'owner', avatarUrl: '', login: 'owner', role: 'owner', createdAt: 1, settingsRaw: '' })
+    await next()
+  })
   app.onError((error, c) => errorResponse(c, error))
   app.route('/api/imgbed', imgbedUploadRoutes)
   app.route('/imgbed/dav', imgbedDavRoutes)
@@ -99,8 +103,7 @@ describe('imgbed IP blacklist enforcement', () => {
 
   it('accepts CIDR entries through management and marks covered customers blocked', async () => {
     const { db, env, app } = setup()
-    const manager = await createToken(db, { name: 'manager', scopes: ['manage'], expiresAt: null, autoDelete: false, createdBy: 'owner' })
-    const headers = { authorization: `Bearer ${manager.token}` }
+    const headers = { 'x-test-user': 'owner' }
     const invalid = await app.request('/api/imgbed/manage/customers/blocked-ips', {
       method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ ip: 'not-an-ip' }),
     }, env)
