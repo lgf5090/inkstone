@@ -1,6 +1,6 @@
 /** The live page: engine mount, text overlay and the selection bar. */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { ClipboardCopy, Copy, Crop, FileImage, ImageUp, RotateCw, SquareDashed, Trash2, X } from 'lucide-react'
+import { ClipboardCopy, Copy, Crop, FileImage, ImageUp, RotateCw, ScanText, SquareDashed, Trash2, X } from 'lucide-react'
 import type { InknoteNoteMeta, InknotePage, InknotePageContent, InknoteSettings, InknoteTextBox } from '@shared/inknote/types'
 import { INKNOTE_LIMITS } from '@shared/inknote/constants'
 import { isLayerVisible, layersOf } from '@shared/inknote/layers'
@@ -12,6 +12,8 @@ import { isImeComposing } from '../../../lib/ime'
 import { Button, IconButton } from '../../../components/primitives'
 import { Slider } from '../../../components/form'
 import { ColorWellField } from '../../../components/color-field'
+import { prompt } from '../../../components/overlay'
+import { detectInknoteText } from '../../../lib/inknote/text-detector'
 import { InknoteEngineImpl, type InknoteEngineApi, type InknoteEngineHostExtras } from '../engine/inknote-engine'
 import { renderPageToCanvas } from '../engine/renderer'
 import { shareOrDownload } from '../../../lib/inknote/share'
@@ -366,6 +368,45 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
     touchPage()
   }
 
+  const recognizeSelection = async () => {
+    const engine = engineRef.current
+    const box = engine?.selectionBox()
+    if (!engine || !box) return
+    const ids = engine.selectionIds()
+    const rendered = renderPageToCanvas(page.content, note.paper, {
+      width: note.pageWidth,
+      height: note.pageHeight,
+      contentWidth: note.contentWidth,
+      contentHeight: note.contentHeight,
+    }, note.pageWidth, fontStackFor(settings.fontFamily))
+    if (!rendered) { toast({ title: t('inknote.ocr.failed'), tone: 'danger' }); return }
+    const crop = document.createElement('canvas')
+    crop.width = Math.max(1, Math.ceil(box.w))
+    crop.height = Math.max(1, Math.ceil(box.h))
+    const context = crop.getContext('2d')
+    if (!context) { toast({ title: t('inknote.ocr.failed'), tone: 'danger' }); return }
+    context.drawImage(rendered, box.x, box.y, box.w, box.h, 0, 0, crop.width, crop.height)
+    try {
+      const detected = await detectInknoteText(crop)
+      if (detected === null && !firstSelectedStroke?.ocrText) {
+        toast({ title: t('inknote.ocr.unsupported'), tone: 'danger' })
+        return
+      }
+      const value = await prompt({
+        title: t('inknote.ocr.title'),
+        description: t('inknote.ocr.description'),
+        defaultValue: detected ?? firstSelectedStroke?.ocrText ?? '',
+        confirmLabel: t('inknote.save'),
+      })
+      if (value === null) return
+      engine.selectIds(ids)
+      engine.setSelectionOcrText(value)
+      touchPage()
+    } catch (error) {
+      toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })
+    }
+  }
+
   const selectKeyboardObject = (index: number) => {
     const object = keyboardObjects[index]
     const engine = engineRef.current
@@ -598,6 +639,7 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
           <IconButton label={t('inknote.action.copy_selection')} size="sm" onClick={() => selectionAction('copy')}><Copy size={14}/></IconButton>
           {selectedTexts.length > 0 && <IconButton label={t('inknote.selection.copy_text')} size="sm" onClick={copySelectedText}><ClipboardCopy size={14}/></IconButton>}
           {(selectedStrokes.length > 0 || selectedTexts.length > 0) && <ColorWellField value={selectionColor} label={t('inknote.text.color')} onChange={(color) => engineRef.current?.setSelectionColor(color)}/>}
+          {selectedStrokes.length > 0 && <IconButton label={t('inknote.ocr.title')} size="sm" onClick={() => void recognizeSelection()}><ScanText size={14}/></IconButton>}
           {selectedStrokes.length > 0 && <Slider value={selectionWidth} min={0.5} max={30} step={0.5} label={t('inknote.settings.stroke_width')} onChange={(width) => engineRef.current?.setSelectionWidth(width)} className="w-20 shrink-0"/>}
           {selectedImages.length === 1 && <IconButton label={t('inknote.selection.replace_image')} size="sm" onClick={() => replaceInput.current?.click()}><ImageUp size={14}/></IconButton>}
           {selectedImages.length === 1 && <IconButton label={t('inknote.selection.crop')} size="sm" onClick={() => setCropImageId(selectedImages[0]!.slice(2))}><Crop size={14}/></IconButton>}

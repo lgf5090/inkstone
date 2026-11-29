@@ -169,6 +169,7 @@ export interface InknoteEngineApi extends InknoteEngine {
   pasteSelection(): boolean
   rotateSelection(angle?: number): boolean
   setSelectionColor(color: string): boolean
+  setSelectionOcrText(text: string): boolean
   setSelectionWidth(width: number): boolean
   moveSelection(dx: number, dy: number): boolean
   scaleSelection(corner: ScaleCorner, point: Point): boolean
@@ -957,6 +958,21 @@ export class InknoteEngineImpl implements InknoteEngineApi {
       if (this.selected.has(`t:${text.id}`) || this.selected.has(text.id)) text.color = color
     }
     const changed = this.commitEdit('recolor', 'move')
+    this.requestRender()
+    return changed
+  }
+
+  setSelectionOcrText(text: string): boolean {
+    const page = this.page
+    if (!page || !this.selected.size || this.playbackLock || typeof text !== 'string') return false
+    const clean = text.trim().slice(0, INKNOTE_LIMITS.ocrTextMaxLength)
+    this.beginEdit()
+    for (const stroke of page.strokes) {
+      if (!this.selected.has(`s:${stroke.id}`) && !this.selected.has(stroke.id)) continue
+      if (clean) stroke.ocrText = clean
+      else delete stroke.ocrText
+    }
+    const changed = this.commitEdit('ocr', 'move')
     this.requestRender()
     return changed
   }

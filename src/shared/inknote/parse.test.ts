@@ -41,6 +41,14 @@ describe('parseInknotePageContent', () => {
     if (parsed.ok) expect(parsed.content.strokes[0]!.fill).toBe('#facc15')
   })
 
+  it('keeps corrected handwriting text in the searchable page text', () => {
+    const content = page()
+    content.strokes[0]!.ocrText = 'Newton second law'
+    const parsed = parseInknotePageContent(serializePageContent(content))
+    expect(parsed.ok).toBe(true)
+    if (parsed.ok) expect(extractPageText(parsed.content)).toContain('newton second law')
+  })
+
   it('rejects wrong envelopes, bad JSON and oversized content', () => {
     expect(parseInknotePageContent('{"format":"other","version":1}')).toEqual({ ok: false, reason: 'invalid_shape' })
     expect(parseInknotePageContent('{')).toEqual({ ok: false, reason: 'invalid_json' })

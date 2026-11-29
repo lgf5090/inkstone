@@ -57,6 +57,8 @@ export interface InknoteStroke {
   points: InknotePoint[]
   /** Optional fill for closed shapes; absent means outline only. */
   fill?: string | null
+  /** Locally recognized handwriting text, corrected by the reader. */
+  ocrText?: string
   /** Layer id; absent means the page's bottom layer. */
   layer?: string
 }

@@ -33369,6 +33369,7 @@ const allowed = new Map([
     "/** Bottom first. Absent on pages written before layers existed; they read as one default layer. */",
     "/** Optional fill for closed shapes; absent means outline only. */",
     "/** Emoji label when this image was inserted from the sticker picker. */",
+    "/** Locally recognized handwriting text, corrected by the reader. */",
   ]],
   ["src/shared/linter.test.ts", [
     "/**\n * The settings blob's boundary.\n *\n * A reader can bring this object into the app from a backup restore as well as from the settings\n * page, and the panel's own refusals are not in the way then. So everything that a lint run will\n * later compile or iterate is checked here: the shape, the size, and the flags. A value the\n * normaliser cannot recognise is dropped rather than passed on, because the alternative is a stored\n * string reaching `new RegExp` or a rule's option.\n */",

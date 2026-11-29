@@ -183,6 +183,7 @@ function parseStroke(value: unknown, layerIds: Set<string> | null = null, onDrop
     ? styleValue as InknoteStroke['style']
     : 'normal'
   const fill = normalizeInknoteColor(own(row, 'fill'))
+  const ocrText = own(row, 'ocrText')
   return {
     id,
     tool: tool as InknoteStroke['tool'],
@@ -192,6 +193,7 @@ function parseStroke(value: unknown, layerIds: Set<string> | null = null, onDrop
     width: finite(own(row, 'width'), 4, 0.1, 100),
     points,
     ...(shape && fill ? { fill } : {}),
+    ...(typeof ocrText === 'string' && ocrText.trim() ? { ocrText: ocrText.trim().slice(0, INKNOTE_LIMITS.ocrTextMaxLength) } : {}),
     ...parseLayerField(row, layerIds),
   }
 }
@@ -407,6 +409,13 @@ export function parseTemplateTexts(raw: unknown): InknoteTextBox[] | null {
 export function extractPageText(content: InknotePageContent): string {
   const parts: string[] = []
   let length = 0
+  for (const item of content.strokes) {
+    const text = item.ocrText?.replace(/\s+/g, ' ').trim()
+    if (!text) continue
+    parts.push(text)
+    length += text.length + 1
+    if (length >= 200_000) break
+  }
   for (const item of content.texts) {
     const text = item.text.replace(/\s+/g, ' ').trim()
     if (!text) continue
