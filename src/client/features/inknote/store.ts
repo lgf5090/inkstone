@@ -16,6 +16,7 @@ import { samePageOrder, samePaper, snapshotNote, trimHistory, type InknoteHistor
 import { sanitizeInknoteSettings } from '@shared/inknote/settings'
 import { DEFAULT_INKNOTE_SETTINGS } from '@shared/inknote/constants'
 import { ApiError } from '../../lib/api'
+import { deleteInknoteDraft, readInknoteDraft, writeInknoteDraft } from './drafts'
 
 export type InknoteSaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error' | 'offline' | 'conflict'
 
@@ -213,7 +214,8 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
     try {
       const content = serializePageContent(page.content)
       const saved = await inknoteApi.savePage(noteId, pageId, content, page.rev)
-      try { localStorage.removeItem(`inknote-draft:${noteId}:${pageId}`) } catch { /* storage may be unavailable */ }
+      await deleteInknoteDraft(`inknote-draft:${noteId}:${pageId}`)
+        .catch((error) => console.warn('[inkstone] Could not remove the saved Inknote draft:', error))
       // Only the rows that moved are rebuilt. A save that changed nothing used to hand every page and
       // the note a fresh object, and the canvas read that as a new document: its effects ran setPage and
       // fitView mid-stroke, which is how a stroke was cut or a zoom snapped back while autosave ran.
@@ -257,23 +259,28 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
           }))
           // The page in this tab is still unsaved. Keep it as a draft so closing the tab cannot lose it.
           dirtyPages.add(pageId)
-          writeDraft(noteId, pageId, page, false)
+          await writeDraft(noteId, pageId, page, false)
           return false
         }
       }
       const offline = error instanceof ApiError ? error.status === 0 : true
-      writeDraft(noteId, pageId, page, offline)
+      await writeDraft(noteId, pageId, page, offline)
       dirtyPages.add(pageId)
       set({ saveState: offline ? 'offline' : 'error', saveError: message(error) })
       return false
     }
   }
 
-  function writeDraft(noteId: string, pageId: string, page: { content: InknotePageContent; rev: number }, offline: boolean): void {
+  async function writeDraft(noteId: string, pageId: string, page: { content: InknotePageContent; rev: number }, offline: boolean): Promise<void> {
     const savedAt = Date.now()
+    const draft = { content: serializePageContent(page.content), baseRev: page.rev, savedAt, offline }
     try {
-      localStorage.setItem(`inknote-draft:${noteId}:${pageId}`, JSON.stringify({ content: serializePageContent(page.content), baseRev: page.rev, savedAt, offline }))
-    } catch { /* storage may be unavailable */ }
+      await writeInknoteDraft(`inknote-draft:${noteId}:${pageId}`, draft)
+    } catch (error) {
+      console.warn('[inkstone] Could not persist the Inknote draft:', error)
+      set({ saveState: 'error', saveError: message(error) })
+      return
+    }
     set((state) => ({
       drafts: { ...state.drafts, [pageId]: { content: page.content, savedAt, offline } },
     }))
@@ -480,20 +487,20 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
 
     async openNote(id, pageIndex = 0) {
       await get().saveAll()
-      dirtyPages.clear()
       set({ opening: true, error: null })
       try {
         const response = await inknoteApi.note(id, 'all')
         const index = Math.min(Math.max(0, pageIndex), Math.max(0, response.pages.length - 1))
         const drafts: InknoteState['drafts'] = {}
         for (const page of response.pages) {
+          const key = `inknote-draft:${id}:${page.id}`
           try {
-            const raw = localStorage.getItem(`inknote-draft:${id}:${page.id}`)
-            if (!raw) continue
-            const parsed = JSON.parse(raw) as { content?: unknown; savedAt?: unknown; offline?: unknown }
-            const content = parseInknotePageContent(typeof parsed.content === 'string' ? parsed.content : '')
-            if (content.ok) drafts[page.id] = { content: content.content, savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : 0, offline: parsed.offline === true }
-          } catch { /* a corrupt draft is not a restore candidate */ }
+            const draft = await readInknoteDraft(key)
+            if (!draft) continue
+            const content = parseInknotePageContent(draft.content)
+            if (content.ok) drafts[page.id] = { content: content.content, savedAt: draft.savedAt, offline: draft.offline }
+            try { localStorage.removeItem(key) } catch { /* storage may be unavailable */ }
+          } catch (error) { console.warn('[inkstone] Could not read Inknote draft:', error) }
         }
         set((state) => ({
           note: response.note,
@@ -965,7 +972,7 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
           if (timer) window.clearTimeout(timer)
           saveTimers.delete(pageId)
           dirtyPages.delete(pageId)
-          try { localStorage.removeItem(`inknote-draft:${note.id}:${pageId}`) } catch { /* storage may be unavailable */ }
+          await deleteInknoteDraft(`inknote-draft:${note.id}:${pageId}`)
         }
         set((state) => ({
           pages: state.pages.map((page) => {
