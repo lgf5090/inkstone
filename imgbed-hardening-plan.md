@@ -146,4 +146,5 @@
 - UI-4 自动化：`imgbed-public-gallery.test.tsx` 8 个用例与 `imgbed-settings-ui.test.tsx` 2 个用例通过；`typecheck`、`typecheck:tests` 通过。图床相关 36 个文件在共享机器高负载下先后出现公开画廊/分享 UI 的 i18n `beforeAll` 10 秒超时（其余 35 文件分别 197/203 用例通过），隔离复跑分别 8/8 与 2/2 通过；两个新增/修改的 UI 测试将初始化预算明确为 30 秒，完整回归改用 `--maxWorkers=2` 后 36 文件/205 用例全部通过（157.51s）。
 - UI-4 静态门禁：`npm run gates` 的强制源码/测试类型、i18n（27036 键）、comments（45340 条）、hooks（1813 处）、a11y（21 个图标/17 个进度条）与 ESLint/Stylelint 均通过。
 - UI-4 构建：`npm run build` 退出码 0；worker、client、blog/music runtime 均生成，仅有既存大 chunk 与无效动态导入警告。
+- UI-5 提交：`6ce4f6324` 提交界面错误态、Token 交互、公开画廊防抖与回归测试；`95af7703b` 无冲突合入当时 test `70cd5b517`，合并态门禁、回归与构建待收口。
 - UI-4 外部浏览器：Chrome 158 实测设置失败→重试恢复、Token 三类校验与成功创建/删除、Escape 关闭并归还焦点、公开搜索 100ms 内 0 次请求而 350ms 内仅 1 次最终请求、刷新时 4 张图片保持可见且显示加载态、刷新失败时图片保持可见且显示重试；桌面与 501px 窄窗无横向溢出，弹层完整位于视口内。测试 Token 已删除，未保留明文凭据。
