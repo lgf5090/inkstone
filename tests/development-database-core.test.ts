@@ -442,9 +442,9 @@ describe('development database core', () => {
       `INSERT INTO "t" ("id", "name", "note") VALUES (2, 'b', NULL);`,
       `INSERT INTO "t" ("id", "name", "note") VALUES (4, 'd', 'z');`,
     ])
-    expect(result.updates).toEqual([`UPDATE "t" SET "note" = 'x' WHERE "id" = 1;`])
-    expect(result.deletes).toEqual([`DELETE FROM "t" WHERE "id" = 3;`])
-    expect(diffRows({ table: 't', keyColumns: ['missing'], sourceColumns: ['id'], sourceRows: [[1]], targetColumns: ['id'], targetRows: [] })).toEqual({ inserts: [], updates: [], deletes: [] })
+    expect(result.updates).toEqual([`UPDATE "t" SET "note" = 'x' WHERE "id" = 1 COLLATE BINARY AND "name" = 'a' COLLATE BINARY AND "note" = 'y' COLLATE BINARY AND "extra" IS NULL;`])
+    expect(result.deletes).toEqual([`DELETE FROM "t" WHERE "id" = 3 COLLATE BINARY AND "name" = 'c' COLLATE BINARY AND "note" = 'q' COLLATE BINARY AND "extra" IS NULL;`])
+    expect(() => diffRows({ table: 't', keyColumns: ['missing'], sourceColumns: ['id'], sourceRows: [[1]], targetColumns: ['id'], targetRows: [] })).toThrow(/key column/i)
   })
 
   it('matches null keys with IS NULL and can omit deletes for a truncated sample', () => {
@@ -456,7 +456,7 @@ describe('development database core', () => {
       targetColumns: ['k', 'v'],
       targetRows: [[null, 'b']],
     })
-    expect(nullKey.updates).toEqual([`UPDATE "t" SET "v" = 'a' WHERE "k" IS NULL;`])
+    expect(nullKey.updates).toEqual([`UPDATE "t" SET "v" = 'a' WHERE "k" IS NULL AND "v" = 'b' COLLATE BINARY;`])
     const deleted = diffRows({
       table: 't',
       keyColumns: ['k'],

@@ -11,8 +11,9 @@ import { SelectMenu } from '../../../components/select-menu'
 import { useUi } from '../../../store/ui'
 import { createDriver, type StudioDriver } from './drivers'
 import { loadSchema } from './schema-utils'
+import { parseCreateTableDefinitions } from './schema-parse'
 import { diffSchemas, objectDiffStatements, schemaStatements, type TableShape } from './schema-diff'
-import { diffRows } from './data-diff'
+import { diffRows, type DataDiffResult } from './data-diff'
 import { quoteIdent } from '@shared/development/database/sql-utils'
 import { downloadTextFile } from './export-utils'
 
@@ -41,11 +42,54 @@ function matchesContext(result: CompareResult, context: CompareContext): boolean
 }
 
 function shapesOf(schema: SchemaModel): TableShape[] {
-  return schema.tables.map((table) => ({
-    name: table.name,
-    sql: table.sql,
-    columns: table.columns.map((column) => ({ name: column.name, type: column.type, notNull: column.notNull, pk: column.pk })),
-  }))
+  return schema.tables.map((table) => {
+    const definitions = parseCreateTableDefinitions(table.sql)?.columns
+    return {
+      name: table.name,
+      sql: table.sql,
+      constraints: table.tableConstraints,
+      withoutRowid: table.withoutRowid,
+      strict: table.strict,
+      columns: table.columns.map((column) => ({
+        ...column,
+        ...(definitions?.has(column.name.toLowerCase()) ? { definition: definitions.get(column.name.toLowerCase()) } : {}),
+      })),
+    }
+  })
+}
+
+async function readDataDiff(
+  sourceDriver: StudioDriver,
+  targetDriver: StudioDriver,
+  table: string,
+  keys: string[],
+  isCurrent: () => boolean,
+): Promise<{ diff: DataDiffResult; truncated: boolean } | null> {
+  const orderBy = keys.map(quoteIdent).join(', ')
+  const rowSql = `SELECT * FROM ${quoteIdent(table)} ORDER BY ${orderBy} LIMIT ${MAX_QUERY_ROWS + 1}`
+  const sourceRows = await sourceDriver.query(rowSql)
+  if (!isCurrent()) return null
+  const targetRows = await targetDriver.query(rowSql)
+  if (!isCurrent()) return null
+  const truncated = Boolean(
+    sourceRows.truncated
+    || targetRows.truncated
+    || sourceRows.rows.length > MAX_QUERY_ROWS
+    || targetRows.rows.length > MAX_QUERY_ROWS,
+  )
+  const diff = diffRows({
+    table,
+    keyColumns: keys,
+    sourceColumns: sourceRows.columns,
+    sourceRows: sourceRows.rows,
+    targetColumns: targetRows.columns,
+    targetRows: targetRows.rows,
+  }, { allowDeletes: !truncated })
+  return { diff, truncated }
+}
+
+function sameStatements(left: string[], right: string[]): boolean {
+  return left.length === right.length && left.every((statement, index) => statement === right[index])
 }
 
 export interface CompareDialogProps {
@@ -167,7 +211,7 @@ export function CompareDialog({ open, sourceDriver, sourceLabel, sourceConnectio
         const missing = diffs.filter((diff) => diff.missingInTarget).length
         const added = diffs.reduce((total, diff) => total + diff.addedColumns.length, 0)
         const changed = diffs.filter((diff) => diff.typeChanges.length > 0 || diff.removedColumns.length > 0 || diff.constraintChanges.length > 0).length
-        const manual = changed > 0
+        const manual = changed > 0 || diffs.some((diff) => diff.manualColumns.length > 0)
         setResult({
           ...context,
           keys: [...context.keys],
@@ -180,27 +224,14 @@ export function CompareDialog({ open, sourceDriver, sourceLabel, sourceConnectio
           onError(t('development.database.compare.need_key'))
           return
         }
-        const orderBy = context.keys.map(quoteIdent).join(', ')
-        const rowSql = `SELECT * FROM ${quoteIdent(table.name)} ORDER BY ${orderBy} LIMIT ${MAX_QUERY_ROWS}`
-        const sourceRows = await sourceDriver.query(rowSql)
-        if (requestSequenceRef.current !== sequence) return
-        const targetRows = await targetDriver.query(rowSql)
-        if (requestSequenceRef.current !== sequence) return
-        const truncated = Boolean(sourceRows.truncated || targetRows.truncated)
-        const diff = diffRows({
-          table: table.name,
-          keyColumns: context.keys,
-          sourceColumns: sourceRows.columns,
-          sourceRows: sourceRows.rows,
-          targetColumns: targetRows.columns,
-          targetRows: targetRows.rows,
-        }, { allowDeletes: !truncated })
+        const data = await readDataDiff(sourceDriver, targetDriver, table.name, context.keys, () => requestSequenceRef.current === sequence)
+        if (!data || requestSequenceRef.current !== sequence) return
         setResult({
           ...context,
           keys: [...context.keys],
-          statements: [...diff.inserts, ...diff.updates, ...diff.deletes],
-          summary: t('development.database.compare.data_summary', { inserts: diff.inserts.length, updates: diff.updates.length, deletes: diff.deletes.length }),
-          ...(truncated ? { truncated: true } : {}),
+          statements: [...data.diff.inserts, ...data.diff.updates, ...data.diff.deletes],
+          summary: t('development.database.compare.data_summary', { inserts: data.diff.inserts.length, updates: data.diff.updates.length, deletes: data.diff.deletes.length }),
+          ...(data.truncated ? { truncated: true } : {}),
         })
       }
     } catch (error) {
@@ -216,7 +247,7 @@ export function CompareDialog({ open, sourceDriver, sourceLabel, sourceConnectio
 
   const apply = async () => {
     const currentResult = result
-    if (!currentResult || currentResult.statements.length === 0 || operationRef.current) return
+    if (!currentResult || currentResult.statements.length === 0 || currentResult.truncated || operationRef.current) return
     const context = currentContextRef.current
     const requireRecompare = () => {
       clearResult()
@@ -260,8 +291,11 @@ export function CompareDialog({ open, sourceDriver, sourceLabel, sourceConnectio
         tone: 'danger',
       })
       if (!ok) return
-      const latestContext = currentContextRef.current
-      if (requestSequenceRef.current !== sequence || !latestContext || !matchesContext(currentResult, latestContext)) {
+      const isCurrent = () => {
+        const latestContext = currentContextRef.current
+        return requestSequenceRef.current === sequence && latestContext !== null && matchesContext(currentResult, latestContext)
+      }
+      if (!isCurrent()) {
         requireRecompare()
         return
       }
@@ -271,6 +305,22 @@ export function CompareDialog({ open, sourceDriver, sourceLabel, sourceConnectio
         return
       }
       closeAfter = currentResult.target.kind === 'remote'
+      if (currentResult.mode === 'data') {
+        if (!currentResult.table) {
+          requireRecompare()
+          return
+        }
+        const fresh = await readDataDiff(sourceDriver, targetDriver, currentResult.table, currentResult.keys, isCurrent)
+        if (!fresh) {
+          requireRecompare()
+          return
+        }
+        const statements = [...fresh.diff.inserts, ...fresh.diff.updates, ...fresh.diff.deletes]
+        if (fresh.truncated || !sameStatements(statements, currentResult.statements)) {
+          requireRecompare()
+          return
+        }
+      }
       await targetDriver.transaction(currentResult.statements.map((sql) => ({ sql })), { confirmProduction: true })
       if (requestSequenceRef.current === sequence) {
         useUi.getState().toast({ title: t('development.database.compare.applied', { count: currentResult.statements.length }), tone: 'success' })
@@ -314,7 +364,7 @@ export function CompareDialog({ open, sourceDriver, sourceLabel, sourceConnectio
                 <Download size={13} />
                 {t('development.database.compare.download')}
               </Button>
-              <Button size="sm" onClick={() => void apply()} disabled={busy || !resultMatchesCurrent || result.statements.length === 0}>
+              <Button size="sm" onClick={() => void apply()} disabled={busy || !resultMatchesCurrent || result.truncated || result.statements.length === 0}>
                 {applying ? <Loader2 size={13} className="animate-spin" /> : <GitCompare size={13} />}
                 {t('development.database.compare.apply')}
               </Button>

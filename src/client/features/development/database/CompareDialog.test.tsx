@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
-import type { DatabaseConnectionView, ParsedColumn, ParsedTable, QueryResult, SchemaModel } from '@shared/development/database/types'
+import { MAX_QUERY_ROWS, type DatabaseConnectionView, type ParsedColumn, type ParsedTable, type QueryResult, type SchemaModel } from '@shared/development/database/types'
 import { initI18n, setLocale, t } from '../../../lib/i18n'
 import { renderElement, type RenderedElement } from '../../../lib/test-render'
 import type { DriverSource, StudioDriver } from './drivers'
@@ -132,6 +132,12 @@ async function pickFile(input: HTMLInputElement, file: File): Promise<void> {
   Object.defineProperty(input, 'files', { configurable: true, value: [file] })
   await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
   await settle()
+}
+
+async function compareData(): Promise<void> {
+  await choose(t('development.database.compare.target'), 'Target A · D1')
+  await click(t('development.database.compare.mode_data'))
+  await click(t('development.database.compare.run'))
 }
 
 let view: RenderedElement | null = null
@@ -357,5 +363,154 @@ describe('CompareDialog request safety', () => {
     const secondLocal = drivers.get('local:second.sqlite')!
     view!.rerender(element({ open: false }))
     expect(secondLocal.close).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('CompareDialog data integrity', () => {
+  it('probes one row beyond the cap and allows a complete 2000-row comparison', async () => {
+    const rows = Array.from({ length: MAX_QUERY_ROWS }, (_, index) => [index, `source-${index}`])
+    vi.mocked(sourceDriver.query).mockResolvedValue(queryResult(['id', 'name'], rows))
+    const targetDriver = driver('Target A')
+    vi.mocked(targetDriver.query).mockResolvedValue(queryResult(['id', 'name']))
+    drivers.set('Target A', targetDriver)
+    await mount()
+    await compareData()
+
+    expect(sourceDriver.query).toHaveBeenCalledWith(expect.stringContaining(`LIMIT ${MAX_QUERY_ROWS + 1}`))
+    expect(targetDriver.query).toHaveBeenCalledWith(expect.stringContaining(`LIMIT ${MAX_QUERY_ROWS + 1}`))
+    expect(document.body.textContent).toContain(`${MAX_QUERY_ROWS} inserts`)
+    expect(button(t('development.database.compare.apply')).disabled).toBe(false)
+  })
+
+  it('detects 2001 rows even when a driver does not set the truncated flag and blocks apply', async () => {
+    const rows = Array.from({ length: MAX_QUERY_ROWS + 1 }, (_, index) => [index, `source-${index}`])
+    vi.mocked(sourceDriver.query).mockResolvedValue(queryResult(['id', 'name'], rows))
+    const targetDriver = driver('Target A')
+    vi.mocked(targetDriver.query).mockResolvedValue(queryResult(['id', 'name']))
+    drivers.set('Target A', targetDriver)
+    await mount()
+    await compareData()
+
+    expect(document.body.textContent).toContain(t('development.database.compare.truncated_note', { rows: MAX_QUERY_ROWS }))
+    expect(button(t('development.database.compare.apply')).disabled).toBe(true)
+    await click(t('development.database.compare.apply'))
+    expect(mocks.confirm).not.toHaveBeenCalled()
+    expect(targetDriver.transaction).not.toHaveBeenCalled()
+  })
+
+  it('blocks apply when either driver reports truncated data', async () => {
+    const targetDriver = driver('Target A')
+    vi.mocked(targetDriver.query).mockResolvedValue({ ...queryResult(['id', 'name'], [[1, 'target']]), truncated: true })
+    drivers.set('Target A', targetDriver)
+    await mount()
+    await compareData()
+
+    expect(button(t('development.database.compare.apply')).disabled).toBe(true)
+    expect(targetDriver.transaction).not.toHaveBeenCalled()
+  })
+
+  it('rejects duplicate keys without producing an applicable result', async () => {
+    vi.mocked(sourceDriver.query).mockResolvedValue(queryResult(['id', 'name'], [[1, 'first'], [1, 'second']]))
+    const targetDriver = driver('Target A')
+    vi.mocked(targetDriver.query).mockResolvedValue(queryResult(['id', 'name'], [[1, 'target']]))
+    drivers.set('Target A', targetDriver)
+    await mount()
+    await compareData()
+
+    expect(onError).toHaveBeenCalledWith(expect.stringMatching(/key.*unique/i))
+    expect(document.querySelector('pre')).toBeNull()
+    expect(targetDriver.transaction).not.toHaveBeenCalled()
+  })
+
+  it('re-reads both sides before apply and refuses a stale data diff', async () => {
+    const targetDriver = driver('Target A')
+    vi.mocked(targetDriver.query).mockResolvedValue(queryResult(['id', 'name'], [[1, 'target']]))
+    drivers.set('Target A', targetDriver)
+    await mount()
+    await compareData()
+
+    vi.mocked(targetDriver.query).mockResolvedValue(queryResult(['id', 'name'], [[1, 'concurrent']]))
+    await click(t('development.database.compare.apply'))
+
+    expect(sourceDriver.query).toHaveBeenCalledTimes(2)
+    expect(targetDriver.query).toHaveBeenCalledTimes(2)
+    expect(targetDriver.transaction).not.toHaveBeenCalled()
+    expect(onError).toHaveBeenCalledWith(`${t('common.retry')}: ${t('development.database.compare.run')}`)
+    expect(document.querySelector('pre')).toBeNull()
+  })
+
+  it('keeps the result bound when the target changes during the fresh data read', async () => {
+    const pendingRows = deferred<QueryResult>()
+    const targetDriver = driver('Target A')
+    vi.mocked(targetDriver.query)
+      .mockResolvedValueOnce(queryResult(['id', 'name'], [[1, 'target']]))
+      .mockReturnValueOnce(pendingRows.promise)
+    drivers.set('Target A', targetDriver)
+    await mount()
+    await compareData()
+    await click(t('development.database.compare.apply'))
+    expect(targetDriver.query).toHaveBeenCalledTimes(2)
+    expectInputsDisabled(true)
+
+    view!.rerender(element({ connections: [targetB] }))
+    await act(async () => {
+      pendingRows.resolve(queryResult(['id', 'name'], [[1, 'target']]))
+      await pendingRows.promise
+    })
+    await settle()
+
+    expect(targetDriver.transaction).not.toHaveBeenCalled()
+    expect(drivers.has('Target B')).toBe(false)
+    expect(onError).toHaveBeenCalledWith(`${t('common.retry')}: ${t('development.database.compare.run')}`)
+    expectInputsDisabled(false)
+  })
+
+  it('blocks apply if the fresh target read is truncated', async () => {
+    const targetDriver = driver('Target A')
+    vi.mocked(targetDriver.query)
+      .mockResolvedValueOnce(queryResult(['id', 'name'], [[1, 'target']]))
+      .mockResolvedValueOnce({ ...queryResult(['id', 'name'], [[1, 'target']]), truncated: true })
+    drivers.set('Target A', targetDriver)
+    await mount()
+    await compareData()
+    await click(t('development.database.compare.apply'))
+
+    expect(targetDriver.query).toHaveBeenCalledTimes(2)
+    expect(targetDriver.transaction).not.toHaveBeenCalled()
+    expect(onError).toHaveBeenCalledWith(`${t('common.retry')}: ${t('development.database.compare.run')}`)
+  })
+
+  it('applies a freshly confirmed diff only to the originally compared target', async () => {
+    const targetDriver = driver('Target A')
+    vi.mocked(targetDriver.query).mockResolvedValue(queryResult(['id', 'name'], [[1, 'target']]))
+    drivers.set('Target A', targetDriver)
+    await mount()
+    await compareData()
+    await click(t('development.database.compare.apply'))
+
+    expect(sourceDriver.query).toHaveBeenCalledTimes(2)
+    expect(targetDriver.query).toHaveBeenCalledTimes(2)
+    expect(targetDriver.transaction).toHaveBeenCalledWith(
+      [{ sql: `UPDATE "items" SET "name" = 'source' WHERE "id" = 1 COLLATE BINARY AND "name" = 'target' COLLATE BINARY;` }],
+      { confirmProduction: true },
+    )
+    expect(drivers.has('Target B')).toBe(false)
+    expect(mocks.toast).toHaveBeenCalledTimes(1)
+  })
+
+  it('marks an unsupported added column manual and never emits its ADD COLUMN statement', async () => {
+    const code = column('code')
+    code.unique = true
+    const sourceTable = table('items', [column('id', 'INTEGER', true), code])
+    sourceTable.sql = 'CREATE TABLE items (id INTEGER PRIMARY KEY, code TEXT CONSTRAINT code_unique UNIQUE)'
+    mocks.loadSchema.mockResolvedValue(schema([table('items', [column('id', 'INTEGER', true)])]))
+    await mount({ sourceSchema: schema([sourceTable]) })
+    await choose(t('development.database.compare.target'), 'Target A · D1')
+    await click(t('development.database.compare.run'))
+
+    expect(document.body.textContent).toContain(t('development.database.compare.manual_rebuild_note'))
+    expect(document.body.textContent).not.toContain('ALTER TABLE "items" ADD COLUMN')
+    expect(button(t('development.database.compare.apply')).disabled).toBe(true)
+    expect(drivers.get('Target A')?.transaction).not.toHaveBeenCalled()
   })
 })
