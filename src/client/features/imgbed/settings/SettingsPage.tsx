@@ -18,7 +18,7 @@ import { imgbedChannelDisplayName, imgbedChannelLabel } from '@shared/imgbed/mod
 import { formatBytes } from '@shared/byte-format'
 import type { MessageKey } from '@shared/locales/en-US'
 import { AiSettingsForm, OthersSettingsForm, PageSettingsForm, SecuritySettingsForm, UploadSettingsForm } from './forms'
-import { picgoConfig, sharexConfig } from '../client-config'
+import { picgoConfig, picListConfig, picListWebdavConfig, sharexConfig, upicConfig } from '../client-config'
 
 type Tab = 'status' | 'upload' | 'security' | 'page' | 'others' | 'ai'
 
@@ -448,11 +448,25 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel: ImgbedChannelRe
 function ClientConfigExport(): ReactElement {
   const [channel, setChannel] = useState('cfr2')
   const toast = useUi((state) => state.toast)
-  const exportConfig = async (kind: 'picgo' | 'sharex'): Promise<void> => {
-    const token = await prompt({ title: t('imgbed.settings.client_token'), description: t('imgbed.settings.client_token_hint') })
-    if (!token?.trim()) return
-    const config = kind === 'picgo' ? picgoConfig(location.origin, token.trim(), channel) : sharexConfig(location.origin, token.trim(), channel)
-    downloadBlob(kind === 'picgo' ? 'inkstone-picgo.json' : 'inkstone.sxcu', new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' }))
+  const exportConfig = async (kind: 'picgo' | 'piclist' | 'piclist-webdav' | 'sharex' | 'upic'): Promise<void> => {
+    const username = kind === 'piclist-webdav' ? await prompt({ title: t('imgbed.settings.webdav_user') }) : null
+    if (kind === 'piclist-webdav' && username === null) return
+    const password = kind === 'piclist-webdav' ? await prompt({ title: t('imgbed.settings.webdav_password') }) : null
+    if (kind === 'piclist-webdav' && password === null) return
+    if (kind === 'piclist-webdav' && (!username?.trim() || !password)) {
+      toast({ title: t('imgbed.error.required'), tone: 'danger' })
+      return
+    }
+    const token = kind === 'piclist-webdav' ? '' : await prompt({ title: t('imgbed.settings.client_token'), description: t('imgbed.settings.client_token_hint') })
+    if (kind !== 'piclist-webdav' && !token?.trim()) return
+    const config = kind === 'picgo' ? picgoConfig(location.origin, token!.trim(), channel)
+      : kind === 'piclist' ? picListConfig(location.origin, token!.trim(), channel)
+        : kind === 'piclist-webdav' ? picListWebdavConfig(location.origin, username!, password!, '')
+          : kind === 'sharex' ? sharexConfig(location.origin, token!.trim(), channel)
+            : upicConfig(location.origin, token!.trim(), channel)
+    const name = kind === 'picgo' ? 'inkstone-picgo.json' : kind === 'piclist' ? 'inkstone-piclist.json'
+      : kind === 'piclist-webdav' ? 'inkstone-piclist-webdav.json' : kind === 'sharex' ? 'inkstone.sxcu' : 'inkstone-upic.json'
+    downloadBlob(name, new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' }))
     toast({ title: t('imgbed.settings.client_exported'), tone: 'success' })
   }
   return (
@@ -460,7 +474,10 @@ function ClientConfigExport(): ReactElement {
       <div className="flex flex-wrap items-end gap-2">
         <Field label={t('imgbed.upload.channel')}><Select value={channel} onChange={(event) => setChannel(event.target.value)}>{['cfr2', 's3', 'telegram', 'discord', 'huggingface', 'webdav'].map((item) => <option key={item} value={item}>{imgbedChannelLabel(item)}</option>)}</Select></Field>
         <Button variant="secondary" onClick={() => void exportConfig('picgo')}>{t('imgbed.settings.export_picgo')}</Button>
+        <Button variant="secondary" onClick={() => void exportConfig('piclist')}>{t('imgbed.settings.export_piclist')}</Button>
+        <Button variant="secondary" onClick={() => void exportConfig('piclist-webdav')}>{t('imgbed.settings.export_piclist_webdav')}</Button>
         <Button variant="secondary" onClick={() => void exportConfig('sharex')}>{t('imgbed.settings.export_sharex')}</Button>
+        <Button variant="secondary" onClick={() => void exportConfig('upic')}>{t('imgbed.settings.export_upic')}</Button>
       </div>
     </div>
   )
