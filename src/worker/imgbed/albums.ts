@@ -166,6 +166,15 @@ export async function createAlbumShare(
   return token
 }
 
+export async function rotateAlbumShare(db: D1Database, albumId: string): Promise<string | null> {
+  const row = await db.prepare('SELECT share_token_hash, share_password_hash, share_expires_at FROM imgbed_albums WHERE id = ?1 AND share_token_hash IS NOT NULL AND share_revoked_at IS NULL').bind(albumId).first<AlbumRow>()
+  if (!row?.share_token_hash) return null
+  const token = newShareToken()
+  const tokenHash = await shareTokenHash(token)
+  const result = await db.prepare('UPDATE imgbed_albums SET share_token_hash = ?2, updated_at = ?3 WHERE id = ?1 AND share_token_hash = ?4').bind(albumId, tokenHash, Date.now(), row.share_token_hash).run()
+  return (result.meta.changes ?? 0) > 0 ? token : null
+}
+
 export async function revokeAlbumShare(db: D1Database, albumId: string): Promise<boolean> {
   const result = await db.prepare(
     `UPDATE imgbed_albums

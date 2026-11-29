@@ -13,6 +13,7 @@ import {
   listAlbums,
   removeAlbumFiles,
   revokeAlbumShare,
+  rotateAlbumShare,
   updateAlbum,
 } from './albums'
 import { parseShareExpiry } from './share-access'
@@ -118,6 +119,14 @@ imgbedAlbumRoutes.post('/manage/albums/:id/share', async (c) => {
     passwordHash: password ? await hashPassword(password) : '',
     expiresAt: expiry.value,
   })
+  return c.json({ token, url: `/imgbed/album/${token}`, album: await getAlbum(c.env.DB, id) }, 201)
+})
+
+imgbedAlbumRoutes.post('/manage/albums/:id/share/rotate', async (c) => {
+  const id = c.req.param('id')
+  await requireAlbum(c, id)
+  const token = await rotateAlbumShare(c.env.DB, id)
+  if (!token) throw ApiError.notFound('Public share not found')
   return c.json({ token, url: `/imgbed/album/${token}`, album: await getAlbum(c.env.DB, id) }, 201)
 })
 

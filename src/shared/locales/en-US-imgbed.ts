@@ -198,6 +198,8 @@ export const EN_US_IMGBED = {
   'imgbed.share.active': 'Active shares',
   'imgbed.share.empty': 'No active shares',
   'imgbed.share.revoke': 'Revoke share',
+  'imgbed.share.rotate': 'Rotate link',
+  'imgbed.share.rotate_confirm_desc': 'The old link stops working immediately. The new link is shown once; password and expiry are preserved.',
   'imgbed.share.not_found': 'This share does not exist, has expired, or was revoked',
   'imgbed.share.password_required': 'This share is password protected',
   'imgbed.share.password_hint': 'Enter the access password. It is never included in the link.',

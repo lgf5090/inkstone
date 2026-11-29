@@ -450,6 +450,10 @@ export async function imgbedCreateShare(fileId: string, password: string, expire
   return imgbedApi('/api/imgbed/manage/shares', { method: 'POST', body: { fileId, password, expiresAt } })
 }
 
+export async function imgbedRotateShare(id: string): Promise<{ share: ImgbedShare; token: string; url: string }> {
+  return imgbedApi(`/api/imgbed/manage/shares/${encodeURIComponent(id)}/rotate`, { method: 'POST' })
+}
+
 export async function imgbedRevokeShare(id: string): Promise<void> {
   await imgbedApi(`/api/imgbed/manage/shares/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
@@ -489,6 +493,10 @@ export async function imgbedRemoveAlbumFiles(id: string, fileIds: string[]): Pro
 
 export async function imgbedCreateAlbumShare(id: string, password: string, expiresAt: number | null): Promise<{ token: string; url: string }> {
   return imgbedApi(`/api/imgbed/manage/albums/${encodeURIComponent(id)}/share`, { method: 'POST', body: { password, expiresAt } })
+}
+
+export async function imgbedRotateAlbumShare(id: string): Promise<{ token: string; url: string }> {
+  return imgbedApi(`/api/imgbed/manage/albums/${encodeURIComponent(id)}/share/rotate`, { method: 'POST' })
 }
 
 export async function imgbedRevokeAlbumShare(id: string): Promise<void> {

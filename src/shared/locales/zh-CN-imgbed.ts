@@ -198,6 +198,8 @@ export const ZH_CN_IMGBED = {
   'imgbed.share.active': '有效分享',
   'imgbed.share.empty': '暂无有效分享',
   'imgbed.share.revoke': '撤销分享',
+  'imgbed.share.rotate': '轮换链接',
+  'imgbed.share.rotate_confirm_desc': '轮换后旧链接立即失效，新链接只显示一次。密码与有效期保持不变。',
   'imgbed.share.not_found': '分享不存在、已过期或已撤销',
   'imgbed.share.password_required': '此分享受密码保护',
   'imgbed.share.password_hint': '请输入访问密码。密码不会出现在链接中。',

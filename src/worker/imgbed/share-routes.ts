@@ -4,7 +4,7 @@ import { ApiError } from '../lib/errors'
 import { hashPassword, validateNewPassword } from '../lib/password'
 import { imgbedFileScope, requireImgbedActor } from './auth'
 import { parseShareExpiry } from './share-access'
-import { createFileShare, listFileShares, revokeFileShare } from './shares'
+import { createFileShare, listFileShares, revokeFileShare, rotateFileShare } from './shares'
 import { getFile } from './store'
 
 export const imgbedShareRoutes = new Hono<AppBindings>()
@@ -37,6 +37,15 @@ imgbedShareRoutes.post('/manage/shares', async (c) => {
     token: result.token,
     url: `/imgbed/share/${result.token}`,
   }, 201)
+})
+
+imgbedShareRoutes.post('/manage/shares/:id/rotate', async (c) => {
+  const actor = await requireImgbedActor(c, 'manage')
+  const share = await c.env.DB.prepare('SELECT file_id FROM imgbed_share_tokens WHERE id = ?1').bind(c.req.param('id')).first<{ file_id: string }>()
+  if (!share || !await getFile(c.env.DB, share.file_id, false, imgbedFileScope(actor))) throw ApiError.notFound('Share not found')
+  const result = await rotateFileShare(c.env.DB, c.req.param('id'))
+  if (!result) throw ApiError.notFound('Share not found')
+  return c.json({ share: result.share, token: result.token, url: `/imgbed/share/${result.token}` }, 201)
 })
 
 imgbedShareRoutes.delete('/manage/shares/:id', async (c) => {
