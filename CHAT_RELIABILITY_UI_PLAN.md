@@ -80,10 +80,12 @@
 - [ ] P-04 会话搜索质量
 - [x] P-05 安全产物预览（`ee58ab8ed`）
 - [x] P-06 数据/代码产出评估与最小实现（`cac84e782`）
-- [ ] P-07 桌面集成与只读浏览
+- [x] P-07 桌面集成与只读浏览（`4ca36ee92`）
 - [ ] P-08 视频理解能力表
 
 > P-06 采用现有 QuickJS `code_execute`（2s/32MB/无网络与 I/O）并补齐代码结果、Markdown 产物下载；不引入 Pyodide、外部沙箱或通用 Office/ZIP 生成。P-05 仅声明并执行 Markdown 预览，不执行 HTML/React。
+>
+> P-07 以 PWA shortcuts 交付“打开助手 / Quick Ask”桌面入口；只读浏览继续使用现有分享页。自治浏览器 Agent 会引入 SSRF、凭据与提示注入面，本轮不实现，也不以桌面壳包装掩盖该边界。
 
 ### 0.6 当前验证基线
 
@@ -118,6 +120,7 @@
 - [x] 断线重连回归（assistant routes 260 + stream lifecycle 12 + client replay 3 + schema convergence 25，exit 0；类型/lint/注释/依赖环/四阶段构建通过）
 - [x] 断线重连外部浏览器验收（Chrome 1440px：模拟第 1 帧后断线，Last-Event-ID=1 回放并实际绘制恢复文本；无横向溢出或运行异常；截图 `tmp/chat-reconnect-remote.png`）
 - [x] 数据/代码产出回归（tool detail 9 + artifact rendering 13 用例，exit 0；Chrome 实际下载 `Output plan.md` 且正文一致；截图 `tmp/product-artifact-download.png`）
+- [x] 桌面入口回归（PWA manifest 8 + Quick Ask launch 2 用例，exit 0；Chrome 从 `/?quickAsk=1` 打开面板并消费参数；截图 `tmp/product-quick-ask.png`）
 - [x] UI 定向测试（基线 29 文件；修复后 8 文件 / 100 用例，覆盖 composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
 - [x] lint（聊天 ESLint + chat/app Stylelint，exit 0）
 - [x] 构建（Worker/client/blog/music 四阶段，exit 0）
