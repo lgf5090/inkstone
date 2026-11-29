@@ -9,6 +9,7 @@ import { parsePageRange } from '../../../lib/inknote/page-range'
 import { preloadPageMedia, renderPageToCanvas } from '../engine/renderer'
 import { inknoteApi } from '../api'
 import { useInknoteStore } from '../store'
+import { enhanceScanImage } from './scan-enhance'
 import { t } from '../../../lib/i18n'
 
 function canvasBlob(canvas: HTMLCanvasElement, type = 'image/jpeg', quality = 0.88): Promise<Blob | null> {
@@ -105,6 +106,7 @@ export async function commitImageAsset(
 
 export interface ScanOptions {
   title: string
+  enhance?: boolean
   onProgress?: (done: number, total: number) => void
   isCancelled?: () => boolean
 }
@@ -133,7 +135,8 @@ export async function scanImages(files: File[], notebookId: string, options: Sca
   const created = await inknoteApi.createNote({ notebookId, title: options.title.slice(0, INKNOTE_LIMITS.titleMaxLength) })
   const note = created.note
   try {
-    const first = await rasterizeImage(files[0]!, 1400)
+    const rasterize = options.enhance === false ? rasterizeImage : enhanceScanImage
+    const first = await rasterize(files[0]!, 1400)
     const pageHeight = Math.round(Math.min(1600, Math.max(400, 816 * first.height / Math.max(1, first.width))))
     await inknoteApi.updateNote(note.id, { pageWidth: 816, pageHeight, baseRev: note.rev })
     const firstPage = created.pages[0]!
@@ -143,7 +146,7 @@ export async function scanImages(files: File[], notebookId: string, options: Sca
         await purgeImportedNote(note.id)
         return { noteId: null, pages: index, cancelled: true }
       }
-      const raster = index === 0 ? first : await rasterizeImage(file, 1400)
+      const raster = index === 0 ? first : await rasterize(file, 1400)
       const asset = await inknoteApi.uploadAsset(new File([raster.blob], `scan-${index + 1}.jpg`, { type: 'image/jpeg' }), 'background', note.id)
       const content: InknotePageContent = {
         ...emptyPageContent(),

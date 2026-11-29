@@ -342,6 +342,7 @@ export const EN_US_INKNOTE = {
   'inknote.action.scan': 'Scan documents',
   'inknote.scan.title': 'Scan documents',
   'inknote.scan.hint': 'Take or choose several photos; each becomes an annotatable page.',
+  'inknote.scan.enhance': 'Auto crop, perspective correction and shadow removal',
   'inknote.scan.camera': 'Take a photo',
   'inknote.scan.album': 'Choose from the library',
   'inknote.scan.empty': 'No photos yet',

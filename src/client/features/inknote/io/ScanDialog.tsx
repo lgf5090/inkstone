@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Camera, Plus, ScanLine, Trash2 } from 'lucide-react'
 import { t } from '../../../lib/i18n'
 import { Button, IconButton } from '../../../components/primitives'
+import { Switch } from '../../../components/form'
 import { Modal } from '../../../components/overlay'
 import { scanImages } from './operations'
 import { useUi } from '../../../store/ui'
@@ -16,6 +17,7 @@ export function ScanDialog({ open, onClose, notebookId }: { open: boolean; onClo
   const toast = useUi((state) => state.toast)
   const [shots, setShots] = useState<Shot[]>([])
   const [busy, setBusy] = useState(false)
+  const [enhance, setEnhance] = useState(true)
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const cancelled = useRef(false)
   const cameraRef = useRef<HTMLInputElement>(null)
@@ -51,6 +53,7 @@ export function ScanDialog({ open, onClose, notebookId }: { open: boolean; onClo
     try {
       const result = await scanImages(shots.map((shot) => shot.file), notebookId, {
         title: t('inknote.scan.note_title', { date: new Date().toLocaleDateString() }),
+        enhance,
         onProgress: (done, total) => setProgress({ done, total }),
         isCancelled: () => cancelled.current,
       })
@@ -73,6 +76,10 @@ export function ScanDialog({ open, onClose, notebookId }: { open: boolean; onClo
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="secondary" icon={<Camera size={13}/>} onClick={() => cameraRef.current?.click()} disabled={busy}>{t('inknote.scan.camera')}</Button>
           <Button size="sm" variant="secondary" icon={<Plus size={13}/>} onClick={() => albumRef.current?.click()} disabled={busy}>{t('inknote.scan.album')}</Button>
+        </div>
+        <div className="flex items-center justify-between gap-3 rounded-[var(--r-sm)] border border-[var(--border-subtle)] px-3 py-2">
+          <span className="text-[length:var(--text-12)]">{t('inknote.scan.enhance')}</span>
+          <Switch checked={enhance} onChange={setEnhance} disabled={busy} label={t('inknote.scan.enhance')}/>
         </div>
         <input ref={cameraRef} type="file" accept="image/*" capture="environment" multiple hidden onChange={(event) => { add(event.target.files); event.target.value = '' }}/>
         <input ref={albumRef} type="file" accept="image/*" multiple hidden onChange={(event) => { add(event.target.files); event.target.value = '' }}/>

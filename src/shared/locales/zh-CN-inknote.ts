@@ -342,6 +342,7 @@ export const ZH_CN_INKNOTE = {
   'inknote.action.scan': '扫描文档',
   'inknote.scan.title': '扫描文档',
   'inknote.scan.hint': '连续拍摄或选择多张照片，每张生成一页可批注的背景。',
+  'inknote.scan.enhance': '自动裁边、透视矫正与去阴影',
   'inknote.scan.camera': '拍照',
   'inknote.scan.album': '从相册选择',
   'inknote.scan.empty': '还没有照片',
