@@ -24,14 +24,28 @@ export class SyncHub implements DurableObject {
           cardId?: string
           commentId?: string
         }
+        musicRoom?: {
+          playlistId?: string
+          revision?: number
+        }
       }
       const cursor = Number(body.cursor)
       const project = body.project
+      const musicRoom = body.musicRoom
       const boardId = project?.boardId
       const entity = project?.entity
       const validProject = typeof boardId === 'string' && boardId.length > 0
         && (entity === 'board' || entity === 'card' || entity === 'comment' || entity === 'content' || entity === 'view')
-      this.broadcast(validProject ? {
+      const musicPlaylistId = musicRoom?.playlistId
+      const musicRevision = musicRoom?.revision
+      const validMusicRoom = typeof musicPlaylistId === 'string' && musicPlaylistId.length > 0
+        && typeof musicRevision === 'number' && Number.isSafeInteger(musicRevision) && musicRevision > 0
+      this.broadcast(validMusicRoom ? {
+        type: 'music-room-changed',
+        playlistId: musicPlaylistId.slice(0, 128),
+        revision: musicRevision,
+        origin: typeof body.origin === 'string' ? body.origin.slice(0, 128) : null,
+      } : validProject ? {
         type: 'project-changed',
         cursor: Number.isSafeInteger(cursor) && cursor >= 0 ? cursor : 0,
         origin: typeof body.origin === 'string' ? body.origin.slice(0, 128) : null,
@@ -119,6 +133,10 @@ export async function notifySyncHub(
     cardId?: string
     commentId?: string
   },
+  musicRoom?: {
+    playlistId: string
+    revision: number
+  },
 ): Promise<void> {
   if (!namespace) return
   try {
@@ -129,7 +147,7 @@ export async function notifySyncHub(
         'Content-Type': 'application/json',
         ...(authKey ? { 'X-Inkstone-Internal': authKey } : {}),
       },
-      body: JSON.stringify({ cursor, origin, ...(project ? { project } : {}) }),
+      body: JSON.stringify({ cursor, origin, ...(project ? { project } : {}), ...(musicRoom ? { musicRoom } : {}) }),
     })
   } catch (err) {
 

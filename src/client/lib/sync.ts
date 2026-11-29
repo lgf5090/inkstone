@@ -9,6 +9,7 @@ import { applyTodoSync } from '../features/todos/store'
 import { acknowledgeOutboxBaseAdvanced, acknowledgeOutboxResult, useNotes } from '../store/notes'
 import { useSession } from '../store/session'
 import { emitProjectRealtime } from '../features/project/realtime-events'
+import { emitMusicRoomRealtime } from '../features/music/realtime-events'
 
 
 const HEARTBEAT_MS = 25_000
@@ -230,6 +231,14 @@ export class SyncEngine {
       })
       return
     }
+    if (payload.type === 'music-room-changed') {
+      emitMusicRoomRealtime({
+        playlistId: payload.playlistId,
+        revision: payload.revision,
+        origin: payload.origin,
+      })
+      return
+    }
     if (payload.type === 'local-write') {
 
 
@@ -315,6 +324,23 @@ export class SyncEngine {
               entity: message.entity,
               ...(message.cardId ? { cardId: message.cardId } : {}),
               ...(message.commentId ? { commentId: message.commentId } : {}),
+            })
+          }
+          return
+        }
+        if (message.type === 'music-room-changed') {
+          this.broadcast.post({
+            type: 'music-room-changed',
+            clientId: CLIENT_ID,
+            playlistId: message.playlistId,
+            revision: message.revision,
+            origin: message.origin,
+          })
+          if (message.origin !== CLIENT_ID) {
+            emitMusicRoomRealtime({
+              playlistId: message.playlistId,
+              revision: message.revision,
+              origin: message.origin,
             })
           }
           return
@@ -568,6 +594,11 @@ function isRealtimeMessage(value: unknown): value is RealtimeMessage {  if (!val
       (message.origin === null || typeof message.origin === 'string') &&
       (message.cardId === undefined || typeof message.cardId === 'string') &&
       (message.commentId === undefined || typeof message.commentId === 'string')
+  }
+  if (message.type === 'music-room-changed') {
+    return typeof message.playlistId === 'string' && message.playlistId.length > 0 &&
+      typeof message.revision === 'number' && Number.isSafeInteger(message.revision) && message.revision > 0 &&
+      (message.origin === null || typeof message.origin === 'string')
   }
   return message.type === 'changed' &&
     typeof message.cursor === 'number' &&

@@ -53,6 +53,7 @@ import { MusicSmartPlaylistStore } from '../music/smart-playlist-store'
 import { MusicPodcastProgressStore, MUSIC_PODCAST_PROGRESS_MAX_MS } from '../music/podcast-progress-store'
 import { MusicPlaybackStateStore } from '../music/playback-state-store'
 import { listInvites } from '../music/playlist-members'
+import { getMusicListeningRoom, notifyMusicListeningRoom } from '../music/listening-room'
 
 const TITLE_MAX = 500
 const NAME_MAX = 200
@@ -691,6 +692,12 @@ musicLibraryRoutes.delete('/playlists/:id/cover', async (c) => {
 musicLibraryRoutes.delete('/playlists/:id', async (c) => {
   const id = c.req.param('id')
   const store = new MusicStore(c.env.DB, c.get('userId'))
+  const playlist = await store.getPlaylist(id)
+  if (!playlist) throw ApiError.notFound('That playlist does not exist')
+  const room = await getMusicListeningRoom(c.env.DB, c.get('userId'), id)
+  if (room) {
+    await notifyMusicListeningRoom(c.env, c.get('userId'), id, room.revision, c.req.header('X-Inkstone-Origin') ?? null)
+  }
   const coverKey = await store.getPlaylistCoverKey(id)
   if (!(await store.deletePlaylist(id))) throw ApiError.notFound('That playlist does not exist')
   // The cover is a ledger object like audio; its row is the last reference, so drop the bytes and

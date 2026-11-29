@@ -1321,6 +1321,7 @@ export type RealtimeMessage =
       cardId?: string
       commentId?: string
     }
+  | { type: 'music-room-changed'; playlistId: string; revision: number; origin: string | null }
   | { type: 'ping' }
   | { type: 'pong'; serverTime: number }
 

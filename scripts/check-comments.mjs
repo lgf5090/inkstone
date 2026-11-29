@@ -42985,12 +42985,12 @@ const allowed = new Map([
     "/** Trim to the same ceiling `MusicStore.recordHistory` enforces, keeping the newest plays. */",
   ]],
   ["src/worker/music/cleanup.ts", [
-    "/**\n * Maintenance for the music module's durable bookkeeping.\n *\n * Three kinds of state can outlive the request that created them: R2 keys whose delete failed, upload\n * jobs the browser abandoned mid-multipart, and download rows that were queued while the queue alarm\n * could not be reached. The hourly sweep owns all three so a transient failure becomes a retry rather\n * than a permanent leak.\n */",
     "// One bad key must not keep the rest queued forever: retry each key so the successful ones can",
     "// leave the queue and only the genuine failures come back next hour.",
     "// A failed cover/audio discard can leave its ledger row behind; releasing it here keeps the",
     "// quota equal to the bytes that still exist.",
     "// A completion that won the race is fine; the next sweep will see its terminal status.",
+    "/**\n * Maintenance for the music module's durable bookkeeping.\n *\n * Three kinds of state can outlive the request that created them: R2 keys whose delete failed, upload\n * jobs the browser abandoned mid-multipart, and download rows that were queued while the queue alarm\n * could not be reached. The hourly sweep owns all three so a transient failure becomes a retry rather\n * than a permanent leak. Expired listening rooms are removed in the same sweep.\n */",
   ]],
   ["src/worker/music/cloud/alist.ts", [
     "/** A 64 MB upload through a slow edge can take minutes; the body deadline is not a header deadline. */",

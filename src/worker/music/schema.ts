@@ -103,6 +103,21 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_music_playlist_member_owner
     ON music_playlist_member(owner_user_id, playlist_id, status)`,
 
+  `CREATE TABLE IF NOT EXISTS music_listening_room (
+    user_id TEXT NOT NULL,
+    playlist_id TEXT NOT NULL,
+    current_track_id TEXT,
+    status TEXT NOT NULL CHECK (status IN ('playing', 'paused')),
+    position_ms INTEGER NOT NULL DEFAULT 0,
+    revision INTEGER NOT NULL DEFAULT 1,
+    updated_at INTEGER NOT NULL,
+    host_seen_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, playlist_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_music_listening_room_expiry
+    ON music_listening_room(expires_at)`,
+
   `CREATE TABLE IF NOT EXISTS music_playlist_item (
     user_id TEXT NOT NULL,
     playlist_id TEXT NOT NULL,
@@ -384,6 +399,7 @@ export const MUSIC_REQUIRED_TABLES: readonly string[] = [
   'music_playlist_folder',
   'music_playlist',
   'music_playlist_member',
+  'music_listening_room',
   'music_playlist_item',
   'music_favorite',
   'music_play_daily',
@@ -419,6 +435,7 @@ export const MUSIC_REQUIRED_INDEXES: readonly string[] = [
   'idx_music_playlist_share',
   'idx_music_playlist_member_invites',
   'idx_music_playlist_member_owner',
+  'idx_music_listening_room_expiry',
   'idx_music_playlist_item_order',
   'idx_music_playlist_item_track',
   'idx_music_playlist_item_track_access',
@@ -450,6 +467,10 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
   music_playlist_folder: ['user_id', 'id', 'name', 'sort_order', 'created_at', 'updated_at'],
   music_playlist_member: [
     'user_id', 'owner_user_id', 'playlist_id', 'role', 'status', 'created_at', 'updated_at',
+  ],
+  music_listening_room: [
+    'user_id', 'playlist_id', 'current_track_id', 'status', 'position_ms', 'revision',
+    'updated_at', 'host_seen_at', 'expires_at',
   ],
   music_playlist: [
     'user_id', 'id', 'name', 'description', 'cover_url', 'cover_key', 'provider', 'provider_id',

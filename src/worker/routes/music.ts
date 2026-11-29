@@ -25,6 +25,7 @@ import { createMusicCommentsRoutes } from './music-comments'
 import { musicDriveRoutes } from './music-drive'
 import { musicLibraryRoutes } from './music-library'
 import { musicPlaylistMemberRoutes } from './music-playlist-members'
+import { musicListeningRoutes } from './music-listening'
 import { createMusicAccountRoutes } from './music-account'
 import { musicDownloadRoutes } from './music-downloads'
 import { musicFileRoutes } from './music-files'
@@ -270,6 +271,7 @@ const deps: MusicRouteDeps = {
 // prefix and discovery is the only app left at the root, registered last.
 musicRoutes.route('/library', musicLibraryRoutes)
 musicRoutes.route('/library', musicPlaylistMemberRoutes)
+musicRoutes.route('/library', musicListeningRoutes)
 musicRoutes.route('/library/scrobble', musicScrobbleRoutes)
 musicRoutes.route('/account', createMusicAccountRoutes(deps))
 musicRoutes.route('/media', musicFileRoutes)

@@ -55,6 +55,8 @@ import { useTrackLyrics } from './LyricPanel'
 import { selectCurrentTrack, useMusicPlayer } from '../store/player'
 import { useMusicLibrary } from '../store/library'
 import { useMusicSettings } from '../store/settings'
+import { useMusicListening } from '../store/listening'
+import { useListeningRoomSync } from '../store/use-listening-sync'
 import { useMusicUi } from '../store/ui'
 import { useMusicToolEffects } from '../use-tool-effects'
 import { useMusicShortcuts } from '../shortcuts'
@@ -137,10 +139,13 @@ export function FloatingMusicPlayer(): ReactElement | null {
   // reading a note has to be heard, and that frame never mounted MusicApp at all.
   useMusicToolEffects()
   useMusicShortcuts()
+  useListeningRoomSync()
   const pathname = usePathname()
   const hidden = pathname.startsWith('/music') || pathname.startsWith('/m/')
   const current = useMusicPlayer(selectCurrentTrack)
   const status = useMusicPlayer((state) => state.status)
+  const awaitingGesture = useMusicPlayer((state) => state.awaitingGesture)
+  const listeningRole = useMusicListening((state) => state.role)
   const positionMs = useMusicPlayer((state) => state.positionMs)
   const durationMs = useMusicPlayer((state) => state.durationMs)
   const volume = useMusicPlayer((state) => state.volume)
@@ -398,6 +403,11 @@ export function FloatingMusicPlayer(): ReactElement | null {
               <GripHorizontal size={15} />
             </span>
             <span className="music-floating__heading">{musicText('music.floating.title')}</span>
+            {listeningRole && (
+              <span className="rounded-full bg-[var(--bg-hover)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                {musicText(listeningRole === 'owner' ? 'music.listening.host' : 'music.listening.following')}
+              </span>
+            )}
             <span
               className={playing ? 'music-floating__equalizer music-floating__equalizer--playing' : 'music-floating__equalizer'}
               aria-hidden="true"
@@ -434,7 +444,9 @@ export function FloatingMusicPlayer(): ReactElement | null {
             />
             <span className="music-floating__text">
               <span className="music-floating__title" title={current.title}>{current.title}</span>
-              <span className="music-floating__artist">{musicArtistNames(current)}</span>
+              <span className="music-floating__artist">
+                {awaitingGesture ? musicText('music.playbar.resume') : musicArtistNames(current)}
+              </span>
             </span>
             <IconButton
               label={musicText(favorite ? 'music.song.unfavorite' : 'music.song.favorite')}

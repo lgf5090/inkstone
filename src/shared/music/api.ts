@@ -164,6 +164,27 @@ export interface MusicPlaylistDetail {
   hasMore: boolean
 }
 
+export type MusicListeningStatus = 'playing' | 'paused'
+
+export interface MusicListeningRoom {
+  playlistId: string
+  currentTrackId: string | null
+  status: MusicListeningStatus
+  positionMs: number
+  revision: number
+  updatedAt: number
+  hostSeenAt: number
+  expiresAt: number
+}
+
+export interface MusicListeningRoomUpdate {
+  expectedRevision: number
+  currentTrackId: string | null
+  status: MusicListeningStatus
+  positionMs: number
+  heartbeat?: boolean
+}
+
 export interface MusicAlbumDetail {
   album: MusicAlbumSummary
   description: string

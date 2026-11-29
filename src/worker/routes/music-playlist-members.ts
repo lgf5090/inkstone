@@ -6,6 +6,7 @@ import { checkRateLimit, createMinuteBudget } from '../lib/rate-limit'
 import { readJson } from '../lib/request'
 import { requireAuth } from '../middleware/auth'
 import { MusicStore } from '../music/store'
+import { getMusicListeningRoom, notifyMusicListeningRoomUser } from '../music/listening-room'
 import {
   findMemberAccount,
   inviteMember,
@@ -63,6 +64,10 @@ musicPlaylistMemberRoutes.delete('/playlists/:id/members/:memberId', async (c) =
   const memberId = playlistId(c.req.param('memberId'))
   await ownedPlaylist(c, id)
   if (await removeMember(c.env.DB, ownerId, id, memberId) === 0) throw ApiError.notFound('Member not found')
+  const room = await getMusicListeningRoom(c.env.DB, ownerId, id)
+  if (room) {
+    await notifyMusicListeningRoomUser(c.env, memberId, id, room.revision, c.req.header('X-Inkstone-Origin') ?? null)
+  }
   return c.json({ ok: true })
 })
 

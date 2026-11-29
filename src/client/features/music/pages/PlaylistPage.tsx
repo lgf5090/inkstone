@@ -8,7 +8,7 @@
  * the player queued, which remains the list the pressed row came from.
  */
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
-import { LocateFixed, MoreHorizontal, Play, Rows3, Search, Trash2 } from 'lucide-react'
+import { Headphones, LocateFixed, MoreHorizontal, Play, Rows3, Search, Trash2 } from 'lucide-react'
 import { musicArtistNames } from '@shared/music/format'
 import { Button, IconButton } from '../../../components/primitives'
 import { Input } from '../../../components/form'
@@ -24,6 +24,7 @@ import { musicText } from '../components/labels'
 import { useMusicQuery } from '../query'
 import { useMusicLibrary } from '../store/library'
 import { selectCurrentTrack, useMusicPlayer } from '../store/player'
+import { useMusicListening } from '../store/listening'
 import { similarPlaylists } from '../recommendations'
 import { DetailHero, DetailHeroSkeleton } from './parts/Hero'
 import { MusicCard } from './parts/MediaCards'
@@ -49,6 +50,11 @@ export function PlaylistPage({ id }: PlaylistPageProps): ReactElement {
   const current = useMusicPlayer(selectCurrentTrack)
   const localPlaylists = useMusicLibrary((state) => state.playlists)
   const localPlaylist = localPlaylists.find((playlist) => playlist.id === id) ?? null
+  const listeningPlaylistId = useMusicListening((state) => state.playlistId)
+  const listeningLoading = useMusicListening((state) => state.loading)
+  const loadListening = useMusicListening((state) => state.load)
+  const startListening = useMusicListening((state) => state.start)
+  const leaveListening = useMusicListening((state) => state.leave)
   // A Netease playlist id is numeric; a local one is a generated 26-character id. This keeps a
   // deep link correct on the first render, before the library store has answered.
   const provider = localPlaylist ? 'local' : /^\d+$/.test(id) ? 'netease' : 'local'
@@ -70,6 +76,16 @@ export function PlaylistPage({ id }: PlaylistPageProps): ReactElement {
     playAllController.current?.abort()
     playAllController.current = null
   }, [])
+
+  useEffect(() => {
+    if (localPlaylist) void loadListening(localPlaylist.id, localPlaylist.role)
+  }, [localPlaylist?.id, localPlaylist?.role, loadListening])
+
+  useEffect(() => {
+    if (!localPlaylist || localPlaylist.role !== 'editor' || listeningPlaylistId === localPlaylist.id) return
+    const timer = window.setInterval(() => { void loadListening(localPlaylist.id, 'editor') }, 5_000)
+    return () => window.clearInterval(timer)
+  }, [localPlaylist?.id, localPlaylist?.role, listeningPlaylistId, loadListening])
 
   const detail = query.data?.playlist.id === id ? query.data : null
   const tracks = detail?.tracks ?? []
@@ -204,6 +220,31 @@ export function PlaylistPage({ id }: PlaylistPageProps): ReactElement {
             >
               {musicText('music.common.play_all')}
             </Button>
+            {localPlaylist && (
+              <Button
+                variant="secondary"
+                icon={<Headphones size={14} />}
+                loading={listeningLoading}
+                disabled={listeningPlaylistId !== id && localPlaylist.role === 'editor'}
+                onClick={() => {
+                  if (listeningPlaylistId === id) {
+                    void leaveListening()
+                    return
+                  }
+                  if (localPlaylist.role === 'owner') {
+                    void startListening(id, currentInList ? current?.id ?? null : null).catch((error: unknown) => {
+                      toastFailure(musicText('music.listening.start_failed'), error)
+                    })
+                  }
+                }}
+              >
+                {musicText(listeningPlaylistId === id
+                  ? 'music.listening.leave'
+                  : localPlaylist.role === 'owner'
+                    ? 'music.listening.start'
+                    : 'music.listening.waiting')}
+              </Button>
+            )}
             {localPlaylist && (
               <PlaylistMenu
                 playlist={localPlaylist}

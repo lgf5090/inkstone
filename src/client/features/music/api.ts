@@ -19,6 +19,8 @@ import type {
   MusicHistorySummary,
   MusicHome,
   MusicLibraryPayload,
+  MusicListeningRoom,
+  MusicListeningRoomUpdate,
   MusicLyricResponse,
   MusicMvDetail,
   MusicMvSummary,
@@ -393,6 +395,15 @@ export const musicApi = {
     request<MusicPlaylist>(`/api/music/library/playlists/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch }),
   deletePlaylist: (id: string) =>
     request<{ ok: true }>(`/api/music/library/playlists/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  listeningRoom: (id: string) =>
+    request<{ room: MusicListeningRoom | null }>(`/api/music/library/listening/${encodeURIComponent(id)}`),
+  updateListeningRoom: (id: string, input: MusicListeningRoomUpdate) =>
+    request<{ room: MusicListeningRoom }>(`/api/music/library/listening/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: input,
+    }),
+  closeListeningRoom: (id: string) =>
+    request<{ ok: true }>(`/api/music/library/listening/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   playlistItems: (id: string, page = 1, limit = 100) =>
     request<{ items: MusicTrack[]; total: number; hasMore: boolean }>(
       `/api/music/library/playlists/${encodeURIComponent(id)}/items${query({ page, limit })}`,
