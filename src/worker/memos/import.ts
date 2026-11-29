@@ -8,6 +8,8 @@ import {
   MEMO_IMPORT_EXPANDED_MAX_BYTES,
   MEMO_IMPORT_EXPANSION_RATIO,
   MEMO_IMPORT_MANIFEST_MAX_BYTES,
+  MEMO_IMPORT_MAX_ACTIVE_SESSIONS,
+  MEMO_IMPORT_MAX_STAGED_BYTES,
   MEMO_IMPORT_MAX_ENTRIES,
   MEMO_IMPORT_RECORD_MAX_BYTES,
   MEMO_IMPORT_SESSION_TTL_MS,
@@ -278,13 +280,34 @@ export async function createMemoImportSession(
     const { meta } = await env.DB.prepare(
       `INSERT OR IGNORE INTO memos_import_sessions (
          id, user_id, filename, total_size, received, storage_key, created_at, expires_at
-       ) VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7)`,
+       )
+       SELECT ?1, ?2, ?3, ?4, 0, ?5, ?6, ?7
+        WHERE (SELECT COUNT(*) FROM memos_import_sessions WHERE user_id = ?2 AND expires_at > ?6) < ?8
+          AND (SELECT COALESCE(SUM(total_size), 0) FROM memos_import_sessions WHERE user_id = ?2 AND expires_at > ?6) + ?4 <= ?9`,
     )
-      .bind(id, userId, filename, totalSize, storageKey, now, expiresAt)
+      .bind(
+        id,
+        userId,
+        filename,
+        totalSize,
+        storageKey,
+        now,
+        expiresAt,
+        MEMO_IMPORT_MAX_ACTIVE_SESSIONS,
+        MEMO_IMPORT_MAX_STAGED_BYTES,
+      )
       .run()
     if (meta.changes) {
       return { id, filename, totalSize, received: 0, chunkSize: MEMO_IMPORT_CHUNK_BYTES, expiresAt }
     }
+  }
+  const usage = await env.DB.prepare(
+    `SELECT COUNT(*) AS active, COALESCE(SUM(total_size), 0) AS staged
+       FROM memos_import_sessions WHERE user_id = ?1 AND expires_at > ?2`,
+  ).bind(userId, now).first<{ active: number; staged: number }>()
+  if (Number(usage?.active ?? 0) >= MEMO_IMPORT_MAX_ACTIVE_SESSIONS
+    || Number(usage?.staged ?? 0) + totalSize > MEMO_IMPORT_MAX_STAGED_BYTES) {
+    throw new MemoImportError(409, 'memo_import_conflict', 'The account has too many active import sessions or too much staged data')
   }
   throw ApiError.conflict('Could not create an import session. Try again')
 }
@@ -780,6 +803,27 @@ async function loadActiveSession(
     throw ApiError.notFound('Import session not found or expired')
   }
   return session
+}
+
+export async function pruneExpiredMemoImportSessions(env: Env, now: number, limit = 20): Promise<number> {
+  const { results } = await env.DB.prepare(
+    `SELECT ${IMPORT_SESSION_COLUMNS} FROM memos_import_sessions
+      WHERE expires_at <= ?1 ORDER BY expires_at ASC, id ASC LIMIT ?2`,
+  )
+    .bind(now, Math.max(1, Math.min(100, limit)))
+    .all<ImportSessionRow>()
+  for (const session of results) {
+    const { meta } = await env.DB.prepare('DELETE FROM memos_import_sessions WHERE id = ?1 AND user_id = ?2')
+      .bind(session.id, session.user_id)
+      .run()
+    if (!meta.changes) continue
+    try {
+      await deleteSessionObjects(env, session)
+    } catch (error) {
+      console.warn('[inkstone] Expired import staging could not be removed:', error)
+    }
+  }
+  return results.length
 }
 
 async function purgeExpiredSessions(env: Env, userId: string, now: number): Promise<void> {

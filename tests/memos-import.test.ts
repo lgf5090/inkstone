@@ -8,6 +8,8 @@ import {
   MEMO_CIPHER_PREFIX,
   MEMO_IMPORT_CHUNK_BYTES,
   MEMO_IMPORT_MANIFEST_MAX_BYTES,
+  MEMO_IMPORT_MAX_ACTIVE_SESSIONS,
+  MEMO_IMPORT_MAX_STAGED_BYTES,
   MEMO_IMPORT_RECORD_MAX_BYTES,
 } from '../src/shared/memos/constants'
 import type {
@@ -19,7 +21,7 @@ import type {
 import { initializeDatabase } from '../src/worker/db/schema'
 import type { AppBindings, Env } from '../src/worker/env'
 import { errorResponse } from '../src/worker/lib/errors'
-import { createMemoImportSession } from '../src/worker/memos/import'
+import { createMemoImportSession, pruneExpiredMemoImportSessions } from '../src/worker/memos/import'
 import { memoTransferRoutes } from '../src/worker/routes/memos/transfer'
 import {
   testBindings,
@@ -880,6 +882,38 @@ describe('memo import sessions', () => {
       source.env,
     )
     expect(again.status).toBe(404)
+  })
+
+  it('enforces active-session and staged-byte budgets', async () => {
+    const half = MEMO_IMPORT_MAX_STAGED_BYTES / 2
+    await createSession(source, ALICE, half)
+    await createSession(source, ALICE, half)
+    const overBytes = await jsonRequest(source, ALICE, '/api/memos/import/sessions', 'POST', {
+      filename: 'too-much.zip',
+      totalSize: 1,
+    })
+    expect(overBytes.status).toBe(409)
+    expect((await overBytes.json() as { error: { code: string } }).error.code).toBe('memo_import_conflict')
+
+    const target = await createInstance()
+    insertUser(target, CHARLIE, 'charlie', 'Charlie')
+    for (let index = 0; index < MEMO_IMPORT_MAX_ACTIVE_SESSIONS; index += 1) {
+      await createSession(target, CHARLIE, 1)
+    }
+    const overCount = await jsonRequest(target, CHARLIE, '/api/memos/import/sessions', 'POST', {
+      filename: 'too-many.zip',
+      totalSize: 1,
+    })
+    expect(overCount.status).toBe(409)
+  })
+
+  it('prunes expired sessions across accounts', async () => {
+    const target = await createInstance()
+    insertUser(target, CHARLIE, 'charlie', 'Charlie')
+    const session = await createSession(target, CHARLIE, 10)
+    run(target, 'UPDATE memos_import_sessions SET expires_at = 0 WHERE id = ?', session.id)
+    await expect(pruneExpiredMemoImportSessions(target.env, Math.floor(Date.now() / 1000))).resolves.toBe(1)
+    expect(queryOne(target, 'SELECT id FROM memos_import_sessions WHERE id = ?', session.id)).toBeUndefined()
   })
 
   it('expires sessions after their TTL', async () => {
