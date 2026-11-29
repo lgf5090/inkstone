@@ -38,7 +38,7 @@ export function SimilarTracks({
   return (
     <section aria-labelledby={titleId} className="flex flex-col gap-[var(--sp-3)]">
       <SectionHeader id={titleId} title={title} description={description} />
-      <ul className="grid gap-[var(--sp-2)] md:grid-cols-2">
+      <ul className="grid gap-[var(--sp-2)] xl:grid-cols-2">
         {recommendations.map(({ item, reason }) => (
           <li key={item.id}>
             <button
