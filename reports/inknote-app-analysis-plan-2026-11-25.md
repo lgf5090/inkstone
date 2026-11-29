@@ -631,7 +631,7 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - [ ] G-06 分享与协作
 - [ ] G-07 单篇版本历史
 - [ ] G-08 书写辅助/扫描增强
-- [ ] G-09 选中内容自由变换
+- [x] G-09 选中内容自由变换（`18a8c2a93`；混合选择统一旋转、改色、改线宽，文本/图片任意角度与旋转边界；85 项测试、类型、i18n、comments、build 通过，外部 Chrome 90°/ff0000/4.5 落库）
 - [ ] G-10 链接/书签
 - [x] G-11 贴纸/形状填充（`583d2da9f`；封闭形状 fill 往返/渲染/预览，贴纸 PNG 资产与 sticker 标签；78 项测试、类型、i18n、comments、build 通过，外部 Chrome rect/fill 与 ⭐ 落库）
 - [ ] G-12 录音转写/关键词定位
@@ -664,6 +664,7 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - 2026-11-29：CODE-03/05 完成，commit `676a2b4eb`；54 项 UI 测试、typecheck/typecheck:tests、eslint、build 通过；外部 Chrome 页面框 860×1113、比例 816/1056。
 - 2026-11-29：CODE-04 完成，commit `d466b53d6`；12 项回归测试、typecheck/typecheck:tests、eslint、comments、build 通过；外部 Chrome 连续两次保存后封面 URL 从 v=1795974474562 刷新到 v=1795974505898。
 - 2026-11-29：G-04/G-11 完成，G-05 裁定暂缓；G-11 commit `583d2da9f`，78 项测试、typecheck/typecheck:tests、eslint、i18n、comments、build 通过；外部 Chrome rect fill=#1e293b、sticker=⭐ 落库且控制台无错误。
+- 2026-11-29：G-09 完成，commit `18a8c2a93`；85 项测试、typecheck/typecheck:tests、eslint、i18n、comments、build 通过；外部 Chrome 混合选择 90°、#ff0000、线宽 4.5 落库且控制台无错误。
 
 ## Sources
 
