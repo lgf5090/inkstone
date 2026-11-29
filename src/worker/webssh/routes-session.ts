@@ -14,11 +14,14 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { isValidId, newId } from '../lib/id'
 import { readJson, requestClientIp } from '../lib/request'
+import { createMinuteBudget } from '../lib/rate-limit'
 import { hashAuditValue, recordAudit } from './audit'
 import {
   WEBSSH_API_PREFIX,
-  WEBSSH_IDLE_TIMEOUT_MS,
   WEBSSH_MAX_ACTIVE_SESSIONS_PER_USER,
+  WEBSSH_MAX_SESSION_LIFETIME_MS,
+  WEBSSH_PENDING_TTL_MS,
+  WEBSSH_SESSION_CREATE_RATE_PER_MINUTE,
 } from './constants'
 import {
   consumeTicket,
@@ -27,10 +30,15 @@ import {
   WEBSSH_TICKET_TOKEN_MAX_LENGTH,
 } from './session-ticket'
 import { normalizeTerminalSize } from './ssh/types'
-import { isWebsshRegionHint, parseHostEgress, resolveEgressPlan } from './egress'
+import { isProxyAllowed, isWebsshRegionHint, parseHostEgress, resolveEgressPlan } from './egress'
 import { readWebsshSettings } from './settings'
 
 export const websshSessionRoutes = new Hono<AppBindings>()
+
+const consumeSessionCreateBudget = createMinuteBudget(
+  WEBSSH_SESSION_CREATE_RATE_PER_MINUTE,
+  'Too many WebSSH session creation attempts; try again shortly',
+)
 
 interface HostRow {
   id: string
@@ -110,6 +118,7 @@ websshSessionRoutes.post('/sessions', async (c) => {
   const size = normalizeTerminalSize(body.cols ?? 120, body.rows ?? 40)
   if (!size) throw ApiError.badRequest('Invalid terminal size')
   if (!c.env.WEBSSH_SESSION) throw new ApiError(503, 'storage_unavailable', 'The WebSSH session runtime is not bound')
+  consumeSessionCreateBudget(userId)
 
   const host = await loadHost(c, userId, body.hostId)
   const settings = await readWebsshSettings(c.env.DB, userId)
@@ -119,50 +128,48 @@ websshSessionRoutes.post('/sessions', async (c) => {
     regionOverride: requestedRegion && requestedRegion !== 'auto' ? requestedRegion : undefined,
     retryFrom: retryFromRegion || undefined,
   })
-  if (!plan.available) {
-    throw new ApiError(
-      400,
-      'egress_mode_unavailable',
-      'Relay egress modes need a relay node and are not available yet',
-    )
+  if ((plan.mode === 'socks5' || plan.mode === 'http-connect')
+    && !isProxyAllowed(plan.proxy, settings.egress.proxyAllowlist)) {
+    throw ApiError.forbidden('This proxy host and port are not in the account allowlist')
   }
   const region = plan.regionHint
 
   const db = c.env.DB
   const now = Date.now()
-  // Close rows whose owner never completed the upgrade (or whose DO vanished) before counting,
-  // then count only the rows a client could still attach to.
+  // Pending upgrades get a ticket-plus-reconnect grace period. Live rows are never swept merely
+  // because output is quiet; the DO owns their input-idle and maximum-lifetime timers.
   await db.prepare(
     `UPDATE webssh_sessions
         SET status = 'closed', ended_at = ?2, close_reason = 'stale'
-      WHERE user_id = ?1 AND status IN ('pending', 'connecting', 'active') AND last_activity_at < ?3`,
+      WHERE user_id = ?1 AND ended_at IS NULL
+        AND ((status = 'pending' AND last_activity_at < ?3)
+          OR (status IN ('connecting', 'active') AND started_at < ?4))`,
   )
-    .bind(userId, now, now - WEBSSH_IDLE_TIMEOUT_MS)
+    .bind(userId, now, now - WEBSSH_PENDING_TTL_MS, now - WEBSSH_MAX_SESSION_LIFETIME_MS)
     .run()
-  const active = await db.prepare(
-    `SELECT COUNT(*) AS count FROM webssh_sessions
-      WHERE user_id = ?1 AND status IN ('pending', 'connecting', 'active')`,
+
+  const sessionId = newId()
+  const ipHash = await hashAuditValue(requestClientIp(c))
+  const userAgentHash = await hashAuditValue(c.req.header('User-Agent') ?? '')
+  // The slot check and insert share one SQL statement so concurrent requests cannot both take the
+  // final slot. The generated id is returned only when the guarded insert actually happened.
+  const inserted = await db.prepare(
+    `INSERT INTO webssh_sessions
+       (id, user_id, host_id, status, client_ip_hash, user_agent_hash, started_at, last_activity_at, region)
+     SELECT ?1, ?2, ?3, 'pending', ?4, ?5, ?6, ?6, ?7
+      WHERE (SELECT COUNT(*) FROM webssh_sessions
+              WHERE user_id = ?2 AND status IN ('pending', 'connecting', 'active')) < ?8
+     RETURNING id`,
   )
-    .bind(userId)
-    .first<{ count: number }>()
-  if (Number(active?.count ?? 0) >= WEBSSH_MAX_ACTIVE_SESSIONS_PER_USER) {
+    .bind(sessionId, userId, body.hostId, ipHash, userAgentHash, now, region, WEBSSH_MAX_ACTIVE_SESSIONS_PER_USER)
+    .first<{ id: string }>()
+  if (!inserted) {
     throw new ApiError(
       429,
       'too_many_attempts',
       `At most ${WEBSSH_MAX_ACTIVE_SESSIONS_PER_USER} WebSSH sessions may be open at once`,
     )
   }
-
-  const sessionId = newId()
-  const ipHash = await hashAuditValue(requestClientIp(c))
-  const userAgentHash = await hashAuditValue(c.req.header('User-Agent') ?? '')
-  await db.prepare(
-    `INSERT INTO webssh_sessions
-       (id, user_id, host_id, status, client_ip_hash, user_agent_hash, started_at, last_activity_at, region)
-     VALUES (?1, ?2, ?3, 'pending', ?4, ?5, ?6, ?6, ?7)`,
-  )
-    .bind(sessionId, userId, body.hostId, ipHash, userAgentHash, now, region)
-    .run()
   audit(c, {
     eventType: 'session_create',
     sessionId,
@@ -173,6 +180,7 @@ websshSessionRoutes.post('/sessions', async (c) => {
       region,
       regionSource: plan.regionSource,
       mode: plan.mode,
+      via: plan.mode === 'jump' ? plan.jumpHostId : plan.mode === 'direct' ? '' : `${plan.proxy.host}:${plan.proxy.port}`,
     },
   })
   if (retryFromRegion && retryFromRegion !== region) {
