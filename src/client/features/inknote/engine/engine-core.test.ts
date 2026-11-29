@@ -393,6 +393,15 @@ describe('engine lifecycle and viewport', () => {
     expect(page.strokes).toHaveLength(1)
   })
 
+  it('reports pointer interaction until the stroke is committed or cancelled', () => {
+    const { engine, canvas } = setup()
+    expect(engine.isInteracting()).toBe(false)
+    canvas.dispatchEvent(pointerEvent('pointerdown', { x: 100, y: 100 }))
+    expect(engine.isInteracting()).toBe(true)
+    canvas.dispatchEvent(pointerEvent('pointerup', { x: 120, y: 120 }))
+    expect(engine.isInteracting()).toBe(false)
+  })
+
   it('pans with the right mouse button and never draws it as ink', () => {
     const { engine, canvas, page } = setup()
     const before = engine.getViewport()

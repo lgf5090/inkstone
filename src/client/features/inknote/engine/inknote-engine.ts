@@ -614,6 +614,10 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     return true
   }
 
+  isInteracting(): boolean {
+    return Boolean(this.activeStroke || this.curShape || this.lassoPath || this.selectionMove || this.selectionScale || this.gesture || this.pan || this.touchScroll || this.pointers.size)
+  }
+
   setPlaybackLock(locked: boolean): void {
     this.playbackLock = locked
     if (locked) {

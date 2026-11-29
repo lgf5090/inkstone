@@ -169,6 +169,7 @@ export function InknoteApp() {
       if (data?.type !== 'page-saved' || !data.noteId || !data.pageId || typeof data.rev !== 'number') return
       const state = useInknoteStore.getState()
       if (state.note?.id !== data.noteId || state.saveState !== 'saved') return
+      if (engineRef.current?.isInteracting()) return
       const page = state.pages.find((entry) => entry.id === data.pageId)
       if (!page || page.rev >= data.rev) return
       void state.openNote(data.noteId, state.activePageIndex)
