@@ -711,7 +711,7 @@ npm run build
 | UI-STOP-04 | P1 | TODO | - | - |
 | DATA-FIX-01 | P1 | DONE | 378743da5 | 占位符绑定 58 项通过 |
 | DATA-FIX-03 | P1 | DONE | 378743da5 | 迁移/dump 20 项通过 |
-| DATA-FIX-06 | P1 | DONE | 待提交 | CSV 严格解析 17 项通过 |
+| DATA-FIX-06 | P1 | DONE | 81ed71356 | CSV 严格解析 17 项通过 |
 | UI-FIX-02 | P1 | DONE | 378743da5 | 部分结果保留与同步执行锁通过 |
 | DATA-FIX-02/04/05/07/08 | P1 | TODO | - | - |
 | UI-FIX-01/03/04 | P1 | TODO | - | - |
