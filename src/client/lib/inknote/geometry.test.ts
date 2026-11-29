@@ -58,6 +58,18 @@ function page(): InknotePageContent {
   }
 }
 
+describe('selectionBounds', () => {
+  it('uses the rotated footprint of an image', () => {
+    const content = page()
+    content.images[0] = { ...content.images[0]!, x: 0.1, y: 0.1, w: 0.2, h: 0.1, rot: 90 }
+    const box = selectionBounds(content, ['i:i1'], { width: 100, height: 100, contentWidth: 100, contentHeight: 100 })!
+    expect(box.x).toBeCloseTo(15)
+    expect(box.y).toBeCloseTo(5)
+    expect(box.w).toBeCloseTo(10)
+    expect(box.h).toBeCloseTo(20)
+  })
+})
+
 describe('boundsOf', () => {
   it('returns null for an empty list', () => {
     expect(boundsOf([])).toBeNull()

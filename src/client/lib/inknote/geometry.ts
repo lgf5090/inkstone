@@ -155,8 +155,10 @@ export function selectionBounds(
     if (target.kind === 'stroke') {
       const points = target.stroke.points.map((point) => fromContentPoint(point, metrics))
       box = mergeBounds(box, boundsOf(points))
+    } else if (target.kind === 'text') {
+      box = mergeBounds(box, normalizedBounds(target.text, metrics))
     } else {
-      box = mergeBounds(box, normalizedBounds(target.kind === 'text' ? target.text : target.image, metrics))
+      box = mergeBounds(box, rotatedImageBounds(target.image, metrics))
     }
   }
   return box
@@ -194,6 +196,23 @@ export function toContentPoint<T extends Point>(point: T, metrics: ContentMetric
 
 function axisRatio(target: number, source: number): number {
   return Number.isFinite(target) && Number.isFinite(source) && source > 0 ? target / source : 1
+}
+
+export function rotatedImageBounds(image: InknoteImage, metrics: ContentMetrics): Bounds {
+  const box = normalizedBounds(image, metrics)
+  if (!image.rot) return box
+  const angle = image.rot * Math.PI / 180
+  const cos = Math.cos(angle)
+  const sin = Math.sin(angle)
+  const centerX = box.x + box.w / 2
+  const centerY = box.y + box.h / 2
+  const corners = [
+    { x: -box.w / 2, y: -box.h / 2 },
+    { x: box.w / 2, y: -box.h / 2 },
+    { x: box.w / 2, y: box.h / 2 },
+    { x: -box.w / 2, y: box.h / 2 },
+  ].map((point) => ({ x: centerX + point.x * cos - point.y * sin, y: centerY + point.x * sin + point.y * cos }))
+  return boundsOf(corners) ?? box
 }
 
 function normalizedBounds(item: { x: number; y: number; w: number; h: number }, metrics: ContentMetrics): Bounds {

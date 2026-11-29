@@ -28,6 +28,13 @@ describe('strokeEventsForCommit', () => {
     ])
   })
 
+  it('records coordinate changes to an existing stroke id', () => {
+    const moved = { ...stroke('a'), points: [{ x: 9, y: 9, p: 0.5 }] }
+    expect(strokeEventsForCommit(json([stroke('a')]), json([moved]), 'p1', 7)).toEqual([
+      { t: 7, type: 'stroke', pageId: 'p1', data: moved },
+    ])
+  })
+
   it('ignores text and image edits and unreadable snapshots', () => {
     expect(strokeEventsForCommit('bad', json([]), 'p1', 1)).toEqual([])
     expect(strokeEventsForCommit(json([]), json([]), 'p1', 1)).toEqual([])
@@ -40,6 +47,10 @@ describe('applyTimelineEvent', () => {
     const added = applyTimelineEvent(start, { t: 1, type: 'stroke', pageId: 'p1', data: stroke('a') })
     expect(added.strokes.map((entry) => entry.id)).toEqual(['a'])
     expect(applyTimelineEvent(added, { t: 2, type: 'stroke', pageId: 'p1', data: stroke('a') })).toBe(added)
+    const moved = { ...stroke('a'), points: [{ x: 9, y: 9, p: 0.5 }] }
+    const updated = applyTimelineEvent(added, { t: 2, type: 'stroke', pageId: 'p1', data: moved })
+    expect(updated.strokes).toEqual([moved])
+    expect(added.strokes[0]!.points[0]!.x).toBe(1)
     const erased = applyTimelineEvent(added, { t: 3, type: 'erase', pageId: 'p1', data: { ids: ['a'] } })
     expect(erased.strokes).toEqual([])
     expect(applyTimelineEvent(start, { t: 4, type: 'page', pageId: 'p2', data: { to: 1 } })).toBe(start)

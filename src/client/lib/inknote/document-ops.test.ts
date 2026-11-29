@@ -58,6 +58,11 @@ describe('pixelErase', () => {
     expect(original.points).toHaveLength(5)
   })
 
+  it('erases a segment crossed by the path even when neither endpoint is hit', () => {
+    const line = stroke({ points: [{ x: 0, y: 0, p: 1 }, { x: 100, y: 0, p: 1 }] })
+    expect(pixelErase({ strokes: [line] }, [{ x: 50, y: -10 }, { x: 50, y: 10 }], 1, () => 'n')).toEqual([])
+  })
+
   it('drops fragments shorter than two points', () => {
     const result = pixelErase({ strokes: [stroke()] }, [{ x: 20, y: -10 }, { x: 20, y: 10 }], 1, () => 'n')
     expect(result!.map((item) => item.points.map((point) => point.x))).toEqual([[40, 60, 80]])
@@ -74,10 +79,8 @@ describe('pixelErase', () => {
       shape: 'rect',
       points: [{ x: 0, y: 0, p: 1 }, { x: 100, y: 100, p: 1 }],
     })
-    const kept = stroke({ id: 'keep' })
-    const result = pixelErase({ strokes: [shape, kept] }, [{ x: 50, y: -20 }, { x: 50, y: 120 }], 2, () => 'n')
-    expect(result!.map((item) => item.id)).toEqual(['keep'])
-    expect(result![0]).toBe(kept)
+    const result = pixelErase({ strokes: [shape] }, [{ x: 50, y: -20 }, { x: 50, y: 120 }], 2, () => 'n')
+    expect(result).toEqual([])
   })
 
   it('handles a single-point eraser and a single-point stroke', () => {

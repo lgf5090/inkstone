@@ -25,13 +25,16 @@ export function strokeEventsForCommit(before: string, after: string, pageId: str
   const first = parse(before)
   const second = parse(after)
   if (!first || !second) return []
-  const beforeIds = new Set(first.strokes.map((stroke) => stroke.id))
+  const beforeById = new Map(first.strokes.map((stroke) => [stroke.id, stroke]))
   const afterIds = new Set(second.strokes.map((stroke) => stroke.id))
   const events: InknoteTimelineEvent[] = []
   const removed = first.strokes.filter((stroke) => !afterIds.has(stroke.id)).map((stroke) => stroke.id)
   if (removed.length) events.push({ t: at, type: 'erase', pageId, data: { ids: removed } })
   for (const stroke of second.strokes) {
-    if (!beforeIds.has(stroke.id)) events.push({ t: at, type: 'stroke', pageId, data: stroke })
+    const previous = beforeById.get(stroke.id)
+    if (!previous || JSON.stringify(previous) !== JSON.stringify(stroke)) {
+      events.push({ t: at, type: 'stroke', pageId, data: stroke })
+    }
   }
   return events
 }
@@ -40,8 +43,14 @@ export function strokeEventsForCommit(before: string, after: string, pageId: str
 export function applyTimelineEvent(content: InknotePageContent, event: InknoteTimelineEvent): InknotePageContent {
   if (event.type === 'page') return content
   if (event.type === 'stroke') {
-    if (content.strokes.some((stroke) => stroke.id === event.data.id)) return content
-    return { ...content, strokes: [...content.strokes, event.data] }
+    const current = content.strokes.find((stroke) => stroke.id === event.data.id)
+    if (current && JSON.stringify(current) === JSON.stringify(event.data)) return content
+    return {
+      ...content,
+      strokes: current
+        ? content.strokes.map((stroke) => stroke.id === event.data.id ? event.data : stroke)
+        : [...content.strokes, event.data],
+    }
   }
   const doomed = new Set(event.data.ids)
   if (!content.strokes.some((stroke) => doomed.has(stroke.id))) return content

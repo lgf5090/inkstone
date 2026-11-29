@@ -23,6 +23,7 @@ import {
   computeSelectionBox,
   fromContentPoint as contentToDisplayPoint,
   pointInPolygon,
+  SELECTION_PADDING,
   selectionBounds,
   toContentPoint as displayToContentPoint,
   type Bounds,
@@ -37,7 +38,7 @@ import {
 import { paperLineStep } from '../../../lib/inknote/paper'
 import { detectShape, snapToGrid } from '../../../lib/inknote/shape-recognition'
 import { pressureFilter } from '../../../lib/inknote/stroke-math'
-import { isLayerVisible, layersOf } from '@shared/inknote/layers'
+import { isLayerVisible, layerIdOf, layersOf } from '@shared/inknote/layers'
 import { InknoteHistory } from './history'
 import {
   drawShape,
@@ -1207,7 +1208,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     for (const pointer of pointers) pointer.gestureStart = { x: pointer.x, y: pointer.y }
     this.gesture = {
       count: pointers.length,
-      tGap: Math.abs(first.t - second.t),
+      tGap: Math.max(...pointers.map((pointer) => pointer.t)) - Math.min(...pointers.map((pointer) => pointer.t)),
       dist: Math.hypot(first.x - second.x, first.y - second.y),
       mid,
       startMid: { ...mid },
@@ -1252,11 +1253,11 @@ export class InknoteEngineImpl implements InknoteEngineApi {
   private updateGesture(): void {
     const gesture = this.gesture
     if (!gesture) return
-    const pointers = [...this.pointers.values()].slice(0, 2)
+    const pointers = [...this.pointers.values()]
+    for (const pointer of pointers) this.trackGestureMove(pointer)
     const first = pointers[0]
     const second = pointers[1]
     if (!first || !second) return
-    for (const pointer of pointers) this.trackGestureMove(pointer)
     const distance = Math.hypot(first.x - second.x, first.y - second.y)
     const mid = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 }
     const ratio = gesture.dist > 0 ? distance / gesture.dist : 1
@@ -1445,6 +1446,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
       color: stroke.color,
       width: stroke.width,
       points: detectedPoints.map((point) => ({ ...this.toContentPoint(point), p: 1 })),
+      ...(stroke.layer ? { layer: stroke.layer } : {}),
     }
   }
 
@@ -1659,14 +1661,43 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     this.requestRender()
   }
 
-  private hitHandle(world: Point): ScaleCorner | null {
+  private selectionHandlePoints(): Point[] | null {
     const box = this.selectionBox()
-    if (!box) return null
+    if (!box || !this.selected.size) return null
+    if (this.selected.size === 1) {
+      const image = this.page?.images.find((entry) => this.selected.has(`i:${entry.id}`))
+      if (image) {
+        const width = image.w * this.metrics.width + SELECTION_PADDING * 2
+        const height = image.h * this.metrics.height + SELECTION_PADDING * 2
+        const centerX = (image.x + image.w / 2) * this.metrics.width
+        const centerY = (image.y + image.h / 2) * this.metrics.height
+        const angle = image.rot * Math.PI / 180
+        const cos = Math.cos(angle)
+        const sin = Math.sin(angle)
+        return [
+          { x: -width / 2, y: -height / 2 },
+          { x: width / 2, y: -height / 2 },
+          { x: -width / 2, y: height / 2 },
+          { x: width / 2, y: height / 2 },
+        ].map((point) => ({ x: centerX + point.x * cos - point.y * sin, y: centerY + point.x * sin + point.y * cos }))
+      }
+    }
+    return [
+      { x: box.x, y: box.y },
+      { x: box.x + box.w, y: box.y },
+      { x: box.x, y: box.y + box.h },
+      { x: box.x + box.w, y: box.y + box.h },
+    ]
+  }
+
+  private hitHandle(world: Point): ScaleCorner | null {
+    const points = this.selectionHandlePoints()
+    if (!points) return null
     const corners: Array<[ScaleCorner, Point]> = [
-      ['nw', { x: box.x, y: box.y }],
-      ['ne', { x: box.x + box.w, y: box.y }],
-      ['sw', { x: box.x, y: box.y + box.h }],
-      ['se', { x: box.x + box.w, y: box.y + box.h }],
+      ['nw', points[0]!],
+      ['ne', points[1]!],
+      ['sw', points[2]!],
+      ['se', points[3]!],
     ]
     for (const [corner, point] of corners) {
       if (Math.hypot(world.x - point.x, world.y - point.y) <= LASSO_HANDLE_RADIUS) return corner
@@ -1823,7 +1854,15 @@ export class InknoteEngineImpl implements InknoteEngineApi {
   /** A committed stroke is appended to the raster instead of re-rendering every earlier stroke. */
   private drawStrokeOnRaster(stroke: InknoteStroke): void {
     const ctx = this.rasterCtx
-    if (!ctx || !this.rasterReady || this.dirtyRaster || !this.itemVisible(stroke)) return
+    const page = this.page
+    if (!ctx || !page || !this.rasterReady || this.dirtyRaster || !this.itemVisible(stroke)) return
+    const layers = layersOf(page)
+    const topLayer = layers.filter((layer) => layer.visible).at(-1)
+    const hasTextAboveInk = page.texts.some((item) => layerIdOf(item, layers) === layerIdOf(stroke, layers))
+    if (!topLayer || layerIdOf(stroke, layers) !== topLayer.id || hasTextAboveInk) {
+      this.dirtyRaster = true
+      return
+    }
     drawStroke(ctx, stroke, this.metrics, this.paper)
   }
 
@@ -1881,29 +1920,25 @@ export class InknoteEngineImpl implements InknoteEngineApi {
   }
 
   private drawSelection(ctx: CanvasRenderingContext2D): void {
-    const box = this.selectionBox()
-    if (!box || !this.selected.size) return
-    let x = box.x
-    let y = box.y
-    if (this.selectionMove) {
-      x += this.selectionMove.dx
-      y += this.selectionMove.dy
-    }
+    const points = this.selectionHandlePoints()
+    if (!points) return
+    const moved = this.selectionMove
+    const visible = points.map((point) => ({ x: point.x + (moved?.dx ?? 0), y: point.y + (moved?.dy ?? 0) }))
+    const polygon = [visible[0]!, visible[1]!, visible[3]!, visible[2]!]
     ctx.save()
+    ctx.beginPath()
+    ctx.moveTo(polygon[0]!.x, polygon[0]!.y)
+    for (const point of polygon.slice(1)) ctx.lineTo(point.x, point.y)
+    ctx.closePath()
     ctx.fillStyle = SELECTION_FILL
-    ctx.fillRect(x, y, box.w, box.h)
+    ctx.fill()
     ctx.strokeStyle = SELECTION_STROKE
     ctx.lineWidth = 1.5
     ctx.setLineDash([5, 4])
-    ctx.strokeRect(x, y, box.w, box.h)
+    ctx.stroke()
     ctx.setLineDash([])
     ctx.fillStyle = SELECTION_HANDLE
-    for (const point of [
-      { x, y },
-      { x: x + box.w, y },
-      { x, y: y + box.h },
-      { x: x + box.w, y: y + box.h },
-    ]) {
+    for (const point of visible) {
       ctx.beginPath()
       ctx.arc(point.x, point.y, 5, 0, Math.PI * 2)
       ctx.fill()

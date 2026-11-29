@@ -672,6 +672,30 @@ describe('pointer input, tools and gestures', () => {
     now.mockRestore()
   })
 
+  it('tracks the third finger when rejecting a three-finger tap', () => {
+    const { canvas, onGesture } = setup()
+    canvas.dispatchEvent(pointerEvent('pointerdown', { x: 100, y: 100, id: 1, pointerType: 'touch' }))
+    canvas.dispatchEvent(pointerEvent('pointerdown', { x: 200, y: 100, id: 2, pointerType: 'touch' }))
+    canvas.dispatchEvent(pointerEvent('pointerdown', { x: 300, y: 100, id: 3, pointerType: 'touch' }))
+    canvas.dispatchEvent(pointerEvent('pointermove', { x: 380, y: 100, id: 3, pointerType: 'touch' }))
+    canvas.dispatchEvent(pointerEvent('pointerup', { x: 100, y: 100, id: 1, pointerType: 'touch' }))
+    canvas.dispatchEvent(pointerEvent('pointerup', { x: 200, y: 100, id: 2, pointerType: 'touch' }))
+    canvas.dispatchEvent(pointerEvent('pointerup', { x: 380, y: 100, id: 3, pointerType: 'touch' }))
+    expect(onGesture).not.toHaveBeenCalled()
+  })
+
+  it('keeps the initial pinch anchor under the current midpoint', () => {
+    const { engine, canvas } = setup()
+    const anchor = engine.screenToWorld(150, 400)
+    canvas.dispatchEvent(pointerEvent('pointerdown', { x: 100, y: 400, id: 1, pointerType: 'touch' }))
+    canvas.dispatchEvent(pointerEvent('pointerdown', { x: 200, y: 400, id: 2, pointerType: 'touch' }))
+    canvas.dispatchEvent(pointerEvent('pointermove', { x: 50, y: 400, id: 1, pointerType: 'touch' }))
+    canvas.dispatchEvent(pointerEvent('pointermove', { x: 250, y: 400, id: 2, pointerType: 'touch' }))
+    const movedAnchor = engine.screenToWorld(150, 400)
+    expect(movedAnchor.x).toBeCloseTo(anchor.x)
+    expect(movedAnchor.y).toBeCloseTo(anchor.y)
+  })
+
   it('scrolls the host with one-finger touch and falls back to viewport panning', () => {
     const onScroll = vi.fn()
     const { engine, canvas, page } = setup({ extras: { onScroll } })
@@ -844,8 +868,9 @@ describe('history and selection', () => {
     let clock = 1_000
     now.mockImplementation(() => clock)
     const { engine, canvas, page } = setup({
+      page: blankPage({ layers: [{ id: 'lower', name: '', visible: true }, { id: 'upper', name: '', visible: true }] }),
       tool: toolState({ tool: 'pen', color: '#123456', width: 5 }),
-      extras: { onShapeRecognized },
+      extras: { onShapeRecognized, getActiveLayerId: () => 'lower' },
     })
     const points = [{ x: 100, y: 100 }, { x: 300, y: 100 }, { x: 300, y: 300 }, { x: 100, y: 300 }, { x: 100, y: 100 }]
     const first = engine.worldToScreen(points[0]!.x, points[0]!.y)
@@ -859,6 +884,7 @@ describe('history and selection', () => {
     canvas.dispatchEvent(pointerEvent('pointerup', { x: last.x, y: last.y }))
     expect(page.strokes).toHaveLength(1)
     expect(page.strokes[0]!.shape).toBe('square')
+    expect(page.strokes[0]!.layer).toBe('lower')
     expect(onShapeRecognized).toHaveBeenCalledWith('square')
     now.mockRestore()
   })
@@ -900,6 +926,23 @@ describe('performance budgets', () => {
     drawStroke(canvas, engine, [{ x: 100, y: 100 }, { x: 300, y: 200 }])
     flushFrames()
     expect(rasterContext.count('stroke')).toBeLessThanOrEqual(3)
+  })
+
+  it('repaints the raster when a new stroke belongs to a lower layer', () => {
+    const upper = testStroke('upper', [[10, 10], [30, 40]])
+    upper.layer = 'upper'
+    const strokes = [upper]
+    const { engine, canvas, page } = setup({
+      page: blankPage({ strokes, layers: [{ id: 'lower', name: '', visible: true }, { id: 'upper', name: '', visible: true }] }),
+      extras: { getActiveLayerId: () => 'lower' },
+    })
+    flushFrames()
+    const rasterContext = contextFor(createdCanvases[0]!)
+    rasterContext.reset()
+    drawStroke(canvas, engine, [{ x: 100, y: 100 }, { x: 300, y: 200 }])
+    flushFrames()
+    expect(page.strokes[1]!.layer).toBe('lower')
+    expect(rasterContext.count('stroke')).toBe(2)
   })
 
   it('serializes and parses thirty thousand points inside the budget', () => {
