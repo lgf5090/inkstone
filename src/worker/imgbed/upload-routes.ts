@@ -3,7 +3,7 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { requireImgbedActor, resolveImgbedActor, type ImgbedActor } from './auth'
 import { StorageError } from './storage'
-import { moderateUploadedImage, uploadSingle, type UploadQuery } from './upload-service'
+import { moderateUploadedImage, uploadSingle, type UploadQuery, type UploadResult } from './upload-service'
 import { buildFileId, resolveFileType, sanitizeFileName, sanitizeFolderPath, type ImgbedFile, type ImgbedPart, type ImgbedChannelType } from '@shared/imgbed/model'
 import { deleteFileRow, deleteUploadParts, fileExists, getSettingsGroup, insertFile, listUploadParts, upsertUploadPart } from './store'
 import { parseSecuritySettings, parseUploadSettings } from '@shared/imgbed/settings'
@@ -18,6 +18,8 @@ import { imgbedMetric } from './metrics'
 import { UrlGuardError, assertPublicHttpUrl } from './url-guard'
 import { stripImageMetadata } from './metadata'
 import { requestClientIp } from '../lib/request'
+import { isImgbedClientProfile } from '@shared/imgbed/client-profiles'
+import { profileFiles, profileSuccess, profileUploadForm } from './client-profiles'
 
 export const imgbedUploadRoutes = new Hono<AppBindings>()
 
@@ -77,6 +79,32 @@ imgbedUploadRoutes.post('/upload', async (c) => {
     return c.json([result])
   } catch (error) {
     return uploadFailure(c, error)
+  }
+})
+
+imgbedUploadRoutes.post('/profiles/:profile/upload', async (c) => {
+  const profile = c.req.param('profile')
+  if (!isImgbedClientProfile(profile)) return c.json({ error: { code: 'UNKNOWN_PROFILE', message: 'Unknown client profile' } }, 404)
+  try {
+    const actor = await requireUploadActor(c)
+    const form = await readUploadForm(c.req.raw)
+    const files = profileFiles(form, profile)
+    if (!files.length) throw ApiError.badRequest('No file was uploaded')
+    if (profile === 'custom-image-auto-uploader' && files.length !== 1) throw ApiError.badRequest('This profile accepts one file at a time')
+    const query = { ...await queryForActor(c, actor, queryFrom(c.req.url)), returnFormat: 'full' }
+    const results: UploadResult[] = []
+    for (const file of files) {
+      await assertUploadAllowed(c.env, c.req.raw, actor.kind === 'guest')
+      results.push(await uploadSingle(c.env, c.env.DB, actor, c.req.raw, profileUploadForm(file), query, { skipUploadGuard: true }))
+    }
+    return c.json(profileSuccess(profile, results))
+  } catch (error) {
+    const failure = uploadFailure(c, error)
+    if (profile === 'custom-image-auto-uploader') {
+      const message = error instanceof ApiError || error instanceof StorageError ? error.message : 'The upload failed'
+      return c.json({ status: false, message }, failure.status as 400 | 401 | 403 | 404 | 413 | 415 | 429 | 500 | 502 | 503)
+    }
+    return failure
   }
 })
 
