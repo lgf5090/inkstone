@@ -6,8 +6,11 @@ import {
   MEMO_EXPORT_MANIFEST_ENTRY,
   MEMO_EXPORT_MAX_ENTRIES,
   MEMO_EXPORT_MAX_TOTAL_BYTES,
+  MEMO_EXPORT_BODY_MAX_ENTRIES,
+  MEMO_EXPORT_BODY_MAX_TOTAL_BYTES,
   memoExportArchiveFilename,
   memoExportAttachmentPath,
+  memoExportMemoCipherPath,
   memoExportMemoContentPath,
   memoExportMemoJsonPath,
   memoExportTimestamp,
@@ -33,6 +36,7 @@ export interface MemoExportOptions {
   now?: number
   maxEntries?: number
   maxTotalBytes?: number
+  includeAttachments?: boolean
 }
 
 export interface MemoExportArchive {
@@ -51,6 +55,7 @@ interface MemoRow {
   space_id: string | null
   parent_id: string | null
   content: string
+  content_cipher: string
   visibility: MemoVisibility
   state: MemoState
   pinned: number
@@ -88,7 +93,7 @@ interface SpaceRow {
   title: string
 }
 
-const MEMO_COLUMNS = `id, space_id, parent_id, content, visibility, state, pinned, has_location,
+const MEMO_COLUMNS = `id, space_id, parent_id, content, content_cipher, visibility, state, pinned, has_location,
   location_placeholder, latitude, longitude, encrypted, created_at, updated_at`
 
 const ATTACHMENT_COLUMNS = `a.id, a.user_id, a.memo_id, a.filename, a.mime, a.size, a.storage,
@@ -101,18 +106,6 @@ const VISIBILITY_BY_MEMO: Record<MemoVisibility, MemoExportVisibility> = {
   public: 'PUBLIC',
 }
 
-/**
- * What a sealed memo's content file says.
- *
- * The archive is plaintext by design: an importer has no key, and shipping the ciphertext would only
- * create a file nobody can read. Saying so in the body is the honest alternative to an empty entry.
- */
-const SEALED_MEMO_EXPORT_BODY = [
-  'This memo is sealed in Memos. Its body is not included in this plaintext export.',
-  'Open the memo in Memos and enter your passphrase to read it.',
-  '',
-].join('\n')
-
 const EXTENDED_TIMESTAMP_EXTRA_ID = 0x5455
 const COMPRESSION_LEVEL = 6
 
@@ -121,8 +114,15 @@ export async function buildMemoExport(
   userId: string,
   options: MemoExportOptions = {},
 ): Promise<MemoExportArchive> {
-  const maxEntries = resolveLimit(options.maxEntries, MEMO_EXPORT_MAX_ENTRIES)
-  const maxTotalBytes = resolveLimit(options.maxTotalBytes, MEMO_EXPORT_MAX_TOTAL_BYTES)
+  const includeAttachments = options.includeAttachments !== false
+  const maxEntries = resolveLimit(
+    options.maxEntries,
+    includeAttachments ? MEMO_EXPORT_MAX_ENTRIES : MEMO_EXPORT_BODY_MAX_ENTRIES,
+  )
+  const maxTotalBytes = resolveLimit(
+    options.maxTotalBytes,
+    includeAttachments ? MEMO_EXPORT_MAX_TOTAL_BYTES : MEMO_EXPORT_BODY_MAX_TOTAL_BYTES,
+  )
 
   const user = await env.DB.prepare(
     'SELECT username, name FROM users WHERE id = ?1',
@@ -133,13 +133,13 @@ export async function buildMemoExport(
 
   const aggregate = await env.DB.prepare(
     `SELECT COUNT(*) AS memos,
-            COALESCE(SUM(LENGTH(CAST(content AS BLOB))), 0) AS content_bytes
+            COALESCE(SUM(LENGTH(CAST(content AS BLOB)) + LENGTH(CAST(content_cipher AS BLOB))), 0) AS content_bytes
        FROM memos_items
       WHERE user_id = ?1`,
   )
     .bind(userId)
     .first<MemoAggregateRow>()
-  const attachmentAggregate = await env.DB.prepare(
+  const attachmentAggregate = includeAttachments ? await env.DB.prepare(
     `SELECT COUNT(*) AS attachments,
             COALESCE(SUM(a.size), 0) AS attachment_bytes
        FROM memos_attachments a
@@ -147,7 +147,7 @@ export async function buildMemoExport(
       WHERE a.user_id = ?1`,
   )
     .bind(userId)
-    .first<AttachmentAggregateRow>()
+    .first<AttachmentAggregateRow>() : null
 
   const memoCount = Number(aggregate?.memos ?? 0)
   const attachmentCount = Number(attachmentAggregate?.attachments ?? 0)
@@ -200,7 +200,7 @@ export async function buildMemoExport(
   )
     .bind(userId)
     .all<SpaceRow>()).results
-  const attachmentRows = (await env.DB.prepare(
+  const attachmentRows = includeAttachments ? (await env.DB.prepare(
     `SELECT ${ATTACHMENT_COLUMNS}
        FROM memos_attachments a
        JOIN memos_items i ON i.id = a.memo_id AND i.user_id = ?1
@@ -208,7 +208,7 @@ export async function buildMemoExport(
       ORDER BY a.created_at ASC, a.id ASC`,
   )
     .bind(userId)
-    .all<MemoAttachmentRow>()).results
+    .all<MemoAttachmentRow>()).results : []
 
   const memoIds = new Set(memoRows.map((row) => row.id))
   const spaceTitles = new Map(spaceRows.map((row) => [row.id, row.title]))
@@ -362,12 +362,16 @@ export async function buildMemoExport(
     }
     const attachments = attachmentsByMemo.get(row.id)
     if (attachments?.length) record.attachments = attachments
-    if (row.encrypted) record.encrypted = true
+    if (row.encrypted) {
+      if (!row.content_cipher) throw new Error(`Sealed memo ${row.id} has no ciphertext`)
+      record.encrypted = true
+      record.contentPath = memoExportMemoCipherPath(row.id)
+    }
 
     addEntry(memoExportMemoJsonPath(row.id), encodeJson(record), true)
     addEntry(
       record.contentPath,
-      encodeText(row.encrypted ? SEALED_MEMO_EXPORT_BODY : row.content),
+      encodeText(row.encrypted ? row.content_cipher : row.content),
       true,
     )
   }
@@ -378,7 +382,7 @@ export async function buildMemoExport(
   if (!chunks.length) throw new Error('The export produced no ZIP data')
 
   return {
-    filename: memoExportArchiveFilename(user.username, exportTime),
+    filename: memoExportArchiveFilename(user.username, exportTime).replace(/\.zip$/, includeAttachments ? '.zip' : '-body.zip'),
     stream: new ReadableStream<Uint8Array>({
       start(controller) {
         for (const chunk of chunks) controller.enqueue(chunk)

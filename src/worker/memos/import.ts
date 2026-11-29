@@ -142,6 +142,9 @@ interface ImportedMemo {
   pinned: boolean
   contentPath: string
   content: string
+  contentCipher: string | null
+  encrypted: boolean
+  tags: string[]
   location: MemoLocation | null
   space: { uid: string; title: string | null } | null
   parent: string | null
@@ -539,6 +542,7 @@ export async function commitMemoImport(
           const result = await patchMemo(env.DB, userId, own.id, {
             rev: pending?.baseRev ?? own.rev,
             content: memo.content,
+            ...(memo.encrypted ? { encrypted: true, contentCipher: memo.contentCipher, tags: memo.tags } : {}),
             visibility: memo.visibility,
             spaceId,
             pinned: memo.pinned,
@@ -999,18 +1003,24 @@ function parseMemoRecord(
   const state = stateAt(root, path, warnings)
   const visibility = visibilityAt(root, path, warnings)
   const pinned = booleanAt(root, 'pinned', `${path}.pinned`)
+  const encrypted = root.encrypted === undefined ? false : booleanAt(root, 'encrypted', `${path}.encrypted`)
   const contentPath = entryPathAt(root, 'contentPath', `${path}.contentPath`)
   const contentBytes = entries[contentPath]
   if (!contentBytes) throw invalid(`Memo ${uid} content file ${contentPath} is missing`)
   if (contentBytes.byteLength > MEMO_IMPORT_CONTENT_MAX_BYTES) {
     throw tooLarge(`Memo ${uid} content exceeds ${MEMO_IMPORT_CONTENT_MAX_BYTES} bytes`)
   }
-  let content: string
+  let decodedContent: string
   try {
-    content = UTF8.decode(contentBytes)
+    decodedContent = UTF8.decode(contentBytes)
   } catch {
     throw invalid(`Memo ${uid} content is not valid UTF-8`)
   }
+  const tagValues = optionalArrayAt(root, 'tags', `${path}.tags`)
+  const tags = tagValues?.map((value, index) => {
+    if (typeof value !== 'string' || !value) throw invalid(`${path}.tags[${index}] must be a non-empty string`)
+    return value
+  }) ?? []
 
   return {
     uid,
@@ -1020,7 +1030,10 @@ function parseMemoRecord(
     visibility,
     pinned,
     contentPath,
-    content,
+    content: encrypted ? '' : decodedContent,
+    contentCipher: encrypted ? decodedContent : null,
+    encrypted,
+    tags,
     location: locationAt(root, path, warnings),
     space: spaceAt(root, path),
     parent: root.parent === undefined ? null : uidValue(root.parent, `${path}.parent`),
@@ -1448,6 +1461,7 @@ async function createMemoWithRetry(
       const created = await createMemo(db, userId, {
         id: targetId,
         content: memo.content,
+        ...(memo.encrypted ? { encrypted: true, contentCipher: memo.contentCipher, tags: memo.tags } : {}),
         visibility: memo.visibility,
         spaceId,
         parentId,

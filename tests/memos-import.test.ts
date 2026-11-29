@@ -5,6 +5,7 @@ import { Zip, ZipPassThrough, unzipSync, zipSync, type Unzipped } from 'fflate'
 import { Hono } from 'hono'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
+  MEMO_CIPHER_PREFIX,
   MEMO_IMPORT_CHUNK_BYTES,
   MEMO_IMPORT_MANIFEST_MAX_BYTES,
   MEMO_IMPORT_RECORD_MAX_BYTES,
@@ -564,6 +565,41 @@ describe('memo import sessions', () => {
     expect(target.r2.objects.get(attachments[0]!.storage_key)).toEqual(PHOTO_BYTES)
     expect(target.r2.objects.get(attachments[1]!.storage_key)).toEqual(TEXT_BYTES)
     expect([...target.r2.objects.keys()].some((key) => key.startsWith('memo-import/'))).toBe(false)
+  })
+
+  it('round-trips a sealed memo as ciphertext with its tags and without plaintext', async () => {
+    const sealedId = id(30)
+    const ciphertext = `${MEMO_CIPHER_PREFIX}c2FsdA==:bm9uY2U=:Y2lwaGVydGV4dA==`
+    run(
+      source,
+      `INSERT INTO memos_items (
+         id, user_id, content, content_search, title, snippet, visibility, state, pinned,
+         encrypted, content_cipher, rev, created_at, updated_at
+       ) VALUES (?, ?, '', '', '', '', 'private', 'normal', 0, 1, ?, 1, ?, ?)`,
+      sealedId,
+      ALICE,
+      ciphertext,
+      BASE_TIME + 400,
+      BASE_TIME + 400,
+    )
+    run(source, 'INSERT INTO memos_tags (memo_id, tag) VALUES (?, ?)', sealedId, 'secret')
+    const archive = await exportArchive(source)
+    const entries = unzipSync(archive)
+    expect(decode(entries[`memos/${sealedId}.cipher`]!)).toBe(ciphertext)
+    expect(decode(entries[`memos/${sealedId}.json`]!)).toContain('"encrypted":true')
+    expect(Object.values(entries).map(decode).join('\n')).not.toContain('sealed plaintext')
+
+    const target = await createInstance()
+    insertUser(target, CHARLIE, 'charlie', 'Charlie')
+    const { report } = await importArchive(target, CHARLIE, archive)
+    expect(report.failed).toBe(0)
+    expect(queryOne<{ content: string; encrypted: number; content_cipher: string }>(
+      target,
+      'SELECT content, encrypted, content_cipher FROM memos_items WHERE id = ?',
+      sealedId,
+    )).toEqual({ content: '', encrypted: 1, content_cipher: ciphertext })
+    expect(query<{ tag: string }>(target, 'SELECT tag FROM memos_tags WHERE memo_id = ?', sealedId))
+      .toEqual([{ tag: 'secret' }])
   })
 
   it('commits large imports in resumable batches without duplicating rows', async () => {

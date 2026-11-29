@@ -34,7 +34,11 @@ memoTransferRoutes.onError((err, c) => {
 })
 
 memoTransferRoutes.get('/export', requireMemoOwner, async (c) => {
-  const archive = await buildMemoExport(c.env, c.get('userId'))
+  const attachments = c.req.query('attachments')
+  if (attachments !== undefined && attachments !== '0' && attachments !== '1') {
+    throw new ApiError(400, 'bad_request', 'attachments must be 0 or 1')
+  }
+  const archive = await buildMemoExport(c.env, c.get('userId'), { includeAttachments: attachments !== '0' })
   return new Response(archive.stream, {
     headers: {
       'content-type': EXPORT_CONTENT_TYPE,

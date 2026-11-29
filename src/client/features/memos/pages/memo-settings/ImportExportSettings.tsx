@@ -234,6 +234,7 @@ export function ImportExportSettings(): ReactElement {
   const [report, setReport] = useState<MemoImportReport | null>(null)
   const [failure, setFailure] = useState<ImportFailure | null>(null)
   const [exporting, setExporting] = useState(false)
+  const [exportMode, setExportMode] = useState<'full' | 'body'>('full')
   const [exportFailure, setExportFailure] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const controllerRef = useRef<AbortController | null>(null)
@@ -247,7 +248,7 @@ export function ImportExportSettings(): ReactElement {
     setExporting(true)
     setExportFailure(null)
     try {
-      const download = await memoTransferClient.downloadExport()
+      const download = await memoTransferClient.downloadExport({ includeAttachments: exportMode === 'full' })
       downloadBlob(download.filename, download.blob)
     } catch (error) {
       setExportFailure(settingsErrorMessage(error))
@@ -551,6 +552,14 @@ export function ImportExportSettings(): ReactElement {
       <p className="mt-1 text-[length:var(--text-11)] leading-relaxed text-[var(--text-quaternary)]">
         {t('memos.settings.transfer_export_sealed_hint')}
       </p>
+      <div className="mt-2 max-w-[var(--memo-field-wide-width)]">
+        <Field label={t('memos.settings.transfer_export_mode')} hint={t('memos.settings.transfer_export_mode_hint')}>
+          <Select value={exportMode} onChange={(event) => setExportMode(event.target.value === 'body' ? 'body' : 'full')}>
+            <option value="full">{t('memos.settings.transfer_export_full')}</option>
+            <option value="body">{t('memos.settings.transfer_export_body')}</option>
+          </Select>
+        </Field>
+      </div>
       <div className="mt-2">
         <Button
           size="sm"

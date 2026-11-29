@@ -39,6 +39,17 @@ describe('the memos transfer client', () => {
     expect(headers.get('Accept-Language')).toBe(getLocale())
   })
 
+  it('requests a body-only archive when attachment bytes are excluded', async () => {
+    const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+    fetchMock.mockResolvedValue(new Response('zip-bytes', {
+      status: 200,
+      headers: { 'content-type': 'application/zip' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    await downloadExport({ includeAttachments: false })
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/memos/export?attachments=0')
+  })
+
   it('maps an export refusal to the route error', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(
       JSON.stringify({ error: { code: 'payload_too_large', message: 'The archive is too large' } }),

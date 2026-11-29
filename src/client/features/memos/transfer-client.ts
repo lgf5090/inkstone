@@ -68,11 +68,16 @@ function exportFilename(disposition: string | null): string {
   return plain || EXPORT_FALLBACK_FILENAME
 }
 
-export async function downloadExport(signal?: AbortSignal): Promise<MemoExportDownload> {
-  const response = await fetchTransfer(`${MEMOS_API_PREFIX}/export`, {
+export interface MemoExportDownloadOptions {
+  includeAttachments?: boolean
+  signal?: AbortSignal
+}
+
+export async function downloadExport(options: MemoExportDownloadOptions = {}): Promise<MemoExportDownload> {
+  const response = await fetchTransfer(`${MEMOS_API_PREFIX}/export${options.includeAttachments === false ? '?attachments=0' : ''}`, {
     headers: transferHeaders(),
     credentials: 'same-origin',
-    signal,
+    signal: options.signal,
   })
   if (!response.ok) throw routeApiError(response.status, await failureBody(response))
   return {
