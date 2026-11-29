@@ -2,7 +2,7 @@ import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url'
 import type { Database as SqlJsDatabase } from 'sql.js'
 import type { QueryResult } from '@shared/development/database/types'
 import { isWriteSql } from '@shared/development/database/sql-utils'
-import { runSqliteQuery } from './sqlite-query'
+import { runSqliteQuery, runSqliteTransaction } from './sqlite-query'
 import type { StudioDriver, StudioQueryOptions, StudioStatement } from './drivers'
 
 export class MemorySqliteDriver implements StudioDriver {
@@ -61,23 +61,7 @@ export class MemorySqliteDriver implements StudioDriver {
 
   async transaction(statements: StudioStatement[], options?: StudioQueryOptions): Promise<void> {
     const db = await this.getDb()
-    if (options?.foreignKeysOff) db.exec('PRAGMA foreign_keys = OFF')
-    db.exec('BEGIN')
-    try {
-      for (const statement of statements) {
-        runSqliteQuery(db, statement.sql, statement.params ?? [])
-      }
-      db.exec('COMMIT')
-    } catch (error) {
-      try {
-        db.exec('ROLLBACK')
-      } catch (rollbackError) {
-        console.warn('[inkstone] local SQLite transaction rollback failed:', rollbackError)
-      }
-      if (options?.foreignKeysOff) db.exec('PRAGMA foreign_keys = ON')
-      throw error
-    }
-    if (options?.foreignKeysOff) db.exec('PRAGMA foreign_keys = ON')
+    await runSqliteTransaction(db, statements, { foreignKeysOff: options?.foreignKeysOff === true })
     if (statements.some((statement) => isWriteSql(statement.sql))) this.dirty = true
   }
 

@@ -703,8 +703,8 @@ npm run build
 | SAFE-03 | P1 | DONE | 8b43e67dd | ANALYZE/PRAGMA 分类 2 项通过；ESLint 通过 |
 | DATA-STOP-01 | P0 | TODO | - | - |
 | DATA-STOP-02 | P0 | TODO | - | - |
-| DATA-STOP-03 | P0 | TODO | - | - |
-| DATA-STOP-04 | P0 | TODO | - | - |
+| DATA-STOP-03 | P0 | DONE | 待提交 | 安全 rowid/主键与单行断言 99 项通过 |
+| DATA-STOP-04 | P0 | DONE | 待提交 | 事务控制拒绝与 FK 原状态恢复通过 |
 | UI-STOP-01 | P0 | DONE | 4e09f55fb | Compare 目标绑定/乱序 5 项通过；ESLint 通过 |
 | UI-STOP-02 | P1 | TODO | - | - |
 | UI-STOP-03 | P1 | DONE | b0be5b2e5 | Schema A/B 乱序回归 1 项通过；ESLint 通过 |

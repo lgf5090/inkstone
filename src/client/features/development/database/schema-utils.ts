@@ -8,7 +8,8 @@ import type {
 import { MAX_QUERY_ROWS } from '@shared/development/database/types'
 import { quoteIdent } from '@shared/development/database/sql-utils'
 import type { StudioDriver } from './drivers'
-import { parseCreateTable, parseIndexesFromSchema } from './schema-parse'
+import { isKeyword, parseCreateTable, parseIndexesFromSchema, tokenize, upper } from './schema-parse'
+import { SQLITE_ROWID_ALIASES, type SqliteRowidAlias } from './row-ops'
 
 const INTERNAL_OBJECT = /^(?:sqlite_|_cf_)/i
 
@@ -91,6 +92,41 @@ export function primaryKeyColumns(table: ParsedTable): string[] {
     .filter((column) => column.pk)
     .sort((a, b) => a.pkPosition - b.pkPosition)
     .map((column) => column.name)
+}
+
+function isInlineIntegerRowidKey(table: ParsedTable, columnName: string): boolean {
+  const column = table.columns.find((entry) => entry.name.toLowerCase() === columnName.toLowerCase())
+  if (!column || column.type.trim().toUpperCase() !== 'INTEGER') return false
+  const tokens = tokenize(table.sql)
+  const primary = tokens.findIndex((token, index) => isKeyword(token, 'PRIMARY') && isKeyword(tokens[index + 1], 'KEY'))
+  if (primary < 0) return false
+  const next = tokens[primary + 2]
+  if (next?.type === 'punct' && next.text === '(') return false
+  return upper(next) !== 'DESC'
+}
+
+export function safePrimaryKeyColumns(table: ParsedTable): string[] {
+  const keys = primaryKeyColumns(table)
+  if (keys.length === 0) return []
+  const columns = new Map(table.columns.map((column) => [column.name.toLowerCase(), column]))
+  if (keys.some((key) => !columns.has(key.toLowerCase()))) return []
+  if (table.withoutRowid || keys.every((key) => columns.get(key.toLowerCase())!.notNull)) return keys
+  return keys.length === 1 && isInlineIntegerRowidKey(table, keys[0]!) ? keys : []
+}
+
+export function availableRowidAlias(table: ParsedTable): SqliteRowidAlias | null {
+  if (table.withoutRowid || table.columns.length === 0) return null
+  const names = new Set(table.columns.map((column) => column.name.toLowerCase()))
+  return SQLITE_ROWID_ALIASES.find((alias) => !names.has(alias)) ?? null
+}
+
+export function internalRowidAlias(table: ParsedTable): string {
+  const names = new Set(table.columns.map((column) => column.name.toLowerCase()))
+  const base = '__inkstone_rowid__'
+  let alias = base
+  let suffix = 2
+  while (names.has(alias)) alias = `${base}_${suffix++}`
+  return alias
 }
 
 export function stableOrderBy(table: ParsedTable): string {

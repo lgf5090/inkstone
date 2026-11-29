@@ -41,9 +41,19 @@ import { ExportPanel } from './ExportPanel'
 import { AggregatePanel } from './AggregatePanel'
 import { ToolbarPanel } from './ToolbarPanel'
 import type { StudioDriver, StudioStatement } from './drivers'
-import { buildCountSql, buildTableDataSql, primaryKeyColumns } from './schema-utils'
+import { availableRowidAlias, buildCountSql, buildTableDataSql, internalRowidAlias, safePrimaryKeyColumns } from './schema-utils'
 import { buildWhere } from './filter-ops'
-import { buildDelete, buildUpdate, fromTemporalInput, rowKeyOf, temporalKind, toTemporalInput } from './row-ops'
+import {
+  buildDelete,
+  buildRowsAffectedAssertion,
+  buildUpdate,
+  duplicatePrimaryKeyRows,
+  fromTemporalInput,
+  rowKeyOf,
+  temporalKind,
+  toTemporalInput,
+  type RowMutationStatement,
+} from './row-ops'
 import { insertRowsInChunks } from './transfer-ops'
 import { downloadBlob, projectColumns, sqlLiteral } from './export-utils'
 import type { FilterCondition, FilterOperator } from './types'
@@ -78,12 +88,19 @@ function isBlobValue(value: unknown): boolean {
 }
 
 export function DataTable({ driver, table, active = true, ensureWritable, onSchemaChanged, onError }: DataTableProps) {
-  const pkColumns = useMemo(() => primaryKeyColumns(table), [table])
-  const useRowid = pkColumns.length === 0 && !table.withoutRowid
-  const editable = pkColumns.length > 0 || useRowid
+  const pkColumns = useMemo(() => safePrimaryKeyColumns(table), [table])
+  const rowidAlias = useMemo(() => availableRowidAlias(table), [table])
+  const rowidResultAlias = useMemo(() => internalRowidAlias(table), [table])
+  const useRowid = rowidAlias !== null
+  const [rowidUnavailable, setRowidUnavailable] = useState(false)
+  const editable = pkColumns.length > 0 || (useRowid && !rowidUnavailable)
   const [columns, setColumns] = useState<string[]>(table.columns.map((column) => column.name))
   const [rows, setRows] = useState<unknown[][]>([])
   const [rowids, setRowids] = useState<unknown[]>([])
+  const duplicatePkRows = useMemo(
+    () => duplicatePrimaryKeyRows(rows, columns, pkColumns),
+    [rows, columns, pkColumns],
+  )
   const [total, setTotal] = useState<number | null>(null)
   const [truncated, setTruncated] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -153,14 +170,23 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
 
       let result: QueryResult
       let rowid = -1
+      let rowidMissing = false
       if (useRowid) {
-        const withRowid = data.sql.replace(/^SELECT \*/i, 'SELECT rowid AS "__inkstone_rowid__", *')
+        const withRowid = data.sql.replace(
+          /^SELECT \*/i,
+          `SELECT ${quoteIdent(rowidAlias!)} AS ${quoteIdent(rowidResultAlias)}, *`,
+        )
         try {
           result = await driver.query(withRowid, data.params)
-          if (result.columns[0] === '__inkstone_rowid__') rowid = 0
+          if (result.columns[0] === rowidResultAlias) rowid = 0
+          else {
+            rowidMissing = true
+            result = await driver.query(data.sql, data.params)
+          }
         } catch (cause) {
           const message = cause instanceof Error ? cause.message.toLowerCase() : String(cause).toLowerCase()
-          if (!message.includes('rowid')) throw cause
+          if (!message.includes('rowid') && !message.includes('oid')) throw cause
+          rowidMissing = true
           result = await driver.query(data.sql, data.params)
         }
       } else {
@@ -168,9 +194,10 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
       }
       if (seq !== loadSeq.current) return
 
-      const nextColumns = result.columns.length > 0
-        ? result.columns.filter((column) => column !== '__inkstone_rowid__')
-        : table.columns.map((column) => column.name)
+      setRowidUnavailable(rowidMissing)
+      const nextColumns = rowid >= 0
+        ? result.columns.slice(1)
+        : result.columns.length > 0 ? result.columns : table.columns.map((column) => column.name)
       setColumns(nextColumns)
       setRowids(result.rows.map((row) => (rowid >= 0 ? row[0] : null)))
       setRows(result.rows.map((row) => (rowid >= 0 ? row.slice(1) : row)))
@@ -207,7 +234,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     } finally {
       if (seq === loadSeq.current) setLoading(false)
     }
-  }, [driver, onError, table, useRowid, where])
+  }, [driver, onError, rowidAlias, rowidResultAlias, table, useRowid, where])
 
   const booted = useRef(false)
   useEffect(() => {
@@ -272,8 +299,9 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
   const keyFor = (rowIndex: number) => rowKeyOf(
     rows[rowIndex] ?? [],
     columns,
-    pkColumns,
+    duplicatePkRows.has(rowIndex) ? [] : pkColumns,
     rowids[rowIndex],
+    { rowidAlias: rowidUnavailable ? null : rowidAlias },
   )
 
   const setCellDirty = (row: number, column: number, value: unknown) => {
@@ -345,7 +373,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
   const commitChanges = async () => {
     if (!(await allowed())) return
     if (dirtyCount === 0) return
-    const statements: StudioStatement[] = []
+    const statements: RowMutationStatement[] = []
     for (const [rowIndex, cells] of dirty) {
       const key = keyFor(rowIndex)
       if (key.kind === 'none') continue
@@ -355,7 +383,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     }
     if (statements.length === 0) return
     try {
-      await driver.transaction(statements, { confirmProduction: true })
+      await runRowMutations(statements)
       setDirty(new Map())
       setEditing(null)
       void load(page, pageSize, sort, where)
@@ -376,14 +404,14 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
       tone: 'danger',
     })
     if (!okToDelete) return
-    const statements: StudioStatement[] = []
+    const statements: RowMutationStatement[] = []
     for (const rowIndex of targets) {
       const statement = buildDelete(table.name, keyFor(rowIndex))
       if (statement) statements.push(statement)
     }
     if (statements.length === 0) return
     try {
-      await driver.transaction(statements, { confirmProduction: true })
+      await runRowMutations(statements)
       setSelectedRows(new Set())
       void load(page, pageSize, sort, where)
     } catch (cause) {
@@ -423,6 +451,18 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
   }
 
   const allowed = async () => (ensureWritable ? await ensureWritable() : true)
+
+  const runRowMutations = async (statements: RowMutationStatement[]) => {
+    if (driver.type === 'sqlite') {
+      await driver.transaction(statements, { confirmProduction: true })
+      return
+    }
+    const guarded: StudioStatement[] = []
+    for (const statement of statements) {
+      guarded.push({ sql: statement.sql, params: statement.params }, buildRowsAffectedAssertion())
+    }
+    await driver.transaction(guarded, { confirmProduction: true })
+  }
 
   const submitInsert = async () => {
     if (!(await allowed())) return
@@ -471,7 +511,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
       ...(current === null || current === undefined ? {} : { defaultValue: String(current) }),
     })
     if (value === null) return
-    const statements: StudioStatement[] = []
+    const statements: RowMutationStatement[] = []
     for (const rowIndex of targets) {
       const key = keyFor(rowIndex)
       if (key.kind === 'none') continue
@@ -480,7 +520,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     }
     if (statements.length === 0) return
     try {
-      await driver.transaction(statements, { confirmProduction: true })
+      await runRowMutations(statements)
     } catch (cause) {
       onError(t('development.database.table.transaction_failed', {
         message: cause instanceof Error ? cause.message : String(cause),
@@ -518,7 +558,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     const statement = buildUpdate(table.name, key, changes)
     if (!statement) return
     try {
-      await driver.query(statement.sql, statement.params, { confirmProduction: true })
+      await runRowMutations([statement])
       void load(page, pageSize, sort, where)
     } catch (cause) {
       onError(cause instanceof Error ? cause.message : String(cause))
