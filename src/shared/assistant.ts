@@ -3425,6 +3425,9 @@ export interface AssistantAnswerVersion {
   /** The trace that answer came with. A version read back has to show the thinking it was written by. */
   reasoning: string
   tools: ToolActivity[]
+  sources?: AssistantSource[]
+  attachments?: string[]
+  suggestions?: string[]
   /** The model that produced it, kept as text: the model may be deleted while the answer is not. */
   modelLabel: string
   usage: { inputTokens: number, outputTokens: number } | null

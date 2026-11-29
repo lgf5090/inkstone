@@ -4237,6 +4237,56 @@ describe('answer versions', () => {
     expect(swapped.versions[0]?.content).toContain('SECOND-ANSWER-2')
   })
 
+  it('swaps citations, attachments and follow-ups with the answer body', async () => {
+    await useExampleModel()
+    vi.stubGlobal('fetch', answering('FIRST-ANSWER-1'))
+    const conversationId = await openThread()
+    const store = new AssistantStore(env.DB as D1Database, USER, env)
+    const first = (await thread(conversationId)).at(-1)!
+    const oldSources = [{ url: 'https://example.org/old', title: 'Old source' }]
+    await store.addMessage({
+      id: first.id,
+      conversationId,
+      role: 'assistant',
+      content: first.content,
+      sources: oldSources,
+      attachments: ['attachment-old'],
+      suggestions: ['Old follow-up'],
+    })
+
+    vi.stubGlobal('fetch', answering('SECOND-ANSWER-2'))
+    await chatEvents({ conversationId, message: '', retry: true })
+    await settleTurns()
+    vi.unstubAllGlobals()
+    const second = (await thread(conversationId)).at(-1)!
+    const newSources = [{ url: 'https://example.org/new', title: 'New source' }]
+    await store.addMessage({
+      id: second.id,
+      conversationId,
+      role: 'assistant',
+      content: second.content,
+      sources: newSources,
+      attachments: ['attachment-new'],
+      suggestions: ['New follow-up'],
+    })
+
+    const versions = await call<{ versions: AssistantAnswerVersion[] }>('GET', `/api/assistant/conversations/${conversationId}/messages/${second.id}/versions`)
+    expect(versions.versions[0]?.sources).toEqual(oldSources)
+    expect(versions.versions[0]?.attachments).toEqual(['attachment-old'])
+    expect(versions.versions[0]?.suggestions).toEqual(['Old follow-up'])
+
+    const activated = await call<{ message: AssistantMessage }>('POST',
+      `/api/assistant/conversations/${conversationId}/messages/${second.id}/versions/${versions.versions[0]!.id}/activate`)
+    expect(activated.message.sources).toEqual(oldSources)
+    expect(activated.message.attachments).toEqual(['attachment-old'])
+    expect(activated.message.suggestions).toEqual(['Old follow-up'])
+
+    const displaced = await call<{ versions: AssistantAnswerVersion[] }>('GET', `/api/assistant/conversations/${conversationId}/messages/${second.id}/versions`)
+    expect(displaced.versions[0]?.sources).toEqual(newSources)
+    expect(displaced.versions[0]?.attachments).toEqual(['attachment-new'])
+    expect(displaced.versions[0]?.suggestions).toEqual(['New follow-up'])
+  })
+
   it('files the reasoning with the answer, and reads it back when the thread is reopened', async () => {
     await useExampleModel()
     vi.stubGlobal('fetch', thinking('FIRST-ANSWER-1', 'FIRST-TRACE-1'))

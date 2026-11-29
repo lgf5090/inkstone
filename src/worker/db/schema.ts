@@ -5561,6 +5561,21 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
        SELECT user_id, id, 0, updated_at FROM chat_conversations WHERE origin = 'import'`,
     ],
   },
+  {
+    version: 512,
+    skipIfColumnExists: { table: 'chat_answer_versions', column: 'sources' },
+    statements: [`ALTER TABLE chat_answer_versions ADD COLUMN sources TEXT NOT NULL DEFAULT '[]'`],
+  },
+  {
+    version: 513,
+    skipIfColumnExists: { table: 'chat_answer_versions', column: 'attachments' },
+    statements: [`ALTER TABLE chat_answer_versions ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'`],
+  },
+  {
+    version: 514,
+    skipIfColumnExists: { table: 'chat_answer_versions', column: 'suggestions' },
+    statements: [`ALTER TABLE chat_answer_versions ADD COLUMN suggestions TEXT NOT NULL DEFAULT '[]'`],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

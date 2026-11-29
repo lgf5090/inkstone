@@ -1076,6 +1076,9 @@ interface AnswerVersionRow {
   content: string
   reasoning: string | null
   tools: string | null
+  sources: string | null
+  attachments: string | null
+  suggestions: string | null
   model_label: string | null
   input_tokens: number | null
   output_tokens: number | null
@@ -1084,7 +1087,7 @@ interface AnswerVersionRow {
 }
 
 const ANSWER_VERSION_COLUMNS
-  = `id, message_id, conversation_id, content, reasoning, tools, model_label, input_tokens, output_tokens, duration_ms, created_at`
+  = `id, message_id, conversation_id, content, reasoning, tools, sources, attachments, suggestions, model_label, input_tokens, output_tokens, duration_ms, created_at`
 
 function toAnswerVersion(r: AnswerVersionRow): AssistantAnswerVersion {
   return {
@@ -1094,6 +1097,9 @@ function toAnswerVersion(r: AnswerVersionRow): AssistantAnswerVersion {
     content: r.content ?? '',
     reasoning: r.reasoning ?? '',
     tools: decodeTools(r.tools),
+    sources: decodeSources(r.sources),
+    attachments: decodeStringList(r.attachments),
+    suggestions: decodeSuggestions(r.suggestions),
     modelLabel: r.model_label ?? '',
     usage: { inputTokens: r.input_tokens ?? 0, outputTokens: r.output_tokens ?? 0 },
     durationMs: r.duration_ms ?? 0,
@@ -4772,6 +4778,9 @@ export class AssistantStore {
     content: string
     reasoning?: string
     tools?: ToolActivity[]
+    sources?: AssistantSource[]
+    attachments?: string[]
+    suggestions?: string[]
     modelLabel?: string
     usage?: { inputTokens: number, outputTokens: number, cachedInputTokens?: number } | null
     durationMs?: number
@@ -4782,14 +4791,18 @@ export class AssistantStore {
     const id = newId()
     const at = input.createdAt ?? Date.now()
     const tools = input.tools ?? []
+    const sources = input.sources ?? []
+    const attachments = input.attachments ?? []
+    const suggestions = input.suggestions ?? []
     const usage = input.usage ?? null
     const durationMs = Math.max(0, Math.round(input.durationMs ?? 0))
     const modelLabel = input.modelLabel ?? ''
     await this.write(
       `INSERT INTO chat_answer_versions
-         (id, user_id, message_id, conversation_id, content, reasoning, tools, model_label, input_tokens, output_tokens, duration_ms, created_at)
-       VALUES (?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`,
-      id, input.messageId, input.conversationId, input.content, input.reasoning ?? '', JSON.stringify(tools), modelLabel,
+         (id, user_id, message_id, conversation_id, content, reasoning, tools, sources, attachments, suggestions, model_label, input_tokens, output_tokens, duration_ms, created_at)
+       VALUES (?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)`,
+      id, input.messageId, input.conversationId, input.content, input.reasoning ?? '', JSON.stringify(tools),
+      JSON.stringify(sources), JSON.stringify(attachments), JSON.stringify(suggestions), modelLabel,
       usage?.inputTokens ?? 0, usage?.outputTokens ?? 0, durationMs, at,
     )
     await this.write(
@@ -4807,6 +4820,9 @@ export class AssistantStore {
       content: input.content,
       reasoning: input.reasoning ?? '',
       tools,
+      sources,
+      attachments,
+      suggestions,
       modelLabel,
       usage: usage ? (usage.cachedInputTokens ? usage : { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens }) : usage,
       durationMs,
@@ -4846,18 +4862,20 @@ export class AssistantStore {
       return null
     await this.write(
       `UPDATE chat_answer_versions
-          SET content = ?2, reasoning = ?3, tools = ?4, model_label = ?5, input_tokens = ?6, output_tokens = ?7, duration_ms = ?8
-        WHERE user_id = ?1 AND id = ?9`,
-      current.content, current.reasoning ?? '', current.tools, current.model_label ?? '',
-      current.input_tokens ?? 0, current.output_tokens ?? 0, current.duration_ms ?? 0, versionId,
+          SET content = ?2, reasoning = ?3, tools = ?4, sources = ?5, attachments = ?6, suggestions = ?7,
+              model_label = ?8, input_tokens = ?9, output_tokens = ?10, duration_ms = ?11
+        WHERE user_id = ?1 AND id = ?12`,
+      current.content, current.reasoning ?? '', current.tools, current.sources ?? '[]', current.attachments ?? '[]', current.suggestions ?? '[]',
+      current.model_label ?? '', current.input_tokens ?? 0, current.output_tokens ?? 0, current.duration_ms ?? 0, versionId,
     )
     await this.write(
       `UPDATE chat_messages
           SET content = ?2, reasoning = ?3, tools = ?4, status = 'complete', error = NULL, model_label = ?5,
-              input_tokens = ?6, output_tokens = ?7, duration_ms = ?8
-        WHERE user_id = ?1 AND id = ?9`,
+              input_tokens = ?6, output_tokens = ?7, duration_ms = ?8, sources = ?9, attachments = ?10, suggestions = ?11
+        WHERE user_id = ?1 AND id = ?12`,
       chosen.content, chosen.reasoning ?? '', chosen.tools, chosen.model_label,
-      chosen.input_tokens ?? 0, chosen.output_tokens ?? 0, chosen.duration_ms ?? 0, messageId,
+      chosen.input_tokens ?? 0, chosen.output_tokens ?? 0, chosen.duration_ms ?? 0,
+      chosen.sources, chosen.attachments, chosen.suggestions, messageId,
     )
     const reread = await this.one<MessageRow>(
       `SELECT ${MESSAGE_COLUMNS}, ${MESSAGE_VERSION_COUNT} FROM chat_messages WHERE user_id = ?1 AND id = ?2`,
@@ -9785,7 +9803,7 @@ const EXPORT_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   // because the column is nullable, `INSERT OR IGNORE` drops nothing on the way back in. The row lands with
   // the mark gone, which is the quiet version of the loss rather than the loud one.
   chat_messages: ['id', 'conversation_id', 'role', 'content', 'reasoning', 'tools', 'attachments', 'status', 'error', 'source', 'input_tokens', 'output_tokens', 'cached_input_tokens', 'duration_ms', 'model_label', 'sources', 'feedback', 'scopes', 'suggestions', 'saved_at', 'created_at'],
-  chat_answer_versions: ['id', 'message_id', 'conversation_id', 'content', 'reasoning', 'tools', 'model_label', 'input_tokens', 'output_tokens', 'duration_ms', 'created_at'],
+  chat_answer_versions: ['id', 'message_id', 'conversation_id', 'content', 'reasoning', 'tools', 'sources', 'attachments', 'suggestions', 'model_label', 'input_tokens', 'output_tokens', 'duration_ms', 'created_at'],
   // `note_id` is the note a fact was written out as: a pointer the management screen shows, so it
   // travels with the fact it belongs to.
   chat_memories: ['id', 'content', 'category', 'source', 'status', 'superseded_by', 'valid_from', 'valid_until', 'project_id', 'note_id', 'created_at', 'updated_at'],
