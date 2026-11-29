@@ -1,5 +1,5 @@
 /** Browser-side file operations: insert media, import PDF pages and export the current note. */
-import type { InknoteNoteMeta, InknotePage, InknotePageContent } from '@shared/inknote/types'
+import type { InknoteAsset, InknoteNoteMeta, InknotePage, InknotePageContent } from '@shared/inknote/types'
 import { emptyPageContent, serializePageContent } from '@shared/inknote/parse'
 import { fontStackFor } from '../../../lib/inknote/text-layout'
 import { downloadBlob, safeFileName } from '../../../lib/export-note'
@@ -32,6 +32,28 @@ export async function insertImage(file: File, note: InknoteNoteMeta, page: Inkno
   useInknoteStore.getState().touchPage()
   window.dispatchEvent(new Event('inknote:invalidate'))
   await useInknoteStore.getState().savePage(page.id)
+}
+
+export async function commitImageAsset(
+  noteId: string,
+  pageId: string,
+  imageId: string,
+  asset: InknoteAsset,
+  nextHeight?: number,
+): Promise<boolean> {
+  const state = useInknoteStore.getState()
+  if (state.note?.id !== noteId) return false
+  const target = state.pages.find((entry) => entry.id === pageId)
+  const image = target?.content.images.find((entry) => entry.id === imageId)
+  if (!target || !image) return false
+  const before = serializePageContent(target.content)
+  image.assetId = asset.id
+  image.url = asset.url
+  if (nextHeight !== undefined) image.h = nextHeight
+  const after = serializePageContent(target.content)
+  state.recordContentHistory(target.id, before, after, 'image')
+  state.replacePageContent(target.id, target.content)
+  return await state.savePage(target.id)
 }
 
 export interface ScanOptions {

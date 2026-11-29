@@ -15,6 +15,7 @@ import { shareOrDownload } from '../../../lib/inknote/share'
 import { safeFileName } from '../../../lib/export-note'
 import { inknoteApi } from '../api'
 import { CropDialog } from '../io/CropDialog'
+import { commitImageAsset } from '../io/operations'
 import type { InknoteEngineHost, InknotePageMetrics, InknoteToolState } from '../engine/inknote-engine-types'
 import { InkTextStyleBar } from './InkTextStyleBar'
 import { useInknoteStore } from '../store'
@@ -363,38 +364,32 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
   }
 
   const replaceSelectedImage = async (file: File) => {
-    const engine = engineRef.current
     const imageId = selectedImages[0]?.slice(2)
-    if (!engine || !imageId) return
-    const image = page.content.images.find((entry) => entry.id === imageId)
-    if (!image) return
-    const before = serializePageContent(page.content)
+    if (!imageId) return
     try {
       const asset = await inknoteApi.uploadAsset(file, 'image', note.id)
-      image.assetId = asset.id
-      image.url = asset.url
-      engine.commitExternal(before, serializePageContent(page.content), 'image')
-      engine.renderNow()
-      void savePage()
+      if (!await commitImageAsset(note.id, page.id, imageId, asset)) {
+        await inknoteApi.deleteAsset(asset.id).catch((error) => console.warn('[inkstone] Could not remove a stale image upload:', error))
+      }
     } catch (error) {
       toast({ title: String(error), tone: 'danger' })
     }
   }
 
   const applyCrop = async (blob: Blob, size: { width: number; height: number }) => {
-    const engine = engineRef.current
     const imageId = cropImageId
-    if (!engine || !imageId) return
-    const image = page.content.images.find((entry) => entry.id === imageId)
-    if (!image) return
-    const before = serializePageContent(page.content)
+    if (!imageId) return
     const asset = await inknoteApi.uploadAsset(new File([blob], 'crop.png', { type: 'image/png' }), 'image', note.id)
-    image.assetId = asset.id
-    image.url = asset.url
-    image.h = Math.max(0.04, Math.min(0.9, image.w * (note.pageWidth / note.pageHeight) * (size.height / Math.max(1, size.width))))
-    engine.commitExternal(before, serializePageContent(page.content), 'image')
-    engine.renderNow()
-    void savePage()
+    const state = useInknoteStore.getState()
+    const image = state.pages.find((entry) => entry.id === page.id)?.content.images.find((entry) => entry.id === imageId)
+    if (!image) {
+      await inknoteApi.deleteAsset(asset.id).catch((error) => console.warn('[inkstone] Could not remove a stale crop upload:', error))
+      return
+    }
+    const nextHeight = Math.max(0.04, Math.min(0.9, image.w * (note.pageWidth / note.pageHeight) * (size.height / Math.max(1, size.width))))
+    if (!await commitImageAsset(note.id, page.id, imageId, asset, nextHeight)) {
+      await inknoteApi.deleteAsset(asset.id).catch((error) => console.warn('[inkstone] Could not remove a stale crop upload:', error))
+    }
   }
 
   const ttsItem = ttsCue && ttsCue.pageId === page.id ? page.content.texts.find((item) => item.id === ttsCue.textId) ?? null : null
