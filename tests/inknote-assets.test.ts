@@ -1,12 +1,14 @@
 // @vitest-environment node
 import { DatabaseSync } from 'node:sqlite'
 import { Hono } from 'hono'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LIMITS } from '../src/shared/constants'
 import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import type { AppBindings, Env } from '../src/worker/env'
 import { errorResponse } from '../src/worker/lib/errors'
 import { inknoteAssetsRoutes } from '../src/worker/routes/inknote-assets'
+import { inknoteRoutes } from '../src/worker/routes/inknote'
+import { withInknoteAssetLease } from '../src/worker/inknote/assets'
 import { makeD1 } from './doubles/d1-sqlite'
 import { testBindings, testR2Bucket, type TestR2Bucket } from './doubles/bindings'
 
@@ -95,6 +97,17 @@ function fillQuota(userId: string): void {
   ).run(id(90), userId, LIMITS.attachmentQuotaBytes)
 }
 
+function pageContent(assetUrl?: string): string {
+  return JSON.stringify({
+    format: 'inknote-page',
+    version: 1,
+    strokes: [],
+    texts: [],
+    images: assetUrl ? [{ id: 'img-1', url: assetUrl }] : [],
+    bg: null,
+  })
+}
+
 function assetRows(userId = USER): number {
   return Number((sqlite.prepare(
     'SELECT COUNT(*) AS n FROM inknote_assets WHERE user_id = ?',
@@ -133,6 +146,7 @@ beforeEach(() => {
     await next()
   })
   app.route('/api/inknote', inknoteAssetsRoutes)
+  app.route('/api/inknote', inknoteRoutes)
 })
 
 describe('an inknote asset', () => {
@@ -308,6 +322,45 @@ describe('an inknote asset', () => {
     const foreign = await app.request(`/api/inknote/assets?noteId=${NOTE}`, {}, env)
     expect(foreign.status).toBe(200)
     expect((await body<{ assets: AssetBody[] }>(foreign)).assets).toEqual([])
+  })
+
+  it('serializes page saves and pruning with the account asset lease', async () => {
+    insertNote(USER, NOTE)
+    insertPage(USER, PAGE, NOTE, pageContent())
+    const asset = await body<AssetBody>(await upload('image', png()))
+    const gate = Promise.withResolvers<void>()
+    const holding = withInknoteAssetLease(env, USER, () => gate.promise)
+    await vi.waitFor(() => {
+      expect(sqlite.prepare(`SELECT key FROM app_meta WHERE key = ?`).get(`inknote-assets:${USER}`)).toBeDefined()
+    })
+
+    expect((await app.request('/api/inknote/assets/prune', { method: 'POST' }, env)).status).toBe(409)
+    const content = pageContent(asset.url)
+    const refused = await app.request(`/api/inknote/notes/${NOTE}/pages/${PAGE}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content, baseRev: 1 }),
+    }, env)
+    expect(refused.status).toBe(409)
+
+    gate.resolve()
+    await holding
+    const saved = await app.request(`/api/inknote/notes/${NOTE}/pages/${PAGE}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content, baseRev: 1 }),
+    }, env)
+    expect(saved.status).toBe(200)
+    expect((await app.request('/api/inknote/assets/prune', { method: 'POST' }, env)).status).toBe(200)
+    expect(assetRows()).toBe(1)
+  })
+
+  it('releases the asset lease when a mutation fails', async () => {
+    await upload('attachment', new Uint8Array([1]), { filename: 'stale.txt', type: 'text/plain' })
+    await expect(withInknoteAssetLease(env, USER, async () => { throw new Error('injected') })).rejects.toThrow('injected')
+    const response = await app.request('/api/inknote/assets/prune', { method: 'POST' }, env)
+    expect(response.status).toBe(200)
+    expect(await body<{ removed: number }>(response)).toEqual({ removed: 1, bytes: 1 })
   })
 
   it('rejects an upload for a note or page that is not the caller', async () => {

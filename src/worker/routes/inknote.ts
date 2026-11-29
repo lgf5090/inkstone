@@ -21,7 +21,7 @@ import { isValidId } from '../lib/id'
 import { clampInt, readJson } from '../lib/request'
 import { requireAuth } from '../middleware/auth'
 import { searchInknote } from '../inknote/search'
-import { drainInknoteCleanup } from '../inknote/assets'
+import { drainInknoteCleanup, withInknoteAssetLease } from '../inknote/assets'
 import {
   INKNOTE_PAGE_SIZE_LIMITS,
   InknoteStore,
@@ -269,9 +269,11 @@ inknoteRoutes.post('/notes/:id/restore', async (c) => {
 })
 
 inknoteRoutes.delete('/notes/:id/purge', async (c) => {
-  await storeFor(c).purgeNote(c.req.param('id'), c.env)
-  await drainInknoteCleanup(c.env, c.get('userId'))
-    .catch((error) => console.warn('[inkstone] Purged Inknote objects will be cleaned up later:', error))
+  await withInknoteAssetLease(c.env, c.get('userId'), async () => {
+    await storeFor(c).purgeNote(c.req.param('id'), c.env)
+    await drainInknoteCleanup(c.env, c.get('userId'))
+      .catch((error) => console.warn('[inkstone] Purged Inknote objects will be cleaned up later:', error))
+  })
   return c.json({ purged: true })
 })
 
@@ -335,12 +337,14 @@ inknoteRoutes.put('/notes/:id/pages/:pageId', async (c) => {
   if (typeof body.baseRev !== 'number' || !Number.isInteger(body.baseRev) || body.baseRev < 1) {
     throw ApiError.badRequest('baseRev must be a positive integer')
   }
-  const result = await storeFor(c).savePageContent(
+  const content = body.content
+  const baseRev = body.baseRev
+  const result = await withInknoteAssetLease(c.env, c.get('userId'), () => storeFor(c).savePageContent(
     c.req.param('id'),
     c.req.param('pageId'),
-    body.content,
-    body.baseRev,
-  )
+    content,
+    baseRev,
+  ))
   const response: InknotePageSaveResponse & { searchText: string } = result
   return c.json(response)
 })

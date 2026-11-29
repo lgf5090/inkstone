@@ -25,6 +25,7 @@ import type { Env } from '../env'
 import { sha256Hex } from '../lib/encoding'
 import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
+import { acquireLease } from '../lib/lease'
 import {
   extensionFor,
   readImageSize,
@@ -119,6 +120,15 @@ export interface InknoteCleanupTarget {
 
 export function isInknoteAssetKind(value: unknown): value is InknoteAssetKind {
   return typeof value === 'string' && (ASSET_KINDS as readonly string[]).includes(value)
+}
+
+export async function withInknoteAssetLease<T>(env: Env, userId: string, operation: () => Promise<T>): Promise<T> {
+  const release = await acquireLease(env.DB, `inknote-assets:${userId}`, 5 * 60 * 1000, 'Inknote assets are being changed elsewhere. Try again.')
+  try {
+    return await operation()
+  } finally {
+    await release()
+  }
 }
 
 /**

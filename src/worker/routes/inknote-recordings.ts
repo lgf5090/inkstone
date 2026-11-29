@@ -14,6 +14,7 @@ import {
   readInknoteRecordingTimeline,
 } from '../inknote/recordings'
 import { inknoteUsage } from '../inknote/usage'
+import { withInknoteAssetLease } from '../inknote/assets'
 
 export const inknoteRecordingsRoutes = new Hono<AppBindings>()
 inknoteRecordingsRoutes.use('*', requireAuth)
@@ -42,7 +43,7 @@ inknoteRecordingsRoutes.post('/recordings', async (c) => {
     : 0
   const peaks = Array.isArray(body.peaks) ? body.peaks.filter((n): n is number => typeof n === 'number').slice(0, 64) : []
   const timeline = Array.isArray(body.timeline) ? body.timeline : []
-  const recording = await createInknoteRecording(c.env, userId, { noteId, audioAssetId, title, durationMs, peaks, timeline })
+  const recording = await withInknoteAssetLease(c.env, userId, () => createInknoteRecording(c.env, userId, { noteId, audioAssetId, title, durationMs, peaks, timeline }))
   return c.json(recording, 201)
 })
 
@@ -55,7 +56,7 @@ inknoteRecordingsRoutes.get('/recordings/:id/timeline', async (c) => {
 inknoteRecordingsRoutes.delete('/recordings/:id', async (c) => {
   const id = c.req.param('id')
   if (!isValidId(id)) throw ApiError.notFound('Recording not found')
-  await deleteInknoteRecording(c.env, c.get('userId'), id)
+  await withInknoteAssetLease(c.env, c.get('userId'), () => deleteInknoteRecording(c.env, c.get('userId'), id))
   return c.json({ ok: true })
 })
 
