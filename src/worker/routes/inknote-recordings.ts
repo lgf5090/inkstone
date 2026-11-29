@@ -1,6 +1,6 @@
 /** Recording metadata, timelines and the account usage summary. */
 import { Hono } from 'hono'
-import { INKNOTE_LIMITS } from '@shared/inknote/constants'
+import { INKNOTE_DEFAULT_NAMES, INKNOTE_LIMITS } from '@shared/inknote/constants'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { isValidId } from '../lib/id'
@@ -36,7 +36,7 @@ inknoteRecordingsRoutes.post('/recordings', async (c) => {
   const noteId = typeof body.noteId === 'string' && isValidId(body.noteId) ? body.noteId : null
   const audioAssetId = typeof body.audioAssetId === 'string' && isValidId(body.audioAssetId) ? body.audioAssetId : null
   if (!noteId || !audioAssetId) throw ApiError.badRequest('noteId and audioAssetId are required')
-  const title = (typeof body.title === 'string' ? body.title : '').trim().slice(0, 200) || 'Recording'
+  const title = (typeof body.title === 'string' ? body.title : '').trim().slice(0, 200) || INKNOTE_DEFAULT_NAMES.recording
   const durationMs = typeof body.durationMs === 'number' && Number.isFinite(body.durationMs)
     ? Math.min(INKNOTE_LIMITS.recordingMaxMs, Math.max(0, Math.round(body.durationMs)))
     : 0

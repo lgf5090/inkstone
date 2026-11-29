@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import { ensureInknoteSeed } from '../src/worker/inknote/seed'
+import { INKNOTE_DEFAULT_NAMES } from '../src/shared/inknote/constants'
 import { INKNOTE_REQUIRED_INDEXES, INKNOTE_REQUIRED_TABLES, INKNOTE_SCHEMA_STATEMENTS } from '../src/worker/inknote/schema'
 import { makeD1 } from './doubles/d1-sqlite'
 
@@ -34,12 +35,16 @@ describe('the inknote schema', () => {
   it('seeds one subject and notebook exactly once', async () => {
     const sqlite = open()
     const db = makeD1(sqlite)
-    await ensureInknoteSeed(db, 'u1', 100)
+    await Promise.all(Array.from({ length: 8 }, () => ensureInknoteSeed(db, 'u1', 100)))
     await ensureInknoteSeed(db, 'u1', 200)
     await ensureInknoteSeed(db, 'u2', 300)
     const subjects = sqlite.prepare(`SELECT user_id, COUNT(*) AS n FROM inknote_subjects GROUP BY user_id`).all() as { user_id: string, n: number }[]
     expect(subjects).toEqual([{ user_id: 'u1', n: 1 }, { user_id: 'u2', n: 1 }])
     const notebooks = sqlite.prepare(`SELECT user_id, COUNT(*) AS n FROM inknote_notebooks GROUP BY user_id`).all() as { user_id: string, n: number }[]
     expect(notebooks).toEqual([{ user_id: 'u1', n: 1 }, { user_id: 'u2', n: 1 }])
+    const seeded = sqlite.prepare(`SELECT name FROM inknote_subjects WHERE user_id = 'u1'`).get() as { name: string }
+    expect(seeded.name).toBe(INKNOTE_DEFAULT_NAMES.subject)
+    const notebook = sqlite.prepare(`SELECT name FROM inknote_notebooks WHERE user_id = 'u1'`).get() as { name: string }
+    expect(notebook.name).toBe(INKNOTE_DEFAULT_NAMES.notebook)
   })
 })

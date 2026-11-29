@@ -15,6 +15,7 @@ import { confirm, Menu, MenuSubmenuList, Modal, Tooltip, prompt, type MenuItem }
 import { useUi } from '../../../store/ui'
 import { inknoteApi } from '../api'
 import { useInknoteStore } from '../store'
+import { inknoteDisplayName } from '../names'
 
 interface Props {
   selectedNotebookId: string | null
@@ -306,7 +307,7 @@ export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen
             {results.map((result) => (
               <button key={result.noteId} type="button" onClick={() => void openNote(result.noteId, result.pageIndex).then(() => onAfterOpen?.())} className="block w-full rounded-[var(--r-sm)] px-2 py-1.5 text-left hover:bg-[var(--bg-hover)]">
                 <span className="block truncate text-[length:var(--text-12)] font-medium">{result.title}</span>
-                <span className="block truncate text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{result.subjectName} / {result.notebookName} · {result.pageIndex + 1}</span>
+                <span className="block truncate text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{inknoteDisplayName(result.subjectName)} / {inknoteDisplayName(result.notebookName)} · {result.pageIndex + 1}</span>
                 {result.snippet && <span className="mt-0.5 block truncate text-[length:var(--text-11)] text-[var(--text-secondary)]">{result.snippet}</span>}
               </button>
             ))}
@@ -325,9 +326,9 @@ export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen
               return (
                 <div key={entry.id} className="mb-1">
                   <div className="group flex items-center gap-0.5 rounded-[var(--r-sm)] hover:bg-[var(--bg-hover)]">
-                    <button type="button" aria-label={entry.name} className="flex min-w-0 flex-1 items-center gap-1 px-1 py-1 text-left text-[length:var(--text-12)] font-semibold" onClick={() => setCollapsed((current) => { const next = new Set(current); if (next.has(entry.id)) next.delete(entry.id); else next.add(entry.id); return next })}>
+                    <button type="button" aria-label={inknoteDisplayName(entry.name)} className="flex min-w-0 flex-1 items-center gap-1 px-1 py-1 text-left text-[length:var(--text-12)] font-semibold" onClick={() => setCollapsed((current) => { const next = new Set(current); if (next.has(entry.id)) next.delete(entry.id); else next.add(entry.id); return next })}>
                       <ChevronRight size={11} className={cn('shrink-0 transition-transform', isOpen && 'rotate-90')} />
-                      <span className="truncate">{entry.name}</span>
+                      <span className="truncate">{inknoteDisplayName(entry.name)}</span>
                       <span className="ml-auto text-[length:var(--text-10)] text-[var(--text-quaternary)]">{children.reduce((sum, child) => sum + notes.filter((note) => note.notebookId === child.id).length, 0)}</span>
                     </button>
                     <IconButton label={t('inknote.rename')} size="xs" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); void subjectMenu(entry.id, entry.name, rect.right, rect.bottom) }}><MoreHorizontal size={12}/></IconButton>
@@ -336,7 +337,7 @@ export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen
                     <div key={item.id} className={cn('group flex items-center gap-0.5 rounded-[var(--r-sm)] pl-4', item.id === notebook?.id ? 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)]' : 'hover:bg-[var(--bg-hover)]')}>
                       <button type="button" onClick={() => { setRecent(false); onSelectNotebook(item.id) }} className="flex min-w-0 flex-1 items-center gap-1.5 px-1.5 py-1 text-left text-[length:var(--text-12)]">
                         <span className="size-2 shrink-0 rounded-full" style={{ background: item.coverColor || 'var(--accent)' }} />
-                        <span className="truncate">{item.emoji ? `${item.emoji} ` : ''}{item.name}</span>
+                        <span className="truncate">{item.emoji ? `${item.emoji} ` : ''}{inknoteDisplayName(item.name)}</span>
                       </button>
                       <IconButton label={t('inknote.rename')} size="xs" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); void notebookMenu({ id: item.id, name: item.name }, rect.right, rect.bottom) }}><MoreHorizontal size={12}/></IconButton>
                     </div>
@@ -412,8 +413,8 @@ export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen
           <Select aria-label={t('inknote.move_target')} value={moveTarget} onChange={(event) => setMoveTarget(event.target.value)} className="w-full">
             <option value="">{t('inknote.move_target')}</option>
             {subjects.map((entry) => (
-              <optgroup key={entry.id} label={entry.name}>
-                {notebooks.filter((item) => item.subjectId === entry.id).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              <optgroup key={entry.id} label={inknoteDisplayName(entry.name)}>
+                {notebooks.filter((item) => item.subjectId === entry.id).map((item) => <option key={item.id} value={item.id}>{inknoteDisplayName(item.name)}</option>)}
               </optgroup>
             ))}
           </Select>

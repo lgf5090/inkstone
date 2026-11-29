@@ -18,6 +18,7 @@ import { randomLocalId } from '../../lib/random-id'
 import { answerTextBoxes } from '../../lib/inknote/assistant-answer'
 import type { InknoteFavorite, InknoteSettings } from '@shared/inknote/types'
 import { useInknoteStore } from './store'
+import { inknoteDisplayName } from './names'
 import { InkCanvasArea } from './components/InkCanvasArea'
 import { InkPagesPanel } from './components/InkPagesPanel'
 import { InkToolbar } from './components/InkToolbar'
@@ -124,7 +125,7 @@ export function InknoteApp() {
   const assistantContext = note ? {
     noteId: note.id,
     noteTitle: note.title,
-    notebookName: library?.notebooks.find((entry) => entry.id === note.notebookId)?.name ?? '',
+    notebookName: inknoteDisplayName(library?.notebooks.find((entry) => entry.id === note.notebookId)?.name ?? ''),
     pageIndex: activeIndex,
     pageCount: pages.length,
     pageText: (activePage?.content.texts ?? []).map((item) => item.text).join('\n').slice(0, 6000),

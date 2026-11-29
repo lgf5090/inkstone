@@ -138,6 +138,19 @@ async function editedNoteWithHistory(): Promise<{ noteId: string; pageId: string
 }
 
 describe('inknote content history persistence', () => {
+  it('titles an unnamed note using the browser locale', async () => {
+    const localized = vi.spyOn(Date.prototype, 'toLocaleString').mockReturnValue('Local date title')
+    try {
+      await useInknoteStore.getState().bootstrap()
+      const noteId = await useInknoteStore.getState().createNote()
+      expect(noteId).not.toBeNull()
+      expect(localized).toHaveBeenCalled()
+      expect((await inknoteApi.note(noteId!, 'all')).note.title).toBe('Local date title')
+    } finally {
+      localized.mockRestore()
+    }
+  })
+
   it('saves undo and redo through the API and reloads the same content', async () => {
     const { noteId, pageId, edited } = await editedNoteWithHistory()
     expect(useInknoteStore.getState().pages[0]!.rev).toBe(2)

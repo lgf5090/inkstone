@@ -594,7 +594,7 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
         const size = settings?.defaultPageSize === 'wide' ? { pageWidth: 1056, pageHeight: 816 } : {}
         const response = await inknoteApi.createNote({
           notebookId: target,
-          title,
+          title: title ?? new Date().toLocaleString(),
           ...(settings?.defaultPaper ? { paper: settings.defaultPaper } : {}),
           ...size,
         })

@@ -5,7 +5,7 @@
  * every statement carries `user_id`, and a mutation's statements stay in one batch so the rev guard
  * means what it says.
  */
-import { DEFAULT_INKNOTE_SETTINGS, INKNOTE_LIMITS, INKNOTE_PAGE_HEIGHT, INKNOTE_PAGE_WIDTH, PAPER_STYLES } from '@shared/inknote/constants'
+import { DEFAULT_INKNOTE_SETTINGS, INKNOTE_DEFAULT_NAMES, INKNOTE_LIMITS, INKNOTE_PAGE_HEIGHT, INKNOTE_PAGE_WIDTH, PAPER_STYLES } from '@shared/inknote/constants'
 import { normalizePaperColor } from '@shared/inknote/color'
 import { extractPageText, emptyPageContent, parseInknotePageContent, sanitizePageForSave, serializePageContent, utf8Bytes } from '@shared/inknote/parse'
 import { sanitizeInknoteSettings } from '@shared/inknote/settings'
@@ -392,7 +392,7 @@ export class InknoteStore {
     if (!parent) {
       const subject = await this.db.prepare(`SELECT id FROM inknote_subjects WHERE user_id = ?1 ORDER BY position, id LIMIT 1`).bind(this.userId).first<{ id: string }>()
       if (!subject) throw ApiError.badRequest('No project to restore into')
-      const created = await this.createNotebook({ subjectId: subject.id, name: 'Recovered notebook' })
+      const created = await this.createNotebook({ subjectId: subject.id, name: INKNOTE_DEFAULT_NAMES.recoveredNotebook })
       notebookId = created.notebook.id
     }
     await this.db.prepare(`UPDATE inknote_notes SET deleted_at = NULL, notebook_id = ?3, updated_at = ?4, rev = rev + 1 WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id, notebookId, Date.now()).run()

@@ -64,6 +64,13 @@ export const PAPER_LINE_HEIGHT = 48
 export const PAPER_GRID_SIZE = 38
 export const SHAPE_SNAP_SIZE = 38
 
+export const INKNOTE_DEFAULT_NAMES = {
+  subject: '__inknote_default_subject__',
+  notebook: '__inknote_default_notebook__',
+  recoveredNotebook: '__inknote_recovered_notebook__',
+  recording: '__inknote_default_recording__',
+} as const
+
 export const INKNOTE_LIMITS = {
   titleMaxLength: 512,
   nameMaxLength: 120,
