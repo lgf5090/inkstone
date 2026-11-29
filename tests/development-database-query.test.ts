@@ -136,6 +136,18 @@ describe('D1 execution', () => {
     })).rejects.toMatchObject({ name: 'D1ApiError', status: 413 })
   })
 
+  it('keeps column metadata from later rows when the first D1 row is empty', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => queryResponse([{}, { b: 2, a: 1 }])))
+    const result = await executeD1Query({
+      accountId: ACCOUNT_ID,
+      apiToken: TOKEN,
+      databaseId: DATABASE_ID,
+      sql: 'select b, a from t',
+    })
+    expect(result.columns).toEqual(['b', 'a'])
+    expect(result.rows).toEqual([[null, null], [2, 1]])
+  })
+
   it('derives columns from the first row and returns an empty column list for empty results', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => queryResponse([])))
     const empty = await executeD1Query({
@@ -199,6 +211,31 @@ describe('D1 execution', () => {
     )
     expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${TOKEN}`)
     expect(url).not.toContain(TOKEN)
+  })
+
+  it('follows D1 database list pagination without repeating or dropping pages', async () => {
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const page = Number(new URL(String(input)).searchParams.get('page') ?? '1')
+      return jsonResponse({
+        success: true,
+        result: page === 1
+          ? [{ uuid: 'u1', name: 'first' }]
+          : [{ uuid: 'u2', name: 'second' }],
+        result_info: { page, per_page: 100, total_pages: 2 },
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const databases = await listD1Databases({ accountId: ACCOUNT_ID, apiToken: TOKEN })
+    expect(databases).toEqual([
+      { uuid: 'u1', name: 'first' },
+      { uuid: 'u2', name: 'second' },
+    ])
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual([
+      'https://api.cloudflare.com/client/v4/accounts/acct-1/d1/database?per_page=100',
+      'https://api.cloudflare.com/client/v4/accounts/acct-1/d1/database?per_page=100&page=2',
+    ])
   })
 
   it('maps upstream 403 and 429 to permission and rate-limit statuses', async () => {

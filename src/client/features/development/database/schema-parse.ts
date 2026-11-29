@@ -1,5 +1,5 @@
 import type { ParsedColumn, ParsedReference, ParsedTable, TableIndexInfo } from '@shared/development/database/types'
-import { quoteIdent } from '@shared/development/database/sql-utils'
+import { quoteIdent, splitSqlStatements } from '@shared/development/database/sql-utils'
 
 export interface Token {
   type: 'ident' | 'string' | 'number' | 'punct'
@@ -742,10 +742,44 @@ export function parseCreateTableDefinitions(sql: string): CreateTableDefinitions
   return { columns, constraints, primaryKey }
 }
 
-export function parseCreateIndex(sql: string): Omit<TableIndexInfo, 'name' | 'sql'> & { preserveRaw?: boolean } | null {
+export interface ParsedCreateIndex extends Omit<TableIndexInfo, 'name' | 'sql'> {
+  declarationName: string
+  declarationTable: string
+  where: string | null
+  preserveRaw: boolean
+}
+
+function readQualifiedName(tokens: Token[], start: number): { name: string; next: number } | null {
+  const parts: string[] = []
+  let i = start
+  while (tokens[i]?.type === 'ident') {
+    parts.push(tokens[i]!.text)
+    i++
+    if (tokens[i]?.type !== 'punct' || tokens[i]!.text !== '.') break
+    i++
+  }
+  if (parts.length === 0 || parts.length > 2 || parts.some((part) => !part)) return null
+  return { name: parts[parts.length - 1]!, next: i }
+}
+
+function hasBalancedParentheses(tokens: Token[]): boolean {
+  let depth = 0
+  for (const token of tokens) {
+    if (token.type !== 'punct') continue
+    if (token.text === '(') depth++
+    else if (token.text === ')') {
+      depth--
+      if (depth < 0) return false
+    }
+  }
+  return depth === 0
+}
+
+export function parseCreateIndex(sql: string): ParsedCreateIndex | null {
   try {
+    if (splitSqlStatements(sql).length !== 1) return null
     const tokens = tokenize(sql)
-    if (!isKeyword(tokens[0], 'CREATE')) return null
+    if (!isKeyword(tokens[0], 'CREATE') || !hasBalancedParentheses(tokens)) return null
 
     let i = 1
     let unique = false
@@ -761,38 +795,93 @@ export function parseCreateIndex(sql: string): Omit<TableIndexInfo, 'name' | 'sq
       i += 3
     }
 
-    if (tokens[i]?.type !== 'ident') return null
-    i++
-    if (tokens[i]?.type === 'punct' && tokens[i]!.text === '.') {
-      i++
-      if (tokens[i]?.type !== 'ident') return null
-      i++
-    }
-
+    const indexName = readQualifiedName(tokens, i)
+    if (!indexName) return null
+    i = indexName.next
     if (!isKeyword(tokens[i], 'ON')) return null
-    i++
-
-    if (tokens[i]?.type !== 'ident') return null
-    i++
-    if (tokens[i]?.type === 'punct' && tokens[i]!.text === '.') {
-      i++
-      if (tokens[i]?.type !== 'ident') return null
-      i++
-    }
+    const tableName = readQualifiedName(tokens, i + 1)
+    if (!tableName) return null
+    i = tableName.next
 
     if (!(tokens[i]?.type === 'punct' && tokens[i]!.text === '(')) return null
     const end = findMatchingParen(tokens, i)
-    if (end <= i) return null
+    if (end <= i || tokens[end]?.text !== ')') return null
 
-    const columns: string[] = []
     const terms = splitTopLevel(tokens.slice(i + 1, end))
-    for (const term of terms) {
-      const column = simpleIndexColumn(term)
-      if (column) columns.push(column)
+    if (terms.length === 0 || terms.some((term) => term.length === 0)) return null
+    const columns = terms
+      .map((term) => simpleIndexColumn(term))
+      .filter((name): name is string => Boolean(name))
+
+    let where: string | null = null
+    i = end + 1
+    if (isKeyword(tokens[i], 'WHERE')) {
+      const expression = tokens.slice(i + 1).filter((token) => token.text !== ';')
+      if (expression.length === 0) return null
+      where = renderTokens(expression)
+      i = tokens.length
     }
-    const tail = tokens.slice(end + 1).filter((token) => token.text !== ';')
-    const preserveRaw = tail.length > 0 || terms.some((term) => term.length > 1)
-    return { unique, columns, origin: 'c', preserveRaw }
+    if (tokens[i]?.text === ';') i++
+    if (i !== tokens.length) return null
+
+    return {
+      unique,
+      columns,
+      origin: 'c',
+      declarationName: indexName.name,
+      declarationTable: tableName.name,
+      where,
+      preserveRaw: where !== null || terms.some((term) => term.length > 1),
+    }
+  } catch {
+    return null
+  }
+}
+
+export interface ParsedSchemaDefinition {
+  kind: 'view' | 'trigger'
+  name: string
+  table?: string
+}
+
+export function parseSchemaDefinition(sql: string): ParsedSchemaDefinition | null {
+  try {
+    if (splitSqlStatements(sql).length !== 1) return null
+    const tokens = tokenize(sql)
+    if (!isKeyword(tokens[0], 'CREATE')) return null
+    let i = 1
+    if (isKeyword(tokens[i], 'TEMP') || isKeyword(tokens[i], 'TEMPORARY')) i++
+    const kind = isKeyword(tokens[i], 'VIEW') ? 'view' : isKeyword(tokens[i], 'TRIGGER') ? 'trigger' : null
+    if (!kind) return null
+    i++
+    if (isKeyword(tokens[i], 'IF')) {
+      if (!isKeyword(tokens[i + 1], 'NOT') || !isKeyword(tokens[i + 2], 'EXISTS')) return null
+      i += 3
+    }
+    const declaration = readQualifiedName(tokens, i)
+    if (!declaration) return null
+    i = declaration.next
+
+    if (kind === 'view') {
+      if (tokens[i]?.type === 'punct' && tokens[i]!.text === '(') {
+        const end = findMatchingParen(tokens, i)
+        if (tokens[end]?.text !== ')' || splitTopLevel(tokens.slice(i + 1, end)).some((part) => part.length === 0)) return null
+        i = end + 1
+      }
+      if (!isKeyword(tokens[i], 'AS')) return null
+      const body = tokens.slice(i + 1).filter((token) => token.text !== ';')
+      return body.length > 0 ? { kind, name: declaration.name } : null
+    }
+
+    const begin = tokens.findIndex((token, index) => index >= i && isKeyword(token, 'BEGIN'))
+    if (begin < 0) return null
+    const on = tokens.findIndex((token, index) => index >= i && index < begin && isKeyword(token, 'ON'))
+    if (on < 0) return null
+    const table = readQualifiedName(tokens, on + 1)
+    if (!table) return null
+    const end = tokens.findLastIndex((token) => isKeyword(token, 'END'))
+    const body = tokens.slice(begin + 1, end)
+    return end > begin && body.length > 0 ? { kind, name: declaration.name, table: table.name } : null
   } catch {
     return null
   }

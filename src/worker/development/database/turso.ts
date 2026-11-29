@@ -1,6 +1,75 @@
 import { MAX_QUERY_ROWS } from '@shared/development/database/types'
 import { assertRelayableEndpoint } from '@shared/ai-proxy-guard'
 
+const TURSO_SECRET_BUNDLE_PREFIX = 'inkstone.turso.v1.'
+export const MAX_TURSO_CONNECTION_SECRET_LENGTH = 4_096
+const TURSO_ORGANIZATION_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/
+
+export interface TursoConnectionSecret {
+  databaseToken: string
+  platformToken?: string
+  organization?: string
+}
+
+function assertSecretValue(value: unknown, label: string): asserts value is string {
+  if (typeof value !== 'string' || !value.trim() || value.length > MAX_TURSO_CONNECTION_SECRET_LENGTH || CONTROL_CHARS_RE.test(value)) {
+    throw new Error(`Invalid ${label}`)
+  }
+}
+
+/** The existing vault field stores one opaque token; this bundle keeps SQL and control-plane credentials separate inside it. */
+export function encodeTursoConnectionSecret(credentials: TursoConnectionSecret): string {
+  assertSecretValue(credentials.databaseToken, 'Turso database token')
+  if (credentials.organization !== undefined && !TURSO_ORGANIZATION_RE.test(credentials.organization)) {
+    throw new Error('Invalid Turso organization')
+  }
+  if (credentials.platformToken !== undefined) assertSecretValue(credentials.platformToken, 'Turso platform token')
+  const encoded = TURSO_SECRET_BUNDLE_PREFIX + JSON.stringify({
+    databaseToken: credentials.databaseToken,
+    ...(credentials.platformToken ? { platformToken: credentials.platformToken } : {}),
+    ...(credentials.organization ? { organization: credentials.organization } : {}),
+  })
+  if (encoded.length > MAX_TURSO_CONNECTION_SECRET_LENGTH) {
+    throw new Error('The combined Turso credentials exceed the credential vault limit')
+  }
+  return encoded
+}
+
+/** Single-token records created before platform management remain valid SQL credentials. */
+export function decodeTursoConnectionSecret(secret: string): TursoConnectionSecret {
+  if (!secret.startsWith(TURSO_SECRET_BUNDLE_PREFIX)) {
+    assertSecretValue(secret, 'Turso database token')
+    return { databaseToken: secret }
+  }
+  let value: unknown
+  try {
+    value = JSON.parse(secret.slice(TURSO_SECRET_BUNDLE_PREFIX.length))
+  } catch {
+    throw new Error('The stored Turso credential bundle is invalid')
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('The stored Turso credential bundle is invalid')
+  }
+  const bundle = value as Record<string, unknown>
+  assertSecretValue(bundle.databaseToken, 'Turso database token')
+  if (bundle.organization !== undefined && (
+    typeof bundle.organization !== 'string' || !TURSO_ORGANIZATION_RE.test(bundle.organization)
+  )) {
+    throw new Error('The stored Turso organization is invalid')
+  }
+  if (bundle.platformToken !== undefined) assertSecretValue(bundle.platformToken, 'Turso platform token')
+  return {
+    databaseToken: bundle.databaseToken,
+    ...(typeof bundle.organization === 'string' ? { organization: bundle.organization } : {}),
+    ...(typeof bundle.platformToken === 'string' ? { platformToken: bundle.platformToken } : {}),
+  }
+}
+
+export function tursoDatabaseToken(secret: string): string {
+  return decodeTursoConnectionSecret(secret).databaseToken
+}
+
 export interface TursoStatementResult {
   columns: string[]
   rows: unknown[][]
@@ -84,17 +153,35 @@ function attachAbortClose(client: { close(): void }, signal?: AbortSignal): () =
   return () => signal.removeEventListener('abort', onAbort)
 }
 
+function redactTursoError(error: unknown, token: string): unknown {
+  if (!(error instanceof Error) || !error.message.includes(token)) return error
+  const redacted = new Error(error.message.split(token).join('[redacted]'), { cause: error })
+  redacted.name = error.name
+  return redacted
+}
+
+async function openTursoClient(url: string, token: string, signal?: AbortSignal) {
+  try {
+    const { createClient } = await import('@libsql/client/web')
+    const client = createClient({ url, authToken: token })
+    return { client, detach: attachAbortClose(client, signal) }
+  } catch (error) {
+    throw redactTursoError(error, token)
+  }
+}
+
 export async function executeTursoQuery(options: TursoQueryOptions): Promise<TursoStatementResult> {
   const url = assertTursoUrl(options.url)
-  const { createClient } = await import('@libsql/client/web')
-  const client = createClient({ url, authToken: options.token })
-  const detach = attachAbortClose(client, options.signal)
+  const token = tursoDatabaseToken(options.token)
+  const { client, detach } = await openTursoClient(url, token, options.signal)
   try {
     const result = await client.execute({
       sql: options.sql,
       args: (options.params ?? []) as never,
     })
     return toStatementResult(result)
+  } catch (error) {
+    throw redactTursoError(error, token)
   } finally {
     detach()
     client.close()
@@ -103,9 +190,8 @@ export async function executeTursoQuery(options: TursoQueryOptions): Promise<Tur
 
 export async function executeTursoBatch(options: TursoBatchOptions): Promise<TursoStatementResult[]> {
   const url = assertTursoUrl(options.url)
-  const { createClient } = await import('@libsql/client/web')
-  const client = createClient({ url, authToken: options.token })
-  const detach = attachAbortClose(client, options.signal)
+  const token = tursoDatabaseToken(options.token)
+  const { client, detach } = await openTursoClient(url, token, options.signal)
   try {
     const results = await client.batch(
       options.statements.map((statement) => ({
@@ -115,6 +201,8 @@ export async function executeTursoBatch(options: TursoBatchOptions): Promise<Tur
       'write',
     )
     return results.map((result) => toStatementResult(result))
+  } catch (error) {
+    throw redactTursoError(error, token)
   } finally {
     detach()
     client.close()

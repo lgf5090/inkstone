@@ -18,7 +18,7 @@ import {
   internalRowidAlias,
   safePrimaryKeyColumns,
 } from '../src/client/features/development/database/schema-utils'
-import { runSqliteQuery, runSqliteTransaction } from '../src/client/features/development/database/sqlite-query'
+import { affectsRows, runSqliteQuery, runSqliteTransaction } from '../src/client/features/development/database/sqlite-query'
 
 const require = createRequire(import.meta.url)
 let SQL: SqlJsStatic
@@ -153,6 +153,19 @@ describe('local SQLite statement and transaction boundaries', () => {
       END;`)
     expect(() => runSqliteQuery(db, "INSERT INTO t VALUES ('three;four')")).not.toThrow()
     expect(scalar(db, 'SELECT COUNT(*) FROM log')).toBe(2)
+  })
+
+  it('classifies the main CTE verb without mistaking SELECT functions for writes', () => {
+    const read = "WITH x AS (SELECT 1) SELECT replace('a', 'a', 'b') FROM x"
+    expect(affectsRows(read)).toBe(false)
+    expect(affectsRows('WITH x AS (SELECT 1) INSERT INTO t VALUES (1)')).toBe(true)
+    expect(affectsRows('WITH x AS (SELECT 1) UPDATE t SET v = 2')).toBe(true)
+    expect(affectsRows('WITH x AS (SELECT 1) DELETE FROM t')).toBe(true)
+    expect(affectsRows('WITH x AS (SELECT 1) REPLACE INTO t VALUES (1)')).toBe(true)
+    expect(affectsRows('WITH x AS (SELECT "(") INSERT INTO t VALUES (1)')).toBe(true)
+
+    const db = sqlite('CREATE TABLE t (v INTEGER); INSERT INTO t VALUES (1)')
+    expect(runSqliteQuery(db, read).rowsAffected).toBe(0)
   })
 
   it.each([

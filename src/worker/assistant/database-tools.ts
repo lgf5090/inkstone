@@ -79,11 +79,15 @@ function compactValue(value: unknown): unknown {
 
 function compact(result: QueryResult, limit = MAX_RESULT_ROWS): Record<string, unknown> {
   const rows = result.rows.slice(0, limit).map((row) => row.map(compactValue))
+  const truncated = result.truncated === true || result.rows.length > limit
   return {
     columns: result.columns,
     rows,
     rowCount: result.rows.length,
-    ...(result.rows.length > limit ? { truncated: true, note: `Only the first ${limit} rows are shown.` } : {}),
+    ...(truncated ? {
+      truncated: true,
+      ...(result.rows.length > limit ? { note: `Only the first ${limit} rows are shown.` } : {}),
+    } : {}),
     ...(typeof result.rowsAffected === 'number' ? { rowsAffected: result.rowsAffected } : {}),
   }
 }

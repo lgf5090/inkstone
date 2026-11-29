@@ -9,6 +9,7 @@ import {
   buildDatabaseDump,
   buildTransferPlan,
   DataTransferCancelledError,
+  insertRowsInChunks,
   selectMigrationObjects,
 } from '../src/client/features/development/database/transfer-ops'
 
@@ -365,5 +366,17 @@ describe('database transfer and dump integrity', () => {
     restored.exec(dump.sql)
     restored.exec("INSERT INTO items(name) VALUES ('three')")
     expect(restored.prepare('SELECT id FROM items ORDER BY id').all()).toEqual([{ id: 1 }, { id: 3 }])
+  })
+
+  it('does not retry an uncertain failed chunk row by row', async () => {
+    const query = vi.fn(async () => { throw new Error('network outcome unknown') })
+    const progress = vi.fn()
+    const outcome = await insertRowsInChunks(fakeDriver(query), 't', ['id'], [[1], [2], [3]], progress)
+
+    expect(query).toHaveBeenCalledTimes(1)
+    expect(outcome.inserted).toBe(0)
+    expect(outcome.failed).toBe(3)
+    expect(outcome.errors).toEqual(['network outcome unknown'])
+    expect(progress).toHaveBeenCalledWith(3)
   })
 })

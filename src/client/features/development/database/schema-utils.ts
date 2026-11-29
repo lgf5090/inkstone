@@ -11,12 +11,23 @@ import type { StudioDriver } from './drivers'
 import { isKeyword, parseCreateTable, parseIndexesFromSchema, tokenize, upper } from './schema-parse'
 import { SQLITE_ROWID_ALIASES, type SqliteRowidAlias } from './row-ops'
 
-const INTERNAL_OBJECT = /^(?:sqlite_|_cf_)/i
+const SQLITE_INTERNAL_OBJECTS = new Set([
+  'sqlite_master',
+  'sqlite_schema',
+  'sqlite_temp_schema',
+  'sqlite_sequence',
+  'sqlite_stat1',
+  'sqlite_stat2',
+  'sqlite_stat3',
+  'sqlite_stat4',
+])
+const D1_INTERNAL_OBJECTS = new Set([...SQLITE_INTERNAL_OBJECTS, '_cf_kv', '_cf_metadata'])
 
 export async function loadSchema(driver: StudioDriver): Promise<SchemaModel> {
   const result = await driver.query(
     'SELECT type, name, tbl_name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY type, name',
   )
+  const internalObjects = driver.type === 'd1' ? D1_INTERNAL_OBJECTS : SQLITE_INTERNAL_OBJECTS
   const objects: RawSchemaObject[] = result.rows
     .map((row) => ({
       type: String(row[0] ?? ''),
@@ -24,7 +35,10 @@ export async function loadSchema(driver: StudioDriver): Promise<SchemaModel> {
       tbl_name: String(row[2] ?? ''),
       sql: row[3] == null ? null : String(row[3]),
     }))
-    .filter((object) => !INTERNAL_OBJECT.test(object.name) && !INTERNAL_OBJECT.test(object.tbl_name))
+    .filter((object) => (
+      !internalObjects.has(object.name.toLowerCase())
+      && !internalObjects.has(object.tbl_name.toLowerCase())
+    ))
 
   const tables: ParsedTable[] = []
   const views: { name: string; sql: string; table?: string }[] = []
@@ -33,16 +47,8 @@ export async function loadSchema(driver: StudioDriver): Promise<SchemaModel> {
   for (const object of objects) {
     if (object.type === 'table') {
       const parsed = object.sql ? parseCreateTable(object.sql) : null
-      tables.push(
-        parsed ?? {
-          name: object.name,
-          sql: object.sql ?? '',
-          columns: [],
-          tableConstraints: [],
-          withoutRowid: false,
-          strict: false,
-        },
-      )
+      if (!parsed) throw new Error(`Could not parse the schema for table "${object.name}".`)
+      tables.push(parsed)
     } else if (object.type === 'view') {
       if (object.sql) views.push({ name: object.name, sql: object.sql, table: object.tbl_name })
     } else if (object.type === 'trigger') {

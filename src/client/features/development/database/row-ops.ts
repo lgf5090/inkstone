@@ -1,4 +1,7 @@
 import { quoteIdent } from '@shared/development/database/sql-utils'
+import { normalizeDatabaseParam } from '@shared/development/database/schemas'
+import { MAX_QUERY_ROWS, type QueryResult } from '@shared/development/database/types'
+import type { StudioDriver } from './drivers'
 import type { RowKeyNone, RowKeyPk, RowKeyRowid, SqlStatement } from './types'
 
 export const SQLITE_ROWID_ALIASES = ['rowid', '_rowid_', 'oid'] as const
@@ -18,9 +21,17 @@ export interface RowMutationStatement extends SqlStatement {
   expectedRowsAffected: 1
 }
 
-function binding(value: unknown): unknown {
-  if (typeof value === 'bigint') return value.toString()
-  return value === undefined ? null : value
+export type RowSnapshot = ReadonlyArray<readonly [string, unknown]>
+
+export class RowMutationConflictError extends Error {
+  constructor() {
+    super('Expected 1 affected row(s), received 0. The row changed since it was loaded. Reload before retrying; pending edits will be discarded.')
+    this.name = 'RowMutationConflictError'
+  }
+}
+
+function binding(value: unknown) {
+  return normalizeDatabaseParam(value)
 }
 
 function rowidValue(value: unknown): number | bigint | string | null {
@@ -119,10 +130,28 @@ function keyClause(key: RowKey): { sql: string; params: unknown[] } | null {
   return null
 }
 
+function mutationWhere(key: RowKey, snapshot: RowSnapshot): { sql: string; params: unknown[] } | null {
+  const where = keyClause(key)
+  if (!where) return null
+  const keyColumns = new Set(key.kind === 'pk' ? Object.keys(key.values).map((column) => column.toLowerCase()) : [])
+  const seen = new Set<string>()
+  const clauses = [where.sql]
+  const params = [...where.params]
+  for (const [column, value] of snapshot) {
+    const normalized = column.toLowerCase()
+    if (!column || keyColumns.has(normalized) || seen.has(normalized)) continue
+    seen.add(normalized)
+    clauses.push(`${quoteIdent(column)} IS ?`)
+    params.push(binding(value))
+  }
+  return { sql: clauses.join(' AND '), params }
+}
+
 export function buildUpdate(
   table: string,
   key: RowKey,
   changes: ReadonlyArray<readonly [string, unknown]>,
+  snapshot: RowSnapshot = [],
 ): RowMutationStatement | null {
   if (!table || key.kind === 'none') return null
   const merged = new Map<string, unknown>()
@@ -130,7 +159,7 @@ export function buildUpdate(
     if (column) merged.set(column, binding(value))
   }
   if (merged.size === 0) return null
-  const where = keyClause(key)
+  const where = mutationWhere(key, snapshot)
   if (!where) return null
 
   const assignments: string[] = []
@@ -161,9 +190,9 @@ export function buildInsert(
   }
 }
 
-export function buildDelete(table: string, key: RowKey): RowMutationStatement | null {
+export function buildDelete(table: string, key: RowKey, snapshot: RowSnapshot = []): RowMutationStatement | null {
   if (!table || key.kind === 'none') return null
-  const where = keyClause(key)
+  const where = mutationWhere(key, snapshot)
   if (!where) return null
   return {
     sql: `DELETE FROM ${quoteIdent(table)} WHERE ${where.sql}`,
@@ -174,7 +203,139 @@ export function buildDelete(table: string, key: RowKey): RowMutationStatement | 
 
 export function assertRowsAffected(actual: number | undefined, expected = 1): void {
   if (actual === expected) return
+  if (actual === 0) throw new RowMutationConflictError()
   throw new Error(`Expected ${expected} affected row(s), received ${actual ?? 'unknown'}.`)
+}
+
+export function asRowMutationConflict(error: unknown): RowMutationConflictError | null {
+  if (error instanceof RowMutationConflictError) return error
+  if (error instanceof Error && /integer overflow|the row changed since it was loaded/i.test(error.message)) return new RowMutationConflictError()
+  return null
+}
+
+export interface ForeignKeyReferenceRequest {
+  table: string
+  column: string
+  columns: readonly string[]
+  row?: readonly unknown[] | null
+}
+
+export interface ForeignKeyReferenceRows {
+  direction: 'parent' | 'child'
+  table: string
+  columns: string[]
+  rows: unknown[][]
+}
+
+interface ForeignKeyMetadata {
+  id: number
+  seq: number
+  childTable: string
+  parentTable: string
+  from: string
+  to: string | null
+}
+
+const FOREIGN_KEY_LIST_SQL = 'SELECT id, seq, "table", "from", "to" FROM pragma_foreign_key_list(?) ORDER BY id, seq'
+const FOREIGN_KEYS_REFERENCING_SQL = `SELECT m.name AS child_table, f.id, f.seq, f."table", f."from", f."to"
+  FROM sqlite_master AS m JOIN pragma_foreign_key_list(m.name) AS f
+  WHERE m.type = 'table' AND lower(f."table") = lower(?)
+  ORDER BY m.name, f.id, f.seq`
+const TABLE_PRIMARY_KEY_SQL = 'SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk'
+
+function parseForeignKeys(result: QueryResult, incoming: boolean, currentTable: string): ForeignKeyMetadata[] {
+  return result.rows.map((row) => ({
+    id: Number(row[incoming ? 1 : 0] ?? 0),
+    seq: Number(row[incoming ? 2 : 1] ?? 0),
+    childTable: incoming ? String(row[0] ?? '') : currentTable,
+    parentTable: String(row[incoming ? 3 : 2] ?? ''),
+    from: String(row[incoming ? 4 : 3] ?? ''),
+    to: row[incoming ? 5 : 4] == null ? null : String(row[incoming ? 5 : 4]),
+  }))
+}
+
+function groupForeignKeys(entries: ForeignKeyMetadata[], keyOf: (entry: ForeignKeyMetadata) => string): ForeignKeyMetadata[][] {
+  const groups = new Map<string, ForeignKeyMetadata[]>()
+  for (const entry of entries) {
+    const key = keyOf(entry)
+    const group = groups.get(key)
+    if (group) group.push(entry)
+    else groups.set(key, [entry])
+  }
+  return [...groups.values()].map((group) => group.sort((left, right) => left.seq - right.seq))
+}
+
+function referencedColumns(group: ForeignKeyMetadata[], primaryKey: readonly string[]): string[] {
+  return group.map((entry) => {
+    const column = entry.to ?? primaryKey[entry.seq]
+    if (!column) throw new Error(`Foreign key ${entry.childTable}.${entry.from} has no referenced primary key column.`)
+    return column
+  })
+}
+
+function valueAt(row: readonly unknown[], columns: readonly string[], column: string): unknown {
+  const index = columns.findIndex((entry) => entry.toLowerCase() === column.toLowerCase())
+  if (index < 0) throw new Error(`Foreign key column ${column} is missing from the loaded row.`)
+  return row[index]
+}
+
+function buildReferenceRowsSql(table: string, pairs: ReadonlyArray<readonly [string, unknown]> | null): SqlStatement {
+  const where = pairs?.length ? ` WHERE ${pairs.map(([column]) => `${quoteIdent(column)} IS ?`).join(' AND ')}` : ''
+  const params = pairs ? pairs.map(([, value]) => binding(value)) : []
+  params.push(MAX_QUERY_ROWS)
+  return { sql: `SELECT * FROM ${quoteIdent(table)}${where} LIMIT ?`, params }
+}
+
+export async function loadForeignKeyReferenceRows(
+  driver: StudioDriver,
+  request: ForeignKeyReferenceRequest,
+): Promise<ForeignKeyReferenceRows[]> {
+  const query = async (sql: string, params: unknown[], context: string): Promise<QueryResult> => {
+    try {
+      return await driver.query(sql, params)
+    } catch (cause) {
+      throw new Error(`${context}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
+    }
+  }
+  const primaryKeyCache = new Map<string, string[]>()
+  const primaryKeyFor = async (table: string): Promise<string[]> => {
+    const cacheKey = table.toLowerCase()
+    const cached = primaryKeyCache.get(cacheKey)
+    if (cached) return cached
+    const result = await query(TABLE_PRIMARY_KEY_SQL, [table], `Could not read the primary key of ${table}`)
+    const columns = result.rows.map((row) => String(row[0] ?? '')).filter(Boolean)
+    primaryKeyCache.set(cacheKey, columns)
+    return columns
+  }
+
+  const outgoing = parseForeignKeys(await query(FOREIGN_KEY_LIST_SQL, [request.table], `Could not read foreign keys of ${request.table}`), false, request.table)
+    .filter((entry) => entry.from.toLowerCase() === request.column.toLowerCase())
+  const incoming = parseForeignKeys(await query(FOREIGN_KEYS_REFERENCING_SQL, [request.table], `Could not read references to ${request.table}`), true, request.table)
+  const references: ForeignKeyReferenceRows[] = []
+
+  for (const group of groupForeignKeys(outgoing, (entry) => String(entry.id))) {
+    const parentTable = group[0]!.parentTable
+    const primaryKey = group.some((entry) => entry.to === null) ? await primaryKeyFor(parentTable) : []
+    const targets = referencedColumns(group, primaryKey)
+    const pairs = request.row == null ? null : targets.map((target, index) => [target, valueAt(request.row!, request.columns, group[index]!.from)] as const)
+    const statement = buildReferenceRowsSql(parentTable, pairs)
+    const result = await query(statement.sql, statement.params, `Could not load parent rows from ${parentTable}`)
+    references.push({ direction: 'parent', table: parentTable, columns: result.columns, rows: result.rows })
+  }
+
+  const currentPrimaryKey = incoming.some((entry) => entry.to === null) ? await primaryKeyFor(request.table) : []
+  for (const group of groupForeignKeys(incoming, (entry) => `${entry.childTable.toLowerCase()}\u0000${entry.id}`)) {
+    const targets = referencedColumns(group, currentPrimaryKey)
+    if (!targets.some((target) => target.toLowerCase() === request.column.toLowerCase())) continue
+    const childTable = group[0]!.childTable
+    const sources = group.map((entry) => entry.from)
+    const pairs = request.row == null ? null : sources.map((source, index) => [source, valueAt(request.row!, request.columns, targets[index]!)] as const)
+    const statement = buildReferenceRowsSql(childTable, pairs)
+    const result = await query(statement.sql, statement.params, `Could not load child rows from ${childTable}`)
+    references.push({ direction: 'child', table: childTable, columns: result.columns, rows: result.rows })
+  }
+
+  return references
 }
 
 // Remote transactions commit before their per-statement metadata reaches the client. This companion

@@ -115,7 +115,7 @@ function jsonCell(value: unknown): unknown {
 export function toJson(columns: string[], rows: unknown[][]): string {
   return JSON.stringify(
     rows.map((row) => {
-      const object: Record<string, unknown> = {}
+      const object = Object.create(null) as Record<string, unknown>
       columns.forEach((column, index) => {
         object[column] = jsonCell(row[index])
       })
@@ -124,6 +124,27 @@ export function toJson(columns: string[], rows: unknown[][]): string {
     null,
     2,
   )
+}
+
+export type ExportRowScope = 'page' | 'selected' | 'visible'
+
+export function selectExportRows(
+  rows: unknown[][],
+  selectedRows: ReadonlySet<number>,
+  scope: ExportRowScope,
+  pageRows: readonly unknown[][] = rows,
+): unknown[][] {
+  if (scope === 'visible') return rows
+  if (scope === 'page') return [...pageRows]
+  return [...selectedRows]
+    .filter((index) => Number.isSafeInteger(index) && index >= 0 && index < rows.length)
+    .sort((left, right) => left - right)
+    .map((index) => rows[index]!)
+}
+
+export function exportFilename(tableName: string, format: string, truncated: boolean): string {
+  const partial = truncated ? '.partial' : ''
+  return `${tableName || 'query_result'}${partial}.${format}`
 }
 
 function quoteString(value: string): string {

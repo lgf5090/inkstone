@@ -17,6 +17,8 @@ import { newId } from '../src/worker/lib/id'
 import { errorResponse } from '../src/worker/lib/errors'
 import { developmentDatabaseRoutes } from '../src/worker/routes/development-database'
 import {
+  MAX_AI_MESSAGE_CHARS,
+  MAX_AI_MESSAGES,
   MAX_EXPORT_BYTES,
   MAX_SAVED_QUERIES,
   MAX_SAVED_SQL_LENGTH,
@@ -285,6 +287,36 @@ describe('authentication and isolation', () => {
   })
 })
 
+describe('AI request limits', () => {
+  it('accepts the maximum schema-valid AI body and rejects fields beyond the schema limit', async () => {
+    const max = '\u0000'.repeat(MAX_AI_MESSAGE_CHARS)
+    const accepted = await call('POST', '/ai/chat', {
+      body: { mode: 'generate', prompt: max, currentSql: max, schemaText: max },
+    })
+    expect(accepted.status).toBe(200)
+    expect(await accepted.text()).toContain('"type":"error"')
+
+    const rejected = await call('POST', '/ai/chat', {
+      body: { mode: 'generate', schemaText: `${max}x` },
+    })
+    expect(rejected.status).toBe(400)
+  })
+
+  it('accepts the maximum schema-valid agent body and rejects an over-limit message', async () => {
+    const max = '\u0000'.repeat(MAX_AI_MESSAGE_CHARS)
+    const accepted = await call('POST', '/agent/chat', {
+      body: { messages: Array.from({ length: MAX_AI_MESSAGES }, () => ({ role: 'user', content: max })) },
+    })
+    expect(accepted.status).toBe(200)
+    expect(await accepted.text()).toContain('"type":"error"')
+
+    const rejected = await call('POST', '/agent/chat', {
+      body: { messages: [{ role: 'user', content: `${max}x` }] },
+    })
+    expect(rejected.status).toBe(400)
+  })
+})
+
 describe('connection ordering and flags', () => {
   it('orders pinned then favorite and persists a drag order', async () => {
     const one = await createConnection('One')
@@ -545,6 +577,25 @@ describe('query endpoint', () => {
     expect((await bodyOf(forbidden)).error?.details).toMatchObject({ kind: 'permission' })
   })
 
+  it('logs history persistence failures through the redacted error context', async () => {
+    const created = await createConnection('Primary')
+    vi.stubGlobal('fetch', vi.fn(async () => queryResponse([])))
+    sqlite.exec('DROP TABLE development_database_query_history')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const response = await call('POST', '/query', {
+        body: { connectionId: created.id, sql: 'select 1', recordHistory: true },
+      })
+      expect(response.status).toBe(200)
+      expect(warn).toHaveBeenCalledWith(
+        '[inkstone] Recording development database history failed:',
+        { name: 'Error', message: expect.stringContaining('no such table') },
+      )
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('trims history to the configured limit', async () => {
     const created = await createConnection('Primary')
     const settings = await call('PUT', '/settings', { body: { historyLimit: 5 } })
@@ -641,18 +692,18 @@ describe('batch endpoint', () => {
     const response = await call('POST', '/query/batch', {
       body: {
         connectionId: created.id,
-        statements: [{ sql: 'select 1' }, { sql: 'select 2', params: ['x'] }, { sql: 'select 3' }],
+        statements: [{ sql: 'select 1' }, { sql: 'select ?', params: ['x'] }, { sql: 'select 3' }],
       },
     })
     expect(response.status).toBe(200)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const results = (await bodyOf<{ results: QueryResult[] }>(response)).data!.results
-    expect(results.map((result) => result.rows[0]![0])).toEqual(['select 1', 'select 2', 'select 3'])
+    expect(results.map((result) => result.rows[0]![0])).toEqual(['select 1', 'select ?', 'select 3'])
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(JSON.parse(String(init.body))).toEqual({
       batch: [
         { sql: 'select 1', params: [] },
-        { sql: 'select 2', params: ['x'] },
+        { sql: 'select ?', params: ['x'] },
         { sql: 'select 3', params: [] },
       ],
     })
