@@ -17,18 +17,18 @@
 - [x] C-01 队列跨会话误投（`df393be81`）
 - [x] C-02 附件/工具/范围跨会话残留（`df393be81`）
 - [x] C-03 首帧前停止误删新租约（`df393be81`）
-- [ ] C-04 fork 复制待审批动作
-- [ ] C-05 重试删除旧答案丢失窗口
-- [ ] C-06 工具裁剪标记读回丢失
+- [x] C-04 fork 复制待审批动作（`8eefeb137`）
+- [x] C-05 重试删除旧答案丢失窗口（`8eefeb137`）
+- [x] C-06 工具裁剪标记读回丢失（`8eefeb137`）
 - [x] C-07 删除响应覆盖新会话（`df393be81`）
 - [ ] C-08 备份丢聊天附件
-- [ ] C-09 临时会话 purge 留附件/子表
+- [x] C-09 临时会话 purge 留附件/子表（`8eefeb137`）
 - [ ] C-10 同毫秒分页合并丢消息
 - [ ] C-11 重复导入复活已删消息
-- [ ] C-12 停止后工具残留 running
+- [x] C-12 停止后工具残留 running（`8eefeb137`）
 - [ ] C-13 答案版本元数据不完整
-- [ ] C-14 fork/删除/批量删除非原子
-- [ ] C-16 长答案续写崩溃丢失
+- [x] C-14 fork/删除/批量删除非原子（`8eefeb137`）
+- [x] C-16 长答案续写崩溃丢失（`8eefeb137`）
 - [x] C-17 done 后租约占用导致 409（`df393be81`）
 - [x] C-18 队列发送失败丢文（`df393be81`）
 - [ ] C-19 路由内部异常不记录
@@ -88,6 +88,7 @@
 - [x] 依赖安装（`npm ci`，892 packages）
 - [x] 类型检查（源码 + tests，exit 0）
 - [x] 聊天定向测试（29 文件 / 483 用例，exit 0）
+- [x] Worker 数据完整性回归（`assistant-routes` 247 用例，exit 0；源码/测试类型、ESLint、注释门禁通过）
 - [x] UI 定向测试（基线 29 文件；修复后 8 文件 / 100 用例，覆盖 composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
 - [x] lint（聊天 ESLint + chat/app Stylelint，exit 0）
 - [x] 构建（Worker/client/blog/music 四阶段，exit 0）
