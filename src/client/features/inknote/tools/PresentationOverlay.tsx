@@ -33,6 +33,7 @@ export function PresentationOverlay({ note, pages, initialIndex, onClose }: {
   const [color, setColor] = useState(ANNOTATION_COLORS[0]!)
   const [annotations, setAnnotations] = useState<AnnotationPoint[][]>([])
   const [laser, setLaser] = useState<{ x: number; y: number } | null>(null)
+  const [stageRevision, setStageRevision] = useState(0)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const overlayRef = useRef<HTMLCanvasElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
@@ -51,6 +52,14 @@ export function PresentationOverlay({ note, pages, initialIndex, onClose }: {
   }, [pages.length])
 
   useDialogFocus(true, rootRef)
+
+  useEffect(() => {
+    const stage = stageRef.current
+    if (!stage || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => setStageRevision((value) => value + 1))
+    observer.observe(stage)
+    return () => observer.disconnect()
+  }, [])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -99,7 +108,7 @@ export function PresentationOverlay({ note, pages, initialIndex, onClose }: {
       context.arc(laser.x, laser.y, 18, 0, Math.PI * 2)
       context.fill()
     }
-  }, [annotations, laser, color])
+  }, [annotations, laser, color, stageRevision])
 
   useEffect(() => {
     if (!playing) { setProgress(0); return }
@@ -174,7 +183,7 @@ export function PresentationOverlay({ note, pages, initialIndex, onClose }: {
   if (!page) return null
   return createPortal(
     <div ref={rootRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={t('inknote.action.presentation')} data-presentation-index={index} data-presentation-playing={playing} data-presentation-progress={Math.round(progress * 100)} className="fixed inset-0 z-[var(--z-modal)] flex flex-col bg-black outline-none">
-      <div className="flex h-11 items-center gap-2 bg-black/60 px-3 text-white">
+      <div className="flex h-11 shrink-0 items-center gap-2 overflow-x-auto bg-black/60 px-3 text-white [&>*]:shrink-0">
         <span className="text-[length:var(--text-12)] tabular-nums">{index + 1} / {pages.length}</span>
         <span className="mx-2 h-1 w-32 overflow-hidden rounded-full bg-white/20">
           <span className="block h-full origin-left bg-white transition-[width] duration-100" style={{ width: `${Math.round(progress * 100)}%` }}/>

@@ -14,6 +14,12 @@ interface Rect {
 }
 
 const MIN_SIZE = 8
+const CORNER_LABELS = {
+  nw: 'inknote.crop.corner_nw',
+  ne: 'inknote.crop.corner_ne',
+  sw: 'inknote.crop.corner_sw',
+  se: 'inknote.crop.corner_se',
+} as const
 
 function clampRect(rect: Rect, size: { width: number; height: number }): Rect {
   const w = Math.min(size.width, Math.max(MIN_SIZE, Math.round(rect.w)))
@@ -135,17 +141,20 @@ export function CropDialog({ open, imageUrl, onClose, onApply }: {
                   onPointerDown={begin('move')}
                 >
                   {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
-                    <span
+                    <button
                       key={corner}
-                      aria-hidden="true"
+                      type="button"
+                      aria-label={t(CORNER_LABELS[corner])}
                       onPointerDown={begin(corner)}
-                      className="absolute size-3 rounded-full border border-white bg-[var(--accent)]"
+                      className="absolute flex size-6 items-center justify-center rounded-full border-0 bg-transparent p-0"
                       style={{
-                        left: corner === 'nw' || corner === 'sw' ? -6 : 'calc(100% - 6px)',
-                        top: corner === 'nw' || corner === 'ne' ? -6 : 'calc(100% - 6px)',
+                        left: corner === 'nw' || corner === 'sw' ? -12 : 'calc(100% - 12px)',
+                        top: corner === 'nw' || corner === 'ne' ? -12 : 'calc(100% - 12px)',
                         cursor: `${corner}-resize`,
                       }}
-                    />
+                    >
+                      <span aria-hidden="true" className="size-3 rounded-full border border-white bg-[var(--accent)]"/>
+                    </button>
                   ))}
                 </div>
               </>

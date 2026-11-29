@@ -99,11 +99,11 @@ export function InkPagesPanel({ note, pages, activePageId, settings, onSelect, o
       <div className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-2" data-page-list="">
         {pages.map((page) => (
           <PageSlot key={page.id} page={page} note={note} settings={settings} active={page.id === activePageId} onClick={() => onSelect(page.id)}>
-            <div className="absolute right-1 top-1 flex gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+            <div className="absolute right-1 top-1 flex gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
               <IconButton label={t('inknote.page.duplicate')} size="xs" onClick={() => onDuplicate(page.id)}><Copy size={10}/></IconButton>
               {pages.length > 1 && <IconButton label={t('inknote.page.delete')} size="xs" onClick={() => onDelete(page.id)}><Trash2 size={10}/></IconButton>}
             </div>
-            <div className="absolute bottom-1 left-1 flex gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+            <div className="absolute bottom-1 left-1 flex gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
               {page.position > 0 && <IconButton label={t('inknote.page.move_up')} size="xs" onClick={() => onMove(page.id, -1)}><ArrowUp size={10}/></IconButton>}
               {page.position < pages.length - 1 && <IconButton label={t('inknote.page.move_down')} size="xs" onClick={() => onMove(page.id, 1)}><ArrowDown size={10}/></IconButton>}
             </div>
