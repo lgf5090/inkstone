@@ -5,6 +5,7 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { isValidId } from '../lib/id'
 import { readJson } from '../lib/request'
+import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 import { requireAuth } from '../middleware/auth'
 import {
   createInknoteRecording,
@@ -25,6 +26,12 @@ inknoteRecordingsRoutes.get('/recordings', async (c) => {
 
 inknoteRecordingsRoutes.post('/recordings', async (c) => {
   const userId = c.get('userId')
+  await assertAttemptBudget(() => consumeAttemptBudget(c.env.DB, [{
+    key: `inknote-recording-create:${userId}`,
+    maxAttempts: INKNOTE_LIMITS.recordingCreatesPerHour,
+    windowMs: 60 * 60 * 1000,
+    lockMs: 60 * 60 * 1000,
+  }]), 'Too many recordings')
   const body = await readJson<Record<string, unknown>>(c, 8 * 1024 * 1024 + 64 * 1024)
   const noteId = typeof body.noteId === 'string' && isValidId(body.noteId) ? body.noteId : null
   const audioAssetId = typeof body.audioAssetId === 'string' && isValidId(body.audioAssetId) ? body.audioAssetId : null

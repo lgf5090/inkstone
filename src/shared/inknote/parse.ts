@@ -10,6 +10,7 @@ import { INKNOTE_PAGE_FORMAT, INKNOTE_PAGE_VERSION, type InknoteImage,
   InknotePageBackground,
   InknotePageContent,
   InknotePoint,
+  InknoteRecordingEvent,
   InknoteShapeKind,
   InknoteStroke,
   InknoteTextBox,
@@ -338,6 +339,33 @@ export function sanitizePageForSave(raw: unknown): { ok: true; result: ParsedSav
       bytes: parsed.bytes,
     },
   }
+}
+
+export function parseInknoteRecordingEvent(raw: unknown): InknoteRecordingEvent | null {
+  const row = record(raw)
+  if (!row) return null
+  const t = own(row, 't')
+  const pageId = own(row, 'pageId')
+  if (typeof t !== 'number' || !Number.isFinite(t) || t < 0 || t > INKNOTE_LIMITS.recordingMaxMs) return null
+  if (typeof pageId !== 'string' || !ITEM_ID_RE.test(pageId)) return null
+  const type = own(row, 'type')
+  if (type === 'stroke') {
+    const data = parseStroke(own(row, 'data'))
+    return data ? { t, type, pageId, data } : null
+  }
+  if (type === 'erase') {
+    const data = record(own(row, 'data'))
+    const ids = data ? array(own(data, 'ids')) : []
+    if (!data || !ids.length || ids.length > INKNOTE_LIMITS.strokesPerPage || ids.some((id) => typeof id !== 'string' || !ITEM_ID_RE.test(id))) return null
+    return { t, type, pageId, data: { ids: ids as string[] } }
+  }
+  if (type === 'page') {
+    const data = record(own(row, 'data'))
+    const to = data ? own(data, 'to') : null
+    if (typeof to !== 'number' || !Number.isInteger(to) || to < 0) return null
+    return { t, type, pageId, data: { to } }
+  }
+  return null
 }
 
 export function parseTemplateTexts(raw: unknown): InknoteTextBox[] | null {
