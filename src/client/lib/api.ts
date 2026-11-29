@@ -2667,13 +2667,13 @@ export const api = {
         { method: 'POST', body: {} },
       ),
 
-    /** The one call that answers with a plaintext key; the worker writes an audit line first. */
-    revealProviderKey: (id: string, ticket?: string) =>
-      request<{ key: string, keyHint: string }>(`/api/assistant/providers/${id}/reveal`, { method: 'POST', body: { ticket } }),
-    revealExtraKey: (id: string, keyId: string, ticket?: string) =>
+    /** The one call that answers with a plaintext key after current-password step-up. */
+    revealProviderKey: (id: string, ticket: string | undefined, password: string) =>
+      request<{ key: string, keyHint: string }>(`/api/assistant/providers/${id}/reveal`, { method: 'POST', body: { ticket, password } }),
+    revealExtraKey: (id: string, keyId: string, ticket: string | undefined, password: string) =>
       request<{ key: string, keyHint: string }>(
         `/api/assistant/providers/${id}/keys/${encodeURIComponent(keyId)}/reveal`,
-        { method: 'POST', body: { ticket } },
+        { method: 'POST', body: { ticket, password } },
       ),
 
     /** Totals for one slice: this key, its provider, or the whole account. */

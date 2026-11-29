@@ -284,6 +284,7 @@ export function translateAssistantMessage(message: string | null | undefined): s
     if (message === 'There is no answer to continue.') return t('assistant.error.no_answer_to_continue');
     if (message === 'That answer has nothing to continue from; ask it again instead.') return t('assistant.error.empty_answer_to_continue');
     if (message.startsWith('This account has reached its chat attachment limit')) return t('assistant.error.attachment_quota');
+    if (message === 'The current password is incorrect') return t('assistant.error.wrong_password');
     return t('assistant.error.provider_detail');
 }
 

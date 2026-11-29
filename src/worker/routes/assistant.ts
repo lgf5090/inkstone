@@ -117,6 +117,7 @@ import { parseAssistantIcon } from '@shared/assistant-icons'
 import { localDayBounds } from '@shared/assistant-time'
 import type { AppBindings } from '../env'
 import { ApiError, errorLogContext } from '../lib/errors'
+import { requireCurrentPassword } from '../lib/reauth'
 import { requireAuth } from '../middleware/auth'
 import { FORM_BODY_LIMITS, JSON_BODY_LIMITS, readFormDataWithinLimit, readJson } from '../lib/request'
 import { readBoundedBytes } from '../lib/body-stream'
@@ -3689,12 +3690,14 @@ assistantRoutes.get('/providers/:id/rotation', async (c) => {
  *
  * New callers take a single-use ticket first. The old one-call shape still answers for a deprecation
  * window and is marked as such, so a client that has not migrated is visible rather than broken. Both
- * paths write the independent security audit line before a key is returned, and neither is cacheable.
+ * paths require the current account password and write the independent security audit line before a key
+ * is returned, and neither is cacheable.
  */
 async function revealWithTicket(c: Context, providerId: string, keyId: string): Promise<Response> {
   const s = store(c)
-  const body = await readJson<{ ticket?: unknown }>(c, JSON_BODY_LIMITS.small)
+  const body = await readJson<{ ticket?: unknown, password?: unknown }>(c, JSON_BODY_LIMITS.small)
   const ticket = typeof body.ticket === 'string' ? body.ticket : ''
+  await requireCurrentPassword(c.env.DB, c.get('userId'), body.password)
   const context = await auditContext(c)
   const legacy = !ticket
   if (!legacy && !(await s.redeemRevealTicket(ticket, providerId, keyId, context.sessionId))) {

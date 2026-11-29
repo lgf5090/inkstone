@@ -2,9 +2,8 @@
  * The keys one provider rotates through, and what each of them is owed.
  *
  * The provider's own key is the first of the ring and is edited with the provider; this is where the second
- * and third arrive, which is what turns a rate limit from a failed turn into a moment. A key is written
- * once and never read back — the row carries the last four characters the worker kept, which tells two
- * apart and is useless to anyone reading over a shoulder.
+ * and third arrive, which is what turns a rate limit from a failed turn into a moment. A key is stored once;
+ * the row carries only its last four characters until the reader confirms the current account password.
  *
  * The list is read when the section is opened rather than with the tab: most providers never carry a second
  * key, and a request per provider for a fact nobody is looking at is a request too many. The balances are
@@ -17,10 +16,10 @@ import { Activity, AlertTriangle, CheckCircle2, ChevronDown, Copy, Eye, EyeOff, 
 import type { AssistantKeyProbe, AssistantKeyRotation, AssistantProvider, AssistantProviderKey } from '@shared/assistant'
 import type { KeyBalance, ProviderBalanceAnswer } from '@shared/provider-balance'
 import { t } from '../../lib/i18n'
-import { api } from '../../lib/api'
+import { api, ApiError } from '../../lib/api'
 import { Button, IconButton, Spinner } from '../../components/primitives'
 import { Input, Switch } from '../../components/form'
-import { Tooltip, confirm } from '../../components/overlay'
+import { Modal, Tooltip, confirm } from '../../components/overlay'
 import { cn } from '../../lib/cn'
 import { useUi } from '../../store/ui'
 import { storedKeyLabel } from './assistant-settings-shared'
@@ -250,6 +249,10 @@ export function ProviderKeys({ provider, wallet, onProbes }: {
   /** The one key whose plaintext is on screen, and which row it belongs to. Cleared on a timer. */
   const [revealed, setRevealed] = useState<{ keyId: string, key: string } | null>(null)
   const [revealing, setRevealing] = useState<string | null>(null)
+  const stepPassword = useRef('')
+  const [passwordOpen, setPasswordOpen] = useState(false)
+  const [passwordDraft, setPasswordDraft] = useState('')
+  const passwordRequest = useRef<{ promise: Promise<string | null>, resolve: (value: string | null) => void } | null>(null)
   /** The ring in walking order: who signs the next turn, and who is resting behind whom. */
   const [rotation, setRotation] = useState<AssistantKeyRotation[]>([])
   /** The reader's standing choice to keep secrets on screen; see the setting that turns it on. */
@@ -320,19 +323,51 @@ export function ProviderKeys({ provider, wallet, onProbes }: {
   const rotationOf = (keyId: string): AssistantKeyRotation | undefined =>
     rotation.find((entry) => entry.keyId === keyId)
 
-  /** Redeems one reveal, with a one-time ticket when supplied; throws so every caller owns the error. */
-  const redeemKey = useCallback(async (keyId: string, ticket?: string): Promise<string> => {
+  const askPassword = useCallback((): Promise<string | null> => {
+    const pending = passwordRequest.current
+    if (pending) return pending.promise
+    let resolve!: (value: string | null) => void
+    const promise = new Promise<string | null>((done) => { resolve = done })
+    passwordRequest.current = { promise, resolve }
+    setPasswordDraft('')
+    setPasswordOpen(true)
+    return promise
+  }, [])
+
+  const finishPassword = (value: string | null): void => {
+    const pending = passwordRequest.current
+    if (!pending) return
+    passwordRequest.current = null
+    setPasswordOpen(false)
+    setPasswordDraft('')
+    pending.resolve(value)
+  }
+
+  /** Redeems one reveal after current-password step-up; throws so every caller owns the error. */
+  const redeemKey = useCallback(async (keyId: string, ticket: string | undefined, password: string): Promise<string> => {
     const answer = keyId
-      ? await api.assistant.revealExtraKey(provider.id, keyId, ticket)
-      : await api.assistant.revealProviderKey(provider.id, ticket)
+      ? await api.assistant.revealExtraKey(provider.id, keyId, ticket, password)
+      : await api.assistant.revealProviderKey(provider.id, ticket, password)
     return answer.key
   }, [provider.id])
 
-  /** Anything that leaves plaintext on screen takes a single-use ticket first, then redeems it immediately. */
+  /** Anything that leaves plaintext on screen takes a single-use ticket and a panel-scoped password. */
   const revealForDisplay = useCallback(async (keyId: string): Promise<string> => {
-    const { ticket } = await api.assistant.revealTicket(provider.id, keyId || undefined)
-    return redeemKey(keyId, ticket)
-  }, [provider.id, redeemKey])
+    let password = stepPassword.current
+    if (!password) {
+      const entered = await askPassword()
+      if (!entered) throw new Error(t('assistant.keys.reveal_cancelled'))
+      password = entered
+      stepPassword.current = entered
+    }
+    try {
+      const { ticket } = await api.assistant.revealTicket(provider.id, keyId || undefined)
+      return await redeemKey(keyId, ticket, password)
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 401 || error.code === 'wrong_password')) stepPassword.current = ''
+      throw error
+    }
+  }, [provider.id, redeemKey, askPassword])
 
   const toggleReveal = async (keyId: string) => {
     if (revealed?.keyId === keyId) {
@@ -342,6 +377,7 @@ export function ProviderKeys({ provider, wallet, onProbes }: {
     setRevealing(keyId)
     try {
       const key = await revealForDisplay(keyId)
+      if (!key) return
       setRevealed({ keyId, key })
     } catch (error) {
       toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })
@@ -353,8 +389,7 @@ export function ProviderKeys({ provider, wallet, onProbes }: {
   const copyKey = async (keyId: string) => {
     setRevealing(keyId)
     try {
-      // Copy keeps the one-call reveal during the ticket deprecation window, preserving its behaviour.
-      const key = plainOf(keyId) ?? await redeemKey(keyId)
+      const key = plainOf(keyId) ?? await revealForDisplay(keyId)
       if (!key) return
       let copied = false
       try {
@@ -381,6 +416,16 @@ export function ProviderKeys({ provider, wallet, onProbes }: {
     if (!open) return
     void load()
   }, [open, load])
+
+  useEffect(() => {
+    stepPassword.current = ''
+    setRevealed(null)
+    setAlwaysShown({})
+  }, [provider.id])
+
+  useEffect(() => {
+    if (!open) stepPassword.current = ''
+  }, [open])
 
   useEffect(() => {
     if (!revealed) return
@@ -791,6 +836,37 @@ export function ProviderKeys({ provider, wallet, onProbes }: {
           )}
         </div>
       )}
+
+      <Modal
+        open={passwordOpen}
+        onClose={() => finishPassword(null)}
+        title={t('assistant.keys.reveal_password_title')}
+        description={t('assistant.keys.reveal_password_hint')}
+        footer={(
+          <>
+            <Button size="sm" variant="secondary" onClick={() => finishPassword(null)}>{t('common.cancel')}</Button>
+            <Button size="sm" variant="primary" type="submit" form="key-reveal-password-form" disabled={!passwordDraft}>
+              {t('assistant.keys.reveal_password_confirm')}
+            </Button>
+          </>
+        )}
+      >
+        <form id="key-reveal-password-form" onSubmit={(event) => { event.preventDefault(); if (passwordDraft) finishPassword(passwordDraft) }}>
+          <label htmlFor="key-reveal-password" className="text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">
+            {t('assistant.keys.reveal_password_label')}
+          </label>
+          <Input
+            id="key-reveal-password"
+            type="password"
+            autoComplete="current-password"
+            autoFocus
+            required
+            value={passwordDraft}
+            onChange={(event) => setPasswordDraft(event.target.value)}
+            className="mt-1.5 w-full"
+          />
+        </form>
+      </Modal>
 
       {/* One panel, two tabs, three scopes. It lives here rather than inside a row so the numbers a key
           carries can be read next to the provider's — the comparison is the point. */}

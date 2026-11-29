@@ -16,6 +16,7 @@ import { Hono } from 'hono'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import { errorResponse } from '../src/worker/lib/errors'
+import { hashPassword } from '../src/worker/lib/password'
 import { assistantRoutes } from '../src/worker/routes/assistant'
 import { AssistantStore } from '../src/worker/assistant/store'
 import { CredentialVault } from '../src/worker/durable/credential-vault'
@@ -32,6 +33,7 @@ const FIRST = 'sk-test-0000000000000000aaaa'
 const SECOND = 'sk-test-0000000000000000bbbb'
 const THIRD = 'sk-test-0000000000000000cccc'
 const REPLACEMENT = 'sk-test-0000000000000000dddd'
+const PASSWORD = 'current-password-test'
 
 let sqlite: DatabaseSync
 let env: Env
@@ -70,6 +72,8 @@ beforeEach(async () => {
   vaultStorage = new Map<string, unknown>()
   sqlite = new DatabaseSync(':memory:')
   sqlite.exec(SCHEMA_STATEMENTS.join(';'))
+  sqlite.prepare(`INSERT INTO users (id, username, password_hash, login, name, created_at, last_seen_at)
+    VALUES (?, 'key-ring-user', ?, 'key-ring-user', 'Key ring', 1, 1)`).run(USER, await hashPassword(PASSWORD))
   env = testBindings(makeD1(sqlite), {
     PUBLIC_URL: 'http://localhost',
     DO_AUTH_KEY: 'test-internal-key',
@@ -347,11 +351,11 @@ describe('showing a stored key to its owner', () => {
     const id = (await response.json() as { provider: { id: string } }).provider.id
     const extras = await store.listProviderKeys(id)
 
-    const primary = await send('POST', `/api/assistant/providers/${id}/reveal`, {})
+    const primary = await send('POST', `/api/assistant/providers/${id}/reveal`, { password: PASSWORD })
     expect(primary.status).toBe(200)
     expect((await primary.json() as { key: string }).key).toBe(FIRST)
 
-    const extra = await send('POST', `/api/assistant/providers/${id}/keys/${extras[0]!.id}/reveal`, {})
+    const extra = await send('POST', `/api/assistant/providers/${id}/keys/${extras[0]!.id}/reveal`, { password: PASSWORD })
     expect((await extra.json() as { key: string }).key).toBe(SECOND)
 
     // The one door that returns a secret counts how often it was opened.
@@ -369,7 +373,7 @@ describe('showing a stored key to its owner', () => {
 
     // The path's provider and the key's provider must agree, or the plaintext belongs to a row the
     // caller never named.
-    expect((await send('POST', `/api/assistant/providers/${firstId}/keys/${foreign.id}/reveal`, {})).status).toBe(404)
+    expect((await send('POST', `/api/assistant/providers/${firstId}/keys/${foreign.id}/reveal`, { password: PASSWORD })).status).toBe(404)
   })
 
   it('refuses to update a key through another provider path before writing anything', async () => {

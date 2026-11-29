@@ -132,10 +132,10 @@ export async function decryptTotpSecret(
 /**
  * The chat assistant's provider key.
  *
- * A key is stored only as vault ciphertext, and the plaintext exists solely inside the worker call
- * that signs one upstream request — no assistant route returns it, and a backup never carries it. When
- * the vault binding is missing the write fails loudly rather than falling back to storing the key in
- * the clear: a reader who configured a key deserves to know it was not saved.
+ * A key is stored only as vault ciphertext. Normal assistant calls decrypt it inside the worker; the
+ * explicit reveal route returns plaintext only after current-password step-up, a single-use ticket and an
+ * audit line, and a backup never carries it. When the vault binding is missing the write fails loudly
+ * rather than falling back to storing the key in the clear.
  */
 export async function encryptAssistantKey(env: Env, userId: string, apiKey: string): Promise<string> {
   if (!isValidId(userId)) throw new Error('invalid_ai_credential')

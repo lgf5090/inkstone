@@ -9,6 +9,7 @@ import { Hono } from 'hono'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import { errorResponse } from '../src/worker/lib/errors'
+import { hashPassword } from '../src/worker/lib/password'
 import { assistantRoutes } from '../src/worker/routes/assistant'
 import { AssistantStore } from '../src/worker/assistant/store'
 import { assertRelayableEndpoint } from '../src/shared/ai-proxy-guard'
@@ -18,6 +19,7 @@ import { testBindings } from './doubles/bindings'
 
 const USER = '0123456789abcdefghjkmnpqrs'
 const PROVIDER_ID = 'p'.repeat(26)
+const PASSWORD = 'current-password-test'
 const DAY = 86_400_000
 
 let sqlite: DatabaseSync
@@ -53,6 +55,8 @@ function log(over: { ok?: number, starred?: number, providerId?: string, at?: nu
 beforeEach(async () => {
   sqlite = new DatabaseSync(':memory:')
   sqlite.exec(SCHEMA_STATEMENTS.join(';'))
+  sqlite.prepare(`INSERT INTO users (id, username, password_hash, login, name, created_at, last_seen_at)
+    VALUES (?, 'audit-user', ?, 'audit-user', 'Audit', 1, 1)`).run(USER, await hashPassword(PASSWORD))
   env = testBindings(makeD1(sqlite))
   store = new AssistantStore(env.DB as D1Database, USER, env)
   const instance = new Hono<AppBindings>()
@@ -85,7 +89,9 @@ describe('one-time reveal tickets', () => {
     const issued = await call<{ ticket: string }>('POST', `/api/assistant/providers/${PROVIDER_ID}/reveal-ticket`, {})
     expect(issued.status).toBe(200)
     expect(issued.value.ticket).toBeTruthy()
-    const denied = await call('POST', `/api/assistant/providers/${PROVIDER_ID}/reveal`, { ticket: 'not-a-ticket' })
+    expect((await call('POST', `/api/assistant/providers/${PROVIDER_ID}/reveal`, { ticket: issued.value.ticket })).status).toBe(401)
+    expect((await call('POST', `/api/assistant/providers/${PROVIDER_ID}/reveal`, { ticket: issued.value.ticket, password: 'wrong-password' })).status).toBe(401)
+    const denied = await call('POST', `/api/assistant/providers/${PROVIDER_ID}/reveal`, { ticket: 'not-a-ticket', password: PASSWORD })
     expect(denied.status).toBe(400)
   })
 })
