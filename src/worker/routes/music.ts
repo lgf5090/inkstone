@@ -30,6 +30,7 @@ import { musicDownloadRoutes } from './music-downloads'
 import { musicFileRoutes } from './music-files'
 import { musicSettingsRoutes } from './music-settings'
 import { musicUploadRoutes } from './music-uploads'
+import { musicScrobbleRoutes } from './music-scrobble'
 
 type Ctx = Context<AppBindings>
 
@@ -269,6 +270,7 @@ const deps: MusicRouteDeps = {
 // prefix and discovery is the only app left at the root, registered last.
 musicRoutes.route('/library', musicLibraryRoutes)
 musicRoutes.route('/library', musicPlaylistMemberRoutes)
+musicRoutes.route('/library/scrobble', musicScrobbleRoutes)
 musicRoutes.route('/account', createMusicAccountRoutes(deps))
 musicRoutes.route('/media', musicFileRoutes)
 musicRoutes.route('/uploads', musicUploadRoutes)

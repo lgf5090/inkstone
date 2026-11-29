@@ -12,6 +12,10 @@ vi.mock('../src/client/features/music/components/CloudSourceSettings', () => ({
   CloudSourceSettings: () => <div data-testid="cloud-settings" />,
 }))
 
+vi.mock('../src/client/features/music/components/ScrobbleSettings', () => ({
+  ScrobbleSettings: () => <div data-testid="scrobble-settings" />,
+}))
+
 interface Deferred<T> {
   promise: Promise<T>
   resolve: (value: T) => void

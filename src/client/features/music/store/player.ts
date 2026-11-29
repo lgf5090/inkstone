@@ -12,7 +12,9 @@
 import { create } from 'zustand'
 import { musicArtistNames } from '@shared/music/format'
 import type { MusicPlayMode, MusicTrack } from '@shared/music/model'
+import type { MusicScrobbleKind } from '@shared/music/scrobble'
 import { ApiError } from '../../../lib/api'
+import { randomLocalId } from '../../../lib/random-id'
 import { IS_DEMO_MODE } from '../../../lib/runtime'
 import { useSession } from '../../../store/session'
 import { musicApi } from '../api'
@@ -73,6 +75,8 @@ const STORAGE_KEY = IS_DEMO_MODE ? 'inkstone.demo.music.player' : 'inkstone.musi
 const MAX_PERSISTED_QUEUE_TRACKS = 500
 const STREAM_PROBE_TIMEOUT_MS = 1_500
 const GAPLESS_LEAD_MS = 500
+const SCROBBLE_MIN_LISTEN_MS = 30_000
+const SCROBBLE_MAX_DURATION_MS = 24 * 60 * 60 * 1000
 
 export type MusicPlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'ended' | 'error'
 
@@ -325,6 +329,12 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
   let listenTrackId: string | null = null
   let listenPositionMs = 0
   let listenRecorded = false
+  /** One id per playback instance keeps retries idempotent without merging later replays. */
+  let scrobblePlaybackId: string | null = null
+  let scrobbleTrackId: string | null = null
+  let scrobblePlayedAt = 0
+  let scrobbleDurationMs = 0
+  let scrobblePositionMs = 0
   /** Invalidates a station request whose answer arrived after the reader left that station. */
   let radioRequest = 0
   /** One feed request at a time; next and prefetch share the batch instead of fetching twice. */
@@ -355,6 +365,59 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     set({ radio: null, radioLoading: false, radioFailures: 0 })
     persistPlayer(get().queue, get().positionMs)
     notify(MUSIC_RADIO_ERROR_KEYS.stopped, 'warning')
+  }
+
+  const queueMusicScrobble = (
+    trackId: string,
+    playbackId: string,
+    kind: MusicScrobbleKind,
+    playedAt: number,
+    durationMs: number,
+  ): void => {
+    void musicApi.postScrobbleEvent({
+      trackId,
+      eventId: `${playbackId}:${kind}`,
+      kind,
+      playedAt,
+      durationMs,
+    }).catch(() => {
+      // Scrobbling is a best-effort background write. A refused or offline request must never stop
+      // playback; events accepted by the server remain visible in settings with their delivery status.
+    })
+  }
+
+  const beginMusicScrobble = (track: MusicTrack): void => {
+    const durationMs = Math.floor(get().durationMs || track.durationMs)
+    scrobblePlaybackId = null
+    scrobbleTrackId = null
+    scrobblePlayedAt = 0
+    scrobbleDurationMs = 0
+    scrobblePositionMs = 0
+    if (!Number.isSafeInteger(durationMs) || durationMs <= 0 || durationMs > SCROBBLE_MAX_DURATION_MS) return
+    const playbackId = randomLocalId('music')
+    const playedAt = Date.now()
+    scrobblePlaybackId = playbackId
+    scrobbleTrackId = track.id
+    scrobblePlayedAt = playedAt
+    scrobbleDurationMs = durationMs
+    queueMusicScrobble(track.id, playbackId, 'now-playing', playedAt, durationMs)
+  }
+
+  const finishMusicScrobble = (completed = false): void => {
+    const trackId = scrobbleTrackId
+    const positionMs = scrobblePositionMs
+    const playbackId = scrobblePlaybackId
+    const playedAt = scrobblePlayedAt
+    const durationMs = scrobbleDurationMs
+    scrobblePlaybackId = null
+    scrobbleTrackId = null
+    scrobblePlayedAt = 0
+    scrobbleDurationMs = 0
+    scrobblePositionMs = 0
+    if (!trackId || !playbackId || (!completed && positionMs < SCROBBLE_MIN_LISTEN_MS)) return
+    const track = currentTrack(get().queue)
+    if (!track || track.id !== trackId) return
+    queueMusicScrobble(trackId, playbackId, 'scrobble', playedAt, durationMs)
   }
 
   const finishListen = (completed = false): void => {
@@ -426,6 +489,8 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       return false
     }
     const nextTrack = currentTrack(step.queue)
+    finishMusicScrobble(false)
+    finishListen(false)
     set({
       queue: step.queue,
       status: 'loading',
@@ -597,6 +662,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     const commit = (): boolean => {
       if (candidate.generation !== generation || get().queue !== candidate.sourceQueue || get().status !== 'playing') return false
       generation++
+      finishMusicScrobble(crossfadeMs === 0)
       finishListen(crossfadeMs === 0)
       refreshedStreamTrackId = null
       listenTrackId = candidate.track.id
@@ -631,6 +697,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     }
     if (!committed) return false
     set({ status: 'playing', consecutiveFailures: 0, error: null, errorDetail: null })
+    beginMusicScrobble(candidate.track)
     syncMediaSession(get())
     prepareTransition()
     return true
@@ -681,6 +748,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
         listenPositionMs = startAtMs ?? get().positionMs
         listenRecorded = false
       }
+      beginMusicScrobble(track)
       syncMediaSession(get())
       prepareTransition()
       return true
@@ -698,6 +766,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     }
     const track = currentTrack(step.queue)
     generation++
+    finishMusicScrobble(false)
     finishListen(false)
     cancelTransition()
     musicAudioEngine.stop(true)
@@ -723,6 +792,9 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     if (listenTrackId && currentTrack(get().queue)?.id === listenTrackId) {
       listenPositionMs = Math.max(listenPositionMs, positionMs)
     }
+    if (scrobbleTrackId && currentTrack(get().queue)?.id === scrobbleTrackId) {
+      scrobblePositionMs = Math.max(scrobblePositionMs, positionMs)
+    }
     const state = get()
     if (state.status === 'playing' && transitionCandidate && durationMs > 0) {
       if (musicAudioEngine.remotePlaybackActive()) {
@@ -746,6 +818,12 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
   })
   musicAudioEngine.subscribe('durationchange', ({ positionMs, durationMs, bufferedFraction }) => {
     set({ positionMs, durationMs, bufferedFraction })
+    const track = currentTrack(get().queue)
+    if (!track || listenTrackId !== track.id) return
+    const measured = Math.floor(durationMs)
+    if (!Number.isSafeInteger(measured) || measured <= 0 || measured > SCROBBLE_MAX_DURATION_MS) return
+    if (scrobbleTrackId === track.id) scrobbleDurationMs = measured
+    else if (get().status === 'playing' && !scrobblePlaybackId) beginMusicScrobble(track)
   })
   musicAudioEngine.subscribe('seeked', ({ positionMs, durationMs, bufferedFraction }) => {
     set({ positionMs, durationMs, bufferedFraction })
@@ -773,6 +851,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
   })
   musicAudioEngine.subscribe('ended', () => {
     cancelTransition()
+    finishMusicScrobble(true)
     finishListen(true)
     void get().next('ended')
   })
@@ -852,6 +931,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       })
       const track = currentTrack(queue)
       generation++
+      finishMusicScrobble(false)
       finishListen(false)
       cancelTransition()
       musicAudioEngine.stop()
@@ -913,6 +993,8 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
         queue = createQueue({ tracks: [track], mode: state.queue.mode, trackId: track.id })
       }
       generation++
+      finishMusicScrobble(false)
+      finishListen(false)
       cancelTransition()
       if (!autoplay) musicAudioEngine.stop()
       set({
@@ -1129,6 +1211,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       if (state.status === 'playing' || state.status === 'loading') {
         generation++
         cancelTransition()
+        finishMusicScrobble(false)
         musicAudioEngine.pause()
         set({ status: 'paused', awaitingGesture: false })
         syncMediaSession(get())
@@ -1227,6 +1310,8 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       const wasActive = state.status === 'playing' || state.status === 'loading'
       if (!removal.queue.tracks.length) {
         generation++
+        finishMusicScrobble(false)
+        finishListen(false)
         musicAudioEngine.stop()
         set({
           queue: removal.queue,
@@ -1245,6 +1330,8 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       const track = currentTrack(removal.queue)
       if (removal.removedCurrent) {
         generation++
+        finishMusicScrobble(false)
+        finishListen(false)
         musicAudioEngine.stop()
         set({
           queue: removal.queue,

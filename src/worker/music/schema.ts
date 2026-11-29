@@ -267,6 +267,38 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     PRIMARY KEY (user_id, provider)
   )`,
 
+  `CREATE TABLE IF NOT EXISTS music_scrobble_account (
+    user_id TEXT NOT NULL PRIMARY KEY,
+    provider TEXT NOT NULL CHECK (provider IN ('lastfm', 'listenbrainz')),
+    token_ciphertext TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+
+  `CREATE TABLE IF NOT EXISTS music_scrobble (
+    user_id TEXT NOT NULL,
+    event_id TEXT NOT NULL,
+    track_id TEXT NOT NULL,
+    provider TEXT NOT NULL CHECK (provider IN ('lastfm', 'listenbrainz')),
+    kind TEXT NOT NULL CHECK (kind IN ('now-playing', 'scrobble')),
+    played_at INTEGER NOT NULL,
+    duration_ms INTEGER NOT NULL,
+    payload_json TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending'
+      CHECK (status IN ('pending', 'sent', 'failed', 'auth_failed')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_retry_at INTEGER,
+    last_error TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, event_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_music_scrobble_due
+    ON music_scrobble(status, next_retry_at, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_music_scrobble_user_track
+    ON music_scrobble(user_id, track_id, played_at DESC)`,
+
   `CREATE TABLE IF NOT EXISTS music_mount (
     user_id TEXT NOT NULL,
     id TEXT NOT NULL,
@@ -363,6 +395,8 @@ export const MUSIC_REQUIRED_TABLES: readonly string[] = [
   'music_lyric',
   'music_lyric_ai',
   'music_account',
+  'music_scrobble_account',
+  'music_scrobble',
   'music_mount',
   'music_setting',
   'music_source_override',
@@ -399,6 +433,8 @@ export const MUSIC_REQUIRED_INDEXES: readonly string[] = [
   'idx_music_object_sha',
   'idx_music_object_track',
   'idx_music_upload_status',
+  'idx_music_scrobble_due',
+  'idx_music_scrobble_user_track',
   'idx_music_mount_user',
   'idx_music_smart_playlist_user',
   'idx_music_cleanup_created',
@@ -446,6 +482,13 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
   music_account: [
     'user_id', 'provider', 'account_id', 'nickname', 'avatar_url', 'cookie_ciphertext', 'status',
     'updated_at',
+  ],
+  music_scrobble_account: [
+    'user_id', 'provider', 'token_ciphertext', 'enabled', 'created_at', 'updated_at',
+  ],
+  music_scrobble: [
+    'user_id', 'event_id', 'track_id', 'provider', 'kind', 'played_at', 'duration_ms',
+    'payload_json', 'status', 'attempts', 'next_retry_at', 'last_error', 'created_at', 'updated_at',
   ],
   music_mount: [
     'user_id', 'id', 'kind', 'name', 'base_url', 'root_path', 'secret', 'status', 'created_at',

@@ -15,6 +15,7 @@ import { LoadingBlock } from '../../../components/feedback'
 import { navigateToPath } from '../../../lib/app-history'
 import { t } from '../../../lib/i18n'
 import { CloudSourceSettings } from '../components/CloudSourceSettings'
+import { ScrobbleSettings } from '../components/ScrobbleSettings'
 import { SectionHeader } from '../components/SectionHeader'
 import {
   LYRIC_FONT_SIZE_RANGE,
@@ -176,6 +177,8 @@ export function MusicSettingsPage(): ReactElement {
           </div>
         </SettingRow>
       </Section>
+
+      <ScrobbleSettings />
 
       {serverLoaded && <CloudSourceSettings />}
 

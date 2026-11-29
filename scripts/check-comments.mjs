@@ -8626,6 +8626,9 @@ const allowed = new Map([
     "/** Swap one entry with its neighbour, keeping every other position. */",
     "// Shuffle keeps the pre-shuffle order beside the walking order; both have to agree on the move.",
   ]],
+  ["src/client/features/music/components/ScrobbleSettings.tsx", [
+    "/** Scrobbling account setup and the server-side delivery queue for this listener. */",
+  ]],
   ["src/client/features/music/components/SectionHeader.tsx", [
     "/** A section title with an optional trailing text action (\"view all\"). */",
     "/** The id a surrounding `<section aria-labelledby>` points at. */",
@@ -9236,6 +9239,9 @@ const allowed = new Map([
     "// itself, because a restored session still waits for the reader's first gesture.",
     "/**\n * Keep a bounded window around the current track. A huge playlist must not evict unrelated origin\n * storage or leave an older, unrelated queue as the restore snapshot.\n */",
     "/**\n * The player: queue, transport state and the bridge to the audio elements.\n *\n * The store never touches an `<audio>` node directly. It asks `musicAudioEngine` to load, pause, seek\n * and change volume, and listens to the engine's events for what actually happened. That split is\n * what lets the whole transport be tested without sound, and what keeps a StrictMode remount from\n * creating a second element.\n *\n * Queue arithmetic lives in `player/queue.ts`; this file only applies its answers and sequences the\n * effects (load, persist, media session).\n */",
+    "/** One id per playback instance keeps retries idempotent without merging later replays. */",
+    "// Scrobbling is a best-effort background write. A refused or offline request must never stop",
+    "// playback; events accepted by the server remain visible in settings with their delivery status.",
   ]],
   ["src/client/features/music/store/settings.ts", [
     "/**\n * The music app's preferences, split by who owns them.\n *\n * `local` is this device: volume, mute, playback mode and rate, the equalizer curve and how lyrics\n * look. It is written to localStorage on every change, because losing a volume setting after a\n * reload is a worse trade than an occasional write.\n *\n * `server` is the account's music settings row, read and written through `/api/music/settings` with\n * the same shapes the worker stores. Edits are optimistic and debounced; a failed PUT is rolled back\n * so the panel never shows a setting the account does not have.\n *\n * The endpoints are the planned ones from the port; this module does not implement routes.\n */",
@@ -33810,6 +33816,9 @@ const allowed = new Map([
     "/** The Netease programme id of a podcast episode; absent for every other kind. */",
     "/** The provider's description of a podcast episode; absent for every other kind. */",
   ]],
+  ["src/shared/music/scrobble.ts", [
+    "/** Public scrobbling contracts shared by the music client and Worker routes. */",
+  ]],
   ["src/shared/nav/api.ts", [
     "/** Entries whose folder existed in neither the account nor the file; they landed in the reserved one. */",
   ]],
@@ -42356,6 +42365,7 @@ const allowed = new Map([
     "/**\n   * Comma-separated IPv4/IPv6 addresses or CIDR ranges of reverse proxies a self-hosted deployment\n   * trusts. Unset (the default) keeps every client without a Cloudflare `cf` object on the shared\n   * `local` throttle key; setting it lets `X-Forwarded-For` supply a per-client key. Only declare\n   * ranges that actually terminate inbound traffic — a spoofable header on these ranges sets the key.\n   */",
     "/** Set only when the request authenticated with a project API token rather than a session. */",
     "/** The cross-isolate GitHub request counter; optional, falls back to the isolate-local budget. */",
+    "/** Last.fm desktop-application credentials; both are server secrets and required together. */",
   ]],
   ["src/worker/folders/store.ts", [
     "/**\n * Every read and write the folder HTTP routes make against D1.\n *\n * The shape follows `notes/store.ts` and `assistant/store.ts`: a store built per request from the\n * account it serves, methods that take already-validated input and hand back rows or the record the\n * route needs to answer with, and nothing in between that knows about HTTP. Two rules hold throughout:\n *  - every statement carries `user_id`, so one account's tree can never be read, moved or deleted\n *    through another's ids. The single exception is the id-collision probe, which answers a\n *    client-supplied id and is only meaningful across accounts;\n *  - a mutation's statements stay in one D1 batch. Folder writes are guarded on `updated_at`, and the\n *    recursive `ancestors`/`descendants` clauses inside them read the same rows they are about to\n *    change, so splitting a batch into sequential runs would let a concurrent move slip between the\n *    depth check and the update and produce a cycle the guard was written to refuse.\n *\n * The hierarchy rules themselves — parent validation, depth, subtree height, the name a new folder\n * gets, where a reordered folder lands — stay with the route, because they are decisions about the\n * request, and the errors they raise belong to the response.\n */",
@@ -42519,6 +42529,7 @@ const allowed = new Map([
     "/**\n * One Cloudflare account's credential bundle.\n *\n * The ciphertext is stored in R2 (`cloudflare/txt/accounts/<id>.txt`), so this is the only place the\n * plaintext exists: it is opened for the duration of one upstream Cloudflare call and never returned\n * by a route. The scope is the account row's own generated id, so a bundle copied onto another row\n * cannot be decrypted with that row's key.\n */",
     "/** The instance's YouTube API key: sealed, never returned, and separate from the Worker secret. */",
     "/** The navigation app's WebDAV password, scoped to one account. */",
+    "/** A Last.fm session key or ListenBrainz token, sealed to the owning Inkstone account. */",
   ]],
   ["src/worker/lib/encoding.ts", [
     "/**\n * The five markup metacharacters, for a string headed into an HTML document.\n *\n * The share shells interpolate a note title into `<title>` and an `og:title` attribute, and a title is\n * author text: without this a title of `</title><script>` would close the tag the server just opened.\n * It lives here rather than beside each shell because three routes needed the same rule and a route may\n * not import another one.\n */",
@@ -43228,6 +43239,10 @@ const allowed = new Map([
   ]],
   ["src/worker/music/schema.ts", [
     "/**\n * The music library's tables, declared where the boot can find them.\n *\n * Tables that no older shape ever occupied are created here rather than numbered into the migration\n * ledger: every boot re-runs these statements, so a database built by a branch that spent the same\n * number for other work still gets the shape. Columns added to a table already deployed are the\n * exception and belong in `SCHEMA_MIGRATIONS` with their own version.\n *\n * Every table that holds one account's rows leads its primary key with `user_id`. `music_cleanup` is\n * the deliberate exception: its key is the R2 object key, which already embeds the owner, and the\n * queue is a list of objects rather than a list of an account's records.\n */",
+  ]],
+  ["src/worker/music/scrobble.ts", [
+    "/** Last.fm signs the sorted key/value concatenation, followed by the shared secret. */",
+    "// The payload is server-written. A corrupt row stays listable without exposing its raw JSON.",
   ]],
   ["src/worker/music/settings.ts", [
     "/**\n * The one settings guard shared by the settings routes, backup restore and persistence.\n *\n * A stored document can be older than the current shape or edited by hand; every field is rebuilt\n * from `DEFAULT_MUSIC_SETTINGS` so no consumer ever sees a missing or wrongly typed property.\n */",

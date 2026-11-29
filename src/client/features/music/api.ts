@@ -42,6 +42,14 @@ import type {
 } from '@shared/music/api'
 import type { MusicCommentPage } from '@shared/music/comments'
 import type {
+  MusicLastfmAuthorization,
+  MusicScrobbleAccount,
+  MusicScrobbleAccountInput,
+  MusicScrobbleEvent,
+  MusicScrobbleEventInput,
+  MusicScrobbleLibrary,
+} from '@shared/music/scrobble'
+import type {
   MusicAccount,
   MusicFmMode,
   MusicMount,
@@ -302,6 +310,30 @@ export const musicApi = {
   user: (id: string) => request<MusicUserProfile>(`/api/music/user/${encodeURIComponent(id)}`),
 
   library: () => request<MusicLibraryPayload>('/api/music/library'),
+  scrobble: () => request<MusicScrobbleLibrary>('/api/music/library/scrobble'),
+  saveScrobbleAccount: (input: MusicScrobbleAccountInput) =>
+    request<{ account: MusicScrobbleAccount | null }>('/api/music/library/scrobble/account', {
+      method: 'PUT',
+      body: input,
+    }),
+  createLastfmAuthorization: () =>
+    request<MusicLastfmAuthorization>('/api/music/library/scrobble/lastfm/token', { method: 'POST' }),
+  completeLastfmAuthorization: (token: string) =>
+    request<{ account: MusicScrobbleAccount }>('/api/music/library/scrobble/lastfm/session', {
+      method: 'POST',
+      body: { token },
+    }),
+  postScrobbleEvent: (input: MusicScrobbleEventInput) =>
+    request<{ event: MusicScrobbleEvent }>('/api/music/library/scrobble/events', {
+      method: 'POST',
+      body: input,
+      timeoutMs: 5_000,
+      keepalive: input.kind === 'scrobble',
+    }),
+  retryScrobbleEvent: (eventId: string) =>
+    request<{ event: MusicScrobbleEvent }>(`/api/music/library/scrobble/events/${encodeURIComponent(eventId)}/retry`, {
+      method: 'POST',
+    }),
   track: (id: string) => request<{ track: MusicTrack }>(`/api/music/library/tracks/${encodeURIComponent(id)}`),
   tracks: (provider: 'upload' | 'webdav' | 'alist' | 'download', page = 1, limit = 1_000) =>
     request<{ items: MusicTrack[]; total?: number; hasMore?: boolean }>(

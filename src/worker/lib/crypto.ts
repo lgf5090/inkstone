@@ -239,6 +239,25 @@ export async function decryptMusicMountToken(env: Env, mountId: string, stored: 
   return typeof token === 'string' && token.length > 0 && token.length <= 4 * 1024 ? token : null
 }
 
+/** A Last.fm session key or ListenBrainz token, sealed to the owning Inkstone account. */
+export async function encryptMusicScrobbleToken(env: Env, userId: string, token: string): Promise<string> {
+  if (!isValidId(userId)) throw new Error('invalid_music_scrobble_credential')
+  const trimmed = token.trim()
+  if (!trimmed || trimmed.length > 4 * 1024 || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+    throw new Error('invalid_music_scrobble_credential')
+  }
+  return encryptCredential(env, `music-scrobble:${userId}`, { token: trimmed })
+}
+
+export async function decryptMusicScrobbleToken(env: Env, userId: string, stored: string): Promise<string | null> {
+  if (!isValidId(userId) || !stored || stored.length > 24 * 1024) return null
+  const value = await decryptCredential(env, `music-scrobble:${userId}`, stored)
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const token = (value as Record<string, unknown>).token
+  return typeof token === 'string' && token.length > 0 && token.length <= 4 * 1024
+    && !/[\u0000-\u001f\u007f]/.test(token) ? token : null
+}
+
 /**
  * The optional Netease content account's cookie.
  *
