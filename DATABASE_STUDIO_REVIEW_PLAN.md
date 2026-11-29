@@ -720,7 +720,7 @@ npm run build
 | RES-03 | P1/P2 | DONE | 0cc784ce8 | D1 流预算/行上限 26 项通过 |
 | RES-04 | P1/P2 | DONE | ae9e9f9d9 | Agent 单步工具预算 6 项通过 |
 | RES-05 | P1/P2 | DONE | b09cc2e20 | R2 失败批次保留与重试通过 |
-| A11Y-01 | P1/P2 | DONE | 待提交 | Modal 菜单焦点 32 项通过 |
+| A11Y-01 | P1/P2 | DONE | f22cb8403 | Modal 菜单焦点 32 项通过 |
 | A11Y-02~06 | P1/P2 | TODO | - | - |
 | UI-RESP-01~02 | P2 | TODO | - | - |
 | PERF-UI-01 | P2 | TODO | - | - |
