@@ -140,3 +140,10 @@
 - Q-4 外部浏览器：使用有头 Chrome 158（UA 不含 HeadlessChrome），桌面视口 1427×1007、DPR 1.75；独立窄窗口实测 501×751、横向溢出 0。验证访客默认关闭、匿名上传固定目录且 uploaderId=guest、网页水印像素变化 4660、相册创建与成员渲染、公开分享 640×480 且 `private, no-store`/`Vary: Range, Cookie`、回收站软删除与确认恢复、完整 ZIP 下载（metadata.json + 3 个对象 + 1 个缩略图，且无 token/password/credential 字段）。截图与 ZIP 证据保存在 `tmp/` 与 Chrome 下载目录。
 - Q-4 浏览器返工：真实浏览器发现回收站页面误读 `/manage/list?deleted=true`，已由 `fa0368afb` 改为 `/manage/trash`；14 个相关用例、类型检查、ESLint 与最终构建通过。
 - 合并 test：test 已占用迁移 480–483，imgbed 迁移按既有冲突规则顺移为 484–497；所有钉号测试、WebSSH 最大迁移断言与 comments 白名单已同步更新。
+- UI-1：设置五组表单与 Token 列表增加加载失败内联态和重试；公开画廊配置 HTTP 失败不再误判为关闭；下载、压缩、目录建议、上传历史等 best-effort 降级均记录带上下文 warning。
+- UI-2：Token 表单补名称 trim/必填、至少一项 scope、1–3650 整数天数校验、提交忙碌锁、服务端错误内联展示、关闭时清错和明文 Token 关闭按钮；名称只在自己无效时标红。
+- UI-3：公开画廊搜索增加 250ms 防抖；已有数据刷新时保留列表并显示 `role=status` 加载提示，刷新失败时保留原结果并提供内联重试。
+- UI-4 自动化：`imgbed-public-gallery.test.tsx` 8 个用例与 `imgbed-settings-ui.test.tsx` 2 个用例通过；`typecheck`、`typecheck:tests` 通过。图床相关 36 个文件在共享机器高负载下先后出现公开画廊/分享 UI 的 i18n `beforeAll` 10 秒超时（其余 35 文件分别 197/203 用例通过），隔离复跑分别 8/8 与 2/2 通过；两个新增/修改的 UI 测试将初始化预算明确为 30 秒，完整回归改用 `--maxWorkers=2` 后 36 文件/205 用例全部通过（157.51s）。
+- UI-4 静态门禁：`npm run gates` 的强制源码/测试类型、i18n（27036 键）、comments（45340 条）、hooks（1813 处）、a11y（21 个图标/17 个进度条）与 ESLint/Stylelint 均通过。
+- UI-4 构建：`npm run build` 退出码 0；worker、client、blog/music runtime 均生成，仅有既存大 chunk 与无效动态导入警告。
+- UI-4 外部浏览器：Chrome 158 实测设置失败→重试恢复、Token 三类校验与成功创建/删除、Escape 关闭并归还焦点、公开搜索 100ms 内 0 次请求而 350ms 内仅 1 次最终请求、刷新时 4 张图片保持可见且显示加载态、刷新失败时图片保持可见且显示重试；桌面与 501px 窄窗无横向溢出，弹层完整位于视口内。测试 Token 已删除，未保留明文凭据。

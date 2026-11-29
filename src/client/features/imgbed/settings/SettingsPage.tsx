@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import { downloadZip } from 'client-zip'
-import { Check, Copy, KeyRound, Plus, RefreshCw, Trash2, Zap } from 'lucide-react'
+import { Check, Copy, KeyRound, Plus, RefreshCw, Trash2, X, Zap } from 'lucide-react'
 import { useRef } from 'react'
 import { Button, Badge, IconButton } from '../../../components/primitives'
 import { Checkbox, Field, Input, Select, Switch, Textarea } from '../../../components/form'
@@ -241,7 +241,10 @@ function ChannelsPanel(): ReactElement {
   const loadUsage = (): void => {
     imgbedApi<{ usage: { channelName: string; count: number; usedMB: number }[] }>('/api/imgbed/manage/quota')
       .then((result) => setUsage(Object.fromEntries(result.usage.map((entry) => [entry.channelName, entry]))))
-      .catch(() => setUsage({}))
+      .catch((error: unknown) => {
+        console.warn('[inkstone] Image bed channel quota could not be loaded', error)
+        setUsage({})
+      })
   }
   const load = (): void => {
     imgbedApi<{ channels: ImgbedChannelResponse[] }>('/api/imgbed/channels?includeDisabled=true').then((result) => setChannels(result.channels)).catch((error: Error) => toast({ title: error.message, tone: 'danger' }))
@@ -470,22 +473,43 @@ function TokensPanel(): ReactElement {
   const [scopes, setScopes] = useState<string[]>(['upload'])
   const [expiresDays, setExpiresDays] = useState('')
   const [created, setCreated] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [loadError, setLoadError] = useState('')
+  const [formError, setFormError] = useState('')
   const toast = useUi((state) => state.toast)
   const load = (): void => {
-    imgbedApi<{ tokens: ImgbedToken[] }>('/api/imgbed/tokens').then((result) => setTokens(result.tokens)).catch((error: Error) => toast({ title: error.message, tone: 'danger' }))
+    setLoadError('')
+    imgbedApi<{ tokens: ImgbedToken[] }>('/api/imgbed/tokens')
+      .then((result) => setTokens(result.tokens))
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : t('imgbed.common.error')
+        setLoadError(message)
+        toast({ title: message, tone: 'danger' })
+      })
   }
   useEffect(load, [])
   const create = async (): Promise<void> => {
+    const trimmedName = name.trim()
+    const days = Number(expiresDays)
+    if (!trimmedName) { setFormError(t('imgbed.error.required')); return }
+    if (!scopes.length) { setFormError(t('imgbed.error.scope_required')); return }
+    if (expiresDays && (!Number.isInteger(days) || days < 1 || days > 3650)) {
+      setFormError(t('imgbed.settings.token_expires_invalid'))
+      return
+    }
+    setBusy(true)
+    setFormError('')
     try {
-      const days = Number(expiresDays)
-      const expiresAt = Number.isFinite(days) && days > 0 ? Date.now() + days * 86_400_000 : null
-      const result = await imgbedApi<{ token: string }>('/api/imgbed/tokens', { method: 'POST', body: { name, scopes, expiresAt } })
+      const expiresAt = expiresDays ? Date.now() + days * 86_400_000 : null
+      const result = await imgbedApi<{ token: string }>('/api/imgbed/tokens', { method: 'POST', body: { name: trimmedName, scopes, expiresAt } })
       setCreated(result.token)
       setCreating(false)
       setName('')
       setExpiresDays('')
       load()
-    } catch (error) { toast({ title: error instanceof Error ? error.message : t('imgbed.common.error'), tone: 'danger' }) }
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : t('imgbed.common.error'))
+    } finally { setBusy(false) }
   }
   const remove = async (id: string): Promise<void> => {
     if (!(await confirm({ title: t('imgbed.settings.delete_token'), tone: 'danger', confirmLabel: t('imgbed.library.delete') }))) return
@@ -497,8 +521,8 @@ function TokensPanel(): ReactElement {
         <span className="text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{t('imgbed.settings.tokens')}</span>
         <Button size="sm" icon={<Plus size={13} />} onClick={() => setCreating(true)}>{t('imgbed.settings.create_token')}</Button>
       </div>
-      {created && <div className="mb-2 flex items-start gap-2 rounded bg-[var(--bg-inset)] p-2 font-mono text-[length:var(--text-11)] text-[var(--text-primary)]"><span className="min-w-0 flex-1 break-all">{t('imgbed.settings.token_created')}<br />{created}</span><IconButton label={t('imgbed.upload.copy')} onClick={() => void copyText(created).then((ok) => toast({ title: ok ? t('imgbed.upload.copied') : t('imgbed.common.error'), tone: ok ? 'success' : 'danger' }))}><Copy size={13} /></IconButton></div>}
-      {!tokens ? <LoadingBlock label={t('imgbed.common.loading')} /> : tokens.length === 0 ? <p className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('imgbed.settings.no_data')}</p> : (
+      {created && <div className="mb-2 flex items-start gap-2 rounded bg-[var(--bg-inset)] p-2 font-mono text-[length:var(--text-11)] text-[var(--text-primary)]"><span className="min-w-0 flex-1 break-all">{t('imgbed.settings.token_created')}<br />{created}</span><IconButton label={t('imgbed.upload.copy')} onClick={() => void copyText(created).then((ok) => toast({ title: t(ok ? 'imgbed.upload.copied' : 'imgbed.common.error'), tone: ok ? 'success' : 'danger' }))}><Copy size={13} /></IconButton><IconButton label={t('imgbed.common.close')} onClick={() => setCreated('')}><X size={13} /></IconButton></div>}
+      {loadError ? <Empty art="search" title={loadError} action={<Button size="sm" onClick={load}>{t('imgbed.common.retry')}</Button>} /> : !tokens ? <LoadingBlock label={t('imgbed.common.loading')} /> : tokens.length === 0 ? <p className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('imgbed.settings.no_data')}</p> : (
         <ul className="divide-y divide-[var(--border-subtle)]">
           {tokens.map((token) => (
             <li key={token.id} className="flex flex-wrap items-center gap-2 py-2">
@@ -512,10 +536,11 @@ function TokensPanel(): ReactElement {
           ))}
         </ul>
       )}
-      <Modal open={creating} onClose={() => setCreating(false)} title={t('imgbed.settings.create_token')} width={420} footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setCreating(false)}>{t('imgbed.common.cancel')}</Button><Button onClick={() => void create()}>{t('imgbed.settings.create_token')}</Button></div>}>
+      <Modal open={creating} onClose={() => { setCreating(false); setFormError('') }} title={t('imgbed.settings.create_token')} width={420} footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => { setCreating(false); setFormError('') }}>{t('imgbed.common.cancel')}</Button><Button loading={busy} onClick={() => void create()}>{t('imgbed.settings.create_token')}</Button></div>}>
         <div className="flex flex-col gap-2">
-          <Field label={t('imgbed.settings.token_name')}><Input value={name} onChange={(event) => setName(event.target.value)} /></Field>
-          <Field label={t('imgbed.settings.token_expires_days')}><Input type="number" min={1} value={expiresDays} onChange={(event) => setExpiresDays(event.target.value)} /></Field>
+          {formError ? <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{formError}</p> : null}
+          <Field label={t('imgbed.settings.token_name')}><Input required maxLength={80} invalid={Boolean(formError) && !name.trim()} value={name} onChange={(event) => setName(event.target.value)} /></Field>
+          <Field label={t('imgbed.settings.token_expires_days')}><Input type="number" min={1} max={3650} value={expiresDays} onChange={(event) => setExpiresDays(event.target.value)} /></Field>
           <Field label={t('imgbed.settings.token_scopes')}>
             <div className="flex flex-wrap gap-2">{['list', 'upload', 'delete', 'manage'].map((scope) => <Checkbox key={scope} checked={scopes.includes(scope)} onChange={(next) => setScopes((current) => next ? [...current, scope] : current.filter((item) => item !== scope))} label={t(TOKEN_SCOPE_LABELS[scope] ?? 'imgbed.public.other')} />)}</div>
           </Field>

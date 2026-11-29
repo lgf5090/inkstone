@@ -176,6 +176,7 @@ export function PublicApp(): ReactElement {
   const [data, setData] = useState<PublicList | null>(null)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [type, setType] = useState('')
   const [sort, setSort] = useState('time')
   const [loading, setLoading] = useState(false)
@@ -197,7 +198,7 @@ export function PublicApp(): ReactElement {
     setError('')
     try {
       const params = new URLSearchParams({ dir, start: String(reset ? 0 : start), count: '60' })
-      if (search) params.set('search', search)
+      if (debouncedSearch) params.set('search', debouncedSearch)
       if (type) params.set('type', type)
       params.set('sort', sort)
       const response = await fetch(`/api/imgbed/public/list?${params.toString()}`, { credentials: 'same-origin' })
@@ -221,20 +222,28 @@ export function PublicApp(): ReactElement {
     } finally {
       if (sequence === loadSeq.current) setLoading(false)
     }
-  }, [dir, search, type, sort, start])
+  }, [dir, debouncedSearch, type, sort, start])
 
   const loadConfig = useCallback(() => {
     setEnabled(null)
     setConfigError('')
     fetch('/api/imgbed/public/config', { credentials: 'same-origin' })
-      .then((response) => response.json())
-      .then((body: { enabled: boolean }) => setEnabled(Boolean(body.enabled)))
+      .then((response) => response.json().then((body: { enabled?: boolean }) => {
+        if (!response.ok) throw new Error(t('imgbed.common.error'))
+        return body
+      }))
+      .then((body) => setEnabled(Boolean(body.enabled)))
       .catch(() => setConfigError(t('imgbed.common.error')))
   }, [])
 
   useEffect(() => { loadConfig() }, [loadConfig])
 
-  useEffect(() => { if (enabled) void load(true) }, [enabled, dir, search, type, sort])
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setDebouncedSearch(search), 250)
+    return () => window.clearTimeout(timeout)
+  }, [search])
+
+  useEffect(() => { if (enabled) void load(true) }, [enabled, dir, debouncedSearch, type, sort])
 
   const up = (): void => {
     const parts = dir.split('/').filter(Boolean)
@@ -266,12 +275,14 @@ export function PublicApp(): ReactElement {
           </Select>
         </div>
       </header>
+      {loading && data ? <p role="status" className="mx-auto mt-3 max-w-6xl text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('imgbed.common.loading')}</p> : null}
       <div className="mx-auto max-w-6xl">
         {dir && <IconButton label={t('imgbed.library.folder_up')} onClick={up}><ArrowLeft size={15} /></IconButton>}
         <span className="text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">/{dir}</span>
       </div>
-      {loading && !data ? <LoadingBlock label={t('imgbed.common.loading')} /> : error ? <Empty art="search" title={error} action={<Button onClick={() => void load(true)}>{t('imgbed.common.retry')}</Button>} /> : (
+      {loading && !data ? <LoadingBlock label={t('imgbed.common.loading')} /> : error && !data ? <Empty art="search" title={error} action={<Button onClick={() => void load(true)}>{t('imgbed.common.retry')}</Button>} /> : (
         <>
+          {error ? <div role="alert" className="mx-auto mt-3 flex max-w-6xl flex-wrap items-center gap-2 rounded-[var(--r-md)] border border-[var(--danger)] bg-[var(--bg-surface)] p-2 text-[length:var(--text-11-5)] text-[var(--danger)]"><span className="min-w-0 flex-1">{error}</span><Button size="sm" variant="secondary" onClick={() => void load(true)}>{t('imgbed.common.retry')}</Button></div> : null}
           <div className="mx-auto mt-3 max-w-6xl space-y-2">
             {data?.directories.length ? (
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">

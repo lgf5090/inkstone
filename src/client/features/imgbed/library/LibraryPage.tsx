@@ -641,7 +641,10 @@ function FileDetail({ file, onClose, onChanged, onToggleFlag, onShare }: { file:
   const [aiBusy, setAiBusy] = useState(false)
   useEffect(() => {
     if (!file) return
-    imgbedApi<{ enabled: boolean }>('/api/imgbed/ai/tags').then((result) => setAiEnabled(result.enabled)).catch(() => setAiEnabled(false))
+    imgbedApi<{ enabled: boolean }>('/api/imgbed/ai/tags').then((result) => setAiEnabled(result.enabled)).catch((error: unknown) => {
+      console.warn('[inkstone] Image bed AI tag status could not be loaded', error)
+      setAiEnabled(false)
+    })
   }, [file?.id])
   if (!file) return <Modal open={false} onClose={onClose} title="">{null}</Modal>
   const url = fileUrl(file)
