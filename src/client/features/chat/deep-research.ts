@@ -28,23 +28,21 @@ import { useAssistant } from './assistant-store'
 import { sendForAnswerDetailed } from './editor-ai'
 import type { AnswerResult } from './editor-ai'
 import { rememberNoteOrigin, withConversationSource } from './save-to-note'
+import { api } from '../../lib/api'
+import {
+  ASSISTANT_RESEARCH_MAX_QUESTIONS as MAX_QUESTIONS,
+  normalizeAssistantResearchRun,
+  type AssistantResearchRun,
+} from '@shared/assistant-research'
 
-/** How many sub-questions a run will investigate. Past four it is a book, not a research note. */
-const MAX_QUESTIONS = 4
-
-/** A note title is a line, not a paragraph. */
-const MAX_TITLE = 80
+export type ResearchRun = AssistantResearchRun
 
 /** The run's own record: one at a time, the newest one wins, and a dismissed run is gone. */
 const STORAGE_KEY = 'inkstone:deep-research-run:v1'
 
-/**
- * The sub-questions out of the plan turn.
- *
- * A numbered list is asked for and a numbered list is read, but models answer in bullets and with
- * emphasis often enough that both are accepted. Anything shorter than a few characters is a heading or a
- * stray marker rather than a question, so it is dropped.
- */
+/** A note title is a line, not a paragraph. */
+const MAX_TITLE = 80
+
 export function parseResearchPlan(text: string): string[] {
   const questions: string[] = []
   const seen = new Set<string>()
@@ -63,31 +61,6 @@ export function parseResearchPlan(text: string): string[] {
     if (questions.length >= MAX_QUESTIONS) break
   }
   return questions
-}
-
-/**
- * Where a run got to, in the shape a reload can pick up.
- *
- * Every field is something the next step needs and nothing else: the topic rebuilds the prompts, the
- * questions say what is left, the findings are the part that already cost money.
- */
-export interface ResearchRun {
-  id: string
-  topic: string
-  /** The thread the run's turns went into — the evidence, and where a resumed step is asked. */
-  conversationId: string | null
-  questions: string[]
-  /** Index-aligned with `questions`; an empty entry is a sub-question that has not been answered. */
-  findings: string[]
-  /** The report out of the write-up step; empty until that step has answered. */
-  report: string
-  /** The note the report was filed as, once it was. */
-  noteId: string | null
-  /** The step that stopped, in {@link researchSteps} numbering; null while nothing has failed. */
-  failedStep: number | null
-  /** Why it stopped, as the turn put it; null when the step simply came back with no words. */
-  error: string | null
-  updatedAt: number
 }
 
 export type ResearchStepState = 'done' | 'running' | 'failed' | 'pending'
@@ -110,6 +83,7 @@ interface ResearchState {
    * on a job nothing is doing — the outcome this module exists to stop.
    */
   driving: boolean
+  syncError: string | null
 }
 
 function storage(): Storage | null {
@@ -127,46 +101,38 @@ function readStored(): ResearchRun | null {
   const source = storage()
   if (!source) return null
   try {
-    const parsed: unknown = JSON.parse(source.getItem(STORAGE_KEY) ?? 'null')
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
-    const row = parsed as Record<string, unknown>
-    if (typeof row.id !== 'string' || typeof row.topic !== 'string' || !row.topic.trim()) return null
-    if (typeof row.report !== 'string' || typeof row.updatedAt !== 'number') return null
-    const questions = listOfStrings(row.questions)
-    const findings = listOfStrings(row.findings)
-    if (!questions || !findings) return null
-    // A finding without a question to hang it on is not a run; the two are read as one list.
-    if (findings.length > questions.length) return null
-    return {
-      id: row.id,
-      topic: row.topic,
-      conversationId: typeof row.conversationId === 'string' ? row.conversationId : null,
-      questions,
-      findings: questions.map((_, index) => findings[index] ?? ''),
-      report: row.report,
-      noteId: typeof row.noteId === 'string' ? row.noteId : null,
-      failedStep: typeof row.failedStep === 'number' ? row.failedStep : null,
-      error: typeof row.error === 'string' ? row.error : null,
-      updatedAt: row.updatedAt,
-    }
+    return normalizeAssistantResearchRun(JSON.parse(source.getItem(STORAGE_KEY) ?? 'null'))
   } catch (error) {
     console.warn('[inkstone] could not read the deep research run', error)
     return null
   }
 }
 
-/** A list of strings, or null — which is how a field hand-edited into something else is refused. */
-function listOfStrings(value: unknown): string[] | null {
-  return Array.isArray(value) && value.every((item) => typeof item === 'string') ? value as string[] : null
+export const useResearchRun = create<ResearchState>(() => ({ run: readStored(), driving: false, syncError: null }))
+
+let persistence: Promise<void> = Promise.resolve()
+
+function syncResearchRun(run: ResearchRun | null): void {
+  persistence = persistence.catch(() => undefined).then(async () => {
+    try {
+      if (run === null) await api.assistant.deleteResearchRun()
+      else await api.assistant.saveResearchRun(run)
+      useResearchRun.setState({ syncError: null })
+    } catch (error) {
+      console.warn('[inkstone] could not sync the deep research run', error)
+      useResearchRun.setState({ syncError: t('assistant.research.sync_failed') })
+    }
+  })
 }
 
-export const useResearchRun = create<ResearchState>(() => ({ run: readStored(), driving: false }))
-
-/** Keep the record and the screen in step, which is what a reload then reads back. */
-function commit(run: ResearchRun | null): ResearchRun | null {
+/** Keep the local record and screen in step, then serialize the same record to the account. */
+function commit(run: ResearchRun | null, sync = true): ResearchRun | null {
   useResearchRun.setState({ run })
   const source = storage()
-  if (!source) return run
+  if (!source) {
+    if (sync) syncResearchRun(run)
+    return run
+  }
   try {
     // Best-effort: what a browser that could not keep this record costs the reader is the progress they
     // had — the run carries on in this tab exactly as far as it did before this existed.
@@ -175,7 +141,32 @@ function commit(run: ResearchRun | null): ResearchRun | null {
   } catch (error) {
     console.warn('[inkstone] could not store the deep research run', error)
   }
+  if (sync) syncResearchRun(run)
   return run
+}
+
+/** Adopt the newest server record, or push a newer local record after a device was offline. */
+export async function hydrateResearchRun(): Promise<void> {
+  try {
+    const remote = (await api.assistant.researchRun()).run
+    const local = useResearchRun.getState().run
+    if (!remote) {
+      if (local) syncResearchRun(local)
+      return
+    }
+    if (!local || remote.updatedAt > local.updatedAt) commit(remote, false)
+    else if (local.updatedAt > remote.updatedAt) syncResearchRun(local)
+    useResearchRun.setState({ syncError: null })
+  } catch (error) {
+    console.warn('[inkstone] could not load the deep research run', error)
+    useResearchRun.setState({ syncError: t('assistant.research.sync_failed') })
+  }
+}
+
+export function retryResearchSync(): void {
+  const run = useResearchRun.getState().run
+  if (run) syncResearchRun(run)
+  else void hydrateResearchRun()
 }
 
 /** A run id of its own, so a dismissal mid-turn cannot be mistaken for the record still being ours. */

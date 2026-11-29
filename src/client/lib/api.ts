@@ -10,6 +10,7 @@ import type { ChatAttachment,
   MessageFeedback,
 } from '@shared/assistant'
 import type { MarkdownBackupManifest } from '@shared/backup-format'
+import type { AssistantResearchRun } from '@shared/assistant-research'
 import type {
   ChannelKind,
   ChannelState,
@@ -2782,6 +2783,10 @@ export const api = {
      * The settings screen has to know how big the file is before it tells the reader it is safe: the
      * import reads a bounded file, and a backup past that bound is one that cannot come back.
      */
+    researchRun: () => request<{ run: AssistantResearchRun | null }>('/api/assistant/research/run'),
+    saveResearchRun: (run: AssistantResearchRun) =>
+      request<{ run: AssistantResearchRun }>('/api/assistant/research/run', { method: 'PUT', body: run }),
+    deleteResearchRun: () => request<{ deleted: true }>('/api/assistant/research/run', { method: 'DELETE' }),
     exportBackup: () => request<Record<string, unknown>>('/api/assistant/export'),
     exportAssistantConfig: () => request<Record<string, unknown>>('/api/assistant/config/export'),
     importAssistantConfig: (payload: unknown) =>

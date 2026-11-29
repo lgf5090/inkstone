@@ -21,7 +21,12 @@ import { researchSteps, resumeDeepResearch, startDeepResearch, useResearchRun } 
 /** Same key the module writes; a run that is not in the browser is not a run that survives a reload. */
 const STORAGE_KEY = 'inkstone:deep-research-run:v1'
 
-const { recordNoteWrite } = vi.hoisted(() => ({ recordNoteWrite: vi.fn(async () => ({ ok: true })) }))
+const { recordNoteWrite, researchRun, saveResearchRun, deleteResearchRun } = vi.hoisted(() => ({
+  recordNoteWrite: vi.fn(async () => ({ ok: true })),
+  researchRun: vi.fn(async () => ({ run: null })),
+  saveResearchRun: vi.fn(async (run: unknown) => ({ run })),
+  deleteResearchRun: vi.fn(async () => ({ deleted: true })),
+}))
 
 // Only the routes a step reaches for: the backlink report is best-effort, and this is not its test.
 vi.mock('../../lib/api', () => ({
@@ -33,7 +38,7 @@ vi.mock('../../lib/api', () => ({
   },
   CLIENT_ID: 'test-client',
   api: {
-    assistant: { recordNoteWrite },
+    assistant: { recordNoteWrite, researchRun, saveResearchRun, deleteResearchRun },
     notes: { get: vi.fn(async () => ({ content: '' })) },
   },
 }))
@@ -50,6 +55,7 @@ interface Harness {
 const assistantOriginal = useAssistant.getState()
 const notesOriginal = useNotes.getState()
 const uiOriginal = useUi.getState()
+const researchOriginal = useResearchRun.getState()
 let token = 0
 
 /**
@@ -128,6 +134,9 @@ let harness: Harness
 beforeEach(async () => {
   await initI18n()
   localStorage.clear()
+  researchRun.mockReset().mockResolvedValue({ run: null })
+  saveResearchRun.mockClear()
+  deleteResearchRun.mockClear()
   harness = newHarness()
   wire(useAssistant, useNotes, harness)
 })
@@ -136,6 +145,7 @@ afterEach(() => {
   useAssistant.setState(assistantOriginal, true)
   useNotes.setState(notesOriginal, true)
   useUi.setState(uiOriginal, true)
+  useResearchRun.setState(researchOriginal, true)
   vi.restoreAllMocks()
 })
 

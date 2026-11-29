@@ -12,6 +12,7 @@
 import { ASSISTANT_MODEL_KINDS, ASSISTANT_MODEL_PURPOSES, ASSISTANT_TOOL_MODES, CONVERSATION_ORIGINS, LOG_BATCH_DELETE_LIMIT, LOG_MAX_PAGE_SIZE, LOG_MAX_ROWS_LIMIT, LOG_NOTE_MAX_CHARS, LOG_PAGE_SIZE, LOG_QUERY_MAX_CHARS, LOG_RETENTION_MAX_DAYS, MAX_ARTIFACT_VERSIONS, MAX_TURN_SCOPES, PROJECT_MCP_MODES, SAVED_MESSAGE_EXCERPT_CHARS, clipMusicClientEffect, clipSuggestionList, clipToolPayload, isMusicClientEffect, normalizeConversationSettings, parseCustomParams, isNoteSourceId, isSourceUrl } from '@shared/assistant'
 import { activePricePeriod, parsePricePeriods } from '@shared/price-periods'
 import { parseAssistantIcon } from '@shared/assistant-icons'
+import { normalizeAssistantResearchRun, type AssistantResearchRun } from '@shared/assistant-research'
 import type {
   AssistantArtifact,
   AssistantArtifactVersion,
@@ -4094,7 +4095,7 @@ export class AssistantStore {
       this.userId,
     )
     const tables = [
-      'chat_messages', 'chat_answer_versions', 'chat_pending_actions', 'chat_active_runs', 'chat_run_events',
+      'chat_messages', 'chat_answer_versions', 'chat_pending_actions', 'chat_active_runs', 'chat_run_events', 'chat_research_runs',
       'chat_conversation_tags', 'chat_artifact_versions', 'chat_artifacts', 'chat_note_writes',
       'chat_questions', 'chat_share_links',
     ]
@@ -9448,6 +9449,34 @@ export class AssistantStore {
       this.userId, conversationId, runId, after, Math.min(1_000, Math.max(1, Math.trunc(limit))),
     )
     return rows.map((row) => ({ seq: row.seq, event: parseStoredJson(row.event) }))
+  }
+
+  async getResearchRun(): Promise<AssistantResearchRun | null> {
+    const row = await this.one<{ payload: string }>(
+      `SELECT payload FROM chat_research_runs WHERE user_id = ?1`,
+      this.userId,
+    )
+    if (!row) return null
+    try {
+      return normalizeAssistantResearchRun(JSON.parse(row.payload))
+    } catch {
+      return null
+    }
+  }
+
+  async saveResearchRun(value: unknown): Promise<AssistantResearchRun> {
+    const run = normalizeAssistantResearchRun(value)
+    if (!run) throw ApiError.badRequest('Invalid research run.')
+    await this.write(
+      `INSERT INTO chat_research_runs (user_id, run_id, payload, updated_at) VALUES (?1, ?2, ?3, ?4)
+       ON CONFLICT(user_id) DO UPDATE SET run_id = excluded.run_id, payload = excluded.payload, updated_at = excluded.updated_at`,
+      run.id, JSON.stringify(run), run.updatedAt,
+    )
+    return run
+  }
+
+  async deleteResearchRun(): Promise<void> {
+    await this.write(`DELETE FROM chat_research_runs WHERE user_id = ?1`)
   }
 
   /**

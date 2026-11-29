@@ -8,13 +8,16 @@
  * reader looks to find out what is still missing.
  */
 import { CheckCircle2, Circle, Loader2, TriangleAlert, X } from 'lucide-react'
+import { useEffect } from 'react'
 import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
 import { Button, IconButton } from '../../components/primitives'
 import {
   dismissDeepResearch,
+  hydrateResearchRun,
   researchSteps,
   resumeDeepResearch,
+  retryResearchSync,
   useResearchRun,
   type ResearchStepState,
 } from './deep-research'
@@ -37,6 +40,8 @@ function StepMark({ state }: { state: ResearchStepState }) {
 export function DeepResearchProgress() {
   const run = useResearchRun((state) => state.run)
   const driving = useResearchRun((state) => state.driving)
+  const syncError = useResearchRun((state) => state.syncError)
+  useEffect(() => { void hydrateResearchRun() }, [])
   if (!run) return null
   const steps = researchSteps(run, driving)
   const done = steps.filter((step) => step.state === 'done').length
@@ -91,6 +96,12 @@ export function DeepResearchProgress() {
         </p>
       )}
 
+      {syncError && (
+        <div role="alert" className="mt-1.5 flex items-center gap-2 text-[length:var(--text-11)] text-[var(--danger)]">
+          <span className="min-w-0 flex-1 break-words">{syncError}</span>
+          <Button size="sm" variant="secondary" onClick={retryResearchSync}>{t('common.retry')}</Button>
+        </div>
+      )}
       {/* A run this tab is not driving is never left as a spinner: the way on is the button, and the line
           says what pressing it does not repeat. */}
       {!driving && (

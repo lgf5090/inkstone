@@ -1785,6 +1785,18 @@ assistantRoutes.get('/chat/runs/:conversationId/:runId/events', async (c) => {
   return c.json({ events, done })
 })
 
+assistantRoutes.get('/research/run', async (c) => c.json({ run: await store(c).getResearchRun() }))
+
+assistantRoutes.put('/research/run', async (c) => {
+  const body = await readJson<unknown>(c, 256 * 1024)
+  return c.json({ run: await store(c).saveResearchRun(body) })
+})
+
+assistantRoutes.delete('/research/run', async (c) => {
+  await store(c).deleteResearchRun()
+  return c.json({ deleted: true })
+})
+
 assistantRoutes.post('/chat', async (c) => {
   await throttle(c, 'chat', 60, 60_000)
   const body = await readJson<{ conversationId?: unknown, message?: string, retry?: boolean, messageId?: unknown, continue?: unknown, attachments?: unknown, tools?: unknown, scopes?: unknown, webSearch?: unknown, contextNoteId?: unknown, contextFolderId?: unknown, contextSubscriptionId?: unknown, activeArtifactId?: unknown, contextTodo?: unknown, contextEmail?: unknown, contextNav?: unknown, contextMusic?: unknown, contextInknote?: unknown, contextPage?: unknown, noteId?: unknown, ephemeral?: unknown, modelId?: unknown, noTools?: unknown, allowedTools?: unknown }>(c, 64 * 1024)

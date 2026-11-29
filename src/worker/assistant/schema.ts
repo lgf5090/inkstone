@@ -971,6 +971,13 @@ export const ASSISTANT_SCHEMA_STATEMENTS: readonly string[] = [
      ON chat_run_events(user_id, conversation_id, run_id, seq)`,
   `CREATE INDEX IF NOT EXISTS idx_chat_run_events_created_at
      ON chat_run_events(created_at)`,
+  `CREATE TABLE IF NOT EXISTS chat_research_runs (
+    user_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id)
+  )`,
   `CREATE TABLE IF NOT EXISTS chat_questions (
     user_id TEXT NOT NULL,
     id TEXT NOT NULL,
@@ -1054,6 +1061,7 @@ export const ASSISTANT_REQUIRED_TABLES: readonly string[] = [
   'chat_activity',
   'chat_active_runs',
   'chat_run_events',
+  'chat_research_runs',
   'chat_questions',
   'chat_cursor_commands',
   'chat_subagent_tasks',
@@ -1131,6 +1139,7 @@ export const ASSISTANT_REQUIRED_INDEXES: readonly string[] = [
 
 export const ASSISTANT_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   chat_run_events: ['user_id', 'conversation_id', 'run_id', 'seq', 'event', 'created_at'],
+  chat_research_runs: ['user_id', 'run_id', 'payload', 'updated_at'],
   chat_attachment_usage: ['user_id', 'bytes', 'file_count'],
   chat_import_threads: ['user_id', 'thread_id', 'message_count', 'completed_at'],
   chat_settings: ['user_id', 'config', 'updated_at'],

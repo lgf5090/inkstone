@@ -8176,6 +8176,7 @@ const CORE_MESSAGES_TAIL = {
     "assistant.research.started": "Researching “{topic}” in {count} steps.",
     "assistant.research.no_plan": "The question did not split into sub-questions, so nothing was started.",
     "assistant.research.failed": "Step {step} came back empty, so the research stopped there; what the earlier steps found is still in the thread.",
+    "assistant.research.sync_failed": "This research run could not be synced across devices. Your local progress is still here.",
     "assistant.research.saved": "Written up as “{title}”.",
     "assistant.research.file_failed": "The report is written, but the note could not be filed.",
     "assistant.research.step_plan": "Split the question",

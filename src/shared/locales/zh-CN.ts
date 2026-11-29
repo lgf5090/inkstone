@@ -8168,6 +8168,7 @@ console.log(\`Hello, \${name}!\`)
     "assistant.research.started": "正在研究「{topic}」，共 {count} 步。",
     "assistant.research.no_plan": "没能把问题拆成子问题，研究没有开始。",
     "assistant.research.failed": "第 {step} 步没有拿到内容，研究停在这里；上面几步的调查都还在。",
+    "assistant.research.sync_failed": "这次研究进度无法跨设备同步，本地进度仍然保留。",
     "assistant.research.saved": "已写成笔记《{title}》。",
     "assistant.research.file_failed": "报告已经写好，但没能存成笔记。",
     "assistant.research.step_plan": "拆分问题",

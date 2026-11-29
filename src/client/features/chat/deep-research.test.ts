@@ -9,14 +9,29 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initI18n, t } from '../../lib/i18n'
+import type { AssistantResearchRun } from '@shared/assistant-research'
 import { useAssistant } from './assistant-store'
 import { useNotes } from '../../store/notes'
 import { useUi } from '../../store/ui'
-import { parseResearchPlan, startDeepResearch } from './deep-research'
+import { parseResearchPlan, hydrateResearchRun, startDeepResearch, useResearchRun } from './deep-research'
+
+const researchApi = vi.hoisted(() => ({
+  researchRun: vi.fn(async (): Promise<{ run: AssistantResearchRun | null }> => ({ run: null })),
+  saveResearchRun: vi.fn(async (run: unknown) => ({ run })),
+  deleteResearchRun: vi.fn(async () => ({ deleted: true })),
+}))
+vi.mock('../../lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/api')>()
+  return {
+    ...actual,
+    api: { ...actual.api, assistant: { ...actual.api.assistant, ...researchApi } },
+  }
+})
 
 const assistantOriginal = useAssistant.getState()
 const notesOriginal = useNotes.getState()
 const uiOriginal = useUi.getState()
+const researchOriginal = useResearchRun.getState()
 const asked: string[] = []
 let replies: string[] = []
 let token = 0
@@ -28,6 +43,11 @@ beforeEach(async () => {
   replies = []
   token = 0
   createNote.mockClear()
+  localStorage.clear()
+  researchApi.researchRun.mockReset().mockResolvedValue({ run: null })
+  researchApi.saveResearchRun.mockClear()
+  researchApi.deleteResearchRun.mockClear()
+  useResearchRun.setState(researchOriginal, true)
   useAssistant.setState({
     turn: null,
     newConversation: async () => undefined,
@@ -50,6 +70,8 @@ afterEach(() => {
   useAssistant.setState(assistantOriginal, true)
   useNotes.setState(notesOriginal, true)
   useUi.setState(uiOriginal, true)
+  useResearchRun.setState(researchOriginal, true)
+  localStorage.clear()
 })
 
 describe('reading the plan', () => {
@@ -68,6 +90,25 @@ describe('reading the plan', () => {
   it('cuts a plan down to what the run will actually pay for', () => {
     const plan = ['a', 'b', 'c', 'd', 'e', 'f'].map((letter, index) => `${index + 1}. Question ${letter}?`).join('\n')
     expect(parseResearchPlan(plan)).toHaveLength(4)
+  })
+})
+
+describe('cross-device research record', () => {
+  it('adopts a newer server run after a reload', async () => {
+    const local = { id: 'research-local', topic: 'Local', conversationId: null, questions: [], findings: [], report: '', noteId: null, failedStep: null, error: null, updatedAt: 10 }
+    const remote = { ...local, id: 'research-remote', topic: 'Remote', updatedAt: 20 }
+    useResearchRun.setState({ run: local, driving: false, syncError: null })
+    researchApi.researchRun.mockResolvedValue({ run: remote })
+    await hydrateResearchRun()
+    expect(useResearchRun.getState().run).toEqual(remote)
+  })
+
+  it('pushes a newer local run after the account comes back online', async () => {
+    const local = { id: 'research-local', topic: 'Local', conversationId: null, questions: [], findings: [], report: '', noteId: null, failedStep: null, error: null, updatedAt: 20 }
+    researchApi.researchRun.mockResolvedValue({ run: { ...local, updatedAt: 10 } })
+    useResearchRun.setState({ run: local, driving: false, syncError: null })
+    await hydrateResearchRun()
+    await vi.waitFor(() => expect(researchApi.saveResearchRun).toHaveBeenCalledWith(local))
   })
 })
 
