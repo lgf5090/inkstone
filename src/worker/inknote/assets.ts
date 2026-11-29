@@ -455,7 +455,7 @@ function isPdf(bytes: Uint8Array): boolean {
     && bytes[4] === 0x2d
 }
 
-function validateBytes(
+export function validateInknoteAssetBytes(
   kind: InknoteAssetKind,
   bytes: Uint8Array,
   reportedMime: string,
@@ -552,7 +552,7 @@ export async function persistInknoteAsset(
     )
   }
 
-  const validated = validateBytes(kind, input.bytes, input.reportedMime)
+  const validated = validateInknoteAssetBytes(kind, input.bytes, input.reportedMime)
   const filename = sanitizeAttachmentFilename(input.filename || 'file')
   const sha256 = await sha256Hex(input.bytes)
   const objectKey = inknoteAssetObjectKey(kind, input.userId, id, validated.mime, filename)

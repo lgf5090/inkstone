@@ -340,6 +340,21 @@ export function sanitizePageForSave(raw: unknown): { ok: true; result: ParsedSav
   }
 }
 
+export function parseTemplateTexts(raw: unknown): InknoteTextBox[] | null {
+  let value = raw
+  if (typeof raw === 'string') {
+    try { value = JSON.parse(raw) as unknown } catch { return null }
+  }
+  if (!Array.isArray(value) || value.length > INKNOTE_LIMITS.textsPerPage) return null
+  const texts: InknoteTextBox[] = []
+  for (const entry of value) {
+    const text = parseText(entry, null)
+    if (!text) return null
+    texts.push(text)
+  }
+  return texts
+}
+
 export function extractPageText(content: InknotePageContent): string {
   const parts: string[] = []
   let length = 0

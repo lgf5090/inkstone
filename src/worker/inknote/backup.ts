@@ -8,29 +8,31 @@
  * silently dropped, and the restore reports them.
  */
 import { INKNOTE_LIMITS } from '@shared/inknote/constants'
-import { sanitizePageForSave, serializePageContent, extractPageText } from '@shared/inknote/parse'
+import { sanitizePageForSave, serializePageContent, extractPageText, parseTemplateTexts } from '@shared/inknote/parse'
 import { sanitizeInknoteSettings, sanitizePaper } from '@shared/inknote/settings'
 import type { InknoteAssetKind } from '@shared/inknote/types'
 import {
+  attachmentQuotaBytesForEnv,
   putAttachmentObject,
   selectAttachmentStorage,
 } from '../attachments/backend'
 import type { AttachmentObjectStorage } from '../attachments/keys'
 import type { Env } from '../env'
 import { sha256Hex } from '../lib/encoding'
-import { ApiError } from '../lib/errors'
+import { ApiError, errorLogContext } from '../lib/errors'
 import { isValidId } from '../lib/id'
-import { inknoteAssetObjectKey, isInknoteAssetKind } from './assets'
+import { inknoteAssetObjectKey, isInknoteAssetKind, scheduleInknoteCleanup, validateInknoteAssetBytes } from './assets'
+import { createInknoteSnapshot, restoreInknoteSnapshot } from './snapshots'
 
 export const INKNOTE_BACKUP_FORMAT = 'inknote-backup'
 export const INKNOTE_BACKUP_VERSION = 1
 export const INKNOTE_BACKUP_ASSET_BUDGET = 40 * 1024 * 1024
 
-const MAX_SUBJECTS = 500
-const MAX_NOTEBOOKS = 5_000
-const MAX_NOTES = 20_000
+const MAX_SUBJECTS = INKNOTE_LIMITS.subjectsPerUser
+const MAX_NOTEBOOKS = INKNOTE_LIMITS.notebooksPerUser
+const MAX_NOTES = INKNOTE_LIMITS.notesPerUser
 const MAX_PAGES = 50_000
-const MAX_TEMPLATES = 500
+const MAX_TEMPLATES = INKNOTE_LIMITS.templatesPerUser
 const MAX_RECORDINGS = 10_000
 const MAX_ASSETS = 20_000
 const BATCH = 100
@@ -245,41 +247,101 @@ export async function applyBackupInknote(env: Env, userId: string, source: strin
     : []
 
   const storage = selectAttachmentStorage(env)
+  if (!storage) throw new ApiError(503, 'storage_unavailable', 'This instance has no attachment storage and cannot restore Inknote backups')
   const objects: { key: string; bytes: Uint8Array; filename: string; mime: string; sha256: string; id: string }[] = []
   const assetStatements: D1PreparedStatement[] = []
+  const backupAssetIds = new Set<string>()
   let restoredAssets = 0
+  let restoredBytes = 0
   for (const raw of assets) {
     const assetId = id(raw.id)
     if (typeof raw.kind !== 'string' || !isInknoteAssetKind(raw.kind)) throw ApiError.badRequest('The Inknote backup has an invalid asset kind')
     const kind = raw.kind
     const filename = text(raw.filename, 255)
-    const mime = text(raw.mime, 255)
+    const reportedMime = text(raw.mime, 255)
     const data = typeof raw.data === 'string' ? raw.data : null
     if (!data) continue
-    if (!storage) throw ApiError.badRequest('This instance has no attachment storage and cannot restore Inknote assets')
     const bytes = base64ToBytes(data)
     if (bytes.byteLength > 25 * 1024 * 1024) throw ApiError.badRequest('The Inknote backup has an asset over 25 MB')
-    const key = inknoteAssetObjectKey(kind, userId, assetId, mime, filename)
+    const validated = validateInknoteAssetBytes(kind, bytes, reportedMime)
+    const key = inknoteAssetObjectKey(kind, userId, assetId, validated.mime, filename)
     const sha256 = await sha256Hex(bytes)
-    objects.push({ key, bytes, filename, mime, sha256, id: assetId })
+    objects.push({ key, bytes, filename, mime: validated.mime, sha256, id: assetId })
+    backupAssetIds.add(assetId)
+    restoredBytes += bytes.byteLength
     assetStatements.push(env.DB.prepare(
       `INSERT OR REPLACE INTO inknote_assets (user_id, id, note_id, page_id, kind, filename, mime, size, sha256, object_key, width, height, storage, created_at)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`,
     ).bind(
-      userId, assetId, optionalId(raw.noteId), optionalId(raw.pageId), kind, filename, mime,
-      bytes.byteLength, sha256, key, optionalInteger(raw.width, 0, 100_000), optionalInteger(raw.height, 0, 100_000), storage, integer(raw.createdAt, 0, Number.MAX_SAFE_INTEGER),
+      userId, assetId, optionalId(raw.noteId), optionalId(raw.pageId), kind, filename, validated.mime,
+      bytes.byteLength, sha256, key, validated.width, validated.height, storage, integer(raw.createdAt, 0, Number.MAX_SAFE_INTEGER),
     ))
     restoredAssets += 1
   }
-  for (const object of objects) {
-    await putAttachmentObject(env, storage!, object.key, object.bytes, {
-      userId,
-      objectId: object.id,
-      kind: 'attachment',
-      filename: object.filename,
-      mime: object.mime,
-      sha256: object.sha256,
-    })
+
+  const used = await env.DB.prepare(`SELECT COALESCE(SUM(size), 0) AS bytes FROM inknote_assets WHERE user_id = ?1`).bind(userId).first<{ bytes: number }>()
+  const existingAssetIds = [...backupAssetIds]
+  const existingAssetIdSet = new Set<string>()
+  let replacedBytes = 0
+  for (let offset = 0; offset < existingAssetIds.length; offset += 80) {
+    const chunk = existingAssetIds.slice(offset, offset + 80)
+    const placeholders = chunk.map((_, index) => `?${index + 2}`).join(', ')
+    const { results } = await env.DB.prepare(`SELECT id, size FROM inknote_assets WHERE user_id = ?1 AND id IN (${placeholders})`).bind(userId, ...chunk).all<{ id: string; size: number }>()
+    for (const row of results ?? []) {
+      existingAssetIdSet.add(row.id)
+      replacedBytes += Number(row.size) || 0
+    }
+  }
+  if (Number(used?.bytes ?? 0) - replacedBytes + restoredBytes > attachmentQuotaBytesForEnv(env)) {
+    throw ApiError.tooLarge('The Inknote backup exceeds the attachment quota')
+  }
+
+  const subjectIds = new Set(subjects.map((entry) => id(entry.id)))
+  const notebookIds = new Set(notebooks.map((entry) => id(entry.id)))
+  const noteIds = new Set(notes.map((entry) => id(entry.id)))
+  for (const entry of notebooks) if (!subjectIds.has(id(entry.subject_id))) throw ApiError.badRequest('The Inknote backup references an unknown project')
+  for (const entry of notes) if (!notebookIds.has(id(entry.notebook_id))) throw ApiError.badRequest('The Inknote backup references an unknown notebook')
+
+  const preparedPages = pages.map((entry) => {
+    const noteId = id(entry.note_id)
+    if (!noteIds.has(noteId)) throw ApiError.badRequest('The Inknote backup has a page for an unknown note')
+    const safe = sanitizePageForSave(typeof entry.content === 'string' ? entry.content : '')
+    if (!safe.ok) throw ApiError.badRequest('The Inknote backup has an invalid page')
+    const content = serializePageContent(safe.result.content)
+    return { entry, noteId, safe, content, bytes: new TextEncoder().encode(content).byteLength }
+  })
+  const noteStats = new Map<string, { pages: number; bytes: number }>()
+  for (const page of preparedPages) {
+    const stats = noteStats.get(page.noteId) ?? { pages: 0, bytes: 0 }
+    stats.pages += 1
+    stats.bytes += page.bytes
+    noteStats.set(page.noteId, stats)
+  }
+  for (const [noteId, stats] of noteStats) {
+    if (stats.pages > INKNOTE_LIMITS.pagesPerNote) throw ApiError.badRequest(`The Inknote backup note ${noteId} exceeds the page limit`)
+    if (stats.bytes > INKNOTE_LIMITS.noteContentMaxBytes) throw ApiError.badRequest(`The Inknote backup note ${noteId} exceeds the content limit`)
+  }
+
+  const referencedAssets = new Set<string>()
+  for (const page of preparedPages) for (const assetId of page.safe.result.assetIds) referencedAssets.add(assetId)
+  for (const entry of notes) {
+    const cover = optionalId(entry.cover_asset_id)
+    if (cover) referencedAssets.add(cover)
+  }
+  for (const entry of templates) {
+    const background = optionalId(entry.bg_asset_id)
+    if (background) referencedAssets.add(background)
+  }
+  for (const entry of recordings) referencedAssets.add(id(entry.audioAssetId))
+  const missingReferences = [...referencedAssets].filter((assetId) => !backupAssetIds.has(assetId))
+  for (let offset = 0; offset < missingReferences.length; offset += 80) {
+    const chunk = missingReferences.slice(offset, offset + 80)
+    const placeholders = chunk.map((_, index) => `?${index + 2}`).join(', ')
+    const { results } = await env.DB.prepare(`SELECT id FROM inknote_assets WHERE user_id = ?1 AND id IN (${placeholders})`).bind(userId, ...chunk).all<{ id: string }>()
+    for (const row of results ?? []) referencedAssets.delete(row.id)
+  }
+  if ([...referencedAssets].some((assetId) => !backupAssetIds.has(assetId))) {
+    throw ApiError.badRequest('The Inknote backup references an unknown asset')
   }
 
   const statements: D1PreparedStatement[] = []
@@ -293,68 +355,104 @@ export async function applyBackupInknote(env: Env, userId: string, source: strin
   }
   for (const entry of notes) {
     const paper = sanitizePaper({ style: entry.paper_style, color: entry.paper_color, spacing: entry.paper_spacing })
+    const title = text(entry.title, INKNOTE_LIMITS.titleMaxLength)
+    const stats = noteStats.get(id(entry.id)) ?? { pages: 0, bytes: 0 }
     statements.push(env.DB.prepare(`INSERT OR REPLACE INTO inknote_notes (user_id, id, notebook_id, title, title_key, paper_style, paper_color, paper_spacing, page_width, page_height, content_width, content_height, color_tag, pinned, page_count, content_bytes, cover_asset_id, rev, created_at, updated_at, deleted_at)
-       VALUES (?1, ?2, ?3, ?4, '', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)`)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)`)
       .bind(
-        userId, id(entry.id), id(entry.notebook_id), text(entry.title, 512), paper.style, paper.color, paper.spacing,
+        userId, id(entry.id), id(entry.notebook_id), title, title.toLowerCase(), paper.style, paper.color, paper.spacing,
         integer(entry.page_width, 200, 4000), integer(entry.page_height, 200, 4000), integer(entry.content_width, 1, 8000), integer(entry.content_height, 1, 8000),
-        entry.color_tag === null ? null : text(entry.color_tag, 32), entry.pinned ? 1 : 0, integer(entry.page_count, 0, 500), integer(entry.content_bytes, 0, Number.MAX_SAFE_INTEGER),
+        entry.color_tag === null ? null : text(entry.color_tag, 32), entry.pinned ? 1 : 0, stats.pages, stats.bytes,
         optionalId(entry.cover_asset_id), integer(entry.rev, 0, Number.MAX_SAFE_INTEGER), integer(entry.created_at, 0, Number.MAX_SAFE_INTEGER),
         integer(entry.updated_at, 0, Number.MAX_SAFE_INTEGER), optionalInteger(entry.deleted_at, 0, Number.MAX_SAFE_INTEGER),
       ))
   }
-  const pageStatements: D1PreparedStatement[] = []
-  for (const entry of pages) {
-    const rawContent = typeof entry.content === 'string' ? entry.content : ''
-    const safe = sanitizePageForSave(rawContent)
-    if (!safe.ok) throw ApiError.badRequest('The Inknote backup has an invalid page')
-    const content = serializePageContent(safe.result.content)
-    pageStatements.push(env.DB.prepare('INSERT OR REPLACE INTO inknote_pages (user_id, id, note_id, position, content, search_text, rev, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)')
-      .bind(userId, id(entry.id), id(entry.note_id), integer(entry.position, 0, 100_000), content, extractPageText(safe.result.content), integer(entry.rev, 0, Number.MAX_SAFE_INTEGER), Date.now(), integer(entry.updated_at, 0, Number.MAX_SAFE_INTEGER)))
-  }
+  const pageStatements = preparedPages.map((page) => env.DB.prepare('INSERT OR REPLACE INTO inknote_pages (user_id, id, note_id, position, content, search_text, rev, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)')
+    .bind(userId, id(page.entry.id), page.noteId, integer(page.entry.position, 0, 100_000), page.content, extractPageText(page.safe.result.content), integer(page.entry.rev, 0, Number.MAX_SAFE_INTEGER), Date.now(), integer(page.entry.updated_at, 0, Number.MAX_SAFE_INTEGER)))
   for (const entry of templates) {
     const paper = sanitizePaper({ style: entry.paper_style, color: entry.paper_color, spacing: entry.paper_spacing })
-    const texts = Array.isArray(entry.texts) ? entry.texts : []
+    const texts = parseTemplateTexts(entry.texts)
+    if (!texts) throw ApiError.badRequest('The Inknote backup has invalid template text')
     statements.push(env.DB.prepare(`INSERT OR REPLACE INTO inknote_templates (user_id, id, name, paper_style, paper_color, paper_spacing, bg_asset_id, texts, title, sub, title_size, sub_size, created_at, updated_at)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`)
-      .bind(userId, id(entry.id), text(entry.name, 60), paper.style, paper.color, paper.spacing, optionalId(entry.bg_asset_id), JSON.stringify(texts), text(entry.title, 60), text(entry.sub, 60), integer(entry.title_size, 8, 96), integer(entry.sub_size, 8, 96), integer(entry.created_at, 0, Number.MAX_SAFE_INTEGER), integer(entry.updated_at, 0, Number.MAX_SAFE_INTEGER)))
+      .bind(userId, id(entry.id), text(entry.name, INKNOTE_LIMITS.nameMaxLength), paper.style, paper.color, paper.spacing, optionalId(entry.bg_asset_id), JSON.stringify(texts), text(entry.title, INKNOTE_LIMITS.titleMaxLength), text(entry.sub, INKNOTE_LIMITS.titleMaxLength), integer(entry.title_size, 8, 96), integer(entry.sub_size, 8, 96), integer(entry.created_at, 0, Number.MAX_SAFE_INTEGER), integer(entry.updated_at, 0, Number.MAX_SAFE_INTEGER)))
   }
   statements.push(...assetStatements)
-  for (let offset = 0; offset < statements.length; offset += BATCH) {
-    await env.DB.batch(statements.slice(offset, offset + BATCH))
-  }
-  // A page can be nearly 1.8 MB; one statement at a time keeps a restore inside D1's batch payload.
-  for (const statement of pageStatements) await statement.run()
+  for (const entry of recordings) if (!noteIds.has(id(entry.noteId))) throw ApiError.badRequest('The Inknote backup has a recording for an unknown note')
 
-  let restoredRecordings = 0
-  if (env.FILES) {
-    for (const entry of recordings) {
-      const recordingId = id(entry.id)
-      const key = `inknote/txt/${userId}/recordings/${recordingId}.json`
-      const events = Array.isArray(entry.events) ? entry.events : []
-      await env.FILES.put(key, JSON.stringify(events), { httpMetadata: { contentType: 'application/json' }, customMetadata: { userId, objectId: recordingId, kind: 'recording-timeline' } })
-      await env.DB.prepare('INSERT OR REPLACE INTO inknote_recordings (user_id, id, note_id, title, duration_ms, audio_asset_id, timeline_key, peaks, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)')
-        .bind(userId, recordingId, id(entry.noteId), text(entry.title, 200), integer(entry.durationMs, 0, INKNOTE_LIMITS.recordingMaxMs), id(entry.audioAssetId), key, JSON.stringify(Array.isArray(entry.peaks) ? entry.peaks : []), integer(entry.createdAt, 0, Number.MAX_SAFE_INTEGER))
-        .run()
-      restoredRecordings += 1
+  const preImport = await createInknoteSnapshot(env, userId, 'before-import')
+  const writtenObjects: typeof objects = []
+  let d1Started = false
+  try {
+    for (const object of objects) {
+      await putAttachmentObject(env, storage, object.key, object.bytes, {
+        userId,
+        objectId: object.id,
+        kind: 'attachment',
+        filename: object.filename,
+        mime: object.mime,
+        sha256: object.sha256,
+      })
+      writtenObjects.push(object)
     }
-  }
+    for (let offset = 0; offset < statements.length; offset += BATCH) {
+      d1Started = true
+      await env.DB.batch(statements.slice(offset, offset + BATCH))
+    }
+    // A page can be nearly 1.8 MB; one statement at a time keeps a restore inside D1's batch payload.
+    for (const statement of pageStatements) {
+      d1Started = true
+      await statement.run()
+    }
 
-  if (row.settings) {
-    const config = sanitizeInknoteSettings(row.settings)
-    await env.DB.prepare('INSERT OR REPLACE INTO inknote_settings (user_id, config, updated_at) VALUES (?1, ?2, ?3)')
-      .bind(userId, JSON.stringify(config), Date.now()).run()
-  }
+    let restoredRecordings = 0
+    if (env.FILES) {
+      for (const entry of recordings) {
+        const recordingId = id(entry.id)
+        const key = `inknote/txt/${userId}/recordings/${recordingId}.json`
+        const events = Array.isArray(entry.events) ? entry.events : []
+        const peaks = Array.isArray(entry.peaks)
+          ? entry.peaks.filter((value): value is number => typeof value === 'number' && Number.isFinite(value)).slice(0, 64).map((value) => Math.max(0, Math.min(1, value)))
+          : []
+        await env.FILES.put(key, JSON.stringify(events), { httpMetadata: { contentType: 'application/json' }, customMetadata: { userId, objectId: recordingId, kind: 'recording-timeline' } })
+        await env.DB.prepare('INSERT OR REPLACE INTO inknote_recordings (user_id, id, note_id, title, duration_ms, audio_asset_id, timeline_key, peaks, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)')
+          .bind(userId, recordingId, id(entry.noteId), text(entry.title, 200), integer(entry.durationMs, 0, INKNOTE_LIMITS.recordingMaxMs), id(entry.audioAssetId), key, JSON.stringify(peaks), integer(entry.createdAt, 0, Number.MAX_SAFE_INTEGER))
+          .run()
+        restoredRecordings += 1
+      }
+    }
 
-  return {
-    subjects: subjects.length,
-    notebooks: notebooks.length,
-    notes: notes.length,
-    pages: pages.length,
-    templates: templates.length,
-    recordings: restoredRecordings,
-    assets: restoredAssets,
-    missingAssets,
+    if (row.settings) {
+      const config = sanitizeInknoteSettings(row.settings)
+      await env.DB.prepare('INSERT OR REPLACE INTO inknote_settings (user_id, config, updated_at) VALUES (?1, ?2, ?3)')
+        .bind(userId, JSON.stringify(config), Date.now()).run()
+    }
+
+    return {
+      subjects: subjects.length,
+      notebooks: notebooks.length,
+      notes: notes.length,
+      pages: pages.length,
+      templates: templates.length,
+      recordings: restoredRecordings,
+      assets: restoredAssets,
+      missingAssets,
+    }
+  } catch (error) {
+    const newObjects = writtenObjects.filter((object) => !existingAssetIdSet.has(object.id))
+    if (newObjects.length) {
+      await scheduleInknoteCleanup(env.DB, userId, newObjects.map((object) => ({ objectKey: object.key, storage })))
+        .catch((cleanupError) => console.warn('[inkstone] Could not queue failed Inknote import assets for cleanup:', errorLogContext(cleanupError)))
+    }
+    if (d1Started) {
+      try {
+        await restoreInknoteSnapshot(env, userId, preImport.id)
+      } catch (rollbackError) {
+        console.error('[inkstone] Inknote backup rollback failed', errorLogContext(error), errorLogContext(rollbackError))
+        throw new ApiError(500, 'internal', 'Inknote backup import failed and the rollback failed')
+      }
+    }
+    throw error
   }
 }
 
