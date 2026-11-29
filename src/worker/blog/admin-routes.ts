@@ -128,6 +128,12 @@ function mapBlogError(error: unknown): never {
       throw ApiError.conflict('The note is in the trash')
     case 'blog_snapshot_note_mismatch':
       throw ApiError.badRequest('The snapshot belongs to another note')
+    case 'blog_embed_missing':
+      throw ApiError.conflict('An embedded note is no longer published')
+    case 'blog_embed_protected':
+      throw ApiError.conflict('An embedded note is protected or scheduled')
+    case 'blog_embed_changed':
+      throw ApiError.conflict('An embedded note changed after the snapshot was rendered')
     case 'blog_r2_unavailable':
       throw new ApiError(503, 'storage_unavailable', 'Blog storage is not configured')
     case 'blog_alias_conflict':

@@ -10,6 +10,7 @@ import {
   findAdjacentPosts,
   findPublishedPostByAlias,
   listPostTags,
+  searchPublishedPosts,
   updateAdminPostMeta,
 } from '../src/worker/blog/store'
 import { makeD1 } from './doubles/d1-sqlite'
@@ -352,5 +353,36 @@ describe('out-of-range pages select nothing', () => {
       items: unknown[]
     }
     expect(search.items).toEqual([])
+  })
+})
+
+describe('published content is frozen in the render snapshot', () => {
+  it('never returns live note edits, frontmatter or comments from the public detail', async () => {
+    const files = memoryFiles()
+    const ctx = await installed(files.bucket)
+    post(ctx.sqlite, { id: 'frozen', slug: 'frozen-post', title: 'Frozen' })
+    ctx.sqlite.prepare('UPDATE blog_posts SET render_key = ? WHERE id = ?').run('renders/frozen.json', 'frozen')
+    files.objects.set('renders/frozen.json', JSON.stringify({ markdown: 'Published body', html: '<p>Published body</p>' }))
+    ctx.sqlite.prepare('INSERT INTO notes (id, user_id, title, content, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run('note-frozen', USER, 'Frozen', '---\nsecret: value\n---\n\n%% private comment %%\nLive edit', NOW - 2000, NOW - 1000)
+
+    const response = await request(ctx.app, ctx.env, '/api/blog/posts/frozen-post')
+    const body = (await response.json()) as { content: string }
+    expect(body.content).toBe('Published body')
+    expect(JSON.stringify(body)).not.toContain('Live edit')
+    expect(JSON.stringify(body)).not.toContain('private comment')
+    expect(JSON.stringify(body)).not.toContain('secret: value')
+  })
+
+  it('searches the published snapshot instead of the live note body', async () => {
+    const ctx = await installed()
+    post(ctx.sqlite, { id: 'search', slug: 'search-post', title: 'Search' })
+    ctx.sqlite.prepare('INSERT INTO notes (id, user_id, title, content, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run('note-search', USER, 'Search', 'live-only-secret', NOW - 2000, NOW - 1000)
+    ctx.sqlite.prepare('INSERT INTO blog_post_search (post_id, user_id, title, body) VALUES (?, ?, ?, ?)')
+      .run('search', USER, 'Search', 'snapshot-only-term')
+
+    expect((await searchPublishedPosts(ctx.db, USER, 'snapshot-only-term')).rows.map((row) => row.id)).toEqual(['search'])
+    expect((await searchPublishedPosts(ctx.db, USER, 'live-only-secret')).rows).toEqual([])
   })
 })

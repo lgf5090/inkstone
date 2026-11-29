@@ -34,10 +34,10 @@ export function stripCodeRegions(text: string): string {
     }
     lines[i] = line.replace(/`+[^`\n]*`+/g, (s) => ' '.repeat(s.length))
   }
-  return stripObsidianCommentRegions(lines.join('\n'))
+  return stripObsidianComments(lines.join('\n'))
 }
 
-function stripObsidianCommentRegions(text: string): string {
+export function stripObsidianComments(text: string): string {
   const chars = text.split('')
   let start = -1
   for (let index = 0; index < text.length - 1; index++) {

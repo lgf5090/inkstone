@@ -13,6 +13,7 @@ export const BlogSnapshotSchema = z.object({
   rendererVersion: z.string().min(1).max(200),
   noteId: z.string().min(1).max(200),
   contentHash: z.string().min(1).max(128),
+  markdown: z.string().max(2 * 1024 * 1024).optional(),
   html: z.string().max(4 * 1024 * 1024),
   headings: z.array(BlogHeadingSchema).max(5000),
   fences: z.record(

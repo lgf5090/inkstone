@@ -9,7 +9,7 @@ import { findNoteByTitle, useNotes } from '../../store/notes'
 import { useSession } from '../../store/session'
 import { readBlogFrontMatter } from '@shared/blog/frontmatter'
 import { BLOG_RENDERER_VERSION } from '@shared/blog/renderer'
-import { normalizeLinkKey, parseFrontMatter } from '@shared/markdown-utils'
+import { normalizeLinkKey, parseFrontMatter, stripObsidianComments } from '@shared/markdown-utils'
 import type { BlogAssetRef, BlogEmbeddedNote, BlogRenderSnapshot } from '@shared/blog/model'
 
 const RENDERER_VERSION = BLOG_RENDERER_VERSION
@@ -421,6 +421,7 @@ export async function captureBlogSnapshot(noteId: string, content: string): Prom
     rendererVersion: RENDERER_VERSION,
     noteId,
     contentHash: await hashBlogContent(content),
+    markdown: stripObsidianComments(parseFrontMatter(content).body),
     html: staging.innerHTML,
     headings: rendered.headings.map((heading) => ({
       depth: heading.level,

@@ -437,7 +437,7 @@ blogPublicRoutes.get('/posts/:slug', async (c) => {
   const render = await readRenderSnapshot(c.env.FILES, row)
   const detail: BlogPostDetail = {
     ...toBlogSummary(row, tags.get(row.id) ?? [], likes),
-    content: row.content,
+    content: render?.markdown ?? null,
     headings: render?.headings ?? [],
     render,
     renderStatus: row.render_status,

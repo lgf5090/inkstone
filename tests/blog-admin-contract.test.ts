@@ -22,6 +22,7 @@ import {
 import { sha256Hex } from '../src/worker/lib/encoding'
 import { DEFAULT_BLOG_SETTINGS, publicBlogSite } from '@shared/blog/settings'
 import type { BlogRenderSnapshot } from '@shared/blog/model'
+import { parseFrontMatter } from '@shared/markdown-utils'
 
 type SqliteDatabase = {
   prepare(sql: string): { run(...values: unknown[]): unknown; all(...values: unknown[]): unknown[] }
@@ -245,6 +246,22 @@ describe('blog admin projection', () => {
     expect(list.rows.map((item) => item.slug)).toEqual([row!.slug])
   })
 
+  it('refuses to embed an article protected only in the blog admin row', async () => {
+    const hostContent = '---\nblogType: post\nisPublished: true\n---\n\n![[Embedded]]'
+    const embeddedContent = '---\nblogType: post\nisPublished: true\n---\n\nSecret body'
+    sqlite.prepare('INSERT INTO notes (id, user_id, title, content, deleted_at) VALUES (?, ?, ?, ?, ?)')
+      .run('note-embedded', USER, 'Embedded', embeddedContent, null)
+    const embedded = await syncBlogPostFromNote(db, USER, { id: 'note-embedded', title: 'Embedded', content: embeddedContent, deleted_at: null })
+    sqlite.prepare('UPDATE blog_posts SET encrypted = 1 WHERE id = ?').run(embedded!.id)
+    sqlite.prepare('UPDATE notes SET content = ? WHERE id = ?').run(hostContent, NOTE)
+    const host = await syncBlogPostFromNote(db, USER, note(hostContent))
+    const rendered = snapshot(hostContent, '<p>Host</p>')
+    rendered.contentHash = await sha256Hex(hostContent)
+    rendered.embeds = [{ id: 'note-embedded', title: 'Embedded', content: parseFrontMatter(embeddedContent).body }]
+    await expect(publishPostSnapshot(db, memoryBucket(), USER, NOTE, rendered)).rejects.toThrow('blog_embed_protected')
+    expect(host?.status).not.toBe('withdrawn')
+  })
+
   it('never exposes a protected article excerpt or description', async () => {
     const content = '---\nblogType: post\nisPublished: true\n---\n\nSecret body'
     const row = await syncBlogPostFromNote(db, USER, note(content))
@@ -388,15 +405,16 @@ describe('blog admin projection', () => {
     expect(adjacent.previous).toBeNull()
   })
 
-  it('searches published notes through FTS and falls back when the index is absent', async () => {
+  it('searches published snapshots through FTS and falls back when the index is absent', async () => {
     const content = '---\nblogType: post\nisPublished: true\n---\n\nBody'
-    await syncBlogPostFromNote(db, USER, note(content), Date.now() - 1000)
+    const row = await syncBlogPostFromNote(db, USER, note(content), Date.now() - 1000)
     sqlite.prepare("UPDATE blog_posts SET status = 'published', published_at = ? WHERE user_id = ?").run(Date.now() - 500, USER)
+    sqlite.exec('DROP TABLE blog_post_search')
     const fallback = await searchPublishedPosts(db, USER, 'Scheduled', 1, 10)
     expect(fallback.engine).toBe('like')
     expect(fallback.rows).toHaveLength(1)
-    sqlite.exec('CREATE VIRTUAL TABLE notes_fts USING fts5(note_id, user_id, title, body)')
-    sqlite.prepare('INSERT INTO notes_fts (note_id, user_id, title, body) VALUES (?, ?, ?, ?)').run(NOTE, USER, 'Scheduled story', 'Body')
+    sqlite.exec('CREATE VIRTUAL TABLE blog_post_search USING fts5(post_id UNINDEXED, user_id UNINDEXED, title, body)')
+    sqlite.prepare('INSERT INTO blog_post_search (post_id, user_id, title, body) VALUES (?, ?, ?, ?)').run(row!.id, USER, 'Scheduled story', 'Body')
     const fts = await searchPublishedPosts(db, USER, 'Scheduled', 1, 10)
     expect(fts.engine).toBe('fts')
     expect(fts.rows).toHaveLength(1)

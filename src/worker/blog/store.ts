@@ -1,5 +1,6 @@
 import { countText, deriveExcerpt, readingMinutes } from '@shared/markdown-utils'
 import { blogMetaFromNote, readBlogFrontMatter, slugifyBlogTitle } from '@shared/blog/frontmatter'
+import { parseFrontMatter } from '@shared/markdown-utils'
 import { mergeBlogSettings, type BlogSettingKey, type BlogSettings } from '@shared/blog/settings'
 import type {
   BlogPostRow,
@@ -367,21 +368,21 @@ export async function searchPublishedPosts(
   const match = tokens.map((token) => `"${token.replace(/"/g, ' ')}"`).join(' AND ')
   const joins = `LEFT JOIN blog_categories c ON c.id = p.category_id AND c.user_id = p.user_id
     LEFT JOIN blog_series s ON s.id = p.series_id AND s.user_id = p.user_id`
-  const where = `notes_fts.user_id = ? AND notes_fts MATCH ?
+  const where = `blog_post_search.user_id = ? AND blog_post_search MATCH ?
     AND p.status IN ('published','scheduled') AND p.deleted_at IS NULL
     AND p.encrypted = 0
     AND p.published_at IS NOT NULL AND p.published_at <= ?`
   try {
     const [rows, count] = await Promise.all([
-      db.prepare(`SELECT ${POST_COLUMNS} FROM notes_fts
-        JOIN blog_posts p ON p.note_id = notes_fts.note_id AND p.user_id = notes_fts.user_id
+      db.prepare(`SELECT ${POST_COLUMNS} FROM blog_post_search
+        JOIN blog_posts p ON p.id = blog_post_search.post_id AND p.user_id = blog_post_search.user_id
         ${joins}
         WHERE ${where}
         ORDER BY rank LIMIT ? OFFSET ?`)
         .bind(userId, match, Date.now(), safeLimit, offset)
         .all<BlogPostWithNames>(),
-      db.prepare(`SELECT COUNT(*) AS total FROM notes_fts
-        JOIN blog_posts p ON p.note_id = notes_fts.note_id AND p.user_id = notes_fts.user_id
+      db.prepare(`SELECT COUNT(*) AS total FROM blog_post_search
+        JOIN blog_posts p ON p.id = blog_post_search.post_id AND p.user_id = blog_post_search.user_id
         WHERE ${where}`)
         .bind(userId, match, Date.now())
         .first<{ total: number }>(),
@@ -755,6 +756,25 @@ export async function findPostById(
   return row ?? null
 }
 
+async function replacePostSearch(
+  db: D1Database,
+  userId: string,
+  postId: string,
+  title: string,
+  markdown: string | undefined,
+): Promise<void> {
+  const remove = db.prepare('DELETE FROM blog_post_search WHERE user_id = ?1 AND post_id = ?2').bind(userId, postId)
+  if (!markdown) {
+    await remove.run()
+    return
+  }
+  await db.batch([
+    remove,
+    db.prepare('INSERT INTO blog_post_search (post_id, user_id, title, body) VALUES (?1, ?2, ?3, ?4)')
+      .bind(postId, userId, title, markdown),
+  ])
+}
+
 export async function publishPostSnapshot(
   db: D1Database,
   bucket: R2Bucket | undefined,
@@ -773,6 +793,17 @@ export async function publishPostSnapshot(
   if (!meta.isPublished) throw new Error('blog_not_published')
   const noteHash = await sha256Hex(post.content)
   if (noteHash !== snapshot.contentHash) throw new Error('blog_content_changed')
+  for (const embed of snapshot.embeds ?? []) {
+    const embedded = await findPostByNoteId(db, userId, embed.id)
+    if (!embedded || embedded.deleted_at !== null || embedded.note_deleted_at !== null || embedded.content === null) {
+      throw new Error('blog_embed_missing')
+    }
+    if (embedded.encrypted === 1 || embedded.status === 'withdrawn' || embedded.status === 'draft' || embedded.status === 'pending_snapshot') {
+      throw new Error('blog_embed_protected')
+    }
+    if (embedded.published_at === null || embedded.published_at > now) throw new Error('blog_embed_protected')
+    if (parseFrontMatter(embedded.content).body !== embed.content) throw new Error('blog_embed_changed')
+  }
   const renderKey = await writeRenderSnapshot(bucket, noteId, snapshot)
   const renderHash = await sha256Hex(snapshot.html)
   const scheduledAt = meta.publishedAt ? Date.parse(meta.publishedAt) : NaN
@@ -789,6 +820,7 @@ export async function publishPostSnapshot(
     .bind(userId, post.id, renderKey, renderHash, snapshot.rendererVersion, now, snapshot.contentHash, status, publishedAt)
     .run()
   await linkPostAssets(db, userId, post.id, snapshot.assets, now)
+  await replacePostSearch(db, userId, post.id, post.title, snapshot.markdown)
   const updated = await findPostById(db, userId, post.id)
   if (!updated) throw new Error('blog_post_missing')
   return updated
@@ -840,6 +872,7 @@ export async function unpublishPost(
     .prepare(`UPDATE blog_posts SET status = 'withdrawn', updated_at = ?3 WHERE user_id = ?1 AND id = ?2`)
     .bind(userId, postId, now)
     .run()
+  await replacePostSearch(db, userId, postId, '', undefined)
   return findPostById(db, userId, postId)
 }
 
@@ -1271,6 +1304,12 @@ export async function bulkAdminPosts(
   const result = await db.prepare(
     `UPDATE blog_posts SET ${sets} WHERE user_id = ?1 AND note_id IN (${placeholders})`,
   ).bind(userId, now, ...ids).run()
+  if (action === 'unpublish' || action === 'trash' || action === 'restore') {
+    await db.prepare(
+      `DELETE FROM blog_post_search WHERE user_id = ?1
+       AND post_id IN (SELECT id FROM blog_posts WHERE user_id = ?1 AND note_id IN (${placeholders}))`,
+    ).bind(userId, ...ids).run()
+  }
   return result.meta.changes ?? 0
 }
 
@@ -1304,6 +1343,7 @@ export async function purgeAdminPosts(
   const postPlaceholders = postIds.map((_, index) => `?${index + 2}`).join(', ')
   await db.batch([
     db.prepare(`DELETE FROM blog_post_assets WHERE user_id = ?1 AND post_id IN (${postPlaceholders})`).bind(userId, ...postIds),
+    db.prepare(`DELETE FROM blog_post_search WHERE user_id = ?1 AND post_id IN (${postPlaceholders})`).bind(userId, ...postIds),
     db.prepare(`DELETE FROM blog_posts WHERE user_id = ?1 AND id IN (${postPlaceholders})`).bind(userId, ...postIds),
   ])
   if (bucket) {

@@ -1,4 +1,14 @@
 /** Blog tables, indexes and the required-shape lists the schema convergence repair reads. */
+export const BLOG_POST_SEARCH_SCHEMA_STATEMENTS: readonly string[] = [
+  `CREATE VIRTUAL TABLE IF NOT EXISTS blog_post_search USING fts5(
+     post_id UNINDEXED,
+     user_id UNINDEXED,
+     title,
+     body,
+     tokenize = 'unicode61 remove_diacritics 2'
+   )`,
+]
+
 export const BLOG_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS blog_settings (
     user_id TEXT NOT NULL,
@@ -64,6 +74,8 @@ export const BLOG_SCHEMA_STATEMENTS: readonly string[] = [
      ON blog_posts(user_id, render_status, updated_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_blog_posts_user_updated
      ON blog_posts(user_id, updated_at DESC, id)`,
+
+  ...BLOG_POST_SEARCH_SCHEMA_STATEMENTS,
 
   `CREATE TABLE IF NOT EXISTS blog_categories (
     id TEXT NOT NULL,

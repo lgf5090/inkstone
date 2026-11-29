@@ -61,6 +61,7 @@ export interface BlogRenderSnapshot {
   rendererVersion: string
   noteId: string
   contentHash: string
+  markdown?: string
   html: string
   headings: BlogHeading[]
   fences: Record<string, string[]>
