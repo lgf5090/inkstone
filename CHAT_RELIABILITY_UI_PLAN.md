@@ -59,18 +59,18 @@
 
 ### 0.4 UI/UX
 
-- [ ] UI-01 窄屏顶栏溢出
-- [ ] UI-02 字符计数逐键 live region
-- [ ] UI-03 多模型窗格无条件置底
-- [ ] UI-04 编辑/重命名失败丢草稿
-- [ ] UI-05 dock 丢弃 send 结果
-- [ ] UI-06 会话搜索失败伪空态/旧结果
-- [ ] UI-07 滑块请求风暴
-- [ ] UI-08 trigger 查询失败伪空态
-- [ ] UI-09 dock bootstrap 永久 spinner
-- [ ] UI-10 上传取消不中止/孤儿对象
-- [ ] UI-11 手机日志宽表操作
-- [ ] UI-12 chatScale 裁切风险
+- [x] UI-01 窄屏顶栏溢出（`364a825a4`，Chrome 320/375px 验证）
+- [x] UI-02 字符计数逐键 live region（`364a825a4`）
+- [x] UI-03 多模型窗格无条件置底（`364a825a4`）
+- [x] UI-04 编辑/重命名失败丢草稿（`364a825a4`）
+- [x] UI-05 dock 丢弃 send 结果（`364a825a4`）
+- [x] UI-06 会话搜索失败伪空态/旧结果（`364a825a4`）
+- [x] UI-07 滑块请求风暴（`364a825a4`）
+- [x] UI-08 trigger 查询失败伪空态（`364a825a4`）
+- [x] UI-09 dock bootstrap 永久 spinner（`364a825a4`）
+- [x] UI-10 上传取消不中止/孤儿对象（`364a825a4`）
+- [x] UI-11 手机日志宽表操作（`364a825a4`）
+- [x] UI-12 chatScale 裁切风险（Chrome 70/100/150% 验证无裁切；150% 移动端 composer 较高，记录为体验限制）
 
 ### 0.5 产品补全
 
@@ -88,10 +88,10 @@
 - [x] 依赖安装（`npm ci`，892 packages）
 - [x] 类型检查（源码 + tests，exit 0）
 - [x] 聊天定向测试（29 文件 / 483 用例，exit 0）
-- [x] UI 定向测试（包含在上述 29 文件，composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
+- [x] UI 定向测试（基线 29 文件；修复后 8 文件 / 100 用例，覆盖 composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
 - [x] lint（聊天 ESLint + chat/app Stylelint，exit 0）
 - [x] 构建（Worker/client/blog/music 四阶段，exit 0）
-- [ ] 外部浏览器验收
+- [x] 外部浏览器验收（Chrome 1440/375/320px、更多菜单、70/100/150% chatScale；截图在 `tmp/chat-ui-*.png`）
 
 ---
 
