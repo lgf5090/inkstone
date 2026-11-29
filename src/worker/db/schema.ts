@@ -5624,6 +5624,24 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
          ON chat_conversations(user_id, pinned DESC, updated_at DESC, id DESC) WHERE ephemeral = 0 AND archived = 0`,
     ],
   },
+  {
+    version: 517,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS chat_run_events (
+         user_id TEXT NOT NULL,
+         conversation_id TEXT NOT NULL,
+         run_id INTEGER NOT NULL,
+         seq INTEGER NOT NULL,
+         event TEXT NOT NULL,
+         created_at INTEGER NOT NULL,
+         PRIMARY KEY (user_id, run_id, seq)
+       )`,
+      `CREATE INDEX IF NOT EXISTS idx_chat_run_events_conversation
+         ON chat_run_events(user_id, conversation_id, run_id, seq)`,
+      `CREATE INDEX IF NOT EXISTS idx_chat_run_events_created_at
+         ON chat_run_events(created_at)`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

@@ -118,6 +118,7 @@ import type {
   AssistantCursorCommand,
   ChatFolderNode,
   ChatProjectNode,
+  ChatStreamEvent,
   ConversationTag,
   AssistantImportSummary,
   AssistantLimits,
@@ -2264,6 +2265,7 @@ export const api = {
         messages: AssistantMessage[],
         attachments: ChatAttachment[],
         streaming: boolean,
+        runId: number | null,
         /**
          * What a turn that stopped renewing had already written, and whether the ceiling on the run lease
          * cut it short. Present while `streaming` is true as well as after it turns false, which is the only
@@ -2277,6 +2279,10 @@ export const api = {
         /** Whether the window opened at a search hit has newer turns below it. */
         hasNewer: boolean
       }>(`/api/assistant/conversations/${id}${toQuery(params)}`),
+    runEvents: (conversationId: string, runId: number, after: number) =>
+      request<{ events: { seq: number, event: ChatStreamEvent }[], done: boolean }>(
+        `/api/assistant/chat/runs/${encodeURIComponent(conversationId)}/${runId}/events?after=${after}`,
+      ),
     /** One conversation as a file: the row, every turn, and the answers a turn displaced. */
     conversationExport: (id: string) =>
       request<Record<string, unknown>>(`/api/assistant/conversations/${id}/export`),

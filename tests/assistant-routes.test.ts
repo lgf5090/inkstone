@@ -138,8 +138,8 @@ async function chatEvents(body: Record<string, unknown>): Promise<ChatStreamEven
   const text = await response.text()
   return text
     .split('\n\n')
-    .filter((frame) => frame.startsWith('data:'))
-    .map((frame) => JSON.parse(frame.slice(5)) as ChatStreamEvent)
+    .flatMap((frame) => frame.split('\n').filter((line) => line.startsWith('data:')))
+    .map((line) => JSON.parse(line.slice(5).trimStart()) as ChatStreamEvent)
 }
 
 // `node:sqlite` refuses anything outside its own input types, so a fixture row that carried a boolean
@@ -2056,6 +2056,40 @@ describe('offline chat', () => {
 })
 
 describe('lease and streaming turn', () => {
+  it('replays persisted run events after the Last-Event-ID cursor', async () => {
+    const created = await call<{ conversation: AssistantConversation }>('POST', '/api/assistant/conversations', { title: 'Replay' })
+    const store = new AssistantStore(env.DB as D1Database, USER, env)
+    const runId = await store.claimRun(created.conversation.id)
+    expect(runId).not.toBeNull()
+    await store.appendRunEvents(created.conversation.id, runId!, [
+      { seq: 1, event: { type: 'start', conversationId: created.conversation.id, runToken: runId } },
+      { seq: 2, event: { type: 'text', delta: 'after the break' } },
+    ])
+    expect((await store.exportTables()).chat_run_events).toBeUndefined()
+    const response = await app.fetch(new Request(
+      `http://localhost/api/assistant/chat/runs/${created.conversation.id}/${runId}/events`,
+      { headers: { 'Last-Event-ID': '1' } },
+    ), env, ctx)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      events: [{ seq: 2, event: { type: 'text', delta: 'after the break' } }],
+      done: false,
+    })
+    await store.appendRunEvents(created.conversation.id, runId!, [
+      { seq: 3, event: { type: 'error', message: 'provider failed' } },
+    ])
+    const terminal = await app.fetch(new Request(
+      `http://localhost/api/assistant/chat/runs/${created.conversation.id}/${runId}/events`,
+      { headers: { 'Last-Event-ID': '2' } },
+    ), env, ctx)
+    expect(await terminal.json()).toEqual({
+      events: [{ seq: 3, event: { type: 'error', message: 'provider failed' } }],
+      done: true,
+    })
+    await store.deleteConversation(created.conversation.id)
+    expect(await store.listRunEvents(created.conversation.id, runId!, 0)).toEqual([])
+  })
+
   it('logs an unexpected stream failure with context and without credentials', async () => {
     const created = await call<{ conversation: AssistantConversation }>('POST', '/api/assistant/conversations', { title: 'Failure log' })
     const failure = new Error('provider https://api.example.org/v1 failed token=secret-value')

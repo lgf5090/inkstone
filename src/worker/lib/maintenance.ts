@@ -1,10 +1,13 @@
 const LOGIN_ATTEMPT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
+const CHAT_RUN_EVENT_RETENTION_MS = 60 * 60 * 1000
+const CHAT_RUN_EVENT_PURGE_LIMIT = 5_000
 
 export interface OperationalPurgeResult {
   sessions: number
   shareAssetSessions: number
   totpLoginChallenges: number
   loginAttempts: number
+  chatRunEvents: number
 }
 
 export async function purgeExpiredOperationalData(
@@ -13,7 +16,7 @@ export async function purgeExpiredOperationalData(
   limit = 500,
 ): Promise<OperationalPurgeResult> {
   const capped = Math.max(1, Math.min(1_000, Math.trunc(limit)))
-  const [sessions, shareAssetSessions, totpLoginChallenges, loginAttempts] = await db.batch([
+  const [sessions, shareAssetSessions, totpLoginChallenges, loginAttempts, chatRunEvents] = await db.batch([
     db.prepare(
       `DELETE FROM sessions WHERE id IN (
          SELECT id FROM sessions WHERE expires_at <= ?1 ORDER BY expires_at, id LIMIT ?2
@@ -35,11 +38,17 @@ export async function purgeExpiredOperationalData(
          SELECT key FROM login_attempts WHERE last_fail_at < ?1 ORDER BY last_fail_at, key LIMIT ?2
        )`,
     ).bind(now - LOGIN_ATTEMPT_RETENTION_MS, capped),
+    db.prepare(
+      `DELETE FROM chat_run_events WHERE rowid IN (
+         SELECT rowid FROM chat_run_events WHERE created_at < ?1 ORDER BY created_at, rowid LIMIT ?2
+       )`,
+    ).bind(now - CHAT_RUN_EVENT_RETENTION_MS, CHAT_RUN_EVENT_PURGE_LIMIT),
   ])
   return {
     sessions: sessions.meta.changes ?? 0,
     shareAssetSessions: shareAssetSessions.meta.changes ?? 0,
     totpLoginChallenges: totpLoginChallenges.meta.changes ?? 0,
     loginAttempts: loginAttempts.meta.changes ?? 0,
+    chatRunEvents: chatRunEvents.meta.changes ?? 0,
   }
 }

@@ -330,8 +330,6 @@ export interface TurnInput {
    */
   retryFromMessageId?: string
   signal: AbortSignal
-  /** True once a write to the reader has failed, which is the only disconnect some platforms surface. */
-  readerGone?: () => boolean
 }
 
 interface HistoryEntry {
@@ -721,7 +719,7 @@ export class AssistantRunner {
     let modelLabel = ''
     // Either the request was aborted or the reader stopped taking bytes; both mean the answer
     // on screen is a fragment, and filing it as complete would let it look like the model stopped.
-    const stopped = () => input.signal.aborted || (input.readerGone?.() ?? false)
+    const stopped = () => input.signal.aborted
     const userMessage = await this.store.lastMessage(conversationId)
     yield {
       type: 'start',
@@ -729,7 +727,7 @@ export class AssistantRunner {
       userMessageId: userMessage?.id ?? '',
       assistantMessageId: assistantId,
       // Only a turn that claimed its own conversation carries this; the route's claim is its own.
-      ...(this.runToken === null ? {} : { runToken: this.runToken }),
+      ...(this.runToken === null ? {} : { runToken: this.runToken, runId: this.runToken }),
     }
 
     let text = ''
@@ -1069,8 +1067,7 @@ export class AssistantRunner {
         steps++
         if (steps > maxSteps) break
         // A turn that walks several steps outlives the lease it was claimed with, and the row is also how
-        // a stop reaches this generator: the reader's tab closing only fails a write on some platforms,
-        // and a turn nobody is watching must not keep spending their budget.
+        // an explicit Stop reaches this generator after the reader disconnects without ending the run.
         if (!(await this.holdLease(conversationId))) throw new AbortError()
         const calls: ToolCallRecord[] = []
         // The catalog names what disclosure left out, and it shrinks as the turn loads schemas; the tools

@@ -3839,6 +3839,8 @@ export interface ChatStreamEvent {
    * token it claimed under. A turn watching somebody else's run has no token to be given.
    */
   runToken?: number
+  /** Stable identifier for reconnecting to this run's persisted event log. */
+  runId?: number
   error?: string
   code?: string
   message?: string

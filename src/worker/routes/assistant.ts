@@ -192,6 +192,9 @@ import { resolveNoteScope } from '../assistant/note-scope'
 
 export const assistantRoutes = new Hono<AppBindings>()
 
+// A disconnect keeps generation alive; an explicit Stop can abort it immediately when both requests share an isolate.
+const activeChatControllers = new Map<string, { controller: AbortController, runId: number | null }>()
+
 
 
 assistantRoutes.use('*', requireAuth)
@@ -910,6 +913,7 @@ assistantRoutes.get('/conversations/:id', async (c) => {
     messages,
     attachments,
     streaming: lease.running,
+    runId: lease.running ? lease.token : null,
     partialText: lease.text,
     partialTruncated: lease.truncated,
     hasMore,
@@ -1756,6 +1760,24 @@ async function unstartableTurn(
  */
 
 
+assistantRoutes.get('/chat/runs/:conversationId/:runId/events', async (c) => {
+  const conversationId = requiredId(c.req.param('conversationId'))
+  const runId = Number(c.req.param('runId'))
+  if (!Number.isSafeInteger(runId) || runId <= 0) throw ApiError.badRequest('Unknown run id.')
+  const s = store(c)
+  if (!(await s.getConversation(conversationId))) throw ApiError.notFound('Conversation not found')
+  const rawAfter = c.req.header('last-event-id') ?? c.req.query('after') ?? '0'
+  const after = Number(rawAfter)
+  if (!Number.isSafeInteger(after) || after < 0) throw ApiError.badRequest('Unknown event cursor.')
+  const events = await s.listRunEvents(conversationId, runId, after)
+  const done = events.some((entry) => {
+    if (!entry.event || typeof entry.event !== 'object') return false
+    const type = (entry.event as { type?: unknown }).type
+    return type === 'done' || type === 'error'
+  })
+  return c.json({ events, done })
+})
+
 assistantRoutes.post('/chat', async (c) => {
   await throttle(c, 'chat', 60, 60_000)
   const body = await readJson<{ conversationId?: unknown, message?: string, retry?: boolean, messageId?: unknown, continue?: unknown, attachments?: unknown, tools?: unknown, scopes?: unknown, webSearch?: unknown, contextNoteId?: unknown, contextFolderId?: unknown, contextSubscriptionId?: unknown, activeArtifactId?: unknown, contextTodo?: unknown, contextEmail?: unknown, contextNav?: unknown, contextMusic?: unknown, contextInknote?: unknown, contextPage?: unknown, noteId?: unknown, ephemeral?: unknown, modelId?: unknown, noTools?: unknown, allowedTools?: unknown }>(c, 64 * 1024)
@@ -1840,20 +1862,33 @@ assistantRoutes.post('/chat', async (c) => {
   })
 
   const controller = new AbortController()
+  const userId = c.get('userId')
+  let controllerKey = conversationId ? `${userId}:${conversationId}` : null
+  if (controllerKey) activeChatControllers.set(controllerKey, { controller, runId: claimedToken })
   let readerGone = false
   const requestSignal = c.req.raw.signal
-  const onDisconnect = () => controller.abort()
-  if (requestSignal.aborted) controller.abort()
+  const onDisconnect = () => { readerGone = true }
+  if (requestSignal.aborted) readerGone = true
   else requestSignal.addEventListener('abort', onDisconnect, { once: true })
 
   const encoder = new TextEncoder()
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
   const writer = writable.getWriter()
   let claimed = conversationId ?? ''
+  let eventRunId = claimedToken
+  let eventSeq = 0
+  let eventBuffer: { seq: number, event: unknown }[] = []
+  const flushEvents = async (): Promise<void> => {
+    if (eventRunId === null || !claimed || !eventBuffer.length) return
+    const pending = eventBuffer
+    eventBuffer = []
+    try {
+      await s.appendRunEvents(claimed, eventRunId, pending)
+    } catch (error) {
+      console.warn('[inkstone] assistant event log write failed', errorLogContext(error))
+    }
+  }
 
-  // Writes are queued rather than awaited: a reader that has gone can leave a write unsettled, and a
-  // turn that waits on one never reaches the lease check that ends it. The frames stay in order (the
-  // stream's own write queue is sequential) and one turn is a few tens of kilobytes at most.
   let lastFrameAt = Date.now()
   // A long tool call, or a model slow to its first token, gives an intermediary nothing to look at, and
   // one that sees a silent connection for long enough calls it dead and cuts it — the reader then loses
@@ -1861,7 +1896,6 @@ assistantRoutes.post('/chat', async (c) => {
   // payload, and `features/chat/stream.ts` only ever parses a frame that has a `data:` line.
   const failWriter = () => {
     readerGone = true
-    controller.abort()
     void writer.abort().catch(() => undefined)
   }
   const writeFrame = async (frame: string): Promise<boolean> => {
@@ -1876,10 +1910,33 @@ assistantRoutes.post('/chat', async (c) => {
     void writeFrame(': keepalive\n\n')
   }, KEEPALIVE_AFTER_MS)
   const send = async (payload: unknown): Promise<boolean> => {
-    if (readerGone) return false
+    const record = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {}
+    if (typeof record.conversationId === 'string') {
+      claimed = record.conversationId
+      controllerKey = `${userId}:${claimed}`
+      activeChatControllers.set(controllerKey, { controller, runId: claimedToken })
+    }
+    if (typeof record.runId === 'number') eventRunId = record.runId
+    if (typeof record.runToken === 'number') {
+      eventRunId = record.runToken
+      claimedToken = record.runToken
+      if (controllerKey) {
+        const active = activeChatControllers.get(controllerKey)
+        if (active?.controller === controller) active.runId = claimedToken
+      }
+    }
+    let seq: number | undefined
+    if (eventRunId !== null && claimed) {
+      seq = ++eventSeq
+      eventBuffer.push({ seq, event: payload })
+      if (eventBuffer.length >= 16 || record.type === 'done' || record.type === 'error') await flushEvents()
+    }
     // A stream with anything to say does not need to say it is alive as well.
     lastFrameAt = Date.now()
-    return await writeFrame(`data: ${JSON.stringify(payload)}\n\n`)
+    if (readerGone) return false
+    return await writeFrame(seq === undefined
+      ? `data: ${JSON.stringify(payload)}\n\n`
+      : `data: ${JSON.stringify(payload)}\nid: ${seq}\n\n`)
   }
   const run = async () => {
     try {
@@ -1936,13 +1993,8 @@ assistantRoutes.post('/chat', async (c) => {
         // turn, the other extends it.
         ...(continueTurn ? { continueTurn: true } : {}),
         signal: controller.signal,
-        readerGone: () => readerGone,
       })) {
-        if (event.type === 'start' && event.conversationId) {
-          claimed = event.conversationId
-          if (event.runToken !== undefined) claimedToken = event.runToken
-        }
-        if (!await send(event)) break
+        await send(event)
       }
     } catch (error) {
       if (!(error instanceof ApiError)) {
@@ -1959,6 +2011,10 @@ assistantRoutes.post('/chat', async (c) => {
       // stream nobody is reading, and hold the isolate open on a request that is already over.
       clearInterval(keepalive)
       requestSignal.removeEventListener('abort', onDisconnect)
+      await flushEvents()
+      if (controllerKey && activeChatControllers.get(controllerKey)?.controller === controller) {
+        activeChatControllers.delete(controllerKey)
+      }
       if (claimed) await s.releaseRun(claimed, claimedToken ?? undefined)
       try {
         await writer.close()
@@ -2031,23 +2087,23 @@ async function offlineTurn(
 }
 
 /**
- * Releases the conversation's claim.
+ * Releases the conversation's claim and asks a co-located upstream to stop.
  *
- * The upstream call itself is cancelled by the reader's own disconnect; this exists so the conversation
- * unlocks immediately instead of waiting for the lease to expire, and so another device watching the
- * same conversation sees it stop.
+ * A reader disconnect does not cancel generation, because another tab may reconnect to the same run. Stop is
+ * the explicit request that aborts a controller in this isolate; other isolates observe the released lease at
+ * their next checkpoint. Naming the token keeps a late Stop from aborting a newer turn.
  *
- * A stop names the turn it is stopping with the token that turn claimed, and then releases only that
- * claim. Without one this is the blunt unlock it has always been — which is what a remote turn, whose
- * token never reached this tab, and a conversation being deleted actually need, and what must not be what
- * a Stop button does to the turn that started a second after it.
+ * Without a token this is the blunt unlock used by a remote marker and conversation deletion.
  */
 assistantRoutes.post('/chat/cancel', async (c) => {
   const s = store(c)
   const body = await readJson<{ conversationId?: unknown, runToken?: unknown }>(c, JSON_BODY_LIMITS.small)
   const id = requiredId(body.conversationId)
   if (!(await s.getConversation(id))) throw ApiError.notFound('Conversation not found')
-  await s.releaseRun(id, optionalRunToken(body.runToken))
+  const token = optionalRunToken(body.runToken)
+  const active = activeChatControllers.get(`${c.get('userId')}:${id}`)
+  if (active && (token === undefined || active.runId === token)) active.controller.abort()
+  await s.releaseRun(id, token)
   return c.json({ cancelled: true })
 })
 

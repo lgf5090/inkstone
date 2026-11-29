@@ -4035,7 +4035,7 @@ export class AssistantStore {
 
   async deleteConversation(id: string): Promise<void> {
     const tables = [
-      'chat_messages', 'chat_answer_versions', 'chat_pending_actions', 'chat_active_runs',
+      'chat_messages', 'chat_answer_versions', 'chat_pending_actions', 'chat_active_runs', 'chat_run_events',
       'chat_conversation_tags', 'chat_artifact_versions', 'chat_artifacts', 'chat_note_writes',
       'chat_questions', 'chat_share_links',
     ]
@@ -4051,7 +4051,7 @@ export class AssistantStore {
       this.userId,
     )
     const tables = [
-      'chat_messages', 'chat_answer_versions', 'chat_pending_actions', 'chat_active_runs',
+      'chat_messages', 'chat_answer_versions', 'chat_pending_actions', 'chat_active_runs', 'chat_run_events',
       'chat_conversation_tags', 'chat_artifact_versions', 'chat_artifacts', 'chat_note_writes',
       'chat_questions', 'chat_share_links',
     ]
@@ -9387,6 +9387,25 @@ export class AssistantStore {
     return (result.meta?.changes ?? 0) > 0
   }
 
+  async appendRunEvents(conversationId: string, runId: number, events: readonly { seq: number, event: unknown }[]): Promise<void> {
+    if (!events.length) return
+    const at = Date.now()
+    await this.db.batch(events.map(({ seq, event }) => this.db.prepare(
+      `INSERT INTO chat_run_events (user_id, conversation_id, run_id, seq, event, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6)`,
+    ).bind(this.userId, conversationId, runId, seq, JSON.stringify(event), at)))
+  }
+
+  async listRunEvents(conversationId: string, runId: number, after: number, limit = 500): Promise<{ seq: number, event: unknown }[]> {
+    const rows = await this.rows<{ seq: number, event: string }>(
+      `SELECT seq, event FROM chat_run_events
+        WHERE user_id = ?1 AND conversation_id = ?2 AND run_id = ?3 AND seq > ?4
+        ORDER BY seq ASC LIMIT ?5`,
+      this.userId, conversationId, runId, after, Math.min(1_000, Math.max(1, Math.trunc(limit))),
+    )
+    return rows.map((row) => ({ seq: row.seq, event: parseStoredJson(row.event) }))
+  }
+
   /**
    * The claim on a conversation as it stands: whether it is live, and what had been written under it.
    *
@@ -9800,16 +9819,10 @@ export class AssistantStore {
  * device re-subscribes itself. Adding it here is a privacy regression, not a missing feature, and
  * `tests/push-subscription-store.test.ts` fails the moment the triple reaches any export path.
  *
- * `chat_active_runs` stays out for the same kind of reason, and its `partial_text` is the sharper case of it.
- * A lease is a transient state: it says what one request was doing at the instant it held the conversation,
- * and it stops meaning anything the moment that request is gone. `partial_text` is what such a dead request
- * left behind, and a restore is not the surface that should decide what to do with it — the reader who
- * restores a backup onto a machine that has never seen the turn gets a half answer with no interrupted turn
- * to attach it to, filed nowhere in the transcript and never cleared by a second one. `exportTables()` reads
- * the same allowlist, so one list keeps both sides honest. What does deserve to survive a restore is the
- * answer once it is finished, and that is `chat_messages.content`, which is on the list; the fragment is
- * adopted into such a row by `claimRun`, the statement that would otherwise overwrite it, so nothing that
- * should be kept depends on this table.
+ * `chat_active_runs` and `chat_run_events` stay out for the same kind of reason. A lease and its replay log
+ * describe a request at one instant, not a finished turn; restoring them would attach fragments to a thread
+ * on another machine and could replay events the reader never saw. `exportTables()` reads the same allowlist,
+ * so one list keeps both sides honest. What deserves to survive is the finished answer in `chat_messages`.
  */
 const EXPORT_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   // `project_id` and `parent_id` are part of a stored thread even though the backup did not always

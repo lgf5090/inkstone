@@ -97,6 +97,41 @@ export interface StreamTurnOptions {
   batchMs?: number
 }
 
+const RUN_REPLAY_POLL_MS = 500
+
+async function replayRunEvents(
+  conversationId: string,
+  runId: number,
+  after: number,
+  onEvent: (event: ChatStreamEvent) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  while (!signal.aborted) {
+    let response: Response
+    try {
+      response = await fetch(`/api/assistant/chat/runs/${encodeURIComponent(conversationId)}/${runId}/events`, {
+        headers: { [CLIENT_HEADER]: '1', 'X-Inkstone-Origin': CLIENT_ID, 'Last-Event-ID': String(after) },
+        credentials: 'same-origin',
+        signal,
+      })
+    } catch (error) {
+      if (signal.aborted) throw error
+      await new Promise((resolve) => setTimeout(resolve, RUN_REPLAY_POLL_MS))
+      continue
+    }
+    if (!response.ok) throw new ApiError(502, 'internal', t('assistant.chat.stream_reader_unavailable'))
+    const body = await response.json() as { events?: { seq: number, event: ChatStreamEvent }[], done?: boolean }
+    for (const entry of body.events ?? []) {
+      if (entry.seq <= after) continue
+      after = entry.seq
+      onEvent(entry.event)
+      if (entry.event.type === 'done' || entry.event.type === 'error') return
+    }
+    if (body.done) return
+    await new Promise((resolve) => setTimeout(resolve, RUN_REPLAY_POLL_MS))
+  }
+}
+
 /**
  * One event for the words a whole window wrote.
  *
@@ -242,9 +277,20 @@ export async function streamAssistantTurn(
     failure.cause = error
     throw failure
   }
+  let conversationId = input.conversationId
+  let runId: number | null = null
+  let lastSeq = 0
+  let settled = false
+  const observe = (event: ChatStreamEvent): void => {
+    if (event.conversationId) conversationId = event.conversationId
+    if (typeof event.runId === 'number') runId = event.runId
+    else if (typeof event.runToken === 'number') runId = event.runToken
+    if (event.type === 'done' || event.type === 'error') settled = true
+    onEvent(event)
+  }
   let buffer = ''
-  const batch = options.batchMs && options.batchMs > 0 ? textBatcher(onEvent, options.batchMs) : null
-  const emit = batch ? batch.push : onEvent
+  const batch = options.batchMs && options.batchMs > 0 ? textBatcher(observe, options.batchMs) : null
+  const emit = batch ? batch.push : observe
   try {
     for (;;) {
       // A read that fails is the connection giving out under a turn the worker never refused. The stop the
@@ -255,6 +301,11 @@ export async function streamAssistantTurn(
         chunk = await reader.read()
       } catch (error) {
         if (signal.aborted) throw error
+        if (conversationId && runId !== null) {
+          batch?.flush()
+          await replayRunEvents(conversationId, runId, lastSeq, emit, signal)
+          return
+        }
         throw new StreamDisconnectedError('The assistant stream ended before the turn was answered.', { cause: error })
       }
       const { value, done } = chunk
@@ -264,6 +315,9 @@ export async function streamAssistantTurn(
       while (boundary !== -1) {
         const frame = buffer.slice(0, boundary)
         buffer = buffer.slice(boundary + 2)
+        const eventId = frame.split('\n').find((line) => line.startsWith('id:'))
+        const seq = eventId ? Number(eventId.slice(3).trim()) : 0
+        if (Number.isSafeInteger(seq) && seq > lastSeq) lastSeq = seq
         const data = frame
           .split('\n')
           .filter((line) => line.startsWith('data:'))
@@ -290,6 +344,10 @@ export async function streamAssistantTurn(
         }
         boundary = buffer.indexOf('\n\n')
       }
+    }
+    if (!settled && conversationId && runId !== null) {
+      batch?.flush()
+      await replayRunEvents(conversationId, runId, lastSeq, observe, signal)
     }
   } finally {
     // A turn that ended, was refused, or was stopped still owns the words it already wrote.

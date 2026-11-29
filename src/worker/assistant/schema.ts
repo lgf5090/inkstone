@@ -956,6 +956,19 @@ export const ASSISTANT_SCHEMA_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_chat_active_runs_user
      ON chat_active_runs(user_id, lease_until)`,
+  `CREATE TABLE IF NOT EXISTS chat_run_events (
+    user_id TEXT NOT NULL,
+    conversation_id TEXT NOT NULL,
+    run_id INTEGER NOT NULL,
+    seq INTEGER NOT NULL,
+    event TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, run_id, seq)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_chat_run_events_conversation
+     ON chat_run_events(user_id, conversation_id, run_id, seq)`,
+  `CREATE INDEX IF NOT EXISTS idx_chat_run_events_created_at
+     ON chat_run_events(created_at)`,
   `CREATE TABLE IF NOT EXISTS chat_questions (
     user_id TEXT NOT NULL,
     id TEXT NOT NULL,
@@ -1038,6 +1051,7 @@ export const ASSISTANT_REQUIRED_TABLES: readonly string[] = [
   'chat_share_links',
   'chat_activity',
   'chat_active_runs',
+  'chat_run_events',
   'chat_questions',
   'chat_cursor_commands',
   'chat_subagent_tasks',
@@ -1090,6 +1104,8 @@ export const ASSISTANT_REQUIRED_INDEXES: readonly string[] = [
   'idx_chat_share_links_scope',
   'idx_chat_activity_user',
   'idx_chat_active_runs_user',
+  'idx_chat_run_events_conversation',
+  'idx_chat_run_events_created_at',
   'idx_chat_questions_conversation',
   'idx_chat_cursor_commands_user',
   'idx_chat_subagent_tasks_parent',
@@ -1112,6 +1128,7 @@ export const ASSISTANT_REQUIRED_INDEXES: readonly string[] = [
 ]
 
 export const ASSISTANT_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
+  chat_run_events: ['user_id', 'conversation_id', 'run_id', 'seq', 'event', 'created_at'],
   chat_attachment_usage: ['user_id', 'bytes', 'file_count'],
   chat_import_threads: ['user_id', 'thread_id', 'message_count', 'completed_at'],
   chat_settings: ['user_id', 'config', 'updated_at'],

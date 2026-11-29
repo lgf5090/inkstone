@@ -47,11 +47,12 @@ async function settleTurns(): Promise<void> {
   await Promise.all(turnTasks.splice(0))
 }
 
-async function chatRequest(body: Record<string, unknown>): Promise<Response> {
+async function chatRequest(body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
   return await app.fetch(new Request('http://localhost/api/assistant/chat', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
+    signal,
   }), env, ctx)
 }
 
@@ -65,8 +66,8 @@ async function refusal(response: Response): Promise<string> {
 async function sseEvents(response: Response): Promise<ChatStreamEvent[]> {
   return (await response.text())
     .split('\n\n')
-    .filter((frame) => frame.startsWith('data:'))
-    .map((frame) => JSON.parse(frame.slice(5)) as ChatStreamEvent)
+    .flatMap((frame) => frame.split('\n').filter((line) => line.startsWith('data:')))
+    .map((line) => JSON.parse(line.slice(5).trimStart()) as ChatStreamEvent)
 }
 
 /**
@@ -75,11 +76,12 @@ async function sseEvents(response: Response): Promise<ChatStreamEvent[]> {
  * Read in the background rather than with `response.text()`: the point of these cases is what the stream
  * says while the turn is still running, so nothing may wait for it to end.
  */
-function openStream(response: Response): { text: () => Promise<string>, closed: Promise<void> } {
+function openStream(response: Response): { text: () => Promise<string>, closed: Promise<void>, cancel: () => Promise<void> } {
   const decoder = new TextDecoder()
   const chunks: string[] = []
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   const closed = (async () => {
-    const reader = response.body!.getReader()
+    reader = response.body!.getReader()
     for (;;) {
       const { value, done } = await reader.read()
       if (done) break
@@ -93,6 +95,7 @@ function openStream(response: Response): { text: () => Promise<string>, closed: 
       return chunks.join('')
     },
     closed,
+    cancel: async () => { await reader?.cancel() },
   }
 }
 
@@ -112,9 +115,15 @@ function holdUpstream(): { say: (text: string, finishReason?: string | null) => 
   const writer = writable.getWriter()
   const encoder = new TextEncoder()
   let calls = 0
-  vi.stubGlobal('fetch', vi.fn(async () => {
+  vi.stubGlobal('fetch', vi.fn(async (_input: string | URL, init?: RequestInit) => {
     calls++
-    if (calls === 1) return new Response(readable, { headers: { 'content-type': 'text/event-stream' } })
+    if (calls === 1) {
+      const signal = init?.signal
+      const onAbort = () => { void writer.abort(new DOMException('Aborted', 'AbortError')).catch(() => undefined) }
+      if (signal?.aborted) onAbort()
+      else signal?.addEventListener('abort', onAbort, { once: true })
+      return new Response(readable, { headers: { 'content-type': 'text/event-stream' } })
+    }
     return new Response(encoder.encode(chunk('Not the call under test.', 'stop')), { headers: { 'content-type': 'text/event-stream' } })
   }))
   return {
@@ -188,6 +197,53 @@ describe('a stream that has nothing to say yet', () => {
 
     await vi.advanceTimersByTimeAsync(10_001)
     expect((await stream.text()).match(/keepalive/g)).toHaveLength(1)
+  })
+
+  it('keeps generating and recording events after the reader disconnects', async () => {
+    const upstream = holdUpstream()
+    const controller = new AbortController()
+    const conversation = await store.createConversation('Planning')
+    const stream = openStream(await chatRequest({ conversationId: conversation.id, message: 'Keep going' }, controller.signal))
+    const firstFrame = (await stream.text()).split('\n\n').find((frame) => frame.includes('"type":"start"'))
+    expect(firstFrame).toBeTruthy()
+    const start = JSON.parse(firstFrame!.split('\n').find((line) => line.startsWith('data:'))!.slice(5)) as ChatStreamEvent
+    await stream.cancel()
+    controller.abort()
+
+    await upstream.say('The reader left, but the answer did not.', 'stop')
+    await upstream.finish()
+    await vi.advanceTimersByTimeAsync(1_000)
+    await settleTurns()
+
+    const messages = await store.messages(conversation.id)
+    expect(messages.some((message) => message.role === 'assistant' && message.content === 'The reader left, but the answer did not.')).toBe(true)
+    expect((await store.readRunLease(conversation.id)).running).toBe(false)
+    const events = await store.listRunEvents(conversation.id, start.runId!, 0)
+    expect(events.some((entry) => (entry.event as { type?: string }).type === 'done')).toBe(true)
+  })
+
+  it('still stops a co-located upstream when Stop is explicit', async () => {
+    holdUpstream()
+    const conversation = await store.createConversation('Planning')
+    const stream = openStream(await chatRequest({ conversationId: conversation.id, message: 'Stop here' }))
+    const firstFrame = (await stream.text()).split('\n\n').find((frame) => frame.includes('"type":"start"'))
+    expect(firstFrame).toBeTruthy()
+    const start = JSON.parse(firstFrame!.split('\n').find((line) => line.startsWith('data:'))!.slice(5)) as ChatStreamEvent
+
+    const cancelled = await app.fetch(new Request('http://localhost/api/assistant/chat/cancel', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ conversationId: conversation.id, runToken: start.runId }),
+    }), env, ctx)
+    expect(cancelled.status).toBe(200)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(await stream.text()).toContain('"type":"done"')
+    expect(await stream.text()).toContain('"status":"cancelled"')
+    await stream.closed
+    await settleTurns()
+
+    expect((await store.readRunLease(conversation.id)).running).toBe(false)
+    expect((await store.messages(conversation.id)).some((message) => message.role === 'assistant' && message.status === 'complete')).toBe(false)
   })
 
   it('leaves no timer behind once the turn is done', async () => {

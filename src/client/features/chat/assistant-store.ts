@@ -1240,6 +1240,9 @@ interface RemoteWatch {
   conversationId: string
   startedAt: number
   timer: number
+  runId: number | null
+  lastSeq: number
+  partial: string
   /**
    * A turn this tab was watching when the watch began, if any.
    *
@@ -1322,6 +1325,25 @@ async function pollRemoteStream(watch: RemoteWatch): Promise<void> {
     void useAssistant.getState().loadConversations()
     return
   }
+  if (detail.runId !== null && detail.runId !== undefined) watch.runId = detail.runId
+  if (watch.runId !== null) {
+    try {
+      const replay = await api.assistant.runEvents(watch.conversationId, watch.runId, watch.lastSeq)
+      for (const entry of replay.events) {
+        if (entry.seq <= watch.lastSeq) continue
+        watch.lastSeq = entry.seq
+        if (entry.event.type === 'text') watch.partial += entry.event.delta ?? ''
+      }
+      if (watch.partial) useAssistant.setState({ remotePartial: watch.partial, remotePartialTruncated: false })
+    } catch {
+      if (Date.now() - watch.startedAt >= REMOTE_WATCH_MAX_MS) {
+        giveUpRemoteStream(watch)
+        return
+      }
+      scheduleRemotePoll(watch)
+      return
+    }
+  }
   if (Date.now() - watch.startedAt >= REMOTE_WATCH_MAX_MS) {
     giveUpRemoteStream(watch)
     return
@@ -1346,9 +1368,9 @@ function giveUpRemoteStream(watch: RemoteWatch): void {
  * a chase that already ran out. Opening a conversation somebody else is writing carries nothing, because
  * the bubble on that screen belongs to a different turn.
  */
-function watchRemoteStream(conversationId: string, turn: LiveTurn | null = null): void {
+function watchRemoteStream(conversationId: string, turn: LiveTurn | null = null, runId: number | null = null): void {
   stopRemoteStreamWatch()
-  const watch: RemoteWatch = { conversationId, startedAt: Date.now(), timer: 0, turn }
+  const watch: RemoteWatch = { conversationId, startedAt: Date.now(), timer: 0, turn, runId, lastSeq: 0, partial: '' }
   remoteWatch = watch
   scheduleRemotePoll(watch)
 }
@@ -2420,7 +2442,7 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
         ephemeral: detail.conversation.ephemeral === true,
         ...interruptedDraft(detail),
       })
-      if (remote) watchRemoteStream(id)
+      if (remote) watchRemoteStream(id, null, detail.runId ?? null)
     } catch (error) {
       if (get().activeId !== id) return
       // The banner's own headline comes from the catalog, so what belongs in this field is the reason the
@@ -3182,9 +3204,7 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
     // A remote marker has no local handle; the cancel below is what ends the turn another device owns.
     const conversationId = turn?.conversationId ?? get().activeId
     // Best-effort notice to the worker. Stop is carried out here first — the request is aborted and the
-    // turn is marked done — so what a failed cancel leaves behind is an upstream still writing into a
-    // thread the reader has already closed the stream on, which is discarded either way. A toast would
-    // tell the reader the stop failed when the answer did stop appearing.
+    // turn is marked done — while the worker stops at its next lease checkpoint if this notice cannot reach it.
     const localTurn = token !== undefined && inflight.has(token)
     if (conversationId && (!localTurn || turn?.runToken !== undefined)) {
       void api.assistant.cancel(conversationId, turn?.runToken).catch(() => {})

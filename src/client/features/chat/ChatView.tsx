@@ -1000,7 +1000,7 @@ export function ChatView() {
               )}
               {remoteStreaming && !turnHere && (
                 <div className="flex flex-col gap-1.5">
-                  <AssistantBubble text="" reasoning="" tools={[]} error={null} streaming stage={undefined} />
+                  <AssistantBubble text={remotePartial ?? ''} reasoning="" tools={[]} error={null} streaming stage={undefined} />
                   {/* Said out loud because the alternative is a box that will not take a question and
                       never says why. The stop control in the composer is the way out of the wait. */}
                   <p role="status" className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">
