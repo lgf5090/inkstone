@@ -17,6 +17,7 @@ import { inknoteSnapshotsRoutes } from './routes/inknote-snapshots'
 import { inknoteRecordingsRoutes } from './routes/inknote-recordings'
 import { memoListRoutes } from './routes/memos'
 import { memoTagRoutes } from './routes/memos/tags'
+import { memoReviewRoutes } from './routes/memos/review'
 import { memoSpaceRoutes } from './routes/memos/spaces'
 import { memoViewRoutes } from './routes/memos/views'
 import { memoTokenRoutes } from './routes/memos/tokens'
@@ -267,6 +268,7 @@ export function createApp() {
   app.route('/api/memos/link-metadata', memoLinkMetaRoutes)
   app.route('/api/memos/attachments', memoAttachmentRoutes)
   app.route('/api/memos/tags', memoTagRoutes)
+  app.route('/api/memos/review', memoReviewRoutes)
   app.route('/api/memos', memoShareRoutes)
   app.route('/api/memos', memoReactionRoutes)
   app.route('/api/memos', memoListRoutes)

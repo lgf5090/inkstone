@@ -313,6 +313,14 @@ describe('stats, shares and public data', () => {
     expect(callOf(fetchMock, 1)[0]).toBe('/api/memos/stats?includeDays=0')
   })
 
+  it('loads daily reviews and related memos', async () => {
+    const fetchMock = stubFetch({ items: [], nextCursor: null, date: '2026-11-29', todayCount: 0 })
+    await memosApi.review.get('random')
+    await memosApi.review.related('memo1')
+    expect(fetchMock.mock.calls[0]?.[0]).toMatch(/^\/api\/memos\/review\?mode=random&limit=20&tz=/)
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/memos/review/related/memo1?limit=20')
+  })
+
   it('lists, creates and removes shares', async () => {
     const fetchMock = stubFetch({ shares: [] })
     await memosApi.shares.list('memo1')

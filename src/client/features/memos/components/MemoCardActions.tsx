@@ -32,6 +32,7 @@ import {
   useMemoLock,
 } from '../memo-lock'
 import { useMemos } from '../state'
+import { navigateMemoUrl } from '../url-state'
 import { setAllMemoTasks } from '../task-toggle'
 import { MemoPassphraseDialog, type MemoCipherMode } from './MemoPassphraseDialog'
 import { MemoHistoryDialog } from './MemoHistoryDialog'
@@ -255,6 +256,12 @@ export function MemoCardActions({
       : t('memos.card.copy_content'),
     icon: <Copy size={13} />,
     onSelect: () => void copyContent(),
+  })
+  items.push({
+    id: 'related',
+    label: t('memos.review.related_title'),
+    icon: <Link2 size={13} />,
+    onSelect: () => navigateMemoUrl(`${MEMOS_APP_PATH}/review/related/${encodeURIComponent(memo.id)}`, ''),
   })
   items.push({
     id: 'history',

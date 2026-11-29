@@ -404,6 +404,34 @@ describe('memo CRUD', () => {
   })
 })
 
+describe('memo review', () => {
+  it('returns today memos first and fills the daily queue with older notes', async () => {
+    const now = Math.floor(Date.now() / 1000)
+    const today = await createMemo({ content: 'today', createdAt: now })
+    const older = await createMemo({ content: 'older', createdAt: now - 10 * 86_400 })
+    const response = await call('GET', '/api/memos/review?mode=daily&tz=UTC')
+    expect(response.status).toBe(200)
+    const body = await json<{ items: Memo[]; todayCount: number; date: string }>(response)
+    expect(body.todayCount).toBe(1)
+    expect(body.date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(body.items.map((memo) => memo.id)).toEqual([today.id, older.id])
+    expect((await call('GET', '/api/memos/review?mode=invalid')).status).toBe(400)
+  })
+
+  it('finds related memos through shared tags and direct relations only', async () => {
+    const source = await createMemo({ content: 'source #work' })
+    const shared = await createMemo({ content: 'shared #work/child' })
+    const linked = await createMemo({ content: 'linked' })
+    const unrelated = await createMemo({ content: 'unrelated #other' })
+    expect((await call('PUT', `/api/memos/${source.id}/relations`, { body: { relatedMemoIds: [linked.id] } })).status).toBe(200)
+    const response = await call('GET', `/api/memos/review/related/${source.id}`)
+    expect(response.status).toBe(200)
+    const body = await json<MemoListResponse>(response)
+    expect(body.items.map((memo) => memo.id).sort()).toEqual([shared.id, linked.id].sort())
+    expect(body.items.some((memo) => memo.id === unrelated.id)).toBe(false)
+  })
+})
+
 describe('memo tag governance', () => {
   it('renames a tag subtree in plaintext while leaving code spans untouched', async () => {
     const memo = await createMemo({ content: '#work/old and #other `#work/old`' })

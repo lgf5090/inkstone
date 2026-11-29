@@ -18,6 +18,7 @@ import type {
   MemoReactionInput,
   MemoReactionSummary,
   MemoRelation,
+  MemoReviewResponse,
   MemoShare,
   MemoShareCreateInput,
   MemoSpace,
@@ -34,6 +35,7 @@ import type {
   MemoViewValidation,
 } from '@shared/memos/types'
 import { request, type RequestOptions } from '../../lib/api'
+import { memoTimeZone } from './calendar-model'
 
 export { MEMO_ATTACHMENT_SCOPES, type MemoAttachmentScope }
 
@@ -254,6 +256,15 @@ export const memosApi = {
 
     validate(filter: string): Promise<MemoViewValidation> {
       return memoRequest<MemoViewValidation>('/views/validate', { method: 'POST', body: { filter } })
+    },
+  },
+
+  review: {
+    get(mode: 'daily' | 'random', signal?: AbortSignal): Promise<MemoReviewResponse> {
+      return memoRequest<MemoReviewResponse>(`/review${queryString({ mode, limit: 20, tz: memoTimeZone() })}`, { signal })
+    },
+    related(id: string, signal?: AbortSignal): Promise<MemoListResponse> {
+      return memoRequest<MemoListResponse>(`/review/related/${encodeURIComponent(id)}${queryString({ limit: 20 })}`, { signal })
     },
   },
 

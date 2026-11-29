@@ -177,6 +177,11 @@ export interface MemoTagRewriteResult {
   deleted: number
 }
 
+export interface MemoReviewResponse extends MemoListResponse {
+  date: string
+  todayCount: number
+}
+
 export interface MemoCreateInput {
   id?: string
   content: string

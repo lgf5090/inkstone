@@ -10,6 +10,7 @@ import {
   Map,
   Paperclip,
   Settings,
+  Sparkles,
   Trash2,
 } from 'lucide-react'
 import { MEMOS_APP_PATH } from '@shared/memos/constants'
@@ -120,6 +121,13 @@ export function MemoSidebar({
       labelKey: 'memos.nav.manage_tags',
       icon: <Hash size={14} />,
       active: route.kind === 'tags',
+    },
+    {
+      id: 'review',
+      path: `${MEMOS_APP_PATH}/review`,
+      labelKey: 'memos.review.title',
+      icon: <Sparkles size={14} />,
+      active: route.kind === 'review',
     },
     {
       id: 'inbox',

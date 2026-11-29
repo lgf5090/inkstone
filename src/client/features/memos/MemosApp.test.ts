@@ -28,6 +28,7 @@ const api = vi.hoisted(() => ({
   attachments: { list: vi.fn(), upload: vi.fn(), delete: vi.fn(), batchDelete: vi.fn(), prune: vi.fn() },
   stats: { get: vi.fn() },
   trash: { list: vi.fn() },
+  review: { get: vi.fn(), related: vi.fn() },
   versions: { list: vi.fn(), restore: vi.fn() },
   publicMemos: { explore: vi.fn(), userMemos: vi.fn(), userMemo: vi.fn(), share: vi.fn() },
 }))
@@ -116,6 +117,8 @@ beforeEach(async () => {
   api.comments.list.mockResolvedValue(emptyList())
   api.relations.get.mockResolvedValue({ outgoing: [], incoming: [] })
   api.trash.list.mockResolvedValue({ items: [], nextCursor: null })
+  api.review.get.mockResolvedValue({ items: [], nextCursor: null, date: '2026-11-29', todayCount: 0 })
+  api.review.related.mockResolvedValue({ items: [], nextCursor: null })
   api.versions.list.mockResolvedValue({ versions: [] })
   api.get.mockResolvedValue(memo())
 })
@@ -167,6 +170,11 @@ describe('the memos container', () => {
     await flush()
     expect(host.querySelector('[data-memos-tags]')).not.toBeNull()
     expect(link(host, t('memos.nav.manage_tags')).getAttribute('aria-current')).toBe('page')
+
+    act(() => navigateToPath('/memos/review'))
+    await flush()
+    expect(host.querySelector('[data-memos-review]')).not.toBeNull()
+    expect(link(host, t('memos.review.title')).getAttribute('aria-current')).toBe('page')
 
     act(() => navigateToPath('/memos/calendar'))
     await flush()
