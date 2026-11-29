@@ -206,7 +206,7 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
           ? t('development.github.store.download_hint_match', { platform: platformLabel(devicePlatform) })
           : t('development.github.store.download_hint_other', { asset: platformLabel(downloadPlatform), device: platformLabel(devicePlatform) })
   const readmeFailed = detail.warnings.some((warning) => warning.source === 'readme')
-  const submitTrack = async (values: TrackAppValues) => {
+  const submitTrack = async (values: TrackAppValues): Promise<boolean> => {
     const app = buildTrackedApp(repo, values.platform, values.assetPattern, values.installedTag)
     try {
       await upsertApp(app)
@@ -216,23 +216,23 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
         description: error instanceof Error ? error.message : undefined,
         tone: 'danger',
       })
-      return
+      return false
     }
     setTrackOpen(false)
     toast({ title: t('development.github.apps.saved', { name: repo.fullName }), tone: 'success' })
-    if (accounts.length === 0) return
-    try {
-      const result = await checkApps([app.id])
-      if (result.failed.length > 0) {
-        toast({ title: t('development.github.apps.check_failed'), description: result.failed[0]?.message, tone: 'warning' })
-      }
-    } catch (error) {
-      toast({
-        title: t('development.github.apps.check_failed'),
-        description: error instanceof Error ? error.message : undefined,
-        tone: 'warning',
+    if (accounts.length === 0) return true
+    void checkApps([app.id])
+      .then((result) => {
+        if (result.failed.length > 0) toast({ title: t('development.github.apps.check_failed'), description: result.failed[0]?.message, tone: 'warning' })
       })
-    }
+      .catch((error) => {
+        toast({
+          title: t('development.github.apps.check_failed'),
+          description: error instanceof Error ? error.message : undefined,
+          tone: 'warning',
+        })
+      })
+    return true
   }
   const copyValue = async (value: string, message: string) => {
     const ok = await copyText(value)
@@ -400,7 +400,7 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
         <div className="mb-2 flex items-center gap-2"><FileText size={15} className="text-[var(--text-tertiary)]" /><h3 className="text-[length:var(--text-13)] font-semibold">{t('development.github.repos.notes')}</h3>{!editingNotes && <Button variant="ghost" size="sm" className="ml-auto" onClick={() => { setNotesDraft(notes); setEditingNotes(true) }}><Edit3 size={11} />{t('common.edit')}</Button>}</div>
         {editingNotes ? <div className="space-y-2"><Textarea value={notesDraft} onChange={(event) => setNotesDraft(event.target.value)} placeholder={t('development.github.repos.notes_placeholder')} className="min-h-20 text-[length:var(--text-11)]" autoFocus /><div className="flex justify-end gap-1"><Button variant="secondary" size="sm" onClick={() => setEditingNotes(false)}>{t('common.cancel')}</Button><Button size="sm" onClick={() => { onUpdateNotes(notesDraft); setEditingNotes(false) }}><Save size={11} />{t('common.save')}</Button></div></div> : notes ? <p className="whitespace-pre-wrap text-[length:var(--text-11)] text-[var(--text-secondary)]">{notes}</p> : <p className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('development.github.repos.no_notes')}</p>}
       </div>}
-      <TrackAppDialog open={trackOpen} repo={repo} release={release ?? null} onClose={() => setTrackOpen(false)} onSubmit={(values) => void submitTrack(values)} />
+      <TrackAppDialog open={trackOpen} repo={repo} release={release ?? null} onClose={() => setTrackOpen(false)} onSubmit={submitTrack} />
       <DeveloperDialog open={developerOpen} login={repo.owner.login} onClose={() => setDeveloperOpen(false)} onOpenRepo={(next) => onOpenRepo?.(next)} />
     </div>
   )

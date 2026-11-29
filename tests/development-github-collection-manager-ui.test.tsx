@@ -50,6 +50,9 @@ describe('collection manager', () => {
       nameInput.dispatchEvent(new Event('input', { bubbles: true }))
     })
     expect(document.body.textContent).toContain(t('development.github.collections.duplicate'))
+    expect(nameInput.getAttribute('aria-invalid')).toBe('true')
+    const errorId = nameInput.getAttribute('aria-describedby')
+    expect(document.getElementById(errorId!)?.getAttribute('role')).toBe('alert')
     duplicateView.unmount()
   })
 

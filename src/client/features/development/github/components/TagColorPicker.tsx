@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { ORGANIZER_COLORS } from '@shared/organizer-colors'
 import { t } from '../../../../lib/i18n'
 import { Input } from '../../../../components/form'
@@ -11,6 +11,7 @@ const HEX = /^#[0-9a-fA-F]{6}$/
 export function TagColorPicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const [draft, setDraft] = useState(value)
   const [error, setError] = useState(false)
+  const errorId = useId()
   const commit = (next: string) => {
     setDraft(next)
     const valid = HEX.test(next)
@@ -28,6 +29,7 @@ export function TagColorPicker({ value, onChange }: { value: string; onChange: (
             active={value.toLowerCase() === color}
             onPick={() => {
               setDraft(color)
+              setError(false)
               onChange(color)
             }}
             size="sm"
@@ -40,6 +42,7 @@ export function TagColorPicker({ value, onChange }: { value: string; onChange: (
           label={t('development.github.tags.custom_color_value')}
           onChange={(next) => {
             setDraft(next)
+            setError(false)
             onChange(next)
           }}
         />
@@ -48,13 +51,15 @@ export function TagColorPicker({ value, onChange }: { value: string; onChange: (
           onChange={(event) => commit(event.target.value)}
           placeholder="#rrggbb"
           aria-label={t('development.github.tags.custom_color_value')}
+          aria-invalid={error}
+          aria-describedby={error ? errorId : undefined}
           className="h-8 font-mono text-[length:var(--text-12)]"
         />
         <Button variant="ghost" size="sm" onClick={() => { setDraft('#64748b'); setError(false); onChange('#64748b') }}>
           {t('common.clear')}
         </Button>
       </div>
-      {error && <p role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">{t('development.github.tags.invalid_color')}</p>}
+      {error && <p id={errorId} role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">{t('development.github.tags.invalid_color')}</p>}
     </div>
   )
 }

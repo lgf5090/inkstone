@@ -37,6 +37,10 @@ export function SelectMenu<T extends string>({
   size = 'md',
   placeholder,
   searchable = false,
+  id,
+  'aria-labelledby': ariaLabelledBy,
+  'aria-describedby': ariaDescribedBy,
+  'aria-invalid': ariaInvalid,
 }: {
   /** The control's accessible name; also the menu's, so the panel is announced with its owner. */
   label: string
@@ -52,6 +56,10 @@ export function SelectMenu<T extends string>({
   size?: 'sm' | 'md'
   placeholder?: string
   searchable?: boolean
+  id?: string
+  'aria-labelledby'?: string
+  'aria-describedby'?: string
+  'aria-invalid'?: boolean
 }) {
   const anchor = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
@@ -74,7 +82,11 @@ export function SelectMenu<T extends string>({
       <button
         ref={anchor}
         type="button"
+        id={id}
         aria-label={label}
+        aria-labelledby={ariaLabelledBy}
+        aria-describedby={ariaDescribedBy}
+        aria-invalid={ariaInvalid}
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={disabled}
@@ -84,6 +96,7 @@ export function SelectMenu<T extends string>({
           'bg-[var(--bg-inset)] px-2.5 text-left text-[length:var(--text-13)] text-[var(--text-primary)]',
           'transition-[border-color,box-shadow] duration-[var(--dur-fast)] ease-[var(--ease-out)]',
           'hover:border-[var(--border-strong)] focus-visible:border-[var(--accent)] focus-visible:shadow-[var(--shadow-ring-focus)] focus-visible:outline-none',
+          ariaInvalid && 'border-[var(--danger)]',
           'disabled:pointer-events-none disabled:opacity-50',
           size === 'sm' ? 'h-11 md:h-7' : 'h-11 md:h-[34px]',
           className,
@@ -102,6 +115,7 @@ export function SelectMenu<T extends string>({
         width={width}
         label={label}
         searchable={searchable}
+        container={anchor.current?.closest<HTMLElement>('[role="dialog"]')}
       />
     </>
   )

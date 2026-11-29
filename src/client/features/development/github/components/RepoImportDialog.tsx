@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Download } from 'lucide-react'
 import type { GithubRepo } from '@shared/development/github/types'
 import { t } from '../../../../lib/i18n'
@@ -13,6 +13,7 @@ export function RepoImportDialog({ open, onClose, onImport }: { open: boolean; o
   const [value, setValue] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const errorId = useId()
   const importRepo = async () => {
     const fullName = parseRepoInput(value)
     if (!fullName) {
@@ -42,8 +43,8 @@ export function RepoImportDialog({ open, onClose, onImport }: { open: boolean; o
       footer={<><Button variant="secondary" onClick={onClose} disabled={loading}>{t('common.cancel')}</Button><Button onClick={() => void importRepo()} disabled={loading || !value.trim()} loading={loading}><Download size={13} />{loading ? t('development.github.repos.importing') : t('development.github.repos.import_repo')}</Button></>}
     >
       <div className="space-y-2">
-        <Input value={value} onChange={(event) => { setValue(event.target.value); setError(null) }} placeholder={t('development.github.repos.import_placeholder')} onKeyDown={(event) => { if (isImeComposing(event)) return; if (isEnterKey(event) && value.trim() && !loading) { event.preventDefault(); void importRepo() } }} autoFocus />
-        {error && <p className="text-[length:var(--text-11)] text-[var(--danger)]" role="alert">{error}</p>}
+        <Input aria-label={t('development.github.repos.import_label')} value={value} onChange={(event) => { setValue(event.target.value); setError(null) }} placeholder={t('development.github.repos.import_placeholder')} aria-invalid={Boolean(error)} aria-describedby={error ? errorId : undefined} onKeyDown={(event) => { if (isImeComposing(event)) return; if (isEnterKey(event) && value.trim() && !loading) { event.preventDefault(); void importRepo() } }} autoFocus />
+        {error && <p id={errorId} className="text-[length:var(--text-11)] text-[var(--danger)]" role="alert">{error}</p>}
       </div>
     </Modal>
   )

@@ -733,8 +733,8 @@ export const useGithubStore = create<GithubStore>((set, get) => {
         try {
           await githubApi.deleteApp(id)
         } catch (error) {
-          notifyFailure(error)
           if (isCurrent('apps', revision)) await reconcile(['apps'])
+          throw error
         }
       })
     },
