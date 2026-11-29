@@ -173,7 +173,7 @@ describe('memo comments', () => {
     expect((await json<Memo>(await call('GET', `/api/memos/${parent.id}`))).commentCount).toBe(1)
   })
 
-  it('cascades comments when the parent memo is deleted', async () => {
+  it('trashes comments with the parent memo', async () => {
     const parent = await createMemo({ content: 'parent' })
     const first = await createComment(parent.id, 'first')
     const second = await createComment(parent.id, 'second')
@@ -181,7 +181,8 @@ describe('memo comments', () => {
     expect((await call('DELETE', `/api/memos/${parent.id}`)).status).toBe(200)
     expect((await call('GET', `/api/memos/${first.id}`)).status).toBe(404)
     expect((await call('GET', `/api/memos/${second.id}`)).status).toBe(404)
-    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_items').get()).toEqual({ count: 0 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_items WHERE deleted_at IS NULL').get()).toEqual({ count: 0 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_items WHERE deleted_at IS NOT NULL').get()).toEqual({ count: 3 })
   })
 
   it('hides parent comments from other accounts and missing parents', async () => {

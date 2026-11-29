@@ -5,7 +5,7 @@ import { JSON_BODY_LIMITS, readJson } from '../../lib/request'
 import { requireMemoUser } from '../../memos/auth'
 import { MemosStore } from '../../memos/store'
 import { dispatchMemoWebhookEvent } from '../../memos/webhooks'
-import { rewriteMemoTagAcrossAccount, type MemoTagRewriteInput } from '../../memos/tag-governance'
+import { listMemoIdsForTag, rewriteMemoTagAcrossAccount, type MemoTagRewriteInput } from '../../memos/tag-governance'
 
 export const memoTagRoutes = new Hono<AppBindings>()
 
@@ -17,14 +17,10 @@ memoTagRoutes.post('/rewrite', async (c) => {
   const store = new MemosStore(c.env.DB, userId)
   const before = new Map<string, Memo>()
   if (typeof body.from === 'string' && body.from) {
-    const { results } = await c.env.DB.prepare(
-      `SELECT i.id FROM memos_items i JOIN memos_tags t ON t.memo_id = i.id
-        WHERE i.user_id = ?1 AND i.deleted_at IS NULL
-          AND (t.tag = ?2 OR substr(t.tag, 1, length(?2) + 1) = ?2 || '/')`,
-    ).bind(userId, body.from).all<{ id: string }>()
-    for (const row of results) {
-      const memo = await store.get(row.id)
-      if (memo) before.set(row.id, memo)
+    const memoIds = await listMemoIdsForTag(c.env.DB, userId, body.from)
+    for (const id of memoIds) {
+      const memo = await store.get(id)
+      if (memo) before.set(id, memo)
     }
   }
   const result = await rewriteMemoTagAcrossAccount(c.env.DB, userId, body)

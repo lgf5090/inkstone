@@ -91,6 +91,14 @@ export async function listSpaces(db: D1Database, userId: string): Promise<MemoSp
   return results.map(toSpace)
 }
 
+export async function listSpaceRootMemoIds(db: D1Database, userId: string, spaceId: string): Promise<string[]> {
+  const { results } = await db
+    .prepare('SELECT id FROM memos_items WHERE user_id = ?1 AND space_id = ?2 AND parent_id IS NULL')
+    .bind(userId, spaceId)
+    .all<{ id: string }>()
+  return results.map((row) => row.id)
+}
+
 export async function createSpace(
   db: D1Database,
   userId: string,

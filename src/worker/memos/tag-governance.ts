@@ -30,6 +30,18 @@ function validatedTag(value: unknown, field: string): string {
   return tags[0]!
 }
 
+export async function listMemoIdsForTag(db: D1Database, userId: string, from: string): Promise<string[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT i.id FROM memos_items i JOIN memos_tags t ON t.memo_id = i.id
+        WHERE i.user_id = ?1 AND i.deleted_at IS NULL
+          AND (t.tag = ?2 OR substr(t.tag, 1, length(?2) + 1) = ?2 || '/')`,
+    )
+    .bind(userId, from)
+    .all<{ id: string }>()
+  return results.map((row) => row.id)
+}
+
 export async function rewriteMemoTagAcrossAccount(
   db: D1Database,
   userId: string,

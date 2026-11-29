@@ -174,7 +174,7 @@ export async function hydrateMemos(
       db
         .prepare(
           `SELECT parent_id, COUNT(*) AS count FROM memos_items
-            WHERE user_id = ?1 AND state = 'normal' AND parent_id IN (${placeholders})
+            WHERE user_id = ?1 AND state = 'normal' AND deleted_at IS NULL AND parent_id IN (${placeholders})
             GROUP BY parent_id`,
         )
         .bind(userId, ...chunk),
