@@ -275,8 +275,8 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
     setError(null)
     const startedAt = Date.now()
     let failedAt: number | null = null
+    const next: QueryResult[] = []
     try {
-      const next: QueryResult[] = []
       if (!isLocal && statements.length > 1) {
         for (let offset = 0; offset < statements.length; offset += MAX_BATCH_STATEMENTS) {
           const chunk = statements.slice(offset, offset + MAX_BATCH_STATEMENTS)
