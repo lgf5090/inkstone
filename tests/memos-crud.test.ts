@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type { ExecutionContext } from 'hono'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { Memo, MemoListResponse, MemoRelation, MemoTrashPage, MemoVersion } from '../src/shared/memos/types'
-import { MEMO_CONTENT_MAX_BYTES } from '../src/shared/memos/constants'
+import { MEMO_CIPHER_PREFIX, MEMO_CONTENT_MAX_BYTES } from '../src/shared/memos/constants'
 import { createApp } from '../src/worker/app'
 import type { Env } from '../src/worker/env'
 import { hashToken } from '../src/worker/lib/session-store'
@@ -401,6 +401,54 @@ describe('memo CRUD', () => {
     expect((await json<Memo>(restored)).content).toBe('first version')
     const nextHistory = await json<{ versions: MemoVersion[] }>(await call('GET', `/api/memos/${memo.id}/versions`))
     expect(nextHistory.versions.some((version) => version.preview === 'second version')).toBe(true)
+  })
+})
+
+describe('memo tag governance', () => {
+  it('renames a tag subtree in plaintext while leaving code spans untouched', async () => {
+    const memo = await createMemo({ content: '#work/old and #other `#work/old`' })
+    const response = await call('POST', '/api/memos/tags/rewrite', {
+      body: { from: 'work', to: 'area', action: 'rename' },
+    })
+    expect(response.status).toBe(200)
+    expect(await json<{ updated: number }>(response)).toEqual({ updated: 1, encryptedSkipped: 0, deleted: 0 })
+    const updated = await json<Memo>(await call('GET', `/api/memos/${memo.id}`))
+    expect(updated.content).toBe('#area/old and #other `#work/old`')
+    expect(updated.tags).toEqual(['area', 'area/old', 'other'])
+    const history = await json<{ versions: MemoVersion[] }>(await call('GET', `/api/memos/${memo.id}/versions`))
+    expect(history.versions[0]?.preview).toContain('#work/old')
+  })
+
+  it('detaches a tag without deleting its memos', async () => {
+    const memo = await createMemo({ content: 'keep #work/old' })
+    const response = await call('POST', '/api/memos/tags/rewrite', {
+      body: { from: 'work', action: 'detach' },
+    })
+    expect(response.status).toBe(200)
+    const updated = await json<Memo>(await call('GET', `/api/memos/${memo.id}`))
+    expect(updated.content).toBe('keep ')
+    expect(updated.tags).toEqual([])
+  })
+
+  it('moves matching memos to trash and updates sealed structural tags honestly', async () => {
+    const plain = await createMemo({ content: 'delete #work' })
+    const ciphertext = `${MEMO_CIPHER_PREFIX}c2FsdA==:bm9uY2U=:Y2lwaGVydGV4dA==`
+    const sealed = await createMemo({ content: '', encrypted: true, contentCipher: ciphertext, tags: ['work'] })
+    const renamed = await call('POST', '/api/memos/tags/rewrite', {
+      body: { from: 'work', to: 'area', action: 'rename' },
+    })
+    expect(renamed.status).toBe(200)
+    expect(await json<{ updated: number; encryptedSkipped: number }>(renamed)).toEqual({ updated: 2, encryptedSkipped: 1, deleted: 0 })
+    expect((await json<Memo>(await call('GET', `/api/memos/${sealed.id}`))).contentCipher).toBe(ciphertext)
+    expect((await json<Memo>(await call('GET', `/api/memos/${sealed.id}`))).tags).toEqual(['area'])
+
+    const deleted = await call('POST', '/api/memos/tags/rewrite', {
+      body: { from: 'area', action: 'delete' },
+    })
+    expect(deleted.status).toBe(200)
+    expect(await json<{ deleted: number }>(deleted)).toEqual({ updated: 0, encryptedSkipped: 0, deleted: 2 })
+    expect((await call('GET', `/api/memos/${plain.id}`)).status).toBe(404)
+    expect((await call('GET', `/api/memos/${sealed.id}`)).status).toBe(404)
   })
 })
 

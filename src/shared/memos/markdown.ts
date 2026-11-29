@@ -179,6 +179,26 @@ function normalizeTagName(raw: string): string {
   return segments.join('/')
 }
 
+export function rewriteMemoTag(content: string, from: string, to: string): { content: string; changed: boolean } {
+  const { masked } = maskMarkdown(content)
+  const edits: Array<{ start: number; end: number; value: string }> = []
+  for (const match of masked.matchAll(TAG_PATTERN)) {
+    const raw = match[1]!
+    const normalized = normalizeTagName(raw)
+    if (normalized !== from && !normalized.startsWith(`${from}/`)) continue
+    const suffix = raw.slice(normalized.length)
+    const replacement = to ? `${to}${normalized.slice(from.length)}${suffix}` : ''
+    const start = match.index! + match[0].length - raw.length - 1
+    edits.push({ start, end: start + 1 + raw.length, value: replacement ? `#${replacement}` : '' })
+  }
+  if (!edits.length) return { content, changed: false }
+  let output = content
+  for (const edit of edits.reverse()) {
+    output = output.slice(0, edit.start) + edit.value + output.slice(edit.end)
+  }
+  return { content: output, changed: output !== content }
+}
+
 export function scanMemoTags(content: string): string[] {
   const { masked } = maskMarkdown(content)
   const tags: string[] = []

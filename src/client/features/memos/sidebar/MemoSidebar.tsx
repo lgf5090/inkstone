@@ -3,6 +3,7 @@ import {
   Archive,
   CalendarDays,
   Compass,
+  Hash,
   Home,
   Inbox,
   ListFilter,
@@ -112,6 +113,13 @@ export function MemoSidebar({
       labelKey: 'memos.nav.views',
       icon: <ListFilter size={14} />,
       active: route.kind === 'views',
+    },
+    {
+      id: 'tags',
+      path: `${MEMOS_APP_PATH}/tags`,
+      labelKey: 'memos.nav.manage_tags',
+      icon: <Hash size={14} />,
+      active: route.kind === 'tags',
     },
     {
       id: 'inbox',

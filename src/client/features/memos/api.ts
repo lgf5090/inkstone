@@ -23,6 +23,7 @@ import type {
   MemoSpace,
   MemoSpaceInput,
   MemoStats,
+  MemoTagRewriteResult,
   MemoToken,
   MemoTokenCreateInput,
   MemoTokenCreateResult,
@@ -253,6 +254,12 @@ export const memosApi = {
 
     validate(filter: string): Promise<MemoViewValidation> {
       return memoRequest<MemoViewValidation>('/views/validate', { method: 'POST', body: { filter } })
+    },
+  },
+
+  tags: {
+    rewrite(input: { from: string; to?: string; action: 'rename' | 'detach' | 'delete' }): Promise<MemoTagRewriteResult> {
+      return memoRequest<MemoTagRewriteResult>('/tags/rewrite', { method: 'POST', body: input })
     },
   },
 

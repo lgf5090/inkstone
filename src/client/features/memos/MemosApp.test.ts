@@ -163,6 +163,11 @@ describe('the memos container', () => {
     expect(host.querySelector('[data-memos-trash]')).not.toBeNull()
     expect(link(host, t('memos.nav.trash')).getAttribute('aria-current')).toBe('page')
 
+    act(() => navigateToPath('/memos/tags'))
+    await flush()
+    expect(host.querySelector('[data-memos-tags]')).not.toBeNull()
+    expect(link(host, t('memos.nav.manage_tags')).getAttribute('aria-current')).toBe('page')
+
     act(() => navigateToPath('/memos/calendar'))
     await flush()
     expect(host.querySelector('[data-memos-page="calendar"]')).not.toBeNull()

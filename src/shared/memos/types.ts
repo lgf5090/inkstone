@@ -171,6 +171,12 @@ export interface MemoVersion {
   preview: string
 }
 
+export interface MemoTagRewriteResult {
+  updated: number
+  encryptedSkipped: number
+  deleted: number
+}
+
 export interface MemoCreateInput {
   id?: string
   content: string
