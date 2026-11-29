@@ -21,7 +21,7 @@ import type {
   ToolActivity,
 } from '@shared/assistant'
 import { api } from '../../lib/api'
-import { t } from '../../lib/i18n'
+import { t, translateAssistantMessage } from '../../lib/i18n'
 import { randomLocalId } from '../../lib/random-id'
 import { useUi } from '../../store/ui'
 import { useAssistant, chatModels, modelLabelOf, STREAM_TEXT_BATCH_MS } from './assistant-store'
@@ -472,7 +472,7 @@ async function runPaneTurn(
         case 'usage':
           return { turns: { ...state.turns, [pane.id]: { ...turn, usage: event.usage ?? turn.usage } } }
         case 'error':
-          return { turns: { ...state.turns, [pane.id]: { ...turn, error: event.message ?? null } } }
+          return { turns: { ...state.turns, [pane.id]: { ...turn, error: event.message ? translateAssistantMessage(event.message) : null } } }
         case 'done':
           return {
             turns: {

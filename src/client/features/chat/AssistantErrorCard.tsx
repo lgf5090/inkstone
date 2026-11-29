@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { AlertTriangle, ChevronDown, Settings2 } from 'lucide-react'
-import { t } from '../../lib/i18n'
+import { t, translateAssistantMessage } from '../../lib/i18n'
 import type { MessageKey } from '../../lib/i18n'
 import { cn } from '../../lib/cn'
 import { Button } from '../../components/primitives'
@@ -25,6 +25,7 @@ export function AssistantErrorCard({
   const [open, setOpen] = useState(false)
   const detailId = useId()
   const diagnosis = diagnoseAssistantError(code, error)
+  const detail = translateAssistantMessage(error)
   return (
     <div
       role="alert"
@@ -35,7 +36,7 @@ export function AssistantErrorCard({
         <div className="min-w-0 flex-1">
           <p className="font-medium">{t(diagnosis.title)}</p>
           <p className="mt-0.5 break-words text-[var(--text-secondary)]">
-            {diagnosis.rawPrimary ? error : t(diagnosis.hint)}
+            {diagnosis.rawPrimary ? detail : t(diagnosis.hint)}
           </p>
         </div>
       </div>
@@ -70,7 +71,7 @@ export function AssistantErrorCard({
       </div>
       {open && !diagnosis.rawPrimary && (
         <p id={detailId} className="break-words pl-[19px] text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-          {error}
+          {detail}
         </p>
       )}
     </div>

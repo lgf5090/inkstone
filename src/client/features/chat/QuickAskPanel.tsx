@@ -7,7 +7,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { ArrowUpRight, Copy, CornerDownLeft, Square, WandSparkles, X } from 'lucide-react'
-import { t } from '../../lib/i18n'
+import { t, translateAssistantMessage } from '../../lib/i18n'
 import { cn } from '../../lib/cn'
 import { Button, IconButton } from '../../components/primitives'
 import { useDialogFocus, useEscape } from '../../components/overlay'
@@ -135,7 +135,7 @@ export function QuickAskPanel() {
           received += event.delta
           setAnswer(received)
         }
-        if (event.type === 'error') setError(event.message ?? event.error ?? t('assistant.quick_ask.failed'))
+        if (event.type === 'error') setError(translateAssistantMessage(event.message ?? event.error ?? t('assistant.quick_ask.failed')))
       }, controller.signal, { batchMs: STREAM_TEXT_BATCH_MS })
     } catch (caught) {
       if ((caught as Error)?.name !== 'AbortError') {

@@ -221,7 +221,7 @@ import type {
 } from '@shared/email/searches'
 import { publishBroadcast } from './db'
 import { randomLocalId } from './random-id'
-import { getLocale, t, translateApiError } from './i18n'
+import { getLocale, t, translateApiError, translateAssistantMessage } from './i18n'
 
 
 export const CLIENT_ID = randomLocalId()
@@ -345,8 +345,8 @@ function detailPairs(details: unknown): string[] {
  * having to reassemble them. Control characters and line breaks go because the line sits inside a
  * sentence; credentials go because a refusal never needs the value it refused to be readable again.
  */
-function serverReason(message: string | undefined, details: unknown): string | undefined {
-  const flat = [message?.trim(), ...detailPairs(details)]
+function serverReason(message: string | undefined, details: unknown, translate: (text: string) => string = (text) => text): string | undefined {
+  const flat = [message?.trim(), ...detailPairs(details).map(translate)]
     .filter((part): part is string => Boolean(part))
     .join(' — ')
     .replace(/[\u0000-\u001f\u007f]+/g, ' ')
@@ -380,16 +380,18 @@ interface RouteErrorBody {
  * the streamed turn calls this, and `stream-refusal.test.ts` pins its output against the JSON path's for the
  * same body, which is the only way the rule stays one rule.
  */
-export function routeApiError(status: number, body: unknown, retryAfterMs?: number): ApiError {
+export function routeApiError(status: number, body: unknown, retryAfterMs?: number, assistant = false): ApiError {
   const error = (body as { error?: RouteErrorBody } | null | undefined)?.error
   const code = error?.code ?? 'unknown'
+  const routeMessage = error?.message ?? ''
+  const message = assistant ? translateAssistantMessage(routeMessage) : routeMessage
   const fallback = error?.message ?? t('api.request_failed_status', { status })
   return new ApiError(
     status,
     code,
     translateApiError(code, fallback),
     error?.details,
-    serverReason(error?.message, error?.details),
+    serverReason(message || undefined, error?.details, assistant ? translateAssistantMessage : undefined),
     retryAfterMs,
   )
 }
@@ -560,7 +562,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       }
     }
 
-    if (!response.ok) throw routeApiError(response.status, data, retryAfterMs(response.headers))
+    if (!response.ok) throw routeApiError(response.status, data, retryAfterMs(response.headers), path.startsWith('/api/assistant'))
 
     if (invalidJson) {
       throw new ApiError(502, 'invalid_response', t("api.invalid_server_response"))
@@ -605,7 +607,7 @@ async function fetchDownload(path: string, fallbackName: string): Promise<{ resp
     const data = isJsonResponse(response)
       ? await response.json().catch(() => null)
       : null
-    throw routeApiError(response.status, data)
+    throw routeApiError(response.status, data, undefined, path.startsWith('/api/assistant'))
   }
 
   const disposition = response.headers.get('Content-Disposition') ?? ''

@@ -62,7 +62,7 @@ import { formatBytes } from '@shared/byte-format'
 import { compressImageFile } from '../../lib/image-compress'
 import { MAX_ARTIFACT_CONTENT_CHARS, MAX_ARTIFACT_TITLE_CHARS, MAX_CHAT_ATTACHMENTS, AUDIO_SEND_MAX_BYTES, MAX_TURN_SCOPES, MAX_TURN_TOOLS, CONVERSATION_PAGE_SIZE, MESSAGE_PAGE_SIZE, CONVERSATION_ORIGINS, attachmentModality, audioFormatFor, modelWire, protocolCarriesAudio, type AssistantModelModality, type AttachmentSense, type AssistantTurnScope, type ChatAttachment, type AssistantSkillInput, type SkillImportResult, type AssistantMcpToolMode } from '@shared/assistant'
 import { api, ApiError } from '../../lib/api'
-import { t } from '../../lib/i18n'
+import { t, translateAssistantMessage } from '../../lib/i18n'
 import { announceChat } from './chat-notify'
 import { IS_DEMO_MODE } from '../../lib/runtime'
 import { streamAssistantTurn } from './stream'
@@ -2982,7 +2982,7 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
             useUi.getState().toast({ title: t('assistant.mcp.problem', { server: event.server ?? '', error: event.error ?? '' }), tone: 'warning' })
             return current
           case 'error':
-            return { turn: { ...turn, error: event.message ?? null, errorCode: event.code ?? null } }
+            return { turn: { ...turn, error: event.message ? translateAssistantMessage(event.message) : null, errorCode: event.code ?? null } }
           case 'done': {
             if (!turn.done && event.finalMessage?.status === 'complete') {
               const settings = get().settings

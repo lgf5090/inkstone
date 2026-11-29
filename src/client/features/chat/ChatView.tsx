@@ -16,7 +16,7 @@ import { EPHEMERAL_CONVERSATION_RETENTION_DAYS, RUN_PARTIAL_MAX_CHARS, SEARCH_NA
 import { webSearchEngineFor } from '@shared/web-search-engines'
 import { DEBOUNCE } from '@shared/constants'
 import { cn } from '../../lib/cn'
-import { t } from '../../lib/i18n'
+import { t, translateAssistantMessage } from '../../lib/i18n'
 import { COPY_RESET_MS } from '../../lib/motion'
 import { dayKey, formatDay, formatInZone } from './time-format'
 import { LoadFailure, SaveFailure, modelOptionLabel, refusalFor } from './assistant-settings-shared'
@@ -1203,7 +1203,7 @@ export const MessageRow = memo(function MessageRow({ message, onRetry, onRerunWi
       // when the model never reported any.
       reasoning={message.reasoning ?? ''}
       tools={message.tools}
-      error={message.status === 'error' ? message.error : null}
+      error={message.status === 'error' ? translateAssistantMessage(message.error) : null}
       cancelled={message.status === 'cancelled'}
       streaming={false}
       stage={undefined}

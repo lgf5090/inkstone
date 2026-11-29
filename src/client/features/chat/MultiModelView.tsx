@@ -20,7 +20,7 @@ import { ControlChip } from './ComposerControls'
 import { IconButton } from '../../components/primitives'
 import { Menu, type MenuItem } from '../../components/overlay'
 import { copyText } from '../../lib/clipboard'
-import { t } from '../../lib/i18n'
+import { t, translateAssistantMessage } from '../../lib/i18n'
 import { cn } from '../../lib/cn'
 import { useUi } from '../../store/ui'
 import { useAssistant, chatModels, modelLabelOf } from './assistant-store'
@@ -236,7 +236,7 @@ function PaneBody({ messages, live, files, loading, error, empty }: {
           reasoning={message.reasoning ?? ''}
           tools={message.tools}
           sources={message.sources ?? []}
-          error={message.error}
+          error={translateAssistantMessage(message.error)}
           streaming={false}
           usage={message.usage}
           modelLabel={message.modelLabel}

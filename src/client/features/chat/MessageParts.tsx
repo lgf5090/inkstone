@@ -47,7 +47,7 @@ import { ASSISTANT_TOOL_BY_NAME, mcpToolOrigin } from '@shared/assistant'
 import { toPlainText } from '@shared/markdown-utils'
 import { cn } from '../../lib/cn'
 import { COPY_RESET_MS } from '../../lib/motion'
-import { getLocale, t, type MessageKey } from '../../lib/i18n'
+import { getLocale, t, translateAssistantMessage, type MessageKey } from '../../lib/i18n'
 import { formatInZone } from './time-format'
 import { full as fullTokenCount } from './usage-format'
 import { copyText } from '../../lib/clipboard'
@@ -389,7 +389,7 @@ function ToolCallRow({ tool, messageId, open, onToggle }: {
           data-tool-error={tool.name}
           className="min-w-0 break-words border-t border-[var(--border-subtle)] px-2 py-1.5 text-[length:var(--text-11)] text-[var(--danger)]"
         >
-          {tool.error}
+          {translateAssistantMessage(tool.error)}
         </p>
       )}
       {open && (

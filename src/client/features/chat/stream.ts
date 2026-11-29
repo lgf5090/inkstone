@@ -209,7 +209,7 @@ export async function streamAssistantTurn(
     } catch {
       // A non-JSON failure still has to surface as an error, not as a stalled stream.
     }
-    throw routeApiError(response.status, body)
+    throw routeApiError(response.status, body, undefined, true)
   }
   if (!response.body) {
     throw new ApiError(502, 'internal', 'The assistant returned no stream.')

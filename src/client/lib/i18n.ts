@@ -258,6 +258,34 @@ export function translateApiError(code: string, fallback: string): string {
     // backup surfaces and wrong here: a DNS failure must not be reported as a storage failure.
     return translateServiceMessage(fallback, true);
 }
+function outputCapAdvice(message: string): string {
+    return message.includes('assistant') ? t('assistant.error.raise_account_cap') : t('assistant.error.raise_model_cap');
+}
+
+export function translateAssistantMessage(message: string | null | undefined): string {
+    if (!message || locale === 'en-US' || /[\u3400-\u9fff]/.test(message)) return message ?? '';
+    const exact = translateServiceMessage(message, true);
+    if (exact !== message) return exact;
+    let match = /^The model was cut off at its (\d+)-token output limit, so the answer above stops where it does\. Raise (.+)$/i.exec(message);
+    if (match) return t('assistant.error.output_cutoff', { limit: match[1], advice: outputCapAdvice(match[2]) });
+    match = /^The model spent the whole (\d+)-token output allowance thinking and never wrote an answer\. Raise (.+)$/i.exec(message);
+    if (match) return t('assistant.error.output_used_all', { limit: match[1], advice: outputCapAdvice(match[2]) });
+    match = /^The assistant stopped at (\d+) while it was still working, so the answer above stops where it does\. Ask again to carry on from here\.$/i.exec(message);
+    if (match) return t('assistant.error.turn_ceiling', { ceiling: match[1] });
+    match = /^The assistant stopped at (\d+) while it was still working, and left no answer written to carry on from\. Ask it again\.$/i.exec(message);
+    if (match) return t('assistant.error.turn_ceiling_empty', { ceiling: match[1] });
+    match = /^The model wrote only its thinking and no answer\. Raise (.+)$/i.exec(message);
+    if (match) return t('assistant.error.thinking_only', { advice: outputCapAdvice(match[1]) });
+    if (message === 'The assistant ran its tools, but the model wrote no answer afterwards. Try asking again.') return t('assistant.error.tools_no_answer');
+    if (message === 'I could not produce an answer this time. Try rephrasing, or check the model in Assistant settings.') return t('assistant.error.no_answer');
+    if (message.startsWith('The model declined to answer,')) return t('assistant.error.refused');
+    if (message.startsWith('The provider cut this reply short under its own content rules,')) return t('assistant.error.filtered');
+    if (message === 'Nothing to retry.') return t('assistant.error.nothing_to_retry');
+    if (message === 'There is no answer to continue.') return t('assistant.error.no_answer_to_continue');
+    if (message === 'That answer has nothing to continue from; ask it again instead.') return t('assistant.error.empty_answer_to_continue');
+    return t('assistant.error.provider_detail');
+}
+
 export function translateServiceMessage(message: string | null | undefined, knownOnly = false): string {
     if (!message || locale === 'en-US')
         return message ?? '';
