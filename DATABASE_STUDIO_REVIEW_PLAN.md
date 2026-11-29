@@ -701,9 +701,9 @@ npm run build
 | SAFE-01 | P0 | DONE | cd1751c4f | 单语句/只读 explain 边界 16 项通过；ESLint 通过 |
 | SAFE-02 | P1 | DONE | 5c38ebc2e | Turso URL 参数/TLS 回归 20 项通过；ESLint 通过 |
 | SAFE-03 | P1 | DONE | 8b43e67dd | ANALYZE/PRAGMA 分类 2 项通过；ESLint 通过 |
-| DATA-STOP-01 | P0 | DONE | 待提交 | 远端入外键重建阻断；40 项 DDL/UI 通过 |
-| DATA-STOP-02 | P0 | DONE | 待提交 | 原生 rename、依赖图与 foreign_key_check 通过 |
-| DATA-FIX-04 | P1 | DONE | 待提交 | Schema round-trip 与表达式索引保真通过 |
+| DATA-STOP-01 | P0 | DONE | 69d89a152 | 远端入外键重建阻断；40 项 DDL/UI 通过 |
+| DATA-STOP-02 | P0 | DONE | 69d89a152 | 原生 rename、依赖图与 foreign_key_check 通过 |
+| DATA-FIX-04 | P1 | DONE | 69d89a152 | Schema round-trip 与表达式索引保真通过 |
 | DATA-STOP-03 | P0 | DONE | dbd34ee3b | 安全 rowid/主键与单行断言 99 项通过 |
 | DATA-STOP-04 | P0 | DONE | dbd34ee3b | 事务控制拒绝与 FK 原状态恢复通过 |
 | UI-STOP-01 | P0 | DONE | 4e09f55fb | Compare 目标绑定/乱序 5 项通过；ESLint 通过 |
@@ -714,7 +714,7 @@ npm run build
 | DATA-FIX-03 | P1 | DONE | 378743da5 | 迁移/dump 20 项通过 |
 | DATA-FIX-06 | P1 | DONE | 81ed71356 | CSV 严格解析 17 项通过 |
 | UI-FIX-02 | P1 | DONE | 378743da5 | 部分结果保留与同步执行锁通过 |
-| DATA-FIX-04 | P1 | DONE | 待提交 | Schema 无损与依赖对象 40 项通过 |
+| DATA-FIX-04 | P1 | DONE | 69d89a152 | Schema 无损与依赖对象 40 项通过 |
 | DATA-FIX-02/05/07/08 | P1 | TODO | - | - |
 | UI-FIX-01/03/04 | P1 | TODO | - | - |
 | RES-01 | P1/P2 | DONE | b09cc2e20 | 限流/并发/导出配额 69 项通过 |
