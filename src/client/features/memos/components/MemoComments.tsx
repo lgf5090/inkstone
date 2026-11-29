@@ -14,7 +14,8 @@ import { memosApi } from '../api'
 import { memoErrorMessage, memoIsAbortError } from '../errors'
 import { bump } from '../events'
 import { prepareMemoAttachment } from '../image-metadata'
-import { loadMemoDraft } from '../state'
+import { loadMemoDraft, newMemoId, optimisticMemo } from '../state'
+import { enqueueMemoOperation, isRetryableMemoError } from '../outbox'
 import { useMemoDraft } from '../use-memo-draft'
 import { useMemoPreferences } from '../use-memo-preferences'
 import { MemoAttachments } from './MemoAttachments'
@@ -297,10 +298,9 @@ function MemoCommentsThread({
     setPosting(true)
     setPostError(null)
     const pending = [...newAttachmentIds]
+    const input = pending.length > 0 ? { content, attachmentIds: pending } : { content }
     try {
-      const comment = await memosApi.comments.create(memoId, pending.length > 0
-        ? { content, attachmentIds: pending }
-        : { content })
+      const comment = await memosApi.comments.create(memoId, input)
       setState((current) => ({ ...current, items: [...current.items, comment] }))
       setAdded((value) => value + 1)
       clearDraft()
@@ -310,7 +310,22 @@ function MemoCommentsThread({
       setNewAttachmentError(null)
       bump('list')
     } catch (error) {
-      setPostError(memoErrorMessage(error))
+      if (isRetryableMemoError(error)) {
+        if (!enqueueMemoOperation({ kind: 'comment', memoId, payload: input })) {
+          setPostError(t('memos.outbox.storage_failed'))
+          return
+        }
+        const comment = optimisticMemo({ ...input, parentId: memoId }, newMemoId())
+        setState((current) => ({ ...current, items: [...current.items, comment] }))
+        setAdded((value) => value + 1)
+        clearDraft()
+        setText('')
+        setNewAttachmentIds([])
+        setNewAttachments([])
+        setNewAttachmentError(null)
+      } else {
+        setPostError(memoErrorMessage(error))
+      }
     } finally {
       setPosting(false)
     }

@@ -179,10 +179,21 @@ describe('the comment composer', () => {
     expect(view.container.textContent).toContain('notes.txt')
   })
 
+  it('queues a comment locally when the network is unavailable', async () => {
+    api.comments.create.mockRejectedValueOnce(new ApiError(0, 'offline', 'offline'))
+    view = renderElement(createElement(MemoComments, { memoId: 'memo-1', initialCount: 0 }))
+    await flush()
+    setEditorValue(view.container, 'offline comment')
+    click(buttonNamed(t('memos.comments.submit')))
+    await flush()
+    expect(view.container.textContent).toContain('offline comment')
+    expect(localStorage.getItem('inkstone.memos.outbox.v1.guest')).toContain('offline comment')
+  })
+
   it('keeps uploaded attachments when posting fails so the comment can be retried', async () => {
     const uploaded = attachment()
     api.attachments.upload.mockResolvedValue(uploaded)
-    api.comments.create.mockRejectedValueOnce(new ApiError(500, 'internal', 'Comment failed.'))
+    api.comments.create.mockRejectedValueOnce(new ApiError(400, 'bad_request', 'Comment failed.'))
     view = renderElement(createElement(MemoComments, { memoId: 'memo-1', initialCount: 0 }))
     await flush()
 

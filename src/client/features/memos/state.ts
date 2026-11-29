@@ -21,6 +21,7 @@ import { memosApi } from './api'
 import { memoTimeZone } from './calendar-model'
 import { bump, isMemoDomain, type MemoDomain } from './events'
 import { taggedMemoFilter } from './url-state'
+import { enqueueMemoOperation, isRetryableMemoError } from './outbox'
 export {
   MEMO_DISPLAY_STORAGE_KEY,
   MEMO_DRAFT_STORAGE_PREFIX,
@@ -97,7 +98,7 @@ interface MemosState {
   clearConflict: () => void
 }
 
-function newMemoId(): string {
+export function newMemoId(): string {
   const bytes = new Uint8Array(26)
   crypto.getRandomValues(bytes)
   return Array.from(bytes, (byte) => MEMO_ID_ALPHABET[byte & 31]).join('')
@@ -177,7 +178,7 @@ function applyOptimisticPatch(memo: Memo, input: MemoPatchInput): Memo {
   }
 }
 
-function optimisticMemo(input: MemoCreateInput, id: string): Memo {
+export function optimisticMemo(input: MemoCreateInput, id: string): Memo {
   const now = Math.floor(Date.now() / 1000)
   return {
     id,
@@ -410,6 +411,16 @@ export const useMemos = create<MemosState>()((set, get) => {
           : MEMO_LIST_WRITE_DOMAINS)
         return saved
       } catch (error) {
+        if (isRetryableMemoError(error)) {
+          if (!enqueueMemoOperation({ kind: 'create', payload: { ...input, id } })) {
+            set((state) => ({
+              items: state.items.filter((entry) => entry.id !== id),
+              mutationError: t('memos.outbox.storage_failed'),
+            }))
+            return null
+          }
+          return optimistic
+        }
         set((state) => ({
           items: state.items.filter((entry) => entry.id !== id),
           mutationError: failureMessage(error),
@@ -446,6 +457,19 @@ export const useMemos = create<MemosState>()((set, get) => {
         else afterMutation(MEMO_CONTENT_WRITE_DOMAINS, domains)
         return saved
       } catch (error) {
+        if (isRetryableMemoError(error)) {
+          if (!enqueueMemoOperation({ kind: 'patch', memoId: id, payload: input })) {
+            set((state) => ({
+              items: beforeItem
+                ? state.items.map((entry) => entry.id === id ? beforeItem : entry)
+                : state.items,
+              detail: beforeDetail && state.detail?.id === id ? beforeDetail : state.detail,
+              mutationError: t('memos.outbox.storage_failed'),
+            }))
+            return null
+          }
+          return beforeItem ? applyOptimisticPatch(beforeItem, input) : beforeDetail
+        }
         const message = t('api.error.conflict')
         if (error instanceof ApiError && error.isConflict) {
           let current: Memo | null = null

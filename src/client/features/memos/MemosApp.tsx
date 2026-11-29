@@ -38,6 +38,7 @@ import {
 import { useMemoSpaces } from './use-memo-spaces'
 import { useMemoPreferences } from './use-memo-preferences'
 import { useMemoLock } from './memo-lock'
+import { useMemoOutbox } from './outbox'
 import { useSession } from '../../store/session'
 import {
   buildMemoSearch,
@@ -101,6 +102,7 @@ export function MemosApp(): ReactElement {
   const pathname = usePathname()
   const search = useMemoSearch()
   const userId = useSession((state) => state.user?.id ?? null)
+  const outboxCount = useMemoOutbox(userId)
   const preferences = useMemoPreferences()
   const urlState = useMemo(() => readMemoUrlState(search), [search])
   const route = parseMemoPath(pathname)
@@ -379,6 +381,11 @@ export function MemosApp(): ReactElement {
           </span>
         ) : null}
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          {outboxCount > 0 ? (
+            <span role="status" className="rounded-full bg-[var(--warning-soft)] px-2 py-0.5 text-[length:var(--text-10-5)] text-[var(--warning)]">
+              {t('memos.outbox.pending', { count: outboxCount })}
+            </span>
+          ) : null}
           {dockAvailable ? (
             <TooltipIconButton
               label={t('assistant.dock.toggle')}
