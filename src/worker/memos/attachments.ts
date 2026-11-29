@@ -132,17 +132,22 @@ export interface MemoAttachmentDeleteResult {
   freedBytes: number
 }
 
+export interface MemoAttachmentCursor {
+  createdAt: number
+  id: string
+}
+
 export interface MemoAttachmentListOptions {
   scope: MemoAttachmentScope
   spaceId: string | null
   memoId: string | null
-  offset: number
+  cursor: MemoAttachmentCursor | null
   limit: number
 }
 
 export interface MemoAttachmentListPage {
   rows: MemoAttachmentListRow[]
-  nextOffset: number | null
+  nextCursor: MemoAttachmentCursor | null
   summary: MemoAttachmentListSummary
 }
 
@@ -383,10 +388,13 @@ export async function listMemoAttachments(
     values.push(options.memoId)
     clauses.push(`a.memo_id = ?${values.length}`)
   }
+  if (options.cursor) {
+    const start = values.length + 1
+    values.push(options.cursor.createdAt, options.cursor.createdAt, options.cursor.id)
+    clauses.push(`(a.created_at < ?${start} OR (a.created_at = ?${start + 1} AND a.id < ?${start + 2}))`)
+  }
   const limitIndex = values.length + 1
   values.push(options.limit + 1)
-  const offsetIndex = values.length + 1
-  values.push(options.offset)
 
   const { results } = await db.prepare(
     `SELECT ${ATTACHMENT_LIST_COLUMNS}
@@ -394,15 +402,18 @@ export async function listMemoAttachments(
        LEFT JOIN memos_items m ON m.id = a.memo_id AND m.user_id = a.user_id
       WHERE ${clauses.join(' AND ')}
       ORDER BY a.created_at DESC, a.id DESC
-      LIMIT ?${limitIndex} OFFSET ?${offsetIndex}`,
+      LIMIT ?${limitIndex}`,
   )
     .bind(...values)
     .all<MemoAttachmentListRow>()
 
   const rows = results.slice(0, options.limit)
+  const last = rows.at(-1)
   return {
     rows,
-    nextOffset: results.length > options.limit ? options.offset + rows.length : null,
+    nextCursor: results.length > options.limit && last
+      ? { createdAt: last.created_at, id: last.id }
+      : null,
     summary: {
       totalBytes: Number(summaryRow?.totalBytes ?? 0),
       unusedBytes: Number(summaryRow?.unusedBytes ?? 0),
