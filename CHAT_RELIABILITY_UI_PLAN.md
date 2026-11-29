@@ -74,7 +74,7 @@
 
 ### 0.5 产品补全
 
-- [ ] P-01 可恢复备份（附件/脱敏配置/知识库/MCP）
+- [x] P-01 可恢复备份（附件/脱敏配置/知识库/MCP）（`398e0b0d0`）
 - [ ] P-02 后台续跑与跨设备深度研究
 - [ ] P-03 消息级分支 DAG/树导航
 - [x] P-04 会话搜索质量（`edabd5f68`）
@@ -88,6 +88,8 @@
 > P-07 以 PWA shortcuts 交付“打开助手 / Quick Ask”桌面入口；只读浏览继续使用现有分享页。自治浏览器 Agent 会引入 SSRF、凭据与提示注入面，本轮不实现，也不以桌面壳包装掩盖该边界。
 >
 > P-04 使用 SQLite 字面量匹配和精确标题→标题子串→来源笔记→消息正文四级排序，保留 pinned 优先与 keyset 分页；不引入聊天 FTS5/BM25，避免在未证明需要时增加同步与存储成本。
+>
+> P-01 由 C-08 附件字节备份与配置 v2 共同交付：知识库/MCP 定义可恢复并重映射项目引用，Provider/MCP 凭据与 OAuth 状态永不导出，自定义参数整体省略；还原的 MCP 服务器停用且为 `ask`，工具/日志/隐私设置保留当前账号基线。
 
 ### 0.5.1 多模态能力表
 
@@ -135,6 +137,7 @@
 - [x] 桌面入口回归（PWA manifest 8 + Quick Ask launch 2 用例，exit 0；Chrome 从 `/?quickAsk=1` 打开面板并消费参数；截图 `tmp/product-quick-ask.png`）
 - [x] 多模态边界回归（upload gate 8 + unreadable 9 + model target 15 + audio accept 6，共 38 用例，exit 0；视频始终明确不可读且不上传）
 - [x] 会话搜索回归（路由 13 + chat search 7 + omnisearch 14 用例，exit 0；Chrome 验证精确标题→标题子串→正文顺序；截图 `tmp/search-quality.png`）
+- [x] 可恢复配置回归（config transfer 9 + backup ceiling 7 用例，exit 0；Chrome 还原知识库/MCP、保持安全设置不变并确认 MCP 停用/ask；截图 `tmp/config-restore-data.png`）
 - [x] UI 定向测试（基线 29 文件；修复后 8 文件 / 100 用例，覆盖 composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
 - [x] lint（聊天 ESLint + chat/app Stylelint，exit 0）
 - [x] 构建（Worker/client/blog/music 四阶段，exit 0）
