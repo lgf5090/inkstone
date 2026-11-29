@@ -358,6 +358,7 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
     if (entry.kind === 'content') {
       const parsed = parseInknotePageContent(side === 'before' ? entry.before : entry.after)
       if (!parsed.ok) throw new Error('That history step has no readable page')
+      dirtyPages.add(entry.pageId)
       set((state) => ({
         pages: state.pages.map((page) => page.id === entry.pageId ? { ...page, content: parsed.content } : page),
         contentVersion: state.contentVersion + 1,
