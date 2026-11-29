@@ -22,6 +22,7 @@ interface EngineEvents {
   waiting: void
   playing: void
   error: MusicEngineFailure
+  remoteplaybackchange: RemotePlaybackState
 }
 
 export type MusicEngineEventName = keyof EngineEvents
@@ -423,6 +424,9 @@ export class MusicAudioEngine {
     audio.addEventListener('error', () => {
       if (!active() || this.loading) return
       this.emit('error', failureFrom(audio.error))
+    })
+    audio.remote?.addEventListener?.('statechange', () => {
+      if (active()) this.emit('remoteplaybackchange', audio.remote?.state ?? 'disconnected')
     })
   }
 

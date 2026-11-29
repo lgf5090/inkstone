@@ -322,6 +322,20 @@ describe('music player store', () => {
     expect(engineMock.clearPreload).toHaveBeenCalled()
   })
 
+  it('resumes next-track preparation after remote playback disconnects', async () => {
+    const first = track('remote-resume-a', { provider: 'upload', source: 'upload', updatedAt: 1 })
+    const second = track('remote-resume-b', { provider: 'upload', source: 'upload', updatedAt: 1 })
+    engineMock.remotePlaybackActive.mockReturnValue(true)
+    useMusicPlayer.getState().setQueue([first, second], { autoplay: true })
+    await vi.waitFor(() => expect(useMusicPlayer.getState().status).toBe('playing'))
+    await Promise.resolve()
+    expect(engineMock.preload).not.toHaveBeenCalled()
+
+    engineMock.remotePlaybackActive.mockReturnValue(false)
+    engineMock.emit('remoteplaybackchange', 'disconnected')
+    await vi.waitFor(() => expect(engineMock.preload).toHaveBeenCalledWith(expect.objectContaining({ autoplay: false })))
+  })
+
   it('prefers an offline object URL and skips network metadata preparation', async () => {
     const offline = track('offline', { provider: 'upload', source: 'upload', updatedAt: 1 })
     offlineMock.get.mockResolvedValue('blob:https://inkstone.test/offline-track')

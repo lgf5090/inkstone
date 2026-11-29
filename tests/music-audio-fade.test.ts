@@ -22,7 +22,7 @@ class FakeAudio {
   readyState = 4
   error: MediaError | null = null
   preload = ''
-  remote: { prompt: () => Promise<void> } | null = null
+  remote: { prompt: () => Promise<void>; state?: string; addEventListener?: (type: string, listener: () => void) => void } | null = null
   buffered = { length: 1, end: () => 30 }
   private listeners = new Map<string, Set<() => void>>()
 
@@ -234,6 +234,28 @@ describe('the audio engine fade and gain', () => {
     expect(engine.remotePlaybackAvailable()).toBe(true)
     await engine.promptRemotePlayback()
     expect(prompt).toHaveBeenCalledOnce()
+  })
+
+  it('emits remote playback state changes from the active media element', async () => {
+    const stateListeners: Array<() => void> = []
+    const element = new FakeAudio()
+    const remote = {
+      state: 'disconnected',
+      prompt: vi.fn(async () => undefined),
+      addEventListener: (_type: string, listener: () => void) => { stateListeners.push(listener) },
+    }
+    element.remote = remote
+    vi.stubGlobal('Audio', function Audio() { return element } as unknown as typeof Audio)
+    const engine = new MusicAudioEngine()
+    const states: string[] = []
+    engine.subscribe('remoteplaybackchange', (state) => { states.push(state) })
+    await engine.play({ url: '/api/music/media/stream/1', autoplay: false, volume: 1, muted: false, rate: 1 })
+
+    remote.state = 'connected'
+    stateListeners[0]?.()
+    remote.state = 'disconnected'
+    stateListeners[0]?.()
+    expect(states).toEqual(['connected', 'disconnected'])
   })
 
   it('turns a measured gain into a peak-guarded linear gain', () => {

@@ -733,6 +733,11 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     return playCurrent(step.at === 'restart' ? 0 : undefined)
   }
 
+  musicAudioEngine.subscribe('remoteplaybackchange', (remoteState) => {
+    if (get().status !== 'playing') return
+    if (remoteState === 'disconnected') prepareTransition()
+    else cancelTransition()
+  })
   musicAudioEngine.subscribe('timeupdate', ({ positionMs, durationMs, bufferedFraction }) => {
     set({ positionMs, durationMs, bufferedFraction })
     if (listenTrackId && currentTrack(get().queue)?.id === listenTrackId) {
