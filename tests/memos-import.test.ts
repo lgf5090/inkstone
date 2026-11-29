@@ -907,6 +907,21 @@ describe('memo import sessions', () => {
     expect(overCount.status).toBe(409)
   })
 
+  it('frees the active-session budget when an import completes', async () => {
+    const target = await createInstance()
+    insertUser(target, CHARLIE, 'charlie', 'Charlie')
+    const archive = await exportArchive(source)
+    await importArchive(target, CHARLIE, archive)
+    for (let index = 0; index < MEMO_IMPORT_MAX_ACTIVE_SESSIONS; index += 1) {
+      await createSession(target, CHARLIE, 1)
+    }
+    const overCount = await jsonRequest(target, CHARLIE, '/api/memos/import/sessions', 'POST', {
+      filename: 'one-too-many.zip',
+      totalSize: 1,
+    })
+    expect(overCount.status).toBe(409)
+  })
+
   it('prunes expired sessions across accounts', async () => {
     const target = await createInstance()
     insertUser(target, CHARLIE, 'charlie', 'Charlie')

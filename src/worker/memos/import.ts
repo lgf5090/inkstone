@@ -282,8 +282,8 @@ export async function createMemoImportSession(
          id, user_id, filename, total_size, received, storage_key, created_at, expires_at
        )
        SELECT ?1, ?2, ?3, ?4, 0, ?5, ?6, ?7
-        WHERE (SELECT COUNT(*) FROM memos_import_sessions WHERE user_id = ?2 AND expires_at > ?6) < ?8
-          AND (SELECT COALESCE(SUM(total_size), 0) FROM memos_import_sessions WHERE user_id = ?2 AND expires_at > ?6) + ?4 <= ?9`,
+        WHERE (SELECT COUNT(*) FROM memos_import_sessions WHERE user_id = ?2 AND expires_at > ?6 AND status <> 'completed') < ?8
+          AND (SELECT COALESCE(SUM(total_size), 0) FROM memos_import_sessions WHERE user_id = ?2 AND expires_at > ?6 AND status <> 'completed') + ?4 <= ?9`,
     )
       .bind(
         id,
@@ -303,7 +303,7 @@ export async function createMemoImportSession(
   }
   const usage = await env.DB.prepare(
     `SELECT COUNT(*) AS active, COALESCE(SUM(total_size), 0) AS staged
-       FROM memos_import_sessions WHERE user_id = ?1 AND expires_at > ?2`,
+       FROM memos_import_sessions WHERE user_id = ?1 AND expires_at > ?2 AND status <> 'completed'`,
   ).bind(userId, now).first<{ active: number; staged: number }>()
   if (Number(usage?.active ?? 0) >= MEMO_IMPORT_MAX_ACTIVE_SESSIONS
     || Number(usage?.staged ?? 0) + totalSize > MEMO_IMPORT_MAX_STAGED_BYTES) {
