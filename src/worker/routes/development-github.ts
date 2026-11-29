@@ -80,6 +80,7 @@ import {
   assertExportStorage,
   buildGistExport,
   cleanupExpiredExports,
+  deleteExportObject,
   deleteExportObjectBestEffort,
   EXPORT_CONTENT_TYPES,
   exportFileView,
@@ -1109,8 +1110,9 @@ developmentGithubRoutes.post('/gists/:id/exports', async (c) => {
     format: body.format,
     content,
   })
+  let inserted = false
   try {
-    await insertExport(c.env.DB, userId, {
+    inserted = await insertExport(c.env.DB, userId, {
       id: exportId,
       filename,
       format: body.format,
@@ -1121,6 +1123,10 @@ developmentGithubRoutes.post('/gists/:id/exports', async (c) => {
   } catch (error) {
     await deleteExportObjectBestEffort(c.env, written.key)
     throw error
+  }
+  if (!inserted) {
+    await deleteExportObjectBestEffort(c.env, written.key)
+    throw new ApiError(429, 'too_many_attempts', 'Export storage quota reached')
   }
   return c.json({
     ok: true,
@@ -1150,7 +1156,7 @@ developmentGithubRoutes.get('/exports/:id', async (c) => {
   const record = await findExport(c.env.DB, userId, id)
   if (!record) throw githubNotFound('Export not found')
   if (record.createdAt + EXPORT_TTL_MS < Date.now()) {
-    await deleteExportObjectBestEffort(c.env, record.r2Key)
+    await deleteExportObject(c.env, record.r2Key)
     await deleteExport(c.env.DB, userId, id)
     throw githubNotFound('Export not found')
   }
@@ -1175,7 +1181,7 @@ developmentGithubRoutes.delete('/exports/:id', async (c) => {
   assertExportStorage(c.env)
   const record = await findExport(c.env.DB, userId, id)
   if (!record) throw githubNotFound('Export not found')
-  await deleteExportObjectBestEffort(c.env, record.r2Key)
+  await deleteExportObject(c.env, record.r2Key)
   await deleteExport(c.env.DB, userId, id)
   return c.json({ ok: true, data: { ok: true } })
 })

@@ -8,7 +8,7 @@ import type { AppBindings, Env } from '../src/worker/env'
 import { errorResponse } from '../src/worker/lib/errors'
 import { developmentGithubRoutes } from '../src/worker/routes/development-github'
 import type { GithubAccountView, GithubExportFile, GithubMirrorProbeResult } from '../src/shared/development/github/types'
-import { EXPORT_TTL_MS } from '../src/shared/development/github/limits'
+import { EXPORT_TTL_MS, MAX_EXPORTS_PER_USER } from '../src/shared/development/github/limits'
 import { makeD1 } from './doubles/d1-sqlite'
 import {
   testBindings,
@@ -1037,6 +1037,31 @@ describe('development github exports', () => {
     })
     expect(response.status).toBe(503)
     expect((await bodyOf(response)).error?.code).toBe('storage_unavailable')
+  })
+
+  it('keeps the export record when R2 deletion fails', async () => {
+    await createLocalGist()
+    const created = await call('POST', `/gists/${GIST_ID}/exports`, { body: { format: 'md' } })
+    const exported = (await bodyOf<{ export: GithubExportFile }>(created)).data!.export
+    bucket.delete = async () => { throw new Error('r2 unavailable') }
+    expect((await call('DELETE', `/exports/${exported.id}`)).status).toBe(500)
+    const row = sqlite.prepare('SELECT COUNT(*) AS count FROM development_github_exports WHERE user_id = ? AND id = ?').get(USER_A, exported.id) as { count: number }
+    expect(row.count).toBe(1)
+  })
+
+  it('rejects a new export at the quota and removes its uncompensated object', async () => {
+    await createLocalGist()
+    for (let index = 0; index < MAX_EXPORTS_PER_USER; index += 1) {
+      sqlite.prepare(`INSERT INTO development_github_exports
+        (user_id, id, filename, format, r2_key, size, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .run(USER_A, `existing-${index}`, 'gist.md', 'md', `development/github/md/${USER_A}/existing-${index}.md`, 1, Date.now())
+    }
+    const response = await call('POST', `/gists/${GIST_ID}/exports`, { body: { format: 'md' } })
+    expect(response.status).toBe(429)
+    expect(bucket.objects.size).toBe(0)
+    const row = sqlite.prepare('SELECT COUNT(*) AS count FROM development_github_exports WHERE user_id = ?').get(USER_A) as { count: number }
+    expect(row.count).toBe(MAX_EXPORTS_PER_USER)
   })
 
   it('refuses and removes an expired export', async () => {

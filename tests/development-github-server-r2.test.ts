@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   assertExportStorage,
   buildGistExport,
+  cleanupAllExpiredGithubExports,
   cleanupExpiredExports,
   EXPORT_CONTENT_TYPES,
   exportKey,
@@ -13,7 +14,7 @@ import {
 } from '../src/worker/development/github/r2'
 import { DEVELOPMENT_GITHUB_SCHEMA_STATEMENTS, DEVELOPMENT_GITHUB_EXTRA_MIGRATIONS } from '../src/worker/development/github/schema'
 import { findExport, insertExport, listExports } from '../src/worker/development/github/store'
-import { EXPORT_TTL_MS, MAX_EXPORT_BYTES } from '../src/shared/development/github/limits'
+import { EXPORT_TTL_MS, MAX_EXPORTS_PER_USER, MAX_EXPORT_BYTES, MAX_EXPORT_TOTAL_BYTES } from '../src/shared/development/github/limits'
 import type { GithubTag, SavedGist } from '../src/shared/development/github/types'
 import type { Env } from '../src/worker/env'
 import { makeD1 } from './doubles/d1-sqlite'
@@ -212,7 +213,7 @@ describe('development github export storage', () => {
     expect(await findExport(db, USER_B, 'export-other')).not.toBeNull()
   })
 
-  it('still removes the record when the object delete fails', async () => {
+  it('keeps the record when the object delete fails so cleanup can retry', async () => {
     const now = Date.now()
     await insertExport(db, USER_A, {
       id: 'export-old',
@@ -227,7 +228,64 @@ describe('development github export storage', () => {
     }
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     await cleanupExpiredExports(env, db, USER_A)
-    expect(await listExports(db, USER_A)).toEqual([])
+    expect(await listExports(db, USER_A)).toHaveLength(1)
     expect(warn).toHaveBeenCalled()
+  })
+
+  it('enforces per-user export count and byte quotas atomically', async () => {
+    for (let index = 0; index < MAX_EXPORTS_PER_USER; index += 1) {
+      expect(await insertExport(db, USER_A, {
+        id: `export-${index}`,
+        filename: 'gist.json',
+        format: 'json',
+        r2Key: `development/github/json/user-a/export-${index}.json`,
+        size: 1,
+        createdAt: index,
+      })).toBe(true)
+    }
+    expect(await insertExport(db, USER_A, {
+      id: 'export-over-count',
+      filename: 'gist.json',
+      format: 'json',
+      r2Key: 'development/github/json/user-a/export-over-count.json',
+      size: 1,
+      createdAt: 1,
+    })).toBe(false)
+
+    expect(await insertExport(db, USER_B, {
+      id: 'export-bytes',
+      filename: 'gist.json',
+      format: 'json',
+      r2Key: 'development/github/json/user-b/export-bytes.json',
+      size: MAX_EXPORT_TOTAL_BYTES,
+      createdAt: 1,
+    })).toBe(true)
+    expect(await insertExport(db, USER_B, {
+      id: 'export-over-bytes',
+      filename: 'gist.json',
+      format: 'json',
+      r2Key: 'development/github/json/user-b/export-over-bytes.json',
+      size: 1,
+      createdAt: 2,
+    })).toBe(false)
+  })
+
+  it('sweeps expired exports for every user during global maintenance', async () => {
+    const createdAt = Date.now() - EXPORT_TTL_MS - 1000
+    for (const userId of [USER_A, USER_B]) {
+      await bucket.put(`development/github/json/${userId}/expired.json`, '{}')
+      await insertExport(db, userId, {
+        id: 'expired',
+        filename: 'gist.json',
+        format: 'json',
+        r2Key: `development/github/json/${userId}/expired.json`,
+        size: 2,
+        createdAt,
+      })
+    }
+    await cleanupAllExpiredGithubExports(env)
+    expect(await listExports(db, USER_A)).toEqual([])
+    expect(await listExports(db, USER_B)).toEqual([])
+    expect(bucket.objects.size).toBe(0)
   })
 })

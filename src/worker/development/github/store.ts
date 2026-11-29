@@ -1,4 +1,4 @@
-import { GIST_PREVIEW_CHARS, MAX_COLLECTIONS, MAX_GISTS, MAX_GIST_TOTAL_BYTES, MAX_REPOS, MAX_TAGS } from '@shared/development/github/limits'
+import { GIST_PREVIEW_CHARS, MAX_COLLECTIONS, MAX_EXPORTS_PER_USER, MAX_EXPORT_TOTAL_BYTES, MAX_GISTS, MAX_GIST_TOTAL_BYTES, MAX_REPOS, MAX_TAGS } from '@shared/development/github/limits'
 import type {
   GistBatchPatch,
   GistMetaPatch,
@@ -1095,11 +1095,13 @@ export async function insertExport(
   db: D1Database,
   userId: string,
   record: ExportInsert,
-): Promise<void> {
-  await db
+): Promise<boolean> {
+  const result = await db
     .prepare(
       `INSERT INTO development_github_exports (user_id, id, filename, format, r2_key, size, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
+       WHERE (SELECT COUNT(*) FROM development_github_exports WHERE user_id = ?1) < ${MAX_EXPORTS_PER_USER}
+         AND (SELECT COALESCE(SUM(size), 0) FROM development_github_exports WHERE user_id = ?1) + ?6 <= ${MAX_EXPORT_TOTAL_BYTES}`,
     )
     .bind(
       userId,
@@ -1111,6 +1113,7 @@ export async function insertExport(
       record.createdAt,
     )
     .run()
+  return (result.meta.changes ?? 0) > 0
 }
 
 export async function deleteExport(db: D1Database, userId: string, id: string): Promise<boolean> {
@@ -1134,16 +1137,4 @@ export async function listExpiredExports(
     .bind(userId, cutoff)
     .all<ExportRow>()
   return results.map(toExport)
-}
-
-export async function deleteExpiredExports(
-  db: D1Database,
-  userId: string,
-  cutoff: number,
-): Promise<number> {
-  const result = await db
-    .prepare('DELETE FROM development_github_exports WHERE user_id = ?1 AND created_at < ?2')
-    .bind(userId, cutoff)
-    .run()
-  return result.meta.changes ?? 0
 }
