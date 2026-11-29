@@ -11,12 +11,13 @@ import { regionOptions } from './egress-regions'
 
 export function RecordingSettingsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [enabled, setEnabled] = useState(false)
-  const [autoTrustFirst, setAutoTrustFirst] = useState(true)
+  const [autoTrustFirst, setAutoTrustFirst] = useState(false)
   const [days, setDays] = useState(30)
   const [defaultRegion, setDefaultRegion] = useState<'auto' | WebsshRegionHint>('auto')
   const [regionCandidates, setRegionCandidates] = useState('apac, weur, enam, wnam')
   const [fallbackEnabled, setFallbackEnabled] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [loaded, setLoaded] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -24,16 +25,18 @@ export function RecordingSettingsDialog({ open, onClose }: { open: boolean; onCl
     if (!open) return
     let cancelled = false
     setLoading(true)
+    setLoaded(false)
     setError(null)
     Promise.all([websshApi.recordingSettings(), websshApi.egressSettings()])
       .then(([view, egress]) => {
         if (cancelled) return
         setEnabled(view.recording.enabled)
-        setAutoTrustFirst(view.hostKeys?.autoTrustFirst ?? true)
+        setAutoTrustFirst(view.hostKeys?.autoTrustFirst ?? false)
         setDays(view.recording.retentionDays)
         setDefaultRegion(egress.defaultRegion)
         setRegionCandidates(egress.regionCandidates.join(', '))
         setFallbackEnabled(egress.fallbackEnabled)
+        setLoaded(true)
       })
       .catch((caught: unknown) => {
         if (!cancelled) setError(caught instanceof ApiError ? caught.message : t('webssh.error.generic'))
@@ -85,7 +88,7 @@ export function RecordingSettingsDialog({ open, onClose }: { open: boolean; onCl
       footer={
         <>
           <Button onClick={onClose}>{t('webssh.actions.cancel')}</Button>
-          <Button variant="primary" onClick={() => void save()} loading={saving} disabled={loading || saving}>
+          <Button variant="primary" onClick={() => void save()} loading={saving} disabled={!loaded || loading || saving}>
             {t('webssh.actions.save')}
           </Button>
         </>

@@ -21198,9 +21198,6 @@ const allowed = new Map([
     "/** Ctrl is a one-shot modifier: the letter it prefixes becomes the control byte, then it clears. */",
     "/** Alt is one-shot too: a terminal reads it as the ESC prefix, and Ctrl+Alt has its own arrow form. */",
   ]],
-  ["src/client/features/webssh/NewSessionDialog.tsx", [
-    "/**\n * W3 owns the host and credential library. Until it lands this dialog only names a demo session,\n * and the description says exactly that — no host, port or password field is shown, so nothing here\n * can be mistaken for a real connection form.\n */",
-  ]],
   ["src/client/features/webssh/RecordingAiDialog.tsx", [
     "/**\n * Natural-language search over one recorded session.\n *\n * The worker reads the cast from R2, turns its output events into timestamped text and asks the\n * model for the moments that match. The answer is a list of timestamps, and choosing one opens the\n * replay at that moment rather than making the reader scrub a timeline.\n */",
   ]],
@@ -47175,17 +47172,6 @@ const allowed = new Map([
   ]],
   ["src/worker/webssh/dashboards.ts", [
     "/** Turns one widget from a request or an imported file into a rectangle the grid can draw. */",
-  ]],
-  ["src/worker/webssh/do/host-key.ts", [
-    "// The host-key state machine W2 must apply before credentials leave the Worker (plan §8.1.1).",
-    "//",
-    "// This file mirrors W3's `WebsshHostKeysStore.check/recordSighting` against the shared",
-    "// `webssh_host_keys` table. It lives under `do/` because W2 and W3 were built in parallel; the merge",
-    "// replaces it with the W3 store, and no second write path is invented here.",
-    "/** The fingerprint a session should pin before connecting; null means the host has never been trusted. */",
-    "/** Record that this host presented a key; a trusted key keeps its trusted_at and refreshes last_seen. */",
-    "/** The host row's own \"last connected\" marker, which W3's list sorts by. */",
-    "/**\n * Marks the first-seen key as trusted without a user prompt, but only when the state machine already\n * decided it is untrusted (no trusted key and not revoked). A changed key never reaches this call.\n */",
   ]],
   ["src/worker/webssh/do/session.ts", [
     "// The per-session Durable Object: one SSH terminal, one WebSocket, one state row.",

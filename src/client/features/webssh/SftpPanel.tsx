@@ -39,6 +39,18 @@ import { downloadSftpBlock } from './sftp-text'
 
 const DOWNLOAD_BLOCK_BYTES = 4 * 1024 * 1024
 
+interface DownloadWritable {
+  write(data: Uint8Array): Promise<void>
+  close(): Promise<void>
+  abort?(): Promise<void>
+}
+
+interface DownloadFileHandle {
+  createWritable(): Promise<DownloadWritable>
+}
+
+type DownloadFilePicker = (options: { suggestedName: string }) => Promise<DownloadFileHandle>
+
 function joinPath(parent: string, name: string): string {
   if (parent === '/') return `/${name}`
   return `${parent.replace(/\/+$/, '')}/${name}`
@@ -221,8 +233,14 @@ export function SftpPanel({
     downloadControllerRef.current?.abort()
     downloadControllerRef.current = controller
     const requestedSession = sessionId
+    let writable: DownloadWritable | null = null
     setBusy(true)
     try {
+      const picker = (window as Window & { showSaveFilePicker?: DownloadFilePicker }).showSaveFilePicker
+      if (picker) {
+        const handle = await picker.call(window, { suggestedName: entry.name })
+        writable = await handle.createWritable()
+      }
       const chunks: Blob[] = []
       let offset = 0
       let total = entry.size
@@ -233,19 +251,28 @@ export function SftpPanel({
         if (Number.isSafeInteger(headerSize) && headerSize >= 0) total = headerSize
         const blob = await response.blob()
         if (blob.size === 0 && offset < total) throw new Error(t('webssh.error.generic'))
-        chunks.push(blob)
+        if (writable) await writable.write(new Uint8Array(await blob.arrayBuffer()))
+        else chunks.push(blob)
         offset += blob.size
+        if (controller.signal.aborted || sessionRef.current !== requestedSession) throw new DOMException('Download cancelled', 'AbortError')
         if (offset >= total) break
       }
-      if (controller.signal.aborted || sessionRef.current !== requestedSession) return
-      const url = URL.createObjectURL(new Blob(chunks))
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = entry.name
-      anchor.click()
-      window.setTimeout(() => URL.revokeObjectURL(url), 0)
+      if (controller.signal.aborted || sessionRef.current !== requestedSession) throw new DOMException('Download cancelled', 'AbortError')
+      if (writable) {
+        await writable.close()
+        writable = null
+      } else {
+        const url = URL.createObjectURL(new Blob(chunks))
+        const anchor = document.createElement('a')
+        anchor.href = url
+        anchor.download = entry.name
+        anchor.click()
+        window.setTimeout(() => URL.revokeObjectURL(url), 0)
+      }
       toast(t('webssh.sftp.download_done', { name: entry.name }))
     } catch (caught) {
+      if (writable) await writable.abort?.().catch((error: unknown) => console.warn('[inkstone] WebSSH download cleanup failed:', error))
+      if (caught instanceof DOMException && caught.name === 'AbortError') return
       if (!controller.signal.aborted && sessionRef.current === requestedSession) toast(errorText(caught), 'danger')
     } finally {
       if (downloadControllerRef.current === controller) downloadControllerRef.current = null

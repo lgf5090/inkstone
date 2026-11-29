@@ -4,7 +4,7 @@
 import type { WebsshSftpEntry } from '@shared/webssh/types'
 import type { SFTPClient } from './client'
 import type { SFTPAttrs, SFTPFileKind } from './types'
-import { formatSftpPermissions, getSftpFileKind } from './types'
+import { formatSftpPermissions, getSftpFileKind, SFTP_OPEN_FLAGS } from './types'
 import {
   WEBSSH_SFTP_MAX_BLOCK_BYTES,
   WEBSSH_SFTP_MAX_DIRECTORY_ENTRIES,
@@ -116,7 +116,7 @@ export async function readFileRange(
   if (requested > WEBSSH_SFTP_MAX_BLOCK_BYTES) throw new SftpOperationError('block_too_large', 'A read block may not exceed 64 MiB')
   const toRead = Math.min(requested, remainingFile)
 
-  const handle = await client.openFile(path, 0x00000001)
+  const handle = await client.openFile(path, SFTP_OPEN_FLAGS.READ)
   const output = new Uint8Array(toRead)
   let position = offset
   let remaining = toRead
@@ -199,7 +199,10 @@ export async function writeFileChunks(
   }
   const directory = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) || '/' : '/'
   const temporaryPath = `${directory === '/' ? '' : directory}/.inkstone-upload-${crypto.randomUUID()}`
-  const handle = await client.openFile(temporaryPath, 0x00000002 | 0x00000008 | 0x00000010 | 0x00000020)
+  const handle = await client.openFile(
+    temporaryPath,
+    SFTP_OPEN_FLAGS.WRITE | SFTP_OPEN_FLAGS.CREATE | SFTP_OPEN_FLAGS.TRUNCATE | SFTP_OPEN_FLAGS.EXCLUSIVE,
+  )
   let written = 0
   let closed = false
   const close = async () => {

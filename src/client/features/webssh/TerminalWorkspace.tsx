@@ -343,7 +343,7 @@ export function TerminalWorkspace({
           </IconButton>
         </aside>
       )}
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row">
         {view === 'dashboard' && <DashboardGrid sessionId={activeSessionId} />}
         {quickOpen && (
           <div className={isMobile ? 'absolute inset-0 z-[var(--z-workspace)] bg-[var(--bg-surface)]' : 'flex min-h-0 w-[300px] shrink-0 border-e border-[var(--border-subtle)]'}>
@@ -357,7 +357,7 @@ export function TerminalWorkspace({
             />
           </div>
         )}
-        <div className={view === 'dashboard' ? 'hidden' : 'relative min-h-0 flex-1'}>
+        <div className={view === 'dashboard' ? 'hidden' : 'relative min-h-0 min-w-0 flex-1'}>
           {tabs.length === 0 ? (
             <Empty
               art="select"

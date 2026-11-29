@@ -512,7 +512,7 @@ export function WebsshApp() {
 
   const workspace = workspaceHost ? (
     <section
-      className={workspaceOpen ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
+      className={workspaceOpen ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'hidden'}
       hidden={!workspaceOpen}
       inert={!workspaceOpen}
       aria-hidden={!workspaceOpen}
@@ -711,7 +711,7 @@ export function WebsshApp() {
           }}
           onChanged={refresh}
         />
-        {(!isMobile || (!selected && !workspaceOpen)) && (
+        {(!compactHeader || (!selected && !workspaceOpen)) && (
           <HostList
             hosts={hosts}
             groups={groups}
