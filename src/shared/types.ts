@@ -1802,6 +1802,7 @@ export type ApiErrorCode =
   | 'apitester_file_too_large'
   | 'github_rate_limited'
   | 'github_forbidden'
+  | 'github_invalid_query'
   | 'github_token_invalid'
   | 'github_token_required'
   | 'github_not_found'

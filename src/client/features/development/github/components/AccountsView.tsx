@@ -150,6 +150,10 @@ export function AccountsView({
         <a href="https://github.com/settings/tokens/new?scopes=gist" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[length:var(--text-11)] text-[var(--accent)] hover:underline">
           <ExternalLink size={12} /> {t('development.github.accounts.create_token_link')}
         </a>
+        <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.github.accounts.fine_grained_hint')}</p>
+        <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[length:var(--text-11)] text-[var(--accent)] hover:underline">
+          <ExternalLink size={12} /> {t('development.github.accounts.create_fine_grained_link')}
+        </a>
         {tokenError && <p id={tokenErrorId} className="text-[length:var(--text-11)] text-[var(--danger)]" role="alert">{tokenError}</p>}
         {success && <p role="status" className="flex items-center gap-1 text-[length:var(--text-11)] text-[var(--success)]"><CheckCircle2 size={12} /> {success}</p>}
       </div>

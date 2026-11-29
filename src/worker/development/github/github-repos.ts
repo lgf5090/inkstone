@@ -2,6 +2,7 @@ import {
   GITHUB_DETAIL_TIMEOUT_MS,
   GITHUB_SEARCH_TIMEOUT_MS,
   GITHUB_TIMEOUT_MS,
+  MAX_GITHUB_SEARCH_RESULTS,
   MAX_GITHUB_TEXT_BYTES,
 } from '@shared/development/github/limits'
 import type {
@@ -180,6 +181,9 @@ export async function searchRepositoriesByQuery(
   perPage: number,
   token?: string | null,
 ): Promise<GithubSearchResult> {
+  if (page * perPage > MAX_GITHUB_SEARCH_RESULTS) {
+    throw new ApiError(400, 'github_invalid_query', `GitHub search cannot exceed ${MAX_GITHUB_SEARCH_RESULTS} results`)
+  }
   const search = new URLSearchParams({
     q: query,
     per_page: String(perPage),
@@ -187,14 +191,14 @@ export async function searchRepositoriesByQuery(
   })
   if (sort) search.set('sort', sort)
   search.set('order', order)
-  const { data } = await githubJson<{ total_count?: unknown; items?: unknown }>(
+  const { data } = await githubJson<{ total_count?: unknown; incomplete_results?: unknown; items?: unknown }>(
     `/search/repositories?${search.toString()}`,
     { token, timeoutMs: GITHUB_SEARCH_TIMEOUT_MS },
   )
   const items = Array.isArray(data?.items) ? data.items.map((item) => normalizeRepo(item)) : []
   const rawTotal = Number(data?.total_count)
   const total = Number.isFinite(rawTotal) && rawTotal >= 0 ? Math.trunc(rawTotal) : items.length
-  return { total, items }
+  return { total, incomplete: data?.incomplete_results === true, items }
 }
 
 interface SourceOutcome<T> {

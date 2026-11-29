@@ -58,6 +58,7 @@ interface QualifiedPool {
   failed: number
   scanned: number
   total: number
+  incomplete: boolean
   expiresAt: number
 }
 
@@ -281,6 +282,7 @@ function initialPool(): QualifiedPool {
     failed: 0,
     scanned: 0,
     total: 0,
+    incomplete: false,
     expiresAt: Date.now() + DISCOVER_CACHE_TTL_MS,
   }
 }
@@ -330,7 +332,8 @@ async function buildPool(
     )
     pool.total = search.total
     pool.nextPage += 1
-    if (search.items.length < SEARCH_PER_PAGE) pool.exhausted = true
+    pool.incomplete ||= search.incomplete
+    if (pool.incomplete || search.items.length < SEARCH_PER_PAGE) pool.exhausted = true
     const candidates = search.items
       .map((repo) => ({ repo, release: null }))
       .filter((item) => matchesCategory(item, query.category))
@@ -413,6 +416,7 @@ async function runDiscover(
       perPage: query.perPage,
       total: filtered === combined ? search.total : filtered.length,
       hasNext: query.page * query.perPage < (filtered === combined ? search.total : filtered.length),
+      incomplete: search.incomplete,
       items: filtered,
       verified,
       checked: checkedItems.length,
@@ -434,6 +438,7 @@ async function runDiscover(
     perPage: query.perPage,
     total: pool.items.length,
     hasNext: pool.items.length > query.page * query.perPage,
+    incomplete: pool.incomplete,
     items: pool.items.slice(start, start + query.perPage),
     verified: true,
     checked: pool.checked,
@@ -513,6 +518,7 @@ async function runStoreSearch(
       perPage: params.perPage,
       total: search.total,
       hasNext: params.page * params.perPage < search.total,
+      incomplete: search.incomplete,
       items: search.items.map((repo) => ({ repo, release: null })),
       verified: false,
       checked: 0,
@@ -533,6 +539,7 @@ async function runStoreSearch(
     perPage: params.perPage,
     total: pool.items.length,
     hasNext: pool.items.length > params.page * params.perPage,
+    incomplete: pool.incomplete,
     items: pool.items.slice(start, start + params.perPage),
     verified: true,
     checked: pool.checked,

@@ -543,7 +543,7 @@ describe('development github mirrors and accounts', () => {
           { id: 'fast', url: 'https://fast.example.com' },
           { id: 'headless', url: 'https://headless.example.com' },
           { id: 'broken', url: 'https://broken.example.com' },
-          { id: 'local', url: 'http://127.0.0.1:9000' },
+          { id: 'local', url: 'http://127.0.0.1' },
         ],
       },
     })
@@ -556,6 +556,11 @@ describe('development github mirrors and accounts', () => {
     expect(results.find((result) => result.id === 'local')).toMatchObject({ ok: false, error: 'blocked' })
     expect(requests.some((request) => request.url.includes('127.0.0.1'))).toBe(false)
     expect(requests.find((request) => request.url.includes('headless'))?.init?.method).toBe('HEAD')
+
+    const customPort = await call('POST', '/mirrors/probe', {
+      body: { mirrors: [{ id: 'port', url: 'https://mirror.example:8443' }] },
+    })
+    expect(customPort.status).toBe(400)
   })
 
   it('adds, lists and deletes a sanitized account', async () => {

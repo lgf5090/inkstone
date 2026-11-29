@@ -398,10 +398,7 @@ export async function assertPublicImageHttps(rawUrl: string, resolveHost?: HostR
     }
   } catch (error) {
     if (error instanceof ApiError) throw error
-    console.warn(
-      '[inkstone] DoH lookup failed for an image host; using the static guard',
-      error instanceof Error ? error.message : String(error),
-    )
+    throw ApiError.badRequest('That image host could not be resolved safely')
   }
   return url
 }

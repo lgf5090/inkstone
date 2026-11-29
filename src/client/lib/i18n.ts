@@ -73,6 +73,8 @@ const apiCodeMessages: Record<string, MessageKey> = {
     cloudflare_load_balancing_unavailable: 'api.error.cloudflare_load_balancing_unavailable',
     cloudflare_quota_exceeded: 'api.error.cloudflare_quota_exceeded',
     github_rate_limited: 'development.github.errors.rate_limited',
+    github_forbidden: 'development.github.errors.permission_required',
+    github_invalid_query: 'development.github.errors.invalid_query',
     github_token_invalid: 'development.github.errors.token_invalid',
     github_token_required: 'development.github.errors.token_required',
     github_not_found: 'development.github.errors.not_found',

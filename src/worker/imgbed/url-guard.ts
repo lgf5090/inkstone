@@ -1,8 +1,8 @@
 const MAX_URL_LENGTH = 2048
 
 export class UrlGuardError extends Error {
-  constructor(message: string) {
-    super(message)
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options)
     this.name = 'UrlGuardError'
   }
 }
@@ -99,12 +99,12 @@ export async function resolveWithDoh(hostname: string): Promise<string[]> {
       })
       if (!response.ok) throw new Error(`DoH HTTP ${response.status}`)
       const body = await response.json() as { Answer?: { type?: number; data?: string }[] }
+      const expectedType = type === 'A' ? 1 : 28
       for (const answer of body.Answer ?? []) {
-        if (answer.data) answers.push(stripBrackets(answer.data))
+        if (answer.type === expectedType && answer.data) answers.push(stripBrackets(answer.data))
       }
     } catch (error) {
-      if (type === 'AAAA') break
-      throw new UrlGuardError('The host name could not be resolved safely')
+      throw new UrlGuardError('The host name could not be resolved safely', { cause: error })
     }
   }
   return [...new Set(answers)]

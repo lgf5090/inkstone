@@ -57,6 +57,7 @@ export function RepoList({
   onRefresh,
   items,
   totalCount,
+  incomplete = false,
   savedTotal,
   savedTruncated,
   onLoadAllSaved,
@@ -107,6 +108,7 @@ export function RepoList({
   onRefresh: () => void
   items: GithubRepo[]
   totalCount: number
+  incomplete?: boolean
   savedTotal: number
   savedTruncated: boolean
   onLoadAllSaved: () => void
@@ -242,7 +244,7 @@ export function RepoList({
           <IconButton label={t('development.github.common.toggle_detail')} size="sm" className="size-8 md:size-8" onClick={toggleDetail} disabled={detailDisabled}><PanelRight size={15} /></IconButton>
         </div>
         {isExplore ? (
-          <div className="flex items-center gap-1.5 px-2 pb-2">
+          <div className="flex flex-wrap items-center gap-1.5 px-2 pb-2">
             <div className="github-filter-shortcuts min-w-0 flex-1 items-center gap-1 overflow-x-auto">
               {GITHUB_RANGE_OPTIONS.map((option) => {
                 const active = prefs.range === option.value
@@ -263,6 +265,7 @@ export function RepoList({
               <LanguageMenu value={prefs.language} onChange={(language) => onUpdatePrefs({ language }, draft)} />
             </div>
             <span className="ml-auto shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('development.github.repos.result_count', { count: formatNumber(totalCount) })}</span>
+            {incomplete && <span role="status" className="text-[length:var(--text-11)] text-[var(--warning)]">{t('development.github.repos.search_incomplete')}</span>}
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2 px-2 pb-2 text-[length:var(--text-11)] text-[var(--text-quaternary)]">

@@ -106,6 +106,7 @@ export function DiscoverList({
           {query ? t('development.github.store.search_results', { query }) : chartLabel(result)}
         </span>
         {result && <span className="text-[length:var(--text-11)] tabular-nums text-[var(--text-quaternary)]">{t('development.github.store.results', { count: formatNumber(result.total) })}</span>}
+        {result?.incomplete && <span role="status" className="text-[length:var(--text-11)] text-[var(--warning)]">{t('development.github.store.search_incomplete')}</span>}
         {loading && result && <Spinner size={12} className="text-[var(--text-quaternary)]" />}
         {result && (
           <span className="ml-auto flex items-center gap-1 text-[length:var(--text-10)] text-[var(--text-quaternary)]">

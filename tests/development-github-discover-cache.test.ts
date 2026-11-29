@@ -109,13 +109,22 @@ describe('github discover cache isolation', () => {
     expect(searches).toBe(4)
   })
 
+  it('surfaces incomplete GitHub search results through discover and store search', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ total_count: 1, incomplete_results: true, items: [repo(1)] })))
+    const actor = identity('user-incomplete')
+    const discovered = await discoverRepositories(query({ query: 'incomplete' }), null, undefined, actor)
+    expect(discovered.incomplete).toBe(true)
+    const stored = await searchStoreRepositories(storeParams({ q: 'incomplete' }), null, undefined, identity('user-incomplete-store'))
+    expect(stored.incomplete).toBe(true)
+  })
+
   it('coalesces concurrent identical anonymous searches', async () => {
     let resolveFetch!: (response: Response) => void
     const fetchMock = vi.fn(() => new Promise<Response>((resolve) => { resolveFetch = resolve }))
     vi.stubGlobal('fetch', fetchMock)
     const actor = identity('user-single-flight')
     const pending = Array.from({ length: 20 }, () => discoverRepositories(query({ query: 'single-flight' }), null, undefined, actor))
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     resolveFetch(searchResult([repo(1)]))
     const results = await Promise.all(pending)
     expect(results.every((result) => result.items[0]?.repo.id === 1)).toBe(true)

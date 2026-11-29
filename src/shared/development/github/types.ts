@@ -209,6 +209,7 @@ export interface GithubSearchParams {
 
 export interface GithubSearchResult {
   total: number
+  incomplete: boolean
   items: GithubRepo[]
 }
 
@@ -410,6 +411,7 @@ export interface GithubDiscoverResult {
   perPage: number
   total: number
   hasNext: boolean
+  incomplete: boolean
   items: GithubDiscoverItem[]
   verified: boolean
   checked: number

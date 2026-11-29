@@ -25,6 +25,7 @@ export const MAX_EXPORTS_PER_USER = 20
 export const MAX_EXPORT_TOTAL_BYTES = 64 * 1024 * 1024
 export const EXPORT_TTL_MS = 24 * 60 * 60 * 1000
 export const MAX_SEARCH_PAGE = 40
+export const MAX_GITHUB_SEARCH_RESULTS = 1000
 export const GITHUB_TIMEOUT_MS = 15_000
 export const GITHUB_SEARCH_TIMEOUT_MS = 12_000
 export const GITHUB_DETAIL_TIMEOUT_MS = 10_000

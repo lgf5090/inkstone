@@ -512,6 +512,7 @@ export function ReposPane({
             onRefresh={() => { if (isExplore) void search.refetch(); else void refreshLocal() }}
             items={listItems}
             totalCount={totalCount}
+            incomplete={Boolean(search.data?.incomplete)}
             savedTotal={repoTotal}
             savedTruncated={truncatedRepos}
             onLoadAllSaved={() => void loadAllRepos()}
