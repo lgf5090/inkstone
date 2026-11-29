@@ -711,11 +711,11 @@ npm run build
 | UI-STOP-04 | P1 | TODO | - | - |
 | DATA-FIX-01~08 | P1 | TODO | - | - |
 | UI-FIX-01~04 | P1 | TODO | - | - |
-| RES-01 | P1/P2 | DONE | 待提交 | 限流/并发/导出配额 69 项通过 |
-| RES-02 | P1/P2 | DONE | 待提交 | MCP 真实 tools/call 预算通过 |
+| RES-01 | P1/P2 | DONE | b09cc2e20 | 限流/并发/导出配额 69 项通过 |
+| RES-02 | P1/P2 | DONE | b09cc2e20 | MCP 真实 tools/call 预算通过 |
 | RES-03 | P1/P2 | DONE | 0cc784ce8 | D1 流预算/行上限 26 项通过 |
 | RES-04 | P1/P2 | DONE | ae9e9f9d9 | Agent 单步工具预算 6 项通过 |
-| RES-05 | P1/P2 | DONE | 待提交 | R2 失败批次保留与重试通过 |
+| RES-05 | P1/P2 | DONE | b09cc2e20 | R2 失败批次保留与重试通过 |
 | A11Y-01~06 | P1/P2 | TODO | - | - |
 | UI-RESP-01~02 | P2 | TODO | - | - |
 | PERF-UI-01 | P2 | TODO | - | - |
