@@ -6,6 +6,7 @@ import { renderElement, type RenderedElement } from '../src/client/lib/test-rend
 import { GithubApp } from '../src/client/features/development/github/GithubApp'
 import { useGithubStore } from '../src/client/features/development/github/store'
 import { clearGithubCache } from '../src/client/features/development/github/cache'
+import { navigateToAddress } from '../src/client/lib/app-history'
 
 const repo = {
   id: 1,
@@ -38,6 +39,7 @@ function mockFetch(): void {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input)
     if (url.includes('/search')) searchRequests.push(url)
+    if (url.includes('/repo-lookup')) return response({ ok: true, data: { repo } })
     if (url.includes('/repo-detail')) {
       return response({
         ok: true,
@@ -205,6 +207,65 @@ describe('GitHub module shell', () => {
     expect(row!.querySelector('button[aria-current="true"]')).not.toBeNull()
   })
 
+  it('loads a repository deep link and clears it when returning to the list route', async () => {
+    rendered = renderElement(<GithubApp />)
+    await settle()
+    act(() => navigateToAddress('/development/github/repos/octo/demo'))
+    await settle()
+    expect(rendered.container.querySelector('[data-slot="repo-detail"]')).not.toBeNull()
+    expect(window.location.pathname).toContain('/repos/octo/demo')
+    act(() => navigateToAddress('/development/github'))
+    await settle()
+    expect(rendered.container.querySelector('[data-slot="repo-detail"]')).toBeNull()
+  })
+
+  it('ignores a stale repository deep-link response', async () => {
+    const firstRepo = { ...repo, id: 2, name: 'first', fullName: 'octo/first' }
+    const secondRepo = { ...repo, id: 3, name: 'second', fullName: 'octo/second' }
+    const pending: { resolve?: (value: Response) => void } = {}
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/bootstrap')) {
+        return response({
+          ok: true,
+          data: {
+            tags: [], repos: [], gistTags: [], gists: [], mirrors: [], accounts: [],
+            capabilities: { exports: false },
+          },
+        })
+      }
+      if (url.includes('/repo-lookup') && url.includes('first')) {
+        return new Promise<Response>((resolve) => { pending.resolve = resolve })
+      }
+      if (url.includes('/repo-lookup')) return response({ ok: true, data: { repo: secondRepo } })
+      if (url.includes('/repo-detail')) {
+        return response({
+          ok: true,
+          data: {
+            fullName: 'octo/second', branchesCount: 1, branchesTruncated: false, defaultBranch: 'main',
+            tagsCount: 0, tagsTruncated: false, languages: [], releases: [], releasesTruncated: false,
+            readme: null, readmeHtmlUrl: null, warnings: [], rateLimited: false,
+          },
+        })
+      }
+      return response({ ok: true, data: {} })
+    }))
+    rendered = renderElement(<GithubApp />)
+    await settle()
+    act(() => navigateToAddress('/development/github/repos/octo/first'))
+    await settle()
+    expect(pending.resolve).toBeTruthy()
+    act(() => navigateToAddress('/development/github/repos/octo/second'))
+    await settle()
+    expect(rendered.container.textContent).toContain('octo/second')
+    await act(async () => {
+      pending.resolve?.(response({ ok: true, data: { repo: firstRepo } }))
+      for (let index = 0; index < 8; index += 1) await Promise.resolve()
+    })
+    expect(rendered.container.textContent).toContain('octo/second')
+    expect(rendered.container.textContent).not.toContain('octo/first')
+  })
+
   it('loads the full gist when bootstrap only carried a summary', async () => {
     const fullGist = {
       id: 'abcdef12',
@@ -265,5 +326,8 @@ describe('GitHub module shell', () => {
     act(() => row!.querySelector<HTMLButtonElement>('[data-slot="gist-select"]')!.click())
     await settle()
     expect(rendered.container.textContent ?? '').toContain('FULL-BODY')
+    act(() => navigateToAddress('/development/github/gists'))
+    await settle()
+    expect(rendered.container.querySelector('[data-slot="gist-detail"]')).toBeNull()
   })
 })

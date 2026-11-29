@@ -85,17 +85,16 @@ export class DurableObjectLimiter implements DurableObject {
     const limit = boundedInteger(body.limit, 120, 1, MAX_LIMIT)
     const windowMs = boundedInteger(body.windowMs, 60_000, 1_000, MAX_WINDOW_MS)
 
-    let result: { allowed: boolean; retryAfter: number } = { allowed: false, retryAfter: 1 }
-    await this.state.blockConcurrencyWhile(async () => {
+    const result = await this.state.storage.transaction(async (tx) => {
       const now = Date.now()
       const storageKey = `${BUCKET_PREFIX}${key}`
-      const stored = await this.state.storage.get<Bucket>(storageKey)
+      const stored = await tx.get<Bucket>(storageKey)
       const current = stored && stored.resetAt > now
         ? stored
         : { count: 0, resetAt: now + windowMs }
       current.count += 1
-      await this.state.storage.put(storageKey, current)
-      result = {
+      await tx.put(storageKey, current)
+      return {
         allowed: current.count <= limit,
         retryAfter: Math.max(1, Math.ceil((current.resetAt - now) / 1_000)),
       }

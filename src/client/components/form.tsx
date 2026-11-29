@@ -15,7 +15,7 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react'
-import { Check } from 'lucide-react'
+import { Check, Minus } from 'lucide-react'
 import { cn } from '../lib/cn'
 import { isImeComposing } from '../lib/ime'
 import { Tooltip } from './overlay'
@@ -651,6 +651,7 @@ export function Checkbox({
   ariaLabel,
   className,
   disabled,
+  indeterminate = false,
 }: {
   checked: boolean
   onChange: (next: boolean) => void
@@ -659,12 +660,14 @@ export function Checkbox({
   className?: string
   /** A control that cannot be answered yet: shown, named, and skipped by the keyboard. */
   disabled?: boolean
+  indeterminate?: boolean
 }) {
+  const active = checked || indeterminate
   return (
     <button
       type="button"
       role="checkbox"
-      aria-checked={checked}
+      aria-checked={indeterminate ? 'mixed' : checked}
       aria-label={ariaLabel}
       disabled={disabled}
       onClick={() => onChange(!checked)}
@@ -677,12 +680,12 @@ export function Checkbox({
       <span
         className={cn(
           'inline-flex size-[15px] shrink-0 items-center justify-center rounded-[5px] border transition-colors duration-[var(--dur-fast)]',
-          checked
+          active
             ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-contrast)]'
             : 'border-[var(--border-strong)] bg-[var(--bg-inset)]',
         )}
       >
-        {checked && <Check size={11} strokeWidth={3} />}
+        {indeterminate ? <Minus size={11} strokeWidth={3} /> : checked ? <Check size={11} strokeWidth={3} /> : null}
       </span>
       {label && <span className="text-[var(--text-secondary)]">{label}</span>}
     </button>

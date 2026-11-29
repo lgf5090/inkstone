@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { GistFilesPatch, GistItem, GistPrefs, GistViewId, SavedGist } from '@shared/development/github/types'
-import { GIST_ALL_VIEW, GIST_FAV_VIEW, GIST_MY_GITHUB_VIEW, GIST_PINNED_VIEW, GIST_EXPLORE_VIEW, extractUsernameFromView, isRemoteView } from '@shared/development/github/types'
+import { GIST_ALL_VIEW, GIST_MY_GITHUB_VIEW, GIST_EXPLORE_VIEW, extractUsernameFromView, isRemoteView } from '@shared/development/github/types'
 import { MAX_GIST_DATA_BYTES } from '@shared/development/github/limits'
 import { utf8ByteLength } from '@shared/text-utils'
 import { t } from '../../../../lib/i18n'
@@ -9,8 +9,8 @@ import { useGithubStore } from '../store'
 import { loadGistPrefs, loadGistViewMode, saveGistPrefs, saveGistViewMode } from '../prefs'
 import { useGistDetailRemote, useRemoteGists } from '../cache'
 import { githubApi } from '../api'
-import { gistAddress } from '../routes'
-import { sortGists } from '../lib/filters'
+import { gistAddress, tabAddress } from '../routes'
+import { filterGists, sortGists } from '../lib/filters'
 import { buildGistFilesPatch } from '../lib/gist-files'
 import { GithubPanes } from '../GithubPanes'
 import { ModuleTabs, type GithubTab } from './ModuleTabs'
@@ -93,7 +93,8 @@ export function GistsPane({
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string | null>(null)
   const [deepLinkGist, setDeepLinkGist] = useState<GistItem | null>(null)
-  const lookupRef = useRef<string | null>(null)
+  const lookupSequenceRef = useRef(0)
+  const previousDeepLinkRef = useRef<string | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -110,32 +111,32 @@ export function GistsPane({
   const remote = isRemoteView(selectedView)
   const remoteUsername = extractUsernameFromView(selectedView)
   const remoteType = selectedView === GIST_EXPLORE_VIEW ? 'public' : selectedView === GIST_MY_GITHUB_VIEW ? 'mine' : 'user'
+  const remoteAccountId = selectedView === GIST_MY_GITHUB_VIEW
+    ? activeAccountId
+    : accounts.find((account) => account.username.toLowerCase() === remoteUsername?.toLowerCase())?.id ?? null
   const remoteQuery = useRemoteGists(
     remoteType,
     remoteUsername,
     remotePage,
     remote && active,
-    selectedView === GIST_MY_GITHUB_VIEW ? activeAccountId : null,
+    remoteAccountId,
   )
-  const remoteDetail = useGistDetailRemote(remote && active ? selectedRemoteId : null)
+  const remoteDetail = useGistDetailRemote(remote && active ? selectedRemoteId : null, remoteAccountId)
   const remoteItems = useMemo(() => (remoteQuery.data?.items ?? []).map((gist) => wrapRemote(gist, gists.find((local) => local.id === gist.id))), [remoteQuery.data, gists])
   const filteredRemote = useMemo(() => {
     const needle = query.trim().toLowerCase()
     return needle ? remoteItems.filter((gist) => gist.description.toLowerCase().includes(needle) || gist.data.files.some((file) => file.filename.toLowerCase().includes(needle) || file.content.toLowerCase().includes(needle))) : remoteItems
   }, [remoteItems, query])
   const filteredLocal = useMemo(() => {
-    let list = gists
-    if (selectedView === GIST_PINNED_VIEW) list = gists.filter((gist) => gist.pinned)
-    else if (selectedView === GIST_FAV_VIEW) list = gists.filter((gist) => gist.favorited)
-    else if (selectedView.startsWith('tag:')) { const tag = selectedView.slice(4); list = gists.filter((gist) => gist.tagIds.includes(tag)) }
+    const inView = filterGists(gists, selectedView, '', gistTags)
     const needle = query.trim().toLowerCase()
-    if (needle) {
-      list = searchIds
-        ? list.filter((gist) => searchIds.has(gist.id))
-        : list.filter((gist) => gist.description.toLowerCase().includes(needle) || gist.data.files.some((file) => file.filename.toLowerCase().includes(needle) || (file.preview ?? '').toLowerCase().includes(needle)))
-    }
+    const list = !needle
+      ? inView
+      : searchIds
+        ? inView.filter((gist) => searchIds.has(gist.id))
+        : filterGists(inView, selectedView, needle, gistTags)
     return sortGists(list, prefs)
-  }, [gists, selectedView, query, prefs, searchIds])
+  }, [gists, gistTags, selectedView, query, prefs, searchIds])
   const items = remote ? filteredRemote : filteredLocal
   const selectedLocal = gists.find((gist) => gist.id === selectedGistId) ?? null
   const selectedRemote = remote ? remoteItems.find((gist) => gist.id === selectedRemoteId) ?? null : null
@@ -157,7 +158,29 @@ export function GistsPane({
   useEffect(() => { setRemotePage(1) }, [selectedView])
 
   useEffect(() => {
-    if (!deepLinkGistId) return
+    setSelectedIds((previous) => (previous.size === 0 ? previous : new Set()))
+  }, [query, selectedView, remotePage])
+
+  useEffect(() => {
+    if (selectedRemoteId && remote && !selectedRemote) setSelectedRemoteId(null)
+  }, [selectedRemoteId, selectedRemote, remote])
+
+  useEffect(() => {
+    if (selectedGistId && !selectedLocal && deepLinkGist?.id !== selectedGistId) setSelectedGistId(null)
+  }, [selectedGistId, selectedLocal, deepLinkGist?.id])
+
+  useEffect(() => {
+    const sequence = ++lookupSequenceRef.current
+    const previous = previousDeepLinkRef.current
+    previousDeepLinkRef.current = deepLinkGistId
+    if (!deepLinkGistId) {
+      if (previous) {
+        setSelectedGistId(null)
+        setSelectedRemoteId(null)
+        setDeepLinkGist(null)
+      }
+      return
+    }
     const local = gists.find((gist) => gist.id === deepLinkGistId)
     if (local) {
       if (selectedGistId !== local.id) {
@@ -167,17 +190,20 @@ export function GistsPane({
       return
     }
     if (deepLinkGist?.id === deepLinkGistId) return
-    if (lookupRef.current === deepLinkGistId) return
-    lookupRef.current = deepLinkGistId
-    void githubApi.gistDetail(deepLinkGistId)
+    const controller = new AbortController()
+    void githubApi.gistDetail(deepLinkGistId, activeAccountId, controller.signal)
       .then((gist) => {
+        if (controller.signal.aborted || sequence !== lookupSequenceRef.current) return
+        setSelectedView(GIST_ALL_VIEW)
         setDeepLinkGist(gist)
         setSelectedGistId(gist.id)
       })
       .catch((error) => {
+        if (controller.signal.aborted || sequence !== lookupSequenceRef.current) return
         toast({ title: t('development.github.gists.deep_link_missing'), description: causeText(error), tone: 'danger' })
       })
-  }, [deepLinkGistId, gists, selectedGistId, deepLinkGist?.id, toast])
+    return () => controller.abort()
+  }, [deepLinkGistId, gists, selectedGistId, deepLinkGist?.id, activeAccountId, toast])
 
   const needle = query.trim()
   useEffect(() => {
@@ -269,6 +295,7 @@ export function GistsPane({
     setSelectedRemoteId(null)
     setSelectedIds(new Set())
     setQuery('')
+    navigateToAddress(tabAddress('gists'))
   }
   const toggleExpand = (id: string) => setExpanded((previous) => { const next = new Set(previous); if (next.has(id)) next.delete(id); else next.add(id); return next })
   const persist = (gist: SavedGist) => upsertGist({ ...gist, updatedAt: Date.now() })
@@ -287,7 +314,7 @@ export function GistsPane({
     let data = gist.data
     if (data.files.some((file) => !file.content && file.size > 0)) {
       try {
-        data = await githubApi.gistDetail(gist.id)
+        data = await githubApi.gistDetail(gist.id, remoteAccountId)
       } catch (cause) {
         toast({ title: cause instanceof Error ? cause.message : t('development.github.common.load_failed'), tone: 'danger' })
         return
@@ -300,6 +327,7 @@ export function GistsPane({
     const now = Date.now()
     await persist({ id: gist.id, description: data.description, url: data.url, data, tagIds: [], pinned: false, favorited: false, notes: '', createdAt: now, updatedAt: now })
     setSelectedGistId(gist.id)
+    navigateToAddress(gistAddress(gist.id))
   }
   const check = (id: string, next: boolean) => setSelectedIds((previous) => { const set = new Set(previous); if (next) set.add(id); else set.delete(id); return set })
   const selectAll = () => setSelectedIds((previous) => { const all = items.length > 0 && items.every((gist) => previous.has(gist.id)); const next = new Set(previous); items.forEach((gist) => { if (all) next.delete(gist.id); else next.add(gist.id) }); return next })
@@ -319,7 +347,7 @@ export function GistsPane({
       if (!canEditRemote) return
       const ok = await confirm({ title: t('development.github.gists.delete_title'), description: t('development.github.gists.delete_remote_desc', { description: detailGist?.description ?? id }), confirmLabel: t('development.github.gists.confirm_delete'), tone: 'danger' })
       if (!ok) return
-      try { await githubApi.deleteRemoteGist(id); if (savedRemoteIds.has(id)) void deleteGist(id); setSelectedRemoteId(null); void remoteQuery.refetch() }
+      try { await githubApi.deleteRemoteGist(id, remoteAccountId); if (savedRemoteIds.has(id)) void deleteGist(id); setSelectedRemoteId(null); void remoteQuery.refetch() }
       catch (cause) { toast({ title: cause instanceof Error ? cause.message : t('development.github.gists.delete_failed'), tone: 'danger' }) }
       return
     }
@@ -332,7 +360,7 @@ export function GistsPane({
     const updated = await githubApi.updateRemoteGist(gist.id, {
       description: gist.description,
       ...(Object.keys(files).length > 0 ? { files } : {}),
-    })
+    }, remoteAccountId)
     setSelectedRemoteId(updated.id)
     const local = gists.find((entry) => entry.id === gist.id)
     if (local) persist({ ...local, data: updated, updatedAt: Date.now() })
@@ -354,13 +382,14 @@ export function GistsPane({
       tone: 'danger',
     })
     if (!ok) return
+    const ownerAccountId = accounts.find((account) => account.username.toLowerCase() === detailGist.owner?.login.toLowerCase())?.id ?? null
     try {
-      const remoteGist = await githubApi.remoteGistDetail(selectedLocal.id)
+      const remoteGist = await githubApi.remoteGistDetail(selectedLocal.id, ownerAccountId)
       const patch = buildGistFilesPatch(remoteGist.files, detailGist.files)
       const updated = await githubApi.updateRemoteGist(selectedLocal.id, {
         description: detailGist.description,
         ...(Object.keys(patch).length > 0 ? { files: patch } : {}),
-      })
+      }, ownerAccountId)
       persist({ ...selectedLocal, description: updated.description, url: updated.url, data: updated, updatedAt: Date.now() })
       toast({ title: t('development.github.gists.push_done'), tone: 'success' })
     } catch (cause) {
@@ -388,7 +417,21 @@ export function GistsPane({
         sidebarFooter={<SidebarFooter onOpenAccounts={onOpenAccounts} onOpenMirrors={onOpenMirrors} currentMirrorName={currentMirror?.name} />}
         detailDisabled={!detailGist}
         detailKey={remote ? selectedRemoteId : selectedGistId}
-        sidebar={<GistSidebar tags={gistTags} savedGists={gists} selectedView={selectedView} onSelect={selectView} expanded={expanded} onToggleExpand={toggleExpand} onManageTags={() => setTagManagerOpen(true)} onCreate={() => setCreateOpen(true)} onImport={() => setImportOpen(true)} accounts={accounts} />}
+        active={active}
+        sidebar={({ closeSidebar }) => (
+          <GistSidebar
+            tags={gistTags}
+            savedGists={gists}
+            selectedView={selectedView}
+            onSelect={(view) => { selectView(view); closeSidebar() }}
+            expanded={expanded}
+            onToggleExpand={toggleExpand}
+            onManageTags={() => { setTagManagerOpen(true); closeSidebar() }}
+            onCreate={() => { setCreateOpen(true); closeSidebar() }}
+            onImport={() => { setImportOpen(true); closeSidebar() }}
+            accounts={accounts}
+          />
+        )}
         list={({ toggleSidebar, toggleDetail, detailDisabled }) => (
           <GistList
             query={query}
@@ -450,7 +493,7 @@ export function GistsPane({
             : <GistDetail gist={detailGist} notes={remote ? '' : selectedLocal?.notes ?? ''} readOnly={remote ? !canEditRemote : !selectedLocal} exportsEnabled={exportsEnabled} exportable={!remote && Boolean(selectedLocal)} onUpdateNotes={remote || !selectedLocal ? undefined : updateNotes} onUpdateGist={remote ? updateRemote : selectedLocal ? updateLocal : undefined} onDeleteGist={remote || selectedLocal ? (id) => void deleteOne(id) : undefined} onOpenExportHistory={exportsEnabled ? () => setExportHistoryOpen(true) : undefined} onPushToGithub={canPushLocal ? pushLocal : undefined} />}
       />
       <TagManager open={tagManagerOpen} onClose={() => setTagManagerOpen(false)} tags={gistTags} title={t('development.github.tags.manage_gist_title')} description={t('development.github.tags.manage_gist_desc')} onAdd={addTag} onUpdate={editTag} onDelete={(id) => void deleteGistTag(id)} />
-      <GistImportDialog open={importOpen} onClose={() => setImportOpen(false)} onImport={(gist) => { if (!snapshotFits(gist)) { toast({ title: snapshotTooLarge(), tone: 'danger' }); return } const now = Date.now(); persist({ id: gist.id, description: gist.description, url: gist.url, data: gist, tagIds: [], pinned: false, favorited: false, notes: '', createdAt: now, updatedAt: now }); setSelectedView(GIST_ALL_VIEW); setSelectedGistId(gist.id) }} />
+      <GistImportDialog open={importOpen} onClose={() => setImportOpen(false)} accountId={activeAccountId} onImport={(gist) => { if (!snapshotFits(gist)) { toast({ title: snapshotTooLarge(), tone: 'danger' }); return } const now = Date.now(); persist({ id: gist.id, description: gist.description, url: gist.url, data: gist, tagIds: [], pinned: false, favorited: false, notes: '', createdAt: now, updatedAt: now }); setSelectedView(GIST_ALL_VIEW); setSelectedGistId(gist.id); navigateToAddress(gistAddress(gist.id)) }} />
       <GistCreateDialog open={createOpen} onClose={() => setCreateOpen(false)} accountCount={accounts.length} accounts={accounts} activeAccountId={activeAccountId} onOpenAccounts={() => { setCreateOpen(false); onOpenAccounts() }} onCreate={async (gist) => { await saveLocal(wrapRemote(gist, undefined)); setSelectedView(GIST_ALL_VIEW) }} />
       <ExportHistoryDialog open={exportHistoryOpen} onClose={() => setExportHistoryOpen(false)} />
     </>

@@ -7,9 +7,8 @@ import type {
 } from '@shared/development/github/types'
 import { utf8ByteLength } from '@shared/text-utils'
 import type { Env } from '../../env'
-import { idChunks } from '../../db/writes'
 import { ApiError } from '../../lib/errors'
-import { deleteExpiredExports, listExpiredExports } from './store'
+import { deleteExport, listExpiredExports } from './store'
 
 export const EXPORT_CONTENT_TYPES: Record<GithubExportFormat, string> = {
   json: 'application/json; charset=utf-8',
@@ -182,15 +181,24 @@ export async function cleanupExpiredExports(
   const bucket = storageBucket(env)
   const cutoff = Date.now() - EXPORT_TTL_MS
   const expired = await listExpiredExports(db, userId, cutoff)
-  if (expired.length === 0) return
-  for (const chunk of idChunks(expired.map((record) => record.r2Key), 1000)) {
+  for (const record of expired) {
     try {
-      await bucket.delete(chunk)
+      await bucket.delete(record.r2Key)
+      await deleteExport(db, userId, record.id)
     } catch (error) {
-      console.warn('[inkstone] Cleaning up expired development github exports failed:', error)
+      console.warn('[inkstone] Cleaning up an expired development github export failed:', error)
     }
   }
-  await deleteExpiredExports(db, userId, cutoff)
+}
+
+export async function cleanupAllExpiredGithubExports(env: Env): Promise<void> {
+  if (!env.FILES) return
+  const cutoff = Date.now() - EXPORT_TTL_MS
+  const { results } = await env.DB
+    .prepare('SELECT DISTINCT user_id FROM development_github_exports WHERE created_at < ?1 LIMIT 100')
+    .bind(cutoff)
+    .all<{ user_id: string }>()
+  for (const row of results) await cleanupExpiredExports(env, env.DB, row.user_id)
 }
 
 export function exportFileView(

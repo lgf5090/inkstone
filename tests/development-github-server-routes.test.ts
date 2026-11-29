@@ -8,7 +8,7 @@ import type { AppBindings, Env } from '../src/worker/env'
 import { errorResponse } from '../src/worker/lib/errors'
 import { developmentGithubRoutes } from '../src/worker/routes/development-github'
 import type { GithubAccountView, GithubExportFile, GithubMirrorProbeResult } from '../src/shared/development/github/types'
-import { EXPORT_TTL_MS } from '../src/shared/development/github/limits'
+import { EXPORT_TTL_MS, MAX_EXPORTS_PER_USER } from '../src/shared/development/github/limits'
 import { makeD1 } from './doubles/d1-sqlite'
 import {
   testBindings,
@@ -22,6 +22,8 @@ const USER_A = '0123456789abcdefghjkmnpqrs'
 const USER_B = '0123456789abcdefghjkmnpqrt'
 const GIST_ID = 'abcdef12'
 const TOKEN = 'ghp_route_token_1234567890'
+const TOKEN_A = 'ghp_route_token_a_1234567890'
+const TOKEN_B = 'ghp_route_token_b_1234567890'
 
 interface Envelope<T> {
   ok?: boolean
@@ -161,9 +163,9 @@ function gistBody(id: string, tagIds: string[] = []): Record<string, unknown> {
   }
 }
 
-async function createAccount(login = 'octocat'): Promise<GithubAccountView> {
+async function createAccount(login = 'octocat', token = TOKEN): Promise<GithubAccountView> {
   stubGithub((url) => jsonResponse({ login, avatar_url: `https://avatar/${login}` }))
-  const response = await call('POST', '/accounts', { body: { token: TOKEN } })
+  const response = await call('POST', '/accounts', { body: { token } })
   expect(response.status).toBe(200)
   const envelope = await bodyOf<{ account: GithubAccountView }>(response)
   expect(envelope.ok).toBe(true)
@@ -216,14 +218,18 @@ describe('development github routes authentication and bootstrap', () => {
       accounts: [],
       mirrors: [
         {
-          id: 'gh-proxy',
-          name: 'gh-proxy',
-          url: 'https://gh-proxy.com',
+          id: 'github',
+          name: 'GitHub',
+          url: '',
           enabled: true,
         },
       ],
       capabilities: { exports: true },
     })
+    const saved = await call('PUT', '/mirrors', {
+      body: { mirrors: [{ id: 'github', name: 'GitHub', url: '', enabled: true }] },
+    })
+    expect(saved.status).toBe(200)
   })
 
   it('reports exports unavailable when file storage is absent', async () => {
@@ -385,6 +391,11 @@ describe('development github tags and repositories', () => {
     expect(
       (await call('PUT', '/collections/other', { body: { name: 'curated' } })).status,
     ).toBe(400)
+    expect((await call('PUT', '/collections/other', { body: { name: 'Other', parentId: 'missing' } })).status).toBe(400)
+    expect((await call('PUT', '/collections/curated', { body: { name: 'Curated', parentId: 'curated' } })).status).toBe(400)
+    expect((await call('PUT', '/collections/child', { body: { name: 'Child', parentId: 'curated' } })).status).toBe(200)
+    expect((await call('PUT', '/collections/curated', { body: { name: 'Curated', parentId: 'child' } })).status).toBe(400)
+    expect((await call('DELETE', '/collections/child')).status).toBe(200)
     const missing = await call('PUT', '/collections/other', {
       body: { name: 'Other', repoIds: ['999'] },
     })
@@ -507,7 +518,7 @@ describe('development github mirrors and accounts', () => {
 
     const empty = await call('PUT', '/mirrors', { body: { mirrors: [] } })
     expect((await bodyOf<{ mirrors: Array<{ id: string }> }>(empty)).data?.mirrors[0]?.id).toBe(
-      'gh-proxy',
+      'github',
     )
   })
 
@@ -532,7 +543,7 @@ describe('development github mirrors and accounts', () => {
           { id: 'fast', url: 'https://fast.example.com' },
           { id: 'headless', url: 'https://headless.example.com' },
           { id: 'broken', url: 'https://broken.example.com' },
-          { id: 'local', url: 'http://127.0.0.1:9000' },
+          { id: 'local', url: 'http://127.0.0.1' },
         ],
       },
     })
@@ -545,6 +556,11 @@ describe('development github mirrors and accounts', () => {
     expect(results.find((result) => result.id === 'local')).toMatchObject({ ok: false, error: 'blocked' })
     expect(requests.some((request) => request.url.includes('127.0.0.1'))).toBe(false)
     expect(requests.find((request) => request.url.includes('headless'))?.init?.method).toBe('HEAD')
+
+    const customPort = await call('POST', '/mirrors/probe', {
+      body: { mirrors: [{ id: 'port', url: 'https://mirror.example:8443' }] },
+    })
+    expect(customPort.status).toBe(400)
   })
 
   it('adds, lists and deletes a sanitized account', async () => {
@@ -616,6 +632,15 @@ describe('development github proxies', () => {
       last = (await call('GET', '/search?q=x', { user })).status
     }
     expect(last).toBe(429)
+  })
+
+  it('shares the anonymous search budget across application users', async () => {
+    stubGithub(() => jsonResponse({ total_count: 0, items: [] }))
+    expect((await call('GET', '/search?q=x', { user: USER_A })).status).toBe(200)
+    for (let index = 0; index < 9; index += 1) {
+      expect((await call('GET', '/search?q=x', { user: USER_B })).status).toBe(200)
+    }
+    expect((await call('GET', '/search?q=x', { user: USER_A })).status).toBe(429)
   })
 
   it('proxies README images and rejects non-images', async () => {
@@ -820,6 +845,44 @@ describe('development github proxies', () => {
     expect(calls).toBe(1)
   })
 
+  it('uses the selected account for private gist reads and writes', async () => {
+    const alice = await createAccount('alice', TOKEN_A)
+    const bob = await createAccount('bob', TOKEN_B)
+    sqlite.prepare('UPDATE development_github_accounts SET updated_at = ? WHERE user_id = ? AND id = ?')
+      .run(Date.now() + 1_000, USER_A, bob.id)
+    const raw = {
+      id: GIST_ID,
+      description: 'Alice private gist',
+      html_url: 'https://gist.github.com/abcdef12',
+      public: false,
+      owner: { login: 'alice', avatar_url: '' },
+      files: {},
+      created_at: '2024-01-01T00:00:00Z',
+      updated_at: '2024-01-02T00:00:00Z',
+    }
+    stubGithub((url, init) => {
+      const authorized = new Headers(init?.headers).get('authorization')
+      if (authorized !== `Bearer ${TOKEN_A}`) return new Response(null, { status: 404 })
+      if (init?.method === 'DELETE') return new Response(null, { status: 204 })
+      return jsonResponse(init?.method === 'PATCH' ? { ...raw, description: 'Updated' } : raw)
+    })
+
+    const detail = await call('GET', `/gist/detail?gist=${GIST_ID}&account=${alice.id}`)
+    expect(detail.status).toBe(200)
+    const remote = await call('GET', `/gist/github-gists/${GIST_ID}?account=${alice.id}`)
+    expect(remote.status).toBe(200)
+    expect((await call('GET', `/gist/github-gists/${GIST_ID}`)).status).toBe(404)
+
+    const updated = await call('PATCH', `/gist/github-gists/${GIST_ID}`, {
+      body: { description: 'Updated', account: alice.id },
+    })
+    expect(updated.status).toBe(200)
+    expect((await call('PATCH', `/gist/github-gists/${GIST_ID}`, {
+      body: { description: 'Wrong account', account: bob.id },
+    })).status).toBe(404)
+    expect((await call('DELETE', `/gist/github-gists/${GIST_ID}?account=${alice.id}`)).status).toBe(200)
+  })
+
   it('checks gist ownership before updating or deleting', async () => {
     const noAccount = await call('PATCH', `/gist/github-gists/${GIST_ID}`, {
       body: { description: 'Updated' },
@@ -993,6 +1056,31 @@ describe('development github exports', () => {
     })
     expect(response.status).toBe(503)
     expect((await bodyOf(response)).error?.code).toBe('storage_unavailable')
+  })
+
+  it('keeps the export record when R2 deletion fails', async () => {
+    await createLocalGist()
+    const created = await call('POST', `/gists/${GIST_ID}/exports`, { body: { format: 'md' } })
+    const exported = (await bodyOf<{ export: GithubExportFile }>(created)).data!.export
+    bucket.delete = async () => { throw new Error('r2 unavailable') }
+    expect((await call('DELETE', `/exports/${exported.id}`)).status).toBe(500)
+    const row = sqlite.prepare('SELECT COUNT(*) AS count FROM development_github_exports WHERE user_id = ? AND id = ?').get(USER_A, exported.id) as { count: number }
+    expect(row.count).toBe(1)
+  })
+
+  it('rejects a new export at the quota and removes its uncompensated object', async () => {
+    await createLocalGist()
+    for (let index = 0; index < MAX_EXPORTS_PER_USER; index += 1) {
+      sqlite.prepare(`INSERT INTO development_github_exports
+        (user_id, id, filename, format, r2_key, size, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .run(USER_A, `existing-${index}`, 'gist.md', 'md', `development/github/md/${USER_A}/existing-${index}.md`, 1, Date.now())
+    }
+    const response = await call('POST', `/gists/${GIST_ID}/exports`, { body: { format: 'md' } })
+    expect(response.status).toBe(429)
+    expect(bucket.objects.size).toBe(0)
+    const row = sqlite.prepare('SELECT COUNT(*) AS count FROM development_github_exports WHERE user_id = ?').get(USER_A) as { count: number }
+    expect(row.count).toBe(MAX_EXPORTS_PER_USER)
   })
 
   it('refuses and removes an expired export', async () => {

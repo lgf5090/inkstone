@@ -27,13 +27,12 @@ describe('GitHub README image host resolution', () => {
     ).rejects.toMatchObject({ status: 400 })
   })
 
-  it('falls back to the static guard when DNS lookup fails', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    const url = await assertPublicImageHttps('https://cdn.example.com/a.png', async () => {
-      throw new Error('DoH offline')
-    })
-    expect(url.hostname).toBe('cdn.example.com')
-    expect(warn).toHaveBeenCalledOnce()
+  it('fails closed when DNS lookup fails', async () => {
+    await expect(
+      assertPublicImageHttps('https://cdn.example.com/a.png', async () => {
+        throw new Error('DoH offline')
+      }),
+    ).rejects.toMatchObject({ status: 400, message: 'That image host could not be resolved safely' })
   })
 
   it('re-checks the resolved address on every redirect hop', async () => {

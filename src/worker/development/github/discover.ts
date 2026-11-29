@@ -31,9 +31,15 @@ export interface TrackedLookup {
   byRepoId: Map<string, GithubTrackedApp>
 }
 
+export interface GithubDiscoverIdentity {
+  userId: string
+  accountId: string | null
+  accountUpdatedAt: number
+}
+
 export function createTrackedLookup(apps: readonly GithubTrackedApp[]): TrackedLookup {
   return {
-    signature: apps.map((app) => `${app.repoId}:${app.updatedAt}:${app.latestTag}:${app.installedTag}:${app.updateCheckEnabled ? 1 : 0}:${app.skippedTag}`).join('|'),
+    signature: JSON.stringify(apps.map((app) => [app.repoId, app.updatedAt, app.latestTag, app.installedTag, app.updateCheckEnabled, app.skippedTag])),
     byRepoId: new Map(apps.map((app) => [app.repoId, app])),
   }
 }
@@ -52,14 +58,23 @@ interface QualifiedPool {
   failed: number
   scanned: number
   total: number
+  incomplete: boolean
   expiresAt: number
 }
 
 const resultCache = new Map<string, CachedResult>()
 const poolCache = new Map<string, QualifiedPool>()
+const resultInflight = new Map<string, Promise<GithubDiscoverResult>>()
+const poolInflight = new Map<string, Promise<QualifiedPool>>()
 
-function cacheKey(query: GithubDiscoverQuery, authenticated: boolean, trackedSignature = ''): string {
-  return [
+function cacheKey(
+  query: GithubDiscoverQuery,
+  token: string | null,
+  trackedSignature: string,
+  identity: GithubDiscoverIdentity,
+): string {
+  return JSON.stringify([
+    'discover',
     query.chart,
     query.platform,
     query.topic,
@@ -68,13 +83,16 @@ function cacheKey(query: GithubDiscoverQuery, authenticated: boolean, trackedSig
     query.language,
     query.updated,
     query.tracked,
-    query.installerOnly ? 'installer' : 'all',
+    query.installerOnly,
     query.updateStatus,
     query.sort,
     query.order,
-    authenticated ? 'auth' : 'anon',
+    Boolean(token),
+    identity.userId,
+    identity.accountId,
+    identity.accountUpdatedAt,
     trackedSignature,
-  ].join('|')
+  ])
 }
 
 function readCache(key: string): GithubDiscoverResult | null {
@@ -95,6 +113,18 @@ function writeCache(key: string, value: GithubDiscoverResult): void {
     if (oldest === undefined) break
     resultCache.delete(oldest)
   }
+}
+
+function cachedResult(key: string, load: () => Promise<GithubDiscoverResult>): Promise<GithubDiscoverResult> {
+  const cached = readCache(key)
+  if (cached) return Promise.resolve(cached)
+  const pending = resultInflight.get(key)
+  if (pending) return pending
+  const next = load().finally(() => {
+    if (resultInflight.get(key) === next) resultInflight.delete(key)
+  })
+  resultInflight.set(key, next)
+  return next
 }
 
 function dayString(now: Date): string {
@@ -203,6 +233,8 @@ function needsQualification(query: GithubDiscoverQuery, token: string | null): b
     || query.query.trim() !== ''
     || query.category !== 'all'
     || query.installerOnly
+    || query.tracked !== 'any'
+    || query.updateStatus !== 'any'
 }
 
 function keepsItem(item: GithubDiscoverItem, query: GithubDiscoverQuery, tracked?: TrackedLookup): boolean {
@@ -250,11 +282,28 @@ function initialPool(): QualifiedPool {
     failed: 0,
     scanned: 0,
     total: 0,
+    incomplete: false,
     expiresAt: Date.now() + DISCOVER_CACHE_TTL_MS,
   }
 }
 
-async function ensurePool(
+function ensurePool(
+  key: string,
+  query: GithubDiscoverQuery,
+  token: string,
+  target: number,
+  tracked?: TrackedLookup,
+): Promise<QualifiedPool> {
+  const pending = poolInflight.get(key)
+  if (pending) return pending
+  const next = buildPool(key, query, token, target, tracked).finally(() => {
+    if (poolInflight.get(key) === next) poolInflight.delete(key)
+  })
+  poolInflight.set(key, next)
+  return next
+}
+
+async function buildPool(
   key: string,
   query: GithubDiscoverQuery,
   token: string,
@@ -283,7 +332,8 @@ async function ensurePool(
     )
     pool.total = search.total
     pool.nextPage += 1
-    if (search.items.length < SEARCH_PER_PAGE) pool.exhausted = true
+    pool.incomplete ||= search.incomplete
+    if (pool.incomplete || search.items.length < SEARCH_PER_PAGE) pool.exhausted = true
     const candidates = search.items
       .map((repo) => ({ repo, release: null }))
       .filter((item) => matchesCategory(item, query.category))
@@ -317,16 +367,24 @@ async function ensurePool(
   return pool
 }
 
-export async function discoverRepositories(
+export function discoverRepositories(
   query: GithubDiscoverQuery,
   token: string | null,
-  tracked?: TrackedLookup,
+  tracked: TrackedLookup | undefined,
+  identity: GithubDiscoverIdentity,
 ): Promise<GithubDiscoverResult> {
-  const poolKey = cacheKey(query, Boolean(token), tracked?.signature)
-  const resultKey = `${query.page}|${poolKey}`
-  const cached = readCache(resultKey)
-  if (cached) return cached
+  const poolKey = cacheKey(query, token, tracked?.signature ?? '', identity)
+  const resultKey = JSON.stringify([query.page, query.perPage, poolKey])
+  return cachedResult(resultKey, () => runDiscover(query, token, tracked, poolKey, resultKey))
+}
 
+async function runDiscover(
+  query: GithubDiscoverQuery,
+  token: string | null,
+  tracked: TrackedLookup | undefined,
+  poolKey: string,
+  resultKey: string,
+): Promise<GithubDiscoverResult> {
   if (!needsQualification(query, token)) {
     const built = buildDiscoverQuery(query)
     const search = await searchRepositoriesByQuery(
@@ -358,6 +416,7 @@ export async function discoverRepositories(
       perPage: query.perPage,
       total: filtered === combined ? search.total : filtered.length,
       hasNext: query.page * query.perPage < (filtered === combined ? search.total : filtered.length),
+      incomplete: search.incomplete,
       items: filtered,
       verified,
       checked: checkedItems.length,
@@ -379,6 +438,7 @@ export async function discoverRepositories(
     perPage: query.perPage,
     total: pool.items.length,
     hasNext: pool.items.length > query.page * query.perPage,
+    incomplete: pool.incomplete,
     items: pool.items.slice(start, start + query.perPage),
     verified: true,
     checked: pool.checked,
@@ -387,24 +447,27 @@ export async function discoverRepositories(
   return result
 }
 
-export async function searchStoreRepositories(
-  params: {
-    q: string
-    platform: GithubDiscoverQuery['platform']
-    topic: string
-    category: GithubDiscoverCategory
-    sort: GithubSortKey
-    order: 'asc' | 'desc'
-    page: number
-    perPage: number
-    language: string
-    updated: GithubDiscoverQuery['updated']
-    tracked: GithubDiscoverQuery['tracked']
-    installerOnly: boolean
-    updateStatus: GithubDiscoverQuery['updateStatus']
-  },
+export interface GithubStoreSearchParams {
+  q: string
+  platform: GithubDiscoverQuery['platform']
+  topic: string
+  category: GithubDiscoverCategory
+  sort: GithubSortKey
+  order: 'asc' | 'desc'
+  page: number
+  perPage: number
+  language: string
+  updated: GithubDiscoverQuery['updated']
+  tracked: GithubDiscoverQuery['tracked']
+  installerOnly: boolean
+  updateStatus: GithubDiscoverQuery['updateStatus']
+}
+
+export function searchStoreRepositories(
+  params: GithubStoreSearchParams,
   token: string | null,
-  tracked?: TrackedLookup,
+  tracked: TrackedLookup | undefined,
+  identity: GithubDiscoverIdentity,
 ): Promise<GithubDiscoverResult> {
   const query: GithubDiscoverQuery = {
     chart: 'trending',
@@ -422,10 +485,19 @@ export async function searchStoreRepositories(
     page: params.page,
     perPage: params.perPage,
   }
-  const poolKey = `search|${cacheKey(query, Boolean(token), tracked?.signature)}`
-  const resultKey = `${params.page}|${poolKey}`
-  const cached = readCache(resultKey)
-  if (cached) return cached
+  const poolKey = JSON.stringify(['store-search', cacheKey(query, token, tracked?.signature ?? '', identity)])
+  const resultKey = JSON.stringify([params.page, params.perPage, poolKey])
+  return cachedResult(resultKey, () => runStoreSearch(params, query, token, tracked, poolKey, resultKey))
+}
+
+async function runStoreSearch(
+  params: GithubStoreSearchParams,
+  query: GithubDiscoverQuery,
+  token: string | null,
+  tracked: TrackedLookup | undefined,
+  poolKey: string,
+  resultKey: string,
+): Promise<GithubDiscoverResult> {
   if (!token) {
     const built = buildDiscoverQuery(query)
     const search = await searchRepositoriesByQuery(
@@ -446,6 +518,7 @@ export async function searchStoreRepositories(
       perPage: params.perPage,
       total: search.total,
       hasNext: params.page * params.perPage < search.total,
+      incomplete: search.incomplete,
       items: search.items.map((repo) => ({ repo, release: null })),
       verified: false,
       checked: 0,
@@ -466,6 +539,7 @@ export async function searchStoreRepositories(
     perPage: params.perPage,
     total: pool.items.length,
     hasNext: pool.items.length > params.page * params.perPage,
+    incomplete: pool.incomplete,
     items: pool.items.slice(start, start + params.perPage),
     verified: true,
     checked: pool.checked,

@@ -271,14 +271,30 @@ export function StorePane({
     }
   }, [accounts.length, apps, checkApps, toast])
 
-  const removeApp = useCallback((id: string) => {
-    void deleteApp(id)
-    toast({ title: t('development.github.apps.removed'), tone: 'success' })
+  const removeApp = useCallback(async (id: string) => {
+    try {
+      await deleteApp(id)
+      toast({ title: t('development.github.apps.removed'), tone: 'success' })
+    } catch (error) {
+      toast({
+        title: t('development.github.apps.remove_failed'),
+        description: error instanceof Error ? error.message : undefined,
+        tone: 'danger',
+      })
+    }
   }, [deleteApp, toast])
 
-  const patchApp = useCallback((app: GithubTrackedApp, patch: Partial<GithubTrackedApp>) => {
-    void useGithubStore.getState().upsertApp({ ...app, ...patch })
-  }, [])
+  const patchApp = useCallback(async (app: GithubTrackedApp, patch: Partial<GithubTrackedApp>) => {
+    try {
+      await useGithubStore.getState().upsertApp({ ...app, ...patch })
+    } catch (error) {
+      toast({
+        title: t('development.github.apps.save_failed'),
+        description: error instanceof Error ? error.message : undefined,
+        tone: 'danger',
+      })
+    }
+  }, [toast])
 
   const currentMirror = mirrors.find((mirror) => mirror.id === currentMirrorId) ?? mirrors[0]
 
@@ -315,8 +331,8 @@ export function StorePane({
     setTrackTarget({ repo, platform, tag })
   }, [])
 
-  const submitTrack = useCallback(async (values: TrackAppValues) => {
-    if (!trackTarget) return
+  const submitTrack = useCallback(async (values: TrackAppValues): Promise<boolean> => {
+    if (!trackTarget) return false
     const app = buildTrackedApp(trackTarget.repo, values.platform, values.assetPattern, values.installedTag)
     try {
       await upsertApp(app)
@@ -326,17 +342,19 @@ export function StorePane({
         description: error instanceof Error ? error.message : undefined,
         tone: 'danger',
       })
-      return
+      return false
     }
     setTrackTarget(null)
     toast({ title: t('development.github.apps.saved', { name: trackTarget.repo.fullName }), tone: 'success' })
-    if (accounts.length === 0) return
-    try {
-      const result = await checkApps([app.id])
-      if (result.failed.length > 0) toast({ title: t('development.github.apps.check_failed'), description: result.failed[0]?.message, tone: 'warning' })
-    } catch (error) {
-      toast({ title: t('development.github.apps.check_failed'), description: error instanceof Error ? error.message : undefined, tone: 'warning' })
-    }
+    if (accounts.length === 0) return true
+    void checkApps([app.id])
+      .then((result) => {
+        if (result.failed.length > 0) toast({ title: t('development.github.apps.check_failed'), description: result.failed[0]?.message, tone: 'warning' })
+      })
+      .catch((error) => {
+        toast({ title: t('development.github.apps.check_failed'), description: error instanceof Error ? error.message : undefined, tone: 'warning' })
+      })
+    return true
   }, [accounts.length, checkApps, toast, trackTarget, upsertApp])
 
   const cardDownloadUrl = cardTarget?.release?.recommendedAsset
@@ -447,7 +465,7 @@ export function StorePane({
     />
     <StoreFiltersDialog open={filtersOpen} onClose={() => setFiltersOpen(false)} filters={filters} onChange={changeFilters} />
     <Menu anchor={cardMenu.point ?? ORIGIN} open={cardMenu.point !== null && cardTarget !== null} onClose={() => { cardMenu.close(); setCardTarget(null) }} items={cardMenuItems} align="start" width={220} label={t('development.github.common.menu')} />
-    <TrackAppDialog open={trackTarget !== null} repo={trackTarget?.repo ?? null} release={null} initialPlatform={trackTarget?.platform} initialTag={trackTarget?.tag} onClose={() => setTrackTarget(null)} onSubmit={(values) => void submitTrack(values)} />
+    <TrackAppDialog open={trackTarget !== null} repo={trackTarget?.repo ?? null} release={null} initialPlatform={trackTarget?.platform} initialTag={trackTarget?.tag} onClose={() => setTrackTarget(null)} onSubmit={submitTrack} />
     </>
   )
 }

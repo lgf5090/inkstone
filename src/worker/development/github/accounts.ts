@@ -121,31 +121,35 @@ export async function addGithubAccount(
   if (!trimmed) throw new ApiError(400, 'github_token_required', 'A GitHub token is required')
   const user = await fetchGithubUser(trimmed)
   const existing = await findAccountByUsername(db, userId, user.login)
-  if (!existing && (await countAccounts(db, userId)) >= MAX_ACCOUNTS) {
-    throw ApiError.badRequest(`GitHub accounts are limited to ${MAX_ACCOUNTS} per account`)
-  }
   const id = existing?.id ?? newId()
-  const ciphertext = await encryptGithubToken(env, id, trimmed)
+  let ciphertext = await encryptGithubToken(env, id, trimmed)
   const now = Date.now()
-  await db
+  const result = await db
     .prepare(
       `INSERT INTO development_github_accounts
          (user_id, id, username, avatar_url, token_ciphertext, created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-       ON CONFLICT (user_id, id) DO UPDATE SET
-         username = excluded.username,
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
+       WHERE (SELECT COUNT(*) FROM development_github_accounts WHERE user_id = ?1) < ${MAX_ACCOUNTS}
+          OR EXISTS (SELECT 1 FROM development_github_accounts WHERE user_id = ?1 AND username = ?3)
+       ON CONFLICT (user_id, username) DO UPDATE SET
          avatar_url = excluded.avatar_url,
          token_ciphertext = excluded.token_ciphertext,
          updated_at = excluded.updated_at`,
     )
     .bind(userId, id, user.login, user.avatarUrl, ciphertext, existing?.createdAt ?? now, now)
     .run()
+  if (result.meta.changes === 0) throw ApiError.badRequest(`GitHub accounts are limited to ${MAX_ACCOUNTS} per account`)
+  const saved = await findAccountByUsername(db, userId, user.login)
+  if (!saved) throw ApiError.badRequest(`GitHub accounts are limited to ${MAX_ACCOUNTS} per account`)
+  if (saved.id !== id) {
+    ciphertext = await encryptGithubToken(env, saved.id, trimmed)
+    await db
+      .prepare('UPDATE development_github_accounts SET token_ciphertext = ?3, updated_at = ?4 WHERE user_id = ?1 AND id = ?2')
+      .bind(userId, saved.id, ciphertext, now)
+      .run()
+  }
   return {
-    id,
-    username: user.login,
-    avatarUrl: user.avatarUrl,
-    createdAt: existing?.createdAt ?? now,
-    updatedAt: now,
+    ...toView({ ...saved, avatar_url: user.avatarUrl, token_ciphertext: ciphertext, created_at: saved.createdAt, updated_at: now }),
     ...(user.scopes === null ? {} : { gistScope: user.scopes.includes('gist') }),
   }
 }
@@ -175,12 +179,17 @@ export async function decryptAccountToken(
   }
 }
 
-export async function effectiveGithubToken(
+export interface EffectiveGithubAccount {
+  record: GithubAccountRecord
+  token: string
+}
+
+export async function effectiveGithubAccount(
   env: Env,
   db: D1Database,
   userId: string,
   accountId?: string,
-): Promise<string | null> {
+): Promise<EffectiveGithubAccount | null> {
   if (accountId) {
     const record = await findAccountById(db, userId, accountId)
     if (!record) {
@@ -188,15 +197,24 @@ export async function effectiveGithubToken(
     }
     const token = await decryptAccountToken(env, record)
     if (!token) throw tokenInvalid()
-    return token
+    return { record, token }
   }
   const records = await listAccountRecords(db, userId)
-  if (records.length === 0) return null
   for (const record of records) {
     const token = await decryptAccountToken(env, record)
-    if (token) return token
+    if (token) return { record, token }
   }
-  throw tokenInvalid()
+  if (records.length > 0) throw tokenInvalid()
+  return null
+}
+
+export async function effectiveGithubToken(
+  env: Env,
+  db: D1Database,
+  userId: string,
+  accountId?: string,
+): Promise<string | null> {
+  return (await effectiveGithubAccount(env, db, userId, accountId))?.token ?? null
 }
 
 export async function githubTokenForUsername(

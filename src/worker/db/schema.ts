@@ -214,6 +214,8 @@ import {
   DEVELOPMENT_GITHUB_APPS_UPDATE_CHECK_MIGRATION,
   DEVELOPMENT_GITHUB_APPS_SKIPPED_TAG_MIGRATION,
   DEVELOPMENT_GITHUB_COLLECTION_PARENT_MIGRATION,
+  DEVELOPMENT_GITHUB_GIST_SEARCH_COLUMN_MIGRATION,
+  DEVELOPMENT_GITHUB_GIST_SEARCH_FTS_MIGRATION,
   DEVELOPMENT_GITHUB_COLLECTIONS_SCHEMA_STATEMENTS,
   DEVELOPMENT_GITHUB_SCHEMA_STATEMENTS,
 } from '../development/github/schema'
@@ -5838,6 +5840,15 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     version: 534,
     skipIfColumnExists: { table: 'music_object', column: 'deleted_at' },
     statements: [`ALTER TABLE music_object ADD COLUMN deleted_at INTEGER`],
+  },
+  {
+    version: 535,
+    skipIfColumnExists: { table: 'development_github_gists', column: 'search_text' },
+    statements: DEVELOPMENT_GITHUB_GIST_SEARCH_COLUMN_MIGRATION,
+  },
+  {
+    version: 536,
+    statements: DEVELOPMENT_GITHUB_GIST_SEARCH_FTS_MIGRATION,
   },
 ]
 

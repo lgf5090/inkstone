@@ -5,6 +5,7 @@ import type {
   GithubTag,
   SavedGist,
   SavedGithubRepo,
+  GithubTrackedApp,
 } from '@shared/development/github/types'
 import { useGithubStore } from '../src/client/features/development/github/store'
 import { useUi } from '../src/client/store/ui'
@@ -91,6 +92,29 @@ function gist(id: string): SavedGist {
   }
 }
 
+function trackedApp(): GithubTrackedApp {
+  return {
+    id: '123-windows',
+    repoId: '123',
+    fullName: 'acme/app',
+    repoUrl: 'https://github.com/acme/app',
+    ownerAvatarUrl: '',
+    platform: 'windows',
+    assetPattern: '',
+    installedTag: 'v1.0.0',
+    installedAt: 1,
+    updateCheckEnabled: true,
+    skippedTag: '',
+    latestTag: '',
+    latestAssetName: '',
+    latestAssetUrl: '',
+    latestPublishedAt: '',
+    checkedAt: 0,
+    createdAt: 1,
+    updatedAt: 1,
+  }
+}
+
 const BOOTSTRAP: GithubBootstrap = {
   tags: [],
   repos: [],
@@ -118,6 +142,7 @@ beforeEach(() => {
     mirrors: [],
     accounts: [],
     activeAccountId: null,
+    apps: [],
     capabilities: { exports: false },
   })
   useUi.setState({ toasts: [] })
@@ -307,6 +332,18 @@ describe('GitHub store optimistic writes', () => {
     const pending = useGithubStore.getState().deleteRepo('r1')
     expect(useGithubStore.getState().collections[0]!.repoIds).toEqual(['r2'])
     await pending
+  })
+
+  it('rejects a failed app deletion and restores the optimistic row', async () => {
+    const app = trackedApp()
+    useGithubStore.setState({ status: 'ready', apps: [app] })
+    fetchMock
+      .mockResolvedValueOnce(json({ error: { code: 'github_upstream', message: 'down' } }, 502))
+      .mockResolvedValueOnce(envelope({ ...BOOTSTRAP, apps: [app] }))
+
+    await expect(useGithubStore.getState().deleteApp(app.id)).rejects.toMatchObject({ code: 'github_upstream' })
+    expect(useGithubStore.getState().apps.map((entry) => entry.id)).toEqual([app.id])
+    expect(useUi.getState().toasts).toHaveLength(0)
   })
 
   it('upserts and deletes collections optimistically', async () => {

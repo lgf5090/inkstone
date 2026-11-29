@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { GistItem, SavedGist, SavedGithubRepo } from '@shared/development/github/types'
+import type { GistItem, SavedGist, SavedGithubRepo, GithubTag } from '@shared/development/github/types'
 import {
   filterGists,
   filterRepos,
@@ -45,6 +45,10 @@ function savedRepo(
     updatedAt: 1,
     ...patch,
   }
+}
+
+function tag(id: string, parentId: string | null = null): GithubTag {
+  return { id, name: id, color: '#64748b', parentId, sortOrder: 0, createdAt: 1, updatedAt: 1 }
 }
 
 function gistItem(id: string, patch: Partial<GistItem> = {}): GistItem {
@@ -123,6 +127,23 @@ describe('saved repository filters', () => {
     expect(filterRepos(repos, 'collection:curated', 'BETA', collections)).toEqual([])
     expect(filterRepos(repos, 'collection:missing', '', collections)).toEqual([])
   })
+  it('includes descendant tags and collections without duplicating repositories', () => {
+    const repos = [
+      savedRepo('direct', { tagIds: ['parent'] }),
+      savedRepo('child', { tagIds: ['child'] }),
+      savedRepo('grandchild', { tagIds: ['grandchild'] }),
+      savedRepo('other', { tagIds: ['other'] }),
+    ]
+    const tags = [tag('parent'), tag('child', 'parent'), tag('grandchild', 'child'), tag('other')]
+    expect(filterRepos(repos, 'tag:parent', '', [], tags).map((repo) => repo.id)).toEqual(['direct', 'child', 'grandchild'])
+
+    const collections = [
+      { id: 'root', name: 'Root', description: '', parentId: null, repoIds: ['direct', 'child'], createdAt: 1, updatedAt: 1 },
+      { id: 'child', name: 'Child', description: '', parentId: 'root', repoIds: ['child', 'grandchild'], createdAt: 1, updatedAt: 1 },
+      { id: 'grandchild', name: 'Grandchild', description: '', parentId: 'child', repoIds: ['grandchild'], createdAt: 1, updatedAt: 1 },
+    ]
+    expect(filterRepos(repos, 'collection:root', '', collections).map((repo) => repo.id)).toEqual(['direct', 'child', 'grandchild'])
+  })
 })
 
 describe('saved gist filters', () => {
@@ -138,6 +159,16 @@ describe('saved gist filters', () => {
     expect(filterGists(gists, 'tag:t2', '').map((gist) => gist.id)).toEqual(['beta'])
     expect(filterGists(gists, 'all', 'needle').map((gist) => gist.id)).toEqual(['beta'])
     expect(filterGists(gists, 'all', 'NOTES.TXT').map((gist) => gist.id)).toEqual(['beta'])
+  })
+
+  it('includes gists tagged with a descendant tag', () => {
+    const gists = [
+      savedGist('direct', { tagIds: ['parent'] }),
+      savedGist('child', { tagIds: ['child'] }),
+      savedGist('other', { tagIds: ['other'] }),
+    ]
+    const tags = [tag('parent'), tag('child', 'parent'), tag('other')]
+    expect(filterGists(gists, 'tag:parent', '', tags).map((gist) => gist.id)).toEqual(['direct', 'child'])
   })
 
   it('sorts pinned first except when sorting by description', () => {

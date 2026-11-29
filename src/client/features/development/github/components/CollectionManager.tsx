@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { Check, Layers, Pencil, Plus, Trash2, X } from 'lucide-react'
 import type { GithubCollection } from '@shared/development/github/types'
 import { t } from '../../../../lib/i18n'
@@ -31,6 +31,8 @@ export function CollectionManager({
   const [editDescription, setEditDescription] = useState('')
   const [editParentId, setEditParentId] = useState('ROOT')
   const [editError, setEditError] = useState<string | null>(null)
+  const createErrorId = useId()
+  const editErrorId = useId()
 
   const normalizedName = name.trim().toLowerCase()
   const duplicate = useMemo(
@@ -136,8 +138,8 @@ export function CollectionManager({
       <div className="space-y-4">
         <div className="rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3">
           <h3 className="mb-2 flex items-center gap-1.5 text-[length:var(--text-13)] font-medium"><Layers size={14} /> {t('development.github.collections.create_new')}</h3>
-          <Input value={name} onChange={(event) => setName(event.target.value)} placeholder={t('development.github.collections.name_placeholder')} className="h-8" onKeyDown={(event) => { if (isImeComposing(event)) return; if (isEnterKey(event)) add() }} />
-          <Input value={description} onChange={(event) => setDescription(event.target.value)} placeholder={t('development.github.collections.description_placeholder')} className="mt-2 h-8" onKeyDown={(event) => { if (isImeComposing(event)) return; if (isEnterKey(event)) add() }} />
+          <Input aria-label={t('development.github.collections.name_placeholder')} value={name} onChange={(event) => setName(event.target.value)} placeholder={t('development.github.collections.name_placeholder')} aria-invalid={duplicate} aria-describedby={duplicate ? createErrorId : undefined} className="h-8" onKeyDown={(event) => { if (isImeComposing(event)) return; if (isEnterKey(event)) add() }} />
+          <Input aria-label={t('development.github.collections.description_placeholder')} value={description} onChange={(event) => setDescription(event.target.value)} placeholder={t('development.github.collections.description_placeholder')} className="mt-2 h-8" onKeyDown={(event) => { if (isImeComposing(event)) return; if (isEnterKey(event)) add() }} />
           <SelectMenu
             label={t('development.github.collections.parent')}
             value={parentId}
@@ -148,7 +150,7 @@ export function CollectionManager({
             searchable
           />
           <Button size="sm" className="mt-2" onClick={add} disabled={!name.trim() || duplicate}><Plus size={14} /> {t('development.github.collections.add')}</Button>
-          {duplicate && <p role="alert" className="mt-1 text-[length:var(--text-11)] text-[var(--danger)]">{t('development.github.collections.duplicate')}</p>}
+          {duplicate && <p id={createErrorId} role="alert" className="mt-1 text-[length:var(--text-11)] text-[var(--danger)]">{t('development.github.collections.duplicate')}</p>}
         </div>
 
         <div>
@@ -164,11 +166,11 @@ export function CollectionManager({
                     {editing ? (
                       <div className="flex min-w-0 flex-1 flex-col gap-2">
                         <div className="flex items-center gap-2">
-                          <Input autoFocus value={editName} onChange={(event) => { setEditName(event.target.value); setEditError(null) }} className="h-7 flex-1" onKeyDown={(event) => { if (isImeComposing(event)) return; if (isEnterKey(event)) saveEdit(); if (event.key === 'Escape') setEditingId(null) }} />
+                          <Input aria-label={t('development.github.collections.name_placeholder')} autoFocus value={editName} onChange={(event) => { setEditName(event.target.value); setEditError(null) }} aria-invalid={Boolean(editError)} aria-describedby={editError ? editErrorId : undefined} className="h-7 flex-1" onKeyDown={(event) => { if (isImeComposing(event)) return; if (isEnterKey(event)) saveEdit(); if (event.key === 'Escape') setEditingId(null) }} />
                           <IconButton label={t('common.save')} size="sm" disabled={!editName.trim()} onClick={saveEdit}><Check size={14} /></IconButton>
                           <IconButton label={t('common.cancel')} size="sm" onClick={() => { setEditingId(null); setEditError(null) }}><X size={14} /></IconButton>
                         </div>
-                        <Input value={editDescription} onChange={(event) => setEditDescription(event.target.value)} placeholder={t('development.github.collections.description_placeholder')} className="h-7" />
+                        <Input aria-label={t('development.github.collections.description_placeholder')} value={editDescription} onChange={(event) => setEditDescription(event.target.value)} placeholder={t('development.github.collections.description_placeholder')} className="h-7" />
                         <SelectMenu
                           label={t('development.github.collections.parent')}
                           value={editParentId}
@@ -178,7 +180,7 @@ export function CollectionManager({
                           className="w-full"
                           searchable
                         />
-                        {editError && <p role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">{editError}</p>}
+                        {editError && <p id={editErrorId} role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">{editError}</p>}
                       </div>
                     ) : (
                       <>

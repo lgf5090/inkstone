@@ -38,14 +38,14 @@ describe('GitHub API client', () => {
       repos: [],
       gistTags: [],
       gists: [],
-      mirrors: [{ id: 'gh-proxy', name: 'gh-proxy', url: 'https://gh-proxy.com', enabled: true, createdAt: 0 }],
+      mirrors: [{ id: 'github', name: 'GitHub', url: '', enabled: true, createdAt: 0 }],
       accounts: [],
       capabilities: { exports: true },
     }))
     const bootstrap = await githubApi.bootstrap()
     expect(requestUrl().pathname).toBe('/api/development/github/bootstrap')
     expect(bootstrap.capabilities.exports).toBe(true)
-    expect(bootstrap.mirrors[0]!.id).toBe('gh-proxy')
+    expect(bootstrap.mirrors[0]!.id).toBe('github')
   })
 
   it('sends every search parameter', async () => {
@@ -76,7 +76,7 @@ describe('GitHub API client', () => {
     await githubApi.remoteGists('user', 'octo cat', 2)
     expect(requestUrl(0).pathname).toBe('/api/development/github/gist/users/octo%20cat/gists')
     expect(requestUrl(0).searchParams.get('page')).toBe('2')
-    expect(requestUrl(0).searchParams.get('per_page')).toBe('30')
+    expect(requestUrl(0).searchParams.get('per_page')).toBe('10')
 
     await githubApi.remoteGists('mine', null, 1)
     expect(requestUrl(1).pathname).toBe('/api/development/github/gist/mine')
@@ -196,6 +196,24 @@ describe('GitHub API client', () => {
     expect(JSON.parse(String(requestInit(0).body))).toEqual({ format: 'md' })
     expect(created.format).toBe('md')
     expect(githubApi.exportUrl('e 1')).toBe('/api/development/github/exports/e%201')
+  })
+
+  it('carries the selected GitHub account through remote gist reads and writes', async () => {
+    fetchMock.mockImplementation(async () => envelope({ gist: { id: 'abcdef12' } }))
+    await githubApi.gistDetail('abcdef12', 'account-a')
+    expect(requestUrl(0).pathname).toBe('/api/development/github/gist/detail')
+    expect(requestUrl(0).searchParams.get('account')).toBe('account-a')
+
+    await githubApi.remoteGistDetail('abcdef12', 'account-a')
+    expect(requestUrl(1).pathname).toBe('/api/development/github/gist/github-gists/abcdef12')
+    expect(requestUrl(1).searchParams.get('account')).toBe('account-a')
+
+    await githubApi.updateRemoteGist('abcdef12', { description: 'Updated' }, 'account-a')
+    expect(JSON.parse(String(requestInit(2).body))).toEqual({ description: 'Updated', account: 'account-a' })
+
+    await githubApi.deleteRemoteGist('abcdef12', 'account-a')
+    expect(requestUrl(3).searchParams.get('account')).toBe('account-a')
+    expect(requestInit(3).method).toBe('DELETE')
   })
 
   it('throws ApiError with the server code and status', async () => {

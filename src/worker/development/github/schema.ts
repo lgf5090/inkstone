@@ -55,9 +55,36 @@ export const DEVELOPMENT_GITHUB_APPS_SETTINGS_MIGRATION: readonly string[] = [
   ...DEVELOPMENT_GITHUB_APPS_SKIPPED_TAG_MIGRATION,
 ]
 
+export const DEVELOPMENT_GITHUB_GIST_SEARCH_COLUMN_MIGRATION: readonly string[] = [
+  'ALTER TABLE development_github_gists ADD COLUMN search_text TEXT NOT NULL DEFAULT \'\'',
+]
+
+export const DEVELOPMENT_GITHUB_GIST_SEARCH_FTS_MIGRATION: readonly string[] = [
+  `CREATE VIRTUAL TABLE IF NOT EXISTS development_github_gists_fts
+    USING fts5(id UNINDEXED, search_text, tokenize='unicode61')`,
+  `CREATE TRIGGER IF NOT EXISTS development_github_gists_fts_insert
+    AFTER INSERT ON development_github_gists BEGIN
+      INSERT INTO development_github_gists_fts(rowid, id, search_text)
+      VALUES (new.rowid, new.id, new.search_text);
+    END`,
+  `CREATE TRIGGER IF NOT EXISTS development_github_gists_fts_delete
+    AFTER DELETE ON development_github_gists BEGIN
+      DELETE FROM development_github_gists_fts WHERE rowid = old.rowid;
+    END`,
+  `CREATE TRIGGER IF NOT EXISTS development_github_gists_fts_update
+    AFTER UPDATE ON development_github_gists BEGIN
+      DELETE FROM development_github_gists_fts WHERE rowid = old.rowid;
+      INSERT INTO development_github_gists_fts(rowid, id, search_text)
+      VALUES (new.rowid, new.id, new.search_text);
+    END`,
+  `UPDATE development_github_gists SET search_text = description || char(10) || data_json WHERE search_text = ''`,
+]
+
 export const DEVELOPMENT_GITHUB_EXTRA_MIGRATIONS: readonly string[] = [
   ...DEVELOPMENT_GITHUB_APPS_SETTINGS_MIGRATION,
   ...DEVELOPMENT_GITHUB_COLLECTION_PARENT_MIGRATION,
+  ...DEVELOPMENT_GITHUB_GIST_SEARCH_COLUMN_MIGRATION,
+  ...DEVELOPMENT_GITHUB_GIST_SEARCH_FTS_MIGRATION,
 ]
 
 export const DEVELOPMENT_GITHUB_SCHEMA_STATEMENTS: readonly string[] = [
@@ -171,6 +198,7 @@ export const DEVELOPMENT_GITHUB_REQUIRED_TABLES: readonly string[] = [
   'development_github_collections',
   'development_github_gist_tags',
   'development_github_gists',
+  'development_github_gists_fts',
   'development_github_accounts',
   'development_github_mirrors',
   'development_github_exports',
@@ -194,7 +222,7 @@ export const DEVELOPMENT_GITHUB_REQUIRED_COLUMNS: Readonly<Record<string, readon
   development_github_repos: ['user_id', 'id', 'full_name', 'url', 'data_json', 'tag_ids', 'pinned', 'favorited', 'notes', 'created_at', 'updated_at'],
   development_github_collections: ['user_id', 'id', 'name', 'description', 'parent_id', 'repo_ids', 'created_at', 'updated_at'],
   development_github_gist_tags: ['user_id', 'id', 'name', 'color', 'parent_id', 'sort_order', 'created_at', 'updated_at'],
-  development_github_gists: ['user_id', 'id', 'description', 'url', 'data_json', 'tag_ids', 'pinned', 'favorited', 'notes', 'created_at', 'updated_at'],
+  development_github_gists: ['user_id', 'id', 'description', 'url', 'data_json', 'search_text', 'tag_ids', 'pinned', 'favorited', 'notes', 'created_at', 'updated_at'],
   development_github_accounts: ['user_id', 'id', 'username', 'avatar_url', 'token_ciphertext', 'created_at', 'updated_at'],
   development_github_mirrors: ['user_id', 'id', 'name', 'url', 'enabled', 'created_at', 'updated_at'],
   development_github_exports: ['user_id', 'id', 'filename', 'format', 'r2_key', 'size', 'created_at'],

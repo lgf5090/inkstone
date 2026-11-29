@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { Check, Gauge, Globe, Plus, Trash2 } from 'lucide-react'
 import type { GithubMirrorProbeResult, GithubMirrorSource } from '@shared/development/github/types'
 import { t } from '../../../../lib/i18n'
@@ -32,6 +32,7 @@ export function MirrorDialog({
   const [error, setError] = useState<string | null>(null)
   const [probing, setProbing] = useState(false)
   const [probes, setProbes] = useState<Map<string, GithubMirrorProbeResult>>(new Map())
+  const errorId = useId()
   const toast = useUi((state) => state.toast)
 
   useEffect(() => {
@@ -106,9 +107,9 @@ export function MirrorDialog({
       <div className="space-y-3">
         <div className="space-y-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-3">
           <p className="text-[length:var(--text-12)] font-medium">{t('development.github.mirrors.add_new')}</p>
-          <Input value={name} onChange={(event) => { setName(event.target.value); setError(null) }} placeholder={t('development.github.mirrors.name_placeholder')} className="h-8" />
-          <Input value={url} onChange={(event) => { setUrl(event.target.value); setError(null) }} placeholder={t('development.github.mirrors.url_placeholder')} className="h-8" onKeyDown={(event) => { if (isImeComposing(event)) return; if (isEnterKey(event)) add() }} />
-          {error && <p className="text-[length:var(--text-11)] text-[var(--danger)]" role="alert">{error}</p>}
+          <Input aria-label={t('development.github.mirrors.name_placeholder')} value={name} onChange={(event) => { setName(event.target.value); setError(null) }} placeholder={t('development.github.mirrors.name_placeholder')} className="h-8" />
+          <Input aria-label={t('development.github.mirrors.url_placeholder')} value={url} onChange={(event) => { setUrl(event.target.value); setError(null) }} placeholder={t('development.github.mirrors.url_placeholder')} aria-invalid={Boolean(error)} aria-describedby={error ? errorId : undefined} className="h-8" onKeyDown={(event) => { if (isImeComposing(event)) return; if (isEnterKey(event)) add() }} />
+          {error && <p id={errorId} className="text-[length:var(--text-11)] text-[var(--danger)]" role="alert">{error}</p>}
           <Button size="sm" onClick={add} disabled={!name.trim() || !url.trim()}>
             <Plus size={13} /> {t('development.github.mirrors.add')}
           </Button>
@@ -133,7 +134,7 @@ export function MirrorDialog({
                 <Globe size={14} className="shrink-0 text-[var(--text-tertiary)]" />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[length:var(--text-12)] font-medium">{mirror.name}</div>
-                  <div className="truncate text-[length:var(--text-11)] text-[var(--text-tertiary)]">{mirror.url}</div>
+                  <div className="truncate text-[length:var(--text-11)] text-[var(--text-tertiary)]">{mirror.url || t('development.github.mirrors.direct')}</div>
                   <div role="status" className="text-[length:var(--text-11)] tabular-nums">
                     {probing ? (
                       <span className="text-[var(--text-quaternary)]">{t('development.github.mirrors.probing')}</span>
@@ -168,6 +169,11 @@ export function MirrorDialog({
           {t('development.github.mirrors.format_hint')}{' '}
           <code className="rounded bg-[var(--bg-inset)] px-1">{t('development.github.mirrors.format_example')}</code>
         </p>
+        {mirrors.some((mirror) => mirror.url) && (
+          <p className="text-[length:var(--text-11)] text-[var(--warning)]" role="note">
+            {t('development.github.mirrors.risk')}
+          </p>
+        )}
         {mirrors.length <= 1 && <p className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('development.github.mirrors.keep_one')}</p>}
       </div>
     </Modal>

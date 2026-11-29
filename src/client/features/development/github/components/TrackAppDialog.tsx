@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { GithubAssetPlatform, GithubRelease, GithubRepo } from '@shared/development/github/types'
 import { GITHUB_ASSET_PLATFORMS, assetPlatform } from '@shared/development/github/platforms'
 import { t } from '../../../../lib/i18n'
@@ -34,11 +34,13 @@ export function TrackAppDialog({
   initialPlatform?: GithubAssetPlatform
   initialTag?: string
   onClose: () => void
-  onSubmit: (values: TrackAppValues) => void
+  onSubmit: (values: TrackAppValues) => Promise<boolean>
 }) {
   const [platform, setPlatform] = useState<GithubAssetPlatform>(() => defaultPlatform(release, initialPlatform))
   const [pattern, setPattern] = useState('')
   const [installedTag, setInstalledTag] = useState(release?.tagName ?? initialTag ?? '')
+  const [pending, setPending] = useState(false)
+  const pendingRef = useRef(false)
 
   useEffect(() => {
     if (!open) return
@@ -47,16 +49,29 @@ export function TrackAppDialog({
     setInstalledTag(release?.tagName ?? initialTag ?? '')
   }, [open, release, initialPlatform, initialTag, repo?.id])
 
+  const submit = async () => {
+    if (pendingRef.current) return
+    pendingRef.current = true
+    setPending(true)
+    try {
+      await onSubmit({ platform, assetPattern: pattern, installedTag })
+    } finally {
+      pendingRef.current = false
+      setPending(false)
+    }
+  }
+
   return (
     <Modal
       open={open}
       onClose={onClose}
+      dismissible={!pending}
       title={t('development.github.apps.track_title')}
       description={t('development.github.apps.track_desc')}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button onClick={() => onSubmit({ platform, assetPattern: pattern, installedTag })}>{t('common.save')}</Button>
+          <Button variant="secondary" onClick={onClose} disabled={pending}>{t('common.cancel')}</Button>
+          <Button onClick={() => void submit()} loading={pending}>{t('common.save')}</Button>
         </>
       }
     >

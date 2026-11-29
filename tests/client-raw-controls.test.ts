@@ -872,10 +872,6 @@ const PLAIN_Z_INDEX_BASELINE = new Map<string, { values: Record<string, number>;
   ['src/client/features/tools/id-photo/preview/IdPhotoPreviewCard.tsx', { values: { '10': 1 }, reason: LOCAL_OVERLAY_REASON }],
   ['src/client/features/tools/network-panel/FullscreenScreen.tsx', { values: { '10': 1 }, reason: LOCAL_OVERLAY_REASON }],
   ['src/client/features/tools/shortlinks/BundlesView.tsx', { values: { '0': 1, '10': 1 }, reason: 'Stretched row link and action cluster form one local bundle-row stacking context.' }],
-  ['src/client/features/webssh/RecordingsPanel.tsx', { values: { '10': 1 }, reason: LOCAL_STICKY_REASON }],
-  ['src/client/features/webssh/SftpPanel.tsx', { values: { '30': 1, '40': 1 }, reason: 'Mobile file pane and drag overlay are ordered inside the terminal workspace.' }],
-  ['src/client/features/webssh/TerminalPane.tsx', { values: { '10': 1 }, reason: 'Active terminal pane lifted above its sibling panes inside the workspace.' }],
-  ['src/client/features/webssh/TerminalWorkspace.tsx', { values: { '20': 4 }, reason: 'Mobile terminal, files and recordings panes are ordered inside the workspace.' }],
   ['src/client/features/workspace/BacklinksPanel.tsx', { values: { '10': 6 }, reason: LOCAL_STICKY_REASON }],
   ['src/client/features/youtube/discover/VideoRow.tsx', { values: { '0': 1, '10': 1 }, reason: 'Stretched video link and content form one local discovery-card stacking context.' }],
   ['src/client/lib/markdown/kanban/ui/kanban-calendar-view.tsx', { values: { '10': 3 }, reason: 'Drag handle and calendar grids are ordered within the kanban board’s local stacking context.' }],
@@ -1134,7 +1130,6 @@ const CLIENT_CATCH_BASELINE = new Map<string, { sites: number; reason: string }>
   ['src/client/store/update.ts', { sites: 1, reason: 'writeIgnoredVersion records a dismissal the reader already got; if storage refuses, the same update offer returns on the next check, which is the safe direction.' }],
   ['src/client/features/tools/qrcode/api.ts', { sites: 1, reason: 'Reading an error response body for a nicer sentence; a body that is not JSON falls through to the generic message thrown on the next line, which is the report the caller gets.' }],
   ['src/client/features/tools/qrcode/content/QrContentEditor.tsx', { sites: 1, reason: 'Restoring a saved draft is best-effort: an unreadable draft leaves the editor empty instead of stopping the reader from typing a new one.' }],
-  ['src/client/features/webssh/use-sftp-transfers.ts', { sites: 2, reason: 'Both are cleanup after a transfer that already reported its own outcome: a cancel of the staged upload when the upload has failed, and a mkdir whose failure leaves the directory listing and the chunk PUT to report the missing folder on the next step.' }],
   ['src/client/features/development/certhub/CerthubApp.tsx', { sites: 1, reason: 'Remembering that the intro card was dismissed is a convenience: a storage refusal in a private window leaves the card on screen for this visit, which is exactly what the reader saw before dismissing it.' }],
   ['src/client/features/tools/network-panel/FullscreenScreen.tsx', { sites: 3, reason: 'Three best-effort releases of a browser capability during the overlay teardown, none with a reader left to report a refusal to: one releases a wake lock that only arrived after the effect was cancelled, one releases the live wake-lock sentinel in the effect cleanup, and one exits fullscreen in the cleanup as the overlay unmounts. A refused release or exit cannot change the overlay going away, and the two refused requests beside them (the wake-lock request and the fullscreen request) are the ones whose failure the file already leaves a usable overlay for.' }],
 ])

@@ -21,6 +21,7 @@ export function ReadmeBody({
   const plainTextLabel = t('development.github.repos.readme_text')
   const expandLabel = t('development.github.common.expand')
   const collapseLabel = t('common.collapse')
+  const imageLabel = t('development.github.repos.open_image')
 
   useEffect(() => {
     const node = ref.current
@@ -31,6 +32,13 @@ export function ReadmeBody({
       expand: expandLabel,
       collapse: collapseLabel,
     })
+    for (const image of node.querySelectorAll('img')) {
+      if (image.closest('a')) continue
+      image.tabIndex = 0
+      image.setAttribute('role', 'button')
+      image.setAttribute('aria-label', image.alt ? `${imageLabel}: ${image.alt}` : imageLabel)
+      image.dataset.readmeImage = 'true'
+    }
     if (node.querySelector('[data-math]')) {
       void import('../../../../lib/markdown/enhance')
         .then(({ renderMath }) => renderMath(node))
@@ -38,7 +46,7 @@ export function ReadmeBody({
           console.warn('[inkstone] README math rendering failed:', error)
         })
     }
-  }, [html, copyLabel, plainTextLabel, expandLabel, collapseLabel, ref])
+  }, [html, copyLabel, plainTextLabel, expandLabel, collapseLabel, imageLabel, ref])
 
   return (
     <div
@@ -69,6 +77,16 @@ export function ReadmeBody({
           return
         }
         const image = target.closest('img')
+        if (!image || image.closest('a')) return
+        const src = image.getAttribute('src')
+        if (!src) return
+        event.preventDefault()
+        setLightbox({ src, alt: image.getAttribute('alt') ?? '' })
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return
+        const target = event.target as HTMLElement
+        const image = target.closest<HTMLImageElement>('img[data-readme-image]')
         if (!image || image.closest('a')) return
         const src = image.getAttribute('src')
         if (!src) return
