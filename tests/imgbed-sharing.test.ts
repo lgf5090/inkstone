@@ -23,6 +23,10 @@ function database() {
 
 function appFor(routes: Hono<AppBindings>[], prefix: string): Hono<AppBindings> {
   const app = new Hono<AppBindings>()
+  app.use('*', async (c, next) => {
+    if (c.req.header('x-test-user') === 'owner') c.set('user', { id: 'owner', username: 'owner', name: 'owner', avatarUrl: '', login: 'owner', role: 'owner', createdAt: 1, settingsRaw: '' })
+    await next()
+  })
   app.onError((error, c) => errorResponse(c, error))
   for (const route of routes) app.route(prefix, route)
   return app
@@ -35,7 +39,7 @@ async function environment() {
   const token = await createToken(db, { name: 'share manager', scopes: ['manage'], expiresAt: null, autoDelete: false, createdBy: 'owner' })
   const app = appFor([imgbedShareRoutes, imgbedAlbumRoutes, imgbedPublicRoutes], '/api/imgbed')
   app.route('/imgbed', imgbedServeRoutes)
-  return { sqlite, db, bucket, env, app, authorization: `Bearer ${token.token}` }
+  return { sqlite, db, bucket, env, app, authorization: `Bearer ${token.token}`, ownerHeaders: { 'x-test-user': 'owner' } }
 }
 
 async function seedFile(db: D1Database, bucket: ReturnType<typeof testR2Bucket>, id: string, body = id): Promise<void> {
@@ -47,7 +51,7 @@ async function seedFile(db: D1Database, bucket: ReturnType<typeof testR2Bucket>,
     id, objectKey: key, fileName: id, fileType: 'image/png', sizeBytes: bytes.byteLength,
     width: null, height: null, uploadIp: null, uploadAddress: null,
     source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2_env', channelId: 'env_cfr2_00000000000000000000',
-    uploaderId: null, createdAt: 1,
+    uploaderId: 'owner', createdAt: 1,
   })
 }
 
@@ -202,11 +206,11 @@ describe('imgbed file shares', () => {
 
 describe('imgbed albums', () => {
   it('supports CRUD, membership and public album capability access', async () => {
-    const { db, bucket, env, app, authorization } = await environment()
+    const { db, bucket, env, app, ownerHeaders } = await environment()
     await seedFile(db, bucket, 'one.png', 'one')
     await seedFile(db, bucket, 'two.png', 'two')
     await seedFile(db, bucket, 'outside.png', 'outside')
-    const headers = { authorization, 'content-type': 'application/json' }
+    const headers = { ...ownerHeaders, 'content-type': 'application/json' }
     const created = await app.request('/api/imgbed/manage/albums', { ...json({ name: 'Travel', description: 'Trips' }), headers }, env)
     expect(created.status).toBe(201)
     const { album } = await created.json() as { album: { id: string; name: string } }
@@ -243,9 +247,9 @@ describe('imgbed albums', () => {
   })
 
   it('uses the same password cookie boundary for public albums', async () => {
-    const { db, bucket, env, app, authorization } = await environment()
+    const { db, bucket, env, app, ownerHeaders } = await environment()
     await seedFile(db, bucket, 'private.png', 'private')
-    const headers = { authorization, 'content-type': 'application/json' }
+    const headers = { ...ownerHeaders, 'content-type': 'application/json' }
     const created = await app.request('/api/imgbed/manage/albums', { ...json({ name: 'Private' }), headers }, env)
     const { album } = await created.json() as { album: { id: string } }
     await app.request(`/api/imgbed/manage/albums/${album.id}/files`, { ...json({ ids: ['private.png'] }), headers }, env)
@@ -261,11 +265,11 @@ describe('imgbed albums', () => {
   })
 
   it('omits blocked files from public album metadata', async () => {
-    const { db, bucket, env, app, authorization } = await environment()
+    const { db, bucket, env, app, ownerHeaders } = await environment()
     await seedFile(db, bucket, 'visible.png')
     await seedFile(db, bucket, 'blocked.png')
     await db.prepare("UPDATE imgbed_files SET list_type = 'Block' WHERE id = 'blocked.png'").run()
-    const headers = { authorization, 'content-type': 'application/json' }
+    const headers = { ...ownerHeaders, 'content-type': 'application/json' }
     const created = await app.request('/api/imgbed/manage/albums', { ...json({ name: 'Mixed' }), headers }, env)
     const { album } = await created.json() as { album: { id: string } }
     await app.request(`/api/imgbed/manage/albums/${album.id}/files`, { ...json({ ids: ['visible.png', 'blocked.png'] }), headers }, env)
@@ -278,9 +282,9 @@ describe('imgbed albums', () => {
   })
 
   it('preserves references on rename and removes them on file deletion', async () => {
-    const { db, bucket, env, app, authorization } = await environment()
+    const { db, bucket, env, app, ownerHeaders } = await environment()
     await seedFile(db, bucket, 'old.png')
-    const headers = { authorization, 'content-type': 'application/json' }
+    const headers = { ...ownerHeaders, 'content-type': 'application/json' }
     const created = await app.request('/api/imgbed/manage/albums', { ...json({ name: 'Keep' }), headers }, env)
     const { album } = await created.json() as { album: { id: string } }
     await app.request(`/api/imgbed/manage/albums/${album.id}/files`, { ...json({ ids: ['old.png'] }), headers }, env)

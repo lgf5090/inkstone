@@ -236,6 +236,7 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
   if (fromAdmin) await loadSession(c, async () => {})
   const adminActor = fromAdmin ? await optionalAdminActor(c) : null
   if (fromAdmin && !adminActor) return new Response('Admin authentication required', { status: 401, headers: { 'Cache-Control': 'no-store' } })
+  if (adminActor && adminActor.kind !== 'session' && file.uploaderId !== adminActor.userId) return new Response('File not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
   const decision = fileAccessDecision({
     file, access: security.access,
     referer: c.req.header('referer') ?? null,

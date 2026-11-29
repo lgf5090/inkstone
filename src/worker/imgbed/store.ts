@@ -10,6 +10,10 @@ import type {
   ImgbedPart,
 } from '@shared/imgbed/model'
 
+export interface FileScope {
+  userId?: string
+}
+
 export interface FileRow {
   id: string
   object_key: string
@@ -145,18 +149,20 @@ export async function getFileRow(db: D1Database, id: string): Promise<FileRow | 
   return await db.prepare('SELECT * FROM imgbed_files WHERE id = ?1').bind(id).first<FileRow>()
 }
 
-export async function findActiveFileBySha256(db: D1Database, sizeBytes: number, sha256: string): Promise<ImgbedFile | null> {
+export async function findActiveFileBySha256(db: D1Database, sizeBytes: number, sha256: string, scope?: FileScope): Promise<ImgbedFile | null> {
+  const ownerClause = scope?.userId === undefined ? '' : ' AND uploader_id = ?3'
   const row = await db.prepare(
     `SELECT * FROM imgbed_files
-     WHERE sha256 = ?1 AND file_size_bytes = ?2 AND object_key != '' AND list_type != 'Block' AND deleted_at IS NULL
+     WHERE sha256 = ?1 AND file_size_bytes = ?2 AND object_key != '' AND list_type != 'Block' AND deleted_at IS NULL${ownerClause}
      ORDER BY created_at DESC, id DESC LIMIT 1`,
-  ).bind(sha256, sizeBytes).first<FileRow>()
+  ).bind(sha256, sizeBytes, ...(scope?.userId === undefined ? [] : [scope.userId])).first<FileRow>()
   return row ? rowToFile(row) : null
 }
 
-export async function getFile(db: D1Database, id: string, includeDeleted = false): Promise<ImgbedFile | null> {
+export async function getFile(db: D1Database, id: string, includeDeleted = false, scope?: FileScope): Promise<ImgbedFile | null> {
   const row = await getFileRow(db, id)
   if (!row || (!includeDeleted && row.deleted_at !== null)) return null
+  if (scope?.userId !== undefined && row.uploader_id !== scope.userId) return null
   const tags = await getFileTags(db, id)
   return rowToFile(row, tags)
 }
@@ -178,14 +184,16 @@ async function tagsByFile(db: D1Database, ids: readonly string[]): Promise<Map<s
   return tags
 }
 
-export async function getFilesByIds(db: D1Database, ids: readonly string[], includeDeleted = false): Promise<ImgbedFile[]> {
+export async function getFilesByIds(db: D1Database, ids: readonly string[], includeDeleted = false, scope?: FileScope): Promise<ImgbedFile[]> {
   const unique = [...new Set(ids)]
   const rows: FileRow[] = []
   for (let offset = 0; offset < unique.length; offset += 90) {
     const chunk = unique.slice(offset, offset + 90)
     const placeholders = chunk.map((_, index) => `?${index + 1}`).join(',')
     const deletedClause = includeDeleted ? '' : ' AND deleted_at IS NULL'
-    const { results } = await db.prepare(`SELECT * FROM imgbed_files WHERE id IN (${placeholders})${deletedClause}`).bind(...chunk).all<FileRow>()
+    const ownerClause = scope?.userId === undefined ? '' : ` AND uploader_id = ?${chunk.length + 1}`
+    const binds = scope?.userId === undefined ? [...chunk] : [...chunk, scope.userId]
+    const { results } = await db.prepare(`SELECT * FROM imgbed_files WHERE id IN (${placeholders})${deletedClause}${ownerClause}`).bind(...binds).all<FileRow>()
     rows.push(...(results ?? []))
   }
   const tags = await tagsByFile(db, rows.map((row) => row.id))
@@ -382,12 +390,14 @@ export async function removeFileTags(db: D1Database, id: string, tags: string[])
   await db.batch(statements)
 }
 
-export async function autocompleteTags(db: D1Database, prefix: string, limit: number): Promise<string[]> {
+export async function autocompleteTags(db: D1Database, prefix: string, limit: number, scope?: FileScope): Promise<string[]> {
+  const ownerClause = scope?.userId === undefined ? '' : ' AND f.uploader_id = ?1'
   const { results } = await db.prepare(
-    `SELECT tag, COUNT(*) AS n FROM imgbed_file_tags
-      WHERE tag LIKE ?1 ESCAPE '\\'
-      GROUP BY tag ORDER BY n DESC, tag LIMIT ?2`,
-  ).bind(`${prefix.replace(/[%_\\]/g, '\\$&')}%`, limit).all<{ tag: string }>()
+    `SELECT t.tag, COUNT(*) AS n FROM imgbed_file_tags t
+      JOIN imgbed_files f ON f.id = t.file_id AND f.deleted_at IS NULL${ownerClause}
+      WHERE t.tag LIKE ?${scope?.userId === undefined ? 1 : 2} ESCAPE '\\'
+      GROUP BY t.tag ORDER BY n DESC, t.tag LIMIT ?${scope?.userId === undefined ? 2 : 3}`,
+  ).bind(...(scope?.userId === undefined ? [] : [scope.userId]), `${prefix.replace(/[%_\\]/g, '\\$&')}%`, limit).all<{ tag: string; n: number }>()
   return results.map((row) => row.tag)
 }
 
@@ -415,10 +425,11 @@ interface SqlParts {
   binds: unknown[]
 }
 
-function buildListWhere(query: ImgbedListQuery, dirPrefix: string, includeDirectory: boolean): SqlParts {
+function buildListWhere(query: ImgbedListQuery, dirPrefix: string, includeDirectory: boolean, scope?: FileScope): SqlParts {
   const clauses: string[] = [query.deleted === true ? 'f.deleted_at IS NOT NULL' : 'f.deleted_at IS NULL']
   const binds: unknown[] = []
   const bind = (value: unknown) => { binds.push(value); return `?${binds.length}` }
+  if (scope?.userId !== undefined) clauses.push(`f.uploader_id = ${bind(scope.userId)}`)
 
   if (includeDirectory) {
     if (dirPrefix) clauses.push(`f.directory LIKE ${bind(likePrefix(dirPrefix))} ESCAPE '\\'`)
@@ -501,10 +512,10 @@ function sortSql(query: ImgbedListQuery): string {
   return `f.pinned DESC, ${field} ${order}, f.id ${order}`
 }
 
-export async function listFiles(db: D1Database, query: ImgbedListQuery): Promise<ImgbedListResult> {
+export async function listFiles(db: D1Database, query: ImgbedListQuery, scope?: FileScope): Promise<ImgbedListResult> {
   const dir = normalizeDirectory(query.dir)
   const recursive = query.recursive === true
-  const base = buildListWhere(query, dir, false)
+  const base = buildListWhere(query, dir, false, scope)
   const dirClause = dir ? `f.directory ${recursive ? "LIKE ? ESCAPE '\\'" : '= ?'}` : recursive ? '1 = 1' : "f.directory = ''"
   const dirBind = dir ? (recursive ? likePrefix(dir) : dir) : undefined
   const where = `${base.where} AND ${dirClause}`
@@ -649,7 +660,10 @@ function parseDay(value: string | undefined): number | null {
 export async function getStats(
   db: D1Database,
   options: { timezoneOffset?: number; startDate?: string; endDate?: string; maxPoints?: number; seriesLimit?: number } = {},
+  scope?: FileScope,
 ): Promise<ImgbedStats> {
+  const ownerClause = scope?.userId === undefined ? '' : ' AND uploader_id = ?'
+  const ownerBinds = scope?.userId === undefined ? [] : [scope.userId]
   const offset = Math.max(-14 * 60, Math.min(14 * 60, Math.trunc(options.timezoneOffset ?? 0)))
   const maxPoints = Math.max(7, Math.min(366, Math.trunc(options.maxPoints ?? 90)))
   const seriesLimit = Math.max(1, Math.min(20, Math.trunc(options.seriesLimit ?? 8)))
@@ -658,27 +672,27 @@ export async function getStats(
             COALESCE(SUM(view_count), 0) AS views, COALESCE(SUM(bandwidth_bytes), 0) AS bandwidth,
             MIN(created_at) AS oldest, MAX(created_at) AS newest, MAX(updated_at) AS updated,
             COUNT(DISTINCT directory) AS dirs
-       FROM imgbed_files WHERE deleted_at IS NULL`,
-  ).first<{ n: number; bytes: number; views: number; bandwidth: number; oldest: number | null; newest: number | null; updated: number | null; dirs: number }>()
+       FROM imgbed_files WHERE deleted_at IS NULL${ownerClause}`,
+  ).bind(...ownerBinds).first<{ n: number; bytes: number; views: number; bandwidth: number; oldest: number | null; newest: number | null; updated: number | null; dirs: number }>()
   const category = await db.prepare(
-    `SELECT category, COUNT(*) AS n FROM imgbed_files WHERE deleted_at IS NULL GROUP BY category`,
-  ).all<{ category: string; n: number }>()
+    `SELECT category, COUNT(*) AS n FROM imgbed_files WHERE deleted_at IS NULL${ownerClause} GROUP BY category`,
+  ).bind(...ownerBinds).all<{ category: string; n: number }>()
   const access = await db.prepare(
     `SELECT
        SUM(CASE WHEN list_type = 'Block' OR (label = 'adult' AND list_type <> 'White') THEN 0 ELSE 1 END) AS normal,
        SUM(CASE WHEN list_type = 'Block' OR (label = 'adult' AND list_type <> 'White') THEN 1 ELSE 0 END) AS blocked
-       FROM imgbed_files WHERE deleted_at IS NULL`,
-  ).first<{ normal: number; blocked: number }>()
+       FROM imgbed_files WHERE deleted_at IS NULL${ownerClause}`,
+  ).bind(...ownerBinds).first<{ normal: number; blocked: number }>()
   const labels = await db.prepare(
-    `SELECT label, COUNT(*) AS n FROM imgbed_files WHERE deleted_at IS NULL GROUP BY label`,
-  ).all<{ label: string; n: number }>()
+    `SELECT label, COUNT(*) AS n FROM imgbed_files WHERE deleted_at IS NULL${ownerClause} GROUP BY label`,
+  ).bind(...ownerBinds).all<{ label: string; n: number }>()
   const popularSql = `SELECT id, file_name AS fileName, file_size_bytes AS sizeBytes,
                              view_count AS viewCount, bandwidth_bytes AS bandwidthBytes
-                        FROM imgbed_files WHERE deleted_at IS NULL AND view_count > 0
+                        FROM imgbed_files WHERE deleted_at IS NULL AND view_count > 0${ownerClause}
                         ORDER BY view_count DESC, id LIMIT 10`
   const bandwidthSql = `SELECT id, file_name AS fileName, file_size_bytes AS sizeBytes,
                                view_count AS viewCount, bandwidth_bytes AS bandwidthBytes
-                          FROM imgbed_files WHERE deleted_at IS NULL AND bandwidth_bytes > 0
+                          FROM imgbed_files WHERE deleted_at IS NULL AND bandwidth_bytes > 0${ownerClause}
                           ORDER BY bandwidth_bytes DESC, id LIMIT 10`
   const [popular, bandwidth] = await Promise.all([
     db.prepare(popularSql).all<ImgbedPopularFile>(),
@@ -713,8 +727,8 @@ export async function getStats(
       return start === end ? dayLabel(start) : `${dayLabel(start)}~${dayLabel(end)}`
     })
     const rows = await db.prepare(
-      `SELECT created_at, category, directory FROM imgbed_files WHERE deleted_at IS NULL AND created_at >= ?1 AND created_at < ?2`,
-    ).bind(rangeStart * 86_400_000 + offset * 60_000, (rangeEnd + 1) * 86_400_000 + offset * 60_000)
+      `SELECT created_at, category, directory FROM imgbed_files WHERE deleted_at IS NULL AND created_at >= ?1 AND created_at < ?2${scope?.userId === undefined ? '' : ' AND uploader_id = ?3'}`,
+    ).bind(rangeStart * 86_400_000 + offset * 60_000, (rangeEnd + 1) * 86_400_000 + offset * 60_000, ...ownerBinds)
       .all<{ created_at: number; category: string; directory: string }>()
     const total = Array(buckets).fill(0) as number[]
     const groups = { category: new Map<string, number[]>(), directory: new Map<string, number[]>() }
@@ -816,18 +830,22 @@ export async function setFileFlags(
   db: D1Database,
   ids: readonly string[],
   flags: { favorite?: boolean; pinned?: boolean },
-): Promise<void> {
+  scope?: FileScope,
+): Promise<number> {
   const now = Date.now()
   const sets: string[] = []
   const values: number[] = []
   if (typeof flags.favorite === 'boolean') { values.push(flags.favorite ? 1 : 0); sets.push(`favorite = ?${values.length}`) }
   if (typeof flags.pinned === 'boolean') { values.push(flags.pinned ? 1 : 0); sets.push(`pinned = ?${values.length}`) }
-  if (!sets.length) return
+  if (!sets.length) return 0
   const nowIndex = values.length + 1
+  const ownerClause = scope?.userId === undefined ? '' : ` AND uploader_id = ?${nowIndex + 2}`
   const statements = ids.map((id) => db.prepare(
-    `UPDATE imgbed_files SET ${sets.join(', ')}, updated_at = ?${nowIndex} WHERE id = ?${nowIndex + 1} AND deleted_at IS NULL`,
-  ).bind(...values, now, id))
-  if (statements.length) await db.batch(statements)
+    `UPDATE imgbed_files SET ${sets.join(', ')}, updated_at = ?${nowIndex} WHERE id = ?${nowIndex + 1} AND deleted_at IS NULL${ownerClause}`,
+  ).bind(...values, now, id, ...(scope?.userId === undefined ? [] : [scope.userId])))
+  if (!statements.length) return 0
+  const results = await db.batch(statements)
+  return results.reduce((sum, result) => sum + (result.meta.changes ?? 0), 0)
 }
 
 export interface ImgbedSidebarData {
@@ -840,27 +858,30 @@ export interface ImgbedSidebarData {
 export async function getSidebarData(
   db: D1Database,
   options: { timezoneOffset?: number; days?: number } = {},
+  scope?: FileScope,
 ): Promise<ImgbedSidebarData> {
+  const ownerClause = scope?.userId === undefined ? '' : ' AND uploader_id = ?'
+  const ownerBinds = scope?.userId === undefined ? [] : [scope.userId]
   const offset = Math.max(-840, Math.min(840, Math.trunc(options.timezoneOffset ?? 0)))
   const days = Math.max(7, Math.min(366, Math.trunc(options.days ?? 90)))
   const cutoff = Date.now() - days * 86_400_000
   const counts = await db.prepare(
     `SELECT category, COUNT(*) AS n, SUM(favorite) AS favorite, SUM(pinned) AS pinned
-       FROM imgbed_files WHERE deleted_at IS NULL GROUP BY category`,
-  ).all<{ category: string; n: number; favorite: number; pinned: number }>()
+       FROM imgbed_files WHERE deleted_at IS NULL${ownerClause} GROUP BY category`,
+  ).bind(...ownerBinds).all<{ category: string; n: number; favorite: number; pinned: number }>()
   const channelRows = await db.prepare(
     `SELECT channel, channel_name AS channelName, COUNT(*) AS n
-       FROM imgbed_files WHERE deleted_at IS NULL GROUP BY channel, channel_name ORDER BY n DESC, channel, channel_name`,
-  ).all<{ channel: string; channelName: string; n: number }>()
+       FROM imgbed_files WHERE deleted_at IS NULL${ownerClause} GROUP BY channel, channel_name ORDER BY n DESC, channel, channel_name`,
+  ).bind(...ownerBinds).all<{ channel: string; channelName: string; n: number }>()
   const tagRows = await db.prepare(
     `SELECT tag, COUNT(*) AS n FROM imgbed_file_tags t
-      JOIN imgbed_files f ON f.id = t.file_id AND f.deleted_at IS NULL
+      JOIN imgbed_files f ON f.id = t.file_id AND f.deleted_at IS NULL AND (?1 IS NULL OR f.uploader_id = ?1)
       GROUP BY tag ORDER BY n DESC, tag LIMIT 1000`,
-  ).all<{ tag: string; n: number }>()
+  ).bind(scope?.userId ?? null).all<{ tag: string; n: number }>()
   const activityRows = await db.prepare(
     `SELECT strftime('%Y-%m-%d', (created_at + ?1 * 60000) / 1000, 'unixepoch') AS day, COUNT(*) AS n
-       FROM imgbed_files WHERE deleted_at IS NULL AND created_at >= ?2 GROUP BY day ORDER BY day`,
-  ).bind(offset, cutoff).all<{ day: string; n: number }>()
+       FROM imgbed_files WHERE deleted_at IS NULL${ownerClause} AND created_at >= ?${ownerBinds.length + 2} GROUP BY day ORDER BY day`,
+  ).bind(offset, ...ownerBinds, cutoff).all<{ day: string; n: number }>()
   let total = 0
   let favorite = 0
   let pinned = 0
@@ -889,12 +910,13 @@ export async function getSidebarData(
   }
 }
 
-export async function getChannelUsage(db: D1Database): Promise<ChannelUsageRow[]> {
+export async function getChannelUsage(db: D1Database, scope?: FileScope): Promise<ChannelUsageRow[]> {
+  const ownerClause = scope?.userId === undefined ? '' : ' WHERE uploader_id = ?'
   const { results } = await db.prepare(
     `SELECT channel, channel_name AS channelName, COUNT(*) AS count,
             COALESCE(SUM(file_size_bytes), 0) / 1048576.0 AS usedMB
-       FROM imgbed_files GROUP BY channel, channel_name ORDER BY channel, channel_name`,
-  ).all<ChannelUsageRow>()
+       FROM imgbed_files${ownerClause} GROUP BY channel, channel_name ORDER BY channel, channel_name`,
+  ).bind(...(scope?.userId === undefined ? [] : [scope.userId])).all<ChannelUsageRow>()
   return results ?? []
 }
 
@@ -940,9 +962,10 @@ export async function renameFileRow(
   ])
 }
 
-export async function allDirectories(db: D1Database): Promise<string[]> {
-  const { results } = await db.prepare("SELECT DISTINCT directory FROM imgbed_files WHERE directory <> '' AND deleted_at IS NULL")
-    .all<{ directory: string }>()
+export async function allDirectories(db: D1Database, scope?: FileScope): Promise<string[]> {
+  const ownerClause = scope?.userId === undefined ? '' : ' AND uploader_id = ?'
+  const { results } = await db.prepare(`SELECT DISTINCT directory FROM imgbed_files WHERE directory <> '' AND deleted_at IS NULL${ownerClause}`)
+    .bind(...(scope?.userId === undefined ? [] : [scope.userId])).all<{ directory: string }>()
   return (results ?? []).map((row) => row.directory)
 }
 

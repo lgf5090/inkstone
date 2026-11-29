@@ -225,7 +225,7 @@ export async function uploadSingle(
 
   const checksum = external ? null : await sha256(bytes)
   const duplicate = !external && !options.replaceId && checksum
-    ? await findActiveFileBySha256(db, size, checksum)
+    ? await findActiveFileBySha256(db, size, checksum, actor.kind === 'session' && actor.role === 'owner' ? undefined : { userId: actor.userId })
     : null
   if (duplicate) {
     const src = query.returnFormat === 'full'
