@@ -936,6 +936,11 @@ export const ZH_CN_MUSIC = {
   'music.podcast.subscriber_count': '{count} 人订阅',
   'music.podcast.unsubscribe': '取消订阅',
   'music.podcast.unsubscribed_toast': '已取消订阅「{name}」',
+  'music.podcast.notify_updates': '新节目提醒',
+  'music.podcast.notify_updates_hint': '播客发布新节目时添加站内通知，并向已启用设备发送 Web Push 提醒。',
+  'music.podcast.auto_cache': '自动缓存新节目',
+  'music.podcast.auto_cache_hint': '将新节目加入服务端音乐下载队列。',
+  'music.podcast.watch_failed': '播客更新设置保存失败',
 
   'music.search.clear': '清除搜索',
   'music.search.suggest.loading': '正在联想…',

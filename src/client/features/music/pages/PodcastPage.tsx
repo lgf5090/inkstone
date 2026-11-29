@@ -6,6 +6,7 @@ import type { MusicPage, MusicRadioCategory, MusicRadioSummary } from '@shared/m
 import type { MusicTrack } from '@shared/music/model'
 import { Empty } from '../../../components/feedback'
 import { Button } from '../../../components/primitives'
+import { Switch } from '../../../components/form'
 import { musicApi } from '../api'
 import { musicPathFor, type MusicPage as MusicAddress } from '../music-address'
 import { useMusicQuery, type MusicQueryState } from '../query'
@@ -202,17 +203,21 @@ function PodcastCard({ item }: { item: MusicRadioSummary }): ReactElement {
 function PodcastDetailPage({ id }: { id: string }): ReactElement {
   const [pageIndex, setPageIndex] = useState(1)
   const [subscribed, setSubscribed] = useState<boolean | null>(null)
+  const [watchPatch, setWatchPatch] = useState<{ notifyEnabled?: boolean; autoCache?: boolean }>({})
   const [saving, setSaving] = useState(false)
+  const [watchSaving, setWatchSaving] = useState(false)
   const query = useMusicQuery(async () => {
-    const [detail, subscriptions] = await Promise.all([
+    const [detail, subscriptions, watches] = await Promise.all([
       musicApi.radio(id, pageIndex, PAGE_SIZE),
       musicApi.subscriptions(),
+      musicApi.podcastWatch(),
     ])
-    return { detail, subscriptions }
+    return { detail, subscriptions, watches }
   }, [id, pageIndex])
 
   useEffect(() => {
     setSubscribed(null)
+    setWatchPatch({})
   }, [id])
 
   const radio = query.data?.detail.radio
@@ -224,6 +229,30 @@ function PodcastDetailPage({ id }: { id: string }): ReactElement {
       (entry) => entry.kind === 'radio' && entry.providerId === radio.id,
     ),
   )
+  const subscription = radio
+    ? query.data?.subscriptions.items.find((entry) => entry.kind === 'radio' && entry.providerId === radio.id) ?? null
+    : null
+  const watch = subscription
+    ? query.data?.watches.items.find((entry) => entry.subscriptionId === subscription.id) ?? null
+    : null
+  const notifyEnabled = watchPatch.notifyEnabled ?? watch?.notifyEnabled ?? false
+  const autoCache = watchPatch.autoCache ?? watch?.autoCache ?? false
+
+  const toggleWatch = async (patch: { notifyEnabled?: boolean; autoCache?: boolean }): Promise<void> => {
+    if (!subscription) return
+    const previous = watchPatch
+    setWatchPatch((current) => ({ ...current, ...patch }))
+    setWatchSaving(true)
+    try {
+      const answer = await musicApi.updatePodcastWatch(subscription.id, patch)
+      setWatchPatch({ notifyEnabled: answer.watch.notifyEnabled, autoCache: answer.watch.autoCache })
+    } catch (error) {
+      setWatchPatch(previous)
+      toastFailure(musicText('music.podcast.watch_failed'), error)
+    } finally {
+      setWatchSaving(false)
+    }
+  }
 
   const toggleSubscription = async (): Promise<void> => {
     if (!radio) return
@@ -232,6 +261,8 @@ function PodcastDetailPage({ id }: { id: string }): ReactElement {
     try {
       await musicApi.subscribeRadio(radio.id, next)
       setSubscribed(next)
+      setWatchPatch({})
+      void query.reload()
       useUi.getState().toast({
         title: musicText(
           next ? 'music.podcast.subscribed_toast' : 'music.podcast.unsubscribed_toast',
@@ -357,6 +388,24 @@ function PodcastDetailPage({ id }: { id: string }): ReactElement {
                   {musicText(isSubscribed ? 'music.podcast.unsubscribe' : 'music.podcast.subscribe')}
                 </Button>
               </div>
+              {isSubscribed && subscription && (
+                <div className="flex flex-col gap-[var(--sp-2)]">
+                  <div className="flex items-center justify-between gap-[var(--sp-3)]">
+                    <span className="min-w-0">
+                      <span className="block text-[length:var(--text-12-5)] font-medium text-[var(--text-primary)]">{musicText('music.podcast.notify_updates')}</span>
+                      <span className="block text-[length:var(--text-11)] text-[var(--text-tertiary)]">{musicText('music.podcast.notify_updates_hint')}</span>
+                    </span>
+                    <Switch checked={notifyEnabled} disabled={watchSaving} label={musicText('music.podcast.notify_updates')} onChange={(next) => { void toggleWatch({ notifyEnabled: next }) }} />
+                  </div>
+                  <div className="flex items-center justify-between gap-[var(--sp-3)]">
+                    <span className="min-w-0">
+                      <span className="block text-[length:var(--text-12-5)] font-medium text-[var(--text-primary)]">{musicText('music.podcast.auto_cache')}</span>
+                      <span className="block text-[length:var(--text-11)] text-[var(--text-tertiary)]">{musicText('music.podcast.auto_cache_hint')}</span>
+                    </span>
+                    <Switch checked={autoCache} disabled={watchSaving} label={musicText('music.podcast.auto_cache')} onChange={(next) => { void toggleWatch({ autoCache: next }) }} />
+                  </div>
+                </div>
+              )}
             </div>
           </header>
 

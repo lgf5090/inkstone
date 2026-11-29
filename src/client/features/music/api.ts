@@ -55,6 +55,7 @@ import type {
   MusicAccount,
   MusicFmMode,
   MusicMount,
+  MusicPodcastWatch,
   MusicDownload,
   MusicFavorite,
   MusicFavoriteTrack,
@@ -501,6 +502,12 @@ export const musicApi = {
     request<{ removed: boolean }>(`/api/music/settings/source-overrides/${encodeURIComponent(trackKey)}`, { method: 'DELETE' }),
 
   subscriptions: () => request<{ items: MusicSubscription[] }>('/api/music/library/subscriptions'),
+  podcastWatch: () => request<{ items: MusicPodcastWatch[] }>('/api/music/library/podcast-watch'),
+  updatePodcastWatch: (subscriptionId: string, patch: { notifyEnabled?: boolean; autoCache?: boolean }) =>
+    request<{ watch: MusicPodcastWatch }>(`/api/music/library/podcast-watch/${encodeURIComponent(subscriptionId)}`, {
+      method: 'PUT',
+      body: patch,
+    }),
   streamUrl: (trackId: string) => `/api/music/media/stream/${encodeURIComponent(trackId)}`,
   coverUrl: (trackId: string) => `/api/music/media/cover/${encodeURIComponent(trackId)}`,
   providerCoverUrl: (url: string) => `/api/music/media/provider-cover?url=${encodeURIComponent(url)}`,

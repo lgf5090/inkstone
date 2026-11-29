@@ -936,6 +936,11 @@ export const EN_US_MUSIC = {
   'music.podcast.subscriber_count': '{count} subscribers',
   'music.podcast.unsubscribe': 'Unsubscribe',
   'music.podcast.unsubscribed_toast': 'Unsubscribed from {name}',
+  'music.podcast.notify_updates': 'Notify about new episodes',
+  'music.podcast.notify_updates_hint': 'Add an in-app notification and send a Web Push nudge when this podcast publishes a new episode.',
+  'music.podcast.auto_cache': 'Automatically cache new episodes',
+  'music.podcast.auto_cache_hint': 'Queue new episodes for the server-side music download library.',
+  'music.podcast.watch_failed': 'The podcast update setting could not be saved',
 
   'music.search.clear': 'Clear search',
   'music.search.suggest.loading': 'Suggesting…',

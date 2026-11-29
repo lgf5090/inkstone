@@ -16,6 +16,8 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { readOptionalJson } from '../lib/request'
 import { MusicStore, musicPageOffset, normalizeMusicLimit, normalizeMusicPage } from '../music/store'
+import { PodcastWatchStore } from '../music/podcast-watch-store'
+import { cancelPodcastAutoCache } from '../music/podcast-updates'
 import type {
   MusicAlbumQuery,
   MusicArtistQuery,
@@ -445,6 +447,24 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     const subscribe = body.subscribe !== false
     return guarded(c, async (provider) => {
       await provider.radioSubscribe(id, subscribe)
+      const store = new MusicStore(c.env.DB, c.get('userId'))
+      if (subscribe) {
+        const detail = await provider.radio(id, { limit: 1, offset: 0 })
+        await store.createSubscription({
+          kind: 'radio',
+          providerId: detail.radio.id,
+          name: detail.radio.name,
+          coverUrl: detail.radio.coverUrl,
+        })
+      } else {
+        const subscriptions = await store.listSubscriptions()
+        const local = subscriptions.find((entry) => entry.kind === 'radio' && entry.providerId === id)
+        if (local) {
+          await cancelPodcastAutoCache(c.env, c.get('userId'), local.providerId)
+          await store.deleteSubscription(local.id)
+          await new PodcastWatchStore(c.env.DB, c.get('userId')).delete(local.id)
+        }
+      }
       return c.json({ ok: true })
     })
   })

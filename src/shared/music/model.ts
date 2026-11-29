@@ -316,6 +316,18 @@ export interface MusicSubscription {
   createdAt: number
 }
 
+export interface MusicPodcastWatch {
+  subscriptionId: string
+  programId: string
+  name: string
+  coverUrl: string
+  notifyEnabled: boolean
+  autoCache: boolean
+  nextCheckAt: number
+  lastCheckedAt: number | null
+  lastError: string
+}
+
 export interface MusicSettings {
   quality: Exclude<MusicQuality, 'original'>
   downloadQuality: Exclude<MusicQuality, 'original'>

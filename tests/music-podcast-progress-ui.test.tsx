@@ -40,6 +40,7 @@ describe('podcast cloud progress', () => {
       programs: [episode], total: 1, hasMore: false,
     })
     vi.spyOn(musicApi, 'subscriptions').mockResolvedValue({ items: [] })
+    vi.spyOn(musicApi, 'podcastWatch').mockResolvedValue({ items: [] })
     vi.spyOn(musicApi, 'podcastProgress').mockResolvedValue({ progress: { programId: 'show-1', positionMs: 30_000, durationMs: 60_000, listened: false, updatedAt: 1 } })
     const save = vi.spyOn(musicApi, 'savePodcastProgress').mockResolvedValue({ progress: { programId: 'show-1', positionMs: 30_000, durationMs: 60_000, listened: false, updatedAt: 2 } })
     vi.spyOn(useMusicPlayer.getState(), 'playTrack').mockImplementation(async (track) => {

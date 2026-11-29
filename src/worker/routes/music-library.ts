@@ -53,6 +53,8 @@ import { MusicSmartPlaylistStore } from '../music/smart-playlist-store'
 import { MusicPodcastProgressStore, MUSIC_PODCAST_PROGRESS_MAX_MS } from '../music/podcast-progress-store'
 import { MusicPlaybackStateStore } from '../music/playback-state-store'
 import { listInvites } from '../music/playlist-members'
+import { PodcastWatchStore } from '../music/podcast-watch-store'
+import { cancelPodcastAutoCache } from '../music/podcast-updates'
 import { getMusicListeningRoom, notifyMusicListeningRoom } from '../music/listening-room'
 
 const TITLE_MAX = 500
@@ -890,8 +892,35 @@ musicLibraryRoutes.patch('/subscriptions/:id', async (c) => {
 
 musicLibraryRoutes.delete('/subscriptions/:id', async (c) => {
   const store = new MusicStore(c.env.DB, c.get('userId'))
-  if (!(await store.deleteSubscription(c.req.param('id')))) {
-    throw ApiError.notFound('That subscription does not exist')
+  const subscription = await store.getSubscription(c.req.param('id'))
+  if (!subscription) throw ApiError.notFound('That subscription does not exist')
+  if (subscription.kind === 'radio') {
+    await cancelPodcastAutoCache(c.env, c.get('userId'), subscription.providerId)
   }
+  await store.deleteSubscription(subscription.id)
+  await new PodcastWatchStore(c.env.DB, c.get('userId')).delete(subscription.id)
   return c.json({ ok: true })
+})
+
+musicLibraryRoutes.get('/podcast-watch', async (c) => {
+  const store = new PodcastWatchStore(c.env.DB, c.get('userId'))
+  return c.json({ items: await store.list() })
+})
+
+musicLibraryRoutes.put('/podcast-watch/:subscriptionId', async (c) => {
+  const body = await readJson<Record<string, unknown>>(c, SMALL_BODY_LIMIT)
+  const patch: { notifyEnabled?: boolean; autoCache?: boolean } = {}
+  if (body.notifyEnabled !== undefined) {
+    if (typeof body.notifyEnabled !== 'boolean') throw ApiError.badRequest('notifyEnabled must be a boolean')
+    patch.notifyEnabled = body.notifyEnabled
+  }
+  if (body.autoCache !== undefined) {
+    if (typeof body.autoCache !== 'boolean') throw ApiError.badRequest('autoCache must be a boolean')
+    patch.autoCache = body.autoCache
+  }
+  if (Object.keys(patch).length === 0) throw ApiError.badRequest('Name at least one podcast watch setting')
+  const store = new PodcastWatchStore(c.env.DB, c.get('userId'))
+  const watch = await store.update(c.req.param('subscriptionId'), patch)
+  if (!watch) throw ApiError.notFound('That podcast subscription does not exist')
+  return c.json({ watch })
 })

@@ -362,6 +362,34 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     UNIQUE (user_id, kind, provider_id)
   )`,
 
+  `CREATE TABLE IF NOT EXISTS music_podcast_watch (
+    user_id TEXT NOT NULL,
+    subscription_id TEXT NOT NULL,
+    notify_enabled INTEGER NOT NULL DEFAULT 0 CHECK (notify_enabled IN (0, 1)),
+    auto_cache INTEGER NOT NULL DEFAULT 0 CHECK (auto_cache IN (0, 1)),
+    next_check_at INTEGER NOT NULL DEFAULT 0,
+    last_checked_at INTEGER,
+    last_error TEXT NOT NULL DEFAULT '',
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, subscription_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_music_podcast_watch_due
+    ON music_podcast_watch(next_check_at, user_id)`,
+  `CREATE TABLE IF NOT EXISTS music_podcast_episode (
+    user_id TEXT NOT NULL,
+    program_id TEXT NOT NULL,
+    episode_id TEXT NOT NULL,
+    track_id TEXT NOT NULL,
+    notified_at INTEGER,
+    cache_state TEXT NOT NULL DEFAULT 'skipped'
+      CHECK (cache_state IN ('skipped', 'pending', 'queued', 'cached', 'failed')),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, program_id, episode_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_music_podcast_episode_program
+    ON music_podcast_episode(user_id, program_id, created_at DESC)`,
+
   `CREATE TABLE IF NOT EXISTS music_playback_state (
     user_id TEXT NOT NULL PRIMARY KEY,
     track_id TEXT NOT NULL,
@@ -421,6 +449,8 @@ export const MUSIC_REQUIRED_TABLES: readonly string[] = [
   'music_setting',
   'music_source_override',
   'music_subscription',
+  'music_podcast_watch',
+  'music_podcast_episode',
   'music_podcast_progress',
   'music_smart_playlist',
   'music_cleanup',
@@ -461,6 +491,8 @@ export const MUSIC_REQUIRED_INDEXES: readonly string[] = [
   'idx_music_mount_user',
   'idx_music_smart_playlist_user',
   'idx_music_cleanup_created',
+  'idx_music_podcast_watch_due',
+  'idx_music_podcast_episode_program',
 ]
 
 export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
@@ -516,6 +548,14 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
   music_scrobble: [
     'user_id', 'event_id', 'track_id', 'provider', 'kind', 'played_at', 'duration_ms',
     'payload_json', 'status', 'attempts', 'next_retry_at', 'last_error', 'created_at', 'updated_at',
+  ],
+  music_podcast_watch: [
+    'user_id', 'subscription_id', 'notify_enabled', 'auto_cache', 'next_check_at',
+    'last_checked_at', 'last_error', 'updated_at',
+  ],
+  music_podcast_episode: [
+    'user_id', 'program_id', 'episode_id', 'track_id', 'notified_at', 'cache_state',
+    'created_at', 'updated_at',
   ],
   music_mount: [
     'user_id', 'id', 'kind', 'name', 'base_url', 'root_path', 'secret', 'status', 'created_at',
