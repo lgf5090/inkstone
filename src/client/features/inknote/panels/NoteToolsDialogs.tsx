@@ -28,14 +28,21 @@ export function FindDialog({ open, onClose, pages, onJump }: ToolProps) {
   const [busy, setBusy] = useState(false)
   const matches = useMemo(() => findPageText(pages, query), [pages, query])
 
-  const applyPages = async (next: InknotePage[], changedPageIds: string[]): Promise<void> => {
+  const applyPages = async (next: InknotePage[], changedPageIds: string[]): Promise<boolean> => {
     setBusy(true)
     try {
       for (const id of changedPageIds) {
         const page = next.find((entry) => entry.id === id)
         if (page) replacePageContent(page.id, page.content)
-        await savePage(id)
+        if (!await savePage(id)) {
+          toast({ title: t('inknote.save_failed'), tone: 'danger' })
+          return false
+        }
       }
+      return true
+    } catch (error) {
+      toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })
+      return false
     } finally {
       setBusy(false)
     }
@@ -44,8 +51,9 @@ export function FindDialog({ open, onClose, pages, onJump }: ToolProps) {
   const replaceAll = async () => {
     const result = replacePageText(pages, query, replacement)
     if (result.count === 0) { toast({ title: t('inknote.find.no_results') }); return }
-    await applyPages(result.pages, result.changedPageIds)
-    toast({ title: t('inknote.find.replaced', { count: String(result.count) }) })
+    if (await applyPages(result.pages, result.changedPageIds)) {
+      toast({ title: t('inknote.find.replaced', { count: String(result.count) }) })
+    }
   }
 
   const highlight = async (color: string | null) => {

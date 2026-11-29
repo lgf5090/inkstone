@@ -8,6 +8,7 @@ import { ApiError } from '../../lib/api'
 
 const mocks = vi.hoisted(() => ({
   savePage: vi.fn(),
+  copyPage: vi.fn(),
   uploadAsset: vi.fn(),
   createSnapshot: vi.fn(),
   library: vi.fn(),
@@ -19,6 +20,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('./api', () => ({
   inknoteApi: {
     savePage: mocks.savePage,
+    copyPage: mocks.copyPage,
     uploadAsset: mocks.uploadAsset,
     createSnapshot: mocks.createSnapshot,
     library: mocks.library,
@@ -65,6 +67,7 @@ async function loaded() {
 
 beforeEach(() => {
   mocks.savePage.mockReset()
+  mocks.copyPage.mockReset()
   mocks.uploadAsset.mockReset()
   mocks.createSnapshot.mockReset()
   mocks.library.mockReset()
@@ -115,6 +118,26 @@ describe('page saving', () => {
     expect(mocks.savePage).toHaveBeenCalledTimes(2)
     expect(mocks.savePage.mock.calls[1]![2]).toContain('later')
     await store.getState().saveAll()
+  })
+
+  it('does not copy a page whose latest save failed', async () => {
+    const store = await loaded()
+    mocks.savePage.mockRejectedValue(new ApiError(0, 'offline', 'No connection'))
+    store.getState().touchPage()
+    await expect(store.getState().copyPageTo('n2', 'p1')).rejects.toThrow()
+    expect(mocks.copyPage).not.toHaveBeenCalled()
+  })
+
+  it('keeps a conflict visible instead of reporting the page saved', async () => {
+    const store = await loaded()
+    mocks.savePage.mockRejectedValue(new ApiError(409, 'conflict', 'Changed elsewhere', {
+      current: { content: serializePageContent(emptyPageContent()), rev: 2, updatedAt: 2 },
+    }))
+    store.getState().touchPage()
+    expect(await store.getState().savePage('p1')).toBe(false)
+    expect(store.getState().saveState).toBe('conflict')
+    expect(store.getState().conflicts.p1?.rev).toBe(2)
+    expect(store.getState().drafts.p1).toBeDefined()
   })
 
   it('keeps a local draft and reports offline when a save fails', async () => {

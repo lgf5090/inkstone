@@ -87,17 +87,7 @@ export const inknoteApi = {
     form.set('kind', kind)
     if (noteId) form.set('noteId', noteId)
     if (pageId) form.set('pageId', pageId)
-    const response = await fetch(`${BASE}/assets`, {
-      method: 'POST',
-      body: form,
-      headers: { 'X-Inkstone-Client': '1' },
-      credentials: 'same-origin',
-    })
-    if (!response.ok) {
-      const data = await response.json().catch(() => null) as { error?: { message?: string } } | null
-      throw new Error(data?.error?.message ?? `Upload failed (${response.status})`)
-    }
-    return await response.json() as InknoteAsset
+    return await request<InknoteAsset>(`${BASE}/assets`, { method: 'POST', formData: form })
   },
   deleteAsset: (id: string) => request<{ ok: true }>(`${BASE}/assets/${id}`, { method: 'DELETE' }),
   assets: (noteId: string, kind?: InknoteAsset['kind']) =>

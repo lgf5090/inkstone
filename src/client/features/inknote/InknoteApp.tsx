@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Library, LayoutTemplate, MoreHorizontal, PanelRight, Plus, Settings, Sparkles, Upload, X } from 'lucide-react'
 import { t } from '../../lib/i18n'
 import { isImeComposing, isEnterKey } from '../../lib/ime'
@@ -17,7 +17,7 @@ import { serializePageContent } from '@shared/inknote/parse'
 import { randomLocalId } from '../../lib/random-id'
 import { answerTextBoxes } from '../../lib/inknote/assistant-answer'
 import type { InknoteFavorite, InknoteSettings } from '@shared/inknote/types'
-import { useInknoteStore } from './store'
+import { useInknoteStore, type InknoteSaveState } from './store'
 import { inknoteDisplayName } from './names'
 import { InkCanvasArea } from './components/InkCanvasArea'
 import { InkPagesPanel } from './components/InkPagesPanel'
@@ -220,7 +220,7 @@ export function InknoteApp() {
 
   const exportActivePagePng = () => {
     if (note && activePage && settings) {
-      void exportPagePng(note, activePage, settings).catch((error) => toast({ title: String(error), tone: 'danger' }))
+      void exportPagePng(note, activePage, settings).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' }))
     }
   }
 
@@ -274,7 +274,7 @@ export function InknoteApp() {
     onCue: (cue) => { if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('inknote:tts-cue', { detail: cue })) },
   })
 
-  const insertAssistantAnswer = (text: string) => {
+  const insertAssistantAnswer = async (text: string) => {
     const engine = engineRef.current
     const page = activePage
     if (!engine || !page || !settings || !note) return
@@ -284,8 +284,8 @@ export function InknoteApp() {
     }
     if (engine.commitExternal(before, serializePageContent(page.content), 'assistant')) {
       engine.renderNow()
-      void savePage()
-      toast({ title: t('assistant.inknote.inserted') })
+      if (await savePage()) toast({ title: t('assistant.inknote.inserted') })
+      else toast({ title: t('inknote.save_failed'), tone: 'danger' })
     }
   }
 
@@ -343,7 +343,7 @@ export function InknoteApp() {
       { id: 'pdf-export', label: t('inknote.action.export_pdf' as never), separatorBefore: true, onSelect: () => { setMoreMenu(null); setPdfExportOpen(true) } },
       { id: 'png-export', label: t('inknote.action.export_page_png' as never), onSelect: () => { setMoreMenu(null); exportActivePagePng() } },
       { id: 'library-pdf', label: t('inknote.action.export_library_pdf' as never), onSelect: () => { setMoreMenu(null); setLibraryPdfOpen(true) } },
-      { id: 'long-image', label: t('inknote.action.export_long_image' as never), onSelect: () => { setMoreMenu(null); void exportLongImage(note, pages, settings, { title: note.title }).then((ok) => { if (ok) toast({ title: t('inknote.export.long_done') }) }).catch((error) => toast({ title: String(error), tone: 'danger' })) } },
+      { id: 'long-image', label: t('inknote.action.export_long_image' as never), onSelect: () => { setMoreMenu(null); void exportLongImage(note, pages, settings, { title: note.title }).then((ok) => { if (ok) toast({ title: t('inknote.export.long_done') }) }).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })) } },
       { id: 'note-export', label: t('inknote.action.export_note' as never), onSelect: () => { setMoreMenu(null); void exportNoteFile(note, pages) } },
       { id: 'notebook-export', label: t('inknote.action.export_notebook' as never), onSelect: () => { setMoreMenu(null); void exportNotebookFile() } },
       { id: 'text-export', label: t('inknote.action.export_text' as never), onSelect: () => { setMoreMenu(null); exportTextFile(note, pages, 'txt') } },
@@ -391,7 +391,7 @@ export function InknoteApp() {
           disabled={!note}
         />
         <span data-save-state={saveState} aria-live="polite" className="hidden shrink-0 text-[length:var(--text-11)] text-[var(--text-tertiary)] sm:inline">
-          {saveState === 'saving' ? t('inknote.saving') : saveState === 'pending' ? t('inknote.save') : saveState === 'offline' ? t('inknote.offline') : saveState === 'error' ? t('inknote.save_failed') : t('inknote.saved')}
+          {saveStateLabel(saveState)}
         </span>
         <IconButton label={t('inknote.action.ai')} size="sm" onClick={() => toggleAssistantDock()}><Sparkles size={15}/></IconButton>
         <IconButton label={t('inknote.action.more')} size="sm" onClick={(event) => setMoreMenu({ x: event.clientX, y: event.clientY, items: moreItems() })}><MoreHorizontal size={15}/></IconButton>
@@ -441,9 +441,9 @@ export function InknoteApp() {
           <button type="button" className="underline" onClick={() => { void discardDrafts().then((ok) => { if (!ok) toast({ title: t('inknote.save_failed'), tone: 'danger' }) }) }}>{t('inknote.drafts.discard')}</button>
         </div>
       )}
-      {saveState === 'offline' && !conflictPage && (
-        <div role="status" className="flex shrink-0 items-center gap-2 border-b border-[var(--warning)] bg-[var(--warning-soft)] px-3 py-1.5 text-[length:var(--text-12)]">
-          <span className="min-w-0 flex-1 truncate">{t('inknote.offline_hint')}</span>
+      {(saveState === 'offline' || saveState === 'error') && !conflictPage && (
+        <div role="alert" className="flex shrink-0 items-center gap-2 border-b border-[var(--warning)] bg-[var(--warning-soft)] px-3 py-1.5 text-[length:var(--text-12)]">
+          <span className="min-w-0 flex-1 truncate">{saveState === 'offline' ? t('inknote.offline_hint') : t('inknote.save_failed')}</span>
           <button type="button" className="underline" onClick={() => void saveAll()}>{t('inknote.retry')}</button>
         </div>
       )}
@@ -542,10 +542,10 @@ export function InknoteApp() {
       {settings && <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} note={note} settings={settings} onOpenSnapshots={() => { setSettingsOpen(false); setSnapshotsOpen(true) }} onOpenShortcuts={() => { setSettingsOpen(false); setShortcutsOpen(true) }} onOpenTemplates={() => { setSettingsOpen(false); setTemplatesOpen(true) }} pageCount={pages.length} onAddPage={() => void createPage(activePageId ?? undefined)} onDuplicatePage={() => { if (activePageId) void duplicatePage(activePageId) }} onClearPage={clearActivePage} onDeleteBlankPages={removeBlankPages} />}
       <SnapshotsDialog open={snapshotsOpen} onClose={() => setSnapshotsOpen(false)} />
       <RecordingPanel open={recordingOpen} noteId={note?.id ?? null} onClose={() => setRecordingOpen(false)} getEngine={() => engineRef.current} onPage={setActivePage} />
-      <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file && note && activePage) void insertImage(file, note, activePage, activeLayerId).then(() => toast({ title: t('inknote.saved') })).catch((error) => toast({ title: String(error), tone: 'danger' })) }} />
-      <input ref={imageInput} type="file" accept="image/*" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file && note && activePage) void insertImage(file, note, activePage, activeLayerId).then(() => toast({ title: t('inknote.saved') })).catch((error) => toast({ title: String(error), tone: 'danger' })) }} />
+      <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file && note && activePage) void insertImage(file, note, activePage, activeLayerId).then(() => toast({ title: t('inknote.saved') })).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })) }} />
+      <input ref={imageInput} type="file" accept="image/*" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file && note && activePage) void insertImage(file, note, activePage, activeLayerId).then(() => toast({ title: t('inknote.saved') })).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })) }} />
       <input ref={pdfInput} type="file" accept="application/pdf,.pdf" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) setPdfFile(file) }} />
-      <input ref={attachInput} type="file" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file && note) void inknoteApi.uploadAsset(file, 'attachment', note.id).then(() => toast({ title: t('inknote.saved') })).catch((error) => toast({ title: String(error), tone: 'danger' })) }} />
+      <input ref={attachInput} type="file" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file && note) void inknoteApi.uploadAsset(file, 'attachment', note.id).then(() => toast({ title: t('inknote.saved') })).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })) }} />
       <input ref={importInput} type="file" accept=".note,.notebook,.json,application/json" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) setImportFile(file) }} />
       {moreMenu && <Menu anchor={{ x: moreMenu.x, y: moreMenu.y }} open onClose={() => setMoreMenu(null)} items={moreMenu.items} />}
       {note && <FindDialog open={findOpen} onClose={() => setFindOpen(false)} pages={pages} onJump={(id) => { setActivePage(id); setFindOpen(false) }}/>}
@@ -554,7 +554,7 @@ export function InknoteApp() {
       <NotePickerDialog open={pickerMode !== null} onClose={() => setPickerMode(null)} title={pickerMode === 'copy' ? t('inknote.copy_page_to') : t('inknote.open_note')} excludeIds={pickerMode === 'open' ? tabs : []} onPick={(picked) => {
         if (pickerMode === 'copy') {
           if (!activePageId) return
-          void copyPageTo(picked.id, activePageId).then(() => toast({ title: t('inknote.copied_page', { title: picked.title }) })).catch((error) => toast({ title: String(error), tone: 'danger' }))
+          void copyPageTo(picked.id, activePageId).then(() => toast({ title: t('inknote.copied_page', { title: picked.title }) })).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' }))
           return
         }
         void openNote(picked.id)
@@ -576,6 +576,16 @@ export function InknoteApp() {
   )
 }
 
+function saveStateLabel(state: InknoteSaveState): string {
+  if (state === 'saving') return t('inknote.saving')
+  if (state === 'pending') return t('inknote.save')
+  if (state === 'offline') return t('inknote.offline')
+  if (state === 'error') return t('inknote.save_failed')
+  if (state === 'conflict') return t('inknote.conflict')
+  if (state === 'idle') return t('inknote.not_saved')
+  return t('inknote.saved')
+}
+
 function snapSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
@@ -585,17 +595,37 @@ function SnapshotsDialog({ open, onClose }: { open: boolean; onClose: () => void
   const toast = useUi((state) => state.toast)
   const [items, setItems] = useState<{ id: string; label: string; noteCount: number; size: number; createdAt: number }[]>([])
   const [busy, setBusy] = useState(false)
-  const load = () => { if (open) inknoteApi.snapshots().then((response) => setItems(response.snapshots)).catch(() => setItems([])) }
-  useEffect(load, [open])
+  const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState(false)
+  const load = useCallback(() => {
+    if (!open) return
+    setLoading(true)
+    setLoadError(false)
+    void inknoteApi.snapshots().then((response) => {
+      setItems(response.snapshots)
+      setLoading(false)
+    }).catch(() => {
+      setLoadError(true)
+      setLoading(false)
+    })
+  }, [open])
+  useEffect(() => { void load() }, [load])
   return (
     <Modal open={open} onClose={onClose} title={t('inknote.settings.snapshots')} width={520}>
       <div className="space-y-1">
         <div className="mb-2 flex items-center gap-2">
-          <Button size="sm" variant="primary" loading={busy} onClick={() => { setBusy(true); void inknoteApi.createSnapshot('manual').then(load).finally(() => setBusy(false)) }}>{t('inknote.settings.snapshots')}</Button>
+          <Button size="sm" variant="primary" loading={busy} onClick={() => { setBusy(true); void inknoteApi.createSnapshot('manual').then(load).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })).finally(() => setBusy(false)) }}>{t('inknote.settings.snapshots')}</Button>
           <span className="text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{t('inknote.snapshots.retention')}</span>
         </div>
-        {items.length === 0 && <p className="py-4 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('inknote.snapshots.empty')}</p>}
-        {items.map((item) => (
+        {loading && <LoadingBlock />}
+        {loadError && (
+          <div role="alert" className="py-4 text-center">
+            <p className="text-[length:var(--text-12)] text-[var(--danger)]">{t('inknote.load_failed')}</p>
+            <Button size="sm" variant="secondary" className="mt-2" onClick={load}>{t('inknote.retry')}</Button>
+          </div>
+        )}
+        {!loading && !loadError && items.length === 0 && <p className="py-4 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('inknote.snapshots.empty')}</p>}
+        {!loading && !loadError && items.map((item) => (
           <div key={item.id} className="flex items-center gap-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)] px-2 py-1.5">
             <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)]">{new Date(item.createdAt).toLocaleString()} · {t('inknote.snapshots.notes', { count: String(item.noteCount) })} · {snapSize(item.size)}{item.label !== 'manual' ? ` · ${item.label}` : ''}</span>
             <button type="button" className="text-[length:var(--text-11)] underline" onClick={() => void (async () => {
@@ -609,7 +639,7 @@ function SnapshotsDialog({ open, onClose }: { open: boolean; onClose: () => void
                 toast({ title: String(error), tone: 'danger' })
               }
             })()}>{t('inknote.restore')}</button>
-            <button type="button" className="text-[length:var(--text-11)] text-[var(--danger)]" onClick={() => void inknoteApi.deleteSnapshot(item.id).then(load)}>{t('inknote.delete')}</button>
+            <button type="button" className="text-[length:var(--text-11)] text-[var(--danger)]" onClick={() => void inknoteApi.deleteSnapshot(item.id).then(load).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' }))}>{t('inknote.delete')}</button>
           </div>
         ))}
       </div>

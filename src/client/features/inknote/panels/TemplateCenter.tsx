@@ -37,13 +37,16 @@ export function TemplateCenter({ open, onClose, notebookId }: Props) {
       if (!id) return
       await store.updateNoteMeta({ paper: template.paper })
       const page = useInknoteStore.getState().pages[0]
-      if (page) { store.replacePageContent(page.id, content); await store.savePage(page.id) }
+      if (page) {
+        store.replacePageContent(page.id, content)
+        if (!await store.savePage(page.id)) { toast({ title: t('inknote.save_failed'), tone: 'danger' }); return }
+      }
     } else {
       await store.createPage()
       const pageId = useInknoteStore.getState().activePageId
       if (!pageId) return
       store.replacePageContent(pageId, content)
-      await store.savePage(pageId)
+      if (!await store.savePage(pageId)) { toast({ title: t('inknote.save_failed'), tone: 'danger' }); return }
     }
     onClose()
   }

@@ -5,7 +5,8 @@ import { Mic, RotateCcw, Square, Trash2, X } from 'lucide-react'
 import type { InknoteRecording } from '@shared/inknote/types'
 import { useVoiceRecorder } from '../../../lib/use-voice-recorder'
 import { t, type MessageKey } from '../../../lib/i18n'
-import { IconButton } from '../../../components/primitives'
+import { Button, IconButton } from '../../../components/primitives'
+import { LoadingBlock } from '../../../components/feedback'
 import { Tooltip } from '../../../components/overlay'
 import { useUi } from '../../../store/ui'
 import { inknoteApi } from '../api'
@@ -20,6 +21,8 @@ import { inknoteDisplayName } from '../names'
 
 export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { open: boolean; noteId: string | null; onClose: () => void; getEngine: () => InknoteEngineApi | null; onPage: (pageId: string) => void }) {
   const [items, setItems] = useState<InknoteRecording[]>([])
+  const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState(false)
   const [playing, setPlaying] = useState<string | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const recordingRef = useRef<{ start: number; events: InknoteTimelineEvent[] } | null>(null)
@@ -41,11 +44,22 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
       failed: 'inknote.recording.unsupported',
     },
   })
-  const load = () => { if (noteId) void inknoteApi.recordings(noteId).then((response) => setItems(response.recordings)).catch(() => setItems([])) }
+  const load = () => {
+    if (!noteId) return
+    setLoading(true)
+    setLoadError(false)
+    void inknoteApi.recordings(noteId).then((response) => {
+      setItems(response.recordings)
+      setLoading(false)
+    }).catch(() => {
+      setLoadError(true)
+      setLoading(false)
+    })
+  }
   useEffect(() => {
     // The panel stays mounted while closed; only an opened panel needs the note's recording list.
     if (!open || !noteId) return
-    void inknoteApi.recordings(noteId).then((response) => setItems(response.recordings)).catch(() => setItems([]))
+    load()
   }, [noteId, open])
   useEffect(() => {
     if (!recorder.error) return
@@ -214,8 +228,15 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
             ))}
           </span>
         </div>
-        {items.length === 0 && <p className="py-6 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('inknote.recording.empty')}</p>}
-        {items.map((item) => (
+        {loading && <LoadingBlock />}
+        {loadError && (
+          <div role="alert" className="py-4 text-center">
+            <p className="text-[length:var(--text-12)] text-[var(--danger)]">{t('inknote.load_failed')}</p>
+            <Button size="sm" variant="secondary" className="mt-2" onClick={load}>{t('inknote.retry')}</Button>
+          </div>
+        )}
+        {!loading && !loadError && items.length === 0 && <p className="py-6 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('inknote.recording.empty')}</p>}
+        {!loading && !loadError && items.map((item) => (
           <div key={item.id} className="space-y-1 rounded-[var(--r-sm)] border border-[var(--border-subtle)] p-2">
             <div className="flex items-center gap-2">
               <button type="button" className="min-w-0 flex-1 truncate text-left text-[length:var(--text-12)]" onClick={() => play(item)}>{playing === item.id ? '■ ' : '▶ '}{inknoteDisplayName(item.title)}</button>

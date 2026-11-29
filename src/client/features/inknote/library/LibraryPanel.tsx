@@ -8,7 +8,7 @@ import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
 import { Button, IconButton } from '../../../components/primitives'
 import { Select } from '../../../components/form'
-import { Empty } from '../../../components/feedback'
+import { Empty, LoadingBlock } from '../../../components/feedback'
 import { TooltipIconButton } from '../../../components/tooltip-icon-button'
 import { useFilterInput } from '../../../components/FilterInput'
 import { confirm, Menu, MenuSubmenuList, Modal, Tooltip, prompt, type MenuItem } from '../../../components/overlay'
@@ -152,6 +152,8 @@ export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen
   const [limit, setLimit] = useState(100)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<InknoteSearchResult[] | null>(null)
+  const [searching, setSearching] = useState(false)
+  const [searchError, setSearchError] = useState(false)
   const [menu, setMenu] = useState<MenuState | null>(null)
   const [tagFilter, setTagFilter] = useState<string | null>(null)
   const settings = useInknoteStore((state) => state.library?.settings)
@@ -163,6 +165,7 @@ export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen
   const [moveTarget, setMoveTarget] = useState('')
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const searchTimer = useRef<number | undefined>(undefined)
+  const searchVersion = useRef(0)
 
   useEffect(() => { setLimit(100) }, [selectedNotebookId, recent, tagFilter])
   const subjects = library?.subjects ?? []
@@ -192,11 +195,28 @@ export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen
   const runSearch = (value: string) => {
     setQuery(value)
     if (searchTimer.current) window.clearTimeout(searchTimer.current)
-    if (!value.trim()) { setResults(null); return }
+    const version = ++searchVersion.current
+    if (!value.trim()) {
+      setResults(null)
+      setSearching(false)
+      setSearchError(false)
+      return
+    }
+    setResults(null)
+    setSearching(true)
+    setSearchError(false)
     searchTimer.current = window.setTimeout(() => {
       inknoteApi.search(value, { notebookId: undefined, limit: 50 })
-        .then((response) => setResults(response.results))
-        .catch(() => setResults([]))
+        .then((response) => {
+          if (version !== searchVersion.current) return
+          setResults(response.results)
+          setSearching(false)
+        })
+        .catch(() => {
+          if (version !== searchVersion.current) return
+          setSearchError(true)
+          setSearching(false)
+        })
     }, 180)
   }
 
@@ -300,7 +320,14 @@ export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen
         ))}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
-        {results !== null ? (
+        {searchError ? (
+          <div role="alert" className="px-2 py-4 text-center">
+            <p className="text-[length:var(--text-12)] text-[var(--danger)]">{t('inknote.load_failed')}</p>
+            <Button size="sm" variant="secondary" className="mt-2" onClick={() => runSearch(query)}>{t('inknote.retry')}</Button>
+          </div>
+        ) : searching ? (
+          <LoadingBlock />
+        ) : results !== null ? (
           <div className="space-y-0.5">
             <p className="px-1 py-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('inknote.search_results')}</p>
             {results.length === 0 && <p className="px-2 py-3 text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('inknote.no_results')}</p>}

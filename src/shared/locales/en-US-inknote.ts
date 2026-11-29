@@ -40,6 +40,8 @@ export const EN_US_INKNOTE = {
   'inknote.saving': 'Saving…',
   'inknote.saved': 'Saved',
   'inknote.save_failed': 'Save failed',
+  'inknote.load_failed': 'Could not load. Try again.',
+  'inknote.not_saved': 'Not saved',
   'inknote.offline': 'Offline',
   'inknote.conflict': 'This page changed elsewhere',
   'inknote.reload': 'Reload',

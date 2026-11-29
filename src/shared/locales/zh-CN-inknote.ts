@@ -40,6 +40,8 @@ export const ZH_CN_INKNOTE = {
   'inknote.saving': '保存中…',
   'inknote.saved': '已保存',
   'inknote.save_failed': '保存失败',
+  'inknote.load_failed': '加载失败，请重试',
+  'inknote.not_saved': '未保存',
   'inknote.offline': '离线',
   'inknote.conflict': '此页已在别处修改',
   'inknote.reload': '重新加载',

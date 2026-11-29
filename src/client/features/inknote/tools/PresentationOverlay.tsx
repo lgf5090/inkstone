@@ -164,7 +164,10 @@ export function PresentationOverlay({ note, pages, initialIndex, onClose }: {
       })),
     }))
     store.replacePageContent(page.id, { ...content, strokes: [...content.strokes, ...strokes] })
-    await store.savePage(page.id)
+    if (!await store.savePage(page.id)) {
+      toast({ title: t('inknote.save_failed'), tone: 'danger' })
+      return
+    }
     setAnnotations([])
     toast({ title: t('inknote.presentation.saved') })
   }

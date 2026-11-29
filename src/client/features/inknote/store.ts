@@ -16,6 +16,7 @@ import { samePageOrder, samePaper, snapshotNote, trimHistory, type InknoteHistor
 import { sanitizeInknoteSettings } from '@shared/inknote/settings'
 import { DEFAULT_INKNOTE_SETTINGS } from '@shared/inknote/constants'
 import { ApiError } from '../../lib/api'
+import { t } from '../../lib/i18n'
 import { deleteInknoteDraft, readInknoteDraft, writeInknoteDraft } from './drafts'
 
 export type InknoteSaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error' | 'offline' | 'conflict'
@@ -827,7 +828,7 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
     async copyPageTo(targetNoteId, pageId) {
       const note = get().note
       if (!note) return
-      await get().savePage(pageId)
+      if (!await get().savePage(pageId)) throw new Error(t('inknote.save_failed'))
       await inknoteApi.copyPage(targetNoteId, note.id, pageId)
       if (targetNoteId === note.id) await get().openNote(note.id)
     },
