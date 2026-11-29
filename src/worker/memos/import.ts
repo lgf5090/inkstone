@@ -31,6 +31,7 @@ import type {
   MemoImportPlan,
   MemoImportSession,
   MemoLocation,
+  MemoSource,
   MemoState,
   MemoVisibility,
 } from '@shared/memos/types'
@@ -145,6 +146,7 @@ interface ImportedMemo {
   contentCipher: string | null
   encrypted: boolean
   tags: string[]
+  source: MemoSource
   location: MemoLocation | null
   space: { uid: string; title: string | null } | null
   parent: string | null
@@ -542,6 +544,7 @@ export async function commitMemoImport(
           const result = await patchMemo(env.DB, userId, own.id, {
             rev: pending?.baseRev ?? own.rev,
             content: memo.content,
+            source: memo.source,
             ...(memo.encrypted ? { encrypted: true, contentCipher: memo.contentCipher, tags: memo.tags } : {}),
             visibility: memo.visibility,
             spaceId,
@@ -1034,12 +1037,20 @@ function parseMemoRecord(
     contentCipher: encrypted ? decodedContent : null,
     encrypted,
     tags,
+    source: sourceAt(root, path),
     location: locationAt(root, path, warnings),
     space: spaceAt(root, path),
     parent: root.parent === undefined ? null : uidValue(root.parent, `${path}.parent`),
     relations: relationsAt(root, path, warnings),
     attachments: attachmentsAt(root, path, entries),
   }
+}
+
+function sourceAt(root: Record<string, unknown>, path: string): MemoSource {
+  if (root.source === undefined) return 'import'
+  if (root.source === 'web' || root.source === 'share' || root.source === 'api'
+    || root.source === 'import' || root.source === 'assistant') return root.source
+  throw invalid(`${path}.source must be web, share, api, import, or assistant`)
 }
 
 function stateAt(root: Record<string, unknown>, path: string, warnings: IssueLog): MemoState {
@@ -1461,6 +1472,7 @@ async function createMemoWithRetry(
       const created = await createMemo(db, userId, {
         id: targetId,
         content: memo.content,
+        source: memo.source,
         ...(memo.encrypted ? { encrypted: true, contentCipher: memo.contentCipher, tags: memo.tags } : {}),
         visibility: memo.visibility,
         spaceId,

@@ -144,6 +144,7 @@ function toFilterRecord(row: MemoFilterRow): MemoFilterRecord {
     hasLocation: Boolean(row.has_location),
     hasImage: Boolean(row.has_image),
     hasAudio: Boolean(row.has_audio),
+    source: row.source,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }

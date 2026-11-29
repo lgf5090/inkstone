@@ -10,6 +10,7 @@ import {
   MEMO_STATES,
   MEMO_VISIBILITIES,
   type MemoLocation,
+  type MemoSource,
   type MemoState,
   type MemoVisibility,
 } from '@shared/memos/types'
@@ -30,6 +31,14 @@ export function parseVisibility(value: unknown): MemoVisibility {
     throw ApiError.badRequest('visibility must be private, protected, or public')
   }
   return value as MemoVisibility
+}
+
+export function parseMemoSource(value: unknown): MemoSource {
+  if (value === undefined) return 'web'
+  if (value === 'web' || value === 'share' || value === 'api' || value === 'import' || value === 'assistant') {
+    return value
+  }
+  throw ApiError.badRequest('source must be web, share, api, import, or assistant')
 }
 
 export function parseState(value: unknown): MemoState {

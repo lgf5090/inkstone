@@ -12,6 +12,7 @@ import {
   parseId,
   parseIdList,
   parseLocation,
+  parseMemoSource,
   parseNullableId,
   parseRev,
   parseState,
@@ -49,6 +50,7 @@ export interface MemoCreateFields {
   updatedAt?: unknown
   encrypted?: unknown
   contentCipher?: unknown
+  source?: unknown
   tags?: unknown
 }
 
@@ -66,6 +68,7 @@ export interface MemoPatchFields {
   updatedAt?: unknown
   encrypted?: unknown
   contentCipher?: unknown
+  source?: unknown
   tags?: unknown
 }
 
@@ -97,6 +100,7 @@ export async function createMemo(
     throw ApiError.badRequest('contentCipher is required when encrypted is true')
   }
   const sealed = encrypted ? parseContentCipher(fields.contentCipher) : ''
+  const source = parseMemoSource(fields.source)
   // The plaintext that accompanies a seal is only a size check; the row keeps the ciphertext alone.
   if (encrypted && fields.content !== undefined) parseEncryptedContent(fields.content)
   const content = encrypted ? '' : parseContent(fields.content)
@@ -181,6 +185,9 @@ export async function createMemo(
         JSON.stringify(attachmentIds),
         attachmentIds.length,
       ),
+    db
+      .prepare('UPDATE memos_items SET source = ?2, word_count = ?3 WHERE id = ?1 AND user_id = ?4')
+      .bind(id, source, encrypted ? 0 : derived.wordCount, userId),
     ...derived.tags.map((tag) =>
       db
         .prepare('INSERT OR IGNORE INTO memos_tags (memo_id, tag) SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM memos_items WHERE id = ?1 AND user_id = ?3)')
@@ -238,6 +245,8 @@ export async function patchMemo(
     ? wasEncrypted
     : parseBoolean(fields.encrypted, 'encrypted')
   const encryptionChanged = encrypted !== wasEncrypted
+  const source = fields.source === undefined ? current.source : parseMemoSource(fields.source)
+  const sourceChanged = source !== current.source
 
   let content: string
   let contentCipher = current.content_cipher
@@ -475,6 +484,20 @@ export async function patchMemo(
       )
       .bind(userId, current.parent_id ? 'comment' : 'memo', id, changeAt, ...guardValues),
   )
+  if (snapshotContent) {
+    statements.push(
+      db
+        .prepare(`UPDATE memos_items SET word_count = ?2 WHERE id = ?1 AND ${guard(3)}`)
+        .bind(id, encrypted ? 0 : derived?.wordCount ?? current.word_count, ...guardValues),
+    )
+  }
+  if (sourceChanged) {
+    statements.push(
+      db
+        .prepare(`UPDATE memos_items SET source = ?2 WHERE id = ?1 AND ${guard(3)}`)
+        .bind(id, source, ...guardValues),
+    )
+  }
 
   const results = await db.batch(statements)
   if (!results[snapshotContent ? 1 : 0]?.meta.changes) {

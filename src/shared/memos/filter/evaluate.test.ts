@@ -23,6 +23,7 @@ const baseRecord: MemoFilterRecord = {
   hasLocation: false,
   hasImage: false,
   hasAudio: false,
+  source: 'web',
   createdAt: Date.UTC(2024, 2, 9, 16, 0, 0) / 1000,
   updatedAt: Date.UTC(2024, 2, 9, 16, 30, 0) / 1000,
 }
@@ -69,6 +70,11 @@ describe('memo view examples', () => {
     expect(evaluates('has_image', recordWith({ hasImage: true }))).toBe(true)
     expect(evaluates('has_audio', recordWith({ hasAudio: true }))).toBe(true)
     expect(evaluates('size(tags) == 0', recordWith({ tags: [] }))).toBe(true)
+  })
+
+  it('matches source quick filters', () => {
+    expect(evaluates('source == "api"', recordWith({ source: 'api' }))).toBe(true)
+    expect(evaluates('source == "api"')).toBe(false)
   })
 
   it('size(tags) == 0', () => {

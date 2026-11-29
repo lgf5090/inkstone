@@ -350,6 +350,7 @@ export const MEMOS_TOOLS: ToolDefinition[] = [
       const visibility = visibilityOf(args.visibility)
       const memo = await store.create({
         content,
+        source: 'assistant',
         ...(visibility ? { visibility } : {}),
         ...(spaceId !== undefined ? { spaceId } : {}),
       })
@@ -384,7 +385,7 @@ export const MEMOS_TOOLS: ToolDefinition[] = [
       if (!parent) throw new ToolError('This memo no longer exists.')
       const body = typeof args.content === 'string' ? args.content.trim() : ''
       if (!body) throw new ToolError('This comment has no content.')
-      const comment = await store.create({ content: body, parentId: parent.id })
+      const comment = await store.create({ content: body, parentId: parent.id, source: 'assistant' })
       return { comment: presentComment(comment) }
     },
   },

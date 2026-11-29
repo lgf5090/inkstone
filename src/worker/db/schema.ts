@@ -5601,6 +5601,16 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     skipIfColumnExists: { table: 'memos_attachments', column: 'position' },
     statements: [`ALTER TABLE memos_attachments ADD COLUMN position INTEGER NOT NULL DEFAULT 0`],
   },
+  {
+    version: 518,
+    skipIfColumnExists: { table: 'memos_items', column: 'source' },
+    statements: [`ALTER TABLE memos_items ADD COLUMN source TEXT NOT NULL DEFAULT 'web'`],
+  },
+  {
+    version: 519,
+    skipIfColumnExists: { table: 'memos_items', column: 'word_count' },
+    statements: [`ALTER TABLE memos_items ADD COLUMN word_count INTEGER NOT NULL DEFAULT 0`],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

@@ -2,7 +2,7 @@ import { useEffect, useState, useMemo, useRef, type MouseEvent, type ReactElemen
 import { ExternalLink, Lock, MessageCircle, MapPin, Pin } from 'lucide-react'
 import { MEMOS_APP_PATH } from '@shared/memos/constants'
 import { scanMemoTags } from '@shared/memos/markdown'
-import type { Memo, MemoOrderField, MemoTagRule, MemoVisibility } from '@shared/memos/types'
+import type { Memo, MemoOrderField, MemoSource, MemoTagRule, MemoVisibility } from '@shared/memos/types'
 import { Badge } from '../../../components/primitives'
 import { Checkbox } from '../../../components/form'
 import { TagChip } from '../../../components/TagChip'
@@ -33,6 +33,13 @@ const VISIBILITY_TONES: Record<MemoVisibility, 'neutral' | 'accent' | 'warning'>
   private: 'neutral',
   protected: 'warning',
   public: 'accent',
+}
+const SOURCE_LABEL_KEYS: Record<MemoSource, MessageKey> = {
+  web: 'memos.source.web',
+  share: 'memos.source.share',
+  api: 'memos.source.api',
+  import: 'memos.source.import',
+  assistant: 'memos.source.assistant',
 }
 
 const NO_TAG_RULES: readonly MemoTagRule[] = []
@@ -219,6 +226,7 @@ export function MemoCard({
         ) : null}
         {isNew ? <Badge tone="accent">{t('memos.card.new')}</Badge> : null}
         <Badge tone={VISIBILITY_TONES[memo.visibility]}>{t(VISIBILITY_KEYS[memo.visibility])}</Badge>
+        {memo.source && memo.source !== 'web' ? <Badge>{t(SOURCE_LABEL_KEYS[memo.source])}</Badge> : null}
         {memo.encrypted ? (
           <Badge tone="warning">
             <span className="inline-flex items-center gap-1">

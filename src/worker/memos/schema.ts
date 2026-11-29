@@ -34,6 +34,9 @@ export const MEMOS_SCHEMA_STATEMENTS: readonly string[] = [
     encrypted INTEGER NOT NULL DEFAULT 0,
     content_cipher TEXT NOT NULL DEFAULT '',
     rev INTEGER NOT NULL DEFAULT 1,
+    source TEXT NOT NULL DEFAULT 'web'
+      CHECK (source IN ('web','share','api','import','assistant')),
+    word_count INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     deleted_at INTEGER
@@ -261,7 +264,7 @@ export const MEMOS_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
     'id', 'user_id', 'space_id', 'parent_id', 'content', 'content_search', 'title', 'snippet',
     'visibility', 'state', 'pinned', 'has_link', 'has_code', 'has_task_list', 'has_incomplete_tasks',
     'has_location', 'location_placeholder', 'latitude', 'longitude', 'encrypted', 'content_cipher',
-    'rev', 'created_at', 'updated_at', 'deleted_at',
+    'rev', 'source', 'word_count', 'created_at', 'updated_at', 'deleted_at',
   ],
   memos_versions: [
     'id', 'user_id', 'memo_id', 'rev', 'content', 'content_cipher', 'encrypted', 'tags_json', 'created_at',

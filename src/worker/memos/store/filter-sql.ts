@@ -62,6 +62,8 @@ function column(node: MemoFilterNode): Value | null {
   switch (node.name) {
     case 'content':
       return { sql: 'i.content', params: [], kind: 'string' }
+    case 'source':
+      return { sql: 'i.source', params: [], kind: 'string' }
     case 'visibility':
       return { sql: 'i.visibility', params: [], kind: 'string' }
     case 'pinned':

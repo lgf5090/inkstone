@@ -98,6 +98,8 @@ export interface MemoExportMemoRecord {
   visibility: MemoExportVisibility
   pinned: boolean
   contentPath: string
+  source?: 'web' | 'share' | 'api' | 'import' | 'assistant'
+  wordCount?: number
   tags?: string[]
   location?: MemoExportLocation
   space?: MemoExportSpace
@@ -249,6 +251,8 @@ export function parseMemoExportMemoRecord(value: unknown): MemoExportMemoRecord 
   const pinned = booleanAt(root, 'pinned', 'memo.pinned')
   const encrypted = root.encrypted === undefined ? false : booleanAt(root, 'encrypted', 'memo.encrypted')
   const contentPath = entryPathAt(root, 'contentPath', 'memo.contentPath')
+  const source = root.source === undefined ? undefined : oneOfAt(root, 'source', 'memo.source', ['web', 'share', 'api', 'import', 'assistant'] as const)
+  const wordCount = root.wordCount === undefined ? undefined : nonNegativeIntegerAt(root, 'wordCount', 'memo.wordCount')
   const tags = optionalArrayAt(root, 'tags', 'memo.tags')
     ?.map((item, index) => nonEmptyStringValue(item, `memo.tags[${index}]`))
   const location = root.location === undefined ? undefined : parseLocation(root.location)
@@ -270,6 +274,8 @@ export function parseMemoExportMemoRecord(value: unknown): MemoExportMemoRecord 
     visibility,
     pinned,
     contentPath,
+    ...(source !== undefined ? { source } : {}),
+    ...(wordCount !== undefined ? { wordCount } : {}),
     ...(encrypted ? { encrypted: true } : {}),
     ...(tags !== undefined ? { tags } : {}),
     ...(location !== undefined ? { location } : {}),

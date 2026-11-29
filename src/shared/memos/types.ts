@@ -5,6 +5,7 @@ export type MemoVisibility = (typeof MEMO_VISIBILITIES)[number]
 
 export const MEMO_STATES = ['normal', 'archived'] as const
 export type MemoState = (typeof MEMO_STATES)[number]
+export type MemoSource = 'web' | 'share' | 'api' | 'import' | 'assistant'
 
 export const MEMO_ORDER_FIELDS = ['created', 'updated'] as const
 export type MemoOrderField = (typeof MEMO_ORDER_FIELDS)[number]
@@ -120,6 +121,8 @@ export interface Memo {
   rev: number
   createdAt: number
   updatedAt: number
+  source?: MemoSource
+  wordCount?: number
   /**
    * The body was sealed in the browser. `content` is empty on the server, and `contentCipher` carries
    * the sealed value only on the owner's own API; public/share/export/assistant paths never receive it.
@@ -203,6 +206,7 @@ export interface MemoCreateInput {
   /** Seal `contentCipher` instead of `content`; the server then stores no plaintext body. */
   encrypted?: boolean
   contentCipher?: string
+  source?: MemoSource
   /** Tags computed in the browser, because a sealed body cannot be scanned on the server. */
   tags?: string[]
 }
@@ -221,6 +225,7 @@ export interface MemoPatchInput {
   updatedAt?: number
   encrypted?: boolean
   contentCipher?: string
+  source?: MemoSource
   tags?: string[]
 }
 

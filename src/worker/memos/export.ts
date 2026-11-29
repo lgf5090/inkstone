@@ -64,6 +64,8 @@ interface MemoRow {
   latitude: number | null
   longitude: number | null
   encrypted: number
+  source: 'web' | 'share' | 'api' | 'import' | 'assistant'
+  word_count: number
   created_at: number
   updated_at: number
 }
@@ -94,7 +96,7 @@ interface SpaceRow {
 }
 
 const MEMO_COLUMNS = `id, space_id, parent_id, content, content_cipher, visibility, state, pinned, has_location,
-  location_placeholder, latitude, longitude, encrypted, created_at, updated_at`
+  location_placeholder, latitude, longitude, encrypted, content_cipher, source, word_count, created_at, updated_at`
 
 const ATTACHMENT_COLUMNS = `a.id, a.user_id, a.memo_id, a.filename, a.mime, a.size, a.storage,
   a.storage_key, a.width, a.height, a.thumbnail_key, a.media_metadata, a.motion_group_id,
@@ -346,6 +348,8 @@ export async function buildMemoExport(
       visibility: VISIBILITY_BY_MEMO[row.visibility] ?? 'PRIVATE',
       pinned: Boolean(row.pinned),
       contentPath: memoExportMemoContentPath(row.id),
+      source: row.source,
+      wordCount: row.encrypted ? 0 : row.word_count,
     }
     const tags = tagsByMemo.get(row.id)
     if (tags?.length) record.tags = tags

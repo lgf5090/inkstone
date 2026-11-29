@@ -523,6 +523,7 @@ describe('memo import sessions', () => {
 
     const main = queryOne<{
       content: string
+      source: string
       visibility: string
       state: string
       pinned: number
@@ -532,9 +533,10 @@ describe('memo import sessions', () => {
       longitude: number | null
       created_at: number
       updated_at: number
-    }>(target, 'SELECT content, visibility, state, pinned, space_id, location_placeholder, latitude, longitude, created_at, updated_at FROM memos_items WHERE user_id = ? AND id = ?', CHARLIE, MEMO_MAIN)
+    }>(target, 'SELECT content, source, visibility, state, pinned, space_id, location_placeholder, latitude, longitude, created_at, updated_at FROM memos_items WHERE user_id = ? AND id = ?', CHARLIE, MEMO_MAIN)
     expect(main).toMatchObject({
       content: NORMAL_CONTENT,
+      source: 'web',
       visibility: 'private',
       state: 'normal',
       pinned: 1,

@@ -319,6 +319,7 @@ describe('memo export archive', () => {
       visibility: 'PRIVATE',
       pinned: true,
       contentPath: `memos/${MEMO_NORMAL}.md`,
+      source: 'web',
       tags: ['work', 'work/q3'],
       location: { placeholder: 'Office', latitude: 52.52, longitude: 13.405 },
       space: { uid: SPACE_WORK, title: 'Work' },

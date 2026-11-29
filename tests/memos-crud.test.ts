@@ -520,6 +520,18 @@ describe('memo tag governance', () => {
 })
 
 describe('memo derivation', () => {
+  it('tracks source and word count through create, patch, and filtering', async () => {
+    const memo = await createMemo({ content: 'one two three', source: 'api' })
+    expect(memo.source).toBe('api')
+    expect(memo.wordCount).toBe(3)
+    expect((await listMemos(`?filter=${encodeURIComponent('source == "api"')}`)).items.map((entry) => entry.id)).toEqual([memo.id])
+    const response = await call('PATCH', `/api/memos/${memo.id}`, {
+      body: { rev: 1, content: 'four five', source: 'share' },
+    })
+    expect(response.status).toBe(200)
+    expect(await json<Memo>(response)).toMatchObject({ source: 'share', wordCount: 2 })
+  })
+
   it('persists tags, properties, and the title from the content', async () => {
     const content = [
       '# Release notes',

@@ -4,6 +4,7 @@ import type {
   MemoLocation,
   MemoReactionSummary,
   MemoRelation,
+  MemoSource,
   MemoState,
   MemoVisibility,
 } from '@shared/memos/types'
@@ -14,7 +15,7 @@ export const BATCH_ID_CHUNK = 90
 export const MEMO_COLUMNS = `i.id, i.user_id, i.space_id, i.parent_id, i.content, i.content_search,
   i.title, i.snippet, i.visibility, i.state, i.pinned, i.has_link, i.has_code, i.has_task_list,
   i.has_incomplete_tasks, i.has_location, i.location_placeholder, i.latitude, i.longitude, i.encrypted,
-  i.content_cipher, i.rev, i.created_at, i.updated_at, i.deleted_at`
+  i.content_cipher, i.rev, i.source, i.word_count, i.created_at, i.updated_at, i.deleted_at`
 
 const ATTACHMENT_COLUMNS = `a.id, a.user_id, a.memo_id, a.filename, a.mime, a.size, a.storage,
   a.storage_key, a.width, a.height, a.thumbnail_key, a.media_metadata, a.motion_group_id,
@@ -43,6 +44,8 @@ export interface MemoRow {
   encrypted: number
   content_cipher: string
   rev: number
+  source: MemoSource
+  word_count: number
   created_at: number
   updated_at: number
   deleted_at: number | null
@@ -258,6 +261,8 @@ export async function hydrateMemos(
     relations: relations.get(row.id) ?? [],
     commentCount: commentCounts.get(row.id) ?? 0,
     rev: row.rev,
+    source: row.source,
+    wordCount: row.word_count,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     encrypted: Boolean(row.encrypted),

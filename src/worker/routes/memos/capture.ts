@@ -35,6 +35,7 @@ memoCaptureRoutes.post('/', async (c) => {
   if (!combined) throw ApiError.badRequest('The shared content is empty')
   const memo = await new MemosStore(c.env.DB, c.get('userId')).create({
     content: combined,
+    source: 'api',
     visibility: body.visibility,
   })
   return c.json(memo, 201)

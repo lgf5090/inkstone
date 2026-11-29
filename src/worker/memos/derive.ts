@@ -1,3 +1,4 @@
+import { countText } from '@shared/markdown-utils'
 import {
   deriveMemoContentSearch,
   deriveMemoSnippet,
@@ -18,6 +19,7 @@ export interface MemoDerivedFields {
   hasIncompleteTasks: boolean
   hasLocation: boolean
   attachmentIds: string[]
+  wordCount: number
 }
 
 export function deriveMemoFields(content: string, hasLocation: boolean): MemoDerivedFields {
@@ -33,5 +35,6 @@ export function deriveMemoFields(content: string, hasLocation: boolean): MemoDer
     hasIncompleteTasks: properties.hasIncompleteTasks,
     hasLocation,
     attachmentIds: scanMemoAttachmentIds(content),
+    wordCount: countText(content).words,
   }
 }

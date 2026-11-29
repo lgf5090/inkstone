@@ -141,8 +141,8 @@ export async function rewriteMemoTagAcrossAccount(
             `UPDATE memos_items
                 SET content = ?1, content_search = ?2, title = ?3, snippet = ?4,
                     has_link = ?5, has_code = ?6, has_task_list = ?7, has_incomplete_tasks = ?8,
-                    rev = rev + 1, updated_at = ?9
-              WHERE id = ?10 AND user_id = ?11 AND rev = ?12 AND content = ?13 AND deleted_at IS NULL`,
+                    word_count = ?9, rev = rev + 1, updated_at = ?10
+              WHERE id = ?11 AND user_id = ?12 AND rev = ?13 AND content = ?14 AND deleted_at IS NULL`,
           )
           .bind(
             rewritten.content,
@@ -153,6 +153,7 @@ export async function rewriteMemoTagAcrossAccount(
             derived.hasCode ? 1 : 0,
             derived.hasTaskList ? 1 : 0,
             derived.hasIncompleteTasks ? 1 : 0,
+            derived.wordCount,
             updatedAt,
             row.id,
             userId,

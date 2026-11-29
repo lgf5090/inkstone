@@ -43,7 +43,7 @@ shareTargetRoutes.post('/', requireAuth, async (c) => {
   const target = c.req.query('target') ?? 'note'
   if (target !== 'note' && target !== 'todo' && target !== 'memo') throw ApiError.badRequest('Unknown share target')
   if (target === 'memo') {
-    const memo = await new MemosStore(c.env.DB, userId).create({ content })
+    const memo = await new MemosStore(c.env.DB, userId).create({ content, source: 'share' })
     return c.redirect(`${MEMOS_APP_PATH}/m/${memo.id}`, 303)
   }
   const title = sharedTitle || truncateText(sharedText.split('\n')[0] || sharedUrl, LIMITS.titleMaxLength)

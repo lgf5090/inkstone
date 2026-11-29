@@ -38,6 +38,7 @@ const FIELD_TYPES: Record<string, MemoFilterValueType> = {
   has_location: 'bool',
   has_image: 'bool',
   has_audio: 'bool',
+  source: 'string',
   created_ts: 'timestamp',
   updated_ts: 'timestamp',
   now: 'timestamp',
