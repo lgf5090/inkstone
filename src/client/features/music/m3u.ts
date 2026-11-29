@@ -49,14 +49,22 @@ export function parseM3U(text: string): M3UEntry[] {
   return entries.filter((entry) => entry.title !== '' || entry.location !== '')
 }
 
+function singleLine(value: string): string {
+  // EXTINF is one physical line. Provider metadata must not be able to inject another directive or
+  // turn the exported location into a separate entry.
+  return value.replace(/[\r\n]+/g, ' ').trim()
+}
+
 export function buildM3U(tracks: readonly MusicTrack[]): string {
   const lines = ['#EXTM3U']
   for (const track of tracks) {
-    const display = musicArtistNames(track) ? `${musicArtistNames(track)} - ${track.title}` : track.title
+    const artists = singleLine(musicArtistNames(track))
+    const title = singleLine(track.title)
+    const display = artists ? `${artists} - ${title}` : title
     lines.push(`#EXTINF:${Math.max(0, Math.round(track.durationMs / 1000))},${display}`)
     lines.push(`music/track/${track.id}`)
   }
-  return lines.join('\n')
+  return lines.join('\r\n')
 }
 
 function key(value: string): string {

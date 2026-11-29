@@ -1,11 +1,12 @@
 /** Music videos: a card grid and a detail screen that plays the video through the same-origin stream. */
-import { useEffect, useId, useState, type ReactElement } from 'react'
-import { ChevronLeft } from 'lucide-react'
-import { formatDuration, formatPlayCount } from '@shared/music/format'
+import { useEffect, useId, useRef, useState, type ReactElement } from 'react'
+import { ChevronLeft, ChevronRight, Download } from 'lucide-react'
+import { formatDuration, formatPlayCount, sanitizeMusicFilename } from '@shared/music/format'
 import type { MusicMvDetail, MusicMvSummary } from '@shared/music/api'
 import type { MusicTrack } from '@shared/music/model'
 import { Empty } from '../../../components/feedback'
-import { Button } from '../../../components/primitives'
+import { navigateToAddress } from '../../../lib/app-history'
+import { Button, buttonClass } from '../../../components/primitives'
 import { musicApi } from '../api'
 import { musicPathFor, type MusicPage } from '../music-address'
 import { useMusicQuery } from '../query'
@@ -121,15 +122,33 @@ function MvDetailPage({ id }: { id: string }): ReactElement {
     const track = await ensureMvTrack(detail.mv)
     return { detail, track }
   }, [id])
+  const artist = query.data?.detail.mv.artist.trim() ?? ''
+  const relatedQuery = useMusicQuery(
+    () => musicApi.search('mv', artist, 1, 20),
+    [artist],
+    { enabled: artist.length > 0 },
+  )
+  const related = relatedQuery.data?.mvs ?? []
+  const relatedIndex = related.findIndex((item) => item.id === id)
+  const previousMv = relatedIndex > 0 ? related[relatedIndex - 1] : null
+  const nextMv = relatedIndex >= 0 && relatedIndex < related.length - 1 ? related[relatedIndex + 1] : null
   const [videoFailed, setVideoFailed] = useState(false)
   const [videoError, setVideoError] = useState<string | null>(null)
   const [videoKey, setVideoKey] = useState(0)
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const playerStatus = useMusicPlayer((state) => state.status)
 
   const trackId = query.data?.track.id ?? ''
   useEffect(() => {
     setVideoFailed(false)
     setVideoError(null)
   }, [trackId, videoKey])
+
+  // The video and the music engine are two media elements. Starting either one pauses the other,
+  // including a track started from a compact player while this page remains mounted.
+  useEffect(() => {
+    if (playerStatus === 'playing' || playerStatus === 'loading') videoRef.current?.pause()
+  }, [playerStatus, trackId, videoKey])
 
   const backHref = musicPathFor({ kind: 'mv' })
   const detail: MusicMvDetail | null = query.data?.detail ?? null
@@ -168,10 +187,13 @@ function MvDetailPage({ id }: { id: string }): ReactElement {
           <div className="overflow-hidden rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-inset)]">
             <video
               key={videoKey}
+              ref={videoRef}
               controls
               playsInline
               preload="metadata"
-              poster={detail.mv.coverUrl || undefined}
+              poster={detail.mv.coverUrl && /^https?:\/\//i.test(detail.mv.coverUrl)
+                ? musicApi.providerCoverUrl(detail.mv.coverUrl)
+                : detail.mv.coverUrl || undefined}
               src={musicApi.streamUrl(query.data.track.id)}
               aria-label={musicText('music.mv.play_aria', { title: detail.mv.name })}
               className="aspect-video w-full"
@@ -210,6 +232,48 @@ function MvDetailPage({ id }: { id: string }): ReactElement {
               )}
             </p>
           </header>
+
+          <div className="flex flex-wrap items-center gap-[var(--sp-2)]">
+            <Button
+              variant="secondary"
+              icon={<ChevronLeft size={14} />}
+              disabled={!previousMv}
+              onClick={() => previousMv && navigateToAddress(musicPathFor({ kind: 'mvDetail', id: previousMv.id }))}
+            >
+              {musicText('music.mv.previous')}
+            </Button>
+            <Button
+              variant="secondary"
+              icon={<ChevronRight size={14} />}
+              disabled={!nextMv}
+              onClick={() => nextMv && navigateToAddress(musicPathFor({ kind: 'mvDetail', id: nextMv.id }))}
+            >
+              {musicText('music.mv.next')}
+            </Button>
+            <a
+              href={`${musicApi.streamUrl(query.data.track.id)}?download=1`}
+              download={`${sanitizeMusicFilename(detail.mv.name)}.mp4`}
+              className={buttonClass({ variant: 'secondary', size: 'md' })}
+            >
+              <Download size={14} aria-hidden="true" />
+              <span className="inline-flex items-center gap-1.5">{musicText('music.mv.download')}</span>
+            </a>
+          </div>
+
+          {relatedQuery.status === 'error' && (
+            <QueryError title={musicText('music.mv.related_error')} detail={relatedQuery.error} onRetry={relatedQuery.reload} />
+          )}
+
+          {related.length > 0 && (
+            <section aria-label={musicText('music.mv.related')} className="flex flex-col gap-[var(--sp-2)]">
+              <h2 className="font-[family-name:var(--font-display)] text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">
+                {musicText('music.mv.related')}
+              </h2>
+              <div className="music-card-grid">
+                {related.filter((item) => item.id !== id).slice(0, 8).map((item) => <MvCard key={item.id} item={item} />)}
+              </div>
+            </section>
+          )}
 
           {detail.description && (
             <div className="flex flex-col gap-[var(--sp-2)]">

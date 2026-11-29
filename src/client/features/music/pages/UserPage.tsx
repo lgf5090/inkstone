@@ -17,6 +17,7 @@ import { useMusicLibrary } from '../store/library'
 import { useMusicPlayer } from '../store/player'
 import { Cover } from '../components/Cover'
 import { PlaylistImportDialog } from '../components/PlaylistImportDialog'
+import { SmartPlaylistPanel } from '../components/SmartPlaylistPanel'
 import { musicText } from '../components/labels'
 import { MediaCard, MediaGridSkeleton, RemoteAvatar } from './parts/P2MediaCard'
 import { MusicStatCard } from './parts/StatCard'
@@ -65,7 +66,10 @@ export function UserPage({ page }: { page: MusicPage }): ReactElement {
   const displayName = profile?.nickname
     ?? data?.account?.nickname
     ?? musicText('music.user.local_title')
-  const avatarUrl = profile?.avatarUrl || data?.account?.avatarUrl || ''
+  const remoteAvatarUrl = profile?.avatarUrl || data?.account?.avatarUrl || ''
+  const avatarUrl = remoteAvatarUrl && /^https?:\/\//i.test(remoteAvatarUrl)
+    ? musicApi.providerCoverUrl(remoteAvatarUrl)
+    : remoteAvatarUrl
   if (!isMe && data && !connected) {
     return (
       <section aria-label={musicText('music.page.user')} className={PAGE_STACK}>
@@ -338,6 +342,8 @@ function UserCentre({
           </div>
         )}
       </section>
+
+      <SmartPlaylistPanel />
 
       <section aria-label={musicText('music.user.ranking')} className="flex flex-col gap-[var(--sp-3)]">
         <header className="music-section-header">

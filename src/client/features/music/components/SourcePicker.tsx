@@ -1,16 +1,16 @@
 /**
- * Which resolver the player asks first, and (later) a per-track override.
+ * Which resolver the player asks first, plus the current track's source override.
  *
- * The account preference is a real server setting: the segmented control writes
- * `sourcePriority` through the settings store, which debounces the PUT and rolls the panel back when
- * the write fails. Per-track overrides have no route yet, so that half of the panel is shown as a
- * disabled explanation instead of a control that would appear to save and silently do nothing.
+ * The account preference is a real server setting. The per-track control writes the same
+ * `music_source_override` row that playback reads before resolving a stream.
  */
 import { useEffect, useState, type ReactElement } from 'react'
 import { CircleAlert, RefreshCw, ServerCog } from 'lucide-react'
 import { IconButton, Spinner } from '../../../components/primitives'
 import { Segmented, SettingRow } from '../../../components/form'
 import { cn } from '../../../lib/cn'
+import { musicTrackKey } from '@shared/music/model'
+import { musicApi } from '../api'
 import { selectCurrentTrack, useMusicPlayer } from '../store/player'
 import { useMusicSettings } from '../store/settings'
 import { musicText } from './labels'
@@ -36,6 +36,10 @@ export function SourcePicker({ className }: SourcePickerProps): ReactElement {
   const loadServer = useMusicSettings((state) => state.loadServer)
   const saveServer = useMusicSettings((state) => state.saveServer)
   const [loaded, setLoaded] = useState(false)
+  const [override, setOverride] = useState<MusicSourceKind | null>(null)
+  const [overrideError, setOverrideError] = useState<string | null>(null)
+  const [overrideSaving, setOverrideSaving] = useState(false)
+  const trackKey = current ? musicTrackKey(current.provider, current.providerId) : ''
 
   // A panel opened straight from the player has not necessarily loaded the account row yet. Editing
   // is held back until that read succeeds, because a save writes the whole settings document and a
@@ -56,6 +60,23 @@ export function SourcePicker({ className }: SourcePickerProps): ReactElement {
     }
   }, [loadServer])
 
+  useEffect(() => {
+    let active = true
+    setOverride(null)
+    setOverrideError(null)
+    if (!trackKey) return
+    void musicApi.sourceOverride(trackKey)
+      .then((answer) => {
+        if (active) setOverride(answer.override?.source === 'custom' ? 'custom' : answer.override?.source === 'official' ? 'official' : null)
+      })
+      .catch((reason: unknown) => {
+        if (active) setOverrideError(reason instanceof Error ? reason.message : String(reason))
+      })
+    return () => {
+      active = false
+    }
+  }, [trackKey])
+
   const preferred: MusicSourceKind = settings.sourcePriority[0] === 'custom' ? 'custom' : 'official'
   const customConfigured = settings.customResolverEnabled && settings.customResolverUrl.trim() !== ''
   const preferredIsUnavailable = preferred === 'custom' && !customConfigured
@@ -66,6 +87,20 @@ export function SourcePicker({ className }: SourcePickerProps): ReactElement {
     saveServer({
       sourcePriority: [source, ...settings.sourcePriority.filter((entry) => entry !== source)],
     })
+  }
+
+  const chooseOverride = async (source: MusicSourceKind): Promise<void> => {
+    if (!trackKey || overrideSaving || source === override) return
+    setOverrideSaving(true)
+    setOverrideError(null)
+    try {
+      await musicApi.saveSourceOverride(trackKey, source)
+      setOverride(source)
+    } catch (reason) {
+      setOverrideError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setOverrideSaving(false)
+    }
   }
 
   return (
@@ -136,24 +171,26 @@ export function SourcePicker({ className }: SourcePickerProps): ReactElement {
           {musicText('music.source.track_override_hint')}
         </p>
         <p className="mt-1.5 text-[length:var(--text-11-5)] text-[var(--text-secondary)]">
-          {musicText('music.source.current', { source: current?.source || '—' })}
+          {musicText('music.source.current', { source: override ?? current?.source ?? '—' })}
         </p>
-        {/*
-          TODO(music): per-track overrides need a route over `music_source_override` (the table and
-          `MusicSourceOverride` already exist). Until that route lands this control stays disabled:
-          showing a saved state the server never received would be worse than showing none.
-        */}
         <Segmented
-          className="mt-2 opacity-50"
-          value={preferred}
+          className="mt-2"
+          value={override ?? preferred}
           options={options}
           label={musicText('music.source.track_override')}
-          disabled
-          onChange={() => undefined}
+          disabled={!trackKey || overrideSaving}
+          onChange={(source) => { void chooseOverride(source) }}
         />
-        <p role="note" className="mt-1.5 text-[length:var(--text-11)] leading-relaxed text-[var(--text-quaternary)]">
-          {musicText('music.source.track_override_unavailable')}
-        </p>
+        {overrideError && (
+          <p role="alert" className="mt-1.5 text-[length:var(--text-11)] text-[var(--danger)]">
+            {overrideError}
+          </p>
+        )}
+        {!trackKey && (
+          <p role="note" className="mt-1.5 text-[length:var(--text-11)] leading-relaxed text-[var(--text-quaternary)]">
+            {musicText('music.source.track_override_unavailable')}
+          </p>
+        )}
       </div>
     </section>
   )

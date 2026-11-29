@@ -4,7 +4,7 @@
  * Three kinds of state can outlive the request that created them: R2 keys whose delete failed, upload
  * jobs the browser abandoned mid-multipart, and download rows that were queued while the queue alarm
  * could not be reached. The hourly sweep owns all three so a transient failure becomes a retry rather
- * than a permanent leak.
+ * than a permanent leak. Expired listening rooms are removed in the same sweep.
  */
 import { MUSIC_LIMITS } from '@shared/music/constants'
 import type { Env } from '../env'
@@ -21,15 +21,22 @@ export interface MusicMaintenanceResult {
   objectsFailed: number
   uploadsAborted: number
   queuesNudged: number
+  listeningRoomsRemoved: number
 }
 
 export async function runMusicMaintenance(env: Env, now = Date.now()): Promise<MusicMaintenanceResult> {
-  const [objects, uploads, queues] = await Promise.all([
+  const [objects, uploads, queues, rooms] = await Promise.all([
     runMusicObjectCleanup(env),
     runStaleUploadCleanup(env, now),
     runQueuedDownloadRecovery(env),
+    runExpiredListeningRoomCleanup(env, now),
   ])
-  return { ...objects, uploadsAborted: uploads, queuesNudged: queues }
+  return { ...objects, uploadsAborted: uploads, queuesNudged: queues, listeningRoomsRemoved: rooms }
+}
+
+async function runExpiredListeningRoomCleanup(env: Env, now: number): Promise<number> {
+  const result = await env.DB.prepare('DELETE FROM music_listening_room WHERE expires_at <= ?1').bind(now).run()
+  return result.meta.changes ?? 0
 }
 
 async function runMusicObjectCleanup(env: Env): Promise<{ objectsRemoved: number; objectsFailed: number }> {

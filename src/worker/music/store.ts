@@ -23,6 +23,7 @@ import type {
   MusicMountKind,
   MusicMountStatus,
   MusicPlaylist,
+  MusicPlaylistFolder,
   MusicPlaylistItem,
   MusicProviderId,
   MusicRecentEntry,
@@ -40,6 +41,7 @@ import { idChunks, MAX_BATCH_STATEMENTS } from '../db/writes'
 import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
 import { normalizeMusicSettings } from './settings'
+import { MusicSubscriptionStore } from './subscription-store'
 
 export const MUSIC_HISTORY_LIMIT = MUSIC_LIMITS.historyEntries
 export const MUSIC_RECENT_LIMIT = MUSIC_LIMITS.recentEntries
@@ -51,12 +53,12 @@ export const MUSIC_PAGE_LIMIT_MAX = 100
 
 const TRACK_COLUMNS = `user_id, id, provider, provider_id, kind, title, artists, album, album_id,
   cover_url, cover_key, duration_ms, format, bitrate, size, sha256, r2_key, source, source_quality,
-  program_id, description, created_at, updated_at`
+  gain_db, peak, loudness_source, program_id, description, created_at, updated_at`
 
 const TRACK_COLUMNS_T = `t.user_id, t.id, t.provider, t.provider_id, t.kind, t.title, t.artists,
   t.album, t.album_id, t.cover_url, t.cover_key, t.duration_ms, t.format, t.bitrate, t.size,
-  t.sha256, t.r2_key, t.source, t.source_quality, t.program_id, t.description, t.created_at,
-  t.updated_at`
+  t.sha256, t.r2_key, t.source, t.source_quality, t.gain_db, t.peak, t.loudness_source,
+  t.program_id, t.description, t.created_at, t.updated_at`
 
 function toInteger(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) return Math.trunc(value)
@@ -116,6 +118,9 @@ export interface MusicTrackInput {
   r2Key?: string | null
   source?: string
   sourceQuality?: string
+  gainDb?: number
+  peak?: number
+  loudnessSource?: 'replaygain' | 'r128'
   programId?: string
   description?: string
   /** Zero means a provider snapshot; a saved row carries its own update time. */
@@ -129,6 +134,7 @@ export interface MusicPlaylistInput {
   provider?: MusicPlaylist['provider']
   providerId?: string
   kind?: MusicPlaylist['kind']
+  folderId?: string | null
   sortOrder?: number
 }
 
@@ -147,6 +153,7 @@ export interface MusicHistoryInput {
   completed?: boolean
   contextType?: string
   contextId?: string
+  timezoneOffset?: number
 }
 
 export interface MusicRecentInput {
@@ -288,6 +295,9 @@ interface TrackRow {
   r2_key: string | null
   source: string
   source_quality: string
+  gain_db: number
+  peak: number
+  loudness_source: string
   program_id: string
   description: string
   created_at: number
@@ -305,8 +315,19 @@ interface ObjectRow {
   duration_ms: number | null
 }
 
+interface PlaylistFolderRow {
+  user_id: string
+  id: string
+  name: string
+  sort_order: number
+  created_at: number
+  updated_at: number
+}
+
 interface PlaylistRow {
   user_id: string
+  owner_id?: string
+  role?: string
   id: string
   name: string
   description: string
@@ -315,6 +336,7 @@ interface PlaylistRow {
   provider: string
   provider_id: string
   kind: string
+  folder_id: string | null
   sort_order: number
   pinned_at: number | null
   share_slug: string | null
@@ -417,16 +439,6 @@ interface SourceOverrideRow {
   updated_at: number
 }
 
-interface SubscriptionRow {
-  user_id: string
-  id: string
-  kind: string
-  provider_id: string
-  name: string
-  cover_url: string
-  created_at: number
-}
-
 function parseArtists(raw: string): MusicArtist[] {
   let value: unknown
   try {
@@ -488,6 +500,11 @@ function toTrack(row: TrackRow): MusicTrack {
     r2Key: row.r2_key,
     source: row.source,
     sourceQuality: row.source_quality,
+    gainDb: row.gain_db,
+    peak: row.peak,
+    loudnessSource: row.loudness_source === 'replaygain' || row.loudness_source === 'r128'
+      ? row.loudness_source
+      : undefined,
     ...(row.program_id ? { programId: row.program_id } : {}),
     ...(row.description ? { description: row.description } : {}),
     createdAt: row.created_at,
@@ -498,16 +515,29 @@ function toTrack(row: TrackRow): MusicTrack {
 function toPlaylist(row: PlaylistRow): MusicPlaylist {
   return {
     id: row.id,
+    ownerId: row.owner_id ?? row.user_id,
+    role: row.role === 'editor' ? 'editor' : 'owner',
     name: row.name,
     description: row.description,
     coverUrl: row.cover_url,
     provider: row.provider as MusicPlaylist['provider'],
     providerId: row.provider_id,
     kind: row.kind as MusicPlaylist['kind'],
+    folderId: row.folder_id,
     sortOrder: row.sort_order,
     pinnedAt: row.pinned_at,
     shareSlug: row.share_slug,
     trackCount: row.track_count ?? 0,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+function toPlaylistFolder(row: PlaylistFolderRow): MusicPlaylistFolder {
+  return {
+    id: row.id,
+    name: row.name,
+    sortOrder: row.sort_order,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -599,10 +629,11 @@ export class MusicStore {
 
   // Tracks -------------------------------------------------------------------------------------
 
-  async getTrack(id: string): Promise<MusicTrack | null> {
-    const row = await this.trackRow(id)
+  async getTrack(id: string, includeDeleted = false): Promise<MusicTrack | null> {
+    const row = await this.trackRow(id, includeDeleted)
     return row ? toTrack(row) : null
   }
+
 
   /** Edit the display snapshot only; provider identity and storage columns stay untouched. */
   async updateTrackMetadata(
@@ -641,6 +672,9 @@ export class MusicStore {
       durationMs: number
       bitrate: number | null
       coverKey: string
+      gainDb?: number
+      peak?: number
+      loudnessSource?: 'replaygain' | 'r128'
     },
   ): Promise<MusicTrack | null> {
     const current = await this.getTrack(id)
@@ -648,7 +682,7 @@ export class MusicStore {
     await this.db.prepare(
       `UPDATE music_track SET
          title = ?3, artists = ?4, album = ?5, duration_ms = ?6, bitrate = ?7, cover_key = ?8,
-         updated_at = ?9
+         gain_db = ?9, peak = ?10, loudness_source = ?11, updated_at = ?12
        WHERE user_id = ?1 AND id = ?2`,
     ).bind(
       this.userId,
@@ -659,6 +693,9 @@ export class MusicStore {
       patch.durationMs,
       patch.bitrate,
       patch.coverKey,
+      patch.gainDb ?? current.gainDb ?? 0,
+      patch.peak ?? current.peak ?? 0,
+      patch.loudnessSource ?? current.loudnessSource ?? '',
       Date.now(),
     ).run()
     return this.getTrack(id)
@@ -672,7 +709,7 @@ export class MusicStore {
   ): Promise<MusicTrack[]> {
     const { results } = await this.db.prepare(
       `SELECT ${TRACK_COLUMNS} FROM music_track
-        WHERE user_id = ?1 AND provider = ?2
+        WHERE user_id = ?1 AND provider = ?2 AND deleted_at IS NULL
         ORDER BY updated_at DESC, id DESC LIMIT ?3 OFFSET ?4`,
     ).bind(this.userId, provider, Math.min(2_000, Math.max(1, Math.trunc(limit))), Math.max(0, Math.trunc(offset))).all<TrackRow>()
     return results.map(toTrack)
@@ -680,7 +717,7 @@ export class MusicStore {
 
   async countTracksByProvider(provider: MusicProviderId): Promise<number> {
     const row = await this.db.prepare(
-      `SELECT COUNT(*) AS count FROM music_track WHERE user_id = ?1 AND provider = ?2`,
+      `SELECT COUNT(*) AS count FROM music_track WHERE user_id = ?1 AND provider = ?2 AND deleted_at IS NULL`,
     ).bind(this.userId, provider).first<{ count: number }>()
     return row?.count ?? 0
   }
@@ -693,7 +730,7 @@ export class MusicStore {
     const { results } = await this.db.prepare(
       `SELECT ${TRACK_COLUMNS} FROM music_track
         WHERE user_id = ?1 AND r2_key IS NOT NULL AND r2_key <> ''
-          AND provider <> 'upload'
+          AND provider <> 'upload' AND deleted_at IS NULL
         ORDER BY updated_at DESC, id DESC LIMIT ?2 OFFSET ?3`,
     ).bind(this.userId, Math.min(2_000, Math.max(1, Math.trunc(limit))), Math.max(0, Math.trunc(offset))).all<TrackRow>()
     return results.map(toTrack)
@@ -702,7 +739,7 @@ export class MusicStore {
   async countDownloadedTracks(): Promise<number> {
     const row = await this.db.prepare(
       `SELECT COUNT(*) AS count FROM music_track
-        WHERE user_id = ?1 AND r2_key IS NOT NULL AND r2_key <> '' AND provider <> 'upload'`,
+        WHERE user_id = ?1 AND r2_key IS NOT NULL AND r2_key <> '' AND provider <> 'upload' AND deleted_at IS NULL`,
     ).bind(this.userId).first<{ count: number }>()
     return row?.count ?? 0
   }
@@ -715,7 +752,7 @@ export class MusicStore {
     for (const chunk of idChunks(unique)) {
       const marks = chunk.map((_, index) => `?${index + 2}`).join(', ')
       const { results } = await this.db.prepare(
-        `SELECT ${TRACK_COLUMNS} FROM music_track WHERE user_id = ?1 AND id IN (${marks})`,
+        `SELECT ${TRACK_COLUMNS} FROM music_track WHERE user_id = ?1 AND id IN (${marks}) AND deleted_at IS NULL`,
       ).bind(this.userId, ...chunk).all<TrackRow>()
       for (const row of results) found.set(row.id, toTrack(row))
     }
@@ -723,6 +760,33 @@ export class MusicStore {
       const track = found.get(id)
       return track ? [track] : []
     })
+  }
+
+  async getPlaybackTrack(id: string, accountUserId = this.userId): Promise<{ track: MusicTrack; cookieCiphertext: string | null; settings: MusicSettings | null; sourceOverride: string | null } | null> {
+    const row = await this.db.prepare(
+      `SELECT ${TRACK_COLUMNS_T},
+              (SELECT cookie_ciphertext FROM music_account
+                WHERE user_id = ?3 AND provider = 'netease') AS account_cookie,
+              (SELECT settings FROM music_setting WHERE user_id = ?3) AS settings_json,
+              (SELECT source FROM music_source_override
+                WHERE user_id = ?3 AND track_key = t.provider || ':' || t.provider_id) AS override_source
+         FROM music_track t
+        WHERE t.user_id = ?1
+          AND (t.id = ?2 OR (t.provider = 'netease' AND t.provider_id = ?2))
+          AND t.deleted_at IS NULL
+        ORDER BY CASE WHEN t.id = ?2 THEN 0 ELSE 1 END
+        LIMIT 1`,
+    ).bind(this.userId, id, accountUserId).first<TrackRow & { account_cookie: string | null; settings_json: string | null; override_source: string | null }>()
+    if (!row) return null
+    let settings: MusicSettings | null = null
+    if (row.settings_json) {
+      try {
+        settings = normalizeMusicSettings(parseStoredObject<MusicSettings>(row.settings_json, 'music settings'))
+      } catch (error) {
+        console.warn('[inkstone] Music settings could not be read; using defaults:', error)
+      }
+    }
+    return { track: toTrack(row), cookieCiphertext: row.account_cookie, settings, sourceOverride: row.override_source }
   }
 
   async findTrack(provider: MusicProviderId, providerId: string): Promise<MusicTrack | null> {
@@ -739,7 +803,7 @@ export class MusicStore {
    * provider refresh must not forget which R2 object the account already downloaded.
    */
   async upsertTrack(input: MusicTrackInput): Promise<MusicTrack> {
-    const existing = await this.trackRowByProvider(input.provider, input.providerId)
+    const existing = await this.trackRowByProvider(input.provider, input.providerId, true)
     const now = Date.now()
 
     if (existing) {
@@ -771,14 +835,18 @@ export class MusicStore {
       const r2Key = input.r2Key === undefined ? existing.r2_key : input.r2Key
       const source = input.source ?? (existing.source || input.provider)
       const sourceQuality = input.sourceQuality ?? existing.source_quality
+      const gainDb = input.gainDb ?? existing.gain_db
+      const peak = input.peak ?? existing.peak
+      const loudnessSource = input.loudnessSource ?? (existing.loudness_source || undefined)
       const programId = input.programId ?? existing.program_id
       const description = input.description ?? existing.description
       await this.db.prepare(
         `UPDATE music_track SET
            kind = ?3, title = ?4, artists = ?5, album = ?6, album_id = ?7, cover_url = ?8,
            cover_key = ?9, duration_ms = ?10, format = ?11, bitrate = ?12, size = ?13,
-           sha256 = ?14, r2_key = ?15, source = ?16, source_quality = ?17, program_id = ?18,
-           description = ?19, updated_at = ?20
+           sha256 = ?14, r2_key = ?15, source = ?16, source_quality = ?17, gain_db = ?18,
+           peak = ?19, loudness_source = ?20, program_id = ?21, description = ?22, updated_at = ?23,
+           deleted_at = NULL
          WHERE user_id = ?1 AND id = ?2`,
       ).bind(
         this.userId,
@@ -798,6 +866,9 @@ export class MusicStore {
         r2Key,
         source,
         sourceQuality,
+        gainDb,
+        peak,
+        loudnessSource ?? '',
         programId,
         description,
         now,
@@ -808,7 +879,7 @@ export class MusicStore {
     const id = input.id ?? newId()
     await this.db.prepare(
       `INSERT INTO music_track (${TRACK_COLUMNS})
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)`,
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)`,
     ).bind(
       this.userId,
       id,
@@ -829,6 +900,9 @@ export class MusicStore {
       input.r2Key ?? null,
       input.source ?? input.provider,
       input.sourceQuality ?? '',
+      input.gainDb ?? 0,
+      input.peak ?? 0,
+      input.loudnessSource ?? '',
       input.programId ?? '',
       input.description ?? '',
       now,
@@ -837,6 +911,117 @@ export class MusicStore {
     const created = await this.getTrack(id)
     if (!created) throw new Error('music_track_insert_failed')
     return created
+  }
+
+  async upsertTracks(inputs: readonly MusicTrackInput[]): Promise<MusicTrack[]> {
+    if (inputs.length === 0) return []
+    const identities = JSON.stringify(inputs.map((input) => ({ provider: input.provider, providerId: input.providerId })))
+    const { results } = await this.db.prepare(
+      `SELECT ${TRACK_COLUMNS} FROM music_track
+        WHERE user_id = ?1
+          AND EXISTS (
+            SELECT 1 FROM json_each(?2) AS identity
+             WHERE json_extract(identity.value, '$.provider') = provider
+               AND json_extract(identity.value, '$.providerId') = provider_id
+          )`,
+    ).bind(this.userId, identities).all<TrackRow>()
+    const existing = new Map(results.map((row) => [`${row.provider}:${row.provider_id}`, row]))
+    const created = new Map<string, string>()
+    const statements: D1PreparedStatement[] = []
+    const ids = inputs.map((input) => {
+      const key = `${input.provider}:${input.providerId}`
+      const row = existing.get(key)
+      if (row) {
+        if (input.updatedAt === 0) {
+          const programId = row.program_id || input.programId || ''
+          const description = row.description || input.description || ''
+          if (programId !== row.program_id || description !== row.description) {
+            statements.push(this.db.prepare(
+              `UPDATE music_track SET program_id = ?3, description = ?4 WHERE user_id = ?1 AND id = ?2`,
+            ).bind(this.userId, row.id, programId, description))
+          }
+          return row.id
+        }
+        const now = Date.now()
+        statements.push(this.db.prepare(
+          `UPDATE music_track SET
+             kind = ?3, title = ?4, artists = ?5, album = ?6, album_id = ?7, cover_url = ?8,
+             cover_key = ?9, duration_ms = ?10, format = ?11, bitrate = ?12, size = ?13,
+             sha256 = ?14, r2_key = ?15, source = ?16, source_quality = ?17, gain_db = ?18,
+             peak = ?19, loudness_source = ?20, program_id = ?21, description = ?22, updated_at = ?23
+           WHERE user_id = ?1 AND id = ?2`,
+        ).bind(
+          this.userId,
+          row.id,
+          input.kind ?? row.kind,
+          input.title,
+          JSON.stringify(input.artists ?? parseArtists(row.artists)),
+          input.album ?? row.album,
+          input.albumId ?? row.album_id,
+          input.coverUrl ?? row.cover_url,
+          input.coverKey ?? row.cover_key,
+          input.durationMs ?? row.duration_ms,
+          input.format ?? row.format,
+          input.bitrate === undefined ? row.bitrate : input.bitrate,
+          input.size === undefined ? row.size : input.size,
+          input.sha256 ?? row.sha256,
+          input.r2Key === undefined ? row.r2_key : input.r2Key,
+          input.source ?? (row.source || input.provider),
+          input.sourceQuality ?? row.source_quality,
+          input.gainDb ?? row.gain_db,
+          input.peak ?? row.peak,
+          input.loudnessSource ?? row.loudness_source,
+          input.programId ?? row.program_id,
+          input.description ?? row.description,
+          now,
+        ))
+        return row.id
+      }
+      const prior = created.get(key)
+      if (prior) return prior
+      const id = input.id ?? newId()
+      created.set(key, id)
+      const now = Date.now()
+      statements.push(this.db.prepare(
+        `INSERT INTO music_track (${TRACK_COLUMNS})
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)`,
+      ).bind(
+        this.userId,
+        id,
+        input.provider,
+        input.providerId,
+        input.kind ?? 'song',
+        input.title,
+        JSON.stringify(input.artists ?? []),
+        input.album ?? '',
+        input.albumId ?? '',
+        input.coverUrl ?? '',
+        input.coverKey ?? '',
+        input.durationMs ?? 0,
+        input.format ?? '',
+        input.bitrate ?? null,
+        input.size ?? null,
+        input.sha256 ?? '',
+        input.r2Key ?? null,
+        input.source ?? input.provider,
+        input.sourceQuality ?? '',
+        input.gainDb ?? 0,
+        input.peak ?? 0,
+        input.loudnessSource ?? '',
+        input.programId ?? '',
+        input.description ?? '',
+        now,
+        now,
+      ))
+      return id
+    })
+    if (statements.length > 0) await this.db.batch(statements)
+    const saved = await this.getTracks(ids)
+    const byId = new Map(saved.map((track) => [track.id, track]))
+    return ids.flatMap((id) => {
+      const track = byId.get(id)
+      return track ? [track] : []
+    })
   }
 
   /**
@@ -868,7 +1053,9 @@ export class MusicStore {
       const refs = await this.db.prepare(
         `SELECT
            (SELECT COUNT(*) FROM music_track WHERE user_id = ?1 AND r2_key = ?2 AND id <> ?3) AS track_refs,
-           (SELECT COUNT(*) FROM music_download WHERE user_id = ?1 AND r2_key = ?2) AS download_refs`,
+           (SELECT COUNT(*) FROM music_download
+             WHERE user_id = ?1 AND r2_key = ?2
+               AND status NOT IN ('queued', 'running', 'paused')) AS download_refs`,
       ).bind(this.userId, key, id).first<{ track_refs: number; download_refs: number }>()
       if ((refs?.track_refs ?? 0) > 0 || (refs?.download_refs ?? 0) > 0) continue
       queued.push(key)
@@ -903,6 +1090,11 @@ export class MusicStore {
       this.db.prepare(`DELETE FROM music_favorite WHERE user_id = ?1 AND track_id = ?2`)
         .bind(this.userId, id),
       this.db.prepare(`DELETE FROM music_history WHERE user_id = ?1 AND track_id = ?2`)
+        .bind(this.userId, id),
+      this.db.prepare(`DELETE FROM music_play_daily WHERE user_id = ?1 AND track_id = ?2`)
+        .bind(this.userId, id),
+      this.db.prepare(`DELETE FROM music_download
+        WHERE user_id = ?1 AND track_id = ?2 AND status IN ('queued', 'running', 'paused')`)
         .bind(this.userId, id),
       this.db.prepare(`DELETE FROM music_lyric WHERE user_id = ?1 AND track_key = ?2`)
         .bind(this.userId, trackKey),
@@ -970,7 +1162,8 @@ export class MusicStore {
              WHERE user_id = ?1 AND cover_key = j.value
                AND id NOT IN (SELECT value FROM json_each(?3))) AS cover_refs,
            (SELECT COUNT(*) FROM music_download
-             WHERE user_id = ?1 AND r2_key = j.value) AS download_refs
+             WHERE user_id = ?1 AND r2_key = j.value
+               AND status NOT IN ('queued', 'running', 'paused')) AS download_refs
          FROM json_each(?2) AS j`,
       ).bind(this.userId, keysJson, idsJson).all<{
         key: string
@@ -1009,6 +1202,11 @@ export class MusicStore {
         WHERE user_id = ?1 AND track_id IN (SELECT value FROM json_each(?2))`).bind(this.userId, idsJson),
       this.db.prepare(`DELETE FROM music_history
         WHERE user_id = ?1 AND track_id IN (SELECT value FROM json_each(?2))`).bind(this.userId, idsJson),
+      this.db.prepare(`DELETE FROM music_play_daily
+        WHERE user_id = ?1 AND track_id IN (SELECT value FROM json_each(?2))`).bind(this.userId, idsJson),
+      this.db.prepare(`DELETE FROM music_download
+        WHERE user_id = ?1 AND track_id IN (SELECT value FROM json_each(?2))
+          AND status IN ('queued', 'running', 'paused')`).bind(this.userId, idsJson),
       this.db.prepare(`DELETE FROM music_lyric
         WHERE user_id = ?1 AND track_key IN (SELECT value FROM json_each(?2))`).bind(this.userId, trackKeysJson),
       this.db.prepare(`DELETE FROM music_lyric_ai
@@ -1026,18 +1224,173 @@ export class MusicStore {
 
   // Playlists ----------------------------------------------------------------------------------
 
+  async mergeTracks(keeperId: string, duplicateIds: readonly string[]): Promise<{ removed: string[]; queuedObjects: string[] }> {
+    const duplicates = [...new Set(duplicateIds.filter((id) => id && id !== keeperId))]
+    if (!duplicates.length) throw new ApiError(400, 'bad_request', 'Name at least one duplicate track')
+    if (duplicates.length > MUSIC_LIMITS.trackBatchMax) {
+      throw new ApiError(400, 'bad_request', `At most ${MUSIC_LIMITS.trackBatchMax} tracks may be merged at once`)
+    }
+    const keeper = await this.trackRow(keeperId)
+    if (!keeper) throw ApiError.notFound('The track to keep does not exist')
+    const found = await this.getTracks(duplicates)
+    if (found.length !== duplicates.length) throw ApiError.notFound('One of the duplicate tracks does not exist')
+
+    const statements: D1PreparedStatement[] = []
+    for (const chunk of idChunks(duplicates)) {
+      const marks = chunk.map((_, index) => `?${index + 2}`).join(', ')
+      const keeperMarks = chunk.map((_, index) => `?${index + 3}`).join(', ')
+      const active = await this.db.prepare(
+        `SELECT COUNT(*) AS count FROM music_download
+          WHERE user_id = ?1 AND track_id IN (${marks}) AND status IN ('queued', 'running', 'paused')`,
+      ).bind(this.userId, ...chunk).first<{ count: number }>()
+      if ((active?.count ?? 0) > 0) {
+        throw new ApiError(409, 'conflict', 'Pause or cancel duplicate downloads before merging their tracks')
+      }
+      statements.push(
+        this.db.prepare(
+          `INSERT OR IGNORE INTO music_playlist_item (user_id, playlist_id, track_id, position, added_at)
+           SELECT user_id, playlist_id, ?1, position, added_at FROM music_playlist_item
+            WHERE user_id = ?2 AND track_id IN (${keeperMarks})`,
+        ).bind(keeperId, this.userId, ...chunk),
+        this.db.prepare(`DELETE FROM music_playlist_item WHERE user_id = ?1 AND track_id IN (${marks})`)
+          .bind(this.userId, ...chunk),
+        this.db.prepare(
+          `INSERT OR IGNORE INTO music_favorite (user_id, track_id, created_at, pinned_at)
+           SELECT user_id, ?1, MIN(created_at), MAX(pinned_at) FROM music_favorite
+            WHERE user_id = ?2 AND track_id IN (${keeperMarks}) GROUP BY user_id`,
+        ).bind(keeperId, this.userId, ...chunk),
+        this.db.prepare(`DELETE FROM music_favorite WHERE user_id = ?1 AND track_id IN (${marks})`)
+          .bind(this.userId, ...chunk),
+        this.db.prepare(`UPDATE music_history SET track_id = ?1 WHERE user_id = ?2 AND track_id IN (${keeperMarks})`)
+          .bind(keeperId, this.userId, ...chunk),
+        this.db.prepare(
+          `INSERT INTO music_play_daily (user_id, day, track_id, plays, duration_ms)
+           SELECT user_id, day, ?1, SUM(plays), SUM(duration_ms) FROM music_play_daily
+            WHERE user_id = ?2 AND track_id IN (${keeperMarks}) GROUP BY user_id, day
+           ON CONFLICT(user_id, day, track_id) DO UPDATE SET
+             plays = music_play_daily.plays + excluded.plays,
+             duration_ms = music_play_daily.duration_ms + excluded.duration_ms`,
+        ).bind(keeperId, this.userId, ...chunk),
+        this.db.prepare(`DELETE FROM music_play_daily WHERE user_id = ?1 AND track_id IN (${marks})`)
+          .bind(this.userId, ...chunk),
+        this.db.prepare(`UPDATE music_download SET track_id = ?1 WHERE user_id = ?2 AND track_id IN (${keeperMarks})`)
+          .bind(keeperId, this.userId, ...chunk),
+      )
+    }
+    await this.runStatements(statements)
+    const removed = await this.deleteTracks(duplicates)
+    return { removed: removed.removed, queuedObjects: removed.queuedObjects }
+  }
+
+  async listPlaylistFolders(): Promise<MusicPlaylistFolder[]> {
+    const { results } = await this.db.prepare(
+      `SELECT user_id, id, name, sort_order, created_at, updated_at
+         FROM music_playlist_folder WHERE user_id = ?1
+        ORDER BY sort_order, created_at, id`,
+    ).bind(this.userId).all<PlaylistFolderRow>()
+    return results.map(toPlaylistFolder)
+  }
+
+  async getPlaylistFolder(id: string): Promise<MusicPlaylistFolder | null> {
+    const row = await this.db.prepare(
+      `SELECT user_id, id, name, sort_order, created_at, updated_at
+         FROM music_playlist_folder WHERE user_id = ?1 AND id = ?2`,
+    ).bind(this.userId, id).first<PlaylistFolderRow>()
+    return row ? toPlaylistFolder(row) : null
+  }
+
+  async createPlaylistFolder(name: string): Promise<MusicPlaylistFolder> {
+    const current = await this.db.prepare(
+      `SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM music_playlist_folder WHERE user_id = ?1`,
+    ).bind(this.userId).first<{ next: number }>()
+    const id = newId()
+    const now = Date.now()
+    await this.db.prepare(
+      `INSERT INTO music_playlist_folder (user_id, id, name, sort_order, created_at, updated_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?5)`,
+    ).bind(this.userId, id, name, current?.next ?? 0, now).run()
+    return { id, name, sortOrder: current?.next ?? 0, createdAt: now, updatedAt: now }
+  }
+
+  async updatePlaylistFolder(id: string, name: string): Promise<MusicPlaylistFolder | null> {
+    const result = await this.db.prepare(
+      `UPDATE music_playlist_folder SET name = ?3, updated_at = ?4 WHERE user_id = ?1 AND id = ?2`,
+    ).bind(this.userId, id, name, Date.now()).run()
+    if (!(result.meta.changes ?? 0)) return null
+    return this.getPlaylistFolder(id)
+  }
+
+  async deletePlaylistFolder(id: string): Promise<boolean> {
+    const now = Date.now()
+    const results = await this.db.batch([
+      this.db.prepare(
+        `UPDATE music_playlist SET folder_id = NULL, updated_at = ?3 WHERE user_id = ?1 AND folder_id = ?2`,
+      ).bind(this.userId, id, now),
+      this.db.prepare(`DELETE FROM music_playlist_folder WHERE user_id = ?1 AND id = ?2`)
+        .bind(this.userId, id),
+    ])
+    return Boolean(results[1]?.meta.changes)
+  }
+
   async listPlaylists(): Promise<MusicPlaylist[]> {
     const { results } = await this.db.prepare(
-      `SELECT p.user_id, p.id, p.name, p.description, p.cover_url, p.cover_key, p.provider,
-              p.provider_id, p.kind, p.sort_order, p.pinned_at, p.share_slug, p.created_at,
+      `SELECT p.user_id AS owner_id, p.id, p.name, p.description, p.cover_url, p.cover_key, p.provider,
+              p.provider_id, p.kind,
+              CASE WHEN p.user_id = ?1 THEN p.folder_id ELSE NULL END AS folder_id,
+              p.sort_order,
+              CASE WHEN p.user_id = ?1 THEN p.pinned_at ELSE NULL END AS pinned_at,
+              CASE WHEN p.user_id = ?1 THEN p.share_slug ELSE NULL END AS share_slug,
+              p.created_at,
               p.updated_at,
+              CASE WHEN p.user_id = ?1 THEN 'owner' ELSE m.role END AS role,
               (SELECT COUNT(*) FROM music_playlist_item i
                 WHERE i.user_id = p.user_id AND i.playlist_id = p.id) AS track_count
          FROM music_playlist p
-        WHERE p.user_id = ?1
-        ORDER BY (p.pinned_at IS NULL), p.pinned_at DESC, p.sort_order, p.created_at, p.id`,
+         LEFT JOIN music_playlist_member m
+           ON m.owner_user_id = p.user_id AND m.playlist_id = p.id
+          AND m.user_id = ?1 AND m.status = 'accepted'
+        WHERE p.user_id = ?1 OR m.user_id IS NOT NULL
+        ORDER BY CASE WHEN p.user_id = ?1 THEN 0 ELSE 1 END,
+                 (p.pinned_at IS NULL), p.pinned_at DESC, p.sort_order, p.created_at, p.id`,
     ).bind(this.userId).all<PlaylistRow>()
-    return results.map(toPlaylist)
+    const seen = new Set<string>()
+    return results.filter((row) => {
+      if (seen.has(row.id)) return false
+      seen.add(row.id)
+      return true
+    }).map(toPlaylist)
+  }
+
+  async resolvePlaylistAccess(id: string): Promise<{ ownerId: string; role: 'owner' | 'editor' } | null> {
+    const row = await this.db.prepare(
+      `SELECT p.user_id AS owner_id,
+              CASE WHEN p.user_id = ?1 THEN 'owner' ELSE m.role END AS role
+         FROM music_playlist p
+         LEFT JOIN music_playlist_member m
+           ON m.owner_user_id = p.user_id AND m.playlist_id = p.id
+          AND m.user_id = ?1 AND m.status = 'accepted'
+        WHERE p.id = ?2 AND (p.user_id = ?1 OR m.user_id IS NOT NULL)
+        ORDER BY CASE WHEN p.user_id = ?1 THEN 0 ELSE 1 END
+        LIMIT 1`,
+    ).bind(this.userId, id).first<{ owner_id: string; role: string }>()
+    if (!row) return null
+    return { ownerId: row.owner_id, role: row.role === 'editor' ? 'editor' : 'owner' }
+  }
+
+  async resolveTrackAccess(id: string): Promise<{ ownerId: string } | null> {
+    if (await this.getTrack(id)) return { ownerId: this.userId }
+    const row = await this.db.prepare(
+      `SELECT i.user_id AS owner_id
+         FROM music_playlist_item i
+         JOIN music_playlist p ON p.user_id = i.user_id AND p.id = i.playlist_id
+         LEFT JOIN music_playlist_member m
+           ON m.owner_user_id = p.user_id AND m.playlist_id = p.id
+          AND m.user_id = ?1 AND m.status = 'accepted'
+        WHERE i.track_id = ?2
+          AND (p.user_id = ?1 OR m.user_id IS NOT NULL)
+        LIMIT 1`,
+    ).bind(this.userId, id).first<{ owner_id: string }>()
+    return row ? { ownerId: row.owner_id } : null
   }
 
   async getPlaylist(id: string): Promise<MusicPlaylist | null> {
@@ -1046,6 +1399,10 @@ export class MusicStore {
   }
 
   async createPlaylist(input: MusicPlaylistInput): Promise<MusicPlaylist> {
+    const folderId = input.folderId || null
+    if (folderId && !(await this.getPlaylistFolder(folderId))) {
+      throw ApiError.notFound('That playlist folder does not exist')
+    }
     const now = Date.now()
     let sortOrder = input.sortOrder
     if (sortOrder === undefined) {
@@ -1057,8 +1414,8 @@ export class MusicStore {
     const id = newId()
     await this.db.prepare(
       `INSERT INTO music_playlist
-         (user_id, id, name, description, cover_url, provider, provider_id, kind, sort_order, created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)`,
+         (user_id, id, name, description, cover_url, provider, provider_id, kind, folder_id, sort_order, created_at, updated_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)`,
     ).bind(
       this.userId,
       id,
@@ -1068,6 +1425,7 @@ export class MusicStore {
       input.provider ?? 'local',
       input.providerId ?? '',
       input.kind ?? 'manual',
+      folderId,
       sortOrder,
       now,
     ).run()
@@ -1094,6 +1452,17 @@ export class MusicStore {
       patch.sortOrder ?? null,
       Date.now(),
     ).run()
+    if (!(result.meta.changes ?? 0)) return null
+    return this.getPlaylist(id)
+  }
+
+  async setPlaylistFolder(id: string, folderId: string | null): Promise<MusicPlaylist | null> {
+    if (folderId && !(await this.getPlaylistFolder(folderId))) {
+      throw ApiError.notFound('That playlist folder does not exist')
+    }
+    const result = await this.db.prepare(
+      `UPDATE music_playlist SET folder_id = ?3, updated_at = ?4 WHERE user_id = ?1 AND id = ?2`,
+    ).bind(this.userId, id, folderId, Date.now()).run()
     if (!(result.meta.changes ?? 0)) return null
     return this.getPlaylist(id)
   }
@@ -1128,7 +1497,7 @@ export class MusicStore {
   async findPlaylistByShareSlug(slug: string): Promise<{ userId: string; playlist: MusicPlaylist } | null> {
     const row = await this.db.prepare(
       `SELECT p.user_id, p.id, p.name, p.description, p.cover_url, p.cover_key, p.provider,
-              p.provider_id, p.kind, p.sort_order, p.pinned_at, p.share_slug, p.created_at,
+              p.provider_id, p.kind, p.folder_id, p.sort_order, p.pinned_at, p.share_slug, p.created_at,
               p.updated_at,
               (SELECT COUNT(*) FROM music_playlist_item i
                 WHERE i.user_id = p.user_id AND i.playlist_id = p.id) AS track_count
@@ -1163,6 +1532,8 @@ export class MusicStore {
 
   async deletePlaylist(id: string): Promise<boolean> {
     const results = await this.db.batch([
+      this.db.prepare(`DELETE FROM music_playlist_member WHERE owner_user_id = ?1 AND playlist_id = ?2`)
+        .bind(this.userId, id),
       this.db.prepare(`DELETE FROM music_playlist_item WHERE user_id = ?1 AND playlist_id = ?2`)
         .bind(this.userId, id),
       this.db.prepare(`DELETE FROM music_playlist WHERE user_id = ?1 AND id = ?2`)
@@ -1171,7 +1542,7 @@ export class MusicStore {
         WHERE user_id = ?1 AND kind = 'playlist' AND provider_id = ?2`)
         .bind(this.userId, id),
     ])
-    return Boolean(results[1]?.meta.changes)
+    return Boolean(results[2]?.meta.changes)
   }
 
   /** Write the shelf order the reader dragged: the ids become positions zero through n. */
@@ -1194,13 +1565,15 @@ export class MusicStore {
     const limit = normalizeMusicLimit(options.limit)
     const offset = musicPageOffset(page, limit)
     const totalRow = await this.db.prepare(
-      `SELECT COUNT(*) AS count FROM music_playlist_item WHERE user_id = ?1 AND playlist_id = ?2`,
+      `SELECT COUNT(*) AS count FROM music_playlist_item i
+        JOIN music_track t ON t.user_id = i.user_id AND t.id = i.track_id AND t.deleted_at IS NULL
+       WHERE i.user_id = ?1 AND i.playlist_id = ?2`,
     ).bind(this.userId, playlistId).first<{ count: number }>()
     const total = totalRow?.count ?? 0
     const { results } = await this.db.prepare(
       `SELECT i.playlist_id, i.track_id, i.position, i.added_at, ${TRACK_COLUMNS_T}
          FROM music_playlist_item i
-         JOIN music_track t ON t.user_id = i.user_id AND t.id = i.track_id
+         JOIN music_track t ON t.user_id = i.user_id AND t.id = i.track_id AND t.deleted_at IS NULL
         WHERE i.user_id = ?1 AND i.playlist_id = ?2
         ORDER BY i.position, i.track_id
         LIMIT ?3 OFFSET ?4`,
@@ -1358,13 +1731,13 @@ export class MusicStore {
     const offset = musicPageOffset(page, limit)
     const totalRow = await this.db.prepare(
       `SELECT COUNT(*) AS count FROM music_favorite f
-        JOIN music_track t ON t.user_id = f.user_id AND t.id = f.track_id
+        JOIN music_track t ON t.user_id = f.user_id AND t.id = f.track_id AND t.deleted_at IS NULL
        WHERE f.user_id = ?1`,
     ).bind(this.userId).first<{ count: number }>()
     const total = totalRow?.count ?? 0
     const { results } = await this.db.prepare(
       `SELECT ${TRACK_COLUMNS_T}, f.pinned_at FROM music_favorite f
-        JOIN music_track t ON t.user_id = f.user_id AND t.id = f.track_id
+        JOIN music_track t ON t.user_id = f.user_id AND t.id = f.track_id AND t.deleted_at IS NULL
        WHERE f.user_id = ?1
        ORDER BY (f.pinned_at IS NULL), f.pinned_at DESC, f.created_at DESC, f.rowid DESC
        LIMIT ?2 OFFSET ?3`,
@@ -1400,32 +1773,82 @@ export class MusicStore {
   async recordHistory(input: MusicHistoryInput): Promise<MusicHistoryEntry | null> {
     if (!(await this.getTrack(input.trackId))) return null
     const playedAt = input.playedAt ?? Date.now()
-    const entry: MusicHistoryEntry = {
-      id: newId(),
-      trackId: input.trackId,
-      playedAt,
-      durationPlayed: input.durationPlayed ?? 0,
-      completed: input.completed ?? false,
-      contextType: input.contextType ?? '',
-      contextId: input.contextId ?? '',
-    }
-    await this.db.batch([
-      this.db.prepare(
+    const durationPlayed = Math.max(0, Math.trunc(input.durationPlayed ?? 0))
+    const completed = input.completed === true
+    const recent = await this.db.prepare(
+      `SELECT id, track_id, played_at, day, duration_played, completed, context_type, context_id
+         FROM music_history
+        WHERE user_id = ?1 AND track_id = ?2 AND played_at BETWEEN ?3 AND ?4
+        ORDER BY played_at DESC, id DESC LIMIT 1`,
+    ).bind(this.userId, input.trackId, playedAt - 30_000, playedAt).first<{
+      id: string; track_id: string; played_at: number; day: string; duration_played: number; completed: number; context_type: string; context_id: string
+    }>()
+    const offset = Math.max(-840, Math.min(840, Math.trunc(input.timezoneOffset ?? 0)))
+    const aggregateAt = recent?.played_at ?? playedAt
+    const day = recent?.day || new Date(aggregateAt + offset * 60_000).toISOString().slice(0, 10)
+    let entry: MusicHistoryEntry
+    let deltaPlays = 0
+    let deltaDuration = durationPlayed
+    const statements: D1PreparedStatement[] = []
+    if (recent) {
+      deltaPlays = 0
+      deltaDuration = Math.max(0, durationPlayed - recent.duration_played)
+      entry = {
+        id: recent.id,
+        trackId: recent.track_id,
+        playedAt: recent.played_at,
+        durationPlayed: Math.max(recent.duration_played, durationPlayed),
+        completed: recent.completed === 1 || completed,
+        contextType: recent.context_type || input.contextType || '',
+        contextId: recent.context_id || input.contextId || '',
+      }
+      statements.push(this.db.prepare(
+        `UPDATE music_history SET duration_played = ?3, completed = ?4, context_type = ?5, context_id = ?6
+          WHERE user_id = ?1 AND id = ?2`,
+      ).bind(
+        this.userId,
+        entry.id,
+        entry.durationPlayed,
+        entry.completed ? 1 : 0,
+        entry.contextType,
+        entry.contextId,
+      ))
+    } else {
+      deltaPlays = 1
+      entry = {
+        id: newId(),
+        trackId: input.trackId,
+        playedAt,
+        durationPlayed,
+        completed,
+        contextType: input.contextType ?? '',
+        contextId: input.contextId ?? '',
+      }
+      statements.push(this.db.prepare(
         `INSERT INTO music_history
-           (user_id, id, track_id, played_at, duration_played, completed, context_type, context_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+           (user_id, id, track_id, played_at, day, duration_played, completed, context_type, context_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
       ).bind(
         this.userId,
         entry.id,
         entry.trackId,
         entry.playedAt,
+        day,
         entry.durationPlayed,
         entry.completed ? 1 : 0,
         entry.contextType,
         entry.contextId,
-      ),
-      this.trimHistoryStatement(),
-    ])
+      ))
+      statements.push(this.trimHistoryStatement())
+    }
+    statements.push(this.db.prepare(
+      `INSERT INTO music_play_daily (user_id, day, track_id, plays, duration_ms)
+       VALUES (?1, ?2, ?3, ?4, ?5)
+       ON CONFLICT(user_id, day, track_id) DO UPDATE SET
+         plays = music_play_daily.plays + excluded.plays,
+         duration_ms = music_play_daily.duration_ms + excluded.duration_ms`,
+    ).bind(this.userId, day, input.trackId, deltaPlays, deltaDuration))
+    await this.db.batch(statements)
     return entry
   }
 
@@ -1437,11 +1860,16 @@ export class MusicStore {
     // `~` escapes LIKE's own wildcards, so a typed % or _ searches for that character instead of
     // widening the match. The value is still bound as a parameter; it is never concatenated into SQL.
     const pattern = rawQuery ? `%${rawQuery.replace(/[~%_]/g, '~$&')}%` : ''
-    const matches = `(?2 = '' OR t.title LIKE ?2 ESCAPE '~' OR t.artists LIKE ?2 ESCAPE '~'
+    if (pattern && new TextEncoder().encode(pattern).byteLength > 50) {
+      throw ApiError.badRequest('The history search is too long')
+    }
+    const matches = `(?2 = '' OR t.title LIKE ?2 ESCAPE '~'
+      OR EXISTS (SELECT 1 FROM json_each(t.artists) AS artist
+                  WHERE json_extract(artist.value, '$.name') LIKE ?2 ESCAPE '~')
       OR t.album LIKE ?2 ESCAPE '~')`
     const totalRow = await this.db.prepare(
       `SELECT COUNT(*) AS count FROM music_history h
-        JOIN music_track t ON t.user_id = h.user_id AND t.id = h.track_id
+        JOIN music_track t ON t.user_id = h.user_id AND t.id = h.track_id AND t.deleted_at IS NULL
        WHERE h.user_id = ?1 AND ${matches}`,
     ).bind(this.userId, pattern).first<{ count: number }>()
     const total = totalRow?.count ?? 0
@@ -1449,7 +1877,7 @@ export class MusicStore {
       `SELECT h.id AS history_id, h.track_id AS history_track_id, h.played_at, h.duration_played,
               h.completed, h.context_type, h.context_id, ${TRACK_COLUMNS_T}
          FROM music_history h
-         JOIN music_track t ON t.user_id = h.user_id AND t.id = h.track_id
+         JOIN music_track t ON t.user_id = h.user_id AND t.id = h.track_id AND t.deleted_at IS NULL
         WHERE h.user_id = ?1 AND ${matches}
         ORDER BY h.played_at DESC, h.id DESC
         LIMIT ?3 OFFSET ?4`,
@@ -1476,21 +1904,18 @@ export class MusicStore {
    * that local day, not to the UTC one.
    */
   async historySummary(timezoneOffsetMinutes = 0): Promise<MusicHistorySummary> {
-    const offsetMinutes = Math.max(-840, Math.min(840, Math.trunc(timezoneOffsetMinutes)))
-    const offsetMs = offsetMinutes * 60_000
+    void timezoneOffsetMinutes
     const { results } = await this.db.prepare(
-      `SELECT track_id, played_at FROM music_history
+      `SELECT day, track_id, plays, duration_ms
+         FROM music_play_daily
         WHERE user_id = ?1
-        ORDER BY played_at DESC, id DESC`,
-    ).bind(this.userId).all<{ track_id: string; played_at: number }>()
-
+        ORDER BY day DESC, plays DESC, track_id`,
+    ).bind(this.userId).all<{ day: string; track_id: string; plays: number; duration_ms: number }>()
     const perDay = new Map<string, number>()
+    const perTrack = new Map<string, number>()
     for (const row of results) {
-      if (!Number.isFinite(row.played_at) || row.played_at <= 0) continue
-      const local = new Date(row.played_at + offsetMs)
-      if (!Number.isFinite(local.getTime())) continue
-      const date = local.toISOString().slice(0, 10)
-      perDay.set(date, (perDay.get(date) ?? 0) + 1)
+      perDay.set(row.day, (perDay.get(row.day) ?? 0) + row.plays)
+      perTrack.set(row.track_id, (perTrack.get(row.track_id) ?? 0) + row.plays)
     }
     const days = [...perDay.entries()]
       .map(([date, count]) => ({ date, count }))
@@ -1505,29 +1930,25 @@ export class MusicStore {
         mostActiveDay = day
       }
     }
-
-    const { results: topRows } = await this.db.prepare(
-      `SELECT track_id, COUNT(*) AS count, MAX(played_at) AS latest
-         FROM music_history
-        WHERE user_id = ?1
-        GROUP BY track_id
-        ORDER BY count DESC, latest DESC
-        LIMIT 5`,
-    ).bind(this.userId).all<{ track_id: string; count: number; latest: number }>()
+    const topRows = [...perTrack.entries()]
+      .map(([trackId, count]) => ({ trackId, count }))
+      .sort((left, right) => right.count - left.count || left.trackId.localeCompare(right.trackId))
+      .slice(0, 5)
     const topTracksById = new Map(
-      (await this.getTracks(topRows.map((row) => row.track_id))).map((track) => [track.id, track]),
+      (await this.getTracks(topRows.map((row) => row.trackId))).map((track) => [track.id, track]),
     )
     const topTracks = topRows.flatMap((row) => {
-      const track = topTracksById.get(row.track_id)
+      const track = topTracksById.get(row.trackId)
       return track ? [{ track, count: row.count }] : []
     })
-
-    const latestRow = results[0]
+    const latestRow = await this.db.prepare(
+      `SELECT track_id, played_at FROM music_history
+        WHERE user_id = ?1 ORDER BY played_at DESC, id DESC LIMIT 1`,
+    ).bind(this.userId).first<{ track_id: string; played_at: number }>()
     const latestTrack = latestRow ? await this.getTrack(latestRow.track_id) : null
-
     return {
       days,
-      totalPlays: results.length,
+      totalPlays: [...perTrack.values()].reduce((sum, count) => sum + count, 0),
       activeDays: perDay.size,
       topTracks,
       mostActiveDay,
@@ -1536,24 +1957,37 @@ export class MusicStore {
   }
 
   async deleteHistoryForTrack(trackId: string): Promise<number> {
-    const result = await this.db.prepare(
-      `DELETE FROM music_history WHERE user_id = ?1 AND track_id = ?2`,
-    ).bind(this.userId, trackId).run()
-    return result.meta.changes ?? 0
+    const results = await this.db.batch([
+      this.db.prepare(`DELETE FROM music_history WHERE user_id = ?1 AND track_id = ?2`).bind(this.userId, trackId),
+      this.db.prepare(`DELETE FROM music_play_daily WHERE user_id = ?1 AND track_id = ?2`).bind(this.userId, trackId),
+    ])
+    return results[0]?.meta.changes ?? 0
   }
 
   async deleteHistory(id: string): Promise<boolean> {
-    const result = await this.db.prepare(
-      `DELETE FROM music_history WHERE user_id = ?1 AND id = ?2`,
-    ).bind(this.userId, id).run()
-    return (result.meta.changes ?? 0) > 0
+    const row = await this.db.prepare(
+      `SELECT track_id, day, duration_played FROM music_history WHERE user_id = ?1 AND id = ?2`,
+    ).bind(this.userId, id).first<{ track_id: string; day: string; duration_played: number }>()
+    if (!row) return false
+    const results = await this.db.batch([
+      this.db.prepare(`DELETE FROM music_history WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id),
+      this.db.prepare(
+        `UPDATE music_play_daily SET plays = MAX(0, plays - 1), duration_ms = MAX(0, duration_ms - ?3)
+          WHERE user_id = ?1 AND day = ?2 AND track_id = ?4`,
+      ).bind(this.userId, row.day, row.duration_played, row.track_id),
+      this.db.prepare(
+        `DELETE FROM music_play_daily WHERE user_id = ?1 AND day = ?2 AND track_id = ?3 AND plays <= 0`,
+      ).bind(this.userId, row.day, row.track_id),
+    ])
+    return (results[0]?.meta.changes ?? 0) > 0
   }
 
   async clearHistory(): Promise<number> {
-    const result = await this.db.prepare(
-      `DELETE FROM music_history WHERE user_id = ?1`,
-    ).bind(this.userId).run()
-    return result.meta.changes ?? 0
+    const results = await this.db.batch([
+      this.db.prepare(`DELETE FROM music_history WHERE user_id = ?1`).bind(this.userId),
+      this.db.prepare(`DELETE FROM music_play_daily WHERE user_id = ?1`).bind(this.userId),
+    ])
+    return results[0]?.meta.changes ?? 0
   }
 
   // Recent containers --------------------------------------------------------------------------
@@ -1851,61 +2285,23 @@ export class MusicStore {
   // Subscriptions ------------------------------------------------------------------------------
 
   async createSubscription(input: MusicSubscriptionInput): Promise<MusicSubscription> {
-    const id = newId()
-    await this.db.prepare(
-      `INSERT INTO music_subscription (user_id, id, kind, provider_id, name, cover_url, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-       ON CONFLICT(user_id, kind, provider_id) DO UPDATE SET
-         name = excluded.name, cover_url = excluded.cover_url`,
-    ).bind(
-      this.userId,
-      id,
-      input.kind,
-      input.providerId,
-      input.name,
-      input.coverUrl ?? '',
-      Date.now(),
-    ).run()
-    const row = await this.db.prepare(
-      `SELECT user_id, id, kind, provider_id, name, cover_url, created_at
-         FROM music_subscription WHERE user_id = ?1 AND kind = ?2 AND provider_id = ?3`,
-    ).bind(this.userId, input.kind, input.providerId).first<SubscriptionRow>()
-    if (!row) throw new Error('music_subscription_upsert_failed')
-    return this.toSubscription(row)
+    return new MusicSubscriptionStore(this.db, this.userId).create(input)
   }
 
   async listSubscriptions(): Promise<MusicSubscription[]> {
-    const { results } = await this.db.prepare(
-      `SELECT user_id, id, kind, provider_id, name, cover_url, created_at
-         FROM music_subscription WHERE user_id = ?1 ORDER BY created_at DESC, id DESC`,
-    ).bind(this.userId).all<SubscriptionRow>()
-    return results.map((row) => this.toSubscription(row))
+    return new MusicSubscriptionStore(this.db, this.userId).list()
   }
 
   async getSubscription(id: string): Promise<MusicSubscription | null> {
-    const row = await this.db.prepare(
-      `SELECT user_id, id, kind, provider_id, name, cover_url, created_at
-         FROM music_subscription WHERE user_id = ?1 AND id = ?2`,
-    ).bind(this.userId, id).first<SubscriptionRow>()
-    return row ? this.toSubscription(row) : null
+    return new MusicSubscriptionStore(this.db, this.userId).get(id)
   }
 
   async updateSubscription(id: string, patch: MusicSubscriptionPatch): Promise<MusicSubscription | null> {
-    const result = await this.db.prepare(
-      `UPDATE music_subscription SET
-         name = COALESCE(?3, name),
-         cover_url = COALESCE(?4, cover_url)
-       WHERE user_id = ?1 AND id = ?2`,
-    ).bind(this.userId, id, patch.name ?? null, patch.coverUrl ?? null).run()
-    if (!(result.meta.changes ?? 0)) return null
-    return this.getSubscription(id)
+    return new MusicSubscriptionStore(this.db, this.userId).update(id, patch)
   }
 
   async deleteSubscription(id: string): Promise<boolean> {
-    const result = await this.db.prepare(
-      `DELETE FROM music_subscription WHERE user_id = ?1 AND id = ?2`,
-    ).bind(this.userId, id).run()
-    return (result.meta.changes ?? 0) > 0
+    return new MusicSubscriptionStore(this.db, this.userId).delete(id)
   }
 
   // Cloud mounts -------------------------------------------------------------------------------
@@ -2051,27 +2447,42 @@ export class MusicStore {
     return row?.id ?? null
   }
 
-  async listObjects(limit = 100): Promise<MusicObjectSummary[]> {
+  async listObjects(limit = 100, offset = 0): Promise<MusicObjectSummary[]> {
     const capped = Math.max(1, Math.min(500, Math.trunc(limit)))
+    const start = Math.max(0, Math.trunc(offset))
     const { results } = await this.db.prepare(
       `SELECT o.r2_key, o.track_id, o.size, o.format, o.created_at,
               t.title, t.artists, t.duration_ms
          FROM music_object o
          LEFT JOIN music_track t ON t.user_id = o.user_id AND t.id = o.track_id
-        WHERE o.user_id = ?1 ORDER BY o.created_at DESC, o.r2_key DESC LIMIT ?2`,
-    ).bind(this.userId, capped).all<ObjectRow>()
+        WHERE o.user_id = ?1 AND o.deleted_at IS NULL ORDER BY o.created_at DESC, o.r2_key DESC LIMIT ?2 OFFSET ?3`,
+    ).bind(this.userId, capped, start).all<ObjectRow>()
     return results.map(toObjectSummary)
   }
 
-  async getObject(r2Key: string): Promise<MusicObjectSummary | null> {
+  async getObject(r2Key: string, includeDeleted = false): Promise<MusicObjectSummary | null> {
     const row = await this.db.prepare(
       `SELECT o.r2_key, o.track_id, o.size, o.format, o.created_at,
               t.title, t.artists, t.duration_ms
          FROM music_object o
          LEFT JOIN music_track t ON t.user_id = o.user_id AND t.id = o.track_id
-        WHERE o.user_id = ?1 AND o.r2_key = ?2`,
+        WHERE o.user_id = ?1 AND o.r2_key = ?2${includeDeleted ? '' : ' AND o.deleted_at IS NULL'}`,
     ).bind(this.userId, r2Key).first<ObjectRow>()
     return row ? toObjectSummary(row) : null
+  }
+
+  async listTrashedObjects(limit = 100, offset = 0): Promise<MusicObjectSummary[]> {
+    const capped = Math.max(1, Math.min(500, Math.trunc(limit)))
+    const start = Math.max(0, Math.trunc(offset))
+    const { results } = await this.db.prepare(
+      `SELECT o.r2_key, o.track_id, o.size, o.format, o.created_at,
+              t.title, t.artists, t.duration_ms
+         FROM music_object o
+         LEFT JOIN music_track t ON t.user_id = o.user_id AND t.id = o.track_id
+        WHERE o.user_id = ?1 AND o.deleted_at IS NOT NULL
+        ORDER BY o.created_at DESC, o.r2_key DESC LIMIT ?2 OFFSET ?3`,
+    ).bind(this.userId, capped, start).all<ObjectRow>()
+    return results.map(toObjectSummary)
   }
 
   /** Put object keys on the retry queue. Duplicate keys keep their original timestamp. */
@@ -2120,22 +2531,22 @@ export class MusicStore {
 
   // Internals ----------------------------------------------------------------------------------
 
-  private async trackRow(id: string): Promise<TrackRow | null> {
+  private async trackRow(id: string, includeDeleted = false): Promise<TrackRow | null> {
     return this.db.prepare(
-      `SELECT ${TRACK_COLUMNS} FROM music_track WHERE user_id = ?1 AND id = ?2`,
+      `SELECT ${TRACK_COLUMNS} FROM music_track WHERE user_id = ?1 AND id = ?2${includeDeleted ? '' : ' AND deleted_at IS NULL'}`,
     ).bind(this.userId, id).first<TrackRow>()
   }
 
-  private async trackRowByProvider(provider: MusicProviderId, providerId: string): Promise<TrackRow | null> {
+  private async trackRowByProvider(provider: MusicProviderId, providerId: string, includeDeleted = false): Promise<TrackRow | null> {
     return this.db.prepare(
-      `SELECT ${TRACK_COLUMNS} FROM music_track WHERE user_id = ?1 AND provider = ?2 AND provider_id = ?3`,
+      `SELECT ${TRACK_COLUMNS} FROM music_track WHERE user_id = ?1 AND provider = ?2 AND provider_id = ?3${includeDeleted ? '' : ' AND deleted_at IS NULL'}`,
     ).bind(this.userId, provider, providerId).first<TrackRow>()
   }
 
   private async playlistRow(id: string): Promise<PlaylistRow | null> {
     return this.db.prepare(
       `SELECT p.user_id, p.id, p.name, p.description, p.cover_url, p.cover_key, p.provider,
-              p.provider_id, p.kind, p.sort_order, p.pinned_at, p.share_slug, p.created_at,
+              p.provider_id, p.kind, p.folder_id, p.sort_order, p.pinned_at, p.share_slug, p.created_at,
               p.updated_at,
               (SELECT COUNT(*) FROM music_playlist_item i
                 WHERE i.user_id = p.user_id AND i.playlist_id = p.id) AS track_count
@@ -2183,23 +2594,14 @@ export class MusicStore {
     }
   }
 
-  private toSubscription(row: SubscriptionRow): MusicSubscription {
-    return {
-      id: row.id,
-      kind: row.kind as MusicSubscription['kind'],
-      providerId: row.provider_id,
-      name: row.name,
-      coverUrl: row.cover_url,
-      createdAt: row.created_at,
-    }
-  }
-
   private trimHistoryStatement(): D1PreparedStatement {
     return this.db.prepare(
-      `DELETE FROM music_history WHERE user_id = ?1 AND id NOT IN (
-         SELECT id FROM music_history WHERE user_id = ?1
-          ORDER BY played_at DESC, id DESC LIMIT ?2
-       )`,
+      `DELETE FROM music_history WHERE user_id = ?1
+        AND (SELECT COUNT(*) FROM music_history WHERE user_id = ?1) > ?2
+        AND id NOT IN (
+          SELECT id FROM music_history WHERE user_id = ?1
+           ORDER BY played_at DESC, id DESC LIMIT ?2
+        )`,
     ).bind(this.userId, MUSIC_HISTORY_LIMIT)
   }
 

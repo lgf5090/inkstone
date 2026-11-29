@@ -43,13 +43,13 @@ export function virtualRange(
   return { start, end, offset: offsets[start] ?? 0, bottom: Math.max(0, total - (offsets[end] ?? total)), total }
 }
 
-export function useVirtualList(
+export function useVirtualList<T extends HTMLElement = HTMLDivElement>(
   count: number,
   estimateSize: number | ((index: number) => number),
   resetKey: string,
   overscan = 6,
 ) {
-  const containerRef = useRef<HTMLDivElement>(null)
+  const containerRef = useRef<T>(null)
   const [measurements, setMeasurements] = useState(() => new Map<number, number>())
   const [viewport, setViewport] = useState({ scrollTop: 0, height: 0 })
   const offsets = useMemo(() => {
@@ -121,9 +121,15 @@ export function useVirtualList(
     const bottom = offsets[index + 1] ?? top
     const visibleTop = node.scrollTop
     const visibleBottom = visibleTop + node.clientHeight
-    if (top < visibleTop) node.scrollTop = top
-    else if (bottom > visibleBottom) node.scrollTop = Math.max(0, bottom - node.clientHeight)
+    let nextTop = visibleTop
+    if (top < visibleTop) nextTop = top
+    else if (bottom > visibleBottom) nextTop = Math.max(0, bottom - node.clientHeight)
+    if (nextTop === visibleTop) return
+    node.scrollTop = nextTop
+    // Keep callers such as the music queue in sync without waiting for the browser's next scroll
+    // event; that also makes the target row available to focus immediately.
+    setViewport({ scrollTop: node.scrollTop, height: node.clientHeight })
   }, [count, offsets])
 
-  return { containerRef, ...range, offsets, scrollToIndex, onScroll }
+  return { containerRef, ...range, offsets, scrollToIndex, onScroll, viewportHeight: viewport.height }
 }

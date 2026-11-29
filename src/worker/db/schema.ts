@@ -5701,6 +5701,144 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     version: 520,
     statements: WEBSSH_SECRET_LIFECYCLE_STATEMENTS,
   },
+  {
+    version: 521,
+    statements: [
+      `DROP INDEX IF EXISTS idx_music_track_provider`,
+      `DROP INDEX IF EXISTS idx_music_lyric_ai_track`,
+      `CREATE INDEX IF NOT EXISTS idx_music_track_provider_updated
+        ON music_track(user_id, provider, updated_at DESC, id DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_music_playlist_item_track
+        ON music_playlist_item(user_id, track_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_music_history_track
+        ON music_history(user_id, track_id)`,
+    ],
+  },
+  {
+    version: 522,
+    skipIfColumnExists: { table: 'music_history', column: 'day' },
+    statements: [
+      `CREATE TABLE IF NOT EXISTS music_play_daily (
+        user_id TEXT NOT NULL,
+        day TEXT NOT NULL,
+        track_id TEXT NOT NULL,
+        plays INTEGER NOT NULL DEFAULT 0,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (user_id, day, track_id)
+      )`,
+      `ALTER TABLE music_history ADD COLUMN day TEXT NOT NULL DEFAULT ''`,
+      `UPDATE music_history SET day = substr(datetime(played_at / 1000, 'unixepoch'), 1, 10)
+        WHERE day = ''`,
+      `INSERT INTO music_play_daily (user_id, day, track_id, plays, duration_ms)
+       SELECT user_id, day, track_id, COUNT(*), SUM(duration_played)
+         FROM music_history GROUP BY user_id, day, track_id
+       ON CONFLICT(user_id, day, track_id) DO UPDATE SET
+         plays = excluded.plays, duration_ms = excluded.duration_ms`,
+      `CREATE INDEX IF NOT EXISTS idx_music_play_daily_day
+        ON music_play_daily(user_id, day)`,
+    ],
+  },
+  {
+    version: 523,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS music_smart_playlist (
+        user_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        rules_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, id)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_music_smart_playlist_user
+        ON music_smart_playlist(user_id, updated_at DESC)`,
+    ],
+  },
+  {
+    version: 524,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS music_podcast_progress (
+        user_id TEXT NOT NULL,
+        program_id TEXT NOT NULL,
+        position_ms INTEGER NOT NULL DEFAULT 0,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, program_id)
+      )`,
+    ],
+  },
+  {
+    version: 525,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS music_playback_state (
+        user_id TEXT NOT NULL PRIMARY KEY,
+        track_id TEXT NOT NULL,
+        position_ms INTEGER NOT NULL DEFAULT 0,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL
+      )`,
+    ],
+  },
+  {
+    version: 526,
+    skipIfColumnExists: { table: 'music_track', column: 'gain_db' },
+    statements: [`ALTER TABLE music_track ADD COLUMN gain_db REAL NOT NULL DEFAULT 0`],
+  },
+  {
+    version: 527,
+    skipIfColumnExists: { table: 'music_track', column: 'peak' },
+    statements: [`ALTER TABLE music_track ADD COLUMN peak REAL NOT NULL DEFAULT 0`],
+  },
+  {
+    version: 528,
+    skipIfColumnExists: { table: 'music_track', column: 'loudness_source' },
+    statements: [`ALTER TABLE music_track ADD COLUMN loudness_source TEXT NOT NULL DEFAULT ''`],
+  },
+  {
+    version: 529,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS music_playlist_folder (
+         user_id TEXT NOT NULL,
+         id TEXT NOT NULL,
+         name TEXT NOT NULL,
+         sort_order INTEGER NOT NULL DEFAULT 0,
+         created_at INTEGER NOT NULL,
+         updated_at INTEGER NOT NULL,
+         PRIMARY KEY (user_id, id)
+       )`,
+      `CREATE INDEX IF NOT EXISTS idx_music_playlist_folder_user
+         ON music_playlist_folder(user_id, sort_order, created_at)`,
+    ],
+  },
+  {
+    version: 530,
+    skipIfColumnExists: { table: 'music_playlist', column: 'folder_id' },
+    statements: [`ALTER TABLE music_playlist ADD COLUMN folder_id TEXT`],
+  },
+  {
+    version: 531,
+    statements: [
+      `CREATE INDEX IF NOT EXISTS idx_music_playlist_folder
+         ON music_playlist(user_id, folder_id, sort_order, created_at)`,
+    ],
+  },
+  {
+    version: 532,
+    statements: [
+      `CREATE INDEX IF NOT EXISTS idx_music_playlist_item_track_access
+         ON music_playlist_item(track_id, user_id, playlist_id)`,
+    ],
+  },
+  {
+    version: 533,
+    skipIfColumnExists: { table: 'music_track', column: 'deleted_at' },
+    statements: [`ALTER TABLE music_track ADD COLUMN deleted_at INTEGER`],
+  },
+  {
+    version: 534,
+    skipIfColumnExists: { table: 'music_object', column: 'deleted_at' },
+    statements: [`ALTER TABLE music_object ADD COLUMN deleted_at INTEGER`],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

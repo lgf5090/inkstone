@@ -45,6 +45,7 @@ import { findActiveLineIndex } from '@shared/music/lyrics'
 import { formatDuration, musicArtistNames } from '@shared/music/format'
 import { MUSIC_PLAY_MODES } from '@shared/music/model'
 import { navigateToPath, usePathname } from '../../../lib/app-history'
+import { musicApi } from '../api'
 import { Button, IconButton } from '../../../components/primitives'
 import { Input, Slider } from '../../../components/form'
 import { Cover } from './Cover'
@@ -54,8 +55,12 @@ import { useTrackLyrics } from './LyricPanel'
 import { selectCurrentTrack, useMusicPlayer } from '../store/player'
 import { useMusicLibrary } from '../store/library'
 import { useMusicSettings } from '../store/settings'
+import { useMusicListening } from '../store/listening'
+import { useListeningRoomSync } from '../store/use-listening-sync'
 import { useMusicUi } from '../store/ui'
 import { useMusicToolEffects } from '../use-tool-effects'
+import { useMusicShortcuts } from '../shortcuts'
+import { RemotePlaybackButton } from './RemotePlaybackButton'
 import { musicText } from './labels'
 
 const STORAGE_KEY = 'inkstone.music.floating'
@@ -133,10 +138,14 @@ export function FloatingMusicPlayer(): ReactElement | null {
   // carried out. Mounted here rather than in MusicApp: a turn that asks for music while the reader is
   // reading a note has to be heard, and that frame never mounted MusicApp at all.
   useMusicToolEffects()
+  useMusicShortcuts()
+  useListeningRoomSync()
   const pathname = usePathname()
   const hidden = pathname.startsWith('/music') || pathname.startsWith('/m/')
   const current = useMusicPlayer(selectCurrentTrack)
   const status = useMusicPlayer((state) => state.status)
+  const awaitingGesture = useMusicPlayer((state) => state.awaitingGesture)
+  const listeningRole = useMusicListening((state) => state.role)
   const positionMs = useMusicPlayer((state) => state.positionMs)
   const durationMs = useMusicPlayer((state) => state.durationMs)
   const volume = useMusicPlayer((state) => state.volume)
@@ -177,6 +186,23 @@ export function FloatingMusicPlayer(): ReactElement | null {
       void useMusicSettings.getState().loadServer()
     }
   }, [])
+
+  useEffect(() => {
+    if (!current || status !== 'playing') return
+    const trackId = current.id
+    const save = (): void => {
+      const state = useMusicPlayer.getState()
+      if (state.queue.tracks[state.queue.index]?.id !== trackId) return
+      void musicApi.savePlaybackState(trackId, state.positionMs, state.durationMs).catch((error: unknown) => {
+        console.warn('[inkstone] Cross-device playback progress could not be saved:', error)
+      })
+    }
+    const timer = window.setInterval(save, 10_000)
+    return () => {
+      window.clearInterval(timer)
+      save()
+    }
+  }, [current?.id, status])
 
   useEffect(() => {
     if (!current) return
@@ -377,6 +403,11 @@ export function FloatingMusicPlayer(): ReactElement | null {
               <GripHorizontal size={15} />
             </span>
             <span className="music-floating__heading">{musicText('music.floating.title')}</span>
+            {listeningRole && (
+              <span className="rounded-full bg-[var(--bg-hover)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                {musicText(listeningRole === 'owner' ? 'music.listening.host' : 'music.listening.following')}
+              </span>
+            )}
             <span
               className={playing ? 'music-floating__equalizer music-floating__equalizer--playing' : 'music-floating__equalizer'}
               aria-hidden="true"
@@ -413,7 +444,9 @@ export function FloatingMusicPlayer(): ReactElement | null {
             />
             <span className="music-floating__text">
               <span className="music-floating__title" title={current.title}>{current.title}</span>
-              <span className="music-floating__artist">{musicArtistNames(current)}</span>
+              <span className="music-floating__artist">
+                {awaitingGesture ? musicText('music.playbar.resume') : musicArtistNames(current)}
+              </span>
             </span>
             <IconButton
               label={musicText(favorite ? 'music.song.unfavorite' : 'music.song.favorite')}
@@ -509,6 +542,7 @@ export function FloatingMusicPlayer(): ReactElement | null {
           </div>
 
           <div className="music-floating__footer">
+            <RemotePlaybackButton />
             <IconButton
               label={musicText(muted ? 'music.playbar.unmute' : 'music.playbar.mute')}
               size="xs"

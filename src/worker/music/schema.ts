@@ -32,18 +32,36 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     r2_key TEXT,
     source TEXT NOT NULL DEFAULT '',
     source_quality TEXT NOT NULL DEFAULT '',
+    gain_db REAL NOT NULL DEFAULT 0,
+    peak REAL NOT NULL DEFAULT 0,
+    loudness_source TEXT NOT NULL DEFAULT '',
     program_id TEXT NOT NULL DEFAULT '',
     description TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
     PRIMARY KEY (user_id, id),
     UNIQUE (user_id, provider, provider_id)
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_music_track_provider ON music_track(user_id, provider, provider_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_music_track_provider_updated
+    ON music_track(user_id, provider, updated_at DESC, id DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_music_track_sha ON music_track(user_id, sha256)`,
   `CREATE INDEX IF NOT EXISTS idx_music_track_size ON music_track(user_id, size)`,
   `CREATE INDEX IF NOT EXISTS idx_music_track_r2_key ON music_track(user_id, r2_key)`,
   `CREATE INDEX IF NOT EXISTS idx_music_track_cover_key ON music_track(user_id, cover_key)`,
+  `CREATE INDEX IF NOT EXISTS idx_music_track_trash ON music_track(user_id, deleted_at)`,
+
+  `CREATE TABLE IF NOT EXISTS music_playlist_folder (
+    user_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_music_playlist_folder_user
+    ON music_playlist_folder(user_id, sort_order, created_at)`,
 
   `CREATE TABLE IF NOT EXISTS music_playlist (
     user_id TEXT NOT NULL,
@@ -55,6 +73,7 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     provider TEXT NOT NULL DEFAULT 'local',
     provider_id TEXT NOT NULL DEFAULT '',
     kind TEXT NOT NULL DEFAULT 'manual',
+    folder_id TEXT,
     sort_order INTEGER NOT NULL DEFAULT 0,
     pinned_at INTEGER,
     share_slug TEXT,
@@ -62,12 +81,44 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, id)
   )`,
+  `CREATE INDEX IF NOT EXISTS idx_music_playlist_folder
+    ON music_playlist(user_id, folder_id, sort_order, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_music_playlist_user
     ON music_playlist(user_id, sort_order, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_music_playlist_pinned
     ON music_playlist(user_id, pinned_at DESC)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_music_playlist_share
     ON music_playlist(share_slug) WHERE share_slug IS NOT NULL`,
+
+  `CREATE TABLE IF NOT EXISTS music_playlist_member (
+    user_id TEXT NOT NULL,
+    owner_user_id TEXT NOT NULL,
+    playlist_id TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'editor',
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, owner_user_id, playlist_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_music_playlist_member_invites
+    ON music_playlist_member(user_id, status, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_music_playlist_member_owner
+    ON music_playlist_member(owner_user_id, playlist_id, status)`,
+
+  `CREATE TABLE IF NOT EXISTS music_listening_room (
+    user_id TEXT NOT NULL,
+    playlist_id TEXT NOT NULL,
+    current_track_id TEXT,
+    status TEXT NOT NULL CHECK (status IN ('playing', 'paused')),
+    position_ms INTEGER NOT NULL DEFAULT 0,
+    revision INTEGER NOT NULL DEFAULT 1,
+    updated_at INTEGER NOT NULL,
+    host_seen_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, playlist_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_music_listening_room_expiry
+    ON music_listening_room(expires_at)`,
 
   `CREATE TABLE IF NOT EXISTS music_playlist_item (
     user_id TEXT NOT NULL,
@@ -79,6 +130,10 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_music_playlist_item_order
     ON music_playlist_item(user_id, playlist_id, position)`,
+  `CREATE INDEX IF NOT EXISTS idx_music_playlist_item_track
+    ON music_playlist_item(user_id, track_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_music_playlist_item_track_access
+    ON music_playlist_item(track_id, user_id, playlist_id)`,
 
   `CREATE TABLE IF NOT EXISTS music_favorite (
     user_id TEXT NOT NULL,
@@ -92,11 +147,23 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_music_favorite_pinned
     ON music_favorite(user_id, pinned_at DESC)`,
 
+  `CREATE TABLE IF NOT EXISTS music_play_daily (
+    user_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    track_id TEXT NOT NULL,
+    plays INTEGER NOT NULL DEFAULT 0,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, day, track_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_music_play_daily_day
+    ON music_play_daily(user_id, day)`,
+
   `CREATE TABLE IF NOT EXISTS music_history (
     user_id TEXT NOT NULL,
     id TEXT NOT NULL,
     track_id TEXT NOT NULL,
     played_at INTEGER NOT NULL,
+    day TEXT NOT NULL DEFAULT '',
     duration_played INTEGER NOT NULL DEFAULT 0,
     completed INTEGER NOT NULL DEFAULT 0,
     context_type TEXT NOT NULL DEFAULT '',
@@ -105,6 +172,8 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_music_history_recent
     ON music_history(user_id, played_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_music_history_track
+    ON music_history(user_id, track_id)`,
 
   `CREATE TABLE IF NOT EXISTS music_recent (
     user_id TEXT NOT NULL,
@@ -152,10 +221,12 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     size INTEGER NOT NULL,
     sha256 TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
+    deleted_at INTEGER,
     PRIMARY KEY (user_id, r2_key)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_music_object_sha ON music_object(user_id, sha256)`,
   `CREATE INDEX IF NOT EXISTS idx_music_object_track ON music_object(user_id, track_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_music_object_trash ON music_object(user_id, deleted_at)`,
 
   `CREATE TABLE IF NOT EXISTS music_upload (
     user_id TEXT NOT NULL,
@@ -202,8 +273,6 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, track_key, kind, lang)
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_music_lyric_ai_track
-    ON music_lyric_ai(user_id, track_key)`,
 
   `CREATE TABLE IF NOT EXISTS music_account (
     user_id TEXT NOT NULL,
@@ -216,6 +285,38 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, provider)
   )`,
+
+  `CREATE TABLE IF NOT EXISTS music_scrobble_account (
+    user_id TEXT NOT NULL PRIMARY KEY,
+    provider TEXT NOT NULL CHECK (provider IN ('lastfm', 'listenbrainz')),
+    token_ciphertext TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+
+  `CREATE TABLE IF NOT EXISTS music_scrobble (
+    user_id TEXT NOT NULL,
+    event_id TEXT NOT NULL,
+    track_id TEXT NOT NULL,
+    provider TEXT NOT NULL CHECK (provider IN ('lastfm', 'listenbrainz')),
+    kind TEXT NOT NULL CHECK (kind IN ('now-playing', 'scrobble')),
+    played_at INTEGER NOT NULL,
+    duration_ms INTEGER NOT NULL,
+    payload_json TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending'
+      CHECK (status IN ('pending', 'sent', 'failed', 'auth_failed')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_retry_at INTEGER,
+    last_error TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, event_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_music_scrobble_due
+    ON music_scrobble(status, next_retry_at, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_music_scrobble_user_track
+    ON music_scrobble(user_id, track_id, played_at DESC)`,
 
   `CREATE TABLE IF NOT EXISTS music_mount (
     user_id TEXT NOT NULL,
@@ -261,6 +362,60 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     UNIQUE (user_id, kind, provider_id)
   )`,
 
+  `CREATE TABLE IF NOT EXISTS music_podcast_watch (
+    user_id TEXT NOT NULL,
+    subscription_id TEXT NOT NULL,
+    notify_enabled INTEGER NOT NULL DEFAULT 0 CHECK (notify_enabled IN (0, 1)),
+    auto_cache INTEGER NOT NULL DEFAULT 0 CHECK (auto_cache IN (0, 1)),
+    next_check_at INTEGER NOT NULL DEFAULT 0,
+    last_checked_at INTEGER,
+    last_error TEXT NOT NULL DEFAULT '',
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, subscription_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_music_podcast_watch_due
+    ON music_podcast_watch(next_check_at, user_id)`,
+  `CREATE TABLE IF NOT EXISTS music_podcast_episode (
+    user_id TEXT NOT NULL,
+    program_id TEXT NOT NULL,
+    episode_id TEXT NOT NULL,
+    track_id TEXT NOT NULL,
+    notified_at INTEGER,
+    cache_state TEXT NOT NULL DEFAULT 'skipped'
+      CHECK (cache_state IN ('skipped', 'pending', 'queued', 'cached', 'failed')),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, program_id, episode_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_music_podcast_episode_program
+    ON music_podcast_episode(user_id, program_id, created_at DESC)`,
+
+  `CREATE TABLE IF NOT EXISTS music_playback_state (
+    user_id TEXT NOT NULL PRIMARY KEY,
+    track_id TEXT NOT NULL,
+    position_ms INTEGER NOT NULL DEFAULT 0,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS music_podcast_progress (
+    user_id TEXT NOT NULL,
+    program_id TEXT NOT NULL,
+    position_ms INTEGER NOT NULL DEFAULT 0,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, program_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS music_smart_playlist (
+    user_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    rules_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_music_smart_playlist_user
+    ON music_smart_playlist(user_id, updated_at DESC)`,
   `CREATE TABLE IF NOT EXISTS music_cleanup (
     object_key TEXT NOT NULL,
     user_id TEXT NOT NULL,
@@ -272,9 +427,14 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
 
 export const MUSIC_REQUIRED_TABLES: readonly string[] = [
   'music_track',
+  'music_playback_state',
+  'music_playlist_folder',
   'music_playlist',
+  'music_playlist_member',
+  'music_listening_room',
   'music_playlist_item',
   'music_favorite',
+  'music_play_daily',
   'music_history',
   'music_recent',
   'music_download',
@@ -283,48 +443,82 @@ export const MUSIC_REQUIRED_TABLES: readonly string[] = [
   'music_lyric',
   'music_lyric_ai',
   'music_account',
+  'music_scrobble_account',
+  'music_scrobble',
   'music_mount',
   'music_setting',
   'music_source_override',
   'music_subscription',
+  'music_podcast_watch',
+  'music_podcast_episode',
+  'music_podcast_progress',
+  'music_smart_playlist',
   'music_cleanup',
 ]
 
 export const MUSIC_REQUIRED_INDEXES: readonly string[] = [
-  'idx_music_track_provider',
+  'idx_music_track_provider_updated',
   'idx_music_track_sha',
   'idx_music_track_size',
+  'idx_music_track_r2_key',
+  'idx_music_track_cover_key',
+  'idx_music_playlist_folder_user',
+  'idx_music_playlist_folder',
   'idx_music_playlist_user',
   'idx_music_playlist_pinned',
   'idx_music_playlist_share',
+  'idx_music_playlist_member_invites',
+  'idx_music_playlist_member_owner',
+  'idx_music_listening_room_expiry',
   'idx_music_playlist_item_order',
+  'idx_music_playlist_item_track',
+  'idx_music_playlist_item_track_access',
   'idx_music_favorite_recent',
   'idx_music_favorite_pinned',
+  'idx_music_play_daily_day',
   'idx_music_history_recent',
+  'idx_music_history_track',
   'idx_music_recent_time',
   'idx_music_download_queue',
+  'idx_music_download_key',
   'idx_music_object_sha',
   'idx_music_object_track',
+  'idx_music_object_trash',
+  'idx_music_track_trash',
   'idx_music_upload_status',
-  'idx_music_lyric_ai_track',
+  'idx_music_scrobble_due',
+  'idx_music_scrobble_user_track',
   'idx_music_mount_user',
+  'idx_music_smart_playlist_user',
   'idx_music_cleanup_created',
+  'idx_music_podcast_watch_due',
+  'idx_music_podcast_episode_program',
 ]
 
 export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   music_track: [
     'user_id', 'id', 'provider', 'provider_id', 'kind', 'title', 'artists', 'album', 'album_id',
     'cover_url', 'cover_key', 'duration_ms', 'format', 'bitrate', 'size', 'sha256', 'r2_key',
-    'source', 'source_quality', 'program_id', 'description', 'created_at', 'updated_at',
+    'source', 'source_quality', 'gain_db', 'peak', 'loudness_source', 'program_id', 'description', 'created_at', 'updated_at', 'deleted_at',
+  ],
+  music_playback_state: ['user_id', 'track_id', 'position_ms', 'duration_ms', 'updated_at'],
+  music_playlist_folder: ['user_id', 'id', 'name', 'sort_order', 'created_at', 'updated_at'],
+  music_playlist_member: [
+    'user_id', 'owner_user_id', 'playlist_id', 'role', 'status', 'created_at', 'updated_at',
+  ],
+  music_listening_room: [
+    'user_id', 'playlist_id', 'current_track_id', 'status', 'position_ms', 'revision',
+    'updated_at', 'host_seen_at', 'expires_at',
   ],
   music_playlist: [
     'user_id', 'id', 'name', 'description', 'cover_url', 'cover_key', 'provider', 'provider_id',
-    'kind', 'sort_order', 'pinned_at', 'share_slug', 'created_at', 'updated_at',
+    'kind', 'folder_id', 'sort_order', 'pinned_at', 'share_slug', 'created_at', 'updated_at',
   ],
   music_playlist_item: ['user_id', 'playlist_id', 'track_id', 'position', 'added_at'],
   music_favorite: ['user_id', 'track_id', 'created_at', 'pinned_at'],
+  music_play_daily: ['user_id', 'day', 'track_id', 'plays', 'duration_ms'],
   music_history: [
-    'user_id', 'id', 'track_id', 'played_at', 'duration_played', 'completed', 'context_type',
+    'user_id', 'id', 'track_id', 'played_at', 'day', 'duration_played', 'completed', 'context_type',
     'context_id',
   ],
   music_recent: [
@@ -334,7 +528,7 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
     'user_id', 'id', 'track_id', 'quality', 'format', 'status', 'progress', 'size', 'r2_key',
     'error', 'attempts', 'created_at', 'updated_at', 'completed_at',
   ],
-  music_object: ['user_id', 'r2_key', 'track_id', 'format', 'quality', 'size', 'sha256', 'created_at'],
+  music_object: ['user_id', 'r2_key', 'track_id', 'format', 'quality', 'size', 'sha256', 'created_at', 'deleted_at'],
   music_upload: [
     'user_id', 'id', 'filename', 'mime', 'size', 'format', 'status', 'r2_key', 'track_id',
     'cover_key', 'metadata_json', 'upload_id', 'parts_json', 'error', 'created_at', 'updated_at',
@@ -348,6 +542,21 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
     'user_id', 'provider', 'account_id', 'nickname', 'avatar_url', 'cookie_ciphertext', 'status',
     'updated_at',
   ],
+  music_scrobble_account: [
+    'user_id', 'provider', 'token_ciphertext', 'enabled', 'created_at', 'updated_at',
+  ],
+  music_scrobble: [
+    'user_id', 'event_id', 'track_id', 'provider', 'kind', 'played_at', 'duration_ms',
+    'payload_json', 'status', 'attempts', 'next_retry_at', 'last_error', 'created_at', 'updated_at',
+  ],
+  music_podcast_watch: [
+    'user_id', 'subscription_id', 'notify_enabled', 'auto_cache', 'next_check_at',
+    'last_checked_at', 'last_error', 'updated_at',
+  ],
+  music_podcast_episode: [
+    'user_id', 'program_id', 'episode_id', 'track_id', 'notified_at', 'cache_state',
+    'created_at', 'updated_at',
+  ],
   music_mount: [
     'user_id', 'id', 'kind', 'name', 'base_url', 'root_path', 'secret', 'status', 'created_at',
     'updated_at',
@@ -355,5 +564,7 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
   music_setting: ['user_id', 'settings', 'updated_at'],
   music_source_override: ['user_id', 'track_key', 'source', 'config', 'updated_at'],
   music_subscription: ['user_id', 'id', 'kind', 'provider_id', 'name', 'cover_url', 'created_at'],
+  music_podcast_progress: ['user_id', 'program_id', 'position_ms', 'duration_ms', 'updated_at'],
+  music_smart_playlist: ['user_id', 'id', 'name', 'rules_json', 'created_at', 'updated_at'],
   music_cleanup: ['object_key', 'user_id', 'created_at'],
 }

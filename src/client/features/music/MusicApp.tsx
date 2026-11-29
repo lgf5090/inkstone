@@ -5,7 +5,7 @@
  * restore and the library's first load. The screen itself is chosen by `page.kind`; pages below own
  * their own loading, empty, error and ready answers.
  */
-import { useEffect, useMemo, type ComponentType, type ReactElement } from 'react'
+import { lazy, Suspense, useEffect, useMemo, type ComponentType, type ReactElement } from 'react'
 import { CalendarDays, Cloud, Compass, Disc3, Download, HardDrive, Library, ListMusic, ListOrdered, Radio, Search, Settings, Sparkles, UserRound, Video } from 'lucide-react'
 import type { MessageKey } from '@shared/locales/en-US'
 import { cn } from '../../lib/cn'
@@ -13,25 +13,29 @@ import { navigateToAddress, replaceAddress, usePathname, useSearch } from '../..
 import { t } from '../../lib/i18n'
 import { useUi } from '../../store/ui'
 import { parseMusicAddress, type MusicPage } from './music-address'
-import { AlbumPage } from './pages/AlbumPage'
-import { ArtistPage } from './pages/ArtistPage'
-import { DownloadsPage } from './pages/DownloadsPage'
-import { FavoritesPage } from './pages/FavoritesPage'
-import { HistoryPage } from './pages/HistoryPage'
-import { HomePage } from './pages/HomePage'
-import { LoginPage } from './pages/LoginPage'
-import { MusicSettingsPage } from './pages/MusicSettingsPage'
-import { CloudDrivePage } from './pages/CloudDrivePage'
-import { DailyPage } from './pages/DailyPage'
-import { LocalMusicPage } from './pages/LocalMusicPage'
-import { AlbumsPage, PlaylistsPage, ToplistsPage } from './pages/BrowsePages'
-import { MvPage } from './pages/MvPage'
-import { PlaylistPage } from './pages/PlaylistPage'
-import { PodcastPage } from './pages/PodcastPage'
-import { SearchPage } from './pages/SearchPage'
-import { ToplistPage } from './pages/ToplistPage'
-import { UploadsPage } from './pages/UploadsPage'
-import { UserPage } from './pages/UserPage'
+import { LoadingBlock } from '../../components/feedback'
+
+const AlbumPage = lazy(() => import('./pages/AlbumPage').then((module) => ({ default: module.AlbumPage })))
+const ArtistPage = lazy(() => import('./pages/ArtistPage').then((module) => ({ default: module.ArtistPage })))
+const DownloadsPage = lazy(() => import('./pages/DownloadsPage').then((module) => ({ default: module.DownloadsPage })))
+const FavoritesPage = lazy(() => import('./pages/FavoritesPage').then((module) => ({ default: module.FavoritesPage })))
+const HistoryPage = lazy(() => import('./pages/HistoryPage').then((module) => ({ default: module.HistoryPage })))
+const HomePage = lazy(() => import('./pages/HomePage').then((module) => ({ default: module.HomePage })))
+const LoginPage = lazy(() => import('./pages/LoginPage').then((module) => ({ default: module.LoginPage })))
+const MusicSettingsPage = lazy(() => import('./pages/MusicSettingsPage').then((module) => ({ default: module.MusicSettingsPage })))
+const CloudDrivePage = lazy(() => import('./pages/CloudDrivePage').then((module) => ({ default: module.CloudDrivePage })))
+const DailyPage = lazy(() => import('./pages/DailyPage').then((module) => ({ default: module.DailyPage })))
+const LocalMusicPage = lazy(() => import('./pages/LocalMusicPage').then((module) => ({ default: module.LocalMusicPage })))
+const AlbumsPage = lazy(() => import('./pages/BrowsePages').then((module) => ({ default: module.AlbumsPage })))
+const PlaylistsPage = lazy(() => import('./pages/BrowsePages').then((module) => ({ default: module.PlaylistsPage })))
+const ToplistsPage = lazy(() => import('./pages/BrowsePages').then((module) => ({ default: module.ToplistsPage })))
+const MvPage = lazy(() => import('./pages/MvPage').then((module) => ({ default: module.MvPage })))
+const PlaylistPage = lazy(() => import('./pages/PlaylistPage').then((module) => ({ default: module.PlaylistPage })))
+const PodcastPage = lazy(() => import('./pages/PodcastPage').then((module) => ({ default: module.PodcastPage })))
+const SearchPage = lazy(() => import('./pages/SearchPage').then((module) => ({ default: module.SearchPage })))
+const ToplistPage = lazy(() => import('./pages/ToplistPage').then((module) => ({ default: module.ToplistPage })))
+const UploadsPage = lazy(() => import('./pages/UploadsPage').then((module) => ({ default: module.UploadsPage })))
+const UserPage = lazy(() => import('./pages/UserPage').then((module) => ({ default: module.UserPage })))
 import { AssistantDock } from '../chat/AssistantDock'
 import { MiniPlayer } from './components/MiniPlayer'
 import { MusicSidebar } from './components/MusicSidebar'
@@ -41,9 +45,9 @@ import { PlayBar } from './components/PlayBar'
 import { QueueDrawer } from './components/QueueDrawer'
 import { useMusicLibrary } from './store/library'
 import { normalizationGainFrom, useMusicPlayer } from './store/player'
+import { subscribeMusicPlayerNotices } from './player/notices'
 import { musicAudioEngine } from './player/engine'
 import { useMusicSettings } from './store/settings'
-import { useMusicShortcuts } from './shortcuts'
 import { useMusicAssistantContext } from './assistant-surface'
 import { useMusicUi } from './store/ui'
 
@@ -196,7 +200,6 @@ export function MusicApp(): ReactElement {
   const musicContext = useMusicAssistantContext(page)
   const assistantDockOpen = useUi((state) => state.assistantDockOpen)
   const normalize = useMusicSettings((state) => state.local.normalize)
-  useMusicShortcuts()
 
   // A restored queue is a promise the browser will not let us keep without a gesture: it comes back
   // paused, and the bar says so. Restore is idempotent, which is what makes the StrictMode second
@@ -209,6 +212,16 @@ export function MusicApp(): ReactElement {
       void useMusicSettings.getState().loadServer()
     }
   }, [])
+
+  // Playback and radio failures belong to the store's control flow, but their copy and toast belong
+  // to this mounted display layer. The unsubscribe also keeps StrictMode's probe mount silent.
+  useEffect(() => subscribeMusicPlayerNotices(({ key, tone, description }) => {
+    useUi.getState().toast({
+      title: musicText(key),
+      tone,
+      ...(description ? { description } : {}),
+    })
+  }), [])
 
   // The address is the source of truth; the store mirrors it so panels can read one selector.
   useEffect(() => {
@@ -291,7 +304,9 @@ export function MusicApp(): ReactElement {
           />
         </div>
         <main aria-label={musicText('music.nav.label')} className="min-h-0 min-w-0 flex-1 overflow-auto p-3 md:p-4">
-          <MusicPageContent page={page} />
+          <Suspense fallback={<LoadingBlock label={musicText('common.loading')} />}>
+            <MusicPageContent page={page} />
+          </Suspense>
         </main>
         {assistantDockOpen && <AssistantDock surface="music" music={musicContext} />}
       </div>

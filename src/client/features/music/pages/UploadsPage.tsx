@@ -4,7 +4,8 @@
  * A file is read in the browser for its tags, then sent whole when small (or as 8 MiB parts) into the Worker's multipart
  * upload. Nothing is trusted from the browser: the server sniffs the container and trims the tags.
  * The queue is this tab's own state; completed tasks come back from `/api/music/uploads` so a
- * reload still shows what reached the library.
+ * reload still shows what reached the library. The module store owns active transfers and bulk
+ * progress, so leaving the page neither cancels them nor forgets which ready file runs next.
  */
 import {
   useEffect,
@@ -20,12 +21,9 @@ import {
   MUSIC_ALL_FORMATS,
   MUSIC_FORMAT_EXTENSIONS,
   MUSIC_LIMITS,
-  MUSIC_MIME_BY_FORMAT,
-  formatFromFilename,
-  type MusicFormat,
 } from '@shared/music/constants'
 import { formatBytes } from '@shared/music/format'
-import type { MusicTrack, MusicUpload, MusicUploadStatus } from '@shared/music/model'
+import type { MusicUpload, MusicUploadStatus } from '@shared/music/model'
 import { Empty } from '../../../components/feedback'
 import { Badge, Button, IconButton } from '../../../components/primitives'
 import { Field, Input } from '../../../components/form'
@@ -33,8 +31,15 @@ import { Modal } from '../../../components/overlay'
 import { useUi } from '../../../store/ui'
 import { musicApi } from '../api'
 import { useMusicQuery } from '../query'
-import { useMusicLibrary } from '../store/library'
 import { useMusicPlayer } from '../store/player'
+import {
+  UPLOAD_COVER_ACCEPT,
+  acceptableUploadCover,
+  isQueueItemBusy,
+  useMusicUploads,
+  type QueueItem,
+  type QueueStatus,
+} from '../store/uploads'
 import { musicText } from '../components/labels'
 import { Pager } from '../components/Pager'
 import { BlobCover } from './parts/P2MediaCard'
@@ -42,40 +47,13 @@ import { Cover } from '../components/Cover'
 import {
   PAGE_STACK,
   QueryError,
-  describeError,
   formatDateTime,
   toastFailure,
 } from './parts/P2QueryState'
 
-type QueueStatus = 'parsing' | 'ready' | 'uploading' | 'cover' | 'completing' | 'done' | 'failed' | 'aborted'
-
-interface QueueItem {
-  id: string
-  file: File
-  format: MusicFormat
-  title: string
-  artists: string[]
-  album: string
-  durationMs: number
-  bitrate: number | null
-  cover: Blob | null
-  lyrics: string
-  status: QueueStatus
-  progress: number
-  error: string | null
-  note: string | null
-  duplicate: boolean
-  uploadId: string | null
-  track: MusicTrack | null
-  controller: AbortController | null
-}
-
 const ACCEPT = MUSIC_ALL_FORMATS
   .flatMap((format) => MUSIC_FORMAT_EXTENSIONS[format].map((extension) => `.${extension}`))
   .join(',')
-
-const COVER_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif'])
-const COVER_ACCEPT = Array.from(COVER_TYPES).join(',')
 
 const PART_LABEL = `${Math.round(MUSIC_LIMITS.uploadPartBytes / (1024 * 1024))} MiB`
 
@@ -94,11 +72,18 @@ export function UploadsPage(): ReactElement {
   const headingId = useId()
   const constraintsId = useId()
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const itemsRef = useRef<QueueItem[]>([])
-  const [items, setItems] = useState<QueueItem[]>([])
+  const items = useMusicUploads((state) => state.items)
+  const bulkRunning = useMusicUploads((state) => state.bulkRunning)
+  const completedRevision = useMusicUploads((state) => state.completedRevision)
+  const addFiles = useMusicUploads((state) => state.addFiles)
+  const patchItem = useMusicUploads((state) => state.patchItem)
+  const uploadItem = useMusicUploads((state) => state.uploadItem)
+  const uploadAll = useMusicUploads((state) => state.uploadAll)
+  const cancel = useMusicUploads((state) => state.cancel)
+  const retry = useMusicUploads((state) => state.retry)
+  const remove = useMusicUploads((state) => state.remove)
   const [dragging, setDragging] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [bulkRunning, setBulkRunning] = useState(false)
   const [serverPage, setServerPage] = useState(1)
   const uploadsQuery = useMusicQuery(
     () => musicApi.uploads(serverPage, MUSIC_LIMITS.taskListMax),
@@ -109,273 +94,21 @@ export function UploadsPage(): ReactElement {
     1,
     Math.ceil((uploadsQuery.data?.total ?? serverUploads.length) / MUSIC_LIMITS.taskListMax),
   )
-  const serverUploadsRef = useRef<MusicUpload[]>([])
+  const reloadedCompletion = useRef(completedRevision)
 
   useEffect(() => {
-    serverUploadsRef.current = serverUploads
-  }, [serverUploads])
+    if (reloadedCompletion.current === completedRevision) return
+    reloadedCompletion.current = completedRevision
+    uploadsQuery.reload()
+  }, [completedRevision, uploadsQuery.reload])
 
-  // Leaving the page stops this tab's transfers and tells the server to discard their tasks; a
-  // half-written multipart upload is paid for by nobody after the page that owned it is gone.
-  useEffect(() => () => {
-    for (const item of itemsRef.current) {
-      const active = item.status === 'uploading' || item.status === 'cover' || item.status === 'completing'
-      if (!active) continue
-      item.controller?.abort()
-      if (item.uploadId) {
-        void musicApi.abortUpload(item.uploadId).catch((error) => {
-          console.warn('[inkstone] Music upload could not be aborted while leaving the page:', error)
-        })
-      }
-    }
-  }, [])
-
-  const mutate = (updater: (current: QueueItem[]) => QueueItem[]): void => {
-    const next = updater(itemsRef.current)
-    itemsRef.current = next
-    setItems(next)
-  }
-
-  const patchItem = (id: string, patch: Partial<QueueItem>): void => {
-    mutate((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)))
-  }
-
-  const uploading = items.some(
-    (item) => item.status === 'uploading' || item.status === 'cover' || item.status === 'completing',
-  )
+  const uploading = items.some(isQueueItemBusy)
   const readyCount = items.filter((item) => item.status === 'ready').length
   const editingItem = editingId ? items.find((item) => item.id === editingId) ?? null : null
 
-  const addFiles = async (fileList: FileList | readonly File[]): Promise<void> => {
-    const files = Array.from(fileList)
-    if (files.length === 0) return
-    const seen = new Set(itemsRef.current.map((item) => fileKey(item.file.name, item.file.size)))
-    const parseQueue: Array<{ id: string; file: File }> = []
-
-    for (const file of files) {
-      const id = localId()
-      const format = formatFromFilename(file.name)
-      if (!format) {
-        mutate((current) => [...current, failedItem(id, file, musicText('music.upload.invalid_type', { name: file.name }))])
-        continue
-      }
-      if (file.size <= 0) {
-        mutate((current) => [...current, failedItem(id, file, musicText('music.upload.empty_file', { name: file.name }), format)])
-        continue
-      }
-      if (file.size > MUSIC_LIMITS.uploadMaxBytes) {
-        mutate((current) => [...current, failedItem(id, file, musicText('music.upload.too_large', {
-          name: file.name,
-          max: formatBytes(MUSIC_LIMITS.uploadMaxBytes),
-        }), format)])
-        continue
-      }
-      const key = fileKey(file.name, file.size)
-      if (seen.has(key)) {
-        useUi.getState().toast({ title: musicText('music.upload.duplicate_skip'), tone: 'warning' })
-        continue
-      }
-      seen.add(key)
-      const duplicate = serverUploadsRef.current.some(
-        (entry) => entry.status === 'completed'
-          && entry.filename.toLocaleLowerCase() === file.name.toLocaleLowerCase()
-          && entry.size === file.size,
-      )
-      mutate((current) => [...current, parsingItem(id, file, format, duplicate)])
-      parseQueue.push({ id, file })
-    }
-
-    if (parseQueue.length === 0) return
-    let parseUploadMetadata: typeof import('../upload-metadata').parseUploadMetadata
-    try {
-      ({ parseUploadMetadata } = await import('../upload-metadata'))
-    } catch (error) {
-      toastFailure(musicText('music.upload.metadata_failed'), error)
-      for (const entry of parseQueue) {
-        patchItem(entry.id, {
-          status: 'failed',
-          title: titleFromFilename(entry.file.name),
-          error: describeError(error),
-        })
-      }
-      return
-    }
-
-    for (const entry of parseQueue) {
-      try {
-        const parsed = await parseUploadMetadata(entry.file)
-        if (!parsed.ok) {
-          patchItem(entry.id, {
-            status: 'ready',
-            title: titleFromFilename(entry.file.name),
-            note: musicText('music.upload.metadata_failed'),
-          })
-          continue
-        }
-        const cover = acceptableCover(parsed.data.cover)
-        patchItem(entry.id, {
-          status: 'ready',
-          title: parsed.data.title,
-          artists: parsed.data.artists,
-          album: parsed.data.album,
-          durationMs: parsed.data.durationMs,
-          bitrate: parsed.data.bitrate,
-          cover: cover.blob,
-          lyrics: parsed.data.lyrics,
-          note: cover.note,
-        })
-      } catch (error) {
-        patchItem(entry.id, {
-          status: 'failed',
-          title: titleFromFilename(entry.file.name),
-          error: describeError(error),
-        })
-      }
-    }
-  }
-
-  const parsedLyrics = (item: QueueItem): string => item.lyrics
-
-  const uploadItem = async (id: string): Promise<void> => {
-    const item = itemsRef.current.find((entry) => entry.id === id)
-    if (!item || item.status === 'uploading' || item.status === 'cover' || item.status === 'completing') return
-    const controller = new AbortController()
-    patchItem(id, {
-      status: 'uploading',
-      progress: 0,
-      error: null,
-      uploadId: null,
-      track: null,
-      controller,
-    })
-
-    let uploadId: string | null = null
-    try {
-      const init = await musicApi.initUpload({
-        filename: item.file.name,
-        mime: MUSIC_MIME_BY_FORMAT[item.format],
-        size: item.file.size,
-        format: item.format,
-        metadata: {
-          title: item.title,
-          artists: item.artists,
-          album: item.album,
-          durationMs: item.durationMs,
-          bitrate: item.bitrate,
-          lyrics: parsedLyrics(item),
-        },
-      })
-      uploadId = init.uploadId
-      patchItem(id, { uploadId })
-      if (controller.signal.aborted) {
-        await musicApi.abortUpload(uploadId).catch((error) => {
-          console.warn('[inkstone] An upload canceled before its first part could not be aborted:', error)
-        })
-        throw abortError()
-      }
-
-      const partSize = init.partSize > 0 ? init.partSize : MUSIC_LIMITS.uploadPartBytes
-      const totalParts = Math.ceil(item.file.size / partSize)
-      let lastProgress = -1
-      for (let partNumber = 1; partNumber <= totalParts; partNumber++) {
-        if (controller.signal.aborted) throw abortError()
-        const start = (partNumber - 1) * partSize
-        const chunk = item.file.slice(start, Math.min(start + partSize, item.file.size))
-        await musicApi.uploadPart(uploadId, partNumber, chunk, (sent) => {
-          const loaded = start + Math.min(sent, chunk.size)
-          const percent = Math.min(99, Math.round((loaded / item.file.size) * 100))
-          if (percent <= lastProgress) return
-          lastProgress = percent
-          patchItem(id, { progress: percent })
-        }, controller.signal)
-      }
-
-      if (item.cover) {
-        patchItem(id, { status: 'cover' })
-        await musicApi.uploadCover(uploadId, item.cover, undefined, controller.signal)
-      }
-      patchItem(id, { status: 'completing', progress: 100 })
-      const completed = await musicApi.completeUpload(uploadId)
-      useMusicLibrary.getState().upsertUpload(completed.upload)
-      patchItem(id, {
-        status: 'done',
-        progress: 100,
-        track: completed.track,
-        controller: null,
-        error: null,
-        uploadId,
-      })
-      useUi.getState().toast({
-        title: musicText('music.upload.done_toast', { name: item.file.name }),
-        tone: 'success',
-      })
-      void uploadsQuery.reload()
-    } catch (error) {
-      if (controller.signal.aborted || isAbort(error)) {
-        patchItem(id, { status: 'aborted', controller: null, error: null, uploadId })
-        if (uploadId) {
-          try {
-            await musicApi.abortUpload(uploadId)
-          } catch (abortError) {
-            patchItem(id, { error: describeError(abortError) })
-            toastFailure(musicText('music.upload.cancel_failed'), abortError)
-          }
-        }
-        return
-      }
-      patchItem(id, {
-        status: 'failed',
-        controller: null,
-        error: describeError(error),
-        uploadId,
-      })
-      toastFailure(musicText('music.upload.failed_toast', { name: item.file.name }), error)
-    }
-  }
-
-  const uploadAll = async (): Promise<void> => {
-    const ids = itemsRef.current.filter((item) => item.status === 'ready').map((item) => item.id)
-    if (ids.length === 0) return
-    setBulkRunning(true)
-    try {
-      for (const id of ids) {
-        const current = itemsRef.current.find((item) => item.id === id)
-        if (!current || current.status !== 'ready') continue
-        await uploadItem(id)
-      }
-    } finally {
-      setBulkRunning(false)
-    }
-  }
-
-  const cancel = (item: QueueItem): void => {
-    item.controller?.abort()
-  }
-
-  const retry = (item: QueueItem): void => {
-    const previous = item.uploadId
-    patchItem(item.id, { status: 'ready', progress: 0, error: null, uploadId: null })
-    if (previous) {
-      void musicApi.abortUpload(previous).catch((error) => {
-        console.warn('[inkstone] A failed music upload task could not be discarded before retrying:', error)
-      })
-    }
-    void uploadItem(item.id)
-  }
-
-  const remove = (item: QueueItem): void => {
-    if (item.status === 'uploading' || item.status === 'cover' || item.status === 'completing') return
-    if (item.uploadId && item.status !== 'done') {
-      void musicApi.abortUpload(item.uploadId).catch((error) => {
-        console.warn('[inkstone] A removed music upload task could not be aborted:', error)
-      })
-    }
-    mutate((current) => current.filter((entry) => entry.id !== item.id))
-  }
-
   const onFilesChosen = (event: ChangeEvent<HTMLInputElement>): void => {
     const files = event.target.files
-    if (files) void addFiles(files)
+    if (files) void addFiles(files, serverUploads)
     // The same file may be chosen again after it was removed from the queue.
     event.target.value = ''
   }
@@ -383,7 +116,7 @@ export function UploadsPage(): ReactElement {
   const onDrop = (event: DragEvent<HTMLDivElement>): void => {
     event.preventDefault()
     setDragging(false)
-    if (event.dataTransfer.files.length > 0) void addFiles(event.dataTransfer.files)
+    if (event.dataTransfer.files.length > 0) void addFiles(event.dataTransfer.files, serverUploads)
   }
 
   return (
@@ -488,9 +221,9 @@ export function UploadsPage(): ReactElement {
                 onUpload={() => {
                   void uploadItem(item.id)
                 }}
-                onRetry={() => retry(item)}
-                onCancel={() => cancel(item)}
-                onRemove={() => remove(item)}
+                onRetry={() => retry(item.id)}
+                onCancel={() => cancel(item.id)}
+                onRemove={() => remove(item.id)}
               />
             ))}
           </ul>
@@ -579,7 +312,7 @@ function UploadQueueRow({
   onCancel: () => void
   onRemove: () => void
 }): ReactElement {
-  const busy = item.status === 'uploading' || item.status === 'cover' || item.status === 'completing'
+  const busy = isQueueItemBusy(item)
   const editable = item.status === 'ready' || item.status === 'failed' || item.status === 'aborted'
   return (
     <li className="flex flex-col gap-[var(--sp-2)] rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-[var(--sp-3)]">
@@ -745,7 +478,7 @@ function MetadataDialog({
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
-    const next = acceptableCover(file)
+    const next = acceptableUploadCover(file)
     if (next.blob) setCover(next.blob)
     setCoverNote(next.note)
   }
@@ -802,7 +535,7 @@ function MetadataDialog({
           <input
             ref={coverInputRef}
             type="file"
-            accept={COVER_ACCEPT}
+            accept={UPLOAD_COVER_ACCEPT}
             onChange={chooseCover}
             className="sr-only"
             tabIndex={-1}
@@ -835,54 +568,6 @@ function MetadataDialog({
   )
 }
 
-function parsingItem(id: string, file: File, format: MusicFormat, duplicate: boolean): QueueItem {
-  return {
-    id,
-    file,
-    format,
-    title: titleFromFilename(file.name),
-    artists: [],
-    album: '',
-    durationMs: 0,
-    bitrate: null,
-    cover: null,
-    lyrics: '',
-    status: 'parsing',
-    progress: 0,
-    error: null,
-    note: null,
-    duplicate,
-    uploadId: null,
-    track: null,
-    controller: null,
-  }
-}
-
-function failedItem(
-  id: string,
-  file: File,
-  error: string,
-  format: MusicFormat = 'mp3',
-): QueueItem {
-  return {
-    ...parsingItem(id, file, format, false),
-    status: 'failed',
-    error,
-  }
-}
-
-function acceptableCover(blob: Blob | null): { blob: Blob | null; note: string | null } {
-  if (!blob || blob.size === 0) return { blob: null, note: null }
-  const type = blob.type.split(';', 1)[0]?.trim().toLocaleLowerCase() ?? ''
-  if (!COVER_TYPES.has(type)) {
-    return { blob: null, note: musicText('music.upload.cover_invalid') }
-  }
-  if (blob.size > MUSIC_LIMITS.coverMaxBytes) {
-    return { blob: null, note: musicText('music.upload.cover_too_large') }
-  }
-  return { blob, note: null }
-}
-
 function serverUploadTone(status: MusicUploadStatus): 'neutral' | 'accent' | 'success' | 'danger' {
   if (status === 'completed') return 'success'
   if (status === 'failed') return 'danger'
@@ -893,28 +578,4 @@ function serverUploadTone(status: MusicUploadStatus): 'neutral' | 'accent' | 'su
 function serverUploadLabel(status: MusicUploadStatus): string {
   if (status === 'completed') return musicText('music.upload.status.done')
   return musicText(`music.upload.status.${status}`)
-}
-
-function titleFromFilename(filename: string): string {
-  const base = filename.replace(/\.[^.]+$/, '').trim()
-  return base || filename
-}
-
-function fileKey(name: string, size: number): string {
-  return `${name.toLocaleLowerCase()}:${size}`
-}
-
-function localId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
-  return `upload-${Date.now()}-${Math.random().toString(36).slice(2)}`
-}
-
-function abortError(): Error {
-  const error = new Error('aborted')
-  error.name = 'AbortError'
-  return error
-}
-
-function isAbort(error: unknown): boolean {
-  return error instanceof Error && (error.name === 'AbortError' || error.name === 'TransferAborted')
 }

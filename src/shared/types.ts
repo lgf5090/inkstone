@@ -1321,6 +1321,7 @@ export type RealtimeMessage =
       cardId?: string
       commentId?: string
     }
+  | { type: 'music-room-changed'; playlistId: string; revision: number; origin: string | null }
   | { type: 'ping' }
   | { type: 'pong'; serverTime: number }
 
@@ -1730,9 +1731,12 @@ export type ApiErrorCode =
   | 'music_source_unavailable'
   | 'music_preview_only'
   | 'music_storage_unavailable'
+  | 'music_relocation_failed'
   | 'music_quota_exceeded'
   | 'music_upload_invalid'
   | 'music_lyrics_unavailable'
+  | 'music_lyric_match_not_found'
+  | 'music_lyric_match_unsupported'
   | 'music_ai_unavailable'
   | 'music_ai_quota'
   | 'music_ai_mismatch'

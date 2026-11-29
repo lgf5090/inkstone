@@ -187,6 +187,11 @@ export interface Env {
   /** A proxy base for video thumbnails; https, or loopback http for a local adapter. */
   YOUTUBE_IMAGE_BASE?: string
 
+  /** Last.fm desktop-application credentials; both are server secrets and required together. */
+  LASTFM_API_KEY?: string
+
+  LASTFM_API_SECRET?: string
+
   /** The two-letter region `mostPopular` should describe; unset leaves the upstream default. */
   YOUTUBE_REGION_CODE?: string
 

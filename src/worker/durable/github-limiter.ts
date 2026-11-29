@@ -1,7 +1,7 @@
 import type { Env } from '../env'
-import { meterAcrossIsolates, MusicShareLimiter, type SharedMeterResult } from '../music/share-limiter'
+import { DurableObjectLimiter, meterAcrossIsolates, type SharedMeterResult } from './shared-limiter'
 
-export class GithubLimiter extends MusicShareLimiter {}
+export class GithubLimiter extends DurableObjectLimiter {}
 
 export function meterGithubAcrossIsolates(
   env: Env,

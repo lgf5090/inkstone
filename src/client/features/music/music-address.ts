@@ -92,6 +92,7 @@ export function parseMusicAddress(pathname: string, search = ''): MusicPage {
       return rest.length === 1 ? { kind: 'favorites' } : { kind: 'notFound', path: pathname }
     case 'history':
       return rest.length === 1 ? { kind: 'history' } : { kind: 'notFound', path: pathname }
+    // Deprecated since 2026-11-28; remove after 2027-03-31 once external bookmark telemetry is clear.
     // The standalone page folded into history; old bookmarks land on the cards that replaced it.
     case 'heatmap':
       return rest.length === 1 ? { kind: 'history' } : { kind: 'notFound', path: pathname }

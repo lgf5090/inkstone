@@ -30,6 +30,11 @@ const CORE_LAZY_MODULES = [
   '/src/client/features/shell/AppTabHost.tsx',
   '/src/client/features/shell/AppShell.tsx',
   '/src/client/features/workspace/Workspace.tsx',
+  '/src/client/features/music/MusicApp.tsx',
+  '/src/client/features/music/pages/LocalMusicPage.tsx',
+  '/src/client/features/music/pages/CloudDrivePage.tsx',
+  '/src/client/features/music/components/OfflineLibraryPanel.tsx',
+  '/src/client/features/music/offline/store.ts',
   '/src/shared/locales/en-US.ts',
   '/src/shared/locales/zh-CN.ts',
 ] as const

@@ -2938,6 +2938,8 @@ export const ASSISTANT_TOOL_SPECS: readonly AssistantToolSpec[] = [
   { name: 'fetch_url', labelKey: 'assistant.tool.fetch_url', permission: 'read' },
   { name: 'web_search', labelKey: 'assistant.tool.web_search', permission: 'read' },
   { name: 'music_play', labelKey: 'assistant.tool.music_play', permission: 'write' },
+  { name: 'music_queue', labelKey: 'assistant.tool.music_queue', permission: 'write' },
+  { name: 'music_open', labelKey: 'assistant.tool.music_open', permission: 'write' },
   { name: 'music_search', labelKey: 'assistant.tool.music_search', permission: 'read' },
   { name: 'music_favorite', labelKey: 'assistant.tool.music_favorite', permission: 'write' },
   { name: 'music_pin', labelKey: 'assistant.tool.music_pin', permission: 'write' },

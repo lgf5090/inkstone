@@ -2,6 +2,8 @@
 import { parseBlob } from 'music-metadata'
 import { formatFromFilename } from '@shared/music/constants'
 import { asciiAt } from '@shared/bytes'
+import { readMusicLoudnessTags } from '@shared/music/loudness'
+import { musicApi } from './api'
 
 export interface UploadMetadata {
   title: string
@@ -11,6 +13,9 @@ export interface UploadMetadata {
   format: string
   bitrate: number | null
   cover: Blob | null
+  gainDb: number
+  peak: number
+  loudnessSource: 'replaygain' | 'r128' | null
   /** Embedded lyrics as LRC/text, already bounded; an empty string means none. */
   lyrics: string
 }
@@ -144,6 +149,7 @@ function metadataOf(
 ): UploadMetadata {
   const picture = metadata.common.picture?.[0]
   const pictureBytes = picture ? new Uint8Array(picture.data) : null
+  const loudness = readMusicLoudnessTags(metadata)
   return {
     title: metadata.common.title?.trim() || fallbackTitle,
     artists: metadata.common.artists?.filter(Boolean) ?? [],
@@ -154,6 +160,9 @@ function metadataOf(
     cover: picture && pictureBytes
       ? new Blob([pictureBytes], { type: sniffImageMime(pictureBytes, picture.format || 'image/jpeg') })
       : null,
+    gainDb: loudness?.gainDb ?? 0,
+    peak: loudness?.peak ?? 0,
+    loudnessSource: loudness?.loudnessSource ?? null,
     lyrics: embeddedLyrics(metadata),
   }
 }
@@ -179,7 +188,7 @@ export async function parseUploadMetadata(file: File): Promise<UploadMetadataRes
 /** Read the first `limit` bytes of a same-origin stream and stop paying for the rest. */
 async function readHead(url: string, limit: number): Promise<{ bytes: Uint8Array; complete: boolean }> {
   const signal = AbortSignal.timeout(REMOTE_HEAD_TIMEOUT_MS)
-  const response = await fetch(url, {
+  const response = await musicApi.mediaProbe(url, {
     headers: { Range: `bytes=0-${limit - 1}` },
     signal,
   })
@@ -324,6 +333,9 @@ export async function parseRemoteTrackMetadata(track: {
         format: track.format,
         bitrate: null,
         cover: null,
+        gainDb: 0,
+        peak: 0,
+        loudnessSource: null,
         lyrics: '',
       },
     }

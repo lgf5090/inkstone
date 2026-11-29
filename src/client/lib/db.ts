@@ -1089,6 +1089,7 @@ export type BroadcastPayload = (
       cardId?: string
       commentId?: string
     }
+  | { type: 'music-room-changed'; clientId: string; playlistId: string; revision: number; origin: string | null }
   | { type: 'claim-leader'; clientId: string; at: number }
   | { type: 'settings-changed'; clientId: string }
   | { type: 'template-library-changed'; clientId: string }

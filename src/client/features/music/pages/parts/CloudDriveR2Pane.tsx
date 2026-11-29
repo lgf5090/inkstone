@@ -1,0 +1,252 @@
+import type { HTMLAttributes, ReactElement, RefObject } from 'react'
+import { Cloud, HardDrive, Music, Pencil, RotateCcw, Trash2 } from 'lucide-react'
+import type { MusicDriveR2Entry } from '@shared/music/api'
+import type { MusicTrack } from '@shared/music/model'
+import { formatBytes } from '@shared/music/format'
+import { Button, IconButton } from '../../../../components/primitives'
+import { Checkbox } from '../../../../components/form'
+import { Empty } from '../../../../components/feedback'
+import { musicText } from '../../components/labels'
+import { CloudPane, DropOverlay, ImportedTracks, SelectionBar } from './CloudDriveParts'
+import { UploadButton, UploadInput } from './CloudDriveUpload'
+
+export function R2DrivePane({
+  data,
+  tracks,
+  entries,
+  selectedKeys,
+  selectedCount,
+  selectedVisibleCount,
+  filtered,
+  uploadTask,
+  dragging,
+  dropProps,
+  inputRef,
+  onUpload,
+  onSelectAll,
+  onToggle,
+  onEdit,
+  onDelete,
+  onClear,
+  onEditTrack,
+  onRemoveTrack,
+  onPage,
+  loading,
+  trashOpen,
+  trashEntries,
+  trashLoading,
+  onOpenTrash,
+  onCloseTrash,
+  onRestore,
+  onPurge,
+}: {
+  data: { drive: { r2: { bytes: number; objects: number } }; entries: readonly MusicDriveR2Entry[]; page: number; truncated: boolean }
+  tracks: readonly MusicTrack[]
+  entries: readonly MusicDriveR2Entry[]
+  selectedKeys: ReadonlySet<string>
+  selectedCount: number
+  selectedVisibleCount: number
+  filtered: boolean
+  uploadTask: unknown
+  dragging: boolean
+  dropProps: HTMLAttributes<HTMLElement>
+  inputRef: RefObject<HTMLInputElement | null>
+  onUpload: (files: readonly File[]) => void
+  onSelectAll: () => void
+  onToggle: (key: string) => void
+  onEdit: (entry: MusicDriveR2Entry) => void
+  onDelete: () => void
+  onClear: () => void
+  onEditTrack: (track: MusicTrack) => void
+  onRemoveTrack: () => void
+  onPage: (page: number) => void
+  loading: boolean
+  trashOpen: boolean
+  trashEntries: readonly MusicDriveR2Entry[]
+  trashLoading: boolean
+  onOpenTrash: () => void
+  onCloseTrash: () => void
+  onRestore: (entry: MusicDriveR2Entry) => void
+  onPurge: (entry: MusicDriveR2Entry) => void
+}): ReactElement {
+  const filteredOut = filtered && data.entries.length > 0
+  const uploading = uploadTask !== null
+  if (trashOpen) {
+    return (
+      <section className="flex h-full min-h-0 flex-col gap-3" aria-label={musicText('music.cloud.trash')}>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button size="sm" variant="secondary" icon={<RotateCcw size={14} />} onClick={onCloseTrash}>
+            {musicText('music.cloud.trash_close')}
+          </Button>
+          <span className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{musicText('music.cloud.trash_confirm_body', { count: trashEntries.length })}</span>
+        </div>
+        <CloudPane title={musicText('music.cloud.trash')} count={trashEntries.length}>
+          {trashLoading ? <Empty art="folder" compact title={musicText('common.loading')} /> : trashEntries.length > 0
+            ? <TrashList entries={trashEntries} onRestore={onRestore} onPurge={onPurge} />
+            : <Empty art="folder" compact title={musicText('music.cloud.trash_empty')} />}
+        </CloudPane>
+      </section>
+    )
+  }
+  return (
+    <section {...dropProps} className="relative flex h-full min-h-0 flex-col gap-3" aria-label={musicText('music.cloud.source.r2')}>
+      {dragging && <DropOverlay />}
+      <div className="flex shrink-0 flex-wrap items-center gap-3">
+        <div className="flex items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
+          <HardDrive size={15} className="text-[var(--text-tertiary)]" />
+          <span className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{musicText('music.cloud.r2_usage')}</span>
+          <span className="text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">{formatBytes(data.drive.r2.bytes)}</span>
+        </div>
+        <div className="flex items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
+          <Cloud size={15} className="text-[var(--text-tertiary)]" />
+          <span className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{musicText('music.cloud.r2_objects')}</span>
+          <span className="text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">{data.drive.r2.objects}</span>
+        </div>
+        <span className="flex-1" />
+        <Button size="sm" variant="ghost" icon={<Trash2 size={14} />} onClick={onOpenTrash}>
+          {musicText('music.cloud.trash_open')}
+        </Button>
+        <UploadButton uploading={uploading} onClick={() => inputRef.current?.click()}>
+          {musicText('music.cloud.upload_files')}
+        </UploadButton>
+        <UploadInput inputRef={inputRef} onUpload={onUpload} />
+      </div>
+      <div className="grid min-h-0 flex-1 grid-rows-2 gap-3 lg:grid-cols-2 lg:grid-rows-1">
+        <CloudPane title={musicText('music.cloud.imported_tracks')} count={tracks.length}>
+          <ImportedTracks
+            heading={false}
+            tracks={tracks}
+            emptyTitle={filtered
+              ? musicText('music.cloud.no_match')
+              : musicText('music.cloud.no_imported', { source: musicText('music.cloud.source.r2') })}
+            emptyHint={filtered
+              ? musicText('music.cloud.no_match_hint')
+              : musicText('music.cloud.no_imported_hint', { source: musicText('music.cloud.source.r2') })}
+            onEditTrack={onEditTrack}
+            onRemoveTrack={onRemoveTrack}
+          />
+        </CloudPane>
+        <CloudPane
+          title={musicText('music.cloud.all_files')}
+          count={entries.length}
+          actions={entries.length > 0 ? (
+            <Button size="sm" variant="ghost" onClick={onSelectAll}>
+              {selectedCount > 0 && selectedVisibleCount === entries.length
+                ? musicText('music.cloud.clear_selection')
+                : musicText('music.cloud.select_all')}
+            </Button>
+          ) : undefined}
+        >
+          <div className="flex flex-col gap-3">
+            <p className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{musicText('music.cloud.drag_hint')}</p>
+            {selectedCount > 0 && (
+              <SelectionBar
+                count={selectedCount}
+                importable={0}
+                busy={uploading}
+                onImport={() => undefined}
+                onDelete={onDelete}
+                onClear={onClear}
+                deleteLabel={musicText('music.cloud.trash')}
+              />
+            )}
+            {entries.length > 0
+              ? (
+                <>
+                  <R2List entries={entries} selected={selectedKeys} onToggle={onToggle} onEdit={onEdit} />
+                  {(data.page > 1 || data.truncated) && (
+                    <div className="flex items-center justify-between gap-[var(--sp-2)]">
+                      <Button variant="ghost" size="sm" disabled={data.page <= 1 || loading} onClick={() => onPage(data.page - 1)}>
+                        {musicText('music.pager.previous')}
+                      </Button>
+                      <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                        {musicText('music.pager.page', { page: data.page })}
+                      </span>
+                      <Button variant="ghost" size="sm" disabled={!data.truncated || loading} onClick={() => onPage(data.page + 1)}>
+                        {musicText('music.pager.next')}
+                      </Button>
+                    </div>
+                  )}
+                </>
+              )
+              : (
+                <Empty
+                  art={filteredOut ? 'search' : 'folder'}
+                  compact
+                  title={filteredOut ? musicText('music.cloud.no_match') : musicText('music.cloud.r2_empty')}
+                  description={filteredOut ? musicText('music.cloud.no_match_hint') : musicText('music.cloud.r2_empty_hint')}
+                />
+              )}
+          </div>
+        </CloudPane>
+      </div>
+    </section>
+  )
+}
+
+function TrashList({ entries, onRestore, onPurge }: {
+  entries: readonly MusicDriveR2Entry[]
+  onRestore: (entry: MusicDriveR2Entry) => void
+  onPurge: (entry: MusicDriveR2Entry) => void
+}): ReactElement {
+  return (
+    <ul className="flex flex-col divide-y divide-[var(--border-subtle)] rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+      {entries.map((entry) => (
+        <li key={entry.key} className="flex min-w-0 flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center">
+          <Music size={15} className="hidden shrink-0 text-[var(--text-tertiary)] sm:block" aria-hidden="true" />
+          <span className="flex min-w-0 flex-1 flex-col gap-px">
+            <span className="truncate text-[length:var(--text-12-5)] text-[var(--text-primary)]">{entry.title}</span>
+            <span className="truncate text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+              {[entry.artists.join(' / '), entry.format.toUpperCase(), formatBytes(entry.size)].filter(Boolean).join(' · ')}
+            </span>
+          </span>
+          <div className="flex shrink-0 items-center justify-end gap-2">
+            <Button size="sm" variant="ghost" icon={<RotateCcw size={13} />} onClick={() => onRestore(entry)}>
+              {musicText('music.cloud.restore')}
+            </Button>
+            <Button size="sm" variant="ghost" icon={<Trash2 size={13} />} onClick={() => onPurge(entry)}>
+              {musicText('music.cloud.purge')}
+            </Button>
+          </div>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function R2List({ entries, selected, onToggle, onEdit }: {
+  entries: readonly MusicDriveR2Entry[]
+  selected: ReadonlySet<string>
+  onToggle: (key: string) => void
+  onEdit: (entry: MusicDriveR2Entry) => void
+}): ReactElement {
+  return (
+    <ul
+      aria-label={musicText('music.cloud.r2_files')}
+      className="flex flex-col divide-y divide-[var(--border-subtle)] rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+    >
+      {entries.map((entry) => (
+        <li key={entry.key} className="flex min-w-0 items-center gap-2 px-3 py-1.5">
+          <Checkbox
+            checked={selected.has(entry.key)}
+            label={<span className="sr-only">{musicText('music.cloud.select_file', { name: entry.title })}</span>}
+            className="size-8 min-h-0 justify-center"
+            onChange={() => onToggle(entry.key)}
+          />
+          <Music size={15} className="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
+          <span className="flex min-w-0 flex-1 flex-col gap-px">
+            <span className="truncate text-[length:var(--text-12-5)] text-[var(--text-primary)]">{entry.title}</span>
+            <span className="truncate text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+              {[entry.artists.join(' / '), entry.format.toUpperCase(), formatBytes(entry.size)].filter(Boolean).join(' · ')}
+            </span>
+          </span>
+          {entry.trackId && (
+            <IconButton label={musicText('music.cloud.edit_track')} size="sm" onClick={() => onEdit(entry)}>
+              <Pencil size={14} />
+            </IconButton>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}

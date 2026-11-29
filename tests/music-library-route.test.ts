@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { Hono } from 'hono'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
+import { MUSIC_LIMITS } from '../src/shared/music/constants'
 import { errorResponse } from '../src/worker/lib/errors'
 import type { AppBindings } from '../src/worker/env'
 import { musicRoutes } from '../src/worker/routes/music'
@@ -71,7 +72,9 @@ async function json<T>(response: Response): Promise<T> {
 }
 
 async function publicSend(path: string, headers: Record<string, string> = {}): Promise<Response> {
-  return publicApp.request(`/api/public/music${path}`, { headers }, env())
+  const request = new Request(`http://localhost/api/public/music${path}`, { headers })
+  if (headers['cf-connecting-ip']) Object.defineProperty(request, 'cf', { value: {} })
+  return publicApp.fetch(request, env())
 }
 
 beforeEach(() => {
@@ -134,14 +137,16 @@ describe('music routes', () => {
     expect(await json<{ removed: number }>(cleared)).toEqual({ ok: true, removed: 1 })
   })
 
-  it('removes every play of one track by its library id', async () => {
+  it('deduplicates repeated plays and removes every play of one track by its library id', async () => {
     const first = await send('POST', '/library/history', { track })
-    const { entry } = await json<{ entry: { trackId: string } }>(first)
-    await send('POST', '/library/history', { track })
+    const { entry } = await json<{ entry: { trackId: string; id: string } }>(first)
+    const second = await send('POST', '/library/history', { track, durationPlayed: 500 })
+    const repeated = await json<{ entry: { id: string } }>(second)
+    expect(repeated.entry.id).toBe(entry.id)
 
     const removed = await send('DELETE', `/library/history/track/${entry.trackId}`)
     expect(removed.status).toBe(200)
-    expect(await json<{ removed: number }>(removed)).toEqual({ ok: true, removed: 2 })
+    expect(await json<{ removed: number }>(removed)).toEqual({ ok: true, removed: 1 })
     expect((await json<{ totalPlays: number }>(await send('GET', '/library/history/summary'))).totalPlays).toBe(0)
   })
 
@@ -234,6 +239,91 @@ describe('music routes', () => {
     expect(typeof list.items[0]?.pinnedAt).toBe('number')
   })
 
+  it('creates playlist folders, moves playlists and keeps deletion non-destructive', async () => {
+    const folder = await json<{ id: string; name: string }>(await send('POST', '/library/playlist-folders', { name: 'Focus' }))
+    expect(folder.name).toBe('Focus')
+    const renamed = await send('PATCH', `/library/playlist-folders/${folder.id}`, { name: 'Deep focus' })
+    expect(renamed.status).toBe(200)
+    expect(await json<{ name: string }>(renamed)).toMatchObject({ name: 'Deep focus' })
+
+    const created = await send('POST', '/library/playlists', { name: 'Work', folderId: folder.id })
+    expect(created.status).toBe(201)
+    const playlist = await json<{ id: string; folderId: string | null }>(created)
+    expect(playlist.folderId).toBe(folder.id)
+    const listed = await json<{ items: Array<{ id: string }>; folders: Array<{ id: string }> }>(
+      await send('GET', '/library/playlists'),
+    )
+    expect(listed.folders.map((entry) => entry.id)).toEqual([folder.id])
+    expect(listed.items.map((entry) => entry.id)).toEqual([playlist.id])
+
+    const moved = await send('PATCH', `/library/playlists/${playlist.id}`, { folderId: null })
+    expect(moved.status).toBe(200)
+    expect(await json<{ folderId: string | null }>(moved)).toMatchObject({ folderId: null })
+    expect((await send('PATCH', `/library/playlists/${playlist.id}`, { folderId: folder.id })).status).toBe(200)
+    expect((await send('PATCH', `/library/playlists/${playlist.id}`, { name: 'Partial', folderId: 'missing' })).status).toBe(404)
+    const unchanged = await json<{ items: Array<{ id: string; name: string }> }>(await send('GET', '/library/playlists'))
+    expect(unchanged.items.find((entry) => entry.id === playlist.id)?.name).toBe('Work')
+
+    mocks.userId = BOB
+    const foreign = await json<{ id: string }>(await send('POST', '/library/playlist-folders', { name: 'Foreign' }))
+    expect((await send('POST', '/library/playlists', { name: 'No', folderId: folder.id })).status).toBe(404)
+    expect((await send('PATCH', `/library/playlists/${playlist.id}`, { folderId: foreign.id })).status).toBe(404)
+    expect((await send('DELETE', `/library/playlist-folders/${folder.id}`)).status).toBe(404)
+    mocks.userId = ALICE
+
+    expect((await send('DELETE', `/library/playlist-folders/${folder.id}`)).status).toBe(200)
+    const after = await json<{ items: Array<{ id: string; folderId: string | null }>; folders: unknown[] }>(
+      await send('GET', '/library/playlists'),
+    )
+    expect(after.folders).toEqual([])
+    expect(after.items).toHaveLength(1)
+    expect(after.items[0]).toMatchObject({ id: playlist.id, folderId: null })
+  })
+
+  it('lets an accepted editor change items without granting owner-only controls', async () => {
+    const playlist = await json<{ id: string }>(await send('POST', '/library/playlists', { name: 'Shared mix' }))
+    const cover = new FormData()
+    cover.append('cover', new File([PNG_1PX], 'cover.png', { type: 'image/png' }))
+    expect((await app.request(`/api/music/library/playlists/${playlist.id}/cover`, {
+      method: 'POST', body: cover,
+    }, env())).status).toBe(200)
+    await db.prepare(
+      `INSERT INTO music_playlist_member
+         (owner_user_id, playlist_id, user_id, role, status, created_at, updated_at)
+       VALUES (?1, ?2, ?3, 'editor', 'accepted', 1, 1)`,
+    ).bind(ALICE, playlist.id, BOB).run()
+
+    mocks.userId = BOB
+    const shared = await json<{ items: Array<{ id: string; ownerId: string; role: string }> }>(
+      await send('GET', '/library/playlists'),
+    )
+    expect(shared.items.find((entry) => entry.id === playlist.id)).toMatchObject({ ownerId: ALICE, role: 'editor' })
+    expect((await send('GET', `/media/cover/playlist/${playlist.id}`)).status).toBe(200)
+    expect((await send('GET', `/library/playlists/${playlist.id}/items`)).status).toBe(200)
+    const added = await send('POST', `/library/playlists/${playlist.id}/items`, {
+      tracks: [{ ...track, providerId: 'shared-editor-track', title: 'Editor pick', r2Key: 'music/mp3/bob/private.mp3' }],
+    })
+    expect(added.status).toBe(200)
+    expect(await json<{ items: Array<{ title: string }> }>(added)).toMatchObject({ items: [{ title: 'Editor pick' }] })
+    expect((await send('PATCH', `/library/playlists/${playlist.id}`, { name: 'No' })).status).toBe(404)
+    expect((await send('DELETE', `/library/playlists/${playlist.id}`)).status).toBe(404)
+    expect((await send('POST', `/library/playlists/${playlist.id}/share`)).status).toBe(404)
+
+    mocks.userId = ALICE
+    const ownerView = await json<{ items: Array<{ title: string; r2Key: string | null }> }>(await send('GET', `/library/playlists/${playlist.id}/items`))
+    expect(ownerView.items.map((entry) => entry.title)).toEqual(['Editor pick'])
+    expect(ownerView.items[0]?.r2Key).toBeNull()
+
+    mocks.userId = BOB
+    await db.prepare(
+      `DELETE FROM music_playlist_member WHERE owner_user_id = ?1 AND playlist_id = ?2 AND user_id = ?3`,
+    ).bind(ALICE, playlist.id, BOB).run()
+    expect((await send('GET', `/library/playlists/${playlist.id}/items`)).status).toBe(404)
+
+    mocks.userId = 'c'.repeat(26)
+    expect((await send('GET', `/library/playlists/${playlist.id}/items`)).status).toBe(404)
+  })
+
   it('publishes a read-only playlist projection and revokes it on demand', async () => {
     const playlist = await json<{ id: string }>(await send('POST', '/library/playlists', {
       name: 'Shared',
@@ -303,22 +393,29 @@ describe('music routes', () => {
     )
     const slug = shared.playlist.shareSlug
     const seen: Array<{ key: string; limit: number; windowMs: number }> = []
+    let metered = 0
     const namespace = {
       idFromName: () => 'public-share',
       get: () => ({
         async fetch(_url: string, init: RequestInit) {
           seen.push(JSON.parse(String(init.body)))
+          metered += 1
+          if (metered === 1) return new Response(null, { status: 204 })
           return Response.json({ allowed: false, retryAfter: 12 }, { status: 429 })
         },
       }),
     } as unknown as DurableObjectNamespace
-    const response = await publicApp.request(`/api/public/music/playlists/${slug}`, {
+    const request = new Request(`http://localhost/api/public/music/playlists/${slug}`, {
       headers: { 'cf-connecting-ip': '203.0.113.20' },
-    }, { ...env(), MUSIC_SHARE_LIMITER: namespace } as AppBindings['Bindings'])
+    })
+    Object.defineProperty(request, 'cf', { value: {} })
+    const response = await publicApp.fetch(request, { ...env(), MUSIC_SHARE_LIMITER: namespace } as AppBindings['Bindings'])
     expect(response.status).toBe(429)
     expect((await json<{ error: { code: string; details?: { retryAfter: number } } }>(response)).error)
       .toMatchObject({ code: 'too_many_attempts', details: { retryAfter: 12 } })
-    expect(seen).toEqual([{ key: `203.0.113.20:${slug}`, limit: 120, windowMs: 60_000 }])
+    expect(seen[0]).toEqual({ key: 'ip:203.0.113.20', limit: 300, windowMs: 60_000 })
+    expect(seen[1]?.key).toMatch(/^link:203\.0\.113\.20:[a-f0-9]{64}$/)
+    expect(seen[1]?.limit).toBe(120)
   })
 
   it('proxies a public provider cover, revalidates it and refuses a private address', async () => {
@@ -472,6 +569,22 @@ describe('music routes', () => {
     expect([...bucket.objects.keys()].some((key) => key.includes(playlist.id))).toBe(false)
   })
 
+  it('counts playlist covers against the same storage quota', async () => {
+    await db.prepare(
+      `INSERT INTO music_object (user_id, r2_key, track_id, format, quality, size, sha256, created_at)
+       VALUES (?, 'music/mp3/full.mp3', NULL, 'mp3', 'original', ?, '', 1)`,
+    ).bind(ALICE, MUSIC_LIMITS.quotaBytes - 1).run()
+    const playlist = await json<{ id: string }>(await send('POST', '/library/playlists', { name: 'Quota' }))
+    const form = new FormData()
+    form.append('cover', new File([PNG_1PX], 'cover.png', { type: 'image/png' }))
+    const response = await app.request(`/api/music/library/playlists/${playlist.id}/cover`, {
+      method: 'POST',
+      body: form,
+    }, env())
+    expect(response.status).toBe(413)
+    expect([...bucket.objects.keys()].some((key) => key.includes(playlist.id))).toBe(false)
+  })
+
   it('refuses a playedAt outside the Date range instead of poisoning the summary', async () => {
     const saved = await json<{ tracks: Array<{ id: string }> }>(
       await send('POST', '/library/tracks', { tracks: [track] }),
@@ -482,6 +595,17 @@ describe('music routes', () => {
     })
     expect(rejected.status).toBe(400)
     expect((await send('GET', '/library/history/summary')).status).toBe(200)
+  })
+
+  it('refuses a future playedAt instead of letting it evict real history', async () => {
+    const saved = await json<{ tracks: Array<{ id: string }> }>(
+      await send('POST', '/library/tracks', { tracks: [track] }),
+    )
+    const rejected = await send('POST', '/library/history', {
+      trackId: saved.tracks[0]!.id,
+      playedAt: Date.now() + 10 * 60_000,
+    })
+    expect(rejected.status).toBe(400)
   })
 
   it('caps a reorder request before building D1 statements', async () => {

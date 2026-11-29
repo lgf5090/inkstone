@@ -64,8 +64,7 @@ import type { ScheduleSpec } from '@shared/assistant-schedule'
 import type { Env } from '../env'
 import type { MusicTrack } from '@shared/music/model'
 import { MusicStore } from '../music/store'
-import { decryptMusicCookie } from '../lib/crypto'
-import { createNeteaseProvider } from '../music/providers/netease/client'
+import { musicProviderFor } from '../music/providers/account'
 import type { McpWriteContext } from '../mcp/writes'
 import { createMcpNote, editMcpNote, trashMcpNote } from '../mcp/writes'
 import { DATABASE_TOOLS } from './database-tools'
@@ -4868,19 +4867,7 @@ async function resolveMusicTrackRefs(
 }
 
 async function musicSearchProvider(ctx: ToolContext) {
-  const store = new MusicStore(ctx.env.DB, ctx.store.userId)
-  const stored = await store.getAccountCookie('netease')
-  let cookie: string | undefined
-  if (stored) {
-    try {
-      cookie = (await decryptMusicCookie(ctx.env, ctx.store.userId, stored)) ?? undefined
-    } catch (error) {
-      // Anonymous search still reaches the public catalogue; a vault problem must not turn into
-      // "search is broken" for a reader whose stored session simply cannot be opened here.
-      console.warn('[inkstone] Music account cookie could not be decrypted; searching anonymously:', error)
-    }
-  }
-  return createNeteaseProvider({ cookie, upstreamBaseUrl: ctx.env.MUSIC_UPSTREAM_API })
+  return await musicProviderFor(ctx.env, ctx.store.userId)
 }
 
 const MUSIC_TOOLS: ToolDefinition[] = [
@@ -4904,6 +4891,46 @@ const MUSIC_TOOLS: ToolDefinition[] = [
       if (!trackRefs.length) throw new ToolError('Name at least one track to play.')
       // The effect is the only channel back to the player; the result beside it is what the model reads.
       return { effect: { kind: 'music.play', trackRefs, mode: 'replace' }, result: { ok: true } }
+    },
+  }),
+  tool({
+    name: 'music_queue',
+    permission: 'write',
+    description: 'Add tracks to the play queue, remove them, or clear the queue. This does not start playback.',
+    fields: {
+      action: { type: 'string', enum: ['add', 'remove', 'clear'] as const },
+      trackRefs: {
+        type: 'array',
+        items: 'string',
+        maxItems: MUSIC_PLAY_MAX_TRACK_REFS,
+        maxLength: MAX_MUSIC_EFFECT_TRACK_REF_CHARS,
+        optional: true,
+        description: 'Track refs returned by a music tool. Required for add and remove.',
+      },
+    },
+    async run(args) {
+      const action = args.action
+      const trackRefs = stringRefs(args.trackRefs)
+      if (action !== 'clear' && trackRefs.length === 0) throw new ToolError('Name at least one track.')
+      return { effect: { kind: 'music.queue', action, trackRefs }, result: { ok: true } }
+    },
+  }),
+  tool({
+    name: 'music_open',
+    permission: 'write',
+    description: 'Open the Now Playing screen, lyrics, queue, or cloud drive in the reader\'s music app.',
+    fields: {
+      view: { type: 'string', enum: ['nowPlaying', 'lyrics', 'queue', 'cloud'] as const },
+      path: {
+        type: 'string',
+        maxLength: 2_048,
+        optional: true,
+        description: 'Optional /music path for the cloud view.',
+      },
+    },
+    async run(args) {
+      const path = typeof args.path === 'string' && args.path.startsWith('/music') ? args.path : undefined
+      return { effect: { kind: 'music.open', view: args.view, path }, result: { ok: true } }
     },
   }),
   tool({

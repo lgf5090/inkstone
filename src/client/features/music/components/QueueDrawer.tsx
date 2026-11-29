@@ -13,7 +13,6 @@
  */
 import type { ReactElement } from 'react'
 import { ChevronDown, ChevronUp, ListMusic, X } from 'lucide-react'
-import { formatDuration, musicArtistNames } from '@shared/music/format'
 import type { MusicTrack } from '@shared/music/model'
 import { Button, IconButton } from '../../../components/primitives'
 import { Drawer } from '../../../components/overlay'
@@ -22,8 +21,8 @@ import { Empty } from '../../../components/feedback'
 import { navigateToAddress } from '../../../lib/app-history'
 import { useMusicPlayer } from '../store/player'
 import { useMusicUi } from '../store/ui'
-import { Cover } from './Cover'
 import { musicText } from './labels'
+import { VirtualQueue } from './VirtualQueue'
 
 /** Swap one entry with its neighbour, keeping every other position. */
 function moveWithin(list: readonly MusicTrack[], trackId: string, offset: number): MusicTrack[] {
@@ -78,6 +77,7 @@ export function QueueDrawer(): ReactElement {
       width={320}
       title={musicText('music.queue.title')}
       zIndex={Z_INDEX.workspace}
+      bodyClassName="music-queue-drawer__body"
     >
       {queue.tracks.length === 0 ? (
         <Empty
@@ -92,57 +92,42 @@ export function QueueDrawer(): ReactElement {
           }
         />
       ) : (
-        <ol className="music-queue" aria-label={musicText('music.queue.title')}>
-          {queue.tracks.map((track, index) => {
-            const active = index === queue.index
-            return (
-              <li key={track.id} className="music-queue__row" data-active={active || undefined}>
-                <button
-                  type="button"
-                  className="music-queue__main"
-                  aria-current={active ? 'true' : undefined}
-                  onClick={() => {
-                    void playTrack(track)
-                  }}
-                >
-                  <Cover trackId={track.id} src={track.coverUrl || undefined} version={track.updatedAt} size="sm" radius="sm" />
-                  <span className="music-queue__text">
-                    <span className="music-queue__title">{track.title}</span>
-                    <span className="music-queue__meta">{musicArtistNames(track)}</span>
-                  </span>
-                  <span className="music-queue__duration">{formatDuration(track.durationMs)}</span>
-                </button>
-                <span className="music-queue__actions">
-                  <IconButton
-                    label={musicText('music.queue.move_up')}
-                    size="xs"
-                    disabled={index === 0}
-                    onClick={() => moveQueueTrack(track.id, -1)}
-                  >
-                    <ChevronUp size={13} />
-                  </IconButton>
-                  <IconButton
-                    label={musicText('music.queue.move_down')}
-                    size="xs"
-                    disabled={index === queue.tracks.length - 1}
-                    onClick={() => moveQueueTrack(track.id, 1)}
-                  >
-                    <ChevronDown size={13} />
-                  </IconButton>
-                  <IconButton
-                    label={musicText('music.queue.remove')}
-                    size="xs"
-                    onClick={() => {
-                      void removeFromQueue(track.id)
-                    }}
-                  >
-                    <X size={13} />
-                  </IconButton>
-                </span>
-              </li>
-            )
-          })}
-        </ol>
+        <VirtualQueue
+          tracks={queue.tracks}
+          currentIndex={queue.index}
+          active={open}
+          onPlay={(track) => { void playTrack(track) }}
+          className="music-queue--drawer"
+          actions={(track, index) => (
+            <span className="music-queue__actions">
+              <IconButton
+                label={musicText('music.queue.move_up')}
+                size="xs"
+                disabled={index === 0}
+                onClick={() => moveQueueTrack(track.id, -1)}
+              >
+                <ChevronUp size={13} />
+              </IconButton>
+              <IconButton
+                label={musicText('music.queue.move_down')}
+                size="xs"
+                disabled={index === queue.tracks.length - 1}
+                onClick={() => moveQueueTrack(track.id, 1)}
+              >
+                <ChevronDown size={13} />
+              </IconButton>
+              <IconButton
+                label={musicText('music.queue.remove')}
+                size="xs"
+                onClick={() => {
+                  void removeFromQueue(track.id)
+                }}
+              >
+                <X size={13} />
+              </IconButton>
+            </span>
+          )}
+        />
       )}
       {queue.tracks.length > 0 && (
         <p className="music-queue__footer">

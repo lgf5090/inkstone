@@ -12,7 +12,6 @@
  * The endpoints are the planned ones from the port; this module does not implement routes.
  */
 import { create } from 'zustand'
-import { CLIENT_HEADER } from '@shared/constants'
 import {
   DEFAULT_MUSIC_SETTINGS,
   MUSIC_PLAY_MODES,
@@ -23,6 +22,7 @@ import {
 } from '@shared/music/model'
 import { isDownloadableQuality } from '@shared/music/format'
 import { IS_DEMO_MODE } from '../../../lib/runtime'
+import type { RequestOptions } from '../../../lib/api'
 import {
   DEFAULT_EQ_GAINS,
   DEFAULT_EQ_SETTINGS,
@@ -31,6 +31,7 @@ import {
   type EqSettings,
 } from '../player/eq'
 import { musicAudioEngine } from '../player/engine'
+import { musicApi } from '../api'
 
 const STORAGE_KEY = IS_DEMO_MODE ? 'inkstone.demo.music.settings' : 'inkstone.music.settings'
 const SAVE_DELAY_MS = 600
@@ -38,6 +39,9 @@ const SAVE_DELAY_MS = 600
 /** The rate ladder the player and the settings panel share. */
 export const MUSIC_RATE_RANGE = { min: 0.5, max: 3, step: 0.25 } as const
 export const MUSIC_VOLUME_RANGE = { min: 0, max: 1 } as const
+export const MUSIC_CROSSFADE_RANGE = { min: 2, max: 12, step: 1 } as const
+export const MUSIC_OFFLINE_LIMITS = [512, 1024, 2048, 4096] as const
+export const DEFAULT_MUSIC_OFFLINE_LIMIT_MB = 1024
 
 export const LYRIC_FONT_SIZE_RANGE = { min: 14, max: 40 } as const
 export const LYRIC_LINE_HEIGHT_RANGE = { min: 1.2, max: 2.6 } as const
@@ -65,6 +69,9 @@ export interface MusicLocalPreferences {
   muted: boolean
   mode: MusicPlayMode
   rate: number
+  transitionMode: 'gapless' | 'crossfade' | 'off'
+  crossfadeSeconds: number
+  offlineLimitMb: number
   eq: EqSettings
   lyrics: MusicLyricPreferences
   stageStyle: MusicStageStyle
@@ -80,6 +87,9 @@ export function defaultLocalPreferences(): MusicLocalPreferences {
     muted: false,
     mode: 'order',
     rate: 1,
+    transitionMode: 'gapless',
+    crossfadeSeconds: 6,
+    offlineLimitMb: DEFAULT_MUSIC_OFFLINE_LIMIT_MB,
     eq: { ...DEFAULT_EQ_SETTINGS, gains: [...DEFAULT_EQ_GAINS] },
     lyrics: { ...DEFAULT_LYRIC_PREFERENCES },
     stageStyle: 'classic',
@@ -100,6 +110,7 @@ export const MUSIC_SETTINGS_ERROR_KEYS = {
 export interface MusicSettingsState {
   local: MusicLocalPreferences
   server: MusicSettings
+  serverLoaded: boolean
   serverStatus: 'idle' | 'loading' | 'saving' | 'error'
   serverError: string | null
   serverErrorDetail: string | null
@@ -170,6 +181,13 @@ function readLocal(value: unknown): MusicLocalPreferences {
       MUSIC_RATE_RANGE.min,
       MUSIC_RATE_RANGE.max,
     ),
+    transitionMode: oneOf(value.transitionMode, ['gapless', 'crossfade', 'off'] as const, defaults.transitionMode),
+    crossfadeSeconds: Math.trunc(clamp(
+      typeof value.crossfadeSeconds === 'number' ? value.crossfadeSeconds : defaults.crossfadeSeconds,
+      MUSIC_CROSSFADE_RANGE.min,
+      MUSIC_CROSSFADE_RANGE.max,
+    )),
+    offlineLimitMb: MUSIC_OFFLINE_LIMITS.find((limit) => limit === value.offlineLimitMb) ?? defaults.offlineLimitMb,
     eq: sanitizeEqSettings(value.eq),
     lyrics: readLyrics(value.lyrics),
     stageStyle: oneOf(value.stageStyle, MUSIC_STAGE_STYLES, defaults.stageStyle),
@@ -214,6 +232,9 @@ function mergeLocal(current: MusicLocalPreferences, patch: Partial<MusicLocalPre
   }
   next.volume = clamp(next.volume, MUSIC_VOLUME_RANGE.min, MUSIC_VOLUME_RANGE.max)
   next.rate = clamp(next.rate, MUSIC_RATE_RANGE.min, MUSIC_RATE_RANGE.max)
+  next.transitionMode = oneOf(next.transitionMode, ['gapless', 'crossfade', 'off'] as const, current.transitionMode)
+  next.crossfadeSeconds = Math.trunc(clamp(next.crossfadeSeconds, MUSIC_CROSSFADE_RANGE.min, MUSIC_CROSSFADE_RANGE.max))
+  next.offlineLimitMb = MUSIC_OFFLINE_LIMITS.find((limit) => limit === next.offlineLimitMb) ?? current.offlineLimitMb
   if (!isPlayMode(next.mode)) next.mode = current.mode
   next.stageStyle = oneOf(next.stageStyle, MUSIC_STAGE_STYLES, current.stageStyle)
   next.preferredLyricsPane = next.preferredLyricsPane === 'stage' ? 'stage' : 'lyrics'
@@ -296,31 +317,8 @@ function defaultServerSettings(): MusicSettings {
   }
 }
 
-interface SettingsAnswer {
-  settings?: unknown
-}
-
-async function settingsRequest(init?: RequestInit): Promise<SettingsAnswer> {
-  const headers: Record<string, string> = {
-    [CLIENT_HEADER]: '1',
-    Accept: 'application/json',
-    ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-  }
-  const response = await fetch('/api/music/settings', {
-    credentials: 'same-origin',
-    ...init,
-    headers: { ...headers, ...(init?.headers as Record<string, string> | undefined) },
-  })
-  if (!response.ok) {
-    const detail = await response.text().catch(() => '')
-    throw new Error(`The music settings request failed (${response.status})${detail ? `: ${detail.slice(0, 300)}` : ''}`)
-  }
-  if (response.status === 204) return {}
-  try {
-    return await response.json() as SettingsAnswer
-  } catch (error) {
-    throw new Error('The music settings answer could not be read', { cause: error })
-  }
+function settingsRequest(options: RequestOptions = {}): ReturnType<typeof musicApi.settings> {
+  return musicApi.settings(options)
 }
 
 function describe(error: unknown): string {
@@ -329,46 +327,49 @@ function describe(error: unknown): string {
 
 export const useMusicSettings = create<MusicSettingsState>((set, get) => {
   let saveTimer: ReturnType<typeof setTimeout> | null = null
-  let dirty = false
-  let revision = 0
+  let loadRevision = 0
   let inFlight: Promise<void> | null = null
-  let serverBefore: MusicSettings | null = null
+  let confirmed = defaultServerSettings()
+  let saveFailure: { key: string; detail: string } | null = null
+  const pending: Array<Partial<MusicSettings>> = []
+
+  const applyPending = (): MusicSettings => normalizeMusicSettings(
+    pending.reduce((settings, patch) => ({ ...settings, ...patch }), confirmed),
+  )
 
   const commit = (): Promise<void> => {
-    if (inFlight) {
-      return inFlight.then(() => commit())
-    }
-    if (!dirty) return Promise.resolve()
-    dirty = false
-    const savingRevision = revision
+    if (inFlight) return inFlight.then(() => commit())
+    if (!get().serverLoaded || pending.length === 0) return Promise.resolve()
+    const patches = pending.slice()
     const settings = get().server
-    inFlight = (async () => {
+    set({ serverStatus: 'saving' })
+    const request = (async () => {
       try {
-        const answer = await settingsRequest({ method: 'PUT', body: JSON.stringify({ settings }) })
-        if (savingRevision === revision) {
-          set({
-            server: normalizeMusicSettings(answer.settings ?? get().server),
-            serverStatus: 'idle',
-            serverError: null,
-            serverErrorDetail: null,
-          })
-          serverBefore = null
-        }
+        const answer = await settingsRequest({ method: 'PUT', body: { settings } })
+        confirmed = normalizeMusicSettings(answer.settings ?? settings)
+        pending.splice(0, patches.length)
+        set({
+          server: applyPending(),
+          serverStatus: pending.length > 0 ? 'saving' : 'idle',
+          serverError: saveFailure?.key ?? null,
+          serverErrorDetail: saveFailure?.detail ?? null,
+        })
       } catch (error) {
-        if (savingRevision === revision) {
-          set({
-            server: serverBefore ?? settings,
-            serverStatus: 'error',
-            serverError: MUSIC_SETTINGS_ERROR_KEYS.save,
-            serverErrorDetail: describe(error),
-          })
-          serverBefore = null
-        }
+        pending.splice(0, patches.length)
+        const hasPending = pending.length > 0
+        saveFailure = { key: MUSIC_SETTINGS_ERROR_KEYS.save, detail: describe(error) }
+        set({
+          server: applyPending(),
+          serverStatus: hasPending ? 'saving' : 'error',
+          serverError: saveFailure.key,
+          serverErrorDetail: saveFailure.detail,
+        })
       } finally {
         inFlight = null
       }
     })()
-    return inFlight
+    inFlight = request
+    return request.then(() => pending.length > 0 ? commit() : undefined)
   }
 
   const local = loadLocal()
@@ -377,7 +378,8 @@ export const useMusicSettings = create<MusicSettingsState>((set, get) => {
   return {
     local,
     server: defaultServerSettings(),
-    serverStatus: 'idle',
+    serverLoaded: false,
+    serverStatus: 'loading',
     serverError: null,
     serverErrorDetail: null,
 
@@ -430,21 +432,28 @@ export const useMusicSettings = create<MusicSettingsState>((set, get) => {
     },
 
     async loadServer() {
-      const startedAt = revision
-      set({ serverStatus: 'loading', serverError: null, serverErrorDetail: null })
+      if (saveTimer) {
+        clearTimeout(saveTimer)
+        saveTimer = null
+      }
+      if (inFlight || pending.length > 0) await commit()
+      const startedAt = ++loadRevision
+      saveFailure = null
+      set({ serverLoaded: false, serverStatus: 'loading', serverError: null, serverErrorDetail: null })
       try {
         const answer = await settingsRequest()
-        // An edit made while the first read was in flight owns the newer value; the load must not
-        // overwrite it with the server's older answer.
-        if (revision !== startedAt) return
+        if (startedAt !== loadRevision) return
+        const server = normalizeMusicSettings(answer.settings)
+        confirmed = server
         set({
-          server: normalizeMusicSettings(answer.settings),
+          server,
+          serverLoaded: true,
           serverStatus: 'idle',
           serverError: null,
           serverErrorDetail: null,
         })
       } catch (error) {
-        if (revision !== startedAt) return
+        if (startedAt !== loadRevision) return
         set({
           serverStatus: 'error',
           serverError: MUSIC_SETTINGS_ERROR_KEYS.load,
@@ -454,10 +463,10 @@ export const useMusicSettings = create<MusicSettingsState>((set, get) => {
     },
 
     saveServer(patch) {
+      if (!get().serverLoaded) return
       const before = get().server
-      if (!serverBefore) serverBefore = before
-      revision++
-      dirty = true
+      saveFailure = null
+      pending.push(patch)
       set({
         server: normalizeMusicSettings({ ...before, ...patch }),
         serverStatus: 'saving',

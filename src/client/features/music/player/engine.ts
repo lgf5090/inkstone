@@ -1,13 +1,3 @@
-/**
- * The one audio element the music app plays through.
- *
- * It lives outside React on purpose. The element holds a decoded stream, a playback position and a
- * media session; a component that owned it would lose all three whenever the tree remounts, which in
- * StrictMode is every mount in development. Subscriptions belong to callers, the element does not.
- *
- * `play` resolves when the track is audible, rejects with {@link MusicAutoplayBlockedError} when the
- * browser wants a gesture, and with {@link MusicPlaybackError} after the one retry has also failed.
- */
 import { musicEqualizer } from './eq'
 
 export interface MusicEngineFailure {
@@ -32,6 +22,7 @@ interface EngineEvents {
   waiting: void
   playing: void
   error: MusicEngineFailure
+  remoteplaybackchange: RemotePlaybackState
 }
 
 export type MusicEngineEventName = keyof EngineEvents
@@ -122,6 +113,7 @@ function absoluteUrl(url: string): string {
 
 export class MusicAudioEngine {
   private audio: HTMLAudioElement | null = null
+  private preloaded: { audio: HTMLAudioElement; url: string } | null = null
   private listeners = new Map<MusicEngineEventName, Set<Listener<unknown>>>()
   private loadGeneration = 0
   private loading = false
@@ -131,6 +123,7 @@ export class MusicAudioEngine {
   private rate = 1
   private fadeGeneration = 0
   private fadeFrame = 0
+  private outgoing: HTMLAudioElement | null = null
 
   subscribe<K extends MusicEngineEventName>(name: K, listener: Listener<EngineEvents[K]>): () => void {
     let set = this.listeners.get(name)
@@ -168,6 +161,24 @@ export class MusicAudioEngine {
     return Boolean(this.audio?.src)
   }
 
+  remotePlaybackAvailable(): boolean {
+    return Boolean(this.audio?.remote)
+  }
+
+  remotePlaybackState(): RemotePlaybackState {
+    return this.audio?.remote?.state ?? 'disconnected'
+  }
+
+  remotePlaybackActive(): boolean {
+    return this.remotePlaybackState() !== 'disconnected'
+  }
+
+  async promptRemotePlayback(): Promise<void> {
+    const remote = this.audio?.remote
+    if (!remote) throw new MusicUnavailableError('Remote playback is not available for this audio element')
+    await remote.prompt()
+  }
+
   /** Attach the graph to the element that is already playing, when EQ is switched on mid-track. */
   enableEqualizer(): void {
     if (!this.audio?.src) return
@@ -180,36 +191,134 @@ export class MusicAudioEngine {
   }
 
   setNormalizationGain(gain: number): void {
-    musicEqualizer.setNormalizationGain(gain)
+    musicEqualizer.setNormalizationGain(gain, this.audio)
+  }
+
+  preload(request: MusicEngineLoadRequest): void {
+    if (typeof Audio === 'undefined') return
+    const url = absoluteUrl(request.url)
+    if (this.preloaded?.url === url) return
+    this.clearPreloaded()
+    const audio = new Audio()
+    audio.preload = 'auto'
+    audio.volume = clampVolume(request.volume)
+    audio.muted = request.muted
+    audio.playbackRate = clampRate(request.rate)
+    try {
+      audio.src = url
+      audio.load()
+      this.preloaded = { audio, url }
+    } catch (error) {
+      console.warn('[inkstone] Music next-track preload failed:', error)
+    }
+  }
+
+  clearPreload(): void {
+    this.clearPreloaded()
+  }
+
+  canUsePreloaded(url: string): boolean {
+    const preloaded = this.preloaded
+    return Boolean(preloaded && preloaded.url === absoluteUrl(url) && !preloaded.audio.error && preloaded.audio.readyState >= 3)
+  }
+
+  async transition(request: MusicEngineLoadRequest, commit: () => boolean, crossfadeMs = 0): Promise<void> {
+    const source = absoluteUrl(request.url)
+    const preloaded = this.preloaded?.url === source ? this.preloaded : null
+    if (!preloaded || !this.canUsePreloaded(source)) {
+      throw new MusicPlaybackError('The next track is not ready for a gapless handoff')
+    }
+    const generation = ++this.loadGeneration
+    this.cancelFade()
+    this.cancelPending(this.replacedError())
+    this.volume = clampVolume(request.volume)
+    this.muted = request.muted
+    this.rate = clampRate(request.rate)
+    const previous = this.audio
+    const candidate = preloaded.audio
+    this.preloaded = null
+    candidate.muted = this.muted
+    candidate.playbackRate = this.rate
+    candidate.volume = 0
+    if (request.equalizer && request.graphAllowed !== false) {
+      musicEqualizer.connect(candidate, request.url)
+      musicEqualizer.setNormalizationGain(request.normalizationGain ?? 1, candidate)
+    }
+    this.loading = true
+    try {
+      await this.loadOnce(candidate, source, generation, false)
+      if (generation !== this.loadGeneration) throw this.replacedError()
+      if (request.startAtMs !== undefined) this.seekElement(candidate, request.startAtMs)
+      await this.start(candidate, true, generation, false, true)
+      if (generation !== this.loadGeneration) throw this.replacedError()
+      let accepted = false
+      try {
+        accepted = commit()
+      } catch (error) {
+        console.warn('[inkstone] Music transition commit failed:', error)
+      }
+      if (!accepted) throw this.replacedError()
+      this.audio = candidate
+      this.bindAudio(candidate)
+      if (previous && previous !== candidate && Number.isFinite(crossfadeMs) && crossfadeMs > 0) {
+        this.outgoing = previous
+        this.crossfadePair(previous, candidate, crossfadeMs)
+      } else {
+        candidate.volume = this.volume
+        if (previous && previous !== candidate) this.releaseAudio(previous)
+      }
+    } catch (error) {
+      if (this.audio !== candidate) this.releaseAudio(candidate)
+      throw error
+    } finally {
+      if (generation === this.loadGeneration) this.loading = false
+    }
   }
 
   async play(request: MusicEngineLoadRequest): Promise<void> {
-    const audio = this.element()
     const generation = ++this.loadGeneration
     this.cancelFade()
     this.volume = clampVolume(request.volume)
     this.muted = request.muted
     this.rate = clampRate(request.rate)
+    const source = absoluteUrl(request.url)
+    const preloaded = this.preloaded?.url === source ? this.preloaded : null
+    if (preloaded) {
+      this.preloaded = null
+      const previous = this.audio
+      this.audio = preloaded.audio
+      this.bindAudio(preloaded.audio)
+      if (previous && previous !== preloaded.audio) this.releaseAudio(previous)
+    }
+    const audio = this.audio ?? this.element()
     audio.muted = this.muted
     audio.playbackRate = this.rate
 
-    // Capture is a one-way door: if the response later redirects to another origin, Web Audio would
-    // render silence. Only attach the graph when the reader actually asked for EQ or leveling.
     if (request.equalizer && request.graphAllowed !== false) {
       musicEqualizer.connect(audio, request.url)
-      musicEqualizer.setNormalizationGain(request.normalizationGain ?? 1)
+      musicEqualizer.setNormalizationGain(request.normalizationGain ?? 1, audio)
     }
 
-    const source = absoluteUrl(request.url)
-    const sameSource = audio.src === source && !audio.error && audio.readyState > 0
-    if (sameSource) {
-      if (request.startAtMs !== undefined) this.seek(request.startAtMs)
-      await this.start(audio, request.autoplay, generation)
-      return
+    if (preloaded) {
+      this.loading = true
+      try {
+        await this.loadOnce(audio, source, generation, false)
+      } catch (error) {
+        if (generation !== this.loadGeneration) throw this.replacedError()
+        await this.loadSource(audio, source, generation)
+      } finally {
+        if (generation === this.loadGeneration) this.loading = false
+      }
+    } else {
+      const sameSource = audio.src === source && !audio.error && audio.readyState > 0
+      if (sameSource) {
+        if (request.startAtMs !== undefined) this.seek(request.startAtMs)
+        await this.start(audio, request.autoplay, generation)
+        return
+      }
+      audio.volume = this.volume
+      await this.loadSource(audio, source, generation)
     }
-
-    audio.volume = this.volume
-    await this.loadSource(audio, source, generation)
     if (generation !== this.loadGeneration) throw this.replacedError()
     if (request.startAtMs !== undefined) this.seek(request.startAtMs)
     await this.start(audio, request.autoplay, generation)
@@ -228,22 +337,28 @@ export class MusicAudioEngine {
     })
   }
 
-  /** Stop and release the stream. The element stays for the next track. */
-  stop(): void {
+  /** Stop the current stream; optionally keep the element alive for a remote source change. */
+  stop(preservePreload = false, preserveRemote = false): void {
     this.loadGeneration++
     this.cancelPending(this.replacedError())
     this.loading = false
     this.cancelFade()
     const audio = this.audio
-    if (!audio) return
-    audio.pause()
-    audio.removeAttribute('src')
-    audio.load()
+    if (audio && preserveRemote && this.remotePlaybackActive()) {
+      audio.pause()
+    } else {
+      this.audio = null
+      if (audio) this.releaseAudio(audio)
+    }
+    if (!preservePreload) this.clearPreloaded()
   }
 
   seek(positionMs: number): void {
-    const audio = this.audio
-    if (!audio || !audio.src || !Number.isFinite(positionMs)) return
+    if (this.audio) this.seekElement(this.audio, positionMs)
+  }
+
+  private seekElement(audio: HTMLAudioElement, positionMs: number): void {
+    if (!audio.src || !Number.isFinite(positionMs)) return
     const duration = audio.duration
     const seconds = Math.max(0, positionMs) / 1000
     const target = Number.isFinite(duration) && duration > 0 ? Math.min(duration, seconds) : seconds
@@ -263,11 +378,13 @@ export class MusicAudioEngine {
   setMuted(muted: boolean): void {
     this.muted = muted
     if (this.audio) this.audio.muted = muted
+    if (this.outgoing) this.outgoing.muted = muted
   }
 
   setRate(rate: number): void {
     this.rate = clampRate(rate)
     if (this.audio) this.audio.playbackRate = this.rate
+    if (this.outgoing) this.outgoing.playbackRate = this.rate
   }
 
   private element(): HTMLAudioElement {
@@ -278,28 +395,59 @@ export class MusicAudioEngine {
     audio.volume = this.volume
     audio.muted = this.muted
     audio.playbackRate = this.rate
+    this.bindAudio(audio)
+    this.audio = audio
+    return audio
+  }
+
+  private bindAudio(audio: HTMLAudioElement): void {
+    const active = (): boolean => this.audio === audio
     audio.addEventListener('play', () => {
-      if (audio.paused) return
+      if (!active() || audio.paused) return
       this.emit('play', undefined)
     })
     audio.addEventListener('pause', () => {
-      if (!audio.paused || audio.ended) return
+      if (!active() || !audio.paused || audio.ended) return
       this.emit('pause', undefined)
     })
-    audio.addEventListener('ended', () => this.emit('ended', undefined))
-    audio.addEventListener('timeupdate', () => this.emit('timeupdate', this.time()))
-    audio.addEventListener('durationchange', () => this.emit('durationchange', this.time()))
-    audio.addEventListener('seeked', () => this.emit('seeked', this.time()))
-    audio.addEventListener('waiting', () => this.emit('waiting', undefined))
-    audio.addEventListener('playing', () => this.emit('playing', undefined))
+    audio.addEventListener('ended', () => {
+      if (active()) this.emit('ended', undefined)
+    })
+    audio.addEventListener('timeupdate', () => {
+      if (active()) this.emit('timeupdate', this.time())
+    })
+    audio.addEventListener('durationchange', () => {
+      if (active()) this.emit('durationchange', this.time())
+    })
+    audio.addEventListener('seeked', () => {
+      if (active()) this.emit('seeked', this.time())
+    })
+    audio.addEventListener('waiting', () => {
+      if (active()) this.emit('waiting', undefined)
+    })
+    audio.addEventListener('playing', () => {
+      if (active()) this.emit('playing', undefined)
+    })
     audio.addEventListener('error', () => {
-      // A load failure is answered by the promise `loadSource` returns; emitting it here as well
-      // would make the player count one failure twice.
-      if (this.loading) return
+      if (!active() || this.loading) return
       this.emit('error', failureFrom(audio.error))
     })
-    this.audio = audio
-    return audio
+    audio.remote?.addEventListener?.('statechange', () => {
+      if (active()) this.emit('remoteplaybackchange', audio.remote?.state ?? 'disconnected')
+    })
+  }
+
+  private releaseAudio(audio: HTMLAudioElement): void {
+    audio.pause()
+    musicEqualizer.release(audio)
+    audio.removeAttribute('src')
+    audio.load()
+  }
+
+  private clearPreloaded(): void {
+    const preloaded = this.preloaded
+    this.preloaded = null
+    if (preloaded) this.releaseAudio(preloaded.audio)
   }
 
   private time(): MusicEngineTime {
@@ -316,6 +464,42 @@ export class MusicAudioEngine {
       window.cancelAnimationFrame(this.fadeFrame)
       this.fadeFrame = 0
     }
+    const outgoing = this.outgoing
+    this.outgoing = null
+    if (outgoing && outgoing !== this.audio) this.releaseAudio(outgoing)
+  }
+
+  private crossfadePair(outgoing: HTMLAudioElement, incoming: HTMLAudioElement, durationMs: number): void {
+    const fromOutgoing = outgoing.volume
+    const targetIncoming = this.volume
+    incoming.volume = 0
+    const generation = ++this.fadeGeneration
+    let finished = false
+    const finish = (): void => {
+      if (finished || generation !== this.fadeGeneration) return
+      finished = true
+      incoming.volume = targetIncoming
+      outgoing.volume = 0
+      this.fadeFrame = 0
+      this.outgoing = null
+      this.releaseAudio(outgoing)
+    }
+    const start = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    const step = (): void => {
+      if (finished || generation !== this.fadeGeneration) return
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+      const progress = Math.min(1, (now - start) / durationMs)
+      const eased = 0.5 - 0.5 * Math.cos(Math.PI * progress)
+      outgoing.volume = fromOutgoing * (1 - eased)
+      incoming.volume = targetIncoming * eased
+      if (progress < 1) {
+        this.fadeFrame = window.requestAnimationFrame(step)
+        return
+      }
+      finish()
+    }
+    this.fadeFrame = window.requestAnimationFrame(step)
+    window.setTimeout(finish, durationMs + 120)
   }
 
   private fadeTo(audio: HTMLAudioElement, to: number, durationMs: number, done?: () => void): void {
@@ -375,8 +559,13 @@ export class MusicAudioEngine {
     }
   }
 
-  private loadOnce(audio: HTMLAudioElement, source: string, generation: number): Promise<void> {
+  private loadOnce(audio: HTMLAudioElement, source: string, generation: number, assignSource = true): Promise<void> {
     this.cancelPending(this.replacedError())
+    if (!assignSource && audio.error) {
+      const failure = failureFrom(audio.error)
+      return Promise.reject(new MusicPlaybackError(failure.message, failure.code))
+    }
+    if (!assignSource && audio.readyState >= 2) return Promise.resolve()
     return new Promise<void>((resolve, reject) => {
       let settled = false
       let timer = 0
@@ -417,16 +606,18 @@ export class MusicAudioEngine {
       audio.addEventListener('loadedmetadata', onReady)
       audio.addEventListener('canplay', onReady)
       audio.addEventListener('error', onError)
-      try {
-        audio.src = source
-        audio.load()
-      } catch (error) {
-        finish(error instanceof Error ? error : new MusicPlaybackError('The audio source could not be assigned'))
+      if (assignSource) {
+        try {
+          audio.src = source
+          audio.load()
+        } catch (error) {
+          finish(error instanceof Error ? error : new MusicPlaybackError('The audio source could not be assigned'))
+        }
       }
     })
   }
 
-  private async start(audio: HTMLAudioElement, autoplay: boolean, generation: number): Promise<void> {
+  private async start(audio: HTMLAudioElement, autoplay: boolean, generation: number, fadeIn = true, holdVolume = false): Promise<void> {
     if (generation !== this.loadGeneration) throw this.replacedError()
     await musicEqualizer.resume()
     if (generation !== this.loadGeneration) throw this.replacedError()
@@ -435,8 +626,8 @@ export class MusicAudioEngine {
       audio.pause()
       return
     }
-    const canFade = typeof document === 'undefined' || !document.hidden
-    audio.volume = canFade ? 0 : this.volume
+    const canFade = fadeIn && (typeof document === 'undefined' || !document.hidden)
+    audio.volume = canFade || holdVolume ? 0 : this.volume
     try {
       await audio.play()
     } catch (error) {
@@ -448,7 +639,7 @@ export class MusicAudioEngine {
         ? error
         : new MusicPlaybackError(error instanceof Error ? error.message : 'The browser refused to play the track')
     }
-    if (generation === this.loadGeneration) {
+    if (generation === this.loadGeneration && !holdVolume) {
       if (canFade) this.fadeTo(audio, this.volume, FADE_IN_MS)
       else audio.volume = this.volume
     }
@@ -470,7 +661,8 @@ export class MusicAudioEngine {
     for (const listener of set) {
       try {
         listener(payload)
-      } catch {
+      } catch (error) {
+        console.warn('[inkstone] A music engine subscriber failed:', error)
         // One subscriber failing must not stop the others or the audio element's own event handler.
       }
     }

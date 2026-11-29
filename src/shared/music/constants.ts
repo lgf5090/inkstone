@@ -4,8 +4,8 @@ export const MUSIC_LIMITS = {
   /** One uploaded file. Parts are 8 MiB, so no single request approaches the Worker body ceiling. */
   uploadMaxBytes: 300 * 1024 * 1024,
   uploadPartBytes: 8 * 1024 * 1024,
-  /** A file this small is uploaded as one part: local R2 multipart has lost sessions across parts. */
-  uploadSinglePartBytes: 64 * 1024 * 1024,
+  /** A file this small is uploaded as one part; larger files use the bounded 8 MiB part size. */
+  uploadSinglePartBytes: 8 * 1024 * 1024,
   coverMaxBytes: 5 * 1024 * 1024,
   /** Per-account R2 usage across every format and quality. */
   quotaBytes: 20 * 1024 * 1024 * 1024,
@@ -67,6 +67,27 @@ export const MUSIC_MIME_BY_FORMAT: Record<MusicFormat, string> = {
   opus: 'audio/ogg',
   wav: 'audio/wav',
   mp4: 'video/mp4',
+}
+
+export const MUSIC_COVER_MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: 'image/avif',
+}
+
+export const MUSIC_COVER_EXTENSION_BY_MIME: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(MUSIC_COVER_MIME_BY_EXTENSION).map(([extension, mime]) => [mime, extension]),
+)
+
+export const MUSIC_COVER_MIME_TYPES = Object.keys(MUSIC_COVER_EXTENSION_BY_MIME)
+
+export function normalizeMusicCoverMime(reported: string): string | null {
+  const raw = reported.trim().toLowerCase().split(';', 1)[0] ?? ''
+  const mime = raw === 'image/jpg' || raw === 'image/pjpeg' ? 'image/jpeg' : raw
+  return MUSIC_COVER_EXTENSION_BY_MIME[mime] ? mime : null
 }
 
 export function isMusicFormat(value: string): value is MusicFormat {

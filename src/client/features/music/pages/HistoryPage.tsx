@@ -2,7 +2,7 @@
  * Listening history: the plays the server kept, the collections they came from, and the heatmap
  * entry that summarises them. Each tab owns its loader so a broken recent list cannot hide the songs.
  */
-import { useId, useMemo, useState, type ReactElement } from 'react'
+import { useEffect, useId, useMemo, useState, type ReactElement } from 'react'
 import { Clock3, Flame, Play, Trash2, Trophy } from 'lucide-react'
 import type { MusicHistorySummary } from '@shared/music/api'
 import { cn } from '../../../lib/cn'
@@ -20,6 +20,7 @@ import { useMusicQuery } from '../query'
 import { Cover } from '../components/Cover'
 import { MusicTabs, type MusicTabItem } from '../components/Tabs'
 import { MusicSearchField } from '../components/MusicSearchField'
+import { HistoryReportPanel } from '../components/HistoryReportPanel'
 import { musicText } from '../components/labels'
 import { MediaCard } from './parts/P2MediaCard'
 import {
@@ -144,20 +145,40 @@ export function HistoryPage(): ReactElement {
   const [clearing, setClearing] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [palette, setPalette] = useState<MusicHeatmapPalette>(readPalette)
+  const [historyPage, setHistoryPage] = useState(1)
+  const [historyItems, setHistoryItems] = useState<MusicHistoryItem[]>([])
   const headingId = useId()
 
-  const historyQuery = useMusicQuery(() => musicApi.history(100, settledSearch), [settledSearch])
+  const historyKey = JSON.stringify([settledSearch, historyPage])
+  const historyQuery = useMusicQuery(async () => ({
+    key: historyKey,
+    page: await musicApi.history(100, settledSearch, historyPage),
+  }), [settledSearch, historyPage])
   const recentQuery = useMusicQuery(() => musicApi.recent(), [])
   const summaryQuery = useMusicQuery(() => musicApi.historySummary(), [])
 
+  useEffect(() => {
+    setHistoryPage(1)
+    setHistoryItems([])
+  }, [settledSearch])
+
+  useEffect(() => {
+    if (historyQuery.status !== 'ready' || historyQuery.data?.key !== historyKey) return
+    const incoming = historyQuery.data.page.items
+    setHistoryItems((current) => {
+      if (historyPage === 1) return incoming
+      const seen = new Set(current.map((entry) => entry.id))
+      return [...current, ...incoming.filter((entry) => !seen.has(entry.id))]
+    })
+  }, [historyKey, historyPage, historyQuery.data, historyQuery.status])
+
   const played = useMemo<PlayedItem[]>(() => {
-    const items = historyQuery.data?.items ?? []
     const out: PlayedItem[] = []
-    for (const item of items) {
+    for (const item of historyItems) {
       if (item.track) out.push({ entry: item, track: item.track })
     }
     return out
-  }, [historyQuery.data])
+  }, [historyItems])
 
   const songs = useMemo(
     () => dedupeConsecutive(played.filter((item) => item.track.kind === 'song' && matchesSource(item.track, source))),
@@ -215,6 +236,8 @@ export function HistoryPage(): ReactElement {
     setClearing(true)
     try {
       await musicApi.clearHistory()
+      setHistoryItems([])
+      setHistoryPage(1)
       historyQuery.reload()
       summaryQuery.reload()
       useUi.getState().toast({ title: musicText('music.history.cleared'), tone: 'success' })
@@ -236,6 +259,7 @@ export function HistoryPage(): ReactElement {
     setDeletingId(entry.id)
     try {
       await musicApi.deleteHistory(entry.id)
+      setHistoryItems((current) => current.filter((item) => item.id !== entry.id))
       historyQuery.reload()
       summaryQuery.reload()
       useUi.getState().toast({ title: musicText('music.history.deleted'), tone: 'success' })
@@ -290,6 +314,8 @@ export function HistoryPage(): ReactElement {
       ) : summary ? (
         <Stats summary={summary} />
       ) : null}
+
+      <HistoryReportPanel />
 
       <section
         aria-label={musicText('music.history.heatmap')}
@@ -471,6 +497,16 @@ export function HistoryPage(): ReactElement {
             </div>
           )}
         </div>
+        {(tab === 'songs' || tab === 'podcasts') && historyQuery.data?.page.hasMore && (
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={historyQuery.status === 'loading'}
+            onClick={() => setHistoryPage((page) => page + 1)}
+          >
+            {musicText('music.pager.load_more')}
+          </Button>
+        )}
       </div>
     </section>
   )

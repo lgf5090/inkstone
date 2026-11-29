@@ -16,12 +16,13 @@ import type { MusicProvider } from './types'
 export async function musicProviderFor(
   env: Env,
   userId: string,
-  options: { spendBudget?: boolean } = {},
+  options: { spendBudget?: boolean; anonymous?: boolean; cookieCiphertext?: string | null } = {},
 ): Promise<MusicProvider> {
-  // Playback resolves a source for every Range request; the stream route passes false and relies on
-  // its short-lived source cache instead of spending the discovery budget on a seek.
-  if (options.spendBudget !== false) spendProviderRead(userId)
-  const stored = await new MusicStore(env.DB, userId).getAccountCookie('netease')
+  const stored = options.anonymous
+    ? null
+    : options.cookieCiphertext !== undefined
+      ? options.cookieCiphertext
+      : await new MusicStore(env.DB, userId).getAccountCookie('netease')
   let cookie: string | null = null
   if (stored) {
     try {
@@ -33,5 +34,6 @@ export async function musicProviderFor(
   return createNeteaseProvider({
     ...(cookie ? { cookie } : {}),
     ...(env.MUSIC_UPSTREAM_API ? { upstreamBaseUrl: env.MUSIC_UPSTREAM_API } : {}),
+    ...(options.spendBudget === false ? {} : { beforeRequest: () => spendProviderRead(userId) }),
   })
 }

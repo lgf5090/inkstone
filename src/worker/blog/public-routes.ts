@@ -7,6 +7,7 @@ import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 import { sha256Hex } from '../lib/encoding'
 import { blogSiteTimeZone, publicBlogSite } from '@shared/blog/settings'
 import { normalizeLinkUrl } from '@shared/nav/model'
+import { MUSIC_COVER_MIME_BY_EXTENSION } from '@shared/music/constants'
 import type { BlogPostDetail } from '@shared/blog/model'
 import { verifyPassword } from '../lib/password'
 import { MusicStore } from '../music/store'
@@ -859,15 +860,6 @@ blogPublicRoutes.get('/friends/qr', async (c) => {
   })
 })
 
-const MUSIC_COVER_MIME: Record<string, string> = {
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  png: 'image/png',
-  gif: 'image/gif',
-  webp: 'image/webp',
-  avif: 'image/avif',
-}
-
 async function publicMusicTrack(c: Context<AppBindings>, kind: 'audio' | 'cover') {
   const userId = await ownerId(c)
   const trackId = c.req.param('trackId') ?? ''
@@ -904,7 +896,7 @@ blogPublicRoutes.get('/music/cover/:trackId', async (c) => {
   return new Response(object.body, {
     status: 200,
     headers: {
-      'Content-Type': object.contentType ?? MUSIC_COVER_MIME[extension] ?? 'application/octet-stream',
+      'Content-Type': object.contentType ?? MUSIC_COVER_MIME_BY_EXTENSION[extension] ?? 'application/octet-stream',
       'Content-Disposition': 'inline',
       'Cache-Control': MUSIC_COVER_CACHE_CONTROL,
       'X-Content-Type-Options': 'nosniff',

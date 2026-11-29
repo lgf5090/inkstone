@@ -5,33 +5,56 @@
  * API never returns audio addresses or provider ids, so even a copied link cannot be used to stream
  * the owner's library.
  */
-import { useEffect, useState, type ReactElement } from 'react'
+import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { ArrowUpRight, ListMusic, Music2 } from 'lucide-react'
 import { formatDuration } from '@shared/music/format'
 import type { MusicPublicPlaylistPayload } from '@shared/music/api'
 import { Button, Spinner } from '../../../components/primitives'
+import { ApiError } from '../../../lib/api'
 import { musicApi } from '../api'
 import { musicText } from '../components/labels'
 import { formatDateTime } from './parts/P2QueryState'
 
+type PublicErrorKind = 'notFound' | 'rateLimited' | 'server' | 'other'
+
 type State =
   | { status: 'loading' }
   | { status: 'ready'; data: MusicPublicPlaylistPayload }
-  | { status: 'error'; error: string }
+  | { status: 'error'; error: string; kind: PublicErrorKind }
+
+function publicErrorKind(error: unknown): PublicErrorKind {
+  if (!(error instanceof ApiError)) return 'other'
+  if (error.status === 404) return 'notFound'
+  if (error.status === 429) return 'rateLimited'
+  if (error.status >= 500) return 'server'
+  return 'other'
+}
 
 export function PublicPlaylistPage({ slug }: { slug: string }): ReactElement {
   const [state, setState] = useState<State>({ status: 'loading' })
+  const generation = useRef(0)
 
   const load = (): void => {
+    const current = ++generation.current
     setState({ status: 'loading' })
     musicApi.publicPlaylist(slug).then(
-      (data) => setState({ status: 'ready', data }),
-      (error: unknown) => setState({ status: 'error', error: error instanceof Error ? error.message : String(error) }),
+      (data) => {
+        if (generation.current === current) setState({ status: 'ready', data })
+      },
+      (error: unknown) => {
+        if (generation.current !== current) return
+        setState({
+          status: 'error',
+          error: error instanceof Error ? error.message : String(error),
+          kind: publicErrorKind(error),
+        })
+      },
     )
   }
 
   useEffect(() => {
     load()
+    return () => { generation.current += 1 }
   }, [slug])
 
   useEffect(() => {
@@ -65,10 +88,14 @@ export function PublicPlaylistPage({ slug }: { slug: string }): ReactElement {
           <section className="flex min-h-[320px] flex-col items-center justify-center gap-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-6 py-10 text-center">
             <ListMusic size={26} className="text-[var(--text-quaternary)]" aria-hidden="true" />
             <h1 className="text-[length:var(--text-17)] font-semibold text-[var(--text-primary)]">
-              {musicText('music.public.not_found')}
+              {state.kind === 'notFound' && musicText('music.public.not_found')}
+              {state.kind === 'rateLimited' && musicText('api.error.too_many_attempts')}
+              {state.kind === 'server' && musicText('api.error.storage_unavailable')}
+              {state.kind === 'other' && state.error}
             </h1>
             <p className="max-w-[420px] text-[length:var(--text-12)] leading-relaxed text-[var(--text-tertiary)]">
-              {musicText('music.public.not_found_hint')}
+              {state.kind === 'notFound' && musicText('music.public.not_found_hint')}
+              {state.kind !== 'notFound' && state.error}
             </p>
             <Button variant="secondary" onClick={load}>{musicText('common.retry')}</Button>
           </section>
@@ -79,7 +106,13 @@ export function PublicPlaylistPage({ slug }: { slug: string }): ReactElement {
             <section className="flex flex-col gap-4 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-[var(--sp-5)] sm:flex-row sm:items-end">
               <span className="flex size-[132px] shrink-0 items-center justify-center overflow-hidden rounded-[var(--r-md)] bg-[var(--bg-sunken)]">
                 {state.data.playlist.coverUrl
-                  ? <img src={state.data.playlist.coverUrl} alt="" className="size-full object-cover" />
+                  ? <img
+                    src={/^https?:\/\//i.test(state.data.playlist.coverUrl)
+                      ? musicApi.providerCoverUrl(state.data.playlist.coverUrl)
+                      : state.data.playlist.coverUrl}
+                    alt=""
+                    className="size-full object-cover"
+                  />
                   : <ListMusic size={30} className="text-[var(--text-quaternary)]" aria-hidden="true" />}
               </span>
               <div className="flex min-w-0 flex-col gap-1.5">

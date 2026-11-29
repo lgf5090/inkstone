@@ -183,6 +183,26 @@ describe('running a local turn', () => {
     expect(player.seek).toHaveBeenCalledWith(4_000)
   })
 
+  it('serializes effects from concurrent turns so pause cannot overtake play', async () => {
+    const sample = track('serial')
+    let release: ((value: MusicLibraryPayload) => void) | undefined
+    vi.mocked(musicApi.library).mockImplementation(() => new Promise((resolve) => { release = resolve }))
+    const playing = runPendingMusicEffects({
+      tools: [activity('call-serial-play', { kind: 'music.play', trackRefs: ['netease:serial'], mode: 'replace' })],
+    }, false)
+    const pausing = runPendingMusicEffects({
+      tools: [activity('call-serial-pause', { kind: 'music.control', action: 'pause' })],
+    }, false)
+    await Promise.resolve()
+    expect(player.toggle).not.toHaveBeenCalled()
+    player.status = 'playing'
+    player.queue = { tracks: [sample], index: 0, mode: 'order', original: null }
+    release?.(library([sample]))
+    await Promise.all([playing, pausing])
+    expect(player.setQueue).toHaveBeenCalledOnce()
+    expect(player.pause).toHaveBeenCalledOnce()
+  })
+
   it('clears the queue and opens the overlays this port has', async () => {
     await runPendingMusicEffects({ tools: [activity('call-clear', { kind: 'music.queue', action: 'clear' })] }, false)
     expect(player.setQueue).toHaveBeenCalledWith([], { autoplay: false })

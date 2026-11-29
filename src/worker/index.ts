@@ -29,6 +29,8 @@ import { normalizeRepeatedOAuthResource } from './lib/oauth-request'
 import { dispatchInboundEmail } from './email/dispatch'
 import { runEmailTrashCleanup } from './email/trash'
 import { runMusicMaintenance } from './music/cleanup'
+import { drainMusicScrobbles } from './music/scrobble'
+import { runPodcastUpdateSweep } from './music/podcast-updates'
 import { runImgbedMaintenanceSafely } from './imgbed/cleanup'
 import { cleanupExpiredResponses } from './cloudflare/ai-gateway-responses'
 import { cleanupGatewayMedia } from './cloudflare/ai-gateway-media'
@@ -116,6 +118,14 @@ export default {
       // reminder is cheap, and the sweep deduplicates by the reader's own local hour, so the fires that
       // follow find their deliveries already claimed.
       const subscriptionTick = sweepSubscriptions(env, event.scheduledTime)
+      const musicScrobbleTick = drainMusicScrobbles(env, event.scheduledTime).catch((error) => {
+        console.warn('[inkstone] Music scrobble drain failed:', (error as Error).message)
+        return null
+      })
+      const podcastUpdateTick = runPodcastUpdateSweep(env, event.scheduledTime).catch((error) => {
+        console.warn('[inkstone] Podcast update sweep failed:', (error as Error).message)
+        return null
+      })
       // ICS feeds need a copy on the server whether or not the reader has the calendar tab open;
       // the sweep itself spaces successes and failures, so this fire only starts what is due.
       const calendarTick = refreshDueIcsSubscriptions(env, event.scheduledTime)
@@ -205,7 +215,7 @@ export default {
         return null
       })
       if (!isDrainFire(event.scheduledTime)) {
-        await Promise.all([assistantTick, subscriptionTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, noteWebhookTick, projectRetentionTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, shortlinksTick, scriptshubRetentionTick, compareTick, clouddriveTick])
+        await Promise.all([assistantTick, subscriptionTick, musicScrobbleTick, podcastUpdateTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, noteWebhookTick, projectRetentionTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, shortlinksTick, scriptshubRetentionTick, compareTick, clouddriveTick])
         return
       }
       const drains: Promise<unknown>[] = [
@@ -261,7 +271,7 @@ export default {
             })(),
           ]
         : []
-      await Promise.all([...drains, ...heavy, subscriptionTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, shortlinksTick, scriptshubRetentionTick, clouddriveTick])
+      await Promise.all([...drains, ...heavy, subscriptionTick, musicScrobbleTick, podcastUpdateTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, noteWebhookTick, projectRetentionTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, shortlinksTick, scriptshubRetentionTick, clouddriveTick])
     })())
   },
 
