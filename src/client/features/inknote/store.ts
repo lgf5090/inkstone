@@ -2,6 +2,7 @@
 import { create } from 'zustand'
 import { inknoteApi } from './api'
 import type {
+  InknoteAsset,
   InknoteNoteMeta,
   InknoteNotebook,
   InknotePage,
@@ -9,6 +10,7 @@ import type {
   InknoteSettings,
   InknoteSubject,
   InknoteTemplate,
+  InknoteTextBox,
 } from '@shared/inknote/types'
 import { emptyPageContent, parseInknotePageContent, serializePageContent } from '@shared/inknote/parse'
 import { isEmptyPage } from '../../lib/inknote/note-search'
@@ -17,6 +19,7 @@ import { sanitizeInknoteSettings } from '@shared/inknote/settings'
 import { DEFAULT_INKNOTE_SETTINGS } from '@shared/inknote/constants'
 import { ApiError } from '../../lib/api'
 import { t } from '../../lib/i18n'
+import { randomLocalId } from '../../lib/random-id'
 import { deleteInknoteDraft, readInknoteDraft, writeInknoteDraft } from './drafts'
 
 export type InknoteSaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error' | 'offline' | 'conflict'
@@ -67,6 +70,8 @@ interface InknoteState {
   setActivePage: (id: string) => void
   touchPage: () => void
   replacePageContent: (pageId: string, content: InknotePageContent) => void
+  insertImageAsset: (noteId: string, pageId: string, asset: InknoteAsset, layerId?: string | null) => Promise<boolean>
+  appendText: (pageId: string, items: InknoteTextBox[]) => Promise<boolean>
   savePage: (pageId?: string) => Promise<boolean>
   saveAll: () => Promise<void>
   createNote: (notebookId?: string, title?: string) => Promise<string | null>
@@ -113,6 +118,8 @@ const inFlight = new Map<string, Promise<boolean>>()
 const SAVE_DELAY = 1_200
 const AUTO_SNAPSHOT_DELAY = 45_000
 const SETTINGS_SAVE_DELAY = 350
+const IMAGE_INSERT_MAX_WIDTH = 0.44
+const IMAGE_INSERT_MAX_HEIGHT = 0.3
 const syncChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('inknote-tabs')
 let autoSnapshotAt = Date.now()
 const coverAttemptAt = new Map<string, number>()
@@ -567,6 +574,50 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
         contentVersion: state.contentVersion + 1,
       }))
       scheduleSave(pageId)
+    },
+
+    async insertImageAsset(noteId, pageId, asset, layerId) {
+      const state = get()
+      const page = state.pages.find((entry) => entry.id === pageId)
+      if (state.note?.id !== noteId || !page) return false
+      const ratio = asset.width && asset.height && asset.width > 0 && asset.height > 0
+        ? asset.width / asset.height
+        : IMAGE_INSERT_MAX_WIDTH / IMAGE_INSERT_MAX_HEIGHT
+      let width = IMAGE_INSERT_MAX_WIDTH
+      let height = width / ratio
+      if (height > IMAGE_INSERT_MAX_HEIGHT) {
+        height = IMAGE_INSERT_MAX_HEIGHT
+        width = height * ratio
+      }
+      const before = serializePageContent(page.content)
+      const content: InknotePageContent = {
+        ...page.content,
+        images: [...page.content.images, {
+          id: randomLocalId(),
+          x: (1 - width) / 2,
+          y: (1 - height) / 2,
+          w: width,
+          h: height,
+          assetId: asset.id,
+          url: asset.url,
+          rot: 0,
+          ...(layerId ? { layer: layerId } : {}),
+        }],
+      }
+      state.recordContentHistory(pageId, before, serializePageContent(content), 'image')
+      state.replacePageContent(pageId, content)
+      return await state.savePage(pageId)
+    },
+
+    async appendText(pageId, items) {
+      const state = get()
+      const page = state.pages.find((entry) => entry.id === pageId)
+      if (!page || items.length === 0) return false
+      const before = serializePageContent(page.content)
+      const content: InknotePageContent = { ...page.content, texts: [...page.content.texts, ...items] }
+      state.recordContentHistory(pageId, before, serializePageContent(content), 'assistant')
+      state.replacePageContent(pageId, content)
+      return await state.savePage(pageId)
     },
 
     async savePage(pageId) {

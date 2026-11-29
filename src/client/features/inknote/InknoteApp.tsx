@@ -13,9 +13,9 @@ import { IS_DEMO_MODE } from '../../lib/runtime'
 import { inknoteApi } from './api'
 import { inknoteTextDefaults, inknoteToolState } from './tool-state'
 import { DEFAULT_INKNOTE_SETTINGS } from '@shared/inknote/constants'
-import { serializePageContent } from '@shared/inknote/parse'
-import { randomLocalId } from '../../lib/random-id'
+
 import { answerTextBoxes } from '../../lib/inknote/assistant-answer'
+import { randomLocalId } from '../../lib/random-id'
 import type { InknoteFavorite, InknoteSettings } from '@shared/inknote/types'
 import { useInknoteStore, type InknoteSaveState } from './store'
 import { inknoteDisplayName } from './names'
@@ -74,7 +74,6 @@ export function InknoteApp() {
   const updateNoteMeta = useInknoteStore((state) => state.updateNoteMeta)
   const updateSettings = useInknoteStore((state) => state.updateSettings)
   const saveAll = useInknoteStore((state) => state.saveAll)
-  const savePage = useInknoteStore((state) => state.savePage)
   const undoHistory = useInknoteStore((state) => state.undo)
   const redoHistory = useInknoteStore((state) => state.redo)
   const canUndo = useInknoteStore((state) => state.undoStack.length > 0)
@@ -275,18 +274,12 @@ export function InknoteApp() {
   })
 
   const insertAssistantAnswer = async (text: string) => {
-    const engine = engineRef.current
     const page = activePage
-    if (!engine || !page || !settings || !note) return
-    const before = serializePageContent(page.content)
-    for (const box of answerTextBoxes(text, { pageHeight: note.pageHeight, textSize: settings.textSize })) {
-      page.content.texts.push({ ...inknoteTextDefaults(), id: randomLocalId(), ...box, ...(activeLayerId ? { layer: activeLayerId } : {}) })
-    }
-    if (engine.commitExternal(before, serializePageContent(page.content), 'assistant')) {
-      engine.renderNow()
-      if (await savePage()) toast({ title: t('assistant.inknote.inserted') })
-      else toast({ title: t('inknote.save_failed'), tone: 'danger' })
-    }
+    if (!page || !settings || !note) return
+    const items = answerTextBoxes(text, { pageHeight: note.pageHeight, textSize: settings.textSize })
+      .map((box) => ({ ...inknoteTextDefaults(), id: randomLocalId(), ...box, ...(activeLayerId ? { layer: activeLayerId } : {}) }))
+    if (await useInknoteStore.getState().appendText(page.id, items)) toast({ title: t('assistant.inknote.inserted') })
+    else toast({ title: t('inknote.save_failed'), tone: 'danger' })
   }
 
   const readAssistantAnswer = (text: string) => {
@@ -542,8 +535,8 @@ export function InknoteApp() {
       {settings && <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} note={note} settings={settings} onOpenSnapshots={() => { setSettingsOpen(false); setSnapshotsOpen(true) }} onOpenShortcuts={() => { setSettingsOpen(false); setShortcutsOpen(true) }} onOpenTemplates={() => { setSettingsOpen(false); setTemplatesOpen(true) }} pageCount={pages.length} onAddPage={() => void createPage(activePageId ?? undefined)} onDuplicatePage={() => { if (activePageId) void duplicatePage(activePageId) }} onClearPage={clearActivePage} onDeleteBlankPages={removeBlankPages} />}
       <SnapshotsDialog open={snapshotsOpen} onClose={() => setSnapshotsOpen(false)} />
       <RecordingPanel open={recordingOpen} noteId={note?.id ?? null} onClose={() => setRecordingOpen(false)} getEngine={() => engineRef.current} onPage={setActivePage} />
-      <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file && note && activePage) void insertImage(file, note, activePage, activeLayerId).then(() => toast({ title: t('inknote.saved') })).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })) }} />
-      <input ref={imageInput} type="file" accept="image/*" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file && note && activePage) void insertImage(file, note, activePage, activeLayerId).then(() => toast({ title: t('inknote.saved') })).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })) }} />
+      <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file && note && activePage) void insertImage(file, note, activePage, activeLayerId).then((saved) => toast(saved ? { title: t('inknote.saved') } : { title: t('inknote.save_failed'), tone: 'danger' })).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })) }} />
+      <input ref={imageInput} type="file" accept="image/*" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file && note && activePage) void insertImage(file, note, activePage, activeLayerId).then((saved) => toast(saved ? { title: t('inknote.saved') } : { title: t('inknote.save_failed'), tone: 'danger' })).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })) }} />
       <input ref={pdfInput} type="file" accept="application/pdf,.pdf" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) setPdfFile(file) }} />
       <input ref={attachInput} type="file" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file && note) void inknoteApi.uploadAsset(file, 'attachment', note.id).then(() => toast({ title: t('inknote.saved') })).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })) }} />
       <input ref={importInput} type="file" accept=".note,.notebook,.json,application/json" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) setImportFile(file) }} />

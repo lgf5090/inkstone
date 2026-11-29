@@ -2,10 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { InknoteAsset, InknoteNoteMeta, InknotePage } from '@shared/inknote/types'
 import { emptyPageContent } from '@shared/inknote/parse'
 import { useInknoteStore } from '../store'
-import { commitImageAsset } from './operations'
+import { commitImageAsset, insertImage } from './operations'
+import { inknoteTextDefaults } from '../tool-state'
+import { ApiError } from '../../../lib/api'
 
-const mocks = vi.hoisted(() => ({ savePage: vi.fn() }))
-vi.mock('../api', () => ({ inknoteApi: { savePage: mocks.savePage } }))
+const mocks = vi.hoisted(() => ({ savePage: vi.fn(), uploadAsset: vi.fn() }))
+vi.mock('../api', () => ({ inknoteApi: { savePage: mocks.savePage, uploadAsset: mocks.uploadAsset } }))
 
 const note: InknoteNoteMeta = {
   id: 'note-1', notebookId: 'book-1', title: 'Images', pageCount: 2, contentBytes: 0,
@@ -28,7 +30,9 @@ const asset: InknoteAsset = {
 beforeEach(() => {
   localStorage.clear()
   mocks.savePage.mockReset()
+  mocks.uploadAsset.mockReset()
   mocks.savePage.mockResolvedValue({ rev: 2, updatedAt: 2 })
+  mocks.uploadAsset.mockResolvedValue(asset)
   useInknoteStore.setState({
     note,
     pages: [imagePage('page-1'), imagePage('page-2')],
@@ -42,6 +46,58 @@ beforeEach(() => {
     saveError: null,
     conflicts: {},
     drafts: {},
+  })
+})
+
+describe('image insertion', () => {
+  it('inserts immutably with history and preserves the source aspect ratio', async () => {
+    const original = useInknoteStore.getState().pages[0]!.content
+    mocks.uploadAsset.mockResolvedValue({ ...asset, width: 400, height: 100 })
+    await expect(insertImage(new File(['x'], 'wide.png', { type: 'image/png' }), note, useInknoteStore.getState().pages[0]!, 'layer-1')).resolves.toBe(true)
+
+    const state = useInknoteStore.getState()
+    expect(original.images).toHaveLength(1)
+    expect(state.pages[0]!.content.images).toHaveLength(2)
+    const inserted = state.pages[0]!.content.images[1]!
+    expect(inserted.w / inserted.h).toBeCloseTo(4)
+    expect(inserted.w).toBeLessThanOrEqual(0.44)
+    expect(inserted.h).toBeLessThanOrEqual(0.3)
+    expect(inserted.layer).toBe('layer-1')
+    expect(state.undoStack.at(-1)).toMatchObject({ kind: 'content', pageId: 'page-1', label: 'image' })
+  })
+
+  it('fits a portrait image by height', async () => {
+    mocks.uploadAsset.mockResolvedValue({ ...asset, width: 100, height: 400 })
+    await expect(insertImage(new File(['x'], 'tall.png', { type: 'image/png' }), note, useInknoteStore.getState().pages[0]!)).resolves.toBe(true)
+    const inserted = useInknoteStore.getState().pages[0]!.content.images[1]!
+    expect(inserted.w / inserted.h).toBeCloseTo(0.25)
+    expect(inserted.h).toBeCloseTo(0.3)
+  })
+
+  it('does not insert into another note after an asynchronous upload', async () => {
+    mocks.uploadAsset.mockImplementation(async () => {
+      useInknoteStore.setState({ note: { ...note, id: 'note-2' } })
+      return asset
+    })
+    await expect(insertImage(new File(['x'], 'x.png', { type: 'image/png' }), note, useInknoteStore.getState().pages[0]!)).resolves.toBe(false)
+    expect(useInknoteStore.getState().pages[0]!.content.images).toHaveLength(1)
+    expect(mocks.savePage).not.toHaveBeenCalled()
+  })
+
+  it('reports a failed save while keeping the insertion in history', async () => {
+    mocks.savePage.mockRejectedValue(new ApiError(0, 'offline', 'Offline'))
+    await expect(insertImage(new File(['x'], 'x.png', { type: 'image/png' }), note, useInknoteStore.getState().pages[0]!)).resolves.toBe(false)
+    expect(useInknoteStore.getState().pages[0]!.content.images).toHaveLength(2)
+    expect(useInknoteStore.getState().undoStack.at(-1)?.kind).toBe('content')
+  })
+
+  it('appends assistant text immutably through the same history path', async () => {
+    const original = useInknoteStore.getState().pages[0]!.content
+    const item = { ...inknoteTextDefaults(), id: 'assistant-1', x: 0.1, y: 0.1, w: 0.5, h: 0.1, text: 'Answer' }
+    await expect(useInknoteStore.getState().appendText('page-1', [item])).resolves.toBe(true)
+    expect(original.texts).toHaveLength(0)
+    expect(useInknoteStore.getState().pages[0]!.content.texts[0]?.text).toBe('Answer')
+    expect(useInknoteStore.getState().undoStack.at(-1)).toMatchObject({ kind: 'content', pageId: 'page-1', label: 'assistant' })
   })
 })
 
