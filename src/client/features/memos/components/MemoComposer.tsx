@@ -1,9 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactElement } from 'react'
-import { CalendarClock, Eye, EyeOff, Lock, MapPin, Maximize2, Mic, Minimize2, Paperclip, Square, X } from 'lucide-react'
+import { CalendarClock, ChevronLeft, ChevronRight, Eye, EyeOff, Lock, MapPin, Maximize2, Mic, Minimize2, Paperclip, Square, X } from 'lucide-react'
 import {
   MEMO_ATTACHMENT_MAX_BYTES,
   MEMO_CONTENT_MAX_BYTES,
   MEMO_ENCRYPTED_CONTENT_MAX_BYTES,
+  MEMOS_API_PREFIX,
 } from '@shared/memos/constants'
 import { scanMemoTags } from '@shared/memos/markdown'
 import {
@@ -93,6 +94,8 @@ interface UploadTask {
   error: string | null
 }
 
+type ComposerAttachment = Pick<MemoAttachment, 'id' | 'filename' | 'mime'>
+
 async function rollbackComposerAttachment(id: string): Promise<void> {
   try {
     await memosApi.attachments.delete(id)
@@ -129,9 +132,10 @@ export function MemoComposer({
   const uploadKey = useRef(0)
   const uploadingRef = useRef(0)
   const uploadControllersRef = useRef(new Set<AbortController>())
-  const attachmentIdsRef = useRef<string[]>(
-    restored?.attachmentIds ?? memo?.attachments.map((attachment) => attachment.id) ?? [],
-  )
+  const initialAttachmentIds = restored?.attachmentIds ?? memo?.attachments.map((attachment) => attachment.id) ?? []
+  const initialAttachmentIdsRef = useRef([...initialAttachmentIds])
+  const removedAttachmentIdsRef = useRef<string[]>([])
+  const attachmentIdsRef = useRef<string[]>([...initialAttachmentIds])
   const reasonId = useId()
   const previousSpaceProp = useRef(spaceId)
 
@@ -146,7 +150,10 @@ export function MemoComposer({
     initialLocation ?? memo?.location ?? restored?.location ?? null,
   )
   const [locationOpen, setLocationOpen] = useState(false)
-  const [attachmentIds, setAttachmentIds] = useState<string[]>(restored?.attachmentIds ?? [])
+  const [attachmentIds, setAttachmentIds] = useState<string[]>([...initialAttachmentIds])
+  const [attachmentItems, setAttachmentItems] = useState<ComposerAttachment[]>(
+    memo?.attachments ?? initialAttachmentIds.map((id) => ({ id, filename: t('memos.composer.attachment_fallback'), mime: 'application/octet-stream' })),
+  )
   const [createdAt, setCreatedAt] = useState(startingCreatedAt)
   const [updatedAt, setUpdatedAt] = useState(startingUpdatedAt)
   const [updatedAtEdited, setUpdatedAtEdited] = useState(false)
@@ -366,6 +373,7 @@ export function MemoComposer({
       if (motion?.role !== 'video') appendSnippet(attachmentMarkdown(uploaded))
       attachmentIdsRef.current = [...attachmentIdsRef.current, uploaded.id]
       setAttachmentIds((current) => [...current, uploaded.id])
+      setAttachmentItems((current) => [...current, { id: uploaded.id, filename: uploaded.filename, mime: uploaded.mime }])
       return true
     } catch (error) {
       if (attachment) await rollbackComposerAttachment(attachment.id)
@@ -435,6 +443,46 @@ export function MemoComposer({
     }
   }
 
+  const moveAttachment = (id: string, direction: -1 | 1): void => {
+    const ids = [...attachmentIdsRef.current]
+    const index = ids.indexOf(id)
+    const target = index + direction
+    if (index < 0 || target < 0 || target >= ids.length) return
+    const first = ids[index]!
+    ids[index] = ids[target]!
+    ids[target] = first
+    attachmentIdsRef.current = ids
+    setAttachmentIds(ids)
+    setAttachmentItems((current) => {
+      const items = [...current]
+      const from = items.findIndex((item) => item.id === id)
+      const to = from + direction
+      if (from < 0 || to < 0 || to >= items.length) return current
+      const first = items[from]!
+      items[from] = items[to]!
+      items[to] = first
+      return items
+    })
+  }
+
+  const removeAttachment = (id: string): void => {
+    const item = attachmentItems.find((entry) => entry.id === id)
+    attachmentIdsRef.current = attachmentIdsRef.current.filter((entry) => entry !== id)
+    setAttachmentIds(attachmentIdsRef.current)
+    setAttachmentItems((current) => current.filter((entry) => entry.id !== id))
+    if (item) {
+      const markdown = attachmentMarkdown({ ...item, url: `${MEMOS_API_PREFIX}/files/${encodeURIComponent(id)}` })
+      setText((current) => current.split(markdown).join('').replace(/\n{3,}/g, '\n\n'))
+    }
+    if (editing) {
+      removedAttachmentIdsRef.current = [...new Set([...removedAttachmentIdsRef.current, id])]
+    } else {
+      void memosApi.attachments.delete(id).catch((error: unknown) => {
+        useUi.getState().toast({ title: t('memos.composer.attachment_remove_failed'), description: memoErrorMessage(error), tone: 'warning' })
+      })
+    }
+  }
+
   const cancelComposer = (): void => {
     for (const controller of uploadControllersRef.current) controller.abort()
     uploadControllersRef.current.clear()
@@ -501,6 +549,9 @@ export function MemoComposer({
           }
         } else {
           input = { rev: revRef.current, content: text }
+          const changed = attachmentIdsRef.current.length !== initialAttachmentIdsRef.current.length
+            || attachmentIdsRef.current.some((id, index) => id !== initialAttachmentIdsRef.current[index])
+          if (changed) input.attachmentIds = [...attachmentIdsRef.current]
         }
         if (visibility !== memo.visibility) input.visibility = visibility
         if (space !== memo.spaceId) input.spaceId = space
@@ -555,6 +606,25 @@ export function MemoComposer({
       return
     }
     revRef.current = saved.rev
+    if (editing && removedAttachmentIdsRef.current.length > 0) {
+      const removed = removedAttachmentIdsRef.current
+      removedAttachmentIdsRef.current = []
+      await Promise.all(removed.map(async (id) => {
+        try {
+          await memosApi.attachments.delete(id)
+        } catch (error) {
+          useUi.getState().toast({
+            title: t('memos.composer.attachment_cleanup_failed'),
+            description: memoErrorMessage(error),
+            tone: 'warning',
+          })
+        }
+      }))
+    }
+    initialAttachmentIdsRef.current = saved.attachments.map((attachment) => attachment.id)
+    attachmentIdsRef.current = [...initialAttachmentIdsRef.current]
+    setAttachmentIds([...initialAttachmentIdsRef.current])
+    setAttachmentItems(saved.attachments)
     if (memo?.encrypted) useMemoLock.getState().lock(memo.id)
     if (newSeal && sealPassphrase) {
       useMemoLock.getState().rememberMemoSession(saved.id, newSeal.session, sealPassphrase)
@@ -567,7 +637,9 @@ export function MemoComposer({
       clearDraft()
       setText('')
       attachmentIdsRef.current = []
+      initialAttachmentIdsRef.current = []
       setAttachmentIds([])
+      setAttachmentItems([])
       setUploadTasks([])
       const now = Math.floor(Date.now() / 1000)
       setCreatedAt(now)
@@ -669,6 +741,35 @@ export function MemoComposer({
             </time>
           ) : null}
         </div>
+      ) : null}
+      {attachmentItems.length > 0 ? (
+        <ul className="mt-1.5 space-y-1" aria-label={t('memos.composer.attachments')} data-memo-composer-attachments="">
+          {attachmentItems.map((item, index) => (
+            <li key={item.id} className="flex min-w-0 items-center gap-1.5 rounded-[var(--r-sm)] bg-[var(--bg-inset)] px-1.5 py-1">
+              <Paperclip size={12} aria-hidden="true" className="shrink-0 text-[var(--text-quaternary)]" />
+              <span className="min-w-0 flex-1 truncate text-[length:var(--text-11)] text-[var(--text-secondary)]">{item.filename}</span>
+              <TooltipIconButton
+                label={t('memos.composer.attachment_move_up')}
+                size="xs"
+                disabled={index === 0}
+                onClick={() => moveAttachment(item.id, -1)}
+              >
+                <ChevronLeft size={12} />
+              </TooltipIconButton>
+              <TooltipIconButton
+                label={t('memos.composer.attachment_move_down')}
+                size="xs"
+                disabled={index === attachmentItems.length - 1}
+                onClick={() => moveAttachment(item.id, 1)}
+              >
+                <ChevronRight size={12} />
+              </TooltipIconButton>
+              <TooltipIconButton label={t('memos.composer.attachment_remove')} size="xs" onClick={() => removeAttachment(item.id)}>
+                <X size={12} />
+              </TooltipIconButton>
+            </li>
+          ))}
+        </ul>
       ) : null}
       {uploadTasks.length > 0 ? (
         <div className="mt-1.5 space-y-1" aria-live="polite">

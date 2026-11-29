@@ -2,7 +2,7 @@
 import { act, createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MEMO_PREFERENCES_DEFAULTS } from '@shared/memos/constants'
-import type { Memo, MemoLocation } from '@shared/memos/types'
+import type { Memo, MemoAttachment, MemoLocation } from '@shared/memos/types'
 import { initI18n, t } from '../../../lib/i18n'
 import { renderElement, type RenderedElement } from '../../../lib/test-render'
 import { useUi } from '../../../store/ui'
@@ -59,6 +59,22 @@ function memo(overrides: Partial<Memo> = {}): Memo {
     createdAt: BASE,
     updatedAt: BASE,
     ...overrides,
+  }
+}
+
+function attachment(id: string, filename: string): MemoAttachment {
+  return {
+    id,
+    filename,
+    mime: 'text/plain',
+    size: 4,
+    width: null,
+    height: null,
+    url: `/api/memos/files/${id}`,
+    thumbnailUrl: null,
+    motion: null,
+    mediaMetadata: null,
+    createdAt: BASE,
   }
 }
 
@@ -131,6 +147,7 @@ beforeEach(async () => {
   })
   api.create.mockResolvedValue(memo({ id: 'new-memo', content: 'hello' }))
   api.patch.mockResolvedValue(memo())
+  api.attachments.delete.mockResolvedValue({ ok: true })
 })
 
 afterEach(() => {
@@ -140,6 +157,20 @@ afterEach(() => {
 })
 
 describe('the memo composer times', () => {
+  it('reorders and removes attachments before patching the memo', async () => {
+    const first = attachment('a'.repeat(26), 'first.txt')
+    const second = attachment('b'.repeat(26), 'second.txt')
+    view = renderElement(createElement(MemoComposer, { memo: memo({ attachments: [first, second] }) }))
+    await flush()
+    expect(view.container.querySelectorAll('[data-memo-composer-attachments] li')).toHaveLength(2)
+    click(buttonLabelled(view.container, t('memos.composer.attachment_move_down')))
+    click(buttonLabelled(view.container, t('memos.composer.attachment_remove')))
+    click(buttonNamed(t('memos.composer.save')))
+    await flush()
+    expect(api.patch).toHaveBeenCalledWith('memo-1', expect.objectContaining({ attachmentIds: [first.id] }))
+    expect(api.attachments.delete).toHaveBeenCalledWith(second.id)
+  })
+
   it('uses the configured default visibility for a new memo', async () => {
     api.preferences.get.mockResolvedValue({ ...MEMO_PREFERENCES_DEFAULTS, defaultVisibility: 'public' })
     view = renderElement(createElement(MemoComposer, { initialContent: 'hello' }))

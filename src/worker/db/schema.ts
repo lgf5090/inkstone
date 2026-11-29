@@ -5596,6 +5596,11 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
          ON memos_items(user_id, deleted_at DESC, id DESC)`,
     ],
   },
+  {
+    version: 517,
+    skipIfColumnExists: { table: 'memos_attachments', column: 'position' },
+    statements: [`ALTER TABLE memos_attachments ADD COLUMN position INTEGER NOT NULL DEFAULT 0`],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

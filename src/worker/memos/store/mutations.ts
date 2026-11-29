@@ -194,15 +194,15 @@ export async function createMemo(
         )
         .bind(id, relatedMemoId, changeAt, userId),
     ),
-    ...attachmentIds.map((attachmentId) =>
+    ...attachmentIds.map((attachmentId, index) =>
       db
         .prepare(
           `UPDATE memos_attachments
-              SET memo_id = ?1, updated_at = ?2
-            WHERE id = ?3 AND user_id = ?4 AND (memo_id IS NULL OR memo_id = ?1)
-              AND EXISTS (SELECT 1 FROM memos_items WHERE id = ?1 AND user_id = ?4)`,
+              SET memo_id = ?1, updated_at = ?2, position = ?3
+            WHERE id = ?4 AND user_id = ?5 AND (memo_id IS NULL OR memo_id = ?1)
+              AND EXISTS (SELECT 1 FROM memos_items WHERE id = ?1 AND user_id = ?5)`,
         )
-        .bind(id, changeAt, attachmentId, userId),
+        .bind(id, changeAt, index + 1, attachmentId, userId),
     ),
     db
       .prepare(`INSERT INTO memos_changes (user_id, kind, memo_id, at)
@@ -454,16 +454,16 @@ export async function patchMemo(
     }
   }
 
-  for (const attachmentId of attachmentIdsToBind) {
+  for (const [index, attachmentId] of attachmentIdsToBind.entries()) {
     statements.push(
       db
         .prepare(
           `UPDATE memos_attachments
-              SET memo_id = ?1, updated_at = ?2
-            WHERE user_id = ?3 AND id = ?4
-              AND (memo_id IS NULL OR memo_id = ?1) AND ${guard(5)}`,
+              SET memo_id = ?1, updated_at = ?2, position = ?3
+            WHERE user_id = ?4 AND id = ?5
+              AND (memo_id IS NULL OR memo_id = ?1) AND ${guard(6)}`,
         )
-        .bind(id, changeAt, userId, attachmentId, ...guardValues),
+        .bind(id, changeAt, index + 1, userId, attachmentId, ...guardValues),
     )
   }
 

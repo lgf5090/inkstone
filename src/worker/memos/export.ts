@@ -98,7 +98,7 @@ const MEMO_COLUMNS = `id, space_id, parent_id, content, content_cipher, visibili
 
 const ATTACHMENT_COLUMNS = `a.id, a.user_id, a.memo_id, a.filename, a.mime, a.size, a.storage,
   a.storage_key, a.width, a.height, a.thumbnail_key, a.media_metadata, a.motion_group_id,
-  a.motion_role, a.created_at, a.updated_at`
+  a.motion_role, a.position, a.created_at, a.updated_at`
 
 const VISIBILITY_BY_MEMO: Record<MemoVisibility, MemoExportVisibility> = {
   private: 'PRIVATE',
@@ -205,7 +205,7 @@ export async function buildMemoExport(
        FROM memos_attachments a
        JOIN memos_items i ON i.id = a.memo_id AND i.user_id = ?1
       WHERE a.user_id = ?1
-      ORDER BY a.created_at ASC, a.id ASC`,
+      ORDER BY a.memo_id ASC, a.position ASC, a.created_at ASC, a.id ASC`,
   )
     .bind(userId)
     .all<MemoAttachmentRow>()).results : []

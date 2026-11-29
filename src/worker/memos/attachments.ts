@@ -77,6 +77,7 @@ export interface MemoAttachmentRow {
   media_metadata: string | null
   motion_group_id: string | null
   motion_role: string | null
+  position: number
   created_at: number
   updated_at: number
 }
@@ -163,7 +164,7 @@ interface MemoAttachmentSummaryRow {
 
 const ATTACHMENT_COLUMNS = `a.id, a.user_id, a.memo_id, a.filename, a.mime, a.size, a.storage,
   a.storage_key, a.width, a.height, a.thumbnail_key, a.media_metadata, a.motion_group_id,
-  a.motion_role, a.created_at, a.updated_at`
+  a.motion_role, a.position, a.created_at, a.updated_at`
 
 const ATTACHMENT_LIST_COLUMNS = `${ATTACHMENT_COLUMNS}, m.title AS memo_title,
   m.snippet AS memo_snippet`
@@ -329,6 +330,7 @@ export async function saveMemoAttachment(
       media_metadata: mediaMetadata,
       motion_group_id: input.motionGroupId,
       motion_role: input.motionRole,
+      position: 0,
       created_at: input.createdAt,
       updated_at: input.createdAt,
     }

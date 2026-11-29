@@ -675,6 +675,21 @@ describe('memo attachments', () => {
     expect(bound.count).toBe(1)
   })
 
+  it('persists attachment order through patch and read-back', async () => {
+    const first = 'q'.repeat(26)
+    const second = 'r'.repeat(26)
+    insertAttachmentRow({ id: first, userId: OWNER_ID, storageKey: 'memos/order-first' })
+    insertAttachmentRow({ id: second, userId: OWNER_ID, storageKey: 'memos/order-second' })
+    const memo = await createMemo({ content: 'ordered', attachmentIds: [first, second] })
+    expect(memo.attachments.map((attachment) => attachment.id)).toEqual([first, second])
+    const response = await call('PATCH', `/api/memos/${memo.id}`, {
+      body: { rev: 1, attachmentIds: [second, first] },
+    })
+    expect(response.status).toBe(200)
+    expect((await json<Memo>(response)).attachments.map((attachment) => attachment.id)).toEqual([second, first])
+    expect((await json<Memo>(await call('GET', `/api/memos/${memo.id}`))).attachments.map((attachment) => attachment.id)).toEqual([second, first])
+  })
+
   it('replaces bindings on patch and removes objects with the memo', async () => {
     const first = 'f'.repeat(26)
     const second = 'g'.repeat(26)

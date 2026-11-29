@@ -18,7 +18,7 @@ export const MEMO_COLUMNS = `i.id, i.user_id, i.space_id, i.parent_id, i.content
 
 const ATTACHMENT_COLUMNS = `a.id, a.user_id, a.memo_id, a.filename, a.mime, a.size, a.storage,
   a.storage_key, a.width, a.height, a.thumbnail_key, a.media_metadata, a.motion_group_id,
-  a.motion_role, a.created_at, a.updated_at`
+  a.motion_role, a.position, a.created_at, a.updated_at`
 
 export interface MemoRow {
   id: string
@@ -147,7 +147,7 @@ export async function hydrateMemos(
         .prepare(
           `SELECT ${ATTACHMENT_COLUMNS} FROM memos_attachments a
             WHERE a.user_id = ?1 AND a.memo_id IN (${placeholders})
-            ORDER BY a.created_at ASC, a.id ASC`,
+            ORDER BY a.position ASC, a.created_at ASC, a.id ASC`,
         )
         .bind(userId, ...chunk),
       db

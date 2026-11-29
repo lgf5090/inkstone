@@ -89,6 +89,7 @@ export const MEMOS_SCHEMA_STATEMENTS: readonly string[] = [
     media_metadata TEXT,
     motion_group_id TEXT,
     motion_role TEXT,
+    position INTEGER NOT NULL DEFAULT 0,
     is_starred INTEGER NOT NULL DEFAULT 0,
     is_pinned INTEGER NOT NULL DEFAULT 0,
     tags TEXT NOT NULL DEFAULT '[]',
@@ -270,7 +271,7 @@ export const MEMOS_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
   memos_reactions: ['id', 'user_id', 'memo_id', 'type', 'created_at'],
   memos_attachments: [
     'id', 'user_id', 'memo_id', 'folder_id', 'filename', 'mime', 'size', 'storage', 'storage_key', 'width',
-    'height', 'thumbnail_key', 'media_metadata', 'motion_group_id', 'motion_role', 'is_starred', 'is_pinned',
+    'height', 'thumbnail_key', 'media_metadata', 'motion_group_id', 'motion_role', 'position', 'is_starred', 'is_pinned',
     'tags', 'created_at', 'updated_at',
   ],
   memos_shares: ['id', 'user_id', 'memo_id', 'token_hash', 'expires_at', 'created_at', 'revoked_at'],
