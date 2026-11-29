@@ -15,8 +15,8 @@ function setup(count: number) {
   const sqlite = new DatabaseSync(':memory:')
   for (const statement of SCHEMA_STATEMENTS) sqlite.exec(statement)
   const insert = sqlite.prepare(`INSERT INTO imgbed_files
-    (id, object_key, file_name, file_type, file_size_bytes, source, external_link, channel, channel_name, channel_id, created_at, updated_at)
-    VALUES (?, '', ?, 'image/png', 0, 'external', 'https://example.com/x.png', 'External', 'External', 'external', ?, ?)`)
+    (id, object_key, file_name, file_type, file_size_bytes, source, external_link, channel, channel_name, channel_id, uploader_id, created_at, updated_at)
+    VALUES (?, '', ?, 'image/png', 0, 'external', 'https://example.com/x.png', 'External', 'External', 'external', 'owner', ?, ?)`)
   sqlite.exec('BEGIN')
   for (let index = 0; index < count; index++) insert.run(`file-${String(index).padStart(4, '0')}.png`, `file-${index}.png`, index, index)
   sqlite.exec('COMMIT')
