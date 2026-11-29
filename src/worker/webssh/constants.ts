@@ -30,7 +30,7 @@ export const WEBSSH_ACTIVITY_PERSIST_MS = 30_000
 /** A disconnected browser may resume the same Durable Object during this grace period. */
 export const WEBSSH_RECONNECT_GRACE_MS = 2 * 60_000
 export const WEBSSH_PENDING_TTL_MS = WEBSSH_TICKET_TTL_MS + WEBSSH_RECONNECT_GRACE_MS
-export const WEBSSH_MAX_SESSION_LIFETIME_MS = 12 * 60 * 60_000
+export const WEBSSH_MAX_SESSION_LIFETIME_MS = 24 * 60 * 60_000
 
 /** Outbound abuse brakes; the auth-failure circuit is persisted through audit events. */
 export const WEBSSH_SESSION_CREATE_RATE_PER_MINUTE = 20

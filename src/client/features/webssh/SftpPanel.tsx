@@ -19,7 +19,7 @@ import type { WebsshSftpEntry } from '@shared/webssh/types'
 import { Button, IconButton, Spinner } from '../../components/primitives'
 import { Empty } from '../../components/feedback'
 import { Field, Input } from '../../components/form'
-import { Modal, Tooltip, confirm } from '../../components/overlay'
+import { Modal, Tooltip, confirm, useDialogInert } from '../../components/overlay'
 import { ApiError } from '../../lib/api'
 import { isImeComposing, isEnterKey } from '../../lib/ime'
 import { useUi } from '../../store/ui'
@@ -108,6 +108,7 @@ export function SftpPanel({
   const sessionRef = useRef(sessionId)
   sessionRef.current = sessionId
   fullscreenToggleRef.current = onToggleFullscreen
+  useDialogInert(fullscreen, panelRef)
   const initialDirectory = useMemo(() => loadSftpDirectory(hostId) ?? homePath, [hostId, homePath])
   const [path, setPath] = useState(initialDirectory)
   const [pathDraft, setPathDraft] = useState(initialDirectory)

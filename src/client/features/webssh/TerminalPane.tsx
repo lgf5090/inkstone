@@ -28,7 +28,7 @@ import { useMediaQuery } from '../../lib/hooks'
 import { useUi } from '../../store/ui'
 import { Button, IconButton, Spinner } from '../../components/primitives'
 import { Field, Input } from '../../components/form'
-import { Modal, Tooltip, confirm, useDialogFocus, useEscape, useLockScroll } from '../../components/overlay'
+import { Modal, Tooltip, confirm, useDialogFocus, useDialogInert, useEscape, useLockScroll } from '../../components/overlay'
 import { assessInput, commandFromPromptLine, detectCommandRisk, stripInputSequences, type CommandRiskMatch, type CommandRiskResult } from './command-risk'
 import type { WebsshAiTerminalSource } from './WebsshAiPanel'
 import { MobileKeyBar } from './MobileKeyBar'
@@ -138,6 +138,7 @@ export function TerminalPane({
   useEscape(fullscreen, () => setFullscreen(false))
   useLockScroll(fullscreen)
   useDialogFocus(fullscreen, paneRef)
+  useDialogInert(fullscreen, paneRef)
 
   const theme = useMemo(
     () => resolveTerminalTheme(settings.theme, isDark, appearance.terminalColors, appearance.surfaceOpacity),
@@ -442,36 +443,6 @@ export function TerminalPane({
       decorations: isDark ? TERMINAL_SEARCH_DECORATIONS.dark : TERMINAL_SEARCH_DECORATIONS.light,
     })
   }, [searchOpen, searchTerm, searchCaseSensitive, searchRegex, isDark])
-
-  useEffect(() => {
-    if (!fullscreen) return
-    const restored: Array<{ element: HTMLElement; inert: boolean; ariaHidden: string | null }> = []
-    const hide = (element: HTMLElement) => {
-      restored.push({ element, inert: element.hasAttribute('inert'), ariaHidden: element.getAttribute('aria-hidden') })
-      element.setAttribute('inert', '')
-      element.setAttribute('aria-hidden', 'true')
-    }
-    let branch: HTMLElement | null = paneRef.current
-    while (branch?.parentElement && branch.parentElement !== document.body) {
-      const parent = branch.parentElement
-      for (const sibling of parent.children) {
-        if (sibling !== branch && sibling instanceof HTMLElement) hide(sibling)
-      }
-      branch = parent
-    }
-    if (branch?.parentElement === document.body) {
-      for (const sibling of document.body.children) {
-        if (sibling !== branch && sibling instanceof HTMLElement) hide(sibling)
-      }
-    }
-    return () => {
-      for (const entry of restored) {
-        if (!entry.inert) entry.element.removeAttribute('inert')
-        if (entry.ariaHidden === null) entry.element.removeAttribute('aria-hidden')
-        else entry.element.setAttribute('aria-hidden', entry.ariaHidden)
-      }
-    }
-  }, [fullscreen])
 
   useEffect(() => {
     if (!fullscreen) return

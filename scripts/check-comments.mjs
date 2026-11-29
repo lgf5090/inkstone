@@ -53901,10 +53901,10 @@ const allowed = new Map([
   ["tests/webssh-ssh-live.test.ts", [
     "// W1 live acceptance: the protocol core drives a real OpenSSH server over `node:net`. It is",
     "// skipped unless a reachable test host is supplied, so a normal suite run stays self-contained.",
-    "// Run it with WEBSSH_SSH_HOST / PORT / USER / PASSWORD / FINGERPRINT pointing at the container",
-    "// described in the W1 report.",
     "// Errors reach the protocol through the readable stream; this listener only stops Node from",
     "// treating a reset during teardown as an unhandled event.",
+    "// Run it with WEBSSH_SSH_HOST / PORT / USER / FINGERPRINT pointing at the container",
+    "// described in the W1 report, plus either WEBSSH_SSH_PASSWORD or WEBSSH_SSH_PRIVATE_KEY.",
   ]],
   ["tests/webssh-ssh-packet.test.ts", [
     "// W1 protocol framing, identification and KEXINIT coverage.",
