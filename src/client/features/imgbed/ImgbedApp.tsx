@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react'
-import { Bot, FolderPlus, HardDrive, Images, LayoutGrid, Settings, Shield, Trash2, Upload } from 'lucide-react'
+import { Bot, CircleHelp, FolderPlus, HardDrive, Images, LayoutGrid, Settings, Shield, Trash2, Upload } from 'lucide-react'
 import type { AssistantPageContext } from '@shared/assistant'
 import type { MessageKey } from '@shared/locales/en-US'
 import { cn } from '../../lib/cn'
-import { t } from '../../lib/i18n'
+import { t, useLocale } from '../../lib/i18n'
 import { navigateToPath, usePathname } from '../../lib/app-history'
 import { IconButton } from '../../components/primitives'
 import { useSession } from '../../store/session'
@@ -16,6 +16,7 @@ import { TrashPage } from './library/TrashPage'
 import { AlbumsPage } from './albums/AlbumsPage'
 import { SettingsPage } from './settings/SettingsPage'
 import { CustomersPage } from './customers/CustomersPage'
+import { helpCopy } from './help/copy'
 
 type ImgbedPage = 'upload' | 'library' | 'trash' | 'albums' | 'settings' | 'customers'
 
@@ -54,6 +55,7 @@ export function ImgbedApp(): ReactElement {
 
 function ImgbedAppContent(): ReactElement {
   const pathname = usePathname()
+  const locale = useLocale()
   const page = pageFor(pathname)
   const user = useSession((state) => state.user)
   const owner = user?.role === 'owner'
@@ -115,6 +117,16 @@ function ImgbedAppContent(): ReactElement {
         >
           <Bot size={15} />
         </IconButton>
+        <a
+          href="/imgbed/help"
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-[var(--r-md)] border border-[var(--border-default)] px-2 py-1.5 text-[length:var(--text-12)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+        >
+          <CircleHelp size={14} aria-hidden="true" />
+          <span className="hidden sm:inline">{helpCopy(locale).help}</span>
+          <span className="sr-only sm:hidden">{helpCopy(locale).help}</span>
+        </a>
         <a
           href="/imgbed/browse"
           target="_blank"

@@ -30,6 +30,8 @@ const CORE_LAZY_MODULES = [
   '/src/client/features/shell/AppTabHost.tsx',
   '/src/client/features/shell/AppShell.tsx',
   '/src/client/features/workspace/Workspace.tsx',
+  // Public help must open on a cold offline navigation, not only after its chunk was visited.
+  '/src/client/features/imgbed/help/HelpApp.tsx',
   '/src/shared/locales/en-US.ts',
   '/src/shared/locales/zh-CN.ts',
 ] as const
