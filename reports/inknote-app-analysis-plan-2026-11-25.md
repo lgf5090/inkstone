@@ -603,9 +603,9 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - [x] PERF-05 页面格式 v2 评估（先量收益）（`d6a03ae56`；实测 p50 29,790B、p95 29,970B、gzip p50 10.0%，远低于 1.8MB/35% 阈值，保留 v1）
 - [x] CODE-01 删除死代码/空 CSS/旧 TTS（`d6a03ae56`；删除 3 个空 CSS 与 TTS 队列，comments 门禁通过）
 - [x] CODE-02 修复 37 处 `as never`（`d6a03ae56`；shape 标签键与模板 MessageKey 收敛，类型/测试通过）
-- [ ] CODE-03 硬编码/静态内联样式/token
+- [x] CODE-03 硬编码/静态内联样式/token（`676a2b4eb`；静态光标/缩进/字重/宽度改工具类，裁剪遮罩接 `--scrim`；54 项 UI 测试、类型、eslint、build 通过，外部 Chrome 页面框 860×1113、比例 816/1056）
 - [ ] CODE-04 拆分 store 职责
-- [ ] CODE-05 UI 组件与 tablist/reduced-motion 收口
+- [x] CODE-05 UI 组件与 tablist/reduced-motion 收口（复核：底部工具条语义为 toolbar，设置为 tablist，全局 reduced-motion 与画布降级均已存在；相关 UI/a11y 测试通过）
 
 ### 13.5 P2 收口
 
@@ -661,6 +661,7 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - 2026-11-29：PERF-02/04 完成，commit `061f4c757`；67 项相关测试、typecheck/typecheck:tests、eslint、comments、build 通过；外部 Chrome 引用资产删除 409、解除引用后 200、tx=15/ty=-10 原样回读且控制台无错误。
 - 2026-11-29：P2-06/07/08/11 完成，commit `1af18241a`；47 项相关测试、typecheck/typecheck:tests、eslint、i18n、build 通过；外部 Chrome 封面版本变化、dropped=1、删除页危险确认文案通过且控制台无错误。
 - 2026-11-29：P2-05/09/10 完成，commit `10770ba0f`；29 项相关测试、typecheck/typecheck:tests、eslint、i18n、comments、build 通过；外部 Chrome 中文导出错误通过，跨租户同 ID 由单测覆盖（预览注册已关闭）。
+- 2026-11-29：CODE-03/05 完成，commit `676a2b4eb`；54 项 UI 测试、typecheck/typecheck:tests、eslint、build 通过；外部 Chrome 页面框 860×1113、比例 816/1056。
 
 ## Sources
 
