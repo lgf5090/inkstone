@@ -5019,6 +5019,7 @@ export class AssistantStore {
     timeoutSeconds?: number
     headers?: Record<string, string> | null
     toolMode?: AssistantMcpToolMode
+    enabled?: boolean
   }): Promise<AssistantMcpServer> {
     const id = newId()
     const at = Date.now()
@@ -5030,12 +5031,12 @@ export class AssistantStore {
     const timeoutSeconds = clampTimeout(input.timeoutSeconds)
     await this.write(
       `INSERT INTO chat_mcp_servers (id, user_id, label, url, description, transport, timeout_seconds, header_ciphertext, enabled, tool_mode, created_at, updated_at)
-       VALUES (?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8, 1, ?9, ?10, ?10)`,
-      id, label, input.url, description, transport, timeoutSeconds, ciphertext, input.toolMode ?? 'ask', at,
+       VALUES (?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8, ?11, ?9, ?10, ?10)`,
+      id, label, input.url, description, transport, timeoutSeconds, ciphertext, input.toolMode ?? 'ask', at, input.enabled !== false,
     )
     return {
       id, label, url: input.url, description, transport, timeoutSeconds,
-      enabled: true, toolMode: input.toolMode ?? 'ask', toolModes: {},
+      enabled: input.enabled !== false, toolMode: input.toolMode ?? 'ask', toolModes: {},
       hasKey: Boolean(ciphertext), authorization: null, createdAt: at, updatedAt: at,
     }
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { DEFAULT_ASSISTANT_SETTINGS } from '../src/shared/assistant'
+import { DEFAULT_ASSISTANT_SETTINGS, type AssistantSettings } from '../src/shared/assistant'
 import { exportAssistantConfig, importAssistantConfig } from '../src/worker/assistant/config-transfer'
 import type { AssistantStore } from '../src/worker/assistant/store'
 
@@ -18,6 +18,10 @@ function store(over: Record<string, unknown> = {}) {
     }]),
     listSkills: vi.fn(async () => []),
     listProjects: vi.fn(async () => []),
+    listKnowledgeBases: vi.fn(async () => []),
+    listMcpServers: vi.fn(async () => []),
+    createKnowledgeBase: vi.fn(async (input: { name: string }) => ({ id: 'kb-new', ...input })),
+    createMcpServer: vi.fn(async (input: { label: string }) => ({ id: 'mcp-new', ...input })),
     saveSettings: vi.fn(async (settings: unknown) => settings),
     createProvider: vi.fn(async (input: { label: string }) => ({ id: 'p-new', label: input.label })),
     createModel: vi.fn(async (input: { model: string }) => ({ id: 'm-new', ...input })),
@@ -151,5 +155,75 @@ describe('assistant config transfer', () => {
       providers: bundle.providers.map((entry) => ({ ...entry, label: 'Restored Vendor' })),
     })
     expect(vi.mocked(target.createProvider).mock.calls[0]?.[0]).toEqual(expect.objectContaining({ sticky: true }))
+  })
+
+  it('restores knowledge bases and disabled MCP definitions without credentials', async () => {
+    const source = store({
+      listModels: vi.fn(async () => [{
+        id: 'm1', providerId: 'p1', model: 'gpt', label: 'GPT', icon: '', temperature: 0.4,
+        maxOutputTokens: null, reasoning: 'auto', contextTokens: null, vision: true, enabled: true,
+        purpose: 'chat', kind: 'text', supportsTools: true, noTools: false, maxInputTokens: null,
+        modalities: [], topP: null, customParams: [{ key: 'api_key', value: 'never-export-this' }], protocol: null,
+      }]),
+      listKnowledgeBases: vi.fn(async () => [{
+        id: 'kb-old', name: 'Research', description: 'Sources', includeScope: ['folder-1'], excludeScope: [], createdAt: 1, updatedAt: 1,
+      }]),
+      listMcpServers: vi.fn(async () => [{
+        id: 'mcp-old', label: 'Docs', url: 'https://mcp.example.org', description: 'Documentation',
+        transport: 'streamableHttp', timeoutSeconds: 20, enabled: true, toolMode: 'auto', toolModes: {},
+        hasKey: true, authorization: { authorized: true }, createdAt: 1, updatedAt: 1,
+      }]),
+      listProjects: vi.fn(async () => [{
+        id: 'pr-old', name: 'Agent', knowledgeBaseIds: ['kb-old'], mcpServerIds: ['mcp-old'],
+      }]),
+    })
+    const bundle = await exportAssistantConfig(source)
+    expect(bundle.version).toBe(2)
+    expect(bundle.knowledgeBases[0]?.name).toBe('Research')
+    expect(bundle.mcpServers[0]).toEqual({
+      id: 'mcp-old', label: 'Docs', url: 'https://mcp.example.org', description: 'Documentation',
+      transport: 'streamableHttp', timeoutSeconds: 20,
+    })
+    expect(JSON.stringify(bundle)).not.toContain('never-export-this')
+    expect(JSON.stringify(bundle)).not.toContain('authorization')
+    expect(JSON.stringify(bundle)).not.toContain('hasKey')
+
+    const target = store({
+      listProviders: vi.fn(async () => []),
+      listModels: vi.fn(async () => []),
+      createProvider: vi.fn(async (input: { label: string }) => ({ id: 'p-new', label: input.label })),
+      createModel: vi.fn(async (input: { model: string }) => ({ id: 'm-new', ...input })),
+    })
+    const summary = await importAssistantConfig(target, {
+      ...bundle,
+      projects: [{ id: 'pr-old', name: 'Agent', knowledgeBaseIds: ['kb-old'], mcpServerIds: ['mcp-old'] }],
+    })
+    expect(summary.knowledgeBases).toBe(1)
+    expect(summary.mcpServers).toBe(1)
+    expect(vi.mocked(target.createMcpServer).mock.calls[0]?.[0]).toEqual(expect.objectContaining({
+      label: 'Docs', enabled: false, toolMode: 'ask',
+    }))
+    expect(vi.mocked(target.createProject).mock.calls[0]?.[0]).toEqual(expect.objectContaining({
+      knowledgeBaseIds: ['kb-new'], mcpServerIds: ['mcp-new'],
+    }))
+  })
+
+  it('keeps tool policy and privacy settings from an imported config', async () => {
+    const s = store()
+    await importAssistantConfig(s, {
+      format: 'inkstone-assistant-config', version: 2,
+      settings: {
+        ...DEFAULT_ASSISTANT_SETTINGS,
+        toolModes: { write: 'auto' }, toolGrants: { destructive: 'always' },
+        fetchExternalImages: true, llmDebug: true, noteScope: ['foreign-folder'],
+      },
+      providers: [], models: [], knowledgeBases: [], mcpServers: [], skills: [], projects: [],
+    })
+    const saved = vi.mocked(s.saveSettings).mock.calls[0]?.[0] as AssistantSettings
+    expect(saved.toolModes).toEqual(DEFAULT_ASSISTANT_SETTINGS.toolModes)
+    expect(saved.toolGrants).toEqual(DEFAULT_ASSISTANT_SETTINGS.toolGrants)
+    expect(saved.fetchExternalImages).toBe(DEFAULT_ASSISTANT_SETTINGS.fetchExternalImages)
+    expect(saved.llmDebug).toBe(DEFAULT_ASSISTANT_SETTINGS.llmDebug)
+    expect(saved.noteScope).toEqual(DEFAULT_ASSISTANT_SETTINGS.noteScope)
   })
 })

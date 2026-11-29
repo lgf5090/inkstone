@@ -10,7 +10,7 @@
  */
 
 import type { AssistantImportSummary, AssistantSettings } from '@shared/assistant'
-import { ASSISTANT_TOOL_BY_NAME, ASSISTANT_TOOL_MODES, CONVERSATION_ORIGINS, clipReasoning, normalizeAssistantSettings, normalizeConversationSettings, TASK_PRIORITIES, TASK_STATUSES } from '@shared/assistant'
+import { ASSISTANT_TOOL_BY_NAME, ASSISTANT_TOOL_MODES, CONVERSATION_ORIGINS, clipReasoning, normalizeConversationSettings, TASK_PRIORITIES, TASK_STATUSES } from '@shared/assistant'
 import { parseScheduleSpec } from '@shared/assistant-schedule'
 import {
   normalizeReminderTimes,
@@ -26,22 +26,10 @@ import { ASSISTANT_MEMORY_CATEGORIES, AUTOMATION_KINDS, MAX_ARTIFACT_CONTENT_CHA
 import { ApiError } from '../lib/errors'
 import { AssistantStore, decodeFeedback, decodeStringList, encodeFeedback } from './store'
 import { base64FromBytes, chatAttachmentKind, chatObjectKey, chatSizeLimit, putChatObject, readChatObject, deleteChatObject, CHAT_EXTRACTED_CHAR_CAP } from './chat-files'
+import { mergeImportedSettings, PRESERVED_IMPORT_SETTINGS } from './settings-policy'
 
 export const ASSISTANT_BACKUP_FORMAT = 'inkstone-assistant-backup'
 export const ASSISTANT_BACKUP_VERSION = 1
-
-/**
- * Settings a backup may never set.
- *
- * `activeModelId` points at a row that only exists in the exporting database, and the cost controls are
- * the reader's own decision — an imported file should not be able to raise the daily AI ceiling.
- */
-const IGNORED_SETTINGS = [
-  'activeModelId', 'limits', 'offlineMode',
-  'toolModes', 'toolGrants', 'toolSettings', 'autoApproveWrites',
-  'logRequestBodies', 'logRetentionDays', 'logMaxRows', 'logCleanupStatus',
-  'revealKeysAlways', 'fetchExternalImages', 'llmDebug',
-] as const
 
 export interface AssistantBackup {
   format: typeof ASSISTANT_BACKUP_FORMAT
@@ -1020,7 +1008,7 @@ async function mergeBackup(store: AssistantStore, data: Record<string, unknown>,
     : {}
   const allowed: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(importedSettings)) {
-    if ((IGNORED_SETTINGS as readonly string[]).includes(key)) {
+    if ((PRESERVED_IMPORT_SETTINGS as readonly string[]).includes(key)) {
       skipped.push(`kept your ${key}`)
       continue
     }
@@ -1030,32 +1018,6 @@ async function mergeBackup(store: AssistantStore, data: Record<string, unknown>,
   // not agree to take.
   if (Object.keys(allowed).length) {
     await store.saveSettings(mergeImportedSettings(await store.getSettings(), allowed))
-  }
-}
-
-/**
- * A backup may bring the reader's language, timezone and behaviour switches, but never a model, a
- * budget or an offline flag — those are the settings that decide what a file costs and what it touches.
- */
-function mergeImportedSettings(current: AssistantSettings, imported: Record<string, unknown>): AssistantSettings {
-  const candidate = normalizeAssistantSettings({ ...current, ...imported })
-  return {
-    ...candidate,
-    activeModelId: current.activeModelId,
-    limits: current.limits,
-    offlineMode: current.offlineMode,
-    toolModes: current.toolModes,
-    toolGrants: current.toolGrants,
-    toolSettings: current.toolSettings,
-    logRequestBodies: current.logRequestBodies,
-    logRetentionDays: current.logRetentionDays,
-    logMaxRows: current.logMaxRows,
-    logCleanupStatus: current.logCleanupStatus,
-    revealKeysAlways: current.revealKeysAlways,
-    fetchExternalImages: current.fetchExternalImages,
-    llmDebug: current.llmDebug,
-    // The scope names folders by id, and another account's ids mean nothing here.
-    noteScope: current.noteScope,
   }
 }
 

@@ -2,13 +2,13 @@ import {
   ASSISTANT_MODEL_KINDS,
   ASSISTANT_MODEL_PURPOSES,
   ASSISTANT_PROTOCOLS,
-  normalizeAssistantSettings,
   parseCustomParams,
   MAX_CUSTOM_PARAMS,
   type AssistantModel,
   type AssistantModelKind,
   type AssistantModelModality,
   type AssistantModelPurpose,
+  type AssistantMcpTransport,
   type AssistantProtocol,
   type AssistantSettings,
   type AssistantSkill,
@@ -18,21 +18,11 @@ import {
 import { assertRelayableEndpoint } from '@shared/ai-proxy-guard'
 import { parseAssistantIcon } from '@shared/assistant-icons'
 import type { AssistantStore } from './store'
+import { mcpUrlProblem } from './mcp-client'
+import { mergeImportedSettings, PRESERVED_IMPORT_SETTINGS } from './settings-policy'
 
 export const ASSISTANT_CONFIG_FORMAT = 'inkstone-assistant-config'
-export const ASSISTANT_CONFIG_VERSION = 1
-
-/**
- * Settings that name a row or a decision local to the exporting account.
- *
- * The logging and plaintext switches belong here as well: a config file is meant to be shared or pasted
- * into a bug report, and one that arrives with body logging or standing plaintext on would quietly lower
- * the importing account's posture. Their current values are kept on import instead of being inferred.
- */
-const LOCAL_ONLY_SETTINGS = [
-  'activeModelId', 'limits', 'offlineMode',
-  'revealKeysAlways', 'logRequestBodies', 'logRetentionDays', 'logMaxRows', 'logCleanupStatus',
-] as const
+export const ASSISTANT_CONFIG_VERSION = 2
 
 export interface AssistantConfigProvider {
   id: string
@@ -68,13 +58,32 @@ export interface AssistantConfigModel {
   enabled: boolean
 }
 
+export interface AssistantConfigKnowledgeBase {
+  id: string
+  name: string
+  description: string
+  includeScope: string[]
+  excludeScope: string[]
+}
+
+export interface AssistantConfigMcpServer {
+  id: string
+  label: string
+  url: string
+  description: string
+  transport: AssistantMcpTransport
+  timeoutSeconds: number
+}
+
 export interface AssistantConfigBundle {
   format: typeof ASSISTANT_CONFIG_FORMAT
   version: number
   exportedAt: number
-  settings: Omit<AssistantSettings, (typeof LOCAL_ONLY_SETTINGS)[number]>
+  settings: Omit<AssistantSettings, (typeof PRESERVED_IMPORT_SETTINGS)[number]>
   providers: AssistantConfigProvider[]
   models: AssistantConfigModel[]
+  knowledgeBases: AssistantConfigKnowledgeBase[]
+  mcpServers: AssistantConfigMcpServer[]
   skills: Array<Pick<AssistantSkill, 'title' | 'content' | 'group' | 'icon' | 'tools' | 'scopes' | 'modelId' | 'kind' | 'description' | 'loadMode' | 'enabled' | 'source'>>
   projects: Array<Pick<Project, 'name' | 'description' | 'icon' | 'instructions' | 'noteScope' | 'excludeScope' | 'noteIds' | 'modelId' | 'tools' | 'toolsLimited' | 'toolOverrides' | 'skillIds' | 'group' | 'temperature' | 'topP' | 'maxOutputTokens' | 'stream' | 'maxToolRounds' | 'keepRecentMessages' | 'contextCustom' | 'autoCompactMode' | 'autoCompactTokens' | 'autoCompactRatio' | 'customParams' | 'mcpMode' | 'mcpServerIds' | 'knowledgeBaseIds' | 'focusSync' | 'timeAware' | 'readProjectInstructions' | 'position'>>
 }
@@ -83,6 +92,8 @@ export interface ConfigImportSummary {
   settings: boolean
   providers: number
   models: number
+  knowledgeBases: number
+  mcpServers: number
   skills: number
   projects: number
   /** Rows whose identity already existed here. */
@@ -97,15 +108,17 @@ export interface ConfigImportSummary {
  * screen says so until the reader types one.
  */
 export async function exportAssistantConfig(store: AssistantStore): Promise<AssistantConfigBundle> {
-  const [settings, providers, models, skills, projects] = await Promise.all([
+  const [settings, providers, models, knowledgeBases, mcpServers, skills, projects] = await Promise.all([
     store.getSettings(),
     store.listProviders(),
     store.listModels(),
+    store.listKnowledgeBases(),
+    store.listMcpServers(),
     store.listSkills({ limit: 500 }),
     store.listProjects(),
   ])
   const portable = { ...settings } as Record<string, unknown>
-  for (const key of LOCAL_ONLY_SETTINGS) delete portable[key]
+  for (const key of PRESERVED_IMPORT_SETTINGS) delete portable[key]
   return {
     format: ASSISTANT_CONFIG_FORMAT,
     version: ASSISTANT_CONFIG_VERSION,
@@ -139,9 +152,24 @@ export async function exportAssistantConfig(store: AssistantStore): Promise<Assi
       maxInputTokens: model.maxInputTokens,
       topP: model.topP,
       modalities: model.modalities,
-      customParams: model.customParams,
+      customParams: [],
       protocol: model.protocol,
       enabled: model.enabled,
+    })),
+    knowledgeBases: knowledgeBases.map((base) => ({
+      id: base.id,
+      name: base.name,
+      description: base.description,
+      includeScope: base.includeScope,
+      excludeScope: base.excludeScope,
+    })),
+    mcpServers: mcpServers.map((server) => ({
+      id: server.id,
+      label: server.label,
+      url: server.url,
+      description: server.description,
+      transport: server.transport,
+      timeoutSeconds: server.timeoutSeconds,
     })),
     skills: skills.map((skill) => ({
       title: skill.title,
@@ -181,10 +209,10 @@ export async function exportAssistantConfig(store: AssistantStore): Promise<Assi
       autoCompactMode: project.autoCompactMode ?? 'off',
       autoCompactTokens: project.autoCompactTokens ?? 100_000,
       autoCompactRatio: project.autoCompactRatio ?? 0.8,
-      customParams: project.customParams ?? [],
+      customParams: [],
       mcpMode: project.mcpMode ?? 'auto',
       mcpServerIds: project.mcpServerIds ?? [],
-      knowledgeBaseIds: [],
+      knowledgeBaseIds: project.knowledgeBaseIds ?? [],
       focusSync: project.focusSync !== false,
       timeAware: project.timeAware !== false,
       readProjectInstructions: project.readProjectInstructions === true,
@@ -248,29 +276,19 @@ export async function importAssistantConfig(store: AssistantStore, raw: Record<s
   const version = typeof raw.version === 'number' ? Math.trunc(raw.version) : 1
   if (version > ASSISTANT_CONFIG_VERSION) throw new Error(`Unsupported config version ${version}.`)
   const data = record(raw)
-  const summary: ConfigImportSummary = { settings: false, providers: 0, models: 0, skills: 0, projects: 0, skipped: 0 }
+  const summary: ConfigImportSummary = { settings: false, providers: 0, models: 0, knowledgeBases: 0, mcpServers: 0, skills: 0, projects: 0, skipped: 0 }
 
   if (data.settings && typeof data.settings === 'object') {
     const current = await store.getSettings()
-    const incoming = normalizeAssistantSettings(data.settings)
-    const merged: AssistantSettings = {
-      ...incoming,
-      activeModelId: current.activeModelId,
-      limits: current.limits,
-      offlineMode: current.offlineMode,
-      revealKeysAlways: current.revealKeysAlways,
-      logRequestBodies: current.logRequestBodies,
-      logRetentionDays: current.logRetentionDays,
-      logMaxRows: current.logMaxRows,
-      logCleanupStatus: current.logCleanupStatus,
-    }
-    await store.saveSettings(merged)
+    await store.saveSettings(mergeImportedSettings(current, data.settings as Record<string, unknown>))
     summary.settings = true
   }
 
-  const [existingProviders, existingModels, existingSkills, existingProjects] = await Promise.all([
+  const [existingProviders, existingModels, existingKnowledgeBases, existingMcpServers, existingSkills, existingProjects] = await Promise.all([
     store.listProviders(),
     store.listModels(),
+    store.listKnowledgeBases(),
+    store.listMcpServers(),
     store.listSkills({ limit: 500 }),
     store.listProjects(),
   ])
@@ -349,6 +367,62 @@ export async function importAssistantConfig(store: AssistantStore, raw: Record<s
     summary.models++
   }
 
+  const knowledgeBaseIds = new Map<string, string>()
+  const knowledgeBaseNames = new Map(existingKnowledgeBases.map((base) => [base.name.toLocaleLowerCase(), base.id]))
+  for (const entry of list(data.knowledgeBases).slice(0, 100)) {
+    const name = text(entry.name, 120)
+    if (!name) { summary.skipped++; continue }
+    const key = name.toLocaleLowerCase()
+    const oldId = text(entry.id, 64)
+    const existing = knowledgeBaseNames.get(key)
+    if (existing) {
+      if (oldId) knowledgeBaseIds.set(oldId, existing)
+      summary.skipped++
+      continue
+    }
+    const created = await store.createKnowledgeBase({
+      name,
+      description: text(entry.description, 2_000),
+      includeScope: stringList(entry.includeScope, 100, 64),
+      excludeScope: stringList(entry.excludeScope, 100, 64),
+    })
+    knowledgeBaseNames.set(key, created.id)
+    if (oldId) knowledgeBaseIds.set(oldId, created.id)
+    summary.knowledgeBases++
+  }
+
+  const mcpServerIds = new Map<string, string>()
+  const mcpServerKeys = new Map(existingMcpServers.map((server) => [`${server.label.toLocaleLowerCase()}\n${server.url}`, server.id]))
+  for (const entry of list(data.mcpServers).slice(0, 100)) {
+    const label = text(entry.label, 60)
+    const url = text(entry.url, 400)
+    const transport = text(entry.transport, 40)
+    if (!label || !url || mcpUrlProblem(url) || (transport !== 'streamableHttp' && transport !== 'sse')) {
+      summary.skipped++
+      continue
+    }
+    const key = `${label.toLocaleLowerCase()}\n${url}`
+    const oldId = text(entry.id, 64)
+    const existing = mcpServerKeys.get(key)
+    if (existing) {
+      if (oldId) mcpServerIds.set(oldId, existing)
+      summary.skipped++
+      continue
+    }
+    const created = await store.createMcpServer({
+      label,
+      url,
+      description: text(entry.description, 500),
+      transport: transport as AssistantMcpTransport,
+      timeoutSeconds: numberOrNull(entry.timeoutSeconds, 1, 120) ?? 30,
+      enabled: false,
+      toolMode: 'ask',
+    })
+    mcpServerKeys.set(key, created.id)
+    if (oldId) mcpServerIds.set(oldId, created.id)
+    summary.mcpServers++
+  }
+
   const skillIds = new Map<string, string>()
   const skillsByTitle = new Map(existingSkills.map((skill) => [skill.title.toLocaleLowerCase(), skill.id]))
   for (const entry of list(data.skills).slice(0, 300)) {
@@ -413,10 +487,8 @@ export async function importAssistantConfig(store: AssistantStore, raw: Record<s
       autoCompactRatio: numberOrNull(entry.autoCompactRatio, 0.3, 0.95) ?? 0.8,
       customParams: parseCustomParams(entry.customParams).slice(0, MAX_CUSTOM_PARAMS),
       mcpMode: entry.mcpMode === 'off' || entry.mcpMode === 'manual' ? entry.mcpMode : 'auto',
-      mcpServerIds: stringList(entry.mcpServerIds, 40, 64),
-      // A knowledge base id is this account's row, not the exporter's; a bundle cannot carry one that
-      // would mean anything here, so a restored Agent starts with none and the editor says so.
-      knowledgeBaseIds: [],
+      mcpServerIds: stringList(entry.mcpServerIds, 40, 64).map((id) => mcpServerIds.get(id) ?? '').filter(Boolean),
+      knowledgeBaseIds: stringList(entry.knowledgeBaseIds, 40, 64).map((id) => knowledgeBaseIds.get(id) ?? '').filter(Boolean),
       focusSync: entry.focusSync !== false,
       timeAware: entry.timeAware !== false,
       readProjectInstructions: entry.readProjectInstructions === true,

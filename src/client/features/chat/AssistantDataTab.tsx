@@ -502,6 +502,8 @@ export function DataTab() {
                       title: t('assistant.settings.config_imported', {
                         providers: imported.providers,
                         models: imported.models,
+                        knowledgeBases: imported.knowledgeBases,
+                        mcpServers: imported.mcpServers,
                         skills: imported.skills,
                         agents: imported.projects,
                       }),
