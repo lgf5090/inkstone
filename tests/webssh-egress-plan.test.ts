@@ -11,6 +11,7 @@ import {
   normalizeHostEgressInput,
   parseHostEgress,
   resolveEgressPlan,
+  isProxyAllowed,
   type WebsshEgressSettings,
 } from '../src/worker/webssh/egress'
 
@@ -55,7 +56,6 @@ describe('region plan', () => {
       regionSource: 'host',
       regionFailoverAllowed: false,
       mode: 'direct',
-      available: true,
     })
   })
 
@@ -97,13 +97,10 @@ describe('region plan', () => {
     })
   })
 
-  it('reports relay modes as unavailable instead of silently falling back', () => {
-    const plan = resolveEgressPlan(host({ mode: 'socks5' }), settings())
-    expect(plan).toMatchObject({
-      mode: 'socks5',
-      available: false,
-      unavailableReason: 'relay_requires_node',
-    })
+  it('keeps every supported relay mode in the plan without a direct fallback', () => {
+    for (const mode of ['jump', 'socks5', 'http-connect'] as const) {
+      expect(resolveEgressPlan(host({ mode }), settings()).mode).toBe(mode)
+    }
   })
 
   it('chooses the next candidate in order', () => {
@@ -114,9 +111,19 @@ describe('region plan', () => {
 })
 
 describe('egress settings', () => {
-  it('rejects relay default modes with a readable code', () => {
-    expect(() => normalizeEgressSettingsInput({ defaultMode: 'jump' }, defaultEgressSettings()))
-      .toThrow('Relay egress modes need a relay node')
+  it('accepts every supported default mode', () => {
+    for (const mode of ['direct', 'jump', 'socks5', 'http-connect'] as const) {
+      expect(normalizeEgressSettingsInput({ defaultMode: mode }, defaultEgressSettings()).defaultMode).toBe(mode)
+    }
+  })
+
+  it('enforces exact proxy host and optional port allowlist entries', () => {
+    const proxy = { host: 'Proxy.Example.com', port: 1080, auth: 'none' as const, username: '', credentialId: '' }
+    expect(isProxyAllowed(proxy, [])).toBe(false)
+    expect(isProxyAllowed(proxy, ['proxy.example.com'])).toBe(true)
+    expect(isProxyAllowed(proxy, ['proxy.example.com:1080'])).toBe(true)
+    expect(isProxyAllowed(proxy, ['proxy.example.com:1081'])).toBe(false)
+    expect(isProxyAllowed(proxy, ['evilproxy.example.com'])).toBe(false)
   })
 
   it('validates candidate hints and deduplicates them', () => {

@@ -126,11 +126,33 @@ describe('egress probe route', () => {
     expect(hints).toEqual(['apac', 'weur', 'enam'])
   })
 
-  it('refuses a relay mode instead of probing silently', async () => {
+  it('rate-limits repeated egress probes', async () => {
+    let blocked: Response | null = null
+    for (let attempt = 0; attempt < 11 && !blocked; attempt += 1) {
+      const response = await probe({ regions: ['apac'] })
+      if (response.status === 429) blocked = response
+    }
+    expect(blocked?.status).toBe(429)
+    expect(await blocked!.json()).toMatchObject({ error: { code: 'too_many_attempts' } })
+  })
+
+  it('probes an allowlisted relay and audits mode and via', async () => {
     sqlite.prepare(`UPDATE webssh_hosts SET egress = ? WHERE user_id = ? AND id = ?`)
-      .run(JSON.stringify({ mode: 'socks5' }), userId, hostId)
+      .run(JSON.stringify({ mode: 'socks5', proxy: { host: 'proxy.example.com', port: 1080, auth: 'none' } }), userId, hostId)
+    sqlite.prepare('UPDATE webssh_settings SET settings = ? WHERE user_id = ?')
+      .run(JSON.stringify({ egress: { proxyAllowlist: ['proxy.example.com'], regionCandidates: ['apac'] } }), userId)
     const response = await probe({ regions: ['apac'] })
-    expect(response.status).toBe(400)
-    expect(await response.json()).toMatchObject({ error: { code: 'egress_mode_unavailable' } })
+    expect(response.status).toBe(200)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    const row = sqlite.prepare(`SELECT metadata FROM webssh_audit_events WHERE event_type = 'egress_test'`).get() as { metadata: string }
+    expect(JSON.parse(row.metadata)).toMatchObject({ mode: 'socks5', via: 'proxy.example.com:1080' })
+  })
+
+  it('refuses a relay outside the proxy allowlist', async () => {
+    sqlite.prepare(`UPDATE webssh_hosts SET egress = ? WHERE user_id = ? AND id = ?`)
+      .run(JSON.stringify({ mode: 'socks5', proxy: { host: 'proxy.example.com', port: 1080, auth: 'none' } }), userId, hostId)
+    const response = await probe({ regions: ['apac'] })
+    expect(response.status).toBe(403)
+    expect(hints).toHaveLength(0)
   })
 })

@@ -36,12 +36,12 @@ export interface WebsshSessionTicket {
   expiresAt: number
 }
 
-export type WebsshCloseReason = 'eof' | 'idle' | 'error'
+export type WebsshCloseReason = 'eof' | 'idle' | 'max_lifetime' | 'error'
 
 /** The outbound stage a structured connection failure belongs to. */
 export type WebsshEgressPhase = 'dns' | 'connect' | 'handshake' | 'auth' | 'proxy' | 'jump'
 
-/** The outbound path shape; relay modes stay reserved until a relay node is available. */
+/** The outbound path shape: direct, SSH ProxyJump, SOCKS5 or HTTP CONNECT. */
 export type WebsshEgressMode = 'direct' | 'jump' | 'socks5' | 'http-connect'
 
 /** Location hints Cloudflare currently spawns in. */
@@ -106,8 +106,8 @@ export interface WebsshEgressSettingsView {
   regionCandidates: WebsshRegionHint[]
   fallbackEnabled: boolean
   proxyAllowlist: string[]
-  /** Relay modes are shipped as configuration only until a relay node exists. */
-  relayModesAvailable: false
+  /** All four outbound modes are implemented; proxy modes still require an account allowlist entry. */
+  relayModesAvailable: true
 }
 
 export interface WebsshSessionEgressInfo {
@@ -508,6 +508,7 @@ export type WebsshClientFrame =
   | { type: 'input'; data: string }
   | { type: 'resize'; cols: number; rows: number }
   | { type: 'ping' }
+  | { type: 'host-key-result'; fingerprint: string; accepted: boolean }
 
 /**
  * Server -> client frames.
@@ -520,6 +521,7 @@ export type WebsshServerFrame =
   | { type: 'output'; data: string }
   | { type: 'exit'; reason: WebsshCloseReason; message?: string; exitCode?: number | null; signal?: string | null }
   | { type: 'error'; code: string; message?: string; egress?: WebsshEgressFailure }
+  | { type: 'host-key'; fingerprint: string; keyType: string; trust: 'first-seen' | 'changed'; expectedFingerprint?: string }
   | { type: 'pong' }
 
 export type WebsshAuthMethod = 'password' | 'publickey'
