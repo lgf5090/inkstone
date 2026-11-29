@@ -597,9 +597,9 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 ### 13.4 性能与规范债
 
 - [x] PERF-01 保存热路径去 SUM/ownerOf（`d6a03ae56`；普通创建不再全库查 owner，字节数在页租约内用 content_bytes 差值更新；测试/类型/外部 Chrome rev 1→2）
-- [ ] PERF-02 页面资产引用表
+- [x] PERF-02 页面资产引用表（`061f4c757`；触发器维护引用、511 回填旧库，删除/清理不再扫描正文；13 项资产测试与外部 Chrome 409→200 通过）
 - [x] PERF-03 raster 复用与图片缓存清理（`d6a03ae56`；引擎销毁 clearImageCache，相关测试/类型/构建通过）
-- [ ] PERF-04 coalesced/predicted/tilt
+- [x] PERF-04 coalesced/predicted/tilt（`061f4c757`；合并样本落库、预测点仅绘制、tx/ty 持久化；44 项引擎测试与外部 Chrome 回读通过）
 - [x] PERF-05 页面格式 v2 评估（先量收益）（`d6a03ae56`；实测 p50 29,790B、p95 29,970B、gzip p50 10.0%，远低于 1.8MB/35% 阈值，保留 v1）
 - [x] CODE-01 删除死代码/空 CSS/旧 TTS（`d6a03ae56`；删除 3 个空 CSS 与 TTS 队列，comments 门禁通过）
 - [x] CODE-02 修复 37 处 `as never`（`d6a03ae56`；shape 标签键与模板 MessageKey 收敛，类型/测试通过）
@@ -658,6 +658,7 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - 2026-11-29：UI-03～06/09～21 分批完成，commit `c36378028`、`442b65dce`、`2bc4b3844`、`e6f4fea06`；外部 Chrome 覆盖键盘、触控、旋转、冲突、录音、PDF 取消和响应式矩阵。
 - 2026-11-29：UI 像素矩阵完成；外部 Chrome 覆盖 320×568、360×640、390×844、844×390、667×375、768×1024、1179×800、1180×800、1366×600、1440×900，document/app/header 横向溢出均为 0，并复查三张代表截图。
 - 2026-11-29：PERF-01/03/05、CODE-01/02、P2-01～04 完成，commit `d6a03ae56`；相关 38 项测试、typecheck/typecheck:tests、eslint、comments、build 通过；外部 Chrome 保存 rev 1→2、搜索 total 1、AVIF 640×480、savedState=saved。
+- 2026-11-29：PERF-02/04 完成，commit `061f4c757`；67 项相关测试、typecheck/typecheck:tests、eslint、comments、build 通过；外部 Chrome 引用资产删除 409、解除引用后 200、tx=15/ty=-10 原样回读且控制台无错误。
 
 ## Sources
 
