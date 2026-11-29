@@ -514,7 +514,11 @@ function hostsAsSshConfig(hosts: readonly WebsshHost[]): string {
 }
 
 function hostsAsCsv(hosts: readonly WebsshHost[]): string {
-  const cell = (value: string | number) => `"${String(value).replace(/"/g, '""')}"`
+  const cell = (value: string | number) => {
+    const text = String(value)
+    const safe = /^[\s\uFEFF]*[=+\-@\t\r]/.test(text) ? `'${text}` : text
+    return `"${safe.replace(/"/g, '""')}"`
+  }
   const lines = hosts.map((host) => [host.name, host.host, host.port, host.username, host.tags.join(','), host.provider].map(cell).join(','))
   return ['name,host,port,username,tags,provider', ...lines].join('\r\n') + '\r\n'
 }
