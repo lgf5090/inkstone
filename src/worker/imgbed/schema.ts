@@ -81,6 +81,29 @@ export const IMGBED_ALBUM_FILE_STATEMENTS: readonly string[] = [
      ON imgbed_album_files(file_id, album_id)`,
 ]
 
+export const IMGBED_TAG_SCHEMA_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS imgbed_tags (
+    name TEXT PRIMARY KEY,
+    color TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+]
+
+export const IMGBED_GUEST_CLAIM_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS imgbed_guest_claims (
+    token_hash TEXT PRIMARY KEY,
+    token_prefix TEXT NOT NULL,
+    folder TEXT NOT NULL,
+    quota_bytes INTEGER NOT NULL DEFAULT 0,
+    expires_at INTEGER NOT NULL,
+    revoked_at INTEGER,
+    created_at INTEGER NOT NULL,
+    created_by TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_imgbed_guest_claims_expiry ON imgbed_guest_claims(expires_at, revoked_at)`,
+]
+
 export const IMGBED_DAV_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS imgbed_dav_locks (
     token TEXT PRIMARY KEY,
@@ -266,6 +289,8 @@ export const IMGBED_SCHEMA_STATEMENTS: readonly string[] = [
   ...IMGBED_SHARE_TOKEN_STATEMENTS,
   ...IMGBED_ALBUM_STATEMENTS,
   ...IMGBED_ALBUM_FILE_STATEMENTS,
+  ...IMGBED_TAG_SCHEMA_STATEMENTS,
+  ...IMGBED_GUEST_CLAIM_STATEMENTS,
   ...IMGBED_DAV_SCHEMA_STATEMENTS,
 ]
 
@@ -273,6 +298,8 @@ export const IMGBED_REQUIRED_TABLES = [
   'imgbed_files',
   'imgbed_channels',
   'imgbed_file_tags',
+  'imgbed_tags',
+  'imgbed_guest_claims',
   'imgbed_settings',
   'imgbed_api_tokens',
   'imgbed_blocked_ips',
@@ -289,7 +316,7 @@ export const IMGBED_REQUIRED_TABLES = [
 const FILES_COLUMNS = [
   'id', 'object_key', 'file_name', 'file_type', 'category', 'thumbnail_key', 'file_size_bytes', 'sha256', 'width', 'height',
   'upload_ip', 'upload_address', 'list_type', 'label', 'directory', 'source', 'external_link',
-  'channel', 'channel_name', 'channel_id', 'is_chunked', 'parts', 'uploader_id', 'favorite', 'pinned',
+  'channel', 'channel_name', 'channel_id', 'is_chunked', 'parts', 'uploader_id', 'favorite', 'pinned', 'gallery_published',
   'deleted_at', 'view_count', 'bandwidth_bytes', 'created_at', 'updated_at',
 ]
 const CHANNEL_COLUMNS = [
@@ -301,6 +328,8 @@ export const IMGBED_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>
   imgbed_files: FILES_COLUMNS,
   imgbed_channels: CHANNEL_COLUMNS,
   imgbed_file_tags: ['file_id', 'tag', 'created_at'],
+  imgbed_tags: ['name', 'color', 'created_at', 'updated_at'],
+  imgbed_guest_claims: ['token_hash', 'token_prefix', 'folder', 'quota_bytes', 'expires_at', 'revoked_at', 'created_at', 'created_by'],
   imgbed_settings: ['key', 'value', 'updated_at'],
   imgbed_api_tokens: [
     'id', 'name', 'token_hash', 'token_prefix', 'scopes', 'expires_at', 'auto_delete',
@@ -316,9 +345,9 @@ export const IMGBED_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>
   imgbed_share_tokens: ['id', 'token_hash', 'file_id', 'password_hash', 'expires_at', 'revoked_at', 'created_at'],
   imgbed_albums: [
     'id', 'name', 'description', 'share_token_hash', 'share_password_hash',
-    'share_expires_at', 'share_revoked_at', 'created_at', 'updated_at',
+    'share_expires_at', 'share_revoked_at', 'cover_file_id', 'created_at', 'updated_at',
   ],
-  imgbed_album_files: ['album_id', 'file_id', 'created_at'],
+  imgbed_album_files: ['album_id', 'file_id', 'position', 'created_at'],
   imgbed_dav_locks: ['token', 'path', 'scope', 'depth', 'owner', 'expires_at', 'created_at'],
   imgbed_dav_directories: ['path', 'created_at', 'updated_at'],
   imgbed_dav_properties: ['path', 'value', 'updated_at'],
@@ -336,6 +365,7 @@ export const IMGBED_REQUIRED_INDEXES = [
   'idx_imgbed_files_channel_id',
   'idx_imgbed_files_favorite',
   'idx_imgbed_files_pinned',
+  'idx_imgbed_files_gallery_published',
   'idx_imgbed_files_deleted_at',
   'idx_imgbed_channels_type',
   'idx_imgbed_file_tags_tag',
@@ -346,6 +376,7 @@ export const IMGBED_REQUIRED_INDEXES = [
   'idx_imgbed_share_tokens_expiry',
   'idx_imgbed_albums_updated',
   'idx_imgbed_album_files_file',
+  'idx_imgbed_album_files_position',
   'idx_imgbed_dav_locks_path',
   'idx_imgbed_dav_locks_expiry',
 ] as const

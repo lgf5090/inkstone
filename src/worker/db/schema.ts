@@ -80,6 +80,8 @@ import {
   IMGBED_SHARE_TOKEN_STATEMENTS,
   IMGBED_ALBUM_STATEMENTS,
   IMGBED_ALBUM_FILE_STATEMENTS,
+  IMGBED_TAG_SCHEMA_STATEMENTS,
+  IMGBED_GUEST_CLAIM_STATEMENTS,
   IMGBED_DAV_SCHEMA_STATEMENTS,
 } from '../imgbed/schema'
 import {
@@ -5546,6 +5548,37 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
            FROM scriptshub_files f WHERE f.user_id = scriptshub_snippets.user_id AND f.snippet_id = scriptshub_snippets.id
            ORDER BY f.position, f.created_at LIMIT 1), '')`,
     ],
+  },
+  {
+    version: 511,
+    statements: IMGBED_TAG_SCHEMA_STATEMENTS,
+  },
+  {
+    version: 512,
+    skipIfColumnExists: { table: 'imgbed_files', column: 'gallery_published' },
+    statements: [
+      `ALTER TABLE imgbed_files ADD COLUMN gallery_published INTEGER NOT NULL DEFAULT 1`,
+      `CREATE INDEX IF NOT EXISTS idx_imgbed_files_gallery_published ON imgbed_files(gallery_published, deleted_at)`,
+    ],
+  },
+  {
+    version: 513,
+    skipIfColumnExists: { table: 'imgbed_albums', column: 'cover_file_id' },
+    statements: [
+      `ALTER TABLE imgbed_albums ADD COLUMN cover_file_id TEXT`,
+    ],
+  },
+  {
+    version: 514,
+    skipIfColumnExists: { table: 'imgbed_album_files', column: 'position' },
+    statements: [
+      `ALTER TABLE imgbed_album_files ADD COLUMN position INTEGER NOT NULL DEFAULT 0`,
+      `CREATE INDEX IF NOT EXISTS idx_imgbed_album_files_position ON imgbed_album_files(album_id, position, created_at)`,
+    ],
+  },
+  {
+    version: 515,
+    statements: IMGBED_GUEST_CLAIM_STATEMENTS,
   },
 ]
 
