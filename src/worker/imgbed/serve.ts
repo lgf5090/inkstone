@@ -1,21 +1,29 @@
 import { Hono, type Context } from 'hono'
 import type { AppBindings } from '../env'
 import type { ImgbedFile, ImgbedPart } from '@shared/imgbed/model'
-import { getFileRow, getSettingsGroup, rowToFile } from './store'
+import { getFileRow, getSettingsGroup, recordFileAccess, rowToFile } from './store'
 import { parseSecuritySettings } from '@shared/imgbed/settings'
-import { getResolvedChannel } from './channels'
-import type { ImgbedChannelType } from '@shared/imgbed/model'
-import { getWholeFile } from './storage'
+import { resolveFileChannel } from './channels'
+import { getWholeFile, StorageError } from './storage'
 import { fileAccessDecision } from './access'
 import { optionalAdminActor } from './auth'
 import { loadSession } from '../middleware/auth'
 import { getDiscordAttachmentUrl, getTelegramContent } from './storage'
 import { imgbedResponseHeaders, imgbedTransformHeaders, imgbedTransformPolicy, type ImgbedTransformPolicy } from './file-headers'
+import { IMGBED_ACCESS_SAMPLE_DENOMINATOR, servedBytes, shouldSampleAccess } from './access-stats'
+import { imgbedMetric } from './metrics'
+import { resolveFileShare } from './shares'
+import { isFileInAlbum, resolveAlbumShare } from './albums'
+import { isShareToken, readShareCookie, shareIsUnlocked } from './share-access'
 
 export const imgbedServeRoutes = new Hono<AppBindings>()
 
 const BLOCKED_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#111827"/><text x="50%" y="50%" fill="#f9fafb" font-family="sans-serif" font-size="28" text-anchor="middle">Blocked</text></svg>'
 const WHITELIST_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#1f2937"/><text x="50%" y="50%" fill="#f9fafb" font-family="sans-serif" font-size="28" text-anchor="middle">Whitelist enabled</text></svg>'
+
+function warnBodyCleanup(error: unknown): void {
+  console.warn('[inkstone] image-bed response body cleanup failed', error)
+}
 
 function denied(reason: 'blocked' | 'whitelist' | 'domain'): Response {
   const body = reason === 'whitelist' ? WHITELIST_SVG : BLOCKED_SVG
@@ -31,7 +39,7 @@ function denied(reason: 'blocked' | 'whitelist' | 'domain'): Response {
 }
 
 async function resolveChannel(env: AppBindings['Bindings'], db: D1Database, file: ImgbedFile) {
-  return getResolvedChannel(env, db, file.source as ImgbedChannelType, file.channelName)
+  return resolveFileChannel(env, db, file)
 }
 
 async function fetchChunkPart(channel: NonNullable<Awaited<ReturnType<typeof resolveChannel>>>, part: ImgbedPart): Promise<Response | null> {
@@ -54,49 +62,73 @@ function parseByteRange(value: string, total: number): { start: number; end: num
   return { start, end: Math.min(end, total - 1) }
 }
 
+async function* chunkBytes(
+  parts: ImgbedPart[],
+  channel: NonNullable<Awaited<ReturnType<typeof resolveChannel>>>,
+  range: { start: number; end: number } | null,
+): AsyncGenerator<Uint8Array> {
+  let cursor = 0
+  for (const part of parts) {
+    const size = Number(part.size ?? 0)
+    const partStart = cursor
+    const partEnd = cursor + size - 1
+    cursor += size
+    if (range && (partEnd < range.start || partStart > range.end)) continue
+    const response = await fetchChunkPart(channel, part)
+    if (!response?.ok) throw new Error('Chunked part unavailable')
+    if (!response.body) throw new Error('Chunked part has no body')
+    const reader = response.body.getReader()
+    const skip = range ? Math.max(0, range.start - partStart) : 0
+    let remaining = range ? Math.max(0, Math.min(size, range.end - partStart + 1) - skip) : size
+    let skipped = 0
+    try {
+      while (remaining > 0) {
+        const { done, value } = await reader.read()
+        if (done) break
+        let chunk = value
+        if (skipped < skip) {
+          const take = Math.min(skip - skipped, chunk.byteLength)
+          skipped += take
+          chunk = chunk.subarray(take)
+        }
+        if (!chunk.byteLength) continue
+        const take = Math.min(remaining, chunk.byteLength)
+        yield chunk.subarray(0, take)
+        remaining -= take
+      }
+      if (remaining > 0) throw new Error('Chunked part ended before its declared size')
+    } finally {
+      await reader.cancel().catch(warnBodyCleanup)
+    }
+  }
+}
+
 async function chunkedResponse(file: ImgbedFile, channel: NonNullable<Awaited<ReturnType<typeof resolveChannel>>>, range: string | null, headers: Headers): Promise<Response | null> {
   const parts = (file.parts ?? []).toSorted((a, b) => a.index - b.index)
   if (!parts.length) return null
   const total = parts.reduce((sum, part) => sum + Number(part.size ?? 0), 0)
   headers.set('ETag', `"${file.createdAt}-${total}"`)
-  if (range) {
-    const parsed = parseByteRange(range, total)
-    if (!parsed) return new Response('Range Not Satisfiable', { status: 416 })
-    const chunks: Uint8Array[] = []
-    let cursor = 0
-    for (const part of parts) {
-      const size = Number(part.size ?? 0)
-      const partStart = cursor
-      const partEnd = cursor + size - 1
-      if (partEnd >= parsed.start && partStart <= parsed.end) {
-        const response = await fetchChunkPart(channel, part)
-        if (!response?.ok) return null
-        const bytes = new Uint8Array(await response.arrayBuffer())
-        const from = Math.max(0, parsed.start - partStart)
-        const to = Math.min(bytes.byteLength, parsed.end - partStart + 1)
-        chunks.push(bytes.subarray(from, to))
-      }
-      cursor += size
-    }
-    const output = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0))
-    let offset = 0
-    for (const chunk of chunks) { output.set(chunk, offset); offset += chunk.byteLength }
-    headers.set('Content-Range', `bytes ${parsed.start}-${parsed.end}/${total}`)
-    headers.set('Content-Length', String(output.byteLength))
-    return new Response(output, { status: 206, headers })
-  }
-  headers.set('Content-Length', String(total))
+  const parsed = range ? parseByteRange(range, total) : null
+  if (range && !parsed) return new Response('Range Not Satisfiable', { status: 416, headers: { 'Content-Range': `bytes */${total}` } })
+  const length = parsed ? parsed.end - parsed.start + 1 : total
+  if (parsed) headers.set('Content-Range', `bytes ${parsed.start}-${parsed.end}/${total}`)
+  headers.set('Content-Length', String(length))
+  const iterator = chunkBytes(parts, channel, parsed)
   const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      for (const part of parts) {
-        const response = await fetchChunkPart(channel, part)
-        if (!response?.ok) { controller.error(new Error('Chunked part unavailable')); return }
-        controller.enqueue(new Uint8Array(await response.arrayBuffer()))
+    async pull(controller) {
+      try {
+        const { done, value } = await iterator.next()
+        if (done) controller.close()
+        else controller.enqueue(value)
+      } catch (error) {
+        controller.error(error)
       }
-      controller.close()
+    },
+    async cancel() {
+      await iterator.return(undefined)
     },
   })
-  return new Response(stream, { status: 200, headers })
+  return new Response(stream, { status: parsed ? 206 : 200, headers })
 }
 
 async function transformResponse(
@@ -106,10 +138,21 @@ async function transformResponse(
   policy: ImgbedTransformPolicy,
   headers: Headers,
   head: boolean,
+  outputFormat = fileType,
 ): Promise<Response> {
-  if (!env.IMAGES) return new Response('Image resizing is not configured', { status: 503 })
+  if (!env.IMAGES) {
+    if (policy.fallback) {
+      if (head) await response.body?.cancel()
+      return new Response(head ? null : response.body, { status: response.status, headers })
+    }
+    return new Response('Image resizing is not configured', { status: 503 })
+  }
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(fileType)) {
-    return policy.fallback ? new Response(head ? null : response.body, { status: response.status, headers }) : new Response('Unsupported image type for resizing', { status: 415 })
+    if (policy.fallback) {
+      if (head) await response.body?.cancel()
+      return new Response(head ? null : response.body, { status: response.status, headers })
+    }
+    return new Response('Unsupported image type for resizing', { status: 415 })
   }
   const fallback = policy.fallback ? response.clone() : null
   try {
@@ -118,7 +161,7 @@ async function transformResponse(
     }
     const output = await images.input(response.body as ReadableStream)
       .transform({ ...(policy.width ? { width: policy.width } : {}), ...(policy.height ? { height: policy.height } : {}), ...(policy.fit ? { fit: policy.fit } : {}) })
-      .output({ format: fileType })
+      .output({ format: outputFormat })
     const transformed = output.response()
     const merged = imgbedTransformHeaders(headers, transformed, policy)
     return new Response(head ? null : transformed.body, { status: transformed.status, headers: merged })
@@ -138,10 +181,57 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
   if (!id || id.includes('..') || id.includes('\\') || /[\u0000-\u001f]/.test(id)) return new Response('Bad file id', { status: 400 })
   const db = c.env.DB
   const row = await getFileRow(db, id)
-  if (!row) return new Response('File not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+  if (!row || row.deleted_at !== null) return new Response('File not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
   const file = rowToFile(row)
+  const respond = (response: Response): Response => {
+    if (c.req.method === 'GET' && (response.status === 200 || response.status === 206)) {
+      const requestKey = c.req.header('cf-ray') ?? c.req.header('x-request-id') ?? crypto.randomUUID()
+      if (shouldSampleAccess(requestKey)) {
+        const weight = IMGBED_ACCESS_SAMPLE_DENOMINATOR
+        const bytes = servedBytes(response, file) * weight
+        const task = recordFileAccess(db, file.id, weight, bytes, file.createdAt).catch((error) => {
+          imgbedMetric('warn', 'access_stats.failure', { fileId: file.id, error: error instanceof Error ? error.message : 'write_failed' })
+        })
+        try {
+          c.executionCtx.waitUntil(task)
+        } catch (error) {
+          // Standalone Hono requests have no Worker lifecycle context. The write is already observed by
+          // the catch above; production always registers it with waitUntil.
+          imgbedMetric('warn', 'access_stats.failure', { stage: 'waitUntil', error: error instanceof Error ? error.message : 'missing_context' })
+        }
+      }
+    }
+    return response
+  }
   const security = parseSecuritySettings(await getSettingsGroup(db, 'security'))
   const url = new URL(c.req.url)
+  const shareToken = url.searchParams.get('share')
+  const albumToken = url.searchParams.get('album')
+  if (shareToken && albumToken) return new Response('Choose one share token', { status: 400, headers: { 'Cache-Control': 'no-store' } })
+  if ((shareToken || albumToken) && url.searchParams.has('password')) {
+    return new Response('Passwords are not accepted in URLs', { status: 400, headers: { 'Cache-Control': 'no-store' } })
+  }
+  let sharedAccess = false
+  if (shareToken) {
+    if (!isShareToken(shareToken)) return new Response('Share not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+    const share = await resolveFileShare(db, shareToken)
+    if (!share || share.fileId !== id) return new Response('Share not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+    if (!await shareIsUnlocked(db, await readShareCookie(c, share.tokenHash), share)) {
+      return new Response('Password required', { status: 401, headers: { 'Cache-Control': 'private, no-store', 'Vary': 'Cookie' } })
+    }
+    sharedAccess = true
+  }
+  if (albumToken) {
+    if (!isShareToken(albumToken)) return new Response('Album share not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+    const share = await resolveAlbumShare(db, albumToken)
+    if (!share || !await isFileInAlbum(db, share.id, id)) {
+      return new Response('Album share not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+    }
+    if (!await shareIsUnlocked(db, await readShareCookie(c, share.tokenHash), share)) {
+      return new Response('Password required', { status: 401, headers: { 'Cache-Control': 'private, no-store', 'Vary': 'Cookie' } })
+    }
+    sharedAccess = true
+  }
   const fromAdmin = url.searchParams.get('from') === 'admin'
   if (fromAdmin) await loadSession(c, async () => {})
   const adminActor = fromAdmin ? await optionalAdminActor(c) : null
@@ -154,7 +244,29 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
     fetchDest: c.req.header('sec-fetch-dest') ?? null,
   })
   if (!decision.allowed) return denied(decision.reason ?? 'blocked')
-  if (file.source === 'external') return Response.redirect(file.externalLink ?? '', 302)
+  if (file.source === 'external') {
+    if (!sharedAccess) return respond(Response.redirect(file.externalLink ?? '', 302))
+    return new Response(null, {
+      status: 302,
+      headers: { Location: file.externalLink ?? '', 'Cache-Control': 'private, no-store' },
+    })
+  }
+  if (url.searchParams.get('thumbnail') === '1' && file.thumbnailKey && c.env.FILES) {
+    const thumbnail = await c.env.FILES.get(file.thumbnailKey)
+    if (thumbnail) {
+      const headers = new Headers()
+      thumbnail.writeHttpMetadata(headers)
+      headers.set('Content-Type', 'image/webp')
+      headers.set('Cache-Control', sharedAccess ? 'private, no-store' : adminActor ? 'private, max-age=60' : 'public, max-age=300')
+      headers.set('X-Content-Type-Options', 'nosniff')
+      if (sharedAccess) headers.set('Vary', 'Cookie')
+      if (c.req.method === 'HEAD') {
+        await thumbnail.body?.cancel()
+        return respond(new Response(null, { status: 200, headers }))
+      }
+      return respond(new Response(thumbnail.body, { status: 200, headers }))
+    }
+  }
   const transform = imgbedTransformPolicy(url.searchParams, security.access)
   if (!transform.ok) return new Response(transform.message, { status: transform.status, headers: { 'Cache-Control': 'no-store' } })
   const range = c.req.header('range') ?? null
@@ -162,27 +274,46 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
 
   const channel = await resolveChannel(c.env, db, file)
   if (!channel) return new Response('Channel is not configured', { status: 503 })
-  const headers = imgbedResponseHeaders(file, { admin: Boolean(adminActor), download: url.searchParams.get('download') === '1' })
+  const headers = imgbedResponseHeaders(file, {
+    admin: Boolean(adminActor),
+    download: url.searchParams.get('download') === '1',
+    cacheControl: sharedAccess ? 'private, no-store' : undefined,
+  })
+  if (sharedAccess) headers.set('Vary', 'Range, Cookie')
   if (file.isChunked) {
     const reconstructed = await chunkedResponse(file, channel, range, headers)
     if (!reconstructed) return new Response('Chunked file is incomplete', { status: 502 })
     if (transform.policy.requested) {
       const transformed = await transformResponse(c.env, reconstructed, file.fileType, transform.policy, reconstructed.headers, c.req.method === 'HEAD')
-      if (transformed !== reconstructed) return transformed
+      if (transformed !== reconstructed) return respond(transformed)
     }
     if (c.req.method === 'HEAD') {
-      await reconstructed.body?.cancel().catch(() => {})
+      await reconstructed.body?.cancel().catch(warnBodyCleanup)
       return new Response(null, { status: reconstructed.status, headers: reconstructed.headers })
     }
-    return reconstructed
+    return respond(reconstructed)
   }
-  const response = await getWholeFile(c.env, channel, file, range)
+  let response: Response | null
+  try {
+    response = await getWholeFile(c.env, channel, file, range)
+  } catch (error) {
+    if (error instanceof StorageError) return new Response(error.message, { status: error.status as 416, headers: { 'Cache-Control': 'no-store' } })
+    throw error
+  }
   if (!response) return new Response('File not found', { status: 404 })
   const etag = response.headers.get('etag') ?? `"${file.createdAt}-${file.sizeBytes}"`
   headers.set('ETag', etag)
+  const accept = c.req.header('accept') ?? ''
+  const negotiatedFormat = !transform.policy.requested && c.env.IMAGES && ['image/jpeg', 'image/png', 'image/webp'].includes(file.fileType)
+    ? (accept.includes('image/avif') ? 'avif' : accept.includes('image/webp') ? 'webp' : '')
+    : ''
+  if (negotiatedFormat) {
+    headers.set('Vary', 'Range, Accept')
+    return transformResponse(c.env, response, file.fileType, { requested: false, fallback: true }, headers, c.req.method === 'HEAD', negotiatedFormat)
+  }
   const inm = c.req.header('if-none-match')
   if (inm && inm === etag) {
-    await response.body?.cancel().catch(() => {})
+    await response.body?.cancel().catch(warnBodyCleanup)
     return new Response(null, { status: 304, headers })
   }
   const contentRange = response.headers.get('content-range')
@@ -191,11 +322,11 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
   if (contentLength) headers.set('Content-Length', contentLength)
   if (transform.policy.requested) {
     const transformed = await transformResponse(c.env, response, file.fileType, transform.policy, headers, c.req.method === 'HEAD')
-    if (transformed !== response) return transformed
+    if (transformed !== response) return respond(transformed)
   }
   if (c.req.method === 'HEAD') {
-    await response.body?.cancel().catch(() => {})
+    await response.body?.cancel().catch(warnBodyCleanup)
     return new Response(null, { status: response.status, headers })
   }
-  return new Response(response.body, { status: response.status, headers })
+  return respond(new Response(response.body, { status: response.status, headers }))
 }

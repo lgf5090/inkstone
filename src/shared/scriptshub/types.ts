@@ -63,9 +63,12 @@ export interface ScriptSnippetSummary {
   createdAt: number
   updatedAt: number
   lastUsedAt: number | null
+  deletedAt: number | null
 }
 
 export interface ScriptSnippetDetail extends ScriptSnippetSummary {
+  rev: number
+  rowVersion: number
   sourceUrl: string
   notes: string
   files: ScriptFile[]
@@ -77,6 +80,7 @@ export interface ScriptPublicationSummary {
   path: string
   isEnabled: boolean
   visibility: ScriptPublicationVisibility
+  allowVersions: boolean
   hasToken: boolean
   expiresAt: number | null
   shortSlug: string | null
@@ -90,7 +94,6 @@ export interface ScriptPublication extends ScriptPublicationSummary {
   snippetId: string
   snippetTitle: string
   fileName: string
-  fileCount: number
   downloadCount: number
   uniqueVisitors: number
 }
@@ -108,6 +111,7 @@ export interface ScriptRevisionMeta {
   title: string
   description: string
   source: ScriptRevisionSource
+  isProtected: boolean
   fileCount: number
   charCount: number
   /** Lines this version added and removed against the version before it. */
@@ -135,7 +139,7 @@ export interface ScriptListQuery {
   search?: string
   folderId?: string | null
   tagId?: string | null
-  quick?: 'all' | 'favorites' | 'pinned' | 'deprecated' | 'published'
+  quick?: 'all' | 'favorites' | 'pinned' | 'deprecated' | 'published' | 'trash'
   sort?: 'updated' | 'created' | 'title' | 'uses'
   limit?: number
   offset?: number
@@ -191,6 +195,8 @@ export interface ScriptSnippetSaveInput {
   notes: string
   tags: string[]
   files: ScriptFileInput[]
+  expectedRev?: number
+  expectedRowVersion?: number
 }
 
 export type ScriptBatchAction = 'tag' | 'move' | 'delete'
@@ -221,6 +227,26 @@ export interface ScriptImportEntry {
   description: string
   tags: string[]
   files: ScriptImportFile[]
+  /** Generic exports keep the folder path so an atomic import can recreate the hierarchy. */
+  folder?: string | null
+  sourceUrl?: string
+  notes?: string
+  isFavorite?: boolean
+  isPinned?: boolean
+  isDeprecated?: boolean
+}
+
+export interface ScriptExportEntry {
+  title: string
+  description: string
+  tags: string[]
+  folder: string | null
+  sourceUrl: string
+  notes: string
+  isFavorite: boolean
+  isPinned: boolean
+  isDeprecated: boolean
+  files: ScriptImportFile[]
 }
 
 export interface ScriptImportInput {
@@ -242,6 +268,7 @@ export interface ScriptPublicationInput {
   fileId: string
   path: string
   visibility: ScriptPublicationVisibility
+  allowVersions?: boolean
   expiresAt?: number | null
   createShortlink?: boolean
 }
@@ -249,6 +276,8 @@ export interface ScriptPublicationInput {
 export interface ScriptPublicationPatch {
   path?: string
   visibility?: ScriptPublicationVisibility
+  allowVersions?: boolean
+  createShortlink?: boolean
   expiresAt?: number | null
   isEnabled?: boolean
 }
@@ -327,6 +356,7 @@ export interface ScriptStatsSnippets {
 
 export interface ScriptStatsResponse {
   range: ScriptStatsRange
+  timeZone: string
   since: number
   generatedAt: number
   overview: ScriptStatsOverview
@@ -343,5 +373,6 @@ export interface ScriptsHubOverview {
     pinned: number
     deprecated: number
     published: number
+    trash: number
   }
 }

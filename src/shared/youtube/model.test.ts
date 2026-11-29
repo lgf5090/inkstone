@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_YOUTUBE_PREFS,
   buildTagTree,
+  countVideosRemovedByTag,
   formatCount,
   formatPublished,
+  isShortVideo,
+  isUpcomingVideo,
   parseDuration,
   parseYouTubeAddress,
   rangeCutoff,
@@ -15,6 +18,7 @@ import {
   youtubeSearchParams,
   youtubeViewPath,
   type YouTubeTag,
+  type YouTubeVideo,
 } from './model'
 
 const tag = (id: string, parentId: string | null = null, sortOrder = 0, createdAt = 1): YouTubeTag => ({
@@ -27,12 +31,35 @@ const tag = (id: string, parentId: string | null = null, sortOrder = 0, createdA
   createdAt,
 })
 
+describe('YouTube video status labels', () => {
+  const video: YouTubeVideo = {
+    id: 'vid00000001', title: '', description: '', publishedAt: '2026-11-30T00:00:00Z',
+    channelId: '', channelTitle: '', thumbnailUrl: '', thumbnailHighUrl: '', duration: '',
+    viewCount: 0, likeCount: 0, commentCount: 0, tags: [], categoryId: '', isLive: false,
+  }
+
+  it('recognizes upcoming broadcasts without labelling ordinary future-dated rows', () => {
+    expect(isUpcomingVideo({ ...video, liveBroadcastContent: 'upcoming' }, 0)).toBe(true)
+    expect(isUpcomingVideo(video, Date.parse('2026-11-29T00:00:00Z'))).toBe(true)
+    expect(isUpcomingVideo({ ...video, liveBroadcastContent: 'none' }, 0)).toBe(false)
+    expect(isUpcomingVideo({ ...video, isLive: true }, 0)).toBe(false)
+  })
+
+  it('only labels Shorts when the creator explicitly used the hashtag', () => {
+    expect(isShortVideo({ ...video, description: 'A clip #Shorts\nMore' })).toBe(true)
+    expect(isShortVideo({ ...video, description: '#shorts' })).toBe(true)
+    expect(isShortVideo({ ...video, description: '#ShortsArchive' })).toBe(false)
+    expect(isShortVideo({ ...video, duration: 'PT30S' })).toBe(false)
+  })
+})
+
 describe('the YouTube address', () => {
   it('names every view the tab publishes', () => {
     expect(parseYouTubeAddress('/youtube', '').view).toEqual({ kind: 'explore' })
     expect(parseYouTubeAddress('/youtube/all', '').view).toEqual({ kind: 'library', filter: 'all' })
     expect(parseYouTubeAddress('/youtube/pinned/', '').view).toEqual({ kind: 'library', filter: 'pinned' })
     expect(parseYouTubeAddress('/youtube/favorites', '').view).toEqual({ kind: 'library', filter: 'favorites' })
+    expect(parseYouTubeAddress('/youtube/feed', '').view).toEqual({ kind: 'feed' })
     expect(parseYouTubeAddress('/youtube/tags/abc', '').view).toEqual({ kind: 'tag', tagId: 'abc' })
     expect(parseYouTubeAddress('/youtube/channels/UC123', '').view).toEqual({ kind: 'channel', channelId: 'UC123' })
     expect(parseYouTubeAddress('/youtube/playlists/PL1', '').view).toEqual({ kind: 'playlist', playlistId: 'PL1' })
@@ -44,17 +71,21 @@ describe('the YouTube address', () => {
   })
 
   it('keeps the query on the address and drops an invalid one', () => {
-    const address = parseYouTubeAddress('/youtube', '?q=dune&sort=date&range=month&v=abcDEF12345')
+    const address = parseYouTubeAddress('/youtube', '?q=dune&sort=date&range=month&v=abcDEF12345&category=20&page=TOKEN')
     expect(address).toEqual({
       view: { kind: 'explore' },
       q: 'dune',
       sort: 'date',
       range: 'month',
       videoId: 'abcDEF12345',
+      category: '20',
+      pageToken: 'TOKEN',
     })
     expect(parseYouTubeAddress('/youtube', '?sort=nope&range=nope&v=x').sort).toBe(DEFAULT_YOUTUBE_PREFS.sort)
     expect(parseYouTubeAddress('/youtube', '?sort=nope&range=nope&v=x').range).toBe(DEFAULT_YOUTUBE_PREFS.range)
     expect(parseYouTubeAddress('/youtube', '?sort=nope&range=nope&v=x').videoId).toBeNull()
+    expect(parseYouTubeAddress('/youtube', '?sort=nope&range=nope&v=x&category=nope&page=bad!').category).toBeNull()
+    expect(parseYouTubeAddress('/youtube', '?sort=nope&range=nope&v=x&category=nope&page=bad!').pageToken).toBeNull()
   })
 
   it('writes a path back for every view', () => {
@@ -66,7 +97,7 @@ describe('the YouTube address', () => {
 
   it('only writes the discover parameters that differ from the defaults', () => {
     expect(youtubeSearchParams({ q: 'x', sort: 'viewCount', range: 'week' })).toBe('q=x')
-    expect(youtubeSearchParams({ sort: 'date', range: 'all', videoId: 'v1' })).toBe('sort=date&range=all&v=v1')
+    expect(youtubeSearchParams({ sort: 'date', range: 'all', videoId: 'v1', category: '20', pageToken: 'TOKEN' })).toBe('sort=date&range=all&v=v1&category=20&page=TOKEN')
   })
 })
 
@@ -90,7 +121,8 @@ describe('the pure formatting rules', () => {
 
   it('reads a published time in the reader locale', () => {
     const now = new Date('2026-10-29T12:00:00Z').getTime()
-    expect(formatPublished('2200-01-01T00:00:00Z', 'en-US', now)).toBe('now')
+    expect(formatPublished(new Date(now + 60_000).toISOString(), 'en-US', now)).toBe('in 1 minute')
+    expect(formatPublished(new Date(now + 3_600_000).toISOString(), 'en-US', now)).toBe('in 1 hour')
     expect(formatPublished('2026-10-29T09:00:00Z', 'en-US', now)).toBe('3 hours ago')
     expect(formatPublished('2026-10-20T09:00:00Z', 'en-US', now)).toBe('10/20/2026')
     expect(formatPublished('', 'en-US', now)).toBe('')
@@ -109,20 +141,34 @@ describe('the time-range cutoff', () => {
 })
 
 describe('the save invariant', () => {
-  it('holds a saved video only while one marker remains', () => {
-    const cases: [boolean, boolean, string[], boolean][] = [
-      [false, false, [], true],
-      [true, false, [], false],
-      [false, true, [], false],
-      [false, false, ['t'], false],
-      [true, true, [], false],
-      [true, false, ['t'], false],
-      [false, true, ['t'], false],
-      [true, true, ['t'], false],
+  it('holds a saved video while notes or one marker remains', () => {
+    const cases: [boolean, boolean, string[], string, boolean][] = [
+      [false, false, [], '', true],
+      [false, false, [], 'keep me', false],
+      [true, false, [], '', false],
+      [false, true, [], '', false],
+      [false, false, ['t'], '', false],
+      [true, true, [], '', false],
+      [true, false, ['t'], '', false],
+      [false, true, ['t'], '', false],
+      [true, true, ['t'], '', false],
     ]
-    for (const [pinned, favorited, tagIds, deleted] of cases) {
-      expect(shouldDeleteSavedVideo({ pinned, favorited, tagIds })).toBe(deleted)
+    for (const [pinned, favorited, tagIds, notes, deleted] of cases) {
+      expect(shouldDeleteSavedVideo({ pinned, favorited, tagIds, notes })).toBe(deleted)
     }
+  })
+
+  it('counts only videos that disappear with a deleted tag subtree', () => {
+    const tags = [tag('root'), tag('child', 'root'), tag('other')]
+    const videos = [
+      { tagIds: ['root'], pinned: false, favorited: false, notes: '' },
+      { tagIds: ['child', 'other'], pinned: false, favorited: false, notes: '' },
+      { tagIds: ['root'], pinned: true, favorited: false, notes: '' },
+      { tagIds: ['root'], pinned: false, favorited: true, notes: '' },
+      { tagIds: ['root'], pinned: false, favorited: false, notes: 'keep' },
+      { tagIds: [], pinned: false, favorited: false, notes: '' },
+    ]
+    expect(countVideosRemovedByTag(videos, tags, 'root')).toBe(1)
   })
 })
 

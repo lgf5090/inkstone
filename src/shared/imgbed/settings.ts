@@ -1,6 +1,11 @@
 import {
+  IMGBED_AI_TAG_MAX_LENGTH,
   IMGBED_CHANNEL_TYPES,
+  IMGBED_CHUNK_THRESHOLD_MB,
+  IMGBED_MAX_FILE_SIZE_MB,
+  IMGBED_KNOWN_EXTENSIONS,
   IMGBED_NAME_TYPES,
+  IMGBED_PART_SIZE_MB,
   type ImgbedChannelType,
   type ImgbedNameType,
 } from './model'
@@ -26,10 +31,29 @@ export interface ImgbedPageSettings {
   urlPrefix: string
 }
 
+export type ImgbedWatermarkPosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' | 'center'
+
+export interface ImgbedWatermarkSettings {
+  enabled: boolean
+  text: string
+  position: ImgbedWatermarkPosition
+  opacity: number
+  size: number
+}
+
+export interface ImgbedGuestUploadSettings {
+  enabled: boolean
+  folder: string
+}
+
 export interface ImgbedUploadSettings {
   maxFileSizeMB: number
   chunkThresholdMB: number
   partSizeMB: number
+  allowedFileTypes: string[]
+  stripMetadata: boolean
+  watermark: ImgbedWatermarkSettings
+  guestUpload: ImgbedGuestUploadSettings
   loadBalance: Record<ImgbedChannelType, boolean>
 }
 
@@ -65,6 +89,7 @@ export interface ImgbedSecuritySettings {
 export interface ImgbedOthersSettings {
   randomImageAPI: { enabled: boolean; allowedDir: string }
   publicBrowse: { enabled: boolean; allowedDir: string }
+  trash: { retentionDays: number }
   webDAV: {
     enabled: boolean
     username: string
@@ -113,9 +138,13 @@ export const IMGBED_SETTINGS_DEFAULTS: ImgbedSettingsMap = {
     urlPrefix: '',
   },
   upload: {
-    maxFileSizeMB: 5000,
-    chunkThresholdMB: 20,
-    partSizeMB: 16,
+    maxFileSizeMB: IMGBED_MAX_FILE_SIZE_MB,
+    chunkThresholdMB: IMGBED_CHUNK_THRESHOLD_MB,
+    partSizeMB: IMGBED_PART_SIZE_MB,
+    allowedFileTypes: [...IMGBED_KNOWN_EXTENSIONS],
+    stripMetadata: false,
+    watermark: { enabled: false, text: '', position: 'bottom-right', opacity: 0.65, size: 32 },
+    guestUpload: { enabled: false, folder: '' },
     loadBalance: Object.fromEntries(IMGBED_CHANNEL_TYPES.map((type) => [type, false])) as Record<ImgbedChannelType, boolean>,
   },
   security: {
@@ -139,6 +168,7 @@ export const IMGBED_SETTINGS_DEFAULTS: ImgbedSettingsMap = {
   others: {
     randomImageAPI: { enabled: false, allowedDir: '' },
     publicBrowse: { enabled: false, allowedDir: '' },
+    trash: { retentionDays: 30 },
     webDAV: { enabled: false, username: '', passwordHash: '', uploadChannel: '', channelName: '' },
   },
   ai: {
@@ -158,7 +188,7 @@ export const IMGBED_SETTINGS_DEFAULTS: ImgbedSettingsMap = {
 }
 
 export class ImgbedSettingsError extends Error {
-  constructor(message: string) {
+  constructor(message: string, readonly code: 'bad_request' | 'password_length' = 'bad_request') {
     super(message)
     this.name = 'ImgbedSettingsError'
   }
@@ -169,29 +199,37 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 function bool(value: unknown, fallback: boolean): boolean {
-  return typeof value === 'boolean' ? value : fallback
+  if (value === undefined) return fallback
+  if (typeof value !== 'boolean') throw new ImgbedSettingsError('Expected a boolean value')
+  return value
 }
 
 function int(value: unknown, min: number, max: number, fallback: number): number {
+  if (value === undefined) return fallback
   const parsed = typeof value === 'number' ? value : Number(value)
-  if (!Number.isInteger(parsed) || parsed < min || parsed > max) return fallback
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) throw new ImgbedSettingsError(`Expected an integer between ${min} and ${max}`)
   return parsed
 }
 
 function number(value: unknown, min: number, max: number, fallback: number): number {
+  if (value === undefined) return fallback
   const parsed = typeof value === 'number' ? value : Number(value)
-  if (!Number.isFinite(parsed) || parsed < min || parsed > max) return fallback
+  if (!Number.isFinite(parsed) || parsed < min || parsed > max) throw new ImgbedSettingsError(`Expected a number between ${min} and ${max}`)
   return parsed
 }
 
 function text(value: unknown, max: number, fallback = ''): string {
-  if (typeof value !== 'string') return fallback
+  if (value === undefined) return fallback
+  if (typeof value !== 'string') throw new ImgbedSettingsError('Expected a string value')
   const trimmed = value.trim()
-  return trimmed.length <= max ? trimmed : fallback
+  if (trimmed.length > max) throw new ImgbedSettingsError(`String exceeds ${max} characters`)
+  return trimmed
 }
 
 function oneOf<T extends string>(value: unknown, values: readonly T[], fallback: T): T {
-  return typeof value === 'string' && (values as readonly string[]).includes(value) ? value as T : fallback
+  if (value === undefined) return fallback
+  if (typeof value === 'string' && (values as readonly string[]).includes(value)) return value as T
+  throw new ImgbedSettingsError(`Expected one of: ${values.join(', ')}`)
 }
 
 function assertAbsoluteHttp(value: string, field: string): string {
@@ -219,6 +257,19 @@ function normalizeAllowedSizes(value: unknown): string {
   return out.join(',')
 }
 
+function normalizeAllowedFileTypes(value: unknown, fallback: readonly string[]): string[] {
+  if (value === undefined) return [...fallback]
+  if (!Array.isArray(value) || value.length > 100) throw new ImgbedSettingsError('allowedFileTypes must be an array of at most 100 extensions')
+  const out: string[] = []
+  for (const item of value) {
+    if (typeof item !== 'string') throw new ImgbedSettingsError('allowedFileTypes entries must be strings')
+    const extension = item.trim().toLowerCase().replace(/^\./, '')
+    if (!/^[a-z0-9]{1,8}$/.test(extension)) throw new ImgbedSettingsError(`Invalid file extension ${item}`)
+    if (!out.includes(extension)) out.push(extension)
+  }
+  return out
+}
+
 export function parsePageSettings(input: unknown, previous?: ImgbedPageSettings): ImgbedPageSettings {
   const value = record(input)
   const prev = previous ?? IMGBED_SETTINGS_DEFAULTS.page
@@ -242,17 +293,34 @@ export function parsePageSettings(input: unknown, previous?: ImgbedPageSettings)
   }
 }
 
+const WATERMARK_POSITIONS: readonly ImgbedWatermarkPosition[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right', 'center']
+
 export function parseUploadSettings(input: unknown, previous?: ImgbedUploadSettings): ImgbedUploadSettings {
   const value = record(input)
   const prev = previous ?? IMGBED_SETTINGS_DEFAULTS.upload
   const balance = record(value.loadBalance)
+  const watermark = record(value.watermark)
+  const guestUpload = record(value.guestUpload)
   const loadBalance = Object.fromEntries(
     IMGBED_CHANNEL_TYPES.map((type) => [type, bool(balance[type], prev.loadBalance[type])]),
   ) as Record<ImgbedChannelType, boolean>
   return {
-    maxFileSizeMB: int(value.maxFileSizeMB, 1, 5120, prev.maxFileSizeMB),
+    maxFileSizeMB: int(value.maxFileSizeMB, 1, IMGBED_MAX_FILE_SIZE_MB, prev.maxFileSizeMB),
     chunkThresholdMB: int(value.chunkThresholdMB, 5, 1024, prev.chunkThresholdMB),
-    partSizeMB: 16,
+    partSizeMB: int(value.partSizeMB, 5, 64, prev.partSizeMB),
+    allowedFileTypes: normalizeAllowedFileTypes(value.allowedFileTypes, prev.allowedFileTypes),
+    stripMetadata: bool(value.stripMetadata, prev.stripMetadata),
+    watermark: {
+      enabled: bool(watermark.enabled, prev.watermark.enabled),
+      text: text(watermark.text, 80, prev.watermark.text),
+      position: oneOf(watermark.position, WATERMARK_POSITIONS, prev.watermark.position),
+      opacity: number(watermark.opacity, 0.1, 1, prev.watermark.opacity),
+      size: int(watermark.size, 12, 96, prev.watermark.size),
+    },
+    guestUpload: {
+      enabled: bool(guestUpload.enabled, prev.guestUpload.enabled),
+      folder: text(guestUpload.folder, 2048, prev.guestUpload.folder),
+    },
     loadBalance,
   }
 }
@@ -304,6 +372,7 @@ export function parseOthersSettings(input: unknown, previous?: ImgbedOthersSetti
   const prev = previous ?? IMGBED_SETTINGS_DEFAULTS.others
   const randomApi = record(value.randomImageAPI)
   const publicBrowse = record(value.publicBrowse)
+  const trash = record(value.trash)
   const webdav = record(value.webDAV)
   return {
     randomImageAPI: {
@@ -313,6 +382,9 @@ export function parseOthersSettings(input: unknown, previous?: ImgbedOthersSetti
     publicBrowse: {
       enabled: bool(publicBrowse.enabled, prev.publicBrowse.enabled),
       allowedDir: text(publicBrowse.allowedDir, 2048, prev.publicBrowse.allowedDir),
+    },
+    trash: {
+      retentionDays: int(trash.retentionDays, 1, 3650, prev.trash.retentionDays),
     },
     webDAV: {
       enabled: bool(webdav.enabled, prev.webDAV.enabled),
@@ -330,7 +402,7 @@ export function parseAiSettings(input: unknown, previous?: ImgbedAiSettings): Im
   const execution = record(value.execution)
   const preferred = Array.isArray(value.preferredTags)
     ? value.preferredTags.slice(0, 100)
-      .map((tag) => text(tag, 24).toLowerCase())
+      .map((tag) => text(tag, IMGBED_AI_TAG_MAX_LENGTH).toLowerCase())
       .filter(Boolean)
     : prev.preferredTags
   const deadline = int(execution.requestDeadlineMs, 5000, 25_000, prev.execution.requestDeadlineMs)
@@ -363,9 +435,4 @@ export function parseSettingsGroup<K extends keyof ImgbedSettingsMap>(
     case 'ai': return parseAiSettings(input, previous as ImgbedAiSettings | undefined) as ImgbedSettingsMap[K]
     default: throw new ImgbedSettingsError('Unknown settings group')
   }
-}
-
-export function maskSecret(value: string): string {
-  if (!value) return ''
-  return value.length > 6 ? `${value.slice(0, 2)}******${value.slice(-4)}` : '******'
 }

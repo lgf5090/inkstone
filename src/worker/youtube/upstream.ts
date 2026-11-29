@@ -9,6 +9,7 @@
  */
 import {
   YOUTUBE_QUOTA_COSTS,
+  YOUTUBE_SEARCH_DAILY_LIMIT,
   parseDuration,
   type YouTubeChannel,
   type YouTubeComment,
@@ -26,14 +27,12 @@ const FETCH_TIMEOUT_MS = 15_000
 const MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 
 /**
- * The row that holds the day's reserved total.
- *
- * The per-endpoint rows are the panel's breakdown, written after the response arrives. The budget
- * lives in its own row so a reservation can be one conditional write: two tabs reading the same
- * "used" sum and both deciding there is room is exactly the race this row removes. It is a ledger
- * detail, not an endpoint, so the panel filters it out.
+ * Budget rows hold committed usage plus in-flight reservations. Endpoint rows hold only requests
+ * that received a response. Keeping the budget in separate rows makes each reservation a conditional
+ * write, so concurrent callers cannot spend the same remaining capacity.
  */
-export const YOUTUBE_QUOTA_BUDGET_ROW = '__budget__'
+export const YOUTUBE_QUOTA_UNITS_BUDGET_ROW = '__budget__:units'
+export const YOUTUBE_QUOTA_SEARCH_BUDGET_ROW = '__budget__:search'
 
 export type YouTubeEndpoint =
   | 'search'
@@ -42,6 +41,18 @@ export type YouTubeEndpoint =
   | 'playlists'
   | 'playlistItems'
   | 'commentThreads'
+  | 'comments'
+
+export interface YouTubeQuotaCost {
+  search: number
+  units: number
+}
+
+export interface YouTubeQuotaReservation {
+  date: string
+  remaining: YouTubeQuotaCost
+  config: YouTubeConfig
+}
 
 export interface YouTubeConfig {
   key: string
@@ -58,8 +69,8 @@ export async function youtubeConfigured(env: Env, db: D1Database): Promise<boole
 }
 
 /** The resolved configuration for a real upstream call; a missing key is the 503 the API promises. */
-export async function youtubeConfig(env: Env, db: D1Database): Promise<YouTubeConfig> {
-  const key = await resolveYouTubeApiKey(env, db)
+export async function youtubeConfig(env: Env, db: D1Database, keyOverride?: string): Promise<YouTubeConfig> {
+  const key = keyOverride ?? await resolveYouTubeApiKey(env, db)
   if (!key) {
     throw new ApiError(503, 'youtube_not_configured', 'The YouTube API key is not configured on this deployment')
   }
@@ -139,6 +150,9 @@ export function videoFromItem(item: unknown): YouTubeVideo {
     tags: asArray(snippet.tags).filter((tag): tag is string => typeof tag === 'string'),
     categoryId: asString(snippet.categoryId),
     isLive: snippet.liveBroadcastContent === 'live' || Boolean(started && !ended),
+    liveBroadcastContent: snippet.liveBroadcastContent === 'live' || snippet.liveBroadcastContent === 'upcoming'
+      ? snippet.liveBroadcastContent
+      : 'none',
   }
 }
 
@@ -166,6 +180,9 @@ export function videoFromSearchItem(item: unknown): YouTubeVideo {
     tags: [],
     categoryId: '',
     isLive: snippet.liveBroadcastContent === 'live',
+    liveBroadcastContent: snippet.liveBroadcastContent === 'live' || snippet.liveBroadcastContent === 'upcoming'
+      ? snippet.liveBroadcastContent
+      : 'none',
   }
 }
 
@@ -219,7 +236,7 @@ export function commentFromItem(item: unknown): YouTubeComment {
   const snippet = Object.keys(top).length ? asObject(top.snippet) : thread
 
   return {
-    id: asString(row.id),
+    id: asString(top.id) || asString(row.id),
     videoId: asString(snippet.videoId),
     authorDisplayName: asString(snippet.authorDisplayName),
     authorProfileImageUrl: asString(snippet.authorProfileImageUrl),
@@ -232,25 +249,39 @@ export function commentFromItem(item: unknown): YouTubeComment {
   }
 }
 
-/** Today's UTC date, the key the quota ledger files each day's units under. */
-export function utcDate(now: number = Date.now()): string {
-  return new Date(now).toISOString().slice(0, 10)
+const QUOTA_DATE_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Los_Angeles',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+
+/** The Pacific calendar date whose quota bucket is active at `now`. */
+export function youtubeQuotaDate(now: number = Date.now()): string {
+  const parts = QUOTA_DATE_FORMATTER.formatToParts(now)
+  const value = (type: Intl.DateTimeFormatPartTypes): string =>
+    parts.find((part) => part.type === type)?.value ?? ''
+  return `${value('year')}-${value('month')}-${value('day')}`
 }
 
 /**
- * Add one request to today's ledger.
+ * Add one responded request to the endpoint breakdown.
  *
  * This runs after the request was sent, so a failure here says the accounting is incomplete, not
  * that the reader's call failed; the route must still answer. The warning is the only trace, which
  * is why it names the endpoint and never the key or the response.
  */
-export async function recordQuotaUsage(db: D1Database, endpoint: YouTubeEndpoint): Promise<void> {
+export async function recordQuotaUsage(
+  db: D1Database,
+  endpoint: YouTubeEndpoint,
+  date: string = youtubeQuotaDate(),
+): Promise<void> {
   try {
     await db.prepare(
       `INSERT INTO youtube_quota_usage (date, endpoint, units, count) VALUES (?, ?, ?, 1)
        ON CONFLICT(date, endpoint) DO UPDATE SET units = units + excluded.units, count = count + 1`,
     )
-      .bind(utcDate(), endpoint, YOUTUBE_QUOTA_COSTS[endpoint] ?? 1)
+      .bind(date, endpoint, YOUTUBE_QUOTA_COSTS[endpoint] ?? 1)
       .run()
   }
   catch (error) {
@@ -258,44 +289,136 @@ export async function recordQuotaUsage(db: D1Database, endpoint: YouTubeEndpoint
   }
 }
 
-/**
- * Refuse a composite call whose known cost would cross today's budget.
- *
- * The upstream is not touched; a 429 here says the deployment's own ledger is full, which is the
- * number the quota panel shows. Checking before the call keeps a search from half-spending 100 units
- * and then failing on the follow-up lookup.
- */
-export async function assertYouTubeQuota(env: Env, db: D1Database, cost: number): Promise<void> {
-  const config = await youtubeConfig(env, db)
-  const date = utcDate()
+function endpointQuotaCost(endpoint: YouTubeEndpoint): YouTubeQuotaCost {
+  return endpoint === 'search'
+    ? { search: YOUTUBE_QUOTA_COSTS.search ?? 1, units: 0 }
+    : { search: 0, units: YOUTUBE_QUOTA_COSTS[endpoint] ?? 1 }
+}
 
-  // Both statements run in one D1 transaction. On a day whose budget row does not exist yet, the first
-  // seeds it from the endpoint rows already on the ledger — otherwise a restart would let the day
-  // start spending from zero again. The second is the reservation itself: it writes only while the
-  // total (actual usage already folded in + in-flight cost) stays inside the limit.
-  const [, reservation] = await db.batch([
+/**
+ * Atomically reserve both buckets for a composite call.
+ *
+ * The two budget rows are seeded from responded usage once per day. A single conditional UPDATE then
+ * changes both rows or neither, preserving the concurrency guarantee across the two buckets.
+ */
+export async function reserveYouTubeQuota(
+  env: Env,
+  db: D1Database,
+  cost: YouTubeQuotaCost,
+): Promise<YouTubeQuotaReservation> {
+  const config = await youtubeConfig(env, db)
+  const date = youtubeQuotaDate()
+  const [, , reservation] = await db.batch([
     db.prepare(
       `INSERT OR IGNORE INTO youtube_quota_usage (date, endpoint, units, count)
-       SELECT ?, ?, COALESCE((SELECT SUM(units) FROM youtube_quota_usage WHERE date = ? AND endpoint <> ?), 0), 0`,
-    ).bind(date, YOUTUBE_QUOTA_BUDGET_ROW, date, YOUTUBE_QUOTA_BUDGET_ROW),
+       SELECT ?, ?, COALESCE(SUM(units), 0), 0
+         FROM youtube_quota_usage
+        WHERE date = ? AND endpoint <> 'search' AND endpoint NOT GLOB '__budget__*'`,
+    ).bind(date, YOUTUBE_QUOTA_UNITS_BUDGET_ROW, date),
     db.prepare(
-      `UPDATE youtube_quota_usage SET units = units + ?
-        WHERE date = ? AND endpoint = ? AND units + ? <= ?`,
-    ).bind(cost, date, YOUTUBE_QUOTA_BUDGET_ROW, cost, config.limit),
+      `INSERT OR IGNORE INTO youtube_quota_usage (date, endpoint, units, count)
+       SELECT ?, ?, COALESCE(SUM(count), 0), 0
+         FROM youtube_quota_usage
+        WHERE date = ? AND endpoint = 'search'`,
+    ).bind(date, YOUTUBE_QUOTA_SEARCH_BUDGET_ROW, date),
+    db.prepare(
+      `UPDATE youtube_quota_usage
+          SET units = units + CASE endpoint WHEN ? THEN ? ELSE ? END
+        WHERE date = ? AND endpoint IN (?, ?)
+          AND (SELECT units FROM youtube_quota_usage
+                WHERE date = ? AND endpoint = ?) + ? <= ?
+          AND (SELECT units FROM youtube_quota_usage
+                WHERE date = ? AND endpoint = ?) + ? <= ?`,
+    ).bind(
+      YOUTUBE_QUOTA_SEARCH_BUDGET_ROW,
+      cost.search,
+      cost.units,
+      date,
+      YOUTUBE_QUOTA_SEARCH_BUDGET_ROW,
+      YOUTUBE_QUOTA_UNITS_BUDGET_ROW,
+      date,
+      YOUTUBE_QUOTA_SEARCH_BUDGET_ROW,
+      cost.search,
+      YOUTUBE_SEARCH_DAILY_LIMIT,
+      date,
+      YOUTUBE_QUOTA_UNITS_BUDGET_ROW,
+      cost.units,
+      config.limit,
+    ),
   ])
 
-  if ((reservation.meta.changes ?? 0) === 0) {
-    const row = await db
-      .prepare('SELECT units FROM youtube_quota_usage WHERE date = ? AND endpoint = ?')
-      .bind(date, YOUTUBE_QUOTA_BUDGET_ROW)
-      .first<{ units: number }>()
-    const used = asNumber(row?.units)
+  if ((reservation.meta.changes ?? 0) !== 2) {
+    const rows = await db.prepare(
+      `SELECT endpoint, units FROM youtube_quota_usage
+        WHERE date = ? AND endpoint IN (?, ?)`,
+    )
+      .bind(date, YOUTUBE_QUOTA_SEARCH_BUDGET_ROW, YOUTUBE_QUOTA_UNITS_BUDGET_ROW)
+      .all<{ endpoint: string; units: number }>()
+    const used = new Map((rows.results ?? []).map((row) => [row.endpoint, asNumber(row.units)]))
+    const searchUsed = used.get(YOUTUBE_QUOTA_SEARCH_BUDGET_ROW) ?? 0
+    const unitsUsed = used.get(YOUTUBE_QUOTA_UNITS_BUDGET_ROW) ?? 0
+    const searchExceeded = searchUsed + cost.search > YOUTUBE_SEARCH_DAILY_LIMIT
     throw new ApiError(
       429,
       'youtube_quota_exceeded',
-      'The YouTube API quota for today is used up',
-      { reason: 'quotaExceeded', used, limit: config.limit, cost },
+      searchExceeded
+        ? 'The YouTube search quota for today is used up'
+        : 'The YouTube API quota for today is used up',
+      {
+        reason: 'quotaExceeded',
+        used: unitsUsed,
+        limit: config.limit,
+        cost: cost.units,
+        searchUsed,
+        searchLimit: YOUTUBE_SEARCH_DAILY_LIMIT,
+        searchCost: cost.search,
+      },
     )
+  }
+
+  return { date, remaining: { ...cost }, config }
+}
+
+/** Mark one request as committed; its budget reservation stays in the ledger as real usage. */
+function consumeQuotaReservation(reservation: YouTubeQuotaReservation, endpoint: YouTubeEndpoint): void {
+  const cost = endpointQuotaCost(endpoint)
+  if (reservation.remaining.search < cost.search || reservation.remaining.units < cost.units) {
+    throw new ApiError(500, 'internal', 'The YouTube quota reservation is incomplete')
+  }
+  reservation.remaining.search -= cost.search
+  reservation.remaining.units -= cost.units
+}
+
+/**
+ * Return only the unused part of a reservation. Subtracting a delta, rather than rebuilding the
+ * budget from endpoint totals, cannot overwrite another request's in-flight reservation.
+ */
+export async function releaseYouTubeQuota(
+  db: D1Database,
+  reservation: YouTubeQuotaReservation,
+): Promise<void> {
+  const refund = { ...reservation.remaining }
+  reservation.remaining.search = 0
+  reservation.remaining.units = 0
+  if (refund.search === 0 && refund.units === 0) return
+  try {
+    await db.prepare(
+      `UPDATE youtube_quota_usage
+          SET units = MAX(0, units - CASE endpoint WHEN ? THEN ? ELSE ? END)
+        WHERE date = ? AND endpoint IN (?, ?)`,
+    )
+      .bind(
+        YOUTUBE_QUOTA_SEARCH_BUDGET_ROW,
+        refund.search,
+        refund.units,
+        reservation.date,
+        YOUTUBE_QUOTA_SEARCH_BUDGET_ROW,
+        YOUTUBE_QUOTA_UNITS_BUDGET_ROW,
+      )
+      .run()
+  }
+  catch (error) {
+    console.warn('[youtube] unused quota reservation could not be released', reservation.date, error)
   }
 }
 
@@ -328,12 +451,22 @@ function redact(message: string, key: string): string {
   return message.replaceAll(key, '[redacted]')
 }
 
-function upstreamRefusal(status: number, body: JsonObject | null, key: string): ApiError {
+export class YouTubeCommentsDisabledError extends Error {
+  constructor(message = 'Comments are disabled for this video') {
+    super(message)
+    this.name = 'YouTubeCommentsDisabledError'
+  }
+}
+
+function upstreamRefusal(status: number, body: JsonObject | null, key: string): ApiError | YouTubeCommentsDisabledError {
   const error = asObject(body?.error)
   const first = asObject(asArray(error.errors)[0])
   const message = redact(asString(error.message), key)
   const reason = asString(first.reason)
 
+  if (status === 403 && reason === 'commentsDisabled') {
+    return new YouTubeCommentsDisabledError(message || undefined)
+  }
   if (status === 403 || status === 429) {
     const effective = reason || (status === 429 ? 'rateLimitExceeded' : '')
     if (effective === 'quotaExceeded' || effective === 'rateLimitExceeded' || status === 429) {
@@ -345,7 +478,15 @@ function upstreamRefusal(status: number, body: JsonObject | null, key: string): 
       )
     }
   }
-  if (status === 400 || status === 404) {
+  if (reason === 'keyInvalid' || reason === 'keyExpired' || reason === 'accessNotConfigured') {
+    return new ApiError(
+      503,
+      'youtube_not_configured',
+      message || 'The YouTube API key is invalid or cannot access the YouTube Data API',
+      { reason },
+    )
+  }
+  if (status === 404) {
     return new ApiError(404, 'youtube_not_found', message || 'The YouTube resource was not found')
   }
   if (status >= 500) {
@@ -357,18 +498,22 @@ function upstreamRefusal(status: number, body: JsonObject | null, key: string): 
 /**
  * One upstream request: key injected, timeout enforced, body capped, refusal translated.
  *
- * The ledger write happens once a response arrives and before its answer is interpreted, so a
- * quota-refused request is counted too. A request that never got a response — a timeout or a
+ * The endpoint breakdown is written once a response arrives and before its answer is interpreted,
+ * so a quota-refused request is counted too. A request that never got a response — a timeout or a
  * network failure — is not counted, and neither is one refused for a missing key: no units were
- * spent upstream.
+ * spent upstream. The route's finally block releases those unused reservations.
  */
 export async function ytFetch(
   env: Env,
   db: D1Database,
   endpoint: YouTubeEndpoint,
   params: Record<string, string>,
+  reservation: YouTubeQuotaReservation,
+  keyOverride?: string,
 ): Promise<JsonObject> {
-  const config = await youtubeConfig(env, db)
+  const config = keyOverride === undefined
+    ? reservation.config
+    : await youtubeConfig(env, db, keyOverride)
   const url = new URL(`${config.base}/${endpoint}`)
   for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value)
   url.searchParams.set('key', config.key)
@@ -385,7 +530,8 @@ export async function ytFetch(
       timedOut ? 'The YouTube API did not answer within 15 seconds' : 'The YouTube API could not be reached',
     )
   }
-  await recordQuotaUsage(db, endpoint)
+  consumeQuotaReservation(reservation, endpoint)
+  await recordQuotaUsage(db, endpoint, reservation.date)
 
   const contentType = response.headers.get('content-type') ?? ''
   if (!isJsonContentType(contentType)) {

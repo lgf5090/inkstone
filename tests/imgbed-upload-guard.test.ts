@@ -1,0 +1,93 @@
+// @vitest-environment node
+import { Hono } from 'hono'
+import { DatabaseSync } from 'node:sqlite'
+import { describe, expect, it } from 'vitest'
+import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
+import { errorResponse } from '../src/worker/lib/errors'
+import { makeD1 } from './doubles/d1-sqlite'
+import { testBindings, testR2Bucket } from './doubles/bindings'
+import { blockIp, createToken } from '../src/worker/imgbed/tokens'
+import { imgbedUploadRoutes } from '../src/worker/imgbed/upload-routes'
+import { readUploadBody } from '../src/worker/imgbed/upload-guard'
+import type { AppBindings } from '../src/worker/env'
+
+function setup() {
+  const sqlite = new DatabaseSync(':memory:')
+  for (const statement of SCHEMA_STATEMENTS) sqlite.exec(statement)
+  const db = makeD1(sqlite)
+  const env = testBindings(db, { FILES: testR2Bucket(), TRUSTED_PROXY_CIDRS: '127.0.0.1' })
+  const app = new Hono<AppBindings>()
+  app.onError((error, c) => errorResponse(c, error))
+  app.route('/api/imgbed', imgbedUploadRoutes)
+  return { db, env, app }
+}
+
+async function token(db: D1Database) {
+  return (await createToken(db, { name: 'upload', scopes: ['upload'], expiresAt: null, autoDelete: false, createdBy: 'owner' })).token
+}
+
+describe('imgbed upload guard', () => {
+  it('blocks both single and multipart uploads for a blocked IP', async () => {
+    const { db, env, app } = setup()
+    await blockIp(db, '203.0.113.0/24')
+    const bearer = await token(db)
+    const headers = { authorization: `Bearer ${bearer}`, 'x-forwarded-for': '203.0.113.42' }
+    const form = new FormData()
+    form.append('file', new File([new TextEncoder().encode('hello')], 'hello.png', { type: 'image/png' }))
+    const single = await app.request('/api/imgbed/upload?uploadChannel=cfr2', {
+      method: 'POST', headers, body: form,
+    }, env)
+    expect(single.status).toBe(403)
+    const init = await app.request('/api/imgbed/uploads/init', {
+      method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ fileName: 'large.png', fileType: 'image/png', size: 1024, channel: 'cfr2' }),
+    }, env)
+    expect(init.status).toBe(403)
+  })
+
+  it('rejects active HTML content disguised as an image instead of trusting the reported MIME', async () => {
+    const { db, env, app } = setup()
+    const bearer = await token(db)
+    const form = new FormData()
+    form.append('file', new File([new TextEncoder().encode('<html><script>alert(1)</script></html>')], 'photo.png', { type: 'image/png' }))
+    const response = await app.request('/api/imgbed/upload?uploadChannel=cfr2', {
+      method: 'POST', headers: { authorization: `Bearer ${bearer}` }, body: form,
+    }, env)
+    expect(response.status).toBe(415)
+    expect(await response.json()).toMatchObject({ error: { code: 'invalid_file_type' } })
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM imgbed_files').first<{ n: number }>()).toEqual({ n: 0 })
+  })
+
+  it('rejects a completed multipart upload whose bytes do not match the declared size', async () => {
+    const { db, env, app } = setup()
+    const bearer = await token(db)
+    const init = await app.request('/api/imgbed/uploads/init', {
+      method: 'POST', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ fileName: 'chunk.txt', fileType: 'text/plain', size: 5, channel: 'cfr2' }),
+    }, env)
+    const upload = await init.json() as { uploadId: string }
+    const part = await app.request(`/api/imgbed/uploads/${upload.uploadId}/parts/0`, {
+      method: 'PUT', headers: { authorization: `Bearer ${bearer}` }, body: new TextEncoder().encode('aaaa'),
+    }, env)
+    expect(part.status).toBe(200)
+    const complete = await app.request(`/api/imgbed/uploads/${upload.uploadId}/complete`, {
+      method: 'POST', headers: { authorization: `Bearer ${bearer}` },
+    }, env)
+    expect(complete.status).toBe(400)
+    expect(await complete.json()).toMatchObject({ error: { code: 'size_mismatch' } })
+  })
+
+  it('caps request bodies while streaming', async () => {
+    await expect(readUploadBody(new Request('https://example.com', { method: 'POST', body: new Uint8Array([1, 2, 3, 4, 5]) }), 4))
+      .rejects.toMatchObject({ status: 413 })
+  })
+
+  it('uses the trusted proxy IP instead of collapsing self-hosted users to local', async () => {
+    const { db, env } = setup()
+    await blockIp(db, '203.0.113.5')
+    const request = new Request('https://example.com', { headers: { 'x-forwarded-for': '203.0.113.5' } })
+    const guarded = testBindings(db, { ...env, TRUSTED_PROXY_CIDRS: '127.0.0.1' })
+    const { assertUploadAllowed } = await import('../src/worker/imgbed/upload-guard')
+    await expect(assertUploadAllowed(guarded, request)).rejects.toMatchObject({ status: 403 })
+  })
+})

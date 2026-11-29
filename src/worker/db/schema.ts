@@ -77,6 +77,10 @@ import {
   IMGBED_REQUIRED_TABLES,
   IMGBED_FTS_STATEMENTS,
   IMGBED_SCHEMA_STATEMENTS,
+  IMGBED_SHARE_TOKEN_STATEMENTS,
+  IMGBED_ALBUM_STATEMENTS,
+  IMGBED_ALBUM_FILE_STATEMENTS,
+  IMGBED_DAV_SCHEMA_STATEMENTS,
 } from '../imgbed/schema'
 import {
   CLOUDFLARE_REQUIRED_COLUMNS,
@@ -5294,6 +5298,254 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     version: 483,
     skipIfColumnExists: { table: 'reader_books', column: 'metadata' },
     statements: [`ALTER TABLE reader_books ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}'`],
+  },
+  {
+    version: 484,
+    skipIfColumnExists: { table: 'imgbed_files', column: 'channel_id' },
+    statements: [
+      `ALTER TABLE imgbed_files ADD COLUMN channel_id TEXT NOT NULL DEFAULT ''`,
+      `UPDATE imgbed_files
+         SET channel_id = CASE
+           WHEN source = 'external' THEN 'external'
+           WHEN source = 'cfr2' AND channel_name = 'R2_env' THEN 'env_cfr2_00000000000000000000'
+           WHEN source = 'telegram' AND channel_name = 'Telegram_env' THEN 'env_telegram_0000000000000000'
+           WHEN source = 's3' AND channel_name = 'S3_env' THEN 'env_s3_0000000000000000000000'
+           WHEN source = 'discord' AND channel_name = 'Discord_env' THEN 'env_discord_00000000000000000'
+           WHEN source = 'huggingface' AND channel_name = 'HuggingFace_env' THEN 'env_huggingface_00000000000'
+           WHEN source = 'webdav' AND channel_name = 'WebDAV_env' THEN 'env_webdav_00000000000000000'
+           ELSE COALESCE((SELECT c.id FROM imgbed_channels c WHERE c.type = imgbed_files.source AND c.name = imgbed_files.channel_name LIMIT 1), '')
+         END
+       WHERE channel_id = ''`,
+      `CREATE INDEX IF NOT EXISTS idx_imgbed_files_channel_id ON imgbed_files(channel_id, created_at DESC)`,
+    ],
+  },
+  {
+    version: 485,
+    skipIfColumnExists: { table: 'imgbed_upload_sessions', column: 'channel_id' },
+    statements: [
+      `ALTER TABLE imgbed_upload_sessions ADD COLUMN channel_id TEXT NOT NULL DEFAULT ''`,
+      `UPDATE imgbed_upload_sessions
+         SET channel_id = CASE
+           WHEN channel = 'cfr2' AND channel_name = 'R2_env' THEN 'env_cfr2_00000000000000000000'
+           WHEN channel = 'telegram' AND channel_name = 'Telegram_env' THEN 'env_telegram_0000000000000000'
+           WHEN channel = 's3' AND channel_name = 'S3_env' THEN 'env_s3_0000000000000000000000'
+           WHEN channel = 'discord' AND channel_name = 'Discord_env' THEN 'env_discord_00000000000000000'
+           WHEN channel = 'huggingface' AND channel_name = 'HuggingFace_env' THEN 'env_huggingface_00000000000'
+           WHEN channel = 'webdav' AND channel_name = 'WebDAV_env' THEN 'env_webdav_00000000000000000'
+           ELSE COALESCE((SELECT c.id FROM imgbed_channels c WHERE c.type = imgbed_upload_sessions.channel AND c.name = imgbed_upload_sessions.channel_name LIMIT 1), '')
+         END
+       WHERE channel_id = ''`,
+    ],
+  },
+  {
+    version: 486,
+    skipIfColumnExists: { table: 'imgbed_upload_sessions', column: 'declared_size' },
+    statements: [`ALTER TABLE imgbed_upload_sessions ADD COLUMN declared_size INTEGER NOT NULL DEFAULT 0`],
+  },
+  {
+    version: 487,
+    skipIfColumnExists: { table: 'imgbed_files', column: 'category' },
+    statements: [
+      `ALTER TABLE imgbed_files ADD COLUMN category TEXT NOT NULL DEFAULT 'other'`,
+      `UPDATE imgbed_files
+         SET category = CASE
+           WHEN file_type LIKE 'image/%' OR lower(file_name) GLOB '*.png' OR lower(file_name) GLOB '*.jpg' OR lower(file_name) GLOB '*.jpeg' OR lower(file_name) GLOB '*.gif' OR lower(file_name) GLOB '*.webp' OR lower(file_name) GLOB '*.avif' OR lower(file_name) GLOB '*.svg' OR lower(file_name) GLOB '*.bmp' OR lower(file_name) GLOB '*.ico' OR lower(file_name) GLOB '*.tif' OR lower(file_name) GLOB '*.tiff' OR lower(file_name) GLOB '*.heic' THEN 'images'
+           WHEN file_type LIKE 'video/%' OR lower(file_name) GLOB '*.mp4' OR lower(file_name) GLOB '*.webm' OR lower(file_name) GLOB '*.mov' OR lower(file_name) GLOB '*.m4v' OR lower(file_name) GLOB '*.mkv' OR lower(file_name) GLOB '*.avi' OR lower(file_name) GLOB '*.3gp' OR lower(file_name) GLOB '*.mpeg' OR lower(file_name) GLOB '*.mpg' OR lower(file_name) GLOB '*.ts' OR lower(file_name) GLOB '*.flv' OR lower(file_name) GLOB '*.wmv' OR lower(file_name) GLOB '*.rmvb' THEN 'videos'
+           WHEN file_type LIKE 'audio/%' OR lower(file_name) GLOB '*.mp3' OR lower(file_name) GLOB '*.wav' OR lower(file_name) GLOB '*.flac' OR lower(file_name) GLOB '*.aac' OR lower(file_name) GLOB '*.m4a' OR lower(file_name) GLOB '*.ogg' OR lower(file_name) GLOB '*.opus' OR lower(file_name) GLOB '*.wma' OR lower(file_name) GLOB '*.ape' THEN 'audios'
+           WHEN file_type LIKE 'text/%' OR lower(file_name) GLOB '*.txt' OR lower(file_name) GLOB '*.md' OR lower(file_name) GLOB '*.markdown' OR lower(file_name) GLOB '*.json' OR lower(file_name) GLOB '*.xml' OR lower(file_name) GLOB '*.yaml' OR lower(file_name) GLOB '*.yml' OR lower(file_name) GLOB '*.csv' OR lower(file_name) GLOB '*.tsv' OR lower(file_name) GLOB '*.log' OR lower(file_name) GLOB '*.ini' OR lower(file_name) GLOB '*.conf' OR lower(file_name) GLOB '*.html' OR lower(file_name) GLOB '*.htm' OR lower(file_name) GLOB '*.css' OR lower(file_name) GLOB '*.js' OR lower(file_name) GLOB '*.mjs' OR lower(file_name) GLOB '*.ts' OR lower(file_name) GLOB '*.sh' OR lower(file_name) GLOB '*.py' OR lower(file_name) GLOB '*.sql' THEN 'txt'
+           WHEN lower(file_name) GLOB '*.pdf' OR lower(file_name) GLOB '*.doc' OR lower(file_name) GLOB '*.docx' OR lower(file_name) GLOB '*.odt' OR lower(file_name) GLOB '*.rtf' OR lower(file_name) GLOB '*.xls' OR lower(file_name) GLOB '*.xlsx' OR lower(file_name) GLOB '*.ods' OR lower(file_name) GLOB '*.ppt' OR lower(file_name) GLOB '*.pptx' OR lower(file_name) GLOB '*.odp' THEN 'documents'
+           WHEN lower(file_name) GLOB '*.zip' OR lower(file_name) GLOB '*.rar' OR lower(file_name) GLOB '*.7z' OR lower(file_name) GLOB '*.tar' OR lower(file_name) GLOB '*.gz' OR lower(file_name) GLOB '*.tgz' OR lower(file_name) GLOB '*.bz2' OR lower(file_name) GLOB '*.xz' THEN 'archives'
+           ELSE 'other'
+         END
+       WHERE category = 'other'`,
+      `CREATE INDEX IF NOT EXISTS idx_imgbed_files_category ON imgbed_files(category, created_at DESC)`,
+    ],
+  },
+  {
+    version: 488,
+    skipIfColumnMissing: { table: 'imgbed_upload_sessions', column: 'parts' },
+    statements: [`ALTER TABLE imgbed_upload_sessions DROP COLUMN parts`],
+  },
+  {
+    version: 489,
+    skipIfColumnExists: { table: 'imgbed_files', column: 'sha256' },
+    statements: [
+      `ALTER TABLE imgbed_files ADD COLUMN sha256 TEXT`,
+      `CREATE INDEX IF NOT EXISTS idx_imgbed_files_sha256 ON imgbed_files(sha256, file_size_bytes)`,
+    ],
+  },
+  {
+    version: 490,
+    skipIfColumnExists: { table: 'imgbed_files', column: 'deleted_at' },
+    statements: [
+      `ALTER TABLE imgbed_files ADD COLUMN deleted_at INTEGER`,
+      `CREATE INDEX IF NOT EXISTS idx_imgbed_files_deleted_at ON imgbed_files(deleted_at, id)`,
+    ],
+  },
+  {
+    version: 491,
+    skipIfColumnExists: { table: 'imgbed_files', column: 'thumbnail_key' },
+    statements: [`ALTER TABLE imgbed_files ADD COLUMN thumbnail_key TEXT NOT NULL DEFAULT ''`],
+  },
+  {
+    version: 492,
+    skipIfColumnExists: { table: 'imgbed_files', column: 'view_count' },
+    statements: [`ALTER TABLE imgbed_files ADD COLUMN view_count INTEGER NOT NULL DEFAULT 0`],
+  },
+  {
+    version: 493,
+    skipIfColumnExists: { table: 'imgbed_files', column: 'bandwidth_bytes' },
+    statements: [`ALTER TABLE imgbed_files ADD COLUMN bandwidth_bytes INTEGER NOT NULL DEFAULT 0`],
+  },
+  {
+    version: 494,
+    statements: IMGBED_SHARE_TOKEN_STATEMENTS,
+  },
+  {
+    version: 495,
+    statements: IMGBED_ALBUM_STATEMENTS,
+  },
+  {
+    version: 496,
+    statements: IMGBED_ALBUM_FILE_STATEMENTS,
+  },
+  {
+    version: 497,
+    statements: [...IMGBED_DAV_SCHEMA_STATEMENTS],
+  },
+  {
+    version: 498,
+    skipIfColumnExists: { table: 'scriptshub_publications', column: 'allow_versions' },
+    statements: [
+      `ALTER TABLE scriptshub_publications ADD COLUMN allow_versions INTEGER NOT NULL DEFAULT 0`,
+    ],
+  },
+  {
+    version: 499,
+    skipIfColumnExists: { table: 'scriptshub_snippets', column: 'row_version' },
+    statements: [
+      `ALTER TABLE scriptshub_snippets ADD COLUMN row_version INTEGER NOT NULL DEFAULT 0`,
+    ],
+  },
+  {
+    version: 500,
+    statements: [
+      `CREATE TRIGGER IF NOT EXISTS trg_scriptshub_snippets_save_guard
+         BEFORE UPDATE OF row_version ON scriptshub_snippets
+         WHEN NEW.row_version < 0
+         BEGIN
+           SELECT RAISE(ABORT, 'stale_revision');
+         END`,
+    ],
+  },
+  {
+    version: 501,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS scriptshub_restore_stage (
+         user_id TEXT NOT NULL,
+         table_name TEXT NOT NULL,
+         position INTEGER NOT NULL,
+         row_json TEXT NOT NULL,
+         PRIMARY KEY (user_id, table_name, position)
+       )`,
+    ],
+  },
+  {
+    version: 502,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS scriptshub_rate_limits (
+         user_id TEXT NOT NULL,
+         scope TEXT NOT NULL,
+         window_start INTEGER NOT NULL,
+         count INTEGER NOT NULL DEFAULT 0,
+         PRIMARY KEY (user_id, scope, window_start)
+       )`,
+    ],
+  },
+  {
+    version: 503,
+    statements: [
+      `CREATE VIRTUAL TABLE IF NOT EXISTS scriptshub_files_fts USING fts5(
+         file_id UNINDEXED,
+         user_id UNINDEXED,
+         snippet_id UNINDEXED,
+         name,
+         content,
+         tokenize = "trigram"
+       )`,
+      `CREATE TRIGGER IF NOT EXISTS trg_scriptshub_files_fts_insert AFTER INSERT ON scriptshub_files BEGIN
+         INSERT INTO scriptshub_files_fts (rowid, file_id, user_id, snippet_id, name, content)
+         VALUES (NEW.rowid, NEW.id, NEW.user_id, NEW.snippet_id, NEW.name, NEW.content);
+       END`,
+      `CREATE TRIGGER IF NOT EXISTS trg_scriptshub_files_fts_delete AFTER DELETE ON scriptshub_files BEGIN
+         DELETE FROM scriptshub_files_fts WHERE rowid = OLD.rowid;
+       END`,
+      `CREATE TRIGGER IF NOT EXISTS trg_scriptshub_files_fts_update AFTER UPDATE ON scriptshub_files BEGIN
+         DELETE FROM scriptshub_files_fts WHERE rowid = OLD.rowid;
+         INSERT INTO scriptshub_files_fts (rowid, file_id, user_id, snippet_id, name, content)
+         VALUES (NEW.rowid, NEW.id, NEW.user_id, NEW.snippet_id, NEW.name, NEW.content);
+       END`,
+      `INSERT INTO scriptshub_files_fts (rowid, file_id, user_id, snippet_id, name, content)
+       SELECT rowid, id, user_id, snippet_id, name, content FROM scriptshub_files`,
+    ],
+  },
+  {
+    version: 504,
+    skipIfColumnExists: { table: 'scriptshub_snippets', column: 'deleted_at' },
+    statements: [
+      `ALTER TABLE scriptshub_snippets ADD COLUMN deleted_at INTEGER`,
+      `CREATE INDEX IF NOT EXISTS idx_scriptshub_snippets_user_trash
+         ON scriptshub_snippets(user_id, deleted_at, updated_at DESC)`,
+    ],
+  },
+  {
+    version: 505,
+    skipIfColumnExists: { table: 'scriptshub_revisions', column: 'is_protected' },
+    statements: [
+      `ALTER TABLE scriptshub_revisions ADD COLUMN is_protected INTEGER NOT NULL DEFAULT 0`,
+    ],
+  },
+  {
+    version: 506,
+    skipIfColumnExists: { table: 'scriptshub_snippets', column: 'content_safe' },
+    statements: [
+      `ALTER TABLE scriptshub_snippets ADD COLUMN content_safe INTEGER NOT NULL DEFAULT 0`,
+      `UPDATE scriptshub_publications SET is_enabled = 0 WHERE is_enabled = 1 AND allow_versions = 1`,
+    ],
+  },
+  {
+    version: 507,
+    skipIfColumnExists: { table: 'scriptshub_snippets', column: 'history_safe' },
+    statements: [
+      `ALTER TABLE scriptshub_snippets ADD COLUMN history_safe INTEGER NOT NULL DEFAULT 0`,
+    ],
+  },
+  {
+    version: 508,
+    skipIfColumnExists: { table: 'scriptshub_snippets', column: 'file_count' },
+    statements: [
+      `ALTER TABLE scriptshub_snippets ADD COLUMN file_count INTEGER NOT NULL DEFAULT 0`,
+    ],
+  },
+  {
+    version: 509,
+    skipIfColumnExists: { table: 'scriptshub_snippets', column: 'char_count' },
+    statements: [
+      `ALTER TABLE scriptshub_snippets ADD COLUMN char_count INTEGER NOT NULL DEFAULT 0`,
+    ],
+  },
+  {
+    version: 510,
+    skipIfColumnExists: { table: 'scriptshub_snippets', column: 'preview' },
+    statements: [
+      `ALTER TABLE scriptshub_snippets ADD COLUMN preview TEXT NOT NULL DEFAULT ''`,
+      `UPDATE scriptshub_snippets SET
+         file_count = (SELECT COUNT(*) FROM scriptshub_files f WHERE f.user_id = scriptshub_snippets.user_id AND f.snippet_id = scriptshub_snippets.id),
+         char_count = (SELECT COALESCE(SUM(length(f.content)), 0) FROM scriptshub_files f WHERE f.user_id = scriptshub_snippets.user_id AND f.snippet_id = scriptshub_snippets.id),
+         preview = COALESCE((SELECT substr(replace(replace(f.content, char(13), ' '), char(10), ' '), 1, 200)
+           FROM scriptshub_files f WHERE f.user_id = scriptshub_snippets.user_id AND f.snippet_id = scriptshub_snippets.id
+           ORDER BY f.position, f.created_at LIMIT 1), '')`,
+    ],
   },
 ]
 

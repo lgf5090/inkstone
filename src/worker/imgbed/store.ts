@@ -2,6 +2,7 @@ import {
   IMGBED_SETTINGS_DEFAULTS,
   type ImgbedSettingsMap,
 } from '@shared/imgbed/settings'
+import { categoryFor } from '@shared/imgbed/model'
 import type {
   ImgbedFile,
   ImgbedListQuery,
@@ -12,9 +13,12 @@ import type {
 export interface FileRow {
   id: string
   object_key: string
+  thumbnail_key: string
   file_name: string
   file_type: string
+  category: string
   file_size_bytes: number
+  sha256: string | null
   width: number | null
   height: number | null
   upload_ip: string | null
@@ -26,11 +30,15 @@ export interface FileRow {
   external_link: string | null
   channel: string
   channel_name: string
+  channel_id: string
   is_chunked: number
   parts: string | null
   uploader_id: string | null
   favorite: number
   pinned: number
+  deleted_at: number | null
+  view_count: number
+  bandwidth_bytes: number
   created_at: number
   updated_at: number
 }
@@ -38,14 +46,17 @@ export interface FileRow {
 export function rowToFile(row: FileRow, tags: string[] = []): ImgbedFile {
   let parts: ImgbedPart[] | null = null
   if (row.parts) {
-    try { parts = JSON.parse(row.parts) as ImgbedPart[] } catch { parts = null }
+    try { parts = JSON.parse(row.parts) as ImgbedPart[] } catch { throw new Error('invalid_imgbed_parts') }
   }
   return {
     id: row.id,
     objectKey: row.object_key,
+    thumbnailKey: row.thumbnail_key,
     fileName: row.file_name,
     fileType: row.file_type,
+    category: row.category as ImgbedFile['category'],
     sizeBytes: row.file_size_bytes,
+    sha256: row.sha256,
     width: row.width,
     height: row.height,
     uploadIp: row.upload_ip,
@@ -57,15 +68,30 @@ export function rowToFile(row: FileRow, tags: string[] = []): ImgbedFile {
     externalLink: row.external_link,
     channel: row.channel,
     channelName: row.channel_name,
+    channelId: row.channel_id,
     isChunked: row.is_chunked === 1,
     parts,
     uploaderId: row.uploader_id,
     favorite: row.favorite === 1,
     pinned: row.pinned === 1,
+    deletedAt: row.deleted_at,
+    viewCount: Number(row.view_count),
+    bandwidthBytes: Number(row.bandwidth_bytes),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     tags,
   }
+}
+
+function mergeSettingValue(base: unknown, patch: Record<string, unknown>): unknown {
+  const out: Record<string, unknown> = base && typeof base === 'object' && !Array.isArray(base) ? { ...(base as Record<string, unknown>) } : {}
+  for (const [key, value] of Object.entries(patch)) {
+    const current = out[key]
+    out[key] = value && typeof value === 'object' && !Array.isArray(value)
+      ? mergeSettingValue(current, value as Record<string, unknown>)
+      : value
+  }
+  return out
 }
 
 export async function getSettingsGroup<K extends keyof ImgbedSettingsMap>(
@@ -79,9 +105,9 @@ export async function getSettingsGroup<K extends keyof ImgbedSettingsMap>(
   try {
     const parsed = JSON.parse(row.value) as unknown
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return structuredClone(defaults)
-    return { ...structuredClone(defaults), ...(parsed as object) } as ImgbedSettingsMap[K]
+    return mergeSettingValue(structuredClone(defaults), parsed as Record<string, unknown>) as ImgbedSettingsMap[K]
   } catch {
-    return structuredClone(defaults)
+    throw new Error('invalid_imgbed_settings_json')
   }
 }
 
@@ -100,7 +126,7 @@ export async function getSecretRow<T>(db: D1Database, key: string): Promise<T | 
   const row = await db.prepare('SELECT value FROM imgbed_settings WHERE key = ?1')
     .bind(key).first<{ value: string }>()
   if (!row?.value) return null
-  try { return JSON.parse(row.value) as T } catch { return null }
+  try { return JSON.parse(row.value) as T } catch { throw new Error('invalid_imgbed_secret_json') }
 }
 
 export async function saveSecretRow(db: D1Database, key: string, value: unknown): Promise<void> {
@@ -119,19 +145,78 @@ export async function getFileRow(db: D1Database, id: string): Promise<FileRow | 
   return await db.prepare('SELECT * FROM imgbed_files WHERE id = ?1').bind(id).first<FileRow>()
 }
 
-export async function getFile(db: D1Database, id: string): Promise<ImgbedFile | null> {
+export async function findActiveFileBySha256(db: D1Database, sizeBytes: number, sha256: string): Promise<ImgbedFile | null> {
+  const row = await db.prepare(
+    `SELECT * FROM imgbed_files
+     WHERE sha256 = ?1 AND file_size_bytes = ?2 AND object_key != '' AND list_type != 'Block' AND deleted_at IS NULL
+     ORDER BY created_at DESC, id DESC LIMIT 1`,
+  ).bind(sha256, sizeBytes).first<FileRow>()
+  return row ? rowToFile(row) : null
+}
+
+export async function getFile(db: D1Database, id: string, includeDeleted = false): Promise<ImgbedFile | null> {
   const row = await getFileRow(db, id)
-  if (!row) return null
+  if (!row || (!includeDeleted && row.deleted_at !== null)) return null
   const tags = await getFileTags(db, id)
   return rowToFile(row, tags)
+}
+
+async function tagsByFile(db: D1Database, ids: readonly string[]): Promise<Map<string, string[]>> {
+  const tags = new Map<string, string[]>()
+  for (let offset = 0; offset < ids.length; offset += 90) {
+    const chunk = ids.slice(offset, offset + 90)
+    const placeholders = chunk.map((_, index) => `?${index + 1}`).join(',')
+    const { results } = await db.prepare(
+      `SELECT file_id, tag FROM imgbed_file_tags WHERE file_id IN (${placeholders}) ORDER BY tag`,
+    ).bind(...chunk).all<{ file_id: string; tag: string }>()
+    for (const row of results ?? []) {
+      const list = tags.get(row.file_id) ?? []
+      list.push(row.tag)
+      tags.set(row.file_id, list)
+    }
+  }
+  return tags
+}
+
+export async function getFilesByIds(db: D1Database, ids: readonly string[], includeDeleted = false): Promise<ImgbedFile[]> {
+  const unique = [...new Set(ids)]
+  const rows: FileRow[] = []
+  for (let offset = 0; offset < unique.length; offset += 90) {
+    const chunk = unique.slice(offset, offset + 90)
+    const placeholders = chunk.map((_, index) => `?${index + 1}`).join(',')
+    const deletedClause = includeDeleted ? '' : ' AND deleted_at IS NULL'
+    const { results } = await db.prepare(`SELECT * FROM imgbed_files WHERE id IN (${placeholders})${deletedClause}`).bind(...chunk).all<FileRow>()
+    rows.push(...(results ?? []))
+  }
+  const tags = await tagsByFile(db, rows.map((row) => row.id))
+  return rows.map((row) => rowToFile(row, tags.get(row.id) ?? []))
+}
+
+export async function listFilesForBackup(
+  db: D1Database,
+  after: { createdAt: number; id: string } | null,
+  count = 500,
+): Promise<ImgbedFile[]> {
+  const rows = after
+    ? await db.prepare(
+      `SELECT * FROM imgbed_files
+       WHERE created_at < ?1 OR (created_at = ?1 AND id < ?2)
+       ORDER BY created_at DESC, id DESC LIMIT ?3`,
+    ).bind(after.createdAt, after.id, count).all<FileRow>()
+    : await db.prepare('SELECT * FROM imgbed_files ORDER BY created_at DESC, id DESC LIMIT ?1').bind(count).all<FileRow>()
+  const tags = await tagsByFile(db, (rows.results ?? []).map((row) => row.id))
+  return (rows.results ?? []).map((row) => rowToFile(row, tags.get(row.id) ?? []))
 }
 
 export interface InsertFileInput {
   id: string
   objectKey: string
+  thumbnailKey?: string
   fileName: string
   fileType: string
+  category?: string
   sizeBytes: number
+  sha256?: string | null
   width: number | null
   height: number | null
   uploadIp: string | null
@@ -142,9 +227,12 @@ export interface InsertFileInput {
   externalLink?: string | null
   channel: string
   channelName: string
+  channelId: string
   isChunked?: boolean
   parts?: ImgbedPart[] | null
   uploaderId: string | null
+  viewCount?: number
+  bandwidthBytes?: number
   createdAt: number
 }
 
@@ -152,25 +240,37 @@ export async function insertFile(db: D1Database, file: InsertFileInput): Promise
   const directory = file.id.includes('/') ? file.id.slice(0, file.id.lastIndexOf('/') + 1) : ''
   await db.prepare(
     `INSERT INTO imgbed_files (
-       id, object_key, file_name, file_type, file_size_bytes, width, height, upload_ip,
-       upload_address, list_type, label, directory, source, external_link, channel, channel_name,
-       is_chunked, parts, uploader_id, created_at, updated_at
-     ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?20)
+       id, object_key, file_name, file_type, category, thumbnail_key, file_size_bytes, sha256, width, height, upload_ip,
+       upload_address, list_type, label, directory, source, external_link, channel, channel_name, channel_id,
+       is_chunked, parts, uploader_id, view_count, bandwidth_bytes, created_at, updated_at
+     ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?26)
      ON CONFLICT(id) DO UPDATE SET
-       object_key=excluded.object_key, file_name=excluded.file_name, file_type=excluded.file_type,
-       file_size_bytes=excluded.file_size_bytes, width=excluded.width, height=excluded.height,
+       object_key=excluded.object_key, file_name=excluded.file_name, file_type=excluded.file_type, category=excluded.category,
+       thumbnail_key=excluded.thumbnail_key, file_size_bytes=excluded.file_size_bytes, sha256=excluded.sha256, width=excluded.width, height=excluded.height,
        upload_ip=excluded.upload_ip, upload_address=excluded.upload_address,
        list_type=excluded.list_type, label=excluded.label, directory=excluded.directory,
        source=excluded.source, external_link=excluded.external_link, channel=excluded.channel,
-       channel_name=excluded.channel_name, is_chunked=excluded.is_chunked, parts=excluded.parts,
-       uploader_id=excluded.uploader_id, updated_at=excluded.updated_at`,
+       channel_name=excluded.channel_name, channel_id=excluded.channel_id,
+       is_chunked=excluded.is_chunked, parts=excluded.parts,
+       uploader_id=excluded.uploader_id, view_count=excluded.view_count, bandwidth_bytes=excluded.bandwidth_bytes,
+       deleted_at=NULL, updated_at=excluded.updated_at`,
   ).bind(
-    file.id, file.objectKey, file.fileName, file.fileType, file.sizeBytes, file.width, file.height,
+    file.id, file.objectKey, file.fileName, file.fileType, file.category ?? categoryFor(file.fileType, file.fileName), file.thumbnailKey ?? '', file.sizeBytes, file.sha256 ?? null, file.width, file.height,
     file.uploadIp, file.uploadAddress, file.listType ?? 'None', file.label ?? 'None', directory,
-    file.source, file.externalLink ?? null, file.channel, file.channelName,
+    file.source, file.externalLink ?? null, file.channel, file.channelName, file.channelId,
     file.isChunked ? 1 : 0, file.parts ? JSON.stringify(file.parts) : null, file.uploaderId,
-    file.createdAt,
+    file.viewCount ?? 0, file.bandwidthBytes ?? 0, file.createdAt,
   ).run()
+}
+
+export async function restoreFileState(
+  db: D1Database,
+  id: string,
+  state: { createdAt: number; updatedAt: number; favorite: boolean; pinned: boolean; deletedAt: number | null },
+): Promise<void> {
+  await db.prepare(
+    'UPDATE imgbed_files SET created_at = ?2, updated_at = ?3, favorite = ?4, pinned = ?5, deleted_at = ?6 WHERE id = ?1',
+  ).bind(id, state.createdAt, state.updatedAt, state.favorite ? 1 : 0, state.pinned ? 1 : 0, state.deletedAt).run()
 }
 
 export async function updateFileMetadata(
@@ -185,15 +285,69 @@ export async function updateFileMetadata(
   if (patch.fileType !== undefined) { sets.push(`file_type = ?${index++}`); binds.push(patch.fileType) }
   if (patch.listType !== undefined) { sets.push(`list_type = ?${index++}`); binds.push(patch.listType) }
   if (patch.label !== undefined) { sets.push(`label = ?${index++}`); binds.push(patch.label) }
-  await db.prepare(`UPDATE imgbed_files SET ${sets.join(', ')} WHERE id = ?1`)
+  await db.prepare(`UPDATE imgbed_files SET ${sets.join(', ')} WHERE id = ?1 AND deleted_at IS NULL`)
     .bind(...binds as [unknown, ...unknown[]]).run()
 }
 
+export async function deleteFileRows(db: D1Database, ids: readonly string[]): Promise<void> {
+  if (!ids.length) return
+  const statements: D1PreparedStatement[] = []
+  for (let offset = 0; offset < ids.length; offset += 90) {
+    const chunk = ids.slice(offset, offset + 90)
+    const placeholders = chunk.map((_, index) => `?${index + 1}`).join(',')
+    statements.push(db.prepare(`DELETE FROM imgbed_file_tags WHERE file_id IN (${placeholders})`).bind(...chunk))
+    statements.push(db.prepare(`DELETE FROM imgbed_share_tokens WHERE file_id IN (${placeholders})`).bind(...chunk))
+    statements.push(db.prepare(`DELETE FROM imgbed_album_files WHERE file_id IN (${placeholders})`).bind(...chunk))
+    statements.push(db.prepare(`DELETE FROM imgbed_files WHERE id IN (${placeholders})`).bind(...chunk))
+  }
+  await db.batch(statements)
+}
+
 export async function deleteFileRow(db: D1Database, id: string): Promise<void> {
-  await db.batch([
-    db.prepare('DELETE FROM imgbed_file_tags WHERE file_id = ?1').bind(id),
-    db.prepare('DELETE FROM imgbed_files WHERE id = ?1').bind(id),
-  ])
+  await deleteFileRows(db, [id])
+}
+
+export async function softDeleteFiles(db: D1Database, ids: readonly string[], now = Date.now()): Promise<number> {
+  const unique = [...new Set(ids)]
+  let deleted = 0
+  for (let offset = 0; offset < unique.length; offset += 90) {
+    const chunk = unique.slice(offset, offset + 90)
+    const placeholders = chunk.map((_, index) => `?${index + 2}`).join(',')
+    const result = await db.prepare(
+      `UPDATE imgbed_files SET deleted_at = ?1, updated_at = ?1 WHERE id IN (${placeholders}) AND deleted_at IS NULL`,
+    ).bind(now, ...chunk).run()
+    deleted += result.meta.changes ?? 0
+  }
+  return deleted
+}
+
+export async function restoreTrashFiles(db: D1Database, ids: readonly string[], now = Date.now()): Promise<number> {
+  const unique = [...new Set(ids)]
+  let restored = 0
+  for (let offset = 0; offset < unique.length; offset += 90) {
+    const chunk = unique.slice(offset, offset + 90)
+    const placeholders = chunk.map((_, index) => `?${index + 2}`).join(',')
+    const result = await db.prepare(
+      `UPDATE imgbed_files SET deleted_at = NULL, updated_at = ?1 WHERE id IN (${placeholders}) AND deleted_at IS NOT NULL`,
+    ).bind(now, ...chunk).run()
+    restored += result.meta.changes ?? 0
+  }
+  return restored
+}
+
+export async function expiredTrashFiles(db: D1Database, cutoff: number, limit: number): Promise<ImgbedFile[]> {
+  const { results } = await db.prepare(
+    `SELECT * FROM imgbed_files WHERE deleted_at IS NOT NULL AND deleted_at < ?1 ORDER BY deleted_at, id LIMIT ?2`,
+  ).bind(cutoff, limit).all<FileRow>()
+  return (results ?? []).map((row) => rowToFile(row))
+}
+
+export async function recordFileAccess(db: D1Database, id: string, views: number, bandwidthBytes: number, createdAt: number): Promise<void> {
+  await db.prepare(
+    `UPDATE imgbed_files
+       SET view_count = view_count + ?2, bandwidth_bytes = bandwidth_bytes + ?3
+     WHERE id = ?1 AND deleted_at IS NULL AND created_at = ?4`,
+  ).bind(id, views, bandwidthBytes, createdAt).run()
 }
 
 export async function getFileTags(db: D1Database, id: string): Promise<string[]> {
@@ -215,18 +369,17 @@ export async function setFileTags(db: D1Database, id: string, tags: string[]): P
 
 export async function addFileTags(db: D1Database, id: string, tags: string[]): Promise<void> {
   const now = Date.now()
-  for (const tag of tags) {
-    await db.prepare('INSERT OR IGNORE INTO imgbed_file_tags (file_id, tag, created_at) VALUES (?1, ?2, ?3)')
-      .bind(id, tag, now).run()
-  }
-  await db.prepare('UPDATE imgbed_files SET updated_at = ?2 WHERE id = ?1').bind(id, now).run()
+  const statements = tags.map((tag) => db.prepare('INSERT OR IGNORE INTO imgbed_file_tags (file_id, tag, created_at) VALUES (?1, ?2, ?3)')
+    .bind(id, tag, now))
+  statements.push(db.prepare('UPDATE imgbed_files SET updated_at = ?2 WHERE id = ?1').bind(id, now))
+  await db.batch(statements)
 }
 
 export async function removeFileTags(db: D1Database, id: string, tags: string[]): Promise<void> {
-  for (const tag of tags) {
-    await db.prepare('DELETE FROM imgbed_file_tags WHERE file_id = ?1 AND tag = ?2').bind(id, tag).run()
-  }
-  await db.prepare('UPDATE imgbed_files SET updated_at = ?2 WHERE id = ?1').bind(id, Date.now()).run()
+  const now = Date.now()
+  const statements = tags.map((tag) => db.prepare('DELETE FROM imgbed_file_tags WHERE file_id = ?1 AND tag = ?2').bind(id, tag))
+  statements.push(db.prepare('UPDATE imgbed_files SET updated_at = ?2 WHERE id = ?1').bind(id, now))
+  await db.batch(statements)
 }
 
 export async function autocompleteTags(db: D1Database, prefix: string, limit: number): Promise<string[]> {
@@ -238,23 +391,11 @@ export async function autocompleteTags(db: D1Database, prefix: string, limit: nu
   return results.map((row) => row.tag)
 }
 
-const FILE_TYPE_EXTENSIONS: Record<string, string[]> = {
-  image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'bmp', 'ico', 'tif', 'tiff', 'heic'],
-  video: ['mp4', 'webm', 'mov', 'm4v', 'mkv', 'avi', '3gp', 'mpeg', 'mpg', 'ts', 'flv', 'wmv', 'rmvb'],
-  audio: ['mp3', 'wav', 'flac', 'aac', 'm4a', 'ogg', 'opus', 'wma', 'ape'],
-}
-
 function fileTypeCondition(category: string, bind: (value: unknown) => string): string {
-  const extensions = FILE_TYPE_EXTENSIONS[category]
-  if (extensions) {
-    const mime = category === 'image' ? 'image/' : category === 'video' ? 'video/' : 'audio/'
-    const extensionSql = extensions.map((ext) => `lower(f.id) LIKE ${bind(`%.${ext}`)}`).join(' OR ')
-    return `(f.file_type LIKE ${bind(`${mime}%`)} OR ${extensionSql})`
-  }
-  if (category === 'other') {
-    const parts = Object.entries(FILE_TYPE_EXTENSIONS).map(([key]) => fileTypeCondition(key, bind))
-    return `NOT (${parts.join(' OR ')})`
-  }
+  if (category === 'image') return `f.category = ${bind('images')}`
+  if (category === 'video') return `f.category = ${bind('videos')}`
+  if (category === 'audio') return `f.category = ${bind('audios')}`
+  if (category === 'other') return `f.category NOT IN (${bind('images')}, ${bind('videos')}, ${bind('audios')})`
   return '1 = 1'
 }
 
@@ -265,18 +406,22 @@ function normalizeDirectory(input: string | undefined): string {
   return dir
 }
 
+function likePrefix(value: string): string {
+  return `${value.replace(/[\\%_]/g, '\\$&')}%`
+}
+
 interface SqlParts {
   where: string
   binds: unknown[]
 }
 
 function buildListWhere(query: ImgbedListQuery, dirPrefix: string, includeDirectory: boolean): SqlParts {
-  const clauses: string[] = []
+  const clauses: string[] = [query.deleted === true ? 'f.deleted_at IS NOT NULL' : 'f.deleted_at IS NULL']
   const binds: unknown[] = []
   const bind = (value: unknown) => { binds.push(value); return `?${binds.length}` }
 
   if (includeDirectory) {
-    if (dirPrefix) clauses.push(`f.directory LIKE ${bind(`${dirPrefix}%`)}`)
+    if (dirPrefix) clauses.push(`f.directory LIKE ${bind(likePrefix(dirPrefix))} ESCAPE '\\'`)
     else clauses.push('1 = 1')
   }
   const search = String(query.search ?? '').trim().toLowerCase()
@@ -348,7 +493,8 @@ function buildListWhere(query: ImgbedListQuery, dirPrefix: string, includeDirect
 
 function sortSql(query: ImgbedListQuery): string {
   const field = query.sort === 'size' ? 'f.file_size_bytes'
-    : query.sort === 'rawName' ? 'f.id'
+    : query.sort === 'deletedAt' ? 'f.deleted_at'
+      : query.sort === 'rawName' ? 'f.id'
       : query.sort === 'fileName' ? 'f.file_name'
         : 'f.created_at'
   const order = query.sortOrder === 'asc' ? 'ASC' : 'DESC'
@@ -359,8 +505,8 @@ export async function listFiles(db: D1Database, query: ImgbedListQuery): Promise
   const dir = normalizeDirectory(query.dir)
   const recursive = query.recursive === true
   const base = buildListWhere(query, dir, false)
-  const dirClause = dir ? `f.directory ${recursive ? 'LIKE' : '='} ?` : recursive ? '1 = 1' : "f.directory = ''"
-  const dirBind = dir ? `${dir}${recursive ? '%' : ''}` : undefined
+  const dirClause = dir ? `f.directory ${recursive ? "LIKE ? ESCAPE '\\'" : '= ?'}` : recursive ? '1 = 1' : "f.directory = ''"
+  const dirBind = dir ? (recursive ? likePrefix(dir) : dir) : undefined
   const where = `${base.where} AND ${dirClause}`
   const binds = dirBind === undefined ? [...base.binds] : [...base.binds, dirBind]
 
@@ -372,8 +518,8 @@ export async function listFiles(db: D1Database, query: ImgbedListQuery): Promise
     ? await db.prepare(`SELECT COUNT(*) AS n FROM imgbed_files f WHERE ${directWhere}`).bind(...directBinds).first<{ n: number }>()
     : totalRow
 
-  const dirWhere = `${base.where} AND ${dir ? 'f.directory LIKE ?' : '1 = 1'}`
-  const dirBinds = dir ? [...base.binds, `${dir}%`] : [...base.binds]
+  const dirWhere = `${base.where} AND ${dir ? "f.directory LIKE ? ESCAPE '\\'" : '1 = 1'}`
+  const dirBinds = dir ? [...base.binds, likePrefix(dir)] : [...base.binds]
   const dirRows = query.skipDirectories === true
     ? { results: [] as { directory: string }[] }
     : await db.prepare(
@@ -389,10 +535,18 @@ export async function listFiles(db: D1Database, query: ImgbedListQuery): Promise
 
   const start = Math.max(0, Number(query.start) || 0)
   const count = query.count === -1 ? -1 : Math.min(Math.max(1, Number(query.count) || 50), 1000)
-  const limitSql = count === -1 ? '' : ` LIMIT ${count} OFFSET ${start}`
+  const keyset = count !== -1 && query.afterId && Number.isFinite(query.afterCreatedAt)
+    && (query.sort ?? 'time') === 'time' && query.sortOrder !== 'asc'
+  const pageWhere = keyset
+    ? `${where} AND (f.pinned < ? OR (f.pinned = ? AND (f.created_at < ? OR (f.created_at = ? AND f.id < ?))))`
+    : where
+  const pageBinds = keyset
+    ? [...binds, query.afterPinned ? 1 : 0, query.afterPinned ? 1 : 0, query.afterCreatedAt, query.afterCreatedAt, query.afterId]
+    : binds
+  const limitSql = count === -1 ? '' : keyset ? ` LIMIT ${count}` : ` LIMIT ${count} OFFSET ${start}`
   const { results } = await db.prepare(
-    `SELECT f.* FROM imgbed_files f WHERE ${where} ORDER BY ${sortSql(query)}${limitSql}`,
-  ).bind(...binds).all<FileRow>()
+    `SELECT f.* FROM imgbed_files f WHERE ${pageWhere} ORDER BY ${sortSql(query)}${limitSql}`,
+  ).bind(...pageBinds).all<FileRow>()
 
   const tags = new Map<string, string[]>()
   const ids = (results ?? []).map((row) => row.id)
@@ -413,7 +567,7 @@ export async function listFiles(db: D1Database, query: ImgbedListQuery): Promise
     files: (results ?? []).map((row) => rowToFile(row, tags.get(row.id) ?? [])),
     directories: [...directorySet].sort((a, b) => a.localeCompare(b)),
     totalCount: Number(totalRow?.n ?? 0),
-    directFileCount: recursive ? Number(totalRow?.n ?? 0) : Number(directRow?.n ?? 0),
+    directFileCount: Number(directRow?.n ?? 0),
     directFolderCount: directorySet.size,
     returnedCount: results?.length ?? 0,
   }
@@ -428,21 +582,38 @@ export async function randomFile(
   const clauses = [base.where]
   const binds = [...base.binds]
   if (dir) {
-    clauses.push('f.directory LIKE ?')
-    binds.push(`${dir}%`)
+    clauses.push("f.directory LIKE ? ESCAPE '\\'")
+    binds.push(likePrefix(dir))
   }
   if (query.orientation === 'landscape') clauses.push('f.width IS NOT NULL AND f.height IS NOT NULL AND f.width > f.height * 1.1')
   if (query.orientation === 'portrait') clauses.push('f.width IS NOT NULL AND f.height IS NOT NULL AND f.width < f.height * 0.9')
   if (query.orientation === 'square') clauses.push('f.width IS NOT NULL AND f.height IS NOT NULL AND f.width >= f.height * 0.9 AND f.width <= f.height * 1.1')
+  const where = clauses.join(' AND ')
+  const countRow = await db.prepare(`SELECT COUNT(*) AS n FROM imgbed_files f WHERE ${where}`).bind(...binds).first<{ n: number }>()
+  const total = Number(countRow?.n ?? 0)
+  if (!total) return null
+  const offset = Math.floor(Math.random() * total)
   const row = await db.prepare(
-    `SELECT f.* FROM imgbed_files f WHERE ${clauses.join(' AND ')} ORDER BY RANDOM() LIMIT 1`,
-  ).bind(...binds).first<FileRow>()
+    `SELECT f.* FROM imgbed_files f WHERE ${where} LIMIT 1 OFFSET ?${binds.length + 1}`,
+  ).bind(...binds, offset).first<FileRow>()
   return row ? rowToFile(row) : null
+}
+
+export interface ImgbedPopularFile {
+  id: string
+  fileName: string
+  sizeBytes: number
+  viewCount: number
+  bandwidthBytes: number
 }
 
 export interface ImgbedStats {
   totalFiles: number
   totalBytes: number
+  totalViews: number
+  totalBandwidthBytes: number
+  popularFiles: ImgbedPopularFile[]
+  topBandwidthFiles: ImgbedPopularFile[]
   categoryStats: Record<string, number>
   accessStats: { normal: number; blocked: number }
   labelStats: Record<string, number>
@@ -484,29 +655,38 @@ export async function getStats(
   const seriesLimit = Math.max(1, Math.min(20, Math.trunc(options.seriesLimit ?? 8)))
   const totals = await db.prepare(
     `SELECT COUNT(*) AS n, COALESCE(SUM(file_size_bytes), 0) AS bytes,
+            COALESCE(SUM(view_count), 0) AS views, COALESCE(SUM(bandwidth_bytes), 0) AS bandwidth,
             MIN(created_at) AS oldest, MAX(created_at) AS newest, MAX(updated_at) AS updated,
             COUNT(DISTINCT directory) AS dirs
-       FROM imgbed_files`,
-  ).first<{ n: number; bytes: number; oldest: number | null; newest: number | null; updated: number | null; dirs: number }>()
+       FROM imgbed_files WHERE deleted_at IS NULL`,
+  ).first<{ n: number; bytes: number; views: number; bandwidth: number; oldest: number | null; newest: number | null; updated: number | null; dirs: number }>()
   const category = await db.prepare(
-    `SELECT file_type AS type, COUNT(*) AS n FROM imgbed_files GROUP BY file_type`,
-  ).all<{ type: string; n: number }>()
+    `SELECT category, COUNT(*) AS n FROM imgbed_files WHERE deleted_at IS NULL GROUP BY category`,
+  ).all<{ category: string; n: number }>()
   const access = await db.prepare(
     `SELECT
        SUM(CASE WHEN list_type = 'Block' OR (label = 'adult' AND list_type <> 'White') THEN 0 ELSE 1 END) AS normal,
        SUM(CASE WHEN list_type = 'Block' OR (label = 'adult' AND list_type <> 'White') THEN 1 ELSE 0 END) AS blocked
-       FROM imgbed_files`,
+       FROM imgbed_files WHERE deleted_at IS NULL`,
   ).first<{ normal: number; blocked: number }>()
   const labels = await db.prepare(
-    `SELECT label, COUNT(*) AS n FROM imgbed_files GROUP BY label`,
+    `SELECT label, COUNT(*) AS n FROM imgbed_files WHERE deleted_at IS NULL GROUP BY label`,
   ).all<{ label: string; n: number }>()
+  const popularSql = `SELECT id, file_name AS fileName, file_size_bytes AS sizeBytes,
+                             view_count AS viewCount, bandwidth_bytes AS bandwidthBytes
+                        FROM imgbed_files WHERE deleted_at IS NULL AND view_count > 0
+                        ORDER BY view_count DESC, id LIMIT 10`
+  const bandwidthSql = `SELECT id, file_name AS fileName, file_size_bytes AS sizeBytes,
+                               view_count AS viewCount, bandwidth_bytes AS bandwidthBytes
+                          FROM imgbed_files WHERE deleted_at IS NULL AND bandwidth_bytes > 0
+                          ORDER BY bandwidth_bytes DESC, id LIMIT 10`
+  const [popular, bandwidth] = await Promise.all([
+    db.prepare(popularSql).all<ImgbedPopularFile>(),
+    db.prepare(bandwidthSql).all<ImgbedPopularFile>(),
+  ])
   const categoryStats: Record<string, number> = {}
   for (const row of category.results ?? []) {
-    const key = row.type.startsWith('image/') ? 'images'
-      : row.type.startsWith('video/') ? 'videos'
-        : row.type.startsWith('audio/') ? 'audios'
-          : row.type.startsWith('text/') ? 'txt' : 'other'
-    categoryStats[key] = (categoryStats[key] ?? 0) + row.n
+    categoryStats[row.category] = (categoryStats[row.category] ?? 0) + row.n
   }
   const labelStats: Record<string, number> = {}
   for (const row of labels.results ?? []) labelStats[row.label || 'None'] = row.n
@@ -533,19 +713,16 @@ export async function getStats(
       return start === end ? dayLabel(start) : `${dayLabel(start)}~${dayLabel(end)}`
     })
     const rows = await db.prepare(
-      `SELECT created_at, file_type, directory FROM imgbed_files WHERE created_at >= ?1 AND created_at < ?2`,
+      `SELECT created_at, category, directory FROM imgbed_files WHERE deleted_at IS NULL AND created_at >= ?1 AND created_at < ?2`,
     ).bind(rangeStart * 86_400_000 + offset * 60_000, (rangeEnd + 1) * 86_400_000 + offset * 60_000)
-      .all<{ created_at: number; file_type: string; directory: string }>()
+      .all<{ created_at: number; category: string; directory: string }>()
     const total = Array(buckets).fill(0) as number[]
     const groups = { category: new Map<string, number[]>(), directory: new Map<string, number[]>() }
     for (const row of rows.results ?? []) {
       const index = Math.floor((localDay(row.created_at, offset) - rangeStart) / bucket)
       if (index < 0 || index >= buckets) continue
       total[index] += 1
-      const categoryName = row.file_type.startsWith('image/') ? 'images'
-        : row.file_type.startsWith('video/') ? 'videos'
-          : row.file_type.startsWith('audio/') ? 'audios'
-            : row.file_type.startsWith('text/') ? 'txt' : 'other'
+      const categoryName = row.category
       for (const [map, name] of [[groups.category, categoryName], [groups.directory, row.directory || '/']] as const) {
         const data = map.get(name) ?? Array(buckets).fill(0)
         data[index] += 1
@@ -578,6 +755,10 @@ export async function getStats(
   return {
     totalFiles: Number(totals?.n ?? 0),
     totalBytes: Number(totals?.bytes ?? 0),
+    totalViews: Number(totals?.views ?? 0),
+    totalBandwidthBytes: Number(totals?.bandwidth ?? 0),
+    popularFiles: (popular.results ?? []).map((row) => ({ ...row, viewCount: Number(row.viewCount), bandwidthBytes: Number(row.bandwidthBytes) })),
+    topBandwidthFiles: (bandwidth.results ?? []).map((row) => ({ ...row, viewCount: Number(row.viewCount), bandwidthBytes: Number(row.bandwidthBytes) })),
     categoryStats,
     accessStats: { normal: Number(access?.normal ?? 0), blocked: Number(access?.blocked ?? 0) },
     labelStats,
@@ -644,7 +825,7 @@ export async function setFileFlags(
   if (!sets.length) return
   const nowIndex = values.length + 1
   const statements = ids.map((id) => db.prepare(
-    `UPDATE imgbed_files SET ${sets.join(', ')}, updated_at = ?${nowIndex} WHERE id = ?${nowIndex + 1}`,
+    `UPDATE imgbed_files SET ${sets.join(', ')}, updated_at = ?${nowIndex} WHERE id = ?${nowIndex + 1} AND deleted_at IS NULL`,
   ).bind(...values, now, id))
   if (statements.length) await db.batch(statements)
 }
@@ -664,34 +845,41 @@ export async function getSidebarData(
   const days = Math.max(7, Math.min(366, Math.trunc(options.days ?? 90)))
   const cutoff = Date.now() - days * 86_400_000
   const counts = await db.prepare(
-    `SELECT COUNT(*) AS total,
-            COALESCE(SUM(favorite), 0) AS favorite,
-            COALESCE(SUM(pinned), 0) AS pinned,
-            COALESCE(SUM(CASE WHEN file_type LIKE 'image/%' THEN 1 ELSE 0 END), 0) AS images,
-            COALESCE(SUM(CASE WHEN file_type LIKE 'video/%' THEN 1 ELSE 0 END), 0) AS videos,
-            COALESCE(SUM(CASE WHEN file_type LIKE 'audio/%' THEN 1 ELSE 0 END), 0) AS audios
-       FROM imgbed_files`,
-  ).first<{ total: number; favorite: number; pinned: number; images: number; videos: number; audios: number }>()
+    `SELECT category, COUNT(*) AS n, SUM(favorite) AS favorite, SUM(pinned) AS pinned
+       FROM imgbed_files WHERE deleted_at IS NULL GROUP BY category`,
+  ).all<{ category: string; n: number; favorite: number; pinned: number }>()
   const channelRows = await db.prepare(
     `SELECT channel, channel_name AS channelName, COUNT(*) AS n
-       FROM imgbed_files GROUP BY channel, channel_name ORDER BY n DESC, channel, channel_name`,
+       FROM imgbed_files WHERE deleted_at IS NULL GROUP BY channel, channel_name ORDER BY n DESC, channel, channel_name`,
   ).all<{ channel: string; channelName: string; n: number }>()
   const tagRows = await db.prepare(
-    `SELECT tag, COUNT(*) AS n FROM imgbed_file_tags GROUP BY tag ORDER BY n DESC, tag LIMIT 1000`,
+    `SELECT tag, COUNT(*) AS n FROM imgbed_file_tags t
+      JOIN imgbed_files f ON f.id = t.file_id AND f.deleted_at IS NULL
+      GROUP BY tag ORDER BY n DESC, tag LIMIT 1000`,
   ).all<{ tag: string; n: number }>()
   const activityRows = await db.prepare(
     `SELECT strftime('%Y-%m-%d', (created_at + ?1 * 60000) / 1000, 'unixepoch') AS day, COUNT(*) AS n
-       FROM imgbed_files WHERE created_at >= ?2 GROUP BY day ORDER BY day`,
+       FROM imgbed_files WHERE deleted_at IS NULL AND created_at >= ?2 GROUP BY day ORDER BY day`,
   ).bind(offset, cutoff).all<{ day: string; n: number }>()
-  const total = Number(counts?.total ?? 0)
-  const images = Number(counts?.images ?? 0)
-  const videos = Number(counts?.videos ?? 0)
-  const audios = Number(counts?.audios ?? 0)
+  let total = 0
+  let favorite = 0
+  let pinned = 0
+  let images = 0
+  let videos = 0
+  let audios = 0
+  for (const row of counts.results ?? []) {
+    total += Number(row.n)
+    favorite += Number(row.favorite ?? 0)
+    pinned += Number(row.pinned ?? 0)
+    if (row.category === 'images') images += Number(row.n)
+    else if (row.category === 'videos') videos += Number(row.n)
+    else if (row.category === 'audios') audios += Number(row.n)
+  }
   return {
     counts: {
       all: total,
-      favorite: Number(counts?.favorite ?? 0),
-      pinned: Number(counts?.pinned ?? 0),
+      favorite,
+      pinned,
       images, videos, audios,
       other: Math.max(0, total - images - videos - audios),
     },
@@ -717,7 +905,7 @@ export async function customerRows(db: D1Database, start: number, count: number)
     `SELECT upload_ip AS ip,
             COALESCE(MAX(NULLIF(upload_address, '')), '') AS address,
             COUNT(*) AS n, MAX(created_at) AS lastUploadAt
-       FROM imgbed_files WHERE upload_ip IS NOT NULL AND upload_ip <> ''
+       FROM imgbed_files WHERE upload_ip IS NOT NULL AND upload_ip <> '' AND deleted_at IS NULL
        GROUP BY upload_ip ORDER BY n DESC, upload_ip ASC LIMIT ?1 OFFSET ?2`,
   ).bind(count, start).all<{ ip: string; address: string; n: number; lastUploadAt: number }>()
   return (results ?? []).map((row) => ({ ip: row.ip, address: row.address, count: row.n, lastUploadAt: row.lastUploadAt }))
@@ -726,10 +914,10 @@ export async function customerRows(db: D1Database, start: number, count: number)
 export async function filesByIp(db: D1Database, ip: string, start: number, count: number): Promise<{
   files: ImgbedFile[]; total: number
 }> {
-  const total = await db.prepare('SELECT COUNT(*) AS n FROM imgbed_files WHERE upload_ip = ?1')
+  const total = await db.prepare('SELECT COUNT(*) AS n FROM imgbed_files WHERE upload_ip = ?1 AND deleted_at IS NULL')
     .bind(ip).first<{ n: number }>()
   const { results } = await db.prepare(
-    'SELECT * FROM imgbed_files WHERE upload_ip = ?1 ORDER BY created_at DESC, id DESC LIMIT ?2 OFFSET ?3',
+    'SELECT * FROM imgbed_files WHERE upload_ip = ?1 AND deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT ?2 OFFSET ?3',
   ).bind(ip, count, start).all<FileRow>()
   return { files: (results ?? []).map((row) => rowToFile(row)), total: Number(total?.n ?? 0) }
 }
@@ -747,11 +935,13 @@ export async function renameFileRow(
       'UPDATE imgbed_files SET id = ?2, object_key = ?3, directory = ?4, updated_at = ?5 WHERE id = ?1',
     ).bind(oldId, newId, objectKey, directory, updatedAt),
     db.prepare('UPDATE imgbed_file_tags SET file_id = ?2 WHERE file_id = ?1').bind(oldId, newId),
+    db.prepare('UPDATE imgbed_share_tokens SET file_id = ?2 WHERE file_id = ?1').bind(oldId, newId),
+    db.prepare('UPDATE imgbed_album_files SET file_id = ?2 WHERE file_id = ?1').bind(oldId, newId),
   ])
 }
 
 export async function allDirectories(db: D1Database): Promise<string[]> {
-  const { results } = await db.prepare('SELECT DISTINCT directory FROM imgbed_files WHERE directory <> \'\'')
+  const { results } = await db.prepare("SELECT DISTINCT directory FROM imgbed_files WHERE directory <> '' AND deleted_at IS NULL")
     .all<{ directory: string }>()
   return (results ?? []).map((row) => row.directory)
 }

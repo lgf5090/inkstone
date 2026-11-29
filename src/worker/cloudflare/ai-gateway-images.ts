@@ -6,9 +6,8 @@
  * the channel, the URL format and the delete path are the ones a manual upload already uses. A
  * content-hash filename lets a repeated generation reuse the file already in the bed.
  */
-import type { ImgbedChannelType } from '@shared/imgbed/model'
 import type { ImgbedActor } from '../imgbed/auth'
-import { availableChannelsForUpload, getResolvedChannel } from '../imgbed/channels'
+import { availableChannelsForUpload, resolveFileChannel } from '../imgbed/channels'
 import { parseSecuritySettings } from '@shared/imgbed/settings'
 import { deleteFileRow, getFile, getSettingsGroup } from '../imgbed/store'
 import { deleteWholeFile, getWholeFile, publicFileUrl, StorageError } from '../imgbed/storage'
@@ -141,7 +140,7 @@ function gatewayActor(userId: string): ImgbedActor {
 
 async function imageStillAvailable(
   env: Env,
-  channel: NonNullable<Awaited<ReturnType<typeof getResolvedChannel>>>,
+  channel: NonNullable<Awaited<ReturnType<typeof resolveFileChannel>>>,
   file: ImgbedFile,
 ): Promise<boolean> {
   if (channel.type === 'cfr2') {
@@ -214,9 +213,9 @@ export async function storeGeneratedImage(
   }
   const existing = await getFile(db, candidateId)
   if (existing) {
-    const channel = await getResolvedChannel(env, db, existing.source as ImgbedChannelType, existing.channelName)
+    const channel = await resolveFileChannel(env, db, existing)
     if (channel && await imageStillAvailable(env, channel, existing)) {
-      const direct = publicFileUrl(channel, existing.id)
+      const direct = publicFileUrl(channel, existing.id, existing.fileType, existing.fileName)
       if (security.moderate.enabled && !direct) {
         throw new GatewayStorageError('Content moderation needs a channel direct URL', 'image_moderation_unavailable')
       }
@@ -244,7 +243,7 @@ export async function storeGeneratedImage(
 async function discardUploaded(env: Env, db: D1Database, fileId: string): Promise<void> {
   const file = await getFile(db, fileId)
   if (!file) return
-  const channel = await getResolvedChannel(env, db, file.source as ImgbedChannelType, file.channelName)
+  const channel = await resolveFileChannel(env, db, file)
   if (channel) await deleteWholeFile(env, channel, file).catch(() => undefined)
   await deleteFileRow(db, fileId)
 }

@@ -7716,6 +7716,7 @@ const CORE_MESSAGES_TAIL = {
     "assistant.approval.memo_comment": "Comment on {title} under your name?",
     "assistant.approval.memo_delete": "Delete {title}?",
     "assistant.approval.blog_publish": "Publish {title}? It becomes visible on the public blog.",
+    "assistant.approval.scriptshub_publish": "Publish {title}? It becomes accessible outside this account.",
     "assistant.approval.purge_subscription": "Erase {title} and its whole payment history? This cannot be undone.",
     "assistant.approval.title": "Approval needed",
     "assistant.approval.hint": "Nothing changes unless you approve.",

@@ -10,8 +10,10 @@ import { isImeComposing } from '../../../lib/ime'
 import { renderMarkdown } from '../../../lib/markdown/renderer'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
-import { imgbedApi, imgbedExternalUpload, imgbedFetchUrl, imgbedUpload, type ImgbedConfigResponse } from '../api'
-import { imgbedChannelDisplayName, imgbedChannelLabel } from '@shared/imgbed/model'
+import { findImgbedUploadSession, imgbedApi, imgbedExternalUpload, imgbedFetchUrl, imgbedUpload, type ImgbedConfigResponse } from '../api'
+import { formatImgbedLink, imgbedChannelDisplayName, imgbedChannelLabel } from '@shared/imgbed/model'
+import type { MessageKey } from '@shared/locales/en-US'
+import { applyUploadWatermark } from './watermark'
 
 
 interface UploadItem {
@@ -23,11 +25,12 @@ interface UploadItem {
   url?: string
   error?: string
   controller?: AbortController
+  resumeId?: string
 }
 
 const HISTORY_KEY = 'imgbed.upload_history'
 
-const UPLOAD_STATUS_LABEL: Record<UploadItem['status'], string> = {
+const UPLOAD_STATUS_LABEL: Record<UploadItem['status'], MessageKey> = {
   waiting: 'imgbed.upload.status_waiting',
   uploading: 'imgbed.upload.status_uploading',
   done: 'imgbed.upload.status_done',
@@ -175,6 +178,7 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
         file,
         status: 'waiting' as const,
         progress: 0,
+        resumeId: config?.upload.watermark.enabled ? undefined : findImgbedUploadSession(file, folder.replace(/^\/+/, ''), nameType, channel, channelName),
       })),
     ])
   }
@@ -196,26 +200,27 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
       let file = item.file
       if (compress) file = await compressToTarget(file, compressBar, compressQuality)
       if (webp) file = await toWebp(file)
+      if (config?.upload.watermark.enabled) file = await applyUploadWatermark(file, config.upload.watermark)
       const uploadFolder = folder.replace(/^\/+/, '')
       const result = await imgbedUpload(file, uploadFolder, nameType, channel, channelName, (percent) => {
         setItems((current) => current.map((entry) => entry.key === item.key ? { ...entry, progress: percent } : entry))
-      }, controller.signal, config?.upload.chunkThresholdMB)
+      }, controller.signal, config?.upload.chunkThresholdMB, item.resumeId)
       const first = result[0]
       setItems((current) => current.map((entry) => entry.key === item.key ? { ...entry, status: 'done', progress: 100, url: first?.url } : entry))
       const actualType: Record<string, string> = { CloudflareR2: 'cfr2', TelegramNew: 'telegram', S3: 's3', Discord: 'discord', HuggingFace: 'huggingface', WebDAV: 'webdav' }
       if (first?.channel && actualType[first.channel] && actualType[first.channel] !== channel) {
-        toast({ title: t('imgbed.upload.fallback' as never, { channel: first.channelName ?? first.channel }), tone: 'warning' })
+        toast({ title: t('imgbed.upload.fallback', { channel: first.channelName ?? first.channel }), tone: 'warning' })
       }
       if (first?.url) {
         try {
           const history = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]') as { name: string; url: string; time: number }[]
           history.unshift({ name: item.name, url: first.url, time: Date.now() })
           localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(0, 500)))
-        } catch {  }
+        } catch (error) { console.warn('[inkstone] Image bed upload history could not be saved', error) }
       }
     } catch (error) {
       if (controller.signal.aborted) {
-        setItems((current) => current.map((entry) => entry.key === item.key ? { ...entry, status: 'waiting', progress: 0, error: t('imgbed.upload.cancelled' as never), controller: undefined } : entry))
+        setItems((current) => current.map((entry) => entry.key === item.key ? { ...entry, status: 'waiting', progress: 0, error: t('imgbed.upload.cancelled'), controller: undefined } : entry))
       } else {
         setItems((current) => current.map((entry) => entry.key === item.key ? { ...entry, status: 'failed', error: error instanceof Error ? error.message : t('imgbed.upload.failed'), controller: undefined } : entry))
       }
@@ -232,9 +237,14 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
   const start = async (): Promise<void> => {
     if (!items.length || busy) return
     setBusy(true)
-    for (const item of items.filter((entry) => entry.status === 'waiting' || entry.status === 'failed')) {
-      await uploadItem(item)
-    }
+    const queue = items.filter((entry) => entry.status === 'waiting' || entry.status === 'failed')
+    let cursor = 0
+    await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {
+      while (cursor < queue.length) {
+        const item = queue[cursor++]!
+        await uploadItem(item)
+      }
+    }))
     setBusy(false)
   }
 
@@ -260,10 +270,8 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
 
   const formatLink = (url: string, name: string): string => {
     const absolute = url.startsWith('http') ? url : `${location.origin}${url}`
-    if (copyFormat === 'md') return `![${name}](${absolute})`
-    if (copyFormat === 'html') return `<img src="${absolute}" alt="${name}" width=100% />`
-    if (copyFormat === 'bb') return `[img]${absolute}[/img]`
-    return absolute
+    const format = copyFormat === 'md' ? 'mdUrl' : copyFormat === 'html' ? 'htmlUrl' : copyFormat === 'bb' ? 'bbUrl' : 'originUrl'
+    return formatImgbedLink(absolute, name, format)
   }
 
   const copy = async (url: string, name: string): Promise<void> => {
@@ -301,7 +309,7 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
                 if (event.key === 'ArrowUp') { event.preventDefault(); setFolderOpen(true); setFolderActive((current) => (current - 1 + folderSuggestions.length) % folderSuggestions.length) }
                 if (event.key === 'Enter' && folderOpen) { event.preventDefault(); const directory = folderSuggestions[folderActive]; if (directory) chooseFolder(directory) }
               }}
-              placeholder={t('imgbed.upload.folder_placeholder' as never)}
+              placeholder={t('imgbed.upload.folder_placeholder')}
             />
             {folderOpen && folderSuggestions.length > 0 && (
               <ul id="imgbed-directory-options" role="listbox" aria-label={t('imgbed.upload.folder')} className="absolute left-0 right-0 top-full z-[var(--z-pop)] mt-1 max-h-56 overflow-auto rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-overlay)] p-1 shadow-[var(--shadow-pop)]">
@@ -330,19 +338,19 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
         <label className="flex w-[140px] flex-col gap-1 text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
           {t('imgbed.upload.name_type')}
           <Select value={nameType} onChange={(event) => setNameType(event.target.value)}>
-            <option value="default">{t('imgbed.name.default' as never)}</option>
-            <option value="index">{t('imgbed.name.index' as never)}</option>
-            <option value="origin">{t('imgbed.name.origin' as never)}</option>
-            <option value="short">{t('imgbed.name.short' as never)}</option>
+            <option value="default">{t('imgbed.name.default')}</option>
+            <option value="index">{t('imgbed.name.index')}</option>
+            <option value="origin">{t('imgbed.name.origin')}</option>
+            <option value="short">{t('imgbed.name.short')}</option>
           </Select>
         </label>
         <label className="flex w-[120px] flex-col gap-1 text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
-          {t('imgbed.upload.link_format' as never)}
+          {t('imgbed.upload.link_format')}
           <Select value={copyFormat} onChange={(event) => setCopyFormat(event.target.value)}>
             <option value="url">{t('imgbed.format.url')}</option><option value="md">{t('imgbed.format.markdown')}</option><option value="html">{t('imgbed.format.html')}</option><option value="bb">{t('imgbed.format.bbcode')}</option>
           </Select>
         </label>
-        <Button variant="secondary" onClick={openHistory}>{t('imgbed.upload.history' as never)}</Button>
+        <Button variant="secondary" onClick={openHistory}>{t('imgbed.upload.history')}</Button>
       </div>
 
       {loadError && <div role="alert" className="rounded-[var(--r-md)] border border-[var(--danger)] p-3 text-[length:var(--text-12)] text-[var(--danger)]">{loadError}</div>}
@@ -350,6 +358,10 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
       <div
         onDragOver={(event) => event.preventDefault()}
         onDrop={onDrop}
+        onPaste={(event) => {
+          const files = Array.from(event.clipboardData.files)
+          if (files.length) { event.preventDefault(); addFiles(files) }
+        }}
         className="flex min-h-[180px] flex-col items-center justify-center gap-3 rounded-[var(--r-lg)] border-2 border-dashed border-[var(--border-default)] bg-[var(--bg-surface)] p-5 text-center"
       >
         <ImagePlus size={28} className="text-[var(--text-quaternary)]" />
@@ -366,30 +378,30 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
       <div className="flex flex-wrap items-center gap-3">
         <Checkbox checked={compress} onChange={setCompress} label={t('imgbed.upload.compress')} />
         <Checkbox checked={webp} onChange={setWebp} label={t('imgbed.upload.webp')} />
-        <Checkbox checked={externalOnly} onChange={setExternalOnly} label={t('imgbed.upload.external' as never)} />
+        <Checkbox checked={externalOnly} onChange={setExternalOnly} label={t('imgbed.upload.external')} />
         <div className="flex min-w-[240px] flex-1 items-center gap-1">
           <Input value={urlInput} onChange={(event) => setUrlInput(event.target.value)} placeholder={t('imgbed.upload.paste_url')} />
           <Button variant="secondary" icon={<Clipboard size={14} />} onClick={() => void fetchUrl()}>{t('imgbed.upload.fetch')}</Button>
         </div>
       </div>
 
-      {items.some((item) => item.url) && <div className="flex justify-end"><Button size="sm" variant="secondary" onClick={() => { const links = items.filter((item) => item.url).map((item) => formatLink(item.url!, item.name)).join('\n'); void copyText(links).then((ok) => toast({ title: ok ? t('imgbed.upload.copied') : t('imgbed.common.error'), tone: ok ? 'success' : 'danger' })) }}>{t('imgbed.upload.copy_all' as never)}</Button></div>}
+      {items.some((item) => item.url) && <div className="flex justify-end"><Button size="sm" variant="secondary" onClick={() => { const links = items.filter((item) => item.url).map((item) => formatLink(item.url!, item.name)).join('\n'); void copyText(links).then((ok) => toast({ title: ok ? t('imgbed.upload.copied') : t('imgbed.common.error'), tone: ok ? 'success' : 'danger' })) }}>{t('imgbed.upload.copy_all')}</Button></div>}
       {items.length === 0 ? (
         <Empty art="search" title={t('imgbed.upload.empty')} compact />
       ) : (
         <div className="flex flex-col gap-1">
-        <p className="text-right text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('imgbed.upload.progress' as never, { done: items.filter((item) => item.status === 'done').length, total: items.length })}</p>
-        <ul className="divide-y divide-[var(--border-subtle)] rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+        <p className="text-right text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('imgbed.upload.progress', { done: items.filter((item) => item.status === 'done').length, total: items.length })}</p>
+        <ul aria-live="polite" className="divide-y divide-[var(--border-subtle)] rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
           {items.map((item) => (
             <li key={item.key} className="flex items-center gap-2 px-3 py-2">
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[length:var(--text-12)] text-[var(--text-primary)]">{item.name}</div>
-                <div className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{formatSize(item.file.size)} · {t(UPLOAD_STATUS_LABEL[item.status] as never)}</div>
-                {item.status === 'uploading' && <div className="mt-1 h-1 overflow-hidden rounded-full bg-[var(--bg-inset)]"><div className="h-full bg-[var(--accent)] transition-[width]" style={{ width: `${item.progress}%` }} /></div>}
+                <div className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{formatSize(item.file.size)} · {t(UPLOAD_STATUS_LABEL[item.status])}</div>
+                {item.status === 'uploading' && <div role="progressbar" aria-label={item.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={item.progress} aria-valuetext={`${item.progress}%`} className="mt-1 h-1 overflow-hidden rounded-full bg-[var(--bg-inset)]"><div className="h-full bg-[var(--accent)] transition-[width]" style={{ width: `${item.progress}%` }} /></div>}
                 {item.error && <div className="text-[length:var(--text-11)] text-[var(--danger)]">{item.error}</div>}
               </div>
               {item.status === 'uploading' && <Loader2 size={14} className="animate-spin text-[var(--text-tertiary)]" />}
-              {item.status === 'uploading' && <IconButton label={t('imgbed.upload.cancel' as never)} onClick={() => cancelItem(item)}><X size={14} /></IconButton>}
+              {item.status === 'uploading' && <IconButton label={t('imgbed.upload.cancel')} onClick={() => cancelItem(item)}><X size={14} /></IconButton>}
               {item.status === 'failed' && <IconButton label={t('imgbed.common.retry')} onClick={() => void uploadItem(item)}><RefreshCw size={14} /></IconButton>}
               {item.url && <IconButton label={t('imgbed.upload.copy')} onClick={() => void copy(item.url!, item.name)}><Copy size={14} /></IconButton>}
               <IconButton label={t('imgbed.common.close')} onClick={() => removeItem(item)}><Trash2 size={14} /></IconButton>
@@ -398,10 +410,10 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
         </ul>
         </div>
       )}
-      <Modal open={historyOpen} onClose={() => setHistoryOpen(false)} title={t('imgbed.upload.history' as never)} width={560} footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => { localStorage.removeItem(HISTORY_KEY); setHistory([]) }}>{t('imgbed.upload.clear_history' as never)}</Button><Button onClick={() => setHistoryOpen(false)}>{t('imgbed.common.close')}</Button></div>}>
-        {history.length === 0 ? <Empty art="search" title={t('imgbed.upload.no_history' as never)} compact /> : <ul className="max-h-[50vh] divide-y divide-[var(--border-subtle)] overflow-auto">{history.map((entry, index) => <li key={`${entry.time}-${index}`} className="flex items-center gap-2 py-2"><span className="min-w-0 flex-1 truncate text-[length:var(--text-11-5)]">{entry.name}</span><IconButton label={t('imgbed.upload.copy')} onClick={() => void copy(entry.url, entry.name)}><Copy size={13} /></IconButton></li>)}</ul>}
+      <Modal open={historyOpen} onClose={() => setHistoryOpen(false)} title={t('imgbed.upload.history')} width={560} footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => { localStorage.removeItem(HISTORY_KEY); setHistory([]) }}>{t('imgbed.upload.clear_history')}</Button><Button onClick={() => setHistoryOpen(false)}>{t('imgbed.common.close')}</Button></div>}>
+        {history.length === 0 ? <Empty art="search" title={t('imgbed.upload.no_history')} compact /> : <ul className="max-h-[50vh] divide-y divide-[var(--border-subtle)] overflow-auto">{history.map((entry, index) => <li key={`${entry.time}-${index}`} className="flex items-center gap-2 py-2"><span className="min-w-0 flex-1 truncate text-[length:var(--text-11-5)]">{entry.name}</span><IconButton label={t('imgbed.upload.copy')} onClick={() => void copy(entry.url, entry.name)}><Copy size={13} /></IconButton></li>)}</ul>}
       </Modal>
-      <Modal open={announcementOpen} onClose={() => { setAnnouncementOpen(false); localStorage.setItem('imgbed.announcementAck', String(Date.now())) }} title={t('imgbed.upload.announcement' as never)} width={560} footer={<div className="flex justify-end"><Button onClick={() => { setAnnouncementOpen(false); localStorage.setItem('imgbed.announcementAck', String(Date.now())) }}>{t('imgbed.upload.announcement_ack' as never)}</Button></div>}><div className="ink-prose text-[length:var(--text-12)] leading-relaxed text-[var(--text-secondary)]" dangerouslySetInnerHTML={{ __html: announcementHtml }} /></Modal>
+      <Modal open={announcementOpen} onClose={() => { setAnnouncementOpen(false); localStorage.setItem('imgbed.announcementAck', String(Date.now())) }} title={t('imgbed.upload.announcement')} width={560} footer={<div className="flex justify-end"><Button onClick={() => { setAnnouncementOpen(false); localStorage.setItem('imgbed.announcementAck', String(Date.now())) }}>{t('imgbed.upload.announcement_ack')}</Button></div>}><div className="ink-prose text-[length:var(--text-12)] leading-relaxed text-[var(--text-secondary)]" dangerouslySetInnerHTML={{ __html: announcementHtml }} /></Modal>
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Search } from 'lucide-react'
+import { Search, Tv } from 'lucide-react'
 import { formatCount, type YouTubeChannel } from '@shared/youtube/model'
 import { Button, Spinner } from '../../../components/primitives'
 import { Input, commitOnEnter } from '../../../components/form'
@@ -7,7 +7,8 @@ import { Modal } from '../../../components/overlay'
 import { ApiError } from '../../../lib/api'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
-import { channelIconUrl, fetchChannel } from '../api'
+import { fetchChannel } from '../api'
+import { messageOf } from '../errors'
 import { useYoutubeStore } from '../store'
 
 /**
@@ -29,35 +30,49 @@ export function AddChannelDialog({
   const saveChannel = useYoutubeStore((state) => state.saveChannel)
   const [value, setValue] = useState('')
   const [channel, setChannel] = useState<YouTubeChannel | null>(null)
+  const [lookupValue, setLookupValue] = useState('')
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [previewFailed, setPreviewFailed] = useState(false)
   // A response that belongs to a lookup the reader has already replaced must not paint.
   const generationRef = useRef(0)
+  const controllerRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     if (open) return
     generationRef.current++
+    controllerRef.current?.abort()
     setValue('')
     setChannel(null)
+    setLookupValue('')
     setLoading(false)
     setSaving(false)
     setError(null)
+    setPreviewFailed(false)
   }, [open])
+
+  useEffect(() => () => controllerRef.current?.abort(), [])
 
   const query = async () => {
     const reference = value.trim()
     if (!reference || loading) return
     const generation = ++generationRef.current
+    controllerRef.current?.abort()
+    const controller = new AbortController()
+    controllerRef.current = controller
     setLoading(true)
     setError(null)
+    setPreviewFailed(false)
     setChannel(null)
+    setLookupValue('')
     try {
-      const result = await fetchChannel(reference)
-      if (generation !== generationRef.current) return
+      const result = await fetchChannel(reference, controller.signal)
+      if (generation !== generationRef.current || controller.signal.aborted) return
       setChannel(result.channel)
+      setLookupValue(reference)
     } catch (cause) {
-      if (generation !== generationRef.current) return
+      if (generation !== generationRef.current || controller.signal.aborted) return
       setError(queryError(cause))
     } finally {
       if (generation === generationRef.current) setLoading(false)
@@ -67,7 +82,7 @@ export function AddChannelDialog({
   const duplicate = channel ? existingIds.has(channel.id) : false
 
   const add = async () => {
-    if (!channel || duplicate || saving) return
+    if (!channel || duplicate || saving || lookupValue !== value.trim()) return
     setSaving(true)
     try {
       await saveChannel(channel)
@@ -98,7 +113,7 @@ export function AddChannelDialog({
           <Button
             variant="primary"
             loading={saving}
-            disabled={!channel || duplicate}
+            disabled={!channel || duplicate || lookupValue !== value.trim()}
             onClick={() => void add()}
           >
             {t('youtube.channels.add_subscription')}
@@ -114,6 +129,9 @@ export function AddChannelDialog({
             disabled={loading}
             onChange={(event) => {
               setValue(event.target.value)
+              setChannel(null)
+              setLookupValue('')
+              setPreviewFailed(false)
               if (error) setError(null)
             }}
             onKeyDown={(event) => {
@@ -150,13 +168,20 @@ export function AddChannelDialog({
 
         {channel && (
           <div className="flex items-center gap-[var(--sp-3)] rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-[var(--sp-3)]">
-            <img
-              src={channel.thumbnailUrl || channelIconUrl(channel.id)}
-              alt=""
-              loading="lazy"
-              referrerPolicy="no-referrer"
-              className="size-10 shrink-0 rounded-full bg-[var(--bg-hover)] object-cover"
-            />
+            {channel.thumbnailUrl && !previewFailed ? (
+              <img
+                src={proxiedPreviewUrl(channel.thumbnailUrl)}
+                alt=""
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                onError={() => setPreviewFailed(true)}
+                className="size-10 shrink-0 rounded-full bg-[var(--bg-hover)] object-cover"
+              />
+            ) : (
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[var(--bg-hover)] text-[var(--text-quaternary)]">
+                <Tv size={18} aria-hidden="true" />
+              </span>
+            )}
             <div className="min-w-0 flex-1">
               <p className="truncate text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
                 {channel.title}
@@ -200,6 +225,6 @@ function queryError(cause: unknown): string {
   return messageOf(cause)
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+function proxiedPreviewUrl(value: string): string {
+  return `/api/cloudflare/store/image?url=${encodeURIComponent(value)}`
 }

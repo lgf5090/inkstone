@@ -411,6 +411,13 @@ export class ShortlinksStore {
       .run()
   }
 
+  async findLinkIdBySlug(slug: string): Promise<number | null> {
+    const row = await this.db.prepare(
+      'SELECT link_id FROM tools_shortlinks_slugs WHERE slug = ? AND user_id = ? LIMIT 1',
+    ).bind(slug, this.userId).first<{ link_id: number }>()
+    return row?.link_id ?? null
+  }
+
   async getLinkById(id: number): Promise<ShortLink | null> {
     const linkRow = await this.db
       .prepare('SELECT * FROM tools_shortlinks_links WHERE id = ? AND user_id = ?')

@@ -6,12 +6,14 @@ import type {
 } from '@shared/imgbed/model'
 import type { ImgbedPageSettings, ImgbedUploadSettings } from '@shared/imgbed/settings'
 import { CLIENT_HEADER } from '@shared/constants'
-import { request } from '../../lib/api'
+import { IMGBED_SINGLE_UPLOAD_MAX_MB } from '@shared/imgbed/model'
+import type { MessageKey } from '@shared/locales/en-US'
+import { ApiError, request } from '../../lib/api'
 import { t } from '../../lib/i18n'
 
 export interface ImgbedConfigResponse {
   page: ImgbedPageSettings
-  upload: Pick<ImgbedUploadSettings, 'maxFileSizeMB' | 'chunkThresholdMB' | 'partSizeMB' | 'loadBalance'>
+  upload: Pick<ImgbedUploadSettings, 'maxFileSizeMB' | 'chunkThresholdMB' | 'partSizeMB' | 'allowedFileTypes' | 'stripMetadata' | 'watermark' | 'guestUpload' | 'loadBalance'>
   channels: { id: string; type: string; name: string; fixed: boolean }[]
   user: { id: string; role: string | null }
 }
@@ -33,9 +35,39 @@ export interface ImgbedToken {
   lastUsedAt: number | null
 }
 
+export interface ImgbedShare {
+  id: string
+  fileId: string
+  hasPassword: boolean
+  expiresAt: number | null
+  revokedAt: number | null
+  createdAt: number
+}
+
+export interface ImgbedAlbum {
+  id: string
+  name: string
+  description: string
+  fileCount: number
+  hasPublicShare: boolean
+  shareHasPassword: boolean
+  shareExpiresAt: number | null
+  createdAt: number
+  updatedAt: number
+}
+
+export interface ImgbedAlbumDetail {
+  album: ImgbedAlbum
+  files: ImgbedFile[]
+}
+
 export interface ImgbedStatsResponse {
   totalFiles: number
   totalBytes: number
+  totalViews: number
+  totalBandwidthBytes: number
+  popularFiles: { id: string; fileName: string; sizeBytes: number; viewCount: number; bandwidthBytes: number }[]
+  topBandwidthFiles: { id: string; fileName: string; sizeBytes: number; viewCount: number; bandwidthBytes: number }[]
   categoryStats: Record<string, number>
   accessStats: { normal: number; blocked: number }
   labelStats: Record<string, number>
@@ -78,20 +110,24 @@ export function imgbedQuery(params: Record<string, string | number | boolean | s
   return text ? `?${text}` : ''
 }
 
+const IMGBED_ERROR_KEYS: Record<string, MessageKey> = {
+  file_too_large: 'imgbed.error.file_too_large',
+  remote_too_large: 'imgbed.error.remote_too_large',
+  invalid_file_type: 'imgbed.error.invalid_file_type',
+  invalid_external_url: 'imgbed.error.external_url',
+  password_length: 'imgbed.error.password_length',
+  size_mismatch: 'imgbed.error.size_mismatch',
+  too_many_attempts: 'imgbed.error.rate_limited',
+  no_channel: 'imgbed.error.no_channel',
+  moderation_unavailable: 'imgbed.error.moderation',
+}
+
 export function imgbedApi<T>(path: string, options: Parameters<typeof request>[1] = {}): Promise<T> {
   return request<T>(path, options).catch((error: unknown) => {
-    if (!(error instanceof Error)) throw error
-    const message = error.message
-    const mapped = /File exceeds .* MB/.test(message) ? t('imgbed.error.file_too_large' as never)
-      : /The remote file exceeds 10 MB/.test(message) ? t('imgbed.error.remote_too_large' as never)
-        : /(valid|public).*external URL/i.test(message) ? t('imgbed.error.external_url' as never)
-          : /No (enabled|upload) .*channel/i.test(message) ? t('imgbed.error.no_channel' as never)
-            : /Content moderation is unavailable/.test(message) ? t('imgbed.error.moderation' as never)
-              : /WebDAV password must be/.test(message) ? t('imgbed.error.password_length' as never)
-                : /is required$/.test(message) ? t('imgbed.error.required' as never)
-                  : null
-    if (mapped) throw new Error(mapped)
-    throw error
+    if (!(error instanceof ApiError)) throw error
+    const key = IMGBED_ERROR_KEYS[error.code]
+    if (!key) throw error
+    throw new ApiError(error.status, error.code, t(key), error.details, error.serverMessage, error.retryAfterMs)
   })
 }
 
@@ -105,12 +141,55 @@ function uploadRequest(file: File, folder: string, nameType: string, channel: st
     xhr.setRequestHeader(CLIENT_HEADER, '1')
     xhr.responseType = 'json'
     xhr.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100)) }
-    xhr.onload = () => { const body = xhr.response as { error?: { message?: string } } | unknown[] | null; if (xhr.status >= 200 && xhr.status < 300) resolve(body as { src: string }[]); else reject(new Error((body as { error?: { message?: string } })?.error?.message ?? `Upload failed (${xhr.status})`)) }
+    xhr.onload = () => {
+      const body = xhr.response as { error?: { code?: string; message?: string } } | unknown[] | null
+      if (xhr.status >= 200 && xhr.status < 300) resolve(body as { src: string }[])
+      else {
+        const failure = (body as { error?: { code?: string; message?: string } } | null)?.error
+        reject(new ApiError(xhr.status, failure?.code ?? 'UPLOAD_FAILED', failure?.message ?? `Upload failed (${xhr.status})`))
+      }
+    }
     xhr.onerror = () => reject(new Error('Upload failed'))
     xhr.onabort = () => reject(new DOMException('Aborted', 'AbortError'))
     if (signal) signal.addEventListener('abort', () => xhr.abort(), { once: true })
     xhr.send(form)
   })
+}
+
+const UPLOAD_SESSION_KEY = 'imgbed.upload.sessions.v1'
+
+interface StoredUploadSession {
+  uploadId: string
+  fileName: string
+  size: number
+  lastModified: number
+  folder: string
+  nameType: string
+  channel: string
+  channelName: string
+}
+
+function readUploadSessions(): StoredUploadSession[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(UPLOAD_SESSION_KEY) || '[]') as unknown
+    return Array.isArray(parsed) ? parsed.filter((entry): entry is StoredUploadSession => Boolean(entry && typeof entry === 'object' && 'uploadId' in entry && 'fileName' in entry && 'size' in entry)) : []
+  } catch {
+    return []
+  }
+}
+
+function saveUploadSession(session: StoredUploadSession): void {
+  const sessions = readUploadSessions().filter((entry) => entry.uploadId !== session.uploadId)
+  localStorage.setItem(UPLOAD_SESSION_KEY, JSON.stringify([session, ...sessions].slice(0, 20)))
+}
+
+function removeUploadSession(uploadId: string): void {
+  localStorage.setItem(UPLOAD_SESSION_KEY, JSON.stringify(readUploadSessions().filter((entry) => entry.uploadId !== uploadId)))
+}
+
+export function findImgbedUploadSession(file: File, folder: string, nameType: string, channel: string, channelName: string): string | undefined {
+  return readUploadSessions().find((entry) => entry.fileName === file.name && entry.size === file.size && entry.lastModified === file.lastModified
+    && entry.folder === folder && entry.nameType === nameType && entry.channel === channel && entry.channelName === channelName)?.uploadId
 }
 
 export function imgbedUpload(
@@ -122,8 +201,9 @@ export function imgbedUpload(
   onProgress: (percent: number) => void,
   signal?: AbortSignal,
   chunkThresholdMB = 20,
+  resumeId?: string,
 ): Promise<{ src: string; url?: string; publicUrl?: string; id?: string; channel?: string; channelName?: string }[]> {
-  if (file.size > chunkThresholdMB * 1024 * 1024) return imgbedChunkedUpload(file, folder, nameType, channel, channelName, onProgress, signal)
+  if (file.size > chunkThresholdMB * 1024 * 1024) return imgbedChunkedUpload(file, folder, nameType, channel, channelName, onProgress, signal, resumeId)
   return uploadRequest(file, folder, nameType, channel, channelName, onProgress, signal)
 }
 
@@ -135,23 +215,36 @@ async function imgbedChunkedUpload(
   channelName: string,
   onProgress: (percent: number) => void,
   signal?: AbortSignal,
+  resumeId?: string,
 ): Promise<{ src: string; url?: string; publicUrl?: string; id?: string }[]> {
-  let init: { mode?: string; uploadId?: string; partSize?: number; totalParts?: number }
-  try {
-    init = await imgbedApi('/api/imgbed/uploads/init', { method: 'POST', body: { fileName: file.name, fileType: file.type || 'application/octet-stream', size: file.size, folder, nameType, channel, channelName } })
-  } catch (error) {
-    if (file.size <= 100 * 1024 * 1024) return uploadRequest(file, folder, nameType, channel, channelName, onProgress, signal)
-    throw error
+  let init: { mode?: string; uploadId?: string; partSize?: number; totalParts?: number; fileName?: string; size?: number; uploadedParts?: number[]; folder?: string; nameType?: string; channel?: string; channelName?: string }
+  if (resumeId) {
+    init = await imgbedApi(`/api/imgbed/uploads/${resumeId}`)
+    if (init.fileName !== file.name || init.size !== file.size || init.folder !== folder || init.nameType !== nameType || init.channel !== channel || init.channelName !== channelName) {
+      throw new Error('The selected file or upload options do not match the interrupted upload')
+    }
+  } else {
+    try {
+      init = await imgbedApi('/api/imgbed/uploads/init', { method: 'POST', body: { fileName: file.name, fileType: file.type || 'application/octet-stream', size: file.size, folder, nameType, channel, channelName } })
+    } catch (error) {
+      if (file.size <= IMGBED_SINGLE_UPLOAD_MAX_MB * 1024 * 1024) return uploadRequest(file, folder, nameType, channel, channelName, onProgress, signal)
+      throw error
+    }
   }
   if (init.mode === 'single' || !init.uploadId || !init.partSize || !init.totalParts) {
     return uploadRequest(file, folder, nameType, channel, channelName, onProgress, signal)
   }
+  if (!resumeId) saveUploadSession({ uploadId: init.uploadId, fileName: file.name, size: file.size, lastModified: file.lastModified, folder, nameType, channel, channelName })
   const partSize = init.partSize
   const totalParts = init.totalParts
+  const uploaded = new Set(init.uploadedParts ?? [])
   const progress = new Array(totalParts).fill(0)
+  for (const index of uploaded) progress[index] = 100
   let complete = false
-  const update = (): void => { const sum = progress.reduce((a, b) => a + b, 0); onProgress(Math.round(sum / totalParts)) }
+  const update = (): void => { onProgress(Math.round(progress.reduce((sum, value) => sum + value, 0) / totalParts)) }
+  update()
   const uploadPart = async (index: number): Promise<void> => {
+    if (uploaded.has(index)) return
     const start = index * partSize
     const chunk = file.slice(start, Math.min(start + partSize, file.size))
     await new Promise<void>((resolve, reject) => {
@@ -159,17 +252,22 @@ async function imgbedChunkedUpload(
       xhr.open('PUT', `/api/imgbed/uploads/${init.uploadId}/parts/${index}`)
       xhr.setRequestHeader(CLIENT_HEADER, '1')
       xhr.upload.onprogress = (event) => { if (event.lengthComputable) { progress[index] = Math.round((event.loaded / event.total) * 100); update() } }
-      xhr.onload = () => xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`Part ${index + 1} failed (${xhr.status})`))
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) { resolve(); return }
+        const body = xhr.response as { error?: { code?: string; message?: string } } | null
+        reject(new ApiError(xhr.status, body?.error?.code ?? 'UPLOAD_FAILED', body?.error?.message ?? `Part ${index + 1} failed (${xhr.status})`))
+      }
       xhr.onerror = () => reject(new Error(`Part ${index + 1} failed`))
       if (signal) signal.addEventListener('abort', () => xhr.abort(), { once: true })
       xhr.send(chunk)
     })
+    uploaded.add(index)
     progress[index] = 100
     update()
   }
   try {
     let next = 0
-    const workers = Array.from({ length: Math.min(1, totalParts) }, async () => {
+    const workers = Array.from({ length: Math.min(3, totalParts) }, async () => {
       while (next < totalParts) {
         const index = next++
         await uploadPart(index)
@@ -178,11 +276,15 @@ async function imgbedChunkedUpload(
     await Promise.all(workers)
     complete = true
     const result = await imgbedApi<{ src: string; url?: string; id?: string; channel?: string; channelName?: string }>(`/api/imgbed/uploads/${init.uploadId}/complete`, { method: 'POST' })
+    removeUploadSession(init.uploadId)
     onProgress(100)
     return [result]
   } catch (error) {
     if (complete) throw error
-    await imgbedApi(`/api/imgbed/uploads/${init.uploadId}`, { method: 'DELETE' }).catch(() => {})
+    await imgbedApi(`/api/imgbed/uploads/${init.uploadId}`, { method: 'DELETE' }).catch((cleanupError) => {
+      console.warn('[inkstone] Image bed upload cleanup failed', cleanupError)
+    })
+    removeUploadSession(init.uploadId)
     throw error
   }
 }
@@ -222,6 +324,18 @@ export async function imgbedDeleteMany(ids: string[]): Promise<{ deleted: number
   return imgbedApi('/api/imgbed/manage/files/delete', { method: 'POST', body: { ids } })
 }
 
+export function imgbedTrash(params: Record<string, string | number | boolean | string[] | undefined>): Promise<ImgbedListResult> {
+  return imgbedApi(`/api/imgbed/manage/trash${imgbedQuery(params)}`)
+}
+
+export async function imgbedRestoreTrash(ids: string[]): Promise<{ restored: number; failed: { id: string; error: string }[] }> {
+  return imgbedApi('/api/imgbed/manage/trash/restore', { method: 'POST', body: { ids } })
+}
+
+export async function imgbedPurgeTrash(ids: string[]): Promise<{ deleted: number; failed: { id: string; error: string }[] }> {
+  return imgbedApi('/api/imgbed/manage/trash', { method: 'DELETE', body: { ids } })
+}
+
 export async function imgbedTagMany(ids: string[], tags: string[], action: 'set' | 'add' | 'remove' = 'add'): Promise<void> {
   await imgbedApi('/api/imgbed/manage/tags/batch', { method: 'POST', body: { ids, tags, action } })
 }
@@ -255,4 +369,58 @@ export async function imgbedList(params: Record<string, string | number | boolea
 export async function imgbedCopyLinks(ids: string[], format: string): Promise<string> {
   const result = await imgbedApi<{ links: string }>('/api/imgbed/manage/files/copy-links', { method: 'POST', body: { ids, format } })
   return result.links
+}
+
+export async function imgbedListShares(fileId: string): Promise<ImgbedShare[]> {
+  const result = await imgbedApi<{ shares: ImgbedShare[] }>(`/api/imgbed/manage/shares${imgbedQuery({ fileId })}`)
+  return result.shares
+}
+
+export async function imgbedCreateShare(fileId: string, password: string, expiresAt: number | null): Promise<{ share: ImgbedShare; token: string; url: string }> {
+  return imgbedApi('/api/imgbed/manage/shares', { method: 'POST', body: { fileId, password, expiresAt } })
+}
+
+export async function imgbedRevokeShare(id: string): Promise<void> {
+  await imgbedApi(`/api/imgbed/manage/shares/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export async function imgbedListAlbums(): Promise<ImgbedAlbum[]> {
+  const result = await imgbedApi<{ albums: ImgbedAlbum[] }>('/api/imgbed/manage/albums')
+  return result.albums
+}
+
+export async function imgbedCreateAlbum(name: string, description: string): Promise<ImgbedAlbum> {
+  const result = await imgbedApi<{ album: ImgbedAlbum }>('/api/imgbed/manage/albums', { method: 'POST', body: { name, description } })
+  return result.album
+}
+
+export async function imgbedGetAlbum(id: string): Promise<ImgbedAlbumDetail> {
+  return imgbedApi(`/api/imgbed/manage/albums/${encodeURIComponent(id)}`)
+}
+
+export async function imgbedUpdateAlbum(id: string, patch: { name?: string; description?: string }): Promise<ImgbedAlbum> {
+  const result = await imgbedApi<{ album: ImgbedAlbum }>(`/api/imgbed/manage/albums/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch })
+  return result.album
+}
+
+export async function imgbedDeleteAlbum(id: string): Promise<void> {
+  await imgbedApi(`/api/imgbed/manage/albums/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export async function imgbedAddAlbumFiles(id: string, fileIds: string[]): Promise<number> {
+  const result = await imgbedApi<{ added: number }>(`/api/imgbed/manage/albums/${encodeURIComponent(id)}/files`, { method: 'POST', body: { ids: fileIds } })
+  return result.added
+}
+
+export async function imgbedRemoveAlbumFiles(id: string, fileIds: string[]): Promise<number> {
+  const result = await imgbedApi<{ removed: number }>(`/api/imgbed/manage/albums/${encodeURIComponent(id)}/files`, { method: 'DELETE', body: { ids: fileIds } })
+  return result.removed
+}
+
+export async function imgbedCreateAlbumShare(id: string, password: string, expiresAt: number | null): Promise<{ token: string; url: string }> {
+  return imgbedApi(`/api/imgbed/manage/albums/${encodeURIComponent(id)}/share`, { method: 'POST', body: { password, expiresAt } })
+}
+
+export async function imgbedRevokeAlbumShare(id: string): Promise<void> {
+  await imgbedApi(`/api/imgbed/manage/albums/${encodeURIComponent(id)}/share`, { method: 'DELETE' })
 }

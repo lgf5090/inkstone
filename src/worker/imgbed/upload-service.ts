@@ -1,7 +1,6 @@
 import {
   IMGBED_CHANNEL_TYPES,
   buildFileId,
-  categoryFor,
   fileTypeCategory,
   mimeFromExtension,
   resolveFileType,
@@ -15,19 +14,22 @@ import type { Env } from '../env'
 import { readImageSize } from '../lib/image'
 import { requestClientIp } from '../lib/request'
 import type { ImgbedActor } from './auth'
-import { getSettingsGroup, insertFile, fileExists } from './store'
-import { isIpBlocked } from './tokens'
+import { deleteFileRow, fileExists, findActiveFileBySha256, getSettingsGroup, getSecretRow, insertFile, updateFileMetadata } from './store'
 import { UrlGuardError, assertExternalHttpUrl, assertPublicHttpUrl } from './url-guard'
 import {
   StorageError,
+  clientPublicFileUrl,
+  createR2Thumbnail,
   deleteWholeFile,
-  publicFileUrl,
   putWholeFile,
   type StorageFile,
 } from './storage'
-import { availableChannelsForUpload, type ResolvedChannel } from './channels'
+import { availableChannelsForUpload, invalidateChannelUsage, resolveFileChannel, type ResolvedChannel } from './channels'
 import { imgbedMetric } from './metrics'
 import { newId } from '../lib/id'
+import { assertUploadAllowed, assertUploadFileType, detectUploadFileType, IMGBED_SINGLE_UPLOAD_MAX_BYTES, sha256 } from './upload-guard'
+import { decryptImgbedSecret, IMGBED_SETTINGS_SECRET_SCOPE } from '../lib/crypto'
+import { stripImageMetadata } from './metadata'
 
 export interface UploadQuery {
   uploadChannel?: string
@@ -61,6 +63,7 @@ export interface UploadOptions {
    * overwrite leave this out and get the usual generated id.
    */
   replaceId?: string
+  skipUploadGuard?: boolean
 }
 
 const CHANNEL_FALLBACK_ORDER: ImgbedChannelType[] = ['cfr2', 'telegram', 's3', 'huggingface', 'webdav', 'discord']
@@ -117,21 +120,20 @@ export async function lookupAddress(security: ImgbedSecuritySettings, ip: string
   }
 }
 
-export async function moderateContent(security: ImgbedSecuritySettings, url: string): Promise<string> {
+export async function moderateContent(security: ImgbedSecuritySettings, url: string, apiKey = ''): Promise<string> {
   if (!security.moderate.enabled) return 'None'
   const unavailable = (reason: string): never => {
     imgbedMetric('error', 'moderation.failure', { provider: security.moderate.channel, reason })
-    throw new StorageError('Content moderation is unavailable', 503)
+    throw new StorageError('Content moderation is unavailable', 503, 'moderation_unavailable')
   }
   if (security.moderate.channel === 'moderatecontent.com') {
-    const key = security.moderate.moderateContentApiKey
-    if (!key) unavailable('missing-key')
+    if (!apiKey) unavailable('missing-key')
     let response: Response
     try {
       response = await fetch('https://api.moderatecontent.com/moderate/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ key, url }).toString(),
+        body: new URLSearchParams({ key: apiKey, url }).toString(),
         signal: AbortSignal.timeout(10_000),
       })
     } catch { unavailable('request-failed') }
@@ -150,6 +152,27 @@ export async function moderateContent(security: ImgbedSecuritySettings, url: str
   const score = Number(data?.score)
   if (!Number.isFinite(score)) unavailable('invalid-response')
   return score >= 0.9 ? 'adult' : score >= 0.7 ? 'teen' : 'everyone'
+}
+
+export async function moderateUploadedImage(
+  env: Env,
+  db: D1Database,
+  request: Request,
+  file: { id: string; fileType: string },
+): Promise<void> {
+  const security = parseSecuritySettings(await getSettingsGroup(db, 'security'))
+  if (!security.moderate.enabled || fileTypeCategory(file.fileType) !== 'image') return
+  let apiKey = ''
+  if (security.moderate.channel === 'moderatecontent.com') {
+    const secret = await getSecretRow<{ moderateApiKeyCiphertext?: string }>(db, 'secrets')
+    if (secret?.moderateApiKeyCiphertext) {
+      const decrypted = await decryptImgbedSecret(env, IMGBED_SETTINGS_SECRET_SCOPE, secret.moderateApiKeyCiphertext)
+      apiKey = typeof decrypted?.apiKey === 'string' ? decrypted.apiKey : ''
+    }
+  }
+  const url = `${new URL(request.url).origin}/imgbed/file/${file.id}`
+  const label = await moderateContent(security, url, apiKey)
+  if (label !== 'None') await updateFileMetadata(db, file.id, { label })
 }
 
 function dimensionsOf(bytes: Uint8Array, fileType: string): { width: number; height: number } | null {
@@ -172,8 +195,9 @@ export async function uploadSingle(
   const page = await getSettingsGroup(db, 'page')
   const upload = await getSettingsGroup(db, 'upload')
   const security = parseSecuritySettings(await getSettingsGroup(db, 'security'))
-  const ip = requestClientIp(request)
-  if (await isIpBlocked(db, ip)) throw new StorageError('Your IP is blocked', 403)
+  const ip = options.skipUploadGuard
+    ? requestClientIp(request, env.TRUSTED_PROXY_CIDRS)
+    : await assertUploadAllowed(env, request)
 
   const requestedType = channelTypeFromQuery(query.uploadChannel ?? page.defaultUploadChannel)
   const external = requestedType === 'external'
@@ -181,16 +205,40 @@ export async function uploadSingle(
   const externalUrl = form.get('url')
   let externalName = 'external'
   if (external && typeof externalUrl === 'string') {
-    try { externalName = new URL(externalUrl).pathname.split('/').pop() || 'external' } catch {  }
+    try { externalName = new URL(externalUrl).pathname.split('/').pop() || 'external' } catch { externalName = 'external' }
   }
   const fileName = sanitizeFileName(external ? externalName : file instanceof File ? file.name : '')
   if (!fileName) throw new StorageError('fileType or fileName is wrong', 400)
-  const fileType = external ? mimeFromExtension(fileName) : resolveFileType(fileName, file instanceof File ? file.type : 'text/plain')
-  if (fileType === null) throw new StorageError('fileType is wrong', 400)
-  const bytes = file instanceof File ? new Uint8Array(await file.arrayBuffer()) : new Uint8Array()
+  let fileType = external ? mimeFromExtension(fileName) : resolveFileType(fileName, file instanceof File ? file.type : 'text/plain')
+  if (!external) assertUploadFileType(fileName, fileType, upload.allowedFileTypes)
+  if (file instanceof File && file.size > upload.maxFileSizeMB * 1024 * 1024) throw new StorageError(`File exceeds ${upload.maxFileSizeMB} MB`, 413, 'file_too_large')
+  if (file instanceof File && file.size > IMGBED_SINGLE_UPLOAD_MAX_BYTES) throw new StorageError('This request is too large for a single upload; use the chunked endpoint', 413, 'file_too_large')
+  let bytes: Uint8Array = file instanceof File ? new Uint8Array(await file.arrayBuffer()) : new Uint8Array()
+  if (!external) {
+    fileType = detectUploadFileType(fileName, fileType, bytes)
+    assertUploadFileType(fileName, fileType, upload.allowedFileTypes)
+    if (upload.stripMetadata) bytes = stripImageMetadata(bytes, fileType)
+  }
   const size = external ? 0 : bytes.byteLength
-  if (size > upload.maxFileSizeMB * 1024 * 1024) throw new StorageError(`File exceeds ${upload.maxFileSizeMB} MB`, 413)
-  if (size > 50 * 1024 * 1024) throw new StorageError('This request is too large for a single upload; use the chunked endpoint', 413)
+  if (size > upload.maxFileSizeMB * 1024 * 1024) throw new StorageError(`File exceeds ${upload.maxFileSizeMB} MB`, 413, 'file_too_large')
+  if (size > IMGBED_SINGLE_UPLOAD_MAX_BYTES) throw new StorageError('This request is too large for a single upload; use the chunked endpoint', 413, 'file_too_large')
+
+  const checksum = external ? null : await sha256(bytes)
+  const duplicate = !external && !options.replaceId && checksum
+    ? await findActiveFileBySha256(db, size, checksum)
+    : null
+  if (duplicate) {
+    const src = query.returnFormat === 'full'
+      ? `${new URL(request.url).origin}/imgbed/file/${duplicate.id}`
+      : `/imgbed/file/${duplicate.id}`
+    const duplicateChannel = await resolveFileChannel(env, db, duplicate)
+    const publicUrl = duplicateChannel ? clientPublicFileUrl(duplicateChannel, duplicate.id, duplicate.fileType, duplicate.fileName) : ''
+    return {
+      src, url: src, ...(publicUrl ? { publicUrl } : {}), id: duplicate.id,
+      fileName: duplicate.fileName, fileType: duplicate.fileType, size: duplicate.sizeBytes,
+      width: duplicate.width, height: duplicate.height, channel: duplicate.channel, channelName: duplicate.channelName,
+    }
+  }
 
   const folder = sanitizeFolderPath(query.uploadFolder ?? page.defaultFolder)
   const nameType = (query.uploadNameType ?? page.defaultNameType) as 'default' | 'index' | 'origin' | 'short'
@@ -211,17 +259,17 @@ export async function uploadSingle(
     let safe: URL
     try { safe = await assertExternalHttpUrl(externalUrl.trim()) }
     catch (error) {
-      if (error instanceof UrlGuardError) throw new StorageError('A public http(s) external URL is required', 400)
+      if (error instanceof UrlGuardError) throw new StorageError('A public http(s) external URL is required', 400, 'invalid_external_url')
       throw error
     }
     await insertFile(db, {
       id, objectKey: '', fileName, fileType, sizeBytes: 0, width: null, height: null,
       uploadIp: ip, uploadAddress: address, source: 'external', externalLink: safe.href,
-      channel: 'External', channelName: 'External', uploaderId: actor.userId, createdAt: now,
+      channel: 'External', channelName: 'External', channelId: 'external', uploaderId: actor.userId, createdAt: now,
     })
     return {
       src: `/imgbed/file/${id}`, url: `/imgbed/file/${id}`,
-      publicUrl: safe.href, id, fileName, fileType, size: 0, width: null, height: null,
+      id, fileName, fileType, size: 0, width: null, height: null,
       channel: 'External', channelName: 'External',
     }
   }
@@ -231,7 +279,7 @@ export async function uploadSingle(
   const chosen = pickChannel(available, requestedType, query.channelName, upload.loadBalance[requestedType] === true)
     ?? available[0]
     ?? null
-  if (!chosen) throw new StorageError(`No enabled ${requestedType} channel is configured`, 400)
+  if (!chosen) throw new StorageError(`No enabled ${requestedType} channel is configured`, 400, 'no_channel')
 
   const storageFile: StorageFile = { id: storageId, fileName, fileType, bytes }
   const attempts: ResolvedChannel[] = [chosen]
@@ -259,29 +307,35 @@ export async function uploadSingle(
     throw lastError instanceof StorageError ? lastError : new StorageError('All upload channels failed', 502)
   }
 
+  const thumbnailKey = fileTypeCategory(fileType) === 'image' ? await createR2Thumbnail(env, id, fileType, bytes) : ''
+  const telegramParts = channel.type === 'telegram' && put.metadata.TgMessageId !== undefined
+    ? [{ index: 0, fileId: put.objectKey, messageId: String(put.metadata.TgMessageId), size }]
+    : null
   const fileRecord = {
-    id: storageId, objectKey: put.objectKey, fileName, fileType, sizeBytes: size,
+    id: storageId, objectKey: put.objectKey, thumbnailKey, fileName, fileType, sizeBytes: size, sha256: checksum,
     width: null, height: null, uploadIp: ip, uploadAddress: address,
     listType: 'None' as const, label: 'None' as const, directory: '', source: channel.type,
     externalLink: null, channel: canonicalChannel(channel),
-    channelName: channel.name, isChunked: false, parts: null, uploaderId: actor.userId,
-    favorite: false, pinned: false,
+    channelName: channel.name, channelId: channel.id, isChunked: false, parts: telegramParts, uploaderId: actor.userId,
+    favorite: false, pinned: false, deletedAt: null, viewCount: 0, bandwidthBytes: 0,
     createdAt: now, updatedAt: now, tags: [],
   } satisfies ImgbedFile
   try {
-    const label = fileTypeCategory(fileType) === 'image'
-      ? await moderateContent(security, publicFileUrl(channel, id) || `${new URL(request.url).origin}/imgbed/file/${id}`)
-      : 'None'
     await insertFile(db, {
-      id, objectKey: put.objectKey, fileName, fileType, sizeBytes: size,
+      id, objectKey: put.objectKey, thumbnailKey, fileName, fileType, sizeBytes: size, sha256: checksum,
       width: dimensions?.width ?? null, height: dimensions?.height ?? null,
-      uploadIp: ip, uploadAddress: address, label,
-      source: channel.type, channel: canonicalChannel(channel), channelName: channel.name,
-      uploaderId: actor.userId, createdAt: now,
+      uploadIp: ip, uploadAddress: address, label: 'None',
+      source: channel.type, channel: canonicalChannel(channel), channelName: channel.name, channelId: channel.id,
+      parts: telegramParts, uploaderId: actor.userId, createdAt: now,
     })
+    await moderateUploadedImage(env, db, request, { id, fileType })
+    invalidateChannelUsage()
   } catch (error) {
+    await deleteFileRow(db, id).catch((cleanupError) => {
+      imgbedMetric('warn', 'maintenance.failure', { stage: 'upload-row-rollback', error: (cleanupError as Error).message })
+    })
     await deleteWholeFile(env, channel, fileRecord).catch((cleanupError) => {
-      console.warn('[inkstone] image-bed rollback after a failed insert failed:', (cleanupError as Error).message)
+      imgbedMetric('warn', 'maintenance.failure', { stage: 'upload-object-rollback', error: (cleanupError as Error).message })
     })
     throw error
   }
@@ -289,7 +343,7 @@ export async function uploadSingle(
   const src = query.returnFormat === 'full'
     ? `${new URL(request.url).origin}/imgbed/file/${id}`
     : `/imgbed/file/${id}`
-  const publicUrl = publicFileUrl(channel, id) || undefined
+  const publicUrl = clientPublicFileUrl(channel, id, fileType, fileName) || undefined
   return {
     src, url: src, ...(publicUrl ? { publicUrl } : {}), id, fileName, fileType, size,
     width: dimensions?.width ?? null, height: dimensions?.height ?? null,
@@ -308,8 +362,4 @@ function canonicalChannel(channel: ResolvedChannel): string {
     case 'webdav': return 'WebDAV'
     default: return channel.type
   }
-}
-
-export function categoryOf(fileType: string, fileName: string): string {
-  return categoryFor(fileType, fileName)
 }

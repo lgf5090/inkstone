@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { makeD1 } from './doubles/d1-sqlite'
 import { IMGBED_SCHEMA_STATEMENTS } from '../src/worker/imgbed/schema'
-import { buildFileId, categoryFor, normalizeTags, parseSearchQuery, sanitizeFolderPath, sanitizeFileName } from '../src/shared/imgbed/model'
+import { buildFileId, categoryFor, formatImgbedLink, normalizeTags, parseSearchQuery, sanitizeFolderPath, sanitizeFileName } from '../src/shared/imgbed/model'
 import { fileAccessDecision, publicDirectoryAllowed } from '../src/worker/imgbed/access'
 import { scopeAllows } from '../src/worker/imgbed/tokens'
 import { deleteFileRow, deleteUploadParts, getSidebarData, insertFile, listFiles, getFileTags, listUploadParts, randomFile, renameFileRow, setFileFlags, setFileTags, addFileTags, removeFileTags, upsertUploadPart } from '../src/worker/imgbed/store'
@@ -34,11 +34,12 @@ describe('imgbed schema', () => {
       'imgbed_api_tokens', 'imgbed_blocked_ips', 'imgbed_upload_sessions', 'imgbed_upload_parts',
       'imgbed_files_fts',
     ]))
-    expect(indexes.map((row) => row.name)).toEqual(expect.arrayContaining(['idx_imgbed_files_dir', 'idx_imgbed_file_tags_tag', 'idx_imgbed_upload_parts_session']))
+    expect(indexes.map((row) => row.name)).toEqual(expect.arrayContaining(['idx_imgbed_files_dir', 'idx_imgbed_files_sha256', 'idx_imgbed_file_tags_tag', 'idx_imgbed_upload_parts_session']))
     const triggers = (sqlite.prepare("SELECT name FROM sqlite_master WHERE type='trigger'").all() as { name: string }[]).map((row) => row.name)
     expect(triggers).toEqual(expect.arrayContaining(['imgbed_files_fts_ai', 'imgbed_files_fts_au', 'imgbed_files_fts_ad', 'imgbed_file_tags_fts_ai', 'imgbed_file_tags_fts_ad', 'imgbed_file_tags_fts_au']))
     const columns = (sqlite.prepare("PRAGMA table_info(imgbed_files)").all() as { name: string }[]).map((row) => row.name)
-    expect(columns).toEqual(expect.arrayContaining(['favorite', 'pinned']))
+    expect(columns).toEqual(expect.arrayContaining(['favorite', 'pinned', 'sha256', 'deleted_at', 'view_count', 'bandwidth_bytes']))
+    expect(indexes.map((row) => row.name)).toEqual(expect.arrayContaining(['idx_imgbed_files_sha256', 'idx_imgbed_files_deleted_at']))
   })
 })
 
@@ -63,6 +64,11 @@ describe('imgbed naming', () => {
   it('sanitizes traversal and unsafe characters', () => {
     expect(sanitizeFolderPath('../a/./b//c')).toBe('_/a/_/b/c')
     expect(sanitizeFileName('a b?.jpg')).toBe('a_b_.jpg')
+  })
+
+  it('escapes HTML link attributes and quotes the width', () => {
+    expect(formatImgbedLink('https://example.com/a?x=1&y=2', 'a"<b>.png', 'htmlUrl'))
+      .toBe('<img src="https://example.com/a?x=1&amp;y=2" alt="a&quot;&lt;b&gt;.png" width="100%" />')
   })
 
   it('classifies files and normalizes tags', () => {
@@ -111,8 +117,12 @@ describe('imgbed WebDAV', () => {
   it('advertises the DAV methods on OPTIONS', async () => {
     const response = await imgbedDavRoutes.request('/', { method: 'OPTIONS' })
     expect(response.status).toBe(200)
-    expect(response.headers.get('DAV')).toBe('1')
+    expect(response.headers.get('DAV')).toBe('1, 2')
     expect(response.headers.get('Allow')).toContain('PROPFIND')
+    expect(response.headers.get('Allow')).toContain('LOCK')
+    expect(response.headers.get('Allow')).toContain('UNLOCK')
+    expect(response.headers.get('Allow')).toContain('PROPPATCH')
+    expect(response.headers.get('Allow')).toContain('COPY')
     expect(response.headers.get('MS-Author-Via')).toBe('DAV')
   })
 })
@@ -135,7 +145,7 @@ describe('imgbed WebDAV move', () => {
       return new Response(null, { status: 201 })
     }))
     try {
-      const result = await moveWholeFile({} as unknown as Env, channel(true), file, 'to/renamed.png', 'image/png')
+      const result = await moveWholeFile({} as unknown as Env, channel(true), file, 'to/renamed.png', 'image/png', async () => {})
       expect(result.objectKey).toBe('to/renamed.png')
       expect(calls.map((call) => call.method)).toEqual(['MKCOL', 'MOVE'])
       expect(calls[0]!.url).toBe('https://dav.test/base/to')
@@ -152,7 +162,7 @@ describe('imgbed WebDAV move', () => {
       return new Response(null, { status: 201 })
     }))
     try {
-      await moveWholeFile({} as unknown as Env, channel(false), file, 'to/renamed.png', 'image/png')
+      await moveWholeFile({} as unknown as Env, channel(false), file, 'to/renamed.png', 'image/png', async () => {})
       expect(methods).toEqual(['MOVE'])
     } finally {
       vi.unstubAllGlobals()
@@ -166,7 +176,7 @@ describe('imgbed random selection', () => {
     const { db } = database()
     const base = {
       fileType: 'image/png', uploadIp: null, uploadAddress: null, source: 'cfr2',
-      channel: 'CloudflareR2', channelName: 'R2', uploaderId: null, createdAt: 1,
+      channel: 'CloudflareR2', channelName: 'R2', channelId: 'env_cfr2_00000000000000000000', uploaderId: null, createdAt: 1,
     }
     await insertFile(db, { ...base, id: 'landscape.png', objectKey: 'k1', fileName: 'landscape.png', sizeBytes: 1, width: 200, height: 100 })
     await insertFile(db, { ...base, id: 'portrait.png', objectKey: 'k2', fileName: 'portrait.png', sizeBytes: 1, width: 100, height: 200 })
@@ -230,7 +240,7 @@ describe('imgbed flags, tag scope and sidebar', () => {
     const { db } = database()
     const base = {
       fileType: 'image/png', width: null, height: null, uploadIp: null, uploadAddress: null,
-      source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2', uploaderId: null, createdAt: 1,
+      source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2', channelId: 'env_cfr2_00000000000000000000', uploaderId: null, createdAt: 1,
     }
     await insertFile(db, { ...base, id: 'root.png', objectKey: 'k1', fileName: 'root.png', sizeBytes: 1 })
     await insertFile(db, { ...base, id: 'a/one.png', objectKey: 'k2', fileName: 'one.png', sizeBytes: 1 })
@@ -256,7 +266,7 @@ describe('imgbed list', () => {
     const { db } = database()
     const base = {
       fileType: 'image/png', width: null, height: null, uploadIp: null, uploadAddress: null,
-      source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2', uploaderId: null, createdAt: 1,
+      source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2', channelId: 'env_cfr2_00000000000000000000', uploaderId: null, createdAt: 1,
     }
     await insertFile(db, { ...base, id: 'root.png', objectKey: 'k1', fileName: 'root.png', sizeBytes: 1 })
     await insertFile(db, { ...base, id: 'a/one.png', objectKey: 'k2', fileName: 'one.png', sizeBytes: 1 })
@@ -276,7 +286,7 @@ describe('imgbed list', () => {
 describe('imgbed search index', () => {
   const base = {
     fileType: 'image/png', width: null, height: null, uploadIp: null, uploadAddress: null,
-    source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2', uploaderId: null, createdAt: 1,
+    source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2', channelId: 'env_cfr2_00000000000000000000', uploaderId: null, createdAt: 1,
   }
   async function seeded() {
     const { db } = database()

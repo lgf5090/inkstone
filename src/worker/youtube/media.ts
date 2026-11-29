@@ -4,7 +4,8 @@
  * A list of fifty rows would otherwise ask Google for fifty pictures on every render. Thumbnails
  * and channel icons are fetched once, validated, and kept in R2 under the fixed `YouTube/` prefix;
  * a deployment without R2 still gets the picture, but with a short-lived cache header and no write.
- * The image bytes never depend on a user's library, so one cache serves every account.
+ * Video thumbnails are public and shared; channel icons are validated against the requesting saved
+ * source before a shared cache entry is reused.
  */
 import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
@@ -14,8 +15,8 @@ import { readStreamWithinLimit } from '../lib/request'
 const FETCH_TIMEOUT_MS = 15_000
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024
 const CACHED_MAX_AGE_SECONDS = 86_400
+const CACHED_TTL_MS = CACHED_MAX_AGE_SECONDS * 1_000
 const PASSTHROUGH_MAX_AGE_SECONDS = 3_600
-const DEFAULT_IMAGE_TYPE = 'image/jpeg'
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
 
 export const THUMBNAIL_PREFIX = 'YouTube/images/thumbnails/'
@@ -57,6 +58,17 @@ export function thumbnailSource(videoId: string, base: string = THUMBNAIL_SOURCE
 
 export function channelIconKey(channelId: string): string {
   return `${CHANNEL_ICON_PREFIX}${channelId}.jpg`
+}
+
+export async function deleteChannelIconCache(env: Env, channelId: string): Promise<void> {
+  if (!env.FILES) return
+  const key = channelIconKey(channelId)
+  try {
+    await env.FILES.delete(key)
+  }
+  catch (error) {
+    console.warn('[youtube] channel icon cache delete failed', key, error)
+  }
 }
 
 /**
@@ -101,6 +113,32 @@ function imageHeaders(contentType: string, maxAgeSeconds: number, etag: string |
   })
   if (etag) headers.set('ETag', etag)
   return headers
+}
+
+function usableCachedImage(
+  cached: R2ObjectBody,
+  source: string,
+): { contentType: string, maxAgeSeconds: number } | null {
+  if (cached.size === 0 || cached.size > MAX_IMAGE_BYTES) return null
+  if (cached.customMetadata?.source !== source) return null
+  const fetchedAt = Date.parse(cached.customMetadata.fetchedAt ?? '')
+  const age = Date.now() - fetchedAt
+  if (!Number.isFinite(fetchedAt) || age < 0 || age >= CACHED_TTL_MS) return null
+  const contentType = normalizeImageType(cached.httpMetadata?.contentType ?? '')
+  if (!contentType) return null
+  return {
+    contentType,
+    maxAgeSeconds: Math.max(1, Math.ceil((CACHED_TTL_MS - age) / 1_000)),
+  }
+}
+
+async function discardCachedImage(cached: R2ObjectBody): Promise<void> {
+  try {
+    await cached.body?.cancel()
+  }
+  catch {
+    console.warn('[youtube] cached image body disposal failed', cached.key)
+  }
 }
 
 async function discard(response: Response): Promise<void> {
@@ -178,14 +216,18 @@ export async function serveYouTubeImage(env: Env, key: string, source: string): 
   const bucket = env.FILES
   if (bucket) {
     const cached = await bucket.get(key)
-    if (cached && cached.size > 0) {
-      const headers = imageHeaders(
-        cached.httpMetadata?.contentType || DEFAULT_IMAGE_TYPE,
-        CACHED_MAX_AGE_SECONDS,
-        cached.httpEtag,
-      )
-      headers.set('Content-Length', String(cached.size))
-      return new Response(cached.body as BodyInit, { headers })
+    if (cached) {
+      const usable = usableCachedImage(cached, source)
+      if (usable) {
+        const headers = imageHeaders(
+          usable.contentType,
+          usable.maxAgeSeconds,
+          cached.httpEtag,
+        )
+        headers.set('Content-Length', String(cached.size))
+        return new Response(cached.body as BodyInit, { headers })
+      }
+      await discardCachedImage(cached)
     }
   }
 

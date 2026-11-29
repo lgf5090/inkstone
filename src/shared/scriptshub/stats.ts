@@ -3,8 +3,8 @@
  *
  * A range is one of three named windows, never an arbitrary pair of dates: the SQL and the chart
  * labels have to agree on how many buckets a window holds, and an unbounded input would turn a
- * dashboard request into a full-table scan. The caller's own timezone is not applied here — the
- * buckets are UTC days, which is what D1 stores and what a public distribution's visitors span.
+ * dashboard request into a full-table scan. Event timestamps stay in UTC; the requested IANA time
+ * zone is applied only when daily buckets are built, so the chart follows the reader's calendar.
  */
 
 import type { ScriptStatsRange } from './types'
@@ -34,17 +34,43 @@ export function scriptStatsSinceSeconds(range: ScriptStatsRange, now = Date.now(
   return Math.floor(scriptStatsSince(range, now) / 1000)
 }
 
-/** How many points a daily trend may hold; the chart never draws more than this. */
-export function scriptStatsDailyLimit(range: ScriptStatsRange): number {
-  return SCRIPT_STATS_DAYS[range]
+export function normalizeScriptStatsTimeZone(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim()) return 'UTC'
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value }).format(0)
+    return value
+  } catch {
+    return 'UTC'
+  }
 }
 
-/** The day a trend row is labelled with, from the SQL `date(...)` answer. */
-export function scriptStatsDayLabel(day: unknown): string {
-  return typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : '1970-01-01'
+function zonedParts(instant: number, timeZone: string): { year: number; month: number; day: number } {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(instant))
+  const value = (type: string) => Number(parts.find((part) => part.type === type)?.value)
+  return { year: value('year'), month: value('month'), day: value('day') }
 }
 
-/** The share of published snippets, floored to a whole percent and guarded against a zero denominator. */
+export function scriptStatsLocalDay(atSeconds: number, timeZone: string): string {
+  const { year, month, day } = zonedParts(atSeconds * 1000, timeZone)
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
+export function scriptStatsDayKeys(range: ScriptStatsRange, now: number, timeZone: string): string[] {
+  const { year, month, day } = zonedParts(now, timeZone)
+  const cursor = Date.UTC(year, month - 1, day)
+  const out: string[] = []
+  for (let offset = SCRIPT_STATS_DAYS[range] - 1; offset >= 0; offset--) {
+    out.push(new Date(cursor - offset * 24 * 60 * 60 * 1000).toISOString().slice(0, 10))
+  }
+  return out
+}
+
+/** The share of published snippets, rounded to a whole percent and guarded against a zero denominator. */
 export function publishedShare(published: number, snippets: number): number {
   if (!snippets) return 0
   return Math.round((published / snippets) * 100)

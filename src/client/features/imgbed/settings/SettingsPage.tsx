@@ -1,22 +1,28 @@
 import { useEffect, useState, type ReactElement } from 'react'
+import { downloadZip } from 'client-zip'
 import { Check, Copy, KeyRound, Plus, RefreshCw, Trash2, Zap } from 'lucide-react'
 import { useRef } from 'react'
 import { Button, Badge, IconButton } from '../../../components/primitives'
 import { Checkbox, Field, Input, Select, Switch, Textarea } from '../../../components/form'
 import { DatePicker } from '../../../components/date-picker'
+import { Tabs } from '../../../components/tabs'
 import { Empty, LoadingBlock } from '../../../components/feedback'
 import { confirm as confirmDialog } from '../../../components/overlay'
-import { Modal, confirm } from '../../../components/overlay'
+import { Modal, confirm, prompt } from '../../../components/overlay'
 import { copyText } from '../../../lib/clipboard'
+import { downloadBlob } from '../../../lib/export-note'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { imgbedApi, type ImgbedChannelResponse, type ImgbedStatsResponse, type ImgbedToken } from '../api'
 import { imgbedChannelDisplayName, imgbedChannelLabel } from '@shared/imgbed/model'
+import { formatBytes } from '@shared/byte-format'
+import type { MessageKey } from '@shared/locales/en-US'
 import { AiSettingsForm, OthersSettingsForm, PageSettingsForm, SecuritySettingsForm, UploadSettingsForm } from './forms'
+import { picgoConfig, sharexConfig } from '../client-config'
 
 type Tab = 'status' | 'upload' | 'security' | 'page' | 'others' | 'ai'
 
-const TABS: readonly { id: Tab; label: string }[] = [
+const TABS: readonly { id: Tab; label: MessageKey }[] = [
   { id: 'status', label: 'imgbed.settings.status' },
   { id: 'upload', label: 'imgbed.settings.upload' },
   { id: 'security', label: 'imgbed.settings.security' },
@@ -29,23 +35,47 @@ export function SettingsPage(): ReactElement {
   const [tab, setTab] = useState<Tab>('status')
   return (
     <div className="flex flex-col gap-3 p-3 md:p-5">
-      <div className="flex flex-wrap gap-1" role="tablist" aria-label={t('imgbed.settings.title')}>
-        {TABS.map((item) => (
-          <button key={item.id} type="button" role="tab" aria-selected={tab === item.id}
-            onClick={() => setTab(item.id)}
-            className={`rounded-[var(--r-md)] px-2.5 py-1.5 text-[length:var(--text-12)] ${tab === item.id ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent-on-soft)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'}`}>
-            {t(item.label as never)}
-          </button>
-        ))}
+      <Tabs
+        value={tab}
+        onChange={setTab}
+        items={TABS.map((item) => ({ id: item.id, label: t(item.label) }))}
+        label={t('imgbed.settings.title')}
+        panelId="imgbed-settings-panel"
+        className="flex-wrap"
+      />
+      <div id="imgbed-settings-panel" role="tabpanel" aria-labelledby={`imgbed-settings-panel-tab-${tab}`} className="flex flex-col gap-3">
+        {tab === 'status' && <StatusTab />}
+        {tab === 'upload' && <><UploadSettingsForm /><ChannelsPanel /></>}
+        {tab === 'security' && <><SecuritySettingsForm /><TokensPanel /><ClientConfigExport /></>}
+        {tab === 'page' && <PageSettingsForm />}
+        {tab === 'others' && <OthersSettingsForm />}
+        {tab === 'ai' && <AiSettingsForm />}
       </div>
-      {tab === 'status' && <StatusTab />}
-      {tab === 'upload' && <div className="flex flex-col gap-3"><UploadSettingsForm /><ChannelsPanel /></div>}
-      {tab === 'security' && <div className="flex flex-col gap-3"><SecuritySettingsForm /><TokensPanel /></div>}
-      {tab === 'page' && <PageSettingsForm />}
-      {tab === 'others' && <OthersSettingsForm />}
-      {tab === 'ai' && <AiSettingsForm />}
     </div>
   )
+}
+
+interface ImgbedBackupArchive {
+  objects: { fileId: string; objectKey: string; thumbnailKey: string }[]
+}
+
+async function exportFullBackup(): Promise<void> {
+  const backup = await imgbedApi<ImgbedBackupArchive>('/api/imgbed/manage/backup')
+  const entries: { name: string; input: Response | string }[] = [{ name: 'metadata.json', input: JSON.stringify(backup) }]
+  for (const [index, object] of backup.objects.entries()) {
+    const base = `objects/${index.toString().padStart(6, '0')}/${encodeURIComponent(object.fileId)}`
+    if (object.objectKey) {
+      const response = await fetch(`/api/imgbed/manage/backup/object?${new URLSearchParams({ id: object.fileId })}`, { credentials: 'same-origin' })
+      if (!response.ok) throw new Error(t('imgbed.common.error'))
+      entries.push({ name: base, input: response })
+    }
+    if (object.thumbnailKey) {
+      const response = await fetch(`/api/imgbed/manage/backup/object?${new URLSearchParams({ id: object.fileId, thumbnail: '1' })}`, { credentials: 'same-origin' })
+      if (!response.ok) throw new Error(t('imgbed.common.error'))
+      entries.push({ name: `${base}.webp`, input: response })
+    }
+  }
+  downloadBlob(`imgbed-full-${new Date().toISOString().slice(0, 10)}.zip`, await downloadZip(entries).blob())
 }
 
 function StatusTab(): ReactElement {
@@ -53,6 +83,7 @@ function StatusTab(): ReactElement {
   const [error, setError] = useState('')
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
+  const [exporting, setExporting] = useState(false)
   const restoreRef = useRef<HTMLInputElement>(null)
   const toast = useUi((state) => state.toast)
   const restore = async (event: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
@@ -60,14 +91,24 @@ function StatusTab(): ReactElement {
     const file = input.files?.[0]
     input.value = ''
     if (!file) return
-    if (!(await confirmDialog({ title: t('imgbed.settings.restore_confirm' as never), tone: 'danger', confirmLabel: t('imgbed.settings.restore' as never) }))) return
+    if (!(await confirmDialog({ title: t('imgbed.settings.restore_confirm'), tone: 'danger', confirmLabel: t('imgbed.settings.restore') }))) return
     try {
-      const payload = JSON.parse(await file.text()) as { files?: unknown[]; settings?: unknown }
+      const payload = JSON.parse(await file.text()) as { files?: unknown[]; settings?: unknown; shares?: unknown[]; albums?: unknown[]; albumFiles?: unknown[]; davDirectories?: unknown[]; davProperties?: unknown[] }
       const files = Array.isArray(payload.files) ? payload.files : []
-      for (let index = 0; index < files.length; index += 50) {
-        await imgbedApi('/api/imgbed/manage/restore', { method: 'POST', body: { format: 'inkstone-imgbed-backup', version: 1, files: files.slice(index, index + 50), settings: index === 0 ? payload.settings : undefined } })
+      let failedFiles = 0
+      let failedSettings = 0
+      for (let index = 0; index < Math.max(1, files.length); index += 50) {
+        const result = await imgbedApi<{ failedFiles: number; settingErrors: unknown[] }>('/api/imgbed/manage/restore', { method: 'POST', body: {
+          format: 'inkstone-imgbed-backup', version: 2, files: files.slice(index, index + 50), settings: index === 0 ? payload.settings : undefined,
+          shares: index === 0 ? payload.shares : undefined, albums: index === 0 ? payload.albums : undefined,
+          albumFiles: index === 0 ? payload.albumFiles : undefined, davDirectories: index === 0 ? payload.davDirectories : undefined,
+          davProperties: index === 0 ? payload.davProperties : undefined,
+        } })
+        failedFiles += result.failedFiles
+        failedSettings += result.settingErrors.length
       }
-      toast({ title: t('imgbed.settings.restore_done' as never), tone: 'success' })
+      if (failedFiles || failedSettings) toast({ title: t('imgbed.settings.restore_partial', { files: failedFiles, settings: failedSettings }), tone: 'warning' })
+      else toast({ title: t('imgbed.settings.restore_done'), tone: 'success' })
       load()
     } catch (reason) { toast({ title: reason instanceof Error ? reason.message : t('imgbed.common.error'), tone: 'danger' }) }
   }
@@ -82,21 +123,28 @@ function StatusTab(): ReactElement {
   if (!stats) return <LoadingBlock label={t('imgbed.common.loading')} />
   return (
     <div className="flex flex-col gap-3">
-      <div className="grid gap-2 sm:grid-cols-4">
+      <div className="grid gap-2 sm:grid-cols-3 xl:grid-cols-6">
         <Metric label={t('imgbed.settings.total_files')} value={String(stats.totalFiles)} />
-        <Metric label={t('imgbed.settings.total_size')} value={`${(stats.totalBytes / 1024 / 1024).toFixed(1)} MB`} />
+        <Metric label={t('imgbed.settings.total_size')} value={formatBytes(stats.totalBytes)} />
+        <Metric label={t('imgbed.settings.total_views')} value={stats.totalViews.toLocaleString()} />
+        <Metric label={t('imgbed.settings.total_bandwidth')} value={formatBytes(stats.totalBandwidthBytes)} />
         <Metric label={t('imgbed.library.normal')} value={String(stats.accessStats.normal)} />
         <Metric label={t('imgbed.library.blocked')} value={String(stats.accessStats.blocked)} />
       </div>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <PopularFiles title={t('imgbed.settings.popular_files')} files={stats.popularFiles} metric="views" />
+        <PopularFiles title={t('imgbed.settings.top_bandwidth')} files={stats.topBandwidthFiles} metric="bandwidth" />
+      </div>
+      <p className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('imgbed.settings.sampling_hint')}</p>
       <div className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
         <div className="mb-2 flex items-center justify-between">
           <span className="text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{t('imgbed.settings.status')}</span>
-          <IconButton label={t('imgbed.common.refresh' as never)} onClick={load}><RefreshCw size={14} /></IconButton>
+          <IconButton label={t('imgbed.common.refresh')} onClick={load}><RefreshCw size={14} /></IconButton>
         </div>
         <div className="mb-3 flex flex-wrap items-end gap-2">
-          <Field label={t('imgbed.settings.trend_start' as never)}><DatePicker label={t('imgbed.settings.trend_start' as never)} value={startDate} onChange={setStartDate} /></Field>
-          <Field label={t('imgbed.settings.trend_end' as never)}><DatePicker label={t('imgbed.settings.trend_end' as never)} value={endDate} onChange={setEndDate} /></Field>
-          <Button size="sm" variant="secondary" onClick={load}>{t('imgbed.common.refresh' as never)}</Button>
+          <Field label={t('imgbed.settings.trend_start')}><DatePicker label={t('imgbed.settings.trend_start')} value={startDate} onChange={setStartDate} /></Field>
+          <Field label={t('imgbed.settings.trend_end')}><DatePicker label={t('imgbed.settings.trend_end')} value={endDate} onChange={setEndDate} /></Field>
+          <Button size="sm" variant="secondary" onClick={load}>{t('imgbed.common.refresh')}</Button>
         </div>
         <CategoryDonut stats={stats.categoryStats} />
         {!stats.uploadTrend.labels.length ? <p className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('imgbed.settings.no_data')}</p> : (
@@ -112,7 +160,12 @@ function StatusTab(): ReactElement {
           </div>
         )}
       </div>
-      <div className="flex flex-wrap gap-2"><a href="/api/imgbed/manage/backup" className="inline-flex min-h-8 items-center rounded-[var(--r-sm)] border border-[var(--border-default)] px-2 text-[length:var(--text-11-5)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]">{t('imgbed.settings.export' as never)}</a><Button size="sm" variant="secondary" onClick={() => restoreRef.current?.click()}>{t('imgbed.settings.restore' as never)}</Button><input ref={restoreRef} type="file" accept="application/json,.json" hidden onChange={(event) => void restore(event)} /></div>
+      <div className="flex flex-wrap gap-2">
+        <a href="/api/imgbed/manage/backup" className="inline-flex min-h-8 items-center rounded-[var(--r-sm)] border border-[var(--border-default)] px-2 text-[length:var(--text-12)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]">{t('imgbed.settings.export')}</a>
+        <Button size="sm" variant="secondary" loading={exporting} onClick={() => { setExporting(true); void exportFullBackup().catch((reason: Error) => toast({ title: reason.message, tone: 'danger' })).finally(() => setExporting(false)) }}>{t('imgbed.settings.export_archive')}</Button>
+        <Button size="sm" variant="secondary" onClick={() => restoreRef.current?.click()}>{t('imgbed.settings.restore')}</Button>
+        <input ref={restoreRef} type="file" accept="application/json,.json" hidden onChange={(event) => void restore(event)} />
+      </div>
     </div>
   )
 }
@@ -121,7 +174,33 @@ function Metric({ label, value }: { label: string; value: string }): ReactElemen
   return <div className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"><div className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{label}</div><div className="mt-1 text-[length:var(--text-18)] font-semibold text-[var(--text-primary)]">{value}</div></div>
 }
 
+function PopularFiles({ title, files, metric }: { title: string; files: ImgbedStatsResponse['popularFiles']; metric: 'views' | 'bandwidth' }): ReactElement {
+  return (
+    <section aria-label={title} className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+      <h3 className="mb-2 text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{title}</h3>
+      {files.length === 0 ? <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('imgbed.settings.no_data')}</p> : (
+        <ol className="space-y-1.5">
+          {files.map((file, index) => (
+            <li key={file.id} className="flex items-center gap-2 text-[length:var(--text-11)]">
+              <span className="w-4 shrink-0 text-[var(--text-quaternary)]">{index + 1}</span>
+              <span className="min-w-0 flex-1 truncate text-[var(--text-secondary)]" title={file.id}>{file.fileName}</span>
+              <span className="shrink-0 tabular text-[var(--text-primary)]">{metric === 'views' ? file.viewCount.toLocaleString() : formatBytes(file.bandwidthBytes)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  )
+}
+
 const CHART_STROKES = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)']
+const CATEGORY_LABELS: Record<string, MessageKey> = {
+  images: 'imgbed.category.images', videos: 'imgbed.category.videos', audios: 'imgbed.category.audios',
+  txt: 'imgbed.category.txt', documents: 'imgbed.category.documents', archives: 'imgbed.category.archives', other: 'imgbed.category.other',
+}
+const TOKEN_SCOPE_LABELS: Record<string, MessageKey> = {
+  list: 'imgbed.token.scope_list', upload: 'imgbed.token.scope_upload', delete: 'imgbed.token.scope_delete', manage: 'imgbed.token.scope_manage',
+}
 
 function CategoryDonut({ stats }: { stats: Record<string, number> }): ReactElement {
   const entries = Object.entries(stats).filter(([, value]) => value > 0)
@@ -145,7 +224,7 @@ function CategoryDonut({ stats }: { stats: Record<string, number> }): ReactEleme
         {entries.map(([key, value], index) => (
           <li key={key} className="flex items-center gap-1.5">
             <span className="size-2 rounded-full" style={{ background: CHART_STROKES[index % CHART_STROKES.length] }} />
-            <span className="text-[var(--text-secondary)]">{t(`imgbed.category.${key}` as never)}</span>
+            <span className="text-[var(--text-secondary)]">{t(CATEGORY_LABELS[key] ?? 'imgbed.public.other')}</span>
             <span className="text-[var(--text-quaternary)]">{value}</span>
           </li>
         ))}
@@ -192,9 +271,9 @@ function ChannelsPanel(): ReactElement {
             <li key={`${channel.type}:${channel.name}`} className="flex flex-wrap items-center gap-2 py-2">
               {displayName !== imgbedChannelLabel(channel.type) && <Badge tone={channel.enabled ? 'success' : 'neutral'}>{imgbedChannelLabel(channel.type)}</Badge>}
               <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)] text-[var(--text-primary)]">{displayName}</span>
-              {usage[channel.name] && <span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('imgbed.settings.usage' as never)} {channel.quota.limitGB
-                ? t('imgbed.settings.usage_quota' as never, { used: (usage[channel.name]!.usedMB / 1024).toFixed(2), limit: channel.quota.limitGB })
-                : t('imgbed.settings.usage_value' as never, { used: (usage[channel.name]!.usedMB / 1024).toFixed(2) })}</span>}
+              {usage[channel.name] && <span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('imgbed.settings.usage')} {channel.quota.limitGB
+                ? t('imgbed.settings.usage_quota', { used: (usage[channel.name]!.usedMB / 1024).toFixed(2), limit: channel.quota.limitGB })
+                : t('imgbed.settings.usage_value', { used: (usage[channel.name]!.usedMB / 1024).toFixed(2) })}</span>}
               {channel.quota.limitGB ? <span className="h-1 w-16 overflow-hidden rounded-full bg-[var(--bg-inset)]"><span className="block h-full rounded-full bg-[var(--accent)]" style={{ width: `${Math.min(100, (usage[channel.name]?.usedMB ?? 0) / 1024 / channel.quota.limitGB * 100)}%` }} /></span> : null}
               {channel.fixed && <Badge tone="neutral">{t('imgbed.settings.fixed')}</Badge>}
               {channel.hasCredentials && <KeyRound size={13} className="text-[var(--text-quaternary)]" role="img" aria-label={t('imgbed.settings.credentials')} />}
@@ -238,6 +317,7 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel: ImgbedChannelRe
     isNitro: initial.isNitro === true,
     isPrivate: initial.isPrivate === true,
     createDirectory: initial.createDirectory !== false,
+    directUrlEnabled: initial.directUrlEnabled === true,
   })
   const [secrets, setSecrets] = useState<Record<string, string>>({})
   const [enabled, setEnabled] = useState(channel.enabled)
@@ -250,7 +330,7 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel: ImgbedChannelRe
       <Input
         type={options?.password ? 'password' : 'text'}
         value={options?.password || options?.secret ? (secrets[key] ?? '') : values[key] ?? ''}
-        placeholder={options?.savedHint && channel.hasCredentials ? t('imgbed.channel.secret_hint' as never) : undefined}
+        placeholder={options?.savedHint && channel.hasCredentials ? t('imgbed.channel.secret_hint') : undefined}
         onChange={(event) => options?.password || options?.secret
           ? setSecrets((current) => ({ ...current, [key]: event.target.value }))
           : setValues((current) => ({ ...current, [key]: event.target.value }))}
@@ -269,17 +349,17 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel: ImgbedChannelRe
       const trim = (key: string): string => (values[key] ?? '').trim()
       const config: Record<string, unknown> = {}
       if (type === 'telegram') Object.assign(config, { chatId: trim('chatId'), proxyUrl: trim('proxyUrl') })
-      if (type === 'cfr2') config.publicUrl = trim('publicUrl')
-      if (type === 's3') Object.assign(config, { endpoint: trim('endpoint'), region: trim('region') || 'auto', bucketName: trim('bucketName'), pathStyle: flags.pathStyle, cdnDomain: trim('cdnDomain'), userAgent: trim('userAgent') })
+      if (type === 'cfr2') Object.assign(config, { publicUrl: trim('publicUrl'), directUrlEnabled: flags.directUrlEnabled })
+      if (type === 's3') Object.assign(config, { endpoint: trim('endpoint'), region: trim('region') || 'auto', bucketName: trim('bucketName'), pathStyle: flags.pathStyle, cdnDomain: trim('cdnDomain'), userAgent: trim('userAgent'), directUrlEnabled: flags.directUrlEnabled })
       if (type === 'discord') Object.assign(config, { channelId: trim('channelId'), proxyUrl: trim('proxyUrl'), isNitro: flags.isNitro })
       if (type === 'huggingface') Object.assign(config, { repo: trim('repo'), isPrivate: flags.isPrivate })
       if (type === 'webdav') {
-        Object.assign(config, { baseUrl: trim('baseUrl'), publicUrl: trim('publicUrl'), createDirectory: flags.createDirectory })
+        Object.assign(config, { baseUrl: trim('baseUrl'), publicUrl: trim('publicUrl'), createDirectory: flags.createDirectory, directUrlEnabled: flags.directUrlEnabled })
         if (values.headers?.trim()) {
           let parsed: unknown
-          try { parsed = JSON.parse(values.headers) } catch { throw new Error(t('imgbed.channel.headers_invalid' as never)) }
+          try { parsed = JSON.parse(values.headers) } catch { throw new Error(t('imgbed.channel.headers_invalid')) }
           if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.values(parsed).some((value) => typeof value !== 'string')) {
-            throw new Error(t('imgbed.channel.headers_invalid' as never))
+            throw new Error(t('imgbed.channel.headers_invalid'))
           }
           config.headers = parsed
         }
@@ -287,8 +367,8 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel: ImgbedChannelRe
       const names = secretsFor(type)
       const entered = names.map((key) => (secrets[key] ?? '').trim())
       const anySecret = entered.some(Boolean)
-      if (!channel.id && names.length && entered.some((value) => !value)) throw new Error(t('imgbed.channel.required_fields' as never))
-      if (channel.id && anySecret && entered.some((value) => !value)) throw new Error(t('imgbed.channel.required_fields' as never))
+      if (!channel.id && names.length && entered.some((value) => !value)) throw new Error(t('imgbed.channel.required_fields'))
+      if (channel.id && anySecret && entered.some((value) => !value)) throw new Error(t('imgbed.channel.required_fields'))
       const required = type === 'telegram' ? [values.chatId]
         : type === 's3' ? [values.bucketName]
         : type === 'discord' ? [values.channelId]
@@ -296,7 +376,7 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel: ImgbedChannelRe
         : type === 'webdav' ? [values.baseUrl]
         : []
       if (required.some((value) => !value.trim()) || (!channel.id && names.length && !anySecret)) {
-        throw new Error(t('imgbed.channel.required_fields' as never))
+        throw new Error(t('imgbed.channel.required_fields'))
       }
       const credentials = anySecret && !clearSecrets
         ? Object.fromEntries(names.map((key, index) => [key, entered[index]!]))
@@ -342,6 +422,7 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel: ImgbedChannelRe
           {field('token', t('imgbed.channel.token'), { password: true, savedHint: true })}
           <Field label={t('imgbed.channel.private_repo')}><Switch checked={flags.isPrivate} onChange={(next) => setFlags((current) => ({ ...current, isPrivate: next }))} /></Field>
         </>}
+        {(type === 'cfr2' || type === 's3' || type === 'webdav') && <Field label={t('imgbed.channel.direct_url')}><Switch checked={flags.directUrlEnabled} onChange={(next) => setFlags((current) => ({ ...current, directUrlEnabled: next }))} /></Field>}
         {type === 'webdav' && <>
           {field('baseUrl', t('imgbed.channel.base_url'))}
           {field('publicUrl', t('imgbed.channel.public_url'))}
@@ -354,10 +435,31 @@ function ChannelDialog({ channel, onClose, onSaved }: { channel: ImgbedChannelRe
           <Field label={t('imgbed.settings.enabled')}><Switch checked={enabled} onChange={setEnabled} /></Field>
           <Checkbox checked={quotaEnabled} onChange={setQuotaEnabled} label={t('imgbed.settings.quota')} />
         </div>
-        {channel.hasCredentials && <Checkbox checked={clearSecrets} onChange={setClearSecrets} label={t('imgbed.channel.clear_credentials' as never)} />}
+        {channel.hasCredentials && <Checkbox checked={clearSecrets} onChange={setClearSecrets} label={t('imgbed.channel.clear_credentials')} />}
         {quotaEnabled && <Field label={t('imgbed.channel.quota_limit')}><Input type="number" value={quotaLimit} onChange={(event) => setQuotaLimit(Number(event.target.value))} /></Field>}
       </div>
     </Modal>
+  )
+}
+
+function ClientConfigExport(): ReactElement {
+  const [channel, setChannel] = useState('cfr2')
+  const toast = useUi((state) => state.toast)
+  const exportConfig = async (kind: 'picgo' | 'sharex'): Promise<void> => {
+    const token = await prompt({ title: t('imgbed.settings.client_token'), description: t('imgbed.settings.client_token_hint') })
+    if (!token?.trim()) return
+    const config = kind === 'picgo' ? picgoConfig(location.origin, token.trim(), channel) : sharexConfig(location.origin, token.trim(), channel)
+    downloadBlob(kind === 'picgo' ? 'inkstone-picgo.json' : 'inkstone.sxcu', new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' }))
+    toast({ title: t('imgbed.settings.client_exported'), tone: 'success' })
+  }
+  return (
+    <div className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label={t('imgbed.upload.channel')}><Select value={channel} onChange={(event) => setChannel(event.target.value)}>{['cfr2', 's3', 'telegram', 'discord', 'huggingface', 'webdav'].map((item) => <option key={item} value={item}>{imgbedChannelLabel(item)}</option>)}</Select></Field>
+        <Button variant="secondary" onClick={() => void exportConfig('picgo')}>{t('imgbed.settings.export_picgo')}</Button>
+        <Button variant="secondary" onClick={() => void exportConfig('sharex')}>{t('imgbed.settings.export_sharex')}</Button>
+      </div>
+    </div>
   )
 }
 
@@ -386,7 +488,7 @@ function TokensPanel(): ReactElement {
     } catch (error) { toast({ title: error instanceof Error ? error.message : t('imgbed.common.error'), tone: 'danger' }) }
   }
   const remove = async (id: string): Promise<void> => {
-    if (!(await confirm({ title: t('imgbed.settings.delete_token' as never), tone: 'danger', confirmLabel: t('imgbed.library.delete') }))) return
+    if (!(await confirm({ title: t('imgbed.settings.delete_token'), tone: 'danger', confirmLabel: t('imgbed.library.delete') }))) return
     await imgbedApi(`/api/imgbed/tokens/${id}`, { method: 'DELETE' }).then(load).catch(() => toast({ title: t('imgbed.common.error'), tone: 'danger' }))
   }
   return (
@@ -402,9 +504,9 @@ function TokensPanel(): ReactElement {
             <li key={token.id} className="flex flex-wrap items-center gap-2 py-2">
               <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)] text-[var(--text-primary)]">{token.name}</span>
               <span className="font-mono text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{token.prefix}…</span>
-              <Badge tone="neutral">{token.scopes.map((scope) => t(`imgbed.token.scope_${scope}` as never)).join(' ')}</Badge>
+              <Badge tone="neutral">{token.scopes.map((scope) => t(`imgbed.token.scope_${scope}`)).join(' ')}</Badge>
               <span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{token.owner}</span>
-              <span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]" title={token.lastUsedAt ? new Date(token.lastUsedAt).toLocaleString() : ''}>{token.expiresAt ? new Date(token.expiresAt).toLocaleDateString() : t('imgbed.settings.token_never_expires' as never)}</span>
+              <span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]" title={token.lastUsedAt ? new Date(token.lastUsedAt).toLocaleString() : ''}>{token.expiresAt ? new Date(token.expiresAt).toLocaleDateString() : t('imgbed.settings.token_never_expires')}</span>
               <IconButton label={t('imgbed.library.delete')} onClick={() => void remove(token.id)}><Trash2 size={13} /></IconButton>
             </li>
           ))}
@@ -413,9 +515,9 @@ function TokensPanel(): ReactElement {
       <Modal open={creating} onClose={() => setCreating(false)} title={t('imgbed.settings.create_token')} width={420} footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setCreating(false)}>{t('imgbed.common.cancel')}</Button><Button onClick={() => void create()}>{t('imgbed.settings.create_token')}</Button></div>}>
         <div className="flex flex-col gap-2">
           <Field label={t('imgbed.settings.token_name')}><Input value={name} onChange={(event) => setName(event.target.value)} /></Field>
-          <Field label={t('imgbed.settings.token_expires_days' as never)}><Input type="number" min={1} value={expiresDays} onChange={(event) => setExpiresDays(event.target.value)} /></Field>
+          <Field label={t('imgbed.settings.token_expires_days')}><Input type="number" min={1} value={expiresDays} onChange={(event) => setExpiresDays(event.target.value)} /></Field>
           <Field label={t('imgbed.settings.token_scopes')}>
-            <div className="flex flex-wrap gap-2">{['list', 'upload', 'delete', 'manage'].map((scope) => <Checkbox key={scope} checked={scopes.includes(scope)} onChange={(next) => setScopes((current) => next ? [...current, scope] : current.filter((item) => item !== scope))} label={t(`imgbed.token.scope_${scope}` as never)} />)}</div>
+            <div className="flex flex-wrap gap-2">{['list', 'upload', 'delete', 'manage'].map((scope) => <Checkbox key={scope} checked={scopes.includes(scope)} onChange={(next) => setScopes((current) => next ? [...current, scope] : current.filter((item) => item !== scope))} label={t(TOKEN_SCOPE_LABELS[scope] ?? 'imgbed.public.other')} />)}</div>
           </Field>
         </div>
       </Modal>

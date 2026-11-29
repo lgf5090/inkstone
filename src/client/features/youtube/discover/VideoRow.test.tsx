@@ -1,5 +1,5 @@
 import { act } from 'react'
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SavedYouTubeVideo, YouTubeTag, YouTubeVideo } from '@shared/youtube/model'
 import { initI18n, t } from '../../../lib/i18n'
 import { installTestGlobals, renderElement } from '../../../lib/test-render'
@@ -62,6 +62,10 @@ beforeEach(() => {
   })
 })
 
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
 describe('VideoRow', () => {
   it('keeps row actions outside the selection button and names them', () => {
     const rendered = renderElement(
@@ -82,6 +86,31 @@ describe('VideoRow', () => {
     expect(favorite?.getAttribute('aria-pressed')).toBe('false')
     expect(rendered.container.textContent).toContain(tag.name)
     expect(rendered.container.querySelector('img')?.getAttribute('src')).toBe('/api/youtube/media/thumbnail/video-one')
+
+    rendered.unmount()
+  })
+
+  it('keeps the degraded thumbnail proxied and reports the fallback', () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const rendered = renderElement(
+      <ul>
+        <VideoRow video={video} saved={saved} allTags={[tag]} selected={false} onSelect={() => {}} />
+      </ul>,
+    )
+    const image = rendered.container.querySelector('img')
+
+    act(() => {
+      image?.dispatchEvent(new Event('error'))
+    })
+
+    expect(rendered.container.querySelector('img')?.getAttribute('src')).toBe(
+      `/api/cloudflare/store/image?url=${encodeURIComponent(video.thumbnailUrl)}`,
+    )
+    expect(rendered.container.querySelector('span[role="status"]')?.textContent).toContain(t('youtube.failed'))
+    expect(warning).toHaveBeenCalledWith(
+      '[youtube] same-origin thumbnail failed; using the proxied remote fallback',
+      video.id,
+    )
 
     rendered.unmount()
   })

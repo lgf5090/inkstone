@@ -1454,6 +1454,8 @@ export interface ExportBundle {
   folders: Folder[]
   tags: Tag[]
   quickadd?: unknown
+  youtube?: unknown
+  scriptshub?: unknown
   notes: Note[]
 
   attachments: ExportAttachment[]
@@ -1618,6 +1620,12 @@ export type ApiErrorCode =
   | 'sftp_error'
   | 'invalid_path'
   | 'file_too_large'
+  | 'invalid_file_type'
+  | 'too_many_parts'
+  | 'moderation_unavailable'
+  | 'no_channel'
+  | 'invalid_external_url'
+  | 'password_length'
   | 'block_too_large'
   | 'invalid_range'
   | 'size_mismatch'

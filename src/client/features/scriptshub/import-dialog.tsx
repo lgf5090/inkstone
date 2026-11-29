@@ -61,6 +61,8 @@ export function ImportDialog({
     if (!file) return
     setReading(true)
     setError(null)
+    setText('')
+    setFileName('')
     try {
       setText(await file.text())
       setFileName(file.name)
@@ -120,7 +122,7 @@ export function ImportDialog({
             <Button
               variant="primary"
               loading={importing}
-              disabled={!parsed || Boolean(parsed.error) || !parsed.entries.length}
+              disabled={reading || importing || !parsed || Boolean(parsed.error) || Boolean(error) || !parsed.entries.length}
               onClick={() => void run()}
             >
               {t('scriptshub.import.run')}
@@ -145,7 +147,7 @@ export function ImportDialog({
             )}
           >
             <FileUp size={22} aria-hidden="true" className="text-[var(--text-tertiary)]" />
-            <span className="text-[length:var(--text-12-5)] font-medium text-[var(--text-secondary)]">
+            <span title={fileName || undefined} className="max-w-full truncate text-[length:var(--text-12-5)] font-medium text-[var(--text-secondary)]">
               {reading ? t('scriptshub.import.reading') : fileName || t('scriptshub.import.pick')}
             </span>
             <span className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('scriptshub.import.formats')}</span>

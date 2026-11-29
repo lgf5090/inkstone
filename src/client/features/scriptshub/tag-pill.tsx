@@ -153,6 +153,7 @@ export function TagPill({ tag, onFilter }: { tag: ScriptTag; onFilter: (tagId: s
               event.stopPropagation()
               onFilter(tag.id)
             }}
+            onKeyDown={(event) => event.stopPropagation()}
             className="min-w-0 truncate text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
             #{tag.name}
@@ -160,13 +161,13 @@ export function TagPill({ tag, onFilter }: { tag: ScriptTag; onFilter: (tagId: s
         )}
         <IconButton
           label={t('scriptshub.common.more')}
-          size="xs"
+          size="sm"
           onClick={(event) => {
             event.stopPropagation()
             menu.close()
             menu.onContextMenu(event)
           }}
-          className="size-4 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+          className="opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
         >
           <MoreHorizontal size={9} aria-hidden="true" />
         </IconButton>

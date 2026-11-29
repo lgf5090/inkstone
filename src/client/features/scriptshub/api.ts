@@ -31,7 +31,7 @@ import type {
   ScriptTagInput,
   ScriptsHubOverview,
 } from '@shared/scriptshub/types'
-import { request } from '../../lib/api'
+import { request, routeApiError } from '../../lib/api'
 
 function queryString(query: Record<string, string | number | null | undefined>): string {
   const params = new URLSearchParams()
@@ -81,6 +81,12 @@ export const scriptshubApi = {
   deleteSnippet: (id: string) =>
     request<{ ok: true }>(`/api/scriptshub/snippets/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
+  restoreSnippet: (id: string) =>
+    request<ScriptSnippetDetail>(`/api/scriptshub/snippets/${encodeURIComponent(id)}/restore`, { method: 'POST' }),
+
+  purgeSnippet: (id: string) =>
+    request<{ ok: true }>(`/api/scriptshub/snippets/${encodeURIComponent(id)}/purge`, { method: 'DELETE' }),
+
   batch: (input: ScriptBatchInput) =>
     request<ScriptBatchResult>('/api/scriptshub/snippets/batch', { method: 'POST', body: input }),
 
@@ -95,6 +101,12 @@ export const scriptshubApi = {
 
   readRevision: (id: string, version: number) =>
     request<ScriptRevisionSnapshot>(`/api/scriptshub/snippets/${encodeURIComponent(id)}/revisions/${version}`),
+
+  setRevisionProtected: (id: string, version: number, isProtected: boolean) =>
+    request<ScriptRevisionMeta>(`/api/scriptshub/snippets/${encodeURIComponent(id)}/revisions/${version}`, {
+      method: 'PATCH',
+      body: { isProtected },
+    }),
 
   restoreRevision: (id: string, version: number) =>
     request<ScriptSnippetDetail>(`/api/scriptshub/snippets/${encodeURIComponent(id)}/revisions/${version}/restore`, {
@@ -129,7 +141,7 @@ export const scriptshubApi = {
     }),
 
   updatePublication: (id: string, input: ScriptPublicationPatch) =>
-    request<ScriptPublication>(`/api/scriptshub/publications/${encodeURIComponent(id)}`, {
+    request<ScriptPublicationCreated>(`/api/scriptshub/publications/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: input,
     }),
@@ -143,8 +155,8 @@ export const scriptshubApi = {
   deletePublication: (id: string) =>
     request<{ ok: true }>(`/api/scriptshub/publications/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
-  stats: (range: ScriptStatsRange) =>
-    request<ScriptStatsResponse>(`/api/scriptshub/stats${queryString({ range })}`),
+  stats: (range: ScriptStatsRange, timeZone?: string) =>
+    request<ScriptStatsResponse>(`/api/scriptshub/stats${queryString({ range, timeZone })}`),
 
   importEntries: (input: ScriptImportInput) =>
     request<ScriptImportResult>('/api/scriptshub/import', { method: 'POST', body: input }),
@@ -154,7 +166,10 @@ export const scriptshubApi = {
       headers: { 'X-Inkstone-Client': '1' },
       credentials: 'same-origin',
     })
-    if (!response.ok) throw new Error(`Export failed (${response.status})`)
+    if (!response.ok) {
+      const body = await response.json().catch(() => null) as unknown
+      throw routeApiError(response.status, body)
+    }
     return response.text()
   },
 

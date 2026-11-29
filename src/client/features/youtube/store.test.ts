@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SavedYouTubeVideo, YouTubeTag, YouTubeVideo } from '@shared/youtube/model'
+import type { SavedYouTubeChannel, SavedYouTubePlaylist, SavedYouTubeVideo, YouTubeTag, YouTubeVideo } from '@shared/youtube/model'
 import * as api from './api'
 import { useYoutubeStore } from './store'
 
@@ -9,7 +9,10 @@ vi.mock('./api', () => ({
   deletePlaylist: vi.fn(),
   deleteTag: vi.fn(),
   deleteVideo: vi.fn(),
+  fetchChannel: vi.fn(),
   fetchLibrary: vi.fn(),
+  fetchPlaylist: vi.fn(),
+  fetchVideo: vi.fn(),
   putChannel: vi.fn(),
   putPlaylist: vi.fn(),
   putVideo: vi.fn(),
@@ -64,6 +67,16 @@ function reset(library: Partial<ReturnType<typeof useYoutubeStore.getState>['lib
     library: { tags: [], videos: [], channels: [], playlists: [], truncated: false, ...library },
     libraryStatus: 'ready',
     libraryError: null,
+    refreshedVideos: {},
+    metadataRefresh: {
+      status: 'idle',
+      total: 0,
+      completed: 0,
+      succeeded: 0,
+      failed: 0,
+      failures: [],
+      error: null,
+    },
   })
 }
 
@@ -109,6 +122,158 @@ describe('saving a video', () => {
       useYoutubeStore.getState().saveVideo(video, { pinned: true }),
     ).rejects.toThrow('offline')
     expect(useYoutubeStore.getState().library.videos).toEqual([existing])
+  })
+})
+
+describe('refreshing video metadata', () => {
+  it('updates metadata while preserving every local marker and timestamp', async () => {
+    const original = saved({
+      pinned: true,
+      favorited: true,
+      tagIds: ['tag1'],
+      notes: 'Keep this note',
+      createdAt: 10,
+      updatedAt: 20,
+    })
+    const fresh: YouTubeVideo = {
+      ...video,
+      title: 'Fresh title',
+      thumbnailUrl: 'https://example.com/fresh.jpg',
+      channelId: 'UCfresh',
+      channelTitle: 'Fresh channel',
+      viewCount: 999,
+    }
+    reset({ videos: [original] })
+    vi.mocked(api.fetchVideo).mockResolvedValue({ video: fresh })
+
+    await useYoutubeStore.getState().refreshMetadata([original.id])
+
+    expect(useYoutubeStore.getState().library.videos).toEqual([{
+      ...original,
+      title: fresh.title,
+      thumbnailUrl: fresh.thumbnailUrl,
+      channelId: fresh.channelId,
+      channelTitle: fresh.channelTitle,
+      data: fresh,
+    }])
+    expect(api.putVideo).toHaveBeenCalledWith(expect.objectContaining({
+      pinned: true,
+      favorited: true,
+      tagIds: ['tag1'],
+      notes: 'Keep this note',
+      createdAt: 10,
+      updatedAt: 20,
+    }))
+    expect(useYoutubeStore.getState().metadataRefresh).toMatchObject({
+      status: 'success',
+      total: 1,
+      completed: 1,
+      succeeded: 1,
+      failed: 0,
+    })
+  })
+
+  it('leaves a saved row untouched when its refresh fails', async () => {
+    const original = saved({ pinned: true, notes: 'Local note' })
+    reset({ videos: [original] })
+    vi.mocked(api.fetchVideo).mockRejectedValue(new Error('offline'))
+
+    await useYoutubeStore.getState().refreshMetadata([original.id])
+
+    expect(useYoutubeStore.getState().library.videos).toEqual([original])
+    expect(useYoutubeStore.getState().refreshedVideos).toEqual({})
+    expect(useYoutubeStore.getState().metadataRefresh).toMatchObject({
+      status: 'error',
+      succeeded: 0,
+      failed: 1,
+      error: 'offline',
+    })
+  })
+
+  it('keeps successful rows and reports a partial library refresh', async () => {
+    const first = saved({ id: 'vid00000001', pinned: true })
+    const secondVideo = { ...video, id: 'vid00000002', title: 'Second' }
+    const second = saved({ id: secondVideo.id, data: secondVideo, title: secondVideo.title, favorited: true })
+    reset({ videos: [first, second] })
+    vi.mocked(api.fetchVideo).mockImplementation(async (id) => {
+      if (id === second.id) throw new Error('not found')
+      return { video: { ...video, title: 'First refreshed' } }
+    })
+
+    const result = await useYoutubeStore.getState().refreshMetadata([first.id, second.id])
+
+    expect(result).toMatchObject({ total: 2, succeeded: 1, failed: 1 })
+    expect(useYoutubeStore.getState().library.videos[0]).toMatchObject({
+      id: first.id,
+      title: 'First refreshed',
+      pinned: true,
+    })
+    expect(useYoutubeStore.getState().library.videos[1]).toEqual(second)
+    expect(useYoutubeStore.getState().metadataRefresh).toMatchObject({
+      status: 'partial',
+      completed: 2,
+      succeeded: 1,
+      failed: 1,
+    })
+  })
+
+  it('refreshes videos, channels and playlists in one library-wide operation', async () => {
+    const channelId = 'UCaaaaaaaaaaaaaaaaaaaaaa'
+    const playlistId = 'PLaaaaaaaaaaaaaaaaaaaaaa'
+    const channel: SavedYouTubeChannel = {
+      id: channelId,
+      data: {
+        id: channelId, title: 'Old channel', description: '', customUrl: null,
+        thumbnailUrl: '', subscriberCount: 0, videoCount: 0, uploadsPlaylistId: '', publishedAt: '',
+      },
+      tagIds: [], pinned: false, sortOrder: 0, notes: 'Channel note', createdAt: 1, updatedAt: 2,
+    }
+    const playlist: SavedYouTubePlaylist = {
+      id: playlistId,
+      data: {
+        id: playlistId, title: 'Old playlist', description: '', channelId,
+        channelTitle: 'Old channel', thumbnailUrl: '', itemCount: 0, publishedAt: '',
+      },
+      tagIds: [], pinned: false, favorited: true, sortOrder: 0, notes: 'Playlist note', createdAt: 1, updatedAt: 2,
+    }
+    reset({ videos: [saved()], channels: [channel], playlists: [playlist] })
+    vi.mocked(api.fetchVideo).mockResolvedValue({ video: { ...video, title: 'Fresh video' } })
+    vi.mocked(api.fetchChannel).mockResolvedValue({ channel: { ...channel.data, title: 'Fresh channel' } })
+    vi.mocked(api.fetchPlaylist).mockResolvedValue({ playlist: { ...playlist.data, title: 'Fresh playlist' } })
+    vi.mocked(api.putChannel).mockImplementation(async (row) => ({ channel: row }))
+    vi.mocked(api.putPlaylist).mockImplementation(async (row) => ({ playlist: row }))
+
+    const result = await useYoutubeStore.getState().refreshAllMetadata()
+
+    expect(result).toMatchObject({ total: 3, succeeded: 3, failed: 0 })
+    expect(useYoutubeStore.getState().library.videos[0]?.data.title).toBe('Fresh video')
+    expect(useYoutubeStore.getState().library.channels[0]).toMatchObject({ data: { title: 'Fresh channel' }, notes: 'Channel note' })
+    expect(useYoutubeStore.getState().library.playlists[0]).toMatchObject({ data: { title: 'Fresh playlist' }, notes: 'Playlist note', favorited: true })
+  })
+
+  it('refreshes an unsaved detail without adding it to the library', async () => {
+    const fresh = { ...video, title: 'Fresh unsaved title' }
+    vi.mocked(api.fetchVideo).mockResolvedValue({ video: fresh })
+
+    await useYoutubeStore.getState().refreshMetadata([video.id])
+
+    expect(useYoutubeStore.getState().library.videos).toEqual([])
+    expect(api.putVideo).not.toHaveBeenCalled()
+    expect(useYoutubeStore.getState().refreshedVideos[video.id]).toEqual(fresh)
+  })
+})
+
+describe('deleting videos in batches', () => {
+  it('removes only the requested rows and reports per-video failures', async () => {
+    const first = saved({ id: 'vid00000001', pinned: true })
+    const second = saved({ id: 'vid00000002', favorited: true })
+    reset({ videos: [first, second] })
+    vi.mocked(api.deleteVideo).mockRejectedValueOnce(new Error('offline'))
+
+    const result = await useYoutubeStore.getState().deleteVideos([first.id, second.id])
+
+    expect(result).toEqual({ deleted: [second.id], failures: [{ id: first.id, message: 'offline' }] })
+    expect(useYoutubeStore.getState().library.videos).toEqual([first])
   })
 })
 

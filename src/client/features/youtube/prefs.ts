@@ -1,8 +1,25 @@
 /** UI preferences for the YouTube tab. They belong to this browser, not to the account. */
 import { DEFAULT_YOUTUBE_PREFS, isSortKey, isTimeRange, type SortKey, type TimeRange } from '@shared/youtube/model'
+import type { MessageKey } from '@shared/locales/en-US'
 import { IS_DEMO_MODE } from '../../lib/runtime'
 
 export type YouTubeSection = 'channels' | 'playlists'
+
+export const SORT_LABELS: Record<SortKey, MessageKey> = {
+  relevance: 'youtube.sort.relevance',
+  date: 'youtube.sort.date',
+  viewCount: 'youtube.sort.view_count',
+  rating: 'youtube.sort.rating',
+}
+
+export const RANGE_LABELS: Record<TimeRange, MessageKey> = {
+  today: 'youtube.range.today',
+  week: 'youtube.range.week',
+  month: 'youtube.range.month',
+  quarter: 'youtube.range.quarter',
+  year: 'youtube.range.year',
+  all: 'youtube.range.all',
+}
 
 export interface YouTubeUiPrefs {
   sort: SortKey

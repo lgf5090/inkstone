@@ -51,9 +51,16 @@ export const SCRIPTSHUB_SCHEMA_STATEMENTS: readonly string[] = [
     copy_count INTEGER NOT NULL DEFAULT 0,
     download_count INTEGER NOT NULL DEFAULT 0,
     rev INTEGER NOT NULL DEFAULT 0,
+    row_version INTEGER NOT NULL DEFAULT 0,
+    content_safe INTEGER NOT NULL DEFAULT 1,
+    history_safe INTEGER NOT NULL DEFAULT 1,
+    file_count INTEGER NOT NULL DEFAULT 0,
+    char_count INTEGER NOT NULL DEFAULT 0,
+    preview TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     last_used_at INTEGER,
+    deleted_at INTEGER,
     PRIMARY KEY (user_id, id)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_scriptshub_snippets_user_updated
@@ -66,6 +73,15 @@ export const SCRIPTSHUB_SCHEMA_STATEMENTS: readonly string[] = [
      ON scriptshub_snippets(user_id, is_pinned, updated_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_scriptshub_snippets_user_title
      ON scriptshub_snippets(user_id, title)`,
+  `CREATE INDEX IF NOT EXISTS idx_scriptshub_snippets_user_trash
+     ON scriptshub_snippets(user_id, deleted_at, updated_at DESC)`,
+
+  `CREATE TRIGGER IF NOT EXISTS trg_scriptshub_snippets_save_guard
+     BEFORE UPDATE OF row_version ON scriptshub_snippets
+     WHEN NEW.row_version < 0
+     BEGIN
+       SELECT RAISE(ABORT, 'stale_revision');
+     END`,
 
   `CREATE TABLE IF NOT EXISTS scriptshub_files (
     user_id TEXT NOT NULL,
@@ -81,6 +97,27 @@ export const SCRIPTSHUB_SCHEMA_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_scriptshub_files_user_snippet
      ON scriptshub_files(user_id, snippet_id, position, created_at)`,
+
+  `CREATE VIRTUAL TABLE IF NOT EXISTS scriptshub_files_fts USING fts5(
+     file_id UNINDEXED,
+     user_id UNINDEXED,
+     snippet_id UNINDEXED,
+     name,
+     content,
+     tokenize = "trigram"
+   )`,
+  `CREATE TRIGGER IF NOT EXISTS trg_scriptshub_files_fts_insert AFTER INSERT ON scriptshub_files BEGIN
+     INSERT INTO scriptshub_files_fts (rowid, file_id, user_id, snippet_id, name, content)
+     VALUES (NEW.rowid, NEW.id, NEW.user_id, NEW.snippet_id, NEW.name, NEW.content);
+   END`,
+  `CREATE TRIGGER IF NOT EXISTS trg_scriptshub_files_fts_delete AFTER DELETE ON scriptshub_files BEGIN
+     DELETE FROM scriptshub_files_fts WHERE rowid = OLD.rowid;
+   END`,
+  `CREATE TRIGGER IF NOT EXISTS trg_scriptshub_files_fts_update AFTER UPDATE ON scriptshub_files BEGIN
+     DELETE FROM scriptshub_files_fts WHERE rowid = OLD.rowid;
+     INSERT INTO scriptshub_files_fts (rowid, file_id, user_id, snippet_id, name, content)
+     VALUES (NEW.rowid, NEW.id, NEW.user_id, NEW.snippet_id, NEW.name, NEW.content);
+   END`,
 
   `CREATE TABLE IF NOT EXISTS scriptshub_snippet_tags (
     user_id TEXT NOT NULL,
@@ -102,6 +139,7 @@ export const SCRIPTSHUB_SCHEMA_STATEMENTS: readonly string[] = [
     char_count INTEGER NOT NULL DEFAULT 0,
     diff_stat TEXT NOT NULL DEFAULT '',
     source TEXT NOT NULL DEFAULT 'save',
+    is_protected INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, snippet_id, version)
   )`,
@@ -132,6 +170,7 @@ export const SCRIPTSHUB_SCHEMA_STATEMENTS: readonly string[] = [
     path TEXT NOT NULL,
     is_enabled INTEGER NOT NULL DEFAULT 1,
     visibility TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'token')),
+    allow_versions INTEGER NOT NULL DEFAULT 0,
     token_hash TEXT,
     expires_at INTEGER,
     short_slug TEXT,
@@ -175,6 +214,14 @@ export const SCRIPTSHUB_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_scriptshub_events_user_visitor
      ON scriptshub_events(user_id, visitor_fp, at DESC)`,
 
+  `CREATE TABLE IF NOT EXISTS scriptshub_rate_limits (
+    user_id TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    window_start INTEGER NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, scope, window_start)
+  )`,
+
   `CREATE TABLE IF NOT EXISTS scriptshub_copy_events (
     user_id TEXT NOT NULL,
     id TEXT NOT NULL,
@@ -195,11 +242,13 @@ export const SCRIPTSHUB_REQUIRED_TABLES: readonly string[] = [
   'scriptshub_tags',
   'scriptshub_snippets',
   'scriptshub_files',
+  'scriptshub_files_fts',
   'scriptshub_snippet_tags',
   'scriptshub_revisions',
   'scriptshub_assets',
   'scriptshub_publications',
   'scriptshub_events',
+  'scriptshub_rate_limits',
   'scriptshub_copy_events',
 ]
 
@@ -211,6 +260,7 @@ export const SCRIPTSHUB_REQUIRED_INDEXES: readonly string[] = [
   'idx_scriptshub_snippets_user_favorite',
   'idx_scriptshub_snippets_user_pinned',
   'idx_scriptshub_snippets_user_title',
+  'idx_scriptshub_snippets_user_trash',
   'idx_scriptshub_files_user_snippet',
   'idx_scriptshub_snippet_tags_user_tag',
   'idx_scriptshub_revisions_user_snippet',
@@ -233,17 +283,19 @@ export const SCRIPTSHUB_REQUIRED_COLUMNS: Readonly<Record<string, readonly strin
   scriptshub_tags: ['user_id', 'id', 'name', 'parent_id', 'color', 'created_at', 'updated_at'],
   scriptshub_snippets: [
     'user_id', 'id', 'title', 'description', 'folder_id', 'language', 'source_url', 'notes',
-    'is_favorite', 'is_pinned', 'is_deprecated', 'copy_count', 'download_count', 'rev',
-    'created_at', 'updated_at', 'last_used_at',
+    'is_favorite', 'is_pinned', 'is_deprecated', 'copy_count', 'download_count', 'rev', 'row_version',
+    'content_safe', 'history_safe', 'file_count', 'char_count', 'preview',
+    'created_at', 'updated_at', 'last_used_at', 'deleted_at',
   ],
   scriptshub_files: ['user_id', 'id', 'snippet_id', 'name', 'language', 'content', 'position', 'created_at', 'updated_at'],
   scriptshub_snippet_tags: ['user_id', 'snippet_id', 'tag_id'],
-  scriptshub_revisions: ['user_id', 'snippet_id', 'version', 'title', 'description', 'files_json', 'file_count', 'char_count', 'diff_stat', 'source', 'created_at'],
+  scriptshub_revisions: ['user_id', 'snippet_id', 'version', 'title', 'description', 'files_json', 'file_count', 'char_count', 'diff_stat', 'source', 'is_protected', 'created_at'],
   scriptshub_assets: ['user_id', 'id', 'snippet_id', 'file_name', 'content_type', 'byte_size', 'r2_key', 'created_at'],
   scriptshub_publications: [
-    'user_id', 'id', 'snippet_id', 'file_id', 'path', 'is_enabled', 'visibility',
+    'user_id', 'id', 'snippet_id', 'file_id', 'path', 'is_enabled', 'visibility', 'allow_versions',
     'token_hash', 'expires_at', 'short_slug', 'created_at', 'updated_at', 'last_served_at',
   ],
   scriptshub_events: ['id', 'user_id', 'publication_id', 'snippet_id', 'kind', 'status', 'at', 'visitor_fp', 'ua_family', 'device_type', 'referrer_host', 'country', 'path', 'revision'],
+  scriptshub_rate_limits: ['user_id', 'scope', 'window_start', 'count'],
   scriptshub_copy_events: ['id', 'user_id', 'snippet_id', 'file_id', 'surface', 'at'],
 }

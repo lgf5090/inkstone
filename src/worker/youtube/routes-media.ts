@@ -7,9 +7,11 @@
  * the row is read with `user_id` in the predicate and its address is checked against the host
  * whitelist before anything leaves the worker.
  */
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { isYoutubeId } from '@shared/youtube/validate'
 import type { AppBindings } from '../env'
+import { requestClientIp } from '../lib/request'
+import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 import { ApiError } from '../lib/errors'
 import {
   channelIconKey,
@@ -19,8 +21,21 @@ import {
   thumbnailSource,
   youtubeImageBase,
 } from './media'
+import { YOUTUBE_MEDIA_RATE_LIMIT } from './limits'
 
 export const youtubeMediaRoutes = new Hono<AppBindings>()
+
+async function guardMedia(c: Context<AppBindings>): Promise<void> {
+  const userId = c.get('userId')
+  const clientIp = requestClientIp(c)
+  await assertAttemptBudget(
+    () => consumeAttemptBudget(c.env.DB, [
+      { key: `youtube-media:user:${userId}`, ...YOUTUBE_MEDIA_RATE_LIMIT },
+      { key: `youtube-media:ip:${clientIp}`, ...YOUTUBE_MEDIA_RATE_LIMIT },
+    ]),
+    'Too many media requests',
+  )
+}
 
 function idParam(value: string | undefined, label: string): string {
   if (!isYoutubeId(value)) throw ApiError.badRequest(`The ${label} id is not valid`)
@@ -28,11 +43,13 @@ function idParam(value: string | undefined, label: string): string {
 }
 
 youtubeMediaRoutes.get('/thumbnail/:id', async (c) => {
+  await guardMedia(c)
   const videoId = idParam(c.req.param('id'), 'video')
   return await serveYouTubeImage(c.env, thumbnailKey(videoId), thumbnailSource(videoId, youtubeImageBase(c.env)))
 })
 
 youtubeMediaRoutes.get('/channel/:id', async (c) => {
+  await guardMedia(c)
   const channelId = idParam(c.req.param('id'), 'channel')
   const row = await c.env.DB.prepare(
     'SELECT data_json FROM youtube_channels WHERE user_id = ? AND id = ?',

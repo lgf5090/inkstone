@@ -8,7 +8,7 @@
  * rewind; the way forward stays readable.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Copy, RotateCcw, Wand2 } from 'lucide-react'
+import { ArrowLeft, Copy, RotateCcw, Shield, ShieldOff, Wand2 } from 'lucide-react'
 import { diffLines } from 'diff'
 import type {
   ScriptRevisionMeta,
@@ -84,9 +84,11 @@ function fileChanges(previous: ScriptFile | null, current: ScriptFile | null): {
   return { added, removed }
 }
 
-export function RevisionsPanel({ detail, activeFileId, onClose }: {
+export function RevisionsPanel({ detail, activeFileId, confirmDiscard, onRestored, onClose }: {
   detail: ScriptSnippetDetail
   activeFileId: string | null
+  confirmDiscard?: () => Promise<boolean>
+  onRestored?: () => void
   onClose: () => void
 }) {
   const toast = useUi((state) => state.toast)
@@ -99,6 +101,7 @@ export function RevisionsPanel({ detail, activeFileId, onClose }: {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [restoring, setRestoring] = useState(false)
+  const [protectionBusy, setProtectionBusy] = useState(false)
   const author = user?.name || user?.username || t('scriptshub.revisions.author_you')
 
   useEffect(() => {
@@ -126,9 +129,16 @@ export function RevisionsPanel({ detail, activeFileId, onClose }: {
     let alive = true
     setLoading(true)
     setError(null)
+    setSnapshot(null)
+    setPrevious(null)
     void Promise.all([
       scriptshubApi.readRevision(detail.id, selected),
-      selected > 1 ? scriptshubApi.readRevision(detail.id, selected - 1) : Promise.resolve(null),
+      selected > 1
+        ? scriptshubApi.readRevision(detail.id, selected - 1).catch((readError: unknown) => {
+            if ((readError as { status?: number }).status === 404) return null
+            throw readError
+          })
+        : Promise.resolve(null),
     ]).then(([read, prior]) => {
       if (!alive) return
       setSnapshot(read)
@@ -147,7 +157,10 @@ export function RevisionsPanel({ detail, activeFileId, onClose }: {
     }
   }, [activeFileId, detail.id, selected])
 
-  const currentFile = snapshot?.files.find((file) => file.id === fileId) ?? snapshot?.files[0] ?? null
+  const snapshotCurrent = snapshot?.version === selected
+  const currentFile = snapshotCurrent
+    ? snapshot?.files.find((file) => file.id === fileId) ?? snapshot?.files[0] ?? null
+    : null
   const previousFile = currentFile
     ? previous?.files.find((entry) => entry.id === currentFile.id) ?? null
     : null
@@ -157,17 +170,19 @@ export function RevisionsPanel({ detail, activeFileId, onClose }: {
   )
 
   const restore = async () => {
-    if (selected === null) return
+    if (selected === null || loading || !snapshot || snapshot.version !== selected) return
     const agreed = await confirm({
       title: t('scriptshub.revisions.restore_title', { version: selected }),
       description: t('scriptshub.revisions.restore_body'),
       confirmLabel: t('scriptshub.revisions.restore'),
     })
     if (!agreed) return
+    if (confirmDiscard && !await confirmDiscard()) return
     setRestoring(true)
     try {
       await scriptshubApi.restoreRevision(detail.id, selected)
       await useScriptsHub.getState().select(detail.id)
+      onRestored?.()
       toast({ title: t('scriptshub.revisions.restored'), tone: 'success' })
       onClose()
     } catch (restoreError) {
@@ -178,6 +193,21 @@ export function RevisionsPanel({ detail, activeFileId, onClose }: {
       })
     } finally {
       setRestoring(false)
+    }
+  }
+
+  const toggleProtected = async () => {
+    if (selected === null || !snapshotCurrent || !snapshot) return
+    setProtectionBusy(true)
+    try {
+      const updated = await scriptshubApi.setRevisionProtected(detail.id, selected, !snapshot.isProtected)
+      setRevisions((current) => current.map((entry) => entry.version === updated.version ? updated : entry))
+      setSnapshot((current) => current ? { ...current, isProtected: updated.isProtected } : current)
+      toast({ title: t(updated.isProtected ? 'scriptshub.revisions.protected' : 'scriptshub.revisions.unprotected'), tone: 'success' })
+    } catch (error) {
+      toast({ title: t('scriptshub.revisions.protection_failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' })
+    } finally {
+      setProtectionBusy(false)
     }
   }
 
@@ -200,19 +230,30 @@ export function RevisionsPanel({ detail, activeFileId, onClose }: {
         <span className="shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
           {t('scriptshub.revisions.count', { count: revisions.length })}
         </span>
+        <IconButton
+          label={t(snapshot?.isProtected ? 'scriptshub.revisions.unprotect' : 'scriptshub.revisions.protect')}
+          disabled={!snapshotCurrent || protectionBusy}
+          onClick={() => void toggleProtected()}
+        >
+          {snapshot?.isProtected ? <ShieldOff size={14} aria-hidden="true" /> : <Shield size={14} aria-hidden="true" />}
+        </IconButton>
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <aside className="max-h-[40%] shrink-0 overflow-y-auto border-b border-[var(--border-subtle)] p-1.5 md:max-h-none md:w-[262px] md:border-r md:border-b-0">
           {loading && revisions.length === 0 && <div className="flex justify-center py-6"><Spinner size={16} /></div>}
-          {!loading && revisions.length === 0 && (
+          {!loading && !error && revisions.length === 0 && (
             <p className="px-2 py-6 text-center text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{t('scriptshub.revisions.empty')}</p>
           )}
           {revisions.map((revision) => (
             <button
               key={revision.version}
               type="button"
-              onClick={() => setSelected(revision.version)}
+              onClick={() => {
+                setSnapshot(null)
+                setPrevious(null)
+                setSelected(revision.version)
+              }}
               aria-pressed={selected === revision.version}
               className={cn(
                 'flex w-full flex-col gap-0.5 rounded-[var(--r-sm)] px-2 py-1.5 text-left',

@@ -46,7 +46,7 @@ async function seedFile(db: D1Database, bucket: ReturnType<typeof testR2Bucket>,
     id, objectKey: key, fileName, fileType, sizeBytes: bytes.byteLength,
     width: null, height: null, uploadIp: null, uploadAddress: null,
     listType: options.listType ?? 'None', label: options.label ?? 'None',
-    source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2_env', uploaderId: null, createdAt: 1,
+    source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2_env', channelId: 'env_cfr2_00000000000000000000', uploaderId: null, createdAt: 1,
   })
 }
 
@@ -86,8 +86,28 @@ describe('imgbed serve integration', () => {
     expect(head.headers.get('content-length')).toBe('12')
     expect(await head.text()).toBe('')
 
+    const suffix = await app.request('/imgbed/file/photo.png', { headers: { range: 'bytes=-4' } }, env)
+    expect(suffix.status).toBe(206)
+    expect(await suffix.text()).toBe('ytes')
+    expect(suffix.headers.get('content-range')).toBe('bytes 8-11/12')
+    expect(suffix.headers.get('content-length')).toBe('4')
+
+    const open = await app.request('/imgbed/file/photo.png', { headers: { range: 'bytes=4-' } }, env)
+    expect(open.status).toBe(206)
+    expect(await open.text()).toBe('es-bytes')
+    expect(open.headers.get('content-range')).toBe('bytes 4-11/12')
+    expect(open.headers.get('content-length')).toBe('8')
+
     const download = await app.request('/imgbed/file/photo.png?download=1', {}, env)
     expect(download.headers.get('content-disposition')).toContain('attachment;')
+
+    await db.prepare("UPDATE imgbed_files SET thumbnail_key = 'imgbed/thumbnails/photo.webp' WHERE id = 'photo.png'").run()
+    bucket.objects.set('imgbed/thumbnails/photo.webp', new TextEncoder().encode('thumb'))
+    bucket.types.set('imgbed/thumbnails/photo.webp', 'image/webp')
+    const thumbnail = await app.request('/imgbed/file/photo.png?thumbnail=1', {}, env)
+    expect(thumbnail.status).toBe(200)
+    expect(await thumbnail.text()).toBe('thumb')
+    expect(thumbnail.headers.get('content-type')).toBe('image/webp')
   })
 
   it('applies the blocked, whitelist, domain and admin access matrix', async () => {
@@ -165,6 +185,17 @@ describe('imgbed serve integration', () => {
     expect(original.status).toBe(200)
     expect(await original.text()).toBe('images-bytes')
     expect((await app.request('/imgbed/file/photo.png?width=100&height=50', {}, env)).status).toBe(403)
+
+    await saveSettingsGroup(db, 'security', { access: { imageTransformEnabled: true } })
+    const noBinding = await app.request('/imgbed/file/photo.png?width=100&height=50&fallback=original', {}, testBindings(db, { FILES: bucket }))
+    expect(noBinding.status).toBe(200)
+    expect(await noBinding.text()).toBe('images-bytes')
+
+    const negotiated = await app.request('/imgbed/file/photo.png', { headers: { accept: 'image/webp' } }, env)
+    expect(negotiated.status).toBe(200)
+    expect(await negotiated.text()).toBe('resized')
+    expect(negotiated.headers.get('vary')).toContain('Accept')
+    expect(calls.at(-1)?.output.format).toBe('webp')
   })
 })
 
@@ -183,7 +214,7 @@ describe('imgbed upload integration', () => {
     const { db, bucket, env, app } = uploadEnvironment()
     const bearer = await token(db, ['upload'])
     const form = new FormData()
-    form.append('file', new File([new TextEncoder().encode('hello')], 'hello.png', { type: 'image/png' }))
+    form.append('file', new File([new TextEncoder().encode('hello')], 'hello.txt', { type: 'text/plain' }))
     const response = await app.request('/api/imgbed/upload?uploadChannel=cfr2', {
       method: 'POST', headers: { authorization: `Bearer ${bearer}` }, body: form,
     }, env)
@@ -191,10 +222,10 @@ describe('imgbed upload integration', () => {
     const [result] = await response.json() as { id: string; src: string; channel: string }[]
     expect(result?.src).toBe(`/imgbed/file/${result?.id}`)
     expect(result?.channel).toBe('CloudflareR2')
-    const key = `imgbed/images/${result?.id}`
+    const key = `imgbed/txt/${result?.id}`
     expect(new TextDecoder().decode(bucket.objects.get(key))).toBe('hello')
     const row = await db.prepare('SELECT file_name, channel, object_key FROM imgbed_files WHERE id = ?1').bind(result?.id).first<{ file_name: string; channel: string; object_key: string }>()
-    expect(row).toMatchObject({ file_name: 'hello.png', channel: 'CloudflareR2', object_key: key })
+    expect(row).toMatchObject({ file_name: 'hello.txt', channel: 'CloudflareR2', object_key: key })
     const served = await appFor('/imgbed', imgbedServeRoutes).request(`/imgbed/file/${result?.id}`, {}, env)
     expect(await served.text()).toBe('hello')
   })
@@ -217,11 +248,11 @@ describe('imgbed upload integration', () => {
     const init = await app.request('/api/imgbed/uploads/init', {
       method: 'POST',
       headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ fileName: 'chunk.txt', fileType: 'text/plain', size: 17 * 1024 * 1024, channel: 'cfr2' }),
+      body: JSON.stringify({ fileName: 'chunk.txt', fileType: 'text/plain', size: 4, channel: 'cfr2' }),
     }, env)
     expect(init.status).toBe(200)
     const upload = await init.json() as { uploadId: string; partSize: number; totalParts: number; channel: string }
-    expect(upload).toMatchObject({ partSize: 16 * 1024 * 1024, totalParts: 2, channel: 'cfr2' })
+    expect(upload).toMatchObject({ partSize: 16 * 1024 * 1024, totalParts: 1, channel: 'cfr2' })
 
     const tooLarge = await app.request('/api/imgbed/uploads/init', {
       method: 'POST',
@@ -229,7 +260,7 @@ describe('imgbed upload integration', () => {
       body: JSON.stringify({ fileName: 'huge.bin', fileType: 'application/octet-stream', size: 6 * 1024 * 1024 * 1024, channel: 'cfr2' }),
     }, env)
     expect(tooLarge.status).toBe(413)
-    const outOfRange = await app.request(`/api/imgbed/uploads/${upload.uploadId}/parts/2`, {
+    const outOfRange = await app.request(`/api/imgbed/uploads/${upload.uploadId}/parts/1`, {
       method: 'PUT', headers: { authorization: `Bearer ${bearer}` }, body: new Uint8Array([1]),
     }, env)
     expect(outOfRange.status).toBe(400)
@@ -240,12 +271,13 @@ describe('imgbed upload integration', () => {
     }, env)
     expect(stolen.status).toBe(403)
 
-    for (const [index, body] of [['0', 'aa'], ['1', 'bb']] as const) {
-      const part = await app.request(`/api/imgbed/uploads/${upload.uploadId}/parts/${index}`, {
-        method: 'PUT', headers: { authorization: `Bearer ${bearer}` }, body: new TextEncoder().encode(body),
-      }, env)
-      expect(part.status).toBe(200)
-    }
+    const part = await app.request(`/api/imgbed/uploads/${upload.uploadId}/parts/0`, {
+      method: 'PUT', headers: { authorization: `Bearer ${bearer}` }, body: new TextEncoder().encode('aabb'),
+    }, env)
+    expect(part.status).toBe(200)
+    const status = await app.request(`/api/imgbed/uploads/${upload.uploadId}`, { headers: { authorization: `Bearer ${bearer}` } }, env)
+    expect(status.status).toBe(200)
+    expect(await status.json()).toMatchObject({ fileName: 'chunk.txt', size: 4, uploadedParts: [0], status: 'uploading' })
     const complete = await app.request(`/api/imgbed/uploads/${upload.uploadId}/complete`, {
       method: 'POST', headers: { authorization: `Bearer ${bearer}` },
     }, env)
@@ -349,8 +381,8 @@ describe('imgbed WebDAV integration', () => {
 
     const removed = await app.request('/imgbed/dav/dav/renamed.txt', { method: 'DELETE', headers: { authorization: auth } }, env)
     expect(removed.status).toBe(204)
-    expect(await db.prepare('SELECT id FROM imgbed_files WHERE id = ?1').bind('dav/renamed.txt').first()).toBeNull()
-    expect(bucket.objects.has(renamed!.object_key)).toBe(false)
+    expect((await db.prepare('SELECT deleted_at FROM imgbed_files WHERE id = ?1').bind('dav/renamed.txt').first<{ deleted_at: number }>())?.deleted_at).toBeTypeOf('number')
+    expect(bucket.objects.has(renamed!.object_key)).toBe(true)
   })
 
   it('replaces an existing file through a new object before removing the old one', async () => {

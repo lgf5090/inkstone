@@ -1,14 +1,16 @@
 /** The subscribed channels: pin/reorder, a right-click menu, and a touch-reachable more button. */
-import { useRef, useState, type DragEvent } from 'react'
-import { ArrowDown, ArrowUp, ChevronRight, Copy, ExternalLink, MoreHorizontal, Pin, Plus, Trash2, Tv } from 'lucide-react'
+import { useMemo, useRef, useState, type DragEvent } from 'react'
+import { ArrowDown, ArrowUp, ChevronRight, Copy, ExternalLink, MoreHorizontal, Pin, Plus, Tags, Trash2, Tv } from 'lucide-react'
 import type { SavedYouTubeChannel } from '@shared/youtube/model'
 import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
 import { confirm, Menu, Tooltip, useContextMenu, type MenuItem } from '../../../components/overlay'
 import { Button, IconButton } from '../../../components/primitives'
 import { useUi } from '../../../store/ui'
+import { channelIconUrl } from '../api'
 import { useYoutubeStore } from '../store'
 import { SidebarLink } from './SidebarLink'
+import { LibraryTagSubmenu, libraryTagMenuItems } from './LibraryTagSubmenu'
 
 export function ChannelSection({
   channels,
@@ -27,9 +29,19 @@ export function ChannelSection({
 }) {
   const reorderChannels = useYoutubeStore((state) => state.reorderChannels)
   const [draggingId, setDraggingId] = useState<string | null>(null)
-  const ordered = channels.toSorted((left, right) => Number(right.pinned) - Number(left.pinned)
+  const { ordered, edges } = useMemo(() => {
+    const ordered = channels.toSorted((left, right) => Number(right.pinned) - Number(left.pinned)
       || left.sortOrder - right.sortOrder
       || right.updatedAt - left.updatedAt)
+    const edges = new Map<string, { first: boolean; last: boolean }>()
+    for (const pinned of [true, false]) {
+      const group = ordered.filter((entry) => entry.pinned === pinned)
+      for (const [index, entry] of group.entries()) {
+        edges.set(entry.id, { first: index === 0, last: index === group.length - 1 })
+      }
+    }
+    return { ordered, edges }
+  }, [channels])
 
   const move = (channel: SavedYouTubeChannel, direction: -1 | 1) => {
     const group = ordered.filter((entry) => entry.pinned === channel.pinned)
@@ -87,14 +99,14 @@ export function ChannelSection({
             </div>
           ) : (
             ordered.map((channel) => {
-              const group = ordered.filter((entry) => entry.pinned === channel.pinned)
+              const edge = edges.get(channel.id)
               return (
               <ChannelRow
                 key={channel.id}
                 channel={channel}
                 active={activeChannelId === channel.id}
-                first={group[0]?.id === channel.id}
-                last={group[group.length - 1]?.id === channel.id}
+                first={edge?.first ?? false}
+                last={edge?.last ?? false}
                 dragging={draggingId === channel.id}
                 onSelect={onSelect}
                 onMove={move}
@@ -136,6 +148,7 @@ function ChannelRow({
 }) {
   const updateChannel = useYoutubeStore((state) => state.updateChannel)
   const removeChannel = useYoutubeStore((state) => state.removeChannel)
+  const tags = useYoutubeStore((state) => state.library.tags)
   const menu = useContextMenu()
   const rowRef = useRef<HTMLDivElement>(null)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -144,6 +157,13 @@ function ChannelRow({
 
   const togglePin = () => {
     void updateChannel({ ...channel, pinned: !channel.pinned, updatedAt: Date.now() }).catch(reportFailure)
+  }
+
+  const toggleTag = (tagId: string) => {
+    const tagIds = channel.tagIds.includes(tagId)
+      ? channel.tagIds.filter((id) => id !== tagId)
+      : [...channel.tagIds, tagId]
+    void updateChannel({ ...channel, tagIds, updatedAt: Date.now() }).catch(reportFailure)
   }
 
   const remove = async () => {
@@ -170,7 +190,15 @@ function ChannelRow({
     }).catch(reportFailure)
   }
 
+  const tagItems = libraryTagMenuItems(tags, channel.tagIds, toggleTag)
   const items: MenuItem[] = [
+    {
+      id: 'tags',
+      label: t('youtube.tags.assign'),
+      icon: <Tags size={13} />,
+      subItems: tagItems,
+      submenu: () => <LibraryTagSubmenu tags={tags} tagIds={channel.tagIds} onToggle={toggleTag} />,
+    },
     {
       id: 'pin',
       label: channel.pinned ? t('youtube.sidebar.unpin') : t('youtube.sidebar.pin'),
@@ -252,7 +280,12 @@ function ChannelRow({
         href={`/youtube/channels/${encodeURIComponent(channel.id)}`}
         label={title}
         icon={<ChannelAvatar channel={channel} />}
-        badge={channel.pinned ? <Pin size={10} aria-hidden="true" className="shrink-0 text-[var(--text-quaternary)]" /> : undefined}
+        badge={channel.pinned || channel.tagIds.length > 0 ? (
+          <span className="flex shrink-0 items-center gap-1" title={channel.tagIds.map((id) => tags.find((tag) => tag.id === id)?.name ?? id).join(', ')}>
+            {channel.tagIds.length > 0 && <Tags size={10} aria-hidden="true" className="text-[var(--text-quaternary)]" />}
+            {channel.pinned && <Pin size={10} aria-hidden="true" className="text-[var(--text-quaternary)]" />}
+          </span>
+        ) : undefined}
         active={active}
         onActivate={() => onSelect(channel.id)}
         className="pr-8"
@@ -266,7 +299,7 @@ function ChannelRow({
             menu.close()
             setMenuOpen(true)
           }}
-          className="absolute right-0.5 opacity-100 md:opacity-0 md:group-hover:opacity-100"
+          className="absolute right-0.5 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100"
         >
           <MoreHorizontal size={12} />
         </IconButton>
@@ -282,7 +315,7 @@ function ChannelAvatar({ channel }: { channel: SavedYouTubeChannel }) {
   if (failed || !channel.data.thumbnailUrl) return <Tv size={14} />
   return (
     <img
-      src={channel.data.thumbnailUrl}
+      src={channelIconUrl(channel.id)}
       alt=""
       loading="lazy"
       referrerPolicy="no-referrer"

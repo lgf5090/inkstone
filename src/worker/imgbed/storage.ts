@@ -1,10 +1,11 @@
 import { AwsClient } from 'aws4fetch'
 import { sha256Hex } from '../lib/encoding'
-import { categoryFor } from '@shared/imgbed/model'
+import { categoryFor, mimeFromExtension } from '@shared/imgbed/model'
 import type { ImgbedFile, ImgbedPart } from '@shared/imgbed/model'
 import type { Env } from '../env'
 import type { ResolvedChannel } from './channels'
 import { imgbedMetric } from './metrics'
+import { readStreamWithinLimit } from '../lib/request'
 
 export interface StorageFile {
   id: string
@@ -19,7 +20,7 @@ export interface PutResult {
 }
 
 export class StorageError extends Error {
-  constructor(message: string, readonly status = 502) {
+  constructor(message: string, readonly status = 502, readonly code = 'UPLOAD_FAILED') {
     super(message)
     this.name = 'StorageError'
   }
@@ -39,9 +40,38 @@ export function r2ObjectKey(id: string, fileType: string, fileName: string): str
   return `imgbed/${categoryFor(fileType, fileName)}/${id}`
 }
 
-export function publicFileUrl(channel: ResolvedChannel, id: string): string {
+export function publicFileUrl(channel: ResolvedChannel, id: string, fileType?: string, fileName?: string): string {
   const prefix = String(channel.config.publicUrl ?? channel.config.cdnDomain ?? '').replace(/\/+$/, '')
-  return prefix ? `${prefix}/${id}` : ''
+  if (!prefix) return ''
+  if (channel.type !== 'cfr2') return `${prefix}/${id}`
+  const name = fileName ?? id
+  const type = fileType ?? mimeFromExtension(name)
+  return `${prefix}/${r2ObjectKey(id, type, name)}`
+}
+
+export function clientPublicFileUrl(channel: ResolvedChannel, id: string, fileType?: string, fileName?: string): string {
+  return channel.config.directUrlEnabled === true ? publicFileUrl(channel, id, fileType, fileName) : ''
+}
+
+export async function createR2Thumbnail(env: Env, id: string, fileType: string, bytes: Uint8Array): Promise<string> {
+  if (!env.IMAGES || !env.FILES || !['image/jpeg', 'image/png', 'image/webp'].includes(fileType)) return ''
+  try {
+    const images = env.IMAGES as unknown as {
+      input(body: ReadableStream): { transform(options: Record<string, unknown>): { output(options: Record<string, unknown>): Promise<{ response(): Response }> } }
+    }
+    const stream = new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(bytes); controller.close() } })
+    const output = await images.input(stream)
+      .transform({ width: 480, height: 360, fit: 'cover' })
+      .output({ format: 'webp' })
+    const response = output.response()
+    if (!response.ok) throw new Error(`thumbnail_http_${response.status}`)
+    const key = `imgbed/thumbnails/${id}.webp`
+    await env.FILES.put(key, await response.arrayBuffer(), { httpMetadata: { contentType: 'image/webp' } })
+    return key
+  } catch (error) {
+    imgbedMetric('warn', 'maintenance.failure', { stage: 'thumbnail-create', error: (error as Error).message })
+    return ''
+  }
 }
 
 export async function putWholeFile(env: Env, channel: ResolvedChannel, file: StorageFile): Promise<PutResult> {
@@ -119,14 +149,22 @@ export async function deleteS3Object(channel: ResolvedChannel, key: string): Pro
   await response.body?.cancel().catch(() => {})
 }
 
-export async function moveS3Object(channel: ResolvedChannel, oldKey: string, newKey: string, contentType?: string): Promise<void> {
+async function copyS3Object(channel: ResolvedChannel, oldKey: string, newKey: string, contentType?: string, overwrite = false): Promise<void> {
   const aws = s3Client(channel)
-  const headers: Record<string, string> = { 'x-amz-copy-source': `/${channelConfig(channel, 'bucketName', '')}/${oldKey}` }
-  if (contentType) headers['x-amz-metadata-directive'] = 'REPLACE'
+  const bucket = encodeURIComponent(channelConfig(channel, 'bucketName', ''))
+  const sourceKey = oldKey.split('/').map((segment) => encodeURIComponent(segment)).join('/')
+  const headers: Record<string, string> = { 'x-amz-copy-source': `/${bucket}/${sourceKey}` }
+  if (!overwrite) headers['If-None-Match'] = '*'
+  if (contentType) {
+    headers['x-amz-metadata-directive'] = 'REPLACE'
+    headers['Content-Type'] = contentType
+  }
   const response = await aws.fetch(s3ObjectUrl(channel, newKey), { method: 'PUT', headers, redirect: 'manual' })
-  if (!response.ok) throw new StorageError(`S3 copy failed (${response.status})`, 502)
-  await response.body?.cancel().catch(() => {})
-  await deleteS3Object(channel, oldKey)
+  const body = await response.text()
+  if (!response.ok || /<Error(?:\s|>)/i.test(body)) {
+    const code = /<Code>([^<]+)<\/Code>/i.exec(body)?.[1]
+    throw new StorageError(`S3 copy failed${code ? ` (${code})` : ` (${response.status})`}`, response.status === 412 ? 409 : 502)
+  }
 }
 
 function telegramBase(channel: ResolvedChannel): string {
@@ -135,12 +173,7 @@ function telegramBase(channel: ResolvedChannel): string {
   return `${host}/bot${channelSecret(channel, 'botToken')}`
 }
 
-function telegramMethod(fileType: string, fileName: string): { method: string; name: string } {
-  const lower = fileName.toLowerCase()
-  if (lower.endsWith('.gif') || lower.endsWith('.webp')) return { method: 'sendAnimation', name: fileName.replace(/\.(gif|webp)$/i, '.jpeg') }
-  if (fileType.startsWith('image/') && !/svg|icon/.test(fileType)) return { method: 'sendPhoto', name: fileName }
-  if (fileType.startsWith('video/')) return { method: 'sendVideo', name: fileName }
-  if (fileType.startsWith('audio/')) return { method: 'sendAudio', name: fileName }
+function telegramMethod(_fileType: string, fileName: string): { method: string; name: string } {
   return { method: 'sendDocument', name: fileName }
 }
 
@@ -162,9 +195,10 @@ async function telegramSend(channel: ResolvedChannel, file: StorageFile, method:
 }
 
 async function putTelegram(channel: ResolvedChannel, file: StorageFile): Promise<PutResult> {
+  if (file.bytes.byteLength > 20 * 1024 * 1024) throw new StorageError('Telegram single uploads are limited to 20 MB; use the chunked endpoint', 413, 'file_too_large')
   const choice = telegramMethod(file.fileType, file.fileName)
   const sent = await telegramSend(channel, file, choice.method, choice.name)
-  return { objectKey: sent.fileId, metadata: { TgFileId: sent.fileId, FileSizeBytes: sent.size } }
+  return { objectKey: sent.fileId, metadata: { TgFileId: sent.fileId, ...(sent.messageId ? { TgMessageId: sent.messageId } : {}), FileSizeBytes: sent.size } }
 }
 
 export async function putTelegramPart(channel: ResolvedChannel, file: StorageFile, index: number): Promise<ImgbedPart> {
@@ -185,8 +219,9 @@ export async function deleteTelegramMessage(channel: ResolvedChannel, messageId:
 
 export async function getTelegramContent(channel: ResolvedChannel, fileId: string): Promise<Response> {
   const infoResponse = await fetch(`${telegramBase(channel)}/getFile?file_id=${encodeURIComponent(fileId)}`)
-  const info = await infoResponse.json().catch(() => null) as { ok?: boolean; result?: { file_path?: string } } | null
+  const info = await infoResponse.json().catch(() => null) as { ok?: boolean; result?: { file_path?: string; file_size?: number } } | null
   if (!infoResponse.ok || !info?.ok || !info.result?.file_path) throw new StorageError('Telegram file path unavailable', 502)
+  if ((info.result.file_size ?? 0) > 20 * 1024 * 1024) throw new StorageError('Telegram downloads are limited to 20 MB', 413)
   const proxy = channelConfig(channel, 'proxyUrl', '')
   const host = proxy ? `https://${proxy}` : 'https://api.telegram.org'
   const response = await fetch(`${host}/file/bot${channelSecret(channel, 'botToken')}/${info.result.file_path}`)
@@ -371,14 +406,16 @@ export async function getWholeFile(
       const headers = new Headers()
       object.writeHttpMetadata(headers)
       headers.set('ETag', object.httpEtag)
-      const ranged = Boolean(range) && 'range' in object && object.range && 'offset' in object.range
-      headers.set('Content-Length', String(ranged ? object.range.length ?? object.size : object.size))
-      if (ranged && object.range) {
-        const offset = object.range.offset ?? 0
-        const length = object.range.length ?? object.size - offset
+      const rangeInfo = range && 'range' in object ? object.range : undefined
+      let contentLength = object.size
+      if (rangeInfo) {
+        const offset = 'suffix' in rangeInfo ? Math.max(0, object.size - rangeInfo.suffix) : (rangeInfo.offset ?? 0)
+        const length = 'suffix' in rangeInfo ? Math.min(object.size, rangeInfo.suffix) : (rangeInfo.length ?? object.size - offset)
+        contentLength = length
         headers.set('Content-Range', `bytes ${offset}-${offset + length - 1}/${object.size}`)
       }
-      return new Response(object.body, { status: ranged ? 206 : 200, headers })
+      headers.set('Content-Length', String(contentLength))
+      return new Response(object.body, { status: rangeInfo ? 206 : 200, headers })
     }
     case 's3': return await getS3Object(channel, key, range)
     case 'telegram': return await getTelegramContent(channel, key)
@@ -407,6 +444,12 @@ export async function getWholeFile(
 }
 
 function parseRange(value: string): R2Range {
+  const suffix = /^bytes=-(\d+)$/.exec(value)
+  if (suffix) {
+    const length = Number(suffix[1])
+    if (!length) throw new StorageError('Invalid range', 416)
+    return { suffix: length }
+  }
   const match = /^bytes=(\d+)-(\d*)$/.exec(value)
   if (!match) throw new StorageError('Unsupported range', 416)
   const offset = Number(match[1])
@@ -421,22 +464,37 @@ export async function deleteWholeFile(env: Env, channel: ResolvedChannel, file: 
   const key = file.objectKey || file.id
   switch (channel.type) {
     case 'cfr2':
-      if (env.FILES && key) await env.FILES.delete(key)
+      if (!env.FILES) throw new StorageError('R2 storage is not configured', 503)
+      if (key) await env.FILES.delete(key)
       return
     case 's3': await deleteS3Object(channel, key); return
-    case 'telegram': return
-    case 'discord':
-      for (const part of file.parts ?? []) {
-        if (part.messageId) await deleteDiscordMessage(channel, part.messageId).catch(() => {})
+    case 'telegram': {
+      const messageIds = new Set((file.parts ?? []).map((part) => part.messageId).filter((id): id is string => Boolean(id)))
+      if (!messageIds.size) {
+        imgbedMetric('warn', 'maintenance.failure', { stage: 'telegram-delete', error: 'missing_message_id' })
+        return
       }
-      if (!file.isChunked && key) await deleteDiscordMessage(channel, key)
+      for (const messageId of messageIds) await deleteTelegramMessage(channel, messageId)
       return
+    }
+    case 'discord': {
+      const failures: string[] = []
+      for (const part of file.parts ?? []) {
+        if (!part.messageId) continue
+        try { await deleteDiscordMessage(channel, part.messageId) } catch (error) { failures.push((error as Error).message) }
+      }
+      if (!file.isChunked && key) {
+        try { await deleteDiscordMessage(channel, key) } catch (error) { failures.push((error as Error).message) }
+      }
+      if (failures.length) throw new StorageError(`Discord delete failed: ${failures.join('; ')}`, 502)
+      return
+    }
     case 'huggingface': {
       const repo = channelConfig(channel, 'repo', '')
       const response = await fetch(`https://huggingface.co/api/datasets/${repo}/commit/main`, {
         method: 'POST',
         headers: { ...huggingFaceHeaders(channel), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ summary: `delete ${file.id}`, files: [{ path: key, deleted: true }] }),
+        body: JSON.stringify({ summary: `delete ${file.id}`, deletedEntries: [{ path: key }] }),
       })
       await response.body?.cancel().catch(() => {})
       if (!response.ok) throw new StorageError(`HuggingFace delete failed (${response.status})`, 502)
@@ -452,28 +510,161 @@ export async function deleteWholeFile(env: Env, channel: ResolvedChannel, file: 
   }
 }
 
+export interface CopyWholeFileOptions {
+  overwrite?: boolean
+}
+
+/** Copy bytes without changing the source row; the caller commits the destination metadata. */
+export async function copyWholeFile(
+  env: Env,
+  channel: ResolvedChannel,
+  file: ImgbedFile,
+  newId: string,
+  commit: (objectKey: string) => Promise<void>,
+  options: CopyWholeFileOptions = {},
+): Promise<{ objectKey: string; metadata: Record<string, string> }> {
+  if (newId === file.id) throw new StorageError('Source and destination are the same', 400)
+  if ((channel.type as string) === 'external') {
+    await commit('')
+    return { objectKey: '', metadata: {} }
+  }
+  const overwrite = options.overwrite === true
+  const oldKey = file.objectKey || file.id
+  if (channel.type === 'cfr2') {
+    if (!env.FILES) throw new StorageError('R2 storage is not configured', 503)
+    const object = await env.FILES.get(oldKey)
+    if (!object) throw new StorageError('R2 object not found', 404)
+    const newKey = r2ObjectKey(`${newId}.${crypto.randomUUID()}`, file.fileType, newId)
+    const written = await env.FILES.put(newKey, object.body, {
+      httpMetadata: { contentType: file.fileType },
+      ...(overwrite ? {} : { onlyIf: { etagDoesNotMatch: '*' } }),
+    })
+    if (!written) throw new StorageError('The target file already exists', 409)
+    try { await commit(newKey) }
+    catch (error) {
+      await env.FILES.delete(newKey).catch((cleanupError) => {
+        imgbedMetric('warn', 'maintenance.failure', { stage: 'r2-copy-rollback', error: (cleanupError as Error).message })
+      })
+      throw error
+    }
+    return { objectKey: newKey, metadata: {} }
+  }
+  if (channel.type === 's3') {
+    const newKey = `${newId}.${crypto.randomUUID()}`
+    await copyS3Object(channel, oldKey, newKey, file.fileType, overwrite)
+    try { await commit(newKey) }
+    catch (error) {
+      await deleteS3Object(channel, newKey).catch((cleanupError) => {
+        imgbedMetric('warn', 'maintenance.failure', { stage: 's3-copy-rollback', error: (cleanupError as Error).message })
+      })
+      throw error
+    }
+    return { objectKey: newKey, metadata: { S3FileKey: newKey } }
+  }
+  if (channel.type === 'webdav') {
+    if (channelConfig(channel, 'createDirectory', true) === true) {
+      let prefix = ''
+      for (const folder of newId.split('/').slice(0, -1)) {
+        prefix = prefix ? `${prefix}/${folder}` : folder
+        await fetch(webdavUrl(channel, prefix), { method: 'MKCOL', headers: webdavHeaders(channel) })
+          .then((response) => response.body?.cancel()).catch((error) => {
+            imgbedMetric('warn', 'maintenance.failure', { stage: 'webdav-copy-mkcol', error: (error as Error).message })
+          })
+      }
+    }
+    const response = await fetch(webdavUrl(channel, oldKey), {
+      method: 'COPY',
+      headers: { ...webdavHeaders(channel), Destination: webdavUrl(channel, newId), Overwrite: overwrite ? 'T' : 'F' },
+    })
+    await response.body?.cancel().catch(() => {})
+    if (!response.ok) throw new StorageError(`WebDAV copy failed (${response.status})`, response.status === 412 ? 409 : 502)
+    try { await commit(newId) }
+    catch (error) {
+      await fetch(webdavUrl(channel, newId), { method: 'DELETE', headers: webdavHeaders(channel) })
+        .then((cleanup) => cleanup.body?.cancel()).catch((cleanupError) => {
+          imgbedMetric('warn', 'maintenance.failure', { stage: 'webdav-copy-rollback', error: (cleanupError as Error).message })
+        })
+      throw error
+    }
+    return { objectKey: newId, metadata: { WebDAVFilePath: newId } }
+  }
+
+  const response = await getWholeFile(env, channel, file)
+  if (!response) throw new StorageError('Source object not found', 404)
+  const bytes = await readStreamWithinLimit(response.body, 100 * 1024 * 1024)
+  if (!bytes) throw new StorageError('Source object is too large to copy', 413)
+  const copied = await putWholeFile(env, channel, { id: newId, fileName: file.fileName, fileType: file.fileType, bytes })
+  try { await commit(copied.objectKey) }
+  catch (error) {
+    await deleteWholeFile(env, channel, { ...file, id: newId, objectKey: copied.objectKey, parts: null, isChunked: false }).catch((cleanupError) => {
+      imgbedMetric('warn', 'maintenance.failure', { stage: 'copy-rollback', error: (cleanupError as Error).message })
+    })
+    throw error
+  }
+  return { objectKey: copied.objectKey, metadata: copied.metadata as Record<string, string> }
+}
+
+export interface MoveWholeFileOptions {
+  overwrite?: boolean
+}
+
 export async function moveWholeFile(
   env: Env,
   channel: ResolvedChannel,
   file: ImgbedFile,
   newId: string,
   newFileType: string,
+  commit: (objectKey: string) => Promise<void>,
+  options: MoveWholeFileOptions = {},
 ): Promise<{ objectKey: string; metadata: Record<string, string> }> {
-  if ((channel.type as string) === 'external') return { objectKey: '', metadata: {} }
+  if (newId === file.id) {
+    await commit(file.objectKey)
+    return { objectKey: file.objectKey, metadata: {} }
+  }
+  if ((channel.type as string) === 'external') {
+    await commit('')
+    return { objectKey: '', metadata: {} }
+  }
   const oldKey = file.objectKey || file.id
+  const overwrite = options.overwrite === true
   switch (channel.type) {
     case 'cfr2': {
       if (!env.FILES) throw new StorageError('R2 storage is not configured', 503)
       const object = await env.FILES.get(oldKey)
       if (!object) throw new StorageError('R2 object not found', 404)
       const newKey = r2ObjectKey(newId, newFileType, newId)
-      await env.FILES.put(newKey, object.body, { httpMetadata: { contentType: newFileType } })
-      await env.FILES.delete(oldKey)
+      const written = await env.FILES.put(newKey, object.body, {
+        httpMetadata: { contentType: newFileType },
+        ...(overwrite ? {} : { onlyIf: { etagDoesNotMatch: '*' } }),
+      })
+      if (!written) throw new StorageError('The target file already exists', 409)
+      try {
+        await commit(newKey)
+      } catch (error) {
+        await env.FILES.delete(newKey).catch((cleanupError) => {
+          imgbedMetric('warn', 'maintenance.failure', { stage: 'r2-move-rollback', error: (cleanupError as Error).message })
+        })
+        throw error
+      }
+      await env.FILES.delete(oldKey).catch((cleanupError) => {
+        imgbedMetric('warn', 'maintenance.failure', { stage: 'r2-move-cleanup', error: (cleanupError as Error).message })
+      })
       return { objectKey: newKey, metadata: {} }
     }
     case 's3': {
       const newKey = newId
-      await moveS3Object(channel, oldKey, newKey, newFileType)
+      await copyS3Object(channel, oldKey, newKey, newFileType, overwrite)
+      try {
+        await commit(newKey)
+      } catch (error) {
+        await deleteS3Object(channel, newKey).catch((cleanupError) => {
+          imgbedMetric('warn', 'maintenance.failure', { stage: 's3-move-rollback', error: (cleanupError as Error).message })
+        })
+        throw error
+      }
+      await deleteS3Object(channel, oldKey).catch((cleanupError) => {
+        imgbedMetric('warn', 'maintenance.failure', { stage: 's3-move-cleanup', error: (cleanupError as Error).message })
+      })
       return { objectKey: newKey, metadata: { S3FileKey: newKey } }
     }
     case 'webdav': {
@@ -483,19 +674,33 @@ export async function moveWholeFile(
         for (const folder of folders) {
           prefix = prefix ? `${prefix}/${folder}` : folder
           await fetch(webdavUrl(channel, prefix), { method: 'MKCOL', headers: webdavHeaders(channel) })
-            .then((res) => res.body?.cancel()).catch(() => {})
+            .then((res) => res.body?.cancel()).catch((error) => {
+              imgbedMetric('warn', 'maintenance.failure', { stage: 'webdav-mkcol', error: (error as Error).message })
+            })
         }
       }
       const response = await fetch(webdavUrl(channel, oldKey), {
         method: 'MOVE',
-        headers: { ...webdavHeaders(channel), Destination: webdavUrl(channel, newId), Overwrite: 'T' },
+        headers: { ...webdavHeaders(channel), Destination: webdavUrl(channel, newId), Overwrite: overwrite ? 'T' : 'F' },
       })
       await response.body?.cancel().catch(() => {})
-      if (!response.ok) throw new StorageError(`WebDAV move failed (${response.status})`, 502)
+      if (!response.ok) throw new StorageError(`WebDAV move failed (${response.status})`, response.status === 412 ? 409 : 502)
+      try {
+        await commit(newId)
+      } catch (error) {
+        await fetch(webdavUrl(channel, newId), {
+          method: 'MOVE',
+          headers: { ...webdavHeaders(channel), Destination: webdavUrl(channel, oldKey), Overwrite: 'F' },
+        }).then((res) => res.body?.cancel()).catch((cleanupError) => {
+          imgbedMetric('warn', 'maintenance.failure', { stage: 'webdav-move-rollback', error: (cleanupError as Error).message })
+        })
+        throw error
+      }
       return { objectKey: newId, metadata: { WebDAVFilePath: newId } }
     }
     case 'telegram':
     case 'discord':
+      await commit(oldKey)
       return { objectKey: oldKey, metadata: {} }
     case 'huggingface':
       throw new StorageError('HuggingFace rename is not supported', 400)

@@ -106,6 +106,8 @@ import { clouddriveDavRoutes as clouddriveDavServerRoutes } from './clouddrive/r
 import { scriptshubRoutes } from './scriptshub/routes'
 import { scriptshubPublicRoutes } from './scriptshub/public'
 import { imgbedManageRoutes } from './imgbed/manage'
+import { imgbedShareRoutes } from './imgbed/share-routes'
+import { imgbedAlbumRoutes } from './imgbed/album-routes'
 import { imgbedSettingsRoutes } from './imgbed/settings-routes'
 import { imgbedPublicRoutes } from './imgbed/public-routes'
 import { imgbedAiRoutes } from './imgbed/ai'
@@ -354,6 +356,8 @@ export function createApp() {
   app.route('/api/public/clouddrive', clouddrivePublicRoutes)
   app.route('/api/public/clouddrive', clouddrivePublicRequestRoutes)
   app.route('/api/imgbed', imgbedManageRoutes)
+  app.route('/api/imgbed', imgbedShareRoutes)
+  app.route('/api/imgbed', imgbedAlbumRoutes)
   app.route('/api/imgbed', imgbedSettingsRoutes)
   app.route('/api/imgbed', imgbedPublicRoutes)
   app.route('/api/imgbed', imgbedAiRoutes)

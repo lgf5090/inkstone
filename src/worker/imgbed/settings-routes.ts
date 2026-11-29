@@ -22,9 +22,11 @@ import {
   saveSecretRow,
 } from './store'
 import {
+  channelInUse,
   deleteChannel,
   getChannelRow,
   listResolvedChannels,
+  publicChannel,
   saveChannel,
   type ResolvedChannel,
 } from './channels'
@@ -34,16 +36,8 @@ import { testChannel } from './storage'
 export const imgbedSettingsRoutes = new Hono<AppBindings>()
 
 function settingsError(error: unknown): never {
-  if (error instanceof ImgbedSettingsError) throw ApiError.badRequest(error.message)
+  if (error instanceof ImgbedSettingsError) throw new ApiError(400, error.code, error.message)
   throw error
-}
-
-function publicChannel(channel: ResolvedChannel) {
-  return {
-    id: channel.id, type: channel.type, name: channel.name, config: channel.config,
-    enabled: channel.enabled, fixed: channel.fixed, quota: channel.quota,
-    hasCredentials: channel.hasCredentials,
-  }
 }
 
 function channelSecrets(channel: ResolvedChannel): { hasPassword: boolean; hasToken: boolean } {
@@ -64,7 +58,7 @@ imgbedSettingsRoutes.get('/config', async (c) => {
     .map((channel) => ({ type: channel.type, name: channel.name, id: channel.id, fixed: channel.fixed }))
   return c.json({
     page,
-    upload: { maxFileSizeMB: upload.maxFileSizeMB, chunkThresholdMB: upload.chunkThresholdMB, partSizeMB: upload.partSizeMB, loadBalance: upload.loadBalance },
+    upload: { maxFileSizeMB: upload.maxFileSizeMB, chunkThresholdMB: upload.chunkThresholdMB, partSizeMB: upload.partSizeMB, allowedFileTypes: upload.allowedFileTypes, stripMetadata: upload.stripMetadata, watermark: upload.watermark, guestUpload: upload.guestUpload, loadBalance: upload.loadBalance },
     channels,
     user: { id: actor!.userId, role: actor!.role },
   })
@@ -72,9 +66,14 @@ imgbedSettingsRoutes.get('/config', async (c) => {
 
 imgbedSettingsRoutes.get('/channels', async (c) => {
   const actor = await requireImgbedActor(c, 'list')
-  const includeDisabled = new URL(c.req.url).searchParams.get('includeDisabled') === 'true' && actor!.role === 'owner'
+  const ownerSession = actor!.kind === 'session' && actor!.role === 'owner'
+  const includeDisabled = new URL(c.req.url).searchParams.get('includeDisabled') === 'true' && ownerSession
   const channels = await listResolvedChannels(c.env, c.env.DB, includeDisabled)
-  return c.json({ channels: channels.map((channel) => ({ ...publicChannel(channel), ...channelSecrets(channel) })) })
+  return c.json({
+    channels: channels.map((channel) => ownerSession
+      ? { ...publicChannel(channel, true), ...channelSecrets(channel) }
+      : { id: channel.id, type: channel.type, name: channel.name, fixed: channel.fixed }),
+  })
 })
 
 imgbedSettingsRoutes.post('/channels', async (c) => {
@@ -124,7 +123,9 @@ imgbedSettingsRoutes.put('/channels/:id', async (c) => {
 
 imgbedSettingsRoutes.delete('/channels/:id', async (c) => {
   await requireImgbedActor(c, 'manage')
-  if (!(await deleteChannel(c.env.DB, c.req.param('id')))) throw ApiError.badRequest('Channel cannot be deleted')
+  const id = c.req.param('id')
+  if (await channelInUse(c.env.DB, id)) throw ApiError.conflict('Channel is still used by files or uploads')
+  if (!(await deleteChannel(c.env.DB, id))) throw ApiError.badRequest('Channel cannot be deleted')
   return c.json({ ok: true })
 })
 
@@ -189,7 +190,7 @@ imgbedSettingsRoutes.put('/settings/:group', async (c) => {
       const password = typeof inputWebdav.password === 'string' ? inputWebdav.password.trim() : ''
       if (inputWebdav.clearPassword === true) others.webDAV.passwordHash = ''
       else if (password) {
-        if (password.length < 8 || password.length > 128) throw new ImgbedSettingsError('WebDAV password must be 8-128 characters')
+        if (password.length < 8 || password.length > 128) throw new ImgbedSettingsError('WebDAV password must be 8-128 characters', 'password_length')
         others.webDAV.passwordHash = await hashPassword(password)
       } else others.webDAV.passwordHash = previousOthers.webDAV.passwordHash
       parsed = others as ImgbedSettingsMap[typeof group]

@@ -6,10 +6,9 @@
  * gateway create, when do they expire, and have we deleted them yet". The sweep reuses the image
  * bed's own delete path, so a channel's object and its row are removed together.
  */
-import type { ImgbedChannelType } from '@shared/imgbed/model'
 import type { Env } from '../env'
 import { newId } from '../lib/id'
-import { getResolvedChannel } from '../imgbed/channels'
+import { resolveFileChannel } from '../imgbed/channels'
 import { deleteFileRow, getFile } from '../imgbed/store'
 import { deleteWholeFile } from '../imgbed/storage'
 
@@ -68,7 +67,7 @@ export async function cleanupGatewayMedia(env: Env, now = Date.now()): Promise<n
     try {
       const file = await getFile(env.DB, row.file_id)
       if (file) {
-        const channel = await getResolvedChannel(env, env.DB, file.source as ImgbedChannelType, file.channelName)
+        const channel = await resolveFileChannel(env, env.DB, file)
         if (channel) await deleteWholeFile(env, channel, file)
         await deleteFileRow(env.DB, file.id)
       }

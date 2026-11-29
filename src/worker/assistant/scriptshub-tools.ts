@@ -3,15 +3,14 @@
  *
  * Every call goes through the same `ScriptsHubStore` the screens and the HTTP routes use, so the
  * account boundary and the path validation are the ones the app already enforces. Publishing is a
- * write rather than a destructive action — it exposes a file the reader chose, and the reader can
- * pause or remove it from the same card — but the tool names the exact path and visibility in its
- * answer, so the model cannot read a publish as a local edit.
+ * destructive action because it exposes a file outside the account; the approval card names the
+ * exact snippet and path before the store is allowed to create the publication.
  */
 
 import { isScriptLanguage } from '@shared/scriptshub/languages'
-import { publicationUrlPath } from '@shared/scriptshub/path'
+import { publicationPathProblem, publicationUrlPath } from '@shared/scriptshub/path'
 import { ScriptsHubStore } from '../scriptshub/store'
-import { ToolError, type ToolDefinition } from './tools'
+import { ToolError, type PreparedTarget, type ToolDefinition } from './tools'
 
 const MAX_LIST = 30
 const MAX_READ_CHARS = 160_000
@@ -186,9 +185,10 @@ export const SCRIPTSHUB_TOOLS: ToolDefinition[] = [
   },
   {
     name: 'scriptshub_publish',
-    permission: 'write',
+    permission: 'destructive',
+    keepArgs: true,
     maxCallsPerTurn: 3,
-    description: 'Publish one file of a snippet at its own public path that a curl command can fetch. Each file has its own publication; the path is validated before anything is written.',
+    description: 'Propose publishing one file of a snippet at its own public path. The reader must approve before anything becomes externally accessible; each file has its own publication and the path is validated before the approval card is shown.',
     fields: {
       snippetId: { type: 'string', minLength: 1, maxLength: 64, description: 'The snippet id.' },
       fileId: { type: 'string', maxLength: 64, description: 'The file to publish. Defaults to the snippet\'s first file.', optional: true },
@@ -201,11 +201,25 @@ export const SCRIPTSHUB_TOOLS: ToolDefinition[] = [
       },
       expiresAt: DATE_FIELD,
     },
-    async run(args, ctx) {
+    async prepare(args, ctx): Promise<PreparedTarget> {
       const store = new ScriptsHubStore(ctx.env.DB, ctx.store.userId)
       const snippet = await store.getSnippet(String(args.snippetId))
       const fileId = typeof args.fileId === 'string' ? args.fileId : snippet.files[0]?.id
-      if (!fileId) throw new ToolError('No snippet file has that id.')
+      if (!fileId || !snippet.files.some((file) => file.id === fileId)) throw new ToolError('No snippet file has that id.')
+      const path = String(args.path)
+      const problem = publicationPathProblem(path)
+      if (problem) throw new ToolError(problem)
+      if (typeof args.expiresAt === 'string' && args.expiresAt && !Number.isFinite(Date.parse(args.expiresAt))) {
+        throw new ToolError('"expiresAt" must be an ISO instant.')
+      }
+      return { targetId: snippet.id, targetLabel: `${snippet.title} · ${path}` }
+    },
+    async commit(targetId, ctx, args) {
+      if (String(args.snippetId) !== targetId) throw new ToolError('The approved snippet no longer matches the publish request.')
+      const store = new ScriptsHubStore(ctx.env.DB, ctx.store.userId)
+      const snippet = await store.getSnippet(targetId)
+      const fileId = typeof args.fileId === 'string' ? args.fileId : snippet.files[0]?.id
+      if (!fileId || !snippet.files.some((file) => file.id === fileId)) throw new ToolError('No snippet file has that id.')
       let expiresAt: number | null = null
       if (typeof args.expiresAt === 'string' && args.expiresAt) {
         const parsed = Date.parse(args.expiresAt)
@@ -228,6 +242,7 @@ export const SCRIPTSHUB_TOOLS: ToolDefinition[] = [
         detailPage: `/sc-view/${created.id}`,
         visibility: created.visibility,
         expiresAt: created.expiresAt ? new Date(created.expiresAt).toISOString() : null,
+        ...(created.token ? { token: created.token, tokenHeader: 'X-Scriptshub-Token' } : {}),
       }
     },
   },
