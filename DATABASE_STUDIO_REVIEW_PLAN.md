@@ -601,7 +601,7 @@ UI 根据能力隐藏/禁用功能，并显示原因；不要让用户点击后�
 | FEAT-CORE-05 | DONE | FEAT-CAP-01 | 对象分组/颜色/最近使用、查询参数模板 |
 | FEAT-D1-01 | DONE | FEAT-CAP-01 | D1 Time Travel、数据库管理、R2 导入导出、限制提示 |
 | FEAT-TURSO-01 | DONE | FEAT-CAP-01 | Turso 数据库管理、Branch、PITR、Token 管理 |
-| FEAT-LOCAL-01 | IN PROGRESS | DATA-FIX-02 | OPFS/File System Access、最近文件、维护、ATTACH、FTS5；持久化核心已提交 |
+| FEAT-LOCAL-01 | DONE | DATA-FIX-02 | OPFS/File System Access、最近文件、维护、ATTACH、FTS5 |
 | FEAT-OBS-01 | IN PROGRESS | RES-01 | 审计、慢查询、索引建议、指标；慢查询与 Explain 建议已提交 |
 
 **Phase 3 原则**：每个驱动能力必须有真实测试库或官方 API mock；不把“API 暂不支持”做成永远 disabled 的死按钮。
@@ -739,7 +739,7 @@ npm run build
 | FEAT-CORE-02/03 | P2 | DONE | 4034d2851, c8b8e35ab | FK 导航/并发编辑与对象设计器测试通过 |
 | FEAT-D1-01 | P2 | DONE | bd27c468e | D1 平台/路由/UI 测试通过 |
 | FEAT-TURSO-01 | P2 | DONE | bd27c468e | Turso 平台/UI 测试通过 |
-| FEAT-LOCAL-01 | P1/P2 | IN PROGRESS | bd27c468e | OPFS/直接写入/最近文件/保存确认测试通过；ATTACH/FTS5 管理入口待补 |
+| FEAT-LOCAL-01 | P1/P2 | DONE | 4813478eb | OPFS/最近文件/ATTACH/FTS5/完整性/优化测试通过 |
 | FEAT-OBS-01 | P3 | IN PROGRESS | d99f78108 | 慢查询标记与 Explain 索引建议已提交；审计指标待补 |
 | ARCH-01/02/03 | P2 | IN PROGRESS | 4034d2851, d99f78108 | 请求、dirty 与查询执行 Hook 已接入 |
 | ARCH-04 | P2 | DONE | c8b8e35ab | ERD draft/history 与 Schema 草稿保护已接入 |
