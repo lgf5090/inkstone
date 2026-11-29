@@ -31,6 +31,8 @@ describe('inknote shared model', () => {
 describe('sanitizeInknoteSettings', () => {
   it('returns defaults for junk and clamps ranges', () => {
     const clean = sanitizeInknoteSettings({
+      shape: 'rect',
+      shapeFill: '#facc15',
       tool: 'lasso',
       color: 'not-a-colour',
       penWidth: 999,
@@ -43,6 +45,7 @@ describe('sanitizeInknoteSettings', () => {
       aiPrompt: 'x'.repeat(5000),
     })
     expect(clean.tool).toBe('lasso')
+    expect(clean.shapeFill).toBe('#facc15')
     expect(clean.color).toBe(DEFAULT_INKNOTE_SETTINGS.color)
     expect(clean.penWidth).toBe(30)
     expect(clean.eraserSize).toBe(8)

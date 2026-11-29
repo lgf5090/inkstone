@@ -182,6 +182,7 @@ function parseStroke(value: unknown, layerIds: Set<string> | null = null, onDrop
   const style = typeof styleValue === 'string' && PEN_STYLES.has(styleValue)
     ? styleValue as InknoteStroke['style']
     : 'normal'
+  const fill = normalizeInknoteColor(own(row, 'fill'))
   return {
     id,
     tool: tool as InknoteStroke['tool'],
@@ -190,6 +191,7 @@ function parseStroke(value: unknown, layerIds: Set<string> | null = null, onDrop
     color,
     width: finite(own(row, 'width'), 4, 0.1, 100),
     points,
+    ...(shape && fill ? { fill } : {}),
     ...parseLayerField(row, layerIds),
   }
 }
@@ -237,6 +239,7 @@ function parseImage(value: unknown, layerIds: Set<string> | null = null): Inknot
   const ref = assetRef(own(row, 'url'))
   if (!ref) return null
   const rot = own(row, 'rot')
+  const sticker = own(row, 'sticker')
   return {
     id,
     x: finite(own(row, 'x'), 0.28, -2, 3),
@@ -246,6 +249,7 @@ function parseImage(value: unknown, layerIds: Set<string> | null = null): Inknot
     assetId: ref.assetId,
     url: ref.url,
     rot: rot === 90 || rot === 180 || rot === 270 ? rot : 0,
+    ...(typeof sticker === 'string' ? { sticker: sticker.slice(0, 16) } : {}),
     ...parseLayerField(row, layerIds),
   }
 }

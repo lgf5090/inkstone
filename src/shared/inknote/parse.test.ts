@@ -16,7 +16,7 @@ function page(overrides: Partial<InknotePageContent> = {}): InknotePageContent {
       color: '#1e293b', align: 'left', bold: false, italic: false, underline: false,
       hl: null, lh: 1.3, list: null,
     }],
-    images: [{ id: 'i1', x: 0.2, y: 0.2, w: 0.4, h: 0.3, assetId: ASSET, url: `/api/inknote/assets/${ASSET}`, rot: 0 }],
+    images: [{ id: 'i1', x: 0.2, y: 0.2, w: 0.4, h: 0.3, assetId: ASSET, url: `/api/inknote/assets/${ASSET}`, rot: 0, sticker: '⭐' }],
     ...overrides,
   }
 }
@@ -30,6 +30,15 @@ describe('parseInknotePageContent', () => {
     expect(parsed.content.strokes[0]!.points).toHaveLength(2)
     expect(extractPageText(parsed.content)).toBe('hello 世界')
     expect(serializePageContent(parsed.content)).toBe(raw)
+  })
+
+  it('round-trips an optional closed-shape fill', () => {
+    const content = page({
+      strokes: [{ ...page().strokes[0]!, shape: 'rect', fill: '#facc15' }],
+    })
+    const parsed = parseInknotePageContent(serializePageContent(content))
+    expect(parsed.ok).toBe(true)
+    if (parsed.ok) expect(parsed.content.strokes[0]!.fill).toBe('#facc15')
   })
 
   it('rejects wrong envelopes, bad JSON and oversized content', () => {

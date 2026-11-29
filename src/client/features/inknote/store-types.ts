@@ -62,7 +62,7 @@ export interface InknoteState {
   setActivePage: (id: string) => void
   touchPage: () => void
   replacePageContent: (pageId: string, content: InknotePageContent) => void
-  insertImageAsset: (noteId: string, pageId: string, asset: InknoteAsset, layerId?: string | null) => Promise<boolean>
+  insertImageAsset: (noteId: string, pageId: string, asset: InknoteAsset, layerId?: string | null, sticker?: string) => Promise<boolean>
   appendText: (pageId: string, items: InknoteTextBox[]) => Promise<boolean>
   savePage: (pageId?: string) => Promise<boolean>
   saveAll: () => Promise<boolean>

@@ -119,6 +119,7 @@ export const DEFAULT_INKNOTE_SETTINGS: InknoteSettings = {
   tool: 'ballpen',
   color: '#1e293b',
   shape: 'line',
+  shapeFill: null,
   penColor: '#1e293b',
   ballpenColor: '#1e293b',
   hlColor: '#fde047',

@@ -55,6 +55,8 @@ export interface InknoteStroke {
   color: string
   width: number
   points: InknotePoint[]
+  /** Optional fill for closed shapes; absent means outline only. */
+  fill?: string | null
   /** Layer id; absent means the page's bottom layer. */
   layer?: string
 }
@@ -88,6 +90,8 @@ export interface InknoteImage {
   assetId: string
   url: string
   rot: 0 | 90 | 180 | 270
+  /** Emoji label when this image was inserted from the sticker picker. */
+  sticker?: string
   /** Layer id; absent means the page's bottom layer. */
   layer?: string
 }
@@ -248,6 +252,7 @@ export interface InknoteSettings {
   tool: InknoteTool
   color: string
   shape: InknoteShapeTool
+  shapeFill: string | null
   penColor: string
   ballpenColor: string
   hlColor: string

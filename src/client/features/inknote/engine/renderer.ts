@@ -493,7 +493,7 @@ export function drawStroke(
   ctx.lineJoin = 'round'
 
   if (stroke.shape) {
-    drawShape(ctx, stroke.shape, points, stroke.color, width)
+    drawShape(ctx, stroke.shape, points, stroke.color, width, stroke.fill)
     ctx.restore()
     return
   }
@@ -615,6 +615,7 @@ export function drawShape(
   points: readonly Point[],
   color: string,
   width: number,
+  fill?: string | null,
 ): void {
   if (points.length < 2) return
   const first = points[0]!
@@ -624,6 +625,13 @@ export function drawShape(
   ctx.lineWidth = Math.max(1, width)
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
+  const finishClosed = () => {
+    if (fill) {
+      ctx.fillStyle = fill
+      ctx.fill()
+    }
+    ctx.stroke()
+  }
   ctx.beginPath()
 
   if (kind === 'line' || kind === 'arrow') {
@@ -647,7 +655,7 @@ export function drawShape(
       Math.abs(second.x - first.x),
       Math.abs(second.y - first.y),
     )
-    ctx.stroke()
+    finishClosed()
   } else if (kind === 'ellipse') {
     ctx.ellipse(
       (first.x + second.x) / 2,
@@ -658,16 +666,16 @@ export function drawShape(
       0,
       Math.PI * 2,
     )
-    ctx.stroke()
+    finishClosed()
   } else if (kind === 'circle') {
     const radius = Math.max(Math.abs(second.x - first.x), Math.abs(second.y - first.y)) / 2
     ctx.ellipse((first.x + second.x) / 2, (first.y + second.y) / 2, radius, radius, 0, 0, Math.PI * 2)
-    ctx.stroke()
+    finishClosed()
   } else if (kind === 'polygon') {
     ctx.moveTo(points[0]!.x, points[0]!.y)
     for (let index = 1; index < points.length; index++) ctx.lineTo(points[index]!.x, points[index]!.y)
     ctx.closePath()
-    ctx.stroke()
+    finishClosed()
   } else if (kind === 'curve') {
     traceSmoothPath(ctx, points)
     ctx.stroke()

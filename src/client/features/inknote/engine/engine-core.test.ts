@@ -565,11 +565,12 @@ describe('pointer input, tools and gestures', () => {
   })
 
   it('creates a rectangle through the shape tool and drops a too-short drag', () => {
-    const { engine, canvas, page } = setup({ tool: toolState({ tool: 'shape', shape: 'rect', color: '#123456', width: 6 }) })
+    const { engine, canvas, page } = setup({ tool: toolState({ tool: 'shape', shape: 'rect', color: '#123456', width: 6, shapeFill: '#facc15' }) })
     drawStroke(canvas, engine, [{ x: 300, y: 300 }, { x: 500, y: 450 }])
     expect(page.strokes).toHaveLength(1)
     const shape = page.strokes[0]!
     expect(shape.shape).toBe('rect')
+    expect(shape.fill).toBe('#facc15')
     expect(shape.points[0]!.x).toBeCloseTo(225)
     expect(shape.points[1]!.x).toBeCloseTo(375)
 

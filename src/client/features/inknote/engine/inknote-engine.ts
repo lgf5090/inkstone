@@ -1507,6 +1507,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
       style: 'normal',
       shape: shape.kind,
       color: tool.color,
+      ...(tool.shapeFill ? { fill: tool.shapeFill } : {}),
       width: this.toContentWidth(tool.width),
       points: [
         { ...this.toContentPoint(shape.start), p: 1 },
@@ -1913,7 +1914,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
       const tool = this.getTool()
       ctx.save()
       ctx.globalAlpha = SHAPE_PREVIEW_ALPHA
-      drawShape(ctx, this.curShape.kind, [this.curShape.start, this.curShape.end], tool.color, Math.max(1, tool.width))
+      drawShape(ctx, this.curShape.kind, [this.curShape.start, this.curShape.end], tool.color, Math.max(1, tool.width), tool.shapeFill)
       ctx.restore()
     }
     if (this.eraseIds.size) {

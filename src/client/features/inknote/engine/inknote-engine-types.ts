@@ -33,6 +33,7 @@ export interface InknoteToolState {
   width: number
   style: InknotePenStyle
   shape: InknoteShapeTool
+  shapeFill?: string | null
   eraserSize: number
   eraserMode: 'stroke' | 'pixel'
 }

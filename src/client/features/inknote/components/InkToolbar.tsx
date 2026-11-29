@@ -11,12 +11,14 @@ import {
   LassoSelect,
   Layers,
   Mic,
+  PaintBucket,
   PenLine,
   PenTool,
   Pencil,
   Redo2,
   Settings,
   Shapes,
+  Smile,
   Sparkles,
   Square,
   Star,
@@ -68,7 +70,7 @@ function toolLabel(tool: InknoteTool): string {
   return t((entry?.labelKey ?? 'inknote.tool.ballpen') as MessageKey)
 }
 
-export function InkToolbar({ tool, onChange, onPages, onLayers, onSettings, onRecord, onRead, onMarkup, onAi, onUndo, onRedo, canUndo, canRedo, orientation = 'horizontal', favorites = [], showFavorites = false, onApplyFavorite, onSaveFavorite }: {
+export function InkToolbar({ tool, onChange, onPages, onLayers, onSettings, onRecord, onRead, onMarkup, onStickers, onAi, onUndo, onRedo, canUndo, canRedo, orientation = 'horizontal', favorites = [], showFavorites = false, onApplyFavorite, onSaveFavorite }: {
   tool: InknoteToolState
   onUndo: () => void
   onRedo: () => void
@@ -81,6 +83,7 @@ export function InkToolbar({ tool, onChange, onPages, onLayers, onSettings, onRe
   onRecord: () => void
   onRead: () => void
   onMarkup: () => void
+  onStickers: () => void
   onAi: () => void
   orientation?: 'horizontal' | 'vertical'
   favorites?: readonly InknoteFavorite[]
@@ -269,6 +272,9 @@ export function InkToolbar({ tool, onChange, onPages, onLayers, onSettings, onRe
         </button>
       </Tooltip>
       <span className="hidden shrink-0 whitespace-nowrap px-1 text-[length:var(--text-10)] text-[var(--text-tertiary)] lg:inline" aria-live="polite">{summary}</span>
+      {tool.tool === 'shape' && (
+        <TooltipIconButton label={t('inknote.shape.fill')} size="sm" tooltipSide={vertical ? 'right' : 'bottom'} active={Boolean(tool.shapeFill)} onClick={() => onChange({ shapeFill: tool.shapeFill ? null : tool.color })}><PaintBucket size={15}/></TooltipIconButton>
+      )}
       <span className={divider} />
       <div className={cn('flex shrink-0 items-center gap-0.5', vertical && 'flex-col')} role="group" aria-label={t('inknote.toolbar.group.page')}>
         <TooltipIconButton label={t('inknote.action.pages')} size="sm" tooltipSide={vertical ? 'right' : 'bottom'} onClick={onPages}><Files size={15} /></TooltipIconButton>
@@ -276,6 +282,7 @@ export function InkToolbar({ tool, onChange, onPages, onLayers, onSettings, onRe
         <TooltipIconButton label={t('inknote.action.record')} size="sm" tooltipSide={vertical ? 'right' : 'bottom'} onClick={onRecord}><Mic size={15} /></TooltipIconButton>
         <TooltipIconButton label={t('inknote.action.read')} size="sm" tooltipSide={vertical ? 'right' : 'bottom'} onClick={onRead}><Volume2 size={15} /></TooltipIconButton>
         <TooltipIconButton label={t('inknote.action.markup')} size="sm" tooltipSide={vertical ? 'right' : 'bottom'} onClick={onMarkup}><Pencil size={15} /></TooltipIconButton>
+        <TooltipIconButton label={t('inknote.sticker.title')} size="sm" tooltipSide={vertical ? 'right' : 'bottom'} onClick={onStickers}><Smile size={15} /></TooltipIconButton>
       </div>
       <span className={divider} />
       <div className={cn('flex shrink-0 items-center gap-0.5', vertical && 'flex-col')} role="group" aria-label={t('inknote.toolbar.group.note')}>

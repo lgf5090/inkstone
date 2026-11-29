@@ -60,6 +60,7 @@ function renderToolbar(orientation: 'horizontal' | 'vertical' = 'horizontal') {
       onRecord: noop,
       onRead: noop,
       onMarkup: noop,
+      onStickers: noop,
       onAi: noop,
       onSaveFavorite: noop,
     }),

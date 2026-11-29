@@ -448,7 +448,7 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
       scheduleSave(pageId)
     },
 
-    async insertImageAsset(noteId, pageId, asset, layerId) {
+    async insertImageAsset(noteId, pageId, asset, layerId, sticker) {
       const state = get()
       const page = state.pages.find((entry) => entry.id === pageId)
       if (state.note?.id !== noteId || !page) return false
@@ -473,6 +473,7 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
           assetId: asset.id,
           url: asset.url,
           rot: 0,
+          ...(sticker ? { sticker } : {}),
           ...(layerId ? { layer: layerId } : {}),
         }],
       }

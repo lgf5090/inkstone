@@ -83,6 +83,17 @@ beforeEach(() => {
 })
 
 describe('page saving', () => {
+  it('stores a sticker as an image asset with its emoji label', async () => {
+    const store = await loaded()
+    const saved = await store.getState().insertImageAsset('n1', 'p1', {
+      id: 'asset-1', kind: 'image', filename: 'sticker.png', mime: 'image/png', size: 10,
+      width: 256, height: 256, url: '/api/inknote/assets/asset-1', createdAt: 1,
+    }, null, '⭐')
+    expect(saved).toBe(true)
+    expect(store.getState().pages[0]!.content.images[0]).toMatchObject({ assetId: 'asset-1', sticker: '⭐' })
+    expect(mocks.savePage).toHaveBeenCalledTimes(1)
+  })
+
   it('writes only the pages that changed', async () => {
     const store = await loaded()
     await store.getState().saveAll()
