@@ -82,9 +82,9 @@ function sse(frames: readonly string[]): ReadableStream<Uint8Array> {
 const frame = (payload: unknown) => `data: ${JSON.stringify(payload)}\n\n`
 const STOP = frame({ choices: [{ index: 0, finish_reason: 'stop', delta: {} }] })
 const USAGE = frame({ choices: [], usage: { prompt_tokens: 12, completion_tokens: 4 } })
-/** A plain reply, said in pieces: the step has to run past the sixteenth event for the lease to matter. */
-const LONG_ANSWER = Array.from({ length: 24 }, (_, index) =>
-  frame({ choices: [{ index: 0, finish_reason: null, delta: { content: `part${index} ` } }] }))
+/** A plain reply, said in enough pieces to cross the 200-character renewal threshold. */
+const LONG_ANSWER = Array.from({ length: 40 }, (_, index) =>
+  frame({ choices: [{ index: 0, finish_reason: null, delta: { content: `part${index}-abcdefghij ` } }] }))
 
 /** Ages a lease the way a clock does, without the test waiting on one. */
 function expireLease(): void {
@@ -128,7 +128,7 @@ function stubAnswer(content = 'Answered.'): number[] {
 }
 
 /** One turn on a conversation this caller has already claimed, driven to the event that ends it. */
-async function drive(runToken: number, conversationId: string, message: string): Promise<ChatStreamEvent[]> {
+async function drive(runToken: number, conversationId: string, message: string, advanceTime?: () => void): Promise<ChatStreamEvent[]> {
   const runner = new AssistantRunner({
     store,
     env,
@@ -140,6 +140,7 @@ async function drive(runToken: number, conversationId: string, message: string):
   const events: ChatStreamEvent[] = []
   for await (const event of runner.chat({ conversationId, message, signal: new AbortController().signal })) {
     events.push(event)
+    advanceTime?.()
   }
   return events
 }
@@ -168,9 +169,15 @@ describe('a turn that holds its conversation', () => {
     const token = await store.claimRun(conversation.id)
     expect(token).not.toBeNull()
     const calls = stubLongAnswer()
-
-    const events = await drive(token!, conversation.id, 'Tell me the whole story.')
-    vi.unstubAllGlobals()
+    let now = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    let events: ChatStreamEvent[]
+    try {
+      events = await drive(token!, conversation.id, 'Tell me the whole story.', () => { now += 2_100 })
+    } finally {
+      clock.mockRestore()
+      vi.unstubAllGlobals()
+    }
 
     // Nobody pressed stop, so the answer is the one the model wrote and the row says so.
     expect(calls).toHaveLength(1)

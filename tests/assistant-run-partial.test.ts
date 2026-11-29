@@ -83,13 +83,13 @@ function sse(frames: readonly string[]): ReadableStream<Uint8Array> {
 }
 
 const frame = (payload: unknown) => `data: ${JSON.stringify(payload)}\n\n`
-/** Twenty-four text deltas, so the sixteenth-event renewal lands in the middle of them. */
-const PARTS = Array.from({ length: 24 }, (_, index) => `part${index} `)
+/** Forty text deltas, enough to cross the 200-character renewal threshold. */
+const PARTS = Array.from({ length: 40 }, (_, index) => `part${index}-abcdefghij `)
 const STREAM_FRAMES = PARTS.map((part) => frame({ choices: [{ index: 0, finish_reason: null, delta: { content: part } }] }))
 
-function stubStream(): void {
+function stubStream(frames = STREAM_FRAMES): void {
   vi.stubGlobal('fetch', vi.fn(async () =>
-    new Response(sse(STREAM_FRAMES), { headers: { 'content-type': 'text/event-stream' } })))
+    new Response(sse(frames), { headers: { 'content-type': 'text/event-stream' } })))
 }
 
 async function newRunner(runToken: number): Promise<AssistantRunner> {
@@ -104,11 +104,12 @@ async function newRunner(runToken: number): Promise<AssistantRunner> {
 }
 
 /** Pull a turn apart one event at a time, reading the lease after each, until it says anything. */
-async function followUntilDraft(iterator: AsyncIterator<unknown>, conversationId: string): Promise<RunLease> {
+async function followUntilDraft(iterator: AsyncIterator<unknown>, conversationId: string, advanceTime: () => void): Promise<RunLease> {
   let lease = NO_LEASE
   for (let pulls = 0; pulls < STREAM_FRAMES.length - 2; pulls++) {
     const next = await iterator.next()
     if (next.done) return lease
+    advanceTime()
     lease = await store.readRunLease(conversationId)
     if (lease.text) return lease
   }
@@ -145,8 +146,15 @@ describe('the renewal carries the words the turn has written', () => {
     const iterator = (await newRunner(token!)).chat({
       conversationId: conversation.id, message: 'Tell me the whole story.', signal: new AbortController().signal,
     })[Symbol.asyncIterator]()
-    const lease = await followUntilDraft(iterator, conversation.id)
-    vi.unstubAllGlobals()
+    let now = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    let lease: RunLease
+    try {
+      lease = await followUntilDraft(iterator, conversation.id, () => { now += 2_100 })
+    } finally {
+      clock.mockRestore()
+      vi.unstubAllGlobals()
+    }
 
     // Found while the generator is still suspended inside its step. A loop that had run to the end would
     // have filed the answer and released the claim, and this feature is only about the turn that did not.
@@ -162,6 +170,32 @@ describe('the renewal carries the words the turn has written', () => {
     const carrying = renewals.filter((args) => typeof args[3] === 'string' && (args[3] as string).length > 0)
     expect(carrying.length).toBeGreaterThan(0)
     expect(carrying.every((args) => (args[3] as string).startsWith(PARTS[0]!))).toBe(true)
+  })
+
+  it('does not spend renewal writes on reasoning frames alone', async () => {
+    const conversation = await store.createConversation('Thinking without words')
+    const token = await store.claimRun(conversation.id)
+    const frames = Array.from({ length: 40 }, (_, index) => frame({
+      choices: [{ index: 0, finish_reason: null, delta: { reasoning_content: `thought ${index} ` } }],
+    }))
+    stubStream(frames)
+    const touches = vi.spyOn(store, 'touchRun')
+    const iterator = (await newRunner(token!)).chat({
+      conversationId: conversation.id, message: 'Think it through.', signal: new AbortController().signal,
+    })[Symbol.asyncIterator]()
+    let now = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    try {
+      for (let index = 0; index < 20; index++) {
+        await iterator.next()
+        now += 2_100
+      }
+    } finally {
+      clock.mockRestore()
+      vi.unstubAllGlobals()
+    }
+    const carrying = touches.mock.calls.filter((args) => typeof args[3] === 'string' && args[3].length > 0)
+    expect(carrying).toEqual([])
   })
 
   it('stores nothing for a renewal with no words behind it', async () => {
@@ -296,7 +330,7 @@ describe('only the account that wrote the fragment can read it', () => {
     const iterator = (await newRunner(token!)).chat({
       conversationId: conversation.id, message: 'Say something long.', signal: new AbortController().signal,
     })[Symbol.asyncIterator]()
-    await followUntilDraft(iterator, conversation.id)
+    await followUntilDraft(iterator, conversation.id, () => undefined)
     await store.touchRun(conversation.id, token!, Date.now(), secret)
     await store.readRunLease(conversation.id)
     await call<ConversationRead>(buildApp(USER), 'GET', '/api/assistant/conversations/' + conversation.id)

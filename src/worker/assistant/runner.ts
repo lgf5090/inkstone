@@ -203,6 +203,8 @@ const VERDICT_RELATIONSHIPS = ['supersedes', 'refines', 'contradicts', 'compleme
  * ceiling, so early turns fell out of reach of a model that could have read them.
  */
 const CONTEXT_HISTORY_MESSAGES = 400
+const LEASE_RENEW_INTERVAL_MS = 2_000
+const LEASE_RENEW_MIN_CHARS = 200
 
 function collectAllowedUrls(target: Set<string>, text: string): void {
   for (const match of text.matchAll(/https?:\/\/[^\s<>"']+/gi)) {
@@ -509,6 +511,8 @@ export class AssistantRunner {
    * loop and one before a step starts, and all three go through `holdLease`.
    */
   private leaseDraft: string | null = null
+  private lastLeaseWriteAt = 0
+  private lastLeaseDraft = ''
 
   constructor(private readonly deps: RunnerDeps) {
     this.automations = new AutomationService(deps.store, deps.settings)
@@ -736,6 +740,8 @@ export class AssistantRunner {
     // Seeded before the first event so a turn killed before it wrote a token still has the reader's words
     // available to the lease renewal.
     this.leaseDraft = answer
+    this.lastLeaseWriteAt = 0
+    this.lastLeaseDraft = ''
     // Everything the turn has said so far, across its steps. The step's own text is what the model is
     // handed back after a tool call; this is what the reader watched arrive, and a turn filed from its
     // last step alone would drop the words that came before the call.
@@ -1067,7 +1073,6 @@ export class AssistantRunner {
         // and a turn nobody is watching must not keep spending their budget.
         if (!(await this.holdLease(conversationId))) throw new AbortError()
         const calls: ToolCallRecord[] = []
-        let eventsSeen = 0
         // The catalog names what disclosure left out, and it shrinks as the turn loads schemas; the tools
         // list is rebuilt with it so a loaded schema is callable on the step that follows the load.
         const schemas = toolSchemas()
@@ -1130,11 +1135,13 @@ export class AssistantRunner {
             this.leaseDraft = answer + text
           }
           if (event.type === 'reasoning') reasoning += event.delta ?? ''
-          // A reader who pressed stop released the lease; on a platform that does not report the
-          // dropped connection, this is what ends the turn. Every sixteenth event keeps the extra write
-          // off the critical path while still stopping within a couple of hundred characters — and the
-          // same touch is what renews the lease, so a long step never runs down the clock it is standing on.
-          if (++eventsSeen % 16 === 0 && !(await this.holdLease(conversationId))) throw new AbortError()
+          // Renew only when enough new answer text has accumulated and the time budget allows it. Reasoning
+          // and tool frames do not change the recoverable draft, so they must not spend a write on their own.
+          const draft = this.leaseDraft ?? ''
+          const now = Date.now()
+          if (now - this.lastLeaseWriteAt >= LEASE_RENEW_INTERVAL_MS
+            && draft.length - this.lastLeaseDraft.length >= LEASE_RENEW_MIN_CHARS
+            && !(await this.holdLease(conversationId))) throw new AbortError()
           yield event
         }
         // Everything below is about the model that actually answered, which a failover may have moved.
@@ -1880,16 +1887,14 @@ export class AssistantRunner {
    * claim its caller kept, so it can only ask whether somebody is live.
    */
   private async holdLease(conversationId: string): Promise<boolean> {
-    // The draft goes with the renewal rather than after it. A turn that has written forty characters has
-    // already decided to keep going, and the write that says so is the cheapest place in the whole loop to
-    // leave the words behind: an extra statement every sixteenth event would price the interrupted-worker
-    // case into the stream of every turn that never is interrupted.
     const draft = this.leaseDraft
-    if (this.runToken === null) {
-      await this.store.renewRun(conversationId, undefined, Date.now(), draft)
-      return this.store.isRunning(conversationId)
-    }
-    return this.store.touchRun(conversationId, this.runToken, Date.now(), draft)
+    const now = Date.now()
+    const held = this.runToken === null
+      ? await this.store.renewRun(conversationId, undefined, now, draft).then(() => this.store.isRunning(conversationId))
+      : await this.store.touchRun(conversationId, this.runToken, now, draft)
+    this.lastLeaseWriteAt = now
+    this.lastLeaseDraft = draft ?? ''
+    return held
   }
 
   /** Charges one or more model calls against the reader's daily ceiling, refusing when it is spent. */
