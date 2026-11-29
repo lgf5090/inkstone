@@ -134,6 +134,7 @@ export function StudioApp() {
   const pendingDraft = useRef('')
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const selectionRef = useRef<StudioSelection | null>(null)
+  const schemaRequestSeq = useRef(0)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(Boolean(initialLayout.sidebarCollapsed))
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -361,12 +362,15 @@ export function StudioApp() {
   }
 
   const reloadSchema = useCallback(async (target: StudioDriver) => {
+    const request = ++schemaRequestSeq.current
     setSchemaLoading(true)
     setSchemaError(null)
     try {
       const model = await loadSchema(target)
+      if (request !== schemaRequestSeq.current) return
       setSchema(model)
     } catch (error) {
+      if (request !== schemaRequestSeq.current) return
       setSchema(null)
       const message = error instanceof Error ? error.message : String(error)
       const said = error instanceof ApiError ? error.serverMessage : undefined
@@ -374,7 +378,7 @@ export function StudioApp() {
       setSchemaError(detail)
       notifyError(detail)
     } finally {
-      setSchemaLoading(false)
+      if (request === schemaRequestSeq.current) setSchemaLoading(false)
     }
   }, [notifyError])
 
@@ -391,6 +395,7 @@ export function StudioApp() {
   }, [driver, reloadSchema])
 
   useEffect(() => {
+    schemaRequestSeq.current += 1
     setSchema(null)
     setSchemaError(null)
     setTableSearch('')

@@ -700,7 +700,7 @@ npm run build
 |---|---|---|---|---|
 | SAFE-01 | P0 | DONE | cd1751c4f | 单语句/只读 explain 边界 16 项通过；ESLint 通过 |
 | SAFE-02 | P1 | DONE | 5c38ebc2e | Turso URL 参数/TLS 回归 20 项通过；ESLint 通过 |
-| SAFE-03 | P1 | DONE | 待提交 | ANALYZE/PRAGMA 分类 2 项通过；ESLint 通过 |
+| SAFE-03 | P1 | DONE | 8b43e67dd | ANALYZE/PRAGMA 分类 2 项通过；ESLint 通过 |
 | DATA-STOP-01 | P0 | TODO | - | - |
 | DATA-STOP-02 | P0 | TODO | - | - |
 | DATA-STOP-03 | P0 | TODO | - | - |
