@@ -632,7 +632,7 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - [x] G-07 单篇版本历史（`cc6344167`；独立版本表、50 篇上限、CRUD/危险确认恢复，复用 note lease 与原子替换；版本/schema/备份回归测试通过，外部 Chrome 保存多个版本并恢复正文）
 - [x] G-08 书写辅助/扫描增强（`c84396fab`；自动边缘检测、四点透视矫正、灰度去阴影与增强开关；8 项测试、类型、i18n、comments、hooks、a11y、build 通过，外部 Chrome 400×300→308×218）
 - [x] G-09 选中内容自由变换（`18a8c2a93`；混合选择统一旋转、改色、改线宽，文本/图片任意角度与旋转边界；85 项测试、类型、i18n、comments、build 通过，外部 Chrome 90°/ff0000/4.5 落库）
-- [ ] G-10 链接/书签
+- [x] G-10 链接/书签（`bf70306e4`；跨笔记出链、反向链接、页书签与跳转，服务端校验租户和页面归属；12 项测试、类型、i18n、comments、hooks、a11y、build 通过，外部 Chrome 书签/出链/反链通过）
 - [x] G-11 贴纸/形状填充（`583d2da9f`；封闭形状 fill 往返/渲染/预览，贴纸 PNG 资产与 sticker 标签；78 项测试、类型、i18n、comments、build 通过，外部 Chrome rect/fill 与 ⭐ 落库）
 - [x] G-12 录音转写/关键词定位（`911c13c46`；浏览器语音识别最终片段写入时间线，面板搜索并跳转音频/页面；25 项测试、类型、i18n、comments、hooks、a11y、build 通过，外部 Chrome 转写与 Graph 筛选通过）
 - [ ] G-13 笔记加密/锁定
@@ -668,6 +668,7 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - 2026-11-29：G-07 完成，commit `cc6344167`；版本/schema/备份回归、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 保存多个版本并危险确认恢复正文。
 - 2026-11-29：G-12 完成，commit `911c13c46`；25 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 转写面板与 Graph 关键词筛选通过且控制台无错误。
 - 2026-11-29：G-08 完成，commit `c84396fab`；8 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 透视扫描图增强后由 400×300 输出为 308×218 背景页。
+- 2026-11-29：G-10 完成，commit `bf70306e4`；12 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 当前页书签 1、出链 1、目标笔记反链可见且控制台无错误。
 
 ## Sources
 
