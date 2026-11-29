@@ -5681,9 +5681,9 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
         INSERT INTO memos_fts(rowid, id, user_id, content)
         VALUES (new.rowid, new.id, new.user_id, new.content);
       END`,
+      `DELETE FROM memos_fts`,
       `INSERT INTO memos_fts(rowid, id, user_id, content)
        SELECT rowid, id, user_id, content FROM memos_items`,
-      `ALTER TABLE memos_items DROP COLUMN content_search`,
       `CREATE INDEX IF NOT EXISTS idx_memos_relations_related
          ON memos_relations(related_memo_id, memo_id)`,
     ],
