@@ -12,6 +12,14 @@ function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError')
 }
 
+async function cancelStream(cancel: () => Promise<void> | undefined): Promise<void> {
+  try {
+    await cancel()
+  } catch (error) {
+    console.warn('[inkstone] Could not cancel an SFTP response stream:', error)
+  }
+}
+
 async function binaryRequest(path: string, init: RequestInit): Promise<Response> {
   const response = await fetch(path, {
     ...init,
@@ -74,7 +82,7 @@ export async function readSftpText(
     const headerSize = rawSize === null ? Number.NaN : Number(rawSize)
     if (Number.isSafeInteger(headerSize) && headerSize >= 0) total = headerSize
     if (total > limit) {
-      await response.body?.cancel().catch(() => undefined)
+      await cancelStream(() => response.body?.cancel())
       throw new Error(t('webssh.editor.too_large', { name: entry.name }))
     }
     if (!response.body) throw new Error(t('webssh.error.generic'))
@@ -86,7 +94,7 @@ export async function readSftpText(
         const { done, value } = await reader.read()
         if (done) break
         if (offset + value.byteLength > limit) {
-          await reader.cancel().catch(() => undefined)
+          await cancelStream(() => reader.cancel())
           throw new Error(t('webssh.editor.too_large', { name: entry.name }))
         }
         if (value.includes(0)) throw new Error(t('webssh.editor.binary', { name: entry.name }))
