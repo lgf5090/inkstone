@@ -63,9 +63,13 @@ export function NavDuplicatesModal({ open, onClose }: { open: boolean; onClose: 
     if (!confirmed) return
     setBusyKey(group.key)
     try {
-      await useNavStore.getState().batch({ action: 'delete', ids })
+      const result = await useNavStore.getState().batch({ action: 'delete', ids })
       await load()
-      toast({ title: t('nav.duplicates.merged'), tone: 'success' })
+      if (result.failed.length) {
+        toast({ title: t('nav.duplicates.partial', { succeeded: ids.length - result.failed.length, failed: result.failed.length }), tone: 'danger' })
+      } else {
+        toast({ title: t('nav.duplicates.merged'), tone: 'success' })
+      }
     } catch (reason) {
       toast({ ...navErrorToast(reason), tone: 'danger' })
     } finally {
@@ -75,7 +79,7 @@ export function NavDuplicatesModal({ open, onClose }: { open: boolean; onClose: 
 
   const categoryNames = new Map(categories.map((category) => [category.id, categoryDisplayName(category.name, category.kind)]))
   return (
-    <Modal open={open} onClose={onClose} title={t('nav.duplicates.title')} width={720} footer={<Button variant="ghost" onClick={onClose}>{t('nav.close')}</Button>}>
+    <Modal open={open} onClose={onClose} title={t('nav.duplicates.title')} width={720} className="nav-surface" footer={<Button variant="ghost" onClick={onClose}>{t('nav.close')}</Button>}>
       <div className="flex flex-col gap-3">
         {error && <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{error}</p>}
         {loading && groups.length === 0 ? <LoadingBlock label={t('common.loading')} /> : groups.length === 0 ? (

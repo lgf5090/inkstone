@@ -87,7 +87,7 @@ function mountNavApp(links: NavLink[], selectedCategory: string | null = null): 
   useNavStore.setState({
     status: 'ready', error: null, categories: data.categories, links, visits: {}, counts: data.counts,
     settings: data.settings, sync: 'idle', unlocks: {}, selectedCategory, selectedSubcategory: null, query: '',
-    nextOffset: null, loadingMore: false, pinnedTotal: null, normalTotal: null, recentLinks: [], frequentLinks: [],
+    nextOffset: null, loadingMore: false, loadMoreError: null, pinnedTotal: null, normalTotal: null, recentLinks: [], frequentLinks: [],
   })
   vi.spyOn(navApi, 'bootstrap').mockResolvedValue(data)
   rendered = renderElement(<NavApp />)
@@ -112,7 +112,7 @@ beforeEach(() => {
     tags: [],
     settings: DEFAULT_NAV_SETTINGS,
     sync: 'idle', unlocks: {}, selectedCategory: null, selectedSubcategory: null, query: '',
-    nextOffset: null, loadingMore: false, pinnedTotal: null, normalTotal: null, recentLinks: [], frequentLinks: [],
+    nextOffset: null, loadingMore: false, loadMoreError: null, pinnedTotal: null, normalTotal: null, recentLinks: [], frequentLinks: [],
     reorderLinks: originalReorderLinks,
   })
 })
@@ -184,6 +184,24 @@ describe('navigation focus and accessible names', () => {
     expect(document.body.textContent).toContain('Remote second')
   })
 
+  it('shows a visible retry when loading another bookmark page fails', async () => {
+    mountNavApp([LINK])
+    await flush()
+    act(() => useNavStore.setState({ nextOffset: 500, normalTotal: 2 }))
+    vi.mocked(navApi.bootstrap).mockRejectedValueOnce(new Error('page failed'))
+    await act(async () => { await useNavStore.getState().loadMore() })
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(t('nav.load_more_failed'))
+
+    vi.mocked(navApi.bootstrap).mockResolvedValueOnce({
+      categories: [CATEGORY], links: [LINK], visits: {}, settings: DEFAULT_NAV_SETTINGS,
+      webdav: { url: '', username: '', hasPassword: false }, counts: { total: 1, byCategory: { [CATEGORY.id]: 1 } },
+      serverTime: 1, nextOffset: null, normalTotal: 1,
+    })
+    click(buttonByText(t('nav.retry'), document))
+    await flush()
+    expect(document.querySelector('[role="alert"]')?.textContent ?? '').not.toContain(t('nav.load_more_failed'))
+  })
+
   it('offers keyboard-selectable link and category search suggestions', async () => {
     mountNavApp([LINK])
     await flush()
@@ -247,6 +265,19 @@ describe('navigation focus and accessible names', () => {
     click(buttonByText(t('nav.bulk.tag'), document))
     await flush()
     expect(batch).toHaveBeenCalledWith({ action: 'tags', ids: [LINK.id], tags: ['bulk', 'work'] }, [])
+  })
+
+  it('keeps failed bulk items selected and reports the partial result', async () => {
+    vi.spyOn(navApi, 'batch').mockResolvedValue({ tagged: [], failed: [LINK.id] })
+    mountNavApp([LINK])
+    await flush()
+    click(buttonByLabel(`${t('nav.select')} ${LINK.title}`, document))
+    const tags = document.querySelector<HTMLInputElement>(`input[aria-label="${t('nav.bulk.tags')}"]`)!
+    setInputValue(tags, 'bulk')
+    click(buttonByText(t('nav.bulk.tag'), document))
+    await flush()
+    expect(buttonByLabel(`${t('nav.select')} ${LINK.title}`, document).getAttribute('aria-checked')).toBe('true')
+    expect(useUi.getState().toasts.map((toast) => toast.title)).toContain(t('nav.bulk.partial', { succeeded: 0, failed: 1 }))
   })
 
   it('drops a dragged card onto a sidebar category', async () => {
@@ -527,6 +558,23 @@ describe('navigation focus and accessible names', () => {
     const values = [...dialog().querySelectorAll<HTMLInputElement>('input')].map((input) => input.value)
     expect(values.some((value) => value.includes('/nav?add_url=') && value.startsWith('javascript:'))).toBe(true)
     expect(values).toContain(`${window.location.origin}/share-target?target=nav`)
+  })
+
+  it('saves dirty display settings even after switching to a non-editing tab', async () => {
+    const saveSettings = vi.spyOn(navApi, 'saveSettings').mockResolvedValue({ value: null } as never)
+    rendered = renderElement(<NavSettingsModal open onClose={() => {}} />)
+    await flush()
+    const title = dialog().querySelector<HTMLInputElement>('input')
+    if (!title) throw new Error('No navigation title input')
+    setInputValue(title, 'Saved from another tab')
+    const shareTab = [...dialog().querySelectorAll<HTMLElement>('[role="tab"]')].find(
+      (tab) => tab.textContent?.trim() === t('nav.settings.share'),
+    )
+    click(shareTab!)
+    click(buttonByText(t('nav.save')))
+    await flush()
+    expect(saveSettings).toHaveBeenCalledWith('display', expect.objectContaining({ navTitle: 'Saved from another tab' }))
+    expect(saveSettings).not.toHaveBeenCalledWith('ai', expect.anything())
   })
 
   it('shows an AI model loading failure instead of an empty model list', async () => {

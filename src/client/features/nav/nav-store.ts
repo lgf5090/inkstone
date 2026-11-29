@@ -32,6 +32,7 @@ interface NavState {
   unlocks: Record<string, StoredUnlock>
   nextOffset: number | null
   loadingMore: boolean
+  loadMoreError: string | null
   pinnedTotal: number | null
   normalTotal: number | null
   recentLinks: NavLink[]
@@ -81,6 +82,7 @@ let visitEpoch = 0
 let unlockUserId: string | null = null
 let visitUserId: string | null = null
 let loadingMore = false
+let offlineReplay: { userId: string; promise: Promise<boolean> } | null = null
 
 function currentUserId(): string | null {
   return useSession.getState().user?.id ?? null
@@ -148,6 +150,7 @@ function installVisitFlush(): void {
   listenersInstalled = true
   const flush = () => useNavStore.getState().flushVisits(true)
   window.addEventListener('pagehide', flush)
+  window.addEventListener('online', () => { void useNavStore.getState().load(true) })
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flush()
   })
@@ -169,6 +172,7 @@ function applyBootstrap(data: NavBootstrap, append = false): Partial<NavState> {
     tags: data.tags ?? [...new Set(links.flatMap((link) => link.tags))].sort(),
     settings: data.settings,
     nextOffset: data.nextOffset ?? null,
+    loadMoreError: null,
     pinnedTotal: data.pinnedTotal ?? null,
     normalTotal: data.normalTotal ?? null,
     recentLinks: data.recentLinks ?? [],
@@ -199,22 +203,31 @@ export const useNavStore = create<NavState>((set, get) => {
     else clearOfflineCache(user)
   }
 
-  const replayOffline = async (user: string, unlocks: string[]): Promise<boolean> => {
-    const queue = readOfflineQueue(user)
-    for (let index = 0; index < queue.length; index++) {
-      const mutation = queue[index]!
-      try {
-        if (mutation.kind === 'create') await navApi.createLink(mutation.body, unlocks)
-        else if (mutation.kind === 'update') await navApi.updateLink(mutation.id, mutation.body, unlocks)
-        else await navApi.deleteLink(mutation.id, unlocks)
-      } catch (error) {
-        if (error instanceof ApiError && (error.status === 404 || error.status === 409)) continue
-        writeOfflineQueue(user, queue.slice(index))
-        return false
+  const replayOffline = (user: string, unlocks: string[]): Promise<boolean> => {
+    if (offlineReplay?.userId === user) return offlineReplay.promise
+    const promise = (async () => {
+      const queue = readOfflineQueue(user)
+      for (let index = 0; index < queue.length; index++) {
+        const mutation = queue[index]!
+        try {
+          if (mutation.kind === 'create') await navApi.createLink(mutation.body, unlocks)
+          else if (mutation.kind === 'update') await navApi.updateLink(mutation.id, mutation.body, unlocks)
+          else await navApi.deleteLink(mutation.id, unlocks)
+        } catch (error) {
+          if (mutation.kind === 'delete' && error instanceof ApiError && error.status === 404) continue
+          writeOfflineQueue(user, queue.slice(index))
+          return false
+        }
       }
-    }
-    writeOfflineQueue(user, [])
-    return true
+      writeOfflineQueue(user, [])
+      return true
+    })()
+    offlineReplay = { userId: user, promise }
+    void promise.then(
+      () => { if (offlineReplay?.promise === promise) offlineReplay = null },
+      () => { if (offlineReplay?.promise === promise) offlineReplay = null },
+    )
+    return promise
   }
 
   const queueOffline = (user: string, mutation: OfflineMutation): void => {
@@ -260,6 +273,7 @@ export const useNavStore = create<NavState>((set, get) => {
     unlocks: {},
     nextOffset: null,
     loadingMore: false,
+    loadMoreError: null,
     pinnedTotal: null,
     normalTotal: null,
     recentLinks: [],
@@ -284,15 +298,15 @@ export const useNavStore = create<NavState>((set, get) => {
       const tokens = requestTokens(unlocks)
       unlockUserId = user
       let queueFailed = false
-      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-        if (readOfflineQueue(user).length) queueFailed = !(await replayOffline(user, tokens))
-      }
       if (!force && cache?.userId === user) {
         set({ ...applyBootstrap(cache.data), unlocks })
       } else {
         set({ status: 'loading', error: null })
       }
       try {
+        if ((typeof navigator === 'undefined' || navigator.onLine !== false) && readOfflineQueue(user).length) {
+          queueFailed = !(await replayOffline(user, tokens))
+        }
         const data = await navApi.bootstrap(tokens)
         if (epoch !== loadEpoch || currentUserId() !== user) return
         cache = { userId: user, data }
@@ -318,14 +332,14 @@ export const useNavStore = create<NavState>((set, get) => {
       if (offset === null || !user || loadingMore) return
       const epoch = loadEpoch
       loadingMore = true
-      set({ loadingMore: true })
+      set({ loadingMore: true, loadMoreError: null })
       try {
         const data = await navApi.bootstrap(requestTokens(get().unlocks), offset)
         if (epoch !== loadEpoch || currentUserId() !== user) return
         set(applyBootstrap(data, true))
       } catch (error) {
         if (epoch === loadEpoch && currentUserId() === user) {
-          set({ error: error instanceof Error ? error.message : 'load_failed' })
+          set({ loadMoreError: error instanceof Error ? error.message : 'load_failed' })
         }
       } finally {
         loadingMore = false
@@ -624,6 +638,7 @@ export function clearNavSessionState(): void {
   visitTimer = null
   pendingVisits = new Map()
   cache = null
+  offlineReplay = null
   useNavStore.setState({
     status: 'loading',
     error: null,
@@ -637,6 +652,7 @@ export function clearNavSessionState(): void {
     unlocks: {},
     nextOffset: null,
     loadingMore: false,
+    loadMoreError: null,
     pinnedTotal: null,
     normalTotal: null,
     recentLinks: [],

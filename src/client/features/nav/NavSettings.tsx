@@ -53,6 +53,9 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
   const [saving, setSaving] = useState(false)
   const initial = useMemo(() => JSON.stringify({ display: settings.display, search: settings.search, modelId: settings.ai.modelId }), [settings])
   const dirty = JSON.stringify({ display, search, modelId }) !== initial
+  const displayDirty = JSON.stringify(display) !== JSON.stringify(settings.display)
+  const searchDirty = JSON.stringify(search) !== JSON.stringify(settings.search)
+  const modelDirty = modelId !== settings.ai.modelId
 
   useEffect(() => {
     if (!open) return
@@ -101,11 +104,15 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
   }
 
   async function save() {
+    if (!dirty) return
     setSaving(true)
     try {
-      if (tab === 'display') {
-        await saveDisplay({ ...display, navTitle: display.navTitle.trim() })
-      } else if (tab === 'search') {
+      if (displayDirty) {
+        const value = { ...display, navTitle: display.navTitle.trim() }
+        await saveDisplay(value)
+        setDisplay(value)
+      }
+      if (searchDirty) {
         const sourceIds = new Set<string>()
         const sources: NavSearchSource[] = []
         for (const raw of search.sources) {
@@ -123,10 +130,11 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
         const selectedSourceId = sources.some((source) => source.id === search.selectedSourceId)
           ? search.selectedSourceId
           : sources.find((source) => source.enabled)?.id ?? null
-        await saveSearch({ ...search, sources, selectedSourceId })
-      } else {
-        await saveAiModel(modelId)
+        const value = { ...search, sources, selectedSourceId }
+        await saveSearch(value)
+        setSearch(value)
       }
+      if (modelDirty) await saveAiModel(modelId)
       toast({ title: t('nav.settings.saved'), tone: 'success' })
     } catch (error) {
       toast({ ...navErrorToast(error) , tone: 'danger' })
@@ -427,7 +435,7 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
         )}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={() => void requestClose()}>{t('nav.close')}</Button>
-          <Button onClick={() => void save()} loading={saving} icon={saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}>{t('nav.save')}</Button>
+          <Button onClick={() => void save()} loading={saving} disabled={!dirty} icon={saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}>{t('nav.save')}</Button>
         </div>
       </div>
     </Modal>

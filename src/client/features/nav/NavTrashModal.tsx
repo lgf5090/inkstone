@@ -79,7 +79,7 @@ export function NavTrashModal({ open, onClose }: { open: boolean; onClose: () =>
   }
 
   return (
-    <Modal open={open} onClose={onClose} title={t('nav.trash.title')} width={680} footer={<Button variant="ghost" onClick={onClose}>{t('nav.close')}</Button>}>
+    <Modal open={open} onClose={onClose} title={t('nav.trash.title')} width={680} className="nav-surface" footer={<Button variant="ghost" onClick={onClose}>{t('nav.close')}</Button>}>
       <div className="flex flex-col gap-3">
         {error && <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{error}</p>}
         {loading && entries.length === 0 ? <LoadingBlock label={t('common.loading')} /> : entries.length === 0 ? (
@@ -88,13 +88,13 @@ export function NavTrashModal({ open, onClose }: { open: boolean; onClose: () =>
           const categoryExists = categories.some((category) => category.id === entry.link.categoryId)
           return (
             <section key={entry.link.id} className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
                 <div className="min-w-0">
                   <p className="truncate text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">{entry.link.title}</p>
                   <p className="truncate text-[length:var(--text-11.5)] text-[var(--text-tertiary)]">{entry.link.url}</p>
                   <p className="mt-1 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{relativeTime(entry.deletedAt)}</p>
                 </div>
-                <div className="flex shrink-0 gap-1">
+                <div className="flex shrink-0 flex-wrap gap-1">
                   <Button size="sm" variant="secondary" icon={<RotateCcw size={13} />} loading={busyId === entry.link.id} disabled={!categoryExists && categories.length === 0} onClick={() => void restore(entry)}>{t('nav.trash.restore')}</Button>
                   <Button size="sm" variant="ghost" icon={<Trash2 size={13} />} loading={busyId === entry.link.id} onClick={() => void purge(entry)}>{t('nav.trash.purge')}</Button>
                 </div>

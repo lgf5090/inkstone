@@ -11,6 +11,7 @@ import { compileQuery, queryMatches, type Query } from '../../lib/query-match'
 import { t } from '../../lib/i18n'
 import { cn } from '../../lib/cn'
 import { copyText } from '../../lib/clipboard'
+import { isImeComposing } from '../../lib/ime'
 import { usePinyinVersion } from '../../lib/pinyin'
 import { IS_DEMO_MODE } from '../../lib/runtime'
 import { Button, Badge, IconButton } from '../../components/primitives'
@@ -24,7 +25,7 @@ import { useSession } from '../../store/session'
 import { AssistantDock, useAssistantToolRefresh } from '../chat'
 import {
   buildSearchUrl, isHttpUrl, linkMatchesQuery, normalizeNavTags,
-  type NavCategory, type NavLink,
+  type NavCategory, type NavLink, type NavBatchResult,
 } from '@shared/nav/model'
 import type { NavAssistantContext } from '@shared/nav/assistant-context'
 import { categoryDisplayName, navApi } from './api'
@@ -240,6 +241,7 @@ function NavAppContent() {
   const tags = useNavStore((state) => state.tags)
   const nextOffset = useNavStore((state) => state.nextOffset)
   const loadingMore = useNavStore((state) => state.loadingMore)
+  const loadMoreError = useNavStore((state) => state.loadMoreError)
   const pinnedTotal = useNavStore((state) => state.pinnedTotal)
   const normalTotal = useNavStore((state) => state.normalTotal)
   const recentLinks = useNavStore((state) => state.recentLinks)
@@ -623,22 +625,38 @@ function NavAppContent() {
     })
   }
 
+  function failedBatchIds(result: NavBatchResult): string[] {
+    return [...new Set(result.failed.map((item) => typeof item === 'string' ? item : item.id))]
+  }
+
+  function finishBulk(result: NavBatchResult, successMessage: string): void {
+    const failed = failedBatchIds(result)
+    if (failed.length === 0) {
+      setSelectedLinks(new Set())
+      toast({ title: successMessage, tone: 'success' })
+      return
+    }
+    setSelectedLinks(new Set(failed))
+    toast({
+      title: t('nav.bulk.partial', { succeeded: Math.max(0, selectedLinks.size - failed.length), failed: failed.length }),
+      tone: 'danger',
+    })
+  }
+
   async function bulkMove(): Promise<void> {
     if (!bulkCategory || selectedLinks.size === 0) return
     try {
-      await useNavStore.getState().batch({ action: 'move', ids: [...selectedLinks], fallbackCategoryId: bulkCategory })
-      setSelectedLinks(new Set())
-      toast({ title: t('nav.bulk.moved'), tone: 'success' })
+      const result = await useNavStore.getState().batch({ action: 'move', ids: [...selectedLinks], fallbackCategoryId: bulkCategory })
+      finishBulk(result, t('nav.bulk.moved'))
     } catch (reason) { toast({ ...navErrorToast(reason), tone: 'danger' }) }
   }
 
   async function bulkTag(): Promise<void> {
     if (selectedLinks.size === 0) return
     try {
-      await useNavStore.getState().batch({ action: 'tags', ids: [...selectedLinks], tags: normalizeNavTags(bulkTags.split(',')) })
-      setSelectedLinks(new Set())
+      const result = await useNavStore.getState().batch({ action: 'tags', ids: [...selectedLinks], tags: normalizeNavTags(bulkTags.split(',')) })
       setBulkTags('')
-      toast({ title: t('nav.bulk.tagged'), tone: 'success' })
+      finishBulk(result, t('nav.bulk.tagged'))
     } catch (reason) { toast({ ...navErrorToast(reason), tone: 'danger' }) }
   }
 
@@ -646,9 +664,8 @@ function NavAppContent() {
     if (selectedLinks.size === 0) return
     if (!(await confirm({ title: t('nav.bulk.delete_confirm'), description: t('nav.checker.selected', { count: selectedLinks.size }), confirmLabel: t('nav.delete'), tone: 'danger' }))) return
     try {
-      await useNavStore.getState().batch({ action: 'delete', ids: [...selectedLinks] })
-      setSelectedLinks(new Set())
-      toast({ title: t('nav.bulk.deleted'), tone: 'success' })
+      const result = await useNavStore.getState().batch({ action: 'delete', ids: [...selectedLinks] })
+      finishBulk(result, t('nav.bulk.deleted'))
     } catch (reason) { toast({ ...navErrorToast(reason), tone: 'danger' }) }
   }
 
@@ -749,6 +766,7 @@ function NavAppContent() {
   }
 
   function handleSearchKeyDown(event: React.KeyboardEvent<HTMLInputElement>): void {
+    if (isImeComposing(event)) return
     if (!suggestions.length) return
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
@@ -973,6 +991,12 @@ function NavAppContent() {
         <p role="status" className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--warning-soft)] px-3 py-1.5 text-center text-[length:var(--text-11.5)] text-[var(--warning)]">
           {t(error === 'offline' ? 'nav.offline.active' : 'nav.offline.queued')}
         </p>
+      )}
+      {loadMoreError && (
+        <div role="alert" className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--danger-soft)] px-3 py-1.5 text-[length:var(--text-11.5)] text-[var(--danger)]">
+          <span>{t('nav.load_more_failed')}</span>
+          <Button size="sm" variant="ghost" onClick={() => void loadMore()}>{t('nav.retry')}</Button>
+        </div>
       )}
 
       <div className="flex min-h-0 flex-1 overflow-hidden">

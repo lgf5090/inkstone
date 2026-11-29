@@ -67,7 +67,7 @@ export function LinkCard({ link, detailed, openInNewTab = true, visitCount, sort
       <a {...anchorProps} draggable={false} aria-labelledby={titleId} className="absolute inset-0 z-0 rounded-[var(--r-md)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]" onClick={() => onOpen(link)} onAuxClick={(event) => { if (event.button === 1) onOpen(link) }} />
       <div className="pointer-events-none relative z-10 flex min-w-0 items-center gap-2.5">
         <LinkIcon link={link} size={detailed ? 40 : 32} />
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 pr-9 [@media(hover:hover)]:pr-0">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 pr-24 [@media(hover:hover)]:pr-0">
           <span id={titleId} className={cn('min-w-0 truncate font-medium text-[var(--text-primary)]', detailed ? 'text-[length:var(--text-14)]' : 'text-[length:var(--text-13)]')}>{link.title}</span>
           {link.pinned && <Pin size={11} className="shrink-0 text-[var(--warning)]" aria-label={t('nav.pinned')} role="img" />}
           {typeof visitCount === 'number' && visitCount > 0 && <Badge tone="neutral" className="shrink-0 whitespace-nowrap">{tCount('nav.visit_count', visitCount)}</Badge>}
