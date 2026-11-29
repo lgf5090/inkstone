@@ -42,6 +42,7 @@ import { appendStrokeSnapshot } from '../../../lib/inknote/snapshot-delta'
 import { isLayerVisible, layerIdOf, layersOf } from '@shared/inknote/layers'
 import { InknoteHistory } from './history'
 import {
+  clearImageCache,
   drawShape,
   drawStroke,
   inknoteCanvasBudget,
@@ -424,6 +425,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     this.host = null
     this.raster = null
     this.rasterCtx = null
+    clearImageCache()
     this.page = null
     this.mounted = false
   }

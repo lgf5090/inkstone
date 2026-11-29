@@ -393,7 +393,7 @@ export function extractPageText(content: InknotePageContent): string {
     length += text.length + 1
     if (length >= 200_000) break
   }
-  return parts.join('\n').slice(0, 200_000)
+  return parts.join('\n').slice(0, 200_000).toLocaleLowerCase()
 }
 
 export interface Note2Envelope {

@@ -227,6 +227,27 @@ describe('inknote search', () => {
     expect(clamped.results).toHaveLength(3)
   })
 
+  it('reports the true total beyond the result scan window', async () => {
+    const lib = await library()
+    const statement = sqlite.prepare(
+      `INSERT INTO inknote_notes (
+         user_id, id, notebook_id, title, title_key, paper_style, paper_color, paper_spacing,
+         page_width, page_height, content_width, content_height, page_count, content_bytes, rev, created_at, updated_at
+       ) VALUES (?, ?, ?, 'Bulk match', 'bulk match', 'line', 'white', 'normal', 816, 1056, 816, 1056, 0, 0, 1, 1, 1)`,
+    )
+    for (let index = 0; index < 105; index++) statement.run(ALICE, newId(), lib.notebooks[0]!.id)
+    const result = await search(ALICE, 'Bulk match', { limit: 2 })
+    expect(result.results).toHaveLength(2)
+    expect(result.total).toBe(105)
+  })
+
+  it('folds non-ASCII case in newly saved page text', async () => {
+    const created = await createNote(ALICE, 'Language note')
+    await saveText(ALICE, created.note.id, created.pages[0]!.id, 'ÉCOLE supérieure')
+    expect((await search(ALICE, 'école')).total).toBe(1)
+    expect((await search(ALICE, 'ÉCOLE')).total).toBe(1)
+  })
+
   it('keeps snippets plain text of at most 160 characters', async () => {
     const created = await createNote(ALICE, 'Snippet')
     await saveText(ALICE, created.note.id, created.pages[0]!.id, `${'前'.repeat(200)}命中词${'后'.repeat(200)}`)

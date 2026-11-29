@@ -356,45 +356,45 @@ export function InknoteApp() {
   }
 
   const readAloud = () => {
-    if (!tts.supported) { toast({ title: t('inknote.read.unsupported' as never), tone: 'danger' }); return }
+    if (!tts.supported) { toast({ title: t('inknote.read.unsupported'), tone: 'danger' }); return }
     if (tts.active) { tts.stop(); return }
-    if ((activePage?.content.texts ?? []).every((item) => !item.text.trim())) { toast({ title: t('inknote.read.empty' as never) }); return }
+    if ((activePage?.content.texts ?? []).every((item) => !item.text.trim())) { toast({ title: t('inknote.read.empty') }); return }
     tts.togglePage()
   }
 
   const readWholeNote = () => {
-    if (!tts.supported) { toast({ title: t('inknote.read.unsupported' as never), tone: 'danger' }); return }
+    if (!tts.supported) { toast({ title: t('inknote.read.unsupported'), tone: 'danger' }); return }
     if (tts.active) { tts.stop(); return }
-    if (pages.every((page) => page.content.texts.every((item) => !item.text.trim()))) { toast({ title: t('inknote.read.empty' as never) }); return }
+    if (pages.every((page) => page.content.texts.every((item) => !item.text.trim()))) { toast({ title: t('inknote.read.empty') }); return }
     tts.readAll()
   }
 
   function moreItems(): MenuItem[] {
     if (!note || !settings) return []
     return [
-      { id: 'image', label: t('inknote.action.add_image' as never), onSelect: () => { setMoreMenu(null); imageInput.current?.click() } },
-      { id: 'camera', label: t('inknote.action.camera' as never), onSelect: () => { setMoreMenu(null); cameraInput.current?.click() } },
-      { id: 'scan', label: t('inknote.action.scan' as never), onSelect: () => { setMoreMenu(null); setScanOpen(true) } },
-      { id: 'pdf', label: t('inknote.action.import_pdf' as never), onSelect: () => { setMoreMenu(null); pdfInput.current?.click() } },
-      { id: 'attach', label: t('inknote.action.attach' as never), onSelect: () => { setMoreMenu(null); attachInput.current?.click() } },
-      { id: 'attachments', label: t('inknote.attachments.title' as never), onSelect: () => { setMoreMenu(null); setAttachmentsOpen(true) } },
-      { id: 'import', label: t('inknote.action.import' as never), onSelect: () => { setMoreMenu(null); importInput.current?.click() } },
-      { id: 'present', label: t('inknote.action.presentation' as never), separatorBefore: true, onSelect: () => { setMoreMenu(null); window.requestAnimationFrame(() => setPresentationOpen(true)) } },
-      { id: 'pdf-export', label: t('inknote.action.export_pdf' as never), separatorBefore: true, onSelect: () => { setMoreMenu(null); setPdfExportOpen(true) } },
-      { id: 'png-export', label: t('inknote.action.export_page_png' as never), onSelect: () => { setMoreMenu(null); exportActivePagePng() } },
-      { id: 'library-pdf', label: t('inknote.action.export_library_pdf' as never), onSelect: () => { setMoreMenu(null); setLibraryPdfOpen(true) } },
-      { id: 'long-image', label: t('inknote.action.export_long_image' as never), onSelect: () => { setMoreMenu(null); void exportLongImage(note, pages, settings, { title: note.title }).then((ok) => { if (ok) toast({ title: t('inknote.export.long_done') }) }).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })) } },
-      { id: 'note-export', label: t('inknote.action.export_note' as never), onSelect: () => { setMoreMenu(null); void exportNoteFile(note, pages) } },
-      { id: 'notebook-export', label: t('inknote.action.export_notebook' as never), onSelect: () => { setMoreMenu(null); void exportNotebookFile() } },
-      { id: 'text-export', label: t('inknote.action.export_text' as never), onSelect: () => { setMoreMenu(null); exportTextFile(note, pages, 'txt') } },
-      { id: 'md-export', label: t('inknote.action.export_markdown' as never), onSelect: () => { setMoreMenu(null); exportTextFile(note, pages, 'md') } },
-      { id: 'rtf-export', label: t('inknote.action.export_rtf' as never), onSelect: () => { setMoreMenu(null); exportTextFile(note, pages, 'rtf') } },
-      { id: 'find', label: t('inknote.action.find' as never), separatorBefore: true, onSelect: () => { setMoreMenu(null); setFindOpen(true) } },
-      { id: 'layers', label: t('inknote.action.layers' as never), onSelect: () => { setMoreMenu(null); setLayersOpen(true) } },
-      { id: 'outline', label: t('inknote.action.outline' as never), onSelect: () => { setMoreMenu(null); setOutlineOpen(true) } },
-      { id: 'stats', label: t('inknote.action.stats' as never), onSelect: () => { setMoreMenu(null); setStatsOpen(true) } },
-      { id: 'templates', label: t('inknote.action.templates' as never), onSelect: () => { setMoreMenu(null); setTemplatesOpen(true) } },
-      { id: 'read-all', label: t('inknote.action.read_all' as never), onSelect: () => { setMoreMenu(null); readWholeNote() } },
+      { id: 'image', label: t('inknote.action.add_image'), onSelect: () => { setMoreMenu(null); imageInput.current?.click() } },
+      { id: 'camera', label: t('inknote.action.camera'), onSelect: () => { setMoreMenu(null); cameraInput.current?.click() } },
+      { id: 'scan', label: t('inknote.action.scan'), onSelect: () => { setMoreMenu(null); setScanOpen(true) } },
+      { id: 'pdf', label: t('inknote.action.import_pdf'), onSelect: () => { setMoreMenu(null); pdfInput.current?.click() } },
+      { id: 'attach', label: t('inknote.action.attach'), onSelect: () => { setMoreMenu(null); attachInput.current?.click() } },
+      { id: 'attachments', label: t('inknote.attachments.title'), onSelect: () => { setMoreMenu(null); setAttachmentsOpen(true) } },
+      { id: 'import', label: t('inknote.action.import'), onSelect: () => { setMoreMenu(null); importInput.current?.click() } },
+      { id: 'present', label: t('inknote.action.presentation'), separatorBefore: true, onSelect: () => { setMoreMenu(null); window.requestAnimationFrame(() => setPresentationOpen(true)) } },
+      { id: 'pdf-export', label: t('inknote.action.export_pdf'), separatorBefore: true, onSelect: () => { setMoreMenu(null); setPdfExportOpen(true) } },
+      { id: 'png-export', label: t('inknote.action.export_page_png'), onSelect: () => { setMoreMenu(null); exportActivePagePng() } },
+      { id: 'library-pdf', label: t('inknote.action.export_library_pdf'), onSelect: () => { setMoreMenu(null); setLibraryPdfOpen(true) } },
+      { id: 'long-image', label: t('inknote.action.export_long_image'), onSelect: () => { setMoreMenu(null); void exportLongImage(note, pages, settings, { title: note.title }).then((ok) => { if (ok) toast({ title: t('inknote.export.long_done') }) }).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })) } },
+      { id: 'note-export', label: t('inknote.action.export_note'), onSelect: () => { setMoreMenu(null); void exportNoteFile(note, pages) } },
+      { id: 'notebook-export', label: t('inknote.action.export_notebook'), onSelect: () => { setMoreMenu(null); void exportNotebookFile() } },
+      { id: 'text-export', label: t('inknote.action.export_text'), onSelect: () => { setMoreMenu(null); exportTextFile(note, pages, 'txt') } },
+      { id: 'md-export', label: t('inknote.action.export_markdown'), onSelect: () => { setMoreMenu(null); exportTextFile(note, pages, 'md') } },
+      { id: 'rtf-export', label: t('inknote.action.export_rtf'), onSelect: () => { setMoreMenu(null); exportTextFile(note, pages, 'rtf') } },
+      { id: 'find', label: t('inknote.action.find'), separatorBefore: true, onSelect: () => { setMoreMenu(null); setFindOpen(true) } },
+      { id: 'layers', label: t('inknote.action.layers'), onSelect: () => { setMoreMenu(null); setLayersOpen(true) } },
+      { id: 'outline', label: t('inknote.action.outline'), onSelect: () => { setMoreMenu(null); setOutlineOpen(true) } },
+      { id: 'stats', label: t('inknote.action.stats'), onSelect: () => { setMoreMenu(null); setStatsOpen(true) } },
+      { id: 'templates', label: t('inknote.action.templates'), onSelect: () => { setMoreMenu(null); setTemplatesOpen(true) } },
+      { id: 'read-all', label: t('inknote.action.read_all'), onSelect: () => { setMoreMenu(null); readWholeNote() } },
       { id: 'snapshot', label: t('inknote.settings.snapshots'), onSelect: () => { setMoreMenu(null); setSnapshotsOpen(true) } },
     ]
   }

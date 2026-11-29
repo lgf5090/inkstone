@@ -313,9 +313,9 @@ export class InknoteStore {
     const notebook = await this.db.prepare(`SELECT id FROM inknote_notebooks WHERE user_id = ?1 AND id = ?2`).bind(this.userId, input.notebookId).first()
     if (!notebook) throw ApiError.notFound('Notebook not found')
     const id = input.id ?? newId()
-    const owner = await ownerOf(this.db, 'inknote_notes', id)
-    if (owner && owner !== this.userId) throw ApiError.conflict('That note id is already in use')
-    if (owner === this.userId) {
+    if (input.id) {
+      const owner = await ownerOf(this.db, 'inknote_notes', id)
+      if (owner && owner !== this.userId) throw ApiError.conflict('That note id is already in use')
       const existing = await this.getNoteWithPages(id, 'all')
       if (existing) return { ...existing, created: false }
     }
@@ -335,15 +335,18 @@ export class InknoteStore {
         `INSERT INTO inknote_notes
          (user_id, id, notebook_id, title, title_key, paper_style, paper_color, paper_spacing,
           page_width, page_height, content_width, content_height, color_tag, pinned, page_count, content_bytes, cover_asset_id, rev, created_at, updated_at, deleted_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?9, ?10, NULL, 0, 1, ?12, NULL, 1, ?11, ?11, NULL)`,
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?9, ?10, NULL, 0, 1, ?12, NULL, 1, ?11, ?11, NULL)
+         ON CONFLICT(user_id, id) DO NOTHING`,
       ).bind(this.userId, id, input.notebookId, title, title.toLowerCase(), paper.style, paper.color, paper.spacing, width, height, now, utf8Bytes(serialized)),
       this.db.prepare(
         `INSERT INTO inknote_pages (user_id, id, note_id, position, content, search_text, rev, created_at, updated_at)
-         VALUES (?1, ?2, ?3, 0, ?4, '', 1, ?5, ?5)`,
+         SELECT ?1, ?2, ?3, 0, ?4, '', 1, ?5, ?5 WHERE changes() = 1`,
       ).bind(this.userId, pageId, id, serialized, now),
     ])
-    const row = await this.db.prepare(`SELECT ${NOTE_COLUMNS} FROM inknote_notes WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id).first<Row>()
-    return { note: toNoteMeta(row!), pages: [{ id: pageId, position: 0, content, rev: 1, updatedAt: now }], created: true }
+    const row = await this.db.prepare(`SELECT ${NOTE_COLUMNS} FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, id).first<Row>()
+    if (!row) throw ApiError.conflict('That note id is already in use')
+    const pages = await this.pagesFor(id)
+    return { note: toNoteMeta(row), pages, created: pages[0]?.id === pageId }
   }
 
 
@@ -644,7 +647,7 @@ export class InknoteStore {
     }
     const page = await this.db.prepare(`SELECT id FROM inknote_pages WHERE user_id = ?1 AND note_id = ?2 AND id = ?3`).bind(this.userId, noteId, pageId).first<{ id: string }>()
     if (!page) throw ApiError.notFound('Page not found')
-    const note = await this.db.prepare(`SELECT content_bytes FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, noteId).first<{ content_bytes: number }>()
+    const note = await this.db.prepare(`SELECT id FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, noteId).first<{ id: string }>()
     if (!note) throw ApiError.notFound('Note not found')
     if (parsed.result.assetIds.length) {
       const found = new Set<string>()
@@ -663,11 +666,12 @@ export class InknoteStore {
         const current = await this.db.prepare(`SELECT content, rev, updated_at FROM inknote_pages WHERE user_id = ?1 AND note_id = ?2 AND id = ?3`).bind(this.userId, noteId, pageId).first<Row>()
         throw ApiError.conflict('The page changed elsewhere', { current: current ? { content: text(current, 'content'), rev: number(current, 'rev'), updatedAt: number(current, 'updated_at') } : null })
       }
-      const total = Number((await this.db.prepare(`SELECT COALESCE(SUM(LENGTH(CAST(content AS BLOB))), 0) AS bytes FROM inknote_pages WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, noteId).first<{ bytes: number }>())?.bytes ?? 0)
+      const currentNote = await this.db.prepare(`SELECT content_bytes FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, noteId).first<{ content_bytes: number }>()
+      if (!currentNote) throw ApiError.notFound('Note not found')
       const oldBytes = utf8Bytes(text(currentRev, 'content'))
       const serialized = serializePageContent(parsed.result.content)
       const nextBytes = utf8Bytes(serialized)
-      const nextTotal = total - oldBytes + nextBytes
+      const nextTotal = Math.max(0, number(currentNote, 'content_bytes') - oldBytes + nextBytes)
       if (nextTotal > INKNOTE_LIMITS.noteContentMaxBytes) throw ApiError.tooLarge('This note has reached its content limit')
       const searchText = extractPageText(parsed.result.content)
       const now = Date.now()

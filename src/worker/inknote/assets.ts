@@ -485,6 +485,44 @@ function isPdf(bytes: Uint8Array): boolean {
     && bytes[4] === 0x2d
 }
 
+const AVIF_CONTAINER_BOXES = new Set(['meta', 'iprp', 'ipco', 'moov', 'trak', 'mdia', 'minf', 'stbl'])
+
+function readAvifDimensions(bytes: Uint8Array): { width: number; height: number } | null {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const find = (start: number, end: number, depth = 0): { width: number; height: number } | null => {
+    if (depth > 8) return null
+    let offset = start
+    while (offset + 8 <= end) {
+      let size = view.getUint32(offset)
+      const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8))
+      let header = 8
+      if (size === 1) {
+        if (offset + 16 > end) return null
+        size = Number(view.getBigUint64(offset + 8))
+        header = 16
+      } else if (size === 0) {
+        size = end - offset
+      }
+      if (size < header || offset + size > end) return null
+      const payload = offset + header
+      const boxEnd = offset + size
+      if (type === 'ispe' && size >= 16) {
+        const width = view.getUint32(payload + 4)
+        const height = view.getUint32(payload + 8)
+        return width > 0 && height > 0 ? { width, height } : null
+      }
+      if (AVIF_CONTAINER_BOXES.has(type)) {
+        const childStart = type === 'meta' ? payload + 4 : payload
+        const found = find(childStart, boxEnd, depth + 1)
+        if (found) return found
+      }
+      offset = boxEnd
+    }
+    return null
+  }
+  return find(0, bytes.byteLength)
+}
+
 export function validateInknoteAssetBytes(
   kind: InknoteAssetKind,
   bytes: Uint8Array,
@@ -515,17 +553,14 @@ export function validateInknoteAssetBytes(
   if (IMAGE_KINDS.has(kind)) {
     if (!mime.startsWith('image/')) throw ApiError.badRequest('The file is not a supported image')
     const dimensions = readImageSize(bytes, mime)
-    if (mime === 'image/avif') {
-      // AVIF dimensions are not parsed by the shared reader; the signature is the only check left.
-      return { mime, width: null, height: null }
-    }
-    if (!dimensions || dimensions.width <= 0 || dimensions.height <= 0) {
+    const actual = mime === 'image/avif' ? readAvifDimensions(bytes) : dimensions
+    if (!actual || actual.width <= 0 || actual.height <= 0) {
       throw ApiError.badRequest('The image dimensions could not be read')
     }
-    if (dimensions.width * dimensions.height > IMAGE_MAX_PIXELS) {
+    if (actual.width * actual.height > IMAGE_MAX_PIXELS) {
       throw ApiError.tooLarge('The image exceeds the 40 MP limit')
     }
-    return { mime, width: dimensions.width, height: dimensions.height }
+    return { mime, width: actual.width, height: actual.height }
   }
 
   return { mime, width: null, height: null }

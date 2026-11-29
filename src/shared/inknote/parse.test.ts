@@ -28,7 +28,7 @@ describe('parseInknotePageContent', () => {
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return
     expect(parsed.content.strokes[0]!.points).toHaveLength(2)
-    expect(extractPageText(parsed.content)).toBe('Hello 世界')
+    expect(extractPageText(parsed.content)).toBe('hello 世界')
     expect(serializePageContent(parsed.content)).toBe(raw)
   })
 

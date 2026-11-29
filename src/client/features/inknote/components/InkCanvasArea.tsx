@@ -51,6 +51,16 @@ interface Editing {
 const KEYBOARD_MOVE_STEP = 2
 const KEYBOARD_MOVE_STEP_FAST = 10
 const KEYBOARD_SCALE_FACTOR = 1.1
+const SHAPE_LABEL_KEYS = {
+  line: 'inknote.shape.line',
+  rect: 'inknote.shape.rect',
+  ellipse: 'inknote.shape.ellipse',
+  arrow: 'inknote.shape.arrow',
+  square: 'inknote.shape.square',
+  circle: 'inknote.shape.circle',
+  polygon: 'inknote.shape.polygon',
+  curve: 'inknote.shape.curve',
+} as const
 
 function cssFont(settings: InknoteSettings): string {
   return fontStackFor(settings.fontFamily)
@@ -224,7 +234,7 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
         threeFingerAction: latest.current.settings.threeFingerAction,
       }),
       onShapeRecognized: (kind) => {
-        toast({ title: t('inknote.shape.recognized', { shape: t(`inknote.shape.${kind}` as never) }) })
+        toast({ title: t('inknote.shape.recognized', { shape: t(SHAPE_LABEL_KEYS[kind]) }) })
       },
     }
     engine.mount(canvas, host)

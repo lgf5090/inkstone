@@ -53,6 +53,27 @@ function png(width = 1, height = 1): Uint8Array {
   return bytes
 }
 
+function isoBox(type: string, payload: Uint8Array): Uint8Array {
+  const box = new Uint8Array(8 + payload.length)
+  new DataView(box.buffer).setUint32(0, box.length)
+  box.set(new TextEncoder().encode(type), 4)
+  box.set(payload, 8)
+  return box
+}
+
+function avif(width: number, height: number): Uint8Array {
+  const brand = new Uint8Array(8)
+  brand.set(new TextEncoder().encode('avif'), 0)
+  const ispePayload = new Uint8Array(12)
+  const ispeView = new DataView(ispePayload.buffer)
+  ispeView.setUint32(4, width)
+  ispeView.setUint32(8, height)
+  const metaPayload = new Uint8Array(4)
+  const iprp = isoBox('iprp', isoBox('ipco', isoBox('ispe', ispePayload)))
+  const meta = isoBox('meta', new Uint8Array([...metaPayload, ...iprp]))
+  return new Uint8Array([...isoBox('ftyp', brand), ...meta])
+}
+
 function insertNote(userId: string, noteId: string): void {
   sqlite.prepare(
     `INSERT INTO inknote_notes (
@@ -212,6 +233,20 @@ describe('an inknote asset', () => {
     const oversized = await upload('image', png())
     expect(oversized.status).toBe(413)
     expect(bucket.objects.size).toBe(0)
+  })
+
+  it('reads AVIF dimensions and enforces the pixel ceiling', async () => {
+    const valid = await upload('image', avif(640, 480), { filename: 'pixel.avif', type: 'image/avif' })
+    expect(valid.status).toBe(201)
+    expect(await body<AssetBody>(valid)).toMatchObject({ width: 640, height: 480 })
+    expect((await upload('image', avif(7_000, 7_000), { filename: 'huge.avif', type: 'image/avif' })).status).toBe(413)
+    const brand = new Uint8Array(8)
+    brand.set(new TextEncoder().encode('avif'))
+    const ispePayload = new Uint8Array(12)
+    new DataView(ispePayload.buffer).setUint32(4, 10)
+    let nested = isoBox('ispe', ispePayload)
+    for (let index = 0; index < 10; index++) nested = isoBox('meta', new Uint8Array([...new Uint8Array(4), ...nested]))
+    expect((await upload('image', new Uint8Array([...isoBox('ftyp', brand), ...nested]), { filename: 'deep.avif', type: 'image/avif' })).status).toBe(400)
   })
 
   it('is private to its owner', async () => {

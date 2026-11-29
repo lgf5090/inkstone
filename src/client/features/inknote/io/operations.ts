@@ -251,7 +251,7 @@ async function purgeImportedNote(noteId: string): Promise<void> {
 
 export async function exportPagePng(note: InknoteNoteMeta, page: InknotePage, settings: { fontFamily: string }): Promise<void> {
   await preloadExportPage(page)
-  const canvas = renderExportPage(note, page, 1224, fontStackFor(settings.fontFamily as never))
+  const canvas = renderExportPage(note, page, 1224, fontStackFor(settings.fontFamily))
   const blob = await exportCanvasBlob(canvas, pageExportLabel(page), 'image/png')
   downloadBlob(`${safeFileName(note.title) || 'inknote'}-p${page.position + 1}.png`, blob)
 }
@@ -317,7 +317,7 @@ export async function exportPdf(note: InknoteNoteMeta, pages: InknotePage[], set
   if (!pages.length) throw new Error('There are no pages to export')
   const indices = parsePageRange(options.range ?? '', pages.length)
   if (!indices.length) throw new Error('No pages were selected for export')
-  const font = fontStackFor(settings.fontFamily as never)
+  const font = fontStackFor(settings.fontFamily)
   const point = pagePointSize(note)
   const images: PdfPageImage[] = []
   if (options.cover) {
@@ -385,7 +385,7 @@ export async function exportLibraryPdf(notes: InknoteNoteMeta[], settings: { fon
     details.push({ note, pages: detail.pages })
   }
   if (planned > LIBRARY_PDF_MAX_PAGES) throw new Error(`The library PDF would have ${planned} pages; export a notebook at a time (limit ${LIBRARY_PDF_MAX_PAGES})`)
-  const font = fontStackFor(settings.fontFamily as never)
+  const font = fontStackFor(settings.fontFamily)
   const images: PdfPageImage[] = []
   let done = 0
   for (const { note, pages } of details) {
@@ -437,7 +437,7 @@ const LONG_IMAGE_GAP = 26
 export async function exportLongImage(note: InknoteNoteMeta, pages: InknotePage[], settings: { fontFamily: string }, options: LongImageOptions): Promise<boolean> {
   if (!pages.length) throw new Error('There are no pages to export')
   if (pages.length > LONG_IMAGE_MAX_PAGES) throw new Error(`A long image holds at most ${LONG_IMAGE_MAX_PAGES} pages; export a PDF instead`)
-  const font = fontStackFor(settings.fontFamily as never)
+  const font = fontStackFor(settings.fontFamily)
   const rendered: { page: InknotePage; canvas: HTMLCanvasElement }[] = []
   for (const page of pages) {
     if (options.isCancelled?.()) return false
