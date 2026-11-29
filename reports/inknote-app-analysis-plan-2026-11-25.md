@@ -613,12 +613,12 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - [x] P2-02 新写入正文 Unicode 大小写折叠（`d6a03ae56`；ÉCOLE/école 测试通过）
 - [x] P2-03 助手信任客户端正文（`d6a03ae56`；从 D1 重读页面、标题、笔记本并钳制页数，跨租户/回收站测试通过）
 - [x] P2-04 AVIF 像素与嵌套校验（`d6a03ae56`；ispe 尺寸、40MP、深度上限，640×480/7000×7000/深嵌套测试通过）
-- [ ] P2-05 导入解析预算
+- [x] P2-05 导入解析预算（`10770ba0f`；解析前 64MB 上限，逐页生成语句并清空原始 pages/assets 数组；6 项备份测试通过）
 - [x] P2-06 封面 URL 版本与封面刷新（`1af18241a`；封面 URL 带 v、笔记 rev/updated_at 随更新，内容版本变化后重生成；外部 Chrome 两次封面 URL 不同且 noteCover 等于第二次）
 - [x] P2-07 dropped 计数与保存响应回报（`1af18241a`；无效点计入 dropped，API 返回且客户端 Toast；外部 Chrome dropped=1）
 - [x] P2-08 删除页/失败文案（`1af18241a`；删除页专用危险确认，页面操作失败均 Toast；外部 Chrome 中文确认文案通过）
-- [ ] P2-09 硬编码字符串与限额
-- [ ] P2-10 ownerOf 存在性预言
+- [x] P2-09 硬编码字符串与限额（`10770ba0f`；导出/导入/历史错误接入 i18n，封面/导入/页面尺寸限额具名化；外部 Chrome 中文错误通过）
+- [x] P2-10 ownerOf 存在性预言（`10770ba0f`；删除全局查询，客户端 id 按 (user_id,id) 幂等；跨租户同 id 隔离测试通过）
 - [x] P2-11 租约日志脱敏（`1af18241a`；锁键 SHA-256 后入日志，故障注入测试通过）
 
 ### 13.6 主流功能
@@ -660,6 +660,7 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - 2026-11-29：PERF-01/03/05、CODE-01/02、P2-01～04 完成，commit `d6a03ae56`；相关 38 项测试、typecheck/typecheck:tests、eslint、comments、build 通过；外部 Chrome 保存 rev 1→2、搜索 total 1、AVIF 640×480、savedState=saved。
 - 2026-11-29：PERF-02/04 完成，commit `061f4c757`；67 项相关测试、typecheck/typecheck:tests、eslint、comments、build 通过；外部 Chrome 引用资产删除 409、解除引用后 200、tx=15/ty=-10 原样回读且控制台无错误。
 - 2026-11-29：P2-06/07/08/11 完成，commit `1af18241a`；47 项相关测试、typecheck/typecheck:tests、eslint、i18n、build 通过；外部 Chrome 封面版本变化、dropped=1、删除页危险确认文案通过且控制台无错误。
+- 2026-11-29：P2-05/09/10 完成，commit `10770ba0f`；29 项相关测试、typecheck/typecheck:tests、eslint、i18n、comments、build 通过；外部 Chrome 中文导出错误通过，跨租户同 ID 由单测覆盖（预览注册已关闭）。
 
 ## Sources
 
