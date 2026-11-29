@@ -22,6 +22,10 @@ function database() {
 
 function appFor(prefix: string, routes: Hono<AppBindings>): Hono<AppBindings> {
   const app = new Hono<AppBindings>()
+  app.use('*', async (c, next) => {
+    if (c.req.header('x-test-user') === 'owner') c.set('user', { id: 'owner', username: 'owner', name: 'owner', avatarUrl: '', login: 'owner', role: 'owner', createdAt: 1, settingsRaw: '' })
+    await next()
+  })
   app.onError((error, c) => errorResponse(c, error))
   app.route(prefix, routes)
   return app
@@ -132,10 +136,9 @@ describe('imgbed serve integration', () => {
     expect((await app.request('/imgbed/file/normal.png', { headers: { referer: 'https://example.com/page' } }, env)).status).toBe(200)
     expect((await app.request('/imgbed/file/normal.png', {}, env)).status).toBe(200)
 
-    const token = await createToken(db, { name: 'manager', scopes: ['manage'], expiresAt: null, autoDelete: false, createdBy: 'u' })
     const unauthenticated = await app.request('/imgbed/file/blocked.png?from=admin', {}, env)
     expect(unauthenticated.status).toBe(401)
-    const admin = await app.request('/imgbed/file/blocked.png?from=admin', { headers: { authorization: `Bearer ${token.token}` } }, env)
+    const admin = await app.request('/imgbed/file/blocked.png?from=admin', { headers: { 'x-test-user': 'owner' } }, env)
     expect(admin.status).toBe(200)
   })
 
