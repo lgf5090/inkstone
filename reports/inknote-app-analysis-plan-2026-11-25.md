@@ -585,9 +585,9 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - [x] UI-11 危险操作确认（`c36378028`；外部 Chrome 丢弃草稿显示危险确认，取消后草稿保留；录音删除接入确认）
 - [ ] UI-12 打开 loading/error
 - [x] UI-13 请求失败不伪装空态（`b3755ac49`；外部 Chrome 搜索/录音 500 均显示错误而非空态）
-- [ ] UI-14 tablist/toolbar 键盘
+- [x] UI-14 tablist/toolbar 键盘（`442b65dce`；8 项相关测试、类型检查、a11y/hooks/eslint 通过；外部 Chrome 工具方向键与设置 Arrow/Home/End 通过）
 - [ ] UI-15 PDF 导出关闭取消
-- [ ] UI-16 设置抽屉滚动
+- [x] UI-16 设置抽屉滚动（`442b65dce`；外部 Chrome 360×400 主体 scrollTop 286、scrollHeight 642、导航 top 恒为 44）
 - [ ] UI-17 演示顶栏/旋转适配
 - [ ] UI-18 触控目标与 hover 操作
 - [ ] UI-19 短横屏空态
