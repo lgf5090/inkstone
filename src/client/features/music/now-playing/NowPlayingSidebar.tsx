@@ -13,6 +13,7 @@ import { navigateToAddress } from '../../../lib/app-history'
 import { cn } from '../../../lib/cn'
 import { useUi as useAppUi } from '../../../store/ui'
 import { Cover } from '../components/Cover'
+import { SimilarTracks } from '../components/SimilarTracks'
 import { musicText } from '../components/labels'
 import { RadioChip } from '../radio/RadioChip'
 import { NowPlayingQualityBadge } from './QualityBadge'
@@ -32,6 +33,7 @@ export function NowPlayingSidebar({ onClose }: { onClose: () => void }): ReactEl
   const setVolume = useMusicPlayer((state) => state.setVolume)
   const toggleMute = useMusicPlayer((state) => state.toggleMute)
   const favorites = useMusicLibrary((state) => state.favorites)
+  const history = useMusicLibrary((state) => state.history)
   const toggleFavorite = useMusicLibrary((state) => state.toggleFavorite)
 
   if (!current) {
@@ -44,6 +46,10 @@ export function NowPlayingSidebar({ onClose }: { onClose: () => void }): ReactEl
   }
 
   const favorite = favorites.some((entry) => entry.id === current.id)
+  const similarCandidates = [
+    ...history.flatMap((entry) => entry.track ? [entry.track] : []),
+    ...favorites,
+  ]
   const openAssistant = (): void => {
     const app = useAppUi.getState()
     if (!app.assistantDockOpen) app.toggleAssistantDock()
@@ -125,6 +131,15 @@ export function NowPlayingSidebar({ onClose }: { onClose: () => void }): ReactEl
           onChange={(value) => setVolume(value / 100)}
         />
       </div>
+
+      <SimilarTracks
+        seed={current}
+        candidates={similarCandidates}
+        history={history}
+        title={musicText('music.similar.tracks.title')}
+        description={musicText('music.similar.tracks.description')}
+        limit={6}
+      />
     </section>
   )
 }

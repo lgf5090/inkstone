@@ -8631,6 +8631,9 @@ const allowed = new Map([
     "/** The id a surrounding `<section aria-labelledby>` points at. */",
     "/** Page titles are h1; every shelf inside a page stays h2. */",
   ]],
+  ["src/client/features/music/components/SimilarTracks.tsx", [
+    "/** A local-metadata recommendation shelf; it never asks the provider for a similar result. */",
+  ]],
   ["src/client/features/music/components/SleepTimer.tsx", [
     "/**\n * The sleep timer: a deadline or the end of the queue, then a short fade and a pause.\n *\n * The timer lives outside React so closing the panel does not cancel it. It persists for the session\n * only; a deadline surviving a reload would be a surprise the reader cannot see, and the panel is the\n * only place that explains one.\n *\n * The fade is deliberately short and ends with the player's own pause. It runs through the store so\n * the volume the fade writes is the volume the next launch restores, and the original level is put\n * back before the pause so waking the app does not start silent.\n */",
     "/** Epoch milliseconds, or null when no deadline is set. */",
@@ -8854,6 +8857,8 @@ const allowed = new Map([
     "/**\n * One playlist: the header that says what it is, the toolbar that makes a long list usable, and the\n * rows themselves.\n *\n * The filter is local to the page — it narrows the tracks already fetched rather than asking the\n * provider for a new search — so a reader can find a track in a 500-row playlist without leaving it.\n * Compact rows and \"locate current\" are the other two tools a long list needs; neither changes what\n * the player queued, which remains the list the pressed row came from.\n */",
     "// A Netease playlist id is numeric; a local one is a generated 26-character id. This keeps a",
     "// deep link correct on the first render, before the library store has answered.",
+    "// This shelf is best-effort: one unavailable local playlist must not block or fail the page",
+    "// being viewed, so each optional request settles independently and failures are omitted.",
   ]],
   ["src/client/features/music/pages/PodcastPage.tsx", [
     "/** Podcasts and radio: category shelves, recommended shows, a show page with episodes, and subscriptions. */",
@@ -9054,6 +9059,11 @@ const allowed = new Map([
   ]],
   ["src/client/features/music/radio/radio.css", [
     "/* Radio controls. Both surfaces already define the shared tokens: the home card uses the app\n   palette, and Now Playing re-points the same tokens at its dark stage. */",
+  ]],
+  ["src/client/features/music/recommendations.ts", [
+    "/** Local, explainable track similarity. History is optional so shelves can use metadata alone. */",
+    "/**\n * Artists are recommended only when local tracks place them beside the seed artist. Accepting track\n * candidates keeps this useful before a provider artist-search request exists.\n */",
+    "/** Local playlists ranked by overlap with the tracks and artists in the current playlist. */",
   ]],
   ["src/client/features/music/session-storage.ts", [
     "/**\n * Local music preferences and queue snapshots belong to the account that wrote them.\n *\n * Logout reloads the document, so in-memory stores disappear; these keys would otherwise survive\n * into the next account on the same browser. A prefix sweep is deliberately broader than the\n * current key list so a new music preference cannot quietly outlive a session.\n */",

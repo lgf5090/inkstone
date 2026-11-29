@@ -19,6 +19,7 @@ import { musicApi } from '../api'
 import { Cover } from '../components/Cover'
 import { SectionHeader } from '../components/SectionHeader'
 import { SongList } from '../components/SongList'
+import { SimilarTracks } from '../components/SimilarTracks'
 import { musicText } from '../components/labels'
 import { musicPathFor } from '../music-address'
 import { useMusicQuery } from '../query'
@@ -86,7 +87,13 @@ export function HomePage(): ReactElement {
   const connectTitleId = useId()
   const pureMode = useMusicSettings((state) => state.server.pureMode)
   const history = useMusicLibrary((state) => state.history)
+  const favorites = useMusicLibrary((state) => state.favorites)
   const localRecommendations = useMemo(() => recommendTracksFromHistory(history, TRACK_SHELF_LIMIT), [history])
+  const similarCandidates = useMemo(() => [
+    ...history.flatMap((entry) => entry.track ? [entry.track] : []),
+    ...favorites,
+  ], [history, favorites])
+  const similarSeed = localRecommendations[0]
   const home = useMusicQuery(() => musicApi.home(), [])
   const playback = useMusicQuery(() => musicApi.playbackState(), [])
   const resume = playback.data?.state ?? null
@@ -344,6 +351,17 @@ export function HomePage(): ReactElement {
             onPlay={(track, queue) => playTracks(queue, track)}
           />
         </section>
+      )}
+
+      {similarSeed && (
+        <SimilarTracks
+          seed={similarSeed}
+          candidates={similarCandidates}
+          history={history}
+          title={musicText('music.home.because_title')}
+          description={musicText('music.home.because_description')}
+          limit={12}
+        />
       )}
 
       {!pureMode && recommended.length > 0 && (

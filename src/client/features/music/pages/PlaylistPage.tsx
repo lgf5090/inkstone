@@ -15,14 +15,18 @@ import { Input } from '../../../components/form'
 import type { MenuItem } from '../../../components/overlay'
 import { navigateToAddress } from '../../../lib/app-history'
 import { musicApi } from '../api'
+import type { MusicTrack } from '@shared/music/model'
 import { Pager } from '../components/Pager'
+import { SectionHeader } from '../components/SectionHeader'
 import { PlaylistMenu } from '../components/PlaylistMenu'
 import { SongList } from '../components/SongList'
 import { musicText } from '../components/labels'
 import { useMusicQuery } from '../query'
 import { useMusicLibrary } from '../store/library'
 import { selectCurrentTrack, useMusicPlayer } from '../store/player'
+import { similarPlaylists } from '../recommendations'
 import { DetailHero, DetailHeroSkeleton } from './parts/Hero'
+import { MusicCard } from './parts/MediaCards'
 import { MusicPageBody, PageError, TrackListSkeleton } from './parts/PageState'
 import { toastFailure } from './parts/P2QueryState'
 import { playTracks } from './parts/playback'
@@ -38,6 +42,7 @@ export function PlaylistPage({ id }: PlaylistPageProps): ReactElement {
   const [filter, setFilter] = useState('')
   const [compact, setCompact] = useState(false)
   const [loadingAll, setLoadingAll] = useState(false)
+  const [itemsByPlaylist, setItemsByPlaylist] = useState<Record<string, readonly MusicTrack[]>>({})
   const listRef = useRef<HTMLDivElement>(null)
   const playAllController = useRef<AbortController | null>(null)
   const recentRecorded = useRef<string | null>(null)
@@ -68,6 +73,37 @@ export function PlaylistPage({ id }: PlaylistPageProps): ReactElement {
 
   const detail = query.data?.playlist.id === id ? query.data : null
   const tracks = detail?.tracks ?? []
+  const similarPlaylistCandidates = useMemo(
+    () => localPlaylists.filter((playlist) => playlist.id !== id && playlist.trackCount > 0).slice(0, 12),
+    [localPlaylists, id],
+  )
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setItemsByPlaylist({})
+    // This shelf is best-effort: one unavailable local playlist must not block or fail the page
+    // being viewed, so each optional request settles independently and failures are omitted.
+    void Promise.allSettled(similarPlaylistCandidates.map(async (playlist) => {
+      const answer = await musicApi.playlist(playlist.id, 'local', 1, 100, controller.signal)
+      return [playlist.id, answer.tracks] as const
+    })).then((results) => {
+      if (controller.signal.aborted) return
+      const loaded: Record<string, readonly MusicTrack[]> = {}
+      for (const result of results) {
+        if (result.status === 'fulfilled') loaded[result.value[0]] = result.value[1]
+      }
+      setItemsByPlaylist(loaded)
+    })
+    return () => controller.abort()
+  }, [similarPlaylistCandidates])
+
+  const similarLocalPlaylists = useMemo(() => similarPlaylists(
+    tracks.map((track) => track.id),
+    [...new Set(tracks.flatMap((track) => track.artists.map((artist) => artist.id)).filter(Boolean))],
+    similarPlaylistCandidates,
+    itemsByPlaylist,
+    12,
+  ), [tracks, similarPlaylistCandidates, itemsByPlaylist])
 
   useEffect(() => {
     if (!detail || recentRecorded.current === detail.playlist.id) return
@@ -184,6 +220,26 @@ export function PlaylistPage({ id }: PlaylistPageProps): ReactElement {
           </div>
         )}
       />
+
+      {similarLocalPlaylists.length > 0 && (
+        <section aria-label={musicText('music.similar.playlists.title')} className="flex flex-col gap-[var(--sp-3)]">
+          <SectionHeader
+            title={musicText('music.similar.playlists.title')}
+            description={musicText('music.similar.playlists.description')}
+          />
+          <div className="music-card-grid">
+            {similarLocalPlaylists.map(({ item, reason }) => (
+              <MusicCard
+                key={item.id}
+                coverSrc={item.coverUrl}
+                title={item.name}
+                meta={musicText(reason)}
+                onOpen={() => navigateToAddress(`/music/playlist/${encodeURIComponent(item.id)}`)}
+              />
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
         <div className="w-full md:max-w-[320px]">

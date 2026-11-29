@@ -19,10 +19,12 @@ import { musicApi } from '../api'
 import { MusicTabs } from '../components/Tabs'
 import { Pager } from '../components/Pager'
 import { SongList } from '../components/SongList'
+import { SectionHeader } from '../components/SectionHeader'
 import { musicText } from '../components/labels'
 import { musicPathFor } from '../music-address'
 import { useMusicQuery } from '../query'
 import { useMusicLibrary } from '../store/library'
+import { similarArtists } from '../recommendations'
 import { ArtistEvents } from './parts/ArtistEvents'
 import { DetailHero, DetailHeroSkeleton } from './parts/Hero'
 import { CardGridSkeleton, MusicCard } from './parts/MediaCards'
@@ -46,6 +48,8 @@ export function ArtistPage({ id }: ArtistPageProps): ReactElement {
   const [followBusy, setFollowBusy] = useState(false)
   const recentRecorded = useRef<string | null>(null)
   const locale = useLocale()
+  const history = useMusicLibrary((state) => state.history)
+  const favorites = useMusicLibrary((state) => state.favorites)
   const detailQuery = useMusicQuery(() => musicApi.artist(id), [id])
   const albumsQuery = useMusicQuery(
     () => musicApi.artistAlbums(id, albumPage, ALBUM_PAGE_SIZE),
@@ -96,6 +100,11 @@ export function ArtistPage({ id }: ArtistPageProps): ReactElement {
 
   const artist = detail.artist
   const hotTracks = detail.hotTracks
+  const similarArtistResults = similarArtists(artist, [
+    ...history.flatMap((entry) => entry.track ? [entry.track] : []),
+    ...favorites,
+    ...hotTracks,
+  ], 12, history).filter(({ item }) => Boolean(item.id))
   const latestTracks = latestQuery.data?.items ?? []
   const albums = albumsQuery.data?.items ?? []
   const albumTotal = albumsQuery.data?.total ?? artist.albumCount
@@ -214,6 +223,27 @@ export function ArtistPage({ id }: ArtistPageProps): ReactElement {
         }}
         label={musicText('music.artist.tabs.label')}
       />
+
+      {similarArtistResults.length > 0 && (
+        <section aria-label={musicText('music.similar.artists.title')} className="flex flex-col gap-[var(--sp-3)]">
+          <SectionHeader
+            title={musicText('music.similar.artists.title')}
+            description={musicText('music.similar.artists.description')}
+          />
+          <div className="music-card-grid">
+            {similarArtistResults.map(({ item, reason }) => (
+              <MusicCard
+                key={item.id || item.name}
+                coverSrc={item.coverUrl}
+                title={item.name}
+                meta={musicText(reason)}
+                round
+                onOpen={() => navigateToAddress(musicPathFor({ kind: 'artist', id: item.id }))}
+              />
+            ))}
+          </div>
+        </section>
+      )}
 
       {tab === 'songs' ? (
         <section aria-label={musicText('music.artist.tab.songs')}>
