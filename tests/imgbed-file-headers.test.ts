@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { imgbedResponseHeaders, imgbedTransformHeaders, imgbedTransformPolicy } from '../src/worker/imgbed/file-headers'
 
 const access = (overrides: Partial<{ enabled: boolean; sizes: string }> = {}) => ({
-  allowedDomains: '',
+  allowedDomains: '', allowedClientOrigins: [],
   whiteListMode: false,
   imageTransformEnabled: overrides.enabled ?? true,
   imageTransformAllowedSizes: overrides.sizes ?? '',
