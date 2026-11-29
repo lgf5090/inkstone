@@ -81,7 +81,7 @@ export function AlbumsPage(): ReactElement {
   }
 
   return (
-    <div className="min-h-full space-y-4 p-3 md:p-5">
+    <div className="mx-auto min-h-full w-full max-w-6xl space-y-4 p-3 md:p-5">
       <header className="flex flex-wrap items-center gap-2">
         <div className="min-w-0 flex-1">
           <h2 className="text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">{t('imgbed.album.title')}</h2>
@@ -195,7 +195,7 @@ function AlbumEditor({ editor, onClose, onSaved }: { editor: { album: ImgbedAlbu
         {error ? <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{error}</p> : null}
         <label className="block space-y-1">
           <span className="text-[length:var(--text-12)] text-[var(--text-secondary)]">{t('imgbed.settings.name')}</span>
-          <Input autoFocus required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
+          <Input data-autofocus required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
         </label>
         <label className="block space-y-1">
           <span className="text-[length:var(--text-12)] text-[var(--text-secondary)]">{t('imgbed.album.description')}</span>

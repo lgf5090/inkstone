@@ -8,7 +8,7 @@ import type { MessageKey } from '@shared/locales/en-US'
 import { Button, IconButton } from '../../../components/primitives'
 import { Checkbox, Input, Select } from '../../../components/form'
 import { Empty, LoadingBlock } from '../../../components/feedback'
-import { Menu, Modal, confirm, prompt, useContextMenu, useEscape, type MenuItem } from '../../../components/overlay'
+import { Drawer, Menu, Modal, confirm, prompt, useContextMenu, type MenuItem } from '../../../components/overlay'
 import { copyText } from '../../../lib/clipboard'
 import { downloadBlob } from '../../../lib/export-note'
 import { t } from '../../../lib/i18n'
@@ -95,12 +95,12 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
   const [tagFilter, setTagFilter] = useState('')
   const [sidebar, setSidebar] = useState<ImgbedSidebarResponse | null>(null)
   const [sidebarLoading, setSidebarLoading] = useState(true)
+  const [sidebarError, setSidebarError] = useState('')
   const [sidebarHidden, setSidebarHidden] = useState(() => { try { return localStorage.getItem('inkstone.imgbed.sidebarHidden') === '1' } catch (error) { console.warn('[inkstone] Image bed sidebar preference is unreadable', error); return false } })
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [menuFile, setMenuFile] = useState<ImgbedFile | null>(null)
   const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null)
-  const filtersTriggerRef = useRef<HTMLElement>(null)
-  const drawerRef = useRef<HTMLDivElement>(null)
+  const filtersTriggerRef = useRef<HTMLButtonElement>(null)
   const menu = useContextMenu()
   const gridRef = useRef<HTMLDivElement>(null)
   const loadSeq = useRef(0)
@@ -127,29 +127,6 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
     setFiltersOpen(false)
     window.setTimeout(() => filtersTriggerRef.current?.focus(), 0)
   }
-  useEscape(filtersOpen, closeFilters)
-  useEffect(() => {
-    if (!filtersOpen) return
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'Tab') return
-      const drawer = drawerRef.current
-      if (!drawer) return
-      const focusable = [...drawer.querySelectorAll<HTMLElement>('button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')]
-        .filter((element) => element.offsetParent !== null)
-      if (!focusable.length) return
-      const first = focusable[0]!
-      const last = focusable[focusable.length - 1]!
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.body.style.overflow = previousOverflow
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [filtersOpen])
 
   const onGridPointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
     if (event.pointerType !== 'mouse' || event.button !== 0) return
@@ -234,8 +211,12 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
     if (!force && Date.now() - sidebarFetchedAt.current < 10_000) return
     sidebarFetchedAt.current = Date.now()
     setSidebarLoading(true)
+    setSidebarError('')
     try { setSidebar(await imgbedSidebar(-new Date().getTimezoneOffset(), 120)) }
-    catch (error) { console.warn('[inkstone] Image bed sidebar counts failed to load', error); setSidebar(null) }
+    catch (error) {
+      console.warn('[inkstone] Image bed sidebar counts failed to load', error)
+      setSidebarError(error instanceof Error ? error.message : t('imgbed.common.error'))
+    }
     finally { setSidebarLoading(false) }
   }, [])
   useEffect(() => {
@@ -451,6 +432,12 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
     parts.pop()
     setDir(parts.length ? `${parts.join('/')}/` : '')
   }
+  const sidebarContent = sidebarError
+    ? <Empty art="search" title={sidebarError} action={<Button size="sm" loading={sidebarLoading} onClick={() => void loadSidebar(true)}>{t('imgbed.common.retry')}</Button>} />
+    : <ImgbedSidebar data={sidebar} loading={sidebarLoading} filters={filters} onChange={updateFilters} />
+  const sidebarContentForDrawer = sidebarError
+    ? <Empty art="search" title={sidebarError} action={<Button size="sm" loading={sidebarLoading} onClick={() => void loadSidebar(true)}>{t('imgbed.common.retry')}</Button>} />
+    : <ImgbedSidebar data={sidebar} loading={sidebarLoading} filters={filters} onChange={updateFiltersAndClose} />
 
   return (
     <div
@@ -462,11 +449,11 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
       onPointerCancel={endMarquee}
     >
       <aside inert={filtersOpen || undefined} data-imgbed-sidebar className={cn('hidden w-[236px] shrink-0 overflow-hidden border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] lg:block', sidebarHidden && 'lg:hidden')}>
-        <ImgbedSidebar data={sidebar} loading={sidebarLoading} filters={filters} onChange={updateFilters} />
+        {sidebarContent}
       </aside>
-      <div inert={filtersOpen || undefined} className="flex min-w-0 flex-1 flex-col gap-3 p-3 md:p-5">
+      <div inert={filtersOpen || undefined} className="mx-auto flex w-full max-w-6xl min-w-0 flex-1 flex-col gap-3 p-3 md:p-5">
       <div className="flex flex-wrap items-center gap-2">
-        <span ref={filtersTriggerRef} className="lg:hidden"><IconButton label={t('imgbed.library.filters')} onClick={() => setFiltersOpen(true)}><ListFilter size={15} /></IconButton></span>
+        <IconButton ref={filtersTriggerRef} label={t('imgbed.library.filters')} className="lg:hidden" onClick={() => setFiltersOpen(true)}><ListFilter size={15} /></IconButton>
         <span className="hidden lg:inline-flex"><IconButton label={t((sidebarHidden ? 'imgbed.library.sidebar_show' : 'imgbed.library.sidebar_hide'))} onClick={() => setSidebarHidden((current) => { const next = !current; try { localStorage.setItem('inkstone.imgbed.sidebarHidden', next ? '1' : '0') } catch (error) { console.warn('[inkstone] Image bed sidebar preference could not be saved', error) } return next })}><PanelLeft size={15} /></IconButton></span>
         <IconButton label={t('imgbed.library.folder_up')} onClick={up} disabled={!dir || globalScope}><ArrowLeft size={15} /></IconButton>
         <div className="min-w-0 flex-1 truncate text-[length:var(--text-12)] text-[var(--text-tertiary)]">{globalScope || !dir ? t('imgbed.library.all_files') : `/${dir}`}</div>
@@ -595,18 +582,9 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
 
       </div>
 
-      {filtersOpen ? (
-        <div className="fixed inset-0 z-[var(--z-drawer)] lg:hidden">
-          <button type="button" tabIndex={-1} aria-label={t('imgbed.common.close')} className="absolute inset-0 bg-[var(--scrim)]" onClick={closeFilters} />
-          <div ref={drawerRef} role="dialog" aria-modal="true" aria-label={t('imgbed.library.filters')} className="absolute inset-y-0 left-0 flex w-[286px] max-w-[86vw] flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] shadow-[var(--shadow-modal)]">
-            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
-              <span className="text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{t('imgbed.library.filters')}</span>
-              <IconButton autoFocus label={t('imgbed.common.close')} onClick={closeFilters}><X size={15} /></IconButton>
-            </div>
-            <div className="min-h-0 flex-1 overflow-hidden"><ImgbedSidebar data={sidebar} loading={sidebarLoading} filters={filters} onChange={updateFiltersAndClose} /></div>
-          </div>
-        </div>
-      ) : null}
+      <Drawer open={filtersOpen} onClose={closeFilters} side="left" width={286} title={t('imgbed.library.filters')} className="lg:hidden" bodyClassName="overflow-hidden bg-[var(--bg-sunken)]">
+        {sidebarContentForDrawer}
+      </Drawer>
 
       <Menu anchor={menu.point ?? { x: 0, y: 0 }} open={Boolean(menu.point && menuFile)} onClose={closeCardMenu} items={menuFile ? cardMenuItems(menuFile).map((item) => ({ ...item, onSelect: () => { closeCardMenu(); item.onSelect?.() } })) : []} width={224} label={t('imgbed.library.more_actions')} />
 

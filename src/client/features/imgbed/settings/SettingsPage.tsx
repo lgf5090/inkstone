@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactElement } from 'react'
 import { downloadZip } from 'client-zip'
 import { Check, Copy, KeyRound, Plus, RefreshCw, Trash2, X, Zap } from 'lucide-react'
 import { useRef } from 'react'
-import { Button, Badge, IconButton } from '../../../components/primitives'
+import { Button, Badge, IconButton, buttonClass } from '../../../components/primitives'
 import { Checkbox, Field, Input, Select, Switch, Textarea } from '../../../components/form'
 import { DatePicker } from '../../../components/date-picker'
 import { Tabs } from '../../../components/tabs'
@@ -34,7 +34,10 @@ const TABS: readonly { id: Tab; label: MessageKey }[] = [
 export function SettingsPage(): ReactElement {
   const [tab, setTab] = useState<Tab>('status')
   return (
-    <div className="flex flex-col gap-3 p-3 md:p-5">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 p-3 md:p-5">
+      <header className="space-y-1">
+        <h2 className="text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">{t('imgbed.settings.title')}</h2>
+      </header>
       <Tabs
         value={tab}
         onChange={setTab}
@@ -80,6 +83,7 @@ async function exportFullBackup(): Promise<void> {
 
 function StatusTab(): ReactElement {
   const [stats, setStats] = useState<ImgbedStatsResponse | null>(null)
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
@@ -116,13 +120,21 @@ function StatusTab(): ReactElement {
     const params = new URLSearchParams({ timezoneOffset: String(new Date().getTimezoneOffset()) })
     if (startDate) params.set('trendStartDate', startDate)
     if (endDate) params.set('trendEndDate', endDate)
-    imgbedApi<ImgbedStatsResponse>(`/api/imgbed/manage/stats?${params.toString()}`).then(setStats).catch((reason: Error) => setError(reason.message))
+    setLoading(true)
+    setError('')
+    imgbedApi<ImgbedStatsResponse>(`/api/imgbed/manage/stats?${params.toString()}`)
+      .then(setStats)
+      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : t('imgbed.common.error')))
+      .finally(() => setLoading(false))
   }
   useEffect(load, [])
-  if (error) return <Empty art="search" title={error} action={<Button onClick={load}>{t('imgbed.common.retry')}</Button>} />
+  if (!stats && loading) return <LoadingBlock label={t('imgbed.common.loading')} />
+  if (!stats && error) return <Empty art="search" title={error} action={<Button loading={loading} onClick={load}>{t('imgbed.common.retry')}</Button>} />
   if (!stats) return <LoadingBlock label={t('imgbed.common.loading')} />
   return (
     <div className="flex flex-col gap-3">
+      {loading && <div role="status" className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('imgbed.common.loading')}</div>}
+      {error && <Empty art="search" title={error} action={<Button loading={loading} onClick={load}>{t('imgbed.common.retry')}</Button>} />}
       <div className="grid gap-2 sm:grid-cols-3 xl:grid-cols-6">
         <Metric label={t('imgbed.settings.total_files')} value={String(stats.totalFiles)} />
         <Metric label={t('imgbed.settings.total_size')} value={formatBytes(stats.totalBytes)} />
@@ -139,12 +151,12 @@ function StatusTab(): ReactElement {
       <div className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
         <div className="mb-2 flex items-center justify-between">
           <span className="text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{t('imgbed.settings.status')}</span>
-          <IconButton label={t('imgbed.common.refresh')} onClick={load}><RefreshCw size={14} /></IconButton>
+          <IconButton size="sm" label={t('imgbed.common.refresh')} onClick={load} disabled={loading}><RefreshCw size={14} /></IconButton>
         </div>
         <div className="mb-3 flex flex-wrap items-end gap-2">
-          <Field label={t('imgbed.settings.trend_start')}><DatePicker label={t('imgbed.settings.trend_start')} value={startDate} onChange={setStartDate} /></Field>
-          <Field label={t('imgbed.settings.trend_end')}><DatePicker label={t('imgbed.settings.trend_end')} value={endDate} onChange={setEndDate} /></Field>
-          <Button size="sm" variant="secondary" onClick={load}>{t('imgbed.common.refresh')}</Button>
+          <Field label={t('imgbed.settings.trend_start')}><DatePicker label={t('imgbed.settings.trend_start')} value={startDate} onChange={setStartDate} className="h-9 md:h-7" /></Field>
+          <Field label={t('imgbed.settings.trend_end')}><DatePicker label={t('imgbed.settings.trend_end')} value={endDate} onChange={setEndDate} className="h-9 md:h-7" /></Field>
+          <Button size="sm" variant="secondary" loading={loading} onClick={load}>{t('imgbed.common.refresh')}</Button>
         </div>
         <CategoryDonut stats={stats.categoryStats} />
         {!stats.uploadTrend.labels.length ? <p className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('imgbed.settings.no_data')}</p> : (
@@ -161,7 +173,7 @@ function StatusTab(): ReactElement {
         )}
       </div>
       <div className="flex flex-wrap gap-2">
-        <a href="/api/imgbed/manage/backup" className="inline-flex min-h-8 items-center rounded-[var(--r-sm)] border border-[var(--border-default)] px-2 text-[length:var(--text-12)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]">{t('imgbed.settings.export')}</a>
+        <a href="/api/imgbed/manage/backup" className={buttonClass({ size: 'sm' })}>{t('imgbed.settings.export')}</a>
         <Button size="sm" variant="secondary" loading={exporting} onClick={() => { setExporting(true); void exportFullBackup().catch((reason: Error) => toast({ title: reason.message, tone: 'danger' })).finally(() => setExporting(false)) }}>{t('imgbed.settings.export_archive')}</Button>
         <Button size="sm" variant="secondary" onClick={() => restoreRef.current?.click()}>{t('imgbed.settings.restore')}</Button>
         <input ref={restoreRef} type="file" accept="application/json,.json" hidden onChange={(event) => void restore(event)} />
@@ -235,6 +247,8 @@ function CategoryDonut({ stats }: { stats: Record<string, number> }): ReactEleme
 
 function ChannelsPanel(): ReactElement {
   const [channels, setChannels] = useState<ImgbedChannelResponse[] | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [editing, setEditing] = useState<ImgbedChannelResponse | null>(null)
   const [usage, setUsage] = useState<Record<string, { count: number; usedMB: number }>>({})
   const toast = useUi((state) => state.toast)
@@ -247,7 +261,12 @@ function ChannelsPanel(): ReactElement {
       })
   }
   const load = (): void => {
-    imgbedApi<{ channels: ImgbedChannelResponse[] }>('/api/imgbed/channels?includeDisabled=true').then((result) => setChannels(result.channels)).catch((error: Error) => toast({ title: error.message, tone: 'danger' }))
+    setLoading(true)
+    setError('')
+    imgbedApi<{ channels: ImgbedChannelResponse[] }>('/api/imgbed/channels?includeDisabled=true')
+      .then((result) => setChannels(result.channels))
+      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : t('imgbed.common.error')))
+      .finally(() => setLoading(false))
     loadUsage()
   }
   useEffect(load, [])
@@ -266,7 +285,8 @@ function ChannelsPanel(): ReactElement {
         <span className="text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{t('imgbed.settings.channels')}</span>
         <Button size="sm" icon={<Plus size={13} />} onClick={() => setEditing({ id: '', type: 'telegram', name: '', config: {}, enabled: true, fixed: false, quota: { enabled: false, limitGB: null, threshold: 95 }, hasCredentials: false })}>{t('imgbed.settings.add_channel')}</Button>
       </div>
-      {!channels ? <LoadingBlock label={t('imgbed.common.loading')} /> : channels.length === 0 ? <p className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('imgbed.settings.no_data')}</p> : (
+      {loading && channels && <div role="status" className="mb-2 text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('imgbed.common.loading')}</div>}
+      {error ? <Empty art="search" title={error} action={<Button size="sm" loading={loading} onClick={load}>{t('imgbed.common.retry')}</Button>} /> : !channels ? <LoadingBlock label={t('imgbed.common.loading')} /> : channels.length === 0 ? <p className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('imgbed.settings.no_data')}</p> : (
         <ul className="divide-y divide-[var(--border-subtle)]">
           {channels.map((channel) => {
             const displayName = channel.fixed ? imgbedChannelDisplayName(channel.name) : channel.name
