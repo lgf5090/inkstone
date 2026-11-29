@@ -33,14 +33,14 @@ export function CopyButton({
         })
       }}
       className={cn(
-        'inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-[var(--r-sm)] px-1.5',
+        'inline-flex h-7 min-w-7 shrink-0 items-center justify-center gap-1 rounded-[var(--r-sm)] px-1.5',
         'text-[var(--text-tertiary)] transition-colors duration-[var(--dur-fast)]',
         'hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
         'disabled:pointer-events-none disabled:opacity-45',
         className,
       )}
     >
-      <Copy size={13} />
+      <Copy size={13} aria-hidden="true" />
     </button>
   )
 }

@@ -14558,7 +14558,6 @@ const allowed = new Map([
     "/**\n * One language glyph, drawn inline.\n *\n * The shape and colour are data about a language rather than theme tokens: a Python file keeps its\n * blue-and-yellow mark in either theme, exactly as the extension it wears does. No bitmap or icon\n * font is shipped, so there is no licence to carry and no extra request when a list of forty files\n * draws forty of these.\n */",
     "/** Two brand colours, drawn as the plate and the glyph. */",
     "/** The letters a compact square mark carries, when it is not a drawn shape. */",
-    "/** The small, unlabelled alias a text-only row uses. */",
   ]],
   ["src/client/features/scriptshub/publish-panel.tsx", [
     "/**\n * The distribution cards beside a snippet.\n *\n * A publication belongs to one file: two files in the same snippet can sit at two unrelated paths,\n * with their own tokens, pauses and expiries. The card lists every file, says which are serving,\n * and opens one editor per file so a reader never has to guess which file a path belongs to.\n */",
@@ -14588,8 +14587,6 @@ const allowed = new Map([
   ]],
   ["src/client/features/scriptshub/snippet-editor.tsx", [
     "/**\n * One snippet's editor.\n *\n * The draft is local until Save: every file tab, the description, the tags and the folder are edited\n * here and written together, so a version is a version of the whole snippet rather than of whichever\n * text box happened to be focused. The right column holds the facts that are not code — source,\n * notes, publication, assets and history — and it is the same column on a phone, below the editor.\n */",
-    "// Attachments are supplementary: a refused list leaves the panel empty instead of taking the",
-    "// editor down, and the upload button still reports its own failure.",
     "// A row's \"version history\" or \"publication\" menu item selects the snippet and asks the editor to",
     "// open that surface; it is handled once and then cleared so a later selection starts on the code.",
   ]],
@@ -32952,6 +32949,7 @@ const allowed = new Map([
     "/** Version 2 nested everything under snapshots/<stamp>/, version 3 flattened it and added the\n *  template library, version 4 added the automation library, and version 5 added the YouTube\n *  library. All earlier versions still restore. */",
     "/** The account's saved YouTube tags, videos, channels and playlists, without deployment settings. */",
     "/** The saved YouTube library; deployment settings and quota state never travel. */",
+    "/** ScriptsHub folders, snippets, revisions, disabled publications and embedded asset bytes. */",
   ]],
   ["src/shared/blog/model.ts", [
     "/** Blog records, public projections and the render snapshot contract shared by every surface. */",
@@ -34444,6 +34442,8 @@ const allowed = new Map([
     "/** Best guess at the format, for a reader who would rather not choose. */",
     "/** The entries as this app's own export shape, so an export can be imported by the same parser. */",
     "/**\n * What to do with a title that is already in the library.\n *\n * Kept pure and shared so the import dialog can explain the policy and the store can apply it with\n * one rule; the store still asks the database for the numbered name, because only it knows which\n * suffixes are already taken.\n */",
+    "/** masscode's native snippet array, including fragment names so file identity survives a round trip. */",
+    "/** VS Code snippets hold one body, so each source file becomes a distinctly named snippet. */",
   ]],
   ["src/shared/scriptshub/languages.ts", [
     "/**\n * The language catalogue a snippet can be written in.\n *\n * One row per language, and every place that has to answer \"which language is this\" — the file-name\n * extension, the picker, the icon, the `Content-Type` a published script is served with — reads the\n * same row. Splitting those answers is how a `.sh` file ends up highlighted as shell, copied as shell\n * and served as `text/plain`.\n *\n * The icon is a name rather than a component: this module is shared with the Worker, which must not\n * import React. The client maps the name to an inline SVG in its own language-icon component.\n */",
@@ -34476,13 +34476,11 @@ const allowed = new Map([
     "/** The headers every script response carries, before its body-specific ones. */",
   ]],
   ["src/shared/scriptshub/stats.ts", [
-    "/**\n * The range arithmetic the statistics screen and its routes share.\n *\n * A range is one of three named windows, never an arbitrary pair of dates: the SQL and the chart\n * labels have to agree on how many buckets a window holds, and an unbounded input would turn a\n * dashboard request into a full-table scan. The caller's own timezone is not applied here — the\n * buckets are UTC days, which is what D1 stores and what a public distribution's visitors span.\n */",
     "/** The number of days a range covers, and the only numbers the route accepts. */",
     "/** The first instant in the window, in milliseconds. */",
     "/** The first instant in the window, in seconds, for the event table's `at` column. */",
-    "/** How many points a daily trend may hold; the chart never draws more than this. */",
-    "/** The day a trend row is labelled with, from the SQL `date(...)` answer. */",
-    "/** The share of published snippets, floored to a whole percent and guarded against a zero denominator. */",
+    "/**\n * The range arithmetic the statistics screen and its routes share.\n *\n * A range is one of three named windows, never an arbitrary pair of dates: the SQL and the chart\n * labels have to agree on how many buckets a window holds, and an unbounded input would turn a\n * dashboard request into a full-table scan. Event timestamps stay in UTC; the requested IANA time\n * zone is applied only when daily buckets are built, so the chart follows the reader's calendar.\n */",
+    "/** The share of published snippets, rounded to a whole percent and guarded against a zero denominator. */",
   ]],
   ["src/shared/scriptshub/types.ts", [
     "/**\n * What the ScriptsHub screens and routes exchange.\n *\n * Timestamps are milliseconds, the same unit every other D1-backed store in this app writes, so a\n * client never has to guess whether a number is seconds. A publication's token never appears here:\n * the plaintext is returned once by the rotation route and only its hash stays in the database.\n */",
@@ -34493,6 +34491,7 @@ const allowed = new Map([
     "/** Lines this version added and removed against the version before it. */",
     "/** One row per published file; a snippet publishes files independently. */",
     "/** Zero-based slot among the parent's children; omission keeps the folder where it is. */",
+    "/** Generic exports keep the folder path so an atomic import can recreate the hierarchy. */",
   ]],
   ["src/shared/settings-preview-chart.test.ts", [
     "/**\n * Each renderer switch is reached by its own accessible label, and a switch is found by name by a screen\n * reader and by a browser driver alike. `settings.diagram` already carried the same two-character word\n * for \"chart\" in Chinese that a naive `settings.chart` would, which gave two adjacent switches one name:\n * the panel then toggled the wrong one while looking correct. That is how this came to be checked at all.\n */",
@@ -37558,7 +37557,7 @@ const allowed = new Map([
     "/** One atomic counter per account, scope and fixed window, shared by probe and Worker throttles. */",
   ]],
   ["src/worker/assistant/scriptshub-tools.ts", [
-    "/**\n * The ScriptsHub tools: the assistant can find, read, create and publish a snippet.\n *\n * Every call goes through the same `ScriptsHubStore` the screens and the HTTP routes use, so the\n * account boundary and the path validation are the ones the app already enforces. Publishing is a\n * write rather than a destructive action — it exposes a file the reader chose, and the reader can\n * pause or remove it from the same card — but the tool names the exact path and visibility in its\n * answer, so the model cannot read a publish as a local edit.\n */",
+    "/**\n * The ScriptsHub tools: the assistant can find, read, create and publish a snippet.\n *\n * Every call goes through the same `ScriptsHubStore` the screens and the HTTP routes use, so the\n * account boundary and the path validation are the ones the app already enforces. Publishing is a\n * destructive action because it exposes a file outside the account; the approval card names the\n * exact snippet and path before the store is allowed to create the publication.\n */",
   ]],
   ["src/worker/assistant/semantic.ts", [
     "/** Embeds one memory. False means the deployment has no AI binding or the reader's cap is spent. */",
@@ -45553,11 +45552,15 @@ const allowed = new Map([
     "/** A skipped or concurrently changed note must never receive bytes sealed for another body. */",
     "/** Encrypted bytes keep both AAD ids, so they are never hash-deduplicated or re-parented. */",
   ]],
+  ["src/worker/scriptshub/backup.ts", [
+    "/** ScriptsHub's rows and asset bytes in the account-wide ZIP and JSON backups. */",
+    "/** Parents precede children on restore; the reverse order clears them. */",
+    "/** Null means the account never used ScriptsHub, so an archive must not clear it on restore. */",
+    "/** Validate the whole document before staging, then replace all eight tables in one D1 batch. */",
+    "// Never overwrite bytes the current rows still use before the final batch commits.",
+  ]],
   ["src/worker/scriptshub/public.ts", [
     "/**\n * The public half of ScriptsHub: `/sc/<path>` serves a file, `/sc-view/<id>` is its readable page.\n *\n * Neither route reads a session. A publication is the grant, and every decision here is made from\n * the publication row: paused, expired, token-gated, pointing at a file, and still owned by the\n * account that published it. A request that fails is written to the event table as a real visit\n * with a status, so the dashboard's 403/404 counts are counts of requests rather than decoration.\n */",
-    "/** How many distribution requests one visitor may make in a rolling minute. */",
-    "// A distribution path is public, so the only thing standing between it and a retry loop is this",
-    "// rolling cap. The row is already written per served request, so counting them costs no extra table.",
   ]],
   ["src/worker/scriptshub/routes.ts", [
     "/**\n * The authenticated ScriptsHub API (`/api/scriptshub/*`).\n *\n * The routes parse and validate; the store owns every statement. Two things are deliberately\n * outside the store because they reach another service: an asset upload writes R2 and then records\n * the object key, and a publication may ask the existing short-link module for an address instead of\n * inventing a second shortener.\n */",
@@ -45588,12 +45591,8 @@ const allowed = new Map([
     "/**\n   * Delete a folder without orphaning what it held: its nested folders and snippets move up to the\n   * folder's own parent, and the move and the delete are one batch. A snippet left pointing at a\n   * deleted folder would be invisible in every folder view, which is worse than a moved one.\n   */",
     "// Nothing a reader could see has changed, so no version is written and the row is not",
     "// re-dated. A save that only toggled a tag still writes below, with the same `rev`.",
-    "// One batch for every selected snippet: D1 runs it as a transaction, so a failure halfway does",
-    "// not leave the account with half of the selection deleted.",
     "/** The newest snapshot, used to decide whether a save would add anything to the history. */",
     "/** The snippet's own metadata and tags, for the same \"did anything change\" question. */",
-    "// One read of the account's tags serves the whole import; asking per entry made a 500-snippet",
-    "// file 500 queries against the same table.",
     "/**\n * Whether a save would write the snapshot already at the head of the history.\n *\n * Only the fields a version owns are compared: title, description and the files themselves. Folder,\n * tags, source and notes live on the snippet and never made a version, so changing them alone must\n * not add an empty one.\n */",
     "/**\n * The +x/−y a version is worth, counted per file identity rather than per name: renaming a file\n * changes no line, and a file deleted by this save removes every line it held.\n */",
     "// A publication names a file. When the save removes that file, the address has nothing left to",
@@ -45603,6 +45602,10 @@ const allowed = new Map([
     "// two folders never share a position and the ordering survives the next read.",
     "// Renumber every remaining sibling to its final slot, leaving `target` for the moved row. This",
     "// also repairs slots that drifted (two folders at the same position) instead of inheriting them.",
+    "// D1's 2,000,000-byte string and row ceilings. Keep room for JSON escaping and the revision's",
+    "// other columns so a source-character limit alone can never admit an unbindable snapshot.",
+    "// One read supplies the file identities for every overwrite; no entry asks for a detail or saves",
+    "// through the public path. All statements are then committed in one D1 batch (one transaction).",
   ]],
   ["src/worker/search/service.ts", [
     "/**\n * The search and graph answers the HTTP route, the MCP retriever and the note store all need.\n *\n * Lifted out of `routes/search.ts` because a route is an HTTP adapter: `mcp/retrieval.ts` and\n * `notes/store.ts` must not reach into one to get a function (`AGENTS.md` rule 3), and the ranking,\n * snippet and node-assembly rules here are exactly the product behaviour those callers depend on.\n * The route keeps query parsing, validation, throttles, `ApiError` codes and response shaping; the\n * SQL stays in `search/store.ts`; this layer is the arithmetic between them.\n */",
@@ -53834,7 +53837,7 @@ const allowed = new Map([
   ]],
   ["tests/webssh-schema.test.ts", [
     "// The project tables append 385–396 after this lane's own block; later migrations add assistant,",
-    "// email, query indexes, properties, webhooks, task reminders, attachment encryption, CloudDrive remediation, all-day to-dos, calendar reliability, subscription remediation, project collaboration, server-side RSS reading, reader sync/storage and imgbed production hardening through 497.",
+    "// email, query indexes, properties, webhooks, task reminders, attachment encryption, CloudDrive remediation, all-day to-dos, calendar reliability, subscription remediation, project collaboration, server-side RSS reading, reader sync/storage, imgbed production hardening and ScriptsHub remediation through 510.",
   ]],
   ["tests/webssh-session-routes.test.ts", [
     "// W2 REST surface against a real SQLite database: create, ticket, status, owner isolation and the",

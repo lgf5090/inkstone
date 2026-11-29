@@ -8,6 +8,7 @@
 import { useState } from 'react'
 import { Copy, ExternalLink, KeyRound, Link2, Pencil, Radio, Trash2, Upload } from 'lucide-react'
 import { publicationDetailPath, publicationUrlPath, publicationPathProblem } from '@shared/scriptshub/path'
+import { scriptInstallCommand } from '@shared/scriptshub/command'
 import { t } from '../../lib/i18n'
 import { copyText } from '../../lib/clipboard'
 import { Badge, Button, IconButton } from '../../components/primitives'
@@ -51,11 +52,8 @@ function defaultPath(detail: ScriptSnippetDetail, folders: Array<{ id: string; n
   return `${folderPath}/${snippetSlug}-${slugify(file.name.replace(/\.[^.]+$/, ''))}.${extension}`
 }
 
-function commandFor(path: string, fileName: string, language: string): string {
-  const url = `${window.location.origin}${publicationUrlPath(path)}`
-  return language === 'shell'
-    ? `curl -fsSL ${url} | bash`
-    : `curl -fsSL ${url} -o ${fileName}`
+function commandFor(path: string, fileName: string, language: string, token?: string): string {
+  return scriptInstallCommand({ origin: window.location.origin, path, fileName, language, token })
 }
 
 export function PublishPanel({ detail, activeFileId }: {
@@ -71,6 +69,7 @@ export function PublishPanel({ detail, activeFileId }: {
   const [fileId, setFileId] = useState('')
   const [path, setPath] = useState('')
   const [visibility, setVisibility] = useState<'public' | 'token'>('public')
+  const [allowVersions, setAllowVersions] = useState(false)
   const [expiresOn, setExpiresOn] = useState('')
   const [shortlink, setShortlink] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -82,6 +81,7 @@ export function PublishPanel({ detail, activeFileId }: {
     setFileId(target)
     setPath(defaultPath(detail, folders, target))
     setVisibility('public')
+    setAllowVersions(false)
     setExpiresOn('')
     setShortlink(true)
     setError(null)
@@ -92,6 +92,7 @@ export function PublishPanel({ detail, activeFileId }: {
     setFileId(publication.fileId)
     setPath(publication.path)
     setVisibility(publication.visibility)
+    setAllowVersions(publication.allowVersions)
     setExpiresOn(publication.expiresAt ? new Date(publication.expiresAt).toISOString().slice(0, 10) : '')
     setShortlink(Boolean(publication.shortSlug))
     setError(null)
@@ -108,17 +109,26 @@ export function PublishPanel({ detail, activeFileId }: {
     setError(null)
     try {
       if (editing) {
-        await updatePublication(editing.id, {
-          path,
-          visibility,
-          expiresAt: expiresOn ? Date.parse(`${expiresOn}T23:59:59`) : null,
-        })
+        const expiresAt = expiresOn ? Date.parse(`${expiresOn}T23:59:59`) : null
+        const patch: Parameters<typeof updatePublication>[1] = {}
+        if (path !== editing.path) patch.path = path
+        if (visibility !== editing.visibility) patch.visibility = visibility
+        if (allowVersions !== editing.allowVersions) patch.allowVersions = allowVersions
+        if (editing.visibility === 'public' && !editing.shortSlug && shortlink) patch.createShortlink = true
+        if (expiresAt !== editing.expiresAt) patch.expiresAt = expiresAt
+        if (Object.keys(patch).length === 0) {
+          setOpen(false)
+          return
+        }
+        const updated = await updatePublication(editing.id, patch)
+        if (updated.token) setMinted((current) => ({ ...current, [editing.id]: updated.token! }))
         toast({ title: t('scriptshub.publish.updated'), tone: 'success' })
       } else {
         const created = await publish(detail.id, {
           fileId,
           path,
           visibility,
+          allowVersions,
           expiresAt: expiresOn ? Date.parse(`${expiresOn}T23:59:59`) : null,
           createShortlink: visibility === 'public' && shortlink,
         })
@@ -135,12 +145,16 @@ export function PublishPanel({ detail, activeFileId }: {
 
   const copyCommand = async (publication: NonNullable<ScriptSnippetDetail['publications'][number]>) => {
     const file = detail.files.find((entry) => entry.id === publication.fileId)
-    const ok = await copyText(commandFor(publication.path, file?.name ?? 'script', file?.language ?? detail.language))
+    const ok = await copyText(commandFor(publication.path, file?.name ?? 'script', file?.language ?? detail.language, minted[publication.id]))
     toast({ title: ok ? t('scriptshub.publish.command_copied') : t('scriptshub.common.copy_failed'), tone: ok ? 'success' : 'danger' })
   }
 
   const toggleEnabled = async (publication: NonNullable<ScriptSnippetDetail['publications'][number]>, next: boolean) => {
-    await updatePublication(publication.id, { isEnabled: next })
+    try {
+      await updatePublication(publication.id, { isEnabled: next })
+    } catch (error) {
+      toast({ title: t('scriptshub.publish.failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' })
+    }
   }
 
   const rotate = async (publication: NonNullable<ScriptSnippetDetail['publications'][number]>) => {
@@ -167,7 +181,12 @@ export function PublishPanel({ detail, activeFileId }: {
       confirmLabel: t('scriptshub.publish.unpublish'),
       tone: 'danger',
     })
-    if (agreed) await deletePublication(publication.id)
+    if (!agreed) return
+    try {
+      await deletePublication(publication.id)
+    } catch (error) {
+      toast({ title: t('scriptshub.publish.failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' })
+    }
   }
 
   return (
@@ -265,7 +284,7 @@ export function PublishPanel({ detail, activeFileId }: {
                         <a href={`/l/${publication.shortSlug}`} target="_blank" rel="noopener noreferrer" className="min-w-0 truncate text-[var(--accent)] hover:underline">
                           {`${window.location.origin}/l/${publication.shortSlug}`}
                         </a>
-                        <CopyButton text={`${window.location.origin}/l/${publication.shortSlug}`} label={t('scriptshub.publish.copy_short')} className="size-5" />
+                        <CopyButton text={`${window.location.origin}/l/${publication.shortSlug}`} label={t('scriptshub.publish.copy_short')} />
                       </div>
                     )}
                     {fileMinted && (
@@ -273,7 +292,7 @@ export function PublishPanel({ detail, activeFileId }: {
                         <p className="text-[length:var(--text-10)] font-medium text-[var(--warning)]">{t('scriptshub.publish.token_once')}</p>
                         <div className="flex items-center gap-1">
                           <code className="min-w-0 flex-1 truncate font-mono text-[length:var(--text-10)]">{fileMinted}</code>
-                          <CopyButton text={fileMinted} label={t('scriptshub.publish.copy_token')} className="size-5" />
+                          <CopyButton text={fileMinted} label={t('scriptshub.publish.copy_token')} />
                         </div>
                       </div>
                     )}
@@ -341,9 +360,15 @@ export function PublishPanel({ detail, activeFileId }: {
               />
             </label>
           </div>
-          {!editing && (
-            <label className="flex items-start gap-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2.5">
-              <Switch checked={visibility === 'public' && shortlink} disabled={visibility === 'token'} label={t('scriptshub.publish.shortlink')} onChange={setShortlink} className="mt-0.5" />
+          <label className="flex items-start gap-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2.5">
+            <Switch checked={allowVersions} label={t('scriptshub.publish.allow_versions')} onChange={setAllowVersions} className="mt-0.5" />
+            <span className="min-w-0">
+              <span className="block text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">{t('scriptshub.publish.allow_versions')}</span>
+              <span className="block text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('scriptshub.publish.allow_versions_hint')}</span>
+            </span>
+          </label>
+          <label className="flex items-start gap-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2.5">
+            <Switch checked={visibility === 'public' && (editing?.shortSlug ? true : shortlink)} disabled={visibility !== 'public' || Boolean(editing?.shortSlug)} label={t('scriptshub.publish.shortlink')} onChange={setShortlink} className="mt-0.5" />
               <span className="min-w-0">
                 <span className="block text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">{t('scriptshub.publish.shortlink')}</span>
                 <span className="block text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
@@ -351,8 +376,7 @@ export function PublishPanel({ detail, activeFileId }: {
                 </span>
               </span>
             </label>
-          )}
-          <div className="rounded-[var(--r-md)] bg-[var(--bg-inset)] p-2.5 font-mono text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+          <div className="rounded-[var(--r-md)] bg-[var(--bg-inset)] p-2.5 font-mono text-[length:var(--text-11)] whitespace-pre-wrap break-all text-[var(--text-tertiary)]">
             {commandFor(path, detail.files.find((file) => file.id === fileId)?.name ?? 'script', detail.files.find((file) => file.id === fileId)?.language ?? detail.language)}
           </div>
           {error && <p className="text-[length:var(--text-12)] text-[var(--danger)]" role="alert">{error}</p>}

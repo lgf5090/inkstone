@@ -9,15 +9,16 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import {
   Copy, CopyPlus, Download, FileCode2, FilePlus2, FolderInput, Image as ImageIcon, Info, LayoutGrid, List,
-  Pencil, Pin, Plus, Radio, Rows3, Rows4, Search, Star, Tag as TagIcon, Trash2, Upload, Wand2, X,
+  Pencil, Pin, Plus, Radio, RotateCcw, Rows3, Rows4, Search, Star, Tag as TagIcon, Trash2, Upload, Wand2, X,
 } from 'lucide-react'
 import { publicationUrlPath } from '@shared/scriptshub/path'
+import { scriptInstallCommand } from '@shared/scriptshub/command'
 import { serializeScriptExport } from '@shared/scriptshub/import'
 import { cn } from '../../lib/cn'
 import { isImeComposing } from '../../lib/ime'
 import { copyText } from '../../lib/clipboard'
 import { t } from '../../lib/i18n'
-import { formatBytes, fullTime, relativeTime } from '../../lib/time'
+import { formatNumber, fullTime, relativeTime } from '../../lib/time'
 import { Badge, Button, IconButton } from '../../components/primitives'
 import { Checkbox, Input } from '../../components/form'
 import { Empty, NoteListSkeleton } from '../../components/feedback'
@@ -32,7 +33,7 @@ import { asNotebookFolders, SNIPPET_DRAG } from './sidebar'
 import { scriptshubApi } from './api'
 import { TagPills } from './tag-pill'
 import { exportCodeCard } from './code-image'
-import type { ScriptFolder, ScriptSnippetSummary, ScriptTag } from '@shared/scriptshub/types'
+import type { ScriptFolder, ScriptSnippetInput, ScriptSnippetSummary, ScriptTag } from '@shared/scriptshub/types'
 
 const SEARCH_DELAY_MS = 260
 
@@ -72,14 +73,15 @@ function downloadJson(text: string, fileName: string): void {
 }
 
 function commandFor(path: string, fileName: string, language: string): string {
-  const url = `${window.location.origin}${publicationUrlPath(path)}`
-  return language === 'shell' ? `curl -fsSL ${url} | bash` : `curl -fsSL ${url} -o ${fileName}`
+  return scriptInstallCommand({ origin: window.location.origin, path, fileName, language })
 }
 
-export function SnippetList({ searchRef, onOpenDetail, onOpenPanel, expanded = false }: {
+export function SnippetList({ searchRef, onOpenPanel, onSelectRow, onCreate, onDuplicate, expanded = false }: {
   searchRef: RefObject<HTMLInputElement | null>
-  onOpenDetail?: () => void
   onOpenPanel?: (id: string, panel: PanelKind) => void
+  onSelectRow?: (id: string) => Promise<void>
+  onCreate?: (input: ScriptSnippetInput) => Promise<void>
+  onDuplicate?: (id: string) => Promise<void>
   expanded?: boolean
 }) {
   const snippets = useScriptsHub((state) => state.snippets)
@@ -87,11 +89,18 @@ export function SnippetList({ searchRef, onOpenDetail, onOpenPanel, expanded = f
   const loading = useScriptsHub((state) => state.listLoading)
   const error = useScriptsHub((state) => state.listError)
   const query = useScriptsHub((state) => state.query)
+  const selectedId = useScriptsHub((state) => state.selectedId)
   const overview = useScriptsHub((state) => state.overview)
   const select = useScriptsHub((state) => state.select)
   const loadList = useScriptsHub((state) => state.loadList)
   const batch = useScriptsHub((state) => state.batch)
   const createTag = useScriptsHub((state) => state.createTag)
+  const toast = useUi((state) => state.toast)
+  const reportError = (error: unknown) => toast({
+    title: t('scriptshub.toast.action_failed'),
+    description: error instanceof Error ? error.message : String(error),
+    tone: 'danger',
+  })
   const blankMenu = useContextMenu()
   const [search, setSearch] = useState(query.search ?? '')
   const [chosen, setChosen] = useState<Set<string>>(new Set())
@@ -140,8 +149,11 @@ export function SnippetList({ searchRef, onOpenDetail, onOpenPanel, expanded = f
   }
 
   const open = (snippet: ScriptSnippetSummary) => {
+    if (onSelectRow) {
+      void onSelectRow(snippet.id)
+      return
+    }
     void select(snippet.id)
-    onOpenDetail?.()
   }
 
   const removeChosen = async () => {
@@ -157,20 +169,26 @@ export function SnippetList({ searchRef, onOpenDetail, onOpenPanel, expanded = f
     try {
       await batch({ action: 'delete', ids: selectedRows.map((snippet) => snippet.id) })
       setChosen(new Set())
+    } catch (error) {
+      reportError(error)
     } finally {
       setBusy(false)
     }
   }
 
   const newSnippet = () => {
-    void useScriptsHub.getState().create({
+    const input = {
       title: t('scriptshub.defaults.new_title'),
       folderId: useScriptsHub.getState().query.folderId,
-      language: 'shell',
-    }).then((detail) => {
+      language: 'shell' as const,
+    }
+    if (onCreate) {
+      void onCreate(input).catch(reportError)
+      return
+    }
+    void useScriptsHub.getState().create(input).then((detail) => {
       void select(detail.id)
-      onOpenDetail?.()
-    })
+    }).catch(reportError)
   }
 
   return (
@@ -323,6 +341,8 @@ export function SnippetList({ searchRef, onOpenDetail, onOpenPanel, expanded = f
               layout={layout}
               density={density}
               chosen={chosen}
+              selectedId={selectedId}
+              onDuplicate={onDuplicate}
               folders={overview?.folders ?? []}
               tags={tags}
               onOpen={open}
@@ -359,8 +379,12 @@ export function SnippetList({ searchRef, onOpenDetail, onOpenPanel, expanded = f
         onCreate={(name) => createTag({ name })}
         onConfirm={async (ids) => {
           if (!ids.length) return
-          await batch({ action: 'tag', ids: selectedRows.map((snippet) => snippet.id), tagIds: ids })
-          setChosen(new Set())
+          try {
+            await batch({ action: 'tag', ids: selectedRows.map((snippet) => snippet.id), tagIds: ids })
+            setChosen(new Set())
+          } catch (error) {
+            reportError(error)
+          }
         }}
       />
       <FolderPicker
@@ -372,6 +396,7 @@ export function SnippetList({ searchRef, onOpenDetail, onOpenPanel, expanded = f
         onSelect={(folderId) => {
           void batch({ action: 'move', ids: selectedRows.map((snippet) => snippet.id), folderId })
             .then(() => setChosen(new Set()))
+            .catch(reportError)
           setMoveOpen(false)
         }}
         onClose={() => setMoveOpen(false)}
@@ -380,11 +405,13 @@ export function SnippetList({ searchRef, onOpenDetail, onOpenPanel, expanded = f
   )
 }
 
-function SnippetRows({ snippets, layout, density, chosen, folders, tags, onOpen, onToggle, onOpenPanel, onListChanged }: {
+function SnippetRows({ snippets, layout, density, chosen, selectedId, onDuplicate, folders, tags, onOpen, onToggle, onOpenPanel, onListChanged }: {
   snippets: ScriptSnippetSummary[]
   layout: Layout
   density: Density
   chosen: Set<string>
+  selectedId: string | null
+  onDuplicate?: (id: string) => Promise<void>
   folders: readonly ScriptFolder[]
   tags: ScriptTag[]
   onOpen: (snippet: ScriptSnippetSummary) => void
@@ -401,6 +428,8 @@ function SnippetRows({ snippets, layout, density, chosen, folders, tags, onOpen,
           layout="grid"
           density="compact"
           on={chosen.has(snippet.id)}
+          active={selectedId === snippet.id}
+          onDuplicate={onDuplicate}
           folders={folders}
           tags={tags}
           onOpen={onOpen}
@@ -419,6 +448,8 @@ function SnippetRows({ snippets, layout, density, chosen, folders, tags, onOpen,
           layout="list"
           density={density}
           on={chosen.has(snippet.id)}
+          active={selectedId === snippet.id}
+          onDuplicate={onDuplicate}
           folders={folders}
           tags={tags}
           onOpen={onOpen}
@@ -431,11 +462,13 @@ function SnippetRows({ snippets, layout, density, chosen, folders, tags, onOpen,
   )
 }
 
-function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onToggle, onOpenPanel, onListChanged }: {
+function SnippetRow({ snippet, layout, density, on, active, onDuplicate, folders, tags, onOpen, onToggle, onOpenPanel, onListChanged }: {
   snippet: ScriptSnippetSummary
   layout: Layout
   density: Density
   on: boolean
+  active: boolean
+  onDuplicate?: (id: string) => Promise<void>
   folders: readonly ScriptFolder[]
   tags: ScriptTag[]
   onOpen: (snippet: ScriptSnippetSummary) => void
@@ -446,6 +479,13 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
   const menu = useContextMenu()
   const toast = useUi((state) => state.toast)
   const patchSnippet = useScriptsHub((state) => state.patchSnippet)
+  const patch = (id: string, input: Parameters<typeof patchSnippet>[1]) => {
+    return patchSnippet(id, input).catch((error: unknown) => toast({
+      title: t('scriptshub.toast.action_failed'),
+      description: error instanceof Error ? error.message : String(error),
+      tone: 'danger',
+    }))
+  }
   const duplicate = useScriptsHub((state) => state.duplicate)
   const [renaming, setRenaming] = useState(false)
   const [moveOpen, setMoveOpen] = useState(false)
@@ -487,6 +527,8 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
         notes: detail.notes,
         tags: detail.tags.map((tag) => tag.id),
         files: detail.files.map((file) => ({ id: file.id, name: file.name, language: file.language, content: file.content })),
+        expectedRev: detail.rev,
+        expectedRowVersion: detail.rowVersion,
       })
       toast({ title: t('scriptshub.toast.renamed'), tone: 'success' })
     } catch (error) {
@@ -505,9 +547,13 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
   }
 
   const copyCurl = async (publication: ScriptSnippetSummary['publications'][number]) => {
-    const files = (await scriptshubApi.getSnippet(snippet.id)).files
-    const file = files.find((entry) => entry.id === publication.fileId)
-    await copyValue(commandFor(publication.path, file?.name ?? snippet.title, file?.language ?? snippet.language))
+    try {
+      const files = (await scriptshubApi.getSnippet(snippet.id)).files
+      const file = files.find((entry) => entry.id === publication.fileId)
+      await copyValue(commandFor(publication.path, file?.name ?? snippet.title, file?.language ?? snippet.language))
+    } catch (error) {
+      reportError(error)
+    }
   }
 
   const exportOne = async (format: 'generic' | 'masscode' | 'vscode' | 'file') => {
@@ -520,12 +566,20 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
         toast({ title: ok ? t('scriptshub.editor.copied') : t('scriptshub.common.copy_failed'), tone: ok ? 'success' : 'danger' })
         return
       }
+      const folder = folderPathOf(useScriptsHub.getState().overview?.folders ?? [], detail.folderId)
+        .map((entry) => entry.name).join('/')
       const text = serializeScriptExport([{
         title: detail.title,
         description: detail.description,
         tags: detail.tags.map((tag) => tag.name),
+        folder: folder || null,
+        sourceUrl: detail.sourceUrl,
+        notes: detail.notes,
+        isFavorite: detail.isFavorite,
+        isPinned: detail.isPinned,
+        isDeprecated: detail.isDeprecated,
         files: detail.files.map((file) => ({ name: file.name, language: file.language, content: file.content })),
-      }])
+      }], format)
       downloadJson(text, `${snippet.title.replace(/[\/:*?"<>|]/g, '-')}.json`)
       toast({ title: t('scriptshub.export.done'), tone: 'success' })
     } catch (error) {
@@ -534,9 +588,13 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
   }
 
   const copyAllFiles = async () => {
-    const detail = await scriptshubApi.getSnippet(snippet.id)
-    const text = detail.files.map((file) => `# ${file.name}\n${file.content}`).join('\n\n')
-    await copyValue(text)
+    try {
+      const detail = await scriptshubApi.getSnippet(snippet.id)
+      const text = detail.files.map((file) => `# ${file.name}\n${file.content}`).join('\n\n')
+      await copyValue(text)
+    } catch (error) {
+      reportError(error)
+    }
   }
 
   const exportImage = async () => {
@@ -552,21 +610,33 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
   }
 
   const openProperties = async () => {
-    const detail = await scriptshubApi.getSnippet(snippet.id)
-    const lines = detail.files.reduce((total, file) => total + (file.content ? file.content.split('\n').length : 1), 0)
-    const chars = detail.files.reduce((total, file) => total + file.content.length, 0)
-    setProperties({ lines, chars, created: detail.createdAt, updated: detail.updatedAt })
-    setPropertiesOpen(true)
+    try {
+      const detail = await scriptshubApi.getSnippet(snippet.id)
+      const lines = detail.files.reduce((total, file) => total + (file.content ? file.content.split('\n').length : 1), 0)
+      const chars = detail.files.reduce((total, file) => total + file.content.length, 0)
+      setProperties({ lines, chars, created: detail.createdAt, updated: detail.updatedAt })
+      setPropertiesOpen(true)
+    } catch (error) {
+      reportError(error)
+    }
   }
 
   const togglePublish = async (publication: ScriptSnippetSummary['publications'][number], enabled: boolean) => {
-    await useScriptsHub.getState().updatePublication(publication.id, { isEnabled: enabled })
+    try {
+      await useScriptsHub.getState().updatePublication(publication.id, { isEnabled: enabled })
+    } catch (error) {
+      reportError(error)
+    }
   }
 
-  const actions: MenuItem[] = [
+  const allActions: MenuItem[] = [
     { id: 'open', label: t('scriptshub.menu.open'), icon: <FilePlus2 size={13} aria-hidden="true" />, combo: '↵', onSelect: () => onOpen(snippet) },
     { id: 'rename', label: t('scriptshub.menu.rename_snippet'), icon: <Pencil size={13} aria-hidden="true" />, combo: 'F2', onSelect: startRename },
     { id: 'duplicate', label: t('scriptshub.menu.duplicate'), icon: <CopyPlus size={13} aria-hidden="true" />, onSelect: () => {
+      if (onDuplicate) {
+        void onDuplicate(snippet.id).catch((error: unknown) => toast({ title: t('scriptshub.toast.duplicate_failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' }))
+        return
+      }
       void duplicate(snippet.id).then(() => toast({ title: t('scriptshub.toast.duplicated'), tone: 'success' })).catch((error: unknown) => {
         toast({ title: t('scriptshub.toast.duplicate_failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' })
       })
@@ -581,10 +651,10 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
     { id: 'copy-all-files', label: t('scriptshub.menu.copy_all_files'), icon: <Copy size={13} aria-hidden="true" />, onSelect: () => void copyAllFiles() },
     { id: 'move', label: t('scriptshub.menu.move'), icon: <FolderInput size={13} aria-hidden="true" />, separatorBefore: true, onSelect: () => setMoveOpen(true) },
     { id: 'tags', label: t('scriptshub.menu.tags'), icon: <TagIcon size={13} aria-hidden="true" />, onSelect: () => setTagOpen(true) },
-    { id: 'clear-tags', label: t('scriptshub.menu.clear_tags'), icon: <TagIcon size={13} aria-hidden="true" />, disabled: tagList.length === 0, reason: tagList.length ? undefined : t('scriptshub.menu.reason_no_tags'), onSelect: () => void patchSnippet(snippet.id, { tags: [] }) },
-    { id: 'pin', label: snippet.isPinned ? t('scriptshub.menu.unpin') : t('scriptshub.menu.pin'), icon: <Pin size={13} aria-hidden="true" />, checked: snippet.isPinned, onSelect: () => void patchSnippet(snippet.id, { isPinned: !snippet.isPinned }) },
-    { id: 'favorite', label: snippet.isFavorite ? t('scriptshub.menu.unfavorite') : t('scriptshub.menu.favorite'), icon: <Star size={13} aria-hidden="true" />, checked: snippet.isFavorite, onSelect: () => void patchSnippet(snippet.id, { isFavorite: !snippet.isFavorite }) },
-    { id: 'deprecate', label: snippet.isDeprecated ? t('scriptshub.menu.undeprecate') : t('scriptshub.menu.deprecate'), icon: <Upload size={13} aria-hidden="true" />, checked: snippet.isDeprecated, onSelect: () => void patchSnippet(snippet.id, { isDeprecated: !snippet.isDeprecated }) },
+    { id: 'clear-tags', label: t('scriptshub.menu.clear_tags'), icon: <TagIcon size={13} aria-hidden="true" />, disabled: tagList.length === 0, reason: tagList.length ? undefined : t('scriptshub.menu.reason_no_tags'), onSelect: () => patch(snippet.id, { tags: [] }) },
+    { id: 'pin', label: snippet.isPinned ? t('scriptshub.menu.unpin') : t('scriptshub.menu.pin'), icon: <Pin size={13} aria-hidden="true" />, checked: snippet.isPinned, onSelect: () => patch(snippet.id, { isPinned: !snippet.isPinned }) },
+    { id: 'favorite', label: snippet.isFavorite ? t('scriptshub.menu.unfavorite') : t('scriptshub.menu.favorite'), icon: <Star size={13} aria-hidden="true" />, checked: snippet.isFavorite, onSelect: () => patch(snippet.id, { isFavorite: !snippet.isFavorite }) },
+    { id: 'deprecate', label: snippet.isDeprecated ? t('scriptshub.menu.undeprecate') : t('scriptshub.menu.deprecate'), icon: <Upload size={13} aria-hidden="true" />, checked: snippet.isDeprecated, onSelect: () => patch(snippet.id, { isDeprecated: !snippet.isDeprecated }) },
     { id: 'copy-path', label: t('scriptshub.menu.copy_path'), icon: <Copy size={13} aria-hidden="true" />, separatorBefore: true, disabled: !publications.length, reason: publications.length ? undefined : t('scriptshub.menu.reason_no_publication'), onSelect: () => {
       if (publications[0]) void copyPath(publications[0])
     } },
@@ -609,7 +679,7 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
         confirmLabel: t('scriptshub.publish.unpublish'),
         tone: 'danger',
       }).then((agreed) => {
-        if (agreed) void useScriptsHub.getState().deletePublication(first.id)
+        if (agreed) void useScriptsHub.getState().deletePublication(first.id).catch(reportError)
       })
     } },
     { id: 'history', label: t('scriptshub.menu.revisions'), icon: <Wand2 size={13} aria-hidden="true" />, onSelect: () => onOpenPanel?.(snippet.id, 'history') },
@@ -629,6 +699,37 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
     { id: 'delete', label: t('scriptshub.common.delete'), icon: <Trash2 size={13} aria-hidden="true" />, tone: 'danger', separatorBefore: true, onSelect: () => void removeSnippet() },
   ]
 
+  const actions: MenuItem[] = snippet.deletedAt !== null ? [
+    { id: 'restore', label: t('scriptshub.trash.restore'), icon: <RotateCcw size={13} aria-hidden="true" />, onSelect: () => void restoreSnippet() },
+    { id: 'properties', label: t('scriptshub.menu.properties'), icon: <Info size={13} aria-hidden="true" />, onSelect: () => void openProperties() },
+    { id: 'purge', label: t('scriptshub.trash.purge'), icon: <Trash2 size={13} aria-hidden="true" />, tone: 'danger', separatorBefore: true, onSelect: () => void purgeSnippet() },
+  ] : allActions
+
+  async function restoreSnippet() {
+    try {
+      await useScriptsHub.getState().restore(snippet.id)
+      toast({ title: t('scriptshub.trash.restored'), tone: 'success' })
+    } catch (error) {
+      reportError(error)
+    }
+  }
+
+  async function purgeSnippet() {
+    const agreed = await confirm({
+      title: t('scriptshub.trash.purge_title', { title: snippet.title }),
+      description: t('scriptshub.trash.purge_body'),
+      confirmLabel: t('scriptshub.trash.purge'),
+      tone: 'danger',
+    })
+    if (!agreed) return
+    try {
+      await useScriptsHub.getState().purge(snippet.id)
+      toast({ title: t('scriptshub.trash.purged'), tone: 'success' })
+    } catch (error) {
+      reportError(error)
+    }
+  }
+
   async function removeSnippet() {
     const agreed = await confirm({
       title: t('scriptshub.confirm.delete_snippet_title', { title: snippet.title }),
@@ -637,7 +738,11 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
       tone: 'danger',
     })
     if (!agreed) return
-    await useScriptsHub.getState().remove(snippet.id)
+    try {
+      await useScriptsHub.getState().remove(snippet.id)
+    } catch (error) {
+      reportError(error)
+    }
   }
 
   const onContext = (event: React.MouseEvent) => {
@@ -678,7 +783,7 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
 
   const meta = (
     <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
-      <span>{t('scriptshub.list.files_size', { files: snippet.fileCount, size: formatBytes(snippet.charCount) })}</span>
+      <span>{t('scriptshub.list.files_chars', { files: snippet.fileCount, size: formatNumber(snippet.charCount) })}</span>
       <span aria-hidden="true">·</span>
       <Tooltip label={fullTime(snippet.updatedAt)} side="bottom">
         <span>{t('scriptshub.list.edited', { time: relativeTime(snippet.updatedAt) })}</span>
@@ -734,7 +839,7 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
         rootLabel={t('scriptshub.sidebar.unfiled')}
         onSelect={(folderId) => {
           setMoveOpen(false)
-          void patchSnippet(snippet.id, { folderId })
+          patch(snippet.id, { folderId })
         }}
         onClose={() => setMoveOpen(false)}
       />
@@ -746,7 +851,7 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
         onClose={() => setTagOpen(false)}
         onConfirm={(ids) => {
           setTagOpen(false)
-          void patchSnippet(snippet.id, { tags: ids }).then(onListChanged)
+          patch(snippet.id, { tags: ids }).then(onListChanged)
         }}
       />
       <Modal
@@ -782,6 +887,8 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
         <div
           role="listitem"
           tabIndex={0}
+          aria-current={active ? 'true' : undefined}
+          data-active={active ? 'true' : undefined}
           data-scriptshub-snippet-drag
           draggable
           onDragStart={(event) => {
@@ -807,7 +914,7 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
           className={cn(
             'group flex min-h-[104px] cursor-default flex-col gap-1.5 rounded-[var(--r-lg)] border p-2.5 transition-colors duration-[var(--dur-fast)]',
             'focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]',
-            on ? 'border-[var(--accent)]/40 bg-[var(--accent-soft)]/45' : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)]',
+            on ? 'border-[var(--accent)]/40 bg-[var(--accent-soft)]/45' : active ? 'border-[var(--accent)]/30 bg-[var(--accent-soft)]/25' : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)]',
           )}
         >
           <div className="flex min-w-0 items-center gap-1.5">
@@ -826,7 +933,7 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
             {snippet.preview || snippet.description || '—'}
           </p>
           <div className="mt-auto truncate text-[length:var(--text-10)] text-[var(--text-quaternary)]">
-            {t('scriptshub.list.files_size', { files: snippet.fileCount, size: formatBytes(snippet.charCount) })} · {relativeTime(snippet.updatedAt)}
+            {t('scriptshub.list.files_chars', { files: snippet.fileCount, size: formatNumber(snippet.charCount) })} · {relativeTime(snippet.updatedAt)}
           </div>
         </div>
         {overlays}
@@ -839,6 +946,8 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
       <div
         role="listitem"
         tabIndex={0}
+        aria-current={active ? 'true' : undefined}
+        data-active={active ? 'true' : undefined}
         data-scriptshub-row
         data-scriptshub-snippet-drag
         draggable
@@ -866,7 +975,7 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
           'group relative flex cursor-default items-start gap-2 border-b border-[var(--border-subtle)] px-3 transition-colors duration-[var(--dur-fast)]',
           density === 'compact' ? 'py-1.5' : 'py-2.5',
           'focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]',
-          on ? 'bg-[var(--accent-soft)]/35' : 'hover:bg-[var(--bg-hover)]',
+          on ? 'bg-[var(--accent-soft)]/35' : active ? 'bg-[var(--accent-soft)]/20' : 'hover:bg-[var(--bg-hover)]',
         )}
       >
         <span onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
@@ -907,7 +1016,7 @@ function SnippetRow({ snippet, layout, density, on, folders, tags, onOpen, onTog
           )}
           {density === 'comfortable' ? meta : (
             <div className="mt-0.5 truncate text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
-              {t('scriptshub.list.files_size', { files: snippet.fileCount, size: formatBytes(snippet.charCount) })}
+              {t('scriptshub.list.files_chars', { files: snippet.fileCount, size: formatNumber(snippet.charCount) })}
               {publishedCount > 0 ? ` · ${publishedCount}/${snippet.fileCount} ${t('scriptshub.list.published')}` : ''}
             </div>
           )}

@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   detectScriptImportSource,
   importTitleDecision,
+  MAX_FILES_PER_ENTRY,
+  MAX_IMPORT_CONTENT_CHARS,
+  MAX_IMPORT_ENTRIES,
   parseScriptImport,
+  serializeScriptExport,
 } from '../src/shared/scriptshub/import'
 
 describe('snippet import parsing', () => {
@@ -58,6 +62,66 @@ describe('snippet import parsing', () => {
     expect(detectScriptImportSource({ A: { body: ['x'] } })).toBe('vscode')
     expect(detectScriptImportSource({ snippets: [{ title: 'a', files: [] }] })).toBe('generic')
     expect(detectScriptImportSource([{ title: 'a', files: [] }])).toBe('generic')
+  })
+
+  it('round-trips all 32 files allowed by the server', () => {
+    const files = Array.from({ length: 32 }, (_, index) => ({
+      name: `file-${index}.sh`,
+      language: 'shell' as const,
+      content: `echo ${index}\n`,
+    }))
+    const exported = serializeScriptExport([{ title: 'Many files', description: '', tags: [], files }])
+    const parsed = parseScriptImport('generic', JSON.parse(exported))
+
+    expect(MAX_FILES_PER_ENTRY).toBe(32)
+    expect(parsed).toHaveLength(1)
+    expect(parsed[0]!.files).toEqual(files)
+  })
+
+  it('rejects imports that exceed the file, content or entry ceilings', () => {
+    const files = Array.from({ length: 33 }, (_, index) => ({
+      name: `file-${index}.sh`, language: 'shell' as const, content: `echo ${index}`,
+    }))
+    expect(() => parseScriptImport('generic', [{ title: 'Too many', files }])).toThrow(/at most 32 files/i)
+    expect(() => parseScriptImport('generic', [{
+      title: 'Too long',
+      files: [{ name: 'main.sh', language: 'shell', content: 'x'.repeat(MAX_IMPORT_CONTENT_CHARS + 1) }],
+    }])).toThrow(/at most 512000 characters/i)
+    expect(() => parseScriptImport('generic', Array.from({ length: MAX_IMPORT_ENTRIES + 1 }, (_, index) => ({
+      title: `Snippet ${index}`,
+      files: [{ name: 'main.sh', language: 'shell', content: 'echo ok' }],
+    })))).toThrow(/at most 500 snippets/i)
+  })
+
+  it('keeps generic metadata needed by an atomic restore', () => {
+    const [entry] = parseScriptImport('generic', [{
+      title: 'Backup',
+      description: 'Nightly',
+      folder: 'Ops/Production',
+      sourceUrl: 'https://example.com/backup',
+      notes: 'Restore only after verification',
+      isFavorite: true,
+      isPinned: true,
+      isDeprecated: true,
+      tags: ['ops'],
+      files: [{ name: 'backup.sh', language: 'shell', content: 'tar -czf backup.tgz .' }],
+    }])
+
+    expect(entry).toMatchObject({
+      folder: 'Ops/Production',
+      sourceUrl: 'https://example.com/backup',
+      notes: 'Restore only after verification',
+      isFavorite: true,
+      isPinned: true,
+      isDeprecated: true,
+    })
+  })
+
+  it('maps VS Code language scopes back to ScriptsHub languages', () => {
+    const [entry] = parseScriptImport('vscode', {
+      Deploy: { scope: 'shellscript', body: 'echo deploying' },
+    })
+    expect(entry!.files[0]!.language).toBe('shell')
   })
 })
 

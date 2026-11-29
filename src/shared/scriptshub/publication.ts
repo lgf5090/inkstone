@@ -73,5 +73,7 @@ export function scriptResponseHeaders(input: {
     'Cache-Control': scriptCacheControl(input.visibility, input.enabled),
     'X-Content-Type-Options': 'nosniff',
     'X-Robots-Tag': 'noindex',
+    'Content-Security-Policy': "sandbox; default-src 'none'",
+    'Cross-Origin-Resource-Policy': 'same-origin',
   }
 }

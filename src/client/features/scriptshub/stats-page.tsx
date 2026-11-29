@@ -10,7 +10,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import type { ChartConfiguration } from 'chart.js'
 import type { ScriptStatsRange, ScriptStatsResponse } from '@shared/scriptshub/types'
-import { SCRIPT_STATS_DAYS } from '@shared/scriptshub/stats'
+import { scriptStatsDayKeys } from '@shared/scriptshub/stats'
 import { languageFor } from '@shared/scriptshub/languages'
 import { t } from '../../lib/i18n'
 import { formatNumber } from '../../lib/time'
@@ -19,15 +19,6 @@ import { Badge, Button, Spinner } from '../../components/primitives'
 import { SelectMenu } from '../../components/select-menu'
 import { ChartCanvas } from '../../components/chart-canvas'
 import { scriptshubApi } from './api'
-
-function dayKeys(range: ScriptStatsRange, now: number): string[] {
-  const days = SCRIPT_STATS_DAYS[range]
-  const out: string[] = []
-  for (let offset = days - 1; offset >= 0; offset--) {
-    out.push(new Date(now - offset * 24 * 60 * 60 * 1000).toISOString().slice(0, 10))
-  }
-  return out
-}
 
 function Card({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
   return (
@@ -72,12 +63,14 @@ export function StatsPage({ onBack }: { onBack: () => void }) {
   const [data, setData] = useState<ScriptStatsResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [reloadToken, setReloadToken] = useState(0)
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 
   useEffect(() => {
     let alive = true
     setLoading(true)
     setError(null)
-    void scriptshubApi.stats(range).then((response) => {
+    void scriptshubApi.stats(range, timeZone).then((response) => {
       if (alive) setData(response)
     }).catch((loadError: unknown) => {
       if (alive) setError(loadError instanceof Error ? loadError.message : String(loadError))
@@ -87,10 +80,10 @@ export function StatsPage({ onBack }: { onBack: () => void }) {
     return () => {
       alive = false
     }
-  }, [range])
+  }, [range, reloadToken, timeZone])
 
   const daily = data?.distribution.daily ?? []
-  const keys = useMemo(() => dayKeys(range, data?.generatedAt ?? Date.now()), [range, data?.generatedAt])
+  const keys = useMemo(() => scriptStatsDayKeys(range, data?.generatedAt ?? Date.now(), data?.timeZone ?? timeZone), [range, data?.generatedAt, data?.timeZone, timeZone])
   const trend = useMemo(() => {
     const byDay = new Map(daily.map((point) => [point.day, point]))
     return keys.map((day) => ({
@@ -164,14 +157,17 @@ export function StatsPage({ onBack }: { onBack: () => void }) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
         <p className="text-[length:var(--text-12-5)] text-[var(--danger)]">{error}</p>
-        <Button size="sm" variant="secondary" onClick={onBack}>{t('scriptshub.common.back')}</Button>
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="secondary" onClick={() => setReloadToken((value) => value + 1)}>{t('scriptshub.common.retry')}</Button>
+          <Button size="sm" variant="ghost" onClick={onBack}>{t('scriptshub.common.back')}</Button>
+        </div>
       </div>
     )
   }
   if (!data) return null
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[var(--bg-base)]">
+    <div aria-busy={loading} className="flex h-full min-h-0 flex-col bg-[var(--bg-base)]">
       <header className="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] px-4 py-2.5">
         <Button size="sm" variant="ghost" icon={<ArrowLeft size={13} aria-hidden="true" />} onClick={onBack}>
           {t('scriptshub.common.back')}
@@ -180,11 +176,17 @@ export function StatsPage({ onBack }: { onBack: () => void }) {
           <h1 className="truncate text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">{t('scriptshub.stats.title')}</h1>
           <p className="truncate text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('scriptshub.stats.subtitle')}</p>
         </div>
+        {loading && data && (
+          <div role="status" className="flex items-center gap-2 px-4 py-1.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+            <Spinner size={13} />{t('common.loading')}
+          </div>
+        )}
         <SelectMenu
           size="sm"
           width={150}
           label={t('scriptshub.stats.range')}
           value={range}
+          disabled={loading}
           onChange={setRange}
           options={[
             { value: '7d', label: t('scriptshub.stats.range_7d') },
@@ -206,7 +208,7 @@ export function StatsPage({ onBack }: { onBack: () => void }) {
         <section className="mt-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-3">
           <div className="flex items-center justify-between">
             <h2 className="text-[length:var(--text-12)] font-semibold text-[var(--text-secondary)]">{t('scriptshub.stats.trend')}</h2>
-            <span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('scriptshub.stats.utc_days')}</span>
+            <span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('scriptshub.stats.local_days', { timeZone: data.timeZone })}</span>
           </div>
           <ChartCanvas
             height="h-[220px] mt-2"

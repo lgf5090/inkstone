@@ -11,7 +11,6 @@ import type {
   ScriptFolder,
   ScriptFolderInput,
   ScriptListQuery,
-  ScriptPublication,
   ScriptPublicationCreated,
   ScriptPublicationInput,
   ScriptPublicationPatch,
@@ -29,6 +28,7 @@ import { t } from '../../lib/i18n'
 export interface ScriptsHubState {
   overview: ScriptsHubOverview | null
   overviewLoading: boolean
+  overviewError: string | null
   snippets: ScriptSnippetSummary[]
   total: number
   listLoading: boolean
@@ -46,6 +46,8 @@ export interface ScriptsHubState {
   duplicate: (id: string) => Promise<ScriptSnippetDetail>
   save: (id: string, input: ScriptSnippetSaveInput) => Promise<ScriptSnippetDetail>
   remove: (id: string) => Promise<void>
+  restore: (id: string) => Promise<ScriptSnippetDetail>
+  purge: (id: string) => Promise<void>
   batch: (input: Parameters<typeof scriptshubApi.batch>[0]) => Promise<void>
   patchSnippet: (id: string, input: Parameters<typeof scriptshubApi.updateSnippet>[1]) => Promise<void>
   createFolder: (input: ScriptFolderInput) => Promise<ScriptFolder>
@@ -56,7 +58,7 @@ export interface ScriptsHubState {
   updateTag: (id: string, input: Partial<ScriptTagInput>) => Promise<void>
   deleteTag: (id: string) => Promise<void>
   publish: (snippetId: string, input: ScriptPublicationInput) => Promise<ScriptPublicationCreated>
-  updatePublication: (id: string, input: ScriptPublicationPatch) => Promise<ScriptPublication>
+  updatePublication: (id: string, input: ScriptPublicationPatch) => Promise<ScriptPublicationCreated>
   deletePublication: (id: string) => Promise<void>
 }
 
@@ -69,6 +71,10 @@ const DEFAULT_QUERY: ScriptListQuery = {
   limit: 50,
   offset: 0,
 }
+
+let listRequestSequence = 0
+let detailRequestSequence = 0
+let saveRequestSequence = 0
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -154,6 +160,7 @@ function patchRow(
 export const useScriptsHub = create<ScriptsHubState>()((set, get) => ({
   overview: null,
   overviewLoading: false,
+  overviewError: null,
   snippets: [],
   total: 0,
   listLoading: false,
@@ -169,43 +176,47 @@ export const useScriptsHub = create<ScriptsHubState>()((set, get) => ({
   },
 
   async refreshOverview() {
-    set({ overviewLoading: true })
+    set({ overviewLoading: true, overviewError: null })
     try {
       const overview = await scriptshubApi.overview()
       set({ overview, overviewLoading: false })
     } catch (error) {
-      set({ overviewLoading: false })
-      throw error
+      set({ overviewLoading: false, overviewError: messageOf(error) })
     }
   },
 
   async loadList(patch) {
+    const request = ++listRequestSequence
     const query = { ...get().query, ...patch, ...(patch?.offset === undefined ? { offset: 0 } : {}) }
     set({ query, listLoading: true, listError: null })
     try {
       const response = await scriptshubApi.listSnippets(query)
+      if (request !== listRequestSequence) return
       const previous = get().snippets
       const merged = (query.offset ?? 0) > 0
         ? [...previous, ...response.items.filter((item) => !previous.some((entry) => entry.id === item.id))]
         : response.items
       set({ snippets: merged, total: response.total, listLoading: false })
     } catch (error) {
+      if (request !== listRequestSequence) return
       set({ listLoading: false, listError: messageOf(error) })
     }
   },
 
   async select(id) {
+    const request = ++detailRequestSequence
     if (!id) {
-      set({ selectedId: null, detail: null, detailError: null })
+      set({ selectedId: null, detail: null, detailLoading: false, detailError: null })
       return
     }
-    set({ selectedId: id, detailLoading: true, detailError: null })
+    const changed = get().selectedId !== id
+    set({ selectedId: id, detailLoading: true, detailError: null, ...(changed ? { detail: null } : {}) })
     try {
       const detail = await scriptshubApi.getSnippet(id)
-      if (get().selectedId !== id) return
+      if (request !== detailRequestSequence || get().selectedId !== id) return
       set({ detail, detailLoading: false })
     } catch (error) {
-      if (get().selectedId !== id) return
+      if (request !== detailRequestSequence || get().selectedId !== id) return
       set({ detailLoading: false, detailError: messageOf(error), detail: null })
     }
   },
@@ -249,8 +260,9 @@ export const useScriptsHub = create<ScriptsHubState>()((set, get) => ({
   },
 
   async save(id, input) {
+    const request = ++saveRequestSequence
     const detail = await scriptshubApi.saveSnippet(id, input)
-    set({ detail })
+    if (request === saveRequestSequence && get().selectedId === id) set({ detail })
     await Promise.all([get().loadList(), get().refreshOverview()])
     return detail
   },
@@ -260,6 +272,24 @@ export const useScriptsHub = create<ScriptsHubState>()((set, get) => ({
     const remaining = get().snippets.filter((item) => item.id !== id)
     set({
       snippets: remaining,
+      total: Math.max(0, get().total - 1),
+      selectedId: get().selectedId === id ? null : get().selectedId,
+      detail: get().selectedId === id ? null : get().detail,
+    })
+    await get().refreshOverview()
+  },
+
+  async restore(id) {
+    const detail = await scriptshubApi.restoreSnippet(id)
+    await Promise.all([get().loadList(), get().refreshOverview()])
+    await get().select(id)
+    return detail
+  },
+
+  async purge(id) {
+    await scriptshubApi.purgeSnippet(id)
+    set({
+      snippets: get().snippets.filter((item) => item.id !== id),
       total: Math.max(0, get().total - 1),
       selectedId: get().selectedId === id ? null : get().selectedId,
       detail: get().selectedId === id ? null : get().detail,
