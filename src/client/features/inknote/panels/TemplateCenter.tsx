@@ -2,7 +2,7 @@
 import { useMemo } from 'react'
 import type { InknoteTemplate } from '@shared/inknote/types'
 import { BUILTIN_TEMPLATES } from '@shared/inknote/constants'
-import { paperSurfaceFor } from '@shared/inknote/color'
+import { paperForegroundFor, paperSurfaceFor } from '@shared/inknote/color'
 import { t } from '../../../lib/i18n'
 import { Button, IconButton } from '../../../components/primitives'
 import { Modal, confirm, prompt } from '../../../components/overlay'
@@ -85,7 +85,7 @@ export function TemplateCenter({ open, onClose, notebookId }: Props) {
             return (
               <div key={template.id} className="flex flex-col rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2">
                 <div className="mb-1.5 h-20 rounded-[var(--r-xs)] border border-[var(--border-subtle)]" style={{ background: template.bgUrl ? `center / cover no-repeat url(${JSON.stringify(template.bgUrl)})` : surface.bg }}>
-                  <div className="flex h-full flex-col justify-center px-2" style={{ color: surface.dark ? '#f8fafc' : '#475569' }}>
+                  <div className="flex h-full flex-col justify-center px-2" style={{ color: paperForegroundFor(template.paper.color) }}>
                     <span className="truncate text-[length:var(--text-12)] font-semibold">{templateTitle(template, (key) => t(key as never))}</span>
                     {template.builtIn && template.sub && <span className="truncate text-[length:var(--text-10)]">{t(template.sub as never)}</span>}
                   </div>

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronRight, FilePlus2, FolderInput, FolderPlus, ListChecks, MoreHorizontal, NotebookPen, Pin, Search, Trash2, X } from 'lucide-react'
 import type { InknoteNoteMeta, InknoteSearchResult } from '@shared/inknote/types'
 import { TAG_COLORS } from '@shared/inknote/constants'
-import { paperSurfaceFor } from '@shared/inknote/color'
+import { paperForegroundFor, paperSurfaceFor } from '@shared/inknote/color'
 import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
 import { Button, IconButton } from '../../../components/primitives'
@@ -125,7 +125,7 @@ function NoteCover({ note }: { note: InknoteNoteMeta }) {
     return () => { cancelled = true }
   }, [note.id, note.contentVersion, cacheKey, note.paper, note.pageWidth, note.pageHeight, note.contentWidth, note.contentHeight, src, visible])
   return (
-    <span ref={holder} className="relative flex h-12 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[3px] border border-[var(--border-subtle)] text-[length:var(--text-12)] font-semibold" style={{ background: surface.bg, color: surface.dark ? '#f8fafc' : '#475569' }}>
+    <span ref={holder} className="relative flex h-12 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[3px] border border-[var(--border-subtle)] text-[length:var(--text-12)] font-semibold" style={{ background: surface.bg, color: paperForegroundFor(note.paper.color) }}>
       {src ? <img src={src} alt="" className="size-full object-cover" loading="lazy" /> : note.title.slice(0, 1)}
     </span>
   )

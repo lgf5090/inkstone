@@ -3,7 +3,7 @@ import { Library, LayoutTemplate, MoreHorizontal, PanelRight, Plus, Settings, Sp
 import { t } from '../../lib/i18n'
 import { isImeComposing, isEnterKey } from '../../lib/ime'
 import { cn } from '../../lib/cn'
-import { useBreakpoint } from '../../lib/hooks'
+import { useBreakpoint, useResizeObserver } from '../../lib/hooks'
 import { navigateToPath, replaceAddress } from '../../lib/app-history'
 import { Button, IconButton } from '../../components/primitives'
 import { ConfirmHost, Drawer, Menu, Modal, PromptHost, confirm, type MenuItem } from '../../components/overlay'
@@ -43,6 +43,9 @@ import { useInknoteTts } from './tools/use-inknote-tts'
 import { exportLongImage, exportNotebookFile, exportNoteFile, exportPagePng, exportTextFile, insertImage } from './io/operations'
 import type { InknoteEngineApi } from './engine/inknote-engine'
 import type { InknoteToolState } from './engine/inknote-engine-types'
+
+const SIDEBAR_MIN_WIDTH = 1280
+const SIDEBAR_AI_MIN_WIDTH = 1660
 
 export function InknoteApp() {
   const initialized = useInknoteStore((state) => state.initialized)
@@ -87,7 +90,11 @@ export function InknoteApp() {
   const assistantDockOpen = useUi((state) => state.assistantDockOpen)
   const toggleAssistantDock = useUi((state) => state.toggleAssistantDock)
   const breakpoint = useBreakpoint()
-  const compact = breakpoint !== 'desktop'
+  const appRef = useRef<HTMLDivElement>(null)
+  const [appWidth, setAppWidth] = useState(() => window.innerWidth)
+  useResizeObserver(appRef, (rect) => setAppWidth(rect.width))
+  const sidebarsAvailable = breakpoint === 'desktop' && appWidth >= (assistantDockOpen ? SIDEBAR_AI_MIN_WIDTH : SIDEBAR_MIN_WIDTH)
+  const compact = !sidebarsAvailable
   const [selectedNotebook, setSelectedNotebook] = useState<string | null>(null)
   const [libraryOpen, setLibraryOpen] = useState(false)
   const [libraryVisible, setLibraryVisible] = useState(true)
@@ -419,7 +426,7 @@ export function InknoteApp() {
   const conflictPage = activePage ? conflicts[activePage.id] : undefined
 
   return (
-    <div className="inknote-app relative flex h-full min-h-0 flex-col overflow-hidden bg-[var(--bg-base)] pt-[env(safe-area-inset-top)]" inert={presentationOpen || undefined}>
+    <div ref={appRef} className="inknote-app relative flex h-full min-h-0 flex-col overflow-hidden bg-[var(--bg-base)] pt-[env(safe-area-inset-top)]" inert={presentationOpen || undefined}>
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2">
         <IconButton label={t('inknote.library')} size="sm" active={!compact && libraryVisible} onClick={() => compact ? setLibraryOpen(true) : setLibraryVisible((value) => !value)}><Library size={16}/></IconButton>
         <input
@@ -552,7 +559,8 @@ export function InknoteApp() {
                 onSelectPage={setActivePage}
                 onEngine={(engine) => { engineRef.current = engine }}
               />
-            : <div className="flex h-full min-h-0 flex-1 items-center justify-center p-6">
+            : <div className="flex h-full min-h-0 flex-1 flex-col overflow-y-auto p-6">
+                <div className="my-auto w-full">
                 <Empty title={t('inknote.empty_title')} description={t('inknote.empty_body')} action={
                   <div className="flex flex-col items-center gap-2">
                     <Button size="sm" variant="primary" icon={<Plus size={13}/>} disabled={!library?.notebooks[0]} onClick={() => void createNote(library?.notebooks[0]?.id)}>{t('inknote.new_note')}</Button>
@@ -562,6 +570,7 @@ export function InknoteApp() {
                     </div>
                   </div>
                 } />
+                </div>
               </div>}
         </main>
         {showPages && note && settings && (
