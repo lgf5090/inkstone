@@ -75,6 +75,7 @@ export interface ImgbedIpQuerySettings {
 
 export interface ImgbedAccessSettings {
   allowedDomains: string
+  allowedClientOrigins: string[]
   whiteListMode: boolean
   imageTransformEnabled: boolean
   imageTransformAllowedSizes: string
@@ -160,6 +161,7 @@ export const IMGBED_SETTINGS_DEFAULTS: ImgbedSettingsMap = {
     },
     access: {
       allowedDomains: '',
+      allowedClientOrigins: ['app://obsidian.md'],
       whiteListMode: false,
       imageTransformEnabled: false,
       imageTransformAllowedSizes: '',
@@ -360,6 +362,9 @@ export function parseSecuritySettings(input: unknown, previous?: ImgbedSecurityS
     },
     access: {
       allowedDomains: text(access.allowedDomains, 2048, prev.access.allowedDomains),
+      allowedClientOrigins: Array.isArray(access.allowedClientOrigins)
+        ? [...new Set(access.allowedClientOrigins.slice(0, 20).map((item) => text(item, 256)).filter((item) => /^[a-z][a-z0-9+.-]*:\/\/[^/?#\s]+$/i.test(item)))]
+        : prev.access.allowedClientOrigins,
       whiteListMode: bool(access.whiteListMode, prev.access.whiteListMode),
       imageTransformEnabled: bool(access.imageTransformEnabled, prev.access.imageTransformEnabled),
       imageTransformAllowedSizes: normalizeAllowedSizes(access.imageTransformAllowedSizes ?? prev.access.imageTransformAllowedSizes),

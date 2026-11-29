@@ -332,6 +332,8 @@ export const EN_US_IMGBED = {
   'imgbed.settings.load_balance': 'Load balance',
   'imgbed.settings.white_list_mode': 'Whitelist mode',
   'imgbed.settings.allowed_domains': 'Allowed domains',
+  'imgbed.settings.allowed_client_origins': 'Allowed client origins',
+  'imgbed.settings.allowed_client_origins_hint': 'One origin per entry, including app://obsidian.md or http(s) addresses. Exact matches only.',
   'imgbed.settings.image_transform': 'Image resizing',
   'imgbed.settings.allowed_sizes': 'Allowed sizes',
   'imgbed.settings.moderation': 'Content moderation',

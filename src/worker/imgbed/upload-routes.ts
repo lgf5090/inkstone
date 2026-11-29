@@ -1,7 +1,9 @@
 import { Hono, type Context } from 'hono'
+import { getCookie } from 'hono/cookie'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { requireImgbedActor, resolveImgbedActor, type ImgbedActor } from './auth'
+import { assertGuestClaimQuota, GUEST_CLAIM_COOKIE } from './guest-claims'
 import { StorageError } from './storage'
 import { moderateUploadedImage, uploadSingle, type UploadQuery, type UploadResult } from './upload-service'
 import { buildFileId, resolveFileType, sanitizeFileName, sanitizeFolderPath, type ImgbedFile, type ImgbedPart, type ImgbedChannelType } from '@shared/imgbed/model'
@@ -35,6 +37,25 @@ function queryFrom(requestUrl: string): UploadQuery {
   }
 }
 
+function clientCorsHeaders(origin: string | undefined, allowedOrigins: readonly string[]): Record<string, string> {
+  if (!origin || !allowedOrigins.includes(origin)) return { Vary: 'Origin' }
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'authorization, content-type, x-inkstone-client',
+    'Access-Control-Expose-Headers': 'retry-after',
+    Vary: 'Origin',
+  }
+}
+
+imgbedUploadRoutes.use('*', async (c, next) => {
+  await next()
+  const security = parseSecuritySettings(await getSettingsGroup(c.env.DB, 'security'))
+  for (const [name, value] of Object.entries(clientCorsHeaders(c.req.header('origin'), security.access.allowedClientOrigins))) c.header(name, value)
+})
+
+imgbedUploadRoutes.options('*', (c) => c.body(null, 204))
+
 function uploadFailure(c: { json: (body: unknown, status?: number) => Response }, error: unknown): Response {
   if (error instanceof ApiError) {
     return c.json({ error: { code: error.code, message: error.message } }, error.status)
@@ -56,7 +77,7 @@ async function requireUploadActor(c: Context<AppBindings>): Promise<ImgbedActor>
     if (!authorized) throw ApiError.unauthenticated()
     return authorized
   }
-  if (c.req.header('authorization')) throw ApiError.unauthenticated()
+  if (c.req.header('authorization') || getCookie(c, GUEST_CLAIM_COOKIE)) throw ApiError.unauthenticated()
   const upload = parseUploadSettings(await getSettingsGroup(c.env.DB, 'upload'))
   if (!upload.guestUpload.enabled) throw ApiError.unauthenticated()
   const ip = requestClientIp(c.req.raw, c.env.TRUSTED_PROXY_CIDRS)
@@ -65,6 +86,7 @@ async function requireUploadActor(c: Context<AppBindings>): Promise<ImgbedActor>
 
 async function queryForActor(c: Context<AppBindings>, actor: ImgbedActor, query: UploadQuery): Promise<UploadQuery> {
   if (actor.kind !== 'guest') return query
+  if (actor.guestClaim) return { ...query, uploadFolder: actor.guestClaim.folder, uploadChannel: undefined, channelName: undefined, uploadNameType: undefined }
   const upload = parseUploadSettings(await getSettingsGroup(c.env.DB, 'upload'))
   return { ...query, uploadFolder: upload.guestUpload.folder, uploadChannel: undefined, channelName: undefined, uploadNameType: undefined }
 }
@@ -74,6 +96,11 @@ imgbedUploadRoutes.post('/upload', async (c) => {
     const actor = await requireUploadActor(c)
     await assertUploadAllowed(c.env, c.req.raw, actor.kind === 'guest')
     const form = await readUploadForm(c.req.raw)
+    if (actor.guestClaim) {
+      const file = form.get('file')
+      if (!(file instanceof File)) throw ApiError.badRequest('file is required')
+      await assertGuestClaimQuota(c.env.DB, actor.guestClaim, file.size)
+    }
     const query = await queryForActor(c, actor, queryFrom(c.req.url))
     const result = await uploadSingle(c.env, c.env.DB, actor, c.req.raw, form, query, { skipUploadGuard: true })
     return c.json([result])
@@ -95,6 +122,7 @@ imgbedUploadRoutes.post('/profiles/:profile/upload', async (c) => {
     const results: UploadResult[] = []
     for (const file of files) {
       await assertUploadAllowed(c.env, c.req.raw, actor.kind === 'guest')
+      if (actor.guestClaim) await assertGuestClaimQuota(c.env.DB, actor.guestClaim, file.size)
       results.push(await uploadSingle(c.env, c.env.DB, actor, c.req.raw, profileUploadForm(file), query, { skipUploadGuard: true }))
     }
     return c.json(profileSuccess(profile, results))
@@ -157,6 +185,7 @@ imgbedUploadRoutes.post('/uploads/init', async (c) => {
     const size = Number(body?.size ?? 0)
     if (!fileName || !Number.isFinite(size) || size <= 0) throw ApiError.badRequest('fileName and size are required')
     if (size > 5 * 1024 * 1024 * 1024) throw new StorageError('File exceeds the 5 GB limit', 413, 'file_too_large')
+    if (actor.guestClaim) await assertGuestClaimQuota(c.env.DB, actor.guestClaim, size)
     const page = await getSettingsGroup(c.env.DB, 'page')
     const upload = await getSettingsGroup(c.env.DB, 'upload')
     const configuredMax = Math.max(1, Number(upload.maxFileSizeMB) || 5000) * 1024 * 1024

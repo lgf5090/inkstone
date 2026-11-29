@@ -332,6 +332,8 @@ export const ZH_CN_IMGBED = {
   'imgbed.settings.load_balance': '负载均衡',
   'imgbed.settings.white_list_mode': '全局白名单',
   'imgbed.settings.allowed_domains': '域名白名单',
+  'imgbed.settings.allowed_client_origins': '客户端跨源来源',
+  'imgbed.settings.allowed_client_origins_hint': '逗号分隔，支持 app://obsidian.md 与 http(s) 地址；仅允许精确匹配。',
   'imgbed.settings.image_transform': '图片变换',
   'imgbed.settings.allowed_sizes': '允许尺寸',
   'imgbed.settings.moderation': '内容审查',
