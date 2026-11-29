@@ -321,6 +321,10 @@ export const ASSISTANT_SCHEMA_STATEMENTS: readonly string[] = [
      ON chat_conversations(user_id, folder_id, updated_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_chat_conversations_project
      ON chat_conversations(user_id, project_id, updated_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_chat_conversations_list
+     ON chat_conversations(user_id, pinned DESC, updated_at DESC, id DESC) WHERE ephemeral = 0`,
+  `CREATE INDEX IF NOT EXISTS idx_chat_conversations_active
+     ON chat_conversations(user_id, pinned DESC, updated_at DESC, id DESC) WHERE ephemeral = 0 AND archived = 0`,
 
   // The drafts a conversation keeps beside it: a reply the reader pulled into a panel to work on, rather
   // than one they would have had to edit in place and so rewrite the transcript. `note_id` is the note a
@@ -1049,6 +1053,8 @@ export const ASSISTANT_REQUIRED_INDEXES: readonly string[] = [
   'idx_chat_conversations_user',
   'idx_chat_conversations_folder',
   'idx_chat_conversations_project',
+  'idx_chat_conversations_list',
+  'idx_chat_conversations_active',
   'idx_chat_artifacts_conversation',
   'idx_chat_artifact_versions_unique',
   'idx_chat_artifact_versions_conversation',

@@ -144,6 +144,8 @@ describe('a boot onto a database whose ledger lies', () => {
     // The shape a database built before version 85 has. The default is the whole point: read the other way,
     // every conversation that already exists would come back as a temporary one and vanish from the list —
     // which is the failure this column could most easily have been.
+    sqlite.exec('DROP INDEX IF EXISTS idx_chat_conversations_list')
+    sqlite.exec('DROP INDEX IF EXISTS idx_chat_conversations_active')
     sqlite.exec('ALTER TABLE chat_conversations DROP COLUMN ephemeral')
     sqlite.exec('DELETE FROM schema_migrations WHERE version = 85')
     expect(columnsOf(sqlite, 'chat_conversations')).not.toContain('ephemeral')

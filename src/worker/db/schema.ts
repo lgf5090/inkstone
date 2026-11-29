@@ -5615,6 +5615,15 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
          file_count = excluded.file_count`,
     ],
   },
+  {
+    version: 516,
+    statements: [
+      `CREATE INDEX IF NOT EXISTS idx_chat_conversations_list
+         ON chat_conversations(user_id, pinned DESC, updated_at DESC, id DESC) WHERE ephemeral = 0`,
+      `CREATE INDEX IF NOT EXISTS idx_chat_conversations_active
+         ON chat_conversations(user_id, pinned DESC, updated_at DESC, id DESC) WHERE ephemeral = 0 AND archived = 0`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
