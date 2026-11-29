@@ -175,12 +175,17 @@ export async function decryptAccountToken(
   }
 }
 
-export async function effectiveGithubToken(
+export interface EffectiveGithubAccount {
+  record: GithubAccountRecord
+  token: string
+}
+
+export async function effectiveGithubAccount(
   env: Env,
   db: D1Database,
   userId: string,
   accountId?: string,
-): Promise<string | null> {
+): Promise<EffectiveGithubAccount | null> {
   if (accountId) {
     const record = await findAccountById(db, userId, accountId)
     if (!record) {
@@ -188,15 +193,24 @@ export async function effectiveGithubToken(
     }
     const token = await decryptAccountToken(env, record)
     if (!token) throw tokenInvalid()
-    return token
+    return { record, token }
   }
   const records = await listAccountRecords(db, userId)
-  if (records.length === 0) return null
   for (const record of records) {
     const token = await decryptAccountToken(env, record)
-    if (token) return token
+    if (token) return { record, token }
   }
-  throw tokenInvalid()
+  if (records.length > 0) throw tokenInvalid()
+  return null
+}
+
+export async function effectiveGithubToken(
+  env: Env,
+  db: D1Database,
+  userId: string,
+  accountId?: string,
+): Promise<string | null> {
+  return (await effectiveGithubAccount(env, db, userId, accountId))?.token ?? null
 }
 
 export async function githubTokenForUsername(

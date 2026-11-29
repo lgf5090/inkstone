@@ -56,6 +56,7 @@ import { requireAuth } from '../middleware/auth'
 import {
   addGithubAccount,
   deleteGithubAccount,
+  effectiveGithubAccount,
   effectiveGithubToken,
   githubTokenForUsername,
   listAccountViews,
@@ -784,7 +785,13 @@ developmentGithubRoutes.get('/discover', async (c) => {
   const userId = userIdOf(c)
   await discoverBudget.spend(c.env, userId)
   const query = parseQuery(c, GithubDiscoverQuerySchema)
-  const token = await effectiveGithubToken(c.env, c.env.DB, userId)
+  const account = await effectiveGithubAccount(c.env, c.env.DB, userId)
+  const token = account?.token ?? null
+  const identity = {
+    userId,
+    accountId: account?.record.id ?? null,
+    accountUpdatedAt: account?.record.updatedAt ?? 0,
+  }
   const tracked = createTrackedLookup(await listApps(c.env.DB, userId))
   const result = await discoverRepositories(
     {
@@ -805,6 +812,7 @@ developmentGithubRoutes.get('/discover', async (c) => {
     },
     token,
     tracked,
+    identity,
   )
   return c.json({ ok: true, data: result })
 })
@@ -813,7 +821,13 @@ developmentGithubRoutes.get('/search/store', async (c) => {
   const userId = userIdOf(c)
   await searchBudget.spend(c.env, userId)
   const query = parseQuery(c, GithubStoreSearchQuerySchema)
-  const token = await effectiveGithubToken(c.env, c.env.DB, userId)
+  const account = await effectiveGithubAccount(c.env, c.env.DB, userId)
+  const token = account?.token ?? null
+  const identity = {
+    userId,
+    accountId: account?.record.id ?? null,
+    accountUpdatedAt: account?.record.updatedAt ?? 0,
+  }
   const tracked = createTrackedLookup(await listApps(c.env.DB, userId))
   const result = await searchStoreRepositories(
     {
@@ -833,6 +847,7 @@ developmentGithubRoutes.get('/search/store', async (c) => {
     },
     token,
     tracked,
+    identity,
   )
   return c.json({ ok: true, data: result })
 })
