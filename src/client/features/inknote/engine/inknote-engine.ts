@@ -316,6 +316,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
   private lastPageTurnAt = 0
 
   private activeStroke: InknoteStroke | null = null
+  private predictedStroke: InknoteStroke | null = null
   private activeLastDisplay: Point | null = null
   private lastSampleAt = 0
   private lastPressure = 1
@@ -986,7 +987,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
           shape: null,
           color: tool.color,
           width: this.toContentWidth(tool.width),
-          points: [{ ...content, p: this.lastPressure }],
+          points: [{ ...content, p: this.lastPressure, ...this.pointTilt(event) }],
           layer: this.currentLayerId(),
         }
         this.activeLastDisplay = snapped
@@ -1037,6 +1038,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     const pointer = this.pointers.get(event.pointerId)
     if (!pointer) return
     event.preventDefault()
+    this.predictedStroke = null
     const local = this.local(event)
     const previous = { x: pointer.x, y: pointer.y }
     pointer.x = local.x
@@ -1071,8 +1073,14 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     this.lastPointerWorld = world
     const tool = this.getTool()
     if (this.activeStroke) {
-      this.lastPressure = this.pressure(event)
-      this.appendStrokeSample(world, this.lastPressure, false)
+      const coalesced = typeof event.getCoalescedEvents === 'function' ? event.getCoalescedEvents() : []
+      const samples = coalesced.length ? coalesced : [event]
+      for (const sample of samples) {
+        const sampleLocal = this.local(sample)
+        this.lastPressure = this.pressure(sample)
+        this.appendStrokeSample(this.screenToWorld(sampleLocal.x, sampleLocal.y), this.lastPressure, false, this.pointTilt(sample))
+      }
+      this.previewPredictedStroke(event)
       this.requestRender()
       return
     }
@@ -1122,6 +1130,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     if (!pointer) return
     event.preventDefault()
     this.clearDwell()
+    this.predictedStroke = null
     const local = this.local(event)
     const world = this.screenToWorld(local.x, local.y)
     this.lastPointerWorld = world
@@ -1151,7 +1160,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
 
     const tool = this.getTool()
     if (this.activeStroke) {
-      this.finishActiveStroke(world, Math.max(0, Date.now() - this.lastSampleAt), cancelled, this.pressure(event))
+      this.finishActiveStroke(world, Math.max(0, Date.now() - this.lastSampleAt), cancelled, this.pressure(event), event)
     } else if (tool.tool === 'eraser' || tool.tool === 'pixelEraser') {
       this.finishErase(tool, cancelled)
     } else if (tool.tool === 'lasso') {
@@ -1225,6 +1234,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
       lastScroll: { ...mid },
     }
     this.activeStroke = null
+    this.predictedStroke = null
     this.activeLastDisplay = null
     this.lassoPath = null
     this.curShape = null
@@ -1339,11 +1349,12 @@ export class InknoteEngineImpl implements InknoteEngineApi {
 
   /* ------------------------------ strokes, erasing and shapes ------------------------------ */
 
-  private finishActiveStroke(world: Point | null, holdMs: number, cancelled: boolean, pressure: number): void {
+  private finishActiveStroke(world: Point | null, holdMs: number, cancelled: boolean, pressure: number, event?: PointerEvent): void {
     const stroke = this.activeStroke
     if (!stroke) return
-    if (world) this.appendStrokeSample(world, pressure, true)
+    if (world) this.appendStrokeSample(world, pressure, true, this.pointTilt(event))
     this.activeStroke = null
+    this.predictedStroke = null
     this.activeLastDisplay = null
     this.clearDwell()
     if (!stroke.points.length) {
@@ -1369,7 +1380,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     this.maybeAutoPage(stroke)
   }
 
-  private appendStrokeSample(world: Point, rawPressure: number, final: boolean): boolean {
+  private appendStrokeSample(world: Point, rawPressure: number, final: boolean, tilt: { tx?: number; ty?: number } = {}): boolean {
     const stroke = this.activeStroke
     if (!stroke || !stroke.points.length) return false
     if (stroke.points.length >= INKNOTE_LIMITS.pointsPerStroke) return false
@@ -1389,15 +1400,38 @@ export class InknoteEngineImpl implements InknoteEngineApi {
           x: lastPoint.x + (content.x - lastPoint.x) * ratio,
           y: lastPoint.y + (content.y - lastPoint.y) * ratio,
           p: filtered,
+          ...tilt,
         })
       }
     } else {
-      stroke.points.push({ ...content, p: filtered })
+      stroke.points.push({ ...content, p: filtered, ...tilt })
     }
     this.activeLastDisplay = snapped
     this.lastSampleAt = Date.now()
     if (!final) this.armDwell()
     return true
+  }
+
+  private previewPredictedStroke(event: PointerEvent): void {
+    const stroke = this.activeStroke
+    if (!stroke || typeof event.getPredictedEvents !== 'function') return
+    const predicted = event.getPredictedEvents()
+    if (!predicted.length) return
+    const points = [...stroke.points]
+    let lastDisplay = this.activeLastDisplay ?? contentToDisplayPoint(points[points.length - 1]!, this.metrics)
+    for (const sample of predicted) {
+      if (points.length >= INKNOTE_LIMITS.pointsPerStroke) break
+      const local = this.local(sample)
+      const world = this.snapWorld(this.screenToWorld(local.x, local.y), stroke.tool)
+      if (Math.hypot(world.x - lastDisplay.x, world.y - lastDisplay.y) < MIN_SAMPLE_DISTANCE) continue
+      points.push({
+        ...this.toContentPoint(world),
+        p: pressureFilter(this.pressure(sample), points[points.length - 1]!.p),
+        ...this.pointTilt(sample),
+      })
+      lastDisplay = world
+    }
+    this.predictedStroke = points.length === stroke.points.length ? null : { ...stroke, points }
   }
 
   private armDwell(): void {
@@ -1421,6 +1455,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     const recognized = this.recognizeStroke(stroke)
     if (!recognized) return
     this.activeStroke = null
+    this.predictedStroke = null
     this.activeLastDisplay = null
     const page = this.page
     if (!page) return
@@ -1819,6 +1854,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
 
   private cancelInteraction(): void {
     this.activeStroke = null
+    this.predictedStroke = null
     this.activeLastDisplay = null
     this.curShape = null
     this.lassoPath = null
@@ -1872,7 +1908,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
   private drawLiveInk(ctx: CanvasRenderingContext2D): void {
     const page = this.page
     if (!page) return
-    if (this.activeStroke && this.itemVisible(this.activeStroke)) drawStroke(ctx, this.activeStroke, this.metrics, this.paper)
+    if (this.activeStroke && this.itemVisible(this.predictedStroke ?? this.activeStroke)) drawStroke(ctx, this.predictedStroke ?? this.activeStroke, this.metrics, this.paper)
     if (this.curShape && this.curShapeVisible()) {
       const tool = this.getTool()
       ctx.save()
@@ -2044,6 +2080,14 @@ export class InknoteEngineImpl implements InknoteEngineApi {
   private pressure(event: PointerEvent): number {
     if (event.pointerType === 'pen') return clamp(event.pressure || 0.6, 0.15, 1)
     return 1
+  }
+
+  private pointTilt(event?: PointerEvent): { tx?: number; ty?: number } {
+    if (!event || event.pointerType !== 'pen') return {}
+    return {
+      ...(Number.isFinite(event.tiltX) ? { tx: clamp(event.tiltX, -90, 90) } : {}),
+      ...(Number.isFinite(event.tiltY) ? { ty: clamp(event.tiltY, -90, 90) } : {}),
+    }
   }
 
   private snapWorld(point: Point, tool: InknoteStroke['tool']): Point {

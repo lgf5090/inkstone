@@ -5547,6 +5547,17 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
            ORDER BY f.position, f.created_at LIMIT 1), '')`,
     ],
   },
+  {
+    version: 511,
+    statements: [
+      `INSERT OR IGNORE INTO inknote_page_asset_refs (user_id, page_id, asset_id)
+       SELECT p.user_id, p.id,
+              substr(j.value, instr(j.value, '/api/inknote/assets/') + length('/api/inknote/assets/'), 26)
+         FROM inknote_pages AS p,
+              json_tree(CASE WHEN json_valid(p.content) THEN p.content ELSE json_object('raw', p.content) END) AS j
+        WHERE j.type = 'text' AND instr(j.value, '/api/inknote/assets/') > 0`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

@@ -329,6 +329,10 @@ function pointerEvent(
     pointerType?: string
     button?: number
     pressure?: number
+    tiltX?: number
+    tiltY?: number
+    coalesced?: Event[]
+    predicted?: Event[]
   },
 ): Event {
   const event = new Event(type, { bubbles: true, cancelable: true })
@@ -340,6 +344,10 @@ function pointerEvent(
     clientX: init.x,
     clientY: init.y,
     pressure: init.pressure ?? 0.5,
+    tiltX: init.tiltX ?? 0,
+    tiltY: init.tiltY ?? 0,
+    getCoalescedEvents: () => init.coalesced ?? [],
+    getPredictedEvents: () => init.predicted ?? [],
   })
   return event
 }
@@ -505,6 +513,35 @@ describe('pointer input, tools and gestures', () => {
     expect(stroke.width).toBeCloseTo(3.75)
     expect(onCommit).toHaveBeenCalledTimes(1)
     expect(onContentChange).toHaveBeenCalledWith('stroke')
+  })
+
+  it('consumes coalesced pen samples and tilt without persisting predicted points', () => {
+    const { engine, canvas, page } = setup()
+    const start = engine.worldToScreen(100, 100)
+    const middle = engine.worldToScreen(130, 100)
+    const end = engine.worldToScreen(160, 100)
+    const predicted = engine.worldToScreen(220, 100)
+    canvas.dispatchEvent(pointerEvent('pointerdown', {
+      x: start.x, y: start.y, pointerType: 'pen', tiltX: 10, tiltY: -5,
+    }))
+    canvas.dispatchEvent(pointerEvent('pointermove', {
+      x: end.x,
+      y: end.y,
+      pointerType: 'pen',
+      tiltX: 15,
+      tiltY: -10,
+      coalesced: [pointerEvent('pointermove', {
+        x: middle.x, y: middle.y, pointerType: 'pen', tiltX: 15, tiltY: -10,
+      })],
+      predicted: [pointerEvent('pointermove', {
+        x: predicted.x, y: predicted.y, pointerType: 'pen', tiltX: 90, tiltY: 90,
+      })],
+    }))
+    canvas.dispatchEvent(pointerEvent('pointerup', { x: end.x, y: end.y, pointerType: 'pen' }))
+    const stroke = page.strokes[0]!
+    expect(stroke.points.some((point) => point.tx === 10 && point.ty === -5)).toBe(true)
+    expect(stroke.points.some((point) => point.tx === 15 && point.ty === -10)).toBe(true)
+    expect(stroke.points.some((point) => point.tx === 90)).toBe(false)
   })
 
   it('commits a single tap as a one-point dot', () => {

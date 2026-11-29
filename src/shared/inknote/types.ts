@@ -37,6 +37,8 @@ export interface InknotePoint {
   x: number
   y: number
   p: number
+  tx?: number
+  ty?: number
 }
 
 export interface InknoteLayer {

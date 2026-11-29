@@ -6,7 +6,6 @@
  * client must never be able to name another account's object.
  */
 import {
-  INKNOTE_ASSET_ID_RE,
   INKNOTE_ASSET_URL_PREFIX,
   INKNOTE_LIMITS,
 } from '@shared/inknote/constants'
@@ -257,8 +256,8 @@ export async function deleteInknoteAsset(
 /**
  * Whether a page, template, recording or note still names this asset.
  *
- * `instr` is used instead of `LIKE` so an id needs no escaping; a false positive only makes the
- * caller keep an asset that could have been pruned, which is the safe direction.
+ * Page references are maintained by triggers on page writes, so deletion and pruning never scan
+ * page bodies. A failed write cannot leave a stale positive because the page and its refs commit together.
  */
 export async function inknoteAssetIsReferenced(
   env: Env,
@@ -266,10 +265,9 @@ export async function inknoteAssetIsReferenced(
   assetId: string,
 ): Promise<boolean> {
   const db = env.DB
-  const url = `${INKNOTE_ASSET_URL_PREFIX}${assetId}`
   const page = await db.prepare(
-    `SELECT 1 AS hit FROM inknote_pages WHERE user_id = ?1 AND instr(content, ?2) > 0 LIMIT 1`,
-  ).bind(userId, url).first<{ hit: number }>()
+    `SELECT 1 AS hit FROM inknote_page_asset_refs WHERE user_id = ?1 AND asset_id = ?2 LIMIT 1`,
+  ).bind(userId, assetId).first<{ hit: number }>()
   if (page) return true
   const template = await db.prepare(
     `SELECT 1 AS hit FROM inknote_templates WHERE user_id = ?1 AND bg_asset_id = ?2 LIMIT 1`,
@@ -291,17 +289,13 @@ async function referencedAssetIds(env: Env, userId: string): Promise<Set<string>
   const db = env.DB
   const ids = new Set<string>()
   const add = (value: unknown): void => {
-    if (typeof value === 'string' && INKNOTE_ASSET_ID_RE.test(value)) ids.add(value)
+    if (typeof value === 'string') ids.add(value)
   }
 
   const pages = await db.prepare(
-    `SELECT content FROM inknote_pages WHERE user_id = ?1`,
-  ).bind(userId).all<{ content: string }>()
-  const pattern = new RegExp(`${escapeRegExp(INKNOTE_ASSET_URL_PREFIX)}([0-9a-hjkmnp-tv-z]{26})`, 'g')
-  for (const row of pages.results ?? []) {
-    if (typeof row.content !== 'string') continue
-    for (const match of row.content.matchAll(pattern)) add(match[1])
-  }
+    `SELECT asset_id FROM inknote_page_asset_refs WHERE user_id = ?1`,
+  ).bind(userId).all<{ asset_id: string }>()
+  for (const row of pages.results ?? []) add(row.asset_id)
 
   const templates = await db.prepare(
     `SELECT bg_asset_id FROM inknote_templates WHERE user_id = ?1 AND bg_asset_id IS NOT NULL`,
@@ -334,10 +328,6 @@ async function referencedAssetIds(env: Env, userId: string): Promise<Set<string>
     }
   }
   return ids
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 /**

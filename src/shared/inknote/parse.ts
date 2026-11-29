@@ -119,7 +119,15 @@ function parsePoint(value: unknown): InknotePoint | null {
   const y = own(row, 'y')
   if (typeof x !== 'number' || !Number.isFinite(x) || Math.abs(x) > 1e6) return null
   if (typeof y !== 'number' || !Number.isFinite(y) || Math.abs(y) > 1e6) return null
-  return { x, y, p: finite(own(row, 'p'), 1, 0.15, 1) }
+  const tx = own(row, 'tx')
+  const ty = own(row, 'ty')
+  return {
+    x,
+    y,
+    p: finite(own(row, 'p'), 1, 0.15, 1),
+    ...(typeof tx === 'number' && Number.isFinite(tx) ? { tx: Math.max(-90, Math.min(90, tx)) } : {}),
+    ...(typeof ty === 'number' && Number.isFinite(ty) ? { ty: Math.max(-90, Math.min(90, ty)) } : {}),
+  }
 }
 
 function parseLayers(value: unknown): InknoteLayer[] {

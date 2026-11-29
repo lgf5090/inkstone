@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { Hono } from 'hono'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LIMITS } from '../src/shared/constants'
-import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
+import { SCHEMA_MIGRATIONS, SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import type { AppBindings, Env } from '../src/worker/env'
 import { errorResponse } from '../src/worker/lib/errors'
 import { inknoteAssetsRoutes } from '../src/worker/routes/inknote-assets'
@@ -305,6 +305,41 @@ describe('an inknote asset', () => {
     expect(second.width).toBe(2)
     expect(assetRows()).toBe(1)
     expect(new Uint8Array(bucket.objects.get(key)!)).toEqual(png(2, 2))
+  })
+
+  it('keeps the page asset index in sync on insert, update and delete', async () => {
+    insertNote(USER, NOTE)
+    const first = await body<AssetBody>(await upload('image', png()))
+    const second = await body<AssetBody>(await upload('image', png()))
+    insertPage(USER, PAGE, NOTE, pageContent(first.url))
+    const refs = (): Array<{ asset_id: string }> => sqlite.prepare(
+      'SELECT asset_id FROM inknote_page_asset_refs WHERE user_id = ? AND page_id = ? ORDER BY asset_id',
+    ).all(USER, PAGE) as Array<{ asset_id: string }>
+    expect(refs()).toEqual([{ asset_id: first.id }])
+
+    sqlite.prepare('UPDATE inknote_pages SET content = ? WHERE user_id = ? AND id = ?')
+      .run(pageContent(second.url), USER, PAGE)
+    expect(refs()).toEqual([{ asset_id: second.id }])
+
+    sqlite.prepare('DELETE FROM inknote_pages WHERE user_id = ? AND id = ?').run(USER, PAGE)
+    expect(refs()).toEqual([])
+  })
+
+  it('backfills page asset references for databases created before the index', () => {
+    insertNote(USER, NOTE)
+    const assetId = id(88)
+    sqlite.exec(`
+      DROP TRIGGER trg_inknote_page_asset_refs_insert;
+      DROP TRIGGER trg_inknote_page_asset_refs_update;
+      DROP TRIGGER trg_inknote_page_asset_refs_delete;
+    `)
+    insertPage(USER, PAGE, NOTE, pageContent(`/api/inknote/assets/${assetId}`))
+    const migration = SCHEMA_MIGRATIONS.find((entry) => entry.version === 511)
+    expect(migration).toBeDefined()
+    for (const statement of migration!.statements) sqlite.exec(statement)
+    expect(sqlite.prepare(
+      'SELECT asset_id FROM inknote_page_asset_refs WHERE user_id = ? AND page_id = ?',
+    ).get(USER, PAGE)).toEqual({ asset_id: assetId })
   })
 
   it('prunes only assets no page, template, recording or cover names', async () => {

@@ -9,7 +9,7 @@ function page(overrides: Partial<InknotePageContent> = {}): InknotePageContent {
     ...emptyPageContent(),
     strokes: [{
       id: 's1', tool: 'pen', style: 'normal', shape: null, color: '#123456', width: 4,
-      points: [{ x: 1, y: 2, p: 0.5 }, { x: 3, y: 4, p: 0.6 }],
+      points: [{ x: 1, y: 2, p: 0.5, tx: -20, ty: 35 }, { x: 3, y: 4, p: 0.6 }],
     }],
     texts: [{
       id: 't1', x: 0.1, y: 0.2, w: 0.3, h: 0.1, text: 'Hello 世界', fontSize: 26,

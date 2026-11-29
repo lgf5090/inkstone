@@ -42449,7 +42449,6 @@ const allowed = new Map([
     "/**\n * The object key for one asset. `cover` uses the note id as its id so the key is fixed and a new\n * cover replaces the bytes the previous upload left there.\n */",
     "/** Every object a note claims, for a purge that wants to queue them together. */",
     "/** Delete one row and queue its object; callers do the reference scan first. */",
-    "/**\n * Whether a page, template, recording or note still names this asset.\n *\n * `instr` is used instead of `LIKE` so an id needs no escaping; a false positive only makes the\n * caller keep an asset that could have been pruned, which is the safe direction.\n */",
     "/** The set of asset ids the account still references outside `inknote_assets`. */",
     "/**\n * Queue every asset no page, template, recording or cover still names.\n *\n * Ordinary saves never call this: undo, snapshots and a shared page all rely on an asset outliving\n * the reference that just disappeared from the current page JSON.\n */",
     "/** Delete queued objects best-effort; a failed storage keeps its row for the next drain. */",
@@ -42458,6 +42457,7 @@ const allowed = new Map([
     "// The cover key is shared, so only a different backend's old object is safe to queue.",
     "/** The quota figure the upload route reports to the client, kept beside the enforcement. */",
     "/** The assets one note owns, newest first, optionally narrowed to one kind. */",
+    "/**\n * Whether a page, template, recording or note still names this asset.\n *\n * Page references are maintained by triggers on page writes, so deletion and pruning never scan\n * page bodies. A failed write cannot leave a stale positive because the page and its refs commit together.\n */",
   ]],
   ["src/worker/inknote/backup.ts", [
     "/**\n * The Inknote slice of the account backup.\n *\n * Everything the app owns is written as one JSON document: tables, pages, settings, templates,\n * recordings with their timelines, and the bytes of every asset as base64. One file keeps the restore\n * inside the existing music/calendar path; the budget below is what keeps it inside the 64 MB upload\n * limit. Assets that would push the document past the budget are listed as missing instead of being\n * silently dropped, and the restore reports them.\n */",

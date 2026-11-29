@@ -82,6 +82,33 @@ export const INKNOTE_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_inknote_pages_note
     ON inknote_pages(user_id, note_id, position, id)`,
 
+  `CREATE TABLE IF NOT EXISTS inknote_page_asset_refs (
+    user_id TEXT NOT NULL,
+    page_id TEXT NOT NULL,
+    asset_id TEXT NOT NULL,
+    PRIMARY KEY (user_id, page_id, asset_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_inknote_page_asset_refs_asset
+    ON inknote_page_asset_refs(user_id, asset_id, page_id)`,
+  `CREATE TRIGGER IF NOT EXISTS trg_inknote_page_asset_refs_insert AFTER INSERT ON inknote_pages BEGIN
+    INSERT OR IGNORE INTO inknote_page_asset_refs (user_id, page_id, asset_id)
+    SELECT NEW.user_id, NEW.id,
+           substr(j.value, instr(j.value, '/api/inknote/assets/') + length('/api/inknote/assets/'), 26)
+      FROM json_tree(CASE WHEN json_valid(NEW.content) THEN NEW.content ELSE json_object('raw', NEW.content) END) AS j
+     WHERE j.type = 'text' AND instr(j.value, '/api/inknote/assets/') > 0;
+  END`,
+  `CREATE TRIGGER IF NOT EXISTS trg_inknote_page_asset_refs_update AFTER UPDATE OF content ON inknote_pages BEGIN
+    DELETE FROM inknote_page_asset_refs WHERE user_id = OLD.user_id AND page_id = OLD.id;
+    INSERT OR IGNORE INTO inknote_page_asset_refs (user_id, page_id, asset_id)
+    SELECT NEW.user_id, NEW.id,
+           substr(j.value, instr(j.value, '/api/inknote/assets/') + length('/api/inknote/assets/'), 26)
+      FROM json_tree(CASE WHEN json_valid(NEW.content) THEN NEW.content ELSE json_object('raw', NEW.content) END) AS j
+     WHERE j.type = 'text' AND instr(j.value, '/api/inknote/assets/') > 0;
+  END`,
+  `CREATE TRIGGER IF NOT EXISTS trg_inknote_page_asset_refs_delete AFTER DELETE ON inknote_pages BEGIN
+    DELETE FROM inknote_page_asset_refs WHERE user_id = OLD.user_id AND page_id = OLD.id;
+  END`,
+
   `CREATE TABLE IF NOT EXISTS inknote_assets (
     user_id TEXT NOT NULL,
     id TEXT NOT NULL,
@@ -178,6 +205,7 @@ export const INKNOTE_REQUIRED_TABLES = [
   'inknote_notebooks',
   'inknote_notes',
   'inknote_pages',
+  'inknote_page_asset_refs',
   'inknote_assets',
   'inknote_recordings',
   'inknote_templates',
@@ -191,6 +219,7 @@ export const INKNOTE_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]
   inknote_notebooks: ['user_id', 'id', 'subject_id', 'name', 'cover_color', 'emoji', 'position', 'created_at', 'updated_at'],
   inknote_notes: ['user_id', 'id', 'notebook_id', 'title', 'title_key', 'paper_style', 'paper_color', 'paper_spacing', 'page_width', 'page_height', 'content_width', 'content_height', 'color_tag', 'pinned', 'page_count', 'content_bytes', 'cover_asset_id', 'rev', 'created_at', 'updated_at', 'deleted_at'],
   inknote_pages: ['user_id', 'id', 'note_id', 'position', 'content', 'search_text', 'rev', 'created_at', 'updated_at'],
+  inknote_page_asset_refs: ['user_id', 'page_id', 'asset_id'],
   inknote_assets: ['user_id', 'id', 'note_id', 'page_id', 'kind', 'filename', 'mime', 'size', 'sha256', 'object_key', 'width', 'height', 'storage', 'created_at'],
   inknote_recordings: ['user_id', 'id', 'note_id', 'title', 'duration_ms', 'audio_asset_id', 'timeline_key', 'peaks', 'created_at'],
   inknote_templates: ['user_id', 'id', 'name', 'paper_style', 'paper_color', 'paper_spacing', 'bg_asset_id', 'texts', 'title', 'sub', 'title_size', 'sub_size', 'created_at', 'updated_at'],
@@ -207,6 +236,7 @@ export const INKNOTE_REQUIRED_INDEXES = [
   'idx_inknote_notes_trash',
   'idx_inknote_notes_title',
   'idx_inknote_pages_note',
+  'idx_inknote_page_asset_refs_asset',
   'idx_inknote_assets_note',
   'idx_inknote_assets_page',
   'idx_inknote_assets_sha',
