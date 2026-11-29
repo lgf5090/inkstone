@@ -222,6 +222,38 @@ describe('a tool held for the reader', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1)
   })
 
+  it('refuses to replay an approval after the tool is switched off', async () => {
+    const claim = vi.fn(async () => true)
+    const s = store({
+      getPendingAction: vi.fn(async () => ({
+        id: 'a1', conversationId: 'c1', tool: 'create_task', targetId: '', targetLabel: '',
+        args: { title: 'buy milk' }, status: 'pending', error: null, createdAt: 1, expiresAt: 2,
+      })),
+      claimPendingAction: claim,
+    })
+    const disabled = {
+      ...DEFAULT_ASSISTANT_SETTINGS,
+      toolSettings: { ...DEFAULT_ASSISTANT_SETTINGS.toolSettings, create_task: { enabled: false } },
+    }
+    await expect(runApprovedAction(s, context({ store: s, settings: disabled }), 'a1'))
+      .rejects.toThrow('no longer enabled')
+    expect(claim).not.toHaveBeenCalled()
+  })
+
+  it('refuses to replay an approval after the whole write class is turned off', async () => {
+    const claim = vi.fn(async () => true)
+    const s = store({
+      getPendingAction: vi.fn(async () => ({
+        id: 'a1', conversationId: 'c1', tool: 'create_task', targetId: '', targetLabel: '',
+        args: { title: 'buy milk' }, status: 'pending', error: null, createdAt: 1, expiresAt: 2,
+      })),
+      claimPendingAction: claim,
+    })
+    await expect(runApprovedAction(s, context({ store: s, settings: settings({ write: 'off' }) }), 'a1'))
+      .rejects.toThrow('no longer enabled')
+    expect(claim).not.toHaveBeenCalled()
+  })
+
   it('replays exactly the call the reader approved', async () => {
     const s = store({
       getPendingAction: vi.fn(async () => ({

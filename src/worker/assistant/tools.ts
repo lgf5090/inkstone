@@ -5224,7 +5224,6 @@ export const ALL_TOOLS: ToolDefinition[] = [
   ...COMPARE_TOOLS,
 ]
 
-const TOOL_BY_NAME = new Map(ALL_TOOLS.map((definition) => [definition.name, definition]))
 
 /**
  * The tools every on-demand turn keeps in its request: the ones a conversation reaches for first, so the
@@ -5559,6 +5558,10 @@ export class ToolExecutor {
     return this.available().find((definition) => definition.name === name)
   }
 
+  policyDefinition(name: string): ToolDefinition | undefined {
+    return this.everyOffered().find((definition) => definition.name === name)
+  }
+
   /** The proposal a call produced, keyed by the provider's tool-call id. */
   approvalFor(callId: string): { id: string, toolId: string } | undefined {
     return this.approvals.get(callId)
@@ -5690,8 +5693,12 @@ function stableStringify(value: unknown): string {
 export async function runApprovedAction(store: AssistantStore, ctx: ToolContext, actionId: string, argsOverride?: Record<string, unknown>) {
   const stored = await store.getPendingAction(actionId)
   if (!stored) throw ApiError.notFound('This action no longer exists.')
-  const definition = ctx.externalByName?.get(stored.tool) ?? TOOL_BY_NAME.get(stored.tool)
-  if (!definition) throw ApiError.notFound('This action no longer exists.')
+  const definition = new ToolExecutor(
+    ctx,
+    { maxToolCalls: 1 },
+    [...(ctx.externalByName?.values() ?? [])],
+  ).policyDefinition(stored.tool)
+  if (!definition) throw ApiError.conflict('This tool is no longer enabled for the reader. Ask again to get a new approval.')
   if (stored.status === 'expired') {
     await store.resolvePendingAction(actionId, { status: 'expired' })
     throw ApiError.conflict('This request expired. Ask again to get a new one.')
