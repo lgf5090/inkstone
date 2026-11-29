@@ -130,10 +130,10 @@ export function CropDialog({ open, imageUrl, onClose, onApply }: {
             <img src={imageUrl} alt="" className="block max-h-[52vh] max-w-full select-none" draggable={false}/>
             {natural && (
               <>
-                <div aria-hidden="true" className="pointer-events-none absolute bg-black/45" style={{ left: 0, top: 0, width: '100%', height: percent(rect.y, natural.height) }}/>
-                <div aria-hidden="true" className="pointer-events-none absolute bg-black/45" style={{ left: 0, top: percent(rect.y + rect.h, natural.height), right: 0, bottom: 0 }}/>
-                <div aria-hidden="true" className="pointer-events-none absolute bg-black/45" style={{ left: 0, top: percent(rect.y, natural.height), width: percent(rect.x, natural.width), height: percent(rect.h, natural.height) }}/>
-                <div aria-hidden="true" className="pointer-events-none absolute bg-black/45" style={{ left: percent(rect.x + rect.w, natural.width), top: percent(rect.y, natural.height), right: 0, height: percent(rect.h, natural.height) }}/>
+                <div aria-hidden="true" className="pointer-events-none absolute bg-[var(--scrim)]" style={{ left: 0, top: 0, width: '100%', height: percent(rect.y, natural.height) }}/>
+                <div aria-hidden="true" className="pointer-events-none absolute bg-[var(--scrim)]" style={{ left: 0, top: percent(rect.y + rect.h, natural.height), right: 0, bottom: 0 }}/>
+                <div aria-hidden="true" className="pointer-events-none absolute bg-[var(--scrim)]" style={{ left: 0, top: percent(rect.y, natural.height), width: percent(rect.x, natural.width), height: percent(rect.h, natural.height) }}/>
+                <div aria-hidden="true" className="pointer-events-none absolute bg-[var(--scrim)]" style={{ left: percent(rect.x + rect.w, natural.width), top: percent(rect.y, natural.height), right: 0, height: percent(rect.h, natural.height) }}/>
                 <div
                   role="presentation"
                   className="absolute cursor-move border border-[var(--accent)]"
@@ -153,7 +153,7 @@ export function CropDialog({ open, imageUrl, onClose, onApply }: {
                         cursor: `${corner}-resize`,
                       }}
                     >
-                      <span aria-hidden="true" className="size-3 rounded-full border border-white bg-[var(--accent)]"/>
+                      <span aria-hidden="true" className="size-3 rounded-full border border-[var(--bg-surface)] bg-[var(--accent)]"/>
                     </button>
                   ))}
                 </div>

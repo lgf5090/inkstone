@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { InknoteNoteMeta, InknotePage } from '@shared/inknote/types'
 import { HIGHLIGHTER_COLORS } from '@shared/inknote/constants'
 import { t } from '../../../lib/i18n'
+import { cn } from '../../../lib/cn'
 import { Button } from '../../../components/primitives'
 import { Modal } from '../../../components/overlay'
 import { Input } from '../../../components/form'
@@ -96,8 +97,8 @@ export function OutlineDialog({ open, onClose, pages, onJump }: ToolProps) {
       <div className="max-h-80 overflow-y-auto">
         {entries.length === 0 && <p className="py-4 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('inknote.outline.empty')}</p>}
         {entries.map((entry, index) => (
-          <button key={`${entry.textId}:${index}`} type="button" onClick={() => onJump(entry.pageId)} className="flex w-full items-baseline gap-2 border-b border-[var(--border-subtle)] px-2 py-1.5 text-left last:border-b-0 hover:bg-[var(--bg-hover)]" style={{ paddingInlineStart: entry.level === 1 ? 8 : 24 }}>
-            <span className="truncate text-[length:var(--text-12)]" style={{ fontWeight: entry.level === 1 ? 600 : 400 }}>{entry.text}</span>
+          <button key={`${entry.textId}:${index}`} type="button" onClick={() => onJump(entry.pageId)} className={cn('flex w-full items-baseline gap-2 border-b border-[var(--border-subtle)] py-1.5 text-left last:border-b-0 hover:bg-[var(--bg-hover)]', entry.level === 1 ? 'pl-2' : 'pl-6')}>
+            <span className={cn('truncate text-[length:var(--text-12)]', entry.level === 1 ? 'font-semibold' : 'font-normal')}>{entry.text}</span>
             <span className="ms-auto shrink-0 text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{entry.pageIndex + 1}</span>
           </button>
         ))}

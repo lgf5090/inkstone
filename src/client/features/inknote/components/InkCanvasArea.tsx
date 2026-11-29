@@ -510,11 +510,11 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
     <div className="inknote-canvas-area relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--bg-sunken)]" ref={hostRef}>
       <div className="inknote-page-scroll flex min-h-0 flex-1 flex-col items-center gap-3 overflow-auto p-3 md:p-6" ref={scrollRef} tabIndex={0} aria-label={t('inknote.canvas.scroll')}>
         {previousPage && (
-          <div style={{ aspectRatio: `${note.pageWidth} / ${note.pageHeight}`, width: 'min(100%, 860px)' }} className="shrink-0">
+          <div className="w-[min(100%,860px)] shrink-0" style={{ aspectRatio: `${note.pageWidth} / ${note.pageHeight}` }}>
             <PagePreview page={previousPage} note={note} settings={settings} label={`${t('inknote.page.prev')} ${pageIndex}`} onSelect={onPrevPage}/>
           </div>
         )}
-        <div ref={frameRef} className="inknote-page-frame relative shrink-0 shadow-[var(--shadow-soft)]" style={{ aspectRatio: `${note.pageWidth} / ${note.pageHeight}`, width: 'min(100%, 860px)' }}>
+        <div ref={frameRef} className="inknote-page-frame relative w-[min(100%,860px)] shrink-0 shadow-[var(--shadow-soft)]" style={{ aspectRatio: `${note.pageWidth} / ${note.pageHeight}` }}>
           <canvas
             ref={canvasRef}
             data-page-rev={page.rev}
@@ -526,7 +526,7 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
           />
           <p className="sr-only" role="status" aria-live="polite">{keyboardSelectionLabel}</p>
           {ttsBox && (
-            <div data-ink-tts-cue="" aria-hidden="true" className="pointer-events-none absolute rounded-[3px] border-2 border-[var(--accent)]" style={{ left: ttsBox.left, top: ttsBox.top, width: ttsBox.width, height: ttsBox.height, background: 'color-mix(in oklab, var(--accent) 14%, transparent)', zIndex: 'calc(var(--z-float) - 2)' }}/>
+            <div data-ink-tts-cue="" aria-hidden="true" className="pointer-events-none absolute z-[calc(var(--z-float)_-_2)] rounded-[3px] border-2 border-[var(--accent)] bg-[color-mix(in_oklab,var(--accent)_14%,transparent)]" style={{ left: ttsBox.left, top: ttsBox.top, width: ttsBox.width, height: ttsBox.height }}/>
           )}
           {editing && (
             <div className="absolute inset-0 z-[var(--z-float)]" aria-hidden="true" onPointerDown={(event) => { event.preventDefault(); commitText() }} />
@@ -549,7 +549,7 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
                 if (event.key === 'Escape') { event.preventDefault(); cancelText() }
                 if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); commitText() }
               }}
-              className="inknote-text-editor absolute resize-none rounded-[2px] border border-[var(--accent)] bg-transparent p-0 outline-none"
+              className="inknote-text-editor absolute z-[calc(var(--z-float)_+_1)] resize-none rounded-[2px] border border-[var(--accent)] bg-transparent p-0 outline-none"
               style={{
                 left: editing.screen.left,
                 top: editing.screen.top,
@@ -567,13 +567,12 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
                   ? `color-mix(in srgb, ${editing.item.hl} 55%, transparent)`
                   : 'color-mix(in oklab, var(--bg-overlay) 88%, transparent)',
                 fontFamily: cssFont(settings),
-                zIndex: 'calc(var(--z-float) + 1)',
               }}
             />
           )}
         </div>
         {nextPage && (
-          <div style={{ aspectRatio: `${note.pageWidth} / ${note.pageHeight}`, width: 'min(100%, 860px)' }} className="shrink-0">
+          <div className="w-[min(100%,860px)] shrink-0" style={{ aspectRatio: `${note.pageWidth} / ${note.pageHeight}` }}>
             <PagePreview page={nextPage} note={note} settings={settings} label={`${t('inknote.page.next')} ${pageIndex + 2}`} onSelect={onNextPage}/>
           </div>
         )}

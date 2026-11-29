@@ -209,7 +209,7 @@ export function PresentationOverlay({ note, pages, initialIndex, onClose }: {
         <IconButton label={t('inknote.presentation.exit')} size="sm" onClick={() => void requestClose()}><X size={16}/></IconButton>
       </div>
       <div
-        className="relative flex min-h-0 flex-1 touch-none select-none items-center justify-center overflow-hidden p-4"
+        className={cn('relative flex min-h-0 flex-1 touch-none select-none items-center justify-center overflow-hidden p-4', tool === 'annotate' ? 'cursor-crosshair' : 'cursor-default')}
         onPointerDown={(event) => {
           swipe.current = { x: event.clientX, y: event.clientY }
           if (tool === 'annotate') {
@@ -244,9 +244,8 @@ export function PresentationOverlay({ note, pages, initialIndex, onClose }: {
         }}
         onPointerLeave={() => setLaser(null)}
         onDoubleClick={(event) => { if (event.target === event.currentTarget) void requestClose() }}
-        style={{ cursor: tool === 'annotate' ? 'crosshair' : 'default' }}
       >
-        <div ref={stageRef} className="relative max-h-full max-w-full" style={{ aspectRatio: `${note.pageWidth} / ${note.pageHeight}`, width: 'min(100%, 1400px)' }}>
+        <div ref={stageRef} className="relative max-h-full w-[min(100%,1400px)] max-w-full" style={{ aspectRatio: `${note.pageWidth} / ${note.pageHeight}` }}>
           <canvas ref={canvasRef} className="block size-full bg-white shadow-2xl" aria-label={note.title}/>
           <canvas ref={overlayRef} className="pointer-events-none absolute inset-0 size-full"/>
         </div>
