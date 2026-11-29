@@ -16,6 +16,8 @@ import { installTestGlobals } from '../../lib/test-render'
 import { api } from '../../lib/api'
 import { RequestLogsView } from './RequestLogsView'
 import { RequestStatsView } from './RequestStatsView'
+import { ChatApp } from './ChatApp'
+import { useAssistant } from './assistant-store'
 import { csvCell, toCsv } from './request-log-shared'
 
 vi.mock('../../components/chart-canvas', () => ({
@@ -62,6 +64,18 @@ afterEach(() => {
 })
 
 describe('the request log screen', () => {
+  it('keeps the row operation menu fixed while a phone scrolls the columns', async () => {
+    const original = useAssistant.getState()
+    useAssistant.setState({ ...original, loaded: true, loading: false, view: 'logs', bootstrap: vi.fn(async () => undefined) })
+    vi.spyOn(api.assistant, 'requestLogs').mockResolvedValue({ logs: [entry()], total: 1, page: 1, pageSize: 25 })
+    await show(createElement(ChatApp))
+    await vi.waitFor(() => expect(document.body.querySelector('[data-request-logs]')).toBeTruthy())
+    const wrapper = document.body.querySelector<HTMLElement>('[data-request-logs]')!
+    expect(wrapper.className).toContain('sticky')
+    expect(wrapper.className).toContain('right-0')
+    useAssistant.setState(original, true)
+  })
+
   it('offers the filters the worker supports and shows a page with its total', async () => {
     const requestLogs = vi.spyOn(api.assistant, 'requestLogs').mockResolvedValue({
       logs: [entry(), entry({ id: 'log-2', ok: false, errorKind: 'auth', errorMessage: 'refused', attempt: 2 })],

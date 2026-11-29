@@ -17,10 +17,11 @@ import { initI18n, t } from '../../lib/i18n'
 import { installTestGlobals } from '../../lib/test-render'
 import { ConversationList } from './ChatView'
 import { useAssistant } from './assistant-store'
+import { api } from '../../lib/api'
 
 vi.mock('../../lib/api', () => ({
   ApiError: class ApiError extends Error {},
-  api: { assistant: {} },
+  api: { assistant: { conversations: vi.fn() } },
 }))
 
 const original = useAssistant.getState()
@@ -125,4 +126,21 @@ describe('the conversation search box', () => {
     expect(input.getAttribute('aria-invalid')).toBe('true')
     expect(container.textContent).toContain(t('filter.regex_syntax'))
   })
+
+  it('shows a retryable refusal instead of calling stale results current', async () => {
+    vi.mocked(api.assistant.conversations).mockRejectedValueOnce(new Error('search offline'))
+    useAssistant.setState({
+      conversations: [{ id: 'c1', title: 'Old result', updatedAt: 1 } as AssistantState['conversations'][number]],
+      conversationQuery: 'new query',
+      conversationsError: null,
+    })
+    await act(async () => { await useAssistant.getState().loadConversations() })
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(t('assistant.chat.load_failed'))
+    expect(container.textContent).toContain('Old result')
+    const retry = [...container.querySelectorAll<HTMLButtonElement>('button')]
+      .find((node) => node.textContent?.includes(t('common.retry')))
+    expect(retry).toBeTruthy()
+  })
 })
+
+type AssistantState = ReturnType<typeof useAssistant.getState>

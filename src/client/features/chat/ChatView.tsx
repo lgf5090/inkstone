@@ -19,7 +19,7 @@ import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
 import { COPY_RESET_MS } from '../../lib/motion'
 import { dayKey, formatDay, formatInZone } from './time-format'
-import { LoadFailure, modelOptionLabel } from './assistant-settings-shared'
+import { LoadFailure, SaveFailure, modelOptionLabel, refusalFor } from './assistant-settings-shared'
 import { isImeComposing } from '../../lib/ime'
 import { relativeTime } from '../../lib/time'
 import { useDebouncedDraft, useMediaQuery } from '../../lib/hooks'
@@ -61,7 +61,7 @@ import { Resizer } from '../shell/Resizer'
 import { copyText } from '../../lib/clipboard'
 import { useNotes } from '../../store/notes'
 import { MarkdownBody } from '../preview/MarkdownBody'
-import { attachmentTargetOf, chatModels, MAX_LOADED_MESSAGES, PASTE_FILE_MIN_CHARS, streamInterruptedLine, useAssistant, type AssistantView } from './assistant-store'
+import { attachmentTargetOf, chatModels, MAX_LOADED_MESSAGES, PASTE_FILE_MIN_CHARS, streamInterruptedLine, useAssistant, type AssistantView, type WriteFailure } from './assistant-store'
 import { MessageMenu, useMessageMenu } from './MessageMenu'
 import { saveMessageAsTask } from './save-as-task'
 import { AssistantBubble, CHAT_MENTION_LINKS } from './MessageParts'
@@ -419,6 +419,8 @@ export function ChatView() {
   }, [])
   const navigatorRef = useRef<HTMLButtonElement>(null)
   const [navigatorOpen, setNavigatorOpen] = useState(false)
+  const headerMenuRef = useRef<HTMLButtonElement>(null)
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false)
   useEffect(() => {
     if (canvasOpen && resourcesOpen) setResourcesOpen(false)
   }, [canvasOpen, resourcesOpen])
@@ -528,6 +530,37 @@ export function ChatView() {
     })),
     [anchors],
   )
+  const headerMenuItems: MenuItem[] = useMemo(() => [
+    {
+      id: 'temporary',
+      label: t('assistant.chat.temporary_start'),
+      disabled: streaming,
+      onSelect: () => {
+        void confirm({
+          title: t('assistant.chat.temporary_confirm_title'),
+          description: t('assistant.chat.temporary_confirm_hint', { days: EPHEMERAL_CONVERSATION_RETENTION_DAYS }),
+          confirmLabel: t('assistant.chat.temporary_start'),
+          tone: 'danger',
+        }).then((agreed) => { if (agreed) startTemporaryConversation() })
+      },
+    },
+    { id: 'voice', label: t('assistant.voice.open'), onSelect: () => setVoiceOpen(true) },
+    {
+      id: 'resources',
+      label: t('assistant.resources.open'),
+      disabled: !activeId,
+      onSelect: () => {
+        setResourcesOpen(true)
+        setCanvasOpen(false)
+      },
+    },
+    {
+      id: 'conversation-settings',
+      label: t('assistant.conversation.settings.open'),
+      disabled: !activeConversation,
+      onSelect: () => setConversationSettingsOpen(true),
+    },
+  ], [activeConversation, activeId, setCanvasOpen, startTemporaryConversation, streaming])
 
   return (
     <div className="flex h-full min-h-0">
@@ -588,14 +621,14 @@ export function ChatView() {
           </span>
           {activeProject && (
             <span
-              className="shrink-0 rounded-[var(--r-sm)] bg-[var(--bg-inset)] px-1.5 py-0.5 text-[length:var(--text-10)] text-[var(--text-quaternary)]"
+              className="hidden max-w-[120px] truncate rounded-[var(--r-sm)] bg-[var(--bg-inset)] px-1.5 py-0.5 text-[length:var(--text-10)] text-[var(--text-quaternary)] md:inline-block"
               title={t('assistant.chat.in_project', { name: activeProject.name })}
             >
               {activeProject.name}
             </span>
           )}
           {originNoteId && (
-            <span className="group/origin inline-flex shrink-0 items-center overflow-hidden rounded-[var(--r-sm)] bg-[var(--bg-inset)]">
+            <span className="group/origin hidden shrink-0 items-center overflow-hidden rounded-[var(--r-sm)] bg-[var(--bg-inset)] md:inline-flex">
               <button
                 type="button"
                 onClick={() => openNote(originNoteId)}
@@ -622,7 +655,7 @@ export function ChatView() {
           )}
           {ephemeral && (
             <span
-              className="shrink-0 rounded-[var(--r-sm)] bg-[var(--bg-inset)] px-1.5 py-0.5 text-[length:var(--text-10)] text-[var(--text-quaternary)]"
+              className="hidden shrink-0 rounded-[var(--r-sm)] bg-[var(--bg-inset)] px-1.5 py-0.5 text-[length:var(--text-10)] text-[var(--text-quaternary)] md:inline-block"
               title={t('assistant.chat.temporary_hint', { days: EPHEMERAL_CONVERSATION_RETENTION_DAYS })}
             >
               {t('assistant.chat.temporary')}
@@ -631,67 +664,81 @@ export function ChatView() {
           <div className="ml-auto flex shrink-0 items-center gap-1">
             {/* How full this thread is, worn where the other facts about it already live. */}
             <ContextUsageRing />
-            <Tooltip label={t('assistant.chat.temporary_start.tip')} side="bottom">
-              <IconButton
-                label={t('assistant.chat.temporary_start')}
-                size="sm"
-                disabled={streaming}
-                // The thread on screen is emptied by this press, so it is asked for first — the same
-                // courtesy the row's own delete control pays. A native dialog is not an option.
-                onClick={() => {
-                  void confirm({
-                    title: t('assistant.chat.temporary_confirm_title'),
-                    description: t('assistant.chat.temporary_confirm_hint', { days: EPHEMERAL_CONVERSATION_RETENTION_DAYS }),
-                    confirmLabel: t('assistant.chat.temporary_start'),
-                    tone: 'danger',
-                  }).then((agreed) => {
-                    if (agreed) startTemporaryConversation()
-                  })
-                }}
-              >
-                <Ghost size={15} />
-              </IconButton>
-            </Tooltip>
-            {/* Voice is not the composer's microphone: this door opens a conversation, and the icon
-                says so where a reader already looks for surfaces beside the thread. */}
-            <Tooltip label={t('assistant.voice.open')} side="bottom">
-              <IconButton
-                label={t('assistant.voice.open')}
-                size="sm"
-                onClick={() => setVoiceOpen(true)}
-              >
-                <AudioLines size={15} />
-              </IconButton>
-            </Tooltip>
-            {/* The conversation's resources — links, files, tools and drafts — in the slot beside the
-                thread. It follows the calendar of the open conversation, not the account. */}
-            <Tooltip label={t('assistant.resources.open')} side="bottom">
-              <IconButton
-                label={t('assistant.resources.open')}
-                size="sm"
-                active={resourcesOpen}
-                disabled={!activeId}
-                onClick={() => {
-                  const next = !resourcesOpen
-                  setResourcesOpen(next)
-                  if (next) setCanvasOpen(false)
-                }}
-              >
-                <ListTree size={15} />
-              </IconButton>
-            </Tooltip>
-            {/* This thread's own model and sampling rules, kept out of the composer because they are
-                decisions about the conversation rather than about one question. */}
-            <Tooltip label={t('assistant.conversation.settings.open')} side="bottom">
-              <IconButton
-                label={t('assistant.conversation.settings.open')}
-                size="sm"
-                disabled={!activeConversation}
-                onClick={() => setConversationSettingsOpen(true)}
-              >
-                <Settings2 size={15} />
-              </IconButton>
-            </Tooltip>
+            {railWide && (
+              <>
+                <Tooltip label={t('assistant.chat.temporary_start.tip')} side="bottom">
+                  <IconButton
+                    label={t('assistant.chat.temporary_start')}
+                    size="sm"
+                    disabled={streaming}
+                    onClick={() => {
+                      void confirm({
+                        title: t('assistant.chat.temporary_confirm_title'),
+                        description: t('assistant.chat.temporary_confirm_hint', { days: EPHEMERAL_CONVERSATION_RETENTION_DAYS }),
+                        confirmLabel: t('assistant.chat.temporary_start'),
+                        tone: 'danger',
+                      }).then((agreed) => {
+                        if (agreed) startTemporaryConversation()
+                      })
+                    }}
+                  >
+                    <Ghost size={15} />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip label={t('assistant.voice.open')} side="bottom">
+                  <IconButton label={t('assistant.voice.open')} size="sm" onClick={() => setVoiceOpen(true)}>
+                    <AudioLines size={15} />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip label={t('assistant.resources.open')} side="bottom">
+                  <IconButton
+                    label={t('assistant.resources.open')}
+                    size="sm"
+                    active={resourcesOpen}
+                    disabled={!activeId}
+                    onClick={() => {
+                      const next = !resourcesOpen
+                      setResourcesOpen(next)
+                      if (next) setCanvasOpen(false)
+                    }}
+                  >
+                    <ListTree size={15} />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip label={t('assistant.conversation.settings.open')} side="bottom">
+                  <IconButton
+                    label={t('assistant.conversation.settings.open')}
+                    size="sm"
+                    disabled={!activeConversation}
+                    onClick={() => setConversationSettingsOpen(true)}
+                  >
+                    <Settings2 size={15} />
+                  </IconButton>
+                </Tooltip>
+              </>
+            )}
+            {!railWide && (
+              <>
+                <IconButton
+                  ref={headerMenuRef}
+                  label={t('common.more_actions')}
+                  size="sm"
+                  active={headerMenuOpen}
+                  onClick={() => setHeaderMenuOpen((open) => !open)}
+                >
+                  <MoreHorizontal size={15} />
+                </IconButton>
+                <Menu
+                  anchor={headerMenuRef}
+                  open={headerMenuOpen}
+                  onClose={() => setHeaderMenuOpen(false)}
+                  items={headerMenuItems}
+                  width={240}
+                  align="end"
+                  label={t('common.more_actions')}
+                />
+              </>
+            )}
             {/* A toggle owes the reader which way it is about to go: naming the panel says only what the
                 button belongs to, and the button already looks pressed when the panel is up. */}
             <Tooltip label={canvasOpen ? t('assistant.canvas.close') : t('assistant.canvas.show.tip')} side="bottom">
@@ -736,7 +783,10 @@ export function ChatView() {
                 <Search size={15} />
               </IconButton>
             </Tooltip>
-            <Button size="sm" variant="ghost" icon={<Plus size={14} />} onClick={newConversation} disabled={streaming}>
+            <IconButton label={t('assistant.chat.new')} size="sm" onClick={newConversation} disabled={streaming} className="md:hidden">
+              <Plus size={15} />
+            </IconButton>
+            <Button size="sm" variant="ghost" icon={<Plus size={14} />} onClick={newConversation} disabled={streaming} className="hidden md:inline-flex">
               {t('assistant.chat.new')}
             </Button>
           </div>
@@ -1365,13 +1415,11 @@ export function UserBubble({
           // subscribed row above answers without waiting for an unrelated render.
           canBranch={!isLatestMessage}
           onClose={() => setDraft(null)}
-          onSave={(content, keepBranch) => {
-            setDraft(null)
-            // The turn re-answers itself: the dialog has nothing left to hold, and the replaced answer
-            // arrives in the thread like any other.
+          onSave={async (content, keepBranch) => {
             const edit = useAssistant.getState().editMessage
-            if (keepBranch) void edit(messageId, content, { keepBranch: true })
-            else void edit(messageId, content)
+            if (keepBranch) await edit(messageId, content, { keepBranch: true })
+            else await edit(messageId, content)
+            return useAssistant.getState().messages.find((message) => message.id === messageId)?.content === content
           }}
         />
       )}
@@ -1391,39 +1439,59 @@ function EditMessageDialog({ text, canBranch = false, onClose, onSave }: {
   /** Whether the turns below this one can be kept as a branch. False for the newest turn. */
   canBranch?: boolean
   onClose: () => void
-  onSave: (content: string, keepBranch: boolean) => void
+  onSave: (content: string, keepBranch: boolean) => Promise<boolean>
 }) {
   const [value, setValue] = useState(text)
+  const [saving, setSaving] = useState(false)
+  const [failure, setFailure] = useState<WriteFailure | null>(null)
   const trimmed = value.trim()
   const unchanged = !trimmed || trimmed === text.trim()
+  const save = async (keepBranch: boolean) => {
+    if (saving || unchanged) return
+    setSaving(true)
+    setFailure(null)
+    try {
+      if (await onSave(trimmed, keepBranch)) onClose()
+      else setFailure(refusalFor(null))
+    } catch (error) {
+      setFailure({ headline: t('assistant.toast.failed'), detail: error instanceof Error ? error.message : null })
+    } finally {
+      setSaving(false)
+    }
+  }
   return (
     <Modal
       open
-      onClose={onClose}
+      onClose={() => { if (!saving) onClose() }}
       title={t('assistant.chat.edit_message_title')}
       description={t('assistant.chat.edit_message_hint')}
       width={480}
       footer={(
         <>
-          <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
+          <Button variant="secondary" disabled={saving} onClick={onClose}>{t('common.cancel')}</Button>
           {canBranch && (
-            <Button variant="ghost" disabled={unchanged} onClick={() => onSave(trimmed, true)}>
+            <Button variant="ghost" disabled={unchanged || saving} onClick={() => void save(true)}>
               {t('assistant.chat.edit_keep_branch')}
             </Button>
           )}
-          <Button variant="primary" disabled={unchanged} onClick={() => onSave(trimmed, false)}>
+          <Button variant="primary" disabled={unchanged || saving} onClick={() => void save(false)}>
             {t('assistant.chat.edit_message_save')}
           </Button>
         </>
       )}
     >
-      <Textarea
-        autoFocus
-        rows={6}
-        aria-label={t('assistant.chat.edit_message_title')}
-        value={value}
-        onChange={(event) => setValue(event.target.value)}
-      />
+      <div className="space-y-2">
+        {failure && <SaveFailure failure={failure} />}
+        <Textarea
+          autoFocus
+          rows={6}
+          aria-label={t('assistant.chat.edit_message_title')}
+          aria-invalid={failure ? true : undefined}
+          value={value}
+          disabled={saving}
+          onChange={(event) => setValue(event.target.value)}
+        />
+      </div>
     </Modal>
   )
 }
@@ -1453,6 +1521,8 @@ export function ConversationList({ activeId, onPick, focusSearch = 0 }: {
   const loadTaxonomy = useAssistant((state) => state.loadTaxonomy)
   const hasMore = useAssistant((state) => state.conversationsHasMore)
   const loadingMore = useAssistant((state) => state.conversationsLoadingMore)
+  const loadingConversations = useAssistant((state) => state.conversationsLoading)
+  const conversationsError = useAssistant((state) => state.conversationsError)
   const loadMore = useAssistant((state) => state.loadMoreConversations)
   const picks = useAssistant((state) => state.conversationPicks)
   const startPicking = useAssistant((state) => state.startPickingConversations)
@@ -1463,6 +1533,26 @@ export function ConversationList({ activeId, onPick, focusSearch = 0 }: {
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<AssistantConversation | null>(null)
   const [draft, setDraft] = useState('')
+  const [renameSaving, setRenameSaving] = useState(false)
+  const [renameFailure, setRenameFailure] = useState<WriteFailure | null>(null)
+  const commitRename = async () => {
+    if (!renaming || !draft.trim() || renameSaving) return
+    const title = draft.trim()
+    setRenameSaving(true)
+    setRenameFailure(null)
+    try {
+      await renameConversation(renaming.id, title)
+      if (useAssistant.getState().conversations.some((entry) => entry.id === renaming.id && entry.title === title)) {
+        setRenaming(null)
+      } else {
+        setRenameFailure(refusalFor(null))
+      }
+    } catch (error) {
+      setRenameFailure({ headline: t('assistant.toast.failed'), detail: error instanceof Error ? error.message : null })
+    } finally {
+      setRenameSaving(false)
+    }
+  }
   // The box stops typing for `DEBOUNCE.search` before the settled text reaches the store, because a
   // keystroke that commits it there asks the server for the whole list again.
   const { draft: searchDraft, setDraft: setSearchDraft } = useDebouncedDraft(query, (next) => {
@@ -1543,6 +1633,14 @@ export function ConversationList({ activeId, onPick, focusSearch = 0 }: {
       </div>
       <ConversationTabStrip />
       <ConversationTaxonomyPanel onOpen={onPick} />
+      {conversationsError && (
+        <div role="alert" className="mx-2 mb-1 flex items-center gap-2 rounded-[var(--r-md)] border border-[var(--danger)] bg-[var(--bg-surface)] px-2 py-1.5 text-[length:var(--text-11)] text-[var(--danger)]">
+          <span className="min-w-0 flex-1 break-words">{t('assistant.chat.load_failed')}{conversationsError ? `: ${conversationsError}` : ''}</span>
+          <Button size="sm" variant="secondary" loading={loadingConversations} onClick={() => { void useAssistant.getState().loadConversations() }}>
+            {t('common.retry')}
+          </Button>
+        </div>
+      )}
       <nav
         aria-label={t('assistant.chat.list')}
         // The list is paged, so reaching the bottom is what asks for the next page. The margin is a
@@ -1624,37 +1722,36 @@ export function ConversationList({ activeId, onPick, focusSearch = 0 }: {
 
       <Modal
         open={!!renaming}
-        onClose={() => setRenaming(null)}
+        onClose={() => { if (!renameSaving) setRenaming(null) }}
         title={t('assistant.chat.rename')}
         width={380}
         footer={(
           <>
-            <Button variant="ghost" onClick={() => setRenaming(null)}>{t('common.cancel')}</Button>
-            <Button
-              onClick={() => {
-                if (renaming && draft.trim()) void renameConversation(renaming.id, draft.trim())
-                setRenaming(null)
-              }}
-            >
+            <Button variant="ghost" disabled={renameSaving} onClick={() => setRenaming(null)}>{t('common.cancel')}</Button>
+            <Button disabled={renameSaving || !draft.trim()} onClick={() => void commitRename()}>
               {t('common.save')}
             </Button>
           </>
         )}
       >
-        <Input
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          maxLength={200}
-          autoFocus
-          aria-label={t('assistant.chat.rename')}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-              event.preventDefault()
-              if (renaming && draft.trim()) void renameConversation(renaming.id, draft.trim())
-              setRenaming(null)
-            }
-          }}
-        />
+        <div className="space-y-2">
+          {renameFailure && <SaveFailure failure={renameFailure} />}
+          <Input
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            maxLength={200}
+            autoFocus
+            disabled={renameSaving}
+            invalid={!!renameFailure}
+            aria-label={t('assistant.chat.rename')}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                event.preventDefault()
+                void commitRename()
+              }
+            }}
+          />
+        </div>
       </Modal>
     </div>
   )
@@ -2181,6 +2278,7 @@ ${current}` : seed))
   const [triggerRows, setTriggerRows] = useState<TriggerRow[]>([])
   const [triggerIndex, setTriggerIndex] = useState(0)
   const [triggerBusy, setTriggerBusy] = useState(false)
+  const [triggerFailure, setTriggerFailure] = useState<string | null>(null)
   // Every keystroke asks again, and the answers come back in whatever order the network chose. Each lookup
   // stamps itself with the number it was asked under, so an older response cannot write the panel a newer
   // query did not ask for — nor clear the loading flag a request still in flight owns.
@@ -2329,13 +2427,23 @@ ${current}` : seed))
     // nothing — not its rows, and not the end of the loading flag a newer request is still holding.
     const current = () => triggerRequest.current === request
     setTriggerIndex(0)
+    setTriggerFailure(null)
     if (next.sigil === '/') {
       // A server that has not been listed yet is awaited rather than skipped: showing the built-ins alone
       // would read as if the reader's own tools had disappeared.
       const offered = mcpServers.filter((server) => server.enabled && server.toolMode !== 'off')
       const pending = offered.length > 0 && mcpCatalog.length === 0
       setTriggerBusy(pending)
-      if (pending) await loadMcp()
+      if (pending) {
+        try {
+          await loadMcp()
+        } catch (error) {
+          if (current()) setTriggerFailure(error instanceof Error ? error.message : t('assistant.toast.failed'))
+          return
+        } finally {
+          if (current()) setTriggerBusy(false)
+        }
+      }
       if (!current()) return
       // The reader's own MCP tools sit beside the built-in ones, marked by their namespaced name so the
       // row says which server it came from. A tool switched off in settings, or one on a server that is off
@@ -2396,10 +2504,11 @@ ${current}` : seed))
         // or a row the server found would be dropped because its title does not repeat the query.
         if (current()) setTriggerRows([...notes, ...filterRows([...folders, ...agents, ...modelRows], next.query)].slice(0, 8))
       }
-    } catch {
-      // A failed lookup leaves the panel empty rather than closing it: the reader is still typing, and a
-      // panel that vanishes under them reads as the app ignoring the trigger.
-      if (current()) setTriggerRows([])
+    } catch (error) {
+      if (current()) {
+        setTriggerRows([])
+        setTriggerFailure(error instanceof Error ? error.message : t('assistant.toast.failed'))
+      }
     } finally {
       if (current()) setTriggerBusy(false)
     }
@@ -2410,7 +2519,10 @@ ${current}` : seed))
     const found = detectTrigger(next, caret)
     setTrigger(found)
     if (found) void loadTriggerRows(found)
-    else setTriggerRows([])
+    else {
+      setTriggerRows([])
+      setTriggerFailure(null)
+    }
   }
 
   /** Splice the trigger token out, then apply what the reader chose. */
@@ -2589,7 +2701,14 @@ ${current}` : seed))
   return (
     <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-base)] px-3 pb-3 pt-2.5 md:px-6">
       <div className="mx-auto w-full max-w-[720px]">
-        {trigger && (
+        {trigger && (triggerFailure ? (
+          <div role="alert" className="mb-1 flex items-center gap-2 rounded-[var(--r-md)] border border-[var(--danger)] bg-[var(--bg-surface)] px-3 py-2 text-[length:var(--text-12)] text-[var(--danger)]">
+            <span className="min-w-0 flex-1 break-words">{t('assistant.toast.failed')}{triggerFailure ? `: ${triggerFailure}` : ''}</span>
+            <Button size="sm" variant="secondary" onClick={() => { if (trigger) void loadTriggerRows(trigger) }}>
+              {t('common.retry')}
+            </Button>
+          </div>
+        ) : (
           <TriggerPanel
             sigil={trigger.sigil}
             rows={triggerRows}
@@ -2598,7 +2717,7 @@ ${current}` : seed))
             onHover={setTriggerIndex}
             onPick={pickTriggerRow}
           />
-        )}
+        ))}
         {queued.length > 0 && (
           <div role="status" className="mb-1 flex flex-wrap items-center gap-1 px-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
             <span>{t('assistant.chat.queue_waiting', { count: queued.length })}</span>
@@ -2660,7 +2779,6 @@ ${current}` : seed))
           <span
             id="ink-composer-count"
             className="block px-2 text-right text-[length:var(--text-11)] tabular-nums text-[var(--text-quaternary)]"
-            aria-live="polite"
           >
             {t('assistant.chat.character_count', { count: value.length, max: 16_000 })}
           </span>

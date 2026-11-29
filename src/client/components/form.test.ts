@@ -77,7 +77,7 @@ describe('CommitNumberInput', () => {
 })
 
 describe('Slider', () => {
-  it('coalesces a burst of steps into one write per frame', async () => {
+  it('coalesces a drag into one write when the pointer is released', async () => {
     const onChange = vi.fn()
     const input = renderSlider(onChange)
     act(() => {
@@ -85,8 +85,9 @@ describe('Slider', () => {
       drag(input, 30)
       drag(input, 40)
     })
-    expect(onChange).not.toHaveBeenCalled()
     await act(() => nextFrame())
+    expect(onChange).not.toHaveBeenCalled()
+    await release(input)
     expect(onChange).toHaveBeenCalledTimes(1)
     expect(onChange).toHaveBeenCalledWith(40)
   })
@@ -111,13 +112,33 @@ describe('Slider', () => {
     expect(onChange).toHaveBeenCalledTimes(1)
   })
 
+  it('commits on blur and ignores the later pointer release', async () => {
+    const onChange = vi.fn()
+    const input = renderSlider(onChange)
+    await dragTo(input, 55)
+    await act(async () => { input.dispatchEvent(new FocusEvent('focusout', { bubbles: true })) })
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onChange).toHaveBeenLastCalledWith(55)
+    await release(input)
+    expect(onChange).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the draft after a refused save so it can be retried', async () => {
+    const onChange = vi.fn()
+    const input = renderSlider(onChange)
+    await dragTo(input, 63)
+    await release(input)
+    expect(input.value).toBe('63')
+    expect(input.getAttribute('aria-valuetext')).toBe('63')
+  })
+
   it('writes again for the next drag after a release', async () => {
     const onChange = vi.fn()
     const input = renderSlider(onChange)
     await dragTo(input, 30)
     await release(input)
     await dragTo(input, 45)
-    await act(() => nextFrame())
+    await release(input)
     expect(onChange.mock.calls.map((call) => call[0])).toEqual([30, 45])
   })
 

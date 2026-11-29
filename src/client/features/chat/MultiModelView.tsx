@@ -202,10 +202,12 @@ function PaneBody({ messages, live, files, loading, error, empty }: {
   error: string | null
   empty: string
 }) {
-  const endRef = useRef<HTMLDivElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const stickToBottom = useRef(true)
   const lastText = live?.text ?? messages.at(-1)?.content ?? ''
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: 'end' })
+    const body = bodyRef.current
+    if (body && stickToBottom.current) body.scrollTop = body.scrollHeight
   }, [messages.length, lastText, live?.done])
   if (loading && !messages.length) {
     return <div className="flex flex-1 items-center justify-center text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('assistant.panes.loading')}</div>
@@ -217,7 +219,14 @@ function PaneBody({ messages, live, files, loading, error, empty }: {
     return <p className="px-2 py-5 text-center text-[length:var(--text-11)] leading-relaxed text-[var(--text-quaternary)]">{empty}</p>
   }
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2.5 py-3">
+    <div
+      ref={bodyRef}
+      onScroll={(event) => {
+        const body = event.currentTarget
+        stickToBottom.current = body.scrollHeight - body.scrollTop - body.clientHeight < 80
+      }}
+      className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2.5 py-3"
+    >
       {messages.map((message) => message.role === 'user' ? (
         <UserLine key={message.id} text={message.content} attachments={message.attachments ?? []} files={files} />
       ) : (
@@ -248,7 +257,7 @@ function PaneBody({ messages, live, files, loading, error, empty }: {
           />
         </>
       )}
-      <div ref={endRef} />
+      <div aria-hidden />
     </div>
   )
 }

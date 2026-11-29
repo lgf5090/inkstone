@@ -213,6 +213,38 @@ describe('the multi-model workspace', () => {
 })
 
 describe('the pane grid', () => {
+  it('only follows an answer when this pane was already at the bottom', () => {
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: scrollIntoView, configurable: true })
+    act(() => { root!.render(createElement(MultiModelView, { messages: [message()], live: null, fileIndex: {} })) })
+    const body = host.querySelector<HTMLElement>('[data-multi-pane="main"] .overflow-y-auto')!
+    Object.defineProperties(body, {
+      scrollHeight: { value: 1000, configurable: true },
+      clientHeight: { value: 200, configurable: true },
+      scrollTop: { value: 100, writable: true, configurable: true },
+    })
+    act(() => { body.dispatchEvent(new Event('scroll')) })
+    act(() => {
+      root!.render(createElement(MultiModelView, {
+        messages: [message(), message({ id: 'a1', role: 'assistant', content: 'new answer' })], live: null, fileIndex: {},
+      }))
+    })
+    expect(body.scrollTop).toBe(100)
+    body.scrollTop = 800
+    act(() => { body.dispatchEvent(new Event('scroll')) })
+    act(() => {
+      root!.render(createElement(MultiModelView, {
+        messages: [message(), message({ id: 'a1', role: 'assistant', content: 'new answer' }), message({ id: 'u2', role: 'user', content: 'next' })],
+        live: null, fileIndex: {},
+      }))
+    })
+    expect(body.scrollTop).toBe(1000)
+    expect(scrollIntoView).not.toHaveBeenCalled()
+  })
+
   it('draws two, three, four and six panes from the same layout state', () => {
     host = document.createElement('div')
     document.body.append(host)

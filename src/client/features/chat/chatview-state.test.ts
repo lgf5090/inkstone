@@ -18,7 +18,7 @@ import { DEFAULT_ASSISTANT_SETTINGS, type AssistantMessage, type AssistantSource
 import { initI18n, t } from '../../lib/i18n'
 import { installTestGlobals } from '../../lib/test-render'
 import { useAssistant } from './assistant-store'
-import { ChatComposer, ChatView } from './ChatView'
+import { ChatComposer, ChatView, ConversationList } from './ChatView'
 
 const harness = vi.hoisted(() => ({
   /** What `api.search` answers with, decided per case; the `@` trigger's only lookup. */
@@ -493,5 +493,81 @@ describe('the citations an answer was built on', () => {
   it('reaches a stored answer too, which is the copy the thread is reopened to', async () => {
     await mountView({ messages: [...THREAD, message({ id: 'm-cited', role: 'assistant', content: 'Sourced.', sources: [PAGE] })] })
     expect(sourcesOf('m-cited')).toEqual([PAGE])
+  })
+})
+
+describe('composer status and header responsiveness', () => {
+  it('does not announce the character count on every keystroke', async () => {
+    await mountComposer()
+    const count = document.body.querySelector('#ink-composer-count')
+    expect(count?.textContent).toContain('/ 16000')
+    expect(count?.getAttribute('aria-live')).toBeNull()
+    expect(count?.closest('[aria-live]')).toBeNull()
+  })
+
+  it('names a failed trigger lookup and retries the same query', async () => {
+    harness.search = vi.fn(async () => { throw new Error('search offline') })
+    await mountComposer()
+    await type('@missing')
+    expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(t('assistant.toast.failed'))
+    const retry = byText(t('common.retry'))
+    expect(retry).toBeTruthy()
+    const asked = vi.mocked(harness.search).mock.calls.length
+    await click(retry, 'the trigger retry')
+    expect(vi.mocked(harness.search).mock.calls.length).toBe(asked + 1)
+    expect(vi.mocked(harness.search).mock.calls.at(-1)?.[0]).toBe('missing')
+  })
+
+  it('moves secondary header actions into a menu and truncates the project', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+    const projectName = 'A project name that cannot fit beside the thread title on a phone'
+    await mountView({
+      conversations: [{
+        id: 'c1', title: 'First thread', projectId: 'p1', updatedAt: 2,
+      } as AssistantState['conversations'][number]],
+      projects: [{ id: 'p1', name: projectName } as AssistantState['projects'][number]],
+    })
+    const project = [...document.body.querySelectorAll<HTMLElement>('span')]
+      .find((node) => node.textContent === projectName)
+    expect(project?.className).toContain('truncate')
+    expect(project?.className).toContain('max-w-')
+    const more = byAria(t('common.more_actions'))
+    expect(more).toBeTruthy()
+    expect(byAria(t('assistant.voice.open'))).toBeUndefined()
+    expect(byAria(t('assistant.conversation.settings.open'))).toBeUndefined()
+    await click(more, 'the header actions menu')
+    expect(document.body.querySelector('[role="menu"]')?.textContent).toContain(t('assistant.voice.open'))
+    expect(document.body.querySelector('[role="menu"]')?.textContent).toContain(t('assistant.conversation.settings.open'))
+  })
+})
+
+describe('renaming a conversation', () => {
+  it('keeps the draft and dialog after a refused rename', async () => {
+    const renameConversation = vi.fn(async () => { throw new Error('rename refused') })
+    useAssistant.setState({
+      ...original,
+      conversations: [{ id: 'c1', title: 'First thread', updatedAt: 2 } as AssistantState['conversations'][number]],
+      conversationQuery: '',
+      loadTaxonomy: vi.fn(async () => undefined),
+      loadFlagged: vi.fn(async () => undefined),
+      setConversationQuery: vi.fn(async () => undefined),
+      renameConversation,
+    })
+    await act(async () => { root.render(createElement(ConversationList, { activeId: 'c1', onPick: () => undefined })) })
+    await click(byAria(t('assistant.chat.options', { title: 'First thread' })), 'the conversation options')
+    await click(byText(t('assistant.chat.rename')), 'the rename action')
+    const input = document.body.querySelector<HTMLInputElement>('input:not([type="search"])')
+    expect(input).toBeTruthy()
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+      setter?.call(input, 'A better title')
+      input!.dispatchEvent(new Event('input', { bubbles: true }))
+      input!.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await act(async () => { input!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    expect(renameConversation).toHaveBeenCalledWith('c1', 'A better title')
+    expect(document.body.querySelector('[role="dialog"]')).toBeTruthy()
+    expect(document.body.querySelector<HTMLInputElement>('input:not([type="search"])')?.value).toBe('A better title')
+    await vi.waitFor(() => expect(document.body.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain(t('assistant.toast.failed')))
   })
 })

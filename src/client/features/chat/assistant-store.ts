@@ -245,6 +245,8 @@ interface AssistantState {
   conversationsCursor: string | null
   conversationsHasMore: boolean
   conversationsLoadingMore: boolean
+  conversationsLoading: boolean
+  conversationsError: string | null
   /**
    * The conversations the reader is picking out of the list, or null when not picking.
    *
@@ -805,6 +807,7 @@ interface AssistantState {
  * stream that ends after a newer one began cannot take the newer handle away.
  */
 const inflight = new Map<number, AbortController>()
+const uploadAborts = new Map<string, AbortController>()
 const inflightConversations = new Map<number, string | null>()
 const composerDrafts = new Map<string | null, ComposerDraft>()
 const conversationQueues = new Map<string | null, QueuedTurn[]>()
@@ -1585,7 +1588,7 @@ export function attachmentUploadRefusal(
  * Shared by the first attempt and by the retry: a second code path for "upload again" is how the two
  * drift, and the failure branch here is the one that already knows how to say what went wrong.
  */
-async function uploadAttachment(conversationId: string | null, localId: string, file: File): Promise<void> {
+async function uploadAttachment(conversationId: string | null, localId: string, file: File, signal: AbortSignal): Promise<void> {
   try {
     // A PDF's words are read here, in the browser, because the worker has no parser: the text rides
     // along with the bytes so the model is shown the contents on every later turn too.
@@ -1597,7 +1600,7 @@ async function uploadAttachment(conversationId: string | null, localId: string, 
     const stored = await api.assistant.uploadChatFile(file, (sent, total) => {
       const progress = total > 0 ? sent / total : 0
       updatePending(conversationId, (current) => current.map((entry) => (entry.localId === localId ? { ...entry, progress } : entry)))
-    }, extractedText || undefined)
+    }, extractedText || undefined, signal)
     updatePending(conversationId, (current) => current.map((entry) => (
       entry.localId === localId
         ? { ...entry, id: stored.id, progress: 1, status: 'ready' as const, filename: stored.filename, mime: stored.mime, kind: stored.kind, error: undefined }
@@ -1605,11 +1608,14 @@ async function uploadAttachment(conversationId: string | null, localId: string, 
     )))
     useAssistant.setState((current) => ({ fileIndex: { ...current.fileIndex, [stored.id]: stored } }))
   } catch (error) {
+    if (signal.aborted) return
     const reason = failureLine(error, String(error))
     updatePending(conversationId, (current) => current.map((entry) => (
       entry.localId === localId ? { ...entry, status: 'error' as const, error: reason } : entry
     )))
     useUi.getState().toast({ title: t('assistant.attach.failed'), description: reason, tone: 'danger' })
+  } finally {
+    uploadAborts.delete(localId)
   }
 }
 
@@ -1643,6 +1649,8 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
   conversationsCursor: null,
   conversationsHasMore: false,
   conversationsLoadingMore: false,
+  conversationsLoading: false,
+  conversationsError: null,
   conversationQuery: '',
   ...PERSISTED_DEFAULTS,
   ...loadPersisted(),
@@ -1779,6 +1787,7 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
 
   loadConversations: async () => {
     const token = ++conversationRequest
+    set({ conversationsLoading: true, conversationsError: null })
     try {
       const state = get()
       const query = state.conversationQuery.trim()
@@ -1798,10 +1807,12 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
         conversationsCursor: result.nextCursor,
         conversationsHasMore: result.nextCursor !== null,
         conversationsLoadingMore: false,
+        conversationsLoading: false,
+        conversationsError: null,
       })
     } catch (error) {
       if (token !== conversationRequest) return
-      set({ conversationsLoadingMore: false })
+      set({ conversationsLoadingMore: false, conversationsLoading: false, conversationsError: describeFailure(error).detail ?? t('assistant.chat.load_failed') })
       toast(error)
     }
   },
@@ -2519,7 +2530,9 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
       updatePending(conversationId, (current) => [...current, {
         localId, id: '', filename, mime: prepared.type, size: prepared.size, kind, progress: 0, status: 'uploading' as const, sourceFile: prepared,
       }])
-      await uploadAttachment(conversationId, localId, prepared)
+      const upload = new AbortController()
+      uploadAborts.set(localId, upload)
+      await uploadAttachment(conversationId, localId, prepared, upload.signal)
     }
   },
 
@@ -2548,7 +2561,9 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
     updatePending(conversationId, (current) => current.map((item) => (
       item.localId === localId ? { ...item, status: 'uploading' as const, progress: 0, error: undefined } : item
     )))
-    await uploadAttachment(conversationId, localId, entry.sourceFile)
+    const upload = new AbortController()
+    uploadAborts.set(localId, upload)
+    await uploadAttachment(conversationId, localId, entry.sourceFile, upload.signal)
   },
 
   attachUrl: async (url) => {
@@ -2593,6 +2608,8 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
   dropAttachment: async (localId) => {
     const conversationId = get().activeId
     const entry = get().pending.find((item) => item.localId === localId)
+    uploadAborts.get(localId)?.abort()
+    uploadAborts.delete(localId)
     updatePending(conversationId, (current) => current.filter((item) => item.localId !== localId))
     // Best-effort release of the uploaded copy. The reader asked for the attachment out of the draft and
     // the draft no longer holds it, which is the outcome they can see and act on; a failed server-side
@@ -2603,6 +2620,11 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
   },
 
   clearAttachments: () => {
+    for (const entry of get().pending) {
+      if (entry.status !== 'uploading') continue
+      uploadAborts.get(entry.localId)?.abort()
+      uploadAborts.delete(entry.localId)
+    }
     replaceDraft(get().activeId, { pending: [] })
   },
 

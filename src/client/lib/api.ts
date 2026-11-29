@@ -702,6 +702,7 @@ function uploadChatFileWithProgress(
   file: File,
   onProgress: (sent: number, total: number) => void,
   extractedText?: string,
+  signal?: AbortSignal,
 ): Promise<ChatAttachment> {
   return new Promise((resolve, reject) => {
     const form = new FormData()
@@ -710,6 +711,10 @@ function uploadChatFileWithProgress(
     // bytes so the model is shown the contents on every turn rather than only the one that uploaded it.
     if (extractedText) form.append('text', extractedText)
     const xhr = new XMLHttpRequest()
+    const cleanup = () => signal?.removeEventListener('abort', abort)
+    const abort = () => xhr.abort()
+    if (signal?.aborted) abort()
+    else signal?.addEventListener('abort', abort, { once: true })
     xhr.open('POST', '/api/assistant/files')
     xhr.responseType = 'text'
     xhr.setRequestHeader(CLIENT_HEADER, '1')
@@ -717,6 +722,7 @@ function uploadChatFileWithProgress(
       if (event.lengthComputable) onProgress(event.loaded, event.total)
     }
     xhr.onload = () => {
+      cleanup()
       let body: unknown = null
       try {
         body = JSON.parse(xhr.responseText || 'null') as unknown
@@ -737,8 +743,8 @@ function uploadChatFileWithProgress(
         `Upload failed (${xhr.status}): ${truncateText(file.name, TRANSFER_NAME_MAX_CHARS)}`,
       ))
     }
-    xhr.onerror = () => reject(new Error('The upload could not reach the server.'))
-    xhr.onabort = () => reject(new Error('The upload was cancelled.'))
+    xhr.onerror = () => { cleanup(); reject(new Error('The upload could not reach the server.')) }
+    xhr.onabort = () => { cleanup(); reject(new Error('The upload was cancelled.')) }
     xhr.send(form)
   })
 }
@@ -2426,8 +2432,8 @@ export const api = {
       ),
     pinConversation: (id: string, pinned: boolean) =>
       request<{ conversation: AssistantConversation }>(`/api/assistant/conversations/${id}`, { method: 'PATCH', body: { pinned } }),
-    uploadChatFile: (file: File, onProgress: (sent: number, total: number) => void, extractedText?: string) =>
-      uploadChatFileWithProgress(file, onProgress, extractedText),
+    uploadChatFile: (file: File, onProgress: (sent: number, total: number) => void, extractedText?: string, signal?: AbortSignal) =>
+      uploadChatFileWithProgress(file, onProgress, extractedText, signal),
     chatFileUrl: (id: string) => `/api/assistant/files/${id}`,
     downloadChatFile: (id: string, onProgress: (received: number, total: number) => void) =>
       downloadChatFileWithProgress(id, onProgress),

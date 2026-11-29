@@ -438,31 +438,24 @@ export function Slider({
   showValue?: boolean
   /** The spoken value when the number is not the meaning, e.g. a density step rather than "1". */
   valueText?: string
-  /**
-   * Hand every step straight to the caller instead of coalescing to one write per frame. For a caller
-   * that batches on its own — the gantt's progress bar holds a draft and commits one undo step on
-   * release — the coalescing would swallow the last value, because its own commit runs in the same
-   * event, before the frame that would have delivered it.
-   */
+  /** Hand every step straight to a caller that already batches changes into its own gesture. */
   immediate?: boolean
 }) {
   const [draft, setDraft] = useState<number | null>(null)
-  const pending = useRef(value)
-  const frame = useRef(0)
-  // An immediate slider has no draft of its own: the caller's `value` is the only answer, and a local
-  // copy would go stale the moment the caller batches and settles on something else.
+  const pending = useRef<number | null>(null)
   const shown = immediate ? value : draft ?? value
   const range = max - min
   const rawPct = range > 0 && Number.isFinite(shown) ? ((shown - min) / range) * 100 : 0
   const pct = Math.min(100, Math.max(0, rawPct))
+  useEffect(() => {
+    if (draft !== null && value === draft) setDraft(null)
+  }, [value, draft])
   const commit = () => {
-    if (!frame.current) return
-    cancelAnimationFrame(frame.current)
-    frame.current = 0
-    onChange(pending.current)
-    setDraft(null)
+    if (pending.current === null) return
+    const next = pending.current
+    pending.current = null
+    onChange(next)
   }
-  useEffect(() => () => cancelAnimationFrame(frame.current), [])
   return (
     <div className={cn('flex items-center gap-3', className)}>
       <input
@@ -485,13 +478,9 @@ export function Slider({
           }
           pending.current = next
           setDraft(next)
-          if (frame.current) return
-          frame.current = requestAnimationFrame(() => {
-            frame.current = 0
-            onChange(pending.current)
-          })
         }}
         onPointerUp={commit}
+        onPointerCancel={commit}
         onKeyUp={commit}
         onBlur={commit}
         className="ink-slider h-[18px] flex-1 cursor-pointer appearance-none bg-transparent"

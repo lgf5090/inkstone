@@ -179,6 +179,24 @@ describe('a recording dropped or pasted into the composer', () => {
     expect(deleteChatFile).toHaveBeenCalledWith(stored.id)
   })
 
+  it('aborts an in-flight upload when the reader removes its chip', async () => {
+    let signal: AbortSignal | undefined
+    uploadChatFile.mockImplementationOnce((_file: File, _progress: unknown, _text: unknown, incoming: AbortSignal) => {
+      signal = incoming
+      return new Promise<ChatAttachment>((_resolve, reject) => {
+        incoming.addEventListener('abort', () => reject(new Error('The upload was cancelled.')), { once: true })
+      })
+    })
+    const attaching = attach(NOTE)
+    await vi.waitFor(() => expect(signal).toBeDefined())
+    const localId = rows()[0]!.localId
+    await act(async () => { await useAssistant.getState().dropAttachment(localId) })
+    await attaching
+    expect(signal?.aborted).toBe(true)
+    expect(rows()).toEqual([])
+    expect(deleteChatFile).not.toHaveBeenCalled()
+  })
+
   it('offers no retry, and answers one from any other door with the same no', async () => {
     await attach(RECORDING)
     // The press would change nothing, so it is not drawn; the store still refuses it, because the queue is

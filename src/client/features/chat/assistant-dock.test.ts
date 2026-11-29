@@ -20,6 +20,9 @@ import { useNotes } from '../../store/notes'
 import { AssistantDock } from './AssistantDock'
 import { useAssistant } from './assistant-store'
 import { editorAiAnchor, useEditorAi } from './editor-ai'
+import { api } from '../../lib/api'
+
+const composer = vi.hoisted(() => ({ onSend: undefined as undefined | ((text: string) => Promise<boolean> | void) }))
 
 vi.mock('../../lib/api', () => ({
   ApiError: class ApiError extends Error {},
@@ -35,8 +38,10 @@ vi.mock('../../lib/api', () => ({
 }))
 
 vi.mock('./ChatView', () => ({
-  ChatComposer: ({ onManage }: { onManage?: (view: string) => void }) =>
-    createElement('button', { type: 'button', 'data-composer': '1', onClick: () => onManage?.('settings') }, 'composer'),
+  ChatComposer: ({ onManage, onSend }: { onManage?: (view: string) => void, onSend?: (text: string) => Promise<boolean> | void }) => {
+    composer.onSend = onSend
+    return createElement('button', { type: 'button', 'data-composer': '1', onClick: () => onManage?.('settings') }, 'composer')
+  },
   MessageRow: ({ message }: { message: AssistantMessage }) => createElement('p', { 'data-row': message.id }, message.content),
   UserBubble: ({ text }: { text: string }) => createElement('p', { 'data-live-user': '1' }, text),
 }))
@@ -95,6 +100,29 @@ afterEach(() => {
 })
 
 describe('the docked assistant', () => {
+  it('returns the send promise so a refused draft can be restored', async () => {
+    let finish!: (accepted: boolean) => void
+    const sending = new Promise<boolean>((resolve) => { finish = resolve })
+    await show({ loaded: true, activeId: null, messages: [], messagesReady: true, send: vi.fn(() => sending) })
+    const result = composer.onSend?.('a question')
+    expect(result).toBe(sending)
+    finish(false)
+    await expect(result).resolves.toBe(false)
+  })
+
+  it('shows a retryable load failure when bootstrap is refused', async () => {
+    vi.mocked(api.assistant.settings).mockRejectedValue(new Error('settings offline'))
+    await show({ loaded: false, loading: false, error: null })
+    await vi.waitFor(() => expect(document.body.querySelector('[role="alert"]')).toBeTruthy())
+    expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(t('assistant.chat.load_failed'))
+    const retry = [...document.body.querySelectorAll<HTMLButtonElement>('button')]
+      .find((node) => node.textContent?.trim() === t('common.retry'))
+    expect(retry).toBeTruthy()
+    const asked = vi.mocked(api.assistant.settings).mock.calls.length
+    act(() => { retry!.click() })
+    await vi.waitFor(() => expect(vi.mocked(api.assistant.settings).mock.calls.length).toBe(asked + 1))
+  })
+
   it('shows the thread the chat tab would show', async () => {
     await show({ loaded: true, activeId: 'c1', messages: [ANSWER], messagesReady: true })
     expect(document.body.textContent).toContain(ANSWER.content)

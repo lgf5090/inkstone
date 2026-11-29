@@ -23,7 +23,11 @@ vi.mock('../../components/overlay', async (importOriginal) => {
 })
 
 const original = useAssistant.getState()
-const editMessage = vi.fn(async () => undefined)
+const editMessage = vi.fn(async (_id: string, content: string) => {
+  useAssistant.setState((state) => ({
+    messages: state.messages.map((entry) => entry.id === _id ? { ...entry, content } : entry),
+  }))
+})
 const removeMessage = vi.fn(async () => undefined)
 let root: Root
 let host: HTMLElement
@@ -105,6 +109,36 @@ describe("a stored message of the reader's", () => {
     await type(box!, 'What I meant')
     await click(byText(t('assistant.chat.edit_message_save')))
     expect(editMessage).toHaveBeenCalledWith('m1', 'What I meant')
+  })
+
+  it('keeps the dialog and draft until the edit has actually saved', async () => {
+    useAssistant.setState({ messages: [message()] })
+    let finish!: () => void
+    editMessage.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => { finish = resolve })
+      useAssistant.setState((state) => ({
+        messages: state.messages.map((entry) => entry.id === 'm1' ? { ...entry, content: 'What I meant' } : entry),
+      }))
+    })
+    act(() => { root.render(createElement(MessageRow, { message: message() })) })
+    await click(control(t('assistant.chat.edit_message')))
+    await type(document.body.querySelector<HTMLTextAreaElement>('textarea')!, 'What I meant')
+    await click(byText(t('assistant.chat.edit_message_save')))
+    expect(document.body.querySelector<HTMLTextAreaElement>('textarea')?.value).toBe('What I meant')
+    expect(document.body.querySelector('[role="dialog"]')).toBeTruthy()
+    await act(async () => { finish(); await Promise.resolve() })
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+  })
+
+  it('keeps the failed edit and names the refusal for a screen reader', async () => {
+    editMessage.mockRejectedValueOnce(new Error('edit refused'))
+    act(() => { root.render(createElement(MessageRow, { message: message() })) })
+    await click(control(t('assistant.chat.edit_message')))
+    await type(document.body.querySelector<HTMLTextAreaElement>('textarea')!, 'What I meant')
+    await click(byText(t('assistant.chat.edit_message_save')))
+    expect(document.body.querySelector<HTMLTextAreaElement>('textarea')?.value).toBe('What I meant')
+    expect(document.body.querySelector('[role="dialog"]')).toBeTruthy()
+    expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(t('assistant.toast.failed'))
   })
 
   it('keeps the save press out of reach until the words actually change', async () => {

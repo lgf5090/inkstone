@@ -611,7 +611,7 @@ const LogRow = memo(function LogRow({ entry, columns, template, selected, expand
           </IconButton>
         </div>
         {/* The same menu a right click opens, reachable from the keyboard through a real button. */}
-        <div role="cell">
+        <div role="cell" data-request-logs className="sticky right-0 z-[var(--z-sticky)] bg-[var(--bg-surface)]">
           <IconButton
             size="xs"
             label={t('assistant.logs.row_menu')}

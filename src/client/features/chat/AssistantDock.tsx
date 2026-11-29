@@ -47,6 +47,7 @@ import {
 } from './editor-ai'
 import { buildWriteDiff, WriteDiffSummary, WriteDiffView } from './editor-ai-diff'
 import { saveReplyAsNote } from './save-to-note'
+import { LoadFailure } from './assistant-settings-shared'
 
 /**
  * Which app the dock is sitting beside: it decides what "this page" can honestly mean.
@@ -215,6 +216,7 @@ export function AssistantDock({ surface = 'notebook', subscription = null, email
   const attached = useAssistant((state) => state.subscriptionContext)
   const bootstrap = useAssistant((state) => state.bootstrap)
   const loaded = useAssistant((state) => state.loaded)
+  const loadError = useAssistant((state) => state.error)
   const agentName = useAssistant((state) => state.settings?.agentName)
   const activeId = useAssistant((state) => state.activeId)
   const messages = useAssistant((state) => state.messages)
@@ -568,7 +570,11 @@ export function AssistantDock({ surface = 'notebook', subscription = null, email
         }}
         className="no-scrollbar min-h-0 flex-1 overflow-y-auto"
       >
-        {!loaded ? (
+        {loadError && !loaded ? (
+          <div className="p-3">
+            <LoadFailure messageKey="assistant.chat.load_failed" detail={loadError} onRetry={() => { void bootstrap(true) }} />
+          </div>
+        ) : !loaded ? (
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : empty ? (
           <div className="flex flex-col gap-3 px-3 py-6">
@@ -766,7 +772,7 @@ export function AssistantDock({ surface = 'notebook', subscription = null, email
       <ChatComposer
         streaming={streaming}
         sendOnEnter={sendOnEnter}
-        onSend={(text) => void send(text)}
+        onSend={send}
         onStop={stop}
         disabled={blocked}
         onManage={(view) => {
