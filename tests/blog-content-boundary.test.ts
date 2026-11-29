@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { initializeDatabase } from '../src/worker/db/schema'
 import type { Env } from '../src/worker/env'
 import { blogPublicRoutes } from '../src/worker/blog/public-routes'
+import { deleteMedia } from '../src/worker/blog/media'
+import { likeCounts } from '../src/worker/blog/engagement'
 import {
   blogArchive,
   findAdjacentPosts,
@@ -321,6 +323,25 @@ describe('tag lookups stay inside the D1 bind budget', () => {
     } as unknown as D1Database
     const ids = Array.from({ length: 121 }, (_, index) => `p${index}`)
     await expect(listPostTags(limited, USER, ids)).resolves.toBeInstanceOf(Map)
+    await expect(likeCounts(limited, USER, ids)).resolves.toBeInstanceOf(Map)
+  })
+})
+
+describe('media deletion respects every blog reference', () => {
+  it('refuses album photos and allows deletion after the reference is removed', async () => {
+    const ctx = await installed()
+    ctx.sqlite.prepare(`INSERT INTO blog_assets (id, user_id, kind, object_key, filename, mime, size, hash, created_at)
+      VALUES ('asset-1', ?, 'image', 'blog/images/asset-1.png', 'a.png', 'image/png', 1, 'hash', ?)`)
+      .run(USER, NOW)
+    ctx.sqlite.prepare(`INSERT INTO blog_albums (id, user_id, slug, title, created_at, updated_at)
+      VALUES ('album-1', ?, 'album', 'Album', ?, ?)`)
+      .run(USER, NOW, NOW)
+    ctx.sqlite.prepare(`INSERT INTO blog_photos (id, user_id, album_id, asset_id, position)
+      VALUES ('photo-1', ?, 'album-1', 'asset-1', 0)`)
+      .run(USER)
+    await expect(deleteMedia({}, ctx.db, USER, 'asset-1')).rejects.toThrow('media_in_use')
+    ctx.sqlite.prepare('DELETE FROM blog_photos WHERE id = ?').run('photo-1')
+    await expect(deleteMedia({}, ctx.db, USER, 'asset-1')).resolves.toBeUndefined()
   })
 })
 

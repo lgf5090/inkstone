@@ -5,6 +5,7 @@ import { readJson } from '../lib/request'
 import { requireAuth, requireOwner } from '../middleware/auth'
 import { BlogPublishSchema, BlogSettingPatchSchema } from '@shared/blog/validation'
 import { BLOG_SETTING_KEYS } from '@shared/blog/settings'
+import { blogBatches } from '@shared/blog/limits'
 import {
   BLOG_COLLECTION_KINDS,
   BLOG_COMMENT_STATUSES,
@@ -155,14 +156,17 @@ async function noteFor(c: Context<AppBindings>, noteId: string) {
 }
 
 async function commentCounts(db: D1Database, userId: string, postIds: string[]): Promise<Map<string, number>> {
-  if (postIds.length === 0) return new Map()
-  const placeholders = postIds.map((_, index) => `?${index + 2}`).join(', ')
-  const { results } = await db.prepare(
-    `SELECT post_id, COUNT(*) AS total FROM blog_comments
-     WHERE user_id = ?1 AND status = 'approved' AND deleted_at IS NULL AND post_id IN (${placeholders})
-     GROUP BY post_id`,
-  ).bind(userId, ...postIds).all<{ post_id: string; total: number }>()
-  return new Map(results.map((row) => [row.post_id, row.total]))
+  const counts = new Map<string, number>()
+  for (const batch of blogBatches(postIds)) {
+    const placeholders = batch.map((_, index) => `?${index + 2}`).join(', ')
+    const { results } = await db.prepare(
+      `SELECT post_id, COUNT(*) AS total FROM blog_comments
+       WHERE user_id = ?1 AND status = 'approved' AND deleted_at IS NULL AND post_id IN (${placeholders})
+       GROUP BY post_id`,
+    ).bind(userId, ...batch).all<{ post_id: string; total: number }>()
+    for (const row of results) counts.set(row.post_id, row.total)
+  }
+  return counts
 }
 
 function toAdminItem(

@@ -1,4 +1,5 @@
 import type { BlogEngagementState, BlogSavedPost } from '@shared/blog/model'
+import { blogBatches } from '@shared/blog/limits'
 import { sha256Hex } from '../lib/encoding'
 import { toBlogSummary, type BlogPostWithNames } from './store'
 
@@ -19,17 +20,20 @@ export async function likeCounts(
   userId: string,
   postIds: string[],
 ): Promise<Map<string, number>> {
-  if (postIds.length === 0) return new Map()
-  const placeholders = postIds.map((_, index) => `?${index + 2}`).join(', ')
-  const { results } = await db
-    .prepare(
-      `SELECT post_id, COUNT(*) AS total FROM blog_post_likes
-       WHERE user_id = ?1 AND post_id IN (${placeholders})
-       GROUP BY post_id`,
-    )
-    .bind(userId, ...postIds)
-    .all<{ post_id: string; total: number }>()
-  return new Map(results.map((row) => [row.post_id, row.total]))
+  const counts = new Map<string, number>()
+  for (const batch of blogBatches(postIds)) {
+    const placeholders = batch.map((_, index) => `?${index + 2}`).join(', ')
+    const { results } = await db
+      .prepare(
+        `SELECT post_id, COUNT(*) AS total FROM blog_post_likes
+         WHERE user_id = ?1 AND post_id IN (${placeholders})
+         GROUP BY post_id`,
+      )
+      .bind(userId, ...batch)
+      .all<{ post_id: string; total: number }>()
+    for (const row of results) counts.set(row.post_id, row.total)
+  }
+  return counts
 }
 
 export async function oneLikeCount(db: D1Database, userId: string, postId: string): Promise<number> {

@@ -146,11 +146,25 @@ export async function deleteMedia(
     .bind(userId, id)
     .first<{ object_key: string }>()
   if (!row) throw new Error('media_missing')
-  const [postAssets, covers] = await Promise.all([
-    db.prepare(`SELECT COUNT(*) AS total FROM blog_post_assets WHERE user_id = ?1 AND asset_id = ?2`).bind(userId, id).first<{ total: number }>(),
-    db.prepare(`SELECT COUNT(*) AS total FROM blog_posts WHERE user_id = ?1 AND cover_asset_id = ?2`).bind(userId, id).first<{ total: number }>(),
-  ])
-  if ((postAssets?.total ?? 0) > 0 || (covers?.total ?? 0) > 0) throw new Error('media_in_use')
-  if (env.FILES) await env.FILES.delete(row.object_key)
-  await db.prepare(`DELETE FROM blog_assets WHERE user_id = ?1 AND id = ?2`).bind(userId, id).run()
+  const deleted = await db.prepare(
+    `DELETE FROM blog_assets
+     WHERE user_id = ?1 AND id = ?2
+       AND NOT EXISTS (SELECT 1 FROM blog_post_assets WHERE user_id = ?1 AND asset_id = ?2)
+       AND NOT EXISTS (SELECT 1 FROM blog_posts WHERE user_id = ?1 AND cover_asset_id = ?2)
+       AND NOT EXISTS (SELECT 1 FROM blog_photos WHERE user_id = ?1 AND asset_id = ?2)
+       AND NOT EXISTS (SELECT 1 FROM blog_albums WHERE user_id = ?1 AND cover_asset_id = ?2)
+       AND NOT EXISTS (SELECT 1 FROM blog_friends WHERE user_id = ?1 AND avatar_asset_id = ?2)
+       AND NOT EXISTS (SELECT 1 FROM blog_series WHERE user_id = ?1 AND cover_asset_id = ?2)
+       AND NOT EXISTS (SELECT 1 FROM blog_projects WHERE user_id = ?1 AND cover_asset_id = ?2)
+       AND NOT EXISTS (SELECT 1 FROM blog_games WHERE user_id = ?1 AND cover_asset_id = ?2)
+       AND NOT EXISTS (SELECT 1 FROM blog_anime WHERE user_id = ?1 AND cover_asset_id = ?2)`,
+  ).bind(userId, id).run()
+  if ((deleted.meta.changes ?? 0) === 0) throw new Error('media_in_use')
+  if (env.FILES) {
+    try {
+      await env.FILES.delete(row.object_key)
+    } catch (error) {
+      console.warn('[inkstone] blog media bytes could not be removed', error)
+    }
+  }
 }

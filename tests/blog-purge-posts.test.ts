@@ -27,6 +27,20 @@ describe('purging a trashed blog post', () => {
         VALUES ('p1','u1','n1','trashed','Trashed','withdrawn',10,1,10,'blog/txt/renders/n1/hash.json');
       INSERT INTO blog_post_assets (user_id,post_id,asset_id,source_ref,created_at)
         VALUES ('u1','p1','a1','',1);
+      INSERT INTO blog_tags (id,user_id,name,slug,position,created_at)
+        VALUES ('t1','u1','Tag','tag',0,1);
+      INSERT INTO blog_post_tags (user_id,post_id,tag_id,position)
+        VALUES ('u1','p1','t1',0);
+      INSERT INTO blog_comments (id,user_id,post_id,author_name,content,status,created_at,updated_at)
+        VALUES ('c1','u1','p1','Reader','Comment','approved',1,1);
+      INSERT INTO blog_post_likes (user_id,post_id,visitor_hash,created_at)
+        VALUES ('u1','p1','visitor',1);
+      INSERT INTO blog_post_favorites (user_id,post_id,visitor_hash,created_at)
+        VALUES ('u1','p1','visitor',1);
+      INSERT INTO blog_preview_tokens (token_hash,user_id,post_id,expires_at,created_at)
+        VALUES ('token','u1','p1',100,1);
+      INSERT INTO blog_post_search (post_id,user_id,title,body)
+        VALUES ('p1','u1','Trashed','Body');
     `)
     const removed: string[] = []
     const bucket = { delete: vi.fn(async (key: string) => { removed.push(key) }) } as unknown as R2Bucket
@@ -36,6 +50,9 @@ describe('purging a trashed blog post', () => {
     expect(count).toBe(1)
     expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM blog_posts`).get()).toMatchObject({ n: 0 })
     expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM blog_post_assets`).get()).toMatchObject({ n: 0 })
+    for (const table of ['blog_post_tags', 'blog_comments', 'blog_post_likes', 'blog_post_favorites', 'blog_preview_tokens', 'blog_post_search']) {
+      expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get(), table).toMatchObject({ n: 0 })
+    }
     expect(removed).toEqual(['blog/txt/renders/n1/hash.json'])
   })
 

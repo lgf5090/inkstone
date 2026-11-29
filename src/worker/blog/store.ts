@@ -14,6 +14,7 @@ import { hashPassword } from '../lib/password'
 import { BLOG_RENDERER_VERSION } from '@shared/blog/renderer'
 import { archiveBucket, BLOG_DEFAULT_TIME_ZONE, zonedYearRange } from '@shared/blog/time'
 import { rescheduledBlogPostStatus, syncedBlogPostStatus } from '@shared/blog/state'
+import { blogBatches } from '@shared/blog/limits'
 
 const POST_COLUMNS = `p.id, p.user_id, p.note_id, p.slug, p.title, p.excerpt, p.description,
   p.cover_asset_id, p.category_id, p.series_id, p.series_order, p.status, p.pinned,
@@ -115,20 +116,18 @@ async function resolveCategory(
   const trimmed = name.trim()
   if (!trimmed) return null
   const slug = slugifyValue(trimmed) || 'category'
-  const existing = await db
-    .prepare(`SELECT id FROM blog_categories WHERE user_id = ?1 AND slug = ?2`)
-    .bind(userId, slug)
-    .first<{ id: string }>()
-  if (existing) return existing.id
   const id = newId()
-  await db
+  const inserted = await db
     .prepare(
       `INSERT INTO blog_categories (id, user_id, name, slug, description, position, created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, '', 0, ?5, ?5)`,
+       VALUES (?1, ?2, ?3, ?4, '', 0, ?5, ?5)
+       ON CONFLICT(user_id, slug) DO NOTHING RETURNING id`,
     )
     .bind(id, userId, trimmed, slug, now)
-    .run()
-  return id
+    .first<{ id: string }>()
+  if (inserted) return inserted.id
+  const existing = await db.prepare(`SELECT id FROM blog_categories WHERE user_id = ?1 AND slug = ?2`).bind(userId, slug).first<{ id: string }>()
+  return existing?.id ?? null
 }
 
 async function resolveSeries(
@@ -140,20 +139,18 @@ async function resolveSeries(
   const trimmed = title.trim()
   if (!trimmed) return null
   const slug = slugifyValue(trimmed) || 'series'
-  const existing = await db
-    .prepare(`SELECT id FROM blog_series WHERE user_id = ?1 AND slug = ?2`)
-    .bind(userId, slug)
-    .first<{ id: string }>()
-  if (existing) return existing.id
   const id = newId()
-  await db
+  const inserted = await db
     .prepare(
       `INSERT INTO blog_series (id, user_id, slug, title, description, overview, status, position, created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, '', '', 'ongoing', 0, ?5, ?5)`,
+       VALUES (?1, ?2, ?3, ?4, '', '', 'ongoing', 0, ?5, ?5)
+       ON CONFLICT(user_id, slug) DO NOTHING RETURNING id`,
     )
     .bind(id, userId, slug, trimmed, now)
-    .run()
-  return id
+    .first<{ id: string }>()
+  if (inserted) return inserted.id
+  const existing = await db.prepare(`SELECT id FROM blog_series WHERE user_id = ?1 AND slug = ?2`).bind(userId, slug).first<{ id: string }>()
+  return existing?.id ?? null
 }
 
 function renderSnapshotKey(noteId: string, contentHash: string): string {
@@ -468,13 +465,9 @@ export async function findPublishedPostByAlias(
   return results[0] ?? null
 }
 
-/** D1 accepts at most 100 bound parameters; one is the owner id, leaving 99 ids per statement. */
-const BLOG_TAG_LOOKUP_BATCH = 99
-
 export async function listPostTags(db: D1Database, userId: string, postIds: string[]): Promise<Map<string, string[]>> {
   const result = new Map<string, string[]>()
-  for (let start = 0; start < postIds.length; start += BLOG_TAG_LOOKUP_BATCH) {
-    const batch = postIds.slice(start, start + BLOG_TAG_LOOKUP_BATCH)
+  for (const batch of blogBatches(postIds)) {
     const placeholders = batch.map((_, index) => `?${index + 2}`).join(', ')
     const { results } = await db
       .prepare(
@@ -535,38 +528,28 @@ async function syncPostTags(
     )
     .bind(noteId, userId)
     .all<{ name: string; color: string | null }>()
-  const names = results.length > 0
-    ? results
-    : []
-  await db.prepare(`DELETE FROM blog_post_tags WHERE user_id = ?1 AND post_id = ?2`).bind(userId, postId).run()
-  let position = 0
-  for (const tag of names) {
+  const tagResults = results.length === 0 ? [] : await db.batch(results.map((tag, position) => {
     const slug = slugifyValue(tag.name) || tag.name.toLowerCase()
-    const id = newId()
-    await db
-      .prepare(
-        `INSERT INTO blog_tags (id, user_id, name, slug, color, position, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-         ON CONFLICT(user_id, slug) DO UPDATE SET
-           name = excluded.name,
-           color = COALESCE(excluded.color, blog_tags.color)`,
-      )
-      .bind(id, userId, tag.name, slug, tag.color, position, now)
-      .run()
-    const saved = await db
-      .prepare(`SELECT id FROM blog_tags WHERE user_id = ?1 AND slug = ?2`)
-      .bind(userId, slug)
-      .first<{ id: string }>()
-    if (!saved) continue
-    await db
-      .prepare(
-        `INSERT OR IGNORE INTO blog_post_tags (user_id, post_id, tag_id, position)
-         VALUES (?1, ?2, ?3, ?4)`,
-      )
-      .bind(userId, postId, saved.id, position)
-      .run()
-    position += 1
-  }
+    return db.prepare(
+      `INSERT INTO blog_tags (id, user_id, name, slug, color, position, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+       ON CONFLICT(user_id, slug) DO UPDATE SET
+         name = excluded.name,
+         color = COALESCE(excluded.color, blog_tags.color)
+       RETURNING id`,
+    ).bind(newId(), userId, tag.name, slug, tag.color, position, now)
+  }))
+  const links = tagResults.flatMap((result, position) => {
+    const saved = result.results[0] as { id: string } | undefined
+    return saved ? [db.prepare(
+      `INSERT OR IGNORE INTO blog_post_tags (user_id, post_id, tag_id, position)
+       VALUES (?1, ?2, ?3, ?4)`,
+    ).bind(userId, postId, saved.id, position)] : []
+  })
+  await db.batch([
+    db.prepare('DELETE FROM blog_post_tags WHERE user_id = ?1 AND post_id = ?2').bind(userId, postId),
+    ...links,
+  ])
 }
 
 export async function syncBlogPostFromNote(
@@ -812,14 +795,14 @@ export async function publishPostSnapshot(
          render_key = ?3, render_hash = ?4, renderer_version = ?5, render_status = 'ready',
          render_generated_at = ?6, content_hash = ?7, status = ?8,
          published_at = ?9, updated_at = ?6
-       WHERE user_id = ?1 AND id = ?2`,
+       WHERE user_id = ?1 AND id = ?2 AND content_hash = ?10`,
     )
-    .bind(userId, post.id, renderKey, renderHash, snapshot.rendererVersion, now, snapshot.contentHash, status, publishedAt)
+    .bind(userId, post.id, renderKey, renderHash, snapshot.rendererVersion, now, snapshot.contentHash, status, publishedAt, noteHash)
     .run()
+  const updated = await findPostById(db, userId, post.id)
+  if (!updated || updated.content_hash !== noteHash) throw new Error('blog_content_changed')
   await linkPostAssets(db, userId, post.id, snapshot.assets, now)
   await replacePostSearch(db, userId, post.id, post.title, snapshot.markdown)
-  const updated = await findPostById(db, userId, post.id)
-  if (!updated) throw new Error('blog_post_missing')
   return updated
 }
 
@@ -837,26 +820,27 @@ async function linkPostAssets(
   assets: BlogRenderSnapshot['assets'],
   now: number,
 ): Promise<void> {
-  await db.prepare(`DELETE FROM blog_post_assets WHERE user_id = ?1 AND post_id = ?2`).bind(userId, postId).run()
   const firstSource = new Map<string, string>()
   for (const asset of assets) {
     if (!asset.blogAssetId) continue
     if (!firstSource.has(asset.blogAssetId)) firstSource.set(asset.blogAssetId, asset.attachmentId ?? '')
   }
-  const ids = [...firstSource.keys()].slice(0, 200)
-  if (ids.length === 0) return
-  const placeholders = ids.map((_, index) => `?${index + 2}`).join(', ')
-  const { results } = await db
-    .prepare(`SELECT id FROM blog_assets WHERE user_id = ?1 AND id IN (${placeholders})`)
-    .bind(userId, ...ids)
-    .all<{ id: string }>()
-  const inserts = results.map((row) => db
-    .prepare(
+  const owned: string[] = []
+  for (const batch of blogBatches([...firstSource.keys()])) {
+    const placeholders = batch.map((_, index) => `?${index + 2}`).join(', ')
+    const { results } = await db
+      .prepare(`SELECT id FROM blog_assets WHERE user_id = ?1 AND id IN (${placeholders})`)
+      .bind(userId, ...batch)
+      .all<{ id: string }>()
+    owned.push(...results.map((row) => row.id))
+  }
+  await db.batch([
+    db.prepare('DELETE FROM blog_post_assets WHERE user_id = ?1 AND post_id = ?2').bind(userId, postId),
+    ...owned.map((assetId) => db.prepare(
       `INSERT OR REPLACE INTO blog_post_assets (user_id, post_id, asset_id, source_ref, created_at)
        VALUES (?1, ?2, ?3, ?4, ?5)`,
-    )
-    .bind(userId, postId, row.id, firstSource.get(row.id) ?? '', now))
-  if (inserts.length > 0) await db.batch(inserts)
+    ).bind(userId, postId, assetId, firstSource.get(assetId) ?? '', now)),
+  ])
 }
 
 export async function unpublishPost(
@@ -1285,9 +1269,8 @@ export async function bulkAdminPosts(
   action: 'unpublish' | 'trash' | 'restore' | 'pin' | 'unpin',
   now = Date.now(),
 ): Promise<number> {
-  const ids = [...new Set(noteIds)].slice(0, 100)
+  const ids = [...new Set(noteIds)]
   if (ids.length === 0) return 0
-  const placeholders = ids.map((_, index) => `?${index + 3}`).join(', ')
   const sets = action === 'unpublish'
     ? "status = 'withdrawn', updated_at = ?2"
     : action === 'trash'
@@ -1298,17 +1281,22 @@ export async function bulkAdminPosts(
           ? 'pinned = 1, updated_at = ?2'
           : 'pinned = 0, updated_at = ?2'
   const restoreGuard = action === 'restore' ? ' AND deleted_at IS NOT NULL' : ''
-  const result = await db.prepare(
-    `UPDATE blog_posts SET ${sets} WHERE user_id = ?1 AND note_id IN (${placeholders})${restoreGuard}`,
-  ).bind(userId, now, ...ids).run()
-  if (action === 'unpublish' || action === 'trash' || action === 'restore') {
-    const searchPlaceholders = ids.map((_, index) => `?${index + 2}`).join(', ')
-    await db.prepare(
-      `DELETE FROM blog_post_search WHERE user_id = ?1
-       AND post_id IN (SELECT id FROM blog_posts WHERE user_id = ?1 AND note_id IN (${searchPlaceholders}))`,
-    ).bind(userId, ...ids).run()
+  let changed = 0
+  for (const batch of blogBatches(ids, 98)) {
+    const placeholders = batch.map((_, index) => `?${index + 3}`).join(', ')
+    const result = await db.prepare(
+      `UPDATE blog_posts SET ${sets} WHERE user_id = ?1 AND note_id IN (${placeholders})${restoreGuard}`,
+    ).bind(userId, now, ...batch).run()
+    changed += result.meta.changes ?? 0
+    if (action === 'unpublish' || action === 'trash' || action === 'restore') {
+      const searchPlaceholders = batch.map((_, index) => `?${index + 2}`).join(', ')
+      await db.prepare(
+        `DELETE FROM blog_post_search WHERE user_id = ?1
+         AND post_id IN (SELECT id FROM blog_posts WHERE user_id = ?1 AND note_id IN (${searchPlaceholders}))`,
+      ).bind(userId, ...batch).run()
+    }
   }
-  return result.meta.changes ?? 0
+  return changed
 }
 
 /**
@@ -1326,34 +1314,44 @@ export async function purgeAdminPosts(
   userId: string,
   noteIds: string[],
 ): Promise<number> {
-  const ids = [...new Set(noteIds)].filter(Boolean).slice(0, 100)
+  const ids = [...new Set(noteIds)].filter(Boolean)
   if (ids.length === 0) return 0
-  const placeholders = ids.map((_, index) => `?${index + 2}`).join(', ')
-  const { results } = await db
-    .prepare(
-      `SELECT id, render_key FROM blog_posts
-       WHERE user_id = ?1 AND deleted_at IS NOT NULL AND note_id IN (${placeholders})`,
-    )
-    .bind(userId, ...ids)
-    .all<{ id: string; render_key: string | null }>()
-  if (results.length === 0) return 0
-  const postIds = results.map((row) => row.id)
-  const postPlaceholders = postIds.map((_, index) => `?${index + 2}`).join(', ')
-  await db.batch([
-    db.prepare(`DELETE FROM blog_post_assets WHERE user_id = ?1 AND post_id IN (${postPlaceholders})`).bind(userId, ...postIds),
-    db.prepare(`DELETE FROM blog_post_search WHERE user_id = ?1 AND post_id IN (${postPlaceholders})`).bind(userId, ...postIds),
-    db.prepare(`DELETE FROM blog_posts WHERE user_id = ?1 AND id IN (${postPlaceholders})`).bind(userId, ...postIds),
-  ])
+  const renderKeys: string[] = []
+  let purged = 0
+  for (const noteBatch of blogBatches(ids)) {
+    const placeholders = noteBatch.map((_, index) => `?${index + 2}`).join(', ')
+    const { results } = await db
+      .prepare(
+        `SELECT id, render_key FROM blog_posts
+         WHERE user_id = ?1 AND deleted_at IS NOT NULL AND note_id IN (${placeholders})`,
+      )
+      .bind(userId, ...noteBatch)
+      .all<{ id: string; render_key: string | null }>()
+    purged += results.length
+    renderKeys.push(...results.flatMap((row) => row.render_key ? [row.render_key] : []))
+    for (const postBatch of blogBatches(results.map((row) => row.id))) {
+      const postPlaceholders = postBatch.map((_, index) => `?${index + 2}`).join(', ')
+      await db.batch([
+        db.prepare(`DELETE FROM blog_post_assets WHERE user_id = ?1 AND post_id IN (${postPlaceholders})`).bind(userId, ...postBatch),
+        db.prepare(`DELETE FROM blog_post_tags WHERE user_id = ?1 AND post_id IN (${postPlaceholders})`).bind(userId, ...postBatch),
+        db.prepare(`DELETE FROM blog_comments WHERE user_id = ?1 AND post_id IN (${postPlaceholders})`).bind(userId, ...postBatch),
+        db.prepare(`DELETE FROM blog_post_likes WHERE user_id = ?1 AND post_id IN (${postPlaceholders})`).bind(userId, ...postBatch),
+        db.prepare(`DELETE FROM blog_post_favorites WHERE user_id = ?1 AND post_id IN (${postPlaceholders})`).bind(userId, ...postBatch),
+        db.prepare(`DELETE FROM blog_preview_tokens WHERE user_id = ?1 AND post_id IN (${postPlaceholders})`).bind(userId, ...postBatch),
+        db.prepare(`DELETE FROM blog_post_search WHERE user_id = ?1 AND post_id IN (${postPlaceholders})`).bind(userId, ...postBatch),
+        db.prepare(`DELETE FROM blog_posts WHERE user_id = ?1 AND id IN (${postPlaceholders})`).bind(userId, ...postBatch),
+      ])
+    }
+  }
   if (bucket) {
-    const keys = results.flatMap((row) => row.render_key ? [row.render_key] : [])
-    const settled = await Promise.allSettled(keys.map((key) => bucket.delete(key)))
+    const settled = await Promise.allSettled(renderKeys.map((key) => bucket.delete(key)))
     for (const failure of settled) {
       if (failure.status === 'rejected') {
         console.warn('[inkstone] blog render snapshot could not be removed', failure.reason)
       }
     }
   }
-  return results.length
+  return purged
 }
 
 export async function listBlogAudit(
