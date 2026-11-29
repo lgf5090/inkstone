@@ -12,14 +12,13 @@ import { isProtectedReadable, isPubliclyReadable } from '../../memos/access'
 import {
   memoAttachmentForFile,
   motionVideoForAttachment,
-  shareVouchesForAttachment,
   type MemoAttachmentFileRow,
   type MemoAttachmentRow,
 } from '../../memos/attachments'
+import { verifyMemoFileGrant } from '../../memos/file-grants'
 import { isMemoInlineSafe } from '../../memos/media'
-import { hashOpaqueToken } from '../../memos/tokens'
 
-const SHARE_TOKEN_MAX_CHARS = 256
+const FILE_GRANT_MAX_CHARS = 128
 const IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
@@ -43,8 +42,8 @@ memoFileRoutes.get('/:id', async (c) => {
   if (!row) throw notFound()
 
   const viewerId = c.get('userId') || null
-  const shareToken = c.req.query('share')
-  const access = await fileAccessForRow(c.env.DB, row, viewerId, shareToken)
+  const grantToken = c.req.query('grant')
+  const access = await fileAccessForRow(c.env.DB, row, viewerId, grantToken)
   if (!access) throw notFound()
 
   const wantsMotion = c.req.query('motion') === '1'
@@ -60,8 +59,8 @@ memoFileRoutes.get('/:id', async (c) => {
   if (wantsMotion) {
     const video = await motionVideoForAttachment(c.env.DB, row)
     if (!video) throw notFound()
-    const videoAccess = await fileAccessForRow(c.env.DB, video, viewerId, shareToken)
-    if (!videoAccess) throw notFound()
+    const videoAccess = access === 'share' ? 'share' : await fileAccessForRow(c.env.DB, video, viewerId, undefined)
+    if (!videoAccess || video.memo_id !== row.memo_id) throw notFound()
     responseAccess = access === 'public' && videoAccess === 'public' ? 'public' : 'protected'
     objectRow = video
     objectKey = video.storage_key
@@ -151,12 +150,9 @@ async function fileAccessForRow(
   if (row.memo_encrypted === 1 || row.memo_parent_encrypted === 1) return null
   if (!row.memo_id) return null
 
-  if (shareToken && shareToken.length <= SHARE_TOKEN_MAX_CHARS) {
-    const tokenHash = await hashOpaqueToken(shareToken)
-    const now = Math.floor(Date.now() / 1000)
-    if (await shareVouchesForAttachment(db, tokenHash, row.user_id, row.memo_id, now)) {
-      return 'share'
-    }
+  if (shareToken && shareToken.length <= FILE_GRANT_MAX_CHARS
+    && await verifyMemoFileGrant(db, shareToken, row.user_id, row.memo_id, row.id)) {
+    return row.memo_state === 'normal' ? 'share' : null
   }
 
   const visibility = row.memo_visibility

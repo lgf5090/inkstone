@@ -16,15 +16,14 @@ afterEach(() => {
 })
 
 describe('the memo body', () => {
-  it('carries a share token onto managed images and links in the text', () => {
+  it('keeps server-issued file grants unchanged in body links', () => {
     view = renderElement(createElement(MemoBody, {
-      content: `![coast](${FILE_URL})\n\n[download](${FILE_URL}?download=1)`,
-      shareToken: 'share-token',
+      content: `![coast](${FILE_URL}?grant=short-lived)\n\n[download](${FILE_URL}?download=1&grant=short-lived)`,
     }))
     const image = view.container.querySelector('img')
     const link = view.container.querySelector('a[href*="download"]')
-    expect(image?.getAttribute('src')).toBe(`${FILE_URL}?share=share-token`)
-    expect(link?.getAttribute('href')).toBe(`${FILE_URL}?download=1&share=share-token`)
+    expect(image?.getAttribute('src')).toBe(`${FILE_URL}?grant=short-lived`)
+    expect(link?.getAttribute('href')).toBe(`${FILE_URL}?download=1&grant=short-lived`)
   })
 
   it('leaves managed urls alone on an ordinary surface', () => {
@@ -34,10 +33,9 @@ describe('the memo body', () => {
     expect(view.container.querySelector('img')?.getAttribute('src')).toBe(FILE_URL)
   })
 
-  it('never sends a share token to another origin', () => {
+  it('leaves remote managed-looking urls unchanged', () => {
     view = renderElement(createElement(MemoBody, {
       content: `![coast](${REMOTE_FILE_URL})\n\n[download](${REMOTE_FILE_URL})`,
-      shareToken: 'share-token',
     }))
     expect(view.container.querySelector('img')?.getAttribute('src')).toBe(REMOTE_FILE_URL)
     expect(view.container.querySelector('a')?.getAttribute('href')).toBe(REMOTE_FILE_URL)

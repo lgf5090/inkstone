@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { initializeDatabase } from '../src/worker/db/schema'
 import type { AppBindings, Env } from '../src/worker/env'
 import { errorResponse } from '../src/worker/lib/errors'
+import { grantMemoFileUrl } from '../src/worker/memos/file-grants'
 import { memoFileRoutes } from '../src/worker/routes/memos/files'
-import { createShareToken } from '../src/worker/memos/tokens'
 import { testBindings, testKVNamespace, testR2Bucket, type TestR2Bucket } from './doubles/bindings'
 import { makeD1 } from './doubles/d1-sqlite'
 
@@ -190,7 +190,7 @@ describe('memo file access', () => {
     await expectBody(owner, bytes)
   })
 
-  it('reads a private attachment through a live share and rejects dead shares', async () => {
+  it('reads a private attachment through a short-lived grant and rejects invalid grants', async () => {
     insertMemo(id(30), 'private')
     const bytes = textBytes('shared')
     const key = `memo/${ALICE}/${id(31)}.bin`
@@ -199,29 +199,21 @@ describe('memo file access', () => {
     insertMemo(id(32), 'private')
     insertAttachment({ attachmentId: id(33), memoId: id(32), mime: 'text/plain' })
 
-    const live = await createShareToken()
-    insertShare(id(34), id(30), live.hash, null, null)
-    const shared = await request(`/api/memos/files/${id(31)}?share=${live.token}`)
+    const sharedUrl = await grantMemoFileUrl(db, `/api/memos/files/${id(31)}`, ALICE, id(30), id(31))
+    const shared = await request(sharedUrl)
     expect(shared.status).toBe(200)
     expect(shared.headers.get('cache-control')).toBe(PRIVATE_CACHE)
     await expectBody(shared, bytes)
 
     expect((await request(`/api/memos/files/${id(31)}`)).status).toBe(404)
-    expect((await request(`/api/memos/files/${id(31)}?share=${'x'.repeat(43)}`)).status).toBe(404)
+    expect((await request(`/api/memos/files/${id(31)}?grant=${'x'.repeat(43)}`)).status).toBe(404)
 
-    const expired = await createShareToken()
-    insertShare(id(35), id(30), expired.hash, Math.floor(Date.now() / 1000) - 60, null)
-    expect((await request(`/api/memos/files/${id(31)}?share=${expired.token}`)).status).toBe(404)
+    sqlite.prepare('UPDATE memos_file_grants SET expires_at = 0').run()
+    expect((await request(sharedUrl)).status).toBe(404)
 
-    const revoked = await createShareToken()
-    insertShare(id(36), id(30), revoked.hash, null, Math.floor(Date.now() / 1000))
-    expect((await request(`/api/memos/files/${id(31)}?share=${revoked.token}`)).status).toBe(404)
-
-    const otherMemo = await createShareToken()
-    insertShare(id(37), id(32), otherMemo.hash, null, null)
-    expect((await request(`/api/memos/files/${id(31)}?share=${otherMemo.token}`)).status).toBe(404)
-
-    expect((await request(`/api/memos/files/${id(31)}?share=${'x'.repeat(300)}`)).status).toBe(404)
+    const otherMemoUrl = await grantMemoFileUrl(db, `/api/memos/files/${id(33)}`, ALICE, id(32), id(33))
+    expect((await request(`/api/memos/files/${id(31)}?grant=${new URL(otherMemoUrl, 'http://localhost').searchParams.get('grant')}`)).status).toBe(404)
+    expect((await request(`/api/memos/files/${id(31)}?grant=${'x'.repeat(300)}`)).status).toBe(404)
   })
 
   it('keeps encrypted public memo attachments owner-only, including through shares', async () => {
@@ -230,12 +222,11 @@ describe('memo file access', () => {
     const key = `memo/${ALICE}/${id(101)}.bin`
     await putR2(key, bytes, 'text/plain')
     insertAttachment({ attachmentId: id(101), memoId: id(100), mime: 'text/plain', storageKey: key, size: bytes.byteLength })
-    const share = await createShareToken()
-    insertShare(id(102), id(100), share.hash, null, null)
+    const grantedUrl = await grantMemoFileUrl(db, `/api/memos/files/${id(101)}`, ALICE, id(100), id(101))
 
     expect((await request(`/api/memos/files/${id(101)}`)).status).toBe(404)
     expect((await request(`/api/memos/files/${id(101)}`, { headers: viewer(BOB) })).status).toBe(404)
-    expect((await request(`/api/memos/files/${id(101)}?share=${share.token}`)).status).toBe(404)
+    expect((await request(grantedUrl)).status).toBe(404)
     const owner = await request(`/api/memos/files/${id(101)}`, { headers: viewer(ALICE) })
     expect(owner.status).toBe(200)
     await expectBody(owner, bytes)
@@ -247,12 +238,11 @@ describe('memo file access', () => {
     const key = `memo/${ALICE}/${id(111)}.bin`
     await putR2(key, bytes, 'text/plain')
     insertAttachment({ attachmentId: id(111), memoId: id(110), mime: 'text/plain', storageKey: key, size: bytes.byteLength })
-    const share = await createShareToken()
-    insertShare(id(112), id(110), share.hash, null, null)
+    const grantedUrl = await grantMemoFileUrl(db, `/api/memos/files/${id(111)}`, ALICE, id(110), id(111))
 
-    expect((await request(`/api/memos/files/${id(111)}?share=${share.token}`)).status).toBe(200)
+    expect((await request(grantedUrl)).status).toBe(200)
     sqlite.prepare('UPDATE memos_items SET state = ? WHERE id = ?').run('archived', id(110))
-    expect((await request(`/api/memos/files/${id(111)}?share=${share.token}`)).status).toBe(404)
+    expect((await request(grantedUrl)).status).toBe(404)
     expect((await request(`/api/memos/files/${id(111)}`, { headers: viewer(ALICE) })).status).toBe(200)
   })
 
@@ -462,12 +452,9 @@ describe('memo file caching and variants', () => {
     expect((await request(`/api/memos/files/${id(153)}`)).status).toBe(404)
     expect((await request(`/api/memos/files/${id(153)}`, { headers: viewer(ALICE) })).status).toBe(200)
 
-    const share = await createShareToken()
-    insertShare(id(155), id(151), share.hash, null, null)
-    const separatelyAuthorized = await request(`/api/memos/files/${id(152)}?motion=1&share=${share.token}`)
-    expect(separatelyAuthorized.status).toBe(200)
-    expect(separatelyAuthorized.headers.get('cache-control')).toBe(PRIVATE_CACHE)
-    await expectBody(separatelyAuthorized, video)
+    const grantedUrl = await grantMemoFileUrl(db, `/api/memos/files/${id(152)}`, ALICE, id(150), id(152))
+    const separatelyAuthorized = await request(`${grantedUrl}&motion=1`)
+    expect(separatelyAuthorized.status).toBe(404)
   })
 
   it('serves a public motion video from the same memo', async () => {
@@ -571,16 +558,3 @@ describe('memo file ranges', () => {
     }
   })
 })
-
-function insertShare(
-  shareId: string,
-  memoId: string,
-  tokenHash: string,
-  expiresAt: number | null,
-  revokedAt: number | null,
-): void {
-  sqlite.prepare(
-    `INSERT INTO memos_shares (id, user_id, memo_id, token_hash, expires_at, created_at, revoked_at)
-     VALUES (?, ?, ?, ?, ?, 1, ?)`,
-  ).run(shareId, ALICE, memoId, tokenHash, expiresAt, revokedAt)
-}

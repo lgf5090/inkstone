@@ -8,7 +8,7 @@ import { Avatar, Button } from '../../components/primitives'
 import { ApiError } from '../../lib/api'
 import { t, type MessageKey } from '../../lib/i18n'
 import { memosApi } from './api'
-import { applyShareToken, MemoPublicArticle, MemoPublicCard } from './components/MemoPublicCard'
+import { MemoPublicArticle, MemoPublicCard } from './components/MemoPublicCard'
 import { memoErrorMessage, memoIsAbortError } from './errors'
 import type { MemoPublicView } from './public-route'
 
@@ -260,11 +260,9 @@ function PublicMemoPage(props: PublicMemoProps): ReactElement {
       />
     )
   }
-  const memo = props.kind === 'share' ? applyShareToken(resource.data, props.token) : resource.data
   return (
     <MemoPublicArticle
-      memo={memo}
-      shareToken={props.kind === 'share' ? props.token : undefined}
+      memo={resource.data}
       backHref={props.kind === 'profileMemo' ? `/memos/u/${encodeURIComponent(props.username)}` : undefined}
       backLabel={props.kind === 'profileMemo' ? t('memos.public.back_to_profile') : undefined}
     />

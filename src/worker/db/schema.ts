@@ -5688,6 +5688,21 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
          ON memos_relations(related_memo_id, memo_id)`,
     ],
   },
+  {
+    version: 523,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS memos_file_grants (
+         token_hash TEXT PRIMARY KEY,
+         user_id TEXT NOT NULL,
+         memo_id TEXT NOT NULL,
+         attachment_id TEXT NOT NULL,
+         expires_at INTEGER NOT NULL,
+         created_at INTEGER NOT NULL
+       )`,
+      `CREATE INDEX IF NOT EXISTS idx_memos_file_grants_expiry
+         ON memos_file_grants(expires_at)`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

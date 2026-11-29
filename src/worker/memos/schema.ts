@@ -188,6 +188,15 @@ export const MEMOS_SCHEMA_STATEMENTS: readonly string[] = [
     created_at INTEGER NOT NULL
   )`,
 
+  `CREATE TABLE IF NOT EXISTS memos_file_grants (
+    token_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    memo_id TEXT NOT NULL,
+    attachment_id TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+
   `CREATE TABLE IF NOT EXISTS memos_link_metadata (
     url_hash TEXT PRIMARY KEY,
     url TEXT NOT NULL,
@@ -258,6 +267,8 @@ export const MEMOS_SCHEMA_STATEMENTS: readonly string[] = [
     ON memos_webhook_deliveries(status, next_attempt_at, id)`,
   `CREATE INDEX IF NOT EXISTS idx_memos_webhook_deliveries_webhook
     ON memos_webhook_deliveries(webhook_id, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_memos_file_grants_expiry
+    ON memos_file_grants(expires_at)`,
   `CREATE INDEX IF NOT EXISTS idx_memos_changes_user
     ON memos_changes(user_id, seq)`,
   `CREATE INDEX IF NOT EXISTS idx_memos_import_sessions_user
@@ -279,6 +290,7 @@ export const MEMOS_REQUIRED_TABLES: readonly string[] = [
   'memos_tokens',
   'memos_webhooks',
   'memos_webhook_deliveries',
+  'memos_file_grants',
   'memos_link_metadata',
   'memos_changes',
   'memos_import_sessions',
@@ -304,6 +316,7 @@ export const MEMOS_REQUIRED_INDEXES: readonly string[] = [
   'idx_memos_webhooks_user',
   'idx_memos_webhook_deliveries_due',
   'idx_memos_webhook_deliveries_webhook',
+  'idx_memos_file_grants_expiry',
   'idx_memos_changes_user',
   'idx_memos_import_sessions_user',
 ]
@@ -320,6 +333,7 @@ export const MEMOS_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
     'id', 'user_id', 'memo_id', 'rev', 'content', 'content_cipher', 'encrypted', 'tags_json', 'created_at',
   ],
   memos_fts: ['id', 'user_id', 'content'],
+  memos_file_grants: ['token_hash', 'user_id', 'memo_id', 'attachment_id', 'expires_at', 'created_at'],
   memos_tags: ['memo_id', 'tag'],
   memos_relations: ['memo_id', 'related_memo_id', 'created_at'],
   memos_reactions: ['id', 'user_id', 'memo_id', 'type', 'created_at'],

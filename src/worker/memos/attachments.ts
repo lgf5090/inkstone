@@ -525,26 +525,6 @@ export async function motionVideoForAttachment(
     .first<MemoAttachmentFileRow>()
 }
 
-export async function shareVouchesForAttachment(
-  db: D1Database,
-  tokenHash: string,
-  userId: string,
-  memoId: string,
-  now: number,
-): Promise<boolean> {
-  const row = await db.prepare(
-    `SELECT 1 AS ok FROM memos_shares s
-       JOIN memos_items m ON m.id = s.memo_id AND m.user_id = s.user_id
-      WHERE s.token_hash = ?1 AND s.user_id = ?2 AND s.memo_id = ?3
-        AND s.revoked_at IS NULL AND (s.expires_at IS NULL OR s.expires_at > ?4)
-        AND m.state = 'normal' AND m.deleted_at IS NULL
-      LIMIT 1`,
-  )
-    .bind(tokenHash, userId, memoId, now)
-    .first<{ ok: number }>()
-  return Boolean(row)
-}
-
 export function toMemoAttachmentView(
   row: MemoAttachmentRow | MemoAttachmentListRow,
 ): MemoAttachmentView {

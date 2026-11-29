@@ -455,6 +455,18 @@ describe('public share page', () => {
     expect(memo.relations).toEqual([])
   })
 
+  it('issues short-lived grants for body links and attachments instead of exposing the share token', async () => {
+    const attachmentId = 'n'.repeat(26)
+    sqlite.prepare('UPDATE memos_items SET content = ? WHERE id = ?')
+      .run(`![photo](/api/memos/files/${attachmentId})`, ALICE_PRIVATE)
+    const share = await createShare(db, ALICE, ALICE_PRIVATE)
+    const memo = await memoBody(`/shares/${tokenFrom(share)}`)
+    expect(memo.content).toContain('grant=memo_file_')
+    expect(memo.content).not.toContain(tokenFrom(share))
+    expect(memo.attachments[0]?.url).toContain('grant=memo_file_')
+    expect(memo.attachments[0]?.url).not.toContain('share=')
+  })
+
   it('refuses expired, revoked and unknown tokens', async () => {
     await insertShare(SHARE, ALICE, ALICE_PRIVATE, 'x'.repeat(43), { expiresAt: 1 })
     await insertShare('o'.repeat(26), ALICE, ALICE_PRIVATE, 'y'.repeat(43), { revokedAt: 60 })

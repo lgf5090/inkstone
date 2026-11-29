@@ -65,9 +65,9 @@ describe('motion photos', () => {
       .toBe('/api/memos/files/attachment-1?motion=1')
     expect(motionVideoUrl(attachment({ motion: { groupId: 'group-1', role: 'video' } }))).toBeNull()
     expect(motionVideoUrl(attachment({
-      url: '/api/memos/files/attachment-1?share=token',
+      url: '/api/memos/files/attachment-1?grant=token',
       motion: { groupId: 'group-1', role: 'still' },
-    }))).toBe('/api/memos/files/attachment-1?share=token&motion=1')
+    }))).toBe('/api/memos/files/attachment-1?grant=token&motion=1')
   })
 })
 

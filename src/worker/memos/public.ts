@@ -17,6 +17,7 @@ import {
   type MemoRow,
 } from './store/hydrate'
 import { normalizeLimit } from './store/list'
+import { grantSharedMemoFiles } from './file-grants'
 
 export const MEMO_PUBLIC_MAX_PAGE_SIZE = 50
 
@@ -261,8 +262,9 @@ export async function getSharedMemo(
   if (!row) return null
   const [memo] = await hydratePublicMemos(db, [row])
   if (!memo) return null
+  const granted = await grantSharedMemoFiles(db, memo, share.user_id, share.memo_id)
   return {
-    ...memo,
+    ...granted,
     parentId: null,
     commentCount: 0,
     reactions: [],
