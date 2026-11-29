@@ -54,7 +54,7 @@
 - [x] F-04 长会话渲染基准与优化（`bd6087d6c`）
 - [x] F-05 向量/会话索引基准与优化（`107df740a`）
 - [x] F-06 模块拆分与循环依赖门禁（`e5ec0f397`）
-- [ ] F-07 租约草稿节流与查询预算
+- [x] F-07 租约草稿节流与查询预算（`dc3f9bcbe`）
 - [ ] F-08 runId 事件日志与断线重连
 
 ### 0.4 UI/UX
@@ -111,6 +111,7 @@
 - [x] 长会话 Chrome 基准（480 条消息含 32K 回答：22.2s 完成 7 页加载，long-task p95≈1.55s、max 1.75s、堆约 537MB、无横向溢出/运行异常）
 - [x] 索引基准（10 万会话 keyset p95 0.51ms；500×1024 向量扫描 p95 4.17ms；查询计划命中 `idx_chat_conversations_active`）
 - [x] 依赖环门禁（862 文件 0 环；工具/MCP/note-refs/todo-address 71 用例通过；植入环验证门禁会红）
+- [x] 租约节流回归（partial 22 + lease 12 用例，exit 0；类型/lint/注释门禁通过）
 - [x] UI 定向测试（基线 29 文件；修复后 8 文件 / 100 用例，覆盖 composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
 - [x] lint（聊天 ESLint + chat/app Stylelint，exit 0）
 - [x] 构建（Worker/client/blog/music 四阶段，exit 0）
