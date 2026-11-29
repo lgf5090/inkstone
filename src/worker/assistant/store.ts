@@ -9520,6 +9520,27 @@ export class AssistantStore {
     await this.importPatch(table, this.importColumns(table), id, row)?.run()
   }
 
+  async importedSessionThreads(threadIds: readonly string[]): Promise<Set<string>> {
+    if (!threadIds.length) return new Set()
+    const rows = await this.rows<{ thread_id: string }>(
+      `SELECT thread_id FROM chat_import_threads
+        WHERE user_id = ?1 AND thread_id IN (SELECT value FROM json_each(?2))`,
+      this.userId, JSON.stringify(threadIds),
+    )
+    return new Set(rows.map((row) => row.thread_id))
+  }
+
+  async markSessionThreadImported(threadId: string, messageCount: number): Promise<void> {
+    await this.write(
+      `INSERT INTO chat_import_threads (user_id, thread_id, message_count, completed_at)
+       VALUES (?1, ?2, ?3, ?4)
+       ON CONFLICT(user_id, thread_id) DO UPDATE SET
+         message_count = excluded.message_count,
+         completed_at = excluded.completed_at`,
+      threadId, messageCount, Date.now(),
+    )
+  }
+
   /**
    * A page of imported rows, written as few times as D1 allows.
    *

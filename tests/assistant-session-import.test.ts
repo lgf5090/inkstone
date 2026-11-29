@@ -12,7 +12,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { Hono } from 'hono'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
+import { SCHEMA_MIGRATIONS, SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import { errorResponse } from '../src/worker/lib/errors'
 import { isValidId, newId } from '../src/worker/lib/id'
 import { assistantRoutes } from '../src/worker/routes/assistant'
@@ -454,6 +454,39 @@ describe('importing the same file again', () => {
     await store.renameConversation(thread!.id, 'Renamed by hand')
     await importFile('again.json', log)
     expect(threads(READER)[0]!.title).toBe('Renamed by hand')
+  })
+
+  it('does not restore a message the reader deleted after the import completed', async () => {
+    await importFile('again.json', log)
+    const [thread] = threads(READER)
+    const [deleted] = sqlite.prepare('SELECT id FROM chat_messages WHERE conversation_id = ? ORDER BY rowid LIMIT 1')
+      .all(thread!.id) as { id: string }[]
+    await store.deleteMessages(thread!.id, [deleted!.id])
+
+    const second = await importFile('again.json', log)
+    expect(second.messages).toBe(0)
+    expect(second.alreadyImported).toBe(1)
+    expect(count('chat_messages', READER)).toBe(1)
+  })
+
+  it('does not recreate a conversation the reader deleted after the import completed', async () => {
+    await importFile('again.json', log)
+    const [thread] = threads(READER)
+    await store.deleteConversation(thread!.id)
+
+    const second = await importFile('again.json', log)
+    expect(second.threads).toBe(0)
+    expect(second.alreadyImported).toBe(1)
+    expect(count('chat_conversations', READER)).toBe(0)
+  })
+
+  it('backfills completion markers for imports that predate tracking', async () => {
+    await importFile('again.json', log)
+    sqlite.exec('DELETE FROM chat_import_threads')
+    const migration = SCHEMA_MIGRATIONS.find((entry) => entry.version === 511)
+    expect(migration).toBeTruthy()
+    for (const statement of migration!.statements) sqlite.exec(statement)
+    expect(count('chat_import_threads', READER)).toBe(1)
   })
 })
 

@@ -952,16 +952,25 @@ export async function importSessionFile(
   const at = Date.now()
   const threadRows: Record<string, unknown>[] = []
   const messageRows: Record<string, unknown>[] = []
+  const completedThreads: { id: string, messageCount: number }[] = []
+  const fingerprinted: { index: number, thread: SessionThread, fingerprint: string }[] = []
+  for (const [index, thread] of kept.entries()) {
+    fingerprinted.push({ index, thread, fingerprint: await fingerprintId(threadSeed(thread), 'inkstone-session-thread-v1') })
+  }
+  const completed = await store.importedSessionThreads(fingerprinted.map((entry) => entry.fingerprint))
   // Two threads of the same content are one thread: the fingerprint is the primary key, so the second copy
   // would be an ignored insert and a report that over-counted. Said out loud instead.
   const seenThreads = new Set<string>()
-  for (const [index, thread] of kept.entries()) {
-    const fingerprint = await fingerprintId(threadSeed(thread), 'inkstone-session-thread-v1')
+  for (const { index, thread, fingerprint } of fingerprinted) {
     if (seenThreads.has(fingerprint)) {
       skipped.push(`${threadLabel(thread, index)} is the same conversation as another one in this file, so it was imported once.`)
       continue
     }
     seenThreads.add(fingerprint)
+    if (completed.has(fingerprint)) {
+      summary.alreadyImported++
+      continue
+    }
     if (await store.getConversation(fingerprint)) {
       // The thread is here from an earlier pass. Its messages are still asked for below, because a pass that
       // stopped between two batches has to be able to finish rather than be told to start over.
@@ -1016,11 +1025,13 @@ export async function importSessionFile(
         created_at: turn.createdAt ?? at - (thread.turns.length - turnIndex),
       })
     }
+    completedThreads.push({ id: fingerprint, messageCount: thread.turns.length })
   }
 
   try {
     await store.importRows('chat_conversations', threadRows, (landed) => { summary.threads += landed })
     await store.importRows('chat_messages', messageRows, (landed) => { summary.messages += landed })
+    for (const thread of completedThreads) await store.markSessionThreadImported(thread.id, thread.messageCount)
   } catch (error) {
     // One batch is one transaction, and an import bigger than a batch is more than one batch, so a file
     // that stops here has gone in part way and nothing can un-write it. The answer says how far, and the way

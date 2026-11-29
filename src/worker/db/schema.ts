@@ -5547,6 +5547,20 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
            ORDER BY f.position, f.created_at LIMIT 1), '')`,
     ],
   },
+  {
+    version: 511,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS chat_import_threads (
+         user_id TEXT NOT NULL,
+         thread_id TEXT NOT NULL,
+         message_count INTEGER NOT NULL DEFAULT 0,
+         completed_at INTEGER NOT NULL,
+         PRIMARY KEY (user_id, thread_id)
+       )`,
+      `INSERT OR IGNORE INTO chat_import_threads (user_id, thread_id, message_count, completed_at)
+       SELECT user_id, id, 0, updated_at FROM chat_conversations WHERE origin = 'import'`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

@@ -463,6 +463,14 @@ export const ASSISTANT_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_chat_messages_saved
      ON chat_messages(user_id, saved_at DESC, id)`,
 
+  `CREATE TABLE IF NOT EXISTS chat_import_threads (
+    user_id TEXT NOT NULL,
+    thread_id TEXT NOT NULL,
+    message_count INTEGER NOT NULL DEFAULT 0,
+    completed_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, thread_id)
+  )`,
+
   /**
    * The answers a retry displaced, one row each.
    *
@@ -971,6 +979,7 @@ export const ASSISTANT_REQUIRED_TABLES: readonly string[] = [
   'chat_attachments',
   'chat_conversation_tags',
   'chat_messages',
+  'chat_import_threads',
   'chat_memories',
   'chat_memory_embeddings',
   'chat_memory_reviews',
@@ -1062,6 +1071,7 @@ export const ASSISTANT_REQUIRED_INDEXES: readonly string[] = [
 ]
 
 export const ASSISTANT_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
+  chat_import_threads: ['user_id', 'thread_id', 'message_count', 'completed_at'],
   chat_settings: ['user_id', 'config', 'updated_at'],
   chat_projects: ['user_id', 'id', 'name', 'description', 'icon', 'instructions', 'note_scope', 'exclude_scope', 'note_ids', 'model_id', 'tools', 'tools_limited', 'tool_overrides', 'skill_ids', 'group_name', 'settings_json', 'knowledge_base_ids', 'focus_sync', 'time_aware', 'read_project_instructions', 'position', 'created_at', 'updated_at'],
   chat_knowledge_bases: ['user_id', 'id', 'name', 'description', 'include_scope', 'exclude_scope', 'created_at', 'updated_at'],
