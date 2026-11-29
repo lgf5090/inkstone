@@ -579,7 +579,7 @@ UI 根据能力隐藏/禁用功能，并显示原因；不要让用户点击后�
 | RES-05 | DONE | 无 | R2 清理重试/定时任务/指标 | 失败批次保留元数据；后台 TTL 待维护入口 |
 | A11Y-01 | DONE | 无 | Modal/SelectMenu 焦点陷阱 | 4 项焦点与 28 项相邻回归通过 |
 | A11Y-02 | TODO | 无 | ERD 关系键盘、pan、屏外节点 | 全键盘 ERD 流程 |
-| A11Y-03 | TODO | 无 | Command palette combobox/listbox | 屏幕阅读器宣布当前项 |
+| A11Y-03 | DONE | 无 | Command palette combobox/listbox | 屏幕阅读器宣布当前项；3 项键盘测试通过 |
 | A11Y-04 | TODO | 无 | Grid ARIA/横向滚动/列宽键盘 | 扩展现有 grid 测试 |
 | A11Y-05 | TODO | 无 | tab/tabpanel、行详情、手机 AI Drawer | 焦点进入/ESC/归还 |
 | A11Y-06 | TODO | A11Y-01~05 | 表单名称、tree、对比度、触控 | axe + 人工主题/触控验收 |
@@ -726,7 +726,9 @@ npm run build
 | RES-04 | P1/P2 | DONE | ae9e9f9d9 | Agent 单步工具预算 6 项通过 |
 | RES-05 | P1/P2 | DONE | b09cc2e20 | R2 失败批次保留与重试通过 |
 | A11Y-01 | P1/P2 | DONE | f22cb8403 | Modal 菜单焦点 32 项通过 |
-| A11Y-02~06 | P1/P2 | TODO | - | - |
+| A11Y-02/04/06 | P1/P2 | TODO | - | - |
+| A11Y-03 | P1/P2 | DONE | a67b41c15 | combobox/listbox 与键盘导航 3 项通过 |
+| A11Y-05 | P1/P2 | IN PROGRESS | - | tab/tabpanel 与手机 AI Drawer 已实现，待统一提交 |
 | UI-RESP-01~02 | P2 | TODO | - | - |
 | PERF-UI-01 | P2 | TODO | - | - |
 | FEAT-CAP-01 | P2 | TODO | - | - |
