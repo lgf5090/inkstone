@@ -30,7 +30,7 @@ import { expandRecurringEvents } from '../calendar/ics'
 import { CalendarStore } from '../calendar/store'
 import { parseEventInput, parseEventPatch } from '../calendar/validation'
 import { ApiError } from '../lib/errors'
-import { ToolError, type FieldSpec, type PreparedTarget, type ToolContext, type ToolDefinition } from './tools'
+import { ToolError, type FieldSpec, type PreparedTarget, type ToolContext, type ToolDefinition } from './tool-contract'
 
 const DATE_TEXT = /^\d{4}-\d{2}-\d{2}$/
 const MINUTE_TEXT = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}$/

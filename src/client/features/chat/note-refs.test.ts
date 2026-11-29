@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { noteRefsFromToolResult } from './note-refs'
-import { leadingProse } from './save-to-note'
+import { leadingProse } from './chat-text'
 
 const NOTE_A = '01hzzzzzzzzzzzzzzzzzzzzz11'
 const NOTE_B = '01hzzzzzzzzzzzzzzzzzzzzz12'

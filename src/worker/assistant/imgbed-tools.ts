@@ -37,7 +37,7 @@ import {
 } from '../imgbed/store'
 import { getWholeFile } from '../imgbed/storage'
 import { AssistantStore } from './store'
-import { ToolError, type ToolContext, type ToolDefinition } from './tools'
+import { ToolError, type ToolContext, type ToolDefinition } from './tool-contract'
 import { asciiAt } from '@shared/bytes'
 
 const FILE_TYPES = ['image', 'video', 'audio', 'other'] as const

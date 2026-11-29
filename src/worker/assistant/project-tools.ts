@@ -17,7 +17,7 @@ import { createProjectContent } from '../project/contents'
 import { getProjectBoardRow, readBoardProperties } from '../project/boards'
 import { projectCardForRole, projectPropertiesForRole } from '../project/visibility'
 import { ApiError } from '../lib/errors'
-import { ToolError, type PreparedTarget, type ToolContext, type ToolDefinition } from './tools'
+import { ToolError, type PreparedTarget, type ToolContext, type ToolDefinition } from './tool-contract'
 
 const MAX_LISTED_CARDS = 200
 

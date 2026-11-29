@@ -24,7 +24,6 @@ import { ApiError } from '../lib/errors'
 import { isValidId } from '../lib/id'
 import { NO_REDIRECT } from '../lib/no-redirect'
 import { mcpUrlProblem } from './mcp-client'
-import type { AssistantStore } from './store'
 
 /** How long a reader may take to come back from their identity provider with the code. */
 export const PENDING_AUTH_LIVES_MS = 10 * 60 * 1000
@@ -98,6 +97,12 @@ export interface McpOAuthStatus extends McpOAuthEndpoints {
   dynamic: boolean
   authorized: boolean
   expiresAt: number
+}
+
+export interface McpOAuthStore {
+  mcpAuthorization: (id: string) => Promise<{ status: McpOAuthStatus, secrets: McpOAuthSecrets } | null>
+  setMcpAuthorization: (id: string, status: McpOAuthStatus, secrets: McpOAuthSecrets) => Promise<void>
+  mcpServerRecord: (id: string) => Promise<{ row: { label: string, url: string } } | null>
 }
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
@@ -476,7 +481,7 @@ function decodeState(state: string): { serverId: string, token: string } | null 
  * the only reason a worker with no session of its own can answer a callback two requests later.
  */
 export async function startMcpAuthorization(input: {
-  store: AssistantStore
+  store: McpOAuthStore
   fetchImpl?: FetchLike
   serverId: string
   mcpUrl: string
@@ -530,7 +535,7 @@ export async function startMcpAuthorization(input: {
  * redirect (which has to be byte-identical to the one registered). Everything else is the issuer's problem.
  */
 export async function finishMcpAuthorization(input: {
-  store: AssistantStore
+  store: McpOAuthStore
   fetchImpl?: FetchLike
   state: string
   code: string
@@ -579,7 +584,7 @@ export async function finishMcpAuthorization(input: {
  * send the token" belongs in one function rather than in three comments.
  */
 export async function withMcpOAuthHeaders(
-  store: AssistantStore,
+  store: McpOAuthStore,
   serverId: string,
   mcpUrl: string,
   headers: Record<string, string>,
@@ -595,7 +600,7 @@ export async function withMcpOAuthHeaders(
  * says so, because the settings screen is where the reader can do something about it.
  */
 export async function mcpOAuthHeaders(input: {
-  store: AssistantStore
+  store: McpOAuthStore
   fetchImpl?: FetchLike
   serverId: string
   mcpUrl: string

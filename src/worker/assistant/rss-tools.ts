@@ -16,7 +16,7 @@ import type { RssMarkKind } from '@shared/rss/marks'
 import { parseRssLibrary, type RssEntry, type RssFeed, type RssLibrary } from '@shared/rss/model'
 import { loadServerRssArticleCounts, loadRssLibrary, loadServerRssArticle, queryServerRssArticles, storeRssPatch } from '../lib/rss-store'
 import { ApiError } from '../lib/errors'
-import { ToolError, type FieldSpec, type ToolContext, type ToolDefinition } from './tools'
+import { ToolError, type FieldSpec, type ToolContext, type ToolDefinition } from './tool-contract'
 
 const DATE_TEXT = /^\d{4}-\d{2}-\d{2}$/
 const MINUTE_TEXT = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}$/

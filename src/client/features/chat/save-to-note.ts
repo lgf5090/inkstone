@@ -26,22 +26,7 @@ import { insertBlockAt } from './editor-ai'
 import { useAssistant } from './assistant-store'
 import { sourcesMarkdown, transcriptMarkdown } from './transcript'
 import { fetchWholeConversation } from './thread-fetch'
-
-/**
- * The first line of prose in a reply, without the marks that made it a heading or a list item.
- *
- * A reply usually opens with a heading, so the title is the heading's own words rather than a run of
- * `#` in front of them — the marks are structure for the body and noise in a name.
- */
-export function leadingProse(source: string): string {
-  const line = source.split(/\r?\n/).map((row) => row.trim()).find(Boolean) ?? ''
-  return line
-    .replace(/^#{1,6}\s+/, '')
-    .replace(/^>\s?/, '')
-    .replace(/^([-*+]|\d+[.)])\s+/, '')
-    .replace(/[*_`~]/g, '')
-    .trim()
-}
+import { leadingProse } from './chat-text'
 
 /**
  * The block that points a saved note back at its conversation.

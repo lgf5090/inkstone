@@ -20,7 +20,7 @@ import {
   type AssistantMcpTool,
 } from '@shared/assistant'
 import type { AssistantStore } from './store'
-import type { PreparedTarget, ToolContext, ToolDefinition } from './tools'
+import type { PreparedTarget, ToolContext, ToolDefinition } from './tool-contract'
 import { McpError, mcpCallTool, mcpInitialize, mcpListTools, type McpSession, type McpToolListing } from './mcp-client'
 import { withMcpOAuthHeaders } from './mcp-oauth'
 

@@ -16,7 +16,7 @@
  */
 
 import { ReaderLibraryStore } from '../reader/store'
-import { ToolError, type FieldSpec, type ToolContext, type ToolDefinition } from './tools'
+import { ToolError, type FieldSpec, type ToolContext, type ToolDefinition } from './tool-contract'
 
 /** What one book's rows say, gathered once per call so the listing and the detail agree. */
 interface BookEntry {

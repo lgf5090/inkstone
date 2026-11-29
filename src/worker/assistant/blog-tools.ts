@@ -21,7 +21,7 @@ import { ApiError } from '../lib/errors'
 import { loadMcpNote } from '../mcp/retrieval'
 import { editMcpNote } from '../mcp/writes'
 import { assertNoteReadable } from './note-scope'
-import { ToolError, type FieldSpec, type PreparedTarget, type ToolContext, type ToolDefinition } from './tools'
+import { ToolError, type FieldSpec, type PreparedTarget, type ToolContext, type ToolDefinition } from './tool-contract'
 
 const MAX_LISTED_POSTS = 50
 const MAX_CONTENT_CHARS = 12_000

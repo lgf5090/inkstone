@@ -42,7 +42,7 @@ import {
   renameEntry,
   trashEntries,
 } from '../clouddrive/store-files'
-import { ToolError, type ToolContext, type ToolDefinition } from './tools'
+import { ToolError, type ToolContext, type ToolDefinition } from './tool-contract'
 
 const DAY_MS = 86_400_000
 const DEFAULT_LIMIT = 50

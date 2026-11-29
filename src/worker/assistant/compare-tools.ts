@@ -13,7 +13,7 @@ import {
 } from '@shared/tools/compare/types'
 import { computeTextDiff, formatUnifiedPatch, regexProblem, diffSummaryLine } from '@shared/tools/compare/engine'
 import { CompareStore } from '../tools/compare/store'
-import { ToolError, type FieldSpec, type ToolContext, type ToolDefinition } from './tools'
+import { ToolError, type FieldSpec, type ToolContext, type ToolDefinition } from './tool-contract'
 
 const MAX_COMPARE_CHARS = 60_000
 const MAX_PATCH_CHARS = 8_000

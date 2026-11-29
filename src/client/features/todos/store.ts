@@ -61,14 +61,13 @@ import {
   readTodoAddress,
   replaceTodoAddress,
   replaceTodoTaskAddress,
+  type TodoTimelineScale,
+  type TodoView,
   type TodoViewSelection,
 } from './todo-address'
 import { daysToRange } from './due-range'
 
-export type TodoView = 'board' | 'today' | 'plan' | 'upcoming' | 'calendar' | 'timeline' | 'starred' | 'completed' | 'list' | 'tag' | 'stats' | 'finish-day' | 'counters' | 'matrix'
-
-/** The two windows the timeline can draw; both are carried by the address. */
-export type TodoTimelineScale = 'week' | 'month'
+export type { TodoTimelineScale, TodoView } from './todo-address'
 
 /** The list shape this feature reads, re-exported so its screens do not reach the API module. */
 export type { TaskListEntry } from '../../lib/api'

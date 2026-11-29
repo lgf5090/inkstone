@@ -14,7 +14,11 @@
 import { isTaskStatsBucket, TASK_SORTS, type TaskSort, type TaskStatsBucket } from '@shared/todos/model'
 import { currentPathname, currentSearch, navigateToAddress, replaceAddress } from '../../lib/app-history'
 import { BOARD_DIMENSIONS, type BoardDimension } from './task-groups'
-import type { TodoTimelineScale, TodoView } from './store'
+
+export type TodoView = 'board' | 'today' | 'plan' | 'upcoming' | 'calendar' | 'timeline' | 'starred' | 'completed' | 'list' | 'tag' | 'stats' | 'finish-day' | 'counters' | 'matrix'
+
+/** The two windows the timeline can draw; both are carried by the address. */
+export type TodoTimelineScale = 'week' | 'month'
 
 /** The app's own address, and the prefix every screen under it hangs off. */
 export const TODO_PATH = '/todo'

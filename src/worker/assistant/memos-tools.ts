@@ -15,7 +15,7 @@ import { MEMO_VISIBILITIES, type Memo, type MemoVisibility } from '@shared/memos
 import { MemosStore, type MemoAttachmentObjectRef } from '../memos/store'
 import { deleteMemoObjects } from '../memos/cleanup'
 import { listSpaces, spaceBelongsToUser } from '../memos/spaces'
-import { ToolError, type ToolContext, type ToolDefinition } from './tools'
+import { ToolError, type ToolContext, type ToolDefinition } from './tool-contract'
 
 const DEFAULT_LIMIT = 20
 const MAX_LIST_LIMIT = 50

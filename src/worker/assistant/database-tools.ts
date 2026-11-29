@@ -13,7 +13,7 @@ import { findConnection, listConnections } from '../development/database/store'
 import type { ConnectionRecord } from '../development/database/store'
 import type { QueryResult } from '@shared/development/database/types'
 import { MAX_SQL_LENGTH } from '@shared/development/database/types'
-import { ToolError, type ToolContext, type ToolDefinition } from './tools'
+import { ToolError, type ToolContext, type ToolDefinition } from './tool-contract'
 
 const CONNECTION_FIELD = {
   type: 'string' as const,

@@ -10,7 +10,7 @@
 import { isScriptLanguage } from '@shared/scriptshub/languages'
 import { publicationPathProblem, publicationUrlPath } from '@shared/scriptshub/path'
 import { ScriptsHubStore } from '../scriptshub/store'
-import { ToolError, type PreparedTarget, type ToolDefinition } from './tools'
+import { ToolError, type PreparedTarget, type ToolDefinition } from './tool-contract'
 
 const MAX_LIST = 30
 const MAX_READ_CHARS = 160_000

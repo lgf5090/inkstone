@@ -16,7 +16,6 @@ import { extensionFor } from '../lib/image'
 import { newId } from '../lib/id'
 import { CHAT_ATTACHMENT_QUOTA_BYTES, CHAT_ATTACHMENT_QUOTA_COUNT, type ChatAttachment } from '@shared/assistant'
 import type { Env } from '../env'
-import type { AssistantStore } from './store'
 
 export const CHAT_IMAGE_MAX_BYTES = 8 * 1024 * 1024
 export const CHAT_FILE_MAX_BYTES = 4 * 1024 * 1024
@@ -29,6 +28,20 @@ export const CHAT_TOTAL_CHAR_CAP = 64_000
 export const CHAT_EXTRACTED_CHAR_CAP = 48_000
 
 export type ChatAttachmentKind = 'image' | 'file'
+
+export interface ChatUploadStore {
+  userId: string
+  chatAttachmentUsage: () => Promise<{ bytes: number, count: number }>
+  createChatAttachment: (input: {
+    id: string
+    kind: ChatAttachmentKind
+    filename: string
+    mime: string
+    size: number
+    key: string
+    extractedText?: string
+  }) => Promise<ChatAttachment>
+}
 
 export function chatAttachmentKind(mime: string, filename: string): ChatAttachmentKind {
   return mime.startsWith('image/') || /\.(png|jpe?g|gif|webp|avif|bmp|svg|heic|heif)$/i.test(filename) ? 'image' : 'file'
@@ -106,7 +119,7 @@ export async function deleteChatObject(env: Env, key: string): Promise<void> {
  * reader cannot use is storage they pay for.
  */
 export async function saveChatUpload(
-  store: AssistantStore,
+  store: ChatUploadStore,
   env: Env,
   input: { bytes: Uint8Array, mime: string, filename: string, extractedText?: string },
 ): Promise<ChatAttachment> {

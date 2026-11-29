@@ -10,7 +10,7 @@ import {
   type NavLink,
   type NavVisit,
 } from '@shared/nav/model'
-import type { ToolContext } from '../assistant/tools'
+import type { ToolContext } from '../assistant/tool-contract'
 import { resolveUnlockedCategoryIds } from './access'
 import { NavStore, hiddenCategories, visibleLinks } from './store'
 
