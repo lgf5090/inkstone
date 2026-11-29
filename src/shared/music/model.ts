@@ -115,6 +115,14 @@ export interface MusicTrack {
   updatedAt: number
 }
 
+export interface MusicPlaylistFolder {
+  id: string
+  name: string
+  sortOrder: number
+  createdAt: number
+  updatedAt: number
+}
+
 export interface MusicPlaylist {
   id: string
   name: string
@@ -123,6 +131,7 @@ export interface MusicPlaylist {
   provider: 'local' | 'netease'
   providerId: string
   kind: 'manual' | 'imported' | 'favorites'
+  folderId: string | null
   sortOrder: number
   /** When the reader pinned the playlist, or null. Pinned rows sort ahead of the shelf order. */
   pinnedAt: number | null

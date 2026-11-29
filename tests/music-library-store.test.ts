@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MUSIC_LIMITS } from '../src/shared/music/constants'
-import type { MusicFavoriteTrack } from '../src/shared/music/model'
+import type { MusicFavoriteTrack, MusicPlaylist } from '../src/shared/music/model'
 import {
   MUSIC_LIBRARY_ERROR_KEYS,
   useMusicLibrary,
@@ -33,6 +33,13 @@ function favorite(index: number): MusicFavoriteTrack {
   }
 }
 
+function playlist(folderId: string | null): MusicPlaylist {
+  return {
+    id: 'playlist-1', name: 'Work', description: '', coverUrl: '', provider: 'local', providerId: '',
+    kind: 'manual', folderId, sortOrder: 0, pinnedAt: null, shareSlug: null, trackCount: 0, createdAt: 1, updatedAt: 1,
+  }
+}
+
 function answer(items: unknown[], total = items.length): Response {
   return Response.json({ items, total })
 }
@@ -45,6 +52,70 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+describe('music library playlist folders', () => {
+  it('loads folders with the playlist shelf', async () => {
+    const folder = { id: 'folder-1', name: 'Focus', sortOrder: 0, createdAt: 1, updatedAt: 1 }
+    vi.stubGlobal('fetch', async (input: URL | string) => {
+      const url = String(input)
+      if (url.startsWith('/api/music/library/favorites?')) return answer([])
+      if (url === '/api/music/library/playlists') return Response.json({ items: [], folders: [folder] })
+      if (url === '/api/music/downloads') return Response.json({ items: [] })
+      return empty()
+    })
+
+    await useMusicLibrary.getState().load()
+    expect(useMusicLibrary.getState().playlistFolders).toEqual([folder])
+  })
+
+  it('creates and renames folders with rollback on a rejected write', async () => {
+    const folder = { id: 'folder-1', name: 'Focus', sortOrder: 0, createdAt: 1, updatedAt: 1 }
+    let rejectRename = false
+    vi.stubGlobal('fetch', async (_input: URL | string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') {
+        return rejectRename ? new Response('no', { status: 500 }) : Response.json({ ...folder, name: 'Deep focus' })
+      }
+      return Response.json(folder)
+    })
+
+    await useMusicLibrary.getState().createPlaylistFolder('Focus')
+    expect(useMusicLibrary.getState().playlistFolders).toEqual([folder])
+    rejectRename = true
+    await expect(useMusicLibrary.getState().updatePlaylistFolder(folder.id, 'Deep focus')).resolves.toBe(false)
+    expect(useMusicLibrary.getState().playlistFolders).toEqual([folder])
+  })
+
+  it('sends playlist folder moves and restores the previous folder on failure', async () => {
+    useMusicLibrary.setState({ status: 'ready', playlists: [playlist(null)] })
+    const bodies: unknown[] = []
+    let rejectMove = false
+    vi.stubGlobal('fetch', async (_input: URL | string, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body ?? '{}')))
+      return rejectMove ? new Response('no', { status: 500 }) : Response.json(playlist('folder-1'))
+    })
+
+    await expect(useMusicLibrary.getState().updatePlaylist('playlist-1', { folderId: 'folder-1' })).resolves.toBe(true)
+    expect(useMusicLibrary.getState().playlists[0]?.folderId).toBe('folder-1')
+    rejectMove = true
+    await expect(useMusicLibrary.getState().updatePlaylist('playlist-1', { folderId: null })).resolves.toBe(false)
+    expect(useMusicLibrary.getState().playlists[0]?.folderId).toBe('folder-1')
+    expect(bodies).toEqual([{ folderId: 'folder-1' }, { folderId: null }])
+  })
+
+  it('moves playlists back to root when a folder is deleted', async () => {
+    const folder = { id: 'folder-1', name: 'Focus', sortOrder: 0, createdAt: 1, updatedAt: 1 }
+    useMusicLibrary.setState({
+      status: 'ready',
+      playlistFolders: [folder],
+      playlists: [playlist(folder.id)],
+    })
+    vi.stubGlobal('fetch', async () => Response.json({ ok: true }))
+
+    await expect(useMusicLibrary.getState().deletePlaylistFolder(folder.id)).resolves.toBe(true)
+    expect(useMusicLibrary.getState().playlistFolders).toEqual([])
+    expect(useMusicLibrary.getState().playlists[0]?.folderId).toBeNull()
+  })
 })
 
 describe('music library favourites sync', () => {

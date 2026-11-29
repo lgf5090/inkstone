@@ -28,6 +28,7 @@ import type {
   MusicFavorite,
   MusicHistoryEntry,
   MusicRecentEntry,
+  MusicPlaylistFolder,
   MusicSourceOverride,
   MusicSubscription,
   MusicTrack,
@@ -71,6 +72,7 @@ export {
  * below D1's statement payload limit even for the widest table here.
  */
 const TRACK_CHUNK = 50
+const FOLDER_CHUNK = 100
 const PLAYLIST_CHUNK = 100
 const PLAYLIST_ITEM_CHUNK = 500
 const FAVORITE_CHUNK = 500
@@ -90,7 +92,7 @@ const MOUNT_CHUNK = 100
  * `exportedAt`.
  */
 export async function readBackupMusic(db: D1Database, userId: string): Promise<string | null> {
-  const [tracks, playlists, playlistItems, favorites, history, recent, objects, sourceOverrides, subscriptions, mounts, settingRow] =
+  const [tracks, folders, playlists, playlistItems, favorites, history, recent, objects, sourceOverrides, subscriptions, mounts, settingRow] =
     await Promise.all([
       db.prepare(
         `SELECT id, provider, provider_id, kind, title, artists, album, album_id, cover_url,
@@ -99,8 +101,12 @@ export async function readBackupMusic(db: D1Database, userId: string): Promise<s
            FROM music_track WHERE user_id = ?1 ORDER BY created_at, id`,
       ).bind(userId).all<MusicBackupReadRows['tracks'][number]>(),
       db.prepare(
-        `SELECT id, name, description, cover_url, cover_key, provider, provider_id, kind, sort_order,
-                pinned_at, created_at, updated_at
+        `SELECT id, name, sort_order, created_at, updated_at
+           FROM music_playlist_folder WHERE user_id = ?1 ORDER BY sort_order, created_at, id`,
+      ).bind(userId).all<MusicBackupReadRows['folders'][number]>(),
+      db.prepare(
+        `SELECT id, name, description, cover_url, cover_key, provider, provider_id, kind, folder_id,
+                sort_order, pinned_at, created_at, updated_at
            FROM music_playlist WHERE user_id = ?1 ORDER BY sort_order, created_at, id`,
       ).bind(userId).all<MusicBackupReadRows['playlists'][number]>(),
       db.prepare(
@@ -143,6 +149,7 @@ export async function readBackupMusic(db: D1Database, userId: string): Promise<s
 
   const rows: MusicBackupReadRows = {
     tracks: tracks.results,
+    folders: folders.results,
     playlists: playlists.results,
     playlistItems: playlistItems.results,
     favorites: favorites.results,
@@ -154,7 +161,7 @@ export async function readBackupMusic(db: D1Database, userId: string): Promise<s
     mounts: mounts.results,
     settings: settingRow?.settings ?? null,
   }
-  const total = rows.tracks.length + rows.playlists.length + rows.playlistItems.length
+  const total = rows.tracks.length + rows.folders.length + rows.playlists.length + rows.playlistItems.length
     + rows.favorites.length + rows.history.length + rows.recent.length
     + rows.objects.length + rows.sourceOverrides.length + rows.subscriptions.length
     + rows.mounts.length
@@ -192,6 +199,7 @@ export async function applyBackupMusic(
 
   const statements: D1PreparedStatement[] = [
     ...trackStatements(db, userId, trackInserts),
+    ...folderStatements(db, userId, document.folders),
     ...playlistStatements(db, userId, document.playlists),
     ...playlistItemStatements(db, userId, playlistItems),
     ...favoriteStatements(db, userId, favorites),
@@ -212,6 +220,7 @@ export async function applyBackupMusic(
 
   return {
     tracks: document.tracks.length,
+    folders: document.folders.length,
     playlists: document.playlists.length,
     items: playlistItems.length,
     favorites: favorites.length,
@@ -267,6 +276,23 @@ function trackStatements(
   ).bind(userId, JSON.stringify(window.map(musicBackupTrackJson))))
 }
 
+function folderStatements(
+  db: D1Database,
+  userId: string,
+  rows: readonly MusicPlaylistFolder[],
+): D1PreparedStatement[] {
+  return chunk(rows, FOLDER_CHUNK).map((window) => db.prepare(
+    `INSERT OR IGNORE INTO music_playlist_folder (user_id, id, name, sort_order, created_at, updated_at)
+     SELECT ?1,
+       json_extract(j.value, '$.id'),
+       json_extract(j.value, '$.name'),
+       json_extract(j.value, '$.sortOrder'),
+       json_extract(j.value, '$.createdAt'),
+       json_extract(j.value, '$.updatedAt')
+     FROM json_each(?2) AS j`,
+  ).bind(userId, JSON.stringify(window)))
+}
+
 function playlistStatements(
   db: D1Database,
   userId: string,
@@ -274,8 +300,8 @@ function playlistStatements(
 ): D1PreparedStatement[] {
   return chunk(rows, PLAYLIST_CHUNK).map((window) => db.prepare(
     `INSERT OR IGNORE INTO music_playlist (
-       user_id, id, name, description, cover_url, cover_key, provider, provider_id, kind, sort_order,
-       pinned_at, created_at, updated_at
+       user_id, id, name, description, cover_url, cover_key, provider, provider_id, kind, folder_id,
+       sort_order, pinned_at, created_at, updated_at
      )
      SELECT ?1,
        json_extract(j.value, '$.id'),
@@ -286,6 +312,7 @@ function playlistStatements(
        json_extract(j.value, '$.provider'),
        json_extract(j.value, '$.providerId'),
        json_extract(j.value, '$.kind'),
+       json_extract(j.value, '$.folderId'),
        json_extract(j.value, '$.sortOrder'),
        json_extract(j.value, '$.pinnedAt'),
        json_extract(j.value, '$.createdAt'),

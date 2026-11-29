@@ -11,7 +11,7 @@ import { FileDown, FileUp, Image as ImageIcon, Pencil, Pin, PinOff, Play, Share2
 import type { MusicPlaylist, MusicTrack } from '@shared/music/model'
 import { MUSIC_COVER_MIME_TYPES, MUSIC_LIMITS, normalizeMusicCoverMime } from '@shared/music/constants'
 import { Button } from '../../../components/primitives'
-import { Field, Input, Textarea } from '../../../components/form'
+import { Field, Input, Select, Textarea } from '../../../components/form'
 import { Menu, Modal, confirm, type MenuItem } from '../../../components/overlay'
 import { copyText } from '../../../lib/clipboard'
 import { useUi } from '../../../store/ui'
@@ -241,6 +241,7 @@ function EditPlaylistDialog({ playlist, open, onClose }: {
 }): ReactElement {
   const [name, setName] = useState(playlist.name)
   const [description, setDescription] = useState(playlist.description)
+  const [folderId, setFolderId] = useState(playlist.folderId ?? '')
   const [coverUrl, setCoverUrl] = useState('')
   const [coverFile, setCoverFile] = useState<File | null>(null)
   const [coverRemoved, setCoverRemoved] = useState(false)
@@ -248,6 +249,7 @@ function EditPlaylistDialog({ playlist, open, onClose }: {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  const folders = useMusicLibrary((state) => state.playlistFolders)
   const toast = useUi((state) => state.toast)
   const initialCoverUrl = playlist.coverUrl.startsWith('/api/') ? '' : playlist.coverUrl
 
@@ -255,11 +257,12 @@ function EditPlaylistDialog({ playlist, open, onClose }: {
     if (!open) return
     setName(playlist.name)
     setDescription(playlist.description)
+    setFolderId(playlist.folderId ?? '')
     setCoverUrl(initialCoverUrl)
     setCoverFile(null)
     setCoverRemoved(false)
     setError(null)
-  }, [open, playlist.name, playlist.description, initialCoverUrl])
+  }, [open, playlist.name, playlist.description, playlist.folderId, initialCoverUrl])
 
   useEffect(() => {
     if (!coverFile) {
@@ -301,9 +304,10 @@ function EditPlaylistDialog({ playlist, open, onClose }: {
     setSaving(true)
     setError(null)
     try {
-      const patch: { name: string; description: string; coverUrl?: string } = {
+      const patch: { name: string; description: string; coverUrl?: string; folderId: string | null } = {
         name: value,
         description: description.trim(),
+        folderId: folderId || null,
       }
       if (!coverFile && !coverRemoved && coverUrl.trim() !== initialCoverUrl) {
         patch.coverUrl = coverUrl.trim()
@@ -336,6 +340,12 @@ function EditPlaylistDialog({ playlist, open, onClose }: {
       <form className="flex flex-col gap-4" onSubmit={(event) => { void save(event) }}>
         <Field label={musicText('music.playlist.name')} required>
           <Input value={name} maxLength={200} onChange={(event) => setName(event.target.value)} />
+        </Field>
+        <Field label={musicText('music.playlist.folder.label')}>
+          <Select value={folderId} onChange={(event) => setFolderId(event.target.value)}>
+            <option value="">{musicText('music.playlist.folder.none')}</option>
+            {folders.map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
+          </Select>
         </Field>
         <Field label={musicText('music.playlist.description')}>
           <Textarea

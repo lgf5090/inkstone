@@ -239,6 +239,47 @@ describe('music routes', () => {
     expect(typeof list.items[0]?.pinnedAt).toBe('number')
   })
 
+  it('creates playlist folders, moves playlists and keeps deletion non-destructive', async () => {
+    const folder = await json<{ id: string; name: string }>(await send('POST', '/library/playlist-folders', { name: 'Focus' }))
+    expect(folder.name).toBe('Focus')
+    const renamed = await send('PATCH', `/library/playlist-folders/${folder.id}`, { name: 'Deep focus' })
+    expect(renamed.status).toBe(200)
+    expect(await json<{ name: string }>(renamed)).toMatchObject({ name: 'Deep focus' })
+
+    const created = await send('POST', '/library/playlists', { name: 'Work', folderId: folder.id })
+    expect(created.status).toBe(201)
+    const playlist = await json<{ id: string; folderId: string | null }>(created)
+    expect(playlist.folderId).toBe(folder.id)
+    const listed = await json<{ items: Array<{ id: string }>; folders: Array<{ id: string }> }>(
+      await send('GET', '/library/playlists'),
+    )
+    expect(listed.folders.map((entry) => entry.id)).toEqual([folder.id])
+    expect(listed.items.map((entry) => entry.id)).toEqual([playlist.id])
+
+    const moved = await send('PATCH', `/library/playlists/${playlist.id}`, { folderId: null })
+    expect(moved.status).toBe(200)
+    expect(await json<{ folderId: string | null }>(moved)).toMatchObject({ folderId: null })
+    expect((await send('PATCH', `/library/playlists/${playlist.id}`, { folderId: folder.id })).status).toBe(200)
+    expect((await send('PATCH', `/library/playlists/${playlist.id}`, { name: 'Partial', folderId: 'missing' })).status).toBe(404)
+    const unchanged = await json<{ items: Array<{ id: string; name: string }> }>(await send('GET', '/library/playlists'))
+    expect(unchanged.items.find((entry) => entry.id === playlist.id)?.name).toBe('Work')
+
+    mocks.userId = BOB
+    const foreign = await json<{ id: string }>(await send('POST', '/library/playlist-folders', { name: 'Foreign' }))
+    expect((await send('POST', '/library/playlists', { name: 'No', folderId: folder.id })).status).toBe(404)
+    expect((await send('PATCH', `/library/playlists/${playlist.id}`, { folderId: foreign.id })).status).toBe(404)
+    expect((await send('DELETE', `/library/playlist-folders/${folder.id}`)).status).toBe(404)
+    mocks.userId = ALICE
+
+    expect((await send('DELETE', `/library/playlist-folders/${folder.id}`)).status).toBe(200)
+    const after = await json<{ items: Array<{ id: string; folderId: string | null }>; folders: unknown[] }>(
+      await send('GET', '/library/playlists'),
+    )
+    expect(after.folders).toEqual([])
+    expect(after.items).toHaveLength(1)
+    expect(after.items[0]).toMatchObject({ id: playlist.id, folderId: null })
+  })
+
   it('publishes a read-only playlist projection and revokes it on demand', async () => {
     const playlist = await json<{ id: string }>(await send('POST', '/library/playlists', {
       name: 'Shared',

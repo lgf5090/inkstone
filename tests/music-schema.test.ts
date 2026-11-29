@@ -84,6 +84,25 @@ describe('the music tables', () => {
     expect(tables().size).toBeGreaterThanOrEqual(MUSIC_REQUIRED_TABLES.length)
   })
 
+  it('adds playlist folders and membership to a library written before version 488', () => {
+    const legacy = new DatabaseSync(':memory:')
+    legacy.exec(`CREATE TABLE music_playlist (
+      user_id TEXT NOT NULL, id TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL, PRIMARY KEY (user_id, id)
+    )`)
+    legacy.prepare(`INSERT INTO music_playlist (user_id, id, sort_order, created_at) VALUES ('u1', 'p1', 0, 1)`).run()
+    for (const version of [488, 489, 490]) {
+      const migration = SCHEMA_MIGRATIONS.find((entry) => entry.version === version)
+      expect(migration).toBeTruthy()
+      for (const statement of migration!.statements) legacy.exec(statement)
+    }
+    expect(legacy.prepare(`SELECT folder_id FROM music_playlist WHERE user_id = 'u1' AND id = 'p1'`).get())
+      .toEqual({ folder_id: null })
+    expect(legacy.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'music_playlist_folder'`).get())
+      .toEqual({ name: 'music_playlist_folder' })
+    legacy.close()
+  })
+
   it('invalidates only the legacy Netease lyrics that never asked for YRC', () => {
     const insert = (key: string, source: string, yrc: string): void => {
       sqlite.prepare(

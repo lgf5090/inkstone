@@ -42926,7 +42926,6 @@ const allowed = new Map([
   ]],
   ["src/worker/music/backup-codec.ts", [
     "/**\n * The pure backup boundary: database rows in, a validated JSON document out, and validated document\n * rows ready for the SQL layer. This module performs no I/O and owns no D1 statements.\n */",
-    "/** Versions 1 and 2 predate playlist cover keys; missing keys restore as an empty cover. */",
     "/** Ceilings on a restore. Above these the file is not a personal music library. */",
     "/** The field ceilings the library routes already use for their own writes. */",
     "/** Version 3 carries the R2 cover key; versions 1 and 2 leave it empty. */",
@@ -42952,6 +42951,7 @@ const allowed = new Map([
     "// exactly as written instead of growing two fields the caller never mentioned.",
     "// The config column is where a future resolver would keep a key or token. A backup leaves the",
     "// machine, so the coordinates are blanked even though this table has no writer today.",
+    "/** Versions 1 and 2 predate playlist cover keys; version 3 predates playlist folders. */",
   ]],
   ["src/worker/music/backup.ts", [
     "/**\n * The music library as a backup can carry it.\n *\n * A backup is a file that leaves the server, so the document holds only the library a listener would\n * miss: saved track snapshots, playlists and their order, favourites, play history, recent containers,\n * the R2 object ledger, per-track source choices and podcast/artist/album subscriptions. Audio bytes\n * are not copied — the deployment backs up the `music/` prefix separately — and the object keys stay in\n * the document so a restored track can be marked missing when its bytes are not in the bucket.\n *\n * The excluded tables are deliberate:\n *\n *  - `music_account`, because its columns include the encrypted Netease cookie. A backup that carried\n *    the ciphertext would put every connected account one stolen archive away from a stranger.\n *  - the `secret` column of `music_mount`: a mount travels as coordinates, and a restore leaves the\n *    credential empty so the reader re-enters it.\n *  - `music_lyric`, because cached lyrics are third-party content and can be fetched again.\n *  - `music_upload`, `music_download` and `music_cleanup`, because they are transient job state rather\n *    than a library, and restoring a half-finished download would invent a queue entry that never ran.\n *\n * The restore is additive and idempotent: an account that already owns a row keeps it, and importing\n * the same document twice leaves the same rows. That is what makes a restore safe to retry after a\n * partial network failure, and it is why every insert is `INSERT OR IGNORE` rather than a delete and\n * rewrite. Anything that cannot be understood is refused before the first write, with the same 400 a\n * malformed request gets — a backup is external input and gets the same trust boundary.\n */",

@@ -1,14 +1,16 @@
 // @vitest-environment jsdom
-import { act, createElement } from 'react'
+import { act, createElement, Fragment } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MusicMvDetail, MusicPublicPlaylistPayload } from '../src/shared/music/api'
-import type { MusicAccount, MusicMount, MusicPlaylist, MusicTrack } from '../src/shared/music/model'
+import type { MusicAccount, MusicMount, MusicPlaylist, MusicPlaylistFolder, MusicTrack } from '../src/shared/music/model'
 import { ApiError } from '../src/client/lib/api'
 import { initI18n } from '../src/client/lib/i18n'
 import { installTestGlobals, renderElement, type RenderedElement } from '../src/client/lib/test-render'
 import { musicApi } from '../src/client/features/music/api'
 import { AlistPanel } from '../src/client/features/music/components/AlistPanel'
+import { MusicSidebar } from '../src/client/features/music/components/MusicSidebar'
 import { PlaylistMenu, type PlaylistMenuTriggerProps } from '../src/client/features/music/components/PlaylistMenu'
+import { ConfirmHost } from '../src/client/components/overlay'
 import { musicText } from '../src/client/features/music/components/labels'
 import { CloudDrivePage } from '../src/client/features/music/pages/CloudDrivePage'
 import { MvPage } from '../src/client/features/music/pages/MvPage'
@@ -46,6 +48,17 @@ function track(id = 'track-1'): MusicTrack {
     createdAt: 0,
     updatedAt: 0,
   }
+}
+
+function playlist(id: string, name: string, folderId: string | null = null): MusicPlaylist {
+  return {
+    id, name, description: '', coverUrl: '', provider: 'local', providerId: '', kind: 'manual',
+    folderId, sortOrder: 0, pinnedAt: null, shareSlug: null, trackCount: 0, createdAt: 0, updatedAt: 0,
+  }
+}
+
+function folder(id = 'folder-1', name = 'Focus'): MusicPlaylistFolder {
+  return { id, name, sortOrder: 0, createdAt: 0, updatedAt: 0 }
 }
 
 function mount(id: string, name: string): MusicMount {
@@ -106,7 +119,9 @@ beforeEach(async () => {
   localStorage.clear()
   await initI18n()
   useUi.setState({ toasts: [] })
-  useMusicLibrary.setState({ favorites: [], playlists: [] })
+  useMusicLibrary.setState({
+    status: 'ready', error: null, errorDetail: null, favorites: [], playlists: [], playlistFolders: [],
+  })
   useMusicPlayer.setState({
     queue: emptyQueue('order'),
     status: 'idle',
@@ -301,7 +316,7 @@ describe('public playlist failures and proxied artwork', () => {
   it('proxies a remote playlist cover in the edit preview', async () => {
     const playlist: MusicPlaylist = {
       id: 'playlist-1', name: 'Playlist', description: '', coverUrl: 'https://provider.example/cover.jpg',
-      provider: 'local', providerId: '', kind: 'manual', sortOrder: 0, pinnedAt: null,
+      provider: 'local', providerId: '', kind: 'manual', folderId: null, sortOrder: 0, pinnedAt: null,
       shareSlug: null, trackCount: 0, createdAt: 0, updatedAt: 0,
     }
     rendered = renderElement(createElement(PlaylistMenu, {
@@ -312,6 +327,161 @@ describe('public playlist failures and proxied artwork', () => {
     act(() => buttonByText(document.body, musicText('music.playlist.edit'))!.click())
     expect(document.querySelector<HTMLImageElement>('[role="dialog"] img')?.getAttribute('src'))
       .toContain('/api/music/media/provider-cover')
+  })
+})
+
+describe('playlist folders in the music sidebar', () => {
+  function renderSidebar(): void {
+    rendered = renderElement(createElement(Fragment, null,
+      createElement(MusicSidebar, { pathname: '/music/playlists', assistantOpen: false, onToggleAssistant: vi.fn() }),
+      createElement(ConfirmHost),
+    ))
+  }
+
+  function changeValue(control: HTMLInputElement | HTMLSelectElement, value: string): void {
+    const prototype = control instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype
+    const setter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set
+    act(() => {
+      setter?.call(control, value)
+      control.dispatchEvent(new Event(control instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }))
+    })
+  }
+
+  function folderSection(scope: HTMLElement, name: string): HTMLElement {
+    const section = [...scope.querySelectorAll<HTMLElement>('section')]
+      .find((candidate) => candidate.querySelector('button[aria-expanded]')?.textContent?.includes(name))
+    expect(section).toBeDefined()
+    return section!
+  }
+
+  it('groups unfiled playlists separately, collapses folders, and keeps the first-30 limit and playlist menu', async () => {
+    useMusicLibrary.setState({
+      playlists: [playlist('p0', 'Foldered', 'folder-1'), ...Array.from({ length: 30 }, (_, index) => playlist(`p${index + 1}`, `Root ${index + 1}`))],
+      playlistFolders: [folder()],
+    })
+    renderSidebar()
+    const grouped = folderSection(rendered!.container, 'Focus')
+    expect(grouped.querySelector('a[href="/music/playlist/p0"]')?.textContent).toContain('Foldered')
+    const unfiled = [...rendered!.container.querySelectorAll<HTMLElement>('section')]
+      .find((section) => section.querySelector('p')?.textContent === musicText('music.playlist.folder.root'))!
+    expect(unfiled.textContent).toContain('Root 1')
+    expect(unfiled.textContent).not.toContain('Foldered')
+    expect(rendered!.container.textContent).not.toContain('Root 30')
+    expect(grouped.querySelector(`button[aria-label="${musicText('music.playlist.more')}"]`)).not.toBeNull()
+
+    const toggle = buttonByText(grouped, 'Focus')!
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    act(() => toggle.click())
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(grouped.querySelector('a[href="/music/playlist/p0"]')?.closest('[hidden]')).not.toBeNull()
+    act(() => toggle.click())
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    await flush()
+  })
+
+  it('creates a folder through the store and shows its expanded header', async () => {
+    const request = vi.spyOn(musicApi, 'request').mockResolvedValue(folder())
+    renderSidebar()
+    act(() => rendered!.container.querySelector<HTMLButtonElement>(`button[aria-label="${musicText('music.playlist.folder.create')}"]`)!.click())
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+    changeValue(dialog.querySelector<HTMLInputElement>('input')!, 'Focus')
+    act(() => buttonByText(dialog, musicText('music.playlist.folder.create'))!.click())
+    await flush()
+
+    expect(request).toHaveBeenCalledWith('/api/music/library/playlist-folders', { method: 'POST', body: { name: 'Focus' } })
+    expect(useMusicLibrary.getState().playlistFolders.map((entry) => entry.id)).toContain('folder-1')
+    expect(folderSection(rendered!.container, 'Focus').querySelector('button[aria-expanded]')?.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('creates a playlist in the folder selected with the project Select', async () => {
+    const created = playlist('created', 'New mix', 'folder-1')
+    const request = vi.spyOn(musicApi, 'request').mockResolvedValue(created)
+    useMusicLibrary.setState({ playlistFolders: [folder()] })
+    renderSidebar()
+    act(() => rendered!.container.querySelector<HTMLButtonElement>(`button[aria-label="${musicText('music.playlist.create')}"]`)!.click())
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+    changeValue(dialog.querySelector<HTMLInputElement>('input')!, 'New mix')
+    changeValue(dialog.querySelector('select') as unknown as HTMLInputElement, 'folder-1')
+    act(() => buttonByText(dialog, musicText('music.playlist.create'))!.click())
+    await flush()
+
+    expect(request).toHaveBeenCalledWith('/api/music/library/playlists', {
+      method: 'POST', body: { name: 'New mix', description: '', folderId: 'folder-1' },
+    })
+    expect(useMusicLibrary.getState().playlists[0]?.folderId).toBe('folder-1')
+  })
+
+  it.each([
+    { initialFolder: null, selectedFolder: 'folder-1', expectedFolder: 'folder-1' },
+    { initialFolder: 'folder-1', selectedFolder: '', expectedFolder: null },
+  ])('saves an edited playlist folder as $expectedFolder', async ({ initialFolder, selectedFolder, expectedFolder }) => {
+    const original = playlist('playlist-1', 'Mix', initialFolder)
+    const request = vi.spyOn(musicApi, 'request').mockResolvedValue({ ...original, folderId: expectedFolder })
+    useMusicLibrary.setState({ playlists: [original], playlistFolders: [folder()] })
+    renderSidebar()
+    const row = rendered!.container.querySelector('a[href="/music/playlist/playlist-1"]')!.closest('li')!
+    act(() => row.querySelector<HTMLButtonElement>(`button[aria-label="${musicText('music.playlist.more')}"]`)!.click())
+    act(() => buttonByText(document.body, musicText('music.playlist.edit'))!.click())
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+    expect((dialog.querySelector('select') as unknown as HTMLInputElement)?.value).toBe(initialFolder ?? '')
+    changeValue(dialog.querySelector('select') as unknown as HTMLInputElement, selectedFolder)
+    act(() => buttonByText(dialog, musicText('common.save'))!.click())
+    await flush()
+
+    expect(request).toHaveBeenCalledWith('/api/music/library/playlists/playlist-1', {
+      method: 'PATCH', body: { name: 'Mix', description: '', folderId: expectedFolder },
+    })
+    expect(useMusicLibrary.getState().playlists[0]?.folderId).toBe(expectedFolder)
+    const section = expectedFolder ? folderSection(rendered!.container, 'Focus') : rendered!.container
+    expect(section.querySelector('a[href="/music/playlist/playlist-1"]')).not.toBeNull()
+  })
+
+  it('renames a folder from its menu', async () => {
+    const request = vi.spyOn(musicApi, 'request').mockResolvedValue(folder('folder-1', 'Renamed'))
+    useMusicLibrary.setState({ playlistFolders: [folder()] })
+    renderSidebar()
+    act(() => rendered!.container.querySelector<HTMLButtonElement>(`button[aria-label="${musicText('music.playlist.folder.more', { name: 'Focus' })}"]`)!.click())
+    act(() => buttonByText(document.body, musicText('music.playlist.folder.rename'))!.click())
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+    changeValue(dialog.querySelector<HTMLInputElement>('input')!, 'Renamed')
+    act(() => buttonByText(dialog, musicText('common.save'))!.click())
+    await flush()
+
+    expect(request).toHaveBeenCalledWith('/api/music/library/playlist-folders/folder-1', { method: 'PATCH', body: { name: 'Renamed' } })
+    expect(folderSection(rendered!.container, 'Renamed')).toBeDefined()
+  })
+
+  it('keeps the folder and surfaces a failure when deletion is rejected', async () => {
+    vi.spyOn(musicApi, 'request').mockRejectedValue(new Error('no'))
+    useMusicLibrary.setState({ playlists: [playlist('playlist-1', 'Keep me', 'folder-1')], playlistFolders: [folder()] })
+    renderSidebar()
+    act(() => rendered!.container.querySelector<HTMLButtonElement>('button[aria-label="Folder actions: Focus"]')!.click())
+    act(() => buttonByText(document.body, musicText('music.playlist.folder.delete'))!.click())
+    act(() => buttonByText(document.querySelector<HTMLElement>('[role="dialog"]')!, musicText('music.playlist.folder.delete'))!.click())
+    await flush()
+
+    expect(useMusicLibrary.getState().playlistFolders.map((entry) => entry.id)).toEqual(['folder-1'])
+    expect(useMusicLibrary.getState().playlists[0]?.folderId).toBe('folder-1')
+    expect(useUi.getState().toasts.some((entry) => entry.title === musicText('music.playlist.folder.delete_failed'))).toBe(true)
+  })
+
+  it('confirms folder deletion and returns its playlists to the unfiled group without deleting them', async () => {
+    const request = vi.spyOn(musicApi, 'request').mockResolvedValue({ ok: true })
+    useMusicLibrary.setState({ playlists: [playlist('playlist-1', 'Keep me', 'folder-1')], playlistFolders: [folder()] })
+    renderSidebar()
+    act(() => rendered!.container.querySelector<HTMLButtonElement>(`button[aria-label="${musicText('music.playlist.folder.more', { name: 'Focus' })}"]`)!.click())
+    act(() => buttonByText(document.body, musicText('music.playlist.folder.delete'))!.click())
+    const confirmation = document.querySelector<HTMLElement>('[role="dialog"]')!
+    expect(confirmation.textContent).toContain(musicText('music.playlist.folder.delete_body', { name: 'Focus' }))
+    act(() => buttonByText(confirmation, musicText('music.playlist.folder.delete'))!.click())
+    await flush()
+
+    expect(request).toHaveBeenCalledWith('/api/music/library/playlist-folders/folder-1', { method: 'DELETE' })
+    expect(useMusicLibrary.getState().playlistFolders).toEqual([])
+    expect(useMusicLibrary.getState().playlists[0]?.folderId).toBeNull()
+    const unfiled = [...rendered!.container.querySelectorAll<HTMLElement>('section')]
+      .find((section) => section.querySelector('p')?.textContent === musicText('music.playlist.folder.root'))!
+    expect(unfiled.querySelector('a[href="/music/playlist/playlist-1"]')?.textContent).toContain('Keep me')
   })
 })
 

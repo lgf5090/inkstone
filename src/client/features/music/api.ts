@@ -50,6 +50,7 @@ import type {
   MusicFavoriteTrack,
   MusicHistoryEntry,
   MusicPlaylist,
+  MusicPlaylistFolder,
   MusicSearchType,
   MusicSettings,
   MusicSmartPlaylist,
@@ -320,15 +321,22 @@ export const musicApi = {
     request<{ ok: true }>(`/api/music/library/favorites/${encodeURIComponent(trackId)}`, { method: 'DELETE' }),
   pinFavorite: (trackId: string, pinned: boolean) =>
     request<MusicFavorite>(`/api/music/library/favorites/${encodeURIComponent(trackId)}`, { method: 'PATCH', body: { pinned } }),
-  playlists: () => request<{ items: MusicPlaylist[] }>('/api/music/library/playlists'),
+  playlists: () => request<{ items: MusicPlaylist[]; folders: MusicPlaylistFolder[] }>('/api/music/library/playlists'),
+  playlistFolders: () => request<{ items: MusicPlaylistFolder[] }>('/api/music/library/playlist-folders'),
+  createPlaylistFolder: (name: string) =>
+    request<MusicPlaylistFolder>('/api/music/library/playlist-folders', { method: 'POST', body: { name } }),
+  updatePlaylistFolder: (id: string, name: string) =>
+    request<MusicPlaylistFolder>(`/api/music/library/playlist-folders/${encodeURIComponent(id)}`, { method: 'PATCH', body: { name } }),
+  deletePlaylistFolder: (id: string) =>
+    request<{ ok: true }>(`/api/music/library/playlist-folders/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   smartPlaylists: () => request<{ items: MusicSmartPlaylist[] }>('/api/music/library/smart-playlists'),
   createSmartPlaylist: (name: string, rules: MusicSmartPlaylist['rules']) =>
     request<MusicSmartPlaylist>('/api/music/library/smart-playlists', { method: 'POST', body: { name, rules } }),
   deleteSmartPlaylist: (id: string) =>
     request<{ ok: true }>(`/api/music/library/smart-playlists/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  createPlaylist: (name: string) =>
-    request<MusicPlaylist>('/api/music/library/playlists', { method: 'POST', body: { name } }),
-  updatePlaylist: (id: string, patch: { name?: string; description?: string; coverUrl?: string; pinned?: boolean }) =>
+  createPlaylist: (name: string, folderId?: string | null) =>
+    request<MusicPlaylist>('/api/music/library/playlists', { method: 'POST', body: { name, folderId } }),
+  updatePlaylist: (id: string, patch: { name?: string; description?: string; coverUrl?: string; folderId?: string | null; pinned?: boolean }) =>
     request<MusicPlaylist>(`/api/music/library/playlists/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch }),
   deletePlaylist: (id: string) =>
     request<{ ok: true }>(`/api/music/library/playlists/${encodeURIComponent(id)}`, { method: 'DELETE' }),

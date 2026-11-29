@@ -20,6 +20,7 @@ import type {
   MusicFavoriteTrack,
   MusicHistoryEntry,
   MusicPlaylist,
+  MusicPlaylistFolder,
   MusicRecentEntry,
   MusicSettings,
   MusicTrack,
@@ -32,6 +33,7 @@ export type MusicDownloadItem = MusicDownload & { track: MusicTrack | null }
 export interface MusicLibraryPlaylistInput {
   name: string
   description?: string
+  folderId?: string | null
 }
 
 export interface MusicHistoryInput {
@@ -67,6 +69,7 @@ const ENDPOINTS = {
   history: '/api/music/library/history',
   recent: '/api/music/library/recent',
   playlists: '/api/music/library/playlists',
+  playlistFolders: '/api/music/library/playlist-folders',
   tracks: '/api/music/library/tracks',
   downloads: '/api/music/downloads',
   uploads: '/api/music/uploads',
@@ -193,6 +196,7 @@ export interface MusicLibraryState {
   history: MusicHistoryItem[]
   recent: MusicRecentEntry[]
   playlists: MusicPlaylist[]
+  playlistFolders: MusicPlaylistFolder[]
   downloads: MusicDownloadItem[]
   uploads: MusicUpload[]
   loadedAt: number
@@ -209,7 +213,10 @@ export interface MusicLibraryState {
   recordHistory: (input: MusicHistoryInput) => Promise<void>
   touchRecent: (input: MusicRecentInput) => Promise<void>
   createPlaylist: (input: MusicLibraryPlaylistInput) => Promise<MusicPlaylist>
-  updatePlaylist: (id: string, patch: { name?: string; description?: string; coverUrl?: string; pinned?: boolean }) => Promise<boolean>
+  updatePlaylist: (id: string, patch: { name?: string; description?: string; coverUrl?: string; folderId?: string | null; pinned?: boolean }) => Promise<boolean>
+  createPlaylistFolder: (name: string) => Promise<MusicPlaylistFolder>
+  updatePlaylistFolder: (id: string, name: string) => Promise<boolean>
+  deletePlaylistFolder: (id: string) => Promise<boolean>
   deletePlaylist: (id: string) => Promise<boolean>
   sharePlaylist: (id: string, shared: boolean) => Promise<string | null>
   uploadPlaylistCover: (id: string, cover: Blob, filename?: string) => Promise<void>
@@ -239,6 +246,7 @@ export const useMusicLibrary = create<MusicLibraryState>((set, get) => ({
   history: [],
   recent: [],
   playlists: [],
+  playlistFolders: [],
   downloads: [],
   uploads: [],
   loadedAt: 0,
@@ -257,7 +265,7 @@ export const useMusicLibrary = create<MusicLibraryState>((set, get) => ({
         musicRequest<ItemsAnswer<MusicFavoriteTrack>>(`${ENDPOINTS.favorites}?limit=${MUSIC_LIMITS.libraryPageSize * 2}`),
         musicRequest<ItemsAnswer<MusicHistoryItem>>(ENDPOINTS.history),
         musicRequest<ItemsAnswer<MusicRecentEntry>>(ENDPOINTS.recent),
-        musicRequest<ItemsAnswer<MusicPlaylist>>(ENDPOINTS.playlists),
+        musicRequest<ItemsAnswer<MusicPlaylist> & { folders?: MusicPlaylistFolder[] }>(ENDPOINTS.playlists),
         musicRequest<MusicDownloadListPayload>(ENDPOINTS.downloads),
         musicRequest<ItemsAnswer<MusicUpload>>(ENDPOINTS.uploads),
       ])
@@ -270,7 +278,7 @@ export const useMusicLibrary = create<MusicLibraryState>((set, get) => ({
       const favorites = valueAt<ItemsAnswer<MusicFavoriteTrack>>(0, { items: [] })
       const history = valueAt<ItemsAnswer<MusicHistoryItem>>(1, { items: [] })
       const recent = valueAt<ItemsAnswer<MusicRecentEntry>>(2, { items: [] })
-      const playlists = valueAt<ItemsAnswer<MusicPlaylist>>(3, { items: [] })
+      const playlists = valueAt<ItemsAnswer<MusicPlaylist> & { folders?: MusicPlaylistFolder[] }>(3, { items: [] })
       const downloads = valueAt<MusicDownloadListPayload>(4, { items: [] })
       const uploads = valueAt<ItemsAnswer<MusicUpload>>(5, { items: [] })
       const favoriteItems = itemsOf(favorites) ?? []
@@ -285,6 +293,7 @@ export const useMusicLibrary = create<MusicLibraryState>((set, get) => ({
         history: itemsOf(history) ?? [],
         recent: itemsOf(recent) ?? [],
         playlists: itemsOf(playlists) ?? [],
+        playlistFolders: Array.isArray(playlists.folders) ? playlists.folders : [],
         downloads: Array.isArray(downloads.items) ? downloads.items : [],
         uploads: itemsOf(uploads) ?? [],
         loadedAt: Date.now(),
@@ -355,6 +364,7 @@ export const useMusicLibrary = create<MusicLibraryState>((set, get) => ({
       history: [],
       recent: [],
       playlists: [],
+      playlistFolders: [],
       downloads: [],
       uploads: [],
       loadedAt: 0,
@@ -502,6 +512,7 @@ export const useMusicLibrary = create<MusicLibraryState>((set, get) => ({
       const answer = await musicRequest<PlaylistAnswer | MusicPlaylist>(ENDPOINTS.playlists, requestBody({
         name: input.name,
         description: input.description ?? '',
+        folderId: input.folderId ?? null,
       }))
       const playlist = unwrapPlaylist(answer)
       if (!playlist) throw new MusicLibraryError(200, 'The created playlist was not returned')
@@ -523,6 +534,7 @@ export const useMusicLibrary = create<MusicLibraryState>((set, get) => ({
             ...(patch.name === undefined ? {} : { name: patch.name }),
             ...(patch.description === undefined ? {} : { description: patch.description }),
             ...(patch.coverUrl === undefined ? {} : { coverUrl: patch.coverUrl }),
+            ...(patch.folderId === undefined ? {} : { folderId: patch.folderId }),
             ...(patch.pinned === undefined ? {} : { pinnedAt: patch.pinned ? Date.now() : null }),
             updatedAt: Date.now(),
           }
@@ -550,10 +562,77 @@ export const useMusicLibrary = create<MusicLibraryState>((set, get) => ({
                 ...(patch.name === undefined ? {} : { name: previous.name }),
                 ...(patch.description === undefined ? {} : { description: previous.description }),
                 ...(patch.coverUrl === undefined ? {} : { coverUrl: previous.coverUrl }),
+                ...(patch.folderId === undefined ? {} : { folderId: previous.folderId }),
                 ...(patch.pinned === undefined ? {} : { pinnedAt: previous.pinnedAt }),
               }
             : entry
         ))),
+        error: MUSIC_LIBRARY_ERROR_KEYS.playlist,
+        errorDetail: describe(error),
+      })
+      return false
+    }
+  },
+
+  async createPlaylistFolder(name) {
+    try {
+      const folder = await musicRequest<MusicPlaylistFolder>(ENDPOINTS.playlistFolders, {
+        method: 'POST',
+        body: { name },
+      })
+      set({
+        playlistFolders: [...get().playlistFolders, folder]
+          .sort((left, right) => left.sortOrder - right.sortOrder || left.createdAt - right.createdAt),
+        error: null,
+        errorDetail: null,
+      })
+      return folder
+    } catch (error) {
+      set({ error: MUSIC_LIBRARY_ERROR_KEYS.playlist, errorDetail: describe(error) })
+      throw error
+    }
+  },
+
+  async updatePlaylistFolder(id, name) {
+    const previous = get().playlistFolders
+    set({
+      playlistFolders: previous.map((folder) => (
+        folder.id === id ? { ...folder, name, updatedAt: Date.now() } : folder
+      )),
+      error: null,
+      errorDetail: null,
+    })
+    try {
+      const folder = await musicRequest<MusicPlaylistFolder>(`${ENDPOINTS.playlistFolders}/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: { name },
+      })
+      set({ playlistFolders: get().playlistFolders.map((entry) => (entry.id === id ? folder : entry)) })
+      return true
+    } catch (error) {
+      set({ playlistFolders: previous, error: MUSIC_LIBRARY_ERROR_KEYS.playlist, errorDetail: describe(error) })
+      return false
+    }
+  },
+
+  async deletePlaylistFolder(id) {
+    const previousFolders = get().playlistFolders
+    const previousPlaylists = get().playlists
+    set({
+      playlistFolders: previousFolders.filter((folder) => folder.id !== id),
+      playlists: previousPlaylists.map((playlist) => (
+        playlist.folderId === id ? { ...playlist, folderId: null, updatedAt: Date.now() } : playlist
+      )),
+      error: null,
+      errorDetail: null,
+    })
+    try {
+      await musicRequest<{ ok: true }>(`${ENDPOINTS.playlistFolders}/${encodeURIComponent(id)}`, { method: 'DELETE' })
+      return true
+    } catch (error) {
+      set({
+        playlistFolders: previousFolders,
+        playlists: previousPlaylists,
         error: MUSIC_LIBRARY_ERROR_KEYS.playlist,
         errorDetail: describe(error),
       })

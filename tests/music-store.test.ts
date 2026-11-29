@@ -169,6 +169,26 @@ describe('music playlists', () => {
     expect(await other.deletePlaylist(playlist.id)).toBe(false)
   })
 
+  it('groups playlists into account-scoped folders and returns them to root on folder deletion', async () => {
+    const folder = await store.createPlaylistFolder('Focus')
+    const second = await store.createPlaylistFolder('Archive')
+    expect((await store.listPlaylistFolders()).map((entry) => entry.id)).toEqual([folder.id, second.id])
+    expect(await store.updatePlaylistFolder(folder.id, 'Deep focus')).toMatchObject({ name: 'Deep focus' })
+
+    const playlist = await store.createPlaylist({ name: 'Work', folderId: folder.id })
+    expect(playlist.folderId).toBe(folder.id)
+    expect(await store.setPlaylistFolder(playlist.id, null)).toMatchObject({ folderId: null })
+    expect(await store.setPlaylistFolder(playlist.id, folder.id)).toMatchObject({ folderId: folder.id })
+    await expect(store.setPlaylistFolder(playlist.id, 'missing')).rejects.toThrow(/folder/)
+    await expect(other.createPlaylist({ name: 'No', folderId: folder.id })).rejects.toThrow(/folder/)
+
+    expect(await other.updatePlaylistFolder(folder.id, 'No')).toBeNull()
+    expect(await other.deletePlaylistFolder(folder.id)).toBe(false)
+    expect(await store.deletePlaylistFolder(folder.id)).toBe(true)
+    expect(await store.getPlaylist(playlist.id)).toMatchObject({ name: 'Work', folderId: null })
+    expect((await store.listPlaylistFolders()).map((entry) => entry.id)).toEqual([second.id])
+  })
+
   it('adds, orders, reorders and removes items', async () => {
     const playlist = await store.createPlaylist({ name: 'List' })
     const first = await createTrack({ providerId: '1' })

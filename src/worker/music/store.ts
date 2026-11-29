@@ -23,6 +23,7 @@ import type {
   MusicMountKind,
   MusicMountStatus,
   MusicPlaylist,
+  MusicPlaylistFolder,
   MusicPlaylistItem,
   MusicProviderId,
   MusicRecentEntry,
@@ -132,6 +133,7 @@ export interface MusicPlaylistInput {
   provider?: MusicPlaylist['provider']
   providerId?: string
   kind?: MusicPlaylist['kind']
+  folderId?: string | null
   sortOrder?: number
 }
 
@@ -312,6 +314,15 @@ interface ObjectRow {
   duration_ms: number | null
 }
 
+interface PlaylistFolderRow {
+  user_id: string
+  id: string
+  name: string
+  sort_order: number
+  created_at: number
+  updated_at: number
+}
+
 interface PlaylistRow {
   user_id: string
   id: string
@@ -322,6 +333,7 @@ interface PlaylistRow {
   provider: string
   provider_id: string
   kind: string
+  folder_id: string | null
   sort_order: number
   pinned_at: number | null
   share_slug: string | null
@@ -516,10 +528,21 @@ function toPlaylist(row: PlaylistRow): MusicPlaylist {
     provider: row.provider as MusicPlaylist['provider'],
     providerId: row.provider_id,
     kind: row.kind as MusicPlaylist['kind'],
+    folderId: row.folder_id,
     sortOrder: row.sort_order,
     pinnedAt: row.pinned_at,
     shareSlug: row.share_slug,
     trackCount: row.track_count ?? 0,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+function toPlaylistFolder(row: PlaylistFolderRow): MusicPlaylistFolder {
+  return {
+    id: row.id,
+    name: row.name,
+    sortOrder: row.sort_order,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -1261,10 +1284,60 @@ export class MusicStore {
     return { removed: removed.removed, queuedObjects: removed.queuedObjects }
   }
 
+  async listPlaylistFolders(): Promise<MusicPlaylistFolder[]> {
+    const { results } = await this.db.prepare(
+      `SELECT user_id, id, name, sort_order, created_at, updated_at
+         FROM music_playlist_folder WHERE user_id = ?1
+        ORDER BY sort_order, created_at, id`,
+    ).bind(this.userId).all<PlaylistFolderRow>()
+    return results.map(toPlaylistFolder)
+  }
+
+  async getPlaylistFolder(id: string): Promise<MusicPlaylistFolder | null> {
+    const row = await this.db.prepare(
+      `SELECT user_id, id, name, sort_order, created_at, updated_at
+         FROM music_playlist_folder WHERE user_id = ?1 AND id = ?2`,
+    ).bind(this.userId, id).first<PlaylistFolderRow>()
+    return row ? toPlaylistFolder(row) : null
+  }
+
+  async createPlaylistFolder(name: string): Promise<MusicPlaylistFolder> {
+    const current = await this.db.prepare(
+      `SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM music_playlist_folder WHERE user_id = ?1`,
+    ).bind(this.userId).first<{ next: number }>()
+    const id = newId()
+    const now = Date.now()
+    await this.db.prepare(
+      `INSERT INTO music_playlist_folder (user_id, id, name, sort_order, created_at, updated_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?5)`,
+    ).bind(this.userId, id, name, current?.next ?? 0, now).run()
+    return { id, name, sortOrder: current?.next ?? 0, createdAt: now, updatedAt: now }
+  }
+
+  async updatePlaylistFolder(id: string, name: string): Promise<MusicPlaylistFolder | null> {
+    const result = await this.db.prepare(
+      `UPDATE music_playlist_folder SET name = ?3, updated_at = ?4 WHERE user_id = ?1 AND id = ?2`,
+    ).bind(this.userId, id, name, Date.now()).run()
+    if (!(result.meta.changes ?? 0)) return null
+    return this.getPlaylistFolder(id)
+  }
+
+  async deletePlaylistFolder(id: string): Promise<boolean> {
+    const now = Date.now()
+    const results = await this.db.batch([
+      this.db.prepare(
+        `UPDATE music_playlist SET folder_id = NULL, updated_at = ?3 WHERE user_id = ?1 AND folder_id = ?2`,
+      ).bind(this.userId, id, now),
+      this.db.prepare(`DELETE FROM music_playlist_folder WHERE user_id = ?1 AND id = ?2`)
+        .bind(this.userId, id),
+    ])
+    return Boolean(results[1]?.meta.changes)
+  }
+
   async listPlaylists(): Promise<MusicPlaylist[]> {
     const { results } = await this.db.prepare(
       `SELECT p.user_id, p.id, p.name, p.description, p.cover_url, p.cover_key, p.provider,
-              p.provider_id, p.kind, p.sort_order, p.pinned_at, p.share_slug, p.created_at,
+              p.provider_id, p.kind, p.folder_id, p.sort_order, p.pinned_at, p.share_slug, p.created_at,
               p.updated_at,
               (SELECT COUNT(*) FROM music_playlist_item i
                 WHERE i.user_id = p.user_id AND i.playlist_id = p.id) AS track_count
@@ -1281,6 +1354,10 @@ export class MusicStore {
   }
 
   async createPlaylist(input: MusicPlaylistInput): Promise<MusicPlaylist> {
+    const folderId = input.folderId || null
+    if (folderId && !(await this.getPlaylistFolder(folderId))) {
+      throw ApiError.notFound('That playlist folder does not exist')
+    }
     const now = Date.now()
     let sortOrder = input.sortOrder
     if (sortOrder === undefined) {
@@ -1292,8 +1369,8 @@ export class MusicStore {
     const id = newId()
     await this.db.prepare(
       `INSERT INTO music_playlist
-         (user_id, id, name, description, cover_url, provider, provider_id, kind, sort_order, created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)`,
+         (user_id, id, name, description, cover_url, provider, provider_id, kind, folder_id, sort_order, created_at, updated_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)`,
     ).bind(
       this.userId,
       id,
@@ -1303,6 +1380,7 @@ export class MusicStore {
       input.provider ?? 'local',
       input.providerId ?? '',
       input.kind ?? 'manual',
+      folderId,
       sortOrder,
       now,
     ).run()
@@ -1329,6 +1407,17 @@ export class MusicStore {
       patch.sortOrder ?? null,
       Date.now(),
     ).run()
+    if (!(result.meta.changes ?? 0)) return null
+    return this.getPlaylist(id)
+  }
+
+  async setPlaylistFolder(id: string, folderId: string | null): Promise<MusicPlaylist | null> {
+    if (folderId && !(await this.getPlaylistFolder(folderId))) {
+      throw ApiError.notFound('That playlist folder does not exist')
+    }
+    const result = await this.db.prepare(
+      `UPDATE music_playlist SET folder_id = ?3, updated_at = ?4 WHERE user_id = ?1 AND id = ?2`,
+    ).bind(this.userId, id, folderId, Date.now()).run()
     if (!(result.meta.changes ?? 0)) return null
     return this.getPlaylist(id)
   }
@@ -1363,7 +1452,7 @@ export class MusicStore {
   async findPlaylistByShareSlug(slug: string): Promise<{ userId: string; playlist: MusicPlaylist } | null> {
     const row = await this.db.prepare(
       `SELECT p.user_id, p.id, p.name, p.description, p.cover_url, p.cover_key, p.provider,
-              p.provider_id, p.kind, p.sort_order, p.pinned_at, p.share_slug, p.created_at,
+              p.provider_id, p.kind, p.folder_id, p.sort_order, p.pinned_at, p.share_slug, p.created_at,
               p.updated_at,
               (SELECT COUNT(*) FROM music_playlist_item i
                 WHERE i.user_id = p.user_id AND i.playlist_id = p.id) AS track_count
@@ -2432,7 +2521,7 @@ export class MusicStore {
   private async playlistRow(id: string): Promise<PlaylistRow | null> {
     return this.db.prepare(
       `SELECT p.user_id, p.id, p.name, p.description, p.cover_url, p.cover_key, p.provider,
-              p.provider_id, p.kind, p.sort_order, p.pinned_at, p.share_slug, p.created_at,
+              p.provider_id, p.kind, p.folder_id, p.sort_order, p.pinned_at, p.share_slug, p.created_at,
               p.updated_at,
               (SELECT COUNT(*) FROM music_playlist_item i
                 WHERE i.user_id = p.user_id AND i.playlist_id = p.id) AS track_count

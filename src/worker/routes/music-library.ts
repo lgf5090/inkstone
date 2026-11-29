@@ -467,9 +467,37 @@ musicLibraryRoutes.patch('/favorites/:trackId', async (c) => {
   return c.json(favorite)
 })
 
+musicLibraryRoutes.get('/playlist-folders', async (c) => {
+  const store = new MusicStore(c.env.DB, c.get('userId'))
+  return c.json({ items: await store.listPlaylistFolders() })
+})
+
+musicLibraryRoutes.post('/playlist-folders', async (c) => {
+  const body = await readJson<Record<string, unknown>>(c, SMALL_BODY_LIMIT)
+  const folder = await new MusicStore(c.env.DB, c.get('userId'))
+    .createPlaylistFolder(text(body.name, NAME_MAX, 'Folder name', true))
+  return c.json(folder, 201)
+})
+
+musicLibraryRoutes.patch('/playlist-folders/:id', async (c) => {
+  const body = await readJson<Record<string, unknown>>(c, SMALL_BODY_LIMIT)
+  const folder = await new MusicStore(c.env.DB, c.get('userId'))
+    .updatePlaylistFolder(c.req.param('id') ?? '', text(body.name, NAME_MAX, 'Folder name', true))
+  if (!folder) throw ApiError.notFound('That playlist folder does not exist')
+  return c.json(folder)
+})
+
+musicLibraryRoutes.delete('/playlist-folders/:id', async (c) => {
+  const deleted = await new MusicStore(c.env.DB, c.get('userId'))
+    .deletePlaylistFolder(c.req.param('id') ?? '')
+  if (!deleted) throw ApiError.notFound('That playlist folder does not exist')
+  return c.json({ ok: true })
+})
+
 musicLibraryRoutes.get('/playlists', async (c) => {
   const store = new MusicStore(c.env.DB, c.get('userId'))
-  return c.json({ items: await store.listPlaylists() })
+  const [items, folders] = await Promise.all([store.listPlaylists(), store.listPlaylistFolders()])
+  return c.json({ items, folders })
 })
 
 musicLibraryRoutes.post('/playlists', async (c) => {
@@ -479,6 +507,9 @@ musicLibraryRoutes.post('/playlists', async (c) => {
     name: text(body.name, NAME_MAX, 'Playlist name', true),
     description: text(body.description, DESCRIPTION_MAX, 'Description'),
     coverUrl: coverUrl(body.coverUrl),
+    folderId: body.folderId === undefined || body.folderId === null || body.folderId === ''
+      ? null
+      : text(body.folderId, PROVIDER_ID_MAX, 'Folder id', true),
   })
   return c.json(playlist, 201)
 })
@@ -492,10 +523,16 @@ musicLibraryRoutes.patch('/playlists/:id', async (c) => {
     coverKey?: string
     sortOrder?: number
   } = {}
+  let folderId: string | null | undefined
   let pinned: boolean | undefined
   if (body.name !== undefined) patch.name = text(body.name, NAME_MAX, 'Playlist name', true)
   if (body.description !== undefined) patch.description = text(body.description, DESCRIPTION_MAX, 'Description')
   if (body.coverUrl !== undefined) patch.coverUrl = coverUrl(body.coverUrl)
+  if (body.folderId !== undefined) {
+    folderId = body.folderId === null || body.folderId === ''
+      ? null
+      : text(body.folderId, PROVIDER_ID_MAX, 'Folder id', true)
+  }
   if (body.sortOrder !== undefined) {
     patch.sortOrder = integer(body.sortOrder, 0, 1_000_000, 0, 'Sort order')
   }
@@ -503,7 +540,7 @@ musicLibraryRoutes.patch('/playlists/:id', async (c) => {
     if (typeof body.pinned !== 'boolean') throw ApiError.badRequest('Pinned must be true or false')
     pinned = body.pinned
   }
-  if (Object.keys(patch).length === 0 && pinned === undefined) {
+  if (Object.keys(patch).length === 0 && pinned === undefined && folderId === undefined) {
     throw ApiError.badRequest('Name at least one field to change')
   }
 
@@ -511,6 +548,9 @@ musicLibraryRoutes.patch('/playlists/:id', async (c) => {
   const store = new MusicStore(c.env.DB, c.get('userId'))
   const current = await store.getPlaylist(id)
   if (!current) throw ApiError.notFound('That playlist does not exist')
+  if (folderId && !(await store.getPlaylistFolder(folderId))) {
+    throw ApiError.notFound('That playlist folder does not exist')
+  }
   let playlist: MusicPlaylist = current
   if (Object.keys(patch).length > 0) {
     const previousCoverKey = patch.coverUrl === undefined ? null : await store.getPlaylistCoverKey(id)
@@ -523,6 +563,11 @@ musicLibraryRoutes.patch('/playlists/:id', async (c) => {
         await store.unregisterObject(previousCoverKey)
       }
     }
+  }
+  if (folderId !== undefined) {
+    const updated = await store.setPlaylistFolder(id, folderId)
+    if (!updated) throw ApiError.notFound('That playlist does not exist')
+    playlist = updated
   }
   if (pinned !== undefined) {
     const updated = await store.setPlaylistPinned(id, pinned)

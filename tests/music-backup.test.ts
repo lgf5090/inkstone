@@ -5,6 +5,7 @@ import { MUSIC_LIMITS } from '../src/shared/music/constants'
 import {
   DEFAULT_MUSIC_SETTINGS,
   type MusicArtist,
+  type MusicPlaylistFolder,
   type MusicSettings,
   type MusicTrack,
 } from '../src/shared/music/model'
@@ -40,6 +41,7 @@ const USER = 'u1'
 const OTHER = 'u2'
 const BACKED_UP_TABLES = [
   'music_track',
+  'music_playlist_folder',
   'music_playlist',
   'music_playlist_item',
   'music_favorite',
@@ -113,12 +115,19 @@ function object(r2Key: string, trackId: string | null = null): MusicBackupObject
   return { r2Key, trackId, format: 'mp3', quality: 'original', size: 1_024, sha256: '', createdAt: 1_000 }
 }
 
+function folder(overrides: Partial<MusicPlaylistFolder> = {}): MusicPlaylistFolder {
+  return {
+    id: 'folder-1', name: 'Focus', sortOrder: 0, createdAt: 1_000, updatedAt: 2_000, ...overrides,
+  }
+}
+
 function document(overrides: Partial<MusicBackupDocument> = {}): MusicBackupDocument {
   return {
     version: MUSIC_BACKUP_VERSION,
     exportedAt: '2026-01-01T00:00:00.000Z',
     settings: null,
     tracks: [],
+    folders: [],
     playlists: [],
     playlistItems: [],
     favorites: [],
@@ -162,6 +171,8 @@ async function seedFullLibrary(): Promise<{ trackId: string; playlistId: string 
     bitrate: 320_000,
   })
   const playlist = await store.createPlaylist({ name: 'Morning', description: 'Slow start' })
+  const folder = await store.createPlaylistFolder('Focus')
+  await store.setPlaylistFolder(playlist.id, folder.id)
   await store.updatePlaylist(playlist.id, { coverKey: 'music/covers/u1/playlist.jpg' })
   await store.addPlaylistItem(playlist.id, saved.id)
   await store.addFavorite(saved.id)
@@ -222,7 +233,7 @@ async function plantExcludedData(): Promise<void> {
 }
 
 describe('backup codec', () => {
-  it('normalizes legacy defaults without inventing version 3 fields', () => {
+  it('normalizes legacy defaults without inventing optional fields', () => {
     const parsed = parseMusicBackup(JSON.stringify({
       version: 1,
       tracks: [{
@@ -244,8 +255,11 @@ describe('backup codec', () => {
       r2Key: null,
       artists: [{ id: '', name: 'Artist' }],
     })
-    expect(parsed.playlists[0]).toMatchObject({ coverKey: '', provider: 'local', kind: 'manual', sortOrder: 0 })
+    expect(parsed.playlists[0]).toMatchObject({
+      coverKey: '', folderId: null, provider: 'local', kind: 'manual', sortOrder: 0,
+    })
     expect(parsed.favorites[0]?.pinnedAt).toBeNull()
+    expect(parsed.folders).toEqual([])
     expect(parsed.mounts).toEqual([])
   })
 
@@ -341,6 +355,7 @@ describe('export', () => {
     expect(Object.keys(payload).sort()).toEqual([
       'exportedAt',
       'favorites',
+      'folders',
       'history',
       'mounts',
       'objects',
@@ -355,9 +370,17 @@ describe('export', () => {
     ].sort())
     expect((payload.settings as { quality: string }).quality).toBe('lossless')
     expect(payload.tracks).toHaveLength(1)
+    expect(payload.folders).toEqual([{
+      id: expect.any(String),
+      name: 'Focus',
+      sortOrder: 0,
+      createdAt: expect.any(Number),
+      updatedAt: expect.any(Number),
+    }])
     expect(payload.playlists).toHaveLength(1)
     expect(payload.playlists).toEqual([expect.objectContaining({
       name: 'Morning',
+      folderId: (payload.folders as Array<{ id: string }>)[0]!.id,
       coverKey: 'music/covers/u1/playlist.jpg',
     })])
     expect(payload.playlistItems).toHaveLength(1)
@@ -436,6 +459,35 @@ describe('export', () => {
 })
 
 describe('restore', () => {
+  it('round-trips version 4 folders, folder playlists and root playlists', async () => {
+    const savedFolder = folder({ id: 'folder-1', name: 'Focus', sortOrder: 2 })
+    const playlist = {
+      id: 'playlist-1', name: 'Deep work', description: '', coverUrl: '', coverKey: '',
+      provider: 'local' as const, providerId: '', kind: 'manual' as const, folderId: savedFolder.id,
+      sortOrder: 1, pinnedAt: null, createdAt: 1_000, updatedAt: 1_000,
+    }
+    const summary = await applyBackupMusic(db, USER, serialized({
+      folders: [savedFolder],
+      playlists: [playlist, { ...playlist, id: 'playlist-root', name: 'Root', folderId: null }],
+    }))
+    expect(summary).toMatchObject({ folders: 1, playlists: 2 })
+
+    const payload = JSON.parse((await readBackupMusic(db, USER))!) as MusicBackupDocument
+    expect(payload.version).toBe(4)
+    expect(payload.folders).toEqual([savedFolder])
+    expect(payload.playlists).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: playlist.id, folderId: savedFolder.id }),
+      expect.objectContaining({ id: 'playlist-root', folderId: null }),
+    ]))
+  })
+
+  it('exports a document when the only row is a folder', async () => {
+    const folder = await store.createPlaylistFolder('Empty folder')
+    const payload = JSON.parse((await readBackupMusic(db, USER))!) as MusicBackupDocument
+    expect(payload.folders).toEqual([folder])
+    expect(payload.playlists).toEqual([])
+  })
+
   it('round-trips every carried table and the settings', async () => {
     const { playlistId } = await seedFullLibrary()
     const before = (await readBackupMusic(db, USER))!
@@ -444,6 +496,7 @@ describe('restore', () => {
     const summary = await applyBackupMusic(db, USER, before)
     expect(summary).toEqual({
       tracks: 1,
+      folders: 1,
       playlists: 1,
       items: 1,
       favorites: 1,
@@ -498,7 +551,7 @@ describe('restore', () => {
     const summary = await applyBackupMusic(db, USER, JSON.stringify(legacy))
     expect(summary.mounts).toBe(0)
     const payload = JSON.parse((await readBackupMusic(db, USER))!) as MusicBackupDocument
-    expect(payload.version).toBe(3)
+    expect(payload.version).toBe(MUSIC_BACKUP_VERSION)
     expect(payload.mounts).toEqual([])
     expect(payload.favorites[0]?.pinnedAt).toBe(2_000)
 
@@ -506,7 +559,7 @@ describe('restore', () => {
     expect(favorites.items[0]?.pinnedAt).toBe(2_000)
   })
 
-  it('reads a version 2 playlist without a cover key and exports version 3', async () => {
+  it('reads a version 2 playlist without a cover key and exports the current version', async () => {
     const legacy = {
       ...document(),
       playlists: [{
@@ -528,8 +581,63 @@ describe('restore', () => {
     await applyBackupMusic(db, USER, JSON.stringify(legacy))
     expect(await store.getPlaylistCoverKey('playlist-1')).toBeNull()
     const payload = JSON.parse((await readBackupMusic(db, USER))!) as MusicBackupDocument
-    expect(payload.version).toBe(3)
+    expect(payload.version).toBe(MUSIC_BACKUP_VERSION)
+    expect(payload.folders).toEqual([])
     expect(payload.playlists[0]?.coverKey).toBe('')
+    expect(payload.playlists[0]?.folderId).toBeNull()
+  })
+
+  it('restores a version 3 playlist at the root without a folder', async () => {
+    const legacy = {
+      ...document(),
+      playlists: [{
+        id: 'playlist-1',
+        name: 'Legacy list',
+        description: '',
+        coverUrl: '',
+        coverKey: '',
+        provider: 'local',
+        providerId: '',
+        kind: 'manual',
+        sortOrder: 0,
+        pinnedAt: null,
+        createdAt: 1_000,
+        updatedAt: 1_000,
+      }],
+      version: 3,
+      folders: undefined,
+    }
+
+    await applyBackupMusic(db, USER, JSON.stringify(legacy))
+    const payload = JSON.parse((await readBackupMusic(db, USER))!) as MusicBackupDocument
+    expect(payload.version).toBe(MUSIC_BACKUP_VERSION)
+    expect(payload.folders).toEqual([])
+    expect(payload.playlists[0]?.folderId).toBeNull()
+  })
+
+  it('refuses invalid folders and unknown playlist folders before writing', async () => {
+    const saved = await store.upsertTrack({ provider: 'netease', providerId: '1', title: 'Kept' })
+    const before = counts()
+    const playlist = {
+      id: 'playlist-1', name: 'List', description: '', coverUrl: '', coverKey: '',
+      provider: 'local', providerId: '', kind: 'manual', sortOrder: 0, pinnedAt: null,
+      createdAt: 1_000, updatedAt: 1_000,
+    }
+    for (const value of [
+      { folders: [folder(), folder({ name: 'Duplicate' })] },
+      { folders: [folder({ name: '' })] },
+      { folders: [folder({ name: 'x'.repeat(201) })] },
+      { folders: [folder({ sortOrder: -1 })] },
+      { folders: [{ ...folder(), createdAt: 'yesterday' }] },
+      { folders: [{ ...folder(), updatedAt: -1 }] },
+      { folders: [], playlists: [{ ...playlist, folderId: 'missing' }] },
+      { folders: [folder()], playlists: [{ ...playlist, folderId: 42 }] },
+      { folders: [folder()], playlists: [{ ...playlist, folderId: '' }] },
+    ]) {
+      await badRequest(applyBackupMusic(db, USER, JSON.stringify({ ...document(), ...value })))
+    }
+    expect(counts()).toEqual(before)
+    expect(await store.getTrack(saved.id)).not.toBeNull()
   })
 
   it('restores mounts without their credential so the reader can re-enter it', async () => {
@@ -606,6 +714,7 @@ describe('restore', () => {
         provider: 'local',
         providerId: '',
         kind: 'manual',
+        folderId: null,
         sortOrder: 0,
         pinnedAt: null,
         createdAt: 1_000,
@@ -629,6 +738,8 @@ describe('restore', () => {
   it('restores another account metadata without writing rows into the exporting account', async () => {
     const saved = await store.upsertTrack({ provider: 'netease', providerId: '7', title: 'Streamed' })
     const playlist = await store.createPlaylist({ name: 'Shared' })
+    const folder = await store.createPlaylistFolder('Shared folder')
+    await store.setPlaylistFolder(playlist.id, folder.id)
     await store.addPlaylistItem(playlist.id, saved.id)
     await store.addFavorite(saved.id)
     await store.recordHistory({ trackId: saved.id })
@@ -640,12 +751,15 @@ describe('restore', () => {
     // An old or hand-edited file may carry the exporting account's column. It must be ignored.
     ;(payload.tracks as Array<Record<string, unknown>>)[0]!.user_id = USER
     ;(payload.playlists as Array<Record<string, unknown>>)[0]!.user_id = USER
+    ;(payload.folders as Array<Record<string, unknown>>)[0]!.user_id = USER
+    ;(payload.folders as Array<Record<string, unknown>>)[0]!.r2Key = 'music/mp3/u2/not-a-folder-key.mp3'
 
     const before = counts()
     await applyBackupMusic(db, OTHER, JSON.stringify(payload))
 
     expect(counts()).toEqual(before)
     expect(count('music_track', OTHER)).toBe(1)
+    expect(count('music_playlist_folder', OTHER)).toBe(1)
     expect(count('music_playlist', OTHER)).toBe(1)
     expect(count('music_playlist_item', OTHER)).toBe(1)
     expect(count('music_favorite', OTHER)).toBe(1)
@@ -654,6 +768,12 @@ describe('restore', () => {
     expect(count('music_subscription', OTHER)).toBe(1)
     expect(await other.getTrack(saved.id)).not.toBeNull()
     expect(await store.getTrack(saved.id)).not.toBeNull()
+    expect(await other.getPlaylistFolder(folder.id)).toEqual(folder)
+    expect((await other.getPlaylist(playlist.id))?.folderId).toBe(folder.id)
+    const restored = JSON.parse((await readBackupMusic(db, OTHER))!) as MusicBackupDocument
+    expect(Object.keys(restored.folders[0]!).sort()).toEqual([
+      'createdAt', 'id', 'name', 'sortOrder', 'updatedAt',
+    ].sort())
   })
 
   it('keeps only the newest history and recent rows after a large restore', async () => {
@@ -786,6 +906,7 @@ describe('R2 key namespace', () => {
         provider: 'local',
         providerId: '',
         kind: 'manual',
+        folderId: null,
         sortOrder: 0,
         pinnedAt: null,
         createdAt: 1_000,

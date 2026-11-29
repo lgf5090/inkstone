@@ -49,6 +49,18 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_music_track_r2_key ON music_track(user_id, r2_key)`,
   `CREATE INDEX IF NOT EXISTS idx_music_track_cover_key ON music_track(user_id, cover_key)`,
 
+  `CREATE TABLE IF NOT EXISTS music_playlist_folder (
+    user_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_music_playlist_folder_user
+    ON music_playlist_folder(user_id, sort_order, created_at)`,
+
   `CREATE TABLE IF NOT EXISTS music_playlist (
     user_id TEXT NOT NULL,
     id TEXT NOT NULL,
@@ -59,6 +71,7 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     provider TEXT NOT NULL DEFAULT 'local',
     provider_id TEXT NOT NULL DEFAULT '',
     kind TEXT NOT NULL DEFAULT 'manual',
+    folder_id TEXT,
     sort_order INTEGER NOT NULL DEFAULT 0,
     pinned_at INTEGER,
     share_slug TEXT,
@@ -66,6 +79,8 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, id)
   )`,
+  `CREATE INDEX IF NOT EXISTS idx_music_playlist_folder
+    ON music_playlist(user_id, folder_id, sort_order, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_music_playlist_user
     ON music_playlist(user_id, sort_order, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_music_playlist_pinned
@@ -317,6 +332,7 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
 export const MUSIC_REQUIRED_TABLES: readonly string[] = [
   'music_track',
   'music_playback_state',
+  'music_playlist_folder',
   'music_playlist',
   'music_playlist_item',
   'music_favorite',
@@ -344,6 +360,8 @@ export const MUSIC_REQUIRED_INDEXES: readonly string[] = [
   'idx_music_track_size',
   'idx_music_track_r2_key',
   'idx_music_track_cover_key',
+  'idx_music_playlist_folder_user',
+  'idx_music_playlist_folder',
   'idx_music_playlist_user',
   'idx_music_playlist_pinned',
   'idx_music_playlist_share',
@@ -372,9 +390,10 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
     'source', 'source_quality', 'gain_db', 'peak', 'loudness_source', 'program_id', 'description', 'created_at', 'updated_at',
   ],
   music_playback_state: ['user_id', 'track_id', 'position_ms', 'duration_ms', 'updated_at'],
+  music_playlist_folder: ['user_id', 'id', 'name', 'sort_order', 'created_at', 'updated_at'],
   music_playlist: [
     'user_id', 'id', 'name', 'description', 'cover_url', 'cover_key', 'provider', 'provider_id',
-    'kind', 'sort_order', 'pinned_at', 'share_slug', 'created_at', 'updated_at',
+    'kind', 'folder_id', 'sort_order', 'pinned_at', 'share_slug', 'created_at', 'updated_at',
   ],
   music_playlist_item: ['user_id', 'playlist_id', 'track_id', 'position', 'added_at'],
   music_favorite: ['user_id', 'track_id', 'created_at', 'pinned_at'],

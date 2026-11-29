@@ -19,7 +19,7 @@ describe('playlist text import', () => {
   it('imports only exact title and artist matches and reports skipped rows', async () => {
     const playlist = {
       id: 'playlist-1', name: 'Text', description: '', coverUrl: '', provider: 'local' as const,
-      providerId: '', kind: 'manual' as const, sortOrder: 0, pinnedAt: null, shareSlug: null,
+      providerId: '', kind: 'manual' as const, folderId: null, sortOrder: 0, pinnedAt: null, shareSlug: null,
       trackCount: 1, createdAt: 0, updatedAt: 0,
     }
     const matched: MusicTrack = {

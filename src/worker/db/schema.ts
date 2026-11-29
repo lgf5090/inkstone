@@ -5367,6 +5367,34 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     skipIfColumnExists: { table: 'music_track', column: 'loudness_source' },
     statements: [`ALTER TABLE music_track ADD COLUMN loudness_source TEXT NOT NULL DEFAULT ''`],
   },
+  {
+    version: 488,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS music_playlist_folder (
+         user_id TEXT NOT NULL,
+         id TEXT NOT NULL,
+         name TEXT NOT NULL,
+         sort_order INTEGER NOT NULL DEFAULT 0,
+         created_at INTEGER NOT NULL,
+         updated_at INTEGER NOT NULL,
+         PRIMARY KEY (user_id, id)
+       )`,
+      `CREATE INDEX IF NOT EXISTS idx_music_playlist_folder_user
+         ON music_playlist_folder(user_id, sort_order, created_at)`,
+    ],
+  },
+  {
+    version: 489,
+    skipIfColumnExists: { table: 'music_playlist', column: 'folder_id' },
+    statements: [`ALTER TABLE music_playlist ADD COLUMN folder_id TEXT`],
+  },
+  {
+    version: 490,
+    statements: [
+      `CREATE INDEX IF NOT EXISTS idx_music_playlist_folder
+         ON music_playlist(user_id, folder_id, sort_order, created_at)`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

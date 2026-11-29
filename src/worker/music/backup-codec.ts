@@ -15,6 +15,7 @@ import {
   type MusicMountKind,
   type MusicMountStatus,
   type MusicPlaylist,
+  type MusicPlaylistFolder,
   type MusicPlaylistItem,
   type MusicProviderId,
   type MusicRecentEntry,
@@ -29,12 +30,13 @@ import { isBlockedTarget } from '@shared/ai-proxy-guard'
 import { ApiError } from '../lib/errors'
 import { normalizeMusicSettings } from './settings'
 
-export const MUSIC_BACKUP_VERSION = 3 as const
-/** Versions 1 and 2 predate playlist cover keys; missing keys restore as an empty cover. */
-export const MUSIC_BACKUP_LEGACY_VERSIONS = [1, 2] as const
+export const MUSIC_BACKUP_VERSION = 4 as const
+/** Versions 1 and 2 predate playlist cover keys; version 3 predates playlist folders. */
+export const MUSIC_BACKUP_LEGACY_VERSIONS = [1, 2, 3] as const
 
 /** Ceilings on a restore. Above these the file is not a personal music library. */
 const MAX_TRACKS = 20_000
+const MAX_FOLDERS = 5_000
 const MAX_PLAYLISTS = 5_000
 const MAX_PLAYLIST_ITEMS = 50_000
 const MAX_FAVORITES = 50_000
@@ -100,6 +102,7 @@ export interface MusicBackupDocument {
   exportedAt: string
   settings: MusicSettings | null
   tracks: MusicTrack[]
+  folders: MusicPlaylistFolder[]
   playlists: MusicBackupPlaylist[]
   playlistItems: MusicPlaylistItem[]
   favorites: MusicFavorite[]
@@ -113,6 +116,7 @@ export interface MusicBackupDocument {
 
 export interface MusicBackupSummary {
   tracks: number
+  folders: number
   playlists: number
   items: number
   favorites: number
@@ -152,6 +156,14 @@ interface TrackBackupRow {
   updated_at: number
 }
 
+interface PlaylistFolderBackupRow {
+  id: string
+  name: string
+  sort_order: number
+  created_at: number
+  updated_at: number
+}
+
 interface PlaylistBackupRow {
   id: string
   name: string
@@ -161,6 +173,7 @@ interface PlaylistBackupRow {
   provider: string
   provider_id: string
   kind: string
+  folder_id: string | null
   sort_order: number
   pinned_at: number | null
   created_at: number
@@ -240,6 +253,7 @@ interface MountBackupRow {
 /** The already-queried rows; their SQL order and column selection belong to the D1 layer. */
 export interface MusicBackupReadRows {
   tracks: TrackBackupRow[]
+  folders: PlaylistFolderBackupRow[]
   playlists: PlaylistBackupRow[]
   playlistItems: PlaylistItemBackupRow[]
   favorites: FavoriteBackupRow[]
@@ -274,6 +288,7 @@ export function musicBackupDocumentFromRows(
       ? null
       : sanitizeResolverSettings(readStoredObject(rows.settings, 'music settings') as unknown as MusicSettings),
     tracks: rows.tracks.map(toBackupTrack),
+    folders: rows.folders.map(toBackupPlaylistFolder),
     playlists: rows.playlists.map(toBackupPlaylist),
     playlistItems: rows.playlistItems.map(toBackupPlaylistItem),
     favorites: rows.favorites.map((row) => ({
@@ -306,6 +321,8 @@ export function parseMusicBackup(text: string, userId: string): MusicBackupDocum
   }
 
   const tracks = rowsOf(source.tracks, MAX_TRACKS, 'tracks').map((row, index) => parseTrack(row, index, userId))
+  const folders = rowsOf(source.folders, MAX_FOLDERS, 'folders')
+    .map((row, index) => parsePlaylistFolder(row, index))
   const playlists = rowsOf(source.playlists, MAX_PLAYLISTS, 'playlists')
     .map((row, index) => parsePlaylist(row, index, userId))
   const playlistItems = rowsOf(source.playlistItems, MAX_PLAYLIST_ITEMS, 'playlist items')
@@ -327,6 +344,7 @@ export function parseMusicBackup(text: string, userId: string): MusicBackupDocum
 
   assertUnique(tracks.map((row) => row.id), 'track id')
   assertUnique(tracks.map((row) => `${row.provider}\u0000${row.providerId}`), 'track provider identity')
+  assertUnique(folders.map((row) => row.id), 'folder id')
   assertUnique(playlists.map((row) => row.id), 'playlist id')
   assertUnique(playlistItems.map((row) => `${row.playlistId}\u0000${row.trackId}`), 'playlist item')
   assertUnique(favorites.map((row) => row.trackId), 'favourite track')
@@ -345,7 +363,13 @@ export function parseMusicBackup(text: string, userId: string): MusicBackupDocum
   }
 
   const trackIds = new Set(tracks.map((row) => row.id))
+  const folderIds = new Set(folders.map((row) => row.id))
   const playlistIds = new Set(playlists.map((row) => row.id))
+  for (const playlist of playlists) {
+    if (playlist.folderId !== null && !folderIds.has(playlist.folderId)) {
+      throw ApiError.badRequest(`A playlist names an unknown folder: ${playlist.folderId}`)
+    }
+  }
   for (const item of playlistItems) {
     if (!playlistIds.has(item.playlistId)) {
       throw ApiError.badRequest(`A playlist item names an unknown playlist: ${item.playlistId}`)
@@ -375,6 +399,7 @@ export function parseMusicBackup(text: string, userId: string): MusicBackupDocum
     exportedAt: optionalText(source.exportedAt, 64, 'exportedAt'),
     settings: parseSettings(source.settings),
     tracks,
+    folders,
     playlists,
     playlistItems,
     favorites,
@@ -423,6 +448,17 @@ function parseTrack(value: unknown, index: number, userId: string): MusicTrack {
   }
 }
 
+function parsePlaylistFolder(value: unknown, index: number): MusicPlaylistFolder {
+  const row = asRecord(value, `Playlist folder ${index + 1}`)
+  return {
+    id: requiredText(row.id, ID_MAX, `Playlist folder ${index + 1} id`),
+    name: requiredText(row.name, NAME_MAX, `Playlist folder ${index + 1} name`),
+    sortOrder: optionalInteger(row.sortOrder, 0, Number.MAX_SAFE_INTEGER, `Playlist folder ${index + 1} sortOrder`, 0),
+    createdAt: optionalTimestamp(row.createdAt, `Playlist folder ${index + 1} createdAt`),
+    updatedAt: optionalTimestamp(row.updatedAt, `Playlist folder ${index + 1} updatedAt`),
+  }
+}
+
 function parsePlaylist(value: unknown, index: number, userId: string): MusicBackupPlaylist {
   const row = asRecord(value, `Playlist ${index + 1}`)
   const coverKey = optionalText(row.coverKey, OBJECT_KEY_MAX, `Playlist ${index + 1} coverKey`)
@@ -436,6 +472,9 @@ function parsePlaylist(value: unknown, index: number, userId: string): MusicBack
     provider: oneOf(row.provider ?? 'local', ['local', 'netease'] as const, `Playlist ${index + 1} provider`),
     providerId: optionalText(row.providerId, PROVIDER_ID_MAX, `Playlist ${index + 1} providerId`),
     kind: oneOf(row.kind ?? 'manual', ['manual', 'imported', 'favorites'] as const, `Playlist ${index + 1} kind`),
+    folderId: row.folderId === undefined || row.folderId === null
+      ? null
+      : requiredText(row.folderId, ID_MAX, `Playlist ${index + 1} folderId`),
     sortOrder: optionalInteger(row.sortOrder, 0, Number.MAX_SAFE_INTEGER, `Playlist ${index + 1} sortOrder`, 0),
     pinnedAt: optionalNullableInteger(row.pinnedAt, 0, TIMESTAMP_MAX, `Playlist ${index + 1} pinnedAt`),
     createdAt: optionalTimestamp(row.createdAt, `Playlist ${index + 1} createdAt`),
@@ -964,6 +1003,16 @@ function toBackupTrack(row: TrackBackupRow): MusicTrack {
   }
 }
 
+function toBackupPlaylistFolder(row: PlaylistFolderBackupRow): MusicPlaylistFolder {
+  return {
+    id: row.id,
+    name: row.name,
+    sortOrder: row.sort_order,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
 function toBackupPlaylist(row: PlaylistBackupRow): MusicBackupPlaylist {
   return {
     id: row.id,
@@ -974,6 +1023,7 @@ function toBackupPlaylist(row: PlaylistBackupRow): MusicBackupPlaylist {
     provider: row.provider as MusicPlaylist['provider'],
     providerId: row.provider_id,
     kind: row.kind as MusicPlaylist['kind'],
+    folderId: row.folder_id,
     sortOrder: row.sort_order,
     pinnedAt: row.pinned_at,
     createdAt: row.created_at,
