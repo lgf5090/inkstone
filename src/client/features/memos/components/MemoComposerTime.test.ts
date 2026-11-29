@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MEMO_PREFERENCES_DEFAULTS } from '@shared/memos/constants'
 import type { Memo, MemoLocation } from '@shared/memos/types'
 import { initI18n, t } from '../../../lib/i18n'
 import { renderElement, type RenderedElement } from '../../../lib/test-render'
@@ -139,6 +140,17 @@ afterEach(() => {
 })
 
 describe('the memo composer times', () => {
+  it('uses the configured default visibility for a new memo', async () => {
+    api.preferences.get.mockResolvedValue({ ...MEMO_PREFERENCES_DEFAULTS, defaultVisibility: 'public' })
+    view = renderElement(createElement(MemoComposer, { initialContent: 'hello' }))
+    await flush()
+    const visibility = view.container.querySelector<HTMLSelectElement>('select[aria-label="' + t('memos.composer.visibility') + '"]')
+    expect(visibility?.value).toBe('public')
+    click(buttonNamed(t('memos.composer.save')))
+    await flush()
+    expect(api.create).toHaveBeenCalledWith(expect.objectContaining({ content: 'hello', visibility: 'public' }))
+  })
+
   it('creates a memo with both times, syncing updatedAt until it is edited directly', async () => {
     saveMemoDraft('guest', memoComposerDraftScope(null), { content: 'hello', visibility: 'private' })
     view = renderElement(createElement(MemoComposer, { initialCreatedAt: BASE }))

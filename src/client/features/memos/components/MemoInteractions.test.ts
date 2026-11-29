@@ -244,7 +244,7 @@ describe('the memo composer', () => {
     const input = view.container.querySelector<HTMLInputElement>('input[type="file"]')
     expect(input).not.toBeNull()
     await chooseFiles(input!, [new File(['x'], 'photo.png', { type: 'image/png' })])
-    expect(api.attachments.upload).toHaveBeenCalledWith(expect.objectContaining({ memoId: null }))
+    expect(api.attachments.upload).toHaveBeenCalledWith(expect.objectContaining({ memoId: null }), expect.any(AbortSignal))
     expect(editorText(view.container)).toContain('![photo.png](/api/memos/files/att-1)')
     const submit = [...view.container.querySelectorAll('button')].find((button) => button.textContent?.includes(t('memos.composer.save')))
     click(submit!)

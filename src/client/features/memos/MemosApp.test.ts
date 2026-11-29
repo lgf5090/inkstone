@@ -8,10 +8,12 @@ import { navigateToPath } from '../../lib/app-history'
 import { initI18n, t } from '../../lib/i18n'
 import { installTestGlobals, stubBreakpoint } from '../../lib/test-render'
 import { MemosApp } from './MemosApp'
-import { useMemos } from './state'
+import { saveMemoDraft, useMemos } from './state'
+import { memoComposerDraftScope } from './components/MemoComposer'
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
+  changes: vi.fn(),
   get: vi.fn(),
   create: vi.fn(),
   patch: vi.fn(),
@@ -96,6 +98,7 @@ beforeEach(async () => {
   useMemos.getState().reset()
   vi.clearAllMocks()
   api.list.mockResolvedValue(emptyList())
+  api.changes.mockResolvedValue({ changes: [], nextCursor: 0 })
   api.spaces.list.mockResolvedValue({ spaces: [] })
   api.views.list.mockResolvedValue({ views: [] })
   api.preferences.get.mockResolvedValue({ ...MEMO_PREFERENCES_DEFAULTS })
@@ -192,9 +195,13 @@ describe('the memos container', () => {
     expect(links[0]?.getAttribute('href')).toBe('#one')
     expect(panel?.querySelector('#one')).not.toBeNull()
 
+    const heading = panel!.querySelector<HTMLElement>('#two')!
+    heading.removeAttribute('tabindex')
     const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {})
     click(links[1]!)
     expect(scrollIntoView).toHaveBeenCalled()
+    expect(heading.getAttribute('tabindex')).toBe('-1')
+    expect(document.activeElement).toBe(heading)
     scrollIntoView.mockRestore()
   })
 
@@ -297,6 +304,23 @@ describe('the memos container', () => {
     expect(host.textContent).toContain(t('memos.public.explore_title'))
     expect(host.textContent).toContain('public body')
     expect(api.publicMemos.explore).toHaveBeenCalled()
+  })
+
+  it('does not carry a draft from one space into another', async () => {
+    const spaces: MemoSpace[] = [
+      { id: 'space-a', title: 'Space A', description: '', icon: '', memoCount: 0, createdAt: 1, updatedAt: 1 },
+      { id: 'space-b', title: 'Space B', description: '', icon: '', memoCount: 0, createdAt: 1, updatedAt: 1 },
+    ]
+    api.spaces.list.mockResolvedValue({ spaces })
+    saveMemoDraft('guest', memoComposerDraftScope('space-a'), { content: 'space A draft', spaceId: 'space-a' })
+    window.history.replaceState(null, '', '/memos/spaces/space-a')
+    const host = mount()
+    await flush()
+    expect(host.querySelector('.cm-content')?.textContent).toContain('space A draft')
+
+    act(() => navigateToPath('/memos/spaces/space-b'))
+    await flush()
+    expect(host.querySelector('.cm-content')?.textContent).not.toContain('space A draft')
   })
 
   it('follows spaces and saved views from the sidebar', async () => {

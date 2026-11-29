@@ -117,6 +117,7 @@ export function MemoFeedPage({
           {kind === 'home' ? (
             <div className="mt-2.5">
               <MemoComposer
+                key={spaceId ?? 'unfiled'}
                 spaceId={spaceId}
                 onSaved={(saved) => {
                   setEditingId(null)
@@ -208,7 +209,7 @@ export function MemoFeedPage({
               <span className="min-w-0 flex-1 truncate text-[length:var(--text-11-5)] text-[var(--danger)]">
                 {error ?? t('memos.feed.error_description')}
               </span>
-              <Button size="sm" variant="ghost" className="h-7 shrink-0 px-1.5" onClick={() => void useMemos.getState().refresh()}>
+              <Button size="sm" variant="ghost" className="h-7 shrink-0 px-1.5" onClick={() => void useMemos.getState().loadMore()}>
                 {t('memos.common.retry')}
               </Button>
             </div>
