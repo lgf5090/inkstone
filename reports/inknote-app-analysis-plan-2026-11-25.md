@@ -588,8 +588,8 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - [x] UI-14 tablist/toolbar 键盘（`442b65dce`；8 项相关测试、类型检查、a11y/hooks/eslint 通过；外部 Chrome 工具方向键与设置 Arrow/Home/End 通过）
 - [ ] UI-15 PDF 导出关闭取消
 - [x] UI-16 设置抽屉滚动（`442b65dce`；外部 Chrome 360×400 主体 scrollTop 286、scrollHeight 642、导航 top 恒为 44）
-- [ ] UI-17 演示顶栏/旋转适配
-- [ ] UI-18 触控目标与 hover 操作
+- [x] UI-17 演示顶栏/旋转适配（`2bc4b3844`；外部 Chrome 667px 顶栏 scrollWidth 696、退出可达，旋转 667→844 后标注画布 635→812）
+- [x] UI-18 触控目标与 hover 操作（`2bc4b3844`；外部 Chrome 粗指针页面操作 opacity 1、页面/裁剪手柄计算尺寸均 24px）
 - [ ] UI-19 短横屏空态
 - [ ] UI-20 1180px 断点/画布宽度
 - [ ] UI-21 自定义纸面前景对比度
