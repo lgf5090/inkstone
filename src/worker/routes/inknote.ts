@@ -21,6 +21,13 @@ import { isValidId } from '../lib/id'
 import { clampInt, readJson } from '../lib/request'
 import { requireAuth } from '../middleware/auth'
 import { searchInknote } from '../inknote/search'
+import {
+  bookmarkInknotePage,
+  createInknoteNoteLink,
+  deleteInknoteNoteLink,
+  deleteInknotePageBookmark,
+  listInknoteNoteLinks,
+} from '../inknote/links'
 import { drainInknoteCleanup, withInknoteAssetLease } from '../inknote/assets'
 import {
   INKNOTE_PAGE_SIZE_LIMITS,
@@ -229,6 +236,45 @@ inknoteRoutes.post('/notes/:id/versions/:versionId/restore', async (c) => {
     requiredId(c.req.param('id'), 'id'),
     requiredId(c.req.param('versionId'), 'versionId'),
   ))
+})
+
+inknoteRoutes.get('/notes/:id/links', async (c) => {
+  return c.json(await listInknoteNoteLinks(c.env.DB, c.get('userId'), requiredId(c.req.param('id'), 'id')))
+})
+
+inknoteRoutes.post('/notes/:id/links', async (c) => {
+  const body = await readJson<JsonBody>(c, SMALL_BODY_LIMIT)
+  const link = await createInknoteNoteLink(
+    c.env.DB,
+    c.get('userId'),
+    requiredId(c.req.param('id'), 'id'),
+    requiredId(body.targetNoteId, 'targetNoteId'),
+    optionalId(body.targetPageId, 'targetPageId') ?? null,
+    optionalText(body.label, 'label', 120) ?? '',
+  )
+  return c.json(link, 201)
+})
+
+inknoteRoutes.delete('/notes/:id/links/:linkId', async (c) => {
+  await deleteInknoteNoteLink(c.env.DB, c.get('userId'), requiredId(c.req.param('id'), 'id'), requiredId(c.req.param('linkId'), 'linkId'))
+  return c.json({ deleted: true })
+})
+
+inknoteRoutes.post('/notes/:id/bookmarks', async (c) => {
+  const body = await readJson<JsonBody>(c, SMALL_BODY_LIMIT)
+  const bookmark = await bookmarkInknotePage(
+    c.env.DB,
+    c.get('userId'),
+    requiredId(c.req.param('id'), 'id'),
+    requiredId(body.pageId, 'pageId'),
+    optionalText(body.label, 'label', 120) ?? '',
+  )
+  return c.json(bookmark, 201)
+})
+
+inknoteRoutes.delete('/notes/:id/bookmarks/:pageId', async (c) => {
+  await deleteInknotePageBookmark(c.env.DB, c.get('userId'), requiredId(c.req.param('id'), 'id'), requiredId(c.req.param('pageId'), 'pageId'))
+  return c.json({ deleted: true })
 })
 
 inknoteRoutes.post('/notes', async (c) => {

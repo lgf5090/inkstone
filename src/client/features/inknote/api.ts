@@ -5,6 +5,9 @@ import type {
   InknoteNoteResponse,
   InknoteNoteReplaceBody,
   InknoteNoteVersion,
+  InknoteNoteLinksResponse,
+  InknoteNoteLink,
+  InknotePageBookmark,
   InknotePageSaveResponse,
   InknoteSearchResponse,
   InknoteSettingsResponse,
@@ -57,6 +60,11 @@ export const inknoteApi = {
   createVersion: (noteId: string, label?: string) => request<InknoteNoteVersion>(`${BASE}/notes/${noteId}/versions`, { method: 'POST', body: label ? { label } : {} }),
   deleteVersion: (noteId: string, versionId: string) => request<{ deleted: true }>(`${BASE}/notes/${noteId}/versions/${versionId}`, { method: 'DELETE' }),
   restoreVersion: (noteId: string, versionId: string) => request<InknoteNoteResponse>(`${BASE}/notes/${noteId}/versions/${versionId}/restore`, { method: 'POST' }),
+  links: (noteId: string) => request<InknoteNoteLinksResponse>(`${BASE}/notes/${noteId}/links`),
+  createLink: (noteId: string, input: { targetNoteId: string; targetPageId?: string; label?: string }) => request<InknoteNoteLink>(`${BASE}/notes/${noteId}/links`, { method: 'POST', body: input }),
+  deleteLink: (noteId: string, linkId: string) => request<{ deleted: true }>(`${BASE}/notes/${noteId}/links/${linkId}`, { method: 'DELETE' }),
+  bookmarkPage: (noteId: string, pageId: string, label?: string) => request<InknotePageBookmark>(`${BASE}/notes/${noteId}/bookmarks`, { method: 'POST', body: { pageId, label } }),
+  deleteBookmark: (noteId: string, pageId: string) => request<{ deleted: true }>(`${BASE}/notes/${noteId}/bookmarks/${pageId}`, { method: 'DELETE' }),
 
   createPage: (noteId: string, input: { id?: string; afterPageId?: string; content?: string } = {}) =>
     request<InknotePage>(`${BASE}/notes/${noteId}/pages`, { method: 'POST', body: input }),

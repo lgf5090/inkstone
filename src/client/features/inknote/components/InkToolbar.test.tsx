@@ -62,6 +62,7 @@ function renderToolbar(orientation: 'horizontal' | 'vertical' = 'horizontal') {
       onMarkup: noop,
       onStickers: noop,
       onVersions: noop,
+      onLinks: noop,
       onAi: noop,
       onSaveFavorite: noop,
     }),

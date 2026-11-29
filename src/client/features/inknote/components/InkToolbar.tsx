@@ -11,6 +11,7 @@ import {
   Highlighter,
   LassoSelect,
   Layers,
+  Link2,
   Mic,
   PaintBucket,
   PenLine,
@@ -71,7 +72,7 @@ function toolLabel(tool: InknoteTool): string {
   return t((entry?.labelKey ?? 'inknote.tool.ballpen') as MessageKey)
 }
 
-export function InkToolbar({ tool, onChange, onPages, onLayers, onSettings, onRecord, onRead, onMarkup, onStickers, onVersions, onAi, onUndo, onRedo, canUndo, canRedo, orientation = 'horizontal', favorites = [], showFavorites = false, onApplyFavorite, onSaveFavorite }: {
+export function InkToolbar({ tool, onChange, onPages, onLayers, onSettings, onRecord, onRead, onMarkup, onStickers, onVersions, onLinks, onAi, onUndo, onRedo, canUndo, canRedo, orientation = 'horizontal', favorites = [], showFavorites = false, onApplyFavorite, onSaveFavorite }: {
   tool: InknoteToolState
   onUndo: () => void
   onRedo: () => void
@@ -86,6 +87,7 @@ export function InkToolbar({ tool, onChange, onPages, onLayers, onSettings, onRe
   onMarkup: () => void
   onStickers: () => void
   onVersions: () => void
+  onLinks: () => void
   onAi: () => void
   orientation?: 'horizontal' | 'vertical'
   favorites?: readonly InknoteFavorite[]
@@ -290,6 +292,7 @@ export function InkToolbar({ tool, onChange, onPages, onLayers, onSettings, onRe
       <span className={divider} />
       <div className={cn('flex shrink-0 items-center gap-0.5', vertical && 'flex-col')} role="group" aria-label={t('inknote.toolbar.group.note')}>
         <TooltipIconButton label={t('inknote.action.settings')} size="sm" tooltipSide={vertical ? 'right' : 'bottom'} onClick={onSettings}><Settings size={15} /></TooltipIconButton>
+        <TooltipIconButton label={t('inknote.links.title')} size="sm" tooltipSide={vertical ? 'right' : 'bottom'} onClick={onLinks}><Link2 size={15} /></TooltipIconButton>
         <TooltipIconButton label={t('inknote.favorite.save')} size="sm" tooltipSide={vertical ? 'right' : 'bottom'} onClick={onSaveFavorite}><Star size={15}/></TooltipIconButton>
         <TooltipIconButton label={t('inknote.action.ai')} size="sm" tooltipSide={vertical ? 'right' : 'bottom'} onClick={onAi}><Sparkles size={15} /></TooltipIconButton>
       </div>

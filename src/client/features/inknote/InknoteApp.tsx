@@ -30,6 +30,7 @@ import { FindDialog, OutlineDialog, StatsDialog } from './panels/NoteToolsDialog
 import { LayersDialog } from './panels/LayersDialog'
 import { StickerDialog } from './panels/StickerDialog'
 import { VersionHistoryDialog } from './panels/VersionHistoryDialog'
+import { LinksDialog } from './panels/LinksDialog'
 import { TemplateCenter } from './panels/TemplateCenter'
 import { ShortcutsDialog, WelcomeDialog } from './panels/InkHelpDialogs'
 import { useInknoteHotkeys } from './use-inknote-hotkeys'
@@ -114,6 +115,7 @@ export function InknoteApp() {
   const [layersOpen, setLayersOpen] = useState(false)
   const [stickersOpen, setStickersOpen] = useState(false)
   const [versionsOpen, setVersionsOpen] = useState(false)
+  const [linksOpen, setLinksOpen] = useState(false)
   const [activeLayerId, setActiveLayerId] = useState<string | null>(null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [attachmentsOpen, setAttachmentsOpen] = useState(false)
@@ -484,6 +486,7 @@ export function InknoteApp() {
             onMarkup={() => setMarkup((value) => !value)}
             onStickers={() => setStickersOpen(true)}
             onVersions={() => setVersionsOpen(true)}
+            onLinks={() => setLinksOpen(true)}
             onAi={() => toggleAssistantDock()}
             favorites={settings.favorites}
             showFavorites={settings.favoritesBar}
@@ -548,6 +551,7 @@ export function InknoteApp() {
                 onMarkup={() => setMarkup((value) => !value)}
                 onStickers={() => setStickersOpen(true)}
                 onVersions={() => setVersionsOpen(true)}
+                onLinks={() => setLinksOpen(true)}
                 onAi={() => toggleAssistantDock()}
                 favorites={settings.favorites}
                 showFavorites={settings.favoritesBar}
@@ -642,6 +646,7 @@ export function InknoteApp() {
       <LayersDialog open={layersOpen} onClose={() => setLayersOpen(false)} page={activePage} activeLayerId={activeLayerId} onActiveLayer={setActiveLayerId}/>
       {note && activePage && <StickerDialog open={stickersOpen} onClose={() => setStickersOpen(false)} noteId={note.id} pageId={activePage.id} layerId={activeLayerId}/>}
       {note && <VersionHistoryDialog open={versionsOpen} onClose={() => setVersionsOpen(false)} noteId={note.id} onRestored={() => openNote(note.id)}/>}
+      {note && <LinksDialog open={linksOpen} onClose={() => setLinksOpen(false)} note={note} activePageId={activePageId}/>}
       <AttachmentsDialog open={attachmentsOpen} onClose={() => setAttachmentsOpen(false)} note={note}/>
       <ScanDialog open={scanOpen} onClose={() => setScanOpen(false)} notebookId={note?.notebookId ?? library?.notebooks[0]?.id ?? null}/>
       {note && settings && <ExportLibraryPdfDialog open={libraryPdfOpen} onClose={() => setLibraryPdfOpen(false)} notes={(library?.notes ?? []).filter((entry) => entry.notebookId === note.notebookId)} settings={settings}/>}

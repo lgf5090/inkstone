@@ -46,6 +46,38 @@ export interface InknoteNoteReplaceBody {
   pages: Array<{ id: string; content: string }>
 }
 
+export interface InknoteNoteLink {
+  id: string
+  targetNoteId: string
+  targetPageId: string | null
+  targetTitle: string
+  targetPagePosition: number | null
+  label: string
+  createdAt: number
+}
+
+export interface InknoteBacklink {
+  id: string
+  sourceNoteId: string
+  sourceTitle: string
+  label: string
+  createdAt: number
+}
+
+export interface InknotePageBookmark {
+  noteId: string
+  pageId: string
+  pagePosition: number
+  label: string
+  createdAt: number
+}
+
+export interface InknoteNoteLinksResponse {
+  outgoing: InknoteNoteLink[]
+  backlinks: InknoteBacklink[]
+  bookmarks: InknotePageBookmark[]
+}
+
 export interface InknoteNoteVersion {
   id: string
   label: string
