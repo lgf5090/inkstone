@@ -124,6 +124,9 @@ const AUTO_SNAPSHOT_DELAY = 45_000
 const SETTINGS_SAVE_DELAY = 350
 const IMAGE_INSERT_MAX_WIDTH = 0.44
 const IMAGE_INSERT_MAX_HEIGHT = 0.3
+const COVER_RETRY_DELAY = 10_000
+const COVER_RENDER_WIDTH = 160
+const COVER_JPEG_QUALITY = 0.72
 const syncChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('inknote-tabs')
 let autoSnapshotAt = Date.now()
 const contentVersions = new Map<string, number>()
@@ -140,7 +143,7 @@ let pendingSettings: InknoteSettings | null = null
 async function uploadFirstPageCover(noteId: string, note: InknoteNoteMeta, page: InknotePage): Promise<void> {
   const contentVersion = contentVersions.get(noteId) ?? 0
   const last = coverAttemptAt.get(noteId) ?? 0
-  if (coverContentVersion.get(noteId) === contentVersion || coverUploaded.has(noteId) || Date.now() - last < 10_000) return
+  if (coverContentVersion.get(noteId) === contentVersion || coverUploaded.has(noteId) || Date.now() - last < COVER_RETRY_DELAY) return
   coverAttemptAt.set(noteId, Date.now())
   coverUploaded.add(noteId)
   try {
@@ -153,9 +156,9 @@ async function uploadFirstPageCover(noteId: string, note: InknoteNoteMeta, page:
       height: note.pageHeight,
       contentWidth: note.contentWidth,
       contentHeight: note.contentHeight,
-    }, 160, fontStackFor('system'))
+    }, COVER_RENDER_WIDTH, fontStackFor('system'))
     if (!canvas) return
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob((value) => resolve(value), 'image/jpeg', 0.72))
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob((value) => resolve(value), 'image/jpeg', COVER_JPEG_QUALITY))
     if (!blob) return
     const asset = await inknoteApi.uploadAsset(new File([blob], 'cover.jpg', { type: 'image/jpeg' }), 'cover', noteId)
     // The upload response already carries the URL, so the list can show the cover without a full
@@ -427,13 +430,13 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
   async function applyEntry(entry: InknoteHistoryEntry, side: 'before' | 'after'): Promise<void> {
     if (entry.kind === 'content') {
       const parsed = parseInknotePageContent(side === 'before' ? entry.before : entry.after)
-      if (!parsed.ok) throw new Error('That history step has no readable page')
+      if (!parsed.ok) throw new Error(t('inknote.error.history_unreadable'))
       dirtyPages.add(entry.pageId)
       set((state) => ({
         pages: state.pages.map((page) => page.id === entry.pageId ? { ...page, content: parsed.content } : page),
         contentVersion: state.contentVersion + 1,
       }))
-      if (!await get().savePage(entry.pageId)) throw new Error('The stepped-back page could not be saved')
+      if (!await get().savePage(entry.pageId)) throw new Error(t('inknote.error.history_save_failed'))
       return
     }
     const target = side === 'before' ? entry.before : entry.after

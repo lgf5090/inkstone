@@ -200,12 +200,8 @@ export class InknoteStore {
     if (!name) throw ApiError.badRequest('A project needs a name')
     if (Array.from(name).length > INKNOTE_LIMITS.nameMaxLength) throw ApiError.badRequest('The project name is too long')
     const id = request.id ?? newId()
-    const owner = await ownerOf(this.db, 'inknote_subjects', id)
-    if (owner && owner !== this.userId) throw ApiError.conflict('That project id is already in use')
-    if (owner === this.userId) {
-      const row = await this.db.prepare(`SELECT id, name, position FROM inknote_subjects WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id).first<Row>()
-      if (row) return { subject: toSubject(row), created: false }
-    }
+    const existing = await this.db.prepare(`SELECT id, name, position FROM inknote_subjects WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id).first<Row>()
+    if (existing) return { subject: toSubject(existing), created: false }
     if (await this.subjectCount() >= INKNOTE_LIMITS.subjectsPerUser) throw ApiError.badRequest('Too many projects')
     const position = request.position ?? Number((await this.db.prepare(`SELECT COALESCE(MAX(position), -1) + 1 AS p FROM inknote_subjects WHERE user_id = ?1`).bind(this.userId).first<{ p: number }>())?.p ?? 0)
     await this.db.prepare(`INSERT INTO inknote_subjects (user_id, id, name, position, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5)`).bind(this.userId, id, name, position, Date.now()).run()
@@ -230,12 +226,8 @@ export class InknoteStore {
     if (!name) throw ApiError.badRequest('A notebook needs a name')
     if (Array.from(name).length > INKNOTE_LIMITS.nameMaxLength) throw ApiError.badRequest('The notebook name is too long')
     const id = input.id ?? newId()
-    const owner = await ownerOf(this.db, 'inknote_notebooks', id)
-    if (owner && owner !== this.userId) throw ApiError.conflict('That notebook id is already in use')
-    if (owner === this.userId) {
-      const row = await this.db.prepare(`SELECT id, subject_id, name, cover_color, emoji, position FROM inknote_notebooks WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id).first<Row>()
-      if (row) return { notebook: toNotebook(row), created: false }
-    }
+    const existing = await this.db.prepare(`SELECT id, subject_id, name, cover_color, emoji, position FROM inknote_notebooks WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id).first<Row>()
+    if (existing) return { notebook: toNotebook(existing), created: false }
     if (await this.notebookCount() >= INKNOTE_LIMITS.notebooksPerUser) throw ApiError.badRequest('Too many notebooks')
     const position = input.position ?? Number((await this.db.prepare(`SELECT COALESCE(MAX(position), -1) + 1 AS p FROM inknote_notebooks WHERE user_id = ?1 AND subject_id = ?2`).bind(this.userId, input.subjectId).first<{ p: number }>())?.p ?? 0)
     const notebook: InknoteNotebook = { id, subjectId: input.subjectId, name, coverColor: input.coverColor ?? '', emoji: input.emoji ?? '', position }
@@ -314,8 +306,6 @@ export class InknoteStore {
     if (!notebook) throw ApiError.notFound('Notebook not found')
     const id = input.id ?? newId()
     if (input.id) {
-      const owner = await ownerOf(this.db, 'inknote_notes', id)
-      if (owner && owner !== this.userId) throw ApiError.conflict('That note id is already in use')
       const existing = await this.getNoteWithPages(id, 'all')
       if (existing) return { ...existing, created: false }
     }
@@ -375,8 +365,8 @@ export class InknoteStore {
       const paper = sanitizePaperInput(patch.paper)
       sets.push('paper_style = ?', 'paper_color = ?', 'paper_spacing = ?'); values.push(paper.style, paper.color, paper.spacing)
     }
-    if (patch.pageWidth !== undefined) { sets.push('page_width = ?'); values.push(Math.round(Math.min(4000, Math.max(200, patch.pageWidth)))) }
-    if (patch.pageHeight !== undefined) { sets.push('page_height = ?'); values.push(Math.round(Math.min(4000, Math.max(200, patch.pageHeight)))) }
+    if (patch.pageWidth !== undefined) { sets.push('page_width = ?'); values.push(Math.round(Math.min(INKNOTE_PAGE_SIZE_LIMITS.maxWidth, Math.max(INKNOTE_PAGE_SIZE_LIMITS.minWidth, patch.pageWidth)))) }
+    if (patch.pageHeight !== undefined) { sets.push('page_height = ?'); values.push(Math.round(Math.min(INKNOTE_PAGE_SIZE_LIMITS.maxHeight, Math.max(INKNOTE_PAGE_SIZE_LIMITS.minHeight, patch.pageHeight)))) }
     if (patch.colorTag !== undefined) { sets.push('color_tag = ?'); values.push(patch.colorTag) }
     if (patch.pinned !== undefined) { sets.push('pinned = ?'); values.push(patch.pinned ? 1 : 0) }
     if (!sets.length) return toNoteMeta(current)
@@ -605,9 +595,7 @@ export class InknoteStore {
     const note = await this.db.prepare(`SELECT page_count, content_bytes FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, noteId).first<Row>()
     if (!note) throw ApiError.notFound('Note not found')
     const id = input.id ?? newId()
-    const owner = await ownerOf(this.db, 'inknote_pages', id)
-    if (owner && owner !== this.userId) throw ApiError.conflict('That page id is already in use')
-    if (owner === this.userId) {
+    if (input.id) {
       const existing = await this.db.prepare(`SELECT id, position, content, rev, updated_at FROM inknote_pages WHERE user_id = ?1 AND note_id = ?2 AND id = ?3`).bind(this.userId, noteId, id).first<Row>()
       if (existing) {
         const parsedExisting = parseInknotePageContent(text(existing, 'content'))
@@ -854,10 +842,4 @@ function clonePageContent(content: InknotePageContent): InknotePageContent {
     bg: content.bg ? { ...content.bg } : null,
     ...(content.layers?.length ? { layers: content.layers.map((layer) => ({ ...layer })) } : {}),
   }
-}
-
-
-async function ownerOf(db: D1Database, table: 'inknote_subjects' | 'inknote_notebooks' | 'inknote_notes' | 'inknote_pages', id: string): Promise<string | null> {
-  const row = await db.prepare(`SELECT user_id FROM ${table} WHERE id = ?1 LIMIT 1`).bind(id).first<{ user_id: string }>()
-  return row?.user_id ?? null
 }

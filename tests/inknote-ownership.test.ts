@@ -131,12 +131,12 @@ describe('inknote ownership', () => {
     expect(subject.name).toBe(aliceLib.subjects[0]!.name)
   })
 
-  it('rejects client ids already owned by another account for subjects and notebooks', async () => {
+  it('scopes client ids to each account instead of exposing a global existence oracle', async () => {
     const aliceLib = await library(ALICE)
     const subjectId = newId()
     expect((await send(ALICE, 'POST', '/subjects', { id: subjectId, name: 'Alice subject' })).status).toBe(201)
     const bobLib = await library(BOB)
-    expect((await send(BOB, 'POST', '/subjects', { id: subjectId, name: 'Bob subject' })).status).toBe(409)
+    expect((await send(BOB, 'POST', '/subjects', { id: subjectId, name: 'Bob subject' })).status).toBe(201)
 
     const notebookId = newId()
     expect((await send(ALICE, 'POST', '/notebooks', {
@@ -148,7 +148,12 @@ describe('inknote ownership', () => {
       id: notebookId,
       subjectId: bobLib.subjects[0]!.id,
       name: 'Bob notebook',
-    })).status).toBe(409)
+    })).status).toBe(201)
+
+    expect(sqlite.prepare('SELECT user_id FROM inknote_subjects WHERE id = ? ORDER BY user_id').all(subjectId))
+      .toEqual([{ user_id: ALICE }, { user_id: BOB }])
+    expect(sqlite.prepare('SELECT user_id FROM inknote_notebooks WHERE id = ? ORDER BY user_id').all(notebookId))
+      .toEqual([{ user_id: ALICE }, { user_id: BOB }])
   })
 
   it('purges only the caller\'s note and page rows', async () => {

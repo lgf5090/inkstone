@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { InknoteNoteMeta, InknotePage, InknotePageContent } from '@shared/inknote/types'
 import { emptyPageContent } from '@shared/inknote/parse'
+import { setLocale } from '../../../lib/i18n'
 import { clearImageCache } from '../engine/renderer'
 import { exportPagePng, exportPdf } from './operations'
 
@@ -73,6 +74,10 @@ function renderedCanvas(): HTMLCanvasElement {
     toBlob: (callback: BlobCallback, type = 'image/jpeg') => callback(new Blob(['image'], { type })),
   } as unknown as HTMLCanvasElement
 }
+
+beforeAll(async () => {
+  await setLocale('en-US', false)
+})
 
 beforeEach(() => {
   mocks.downloadBlob.mockReset()

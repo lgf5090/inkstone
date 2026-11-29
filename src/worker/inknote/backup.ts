@@ -8,7 +8,7 @@
  * silently dropped, and the restore reports them.
  */
 import { INKNOTE_LIMITS } from '@shared/inknote/constants'
-import { sanitizePageForSave, serializePageContent, extractPageText, parseTemplateTexts } from '@shared/inknote/parse'
+import { sanitizePageForSave, serializePageContent, extractPageText, parseTemplateTexts, utf8Bytes } from '@shared/inknote/parse'
 import { sanitizeInknoteSettings, sanitizePaper } from '@shared/inknote/settings'
 import type { InknoteAssetKind } from '@shared/inknote/types'
 import {
@@ -27,6 +27,7 @@ import { createInknoteSnapshot, restoreInknoteSnapshot } from './snapshots'
 export const INKNOTE_BACKUP_FORMAT = 'inknote-backup'
 export const INKNOTE_BACKUP_VERSION = 1
 export const INKNOTE_BACKUP_ASSET_BUDGET = 40 * 1024 * 1024
+export const INKNOTE_BACKUP_MAX_BYTES = 64 * 1024 * 1024
 
 const MAX_SUBJECTS = INKNOTE_LIMITS.subjectsPerUser
 const MAX_NOTEBOOKS = INKNOTE_LIMITS.notebooksPerUser
@@ -229,6 +230,9 @@ export interface InknoteRestoreSummary {
 }
 
 export async function applyBackupInknote(env: Env, userId: string, source: string): Promise<InknoteRestoreSummary> {
+  if (source.length > INKNOTE_BACKUP_MAX_BYTES) {
+    throw ApiError.tooLarge('The Inknote backup exceeds the 64 MB import limit')
+  }
   let value: unknown
   try { value = JSON.parse(source) as unknown } catch { throw ApiError.badRequest('The Inknote backup is not valid JSON') }
   const row = record(value)
@@ -262,7 +266,7 @@ export async function applyBackupInknote(env: Env, userId: string, source: strin
     const data = typeof raw.data === 'string' ? raw.data : null
     if (!data) continue
     const bytes = base64ToBytes(data)
-    if (bytes.byteLength > 25 * 1024 * 1024) throw ApiError.badRequest('The Inknote backup has an asset over 25 MB')
+    if (bytes.byteLength > INKNOTE_LIMITS.assetMaxBytes) throw ApiError.badRequest('The Inknote backup has an asset over 25 MB')
     const validated = validateInknoteAssetBytes(kind, bytes, reportedMime)
     const key = inknoteAssetObjectKey(kind, userId, assetId, validated.mime, filename)
     const sha256 = await sha256Hex(bytes)
@@ -278,6 +282,7 @@ export async function applyBackupInknote(env: Env, userId: string, source: strin
     ))
     restoredAssets += 1
   }
+  assets.length = 0
 
   const used = await env.DB.prepare(`SELECT COALESCE(SUM(size), 0) AS bytes FROM inknote_assets WHERE user_id = ?1`).bind(userId).first<{ bytes: number }>()
   const existingAssetIds = [...backupAssetIds]
@@ -302,28 +307,32 @@ export async function applyBackupInknote(env: Env, userId: string, source: strin
   for (const entry of notebooks) if (!subjectIds.has(id(entry.subject_id))) throw ApiError.badRequest('The Inknote backup references an unknown project')
   for (const entry of notes) if (!notebookIds.has(id(entry.notebook_id))) throw ApiError.badRequest('The Inknote backup references an unknown notebook')
 
-  const preparedPages = pages.map((entry) => {
+  const pageStatements: D1PreparedStatement[] = []
+  const pageAssetIds = new Set<string>()
+  const noteStats = new Map<string, { pages: number; bytes: number }>()
+  const pageCount = pages.length
+  for (const entry of pages) {
     const noteId = id(entry.note_id)
     if (!noteIds.has(noteId)) throw ApiError.badRequest('The Inknote backup has a page for an unknown note')
     const safe = sanitizePageForSave(typeof entry.content === 'string' ? entry.content : '')
     if (!safe.ok) throw ApiError.badRequest('The Inknote backup has an invalid page')
     const content = serializePageContent(safe.result.content)
-    return { entry, noteId, safe, content, bytes: new TextEncoder().encode(content).byteLength }
-  })
-  const noteStats = new Map<string, { pages: number; bytes: number }>()
-  for (const page of preparedPages) {
-    const stats = noteStats.get(page.noteId) ?? { pages: 0, bytes: 0 }
+    const bytes = utf8Bytes(content)
+    const stats = noteStats.get(noteId) ?? { pages: 0, bytes: 0 }
     stats.pages += 1
-    stats.bytes += page.bytes
-    noteStats.set(page.noteId, stats)
+    stats.bytes += bytes
+    noteStats.set(noteId, stats)
+    for (const assetId of safe.result.assetIds) pageAssetIds.add(assetId)
+    pageStatements.push(env.DB.prepare('INSERT OR REPLACE INTO inknote_pages (user_id, id, note_id, position, content, search_text, rev, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)')
+      .bind(userId, id(entry.id), noteId, integer(entry.position, 0, 100_000), content, extractPageText(safe.result.content), integer(entry.rev, 0, Number.MAX_SAFE_INTEGER), Date.now(), integer(entry.updated_at, 0, Number.MAX_SAFE_INTEGER)))
   }
+  pages.length = 0
   for (const [noteId, stats] of noteStats) {
     if (stats.pages > INKNOTE_LIMITS.pagesPerNote) throw ApiError.badRequest(`The Inknote backup note ${noteId} exceeds the page limit`)
     if (stats.bytes > INKNOTE_LIMITS.noteContentMaxBytes) throw ApiError.badRequest(`The Inknote backup note ${noteId} exceeds the content limit`)
   }
 
-  const referencedAssets = new Set<string>()
-  for (const page of preparedPages) for (const assetId of page.safe.result.assetIds) referencedAssets.add(assetId)
+  const referencedAssets = new Set<string>(pageAssetIds)
   for (const entry of notes) {
     const cover = optionalId(entry.cover_asset_id)
     if (cover) referencedAssets.add(cover)
@@ -367,8 +376,6 @@ export async function applyBackupInknote(env: Env, userId: string, source: strin
         integer(entry.updated_at, 0, Number.MAX_SAFE_INTEGER), optionalInteger(entry.deleted_at, 0, Number.MAX_SAFE_INTEGER),
       ))
   }
-  const pageStatements = preparedPages.map((page) => env.DB.prepare('INSERT OR REPLACE INTO inknote_pages (user_id, id, note_id, position, content, search_text, rev, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)')
-    .bind(userId, id(page.entry.id), page.noteId, integer(page.entry.position, 0, 100_000), page.content, extractPageText(page.safe.result.content), integer(page.entry.rev, 0, Number.MAX_SAFE_INTEGER), Date.now(), integer(page.entry.updated_at, 0, Number.MAX_SAFE_INTEGER)))
   for (const entry of templates) {
     const paper = sanitizePaper({ style: entry.paper_style, color: entry.paper_color, spacing: entry.paper_spacing })
     const texts = parseTemplateTexts(entry.texts)
@@ -432,7 +439,7 @@ export async function applyBackupInknote(env: Env, userId: string, source: strin
       subjects: subjects.length,
       notebooks: notebooks.length,
       notes: notes.length,
-      pages: pages.length,
+      pages: pageCount,
       templates: templates.length,
       recordings: restoredRecordings,
       assets: restoredAssets,

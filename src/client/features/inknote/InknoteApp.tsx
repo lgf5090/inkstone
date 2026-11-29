@@ -13,6 +13,7 @@ import { IS_DEMO_MODE } from '../../lib/runtime'
 import { inknoteApi } from './api'
 import { inknoteTextDefaults, inknoteToolState } from './tool-state'
 import { DEFAULT_INKNOTE_SETTINGS } from '@shared/inknote/constants'
+import { INKNOTE_ASSISTANT_NOTE_TEXT_MAX } from '@shared/inknote/assistant-context'
 
 import { answerTextBoxes } from '../../lib/inknote/assistant-answer'
 import { randomLocalId } from '../../lib/random-id'
@@ -139,7 +140,7 @@ export function InknoteApp() {
     pageIndex: activeIndex,
     pageCount: pages.length,
     pageText: (activePage?.content.texts ?? []).map((item) => item.text).join('\n').slice(0, 6000),
-    noteText: pages.map((page) => page.content.texts.map((item) => item.text).join('\n')).join('\n\n').slice(0, 12000),
+    noteText: pages.map((page) => page.content.texts.map((item) => item.text).join('\n')).join('\n\n').slice(0, INKNOTE_ASSISTANT_NOTE_TEXT_MAX),
     ...(settings?.aiPrompt ? { rolePrompt: settings.aiPrompt } : {}),
   } : null
 
