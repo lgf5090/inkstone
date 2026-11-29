@@ -6,6 +6,8 @@ import {
 import type {
   Memo,
   MemoAttachment,
+  MemoBatchAction,
+  MemoBatchResult,
   MemoCommentInput,
   MemoCreateInput,
   MemoListQuery,
@@ -160,6 +162,10 @@ export const memosApi = {
 
   patch(id: string, input: MemoPatchInput): Promise<Memo> {
     return memoRequest<Memo>(`/${encodeURIComponent(id)}`, { method: 'PATCH', body: input })
+  },
+
+  batch(input: { ids: string[]; action: MemoBatchAction; spaceId?: string | null; tag?: string }): Promise<MemoBatchResult> {
+    return memoRequest<MemoBatchResult>('/batch', { method: 'POST', body: input })
   },
 
   remove(id: string): Promise<{ ok: true }> {

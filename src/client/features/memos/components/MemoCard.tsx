@@ -4,6 +4,7 @@ import { MEMOS_APP_PATH } from '@shared/memos/constants'
 import { scanMemoTags } from '@shared/memos/markdown'
 import type { Memo, MemoOrderField, MemoTagRule, MemoVisibility } from '@shared/memos/types'
 import { Badge } from '../../../components/primitives'
+import { Checkbox } from '../../../components/form'
 import { TagChip } from '../../../components/TagChip'
 import { cn } from '../../../lib/cn'
 import { t, type MessageKey } from '../../../lib/i18n'
@@ -36,7 +37,7 @@ const VISIBILITY_TONES: Record<MemoVisibility, 'neutral' | 'accent' | 'warning'>
 
 const NO_TAG_RULES: readonly MemoTagRule[] = []
 const OPEN_DELAY_MS = 250
-const INTERACTIVE_TARGET = 'a, button, input, textarea, select, label, video, audio, [contenteditable="true"], [role="button"]'
+const INTERACTIVE_TARGET = 'a, button, input, textarea, select, label, video, audio, [contenteditable="true"], [role="button"], [role="checkbox"]'
 
 export interface MemoCardProps {
   memo: Memo
@@ -51,6 +52,7 @@ export interface MemoCardProps {
   doubleClickEdit?: boolean
   highlight?: readonly string[]
   maskAutoLockMinutes?: number
+  selection?: { selected: boolean; onToggle: () => void }
   onOpen: (id: string) => void
   onStartEdit: () => void
   onEndEdit: () => void
@@ -70,6 +72,7 @@ export function MemoCard({
   doubleClickEdit = false,
   highlight,
   maskAutoLockMinutes = 30,
+  selection,
   onOpen,
   onStartEdit,
   onEndEdit,
@@ -147,7 +150,7 @@ export function MemoCard({
   const onContextMenu = (event: MouseEvent<HTMLElement>): void => {
     if (editing) return
     const target = event.target instanceof Element ? event.target : null
-    if (target?.closest('a, button, input, textarea, select, [contenteditable="true"]')) return
+    if (target?.closest('a, button, input, textarea, select, [contenteditable="true"], [role="checkbox"]')) return
     event.preventDefault()
     setContextPoint({ x: event.clientX, y: event.clientY })
   }
@@ -193,6 +196,13 @@ export function MemoCard({
       )}
     >
       <header className="flex min-w-0 flex-wrap items-center gap-1.5">
+        {selection ? (
+          <Checkbox
+            checked={selection.selected}
+            onChange={selection.onToggle}
+            ariaLabel={t('memos.batch.select', { id: memo.id })}
+          />
+        ) : null}
         <a
           href={href}
           onClick={onLinkClick}

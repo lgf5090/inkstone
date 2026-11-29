@@ -404,6 +404,31 @@ describe('memo CRUD', () => {
   })
 })
 
+describe('memo batch operations', () => {
+  it('archives, restores, tags, moves, and trashes selected memos', async () => {
+    const first = await createMemo({ content: 'first' })
+    const second = await createMemo({ content: 'second' })
+    const ids = [first.id, second.id]
+    const archive = await call('POST', '/api/memos/batch', { body: { ids, action: 'archive' } })
+    expect(archive.status).toBe(200)
+    expect(await json<{ updated: number; failed: number }>(archive)).toEqual({ updated: 2, failed: 0 })
+    expect((await listMemos()).items).toEqual([])
+    expect((await listMemos('?state=archived')).items).toHaveLength(2)
+
+    expect((await call('POST', '/api/memos/batch', { body: { ids, action: 'restore' } })).status).toBe(200)
+    expect((await listMemos()).items).toHaveLength(2)
+    expect((await call('POST', '/api/memos/batch', { body: { ids, action: 'tag', tag: 'bulk' } })).status).toBe(200)
+    expect((await listMemos()).items.every((memo) => memo.tags.includes('bulk'))).toBe(true)
+    expect((await call('POST', '/api/memos/batch', { body: { ids, action: 'move', spaceId: null } })).status).toBe(200)
+
+    expect((await call('POST', '/api/memos/batch', { body: { ids, action: 'trash' } })).status).toBe(200)
+    expect((await call('GET', `/api/memos/${first.id}`)).status).toBe(404)
+    expect((await call('GET', `/api/memos/${second.id}`)).status).toBe(404)
+    expect((await call('POST', '/api/memos/batch', { body: { ids: [], action: 'archive' } })).status).toBe(400)
+    expect((await call('POST', '/api/memos/batch', { body: { ids, action: 'unknown' } })).status).toBe(400)
+  })
+})
+
 describe('memo capture', () => {
   it('captures titled text and a URL through the session endpoint', async () => {
     const response = await call('POST', '/api/memos/capture', {

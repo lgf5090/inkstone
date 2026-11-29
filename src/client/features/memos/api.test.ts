@@ -79,6 +79,15 @@ describe('memo list and detail', () => {
     })])
   })
 
+  it('runs a batch memo operation', async () => {
+    const fetchMock = stubFetch({ updated: 2, failed: 0 })
+    await memosApi.batch({ ids: ['memo1', 'memo2'], action: 'tag', tag: 'bulk' })
+    expect(callOf(fetchMock)).toEqual(['/api/memos/batch', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ ids: ['memo1', 'memo2'], action: 'tag', tag: 'bulk' }),
+    })])
+  })
+
   it('gets one memo with its id encoded', async () => {
     const fetchMock = stubFetch({ id: 'abc/def' })
     const controller = new AbortController()

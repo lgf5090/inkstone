@@ -31,6 +31,7 @@ const api = vi.hoisted(() => ({
   review: { get: vi.fn(), related: vi.fn() },
   versions: { list: vi.fn(), restore: vi.fn() },
   publicMemos: { explore: vi.fn(), userMemos: vi.fn(), userMemo: vi.fn(), share: vi.fn() },
+  batch: vi.fn(),
 }))
 
 vi.mock('./api', () => ({ memosApi: api }))
@@ -121,6 +122,7 @@ beforeEach(async () => {
   api.review.related.mockResolvedValue({ items: [], nextCursor: null })
   api.versions.list.mockResolvedValue({ versions: [] })
   api.get.mockResolvedValue(memo())
+  api.batch.mockResolvedValue({ updated: 0, failed: 0 })
 })
 
 afterEach(() => {
@@ -149,6 +151,22 @@ describe('the memos container', () => {
     expect(host.querySelector('[data-memo-composer] .cm-content')).not.toBeNull()
     expect(api.list).toHaveBeenCalledTimes(1)
     expect(api.list.mock.calls[0]?.[0]).toMatchObject({ state: 'normal', orderBy: 'created', order: 'desc' })
+  })
+
+  it('enters selection mode and selects a memo for batch actions', async () => {
+    api.list.mockResolvedValue({ items: [memo()], nextCursor: null })
+    const host = mount()
+    await flush()
+    const select = [...host.querySelectorAll('button')]
+      .find((button) => button.textContent?.includes(t('memos.batch.select')))
+    expect(select).toBeDefined()
+    click(select!)
+    const checkbox = host.querySelector<HTMLButtonElement>('[role="checkbox"]')
+    expect(checkbox).not.toBeNull()
+    click(checkbox!)
+    expect(checkbox!.getAttribute('aria-checked')).toBe('true')
+    expect(host.querySelector('[data-memos-batch-bar]')).not.toBeNull()
+    expect(host.textContent).toContain(t('memos.batch.selected', { count: 1 }))
   })
 
   it('switches pages from the address and keeps the sidebar in step', async () => {

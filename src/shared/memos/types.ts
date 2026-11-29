@@ -182,6 +182,13 @@ export interface MemoReviewResponse extends MemoListResponse {
   todayCount: number
 }
 
+export type MemoBatchAction = 'archive' | 'restore' | 'trash' | 'move' | 'tag'
+
+export interface MemoBatchResult {
+  updated: number
+  failed: number
+}
+
 export interface MemoCreateInput {
   id?: string
   content: string
