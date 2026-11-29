@@ -41,6 +41,7 @@ import { idChunks, MAX_BATCH_STATEMENTS } from '../db/writes'
 import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
 import { normalizeMusicSettings } from './settings'
+import { MusicSubscriptionStore } from './subscription-store'
 
 export const MUSIC_HISTORY_LIMIT = MUSIC_LIMITS.historyEntries
 export const MUSIC_RECENT_LIMIT = MUSIC_LIMITS.recentEntries
@@ -436,16 +437,6 @@ interface SourceOverrideRow {
   source: string
   config: string
   updated_at: number
-}
-
-interface SubscriptionRow {
-  user_id: string
-  id: string
-  kind: string
-  provider_id: string
-  name: string
-  cover_url: string
-  created_at: number
 }
 
 function parseArtists(raw: string): MusicArtist[] {
@@ -2294,61 +2285,23 @@ export class MusicStore {
   // Subscriptions ------------------------------------------------------------------------------
 
   async createSubscription(input: MusicSubscriptionInput): Promise<MusicSubscription> {
-    const id = newId()
-    await this.db.prepare(
-      `INSERT INTO music_subscription (user_id, id, kind, provider_id, name, cover_url, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-       ON CONFLICT(user_id, kind, provider_id) DO UPDATE SET
-         name = excluded.name, cover_url = excluded.cover_url`,
-    ).bind(
-      this.userId,
-      id,
-      input.kind,
-      input.providerId,
-      input.name,
-      input.coverUrl ?? '',
-      Date.now(),
-    ).run()
-    const row = await this.db.prepare(
-      `SELECT user_id, id, kind, provider_id, name, cover_url, created_at
-         FROM music_subscription WHERE user_id = ?1 AND kind = ?2 AND provider_id = ?3`,
-    ).bind(this.userId, input.kind, input.providerId).first<SubscriptionRow>()
-    if (!row) throw new Error('music_subscription_upsert_failed')
-    return this.toSubscription(row)
+    return new MusicSubscriptionStore(this.db, this.userId).create(input)
   }
 
   async listSubscriptions(): Promise<MusicSubscription[]> {
-    const { results } = await this.db.prepare(
-      `SELECT user_id, id, kind, provider_id, name, cover_url, created_at
-         FROM music_subscription WHERE user_id = ?1 ORDER BY created_at DESC, id DESC`,
-    ).bind(this.userId).all<SubscriptionRow>()
-    return results.map((row) => this.toSubscription(row))
+    return new MusicSubscriptionStore(this.db, this.userId).list()
   }
 
   async getSubscription(id: string): Promise<MusicSubscription | null> {
-    const row = await this.db.prepare(
-      `SELECT user_id, id, kind, provider_id, name, cover_url, created_at
-         FROM music_subscription WHERE user_id = ?1 AND id = ?2`,
-    ).bind(this.userId, id).first<SubscriptionRow>()
-    return row ? this.toSubscription(row) : null
+    return new MusicSubscriptionStore(this.db, this.userId).get(id)
   }
 
   async updateSubscription(id: string, patch: MusicSubscriptionPatch): Promise<MusicSubscription | null> {
-    const result = await this.db.prepare(
-      `UPDATE music_subscription SET
-         name = COALESCE(?3, name),
-         cover_url = COALESCE(?4, cover_url)
-       WHERE user_id = ?1 AND id = ?2`,
-    ).bind(this.userId, id, patch.name ?? null, patch.coverUrl ?? null).run()
-    if (!(result.meta.changes ?? 0)) return null
-    return this.getSubscription(id)
+    return new MusicSubscriptionStore(this.db, this.userId).update(id, patch)
   }
 
   async deleteSubscription(id: string): Promise<boolean> {
-    const result = await this.db.prepare(
-      `DELETE FROM music_subscription WHERE user_id = ?1 AND id = ?2`,
-    ).bind(this.userId, id).run()
-    return (result.meta.changes ?? 0) > 0
+    return new MusicSubscriptionStore(this.db, this.userId).delete(id)
   }
 
   // Cloud mounts -------------------------------------------------------------------------------
@@ -2638,17 +2591,6 @@ export class MusicStore {
       source: row.source,
       config: parseStoredObject<Record<string, unknown>>(row.config, 'music source config'),
       updatedAt: row.updated_at,
-    }
-  }
-
-  private toSubscription(row: SubscriptionRow): MusicSubscription {
-    return {
-      id: row.id,
-      kind: row.kind as MusicSubscription['kind'],
-      providerId: row.provider_id,
-      name: row.name,
-      coverUrl: row.cover_url,
-      createdAt: row.created_at,
     }
   }
 

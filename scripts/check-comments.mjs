@@ -9239,7 +9239,6 @@ const allowed = new Map([
     "// itself, because a restored session still waits for the reader's first gesture.",
     "/**\n * Keep a bounded window around the current track. A huge playlist must not evict unrelated origin\n * storage or leave an older, unrelated queue as the restore snapshot.\n */",
     "/**\n * The player: queue, transport state and the bridge to the audio elements.\n *\n * The store never touches an `<audio>` node directly. It asks `musicAudioEngine` to load, pause, seek\n * and change volume, and listens to the engine's events for what actually happened. That split is\n * what lets the whole transport be tested without sound, and what keeps a StrictMode remount from\n * creating a second element.\n *\n * Queue arithmetic lives in `player/queue.ts`; this file only applies its answers and sequences the\n * effects (load, persist, media session).\n */",
-    "/** One id per playback instance keeps retries idempotent without merging later replays. */",
     "// Scrobbling is a best-effort background write. A refused or offline request must never stop",
     "// playback; events accepted by the server remain visible in settings with their delivery status.",
   ]],
