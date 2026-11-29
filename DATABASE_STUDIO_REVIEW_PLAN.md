@@ -585,7 +585,7 @@ UI 根据能力隐藏/禁用功能，并显示原因；不要让用户点击后�
 | A11Y-06 | TODO | A11Y-01~05 | 表单名称、tree、对比度、触控 | axe + 人工主题/触控验收 |
 | UI-RESP-01 | TODO | 无 | 容器宽度协调侧栏/AI/助手 | 1180/1280/1440 组合 |
 | UI-RESP-02 | TODO | UI-RESP-01 | 320/390px 移动结果与工具栏 | 无横向页面溢出，主操作可达 |
-| PERF-UI-01 | TODO | 无 | 列虚拟化/对象限量/minimap/canvas 预算 | 性能基线达标 |
+| PERF-UI-01 | DONE | 无 | 列虚拟化/对象限量/minimap/canvas 预算 | 12 项性能预算通过；8MB SQL <100ms |
 
 **Phase 2 出口条件**：静态门禁之外，新增真实浏览器键盘、焦点、窄屏和主题对比度验收；所有 P2 中影响基本操作的问题关闭。
 
@@ -614,9 +614,9 @@ UI 根据能力隐藏/禁用功能，并显示原因；不要让用户点击后�
 | ARCH-02 | TODO | Phase 0/1 稳定 | 拆分 `DataTable`：query/paging/dirty/grid/dialog |
 | ARCH-03 | IN PROGRESS | Phase 0/1 稳定 | 拆分 `QueryTab`：execution/results/library/editor；执行 Hook 已提交 |
 | ARCH-04 | DONE | DATA-STOP-02 | 拆分 ERD/SchemaEditor 的 draft/history/layout/DDL |
-| ARCH-05 | TODO | 无 | `DatabaseApp` 懒加载，ERD/SQLite 保持按需 |
+| ARCH-05 | DONE | 无 | `DatabaseApp` 懒加载，ERD/SQLite 保持按需 |
 | ARCH-06 | TODO | Phase 1 | 持久化偏好统一服务，清理散落 localStorage |
-| PERF-01 | TODO | ARCH-01~04 | 建立性能预算和 profiling 脚本 |
+| PERF-01 | IN PROGRESS | ARCH-01~04 | 建立性能预算和 profiling 脚本；自动化预算已通过，真实浏览器采样待执行 |
 | DOC-01 | IN PROGRESS | 各 Phase | 数据库 Studio README、能力矩阵、运维/备份说明；基线手册已提交，待最终能力回填 |
 
 ---
@@ -732,7 +732,7 @@ npm run build
 | A11Y-03 | P1/P2 | DONE | a67b41c15 | combobox/listbox 与键盘导航 3 项通过 |
 | A11Y-05 | P1/P2 | DONE | bd27c468e | tab/tabpanel、行详情与手机 AI Drawer 测试通过 |
 | UI-RESP-01~02 | P2 | TODO | - | - |
-| PERF-UI-01 | P2 | TODO | - | - |
+| PERF-UI-01 | P2 | DONE | f122e4fc0 | 12 项性能预算通过；8MB SQL 扫描 <100ms |
 | FEAT-CAP-01 | P2 | DONE | bd27c468e | 共享能力模型与 UI 提示测试通过 |
 | FEAT-CORE-01/04 | P2 | IN PROGRESS | d99f78108 | 查询取消、流式 dump 与 SQL/JSON 恢复已提交 |
 | FEAT-CORE-05 | P2 | DONE | bd27c468e | 对象导航、分组/颜色/最近使用与参数模板测试通过 |
@@ -743,8 +743,9 @@ npm run build
 | FEAT-OBS-01 | P3 | IN PROGRESS | d99f78108 | 慢查询标记与 Explain 索引建议已提交；审计指标待补 |
 | ARCH-01/02/03 | P2 | IN PROGRESS | 4034d2851, d99f78108 | 请求、dirty 与查询执行 Hook 已接入 |
 | ARCH-04 | P2 | DONE | c8b8e35ab | ERD draft/history 与 Schema 草稿保护已接入 |
-| ARCH-05/06 | P2 | TODO | - | - |
-| PERF-01 | P2 | TODO | - | - |
+| ARCH-05 | P2 | DONE | f122e4fc0 | DatabaseApp/ERD/SQLite 按需加载守卫通过 |
+| ARCH-06 | P2 | TODO | - | - |
+| PERF-01 | P2 | IN PROGRESS | f122e4fc0 | 自动化预算通过；Chrome profiling 脚本已提交，待真实采样 |
 | DOC-01 | P2 | IN PROGRESS | 853a59b67 | 基线运维手册与 22 项浏览器验收矩阵已提交；待各 Phase 合入后更新能力状态 |
 
 ### 11.3 续做入口
