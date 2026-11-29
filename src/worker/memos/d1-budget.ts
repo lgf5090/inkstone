@@ -42,37 +42,38 @@ export class MemoD1Budget {
     const budget = this
     this.db = {
       prepare: (sql: string) => {
-        const native = inner.prepare(sql)
-        const wrapped = {
-          bind(...values: unknown[]) {
-            native.bind(...values)
-            return wrapped
-          },
-          async first<T = unknown>(): Promise<T | null> {
-            budget.chargeQuery()
-            const row = await native.first<T>()
-            budget.chargeRows(row === null ? [] : [row])
-            return row
-          },
-          async all<T = unknown>(): Promise<D1Result<T>> {
-            budget.chargeQuery()
-            const result = await native.all<T>()
-            budget.chargeRows(result.results ?? [])
-            return result
-          },
-          async raw<T = unknown[]>(options?: { columnNames?: false }): Promise<T[]> {
-            budget.chargeQuery()
-            const rows = await native.raw<T>(options)
-            budget.chargeRows(rows)
-            return rows
-          },
-          async run<T = unknown>(): Promise<D1Result<T>> {
-            budget.chargeQuery()
-            return native.run<T>()
-          },
-        } as D1PreparedStatement
-        this.nativeStatements.set(wrapped, native)
-        return wrapped
+        const wrap = (native: D1PreparedStatement): D1PreparedStatement => {
+          const wrapped = {
+            bind(...values: unknown[]) {
+              return wrap(native.bind(...values))
+            },
+            async first<T = unknown>(): Promise<T | null> {
+              budget.chargeQuery()
+              const row = await native.first<T>()
+              budget.chargeRows(row === null ? [] : [row])
+              return row
+            },
+            async all<T = unknown>(): Promise<D1Result<T>> {
+              budget.chargeQuery()
+              const result = await native.all<T>()
+              budget.chargeRows(result.results ?? [])
+              return result
+            },
+            async raw<T = unknown[]>(options?: { columnNames?: false }): Promise<T[]> {
+              budget.chargeQuery()
+              const rows = await native.raw<T>(options)
+              budget.chargeRows(rows)
+              return rows
+            },
+            async run<T = unknown>(): Promise<D1Result<T>> {
+              budget.chargeQuery()
+              return native.run<T>()
+            },
+          } as D1PreparedStatement
+          this.nativeStatements.set(wrapped, native)
+          return wrapped
+        }
+        return wrap(inner.prepare(sql))
       },
       batch: async <T = unknown>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]> => {
         this.chargeQuery()
@@ -108,10 +109,12 @@ export class MemoD1Budget {
   }
 
   private chargeRows(rows: readonly unknown[]): void {
-    for (const row of rows) this.resultBytes += estimateJsonBytes(row)
-    if (this.resultBytes > this.maxResultBytes) {
-      throw ApiError.tooLarge(`This Memos request exceeds the ${this.maxResultBytes}-byte D1 result budget`)
+    let bytes = 0
+    for (const row of rows) bytes += estimateJsonBytes(row)
+    if (bytes > this.maxResultBytes) {
+      throw ApiError.tooLarge(`This Memos query exceeds the ${this.maxResultBytes}-byte D1 result budget`)
     }
+    this.resultBytes = Math.max(this.resultBytes, bytes)
   }
 }
 

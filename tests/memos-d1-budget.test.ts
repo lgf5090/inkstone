@@ -24,6 +24,16 @@ describe('Memos D1 budget', () => {
     expect(sqlite.prepare('SELECT COUNT(*) AS count FROM entries').get()).toEqual({ count: 3 })
   })
 
+  it('uses the statement returned by bind instead of the unbound original', async () => {
+    const { sqlite, db } = database()
+    const budget = new MemoD1Budget(db)
+    const statement = budget.db.prepare('INSERT INTO entries (id, value) VALUES (?1, ?2)')
+    const bound = statement.bind(1, 'bound')
+    expect(bound).not.toBe(statement)
+    await bound.run()
+    expect(sqlite.prepare('SELECT value FROM entries WHERE id = 1').get()).toEqual({ value: 'bound' })
+  })
+
   it('rejects the query that would exceed the Free-tier budget', async () => {
     const { db } = database()
     const budget = new MemoD1Budget(db, 50)
@@ -37,6 +47,14 @@ describe('Memos D1 budget', () => {
     const budget = new MemoD1Budget(db, 50, 32)
     await expect(budget.db.prepare('SELECT ? AS value').bind('x'.repeat(64)).all())
       .rejects.toMatchObject({ status: 413 })
+  })
+
+  it('applies the result byte ceiling per query instead of across the request', async () => {
+    const { db } = database()
+    const budget = new MemoD1Budget(db, 50, 80)
+    await budget.db.prepare('SELECT ? AS value').bind('x'.repeat(32)).all()
+    await budget.db.prepare('SELECT ? AS value').bind('y'.repeat(32)).all()
+    expect(budget.snapshot().queries).toBe(2)
   })
 
   it('wraps only the current request environment', async () => {
