@@ -2667,6 +2667,9 @@ assistantRoutes.post('/reader-index', async (c) => {
     if (texts.length) pages.push({ page, texts })
   }
   if (!pages.length) throw ApiError.badRequest('There is no page text to index.')
+  if (!await s.reserveRequests(1, settings.limits.maxRequestsPerDay, 'Workers AI embedding')) {
+    throw ApiError.conflict('The daily assistant request ceiling is spent.')
+  }
   const vectors = await embedTextsPooled(c.env.AI, pages.flatMap((entry) => entry.texts), settings.kbChunkConcurrency)
   let offset = 0
   let written = 0
@@ -4235,6 +4238,9 @@ assistantRoutes.post('/realtime/session', async (c) => {
     }
     return c.json({ session: relay })
   }
+  if (!await s.reserveRequests(1, settings.limits.maxRequestsPerDay, model.label)) {
+    throw ApiError.conflict('The daily assistant request ceiling is spent.')
+  }
   try {
     const session = await mintRealtimeSession({
       baseUrl: provider.base_url,
@@ -4279,6 +4285,9 @@ assistantRoutes.get('/realtime/relay', async (c) => {
   const key = await s.pickProviderKey(provider)
   if (!key) throw ApiError.badRequest('The voice provider has no API key.')
   const settings = await s.getSettings()
+  if (!await s.reserveRequests(1, settings.limits.maxRequestsPerDay, model.label)) {
+    throw ApiError.conflict('The daily assistant request ceiling is spent.')
+  }
 
   assertRelayableEndpoint(provider.base_url)
   const target = new URL(modelBestSocketUrl(provider.base_url, model.model))

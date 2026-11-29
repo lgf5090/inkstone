@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type { SQLInputValue } from 'node:sqlite'
 import { Hono } from 'hono'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
+import { SCHEMA_MIGRATIONS, SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import { errorResponse } from '../src/worker/lib/errors'
 import { assistantRoutes } from '../src/worker/routes/assistant'
 import { todoRoutes } from '../src/worker/routes/todos'
@@ -899,6 +899,21 @@ describe('realtime voice sessions', () => {
     expect(seen[0]?.body).toMatchObject({ session: { type: 'realtime', model: 'realtime-model' } })
   })
 
+  it('spends one daily request per minted realtime session', async () => {
+    await useRealtimeModel()
+    const store = new AssistantStore(env.DB as D1Database, USER, env)
+    const settings = await store.getSettings()
+    await store.saveSettings({ ...settings, limits: { ...settings.limits, maxRequestsPerDay: 1 } })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ client_secret: { value: 'ek-test-secret', expires_at: 123 } }), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    })))
+
+    expect(await status('POST', '/api/assistant/realtime/session', {})).toBe(200)
+    expect(await status('POST', '/api/assistant/realtime/session', {})).toBe(409)
+    const usage = await call<{ today: { requests: number } }>('GET', '/api/assistant/usage')
+    expect(usage.today.requests).toBe(1)
+  })
+
   it('falls back to the older sessions endpoint when client secrets are not there', async () => {
     await useRealtimeModel()
     const urls: string[] = []
@@ -1026,6 +1041,25 @@ describe('ModelBest realtime relay sessions', () => {
       .toBe('wss://api.modelbest.cn/v1/realtime?mode=audio&model=MiniCPM-o-4.5-Realtime')
     expect(modelBestSocketUrl('https://api.modelbest.cn/v1/', 'MiniCPM-o-4.5-Realtime'))
       .toBe('wss://api.modelbest.cn/v1/realtime?mode=audio&model=MiniCPM-o-4.5-Realtime')
+  })
+
+  it('refuses a relay connection before fetching when the daily ceiling is spent', async () => {
+    const model = await useModelBestRealtime()
+    const store = new AssistantStore(env.DB as D1Database, USER, env)
+    const settings = await store.getSettings()
+    await store.saveSettings({ ...settings, limits: { ...settings.limits, maxRequestsPerDay: 1 } })
+    expect(await store.reserveRequests(1, 1, model.label)).toBe(true)
+    const fetchSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+
+    const response = await app.fetch(new Request(
+      `http://localhost/api/assistant/realtime/relay?modelId=${model.id}`,
+      { headers: { Upgrade: 'websocket' } },
+    ), env, ctx)
+    expect(response.status).toBe(409)
+    expect(fetchSpy).not.toHaveBeenCalled()
+    const usage = await call<{ today: { requests: number } }>('GET', '/api/assistant/usage')
+    expect(usage.today.requests).toBe(1)
   })
 
   it('refuses a relay redirect instead of following it with the bearer key', async () => {
@@ -2622,6 +2656,31 @@ describe('a stopped turn', () => {
     const stored = (await store.messages(conversation.id)).find((entry) => entry.role === 'assistant')
     expect(stored?.status).toBe('cancelled')
     expect(stored?.content).toContain('half an answer')
+  })
+})
+
+describe('reader index quota', () => {
+  it('spends one daily request before embedding and refuses the next call', async () => {
+    for (const statement of SCHEMA_MIGRATIONS.find((entry) => entry.version === 251)!.statements) sqlite.exec(statement)
+    const bookId = 'book-quota-1'
+    sqlite.prepare(`INSERT INTO reader_books (id, user_id, title, format, filename, r2_key, added_at, updated_at)
+      VALUES (?, ?, 'Quota book', 'epub', 'book.epub', 'reader/book.epub', 1, 1)`)
+      .run(bookId, USER)
+    const ai = stubAi(AI_EMBEDDING_MODEL)
+    env.AI = ai
+    try {
+      const store = new AssistantStore(env.DB as D1Database, USER, env)
+      const settings = await store.getSettings()
+      await store.saveSettings({ ...settings, limits: { ...settings.limits, maxRequestsPerDay: 1 } })
+      const body = { bookId, pages: [{ page: 1, text: 'A page to embed.' }] }
+      expect(await status('POST', '/api/assistant/reader-index', body)).toBe(200)
+      expect(await status('POST', '/api/assistant/reader-index', body)).toBe(409)
+      expect(ai.calls).toHaveLength(1)
+      const usage = await call<{ today: { requests: number } }>('GET', '/api/assistant/usage')
+      expect(usage.today.requests).toBe(1)
+    } finally {
+      delete env.AI
+    }
   })
 })
 
