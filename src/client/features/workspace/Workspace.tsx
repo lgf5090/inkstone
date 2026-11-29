@@ -38,7 +38,7 @@ import { EditorToolbar } from './EditorToolbar';
 import { BacklinksPanel } from './BacklinksPanel';
 import { CanvasPanel } from '../chat/CanvasPanel';
 import { QuickAskPanel } from '../chat/QuickAskPanel';
-import { useQuickAsk } from '../chat/quick-ask-store';
+import { openQuickAskFromLocation, useQuickAsk } from '../chat/quick-ask-store';
 import { useAssistant } from '../chat/assistant-store';
 import { SaveIndicator } from '../shell/SaveIndicator';
 import type { Heading } from '../../lib/markdown/renderer';
@@ -143,6 +143,9 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
     useEffect(() => {
         setEncryptedSaveState('idle');
     }, [note?.id, encryptedEditing]);
+    useEffect(() => {
+        openQuickAskFromLocation();
+    }, []);
     useEffect(() => {
         if (!encryptedEditing || !encryptedDraft || !note?.id) return;
         const noteId = note.id;

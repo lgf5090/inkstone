@@ -30,6 +30,8 @@ interface Manifest {
   display_override?: string[]
   background_color: string
   theme_color: string
+  categories?: string[]
+  shortcuts?: Array<{ name: string, url: string }>
   share_target?: { action: string, method: string, enctype: string, params: Record<string, string> }
   file_handlers?: Array<{ action: string, accept: Record<string, string[]> }>
   icons: Icon[]
@@ -103,6 +105,13 @@ describe('the manifest', () => {
     expect(manifest.scope).toBe('/')
     expect(manifest.start_url).toBe('/')
     expect(manifest.id).toBe('/')
+  })
+
+  it('offers desktop entry points for the assistant and Quick Ask', () => {
+    expect(manifest.shortcuts).toEqual([
+      { name: 'Open Assistant', url: '/chat' },
+      { name: 'Quick Ask', url: '/?quickAsk=1' },
+    ])
   })
 
   it('declares the system share and file-open entry points', () => {

@@ -33,3 +33,12 @@ export const useQuickAsk = create<QuickAskState>((set) => ({
   openPanel: (context, anchor = null) => set({ open: true, context, anchor }),
   close: () => set({ open: false }),
 }))
+
+export function openQuickAskFromLocation(): boolean {
+  const url = new URL(window.location.href)
+  if (url.searchParams.get('quickAsk') !== '1') return false
+  useQuickAsk.getState().openPanel({ noteId: null, noteTitle: '', selection: '', whole: '', from: 0, to: 0 })
+  url.searchParams.delete('quickAsk')
+  window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+  return true
+}
