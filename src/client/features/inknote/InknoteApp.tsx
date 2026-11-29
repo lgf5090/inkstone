@@ -431,7 +431,7 @@ export function InknoteApp() {
         <div role="status" className="flex shrink-0 items-center gap-2 border-b border-[var(--warning)] bg-[var(--warning-soft)] px-3 py-1.5 text-[length:var(--text-12)]">
           <span className="min-w-0 flex-1 truncate">{t('inknote.drafts.found', { count: String(Object.keys(drafts).length) })}</span>
           <button type="button" className="underline" onClick={() => void restoreDrafts()}>{t('inknote.drafts.restore')}</button>
-          <button type="button" className="underline" onClick={discardDrafts}>{t('inknote.drafts.discard')}</button>
+          <button type="button" className="underline" onClick={() => { void discardDrafts().then((ok) => { if (!ok) toast({ title: t('inknote.save_failed'), tone: 'danger' }) }) }}>{t('inknote.drafts.discard')}</button>
         </div>
       )}
       {saveState === 'offline' && !conflictPage && (

@@ -94,7 +94,7 @@ interface InknoteState {
   removeTemplate: (id: string) => Promise<void>
   clearConflict: (pageId: string) => void
   restoreDrafts: () => Promise<void>
-  discardDrafts: () => void
+  discardDrafts: () => Promise<boolean>
   replayOfflineDrafts: () => Promise<void>
   recordContentHistory: (pageId: string, before: string, after: string, label: string) => void
   undo: () => Promise<void>
@@ -954,13 +954,34 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
       }
     },
 
-    discardDrafts() {
+    async discardDrafts() {
       const { note, drafts } = get()
-      if (!note) return
-      for (const pageId of Object.keys(drafts)) {
-        try { localStorage.removeItem(`inknote-draft:${note.id}:${pageId}`) } catch { /* storage may be unavailable */ }
+      if (!note || Object.keys(drafts).length === 0) return true
+      try {
+        const response = await inknoteApi.note(note.id, 'all')
+        const serverPages = new Map(response.pages.map((page) => [page.id, page]))
+        for (const pageId of Object.keys(drafts)) {
+          const timer = saveTimers.get(pageId)
+          if (timer) window.clearTimeout(timer)
+          saveTimers.delete(pageId)
+          dirtyPages.delete(pageId)
+          try { localStorage.removeItem(`inknote-draft:${note.id}:${pageId}`) } catch { /* storage may be unavailable */ }
+        }
+        set((state) => ({
+          pages: state.pages.map((page) => {
+            const server = serverPages.get(page.id)
+            return server ? { ...page, content: server.content, rev: server.rev, updatedAt: server.updatedAt } : page
+          }),
+          contentVersion: state.contentVersion + 1,
+          drafts: {},
+          saveState: 'saved',
+          saveError: null,
+        }))
+        return true
+      } catch (error) {
+        set({ error: message(error) })
+        return false
       }
-      set({ drafts: {} })
     },
   }
 })

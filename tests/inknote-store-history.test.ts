@@ -171,6 +171,22 @@ describe('inknote content history persistence', () => {
     expect(useInknoteStore.getState().pages.find((page) => page.id === pageId)?.content).toEqual(edited)
   })
 
+  it('discards a local draft and restores the last server content', async () => {
+    const { noteId, pageId } = await editedNoteWithHistory()
+    failNextSave = true
+    useInknoteStore.getState().replacePageContent(pageId, textContent('discard me'))
+    expect(await useInknoteStore.getState().savePage(pageId)).toBe(false)
+    expect(useInknoteStore.getState().drafts[pageId]).toBeDefined()
+
+    await expect(useInknoteStore.getState().discardDrafts()).resolves.toBe(true)
+
+    const server = await inknoteApi.note(noteId, 'all')
+    expect(server.pages[0]!.content.texts[0]!.text).toBe('edited version')
+    expect(useInknoteStore.getState().pages[0]!.content).toEqual(server.pages[0]!.content)
+    expect(useInknoteStore.getState().drafts).toEqual({})
+    expect(localStorage.getItem(`inknote-draft:${noteId}:${pageId}`)).toBeNull()
+  })
+
   it('keeps a failed history save dirty and retries it without moving the history stacks', async () => {
     const { noteId, pageId } = await editedNoteWithHistory()
     failNextSave = true
