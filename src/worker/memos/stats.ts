@@ -1,8 +1,7 @@
 import type { MemoOrderField, MemoStats, MemoTypeCounts } from '@shared/memos/types'
 import { ApiError } from '../lib/errors'
 import { spaceBelongsToUser } from './spaces'
-
-const DEFAULT_TIMEZONE = 'UTC'
+import { resolveMemoTimeZone } from './timezone'
 
 export interface MemoStatsOptions {
   spaceId?: string | null
@@ -10,6 +9,7 @@ export interface MemoStatsOptions {
   to?: number
   tz?: string
   timeBasis?: MemoOrderField
+  includeDays?: boolean
 }
 
 interface OverviewRow {
@@ -38,19 +38,9 @@ interface DayRow {
   at: number
 }
 
-function resolveTimeZone(value: string | undefined): string {
-  if (!value) return DEFAULT_TIMEZONE
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: value }).format(0)
-    return value
-  } catch {
-    return DEFAULT_TIMEZONE
-  }
-}
-
-function dayKeyReader(timeZone: string | undefined): (seconds: number) => string {
+function dayKeyReader(timeZone: string): (seconds: number) => string {
   const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone: resolveTimeZone(timeZone),
+    timeZone,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -90,6 +80,7 @@ export async function getMemoStats(
     throw ApiError.badRequest('from must be less than to')
   }
   const timeBasis = parseTimeBasis(options.timeBasis)
+  const timeZone = resolveMemoTimeZone(options.tz)
   const spaceId = options.spaceId ?? null
   if (spaceId !== null && !(await spaceBelongsToUser(db, userId, spaceId))) {
     throw ApiError.notFound('Space not found')
@@ -165,16 +156,17 @@ export async function getMemoStats(
     dayParams.push(to)
     dayWhere.push(`i.${dayColumn} < ?${dayParams.length}`)
   }
-  const { results: dayRows } = await db
-    .prepare(`SELECT i.${dayColumn} AS at FROM memos_items i WHERE ${dayWhere.join(' AND ')}`)
-    .bind(...dayParams)
-    .all<DayRow>()
-
-  const readDay = dayKeyReader(options.tz)
   const dayCounts = new Map<string, number>()
-  for (const row of dayRows) {
-    const key = readDay(row.at)
-    dayCounts.set(key, (dayCounts.get(key) ?? 0) + 1)
+  if (options.includeDays !== false) {
+    const { results: dayRows } = await db
+      .prepare(`SELECT i.${dayColumn} AS at FROM memos_items i WHERE ${dayWhere.join(' AND ')}`)
+      .bind(...dayParams)
+      .all<DayRow>()
+    const readDay = dayKeyReader(timeZone)
+    for (const row of dayRows) {
+      const key = readDay(row.at)
+      dayCounts.set(key, (dayCounts.get(key) ?? 0) + 1)
+    }
   }
 
   const tagCounts = new Map<string, number>()

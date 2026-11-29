@@ -149,10 +149,12 @@ export async function createMemo(
            visibility, state, pinned, has_link, has_code, has_task_list, has_incomplete_tasks,
            has_location, location_placeholder, latitude, longitude, encrypted, content_cipher,
            rev, created_at, updated_at
-         ) VALUES (
+         ) SELECT
            ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'normal', 0, ?10, ?11, ?12, ?13,
            ?14, ?15, ?16, ?17, ?18, ?19, 1, ?20, ?21
-         )`,
+         WHERE NOT EXISTS (SELECT 1 FROM memos_items WHERE id = ?1)
+           AND (SELECT COUNT(*) FROM memos_attachments a JOIN json_each(?22) j ON j.value = a.id
+                 WHERE a.user_id = ?2 AND a.memo_id IS NULL) = ?23`,
       )
       .bind(
         id,
@@ -176,34 +178,44 @@ export async function createMemo(
         sealed,
         createdAt,
         updatedAt,
+        JSON.stringify(attachmentIds),
+        attachmentIds.length,
       ),
     ...derived.tags.map((tag) =>
       db
-        .prepare('INSERT OR IGNORE INTO memos_tags (memo_id, tag) VALUES (?1, ?2)')
-        .bind(id, tag),
+        .prepare('INSERT OR IGNORE INTO memos_tags (memo_id, tag) SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM memos_items WHERE id = ?1 AND user_id = ?3)')
+        .bind(id, tag, userId),
     ),
     ...relatedMemoIds.map((relatedMemoId) =>
       db
         .prepare(
-          'INSERT OR IGNORE INTO memos_relations (memo_id, related_memo_id, created_at) VALUES (?1, ?2, ?3)',
+          `INSERT OR IGNORE INTO memos_relations (memo_id, related_memo_id, created_at)
+           SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM memos_items WHERE id = ?1 AND user_id = ?4)`,
         )
-        .bind(id, relatedMemoId, changeAt),
+        .bind(id, relatedMemoId, changeAt, userId),
     ),
     ...attachmentIds.map((attachmentId) =>
       db
         .prepare(
           `UPDATE memos_attachments
               SET memo_id = ?1, updated_at = ?2
-            WHERE id = ?3 AND user_id = ?4 AND (memo_id IS NULL OR memo_id = ?1)`,
+            WHERE id = ?3 AND user_id = ?4 AND (memo_id IS NULL OR memo_id = ?1)
+              AND EXISTS (SELECT 1 FROM memos_items WHERE id = ?1 AND user_id = ?4)`,
         )
         .bind(id, changeAt, attachmentId, userId),
     ),
     db
-      .prepare('INSERT INTO memos_changes (user_id, kind, memo_id, at) VALUES (?1, ?2, ?3, ?4)')
+      .prepare(`INSERT INTO memos_changes (user_id, kind, memo_id, at)
+                SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM memos_items WHERE id = ?3 AND user_id = ?1)`)
       .bind(userId, parent ? 'comment' : 'memo', id, changeAt),
   ]
 
-  await db.batch(statements)
+  const results = await db.batch(statements)
+  if (!results[0]?.meta.changes) {
+    throw ApiError.conflict(attachmentIds.length > 0
+      ? 'An attachment is already used by another memo'
+      : 'This memo id is already in use')
+  }
   return readBack(db, userId, id)
 }
 
@@ -337,7 +349,9 @@ export async function patchMemo(
                 has_incomplete_tasks = ?11, has_location = ?12, location_placeholder = ?13,
                 latitude = ?14, longitude = ?15, rev = ?16, created_at = ?17, updated_at = ?18,
                 space_id = ?19, encrypted = ?20, content_cipher = ?21
-          WHERE id = ?22 AND user_id = ?23 AND rev = ?24`,
+          WHERE id = ?22 AND user_id = ?23 AND rev = ?24
+            AND (SELECT COUNT(*) FROM memos_attachments a JOIN json_each(?25) j ON j.value = a.id
+                  WHERE a.user_id = ?23 AND (a.memo_id IS NULL OR a.memo_id = ?22)) = ?26`,
       )
       .bind(
         content,
@@ -364,6 +378,8 @@ export async function patchMemo(
         id,
         userId,
         current.rev,
+        JSON.stringify(attachmentIdsToBind),
+        attachmentIdsToBind.length,
       ),
   ]
 
@@ -408,16 +424,15 @@ export async function patchMemo(
           .bind(changeAt, userId, id, ...guardValues),
       )
     } else {
-      const placeholders = attachmentTargetIds.map((_, index) => `?${index + 4}`).join(', ')
       statements.push(
         db
           .prepare(
             `UPDATE memos_attachments
                 SET memo_id = NULL, updated_at = ?1
               WHERE user_id = ?2 AND memo_id = ?3
-                AND id NOT IN (${placeholders}) AND ${guard(4 + attachmentTargetIds.length)}`,
+                AND id NOT IN (SELECT value FROM json_each(?4)) AND ${guard(5)}`,
           )
-          .bind(changeAt, userId, id, ...attachmentTargetIds, ...guardValues),
+          .bind(changeAt, userId, id, JSON.stringify(attachmentTargetIds), ...guardValues),
       )
     }
   }

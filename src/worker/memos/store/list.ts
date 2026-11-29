@@ -14,6 +14,7 @@ import type {
 import { utf8ByteLength } from '@shared/text-utils'
 import { fromBase64, fromUtf8, toBase64, utf8 } from '../../lib/encoding'
 import { ApiError } from '../../lib/errors'
+import { resolveMemoTimeZone } from '../timezone'
 import { MEMO_COLUMNS, hydrateMemos, type MemoRow } from './hydrate'
 
 const TAG_SEPARATOR = '\u001f'
@@ -23,9 +24,15 @@ const FILTER_SCAN_CHUNK = 2_000
 
 const TAGS_PROJECTION = `(SELECT GROUP_CONCAT(t.tag, char(31))
   FROM memos_tags t WHERE t.memo_id = i.id) AS tags_text`
+const MEDIA_PROJECTION = `(SELECT EXISTS(SELECT 1 FROM memos_attachments a
+  WHERE a.memo_id = i.id AND a.mime LIKE 'image/%')) AS has_image,
+  (SELECT EXISTS(SELECT 1 FROM memos_attachments a
+  WHERE a.memo_id = i.id AND a.mime LIKE 'audio/%')) AS has_audio`
 
 interface MemoFilterRow extends MemoRow {
   tags_text: string | null
+  has_image: number
+  has_audio: number
 }
 
 export interface MemoListOptions {
@@ -120,16 +127,6 @@ function decodeMemoCursor(cursor: string | null | undefined): MemoCursor {
   }
 }
 
-function resolveTimeZone(value: string | undefined): string {
-  if (!value) return 'UTC'
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: value }).format(0)
-    return value
-  } catch {
-    return 'UTC'
-  }
-}
-
 function toFilterRecord(row: MemoFilterRow): MemoFilterRecord {
   return {
     id: row.id,
@@ -145,6 +142,8 @@ function toFilterRecord(row: MemoFilterRow): MemoFilterRecord {
     hasTaskList: Boolean(row.has_task_list),
     hasIncompleteTasks: Boolean(row.has_incomplete_tasks),
     hasLocation: Boolean(row.has_location),
+    hasImage: Boolean(row.has_image),
+    hasAudio: Boolean(row.has_audio),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -186,7 +185,7 @@ async function listFiltered(
   const context = {
     viewerId: userId,
     now: nowSeconds(),
-    timeZone: resolveTimeZone(options.tz),
+    timeZone: resolveMemoTimeZone(options.tz),
   }
   const plan = planMemoFilterSql(prepared.ast, userId, context.now)
   const sql = plan.complete ?? plan.pushdown
@@ -222,7 +221,7 @@ async function listFiltered(
   for (;;) {
     const { results } = await db
       .prepare(
-        `SELECT ${MEMO_COLUMNS}, ${TAGS_PROJECTION}
+        `SELECT ${MEMO_COLUMNS}, ${TAGS_PROJECTION}, ${MEDIA_PROJECTION}
            FROM memos_items i
           WHERE ${where}
           ORDER BY ${options.orderBySql}
@@ -267,6 +266,7 @@ export async function listMemos(
   const orderBySql = `${pinnedOrder}${orderColumn} ${direction}, i.id ${direction}`
   const cursor = decodeMemoCursor(options.cursor)
   const limit = normalizeLimit(options.limit, MEMO_PAGE_SIZE)
+  const timeZone = resolveMemoTimeZone(options.tz)
 
   // Anonymous placeholders so a compiled filter can append its own parameters in order.
   const where = ['i.user_id = ?', 'i.state = ?']
@@ -295,7 +295,7 @@ export async function listMemos(
       orderBySql,
       offset: cursor.offset,
       limit,
-      tz: options.tz,
+      tz: timeZone,
     })
   }
 

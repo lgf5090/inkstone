@@ -154,8 +154,8 @@ export async function findToken(db: D1Database, token: string): Promise<MemoToke
     .first<{ id: string; user_id: string; scope: string }>()
   if (!row) return null
   await db
-    .prepare('UPDATE memos_tokens SET last_used_at = ?1 WHERE id = ?2')
-    .bind(now, row.id)
+    .prepare('UPDATE memos_tokens SET last_used_at = ?1 WHERE id = ?2 AND (last_used_at IS NULL OR last_used_at < ?3)')
+    .bind(now, row.id, now - 300)
     .run()
   return { id: row.id, userId: row.user_id, scope: row.scope === 'owner' ? 'owner' : 'memos' }
 }

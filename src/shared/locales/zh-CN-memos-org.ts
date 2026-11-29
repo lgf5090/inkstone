@@ -54,7 +54,6 @@ export const ZH_CN_MEMOS_ORG = {
   "memos.calendar.error_title": "本月备忘录加载失败",
   "memos.calendar.error_description": "无法加载本月的备忘录，请重试。",
   "memos.calendar.stats_error": "每日统计加载失败。",
-  "memos.calendar.truncated": "本月只显示前 100 条备忘录。",
   "memos.calendar.heat_less": "少",
   "memos.calendar.heat_more": "多",
   "memos.calendar.memo_no_text": "无正文",

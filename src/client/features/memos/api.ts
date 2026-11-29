@@ -57,6 +57,13 @@ export interface MemoAttachmentQuery {
   limit?: number
 }
 
+export interface MemoChange {
+  seq: number
+  kind: string
+  memoId: string | null
+  at: number
+}
+
 export interface MemoCommentQuery {
   cursor?: string | null
   limit?: number
@@ -90,6 +97,7 @@ export interface MemoStatsQuery {
   to?: number
   tz?: string
   timeBasis?: 'created' | 'updated'
+  includeDays?: boolean
 }
 
 export interface MemoPublicQuery {
@@ -293,7 +301,7 @@ export const memosApi = {
       if (input.metadata) form.append('metadata', JSON.stringify(input.metadata))
       if (input.motionGroupId) form.append('motionGroupId', input.motionGroupId)
       if (input.motionRole) form.append('motionRole', input.motionRole)
-      return memoRequest<MemoAttachment>('/attachments', { method: 'POST', formData: form })
+      return memoRequest<MemoAttachment>('/attachments', { method: 'POST', formData: form, signal })
     },
 
     delete(id: string): Promise<{ ok: true }> {
@@ -321,6 +329,7 @@ export const memosApi = {
           to: query.to,
           tz: query.tz,
           timeBasis: query.timeBasis,
+          includeDays: query.includeDays === false ? 0 : undefined,
         })}`,
         { signal },
       )

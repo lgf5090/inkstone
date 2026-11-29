@@ -52,12 +52,12 @@ function emptyProperties() {
   }
 }
 
-function encodePublicCursor(offset: number): string {
-  return toBase64(utf8(JSON.stringify({ offset })))
+function encodePublicCursor(row: Pick<MemoRow, 'created_at' | 'id'>): string {
+  return toBase64(utf8(JSON.stringify({ createdAt: row.created_at, id: row.id })))
 }
 
-function decodePublicCursor(cursor: string | null | undefined): number {
-  if (!cursor) return 0
+function decodePublicCursor(cursor: string | null | undefined): { createdAt: number; id: string } | null {
+  if (!cursor) return null
   let parsed: unknown
   try {
     parsed = JSON.parse(fromUtf8(fromBase64(cursor))) as unknown
@@ -67,11 +67,12 @@ function decodePublicCursor(cursor: string | null | undefined): number {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw ApiError.badRequest('Invalid cursor')
   }
-  const offset = (parsed as { offset?: unknown }).offset
-  if (typeof offset !== 'number' || !Number.isInteger(offset) || offset < 0) {
+  const value = parsed as { createdAt?: unknown; id?: unknown }
+  if (!Number.isSafeInteger(value.createdAt) || (value.createdAt as number) < 0
+    || typeof value.id !== 'string' || !value.id) {
     throw ApiError.badRequest('Invalid cursor')
   }
-  return offset
+  return { createdAt: value.createdAt as number, id: value.id }
 }
 
 async function findUserIdByUsername(
@@ -202,7 +203,12 @@ export async function listPublicMemos(
     params.push(ownerId)
     where.push(`i.user_id = ?${params.length}`)
   }
-  const offset = decodePublicCursor(options.cursor)
+  const cursor = decodePublicCursor(options.cursor)
+  if (cursor) {
+    const start = params.length + 1
+    params.push(cursor.createdAt, cursor.createdAt, cursor.id)
+    where.push(`(i.created_at < ?${start} OR (i.created_at = ?${start + 1} AND i.id < ?${start + 2}))`)
+  }
   const limit = Math.min(
     MEMO_PUBLIC_MAX_PAGE_SIZE,
     normalizeLimit(options.limit, MEMO_PUBLIC_PAGE_SIZE),
@@ -213,14 +219,14 @@ export async function listPublicMemos(
          FROM memos_items i
         WHERE ${where.join(' AND ')}
         ORDER BY i.created_at DESC, i.id DESC
-        LIMIT ?${params.length + 1} OFFSET ?${params.length + 2}`,
+        LIMIT ?${params.length + 1}`,
     )
-    .bind(...params, limit + 1, offset)
+    .bind(...params, limit + 1)
     .all<MemoRow>()
   const rows = results.slice(0, limit)
   return {
     items: await hydratePublicMemos(db, rows),
-    nextCursor: results.length > limit ? encodePublicCursor(offset + rows.length) : null,
+    nextCursor: results.length > limit && rows.length > 0 ? encodePublicCursor(rows[rows.length - 1]!) : null,
   }
 }
 

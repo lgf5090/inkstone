@@ -69,7 +69,7 @@ export function TagsSection(): ReactElement {
   const revision = useRevision('stats')
   useRefreshOnFocus(TAG_STATS_DOMAINS)
   const stats = useMemoResource(
-    (signal) => memosApi.stats.get({ spaceId, tz: localTimeZone() }, signal),
+    (signal) => memosApi.stats.get({ spaceId, tz: localTimeZone(), includeDays: false }, signal),
     [spaceId, revision],
   )
   const [prefs, setPrefs] = useState<MemoTagBrowserPrefs>(loadMemoTagBrowserPrefs)

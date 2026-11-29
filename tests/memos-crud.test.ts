@@ -421,10 +421,11 @@ describe('memo filters', () => {
     expect(byHour.items).toHaveLength(2)
   })
 
-  it('rejects invalid expressions with the parser position', async () => {
+  it('rejects invalid expressions and time zones with the parser position', async () => {
     const response = await call('GET', `/api/memos?filter=${encodeURIComponent('tag in [')}`)
     expect(response.status).toBe(400)
     expect((await json<{ error: { message: string } }>(response)).error.message).toMatch(/Invalid filter/)
+    expect((await call('GET', '/api/memos?tz=Mars/Olympus')).status).toBe(400)
   })
 
   it('paginates filtered results', async () => {
@@ -489,6 +490,31 @@ describe('memo attachments', () => {
       body: { content: `![x](/api/memos/files/${'e'.repeat(26)})` },
     })
     expect(unknownReference.status).toBe(400)
+  })
+
+  it('filters memos by image and audio attachments', async () => {
+    const imageId = 'k'.repeat(26)
+    const audioId = 'm'.repeat(26)
+    insertAttachmentRow({ id: imageId, userId: OWNER_ID, storageKey: 'memos/image' })
+    insertAttachmentRow({ id: audioId, userId: OWNER_ID, storageKey: 'memos/audio' })
+    sqlite.prepare('UPDATE memos_attachments SET mime = ? WHERE id = ?').run('audio/mpeg', audioId)
+    const imageMemo = await createMemo({ content: 'image', attachmentIds: [imageId] })
+    const audioMemo = await createMemo({ content: 'audio', attachmentIds: [audioId] })
+    expect((await listMemos(`?filter=${encodeURIComponent('has_image')}`)).items.map((memo) => memo.id)).toEqual([imageMemo.id])
+    expect((await listMemos(`?filter=${encodeURIComponent('has_audio')}`)).items.map((memo) => memo.id)).toEqual([audioMemo.id])
+  })
+
+  it('does not let concurrent creates silently lose an attachment binding', async () => {
+    const attachmentId = 'h'.repeat(26)
+    insertAttachmentRow({ id: attachmentId, userId: OWNER_ID, storageKey: 'memos/shared' })
+    const responses = await Promise.all([
+      call('POST', '/api/memos', { body: { content: 'first', attachmentIds: [attachmentId] } }),
+      call('POST', '/api/memos', { body: { content: 'second', attachmentIds: [attachmentId] } }),
+    ])
+    expect(responses.map((response) => response.status).sort()).toEqual([201, 400])
+    const bound = sqlite.prepare('SELECT COUNT(*) AS count FROM memos_attachments WHERE id = ? AND memo_id IS NOT NULL')
+      .get(attachmentId) as { count: number }
+    expect(bound.count).toBe(1)
   })
 
   it('replaces bindings on patch and removes objects with the memo', async () => {

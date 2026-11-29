@@ -358,7 +358,7 @@ describe('the reaction bar', () => {
     api.reactions.list.mockResolvedValue({ reactions: item.reactions })
     view = renderElement(createElement(MemoReactions, { memo: item }))
     await flush()
-    const chips = ['👍', '🎉'].map((emoji) => [...view.container.querySelectorAll<HTMLButtonElement>('button')]
+    const chips = ['👍', '🎉'].map((emoji) => [...view!.container.querySelectorAll<HTMLButtonElement>('button')]
       .find((button) => button.getAttribute('aria-label') === t('memos.reactions.react_with', { emoji }))!)
     click(chips[0]!)
     click(chips[1]!)

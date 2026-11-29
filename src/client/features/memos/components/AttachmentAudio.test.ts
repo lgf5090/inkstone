@@ -154,6 +154,24 @@ describe('the memo audio card', () => {
     expect(pause).toHaveBeenCalledTimes(1)
   })
 
+  it('shares one provider listing across simultaneous audio cards', async () => {
+    let finish: ((providers: Array<{ id: string; label: string; protocol: string; models: string[] }>) => void) | null = null
+    const pending = new Promise<Array<{ id: string; label: string; protocol: string; models: string[] }>>((resolve) => {
+      finish = resolve
+    })
+    ai.providers.mockReturnValue(pending)
+    view = renderElement(createElement('div', null,
+      createElement(AttachmentAudio, { attachment: attachment({ id: 'audio-1' }) }),
+      createElement(AttachmentAudio, { attachment: attachment({ id: 'audio-2', url: '/api/memos/files/voice-2' }) }),
+    ))
+    await flush()
+    expect(ai.providers).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      finish?.([{ id: 'provider-1', label: 'OpenAI', protocol: 'openai', models: ['whisper-1'] }])
+      await pending
+    })
+  })
+
   it('keeps transcription disabled while the account has no provider', async () => {
     ai.providers.mockResolvedValue([])
     const host = render()

@@ -316,8 +316,8 @@ describe('public profile', () => {
     await expectNotFound('/users/nobody/memos', 'User not found')
   })
 
-  it('pages by created time with an offset cursor', async () => {
-    const created = [160, 161, 162, 163, 164]
+  it('pages by created time with a keyset cursor', async () => {
+    const created = [160, 161, 162, 162, 164]
     const extra = created.map((createdAt, index) => {
       const memoId = `k${String(index).padStart(25, '0')}`
       insertMemo(memoId, { createdAt, content: `paged ${index}` })

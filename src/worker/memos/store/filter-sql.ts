@@ -187,7 +187,7 @@ function equality(
       if (typeof literal !== 'string') return null
       const value = literal.startsWith('spaces/') ? literal.slice('spaces/'.length) : null
       if (value === null) return { sql: negate ? '1' : '0', params: [] }
-      return { sql: `(i.space_id ${negate ? '<>' : '='} ?)`, params: [value] }
+      return { sql: negate ? '(i.space_id IS NULL OR i.space_id <> ?)' : '(i.space_id = ?)', params: [value] }
     }
   }
   if (left.kind === 'number' && right.sql === '?') {
@@ -235,8 +235,8 @@ function tagComparison(
   if (values.some((value) => typeof value !== 'string')) return null
   if (!values.length) return { sql: '0', params: [] }
   return {
-    sql: `EXISTS (SELECT 1 FROM memos_tags t WHERE t.memo_id = i.id AND t.tag IN (${values.map(() => '?').join(', ')}))`,
-    params: values,
+    sql: 'EXISTS (SELECT 1 FROM memos_tags t WHERE t.memo_id = i.id AND t.tag IN (SELECT value FROM json_each(?)))',
+    params: [JSON.stringify(values)],
   }
 }
 
@@ -279,14 +279,14 @@ function tagSetCall(node: MemoFilterNode, now: number): MemoFilterSql | null {
     if (node.method === 'contains') {
       if (!values.length) return { sql: '1', params: [] }
       return {
-        sql: `(${values.map(() => 'EXISTS (SELECT 1 FROM memos_tags t WHERE t.memo_id = i.id AND t.tag = ?)').join(' AND ')})`,
-        params: values,
+        sql: '(SELECT COUNT(*) FROM memos_tags t WHERE t.memo_id = i.id AND t.tag IN (SELECT value FROM json_each(?))) = ?',
+        params: [JSON.stringify(values), values.length],
       }
     }
     if (node.method === 'intersects') {
       if (!values.length) return { sql: '0', params: [] }
-      const sql = `EXISTS (SELECT 1 FROM memos_tags t WHERE t.memo_id = i.id AND t.tag IN (${values.map(() => '?').join(', ')}))`
-      return { sql, params: values }
+      const sql = 'EXISTS (SELECT 1 FROM memos_tags t WHERE t.memo_id = i.id AND t.tag IN (SELECT value FROM json_each(?)))'
+      return { sql, params: [JSON.stringify(values)] }
     }
     return null
   }
@@ -349,6 +349,10 @@ function booleanOf(node: MemoFilterNode, now: number, viewerId: string): MemoFil
         const value = column(node)
         return value ? { sql: `(${value.sql} = 1)`, params: [] } : null
       }
+      case 'has_image':
+        return { sql: `EXISTS(SELECT 1 FROM memos_attachments a WHERE a.memo_id = i.id AND a.mime LIKE 'image/%')`, params: [] }
+      case 'has_audio':
+        return { sql: `EXISTS(SELECT 1 FROM memos_attachments a WHERE a.memo_id = i.id AND a.mime LIKE 'audio/%')`, params: [] }
       default:
         return null
     }

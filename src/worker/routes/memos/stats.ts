@@ -41,6 +41,7 @@ memoStatsRoutes.get('/', async (c) => {
     to: parseBound(c.req.query('to'), 'to'),
     tz: c.req.query('tz') || undefined,
     timeBasis: parseTimeBasis(c.req.query('timeBasis')),
+    includeDays: c.req.query('includeDays') !== '0',
   }
   return c.json(await getMemoStats(c.env.DB, c.get('userId'), options))
 })

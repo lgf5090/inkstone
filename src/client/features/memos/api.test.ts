@@ -297,6 +297,8 @@ describe('stats, shares and public data', () => {
     })
     await memosApi.stats.get({ spaceId: 'space1', from: 10, to: 20, tz: 'UTC', timeBasis: 'updated' })
     expect(callOf(fetchMock)[0]).toBe('/api/memos/stats?spaceId=space1&from=10&to=20&tz=UTC&timeBasis=updated')
+    await memosApi.stats.get({ includeDays: false })
+    expect(callOf(fetchMock, 1)[0]).toBe('/api/memos/stats?includeDays=0')
   })
 
   it('lists, creates and removes shares', async () => {

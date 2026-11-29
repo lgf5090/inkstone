@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { MEMO_DISPLAY_DEFAULTS } from '@shared/memos/constants'
 import { buildMemoSearch, memoFilterExpression, readMemoUrlState } from './url-state'
 
@@ -84,6 +84,19 @@ describe('memo URL state', () => {
     expect(memoFilterExpression('todo', 'has_task_list')).toBe('content.contains("todo") && (has_task_list)')
   })
 
+  it('builds a local-calendar range for last year today', () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date(2026, 10, 29, 12, 0, 0))
+      const expression = memoFilterExpression('', '', ['last_year_today'])
+      const start = new Date(2025, 10, 29).toISOString()
+      const end = new Date(2025, 10, 30).toISOString()
+      expect(expression).toBe(`created_ts >= timestamp("${start}") && created_ts < timestamp("${end}")`)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('joins quick filters into the same CEL expression', () => {
     expect(memoFilterExpression('', '', ['pinned', 'has_incomplete_tasks']))
       .toBe('pinned && has_incomplete_tasks')
@@ -93,5 +106,7 @@ describe('memo URL state', () => {
       .toBe('has_code && (content.contains("x"))')
     expect(memoFilterExpression('', '', ['visibility_public', 'visibility_private']))
       .toBe('(visibility == "PUBLIC" || visibility == "PRIVATE")')
+    expect(memoFilterExpression('', '', ['has_image', 'has_audio', 'no_tags']))
+      .toBe('has_image && has_audio && size(tags) == 0')
   })
 })

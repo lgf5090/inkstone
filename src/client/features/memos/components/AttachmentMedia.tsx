@@ -256,6 +256,23 @@ function AttachmentTranscriber({ attachment, providers }: {
   )
 }
 
+let providerRequest: Promise<MemoAiProvider[]> | null = null
+
+function loadMemoAiProviders(): Promise<MemoAiProvider[]> {
+  if (providerRequest) return providerRequest
+  providerRequest = memoAi.providers().then(
+    (providers) => {
+      providerRequest = null
+      return providers
+    },
+    (error: unknown) => {
+      providerRequest = null
+      throw error
+    },
+  )
+  return providerRequest
+}
+
 export function AttachmentAudio({ attachment, action, caption, className }: {
   attachment: MemoAttachment
   action?: ReactNode
@@ -275,21 +292,23 @@ export function AttachmentAudio({ attachment, action, caption, className }: {
   const hasProvider = memoTranscriptionTarget(providers) !== null
 
   useEffect(() => {
-    const controller = new AbortController()
+    let active = true
     setProvidersReady(false)
-    memoAi.providers(controller.signal)
+    loadMemoAiProviders()
       .then((listed) => {
-        if (controller.signal.aborted) return
+        if (!active) return
         setProviders(listed)
         setProvidersReady(true)
       })
       .catch((error: unknown) => {
-        if (controller.signal.aborted || memoIsAbortError(error)) return
+        if (!active) return
         setProviders([])
         setProvidersReady(true)
         console.warn('[inkstone] Memo transcription providers could not be listed', error)
       })
-    return () => controller.abort()
+    return () => {
+      active = false
+    }
   }, [])
 
   const syncDuration = (): void => {
