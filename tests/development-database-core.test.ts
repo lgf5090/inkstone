@@ -21,7 +21,7 @@ import { listObjectsSql, previewSql, searchObjectsSql, tableInfoSql } from '../s
 import { SCHEMA_PROMPT_BUDGET_CHARS, buildSchemaPrompt } from '../src/client/features/development/database/schema-prompt'
 import { buildInsert, buildUpdate, fromTemporalInput, rowKeyOf, temporalKind, toTemporalInput } from '../src/client/features/development/database/row-ops'
 import type { StudioDriver } from '../src/client/features/development/database/drivers'
-import { findPlaceholders, replacePlaceholders } from '../src/client/features/development/database/placeholders'
+import { bindPlaceholders, bindSqlStatements, findPlaceholders } from '../src/client/features/development/database/placeholders'
 import { isDestructiveSql, isSchemaChangeSql, isWriteSql, splitSqlStatements } from '../src/shared/development/database/sql-utils'
 
 describe('development database core', () => {
@@ -81,11 +81,63 @@ describe('development database core', () => {
     expect(isDestructiveSql('WITH doomed AS (SELECT id FROM t) DELETE FROM t WHERE id IN (SELECT id FROM doomed)')).toBe(false)
   })
 
-  it('finds placeholders outside strings and comments and types values', () => {
+  it('treats ANALYZE and PRAGMA setters as writes, including schema-qualified forms', () => {
+    expect(isWriteSql('ANALYZE')).toBe(true)
+    expect(isWriteSql('ANALYZE users')).toBe(true)
+    for (const sql of [
+      'PRAGMA page_size = 65536',
+      'PRAGMA page_size(65536)',
+      "PRAGMA encoding = 'UTF-16'",
+      'PRAGMA main.page_size = 65536',
+      'PRAGMA main.page_size(65536)',
+      "PRAGMA main.encoding = 'UTF-16'",
+      'PRAGMA page_size.unknown_setting',
+    ]) {
+      expect(isWriteSql(sql), sql).toBe(true)
+    }
+    for (const sql of [
+      'PRAGMA page_size',
+      'PRAGMA encoding',
+      'PRAGMA main.page_size',
+      'PRAGMA main.encoding',
+      'PRAGMA main.table_info(users)',
+      'PRAGMA page_size /* = 1 */',
+    ]) {
+      expect(isWriteSql(sql), sql).toBe(false)
+    }
+  })
+
+  it('binds named placeholders without changing text values', () => {
     const sql = `SELECT ':no', "a:no" FROM t WHERE id = :id -- :comment\n AND n = :n`
     expect(findPlaceholders(sql)).toEqual(['id', 'n'])
-    expect(replacePlaceholders('SELECT * FROM t LIMIT :n', { n: '10' })).toBe('SELECT * FROM t LIMIT 10')
-    expect(replacePlaceholders('SELECT :s', { s: "a'b" })).toBe("SELECT 'a''b'")
+    expect(bindPlaceholders('SELECT * FROM t LIMIT :n', { n: '10' })).toEqual({
+      sql: 'SELECT * FROM t LIMIT ?',
+      params: ['10'],
+    })
+    expect(bindPlaceholders('SELECT :s, :s', { s: "a'b" })).toEqual({
+      sql: 'SELECT ?, ?',
+      params: ["a'b", "a'b"],
+    })
+
+    const db = new DatabaseSync(':memory:')
+    try {
+      const statement = db.prepare('SELECT ? AS value, typeof(?) AS storage')
+      for (const value of ['NULL', '001', 'true', '']) {
+        const row = statement.get(value, value) as { value: string; storage: string }
+        expect(row.value).toBe(value)
+        expect(row.storage).toBe('text')
+      }
+    } finally {
+      db.close()
+    }
+  })
+
+  it('binds every statement independently for editor and file execution', () => {
+    expect(bindSqlStatements('SELECT :value; SELECT :value, :empty;', { value: 'NULL', empty: '' })).toEqual([
+      { sql: 'SELECT ?;', params: ['NULL'] },
+      { sql: 'SELECT ?, ?;', params: ['NULL', ''] },
+    ])
+    expect(() => bindPlaceholders('SELECT :missing', {})).toThrow('Missing value for placeholder :missing')
   })
 
   it('projects columns and row values together when a column is hidden', () => {

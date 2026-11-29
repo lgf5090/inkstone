@@ -553,16 +553,16 @@ UI 根据能力隐藏/禁用功能，并显示原因；不要让用户点击后�
 
 | 任务 ID | 状态 | 依赖 | 交付物 | 验收 |
 |---|---|---|---|---|
-| DATA-FIX-01 | TODO | 无 | 命名占位符改绑定参数 | `"NULL"/"001"/"true"` 保持文本 |
+| DATA-FIX-01 | DONE | 无 | 命名占位符改绑定参数 | 58 项通过；文本值保持原样 |
 | DATA-FIX-02 | TODO | 无 | int64 精度策略与三驱动契约 | `2^53±1`、`2^63-1` 精确保留或明确拒绝 |
-| DATA-FIX-03 | TODO | 无 | 迁移/dump 截断、keyset、快照、序列保留 | `<PAGE` 且 truncated 不成功 |
+| DATA-FIX-03 | DONE | 无 | 迁移/dump 截断、keyset、快照、序列保留 | 12 项迁移/8 项 UI 回归通过；快照仍受驱动限制 |
 | DATA-FIX-04 | TODO | DATA-STOP-02 | Schema round-trip、表达式/部分索引保留 | BLOB default/关键字列/依赖对象测试 |
 | DATA-FIX-05 | TODO | 无 | 完整列定义 schema diff | UNIQUE/DEFAULT/CHECK/REFERENCES 不丢 |
-| DATA-FIX-06 | TODO | 无 | CSV 严格解析和原子导入 | malformed/ragged/UTF-16/空行测试 |
+| DATA-FIX-06 | DONE | 无 | CSV 严格解析和原子导入 | 17 项通过；错误文案待 i18n 收尾 |
 | DATA-FIX-07 | TODO | DATA-FIX-01 | 参数/BLOB/bigint 统一编码 | D1 101 参数快速失败；BLOB 主键更新 |
 | DATA-FIX-08 | TODO | UI-STOP-01 | Compare 2001 探测、key 唯一、应用前重读 | 2000/2001、重复 key、并发变更 |
 | UI-FIX-01 | TODO | UI-STOP-04 | SchemaEditor dirty 刷新/关闭保护 | 草稿不被静默覆盖 |
-| UI-FIX-02 | TODO | 无 | 部分查询结果保留、mutation 锁 | 双击/快捷键不重复写 |
+| UI-FIX-02 | DONE | 无 | 部分查询结果保留、mutation 锁 | 同步 ref 锁与部分结果回归通过 |
 | UI-FIX-03 | TODO | 无 | 查询/schema/连接/AI 请求身份与取消 | 乱序/stop-restart 测试 |
 | UI-FIX-04 | TODO | UI-STOP-02 | 查询草稿 flush、每 tab dirty、local 策略 | 400ms 内刷新不丢最后输入 |
 
@@ -709,8 +709,12 @@ npm run build
 | UI-STOP-02 | P1 | TODO | - | - |
 | UI-STOP-03 | P1 | DONE | b0be5b2e5 | Schema A/B 乱序回归 1 项通过；ESLint 通过 |
 | UI-STOP-04 | P1 | TODO | - | - |
-| DATA-FIX-01~08 | P1 | TODO | - | - |
-| UI-FIX-01~04 | P1 | TODO | - | - |
+| DATA-FIX-01 | P1 | DONE | 待提交 | 占位符绑定 58 项通过 |
+| DATA-FIX-03 | P1 | DONE | 待提交 | 迁移/dump 20 项通过 |
+| DATA-FIX-06 | P1 | DONE | 待提交 | CSV 严格解析 17 项通过 |
+| UI-FIX-02 | P1 | DONE | 待提交 | 部分结果保留与同步执行锁通过 |
+| DATA-FIX-02/04/05/07/08 | P1 | TODO | - | - |
+| UI-FIX-01/03/04 | P1 | TODO | - | - |
 | RES-01 | P1/P2 | DONE | b09cc2e20 | 限流/并发/导出配额 69 项通过 |
 | RES-02 | P1/P2 | DONE | b09cc2e20 | MCP 真实 tools/call 预算通过 |
 | RES-03 | P1/P2 | DONE | 0cc784ce8 | D1 流预算/行上限 26 项通过 |

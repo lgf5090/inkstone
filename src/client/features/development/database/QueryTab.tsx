@@ -48,7 +48,7 @@ import { ExplainPlanView, isExplainPlanResult, toExplainPlanRows } from './Expla
 import { AiSqlPanel } from './AiSqlPanel'
 import { AgentPanel } from './AgentPanel'
 import type { StudioDriver } from './drivers'
-import { findPlaceholders, replacePlaceholders, type PlaceholderValues } from './placeholders'
+import { bindPlaceholders, bindSqlStatements, findPlaceholders, type PlaceholderValues } from './placeholders'
 import { formatSql } from './format-sql'
 import {
   clearHistory,
@@ -129,6 +129,7 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
   const [executedSql, setExecutedSql] = useState('')
   const [activeResult, setActiveResult] = useState(0)
   const [running, setRunning] = useState(false)
+  const executionLock = useRef(false)
   const [sqlOpen, setSqlOpen] = useState(false)
   const [peekOpen, setPeekOpen] = useState(false)
   const [chartOpen, setChartOpen] = useState(false)
@@ -238,30 +239,30 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
     })
   }, [connectionId, historyLimited, isLocal])
 
-  const execute = useCallback(async (text?: string) => {
+  const executeUnlocked = useCallback(async (text?: string) => {
     const target = (text ?? sql).trim()
     if (!target) {
       setError(t('development.database.query.no_statements'))
       return
     }
-    const names = findPlaceholders(target)
-    if (names.some((name) => String(placeholderValues[name] ?? '').trim() === '')) {
-      onError(t('development.database.query.fill_placeholders'))
+    let statements: ReturnType<typeof bindSqlStatements>
+    try {
+      statements = bindSqlStatements(target, placeholderValues)
+    } catch (cause) {
+      setError(describeError(cause))
       return
     }
-    const resolved = names.length ? replacePlaceholders(target, placeholderValues) : target
-    const statements = splitSqlStatements(resolved)
     if (statements.length === 0) {
       setError(t('development.database.query.no_statements'))
       return
     }
     let confirmedProduction = false
-    if (ensureWritable && statements.some(isWriteSql)) {
+    if (ensureWritable && statements.some((statement) => isWriteSql(statement.sql))) {
       const ok = await ensureWritable()
       if (!ok) return
       confirmedProduction = true
     }
-    if (statements.some(isDestructiveSql)) {
+    if (statements.some((statement) => isDestructiveSql(statement.sql))) {
       const ok = await confirm({
         title: t('development.database.query.destructive_title'),
         description: t('development.database.query.destructive_description'),
@@ -281,7 +282,7 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
           const chunk = statements.slice(offset, offset + MAX_BATCH_STATEMENTS)
           setProgress({ current: Math.min(offset + chunk.length, statements.length), total: statements.length })
           try {
-            next.push(...await runBatch(connectionId, chunk.map((statement) => ({ sql: statement })), true, confirmedProduction))
+            next.push(...await runBatch(connectionId, chunk, true, confirmedProduction))
           } catch (cause) {
             if (cause instanceof ApiError) {
               const index = (cause.details as { statementIndex?: unknown } | undefined)?.statementIndex
@@ -293,7 +294,8 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
       } else {
         for (let index = 0; index < statements.length; index++) {
           setProgress({ current: index + 1, total: statements.length })
-          next.push(await driver.query(statements[index]!, undefined, { recordHistory: true, confirmProduction: confirmedProduction }))
+          const statement = statements[index]!
+          next.push(await driver.query(statement.sql, statement.params, { recordHistory: true, confirmProduction: confirmedProduction }))
         }
       }
       setResults(next)
@@ -302,7 +304,7 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
       setDetailRow(null)
       setSelectedRows(new Set())
       pushHistory(target, Date.now() - startedAt, null)
-      if (statements.some(isSchemaChangeSql)) onSchemaChanged?.()
+      if (statements.some((statement) => isSchemaChangeSql(statement.sql))) onSchemaChanged?.()
       if (!isLocal) {
         void listHistory(connectionId).then(setHistory).catch((cause) => console.warn('[inkstone] Development database history could not be re-read:', cause))
       }
@@ -311,6 +313,11 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
       const detail = failedAt !== null
         ? `${message} — ${t('development.database.query.batch_partial', { n: failedAt })}`
         : message
+      if (next.length > 0) {
+        setResults(next)
+        setExecutedSql(target)
+        setActiveResult(0)
+      }
       setError(detail)
       pushHistory(target, Date.now() - startedAt, detail)
     } finally {
@@ -319,16 +326,42 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
     }
   }, [connectionId, driver, ensureWritable, isLocal, onError, onSchemaChanged, placeholderValues, pushHistory, sql])
 
+  const execute = useCallback(async (text?: string) => {
+    if (executionLock.current) return
+    executionLock.current = true
+    try {
+      await executeUnlocked(text)
+    } finally {
+      executionLock.current = false
+    }
+  }, [executeUnlocked])
+
   const runSqlFile = async (file: File) => {
+    if (executionLock.current) return
+    executionLock.current = true
+    try {
+      await runSqlFileUnlocked(file)
+    } finally {
+      executionLock.current = false
+    }
+  }
+
+  const runSqlFileUnlocked = async (file: File) => {
     const text = (await file.text()).replace(/^\uFEFF/, '')
-    const statements = splitSqlStatements(text)
+    let statements: ReturnType<typeof bindSqlStatements>
+    try {
+      statements = bindSqlStatements(text, placeholderValues)
+    } catch (cause) {
+      onError(describeError(cause))
+      return
+    }
     if (statements.length === 0) {
       onError(t('development.database.query.file_empty'))
       return
     }
-    if (statements.some(isWriteSql)) {
+    if (statements.some((statement) => isWriteSql(statement.sql))) {
       if (ensureWritable && !(await ensureWritable())) return
-      if (statements.some(isDestructiveSql)) {
+      if (statements.some((statement) => isDestructiveSql(statement.sql))) {
         const ok = await confirm({
           title: t('development.database.query.destructive_title'),
           description: t('development.database.query.file_destructive', { count: statements.length }),
@@ -338,7 +371,7 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
         if (!ok) return
       }
     }
-    const confirmedProduction = statements.some(isWriteSql) && Boolean(ensureWritable)
+    const confirmedProduction = statements.some((statement) => isWriteSql(statement.sql)) && Boolean(ensureWritable)
     fileCancel.current = false
     setFileRunning(true)
     const failed: Array<{ index: number; sql: string; message: string }> = []
@@ -348,14 +381,15 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
       for (let index = 0; index < statements.length; index++) {
         if (fileCancel.current) break
         try {
-          await driver.query(statements[index]!, undefined, { confirmProduction: confirmedProduction })
+          const statement = statements[index]!
+          await driver.query(statement.sql, statement.params, { confirmProduction: confirmedProduction })
         } catch (cause) {
-          failed.push({ index: index + 1, sql: statements[index]!.slice(0, 160), message: cause instanceof Error ? cause.message : String(cause) })
+          failed.push({ index: index + 1, sql: statements[index]!.sql.slice(0, 160), message: cause instanceof Error ? cause.message : String(cause) })
         }
         done = index + 1
         setFileRun({ name: file.name, total: statements.length, done, failed: [...failed] })
       }
-      if (statements.some(isSchemaChangeSql)) onSchemaChanged?.()
+      if (statements.some((statement) => isSchemaChangeSql(statement.sql))) onSchemaChanged?.()
       useUi.getState().toast({
         title: t('development.database.query.file_done', { count: done - failed.length }),
         ...(failed.length > 0 ? { description: t('development.database.query.file_failed', { count: failed.length }), tone: 'warning' as const } : { tone: 'success' as const }),
@@ -445,14 +479,22 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
     const target = sql.trim()
     if (!target) return
     const statements = splitSqlStatements(target)
-    if (statements.length === 0) {
+    const first = statements[0]
+    if (!first) {
       setError(t('development.database.query.no_statements'))
+      return
+    }
+    let statement: ReturnType<typeof bindPlaceholders>
+    try {
+      statement = bindPlaceholders(first, placeholderValues)
+    } catch (cause) {
+      setError(describeError(cause))
       return
     }
     setRunning(true)
     setError(null)
     try {
-      const result = await driver.query(`EXPLAIN QUERY PLAN ${statements[0]}`, undefined, { recordHistory: true })
+      const result = await driver.query(`EXPLAIN QUERY PLAN ${statement.sql}`, statement.params, { recordHistory: true })
       setResults([result])
       setActiveResult(0)
       setDetailRow(null)
@@ -462,7 +504,7 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
     } finally {
       setRunning(false)
     }
-  }, [driver, sql])
+  }, [driver, placeholderValues, sql])
 
   const format = useCallback(async () => {
     const result = await formatSql(sql)

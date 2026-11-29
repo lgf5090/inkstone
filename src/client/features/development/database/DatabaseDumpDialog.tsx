@@ -1,18 +1,14 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Download, Loader2 } from 'lucide-react'
 import type { SchemaModel } from '@shared/development/database/types'
-import { quoteIdent } from '@shared/development/database/sql-utils'
 import { t } from '../../../lib/i18n'
 import { Button } from '../../../components/primitives'
 import { Checkbox } from '../../../components/form'
 import { Modal } from '../../../components/overlay'
 import { useUi } from '../../../store/ui'
 import type { StudioDriver } from './drivers'
-import { downloadTextFile, toInsertSql } from './export-utils'
-import { stableOrderBy } from './schema-utils'
-
-const PAGE_SIZE = 500
-const MAX_ROWS_PER_TABLE = 20_000
+import { downloadTextFile } from './export-utils'
+import { buildDatabaseDump, DataTransferCancelledError, DEFAULT_DUMP_BUDGET } from './transfer-ops'
 
 export interface DatabaseDumpDialogProps {
   open: boolean
@@ -30,61 +26,31 @@ export function DatabaseDumpDialog({ open, driver, schema, connectionName, onClo
   const [dropFirst, setDropFirst] = useState(false)
   const [running, setRunning] = useState(false)
   const [progress, setProgress] = useState<{ done: number; total: number; table: string } | null>(null)
+  const cancelRef = useRef(false)
 
   const run = async () => {
     if (running) return
+    cancelRef.current = false
     setRunning(true)
-    const parts: string[] = ['PRAGMA foreign_keys = OFF;']
-    let truncated = 0
     try {
-      for (let index = 0; index < schema.tables.length; index++) {
-        const table = schema.tables[index]!
-        setProgress({ done: index, total: schema.tables.length, table: table.name })
-        if (includeStructure || includeData) parts.push(`-- ${table.name}`)
-        if (dropFirst) parts.push(`DROP TABLE IF EXISTS ${quoteIdent(table.name)};`)
-        if (includeStructure && table.sql.trim()) parts.push(`${table.sql.trim().replace(/;+$/, '')};`)
-        if (includeData) {
-          let offset = 0
-          let written = 0
-          const orderBy = stableOrderBy(table)
-          for (;;) {
-            const result = await driver.query(`SELECT * FROM ${quoteIdent(table.name)}${orderBy ? ` ${orderBy}` : ''} LIMIT ${PAGE_SIZE} OFFSET ${offset}`)
-            if (result.rows.length === 0) break
-            const remaining = MAX_ROWS_PER_TABLE - written
-            const rows = result.rows.slice(0, Math.max(0, remaining))
-            if (rows.length > 0) {
-              const insert = toInsertSql(table.name, result.columns, rows)
-              if (insert) parts.push(insert)
-              written += rows.length
-            }
-            if (result.rows.length < PAGE_SIZE) break
-            offset += PAGE_SIZE
-            if (written >= MAX_ROWS_PER_TABLE) {
-              truncated += 1
-              break
-            }
-          }
-        }
-      }
-      if (includeStructure) {
-        for (const index of schema.indexes) {
-          if (!index.sql) continue
-          parts.push(`${index.sql.trim().replace(/;+$/, '')};`)
-        }
-      }
-      if (includeObjects) {
-        for (const view of schema.views) if (view.sql.trim()) parts.push(`${view.sql.trim().replace(/;+$/, '')};`)
-        for (const trigger of schema.triggers) if (trigger.sql.trim()) parts.push(`${trigger.sql.trim().replace(/;+$/, '')};`)
-      }
-      parts.push('PRAGMA foreign_keys = ON;')
+      const plan = await buildDatabaseDump(driver, schema, {
+        includeStructure,
+        includeData,
+        includeObjects,
+        dropFirst,
+        shouldCancel: () => cancelRef.current,
+        onProgress: (table, done, total) => setProgress({ done, total, table }),
+      })
+      if (cancelRef.current) throw new DataTransferCancelledError()
       const base = (connectionName || 'database').replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]+/g, '-')
-      downloadTextFile(`${base}.dump.sql`, `${parts.join('\n\n')}\n`, 'application/sql')
+      downloadTextFile(`${base}.dump.sql`, plan.sql, 'application/sql')
       useUi.getState().toast({
         title: t('development.database.dump.done'),
-        ...(truncated > 0 ? { description: t('development.database.dump.truncated', { count: truncated }), tone: 'warning' as const } : { tone: 'success' as const }),
+        tone: 'success',
       })
       onClose()
     } catch (error) {
+      if (error instanceof DataTransferCancelledError) return
       onError(error instanceof Error ? error.message : String(error))
     } finally {
       setRunning(false)
@@ -121,11 +87,12 @@ export function DatabaseDumpDialog({ open, driver, schema, connectionName, onClo
             <span className="text-[length:var(--text-12)] text-[var(--text-primary)]">{t(`development.database.dump.${key}`)}</span>
           </label>
         ))}
-        <p className="text-[length:var(--text-11)] leading-relaxed text-[var(--text-tertiary)]">{t('development.database.dump.warning', { rows: MAX_ROWS_PER_TABLE })}</p>
+        <p className="text-[length:var(--text-11)] leading-relaxed text-[var(--text-tertiary)]">{t('development.database.dump.warning', { rows: DEFAULT_DUMP_BUDGET.maxRowsPerTable })}</p>
         {progress && (
           <div className="flex items-center gap-2 text-[length:var(--text-11)] text-[var(--text-tertiary)]" role="status">
             <Loader2 size={12} className="animate-spin" />
             {t('development.database.dump.progress', { done: progress.done, total: progress.total, table: progress.table })}
+            <Button variant="ghost" size="sm" onClick={() => { cancelRef.current = true }}>{t('development.database.transfer.stop')}</Button>
           </div>
         )}
       </div>

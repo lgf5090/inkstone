@@ -1,3 +1,5 @@
+import { splitSqlStatements } from '@shared/development/database/sql-utils'
+
 interface TextPart {
   kind: 'text'
   text: string
@@ -12,7 +14,6 @@ type SqlPart = TextPart | PlaceholderPart
 
 export type PlaceholderValues = Record<string, string | number | bigint | boolean | null | undefined>
 
-const NUMERIC = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
 const NAME_START = /[A-Za-z_]/
 const NAME_CHAR = /[A-Za-z0-9_]/
 
@@ -117,33 +118,34 @@ export function findPlaceholders(sql: string): string[] {
   return names
 }
 
-function quoteString(value: string): string {
-  return `'${value.replace(/'/g, "''")}'`
+export interface BoundSql {
+  sql: string
+  params: unknown[]
 }
 
-function literalFor(name: string, values: PlaceholderValues): string {
-  if (!Object.prototype.hasOwnProperty.call(values, name)) {
+function valueFor(name: string, values: PlaceholderValues): unknown {
+  if (!Object.prototype.hasOwnProperty.call(values, name) || values[name] === undefined) {
     throw new Error(`Missing value for placeholder :${name}`)
   }
   const value = values[name]
-  if (value === null || value === undefined) return 'NULL'
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value)) throw new Error(`Invalid numeric value for placeholder :${name}`)
-    return String(value)
+  if (typeof value === 'number' && !Number.isFinite(value)) {
+    throw new Error(`Invalid numeric value for placeholder :${name}`)
   }
-  if (typeof value === 'bigint') return value.toString()
-  if (typeof value === 'boolean') return value ? '1' : '0'
-
-  const trimmed = value.trim()
-  if (NUMERIC.test(trimmed)) return trimmed
-  if (trimmed.toUpperCase() === 'NULL') return 'NULL'
-  if (trimmed.toLowerCase() === 'true') return '1'
-  if (trimmed.toLowerCase() === 'false') return '0'
-  return quoteString(value)
+  return value
 }
 
-export function replacePlaceholders(sql: string, values: PlaceholderValues): string {
-  return scanSql(sql)
-    .map((part) => (part.kind === 'text' ? part.text : literalFor(part.name, values)))
+export function bindPlaceholders(sql: string, values: PlaceholderValues): BoundSql {
+  const params: unknown[] = []
+  const bound = scanSql(sql)
+    .map((part) => {
+      if (part.kind === 'text') return part.text
+      params.push(valueFor(part.name, values))
+      return '?'
+    })
     .join('')
+  return { sql: bound, params }
+}
+
+export function bindSqlStatements(sql: string, values: PlaceholderValues): BoundSql[] {
+  return splitSqlStatements(sql).map((statement) => bindPlaceholders(statement, values))
 }
