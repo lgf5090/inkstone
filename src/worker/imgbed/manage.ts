@@ -6,6 +6,8 @@ import {
   fileIdentity,
   linkContentsFor,
   linkFor,
+  normalizeImgbedTagColor,
+  normalizeTag,
   normalizeTags,
   parseSearchQuery,
   sanitizeFileName,
@@ -14,12 +16,14 @@ import {
   type ImgbedLinkFormat,
   type ImgbedListQuery,
   type ImgbedPart,
+  type ImgbedTagColor,
 } from '@shared/imgbed/model'
 import { parseSettingsGroup, type ImgbedOthersSettings, type ImgbedSecuritySettings } from '@shared/imgbed/settings'
-import { imgbedFileScope, requireImgbedActor, type ImgbedActor } from './auth'
+import { imgbedFileScope, requireImgbedActor, type ImgbedActor, type ImgbedContext } from './auth'
 import { invalidateChannelUsage, listResolvedChannels, publicChannel, resolveFileChannel } from './channels'
 import {
   addFileTags,
+  addLibraryStatuses,
   allDirectories,
   getSidebarData,
   setFileFlags,
@@ -48,6 +52,7 @@ import { blockedIps, blockIp, isIpBlockedByEntries, scopeAllows, unblockIp } fro
 import { clientPublicFileUrl, getWholeFile, moveWholeFile, StorageError } from './storage'
 import { purgeFiles } from './trash'
 import { readBackupExtras, restoreBackupExtras, type ImgbedBackupExtras } from './backup'
+import { deleteTagColor, listAllTagColors, listTagColors, upsertTagColor } from './tags'
 
 export function actorCanManage(actor: ImgbedActor | null): boolean {
   if (!actor) return false
@@ -131,7 +136,12 @@ imgbedManageRoutes.get('/manage/list', async (c) => {
   const actor = await requireImgbedActor(c, 'list')
   const result = await listFiles(c.env.DB, queryList(c), imgbedFileScope(actor))
   const privileged = actorCanManage(actor)
-  return c.json({ ...result, files: result.files.map((file) => redactImgbedFile(file, privileged)) })
+  const enriched = await addLibraryStatuses(c.env.DB, result.files)
+  return c.json({
+    ...result,
+    ...enriched,
+    files: enriched.files.map((file) => redactImgbedFile(file, privileged)),
+  })
 })
 
 imgbedManageRoutes.get('/manage/sidebar', async (c) => {
@@ -431,6 +441,47 @@ imgbedManageRoutes.get('/manage/tags/autocomplete', async (c) => {
   const prefix = (url.searchParams.get('prefix') ?? '').toLowerCase()
   const limit = Math.max(1, Math.min(100, Number(url.searchParams.get('limit') ?? 20)))
   return c.json({ tags: await autocompleteTags(c.env.DB, prefix, limit, imgbedFileScope(actor)) })
+})
+
+imgbedManageRoutes.get('/manage/tags/colors', async (c) => {
+  await requireImgbedActor(c, 'manage')
+  const values = new URL(c.req.url).searchParams.getAll('tags').flatMap((value) => value.split(','))
+  if (!values.length) return c.json({ colors: await listAllTagColors(c.env.DB) })
+  if (values.length > 100) throw ApiError.tooLarge('Query at most 100 tag colors at once')
+  const names = values.map((value) => {
+    const name = normalizeTag(value)
+    if (!name) throw ApiError.badRequest('Invalid tag name')
+    return name
+  })
+  return c.json({ colors: await listTagColors(c.env.DB, names) })
+})
+
+async function readTagColorInput(c: ImgbedContext): Promise<{ name: string; color: ImgbedTagColor }> {
+  const body = await c.req.json().catch(() => null) as { name?: unknown; color?: unknown } | null
+  const name = normalizeTag(typeof body?.name === 'string' ? body.name : '')
+  const color = normalizeImgbedTagColor(body?.color)
+  if (!name || !color) throw ApiError.badRequest('A valid tag name and palette color are required')
+  return { name, color }
+}
+
+imgbedManageRoutes.post('/manage/tags/colors', async (c) => {
+  await requireImgbedActor(c, 'manage')
+  const { name, color } = await readTagColorInput(c)
+  return c.json({ tag: await upsertTagColor(c.env.DB, name, color) }, 201)
+})
+
+imgbedManageRoutes.patch('/manage/tags/colors', async (c) => {
+  await requireImgbedActor(c, 'manage')
+  const { name, color } = await readTagColorInput(c)
+  return c.json({ tag: await upsertTagColor(c.env.DB, name, color) })
+})
+
+imgbedManageRoutes.delete('/manage/tags/colors', async (c) => {
+  await requireImgbedActor(c, 'manage')
+  const name = normalizeTag(new URL(c.req.url).searchParams.get('name') ?? '')
+  if (!name) throw ApiError.badRequest('Invalid tag name')
+  if (!await deleteTagColor(c.env.DB, name)) throw ApiError.notFound('Tag color not found')
+  return c.json({ deleted: true })
 })
 
 imgbedManageRoutes.post('/manage/tags/apply', async (c) => {

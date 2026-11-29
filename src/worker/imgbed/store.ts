@@ -1,5 +1,8 @@
 import {
   IMGBED_SETTINGS_DEFAULTS,
+  parseSecuritySettings,
+  type ImgbedOthersSettings,
+  type ImgbedSecuritySettings,
   type ImgbedSettingsMap,
 } from '@shared/imgbed/settings'
 import { categoryFor } from '@shared/imgbed/model'
@@ -8,7 +11,12 @@ import type {
   ImgbedListQuery,
   ImgbedListResult,
   ImgbedPart,
+  ImgbedPublicGalleryStatus,
+  ImgbedShareStatus,
+  ImgbedTagColor,
 } from '@shared/imgbed/model'
+import { publicDirectoryAllowed } from './access'
+import { listTagColors } from './tags'
 
 export interface FileScope {
   userId?: string
@@ -40,6 +48,7 @@ export interface FileRow {
   uploader_id: string | null
   favorite: number
   pinned: number
+  gallery_published: number
   deleted_at: number | null
   view_count: number
   bandwidth_bytes: number
@@ -78,6 +87,7 @@ export function rowToFile(row: FileRow, tags: string[] = []): ImgbedFile {
     uploaderId: row.uploader_id,
     favorite: row.favorite === 1,
     pinned: row.pinned === 1,
+    galleryPublished: row.gallery_published !== 0,
     deletedAt: row.deleted_at,
     viewCount: Number(row.view_count),
     bandwidthBytes: Number(row.bandwidth_bytes),
@@ -581,6 +591,102 @@ export async function listFiles(db: D1Database, query: ImgbedListQuery, scope?: 
     directFileCount: Number(directRow?.n ?? 0),
     directFolderCount: directorySet.size,
     returnedCount: results?.length ?? 0,
+  }
+}
+
+const STATUS_QUERY_CHUNK_SIZE = 90
+
+interface ShareStatusRow {
+  file_id: string
+  active_count: number
+  has_password: number
+  expires_at: number | null
+}
+
+interface AlbumCountRow {
+  file_id: string
+  album_count: number
+}
+
+async function shareStatusesByFile(db: D1Database, ids: readonly string[], now: number): Promise<Map<string, ImgbedShareStatus>> {
+  const statuses = new Map<string, ImgbedShareStatus>()
+  for (let offset = 0; offset < ids.length; offset += STATUS_QUERY_CHUNK_SIZE) {
+    const chunk = ids.slice(offset, offset + STATUS_QUERY_CHUNK_SIZE)
+    const placeholders = chunk.map((_, index) => `?${index + 2}`).join(',')
+    const { results } = await db.prepare(
+      `SELECT file_id, COUNT(*) AS active_count,
+              MAX(CASE WHEN password_hash <> '' THEN 1 ELSE 0 END) AS has_password,
+              MIN(expires_at) AS expires_at
+         FROM imgbed_share_tokens
+        WHERE file_id IN (${placeholders}) AND revoked_at IS NULL
+          AND (expires_at IS NULL OR expires_at > ?1)
+        GROUP BY file_id`,
+    ).bind(now, ...chunk).all<ShareStatusRow>()
+    for (const row of results ?? []) {
+      statuses.set(row.file_id, {
+        activeCount: Number(row.active_count),
+        hasPassword: row.has_password === 1,
+        expiresAt: row.expires_at,
+      })
+    }
+  }
+  return statuses
+}
+
+async function albumCountsByFile(db: D1Database, ids: readonly string[]): Promise<Map<string, number>> {
+  const counts = new Map<string, number>()
+  for (let offset = 0; offset < ids.length; offset += STATUS_QUERY_CHUNK_SIZE) {
+    const chunk = ids.slice(offset, offset + STATUS_QUERY_CHUNK_SIZE)
+    const placeholders = chunk.map((_, index) => `?${index + 1}`).join(',')
+    const { results } = await db.prepare(
+      `SELECT file_id, COUNT(DISTINCT album_id) AS album_count
+         FROM imgbed_album_files WHERE file_id IN (${placeholders}) GROUP BY file_id`,
+    ).bind(...chunk).all<AlbumCountRow>()
+    for (const row of results ?? []) counts.set(row.file_id, Number(row.album_count))
+  }
+  return counts
+}
+
+function galleryStatus(
+  file: ImgbedFile,
+  others: ImgbedOthersSettings,
+  security: ImgbedSecuritySettings,
+): ImgbedPublicGalleryStatus {
+  if (!others.publicBrowse.enabled) return { visible: false, reason: 'disabled' }
+  if (!publicDirectoryAllowed(file.directory, others.publicBrowse.allowedDir)) {
+    return { visible: false, reason: 'directory_not_allowed' }
+  }
+  if (file.listType === 'Block') return { visible: false, reason: 'blocked' }
+  if (file.listType !== 'White' && file.label === 'adult') return { visible: false, reason: 'adult' }
+  if (file.listType !== 'White' && security.access.whiteListMode) return { visible: false, reason: 'whitelist' }
+  if (file.galleryPublished === false) return { visible: false, reason: 'not_published' }
+  return { visible: true, reason: null }
+}
+
+export async function addLibraryStatuses(
+  db: D1Database,
+  files: readonly ImgbedFile[],
+  options: { now?: number } = {},
+): Promise<{ files: ImgbedFile[]; tagColors: Record<string, ImgbedTagColor> }> {
+  if (!files.length) return { files: [], tagColors: {} }
+  const [others, security] = await Promise.all([
+    getSettingsGroup(db, 'others'),
+    getSettingsGroup(db, 'security').then(parseSecuritySettings),
+  ])
+  const ids = files.map((file) => file.id)
+  const [shares, albums, tagColors] = await Promise.all([
+    shareStatusesByFile(db, ids, options.now ?? Date.now()),
+    albumCountsByFile(db, ids),
+    listTagColors(db, files.flatMap((file) => file.tags)),
+  ])
+  return {
+    files: files.map((file) => ({
+      ...file,
+      publicGalleryStatus: galleryStatus(file, others, security),
+      shareStatus: shares.get(file.id) ?? { activeCount: 0, hasPassword: false, expiresAt: null },
+      albumCount: albums.get(file.id) ?? 0,
+    })),
+    tagColors,
   }
 }
 
