@@ -80,6 +80,18 @@ function openPalette(): HTMLElement {
   return palette!
 }
 
+describe('InkToolbar keyboard navigation', () => {
+  it('moves focus between toolbar buttons with arrow keys', () => {
+    renderToolbar()
+    const buttons = Array.from(view!.container.querySelectorAll<HTMLButtonElement>('[role="toolbar"] button:not([disabled])'))
+    act(() => {
+      buttons[0]!.focus()
+      buttons[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+    })
+    expect(document.activeElement).toBe(buttons[1])
+  })
+})
+
 describe('InkToolbar palette layout', () => {
   it.each([
     { name: 'top', orientation: 'horizontal' as const, anchor: new DOMRect(400, 50, 32, 32), placement: 'bottom', top: 86, left: 400 },

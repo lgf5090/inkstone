@@ -201,8 +201,21 @@ export function InkToolbar({ tool, onChange, onPages, onLayers, onSettings, onRe
       colorButtonRef.current?.focus()
     }
   }
+  const handleToolbarKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (palette || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
+    const target = event.target
+    if (target instanceof HTMLElement && target.matches('input, select, textarea, [contenteditable="true"]')) return
+    const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not([disabled])'))
+    const current = target instanceof HTMLElement ? buttons.indexOf(target as HTMLButtonElement) : -1
+    if (current < 0) return
+    const forward = event.key === 'ArrowRight' || event.key === 'ArrowDown'
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (current + (forward ? 1 : -1) + buttons.length) % buttons.length
+    event.preventDefault()
+    buttons[next]?.focus()
+  }
+
   return (
-    <div ref={rootRef} className={cn('inknote-toolbar relative flex min-w-0 items-center gap-0.5 px-1 py-0.5', vertical ? 'h-full min-h-0 flex-col overflow-y-auto overflow-x-hidden' : 'overflow-x-auto')} role="toolbar" aria-label={t('inknote.settings.tools')}>
+    <div ref={rootRef} onKeyDown={handleToolbarKeyDown} className={cn('inknote-toolbar relative flex min-w-0 items-center gap-0.5 px-1 py-0.5', vertical ? 'h-full min-h-0 flex-col overflow-y-auto overflow-x-hidden' : 'overflow-x-auto')} role="toolbar" aria-label={t('inknote.settings.tools')}>
       <div className={cn('flex shrink-0 items-center gap-0.5', vertical && 'flex-col')} role="group" aria-label={t('inknote.toolbar.group.history')}>
         <TooltipIconButton label={t('inknote.action.undo')} size="sm" tooltipSide={vertical ? 'right' : 'bottom'} onClick={onUndo} disabled={!canUndo}><Undo2 size={16} /></TooltipIconButton>
         <TooltipIconButton label={t('inknote.action.redo')} size="sm" tooltipSide={vertical ? 'right' : 'bottom'} onClick={onRedo} disabled={!canRedo}><Redo2 size={16} /></TooltipIconButton>
