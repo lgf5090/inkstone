@@ -37,6 +37,9 @@ describe('the address the worker may fetch', () => {
       'https://169.254.169.254/latest/meta-data/',
       'https://db.internal/mcp',
       'https://10.4.0.7/mcp',
+      'https://127.0.0.1.nip.io/mcp',
+      'https://0177.0.0.1/mcp',
+      'https://[::ffff:127.0.0.1]/mcp',
       'http://db.internal/mcp',
     ]) {
       expect(mcpUrlProblem(url), url).toMatch(/inside the network|has to be https/)

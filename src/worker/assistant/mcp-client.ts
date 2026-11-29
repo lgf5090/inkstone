@@ -23,6 +23,7 @@ import {
   type AssistantMcpTransport,
 } from '@shared/assistant'
 import { NO_REDIRECT } from '../lib/no-redirect'
+import { assertRelayableEndpoint } from '@shared/ai-proxy-guard'
 
 const PROTOCOL_VERSION = '2025-06-18'
 const CLIENT_NAME = 'Inkstone Assistant'
@@ -49,22 +50,6 @@ export class McpError extends Error {
   }
 }
 
-const PRIVATE_HOSTS = [
-  /^127\./,
-  /^localhost$/i,
-  /^.*\.(local|internal|intranet|localdomain)$/i,
-  /^10\./,
-  /^192\.168\./,
-  /^172\.(1[6-9]|2\d|3[01])\./,
-  /^169\.254\./,
-  /^0\./,
-  /^\[?::1\]?$/,
-  /^f[cd][0-9a-f]{2}:/i,
-  /^fe80:/i,
-  /^metadata\.(google\.internal|internal)$/i,
-  /^100\.64\./,
-]
-
 /**
  * Whether this URL may be fetched at all.
  *
@@ -83,11 +68,12 @@ export function mcpUrlProblem(raw: string): string | null {
     return 'That is not a valid URL.'
   }
   if (url.protocol !== 'https:') return 'The address has to be https.'
-  const host = url.hostname.replace(/^\[|\]$/g, '')
-  if (PRIVATE_HOSTS.some((pattern) => pattern.test(host))) {
+  try {
+    assertRelayableEndpoint(trimmed)
+    return null
+  } catch {
     return 'That address points inside the network, which the worker will not fetch.'
   }
-  return null
 }
 
 /** Which namespaced name belongs to which remote call. */
