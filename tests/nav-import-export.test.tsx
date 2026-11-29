@@ -9,7 +9,7 @@ import {
   type NavCategory,
   type NavLink,
 } from '../src/shared/nav/model'
-import { useNavStore } from '../src/client/features/nav/nav-store'
+import { useNavStore, clearNavSessionState } from '../src/client/features/nav/nav-store'
 import { useSession } from '../src/client/store/session'
 import { useUi } from '../src/client/store/ui'
 import { navApi } from '../src/client/features/nav/api'
@@ -90,6 +90,7 @@ beforeEach(() => {
   useSession.setState({ user: { id: 'user-1' } as never })
   useUi.setState({ toasts: [] })
   vi.spyOn(navApi, 'bootstrap').mockResolvedValue(BOOTSTRAP)
+  clearNavSessionState()
   seed([], [])
 })
 

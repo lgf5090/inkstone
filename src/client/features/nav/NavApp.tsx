@@ -950,7 +950,7 @@ function NavAppContent() {
                 aria-activedescendant={suggestionIndex >= 0 ? `nav-search-suggestion-${suggestionIndex}` : undefined}
               />
               {suggestions.length > 0 && (
-                <div id="nav-search-suggestions" role="listbox" className="absolute inset-x-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-[var(--r-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 shadow-[var(--shadow-lg)]">
+                <div id="nav-search-suggestions" role="listbox" className="absolute inset-x-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-[var(--r-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 shadow-[var(--shadow-pop)]">
                   {suggestions.map((suggestion, index) => (
                     <Button
                       key={suggestion.id}
