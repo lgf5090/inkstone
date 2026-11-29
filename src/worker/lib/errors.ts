@@ -33,16 +33,17 @@ export class ApiError extends Error {
 }
 
 /** A bounded, credential-free description for logs; never pass the original Error to the console. */
-export function errorLogContext(err: unknown): { name: string; message: string } {
+export function errorLogContext(err: unknown): { name: string, message: string, stack?: string } {
   const name = err instanceof Error ? err.name : 'Error'
-  const raw = err instanceof Error ? err.message : String(err)
-  const message = raw
+  const clean = (raw: string) => raw
     .replace(/https?:\/\/[^\s"'<>]+/gi, '[url]')
     .replace(/((?:api[-_]?key|token|secret|password|authorization|sendkey)\s*[=:]\s*)[^\s,;&"'<>]+/gi, '$1[redacted]')
     .replace(/(Bearer\s+)[\w.-]+/gi, '$1[redacted]')
     .replace(/\b(?:select|insert|update|delete|drop|alter|create|pragma|with)\b[\s\S]*/gi, '[sql]')
     .slice(0, 500)
-  return { name: name.slice(0, 80), message }
+  const message = clean(err instanceof Error ? err.message : String(err))
+  const stack = err instanceof Error && err.stack ? clean(err.stack).slice(0, 2_000) : undefined
+  return { name: name.slice(0, 80), message, ...(stack ? { stack } : {}) }
 }
 
 export function errorResponse(c: Context, err: unknown): Response {

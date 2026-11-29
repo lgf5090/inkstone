@@ -2022,6 +2022,28 @@ describe('offline chat', () => {
 })
 
 describe('lease and streaming turn', () => {
+  it('logs an unexpected stream failure with context and without credentials', async () => {
+    const created = await call<{ conversation: AssistantConversation }>('POST', '/api/assistant/conversations', { title: 'Failure log' })
+    const failure = new Error('provider https://api.example.org/v1 failed token=secret-value')
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const write = vi.spyOn(AssistantStore.prototype, 'addMessage').mockRejectedValueOnce(failure)
+    try {
+      const events = await chatEvents({ conversationId: created.conversation.id, message: 'hello' })
+      await settleTurns()
+      expect(events.some((event) => event.type === 'error' && event.code === 'internal')).toBe(true)
+      expect(logged).toHaveBeenCalledWith('[inkstone] assistant stream failed', 'POST', '/api/assistant/chat', expect.objectContaining({
+        name: 'Error',
+        conversationId: created.conversation.id,
+      }))
+      const context = logged.mock.calls[0]?.[3] as { message?: string, stack?: string }
+      expect(JSON.stringify(context)).not.toContain('secret-value')
+      expect(context.message).toContain('[redacted]')
+    } finally {
+      write.mockRestore()
+      logged.mockRestore()
+    }
+  })
+
   it('releases the offline conversation it created', async () => {
     await call('PATCH', '/api/assistant/settings', { offlineMode: true })
     const events = await chatEvents({ message: 'hello there' })

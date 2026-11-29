@@ -116,7 +116,7 @@ import { parsePricePeriods } from '@shared/price-periods'
 import { parseAssistantIcon } from '@shared/assistant-icons'
 import { localDayBounds } from '@shared/assistant-time'
 import type { AppBindings } from '../env'
-import { ApiError } from '../lib/errors'
+import { ApiError, errorLogContext } from '../lib/errors'
 import { requireAuth } from '../middleware/auth'
 import { FORM_BODY_LIMITS, JSON_BODY_LIMITS, readFormDataWithinLimit, readJson, readStreamWithinLimit } from '../lib/request'
 import { fetchProviderBalance, forgetBalances } from '../assistant/balance'
@@ -1944,6 +1944,13 @@ assistantRoutes.post('/chat', async (c) => {
         await send(event)
       }
     } catch (error) {
+      if (!(error instanceof ApiError)) {
+        console.error('[inkstone] assistant stream failed', c.req.method, c.req.path, {
+          ...errorLogContext(error),
+          conversationId: claimed ?? conversationId ?? null,
+          requestId: c.req.header('x-request-id') ?? c.req.header('cf-ray') ?? null,
+        })
+      }
       const reason = error instanceof ApiError ? error.message : 'The assistant could not answer.'
       await send({ type: 'error', code: error instanceof ApiError ? error.code : 'internal', message: reason })
     } finally {
