@@ -86,9 +86,9 @@
 ### 0.6 当前验证基线
 
 - [x] 依赖安装（`npm ci`，892 packages）
-- [ ] 类型检查
-- [ ] 聊天定向测试
-- [ ] UI 定向测试
+- [x] 类型检查（源码 + tests，exit 0）
+- [x] 聊天定向测试（29 文件 / 483 用例，exit 0）
+- [x] UI 定向测试（包含在上述 29 文件，composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
 - [ ] lint
 - [ ] 构建
 - [ ] 外部浏览器验收
