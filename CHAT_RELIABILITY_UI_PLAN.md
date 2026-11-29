@@ -78,7 +78,7 @@
 - [ ] P-02 后台续跑与跨设备深度研究
 - [ ] P-03 消息级分支 DAG/树导航
 - [ ] P-04 会话搜索质量
-- [ ] P-05 安全产物预览
+- [x] P-05 安全产物预览（`ee58ab8ed`）
 - [ ] P-06 数据/代码产出评估与最小实现
 - [ ] P-07 桌面集成与只读浏览
 - [ ] P-08 视频理解能力表
@@ -112,6 +112,7 @@
 - [x] 索引基准（10 万会话 keyset p95 0.51ms；500×1024 向量扫描 p95 4.17ms；查询计划命中 `idx_chat_conversations_active`）
 - [x] 依赖环门禁（862 文件 0 环；工具/MCP/note-refs/todo-address 71 用例通过；植入环验证门禁会红）
 - [x] 租约节流回归（partial 22 + lease 12 用例，exit 0；类型/lint/注释门禁通过）
+- [x] 安全产物预览回归（artifact rendering 12 用例，exit 0；远程图片不自动渲染、HTML/React 不执行声明可见；类型/i18n/lint/注释门禁通过）
 - [x] UI 定向测试（基线 29 文件；修复后 8 文件 / 100 用例，覆盖 composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
 - [x] lint（聊天 ESLint + chat/app Stylelint，exit 0）
 - [x] 构建（Worker/client/blog/music 四阶段，exit 0）
