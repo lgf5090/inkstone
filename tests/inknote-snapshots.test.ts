@@ -228,6 +228,31 @@ describe('inknote snapshots', () => {
     expect(bucket.objects.has(keys[0]!)).toBe(false)
   })
 
+  it('never lets automatic snapshots replace manual snapshots', async () => {
+    library()
+    for (let index = 0; index < 10; index++) {
+      insertSnapshotRow(ALICE, id(1_000 + index), `manual-${index}`, `manual-${index}`, 1_000 + index)
+    }
+    for (let index = 0; index < 7; index++) {
+      insertSnapshotRow(ALICE, id(2_000 + index), 'auto', `auto-${index}`, 2_000 + index)
+    }
+
+    await expect(pruneInknoteSnapshots(env, ALICE)).resolves.toEqual({ removed: 7 })
+    expect(count('SELECT COUNT(*) AS n FROM inknote_snapshots WHERE user_id = ? AND label = ?', ALICE, 'auto')).toBe(0)
+    expect(count('SELECT COUNT(*) AS n FROM inknote_snapshots WHERE user_id = ? AND label LIKE ?', ALICE, 'manual-%')).toBe(10)
+    expect(count('SELECT COUNT(*) AS n FROM inknote_snapshots WHERE user_id = ?', ALICE)).toBe(10)
+  })
+
+  it('caps automatic snapshots even below the total retention limit', async () => {
+    library()
+    for (let index = 0; index < 6; index++) {
+      insertSnapshotRow(ALICE, id(3_000 + index), 'auto', `auto-${index}`, 3_000 + index)
+    }
+
+    await expect(pruneInknoteSnapshots(env, ALICE)).resolves.toEqual({ removed: 1 })
+    expect(count('SELECT COUNT(*) AS n FROM inknote_snapshots WHERE user_id = ? AND label = ?', ALICE, 'auto')).toBe(5)
+  })
+
   it('restores every table in batches and keeps asset rows', async () => {
     library()
     for (let index = 1; index < 120; index++) {

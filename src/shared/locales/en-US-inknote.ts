@@ -305,7 +305,7 @@ export const EN_US_INKNOTE = {
   'inknote.copy_page_to': 'Copy page to',
   'inknote.copied_page': 'Copied into “{title}”',
   'inknote.snapshots.empty': 'No backup snapshots yet',
-  'inknote.snapshots.retention': 'The server keeps the ten newest snapshots',
+  'inknote.snapshots.retention': 'The server keeps ten snapshots total, at most five automatic, without replacing manual snapshots',
   'inknote.snapshots.notes': '{count} notes',
   'inknote.snapshots.restore_confirm': 'Replace the current library with this snapshot? A fresh backup is taken first.',
   'inknote.select': 'Select',

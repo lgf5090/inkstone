@@ -603,15 +603,37 @@ export async function pruneInknoteSnapshots(
   const storage = selectAttachmentStorage(env)
   if (!storage) return { removed: 0 }
   const { results } = await env.DB.prepare(
-    `SELECT id, object_key FROM inknote_snapshots WHERE user_id = ?1
-      ORDER BY created_at DESC, id DESC LIMIT -1 OFFSET ?2`,
-  ).bind(userId, Math.max(0, keep)).all<{ id: string; object_key: string }>()
-  const stale = results ?? []
-  if (!stale.length) return { removed: 0 }
+    `SELECT id, label, object_key FROM inknote_snapshots WHERE user_id = ?1
+      ORDER BY created_at DESC, id DESC`,
+  ).bind(userId).all<{ id: string; label: string; object_key: string }>()
+  const rows = results ?? []
 
+  const stale = new Set<string>()
+  const labelCounts = new Map<string, number>()
+  for (const row of rows) {
+    const count = (labelCounts.get(row.label) ?? 0) + 1
+    labelCounts.set(row.label, count)
+    const labelKeep = row.label === 'auto' ? Math.min(keep, INKNOTE_LIMITS.snapshotAutoRetention) : keep
+    if (count > labelKeep) stale.add(row.id)
+  }
+
+  let remaining = rows.filter((row) => !stale.has(row.id))
+  for (const row of remaining.filter((entry) => entry.label === 'auto').toReversed()) {
+    if (remaining.length <= keep) break
+    stale.add(row.id)
+    remaining = remaining.filter((entry) => entry.id !== row.id)
+  }
+  for (const row of remaining.toReversed()) {
+    if (remaining.length <= keep) break
+    stale.add(row.id)
+    remaining = remaining.filter((entry) => entry.id !== row.id)
+  }
+
+  const doomed = rows.filter((row) => stale.has(row.id))
+  if (!doomed.length) return { removed: 0 }
   const statements: D1PreparedStatement[] = []
   const now = Date.now()
-  for (const row of stale) {
+  for (const row of doomed) {
     statements.push(
       env.DB.prepare(`DELETE FROM inknote_snapshots WHERE user_id = ?1 AND id = ?2`).bind(userId, row.id),
       env.DB.prepare(

@@ -305,7 +305,7 @@ export const ZH_CN_INKNOTE = {
   'inknote.copy_page_to': '复制页面到',
   'inknote.copied_page': '已复制到「{title}」',
   'inknote.snapshots.empty': '还没有备份快照',
-  'inknote.snapshots.retention': '服务端保留最近 10 个快照',
+  'inknote.snapshots.retention': '服务端共保留最近 10 个快照，自动快照最多 5 个且不会挤占手动快照',
   'inknote.snapshots.notes': '{count} 篇笔记',
   'inknote.snapshots.restore_confirm': '用这个快照替换当前资料库？恢复前会自动再备份一次。',
   'inknote.select': '多选',
