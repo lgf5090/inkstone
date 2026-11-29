@@ -357,11 +357,11 @@ export interface MemoDraft {
 /**
  * What a Memos access token may reach.
  *
- * `memos` is the default and covers the memo data an automation needs. `owner` additionally reaches
+ * `read` covers GET requests only. `memos` covers ordinary memo data. `owner` additionally reaches
  * the token ledger and the account archive, which a leaked automation credential must not be able to
  * use to renew itself or to take the whole account with it.
  */
-export type MemoTokenScope = 'memos' | 'owner'
+export type MemoTokenScope = 'read' | 'memos' | 'owner'
 
 export interface MemoToken {
   id: string

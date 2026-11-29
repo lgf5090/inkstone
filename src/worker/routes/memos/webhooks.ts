@@ -4,7 +4,7 @@ import type { AppBindings } from '../../env'
 import { ApiError } from '../../lib/errors'
 import { isValidId } from '../../lib/id'
 import { JSON_BODY_LIMITS, readJson } from '../../lib/request'
-import { requireMemoUser } from '../../memos/auth'
+import { requireMemoOwner } from '../../memos/auth'
 import {
   createMemoWebhook,
   deleteMemoWebhook,
@@ -24,7 +24,7 @@ function webhookId(c: Context<AppBindings>): string {
 
 export const memoWebhookRoutes = new Hono<AppBindings>()
 
-memoWebhookRoutes.use('*', requireMemoUser)
+memoWebhookRoutes.use('*', requireMemoOwner)
 
 memoWebhookRoutes.get('/', async (c) => {
   const webhooks = await listMemoWebhooks(c.env.DB, c.get('userId'))

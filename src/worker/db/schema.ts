@@ -5636,6 +5636,30 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
          ON memos_webhook_deliveries(webhook_id, created_at DESC)`,
     ],
   },
+  {
+    version: 521,
+    statements: [
+      `ALTER TABLE memos_tokens RENAME TO memos_tokens_read_scope_old`,
+      `CREATE TABLE memos_tokens (
+         id TEXT PRIMARY KEY,
+         user_id TEXT NOT NULL,
+         token_hash TEXT NOT NULL UNIQUE,
+         prefix TEXT NOT NULL,
+         description TEXT NOT NULL DEFAULT '',
+         scope TEXT NOT NULL DEFAULT 'read' CHECK (scope IN ('read','memos','owner')),
+         parent_token_id TEXT,
+         expires_at INTEGER,
+         created_at INTEGER NOT NULL,
+         last_used_at INTEGER
+       )`,
+      `INSERT INTO memos_tokens (
+         id, user_id, token_hash, prefix, description, scope, parent_token_id, expires_at, created_at, last_used_at
+       ) SELECT id, user_id, token_hash, prefix, description, scope, parent_token_id, expires_at, created_at, last_used_at
+         FROM memos_tokens_read_scope_old`,
+      `DROP TABLE memos_tokens_read_scope_old`,
+      `CREATE INDEX idx_memos_tokens_user ON memos_tokens(user_id)`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

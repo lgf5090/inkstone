@@ -132,7 +132,7 @@ export const MEMOS_SCHEMA_STATEMENTS: readonly string[] = [
     token_hash TEXT NOT NULL UNIQUE,
     prefix TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
-    scope TEXT NOT NULL DEFAULT 'memos' CHECK (scope IN ('memos','owner')),
+    scope TEXT NOT NULL DEFAULT 'read' CHECK (scope IN ('read','memos','owner')),
     parent_token_id TEXT,
     expires_at INTEGER,
     created_at INTEGER NOT NULL,

@@ -108,7 +108,7 @@ function jsonRequest(
 
 async function issueToken(
   userId = OWNER,
-  input: MemoTokenCreateInput = {},
+  input: MemoTokenCreateInput = { scope: 'memos' },
 ): Promise<string> {
   return (await createToken(db, userId, input)).token
 }
@@ -131,7 +131,7 @@ function insertToken(
   id: string,
   userId: string,
   options: {
-    scope?: 'memos' | 'owner'
+    scope?: 'read' | 'memos' | 'owner'
     parentTokenId?: string | null
     expiresAt?: number | null
     createdAt?: number
@@ -181,6 +181,7 @@ describe('token store', () => {
     const expiresAt = before + 3_600
     const { token, tokenInfo } = await createToken(db, OWNER, {
       description: '  CLI  ',
+      scope: 'memos',
       expiresAt,
     })
 
@@ -224,11 +225,14 @@ describe('token store', () => {
     expect(JSON.stringify(row)).not.toContain(token)
   })
 
-  it('defaults an omitted description and expiry', async () => {
+  it('defaults an omitted description, scope, and expiry to read-only and 90 days', async () => {
+    const before = nowSeconds()
     const { tokenInfo } = await createToken(db, OWNER, {})
 
-    expect(tokenInfo).toMatchObject({ description: '', expiresAt: null, lastUsedAt: null })
-    expect(storedToken(tokenInfo.id)).toMatchObject({ description: '', expires_at: null })
+    expect(tokenInfo).toMatchObject({ description: '', scope: 'read', lastUsedAt: null })
+    expect(tokenInfo.expiresAt).toBeGreaterThanOrEqual(before + 89 * 24 * 60 * 60)
+    expect(tokenInfo.expiresAt).toBeLessThanOrEqual(nowSeconds() + 90 * 24 * 60 * 60)
+    expect(storedToken(tokenInfo.id)).toMatchObject({ description: '', scope: 'read', expires_at: tokenInfo.expiresAt })
   })
 
   it('refuses a non-string or oversized description', async () => {
@@ -310,7 +314,7 @@ describe('token store', () => {
     const { token, tokenInfo } = await createToken(db, OWNER, {})
     const before = nowSeconds()
 
-    await expect(findToken(db, token)).resolves.toEqual({ id: tokenInfo.id, userId: OWNER, scope: 'memos' })
+    await expect(findToken(db, token)).resolves.toEqual({ id: tokenInfo.id, userId: OWNER, scope: 'read' })
 
     const row = storedToken(tokenInfo.id)!
     expect(row.last_used_at).not.toBeNull()
@@ -357,7 +361,8 @@ describe('token routes', () => {
     expect(created.status).toBe(201)
     const body = await created.json() as MemoTokenCreateResult
     expect(body.token).toMatch(TOKEN_SHAPE)
-    expect(body.tokenInfo).toMatchObject({ description: 'Laptop', expiresAt: null, lastUsedAt: null })
+    expect(body.tokenInfo).toMatchObject({ description: 'Laptop', scope: 'read', lastUsedAt: null })
+    expect(body.tokenInfo.expiresAt).toBeGreaterThan(nowSeconds() + 89 * 24 * 60 * 60)
 
     const list = await request('/api/memos/tokens', { headers: sessionHeaders() })
     expect(list.status).toBe(200)
@@ -470,6 +475,17 @@ describe('token routes', () => {
     // unless the token was explicitly minted with the owner scope.
     expect(tokenCreated.status).toBe(403)
     expect(countTokens()).toBe(1)
+  })
+
+  it('keeps read-scope PATs on GET routes and rejects writes', async () => {
+    const token = await issueToken(OWNER, { scope: 'read' })
+    expect((await request('/api/memos', { headers: bearerHeaders(token) })).status).toBe(200)
+    const created = await jsonRequest('/api/memos', 'POST', { content: 'forbidden' }, bearerHeaders(token))
+    expect(created.status).toBe(403)
+    expect(await created.json()).toEqual({
+      error: { code: 'forbidden', message: 'This access token is read-only' },
+    })
+    expect((await request('/api/memos/tokens', { headers: bearerHeaders(token) })).status).toBe(403)
   })
 
   it('records the last use of a PAT', async () => {

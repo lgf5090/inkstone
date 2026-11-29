@@ -80,17 +80,24 @@ beforeEach(async () => {
 
 describe('a memo access token is not a session', () => {
   it('reaches memo data but not the token ledger or the archive', async () => {
-    const pat = await createPat()
+    const pat = await createPat({ scope: 'memos' })
     expect(pat.tokenInfo.scope).toBe('memos')
 
     const list = await call('GET', '/api/memos', { session: null, pat: pat.token })
-    expect(list.status).toBe(200)
+    expect(list.status, await list.clone().text()).toBe(200)
 
     const tokens = await call('GET', '/api/memos/tokens', { session: null, pat: pat.token })
     expect(tokens.status).toBe(403)
 
     const exported = await call('GET', '/api/memos/export', { session: null, pat: pat.token })
     expect(exported.status).toBe(403)
+
+    const webhook = await call('POST', '/api/memos/webhooks', {
+      session: null,
+      pat: pat.token,
+      body: { title: 'Automation', url: 'https://example.com/webhook' },
+    })
+    expect(webhook.status).toBe(403)
   })
 
   it('lets an explicit owner-scope token manage tokens, and revoking it takes its children with it', async () => {

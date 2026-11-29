@@ -323,6 +323,7 @@ describe('the memo settings page', () => {
     await flush()
     expect(api.tokens.create).toHaveBeenCalledWith({
       description: 'CLI',
+      scope: 'read',
       expiresAt: expect.any(Number),
     })
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')

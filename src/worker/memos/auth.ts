@@ -20,6 +20,9 @@ export const requireMemoUser = createMiddleware<AppBindings>(async (c, next) => 
   c.set('userId', owner.userId)
   c.set('memoPatId', owner.id)
   c.set('memoPatScope', owner.scope)
+  if (owner.scope === 'read' && c.req.method !== 'GET' && c.req.method !== 'HEAD') {
+    throw ApiError.forbidden('This access token is read-only')
+  }
   await next()
 })
 

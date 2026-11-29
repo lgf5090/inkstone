@@ -33694,13 +33694,13 @@ const allowed = new Map([
     "/** External endpoints shared by the memo map client and the Worker CSP. */",
   ]],
   ["src/shared/memos/types.ts", [
-    "/**\n * What a Memos access token may reach.\n *\n * `memos` is the default and covers the memo data an automation needs. `owner` additionally reaches\n * the token ledger and the account archive, which a leaked automation credential must not be able to\n * use to renew itself or to take the whole account with it.\n */",
     "/**\n   * The body was sealed in the browser. `content` is empty on the server, and `contentCipher` carries\n   * the sealed value only on the owner's own API; public/share/export/assistant paths never receive it.\n   */",
     "/** Only replies/comments, newest first — the reader's inbox of replies on their own memos. */",
     "/** Seal `contentCipher` instead of `content`; the server then stores no plaintext body. */",
     "/** Tags computed in the browser, because a sealed body cannot be scanned on the server. */",
     "/** Minutes a revealed sealed memo stays visible; 0 keeps it visible until the tab closes. */",
     "/** Re-mask every sealed memo as soon as the reader moves to another Memos screen. */",
+    "/**\n * What a Memos access token may reach.\n *\n * `read` covers GET requests only. `memos` covers ordinary memo data. `owner` additionally reaches\n * the token ledger and the account archive, which a leaked automation credential must not be able to\n * use to renew itself or to take the whole account with it.\n */",
   ]],
   ["src/shared/music/api.ts", [
     "/** Wire shapes for `/api/music`. The worker returns camelCase; D1 rows never leave the worker. */",
@@ -42928,11 +42928,7 @@ const allowed = new Map([
   ]],
   ["src/worker/memos/webhooks.ts", [
     "/**\n * Standard Webhooks signs `id.timestamp.body` with the decoded secret, and the versioned prefix is what\n * lets a receiver tell which scheme produced the value. The body is the JSON exactly as sent, so a\n * re-serialised copy at the receiver would not verify.\n */",
-    "// Best-effort by design: a webhook that cannot be reached must not make the memo write disappear,",
-    "// and there is no retry queue, so the row id and the reason are all the record that will exist.",
-    "/**\n * Deliver one memo activity to every webhook the account owns.\n *\n * The caller runs this through `waitUntil`: the mutation has already been committed and answered, and\n * the delivery is not allowed to change that answer. Failures reach the log by webhook id only, never\n * with the secret or the memo body.\n */",
-    "// The mutation already answered; a failure to even list the targets belongs in the log beside the",
-    "// delivery failures, not in the response.",
+    "/** Deliver one memo activity to every webhook the account owns. */",
   ]],
   ["src/worker/middleware/auth.ts", [
     "/**\n * How stale `users.last_seen_at` may get before a request writes a fresh one.\n *\n * A reader's every request would otherwise take a write to the `users` row, so the bump is rate-limited\n * to one per interval; the same number is the guard in the `UPDATE` so two concurrent requests cannot\n * both decide they were the one that crossed the interval.\n */",
