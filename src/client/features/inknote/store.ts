@@ -2,15 +2,9 @@
 import { create } from 'zustand'
 import { inknoteApi } from './api'
 import type {
-  InknoteAsset,
   InknoteNoteMeta,
-  InknoteNotebook,
-  InknotePage,
   InknotePageContent,
   InknoteSettings,
-  InknoteSubject,
-  InknoteTemplate,
-  InknoteTextBox,
 } from '@shared/inknote/types'
 import { emptyPageContent, parseInknotePageContent, serializePageContent } from '@shared/inknote/parse'
 import { isEmptyPage } from '../../lib/inknote/note-search'
@@ -22,210 +16,24 @@ import { t } from '../../lib/i18n'
 import { useUi } from '../../store/ui'
 import { randomLocalId } from '../../lib/random-id'
 import { deleteInknoteDraft, readInknoteDraft, writeInknoteDraft } from './drafts'
+import { createCoverManager } from './cover'
+import { createAutoBackup } from './auto-backup'
+import type { Conflict, InknoteState } from './store-types'
 
-export type InknoteSaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error' | 'offline' | 'conflict'
-
-interface Conflict {
-  content: string
-  rev: number
-  updatedAt: number
-}
-
-interface InknoteState {
-  library: {
-    subjects: InknoteSubject[]
-    notebooks: InknoteNotebook[]
-    notes: InknoteNoteMeta[]
-    settings: InknoteSettings
-    templates: InknoteTemplate[]
-  } | null
-  note: InknoteNoteMeta | null
-  pages: InknotePage[]
-  activePageId: string | null
-  activePageIndex: number
-  tabs: string[]
-  contentVersion: number
-  saveState: InknoteSaveState
-  saveError: string | null
-  backupError: string | null
-  backupRetryAt: number
-  conflicts: Record<string, Conflict>
-  /** Drafts left by a failed save, keyed by page id; the reader decides whether to restore. */
-  drafts: Record<string, { content: InknotePageContent; savedAt: number; offline: boolean }>
-  /** A replay is writing into the pages for the reader to watch; saves must not leave with it. */
-  replaying: boolean
-  /** Unified undo: content edits, page arrays, paper and page size share one stack. */
-  undoStack: InknoteHistoryEntry[]
-  redoStack: InknoteHistoryEntry[]
-  applyingHistory: boolean
-  loading: boolean
-  opening: boolean
-  error: string | null
-  unauthorized: boolean
-  settingsUpdatedAt: number
-  initialized: boolean
-
-  bootstrap: () => Promise<void>
-  refreshLibrary: () => Promise<void>
-  openNote: (id: string, pageIndex?: number) => Promise<void>
-  closeNote: () => void
-  closeTab: (id: string) => void
-  setActivePage: (id: string) => void
-  touchPage: () => void
-  replacePageContent: (pageId: string, content: InknotePageContent) => void
-  insertImageAsset: (noteId: string, pageId: string, asset: InknoteAsset, layerId?: string | null) => Promise<boolean>
-  appendText: (pageId: string, items: InknoteTextBox[]) => Promise<boolean>
-  savePage: (pageId?: string) => Promise<boolean>
-  saveAll: () => Promise<boolean>
-  retryAutoSnapshot: () => Promise<boolean>
-  createNote: (notebookId?: string, title?: string) => Promise<string | null>
-  updateNoteMeta: (patch: Partial<Pick<InknoteNoteMeta, 'title' | 'notebookId' | 'paper' | 'pageWidth' | 'pageHeight' | 'colorTag' | 'pinned'>>) => Promise<boolean>
-  patchNotesMeta: (ids: string[], patch: Partial<Pick<InknoteNoteMeta, 'notebookId' | 'colorTag' | 'pinned'>>) => Promise<{ changed: number; failed: number }>
-  deleteNote: (id: string) => Promise<void>
-  restoreNote: (id: string) => Promise<void>
-  purgeNote: (id: string) => Promise<void>
-  duplicateNote: (id: string) => Promise<string | null>
-  createSubject: (name: string) => Promise<void>
-  updateSubject: (id: string, patch: { name?: string; position?: number }) => Promise<void>
-  deleteSubject: (id: string) => Promise<void>
-  createNotebook: (subjectId: string, name: string, coverColor?: string, emoji?: string) => Promise<void>
-  updateNotebook: (id: string, patch: { name?: string; coverColor?: string; emoji?: string }) => Promise<void>
-  deleteNotebook: (id: string) => Promise<void>
-  createPage: (afterPageId?: string) => Promise<void>
-  duplicatePage: (pageId: string) => Promise<void>
-  deletePage: (pageId: string) => Promise<void>
-  clearPage: (pageId: string) => Promise<void>
-  deleteBlankPages: () => Promise<number>
-  reorderPages: (pageIds: string[]) => Promise<void>
-  copyPageTo: (targetNoteId: string, pageId: string) => Promise<void>
-  updateSettings: (patch: Partial<InknoteSettings>) => Promise<void>
-  resetSettings: () => Promise<void>
-  refreshTemplates: () => Promise<void>
-  addTemplate: (input: Parameters<typeof inknoteApi.createTemplate>[0]) => Promise<void>
-  removeTemplate: (id: string) => Promise<void>
-  clearConflict: (pageId: string) => void
-  restoreDrafts: () => Promise<void>
-  discardDrafts: () => Promise<boolean>
-  replayOfflineDrafts: () => Promise<void>
-  recordContentHistory: (pageId: string, before: string, after: string, label: string) => void
-  undo: () => Promise<void>
-  redo: () => Promise<void>
-  beginReplay: () => void
-  applyReplayContent: (pageId: string, content: InknotePageContent) => void
-  endReplay: (snapshot: Map<string, InknotePageContent>) => void
-}
+export type { InknoteSaveState } from './store-types'
 
 const saveTimers = new Map<string, number>()
 /** Page ids whose content changed since the last successful save. */
 const dirtyPages = new Set<string>()
 const inFlight = new Map<string, Promise<boolean>>()
 const SAVE_DELAY = 1_200
-const AUTO_SNAPSHOT_DELAY = 45_000
 const SETTINGS_SAVE_DELAY = 350
 const IMAGE_INSERT_MAX_WIDTH = 0.44
 const IMAGE_INSERT_MAX_HEIGHT = 0.3
-const COVER_RETRY_DELAY = 10_000
-const COVER_RENDER_WIDTH = 160
-const COVER_JPEG_QUALITY = 0.72
 const syncChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('inknote-tabs')
-let autoSnapshotAt = Date.now()
 const contentVersions = new Map<string, number>()
-const coverAttemptAt = new Map<string, number>()
-const coverContentVersion = new Map<string, number>()
-const coverUploaded = new Set<string>()
-let autoSnapshotInFlight = false
-const AUTO_SNAPSHOT_RETRY_DELAY = 5 * 60 * 1000
-const BACKUP_ERROR_KEY = 'inknote-backup-error'
-let autoSnapshotRetryAt = readBackupError()?.retryAt ?? 0
 let settingsTimer: number | undefined
 let pendingSettings: InknoteSettings | null = null
-
-async function uploadFirstPageCover(noteId: string, note: InknoteNoteMeta, page: InknotePage): Promise<void> {
-  const contentVersion = contentVersions.get(noteId) ?? 0
-  const last = coverAttemptAt.get(noteId) ?? 0
-  if (coverContentVersion.get(noteId) === contentVersion || coverUploaded.has(noteId) || Date.now() - last < COVER_RETRY_DELAY) return
-  coverAttemptAt.set(noteId, Date.now())
-  coverUploaded.add(noteId)
-  try {
-    const [{ renderPageToCanvas }, { fontStackFor }] = await Promise.all([
-      import('./engine/renderer'),
-      import('../../lib/inknote/text-layout'),
-    ])
-    const canvas = renderPageToCanvas(page.content, note.paper, {
-      width: note.pageWidth,
-      height: note.pageHeight,
-      contentWidth: note.contentWidth,
-      contentHeight: note.contentHeight,
-    }, COVER_RENDER_WIDTH, fontStackFor('system'))
-    if (!canvas) return
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob((value) => resolve(value), 'image/jpeg', COVER_JPEG_QUALITY))
-    if (!blob) return
-    const asset = await inknoteApi.uploadAsset(new File([blob], 'cover.jpg', { type: 'image/jpeg' }), 'cover', noteId)
-    // The upload response already carries the URL, so the list can show the cover without a full
-    // library round-trip after every note's first save.
-    useInknoteStore.setState((state) => ({
-      note: state.note?.id === noteId ? { ...state.note, coverAssetId: asset.id, coverUrl: asset.url } : state.note,
-      library: state.library
-        ? { ...state.library, notes: state.library.notes.map((entry) => entry.id === noteId ? { ...entry, coverAssetId: asset.id, coverUrl: asset.url } : entry) }
-        : state.library,
-    }))
-    coverContentVersion.set(noteId, contentVersion)
-    coverUploaded.delete(noteId)
-  } catch (error) {
-    coverUploaded.delete(noteId)
-    console.warn('[inkstone] Could not build the note cover; the next save retries:', error)
-  }
-}
-
-interface StoredBackupError {
-  message: string
-  retryAt: number
-}
-
-function readBackupError(): StoredBackupError | null {
-  if (typeof localStorage === 'undefined') return null
-  try {
-    const raw = localStorage.getItem(BACKUP_ERROR_KEY)
-    if (!raw) return null
-    const value = JSON.parse(raw) as Partial<StoredBackupError>
-    return typeof value.message === 'string' && typeof value.retryAt === 'number' ? value as StoredBackupError : null
-  } catch (error) {
-    console.warn('[inkstone] Could not read the automatic backup error:', error)
-    return null
-  }
-}
-
-function writeBackupError(value: StoredBackupError | null): void {
-  if (typeof localStorage === 'undefined') return
-  try {
-    if (value) localStorage.setItem(BACKUP_ERROR_KEY, JSON.stringify(value))
-    else localStorage.removeItem(BACKUP_ERROR_KEY)
-  } catch (error) {
-    console.warn('[inkstone] Could not persist the automatic backup error:', error)
-  }
-}
-
-/** The server keeps ten snapshots and the account may have switched automatic backups off. */
-async function maybeAutoSnapshot(autoBackup: boolean): Promise<void> {
-  const now = Date.now()
-  if (!autoBackup || autoSnapshotInFlight || now < autoSnapshotRetryAt || now - autoSnapshotAt < AUTO_SNAPSHOT_DELAY) return
-  autoSnapshotInFlight = true
-  try {
-    await inknoteApi.createSnapshot('auto')
-    autoSnapshotAt = Date.now()
-    autoSnapshotRetryAt = 0
-    writeBackupError(null)
-    useInknoteStore.setState({ backupError: null, backupRetryAt: 0 })
-  } catch (error) {
-    autoSnapshotRetryAt = Date.now() + AUTO_SNAPSHOT_RETRY_DELAY
-    const backupError = message(error)
-    writeBackupError({ message: backupError, retryAt: autoSnapshotRetryAt })
-    useInknoteStore.setState({ backupError, backupRetryAt: autoSnapshotRetryAt })
-    console.warn('[inkstone] Automatic snapshot failed; a retry is scheduled:', error)
-  } finally {
-    autoSnapshotInFlight = false
-  }
-}
 
 function message(error: unknown): string {
   if (error instanceof ApiError) return error.serverMessage ?? error.message
@@ -239,6 +47,22 @@ function updateLibraryNote(
   if (!library) return library
   return { ...library, notes: library.notes.map((entry) => entry.id === note.id ? note : entry) }
 }
+
+const covers = createCoverManager(
+  (noteId, blob) => inknoteApi.uploadAsset(new File([blob], 'cover.jpg', { type: 'image/jpeg' }), 'cover', noteId),
+  (noteId, asset) => useInknoteStore.setState((state) => ({
+    note: state.note?.id === noteId ? { ...state.note, coverAssetId: asset.id, coverUrl: asset.url } : state.note,
+    library: state.library
+      ? { ...state.library, notes: state.library.notes.map((entry) => entry.id === noteId ? { ...entry, coverAssetId: asset.id, coverUrl: asset.url } : entry) }
+      : state.library,
+  })),
+)
+
+const autoBackup = createAutoBackup(
+  () => inknoteApi.createSnapshot('auto'),
+  (backupError, backupRetryAt) => useInknoteStore.setState({ backupError, backupRetryAt }),
+  message,
+)
 
 export const useInknoteStore = create<InknoteState>((set, get) => {
   async function persist(pageId: string): Promise<boolean> {
@@ -309,9 +133,9 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
       if (saved.dropped > 0) useUi.getState().toast({ title: t('inknote.save_dropped', { count: String(saved.dropped) }), tone: 'danger' })
       if (page.position === 0) {
         const current = get()
-        if (current.note?.id === noteId) void uploadFirstPageCover(noteId, current.note, page)
+        if (current.note?.id === noteId) void covers.uploadFirstPageCover(noteId, current.note, page, contentVersion ?? 0)
       }
-      void maybeAutoSnapshot(get().library?.settings.autoBackup ?? true)
+      void autoBackup.maybe(get().library?.settings.autoBackup ?? true)
       return true
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
@@ -467,8 +291,8 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
     contentVersion: 0,
     saveState: 'idle',
     saveError: null,
-    backupError: readBackupError()?.message ?? null,
-    backupRetryAt: readBackupError()?.retryAt ?? 0,
+    backupError: autoBackup.initialError,
+    backupRetryAt: autoBackup.initialRetryAt,
     conflicts: {},
     drafts: {},
     replaying: false,
@@ -690,9 +514,7 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
     },
 
     async retryAutoSnapshot() {
-      autoSnapshotAt = 0
-      autoSnapshotRetryAt = 0
-      await maybeAutoSnapshot(true)
+      await autoBackup.retry()
       return !get().backupError
     },
 

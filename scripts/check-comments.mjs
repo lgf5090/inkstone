@@ -7975,6 +7975,11 @@ const allowed = new Map([
   ["src/client/features/inknote/panels/TemplateCenter.tsx", [
     "/** The template shelf: the seven built-ins plus the account's saved pages. */",
   ]],
+  ["src/client/features/inknote/store-types.ts", [
+    "/** Drafts left by a failed save, keyed by page id; the reader decides whether to restore. */",
+    "/** A replay is writing into the pages for the reader to watch; saves must not leave with it. */",
+    "/** Unified undo: content edits, page arrays, paper and page size share one stack. */",
+  ]],
   ["src/client/features/inknote/store.save.test.ts", [
     "/** Saving must write only changed pages, and an edit made during a request must still reach the server. */",
   ]],
@@ -7982,11 +7987,7 @@ const allowed = new Map([
     "/** The Inknote client store: the library, one open note, page saves and optimistic metadata. */",
     "// A background refresh is allowed to miss; the next save or focus retries it.",
     "/* storage may be unavailable */",
-    "/** Drafts left by a failed save, keyed by page id; the reader decides whether to restore. */",
     "// A batch reports one count for every note it could not change; the caller shows it.",
-    "/** The server keeps ten snapshots and the account may have switched automatic backups off. */",
-    "/** A replay is writing into the pages for the reader to watch; saves must not leave with it. */",
-    "/** Unified undo: content edits, page arrays, paper and page size share one stack. */",
     "// Only the rows that moved are rebuilt. A save that changed nothing used to hand every page and",
     "// the note a fresh object, and the canvas read that as a new document: its effects ran setPage and",
     "// fitView mid-stroke, which is how a stroke was cut or a zoom snapped back while autosave ran.",
@@ -7999,8 +8000,6 @@ const allowed = new Map([
     "// The conflict itself is still reported below; a read that also failed changes nothing",
     "// about what the reader has to do.",
     "/** Page ids whose content changed since the last successful save. */",
-    "// The upload response already carries the URL, so the list can show the cover without a full",
-    "// library round-trip after every note's first save.",
     "// A save started before this edit. Remember that the row is dirty and let the finished request",
     "// start a second one; returning the in-flight result alone used to lose the newer content.",
     "// An edit that landed while this request was in flight starts one more save, and the caller waits",
