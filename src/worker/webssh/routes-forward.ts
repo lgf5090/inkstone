@@ -14,7 +14,8 @@ import {
   WEBSSH_FORWARD_RULE_NAME_MAX,
   WEBSSH_FORWARD_MAX_REQUEST_BYTES,
 } from './constants'
-import { isForwardMethod, isLoopbackTargetHost, normalizeForwardHost, normalizeForwardPort } from './forwarding/proxy'
+import { applyForwardResponseSecurity, isForwardMethod, isLoopbackTargetHost, normalizeForwardHost, normalizeForwardPort } from './forwarding/proxy'
+import { readWebsshDevAllowPrivateHosts } from './settings'
 
 export const websshForwardRoutes = new Hono<AppBindings>()
 
@@ -138,7 +139,7 @@ websshForwardRoutes.post('/forward/rules', async (c) => {
   const targetHost = normalizeForwardHost(body.targetHost)
   const targetPort = normalizeForwardPort(body.targetPort)
   if (!targetHost || !targetPort) throw new ApiError(400, 'bad_request', 'The forward target host or port is invalid')
-  const allowPrivate = (c.env.WEBSSH_DEV_ALLOW_PRIVATE_HOSTS ?? '').trim().toLowerCase() === '1'
+  const allowPrivate = readWebsshDevAllowPrivateHosts(c.env.WEBSSH_DEV_ALLOW_PRIVATE_HOSTS, new URL(c.req.url).host)
   if (!isLoopbackTargetHost(targetHost) && !allowPrivate) {
     throw new ApiError(403, 'forward_blocked', 'Only loopback forward targets are allowed')
   }
@@ -259,10 +260,14 @@ async function proxyForward(c: Context<AppBindings>): Promise<Response> {
   const headers = new Headers(c.req.raw.headers)
   headers.set('x-webssh-forward-path', forwardPath)
   const response = await stub.fetch(new Request(url, { method, headers, body }))
-  if (!response.ok) return forwardErrorResponse(response)
+  const forwarded = response.headers.get('x-webssh-forward-response') === '1'
+  if (!response.ok && !forwarded) return forwardErrorResponse(response)
+  const responseHeaders = applyForwardResponseSecurity(response.headers)
+  responseHeaders.delete('x-webssh-forward-response')
   return new Response(response.body, {
     status: response.status,
-    headers: response.headers,
+    statusText: response.statusText,
+    headers: responseHeaders,
   })
 }
 
