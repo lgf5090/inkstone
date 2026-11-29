@@ -10,18 +10,31 @@ export function RemotePlaybackButton(): ReactElement | null {
   const current = useMusicPlayer(selectCurrentTrack)
   const status = useMusicPlayer((state) => state.status)
   const [available, setAvailable] = useState(false)
+  const [remoteState, setRemoteState] = useState<RemotePlaybackState>('disconnected')
   const [pending, setPending] = useState(false)
 
   useEffect(() => {
-    setAvailable(musicAudioEngine.remotePlaybackAvailable())
+    const sync = (state?: RemotePlaybackState): void => {
+      setAvailable(musicAudioEngine.remotePlaybackAvailable())
+      setRemoteState(state ?? musicAudioEngine.remotePlaybackState())
+    }
+    sync()
+    return musicAudioEngine.subscribe('remoteplaybackchange', sync)
   }, [current?.id, status])
 
   if (!available) return null
+  const busy = pending || remoteState === 'connecting'
+  const label = musicText(remoteState === 'connected'
+    ? 'music.player.remote_playback_active'
+    : remoteState === 'connecting'
+      ? 'music.player.remote_playback_connecting'
+      : 'music.player.remote_playback')
   return (
     <IconButton
-      label={musicText('music.player.remote_playback')}
-      disabled={pending}
-      aria-busy={pending}
+      label={label}
+      active={remoteState !== 'disconnected'}
+      disabled={busy}
+      aria-busy={busy}
       onClick={() => {
         setPending(true)
         void musicAudioEngine.promptRemotePlayback().catch((error: unknown) => {
@@ -32,6 +45,7 @@ export function RemotePlaybackButton(): ReactElement | null {
             tone: 'danger',
           })
         }).finally(() => {
+          setRemoteState(musicAudioEngine.remotePlaybackState())
           setPending(false)
         })
       }}

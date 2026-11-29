@@ -44,6 +44,29 @@ describe('RemotePlaybackButton', () => {
     expect(rendered.container.querySelector('button')).toBeNull()
   })
 
+  it('shows a busy connecting state', () => {
+    vi.spyOn(musicAudioEngine, 'remotePlaybackAvailable').mockReturnValue(true)
+    vi.spyOn(musicAudioEngine, 'remotePlaybackState').mockReturnValue('connecting')
+    rendered = renderElement(createElement(RemotePlaybackButton))
+    const button = rendered.container.querySelector<HTMLButtonElement>('button')!
+
+    expect(button.getAttribute('aria-label')).toBe(musicText('music.player.remote_playback_connecting'))
+    expect(button.disabled).toBe(true)
+    expect(button.getAttribute('aria-busy')).toBe('true')
+    expect(button.getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('shows an active state when a remote device is connected', () => {
+    vi.spyOn(musicAudioEngine, 'remotePlaybackAvailable').mockReturnValue(true)
+    vi.spyOn(musicAudioEngine, 'remotePlaybackState').mockReturnValue('connected')
+    rendered = renderElement(createElement(RemotePlaybackButton))
+    const button = rendered.container.querySelector<HTMLButtonElement>('button')!
+
+    expect(button.getAttribute('aria-label')).toBe(musicText('music.player.remote_playback_active'))
+    expect(button.disabled).toBe(false)
+    expect(button.getAttribute('aria-pressed')).toBe('true')
+  })
+
   it('blocks duplicate prompts and treats dismissal as cancellation', async () => {
     let finish!: (error: Error) => void
     const prompt = vi.spyOn(musicAudioEngine, 'remotePlaybackAvailable').mockReturnValue(true)

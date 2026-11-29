@@ -223,6 +223,8 @@ export const ZH_CN_MUSIC = {
 
   'music.player.error.playback': '这首歌曲暂时无法播放',
   'music.player.remote_playback': '选择投屏设备',
+  'music.player.remote_playback_connecting': '正在连接投屏设备',
+  'music.player.remote_playback_active': '已投屏，点击管理设备',
   'music.player.remote_playback_failed': '无法启动远程播放',
   'music.player.remote_playback_failed_hint': '请确认设备与浏览器处于同一网络，并允许远程播放后重试。',
   'music.player.error.autoplay': '点击播放以允许声音',

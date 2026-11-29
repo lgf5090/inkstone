@@ -165,9 +165,12 @@ export class MusicAudioEngine {
     return Boolean(this.audio?.remote)
   }
 
+  remotePlaybackState(): RemotePlaybackState {
+    return this.audio?.remote?.state ?? 'disconnected'
+  }
+
   remotePlaybackActive(): boolean {
-    const state = this.audio?.remote?.state
-    return Boolean(state && state !== 'disconnected')
+    return this.remotePlaybackState() !== 'disconnected'
   }
 
   async promptRemotePlayback(): Promise<void> {
