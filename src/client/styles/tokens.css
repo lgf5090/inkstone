@@ -304,6 +304,18 @@
   --memo-token-field-min-width: 180px;
   --assistant-settings-width: 720px;
   --memo-field-wide-width: 280px;
+  --nav-sidebar-width: 228px;
+  --nav-title-max-width: 180px;
+  --nav-search-min-width: 240px;
+  --nav-engine-max-width: 150px;
+  --nav-tag-filter-max-width: 150px;
+  --nav-search-field-min-width: 160px;
+  --nav-parent-min-width: 150px;
+  --nav-checker-title-width: 190px;
+  --nav-checker-status-width: 132px;
+  --nav-card-simple-min-height: 56px;
+  --nav-card-simple-contain-height: 35px;
+  --nav-card-detailed-contain-height: 86px;
 }
 
 

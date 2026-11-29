@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   NAV_ID_PATTERN,
+  NAV_LIMITS,
   buildSearchUrl,
   isNavId,
   isSafeIconValue,
@@ -13,7 +14,7 @@ import {
   type NavCategory,
   type NavLink,
 } from '../src/shared/nav/model'
-import { NavBackupSchema, parseSearchSettings } from '../src/shared/nav/validation'
+import { NavBackupSchema, NavCheckSchema, NavImportSchema, NavLinkCreateSchema, parseSearchSettings } from '../src/shared/nav/validation'
 import { exportBookmarkHtml, parseBookmarkHtml } from '../src/shared/nav/bookmark'
 
 function idFactory(): () => string {
@@ -39,6 +40,7 @@ function navLink(overrides: Partial<NavLink> & Pick<NavLink, 'id' | 'title' | 'u
   return {
     icon: null,
     description: null,
+    tags: [],
     pinned: false,
     pinnedOrder: 0,
     sortOrder: 0,
@@ -104,6 +106,33 @@ describe('link URL normalization', () => {
   it('keeps mail and phone links as typed instead of re-serializing them', () => {
     expect(normalizeLinkUrl('  MAILTO:User@Example.com  ')).toBe('MAILTO:User@Example.com')
     expect(normalizeLinkUrl('TEL:+8613800000000')).toBe('TEL:+8613800000000')
+  })
+
+  it('bounds raw input and serialized http(s) URLs with the normalized limit', () => {
+    const raw = `https://example.com/${'汉'.repeat(1000)}`
+    const normalized = normalizeLinkUrl(raw)
+    expect(normalized).not.toBeNull()
+    expect(normalized!.length).toBeGreaterThan(NAV_LIMITS.url)
+    expect(normalized!.length).toBeLessThanOrEqual(NAV_LIMITS.normalizedUrl)
+    expect(normalizeLinkUrl(normalized!)).toBe(normalized)
+    expect(normalizeLinkUrl('x'.repeat(NAV_LIMITS.normalizedUrl + 1))).toBeNull()
+    expect(normalizeLinkUrl(`https://example.com/${'😀'.repeat(2000)}`)).toBeNull()
+  })
+
+  it('applies the normalized limit to link, import, backup and check schemas', () => {
+    const url = normalizeLinkUrl(`https://example.com/${'汉'.repeat(1000)}`)!
+    const category = { id: 'a'.repeat(26), name: 'Root', icon: 'folder', parentId: null, sortOrder: 0, createdAt: 1 }
+    const link = { id: 'b'.repeat(26), title: 'Unicode', url, icon: null, description: null, categoryId: category.id, pinned: false, pinnedOrder: 0, sortOrder: 0, createdAt: 1 }
+    expect(NavLinkCreateSchema.safeParse({ title: link.title, url, categoryId: category.id }).success).toBe(true)
+    expect(NavImportSchema.safeParse({ categories: [category], links: [link] }).success).toBe(true)
+    expect(NavBackupSchema.safeParse({ format: 'inkstone-nav-backup', version: 1, categories: [category], links: [link] }).success).toBe(true)
+    expect(NavCheckSchema.safeParse({ urls: [url] }).success).toBe(true)
+
+    const tooLong = `${url}${'a'.repeat(NAV_LIMITS.normalizedUrl - url.length + 1)}`
+    expect(NavLinkCreateSchema.safeParse({ title: link.title, url: tooLong, categoryId: category.id }).success).toBe(false)
+    expect(NavImportSchema.safeParse({ categories: [category], links: [{ ...link, url: tooLong }] }).success).toBe(false)
+    expect(NavBackupSchema.safeParse({ format: 'inkstone-nav-backup', version: 1, categories: [category], links: [{ ...link, url: tooLong }] }).success).toBe(false)
+    expect(NavCheckSchema.safeParse({ urls: [tooLong] }).success).toBe(false)
   })
 })
 
@@ -172,11 +201,11 @@ describe('Netscape bookmark parsing', () => {
 <TITLE>Bookmarks</TITLE>
 <H1>Bookmarks</H1>
 <DL><p>
-  <DT><H3 ADD_DATE="1700000000">Bookmarks Bar</H3>
+  <DT><H3 ADD_DATE="1700000002">Bookmarks Bar</H3>
   <DL><p>
-    <DT><H3>Tools</H3>
+    <DT><H3 ADD_DATE="1700000003">Tools</H3>
     <DL><p>
-      <DT><A HREF="https://example.com/a?x=1&amp;y=2" ICON="https://example.com/fav.ico">Example &amp; Co</A>
+      <DT><A HREF="https://example.com/a?x=1&amp;y=2" ADD_DATE="1700000001" ICON="https://example.com/fav.ico">Example &amp; Co</A>
       <DT><H3>Nested</H3>
       <DL><p>
         <DT><A HREF="https://nested.example.com/">Nested</A>
@@ -202,6 +231,7 @@ describe('Netscape bookmark parsing', () => {
     const nested = categoryByName(parsed.categories, 'Nested')
     const uncategorized = categoryByName(parsed.categories, 'Uncategorized')
     expect(tools.parentId).toBeNull()
+    expect(tools.createdAt).toBe(1_700_000_003_000)
     expect(nested.parentId).toBe(tools.id)
     expect(uncategorized.parentId).toBeNull()
     expect(nested.sortOrder).toBe(0)
@@ -211,6 +241,7 @@ describe('Netscape bookmark parsing', () => {
     expect(parsed.links).toHaveLength(4)
     const example = linkByTitle(parsed.links, 'Example & Co')
     expect(example.url).toBe('https://example.com/a?x=1&y=2')
+    expect(example.createdAt).toBe(1_700_000_001_000)
     expect(example.icon).toBe('https://example.com/fav.ico')
     expect(example.categoryId).toBe(tools.id)
     expect(linkByTitle(parsed.links, 'Nested').categoryId).toBe(nested.id)
@@ -251,6 +282,7 @@ describe('Netscape bookmark parsing', () => {
     </DL><p>`
     const parsed = parseBookmarkHtml(html, { newId: idFactory() })
     expect(parsed.categories.map((category) => category.name)).toEqual(['One', 'Two'])
+    expect(parsed.flattenedCategories).toBe(1)
     const two = categoryByName(parsed.categories, 'Two')
     expect(linkByTitle(parsed.links, 'Deep').categoryId).toBe(two.id)
   })
@@ -344,6 +376,47 @@ describe('Netscape bookmark export and roundtrip', () => {
     const parsedLoose = linkByTitle(parsed.links, 'Loose')
     expect(parsedLoose.url).toBe('mailto:x@y.z')
     expect(parsedLoose.categoryId).toBe(categoryByName(parsed.categories, 'Unsorted').id)
+  })
+
+  it('writes updatedAt as LAST_MODIFIED and round-trips ADD_DATE', () => {
+    const category = navCategory({ id: 'a'.repeat(26), name: 'Timestamps' })
+    const link = navLink({
+      id: 'b'.repeat(26),
+      title: 'Timestamped',
+      url: 'https://time.example.com/',
+      categoryId: category.id,
+      createdAt: 1_700_000_123_000,
+      updatedAt: 1_700_000_456_000,
+    })
+    const html = exportBookmarkHtml([link], [category])
+    expect(html).toContain('ADD_DATE="1700000123" LAST_MODIFIED="1700000456"')
+    const parsed = parseBookmarkHtml(html, { newId: idFactory() })
+    expect(parsed.links[0]!.createdAt).toBe(link.createdAt)
+  })
+
+  it('round-trips a 1000-character Unicode URL through backup validation and Netscape', () => {
+    const category = navCategory({ id: 'a'.repeat(26), name: 'Unicode' })
+    const created = NavLinkCreateSchema.parse({
+      title: 'Unicode',
+      url: `https://example.com/${'汉'.repeat(1000)}`,
+      categoryId: category.id,
+    })
+    const link = navLink({
+      id: 'b'.repeat(26),
+      title: created.title,
+      url: normalizeLinkUrl(created.url)!,
+      categoryId: category.id,
+    })
+    const backup = NavBackupSchema.parse({
+      format: 'inkstone-nav-backup',
+      version: 1,
+      categories: [category],
+      links: [link],
+    })
+    expect(backup.links[0]!.url).toBe(link.url)
+    const parsed = parseBookmarkHtml(exportBookmarkHtml([link], [category]), { newId: idFactory() })
+    expect(parsed.skipped).toBe(0)
+    expect(parsed.links[0]!.url).toBe(link.url)
   })
 
   it('omits an ICON attribute for icons that cannot be absolute', () => {

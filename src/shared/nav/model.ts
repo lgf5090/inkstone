@@ -1,9 +1,16 @@
 export const NAV_ID_ALPHABET = '0123456789abcdefghjkmnpqrstvwxyz'
 export const NAV_ID_PATTERN = /^[0-9a-hjkmnp-tv-z]{26}$/
+export const NAV_ICON_PATH_PREFIX = '/api/nav/icons/'
+
+export function navIconPath(id: string): string {
+  return `${NAV_ICON_PATH_PREFIX}${id}`
+}
 
 export const NAV_LIMITS = {
   title: 200,
+  navTitle: 60,
   url: 2048,
+  normalizedUrl: 16_384,
   description: 500,
   categoryName: 60,
   searchSourceName: 40,
@@ -16,12 +23,19 @@ export const NAV_LIMITS = {
   checkBatch: 10,
   importLinksPerRequest: 200,
   importMaxLinks: 20000,
-  restoreBytes: 20 * 1024 * 1024,
+  restoreBytes: 32 * 1024 * 1024,
   unlockTokens: 20,
   visitsPerRequest: 200,
+  tagsPerLink: 20,
+  tagLength: 24,
+  pageSize: 500,
 } as const
 
 export type NavCardStyle = 'detailed' | 'simple'
+export type NavLayout = 'grid' | 'list'
+export type NavDensity = 'comfortable' | 'compact'
+export type NavColumns = 'auto' | 2 | 3 | 4
+export type NavHealthSchedule = 'off' | 'daily' | 'weekly'
 export type NavSearchMode = 'internal' | 'external'
 export type NavPasswordMode = 'none' | 'custom' | 'default'
 /** Reserved categories the blog projects; every other category stays private to the nav app. */
@@ -46,11 +60,21 @@ export interface NavLink {
   icon: string | null
   description: string | null
   categoryId: string
+  tags: string[]
+  archived?: boolean
+  health?: NavLinkHealth
   pinned: boolean
   pinnedOrder: number
   sortOrder: number
   createdAt: number
   updatedAt: number
+}
+
+export interface NavLinkHealth {
+  level: NavCheckLevel
+  status: number | null
+  errorCode?: NavCheckError
+  checkedAt: number
 }
 
 export interface NavVisit {
@@ -61,6 +85,12 @@ export interface NavVisit {
 export interface NavDisplaySettings {
   navTitle: string
   cardStyle: NavCardStyle
+  layout: NavLayout
+  density: NavDensity
+  columns: NavColumns
+  healthSchedule: NavHealthSchedule
+  openInNewTab: boolean
+  offlineLibrary: boolean
   recentLinksCount: number
   frequentLinksCount: number
   autoFetchIcon: boolean
@@ -134,6 +164,64 @@ export interface NavBootstrap {
   webdav: NavWebdavSettings
   counts: NavCounts
   serverTime: number
+  tags?: string[]
+  nextOffset?: number | null
+  pinnedTotal?: number
+  normalTotal?: number
+  recentLinks?: NavLink[]
+  frequentLinks?: Array<{ link: NavLink; count: number }>
+}
+
+export interface NavSearchResult {
+  links: NavLink[]
+  total: number
+  nextOffset: number | null
+  pinnedTotal: number
+  normalTotal: number
+}
+
+export type NavBatchResult =
+  | { deleted: number; failed: string[] }
+  | { moved: number; failed: string[] }
+  | { updated: Array<{ id: string; url: string }>; failed: Array<{ id: string; error: string }> }
+  | { tagged: string[]; failed: string[] }
+
+export interface NavHighlight {
+  id: string
+  linkId: string
+  quote: string
+  note: string
+  createdAt: number
+}
+
+export interface NavArchive {
+  linkId: string
+  title: string
+  text: string
+  createdAt: number
+  highlights: NavHighlight[]
+}
+
+export interface NavCollection {
+  id: string
+  slug: string
+  title: string
+  description: string
+  categoryId: string
+  enabled: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export interface NavTrashEntry {
+  link: NavLink
+  deletedAt: number
+  visit?: NavVisit
+}
+
+export interface NavDuplicateGroup {
+  key: string
+  links: NavLink[]
 }
 
 export interface NavImportCategory {
@@ -153,20 +241,28 @@ export interface NavImportLink {
   icon: string | null
   description: string | null
   categoryId: string
+  tags?: string[]
   pinned: boolean
   pinnedOrder: number
   sortOrder: number
   createdAt: number
 }
 
+export interface NavBackupIcon {
+  id: string
+  contentType: string
+  data: string
+}
+
 export interface NavBackup {
   format: 'inkstone-nav-backup'
-  version: 1
+  version: 1 | 2
   createdAt: number
   categories: Array<NavImportCategory & { hasPassword: boolean; passwordMode: NavPasswordMode }>
   links: NavImportLink[]
   visits: Record<string, NavVisit>
   settings: NavSettings
+  icons?: NavBackupIcon[]
 }
 
 export type NavCheckLevel = 'ok' | 'warning' | 'broken' | 'skipped'
@@ -193,6 +289,12 @@ export interface NavCheckResult {
 export const DEFAULT_NAV_DISPLAY: NavDisplaySettings = {
   navTitle: '',
   cardStyle: 'detailed',
+  layout: 'grid',
+  density: 'comfortable',
+  columns: 'auto',
+  healthSchedule: 'off',
+  openInNewTab: true,
+  offlineLibrary: false,
   recentLinksCount: 10,
   frequentLinksCount: 10,
   autoFetchIcon: true,
@@ -247,6 +349,7 @@ const SCHEME = /^([a-z][a-z0-9+.-]*):/i
 
 /** A URL a bookmark may store, or null. Mail and phone links are kept but never fetched. */
 export function normalizeLinkUrl(raw: string): string | null {
+  if (raw.length > NAV_LIMITS.normalizedUrl) return null
   const value = raw.trim()
   if (!value) return null
   const match = SCHEME.exec(value)
@@ -257,6 +360,7 @@ export function normalizeLinkUrl(raw: string): string | null {
     || scheme === 'mailto'
     || scheme === 'tel'
   const candidate = absolute ? value : `https://${value}`
+  if (candidate.length > NAV_LIMITS.normalizedUrl) return null
   let url: URL
   try {
     url = new URL(candidate)
@@ -267,13 +371,30 @@ export function normalizeLinkUrl(raw: string): string | null {
   if (protocol === 'http:' || protocol === 'https:') {
     if (url.username || url.password) return null
     if (!url.hostname) return null
-    return url.toString()
+    const normalized = url.toString()
+    return normalized.length <= NAV_LIMITS.normalizedUrl ? normalized : null
   }
   if (protocol === 'mailto:' || protocol === 'tel:') {
-    if (candidate.length > NAV_LIMITS.url) return null
     return candidate
   }
   return null
+}
+
+export function semanticUrlKey(raw: string): string | null {
+  const normalized = normalizeLinkUrl(raw)
+  if (!normalized) return null
+  try {
+    const url = new URL(normalized)
+    url.hash = ''
+    if (url.protocol === 'https:') url.protocol = 'http:'
+    for (const key of [...url.searchParams.keys()]) {
+      if (/^utm_[a-z0-9_-]+$/i.test(key) || /^(fbclid|gclid|dclid|msclkid|mc_cid|mc_eid|igshid)$/i.test(key)) url.searchParams.delete(key)
+    }
+    url.searchParams.sort()
+    return url.toString()
+  } catch {
+    return null
+  }
 }
 
 export function isHttpUrl(raw: string): boolean {
@@ -289,7 +410,7 @@ export function isSafeIconValue(raw: unknown): raw is string {
   if (typeof raw !== 'string') return false
   const value = raw.trim()
   if (!value) return true
-  if (/^\/api\/nav\/icons\/[0-9a-hjkmnp-tv-z]{26}$/.test(value)) return true
+  if (value.startsWith(NAV_ICON_PATH_PREFIX) && NAV_ID_PATTERN.test(value.slice(NAV_ICON_PATH_PREFIX.length))) return true
   if (!/^https?:\/\//i.test(value)) return false
   try {
     const url = new URL(value)
@@ -330,6 +451,14 @@ export function isUncategorizedName(name: string): boolean {
 
 export function normalizeCategoryName(raw: string): string {
   return raw.trim().replace(/\s+/g, ' ')
+}
+
+export function normalizeNavTag(raw: string): string {
+  return raw.trim().replace(/\s+/g, ' ').toLowerCase().slice(0, NAV_LIMITS.tagLength)
+}
+
+export function normalizeNavTags(raw: readonly string[]): string[] {
+  return [...new Set(raw.map(normalizeNavTag).filter(Boolean))].slice(0, NAV_LIMITS.tagsPerLink)
 }
 
 export function extractDomain(raw: string): string {

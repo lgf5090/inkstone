@@ -13,24 +13,27 @@ import {
 import {
   initialFor,
   isHttpUrl,
+  normalizeLinkUrl,
+  NAV_ICON_PATH_PREFIX,
   type NavCheckError,
   type NavCheckLevel,
   type NavCheckResult,
+  type NavBatchResult,
   type NavLink,
 } from '@shared/nav/model'
 import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
 import { relativeTime } from '../../lib/time'
 import { ApiError } from '../../lib/api'
-import { useSession } from '../../store/session'
 import { useUi } from '../../store/ui'
 import { Checkbox, Segmented, Select } from '../../components/form'
 import { Modal, confirm, prompt } from '../../components/overlay'
 import { Button, IconButton, Spinner } from '../../components/primitives'
-import { categoryDisplayName, categoryOptions, isNavCheckLevel, navApi } from './api'
+import { categoryDisplayName, categoryOptions, navApi } from './api'
 import { navErrorToast } from './errors'
 import { NavIcon } from './nav-icons'
 import { useNavStore } from './nav-store'
+import { CACHE_TTL_MS, normalizedLinkUrl, readCache, writeCache, type CheckRow } from './checker-cache'
 
 /** The reference implementation scans eight links per request and keeps three requests in flight. */
 const CHECK_BATCH = 8
@@ -40,21 +43,7 @@ const LIVE_STATE_LIMIT = 400
 const PUBLISH_INTERVAL_MS = 250
 const CACHE_INTERVAL_MS = 2000
 const SCAN_DEADLINE_MS = 10 * 60_000
-// How much of the last scan survives a reload. Twenty thousand rows was a copy of the whole bookmark list
-// sitting in localStorage for a day; two thousand still covers every filter page a reader works through,
-// and what falls outside it is simply rescanned. `tests/nav-checker-cache.test.ts` holds this to that
-// promise, because a constant nobody quotes can drift back to a whole-collection copy.
-export const CACHE_LIMIT = 2_000
-const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const MODAL_WIDTH = 960
-
-/** Newest first, at most `CACHE_LIMIT` of them: what falls outside is rescanned rather than kept. */
-export function trimCache(rows: Record<string, CheckRow>, now = Date.now()): [string, CheckRow][] {
-  return Object.entries(rows)
-    .filter(([, row]) => now - row.checkedAt < CACHE_TTL_MS)
-    .sort((left, right) => right[1].checkedAt - left[1].checkedAt)
-    .slice(0, CACHE_LIMIT)
-}
 /** A 429 is a window, not a verdict: wait it out rather than cancel a long scan. */
 const RATE_LIMIT_RETRY_MS = 20_000
 const RATE_LIMIT_RETRIES = 3
@@ -63,25 +52,12 @@ const DESKTOP_QUERY = '(min-width: 768px)'
 type CheckPhase = 'idle' | 'scanning' | 'done' | 'cancelled'
 type CheckFilter = 'all' | 'broken' | 'warning' | 'ok' | 'skipped'
 
-interface CheckRow {
-  status: number | null
-  ok: boolean
-  level: NavCheckLevel
-  durationMs: number
-  errorCode?: NavCheckError
-  finalUrl?: string
-  checkedAt: number
+interface BatchReport {
+  action: 'delete' | 'move' | 'rewrite'
+  ids: string[]
+  titles: Record<string, string>
+  result: NavBatchResult
 }
-
-const CHECK_ERRORS: ReadonlySet<string> = new Set<NavCheckError>([
-  'timeout',
-  'network',
-  'dns_unavailable',
-  'blocked_target',
-  'invalid_url',
-  'too_many_redirects',
-  'http_error',
-])
 
 /** One tree or the other, never both: the table and the list used to mount the same rows twice. */
 function useIsDesktop(): boolean {
@@ -95,72 +71,9 @@ function useIsDesktop(): boolean {
   return desktop
 }
 
-function cacheKey(): string | null {
-  const userId = useSession.getState().user?.id
-  return userId ? `inkstone.nav.linkCheck.${userId}` : null
-}
-
-function parseRow(value: unknown): CheckRow | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const raw = value as Record<string, unknown>
-  if (typeof raw.checkedAt !== 'number' || !Number.isFinite(raw.checkedAt)) return null
-  if (typeof raw.durationMs !== 'number' || !Number.isFinite(raw.durationMs)) return null
-  if (typeof raw.ok !== 'boolean') return null
-  if (typeof raw.level !== 'string' || !isNavCheckLevel(raw.level)) return null
-  if (raw.status !== null && typeof raw.status !== 'number') return null
+function toRow(result: NavCheckResult, checkedAt: number, sourceUrl: string): CheckRow {
   const row: CheckRow = {
-    status: raw.status as number | null,
-    ok: raw.ok,
-    level: raw.level,
-    durationMs: raw.durationMs,
-    checkedAt: raw.checkedAt,
-  }
-  if (typeof raw.errorCode === 'string' && CHECK_ERRORS.has(raw.errorCode)) {
-    row.errorCode = raw.errorCode as NavCheckError
-  }
-  if (typeof raw.finalUrl === 'string') row.finalUrl = raw.finalUrl
-  return row
-}
-
-function readCache(now = Date.now()): { rows: Record<string, CheckRow>; lastCheckedAt: number | null } {
-  const empty = { rows: {} as Record<string, CheckRow>, lastCheckedAt: null }
-  if (typeof window === 'undefined') return empty
-  const key = cacheKey()
-  if (!key) return empty
-  try {
-    const raw = window.localStorage.getItem(key)
-    if (!raw) return empty
-    const parsed = JSON.parse(raw) as unknown
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return empty
-    const rows: Record<string, CheckRow> = {}
-    for (const [linkId, value] of Object.entries(parsed as Record<string, unknown>)) {
-      const row = parseRow(value)
-      if (!row || now - row.checkedAt >= CACHE_TTL_MS) continue
-      rows[linkId] = row
-    }
-    const kept = trimCache(rows, now)
-    const lastCheckedAt = kept.reduce((latest, [, row]) => Math.max(latest, row.checkedAt), 0)
-    return { rows: Object.fromEntries(kept), lastCheckedAt: lastCheckedAt || null }
-  } catch {
-    // A corrupt cache only costs a rescan; opening the checker must never fail because of it.
-    return empty
-  }
-}
-
-function writeCache(rows: Record<string, CheckRow>, now = Date.now()): void {
-  if (typeof window === 'undefined') return
-  const key = cacheKey()
-  if (!key) return
-  const kept = trimCache(rows, now)
-  try {
-    window.localStorage.setItem(key, JSON.stringify(Object.fromEntries(kept)))
-  } catch {
-    // The scan itself still worked; a full or unavailable storage only loses the cache.
-  }
-}
-
-function toRow(result: NavCheckResult, checkedAt: number): CheckRow {
-  const row: CheckRow = {
+    url: normalizeLinkUrl(sourceUrl) ?? sourceUrl,
     status: result.status,
     ok: result.ok,
     level: result.level,
@@ -208,7 +121,7 @@ function LinkGlyph({ link }: { link: NavLink }) {
   // A bookmark's icon URL is reader-typed and rots; the card grid already answers that with the
   // initial, and this row was painting the browser's torn-image glyph instead. Same rule, same fallback.
   const [failedIcon, setFailedIcon] = useState<string | null>(null)
-  if (icon && (isHttpUrl(icon) || icon.startsWith('/api/nav/icons/')) && failedIcon !== icon) {
+  if (icon && (isHttpUrl(icon) || icon.startsWith(NAV_ICON_PATH_PREFIX)) && failedIcon !== icon) {
     return (
       <img
         src={icon}
@@ -293,6 +206,7 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
   const [renderPage, setRenderPage] = useState({ key: 'all', limit: CHECK_RENDER_PAGE })
   const [busy, setBusy] = useState(false)
   const [moveTarget, setMoveTarget] = useState('')
+  const [batchReport, setBatchReport] = useState<BatchReport | null>(null)
   const isDesktop = useIsDesktop()
 
   const abortRef = useRef<AbortController | null>(null)
@@ -327,7 +241,7 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
     totalRef.current = 0
     checkingRef.current = new Set()
     deadlineHitRef.current = false
-    const cached = readCache()
+    const cached = readCache(useNavStore.getState().links)
     resultsRef.current = cached.rows
     setResults(cached.rows)
     setLastCheckedAt(cached.lastCheckedAt)
@@ -338,8 +252,31 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
     setProgress({ checked: 0, total: 0 })
     setBusy(false)
     setMoveTarget('')
+    setBatchReport(null)
     setRenderPage({ key: 'all', limit: CHECK_RENDER_PAGE })
   }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    const byId = new Map(links.map((link) => [link.id, link]))
+    const entries = Object.entries(resultsRef.current)
+    const next = Object.fromEntries(entries.filter(([id, row]) => {
+      const link = byId.get(id)
+      return link && row.url === normalizedLinkUrl(link)
+    }))
+    if (Object.keys(next).length === entries.length) return
+    const removed = new Set(entries.filter(([id]) => !(id in next)).map(([id]) => id))
+    resultsRef.current = next
+    setResults(next)
+    setSelected((current) => {
+      if (![...current].some((id) => removed.has(id))) return current
+      const selected = new Set(current)
+      for (const id of removed) selected.delete(id)
+      return selected
+    })
+    setLastCheckedAt(Object.values(next).reduce((latest, row) => Math.max(latest, row.checkedAt), 0) || null)
+    writeCache(next)
+  }, [links, open])
 
   useEffect(() => () => {
     abortRef.current?.abort()
@@ -353,6 +290,15 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
     for (const category of categories) names.set(category.id, category.name)
     return names
   }, [categories])
+
+  const batchFailures = batchReport
+    ? 'updated' in batchReport.result
+      ? batchReport.result.failed
+      : batchReport.result.failed.map((id) => ({ id, error: 'not_found' }))
+    : []
+  const failedBatchIds = new Set(batchFailures.map((item) => item.id))
+  const successfulBatchIds = batchReport?.ids.filter((id) => !failedBatchIds.has(id)) ?? []
+  const rewrittenUrls = new Map(batchReport && 'updated' in batchReport.result ? batchReport.result.updated.map((item) => [item.id, item.url]) : [])
 
   const counts = useMemo(() => {
     const next = { ok: 0, warning: 0, broken: 0, skipped: 0 }
@@ -428,7 +374,13 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
 
   function applyResults(rows: Record<string, CheckRow>, immediate = !scanLargeRef.current): void {
     if (!Object.keys(rows).length) return
-    resultsRef.current = { ...resultsRef.current, ...rows }
+    const byId = new Map(useNavStore.getState().links.map((link) => [link.id, link]))
+    const currentRows = Object.fromEntries(Object.entries(rows).filter(([id, row]) => {
+      const link = byId.get(id)
+      return link && row.url === normalizedLinkUrl(link)
+    }))
+    if (!Object.keys(currentRows).length) return
+    resultsRef.current = { ...resultsRef.current, ...currentRows }
     if (immediate) {
       setResults(resultsRef.current)
       writeCache(resultsRef.current)
@@ -454,6 +406,7 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
       // A verdict still inside the cache window is the answer already. Re-fetching every link on each
       // press is how a ten-thousand bookmark scan reaches its own rate limit before it finishes.
       const row = resultsRef.current[link.id]
+      if (row && row.url !== normalizedLinkUrl(link)) return true
       // `skipped` is the one verdict that says nothing about the bookmark — it means our own resolver
       // could not answer — so caching it as an answer would freeze the whole library at "unknown" after
       // one outage and neither rescan button would ever retry it.
@@ -517,7 +470,7 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
           const rows: Record<string, CheckRow> = {}
           for (const link of chunk) {
             const result = byUrl.get(link.url)
-            if (result) rows[link.id] = toRow(result, now)
+            if (result) rows[link.id] = toRow(result, now, link.url)
           }
           pending = null
           rateLimitWaits = 0
@@ -606,7 +559,7 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
       const { results: rows } = await navApi.check([link.url])
       const row = rows[0]
       if (row) {
-        applyResults({ [link.id]: toRow(row, Date.now()) }, true)
+        applyResults({ [link.id]: toRow(row, Date.now(), link.url) }, true)
         setLastCheckedAt(Date.now())
       }
     } catch (error) {
@@ -663,6 +616,11 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
     setSelected(new Set(brokenLinks.map((link) => link.id)))
   }
 
+  function reportBatch(action: BatchReport['action'], ids: string[], result: NavBatchResult): void {
+    const titles = new Map(links.map((link) => [link.id, link.title]))
+    setBatchReport({ action, ids, titles: Object.fromEntries(ids.map((id) => [id, titles.get(id) ?? id])), result })
+  }
+
   async function bulkDelete(): Promise<void> {
     const ids = [...selected]
     if (!ids.length || busy) return
@@ -676,9 +634,11 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
     if (!confirmed) return
     setBusy(true)
     try {
-      await batch({ action: 'delete', ids })
-      clearResults(ids)
-      setSelected(new Set())
+      const result = await batch({ action: 'delete', ids })
+      reportBatch('delete', ids, result)
+      const failed = new Set('deleted' in result ? result.failed : [])
+      clearResults(ids.filter((id) => !failed.has(id)))
+      setSelected(failed)
     } catch (error) {
       toast({ ...navErrorToast(error), tone: 'danger' })
     } finally {
@@ -697,9 +657,12 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
     if (!template) return
     setBusy(true)
     try {
-      await batch({ action: 'rewrite', ids, template })
-      clearResults(ids)
-      setSelected(new Set())
+      const result = await batch({ action: 'rewrite', ids, template })
+      reportBatch('rewrite', ids, result)
+      const updatedIds = 'updated' in result ? result.updated.map((item) => item.id) : []
+      const failedIds = 'updated' in result ? result.failed.map((item) => item.id) : ids
+      clearResults(updatedIds)
+      setSelected(new Set(failedIds))
     } catch (error) {
       toast({ ...navErrorToast(error), tone: 'danger' })
     } finally {
@@ -712,8 +675,10 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
     if (!ids.length || !moveTarget || busy) return
     setBusy(true)
     try {
-      await batch({ action: 'move', ids, fallbackCategoryId: moveTarget })
-      setSelected(new Set())
+      const result = await batch({ action: 'move', ids, fallbackCategoryId: moveTarget })
+      reportBatch('move', ids, result)
+      const failed = new Set('moved' in result ? result.failed : [])
+      setSelected(failed)
       setMoveTarget('')
     } catch (error) {
       toast({ ...navErrorToast(error), tone: 'danger' })
@@ -824,7 +789,7 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
                 variant="secondary"
                 icon={<RefreshCw size={12} />}
                 disabled={busy}
-                onClick={() => void startScan(brokenLinks)}
+                onClick={() => void startScan(brokenLinks, true)}
               >
                 {t('nav.checker.recheck_broken')}
               </Button>
@@ -973,6 +938,32 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
             )}
           </div>
 
+          {batchReport && (
+            <section aria-live="polite" className="mb-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-[length:var(--text-12)]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-semibold text-[var(--text-primary)]">{t('nav.checker.batch_result')}</h3>
+                <span className="text-[var(--text-tertiary)]">{t('nav.checker.batch_updated', { count: successfulBatchIds.length })} · {t('nav.checker.batch_failed', { count: batchFailures.length })}</span>
+              </div>
+              {batchFailures.length > 0 && (
+                <ul className="mt-2 space-y-1 text-[var(--danger)]">
+                  {batchFailures.map((failure) => (
+                    <li key={failure.id}>{batchReport.titles[failure.id]}: {failure.error === 'invalid_url' ? t('nav.checker.error.invalid_url') : t('nav.error.not_found')}</li>
+                  ))}
+                </ul>
+              )}
+              {successfulBatchIds.length > 0 && (
+                <details className="mt-2 text-[var(--text-secondary)]">
+                  <summary className="cursor-pointer">{t('nav.checker.batch_updated', { count: successfulBatchIds.length })}</summary>
+                  <ul className="mt-1 space-y-1">
+                    {successfulBatchIds.map((id) => (
+                      <li key={id} className="min-w-0 truncate">{batchReport.titles[id]}{rewrittenUrls.has(id) ? `: ${rewrittenUrls.get(id)}` : ''}</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </section>
+          )}
+
           {visibleLinks.length === 0 ? (
             <p className="py-8 text-center text-[length:var(--text-12)] text-[var(--text-quaternary)]">
               {t('nav.empty_search.title')}
@@ -994,8 +985,8 @@ export function LinkCheckerModal({ open, onClose, onEditLink }: {
                         <span className="sr-only">{t('nav.checker.select_current')}</span>
                       </th>
                       <th scope="col" className="pb-2">{t('nav.link.title')}</th>
-                      <th scope="col" className="w-[190px] pb-2">{t('nav.checker.title')}</th>
-                      <th scope="col" className="w-[132px] pb-2 text-right">
+                      <th scope="col" className="w-[var(--nav-checker-title-width)] pb-2">{t('nav.checker.title')}</th>
+                      <th scope="col" className="w-[var(--nav-checker-status-width)] pb-2 text-right">
                         <span className="sr-only">{t('nav.more')}</span>
                       </th>
                     </tr>

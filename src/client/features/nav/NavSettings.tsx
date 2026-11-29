@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Check, Loader2, Plus, Trash2 } from 'lucide-react'
-import type { NavAiModel } from '@shared/nav/api'
+import type { NavAiModel, NavApiToken } from '@shared/nav/api'
 import {
   NAV_LIMITS,
   isHttpUrl,
   normalizeSearchSource,
+  type NavCollection,
   type NavDisplaySettings,
   type NavSearchSettings,
   type NavSearchSource,
@@ -15,19 +16,21 @@ import { Checkbox, Field, Input, Select, Segmented } from '../../components/form
 import { Tabs } from '../../components/tabs'
 import { useUi } from '../../store/ui'
 import { t } from '../../lib/i18n'
-import { navApi } from './api'
-import { useNavStore } from './nav-store'
-import { navErrorToast } from './errors'
+import { categoryDisplayName, navApi } from './api'
+import { requestTokens, useNavStore } from './nav-store'
+import { navErrorMessage, navErrorToast } from './errors'
+import { copyText } from '../../lib/clipboard'
 
 interface ModalProps {
   open: boolean
   onClose: () => void
 }
 
-type SettingsTab = 'display' | 'search' | 'ai'
+type SettingsTab = 'display' | 'search' | 'ai' | 'share' | 'api' | 'collections'
 
 export function NavSettingsModal({ open, onClose }: ModalProps) {
   const settings = useNavStore((state) => state.settings)
+  const categories = useNavStore((state) => state.categories)
   const saveDisplay = useNavStore((state) => state.saveDisplay)
   const saveSearch = useNavStore((state) => state.saveSearch)
   const saveAiModel = useNavStore((state) => state.saveAiModel)
@@ -38,9 +41,21 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
   const [modelId, setModelId] = useState(settings.ai.modelId)
   const [models, setModels] = useState<NavAiModel[]>([])
   const [modelsLoading, setModelsLoading] = useState(false)
+  const [modelsError, setModelsError] = useState<string | null>(null)
+  const [apiTokens, setApiTokens] = useState<NavApiToken[]>([])
+  const [tokenName, setTokenName] = useState('')
+  const [createdToken, setCreatedToken] = useState<string | null>(null)
+  const [tokensLoading, setTokensLoading] = useState(false)
+  const [tokensError, setTokensError] = useState<string | null>(null)
+  const [collections, setCollections] = useState<NavCollection[]>([])
+  const [collectionForm, setCollectionForm] = useState({ title: '', slug: '', description: '', categoryId: '', enabled: true })
+  const [collectionsError, setCollectionsError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const initial = useMemo(() => JSON.stringify({ display: settings.display, search: settings.search, modelId: settings.ai.modelId }), [settings])
   const dirty = JSON.stringify({ display, search, modelId }) !== initial
+  const displayDirty = JSON.stringify(display) !== JSON.stringify(settings.display)
+  const searchDirty = JSON.stringify(search) !== JSON.stringify(settings.search)
+  const modelDirty = modelId !== settings.ai.modelId
 
   useEffect(() => {
     if (!open) return
@@ -49,7 +64,38 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
     setModelId(settings.ai.modelId)
     setTab('display')
     setModelsLoading(true)
-    navApi.aiModels().then((result) => setModels(result.models)).catch(() => setModels([])).finally(() => setModelsLoading(false))
+    setModelsError(null)
+    let active = true
+    navApi.aiModels()
+      .then((result) => { if (active) setModels(result.models) })
+      .catch((error) => {
+        if (!active) return
+        setModels([])
+        setModelsError(navErrorMessage(error))
+      })
+      .finally(() => { if (active) setModelsLoading(false) })
+    return () => { active = false }
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    setTokensLoading(true)
+    setTokensError(null)
+    void navApi.listApiTokens()
+      .then((result) => { if (active) setApiTokens(result.tokens) })
+      .catch((error) => { if (active) setTokensError(navErrorMessage(error)) })
+      .finally(() => { if (active) setTokensLoading(false) })
+    return () => { active = false }
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    void navApi.listCollections(requestTokens(useNavStore.getState().unlocks))
+      .then((result) => { if (active) setCollections(result.collections) })
+      .catch((error) => { if (active) setCollectionsError(navErrorMessage(error)) })
+    return () => { active = false }
   }, [open])
 
   async function requestClose() {
@@ -58,11 +104,15 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
   }
 
   async function save() {
+    if (!dirty) return
     setSaving(true)
     try {
-      if (tab === 'display') {
-        await saveDisplay({ ...display, navTitle: display.navTitle.trim() })
-      } else if (tab === 'search') {
+      if (displayDirty) {
+        const value = { ...display, navTitle: display.navTitle.trim() }
+        await saveDisplay(value)
+        setDisplay(value)
+      }
+      if (searchDirty) {
         const sourceIds = new Set<string>()
         const sources: NavSearchSource[] = []
         for (const raw of search.sources) {
@@ -80,10 +130,11 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
         const selectedSourceId = sources.some((source) => source.id === search.selectedSourceId)
           ? search.selectedSourceId
           : sources.find((source) => source.enabled)?.id ?? null
-        await saveSearch({ ...search, sources, selectedSourceId })
-      } else {
-        await saveAiModel(modelId)
+        const value = { ...search, sources, selectedSourceId }
+        await saveSearch(value)
+        setSearch(value)
       }
+      if (modelDirty) await saveAiModel(modelId)
       toast({ title: t('nav.settings.saved'), tone: 'success' })
     } catch (error) {
       toast({ ...navErrorToast(error) , tone: 'danger' })
@@ -114,6 +165,70 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
     })
   }
 
+  async function createToken(): Promise<void> {
+    if (!tokenName.trim()) return
+    setTokensLoading(true)
+    try {
+      const result = await navApi.createApiToken(tokenName.trim())
+      setApiTokens((current) => [result.tokenInfo, ...current])
+      setCreatedToken(result.token)
+      setTokenName('')
+    } catch (error) {
+      toast({ ...navErrorToast(error), tone: 'danger' })
+    } finally {
+      setTokensLoading(false)
+    }
+  }
+
+  async function revokeToken(id: string): Promise<void> {
+    if (!(await confirm({ title: t('nav.settings.token_revoke'), confirmLabel: t('nav.delete'), tone: 'danger' }))) return
+    try {
+      await navApi.revokeApiToken(id)
+      setApiTokens((current) => current.filter((token) => token.id !== id))
+    } catch (error) {
+      toast({ ...navErrorToast(error), tone: 'danger' })
+    }
+  }
+
+  async function createCollection(): Promise<void> {
+    if (!collectionForm.title.trim() || !collectionForm.slug.trim() || !collectionForm.categoryId) return
+    try {
+      const result = await navApi.saveCollection({ ...collectionForm, title: collectionForm.title.trim(), slug: collectionForm.slug.trim().toLowerCase() }, undefined, requestTokens(useNavStore.getState().unlocks))
+      setCollections((current) => [result.collection, ...current])
+      setCollectionForm({ title: '', slug: '', description: '', categoryId: categories[0]?.id ?? '', enabled: true })
+    } catch (error) {
+      toast({ ...navErrorToast(error), tone: 'danger' })
+    }
+  }
+
+  async function toggleCollection(collection: NavCollection): Promise<void> {
+    try {
+      const result = await navApi.saveCollection({ slug: collection.slug, title: collection.title, description: collection.description, categoryId: collection.categoryId, enabled: !collection.enabled }, collection.id, requestTokens(useNavStore.getState().unlocks))
+      setCollections((current) => current.map((item) => item.id === collection.id ? result.collection : item))
+    } catch (error) {
+      toast({ ...navErrorToast(error), tone: 'danger' })
+    }
+  }
+
+  async function removeCollection(collection: NavCollection): Promise<void> {
+    if (!(await confirm({ title: t('nav.collections.delete_confirm'), description: collection.title, confirmLabel: t('nav.delete'), tone: 'danger' }))) return
+    try {
+      await navApi.deleteCollection(collection.id)
+      setCollections((current) => current.filter((item) => item.id !== collection.id))
+    } catch (error) {
+      toast({ ...navErrorToast(error), tone: 'danger' })
+    }
+  }
+
+  const origin = typeof window === 'undefined' ? '' : window.location.origin
+  const bookmarklet = `javascript:(()=>{window.open('${origin}/nav?add_url='+encodeURIComponent(location.href)+'&add_title='+encodeURIComponent(document.title),'_blank','noopener')})()`
+  const shareTarget = `${origin}/share-target?target=nav`
+
+  async function copyEntry(value: string, message: string): Promise<void> {
+    if (await copyText(value)) toast({ title: message, tone: 'success' })
+    else toast({ title: t('nav.error.generic'), tone: 'danger' })
+  }
+
   return (
     <Modal open={open} onClose={() => void requestClose()} className="nav-surface" title={t('nav.settings.title')} width={640}>
       <div className="flex flex-col gap-4">
@@ -125,16 +240,37 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
             { id: 'display', label: t('nav.settings.display') },
             { id: 'search', label: t('nav.settings.search') },
             { id: 'ai', label: t('nav.settings.ai') },
+            { id: 'share', label: t('nav.settings.share') },
+            { id: 'api', label: t('nav.settings.api') },
+            { id: 'collections', label: t('nav.collections.title') },
           ]}
         />
         {tab === 'display' && (
           <div className="flex flex-col gap-3">
             <Field label={t('nav.settings.nav_title')}>
-              <Input value={display.navTitle} onChange={(event) => setDisplay({ ...display, navTitle: event.target.value })} placeholder={t('nav.title')} maxLength={60} />
+              <Input value={display.navTitle} onChange={(event) => setDisplay({ ...display, navTitle: event.target.value })} placeholder={t('nav.title')} maxLength={NAV_LIMITS.navTitle} />
             </Field>
             <Field label={t('nav.settings.card_style')}>
               <Segmented value={display.cardStyle} onChange={(value) => setDisplay({ ...display, cardStyle: value as NavDisplaySettings['cardStyle'] })} options={[{ value: 'detailed', label: t('nav.card_detailed') }, { value: 'simple', label: t('nav.card_simple') }]} />
             </Field>
+            <Field label={t('nav.settings.layout')}>
+              <Segmented value={display.layout} onChange={(value) => setDisplay({ ...display, layout: value as NavDisplaySettings['layout'] })} options={[{ value: 'grid', label: t('nav.settings.layout_grid') }, { value: 'list', label: t('nav.settings.layout_list') }]} />
+            </Field>
+            <Field label={t('nav.settings.density')}>
+              <Segmented value={display.density} onChange={(value) => setDisplay({ ...display, density: value as NavDisplaySettings['density'] })} options={[{ value: 'comfortable', label: t('nav.settings.density_comfortable') }, { value: 'compact', label: t('nav.settings.density_compact') }]} />
+            </Field>
+            <Field label={t('nav.settings.health_schedule')}>
+              <Select value={display.healthSchedule} onChange={(event) => setDisplay({ ...display, healthSchedule: event.target.value as NavDisplaySettings['healthSchedule'] })}>
+                <option value="off">{t('nav.settings.health_off')}</option>
+                <option value="daily">{t('nav.settings.health_daily')}</option>
+                <option value="weekly">{t('nav.settings.health_weekly')}</option>
+              </Select>
+            </Field>
+            {display.layout === 'grid' && (
+              <Field label={t('nav.settings.columns')}>
+                <Segmented value={String(display.columns)} onChange={(value) => setDisplay({ ...display, columns: value === 'auto' ? 'auto' : Number(value) as 2 | 3 | 4 })} options={[{ value: 'auto', label: t('nav.settings.columns_auto') }, { value: '2', label: '2' }, { value: '3', label: '3' }, { value: '4', label: '4' }]} />
+              </Field>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label={t('nav.settings.recent_count')}>
                 <Input type="number" min={0} max={NAV_LIMITS.recentLinks} value={display.recentLinksCount} onChange={(event) => setDisplay({ ...display, recentLinksCount: Math.max(0, Math.min(NAV_LIMITS.recentLinks, Number(event.target.value) || 0)) })} />
@@ -144,6 +280,9 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
               </Field>
             </div>
             <Checkbox checked={display.autoFetchIcon} onChange={(checked) => setDisplay({ ...display, autoFetchIcon: checked })} label={t('nav.settings.auto_icon')} />
+            <Checkbox checked={display.openInNewTab} onChange={(checked) => setDisplay({ ...display, openInNewTab: checked })} label={t('nav.settings.open_new_tab')} />
+            <Checkbox checked={display.offlineLibrary} onChange={(checked) => setDisplay({ ...display, offlineLibrary: checked })} label={t('nav.settings.offline_library')} />
+            {display.offlineLibrary && <p className="text-[length:var(--text-11.5)] text-[var(--text-tertiary)]">{t('nav.settings.offline_hint')}</p>}
           </div>
         )}
         {tab === 'search' && (
@@ -188,6 +327,97 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
             </div>
           </div>
         )}
+        {tab === 'share' && (
+          <div className="flex flex-col gap-3">
+            <Field label={t('nav.settings.bookmarklet')} hint={t('nav.settings.bookmarklet_hint')}>
+              <div className="flex flex-wrap items-center gap-2">
+                <Input readOnly value={bookmarklet} aria-label={t('nav.settings.bookmarklet')} className="min-w-0 flex-1 font-mono" />
+                <Button size="sm" variant="secondary" onClick={() => void copyEntry(bookmarklet, t('nav.settings.copied'))}>{t('nav.copy')}</Button>
+              </div>
+            </Field>
+            <Field label={t('nav.settings.share_target')} hint={t('nav.settings.share_target_hint')}>
+              <div className="flex flex-wrap items-center gap-2">
+                <Input readOnly value={shareTarget} aria-label={t('nav.settings.share_target')} className="min-w-0 flex-1" />
+                <Button size="sm" variant="secondary" onClick={() => void copyEntry(shareTarget, t('nav.settings.copied'))}>{t('nav.copy')}</Button>
+              </div>
+            </Field>
+          </div>
+        )}
+        {tab === 'collections' && (
+          <div className="flex flex-col gap-3">
+            <p className="text-[length:var(--text-12)] leading-relaxed text-[var(--text-tertiary)]">{t('nav.collections.hint')}</p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Field label={t('nav.collections.name')}>
+                <Input value={collectionForm.title} onChange={(event) => setCollectionForm((current) => ({ ...current, title: event.target.value }))} maxLength={NAV_LIMITS.title} />
+              </Field>
+              <Field label={t('nav.collections.slug')}>
+                <Input value={collectionForm.slug} onChange={(event) => setCollectionForm((current) => ({ ...current, slug: event.target.value }))} maxLength={48} placeholder="my-links" />
+              </Field>
+            </div>
+            <Field label={t('nav.collections.description')}>
+              <Input value={collectionForm.description} onChange={(event) => setCollectionForm((current) => ({ ...current, description: event.target.value }))} maxLength={NAV_LIMITS.description} />
+            </Field>
+            <Field label={t('nav.collections.category')}>
+              <Select value={collectionForm.categoryId} onChange={(event) => setCollectionForm((current) => ({ ...current, categoryId: event.target.value }))}>
+                <option value="">{t('nav.collections.category')}</option>
+                {categories.map((category) => <option key={category.id} value={category.id}>{categoryDisplayName(category.name, category.kind)}</option>)}
+              </Select>
+            </Field>
+            <div className="flex items-center justify-between gap-2">
+              <Checkbox checked={collectionForm.enabled} onChange={(enabled) => setCollectionForm((current) => ({ ...current, enabled }))} label={t('nav.collections.enabled')} />
+              <Button size="sm" variant="primary" disabled={!collectionForm.title.trim() || !collectionForm.slug.trim() || !collectionForm.categoryId} onClick={() => void createCollection()}>{t('nav.collections.create')}</Button>
+            </div>
+            {collectionsError && <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{collectionsError}</p>}
+            {collections.map((collection) => (
+              <div key={collection.id} className="rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{collection.title}</p>
+                    <p className="truncate text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{[origin, 'nav-collections', collection.slug].join('/')}</p>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <Checkbox checked={collection.enabled} onChange={() => void toggleCollection(collection)} label={t('nav.collections.enabled')} />
+                    <Button size="sm" variant="ghost" onClick={() => void copyEntry([origin, 'nav-collections', collection.slug].join('/'), t('nav.settings.copied'))}>{t('nav.copy')}</Button>
+                    <Button size="sm" variant="ghost" onClick={() => void removeCollection(collection)}>{t('nav.delete')}</Button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {tab === 'api' && (
+          <div className="flex flex-col gap-3">
+            <Field label={t('nav.settings.token_base')} hint={t('nav.settings.token_hint')}>
+              <Input readOnly value={`${origin}/api/public/nav`} aria-label={t('nav.settings.token_base')} />
+            </Field>
+            <Field label={t('nav.settings.token_name')}>
+              <div className="flex gap-2">
+                <Input value={tokenName} onChange={(event) => setTokenName(event.target.value)} maxLength={60} placeholder={t('nav.settings.token_name')} />
+                <Button size="sm" variant="primary" loading={tokensLoading} disabled={!tokenName.trim()} onClick={() => void createToken()}>{t('nav.settings.token_create')}</Button>
+              </div>
+            </Field>
+            {createdToken && (
+              <Field label={t('nav.settings.token_created')}>
+                <div className="flex gap-2">
+                  <Input readOnly value={createdToken} aria-label={t('nav.settings.token_created')} className="font-mono" />
+                  <Button size="sm" variant="secondary" onClick={() => void copyEntry(createdToken, t('nav.settings.copied'))}>{t('nav.copy')}</Button>
+                </div>
+              </Field>
+            )}
+            {tokensError && <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{tokensError}</p>}
+            <div className="flex flex-col gap-2">
+              {apiTokens.map((token) => (
+                <div key={token.id} className="flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{token.name}</p>
+                    <p className="text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{new Date(token.createdAt).toLocaleDateString()}</p>
+                  </div>
+                  <Button size="sm" variant="ghost" onClick={() => void revokeToken(token.id)}>{t('nav.settings.token_revoke')}</Button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         {tab === 'ai' && (
           <div className="flex flex-col gap-3">
             <Field label={t('nav.settings.ai_model')} hint={t('nav.settings.ai_hint')}>
@@ -196,7 +426,8 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
                 {models.filter((model) => model.available).map((model) => <option key={model.id} value={model.id}>{model.label}{model.providerLabel ? ` · ${model.providerLabel}` : ''}</option>)}
               </Select>
             </Field>
-            {!modelsLoading && models.filter((model) => model.available).length === 0 && (
+            {modelsError && <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{modelsError}</p>}
+            {!modelsLoading && !modelsError && models.filter((model) => model.available).length === 0 && (
               <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('nav.settings.no_model')}</p>
             )}
             {modelsLoading && <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('nav.loading')}</p>}
@@ -204,7 +435,7 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
         )}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={() => void requestClose()}>{t('nav.close')}</Button>
-          <Button onClick={() => void save()} loading={saving} icon={saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}>{t('nav.save')}</Button>
+          <Button onClick={() => void save()} loading={saving} disabled={!dirty} icon={saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}>{t('nav.save')}</Button>
         </div>
       </div>
     </Modal>

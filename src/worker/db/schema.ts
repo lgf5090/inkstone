@@ -55,6 +55,7 @@ import {
   INKNOTE_SCHEMA_STATEMENTS,
 } from '../inknote/schema'
 import {
+  NAV_ICON_DELETION_STATEMENTS,
   NAV_REQUIRED_COLUMNS,
   NAV_REQUIRED_INDEXES,
   NAV_REQUIRED_TABLES,
@@ -5545,6 +5546,154 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
          preview = COALESCE((SELECT substr(replace(replace(f.content, char(13), ' '), char(10), ' '), 1, 200)
            FROM scriptshub_files f WHERE f.user_id = scriptshub_snippets.user_id AND f.snippet_id = scriptshub_snippets.id
            ORDER BY f.position, f.created_at LIMIT 1), '')`,
+    ],
+  },
+  {
+    // SQLite cannot change a primary key in place. The migration batch is atomic, so the staging table
+    // cannot be left behind by a failed attempt; running the completed sequence again copies the current
+    // rows through the same rebuild rather than treating the already-migrated table as empty.
+    version: 511,
+    statements: [
+      `CREATE TABLE nav_category_unlocks_multi (
+         user_id TEXT NOT NULL,
+         category_id TEXT NOT NULL,
+         token_hash TEXT NOT NULL,
+         expires_at INTEGER NOT NULL,
+         created_at INTEGER NOT NULL,
+         PRIMARY KEY (user_id, token_hash)
+       )`,
+      `INSERT INTO nav_category_unlocks_multi (user_id, category_id, token_hash, expires_at, created_at)
+       SELECT user_id, category_id, token_hash, expires_at, created_at FROM nav_category_unlocks`,
+      `DROP TABLE nav_category_unlocks`,
+      `ALTER TABLE nav_category_unlocks_multi RENAME TO nav_category_unlocks`,
+      `CREATE INDEX idx_nav_unlocks_expiry ON nav_category_unlocks(expires_at)`,
+      `CREATE INDEX idx_nav_unlocks_category ON nav_category_unlocks(user_id, category_id, expires_at)`,
+    ],
+  },
+  {
+    version: 512,
+    statements: NAV_ICON_DELETION_STATEMENTS,
+  },
+  {
+    version: 513,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS nav_visit_batches (
+        user_id TEXT NOT NULL,
+        batch_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, batch_id)
+      )`,
+    ],
+  },
+  {
+    version: 514,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS nav_link_tags (
+        user_id TEXT NOT NULL,
+        link_id TEXT NOT NULL,
+        tag TEXT NOT NULL,
+        PRIMARY KEY (user_id, link_id, tag)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_nav_link_tags_user_tag
+         ON nav_link_tags(user_id, tag, link_id)`,
+    ],
+  },
+  {
+    version: 515,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS nav_trash (
+        user_id TEXT NOT NULL,
+        link_id TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        deleted_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, link_id)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_nav_trash_user_time
+         ON nav_trash(user_id, deleted_at)`,
+    ],
+  },
+  {
+    version: 516,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS nav_link_health (
+        user_id TEXT NOT NULL,
+        link_id TEXT NOT NULL,
+        level TEXT NOT NULL,
+        status INTEGER,
+        error_code TEXT,
+        checked_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, link_id)
+      )`,
+      `CREATE TABLE IF NOT EXISTS nav_health_runs (
+        user_id TEXT PRIMARY KEY,
+        last_run_at INTEGER NOT NULL,
+        cursor TEXT NOT NULL DEFAULT ''
+      )`,
+    ],
+  },
+  {
+    version: 517,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS nav_api_tokens (
+        user_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        token_hash TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        last_used_at INTEGER,
+        PRIMARY KEY (user_id, id),
+        UNIQUE (token_hash)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_nav_api_tokens_user
+         ON nav_api_tokens(user_id, created_at DESC)`,
+    ],
+  },
+  {
+    version: 518,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS nav_collections (
+        user_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        slug TEXT NOT NULL,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        category_id TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, id),
+        UNIQUE (slug)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_nav_collections_user
+         ON nav_collections(user_id, created_at DESC)`,
+    ],
+  },
+  {
+    version: 519,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS nav_archives (
+        user_id TEXT NOT NULL,
+        link_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        object_key TEXT NOT NULL,
+        content_type TEXT NOT NULL,
+        content_text TEXT NOT NULL,
+        byte_size INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, link_id)
+      )`,
+      `CREATE TABLE IF NOT EXISTS nav_highlights (
+        user_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        link_id TEXT NOT NULL,
+        quote TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, id)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_nav_highlights_link
+         ON nav_highlights(user_id, link_id, created_at)`,
+      `CREATE VIRTUAL TABLE IF NOT EXISTS nav_archive_fts USING fts5(link_id, user_id, text, tokenize='unicode61')`,
     ],
   },
 ]

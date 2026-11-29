@@ -1,5 +1,5 @@
 import { ApiError } from '../lib/errors'
-import { assertAttemptBudget, assertNotLocked, clearLoginFailures, recordLoginFailure } from '../lib/throttle'
+import { assertAttemptBudget, assertNotLocked, clearLoginFailures, recordLoginFailure, ThrottleError, type AttemptBudgetTarget } from '../lib/throttle'
 import { hashPassword, verifyPassword } from '../lib/password'
 import { sha256Hex, timingSafeEqual, toBase64Url } from '../lib/encoding'
 import { NAV_LIMITS, type NavCategory, type NavPasswordMode } from '@shared/nav/model'
@@ -40,6 +40,8 @@ export function rowToCategory(row: NavCategoryRow): NavCategory {
 
 export const UNLOCK_TTL_MS = 12 * 60 * 60 * 1000
 
+const UNLOCK_BUDGET_WINDOW_MS = 60 * 60 * 1000
+
 function unlockTargets(userId: string, categoryId: string, clientIp: string, sharedSecret: boolean) {
   return [
     { key: `nav-unlock:${userId}:${categoryId}`, freeFails: 5 },
@@ -47,8 +49,57 @@ function unlockTargets(userId: string, categoryId: string, clientIp: string, sha
     // A `default` folder is opened by the deployment's own password, which every such folder shares. The
     // per-category budget would let that one secret be tried against folder after folder; this counter is
     // the one that has to answer for it.
-    ...(sharedSecret ? [{ key: 'nav-unlock-default', freeFails: 30 }] : []),
+    ...(sharedSecret ? [{ key: `nav-unlock-default:${userId}:${clientIp}`, freeFails: 30 }] : []),
   ]
+}
+
+function unlockBudgets(userId: string, categoryId: string, clientIp: string, sharedSecret: boolean): AttemptBudgetTarget[] {
+  const windowMs = UNLOCK_BUDGET_WINDOW_MS
+  return [
+    { key: `nav-unlock:${userId}:${categoryId}`, maxAttempts: 5, windowMs },
+    { key: `nav-unlock-ip:${clientIp}`, maxAttempts: 20, windowMs },
+    ...(sharedSecret ? [{ key: `nav-unlock-default:${userId}:${clientIp}`, maxAttempts: 30, windowMs }] : []),
+  ]
+}
+
+/**
+ * Atomically spends one password-verification attempt before the caller verifies the secret.
+ *
+ * The UPDATE refuses both an active lock and the attempt beyond the ceiling. Returning no row is
+ * therefore a denial, not a budget that was consumed; the caller must not run password verification.
+ */
+export async function reserveUnlockAttempt(
+  db: D1Database,
+  userId: string,
+  categoryId: string,
+  clientIp: string,
+  sharedSecret = false,
+): Promise<void> {
+  const targets = unlockBudgets(userId, categoryId, clientIp, sharedSecret)
+  const now = Date.now()
+  const sql = `
+    INSERT INTO login_attempts (key, fails, last_fail_at, locked_until)
+    VALUES (?1, 1, ?2, NULL)
+    ON CONFLICT(key) DO UPDATE SET
+      fails = CASE WHEN ?2 - last_fail_at >= ?4 THEN 1 ELSE fails + 1 END,
+      last_fail_at = ?2,
+      locked_until = CASE
+        WHEN ?2 - login_attempts.last_fail_at >= ?4 THEN NULL
+        WHEN login_attempts.fails + 1 > ?3 THEN ?2 + ?4
+        ELSE NULL
+      END
+    WHERE locked_until IS NULL OR locked_until <= ?2
+    RETURNING locked_until`
+  await assertAttemptBudget(async () => {
+    const results = await db.batch<{ locked_until: number | null }>(targets.map((target) =>
+      db.prepare(sql).bind(target.key, now, target.maxAttempts, target.windowMs),
+    ))
+    const denied = results.some((result) => {
+      const lockedUntil = result.results?.[0]?.locked_until
+      return !result.results?.length || Boolean(lockedUntil && lockedUntil > now)
+    })
+    if (denied) throw new ThrottleError(UNLOCK_BUDGET_WINDOW_MS)
+  }, 'Too many category password attempts')
 }
 
 export async function assertUnlockAllowed(db: D1Database, userId: string, categoryId: string, clientIp: string, sharedSecret = false): Promise<void> {
@@ -114,13 +165,22 @@ export async function createCategoryUnlock(
   const bytes = new Uint8Array(32)
   crypto.getRandomValues(bytes)
   const token = toBase64Url(bytes)
-  const expiresAt = Date.now() + UNLOCK_TTL_MS
-  await db
-    .prepare(`INSERT INTO nav_category_unlocks (user_id, category_id, token_hash, expires_at, created_at)
-      VALUES (?1, ?2, ?3, ?4, ?5)
-      ON CONFLICT(user_id, category_id) DO UPDATE SET token_hash = excluded.token_hash, expires_at = excluded.expires_at, created_at = excluded.created_at`)
-    .bind(userId, categoryId, await sha256Hex(token), expiresAt, Date.now())
-    .run()
+  const now = Date.now()
+  const expiresAt = now + UNLOCK_TTL_MS
+  await db.batch([
+    db.prepare(`INSERT INTO nav_category_unlocks (user_id, category_id, token_hash, expires_at, created_at)
+      VALUES (?1, ?2, ?3, ?4, ?5)`)
+      .bind(userId, categoryId, await sha256Hex(token), expiresAt, now),
+    db.prepare(`DELETE FROM nav_category_unlocks
+      WHERE user_id = ?1 AND category_id = ?2
+        AND rowid NOT IN (
+          SELECT rowid FROM nav_category_unlocks
+           WHERE user_id = ?1 AND category_id = ?2
+           ORDER BY created_at DESC, rowid DESC
+           LIMIT ?3
+        )`)
+      .bind(userId, categoryId, NAV_LIMITS.unlockTokens),
+  ])
   return { token, expiresAt }
 }
 

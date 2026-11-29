@@ -29,6 +29,14 @@ async function flush(): Promise<void> {
   })
 }
 
+function inputValue(element: HTMLInputElement, value: string): void {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+  act(() => {
+    setter?.call(element, value)
+    element.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
 function selectValue(element: HTMLSelectElement, value: string): void {
   const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set
   act(() => {
@@ -43,6 +51,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   vi.restoreAllMocks()
+  vi.spyOn(navApi, 'webdavBackups').mockResolvedValue({ versions: [{ filename: CONFIGURED.lastFilename!, createdAt: 1 }] })
   useUi.setState({ toasts: [] })
 })
 
@@ -104,7 +113,84 @@ describe('NavBackupModal', () => {
     if (!back) throw new Error('No backup button')
     act(() => back.click())
     await flush()
-    expect(navApi.webdavBackup).toHaveBeenCalledWith({ timestamped: true })
+    expect(navApi.webdavBackup).toHaveBeenCalledWith({ timestamped: true }, [])
+  })
+
+  it('does not report backup success when the follow-up refresh fails', async () => {
+    vi.spyOn(navApi, 'backupConfig').mockResolvedValueOnce(CONFIGURED).mockRejectedValueOnce(new Error('refresh failed'))
+    vi.spyOn(navApi, 'webdavBackup').mockResolvedValue({ ok: true, filename: 'backup.json', verified: true })
+    rendered = renderElement(<NavBackupModal open onClose={vi.fn()} />)
+    await flush()
+    const backup = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === t('nav.backup.now'))
+    if (!backup) throw new Error('No backup button')
+    act(() => backup.click())
+    await flush()
+    expect(document.body.textContent).toContain('refresh failed')
+    expect(document.body.textContent).not.toContain(t('nav.backup.backup_ok', { name: 'backup.json' }))
+  })
+
+  it('lists remote versions, refreshes them and keeps an explicit selection', async () => {
+    vi.spyOn(navApi, 'backupConfig').mockResolvedValue(CONFIGURED)
+    const older = 'inkstone-nav-backup_2025-12-31_00-00-00.json'
+    const latest = 'inkstone-nav-backup_2026-01-02_00-00-00.json'
+    const list = vi.spyOn(navApi, 'webdavBackups').mockResolvedValue({
+      versions: [{ filename: CONFIGURED.lastFilename!, createdAt: 1 }, { filename: older, createdAt: 0 }],
+    })
+    rendered = renderElement(<NavBackupModal open onClose={vi.fn()} />)
+    await flush()
+
+    const select = document.querySelector(`select[aria-label="${t('nav.backup.restore_hint')}"]`) as HTMLSelectElement | null
+    if (!select) throw new Error('No backup version select')
+    expect([...select.options].map((option) => option.value)).toEqual(['', CONFIGURED.lastFilename, older])
+    selectValue(select, older)
+    expect(select.value).toBe(older)
+
+    list.mockResolvedValue({ versions: [{ filename: latest, createdAt: 2 }, { filename: older, createdAt: 0 }] })
+    const refresh = document.querySelector<HTMLButtonElement>(`button[aria-label="${t('nav.refresh')}"]`)
+    if (!refresh) throw new Error('No refresh versions button')
+    act(() => refresh.click())
+    await flush()
+    expect(list).toHaveBeenCalledTimes(2)
+    expect([...select.options].map((option) => option.value)).toEqual(['', latest, older])
+    expect(select.value).toBe(older)
+  })
+
+  it('shows a visible version-list failure and retries it', async () => {
+    vi.spyOn(navApi, 'backupConfig').mockResolvedValue(CONFIGURED)
+    const list = vi.spyOn(navApi, 'webdavBackups')
+      .mockRejectedValueOnce(new Error('listing failed'))
+      .mockResolvedValueOnce({ versions: [{ filename: CONFIGURED.lastFilename!, createdAt: 1 }] })
+    rendered = renderElement(<NavBackupModal open onClose={vi.fn()} />)
+    await flush()
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('listing failed')
+
+    const retry = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === t('nav.retry'))
+    if (!retry) throw new Error('No retry versions button')
+    act(() => retry.click())
+    await flush()
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(document.querySelector('[role="alert"]')).toBeNull()
+  })
+
+  it('lists remote versions with temporary credentials when no target is stored', async () => {
+    vi.spyOn(navApi, 'backupConfig').mockResolvedValue({ ...DEFAULT_NAV_BACKUP_STATE, url: '', username: '', hasPassword: false })
+    const list = vi.spyOn(navApi, 'webdavBackups').mockResolvedValue({ versions: [{ filename: CONFIGURED.lastFilename!, createdAt: 1 }] })
+    rendered = renderElement(<NavBackupModal open onClose={vi.fn()} />)
+    await flush()
+
+    const url = document.querySelector<HTMLInputElement>('input[placeholder="https://dav.example.com/root"]')!
+    const username = document.querySelector<HTMLInputElement>('input[autocomplete="username"]')!
+    const password = document.querySelector<HTMLInputElement>('input[autocomplete="current-password"]')!
+    inputValue(url, 'https://dav.example.com/root')
+    inputValue(username, 'alice')
+    inputValue(password, 'one-time-password')
+    const listButton = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === t('nav.backup.list_versions'))
+    if (!listButton) throw new Error('No list versions button')
+    act(() => listButton.click())
+    await flush()
+
+    expect(list).toHaveBeenCalledWith({ url: 'https://dav.example.com/root', username: 'alice', password: 'one-time-password' })
+    expect((document.querySelector(`select[aria-label="${t('nav.backup.restore_hint')}"]`) as HTMLSelectElement | null)?.value).toBe('')
   })
 
   it('starts with a setup form when no target exists', async () => {

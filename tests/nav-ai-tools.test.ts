@@ -4,7 +4,6 @@ import { NAV_SCHEMA_STATEMENTS } from '../src/worker/nav/schema'
 import { NavStore } from '../src/worker/nav/store'
 import { newCategoryPasswordHash, createCategoryUnlock } from '../src/worker/nav/access'
 import {
-  NavToolError,
   navCreateCategory,
   navCreateLink,
   navDeleteCategory,
@@ -13,6 +12,7 @@ import {
   navListLinks,
   navMoveLinks,
   navOverview,
+  navResolveCategory,
   navSortLinks,
   navToolScope,
   navUpdateCategory,
@@ -41,6 +41,7 @@ function context(unlockTokens: string[] = []): ToolContext {
 beforeEach(() => {
   sqlite = new DatabaseSync(':memory:')
   for (const statement of NAV_SCHEMA_STATEMENTS) sqlite.exec(statement)
+  sqlite.exec('CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
   env = testBindings(makeD1(sqlite))
 })
 
@@ -71,7 +72,8 @@ describe('navigation assistant tools', () => {
     expect(JSON.stringify(overview)).not.toContain(hidden.title)
     const categories = overview.categories as Array<Record<string, unknown>>
     expect(categories.find((category) => category.id === locked.id)).toMatchObject({ locked: true, hidden: true, linkCount: null })
-    await expect(navListLinks({ categoryName: 'Locked' }, scope)).rejects.toBeInstanceOf(NavToolError)
+    await expect(navListLinks({ categoryName: 'Locked' }, scope)).rejects.toThrow('No category matches')
+    expect(() => navResolveCategory(locked.id, scope)).toThrow('No category matches')
     await expect(navListLinks({ query: 'hidden' }, scope)).resolves.toMatchObject({ total: 0 })
   })
 
