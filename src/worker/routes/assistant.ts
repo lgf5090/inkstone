@@ -121,6 +121,7 @@ import { requireCurrentPassword } from '../lib/reauth'
 import { requireAuth } from '../middleware/auth'
 import { FORM_BODY_LIMITS, JSON_BODY_LIMITS, readFormDataWithinLimit, readJson } from '../lib/request'
 import { readBoundedBytes } from '../lib/body-stream'
+import { writeWithTimeout } from '../lib/stream-write'
 import { fetchProviderBalance, forgetBalances } from '../assistant/balance'
 import { McpError, mcpCallTool, mcpInitialize, mcpListTools, mcpProbe, mcpUrlProblem } from '../assistant/mcp-client'
 import { isExternalToolName, listMcpCatalog, loadExternalTools } from '../assistant/mcp-tools'
@@ -1660,6 +1661,7 @@ async function turnModelId(s: AssistantStore, value: unknown): Promise<string | 
 
 /** How long a turn may go without saying anything before the stream has to say something for it. */
 const KEEPALIVE_AFTER_MS = 15_000
+const STREAM_WRITE_TIMEOUT_MS = 15_000
 
 /**
  * A turn this request can already see will not start, or null when nothing stops it.
@@ -1850,25 +1852,27 @@ assistantRoutes.post('/chat', async (c) => {
   // one that sees a silent connection for long enough calls it dead and cuts it — the reader then loses
   // an answer that was still being produced. A comment frame is what SSE has for this: it carries no
   // payload, and `features/chat/stream.ts` only ever parses a frame that has a `data:` line.
+  const failWriter = () => {
+    readerGone = true
+    controller.abort()
+    void writer.abort().catch(() => undefined)
+  }
+  const writeFrame = async (frame: string): Promise<boolean> => {
+    if (readerGone) return false
+    const written = await writeWithTimeout(writer, encoder.encode(frame), STREAM_WRITE_TIMEOUT_MS)
+    if (!written) failWriter()
+    return written
+  }
   const keepalive = setInterval(() => {
     if (readerGone || Date.now() - lastFrameAt < KEEPALIVE_AFTER_MS) return
     lastFrameAt = Date.now()
-    writer.write(encoder.encode(': keepalive\n\n')).catch(() => {
-      // As with a real frame: the write failing is how a gone reader shows up here.
-      readerGone = true
-      controller.abort()
-    })
+    void writeFrame(': keepalive\n\n')
   }, KEEPALIVE_AFTER_MS)
-  const send = (payload: unknown) => {
+  const send = async (payload: unknown): Promise<boolean> => {
     if (readerGone) return false
     // A stream with anything to say does not need to say it is alive as well.
     lastFrameAt = Date.now()
-    writer.write(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`)).catch(() => {
-      // The reader is gone: stop generating rather than finish an answer no one will read.
-      readerGone = true
-      controller.abort()
-    })
-    return true
+    return await writeFrame(`data: ${JSON.stringify(payload)}\n\n`)
   }
   const run = async () => {
     try {
@@ -1931,7 +1935,7 @@ assistantRoutes.post('/chat', async (c) => {
           claimed = event.conversationId
           if (event.runToken !== undefined) claimedToken = event.runToken
         }
-        await send(event)
+        if (!await send(event)) break
       }
     } catch (error) {
       if (!(error instanceof ApiError)) {
@@ -1982,7 +1986,7 @@ async function offlineTurn(
   runner: AssistantRunner,
   conversationId: string | null,
   message: string,
-  send: (payload: unknown) => boolean,
+  send: (payload: unknown) => Promise<boolean>,
   /** The pins the turn was asked under: an offline turn is still a turn, and the transcript says so. */
   scopes: AssistantTurnScope[] = [],
   /** The files the route already proved are this account's; the offline bubble keeps them. */
