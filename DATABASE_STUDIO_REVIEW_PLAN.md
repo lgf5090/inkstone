@@ -557,10 +557,10 @@ UI 根据能力隐藏/禁用功能，并显示原因；不要让用户点击后�
 | DATA-FIX-02 | TODO | 无 | int64 精度策略与三驱动契约 | `2^53±1`、`2^63-1` 精确保留或明确拒绝 |
 | DATA-FIX-03 | DONE | 无 | 迁移/dump 截断、keyset、快照、序列保留 | 12 项迁移/8 项 UI 回归通过；快照仍受驱动限制 |
 | DATA-FIX-04 | DONE | DATA-STOP-02 | Schema round-trip、表达式/部分索引保留 | 10 项真实 SQLite 执行与 15 项约束回归通过 |
-| DATA-FIX-05 | TODO | 无 | 完整列定义 schema diff | UNIQUE/DEFAULT/CHECK/REFERENCES 不丢 |
+| DATA-FIX-05 | DONE | 无 | 完整列定义 schema diff | UNIQUE/DEFAULT/CHECK/REFERENCES 与表级约束不丢 |
 | DATA-FIX-06 | DONE | 无 | CSV 严格解析和原子导入 | 17 项通过；错误文案待 i18n 收尾 |
 | DATA-FIX-07 | TODO | DATA-FIX-01 | 参数/BLOB/bigint 统一编码 | D1 101 参数快速失败；BLOB 主键更新 |
-| DATA-FIX-08 | TODO | UI-STOP-01 | Compare 2001 探测、key 唯一、应用前重读 | 2000/2001、重复 key、并发变更 |
+| DATA-FIX-08 | DONE | UI-STOP-01 | Compare 2001 探测、key 唯一、应用前重读 | 2000/2001、重复 key、并发变更 |
 | UI-FIX-01 | TODO | UI-STOP-04 | SchemaEditor dirty 刷新/关闭保护 | 草稿不被静默覆盖 |
 | UI-FIX-02 | DONE | 无 | 部分查询结果保留、mutation 锁 | 同步 ref 锁与部分结果回归通过 |
 | UI-FIX-03 | TODO | 无 | 查询/schema/连接/AI 请求身份与取消 | 乱序/stop-restart 测试 |
@@ -715,7 +715,9 @@ npm run build
 | DATA-FIX-06 | P1 | DONE | 81ed71356 | CSV 严格解析 17 项通过 |
 | UI-FIX-02 | P1 | DONE | 378743da5 | 部分结果保留与同步执行锁通过 |
 | DATA-FIX-04 | P1 | DONE | 69d89a152 | Schema 无损与依赖对象 40 项通过 |
-| DATA-FIX-02/05/07/08 | P1 | TODO | - | - |
+| DATA-FIX-02/07 | P1 | TODO | - | - |
+| DATA-FIX-05 | P1 | DONE | 8e4d5b899 | 完整列/表约束差异 10 项通过 |
+| DATA-FIX-08 | P1 | DONE | 8e4d5b899 | Compare 截断/重复键/并发重读 14 项通过；core 47 项通过 |
 | UI-FIX-01/03/04 | P1 | TODO | - | - |
 | RES-01 | P1/P2 | DONE | b09cc2e20 | 限流/并发/导出配额 69 项通过 |
 | RES-02 | P1/P2 | DONE | b09cc2e20 | MCP 真实 tools/call 预算通过 |
