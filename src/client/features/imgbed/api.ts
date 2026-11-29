@@ -173,7 +173,8 @@ function readUploadSessions(): StoredUploadSession[] {
   try {
     const parsed = JSON.parse(localStorage.getItem(UPLOAD_SESSION_KEY) || '[]') as unknown
     return Array.isArray(parsed) ? parsed.filter((entry): entry is StoredUploadSession => Boolean(entry && typeof entry === 'object' && 'uploadId' in entry && 'fileName' in entry && 'size' in entry)) : []
-  } catch {
+  } catch (error) {
+    console.warn('[inkstone] Image bed upload sessions could not be read', error)
     return []
   }
 }

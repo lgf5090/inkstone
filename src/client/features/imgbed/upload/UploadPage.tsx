@@ -57,7 +57,10 @@ async function compressToTarget(file: File, thresholdMB: number, targetMB: numbe
     bitmap.close()
     if (!best || best.size >= file.size) return file
     return new File([best], file.name, { type: file.type })
-  } catch { return file }
+  } catch (error) {
+    console.warn('[inkstone] Image bed image compression could not be applied', error)
+    return file
+  }
 }
 
 function formatSize(bytes: number): string {
@@ -78,7 +81,8 @@ async function toWebp(file: File): Promise<File> {
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.9))
     if (!blob || blob.size >= file.size) return file
     return new File([blob], file.name.replace(/\.[^.]+$/, '.webp'), { type: 'image/webp' })
-  } catch {
+  } catch (error) {
+    console.warn('[inkstone] Image bed WebP conversion could not be applied', error)
     return file
   }
 }
@@ -135,7 +139,10 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
         if (next.page.showDirectorySuggestions && owner) {
           imgbedApi<{ tree: DirectoryNode }>('/api/imgbed/directory-tree')
             .then((result) => setDirectories(flattenDirectories(result.tree.children ?? [])))
-            .catch(() => setDirectories([]))
+            .catch((error: unknown) => {
+              console.warn('[inkstone] Image bed directory suggestions could not be loaded', error)
+              setDirectories([])
+            })
         }
         if (next.page.announcement) {
           const acknowledged = Number(localStorage.getItem('imgbed.announcementAck') ?? 0)
@@ -279,7 +286,10 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
   }
 
   const openHistory = (): void => {
-    try { setHistory(JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]') as { name: string; url: string; time: number }[]) } catch { setHistory([]) }
+    try { setHistory(JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]') as { name: string; url: string; time: number }[]) } catch (error) {
+      console.warn('[inkstone] Image bed upload history could not be read', error)
+      setHistory([])
+    }
     setHistoryOpen(true)
   }
 

@@ -374,6 +374,8 @@ export const ZH_CN_IMGBED = {
   'imgbed.error.no_channel': '没有可用的上传渠道',
   'imgbed.error.moderation': '内容审查暂时不可用，请稍后重试',
   'imgbed.error.required': '请填写必填项',
+  'imgbed.error.scope_required': '请至少选择一项 Token 权限',
+  'imgbed.settings.token_expires_invalid': '有效天数须为 1–3650 的整数',
   'imgbed.error.password_length': 'WebDAV 密码需为 8-128 个字符',
   'imgbed.common.retry': '重试',
   'imgbed.common.cancel': '取消',

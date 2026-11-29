@@ -1,7 +1,7 @@
-import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import { Button } from '../../../components/primitives'
 import { Checkbox, Field, Input, Select, Switch, Textarea } from '../../../components/form'
-import { LoadingBlock } from '../../../components/feedback'
+import { Empty, LoadingBlock } from '../../../components/feedback'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { imgbedApi } from '../api'
@@ -22,16 +22,25 @@ function useGroup<T>(group: Group): {
   saving: boolean
   save: (next?: T) => Promise<void>
   extra: Record<string, unknown>
+  error: string
+  retry: () => void
 } {
   const [value, setValue] = useState<T | null>(null)
   const [extra, setExtra] = useState<Record<string, unknown>>({})
   const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
   const toast = useUi((state) => state.toast)
-  useEffect(() => {
+  const load = useCallback((): void => {
+    setError('')
     imgbedApi<{ value: T } & Record<string, unknown>>(`/api/imgbed/settings/${group}`)
       .then((result) => { setValue(result.value); setExtra(result as unknown as Record<string, unknown>) })
-      .catch((error: Error) => toast({ title: error.message, tone: 'danger' }))
-  }, [group])
+      .catch((reason: unknown) => {
+        const message = reason instanceof Error ? reason.message : t('imgbed.common.error')
+        setError(message)
+        toast({ title: message, tone: 'danger' })
+      })
+  }, [group, toast])
+  useEffect(() => { load() }, [load])
   const save = async (next?: T): Promise<void> => {
     const payload = next ?? value
     if (!payload) return
@@ -42,7 +51,12 @@ function useGroup<T>(group: Group): {
     } catch (error) { toast({ title: error instanceof Error ? error.message : t('imgbed.common.error'), tone: 'danger' }) }
     finally { setSaving(false) }
   }
-  return { value, setValue, loaded: value !== null, saving, save, extra }
+  return { value, setValue, loaded: value !== null, saving, save, extra, error, retry: load }
+}
+
+function GroupLoad({ error, retry }: { error: string; retry: () => void }): ReactElement {
+  if (error) return <Empty art="search" title={error} action={<Button onClick={retry}>{t('imgbed.common.retry')}</Button>} />
+  return <LoadingBlock label={t('imgbed.common.loading')} />
 }
 
 function SaveRow({ saving, save }: { saving: boolean; save: () => Promise<void> }): ReactElement {
@@ -54,8 +68,8 @@ function Panel({ children }: { children: ReactNode }): ReactElement {
 }
 
 export function PageSettingsForm(): ReactElement {
-  const { value, setValue, loaded, saving, save } = useGroup<ImgbedPageSettings>('page')
-  if (!loaded || !value) return <LoadingBlock label={t('imgbed.common.loading')} />
+  const { value, setValue, loaded, saving, save, error, retry } = useGroup<ImgbedPageSettings>('page')
+  if (!loaded || !value) return <GroupLoad error={error} retry={retry} />
   const set = <K extends keyof ImgbedPageSettings>(key: K, next: ImgbedPageSettings[K]): void => setValue({ ...value, [key]: next })
   return (
     <Panel>
@@ -87,10 +101,10 @@ export function PageSettingsForm(): ReactElement {
 }
 
 export function UploadSettingsForm(): ReactElement {
-  const { value, setValue, loaded, saving, save } = useGroup<ImgbedUploadSettings>('upload')
+  const { value, setValue, loaded, saving, save, error, retry } = useGroup<ImgbedUploadSettings>('upload')
   const [allowedFileTypes, setAllowedFileTypes] = useState('')
   useEffect(() => { if (value) setAllowedFileTypes(value.allowedFileTypes.join(', ')) }, [loaded])
-  if (!loaded || !value) return <LoadingBlock label={t('imgbed.common.loading')} />
+  if (!loaded || !value) return <GroupLoad error={error} retry={retry} />
   const saveUpload = (): Promise<void> => save({
     ...value,
     allowedFileTypes: allowedFileTypes.split(',').map((item) => item.trim().replace(/^\./, '').toLowerCase()).filter(Boolean),
@@ -139,10 +153,10 @@ export function UploadSettingsForm(): ReactElement {
 }
 
 export function OthersSettingsForm(): ReactElement {
-  const { value, setValue, loaded, saving, save } = useGroup<ImgbedOthersSettings>('others')
+  const { value, setValue, loaded, saving, save, error, retry } = useGroup<ImgbedOthersSettings>('others')
   const [password, setPassword] = useState('')
   const [clearPassword, setClearPassword] = useState(false)
-  if (!loaded || !value) return <LoadingBlock label={t('imgbed.common.loading')} />
+  if (!loaded || !value) return <GroupLoad error={error} retry={retry} />
   const hasPassword = Boolean((value.webDAV as unknown as { hasPassword?: boolean }).hasPassword)
   return (
     <Panel>
@@ -162,10 +176,10 @@ export function OthersSettingsForm(): ReactElement {
 }
 
 export function SecuritySettingsForm(): ReactElement {
-  const { value, setValue, loaded, saving, save, extra } = useGroup<ImgbedSecuritySettings>('security')
+  const { value, setValue, loaded, saving, save, extra, error, retry } = useGroup<ImgbedSecuritySettings>('security')
   const [apiKey, setApiKey] = useState('')
   const [clearKey, setClearKey] = useState(false)
-  if (!loaded || !value) return <LoadingBlock label={t('imgbed.common.loading')} />
+  if (!loaded || !value) return <GroupLoad error={error} retry={retry} />
   const hasKey = Boolean(extra.hasModerateKey)
   return (
     <Panel>
@@ -190,14 +204,17 @@ export function SecuritySettingsForm(): ReactElement {
 interface AiModelOption { id: string; label: string; providerLabel: string }
 
 export function AiSettingsForm(): ReactElement {
-  const { value, setValue, loaded, saving, save } = useGroup<ImgbedAiSettings>('ai')
+  const { value, setValue, loaded, saving, save, error, retry } = useGroup<ImgbedAiSettings>('ai')
   const [models, setModels] = useState<AiModelOption[]>([])
   const [preferred, setPreferred] = useState('')
   useEffect(() => {
-    imgbedApi<{ models: AiModelOption[] }>('/api/imgbed/ai/tags').then((result) => setModels(result.models)).catch(() => setModels([]))
+    imgbedApi<{ models: AiModelOption[] }>('/api/imgbed/ai/tags').then((result) => setModels(result.models)).catch((error: unknown) => {
+      console.warn('[inkstone] Image bed AI models could not be loaded', error)
+      setModels([])
+    })
   }, [])
   useEffect(() => { if (value) setPreferred(value.preferredTags.join(', ')) }, [loaded])
-  if (!loaded || !value) return <LoadingBlock label={t('imgbed.common.loading')} />
+  if (!loaded || !value) return <GroupLoad error={error} retry={retry} />
   return (
     <Panel>
       <div className="grid gap-3 md:grid-cols-2">

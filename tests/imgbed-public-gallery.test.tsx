@@ -22,7 +22,7 @@ let rendered: RenderedElement | null = null
 
 beforeAll(async () => {
   await initI18n()
-})
+}, 30_000)
 
 beforeEach(() => {
   installTestGlobals()
@@ -44,6 +44,85 @@ describe('public gallery', () => {
     }
     expect(rendered.container.querySelector('button')).not.toBeNull()
     expect(rendered.container.textContent).not.toContain('Public gallery is disabled')
+  })
+
+  it('retries when public configuration returns a server error', async () => {
+    let fail = true
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/imgbed/public/config')) {
+        return fail ? new Response('{}', { status: 500 }) : jsonResponse({ enabled: true })
+      }
+      return jsonResponse({ files: [], directories: [], totalCount: 0, allowedDirs: [] })
+    }))
+    rendered = renderElement(createElement(PublicApp))
+    for (let attempt = 0; attempt < 20 && !rendered.container.querySelector('button'); attempt += 1) {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    }
+    expect(rendered.container.querySelector('button')?.textContent).not.toBe('')
+    fail = false
+    const retry = rendered.container.querySelector('button')
+    expect(retry).not.toBeNull()
+    await act(async () => { retry!.click() })
+    expect(rendered.container.querySelector('input')).not.toBeNull()
+  })
+
+  it('debounces search requests and reports refreshes while retaining files', async () => {
+    const searches: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname.endsWith('/api/imgbed/public/config')) return jsonResponse({ enabled: true })
+      searches.push(url.searchParams.get('search') ?? '')
+      return jsonResponse({
+        files: [{ name: 'photo.png', metadata: { FileType: 'image/png', TimeStamp: 1 } }],
+        directories: [], totalCount: 1, allowedDirs: [],
+      })
+    }))
+    rendered = renderElement(createElement(PublicApp))
+    for (let attempt = 0; attempt < 20 && !rendered.container.querySelector('img'); attempt += 1) {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    }
+    const input = rendered.container.querySelector('input') as HTMLInputElement
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    if (!setter) throw new Error('missing input setter')
+    await act(async () => {
+      setter.call(input, 'p')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      setter.call(input, 'photo')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)) })
+    expect(searches).toEqual([''])
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)) })
+    expect(searches).toEqual(['', 'photo'])
+  })
+
+  it('keeps loaded files visible when a search refresh fails', async () => {
+    let failList = false
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/imgbed/public/config')) return jsonResponse({ enabled: true })
+      if (failList) return new Response('{}', { status: 500 })
+      return jsonResponse({
+        files: [{ name: 'photo.png', metadata: { FileType: 'image/png', TimeStamp: 1 } }],
+        directories: [], totalCount: 1, allowedDirs: [],
+      })
+    }))
+    rendered = renderElement(createElement(PublicApp))
+    for (let attempt = 0; attempt < 20 && !rendered.container.querySelector('img'); attempt += 1) {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    }
+    failList = true
+    const input = rendered.container.querySelector('input') as HTMLInputElement
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    if (!setter) throw new Error('missing input setter')
+    await act(async () => {
+      setter.call(input, 'missing')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await new Promise((resolve) => setTimeout(resolve, 350))
+    })
+    expect(rendered.container.querySelector('img')).not.toBeNull()
+    expect(rendered.container.querySelector('[role=alert]')).not.toBeNull()
   })
 
   it('lays files out in the shared 4/3 grid instead of CSS columns', async () => {

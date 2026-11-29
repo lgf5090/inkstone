@@ -374,6 +374,8 @@ export const EN_US_IMGBED = {
   'imgbed.error.no_channel': 'No upload channel is available',
   'imgbed.error.moderation': 'Content moderation is unavailable; try again later',
   'imgbed.error.required': 'Fill in the required fields',
+  'imgbed.error.scope_required': 'Select at least one token scope',
+  'imgbed.settings.token_expires_invalid': 'Validity must be a whole number from 1 to 3650 days',
   'imgbed.error.password_length': 'The WebDAV password must be 8-128 characters',
   'imgbed.common.retry': 'Retry',
   'imgbed.common.cancel': 'Cancel',

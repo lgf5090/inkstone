@@ -33,7 +33,8 @@ function readCollapsed(): Set<string> {
   try {
     const parsed = JSON.parse(localStorage.getItem(TAG_STORAGE_KEY) || '[]') as unknown
     return new Set(Array.isArray(parsed) ? parsed.filter((value): value is string => typeof value === 'string') : [])
-  } catch {
+  } catch (error) {
+    console.warn('[inkstone] Image bed tag tree preferences could not be read', error)
     return new Set()
   }
 }
