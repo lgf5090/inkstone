@@ -12,7 +12,7 @@ import { toMemoAttachmentView, type MemoAttachmentRow } from '../attachments'
 
 export const BATCH_ID_CHUNK = 90
 
-export const MEMO_COLUMNS = `i.id, i.user_id, i.space_id, i.parent_id, i.content, i.content_search,
+export const MEMO_COLUMNS = `i.id, i.user_id, i.space_id, i.parent_id, i.content,
   i.title, i.snippet, i.visibility, i.state, i.pinned, i.has_link, i.has_code, i.has_task_list,
   i.has_incomplete_tasks, i.has_location, i.location_placeholder, i.latitude, i.longitude, i.encrypted,
   i.content_cipher, i.rev, i.source, i.word_count, i.created_at, i.updated_at, i.deleted_at`
@@ -27,7 +27,6 @@ export interface MemoRow {
   space_id: string | null
   parent_id: string | null
   content: string
-  content_search: string
   title: string
   snippet: string
   visibility: MemoVisibility

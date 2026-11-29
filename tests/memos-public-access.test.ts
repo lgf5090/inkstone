@@ -30,10 +30,10 @@ beforeAll(async () => {
   ).run(USER, now, now)
   sqlite.prepare(
     `INSERT INTO memos_items (
-       id, user_id, space_id, parent_id, content, content_search, title, snippet, visibility,
+       id, user_id, space_id, parent_id, content, title, snippet, visibility,
        state, pinned, has_link, has_code, has_task_list, has_incomplete_tasks, has_location,
        location_placeholder, latitude, longitude, rev, created_at, updated_at
-     ) VALUES (?, ?, NULL, NULL, 'Shared body', 'shared body', 'Shared body', '', 'public',
+     ) VALUES (?, ?, NULL, NULL, 'Shared body', 'Shared body', '', 'public',
        'normal', 0, 0, 0, 0, 0, 0, NULL, NULL, NULL, 1, ?, ?)`,
   ).run(MEMO, USER, now, now)
   sqlite.prepare(

@@ -149,16 +149,16 @@ export async function createMemo(
     db
       .prepare(
         `INSERT INTO memos_items (
-           id, user_id, space_id, parent_id, content, content_search, title, snippet,
+           id, user_id, space_id, parent_id, content, title, snippet,
            visibility, state, pinned, has_link, has_code, has_task_list, has_incomplete_tasks,
            has_location, location_placeholder, latitude, longitude, encrypted, content_cipher,
            rev, created_at, updated_at
          ) SELECT
-           ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'normal', 0, ?10, ?11, ?12, ?13,
-           ?14, ?15, ?16, ?17, ?18, ?19, 1, ?20, ?21
+           ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'normal', 0, ?9, ?10, ?11, ?12,
+           ?13, ?14, ?15, ?16, ?17, ?18, 1, ?19, ?20
          WHERE NOT EXISTS (SELECT 1 FROM memos_items WHERE id = ?1)
-           AND (SELECT COUNT(*) FROM memos_attachments a JOIN json_each(?22) j ON j.value = a.id
-                 WHERE a.user_id = ?2 AND a.memo_id IS NULL) = ?23`,
+           AND (SELECT COUNT(*) FROM memos_attachments a JOIN json_each(?21) j ON j.value = a.id
+                 WHERE a.user_id = ?2 AND a.memo_id IS NULL) = ?22`,
       )
       .bind(
         id,
@@ -166,7 +166,6 @@ export async function createMemo(
         spaceId,
         parent?.id ?? null,
         content,
-        derived.contentSearch,
         derived.title,
         derived.snippet,
         visibility,
@@ -329,12 +328,11 @@ export async function patchMemo(
   const nextRev = current.rev + 1
   const changeAt = nowSeconds()
 
-  // A sealed memo keeps none of the plaintext-derived metadata: no title, snippet, search text or
-  // feature flags that were computed before the seal. The tags are structure the reader chose to
-  // keep, so they survive unless the browser sent a new set.
+  // A sealed memo keeps none of the plaintext-derived metadata: no title, snippet or feature flags
+  // that were computed before the seal. The tags are structure the reader chose to keep, so they
+  // survive unless the browser sent a new set.
   const title = encrypted ? '' : derived?.title ?? current.title
   const snippet = encrypted ? '' : derived?.snippet ?? current.snippet
-  const contentSearch = encrypted ? '' : derived?.contentSearch ?? current.content_search
   const hasLink = encrypted ? false : (derived ? derived.hasLink : Boolean(current.has_link))
   const hasCode = encrypted ? false : (derived ? derived.hasCode : Boolean(current.has_code))
   const hasTaskList = encrypted ? false : (derived ? derived.hasTaskList : Boolean(current.has_task_list))
@@ -370,18 +368,17 @@ export async function patchMemo(
     db
       .prepare(
         `UPDATE memos_items
-            SET content = ?1, content_search = ?2, title = ?3, snippet = ?4, visibility = ?5,
-                state = ?6, pinned = ?7, has_link = ?8, has_code = ?9, has_task_list = ?10,
-                has_incomplete_tasks = ?11, has_location = ?12, location_placeholder = ?13,
-                latitude = ?14, longitude = ?15, rev = ?16, created_at = ?17, updated_at = ?18,
-                space_id = ?19, encrypted = ?20, content_cipher = ?21
-          WHERE id = ?22 AND user_id = ?23 AND rev = ?24
-            AND (SELECT COUNT(*) FROM memos_attachments a JOIN json_each(?25) j ON j.value = a.id
-                  WHERE a.user_id = ?23 AND (a.memo_id IS NULL OR a.memo_id = ?22)) = ?26`,
+            SET content = ?1, title = ?2, snippet = ?3, visibility = ?4,
+                state = ?5, pinned = ?6, has_link = ?7, has_code = ?8, has_task_list = ?9,
+                has_incomplete_tasks = ?10, has_location = ?11, location_placeholder = ?12,
+                latitude = ?13, longitude = ?14, rev = ?15, created_at = ?16, updated_at = ?17,
+                space_id = ?18, encrypted = ?19, content_cipher = ?20
+          WHERE id = ?21 AND user_id = ?22 AND rev = ?23
+            AND (SELECT COUNT(*) FROM memos_attachments a JOIN json_each(?24) j ON j.value = a.id
+                  WHERE a.user_id = ?22 AND (a.memo_id IS NULL OR a.memo_id = ?21)) = ?25`,
       )
       .bind(
         content,
-        contentSearch,
         title,
         snippet,
         visibility,

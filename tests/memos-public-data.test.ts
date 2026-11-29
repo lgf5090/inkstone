@@ -81,17 +81,16 @@ function insertMemo(id: string, options: MemoSeed = {}): void {
   const content = options.content ?? `content ${id}`
   sqlite.prepare(
     `INSERT INTO memos_items (
-       id, user_id, space_id, parent_id, content, content_search, title, snippet,
+       id, user_id, space_id, parent_id, content, title, snippet,
        visibility, state, pinned, has_link, has_code, has_task_list, has_incomplete_tasks,
        has_location, location_placeholder, latitude, longitude, rev, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, 1, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, 1, ?, ?)`,
   ).run(
     id,
     options.userId ?? ALICE,
     options.spaceId ?? null,
     options.parentId ?? null,
     content,
-    content.toLowerCase(),
     '',
     content,
     options.visibility ?? 'public',

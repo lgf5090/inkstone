@@ -68,10 +68,10 @@ function insertMemo(seed: MemoSeed): void {
   const createdAt = seed.createdAt ?? 1_000
   sqlite.prepare(
     `INSERT INTO memos_items (
-       id, user_id, space_id, parent_id, content, content_search, title, snippet,
+       id, user_id, space_id, parent_id, content, title, snippet,
        visibility, state, pinned, has_link, has_code, has_task_list, has_incomplete_tasks,
        has_location, rev, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, '', '', '', '', 'private', ?, 0, ?, ?, ?, ?, 0, 1, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, '', '', '', 'private', ?, 0, ?, ?, ?, ?, 0, 1, ?, ?)`,
   ).run(
     seed.id,
     seed.userId ?? OWNER,

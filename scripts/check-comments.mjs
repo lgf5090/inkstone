@@ -42922,9 +42922,9 @@ const allowed = new Map([
     "// The plaintext that accompanies a seal is only a size check; the row keeps the ciphertext alone.",
     "// The plaintext itself never travels with a patch: `content` is checked only for its size ceiling,",
     "// and the sealed value is what the row keeps.",
-    "// A sealed memo keeps none of the plaintext-derived metadata: no title, snippet, search text or",
-    "// feature flags that were computed before the seal. The tags are structure the reader chose to",
-    "// keep, so they survive unless the browser sent a new set.",
+    "// A sealed memo keeps none of the plaintext-derived metadata: no title, snippet or feature flags",
+    "// that were computed before the seal. The tags are structure the reader chose to keep, so they",
+    "// survive unless the browser sent a new set.",
   ]],
   ["src/worker/memos/webhooks.ts", [
     "/**\n * Standard Webhooks signs `id.timestamp.body` with the decoded secret, and the versioned prefix is what\n * lets a receiver tell which scheme produced the value. The body is the JSON exactly as sent, so a\n * re-serialised copy at the receiver would not verify.\n */",

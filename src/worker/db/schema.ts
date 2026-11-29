@@ -5660,6 +5660,34 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
       `CREATE INDEX idx_memos_tokens_user ON memos_tokens(user_id)`,
     ],
   },
+  {
+    version: 522,
+    statements: [
+      `CREATE VIRTUAL TABLE IF NOT EXISTS memos_fts USING fts5(
+         id UNINDEXED,
+         user_id UNINDEXED,
+         content,
+         tokenize = 'trigram'
+       )`,
+      `CREATE TRIGGER IF NOT EXISTS memos_items_fts_insert AFTER INSERT ON memos_items BEGIN
+        INSERT INTO memos_fts(rowid, id, user_id, content)
+        VALUES (new.rowid, new.id, new.user_id, new.content);
+      END`,
+      `CREATE TRIGGER IF NOT EXISTS memos_items_fts_delete AFTER DELETE ON memos_items BEGIN
+        DELETE FROM memos_fts WHERE rowid = old.rowid;
+      END`,
+      `CREATE TRIGGER IF NOT EXISTS memos_items_fts_update AFTER UPDATE OF content ON memos_items BEGIN
+        DELETE FROM memos_fts WHERE rowid = old.rowid;
+        INSERT INTO memos_fts(rowid, id, user_id, content)
+        VALUES (new.rowid, new.id, new.user_id, new.content);
+      END`,
+      `INSERT INTO memos_fts(rowid, id, user_id, content)
+       SELECT rowid, id, user_id, content FROM memos_items`,
+      `ALTER TABLE memos_items DROP COLUMN content_search`,
+      `CREATE INDEX IF NOT EXISTS idx_memos_relations_related
+         ON memos_relations(related_memo_id, memo_id)`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
@@ -6015,6 +6043,7 @@ async function createSchema(db: D1Database): Promise<DatabaseState> {
   // table since before any version number was spent on it.
   await migrateTaskReminders(db)
   await applyMigrations(db)
+  await dropMemosSearchCopyColumn(db)
   await backfillNoteProperties(db)
   await backfillNoteTaskReminders(db)
   await repairReaderBookTenantKey(db)
@@ -6048,6 +6077,13 @@ async function createSchema(db: D1Database): Promise<DatabaseState> {
     ftsEnabled: state.ftsEnabled,
   }))
   return state
+}
+
+async function dropMemosSearchCopyColumn(db: D1Database): Promise<void> {
+  const { results } = await db.prepare('PRAGMA table_info(memos_items)').all<{ name: string }>()
+  if (results.some((column) => column.name === 'content_search')) {
+    await db.prepare('ALTER TABLE memos_items DROP COLUMN content_search').run()
+  }
 }
 
 async function upgradeFtsIdentifiers(db: D1Database): Promise<void> {

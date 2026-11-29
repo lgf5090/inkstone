@@ -127,7 +127,8 @@ describe('migration 145', () => {
     await reboot(sqlite)
 
     expect(tablesOf(sqlite).has('memos_items')).toBe(true)
-    expect(columnsOf(sqlite, 'memos_items').has('content_search')).toBe(true)
+    expect(tablesOf(sqlite).has('memos_fts')).toBe(true)
+    expect(columnsOf(sqlite, 'memos_items').has('content_search')).toBe(false)
     for (const index of MEMOS_REQUIRED_INDEXES.filter((name) => name.startsWith('idx_memos_user_') || name === 'idx_memos_parent' || name === 'idx_memos_public')) {
       expect(indexesOf(sqlite).has(index)).toBe(true)
     }

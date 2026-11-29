@@ -42,6 +42,28 @@ export const MEMOS_SCHEMA_STATEMENTS: readonly string[] = [
     deleted_at INTEGER
   )`,
 
+  `CREATE VIRTUAL TABLE IF NOT EXISTS memos_fts USING fts5(
+    id UNINDEXED,
+    user_id UNINDEXED,
+    content,
+    tokenize = 'trigram'
+  )`,
+
+  `CREATE TRIGGER IF NOT EXISTS memos_items_fts_insert AFTER INSERT ON memos_items BEGIN
+    INSERT INTO memos_fts(rowid, id, user_id, content)
+    VALUES (new.rowid, new.id, new.user_id, new.content);
+  END`,
+
+  `CREATE TRIGGER IF NOT EXISTS memos_items_fts_delete AFTER DELETE ON memos_items BEGIN
+    DELETE FROM memos_fts WHERE rowid = old.rowid;
+  END`,
+
+  `CREATE TRIGGER IF NOT EXISTS memos_items_fts_update AFTER UPDATE OF content ON memos_items BEGIN
+    DELETE FROM memos_fts WHERE rowid = old.rowid;
+    INSERT INTO memos_fts(rowid, id, user_id, content)
+    VALUES (new.rowid, new.id, new.user_id, new.content);
+  END`,
+
   `CREATE TABLE IF NOT EXISTS memos_versions (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
@@ -222,6 +244,8 @@ export const MEMOS_SCHEMA_STATEMENTS: readonly string[] = [
     ON memos_attachments(memo_id)`,
   `CREATE INDEX IF NOT EXISTS idx_memos_attachments_motion
     ON memos_attachments(motion_group_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_memos_relations_related
+    ON memos_relations(related_memo_id, memo_id)`,
   `CREATE INDEX IF NOT EXISTS idx_memos_reactions_memo
     ON memos_reactions(memo_id)`,
   `CREATE INDEX IF NOT EXISTS idx_memos_shares_memo
@@ -242,6 +266,7 @@ export const MEMOS_SCHEMA_STATEMENTS: readonly string[] = [
 
 export const MEMOS_REQUIRED_TABLES: readonly string[] = [
   'memos_items',
+  'memos_fts',
   'memos_versions',
   'memos_spaces',
   'memos_tags',
@@ -269,6 +294,7 @@ export const MEMOS_REQUIRED_INDEXES: readonly string[] = [
   'idx_memos_versions_memo',
   'idx_memos_versions_created',
   'idx_memos_tags_tag',
+  'idx_memos_relations_related',
   'idx_memos_attachments_user',
   'idx_memos_attachments_memo',
   'idx_memos_attachments_motion',
@@ -285,7 +311,7 @@ export const MEMOS_REQUIRED_INDEXES: readonly string[] = [
 export const MEMOS_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   memos_spaces: ['id', 'user_id', 'title', 'description', 'icon', 'created_at', 'updated_at'],
   memos_items: [
-    'id', 'user_id', 'space_id', 'parent_id', 'content', 'content_search', 'title', 'snippet',
+    'id', 'user_id', 'space_id', 'parent_id', 'content', 'title', 'snippet',
     'visibility', 'state', 'pinned', 'has_link', 'has_code', 'has_task_list', 'has_incomplete_tasks',
     'has_location', 'location_placeholder', 'latitude', 'longitude', 'encrypted', 'content_cipher',
     'rev', 'source', 'word_count', 'created_at', 'updated_at', 'deleted_at',
@@ -293,6 +319,7 @@ export const MEMOS_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
   memos_versions: [
     'id', 'user_id', 'memo_id', 'rev', 'content', 'content_cipher', 'encrypted', 'tags_json', 'created_at',
   ],
+  memos_fts: ['id', 'user_id', 'content'],
   memos_tags: ['memo_id', 'tag'],
   memos_relations: ['memo_id', 'related_memo_id', 'created_at'],
   memos_reactions: ['id', 'user_id', 'memo_id', 'type', 'created_at'],

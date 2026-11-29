@@ -25,7 +25,7 @@ export interface MemoFilterSqlPlan {
   pushdown: MemoFilterSql | null
 }
 
-const TEXT_SEARCH = 'i.content_search'
+const TEXT_SEARCH = 'i.content'
 
 function combine(parts: readonly (MemoFilterSql | null)[], operator: 'AND' | 'OR'): MemoFilterSql | null {
   const present = parts.filter((part): part is MemoFilterSql => part !== null)
@@ -258,11 +258,14 @@ function stringCall(node: MemoFilterNode, now: number): MemoFilterSql | null {
   if (!needle) return { sql: '1', params: [] }
   switch (node.method) {
     case 'contains':
-      return { sql: `(instr(${TEXT_SEARCH}, ?) > 0)`, params: [needle] }
+      if (needle.length < 3) return { sql: `(instr(lower(${TEXT_SEARCH}), ?) > 0)`, params: [needle] }
+      return {
+        sql: 'EXISTS(SELECT 1 FROM memos_fts WHERE memos_fts MATCH ? AND id = i.id)',
+        params: [`"${needle.replace(/"/g, '""')}"`],
+      }
     case 'startsWith':
-      return { sql: `(instr(${TEXT_SEARCH}, ?) = 1)`, params: [needle] }
     case 'endsWith':
-      return { sql: `(substr(${TEXT_SEARCH}, -length(?)) = ?)`, params: [needle, needle] }
+      return null
     default:
       // `matches` is a regular expression; SQLite has no equivalent here, so the evaluator keeps it.
       return null

@@ -260,9 +260,9 @@ describe('memo CRUD', () => {
     const boundary = await createMemo({ content: 'x'.repeat(MEMO_CONTENT_MAX_BYTES) })
     expect(new TextEncoder().encode(boundary.content).byteLength).toBe(MEMO_CONTENT_MAX_BYTES)
     const storedBytes = sqlite.prepare(
-      'SELECT LENGTH(CAST(content AS BLOB)) + LENGTH(CAST(content_search AS BLOB)) AS bytes FROM memos_items WHERE id = ?',
+      'SELECT LENGTH(CAST(content AS BLOB)) AS bytes FROM memos_items WHERE id = ?',
     ).get(boundary.id) as { bytes: number }
-    expect(storedBytes.bytes).toBeLessThanOrEqual(2_000_000)
+    expect(storedBytes.bytes).toBe(MEMO_CONTENT_MAX_BYTES)
   })
 
   it('exposes incremental changes without exposing another account', async () => {
@@ -598,6 +598,18 @@ describe('memo filters', () => {
     expect((await call('GET', '/api/memos?tz=Mars/Olympus')).status).toBe(400)
   })
 
+  it('keeps trigram search in sync through updates and deletes', async () => {
+    const memo = await createMemo({ content: 'Unique Coffee Note' })
+    expect((await listMemos(`?filter=${encodeURIComponent('content.contains("ffee")')}`)).items.map((entry) => entry.id))
+      .toEqual([memo.id])
+    expect((await call('PATCH', `/api/memos/${memo.id}`, { body: { rev: 1, content: 'Tea only' } })).status).toBe(200)
+    expect((await listMemos(`?filter=${encodeURIComponent('content.contains("ffee")')}`)).items).toEqual([])
+    expect((await listMemos(`?filter=${encodeURIComponent('content.contains("Tea")')}`)).items.map((entry) => entry.id))
+      .toEqual([memo.id])
+    expect((await call('DELETE', `/api/memos/${memo.id}?purge=1`)).status).toBe(200)
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_fts WHERE id = ?').get(memo.id)).toEqual({ count: 0 })
+  })
+
   it('paginates filtered results', async () => {
     for (let index = 0; index < 3; index++) {
       await createMemo({ content: `entry ${index} #shared`, createdAt: 1_000 + index })
@@ -851,10 +863,9 @@ describe('sealed memos', () => {
     expect(memo.contentCipher).toBe(CIPHER)
     expect(memo.tags).toEqual(['private', 'private/secret'])
 
-    const row = sqlite.prepare('SELECT content, content_search, title, snippet, content_cipher FROM memos_items WHERE id = ?')
+    const row = sqlite.prepare('SELECT content, title, snippet, content_cipher FROM memos_items WHERE id = ?')
       .get(memo.id) as Record<string, string>
     expect(row.content).toBe('')
-    expect(row.content_search).toBe('')
     expect(row.title).toBe('')
     expect(row.snippet).toBe('')
     expect(row.content_cipher).toBe(CIPHER)

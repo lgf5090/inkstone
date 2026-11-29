@@ -33,10 +33,13 @@ describe('the memo filter SQL planner', () => {
     expect(plan('has_audio').complete?.sql).toContain("a.mime LIKE 'audio/%'")
   })
 
-  it('leaves the search text to the SQL string functions', () => {
+  it('pushes substring search to trigram FTS and keeps short needles exact', () => {
     const result = plan('content.contains("coffee") && "work" in tags')
-    expect(result.complete?.sql).toContain('instr(i.content_search, ?)')
+    expect(result.complete?.sql).toContain('memos_fts MATCH ?')
     expect(result.complete?.sql).toContain('memos_tags')
-    expect(result.complete?.params).toEqual(['coffee', 'work'])
+    expect(result.complete?.params).toEqual(['"coffee"', 'work'])
+    const short = plan('content.contains("co")')
+    expect(short.complete?.sql).toContain('instr(lower(i.content), ?)')
+    expect(short.complete?.params).toEqual(['co'])
   })
 })

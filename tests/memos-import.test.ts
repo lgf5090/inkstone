@@ -575,9 +575,9 @@ describe('memo import sessions', () => {
     run(
       source,
       `INSERT INTO memos_items (
-         id, user_id, content, content_search, title, snippet, visibility, state, pinned,
+         id, user_id, content, title, snippet, visibility, state, pinned,
          encrypted, content_cipher, rev, created_at, updated_at
-       ) VALUES (?, ?, '', '', '', '', 'private', 'normal', 0, 1, ?, 1, ?, ?)`,
+       ) VALUES (?, ?, '', '', '', 'private', 'normal', 0, 1, ?, 1, ?, ?)`,
       sealedId,
       ALICE,
       ciphertext,
