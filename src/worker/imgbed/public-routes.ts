@@ -10,6 +10,7 @@ import { checkRateLimit } from '../lib/rate-limit'
 import { imgbedMetric } from './metrics'
 import { fileAccessDecision, publicDirectoryAllowed } from './access'
 import { getAlbumFiles, resolveAlbumShare } from './albums'
+import { GUEST_CLAIM_COOKIE, readGuestClaimCookie } from './guest-claims'
 import { resolveFileShare } from './shares'
 import {
   isShareToken,
@@ -50,9 +51,13 @@ imgbedPublicRoutes.get('/public/upload-config', async (c) => {
     getSettingsGroup(c.env.DB, 'page'),
     getSettingsGroup(c.env.DB, 'upload'),
   ])
+  const claim = await readGuestClaimCookie(c)
+  const hasGuestCookie = Boolean(getCookie(c, GUEST_CLAIM_COOKIE))
   return c.json({
-    enabled: upload.guestUpload.enabled,
-    folder: upload.guestUpload.folder,
+    enabled: claim ? true : !hasGuestCookie && upload.guestUpload.enabled,
+    folder: claim?.folder ?? upload.guestUpload.folder,
+    guestClaim: claim ? { folder: claim.folder, quotaBytes: claim.quotaBytes, expiresAt: claim.expiresAt } : null,
+    claimInvalid: hasGuestCookie && !claim,
     maxFileSizeMB: upload.maxFileSizeMB,
     chunkThresholdMB: upload.chunkThresholdMB,
     allowedFileTypes: upload.allowedFileTypes,
@@ -116,7 +121,7 @@ imgbedPublicRoutes.get('/public/album', async (c) => {
   return c.json({
     passwordRequired: false,
     expiresAt: share.expiresAt,
-    album: { id: share.id, name: share.name, description: share.description, coverFileId: share.coverFileId, fileCount: files.length },
+    album: { id: share.id, name: share.name, description: share.description, coverFileId: files.some((file) => file.id === share.coverFileId) ? share.coverFileId : null, fileCount: files.length },
     files: files.map((file) => publicFile(file)),
   }, 200, { 'Cache-Control': 'private, no-store' })
 })

@@ -3,6 +3,7 @@ import type { AppBindings } from '../env'
 import type { ImgbedTokenScope } from '@shared/imgbed/model'
 import { ApiError } from '../lib/errors'
 import { resolveToken, scopeAllows } from './tokens'
+import { guestClaimActorKey, readGuestClaimCookie, type GuestClaim } from './guest-claims'
 
 export interface ImgbedActor {
   kind: 'session' | 'token' | 'guest'
@@ -10,6 +11,7 @@ export interface ImgbedActor {
   role: 'owner' | 'member' | null
   scopes: ImgbedTokenScope[]
   actorKey: string
+  guestClaim?: GuestClaim
 }
 
 export type ImgbedContext = Context<AppBindings>
@@ -36,7 +38,18 @@ export async function resolveImgbedActor(c: ImgbedContext): Promise<ImgbedActor 
     }
   }
   const user = c.get('user')
-  if (!user) return null
+  if (!user) {
+    const claim = await readGuestClaimCookie(c)
+    if (!claim) return null
+    return {
+      kind: 'guest',
+      userId: guestClaimActorKey(claim.tokenHash),
+      role: null,
+      scopes: ['upload'],
+      actorKey: guestClaimActorKey(claim.tokenHash),
+      guestClaim: claim,
+    }
+  }
   return {
     kind: 'session',
     userId: user.id,

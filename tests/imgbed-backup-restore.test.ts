@@ -6,7 +6,6 @@ import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import { errorResponse } from '../src/worker/lib/errors'
 import { makeD1 } from './doubles/d1-sqlite'
 import { testBindings, testR2Bucket } from './doubles/bindings'
-import { createToken } from '../src/worker/imgbed/tokens'
 import { imgbedManageRoutes } from '../src/worker/imgbed/manage'
 import { insertFile } from '../src/worker/imgbed/store'
 import type { AppBindings } from '../src/worker/env'
@@ -18,13 +17,17 @@ function setup() {
   const bucket = testR2Bucket()
   const env = testBindings(db, { FILES: bucket })
   const app = new Hono<AppBindings>()
+  app.use('*', async (c, next) => {
+    if (c.req.header('x-test-user') === 'owner') c.set('user', { id: 'owner', username: 'owner', name: 'owner', avatarUrl: '', login: 'owner', role: 'owner', createdAt: 1, settingsRaw: '' })
+    await next()
+  })
   app.onError((error, c) => errorResponse(c, error))
   app.route('/api/imgbed', imgbedManageRoutes)
   return { db, env, app, bucket }
 }
 
-async function token(db: D1Database) {
-  return (await createToken(db, { name: 'restore', scopes: ['manage'], expiresAt: null, autoDelete: false, createdBy: 'owner' })).token
+function token(): string {
+  return 'owner'
 }
 
 function rawFile(id: string) {
@@ -40,9 +43,9 @@ function rawFile(id: string) {
 describe('imgbed backup restore', () => {
   it('rejects more than 50 files instead of silently truncating', async () => {
     const { db, env, app } = setup()
-    const bearer = await token(db)
+    const bearer = await token()
     const response = await app.request('/api/imgbed/manage/restore', {
-      method: 'POST', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+      method: 'POST', headers: { 'x-test-user': bearer, 'content-type': 'application/json' },
       body: JSON.stringify({ format: 'inkstone-imgbed-backup', version: 1, files: Array.from({ length: 51 }, (_, index) => rawFile(`a/${index}.png`)) }),
     }, env)
     expect(response.status).toBe(413)
@@ -51,9 +54,9 @@ describe('imgbed backup restore', () => {
 
   it('returns per-file errors while restoring valid records', async () => {
     const { db, env, app } = setup()
-    const bearer = await token(db)
+    const bearer = await token()
     const response = await app.request('/api/imgbed/manage/restore', {
-      method: 'POST', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+      method: 'POST', headers: { 'x-test-user': bearer, 'content-type': 'application/json' },
       body: JSON.stringify({ format: 'inkstone-imgbed-backup', version: 1, files: [rawFile(''), rawFile('valid.png')] }),
     }, env)
     expect(response.status).toBe(207)
@@ -73,9 +76,9 @@ describe('imgbed backup restore', () => {
       uploaderId: null, createdAt: 1, listType: 'None', label: 'None',
     })
     await db.prepare("UPDATE imgbed_files SET favorite = 1, pinned = 1, updated_at = 2 WHERE id = 'same.png'").run()
-    const bearer = await token(db)
+    const bearer = await token()
     const response = await app.request('/api/imgbed/manage/restore', {
-      method: 'POST', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+      method: 'POST', headers: { 'x-test-user': bearer, 'content-type': 'application/json' },
       body: JSON.stringify({ format: 'inkstone-imgbed-backup', version: 1, files: [rawFile('same.png')] }),
     }, env)
     expect(response.status).toBe(200)
@@ -92,14 +95,14 @@ describe('imgbed backup restore', () => {
       externalLink: 'https://example.com/checksum.png', channel: 'External', channelName: 'External', channelId: 'external',
       uploaderId: null, viewCount: 20, bandwidthBytes: 120, createdAt: 1,
     })
-    const bearer = await token(db)
-    const backupResponse = await app.request('/api/imgbed/manage/backup', { headers: { authorization: `Bearer ${bearer}` } }, env)
+    const bearer = await token()
+    const backupResponse = await app.request('/api/imgbed/manage/backup', { headers: { 'x-test-user': bearer } }, env)
     expect(backupResponse.status).toBe(200)
     const backup = await backupResponse.json() as { files: { sha256: string | null; viewCount: number; bandwidthBytes: number }[] }
     expect(backup.files[0]).toMatchObject({ sha256: checksum, viewCount: 20, bandwidthBytes: 120 })
     await db.prepare('UPDATE imgbed_files SET sha256 = NULL, view_count = 0, bandwidth_bytes = 0 WHERE id = ?1').bind('checksum.png').run()
     const restored = await app.request('/api/imgbed/manage/restore', {
-      method: 'POST', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+      method: 'POST', headers: { 'x-test-user': bearer, 'content-type': 'application/json' },
       body: JSON.stringify(backup),
     }, env)
     expect(restored.status).toBe(200)
@@ -126,8 +129,8 @@ describe('imgbed backup restore', () => {
     await db.prepare("INSERT INTO imgbed_dav_directories (path, created_at, updated_at) VALUES ('empty', 5, 6)").run()
     await db.prepare("INSERT INTO imgbed_dav_properties (path, value, updated_at) VALUES ('empty', '{\"color\":{\"name\":\"Z:color\",\"value\":\"blue\",\"xmlns\":\"urn:test\"}}', 7)").run()
 
-    const bearer = await token(db)
-    const backupResponse = await app.request('/api/imgbed/manage/backup', { headers: { authorization: `Bearer ${bearer}` } }, env)
+    const bearer = await token()
+    const backupResponse = await app.request('/api/imgbed/manage/backup', { headers: { 'x-test-user': bearer } }, env)
     expect(backupResponse.status).toBe(200)
     const rawBackup = await backupResponse.text()
     expect(rawBackup).not.toContain('secret-token-hash')
@@ -148,10 +151,10 @@ describe('imgbed backup restore', () => {
     expect(backup.shares[0]).toMatchObject({ id: 'share1', hasPassword: true })
     expect(backup.albums[0]).toMatchObject({ id: 'album1', hasPublicShare: true })
 
-    const object = await app.request('/api/imgbed/manage/backup/object?id=photo.png', { headers: { authorization: `Bearer ${bearer}` } }, env)
+    const object = await app.request('/api/imgbed/manage/backup/object?id=photo.png', { headers: { 'x-test-user': bearer } }, env)
     expect(object.status).toBe(200)
     expect(new TextDecoder().decode(new Uint8Array(await object.arrayBuffer()))).toBe('object-bytes')
-    const thumbnail = await app.request('/api/imgbed/manage/backup/object?id=photo.png&thumbnail=1', { headers: { authorization: `Bearer ${bearer}` } }, env)
+    const thumbnail = await app.request('/api/imgbed/manage/backup/object?id=photo.png&thumbnail=1', { headers: { 'x-test-user': bearer } }, env)
     expect(await thumbnail.text()).toBe('thumbnail')
     expect((await app.request('/api/imgbed/manage/backup/object?id=photo.png', {}, env)).status).toBe(401)
 
@@ -161,7 +164,7 @@ describe('imgbed backup restore', () => {
     await db.prepare('DELETE FROM imgbed_dav_properties').run()
     await db.prepare('DELETE FROM imgbed_dav_directories').run()
     const restored = await app.request('/api/imgbed/manage/restore', {
-      method: 'POST', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' }, body: JSON.stringify(backup),
+      method: 'POST', headers: { 'x-test-user': bearer, 'content-type': 'application/json' }, body: JSON.stringify(backup),
     }, env)
     expect(restored.status).toBe(200)
     expect(await db.prepare("SELECT share_token_hash, share_password_hash FROM imgbed_albums WHERE id = 'album1'").first())
@@ -175,9 +178,9 @@ describe('imgbed backup restore', () => {
 
   it('reports invalid settings groups instead of swallowing them', async () => {
     const { db, env, app } = setup()
-    const bearer = await token(db)
+    const bearer = await token()
     const response = await app.request('/api/imgbed/manage/restore', {
-      method: 'POST', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+      method: 'POST', headers: { 'x-test-user': bearer, 'content-type': 'application/json' },
       body: JSON.stringify({
         format: 'inkstone-imgbed-backup', version: 1, files: [],
         settings: { page: { urlPrefix: 'not-a-url' }, upload: { maxFileSizeMB: 123 } },

@@ -48,6 +48,7 @@ export interface ImgbedAlbum {
   id: string
   name: string
   description: string
+  coverFileId: string | null
   fileCount: number
   hasPublicShare: boolean
   shareHasPassword: boolean
@@ -59,6 +60,25 @@ export interface ImgbedAlbum {
 export interface ImgbedAlbumDetail {
   album: ImgbedAlbum
   files: ImgbedFile[]
+}
+
+export interface ImgbedGuestClaim {
+  tokenPrefix: string
+  folder: string
+  quotaBytes: number
+  expiresAt: number
+  createdAt: number
+  status: 'active' | 'expired' | 'revoked'
+  usedBytes: number
+  reservedBytes: number
+  uploadedFiles: number
+}
+
+export interface ImgbedGuestClaimSession {
+  folder: string
+  quotaBytes: number
+  expiresAt: number
+  sessionExpiresAt: number
 }
 
 export interface ImgbedStatsResponse {
@@ -112,6 +132,7 @@ export function imgbedQuery(params: Record<string, string | number | boolean | s
 
 const IMGBED_ERROR_KEYS: Record<string, MessageKey> = {
   file_too_large: 'imgbed.error.file_too_large',
+  quota_exceeded: 'imgbed.error.guest_quota',
   remote_too_large: 'imgbed.error.remote_too_large',
   invalid_file_type: 'imgbed.error.invalid_file_type',
   invalid_external_url: 'imgbed.error.external_url',
@@ -489,6 +510,31 @@ export async function imgbedAddAlbumFiles(id: string, fileIds: string[]): Promis
 export async function imgbedRemoveAlbumFiles(id: string, fileIds: string[]): Promise<number> {
   const result = await imgbedApi<{ removed: number }>(`/api/imgbed/manage/albums/${encodeURIComponent(id)}/files`, { method: 'DELETE', body: { ids: fileIds } })
   return result.removed
+}
+
+export async function imgbedOrderAlbumFiles(id: string, fileIds: string[]): Promise<ImgbedAlbumDetail> {
+  return imgbedApi(`/api/imgbed/manage/albums/${encodeURIComponent(id)}/files/order`, { method: 'PUT', body: { ids: fileIds } })
+}
+
+export async function imgbedSetAlbumCover(id: string, fileId: string | null): Promise<ImgbedAlbum> {
+  const result = await imgbedApi<{ album: ImgbedAlbum }>(`/api/imgbed/manage/albums/${encodeURIComponent(id)}/cover`, { method: 'PUT', body: { fileId } })
+  return result.album
+}
+
+export function imgbedListGuestClaims(albumId: string): Promise<ImgbedGuestClaim[]> {
+  return imgbedApi<{ claims: ImgbedGuestClaim[] }>(`/api/imgbed/manage/albums/${encodeURIComponent(albumId)}/guest-claims`).then((result) => result.claims)
+}
+
+export function imgbedCreateGuestClaim(albumId: string, input: { folder: string; quotaMB: number; expiresAt: number }): Promise<{ token: string; url: string; claim: ImgbedGuestClaim }> {
+  return imgbedApi(`/api/imgbed/manage/albums/${encodeURIComponent(albumId)}/guest-claims`, { method: 'POST', body: input })
+}
+
+export async function imgbedRevokeGuestClaim(albumId: string, tokenPrefix: string): Promise<void> {
+  await imgbedApi(`/api/imgbed/manage/albums/${encodeURIComponent(albumId)}/guest-claims/${encodeURIComponent(tokenPrefix)}`, { method: 'DELETE' })
+}
+
+export function imgbedRedeemGuestClaim(code: string): Promise<ImgbedGuestClaimSession> {
+  return imgbedApi('/api/imgbed/public/guest-claims/redeem', { method: 'POST', body: { code } })
 }
 
 export async function imgbedCreateAlbumShare(id: string, password: string, expiresAt: number | null): Promise<{ token: string; url: string }> {

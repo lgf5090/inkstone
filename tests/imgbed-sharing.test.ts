@@ -72,10 +72,14 @@ describe('imgbed sharing migrations', () => {
     expect(SCHEMA_MIGRATIONS.find((entry) => entry.version === 494)?.statements.join(' ')).toContain('CREATE TABLE IF NOT EXISTS imgbed_share_tokens')
     expect(SCHEMA_MIGRATIONS.find((entry) => entry.version === 495)?.statements.join(' ')).toContain('CREATE TABLE IF NOT EXISTS imgbed_albums')
     expect(SCHEMA_MIGRATIONS.find((entry) => entry.version === 496)?.statements.join(' ')).toContain('CREATE TABLE IF NOT EXISTS imgbed_album_files')
-    const { sqlite } = database()
+    const sqlite = new DatabaseSync(':memory:')
+    for (const migration of SCHEMA_MIGRATIONS.filter((entry) => entry.version >= 494 && entry.version <= 496)) {
+      for (const statement of migration.statements) sqlite.exec(statement)
+    }
     const columns = (table: string) => sqlite.prepare(`PRAGMA table_info(${table})`).all().map((row) => (row as { name: string }).name)
     expect(columns('imgbed_share_tokens')).toEqual(['id', 'token_hash', 'file_id', 'password_hash', 'expires_at', 'revoked_at', 'created_at'])
     expect(columns('imgbed_albums')).toContain('share_token_hash')
+    expect(columns('imgbed_albums')).not.toContain('cover_file_id')
     expect(columns('imgbed_album_files')).toEqual(['album_id', 'file_id', 'created_at'])
   })
 })

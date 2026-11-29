@@ -81,6 +81,37 @@ export const IMGBED_ALBUM_FILE_STATEMENTS: readonly string[] = [
      ON imgbed_album_files(file_id, album_id)`,
 ]
 
+export const IMGBED_ALBUM_SCHEMA_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS imgbed_albums (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    share_token_hash TEXT UNIQUE,
+    share_password_hash TEXT NOT NULL DEFAULT '',
+    share_expires_at INTEGER,
+    share_revoked_at INTEGER,
+    cover_file_id TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_imgbed_albums_updated
+     ON imgbed_albums(updated_at DESC, id)`,
+]
+
+export const IMGBED_ALBUM_FILE_SCHEMA_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS imgbed_album_files (
+    album_id TEXT NOT NULL REFERENCES imgbed_albums(id) ON DELETE CASCADE,
+    file_id TEXT NOT NULL REFERENCES imgbed_files(id) ON DELETE CASCADE ON UPDATE CASCADE,
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (album_id, file_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_imgbed_album_files_file
+     ON imgbed_album_files(file_id, album_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_imgbed_album_files_position
+     ON imgbed_album_files(album_id, position, created_at)`,
+]
+
 export const IMGBED_TAG_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS imgbed_tags (
     name TEXT PRIMARY KEY,
@@ -159,6 +190,7 @@ export const IMGBED_SCHEMA_STATEMENTS: readonly string[] = [
     uploader_id TEXT,
     favorite INTEGER NOT NULL DEFAULT 0,
     pinned INTEGER NOT NULL DEFAULT 0,
+    gallery_published INTEGER NOT NULL DEFAULT 1,
     deleted_at INTEGER,
     view_count INTEGER NOT NULL DEFAULT 0,
     bandwidth_bytes INTEGER NOT NULL DEFAULT 0,
@@ -287,8 +319,8 @@ export const IMGBED_SCHEMA_STATEMENTS: readonly string[] = [
      ON imgbed_upload_sessions(expires_at)`,
 
   ...IMGBED_SHARE_TOKEN_STATEMENTS,
-  ...IMGBED_ALBUM_STATEMENTS,
-  ...IMGBED_ALBUM_FILE_STATEMENTS,
+  ...IMGBED_ALBUM_SCHEMA_STATEMENTS,
+  ...IMGBED_ALBUM_FILE_SCHEMA_STATEMENTS,
   ...IMGBED_TAG_SCHEMA_STATEMENTS,
   ...IMGBED_GUEST_CLAIM_STATEMENTS,
   ...IMGBED_DAV_SCHEMA_STATEMENTS,
