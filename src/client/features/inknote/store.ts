@@ -19,6 +19,7 @@ import { sanitizeInknoteSettings } from '@shared/inknote/settings'
 import { DEFAULT_INKNOTE_SETTINGS } from '@shared/inknote/constants'
 import { ApiError } from '../../lib/api'
 import { t } from '../../lib/i18n'
+import { useUi } from '../../store/ui'
 import { randomLocalId } from '../../lib/random-id'
 import { deleteInknoteDraft, readInknoteDraft, writeInknoteDraft } from './drafts'
 
@@ -127,6 +128,7 @@ const syncChannel = typeof BroadcastChannel === 'undefined' ? null : new Broadca
 let autoSnapshotAt = Date.now()
 const contentVersions = new Map<string, number>()
 const coverAttemptAt = new Map<string, number>()
+const coverContentVersion = new Map<string, number>()
 const coverUploaded = new Set<string>()
 let autoSnapshotInFlight = false
 const AUTO_SNAPSHOT_RETRY_DELAY = 5 * 60 * 1000
@@ -136,8 +138,9 @@ let settingsTimer: number | undefined
 let pendingSettings: InknoteSettings | null = null
 
 async function uploadFirstPageCover(noteId: string, note: InknoteNoteMeta, page: InknotePage): Promise<void> {
+  const contentVersion = contentVersions.get(noteId) ?? 0
   const last = coverAttemptAt.get(noteId) ?? 0
-  if (note.coverAssetId || coverUploaded.has(noteId) || Date.now() - last < 10_000) return
+  if (coverContentVersion.get(noteId) === contentVersion || coverUploaded.has(noteId) || Date.now() - last < 10_000) return
   coverAttemptAt.set(noteId, Date.now())
   coverUploaded.add(noteId)
   try {
@@ -163,6 +166,8 @@ async function uploadFirstPageCover(noteId: string, note: InknoteNoteMeta, page:
         ? { ...state.library, notes: state.library.notes.map((entry) => entry.id === noteId ? { ...entry, coverAssetId: asset.id, coverUrl: asset.url } : entry) }
         : state.library,
     }))
+    coverContentVersion.set(noteId, contentVersion)
+    coverUploaded.delete(noteId)
   } catch (error) {
     coverUploaded.delete(noteId)
     console.warn('[inkstone] Could not build the note cover; the next save retries:', error)
@@ -298,6 +303,7 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
         }
       })
       syncChannel?.postMessage({ type: 'page-saved', noteId, pageId, rev: saved.rev })
+      if (saved.dropped > 0) useUi.getState().toast({ title: t('inknote.save_dropped', { count: String(saved.dropped) }), tone: 'danger' })
       if (page.position === 0) {
         const current = get()
         if (current.note?.id === noteId) void uploadFirstPageCover(noteId, current.note, page)

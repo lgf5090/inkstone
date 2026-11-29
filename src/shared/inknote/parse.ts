@@ -157,7 +157,7 @@ function parseLayerField(row: JsonRecord, layerIds: Set<string> | null): { layer
   return typeof value === 'string' && layerIds.has(value) ? { layer: value } : {}
 }
 
-function parseStroke(value: unknown, layerIds: Set<string> | null = null): InknoteStroke | null {
+function parseStroke(value: unknown, layerIds: Set<string> | null = null, onDroppedPoint?: () => void): InknoteStroke | null {
   const row = record(value)
   if (!row) return null
   const id = own(row, 'id')
@@ -171,6 +171,7 @@ function parseStroke(value: unknown, layerIds: Set<string> | null = null): Inkno
   for (const raw of rawPoints) {
     const point = parsePoint(raw)
     if (point) points.push(point)
+    else onDroppedPoint?.()
   }
   if (points.length < 1) return null
   const shapeValue = own(row, 'shape')
@@ -298,7 +299,7 @@ export function parseInknotePageContent(raw: unknown): PageParseResult {
   let dropped = 0
   let points = 0
   for (const entry of rawStrokes) {
-    const stroke = parseStroke(entry, layerIds)
+    const stroke = parseStroke(entry, layerIds, () => { dropped++ })
     if (!stroke) { dropped++; continue }
     points += stroke.points.length
     if (points > INKNOTE_LIMITS.pointsPerPage) return { ok: false, reason: 'too_large' }

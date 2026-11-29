@@ -30,6 +30,8 @@ vi.mock('./api', () => ({
   },
 }))
 
+vi.mock('./engine/renderer', () => ({ renderPageToCanvas: () => null }))
+
 function note(): InknoteNoteMeta {
   return {
     id: 'n1', notebookId: 'b1', title: 'Note', pageCount: 2, contentBytes: 10,

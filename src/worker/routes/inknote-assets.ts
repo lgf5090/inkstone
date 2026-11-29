@@ -73,7 +73,7 @@ inknoteAssetsRoutes.post('/assets', async (c) => {
     size: stored.size,
     width: stored.width,
     height: stored.height,
-    url: `/api/inknote/assets/${stored.id}`,
+    url: `/api/inknote/assets/${stored.id}${stored.kind === 'cover' ? `?v=${stored.createdAt}` : ''}`,
     createdAt: stored.createdAt,
   }, 201)
 })

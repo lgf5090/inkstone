@@ -49,6 +49,7 @@ export interface InknoteNoteReplaceBody {
 export interface InknotePageSaveResponse {
   rev: number
   updatedAt: number
+  dropped: number
 }
 
 export interface InknotePageConflict {

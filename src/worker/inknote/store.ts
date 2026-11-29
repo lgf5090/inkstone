@@ -65,7 +65,7 @@ export function toNoteMeta(row: Row): InknoteNoteMeta {
     colorTag: nullableText(row, 'color_tag'),
     pinned: number(row, 'pinned') === 1,
     coverAssetId,
-    coverUrl: coverAssetId ? `/api/inknote/assets/${coverAssetId}` : null,
+    coverUrl: coverAssetId ? `/api/inknote/assets/${coverAssetId}?v=${number(row, 'updated_at')}` : null,
     rev: number(row, 'rev'),
     createdAt: number(row, 'created_at'),
     updatedAt: number(row, 'updated_at'),
@@ -639,7 +639,7 @@ export class InknoteStore {
   }
 
 
-  async savePageContent(noteId: string, pageId: string, raw: string, baseRev: number): Promise<{ rev: number; updatedAt: number; searchText: string }> {
+  async savePageContent(noteId: string, pageId: string, raw: string, baseRev: number): Promise<{ rev: number; updatedAt: number; searchText: string; dropped: number }> {
     const parsed = sanitizePageForSave(raw)
     if (!parsed.ok) {
       if (parsed.reason === 'too_large') throw ApiError.tooLarge('This page is too large')
@@ -683,7 +683,7 @@ export class InknoteStore {
         const current = await this.db.prepare(`SELECT content, rev, updated_at FROM inknote_pages WHERE user_id = ?1 AND note_id = ?2 AND id = ?3`).bind(this.userId, noteId, pageId).first<Row>()
         throw ApiError.conflict('The page changed elsewhere', { current: current ? { content: text(current, 'content'), rev: number(current, 'rev'), updatedAt: number(current, 'updated_at') } : null })
       }
-      return { rev: baseRev + 1, updatedAt: now, searchText }
+      return { rev: baseRev + 1, updatedAt: now, searchText, dropped: parsed.result.dropped }
     } finally {
       await release()
     }

@@ -164,7 +164,7 @@ export function inknoteAssetDto(row: InknoteAssetRow): InknoteAsset {
     size: row.size,
     width: row.width,
     height: row.height,
-    url: `${INKNOTE_ASSET_URL_PREFIX}${row.id}`,
+    url: `${INKNOTE_ASSET_URL_PREFIX}${row.id}${row.kind === 'cover' ? `?v=${row.created_at}` : ''}`,
     createdAt: row.created_at,
   }
 }
@@ -674,8 +674,8 @@ export async function persistInknoteAsset(
     const statements: D1PreparedStatement[] = [insert]
     if (kind === 'cover') {
       statements.push(env.DB.prepare(
-        `UPDATE inknote_notes SET cover_asset_id = ?3 WHERE user_id = ?1 AND id = ?2`,
-      ).bind(input.userId, noteId, id))
+        `UPDATE inknote_notes SET cover_asset_id = ?3, rev = rev + 1, updated_at = ?4 WHERE user_id = ?1 AND id = ?2`,
+      ).bind(input.userId, noteId, id, createdAt))
       if (previous.row && previous.row.id !== id) {
         statements.push(env.DB.prepare(
           `DELETE FROM inknote_assets WHERE user_id = ?1 AND id = ?2`,

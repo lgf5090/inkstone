@@ -247,12 +247,15 @@ export function InknoteApp() {
   }
 
   const removeBlankPages = () => {
-    void deleteBlankPages().then((count) => toast({ title: count > 0 ? t('inknote.page.blank_removed', { count: String(count) }) : t('inknote.page.no_blank') }))
+    void deleteBlankPages()
+      .then((count) => toast({ title: count > 0 ? t('inknote.page.blank_removed', { count: String(count) }) : t('inknote.page.no_blank') }))
+      .catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' }))
   }
 
   const removePage = (id: string) => {
-    void confirm({ title: t('inknote.page.delete'), description: t('inknote.confirm_delete_note'), confirmLabel: t('inknote.delete') })
+    void confirm({ title: t('inknote.page.delete'), description: t('inknote.page.delete_confirm'), confirmLabel: t('inknote.delete'), tone: 'danger' })
       .then((ok) => ok ? deletePage(id) : undefined)
+      .catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' }))
   }
 
   const movePage = (id: string, direction: -1 | 1) => {
@@ -261,7 +264,7 @@ export function InknoteApp() {
     const ids = pages.map((page) => page.id)
     ids.splice(index, 1)
     ids.splice(index + direction, 0, id)
-    void reorderPages(ids)
+    void reorderPages(ids).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' }))
   }
 
   const exportActivePagePng = () => {

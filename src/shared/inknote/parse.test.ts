@@ -52,6 +52,18 @@ describe('parseInknotePageContent', () => {
     expect(parsed.dropped).toBeGreaterThan(0)
   })
 
+  it('counts invalid stroke points that are removed with their item', () => {
+    const parsed = parseInknotePageContent(JSON.stringify({
+      ...page(),
+      strokes: [{ ...page().strokes[0]!, points: [{ x: 1, y: 2, p: 0.5 }, { x: 'bad', y: 2, p: 0.5 }] }],
+    }))
+    expect(parsed.ok).toBe(true)
+    if (parsed.ok) {
+      expect(parsed.content.strokes[0]!.points).toHaveLength(1)
+      expect(parsed.dropped).toBe(1)
+    }
+  })
+
   it('collects only the account asset ids a save references', () => {
     const result = sanitizePageForSave(serializePageContent(page()))
     expect(result.ok).toBe(true)

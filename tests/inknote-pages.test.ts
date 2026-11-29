@@ -259,9 +259,10 @@ describe('inknote pages', () => {
       baseRev: 1,
     })
     expect(saved.status).toBe(200)
-    const saveResult = await read<{ rev: number; updatedAt: number; searchText: string }>(saved)
+    const saveResult = await read<{ rev: number; updatedAt: number; searchText: string; dropped: number }>(saved)
     expect(saveResult.rev).toBe(2)
     expect(saveResult.searchText).toBe('first version')
+    expect(saveResult.dropped).toBe(0)
 
     const stale = await send('PUT', `/notes/${noteId}/pages/${page.id}`, {
       content: textContent('stale version'),
@@ -281,6 +282,20 @@ describe('inknote pages', () => {
     const metadataOnly = await read<InknoteNoteResponse>(await send('GET', `/notes/${noteId}?content=none`))
     expect(metadataOnly.pages).toEqual([])
     expect(metadataOnly.note.pageCount).toBe(1)
+  })
+
+  it('reports invalid points removed during a successful save', async () => {
+    const created = await createNote()
+    const content = JSON.stringify({
+      ...JSON.parse(textContent('kept')),
+      strokes: [{
+        id: 'stroke', tool: 'pen', style: 'normal', shape: null, color: '#112233', width: 4,
+        points: [{ x: 0.1, y: 0.1, p: 0.5 }, { x: 'bad', y: 0.1, p: 0.5 }],
+      }],
+    })
+    const saved = await send('PUT', `/notes/${created.note.id}/pages/${created.pages[0]!.id}`, { content, baseRev: 1 })
+    expect(saved.status).toBe(200)
+    expect(await read<{ dropped: number }>(saved)).toMatchObject({ dropped: 1 })
   })
 
   it('rejects malformed and over-limit content without writing', async () => {

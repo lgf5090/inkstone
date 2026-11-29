@@ -290,20 +290,25 @@ describe('an inknote asset', () => {
       noteId: NOTE,
     }))
     expect(first.id).toBe(NOTE)
-    expect(first.url).toBe(`/api/inknote/assets/${NOTE}`)
+    expect(first.url).toMatch(new RegExp(`^/api/inknote/assets/${NOTE}\\?v=\\d+$`))
     const key = `inknote/images/${USER}/covers/${NOTE}.jpg`
     expect(bucket.objects.has(key)).toBe(true)
     expect((sqlite.prepare(
       'SELECT cover_asset_id FROM inknote_notes WHERE user_id = ? AND id = ?',
     ).get(USER, NOTE) as { cover_asset_id: string }).cover_asset_id).toBe(NOTE)
 
+    await new Promise((resolve) => setTimeout(resolve, 5))
     const second = await body<AssetBody>(await upload('cover', png(2, 2), {
       filename: 'cover.jpg',
       type: 'image/png',
       noteId: NOTE,
     }))
     expect(second.width).toBe(2)
+    expect(second.url).not.toBe(first.url)
     expect(assetRows()).toBe(1)
+    expect((sqlite.prepare(
+      'SELECT rev, updated_at FROM inknote_notes WHERE user_id = ? AND id = ?',
+    ).get(USER, NOTE) as { rev: number; updated_at: number }).rev).toBe(3)
     expect(new Uint8Array(bucket.objects.get(key)!)).toEqual(png(2, 2))
   })
 
