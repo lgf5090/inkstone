@@ -7849,6 +7849,7 @@ const CORE_MESSAGES_TAIL = {
     "assistant.error.internal.title": "The assistant could not finish",
     "assistant.error.internal.hint": "Retry the turn. If it keeps failing, check the provider's status and your model settings.",
     "assistant.error.provider_detail": "The provider returned an error.",
+    "assistant.error.attachment_quota": "This account has reached its chat attachment limit. Delete unused files and try again.",
     "assistant.error.raise_model_cap": "Raise “Max output tokens” for this model and ask again.",
     "assistant.error.raise_account_cap": "Raise the assistant’s own “Max output tokens” limit and ask again.",
     "assistant.error.output_cutoff": "The model stopped at its {limit}-token output limit. {advice}",

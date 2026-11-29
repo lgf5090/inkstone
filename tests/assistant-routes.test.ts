@@ -28,10 +28,10 @@ import type {
   Project,
   Task,
 } from '../src/shared/assistant'
-import { DEFAULT_SEMANTIC_MODEL, MAX_ANSWER_VERSIONS, MAX_ARTIFACTS_PER_CONVERSATION, MAX_ARTIFACT_VERSIONS, MAX_MCP_TIMEOUT_SECONDS, MAX_SKILL_CONTENT_CHARS, MAX_SKILL_ICON_CHARS, MAX_SKILL_TITLE_CHARS, MAX_REASONING_CHARS, MAX_TOKEN_CEILING, MAX_TURN_SCOPES, MAX_TURN_TOOLS, ASSISTANT_TOOL_BY_NAME } from '../src/shared/assistant'
+import { CHAT_ATTACHMENT_QUOTA_BYTES, CHAT_ATTACHMENT_QUOTA_COUNT, CHAT_ATTACHMENT_RETENTION_DAYS, DEFAULT_SEMANTIC_MODEL, MAX_ANSWER_VERSIONS, MAX_ARTIFACTS_PER_CONVERSATION, MAX_ARTIFACT_VERSIONS, MAX_MCP_TIMEOUT_SECONDS, MAX_SKILL_CONTENT_CHARS, MAX_SKILL_ICON_CHARS, MAX_SKILL_TITLE_CHARS, MAX_REASONING_CHARS, MAX_TOKEN_CEILING, MAX_TURN_SCOPES, MAX_TURN_TOOLS, ASSISTANT_TOOL_BY_NAME } from '../src/shared/assistant'
 import { makeD1 } from './doubles/d1-sqlite'
 import { toBase64 } from '../src/worker/lib/encoding'
-import { AssistantStore, purgeExpiredEphemeralConversations } from '../src/worker/assistant/store'
+import { AssistantStore, purgeExpiredChatAttachments, purgeExpiredEphemeralConversations } from '../src/worker/assistant/store'
 import { isModelBestEndpoint, modelBestSocketUrl } from '../src/worker/assistant/realtime'
 import { testBindings, testDurableObjectNamespace, testR2Bucket } from './doubles/bindings'
 import { AI_EMBEDDING_MODEL } from '../src/worker/mcp/ai-search'
@@ -3526,6 +3526,54 @@ describe('chat attachments', () => {
       vi.useRealTimers()
       vi.unstubAllGlobals()
     }
+  })
+
+  it('refuses an upload when the account attachment count quota is spent', async () => {
+    sqlite.prepare('INSERT INTO chat_attachment_usage (user_id, bytes, file_count) VALUES (?, 0, ?)')
+      .run(USER, CHAT_ATTACHMENT_QUOTA_COUNT)
+    const before = chatR2.objects.size
+    const form = new FormData()
+    form.append('file', new Blob(['x'], { type: 'text/plain' }), 'quota.txt')
+    const response = await app.fetch(new Request('http://localhost/api/assistant/files', { method: 'POST', body: form }), env, ctx)
+    expect(response.status).toBe(429)
+    expect(chatR2.objects.size).toBe(before)
+  })
+
+  it('refuses an upload when the account attachment byte quota is spent', async () => {
+    sqlite.prepare('INSERT INTO chat_attachment_usage (user_id, bytes, file_count) VALUES (?, ?, 0)')
+      .run(USER, CHAT_ATTACHMENT_QUOTA_BYTES)
+    const before = chatR2.objects.size
+    const form = new FormData()
+    form.append('file', new Blob(['x'], { type: 'text/plain' }), 'quota.txt')
+    const response = await app.fetch(new Request('http://localhost/api/assistant/files', { method: 'POST', body: form }), env, ctx)
+    expect(response.status).toBe(429)
+    expect(chatR2.objects.size).toBe(before)
+  })
+
+  it('enforces the byte quota in the database even when a caller skips the friendly precheck', () => {
+    sqlite.prepare('INSERT INTO chat_attachment_usage (user_id, bytes, file_count) VALUES (?, ?, 0)')
+      .run(USER, CHAT_ATTACHMENT_QUOTA_BYTES - 1)
+    expect(() => sqlite.prepare(`INSERT INTO chat_attachments (user_id, id, kind, filename, mime, size, key, created_at)
+      VALUES (?, 'quota-insert', 'file', 'quota.txt', 'text/plain', 2, 'chat/files/quota-insert', 1)`)
+      .run(USER)).toThrow(/chat_attachment_quota/)
+  })
+
+  it('purges old unreferenced uploads but keeps files a turn still names', async () => {
+    const unused = await uploadFile('unused.txt', 'old and unreferenced', 'text/plain')
+    const used = await uploadFile('used.txt', 'old but referenced', 'text/plain')
+    const store = new AssistantStore(env.DB as D1Database, USER, env)
+    const conversation = await store.createConversation('Keep attachment')
+    await store.addMessage({ conversationId: conversation.id, role: 'user', content: 'Read this', attachments: [used.attachment.id] })
+    const old = Date.now() - (CHAT_ATTACHMENT_RETENTION_DAYS + 1) * 24 * 60 * 60 * 1000
+    sqlite.prepare('UPDATE chat_attachments SET created_at = ? WHERE user_id = ? AND id IN (?, ?)')
+      .run(old, USER, unused.attachment.id, used.attachment.id)
+
+    expect(await purgeExpiredChatAttachments(env.DB as D1Database, env)).toBe(1)
+    expect(chatR2.objects.has(unused.attachment.key)).toBe(false)
+    expect(chatR2.objects.has(used.attachment.key)).toBe(true)
+    const left = sqlite.prepare('SELECT id FROM chat_attachments WHERE user_id = ?').all(USER) as { id: string }[]
+    expect(left.map((row) => row.id)).toEqual([used.attachment.id])
+    expect(await store.chatAttachmentUsage()).toEqual({ bytes: used.attachment.size, count: 1 })
   })
 
   it('stores a text file under the chat prefix and reads it back', async () => {

@@ -7841,6 +7841,7 @@ console.log(\`Hello, \${name}!\`)
     "assistant.error.internal.title": "助手没能完成这次回答",
     "assistant.error.internal.hint": "重试这一轮。如果一直失败，检查服务商状态和模型设置。",
     "assistant.error.provider_detail": "服务商返回了错误。",
+    "assistant.error.attachment_quota": "此账号已达到聊天附件上限。请删除不再使用的文件后重试。",
     "assistant.error.raise_model_cap": "请提高此模型的「最大输出 tokens」后重新发送。",
     "assistant.error.raise_account_cap": "请提高助手自身的「最大输出 tokens」上限后重新发送。",
     "assistant.error.output_cutoff": "模型在达到 {limit} tokens 的输出上限后停止。{advice}",

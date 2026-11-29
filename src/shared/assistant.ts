@@ -1603,6 +1603,10 @@ export interface ConversationTag {
 export const MAX_CHAT_ATTACHMENTS = 8
 
 /** One uploaded file, as the composer and the transcript both show it. */
+export const CHAT_ATTACHMENT_QUOTA_BYTES = 512 * 1024 * 1024
+export const CHAT_ATTACHMENT_QUOTA_COUNT = 500
+export const CHAT_ATTACHMENT_RETENTION_DAYS = 30
+
 export interface ChatAttachment {
   id: string
   kind: 'image' | 'file'

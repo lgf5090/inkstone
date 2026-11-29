@@ -3052,7 +3052,10 @@ assistantRoutes.post('/files', async (c) => {
     })
     return c.json({ attachment }, 201)
   } catch (error) {
-    if (error instanceof ChatUploadError) throw ApiError.badRequest(error.message)
+    if (error instanceof ChatUploadError) {
+      if (error.kind === 'quota') throw new ApiError(429, 'too_many_attempts', error.message)
+      throw ApiError.badRequest(error.message)
+    }
     throw error
   }
 })
@@ -3108,7 +3111,10 @@ assistantRoutes.post('/files/url', async (c) => {
     const attachment = await saveChatUpload(s, c.env, { bytes, mime, filename: named || 'remote-file' })
     return c.json({ attachment }, 201)
   } catch (error) {
-    if (error instanceof ChatUploadError) throw ApiError.badRequest(error.message)
+    if (error instanceof ChatUploadError) {
+      if (error.kind === 'quota') throw new ApiError(429, 'too_many_attempts', error.message)
+      throw ApiError.badRequest(error.message)
+    }
     throw error
   }
 })

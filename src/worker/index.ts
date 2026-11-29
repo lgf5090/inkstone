@@ -8,7 +8,7 @@ import { drainProjectWebhookDeliveries, encryptLegacyProjectWebhookSecrets } fro
 import { drainNoteWebhookDeliveries } from './notes/webhooks'
 import { pruneProjectWriteReceipts } from './project/idempotency'
 import { runPushCatchUp } from './assistant/push-fanout'
-import { purgeExpiredEphemeralConversations, purgeExpiredTodoTrash } from './assistant/store'
+import { purgeExpiredChatAttachments, purgeExpiredEphemeralConversations, purgeExpiredTodoTrash } from './assistant/store'
 import type { Env } from './env'
 import { initializeDatabase } from './db/schema'
 import { drainAllFtsQueues } from './db/fts'
@@ -226,6 +226,7 @@ export default {
             pruneProjectWriteReceipts(env.DB, event.scheduledTime),
             purgeRevokedMcpApiKeys(env.DB),
             purgeExpiredEphemeralConversations(env.DB, env),
+            purgeExpiredChatAttachments(env.DB, env),
             purgeExpiredTodoTrash(env.DB),
             runEmailTrashCleanup(env),
             runNavMaintenance(env).catch((error) => {

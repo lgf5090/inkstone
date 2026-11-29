@@ -12,6 +12,8 @@
  * filter indexable rather than a full scan.
  */
 
+import { CHAT_ATTACHMENT_QUOTA_BYTES, CHAT_ATTACHMENT_QUOTA_COUNT } from '@shared/assistant'
+
 export const ASSISTANT_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS chat_settings (
     user_id TEXT PRIMARY KEY,
@@ -407,6 +409,35 @@ export const ASSISTANT_SCHEMA_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_chat_attachments_user
      ON chat_attachments(user_id, created_at)`,
+
+  `CREATE TABLE IF NOT EXISTS chat_attachment_usage (
+    user_id TEXT PRIMARY KEY,
+    bytes INTEGER NOT NULL DEFAULT 0,
+    file_count INTEGER NOT NULL DEFAULT 0
+  )`,
+  `CREATE TRIGGER IF NOT EXISTS trg_chat_attachments_quota
+    BEFORE INSERT ON chat_attachments
+    WHEN NEW.size > ${CHAT_ATTACHMENT_QUOTA_BYTES}
+      OR NEW.size + COALESCE((SELECT bytes FROM chat_attachment_usage WHERE user_id = NEW.user_id), 0) > ${CHAT_ATTACHMENT_QUOTA_BYTES}
+      OR 1 + COALESCE((SELECT file_count FROM chat_attachment_usage WHERE user_id = NEW.user_id), 0) > ${CHAT_ATTACHMENT_QUOTA_COUNT}
+    BEGIN
+      SELECT RAISE(ABORT, 'chat_attachment_quota');
+    END`,
+  `CREATE TRIGGER IF NOT EXISTS trg_chat_attachments_usage_insert
+    AFTER INSERT ON chat_attachments
+    BEGIN
+      INSERT INTO chat_attachment_usage (user_id, bytes, file_count) VALUES (NEW.user_id, NEW.size, 1)
+      ON CONFLICT(user_id) DO UPDATE SET
+        bytes = bytes + NEW.size,
+        file_count = file_count + 1;
+    END`,
+  `CREATE TRIGGER IF NOT EXISTS trg_chat_attachments_usage_delete
+    AFTER DELETE ON chat_attachments
+    BEGIN
+      UPDATE chat_attachment_usage
+         SET bytes = MAX(0, bytes - OLD.size), file_count = MAX(0, file_count - 1)
+       WHERE user_id = OLD.user_id;
+    END`,
 
   // The join table mirrors note_tags: one row in tags, shared by whatever it labels.
   `CREATE TABLE IF NOT EXISTS chat_conversation_tags (
@@ -980,6 +1011,7 @@ export const ASSISTANT_REQUIRED_TABLES: readonly string[] = [
   'chat_artifacts',
   'chat_note_writes',
   'chat_attachments',
+  'chat_attachment_usage',
   'chat_conversation_tags',
   'chat_messages',
   'chat_import_threads',
@@ -1074,6 +1106,7 @@ export const ASSISTANT_REQUIRED_INDEXES: readonly string[] = [
 ]
 
 export const ASSISTANT_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
+  chat_attachment_usage: ['user_id', 'bytes', 'file_count'],
   chat_import_threads: ['user_id', 'thread_id', 'message_count', 'completed_at'],
   chat_settings: ['user_id', 'config', 'updated_at'],
   chat_projects: ['user_id', 'id', 'name', 'description', 'icon', 'instructions', 'note_scope', 'exclude_scope', 'note_ids', 'model_id', 'tools', 'tools_limited', 'tool_overrides', 'skill_ids', 'group_name', 'settings_json', 'knowledge_base_ids', 'focus_sync', 'time_aware', 'read_project_instructions', 'position', 'created_at', 'updated_at'],

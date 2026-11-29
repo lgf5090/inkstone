@@ -1,6 +1,7 @@
 /** Defines the idempotent final D1 schema initialized by every Worker isolate. */
 import { isValidTimeZone } from '@shared/time-zone'
 import { localDate } from '@shared/assistant-time'
+import { CHAT_ATTACHMENT_QUOTA_BYTES, CHAT_ATTACHMENT_QUOTA_COUNT } from '@shared/assistant'
 import type { DatabaseState, Env } from '../env'
 import { getMeta, setMeta } from './metadata'
 import { storedObject } from '../lib/json'
@@ -5575,6 +5576,44 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     version: 514,
     skipIfColumnExists: { table: 'chat_answer_versions', column: 'suggestions' },
     statements: [`ALTER TABLE chat_answer_versions ADD COLUMN suggestions TEXT NOT NULL DEFAULT '[]'`],
+  },
+  {
+    version: 515,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS chat_attachment_usage (
+         user_id TEXT PRIMARY KEY,
+         bytes INTEGER NOT NULL DEFAULT 0,
+         file_count INTEGER NOT NULL DEFAULT 0
+       )`,
+      `CREATE TRIGGER IF NOT EXISTS trg_chat_attachments_quota
+         BEFORE INSERT ON chat_attachments
+         WHEN NEW.size > ${CHAT_ATTACHMENT_QUOTA_BYTES}
+           OR NEW.size + COALESCE((SELECT bytes FROM chat_attachment_usage WHERE user_id = NEW.user_id), 0) > ${CHAT_ATTACHMENT_QUOTA_BYTES}
+           OR 1 + COALESCE((SELECT file_count FROM chat_attachment_usage WHERE user_id = NEW.user_id), 0) > ${CHAT_ATTACHMENT_QUOTA_COUNT}
+         BEGIN
+           SELECT RAISE(ABORT, 'chat_attachment_quota');
+         END`,
+      `CREATE TRIGGER IF NOT EXISTS trg_chat_attachments_usage_insert
+         AFTER INSERT ON chat_attachments
+         BEGIN
+           INSERT INTO chat_attachment_usage (user_id, bytes, file_count) VALUES (NEW.user_id, NEW.size, 1)
+           ON CONFLICT(user_id) DO UPDATE SET
+             bytes = bytes + NEW.size,
+             file_count = file_count + 1;
+         END`,
+      `CREATE TRIGGER IF NOT EXISTS trg_chat_attachments_usage_delete
+         AFTER DELETE ON chat_attachments
+         BEGIN
+           UPDATE chat_attachment_usage
+              SET bytes = MAX(0, bytes - OLD.size), file_count = MAX(0, file_count - 1)
+            WHERE user_id = OLD.user_id;
+         END`,
+      `INSERT INTO chat_attachment_usage (user_id, bytes, file_count)
+       SELECT user_id, COALESCE(SUM(size), 0), COUNT(*) FROM chat_attachments GROUP BY user_id
+       ON CONFLICT(user_id) DO UPDATE SET
+         bytes = excluded.bytes,
+         file_count = excluded.file_count`,
+    ],
   },
 ]
 

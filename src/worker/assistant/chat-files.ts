@@ -14,7 +14,7 @@
 import { formatBytes } from '@shared/byte-format'
 import { extensionFor } from '../lib/image'
 import { newId } from '../lib/id'
-import type { ChatAttachment } from '@shared/assistant'
+import { CHAT_ATTACHMENT_QUOTA_BYTES, CHAT_ATTACHMENT_QUOTA_COUNT, type ChatAttachment } from '@shared/assistant'
 import type { Env } from '../env'
 import type { AssistantStore } from './store'
 
@@ -118,6 +118,10 @@ export async function saveChatUpload(
   if (input.bytes.length > limit) {
     throw new ChatUploadError('too-large', `${filename} is ${formatBytes(input.bytes.length)}; the limit for a ${kind} is ${formatBytes(limit)}.`)
   }
+  const usage = await store.chatAttachmentUsage()
+  if (usage.count >= CHAT_ATTACHMENT_QUOTA_COUNT || usage.bytes + input.bytes.length > CHAT_ATTACHMENT_QUOTA_BYTES) {
+    throw new ChatUploadError('quota', `This account has reached its chat attachment limit of ${CHAT_ATTACHMENT_QUOTA_COUNT} files or ${formatBytes(CHAT_ATTACHMENT_QUOTA_BYTES)}. Delete unused files and try again.`)
+  }
   const id = newId()
   const key = chatObjectKey(kind, store.userId, id, mime, filename)
   await putChatObject(env, key, input.bytes, mime)
@@ -129,12 +133,15 @@ export async function saveChatUpload(
   } catch (error) {
     // A row that did not land leaves an object nothing can name: take it back rather than leak it.
     await deleteChatObject(env, key).catch(() => undefined)
+    if (error instanceof Error && error.message.includes('chat_attachment_quota')) {
+      throw new ChatUploadError('quota', `This account has reached its chat attachment limit of ${CHAT_ATTACHMENT_QUOTA_COUNT} files or ${formatBytes(CHAT_ATTACHMENT_QUOTA_BYTES)}. Delete unused files and try again.`)
+    }
     throw error
   }
 }
 
 export class ChatUploadError extends Error {
-  constructor(readonly kind: 'empty' | 'too-large', message: string) {
+  constructor(readonly kind: 'empty' | 'too-large' | 'quota', message: string) {
     super(message)
   }
 }

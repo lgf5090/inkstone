@@ -126,7 +126,7 @@ import {
   sqlTaskOpen,
 } from '@shared/todos/status'
 import type { McpOAuthSecrets, McpOAuthStatus } from './mcp-oauth'
-import { ASSISTANT_MCP_TOOL_MODES, ASSISTANT_MCP_TRANSPORTS, DEFAULT_MCP_TIMEOUT_SECONDS, EPHEMERAL_CONVERSATION_RETENTION_DAYS, MAX_MCP_DESCRIPTION_CHARS, MAX_MCP_TOOL_OVERRIDES, MAX_MCP_HEADER_VALUE_CHARS, MAX_MCP_LABEL_CHARS, MAX_MCP_TOOL_NAME_CHARS, MAX_MCP_TIMEOUT_SECONDS, MIN_MCP_TIMEOUT_SECONDS, MAX_ARTIFACT_CONTENT_CHARS, MAX_ARTIFACT_TITLE_CHARS, RUN_PARTIAL_MAX_CHARS, MAX_ANSWER_VERSIONS, MAX_CHAT_ATTACHMENTS, MAX_FEEDBACK_REASON_CHARS, clipReasoning, isMcpHeaderName, parseModelModalities, parseProviderEndpoints, reasoningDialectValue, reasoningValue, type AssistantAnswerVersion, type AssistantMcpServer, type AssistantMcpToolMode, type AssistantMcpTransport, type AssistantModelModality, type ChatAttachment } from '@shared/assistant'
+import { ASSISTANT_MCP_TOOL_MODES, ASSISTANT_MCP_TRANSPORTS, CHAT_ATTACHMENT_RETENTION_DAYS, DEFAULT_MCP_TIMEOUT_SECONDS, EPHEMERAL_CONVERSATION_RETENTION_DAYS, MAX_MCP_DESCRIPTION_CHARS, MAX_MCP_TOOL_OVERRIDES, MAX_MCP_HEADER_VALUE_CHARS, MAX_MCP_LABEL_CHARS, MAX_MCP_TOOL_NAME_CHARS, MAX_MCP_TIMEOUT_SECONDS, MIN_MCP_TIMEOUT_SECONDS, MAX_ARTIFACT_CONTENT_CHARS, MAX_ARTIFACT_TITLE_CHARS, RUN_PARTIAL_MAX_CHARS, MAX_ANSWER_VERSIONS, MAX_CHAT_ATTACHMENTS, MAX_FEEDBACK_REASON_CHARS, clipReasoning, isMcpHeaderName, parseModelModalities, parseProviderEndpoints, reasoningDialectValue, reasoningValue, type AssistantAnswerVersion, type AssistantMcpServer, type AssistantMcpToolMode, type AssistantMcpTransport, type AssistantModelModality, type ChatAttachment } from '@shared/assistant'
 import {
   ASSISTANT_MEMORY_CATEGORIES,
   ASSISTANT_PROTOCOLS,
@@ -2946,6 +2946,14 @@ export class AssistantStore {
   // ------------------------------------------------------- chat attachments
 
   /** A row for one uploaded file. The key is the reader's own R2 path, written by the caller. */
+  async chatAttachmentUsage(): Promise<{ bytes: number, count: number }> {
+    const row = await this.one<{ bytes: number | null, file_count: number | null }>(
+      `SELECT bytes, file_count FROM chat_attachment_usage WHERE user_id = ?1`,
+      this.userId,
+    )
+    return { bytes: row?.bytes ?? 0, count: row?.file_count ?? 0 }
+  }
+
   async createChatAttachment(input: {
     id: string
     kind: 'image' | 'file'
@@ -9962,6 +9970,54 @@ export async function purgeExpiredEphemeralConversations(
   let removed = 0
   for (const row of results ?? []) {
     removed += await new AssistantStore(db, row.user_id, env).purgeEphemeral(before)
+  }
+  return removed
+}
+
+const CHAT_ATTACHMENT_PURGE_LIMIT = 100
+
+export async function purgeExpiredChatAttachments(
+  db: D1Database,
+  env: Env,
+  now = Date.now(),
+  limit = CHAT_ATTACHMENT_PURGE_LIMIT,
+): Promise<number> {
+  const cutoff = now - CHAT_ATTACHMENT_RETENTION_DAYS * 24 * 60 * 60 * 1000
+  const capped = Math.min(CHAT_ATTACHMENT_PURGE_LIMIT, Math.max(1, Math.trunc(limit)))
+  const { results } = await db.prepare(
+    `SELECT a.user_id, a.id FROM chat_attachments a
+      WHERE a.created_at < ?1
+        AND NOT EXISTS (
+          SELECT 1 FROM chat_messages m
+          JOIN json_each(CASE WHEN json_valid(m.attachments) THEN m.attachments ELSE '[]' END) j
+          WHERE m.user_id = a.user_id AND j.value = a.id
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM chat_answer_versions v
+          JOIN json_each(CASE WHEN json_valid(v.attachments) THEN v.attachments ELSE '[]' END) j
+          WHERE v.user_id = a.user_id AND j.value = a.id
+        )
+      ORDER BY a.created_at ASC, a.id ASC LIMIT ?2`,
+  ).bind(cutoff, capped).all<{ user_id: string, id: string }>()
+  const byUser = new Map<string, string[]>()
+  for (const row of results ?? []) {
+    const ids = byUser.get(row.user_id) ?? []
+    ids.push(row.id)
+    byUser.set(row.user_id, ids)
+  }
+  let removed = 0
+  for (const [userId, ids] of byUser) {
+    const store = new AssistantStore(db, userId, env)
+    const files = await store.chatAttachmentRows(ids)
+    await store.deleteChatAttachments(ids)
+    removed += ids.length
+    for (const file of files) {
+      try {
+        await deleteChatObject(env, file.key)
+      } catch (error) {
+        console.warn('[inkstone] expired chat attachment cleanup failed', error instanceof Error ? error.message : 'unknown')
+      }
+    }
   }
   return removed
 }
