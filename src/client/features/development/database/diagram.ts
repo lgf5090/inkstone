@@ -10,12 +10,13 @@ import {
   type RefAction,
 } from './constraints'
 import { buildErdLayout, ERD_NODE_WIDTH } from './flow-layout'
-import { rewriteSqlIdentifiers } from './schema-parse'
+import { parseCreateIndex, parseCreateTableDefinitions, rewriteSqlIdentifiers } from './schema-parse'
 
 export interface DiagramColumn {
   id: string
   name: string
   sourceName?: string
+  definition?: string
   type: string
   notNull: boolean
   pk: boolean
@@ -34,6 +35,7 @@ export interface DiagramIndex {
   unique: boolean
   columns: string[]
   raw: string | null
+  readOnly?: boolean
 }
 
 export interface DiagramTable {
@@ -86,11 +88,12 @@ export function clampPosition(value: number): number {
   return Math.max(-POSITION_LIMIT, Math.min(POSITION_LIMIT, Math.round(value)))
 }
 
-function diagramColumn(column: ParsedColumn, tableName: string, index: number): DiagramColumn {
+function diagramColumn(column: ParsedColumn, tableName: string, index: number, definition?: string): DiagramColumn {
   return {
     id: `col:${tableName}:${index}`,
     name: column.name,
     sourceName: column.name,
+    ...(definition ? { definition } : {}),
     type: column.type,
     notNull: column.notNull,
     pk: column.pk,
@@ -162,6 +165,7 @@ function indexesForTable(schema: SchemaModel, tableName: string): DiagramIndex[]
       unique: index.unique,
       columns: [...index.columns],
       raw: index.sql,
+      ...(index.sql && parseCreateIndex(index.sql)?.preserveRaw ? { readOnly: true } : {}),
     }))
 }
 
@@ -205,10 +209,16 @@ export function parsedTableToDiagramTable(
   indexes: DiagramIndex[] = [],
   position: DiagramPosition = { x: 0, y: 0 },
 ): DiagramTable {
+  const definitions = parseCreateTableDefinitions(table.sql)?.columns
   return {
     id: table.name,
     name: table.name,
-    columns: table.columns.map((column, index) => diagramColumn(column, table.name, index)),
+    columns: table.columns.map((column, index) => diagramColumn(
+      column,
+      table.name,
+      index,
+      definitions?.get(column.name.toLowerCase()),
+    )),
     constraints: constraintsFromTable(table),
     indexes,
     withoutRowid: table.withoutRowid,
@@ -239,6 +249,18 @@ export function schemaToDiagram(schema: SchemaModel, positions: DiagramPositions
 }
 
 export function diagramTableToParsedTable(table: DiagramTable): ParsedTable {
+  const references = new Map<string, { table: string; column?: string; onUpdate?: string; onDelete?: string }>()
+  for (const constraint of table.constraints) {
+    if (constraint.kind !== 'foreign-key' || !constraint.refTable || constraint.columns?.length !== 1) continue
+    const column = constraint.columns[0]
+    if (!column) continue
+    references.set(column.toLowerCase(), {
+      table: constraint.refTable,
+      ...(constraint.refColumns?.length ? { column: constraint.refColumns.join(', ') } : {}),
+      ...(constraint.onUpdate ? { onUpdate: constraint.onUpdate } : {}),
+      ...(constraint.onDelete ? { onDelete: constraint.onDelete } : {}),
+    })
+  }
   return {
     name: table.name,
     sql: '',
@@ -254,6 +276,7 @@ export function diagramTableToParsedTable(table: DiagramTable): ParsedTable {
       collate: column.collate,
       generated: column.generated,
       autoIncrement: column.autoIncrement,
+      ...(references.get(column.name.toLowerCase()) ? { references: references.get(column.name.toLowerCase()) } : {}),
     })),
     tableConstraints: table.constraints.map(serializeConstraint),
     withoutRowid: table.withoutRowid,
@@ -265,9 +288,8 @@ export function diagramTablesToParsedTables(draft: DiagramDraft): ParsedTable[] 
   return draft.tables.map(diagramTableToParsedTable)
 }
 
-function columnSignature(column: DiagramColumn): unknown[] {
+export function columnStructureSignature(column: DiagramColumn): unknown[] {
   return [
-    column.name,
     column.type,
     column.notNull,
     column.pk,
@@ -279,6 +301,10 @@ function columnSignature(column: DiagramColumn): unknown[] {
     column.generated,
     column.autoIncrement,
   ]
+}
+
+function columnSignature(column: DiagramColumn): unknown[] {
+  return [column.name, ...columnStructureSignature(column)]
 }
 
 export function tableStructureSignature(table: DiagramTable): string {
@@ -402,13 +428,14 @@ export function duplicateTable(
     constraints: table.constraints.map((constraint) => ({
       ...constraint,
       id: `constraint-${table.name}-${constraint.id}`,
-      ...(constraint.kind === 'unknown' ? { raw: rewriteSqlIdentifiers(constraint.raw, mapping) } : {}),
+      ...(constraint.kind === 'unknown' ? { raw: rewriteSqlIdentifiers(constraint.raw, { tables: mapping }) } : {}),
     })),
     indexes: table.indexes.map((index) => ({
       ...index,
       id: `index-${table.name}-${index.id}`,
       name: `${name}_${index.name}`,
-      raw: index.raw ? rewriteSqlIdentifiers(index.raw, mapping) : null,
+      raw: index.raw ? rewriteSqlIdentifiers(index.raw, { tables: mapping }) : null,
+      ...(index.readOnly ? { readOnly: true } : {}),
     })),
     x: position.x,
     y: position.y,

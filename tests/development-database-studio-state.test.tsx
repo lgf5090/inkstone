@@ -100,7 +100,6 @@ function schema(name: string): SchemaModel {
       sql: `CREATE TABLE ${name} (id INTEGER PRIMARY KEY)`,
       columns: [{ name: 'id', type: 'INTEGER', notNull: false, pk: true, pkPosition: 1, default: null, unique: false, check: null, collate: null, generated: null, autoIncrement: false }],
       tableConstraints: [],
-      indexes: [],
       withoutRowid: false,
       strict: false,
     }],

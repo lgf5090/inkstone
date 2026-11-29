@@ -103,6 +103,22 @@ function notify(message: string, tone: 'success' | 'danger' | 'warning'): void {
   useUi.getState().toast({ title: message, tone })
 }
 
+function manualWarning(plan: DiagramDdlPlan): string {
+  const reason = plan.manualReasons[0]
+  if (!reason) return t('development.database.diagram.no_changes')
+  if (reason.code === 'incomplete_schema') return t('development.database.app.schema_truncated')
+  if (reason.code === 'remote_inbound_foreign_keys' || reason.code === 'foreign_keys_required') {
+    return `${t('development.database.diagram.remote_warning')} ${reason.target}`
+  }
+  if (reason.code === 'unsupported_dependency') {
+    return t('development.database.ddl.warning_dependents', {
+      target: reason.target,
+      columns: (reason.columns ?? []).join(', '),
+    })
+  }
+  return t('development.database.ddl.warning_unknown_constraint', { target: reason.target })
+}
+
 export function ErdView({
   tables,
   schema,
@@ -492,7 +508,11 @@ export function ErdView({
       views: fullSchema.views,
       triggers: fullSchema.triggers,
       indexes: fullSchema.indexes,
-    })
+    }, { remote })
+    if (plan.status === 'manual') {
+      notify(manualWarning(plan), 'warning')
+      return
+    }
     if (plan.statements.length === 0) {
       notify(t('development.database.diagram.no_changes'), 'warning')
       return
@@ -501,7 +521,7 @@ export function ErdView({
   }
 
   const execute = async () => {
-    if (!preview || !onApplyDdl) return
+    if (!preview || preview.status !== 'ready' || !onApplyDdl) return
     if (ensureWritable && !(await ensureWritable())) return
     setSaving(true)
     try {

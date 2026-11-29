@@ -30,10 +30,10 @@ function schema(): SchemaModel {
 
 let rendered: RenderedElement | null = null
 
-function mount() {
+function mount(selectedTable: ParsedTable = USERS, driverType: 'sqlite' | 'turso' = 'sqlite') {
   const transaction = vi.fn(async () => undefined)
   const driver = {
-    type: 'sqlite',
+    type: driverType,
     label: 'test',
     query: vi.fn(async () => ({ columns: [], rows: [], durationMs: 0 })),
     transaction,
@@ -45,7 +45,7 @@ function mount() {
   rendered = renderElement(
     <SchemaEditor
       driver={driver}
-      table={USERS}
+      table={selectedTable}
       schemaModel={schema()}
       ensureWritable={async () => true}
       onSchemaChanged={onSchemaChanged}
@@ -177,5 +177,30 @@ describe('SchemaEditor tabs', () => {
 
     click(t('development.database.schema.save_changes'), container)
     expect(document.body.textContent).toContain('FOREIGN KEY ("id") REFERENCES "orders" ("id")')
+  })
+
+  it('blocks a remote rebuild with inbound foreign keys before opening the execute dialog', async () => {
+    const { container, transaction } = mount(USERS, 'turso')
+    const notNull = container.querySelector<HTMLButtonElement>(`button[role="checkbox"][aria-label="${t('development.database.schema.not_null')} email"]`)
+    expect(notNull).toBeTruthy()
+    act(() => notNull!.click())
+    click(t('development.database.schema.save_changes'), container)
+    await settle()
+
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    expect(transaction).not.toHaveBeenCalled()
+  })
+
+  it('does not request foreign-key disabling for a supported remote rebuild', async () => {
+    const { container, transaction } = mount(ORDERS, 'turso')
+    const notNull = container.querySelector<HTMLButtonElement>(`button[role="checkbox"][aria-label="${t('development.database.schema.not_null')} user_id"]`)
+    expect(notNull).toBeTruthy()
+    act(() => notNull!.click())
+    click(t('development.database.schema.save_changes'), container)
+    expect(document.body.textContent).toContain('orders__rebuild')
+    click(t('development.database.diagram.execute'))
+    await settle()
+
+    expect(transaction).toHaveBeenCalledWith(expect.any(Array), { confirmProduction: true, foreignKeysOff: false })
   })
 })

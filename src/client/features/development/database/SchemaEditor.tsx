@@ -29,6 +29,7 @@ import { IndexDialog } from './IndexDialog'
 import { ConstraintDialog } from './ConstraintDialog'
 import { RelationshipDialog, type RelationshipInput } from './RelationshipDialog'
 import { DdlPreviewDialog } from './DdlPreviewDialog'
+import { parseCreateIndex } from './schema-parse'
 
 type EditorTab = 'fields' | 'indexes' | 'foreignKeys' | 'constraints'
 
@@ -57,11 +58,28 @@ function indexesForSchema(schema: SchemaModel, tableName: string): DiagramIndex[
       unique: index.unique,
       columns: [...index.columns],
       raw: index.sql,
+      ...(index.sql && parseCreateIndex(index.sql)?.preserveRaw ? { readOnly: true } : {}),
     }))
 }
 
 function notify(message: string, tone: 'success' | 'danger' | 'warning'): void {
   useUi.getState().toast({ title: message, tone })
+}
+
+function manualWarning(plan: DiagramDdlPlan): string {
+  const reason = plan.manualReasons[0]
+  if (!reason) return t('development.database.diagram.no_changes')
+  if (reason.code === 'incomplete_schema') return t('development.database.app.schema_truncated')
+  if (reason.code === 'remote_inbound_foreign_keys' || reason.code === 'foreign_keys_required') {
+    return `${t('development.database.diagram.remote_warning')} ${reason.target}`
+  }
+  if (reason.code === 'unsupported_dependency') {
+    return t('development.database.ddl.warning_dependents', {
+      target: reason.target,
+      columns: (reason.columns ?? []).join(', '),
+    })
+  }
+  return t('development.database.ddl.warning_unknown_constraint', { target: reason.target })
 }
 
 export function SchemaEditor({
@@ -224,11 +242,16 @@ export function SchemaEditor({
     fullSchema,
     fullDraftFor(current),
     { views: fullSchema.views, triggers: fullSchema.triggers, indexes: fullSchema.indexes },
+    { remote },
   )
 
   const save = () => {
     if (!tableDraft) return
     const plan = planFor(tableDraft)
+    if (plan.status === 'manual') {
+      notify(manualWarning(plan), 'warning')
+      return
+    }
     if (plan.statements.length === 0) {
       notify(t('development.database.diagram.no_changes'), 'warning')
       return
@@ -238,7 +261,7 @@ export function SchemaEditor({
   }
 
   const execute = async () => {
-    if (!preview) return
+    if (!preview || preview.status !== 'ready') return
     if (ensureWritable && !(await ensureWritable())) return
     setSaving(true)
     try {
@@ -247,7 +270,7 @@ export function SchemaEditor({
       ))
       await driver.transaction(
         runnable.map((sql) => ({ sql })),
-        { confirmProduction: true, foreignKeysOff: true },
+        { confirmProduction: true, foreignKeysOff: !remote },
       )
       setPreview(null)
       onSchemaChanged?.()
@@ -287,7 +310,11 @@ export function SchemaEditor({
       views: fullSchema.views,
       triggers: fullSchema.triggers,
       indexes: fullSchema.indexes,
-    })
+    }, { remote })
+    if (plan.status === 'manual') {
+      notify(manualWarning(plan), 'warning')
+      return false
+    }
     setPendingCreate(trimmed)
     setPreview(plan)
     return true
@@ -651,12 +678,12 @@ export function SchemaEditor({
                 <span className="min-w-0 flex-1 truncate font-mono text-[length:var(--text-12)]">{index.name}</span>
                 {index.unique && <span className="rounded bg-[var(--accent-soft)] px-1 text-[length:var(--text-10)] text-[var(--accent-on-soft)]">{t('development.database.index.unique')}</span>}
                 <span className="min-w-0 max-w-[50%] truncate font-mono text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-                  {index.columns.length > 0 ? index.columns.join(', ') : t('development.database.editor.expression_index')}
+                  {index.columns.length > 0 && !index.readOnly ? index.columns.join(', ') : t('development.database.editor.expression_index')}
                 </span>
                 <IconButton
                   label={t('development.database.editor.edit')}
                   size="xs"
-                  disabled={index.columns.length === 0}
+                  disabled={index.columns.length === 0 || index.readOnly}
                   onClick={() => setIndexDialog({ initial: index })}
                 >
                   <Pencil size={11} />

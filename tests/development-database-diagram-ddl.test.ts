@@ -87,17 +87,20 @@ describe('buildDiagramDdl', () => {
     expect(plan.summary.createdTables).toBe(1)
   })
 
-  it('drops tables and warns about dependent views', () => {
+  it('requires manual handling before dropping a table with dependent views', () => {
     const base = schema({
       views: [{ name: 'order_view', sql: 'CREATE VIEW order_view AS SELECT * FROM orders', table: 'orders' }],
     })
     const draft = draftOf(base)
     const next = syncRelationships({ tables: draft.tables.filter((table) => table.id !== 'orders'), relationships: [] })
     const plan = buildDiagramDdl(base, next, { views: base.views })
-    expect(plan.statements).toContain('DROP TABLE "orders";')
+    expect(plan.status).toBe('manual')
+    expect(plan.statements).toEqual([])
+    expect(plan.manualReasons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'unsupported_dependency', target: 'order_view' }),
+    ]))
     expect(plan.warnings).toEqual(expect.arrayContaining([
       expect.objectContaining({ code: 'data_loss_drop_table', target: 'orders' }),
-      expect.objectContaining({ code: 'dropped_table_has_dependents', target: 'orders' }),
     ]))
     expect(plan.summary.droppedTables).toBe(1)
   })
@@ -147,7 +150,8 @@ describe('buildDiagramDdl', () => {
     }))
     const plan = buildDiagramDdl(schema(), draft)
     expect(plan.statements.some((statement) => statement.includes('CREATE TABLE "accounts__rebuild"'))).toBe(true)
-    expect(plan.statements.some((statement) => statement.includes('FROM "users";'))).toBe(true)
+    expect(plan.statements).toContain('ALTER TABLE "users" RENAME TO "accounts";')
+    expect(plan.statements.some((statement) => statement.includes('FROM "accounts";'))).toBe(true)
     expect(plan.statements).toContain('ALTER TABLE "accounts__rebuild" RENAME TO "accounts";')
   })
 
@@ -165,16 +169,17 @@ describe('buildDiagramDdl', () => {
     expect(plan.statements.some((statement) => statement.includes('"user_id" INTEGER'))).toBe(false)
   })
 
-  it('renames columns and maps indexes and copied data', () => {
+  it('uses native column rename instead of rebuilding the table', () => {
     const draft = updateTable(draftOf(), 'users', (table) => ({
       ...table,
       columns: table.columns.map((column) => (column.name === 'email' ? { ...column, name: 'mail' } : column)),
     }))
     const plan = buildDiagramDdl(schema(), draft)
-    expect(plan.statements.some((statement) => statement.includes('INSERT INTO "users__rebuild" ("id", "mail") SELECT "id", "email" FROM "users";'))).toBe(true)
+    expect(plan.statements).toContain('ALTER TABLE "users" RENAME COLUMN "email" TO "mail";')
+    expect(plan.statements.some((statement) => statement.includes('__rebuild'))).toBe(false)
   })
 
-  it('preserves unknown constraints verbatim', () => {
+  it('requires manual handling for constraints that cannot be expressed safely', () => {
     const unknown: DiagramConstraint = { id: 'unknown', kind: 'unknown', raw: 'EXCLUDE USING gist (room WITH =)' }
     const draft = updateTable(draftOf(), 'tags', (table) => ({
       ...table,
@@ -182,9 +187,10 @@ describe('buildDiagramDdl', () => {
       constraints: [...table.constraints, unknown],
     }))
     const plan = buildDiagramDdl(schema(), draft)
-    expect(plan.statements.some((statement) => statement.includes('EXCLUDE USING gist'))).toBe(true)
-    expect(plan.warnings).toEqual(expect.arrayContaining([
-      expect.objectContaining({ code: 'unknown_constraint_preserved' }),
+    expect(plan.status).toBe('manual')
+    expect(plan.statements).toEqual([])
+    expect(plan.manualReasons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'unsupported_definition' }),
     ]))
   })
 
