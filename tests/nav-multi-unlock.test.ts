@@ -73,7 +73,7 @@ describe('per-category navigation unlock tokens', () => {
   })
 })
 
-describe('navigation unlock schema migration 480', () => {
+describe('navigation unlock schema migration 511', () => {
   it('rebuilds the primary key and indexes without losing rows, including on replay', () => {
     sqlite.exec('DROP TABLE nav_category_unlocks')
     sqlite.exec(`CREATE TABLE nav_category_unlocks (
@@ -88,7 +88,7 @@ describe('navigation unlock schema migration 480', () => {
       VALUES (?, ?, ?, ?, ?)`)
     insert.run(USER, CATEGORY, 'hash-a', 2_000, 1_000)
     insert.run('user-b', CATEGORY, 'hash-b', 3_000, 1_500)
-    const migration = SCHEMA_MIGRATIONS.find((candidate) => candidate.version === 480)
+    const migration = SCHEMA_MIGRATIONS.find((candidate) => candidate.version === 511)
     expect(migration).toBeDefined()
 
     for (const statement of migration!.statements) sqlite.exec(statement)

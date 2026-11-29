@@ -456,6 +456,7 @@ export async function imgbedSetTags(id: string, tags: string[], action: 'set' | 
 
 export async function imgbedTagColors(): Promise<Record<string, ImgbedTagColor>> {
   const result = await imgbedApi<{ colors: Record<string, ImgbedTagColor> }>('/api/imgbed/manage/tags/colors')
+  if (!result.colors || typeof result.colors !== 'object' || Array.isArray(result.colors)) throw new Error(t('api.invalid_server_response'))
   return result.colors
 }
 
