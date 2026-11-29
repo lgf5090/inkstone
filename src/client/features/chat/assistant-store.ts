@@ -1117,13 +1117,15 @@ function releaseTurn(token?: number): void {
  *
  * A background read always asks for the newest page. Replacing the transcript with it would make every
  * "load earlier" the reader had done vanish the moment a reply was filed, and the thread would jump. So
- * anything on screen that is older than the page's own first row is kept, and rows the page carries are
- * the ones that win — they are the server's current copy of those turns.
+ * anything on screen at or before the page's own first timestamp is kept, and rows the page carries are
+ * the ones that win — they are the server's current copy of those turns. The timestamp is inclusive because
+ * imported turns can share a millisecond while still sitting on opposite sides of the server's rowid cursor.
  */
-function mergeThreadPage(current: AssistantMessage[], page: AssistantMessage[]): AssistantMessage[] {
+export function mergeThreadPage(current: AssistantMessage[], page: AssistantMessage[]): AssistantMessage[] {
   if (!page.length) return current
   const oldest = page[0]!
-  const keep = current.filter((message) => message.createdAt < oldest.createdAt && !page.some((entry) => entry.id === message.id))
+  const pageIds = new Set(page.map((entry) => entry.id))
+  const keep = current.filter((message) => message.createdAt <= oldest.createdAt && !pageIds.has(message.id))
   return [...keep, ...page]
 }
 

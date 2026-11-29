@@ -3906,7 +3906,6 @@ const allowed = new Map([
     "/**\n   * Opens a thread, at its newest page unless a message is named.\n   *\n   * `focusMessageId` comes from a search hit: the page is read around that turn rather than at the end,\n   * and the thread scrolls to it once the rows are on screen.\n   */",
     "/** Takes the \"land here\" mark off once the thread has scrolled to it. */",
     "/** Uploads one failed attachment again, from the file the browser still holds. */",
-    "/**\n * The stored page, without throwing away the older turns the reader had already scrolled back to.\n *\n * A background read always asks for the newest page. Replacing the transcript with it would make every\n * \"load earlier\" the reader had done vanish the moment a reply was filed, and the thread would jump. So\n * anything on screen that is older than the page's own first row is kept, and rows the page carries are\n * the ones that win — they are the server's current copy of those turns.\n */",
     "/**\n * Send one pending file, and record where it got to.\n *\n * Shared by the first attempt and by the retry: a second code path for \"upload again\" is how the two\n * drift, and the failure branch here is the one that already knows how to say what went wrong.\n */",
     "// One page at a time: the scroll handler fires on every frame near the bottom, and a second request",
     "// would append the same page twice.",
@@ -4112,6 +4111,7 @@ const allowed = new Map([
     "// answer\"; start/usage/tool frames arrive before it and must not be counted as the first token.",
     "// Write the measurement as soon as the first word arrives, so the live bubble can show it",
     "// while the rest of the answer is still streaming instead of only after the row is filed.",
+    "/**\n * The stored page, without throwing away the older turns the reader had already scrolled back to.\n *\n * A background read always asks for the newest page. Replacing the transcript with it would make every\n * \"load earlier\" the reader had done vanish the moment a reply was filed, and the thread would jump. So\n * anything on screen at or before the page's own first timestamp is kept, and rows the page carries are\n * the ones that win — they are the server's current copy of those turns. The timestamp is inclusive because\n * imported turns can share a millisecond while still sitting on opposite sides of the server's rowid cursor.\n */",
   ]],
   ["src/client/features/chat/assistant-stream-isolation.test.ts", [
     "/** Every send's stream, in the order the store asked for them. */",
