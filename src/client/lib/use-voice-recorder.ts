@@ -70,6 +70,8 @@ export interface VoiceRecorder {
   start: () => Promise<string | null>
   /** Ends the session. Resolves with the recording, or null when nothing usable was captured. */
   stop: () => Promise<File | null>
+  /** Ends the session without producing or uploading a file. */
+  cancel: () => void
   /** Marks the last `error` as reported, so the same failure can be raised again next time. */
   clearError: () => void
 }
@@ -131,6 +133,7 @@ export function useVoiceRecorder(options: VoiceRecorderOptions = {}): VoiceRecor
   const stopResolveRef = useRef<((file: File | null) => void) | null>(null)
   const stopPromiseRef = useRef<Promise<File | null> | null>(null)
   const mountedRef = useRef(true)
+  const startGenerationRef = useRef(0)
 
   const clearTimer = useCallback(() => {
     if (timerRef.current === null) return
@@ -178,6 +181,7 @@ export function useVoiceRecorder(options: VoiceRecorderOptions = {}): VoiceRecor
 
   const start = useCallback(async (): Promise<string | null> => {
     if (recorderRef.current) return null
+    const generation = ++startGenerationRef.current
     const mediaDevices = typeof navigator === 'undefined' ? undefined : navigator.mediaDevices
     if (typeof MediaRecorder === 'undefined' || !mediaDevices?.getUserMedia) {
       return errorKeys.unsupported
@@ -191,7 +195,7 @@ export function useVoiceRecorder(options: VoiceRecorderOptions = {}): VoiceRecor
       if (mountedRef.current) setStatus('idle')
       return microphoneRefusal(error, errorKeys)
     }
-    if (!mountedRef.current) {
+    if (!mountedRef.current || generation !== startGenerationRef.current) {
       releaseTracks(stream)
       return null
     }
@@ -253,6 +257,11 @@ export function useVoiceRecorder(options: VoiceRecorderOptions = {}): VoiceRecor
     return promise
   }, [teardown])
 
+  const cancel = useCallback(() => {
+    startGenerationRef.current += 1
+    teardown(null)
+  }, [teardown])
+
   const clearError = useCallback(() => setError(null), [])
 
   useEffect(() => {
@@ -263,5 +272,5 @@ export function useVoiceRecorder(options: VoiceRecorderOptions = {}): VoiceRecor
     }
   }, [teardown])
 
-  return { status, seconds, error, start, stop, clearError }
+  return { status, seconds, error, start, stop, cancel, clearError }
 }

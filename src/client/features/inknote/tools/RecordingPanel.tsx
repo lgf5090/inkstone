@@ -7,7 +7,7 @@ import { useVoiceRecorder } from '../../../lib/use-voice-recorder'
 import { t, type MessageKey } from '../../../lib/i18n'
 import { Button, IconButton } from '../../../components/primitives'
 import { LoadingBlock } from '../../../components/feedback'
-import { Tooltip } from '../../../components/overlay'
+import { confirm, Tooltip } from '../../../components/overlay'
 import { useUi } from '../../../store/ui'
 import { inknoteApi } from '../api'
 import { useInknoteStore } from '../store'
@@ -195,7 +195,7 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
     if (audioRef.current) audioRef.current.playbackRate = next
   }
   const close = () => {
-    if (recorder.status === 'recording') return
+    recorder.cancel()
     stopReplay()
     onClose()
   }
@@ -213,7 +213,7 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
     <aside role="dialog" aria-modal="false" aria-label={t('inknote.recording.title')} className="fixed bottom-0 right-0 top-0 z-[var(--z-panel)] flex w-[min(360px,100vw)] flex-col border-l border-[var(--border-default)] bg-[var(--bg-surface)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-[var(--shadow-modal)]">
       <header className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3">
         <span className="text-[length:var(--text-13)] font-semibold">{t('inknote.recording.title')}</span>
-        <Tooltip label={t('common.close')}><IconButton label={t('common.close')} size="sm" onClick={close} disabled={recorder.status === 'recording'}><X size={15}/></IconButton></Tooltip>
+        <Tooltip label={t('common.close')}><IconButton label={t('common.close')} size="sm" onClick={close}><X size={15}/></IconButton></Tooltip>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="space-y-2 p-3" data-replay={replayId ?? ''}>
@@ -243,7 +243,7 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
               <span className="text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{`${Math.floor(item.durationMs / 1000)}s`}</span>
               <IconButton label={t('inknote.recording.replay')} size="xs" active={replayId === item.id} onClick={() => void replay(item)}><RotateCcw size={11}/></IconButton>
               <IconButton label={t('inknote.recording.export')} size="xs" onClick={() => { const anchor = document.createElement('a'); anchor.href = item.audioUrl; anchor.download = `${inknoteDisplayName(item.title)}.webm`; anchor.click() }}>⤓</IconButton>
-              <IconButton label={t('inknote.delete')} size="xs" onClick={() => void inknoteApi.deleteRecording(item.id).then(load)}><Trash2 size={11}/></IconButton>
+              <IconButton label={t('inknote.delete')} size="xs" onClick={() => void confirm({ title: t('inknote.delete'), description: t('inknote.recording.delete_confirm'), confirmLabel: t('inknote.delete'), tone: 'danger' }).then((ok) => ok ? inknoteApi.deleteRecording(item.id).then(load) : undefined).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' }))}><Trash2 size={11}/></IconButton>
             </div>
             {item.peaks.length > 0 && <Waveform peaks={item.peaks} progress={playing === item.id ? progress : 0} label={t('inknote.recording.seek', { title: inknoteDisplayName(item.title) })} onSeek={(fraction) => seek(item, fraction)}/>}
           </div>

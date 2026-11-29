@@ -75,7 +75,7 @@ interface InknoteState {
   insertImageAsset: (noteId: string, pageId: string, asset: InknoteAsset, layerId?: string | null) => Promise<boolean>
   appendText: (pageId: string, items: InknoteTextBox[]) => Promise<boolean>
   savePage: (pageId?: string) => Promise<boolean>
-  saveAll: () => Promise<void>
+  saveAll: () => Promise<boolean>
   retryAutoSnapshot: () => Promise<boolean>
   createNote: (notebookId?: string, title?: string) => Promise<string | null>
   updateNoteMeta: (patch: Partial<Pick<InknoteNoteMeta, 'title' | 'notebookId' | 'paper' | 'pageWidth' | 'pageHeight' | 'colorTag' | 'pinned'>>) => Promise<boolean>
@@ -673,7 +673,11 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
       saveTimers.clear()
       await flushSettings()
       const ids = [...dirtyPages]
-      for (const id of ids) await persist(id)
+      let saved = true
+      for (const id of ids) {
+        if (!await persist(id)) saved = false
+      }
+      return saved
     },
 
     async retryAutoSnapshot() {

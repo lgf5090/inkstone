@@ -35,7 +35,7 @@ function note(): InknoteNoteMeta {
     id: 'n1', notebookId: 'b1', title: 'Note', pageCount: 2, contentBytes: 10,
     pageWidth: 816, pageHeight: 1056, contentWidth: 816, contentHeight: 1056,
     paper: { style: 'line', color: 'white', spacing: 'normal' }, colorTag: null, pinned: false,
-    coverAssetId: null, coverUrl: null, rev: 1, createdAt: 1, updatedAt: 1, deletedAt: null,
+    coverAssetId: 'cover-test', coverUrl: '/cover-test', rev: 1, createdAt: 1, updatedAt: 1, deletedAt: null,
   }
 }
 
@@ -120,6 +120,13 @@ describe('page saving', () => {
     expect(mocks.savePage).toHaveBeenCalledTimes(2)
     expect(mocks.savePage.mock.calls[1]![2]).toContain('later')
     await store.getState().saveAll()
+  })
+
+  it('reports a failed saveAll instead of success', async () => {
+    const store = await loaded()
+    mocks.savePage.mockRejectedValue(new ApiError(0, 'offline', 'Offline'))
+    store.getState().touchPage()
+    await expect(store.getState().saveAll()).resolves.toBe(false)
   })
 
   it('advances the thumbnail content version only when the first page changes', async () => {
