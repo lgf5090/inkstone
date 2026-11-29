@@ -10,6 +10,7 @@ export const MAX_NOTES = 8000
 export const MAX_TAG_IDS = 50
 export const MAX_REPO_DATA_BYTES = 64 * 1024
 export const MAX_GIST_DATA_BYTES = 1024 * 1024
+export const MAX_GIST_TOTAL_BYTES = 64 * 1024 * 1024
 export const MAX_GIST_FILES = 50
 export const MAX_GIST_FILENAME = 200
 export const MAX_GIST_FILE_BYTES = 512 * 1024

@@ -164,7 +164,7 @@ export const GITHUB_ALL_VIEW = 'all'
 export const GITHUB_PINNED_VIEW = 'pinned'
 export const GITHUB_FAV_VIEW = 'favorited'
 export const GITHUB_PER_PAGE = 25
-export const GIST_REMOTE_PER_PAGE = 30
+export const GIST_REMOTE_PER_PAGE = 10
 export const GITHUB_COLLECTION_VIEW_PREFIX = 'collection:'
 
 export interface GithubPrefs {
@@ -240,6 +240,7 @@ export interface GistItem {
   owner: { login: string; avatarUrl: string } | null
   files: GistFile[]
   fileCount: number
+  truncated?: boolean
   createdAt: string
   updatedAt: string
 }

@@ -76,7 +76,7 @@ describe('GitHub API client', () => {
     await githubApi.remoteGists('user', 'octo cat', 2)
     expect(requestUrl(0).pathname).toBe('/api/development/github/gist/users/octo%20cat/gists')
     expect(requestUrl(0).searchParams.get('page')).toBe('2')
-    expect(requestUrl(0).searchParams.get('per_page')).toBe('30')
+    expect(requestUrl(0).searchParams.get('per_page')).toBe('10')
 
     await githubApi.remoteGists('mine', null, 1)
     expect(requestUrl(1).pathname).toBe('/api/development/github/gist/mine')

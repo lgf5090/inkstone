@@ -384,6 +384,16 @@ describe('development github gist proxy', () => {
     expect(new URL(calls[0]!.url).pathname).toBe('/gists/abcdef12')
   })
 
+  it('rejects a truncated remote gist instead of saving partial content', async () => {
+    stubFetch(() => jsonResponse(gistRaw({
+      truncated: true,
+      files: {
+        'a.txt': { filename: 'a.txt', language: null, content: 'partial', size: 2_000_000, truncated: true },
+      },
+    })))
+    await expect(fetchGistDetail('abcdef12', 'tok')).rejects.toMatchObject({ status: 413, code: 'gist_truncated' })
+  })
+
   it('creates a gist and validates the files payload', async () => {
     stubFetch(() => jsonResponse(gistRaw()))
     await createGithubGist(

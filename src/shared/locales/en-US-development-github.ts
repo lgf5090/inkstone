@@ -76,6 +76,7 @@ export const EN_US_DEVELOPMENT_GITHUB = {
   "development.github.errors.token_required": "Add a GitHub account token to use this feature.",
   "development.github.errors.unknown": "The request failed.",
   "development.github.errors.upstream": "GitHub could not complete the request. Try again later.",
+  "development.github.errors.gist_truncated": "GitHub truncated this gist, so its full content cannot be saved. Reduce the files or clone the gist instead.",
   "development.github.gists.add_file": "Add file",
   "development.github.gists.card_view": "Card view",
   "development.github.gists.bytes": "bytes",

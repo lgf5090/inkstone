@@ -76,6 +76,7 @@ export const ZH_CN_DEVELOPMENT_GITHUB = {
   "development.github.errors.token_required": "请先添加 GitHub 账户 Token 才能使用此功能。",
   "development.github.errors.unknown": "请求失败。",
   "development.github.errors.upstream": "GitHub 未能完成请求，请稍后重试。",
+  "development.github.errors.gist_truncated": "GitHub 已截断该 Gist，无法保存完整内容。请缩小文件或使用克隆方式获取。",
   "development.github.gists.add_file": "添加文件",
   "development.github.gists.card_view": "卡片视图",
   "development.github.gists.bytes": "字节",

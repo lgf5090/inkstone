@@ -1,4 +1,4 @@
-import { GIST_PREVIEW_CHARS, MAX_COLLECTIONS, MAX_GISTS, MAX_REPOS, MAX_TAGS } from '@shared/development/github/limits'
+import { GIST_PREVIEW_CHARS, MAX_COLLECTIONS, MAX_GISTS, MAX_GIST_TOTAL_BYTES, MAX_REPOS, MAX_TAGS } from '@shared/development/github/limits'
 import type {
   GistBatchPatch,
   GistMetaPatch,
@@ -130,6 +130,38 @@ export interface CollectionUpsert {
 const TAG_COLUMNS = 'id, name, color, parent_id, sort_order, created_at, updated_at'
 const REPO_COLUMNS = 'id, full_name, url, data_json, tag_ids, pinned, favorited, notes, created_at, updated_at'
 const GIST_COLUMNS = 'id, description, url, data_json, tag_ids, pinned, favorited, notes, created_at, updated_at'
+const GIST_SUMMARY_COLUMNS = `id, description, url, tag_ids, pinned, favorited, notes, created_at, updated_at,
+  json_object(
+    'id', id,
+    'description', description,
+    'url', url,
+    'isPublic', json(CASE WHEN json_extract(data_json, '$.isPublic') THEN 'true' ELSE 'false' END),
+    'owner', json_extract(data_json, '$.owner'),
+    'files', COALESCE((
+      SELECT json_group_array(json_object(
+        'filename', json_extract(file.value, '$.filename'),
+        'language', json_extract(file.value, '$.language'),
+        'content', CASE
+          WHEN length(json_extract(file.value, '$.content')) > ${GIST_PREVIEW_CHARS} THEN ''
+          ELSE json_extract(file.value, '$.content')
+        END,
+        'size', COALESCE(json_extract(file.value, '$.size'), 0),
+        'preview', CASE
+          WHEN length(json_extract(file.value, '$.content')) > ${GIST_PREVIEW_CHARS}
+          THEN substr(json_extract(file.value, '$.content'), 1, ${GIST_PREVIEW_CHARS})
+          ELSE NULL
+        END,
+        'truncated', json(CASE
+          WHEN length(json_extract(file.value, '$.content')) > ${GIST_PREVIEW_CHARS} THEN 'true'
+          ELSE 'false'
+        END)
+      ))
+      FROM json_each(data_json, '$.files') AS file
+    ), '[]'),
+    'fileCount', COALESCE(json_array_length(data_json, '$.files'), 0),
+    'createdAt', json_extract(data_json, '$.createdAt'),
+    'updatedAt', json_extract(data_json, '$.updatedAt')
+  ) AS data_json`
 const EXPORT_COLUMNS = 'id, filename, format, r2_key, size, created_at'
 const COLLECTION_COLUMNS = 'id, name, description, parent_id, repo_ids, created_at, updated_at'
 
@@ -356,7 +388,7 @@ export async function listGistSummariesPage(
 ): Promise<KeysetPage<SavedGist>> {
   const { results } = await db
     .prepare(
-      `SELECT ${GIST_COLUMNS} FROM development_github_gists
+      `SELECT ${GIST_SUMMARY_COLUMNS} FROM development_github_gists
         WHERE user_id = ?1 AND (?2 IS NULL OR id > ?2)
         ORDER BY id ASC LIMIT ?3`,
     )
@@ -364,7 +396,7 @@ export async function listGistSummariesPage(
     .all<GistRow>()
   const rows = results.slice(0, limit)
   return {
-    items: rows.map((row) => toGistSummary(toGist(row))),
+    items: rows.map(toGist),
     nextCursor: results.length > limit ? rows[rows.length - 1]?.id ?? null : null,
   }
 }
@@ -674,7 +706,7 @@ export async function listGists(
 ): Promise<SavedGist[]> {
   const { results } = await db
     .prepare(
-      `SELECT ${GIST_COLUMNS} FROM development_github_gists
+      `SELECT ${GIST_SUMMARY_COLUMNS} FROM development_github_gists
         WHERE user_id = ?1
         ORDER BY updated_at DESC${limit === undefined ? '' : ' LIMIT ?2'}`,
     )
@@ -707,7 +739,7 @@ export async function listGistSummaries(
   userId: string,
   limit?: number,
 ): Promise<SavedGist[]> {
-  return (await listGists(db, userId, limit)).map(toGistSummary)
+  return listGists(db, userId, limit)
 }
 
 export async function searchGistIds(
@@ -715,16 +747,17 @@ export async function searchGistIds(
   userId: string,
   query: string,
 ): Promise<string[]> {
-  const escaped = query.replace(/[\\%_]/g, (character) => `\\${character}`)
+  const terms = query.trim().split(/\s+/).filter(Boolean).map((term) => `"${term.replace(/"/g, '""')}"*`).join(' AND ')
+  if (!terms) return []
   const { results } = await db
     .prepare(
-      `SELECT id FROM development_github_gists
-        WHERE user_id = ?1
-          AND (description LIKE ?2 ESCAPE '\\' OR data_json LIKE ?2 ESCAPE '\\')
-        ORDER BY updated_at DESC
+      `SELECT gist.id FROM development_github_gists AS gist
+        JOIN development_github_gists_fts AS fts ON fts.rowid = gist.rowid
+        WHERE gist.user_id = ?1 AND development_github_gists_fts MATCH ?2
+        ORDER BY gist.updated_at DESC
         LIMIT ${MAX_GISTS}`,
     )
-    .bind(userId, `%${escaped}%`)
+    .bind(userId, terms)
     .all<{ id: string }>()
   return results.map((row) => row.id)
 }
@@ -745,26 +778,38 @@ export async function countGists(db: D1Database, userId: string): Promise<number
   return Number(row?.count ?? 0)
 }
 
+function gistSearchText(description: string, data: SavedGist['data']): string {
+  return [description, ...data.files.flatMap((file) => [file.filename, file.content])].join('\n')
+}
+
 export async function upsertGist(
   db: D1Database,
   userId: string,
   input: GistUpsert,
 ): Promise<SavedGist> {
   const existing = await findGist(db, userId, input.id)
-  if (!existing && (await countGists(db, userId)) >= MAX_GISTS) {
-    throw ApiError.badRequest(`Gists are limited to ${MAX_GISTS} per account`)
-  }
   const now = Date.now()
   const createdAt = existing?.createdAt ?? input.createdAt ?? now
-  await db
+  const dataJson = JSON.stringify(input.data)
+  const result = await db
     .prepare(
       `INSERT INTO development_github_gists
-         (user_id, id, description, url, data_json, tag_ids, pinned, favorited, notes, created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+         (user_id, id, description, url, data_json, search_text, tag_ids, pinned, favorited, notes, created_at, updated_at)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12
+       WHERE (
+         (SELECT COUNT(*) FROM development_github_gists WHERE user_id = ?1) < ${MAX_GISTS}
+         OR EXISTS (SELECT 1 FROM development_github_gists WHERE user_id = ?1 AND id = ?2)
+       )
+       AND (
+         (SELECT COALESCE(SUM(length(CAST(data_json AS BLOB))), 0) FROM development_github_gists WHERE user_id = ?1)
+         - COALESCE((SELECT length(CAST(data_json AS BLOB)) FROM development_github_gists WHERE user_id = ?1 AND id = ?2), 0)
+         + length(CAST(?5 AS BLOB))
+       ) <= ${MAX_GIST_TOTAL_BYTES}
        ON CONFLICT (user_id, id) DO UPDATE SET
          description = excluded.description,
          url = excluded.url,
          data_json = excluded.data_json,
+         search_text = excluded.search_text,
          tag_ids = excluded.tag_ids,
          pinned = excluded.pinned,
          favorited = excluded.favorited,
@@ -776,7 +821,8 @@ export async function upsertGist(
       input.id,
       input.description,
       input.url,
-      JSON.stringify(input.data),
+      dataJson,
+      gistSearchText(input.description, input.data),
       JSON.stringify(input.tagIds),
       input.pinned ? 1 : 0,
       input.favorited ? 1 : 0,
@@ -785,6 +831,10 @@ export async function upsertGist(
       now,
     )
     .run()
+  if (result.meta.changes === 0) {
+    if (existing) throw ApiError.tooLarge(`Saved gists are limited to ${MAX_GIST_TOTAL_BYTES / (1024 * 1024)} MB in total`)
+    throw ApiError.badRequest(`Gists are limited to ${MAX_GISTS} per account`)
+  }
   return {
     id: input.id,
     description: input.description,
@@ -818,8 +868,8 @@ export async function patchGist(
   const sets: string[] = []
   const values: unknown[] = []
   if (patch.description !== undefined) {
-    sets.push('description = ?')
-    values.push(patch.description)
+    sets.push('description = ?', 'search_text = ?')
+    values.push(patch.description, gistSearchText(patch.description, existing.data))
   }
   if (patch.tagIds !== undefined) {
     sets.push('tag_ids = ?')

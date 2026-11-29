@@ -1806,6 +1806,7 @@ export type ApiErrorCode =
   | 'github_token_required'
   | 'github_not_found'
   | 'github_upstream'
+  | 'gist_truncated'
   | 'youtube_not_configured'
   | 'youtube_quota_exceeded'
   | 'youtube_upstream'

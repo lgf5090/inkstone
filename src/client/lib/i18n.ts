@@ -77,6 +77,7 @@ const apiCodeMessages: Record<string, MessageKey> = {
     github_token_required: 'development.github.errors.token_required',
     github_not_found: 'development.github.errors.not_found',
     github_upstream: 'development.github.errors.upstream',
+    gist_truncated: 'development.github.errors.gist_truncated',
     icons_not_found: 'development.icons.errors.not_found',
     icons_invalid_format: 'development.icons.errors.invalid_format',
     icons_file_too_large: 'development.icons.errors.file_too_large',

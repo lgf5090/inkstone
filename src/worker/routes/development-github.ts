@@ -344,6 +344,9 @@ function requireToken(token: string | null, message: string): string {
 }
 
 function assertSavedGistData(gist: GistItem): void {
+  if (gist.truncated || gist.files.some((file) => file.truncated)) {
+    throw new ApiError(413, 'gist_truncated', 'The gist is truncated by GitHub and cannot be saved completely')
+  }
   const names = new Set<string>()
   for (const file of gist.files) {
     if (
@@ -633,6 +636,7 @@ developmentGithubRoutes.delete('/gist/tags/:id', async (c) => {
 })
 
 developmentGithubRoutes.get('/gist/gists', async (c) => {
+  await listBudget.spend(c.env, userIdOf(c))
   const gists = await listGistSummaries(c.env.DB, userIdOf(c))
   return c.json({ ok: true, data: { gists } })
 })
@@ -652,6 +656,7 @@ developmentGithubRoutes.get('/gist/gists/search', async (c) => {
 })
 
 developmentGithubRoutes.get('/gist/gists/:id', async (c) => {
+  await detailBudget.spend(c.env, userIdOf(c))
   const userId = userIdOf(c)
   const id = gistPathId(c)
   const gist = await findGist(c.env.DB, userId, id)
