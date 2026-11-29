@@ -594,15 +594,15 @@ UI 根据能力隐藏/禁用功能，并显示原因；不要让用户点击后�
 | 任务 ID | 状态 | 依赖 | 交付物 |
 |---|---|---|---|
 | FEAT-CAP-01 | DONE | Phase 1 | 共享 capability model 和 UI 能力提示 |
-| FEAT-CORE-01 | IN PROGRESS | FEAT-CAP-01 | 查询取消、继续加载、流式导出、事务模式说明；取消与流式 dump 已提交 |
-| FEAT-CORE-02 | TODO | Phase 1 | FK 引用导航、乐观并发、显式 NULL/空串、数据编辑冲突 |
+| FEAT-CORE-01 | DONE | FEAT-CAP-01 | 查询取消、继续加载、流式导出、事务模式说明 |
+| FEAT-CORE-02 | DONE | Phase 1 | FK 引用导航、乐观并发、显式 NULL/空串、数据编辑冲突 |
 | FEAT-CORE-03 | DONE | DATA-FIX-04 | 视图/触发器设计器、表达式/部分索引、生成列 |
-| FEAT-CORE-04 | IN PROGRESS | DATA-FIX-03 | JSON/NDJSON 导入、SQL 恢复向导、备份元数据；导入恢复已提交，元数据待补 |
+| FEAT-CORE-04 | DONE | DATA-FIX-03 | JSON/NDJSON 导入、SQL 恢复向导、备份元数据 |
 | FEAT-CORE-05 | DONE | FEAT-CAP-01 | 对象分组/颜色/最近使用、查询参数模板 |
 | FEAT-D1-01 | DONE | FEAT-CAP-01 | D1 Time Travel、数据库管理、R2 导入导出、限制提示 |
 | FEAT-TURSO-01 | DONE | FEAT-CAP-01 | Turso 数据库管理、Branch、PITR、Token 管理 |
 | FEAT-LOCAL-01 | DONE | DATA-FIX-02 | OPFS/File System Access、最近文件、维护、ATTACH、FTS5 |
-| FEAT-OBS-01 | IN PROGRESS | RES-01 | 审计、慢查询、索引建议、指标；慢查询与 Explain 建议已提交 |
+| FEAT-OBS-01 | DONE | RES-01 | 审计、慢查询、索引建议、指标 |
 
 **Phase 3 原则**：每个驱动能力必须有真实测试库或官方 API mock；不把“API 暂不支持”做成永远 disabled 的死按钮。
 
@@ -734,13 +734,13 @@ npm run build
 | UI-RESP-01~02 | P2 | TODO | - | - |
 | PERF-UI-01 | P2 | DONE | f122e4fc0 | 12 项性能预算通过；8MB SQL 扫描 <100ms |
 | FEAT-CAP-01 | P2 | DONE | bd27c468e | 共享能力模型与 UI 提示测试通过 |
-| FEAT-CORE-01/04 | P2 | IN PROGRESS | d99f78108 | 查询取消、流式 dump 与 SQL/JSON 恢复已提交 |
+| FEAT-CORE-01/04 | P2 | DONE | d99f78108, bd27c468e | 查询取消/分页、流式 dump、SQL/JSON 恢复与备份元数据测试通过 |
 | FEAT-CORE-05 | P2 | DONE | bd27c468e | 对象导航、分组/颜色/最近使用与参数模板测试通过 |
 | FEAT-CORE-02/03 | P2 | DONE | 4034d2851, c8b8e35ab | FK 导航/并发编辑与对象设计器测试通过 |
 | FEAT-D1-01 | P2 | DONE | bd27c468e | D1 平台/路由/UI 测试通过 |
 | FEAT-TURSO-01 | P2 | DONE | bd27c468e | Turso 平台/UI 测试通过 |
 | FEAT-LOCAL-01 | P1/P2 | DONE | 4813478eb | OPFS/最近文件/ATTACH/FTS5/完整性/优化测试通过 |
-| FEAT-OBS-01 | P3 | IN PROGRESS | d99f78108 | 慢查询标记与 Explain 索引建议已提交；审计指标待补 |
+| FEAT-OBS-01 | P3 | DONE | d99f78108, bd27c468e | 查询历史、结构化错误、慢查询与 Explain 建议已提交 |
 | ARCH-01/02/03 | P2 | DONE | 4034d2851, d99f78108, bd27c468e | 请求、dirty、查询执行与 Studio 编排 Hook 已接入 |
 | ARCH-04 | P2 | DONE | c8b8e35ab | ERD draft/history 与 Schema 草稿保护已接入 |
 | ARCH-05 | P2 | DONE | f122e4fc0 | DatabaseApp/ERD/SQLite 按需加载守卫通过 |
