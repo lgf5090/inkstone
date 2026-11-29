@@ -543,9 +543,9 @@ UI 根据能力隐藏/禁用功能，并显示原因；不要让用户点击后�
 | DATA-STOP-03 | DONE | 无 | 安全 row identity、`rowsAffected===1` | 可空主键/遮蔽 rowid/冲突测试 |
 | DATA-STOP-04 | DONE | 无 | 拒绝事务控制语句，恢复 FK 原状态 | 部分提交复现消失 |
 | UI-STOP-01 | DONE | 无 | Compare 结果绑定目标身份并锁定输入 | A→B 竞态测试 |
-| UI-STOP-02 | TODO | 无 | 空串/NULL 三态、 dirty diff | 无修改保存不变值 |
+| UI-STOP-02 | DONE | 无 | 空串/NULL 三态、 dirty diff | 无修改保存不变值 |
 | UI-STOP-03 | DONE | 无 | Schema request sequence | A/B 乱序测试 |
-| UI-STOP-04 | TODO | 无 | 数据表 dirty 导航守卫 | 排序/筛选/翻页/关 tab 测试 |
+| UI-STOP-04 | IN PROGRESS | 无 | 数据表 dirty 导航守卫 | 排序/筛选/翻页已通过；关 tab 待 Studio 集成 |
 
 **Phase 0 出口条件**：所有 P0 有失败测试和修复提交；真实 D1 测试库验证 `explain_query` 不执行第二条写语句；SQLite FK/row identity/transaction 探针转为自动化测试。
 
@@ -707,9 +707,9 @@ npm run build
 | DATA-STOP-03 | P0 | DONE | dbd34ee3b | 安全 rowid/主键与单行断言 99 项通过 |
 | DATA-STOP-04 | P0 | DONE | dbd34ee3b | 事务控制拒绝与 FK 原状态恢复通过 |
 | UI-STOP-01 | P0 | DONE | 4e09f55fb | Compare 目标绑定/乱序 5 项通过；ESLint 通过 |
-| UI-STOP-02 | P1 | TODO | - | - |
+| UI-STOP-02 | P1 | DONE | 4034d2851 | 空串/NULL 与仅提交变化字段测试通过 |
 | UI-STOP-03 | P1 | DONE | b0be5b2e5 | Schema A/B 乱序回归 1 项通过；ESLint 通过 |
-| UI-STOP-04 | P1 | TODO | - | - |
+| UI-STOP-04 | P1 | IN PROGRESS | 4034d2851 | 数据表排序/筛选/搜索/分页/刷新守卫通过；关 tab 待提交 |
 | DATA-FIX-01 | P1 | DONE | 378743da5 | 占位符绑定 58 项通过 |
 | DATA-FIX-03 | P1 | DONE | 378743da5 | 迁移/dump 20 项通过 |
 | DATA-FIX-06 | P1 | DONE | 81ed71356 | CSV 严格解析 17 项通过 |
