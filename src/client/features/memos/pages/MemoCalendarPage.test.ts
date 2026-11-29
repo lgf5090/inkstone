@@ -140,7 +140,7 @@ describe('memo calendar page', () => {
     expect(container.querySelector('a[href="/memos/m/memo-1"] img')).toBeNull()
     expect(api.list).toHaveBeenCalledWith(
       expect.objectContaining({
-        limit: 100,
+        limit: 50,
         orderBy: 'created',
         order: 'asc',
       }),
@@ -152,7 +152,7 @@ describe('memo calendar page', () => {
     )
   })
 
-  it('loads every page of the month instead of truncating at 100 memos', async () => {
+  it('loads every page of the month instead of truncating at the first page', async () => {
     api.list
       .mockResolvedValueOnce({ items: [memo('memo-1', 'First page', CREATED_AT)], nextCursor: 'next-page' })
       .mockResolvedValueOnce({ items: [memo('memo-2', 'Second page', CREATED_AT + 60)], nextCursor: null })

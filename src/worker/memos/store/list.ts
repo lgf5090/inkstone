@@ -20,8 +20,8 @@ import { MEMO_COLUMNS, hydrateMemos, type MemoRow } from './hydrate'
 const TAG_SEPARATOR = '\u001f'
 
 /** Rows one scan reads before asking the evaluator, so an untranslatable filter stays bounded. */
-const FILTER_SCAN_CHUNK = 2_000
-const FILTER_SCAN_MAX_ROWS = 5_000
+const FILTER_SCAN_CHUNK = 32
+const FILTER_SCAN_MAX_ROWS = FILTER_SCAN_CHUNK * 49
 
 const TAGS_PROJECTION = `(SELECT GROUP_CONCAT(t.tag, char(31))
   FROM memos_tags t WHERE t.memo_id = i.id) AS tags_text`
@@ -258,7 +258,7 @@ async function listFiltered(
   let exhausted = false
   while (scanned < FILTER_SCAN_MAX_ROWS) {
     const remaining = FILTER_SCAN_MAX_ROWS - scanned
-    const fetchSize = Math.min(FILTER_SCAN_CHUNK, remaining + 1)
+    const fetchSize = Math.min(FILTER_SCAN_CHUNK + 1, remaining + 1)
     const scanAfter: { sql: string; params: unknown[] } | null = lastScanned
       ? afterCondition(rowAfter(lastScanned, options.orderBy, options.order, options.pinnedOrder), options.orderBy === 'updated' ? 'i.updated_at' : 'i.created_at', options.direction, options.pinnedOrder)
       : after

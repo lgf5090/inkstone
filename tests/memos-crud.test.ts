@@ -626,28 +626,28 @@ describe('memo filters', () => {
 
   it('resumes evaluator filters after the last scanned row without repeating matches', async () => {
     sqlite.prepare(
-      `WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 2100)
+      `WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 1500)
        INSERT INTO memos_items (id, user_id, content, created_at, updated_at)
-       SELECT 'r' || printf('%025d', n), ?, CASE WHEN n IN (1, 2001) THEN 'match ' || n ELSE 'entry' END, n, n FROM seq`,
+       SELECT 'r' || printf('%025d', n), ?, CASE WHEN n IN (1, 1401) THEN 'match ' || n ELSE 'entry' END, n, n FROM seq`,
     ).run(OWNER_ID)
     const filter = encodeURIComponent('content.matches("^match")')
     const first = await listMemos(`?limit=1&order=asc&filter=${filter}`)
     expect(first.items.map((memo) => memo.content)).toEqual(['match 1'])
     expect(first.nextCursor).not.toBeNull()
     const second = await listMemos(`?limit=1&order=asc&cursor=${encodeURIComponent(first.nextCursor!)}&filter=${filter}`)
-    expect(second.items.map((memo) => memo.content)).toEqual(['match 2001'])
+    expect(second.items.map((memo) => memo.content)).toEqual(['match 1401'])
     expect(second.nextCursor, JSON.stringify(second)).toBeNull()
   })
 
   it('fails explicitly when an evaluator filter exceeds its scan budget without a match', async () => {
     sqlite.prepare(
-      `WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 5001)
+      `WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 2001)
        INSERT INTO memos_items (id, user_id, content, created_at, updated_at)
        SELECT 's' || printf('%025d', n), ?, 'entry', n, n FROM seq`,
     ).run(OWNER_ID)
     const response = await call('GET', `/api/memos?filter=${encodeURIComponent('content.matches("^missing")')}`)
     expect(response.status).toBe(400)
-    expect((await response.json() as { error: { message: string } }).error.message).toContain('5000')
+    expect((await response.json() as { error: { message: string } }).error.message).toContain('1568')
   })
 
   it('pages a filter over a large account instead of refusing it', async () => {

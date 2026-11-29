@@ -34,6 +34,7 @@ import { memoAiRoutes } from './routes/memos/ai'
 import { memoLinkMetaRoutes } from './routes/memos/link-meta'
 import { memoAttachmentRoutes } from './routes/memos/attachments'
 import { memoFileRoutes } from './routes/memos/files'
+import { memoD1Budget } from './memos/d1-budget'
 import { foldersRoutes } from './routes/folders'
 import { tagsRoutes } from './routes/tags'
 import { communityTemplatesRoutes } from './routes/community-templates'
@@ -257,6 +258,7 @@ export function createApp() {
   // `/api/memos` mounts: a mounted app's `use('*')` would otherwise turn an anonymous
   // share page into a 401 before these routes ever see it.
   app.route('/api/public/calendar', calendarBookingRoutes)
+  app.use('/api/memos/*', memoD1Budget)
   app.route('/api/memos/public', memoPublicDataRoutes)
   app.route('/api/memos/files', memoFileRoutes)
   app.route('/api/memos/spaces', memoSpaceRoutes)

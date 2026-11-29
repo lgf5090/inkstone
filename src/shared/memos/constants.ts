@@ -6,7 +6,7 @@ export const MEMOS_APP_PATH = '/memos'
 export const MEMOS_API_PREFIX = '/api/memos'
 
 export const MEMO_PAGE_SIZE = 16
-export const MEMO_MAX_PAGE_SIZE = 100
+export const MEMO_MAX_PAGE_SIZE = 50
 export const MEMO_COMMENT_PAGE_SIZE = 16
 export const MEMO_PUBLIC_PAGE_SIZE = 16
 
