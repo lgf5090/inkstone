@@ -1,4 +1,9 @@
 /** Recording peaks: one bar per bucket, stored with the recording so a list can draw it without decoding. */
+export interface AudioPeakSample {
+  elapsedMs: number
+  peak: number
+}
+
 export function downsamplePeaks(samples: ArrayLike<number>, count = 64): number[] {
   if (samples.length === 0 || count <= 0) return []
   const peaks: number[] = []
@@ -15,23 +20,56 @@ export function downsamplePeaks(samples: ArrayLike<number>, count = 64): number[
   return peaks.map((value) => Number((value / loudest).toFixed(3)))
 }
 
-export async function computeAudioPeaks(blob: Blob, count = 64): Promise<number[]> {
+export function audioPeaksFromSamples(samples: readonly AudioPeakSample[], count = 64): number[] {
+  if (samples.length === 0 || count <= 0) return []
+  let seconds = 0
+  for (const sample of samples) {
+    if (Number.isFinite(sample.elapsedMs) && sample.elapsedMs >= 0) {
+      seconds = Math.max(seconds, Math.floor(sample.elapsedMs / 1000) + 1)
+    }
+  }
+  const buckets = new Float32Array(seconds)
+  for (const sample of samples) {
+    if (!Number.isFinite(sample.elapsedMs) || sample.elapsedMs < 0 || !Number.isFinite(sample.peak)) continue
+    const index = Math.floor(sample.elapsedMs / 1000)
+    if (index < buckets.length) buckets[index] = Math.max(buckets[index]!, Math.max(0, Math.min(1, sample.peak)))
+  }
+  return downsamplePeaks(buckets, count)
+}
+
+export function monitorAudioPeaks(stream: MediaStream, onSample: (sample: AudioPeakSample) => void): () => void {
   const Ctor = typeof window === 'undefined'
     ? undefined
     : window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-  if (!Ctor) return []
+  if (!Ctor) return () => {}
   const context = new Ctor()
+  const startedAt = Date.now()
+  let stopped = false
   try {
-    const buffer = await context.decodeAudioData(await blob.arrayBuffer())
-    let channel = buffer.getChannelData(0)
-    for (let index = 1; index < buffer.numberOfChannels; index += 1) {
-      const next = buffer.getChannelData(index)
-      const merged = new Float32Array(channel.length)
-      for (let cursor = 0; cursor < channel.length; cursor += 1) merged[cursor] = Math.max(Math.abs(channel[cursor] ?? 0), Math.abs(next[cursor] ?? 0))
-      channel = merged
+    const analyser = context.createAnalyser()
+    analyser.fftSize = 512
+    const source = context.createMediaStreamSource(stream)
+    source.connect(analyser)
+    const buffer = new Float32Array(analyser.fftSize)
+    const sample = () => {
+      analyser.getFloatTimeDomainData(buffer)
+      let peak = 0
+      for (const value of buffer) peak = Math.max(peak, Math.abs(value))
+      onSample({ elapsedMs: Date.now() - startedAt, peak })
     }
-    return downsamplePeaks(channel, count)
-  } finally {
+    sample()
+    const timer = window.setInterval(sample, 200)
+    return () => {
+      if (stopped) return
+      stopped = true
+      window.clearInterval(timer)
+      source.disconnect()
+      analyser.disconnect()
+      void context.close()
+    }
+  } catch (error) {
+    console.warn('[inkstone] Could not monitor the recording waveform:', error)
     void context.close()
+    return () => {}
   }
 }

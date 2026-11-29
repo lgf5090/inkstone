@@ -13,7 +13,7 @@ import { useInknoteStore } from '../store'
 import type { InknoteEngineApi } from '../engine/inknote-engine'
 import { applyTimelineEvent, snapshotReplayPages, strokeEventsForCommit, trimTimeline, type InknoteTimelineEvent } from '../../../lib/inknote/timeline'
 import { INKNOTE_LIMITS } from '@shared/inknote/constants'
-import { computeAudioPeaks } from '../../../lib/inknote/audio-peaks'
+import { audioPeaksFromSamples, type AudioPeakSample } from '../../../lib/inknote/audio-peaks'
 import { Waveform } from './Waveform'
 import { cn } from '../../../lib/cn'
 import { inknoteDisplayName } from '../names'
@@ -23,6 +23,7 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
   const [playing, setPlaying] = useState<string | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const recordingRef = useRef<{ start: number; events: InknoteTimelineEvent[] } | null>(null)
+  const peakSamplesRef = useRef<AudioPeakSample[]>([])
   const [replayId, setReplayId] = useState<string | null>(null)
   const [progress, setProgress] = useState(0)
   const [speed, setSpeed] = useState(1)
@@ -32,6 +33,7 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
   const recorder = useVoiceRecorder({
     filePrefix: 'inknote-recording',
     audioBitsPerSecond: 64_000,
+    onAudioPeak: (sample) => peakSamplesRef.current.push(sample),
     errorKeys: {
       unsupported: 'inknote.recording.unsupported',
       denied: 'inknote.recording.denied',
@@ -98,7 +100,7 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
       recordingRef.current = null
       if (!file || !noteId) return
       try {
-        const peaks = await computeAudioPeaks(file).catch((error) => { console.warn('[inkstone] Could not read the recording waveform:', error); return [] as number[] })
+        const peaks = audioPeaksFromSamples(peakSamplesRef.current)
         const asset = await inknoteApi.uploadAsset(file, 'audio', noteId)
         await inknoteApi.createRecording({ noteId, title: `${t('inknote.default_recording')} ${items.length + 1}`, durationMs: recorder.seconds * 1000, audioAssetId: asset.id, timeline, peaks })
         load()
@@ -108,6 +110,7 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
       return
     }
     if (!noteId) { toast({ title: t('inknote.recording.no_note'), tone: 'danger' }); return }
+    peakSamplesRef.current = []
     const failure = await recorder.start()
     if (failure) { toast({ title: t(failure as MessageKey), tone: 'danger' }); return }
     recordingRef.current = { start: Date.now(), events: [] }

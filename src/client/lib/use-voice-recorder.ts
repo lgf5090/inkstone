@@ -14,6 +14,7 @@
  * identifiers their own message catalog understands. Everything else stays the same between surfaces.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { monitorAudioPeaks, type AudioPeakSample } from './inknote/audio-peaks'
 
 /**
  * Offered in this order: Opus in WebM is what Chromium and Firefox produce, and it is the smallest
@@ -55,6 +56,8 @@ export interface VoiceRecorderOptions {
   audioBitsPerSecond?: number
   /** What a failed session answers with; defaults are identifiers, not display text. */
   errorKeys?: VoiceRecorderErrorKeys
+  /** Receives bounded waveform samples while the microphone is live. */
+  onAudioPeak?: (sample: AudioPeakSample) => void
 }
 
 export interface VoiceRecorder {
@@ -112,12 +115,16 @@ export function useVoiceRecorder(options: VoiceRecorderOptions = {}): VoiceRecor
     filePrefix = DEFAULT_FILE_PREFIX,
     audioBitsPerSecond,
     errorKeys = DEFAULT_ERROR_KEYS,
+    onAudioPeak,
   } = options
   const [status, setStatus] = useState<VoiceRecorderStatus>('idle')
   const [seconds, setSeconds] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const recorderRef = useRef<MediaRecorder | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
+  const peakMonitorRef = useRef<(() => void) | null>(null)
+  const onAudioPeakRef = useRef(onAudioPeak)
+  useEffect(() => { onAudioPeakRef.current = onAudioPeak }, [onAudioPeak])
   const chunksRef = useRef<Blob[]>([])
   const timerRef = useRef<number | null>(null)
   const startedAtRef = useRef(0)
@@ -153,6 +160,8 @@ export function useVoiceRecorder(options: VoiceRecorderOptions = {}): VoiceRecor
         }
       }
     }
+    peakMonitorRef.current?.()
+    peakMonitorRef.current = null
     releaseTracks(streamRef.current)
     streamRef.current = null
     chunksRef.current = []
@@ -219,6 +228,7 @@ export function useVoiceRecorder(options: VoiceRecorderOptions = {}): VoiceRecor
       if (mountedRef.current) setSeconds(Math.floor((Date.now() - startedAtRef.current) / 1000))
     }, TIMER_INTERVAL_MS)
     recorder.start()
+    peakMonitorRef.current = monitorAudioPeaks(stream, (sample) => onAudioPeakRef.current?.(sample))
     setStatus('recording')
     return null
   }, [audioBitsPerSecond, errorKeys, filePrefix, releaseTracks, teardown])
