@@ -872,18 +872,18 @@ export function MemoComposer({
           </TooltipIconButton>
         </span>
         {timeOpen ? (
-          <div className="flex min-w-0 flex-col gap-1">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <span className="w-20 shrink-0 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+          <div className="flex w-full min-w-0 flex-col gap-1 sm:w-auto">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span className="w-full shrink-0 text-[length:var(--text-10-5)] text-[var(--text-quaternary)] sm:w-20">
                 {t('memos.composer.created_at')}
               </span>
               <DatePicker
                 label={t('memos.composer.created_at')}
                 value={createdDateValue}
                 onChange={setCreatedDate}
-                className="w-36"
+                className="min-w-0 flex-1 sm:flex-none sm:w-36"
               />
-              <span className="block w-24">
+              <span className="block w-24 shrink-0">
                 <TimeField
                   label={t('memos.composer.created_at')}
                   value={createdTimeValue}
@@ -891,15 +891,15 @@ export function MemoComposer({
                 />
               </span>
             </div>
-            <div className="flex min-w-0 items-center gap-1.5">
-              <span className="w-20 shrink-0 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span className="w-full shrink-0 text-[length:var(--text-10-5)] text-[var(--text-quaternary)] sm:w-20">
                 {t('memos.composer.updated_at')}
               </span>
               <DatePicker
                 label={t('memos.composer.updated_at')}
                 value={updatedDateValue}
                 onChange={setUpdatedDate}
-                className="w-36"
+                className="min-w-0 flex-1 sm:flex-none sm:w-36"
               />
               <span className="block w-24">
                 <TimeField

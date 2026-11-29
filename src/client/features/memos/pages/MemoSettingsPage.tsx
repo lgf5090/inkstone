@@ -38,6 +38,26 @@ export function MemoSettingsPage(): ReactElement {
   const [draft, setDraft] = useState<MemoPreferences | null>(null)
   const [saving, setSaving] = useState(false)
   const savingRef = useRef(false)
+  const sectionNavRef = useRef<HTMLUListElement>(null)
+  const [showSectionHint, setShowSectionHint] = useState(false)
+
+  useEffect(() => {
+    const nav = sectionNavRef.current
+    if (!nav) return
+    const update = (): void => {
+      setShowSectionHint(nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 1)
+    }
+    update()
+    nav.addEventListener('scroll', update, { passive: true })
+    window.addEventListener('resize', update)
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
+    observer?.observe(nav)
+    return () => {
+      nav.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+      observer?.disconnect()
+    }
+  }, [])
 
   useEffect(() => {
     if (preferences.status === 'ready' && preferences.data && draft === null) {
@@ -75,8 +95,8 @@ export function MemoSettingsPage(): ReactElement {
             {t('memos.settings.page_description')}
           </p>
         </header>
-        <nav aria-label={t('memos.settings.sections')} className="mt-3">
-          <ul className="flex gap-1 overflow-x-auto pb-1">
+        <nav aria-label={t('memos.settings.sections')} className="relative mt-3">
+          <ul ref={sectionNavRef} className="flex gap-1 overflow-x-auto pb-1">
             {SECTION_LINKS.map((section) => (
               <li key={section.id} className="shrink-0">
                 <a
@@ -88,6 +108,9 @@ export function MemoSettingsPage(): ReactElement {
               </li>
             ))}
           </ul>
+          {showSectionHint ? (
+            <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[var(--bg-base)] to-transparent" />
+          ) : null}
         </nav>
         {draft === null ? (
           preferences.status === 'error' ? (

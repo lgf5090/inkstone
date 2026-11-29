@@ -347,12 +347,13 @@ export function MemoCalendarPage({ onOpenMemo }: MemoCalendarPageProps): ReactEl
                   onRetry={monthMemos.reload}
                 />
               ) : null}
-              <div
-                role="grid"
-                aria-label={t('memos.calendar.grid_label', { month: monthLabel })}
-                onKeyDown={handleGridKeyDown}
-                className="mt-2 select-none"
-              >
+              <div className="mt-2 overflow-x-auto pb-1">
+                <div
+                  role="grid"
+                  aria-label={t('memos.calendar.grid_label', { month: monthLabel })}
+                  onKeyDown={handleGridKeyDown}
+                  className="min-w-[320px] select-none sm:min-w-0"
+                >
                 <div role="row" className="grid grid-cols-7 gap-[var(--sp-0-5)]">
                   {weekdayLabels.map((label, index) => (
                     <div
@@ -418,6 +419,7 @@ export function MemoCalendarPage({ onOpenMemo }: MemoCalendarPageProps): ReactEl
                     })}
                   </div>
                 ))}
+              </div>
               </div>
               <div
                 aria-hidden="true"
