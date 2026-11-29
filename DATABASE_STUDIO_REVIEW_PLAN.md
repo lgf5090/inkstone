@@ -698,7 +698,7 @@ npm run build
 
 | ID | 优先级 | 状态 | Commit | 验证证据 |
 |---|---|---|---|---|
-| SAFE-01 | P0 | DONE | 待提交 | 单语句/只读 explain 边界 16 项通过；ESLint 通过 |
+| SAFE-01 | P0 | DONE | cd1751c4f | 单语句/只读 explain 边界 16 项通过；ESLint 通过 |
 | SAFE-02 | P1 | TODO | - | - |
 | SAFE-03 | P1 | TODO | - | - |
 | DATA-STOP-01 | P0 | TODO | - | - |
