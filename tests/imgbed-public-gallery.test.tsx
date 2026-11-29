@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { initI18n } from '../src/client/lib/i18n'
+import { initI18n, t } from '../src/client/lib/i18n'
 import { installTestGlobals, renderElement, type RenderedElement } from '../src/client/lib/test-render'
 import { ImagePreview, PublicApp } from '../src/client/features/imgbed/public/PublicApp'
 
@@ -140,6 +140,30 @@ describe('public gallery', () => {
     }
     expect(rendered.container.textContent).toContain('original-name.png')
     expect(rendered.container.querySelector('img')?.getAttribute('src')).toContain('internal-id.png')
+  })
+
+  it('offers public tag filters, slideshow and QR preview actions', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/imgbed/public/config')) return jsonResponse({ enabled: true })
+      return jsonResponse({
+        files: [{ name: 'photo.png', displayName: 'photo.png', tags: ['travel'], metadata: { FileType: 'image/png', TimeStamp: 1 } }],
+        directories: [], totalCount: 1, allowedDirs: [],
+      })
+    }))
+    rendered = renderElement(createElement(PublicApp))
+    for (let attempt = 0; attempt < 20 && !rendered.container.querySelector('img'); attempt += 1) {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    }
+    expect(rendered.container.textContent).toContain('#travel')
+    const card = Array.from(rendered!.container.querySelectorAll('button')).find((button) => button.querySelector('img'))!
+    await act(async () => { card.click() })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    const dialog = document.querySelector('[role=dialog]') as HTMLElement
+    expect(dialog.textContent).toContain(t('imgbed.public.slideshow'))
+    const qr = Array.from(dialog.querySelectorAll('button')).find((button) => button.textContent === t('imgbed.public.qr'))
+    await act(async () => { qr!.click() })
+    expect(dialog.querySelector('svg[aria-label]')).not.toBeNull()
   })
 
   it('lays files out in the shared 4/3 grid instead of CSS columns', async () => {

@@ -116,7 +116,7 @@ imgbedPublicRoutes.get('/public/album', async (c) => {
   return c.json({
     passwordRequired: false,
     expiresAt: share.expiresAt,
-    album: { id: share.id, name: share.name, description: share.description, fileCount: files.length },
+    album: { id: share.id, name: share.name, description: share.description, coverFileId: share.coverFileId, fileCount: files.length },
     files: files.map((file) => publicFile(file)),
   }, 200, { 'Cache-Control': 'private, no-store' })
 })
@@ -176,6 +176,7 @@ imgbedPublicRoutes.get('/public/list', async (c) => {
     dir, start, count, search: search.keywords, recursive,
     includeTags: search.includeTags,
     excludeTags: search.excludeTags,
+    tagPrefix: url.searchParams.get('tag') ?? undefined,
     fileType: type ? [type] : undefined,
     accessStatus: ['normal'],
     sort: sort === 'size' || sort === 'fileName' || sort === 'rawName' ? sort : 'time',
@@ -187,7 +188,7 @@ imgbedPublicRoutes.get('/public/list', async (c) => {
   const hideRootFiles = root && allowed.length > 0 && !rootEntryAllowed
   const directories = result.directories.filter((entry) => publicDirectoryAllowed(entry.replace(/\/$/, ''), others.publicBrowse.allowedDir))
   return c.json({
-    files: hideRootFiles ? [] : result.files.map((file) => publicFile(file, others.publicBrowse.showOriginalNames)),
+    files: hideRootFiles ? [] : result.files.map((file) => publicFile(file, others.publicBrowse.showOriginalNames, others.publicBrowse.showTags)),
     directories,
     totalCount: hideRootFiles ? 0 : result.totalCount,
     returnedCount: hideRootFiles ? 0 : result.returnedCount,
@@ -196,10 +197,11 @@ imgbedPublicRoutes.get('/public/list', async (c) => {
   }, 200, { 'Cache-Control': 'public, max-age=60', 'Access-Control-Allow-Origin': '*' })
 })
 
-function publicFile(file: ImgbedFile, showOriginalNames = false) {
+function publicFile(file: ImgbedFile, showOriginalNames = false, showTags = false) {
   return {
     name: file.id,
     displayName: showOriginalNames ? file.fileName : file.id,
+    tags: showTags ? file.tags : undefined,
     metadata: {
       FileType: file.fileType,
       TimeStamp: file.createdAt,

@@ -180,6 +180,9 @@ export function OthersSettingsForm(): ReactElement {
           <SettingRow title={t('imgbed.settings.show_original_names')} description={t('imgbed.settings.show_original_names_hint')}>
             <Switch checked={value.publicBrowse.showOriginalNames} onChange={(next) => setValue({ ...value, publicBrowse: { ...value.publicBrowse, showOriginalNames: next } })} label={t('imgbed.settings.show_original_names')} />
           </SettingRow>
+          <SettingRow title={t('imgbed.settings.show_public_tags')} description={t('imgbed.settings.show_public_tags_hint')}>
+            <Switch checked={value.publicBrowse.showTags} onChange={(next) => setValue({ ...value, publicBrowse: { ...value.publicBrowse, showTags: next } })} label={t('imgbed.settings.show_public_tags')} />
+          </SettingRow>
         </SettingsSection>
         <SettingsSection title={t('imgbed.settings.random_api')}>
           <SettingRow title={t('imgbed.settings.enabled')}>

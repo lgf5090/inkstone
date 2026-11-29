@@ -89,7 +89,7 @@ export interface ImgbedSecuritySettings {
 
 export interface ImgbedOthersSettings {
   randomImageAPI: { enabled: boolean; allowedDir: string }
-  publicBrowse: { enabled: boolean; allowedDir: string; showOriginalNames: boolean }
+  publicBrowse: { enabled: boolean; allowedDir: string; showOriginalNames: boolean; showTags: boolean }
   trash: { retentionDays: number }
   webDAV: {
     enabled: boolean
@@ -169,7 +169,7 @@ export const IMGBED_SETTINGS_DEFAULTS: ImgbedSettingsMap = {
   },
   others: {
     randomImageAPI: { enabled: false, allowedDir: '' },
-    publicBrowse: { enabled: false, allowedDir: '', showOriginalNames: false },
+    publicBrowse: { enabled: false, allowedDir: '', showOriginalNames: false, showTags: false },
     trash: { retentionDays: 30 },
     webDAV: { enabled: false, username: '', passwordHash: '', uploadChannel: '', channelName: '' },
   },
@@ -388,6 +388,7 @@ export function parseOthersSettings(input: unknown, previous?: ImgbedOthersSetti
       enabled: bool(publicBrowse.enabled, prev.publicBrowse.enabled),
       allowedDir: text(publicBrowse.allowedDir, 2048, prev.publicBrowse.allowedDir),
       showOriginalNames: bool(publicBrowse.showOriginalNames, prev.publicBrowse.showOriginalNames),
+      showTags: bool(publicBrowse.showTags, prev.publicBrowse.showTags),
     },
     trash: {
       retentionDays: int(trash.retentionDays, 1, 3650, prev.trash.retentionDays),
