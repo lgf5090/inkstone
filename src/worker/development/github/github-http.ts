@@ -19,6 +19,14 @@ const RETRY_BASE_MS = 250
 const RETRY_MAX_WAIT_MS = 5_000
 const ERROR_BODY_MAX_BYTES = 64 * 1024
 
+function githubOperation(path: string): string {
+  if (path.startsWith('/search/')) return 'search'
+  if (path.startsWith('/gist/') || path.startsWith('/gists')) return 'gists'
+  if (path.startsWith('/repos/')) return 'repos'
+  if (path === '/user' || path.startsWith('/user/')) return 'user'
+  return 'other'
+}
+
 export interface GithubRateLimit {
   limit: number | null
   remaining: number | null
@@ -290,6 +298,11 @@ async function sendRequest(
         }
         throw new ApiError(502, 'github_upstream', 'GitHub could not be reached')
       }
+      console.warn('[inkstone] GitHub request retry', {
+        operation: githubOperation(path),
+        attempt: attempt + 1,
+        reason: error instanceof Error ? error.name : 'network_error',
+      })
       await new Promise((resolve) => setTimeout(resolve, retryWait(new Headers(), null, attempt) ?? 0))
       continue
     }
@@ -306,8 +319,22 @@ async function sendRequest(
       const retryable = response.status === 408 || response.status >= 500 || rateLimited
       const wait = retryable ? retryWait(response.headers, rateLimit, attempt) : null
       if (attempt + 1 < attempts && wait !== null) {
+        console.warn('[inkstone] GitHub request retry', {
+          operation: githubOperation(path),
+          attempt: attempt + 1,
+          status: response.status,
+          retryAfterMs: wait,
+        })
         await new Promise((resolve) => setTimeout(resolve, wait))
         continue
+      }
+      if (rateLimited) {
+        console.warn('[inkstone] GitHub rate limit reached', {
+          operation: githubOperation(path),
+          status: response.status,
+          remaining: rateLimit?.remaining ?? null,
+          resetAt: rateLimit?.reset ? new Date(rateLimit.reset * 1000).toISOString() : null,
+        })
       }
       throw error
     }

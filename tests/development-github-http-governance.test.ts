@@ -13,6 +13,7 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 describe('GitHub HTTP governance', () => {
@@ -59,6 +60,25 @@ describe('GitHub HTTP governance', () => {
     }))
     await expect(githubJson('/governance/write', { method: 'POST', body: { value: 1 } })).rejects.toBeInstanceOf(ApiError)
     expect(writeCalls).toBe(1)
+  })
+
+  it('logs retries without tokens or query text', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    let calls = 0
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      calls += 1
+      if (calls === 1) return json({ message: 'down' }, 500)
+      return json({ value: 4 })
+    }))
+    await githubJson('/search/repositories?q=private-search', { token: 'private-token' })
+    expect(warn).toHaveBeenCalledWith('[inkstone] GitHub request retry', {
+      operation: 'search',
+      attempt: 1,
+      status: 500,
+      retryAfterMs: expect.any(Number),
+    })
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('private-search')
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('private-token')
   })
 
   it('honors a short Retry-After and does not sleep beyond the retry bound', async () => {
