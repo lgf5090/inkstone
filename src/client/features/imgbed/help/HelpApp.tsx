@@ -43,7 +43,7 @@ export function HelpApp(): ReactElement {
           {query ? (
             <section aria-labelledby="help-results" className="mb-8">
               <h2 id="help-results" className="mb-3 text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">
-                {copy.results(results.length)}
+                {copy.results.replace('{count}', String(results.length))}
               </h2>
               {results.length ? (
                 <ul className="space-y-2">
