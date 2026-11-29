@@ -35,7 +35,12 @@ export const ASSISTANT_BACKUP_VERSION = 1
  * `activeModelId` points at a row that only exists in the exporting database, and the cost controls are
  * the reader's own decision — an imported file should not be able to raise the daily AI ceiling.
  */
-const IGNORED_SETTINGS = ['activeModelId', 'limits', 'offlineMode'] as const
+const IGNORED_SETTINGS = [
+  'activeModelId', 'limits', 'offlineMode',
+  'toolModes', 'toolGrants', 'toolSettings', 'autoApproveWrites',
+  'logRequestBodies', 'logRetentionDays', 'logMaxRows', 'logCleanupStatus',
+  'revealKeysAlways', 'fetchExternalImages', 'llmDebug',
+] as const
 
 export interface AssistantBackup {
   format: typeof ASSISTANT_BACKUP_FORMAT
@@ -927,6 +932,16 @@ function mergeImportedSettings(current: AssistantSettings, imported: Record<stri
     activeModelId: current.activeModelId,
     limits: current.limits,
     offlineMode: current.offlineMode,
+    toolModes: current.toolModes,
+    toolGrants: current.toolGrants,
+    toolSettings: current.toolSettings,
+    logRequestBodies: current.logRequestBodies,
+    logRetentionDays: current.logRetentionDays,
+    logMaxRows: current.logMaxRows,
+    logCleanupStatus: current.logCleanupStatus,
+    revealKeysAlways: current.revealKeysAlways,
+    fetchExternalImages: current.fetchExternalImages,
+    llmDebug: current.llmDebug,
     // The scope names folders by id, and another account's ids mean nothing here.
     noteScope: current.noteScope,
   }

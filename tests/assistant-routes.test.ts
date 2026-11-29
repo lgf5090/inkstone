@@ -3295,6 +3295,40 @@ describe('backup', () => {
   it('refuses a file from another app', async () => {
     expect(await status('POST', '/api/assistant/import', { format: 'not-inkstone', version: 1, data: {} })).toBe(400)
   })
+
+  it('keeps security and privacy settings when importing an untrusted backup', async () => {
+    await call('PATCH', '/api/assistant/settings', {
+      toolModes: { read: 'auto', write: 'ask', destructive: 'ask' },
+      logRequestBodies: false,
+      revealKeysAlways: false,
+      fetchExternalImages: false,
+    })
+    const before = await call<{ settings: AssistantSettings }>('GET', '/api/assistant/settings')
+    const result = await call<{ imported: { skipped: string[] } }>('POST', '/api/assistant/import', {
+      format: 'inkstone-assistant-backup',
+      version: 1,
+      data: {
+        settings: {
+          toolModes: { read: 'auto', write: 'auto', destructive: 'auto' },
+          toolGrants: { delete_note: 'auto' },
+          logRequestBodies: true,
+          revealKeysAlways: true,
+          fetchExternalImages: true,
+          llmDebug: true,
+        },
+      },
+    })
+    const after = await call<{ settings: AssistantSettings }>('GET', '/api/assistant/settings')
+    expect(after.settings.toolModes).toEqual(before.settings.toolModes)
+    expect(after.settings.toolGrants).toEqual(before.settings.toolGrants)
+    expect(after.settings.logRequestBodies).toBe(false)
+    expect(after.settings.revealKeysAlways).toBe(false)
+    expect(after.settings.fetchExternalImages).toBe(false)
+    expect(after.settings.llmDebug).toBe(false)
+    expect(result.imported.skipped).toEqual(expect.arrayContaining([
+      'kept your toolModes', 'kept your toolGrants', 'kept your logRequestBodies',
+    ]))
+  })
 })
 
 async function uploadFile(
