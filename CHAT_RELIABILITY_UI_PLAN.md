@@ -89,8 +89,8 @@
 - [x] 类型检查（源码 + tests，exit 0）
 - [x] 聊天定向测试（29 文件 / 483 用例，exit 0）
 - [x] UI 定向测试（包含在上述 29 文件，composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
-- [ ] lint
-- [ ] 构建
+- [x] lint（聊天 ESLint + chat/app Stylelint，exit 0）
+- [x] 构建（Worker/client/blog/music 四阶段，exit 0）
 - [ ] 外部浏览器验收
 
 ---
