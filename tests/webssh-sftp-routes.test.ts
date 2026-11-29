@@ -260,6 +260,77 @@ describe('SFTP upload staging', () => {
     expect(await json(stored)).toMatchObject({ transferId, received: 8, size: 8 })
   })
 
+  it('rejects overlapping and duplicate staged blocks', async () => {
+    const id = newId()
+    insertSession(id, userId, 'active')
+    const created = await json(await request(`/api/webssh/sessions/${id}/sftp/uploads`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: '/home/test/notes.txt', size: 8 }),
+    }))
+    const transferId = String(created.transferId)
+    await request(`/api/webssh/sessions/${id}/sftp/uploads/${transferId}`, {
+      method: 'PUT', headers: { 'x-webssh-offset': '0' }, body: new Uint8Array([1, 2, 3, 4]),
+    })
+    const overlap = await request(`/api/webssh/sessions/${id}/sftp/uploads/${transferId}`, {
+      method: 'PUT', headers: { 'x-webssh-offset': '2' }, body: new Uint8Array([9, 9]),
+    })
+    expect(overlap.status).toBe(409)
+    expect((await json(overlap)).error).toMatchObject({ code: 'invalid_range' })
+    const duplicate = await request(`/api/webssh/sessions/${id}/sftp/uploads/${transferId}`, {
+      method: 'PUT', headers: { 'x-webssh-offset': '0' }, body: new Uint8Array([1]),
+    })
+    expect(duplicate.status).toBe(409)
+  })
+
+  it('requires gap-free coverage before complete and keeps staging after a DO failure', async () => {
+    const id = newId()
+    insertSession(id, userId, 'active')
+    const created = await json(await request(`/api/webssh/sessions/${id}/sftp/uploads`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: '/home/test/notes.txt', size: 8 }),
+    }))
+    const transferId = String(created.transferId)
+    for (const [offset, bytes] of [[0, [1, 2, 3, 4]], [5, [6, 7, 8]]] as const) {
+      await request(`/api/webssh/sessions/${id}/sftp/uploads/${transferId}`, {
+        method: 'PUT', headers: { 'x-webssh-offset': String(offset) }, body: new Uint8Array(bytes),
+      })
+    }
+    const incomplete = await request(`/api/webssh/sessions/${id}/sftp/uploads/${transferId}/complete`, { method: 'POST' })
+    expect(incomplete.status).toBe(409)
+    expect((await json(incomplete)).error).toMatchObject({ code: 'upload_incomplete' })
+    expect(doRequests).toHaveLength(0)
+
+    await request(`/api/webssh/sessions/${id}/sftp/uploads/${transferId}`, {
+      method: 'PUT', headers: { 'x-webssh-offset': '4' }, body: new Uint8Array([5]),
+    })
+    doResponse = () => new Response(JSON.stringify({ error: { code: 'sftp_error', message: 'write failed' } }), {
+      status: 502, headers: { 'content-type': 'application/json' },
+    })
+    const failed = await request(`/api/webssh/sessions/${id}/sftp/uploads/${transferId}/complete`, { method: 'POST' })
+    expect(failed.status).toBe(502)
+    const listed = await env.FILES!.list({ prefix: `webssh/documents/uploads/${userId}/${transferId}/` })
+    expect(listed.objects.length).toBeGreaterThan(0)
+  })
+
+  it('binds a transfer to its creating session and supports empty files', async () => {
+    const first = newId()
+    const second = newId()
+    insertSession(first, userId, 'active')
+    insertSession(second, userId, 'active')
+    const created = await json(await request(`/api/webssh/sessions/${first}/sftp/uploads`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: '/home/test/empty.txt', size: 0 }),
+    }))
+    const transferId = String(created.transferId)
+    const foreign = await request(`/api/webssh/sessions/${second}/sftp/uploads/${transferId}`, { method: 'DELETE' })
+    expect(foreign.status).toBe(404)
+    doResponse = () => new Response(JSON.stringify({ ok: true }), { headers: { 'content-type': 'application/json' } })
+    const completed = await request(`/api/webssh/sessions/${first}/sftp/uploads/${transferId}/complete`, { method: 'POST' })
+    expect(completed.status).toBe(200)
+    expect(doRequests.at(-1)?.body).toMatchObject({ op: 'upload', size: 0, sessionId: first })
+  })
+
   it('refuses a chunk past the declared size', async () => {
     const id = newId()
     insertSession(id, userId, 'active')
