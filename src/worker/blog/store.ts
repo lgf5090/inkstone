@@ -13,6 +13,7 @@ import { newId } from '../lib/id'
 import { hashPassword } from '../lib/password'
 import { BLOG_RENDERER_VERSION } from '@shared/blog/renderer'
 import { archiveBucket, BLOG_DEFAULT_TIME_ZONE, zonedYearRange } from '@shared/blog/time'
+import { rescheduledBlogPostStatus, syncedBlogPostStatus } from '@shared/blog/state'
 
 const POST_COLUMNS = `p.id, p.user_id, p.note_id, p.slug, p.title, p.excerpt, p.description,
   p.cover_asset_id, p.category_id, p.series_id, p.series_order, p.status, p.pinned,
@@ -217,6 +218,7 @@ export async function listPublishedPostsFiltered(
     'p.user_id = ?',
     "p.status IN ('published','scheduled')",
     'p.deleted_at IS NULL',
+    "(p.status = 'published' OR p.render_key IS NOT NULL)",
     'p.published_at IS NOT NULL',
     'p.published_at <= ?',
   ]
@@ -339,6 +341,7 @@ export async function findAdjacentPosts(
     LEFT JOIN blog_categories c ON c.id = p.category_id AND c.user_id = p.user_id
     LEFT JOIN blog_series s ON s.id = p.series_id AND s.user_id = p.user_id
     WHERE p.user_id = ? AND p.status IN ('published','scheduled') AND p.deleted_at IS NULL
+      AND (p.status = 'published' OR p.render_key IS NOT NULL)
       AND p.encrypted = 0
       AND p.published_at IS NOT NULL AND p.published_at <= ?`
   const [previous, next] = await Promise.all([
@@ -408,7 +411,8 @@ export async function findPublishedPost(
        LEFT JOIN blog_categories c ON c.id = p.category_id AND c.user_id = p.user_id
        LEFT JOIN blog_series s ON s.id = p.series_id AND s.user_id = p.user_id
        WHERE p.user_id = ?1 AND p.slug = ?2 AND p.status IN ('published','scheduled')
-         AND p.deleted_at IS NULL AND p.published_at IS NOT NULL AND p.published_at <= ?3`,
+         AND p.deleted_at IS NULL AND (p.status = 'published' OR p.render_key IS NOT NULL)
+         AND p.published_at IS NOT NULL AND p.published_at <= ?3`,
     )
     .bind(userId, slug, Date.now())
     .first<BlogPostWithNote>()
@@ -597,14 +601,7 @@ export async function syncBlogPostFromNote(
   const postId = existing?.id ?? newId()
   const slug = existing?.slug ?? await uniqueBlogSlug(db, userId, meta.slug || slugifyBlogTitle(note.title), postId)
   const renderMatches = Boolean(existing?.render_key && existing.content_hash === contentHash)
-  let status: BlogPostRow['status']
-  if (!meta.isPublished) {
-    status = 'draft'
-  } else if (scheduledAt !== null && scheduledAt > now) {
-    status = 'scheduled'
-  } else {
-    status = existing?.status === 'published' || renderMatches ? 'published' : 'pending_snapshot'
-  }
+  const status = syncedBlogPostStatus(existing?.status, meta.isPublished, scheduledAt, now, renderMatches)
   const renderStatus = existing?.render_key
     ? renderMatches
       ? existing.render_status
@@ -637,7 +634,7 @@ export async function syncBlogPostFromNote(
     existing?.pinned ?? (meta.pinned ? 1 : 0),
     existing?.comments_enabled ?? (meta.comments ? 1 : 0),
     existing?.language || meta.language, existing?.license || meta.license || '{}',
-    existing?.encrypted ?? (meta.protected ? 1 : 0), existing?.password_hint || meta.passwordHint,
+    existing?.encrypted === 1 || meta.protected ? 1 : 0, existing?.password_hint || meta.passwordHint,
     existing?.hide_home_content ?? (meta.hideHomeContent ? 1 : 0),
     alias, existing?.permalink || meta.permalink,
     words, minutes, contentHash, renderStatus, publishedAt, now,
@@ -661,7 +658,7 @@ export async function syncBlogPostFromNote(
          content_hash = excluded.content_hash,
          render_status = excluded.render_status,
          status = excluded.status,
-         published_at = COALESCE(blog_posts.published_at, excluded.published_at),
+         published_at = excluded.published_at,
          updated_at = excluded.updated_at`)
     .bind(...postBinds)
     .run()
@@ -1265,12 +1262,11 @@ export async function updateAdminPostMeta(
   }
   if (patch.passwordHint !== undefined) set('password_hint', patch.passwordHint.slice(0, 200))
   if (patch.publishedAt !== undefined) {
-    set('published_at', patch.publishedAt)
-    if (patch.publishedAt !== null && patch.publishedAt > now) {
-      set('status', 'scheduled')
-    } else if (existing.render_status === 'ready') {
-      set('status', 'published')
+    if (patch.publishedAt === null && (existing.status === 'published' || existing.status === 'scheduled')) {
+      throw new Error('blog_published_at_required')
     }
+    set('published_at', patch.publishedAt)
+    set('status', rescheduledBlogPostStatus(existing.status, patch.publishedAt, now, existing.render_status === 'ready'))
   }
   if (sets.length > 0) {
     await db.prepare(
@@ -1301,13 +1297,15 @@ export async function bulkAdminPosts(
         : action === 'pin'
           ? 'pinned = 1, updated_at = ?2'
           : 'pinned = 0, updated_at = ?2'
+  const restoreGuard = action === 'restore' ? ' AND deleted_at IS NOT NULL' : ''
   const result = await db.prepare(
-    `UPDATE blog_posts SET ${sets} WHERE user_id = ?1 AND note_id IN (${placeholders})`,
+    `UPDATE blog_posts SET ${sets} WHERE user_id = ?1 AND note_id IN (${placeholders})${restoreGuard}`,
   ).bind(userId, now, ...ids).run()
   if (action === 'unpublish' || action === 'trash' || action === 'restore') {
+    const searchPlaceholders = ids.map((_, index) => `?${index + 2}`).join(', ')
     await db.prepare(
       `DELETE FROM blog_post_search WHERE user_id = ?1
-       AND post_id IN (SELECT id FROM blog_posts WHERE user_id = ?1 AND note_id IN (${placeholders}))`,
+       AND post_id IN (SELECT id FROM blog_posts WHERE user_id = ?1 AND note_id IN (${searchPlaceholders}))`,
     ).bind(userId, ...ids).run()
   }
   return result.meta.changes ?? 0

@@ -163,7 +163,10 @@ export function PostPublishPanel({
           ...(password.trim() ? { password } : {}),
           ...(clearPassword ? { clearPassword: true } : {}),
         }),
-        () => updateNoteBlogMeta(noteId, { tags: tagNames }),
+        () => updateNoteBlogMeta(noteId, {
+          tags: tagNames,
+          ...(password.trim() ? { protected: true } : clearPassword ? { protected: false } : {}),
+        }),
       ))) return false
       setPassword('')
       setClearPassword(false)
@@ -265,7 +268,7 @@ export function PostPublishPanel({
     }
   }
 
-  publishRef.current = publishNow
+  publishRef.current = post.status === 'published' || post.status === 'scheduled' ? refresh : publishNow
   if (saveDetailsRef) saveDetailsRef.current = () => saveDetails(true)
 
   const chooseCover = (item: BlogMediaItem) => {

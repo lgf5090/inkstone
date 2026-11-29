@@ -204,6 +204,7 @@ export const ZH_CN_BLOG_ADMIN = {
   "blog.admin.page_kind_about": "关于页",
   "blog.admin.page_kind_custom": "自定义页面",
   "blog.admin.page_live_hint": "这个页面已公开。",
+  "blog.admin.page_scheduled_hint": "这个页面已定时，尚未公开。",
   "blog.admin.page_scheduled": "页面已定时发布",
   "blog.admin.page_settings": "页面设置",
   "blog.admin.pages_subtitle": "关于页与自定义页面等独立页面。",

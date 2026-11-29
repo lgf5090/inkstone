@@ -1139,7 +1139,7 @@ export const api = {
         request<BlogPageItem>(`/api/blog/admin/pages/by-note/${encodeURIComponent(noteId)}`),
       create: (input: { title: string; slug?: string; kind?: string; body: string; publish: boolean }) =>
         request<BlogPageItem>('/api/blog/admin/pages', { method: 'POST', body: input }),
-      update: (id: string, input: { title: string; slug?: string; kind?: string; body: string; publish: boolean }) =>
+      update: (id: string, input: { title: string; slug?: string; kind?: string; body?: string; publish: boolean }) =>
         request<BlogPageItem>(`/api/blog/admin/pages/${encodeURIComponent(id)}`, { method: 'PATCH', body: input }),
       remove: (id: string) =>
         request<{ ok: true }>(`/api/blog/admin/pages/${encodeURIComponent(id)}`, { method: 'DELETE' }),
@@ -1148,10 +1148,10 @@ export const api = {
           method: 'POST',
           body: { noteId },
         }),
-      publish: (id: string, published: boolean) =>
+      publish: (id: string, published: boolean, publishedAt?: number) =>
         request<BlogPageItem>(`/api/blog/admin/pages/${encodeURIComponent(id)}/publish`, {
           method: 'POST',
-          body: { published },
+          body: { published, ...(publishedAt === undefined ? {} : { publishedAt }) },
         }),
     },
     collections: {

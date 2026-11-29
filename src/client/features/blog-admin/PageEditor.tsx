@@ -67,7 +67,8 @@ export function PageEditor({ identifier }: { identifier: string }) {
   const siteUrl = typeof (settings.data as BlogSettings | null)?.site?.url === 'string'
     ? String((settings.data as BlogSettings).site.url).replace(/\/+$/, '')
     : ''
-  const liveUrl = page?.publishedAt ? `${siteUrl}/pages/${page.slug}` : ''
+  const scheduled = Boolean(page?.publishedAt && page.publishedAt > Date.now())
+  const liveUrl = page?.publishedAt && !scheduled ? `${siteUrl}/pages/${page.slug}` : ''
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -84,7 +85,7 @@ export function PageEditor({ identifier }: { identifier: string }) {
           <span className="truncate text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
             {page?.title || note?.title || t('blog.admin.untitled_page')}
           </span>
-          {page && <Badge tone={page.publishedAt ? 'success' : 'neutral'}>{page.publishedAt ? t('blog.admin.status_published') : t('blog.admin.status_draft')}</Badge>}
+          {page && <Badge tone={scheduled ? 'warning' : page.publishedAt ? 'success' : 'neutral'}>{scheduled ? t('blog.admin.status_scheduled') : page.publishedAt ? t('blog.admin.status_published') : t('blog.admin.status_draft')}</Badge>}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {liveUrl && (
@@ -180,7 +181,7 @@ function PageSettings({ page, onChanged }: { page: BlogPageItem; onChanged: () =
         title: page.title,
         slug,
         kind,
-        body: page.body,
+        ...(page.noteId ? {} : { body: page.body }),
         publish: page.publishedAt !== null,
       })
       toast({ title: t('blog.admin.saved'), tone: 'success' })
@@ -195,14 +196,15 @@ function PageSettings({ page, onChanged }: { page: BlogPageItem; onChanged: () =
   const publish = async (published: boolean) => {
     setBusy(published ? 'publish' : 'unpublish')
     try {
+      const selectedAt = schedule ? new Date(schedule).getTime() : page.publishedAt ?? undefined
       if (page.noteId) {
         const { publishNoteToBlog } = await import('../blog/publish')
         const ok = await publishNoteToBlog(page.noteId, published, {
-          publishedAt: published ? (schedule ? new Date(schedule).toISOString() : null) : null,
+          publishedAt: published ? (selectedAt === undefined ? null : new Date(selectedAt).toISOString()) : null,
         })
         if (!ok) return
       } else {
-        await api.blog.pages.publish(page.id, published)
+        await api.blog.pages.publish(page.id, published, selectedAt)
       }
       onChanged()
     } finally {
@@ -216,10 +218,10 @@ function PageSettings({ page, onChanged }: { page: BlogPageItem; onChanged: () =
         <h2 className="px-1 pb-1 text-[length:var(--text-10-5)] font-semibold uppercase tracking-[0.075em] text-[var(--text-quaternary)]">{t('blog.admin.publish')}</h2>
         <div className="rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
           <p className="text-[length:var(--text-12)] text-[var(--text-secondary)]">
-            {page.publishedAt ? t('blog.admin.page_live_hint') : t('blog.admin.page_draft_hint')}
+            {page.publishedAt && page.publishedAt > Date.now() ? t('blog.admin.page_scheduled_hint') : page.publishedAt ? t('blog.admin.page_live_hint') : t('blog.admin.page_draft_hint')}
           </p>
           {page.publishedAt && <p className="mt-1 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{formatDateTime(page.publishedAt)}</p>}
-          {!page.publishedAt && (
+          {(!page.publishedAt || page.publishedAt > Date.now()) && (
             <Field label={t('blog.admin.publish_date')} className="mt-2">
               <DatePicker label={t('blog.admin.publish_date')} value={schedule} withTime onChange={setSchedule} />
             </Field>

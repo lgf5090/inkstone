@@ -24,8 +24,10 @@ async function unpublishByNote(noteId: string): Promise<void> {
 async function saveNoteContent(noteId: string, transform: (content: string) => string): Promise<string> {
   const open = useNotes.getState().contents[noteId]
   if (open !== undefined) {
-    const next = transform(open)
-    if (next !== open) {
+    await useNotes.getState().flush({ immediate: true })
+    const current = useNotes.getState().contents[noteId] ?? open
+    const next = transform(current)
+    if (next !== current) {
       useNotes.getState().editContent(noteId, next)
       await useNotes.getState().flush({ immediate: true })
     }

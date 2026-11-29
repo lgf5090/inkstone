@@ -138,6 +138,8 @@ function mapBlogError(error: unknown): never {
       throw new ApiError(503, 'storage_unavailable', 'Blog storage is not configured')
     case 'blog_alias_conflict':
       throw ApiError.conflict('Another post already uses this alias')
+    case 'blog_published_at_required':
+      throw ApiError.badRequest('A published or scheduled post requires a publication date')
     default:
       throw error
   }
@@ -331,6 +333,7 @@ blogAdminRoutes.post('/posts/:id/restore', async (c) => {
   const id = userId(c)
   const row = await findPostById(c.env.DB, id, c.req.param('id'))
   if (!row) throw ApiError.notFound('Post not found')
+  if (row.deleted_at === null) throw ApiError.badRequest('The post is not in the trash')
   const updated = await bulkAdminPosts(c.env.DB, id, [row.note_id], 'restore')
   await recordBlogAudit(c.env.DB, id, 'post.restore', 'post', row.id, {})
   return c.json({ ok: true, updated })
@@ -690,7 +693,7 @@ blogAdminRoutes.patch('/pages/:id', async (c) => {
       title: typeof payload.title === 'string' ? payload.title : '',
       slug: typeof payload.slug === 'string' ? payload.slug : undefined,
       kind: typeof payload.kind === 'string' ? payload.kind : 'custom',
-      body: typeof payload.body === 'string' ? payload.body : '',
+      body: typeof payload.body === 'string' ? payload.body : undefined,
       publish: payload.publish === true,
     })
     await recordBlogAudit(c.env.DB, id, 'page.update', 'page', page.id, { slug: page.slug })
@@ -919,7 +922,8 @@ blogAdminRoutes.post('/pages/:id/publish', async (c) => {
   const id = userId(c)
   const payload = await readJson<Record<string, unknown>>(c, 8 * 1024)
   try {
-    const page = await setPagePublished(c.env.DB, id, c.req.param('id'), payload.published === true)
+    const publishedAt = typeof payload.publishedAt === 'number' && Number.isFinite(payload.publishedAt) ? Math.trunc(payload.publishedAt) : undefined
+    const page = await setPagePublished(c.env.DB, id, c.req.param('id'), payload.published === true, Date.now(), publishedAt)
     await recordBlogAudit(c.env.DB, id, 'page.publish', 'page', page.id, { published: page.publishedAt !== null })
     return c.json(page)
   } catch (error) {

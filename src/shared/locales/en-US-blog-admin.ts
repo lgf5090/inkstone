@@ -204,6 +204,7 @@ export const EN_US_BLOG_ADMIN = {
   "blog.admin.page_kind_about": "About",
   "blog.admin.page_kind_custom": "Custom page",
   "blog.admin.page_live_hint": "This page is public.",
+  "blog.admin.page_scheduled_hint": "This page is scheduled and not public yet.",
   "blog.admin.page_scheduled": "Page scheduled",
   "blog.admin.page_settings": "Page settings",
   "blog.admin.pages_subtitle": "Standalone pages such as About and custom content.",

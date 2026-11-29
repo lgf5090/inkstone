@@ -4,10 +4,11 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { BLOG_SCHEMA_STATEMENTS } from '../src/worker/blog/schema'
 import { NAV_SCHEMA_STATEMENTS } from '../src/worker/nav/schema'
 import { applyFriend, ensureFriendConfig, friendAdminConfig, listPublicFriends, parseFriendIconHtml } from '../src/worker/blog/friends'
-import { syncBlogPageFromNote } from '../src/worker/blog/pages'
+import { savePage, syncBlogPageFromNote } from '../src/worker/blog/pages'
 import { listPublicCollection, saveCollectionItem } from '../src/worker/blog/collections'
 import {
   blogArchive,
+  bulkAdminPosts,
   findAdjacentPosts,
   findPublishedPost,
   listAdminPosts,
@@ -260,6 +261,42 @@ describe('blog admin projection', () => {
     rendered.embeds = [{ id: 'note-embedded', title: 'Embedded', content: parseFrontMatter(embeddedContent).body }]
     await expect(publishPostSnapshot(db, memoryBucket(), USER, NOTE, rendered)).rejects.toThrow('blog_embed_protected')
     expect(host?.status).not.toBe('withdrawn')
+  })
+
+  it('keeps a withdrawn post withdrawn when its note changes', async () => {
+    const content = '---\nblogType: post\nisPublished: true\n---\n\nBody'
+    const row = await syncBlogPostFromNote(db, USER, note(content))
+    sqlite.prepare("UPDATE blog_posts SET status = 'withdrawn' WHERE id = ?").run(row!.id)
+    const synced = await syncBlogPostFromNote(db, USER, note(content.replace('Body', 'Edited')))
+    expect(synced?.status).toBe('withdrawn')
+  })
+
+  it('does not revive a draft when its publication date changes', async () => {
+    const row = await syncBlogPostFromNote(db, USER, note('---\nblogType: post\nisPublished: false\n---\n\nBody'))
+    const updated = await updateAdminPostMeta(db, USER, row!.id, { publishedAt: Date.now() + 60_000 })
+    expect(updated.status).toBe('draft')
+    await expect(updateAdminPostMeta(db, USER, row!.id, { publishedAt: null })).resolves.toBeTruthy()
+  })
+
+  it('restores only posts that are actually in the trash', async () => {
+    const row = await syncBlogPostFromNote(db, USER, note('---\nblogType: post\nisPublished: true\n---\n\nBody'))
+    sqlite.prepare("UPDATE blog_posts SET status = 'published' WHERE id = ?").run(row!.id)
+    await bulkAdminPosts(db, USER, [NOTE], 'restore')
+    expect((await listAdminPosts(db, USER, { status: 'published' })).rows[0]?.id).toBe(row!.id)
+  })
+
+  it('keeps a scheduled post without a snapshot out of public reads', async () => {
+    const row = await syncBlogPostFromNote(db, USER, note('---\nblogType: post\nisPublished: true\n---\n\nBody'))
+    sqlite.prepare("UPDATE blog_posts SET status = 'scheduled', published_at = ?, render_key = NULL WHERE id = ?")
+      .run(Date.now() - 1, row!.id)
+    expect((await listPublishedPostsFiltered(db, USER, { page: 1, limit: 10 })).rows).toEqual([])
+    expect(await findPublishedPost(db, USER, row!.slug)).toBeNull()
+  })
+
+  it('preserves a note-backed page body when only metadata changes', async () => {
+    const page = await savePage(db, USER, null, { title: 'Page', body: 'Original', publish: true })
+    const updated = await savePage(db, USER, page.id, { title: 'Page', slug: 'changed', publish: true })
+    expect(updated.body).toBe('Original')
   })
 
   it('never exposes a protected article excerpt or description', async () => {
