@@ -36,6 +36,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantMessage, AssistantSource, ChatStreamEvent } from '@shared/assistant'
 import { initI18n, t, translateApiError } from '../../lib/i18n'
+import { api } from '../../lib/api'
 import { installTestGlobals } from '../../lib/test-render'
 import { useUi } from '../../store/ui'
 import { streamAssistantTurn, type StreamTurnInput } from './stream'
@@ -120,6 +121,8 @@ vi.mock('../../lib/api', () => {
         }),
         conversationArtifacts: vi.fn(async () => ({ artifacts: [] })),
         cancel: vi.fn(async () => ({ cancelled: true })),
+        removeMessage: vi.fn(async () => ({ messages: [] })),
+        deleteMessages: vi.fn(async () => ({ messages: [] })),
       },
     },
   }
@@ -156,6 +159,9 @@ function reset(patch: Partial<ReturnType<typeof useAssistant.getState>> = {}): v
     messagesReady: true,
     turn: null,
     remoteStreaming: false,
+    queued: [],
+    composerSeed: null,
+    composerSeedId: 0,
     pending: [],
     turnTools: [],
     turnScopes: [],
@@ -171,6 +177,12 @@ function reset(patch: Partial<ReturnType<typeof useAssistant.getState>> = {}): v
 async function nextRun(): Promise<Run> {
   await vi.waitFor(() => expect(harness.runs.length).toBeGreaterThan(0))
   return harness.runs[harness.runs.length - 1]!
+}
+
+function deferred<T>(): { promise: Promise<T>, resolve: (value: T) => void } {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((settle) => { resolve = settle })
+  return { promise, resolve }
 }
 
 function assistantRow(over: Partial<AssistantMessage> = {}): AssistantMessage {
@@ -306,6 +318,168 @@ describe('two turns at once', () => {
     runB.apply({ type: 'done' })
     runB.resolve()
     await second
+  })
+})
+
+describe('conversation-bound drafts and queues', () => {
+  it('keeps a queued turn for A when A finishes while B is open', async () => {
+    reset({ activeId: 'queue-a' })
+    const first = useAssistant.getState().send('question for A')
+    const runA = await nextRun()
+    runA.apply({ type: 'start', conversationId: 'queue-a', assistantMessageId: 'm-a' })
+    expect(await useAssistant.getState().send('follow up for A')).toBe(true)
+    expect(useAssistant.getState().queued[0]?.conversationId).toBe('queue-a')
+
+    await useAssistant.getState().openConversation('queue-b')
+    runA.apply({ type: 'done' })
+    runA.resolve()
+    await first
+
+    expect(harness.runs, 'A\'s queued question was sent to B').toHaveLength(1)
+    expect(useAssistant.getState().queued).toEqual([])
+
+    await useAssistant.getState().openConversation('queue-a')
+    await vi.waitFor(() => expect(harness.runs).toHaveLength(2))
+    const followUp = harness.runs[1]!
+    expect(followUp.input.conversationId).toBe('queue-a')
+    expect(followUp.input.message).toBe('follow up for A')
+    followUp.apply({ type: 'start', conversationId: 'queue-a', assistantMessageId: 'm-a-2' })
+    followUp.apply({ type: 'done' })
+    followUp.resolve()
+    await vi.waitFor(() => expect(useAssistant.getState().queued).toEqual([]))
+  })
+
+  it('restores attachments, tools and scopes to their own conversation', async () => {
+    const attachment = { localId: 'draft-a-file', id: 'draft-a-id', filename: 'a.txt', mime: 'text/plain', size: 1, kind: 'file' as const, progress: 1, status: 'ready' as const }
+    const scopeA = { kind: 'tag' as const, id: 'draft-a-tag', name: 'A tag' }
+    const scopeB = { kind: 'tag' as const, id: 'draft-b-tag', name: 'B tag' }
+    reset({ activeId: 'draft-a', pending: [attachment], turnTools: ['search_notes'], turnScopes: [scopeA] })
+
+    await useAssistant.getState().openConversation('draft-b')
+    expect(useAssistant.getState().pending).toEqual([])
+    expect(useAssistant.getState().turnTools).toEqual([])
+    expect(useAssistant.getState().turnScopes).toEqual([])
+
+    useAssistant.setState({ pending: [{ ...attachment, localId: 'draft-b-file', id: 'draft-b-id' }] })
+    useAssistant.getState().addTurnTool('read_note')
+    useAssistant.getState().addTurnScope(scopeB)
+    await useAssistant.getState().openConversation('draft-a')
+
+    expect(useAssistant.getState().pending).toEqual([attachment])
+    expect(useAssistant.getState().turnTools).toEqual(['search_notes'])
+    expect(useAssistant.getState().turnScopes).toEqual([scopeA])
+  })
+})
+
+describe('stop cancellation ownership', () => {
+  it('does not cancel without a run token before the first frame', async () => {
+    reset({ activeId: 'stop-before-frame' })
+    const sending = useAssistant.getState().send('not accepted yet')
+    await nextRun()
+
+    useAssistant.getState().stop()
+    await sending
+
+    expect(api.assistant.cancel).not.toHaveBeenCalled()
+  })
+
+  it('cancels a remote marker without a run token', () => {
+    reset({ activeId: 'stop-remote', remoteStreaming: true })
+    useAssistant.getState().stop()
+    expect(api.assistant.cancel).toHaveBeenCalledWith('stop-remote', undefined)
+  })
+
+  it('names the run token after the first frame', async () => {
+    reset({ activeId: 'stop-after-frame' })
+    const sending = useAssistant.getState().send('accepted')
+    const run = await nextRun()
+    run.apply({ type: 'start', conversationId: 'stop-after-frame', assistantMessageId: 'm-stop', runToken: 41 })
+
+    useAssistant.getState().stop()
+    await sending
+
+    expect(api.assistant.cancel).toHaveBeenCalledWith('stop-after-frame', 41)
+  })
+})
+
+describe('deletion responses', () => {
+  it('does not replace B when a single-message deletion for A finishes late', async () => {
+    const response = deferred<{ removed: string[], messages: AssistantMessage[] }>()
+    vi.mocked(api.assistant.removeMessage).mockReturnValueOnce(response.promise)
+    reset({ activeId: 'delete-a', messages: [assistantRow({ id: 'delete-a-row', conversationId: 'delete-a' })] })
+    const removing = useAssistant.getState().removeMessage('delete-a-row')
+
+    const messagesB = [assistantRow({ id: 'delete-b-row', conversationId: 'delete-b', content: 'B stays' })]
+    harness.detail = { messages: messagesB, streaming: false }
+    await useAssistant.getState().openConversation('delete-b')
+    useAssistant.setState({ answerVersions: { 'delete-b-row': [] } })
+    response.resolve({ removed: ['delete-a-row'], messages: [assistantRow({ id: 'delete-a-kept', conversationId: 'delete-a' })] })
+    await removing
+
+    expect(useAssistant.getState().messages).toEqual(messagesB)
+    expect(useAssistant.getState().answerVersions).toEqual({ 'delete-b-row': [] })
+  })
+
+  it('does not replace B when a batch deletion for A finishes late', async () => {
+    const response = deferred<{ removed: string[], messages: AssistantMessage[] }>()
+    vi.mocked(api.assistant.deleteMessages).mockReturnValueOnce(response.promise)
+    reset({ activeId: 'batch-delete-a', messages: [assistantRow({ id: 'batch-a-row', conversationId: 'batch-delete-a' })] })
+    const removing = useAssistant.getState().removeMessages(['batch-a-row'])
+
+    const messagesB = [assistantRow({ id: 'batch-b-row', conversationId: 'batch-delete-b', content: 'B stays' })]
+    harness.detail = { messages: messagesB, streaming: false }
+    await useAssistant.getState().openConversation('batch-delete-b')
+    response.resolve({ removed: ['batch-a-row'], messages: [] })
+    await removing
+
+    expect(useAssistant.getState().messages).toEqual(messagesB)
+  })
+})
+
+describe('stream closure and queue draining', () => {
+  it('queues a send made after done until the stream finally closes', async () => {
+    reset({ activeId: 'done-queue' })
+    const first = useAssistant.getState().send('first')
+    const runA = await nextRun()
+    runA.apply({ type: 'start', conversationId: 'done-queue', assistantMessageId: 'm-done-a' })
+    runA.apply({ type: 'done' })
+
+    expect(useAssistant.getState().turn?.done).toBe(true)
+    expect(useAssistant.getState().turn?.streamClosed).toBe(false)
+    expect(await useAssistant.getState().send('after done')).toBe(true)
+    expect(harness.runs).toHaveLength(1)
+    expect(useAssistant.getState().queued[0]?.text).toBe('after done')
+
+    runA.resolve()
+    await vi.waitFor(() => expect(harness.runs).toHaveLength(2))
+    const runB = harness.runs[1]!
+    expect(runB.input.message).toBe('after done')
+    runB.apply({ type: 'start', conversationId: 'done-queue', assistantMessageId: 'm-done-b' })
+    runB.apply({ type: 'done' })
+    runB.resolve()
+    await Promise.all([first])
+  })
+
+  it('waits for a drained send and restores its text when refused', async () => {
+    reset({ activeId: 'drain-refused' })
+    const first = useAssistant.getState().send('first')
+    const runA = await nextRun()
+    runA.apply({ type: 'start', conversationId: 'drain-refused', assistantMessageId: 'm-drain-a' })
+    expect(await useAssistant.getState().send('keep these words')).toBe(true)
+    let firstSettled = false
+    void first.then(() => { firstSettled = true })
+
+    runA.apply({ type: 'done' })
+    runA.resolve()
+    await vi.waitFor(() => expect(harness.runs).toHaveLength(2))
+    const runB = harness.runs[1]!
+    expect(firstSettled).toBe(false)
+    runB.reject(new Error('network down'))
+    await first
+
+    expect(useAssistant.getState().queued).toEqual([])
+    expect(useAssistant.getState().composerSeed).toBe('keep these words')
+    expect(useAssistant.getState().composerSeedId).toBe(1)
   })
 })
 

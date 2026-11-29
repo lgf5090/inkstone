@@ -164,6 +164,7 @@ interface LiveTurn {
    */
   streamInterrupted?: boolean
   done: boolean
+  streamClosed?: boolean
   /** When this send started, so the composer's comparison column can say how long the answer took. */
   startedAt?: number
   /** What the model reported spending, once the `usage` frame landed. Null while it has not said. */
@@ -186,8 +187,15 @@ interface LiveTurn {
 /** A message the reader sent while a turn was still running, waiting for that turn to settle. */
 export interface QueuedTurn {
   id: string
+  conversationId: string | null
   text: string
   modelId?: string
+}
+
+interface ComposerDraft {
+  pending: PendingAttachment[]
+  turnTools: string[]
+  turnScopes: AssistantTurnScope[]
 }
 
 /** The reader's own models that can answer a chat turn: enabled, and for conversation. */
@@ -797,8 +805,79 @@ interface AssistantState {
  * stream that ends after a newer one began cannot take the newer handle away.
  */
 const inflight = new Map<number, AbortController>()
+const inflightConversations = new Map<number, string | null>()
+const composerDrafts = new Map<string | null, ComposerDraft>()
+const conversationQueues = new Map<string | null, QueuedTurn[]>()
 let turnSeq = 0
 let conversationRequest = 0
+
+function draftOf(state: AssistantState): ComposerDraft {
+  return { pending: state.pending, turnTools: state.turnTools, turnScopes: state.turnScopes }
+}
+
+function draftFor(conversationId: string | null): ComposerDraft {
+  return composerDrafts.get(conversationId) ?? { pending: [], turnTools: [], turnScopes: [] }
+}
+
+function replaceDraft(conversationId: string | null, patch: Partial<ComposerDraft>): void {
+  const state = useAssistant.getState()
+  const next = { ...(state.activeId === conversationId ? draftOf(state) : draftFor(conversationId)), ...patch }
+  composerDrafts.set(conversationId, next)
+  if (state.activeId === conversationId) useAssistant.setState(next)
+}
+
+function updatePending(conversationId: string | null, update: (pending: PendingAttachment[]) => PendingAttachment[]): void {
+  const state = useAssistant.getState()
+  replaceDraft(conversationId, { pending: update(state.activeId === conversationId ? state.pending : draftFor(conversationId).pending) })
+}
+
+function queueFor(conversationId: string | null): QueuedTurn[] {
+  return conversationQueues.get(conversationId) ?? []
+}
+
+function replaceQueue(conversationId: string | null, queued: QueuedTurn[]): void {
+  conversationQueues.set(conversationId, queued)
+  if (useAssistant.getState().activeId === conversationId) useAssistant.setState({ queued })
+}
+
+function switchConversationScope(conversationId: string | null): ComposerDraft & { queued: QueuedTurn[] } {
+  const state = useAssistant.getState()
+  if (state.activeId === conversationId) return { ...draftOf(state), queued: state.queued }
+  composerDrafts.set(state.activeId, draftOf(state))
+  conversationQueues.set(state.activeId, state.queued.filter((entry) => entry.conversationId === state.activeId))
+  return { ...draftFor(conversationId), queued: queueFor(conversationId) }
+}
+
+function moveConversationScope(from: string | null, to: string | null): void {
+  if (from === to) return
+  const draft = composerDrafts.get(from)
+  if (draft) {
+    composerDrafts.delete(from)
+    composerDrafts.set(to, draft)
+  }
+  const queued = queueFor(from).map((entry) => ({ ...entry, conversationId: to }))
+  conversationQueues.delete(from)
+  replaceQueue(to, queued)
+  const state = useAssistant.getState()
+  if (state.activeId === from || state.activeId === to) useAssistant.setState({ activeId: to, queued })
+}
+
+async function drainQueue(conversationId: string | null): Promise<void> {
+  const state = useAssistant.getState()
+  if (state.activeId !== conversationId) return
+  const turn = state.turn
+  if (turn && (!turn.done || turn.streamClosed === false) && (turn.conversationId ?? state.activeId) === conversationId) return
+  if ([...inflightConversations.values()].includes(conversationId)) return
+  const next = state.queued.find((entry) => entry.conversationId === conversationId)
+  if (!next) return
+  replaceQueue(conversationId, state.queued.filter((entry) => entry.id !== next.id))
+  const accepted = await useAssistant.getState().send(next.text, next.modelId ? { modelId: next.modelId } : undefined)
+  if (!accepted) {
+    if (useAssistant.getState().activeId === conversationId) useAssistant.getState().seedComposer(next.text)
+    else replaceQueue(conversationId, [next, ...queueFor(conversationId)])
+  }
+}
+
 /**
  * The one list read in flight, so a header that carries a bell and a bootstrap behind it asks once.
  *
@@ -1359,8 +1438,6 @@ function schedulePersist(): void {
   }, DEBOUNCE.persist)
 }
 
-type AttachmentSetter = (updater: (state: AssistantState) => Partial<AssistantState>) => void
-
 /** The two senses a file can ask of a model, as the reader's own language names them. */
 const SENSE_LABEL_KEYS: Record<AttachmentSense, Parameters<typeof t>[0]> = {
   audio: 'assistant.model.modality.audio',
@@ -1508,7 +1585,7 @@ export function attachmentUploadRefusal(
  * Shared by the first attempt and by the retry: a second code path for "upload again" is how the two
  * drift, and the failure branch here is the one that already knows how to say what went wrong.
  */
-async function uploadAttachment(localId: string, file: File, set: AttachmentSetter): Promise<void> {
+async function uploadAttachment(conversationId: string | null, localId: string, file: File): Promise<void> {
   try {
     // A PDF's words are read here, in the browser, because the worker has no parser: the text rides
     // along with the bytes so the model is shown the contents on every later turn too.
@@ -1519,25 +1596,19 @@ async function uploadAttachment(localId: string, file: File, set: AttachmentSett
         : ''
     const stored = await api.assistant.uploadChatFile(file, (sent, total) => {
       const progress = total > 0 ? sent / total : 0
-      set((current) => ({
-        pending: current.pending.map((entry) => (entry.localId === localId ? { ...entry, progress } : entry)),
-      }))
+      updatePending(conversationId, (current) => current.map((entry) => (entry.localId === localId ? { ...entry, progress } : entry)))
     }, extractedText || undefined)
-    set((current) => ({
-      pending: current.pending.map((entry) => (
-        entry.localId === localId
-          ? { ...entry, id: stored.id, progress: 1, status: 'ready' as const, filename: stored.filename, mime: stored.mime, kind: stored.kind, error: undefined }
-          : entry
-      )),
-      fileIndex: { ...current.fileIndex, [stored.id]: stored },
-    }))
+    updatePending(conversationId, (current) => current.map((entry) => (
+      entry.localId === localId
+        ? { ...entry, id: stored.id, progress: 1, status: 'ready' as const, filename: stored.filename, mime: stored.mime, kind: stored.kind, error: undefined }
+        : entry
+    )))
+    useAssistant.setState((current) => ({ fileIndex: { ...current.fileIndex, [stored.id]: stored } }))
   } catch (error) {
     const reason = failureLine(error, String(error))
-    set((current) => ({
-      pending: current.pending.map((entry) => (
-        entry.localId === localId ? { ...entry, status: 'error' as const, error: reason } : entry
-      )),
-    }))
+    updatePending(conversationId, (current) => current.map((entry) => (
+      entry.localId === localId ? { ...entry, status: 'error' as const, error: reason } : entry
+    )))
     useUi.getState().toast({ title: t('assistant.attach.failed'), description: reason, tone: 'danger' })
   }
 }
@@ -2004,7 +2075,7 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
       // The rows the server kept come back with the answer, so the thread is re-read from what is
       // actually stored rather than from a guess about which rows the pair covered.
       const { messages } = await api.assistant.removeMessage(conversationId, messageId)
-      set({ messages, answerVersions: {} })
+      if (get().activeId === conversationId) set({ messages, answerVersions: {} })
     } catch (error) {
       toast(error)
     }
@@ -2092,7 +2163,7 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
     if (!conversationId || !ids.length) return
     try {
       const { messages } = await api.assistant.deleteMessages(conversationId, ids)
-      set({ messages, answerVersions: {} })
+      if (get().activeId === conversationId) set({ messages, answerVersions: {} })
     } catch (error) {
       toast(error)
     }
@@ -2304,11 +2375,14 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
     const focus = options?.focusMessageId ?? null
     // A muted chip is this thread's correction, not a setting: the next thread starts from the pointer.
     // The panel starts closed on every thread and shows no draft until that thread's own read lands.
-    set({ activeId: id, messages: [], messagesReady: false, messagesError: null, questions: [], remoteStreaming: false, remotePartial: null, remotePartialTruncated: false, noteContextOn: true, folderContextOn: true, canvasContextOn: true, todoContextOn: true, emailContextOn: true, navContextOn: true, databaseContextOn: true, musicContextOn: true, inknoteContextOn: true, artifacts: [], artifactsReady: false, artifactVersions: {}, canvasOpen: false, activeArtifactId: null, ephemeral: false, messagesBefore: null, messagesHasMore: false, messagesLoadingMore: false, messagesHasNewer: false, focusMessageId: focus })
+    const scope = switchConversationScope(id)
+    set({ activeId: id, ...scope, messages: [], messagesReady: false, messagesError: null, questions: [], remoteStreaming: false, remotePartial: null, remotePartialTruncated: false, noteContextOn: true, folderContextOn: true, canvasContextOn: true, todoContextOn: true, emailContextOn: true, navContextOn: true, databaseContextOn: true, musicContextOn: true, inknoteContextOn: true, artifacts: [], artifactsReady: false, artifactVersions: {}, canvasOpen: false, activeArtifactId: null, ephemeral: false, messagesBefore: null, messagesHasMore: false, messagesLoadingMore: false, messagesHasNewer: false, focusMessageId: focus })
     if (!id) {
       set({ messagesReady: true, messagesError: null, artifactsReady: true })
+      void drainQueue(null)
       return
     }
+    void drainQueue(id)
     void get().loadArtifacts()
     try {
       const detail = await api.assistant.conversation(id, focus
@@ -2391,7 +2465,9 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
     // The pins go with the thread they were added to. They are "this turn's" by definition — the row the
     // composer draws is the record of what this question was asked about — so a new conversation that
     // inherited them would answer a question nobody asked, in a folder nobody named.
-    set({ activeId: null, messages: [], messagesReady: true, messagesError: null, remoteStreaming: false, remotePartial: null, remotePartialTruncated: false, turn: null, noteContextOn: true, folderContextOn: true, canvasContextOn: true, todoContextOn: true, emailContextOn: true, navContextOn: true, databaseContextOn: true, musicContextOn: true, inknoteContextOn: true, pageContextOn: true, artifacts: [], artifactsReady: true, artifactVersions: {}, canvasOpen: false, activeArtifactId: null, ephemeral: false, turnTools: [], turnScopes: [] })
+    const scope = switchConversationScope(null)
+    set({ activeId: null, ...scope, messages: [], messagesReady: true, messagesError: null, remoteStreaming: false, remotePartial: null, remotePartialTruncated: false, turn: null, noteContextOn: true, folderContextOn: true, canvasContextOn: true, todoContextOn: true, emailContextOn: true, navContextOn: true, databaseContextOn: true, musicContextOn: true, inknoteContextOn: true, pageContextOn: true, artifacts: [], artifactsReady: true, artifactVersions: {}, canvasOpen: false, activeArtifactId: null, ephemeral: false })
+    void drainQueue(null)
   },
 
   /**
@@ -2404,10 +2480,13 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
     const live = get().turn
     if (live && !live.done) return
     stopRemoteStreamWatch()
-    set({ activeId: null, messages: [], messagesReady: true, messagesError: null, remoteStreaming: false, remotePartial: null, remotePartialTruncated: false, turn: null, noteContextOn: true, folderContextOn: true, canvasContextOn: true, todoContextOn: true, emailContextOn: true, navContextOn: true, databaseContextOn: true, musicContextOn: true, inknoteContextOn: true, pageContextOn: true, artifacts: [], artifactsReady: true, artifactVersions: {}, canvasOpen: false, activeArtifactId: null, ephemeral: true })
+    const scope = switchConversationScope(null)
+    set({ activeId: null, ...scope, messages: [], messagesReady: true, messagesError: null, remoteStreaming: false, remotePartial: null, remotePartialTruncated: false, turn: null, noteContextOn: true, folderContextOn: true, canvasContextOn: true, todoContextOn: true, emailContextOn: true, navContextOn: true, databaseContextOn: true, musicContextOn: true, inknoteContextOn: true, pageContextOn: true, artifacts: [], artifactsReady: true, artifactVersions: {}, canvasOpen: false, activeArtifactId: null, ephemeral: true })
+    void drainQueue(null)
   },
 
   attachFiles: async (files) => {
+    const conversationId = get().activeId
     const room = MAX_CHAT_ATTACHMENTS - get().pending.length
     if (room <= 0) {
       useUi.getState().toast({ title: t('assistant.attach.too_many', { count: MAX_CHAT_ATTACHMENTS }), tone: 'danger' })
@@ -2432,19 +2511,15 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
       // arrive. Nothing is uploaded, and the row carries the reason instead of the bytes.
       const refused = attachmentUploadRefusal(prepared.type, filename, prepared.size, attachmentTarget())
       if (refused) {
-        set((current) => ({
-          pending: [...current.pending, {
-            localId, id: '', filename, mime: prepared.type, size: prepared.size, kind, progress: 0, status: 'error' as const, error: refused, sourceFile: prepared,
-          }],
-        }))
+        updatePending(conversationId, (current) => [...current, {
+          localId, id: '', filename, mime: prepared.type, size: prepared.size, kind, progress: 0, status: 'error' as const, error: refused, sourceFile: prepared,
+        }])
         continue
       }
-      set((current) => ({
-        pending: [...current.pending, {
-          localId, id: '', filename, mime: prepared.type, size: prepared.size, kind, progress: 0, status: 'uploading', sourceFile: prepared,
-        }],
-      }))
-      await uploadAttachment(localId, prepared, set)
+      updatePending(conversationId, (current) => [...current, {
+        localId, id: '', filename, mime: prepared.type, size: prepared.size, kind, progress: 0, status: 'uploading' as const, sourceFile: prepared,
+      }])
+      await uploadAttachment(conversationId, localId, prepared)
     }
   },
 
@@ -2460,26 +2535,24 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
    * other doors honest.
    */
   retryAttachment: async (localId) => {
+    const conversationId = get().activeId
     const entry = get().pending.find((item) => item.localId === localId)
     if (!entry?.sourceFile || entry.status === 'uploading') return
     const refused = attachmentUploadRefusal(entry.mime, entry.filename, entry.sourceFile.size, attachmentTarget())
     if (refused) {
-      set((current) => ({
-        pending: current.pending.map((item) => (
-          item.localId === localId ? { ...item, status: 'error' as const, progress: 0, error: refused } : item
-        )),
-      }))
+      updatePending(conversationId, (current) => current.map((item) => (
+        item.localId === localId ? { ...item, status: 'error' as const, progress: 0, error: refused } : item
+      )))
       return
     }
-    set((current) => ({
-      pending: current.pending.map((item) => (
-        item.localId === localId ? { ...item, status: 'uploading' as const, progress: 0, error: undefined } : item
-      )),
-    }))
-    await uploadAttachment(localId, entry.sourceFile, set)
+    updatePending(conversationId, (current) => current.map((item) => (
+      item.localId === localId ? { ...item, status: 'uploading' as const, progress: 0, error: undefined } : item
+    )))
+    await uploadAttachment(conversationId, localId, entry.sourceFile)
   },
 
   attachUrl: async (url) => {
+    const conversationId = get().activeId
     const trimmed = url.trim()
     if (!trimmed) return
     if (get().pending.length >= MAX_CHAT_ATTACHMENTS) {
@@ -2488,19 +2561,17 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
     }
     try {
       const stored = await api.assistant.addChatFileFromUrl(trimmed)
-      set((current) => ({
-        pending: [...current.pending, {
-          localId: stored.attachment.id,
-          id: stored.attachment.id,
-          filename: stored.attachment.filename,
-          mime: stored.attachment.mime,
-          size: stored.attachment.size,
-          kind: stored.attachment.kind,
-          progress: 1,
-          status: 'ready' as const,
-        }],
-        fileIndex: { ...current.fileIndex, [stored.attachment.id]: stored.attachment },
-      }))
+      updatePending(conversationId, (current) => [...current, {
+        localId: stored.attachment.id,
+        id: stored.attachment.id,
+        filename: stored.attachment.filename,
+        mime: stored.attachment.mime,
+        size: stored.attachment.size,
+        kind: stored.attachment.kind,
+        progress: 1,
+        status: 'ready' as const,
+      }])
+      useAssistant.setState((current) => ({ fileIndex: { ...current.fileIndex, [stored.attachment.id]: stored.attachment } }))
     } catch (error) {
       useUi.getState().toast({ title: t('assistant.attach.failed'), description: failureLine(error, String(error)), tone: 'danger' })
     }
@@ -2520,8 +2591,9 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
   },
 
   dropAttachment: async (localId) => {
+    const conversationId = get().activeId
     const entry = get().pending.find((item) => item.localId === localId)
-    set((current) => ({ pending: current.pending.filter((item) => item.localId !== localId) }))
+    updatePending(conversationId, (current) => current.filter((item) => item.localId !== localId))
     // Best-effort release of the uploaded copy. The reader asked for the attachment out of the draft and
     // the draft no longer holds it, which is the outcome they can see and act on; a failed server-side
     // delete leaves a file this conversation will never reference again, and there is no retry a reader
@@ -2531,7 +2603,7 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
   },
 
   clearAttachments: () => {
-    set({ pending: [] })
+    replaceDraft(get().activeId, { pending: [] })
   },
 
   loadSkills: async (query) => {
@@ -2643,21 +2715,28 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
   applySkill: (skill) => {
     // The pins a skill names replace this turn's rather than joining them: the two rows of chips, and the
     // model chip beside them, then say exactly what the skill promised, which is the point of saving one.
-    set({ turnTools: [...skill.tools].slice(0, MAX_TURN_TOOLS), turnScopes: [...skill.scopes].slice(0, MAX_TURN_SCOPES) })
+    replaceDraft(get().activeId, {
+      turnTools: [...skill.tools].slice(0, MAX_TURN_TOOLS),
+      turnScopes: [...skill.scopes].slice(0, MAX_TURN_SCOPES),
+    })
     if (skill.modelId && skill.modelId !== get().settings?.activeModelId) void get().activateModel(skill.modelId)
   },
 
-  addTurnTool: (name) => set((current) => (current.turnTools.includes(name)
-    ? current
-    : { turnTools: [...current.turnTools, name].slice(0, MAX_TURN_TOOLS) })),
+  addTurnTool: (name) => {
+    const state = get()
+    if (state.turnTools.includes(name)) return
+    replaceDraft(state.activeId, { turnTools: [...state.turnTools, name].slice(0, MAX_TURN_TOOLS) })
+  },
 
-  dropTurnTool: (name) => set((current) => ({ turnTools: current.turnTools.filter((entry) => entry !== name) })),
+  dropTurnTool: (name) => replaceDraft(get().activeId, { turnTools: get().turnTools.filter((entry) => entry !== name) }),
 
-  addTurnScope: (scope) => set((current) => (current.turnScopes.some((entry) => entry.id === scope.id)
-    ? current
-    : { turnScopes: [...current.turnScopes, scope].slice(0, MAX_TURN_SCOPES) })),
+  addTurnScope: (scope) => {
+    const state = get()
+    if (state.turnScopes.some((entry) => entry.id === scope.id)) return
+    replaceDraft(state.activeId, { turnScopes: [...state.turnScopes, scope].slice(0, MAX_TURN_SCOPES) })
+  },
 
-  dropTurnScope: (id) => set((current) => ({ turnScopes: current.turnScopes.filter((entry) => entry.id !== id) })),
+  dropTurnScope: (id) => replaceDraft(get().activeId, { turnScopes: get().turnScopes.filter((entry) => entry.id !== id) }),
 
   setWebSearch: (value) => set({ webSearch: value }),
 
@@ -2695,7 +2774,8 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
 
   send: async (text, opts = {}) => {
     const state = get()
-    if (state.turn && !state.turn.done) {
+    const conversationId = state.activeId
+    if (state.turn && (!state.turn.done || state.turn.streamClosed === false)) {
       if (opts.retry || opts.continue) return false
       const queuedText = text.trim()
       if (!queuedText) return false
@@ -2703,16 +2783,14 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
         useUi.getState().toast({ title: t('assistant.chat.queue_full'), tone: 'warning' })
         return false
       }
-      set({
-        queued: [...state.queued, {
-          id: crypto.randomUUID(),
-          text: queuedText,
-          ...(opts.modelId ? { modelId: opts.modelId } : {}),
-        }],
-      })
+      replaceQueue(conversationId, [...state.queued, {
+        id: crypto.randomUUID(),
+        conversationId,
+        text: queuedText,
+        ...(opts.modelId ? { modelId: opts.modelId } : {}),
+      }])
       return true
     }
-    const conversationId = state.activeId
     const retry = opts.retry === true
     // A continued answer has nothing to send: the question is already in the thread and the reader is
     // asking the model to finish what it started.
@@ -2726,6 +2804,7 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
     const token = ++turnSeq
     const controller = new AbortController()
     inflight.set(token, controller)
+    inflightConversations.set(token, conversationId)
     // This turn is now the one the screen owns; a reply another device was writing is no longer the
     // thing the reader is waiting for, and the poller would keep replacing the messages under it.
     stopRemoteStreamWatch()
@@ -2745,6 +2824,7 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
         stage: 'waiting',
         error: null,
         done: false,
+        streamClosed: false,
         startedAt: Date.now(),
         usage: null,
         contextBreakdown: null,
@@ -2758,6 +2838,7 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
       remotePartialTruncated: false,
       ...(retry || continuing ? {} : { pending: [], turnTools: [], turnScopes: [] }),
     })
+    if (!retry && !continuing) replaceDraft(conversationId, { pending: [], turnTools: [], turnScopes: [] })
 
     // Where the worker filed this turn: known from the first frame when this send is the one that made
     // the conversation, and from the reader's own thread id when it already existed.
@@ -2812,6 +2893,7 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
         if (!turn || turn.token !== token) return current
         switch (event.type) {
           case 'start':
+            if (turn.conversationId === null && event.conversationId) moveConversationScope(null, event.conversationId)
             return {
               turn: {
                 ...turn,
@@ -3010,12 +3092,13 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
       }
     } finally {
       inflight.delete(token)
+      inflightConversations.delete(token)
       // Only the turn this request started may be settled here. A later send owns the screen after a
       // stop or a change of conversation, and its token is what tells the two apart.
       const mine = get().turn?.token === token ? get().turn : null
       if (mine) {
         const finished: LiveTurn = {
-          ...mine, done: true, finishedAt: Date.now(),
+          ...mine, done: true, streamClosed: true, finishedAt: Date.now(),
           ...(firstTokenAt !== null && mine.startedAt ? { ttftMs: Math.max(0, firstTokenAt - mine.startedAt) } : {}),
         }
         set({ turn: finished })
@@ -3031,24 +3114,20 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
         // first frame, which is the same outcome for the reader: the draft is still theirs. The words are
         // the composer's half of the same promise, and a newer turn owns the screen, which is what the
         // token says.
-        set((current) => (current.turn?.token === token
-          ? { pending: draft.pending, turnTools: draft.turnTools, turnScopes: draft.turnScopes }
-          : current))
+        replaceDraft(conversationId, draft)
       }
       void get().loadConversations()
       void get().refreshAfterTurn()
-      // A message the reader sent while this turn was running goes next. It is taken off the queue
-      // before the send, so a refused request does not leave the same message queued forever.
-      const next = get().queued[0]
-      if (next) {
-        set({ queued: get().queued.slice(1) })
-        void get().send(next.text, next.modelId ? { modelId: next.modelId } : undefined)
-      }
+      await drainQueue(filedConversationId)
     }
     return accepted
   },
 
-  removeQueued: (id) => set((state) => ({ queued: state.queued.filter((entry) => entry.id !== id) })),
+  removeQueued: (id) => {
+    const state = get()
+    const entry = state.queued.find((item) => item.id === id)
+    if (entry) replaceQueue(entry.conversationId, queueFor(entry.conversationId).filter((item) => item.id !== id))
+  },
 
   refreshAfterTurn: async () => {
     const state = get()
@@ -3063,14 +3142,15 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
     // Only the turn on screen is stopped. A reply still running for a conversation the reader left is
     // not what this press is about, and aborting it from here would end an answer they are still owed.
     if (token !== undefined) inflight.get(token)?.abort()
-    set((current) => (current.turn && current.turn.token === token ? { turn: { ...current.turn, done: true } } : current))
+    set((current) => (current.turn && current.turn.token === token ? { turn: { ...current.turn, done: true, streamClosed: true } } : current))
     // A stopped turn hands the last queued message back to the box; the rest are dropped, which is the
     // reference project's behaviour and the only one that cannot silently lose the message the reader
     // was about to send if they expected the queue to continue.
     const queued = get().queued
     if (queued.length) {
       const last = queued[queued.length - 1]!
-      set({ queued: [], composerSeed: last.text })
+      replaceQueue(turn?.conversationId ?? get().activeId, [])
+      set({ composerSeed: last.text })
       if (queued.length > 1) {
         useUi.getState().toast({ title: t('assistant.chat.queue_restored', { count: queued.length - 1 }), tone: 'warning' })
       }
@@ -3081,7 +3161,10 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
     // turn is marked done — so what a failed cancel leaves behind is an upstream still writing into a
     // thread the reader has already closed the stream on, which is discarded either way. A toast would
     // tell the reader the stop failed when the answer did stop appearing.
-    if (conversationId) void api.assistant.cancel(conversationId, turn?.runToken).catch(() => {})
+    const localTurn = token !== undefined && inflight.has(token)
+    if (conversationId && (!localTurn || turn?.runToken !== undefined)) {
+      void api.assistant.cancel(conversationId, turn?.runToken).catch(() => {})
+    }
   },
 
   renameConversation: async (id, title) => {
