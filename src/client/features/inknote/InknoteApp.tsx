@@ -217,6 +217,12 @@ export function InknoteApp() {
     void reorderPages(ids)
   }
 
+  const exportActivePagePng = () => {
+    if (note && activePage && settings) {
+      void exportPagePng(note, activePage, settings).catch((error) => toast({ title: String(error), tone: 'danger' }))
+    }
+  }
+
   useInknoteHotkeys({
     enabled: () => Boolean(useInknoteStore.getState().note),
     undo: () => { void undoHistory() },
@@ -226,7 +232,7 @@ export function InknoteApp() {
     find: () => setFindOpen(true),
     outline: () => setOutlineOpen(true),
     present: () => { if (note) setPresentationOpen(true) },
-    exportPage: () => { if (note && activePage && settings) void exportPagePng(note, activePage, settings) },
+    exportPage: exportActivePagePng,
     previousPage: () => { const state = useInknoteStore.getState(); const previous = state.pages[state.activePageIndex - 1]; if (previous) state.setActivePage(previous.id) },
     nextPage: () => { const state = useInknoteStore.getState(); const next = state.pages[state.activePageIndex + 1]; if (next) state.setActivePage(next.id) },
     selectAll: () => { engineRef.current?.selectAll(); engineRef.current?.renderNow() },
@@ -334,7 +340,7 @@ export function InknoteApp() {
       { id: 'import', label: t('inknote.action.import' as never), onSelect: () => { setMoreMenu(null); importInput.current?.click() } },
       { id: 'present', label: t('inknote.action.presentation' as never), separatorBefore: true, onSelect: () => { setMoreMenu(null); setPresentationOpen(true) } },
       { id: 'pdf-export', label: t('inknote.action.export_pdf' as never), separatorBefore: true, onSelect: () => { setMoreMenu(null); setPdfExportOpen(true) } },
-      { id: 'png-export', label: t('inknote.action.export_page_png' as never), onSelect: () => { setMoreMenu(null); if (activePage) void exportPagePng(note, activePage, settings) } },
+      { id: 'png-export', label: t('inknote.action.export_page_png' as never), onSelect: () => { setMoreMenu(null); exportActivePagePng() } },
       { id: 'library-pdf', label: t('inknote.action.export_library_pdf' as never), onSelect: () => { setMoreMenu(null); setLibraryPdfOpen(true) } },
       { id: 'long-image', label: t('inknote.action.export_long_image' as never), onSelect: () => { setMoreMenu(null); void exportLongImage(note, pages, settings, { title: note.title }).then((ok) => { if (ok) toast({ title: t('inknote.export.long_done') }) }).catch((error) => toast({ title: String(error), tone: 'danger' })) } },
       { id: 'note-export', label: t('inknote.action.export_note' as never), onSelect: () => { setMoreMenu(null); void exportNoteFile(note, pages) } },

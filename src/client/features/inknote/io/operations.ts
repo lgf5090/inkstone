@@ -5,12 +5,61 @@ import { fontStackFor } from '../../../lib/inknote/text-layout'
 import { downloadBlob, safeFileName } from '../../../lib/export-note'
 import { buildPdf, type PdfPageImage } from '../../../lib/inknote/pdf-writer'
 import { parsePageRange } from '../../../lib/inknote/page-range'
-import { renderPageToCanvas } from '../engine/renderer'
+import { preloadPageMedia, renderPageToCanvas } from '../engine/renderer'
 import { inknoteApi } from '../api'
 import { useInknoteStore } from '../store'
 
 function canvasBlob(canvas: HTMLCanvasElement, type = 'image/jpeg', quality = 0.88): Promise<Blob | null> {
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), type, quality))
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function pageExportLabel(page: InknotePage, noteTitle?: string): string {
+  const label = `page ${page.position + 1}`
+  return noteTitle ? `"${noteTitle}" ${label}` : label
+}
+
+/** Wait for cold media before rasterising; cancellation is the only non-error exit. */
+async function preloadExportPage(page: InknotePage, isCancelled?: () => boolean, noteTitle?: string): Promise<boolean> {
+  const label = pageExportLabel(page, noteTitle)
+  let missing: string[]
+  try {
+    const preloaded = await preloadPageMedia(page.content)
+    missing = preloaded.missing
+  } catch (error) {
+    throw new Error(`Could not export ${label}: media preload failed (${errorMessage(error)})`, { cause: error })
+  }
+  if (isCancelled?.()) return false
+  if (missing.length) throw new Error(`Could not export ${label}: media missing or timed out: ${missing.join(', ')}`)
+  return true
+}
+
+function renderExportPage(note: InknoteNoteMeta, page: InknotePage, targetWidth: number, font: string, noteTitle?: string): HTMLCanvasElement {
+  const label = pageExportLabel(page, noteTitle)
+  let canvas: HTMLCanvasElement | null
+  try {
+    canvas = renderPageToCanvas(page.content, note.paper, {
+      width: note.pageWidth, height: note.pageHeight, contentWidth: note.contentWidth, contentHeight: note.contentHeight,
+    }, targetWidth, font)
+  } catch (error) {
+    throw new Error(`Could not export ${label}: rendering failed (${errorMessage(error)})`, { cause: error })
+  }
+  if (!canvas) throw new Error(`Could not export ${label}: rendering failed`)
+  return canvas
+}
+
+async function exportCanvasBlob(canvas: HTMLCanvasElement, label: string, type: string, quality?: number): Promise<Blob> {
+  let blob: Blob | null
+  try {
+    blob = await canvasBlob(canvas, type, quality)
+  } catch (error) {
+    throw new Error(`Could not export ${label}: ${type} encoding failed (${errorMessage(error)})`, { cause: error })
+  }
+  if (!blob) throw new Error(`Could not export ${label}: ${type} encoding failed`)
+  return blob
 }
 
 async function assetDataUrl(url: string): Promise<string> {
@@ -205,12 +254,10 @@ async function purgeImportedNote(noteId: string): Promise<void> {
 }
 
 export async function exportPagePng(note: InknoteNoteMeta, page: InknotePage, settings: { fontFamily: string }): Promise<void> {
-  const canvas = renderPageToCanvas(page.content, note.paper, {
-    width: note.pageWidth, height: note.pageHeight, contentWidth: note.contentWidth, contentHeight: note.contentHeight,
-  }, 1224, fontStackFor(settings.fontFamily as never))
-  if (!canvas) return
-  const blob = await canvasBlob(canvas, 'image/png')
-  if (blob) downloadBlob(`${safeFileName(note.title) || 'inknote'}-p${page.position + 1}.png`, blob)
+  await preloadExportPage(page)
+  const canvas = renderExportPage(note, page, 1224, fontStackFor(settings.fontFamily as never))
+  const blob = await exportCanvasBlob(canvas, pageExportLabel(page), 'image/png')
+  downloadBlob(`${safeFileName(note.title) || 'inknote'}-p${page.position + 1}.png`, blob)
 }
 
 export interface PdfExportOptions {
@@ -271,28 +318,37 @@ function coverCanvas(note: InknoteNoteMeta, total: number, font: string): HTMLCa
 }
 
 export async function exportPdf(note: InknoteNoteMeta, pages: InknotePage[], settings: { fontFamily: string }, options: PdfExportOptions = {}): Promise<boolean> {
-  if (!pages.length) return false
+  if (!pages.length) throw new Error('There are no pages to export')
   const indices = parsePageRange(options.range ?? '', pages.length)
-  if (!indices.length) return false
+  if (!indices.length) throw new Error('No pages were selected for export')
   const font = fontStackFor(settings.fontFamily as never)
   const point = pagePointSize(note)
   const images: PdfPageImage[] = []
   if (options.cover) {
-    const cover = coverCanvas(note, indices.length, font)
-    const blob = cover ? await canvasBlob(cover, 'image/jpeg', 0.9) : null
-    if (cover && blob) images.push({ width: cover.width, height: cover.height, jpeg: new Uint8Array(await blob.arrayBuffer()), pdfWidth: point.width, pdfHeight: point.height })
+    let cover: HTMLCanvasElement | null
+    try {
+      cover = coverCanvas(note, indices.length, font)
+    } catch (error) {
+      throw new Error(`Could not export "${note.title}" cover: rendering failed (${errorMessage(error)})`, { cause: error })
+    }
+    if (!cover) throw new Error(`Could not export "${note.title}" cover: rendering failed`)
+    const blob = await exportCanvasBlob(cover, `"${note.title}" cover`, 'image/jpeg', 0.9)
+    images.push({ width: cover.width, height: cover.height, jpeg: new Uint8Array(await blob.arrayBuffer()), pdfWidth: point.width, pdfHeight: point.height })
   }
   for (const [order, index] of indices.entries()) {
     if (options.isCancelled?.()) return false
     const page = pages[index]
-    if (!page) continue
-    const canvas = renderPageToCanvas(page.content, note.paper, {
-      width: note.pageWidth, height: note.pageHeight, contentWidth: note.contentWidth, contentHeight: note.contentHeight,
-    }, 1224, font)
-    if (!canvas) continue
-    if (options.header) drawHeader(canvas, note.title, order + 1, indices.length, font)
-    const blob = await canvasBlob(canvas, 'image/jpeg', 0.9)
-    if (!blob) continue
+    if (!page) throw new Error(`Could not export page ${index + 1}: page is missing`)
+    if (!await preloadExportPage(page, options.isCancelled)) return false
+    const canvas = renderExportPage(note, page, 1224, font)
+    if (options.header) {
+      try {
+        drawHeader(canvas, note.title, order + 1, indices.length, font)
+      } catch (error) {
+        throw new Error(`Could not export ${pageExportLabel(page)}: header rendering failed (${errorMessage(error)})`, { cause: error })
+      }
+    }
+    const blob = await exportCanvasBlob(canvas, pageExportLabel(page), 'image/jpeg', 0.9)
     images.push({
       width: canvas.width,
       height: canvas.height,
@@ -303,8 +359,14 @@ export async function exportPdf(note: InknoteNoteMeta, pages: InknotePage[], set
     options.onProgress?.(order + 1, indices.length)
     await new Promise((resolve) => window.setTimeout(resolve, 0))
   }
-  if (!images.length || options.isCancelled?.()) return false
-  downloadBlob(`${safeFileName(note.title) || 'inknote'}.pdf`, buildPdf(images))
+  if (options.isCancelled?.()) return false
+  let pdf: Blob
+  try {
+    pdf = buildPdf(images)
+  } catch (error) {
+    throw new Error(`Could not build PDF: ${errorMessage(error)}`, { cause: error })
+  }
+  downloadBlob(`${safeFileName(note.title) || 'inknote'}.pdf`, pdf)
   return true
 }
 
@@ -333,27 +395,36 @@ export async function exportLibraryPdf(notes: InknoteNoteMeta[], settings: { fon
   for (const { note, pages } of details) {
     if (options.isCancelled?.()) return false
     const point = pagePointSize(note)
-    const cover = coverCanvas(note, pages.length, font)
-    const coverBlob = cover ? await canvasBlob(cover, 'image/jpeg', 0.9) : null
-    if (cover && coverBlob) images.push({ width: cover.width, height: cover.height, jpeg: new Uint8Array(await coverBlob.arrayBuffer()), pdfWidth: point.width, pdfHeight: point.height })
+    let cover: HTMLCanvasElement | null
+    try {
+      cover = coverCanvas(note, pages.length, font)
+    } catch (error) {
+      throw new Error(`Could not export "${note.title}" cover: rendering failed (${errorMessage(error)})`, { cause: error })
+    }
+    if (!cover) throw new Error(`Could not export "${note.title}" cover: rendering failed`)
+    const coverBlob = await exportCanvasBlob(cover, `"${note.title}" cover`, 'image/jpeg', 0.9)
+    images.push({ width: cover.width, height: cover.height, jpeg: new Uint8Array(await coverBlob.arrayBuffer()), pdfWidth: point.width, pdfHeight: point.height })
     done += 1
     options.onProgress?.(done, planned)
     for (const page of pages) {
       if (options.isCancelled?.()) return false
-      const canvas = renderPageToCanvas(page.content, note.paper, {
-        width: note.pageWidth, height: note.pageHeight, contentWidth: note.contentWidth, contentHeight: note.contentHeight,
-      }, 1224, font)
-      if (canvas) {
-        const blob = await canvasBlob(canvas, 'image/jpeg', 0.9)
-        if (blob) images.push({ width: canvas.width, height: canvas.height, jpeg: new Uint8Array(await blob.arrayBuffer()), pdfWidth: point.width, pdfHeight: point.height })
-      }
+      if (!await preloadExportPage(page, options.isCancelled, note.title)) return false
+      const canvas = renderExportPage(note, page, 1224, font, note.title)
+      const blob = await exportCanvasBlob(canvas, pageExportLabel(page, note.title), 'image/jpeg', 0.9)
+      images.push({ width: canvas.width, height: canvas.height, jpeg: new Uint8Array(await blob.arrayBuffer()), pdfWidth: point.width, pdfHeight: point.height })
       done += 1
       options.onProgress?.(done, planned)
       await new Promise((resolve) => window.setTimeout(resolve, 0))
     }
   }
-  if (!images.length || options.isCancelled?.()) return false
-  downloadBlob(`${safeFileName(options.title) || 'inknote-library'}.pdf`, buildPdf(images))
+  if (options.isCancelled?.()) return false
+  let pdf: Blob
+  try {
+    pdf = buildPdf(images)
+  } catch (error) {
+    throw new Error(`Could not build library PDF: ${errorMessage(error)}`, { cause: error })
+  }
+  downloadBlob(`${safeFileName(options.title) || 'inknote-library'}.pdf`, pdf)
   return true
 }
 
@@ -368,35 +439,37 @@ const LONG_IMAGE_WIDTH = 1000
 const LONG_IMAGE_GAP = 26
 
 export async function exportLongImage(note: InknoteNoteMeta, pages: InknotePage[], settings: { fontFamily: string }, options: LongImageOptions): Promise<boolean> {
-  if (pages.length === 0) return false
+  if (!pages.length) throw new Error('There are no pages to export')
   if (pages.length > LONG_IMAGE_MAX_PAGES) throw new Error(`A long image holds at most ${LONG_IMAGE_MAX_PAGES} pages; export a PDF instead`)
   const font = fontStackFor(settings.fontFamily as never)
-  const rendered: HTMLCanvasElement[] = []
+  const rendered: { page: InknotePage; canvas: HTMLCanvasElement }[] = []
   for (const page of pages) {
     if (options.isCancelled?.()) return false
-    const canvas = renderPageToCanvas(page.content, note.paper, {
-      width: note.pageWidth, height: note.pageHeight, contentWidth: note.contentWidth, contentHeight: note.contentHeight,
-    }, LONG_IMAGE_WIDTH, font)
-    if (canvas) rendered.push(canvas)
+    if (!await preloadExportPage(page, options.isCancelled)) return false
+    const canvas = renderExportPage(note, page, LONG_IMAGE_WIDTH, font)
+    rendered.push({ page, canvas })
     options.onProgress?.(rendered.length, pages.length)
     await new Promise((resolve) => window.setTimeout(resolve, 0))
   }
-  if (!rendered.length || options.isCancelled?.()) return false
-  const height = rendered.reduce((sum, canvas) => sum + canvas.height, 0) + LONG_IMAGE_GAP * (rendered.length - 1)
+  if (options.isCancelled?.()) return false
+  const height = rendered.reduce((sum, item) => sum + item.canvas.height, 0) + LONG_IMAGE_GAP * (rendered.length - 1)
   const out = document.createElement('canvas')
   out.width = LONG_IMAGE_WIDTH
   out.height = height
   const context = out.getContext('2d')
-  if (!context) return false
+  if (!context) throw new Error('Could not compose long image: canvas rendering failed')
   context.fillStyle = '#cbd5e1'
   context.fillRect(0, 0, out.width, out.height)
   let top = 0
-  for (const canvas of rendered) {
-    context.drawImage(canvas, 0, top)
+  for (const { page, canvas } of rendered) {
+    try {
+      context.drawImage(canvas, 0, top)
+    } catch (error) {
+      throw new Error(`Could not compose long image from ${pageExportLabel(page)}: rendering failed (${errorMessage(error)})`, { cause: error })
+    }
     top += canvas.height + LONG_IMAGE_GAP
   }
-  const blob = await canvasBlob(out, 'image/png')
-  if (!blob) return false
+  const blob = await exportCanvasBlob(out, 'long image', 'image/png')
   downloadBlob(`${safeFileName(options.title) || 'inknote'}-long.png`, blob)
   return true
 }
