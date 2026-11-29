@@ -21,6 +21,7 @@ const WRITE_VERBS = new Set([
   'VACUUM',
   'REINDEX',
   'SET',
+  'ANALYZE',
 ])
 
 /**
@@ -29,7 +30,8 @@ const WRITE_VERBS = new Set([
  * `PRAGMA` is both halves of this editor's vocabulary: `table_info` is how a reader inspects a table,
  * while `journal_mode = WAL` or `writable_schema = ON` changes the database. The verb cannot be banned
  * as a whole, so the name decides — and a name nobody listed here is treated as a write, which is the
- * safe direction for a guard that runs before the statement does.
+ * safe direction for a guard that runs before the statement does. `page_size` and `encoding` are reads
+ * only without a setter; their `=` and parenthesized forms change the database.
  */
 const READ_ONLY_PRAGMAS = new Set([
   'table_info',
@@ -52,6 +54,7 @@ const READ_ONLY_PRAGMAS = new Set([
   'integrity_check',
   'quick_check',
 ])
+const PRAGMAS_WITH_SETTERS = new Set(['page_size', 'encoding'])
 
 export interface SqlStatementRange {
   from: number
@@ -253,20 +256,21 @@ export function findStatementRangeAt(sql: string, position: number): SqlStatemen
   return next ?? ranges[ranges.length - 1] ?? null
 }
 
-interface SqlWord {
+interface SqlToken {
   value: string
   depth: number
+  kind: 'word' | 'symbol'
 }
 
-function topLevelWords(statement: string): SqlWord[] {
-  const words: SqlWord[] = []
+function topLevelTokens(statement: string): SqlToken[] {
+  const tokens: SqlToken[] = []
   let inString: "'" | '"' | '`' | null = null
   let inLineComment = false
   let inBlockComment = false
   let depth = 0
   let word = ''
   const flush = () => {
-    if (word) words.push({ value: word.toUpperCase(), depth })
+    if (word) tokens.push({ value: word.toUpperCase(), depth, kind: 'word' })
     word = ''
   }
   for (let index = 0; index < statement.length; index += 1) {
@@ -307,12 +311,14 @@ function topLevelWords(statement: string): SqlWord[] {
     }
     if (char === '(') {
       flush()
+      tokens.push({ value: char, depth, kind: 'symbol' })
       depth += 1
       continue
     }
     if (char === ')') {
       flush()
       depth = Math.max(0, depth - 1)
+      tokens.push({ value: char, depth, kind: 'symbol' })
       continue
     }
     if (/[A-Za-z0-9_]/.test(char)) {
@@ -320,23 +326,34 @@ function topLevelWords(statement: string): SqlWord[] {
       continue
     }
     flush()
+    if (!/\s/.test(char)) tokens.push({ value: char, depth, kind: 'symbol' })
   }
   flush()
-  return words
+  return tokens
 }
 
 function statementIsWrite(statement: string): boolean {
-  const words = topLevelWords(statement)
-  const first = words[0]?.value
+  const tokens = topLevelTokens(statement)
+  const first = tokens[0]?.value
   if (!first) return false
   if (first === 'PRAGMA') {
-    // `PRAGMA schema.name` puts the schema first; either depth-0 word may be the pragma's own name.
-    const names = [words[1]?.value, words[2]?.value].filter((name): name is string => Boolean(name))
-    return !names.some((name) => READ_ONLY_PRAGMAS.has(name.toLowerCase()))
+    const firstWord = tokens.slice(1).find((token) => token.kind === 'word' && token.depth === 0)
+    if (!firstWord) return true
+    const firstWordIndex = tokens.indexOf(firstWord)
+    const name = tokens[firstWordIndex + 1]?.value === '.'
+      ? tokens.slice(firstWordIndex + 2).find((token) => token.kind === 'word' && token.depth === 0)
+      : firstWord
+    if (!name || !READ_ONLY_PRAGMAS.has(name.value.toLowerCase())) return true
+    if (!PRAGMAS_WITH_SETTERS.has(name.value.toLowerCase())) return false
+    return tokens.slice(tokens.indexOf(name) + 1).some((token) =>
+      token.depth === 0
+      && token.kind === 'symbol'
+      && (token.value === '=' || token.value === '('),
+    )
   }
   if (WRITE_VERBS.has(first)) return true
   if (first === 'WITH' || first === 'EXPLAIN') {
-    return words.some((word) => word.depth === 0 && WRITE_VERBS.has(word.value))
+    return tokens.some((token) => token.depth === 0 && WRITE_VERBS.has(token.value))
   }
   return false
 }
@@ -347,7 +364,7 @@ export function isWriteSql(sql: string): boolean {
 }
 
 function statementIsDestructive(statement: string): boolean {
-  const top = topLevelWords(statement)
+  const top = topLevelTokens(statement)
     .filter((word) => word.depth === 0)
     .map((word) => word.value)
   if (top.some((word) => word === 'DROP' || word === 'TRUNCATE')) return true
@@ -361,7 +378,7 @@ export function isDestructiveSql(sql: string): boolean {
 
 export function isSchemaChangeSql(sql: string): boolean {
   return splitSqlStatements(sql).some((statement) => {
-    const first = topLevelWords(statement).find((word) => word.depth === 0)?.value
+    const first = topLevelTokens(statement).find((token) => token.depth === 0)?.value
     return first === 'CREATE' || first === 'ALTER' || first === 'DROP'
   })
 }
