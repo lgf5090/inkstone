@@ -77,7 +77,7 @@
 - [ ] P-01 可恢复备份（附件/脱敏配置/知识库/MCP）
 - [ ] P-02 后台续跑与跨设备深度研究
 - [ ] P-03 消息级分支 DAG/树导航
-- [ ] P-04 会话搜索质量
+- [x] P-04 会话搜索质量（`edabd5f68`）
 - [x] P-05 安全产物预览（`ee58ab8ed`）
 - [x] P-06 数据/代码产出评估与最小实现（`cac84e782`）
 - [x] P-07 桌面集成与只读浏览（`4ca36ee92`）
@@ -86,6 +86,8 @@
 > P-06 采用现有 QuickJS `code_execute`（2s/32MB/无网络与 I/O）并补齐代码结果、Markdown 产物下载；不引入 Pyodide、外部沙箱或通用 Office/ZIP 生成。P-05 仅声明并执行 Markdown 预览，不执行 HTML/React。
 >
 > P-07 以 PWA shortcuts 交付“打开助手 / Quick Ask”桌面入口；只读浏览继续使用现有分享页。自治浏览器 Agent 会引入 SSRF、凭据与提示注入面，本轮不实现，也不以桌面壳包装掩盖该边界。
+>
+> P-04 使用 SQLite 字面量匹配和精确标题→标题子串→来源笔记→消息正文四级排序，保留 pinned 优先与 keyset 分页；不引入聊天 FTS5/BM25，避免在未证明需要时增加同步与存储成本。
 
 ### 0.5.1 多模态能力表
 
@@ -132,6 +134,7 @@
 - [x] 数据/代码产出回归（tool detail 9 + artifact rendering 13 用例，exit 0；Chrome 实际下载 `Output plan.md` 且正文一致；截图 `tmp/product-artifact-download.png`）
 - [x] 桌面入口回归（PWA manifest 8 + Quick Ask launch 2 用例，exit 0；Chrome 从 `/?quickAsk=1` 打开面板并消费参数；截图 `tmp/product-quick-ask.png`）
 - [x] 多模态边界回归（upload gate 8 + unreadable 9 + model target 15 + audio accept 6，共 38 用例，exit 0；视频始终明确不可读且不上传）
+- [x] 会话搜索回归（路由 13 + chat search 7 + omnisearch 14 用例，exit 0；Chrome 验证精确标题→标题子串→正文顺序；截图 `tmp/search-quality.png`）
 - [x] UI 定向测试（基线 29 文件；修复后 8 文件 / 100 用例，覆盖 composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
 - [x] lint（聊天 ESLint + chat/app Stylelint，exit 0）
 - [x] 构建（Worker/client/blog/music 四阶段，exit 0）
