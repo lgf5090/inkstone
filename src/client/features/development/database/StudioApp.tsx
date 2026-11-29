@@ -38,6 +38,7 @@ import { QueryTab, type QueryDraftState } from './QueryTab'
 import { DataTable } from './DataTable'
 import { SchemaEditor } from './SchemaEditor'
 import { MassDropPanel } from './MassDropPanel'
+import { LocalMaintenancePanel } from './LocalMaintenancePanel'
 import {
   createDriver,
   createLocalSqliteFile,
@@ -1077,14 +1078,24 @@ export function StudioApp() {
     }
     if (tab.kind === 'tools') {
       return (
-        <MassDropPanel
-          key={tab.id}
-          driver={driver}
-          tables={schema?.tables ?? []}
-          onSchemaChanged={() => void reloadSchema(driver)}
-          ensureWritable={ensureWritable}
-          onError={notifyError}
-        />
+        <div key={tab.id} className="flex h-full min-h-0 flex-col overflow-auto">
+          {driver.type === 'sqlite' && (
+            <LocalMaintenancePanel
+              driver={driver}
+              schema={schema ?? { tables: [], views: [], triggers: [], indexes: [] }}
+              onSchemaChanged={() => void reloadSchema(driver)}
+              ensureWritable={ensureWritable}
+              onError={notifyError}
+            />
+          )}
+          <MassDropPanel
+            driver={driver}
+            tables={schema?.tables ?? []}
+            onSchemaChanged={() => void reloadSchema(driver)}
+            ensureWritable={ensureWritable}
+            onError={notifyError}
+          />
+        </div>
       )
     }
     if (tab.kind === 'erd') {
