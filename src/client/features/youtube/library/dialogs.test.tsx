@@ -57,7 +57,6 @@ beforeEach(() => {
     library: { tags: [], videos: [], channels: [], playlists: [], truncated: false },
     libraryStatus: 'ready',
     libraryError: null,
-    pending: [],
   })
   vi.mocked(fetchChannel).mockReset()
   vi.mocked(fetchChannelPlaylists).mockReset()
@@ -111,7 +110,7 @@ describe('AddChannelDialog', () => {
     await type(node(document.body.querySelector('input'), 'the channel field'), channel.id)
     await click(t('youtube.channels.query'))
 
-    expect(vi.mocked(fetchChannel)).toHaveBeenCalledWith(channel.id)
+    expect(vi.mocked(fetchChannel)).toHaveBeenCalledWith(channel.id, expect.any(AbortSignal))
     expect(document.body.textContent).toContain(channel.title)
     expect(document.body.textContent).toContain(
       t('youtube.channels.video_count', { count: formatCount(channel.videoCount) }),
@@ -120,7 +119,9 @@ describe('AddChannelDialog', () => {
       t('youtube.channels.subscriber_count', { count: formatCount(channel.subscriberCount) }),
     )
     expect(document.body.textContent).toContain(channel.customUrl ?? '')
-    expect(document.body.querySelector('img')?.getAttribute('src')).toBe(channel.thumbnailUrl)
+    expect(document.body.querySelector('img')?.getAttribute('src')).toBe(
+      `/api/cloudflare/store/image?url=${encodeURIComponent(channel.thumbnailUrl)}`,
+    )
 
     await click(t('youtube.channels.add_subscription'))
 
@@ -131,6 +132,34 @@ describe('AddChannelDialog', () => {
       pinned: false,
     })
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('uses an icon when an unsaved channel preview cannot be proxied', async () => {
+    vi.mocked(fetchChannel).mockResolvedValue({ channel })
+    rendered = renderElement(<AddChannelDialog open onClose={() => {}} existingIds={new Set()} />)
+
+    await type(node(document.body.querySelector('input'), 'the channel field'), channel.id)
+    await click(t('youtube.channels.query'))
+    const image = node(document.body.querySelector('img'), 'the channel preview image')
+    await act(async () => {
+      image.dispatchEvent(new Event('error'))
+    })
+
+    expect(document.body.querySelector('img')).toBeNull()
+    expect(document.body.textContent).toContain(channel.title)
+  })
+
+  it('clears a stale preview as soon as the channel reference changes', async () => {
+    vi.mocked(fetchChannel).mockResolvedValue({ channel })
+    rendered = renderElement(<AddChannelDialog open onClose={() => {}} existingIds={new Set()} />)
+    const input = node(document.body.querySelector('input'), 'the channel field')
+    await type(input, channel.id)
+    await click(t('youtube.channels.query'))
+    expect(document.body.textContent).toContain(channel.title)
+
+    await type(input, '@another-channel')
+    expect(document.body.textContent).not.toContain(channel.title)
+    expect(button(t('youtube.channels.add_subscription')).disabled).toBe(true)
   })
 
   it('disables the subscription button for a channel that is already saved', async () => {
@@ -177,6 +206,42 @@ describe('AddPlaylistDialog', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
+  it('resolves a handle before listing its playlists', async () => {
+    vi.mocked(fetchChannel).mockResolvedValue({ channel })
+    vi.mocked(fetchChannelPlaylists).mockResolvedValue({ items: [playlist('PLfirst', 'First playlist')], total: 1, nextPageToken: null, prevPageToken: null })
+    rendered = renderElement(<AddPlaylistDialog open onClose={() => {}} existingIds={new Set()} />)
+
+    await type(node(document.body.querySelector('input'), 'the playlist field'), '@studio')
+    await click(t('youtube.playlists.query'))
+
+    expect(vi.mocked(fetchChannel)).toHaveBeenCalledWith('@studio', expect.any(AbortSignal))
+    expect(vi.mocked(fetchChannelPlaylists)).toHaveBeenCalledWith(channel.id, undefined, expect.any(AbortSignal))
+    expect(document.body.textContent).toContain('First playlist')
+    const preview = node(document.body.querySelector('img'), 'the playlist preview image')
+    expect(preview.getAttribute('src')).toBe(
+      `/api/cloudflare/store/image?url=${encodeURIComponent(playlist('PLfirst', 'First playlist').thumbnailUrl)}`,
+    )
+
+    await act(async () => {
+      preview.dispatchEvent(new Event('error'))
+    })
+    expect(document.body.querySelector('img')).toBeNull()
+    expect(document.body.textContent).toContain('First playlist')
+  })
+
+  it('drops an old page token when the channel reference changes', async () => {
+    vi.mocked(fetchChannelPlaylists).mockResolvedValueOnce({ items: [playlist('PLfirst', 'First playlist')], total: 2, nextPageToken: 'page-2', prevPageToken: null })
+    rendered = renderElement(<AddPlaylistDialog open onClose={() => {}} existingIds={new Set()} />)
+    const input = node(document.body.querySelector('input'), 'the playlist field')
+    await type(input, channel.id)
+    await click(t('youtube.playlists.query'))
+    expect(button(t('youtube.playlists.load_more'))).toBeTruthy()
+
+    await type(input, '@another-channel')
+    expect(document.body.textContent).not.toContain('First playlist')
+    expect([...document.body.querySelectorAll('button')].some((entry) => entry.textContent?.trim() === t('youtube.playlists.load_more'))).toBe(false)
+  })
+
   it('lists a channel in pages and appends the next page', async () => {
     const first = playlist('PLfirst', 'First playlist')
     const second = playlist('PLsecond', 'Second playlist')
@@ -188,12 +253,12 @@ describe('AddPlaylistDialog', () => {
     await type(node(document.body.querySelector('input'), 'the playlist field'), channel.id)
     await click(t('youtube.playlists.query'))
 
-    expect(vi.mocked(fetchChannelPlaylists)).toHaveBeenNthCalledWith(1, channel.id, undefined)
+    expect(vi.mocked(fetchChannelPlaylists)).toHaveBeenNthCalledWith(1, channel.id, undefined, expect.any(AbortSignal))
     expect(document.body.textContent).toContain(first.title)
 
     await click(t('youtube.playlists.load_more'))
 
-    expect(vi.mocked(fetchChannelPlaylists)).toHaveBeenNthCalledWith(2, channel.id, 'page-2')
+    expect(vi.mocked(fetchChannelPlaylists)).toHaveBeenNthCalledWith(2, channel.id, 'page-2', expect.any(AbortSignal))
     expect(document.body.textContent).toContain(first.title)
     expect(document.body.textContent).toContain(second.title)
   })

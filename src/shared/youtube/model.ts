@@ -1,3 +1,5 @@
+import { YOUTUBE_ID_RE, YOUTUBE_MAX_QUERY_LENGTH, isSafePageToken } from './validate'
+
 /**
  * The YouTube app's shared vocabulary: the upstream shapes the API hands over, the library rows a
  * reader saves, the address that names a view, and the pure formatting/tree rules both sides use.
@@ -22,6 +24,7 @@ export interface YouTubeVideo {
   tags: string[]
   categoryId: string
   isLive: boolean
+  liveBroadcastContent?: 'none' | 'live' | 'upcoming'
 }
 
 export interface YouTubeChannel {
@@ -145,6 +148,7 @@ export type YouTubeView =
   | { kind: 'tag'; tagId: string }
   | { kind: 'channel'; channelId: string }
   | { kind: 'playlist'; playlistId: string }
+  | { kind: 'feed' }
 
 export interface YouTubeAddress {
   view: YouTubeView
@@ -152,6 +156,8 @@ export interface YouTubeAddress {
   sort: SortKey
   range: TimeRange
   videoId: string | null
+  category?: string | null
+  pageToken?: string | null
 }
 
 export interface YouTubeListResult<T> {
@@ -180,11 +186,18 @@ export interface YouTubeQuotaBreakdown {
 
 export interface YouTubeQuotaData {
   configured: boolean
+  /** The shared daily unit budget for every endpoint except search. */
   limit: number
   today: {
     date: string
+    /** Shared units consumed or reserved, excluding the independent search bucket. */
     total: number
     remaining: number
+    search: {
+      used: number
+      remaining: number
+      limit: number
+    }
     breakdown: YouTubeQuotaBreakdown[]
   }
   history: { date: string; units: number; count: number }[]
@@ -204,15 +217,19 @@ export function parseYouTubeAddress(
   const rawSort = params.get('sort') ?? ''
   const rawRange = params.get('range') ?? ''
   const rawVideo = params.get('v') ?? ''
+  const rawCategory = params.get('category') ?? ''
+  const rawPageToken = params.get('page') ?? ''
   const sort = isSortKey(rawSort) ? rawSort : prefs.sort
   const range = isTimeRange(rawRange) ? rawRange : prefs.range
 
   return {
     view: viewForPath(path),
-    q: rawQ.slice(0, 200),
+    q: rawQ.slice(0, YOUTUBE_MAX_QUERY_LENGTH),
     sort,
     range,
-    videoId: /^[A-Za-z0-9_-]{6,64}$/.test(rawVideo) ? rawVideo : null,
+    videoId: YOUTUBE_ID_RE.test(rawVideo) ? rawVideo : null,
+    category: /^\d{1,3}$/.test(rawCategory) ? rawCategory : null,
+    pageToken: rawPageToken && isSafePageToken(rawPageToken) ? rawPageToken : null,
   }
 }
 
@@ -220,6 +237,7 @@ function viewForPath(path: string): YouTubeView {
   if (path === '/youtube/all') return { kind: 'library', filter: 'all' }
   if (path === '/youtube/pinned') return { kind: 'library', filter: 'pinned' }
   if (path === '/youtube/favorites') return { kind: 'library', filter: 'favorites' }
+  if (path === '/youtube/feed') return { kind: 'feed' }
   const tag = /^\/youtube\/tags\/([^/]+)$/.exec(path)
   if (tag) return { kind: 'tag', tagId: decodeSegment(tag[1]!) }
   const channel = /^\/youtube\/channels\/([^/]+)$/.exec(path)
@@ -247,6 +265,8 @@ export function youtubeViewPath(view: YouTubeView): string {
       return `/youtube/channels/${encodeURIComponent(view.channelId)}`
     case 'playlist':
       return `/youtube/playlists/${encodeURIComponent(view.playlistId)}`
+    case 'feed':
+      return '/youtube/feed'
     default:
       return '/youtube'
   }
@@ -262,6 +282,8 @@ export function youtubeViewKey(view: YouTubeView): string {
       return `channel:${view.channelId}`
     case 'playlist':
       return `playlist:${view.playlistId}`
+    case 'feed':
+      return 'feed'
     default:
       return 'explore'
   }
@@ -273,6 +295,8 @@ export function youtubeSearchParams(input: {
   sort?: SortKey
   range?: TimeRange
   videoId?: string | null
+  category?: string | null
+  pageToken?: string | null
   prefs?: YouTubePrefs
 }): string {
   const prefs = input.prefs ?? DEFAULT_YOUTUBE_PREFS
@@ -281,6 +305,8 @@ export function youtubeSearchParams(input: {
   if (input.sort && input.sort !== prefs.sort) params.set('sort', input.sort)
   if (input.range && input.range !== prefs.range) params.set('range', input.range)
   if (input.videoId) params.set('v', input.videoId)
+  if (input.category) params.set('category', input.category)
+  if (input.pageToken) params.set('page', input.pageToken)
   return params.toString()
 }
 
@@ -305,6 +331,17 @@ function trimZero(value: number): string {
   return value.toFixed(1).replace(/\.0$/, '')
 }
 
+export function isUpcomingVideo(video: YouTubeVideo, now: number = Date.now()): boolean {
+  if (video.isLive) return false
+  if (video.liveBroadcastContent === 'upcoming') return true
+  const published = Date.parse(video.publishedAt)
+  return video.liveBroadcastContent === undefined && Number.isFinite(published) && published > now
+}
+
+export function isShortVideo(video: YouTubeVideo): boolean {
+  return /(?:^|\s)#shorts(?:\s|$)/i.test(video.description)
+}
+
 /** Parses an ISO 8601 duration (`PT1H2M3S`) into `1:02:03`. */
 export function parseDuration(iso: string): string {
   const match = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(iso)
@@ -326,6 +363,13 @@ export function formatPublished(iso: string, locale: string, now: number = Date.
   const time = new Date(iso).getTime()
   if (!Number.isFinite(time)) return ''
   const diff = now - time
+  if (diff < 0) {
+    const until = -diff
+    if (until < 3_600_000) return relative(locale, Math.max(1, Math.ceil(until / 60_000)), 'minute')
+    if (until < 86_400_000) return relative(locale, Math.ceil(until / 3_600_000), 'hour')
+    if (until < 7 * 86_400_000) return relative(locale, Math.ceil(until / 86_400_000), 'day')
+    return new Intl.DateTimeFormat(locale, { year: 'numeric', month: '2-digit', day: '2-digit' }).format(time)
+  }
   if (diff < 60_000) return relative(locale, 0, 'second')
   if (diff < 3_600_000) return relative(locale, -Math.floor(diff / 60_000), 'minute')
   if (diff < 86_400_000) return relative(locale, -Math.floor(diff / 3_600_000), 'hour')
@@ -351,13 +395,25 @@ export function rangeCutoff(range: TimeRange, now: number): number | null {
   return now - RANGE_DAYS[range] * 86_400_000
 }
 
-/** Whether a saved video should exist at all: one of pin, favourite or a tag has to hold it. */
+/** Whether a saved video should exist at all: notes, a pin, a favourite or a tag has to hold it. */
 export function shouldDeleteSavedVideo(input: {
   pinned: boolean
   favorited: boolean
   tagIds: readonly string[]
+  notes: string
 }): boolean {
-  return !input.pinned && !input.favorited && input.tagIds.length === 0
+  return !input.pinned && !input.favorited && input.tagIds.length === 0 && input.notes.length === 0
+}
+
+export function countVideosRemovedByTag(
+  videos: readonly Pick<SavedYouTubeVideo, 'tagIds' | 'pinned' | 'favorited' | 'notes'>[],
+  tags: readonly YouTubeTag[],
+  tagId: string,
+): number {
+  const removed = tagSubtreeIds(tags, tagId)
+  return videos.filter((video) => !video.pinned && !video.favorited && !video.notes
+    && video.tagIds.length > 0
+    && video.tagIds.every((id) => removed.has(id))).length
 }
 
 export interface YouTubeTagNode extends YouTubeTag {
@@ -447,17 +503,22 @@ export function wouldCreateTagCycle(
   return tagSubtreeIds(tags, id).has(parentId)
 }
 
-/** YouTube Data API quota units per endpoint, from the upstream's own cost table. */
+/**
+ * Cost within each endpoint's own bucket. Search uses one call from its independent daily bucket;
+ * every other endpoint uses one unit from the deployment's shared daily unit budget.
+ */
 export const YOUTUBE_QUOTA_COSTS: Readonly<Record<string, number>> = {
-  search: 100,
+  search: 1,
   videos: 1,
   channels: 1,
   playlists: 1,
   playlistItems: 1,
   commentThreads: 1,
+  comments: 1,
 }
 
 export const YOUTUBE_DAILY_QUOTA_DEFAULT = 10_000
+export const YOUTUBE_SEARCH_DAILY_LIMIT = 100
 export const YOUTUBE_SEARCH_COST = YOUTUBE_QUOTA_COSTS.search!
 export const YOUTUBE_MAX_LIBRARY_VIDEOS = 2_000
 

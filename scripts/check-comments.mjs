@@ -21631,9 +21631,6 @@ const allowed = new Map([
   ["src/client/features/workspace/versions-diff.test.ts", [
     "/** The pre-change implementation: materialize every line, then truncate the array. */",
   ]],
-  ["src/client/features/youtube/YoutubeApp.tsx", [
-    "/* The list or the saved snapshot still has a chance to answer. */",
-  ]],
   ["src/client/features/youtube/address.ts", [
     "/** The tab's address, read from the browser and answered with the same parser the tests use. */",
   ]],
@@ -21683,8 +21680,8 @@ const allowed = new Map([
   ["src/client/features/youtube/quota/QuotaDialog.tsx", [
     "/** The endpoint names the ledger stores, and the catalog key each one is shown under. */",
     "/** One token per endpoint, so the breakdown rows stay distinguishable without a colour table. */",
-    "/**\n * What this deployment has spent of its shared YouTube Data API quota.\n *\n * The ledger is instance-wide because the key is. Every figure comes from the worker's own request\n * log, so the panel is a report rather than a live gauge: the refresh button asks again, and seven\n * UTC days arrive with zero-filled gaps so the chart never skips a date.\n */",
-    "/** The chart's own tick label: the month and day of a UTC date, without a locale round trip. */",
+    "/**\n * What this deployment has spent of its shared YouTube Data API quota.\n *\n * The ledger is instance-wide because the key is. Every figure comes from the worker's own request\n * log and reservations, so the panel is a report rather than a live upstream gauge: the refresh\n * button asks again, and seven Pacific calendar days arrive with zero-filled gaps.\n */",
+    "/** The chart's own tick label: the month and day of a Pacific quota date. */",
   ]],
   ["src/client/features/youtube/quota/quota.test.tsx", [
     "/** The dialog loads in an effect, so the first paint's promise needs a turn to settle. */",
@@ -21703,8 +21700,8 @@ const allowed = new Map([
   ]],
   ["src/client/features/youtube/store.ts", [
     "/** The YouTube tab's one store: the saved library, its writes, and the layout the reader chose. */",
-    "/** The same defaults the persisted loader starts from, for tests and a reset button. */",
     "// reloadLibrary already stored libraryError, which the sidebar and list render; this is a boot kick, not a second reporter.",
+    "// A failed predecessor still rejects to its caller; the queue only continues with later work.",
   ]],
   ["src/client/features/youtube/tags/TagAssignBar.tsx", [
     "/** Walk the tree in the order it is drawn, so a child is listed directly below its parent. */",
@@ -32941,7 +32938,6 @@ const allowed = new Map([
     "/** The account's QuickAdd library, kept beside the templates it can call. */",
     "/** The subscription app's plans, receipts and reminder rules. */",
     "/** The music library's metadata, never its audio objects. */",
-    "/** Version 2 nested everything under snapshots/<stamp>/, version 3 flattened it and added the\n *  template library, version 4 adds the automation library. All three still restore. */",
     "/**\n * The subscription app's own data.\n *\n * A separate file rather than rows folded into the note tree, because a subscription is not a document:\n * it has no Markdown, no folder and no attachment, and a reader who unzips a backup should be able to\n * open this one in a spreadsheet and read their spending.\n */",
     "/**\n * The to-do app's own rows.\n *\n * One file for the whole app, in the shape a row dump takes, because a task is neither a document nor a\n * subscription: it has lists, tags, steps, alarms, a worklog and habits hanging off it, and every one of\n * them is written by its id. Splitting them across files would put the order a restore has to follow in\n * the archive's own layout rather than in the one module that owns the tables.\n */",
     "/** The to-do app's tasks, lists, tags, steps, alarms, worklog, habits and their history. */",
@@ -32953,6 +32949,9 @@ const allowed = new Map([
     "/** Present together only for a note-lock-v1 envelope; ordinary attachments leave all four absent. */",
     "/** RSS subscriptions, reading marks and bounded server-side articles. */",
     "/** The reader shelf's state and R2 object ledger; book bytes stay in the bucket backup. */",
+    "/** Version 2 nested everything under snapshots/<stamp>/, version 3 flattened it and added the\n *  template library, version 4 added the automation library, and version 5 added the YouTube\n *  library. All earlier versions still restore. */",
+    "/** The account's saved YouTube tags, videos, channels and playlists, without deployment settings. */",
+    "/** The saved YouTube library; deployment settings and quota state never travel. */",
   ]],
   ["src/shared/blog/model.ts", [
     "/** Blog records, public projections and the render snapshot contract shared by every surface. */",
@@ -36092,12 +36091,14 @@ const allowed = new Map([
     "/**\n * A published timestamp as the reader reads it: relative inside the first week, then an absolute\n * date. The locale decides the wording; nothing here is hard-coded copy.\n */",
     "/** Start of `today` in the reader's own timezone, as epoch milliseconds. */",
     "/** The cutoff a time-range chip means. `all` has none. */",
-    "/** Whether a saved video should exist at all: one of pin, favourite or a tag has to hold it. */",
     "/**\n * The tag forest, ordered by `sortOrder` then `createdAt`.\n *\n * A row whose parent is missing (or whose parent chain loops through a row written by an older\n * build) is shown at the root instead of disappearing: silently dropping a tag is worse than\n * drawing one at the wrong depth.\n */",
     "/** How deep a tag sits, for indentation in the picker. */",
     "/** The tag and every tag below it, for a delete that has to take the subtree with it. */",
     "/** A tag cannot be moved under itself or one of its own descendants. */",
-    "/** YouTube Data API quota units per endpoint, from the upstream's own cost table. */",
+    "/** The shared daily unit budget for every endpoint except search. */",
+    "/** Shared units consumed or reserved, excluding the independent search bucket. */",
+    "/**\n * Cost within each endpoint's own bucket. Search uses one call from its independent daily bucket;\n * every other endpoint uses one unit from the deployment's shared daily unit budget.\n */",
+    "/** Whether a saved video should exist at all: notes, a pin, a favourite or a tag has to hold it. */",
   ]],
   ["src/shared/youtube/settings.ts", [
     "/** The instance-wide YouTube API configuration, as the settings screen may see it. */",
@@ -47666,14 +47667,18 @@ const allowed = new Map([
   ["src/worker/youtube/config.ts", [
     "/** Deployment-level YouTube configuration: the upstream base, region and local quota budget. */",
   ]],
+  ["src/worker/youtube/feed.ts", [
+    "// Best-effort connection cleanup; the refusal below is the error the caller needs to see.",
+    "// Caching is best-effort; a successful upstream read is still a successful channel result.",
+  ]],
   ["src/worker/youtube/media.ts", [
-    "/**\n * The image cache behind the YouTube rows.\n *\n * A list of fifty rows would otherwise ask Google for fifty pictures on every render. Thumbnails\n * and channel icons are fetched once, validated, and kept in R2 under the fixed `YouTube/` prefix;\n * a deployment without R2 still gets the picture, but with a short-lived cache header and no write.\n * The image bytes never depend on a user's library, so one cache serves every account.\n */",
     "/**\n * The icon address a saved channel row may be fetched from.\n *\n * The snapshot is written by the client, so its `thumbnailUrl` is not trusted as a fetch target: only\n * an https address on one of Google's two image hosts is allowed, and anything else is refused\n * before the network is touched.\n */",
     "// The refused body is dropped with the response; nothing downstream reads it.",
     "// The picture is already in hand; a cache that refused the write costs a refetch next time and",
     "// must not fail the reader's request, but it is still reported.",
     "/**\n * Serve one image: R2 first, then the validated source, then write the bytes back.\n *\n * A zero-byte object is treated as a miss, because an interrupted write leaves a key that exists but\n * cannot be shown. Without an R2 binding nothing is written and the cache header is the short one.\n */",
     "/** The image origin a deployment may route through its own local adapter. */",
+    "/**\n * The image cache behind the YouTube rows.\n *\n * A list of fifty rows would otherwise ask Google for fifty pictures on every render. Thumbnails\n * and channel icons are fetched once, validated, and kept in R2 under the fixed `YouTube/` prefix;\n * a deployment without R2 still gets the picture, but with a short-lived cache header and no write.\n * Video thumbnails are public and shared; channel icons are validated against the requesting saved\n * source before a shared cache entry is reused.\n */",
   ]],
   ["src/worker/youtube/routes-library.ts", [
     "/**\n * Saved-library routes, mounted at `/api/youtube/library` behind the app's session middleware.\n *\n * The handlers stay thin: read the body within the YouTube body ceiling, hand it to the store, and\n * answer with the row the store wrote. Ownership comes only from `userId`; a `user_id` in the body is\n * never read.\n */",
@@ -47682,22 +47687,22 @@ const allowed = new Map([
     "/**\n * Same-origin image endpoints for the YouTube rows.\n *\n * The images are public thumbnails, but they are fetched through this deployment so the browser\n * never talks to Google directly and the bytes can be cached once for every reader. A video\n * thumbnail has a fixed source; a channel icon has to come from the account's saved snapshot, so\n * the row is read with `user_id` in the predicate and its address is checked against the host\n * whitelist before anything leaves the worker.\n */",
   ]],
   ["src/worker/youtube/routes-quota.ts", [
-    "/**\n * The deployment's YouTube quota panel.\n *\n * The ledger is instance-wide because the key is: a reader sees what the whole deployment spent,\n * never who spent it. Seven UTC days are always returned, today included, so the week chart has a\n * bar for every day even when nothing ran; an unconfigured deployment still answers 200 with\n * `configured: false` so the app can explain the missing key instead of showing zeros.\n */",
+    "/**\n * The deployment's YouTube quota panel.\n *\n * The ledger is instance-wide because the key is: a reader sees what the whole deployment spent,\n * never who spent it. Seven Pacific calendar days are always returned, today included, so the week\n * chart has a bar for every day even when nothing ran; an unconfigured deployment still answers 200\n * with `configured: false` so the app can explain the missing key instead of showing zeros.\n */",
   ]],
   ["src/worker/youtube/routes-settings.ts", [
     "/** Owner-only YouTube API settings; the key is sealed and never returned. */",
   ]],
   ["src/worker/youtube/routes-upstream.ts", [
-    "/**\n * The YouTube upstream routes: discover, channel, playlist, video and comment reads.\n *\n * Every handler here spends the deployment's shared Data API budget. Each one preflights the full\n * cost of the call it is about to make (search plus its statistics fill, channel plus its uploads\n * page), so a refusal happens before the upstream is touched. Search also spends a per-account\n * budget, because one reader holding a refresh button should not empty the deployment's day.\n */",
     "/** The RFC 3339 boundary a range chip means; `all` has none. */",
     "/** One search per ten minutes is cheap; ten is the ceiling, and the lockout is short. */",
     "/** Fill a page of ids with statistics and duration in one `videos.list` request. */",
     "/**\n * One page of a playlist's videos.\n *\n * The page the upstream returns is the order the reader expects; a video `videos.list` omits (made\n * private, deleted) is dropped rather than shown with invented statistics.\n */",
     "/** A handle is never resolved through search: `forHandle` is authoritative. */",
     "/**\n * What a channel reference names, in the order the reference app resolves it.\n *\n * A raw `UC...` id is an id, `@handle` is a handle, a `youtube.com` address contributes the id or\n * handle it holds, and everything else is a legacy username.\n */",
-    "// A malformed handle is still a handle reference; searching for it would waste 100 units on a",
-    "// value the user meant as `@name`.",
-    "/**\n * The one search fallback a channel reference may take.\n *\n * It runs only after the direct lookup answered nothing, costs the search endpoint's full 100\n * units, and then resolves the id it found through `channels.list` for the complete row.\n */",
+    "/**\n * The YouTube upstream routes: discover, channel, playlist, video and comment reads.\n *\n * Every handler reserves the deployment's real upstream cost before fetching: search consumes one\n * call from its independent daily bucket, while every other endpoint consumes shared units. Composite\n * calls reserve both buckets together and release any steps they do not reach. Search also spends a\n * per-account attempt budget, because one reader holding a refresh button should not empty the day.\n */",
+    "// A malformed handle is still a handle reference; searching for it would waste a daily search",
+    "// call on a value the user meant as `@name`.",
+    "/**\n * The one search fallback a channel reference may take.\n *\n * It runs only after the direct lookup answered nothing, reserves one search call plus the shared\n * unit for the resolving `channels.list`, and returns the complete channel row.\n */",
   ]],
   ["src/worker/youtube/routes.ts", [
     "/**\n * The YouTube app's API surface. Every route needs a session: the upstream key belongs to the\n * deployment, so an anonymous reader would spend a shared quota.\n *\n * The routers are split by concern so the library, the upstream proxy, the media cache and the\n * quota ledger can be read (and changed) without stepping on each other.\n */",
@@ -47707,8 +47712,8 @@ const allowed = new Map([
   ]],
   ["src/worker/youtube/settings.ts", [
     "/** The instance-level YouTube settings row and the key resolution that reads it. */",
-    "/**\n * The key the next upstream call should sign with: the stored key when the vault can open it,\n * otherwise the deployment's secret. A stored key that cannot be opened is reported and skipped,\n * never replaced by pretending the stored one is in force.\n */",
     "/** The stored region/quota, with the deployment's values as the fallback. */",
+    "/** Resolve the usable key and report the source actually used, including any stored-key failure. */",
   ]],
   ["src/worker/youtube/store.ts", [
     "/**\n * The saved YouTube library in D1.\n *\n * Every statement here is scoped by `user_id`; nothing reads a row by id alone. Rows keep the full\n * upstream snapshot in `data_json` and only the columns the list views sort or render beside it. The\n * helpers below translate between those rows and the shared model, and every failure the client can\n * cause is an `ApiError` so the route layer never has to invent an error shape.\n */",
@@ -47717,11 +47722,14 @@ const allowed = new Map([
     "/**\n * A snapshot or tag list that cannot be parsed is read as empty rather than as an error: one bad\n * row must not make the whole library unreadable, and the write path always stores canonical JSON.\n */",
     "// Corrupt JSON is handled by the empty-object answer below.",
     "// Corrupt JSON is handled by the empty-list answer below.",
-    "// One row past the ceiling answers \"was there more\" without a second count query.",
     "/** Every tag a write names has to belong to the same account that owns the row. */",
-    "/**\n * Delete a tag and everything below it, then repair every reference in the same transaction.\n *\n * The subtree is collected with a recursive CTE (UNION also stops a loop written by an older build),\n * and the write batch removes the tags, strips their ids from all three `tag_ids` columns, and drops\n * videos that are left with no pin, no favourite and no tag at all.\n */",
     "// A video whose every tag is leaving the tree ends the batch as a row with no tag at all. It is",
     "// removed only when that emptiness is caused by this deletion, not because it was already empty.",
+    "// One row past the requested ceiling answers \"was there more\" without a second count query.",
+    "// The count and insert share one statement, so concurrent creates cannot both take the last slot.",
+    "// The descendant check runs inside the write statement. SQLite serializes writers, so a second",
+    "// concurrent move observes the first move before deciding whether it would close a cycle.",
+    "/**\n * Delete a tag and everything below it, then repair every reference in the same transaction.\n *\n * The subtree is collected with a recursive CTE (UNION also stops a loop written by an older build),\n * and the write batch removes the tags, strips their ids from all three `tag_ids` columns, and drops\n * videos that are left with no notes, no pin, no favourite and no tag at all.\n */",
   ]],
   ["src/worker/youtube/upstream.ts", [
     "/**\n * The YouTube Data API client and the deployment's quota ledger.\n *\n * The API key belongs to the deployment, so every reader spends one shared daily budget. `ytFetch`\n * records each request it actually puts on the wire, successful or not, and the routes preflight a\n * composite call against the ledger before spending it. Upstream responses are capped and must be\n * JSON; refusals are translated into the app's own `ApiError` vocabulary so no route has to read\n * upstream status codes.\n */",
@@ -47732,17 +47740,15 @@ const allowed = new Map([
     "/** A `playlistItems.list` entry's video id, from either place the API puts it. */",
     "/** A video as `videos.list` describes it: statistics and duration included. */",
     "/**\n * A search result before `videos.list` has filled it in.\n *\n * Search has no statistics and no duration, so the fields the upstream does not carry are zero or\n * empty rather than invented; the caller replaces this with the detailed row whenever one exists.\n */",
-    "/** Today's UTC date, the key the quota ledger files each day's units under. */",
-    "/**\n * Add one request to today's ledger.\n *\n * This runs after the request was sent, so a failure here says the accounting is incomplete, not\n * that the reader's call failed; the route must still answer. The warning is the only trace, which\n * is why it names the endpoint and never the key or the response.\n */",
-    "/**\n * Refuse a composite call whose known cost would cross today's budget.\n *\n * The upstream is not touched; a 429 here says the deployment's own ledger is full, which is the\n * number the quota panel shows. Checking before the call keeps a search from half-spending 100 units\n * and then failing on the follow-up lookup.\n */",
     "// A body this client refuses is released rather than left for the runtime to drain; a refusal",
     "// that is not JSON cannot be classified, so it is reported as an upstream failure.",
-    "/**\n * One upstream request: key injected, timeout enforced, body capped, refusal translated.\n *\n * The ledger write happens once a response arrives and before its answer is interpreted, so a\n * quota-refused request is counted too. A request that never got a response — a timeout or a\n * network failure — is not counted, and neither is one refused for a missing key: no units were\n * spent upstream.\n */",
-    "/**\n * The row that holds the day's reserved total.\n *\n * The per-endpoint rows are the panel's breakdown, written after the response arrives. The budget\n * lives in its own row so a reservation can be one conditional write: two tabs reading the same\n * \"used\" sum and both deciding there is room is exactly the race this row removes. It is a ledger\n * detail, not an endpoint, so the panel filters it out.\n */",
-    "// Both statements run in one D1 transaction. On a day whose budget row does not exist yet, the first",
-    "// seeds it from the endpoint rows already on the ledger — otherwise a restart would let the day",
-    "// start spending from zero again. The second is the reservation itself: it writes only while the",
-    "// total (actual usage already folded in + in-flight cost) stays inside the limit.",
+    "/**\n * Budget rows hold committed usage plus in-flight reservations. Endpoint rows hold only requests\n * that received a response. Keeping the budget in separate rows makes each reservation a conditional\n * write, so concurrent callers cannot spend the same remaining capacity.\n */",
+    "/** The Pacific calendar date whose quota bucket is active at `now`. */",
+    "/**\n * Add one responded request to the endpoint breakdown.\n *\n * This runs after the request was sent, so a failure here says the accounting is incomplete, not\n * that the reader's call failed; the route must still answer. The warning is the only trace, which\n * is why it names the endpoint and never the key or the response.\n */",
+    "/**\n * Atomically reserve both buckets for a composite call.\n *\n * The two budget rows are seeded from responded usage once per day. A single conditional UPDATE then\n * changes both rows or neither, preserving the concurrency guarantee across the two buckets.\n */",
+    "/** Mark one request as committed; its budget reservation stays in the ledger as real usage. */",
+    "/**\n * Return only the unused part of a reservation. Subtracting a delta, rather than rebuilding the\n * budget from endpoint totals, cannot overwrite another request's in-flight reservation.\n */",
+    "/**\n * One upstream request: key injected, timeout enforced, body capped, refusal translated.\n *\n * The endpoint breakdown is written once a response arrives and before its answer is interpreted,\n * so a quota-refused request is counted too. A request that never got a response — a timeout or a\n * network failure — is not counted, and neither is one refused for a missing key: no units were\n * spent upstream. The route's finally block releases those unused reservations.\n */",
   ]],
   ["tests/accent-on-soft-contrast.test.ts", [
     "/** The text colour a pairing paints, following the `var(--accent)` indirection the base token uses. */",
@@ -53925,8 +53931,8 @@ const allowed = new Map([
     "// channel-icon host whitelist. The upstream is a fetch stub and R2 is the in-memory double.",
   ]],
   ["tests/youtube-quota.test.ts", [
-    "// The quota panel contract: unconfigured deployments still answer 200, seven UTC days are always",
-    "// present, and today's breakdown carries the same cost table the rest of the app uses.",
+    "// The quota panel contract: unconfigured deployments still answer 200, seven Pacific days are always",
+    "// present, and the shared-unit and independent-search buckets match the gate's reservations.",
   ]],
   ["tests/youtube-settings.test.ts", [
     "// Behavioural coverage for the instance YouTube settings: the key is sealed, never returned, and",
@@ -53936,7 +53942,6 @@ const allowed = new Map([
     "// Behavioural coverage for the YouTube upstream proxy: request shapes, transforms, quota preflight,",
     "// ledger accumulation, search throttling and upstream error mapping. The upstream is a fetch stub;",
     "// the database is real sqlite behind the D1 double.",
-    "// Only the search that held the budget reached the upstream; the other was refused before it.",
   ]],
   ["vite.config.ts", [
     "// Keep optional preview renderers and their language modules behind dynamic-import boundaries.",

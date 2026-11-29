@@ -9,15 +9,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   rangeCutoff,
   startOfLocalDay,
-  type YouTubeCommentList,
   type YouTubeDiscoverResult,
   type YouTubeListResult,
   type YouTubeVideo,
 } from '../src/shared/youtube/model'
 import type { AppBindings, Env } from '../src/worker/env'
+import type { YouTubeCommentPage } from '../src/shared/youtube/comments'
 import { errorResponse } from '../src/worker/lib/errors'
 import { youtubeUpstreamRoutes } from '../src/worker/youtube/routes-upstream'
 import { YOUTUBE_SCHEMA_STATEMENTS } from '../src/worker/youtube/schema'
+import {
+  YOUTUBE_QUOTA_SEARCH_BUDGET_ROW,
+  YOUTUBE_QUOTA_UNITS_BUDGET_ROW,
+  youtubeQuotaDate,
+} from '../src/worker/youtube/upstream'
 import { testBindings } from './doubles/bindings'
 import { makeD1 } from './doubles/d1-sqlite'
 
@@ -97,7 +102,7 @@ interface ApiErrorBody {
 }
 
 function today(): string {
-  return new Date().toISOString().slice(0, 10)
+  return youtubeQuotaDate()
 }
 
 async function seedUsage(date: string, endpoint: string, units: number, count: number): Promise<void> {
@@ -114,6 +119,13 @@ async function usageRow(endpoint: string): Promise<{ units: number; count: numbe
   )
     .bind(today(), endpoint)
     .first<{ units: number; count: number }>()
+}
+
+async function budgetRow(endpoint: 'search' | 'units'): Promise<number> {
+  const row = await usageRow(endpoint === 'search'
+    ? YOUTUBE_QUOTA_SEARCH_BUDGET_ROW
+    : YOUTUBE_QUOTA_UNITS_BUDGET_ROW)
+  return row?.units ?? 0
 }
 
 function videoItem(
@@ -222,7 +234,7 @@ function playlistItemEntry(videoId: string): Record<string, unknown> {
 
 function commentThread(id: string, videoId: string): Record<string, unknown> {
   return {
-    id,
+    id: `thread-${id}`,
     snippet: {
       totalReplyCount: 2,
       topLevelComment: {
@@ -238,6 +250,22 @@ function commentThread(id: string, videoId: string): Record<string, unknown> {
           updatedAt: '2026-10-02T00:00:00Z',
         },
       },
+    },
+  }
+}
+
+function commentReply(id: string, videoId: string): Record<string, unknown> {
+  return {
+    id,
+    snippet: {
+      videoId,
+      authorDisplayName: 'Grace',
+      authorProfileImageUrl: '',
+      textDisplay: '<i>reply</i>',
+      textOriginal: 'reply',
+      likeCount: '1',
+      publishedAt: '2026-10-03T00:00:00Z',
+      updatedAt: '2026-10-03T00:00:00Z',
     },
   }
 }
@@ -278,6 +306,49 @@ describe('youtube discover', () => {
     expect(body.items[0]!.isLive).toBe(true)
     expect(body.items[1]!.isLive).toBe(true)
     expect(body.items[2]!.isLive).toBe(false)
+  })
+
+  it('caches popular responses by region and category without spending another upstream call', async () => {
+    const stored = new Map<string, Response>()
+    vi.stubGlobal('caches', {
+      default: {
+        match: vi.fn(async (key: Request) => stored.get(key.url)?.clone() ?? null),
+        put: vi.fn(async (key: Request, response: Response) => { stored.set(key.url, response.clone()) }),
+      },
+    })
+    stubFetch(() => json({ items: [videoItem('vid00000001')], pageInfo: { totalResults: 1 } }))
+
+    const first = await get('/discover?videoCategoryId=20', envWith({ YOUTUBE_REGION_CODE: 'US' }))
+    expect(first.status).toBe(200)
+    expect(first.headers.get('x-youtube-cache')).toBeNull()
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.searchParams.get('videoCategoryId')).toBe('20')
+
+    const second = await get('/discover?videoCategoryId=20', envWith({ YOUTUBE_REGION_CODE: 'US' }))
+    expect(second.status).toBe(200)
+    expect(second.headers.get('x-youtube-cache')).toBe('hit')
+    expect(calls).toHaveLength(1)
+  })
+
+  it('rejects an invalid popular category before spending a request', async () => {
+    stubFetch(() => json({ items: [] }))
+    const response = await get('/discover?videoCategoryId=invalid')
+    expect(response.status).toBe(400)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('uses the client-provided published-after boundary for search', async () => {
+    stubFetch(() => json({ items: [] }))
+    const response = await get('/discover?q=space&range=today&after=2026-11-28T00%3A00%3A00.000Z')
+    expect(response.status).toBe(200)
+    expect(calls[0]?.searchParams.get('publishedAfter')).toBe('2026-11-28T00:00:00.000Z')
+  })
+
+  it('rejects an invalid client-provided published-after boundary', async () => {
+    stubFetch(() => json({ items: [] }))
+    const response = await get('/discover?q=space&after=2999-01-01T00%3A00%3A00.000Z')
+    expect(response.status).toBe(400)
+    expect(calls).toHaveLength(0)
   })
 
   it('searches with order, range and token, then merges the detailed video rows', async () => {
@@ -378,58 +449,117 @@ describe('youtube quota guards', () => {
     expect(calls).toHaveLength(0)
   })
 
-  it('refuses a search before the upstream when today cannot hold its cost', async () => {
+  it('refuses a search before the upstream when its independent daily bucket is full', async () => {
     stubFetch(() => json({ items: [] }))
-    await seedUsage(today(), 'search', 9900, 99)
+    await seedUsage(today(), 'search', 100, 100)
 
     const response = await get('/discover?q=space')
     expect(response.status).toBe(429)
     const body = await read<ApiErrorBody>(response)
     expect(body.error.code).toBe('youtube_quota_exceeded')
     expect(body.error.details?.reason).toBe('quotaExceeded')
+    expect(body.error.details?.searchUsed).toBe(100)
     expect(calls).toHaveLength(0)
   })
 
-  it('does not let two concurrent searches spend the same remaining budget', async () => {
-    stubFetch((url) => url.pathname.endsWith('/search')
-      ? json({ items: [searchVideoItem('vid00000001')] })
-      : json({ items: [videoItem('vid00000001')] }))
-    const env = envWith({ YOUTUBE_DAILY_QUOTA: '150' })
+  it('refuses a search when the shared bucket cannot hold its videos lookup', async () => {
+    stubFetch(() => json({ items: [] }))
+    await seedUsage(today(), 'videos', 10_000, 10_000)
+
+    const response = await get('/discover?q=space')
+    expect(response.status).toBe(429)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('does not let two concurrent searches spend the same remaining search call', async () => {
+    stubFetch(() => json({ items: [] }))
+    await seedUsage(today(), YOUTUBE_QUOTA_SEARCH_BUDGET_ROW, 99, 0)
+    const env = envWith()
 
     const responses = await Promise.all([
       get('/discover?q=first', env),
       get('/discover?q=second', env),
     ])
     expect(responses.map((response) => response.status).sort()).toEqual([200, 429])
-    // Only the search that held the budget reached the upstream; the other was refused before it.
-    expect(calls.filter((url) => url.pathname.endsWith('/search')).length).toBeLessThanOrEqual(1)
+    expect(calls.filter((url) => url.pathname.endsWith('/search'))).toHaveLength(1)
+    expect(await budgetRow('search')).toBe(100)
   })
 
-  it('records every request and accumulates units across calls', async () => {
+  it('does not let two concurrent shared-bucket calls spend the same remaining unit', async () => {
+    stubFetch(() => json({ items: [] }))
+    const env = envWith({ YOUTUBE_DAILY_QUOTA: '1' })
+
+    const responses = await Promise.all([
+      get('/discover', env),
+      get('/discover', env),
+    ])
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 429])
+    expect(calls).toHaveLength(1)
+    expect(await budgetRow('units')).toBe(1)
+  })
+
+  it('records every request with one search call plus shared lookup units', async () => {
     stubFetch((url) => url.pathname.endsWith('/search')
       ? json({ items: [searchVideoItem('vid00000001')] })
       : json({ items: [videoItem('vid00000001')] }))
 
     expect((await get('/discover?q=space')).status).toBe(200)
-    expect(await usageRow('search')).toEqual({ units: 100, count: 1 })
+    expect(await usageRow('search')).toEqual({ units: 1, count: 1 })
     expect(await usageRow('videos')).toEqual({ units: 1, count: 1 })
+    expect(await budgetRow('search')).toBe(1)
+    expect(await budgetRow('units')).toBe(1)
 
     expect((await get('/discover?q=space')).status).toBe(200)
-    expect(await usageRow('search')).toEqual({ units: 200, count: 2 })
+    expect(await usageRow('search')).toEqual({ units: 2, count: 2 })
     expect(await usageRow('videos')).toEqual({ units: 2, count: 2 })
+    expect(await budgetRow('search')).toBe(2)
+    expect(await budgetRow('units')).toBe(2)
   })
 
-  it('does not count a request that never got a response', async () => {
+  it('releases the whole composite reservation when a request times out', async () => {
     stubFetch(() => {
       throw Object.assign(new Error('timed out'), { name: 'TimeoutError' })
     })
 
-    const response = await get('/videos/vid00000001')
+    const response = await get('/discover?q=space')
     expect(response.status).toBe(502)
     const body = await read<ApiErrorBody>(response)
     expect(body.error.code).toBe('youtube_upstream')
     expect(body.error.message).toContain('15 seconds')
+    expect(await usageRow('search')).toBeNull()
     expect(await usageRow('videos')).toBeNull()
+    expect(await budgetRow('search')).toBe(0)
+    expect(await budgetRow('units')).toBe(0)
+  })
+
+  it('keeps the completed search but refunds the timed-out videos lookup', async () => {
+    stubFetch((url) => {
+      if (url.pathname.endsWith('/search')) {
+        return json({ items: [searchVideoItem('vid00000001')] })
+      }
+      throw Object.assign(new Error('timed out'), { name: 'TimeoutError' })
+    })
+
+    const response = await get('/discover?q=space')
+    expect(response.status).toBe(502)
+    expect(calls).toHaveLength(2)
+    expect(await usageRow('search')).toEqual({ units: 1, count: 1 })
+    expect(await usageRow('videos')).toBeNull()
+    expect(await budgetRow('search')).toBe(1)
+    expect(await budgetRow('units')).toBe(0)
+  })
+
+  it('releases the unused shared lookup when search returns no items', async () => {
+    stubFetch(() => json({ items: [] }))
+    const env = envWith({ YOUTUBE_DAILY_QUOTA: '1' })
+
+    expect((await get('/discover?q=first', env)).status).toBe(200)
+    expect((await get('/discover?q=second', env)).status).toBe(200)
+    expect(calls).toHaveLength(2)
+    expect(await usageRow('search')).toEqual({ units: 2, count: 2 })
+    expect(await usageRow('videos')).toBeNull()
+    expect(await budgetRow('search')).toBe(2)
+    expect(await budgetRow('units')).toBe(0)
   })
 
   it('locks search after ten attempts in the window', async () => {
@@ -503,6 +633,27 @@ describe('youtube channel lookup', () => {
     expect(calls).toHaveLength(1)
   })
 
+  it('accepts legacy user and custom channel addresses', async () => {
+    stubFetch((url) => {
+      if (url.pathname.endsWith('/channels')) {
+        if (url.searchParams.get('forUsername') === 'custom-name') return json({ items: [] })
+        return json({ items: [channelItem(CHANNEL_ID)] })
+      }
+      if (url.pathname.endsWith('/search')) {
+        return json({ items: [{ snippet: { channelId: CHANNEL_ID } }] })
+      }
+      return json({}, 500)
+    })
+
+    const user = await get(`/channels/${encodeURIComponent('https://youtube.com/user/olduser')}`)
+    expect(user.status).toBe(200)
+    expect(calls[0]?.searchParams.get('forUsername')).toBe('olduser')
+
+    const custom = await get(`/channels/${encodeURIComponent('https://youtube.com/c/custom-name')}`)
+    expect(custom.status).toBe(200)
+    expect(calls.some((url) => url.pathname.endsWith('/search') && url.searchParams.get('q') === 'custom-name')).toBe(true)
+  })
+
   it('falls back to one channel search for a legacy username', async () => {
     stubFetch((url) => {
       if (url.pathname.endsWith('/channels')) {
@@ -528,7 +679,45 @@ describe('youtube channel lookup', () => {
     expect(calls[2]!.searchParams.get('id')).toBe(CHANNEL_ID)
 
     expect(await usageRow('channels')).toEqual({ units: 2, count: 2 })
-    expect(await usageRow('search')).toEqual({ units: 100, count: 1 })
+    expect(await usageRow('search')).toEqual({ units: 1, count: 1 })
+    expect(await budgetRow('search')).toBe(1)
+    expect(await budgetRow('units')).toBe(2)
+  })
+
+  it('reserves the resolving channels call before a fallback search', async () => {
+    stubFetch((url) => url.pathname.endsWith('/channels')
+      ? json({ items: [] })
+      : json({ items: [{ snippet: { channelId: CHANNEL_ID } }] }))
+
+    const response = await get('/channels/olduser', envWith({ YOUTUBE_DAILY_QUOTA: '1' }))
+    expect(response.status).toBe(429)
+    expect(calls).toHaveLength(1)
+    expect(calls[0]!.pathname).toContain('/channels')
+    expect(await usageRow('search')).toBeNull()
+    expect(await budgetRow('units')).toBe(1)
+  })
+
+  it('applies the unified search attempt guard to channel fallback searches', async () => {
+    stubFetch((url) => {
+      if (url.pathname.endsWith('/channels')) {
+        return url.searchParams.get('forUsername')
+          ? json({ items: [] })
+          : json({ items: [channelItem(CHANNEL_ID)] })
+      }
+      return json({ items: [{ snippet: { channelId: CHANNEL_ID } }] })
+    })
+
+    for (let attempt = 0; attempt < 10; attempt++) {
+      expect((await get('/channels/olduser')).status).toBe(200)
+    }
+    expect(calls.filter((url) => url.pathname.endsWith('/search'))).toHaveLength(10)
+
+    const response = await get('/channels/olduser')
+    expect(response.status).toBe(429)
+    const body = await read<ApiErrorBody>(response)
+    expect(body.error.code).toBe('too_many_attempts')
+    expect(calls.filter((url) => url.pathname.endsWith('/search'))).toHaveLength(10)
+    expect(calls).toHaveLength(31)
   })
 
   it('returns 404 when both the lookup and the fallback find nothing', async () => {
@@ -576,6 +765,31 @@ describe('youtube list routes', () => {
     expect(body.prevPageToken).toBe('PREV')
     expect(body.items[0]!.duration).toBe('3:04')
     expect(calls).toHaveLength(3)
+  })
+
+  it('releases playlist and video reservations when a channel has no uploads', async () => {
+    const channel = channelItem(CHANNEL_ID)
+    channel.contentDetails = { relatedPlaylists: { uploads: '' } }
+    stubFetch(() => json({ items: [channel] }))
+
+    const response = await get(`/channels/${CHANNEL_ID}/videos`)
+    expect(response.status).toBe(404)
+    expect(calls).toHaveLength(1)
+    expect(await usageRow('channels')).toEqual({ units: 1, count: 1 })
+    expect(await usageRow('playlistItems')).toBeNull()
+    expect(await usageRow('videos')).toBeNull()
+    expect(await budgetRow('units')).toBe(1)
+  })
+
+  it('releases the unused videos reservation when a playlist page is empty', async () => {
+    stubFetch(() => json({ items: [] }))
+
+    const response = await get('/playlists/PL0000000001/videos')
+    expect(response.status).toBe(200)
+    expect(calls).toHaveLength(1)
+    expect(await usageRow('playlistItems')).toEqual({ units: 1, count: 1 })
+    expect(await usageRow('videos')).toBeNull()
+    expect(await budgetRow('units')).toBe(1)
   })
 
   it('lists a channel playlists with the 25-row page size', async () => {
@@ -684,34 +898,130 @@ describe('youtube list routes', () => {
 
     const response = await get('/videos/vid00000001/comments?order=time&pageToken=TOKEN')
     expect(response.status).toBe(200)
-    const body = await read<YouTubeCommentList>(response)
+    const body = await read<YouTubeCommentPage>(response)
     expect(body.items).toHaveLength(1)
+    expect(body.items[0]!.id).toBe('comment-1')
     expect(body.items[0]!.authorDisplayName).toBe('Ada')
     expect(body.items[0]!.textDisplay).toBe('<b>hello</b>')
     expect(body.items[0]!.replyCount).toBe(2)
     expect(body.total).toBe(1)
     expect(body.nextPageToken).toBe('NEXT')
+    expect(body.commentsDisabled).toBe(false)
+  })
+
+  it('loads a reply page through comments.list with its parent id and token', async () => {
+    stubFetch((url) => {
+      expect(url.pathname).toBe('/youtube/v3/comments')
+      expect(url.searchParams.get('part')).toBe('snippet')
+      expect(url.searchParams.get('parentId')).toBe('comment-1')
+      expect(url.searchParams.get('pageToken')).toBe('REPLY_TOKEN')
+      expect(url.searchParams.get('videoId')).toBeNull()
+      expect(url.searchParams.get('order')).toBeNull()
+      return json({
+        items: [commentReply('reply-1', 'vid00000001')],
+        pageInfo: { totalResults: 2 },
+        nextPageToken: 'NEXT_REPLY',
+      })
+    })
+
+    const response = await get('/videos/vid00000001/comments?parentId=comment-1&pageToken=REPLY_TOKEN')
+    expect(response.status).toBe(200)
+    const body = await read<YouTubeCommentPage>(response)
+    expect(body.items[0]).toMatchObject({ id: 'reply-1', authorDisplayName: 'Grace', textDisplay: '<i>reply</i>' })
+    expect(body.total).toBe(2)
+    expect(body.nextPageToken).toBe('NEXT_REPLY')
+    expect(body.commentsDisabled).toBe(false)
+    expect(await usageRow('comments')).toEqual({ units: 1, count: 1 })
+  })
+
+  it('rejects an invalid reply parent before spending a request', async () => {
+    stubFetch(() => json({ items: [] }))
+    const response = await get('/videos/vid00000001/comments?parentId=%3Cscript%3E')
+    expect(response.status).toBe(400)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('maps the commentsDisabled refusal to a dedicated successful state', async () => {
+    stubFetch(() => json({
+      error: {
+        message: 'The video has disabled comments',
+        errors: [{ reason: 'commentsDisabled' }],
+      },
+    }, 403))
+
+    const response = await get('/videos/vid00000001/comments')
+    expect(response.status).toBe(200)
+    expect(await read(response)).toEqual({
+      items: [],
+      total: 0,
+      nextPageToken: null,
+      commentsDisabled: true,
+    })
   })
 })
 
 describe('youtube upstream errors', () => {
-  it('maps a quota refusal to 429 with the upstream reason', async () => {
+  it.each([
+    ['keyInvalid', 400],
+    ['keyExpired', 400],
+    ['accessNotConfigured', 403],
+  ])('maps the upstream %s refusal to a localized configuration error', async (reason, status) => {
+    stubFetch(() => json({
+      error: {
+        message: `The API key test-key is not valid (${reason})`,
+        errors: [{ reason }],
+      },
+    }, status))
+
+    const response = await get('/videos/vid00000001')
+    expect(response.status).toBe(503)
+    const body = await read<ApiErrorBody>(response)
+    expect(body.error.code).toBe('youtube_not_configured')
+    expect(body.error.details?.reason).toBe(reason)
+    expect(body.error.message).not.toContain('test-key')
+  })
+
+  it.each([
+    ['invalidParameter', 400],
+    ['unknown', 400],
+  ])('keeps an ordinary upstream 400 with reason %s out of the not-found mapping', async (reason, status) => {
+    stubFetch(() => json({
+      error: { message: 'The request parameters are invalid', errors: [{ reason }] },
+    }, status))
+
+    const response = await get('/videos/vid00000001')
+    expect(response.status).toBe(502)
+    const body = await read<ApiErrorBody>(response)
+    expect(body.error.code).toBe('youtube_upstream')
+  })
+
+  it.each([
+    ['quotaExceeded', 403],
+    ['rateLimitExceeded', 403],
+    ['', 429],
+  ])('keeps the upstream %s refusal on the dedicated quota state', async (reason, status) => {
     stubFetch(() => json({
       error: {
         message: 'The request cannot be completed because you have exceeded your quota.',
-        errors: [{ reason: 'quotaExceeded' }],
+        errors: reason ? [{ reason }] : [],
       },
-    }, 403))
+    }, status))
 
     const response = await get('/videos/vid00000001')
     expect(response.status).toBe(429)
     const body = await read<ApiErrorBody>(response)
     expect(body.error.code).toBe('youtube_quota_exceeded')
-    expect(body.error.details?.reason).toBe('quotaExceeded')
+    expect(body.error.details?.reason).toBe(reason || 'rateLimitExceeded')
   })
 
-  it('maps an upstream 404 to youtube_not_found', async () => {
-    stubFetch(() => json({ error: { message: 'Video not found' } }, 404))
+  it.each([
+    ['', 404],
+    ['videoNotFound', 404],
+  ])('keeps the upstream %s refusal on the not-found state', async (reason, status) => {
+    stubFetch(() => json({
+      error: { message: 'Video not found', errors: reason ? [{ reason }] : [] },
+    }, status))
+
     const response = await get('/videos/vid00000001')
     expect(response.status).toBe(404)
     const body = await read<ApiErrorBody>(response)

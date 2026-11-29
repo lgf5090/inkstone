@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Copy, Eye, ExternalLink, Heart, MessageCircle, Pin, Play, ThumbsUp } from 'lucide-react'
+import { Check, Copy, Eye, ExternalLink, Heart, MessageCircle, Pin, Play, ThumbsUp, TriangleAlert } from 'lucide-react'
 import type { SavedYouTubeVideo, YouTubeTag, YouTubeVideo } from '@shared/youtube/model'
-import { formatCount, formatPublished, parseDuration } from '@shared/youtube/model'
+import { formatCount, formatPublished, isShortVideo, isUpcomingVideo, parseDuration } from '@shared/youtube/model'
 import { cn } from '../../../lib/cn'
 import { getLocale, t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { IconButton } from '../../../components/primitives'
+import { Checkbox } from '../../../components/form'
 import { Menu, useContextMenu, type MenuItem } from '../../../components/overlay'
 import { TagAssignBar } from '../tags/TagAssignBar'
 import { thumbnailUrl } from '../api'
@@ -17,31 +18,52 @@ export function VideoRow({
   allTags,
   selected,
   onSelect,
+  checked,
+  onCheckedChange,
+  readOnly = false,
 }: {
   video: YouTubeVideo
   saved?: SavedYouTubeVideo
   allTags: YouTubeTag[]
   selected: boolean
   onSelect: (video: YouTubeVideo) => void
+  checked?: boolean
+  onCheckedChange?: (checked: boolean) => void
+  readOnly?: boolean
 }) {
   const saveVideo = useYoutubeStore((state) => state.saveVideo)
   const [sourceIndex, setSourceIndex] = useState(0)
   const [copied, setCopied] = useState(false)
-  const [menuOpen, setMenuOpen] = useState(false)
-  const rowRef = useRef<HTMLLIElement>(null)
   const menu = useContextMenu()
   const copyTimer = useRef(0)
 
   useEffect(() => () => window.clearTimeout(copyTimer.current), [])
+  useEffect(() => setSourceIndex(0), [video.id])
 
   const sources = useMemo(
-    () => [thumbnailUrl(video.id), video.thumbnailUrl, video.thumbnailHighUrl].filter((src): src is string => Boolean(src)),
+    () => [
+      thumbnailUrl(video.id),
+      proxiedImageUrl(video.thumbnailUrl),
+      proxiedImageUrl(video.thumbnailHighUrl),
+    ].filter((src): src is string => Boolean(src)),
     [video.id, video.thumbnailUrl, video.thumbnailHighUrl],
   )
   const imageSrc = sources[sourceIndex]
+  const advanceImageSource = () => {
+    if (sourceIndex >= sources.length - 1) return
+    if (sourceIndex === 0) {
+      console.warn('[youtube] same-origin thumbnail failed; using the proxied remote fallback', video.id)
+    }
+    setSourceIndex((index) => index + 1)
+  }
   const duration = parseDuration(video.duration) || (/^\d+(?::\d{2}){1,2}$/.test(video.duration) ? video.duration : '')
+  const upcoming = isUpcomingVideo(video)
+  const shorts = isShortVideo(video)
   const published = formatPublished(video.publishedAt, getLocale())
-  const assignedTags = allTags.filter((tag) => saved?.tagIds.includes(tag.id))
+  const assignedTags = useMemo(() => {
+    const assigned = new Set(saved?.tagIds ?? [])
+    return allTags.filter((tag) => assigned.has(tag.id))
+  }, [allTags, saved?.tagIds])
 
   const fail = (error: unknown) => {
     useUi.getState().toast({
@@ -115,13 +137,12 @@ export function VideoRow({
 
   return (
     <li
-      ref={rowRef}
-      onContextMenu={(event) => {
-        setMenuOpen(false)
+      id={`youtube-video-${video.id}`}
+      onContextMenu={readOnly ? undefined : (event) => {
         menu.onContextMenu(event)
       }}
       className={cn(
-        'yt-row group relative flex gap-3 px-2 py-2 transition-colors duration-[var(--dur-fast)]',
+        'yt-row group relative flex gap-3 px-2 py-2 transition-colors duration-[var(--dur-fast)] [content-visibility:auto] [contain-intrinsic-size:auto_180px]',
         selected ? 'bg-[var(--bg-hover)]' : 'hover:bg-[var(--bg-hover)]',
       )}
     >
@@ -140,14 +161,14 @@ export function VideoRow({
         className="absolute inset-0 z-0 rounded-[var(--r-sm)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
       />
       <div className="pointer-events-none relative z-10 flex min-w-0 flex-1 gap-3">
-        <div className="relative aspect-video w-32 shrink-0 overflow-hidden rounded-[var(--r-sm)] bg-[var(--bg-hover)]">
+        <div className="relative aspect-video w-28 shrink-0 overflow-hidden rounded-[var(--r-sm)] bg-[var(--bg-hover)] @xl:w-32">
           {imageSrc ? (
             <img
               src={imageSrc}
-              alt={video.title}
+              alt=""
               loading="lazy"
               referrerPolicy="no-referrer"
-              onError={() => setSourceIndex((index) => index + 1)}
+              onError={advanceImageSource}
               className="size-full object-cover"
             />
           ) : (
@@ -155,11 +176,33 @@ export function VideoRow({
               <Play size={20} aria-hidden="true" />
             </span>
           )}
-          {video.isLive && (
-            <span className="absolute top-1 left-1 rounded-[var(--r-xs)] bg-[var(--yt-scrim)] px-1 text-[length:var(--text-10)] font-semibold text-[var(--yt-scrim-fg)]">
-              {t('youtube.video.live')}
+          {sourceIndex > 0 && imageSrc && (
+            <span
+              role="status"
+              title={t('youtube.failed')}
+              className="absolute top-1 right-1 rounded-[var(--r-xs)] bg-[var(--yt-scrim)] p-0.5 text-[var(--yt-scrim-fg)]"
+            >
+              <TriangleAlert size={12} aria-hidden="true" />
+              <span className="sr-only">{t('youtube.failed')}</span>
             </span>
           )}
+          <div className="absolute top-1 left-1 flex flex-col items-start gap-1">
+            {video.isLive && (
+              <span className="rounded-[var(--r-xs)] bg-[var(--yt-scrim)] px-1 text-[length:var(--text-10)] font-semibold text-[var(--yt-scrim-fg)]">
+                {t('youtube.video.live')}
+              </span>
+            )}
+            {upcoming && (
+              <span className="rounded-[var(--r-xs)] bg-[var(--yt-scrim)] px-1 text-[length:var(--text-10)] font-semibold text-[var(--yt-scrim-fg)]">
+                {t('youtube.video.upcoming')}
+              </span>
+            )}
+            {shorts && (
+              <span className="rounded-[var(--r-xs)] bg-[var(--yt-scrim)] px-1 text-[length:var(--text-10)] font-semibold text-[var(--yt-scrim-fg)]">
+                {t('youtube.video.shorts')}
+              </span>
+            )}
+          </div>
           {duration && !video.isLive && (
             <span className="tabular absolute right-1 bottom-1 rounded-[var(--r-xs)] bg-[var(--yt-scrim)] px-1 text-[length:var(--text-10)] text-[var(--yt-scrim-fg)]">
               {duration}
@@ -167,7 +210,7 @@ export function VideoRow({
           )}
         </div>
 
-        <div className="min-w-0 flex-1 sm:pr-20">
+        <div className="min-w-0 flex-1 @xl:pr-20">
           <p className="line-clamp-2 text-[length:var(--text-13)] leading-snug font-medium text-[var(--text-primary)]">
             {video.title}
           </p>
@@ -204,39 +247,53 @@ export function VideoRow({
             )}
           </div>
 
-          <div className="yt-row-actions pointer-events-auto mt-1 flex items-center justify-end gap-0.5 sm:absolute sm:top-0 sm:right-0 sm:mt-0">
-            <IconButton
-              label={saved?.pinned ? t('youtube.video.unpin') : t('youtube.video.pin')}
-              size="sm"
-              active={Boolean(saved?.pinned)}
-              onClick={togglePin}
-            >
-              <Pin size={13} />
-            </IconButton>
-            <IconButton
-              label={saved?.favorited ? t('youtube.video.unfavorite') : t('youtube.video.favorite')}
-              size="sm"
-              active={Boolean(saved?.favorited)}
-              onClick={toggleFavorite}
-            >
-              <Heart size={13} />
-            </IconButton>
-            <IconButton
-              label={copied ? t('youtube.video.copied') : t('youtube.video.copy')}
-              size="sm"
-              onClick={() => void copy()}
-            >
-              {copied ? <Check size={13} /> : <Copy size={13} />}
-            </IconButton>
-          </div>
+          {!readOnly && (
+            <div className="yt-row-actions pointer-events-auto mt-1 flex items-center justify-end gap-0.5 @xl:absolute @xl:top-0 @xl:right-0 @xl:mt-0">
+              {onCheckedChange && (
+                <Checkbox
+                  checked={Boolean(checked)}
+                  ariaLabel={t('youtube.batch.select', { title: video.title })}
+                  onChange={onCheckedChange}
+                />
+              )}
+              <IconButton
+                label={saved?.pinned ? t('youtube.video.unpin') : t('youtube.video.pin')}
+                size="sm"
+                active={Boolean(saved?.pinned)}
+                onClick={togglePin}
+              >
+                <Pin size={13} />
+              </IconButton>
+              <IconButton
+                label={saved?.favorited ? t('youtube.video.unfavorite') : t('youtube.video.favorite')}
+                size="sm"
+                active={Boolean(saved?.favorited)}
+                onClick={toggleFavorite}
+              >
+                <Heart size={13} />
+              </IconButton>
+              <IconButton
+                label={copied ? t('youtube.video.copied') : t('youtube.video.copy')}
+                size="sm"
+                onClick={() => void copy()}
+              >
+                {copied ? <Check size={13} /> : <Copy size={13} />}
+              </IconButton>
+            </div>
+          )}
 
-          <div className="pointer-events-auto mt-1 flex flex-wrap items-center gap-1">
-            <TagAssignBar video={video} assignedTags={assignedTags} allTags={allTags} onToggle={toggleTag} />
-          </div>
+          {!readOnly && (
+            <div className="pointer-events-auto mt-1 flex flex-wrap items-center gap-1">
+              <TagAssignBar video={video} assignedTags={assignedTags} allTags={allTags} onToggle={toggleTag} />
+            </div>
+          )}
         </div>
       </div>
-      {menuOpen && <Menu anchor={rowRef} open onClose={() => setMenuOpen(false)} items={items} align="end" />}
-      {menu.point && <Menu anchor={menu.point} open onClose={menu.close} items={items} />}
+      {!readOnly && menu.point && <Menu anchor={menu.point} open onClose={menu.close} items={items} />}
     </li>
   )
+}
+
+function proxiedImageUrl(value: string): string {
+  return value ? `/api/cloudflare/store/image?url=${encodeURIComponent(value)}` : ''
 }

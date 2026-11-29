@@ -149,6 +149,34 @@ describe('youtube settings', () => {
     expect(calls[0]?.searchParams.get('key')).toBe('env-key-1234567890')
   })
 
+  it('returns only member-safe settings fields', async () => {
+    role = 'member'
+    const response = await request('/settings')
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ canEdit: false, api: { configured: true } })
+  })
+
+  it('returns 503 instead of treating a D1 read failure as an empty settings row', async () => {
+    const brokenDb = {
+      prepare() { throw new Error('D1 read unavailable') },
+    } as unknown as D1Database
+    const response = await request('/settings', 'GET', undefined, envWith({ DB: brokenDb }))
+    expect(response.status).toBe(503)
+    expect(await response.json()).toMatchObject({ error: { code: 'server_misconfigured' } })
+  })
+
+  it('reports the actual fallback source and error when the vault cannot open a saved key', async () => {
+    sqlite.prepare('INSERT INTO youtube_settings (id, api_key_ciphertext, region_code, daily_quota, updated_at) VALUES (?, ?, ?, ?, ?)')
+      .run('instance', 'unreadable-ciphertext', 'US', 5000, 1)
+    const failingVault = testDurableObjectNamespace(async () => new Response('', { status: 500 }))
+    const response = await request('/settings', 'GET', undefined, envWith({ CREDENTIAL_VAULT: failingVault }))
+    expect(response.status).toBe(200)
+    const body = await response.json() as { api: { source: string; configured: boolean; error: string | null } }
+    expect(body.api).toMatchObject({ source: 'env', configured: true })
+    expect(body.api.error).toContain('could not be decrypted')
+    expect(body.api.error).toContain('Worker secret')
+  })
+
   it('refuses writes from a member and bad values', async () => {
     role = 'member'
     expect((await request('/settings', 'PUT', { regionCode: 'US' })).status).toBe(403)
@@ -157,6 +185,23 @@ describe('youtube settings', () => {
     expect((await request('/settings', 'PUT', { regionCode: 'USA' })).status).toBe(400)
     expect((await request('/settings', 'PUT', { dailyQuota: 0 })).status).toBe(400)
     expect((await request('/settings', 'PUT', { apiKey: ' short ' })).status).toBe(400)
+  })
+
+  it('tests a temporary key without storing it', async () => {
+    const response = await request('/settings/test', 'POST', { apiKey: 'temporary-key-12345' })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true })
+    expect(calls[0]?.searchParams.get('key')).toBe('temporary-key-12345')
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM youtube_settings').get()).toEqual({ count: 0 })
+  })
+
+  it('refuses connection tests from members and invalid keys', async () => {
+    role = 'member'
+    expect((await request('/settings/test', 'POST', {})).status).toBe(403)
+    expect(calls).toHaveLength(0)
+    role = 'owner'
+    expect((await request('/settings/test', 'POST', { apiKey: 'short' })).status).toBe(400)
+    expect(calls).toHaveLength(0)
   })
 
   it('refuses to store a key when the vault is not bound, but still reports the secret', async () => {

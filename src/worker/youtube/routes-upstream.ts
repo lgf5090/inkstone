@@ -1,10 +1,10 @@
 /**
  * The YouTube upstream routes: discover, channel, playlist, video and comment reads.
  *
- * Every handler here spends the deployment's shared Data API budget. Each one preflights the full
- * cost of the call it is about to make (search plus its statistics fill, channel plus its uploads
- * page), so a refusal happens before the upstream is touched. Search also spends a per-account
- * budget, because one reader holding a refresh button should not empty the deployment's day.
+ * Every handler reserves the deployment's real upstream cost before fetching: search consumes one
+ * call from its independent daily bucket, while every other endpoint consumes shared units. Composite
+ * calls reserve both buckets together and release any steps they do not reach. Search also spends a
+ * per-account attempt budget, because one reader holding a refresh button should not empty the day.
  */
 import { Hono, type Context } from 'hono'
 import {
@@ -26,18 +26,23 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 import {
-  assertYouTubeQuota,
   channelFromItem,
   channelIdFromSearchItem,
   commentFromItem,
   playlistFromItem,
   playlistItemVideoId,
+  releaseYouTubeQuota,
+  reserveYouTubeQuota,
   searchItemVideoId,
   videoFromItem,
   videoFromSearchItem,
   ytFetch,
+  YouTubeCommentsDisabledError,
+  type YouTubeQuotaCost,
+  type YouTubeQuotaReservation,
 } from './upstream'
 import { resolveYouTubeLimits } from './settings'
+import { YOUTUBE_SEARCH_RATE_LIMIT } from './limits'
 
 export const youtubeUpstreamRoutes = new Hono<AppBindings>()
 
@@ -48,17 +53,31 @@ const POPULAR_PAGE_SIZE = 50
 const PLAYLIST_PAGE_SIZE = 20
 const CHANNEL_PLAYLIST_PAGE_SIZE = 25
 const MAX_CHANNEL_REFERENCE_LENGTH = 512
+const POPULAR_CACHE_TTL_SECONDS = 300
 
-const POPULAR_COST = YOUTUBE_QUOTA_COSTS.videos ?? 1
-const SEARCH_PAGE_COST = YOUTUBE_SEARCH_COST + (YOUTUBE_QUOTA_COSTS.videos ?? 1)
-const CHANNEL_LOOKUP_COST = YOUTUBE_QUOTA_COSTS.channels ?? 1
-const CHANNEL_VIDEOS_COST = CHANNEL_LOOKUP_COST
-  + (YOUTUBE_QUOTA_COSTS.playlistItems ?? 1)
-  + (YOUTUBE_QUOTA_COSTS.videos ?? 1)
-const CHANNEL_PLAYLISTS_COST = YOUTUBE_QUOTA_COSTS.playlists ?? 1
-const PLAYLIST_VIDEOS_COST = (YOUTUBE_QUOTA_COSTS.playlistItems ?? 1) + (YOUTUBE_QUOTA_COSTS.videos ?? 1)
-const VIDEO_COST = YOUTUBE_QUOTA_COSTS.videos ?? 1
-const COMMENTS_COST = YOUTUBE_QUOTA_COSTS.commentThreads ?? 1
+const SHARED_COST = (endpoint: keyof typeof YOUTUBE_QUOTA_COSTS): YouTubeQuotaCost => ({
+  search: 0,
+  units: YOUTUBE_QUOTA_COSTS[endpoint] ?? 1,
+})
+const POPULAR_COST = SHARED_COST('videos')
+const SEARCH_PAGE_COST: YouTubeQuotaCost = { search: YOUTUBE_SEARCH_COST, units: YOUTUBE_QUOTA_COSTS.videos ?? 1 }
+const CHANNEL_LOOKUP_COST = SHARED_COST('channels')
+const CHANNEL_SEARCH_FALLBACK_COST: YouTubeQuotaCost = {
+  search: YOUTUBE_SEARCH_COST,
+  units: YOUTUBE_QUOTA_COSTS.channels ?? 1,
+}
+const CHANNEL_VIDEOS_COST: YouTubeQuotaCost = {
+  search: 0,
+  units: (YOUTUBE_QUOTA_COSTS.channels ?? 1)
+    + (YOUTUBE_QUOTA_COSTS.playlistItems ?? 1)
+    + (YOUTUBE_QUOTA_COSTS.videos ?? 1),
+}
+const CHANNEL_PLAYLISTS_COST = SHARED_COST('playlists')
+const PLAYLIST_VIDEOS_COST: YouTubeQuotaCost = {
+  search: 0,
+  units: (YOUTUBE_QUOTA_COSTS.playlistItems ?? 1) + (YOUTUBE_QUOTA_COSTS.videos ?? 1),
+}
+const VIDEO_COST = SHARED_COST('videos')
 
 const VIDEO_PART = 'snippet,statistics,contentDetails'
 const CHANNEL_PART = 'snippet,statistics,contentDetails'
@@ -115,9 +134,31 @@ function commentOrder(c: Ctx): 'relevance' | 'time' {
   return raw
 }
 
+function commentParentId(c: Ctx): string | null {
+  const raw = c.req.query('parentId') ?? ''
+  if (!raw) return null
+  if (!isSafePageToken(raw)) throw ApiError.badRequest('The parent comment id is not valid')
+  return raw
+}
+
+function popularCategory(c: Ctx): string | null {
+  const raw = c.req.query('videoCategoryId') ?? ''
+  if (!raw) return null
+  if (!/^\d{1,3}$/.test(raw)) throw ApiError.badRequest('The video category is not valid')
+  return raw
+}
+
 /** The RFC 3339 boundary a range chip means; `all` has none. */
-function publishedAfter(range: TimeRange, now: number = Date.now()): string | null {
-  const cutoff = rangeCutoff(range, now)
+function publishedAfter(c: Ctx, range: TimeRange): string | null {
+  const raw = c.req.query('after') ?? ''
+  if (raw) {
+    const time = Date.parse(raw)
+    if (!Number.isFinite(time) || time > Date.now() + 5 * 60_000) {
+      throw ApiError.badRequest('The published-after boundary is not valid')
+    }
+    return new Date(time).toISOString()
+  }
+  const cutoff = rangeCutoff(range, Date.now())
   return cutoff === null ? null : new Date(cutoff).toISOString()
 }
 
@@ -127,8 +168,18 @@ function videoIdParam(c: Ctx): string {
   return id
 }
 
-async function preflight(c: Ctx, cost: number): Promise<void> {
-  await assertYouTubeQuota(c.env, c.env.DB, cost)
+async function withQuota<T>(
+  c: Ctx,
+  cost: YouTubeQuotaCost,
+  run: (reservation: YouTubeQuotaReservation) => Promise<T>,
+): Promise<T> {
+  const reservation = await reserveYouTubeQuota(c.env, c.env.DB, cost)
+  try {
+    return await run(reservation)
+  }
+  finally {
+    await releaseYouTubeQuota(c.env.DB, reservation)
+  }
 }
 
 /** One search per ten minutes is cheap; ten is the ceiling, and the lockout is short. */
@@ -136,23 +187,25 @@ async function guardSearch(c: Ctx): Promise<void> {
   await assertAttemptBudget(
     () => consumeAttemptBudget(c.env.DB, [{
       key: `youtube-search:${c.get('userId')}`,
-      maxAttempts: 10,
-      windowMs: 10 * 60 * 1000,
-      lockMs: 2 * 60 * 1000,
+      ...YOUTUBE_SEARCH_RATE_LIMIT,
     }]),
     'Too many searches',
   )
 }
 
 /** Fill a page of ids with statistics and duration in one `videos.list` request. */
-async function videoDetails(c: Ctx, ids: readonly string[]): Promise<Map<string, YouTubeVideo>> {
+async function videoDetails(
+  c: Ctx,
+  reservation: YouTubeQuotaReservation,
+  ids: readonly string[],
+): Promise<Map<string, YouTubeVideo>> {
   const details = new Map<string, YouTubeVideo>()
   if (!ids.length) return details
   const data = await ytFetch(c.env, c.env.DB, 'videos', {
     part: VIDEO_PART,
     id: ids.join(','),
     maxResults: String(ids.length),
-  })
+  }, reservation)
   for (const item of itemsOf(data)) {
     const video = videoFromItem(item)
     if (video.id) details.set(video.id, video)
@@ -166,16 +219,21 @@ async function videoDetails(c: Ctx, ids: readonly string[]): Promise<Map<string,
  * The page the upstream returns is the order the reader expects; a video `videos.list` omits (made
  * private, deleted) is dropped rather than shown with invented statistics.
  */
-async function playlistVideoPage(c: Ctx, playlistId: string, token: string | null): Promise<VideoListPage> {
+async function playlistVideoPage(
+  c: Ctx,
+  reservation: YouTubeQuotaReservation,
+  playlistId: string,
+  token: string | null,
+): Promise<VideoListPage> {
   const params: Record<string, string> = {
     part: 'snippet,contentDetails',
     playlistId,
     maxResults: String(PLAYLIST_PAGE_SIZE),
   }
   if (token) params.pageToken = token
-  const data = await ytFetch(c.env, c.env.DB, 'playlistItems', params)
+  const data = await ytFetch(c.env, c.env.DB, 'playlistItems', params, reservation)
   const ids = itemsOf(data).map(playlistItemVideoId).filter((id) => id.length > 0)
-  const details = await videoDetails(c, ids)
+  const details = await videoDetails(c, reservation, ids)
   const items = ids
     .map((id) => details.get(id))
     .filter((video): video is YouTubeVideo => video !== undefined)
@@ -198,6 +256,8 @@ const CHANNEL_ID_PATTERN = /^UC[A-Za-z0-9_-]{22}$/
 const HANDLE_PATTERN = /^@([A-Za-z0-9._-]{1,64})$/
 const CHANNEL_URL_ID_PATTERN = /^\/channel\/(UC[A-Za-z0-9_-]{22})\/?$/
 const CHANNEL_URL_HANDLE_PATTERN = /^\/@([A-Za-z0-9._-]{1,64})\/?$/
+const CHANNEL_URL_USER_PATTERN = /^\/user\/([^/]+)\/?$/
+const CHANNEL_URL_CUSTOM_PATTERN = /^\/c\/([^/]+)\/?$/
 const YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com'])
 
 function parseYouTubeUrl(input: string): URL | null {
@@ -213,6 +273,15 @@ function parseYouTubeUrl(input: string): URL | null {
   return YOUTUBE_HOSTS.has(url.hostname.toLowerCase()) ? url : null
 }
 
+function decodedSegment(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  }
+  catch {
+    return value
+  }
+}
+
 /**
  * What a channel reference names, in the order the reference app resolves it.
  *
@@ -224,8 +293,8 @@ function parseChannelLookup(input: string): ChannelLookup {
 
   const handle = HANDLE_PATTERN.exec(input)
   if (handle) return { param: 'forHandle', value: handle[1]!, searchable: false }
-  // A malformed handle is still a handle reference; searching for it would waste 100 units on a
-  // value the user meant as `@name`.
+  // A malformed handle is still a handle reference; searching for it would waste a daily search
+  // call on a value the user meant as `@name`.
   if (input.startsWith('@')) throw ApiError.badRequest('The channel handle is not valid')
 
   const url = parseYouTubeUrl(input)
@@ -234,6 +303,8 @@ function parseChannelLookup(input: string): ChannelLookup {
     if (byId) return { param: 'id', value: byId[1]!, searchable: true }
     const byHandle = CHANNEL_URL_HANDLE_PATTERN.exec(url.pathname)
     if (byHandle) return { param: 'forHandle', value: byHandle[1]!, searchable: false }
+    const legacy = CHANNEL_URL_USER_PATTERN.exec(url.pathname) ?? CHANNEL_URL_CUSTOM_PATTERN.exec(url.pathname)
+    if (legacy) return { param: 'forUsername', value: decodedSegment(legacy[1]!), searchable: true }
     throw ApiError.badRequest('The YouTube channel address is not one this app can read')
   }
 
@@ -250,19 +321,23 @@ function channelLookupParams(lookup: ChannelLookup): Record<string, string> {
 /**
  * The one search fallback a channel reference may take.
  *
- * It runs only after the direct lookup answered nothing, costs the search endpoint's full 100
- * units, and then resolves the id it found through `channels.list` for the complete row.
+ * It runs only after the direct lookup answered nothing, reserves one search call plus the shared
+ * unit for the resolving `channels.list`, and returns the complete channel row.
  */
-async function channelFromSearch(c: Ctx, query: string): Promise<unknown | null> {
+async function channelFromSearch(
+  c: Ctx,
+  reservation: YouTubeQuotaReservation,
+  query: string,
+): Promise<unknown | null> {
   const data = await ytFetch(c.env, c.env.DB, 'search', {
     part: 'snippet',
     type: 'channel',
     q: query,
     maxResults: '1',
-  })
+  }, reservation)
   const id = channelIdFromSearchItem(itemsOf(data)[0])
   if (!id || !isYoutubeId(id)) return null
-  const found = await ytFetch(c.env, c.env.DB, 'channels', { part: CHANNEL_PART, id })
+  const found = await ytFetch(c.env, c.env.DB, 'channels', { part: CHANNEL_PART, id }, reservation)
   return itemsOf(found)[0] ?? null
 }
 
@@ -271,57 +346,86 @@ youtubeUpstreamRoutes.get('/discover', async (c) => {
   const token = pageToken(c)
 
   if (!query) {
-    await preflight(c, POPULAR_COST)
-    const params: Record<string, string> = {
-      part: VIDEO_PART,
-      chart: 'mostPopular',
-      maxResults: String(POPULAR_PAGE_SIZE),
-    }
+    const category = popularCategory(c)
     const { region } = await resolveYouTubeLimits(c.env, c.env.DB)
-    if (region) params.regionCode = region
-    const data = await ytFetch(c.env, c.env.DB, 'videos', params)
-    const items = itemsOf(data).map(videoFromItem)
-    return c.json({
-      items,
-      total: pageTotal(data, items.length),
-      nextPageToken: null,
-      prevPageToken: null,
-      mode: 'popular',
+    const cache = typeof caches === 'undefined' ? null : caches.default
+    const cacheKey = new Request(`https://inkstone.invalid/youtube/popular/${region ?? 'default'}/${category ?? 'all'}`)
+    let cached: Response | null | undefined = null
+    if (cache) {
+      try {
+        cached = await cache.match(cacheKey)
+      }
+      catch (error) {
+        console.warn('[youtube] popular cache read failed', error)
+      }
+    }
+    if (cached) {
+      return c.json(await cached.json(), 200, { 'X-YouTube-Cache': 'hit' })
+    }
+    return withQuota(c, POPULAR_COST, async (reservation) => {
+      const params: Record<string, string> = {
+        part: VIDEO_PART,
+        chart: 'mostPopular',
+        maxResults: String(POPULAR_PAGE_SIZE),
+      }
+      if (region) params.regionCode = region
+      if (category) params.videoCategoryId = category
+      const data = await ytFetch(c.env, c.env.DB, 'videos', params, reservation)
+      const items = itemsOf(data).map(videoFromItem)
+      const body = {
+        items,
+        total: pageTotal(data, items.length),
+        nextPageToken: null,
+        prevPageToken: null,
+        mode: 'popular',
+      }
+      const response = c.json(body)
+      if (cache) {
+        try {
+          await cache.put(cacheKey, Response.json(body, {
+            headers: { 'Cache-Control': `public, max-age=${POPULAR_CACHE_TTL_SECONDS}` },
+          }))
+        }
+        catch (error) {
+          console.warn('[youtube] popular cache write failed', error)
+        }
+      }
+      return response
     })
   }
 
   const order = searchOrder(c)
   const range = searchRange(c)
   await guardSearch(c)
-  await preflight(c, SEARCH_PAGE_COST)
+  return withQuota(c, SEARCH_PAGE_COST, async (reservation) => {
+    const params: Record<string, string> = {
+      part: 'snippet',
+      type: 'video',
+      q: query,
+      order,
+      maxResults: String(SEARCH_PAGE_SIZE),
+    }
+    if (token) params.pageToken = token
+    const after = publishedAfter(c, range)
+    if (after) params.publishedAfter = after
 
-  const params: Record<string, string> = {
-    part: 'snippet',
-    type: 'video',
-    q: query,
-    order,
-    maxResults: String(SEARCH_PAGE_SIZE),
-  }
-  if (token) params.pageToken = token
-  const after = publishedAfter(range)
-  if (after) params.publishedAfter = after
-
-  const data = await ytFetch(c.env, c.env.DB, 'search', params)
-  const found = itemsOf(data)
-  const ids = found.map(searchItemVideoId).filter((id) => id.length > 0)
-  const details = await videoDetails(c, ids)
-  const items: YouTubeVideo[] = []
-  for (const item of found) {
-    const id = searchItemVideoId(item)
-    if (!id) continue
-    items.push(details.get(id) ?? videoFromSearchItem(item))
-  }
-  return c.json({
-    items,
-    total: pageTotal(data, items.length),
-    nextPageToken: textToken(data.nextPageToken),
-    prevPageToken: textToken(data.prevPageToken),
-    mode: 'search',
+    const data = await ytFetch(c.env, c.env.DB, 'search', params, reservation)
+    const found = itemsOf(data)
+    const ids = found.map(searchItemVideoId).filter((id) => id.length > 0)
+    const details = await videoDetails(c, reservation, ids)
+    const items: YouTubeVideo[] = []
+    for (const item of found) {
+      const id = searchItemVideoId(item)
+      if (!id) continue
+      items.push(details.get(id) ?? videoFromSearchItem(item))
+    }
+    return c.json({
+      items,
+      total: pageTotal(data, items.length),
+      nextPageToken: textToken(data.nextPageToken),
+      prevPageToken: textToken(data.prevPageToken),
+      mode: 'search',
+    })
   })
 })
 
@@ -332,107 +436,135 @@ youtubeUpstreamRoutes.get('/channels/:id', async (c) => {
     throw ApiError.badRequest('That channel reference is too long')
   }
 
-  await preflight(c, CHANNEL_LOOKUP_COST)
-  const lookup = parseChannelLookup(reference)
-  const data = await ytFetch(c.env, c.env.DB, 'channels', channelLookupParams(lookup))
-  let item = itemsOf(data)[0]
-  if (!item && lookup.searchable) {
-    await assertYouTubeQuota(c.env, c.env.DB, YOUTUBE_SEARCH_COST)
-    item = await channelFromSearch(c, lookup.value)
-  }
-  if (!item) throw new ApiError(404, 'youtube_not_found', 'Channel not found')
-  return c.json({ channel: channelFromItem(item) })
+  return withQuota(c, CHANNEL_LOOKUP_COST, async (reservation) => {
+    const lookup = parseChannelLookup(reference)
+    const data = await ytFetch(c.env, c.env.DB, 'channels', channelLookupParams(lookup), reservation)
+    let item = itemsOf(data)[0]
+    if (!item && lookup.searchable) {
+      await guardSearch(c)
+      return withQuota(c, CHANNEL_SEARCH_FALLBACK_COST, async (fallbackReservation) => {
+        item = await channelFromSearch(c, fallbackReservation, lookup.value)
+        if (!item) throw new ApiError(404, 'youtube_not_found', 'Channel not found')
+        return c.json({ channel: channelFromItem(item) })
+      })
+    }
+    if (!item) throw new ApiError(404, 'youtube_not_found', 'Channel not found')
+    return c.json({ channel: channelFromItem(item) })
+  })
 })
 
 youtubeUpstreamRoutes.get('/channels/:id/videos', async (c) => {
   const channelId = c.req.param('id') ?? ''
   if (!isYoutubeId(channelId)) throw ApiError.badRequest('The channel id is not valid')
   const token = pageToken(c)
-  await preflight(c, CHANNEL_VIDEOS_COST)
+  return withQuota(c, CHANNEL_VIDEOS_COST, async (reservation) => {
+    const data = await ytFetch(c.env, c.env.DB, 'channels', { part: 'contentDetails', id: channelId }, reservation)
+    const uploads = channelFromItem(itemsOf(data)[0]).uploadsPlaylistId
+    if (!uploads) throw new ApiError(404, 'youtube_not_found', 'The channel has no uploads playlist')
 
-  const data = await ytFetch(c.env, c.env.DB, 'channels', { part: 'contentDetails', id: channelId })
-  const uploads = channelFromItem(itemsOf(data)[0]).uploadsPlaylistId
-  if (!uploads) throw new ApiError(404, 'youtube_not_found', 'The channel has no uploads playlist')
-
-  const page = await playlistVideoPage(c, uploads, token)
-  return c.json(page)
+    const page = await playlistVideoPage(c, reservation, uploads, token)
+    return c.json(page)
+  })
 })
 
 youtubeUpstreamRoutes.get('/channels/:id/playlists', async (c) => {
   const channelId = c.req.param('id') ?? ''
   if (!isYoutubeId(channelId)) throw ApiError.badRequest('The channel id is not valid')
   const token = pageToken(c)
-  await preflight(c, CHANNEL_PLAYLISTS_COST)
-
-  const params: Record<string, string> = {
-    part: 'snippet,contentDetails',
-    channelId,
-    maxResults: String(CHANNEL_PLAYLIST_PAGE_SIZE),
-  }
-  if (token) params.pageToken = token
-  const data = await ytFetch(c.env, c.env.DB, 'playlists', params)
-  const items = itemsOf(data).map(playlistFromItem)
-  return c.json({
-    items,
-    total: pageTotal(data, items.length),
-    nextPageToken: textToken(data.nextPageToken),
-    prevPageToken: textToken(data.prevPageToken),
+  return withQuota(c, CHANNEL_PLAYLISTS_COST, async (reservation) => {
+    const params: Record<string, string> = {
+      part: 'snippet,contentDetails',
+      channelId,
+      maxResults: String(CHANNEL_PLAYLIST_PAGE_SIZE),
+    }
+    if (token) params.pageToken = token
+    const data = await ytFetch(c.env, c.env.DB, 'playlists', params, reservation)
+    const items = itemsOf(data).map(playlistFromItem)
+    return c.json({
+      items,
+      total: pageTotal(data, items.length),
+      nextPageToken: textToken(data.nextPageToken),
+      prevPageToken: textToken(data.prevPageToken),
+    })
   })
 })
 
 youtubeUpstreamRoutes.get('/playlists/:id', async (c) => {
   const playlistId = c.req.param('id') ?? ''
   if (!isYoutubeId(playlistId)) throw ApiError.badRequest('The playlist id is not valid')
-  await preflight(c, YOUTUBE_QUOTA_COSTS.playlists ?? 1)
-  const data = await ytFetch(c.env, c.env.DB, 'playlists', {
-    part: 'snippet,contentDetails',
-    id: playlistId,
-    maxResults: '1',
+  return withQuota(c, SHARED_COST('playlists'), async (reservation) => {
+    const data = await ytFetch(c.env, c.env.DB, 'playlists', {
+      part: 'snippet,contentDetails',
+      id: playlistId,
+      maxResults: '1',
+    }, reservation)
+    const item = itemsOf(data)[0]
+    if (!item) throw new ApiError(404, 'youtube_not_found', 'Playlist not found')
+    return c.json({ playlist: playlistFromItem(item) })
   })
-  const item = itemsOf(data)[0]
-  if (!item) throw new ApiError(404, 'youtube_not_found', 'Playlist not found')
-  return c.json({ playlist: playlistFromItem(item) })
 })
 
 youtubeUpstreamRoutes.get('/playlists/:id/videos', async (c) => {
   const playlistId = c.req.param('id') ?? ''
   if (!isYoutubeId(playlistId)) throw ApiError.badRequest('The playlist id is not valid')
   const token = pageToken(c)
-  await preflight(c, PLAYLIST_VIDEOS_COST)
-  const page = await playlistVideoPage(c, playlistId, token)
-  return c.json(page)
+  return withQuota(c, PLAYLIST_VIDEOS_COST, async (reservation) => {
+    const page = await playlistVideoPage(c, reservation, playlistId, token)
+    return c.json(page)
+  })
 })
 
 youtubeUpstreamRoutes.get('/videos/:id', async (c) => {
   const id = videoIdParam(c)
-  await preflight(c, VIDEO_COST)
-  const data = await ytFetch(c.env, c.env.DB, 'videos', {
-    part: VIDEO_PART,
-    id,
-    maxResults: '1',
+  return withQuota(c, VIDEO_COST, async (reservation) => {
+    const data = await ytFetch(c.env, c.env.DB, 'videos', {
+      part: VIDEO_PART,
+      id,
+      maxResults: '1',
+    }, reservation)
+    const item = itemsOf(data)[0]
+    if (!item) throw new ApiError(404, 'youtube_not_found', 'Video not found')
+    return c.json({ video: videoFromItem(item) })
   })
-  const item = itemsOf(data)[0]
-  if (!item) throw new ApiError(404, 'youtube_not_found', 'Video not found')
-  return c.json({ video: videoFromItem(item) })
 })
 
 youtubeUpstreamRoutes.get('/videos/:id/comments', async (c) => {
   const videoId = videoIdParam(c)
-  await preflight(c, COMMENTS_COST)
-
-  const params: Record<string, string> = {
-    part: 'snippet',
-    videoId,
-    maxResults: String(SEARCH_PAGE_SIZE),
-    order: commentOrder(c),
-  }
+  const parentId = commentParentId(c)
   const token = pageToken(c)
-  if (token) params.pageToken = token
-  const data = await ytFetch(c.env, c.env.DB, 'commentThreads', params)
-  const items = itemsOf(data).map(commentFromItem)
-  return c.json({
-    items,
-    total: pageTotal(data, items.length),
-    nextPageToken: textToken(data.nextPageToken),
+  const cost = SHARED_COST(parentId ? 'comments' : 'commentThreads')
+  return withQuota(c, cost, async (reservation) => {
+    const params: Record<string, string> = parentId
+      ? {
+          part: 'snippet',
+          parentId,
+          maxResults: String(SEARCH_PAGE_SIZE),
+        }
+      : {
+          part: 'snippet',
+          videoId,
+          maxResults: String(SEARCH_PAGE_SIZE),
+          order: commentOrder(c),
+        }
+    if (token) params.pageToken = token
+
+    let data: Record<string, unknown>
+    try {
+      data = await ytFetch(c.env, c.env.DB, parentId ? 'comments' : 'commentThreads', params, reservation)
+    }
+    catch (error) {
+      if (error instanceof YouTubeCommentsDisabledError) {
+        return c.json({ items: [], total: 0, nextPageToken: null, commentsDisabled: true })
+      }
+      throw error
+    }
+
+    const items = itemsOf(data).map(commentFromItem)
+    return c.json({
+      items,
+      total: pageTotal(data, items.length),
+      nextPageToken: textToken(data.nextPageToken),
+      commentsDisabled: false,
+    })
   })
 })

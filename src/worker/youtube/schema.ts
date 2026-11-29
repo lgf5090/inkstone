@@ -5,6 +5,7 @@
  * All of these are new tables, so they ride in `SCHEMA_STATEMENTS` and need no numbered migration.
  */
 export const YOUTUBE_SCHEMA_STATEMENTS: readonly string[] = [
+  `DROP INDEX IF EXISTS idx_youtube_videos_user_channel`,
   `CREATE TABLE IF NOT EXISTS youtube_tags (
     user_id TEXT NOT NULL,
     id TEXT NOT NULL,
@@ -39,8 +40,6 @@ export const YOUTUBE_SCHEMA_STATEMENTS: readonly string[] = [
      ON youtube_videos(user_id, pinned, updated_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_youtube_videos_user_fav
      ON youtube_videos(user_id, favorited, updated_at DESC)`,
-  `CREATE INDEX IF NOT EXISTS idx_youtube_videos_user_channel
-     ON youtube_videos(user_id, channel_id, updated_at DESC)`,
 
   `CREATE TABLE IF NOT EXISTS youtube_channels (
     user_id TEXT NOT NULL,
@@ -119,7 +118,6 @@ export const YOUTUBE_REQUIRED_INDEXES = [
   'idx_youtube_tags_user_parent',
   'idx_youtube_videos_user_pinned',
   'idx_youtube_videos_user_fav',
-  'idx_youtube_videos_user_channel',
   'idx_youtube_channels_user_pinned',
   'idx_youtube_playlists_user_pinned',
   'idx_youtube_playlists_user_fav',

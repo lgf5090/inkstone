@@ -6,6 +6,12 @@
  * helpers below translate between those rows and the shared model, and every failure the client can
  * cause is an `ApiError` so the route layer never has to invent an error shape.
  */
+import type { ZodTypeAny } from 'zod'
+import {
+  youtubeChannelSnapshotSchema,
+  youtubePlaylistSnapshotSchema,
+  youtubeVideoSnapshotSchema,
+} from '@shared/youtube/schemas'
 import type {
   SavedYouTubeChannel,
   SavedYouTubePlaylist,
@@ -16,7 +22,7 @@ import type {
   YouTubeTag,
   YouTubeVideo,
 } from '@shared/youtube/model'
-import { YOUTUBE_MAX_LIBRARY_VIDEOS, wouldCreateTagCycle } from '@shared/youtube/model'
+import { YOUTUBE_MAX_LIBRARY_VIDEOS } from '@shared/youtube/model'
 import {
   YOUTUBE_MAX_DATA_BYTES,
   YOUTUBE_MAX_THUMBNAIL_LENGTH,
@@ -30,6 +36,11 @@ import {
 } from '@shared/youtube/validate'
 import { ApiError } from '../lib/errors'
 import { isValidId, newId } from '../lib/id'
+import {
+  YOUTUBE_MAX_LIBRARY_CHANNELS,
+  YOUTUBE_MAX_LIBRARY_PLAYLISTS,
+  YOUTUBE_MAX_LIBRARY_TAGS,
+} from './limits'
 
 interface VideoRow {
   id: string
@@ -110,6 +121,10 @@ function invalidInput(message: string): ApiError {
 
 function notFound(message: string): ApiError {
   return new ApiError(404, 'youtube_not_found', message)
+}
+
+function limitReached(kind: 'video' | 'channel' | 'playlist' | 'tag'): ApiError {
+  return new ApiError(409, 'conflict', `The saved ${kind} limit has been reached`)
 }
 
 /**
@@ -198,33 +213,77 @@ function rowToTag(row: TagRow): YouTubeTag {
   }
 }
 
-export async function readLibrary(db: D1Database, userId: string): Promise<YouTubeLibrary> {
-  const limit = YOUTUBE_MAX_LIBRARY_VIDEOS
-  const tags = await db.prepare(
-    `SELECT ${TAG_COLUMNS} FROM youtube_tags
-     WHERE user_id = ?1
-     ORDER BY pinned DESC, sort_order ASC, created_at ASC, id ASC`,
-  ).bind(userId).all<TagRow>()
+export interface LibraryReadOptions {
+  limit?: number
+  cursor?: string
+}
 
-  // One row past the ceiling answers "was there more" without a second count query.
-  const videos = await db.prepare(
-    `SELECT ${VIDEO_COLUMNS} FROM youtube_videos
-     WHERE user_id = ?1
-     ORDER BY updated_at DESC, id ASC
-     LIMIT ?2`,
-  ).bind(userId, limit + 1).all<VideoRow>()
+interface LibraryCursor {
+  updatedAt: number
+  id: string
+}
 
-  const channels = await db.prepare(
-    `SELECT ${CHANNEL_COLUMNS} FROM youtube_channels
-     WHERE user_id = ?1
-     ORDER BY pinned DESC, sort_order ASC, updated_at DESC, id ASC`,
-  ).bind(userId).all<ChannelRow>()
+function parseLibraryCursor(raw: string | undefined): LibraryCursor | null {
+  if (!raw) return null
+  const match = /^(\d+):([^:]+)$/.exec(raw)
+  const updatedAt = match ? Number(match[1]) : NaN
+  if (!match || !Number.isSafeInteger(updatedAt) || updatedAt < 0) {
+    throw invalidInput('cursor is invalid')
+  }
+  return { updatedAt, id: match[2]! }
+}
 
-  const playlists = await db.prepare(
-    `SELECT ${PLAYLIST_COLUMNS} FROM youtube_playlists
-     WHERE user_id = ?1
-     ORDER BY pinned DESC, sort_order ASC, updated_at DESC, id ASC`,
-  ).bind(userId).all<PlaylistRow>()
+export function nextLibraryCursor(library: YouTubeLibrary): string | null {
+  if (!library.truncated) return null
+  const last = library.videos.at(-1)
+  return last ? `${last.updatedAt}:${last.id}` : null
+}
+
+export async function readLibrary(
+  db: D1Database,
+  userId: string,
+  options: LibraryReadOptions = {},
+): Promise<YouTubeLibrary> {
+  const defaultLimit = YOUTUBE_MAX_LIBRARY_VIDEOS
+  if (options.limit !== undefined && (!Number.isSafeInteger(options.limit) || options.limit < 1)) {
+    throw invalidInput('limit must be a positive integer')
+  }
+  const limit = Math.min(options.limit ?? defaultLimit, defaultLimit)
+  const cursor = parseLibraryCursor(options.cursor)
+  const results = await db.batch([
+    db.prepare(
+      `SELECT ${TAG_COLUMNS} FROM youtube_tags
+       WHERE user_id = ?1
+       ORDER BY pinned DESC, sort_order ASC, created_at ASC, id ASC`,
+    ).bind(userId),
+    // One row past the requested ceiling answers "was there more" without a second count query.
+    db.prepare(
+      `SELECT ${VIDEO_COLUMNS} FROM youtube_videos
+       WHERE user_id = ?1
+         ${cursor ? 'AND (updated_at < ?2 OR (updated_at = ?2 AND id > ?3))' : ''}
+       ORDER BY updated_at DESC, id ASC
+       LIMIT ?${cursor ? 4 : 2}`,
+    ).bind(
+      userId,
+      ...(cursor ? [cursor.updatedAt, cursor.id, limit + 1] : [limit + 1]),
+    ),
+    db.prepare(
+      `SELECT ${CHANNEL_COLUMNS} FROM youtube_channels
+       WHERE user_id = ?1
+       ORDER BY pinned DESC, sort_order ASC, updated_at DESC, id ASC`,
+    ).bind(userId),
+    db.prepare(
+      `SELECT ${PLAYLIST_COLUMNS} FROM youtube_playlists
+       WHERE user_id = ?1
+       ORDER BY pinned DESC, sort_order ASC, updated_at DESC, id ASC`,
+    ).bind(userId),
+  ])
+  const [tags, videos, channels, playlists] = results as [
+    D1Result<TagRow>,
+    D1Result<VideoRow>,
+    D1Result<ChannelRow>,
+    D1Result<PlaylistRow>,
+  ]
 
   const truncated = videos.results.length > limit
   return {
@@ -240,15 +299,17 @@ function assertPathId(id: string): void {
   if (!isYoutubeId(id)) throw ApiError.badRequest('The YouTube id is invalid')
 }
 
-function assertData(data: unknown, id: string): Record<string, unknown> {
+function assertData(data: unknown, id: string, schema: ZodTypeAny): Record<string, unknown> {
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
     throw invalidInput('data must be an object')
   }
-  const record = data as Record<string, unknown>
-  if (!isYoutubeId(record.id) || record.id !== id) {
+  const parsed = schema.safeParse(data)
+  if (!parsed.success) throw invalidInput('data does not match the saved snapshot schema')
+  const record = parsed.data as Record<string, unknown>
+  if (record.id !== id) {
     throw invalidInput('data.id must match the id in the path')
   }
-  if (jsonByteLength(data) > YOUTUBE_MAX_DATA_BYTES) {
+  if (jsonByteLength(record) > YOUTUBE_MAX_DATA_BYTES) {
     throw ApiError.tooLarge('The saved snapshot is too large')
   }
   return record
@@ -290,24 +351,6 @@ async function assertTagsExist(db: D1Database, userId: string, tagIds: readonly 
   }
 }
 
-async function videoRow(db: D1Database, userId: string, id: string): Promise<VideoRow | null> {
-  return await db.prepare(
-    `SELECT ${VIDEO_COLUMNS} FROM youtube_videos WHERE user_id = ?1 AND id = ?2`,
-  ).bind(userId, id).first<VideoRow>()
-}
-
-async function channelRow(db: D1Database, userId: string, id: string): Promise<ChannelRow | null> {
-  return await db.prepare(
-    `SELECT ${CHANNEL_COLUMNS} FROM youtube_channels WHERE user_id = ?1 AND id = ?2`,
-  ).bind(userId, id).first<ChannelRow>()
-}
-
-async function playlistRow(db: D1Database, userId: string, id: string): Promise<PlaylistRow | null> {
-  return await db.prepare(
-    `SELECT ${PLAYLIST_COLUMNS} FROM youtube_playlists WHERE user_id = ?1 AND id = ?2`,
-  ).bind(userId, id).first<PlaylistRow>()
-}
-
 export async function saveVideo(
   db: D1Database,
   userId: string,
@@ -315,35 +358,40 @@ export async function saveVideo(
   input: SaveWriteInput,
 ): Promise<SavedYouTubeVideo> {
   assertPathId(id)
-  const data = assertData(input.data, id)
-  const existing = await videoRow(db, userId, id)
-  const pinned = input.pinned === undefined ? existing?.pinned === 1 : booleanField(input.pinned, 'pinned')
-  const favorited = input.favorited === undefined
-    ? existing?.favorited === 1
-    : booleanField(input.favorited, 'favorited')
-  const tagIds = input.tagIds === undefined
-    ? (existing ? parseTagIds(existing.tag_ids) : [])
-    : tagIdsField(input.tagIds)
+  const data = assertData(input.data, id, youtubeVideoSnapshotSchema)
+  const pinned = input.pinned === undefined ? false : booleanField(input.pinned, 'pinned')
+  const favorited = input.favorited === undefined ? false : booleanField(input.favorited, 'favorited')
+  const tagIds = input.tagIds === undefined ? [] : tagIdsField(input.tagIds)
   if (input.tagIds !== undefined) await assertTagsExist(db, userId, tagIds)
-  const notes = input.notes === undefined ? existing?.notes ?? '' : notesField(input.notes)
+  const notes = input.notes === undefined ? '' : notesField(input.notes)
   const now = Date.now()
+  const updates = [
+    'title = excluded.title',
+    'thumbnail_url = excluded.thumbnail_url',
+    'channel_id = excluded.channel_id',
+    'channel_title = excluded.channel_title',
+    'data_json = excluded.data_json',
+  ]
+  if (input.pinned !== undefined) updates.push('pinned = excluded.pinned')
+  if (input.favorited !== undefined) updates.push('favorited = excluded.favorited')
+  if (input.tagIds !== undefined) updates.push('tag_ids = excluded.tag_ids')
+  if (input.notes !== undefined) updates.push('notes = excluded.notes')
+  updates.push('updated_at = excluded.updated_at')
 
-  await db.prepare(
+  // The count and insert share one statement, so concurrent creates cannot both take the last slot.
+  const saved = await db.prepare(
     `INSERT INTO youtube_videos
        (user_id, id, title, thumbnail_url, channel_id, channel_title, data_json, tag_ids,
         pinned, favorited, notes, created_at, updated_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13
+     WHERE EXISTS (
+       SELECT 1 FROM youtube_videos WHERE user_id = ?1 AND id = ?2
+     ) OR (
+       SELECT COUNT(*) FROM youtube_videos WHERE user_id = ?1
+     ) < ?14
      ON CONFLICT(user_id, id) DO UPDATE SET
-       title = excluded.title,
-       thumbnail_url = excluded.thumbnail_url,
-       channel_id = excluded.channel_id,
-       channel_title = excluded.channel_title,
-       data_json = excluded.data_json,
-       tag_ids = excluded.tag_ids,
-       pinned = excluded.pinned,
-       favorited = excluded.favorited,
-       notes = excluded.notes,
-       updated_at = excluded.updated_at`,
+       ${updates.join(',\n       ')}
+     RETURNING ${VIDEO_COLUMNS}`,
   ).bind(
     userId,
     id,
@@ -356,12 +404,12 @@ export async function saveVideo(
     pinned ? 1 : 0,
     favorited ? 1 : 0,
     notes,
-    existing?.created_at ?? now,
     now,
-  ).run()
+    now,
+    YOUTUBE_MAX_LIBRARY_VIDEOS,
+  ).first<VideoRow>()
 
-  const saved = await videoRow(db, userId, id)
-  if (!saved) throw new Error('The saved video disappeared after its write')
+  if (!saved) throw limitReached('video')
   return rowToVideo(saved)
 }
 
@@ -376,44 +424,46 @@ export async function saveChannel(
   input: SaveWriteInput,
 ): Promise<SavedYouTubeChannel> {
   assertPathId(id)
-  assertData(input.data, id)
-  const existing = await channelRow(db, userId, id)
-  const pinned = input.pinned === undefined ? existing?.pinned === 1 : booleanField(input.pinned, 'pinned')
-  const tagIds = input.tagIds === undefined
-    ? (existing ? parseTagIds(existing.tag_ids) : [])
-    : tagIdsField(input.tagIds)
+  const data = assertData(input.data, id, youtubeChannelSnapshotSchema)
+  const pinned = input.pinned === undefined ? false : booleanField(input.pinned, 'pinned')
+  const tagIds = input.tagIds === undefined ? [] : tagIdsField(input.tagIds)
   if (input.tagIds !== undefined) await assertTagsExist(db, userId, tagIds)
-  const notes = input.notes === undefined ? existing?.notes ?? '' : notesField(input.notes)
-  const sortOrder = input.sortOrder === undefined
-    ? existing?.sort_order ?? 0
-    : sortOrderField(input.sortOrder)
+  const notes = input.notes === undefined ? '' : notesField(input.notes)
+  const sortOrder = input.sortOrder === undefined ? 0 : sortOrderField(input.sortOrder)
   const now = Date.now()
+  const updates = ['data_json = excluded.data_json']
+  if (input.pinned !== undefined) updates.push('pinned = excluded.pinned')
+  if (input.tagIds !== undefined) updates.push('tag_ids = excluded.tag_ids')
+  if (input.notes !== undefined) updates.push('notes = excluded.notes')
+  if (input.sortOrder !== undefined) updates.push('sort_order = excluded.sort_order')
+  updates.push('updated_at = excluded.updated_at')
 
-  await db.prepare(
+  const saved = await db.prepare(
     `INSERT INTO youtube_channels
        (user_id, id, data_json, tag_ids, pinned, sort_order, notes, created_at, updated_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
+     WHERE EXISTS (
+       SELECT 1 FROM youtube_channels WHERE user_id = ?1 AND id = ?2
+     ) OR (
+       SELECT COUNT(*) FROM youtube_channels WHERE user_id = ?1
+     ) < ?10
      ON CONFLICT(user_id, id) DO UPDATE SET
-       data_json = excluded.data_json,
-       tag_ids = excluded.tag_ids,
-       pinned = excluded.pinned,
-       sort_order = excluded.sort_order,
-       notes = excluded.notes,
-       updated_at = excluded.updated_at`,
+       ${updates.join(',\n       ')}
+     RETURNING ${CHANNEL_COLUMNS}`,
   ).bind(
     userId,
     id,
-    JSON.stringify(input.data),
+    JSON.stringify(data),
     JSON.stringify(tagIds),
     pinned ? 1 : 0,
     sortOrder,
     notes,
-    existing?.created_at ?? now,
     now,
-  ).run()
+    now,
+    YOUTUBE_MAX_LIBRARY_CHANNELS,
+  ).first<ChannelRow>()
 
-  const saved = await channelRow(db, userId, id)
-  if (!saved) throw new Error('The saved channel disappeared after its write')
+  if (!saved) throw limitReached('channel')
   return rowToChannel(saved)
 }
 
@@ -428,61 +478,54 @@ export async function savePlaylist(
   input: SaveWriteInput,
 ): Promise<SavedYouTubePlaylist> {
   assertPathId(id)
-  assertData(input.data, id)
-  const existing = await playlistRow(db, userId, id)
-  const pinned = input.pinned === undefined ? existing?.pinned === 1 : booleanField(input.pinned, 'pinned')
-  const favorited = input.favorited === undefined
-    ? existing?.favorited === 1
-    : booleanField(input.favorited, 'favorited')
-  const tagIds = input.tagIds === undefined
-    ? (existing ? parseTagIds(existing.tag_ids) : [])
-    : tagIdsField(input.tagIds)
+  const data = assertData(input.data, id, youtubePlaylistSnapshotSchema)
+  const pinned = input.pinned === undefined ? false : booleanField(input.pinned, 'pinned')
+  const favorited = input.favorited === undefined ? false : booleanField(input.favorited, 'favorited')
+  const tagIds = input.tagIds === undefined ? [] : tagIdsField(input.tagIds)
   if (input.tagIds !== undefined) await assertTagsExist(db, userId, tagIds)
-  const notes = input.notes === undefined ? existing?.notes ?? '' : notesField(input.notes)
-  const sortOrder = input.sortOrder === undefined
-    ? existing?.sort_order ?? 0
-    : sortOrderField(input.sortOrder)
+  const notes = input.notes === undefined ? '' : notesField(input.notes)
+  const sortOrder = input.sortOrder === undefined ? 0 : sortOrderField(input.sortOrder)
   const now = Date.now()
+  const updates = ['data_json = excluded.data_json']
+  if (input.pinned !== undefined) updates.push('pinned = excluded.pinned')
+  if (input.favorited !== undefined) updates.push('favorited = excluded.favorited')
+  if (input.tagIds !== undefined) updates.push('tag_ids = excluded.tag_ids')
+  if (input.notes !== undefined) updates.push('notes = excluded.notes')
+  if (input.sortOrder !== undefined) updates.push('sort_order = excluded.sort_order')
+  updates.push('updated_at = excluded.updated_at')
 
-  await db.prepare(
+  const saved = await db.prepare(
     `INSERT INTO youtube_playlists
        (user_id, id, data_json, tag_ids, pinned, favorited, sort_order, notes, created_at, updated_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
+     WHERE EXISTS (
+       SELECT 1 FROM youtube_playlists WHERE user_id = ?1 AND id = ?2
+     ) OR (
+       SELECT COUNT(*) FROM youtube_playlists WHERE user_id = ?1
+     ) < ?11
      ON CONFLICT(user_id, id) DO UPDATE SET
-       data_json = excluded.data_json,
-       tag_ids = excluded.tag_ids,
-       pinned = excluded.pinned,
-       favorited = excluded.favorited,
-       sort_order = excluded.sort_order,
-       notes = excluded.notes,
-       updated_at = excluded.updated_at`,
+       ${updates.join(',\n       ')}
+     RETURNING ${PLAYLIST_COLUMNS}`,
   ).bind(
     userId,
     id,
-    JSON.stringify(input.data),
+    JSON.stringify(data),
     JSON.stringify(tagIds),
     pinned ? 1 : 0,
     favorited ? 1 : 0,
     sortOrder,
     notes,
-    existing?.created_at ?? now,
     now,
-  ).run()
+    now,
+    YOUTUBE_MAX_LIBRARY_PLAYLISTS,
+  ).first<PlaylistRow>()
 
-  const saved = await playlistRow(db, userId, id)
-  if (!saved) throw new Error('The saved playlist disappeared after its write')
+  if (!saved) throw limitReached('playlist')
   return rowToPlaylist(saved)
 }
 
 export async function deletePlaylist(db: D1Database, userId: string, id: string): Promise<void> {
   await db.prepare('DELETE FROM youtube_playlists WHERE user_id = ?1 AND id = ?2').bind(userId, id).run()
-}
-
-async function tagRows(db: D1Database, userId: string): Promise<TagRow[]> {
-  const rows = await db.prepare(
-    `SELECT ${TAG_COLUMNS} FROM youtube_tags WHERE user_id = ?1`,
-  ).bind(userId).all<TagRow>()
-  return rows.results
 }
 
 async function tagRow(db: D1Database, userId: string, id: string): Promise<TagRow | null> {
@@ -520,10 +563,21 @@ export async function createTag(
   const createdAt = Date.now()
   const sortOrder = await nextSortOrder(db, userId, parentId)
 
-  await db.prepare(
+  const result = await db.prepare(
     `INSERT INTO youtube_tags (user_id, id, name, color, parent_id, sort_order, created_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
-  ).bind(userId, id, name, color, parentId, sortOrder, createdAt).run()
+     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
+     WHERE (SELECT COUNT(*) FROM youtube_tags WHERE user_id = ?1) < ?8`,
+  ).bind(
+    userId,
+    id,
+    name,
+    color,
+    parentId,
+    sortOrder,
+    createdAt,
+    YOUTUBE_MAX_LIBRARY_TAGS,
+  ).run()
+  if (result.meta.changes === 0) throw limitReached('tag')
 
   return { id, name, color, parentId, sortOrder, pinned: false, createdAt }
 }
@@ -538,37 +592,66 @@ export async function updateTag(
   if (!existing) throw notFound('The tag does not exist')
 
   const has = (key: keyof TagWriteInput) => Object.prototype.hasOwnProperty.call(patch, key)
-  let name = existing.name
-  let color = existing.color
-  let parentId = existing.parent_id
-  let sortOrder = existing.sort_order
-  let pinned = existing.pinned === 1
+  const values: unknown[] = [userId, id]
+  const assignments: string[] = []
+  let parentId: string | null | undefined
+  let parentIndex: number | undefined
 
   if (has('name')) {
     const normalized = normalizeTagName(patch.name)
     if (normalized === null) throw invalidInput('A tag name must be between 1 and 32 characters')
-    name = normalized
+    values.push(normalized)
+    assignments.push(`name = ?${values.length}`)
   }
-  if (has('color')) color = youtubeColor(patch.color)
+  if (has('color')) {
+    values.push(youtubeColor(patch.color))
+    assignments.push(`color = ?${values.length}`)
+  }
   if (has('parentId')) {
     parentId = await parentIdField(db, userId, patch.parentId)
-    if (parentId !== null) {
-      const tags = (await tagRows(db, userId)).map(rowToTag)
-      if (wouldCreateTagCycle(tags, id, parentId)) {
-        throw invalidInput('A tag cannot be moved under itself or one of its descendants')
-      }
-    }
+    values.push(parentId)
+    parentIndex = values.length
+    assignments.push(`parent_id = ?${parentIndex}`)
   }
-  if (has('sortOrder')) sortOrder = sortOrderField(patch.sortOrder)
-  if (has('pinned')) pinned = booleanField(patch.pinned, 'pinned')
+  if (has('sortOrder')) {
+    values.push(sortOrderField(patch.sortOrder))
+    assignments.push(`sort_order = ?${values.length}`)
+  }
+  if (has('pinned')) {
+    values.push(booleanField(patch.pinned, 'pinned') ? 1 : 0)
+    assignments.push(`pinned = ?${values.length}`)
+  }
+  if (assignments.length === 0) return rowToTag(existing)
 
-  await db.prepare(
+  // The descendant check runs inside the write statement. SQLite serializes writers, so a second
+  // concurrent move observes the first move before deciding whether it would close a cycle.
+  const cycleGuard = parentIndex !== undefined && parentId !== null
+    ? `AND NOT EXISTS (
+         WITH RECURSIVE descendants(id) AS (
+           SELECT id FROM youtube_tags WHERE user_id = ?1 AND id = ?2
+           UNION
+           SELECT child.id FROM youtube_tags child
+           JOIN descendants ON child.parent_id = descendants.id
+           WHERE child.user_id = ?1
+         )
+         SELECT 1 FROM descendants WHERE id = ?${parentIndex}
+       )`
+    : ''
+  const result = await db.prepare(
     `UPDATE youtube_tags
-     SET name = ?3, color = ?4, parent_id = ?5, sort_order = ?6, pinned = ?7
-     WHERE user_id = ?1 AND id = ?2`,
-  ).bind(userId, id, name, color, parentId, sortOrder, pinned ? 1 : 0).run()
+     SET ${assignments.join(', ')}
+     WHERE user_id = ?1 AND id = ?2 ${cycleGuard}`,
+  ).bind(...values).run()
+  if (result.meta.changes === 0) {
+    if (await tagRow(db, userId, id)) {
+      throw invalidInput('A tag cannot be moved under itself or one of its descendants')
+    }
+    throw notFound('The tag does not exist')
+  }
 
-  return { id, name, color, parentId, sortOrder, pinned, createdAt: existing.created_at }
+  const saved = await tagRow(db, userId, id)
+  if (!saved) throw notFound('The tag does not exist')
+  return rowToTag(saved)
 }
 
 /**
@@ -576,7 +659,7 @@ export async function updateTag(
  *
  * The subtree is collected with a recursive CTE (UNION also stops a loop written by an older build),
  * and the write batch removes the tags, strips their ids from all three `tag_ids` columns, and drops
- * videos that are left with no pin, no favourite and no tag at all.
+ * videos that are left with no notes, no pin, no favourite and no tag at all.
  */
 export async function deleteTag(
   db: D1Database,
@@ -621,7 +704,7 @@ export async function deleteTag(
     // removed only when that emptiness is caused by this deletion, not because it was already empty.
     db.prepare(
       `DELETE FROM youtube_videos
-       WHERE user_id = ?2 AND pinned = 0 AND favorited = 0 AND json_valid(tag_ids)
+       WHERE user_id = ?2 AND pinned = 0 AND favorited = 0 AND notes = '' AND json_valid(tag_ids)
          AND ${everyTagRemoved}`,
     ).bind(removedJson, userId),
     db.prepare(
@@ -658,9 +741,17 @@ async function reorderScoped(
   if (rows.results.length !== ids.length) {
     throw invalidInput('ids contains a row that does not belong to this account')
   }
-  await db.batch(ids.map((id, index) => db.prepare(
-    `UPDATE ${table} SET sort_order = ?3 WHERE user_id = ?1 AND id = ?2`,
-  ).bind(userId, id, index)))
+  const result = await db.prepare(
+    `UPDATE ${table}
+     SET sort_order = (
+       SELECT key FROM json_each(?2) WHERE value = ${table}.id
+     )
+     WHERE user_id = ?1
+       AND id IN (SELECT value FROM json_each(?2))`,
+  ).bind(userId, JSON.stringify(ids)).run()
+  if (result.meta.changes !== ids.length) {
+    throw invalidInput('ids contains a row that does not belong to this account')
+  }
 }
 
 export async function reorderTags(db: D1Database, userId: string, ids: readonly string[]): Promise<void> {

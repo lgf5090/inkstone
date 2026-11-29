@@ -5,10 +5,11 @@ import { isNoteLockEnvelope } from './crypto'
 export { backupEmailAttachmentPath, backupEmailPath, EMAIL_BACKUP_FORMAT, EMAIL_BACKUP_VERSION } from './email/backup'
 
 export const MARKDOWN_BACKUP_FORMAT = 'inkstone-markdown-backup'
-export const MARKDOWN_BACKUP_VERSION = 4 as const
+export const MARKDOWN_BACKUP_VERSION = 5 as const
 /** Version 2 nested everything under snapshots/<stamp>/, version 3 flattened it and added the
- *  template library, version 4 adds the automation library. All three still restore. */
-export type MarkdownBackupVersion = 2 | 3 | typeof MARKDOWN_BACKUP_VERSION
+ *  template library, version 4 added the automation library, and version 5 added the YouTube
+ *  library. All earlier versions still restore. */
+export type MarkdownBackupVersion = 2 | 3 | 4 | typeof MARKDOWN_BACKUP_VERSION
 export const BACKUP_MANIFEST_NAME = 'manifest.json'
 export const BACKUP_COMPLETE_NAME = 'COMPLETE'
 export const BACKUP_TEMPLATES_NAME = 'templates.json'
@@ -43,6 +44,9 @@ export const BACKUP_INKNOTE_NAME = 'inknote.json'
 export const BACKUP_TODOS_NAME = 'todos.json'
 /** The calendar app's calendars, events and preferences, without remote credentials. */
 export const BACKUP_CALENDAR_NAME = 'calendar.json'
+
+/** The account's saved YouTube tags, videos, channels and playlists, without deployment settings. */
+export const BACKUP_YOUTUBE_NAME = 'youtube.json'
 
 export type MarkdownBackupNoteState = 'notes' | 'archived' | 'trash'
 
@@ -128,6 +132,12 @@ export interface MarkdownBackupCalendarEntry {
   sha256: string
 }
 
+export interface MarkdownBackupYouTubeEntry {
+  path: string
+  bytes: number
+  sha256: string
+}
+
 export interface MarkdownBackupEmailEntry {
   path: string
   bytes: number
@@ -156,6 +166,8 @@ export interface MarkdownBackupManifest {
   music?: MarkdownBackupMusicEntry
   reader?: MarkdownBackupReaderEntry
   calendar?: MarkdownBackupCalendarEntry
+  /** The saved YouTube library; deployment settings and quota state never travel. */
+  youtube?: MarkdownBackupYouTubeEntry
   email?: MarkdownBackupEmailEntry
   /** The hand-written notebook, absent from a backup taken before it existed. */
   inknote?: MarkdownBackupInknoteEntry
@@ -270,6 +282,15 @@ export function backupCalendarPath(
   return BACKUP_CALENDAR_NAME
 }
 
+export function backupYouTubePath(
+  stamp: string,
+  version: MarkdownBackupVersion = MARKDOWN_BACKUP_VERSION,
+): string {
+  if (version === 2) return `${backupSnapshotDir(stamp)}/${BACKUP_YOUTUBE_NAME}`
+  if (!STAMP_RE.test(stamp)) throw new Error('Invalid backup snapshot name')
+  return BACKUP_YOUTUBE_NAME
+}
+
 export function backupAttachmentPath(sha256: string, filename: string): string {
   if (!HASH_RE.test(sha256)) throw new Error('Invalid attachment checksum')
   return `attachments/${sha256}--${filename}`
@@ -284,7 +305,7 @@ export function backupCompleteBody(
 }
 
 export function completeManifestHash(value: string): string | null {
-  const match = /^inkstone-markdown-backup v(?:2|3|4)\r?\nmanifest-sha256 ([0-9a-f]{64})\r?\n?$/.exec(value)
+  const match = /^inkstone-markdown-backup v(?:2|3|4|5)\r?\nmanifest-sha256 ([0-9a-f]{64})\r?\n?$/.exec(value)
   return match?.[1] ?? null
 }
 
@@ -292,7 +313,7 @@ export function parseMarkdownBackupManifest(value: unknown): MarkdownBackupManif
   if (!isRecord(value)) return null
   if (
     value.format !== MARKDOWN_BACKUP_FORMAT ||
-    (value.version !== 2 && value.version !== 3 && value.version !== MARKDOWN_BACKUP_VERSION)
+    (value.version !== 2 && value.version !== 3 && value.version !== 4 && value.version !== MARKDOWN_BACKUP_VERSION)
   ) return null
   if (typeof value.appVersion !== 'string' || value.appVersion.length > 64) return null
   if (typeof value.createdAt !== 'string' || !Number.isFinite(Date.parse(value.createdAt))) return null
@@ -532,6 +553,20 @@ export function parseMarkdownBackupManifest(value: unknown): MarkdownBackupManif
     calendar = { path: expectedPath, bytes: value.calendar.bytes, sha256: value.calendar.sha256 }
   }
 
+  let youtube: MarkdownBackupYouTubeEntry | undefined
+  if (value.youtube !== undefined) {
+    if (value.version !== MARKDOWN_BACKUP_VERSION || !isRecord(value.youtube)) return null
+    const expectedPath = backupYouTubePath(value.snapshot, value.version)
+    if (
+      value.youtube.path !== expectedPath ||
+      !isSafeSize(value.youtube.bytes) ||
+      value.youtube.bytes > LIMITS.importUploadMaxBytes ||
+      typeof value.youtube.sha256 !== 'string' ||
+      !HASH_RE.test(value.youtube.sha256)
+    ) return null
+    youtube = { path: expectedPath, bytes: value.youtube.bytes, sha256: value.youtube.sha256 }
+  }
+
   let email: MarkdownBackupEmailEntry | undefined
   if (value.email !== undefined) {
     if (!isRecord(value.email)) return null
@@ -582,6 +617,7 @@ export function parseMarkdownBackupManifest(value: unknown): MarkdownBackupManif
     music,
     reader,
     calendar,
+    youtube,
     email,
     inknote,
   }
