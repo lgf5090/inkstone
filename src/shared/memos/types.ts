@@ -396,6 +396,12 @@ export interface MemoImportReport {
   warnings: MemoImportIssue[]
 }
 
+export interface MemoImportCommitReport extends MemoImportReport {
+  status: 'committing' | 'completed'
+  cursor: number
+  total: number
+}
+
 export interface MemoImportSession {
   id: string
   filename: string

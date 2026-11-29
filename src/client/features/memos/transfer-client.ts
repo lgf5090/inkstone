@@ -3,6 +3,7 @@ import { MEMOS_API_PREFIX } from '@shared/memos/constants'
 import { MEMO_EXPORT_MAX_TOTAL_BYTES } from '@shared/memos/export'
 import type {
   MemoImportChunkResult,
+  MemoImportCommitReport,
   MemoImportConflictPolicy,
   MemoImportPlan,
   MemoImportReport,
@@ -122,14 +123,24 @@ export function planImport(sessionId: string, signal?: AbortSignal): Promise<Mem
   )
 }
 
-export function commitImport(
+export async function commitImport(
   sessionId: string,
   conflictPolicy: MemoImportConflictPolicy,
+  signal?: AbortSignal,
 ): Promise<MemoImportReport> {
-  return memoRequest<MemoImportReport>(
-    `/import/sessions/${encodeURIComponent(sessionId)}/commit`,
-    { method: 'POST', body: { conflictPolicy } },
-  )
+  for (;;) {
+    signal?.throwIfAborted()
+    try {
+      const report = await memoRequest<MemoImportCommitReport>(
+        `/import/sessions/${encodeURIComponent(sessionId)}/commit`,
+        { method: 'POST', body: { conflictPolicy }, signal },
+      )
+      if (report.status === 'completed') return report
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 409) throw error
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    }
+  }
 }
 
 export function cancelImport(sessionId: string): Promise<{ ok: true }> {

@@ -128,6 +128,10 @@ export const memosApi = {
     }), { signal })
   },
 
+  changes(since: number, signal?: AbortSignal): Promise<{ changes: MemoChange[]; nextCursor: number }> {
+    return memoRequest(`/changes${queryString({ since })}`, { signal })
+  },
+
   get(id: string, signal?: AbortSignal): Promise<Memo> {
     return memoRequest<Memo>(`/${encodeURIComponent(id)}`, { signal })
   },

@@ -157,7 +157,11 @@ export const MEMOS_SCHEMA_STATEMENTS: readonly string[] = [
     received INTEGER NOT NULL DEFAULT 0,
     storage_key TEXT NOT NULL,
     created_at INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL
+    expires_at INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'uploading',
+    cursor INTEGER NOT NULL DEFAULT 0,
+    state_json TEXT NOT NULL DEFAULT '{}',
+    commit_expires_at INTEGER NOT NULL DEFAULT 0
   )`,
 
   `CREATE INDEX IF NOT EXISTS idx_memos_user_created
@@ -250,5 +254,8 @@ export const MEMOS_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
   memos_webhooks: ['id', 'user_id', 'title', 'url', 'secret_ciphertext', 'created_at', 'updated_at'],
   memos_link_metadata: ['url_hash', 'url', 'title', 'description', 'image', 'fetched_at'],
   memos_changes: ['seq', 'user_id', 'kind', 'memo_id', 'at'],
-  memos_import_sessions: ['id', 'user_id', 'filename', 'total_size', 'received', 'storage_key', 'created_at', 'expires_at'],
+  memos_import_sessions: [
+    'id', 'user_id', 'filename', 'total_size', 'received', 'storage_key', 'created_at', 'expires_at',
+    'status', 'cursor', 'state_json', 'commit_expires_at',
+  ],
 }

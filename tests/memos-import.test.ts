@@ -10,6 +10,7 @@ import {
   MEMO_IMPORT_RECORD_MAX_BYTES,
 } from '../src/shared/memos/constants'
 import type {
+  MemoImportCommitReport,
   MemoImportPlan,
   MemoImportReport,
   MemoImportSession,
@@ -376,6 +377,22 @@ function commitSession(
   )
 }
 
+async function commitToCompletion(
+  instance: Instance,
+  userId: string,
+  sessionId: string,
+  body: unknown = {},
+): Promise<MemoImportCommitReport> {
+  for (let attempt = 0; attempt < 1_000; attempt += 1) {
+    const response = await commitSession(instance, userId, sessionId, body)
+    if (response.status === 409) continue
+    expect(response.status).toBe(200)
+    const report = await response.json() as MemoImportCommitReport
+    if (report.status === 'completed') return report
+  }
+  throw new Error('Import did not complete')
+}
+
 async function importArchive(
   instance: Instance,
   userId: string,
@@ -386,14 +403,12 @@ async function importArchive(
   const planResponse = await planSession(instance, userId, session.id)
   expect(planResponse.status).toBe(200)
   const plan = await planResponse.json() as MemoImportPlan
-  const commitResponse = await commitSession(
+  const report = await commitToCompletion(
     instance,
     userId,
     session.id,
     conflictPolicy === undefined ? {} : { conflictPolicy },
   )
-  expect(commitResponse.status).toBe(200)
-  const report = await commitResponse.json() as MemoImportReport
   return { session, plan, report }
 }
 
@@ -496,7 +511,7 @@ describe('memo import sessions', () => {
       renamedCount: 0,
     })
     expect(plan.exportTime).toBeGreaterThan(0)
-    expect(report).toEqual({
+    expect(report).toMatchObject({
       created: 3,
       updated: 0,
       skipped: 0,
@@ -551,6 +566,52 @@ describe('memo import sessions', () => {
     expect([...target.r2.objects.keys()].some((key) => key.startsWith('memo-import/'))).toBe(false)
   })
 
+  it('commits large imports in resumable batches without duplicating rows', async () => {
+    for (let index = 0; index < 9; index += 1) {
+      insertMemo(source, {
+        memoId: `b${String(index).padStart(25, '0')}`,
+        userId: ALICE,
+        content: `batch memo ${index}`,
+        visibility: 'private',
+        state: 'normal',
+        createdAt: BASE_TIME + index + 1,
+        updatedAt: BASE_TIME + index + 1,
+      })
+    }
+    const archive = await exportArchive(source)
+    const target = await createInstance()
+    insertUser(target, ALICE, 'alice', 'Alice')
+    const session = await uploadArchive(target, ALICE, archive)
+
+    const first = await commitSession(target, ALICE, session.id)
+    expect(first.status).toBe(200)
+    const firstReport = await first.json() as MemoImportCommitReport
+    expect(firstReport.status).toBe('committing')
+    expect(firstReport.cursor).toBeGreaterThan(0)
+    expect(firstReport.cursor).toBeLessThan(firstReport.total)
+
+    const report = await commitToCompletion(target, ALICE, session.id)
+    expect(report.status).toBe('completed')
+    expect(report.created).toBe(12)
+    expect(count(target, 'SELECT COUNT(*) AS n FROM memos_items WHERE user_id = ?', ALICE)).toBe(12)
+  })
+
+  it('rejects a concurrent commit while another batch owns the lease', async () => {
+    const archive = await exportArchive(source)
+    const target = await createInstance()
+    insertUser(target, ALICE, 'alice', 'Alice')
+    const session = await uploadArchive(target, ALICE, archive)
+
+    const responses = await Promise.all([
+      commitSession(target, ALICE, session.id),
+      commitSession(target, ALICE, session.id),
+    ])
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 409])
+    const report = await commitToCompletion(target, ALICE, session.id)
+    expect(report.created).toBe(3)
+    expect(count(target, 'SELECT COUNT(*) AS n FROM memos_items WHERE user_id = ?', ALICE)).toBe(3)
+  })
+
   it('skips existing memos under the skip policy', async () => {
     const archive = editArchive(await exportArchive(source), (entries) => {
       setContent(entries, MEMO_MAIN, REPLACED_CONTENT)
@@ -562,7 +623,7 @@ describe('memo import sessions', () => {
     const { plan, report } = await importArchive(source, ALICE, archive, 'skip')
 
     expect(plan).toMatchObject({ newCount: 0, existingCount: 3, renamedCount: 0 })
-    expect(report).toEqual({
+    expect(report).toMatchObject({
       created: 0,
       updated: 0,
       skipped: 3,
@@ -589,7 +650,7 @@ describe('memo import sessions', () => {
 
     const { report } = await importArchive(source, ALICE, archive, 'replace')
 
-    expect(report).toEqual({
+    expect(report).toMatchObject({
       created: 0,
       updated: 3,
       skipped: 0,
@@ -652,9 +713,7 @@ describe('memo import sessions', () => {
     const plan = await planResponse.json() as MemoImportPlan
     expect(plan).toMatchObject({ memoCount: 3, newCount: 2, existingCount: 0, renamedCount: 1 })
 
-    const commitResponse = await commitSession(target, BOB, session.id, { conflictPolicy: 'skip' })
-    expect(commitResponse.status).toBe(200)
-    const report = await commitResponse.json() as MemoImportReport
+    const report = await commitToCompletion(target, BOB, session.id, { conflictPolicy: 'skip' })
     expect(report.created).toBe(3)
     expect(report.skipped).toBe(0)
 

@@ -197,6 +197,17 @@ describe('memo list state', () => {
     expect(state.cursor).toBeNull()
   })
 
+  it('keeps later pages when a background refresh replaces the first page', async () => {
+    const first = memo({ id: 'a'.repeat(26) })
+    const second = memo({ id: 'b'.repeat(26) })
+    await seed([first], 'next')
+    api.list.mockResolvedValueOnce({ items: [second], nextCursor: null })
+    await useMemos.getState().loadMore()
+    api.list.mockResolvedValueOnce({ items: [first], nextCursor: null })
+    await useMemos.getState().refresh()
+    expect(useMemos.getState().items.map((entry) => entry.id)).toEqual([first.id, second.id])
+  })
+
   it('retries the same cursor after a failed later page', async () => {
     const first = memo({ id: 'a'.repeat(26) })
     const second = memo({ id: 'b'.repeat(26) })
@@ -548,20 +559,21 @@ describe('focus refresh', () => {
     return null
   }
 
-  it('bumps the requested domains when the window regains focus', () => {
+  it('bumps the requested domains when the window regains focus', async () => {
     const view = renderElement(createElement(FocusProbe))
     try {
       const before = revisionOf('list')
       act(() => {
         window.dispatchEvent(new Event('focus'))
       })
+      await act(async () => { await Promise.resolve() })
       expect(revisionOf('list')).toBe(before + 1)
     } finally {
       view.unmount()
     }
   })
 
-  it('bumps once when a hidden page becomes visible again', () => {
+  it('bumps once when a hidden page becomes visible again', async () => {
     const view = renderElement(createElement(FocusProbe))
     try {
       const before = revisionOf('list')
@@ -573,7 +585,9 @@ describe('focus refresh', () => {
       Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
       act(() => {
         document.dispatchEvent(new Event('visibilitychange'))
+        window.dispatchEvent(new Event('focus'))
       })
+      await act(async () => { await Promise.resolve() })
       expect(revisionOf('list')).toBe(before + 1)
     } finally {
       Reflect.deleteProperty(document, 'visibilityState')

@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type { ExecutionContext } from 'hono'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { Memo, MemoListResponse, MemoRelation } from '../src/shared/memos/types'
+import { MEMO_CONTENT_MAX_BYTES } from '../src/shared/memos/constants'
 import { createApp } from '../src/worker/app'
 import type { Env } from '../src/worker/env'
 import { hashToken } from '../src/worker/lib/session-store'
@@ -252,8 +253,26 @@ describe('memo CRUD', () => {
     expect((await call('POST', '/api/memos', { body: { content: 'x', id: 'nope' } })).status).toBe(400)
     expect((await call('POST', '/api/memos', { body: { content: 'x', spaceId: 'nope' } })).status).toBe(400)
     expect((await call('POST', '/api/memos', { body: { content: 42 } })).status).toBe(400)
-    const huge = 'x'.repeat(1_900_001)
+    const huge = 'x'.repeat(MEMO_CONTENT_MAX_BYTES + 1)
     expect((await call('POST', '/api/memos', { body: { content: huge } })).status).toBe(413)
+    const boundary = await createMemo({ content: 'x'.repeat(MEMO_CONTENT_MAX_BYTES) })
+    expect(new TextEncoder().encode(boundary.content).byteLength).toBe(MEMO_CONTENT_MAX_BYTES)
+    const storedBytes = sqlite.prepare(
+      'SELECT LENGTH(CAST(content AS BLOB)) + LENGTH(CAST(content_search AS BLOB)) AS bytes FROM memos_items WHERE id = ?',
+    ).get(boundary.id) as { bytes: number }
+    expect(storedBytes.bytes).toBeLessThanOrEqual(2_000_000)
+  })
+
+  it('exposes incremental changes without exposing another account', async () => {
+    const created = await createMemo({ content: 'sync me' })
+    const response = await call('GET', '/api/memos/changes?since=0')
+    expect(response.status).toBe(200)
+    const page = await json<{ changes: Array<{ seq: number; kind: string; memoId: string | null }>; nextCursor: number }>(response)
+    expect(page.changes).toEqual([expect.objectContaining({ kind: 'memo', memoId: created.id })])
+    const after = await call('GET', `/api/memos/changes?since=${page.nextCursor}`)
+    expect(await json(after)).toEqual({ changes: [], nextCursor: page.nextCursor })
+    expect((await call('GET', '/api/memos/changes?since=0', { session: OTHER_TOKEN })).status).toBe(200)
+    expect((await call('GET', '/api/memos/changes?since=-1')).status).toBe(400)
   })
 
   it('keeps a client supplied id unique across accounts', async () => {

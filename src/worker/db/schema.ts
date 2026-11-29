@@ -5547,6 +5547,26 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
            ORDER BY f.position, f.created_at LIMIT 1), '')`,
     ],
   },
+  {
+    version: 511,
+    skipIfColumnExists: { table: 'memos_import_sessions', column: 'status' },
+    statements: [`ALTER TABLE memos_import_sessions ADD COLUMN status TEXT NOT NULL DEFAULT 'uploading'`],
+  },
+  {
+    version: 512,
+    skipIfColumnExists: { table: 'memos_import_sessions', column: 'cursor' },
+    statements: [`ALTER TABLE memos_import_sessions ADD COLUMN cursor INTEGER NOT NULL DEFAULT 0`],
+  },
+  {
+    version: 513,
+    skipIfColumnExists: { table: 'memos_import_sessions', column: 'state_json' },
+    statements: [`ALTER TABLE memos_import_sessions ADD COLUMN state_json TEXT NOT NULL DEFAULT '{}'`],
+  },
+  {
+    version: 514,
+    skipIfColumnExists: { table: 'memos_import_sessions', column: 'commit_expires_at' },
+    statements: [`ALTER TABLE memos_import_sessions ADD COLUMN commit_expires_at INTEGER NOT NULL DEFAULT 0`],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

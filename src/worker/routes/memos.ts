@@ -18,6 +18,7 @@ import { ApiError } from '../lib/errors'
 import { isValidId } from '../lib/id'
 import { JSON_BODY_LIMITS, clampInt, readJson } from '../lib/request'
 import { requireMemoUser } from '../memos/auth'
+import { listMemoChanges } from '../memos/changes'
 import { scheduleMemoObjectCleanup } from '../memos/cleanup'
 import {
   MemosStore,
@@ -112,6 +113,13 @@ export const memoListRoutes = new Hono<AppBindings>()
 memoListRoutes.use('*', requireMemoUser)
 
 memoListRoutes.get('/', async (c) => c.json(await memoStore(c).list(listOptions(c))))
+
+memoListRoutes.get('/changes', async (c) => {
+  const rawSince = c.req.query('since') ?? '0'
+  const since = Number(rawSince)
+  if (!Number.isSafeInteger(since) || since < 0) throw ApiError.badRequest('since must be a non-negative integer')
+  return c.json(await listMemoChanges(c.env.DB, c.get('userId'), since))
+})
 
 memoListRoutes.post('/', async (c) => {
   const body = await readJson<MemoCreateFields>(c, JSON_BODY_LIMITS.note)

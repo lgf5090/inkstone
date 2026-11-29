@@ -17,7 +17,8 @@ export const MEMO_TAG_SEPARATOR = '/'
 export const MEMO_TAGS_MAX = 64
 export const MEMO_TAG_NAME_MAX_LENGTH = LIMITS.tagNameMaxLength
 
-export const MEMO_CONTENT_MAX_BYTES = LIMITS.contentMaxBytes
+// D1 caps a row at 2 MB; plaintext and its search copy must fit with metadata.
+export const MEMO_CONTENT_MAX_BYTES = 900_000
 /**
  * The plaintext ceiling for a memo that is going to be sealed. AES-GCM ciphertext plus its base64
  * envelope is about 1.4x the plaintext, and a D1 row is capped at 2 MB; keeping the encrypted form
@@ -60,6 +61,8 @@ export const MEMO_IMPORT_CONTENT_MAX_BYTES = 64 * 1024 * 1024
 export const MEMO_IMPORT_EXPANDED_MAX_BYTES = 64 * 1024 * 1024
 export const MEMO_IMPORT_EXPANSION_RATIO = 64
 export const MEMO_IMPORT_SESSION_TTL_MS = 30 * 60 * 1000
+export const MEMO_IMPORT_COMMIT_BATCH_SIZE = 5
+export const MEMO_IMPORT_COMMIT_LEASE_MS = 60 * 1000
 
 export const MEMO_LINK_METADATA_TTL_MS = 24 * 60 * 60 * 1000
 export const MEMO_LINK_METADATA_BATCH_MAX = 10
