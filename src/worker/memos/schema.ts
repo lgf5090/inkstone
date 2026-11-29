@@ -149,6 +149,23 @@ export const MEMOS_SCHEMA_STATEMENTS: readonly string[] = [
     updated_at INTEGER NOT NULL
   )`,
 
+  `CREATE TABLE IF NOT EXISTS memos_webhook_deliveries (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    webhook_id TEXT NOT NULL,
+    activity_type TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    message_id TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending'
+      CHECK (status IN ('pending','delivered','failed')),
+    last_error TEXT NOT NULL DEFAULT '',
+    claim_token TEXT NOT NULL DEFAULT '',
+    lease_until INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  )`,
+
   `CREATE TABLE IF NOT EXISTS memos_link_metadata (
     url_hash TEXT PRIMARY KEY,
     url TEXT NOT NULL,
@@ -213,6 +230,10 @@ export const MEMOS_SCHEMA_STATEMENTS: readonly string[] = [
     ON memos_tokens(user_id)`,
   `CREATE INDEX IF NOT EXISTS idx_memos_webhooks_user
     ON memos_webhooks(user_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_memos_webhook_deliveries_due
+    ON memos_webhook_deliveries(status, next_attempt_at, id)`,
+  `CREATE INDEX IF NOT EXISTS idx_memos_webhook_deliveries_webhook
+    ON memos_webhook_deliveries(webhook_id, created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_memos_changes_user
     ON memos_changes(user_id, seq)`,
   `CREATE INDEX IF NOT EXISTS idx_memos_import_sessions_user
@@ -232,6 +253,7 @@ export const MEMOS_REQUIRED_TABLES: readonly string[] = [
   'memos_preferences',
   'memos_tokens',
   'memos_webhooks',
+  'memos_webhook_deliveries',
   'memos_link_metadata',
   'memos_changes',
   'memos_import_sessions',
@@ -254,6 +276,8 @@ export const MEMOS_REQUIRED_INDEXES: readonly string[] = [
   'idx_memos_shares_memo',
   'idx_memos_tokens_user',
   'idx_memos_webhooks_user',
+  'idx_memos_webhook_deliveries_due',
+  'idx_memos_webhook_deliveries_webhook',
   'idx_memos_changes_user',
   'idx_memos_import_sessions_user',
 ]
@@ -282,6 +306,10 @@ export const MEMOS_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
   memos_preferences: ['user_id', 'json', 'updated_at'],
   memos_tokens: ['id', 'user_id', 'token_hash', 'prefix', 'description', 'scope', 'parent_token_id', 'expires_at', 'created_at', 'last_used_at'],
   memos_webhooks: ['id', 'user_id', 'title', 'url', 'secret_ciphertext', 'created_at', 'updated_at'],
+  memos_webhook_deliveries: [
+    'id', 'user_id', 'webhook_id', 'activity_type', 'payload', 'message_id', 'attempts',
+    'next_attempt_at', 'status', 'last_error', 'claim_token', 'lease_until', 'created_at',
+  ],
   memos_link_metadata: ['url_hash', 'url', 'title', 'description', 'image', 'fetched_at'],
   memos_changes: ['seq', 'user_id', 'kind', 'memo_id', 'at'],
   memos_import_sessions: [

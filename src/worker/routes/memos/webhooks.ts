@@ -9,7 +9,9 @@ import {
   createMemoWebhook,
   deleteMemoWebhook,
   listMemoWebhooks,
+  listMemoWebhookDeliveries,
   regenerateMemoWebhookSecret,
+  retryMemoWebhookDelivery,
   updateMemoWebhook,
   type MemoWebhookFields,
 } from '../../memos/webhooks'
@@ -45,6 +47,23 @@ memoWebhookRoutes.patch('/:id', async (c) => {
 memoWebhookRoutes.delete('/:id', async (c) => {
   const deleted = await deleteMemoWebhook(c.env.DB, c.get('userId'), webhookId(c))
   if (!deleted) throw ApiError.notFound('Webhook not found')
+  return c.json({ ok: true })
+})
+
+memoWebhookRoutes.get('/:id/deliveries', async (c) => {
+  const id = webhookId(c)
+  if (!(await listMemoWebhooks(c.env.DB, c.get('userId'))).some((webhook) => webhook.id === id)) {
+    throw ApiError.notFound('Webhook not found')
+  }
+  return c.json({ deliveries: await listMemoWebhookDeliveries(c.env.DB, c.get('userId'), id) })
+})
+
+memoWebhookRoutes.post('/:id/deliveries/:deliveryId/retry', async (c) => {
+  const deliveryId = c.req.param('deliveryId')
+  if (!isValidId(deliveryId)) throw ApiError.notFound('Delivery not found')
+  if (!await retryMemoWebhookDelivery(c.env.DB, c.get('userId'), webhookId(c), deliveryId)) {
+    throw ApiError.notFound('Failed delivery not found')
+  }
   return c.json({ ok: true })
 })
 

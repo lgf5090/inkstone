@@ -18,6 +18,8 @@ const client = vi.hoisted(() => ({
   update: vi.fn<(id: string, input: MemoWebhookInput) => Promise<MemoWebhook>>(),
   delete: vi.fn<(id: string) => Promise<{ ok: true }>>(),
   regenerateSecret: vi.fn<(id: string) => Promise<MemoWebhookCreateResult>>(),
+  deliveries: vi.fn<(id: string, signal?: AbortSignal) => Promise<Array<{ id: string; activityType: string; status: string; attempts: number; lastError: string; createdAt: number }>>>(),
+  retryDelivery: vi.fn<(id: string, deliveryId: string) => Promise<{ ok: true }>>(),
 }))
 
 vi.mock('../../webhook-client', () => ({ memoWebhooksClient: client }))
@@ -117,6 +119,8 @@ beforeEach(async () => {
   items = []
   nextId = 0
   client.list.mockImplementation(() => Promise.resolve(items))
+  client.deliveries.mockResolvedValue([])
+  client.retryDelivery.mockResolvedValue({ ok: true })
   client.create.mockImplementation((input) => {
     nextId += 1
     const created = webhook({ id: `webhook-${nextId}`, title: input.title, url: input.url })
@@ -173,6 +177,27 @@ describe('the webhook settings section', () => {
     expect(host.textContent).toContain(t('memos.settings.webhooks_secret_set'))
     expect(host.textContent).toContain(t('memos.settings.webhooks_secret_missing'))
     expect(host.textContent).not.toContain(t('memos.settings.webhooks_empty'))
+  })
+
+  it('shows delivery history and retries a failed delivery', async () => {
+    items = [webhook()]
+    client.deliveries.mockResolvedValue([{
+      id: 'delivery-1',
+      activityType: 'memos.memo.created',
+      status: 'failed',
+      attempts: 6,
+      lastError: 'offline',
+      createdAt: 1_700_000_000,
+    }])
+    const host = renderWebhooks()
+    await flush()
+    click(buttonNamed(t('memos.settings.webhooks_deliveries')))
+    await flush()
+    expect(host.textContent).toContain('memos.memo.created')
+    expect(host.textContent).toContain('offline')
+    click(buttonNamed(t('memos.settings.webhooks_delivery_retry')))
+    await flush()
+    expect(client.retryDelivery).toHaveBeenCalledWith('webhook-1', 'delivery-1')
   })
 
   it('shows the empty state when the account has no webhooks', async () => {

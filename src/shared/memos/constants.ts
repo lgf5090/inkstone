@@ -54,6 +54,8 @@ export const MEMO_PAT_BYTES = 32
 export const MEMO_WEBHOOK_SECRET_PREFIX = 'whsec_'
 export const MEMO_WEBHOOK_TIMEOUT_MS = 10_000
 export const MEMO_WEBHOOK_MAX_BYTES = 64 * 1024
+export const MEMO_WEBHOOK_MAX_ATTEMPTS = 6
+export const MEMO_WEBHOOK_RETENTION_SECONDS = 7 * 24 * 60 * 60
 
 export const MEMO_IMPORT_CHUNK_BYTES = 2 * 1024 * 1024
 export const MEMO_IMPORT_MAX_ENTRIES = 1_000_000

@@ -7,7 +7,8 @@ import { LoadingBlock } from '../../../../components/feedback'
 import { Modal, confirm } from '../../../../components/overlay'
 import { copyText } from '../../../../lib/clipboard'
 import { t, type MessageKey } from '../../../../lib/i18n'
-import { memoWebhooksClient } from '../../webhook-client'
+import { fullTime } from '../../../../lib/time'
+import { memoWebhooksClient, type MemoWebhookDelivery } from '../../webhook-client'
 import { bump, useRevision } from '../../events'
 import { useMemoResource } from '../../use-resource'
 import { MEMO_SETTINGS_SECTION_IDS } from './sections'
@@ -20,6 +21,11 @@ const WEBHOOK_URL_MAX_LENGTH = 2048
 const ACTION_FAILURE_KEYS: Record<'delete' | 'secret', MessageKey> = {
   delete: 'memos.settings.webhooks_delete_failed',
   secret: 'memos.settings.webhooks_regenerate_failed',
+}
+const DELIVERY_STATUS_KEYS: Record<string, MessageKey> = {
+  pending: 'memos.settings.webhooks_delivery_pending',
+  delivered: 'memos.settings.webhooks_delivery_delivered',
+  failed: 'memos.settings.webhooks_delivery_failed',
 }
 
 interface WebhookError {
@@ -97,6 +103,57 @@ function WebhookErrorNotice({ error, id }: { error: WebhookError; id?: string })
   )
 }
 
+function WebhookDeliveries({ webhookId }: { webhookId: string }) {
+  const deliveries = useMemoResource((signal) => memoWebhooksClient.deliveries(webhookId, signal), [webhookId])
+  const [retrying, setRetrying] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const retry = async (delivery: MemoWebhookDelivery): Promise<void> => {
+    setRetrying(delivery.id)
+    setError(null)
+    try {
+      await memoWebhooksClient.retryDelivery(webhookId, delivery.id)
+      deliveries.reload()
+    } catch (failure) {
+      setError(settingsErrorMessage(failure))
+    } finally {
+      setRetrying(null)
+    }
+  }
+  if (deliveries.status === 'loading' && !deliveries.data) return <LoadingBlock label={t('memos.common.loading')} />
+  if (deliveries.status === 'error' && !deliveries.data) {
+    return <p role="alert" className="text-[length:var(--text-11-5)] text-[var(--danger)]">{deliveries.error}</p>
+  }
+  return (
+    <div className="mt-2 w-full rounded-[var(--r-sm)] bg-[var(--bg-inset)] p-2">
+      {(deliveries.data ?? []).length === 0 ? (
+        <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('memos.settings.webhooks_deliveries_empty')}</p>
+      ) : (
+        <ul className="space-y-1.5">
+          {(deliveries.data ?? []).map((delivery) => (
+            <li key={delivery.id} className="flex flex-wrap items-center gap-1.5 text-[length:var(--text-11)]">
+              <time dateTime={new Date(delivery.createdAt * 1000).toISOString()} className="text-[var(--text-tertiary)]">
+                {fullTime(delivery.createdAt * 1000)}
+              </time>
+              <span className="break-all text-[var(--text-secondary)]">{delivery.activityType}</span>
+              <Badge tone={delivery.status === 'delivered' ? 'success' : delivery.status === 'failed' ? 'danger' : 'warning'}>
+                {t(DELIVERY_STATUS_KEYS[delivery.status] ?? 'memos.settings.webhooks_delivery_pending')}
+              </Badge>
+              <span className="text-[var(--text-tertiary)]">{t('memos.settings.webhooks_delivery_attempts', { count: delivery.attempts })}</span>
+              {delivery.status === 'failed' ? (
+                <Button size="sm" variant="ghost" loading={retrying === delivery.id} onClick={() => void retry(delivery)}>
+                  {t('memos.settings.webhooks_delivery_retry')}
+                </Button>
+              ) : null}
+              {delivery.lastError ? <span className="w-full break-words text-[var(--danger)]">{delivery.lastError}</span> : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      {error ? <p role="alert" className="mt-1 text-[length:var(--text-11)] text-[var(--danger)]">{error}</p> : null}
+    </div>
+  )
+}
+
 export function WebhooksSettings() {
   const revision = useRevision('webhooks')
   const webhooks = useMemoResource((signal) => memoWebhooksClient.list(signal), [revision])
@@ -114,6 +171,7 @@ export function WebhooksSettings() {
   const [revealed, setRevealed] = useState<RevealedSecret | null>(null)
   const [copied, setCopied] = useState(false)
   const [copyFailed, setCopyFailed] = useState(false)
+  const [deliveriesFor, setDeliveriesFor] = useState<string | null>(null)
   const editFormId = useId()
   const createProblemId = useId()
   const editProblemId = useId()
@@ -373,6 +431,14 @@ export function WebhooksSettings() {
                   </Button>
                   <Button
                     size="sm"
+                    variant="secondary"
+                    disabled={pending !== null}
+                    onClick={() => setDeliveriesFor((current) => current === webhook.id ? null : webhook.id)}
+                  >
+                    {t('memos.settings.webhooks_deliveries')}
+                  </Button>
+                  <Button
+                    size="sm"
                     variant="danger"
                     loading={pending !== null && pending.kind === 'delete' && pending.id === webhook.id}
                     disabled={pending !== null}
@@ -381,6 +447,7 @@ export function WebhooksSettings() {
                     {t('memos.settings.webhooks_delete')}
                   </Button>
                 </div>
+                {deliveriesFor === webhook.id ? <WebhookDeliveries webhookId={webhook.id} /> : null}
               </li>
             ))}
           </ul>

@@ -5,6 +5,15 @@ import type {
 } from '@shared/memos/types'
 import { memoRequest } from './api'
 
+export interface MemoWebhookDelivery {
+  id: string
+  activityType: string
+  status: string
+  attempts: number
+  lastError: string
+  createdAt: number
+}
+
 export const memoWebhooksClient = {
   async list(signal?: AbortSignal): Promise<MemoWebhook[]> {
     const page = await memoRequest<{ webhooks: MemoWebhook[] }>('/webhooks', { signal })
@@ -31,5 +40,14 @@ export const memoWebhooksClient = {
       `/webhooks/${encodeURIComponent(id)}/secret`,
       { method: 'POST' },
     )
+  },
+
+  deliveries(id: string, signal?: AbortSignal): Promise<MemoWebhookDelivery[]> {
+    return memoRequest<{ deliveries: MemoWebhookDelivery[] }>(`/webhooks/${encodeURIComponent(id)}/deliveries`, { signal })
+      .then((result) => result.deliveries)
+  },
+
+  retryDelivery(id: string, deliveryId: string): Promise<{ ok: true }> {
+    return memoRequest<{ ok: true }>(`/webhooks/${encodeURIComponent(id)}/deliveries/${encodeURIComponent(deliveryId)}/retry`, { method: 'POST' })
   },
 }

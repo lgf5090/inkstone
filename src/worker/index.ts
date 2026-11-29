@@ -146,6 +146,12 @@ export default {
         console.warn('[inkstone] project webhook drain failed:', (error as Error).message)
         return 0
       })
+      const memoWebhookTick = import('./memos/webhooks')
+        .then(({ drainMemoWebhookDeliveries }) => drainMemoWebhookDeliveries(env.DB, env, Math.floor(event.scheduledTime / 1000)))
+        .catch((error) => {
+          console.warn('[inkstone] memo webhook drain failed:', (error as Error).message)
+          return 0
+        })
       const noteWebhookTick = drainNoteWebhookDeliveries(env, event.scheduledTime).catch((error) => {
         console.warn('[inkstone] note webhook drain failed:', (error as Error).message)
         return 0
@@ -210,7 +216,7 @@ export default {
         return null
       })
       if (!isDrainFire(event.scheduledTime)) {
-        await Promise.all([assistantTick, subscriptionTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, noteWebhookTick, projectRetentionTick, memoTrashTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, shortlinksTick, scriptshubRetentionTick, compareTick, clouddriveTick])
+        await Promise.all([assistantTick, subscriptionTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, memoWebhookTick, noteWebhookTick, projectRetentionTick, memoTrashTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, shortlinksTick, scriptshubRetentionTick, compareTick, clouddriveTick])
         return
       }
       const drains: Promise<unknown>[] = [

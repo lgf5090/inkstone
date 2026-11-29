@@ -5611,6 +5611,31 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     skipIfColumnExists: { table: 'memos_items', column: 'word_count' },
     statements: [`ALTER TABLE memos_items ADD COLUMN word_count INTEGER NOT NULL DEFAULT 0`],
   },
+  {
+    version: 520,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS memos_webhook_deliveries (
+         id TEXT PRIMARY KEY,
+         user_id TEXT NOT NULL,
+         webhook_id TEXT NOT NULL,
+         activity_type TEXT NOT NULL,
+         payload TEXT NOT NULL,
+         message_id TEXT NOT NULL,
+         attempts INTEGER NOT NULL DEFAULT 0,
+         next_attempt_at INTEGER NOT NULL,
+         status TEXT NOT NULL DEFAULT 'pending'
+           CHECK (status IN ('pending','delivered','failed')),
+         last_error TEXT NOT NULL DEFAULT '',
+         claim_token TEXT NOT NULL DEFAULT '',
+         lease_until INTEGER NOT NULL DEFAULT 0,
+         created_at INTEGER NOT NULL
+       )`,
+      `CREATE INDEX IF NOT EXISTS idx_memos_webhook_deliveries_due
+         ON memos_webhook_deliveries(status, next_attempt_at, id)`,
+      `CREATE INDEX IF NOT EXISTS idx_memos_webhook_deliveries_webhook
+         ON memos_webhook_deliveries(webhook_id, created_at DESC)`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
