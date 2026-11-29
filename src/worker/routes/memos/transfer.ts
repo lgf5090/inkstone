@@ -13,6 +13,7 @@ import {
   commitMemoImport,
   createMemoImportSession,
 } from '../../memos/import'
+import { dispatchMemoWebhookEvent } from '../../memos/webhooks'
 
 const EXPORT_CONTENT_TYPE = 'application/zip'
 
@@ -85,6 +86,16 @@ memoTransferRoutes.post('/import/sessions/:id/commit', async (c) => {
     c.get('userId'),
     c.req.param('id'),
     body.conflictPolicy,
+    (memo, activity) => {
+      const delivery = dispatchMemoWebhookEvent(
+        c.env,
+        c.get('userId'),
+        activity === 'created' ? 'memos.memo.created' : 'memos.memo.updated',
+        memo,
+        new URL(c.req.url).origin,
+      )
+      try { c.executionCtx.waitUntil(delivery) } catch (error) { console.warn('[inkstone] Import webhook has no execution context', error); void delivery }
+    },
   )
   return c.json(report)
 })

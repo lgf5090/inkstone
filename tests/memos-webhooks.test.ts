@@ -23,6 +23,8 @@ import {
   type MemoWebhookPayload,
 } from '../src/worker/memos/webhooks'
 import { memoListRoutes } from '../src/worker/routes/memos'
+import { memoBatchRoutes } from '../src/worker/routes/memos/batch'
+import { memoTagRoutes } from '../src/worker/routes/memos/tags'
 import { memoWebhookRoutes } from '../src/worker/routes/memos/webhooks'
 import { testBindings, testDurableObjectNamespace } from './doubles/bindings'
 import { makeD1 } from './doubles/d1-sqlite'
@@ -43,6 +45,8 @@ app.use('/api/*', async (c, next) => {
   await next()
 })
 app.route('/api/memos/webhooks', memoWebhookRoutes)
+app.route('/api/memos/batch', memoBatchRoutes)
+app.route('/api/memos/tags', memoTagRoutes)
 app.route('/api/memos', memoListRoutes)
 
 const pending: Promise<unknown>[] = []
@@ -459,6 +463,28 @@ describe('memo webhook delivery', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('delivery failed: network down'))
     const listed = await call('GET', '/api/memos')
     expect((await json<MemoListResponse>(listed)).items).toHaveLength(1)
+  })
+
+  it('emits updated activities for batch and tag governance writes', async () => {
+    await createWebhook()
+    const memo = await createMemo({ content: 'batch body' })
+    await flushWebhooks()
+
+    const batch = await call('POST', '/api/memos/batch', {
+      body: { ids: [memo.id], action: 'tag', tag: 'bulk' },
+    })
+    expect(batch.status).toBe(200)
+    await flushWebhooks()
+    expect(deliveryAt(1).payload.activityType).toBe('memos.memo.updated')
+    expect(deliveryAt(1).payload.memo.content).toContain('#bulk')
+
+    const renamed = await call('POST', '/api/memos/tags/rewrite', {
+      body: { from: 'bulk', to: 'renamed', action: 'rename' },
+    })
+    expect(renamed.status).toBe(200)
+    await flushWebhooks()
+    expect(deliveryAt(2).payload.activityType).toBe('memos.memo.updated')
+    expect(deliveryAt(2).payload.memo.content).toContain('#renamed')
   })
 
   it('persists failed deliveries, retries with the same message id, and supports manual retry', async () => {

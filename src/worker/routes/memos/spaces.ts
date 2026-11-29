@@ -12,6 +12,8 @@ import {
   type MemoSpaceDeleteMode,
   type MemoSpaceFields,
 } from '../../memos/spaces'
+import { MemosStore } from '../../memos/store'
+import { dispatchMemoWebhookEvent } from '../../memos/webhooks'
 
 function parseSpaceDeleteMode(value: string | undefined): MemoSpaceDeleteMode {
   if (value === undefined || value === '') return 'unfile'
@@ -43,8 +45,27 @@ memoSpaceRoutes.patch('/:id', async (c) => {
 
 memoSpaceRoutes.delete('/:id', async (c) => {
   const mode = parseSpaceDeleteMode(c.req.query('mode'))
-  const result = await deleteSpace(c.env.DB, c.get('userId'), c.req.param('id'), mode)
+  const userId = c.get('userId')
+  const store = new MemosStore(c.env.DB, userId)
+  const { results } = await c.env.DB.prepare(
+    'SELECT id FROM memos_items WHERE user_id = ?1 AND space_id = ?2 AND parent_id IS NULL',
+  ).bind(userId, c.req.param('id')).all<{ id: string }>()
+  const before = await Promise.all(results.map((row) => store.get(row.id)))
+  const result = await deleteSpace(c.env.DB, userId, c.req.param('id'), mode)
   if (!result.deleted) throw ApiError.notFound('Space not found')
   if (result.attachmentObjects.length) scheduleMemoObjectCleanup(c, result.attachmentObjects)
+  const origin = new URL(c.req.url).origin
+  for (const [index, row] of results.entries()) {
+    const memo = mode === 'delete' ? before[index] : await store.get(row.id)
+    if (!memo) continue
+    const delivery = dispatchMemoWebhookEvent(
+      c.env,
+      userId,
+      mode === 'delete' ? 'memos.memo.deleted' : 'memos.memo.updated',
+      memo,
+      origin,
+    )
+    try { c.executionCtx.waitUntil(delivery) } catch (error) { console.warn('[inkstone] Memo space webhook has no execution context', error); void delivery }
+  }
   return c.json({ ok: true })
 })

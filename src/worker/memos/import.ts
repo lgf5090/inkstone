@@ -30,6 +30,7 @@ import type {
   MemoImportIssue,
   MemoImportPlan,
   MemoImportSession,
+  Memo,
   MemoLocation,
   MemoSource,
   MemoState,
@@ -415,8 +416,16 @@ export async function commitMemoImport(
   userId: string,
   sessionId: string,
   policyInput: unknown,
+  onMemo?: (memo: Memo, activity: 'created' | 'updated') => void,
 ): Promise<MemoImportCommitReport> {
   const policy = parsePolicy(policyInput)
+  const notifyMemo = (memo: Memo, activity: 'created' | 'updated'): void => {
+    try {
+      onMemo?.(memo, activity)
+    } catch (error) {
+      console.warn('[inkstone] Imported memo webhook dispatch failed:', error)
+    }
+  }
   const session = await loadActiveSession(env, userId, sessionId)
   const prior = parseImportProgress(session.state_json)
   if (prior && prior.policy !== policy) {
@@ -572,10 +581,12 @@ export async function commitMemoImport(
             continue
           }
           progress.updated += 1
+          notifyMemo(result.memo, 'updated')
           targets.set(memo.uid, { id: own.id, state: memo.state, parentId: own.parent_id })
           progress.relationModes[memo.uid] = 'replace'
         } else {
           const memoRecord = await createMemoWithRetry(env.DB, userId, memo, targetId, parentId, spaceId, prepared.ids)
+          let importedMemo = memoRecord
           if (memo.pinned || memo.state === 'archived') {
             const finalized = await patchMemo(env.DB, userId, memoRecord.id, {
               rev: memoRecord.rev,
@@ -583,7 +594,8 @@ export async function commitMemoImport(
               state: memo.state,
               updatedAt: memo.updateTime,
             })
-            if (finalized.status !== 'updated') {
+            if (finalized.status === 'updated') importedMemo = finalized.memo
+            else {
               warnings.add({
                 code: 'state_not_applied',
                 path: recordPath(memo),
@@ -592,6 +604,7 @@ export async function commitMemoImport(
             }
           }
           progress.created += 1
+          notifyMemo(importedMemo, 'created')
           targets.set(memo.uid, { id: memoRecord.id, state: memo.state, parentId })
           progress.relationModes[memo.uid] = 'append'
         }
@@ -1529,7 +1542,7 @@ async function createMemoWithRetry(
   parentId: string | null,
   spaceId: string | null,
   attachmentIds: readonly string[],
-): Promise<{ id: string; rev: number }> {
+): Promise<Memo> {
   let targetId = id
   for (let attempt = 0; attempt < ID_ATTEMPTS; attempt++) {
     try {
@@ -1546,7 +1559,7 @@ async function createMemoWithRetry(
         createdAt: memo.createTime,
         updatedAt: memo.updateTime,
       })
-      return { id: created.id, rev: created.rev }
+      return created
     } catch (error) {
       if (error instanceof ApiError && error.status === 409 && attempt < ID_ATTEMPTS - 1) {
         targetId = newId()
