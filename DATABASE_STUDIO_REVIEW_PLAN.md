@@ -711,7 +711,7 @@ npm run build
 | UI-STOP-04 | P1 | TODO | - | - |
 | DATA-FIX-01~08 | P1 | TODO | - | - |
 | UI-FIX-01~04 | P1 | TODO | - | - |
-| RES-04 | P1/P2 | DONE | 待提交 | Agent 单步工具预算 6 项通过 |
+| RES-04 | P1/P2 | DONE | ae9e9f9d9 | Agent 单步工具预算 6 项通过 |
 | A11Y-01~06 | P1/P2 | TODO | - | - |
 | UI-RESP-01~02 | P2 | TODO | - | - |
 | PERF-UI-01 | P2 | TODO | - | - |
