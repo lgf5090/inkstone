@@ -113,7 +113,7 @@ describe('KanbanHeader progress bar scope', () => {
  * accessible name stays: an icon-only button still has to say what it does. The height arrives
  * either as the scale step or as the button-size role token, since both name the same 36/28px pair.
  */
-const MOBILE_TARGET = /\bsize-9\b|\bh-9\b|\bmin-h-9\b|h-\[var\(--btn-h-sm\)\]/
+const MOBILE_TARGET = /\bsize-11\b|\bsize-9\b|\bh-11\b|\bh-9\b|\bmin-h-9\b|h-\[var\(--btn-h-sm\)\]/
 const DESKTOP_TARGET = /\bmd:size-7\b|\bmd:h-7\b|md:h-\[var\(--btn-h-sm-compact\)\]/
 
 /**
@@ -181,7 +181,7 @@ describe('the sizes a finger needs in the header', () => {
     }
   })
 
-  it('keeps the row on the project scale, 36px on a phone and 28px on a desktop', () => {
+  it('keeps the row on the project scale, 44px on a phone and 28px on a desktop', () => {
     const rendered = renderHeader(allItems, rowProps)
     try {
       for (const label of [
