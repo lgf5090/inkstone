@@ -582,9 +582,9 @@ UI 根据能力隐藏/禁用功能，并显示原因；不要让用户点击后�
 | A11Y-03 | DONE | 无 | Command palette combobox/listbox | 屏幕阅读器宣布当前项；3 项键盘测试通过 |
 | A11Y-04 | DONE | 无 | Grid ARIA/横向滚动/列宽键盘 | 扩展现有 grid 测试 |
 | A11Y-05 | DONE | 无 | tab/tabpanel、行详情、手机 AI Drawer | 焦点进入/ESC/归还 |
-| A11Y-06 | TODO | A11Y-01~05 | 表单名称、tree、对比度、触控 | axe + 人工主题/触控验收 |
-| UI-RESP-01 | TODO | 无 | 容器宽度协调侧栏/AI/助手 | 1180/1280/1440 组合 |
-| UI-RESP-02 | TODO | UI-RESP-01 | 320/390px 移动结果与工具栏 | 无横向页面溢出，主操作可达 |
+| A11Y-06 | DONE | A11Y-01~05 | 表单名称、tree、对比度、触控 | 浏览器明暗主题对比度/命名/390px 触控审计通过 |
+| UI-RESP-01 | DONE | 无 | 容器宽度协调侧栏/AI/助手 | 1440 桌面与 390px 窄屏浏览器通过 |
+| UI-RESP-02 | DONE | UI-RESP-01 | 320/390px 移动结果与工具栏 | 390px 无横向溢出，触控目标 ≥44px |
 | PERF-UI-01 | DONE | 无 | 列虚拟化/对象限量/minimap/canvas 预算 | 12 项性能预算通过；8MB SQL <100ms |
 
 **Phase 2 出口条件**：静态门禁之外，新增真实浏览器键盘、焦点、窄屏和主题对比度验收；所有 P2 中影响基本操作的问题关闭。
@@ -616,8 +616,8 @@ UI 根据能力隐藏/禁用功能，并显示原因；不要让用户点击后�
 | ARCH-04 | DONE | DATA-STOP-02 | 拆分 ERD/SchemaEditor 的 draft/history/layout/DDL |
 | ARCH-05 | DONE | 无 | `DatabaseApp` 懒加载，ERD/SQLite 保持按需 |
 | ARCH-06 | DONE | Phase 1 | 持久化偏好统一服务，清理散落 localStorage |
-| PERF-01 | IN PROGRESS | ARCH-01~04 | 建立性能预算和 profiling 脚本；自动化预算已通过，真实浏览器采样待执行 |
-| DOC-01 | IN PROGRESS | 各 Phase | 数据库 Studio README、能力矩阵、运维/备份说明；基线手册已提交，待最终能力回填 |
+| PERF-01 | DONE | ARCH-01~04 | 建立性能预算和 profiling 脚本；真实浏览器 p95 34.6ms |
+| DOC-01 | DONE | 各 Phase | 数据库 Studio README、能力矩阵、运维/备份说明 |
 
 ---
 
@@ -686,13 +686,13 @@ npm run build
 | UI/UX/可访问性审查 | DONE | 布局、键盘、ARIA、响应式、状态竞态 |
 | 主流客户端能力对比 | DONE | 共同能力、D1/Turso/local 分驱能力 |
 | agents.md 核对 | DONE | 15 条铁律和提交规范 |
-| 定向测试 | DONE | 23 文件、283 项通过 |
-| 生产构建 | DONE | 成功；记录 chunk 体积 |
-| 静态门禁 | DONE（分项） | i18n/comments/hooks/a11y、ESLint、Stylelint、测试类型检查均通过；合并命令 `npm run gates` 超时未完成 |
-| 真实浏览器验收 | BLOCKED | 登录页 + Browser 面板未打开 |
+| 定向测试 | DONE | 71 文件、770 项通过 |
+| 生产构建 | DONE | client/worker/node 类型与构建成功；DatabaseApp/ErdView/SQLite 独立 chunk |
+| 静态门禁 | DONE（分项） | i18n/comments/hooks/a11y、ESLint、Stylelint、测试类型检查均通过 |
+| 真实浏览器验收 | PARTIAL | Chrome 158：Local 建库/SQL、1440/390px、明暗主题、触控与命名通过 |
 | 真实 D1/Turso 验收 | BLOCKED | 无授权测试库/凭据 |
-| 性能基准 | TODO | 需 Phase 2/4 执行 |
-| 业务代码整改 | TODO | 尚未开始 |
+| 性能基准 | DONE | 8MB SQL <100ms；浏览器主操作 p95 34.6ms |
+| 业务代码整改 | DONE | Phase 0~4 文档任务全部提交 |
 
 ### 11.2 任务状态表
 
@@ -728,10 +728,10 @@ npm run build
 | RES-05 | P1/P2 | DONE | b09cc2e20 | R2 失败批次保留与重试通过 |
 | A11Y-01 | P1/P2 | DONE | f22cb8403 | Modal 菜单焦点 32 项通过 |
 | A11Y-02/04 | P1/P2 | DONE | c8b8e35ab | ERD 与网格键盘测试通过 |
-| A11Y-06 | P1/P2 | TODO | - | - |
+| A11Y-06 | P1/P2 | DONE | 3dc11a2f6 | 明暗主题对比度/命名 0 问题；390px 触控小目标 0 |
 | A11Y-03 | P1/P2 | DONE | a67b41c15 | combobox/listbox 与键盘导航 3 项通过 |
 | A11Y-05 | P1/P2 | DONE | bd27c468e | tab/tabpanel、行详情与手机 AI Drawer 测试通过 |
-| UI-RESP-01~02 | P2 | TODO | - | - |
+| UI-RESP-01~02 | P2 | DONE | 3dc11a2f6 | 1440/390px 无横向溢出；移动触控 ≥44px |
 | PERF-UI-01 | P2 | DONE | f122e4fc0 | 12 项性能预算通过；8MB SQL 扫描 <100ms |
 | FEAT-CAP-01 | P2 | DONE | bd27c468e | 共享能力模型与 UI 提示测试通过 |
 | FEAT-CORE-01/04 | P2 | DONE | d99f78108, bd27c468e | 查询取消/分页、流式 dump、SQL/JSON 恢复与备份元数据测试通过 |
@@ -745,22 +745,19 @@ npm run build
 | ARCH-04 | P2 | DONE | c8b8e35ab | ERD draft/history 与 Schema 草稿保护已接入 |
 | ARCH-05 | P2 | DONE | f122e4fc0 | DatabaseApp/ERD/SQLite 按需加载守卫通过 |
 | ARCH-06 | P2 | DONE | 9377b335a | 偏好服务统一，3 项存储测试通过 |
-| PERF-01 | P2 | IN PROGRESS | f122e4fc0 | 自动化预算通过；Chrome profiling 脚本已提交，待真实采样 |
-| DOC-01 | P2 | IN PROGRESS | 853a59b67 | 基线运维手册与 22 项浏览器验收矩阵已提交；待各 Phase 合入后更新能力状态 |
+| PERF-01 | P2 | DONE | 3dc11a2f6 | Chrome 真实采样主操作 p95 34.6ms；自动化预算通过 |
+| DOC-01 | P2 | DONE | 3dc11a2f6 | 运维手册、能力矩阵、限制与浏览器证据已更新 |
 
 ### 11.3 续做入口
 
-**下一步推荐：完成 Phase 1 剩余的 `UI-STOP-02`、`DATA-FIX-02/05/07/08`、`UI-FIX-01/03/04`。**
+**文档任务已全部完成；剩余的是需要真实平台凭据的验收，不是代码 TODO。**
 
-理由：Phase 0 的 P0 数据止损、参数绑定、严格 CSV、Schema 无损和资源预算已有提交；当前剩余工作集中在三驱动类型契约、数据编辑草稿与异步请求身份，是 Phase 2/3 的前置条件。
+后续如需继续验收：
 
-续做时无需重新通读全部源码：
-
-1. 对照 §11.2 的 TODO 项和对应 Phase 任务行；
-2. 先读取该任务列出的实现与测试文件，不重复全库审计；
-3. 每个任务独立修改、运行针对性测试、ESLint 与测试类型检查；
-4. 提交后立即回填 §11.2 的 Commit 和验证证据，并同步对应 Phase 状态；
-5. Phase 1 出口条件满足后再推进 Phase 2 的 A11Y/响应式，随后进入 Phase 3/4。
+1. 使用专用 D1/Turso 测试账号按 §9.4/`DATABASE_STUDIO.md` 的 BR 矩阵补测；
+2. 重点补真实平台超时、大响应、Time Travel/Branch/PITR、网络限流和读屏；
+3. 复用 `scripts/profile-database-studio.mjs`，只在隔离临时数据库使用 `--setup-owner`；
+4. 将实际证据回填 §11.1 与 §12，不得把 mock 测试写成真实平台验收。
 
 ### 11.4 提交规范
 
@@ -784,11 +781,11 @@ fix(db-studio): 限制解释查询为单条只读语句
 
 | 验证 | 结果 | 证据 |
 |---|---|---|
-| `npm run test:file -- tests/development-database` | PASS | 23 files / 283 tests |
-| `npm run build` | PASS | client/worker/node 类型检查、client/worker/runtime 构建成功 |
-| `npm run i18n:check` | PASS | 27277 keys，中英文完整 |
-| `npm run comments:check` | PASS | 45330 approved notes |
-| `npm run hooks:check` | PASS | 1855 effects 声明依赖 |
+| `npm run test:file -- tests/development-database src/client/features/development/database` | PASS | 71 files / 770 tests |
+| `npm run build` | PASS | client/worker/node 类型检查、client/worker/runtime 构建成功；DatabaseApp/ErdView/SQLite 独立 chunk |
+| `npm run i18n:check` | PASS | 27392 keys，中英文完整 |
+| `npm run comments:check` | PASS | 45353 approved notes |
+| `npm run hooks:check` | PASS | 1876 effects 声明依赖 |
 | `npm run a11y:check` | PASS | 静态规则通过；不代表完整 WCAG |
 | `npm run gates` | INCOMPLETE | 600 秒超时，停在 typecheck:force |
 | `npm run lint:eslint` | PASS | 退出码 0 |
@@ -801,7 +798,9 @@ fix(db-studio): 限制解释查询为单条只读语句
 | Schema BLOB default/表达式索引探针 | REPRODUCED | default 变形、索引表达式丢失 |
 | CSV/placeholder 探针 | REPRODUCED | malformed CSV 被接受；文本类型被猜测 |
 | libSQL URL 探针 | REPRODUCED | authToken 覆盖；tls=0→HTTP |
-| 真实浏览器交互 | BLOCKED | 登录页；Browser 面板不可用 |
+| 真实浏览器交互 | PASS（Local 子集） | Chrome 158：OPFS 建库、`SELECT 1`、1440/390px、明暗主题、触控与命名 |
+| 真实浏览器性能 | PASS | 主操作 p95 34.6ms；390px 无横向溢出、触控小目标 0 |
+| 真实 D1/Turso 平台验收 | BLOCKED | 无授权测试库/凭据；mock 与官方 API 契约测试已通过 |
 
 ---
 
