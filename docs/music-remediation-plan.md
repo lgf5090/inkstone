@@ -110,7 +110,7 @@
 | F19 | P3 | 歌词海报 | DONE | 5aff08287 |
 | F20 | P3 | 一起听 | DONE | db773125d |
 | F21 | P2 | 播客云端单集进度/标记已听 | DONE | 44db4b1a3 + 86138d09a |
-| F22 | P2 | 播客更新提醒/自动缓存 | TODO | - |
+| F22 | P2 | 播客更新提醒/自动缓存 | DONE | 6e74f5ada |
 | F23 | P2 | MV 下载/上下首 | DONE | f9aab9da6 |
 | F24 | P2 | 云盘移动/重命名/回收站 | DONE | df1aae4e3 |
 | F25 | P2 | 重复文件检测/健康扫描 | DONE | 5aff08287 |
@@ -230,6 +230,7 @@
 - F05 真机验收探针：Chrome 158 在安全上下文创建的真实 `HTMLAudioElement.remote` 存在且初始为 `disconnected`；通过 CDP 真实鼠标事件触发 `remote.prompt()` 返回 `NotAllowedError: The prompt was dismissed.`，当前环境没有可连接的 Chromecast/AirPlay/远程播放设备，因此 F05 继续标记 WIP，不宣称真机通过。
 - `db773125d`：WP11 完成 F20：以本地协作歌单为一起听房间，owner 控制、accepted editor 跟随；新增版本化房间状态、15 秒心跳/45 秒过期、实时 SyncHub 事件、播放位置同步、自动播放拒绝处理、离开关闭、成员撤销定向通知、删歌单通知和定时清理。联合音乐套件 84 文件 / 734 用例通过，清理与生命周期定点 10 项、类型、ESLint、i18n/comments/hooks/a11y 和生产构建通过。生产 Worker + 外部 Chrome 房主 UI 与真实双账号 API 实测创建房间、双方看到同一曲目、播放状态同步、Leave 后房间关闭、移除 editor 后其 GET 返回 404；1440/768/375 无横向溢出、无页面异常。
 - `df1aae4e3`：WP11 完成 F24：WebDAV MOVE 与 Alist fs/move 支持已导入曲目移动/重命名，保持曲目 ID 并事务迁移歌词、AI 歌词和音源覆盖，数据库失败时反向补偿；R2 新增 deleted_at 软删除、恢复、彻底删除、回收站视图与迁移 492/493，活跃库查询隐藏回收站数据且备份排除。最终音乐套件 84 文件 / 737 用例、Schema/迁移 52 项、普通类型检查、i18n/comments/hooks/a11y/ESLint/Stylelint 与生产构建通过；`typecheck:force` 超过 10 分钟工具上限，已停止而未伪报通过。生产 Worker + 外部 Chrome 以真实 16,044 字节 WAV 验证软删除后配额不变、回收站可见、恢复后回到文件列表、彻底删除后字节精确减少 16,044；1440/768/375 无横向溢出、无页面异常，并修复 375px 回收站行标题被按钮挤没的问题。
+- `6e74f5ada`：WP11 完成 F22：播客订阅同步落库，新增每节目更新提醒/自动缓存开关、30 分钟到期检查、首轮水位、幂等站内通知、Web Push 通用计数、服务端下载队列与退订取消；通知中心支持打开播客。最终音乐套件 85 文件 / 743 用例、Schema/迁移与 F22 定点 33 项、普通类型检查、i18n/comments/hooks/a11y/ESLint/Stylelint 与生产构建通过。生产 Worker + 外部 Chrome 以 mocked Provider 验证两个开关分别发送 `notifyEnabled`/`autoCache` 请求并保持状态，1440/768/375 无横向溢出、无页面异常；真实上游发布与推送由调度/路由测试覆盖，未使用个人账号外发。
 
 ## 兼容表面移除窗口
 
