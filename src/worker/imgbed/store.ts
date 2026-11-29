@@ -249,6 +249,7 @@ export interface InsertFileInput {
   isChunked?: boolean
   parts?: ImgbedPart[] | null
   uploaderId: string | null
+  galleryPublished?: boolean
   viewCount?: number
   bandwidthBytes?: number
   createdAt: number
@@ -260,8 +261,8 @@ export async function insertFile(db: D1Database, file: InsertFileInput): Promise
     `INSERT INTO imgbed_files (
        id, object_key, file_name, file_type, category, thumbnail_key, file_size_bytes, sha256, width, height, upload_ip,
        upload_address, list_type, label, directory, source, external_link, channel, channel_name, channel_id,
-       is_chunked, parts, uploader_id, view_count, bandwidth_bytes, created_at, updated_at
-     ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?26)
+       is_chunked, parts, uploader_id, gallery_published, view_count, bandwidth_bytes, created_at, updated_at
+     ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?27)
      ON CONFLICT(id) DO UPDATE SET
        object_key=excluded.object_key, file_name=excluded.file_name, file_type=excluded.file_type, category=excluded.category,
        thumbnail_key=excluded.thumbnail_key, file_size_bytes=excluded.file_size_bytes, sha256=excluded.sha256, width=excluded.width, height=excluded.height,
@@ -270,13 +271,13 @@ export async function insertFile(db: D1Database, file: InsertFileInput): Promise
        source=excluded.source, external_link=excluded.external_link, channel=excluded.channel,
        channel_name=excluded.channel_name, channel_id=excluded.channel_id,
        is_chunked=excluded.is_chunked, parts=excluded.parts,
-       uploader_id=excluded.uploader_id, view_count=excluded.view_count, bandwidth_bytes=excluded.bandwidth_bytes,
+       uploader_id=excluded.uploader_id, gallery_published=excluded.gallery_published, view_count=excluded.view_count, bandwidth_bytes=excluded.bandwidth_bytes,
        deleted_at=NULL, updated_at=excluded.updated_at`,
   ).bind(
     file.id, file.objectKey, file.fileName, file.fileType, file.category ?? categoryFor(file.fileType, file.fileName), file.thumbnailKey ?? '', file.sizeBytes, file.sha256 ?? null, file.width, file.height,
     file.uploadIp, file.uploadAddress, file.listType ?? 'None', file.label ?? 'None', directory,
     file.source, file.externalLink ?? null, file.channel, file.channelName, file.channelId,
-    file.isChunked ? 1 : 0, file.parts ? JSON.stringify(file.parts) : null, file.uploaderId,
+    file.isChunked ? 1 : 0, file.parts ? JSON.stringify(file.parts) : null, file.uploaderId, file.galleryPublished === false ? 0 : 1,
     file.viewCount ?? 0, file.bandwidthBytes ?? 0, file.createdAt,
   ).run()
 }
@@ -459,6 +460,13 @@ function buildListWhere(query: ImgbedListQuery, dirPrefix: string, includeDirect
   }
   if (query.favorite === true) clauses.push('f.favorite = 1')
   if (query.pinned === true) clauses.push('f.pinned = 1')
+  if (query.galleryPublishedOnly === true || query.published === true) clauses.push('f.gallery_published = 1')
+  if (query.published === false) clauses.push('f.gallery_published = 0')
+  if (query.shared === true) clauses.push(`EXISTS (SELECT 1 FROM imgbed_share_tokens sh WHERE sh.file_id = f.id AND sh.revoked_at IS NULL AND (sh.expires_at IS NULL OR sh.expires_at > CAST(strftime('%s','now') AS INTEGER) * 1000))`)
+  if (query.untagged === true) clauses.push('NOT EXISTS (SELECT 1 FROM imgbed_file_tags ut WHERE ut.file_id = f.id)')
+  if (query.duplicate === true) clauses.push("f.sha256 IS NOT NULL AND f.sha256 <> '' AND EXISTS (SELECT 1 FROM imgbed_files du WHERE du.sha256 = f.sha256 AND du.id <> f.id AND du.deleted_at IS NULL)")
+  if (typeof query.minSizeBytes === 'number' && Number.isFinite(query.minSizeBytes)) clauses.push(`f.file_size_bytes >= ${bind(Math.max(0, query.minSizeBytes))}`)
+  if (query.albumId) clauses.push(`EXISTS (SELECT 1 FROM imgbed_album_files af WHERE af.album_id = ${bind(query.albumId)} AND af.file_id = f.id)`)
   const tagPrefix = String(query.tagPrefix ?? '').trim()
   if (tagPrefix) {
     const tagPattern = `${tagPrefix.replace(/[%_\\]/g, '\\$&')}/%`

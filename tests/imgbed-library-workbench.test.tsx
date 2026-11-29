@@ -6,6 +6,11 @@ import { initI18n, setLocale, t } from '../src/client/lib/i18n'
 import { renderElement, type RenderedElement } from '../src/client/lib/test-render'
 import { LibraryPage } from '../src/client/features/imgbed/library/LibraryPage'
 
+vi.mock('../src/client/components/overlay', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/client/components/overlay')>()
+  return { ...actual, prompt: vi.fn(async () => 'My view') }
+})
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 }
@@ -71,13 +76,14 @@ function mockLibrary(options: { file?: ImgbedFile; flags?: () => Promise<Respons
     if (url.includes('/api/imgbed/manage/list')) return jsonResponse(listResult(file))
     if (url.includes('/api/imgbed/manage/sidebar')) return jsonResponse(sidebar)
     if (url.includes('/api/imgbed/ai/tags')) return jsonResponse({ enabled: false })
-    if (url.includes('/api/imgbed/manage/files/flags')) return options.flags ? options.flags() : jsonResponse({})
+    if (url.includes('/api/imgbed/manage/files/flags')) return options.flags ? options.flags() : jsonResponse({ ok: true, updated: 1 })
+    if (url.includes('/api/imgbed/manage/files/access')) return jsonResponse({ results: [{ id: file.id, ok: true }] })
     if (url.includes('/api/imgbed/manage/files/publish')) return jsonResponse({ results: [{ id: file.id, ok: true }] })
     if (url.includes('/api/imgbed/manage/shares') && method === 'GET') return jsonResponse({ shares: options.shares ?? [] })
     if (url.includes('/api/imgbed/manage/shares') && method === 'POST') return jsonResponse({ share: { id: 'share-1' }, token: 'valid-token', url: '/imgbed/share/valid-token' }, 201)
     if (url.includes('/api/imgbed/manage/albums') && method === 'GET') return jsonResponse({ albums: options.albums ?? [{ id: 'album-1', name: 'Trips', description: '', coverFileId: null, fileCount: 3, hasPublicShare: false, shareHasPassword: false, shareExpiresAt: null, createdAt: 1, updatedAt: 1 }] })
     if (url.includes('/api/imgbed/manage/albums/album-1/cover')) return jsonResponse({ album: { id: 'album-1', coverFileId: file.id } })
-    if (url.includes('/api/imgbed/manage/tags')) return jsonResponse({ results: [{ tags: file.tags }] })
+    if (url.includes('/api/imgbed/manage/tags')) return jsonResponse({ results: [{ id: file.id, tags: file.tags, ok: true }] })
     return jsonResponse({})
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -99,11 +105,13 @@ function dialog(): HTMLElement {
 describe('imgbed library workbench', () => {
   it('keeps active flags and aggregate badges visible without hover and opens their managers', async () => {
     const fetchMock = await renderLibrary()
-    expect(card().querySelector('[data-card-status="favorite"]')?.textContent).toContain(t('imgbed.library.favorite'))
-    expect(card().querySelector('[data-card-status="pinned"]')?.textContent).toContain(t('imgbed.library.pinned'))
-    expect(card().querySelector('[data-card-status="share"]')?.textContent).toContain('1')
-    expect(card().querySelector('[data-card-status="gallery"]')?.textContent).toContain('Gallery visible')
-    expect(card().querySelector('[data-card-status="album"]')?.textContent).toContain('2')
+    expect(card().querySelector('[data-card-status="favorite"]')?.getAttribute('aria-label')).toBe(t('imgbed.library.unfavorite'))
+    expect(card().querySelector('[data-card-status="pinned"]')?.getAttribute('aria-label')).toBe(t('imgbed.library.unpin'))
+    expect(card().querySelector('[data-card-status="share"]')?.getAttribute('aria-label')).toContain('1')
+    expect(card().querySelector('[data-card-status="gallery"]')?.getAttribute('aria-label')).toContain('Gallery visible')
+    expect(card().querySelector('[data-card-status="album"]')?.getAttribute('aria-label')).toContain('2')
+    expect(card().querySelector('[data-card-status="share"]')?.textContent).toBe('')
+    expect(card().querySelector('[data-card-status="share"]')?.closest('[data-tooltip-button]')).not.toBeNull()
     expect(card().querySelector('[data-card-actions]')?.className).not.toContain('opacity-0')
     for (const action of ['favorite', 'pinned', 'share', 'gallery', 'album', 'copy', 'tags', 'more']) {
       expect(card().querySelector(`[data-card-action="${action}"]`)).not.toBeNull()
@@ -133,7 +141,7 @@ describe('imgbed library workbench', () => {
     await act(async () => { rejectFlags!(new Error('offline')) })
     await settle(() => !favorite.disabled)
     expect(favorite.getAttribute('aria-pressed')).toBe('true')
-    expect(card().querySelector('[data-card-status="favorite"]')?.textContent).toContain(t('imgbed.library.favorite'))
+    expect(card().querySelector('[data-card-status="favorite"]')?.getAttribute('aria-label')).toBe(t('imgbed.library.unfavorite'))
   })
 
   it('uses the same Menu rows for More, right-click and keyboard context menu', async () => {
@@ -198,10 +206,61 @@ describe('imgbed library workbench', () => {
     expect([...dialog().querySelectorAll<HTMLButtonElement>('button')].some((button) => button.textContent === 'Close')).toBe(true)
   })
 
+  it('applies smart filters and restores a saved view after reload', async () => {
+    const fetchMock = await renderLibrary()
+    await click([...rendered!.container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Smart filters')!)
+    await settle(() => dialog().textContent?.includes('Smart filters') ?? false)
+    await click(dialog().querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Shared"]')!)
+    const published = dialog().querySelector<HTMLElement>('select[aria-label="Gallery publication"]') as unknown as HTMLSelectElement
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set
+    await act(async () => { setter!.call(published, 'no'); published.dispatchEvent(new Event('change', { bubbles: true })) })
+    await click([...dialog().querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Apply filters')!)
+    await settle(() => fetchMock.mock.calls.some(([url]) => String(url).includes('/manage/list') && String(url).includes('shared=true') && String(url).includes('published=false')))
+  })
+
+  it('hydrates the active saved view from local storage', async () => {
+    const view = {
+      id: 'view-1', name: 'Shared drafts', dir: '', search: 'photo', sort: 'size', access: 'blocked',
+      filters: { quick: 'favorite', type: 'image', channelName: '', tag: 'travel', shared: true, published: 'no', untagged: true, duplicate: false, minSizeMB: '2', albumId: 'album-1' },
+    }
+    localStorage.setItem('inkstone.imgbed.savedViews', JSON.stringify([view]))
+    localStorage.setItem('inkstone.imgbed.activeView', view.id)
+    const fetchMock = await renderLibrary()
+    await settle(() => fetchMock.mock.calls.some(([url]) => String(url).includes('/manage/list') && String(url).includes('albumId=album-1')))
+    const url = String(fetchMock.mock.calls.find(([input]) => String(input).includes('/manage/list'))![0])
+    expect(url).toContain('favorite=true')
+    expect(url).toContain('published=false')
+    expect(url).toContain('minSizeBytes=2097152')
+    expect((rendered!.container.querySelector<HTMLElement>('select[aria-label="Saved views"]') as unknown as HTMLSelectElement).value).toBe(view.id)
+  })
+
+  it('persists and immediately applies a newly saved view', async () => {
+    await renderLibrary()
+    await click([...rendered!.container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Save view')!)
+    await settle(() => Boolean(localStorage.getItem('inkstone.imgbed.activeView')))
+    expect((rendered!.container.querySelector<HTMLElement>('select[aria-label="Saved views"]') as unknown as HTMLSelectElement).value)
+      .toBe(localStorage.getItem('inkstone.imgbed.activeView'))
+  })
+
+  it('runs bulk favorite and album actions in one request each', async () => {
+    const fetchMock = await renderLibrary()
+    await click(card().querySelector<HTMLButtonElement>('[role="checkbox"]')!)
+    await settle(() => Boolean(document.querySelector('[data-bulk-action="favorite"]')))
+    await click(document.querySelector<HTMLButtonElement>('[data-bulk-action="favorite"]')!)
+    await settle(() => fetchMock.mock.calls.some(([url, init]) => String(url).includes('/files/flags') && init?.method === 'POST'))
+    const flags = fetchMock.mock.calls.find(([url, init]) => String(url).includes('/files/flags') && init?.method === 'POST')!
+    expect(JSON.parse(String(flags[1]?.body))).toEqual({ ids: [baseFile.id], favorite: true })
+
+    await click(document.querySelector<HTMLButtonElement>('[data-bulk-action="album"]')!)
+    await settle(() => dialog().textContent?.includes('Trips') ?? false)
+    await click([...dialog().querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Trips'))!)
+    await settle(() => fetchMock.mock.calls.some(([url, init]) => String(url).includes('/albums/album-1/files') && init?.method === 'POST'))
+  })
+
   it('publishes or removes a file from the gallery through the real API', async () => {
     const fetchMock = await renderLibrary()
     const gallery = card().querySelector<HTMLButtonElement>('[data-card-action="gallery"]')!
-    expect(gallery.getAttribute('aria-label')).toBe('Remove from gallery')
+    expect(gallery.getAttribute('aria-label')).toContain('Remove from gallery')
     await click(gallery)
     await settle(() => fetchMock.mock.calls.some(([url, init]) => String(url).includes('/files/publish') && init?.method === 'POST'))
     const call = fetchMock.mock.calls.find(([url, init]) => String(url).includes('/files/publish') && init?.method === 'POST')!

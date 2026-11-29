@@ -437,6 +437,13 @@ export interface ImgbedListQuery {
   channelName?: string[]
   favorite?: boolean
   pinned?: boolean
+  galleryPublishedOnly?: boolean
+  shared?: boolean
+  published?: boolean
+  untagged?: boolean
+  duplicate?: boolean
+  minSizeBytes?: number
+  albumId?: string
   tagPrefix?: string
   createdFrom?: number
   createdTo?: number

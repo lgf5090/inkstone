@@ -1,4 +1,5 @@
 import { Hono, type Context } from 'hono'
+import { getCookie } from 'hono/cookie'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { verifyPassword } from '../lib/password'
@@ -184,6 +185,7 @@ imgbedPublicRoutes.get('/public/list', async (c) => {
     tagPrefix: url.searchParams.get('tag') ?? undefined,
     fileType: type ? [type] : undefined,
     accessStatus: ['normal'],
+    galleryPublishedOnly: true,
     sort: sort === 'size' || sort === 'fileName' || sort === 'rawName' ? sort : 'time',
     sortOrder: sortOrder === 'asc' ? 'asc' : 'desc',
     afterCreatedAt: url.searchParams.has('afterCreatedAt') ? Number(url.searchParams.get('afterCreatedAt')) : undefined,

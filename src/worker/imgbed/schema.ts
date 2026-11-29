@@ -219,6 +219,8 @@ export const IMGBED_SCHEMA_STATEMENTS: readonly string[] = [
      ON imgbed_files(favorite, created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_imgbed_files_pinned
      ON imgbed_files(pinned, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_imgbed_files_gallery_published
+     ON imgbed_files(gallery_published, deleted_at)`,
   `CREATE INDEX IF NOT EXISTS idx_imgbed_files_deleted_at
      ON imgbed_files(deleted_at, id)`,
 

@@ -183,6 +183,9 @@ export function OthersSettingsForm(): ReactElement {
           <SettingRow title={t('imgbed.settings.show_public_tags')} description={t('imgbed.settings.show_public_tags_hint')}>
             <Switch checked={value.publicBrowse.showTags} onChange={(next) => setValue({ ...value, publicBrowse: { ...value.publicBrowse, showTags: next } })} label={t('imgbed.settings.show_public_tags')} />
           </SettingRow>
+          <SettingRow title={t('imgbed.settings.auto_publish')} description={t('imgbed.settings.auto_publish_hint')}>
+            <Switch checked={value.publicBrowse.autoPublish} onChange={(next) => setValue({ ...value, publicBrowse: { ...value.publicBrowse, autoPublish: next } })} label={t('imgbed.settings.auto_publish')} />
+          </SettingRow>
         </SettingsSection>
         <SettingsSection title={t('imgbed.settings.random_api')}>
           <SettingRow title={t('imgbed.settings.enabled')}>
@@ -231,7 +234,7 @@ export function SecuritySettingsForm(): ReactElement {
       <div className="grid gap-3 md:grid-cols-2">
         <Field label={t('imgbed.settings.white_list_mode')}><Switch checked={value.access.whiteListMode} onChange={(next) => setValue({ ...value, access: { ...value.access, whiteListMode: next } })} label={t('imgbed.settings.enabled')} /></Field>
         <Field label={t('imgbed.settings.allowed_domains')}><Input value={value.access.allowedDomains} onChange={(event) => setValue({ ...value, access: { ...value.access, allowedDomains: event.target.value } })} placeholder={t('imgbed.settings.domains_placeholder')} /></Field>
-        <Field label={t('imgbed.settings.allowed_client_origins')} hint={t('imgbed.settings.allowed_client_origins_hint')}><Input value={value.access.allowedClientOrigins.join(', ')} onChange={(event) => setValue({ ...value, access: { ...value.access, allowedClientOrigins: event.target.value.split(',').map((item) => item.trim()).filter(Boolean) } })} placeholder="app://obsidian.md, http://localhost:36677" /></Field>
+        <Field label={t('imgbed.settings.allowed_client_origins')} hint={t('imgbed.settings.allowed_client_origins_hint')}><Input value={value.access.allowedClientOrigins.join(', ')} onChange={(event) => setValue({ ...value, access: { ...value.access, allowedClientOrigins: event.target.value.split(',').map((item) => item.trim()).filter(Boolean) } })} placeholder={t('imgbed.settings.client_origins_placeholder')} /></Field>
         <Field label={t('imgbed.settings.image_transform')}><Switch checked={value.access.imageTransformEnabled} onChange={(next) => setValue({ ...value, access: { ...value.access, imageTransformEnabled: next } })} label={t('imgbed.settings.enabled')} /></Field>
         <Field label={t('imgbed.settings.allowed_sizes')}><Input value={value.access.imageTransformAllowedSizes} onChange={(event) => setValue({ ...value, access: { ...value.access, imageTransformAllowedSizes: event.target.value } })} placeholder={t('imgbed.settings.sizes_placeholder')} /></Field>
         <Field label={t('imgbed.settings.moderation')} className="md:col-span-2"><Switch checked={value.moderate.enabled} onChange={(next) => setValue({ ...value, moderate: { ...value.moderate, enabled: next } })} label={t('imgbed.settings.enabled')} /></Field>

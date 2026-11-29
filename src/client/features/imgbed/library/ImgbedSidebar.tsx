@@ -16,9 +16,18 @@ export interface ImgbedFilters {
   type: string
   channelName: string
   tag: string
+  shared: boolean
+  published: 'any' | 'yes' | 'no'
+  untagged: boolean
+  duplicate: boolean
+  minSizeMB: string
+  albumId: string
 }
 
-const DEFAULT_FILTERS: ImgbedFilters = { quick: 'all', type: '', channelName: '', tag: '' }
+const DEFAULT_FILTERS: ImgbedFilters = {
+  quick: 'all', type: '', channelName: '', tag: '', shared: false,
+  published: 'any', untagged: false, duplicate: false, minSizeMB: '', albumId: '',
+}
 const TAG_STORAGE_KEY = 'inkstone.imgbed.tagCollapsed'
 const ACTIVITY_DAYS = 120
 const CHART_STROKES = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)']
@@ -115,7 +124,7 @@ export function ImgbedSidebar({ data, loading, filters, onChange }: {
         <SectionLabel>{t('imgbed.library.filter_quick')}</SectionLabel>
         <p className="px-2 pb-1 text-[length:var(--text-9)] text-[var(--text-quaternary)]">{t('imgbed.library.counts_scope')}</p>
         <div className="space-y-0.5">
-          <SidebarRow icon={null} label={t('imgbed.public.all')} count={counts?.all} active={filters.quick === 'all' && !filters.type && !filters.channelName && !filters.tag} onClick={() => onChange({ quick: 'all', type: '', channelName: '', tag: '' })} />
+          <SidebarRow icon={null} label={t('imgbed.public.all')} count={counts?.all} active={filters.quick === 'all' && !filters.type && !filters.channelName && !filters.tag && !filters.shared && filters.published === 'any' && !filters.untagged && !filters.duplicate && !filters.minSizeMB && !filters.albumId} onClick={() => onChange(DEFAULT_FILTERS)} />
           <SidebarRow icon={<Star size={13} className="text-[var(--warning)]" />} label={t('imgbed.library.favorite')} count={counts?.favorite} active={filters.quick === 'favorite'} onClick={() => onChange({ quick: filters.quick === 'favorite' ? 'all' : 'favorite' })} />
           <SidebarRow icon={<Pin size={13} className="text-[var(--warning)]" />} label={t('imgbed.library.pinned')} count={counts?.pinned} active={filters.quick === 'pinned'} onClick={() => onChange({ quick: filters.quick === 'pinned' ? 'all' : 'pinned' })} />
         </div>
@@ -156,7 +165,7 @@ export function ImgbedSidebar({ data, loading, filters, onChange }: {
             )}
         </div>
       </section>
-      {filters.quick !== 'all' || filters.type || filters.channelName || filters.tag ? (
+      {filters.quick !== 'all' || filters.type || filters.channelName || filters.tag || filters.shared || filters.published !== 'any' || filters.untagged || filters.duplicate || filters.minSizeMB || filters.albumId ? (
         <button type="button" onClick={() => onChange(DEFAULT_FILTERS)} className="flex min-h-10 items-center justify-center rounded-[var(--r-md)] border border-[var(--border-subtle)] text-[length:var(--text-11)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]">{t('imgbed.library.clear_filter')}</button>
       ) : null}
     </div>

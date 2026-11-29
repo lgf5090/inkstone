@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactElement, type PointerEvent as ReactPointerEvent } from 'react'
 import { downloadZip } from 'client-zip'
-import { ArrowLeft, Copy, Download, ExternalLink, Eye, FileText, Folder, FolderInput, Image, Images, Link2, ListFilter, Maximize2, MoreHorizontal, PanelLeft, Pencil, Pin, QrCode, RefreshCw, ScanLine, Search, Star, Tag, Trash2, X } from 'lucide-react'
+import { ArrowLeft, Copy, Download, ExternalLink, Eye, FileText, Folder, FolderInput, Image, Images, Link2, ListFilter, Maximize2, MoreHorizontal, PanelLeft, Pencil, Pin, QrCode, RefreshCw, Save, ScanLine, Search, Star, Tag, Trash2, X } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import type { ImgbedFile, ImgbedListResult } from '@shared/imgbed/model'
 import { formatImgbedLink, imgbedChannelDisplayName, imgbedChannelLabel } from '@shared/imgbed/model'
 import type { AssistantPageContext } from '@shared/assistant'
 import type { MessageKey } from '@shared/locales/en-US'
 import { Button, Badge, IconButton } from '../../../components/primitives'
-import { Checkbox, Input, Select } from '../../../components/form'
+import { TooltipIconButton } from '../../../components/tooltip-icon-button'
+import { Checkbox, Input, Select, SettingRow, Switch } from '../../../components/form'
 import { Empty, LoadingBlock } from '../../../components/feedback'
 import { Drawer, Menu, Modal, confirm, prompt, useContextMenu, type MenuItem } from '../../../components/overlay'
 import { copyText } from '../../../lib/clipboard'
@@ -92,6 +93,50 @@ const TYPE_LABELS: Record<string, MessageKey> = {
   other: 'imgbed.public.other',
 }
 
+type SmartFilters = Pick<ImgbedFilters, 'shared' | 'published' | 'untagged' | 'duplicate' | 'minSizeMB' | 'albumId'>
+interface SavedImgbedView {
+  id: string
+  name: string
+  filters: ImgbedFilters
+  access: string
+  sort: string
+  search: string
+  dir: string
+}
+const VIEWS_STORAGE_KEY = 'inkstone.imgbed.savedViews'
+const ACTIVE_VIEW_STORAGE_KEY = 'inkstone.imgbed.activeView'
+const EMPTY_SMART_FILTERS: SmartFilters = { shared: false, published: 'any', untagged: false, duplicate: false, minSizeMB: '', albumId: '' }
+
+function isSavedImgbedView(value: unknown): value is SavedImgbedView {
+  if (!value || typeof value !== 'object') return false
+  const view = value as Partial<SavedImgbedView>
+  const filters = view.filters as Partial<ImgbedFilters> | undefined
+  return typeof view.id === 'string' && typeof view.name === 'string'
+    && typeof view.access === 'string' && typeof view.sort === 'string'
+    && typeof view.search === 'string' && typeof view.dir === 'string'
+    && Boolean(filters && typeof filters === 'object'
+      && (filters.quick === 'all' || filters.quick === 'favorite' || filters.quick === 'pinned')
+      && typeof filters.type === 'string' && typeof filters.channelName === 'string' && typeof filters.tag === 'string'
+      && typeof filters.shared === 'boolean' && typeof filters.untagged === 'boolean' && typeof filters.duplicate === 'boolean'
+      && (filters.published === 'any' || filters.published === 'yes' || filters.published === 'no')
+      && typeof filters.minSizeMB === 'string' && typeof filters.albumId === 'string')
+}
+
+function readSavedViews(): SavedImgbedView[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(VIEWS_STORAGE_KEY) || '[]') as unknown
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(isSavedImgbedView)
+  } catch (error) {
+    console.warn('[inkstone] Image bed saved views could not be read', error)
+    return []
+  }
+}
+
+function smartFilters(filters: ImgbedFilters): SmartFilters {
+  return { shared: filters.shared, published: filters.published, untagged: filters.untagged, duplicate: filters.duplicate, minSizeMB: filters.minSizeMB, albumId: filters.albumId }
+}
+
 function accessLabel(listType: string): string {
   return t(ACCESS_LABEL[listType] ?? 'imgbed.library.normal')
 }
@@ -114,13 +159,24 @@ function formatBytes(bytes: number): string {
 
 export function LibraryPage({ onContextChange }: { onContextChange?: (context: AssistantPageContext | null) => void } = {}): ReactElement {
   const [data, setData] = useState<ImgbedListResult | null>(null)
-  const [dir, setDir] = useState('')
-  const [search, setSearch] = useState('')
-  const [searchInput, setSearchInput] = useState('')
-  const [sort, setSort] = useState('time')
-  const [typeFilter, setTypeFilter] = useState('')
-  const [accessFilter, setAccessFilter] = useState('')
-  const [channelFilter, setChannelFilter] = useState('')
+  const [savedViews, setSavedViews] = useState(readSavedViews)
+  const [activeViewId, setActiveViewId] = useState(() => { try { return localStorage.getItem(ACTIVE_VIEW_STORAGE_KEY) ?? '' } catch (error) { console.warn('[inkstone] Image bed active view could not be read', error); return '' } })
+  const initialView = savedViews.find((view) => view.id === activeViewId)
+  const [dir, setDir] = useState(initialView?.dir ?? '')
+  const [search, setSearch] = useState(initialView?.search ?? '')
+  const [searchInput, setSearchInput] = useState(initialView?.search ?? '')
+  const [sort, setSort] = useState(initialView?.sort ?? 'time')
+  const [typeFilter, setTypeFilter] = useState(initialView?.filters.type ?? '')
+  const [accessFilter, setAccessFilter] = useState(initialView?.access ?? '')
+  const [channelFilter, setChannelFilter] = useState(initialView?.filters.channelName ?? '')
+  const [quick, setQuick] = useState<ImgbedFilters['quick']>(initialView?.filters.quick ?? 'all')
+  const [tagFilter, setTagFilter] = useState(initialView?.filters.tag ?? '')
+  const [sharedOnly, setSharedOnly] = useState(initialView?.filters.shared ?? false)
+  const [publishedFilter, setPublishedFilter] = useState<ImgbedFilters['published']>(initialView?.filters.published ?? 'any')
+  const [untaggedOnly, setUntaggedOnly] = useState(initialView?.filters.untagged ?? false)
+  const [duplicateOnly, setDuplicateOnly] = useState(initialView?.filters.duplicate ?? false)
+  const [minSizeMB, setMinSizeMB] = useState(initialView?.filters.minSizeMB ?? '')
+  const [albumFilter, setAlbumFilter] = useState(initialView?.filters.albumId ?? '')
   const [start, setStart] = useState(0)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -129,8 +185,13 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
   const [detail, setDetail] = useState<ImgbedFile | null>(null)
   const [marquee, setMarquee] = useState<{ left: number; top: number; width: number; height: number } | null>(null)
   const [actionsOpen, setActionsOpen] = useState(false)
-  const [quick, setQuick] = useState<ImgbedFilters['quick']>('all')
-  const [tagFilter, setTagFilter] = useState('')
+  const [smartOpen, setSmartOpen] = useState(false)
+  const [smartDraft, setSmartDraft] = useState<SmartFilters>(EMPTY_SMART_FILTERS)
+  const [filterAlbums, setFilterAlbums] = useState<ImgbedAlbum[]>([])
+  const [filterAlbumsLoading, setFilterAlbumsLoading] = useState(false)
+  const [filterAlbumsError, setFilterAlbumsError] = useState('')
+  const [bulkAlbumOpen, setBulkAlbumOpen] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
   const [sidebar, setSidebar] = useState<ImgbedSidebarResponse | null>(null)
   const [sidebarLoading, setSidebarLoading] = useState(true)
   const [sidebarError, setSidebarError] = useState('')
@@ -158,12 +219,28 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
   } | null>(null)
   const toast = useUi((state) => state.toast)
   const globalScope = quick !== 'all' || Boolean(typeFilter) || Boolean(channelFilter) || Boolean(tagFilter)
-  const filters: ImgbedFilters = { quick, type: typeFilter, channelName: channelFilter, tag: tagFilter }
+    || sharedOnly || publishedFilter !== 'any' || untaggedOnly || duplicateOnly || Boolean(minSizeMB) || Boolean(albumFilter)
+  const filters: ImgbedFilters = {
+    quick, type: typeFilter, channelName: channelFilter, tag: tagFilter,
+    shared: sharedOnly, published: publishedFilter, untagged: untaggedOnly,
+    duplicate: duplicateOnly, minSizeMB, albumId: albumFilter,
+  }
+  const clearActiveView = (): void => {
+    setActiveViewId('')
+    try { localStorage.removeItem(ACTIVE_VIEW_STORAGE_KEY) } catch (error) { console.warn('[inkstone] Image bed active view could not be cleared', error) }
+  }
   const updateFilters = (patch: Partial<ImgbedFilters>): void => {
+    clearActiveView()
     if (patch.quick !== undefined) setQuick(patch.quick)
     if (patch.type !== undefined) setTypeFilter(patch.type)
     if (patch.channelName !== undefined) setChannelFilter(patch.channelName)
     if (patch.tag !== undefined) setTagFilter(patch.tag)
+    if (patch.shared !== undefined) setSharedOnly(patch.shared)
+    if (patch.published !== undefined) setPublishedFilter(patch.published)
+    if (patch.untagged !== undefined) setUntaggedOnly(patch.untagged)
+    if (patch.duplicate !== undefined) setDuplicateOnly(patch.duplicate)
+    if (patch.minSizeMB !== undefined) setMinSizeMB(patch.minSizeMB)
+    if (patch.albumId !== undefined) setAlbumFilter(patch.albumId)
   }
   const updateFiltersAndClose = (patch: Partial<ImgbedFilters>): void => {
     updateFilters(patch)
@@ -173,6 +250,70 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
     setFiltersOpen(false)
     window.setTimeout(() => filtersTriggerRef.current?.focus(), 0)
   }
+  const storeViews = (next: SavedImgbedView[]): boolean => {
+    setSavedViews(next)
+    try { localStorage.setItem(VIEWS_STORAGE_KEY, JSON.stringify(next)); return true } catch (error) {
+      console.warn('[inkstone] Image bed saved views could not be saved', error)
+      toast({ title: t('imgbed.common.error'), tone: 'danger' })
+      return false
+    }
+  }
+  const selectView = (id: string, views = savedViews): void => {
+    const view = views.find((item) => item.id === id)
+    if (!view) { clearActiveView(); return }
+    setDir(view.dir)
+    setSearch(view.search)
+    setSearchInput(view.search)
+    setSort(view.sort)
+    setAccessFilter(view.access)
+    setQuick(view.filters.quick)
+    setTypeFilter(view.filters.type)
+    setChannelFilter(view.filters.channelName)
+    setTagFilter(view.filters.tag)
+    setSharedOnly(view.filters.shared)
+    setPublishedFilter(view.filters.published)
+    setUntaggedOnly(view.filters.untagged)
+    setDuplicateOnly(view.filters.duplicate)
+    setMinSizeMB(view.filters.minSizeMB)
+    setAlbumFilter(view.filters.albumId)
+    setActiveViewId(view.id)
+    try { localStorage.setItem(ACTIVE_VIEW_STORAGE_KEY, view.id) } catch (error) {
+      console.warn('[inkstone] Image bed active view could not be saved', error)
+      toast({ title: t('imgbed.common.error'), tone: 'danger' })
+    }
+  }
+  const saveCurrentView = async (): Promise<void> => {
+    const name = await prompt({ title: t('imgbed.library.save_view'), description: t('imgbed.library.save_view_hint') })
+    if (!name?.trim()) return
+    const view: SavedImgbedView = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      name: name.trim().slice(0, 60),
+      filters, access: accessFilter, sort, search, dir,
+    }
+    if (!storeViews([view, ...savedViews])) return
+    selectView(view.id, [view, ...savedViews])
+    toast({ title: t('imgbed.library.view_saved'), tone: 'success' })
+  }
+  const deleteCurrentView = async (): Promise<void> => {
+    if (!activeViewId || !await confirm({ title: t('imgbed.library.delete_view_confirm'), tone: 'danger', confirmLabel: t('imgbed.library.delete_view') })) return
+    if (!storeViews(savedViews.filter((view) => view.id !== activeViewId))) return
+    clearActiveView()
+  }
+  const openSmartFilters = (): void => {
+    setSmartDraft(smartFilters(filters))
+    setSmartOpen(true)
+  }
+  useEffect(() => {
+    if (!smartOpen && !albumFilter) return
+    let active = true
+    setFilterAlbumsLoading(true)
+    setFilterAlbumsError('')
+    imgbedListAlbums()
+      .then((albums) => { if (active) setFilterAlbums(albums) })
+      .catch((reason: unknown) => { if (active) setFilterAlbumsError(reason instanceof Error ? reason.message : t('imgbed.common.error')) })
+      .finally(() => { if (active) setFilterAlbumsLoading(false) })
+    return () => { active = false }
+  }, [smartOpen, albumFilter])
 
   const onGridPointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
     if (event.pointerType !== 'mouse' || event.button !== 0) return
@@ -233,6 +374,12 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
         fileType: typeFilter ? [typeFilter] : undefined,
         accessStatus: accessFilter ? [accessFilter] : undefined,
         channelName: channelFilter ? [channelFilter] : undefined,
+        shared: sharedOnly || undefined,
+        published: publishedFilter === 'any' ? undefined : publishedFilter === 'yes' ? 'true' : 'false',
+        untagged: untaggedOnly || undefined,
+        duplicate: duplicateOnly || undefined,
+        minSizeBytes: minSizeMB && Number.isFinite(Number(minSizeMB)) ? Math.max(0, Number(minSizeMB) * 1024 * 1024) : undefined,
+        albumId: albumFilter || undefined,
       })
       if (sequence !== loadSeq.current) return
       if (reset) {
@@ -253,7 +400,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
         setLoadingMore(false)
       }
     }
-  }, [dir, search, sort, typeFilter, accessFilter, channelFilter, quick, tagFilter, globalScope, start, data])
+  }, [dir, search, sort, typeFilter, accessFilter, channelFilter, quick, tagFilter, sharedOnly, publishedFilter, untaggedOnly, duplicateOnly, minSizeMB, albumFilter, globalScope, start, data])
 
   const loadSidebar = useCallback(async (force = false): Promise<void> => {
     if (!force && Date.now() - sidebarFetchedAt.current < 10_000) return
@@ -271,7 +418,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
     const timer = window.setTimeout(() => setSearch(searchInput.trim()), 280)
     return () => window.clearTimeout(timer)
   }, [searchInput])
-  useEffect(() => { void load(true) }, [dir, search, sort, typeFilter, accessFilter, channelFilter, quick, tagFilter])
+  useEffect(() => { void load(true) }, [dir, search, sort, typeFilter, accessFilter, channelFilter, quick, tagFilter, sharedOnly, publishedFilter, untaggedOnly, duplicateOnly, minSizeMB, albumFilter])
   useEffect(() => { void loadSidebar() }, [loadSidebar])
   useEffect(() => () => {
     if (longPressRef.current) window.clearTimeout(longPressRef.current.timer)
@@ -286,6 +433,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
    */
   const pageContextKey = JSON.stringify({
     quick, typeFilter, accessFilter, channelFilter, tagFilter, search, dir,
+    sharedOnly, publishedFilter, untaggedOnly, duplicateOnly, minSizeMB, albumFilter,
     files: data?.files.length ?? 0, total: data?.totalCount ?? 0, all: sidebar?.counts.all ?? 0,
   })
   useEffect(() => {
@@ -319,6 +467,43 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
     })
   }
 
+  const notifyBatch = (failed: number, total: number): void => {
+    toast(failed
+      ? { title: t('imgbed.library.batch_partial', { failed, total }), tone: 'warning' }
+      : { title: t('imgbed.library.batch_success', { count: total }), tone: 'success' })
+  }
+  const flagSelected = async (key: 'favorite' | 'pinned', value: boolean): Promise<void> => {
+    if (!ids.length || bulkBusy) return
+    setBulkBusy(true)
+    try {
+      const result = await imgbedSetFlags(ids, { [key]: value })
+      notifyBatch(ids.length - result.updated, ids.length)
+      await refresh()
+    } catch (error) { toast({ title: error instanceof Error ? error.message : t('imgbed.common.error'), tone: 'danger' }) }
+    finally { setBulkBusy(false) }
+  }
+  const publishSelected = async (published: boolean): Promise<void> => {
+    if (!ids.length || bulkBusy) return
+    if (!await confirm({ title: t(published ? 'imgbed.library.publish_confirm' : 'imgbed.library.unpublish_confirm', { count: ids.length }), confirmLabel: t(published ? 'imgbed.library.gallery_publish' : 'imgbed.library.gallery_remove') })) return
+    setBulkBusy(true)
+    try {
+      const result = await imgbedApi<{ results: { id: string; ok: boolean }[] }>('/api/imgbed/manage/files/publish', { method: 'POST', body: { ids, published } })
+      notifyBatch(result.results.filter((item) => !item.ok).length, ids.length)
+      await refresh()
+    } catch (error) { toast({ title: error instanceof Error ? error.message : t('imgbed.common.error'), tone: 'danger' }) }
+    finally { setBulkBusy(false) }
+  }
+  const addSelectedToAlbum = async (album: ImgbedAlbum): Promise<void> => {
+    if (!ids.length || bulkBusy) return
+    setBulkBusy(true)
+    try {
+      const added = await imgbedAddAlbumFiles(album.id, ids)
+      setBulkAlbumOpen(false)
+      toast({ title: t('imgbed.album.files_added', { count: added }), tone: 'success' })
+      await refresh()
+    } catch (error) { toast({ title: error instanceof Error ? error.message : t('imgbed.common.error'), tone: 'danger' }) }
+    finally { setBulkBusy(false) }
+  }
   const deleteSelected = async (): Promise<void> => {
     if (!ids.length) return
     if (!(await confirm({ title: t('imgbed.library.confirm_delete'), tone: 'danger', confirmLabel: t('imgbed.library.delete') }))) return
@@ -352,18 +537,18 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
     if (value === null) return
     const tags = value.split(',').map((tag) => tag.trim()).filter(Boolean)
     try {
-      await imgbedTagMany(ids, tags, 'add')
-      toast({ title: t('imgbed.library.saved'), tone: 'success' })
+      const result = await imgbedTagMany(ids, tags, 'add')
+      notifyBatch(result.results.filter((item) => !item.ok).length, ids.length)
       await refresh()
     } catch (tagError) {
       toast({ title: tagError instanceof Error ? tagError.message : t('imgbed.common.error'), tone: 'danger' })
     }
   }
 
-  const copySelected = async (): Promise<void> => {
+  const copySelected = async (format = 'originUrl'): Promise<void> => {
     if (!ids.length) return
     try {
-      const links = await imgbedCopyLinks(ids, 'originUrl')
+      const links = await imgbedCopyLinks(ids, format)
       if (await copyText(links)) toast({ title: t('imgbed.upload.copied'), tone: 'success' })
     } catch (copyError) {
       toast({ title: copyError instanceof Error ? copyError.message : t('imgbed.common.error'), tone: 'danger' })
@@ -386,8 +571,8 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
   const accessSelected = async (listType: string): Promise<void> => {
     if (!ids.length) return
     try {
-      await imgbedSetAccess(ids, listType)
-      toast({ title: t('imgbed.library.saved'), tone: 'success' })
+      const result = await imgbedSetAccess(ids, listType)
+      notifyBatch(result.results.filter((item) => !item.ok).length, ids.length)
       await load(true)
     } catch (accessError) {
       toast({ title: accessError instanceof Error ? accessError.message : t('imgbed.common.error'), tone: 'danger' })
@@ -412,7 +597,8 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
     setBusyFlags(new Set(busyFlagsRef.current))
     patchFile(file.id, { [key]: next })
     try {
-      await imgbedSetFlags([file.id], { [key]: next })
+      const result = await imgbedSetFlags([file.id], { [key]: next })
+      if (!result.ok) throw new Error(t('imgbed.common.error'))
       setSidebar((current) => current ? {
         ...current,
         counts: { ...current.counts, [key]: Math.max(0, current.counts[key] + (next ? 1 : -1)) },
@@ -433,7 +619,8 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
     setBusyFlags(new Set(busyFlagsRef.current))
     patchFile(file.id, { listType })
     try {
-      await imgbedSetAccess([file.id], listType)
+      const result = await imgbedSetAccess([file.id], listType)
+      if (!result.results.every((item) => item.ok)) throw new Error(t('imgbed.common.error'))
       toast({ title: t('imgbed.library.saved'), tone: 'success' })
       await load(true)
     } catch (error) {
@@ -571,6 +758,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
     ]
   }
   const up = (): void => {
+    clearActiveView()
     const parts = dir.split('/').filter(Boolean)
     parts.pop()
     setDir(parts.length ? `${parts.join('/')}/` : '')
@@ -601,27 +789,42 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
         <IconButton label={t('imgbed.library.folder_up')} onClick={up} disabled={!dir || globalScope}><ArrowLeft size={15} /></IconButton>
         <div className="min-w-0 flex-1 truncate text-[length:var(--text-12)] text-[var(--text-tertiary)]">{globalScope || !dir ? t('imgbed.library.all_files') : `/${dir}`}</div>
         <div className="order-last w-full min-w-[200px] sm:order-none sm:w-auto sm:min-w-[220px] sm:flex-1">
-          <Input leading={<Search size={13} />} value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder={t('imgbed.library.search')} />
+          <Input leading={<Search size={13} />} value={searchInput} onChange={(event) => { clearActiveView(); setSearchInput(event.target.value) }} placeholder={t('imgbed.library.search')} />
         </div>
-        <Select value={accessFilter} onChange={(event) => setAccessFilter(event.target.value)} className="w-[112px]" aria-label={t('imgbed.library.access')}>
+        <Select value={accessFilter} onChange={(event) => { clearActiveView(); setAccessFilter(event.target.value) }} className="w-[112px]" aria-label={t('imgbed.library.access')}>
           <option value="">{t('imgbed.library.access')}</option>
           <option value="normal">{t('imgbed.library.normal')}</option>
           <option value="blocked">{t('imgbed.library.blocked')}</option>
         </Select>
-        <Select value={sort} onChange={(event) => setSort(event.target.value)} className="w-[116px]" aria-label={t('imgbed.sort.time')}>
+        <Select value={sort} onChange={(event) => { clearActiveView(); setSort(event.target.value) }} className="w-[116px]" aria-label={t('imgbed.sort.time')}>
           <option value="time">{t('imgbed.sort.time')}</option>
           <option value="size">{t('imgbed.sort.size')}</option>
           <option value="fileName">{t('imgbed.sort.file_name')}</option>
         </Select>
         <IconButton label={t('imgbed.common.retry')} onClick={() => void refresh()}><RefreshCw size={15} /></IconButton>
       </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Select value={activeViewId} onChange={(event) => selectView(event.target.value)} className="min-w-[160px] flex-1 sm:max-w-[240px] sm:flex-none" aria-label={t('imgbed.library.saved_views')}>
+          <option value="">{t('imgbed.library.saved_views')}</option>
+          {savedViews.map((view) => <option key={view.id} value={view.id}>{view.name}</option>)}
+        </Select>
+        <Button size="sm" variant="secondary" icon={<Save size={13} />} onClick={() => void saveCurrentView()}>{t('imgbed.library.save_view')}</Button>
+        {activeViewId ? <IconButton size="sm" label={t('imgbed.library.delete_view')} variant="danger" onClick={() => void deleteCurrentView()}><Trash2 size={13} /></IconButton> : null}
+        <Button size="sm" variant="secondary" icon={<ListFilter size={13} />} onClick={openSmartFilters}>{t('imgbed.library.smart_filters')}</Button>
+      </div>
       {globalScope ? (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('imgbed.library.showing_all')}</span>
-          {quick !== 'all' ? <FilterChip label={t((quick === 'favorite' ? 'imgbed.library.favorite' : 'imgbed.library.pinned'))} onClear={() => setQuick('all')} /> : null}
-          {typeFilter ? <FilterChip label={t((TYPE_LABELS[typeFilter] ?? 'imgbed.public.all'))} onClear={() => setTypeFilter('')} /> : null}
-          {channelFilter ? <FilterChip label={imgbedChannelDisplayName(channelFilter)} onClear={() => setChannelFilter('')} /> : null}
-          {tagFilter ? <FilterChip label={`#${tagFilter}`} onClear={() => setTagFilter('')} /> : null}
+          {quick !== 'all' ? <FilterChip label={t((quick === 'favorite' ? 'imgbed.library.favorite' : 'imgbed.library.pinned'))} onClear={() => updateFilters({ quick: 'all' })} /> : null}
+          {typeFilter ? <FilterChip label={t((TYPE_LABELS[typeFilter] ?? 'imgbed.public.all'))} onClear={() => updateFilters({ type: '' })} /> : null}
+          {channelFilter ? <FilterChip label={imgbedChannelDisplayName(channelFilter)} onClear={() => updateFilters({ channelName: '' })} /> : null}
+          {tagFilter ? <FilterChip label={`#${tagFilter}`} onClear={() => updateFilters({ tag: '' })} /> : null}
+          {sharedOnly ? <FilterChip label={t('imgbed.library.shared_only')} onClear={() => updateFilters({ shared: false })} /> : null}
+          {publishedFilter !== 'any' ? <FilterChip label={t(publishedFilter === 'yes' ? 'imgbed.library.published_only' : 'imgbed.library.unpublished_only')} onClear={() => updateFilters({ published: 'any' })} /> : null}
+          {untaggedOnly ? <FilterChip label={t('imgbed.library.untagged_only')} onClear={() => updateFilters({ untagged: false })} /> : null}
+          {duplicateOnly ? <FilterChip label={t('imgbed.library.duplicate_only')} onClear={() => updateFilters({ duplicate: false })} /> : null}
+          {minSizeMB ? <FilterChip label={t('imgbed.library.min_size_chip', { size: minSizeMB })} onClear={() => updateFilters({ minSizeMB: '' })} /> : null}
+          {albumFilter ? <FilterChip label={filterAlbums.find((album) => album.id === albumFilter)?.name ?? albumFilter} onClear={() => updateFilters({ albumId: '' })} /> : null}
         </div>
       ) : null}
 
@@ -632,11 +835,16 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
           <div className="hidden flex-wrap items-center gap-1 md:flex">
             <Button size="sm" variant="secondary" icon={<Copy size={13} />} onClick={() => void copySelected()}>{t('imgbed.library.copy_links')}</Button>
             <Button size="sm" variant="secondary" icon={<Download size={13} />} onClick={() => void downloadSelected()}>{t('imgbed.library.download')}</Button>
-            <Button size="sm" variant="secondary" onClick={() => void moveSelected()}>{t('imgbed.library.move')}</Button>
-            <Button size="sm" variant="secondary" onClick={() => void tagSelected()}>{t('imgbed.library.tags')}</Button>
-            <Button size="sm" variant="secondary" onClick={() => void accessSelected('White')}>{t('imgbed.library.white')}</Button>
-            <Button size="sm" variant="secondary" onClick={() => void accessSelected('Block')}>{t('imgbed.library.blocked')}</Button>
-            <Button size="sm" variant="danger" icon={<Trash2 size={13} />} onClick={() => void deleteSelected()}>{t('imgbed.library.delete')}</Button>
+            <Button size="sm" variant="secondary" disabled={bulkBusy} data-bulk-action="favorite" onClick={() => void flagSelected('favorite', true)}>{t('imgbed.library.favorite')}</Button>
+            <Button size="sm" variant="secondary" disabled={bulkBusy} data-bulk-action="pinned" onClick={() => void flagSelected('pinned', true)}>{t('imgbed.library.pinned')}</Button>
+            <Button size="sm" variant="secondary" disabled={bulkBusy} onClick={() => void moveSelected()}>{t('imgbed.library.move')}</Button>
+            <Button size="sm" variant="secondary" disabled={bulkBusy} onClick={() => void tagSelected()}>{t('imgbed.library.tags')}</Button>
+            <Button size="sm" variant="secondary" disabled={bulkBusy} data-bulk-action="album" onClick={() => setBulkAlbumOpen(true)}>{libraryText('add_album')}</Button>
+            <Button size="sm" variant="secondary" disabled={bulkBusy} data-bulk-action="publish" onClick={() => void publishSelected(true)}>{libraryText('gallery_publish')}</Button>
+            <Button size="sm" variant="secondary" disabled={bulkBusy} data-bulk-action="unpublish" onClick={() => void publishSelected(false)}>{libraryText('gallery_remove')}</Button>
+            <Button size="sm" variant="secondary" disabled={bulkBusy} onClick={() => void accessSelected('White')}>{t('imgbed.library.white')}</Button>
+            <Button size="sm" variant="secondary" disabled={bulkBusy} onClick={() => void accessSelected('Block')}>{t('imgbed.library.blocked')}</Button>
+            <Button size="sm" variant="danger" icon={<Trash2 size={13} />} disabled={bulkBusy} onClick={() => void deleteSelected()}>{t('imgbed.library.delete')}</Button>
           </div>
         )}
         {ids.length > 0 && <Button size="sm" variant="secondary" className="md:hidden" onClick={() => setActionsOpen(true)}>{t('imgbed.library.actions')}</Button>}
@@ -655,7 +863,7 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
                 <button
                   key={directory}
                   type="button"
-                  onClick={() => setDir(directory)}
+                  onClick={() => { clearActiveView(); setDir(directory) }}
                   className="flex min-h-[64px] items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-left transition-colors hover:bg-[var(--bg-hover)]"
                 >
                   <Folder size={18} className="shrink-0 text-[var(--accent)]" />
@@ -709,19 +917,18 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
                     </div>
                   </div>
                 </button>
-                <div className="space-y-1 px-2 pb-1">
+                <div className="px-2 pb-1">
                   {file.tags.length ? <div className="flex flex-wrap gap-1">{file.tags.slice(0, 3).map((tag) => <TagCapsule key={tag} tag={tag} onClick={() => { setTagFilter(tag); setQuick('all') }} />)}{file.tags.length > 3 ? <span className="self-center text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">+{file.tags.length - 3}</span> : null}</div> : null}
-                  <FileStatusBadges file={file} onShare={setShareTarget} onGallery={setGalleryFile} onAlbum={(item) => { setAlbumMode('add'); setAlbumFile(item) }} />
                 </div>
                 <div data-card-actions className="flex flex-wrap items-center justify-end gap-0.5 border-t border-[var(--border-subtle)] p-1">
-                  <IconButton size="xs" className="size-10 sm:size-7" data-card-action="favorite" label={t((file.favorite ? 'imgbed.library.unfavorite' : 'imgbed.library.favorite'))} active={file.favorite} disabled={busyFlags.has(`${file.id}:favorite`)} onClick={() => void toggleFlag(file, 'favorite')}><Star size={13} /></IconButton>
-                  <IconButton size="xs" className="size-10 sm:size-7" data-card-action="pinned" label={t((file.pinned ? 'imgbed.library.unpin' : 'imgbed.library.pinned'))} active={file.pinned} disabled={busyFlags.has(`${file.id}:pinned`)} onClick={() => void toggleFlag(file, 'pinned')}><Pin size={13} /></IconButton>
-                  <IconButton size="xs" className="size-10 sm:size-7" data-card-action="share" label={t('imgbed.share.title')} onClick={() => setShareTarget({ kind: 'file', id: file.id, name: file.fileName })}><Link2 size={13} /></IconButton>
-                  <span><IconButton size="xs" className="size-10 sm:size-7" data-card-action="gallery" label={libraryText(galleryPublished ? 'gallery_remove' : 'gallery_publish')} active={galleryPublished} disabled={busyFlags.has(`${file.id}:gallery`)} onClick={() => void setFileGallery(file)}><Images size={13} /></IconButton></span>
-                  <IconButton size="xs" className="size-10 sm:size-7" data-card-action="album" label={libraryText('add_album')} onClick={() => { setAlbumMode('add'); setAlbumFile(file) }}><FolderInput size={13} /></IconButton>
-                  <IconButton size="xs" className="size-10 sm:size-7" data-card-action="copy" label={t('imgbed.upload.copy')} onClick={() => void copyFileLink(file)}><Copy size={13} /></IconButton>
-                  <IconButton size="xs" className="size-10 sm:size-7" data-card-action="tags" label={t('imgbed.library.tags')} onClick={() => void tagFile(file)}><Tag size={13} /></IconButton>
-                  <IconButton size="xs" className="size-10 sm:size-7" data-card-action="more" label={t('imgbed.library.more_actions')} onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); openCardMenu(file, { x: rect.left, y: rect.bottom + 4 }) }}><MoreHorizontal size={13} /></IconButton>
+                  <TooltipIconButton size="xs" className="size-10 sm:size-7" data-card-action="favorite" data-card-status={file.favorite ? 'favorite' : undefined} label={t((file.favorite ? 'imgbed.library.unfavorite' : 'imgbed.library.favorite'))} active={file.favorite} disabled={busyFlags.has(`${file.id}:favorite`)} onClick={() => void toggleFlag(file, 'favorite')}><Star size={13} /></TooltipIconButton>
+                  <TooltipIconButton size="xs" className="size-10 sm:size-7" data-card-action="pinned" data-card-status={file.pinned ? 'pinned' : undefined} label={t((file.pinned ? 'imgbed.library.unpin' : 'imgbed.library.pinned'))} active={file.pinned} disabled={busyFlags.has(`${file.id}:pinned`)} onClick={() => void toggleFlag(file, 'pinned')}><Pin size={13} /></TooltipIconButton>
+                  <TooltipIconButton size="xs" className="size-10 sm:size-7" data-card-action="share" data-card-status={file.shareStatus ? 'share' : undefined} label={file.shareStatus ? `${t('imgbed.share.title')} · ${file.shareStatus.activeCount}` : t('imgbed.share.title')} active={Boolean(file.shareStatus?.activeCount)} onClick={() => setShareTarget({ kind: 'file', id: file.id, name: file.fileName })}><Link2 size={13} /></TooltipIconButton>
+                  <TooltipIconButton size="xs" className="size-10 sm:size-7" data-card-action="gallery" data-card-status={file.publicGalleryStatus ? 'gallery' : undefined} label={`${file.publicGalleryStatus ? libraryText(file.publicGalleryStatus.visible ? 'gallery_visible' : 'gallery_hidden') : libraryText('gallery_hint')} · ${libraryText(galleryPublished ? 'gallery_remove' : 'gallery_publish')}`} disabledHint={file.publicGalleryStatus?.reason ?? undefined} active={galleryPublished} disabled={busyFlags.has(`${file.id}:gallery`)} onClick={() => void setFileGallery(file)}><Images size={13} /></TooltipIconButton>
+                  <TooltipIconButton size="xs" className="size-10 sm:size-7" data-card-action="album" data-card-status={file.albumCount !== undefined ? 'album' : undefined} label={file.albumCount !== undefined ? `${libraryText('add_album')} · ${file.albumCount}` : libraryText('add_album')} active={Boolean(file.albumCount)} onClick={() => { setAlbumMode('add'); setAlbumFile(file) }}><FolderInput size={13} /></TooltipIconButton>
+                  <TooltipIconButton size="xs" className="size-10 sm:size-7" data-card-action="copy" label={t('imgbed.upload.copy')} onClick={() => void copyFileLink(file)}><Copy size={13} /></TooltipIconButton>
+                  <TooltipIconButton size="xs" className="size-10 sm:size-7" data-card-action="tags" label={t('imgbed.library.tags')} onClick={() => void tagFile(file)}><Tag size={13} /></TooltipIconButton>
+                  <TooltipIconButton size="xs" className="size-10 sm:size-7" data-card-action="more" label={t('imgbed.library.more_actions')} onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); openCardMenu(file, { x: rect.left, y: rect.bottom + 4 }) }}><MoreHorizontal size={13} /></TooltipIconButton>
                 </div>
               </div>
             )
@@ -747,10 +954,18 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
       <Modal open={actionsOpen} onClose={() => setActionsOpen(false)} title={t('imgbed.library.actions')} width={360}>
         <div className="flex flex-col gap-2">
           {[
-            { label: t('imgbed.library.copy_links'), run: copySelected, danger: false },
+            { label: t('imgbed.library.copy_links'), run: () => copySelected('originUrl'), danger: false },
+            { label: t('imgbed.library.copy_markdown'), run: () => copySelected('mdUrl'), danger: false },
+            { label: libraryText('copy_html'), run: () => copySelected('htmlUrl'), danger: false },
+            { label: libraryText('copy_bbcode'), run: () => copySelected('bbUrl'), danger: false },
             { label: t('imgbed.library.download'), run: downloadSelected, danger: false },
+            { label: t('imgbed.library.favorite'), run: () => flagSelected('favorite', true), danger: false },
+            { label: t('imgbed.library.pinned'), run: () => flagSelected('pinned', true), danger: false },
             { label: t('imgbed.library.move'), run: moveSelected, danger: false },
             { label: t('imgbed.library.tags'), run: tagSelected, danger: false },
+            { label: libraryText('add_album'), run: () => setBulkAlbumOpen(true), danger: false },
+            { label: libraryText('gallery_publish'), run: () => publishSelected(true), danger: false },
+            { label: libraryText('gallery_remove'), run: () => publishSelected(false), danger: false },
             { label: t('imgbed.library.white'), run: () => accessSelected('White'), danger: false },
             { label: t('imgbed.library.blocked'), run: () => accessSelected('Block'), danger: false },
             { label: t('imgbed.library.delete'), run: deleteSelected, danger: true },
@@ -759,6 +974,18 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
           ))}
         </div>
       </Modal>
+
+      <SmartFiltersDialog
+        open={smartOpen}
+        draft={smartDraft}
+        albums={filterAlbums}
+        loading={filterAlbumsLoading}
+        error={filterAlbumsError}
+        onChange={setSmartDraft}
+        onClose={() => setSmartOpen(false)}
+        onApply={() => { updateFilters(smartDraft); setSmartOpen(false) }}
+      />
+      <BulkAlbumDialog open={bulkAlbumOpen && ids.length > 0} count={ids.length} busy={bulkBusy} onClose={() => setBulkAlbumOpen(false)} onPick={(album) => void addSelectedToAlbum(album)} />
 
       <FileDetail
         file={detail}
@@ -778,6 +1005,91 @@ export function LibraryPage({ onContextChange }: { onContextChange?: (context: A
       <GalleryStatusDialog file={galleryFile} busy={Boolean(galleryFile && busyFlags.has(`${galleryFile.id}:gallery`))} onClose={() => setGalleryFile(null)} onPublish={(file) => setFileGallery(file)} />
       <FileQrDialog file={qrFile} onClose={() => setQrFile(null)} onCreated={() => void refresh()} />
     </div>
+  )
+}
+
+function SmartFiltersDialog({ open, draft, albums, loading, error, onChange, onClose, onApply }: {
+  open: boolean
+  draft: SmartFilters
+  albums: ImgbedAlbum[]
+  loading: boolean
+  error: string
+  onChange: (value: SmartFilters) => void
+  onClose: () => void
+  onApply: () => void
+}): ReactElement {
+  return <Modal open={open} onClose={onClose} title={t('imgbed.library.smart_filters')} width={520} footer={
+    <div className="flex justify-end gap-2"><Button onClick={onClose}>{t('imgbed.common.cancel')}</Button><Button variant="primary" onClick={onApply}>{t('imgbed.library.apply_filters')}</Button></div>
+  }>
+    <div className="space-y-3">
+      <SettingRow title={t('imgbed.library.shared_only')} description={t('imgbed.library.shared_only_hint')}>
+        <Switch checked={draft.shared} onChange={(shared) => onChange({ ...draft, shared })} label={t('imgbed.library.shared_only')} />
+      </SettingRow>
+      <SettingRow title={t('imgbed.library.published_filter')} description={t('imgbed.library.gallery_hint')}>
+        <Select value={draft.published} onChange={(event) => onChange({ ...draft, published: event.target.value as SmartFilters['published'] })} aria-label={t('imgbed.library.published_filter')} className="w-[150px]">
+          <option value="any">{t('imgbed.library.published_any')}</option>
+          <option value="yes">{t('imgbed.library.published_only')}</option>
+          <option value="no">{t('imgbed.library.unpublished_only')}</option>
+        </Select>
+      </SettingRow>
+      <SettingRow title={t('imgbed.library.untagged_only')}>
+        <Switch checked={draft.untagged} onChange={(untagged) => onChange({ ...draft, untagged })} label={t('imgbed.library.untagged_only')} />
+      </SettingRow>
+      <SettingRow title={t('imgbed.library.duplicate_only')} description={t('imgbed.library.duplicate_only_hint')}>
+        <Switch checked={draft.duplicate} onChange={(duplicate) => onChange({ ...draft, duplicate })} label={t('imgbed.library.duplicate_only')} />
+      </SettingRow>
+      <label className="block space-y-1">
+        <span className="text-[length:var(--text-12)] text-[var(--text-secondary)]">{t('imgbed.library.min_size')}</span>
+        <Input type="number" min={0} step={0.1} value={draft.minSizeMB} onChange={(event) => onChange({ ...draft, minSizeMB: event.target.value })} placeholder={t('imgbed.library.min_size_placeholder')} />
+      </label>
+      <label className="block space-y-1">
+        <span className="text-[length:var(--text-12)] text-[var(--text-secondary)]">{t('imgbed.library.album_filter')}</span>
+        <Select value={draft.albumId} onChange={(event) => onChange({ ...draft, albumId: event.target.value })} disabled={loading}>
+          <option value="">{t('imgbed.library.any_album')}</option>
+          {albums.map((album) => <option key={album.id} value={album.id}>{album.name}</option>)}
+        </Select>
+      </label>
+      {loading ? <LoadingBlock label={t('imgbed.common.loading')} /> : null}
+      {error ? <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{error}</p> : null}
+    </div>
+  </Modal>
+}
+
+function BulkAlbumDialog({ open, count, busy, onClose, onPick }: { open: boolean; count: number; busy: boolean; onClose: () => void; onPick: (album: ImgbedAlbum) => void }): ReactElement {
+  const [albums, setAlbums] = useState<ImgbedAlbum[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    setLoading(true)
+    setError('')
+    imgbedListAlbums()
+      .then((items) => { if (active) setAlbums(items) })
+      .catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : t('imgbed.common.error')) })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [open, attempt])
+  return (
+    <Modal open={open} onClose={onClose} title={libraryText('add_album')} description={t('imgbed.library.bulk_album_hint', { count })} width={480}>
+      <div className="space-y-2">
+        {error ? <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{error}</p> : null}
+        {loading ? <LoadingBlock label={t('imgbed.common.loading')} /> : null}
+        {!loading && !albums.length && !error ? (
+          <Empty art="search" title={libraryText('no_album')} action={<Button size="sm" onClick={onClose}>{t('imgbed.common.close')}</Button>} />
+        ) : null}
+        {!loading && albums.map((album) => (
+          <Button key={album.id} block variant="secondary" loading={busy} disabled={busy} className="justify-between" onClick={() => onPick(album)}>
+            <span className="truncate">{album.name}</span>
+            <span className="shrink-0 text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{t('imgbed.album.file_count', { count: album.fileCount })}</span>
+          </Button>
+        ))}
+        {!loading && error ? (
+          <Button size="sm" onClick={() => setAttempt((current) => current + 1)}>{t('imgbed.common.retry')}</Button>
+        ) : null}
+      </div>
+    </Modal>
   )
 }
 
@@ -990,22 +1302,7 @@ function FileDetail({ file, onClose, onChanged, busyFlags, onToggleFlag, onAcces
 }
 
 function StatusCapsule({ icon, label, active, onClick }: { icon: ReactElement; label: string; active: boolean; onClick: () => void }): ReactElement {
-  return <button type="button" aria-pressed={active} onClick={onClick} className="min-h-8 rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"><Badge tone={active ? 'accent' : 'neutral'} className="gap-1">{icon}{label}</Badge></button>
-}
-
-function FileStatusBadges({ file, onShare, onGallery, onAlbum }: {
-  file: LibraryFile
-  onShare: (target: ShareTarget) => void
-  onGallery: (file: LibraryFile) => void
-  onAlbum: (file: LibraryFile) => void
-}): ReactElement {
-  return <div className="flex flex-wrap gap-1" aria-label={libraryText('status')}>
-    {file.favorite ? <span data-card-status="favorite"><Badge tone="accent" className="gap-1"><Star size={12} />{t('imgbed.library.favorite')}</Badge></span> : null}
-    {file.pinned ? <span data-card-status="pinned"><Badge tone="accent" className="gap-1"><Pin size={12} />{t('imgbed.library.pinned')}</Badge></span> : null}
-    {file.shareStatus ? <button type="button" data-card-status="share" onClick={() => onShare({ kind: 'file', id: file.id, name: file.fileName })} className="min-h-8 rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"><Badge tone={file.shareStatus.activeCount > 0 ? 'accent' : 'neutral'} className="gap-1"><Link2 size={12} />{t('imgbed.share.title')} · {file.shareStatus.activeCount}</Badge></button> : null}
-    {file.publicGalleryStatus ? <button type="button" data-card-status="gallery" title={file.publicGalleryStatus.reason ?? undefined} onClick={() => onGallery(file)} className="min-h-8 rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"><Badge tone={file.publicGalleryStatus.visible ? 'success' : 'neutral'} className="gap-1"><Images size={12} />{libraryText(file.publicGalleryStatus.visible ? 'gallery_visible' : 'gallery_hidden')}</Badge></button> : null}
-    {file.albumCount !== undefined ? <button type="button" data-card-status="album" onClick={() => onAlbum(file)} className="min-h-8 rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"><Badge tone={file.albumCount > 0 ? 'accent' : 'neutral'} className="gap-1"><Images size={12} />{libraryText('albums')} · {file.albumCount}</Badge></button> : null}
-  </div>
+  return <TooltipIconButton size="sm" label={label} active={active} onClick={onClick}>{icon}</TooltipIconButton>
 }
 
 function AlbumFileDialog({ mode, file, onClose, onAdded }: { mode: 'add' | 'cover'; file: LibraryFile | null; onClose: () => void; onAdded: () => void }): ReactElement {
@@ -1054,7 +1351,7 @@ function AlbumFileDialog({ mode, file, onClose, onAdded }: { mode: 'add' | 'cove
       {error ? <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{error}</p> : null}
       {loading ? <LoadingBlock label={t('imgbed.common.loading')} /> : !albums.length && !error ? <Empty art="search" title={libraryText('no_album')} action={<Button size="sm" onClick={onClose}>{t('imgbed.common.close')}</Button>} /> : null}
       {!loading && albums.map((album) => <Button key={album.id} block variant="secondary" loading={busyAlbum === album.id} disabled={busy} className="justify-between" onClick={() => void add(album)}><span className="truncate">{album.name}</span><span className="shrink-0 text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{t('imgbed.album.file_count', { count: album.fileCount })}</span></Button>)}
-      {!loading && error ? <Button size="sm" onClick={() => setAttempt((current) => current + 1)}>{t('imgbed.common.retry')}</Button> : null}
+      {!loading && error ? (<Button size="sm" onClick={() => setAttempt((current) => current + 1)}>{t('imgbed.common.retry')}</Button>) : null}
     </div>
   </Modal>
 }

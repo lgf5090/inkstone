@@ -116,8 +116,8 @@ export function imgbedSidebar(tz: number, days = 120): Promise<ImgbedSidebarResp
   return imgbedApi(`/api/imgbed/manage/sidebar${imgbedQuery({ tz, days })}`)
 }
 
-export async function imgbedSetFlags(ids: string[], flags: { favorite?: boolean; pinned?: boolean }): Promise<void> {
-  await imgbedApi('/api/imgbed/manage/files/flags', { method: 'POST', body: { ids, ...flags } })
+export async function imgbedSetFlags(ids: string[], flags: { favorite?: boolean; pinned?: boolean }): Promise<{ ok: boolean; updated: number }> {
+  return imgbedApi('/api/imgbed/manage/files/flags', { method: 'POST', body: { ids, ...flags } })
 }
 
 export function imgbedQuery(params: Record<string, string | number | boolean | string[] | undefined>): string {
@@ -427,8 +427,8 @@ export async function imgbedPurgeTrash(ids: string[]): Promise<{ deleted: number
   return imgbedApi('/api/imgbed/manage/trash', { method: 'DELETE', body: { ids } })
 }
 
-export async function imgbedTagMany(ids: string[], tags: string[], action: 'set' | 'add' | 'remove' = 'add'): Promise<void> {
-  await imgbedApi('/api/imgbed/manage/tags/batch', { method: 'POST', body: { ids, tags, action } })
+export async function imgbedTagMany(ids: string[], tags: string[], action: 'set' | 'add' | 'remove' = 'add'): Promise<{ results: { id: string; tags: string[]; ok: boolean }[] }> {
+  return imgbedApi('/api/imgbed/manage/tags/batch', { method: 'POST', body: { ids, tags, action } })
 }
 
 export async function imgbedMove(ids: string[], dist: string): Promise<void> {
@@ -439,8 +439,8 @@ export async function imgbedRename(id: string, newId: string): Promise<ImgbedFil
   return imgbedApi('/api/imgbed/manage/files/rename', { method: 'POST', body: { id, newId } })
 }
 
-export async function imgbedSetAccess(ids: string[], listType: string, label?: string): Promise<void> {
-  await imgbedApi('/api/imgbed/manage/files/access', { method: 'POST', body: { ids, listType, label } })
+export async function imgbedSetAccess(ids: string[], listType: string, label?: string): Promise<{ results: { id: string; ok: boolean }[] }> {
+  return imgbedApi('/api/imgbed/manage/files/access', { method: 'POST', body: { ids, listType, label } })
 }
 
 export async function imgbedFileLinks(id: string): Promise<{ kind: string; value: string }[]> {
