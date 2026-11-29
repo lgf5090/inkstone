@@ -555,7 +555,7 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - [x] P1-02 录音配额、事件 schema 与资产行清理（`ddb3ae0a5`；3 项录音测试、类型检查、真实 API 201/400/清理通过）
 - [x] P1-03 共享音频引用保护（`ddb3ae0a5`；共享音频集成测试通过）
 - [x] P1-04 purge 清理资产/timeline（`56a4c92bc`；13 项快照测试、类型检查、真实 API purge 后 404 通过）
-- [ ] P1-05 prune/save 引用 lease
+- [x] P1-05 prune/save 引用 lease（`6c513fa20`；37 项服务端回归、eslint、源码/tests 类型检查通过；锁竞争 409/失败释放测试与外部 Chrome prune 200→purge 404 通过）
 - [x] P1-06 长录音流式峰值（`1671dfc05`；5 项相关测试、hooks/eslint、源码/tests 类型检查通过；外部 Chrome 合成音频 5 次采样/归一化峰值/decodeAudioData 0 通过）
 - [ ] P1-07 引擎层序/手势/橡皮/旋转/时间线
 - [ ] P1-08 错误态与保存失败反馈
