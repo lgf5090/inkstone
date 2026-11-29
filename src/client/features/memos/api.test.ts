@@ -70,6 +70,15 @@ describe('memo list and detail', () => {
     expect(callOf(fetchMock)[0]).toBe('/api/memos')
   })
 
+  it('captures a memo through the token-compatible endpoint', async () => {
+    const fetchMock = stubFetch({ id: 'memo1' })
+    await memosApi.capture({ title: 'Capture', content: 'Body', url: 'https://example.com' })
+    expect(callOf(fetchMock)).toEqual(['/api/memos/capture', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ title: 'Capture', content: 'Body', url: 'https://example.com' }),
+    })])
+  })
+
   it('gets one memo with its id encoded', async () => {
     const fetchMock = stubFetch({ id: 'abc/def' })
     const controller = new AbortController()

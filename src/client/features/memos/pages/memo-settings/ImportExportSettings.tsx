@@ -8,7 +8,7 @@ import type {
   MemoImportSession,
 } from '@shared/memos/types'
 import { Button, Spinner } from '../../../../components/primitives'
-import { Field, Select } from '../../../../components/form'
+import { Field, Input, Select } from '../../../../components/form'
 import { confirm } from '../../../../components/overlay'
 import { ApiError } from '../../../../lib/api'
 import { downloadBlob } from '../../../../lib/export-note'
@@ -583,6 +583,22 @@ export function ImportExportSettings(): ReactElement {
           </p>
         </div>
       ) : null}
+      <div className="mt-4 border-t border-[var(--border-subtle)] pt-3">
+        <h4 className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
+          {t('memos.settings.capture')}
+        </h4>
+        <p className="mt-0.5 text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-tertiary)]">
+          {t('memos.settings.capture_hint')}
+        </p>
+        <div className="mt-2 space-y-2">
+          <Field label={t('memos.settings.capture_share_target')}>
+            <Input readOnly value={`${window.location.origin}/share-target?target=memo`} aria-label={t('memos.settings.capture_share_target')} />
+          </Field>
+          <Field label={t('memos.settings.capture_endpoint')} hint={t('memos.settings.capture_endpoint_hint')}>
+            <Input readOnly value={`${window.location.origin}/api/memos/capture`} aria-label={t('memos.settings.capture_endpoint')} />
+          </Field>
+        </div>
+      </div>
       <div className="mt-4 border-t border-[var(--border-subtle)] pt-3">
         <h4 className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
           {t('memos.settings.transfer_import')}

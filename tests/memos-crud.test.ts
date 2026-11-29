@@ -404,6 +404,20 @@ describe('memo CRUD', () => {
   })
 })
 
+describe('memo capture', () => {
+  it('captures titled text and a URL through the session endpoint', async () => {
+    const response = await call('POST', '/api/memos/capture', {
+      body: { title: 'Capture', content: 'Shared body', url: 'https://example.com/item', visibility: 'public' },
+    })
+    expect(response.status).toBe(201)
+    const memo = await json<Memo>(response)
+    expect(memo.content).toBe('# Capture\n\nShared body\n\nhttps://example.com/item')
+    expect(memo.visibility).toBe('public')
+    expect((await call('POST', '/api/memos/capture', { body: { url: 'file:///etc/passwd' } })).status).toBe(400)
+    expect((await call('POST', '/api/memos/capture', { body: {} })).status).toBe(400)
+  })
+})
+
 describe('memo review', () => {
   it('returns today memos first and fills the daily queue with older notes', async () => {
     const now = Math.floor(Date.now() / 1000)

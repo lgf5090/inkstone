@@ -33,6 +33,7 @@ import type {
   MemoView,
   MemoViewInput,
   MemoViewValidation,
+  MemoVisibility,
 } from '@shared/memos/types'
 import { request, type RequestOptions } from '../../lib/api'
 import { memoTimeZone } from './calendar-model'
@@ -139,6 +140,10 @@ export const memosApi = {
       limit: query.limit,
       tz: query.tz,
     }), { signal })
+  },
+
+  capture(input: { content?: string; title?: string; url?: string; visibility?: MemoVisibility }): Promise<Memo> {
+    return memoRequest<Memo>('/capture', { method: 'POST', body: input })
   },
 
   changes(since: number, signal?: AbortSignal): Promise<{ changes: MemoChange[]; nextCursor: number }> {

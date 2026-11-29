@@ -160,6 +160,13 @@ afterEach(() => {
 })
 
 describe('the import and export settings section', () => {
+  it('shows the PWA and PAT capture addresses', () => {
+    const host = renderSettings()
+    expect(labeledControl<HTMLInputElement>(t('memos.settings.capture_share_target')).value).toContain('/share-target?target=memo')
+    expect(labeledControl<HTMLInputElement>(t('memos.settings.capture_endpoint')).value).toContain('/api/memos/capture')
+    expect(host.textContent).toContain(t('memos.settings.capture'))
+  })
+
   it('downloads the export and saves it under the returned filename', async () => {
     const host = renderSettings()
     click(buttonNamed(t('memos.settings.transfer_export_button')))
