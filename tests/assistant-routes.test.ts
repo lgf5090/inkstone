@@ -3430,6 +3430,45 @@ async function uploadFile(
 }
 
 describe('chat attachments', () => {
+  it('cancels a remote URL body as soon as it crosses the attachment cap', async () => {
+    let cancelled = false
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(8 * 1024 * 1024 + 1))
+      },
+      cancel() {
+        cancelled = true
+      },
+    }), { headers: { 'content-type': 'application/octet-stream' } })))
+    try {
+      expect(await status('POST', '/api/assistant/files/url', { url: 'https://example.org/large.bin' })).toBe(400)
+      expect(cancelled).toBe(true)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('keeps the URL timeout attached while the body is stalled', async () => {
+    vi.useFakeTimers()
+    let cancelled = false
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream<Uint8Array>({
+      start() {},
+      cancel() {
+        cancelled = true
+      },
+    }), { headers: { 'content-type': 'application/octet-stream' } })))
+    try {
+      const pending = status('POST', '/api/assistant/files/url', { url: 'https://example.org/stall.bin' })
+      const assertion = expect(pending).resolves.toBe(400)
+      await vi.advanceTimersByTimeAsync(15_000)
+      await assertion
+      expect(cancelled).toBe(true)
+    } finally {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('stores a text file under the chat prefix and reads it back', async () => {
     const uploaded = await uploadFile('notes.md', '# 标题\n读者提到的重点', 'text/markdown')
     expect(uploaded.attachment.kind).toBe('file')

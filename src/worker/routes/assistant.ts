@@ -118,7 +118,8 @@ import { localDayBounds } from '@shared/assistant-time'
 import type { AppBindings } from '../env'
 import { ApiError, errorLogContext } from '../lib/errors'
 import { requireAuth } from '../middleware/auth'
-import { FORM_BODY_LIMITS, JSON_BODY_LIMITS, readFormDataWithinLimit, readJson, readStreamWithinLimit } from '../lib/request'
+import { FORM_BODY_LIMITS, JSON_BODY_LIMITS, readFormDataWithinLimit, readJson } from '../lib/request'
+import { readBoundedBytes } from '../lib/body-stream'
 import { fetchProviderBalance, forgetBalances } from '../assistant/balance'
 import { McpError, mcpCallTool, mcpInitialize, mcpListTools, mcpProbe, mcpUrlProblem } from '../assistant/mcp-client'
 import { isExternalToolName, listMcpCatalog, loadExternalTools } from '../assistant/mcp-tools'
@@ -170,18 +171,6 @@ import {
 } from '../assistant/chat-files'
 import { NO_REDIRECT, isRedirectResponse } from '../lib/no-redirect'
 import { formatBytes } from '@shared/byte-format'
-
-/**
- * Reads a stream up to a ceiling, so a remote server cannot decide how much memory this request uses.
- *
- * A refused attachment is the caller's mistake in sending a URL that big, not a payload the API
- * cannot accept, so this answers `400` rather than the `413` the request-body reader uses.
- */
-async function readCapped(body: ReadableStream<Uint8Array> | null, maxBytes: number): Promise<Uint8Array> {
-  const bytes = await readStreamWithinLimit(body, maxBytes)
-  if (bytes === null) throw ApiError.badRequest(`That file is larger than ${formatBytes(maxBytes)}.`)
-  return bytes
-}
 
 /** A context budget is the reader's own choice from the composer's slider; null means 'use the global limit'. */
 /**
@@ -3036,6 +3025,8 @@ function searchEngineKeyValue(value: unknown): string {
   return key
 }
 
+const ATTACHMENT_URL_TIMEOUT_MS = 15_000
+
 // ----------------------------------------------------------- chat attachments
 
 /** The reader's own uploads, newest first; the composer's picker walks this. */
@@ -3081,18 +3072,34 @@ assistantRoutes.post('/files/url', async (c) => {
     throw ApiError.badRequest('Only a public http(s) URL can be fetched.')
   }
   if (target.protocol !== 'https:') throw ApiError.badRequest('Only an https URL can be fetched.')
-  let response: Response
+  const controller = new AbortController()
+  const deadline = Date.now() + ATTACHMENT_URL_TIMEOUT_MS
+  const timer = setTimeout(() => controller.abort(), ATTACHMENT_URL_TIMEOUT_MS)
+  let bytes: Uint8Array
+  let mime = ''
   try {
-    response = await fetch(target.toString(), { redirect: NO_REDIRECT, headers: { 'user-agent': 'Inkstone-Chat/1.0' } })
-  } catch {
-    throw ApiError.badRequest('That URL could not be reached.')
+    const response = await fetch(target.toString(), {
+      redirect: NO_REDIRECT,
+      headers: { 'user-agent': 'Inkstone-Chat/1.0' },
+      signal: controller.signal,
+    })
+    if (isRedirectResponse(response)) throw ApiError.badRequest('That URL redirects, which fetches refuse.')
+    if (!response.ok) throw ApiError.badRequest(`That URL returned ${response.status}.`)
+    const declared = Number(response.headers.get('content-length') ?? 0)
+    if (declared > CHAT_IMAGE_MAX_BYTES) throw ApiError.badRequest(`That file is ${formatBytes(declared)}, above the limit.`)
+    bytes = await readBoundedBytes(response.body, {
+      maxBytes: CHAT_IMAGE_MAX_BYTES,
+      deadline,
+      tooLarge: () => ApiError.badRequest(`That file is larger than ${formatBytes(CHAT_IMAGE_MAX_BYTES)}.`),
+    })
+    mime = (response.headers.get('content-type') ?? '').split(';')[0]!.trim()
+  } catch (error) {
+    if (error instanceof ApiError) throw error
+    const timedOut = error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
+    throw ApiError.badRequest(timedOut ? 'That URL took too long to download.' : 'That URL could not be reached.')
+  } finally {
+    clearTimeout(timer)
   }
-  if (isRedirectResponse(response)) throw ApiError.badRequest('That URL redirects, which fetches refuse.')
-  if (!response.ok) throw ApiError.badRequest(`That URL returned ${response.status}.`)
-  const declared = Number(response.headers.get('content-length') ?? 0)
-  if (declared > CHAT_IMAGE_MAX_BYTES) throw ApiError.badRequest(`That file is ${formatBytes(declared)}, above the limit.`)
-  const bytes = new Uint8Array(await readCapped(response.body, CHAT_IMAGE_MAX_BYTES))
-  const mime = (response.headers.get('content-type') ?? '').split(';')[0]!.trim()
   const named = decodeURIComponent(target.pathname.split('/').pop() ?? '').slice(0, 160)
   try {
     const attachment = await saveChatUpload(s, c.env, { bytes, mime, filename: named || 'remote-file' })

@@ -13,6 +13,7 @@ import { parseVerdict } from '../src/worker/assistant/runner'
 import {
   fetchAnthropicOnce,
   fetchGeminiOnce,
+  fetchOpenAiOnce,
   UpstreamError,
   readSse,
   sourcesFromAnthropicBlock,
@@ -69,6 +70,41 @@ const openAiFrame = (delta: Record<string, unknown>, finish: string | null = nul
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
+})
+
+describe('bounded provider bodies', () => {
+  it('cancels an oversized streamed error body', async () => {
+    let cancelled = false
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(4 * 1024 + 1))
+      },
+      cancel() {
+        cancelled = true
+      },
+    }), { status: 400, headers: { 'content-type': 'application/json' } })))
+
+    const consume = async () => {
+      for await (const _event of streamUpstream('openai', request())) void _event
+    }
+    await expect(consume()).rejects.toMatchObject({ kind: 'bad-request' })
+    expect(cancelled).toBe(true)
+  })
+
+  it('caps a non-streaming completion before parsing it', async () => {
+    let cancelled = false
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(4 * 1024 * 1024 + 1))
+      },
+      cancel() {
+        cancelled = true
+      },
+    }), { headers: { 'content-type': 'application/json' } })))
+
+    await expect(fetchOpenAiOnce(request())).rejects.toThrow('oversized response')
+    expect(cancelled).toBe(true)
+  })
 })
 
 describe('openai-compatible wire', () => {

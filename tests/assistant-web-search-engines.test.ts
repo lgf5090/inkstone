@@ -15,7 +15,7 @@
  */
 import { DatabaseSync } from 'node:sqlite'
 import { Hono } from 'hono'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import { errorResponse } from '../src/worker/lib/errors'
 import { assistantRoutes } from '../src/worker/routes/assistant'
@@ -102,6 +102,45 @@ const offeredNames = (settings: AssistantSettings, over: Partial<ToolContext> = 
   new ToolExecutor(executorContext(settings, over), { maxToolCalls: 8 }).available().map((definition) => definition.name)
 
 const TAVILY_SETTINGS: AssistantSettings = { ...DEFAULT_ASSISTANT_SETTINGS, webSearchEngine: 'tavily' }
+
+describe('bounded search responses', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  it('cancels an oversized response instead of buffering it whole', async () => {
+    let cancelled = false
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(512 * 1024 + 1))
+      },
+      cancel() {
+        cancelled = true
+      },
+    }), { headers: { 'content-type': 'application/json' } })))
+
+    await expect(request()).rejects.toThrow('more than a result list holds')
+    expect(cancelled).toBe(true)
+  })
+
+  it('keeps the deadline attached while waiting for body chunks', async () => {
+    vi.useFakeTimers()
+    let cancelled = false
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream<Uint8Array>({
+      start() {},
+      cancel() {
+        cancelled = true
+      },
+    }), { headers: { 'content-type': 'application/json' } })))
+
+    const pending = request()
+    const assertion = expect(pending).rejects.toThrow('did not answer within 8 seconds')
+    await vi.advanceTimersByTimeAsync(8_000)
+    await assertion
+    expect(cancelled).toBe(true)
+  })
+})
 
 describe('what each engine sends', () => {
   it('posts Tavily the query in the body and the key in the bearer header', async () => {

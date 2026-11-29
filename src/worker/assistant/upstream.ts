@@ -34,6 +34,7 @@ import {
 } from '@shared/assistant'
 import { anthropicReasoning, geminiThinkingConfig, openAiReasoningFields, reasoningDialect } from '@shared/reasoning'
 import { NO_REDIRECT, isRedirectResponse } from '../lib/no-redirect'
+import { readBoundedBytes } from '../lib/body-stream'
 
 export interface ToolSchema {
   name: string
@@ -302,6 +303,8 @@ export class UpstreamError extends Error {
 /** A stream that stalls must not hold the request open forever. */
 const FIRST_CHUNK_TIMEOUT_MS = 60_000
 const IDLE_CHUNK_TIMEOUT_MS = 90_000
+const ERROR_BODY_MAX_BYTES = 4 * 1024
+const ONCE_BODY_MAX_BYTES = 4 * 1024 * 1024
 
 /** The backoff a retry starts from, how far it may grow, and the longest wait a `Retry-After` can ask. */
 const RETRY_BASE_MS = 400
@@ -367,7 +370,11 @@ export async function fetchOpenAiOnce(request: UpstreamRequest): Promise<OnceAns
       redirect: NO_REDIRECT,
     })
     if (!response.ok) throw new Error(`The provider answered ${response.status}.`)
-    const parsed = await response.json() as Record<string, unknown>
+    const bytes = await readBoundedBytes(response.body, {
+      maxBytes: ONCE_BODY_MAX_BYTES,
+      tooLarge: () => new Error('The provider returned an oversized response.'),
+    })
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>
     const choice = Array.isArray(parsed.choices) ? parsed.choices[0] as Record<string, unknown> | undefined : undefined
     const message = choice?.message as Record<string, unknown> | undefined
     const text = typeof message?.content === 'string' ? message.content : ''
@@ -397,7 +404,11 @@ export async function fetchAnthropicOnce(request: UpstreamRequest): Promise<Once
       redirect: NO_REDIRECT,
     })
     if (!response.ok) throw new Error(`The provider answered ${response.status}.`)
-    const parsed = await response.json() as Record<string, unknown>
+    const bytes = await readBoundedBytes(response.body, {
+      maxBytes: ONCE_BODY_MAX_BYTES,
+      tooLarge: () => new Error('The provider returned an oversized response.'),
+    })
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>
     const blocks = Array.isArray(parsed.content) ? parsed.content as Record<string, unknown>[] : []
     const text = blocks
       .filter((block) => block.type === 'text' && typeof block.text === 'string')
@@ -428,7 +439,11 @@ export async function fetchGeminiOnce(request: UpstreamRequest): Promise<OnceAns
       redirect: NO_REDIRECT,
     })
     if (!response.ok) throw new Error(`The provider answered ${response.status}.`)
-    const parsed = await response.json() as Record<string, unknown>
+    const bytes = await readBoundedBytes(response.body, {
+      maxBytes: ONCE_BODY_MAX_BYTES,
+      tooLarge: () => new Error('The provider returned an oversized response.'),
+    })
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>
     const candidate = Array.isArray(parsed.candidates) ? parsed.candidates[0] as Record<string, unknown> | undefined : undefined
     const parts = ((candidate?.content as Record<string, unknown> | undefined)?.parts ?? []) as Record<string, unknown>[]
     // A thought part is not the answer, exactly as in the streamed shape.
@@ -584,31 +599,38 @@ async function postStream(prepared: PreparedRequest, signal: AbortSignal): Promi
   if (signal.aborted) onAbort()
   else signal.addEventListener('abort', onAbort, { once: true })
   const detach = () => signal.removeEventListener('abort', onAbort)
-  let response: Response
+  let timedOut = false
+  let keepBody = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort(new Error('The provider did not answer in time.'))
+  }, FIRST_CHUNK_TIMEOUT_MS)
   try {
-    response = await fetch(prepared.url, { ...prepared.init, signal: controller.signal })
+    const response = await fetch(prepared.url, { ...prepared.init, signal: controller.signal })
+    if (isRedirectResponse(response)) {
+      throw new UpstreamError('unreachable', 'The provider answered with a redirect, which the assistant refuses to follow')
+    }
+    if (!response.ok) {
+      const failure = await describeFailure(response, controller.signal)
+      throw failure
+    }
+    if (!response.body) {
+      throw new UpstreamError('unreachable', 'The provider returned an empty response body')
+    }
+    // The listener stays attached for the life of the body: a reader who closes the tab has to stop the
+    // download, not merely the request that started it. Detaching after the headers arrived would leave
+    // the model writing into a stream nobody reads until the idle timer gave up.
+    keepBody = true
+    return response
   } catch (error) {
-    detach()
     if (signal.aborted) throw new AbortError()
+    if (timedOut) throw new UpstreamError('timeout', 'The provider did not answer in time.')
+    if (error instanceof UpstreamError) throw error
     throw new UpstreamError('unreachable', error instanceof Error ? error.message : 'The provider could not be reached')
+  } finally {
+    clearTimeout(timer)
+    if (!keepBody) detach()
   }
-  if (isRedirectResponse(response)) {
-    detach()
-    throw new UpstreamError('unreachable', 'The provider answered with a redirect, which the assistant refuses to follow')
-  }
-  if (!response.ok) {
-    const failure = await describeFailure(response)
-    detach()
-    throw failure
-  }
-  if (!response.body) {
-    detach()
-    throw new UpstreamError('unreachable', 'The provider returned an empty response body')
-  }
-  // The listener stays attached for the life of the body: a reader who closes the tab has to stop the
-  // download, not merely the request that started it. Detaching after the headers arrived would leave
-  // the model writing into a stream nobody reads until the idle timer gave up.
-  return response
 }
 
 /** A name the runner can branch on without reading a message string. */
@@ -645,10 +667,19 @@ function providerReason(body: string): string | null {
   return oneLine.length > 240 ? `${oneLine.slice(0, 240)}…` : oneLine
 }
 
-async function describeFailure(response: Response): Promise<UpstreamError> {
+async function describeFailure(response: Response, signal: AbortSignal): Promise<UpstreamError> {
   // The reason is parsed before truncation: a long provider message cut mid-string is not JSON any more,
   // and the reader would be told only the status. Only the reason itself is shortened afterwards.
-  const text = (await response.text().catch(() => '')).slice(0, 4096)
+  let text = ''
+  try {
+    const bytes = await readBoundedBytes(response.body, {
+      maxBytes: ERROR_BODY_MAX_BYTES,
+      tooLarge: () => new Error('The provider returned an oversized error body.'),
+    })
+    text = new TextDecoder().decode(bytes)
+  } catch (error) {
+    if (signal.aborted) throw error
+  }
   const lower = text.toLowerCase()
   const after = retryAfterMs(response)
   if (response.status === 401 || response.status === 403) {

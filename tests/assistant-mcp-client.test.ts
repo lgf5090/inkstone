@@ -114,6 +114,48 @@ function sseServer(endpoint = '/messages?session=abc') {
   return { fetchImpl, posted }
 }
 
+describe('bounded MCP responses', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('cancels a streamable JSON response as soon as it crosses the byte cap', async () => {
+    let cancelled = false
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(512 * 1024 + 1))
+      },
+      cancel() {
+        cancelled = true
+      },
+    }), { headers: { 'content-type': 'application/json' } })))
+
+    await expect(mcpInitialize('https://mcp.example.test/mcp', {}, 30)).rejects.toThrow('more than 512 kB')
+    expect(cancelled).toBe(true)
+  })
+
+  it('bounds the SSE buffer before an unfinished frame can grow without limit', async () => {
+    let cancelled = false
+    const encoder = new TextEncoder()
+    const prefix = encoder.encode('event: endpoint\ndata: /messages\n\n')
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        const chunk = new Uint8Array(prefix.length + 512 * 1024 + 1)
+        chunk.set(prefix)
+        chunk.fill(120, prefix.length)
+        controller.enqueue(chunk)
+      },
+      cancel() {
+        cancelled = true
+      },
+    }), { headers: { 'content-type': 'text/event-stream' } })))
+    const session = await mcpInitialize('https://mcp.example.test/sse', {}, 30, 'sse')
+
+    await expect(mcpListTools(session, '01SERVERAAAAAAAAAAAAAAAAAA1', 'Bound')).rejects.toThrow('more than 512 kB')
+    expect(cancelled).toBe(true)
+  })
+})
+
 describe('the older SSE transport', () => {
   afterEach(() => {
     vi.unstubAllGlobals()

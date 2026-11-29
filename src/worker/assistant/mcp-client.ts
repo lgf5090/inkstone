@@ -24,6 +24,7 @@ import {
 } from '@shared/assistant'
 import { NO_REDIRECT } from '../lib/no-redirect'
 import { assertRelayableEndpoint } from '@shared/ai-proxy-guard'
+import { readBoundedBytes } from '../lib/body-stream'
 
 const PROTOCOL_VERSION = '2025-06-18'
 const CLIENT_NAME = 'Inkstone Assistant'
@@ -134,9 +135,11 @@ export function flattenMcpContent(result: unknown): string {
 }
 
 async function readBody(response: Response): Promise<string> {
-  const text = await response.text()
-  if (text.length > MAX_RESPONSE_BYTES) throw new McpError('The server returned more than 512 kB.')
-  return text
+  const bytes = await readBoundedBytes(response.body, {
+    maxBytes: MAX_RESPONSE_BYTES,
+    tooLarge: () => new McpError('The server returned more than 512 kB.'),
+  })
+  return new TextDecoder().decode(bytes)
 }
 
 export interface McpSession {
@@ -186,6 +189,7 @@ class SseStream {
   private readonly decoder = new TextDecoder()
   private buffer = ''
   private queue: SseFrame[] = []
+  private received = 0
 
   constructor(body: ReadableStream<Uint8Array>) {
     this.reader = body.getReader()
@@ -198,6 +202,14 @@ class SseStream {
       if (queued) return queued
       const { value, done } = await this.reader.read()
       if (done) return null
+      if (!value) continue
+      this.received += value.byteLength
+      if (this.received > MAX_RESPONSE_BYTES) {
+        await this.reader.cancel('payload_too_large').catch((error) => {
+          console.warn('[inkstone] MCP oversized stream cancel failed', error instanceof Error ? error.message : 'unknown')
+        })
+        throw new McpError('The server returned more than 512 kB.')
+      }
       this.buffer += this.decoder.decode(value, { stream: true })
       const blocks = this.buffer.split(/\r?\n\r?\n/)
       // The last piece is an unfinished frame, so it stays buffered rather than being parsed short.
@@ -260,7 +272,7 @@ async function ssePost(session: McpSession, url: string, body: unknown, signal: 
   })
   if (response.status === 401 || response.status === 403) throw new McpError('The server refused the credentials.', response.status)
   if (!response.ok) throw new McpError(`The server answered ${response.status}.`, response.status)
-  return await response.text()
+  return await readBody(response)
 }
 
 /** The answer to one request id, off the stream: envelopes meant for something else are skipped. */
@@ -392,12 +404,16 @@ export async function mcpInitialize(
   // The notification has no id and no reply; a 202 is the expected answer and anything else is ignored,
   // because every server that matters has already accepted us by now.
   try {
-    await fetch(baseUrl, {
+    const notification = await fetch(baseUrl, {
       method: 'POST',
       redirect: NO_REDIRECT,
+      signal: AbortSignal.timeout(session.timeoutMs ?? DEFAULT_MCP_TIMEOUT_SECONDS * 1000),
       headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers, ...(session.sessionId ? { 'mcp-session-id': session.sessionId } : {}) },
       body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
-    }).catch(() => undefined)
+    })
+    await notification.body?.cancel().catch((error) => {
+      console.warn('[inkstone] MCP notification body cancel failed', error instanceof Error ? error.message : 'unknown')
+    })
   } catch {
     // A server that rejects the notification still answers tool calls.
   }

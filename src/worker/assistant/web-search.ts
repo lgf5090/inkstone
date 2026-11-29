@@ -20,6 +20,7 @@ import { assertRelayableEndpoint } from '@shared/ai-proxy-guard'
 import { isSourceUrl, WEB_SEARCH_TOOL_NAME, type AssistantSource } from '@shared/assistant'
 import { WEB_SEARCH_ENGINES, WEB_SEARCH_RESULT_LIMIT, type WebSearchEngineSpec } from '@shared/web-search-engines'
 import { NO_REDIRECT, isRedirectResponse } from '../lib/no-redirect'
+import { readBoundedBytes } from '../lib/body-stream'
 
 /** How much of one hit's snippet travels. */
 const SNIPPET_CHARS = 400
@@ -238,19 +239,44 @@ export async function searchWeb(request: WebSearchRequest): Promise<WebSearchHit
   const onAbort = () => controller.abort()
   if (signal?.aborted) onAbort()
   else signal?.addEventListener('abort', onAbort, { once: true })
+  const deadline = Date.now() + SEARCH_TIMEOUT_MS
   const timer = setTimeout(() => controller.abort(), SEARCH_TIMEOUT_MS)
-  let response: Response
   try {
-    response = await fetch(target.toString(), {
+    const response = await fetch(target.toString(), {
       method: engine.method,
       redirect: NO_REDIRECT,
       headers,
       ...(body === null ? {} : { body }),
       signal: controller.signal,
     })
+    const who = engine.selfHosted ? 'The search endpoint' : engine.name
+    if (isRedirectResponse(response)) throw new WebSearchError(`${who} redirected, which the assistant refuses to follow.`)
+    if (!response.ok) throw new WebSearchError(refusalFor(engine, response.status))
+    const declared = Number(response.headers.get('content-length') ?? 0)
+    if (declared > MAX_RESPONSE_BYTES) throw new WebSearchError(`${who} answered with more than a result list holds.`)
+    const mime = (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase()
+    // `application/x-javascript` is in the list because DuckDuckGo's Instant Answer labels its JSON that way
+    // and answers 202 while doing it: measured from the endpoint, not from a specification. The check is
+    // about "is this a document pretending to be an answer", so a vendor's own odd name for JSON passes.
+    if (mime && !/^(?:application\/json|application\/x-javascript|text\/)/.test(mime)) {
+      throw new WebSearchError(`${who} answered with ${mime}, which is not a result list.`)
+    }
+    const bytes = await readBoundedBytes(response.body, {
+      maxBytes: MAX_RESPONSE_BYTES,
+      deadline,
+      tooLarge: () => new WebSearchError(`${who} answered with more than a result list holds.`),
+    })
+    let payload: unknown
+    try {
+      payload = JSON.parse(new TextDecoder().decode(bytes))
+    } catch {
+      throw new WebSearchError(`${who} answered with something that is not JSON.`)
+    }
+    return hitsFromPayload(payload, engine)
   } catch (error) {
+    if (error instanceof WebSearchError) throw error
     if (signal?.aborted) throw new WebSearchError('The search was cancelled with the turn.')
-    const timedOut = error instanceof Error && error.name === 'AbortError'
+    const timedOut = error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
     throw new WebSearchError(timedOut
       ? `${engine.name} did not answer within ${Math.round(SEARCH_TIMEOUT_MS / 1000)} seconds.`
       : `${engine.name} could not be reached.`)
@@ -258,27 +284,6 @@ export async function searchWeb(request: WebSearchRequest): Promise<WebSearchHit
     clearTimeout(timer)
     signal?.removeEventListener('abort', onAbort)
   }
-  const who = engine.selfHosted ? 'The search endpoint' : engine.name
-  if (isRedirectResponse(response)) throw new WebSearchError(`${who} redirected, which the assistant refuses to follow.`)
-  if (!response.ok) throw new WebSearchError(refusalFor(engine, response.status))
-  const declared = Number(response.headers.get('content-length') ?? 0)
-  if (declared > MAX_RESPONSE_BYTES) throw new WebSearchError(`${who} answered with more than a result list holds.`)
-  const mime = (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase()
-  // `application/x-javascript` is in the list because DuckDuckGo's Instant Answer labels its JSON that way
-  // and answers 202 while doing it: measured from the endpoint, not from a specification. The check is
-  // about "is this a document pretending to be an answer", so a vendor's own odd name for JSON passes.
-  if (mime && !/^(?:application\/json|application\/x-javascript|text\/)/.test(mime)) {
-    throw new WebSearchError(`${who} answered with ${mime}, which is not a result list.`)
-  }
-  const bytes = new Uint8Array(await response.arrayBuffer())
-  if (bytes.byteLength > MAX_RESPONSE_BYTES) throw new WebSearchError(`${who} answered with more than a result list holds.`)
-  let payload: unknown
-  try {
-    payload = JSON.parse(new TextDecoder().decode(bytes))
-  } catch {
-    throw new WebSearchError(`${who} answered with something that is not JSON.`)
-  }
-  return hitsFromPayload(payload, engine)
 }
 
 /**
