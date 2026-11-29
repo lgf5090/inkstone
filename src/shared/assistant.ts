@@ -1941,6 +1941,8 @@ export interface AssistantConversation {
    * can judge without opening it, and what the click scrolls to once the thread is open.
    */
   match?: { messageId: string, snippet: string } | null
+  /** Search relevance tier: exact title, title substring, source note, then message body. */
+  matchRank?: number
   /**
    * This thread's own overrides, read before the Agent's standing choice and the model's defaults.
    *

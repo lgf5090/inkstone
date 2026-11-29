@@ -11,6 +11,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AssistantConversation } from '@shared/assistant'
+import { parseOmnisearchQuery } from '@shared/omnisearch-query'
 import { api } from '../../lib/api'
 
 /** Rows the prompt can show before the list stops being worth walking with the arrows. */
@@ -47,7 +48,7 @@ export function useConversationSearch(text: string, enabled: boolean): Conversat
   const [result, setResult] = useState<ConversationResult>(idle)
   const [attempt, setAttempt] = useState(0)
   const run = useRef(0)
-  const query = enabled ? text.trim() : ''
+  const query = enabled ? parseOmnisearchQuery(text, (value) => value).text.trim() : ''
   useEffect(() => {
     const request = ++run.current
     if (!query) {

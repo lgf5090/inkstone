@@ -127,6 +127,43 @@ describe('the conversation search box', () => {
     expect(container.textContent).toContain(t('filter.regex_syntax'))
   })
 
+  it('does not call a pending search empty', async () => {
+    vi.mocked(api.assistant.conversations).mockReturnValue(new Promise(() => undefined))
+    useAssistant.setState({
+      setConversationQuery: vi.fn(async (value: string) => {
+        useAssistant.setState({ conversationQuery: value, conversationsLoading: true })
+      }),
+    })
+    const input = box()
+    if (!input) throw new Error('the search box is missing')
+    await act(async () => { typeInto(input, 'pending') })
+    await act(async () => { vi.advanceTimersByTime(DEBOUNCE.search) })
+    expect(container.querySelector('[role="status"]')).not.toBeNull()
+    expect(container.textContent).not.toContain(t('assistant.chat.no_matches'))
+  })
+
+  it('keeps the server relevance order instead of re-sorting matches by recency', async () => {
+    act(() => root.unmount())
+    root = createRoot(container)
+    useAssistant.setState({
+      conversationQuery: 'needle',
+      conversations: [
+        { id: 'exact', title: 'Needle', updatedAt: 10, matchRank: 0 } as AssistantState['conversations'][number],
+        { id: 'body', title: 'Other', updatedAt: 20, matchRank: 3 } as AssistantState['conversations'][number],
+      ],
+    })
+    await act(async () => {
+      root.render(createElement(ConversationList, { activeId: null, onPick: () => undefined }))
+    })
+    expect(useAssistant.getState().conversationQuery).toBe('needle')
+    expect(box()?.value).toBe('needle')
+    const titles = [...container.querySelectorAll('nav button')]
+      .map((node) => node.textContent ?? '')
+      .filter((text) => text.includes('Needle') || text.includes('Other'))
+    expect(titles[0]).toContain('Needle')
+    expect(titles[1]).toContain('Other')
+  })
+
   it('shows a retryable refusal instead of calling stale results current', async () => {
     vi.mocked(api.assistant.conversations).mockRejectedValueOnce(new Error('search offline'))
     useAssistant.setState({

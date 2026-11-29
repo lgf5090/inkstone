@@ -214,6 +214,14 @@ describe('conversations as a global-search category', () => {
     expect(conversations).toHaveBeenCalledWith({ q: 'lat', limit: String(CONVERSATION_RESULT_LIMIT) })
   })
 
+  it('asks conversations for the parsed text rather than note-only syntax', async () => {
+    answer([noteRow()])
+    render(createElement(OmnisearchPrompt, { mode: 'vault', seed: '', noteId: null }))
+    type('"latte art" -foam')
+    await settle()
+    expect(conversations).toHaveBeenCalledWith({ q: 'latte art', limit: String(CONVERSATION_RESULT_LIMIT) })
+  })
+
   it('draws the match in its own category, and says which one it belongs to', async () => {
     answer([noteRow()])
     conversations.mockResolvedValue(page([conversation()]))

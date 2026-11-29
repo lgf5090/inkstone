@@ -3254,6 +3254,16 @@ describe('search', () => {
     expect(none.conversations).toEqual([])
   })
 
+  it('treats wildcard characters literally and does not truncate long terms', async () => {
+    const literal = await call<{ conversation: AssistantConversation }>('POST', '/api/assistant/conversations', { title: '100% ready' })
+    const longTitle = `long-${'x'.repeat(90)}`
+    const long = await call<{ conversation: AssistantConversation }>('POST', '/api/assistant/conversations', { title: longTitle })
+    const wildcard = await call<{ conversations: AssistantConversation[] }>('GET', '/api/assistant/conversations?q=%25')
+    expect(wildcard.conversations.map((entry) => entry.id)).toEqual([literal.conversation.id])
+    const exactLong = await call<{ conversations: AssistantConversation[] }>('GET', `/api/assistant/conversations?q=${longTitle}`)
+    expect(exactLong.conversations.map((entry) => entry.id)).toEqual([long.conversation.id])
+  })
+
   it('searches memories and tasks without qualifying an aliased table', async () => {
     await call('POST', '/api/assistant/memories', { content: '读者住在上海', category: 'place' })
     await call('POST', '/api/todos', { title: '给妈妈打电话' })
@@ -5758,6 +5768,29 @@ describe('paged lists and threads', () => {
     expect(new Set(seen).size).toBe(5)
     // A cursor the client made up is refused rather than silently read as the first page.
     expect(await status('GET', '/api/assistant/conversations?cursor=not-a-cursor')).toBe(400)
+  })
+
+  it('ranks exact titles before title substrings and body hits across cursor pages', async () => {
+    seedConversation(21, 21_000)
+    seedConversation(22, 22_000)
+    seedConversation(23, 23_000)
+    sqlite.prepare('UPDATE chat_conversations SET title = ? WHERE id = ?').run('Needle', conversationId(21))
+    sqlite.prepare('UPDATE chat_conversations SET title = ? WHERE id = ?').run('Needle notes', conversationId(23))
+    seedMessage(101, conversationId(22), 'user', 'a needle in the body', 22_001)
+
+    const seen: string[] = []
+    let cursor: string | null = null
+    for (let page = 0; page < 3; page++) {
+      const listed: { conversations: AssistantConversation[], nextCursor: string | null } = await call(
+        'GET', `/api/assistant/conversations?q=needle&limit=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+      )
+      seen.push(...listed.conversations.map((entry) => entry.id))
+      expect(listed.conversations[0]?.matchRank).toBe([0, 1, 3][page])
+      cursor = listed.nextCursor
+      if (!cursor) break
+    }
+    expect(seen).toEqual([conversationId(21), conversationId(23), conversationId(22)])
+    expect(new Set(seen).size).toBe(3)
   })
 
   it('reads a long thread backwards, and opens it at a search hit', async () => {

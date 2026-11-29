@@ -338,15 +338,17 @@ function readerDayEnd(timezone: string): number {
  * reader — but it is the list's own position, and letting a caller compose one would only invite a
  * malformed tuple that the SQL would have to defend against.
  */
-function encodeListCursor(value: { pinned: boolean, updatedAt: number, id: string }): string {
-  return btoa(`${value.pinned ? 1 : 0}:${value.updatedAt}:${value.id}`)
+function encodeListCursor(value: { pinned: boolean, updatedAt: number, id: string, matchRank?: number }): string {
+  const rank = value.matchRank === undefined ? '' : `:${value.matchRank}`
+  return btoa(`${value.pinned ? 1 : 0}:${value.updatedAt}:${value.id}${rank}`)
 }
 
 function decodeListCursor(raw: string): ConversationCursor | null {
   try {
-    const [pinned, updatedAt, id] = atob(raw).split(':')
+    const [pinned, updatedAt, id, rank] = atob(raw).split(':')
     if ((pinned !== '0' && pinned !== '1') || !/^\d{1,16}$/.test(updatedAt ?? '') || !isValidId(id ?? '')) return null
-    return { pinned: Number(pinned), updatedAt: Number(updatedAt), id: id! }
+    if (rank !== undefined && !/^[0-3]$/.test(rank)) return null
+    return { pinned: Number(pinned), updatedAt: Number(updatedAt), id: id!, ...(rank === undefined ? {} : { rank: Number(rank) }) }
   } catch {
     return null
   }

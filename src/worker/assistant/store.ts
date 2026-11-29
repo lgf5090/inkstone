@@ -385,13 +385,14 @@ function containsPattern(term: string): string {
  * Where the previous page of a list stopped.
  *
  * Three fields because the list is ordered by all three: pinned rows first, then by recency, then by id
- * to break ties between turns written in the same millisecond. A cursor that carried only the timestamp
- * would either repeat or skip the rows that share it.
+ * to break ties between turns written in the same millisecond. Search adds a relevance rank before recency.
+ * A cursor that carried only the timestamp would either repeat or skip rows that share it.
  */
 export interface ConversationCursor {
   pinned: number
   updatedAt: number
   id: string
+  rank?: number
 }
 
 /** How many ids one delete statement may carry: the bind-variable ceiling, not SQLite's. */
@@ -418,7 +419,7 @@ const SEARCH_SNIPPET_RADIUS = 40
  */
 function searchSnippet(content: string, query: string): string {
   const text = content.replace(/\s+/g, ' ').trim()
-  const needle = query.slice(0, LIKE_TERM_CEILING).trim().toLowerCase()
+  const needle = query.trim().toLowerCase()
   if (!needle) return text.slice(0, SEARCH_SNIPPET_RADIUS * 2)
   const at = text.toLowerCase().indexOf(needle)
   if (at < 0) return text.slice(0, SEARCH_SNIPPET_RADIUS * 2)
@@ -3383,18 +3384,18 @@ export class AssistantStore {
         WHERE ct.user_id = ?1 AND ct.conversation_id = c.id
           AND ${tagScopePredicate('t.name', nameParam, prefixParam)})`)
     }
+    let rankSql: string | null = null
     if (query) {
-      const pattern = q.add(containsPattern(query))
-      const inBody = q.add(containsPattern(query))
-      // A thread started from a note is also a conversation *about* that note, so its words count as a
-      // hit: "which conversation did I have about this?" is the question this list is asked most.
-      const inNote = q.add(containsPattern(query))
-      q.raw(`(title LIKE ${pattern} ESCAPE '\\' OR EXISTS (
+      const term = q.add(query)
+      const inTitle = `instr(lower(c.title), lower(${term})) > 0`
+      const inBody = `EXISTS (
         SELECT 1 FROM chat_messages m WHERE m.conversation_id = c.id
-          AND m.user_id = ?1 AND m.content LIKE ${inBody} ESCAPE '\\')
-        OR EXISTS (
+          AND m.user_id = ?1 AND instr(lower(m.content), lower(${term})) > 0)`
+      const inNote = `EXISTS (
         SELECT 1 FROM notes n WHERE n.user_id = ?1 AND n.id = c.note_id AND n.deleted_at IS NULL
-          AND n.content LIKE ${inNote} ESCAPE '\\'))`)
+          AND instr(lower(n.content), lower(${term})) > 0)`
+      rankSql = `CASE WHEN lower(c.title) = lower(${term}) THEN 0 WHEN ${inTitle} THEN 1 WHEN ${inNote} THEN 2 ELSE 3 END`
+      q.raw(`(${inTitle} OR ${inBody} OR ${inNote})`)
     }
     const limitBind = q.add(limit)
     // A temporary conversation is never listed. Its reader reaches it by id, which is the only way anyone
@@ -3402,13 +3403,14 @@ export class AssistantStore {
     // here, so this one clause is what keeps the promise the UI makes.
     q.raw('c.ephemeral = 0')
     if (filter.cursor) {
-      // Keyset, not OFFSET: the three columns the ORDER BY uses, compared as one tuple. Pinned rows are
-      // ahead of everything else, so a page boundary never mixes the two groups.
       const pinned = q.add(filter.cursor.pinned)
       const updatedAt = q.add(filter.cursor.updatedAt)
       const id = q.add(filter.cursor.id)
-      q.raw(`(c.pinned < ${pinned} OR (c.pinned = ${pinned} AND (c.updated_at < ${updatedAt}
-        OR (c.updated_at = ${updatedAt} AND c.id < ${id}))))`)
+      const recency = `(c.updated_at < ${updatedAt} OR (c.updated_at = ${updatedAt} AND c.id < ${id}))`
+      q.raw(rankSql
+        ? `(c.pinned < ${pinned} OR (c.pinned = ${pinned} AND (${rankSql} > ${q.add(filter.cursor.rank ?? 0)}
+            OR (${rankSql} = ${q.add(filter.cursor.rank ?? 0)} AND ${recency}))))`
+        : `(c.pinned < ${pinned} OR (c.pinned = ${pinned} AND ${recency}))`)
     }
     // The tenant predicate here is not only scoping: `idx_chat_messages_conversation` leads with `user_id`,
     // so a correlated count that names just the conversation cannot use the index and reads every message
@@ -3417,8 +3419,9 @@ export class AssistantStore {
       `SELECT ${CONVERSATION_COLUMNS},
               (SELECT count(*) FROM chat_messages m
                  WHERE m.user_id = c.user_id AND m.conversation_id = c.id) AS message_count
+              ${rankSql ? `, ${rankSql} AS match_rank` : ''}
          FROM chat_conversations c WHERE ${q.where}
-         ORDER BY c.pinned DESC, c.updated_at DESC, c.id DESC LIMIT ${limitBind}`,
+         ORDER BY c.pinned DESC, ${rankSql ? 'match_rank ASC, ' : ''}c.updated_at DESC, c.id DESC LIMIT ${limitBind}`,
       ...q.binds,
     )
     const conversations = list.map(toConversation)
@@ -3453,13 +3456,13 @@ export class AssistantStore {
     for (const chunk of idChunks(conversationIds)) {
       const q = new Query(this.userId)
       q.inList('conversation_id', chunk)
-      const pattern = q.add(containsPattern(query))
+      const term = q.add(query)
       const rows = await this.rows<{ conversation_id: string, id: string, content: string }>(
         `SELECT conversation_id, id, content FROM (
            SELECT conversation_id, id, content,
                   ROW_NUMBER() OVER (PARTITION BY conversation_id ORDER BY created_at ASC, rowid ASC) AS rn
              FROM chat_messages
-            WHERE ${q.where} AND content LIKE ${pattern} ESCAPE '\\'
+            WHERE ${q.where} AND instr(lower(content), lower(${term})) > 0
          ) WHERE rn = 1`,
         ...q.binds,
       )
@@ -10691,6 +10694,7 @@ interface ConversationRow {
   created_at: number
   updated_at: number
   message_count: number
+  match_rank?: number
 }
 
 function parseStoredConversationSettings(raw: string | null): AssistantConversationSettings {
@@ -10797,6 +10801,7 @@ function toConversation(r: ConversationRow): AssistantConversation {  return {
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     messageCount: r.message_count ?? 0,
+    ...(r.match_rank === undefined ? {} : { matchRank: r.match_rank }),
     summary: r.summary,
     summaryUpto: num(r.summary_upto),
   }

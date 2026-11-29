@@ -1635,8 +1635,8 @@ export function ConversationList({ activeId, onPick, focusSearch = 0 }: {
   // The list is sorted by the server; a pinned row would reappear on every page of a keyset cursor,
   // so the order is applied here where the whole set is in hand.
   const ordered = useMemo(
-    () => conversations.toSorted((left, right) => Number(right.pinned) - Number(left.pinned) || right.updatedAt - left.updatedAt),
-    [conversations],
+    () => query.trim() ? conversations : conversations.toSorted((left, right) => Number(right.pinned) - Number(left.pinned) || right.updatedAt - left.updatedAt),
+    [conversations, query],
   )
 
   return (
@@ -1703,9 +1703,16 @@ export function ConversationList({ activeId, onPick, focusSearch = 0 }: {
         className="no-scrollbar min-h-0 w-full min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-1.5 pb-2"
       >
         {!ordered.length ? (
-          <p className="px-2 py-6 text-center text-[length:var(--text-12)] text-[var(--text-quaternary)]">
-            {query.trim() ? t('assistant.chat.no_matches') : t('assistant.chat.empty')}
-          </p>
+          loadingConversations && query.trim() ? (
+            <div role="status" className="flex justify-center px-2 py-6 text-[length:var(--text-12)] text-[var(--text-quaternary)]">
+              <Spinner />
+              <span className="sr-only">{t('common.loading')}</span>
+            </div>
+          ) : (
+            <p className="px-2 py-6 text-center text-[length:var(--text-12)] text-[var(--text-quaternary)]">
+              {query.trim() ? t('assistant.chat.no_matches') : t('assistant.chat.empty')}
+            </p>
+          )
         ) : (
           <ul className="flex flex-col gap-px">
             {ordered.map((conversation) => (
