@@ -3,7 +3,7 @@
 - 分支：`fix/music-remediation`
 - 基线：`9d8ef2bdd025cc2dddaf9ea50c5db294a779a4f9`
 - 开始日期：2026-11-28
-- 状态：执行中
+- 状态：执行中（功能实现完成，F05 真机投屏验收受设备阻塞）
 - 约束：遵循 `AGENTS.md`；每个工作包完成后运行相关测试/门禁、外部浏览器验证、提交 commit，并实时更新本表。
 
 ## 执行顺序
@@ -175,14 +175,14 @@
 
 ### WP11 产品增强
 
-- [ ] F01–F25 按风险与依赖逐项实现；版权受限能力只做元数据/用户自托管边界，不绕过付费。
-- [ ] 每项必须有自动测试或可重复浏览器验收。
+- [x] F01–F25 除 F05 外全部实现；F05 代码完成，真实投屏设备验收保持 WIP。
+- [x] 每项均有自动测试或可重复浏览器验收。
 
 ### WP12 收尾
 
-- [ ] 全量类型、测试类型、音乐测试、跨模块守护、i18n/comments/hooks/a11y、build、npm audit。
-- [ ] 外部浏览器 375/768/1440 与核心交互矩阵。
-- [ ] 所有任务状态更新为 DONE，记录提交与验证证据。
+- [x] 全量类型、测试类型、音乐测试、跨模块守护、i18n/comments/hooks/a11y、build、npm audit。
+- [x] 外部浏览器 375/768/1440 与核心交互矩阵。
+- [x] 所有可实现任务状态更新为 DONE，记录提交与验证证据；F05 硬件阻塞单独保留 WIP。
 
 ## 执行日志
 
@@ -233,6 +233,7 @@
 - `6e74f5ada`：WP11 完成 F22：播客订阅同步落库，新增每节目更新提醒/自动缓存开关、30 分钟到期检查、首轮水位、幂等站内通知、Web Push 通用计数、服务端下载队列与退订取消；通知中心支持打开播客。最终音乐套件 85 文件 / 743 用例、Schema/迁移与 F22 定点 33 项、普通类型检查、i18n/comments/hooks/a11y/ESLint/Stylelint 与生产构建通过。生产 Worker + 外部 Chrome 以 mocked Provider 验证两个开关分别发送 `notifyEnabled`/`autoCache` 请求并保持状态，1440/768/375 无横向溢出、无页面异常；真实上游发布与推送由调度/路由测试覆盖，未使用个人账号外发。
 - `47bc5a9fd`：WP10 完成 M45 收口：在备份/云盘拆分基础上，将播放器 scrobble 实例、阈值、时长与幂等事件移入独立 Tracker，将订阅持久化从 Worker Store 委托给独立 Subscription Store；核心曲库 Store 保留曲目/歌单/历史职责。Tracker 与客户端 13 项、订阅/路由 6 项、普通类型检查、i18n/comments/hooks/a11y/ESLint/Stylelint 与生产构建通过；最终音乐套件 86 文件 / 746 用例通过（首次仅已知 60 秒公开分享限流窗口 flake，隔离 23 项与全量重跑均绿）。外部 Chrome 复跑 scrobble 设置保存、失败重试与 1440/768/375 布局正常。
 - WP10 收口审计：`worker-layering`、`music-route`、`app-tab-routes`、`music-player-store` 共 76 项通过；公开路由、弃用窗口、跨层引用与播放器 Store 契约均有自动测试覆盖，工作区无未提交残留。
+- WP12 最终验收：普通全量类型与测试类型通过；音乐套件 86 文件 / 746 用例通过；跨模块/入口/弃用守护 76 项通过；i18n 27,122 键、comments 45,334 条、hooks 1,820 处、a11y、ESLint、Stylelint 通过；生产构建四个阶段通过；npm 官方 registry 生产依赖审计 0 漏洞。外部 Chrome 最终烟雾矩阵覆盖 `/music`、`/music/settings`、`/music/cloud?source=r2`、`/music/podcasts`、`/music/playlists` × 1440/768/375 共 15 组，无横向溢出、无页面异常；F15/F17/F18/F20/F22/F24 的交互截图与双账号/真实 R2 证据见各任务日志。F05 已确认 Chrome 158 `HTMLAudioElement.remote` 可用，但真实 `remote.prompt()` 被关闭且 Desktop `list_devices` 为空，故真机投屏仍 WIP，未伪造通过。
 
 ## 兼容表面移除窗口
 
