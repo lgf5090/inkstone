@@ -28,6 +28,7 @@ export interface GithubPanesProps {
   detailDisabled?: boolean
   detailKey?: string | null
   autoHideDetail?: boolean
+  active?: boolean
 }
 
 export function GithubPanes({
@@ -40,6 +41,7 @@ export function GithubPanes({
   detailDisabled = false,
   detailKey = null,
   autoHideDetail = false,
+  active = true,
 }: GithubPanesProps) {
   const wide = useMediaQuery(WIDE_QUERY)
   const twoPane = useMediaQuery(TWO_PANE_QUERY)
@@ -92,10 +94,22 @@ export function GithubPanes({
   }, [detailKey, autoHideDetail])
 
   useEffect(() => {
-    if (!twoPane && detailKey) setDetailDrawer(true)
+    if (!active) {
+      setSidebarDrawer(false)
+      setDetailDrawer(false)
+    }
+  }, [active])
+
+  useEffect(() => {
+    if (!detailKey) setDetailDrawer(false)
+    else if (!twoPane) setDetailDrawer(true)
   }, [detailKey, twoPane])
 
-  const controls: ListPaneControls = { toggleSidebar, toggleDetail, detailDisabled }
+  const controls: ListPaneControls = {
+    toggleSidebar,
+    toggleDetail,
+    detailDisabled: detailDisabled && detailHidden && !detailDrawer,
+  }
   const listContent = typeof list === 'function' ? list(controls) : list
   const sidebarContent = typeof sidebar === 'function' ? sidebar({ closeSidebar: () => setSidebarDrawer(false) }) : sidebar
 
