@@ -843,7 +843,6 @@ assistantRoutes.get('/conversations/:id', async (c) => {
   const id = requiredId(c.req.param('id'))
   const conversation = await s.getConversation(id)
   if (!conversation) throw ApiError.notFound('Conversation not found')
-  const actions = await s.actionStatesForConversation(id)
   // A thread is read from its end: the newest page is what opening it costs, and the turns above it
   // arrive when the reader scrolls up and asks. `before` is the oldest row already on screen.
   const limit = pageSize(c.req.query('limit'), MESSAGE_PAGE_SIZE, 500)
@@ -862,7 +861,13 @@ assistantRoutes.get('/conversations/:id', async (c) => {
     if (!hit || hit.conversationId !== id) throw ApiError.notFound('Message not found')
     upto = { createdAt: hit.createdAt, id: hit.id }
   }
-  const page = await s.messages(id, limit + 1, { before, upto })
+  const [actions, page, withTags, lease, newest] = await Promise.all([
+    s.actionStatesForConversation(id),
+    s.messages(id, limit + 1, { before, upto }),
+    s.tagsForConversations([id]),
+    s.readRunLease(id),
+    upto ? s.lastMessage(id) : Promise.resolve(null),
+  ])
   const hasMore = page.length > limit
   const messages = (hasMore ? page.slice(1) : page).map((message) => ({
     ...message,
@@ -872,10 +877,8 @@ assistantRoutes.get('/conversations/:id', async (c) => {
   }))
   // A window that ends at a search hit may have newer turns below it; the reader can go on reading from
   // there, and the button that takes them back to the live end says so.
-  const newest = upto ? await s.lastMessage(id) : null
   const hasNewer = Boolean(upto && newest && messages.at(-1)?.id !== newest.id)
-  const withTags = await s.tagsForConversations([id])
-  if (conversation) conversation.tags = withTags.get(id) ?? []
+  conversation.tags = withTags.get(id) ?? []
   // The chips name the files; the bytes only ever travel on the model's turn, so the transcript needs
   // the rows and not the contents.
   const wanted = [...new Set(messages.flatMap((entry) => entry.attachments ?? []))]
@@ -893,15 +896,19 @@ assistantRoutes.get('/conversations/:id', async (c) => {
   //
   // Scoped by the account like everything else on this table, and reached only after the conversation's own
   // ownership check above: no reader gets another's half answer, however they name the thread.
-  const lease = await s.readRunLease(id)
   // A claim that is neither live nor holding anything is the stale marker this read used to clear, and it
   // still is: only a fragment is a reason to leave a row standing, and `releaseRun` is guarded by the token
   // this read saw, so a turn that claimed the conversation in between keeps its claim.
-  if (lease.claimed && !lease.running && !lease.text && lease.token !== null) await s.releaseRun(id, lease.token)
+  const [attachments] = await Promise.all([
+    s.chatAttachments(wanted),
+    lease.claimed && !lease.running && !lease.text && lease.token !== null
+      ? s.releaseRun(id, lease.token)
+      : Promise.resolve(),
+  ])
   return c.json({
     conversation,
     messages,
-    attachments: await s.chatAttachments(wanted),
+    attachments,
     streaming: lease.running,
     partialText: lease.text,
     partialTruncated: lease.truncated,
