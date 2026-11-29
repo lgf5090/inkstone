@@ -110,7 +110,7 @@ export const SavedGistInputSchema = z.object({
 export const GithubMirrorSchema = z.object({
   id: z.string().min(1).max(100),
   name: z.string().trim().min(1).max(100),
-  url: z.string().url().max(2048),
+  url: z.string().max(2048),
   enabled: z.boolean(),
   createdAt: z.number().int().nonnegative().optional(),
 })
@@ -119,6 +119,7 @@ export const GithubMirrorListSchema = z.object({
   mirrors: z.array(GithubMirrorSchema).max(MAX_MIRRORS),
 }).superRefine((value, ctx) => {
   for (const mirror of value.mirrors) {
+    if (mirror.id === 'github' && !mirror.url.trim()) continue
     let parsed: URL
     try {
       parsed = new URL(mirror.url)
@@ -145,7 +146,7 @@ export const GithubCollectionInputSchema = z.object({
 export const GithubMirrorProbeSchema = z.object({
   mirrors: z.array(z.object({
     id: z.string().min(1).max(100),
-    url: z.string().trim().min(1).max(2048),
+    url: z.string().trim().max(2048),
   })).min(1).max(MAX_MIRRORS),
 })
 

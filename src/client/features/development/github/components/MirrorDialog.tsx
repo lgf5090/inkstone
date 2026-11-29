@@ -133,7 +133,7 @@ export function MirrorDialog({
                 <Globe size={14} className="shrink-0 text-[var(--text-tertiary)]" />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[length:var(--text-12)] font-medium">{mirror.name}</div>
-                  <div className="truncate text-[length:var(--text-11)] text-[var(--text-tertiary)]">{mirror.url}</div>
+                  <div className="truncate text-[length:var(--text-11)] text-[var(--text-tertiary)]">{mirror.url || t('development.github.mirrors.direct')}</div>
                   <div role="status" className="text-[length:var(--text-11)] tabular-nums">
                     {probing ? (
                       <span className="text-[var(--text-quaternary)]">{t('development.github.mirrors.probing')}</span>
@@ -168,6 +168,11 @@ export function MirrorDialog({
           {t('development.github.mirrors.format_hint')}{' '}
           <code className="rounded bg-[var(--bg-inset)] px-1">{t('development.github.mirrors.format_example')}</code>
         </p>
+        {mirrors.some((mirror) => mirror.url) && (
+          <p className="text-[length:var(--text-11)] text-[var(--warning)]" role="note">
+            {t('development.github.mirrors.risk')}
+          </p>
+        )}
         {mirrors.length <= 1 && <p className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('development.github.mirrors.keep_one')}</p>}
       </div>
     </Modal>

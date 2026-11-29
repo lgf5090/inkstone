@@ -209,6 +209,8 @@ describe('development github repository proxy', () => {
                 content_type: 'application/zip',
                 size: 10,
                 browser_download_url: 'https://example/asset.zip',
+                digest: 'sha256:abc123',
+                state: 'uploaded',
               },
             ],
           })),
@@ -241,6 +243,7 @@ describe('development github repository proxy', () => {
     expect(detail.releasesTruncated).toBe(true)
     expect(detail.releases[0]?.isLatest).toBe(true)
     expect(detail.releases[0]?.assets[0]).not.toHaveProperty('apiUrl')
+    expect(detail.releases[0]?.assets[0]).toMatchObject({ digest: 'sha256:abc123', state: 'uploaded' })
     expect(detail.languages).toEqual([
       { name: 'TypeScript', bytes: 750, percentage: 75 },
       { name: 'CSS', bytes: 250, percentage: 25 },

@@ -218,14 +218,18 @@ describe('development github routes authentication and bootstrap', () => {
       accounts: [],
       mirrors: [
         {
-          id: 'gh-proxy',
-          name: 'gh-proxy',
-          url: 'https://gh-proxy.com',
+          id: 'github',
+          name: 'GitHub',
+          url: '',
           enabled: true,
         },
       ],
       capabilities: { exports: true },
     })
+    const saved = await call('PUT', '/mirrors', {
+      body: { mirrors: [{ id: 'github', name: 'GitHub', url: '', enabled: true }] },
+    })
+    expect(saved.status).toBe(200)
   })
 
   it('reports exports unavailable when file storage is absent', async () => {
@@ -509,7 +513,7 @@ describe('development github mirrors and accounts', () => {
 
     const empty = await call('PUT', '/mirrors', { body: { mirrors: [] } })
     expect((await bodyOf<{ mirrors: Array<{ id: string }> }>(empty)).data?.mirrors[0]?.id).toBe(
-      'gh-proxy',
+      'github',
     )
   })
 

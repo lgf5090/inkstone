@@ -86,8 +86,6 @@ export function extractGistId(value: string): string | null {
 }
 
 export function buildMirrorDownloadUrl(mirrorUrl: string, originalUrl: string): string {
-  const mirror = normalizeMirrorUrl(mirrorUrl)
-  if (!mirror) return ''
   let original: URL
   try {
     original = new URL(originalUrl.trim())
@@ -96,5 +94,8 @@ export function buildMirrorDownloadUrl(mirrorUrl: string, originalUrl: string): 
   }
   if (original.protocol !== 'http:' && original.protocol !== 'https:') return ''
   if (original.username || original.password) return ''
+  if (!mirrorUrl.trim()) return original.href
+  const mirror = normalizeMirrorUrl(mirrorUrl)
+  if (!mirror) return ''
   return `${mirror}/${original.href}`
 }

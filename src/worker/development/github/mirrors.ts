@@ -66,7 +66,7 @@ export async function probeMirrors(
 }
 
 async function probeMirror(input: { id: string; url: string }): Promise<GithubMirrorProbeResult> {
-  const target = checkTarget(input.url)
+  const target = checkTarget(input.url || 'https://github.com')
   if (!target.url) return { id: input.id, ok: false, status: 0, latencyMs: null, error: 'blocked' }
   const startedAt = Date.now()
   try {
@@ -152,10 +152,13 @@ export async function replaceMirrors(
     seen.add(mirror.id)
     const name = mirror.name.trim()
     if (!name) throw ApiError.badRequest('A mirror name cannot be blank')
+    if (mirror.id === 'github' && mirror.url.trim()) {
+      throw ApiError.badRequest('The GitHub direct source cannot have a mirror URL')
+    }
     values.push({
       id: mirror.id,
       name,
-      url: assertMirrorUrl(mirror.url),
+      url: mirror.id === 'github' ? '' : assertMirrorUrl(mirror.url),
       enabled: mirror.enabled,
       createdAt: mirror.createdAt ?? now,
     })

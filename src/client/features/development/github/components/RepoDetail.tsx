@@ -92,9 +92,12 @@ function AssetPicker({ assets, value, onChange, mirrorBase }: { assets: GithubRe
         <>
           <div className="flex items-center gap-1.5">
             <Button variant="secondary" size="sm" onClick={() => void copy()}><Copy size={12} />{t('development.github.repos.copy_mirror_url')}</Button>
-            <a href={mirrorUrl} target="_blank" rel="noopener noreferrer" className="inline-flex h-7 items-center gap-1 rounded-[var(--r-sm)] border border-[var(--border-default)] px-2 text-[length:var(--text-11)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"><Download size={12} />{t('development.github.repos.download_via_mirror')}</a>
+            <a href={mirrorUrl} target="_blank" rel="noopener noreferrer" className="inline-flex h-7 items-center gap-1 rounded-[var(--r-sm)] border border-[var(--border-default)] px-2 text-[length:var(--text-11)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"><Download size={12} />{t(mirrorBase ? 'development.github.repos.download_via_mirror' : 'development.github.repos.download_direct')}</a>
           </div>
-          <div className="truncate text-[length:var(--text-11)] text-[var(--text-quaternary)]" title={mirrorUrl}>{t('development.github.repos.mirror_url')}: {mirrorUrl}</div>
+          <div className="break-all text-[length:var(--text-11)] text-[var(--text-quaternary)]" title={mirrorUrl}>{t(mirrorBase ? 'development.github.repos.mirror_url' : 'development.github.mirrors.direct')}: {mirrorUrl}</div>
+          {current.digest
+            ? <div className="break-all text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.github.repos.asset_digest')}: {current.digest}</div>
+            : <div className="text-[length:var(--text-11)] text-[var(--warning)]">{t('development.github.repos.asset_digest_missing')}</div>}
         </>
       )}
     </div>

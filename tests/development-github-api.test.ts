@@ -38,14 +38,14 @@ describe('GitHub API client', () => {
       repos: [],
       gistTags: [],
       gists: [],
-      mirrors: [{ id: 'gh-proxy', name: 'gh-proxy', url: 'https://gh-proxy.com', enabled: true, createdAt: 0 }],
+      mirrors: [{ id: 'github', name: 'GitHub', url: '', enabled: true, createdAt: 0 }],
       accounts: [],
       capabilities: { exports: true },
     }))
     const bootstrap = await githubApi.bootstrap()
     expect(requestUrl().pathname).toBe('/api/development/github/bootstrap')
     expect(bootstrap.capabilities.exports).toBe(true)
-    expect(bootstrap.mirrors[0]!.id).toBe('gh-proxy')
+    expect(bootstrap.mirrors[0]!.id).toBe('github')
   })
 
   it('sends every search parameter', async () => {

@@ -746,7 +746,9 @@ developmentGithubRoutes.post('/mirrors/probe', async (c) => {
   const userId = userIdOf(c)
   await probeBudget.spend(c.env, userId)
   const body = await parseBody(c, GithubMirrorProbeSchema, SMALL_BODY_LIMIT)
-  for (const mirror of body.mirrors) assertMirrorUrl(mirror.url)
+  for (const mirror of body.mirrors) {
+    if (mirror.id !== 'github' || mirror.url.trim()) assertMirrorUrl(mirror.url)
+  }
   const results = await probeMirrors(body.mirrors)
   return c.json({ ok: true, data: { results } })
 })

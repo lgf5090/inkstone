@@ -235,6 +235,8 @@ function normalizeAsset(value: unknown): GithubReleaseAsset {
     size: readNumber(raw.size),
     downloadUrl: readHttpUrl(raw.browser_download_url, 2048),
     downloadCount: readNumber(raw.download_count),
+    digest: readNullableString(raw.digest, 200),
+    state: readString(raw.state, 40) || 'uploaded',
   }
 }
 

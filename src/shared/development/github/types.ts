@@ -83,7 +83,7 @@ export interface GithubAccountView {
 }
 
 export const DEFAULT_GITHUB_MIRRORS: GithubMirrorSource[] = [
-  { id: 'gh-proxy', name: 'gh-proxy', url: 'https://gh-proxy.com', enabled: true, createdAt: 0 },
+  { id: 'github', name: 'GitHub', url: '', enabled: true, createdAt: 0 },
 ]
 
 export interface GithubReleaseAsset {
@@ -94,6 +94,8 @@ export interface GithubReleaseAsset {
   size: number
   downloadUrl: string
   downloadCount: number
+  digest: string | null
+  state: string
 }
 
 export interface GithubRelease {
