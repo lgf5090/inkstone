@@ -130,13 +130,38 @@ export async function listGithubGists(
       path = `/users/${encodeURIComponent(username)}/gists?${query}`
     }
   }
-  const { data, link } = await githubJson<unknown[]>(path, {
-    token,
-    timeoutMs: GITHUB_TIMEOUT_MS,
-    maxBytes: MAX_GIST_DETAIL_BYTES,
-  })
+  let data: unknown[] = []
+  let link: string | null = null
+  let fallback = false
+  try {
+    const response = await githubJson<unknown[]>(path, {
+      token,
+      timeoutMs: GITHUB_TIMEOUT_MS,
+      maxBytes: MAX_GIST_DETAIL_BYTES,
+    })
+    data = response.data
+    link = response.link
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.code !== 'github_upstream' || !error.message.includes('too much data') || perPage > 10) {
+      throw error
+    }
+    const basePath = path.split('?')[0]!
+    const start = (page - 1) * perPage
+    fallback = true
+    for (let offset = 0; offset < perPage; offset += 1) {
+      const oneQuery = `per_page=1&page=${start + offset + 1}`
+      const response = await githubJson<unknown[]>(`${basePath}?${oneQuery}`, {
+        token,
+        timeoutMs: GITHUB_TIMEOUT_MS,
+        maxBytes: MAX_GIST_DETAIL_BYTES,
+      })
+      const rows = Array.isArray(response.data) ? response.data : []
+      data.push(...rows)
+      if (rows.length === 0) break
+    }
+  }
   const items = Array.isArray(data) ? data.map((item) => normalizeGist(item)) : []
-  return { items, page, perPage, hasNext: hasNextPage(link) }
+  return { items, page, perPage, hasNext: fallback ? items.length === perPage : hasNextPage(link) }
 }
 
 export async function fetchGistDetail(

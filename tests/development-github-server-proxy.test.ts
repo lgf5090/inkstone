@@ -20,6 +20,7 @@ import {
   searchRepositories,
 } from '../src/worker/development/github/github-repos'
 import {
+  MAX_GIST_DETAIL_BYTES,
   MAX_GIST_FILE_BYTES,
   MAX_GITHUB_TEXT_BYTES,
 } from '../src/shared/development/github/limits'
@@ -336,6 +337,20 @@ describe('development github gist proxy', () => {
     })
     expect(new URL(calls[0]!.url).pathname).toBe('/gists/public')
     expect(headersOf(calls[0]!).Authorization).toBe('Bearer tok')
+  })
+
+  it('falls back to single-item pages when a remote list response is too large', async () => {
+    stubFetch((url) => {
+      if (url.includes('per_page=10&page=1')) {
+        return new Response(null, { status: 200, headers: { 'content-length': String(MAX_GIST_DETAIL_BYTES + 1) } })
+      }
+      const page = Number(new URL(url).searchParams.get('page'))
+      return jsonResponse([gistRaw({ id: page.toString(16).padStart(8, '0') })])
+    })
+    const result = await listGithubGists('public', { page: 1, perPage: 10 })
+    expect(calls).toHaveLength(11)
+    expect(result.items).toHaveLength(10)
+    expect(result.hasNext).toBe(true)
   })
 
   it('requires an account token for my gists', async () => {
