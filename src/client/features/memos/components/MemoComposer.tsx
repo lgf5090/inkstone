@@ -835,7 +835,7 @@ export function MemoComposer({
             const next = MEMO_VISIBILITIES.find((value) => value === event.target.value)
             if (next) setVisibility(next)
           }}
-          className="h-8 w-24 text-[length:var(--text-11-5)] md:h-7"
+          className="h-11 w-24 text-[length:var(--text-11-5)] md:h-7"
         >
           {MEMO_VISIBILITIES.map((value) => (
             <option key={value} value={value}>{t(VISIBILITY_KEYS[value])}</option>
@@ -845,7 +845,7 @@ export function MemoComposer({
           aria-label={t('memos.composer.space')}
           value={space ?? ''}
           onChange={(event) => setSpace(event.target.value || null)}
-          className="h-8 w-28 text-[length:var(--text-11-5)] md:h-7"
+          className="h-11 w-28 text-[length:var(--text-11-5)] md:h-7"
         >
           <option value="">{t('memos.composer.space_none')}</option>
           {spaces.status === 'error' ? (
@@ -911,7 +911,10 @@ export function MemoComposer({
             </div>
           </div>
         ) : null}
-        <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        <div
+          data-memo-composer-actions=""
+          className="ml-auto flex w-full min-w-0 flex-wrap items-center justify-end gap-0.5 sm:w-auto sm:flex-nowrap"
+        >
           <TooltipIconButton
             label={t(
               recorder.status === 'recording' || recorder.status === 'stopping'
@@ -978,7 +981,7 @@ export function MemoComposer({
             </TooltipIconButton>
           ) : null}
           {onCancel ? (
-            <Button size="sm" variant="ghost" disabled={saving} onClick={cancelComposer}>
+            <Button size="sm" variant="ghost" className="h-11 md:h-7" disabled={saving} onClick={cancelComposer}>
               {t('memos.composer.cancel')}
             </Button>
           ) : null}
@@ -987,6 +990,7 @@ export function MemoComposer({
             type="submit"
             size="sm"
             variant="primary"
+            className="h-11 md:h-7"
             loading={saving}
             disabled={saveDisabled}
             aria-describedby={disabledReason ? reasonId : undefined}

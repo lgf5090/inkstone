@@ -171,6 +171,19 @@ describe('the memo composer times', () => {
     expect(api.attachments.delete).toHaveBeenCalledWith(second.id)
   })
 
+  it('keeps composer actions wrapping inside a narrow viewport', async () => {
+    view = renderElement(createElement(MemoComposer, { initialContent: 'hello' }))
+    await flush()
+
+    const actions = view.container.querySelector<HTMLElement>('[data-memo-composer-actions]')
+    expect(actions).not.toBeNull()
+    expect(actions?.classList.contains('w-full')).toBe(true)
+    expect(actions?.classList.contains('flex-wrap')).toBe(true)
+    expect(actions?.classList.contains('sm:w-auto')).toBe(true)
+    expect(actions?.contains(buttonNamed(t('memos.composer.save')))).toBe(true)
+    expect(buttonNamed(t('memos.composer.save')).classList.contains('h-11')).toBe(true)
+  })
+
   it('uses the configured default visibility for a new memo', async () => {
     api.preferences.get.mockResolvedValue({ ...MEMO_PREFERENCES_DEFAULTS, defaultVisibility: 'public' })
     view = renderElement(createElement(MemoComposer, { initialContent: 'hello' }))
