@@ -55,6 +55,7 @@ import {
   saveMemoAttachment,
 } from './attachments'
 import { createMemo, patchMemo } from './store/mutations'
+import { parseFlomoHtml, parseFlomoJson, type ParsedFlomoArchive } from './flomo-import'
 
 const ARCHIVE_MAX_BYTES = MEMO_EXPORT_MAX_TOTAL_BYTES
 const RATIO_FLOOR_BYTES = 64 * 1024
@@ -847,9 +848,72 @@ async function readStagedArchive(env: Env, session: ImportSessionRow): Promise<U
   return bytes
 }
 
+function flomoArchive(parsed: ParsedFlomoArchive, warnings: IssueLog): ParsedArchive {
+  for (const warning of parsed.warnings) {
+    warnings.add({ code: 'flomo_warning', path: 'flomo', message: warning })
+  }
+  return {
+    manifest: parsed.manifest,
+    memos: parsed.memos.map((memo) => ({
+      uid: memo.uid,
+      createTime: memo.createdAt,
+      updateTime: memo.updatedAt,
+      state: 'normal',
+      visibility: 'private',
+      pinned: false,
+      contentPath: '',
+      content: memo.content,
+      contentCipher: null,
+      encrypted: false,
+      tags: memo.tags,
+      source: 'import',
+      location: null,
+      space: null,
+      parent: null,
+      relations: [],
+      attachments: [],
+    })),
+    attachmentCount: 0,
+    warnings,
+  }
+}
+
 function parseArchive(bytes: Uint8Array): ParsedArchive {
   const warnings = new IssueLog()
+  const isZip = bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b
+    && bytes[2] === 0x03 && bytes[3] === 0x04
+  if (!isZip) {
+    let text: string
+    try {
+      text = UTF8.decode(bytes)
+    } catch {
+      throw invalid('The flomo import is not valid UTF-8')
+    }
+    try {
+      return flomoArchive(text.trimStart().startsWith('<') ? parseFlomoHtml(text) : parseFlomoJson(text), warnings)
+    } catch (error) {
+      if (error instanceof MemoImportError) throw error
+      throw invalid(error instanceof Error ? error.message : 'The flomo import could not be read')
+    }
+  }
   const entries = unzipEntries(bytes)
+  if (!entries[MEMO_EXPORT_MANIFEST_ENTRY]) {
+    const htmlName = Object.keys(entries).find((name) => /\.html?$/i.test(name))
+    const jsonName = Object.keys(entries).find((name) => /\.json$/i.test(name) && name !== MEMO_EXPORT_MANIFEST_ENTRY)
+    const name = htmlName ?? jsonName
+    if (!name) throw invalid('manifest.json is missing')
+    const contentBytes = entries[name]!
+    if (contentBytes.byteLength > MEMO_IMPORT_CONTENT_MAX_BYTES) {
+      throw tooLarge(`${name} exceeds ${MEMO_IMPORT_CONTENT_MAX_BYTES} bytes`)
+    }
+    try {
+      const text = UTF8.decode(contentBytes)
+      return flomoArchive(htmlName ? parseFlomoHtml(text) : parseFlomoJson(text), warnings)
+    } catch (error) {
+      if (error instanceof MemoImportError) throw error
+      throw invalid(error instanceof Error ? error.message : 'The flomo import could not be read')
+    }
+  }
   const manifest = parseManifest(entries)
   const memos: ImportedMemo[] = []
   const attachmentUids = new Set<string>()

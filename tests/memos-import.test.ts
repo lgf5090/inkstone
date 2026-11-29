@@ -604,6 +604,36 @@ describe('memo import sessions', () => {
       .toEqual([{ tag: 'secret' }])
   })
 
+  it('imports flomo HTML directly with tags and timestamps', async () => {
+    const target = await createInstance()
+    insertUser(target, CHARLIE, 'charlie', 'Charlie')
+    const archive = encode(`
+      <div class="memo">
+        <div class="time">2026-01-02 03:04</div>
+        <div class="content">flomo body<br>second line</div>
+        <div class="tags">#work #idea</div>
+      </div>
+    `)
+    const { plan, report } = await importArchive(target, CHARLIE, archive)
+    expect(plan).toMatchObject({ exporter: 'flomo', memoCount: 1, newCount: 1 })
+    expect(report).toMatchObject({ created: 1, failed: 0 })
+    const rows = query<{ content: string; source: string; created_at: number }>(target, 'SELECT content, source, created_at FROM memos_items')
+    expect(rows).toEqual([{ content: 'flomo body\nsecond line\n\n#work #idea', source: 'import', created_at: Date.UTC(2026, 0, 2, 3, 4) / 1000 }])
+    expect(query<{ tag: string }>(target, 'SELECT tag FROM memos_tags ORDER BY tag').map((row) => row.tag)).toEqual(['idea', 'work'])
+  })
+
+  it('imports flomo JSON wrapper objects without requiring a ZIP', async () => {
+    const target = await createInstance()
+    insertUser(target, CHARLIE, 'charlie', 'Charlie')
+    const archive = encode(JSON.stringify({ data: [
+      { content: 'first', created_at: 1_800_000_000, tags: ['one'] },
+      { content: 'second', created_at: 1_800_000_060, tags: ['two'] },
+    ] }))
+    const { report } = await importArchive(target, CHARLIE, archive)
+    expect(report).toMatchObject({ created: 2, failed: 0 })
+    expect(count(target, 'SELECT COUNT(*) AS n FROM memos_items WHERE source = ?', 'import')).toBe(2)
+  })
+
   it('commits large imports in resumable batches without duplicating rows', async () => {
     for (let index = 0; index < 9; index += 1) {
       insertMemo(source, {

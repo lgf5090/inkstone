@@ -47,7 +47,7 @@ function isConflictPolicy(value: string): value is MemoImportConflictPolicy {
 }
 
 function validateImportArchive(file: File): string | null {
-  if (!/\.zip$/i.test(file.name)) return t('memos.settings.transfer_invalid_type')
+  if (!/\.(zip|html?|json)$/i.test(file.name)) return t('memos.settings.transfer_invalid_type')
   if (file.size <= 0) return t('memos.settings.transfer_empty')
   if (file.size > MEMO_IMPORT_ARCHIVE_MAX_BYTES) {
     return t('memos.settings.transfer_too_large', {
@@ -610,7 +610,7 @@ export function ImportExportSettings(): ReactElement {
         <input
           ref={fileInputRef}
           type="file"
-          accept=".zip,application/zip"
+          accept=".zip,.html,.htm,.json,application/zip,text/html,application/json"
           hidden
           disabled={busy}
           onChange={onFileChange}
