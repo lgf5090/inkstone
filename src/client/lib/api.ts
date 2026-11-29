@@ -2297,8 +2297,8 @@ export const api = {
     /** The branch a conversation sits on: the thread it came from, and the threads forked off the same point. */
     conversationBranches: (id: string) =>
       request<{
-        parent: { id: string, title: string } | null,
-        siblings: Array<{ id: string, title: string, updatedAt: number }>,
+        parent: { id: string, title: string, messageId: string | null } | null,
+        siblings: Array<{ id: string, title: string, updatedAt: number, messageId: string | null }>,
       }>(`/api/assistant/conversations/${id}/branches`),
     createConversationArtifact: (id: string, body: { title?: string, content: string }) =>
       request<{ artifact: AssistantArtifact }>(`/api/assistant/conversations/${id}/artifacts`, { method: 'POST', body }),

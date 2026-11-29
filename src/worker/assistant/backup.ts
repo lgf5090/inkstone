@@ -412,6 +412,8 @@ async function mergeBackup(store: AssistantStore, data: Record<string, unknown>,
         : null,
       // The project the thread answers under, when the file carried the project itself.
       project_id: projectId && knownProjects.has(projectId) ? projectId : null,
+      fork_source_message_id: idValue(conversation.fork_source_message_id),
+      fork_target_message_id: idValue(conversation.fork_target_message_id),
       // The note the thread was started from. Kept as it is rather than checked against the vault: the
       // note is the reader's own and the backup does not carry notes, so a missing one is a chip with
       // nothing to open — not a reason to make every restored thread forget its origin.

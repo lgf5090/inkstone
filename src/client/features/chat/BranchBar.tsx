@@ -16,8 +16,8 @@ import { IconButton } from '../../components/primitives'
 import { openConversationInChat } from './start-chat'
 
 interface Branches {
-  parent: { id: string, title: string } | null
-  siblings: Array<{ id: string, title: string, updatedAt: number }>
+  parent: { id: string, title: string, messageId: string | null } | null
+  siblings: Array<{ id: string, title: string, updatedAt: number, messageId: string | null }>
 }
 
 /** How far one press of an edge arrow takes the row — a little under a chip, so nothing is skipped over. */
@@ -100,7 +100,9 @@ export function BranchBar({ conversationId }: { conversationId: string | null })
         {branches.parent && (
           <button
             type="button"
-            onClick={() => openConversationInChat(branches.parent!.id)}
+            onClick={() => branches.parent!.messageId
+              ? openConversationInChat(branches.parent!.id, branches.parent!.messageId)
+              : openConversationInChat(branches.parent!.id)}
             className={cn(chip, 'shrink-0 text-[var(--accent)] hover:bg-[var(--bg-hover)]')}
             title={t('assistant.branch.from', { title: branches.parent.title })}
           >
@@ -115,7 +117,9 @@ export function BranchBar({ conversationId }: { conversationId: string | null })
               type="button"
               aria-current={current ? 'true' : undefined}
               disabled={current}
-              onClick={() => openConversationInChat(sibling.id)}
+              onClick={() => sibling.messageId
+                ? openConversationInChat(sibling.id, sibling.messageId)
+                : openConversationInChat(sibling.id)}
               className={cn(
                 chip,
                 current

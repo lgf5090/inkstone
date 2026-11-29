@@ -5642,6 +5642,14 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
          ON chat_run_events(created_at)`,
     ],
   },
+  {
+    version: 518,
+    skipIfColumnExists: { table: 'chat_conversations', column: 'fork_source_message_id' },
+    statements: [
+      `ALTER TABLE chat_conversations ADD COLUMN fork_source_message_id TEXT`,
+      `ALTER TABLE chat_conversations ADD COLUMN fork_target_message_id TEXT`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

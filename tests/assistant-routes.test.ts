@@ -1300,6 +1300,8 @@ describe('re-taking a turn', () => {
     expect(result.conversation.id).not.toBe(conversation.id)
     // The branch remembers where it came from, which is what the tree is drawn from.
     expect(result.conversation.parentId).toBe(conversation.id)
+    expect(result.conversation.forkSourceMessageId).toBe(firstAnswer.id)
+    expect(result.conversation.forkTargetMessageId).toBe(result.messages.at(-1)!.id)
     expect((await call<{ conversation: AssistantConversation }>('GET', `/api/assistant/conversations/${conversation.id}`)).conversation.parentId).toBeNull()
     // The copied thread is what led to that message, in order, with its own ids — a branch that shared
     // rows would be two conversations editing each other.
@@ -1307,6 +1309,9 @@ describe('re-taking a turn', () => {
     expect(result.messages.map((entry) => entry.id)).not.toContain(first.id)
     const source = await call<{ messages: AssistantMessage[] }>('GET', `/api/assistant/conversations/${conversation.id}`)
     expect(source.messages.map((entry) => entry.id)).toEqual([first.id, firstAnswer.id, second.id, secondAnswer.id])
+    expect(source.messages.find((entry) => entry.id === firstAnswer.id)?.branches).toEqual([{
+      id: result.conversation.id, title: 'Planning (branch)', targetMessageId: result.messages.at(-1)!.id,
+    }])
     // The original keeps its own name and its turn count; a branch is not a rename of anything.
     expect((await call<{ conversation: AssistantConversation }>('GET', `/api/assistant/conversations/${conversation.id}`)).conversation.title).toBe('Planning')
     expect(await status('POST', `/api/assistant/conversations/${conversation.id}/fork`, { messageId: 'not-a-message', title: 'x' })).toBe(404)
@@ -1315,11 +1320,14 @@ describe('re-taking a turn', () => {
     const otherBranch = await call<{ conversation: AssistantConversation }>(
       'POST', `/api/assistant/conversations/${conversation.id}/fork`, { messageId: first.id, title: 'Planning (branch 2)' },
     )
-    const branches = await call<{ parent: { id: string, title: string } | null, siblings: Array<{ id: string, title: string }> }>(
+    const branches = await call<{ parent: { id: string, title: string, messageId: string | null } | null, siblings: Array<{ id: string, title: string, messageId: string | null }> }>(
       'GET', `/api/assistant/conversations/${result.conversation.id}/branches`,
     )
     expect(branches.parent?.id).toBe(conversation.id)
+    expect(branches.parent?.messageId).toBe(firstAnswer.id)
     expect(branches.siblings.map((entry) => entry.id).sort()).toEqual([result.conversation.id, otherBranch.conversation.id].sort())
+    expect(branches.siblings.find((entry) => entry.id === result.conversation.id)?.messageId).toBe(result.messages.at(-1)!.id)
+    expect(branches.siblings.find((entry) => entry.id === otherBranch.conversation.id)?.messageId).toBe(otherBranch.conversation.forkTargetMessageId)
     // The root itself has no parent and no siblings: the threads forked off it are its children.
     const rootBranches = await call<{ parent: unknown, siblings: unknown[] }>(
       'GET', `/api/assistant/conversations/${conversation.id}/branches`,
@@ -5989,6 +5997,7 @@ describe('paged lists and threads', () => {
     )
     expect(edited.removed).toBe(3)
     expect(edited.branch?.title).toBe('Kept aside')
+    expect(edited.branch?.forkSourceMessageId).toBe(messageId(1))
 
     const original = await call<{ messages: AssistantMessage[] }>('GET', `/api/assistant/conversations/${conversation}`)
     expect(original.messages.map((entry) => entry.content)).toEqual(['Retyped question.'])
@@ -5997,6 +6006,32 @@ describe('paged lists and threads', () => {
     expect(branch.messages.map((entry) => entry.content)).toEqual([
       'Original question.', 'Original answer.', 'Follow-up.', 'Follow-up answer.',
     ])
+    expect(edited.branch?.forkTargetMessageId).toBe(branch.messages.at(-1)!.id)
+    expect(original.messages[0]?.branches).toEqual([{
+      id: edited.branch!.id, title: 'Kept aside', targetMessageId: branch.messages.at(-1)!.id,
+    }])
+  })
+
+  it('carries message branch anchors through a backup round-trip', async () => {
+    const parent = seedConversation(30, 42_000)
+    seedMessage(1, parent, 'user', 'Question', 42_001)
+    const anchor = seedMessage(2, parent, 'assistant', 'Answer', 42_002)
+    const forked = await call<{ conversation: AssistantConversation, messages: AssistantMessage[] }>(
+      'POST', `/api/assistant/conversations/${parent}/fork`, { messageId: anchor, title: 'Anchored fork' },
+    )
+    const target = forked.messages.at(-1)!.id
+    const payload = await call('GET', '/api/assistant/export')
+    await call('DELETE', `/api/assistant/conversations/${parent}`)
+    await call('DELETE', `/api/assistant/conversations/${forked.conversation.id}`)
+    await call('POST', '/api/assistant/import', payload)
+
+    const restoredFork = await call<{ conversation: AssistantConversation }>('GET', `/api/assistant/conversations/${forked.conversation.id}`)
+    expect(restoredFork.conversation.forkSourceMessageId).toBe(anchor)
+    expect(restoredFork.conversation.forkTargetMessageId).toBe(target)
+    const restoredParent = await call<{ messages: AssistantMessage[] }>('GET', `/api/assistant/conversations/${parent}`)
+    expect(restoredParent.messages.find((entry) => entry.id === anchor)?.branches).toEqual([{
+      id: forked.conversation.id, title: 'Anchored fork', targetMessageId: target,
+    }])
   })
 
   it('carries the note a thread came from through a backup', async () => {

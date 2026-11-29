@@ -3698,14 +3698,16 @@ export class AssistantStore {
     noteId: string | null = null,
     /** Where it came from: a routine, a sub-agent, an import, or the reader. */
     origin: AssistantConversationOrigin = 'chat',
+    forkSourceMessageId: string | null = null,
+    forkTargetMessageId: string | null = null,
   ): Promise<AssistantConversation> {
     const id = newId()
     const at = Date.now()
     await this.write(
-      `INSERT INTO chat_conversations (id, user_id, title, folder_id, ephemeral, parent_id, note_id, origin, created_at, updated_at) VALUES (?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
-      id, title, folderId, ephemeral ? 1 : 0, parentId, noteId, origin, at, at,
+      `INSERT INTO chat_conversations (id, user_id, title, folder_id, ephemeral, parent_id, fork_source_message_id, fork_target_message_id, note_id, origin, created_at, updated_at) VALUES (?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`,
+      id, title, folderId, ephemeral ? 1 : 0, parentId, forkSourceMessageId, forkTargetMessageId, noteId, origin, at, at,
     )
-    return { id, title, pinned: false, starred: false, archived: false, ephemeral, parentId, folderId, noteId, settings: {}, origin, createdAt: at, updatedAt: at, messageCount: 0, tags: [], summary: null, summaryUpto: null }
+    return { id, title, pinned: false, starred: false, archived: false, ephemeral, parentId, forkSourceMessageId, forkTargetMessageId, folderId, noteId, settings: {}, origin, createdAt: at, updatedAt: at, messageCount: 0, tags: [], summary: null, summaryUpto: null }
   }
 
   /**
@@ -3820,27 +3822,57 @@ export class AssistantStore {
    * `parentId`.
    */
   async conversationBranches(id: string): Promise<{
-    parent: { id: string, title: string } | null,
-    siblings: Array<{ id: string, title: string, updatedAt: number }>,
+    parent: { id: string, title: string, messageId: string | null } | null,
+    siblings: Array<{ id: string, title: string, updatedAt: number, messageId: string | null }>,
   } | null> {
     const conversation = await this.getConversation(id)
     if (!conversation) return null
     const parentId = conversation.parentId
     if (!parentId) return { parent: null, siblings: [] }
-    const parent = await this.one<{ id: string, title: string }>(
-      `SELECT id, title FROM chat_conversations WHERE user_id = ?1 AND id = ?2`,
-      this.userId, parentId,
+    const parent = await this.one<{ id: string, title: string, has_source: number }>(
+      `SELECT c.id, c.title, EXISTS (
+         SELECT 1 FROM chat_messages m
+          WHERE m.user_id = c.user_id AND m.conversation_id = c.id AND m.id = ?3
+       ) AS has_source
+         FROM chat_conversations c WHERE c.user_id = ?1 AND c.id = ?2`,
+      this.userId, parentId, conversation.forkSourceMessageId,
     )
-    const siblings = await this.rows<{ id: string, title: string, updated_at: number }>(
-      `SELECT id, title, updated_at FROM chat_conversations
-        WHERE user_id = ?1 AND parent_id = ?2
-        ORDER BY created_at, id`,
+    const siblings = await this.rows<{ id: string, title: string, updated_at: number, fork_target_message_id: string | null }>(
+      `SELECT c.id, c.title, c.updated_at, m.id AS fork_target_message_id
+         FROM chat_conversations c
+         LEFT JOIN chat_messages m
+           ON m.user_id = c.user_id AND m.conversation_id = c.id AND m.id = c.fork_target_message_id
+        WHERE c.user_id = ?1 AND c.parent_id = ?2
+        ORDER BY c.created_at, c.id`,
       this.userId, parentId,
     )
     return {
-      parent: parent ? { id: parent.id, title: parent.title } : null,
-      siblings: siblings.map((row) => ({ id: row.id, title: row.title, updatedAt: row.updated_at })),
+      parent: parent ? { id: parent.id, title: parent.title, messageId: parent.has_source ? conversation.forkSourceMessageId ?? null : null } : null,
+      siblings: siblings.map((row) => ({ id: row.id, title: row.title, updatedAt: row.updated_at, messageId: row.fork_target_message_id })),
     }
+  }
+
+  async messageBranches(conversationId: string, messageIds: readonly string[]): Promise<Map<string, Array<{ id: string, title: string, targetMessageId: string }>>> {
+    const found = new Map<string, Array<{ id: string, title: string, targetMessageId: string }>>()
+    for (const chunk of idChunks(messageIds)) {
+      const rows = await this.rows<{ id: string, title: string, source: string, target: string }>(
+        `SELECT id, title, fork_source_message_id AS source, fork_target_message_id AS target
+           FROM chat_conversations
+          WHERE user_id = ?1 AND parent_id = ?2 AND fork_target_message_id IS NOT NULL
+            AND EXISTS (SELECT 1 FROM chat_messages m
+              WHERE m.user_id = chat_conversations.user_id AND m.conversation_id = chat_conversations.id
+                AND m.id = chat_conversations.fork_target_message_id)
+            AND fork_source_message_id IN (SELECT value FROM json_each(?3))
+          ORDER BY created_at, id`,
+        this.userId, conversationId, JSON.stringify(chunk),
+      )
+      for (const row of rows) {
+        const list = found.get(row.source) ?? []
+        list.push({ id: row.id, title: row.title, targetMessageId: row.target })
+        found.set(row.source, list)
+      }
+    }
+    return found
   }
 
   /**
@@ -3855,7 +3887,7 @@ export class AssistantStore {
    * The summary is deliberately not copied. It describes a conversation that ended somewhere else, and
    * carrying it would have the fork summarised by a rollup of turns it does not have.
    */
-  async forkConversation(from: string, uptoMessageId: string, title: string, ephemeral = false): Promise<AssistantConversation | null> {
+  async forkConversation(from: string, uptoMessageId: string, title: string, ephemeral = false, sourceMessageId = uptoMessageId): Promise<AssistantConversation | null> {
     const source = await this.getConversation(from)
     if (!source) return null
     // Every turn of the source, because the cut can be anywhere in it: a fork made from one page would
@@ -3863,11 +3895,12 @@ export class AssistantStore {
     const rows = await this.allMessages(from)
     const cut = rows.findIndex((row) => row.id === uptoMessageId)
     if (cut < 0) return null
-    const fork = await this.createConversation(title, source.folderId, ephemeral, from, source.noteId)
+    const fork = await this.createConversation(title, source.folderId, ephemeral, from, source.noteId, 'chat', sourceMessageId)
     const base = Date.now()
+    let targetMessageId: string | null = null
     try {
       for (const [index, row] of rows.slice(0, cut + 1).entries()) {
-        await this.addMessage({
+        const copied = await this.addMessage({
           conversationId: fork.id,
           role: row.role,
           content: row.content,
@@ -3884,6 +3917,13 @@ export class AssistantStore {
           ...(row.scopes ? { scopes: row.scopes } : {}),
           createdAt: base + index,
         })
+        if (row.id === uptoMessageId) targetMessageId = copied.id
+      }
+      if (targetMessageId) {
+        await this.write(
+          `UPDATE chat_conversations SET fork_target_message_id = ?2 WHERE user_id = ?1 AND id = ?3`,
+          targetMessageId, fork.id,
+        )
       }
     } catch (error) {
       await this.deleteConversation(fork.id)
@@ -9834,7 +9874,7 @@ const EXPORT_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   // forgot what it was forked from.
   // `note_id` rides along for the same reason: a thread restored without it forgets which note it came
   // from, and the chip that says so has nothing left to say.
-  chat_conversations: ['id', 'title', 'summary', 'summary_upto', 'pinned', 'starred', 'archived', 'folder_id', 'project_id', 'parent_id', 'note_id', 'settings', 'origin', 'created_at', 'updated_at'],
+  chat_conversations: ['id', 'title', 'summary', 'summary_upto', 'pinned', 'starred', 'archived', 'folder_id', 'project_id', 'parent_id', 'fork_source_message_id', 'fork_target_message_id', 'note_id', 'settings', 'origin', 'created_at', 'updated_at'],
   chat_artifacts: ['id', 'conversation_id', 'title', 'content', 'note_id', 'version', 'created_at', 'updated_at'],
   // Every snapshot travels: a restore onto another device that kept only the head would turn a document
   // with history into one that has never been edited, which is the opposite of what the panel promises.
@@ -10611,7 +10651,7 @@ const ARTIFACT_VERSION_COLUMNS = `id, artifact_id, conversation_id, version, tit
  * added to one and not the other read back as a default in exactly one of the two surfaces — which is how
  * a flag comes to be set and still look unset.
  */
-const CONVERSATION_COLUMNS = `c.id, c.title, c.summary, c.summary_upto, c.pinned, c.starred, c.archived, c.ephemeral, c.parent_id, c.folder_id, c.project_id, c.note_id, c.settings, c.origin, c.created_at, c.updated_at`
+const CONVERSATION_COLUMNS = `c.id, c.title, c.summary, c.summary_upto, c.pinned, c.starred, c.archived, c.ephemeral, c.parent_id, c.fork_source_message_id, c.fork_target_message_id, c.folder_id, c.project_id, c.note_id, c.settings, c.origin, c.created_at, c.updated_at`
 
 interface ArtifactRow {
   id: string
@@ -10687,6 +10727,8 @@ interface ConversationRow {
   archived: number
   ephemeral: number
   parent_id: string | null
+  fork_source_message_id: string | null
+  fork_target_message_id: string | null
   folder_id: string | null
   project_id: string | null
   note_id: string | null
@@ -10794,6 +10836,8 @@ function toConversation(r: ConversationRow): AssistantConversation {  return {
     archived: bool(r.archived),
     ephemeral: bool(r.ephemeral),
     parentId: r.parent_id ?? null,
+    forkSourceMessageId: r.fork_source_message_id ?? null,
+    forkTargetMessageId: r.fork_target_message_id ?? null,
     folderId: r.folder_id ?? null,
     ...(r.project_id ? { projectId: r.project_id } : {}),
     noteId: r.note_id ?? null,

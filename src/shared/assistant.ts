@@ -1914,6 +1914,10 @@ export interface AssistantConversation {
    * other whole and the id is allowed to point at a conversation that no longer exists.
    */
   parentId?: string | null
+  /** Source message where a fork diverged; null for an unanchored conversation fork. */
+  forkSourceMessageId?: string | null
+  /** Copied message in this fork that corresponds to the source anchor. */
+  forkTargetMessageId?: string | null
   /** A folder from the notebook's own tree; null means the conversation is unfiled. */
   folderId: string | null
   /** The project this conversation belongs to, whose instructions and knowledge it inherits. */
@@ -3328,6 +3332,8 @@ export interface AssistantMessage {
    * way back out.
    */
   suggestions?: string[]
+  /** Forked conversations anchored at this message, with the copied turn to focus when opened. */
+  branches?: Array<{ id: string, title: string, targetMessageId: string }>
   /** The project this turn was answered under, so the thread can say where its brief came from. */
   projectId?: string | null
   /**

@@ -904,12 +904,17 @@ assistantRoutes.get('/conversations/:id', async (c) => {
   // A claim that is neither live nor holding anything is the stale marker this read used to clear, and it
   // still is: only a fragment is a reason to leave a row standing, and `releaseRun` is guarded by the token
   // this read saw, so a turn that claimed the conversation in between keeps its claim.
-  const [attachments] = await Promise.all([
+  const [attachments, branches] = await Promise.all([
     s.chatAttachments(wanted),
+    s.messageBranches(id, messages.map((entry) => entry.id)),
     lease.claimed && !lease.running && !lease.text && lease.token !== null
       ? s.releaseRun(id, lease.token)
       : Promise.resolve(),
   ])
+  for (const message of messages) {
+    const anchored = branches.get(message.id)
+    if (anchored?.length) message.branches = anchored
+  }
   return c.json({
     conversation,
     messages,
@@ -1024,7 +1029,7 @@ assistantRoutes.patch('/conversations/:id/messages/:messageId', async (c) => {
     const asked = typeof body.branchTitle === 'string' ? body.branchTitle.trim() : ''
     const source = await s.getConversation(conversationId)
     const title = (asked || source?.title || 'Untitled').slice(0, MAX_CONVERSATION_TITLE_CHARS)
-    branch = await s.forkConversation(conversationId, later[later.length - 1]!.id, title)
+    branch = await s.forkConversation(conversationId, later[later.length - 1]!.id, title, false, messageId)
   }
   await s.updateMessageContent(messageId, content)
   for (const entry of later) await s.deleteMessage(entry.id)

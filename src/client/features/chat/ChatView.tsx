@@ -64,7 +64,7 @@ import { MarkdownBody } from '../preview/MarkdownBody'
 import { attachmentTargetOf, chatModels, MAX_LOADED_MESSAGES, PASTE_FILE_MIN_CHARS, streamInterruptedLine, useAssistant, type AssistantView, type WriteFailure } from './assistant-store'
 import { MessageMenu, useMessageMenu } from './MessageMenu'
 import { saveMessageAsTask } from './save-as-task'
-import { AssistantBubble, CHAT_MENTION_LINKS } from './MessageParts'
+import { AssistantBubble, CHAT_MENTION_LINKS, MessageBranches } from './MessageParts'
 import { CanvasPanel } from './CanvasPanel'
 import { MultiModelMenu, MultiModelView } from './MultiModelView'
 import { useMultiModel } from './multi-model-store'
@@ -1241,6 +1241,7 @@ export const MessageRow = memo(function MessageRow({ message, onRetry, onRerunWi
         createdAt={message.createdAt}
         anchorId={message.id}
         scopes={message.scopes ?? []}
+        branches={message.branches}
         selection={selection}
         onStartPicking={onStartPicking}
         onShare={onShare}
@@ -1265,6 +1266,7 @@ export const MessageRow = memo(function MessageRow({ message, onRetry, onRerunWi
       // The questions the model volunteered for this answer, and whether this is the answer they can be
       // asked from — which only the thread can say, not the row.
       suggestions={message.suggestions ?? []}
+      branches={message.branches}
       canAskNext={canAskNext}
       retryLabel={retryLabel}
       usage={message.usage}
@@ -1317,6 +1319,7 @@ export function UserBubble({
   createdAt,
   anchorId,
   scopes = [],
+  branches = [],
   selection,
   onStartPicking,
   onShare,
@@ -1331,6 +1334,7 @@ export function UserBubble({
   anchorId?: string
   /** What this turn was allowed to read, as it was stored with the question. */
   scopes?: AssistantTurnScope[]
+  branches?: Array<{ id: string, title: string, targetMessageId: string }>
   selection?: MessageSelection
   onStartPicking?: (messageId: string) => void
   onShare?: (messageId: string) => void
@@ -1429,6 +1433,7 @@ export function UserBubble({
             >
               {copied ? <Check size={14} /> : <Copy size={14} />}
             </IconButton>
+            <MessageBranches branches={branches} />
             {removable && (
               <>
                 <IconButton size="sm" label={t('assistant.chat.edit_message')} disabled={busy} onClick={() => setDraft(text)}>

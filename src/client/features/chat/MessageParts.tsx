@@ -25,6 +25,7 @@ import {
   Download,
   ExternalLink,
   FileText,
+  GitBranch,
   List,
   Loader2,
   MoreHorizontal,
@@ -55,7 +56,7 @@ import { copyText } from '../../lib/clipboard'
 import { downloadTextFile } from '../../lib/export-note'
 import { useLocale } from '../../lib/i18n'
 import { Button, IconButton } from '../../components/primitives'
-import { Tooltip } from '../../components/overlay'
+import { Menu, Tooltip } from '../../components/overlay'
 import { MarkdownBody } from '../preview/MarkdownBody'
 import { useAssistant } from './assistant-store'
 import { canSpeak, stopSpeaking } from '../../lib/speech'
@@ -64,6 +65,7 @@ import { useNotes } from '../../store/notes'
 import { MessageAttachments } from './ChatAttachments'
 import { SourcePanel } from './SourcePanel'
 import { CHAT_NOTE_LINKS, openCitedNote } from './note-links'
+import { openConversationInChat } from './start-chat'
 import { MessageMenu, useMessageMenu } from './MessageMenu'
 import { SelectionTick, type MessageSelection } from './SelectionBar'
 import { noteMentionLinks, noteRefsFromToolResult } from './note-refs'
@@ -1061,6 +1063,39 @@ export function ReadAloudButton({ text }: { text: string }) {
   )
 }
 
+export function MessageBranches({ branches = [] }: { branches?: Array<{ id: string, title: string, targetMessageId: string }> }) {
+  const anchorRef = useRef<HTMLSpanElement>(null)
+  const [open, setOpen] = useState(false)
+  if (!branches.length) return null
+  return (
+    <>
+      <span ref={anchorRef}>
+        <IconButton
+          size="xs"
+          label={t('assistant.branch.label')}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => setOpen(true)}
+        >
+          <GitBranch size={11} />
+        </IconButton>
+      </span>
+      <Menu
+        anchor={anchorRef}
+        open={open}
+        onClose={() => setOpen(false)}
+        align="end"
+        width={220}
+        items={branches.map((branch) => ({
+          id: branch.id,
+          label: branch.title || t('assistant.chat.untitled'),
+          onSelect: () => openConversationInChat(branch.id, branch.targetMessageId),
+        }))}
+      />
+    </>
+  )
+}
+
 export function AssistantBubble({
   text,
   reasoning,
@@ -1088,6 +1123,7 @@ export function AssistantBubble({
   createdAt,
   selection,
   suggestions = [],
+  branches = [],
   canAskNext = false,
   onStartPicking,
   onShare,
@@ -1146,6 +1182,7 @@ export function AssistantBubble({
    * row simply carries none.
    */
   suggestions?: string[]
+  branches?: Array<{ id: string, title: string, targetMessageId: string }>
   /**
    * Whether this is the answer the reader can ask the next question from.
    *
@@ -1507,6 +1544,7 @@ export function AssistantBubble({
                 </Tooltip>
               </span>
             )}
+            <MessageBranches branches={branches} />
             {pages > 1 && (
               <AnswerVersionPager
                 total={pages}

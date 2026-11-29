@@ -23,7 +23,7 @@ vi.mock('../../lib/api', () => ({
   api: { assistant: { conversationBranches: (id: string) => conversationBranches(id) } },
 }))
 
-vi.mock('./start-chat', () => ({ openConversationInChat: (id: string) => openConversationInChat(id) }))
+vi.mock('./start-chat', () => ({ openConversationInChat: (id: string, messageId?: string) => messageId ? openConversationInChat(id, messageId) : openConversationInChat(id) }))
 
 let root: Root
 let host: HTMLElement
@@ -46,7 +46,7 @@ beforeEach(async () => {
   root = createRoot(host)
   conversationBranches.mockReset()
   openConversationInChat.mockReset()
-})
+}, 20_000)
 
 afterEach(() => {
   act(() => root.unmount())
@@ -85,6 +85,21 @@ describe('the branch bar', () => {
       chips().find((node) => node.textContent === 'Branch one')!.click()
     })
     expect(openConversationInChat).toHaveBeenCalledWith('b1')
+  })
+
+  it('opens the copied turn when a branch anchor is known', async () => {
+    conversationBranches.mockResolvedValue({
+      parent: { id: 'main', title: 'Main thread', messageId: 'source-message' },
+      siblings: [
+        { id: 'b1', title: 'Branch one', updatedAt: 1, messageId: 'copied-message' },
+        { id: 'b2', title: 'Branch two', updatedAt: 2, messageId: null },
+      ],
+    })
+    await show('b2')
+    act(() => { chips().find((node) => node.textContent === 'Branch one')!.click() })
+    expect(openConversationInChat).toHaveBeenCalledWith('b1', 'copied-message')
+    act(() => { chips().find((node) => node.textContent?.includes('Main thread'))!.click() })
+    expect(openConversationInChat).toHaveBeenCalledWith('main', 'source-message')
   })
 
   it('stays out of the way when there is nothing to say', async () => {

@@ -32897,6 +32897,9 @@ const allowed = new Map([
     "/** The approval card's action-specific question. */",
     "/** Stable identifier for reconnecting to this run's persisted event log. */",
     "/** Search relevance tier: exact title, title substring, source note, then message body. */",
+    "/** Source message where a fork diverged; null for an unanchored conversation fork. */",
+    "/** Copied message in this fork that corresponds to the source anchor. */",
+    "/** Forked conversations anchored at this message, with the copied turn to focus when opened. */",
   ]],
   ["src/shared/attachment-hub.ts", [
     "/**\n * The attachment hub's wire contract.\n *\n * One shape for all four applications: the scope travels as a path segment, and everything else —\n * filtering, organising, counting usage — is the same request in every application. What differs\n * per application is server-side only (which table, which object prefix, which content holds the\n * references), so a client that works for one works for all four.\n */",
