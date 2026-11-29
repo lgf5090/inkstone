@@ -201,6 +201,11 @@ export const musicApi = {
     request<MusicCommentPage>(
       `/api/music/comments/${encodeURIComponent(trackId)}${query({ offset, limit })}`,
     ),
+  postComment: (trackId: string, content: string, replyToCommentId?: string) =>
+    request<{ ok: true }>(`/api/music/comments/${encodeURIComponent(trackId)}`, {
+      method: 'POST',
+      body: { content, ...(replyToCommentId ? { replyToCommentId } : {}) },
+    }),
   likeComment: (trackId: string, commentId: string, liked: boolean) =>
     request<{ ok: true }>(`/api/music/comments/${encodeURIComponent(trackId)}/like`, {
       method: 'POST',

@@ -25,7 +25,7 @@ import type {
   MusicToplistSummary,
   MusicUserProfile,
 } from '../../../../shared/music/api'
-import type { MusicCommentPage } from '../../../../shared/music/comments'
+import type { MusicCommentPage, MusicCommentPost } from '../../../../shared/music/comments'
 import {
   MusicProviderError,
   type MusicAlbumQuery,
@@ -294,6 +294,10 @@ export class NeteaseProvider implements MusicProvider, NeteaseLoginTransport {
 
   async likeComment(input: MusicCommentLike): Promise<void> {
     await this.bodyOf(neteaseEndpoints.commentLike(input))
+  }
+
+  async postComment(input: MusicCommentPost): Promise<void> {
+    await this.bodyOf(neteaseEndpoints.commentPost(input))
   }
 
   async heartMode(query: MusicHeartModeQuery): Promise<MusicTrack[]> {

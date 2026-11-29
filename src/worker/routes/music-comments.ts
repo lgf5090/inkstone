@@ -9,12 +9,15 @@ import { Hono, type Context } from 'hono'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { readOptionalJson } from '../lib/request'
+import { createMinuteBudget } from '../lib/rate-limit'
 import { MusicStore } from '../music/store'
 import { commentThread } from '../music/comments'
 import type { MusicRouteDeps } from './music'
 
 const COMMENT_ID_MAX = 32
 const COMMENT_OFFSET_MAX = 10_000
+const COMMENT_CONTENT_MAX = 500
+const commentWriteBudget = createMinuteBudget(20, 'Too many comment writes. Try again in a minute.')
 
 function trackIdOf(c: Context<AppBindings>): string {
   const id = c.req.param('trackId') ?? ''
@@ -60,6 +63,33 @@ export function createMusicCommentsRoutes(deps: MusicRouteDeps): Hono<AppBinding
     try {
       const provider = await deps.provider(c)
       return c.json(await provider.comments({ thread, offset, limit }))
+    } catch (error) {
+      throw deps.translate(error)
+    }
+  })
+
+  routes.post('/comments/:trackId', async (c) => {
+    commentWriteBudget(c.get('userId'))
+    const track = await trackFor(c)
+    const thread = commentThread(track)
+    if (!thread) throw ApiError.badRequest('This track has no comment thread')
+    const store = new MusicStore(c.env.DB, c.get('userId'))
+    if (!(await store.getAccountCookie('netease'))) {
+      throw new ApiError(401, 'music_provider_auth_required', 'Connect a Netease account before posting a comment.')
+    }
+    const body = await readOptionalJson<{ content?: unknown; replyToCommentId?: unknown }>(c, 4 * 1024, {})
+    const content = typeof body.content === 'string' ? body.content.trim() : ''
+    if (!content || content.length > COMMENT_CONTENT_MAX || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(content)) {
+      throw ApiError.badRequest(`Comment content must contain 1 to ${COMMENT_CONTENT_MAX} characters`)
+    }
+    const replyToCommentId = typeof body.replyToCommentId === 'string' ? body.replyToCommentId.trim() : ''
+    if (replyToCommentId && (replyToCommentId.length > COMMENT_ID_MAX || !/^[A-Za-z0-9_-]+$/.test(replyToCommentId))) {
+      throw ApiError.badRequest('The reply comment id is not valid')
+    }
+    try {
+      const provider = await deps.provider(c)
+      await provider.postComment({ thread, content, ...(replyToCommentId ? { replyToCommentId } : {}) })
+      return c.json({ ok: true })
     } catch (error) {
       throw deps.translate(error)
     }

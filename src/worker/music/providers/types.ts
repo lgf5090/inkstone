@@ -33,7 +33,7 @@ import type {
   MusicToplistSummary,
   MusicUserProfile,
 } from '../../../shared/music/api'
-import type { MusicCommentPage } from '../../../shared/music/comments'
+import type { MusicCommentPage, MusicCommentPost } from '../../../shared/music/comments'
 
 export interface MusicPageQuery {
   limit: number
@@ -207,6 +207,7 @@ export interface MusicProvider {
 
   comments(query: MusicCommentQuery): Promise<MusicCommentPage>
   likeComment(input: MusicCommentLike): Promise<void>
+  postComment(input: MusicCommentPost): Promise<void>
 
   songDetail(providerIds: string[]): Promise<MusicTrack[]>
 

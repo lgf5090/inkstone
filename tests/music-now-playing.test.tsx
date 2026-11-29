@@ -162,7 +162,7 @@ describe('the Now Playing layer', () => {
             createdAt: 0, likedCount: 0, liked: false, ipLocation: '',
           }],
           latest: [], total: 1, status: 'ready', error: null, hasMore: false,
-          loadingMore: false, loadMoreError: null, likeBusy: {}, generation: 1,
+          loadingMore: false, loadMoreError: null, likeBusy: {}, postBusy: false, generation: 1,
         },
       },
     })

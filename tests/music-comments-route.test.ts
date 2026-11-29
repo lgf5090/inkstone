@@ -24,7 +24,7 @@ const page: MusicCommentPage = {
 let sqlite: DatabaseSync
 let store: MusicStore
 let env: Env
-let provider: Pick<MusicProvider, 'comments' | 'likeComment'>
+let provider: Pick<MusicProvider, 'comments' | 'likeComment' | 'postComment'>
 let app: Hono<AppBindings>
 
 function testApp(): Hono<AppBindings> {
@@ -60,6 +60,7 @@ beforeEach(() => {
   provider = {
     comments: vi.fn(async () => page),
     likeComment: vi.fn(async () => undefined),
+    postComment: vi.fn(async () => undefined),
   }
   app = testApp()
 })
@@ -108,6 +109,34 @@ describe('music comments route', () => {
     const response = await call('POST', `/api/music/comments/${track.id}/like`, { commentId: '3', liked: true })
     expect(response.status).toBe(200)
     expect(provider.likeComment).toHaveBeenCalledWith({ thread: 'R_SO_4_42', commentId: '3', liked: true })
+  })
+
+  it('requires a connected account before posting and never returns its cookie', async () => {
+    const track = await store.upsertTrack({ provider: 'netease', providerId: '42', title: 'Song' })
+    expect((await call('POST', `/api/music/comments/${track.id}`, { content: 'Hello' })).status).toBe(401)
+    expect(provider.postComment).not.toHaveBeenCalled()
+
+    await store.saveAccount({ accountId: '1', nickname: 'N', avatarUrl: '', cookieCiphertext: 'cipher' })
+    const response = await call('POST', `/api/music/comments/${track.id}`, { content: '  Hello  ', replyToCommentId: 'comment-1' })
+    expect(response.status).toBe(200)
+    expect(provider.postComment).toHaveBeenCalledWith({
+      thread: 'R_SO_4_42', content: 'Hello', replyToCommentId: 'comment-1',
+    })
+    expect(JSON.stringify(await response.json())).not.toContain('cipher')
+  })
+
+  it('rejects empty, oversized, control-character and malformed reply content', async () => {
+    const track = await store.upsertTrack({ provider: 'netease', providerId: '42', title: 'Song' })
+    await store.saveAccount({ accountId: '1', nickname: 'N', avatarUrl: '', cookieCiphertext: 'cipher' })
+    for (const body of [
+      { content: '   ' },
+      { content: 'x'.repeat(501) },
+      { content: 'bad\u0000text' },
+      { content: 'Hello', replyToCommentId: 'not a comment' },
+    ]) {
+      expect((await call('POST', `/api/music/comments/${track.id}`, body)).status).toBe(400)
+    }
+    expect(provider.postComment).not.toHaveBeenCalled()
   })
 
   it('hides another account\'s track behind a 404', async () => {

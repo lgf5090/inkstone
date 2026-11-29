@@ -72,6 +72,12 @@ export interface NeteaseCommentLikeInput {
   liked: boolean
 }
 
+export interface NeteaseCommentPostInput {
+  thread: string
+  content: string
+  replyToCommentId?: string
+}
+
 export interface NeteaseHeartModeInput {
   songId: string
   startSongId: string
@@ -162,6 +168,13 @@ export const neteaseEndpoints = {
     call(`/api/v1/comment/${input.liked ? 'like' : 'unlike'}`, 'eapi', {
       threadId: input.thread,
       commentId: input.commentId,
+    }),
+
+  commentPost: (input: NeteaseCommentPostInput) =>
+    call('/api/resource/comments/add', 'weapi', {
+      threadId: input.thread,
+      content: input.content,
+      ...(input.replyToCommentId ? { commentId: input.replyToCommentId } : {}),
     }),
 
   artistFollow: (providerId: string, follow: boolean) =>

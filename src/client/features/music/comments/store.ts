@@ -29,6 +29,7 @@ export interface CommentsBucket {
   loadMoreError: string | null
   /** Comment ids with a like request in flight, so a double press only sends one write. */
   likeBusy: Readonly<Record<string, true>>
+  postBusy: boolean
   /** Bumped when the bucket is replaced; answers from an older token are discarded. */
   generation: number
 }
@@ -55,6 +56,7 @@ interface CommentsState {
   load: (trackId: string, options?: LoadCommentsOptions) => Promise<void>
   loadMore: (trackId: string) => Promise<void>
   like: (trackId: string, commentId: string, liked: boolean) => Promise<CommentLikeOutcome>
+  post: (trackId: string, content: string, replyToCommentId?: string) => Promise<CommentLikeOutcome>
 }
 
 function emptyBucket(trackId: string, generation: number): CommentsBucket {
@@ -69,6 +71,7 @@ function emptyBucket(trackId: string, generation: number): CommentsBucket {
     loadingMore: false,
     loadMoreError: null,
     likeBusy: {},
+    postBusy: false,
     generation,
   }
 }
@@ -246,6 +249,38 @@ export const useCommentsStore = create<CommentsState>((set, get) => ({
         },
       },
     }))
+  },
+
+  async post(trackId, content, replyToCommentId) {
+    const bucket = get().buckets[trackId]
+    if (!bucket || bucket.postBusy) return { ok: false, busy: true }
+    const trimmed = content.trim()
+    if (!trimmed || trimmed.length > 500) return { ok: false }
+    set((state) => ({
+      buckets: {
+        ...state.buckets,
+        [trackId]: { ...state.buckets[trackId]!, postBusy: true },
+      },
+    }))
+    try {
+      await musicApi.postComment(trackId, trimmed, replyToCommentId)
+      set((state) => ({
+        buckets: {
+          ...state.buckets,
+          [trackId]: { ...state.buckets[trackId]!, postBusy: false },
+        },
+      }))
+      await get().load(trackId, { reset: true })
+      return { ok: true }
+    } catch (error) {
+      set((state) => ({
+        buckets: {
+          ...state.buckets,
+          [trackId]: { ...state.buckets[trackId]!, postBusy: false },
+        },
+      }))
+      return { ok: false, error }
+    }
   },
 
   async like(trackId, commentId, liked) {

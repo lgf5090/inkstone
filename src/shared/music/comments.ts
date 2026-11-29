@@ -23,3 +23,9 @@ export interface MusicCommentPage {
   total: number
   hasMore: boolean
 }
+
+export interface MusicCommentPost {
+  thread: string
+  content: string
+  replyToCommentId?: string
+}

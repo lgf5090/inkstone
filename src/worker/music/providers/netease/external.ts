@@ -28,7 +28,7 @@ import type {
   MusicToplistSummary,
   MusicUserProfile,
 } from '../../../../shared/music/api'
-import type { MusicCommentPage } from '../../../../shared/music/comments'
+import type { MusicCommentPage, MusicCommentPost } from '../../../../shared/music/comments'
 import {
   MusicProviderError,
   type MusicAlbumQuery,
@@ -404,6 +404,14 @@ export class ExternalNeteaseProvider implements MusicProvider, NeteaseLoginTrans
       cid: input.commentId,
       t: input.liked ? 1 : 0,
       type,
+    })
+  }
+
+  async postComment(input: MusicCommentPost): Promise<void> {
+    await this.bodyOf('/resource/comments/add', {
+      threadId: input.thread,
+      content: input.content,
+      ...(input.replyToCommentId ? { commentId: input.replyToCommentId } : {}),
     })
   }
 
