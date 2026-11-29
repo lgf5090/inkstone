@@ -380,6 +380,12 @@ export function parseInknoteRecordingEvent(raw: unknown): InknoteRecordingEvent 
     if (typeof to !== 'number' || !Number.isInteger(to) || to < 0) return null
     return { t, type, pageId, data: { to } }
   }
+  if (type === 'transcript') {
+    const data = record(own(row, 'data'))
+    const text = data ? own(data, 'text') : null
+    if (typeof text !== 'string' || !text.trim() || text.length > INKNOTE_LIMITS.transcriptMaxLength) return null
+    return { t, type, pageId, data: { text: text.trim() } }
+  }
   return null
 }
 

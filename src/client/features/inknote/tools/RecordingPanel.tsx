@@ -1,8 +1,8 @@
 /** Audio recordings attached to one ink note. */
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Mic, RotateCcw, Square, Trash2, X } from 'lucide-react'
-import type { InknoteRecording } from '@shared/inknote/types'
+import { Captions, Mic, RotateCcw, Search, Square, Trash2, X } from 'lucide-react'
+import type { InknoteRecording, InknoteRecordingEventTranscript } from '@shared/inknote/types'
 import { useVoiceRecorder } from '../../../lib/use-voice-recorder'
 import { t, type MessageKey } from '../../../lib/i18n'
 import { Button, IconButton } from '../../../components/primitives'
@@ -18,6 +18,8 @@ import { audioPeaksFromSamples, type AudioPeakSample } from '../../../lib/inknot
 import { Waveform } from './Waveform'
 import { cn } from '../../../lib/cn'
 import { inknoteDisplayName } from '../names'
+import { Input } from '../../../components/form'
+import { createInknoteSpeechRecognition, type InknoteSpeechRecognition } from '../../../lib/inknote/speech-recognition'
 
 export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { open: boolean; noteId: string | null; onClose: () => void; getEngine: () => InknoteEngineApi | null; onPage: (pageId: string) => void }) {
   const [items, setItems] = useState<InknoteRecording[]>([])
@@ -27,6 +29,12 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const recordingRef = useRef<{ start: number; events: InknoteTimelineEvent[] } | null>(null)
   const peakSamplesRef = useRef<AudioPeakSample[]>([])
+  const recognitionRef = useRef<InknoteSpeechRecognition | null>(null)
+  const [transcriptId, setTranscriptId] = useState<string | null>(null)
+  const [transcriptItems, setTranscriptItems] = useState<InknoteRecordingEventTranscript[]>([])
+  const [transcriptQuery, setTranscriptQuery] = useState('')
+  const [transcriptLoading, setTranscriptLoading] = useState(false)
+  const [speechUnavailable, setSpeechUnavailable] = useState(false)
   const [replayId, setReplayId] = useState<string | null>(null)
   const [progress, setProgress] = useState(0)
   const [speed, setSpeed] = useState(1)
@@ -109,7 +117,9 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
 
   const toggle = async () => {
     if (recorder.status === 'recording') {
+      recognitionRef.current?.stop()
       const file = await recorder.stop()
+      recognitionRef.current = null
       const timeline = recordingRef.current ? trimTimeline(recordingRef.current.events, INKNOTE_LIMITS.timelineMaxBytes) : []
       recordingRef.current = null
       if (!file || !noteId) return
@@ -128,6 +138,33 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
     const failure = await recorder.start()
     if (failure) { toast({ title: t(failure as MessageKey), tone: 'danger' }); return }
     recordingRef.current = { start: Date.now(), events: [] }
+    const recognition = createInknoteSpeechRecognition(document.documentElement.lang || 'zh-CN')
+    if (!recognition) {
+      setSpeechUnavailable(true)
+    } else {
+      recognition.onresult = (event) => {
+        const timing = recordingRef.current
+        if (!timing) return
+        const pageId = useInknoteStore.getState().activePageId ?? useInknoteStore.getState().pages[0]?.id
+        if (!pageId) return
+        for (let index = event.resultIndex; index < event.results.length; index += 1) {
+          const result = event.results[index]
+          if (!result?.isFinal) continue
+          const text = result[0]?.transcript.trim().slice(0, INKNOTE_LIMITS.transcriptMaxLength)
+          if (text) timing.events.push({ t: Math.max(0, Date.now() - timing.start), type: 'transcript', pageId, data: { text } })
+        }
+      }
+      recognition.onerror = () => {
+        recognitionRef.current = null
+        setSpeechUnavailable(true)
+      }
+      try {
+        recognition.start()
+        recognitionRef.current = recognition
+      } catch {
+        setSpeechUnavailable(true)
+      }
+    }
   }
   const replay = async (item: InknoteRecording) => {
     if (replayId) { stopReplay(); return }
@@ -190,11 +227,46 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
     setProgress(fraction)
   }
 
+  const showTranscript = async (item: InknoteRecording) => {
+    if (transcriptId === item.id) {
+      setTranscriptId(null)
+      return
+    }
+    setTranscriptId(item.id)
+    setTranscriptQuery('')
+    setTranscriptLoading(true)
+    try {
+      const response = await inknoteApi.timeline(item.id)
+      setTranscriptItems(response.events.filter((event): event is InknoteRecordingEventTranscript => event.type === 'transcript'))
+    } catch (error) {
+      toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })
+      setTranscriptId(null)
+    } finally {
+      setTranscriptLoading(false)
+    }
+  }
+
+  const jumpTranscript = (item: InknoteRecording, event: InknoteRecordingEventTranscript) => {
+    if (playing !== item.id) play(item)
+    const audio = audioRef.current
+    if (audio) {
+      const seekTo = () => {
+        audio.currentTime = event.t / 1000
+        setProgress(audio.duration ? event.t / 1000 / audio.duration : 0)
+      }
+      if (audio.readyState >= 1) seekTo()
+      else audio.addEventListener('loadedmetadata', seekTo, { once: true })
+    }
+    onPage(event.pageId)
+  }
+
   const changeSpeed = (next: number) => {
     setSpeed(next)
     if (audioRef.current) audioRef.current.playbackRate = next
   }
   const close = () => {
+    recognitionRef.current?.stop()
+    recognitionRef.current = null
     recorder.cancel()
     stopReplay()
     onClose()
@@ -228,6 +300,7 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
             ))}
           </span>
         </div>
+        {speechUnavailable && <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('inknote.recording.transcript_unavailable')}</p>}
         {loading && <LoadingBlock />}
         {loadError && (
           <div role="alert" className="py-4 text-center">
@@ -242,10 +315,31 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
               <button type="button" className="min-w-0 flex-1 truncate text-left text-[length:var(--text-12)]" onClick={() => play(item)}>{playing === item.id ? '■ ' : '▶ '}{inknoteDisplayName(item.title)}</button>
               <span className="text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{`${Math.floor(item.durationMs / 1000)}s`}</span>
               <IconButton label={t('inknote.recording.replay')} size="xs" active={replayId === item.id} onClick={() => void replay(item)}><RotateCcw size={11}/></IconButton>
+              <IconButton label={t('inknote.recording.transcript')} size="xs" active={transcriptId === item.id} onClick={() => void showTranscript(item)}><Captions size={11}/></IconButton>
               <IconButton label={t('inknote.recording.export')} size="xs" onClick={() => { const anchor = document.createElement('a'); anchor.href = item.audioUrl; anchor.download = `${inknoteDisplayName(item.title)}.webm`; anchor.click() }}>⤓</IconButton>
               <IconButton label={t('inknote.delete')} size="xs" onClick={() => void confirm({ title: t('inknote.delete'), description: t('inknote.recording.delete_confirm'), confirmLabel: t('inknote.delete'), tone: 'danger' }).then((ok) => ok ? inknoteApi.deleteRecording(item.id).then(load) : undefined).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' }))}><Trash2 size={11}/></IconButton>
             </div>
             {item.peaks.length > 0 && <Waveform peaks={item.peaks} progress={playing === item.id ? progress : 0} label={t('inknote.recording.seek', { title: inknoteDisplayName(item.title) })} onSeek={(fraction) => seek(item, fraction)}/>}
+            {transcriptId === item.id && (
+              <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2">
+                <div className="relative">
+                  <Search size={12} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)]" aria-hidden="true"/>
+                  <Input value={transcriptQuery} onChange={(event) => setTranscriptQuery(event.target.value)} placeholder={t('inknote.recording.transcript_search')} aria-label={t('inknote.recording.transcript_search')} className="pl-7"/>
+                </div>
+                {transcriptLoading ? <LoadingBlock/> : transcriptItems.length === 0 ? (
+                  <p className="py-2 text-center text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('inknote.recording.transcript_empty')}</p>
+                ) : (
+                  <div className="max-h-48 space-y-1 overflow-y-auto">
+                    {transcriptItems.filter((event) => event.data.text.toLocaleLowerCase().includes(transcriptQuery.toLocaleLowerCase())).map((event, index) => (
+                      <button key={`${event.t}-${index}`} type="button" onClick={() => jumpTranscript(item, event)} className="block w-full rounded-[var(--r-xs)] px-2 py-1 text-left hover:bg-[var(--bg-hover)]">
+                        <span className="me-2 text-[length:var(--text-10)] tabular-nums text-[var(--text-tertiary)]">{Math.floor(event.t / 60000)}:{String(Math.floor(event.t / 1000) % 60).padStart(2, '0')}</span>
+                        <span className="text-[length:var(--text-12)]">{event.data.text}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         ))}
       </div>

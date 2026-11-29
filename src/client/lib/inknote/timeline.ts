@@ -5,6 +5,7 @@ export type InknoteTimelineEvent =
   | { t: number; type: 'stroke'; pageId: string; data: InknoteStroke }
   | { t: number; type: 'erase'; pageId: string; data: { ids: string[] } }
   | { t: number; type: 'page'; pageId: string; data: { to: number } }
+  | { t: number; type: 'transcript'; pageId: string; data: { text: string } }
 
 function parse(value: string): InknotePageContent | null {
   try {
@@ -41,7 +42,7 @@ export function strokeEventsForCommit(before: string, after: string, pageId: str
 
 /** Apply one event to a page copy; a page event changes nothing in the page itself. */
 export function applyTimelineEvent(content: InknotePageContent, event: InknoteTimelineEvent): InknotePageContent {
-  if (event.type === 'page') return content
+  if (event.type === 'page' || event.type === 'transcript') return content
   if (event.type === 'stroke') {
     const current = content.strokes.find((stroke) => stroke.id === event.data.id)
     if (current && JSON.stringify(current) === JSON.stringify(event.data)) return content

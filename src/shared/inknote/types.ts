@@ -211,10 +211,17 @@ export interface InknoteRecordingEventPage {
   pageId: string
   data: { to: number }
 }
+export interface InknoteRecordingEventTranscript {
+  t: number
+  type: 'transcript'
+  pageId: string
+  data: { text: string }
+}
 export type InknoteRecordingEvent =
   | InknoteRecordingEventStroke
   | InknoteRecordingEventErase
   | InknoteRecordingEventPage
+  | InknoteRecordingEventTranscript
 
 export interface InknoteTextPreset {
   name: string

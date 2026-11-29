@@ -102,6 +102,7 @@ export const INKNOTE_LIMITS = {
   recordingsPerNote: 200,
   recordingTimelineTotalBytes: 64 * 1024 * 1024,
   recordingCreatesPerHour: 120,
+  transcriptMaxLength: 5_000,
   openTabsMax: 20,
   favoritesMax: 20,
   textPresetsMax: 20,

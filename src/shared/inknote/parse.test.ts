@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emptyPageContent, extractPageText, normalizeLegacyPage, parseInknotePageContent, parseNote2Envelope, sanitizePageForSave, serializePageContent } from './parse'
+import { emptyPageContent, extractPageText, normalizeLegacyPage, parseInknotePageContent, parseInknoteRecordingEvent, parseNote2Envelope, sanitizePageForSave, serializePageContent } from './parse'
 import type { InknotePageContent } from './types'
 
 const ASSET = `a${'b'.repeat(25)}`
@@ -107,6 +107,16 @@ describe('parseInknotePageContent', () => {
     expect(parseInknotePageContent(serializePageContent(page())).ok).toBe(true)
     const legacy = parseInknotePageContent(serializePageContent(page()))
     if (legacy.ok) expect(legacy.content.layers).toBeUndefined()
+  })
+})
+
+describe('recording transcript events', () => {
+  it('accepts bounded final text and rejects blank or oversized text', () => {
+    const base = { t: 1200, type: 'transcript', pageId: '01m61bvqvcd7dxe3337x8pxwhz' }
+    expect(parseInknoteRecordingEvent({ ...base, data: { text: '  Newton law  ' } }))
+      .toEqual({ ...base, data: { text: 'Newton law' } })
+    expect(parseInknoteRecordingEvent({ ...base, data: { text: '   ' } })).toBeNull()
+    expect(parseInknoteRecordingEvent({ ...base, data: { text: 'x'.repeat(5001) } })).toBeNull()
   })
 })
 
