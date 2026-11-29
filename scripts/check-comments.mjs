@@ -8949,7 +8949,7 @@ const allowed = new Map([
     "/** Resume the graph on the press, before any stream fetch spends the activation. */",
     "// A hidden tab pauses animation frames; without this the element would stay at the fade's",
     "// starting volume (often zero) for as long as the tab stays out of sight.",
-    "/** Stop the current stream; a matching preloaded next track can survive the transition. */",
+    "/** Stop the current stream; optionally keep the element alive for a remote source change. */",
   ]],
   ["src/client/features/music/player/eq.ts", [
     "/** Gains ordered exactly like {@link EQ_FREQUENCIES}. */",

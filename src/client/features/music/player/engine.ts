@@ -334,15 +334,19 @@ export class MusicAudioEngine {
     })
   }
 
-  /** Stop the current stream; a matching preloaded next track can survive the transition. */
-  stop(preservePreload = false): void {
+  /** Stop the current stream; optionally keep the element alive for a remote source change. */
+  stop(preservePreload = false, preserveRemote = false): void {
     this.loadGeneration++
     this.cancelPending(this.replacedError())
     this.loading = false
     this.cancelFade()
     const audio = this.audio
-    this.audio = null
-    if (audio) this.releaseAudio(audio)
+    if (audio && preserveRemote && this.remotePlaybackActive()) {
+      audio.pause()
+    } else {
+      this.audio = null
+      if (audio) this.releaseAudio(audio)
+    }
     if (!preservePreload) this.clearPreloaded()
   }
 

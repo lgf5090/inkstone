@@ -258,6 +258,23 @@ describe('the audio engine fade and gain', () => {
     expect(states).toEqual(['connected', 'disconnected'])
   })
 
+  it('keeps a remote media element alive while changing sources', async () => {
+    const element = new FakeAudio()
+    element.remote = { state: 'connected', prompt: vi.fn(async () => undefined) }
+    vi.stubGlobal('Audio', function Audio() { return element } as unknown as typeof Audio)
+    const engine = new MusicAudioEngine()
+    await engine.play({ url: '/api/music/media/stream/first', autoplay: true, volume: 1, muted: false, rate: 1 })
+
+    engine.stop(true, true)
+    expect(element.src).toContain('/first')
+    expect(element.paused).toBe(true)
+    expect(element.remote.state).toBe('connected')
+
+    await engine.play({ url: '/api/music/media/stream/second', autoplay: true, volume: 1, muted: false, rate: 1 })
+    expect(element.src).toContain('/second')
+    expect(element.remote.state).toBe('connected')
+  })
+
   it('turns a measured gain into a peak-guarded linear gain', () => {
     expect(normalizationGainFrom(0, 0)).toBe(1)
     expect(normalizationGainFrom(0, 0.5)).toBeCloseTo(Math.pow(10, 4 / 20), 3)

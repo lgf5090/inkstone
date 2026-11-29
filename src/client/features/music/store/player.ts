@@ -408,7 +408,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     const code = error instanceof MusicPlaybackError ? error.code : null
     if (current && refreshedStreamTrackId !== current.id && (code === null || code === 2 || code === 4)) {
       refreshedStreamTrackId = current.id
-      musicAudioEngine.stop()
+      musicAudioEngine.stop(true, true)
       const source = await resolvePlaybackSource(current)
       set({
         status: 'loading',
@@ -715,7 +715,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     scrobble.finish(false)
     finishListen(false)
     cancelTransition()
-    musicAudioEngine.stop(true)
+    musicAudioEngine.stop(true, true)
     refreshedStreamTrackId = null
     set({
       queue: step.queue,
@@ -885,7 +885,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       scrobble.finish(false)
       finishListen(false)
       cancelTransition()
-      musicAudioEngine.stop()
+      musicAudioEngine.stop(false, Boolean(track && options.autoplay))
       refreshedStreamTrackId = null
       set({
         queue,
@@ -947,7 +947,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       scrobble.finish(false)
       finishListen(false)
       cancelTransition()
-      if (!autoplay) musicAudioEngine.stop()
+      if (!autoplay || musicAudioEngine.remotePlaybackActive()) musicAudioEngine.stop(false, autoplay)
       set({
         queue,
         status: autoplay ? 'loading' : 'paused',
@@ -1283,7 +1283,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
         generation++
         scrobble.finish(false)
         finishListen(false)
-        musicAudioEngine.stop()
+        musicAudioEngine.stop(false, wasActive)
         set({
           queue: removal.queue,
           status: wasActive ? 'loading' : 'paused',
