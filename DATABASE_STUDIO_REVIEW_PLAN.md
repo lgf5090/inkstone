@@ -709,10 +709,10 @@ npm run build
 | UI-STOP-02 | P1 | TODO | - | - |
 | UI-STOP-03 | P1 | DONE | b0be5b2e5 | Schema A/B 乱序回归 1 项通过；ESLint 通过 |
 | UI-STOP-04 | P1 | TODO | - | - |
-| DATA-FIX-01 | P1 | DONE | 待提交 | 占位符绑定 58 项通过 |
-| DATA-FIX-03 | P1 | DONE | 待提交 | 迁移/dump 20 项通过 |
+| DATA-FIX-01 | P1 | DONE | 378743da5 | 占位符绑定 58 项通过 |
+| DATA-FIX-03 | P1 | DONE | 378743da5 | 迁移/dump 20 项通过 |
 | DATA-FIX-06 | P1 | DONE | 待提交 | CSV 严格解析 17 项通过 |
-| UI-FIX-02 | P1 | DONE | 待提交 | 部分结果保留与同步执行锁通过 |
+| UI-FIX-02 | P1 | DONE | 378743da5 | 部分结果保留与同步执行锁通过 |
 | DATA-FIX-02/04/05/07/08 | P1 | TODO | - | - |
 | UI-FIX-01/03/04 | P1 | TODO | - | - |
 | RES-01 | P1/P2 | DONE | b09cc2e20 | 限流/并发/导出配额 69 项通过 |
