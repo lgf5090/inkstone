@@ -158,6 +158,7 @@ export interface InknoteEngineApi extends InknoteEngine {
   clearHistory(): void
   selectionBox(): Bounds | null
   getSelectionIds(): string[]
+  selectIds(ids: readonly string[]): void
   selectAll(): void
   deleteSelection(): boolean
   copySelection(): boolean
@@ -785,6 +786,19 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     for (const stroke of page.strokes) if (this.itemVisible(stroke)) this.selected.add(stroke.id)
     for (const text of page.texts) if (this.itemVisible(text)) this.selected.add(`t:${text.id}`)
     for (const image of page.images) if (this.itemVisible(image)) this.selected.add(`i:${image.id}`)
+    this.refreshSelectionBox()
+    this.notifySelection()
+    this.requestRender()
+  }
+
+  selectIds(ids: readonly string[]): void {
+    const page = this.page
+    if (!page) return
+    const available = new Set<string>()
+    for (const stroke of page.strokes) if (this.itemVisible(stroke)) available.add(stroke.id)
+    for (const text of page.texts) if (this.itemVisible(text)) available.add(`t:${text.id}`)
+    for (const image of page.images) if (this.itemVisible(image)) available.add(`i:${image.id}`)
+    this.selected = new Set(ids.filter((id) => available.has(id)))
     this.refreshSelectionBox()
     this.notifySelection()
     this.requestRender()

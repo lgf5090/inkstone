@@ -802,6 +802,17 @@ describe('history and selection', () => {
     expect(current.strokes).toHaveLength(2)
   })
 
+  it('selects only visible object ids for keyboard navigation', () => {
+    const page = blankPage({
+      texts: [textBox(), textBox({ id: 't2', layer: 'hidden' })],
+      layers: [{ id: 'layer-1', name: '', visible: true }, { id: 'hidden', name: '', visible: false }],
+    })
+    const { engine, onSelectionChange } = setup({ page })
+    engine.selectIds(['t:t1', 't:t2', 'missing'])
+    expect(engine.selectionIds()).toEqual(['t:t1'])
+    expect(onSelectionChange).toHaveBeenLastCalledWith(['t:t1'])
+  })
+
   it('moves and scales the selection through the public API', () => {
     const page = blankPage({ strokes: [testStroke('s1', [[100, 100], [300, 200]])] })
     const { engine } = setup({ page, tool: toolState({ tool: 'lasso' }) })

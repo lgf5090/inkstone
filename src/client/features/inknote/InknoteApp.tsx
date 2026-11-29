@@ -332,7 +332,7 @@ export function InknoteApp() {
       { id: 'attach', label: t('inknote.action.attach' as never), onSelect: () => { setMoreMenu(null); attachInput.current?.click() } },
       { id: 'attachments', label: t('inknote.attachments.title' as never), onSelect: () => { setMoreMenu(null); setAttachmentsOpen(true) } },
       { id: 'import', label: t('inknote.action.import' as never), onSelect: () => { setMoreMenu(null); importInput.current?.click() } },
-      { id: 'present', label: t('inknote.action.presentation' as never), separatorBefore: true, onSelect: () => { setMoreMenu(null); setPresentationOpen(true) } },
+      { id: 'present', label: t('inknote.action.presentation' as never), separatorBefore: true, onSelect: () => { setMoreMenu(null); window.requestAnimationFrame(() => setPresentationOpen(true)) } },
       { id: 'pdf-export', label: t('inknote.action.export_pdf' as never), separatorBefore: true, onSelect: () => { setMoreMenu(null); setPdfExportOpen(true) } },
       { id: 'png-export', label: t('inknote.action.export_page_png' as never), onSelect: () => { setMoreMenu(null); exportActivePagePng() } },
       { id: 'library-pdf', label: t('inknote.action.export_library_pdf' as never), onSelect: () => { setMoreMenu(null); setLibraryPdfOpen(true) } },
@@ -364,13 +364,22 @@ export function InknoteApp() {
     </div>
   )
 
+  const closePresentation = () => {
+    setPresentationOpen(false)
+    window.requestAnimationFrame(() => {
+      const label = t('inknote.action.more')
+      Array.from(document.querySelectorAll<HTMLButtonElement>('.inknote-app button'))
+        .find((button) => button.getAttribute('aria-label') === label)?.focus()
+    })
+  }
+
   const showLibrary = !compact && !markup && libraryVisible
   const showPages = !compact && !markup && pagesVisible
   const leftToolbar = !compact && !markup && settings?.toolbar === 'left'
   const conflictPage = activePage ? conflicts[activePage.id] : undefined
 
   return (
-    <div className="inknote-app relative flex h-full min-h-0 flex-col overflow-hidden bg-[var(--bg-base)]">
+    <div className="inknote-app relative flex h-full min-h-0 flex-col overflow-hidden bg-[var(--bg-base)]" inert={presentationOpen || undefined}>
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2">
         <IconButton label={t('inknote.library')} size="sm" active={!compact && libraryVisible} onClick={() => compact ? setLibraryOpen(true) : setLibraryVisible((value) => !value)}><Library size={16}/></IconButton>
         <input
@@ -380,7 +389,7 @@ export function InknoteApp() {
           onKeyDown={(event) => { if (isImeComposing(event)) return; if (isEnterKey(event)) { event.preventDefault(); event.currentTarget.blur() } }}
           placeholder={t('inknote.untitled')}
           aria-label={t('inknote.rename')}
-          className="min-w-0 flex-1 bg-transparent text-[length:var(--text-14)] font-semibold outline-none"
+          className="min-w-0 flex-1 rounded-[var(--r-sm)] bg-transparent px-1 text-[length:var(--text-14)] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           disabled={!note}
         />
         <span data-save-state={saveState} aria-live="polite" className="hidden shrink-0 text-[length:var(--text-11)] text-[var(--text-tertiary)] sm:inline">
@@ -562,7 +571,7 @@ export function InknoteApp() {
       {note && settings && <ExportPdfDialog open={pdfExportOpen} onClose={() => setPdfExportOpen(false)} note={note} pages={pages} settings={settings}/>}
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)}/>
       {settings && <WelcomeDialog open={initialized && !settings.welcomeSeen} onStart={() => void updateSettings({ welcomeSeen: true })} onClose={() => void updateSettings({ welcomeSeen: true })}/>}
-      {presentationOpen && note && <PresentationOverlay note={note} pages={pages} initialIndex={activeIndex} onClose={() => setPresentationOpen(false)} />}
+      {presentationOpen && note && <PresentationOverlay note={note} pages={pages} initialIndex={activeIndex} onClose={closePresentation} />}
       <ConfirmHost />
       <PromptHost />
     </div>

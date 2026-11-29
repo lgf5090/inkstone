@@ -1,12 +1,13 @@
 /** The live page: engine mount, text overlay and the selection bar. */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { ClipboardCopy, Copy, Crop, FileImage, ImageUp, RotateCw, SquareDashed, Trash2, X } from 'lucide-react'
 import type { InknoteNoteMeta, InknotePage, InknotePageContent, InknoteSettings, InknoteTextBox } from '@shared/inknote/types'
 import { INKNOTE_LIMITS } from '@shared/inknote/constants'
+import { isLayerVisible, layersOf } from '@shared/inknote/layers'
 import { serializePageContent } from '@shared/inknote/parse'
 import { inknoteTextDefaults } from '../tool-state'
 import { autoTextBoxSize, fontStackFor } from '../../../lib/inknote/text-layout'
-import { t } from '../../../lib/i18n'
+import { getLocale, t } from '../../../lib/i18n'
 import { isImeComposing } from '../../../lib/ime'
 import { Button, IconButton } from '../../../components/primitives'
 import { InknoteEngineImpl, type InknoteEngineApi, type InknoteEngineHostExtras } from '../engine/inknote-engine'
@@ -46,6 +47,10 @@ interface Editing {
   scale: number
   screen: { left: number; top: number; width: number; minHeight: number; fontSize: number; color: string }
 }
+
+const KEYBOARD_MOVE_STEP = 2
+const KEYBOARD_MOVE_STEP_FAST = 10
+const KEYBOARD_SCALE_FACTOR = 1.1
 
 function cssFont(settings: InknoteSettings): string {
   return fontStackFor(settings.fontFamily)
@@ -88,6 +93,8 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
   const engineRef = useRef<InknoteEngineApi | null>(null)
   const [zoom, setZoom] = useState(1)
   const [selection, setSelection] = useState<string[]>([])
+  const [keyboardObjectIndex, setKeyboardObjectIndex] = useState(-1)
+  const [keyboardSelectionLabel, setKeyboardSelectionLabel] = useState('')
   const replaceInput = useRef<HTMLInputElement>(null)
   const [cropImageId, setCropImageId] = useState<string | null>(null)
   const [editing, setEditing] = useState<Editing | null>(null)
@@ -113,6 +120,16 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
   const paperStyle = note.paper.style
   const paperColor = note.paper.color
   const paperSpacing = note.paper.spacing
+  const locale = getLocale()
+  const keyboardObjects = useMemo(() => {
+    const layers = layersOf(page.content)
+    const visible = (item: { layer?: string }) => isLayerVisible(item, layers)
+    return [
+      ...page.content.strokes.filter(visible).map((item, index) => ({ id: item.id, label: t('inknote.canvas.object_stroke', { index: String(index + 1) }) })),
+      ...page.content.texts.filter(visible).map((item, index) => ({ id: `t:${item.id}`, label: t('inknote.canvas.object_text', { index: String(index + 1), text: item.text.slice(0, 80) }) })),
+      ...page.content.images.filter(visible).map((item, index) => ({ id: `i:${item.id}`, label: t('inknote.canvas.object_image', { index: String(index + 1) }) })),
+    ]
+  }, [page.content, locale])
 
   const openTextEditor = useCallback((world: { x: number; y: number }) => {
     const engine = engineRef.current
@@ -245,6 +262,8 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
   }, [page.content])
 
   useEffect(() => {
+    setKeyboardObjectIndex(-1)
+    setKeyboardSelectionLabel('')
     window.dispatchEvent(new CustomEvent('inknote:page', { detail: { pageId: page.id, to: pageIndex, at: Date.now() } }))
     if (typeof frameRef.current?.scrollIntoView === 'function') {
       const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -335,6 +354,77 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
     touchPage()
   }
 
+  const selectKeyboardObject = (index: number) => {
+    const object = keyboardObjects[index]
+    const engine = engineRef.current
+    if (!object || !engine) return
+    engine.selectIds([object.id])
+    setKeyboardObjectIndex(index)
+    setKeyboardSelectionLabel(t('inknote.canvas.object_selected', { name: object.label }))
+  }
+
+  const handleCanvasKeyDown = (event: ReactKeyboardEvent<HTMLCanvasElement>) => {
+    if (isImeComposing(event)) return
+    const engine = engineRef.current
+    if (!engine) return
+    const key = event.key
+    if ((event.metaKey || event.ctrlKey) && key.toLowerCase() === 'a') {
+      event.preventDefault()
+      engine.selectAll()
+      setKeyboardSelectionLabel(t('inknote.canvas.object_selected', { name: t('inknote.select_all') }))
+      return
+    }
+    if (key === 'Escape') {
+      event.preventDefault()
+      engine.clearSelection()
+      setKeyboardSelectionLabel('')
+      return
+    }
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key)) {
+      event.preventDefault()
+      const selected = engine.getSelectionIds()
+      if (event.altKey || selected.length === 0) {
+        if (keyboardObjects.length === 0) return
+        const current = selected[0] ? keyboardObjects.findIndex((object) => object.id === selected[0]) : keyboardObjectIndex
+        const direction = key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 1
+        selectKeyboardObject(current < 0 ? (direction > 0 ? 0 : keyboardObjects.length - 1) : (current + direction + keyboardObjects.length) % keyboardObjects.length)
+        return
+      }
+      const step = event.shiftKey ? KEYBOARD_MOVE_STEP_FAST : KEYBOARD_MOVE_STEP
+      engine.moveSelection(key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0, key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0)
+      return
+    }
+    const selected = engine.getSelectionIds()
+    if ((key === 'Delete' || key === 'Backspace') && selected.length) {
+      event.preventDefault()
+      engine.deleteSelection()
+      setKeyboardSelectionLabel('')
+      return
+    }
+    if (key === 'Enter' && selected.length === 1) {
+      const item = page.content.texts.find((entry) => `t:${entry.id}` === selected[0])
+      if (item) {
+        event.preventDefault()
+        openTextEditor({ x: (item.x + 0.01) * note.pageWidth, y: (item.y + 0.01) * note.pageHeight })
+      }
+      return
+    }
+    if (!event.metaKey && !event.ctrlKey && key.toLowerCase() === 'r' && selected.length) {
+      event.preventDefault()
+      engine.rotateSelection()
+      return
+    }
+    if ((key === '+' || key === '=' || key === '-') && selected.length) {
+      event.preventDefault()
+      const box = engine.selectionBox()
+      if (!box) return
+      const factor = key === '-' ? 1 / KEYBOARD_SCALE_FACTOR : KEYBOARD_SCALE_FACTOR
+      const width = box.w * factor
+      const height = box.h * factor
+      engine.scaleSelection('se', { x: box.x + (box.w + width) / 2, y: box.y + (box.h + height) / 2 })
+    }
+  }
+
   const selectedImages = selection.filter((id) => id.startsWith('i:') && page.content.images.some((image) => `i:${image.id}` === id))
   const selectedTexts = selection.filter((id) => id.startsWith('t:') && page.content.texts.some((item) => `t:${item.id}` === id))
 
@@ -415,7 +505,16 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
           </div>
         )}
         <div ref={frameRef} className="inknote-page-frame relative shrink-0 shadow-[var(--shadow-soft)]" style={{ aspectRatio: `${note.pageWidth} / ${note.pageHeight}`, width: 'min(100%, 860px)' }}>
-          <canvas ref={canvasRef} data-page-rev={page.rev} role="img" className="inknote-canvas block size-full touch-none rounded-[2px]" aria-label={t('inknote.canvas.label', { title: note.title, page: String(pageIndex + 1) })} />
+          <canvas
+            ref={canvasRef}
+            data-page-rev={page.rev}
+            role="application"
+            tabIndex={0}
+            onKeyDown={handleCanvasKeyDown}
+            className="inknote-canvas block size-full touch-none rounded-[2px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+            aria-label={`${t('inknote.canvas.label', { title: note.title, page: String(pageIndex + 1) })}. ${t('inknote.canvas.keyboard_help')}`}
+          />
+          <p className="sr-only" role="status" aria-live="polite">{keyboardSelectionLabel}</p>
           {ttsBox && (
             <div data-ink-tts-cue="" aria-hidden="true" className="pointer-events-none absolute rounded-[3px] border-2 border-[var(--accent)]" style={{ left: ttsBox.left, top: ttsBox.top, width: ttsBox.width, height: ttsBox.height, background: 'color-mix(in oklab, var(--accent) 14%, transparent)', zIndex: 'calc(var(--z-float) - 2)' }}/>
           )}
