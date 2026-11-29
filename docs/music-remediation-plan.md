@@ -93,7 +93,7 @@
 | F02 | P2 | crossfade | DONE | 47d5e033c |
 | F03 | P2 | 浏览器离线音乐库 | DONE | 2d4b358b5 |
 | F04 | P2 | 跨设备播放接续 | DONE | 1e093a114 |
-| F05 | P2 | Remote Playback 投屏 | WIP | 633de0c45（代码完成；Chrome 158 实测 audio.remote 可用，但设备选择器被关闭且无真实投屏设备，真机验收仍待做） |
+| F05 | P2 | Remote Playback 投屏 | WIP | 633de0c45 + 0c826fe70（代码完成；取消选择器、重复 prompt 与错误文案已修复；Chrome 158 实测 audio.remote 可用，但无真实投屏设备，真机验收仍待做） |
 | F06 | P2 | seek/静音快捷键与全局生效 | DONE | 5aff08287 |
 | F07 | P2 | 本地曲目 ReplayGain/R128 | DONE | 667afe282 |
 | F08 | P2 | 多平台歌单文本导入 | DONE | 5aff08287 |
@@ -228,6 +228,7 @@
 - `eef5cdb59`：WP11 完成 F18：新增网易云评论发布与回复，服务端要求已连接账号、校验 1–500 字与控制字符、限制回复 ID 并做写入限流；客户端提供未登录引导、500 字编辑器、回复目标、发布中状态、失败保留与发布后刷新。评论路由/Store/面板定点 15 项通过，联合音乐套件 79 文件 / 716 用例、生产/测试类型、i18n/comments/hooks/a11y/ESLint/Stylelint 与生产构建通过。生产 Worker + 外部 Chrome 以 mocked Provider 验证真实 UI 通道：回复 payload 为 `comment-1`、发布后新评论出现、token/凭据不落浏览器存储，1440/768/375 无横向溢出；上游真实发表由路由与 Provider 测试覆盖，未持有真实网易云账号进行外发。
 - `54fc0a090`：WP11 完成 F17：新增 Last.fm/ListenBrainz 账号绑定、Last.fm 授权交换、令牌加密、now-playing/30 秒/完成/切歌/暂停上报、服务端幂等队列、指数退避、鉴权失败停止、定时 drain、事件状态与手动重试；修复 Last.fm scrobble 参数名与值颠倒缺陷。63 项同步定点测试通过，联合音乐套件 79 文件 / 716 用例、生产/测试类型、i18n/comments/hooks/a11y/ESLint/Stylelint 与生产构建通过。生产 Worker + 外部 Chrome 以 mocked Provider 验证 ListenBrainz token 保存后清空且不落 localStorage、失败事件重试请求与 1440/768/375 布局；真实 Last.fm/ListenBrainz 外发未使用个人账号，签名与请求体由自动测试锁定。
 - F05 真机验收探针：Chrome 158 在安全上下文创建的真实 `HTMLAudioElement.remote` 存在且初始为 `disconnected`；通过 CDP 真实鼠标事件触发 `remote.prompt()` 返回 `NotAllowedError: The prompt was dismissed.`，当前环境没有可连接的 Chromecast/AirPlay/远程播放设备，因此 F05 继续标记 WIP，不宣称真机通过。
+- `0c826fe70`：F05 修复审查发现的取消与重复触发缺陷：跨 realm `NotAllowedError` 按 `name` 判定为用户取消，不再弹危险 Toast；设备选择期间禁用按钮并暴露 `aria-busy`，真实失败显示中英文排查提示而非原始浏览器文案。新增 3 项组件测试，相关 49 项测试、测试类型、i18n、a11y、comments、hooks、ESLint 与生产构建通过。生产源码 ephemeral dev + 外部 Chrome 真实点击验证：Remote Playback API 可用，关闭系统选择器后按钮恢复、无失败 Toast、1280px 无横向溢出、无页面异常，截图见 `tmp/music-remote-playback-ui/after-cancel.png`；该证据只覆盖取消路径，不替代真实接收设备投屏验收。
 - `db773125d`：WP11 完成 F20：以本地协作歌单为一起听房间，owner 控制、accepted editor 跟随；新增版本化房间状态、15 秒心跳/45 秒过期、实时 SyncHub 事件、播放位置同步、自动播放拒绝处理、离开关闭、成员撤销定向通知、删歌单通知和定时清理。联合音乐套件 84 文件 / 734 用例通过，清理与生命周期定点 10 项、类型、ESLint、i18n/comments/hooks/a11y 和生产构建通过。生产 Worker + 外部 Chrome 房主 UI 与真实双账号 API 实测创建房间、双方看到同一曲目、播放状态同步、Leave 后房间关闭、移除 editor 后其 GET 返回 404；1440/768/375 无横向溢出、无页面异常。
 - `df1aae4e3`：WP11 完成 F24：WebDAV MOVE 与 Alist fs/move 支持已导入曲目移动/重命名，保持曲目 ID 并事务迁移歌词、AI 歌词和音源覆盖，数据库失败时反向补偿；R2 新增 deleted_at 软删除、恢复、彻底删除、回收站视图与迁移 492/493，活跃库查询隐藏回收站数据且备份排除。最终音乐套件 84 文件 / 737 用例、Schema/迁移 52 项、普通类型检查、i18n/comments/hooks/a11y/ESLint/Stylelint 与生产构建通过；`typecheck:force` 超过 10 分钟工具上限，已停止而未伪报通过。生产 Worker + 外部 Chrome 以真实 16,044 字节 WAV 验证软删除后配额不变、回收站可见、恢复后回到文件列表、彻底删除后字节精确减少 16,044；1440/768/375 无横向溢出、无页面异常，并修复 375px 回收站行标题被按钮挤没的问题。
 - `6e74f5ada`：WP11 完成 F22：播客订阅同步落库，新增每节目更新提醒/自动缓存开关、30 分钟到期检查、首轮水位、幂等站内通知、Web Push 通用计数、服务端下载队列与退订取消；通知中心支持打开播客。最终音乐套件 85 文件 / 743 用例、Schema/迁移与 F22 定点 33 项、普通类型检查、i18n/comments/hooks/a11y/ESLint/Stylelint 与生产构建通过。生产 Worker + 外部 Chrome 以 mocked Provider 验证两个开关分别发送 `notifyEnabled`/`autoCache` 请求并保持状态，1440/768/375 无横向溢出、无页面异常；真实上游发布与推送由调度/路由测试覆盖，未使用个人账号外发。
