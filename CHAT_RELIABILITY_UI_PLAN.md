@@ -38,7 +38,7 @@
 
 - [x] S-01 远端响应体真实上限与全链路超时（`07261b5ce`）
 - [x] S-02 reader-index/realtime 统一 AI 配额（`71ec567d5`）
-- [ ] S-03 附件总量配额与 URL 超时
+- [x] S-03 附件总量配额与 URL 超时（`7c789368c`，URL 超时见 `07261b5ce`）
 - [x] S-04 备份导入安全白名单（`cb9fed1be`，定向用例通过）
 - [ ] S-05 提示注入出口与敏感写工具
 - [ ] S-06 审批重放重查工具状态
@@ -97,6 +97,7 @@
 - [x] 助手错误本地化回归（动态参数/未知回退/路由边界 3 用例，exit 0；类型/lint/i18n/注释门禁通过）
 - [x] 远端边界回归（MCP 22、搜索 30、供应商 79、附件 URL 2 用例，exit 0；类型/lint/注释门禁通过）
 - [x] 统一 AI 配额回归（reader-index/realtime session/realtime relay 3 用例，exit 0；类型/lint/注释门禁通过）
+- [x] 附件配额与保留期回归（4 个路由/触发器用例 + schema 25 + i18n 4，exit 0；类型/lint/i18n/注释门禁通过）
 - [x] UI 定向测试（基线 29 文件；修复后 8 文件 / 100 用例，覆盖 composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
 - [x] lint（聊天 ESLint + chat/app Stylelint，exit 0）
 - [x] 构建（Worker/client/blog/music 四阶段，exit 0）
