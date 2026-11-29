@@ -220,7 +220,7 @@ export class FakeTerminalTransport implements TerminalTransport {
       case 'logout':
         this.emit('Connection closed by the demo transport.\r\n')
         this.open = false
-        this.handlers.onPhase({ phase: 'closed', reason: 'eof' })
+        this.handlers.onPhase({ phase: 'closed', reason: 'eof', terminal: true })
         return
       default:
         this.emit(`bash: ${name}: command not found\r\n`)

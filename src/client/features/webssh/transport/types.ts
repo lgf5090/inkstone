@@ -39,6 +39,8 @@ export interface TransportPhaseEvent {
   /** Server-provided code or reason, for the status text and diagnostics. */
   reason?: string
   message?: string
+  /** The session ended or cannot be retried; only an explicit reader action may reconnect. */
+  terminal?: boolean
 }
 
 export interface TerminalTransportHandlers {

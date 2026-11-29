@@ -75,7 +75,7 @@ describe('the demo transport', () => {
     first.transport.connect({ cols: 80, rows: 24 })
     vi.advanceTimersByTime(400)
     first.transport.send('exit\r')
-    expect(first.phases.at(-1)).toEqual({ phase: 'closed', reason: 'eof' })
+    expect(first.phases.at(-1)).toEqual({ phase: 'closed', reason: 'eof', terminal: true })
 
     const second = createHarness()
     second.transport.connect({ cols: 80, rows: 24 })
