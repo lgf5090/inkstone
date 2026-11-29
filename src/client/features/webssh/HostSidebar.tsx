@@ -152,28 +152,40 @@ export function HostSidebar({
           icon={<LayoutList size={14} aria-hidden="true" />}
           label={t('webssh.sidebar.all')}
           count={overview?.total}
-          onClick={() => onSelectQuick('all')}
+          onClick={() => {
+            onSelectQuick('all')
+            if (mobile) onOpenChange(false)
+          }}
         />
         <ViewRow
           active={selection.quick === 'favorites' && !selection.folderId && !selection.tag && !selection.provider}
           icon={<Star size={14} aria-hidden="true" />}
           label={t('webssh.sidebar.favorites')}
           count={overview?.favorites}
-          onClick={() => onSelectQuick('favorites')}
+          onClick={() => {
+            onSelectQuick('favorites')
+            if (mobile) onOpenChange(false)
+          }}
         />
         <ViewRow
           active={selection.quick === 'pinned' && !selection.folderId && !selection.tag && !selection.provider}
           icon={<Pin size={14} aria-hidden="true" />}
           label={t('webssh.sidebar.pinned')}
           count={overview?.pinned}
-          onClick={() => onSelectQuick('pinned')}
+          onClick={() => {
+            onSelectQuick('pinned')
+            if (mobile) onOpenChange(false)
+          }}
         />
         <ViewRow
           active={selection.quick === 'recent' && !selection.folderId && !selection.tag && !selection.provider}
           icon={<History size={14} aria-hidden="true" />}
           label={t('webssh.sidebar.recent')}
           count={overview?.connected}
-          onClick={() => onSelectQuick('recent')}
+          onClick={() => {
+            onSelectQuick('recent')
+            if (mobile) onOpenChange(false)
+          }}
         />
       </nav>
 
@@ -187,6 +199,7 @@ export function HostSidebar({
               label={t('webssh.sidebar.new_folder')}
               size="xs"
               onClick={() => {
+                if (mobile) onOpenChange(false)
                 setDialogError(null)
                 setDialog({ mode: 'create', parentId: '', folder: null, name: '', color: '' })
               }}
@@ -212,7 +225,10 @@ export function HostSidebar({
                   setDialogError(null)
                   setDialog({ mode: 'create', parentId, folder: null, name: '', color: '' })
                 }}
-                onNewHost={onNewHost}
+                onNewHost={(nextFolderId) => {
+                  if (mobile) onOpenChange(false)
+                  onNewHost(nextFolderId)
+                }}
                 onRename={(folder) => {
                   setDialogError(null)
                   setDialog({ mode: 'rename', parentId: folder.parentId, folder, name: folder.name, color: folder.color })

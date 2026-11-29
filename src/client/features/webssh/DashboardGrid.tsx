@@ -359,7 +359,10 @@ export function DashboardGrid({ sessionId }: { sessionId: string | null }) {
                 onKill={kill}
                 locked={Boolean(active?.locked)}
                 mobile
-                onMenu={() => undefined}
+                onMenu={(event) => {
+                  const rect = event.currentTarget.getBoundingClientRect()
+                  setWidgetMenu({ id: widget.id, x: rect.left, y: rect.bottom })
+                }}
                 onMoveDown={(event) => startGesture(event, widget, 'move')}
                 onResizeDown={(event) => startGesture(event, widget, 'resize')}
               />
@@ -444,8 +447,7 @@ function WidgetFrame({
       }}
     >
       <div
-        className={cn('flex shrink-0 items-center gap-1 border-b border-[var(--border-subtle)] px-2 py-1', !locked && !mobile && 'cursor-grab')}
-        style={{ touchAction: 'none' }}
+        className={cn('flex shrink-0 items-center gap-1 border-b border-[var(--border-subtle)] px-2 py-1 touch-none', !locked && !mobile && 'cursor-grab')}
         onPointerDown={locked || mobile ? undefined : onMoveDown}
       >
         {!locked && !mobile && <GripVertical size={13} aria-hidden="true" className="shrink-0 text-[var(--text-quaternary)]" />}
@@ -464,8 +466,7 @@ function WidgetFrame({
           type="button"
           aria-label={t('webssh.dashboard.resize')}
           onPointerDown={onResizeDown}
-          className="absolute bottom-0 right-0 size-5 cursor-se-resize"
-          style={{ touchAction: 'none' }}
+          className="absolute bottom-0 right-0 size-5 cursor-se-resize touch-none"
         >
           <span aria-hidden="true" className="absolute bottom-1 right-1 size-2 rounded-br-[var(--r-sm)] border-b border-r border-[var(--text-quaternary)]" />
         </button>

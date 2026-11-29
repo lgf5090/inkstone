@@ -45,10 +45,14 @@ export function useMonitorSnapshot(sessionId: string | null, enabled = true): Mo
     }
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | null = null
+    let inFlight = false
     setSnapshot(null)
     setHistory([])
     setError(null)
+    const visible = () => typeof document === 'undefined' || document.visibilityState === 'visible'
     const poll = () => {
+      if (cancelled || inFlight || !visible()) return
+      inFlight = true
       setLoading(true)
       websshApi.monitor(sessionId)
         .then((next) => {
@@ -70,13 +74,25 @@ export function useMonitorSnapshot(sessionId: string | null, enabled = true): Mo
         })
         .finally(() => {
           if (cancelled || sessionRef.current !== sessionId) return
+          inFlight = false
           setLoading(false)
-          timer = setTimeout(poll, MONITOR_POLL_INTERVAL_MS)
+          if (visible()) timer = setTimeout(poll, MONITOR_POLL_INTERVAL_MS)
         })
     }
-    poll()
+    const onVisibilityChange = () => {
+      if (cancelled) return
+      if (timer) {
+        clearTimeout(timer)
+        timer = null
+      }
+      if (visible()) poll()
+    }
+    if (visible()) poll()
+    else setLoading(false)
+    document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
       cancelled = true
+      document.removeEventListener('visibilitychange', onVisibilityChange)
       if (timer) clearTimeout(timer)
     }
   }, [sessionId, enabled, tick])
