@@ -24,7 +24,7 @@
 - [ ] C-08 备份丢聊天附件
 - [x] C-09 临时会话 purge 留附件/子表（`8eefeb137`）
 - [x] C-10 同毫秒分页合并丢消息（`53eb99d87`）
-- [ ] C-11 重复导入复活已删消息
+- [x] C-11 重复导入复活已删消息（`d607f5547`）
 - [x] C-12 停止后工具残留 running（`8eefeb137`）
 - [ ] C-13 答案版本元数据不完整
 - [x] C-14 fork/删除/批量删除非原子（`8eefeb137`）
@@ -90,6 +90,7 @@
 - [x] 聊天定向测试（29 文件 / 483 用例，exit 0）
 - [x] Worker 数据完整性回归（`assistant-routes` 247 用例，exit 0；源码/测试类型、ESLint、注释门禁通过）
 - [x] 同毫秒分页回归（`assistant-thread-merge` 2 用例，exit 0；测试类型、ESLint、注释门禁通过）
+- [x] 重复导入回归（`assistant-session-import` 24 用例、schema convergence 25 用例，exit 0；源码/测试类型、ESLint、注释门禁通过）
 - [x] UI 定向测试（基线 29 文件；修复后 8 文件 / 100 用例，覆盖 composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
 - [x] lint（聊天 ESLint + chat/app Stylelint，exit 0）
 - [x] 构建（Worker/client/blog/music 四阶段，exit 0）
