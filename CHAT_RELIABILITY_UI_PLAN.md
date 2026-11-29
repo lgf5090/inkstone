@@ -48,7 +48,7 @@
 
 ### 0.3 性能与架构
 
-- [ ] F-01 MCP 有界并发/取消/超时
+- [x] F-01 MCP 有界并发/取消/超时（`63b48f07d`）
 - [ ] F-02 SSE 背压
 - [ ] F-03 会话读并行/版本批量/删除 batch
 - [ ] F-04 长会话渲染基准与优化
@@ -104,6 +104,7 @@
 - [x] Key reveal step-up 回归（审计 9 + key ring 19 用例，exit 0；类型/lint/i18n/注释门禁通过）
 - [x] Key reveal 外部浏览器验收（Chrome：密码弹窗、错误密码中文提示、正确密码揭示成功；截图 `tmp/key-reveal-step-up.png`）
 - [x] 凭据解密失败回归（key ring 20 + 错误本地化 5 用例，exit 0；类型/lint/i18n/注释门禁通过）
+- [x] MCP 可靠性回归（client 23 + discovery 1 用例，exit 0；类型/lint/注释门禁通过）
 - [x] UI 定向测试（基线 29 文件；修复后 8 文件 / 100 用例，覆盖 composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
 - [x] lint（聊天 ESLint + chat/app Stylelint，exit 0）
 - [x] 构建（Worker/client/blog/music 四阶段，exit 0）
