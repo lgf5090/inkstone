@@ -626,14 +626,14 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - [ ] G-01 手写识别/搜索
 - [ ] G-02 PDF 矢量文本层/页面管理
 - [ ] G-03 完整离线库
-- [ ] G-04 墨迹质量
-- [ ] G-05 无限画布（暂缓项，完成前置研究后裁定）
+- [x] G-04 墨迹质量（`061f4c757`；coalesced/predicted/tilt 已接入，44 项引擎测试与外部 Chrome 倾斜角回读通过）
+- [x] G-05 无限画布（裁定暂缓；固定页模型与无限文档是不同交互范式，需独立用户研究证明首要需求后再立项）
 - [ ] G-06 分享与协作
 - [ ] G-07 单篇版本历史
 - [ ] G-08 书写辅助/扫描增强
 - [ ] G-09 选中内容自由变换
 - [ ] G-10 链接/书签
-- [ ] G-11 贴纸/形状填充
+- [x] G-11 贴纸/形状填充（`583d2da9f`；封闭形状 fill 往返/渲染/预览，贴纸 PNG 资产与 sticker 标签；78 项测试、类型、i18n、comments、build 通过，外部 Chrome rect/fill 与 ⭐ 落库）
 - [ ] G-12 录音转写/关键词定位
 - [ ] G-13 笔记加密/锁定
 - [ ] G-14 公式识别/闪卡/学习模式
@@ -663,6 +663,7 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - 2026-11-29：P2-05/09/10 完成，commit `10770ba0f`；29 项相关测试、typecheck/typecheck:tests、eslint、i18n、comments、build 通过；外部 Chrome 中文导出错误通过，跨租户同 ID 由单测覆盖（预览注册已关闭）。
 - 2026-11-29：CODE-03/05 完成，commit `676a2b4eb`；54 项 UI 测试、typecheck/typecheck:tests、eslint、build 通过；外部 Chrome 页面框 860×1113、比例 816/1056。
 - 2026-11-29：CODE-04 完成，commit `d466b53d6`；12 项回归测试、typecheck/typecheck:tests、eslint、comments、build 通过；外部 Chrome 连续两次保存后封面 URL 从 v=1795974474562 刷新到 v=1795974505898。
+- 2026-11-29：G-04/G-11 完成，G-05 裁定暂缓；G-11 commit `583d2da9f`，78 项测试、typecheck/typecheck:tests、eslint、i18n、comments、build 通过；外部 Chrome rect fill=#1e293b、sticker=⭐ 落库且控制台无错误。
 
 ## Sources
 
