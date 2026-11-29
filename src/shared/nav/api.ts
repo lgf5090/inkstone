@@ -8,6 +8,18 @@ import type {
   NavWebdavSettings,
 } from './model'
 
+export interface NavApiToken {
+  id: string
+  name: string
+  createdAt: number
+  lastUsedAt: number | null
+}
+
+export interface NavApiTokenCreated {
+  token: string
+  tokenInfo: NavApiToken
+}
+
 export interface NavApiErrorBody {
   error: { code: string; message: string }
 }
@@ -30,6 +42,12 @@ export interface NavFaviconResponse {
 
 export interface NavCheckResponse {
   results: NavCheckResult[]
+}
+
+export interface NavMetadataResponse {
+  title: string
+  description: string
+  icon: string | null
 }
 
 export interface NavAiModel {
@@ -82,6 +100,15 @@ export interface NavWebdavBackupResponse {
   ok: boolean
   filename: string
   verified: boolean
+}
+
+export interface NavWebdavBackupVersion {
+  filename: string
+  createdAt: number
+}
+
+export interface NavWebdavBackupsResponse {
+  versions: NavWebdavBackupVersion[]
 }
 
 export type NavBackupConfigResponse = NavBackupConfig

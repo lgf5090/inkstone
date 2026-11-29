@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { LIMITS } from '@shared/constants'
+import { isHttpUrl } from '@shared/nav/model'
 import { countText, deriveExcerpt } from '@shared/markdown-utils'
 import { truncateText } from '@shared/text-utils'
 import { MAX_TASK_DESCRIPTION_CHARS } from '@shared/todos/model'
@@ -39,8 +40,14 @@ shareTargetRoutes.post('/', requireAuth, async (c) => {
 
   const userId = c.get('userId')
   const target = c.req.query('target') ?? 'note'
-  if (target !== 'note' && target !== 'todo') throw ApiError.badRequest('Unknown share target')
+  if (target !== 'note' && target !== 'todo' && target !== 'nav') throw ApiError.badRequest('Unknown share target')
   const title = sharedTitle || truncateText(sharedText.split('\n')[0] || sharedUrl, LIMITS.titleMaxLength)
+  if (target === 'nav') {
+    const url = sharedUrl || (isHttpUrl(sharedText.trim()) ? sharedText.trim() : '')
+    if (!url) throw ApiError.badRequest('A shared URL is required')
+    const params = new URLSearchParams({ add_url: url, add_title: title })
+    return c.redirect(`/nav?${params.toString()}`, 303)
+  }
   if (target === 'todo') {
     if (content.length > MAX_TASK_DESCRIPTION_CHARS) {
       throw ApiError.badRequest(`A shared task note cannot exceed ${MAX_TASK_DESCRIPTION_CHARS} characters`)

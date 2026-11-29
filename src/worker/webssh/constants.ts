@@ -6,10 +6,9 @@ export const WEBSSH_TICKET_TTL_MS = 60_000
 
 export const WEBSSH_MAX_ACTIVE_SESSIONS_PER_USER = 3
 
-export const WEBSSH_MAX_ACTIVE_SESSIONS_PER_HOST = 1
-
 export const WEBSSH_FORWARD_TTL_MS = 8 * 60 * 1000
 export const WEBSSH_FORWARD_MAX_ACTIVE_PER_SESSION = 4
+export const WEBSSH_FORWARD_MAX_PENDING_PER_SESSION = 4
 export const WEBSSH_FORWARD_TIMEOUT_MS = 30_000
 export const WEBSSH_FORWARD_MAX_REQUEST_BYTES = 16 * 1024 * 1024
 export const WEBSSH_FORWARD_MAX_RESPONSE_BYTES = 32 * 1024 * 1024
@@ -27,6 +26,18 @@ export const WEBSSH_IDLE_TIMEOUT_MS = 20 * 60 * 1000
 
 /** `last_activity_at` is persisted at this cadence instead of on every output chunk. */
 export const WEBSSH_ACTIVITY_PERSIST_MS = 30_000
+
+/** A disconnected browser may resume the same Durable Object during this grace period. */
+export const WEBSSH_RECONNECT_GRACE_MS = 2 * 60_000
+export const WEBSSH_PENDING_TTL_MS = WEBSSH_TICKET_TTL_MS + WEBSSH_RECONNECT_GRACE_MS
+export const WEBSSH_MAX_SESSION_LIFETIME_MS = 24 * 60 * 60_000
+
+/** Outbound abuse brakes; the auth-failure circuit is persisted through audit events. */
+export const WEBSSH_SESSION_CREATE_RATE_PER_MINUTE = 20
+export const WEBSSH_EGRESS_TEST_RATE_PER_MINUTE = 10
+export const WEBSSH_AUTH_FAILURE_WINDOW_MS = 5 * 60_000
+export const WEBSSH_AUTH_FAILURE_THRESHOLD = 5
+export const WEBSSH_AUTH_FAILURE_COOLDOWN_MS = 60_000
 
 /** Output that arrives before `ready` is held briefly rather than dropped (bounded). */
 export const WEBSSH_PRE_READY_OUTPUT_LIMIT = 256 * 1024
@@ -49,6 +60,8 @@ export const WEBSSH_RECORDING_EVENT_CHARS = 4096
  * single `put` to multipart once the buffered cast crosses this bound.
  */
 export const WEBSSH_RECORDING_PART_BYTES = 5 * 1024 * 1024
+export const WEBSSH_RECORDING_MAX_BUFFER_BYTES = 1024 * 1024
+export const WEBSSH_RECORDING_MAX_TOTAL_BYTES = 64 * 1024 * 1024
 
 /** Replay slices are byte-addressed and bounded so one request never reads a whole recording. */
 export const WEBSSH_RECORDING_SLICE_DEFAULT_BYTES = 64 * 1024

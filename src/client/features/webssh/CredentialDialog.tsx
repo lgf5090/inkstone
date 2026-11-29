@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import type { WebsshCredential } from '@shared/webssh/types'
 import { Button, IconButton } from '../../components/primitives'
@@ -18,6 +18,14 @@ export function CredentialDialog({ open, onClose, credentials, onChanged }: {
   const [password, setPassword] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!open) {
+      setLabel('')
+      setPassword('')
+      setError(null)
+    }
+  }, [open])
 
   const create = async () => {
     setSaving(true)

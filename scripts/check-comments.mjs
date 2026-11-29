@@ -9346,43 +9346,32 @@ const allowed = new Map([
   ["src/client/features/music/wall/wall.css", [
     "/* The song wall: a still heading over one oversized plane of queue covers.\n   wall-layout.ts owns the geometry; this file only paints what the layout placed. */",
   ]],
+  ["src/client/features/nav/IconPicker.tsx", [
+    "// One tab stop for the whole grid: a few hundred buttons in the tab ring made the keyboard walk out of",
+    "// the dialog before reaching the fields below it. Arrows move the cursor inside the grid instead.",
+  ]],
   ["src/client/features/nav/NavApp.tsx", [
     "// A locked folder's size is not sent to this client at all, so say nothing rather than show a confident",
     "// zero — an empty-looking protected folder reads as a bug.",
-    "// The pinned band used to render every match, so the pagination ceiling the ordinary list got never",
-    "// applied to an account that pins most of its bookmarks.",
-    "/* Four stops per card made the list the longest tab ring in the app; the same two actions are\n              in the menu below, which is keyboard reachable and announces itself. */",
     "// The handler closes over `openEditor`, which is rebuilt every render, so the latest one is parked in a",
     "// ref and the listener itself is registered exactly once. It used to be re-added on every render, which",
     "// meant a keypress per keystroke in the search box.",
     "/* Named for what it actually switches: which search Enter submits to. Filtering the list is\n                always on, so the old pair read as a scope filter over the bookmarks themselves. */",
-    "/** How much of a letter avatar's plate is the chart colour itself; the rest is the card surface. */",
-    "/* Reserved even when empty, and clamped to one line: with a two-line clamp and an optional row the\n          same band rendered 86, 112 and 131 pixel cards side by side, which reads as a broken grid. */",
-    "// An off-screen card is skipped by `content-visibility: auto`, so only these numbers hold its place.",
-    "// Both are the content box of a card that has really been laid out, measured in the browser: reserve",
-    "// more and a band shows two heights while it scrolls in, reserve less and the rows jump as they render.",
-    "// Private mode or a blocked store: the default — sidebar shown — is the only answer we can verify.",
     "// The toggle belongs to the account whose session is loaded, so an account switch reads that account's",
     "// own value instead of inheriting the one left on the screen.",
-    "// A full or blocked store costs the remembered value only: the panel still toggles for this session,",
-    "// and the next successful write replaces it.",
+    "// A reader who deliberately tabbed elsewhere during the write keeps their new focus.",
   ]],
   ["src/client/features/nav/NavBackupPanel.tsx", [
     "/**\n * The storage layer answers in English whatever the interface language is, and the shared catalogue\n * already keys those sentences by their exact text. Re-deriving a navigation-only list of regular\n * expressions here meant two tables to keep in step — and the panel's own \"last failure\" line bypassed\n * both and printed the raw English.\n */",
   ]],
   ["src/client/features/nav/NavCategories.tsx", [
-    "/**\n * The category icon picker: the curated Lucide set and the emoji catalogue, with one search box\n * narrowing whichever tab is showing. Every tile is a button that names itself, and the current\n * value stays visible above the grid so a pick is confirmed without leaving the form.\n */",
     "/** Editing a category that already carries a custom password: a blank field means \"keep it\". */",
     "/**\n * Category management: roots with their direct children, each group reorderable with buttons that\n * work from a keyboard and a touch screen. The form edits one category at a time, and a delete asks\n * for the category that receives the orphaned links before the confirmation dialog opens.\n */",
     "/**\n * Unlocks one protected category for the tab's session. The dialog owns the in-flight state so a\n * refused password leaves the field where the reader can correct it, and a success closes it.\n */",
-    "// One tab stop for the whole grid: a few hundred buttons in the tab ring made the keyboard walk out of",
-    "// the dialog before reaching the fields below it. Arrows move the cursor inside the grid instead.",
     "/**\n * One comparator for both places that order categories by name.\n *\n * The drag-sort button persisted a `zh-CN` collation while the list rendered with the runtime default, so\n * an English reader got pinyin order and then saw the stored sequence disagree with what was drawn.\n * `Intl.Collator` is cached because building one per comparison is measurably slower on a large tree.\n */",
   ]],
   ["src/client/features/nav/NavChecker.tsx", [
     "/** The reference implementation scans eight links per request and keeps three requests in flight. */",
-    "// A corrupt cache only costs a rescan; opening the checker must never fail because of it.",
-    "// The scan itself still worked; a full or unavailable storage only loses the cache.",
     "/**\n * The link checker: every bookmark scanned in small batches, filtered and selectively acted on.\n *\n * The panel only holds what the reader is looking at — results live in a per-user cache keyed by link\n * id, so a refresh within a day brings the last verdicts back without touching the network.\n */",
     "/** A 429 is a window, not a verdict: wait it out rather than cancel a long scan. */",
     "/** One tree or the other, never both: the table and the list used to mount the same rows twice. */",
@@ -9402,24 +9391,16 @@ const allowed = new Map([
     "// a state most scans never produce.",
     "// A bookmark's icon URL is reader-typed and rots; the card grid already answers that with the",
     "// initial, and this row was painting the browser's torn-image glyph instead. Same rule, same fallback.",
-    "// How much of the last scan survives a reload. Twenty thousand rows was a copy of the whole bookmark list",
-    "// sitting in localStorage for a day; two thousand still covers every filter page a reader works through,",
-    "// and what falls outside it is simply rescanned. `tests/nav-checker-cache.test.ts` holds this to that",
-    "// promise, because a constant nobody quotes can drift back to a whole-collection copy.",
-    "/** Newest first, at most `CACHE_LIMIT` of them: what falls outside is rescanned rather than kept. */",
   ]],
   ["src/client/features/nav/NavImport.tsx", [
     "// Nothing to resolve against: the panel still shows exactly what it was handed.",
-    "/**\n * Netscape bookmark import and export.\n *\n * Import is chunked so a large file never becomes one oversized request and the progress line stays\n * truthful between chunks; export walks the same format so a file this app writes can be read back by\n * this app or by a browser.\n */",
-    "// Entries the parser had to drop (unsupported schemes, malformed hrefs) count as skipped too.",
     "/**\n * The link as a code a phone camera can read. The plate stays white in both themes, because a dark\n * frame would cut into the quiet zone the scanner needs around the code.\n */",
-    "/**\n * Send one parsed tree in `IMPORT_CHUNK` pieces, reporting the running totals as they go.\n *\n * The bookmark file and the CloudNav backup used to carry their own copy of this loop, their own counter\n * pair and their own finish sequence; the two had already drifted in how they seeded `skipped`.\n */",
-    "// Categories ride with the first piece only: the endpoint upserts, and repeating them per chunk",
-    "// would resend the whole tree once per page of links.",
-    "// The server names the folder it had to file strays in; the reader hears it only if any moved.",
+  ]],
+  ["src/client/features/nav/NavLinkCard.tsx", [
+    "/* Four stops per card made the list the longest tab ring in the app; the same two actions are\n              in the menu below, which is keyboard reachable and announces itself. */",
+    "/* Reserved even when empty, and clamped to one line: with a two-line clamp and an optional row the\n          same band rendered 86, 112 and 131 pixel cards side by side, which reads like a broken grid. */",
   ]],
   ["src/client/features/nav/NavLinkEditor.tsx", [
-    "// Automatic fetching is best-effort; the field stays empty and the reader can retry manually.",
     "// Seeded on the closed→open edge only. This effect also depended on `categories` and `settings`, whose",
     "// array identity changes on every store refresh — so an assistant write while the dialog was open",
     "// wiped whatever the reader had typed. The category is backfilled by the effect below instead.",
@@ -9428,6 +9409,7 @@ const allowed = new Map([
     "// `iconBroken` is the memory that a fetch already produced something this browser could not render.",
     "// Without it, clearing the field on error re-armed this effect, and the two looped for as long as the",
     "// dialog stayed open.",
+    "// Invalidate at the input boundary, before a request can settle in the same event turn.",
   ]],
   ["src/client/features/nav/NavSettings.tsx", [
     "// The field label is not a reason: say the rule the row broke, the one the inline error gives.",
@@ -9442,7 +9424,6 @@ const allowed = new Map([
     "/**\n * Codes whose localised line already says everything the route said.\n *\n * `nav_webdav_failed` rides along with the server's sentence because it names the path that refused. The\n * limit answer restates a number the reader's own line already carries, so printing both turned a Chinese\n * interface back into a bilingual one — the thing U2-02 was about. The text stays on the wire for the\n * status strip and the console, where the numbers are the point.\n */",
   ]],
   ["src/client/features/nav/nav-store.ts", [
-    "// A full session storage must not take the navigation app down; the tokens live in memory too.",
     "// The store is a module singleton, so this listener is intentionally never removed; a page is the",
     "// lifetime of this app and a second one after a full reload starts from a new module graph.",
     "/** A persisted unlock, with the expiry the server answered with so a stale entry can be dropped on read. */",
@@ -9467,8 +9448,6 @@ const allowed = new Map([
     "// The check cache is, in effect, a list of the reader's bookmarks with the address each one finally",
     "// landed on. It exists to save a rescan, not to keep a record, so it goes with the session — the",
     "// departed account's copy included, which nobody is left to read it.",
-    "// Private mode or a blocked store: there is nothing left we can do about the bytes, and the",
-    "// in-memory state the caller clears still does its job.",
   ]],
   ["src/client/features/notes/LockedNoteView.tsx", [
     "/** The workspace surface for a sealed note that has not been unlocked in this session. */",
@@ -21164,16 +21143,6 @@ const allowed = new Map([
     "/**\n * Read-only AI over one remote text file.\n *\n * The file is fetched through the same bounded SFTP read the editor uses, then only a 48k window\n * leaves the browser: the beginning for a summary or a question, the end for log anomalies where\n * the failure is usually at the bottom. This call never proposes or applies an edit.\n */",
     "/** A log is read further than an editor file, then reduced to the 48k window before it leaves. */",
   ]],
-  ["src/client/features/webssh/FileEditorDialog.tsx", [
-    "// SFTP text editor (W5-03). It reads a whole file through the same bounded download route the",
-    "// browser uses, refuses anything that is not UTF-8 text within the editing ceiling, and writes back",
-    "// through staged upload chunks only after an explicit overwrite confirmation.",
-    "// Local guards (size, encoding) throw plain Errors with a user-facing message; only show a generic",
-    "// string when nothing carried one.",
-    "// Staging cleanup is best effort: the completed save already failed, and a leftover transfer",
-    "// is collected by the 24-hour sweep.",
-    "// The editor's write ceiling and the shared read ceiling are the same number on purpose.",
-  ]],
   ["src/client/features/webssh/HostDialog.tsx", [
     "/** A new host started from a folder row opens with that folder already chosen. */",
   ]],
@@ -21188,6 +21157,7 @@ const allowed = new Map([
   ]],
   ["src/client/features/webssh/HostList.tsx", [
     "/**\n * The host list between the rail and the details pane.\n *\n * Rows carry what a connection decision needs: the folder, tags, a star, and when it last connected.\n * The menu is the app's own `Menu`, so the same row is reachable by right click, Shift+F10 and the\n * trailing button; drag reordering has a menu equivalent because a keyboard cannot drag.\n */",
+    "/** Row shortcuts belong to the row itself, never to a control drawn inside it. */",
   ]],
   ["src/client/features/webssh/HostSidebar.tsx", [
     "/**\n * The host rail: saved views, the folder tree and the tag tree.\n *\n * The shape follows the ScriptsHub rail so a reader who knows one organizer knows the other: views at\n * the top with their counts, then folders with inline counts, then tags. A host dragged onto a folder\n * row is moved there; the same move is reachable from the folder and row menus for keyboard users.\n */",
@@ -21207,14 +21177,13 @@ const allowed = new Map([
     "/** Ctrl is a one-shot modifier: the letter it prefixes becomes the control byte, then it clears. */",
     "/** Alt is one-shot too: a terminal reads it as the ESC prefix, and Ctrl+Alt has its own arrow form. */",
   ]],
-  ["src/client/features/webssh/NewSessionDialog.tsx", [
-    "/**\n * W3 owns the host and credential library. Until it lands this dialog only names a demo session,\n * and the description says exactly that — no host, port or password field is shown, so nothing here\n * can be mistaken for a real connection form.\n */",
-  ]],
   ["src/client/features/webssh/RecordingAiDialog.tsx", [
     "/**\n * Natural-language search over one recorded session.\n *\n * The worker reads the cast from R2, turns its output events into timestamped text and asks the\n * model for the moments that match. The answer is a list of timestamps, and choosing one opens the\n * replay at that moment rather than making the reader scrub a timeline.\n */",
   ]],
   ["src/client/features/webssh/RecordingPlayerDialog.tsx", [
     "/** Where an AI search result asked the replay to start; null opens at the beginning. */",
+    "// Replay remains usable when the optional share read fails; the share form reports its own",
+    "// write failure and starts from safe defaults instead of pretending a link exists.",
   ]],
   ["src/client/features/webssh/RecordingsPanel.tsx", [
     "// Recording library (W6-02). Rows are grouped by host, newest first, and each row opens the same",
@@ -21234,7 +21203,6 @@ const allowed = new Map([
     "// A fresh search each edit: the addon keeps its own cursor, and after an option change (case or",
     "// regex) an incremental search from the old cursor can keep answering \"no match\" for a term that",
     "// is there. Clearing first makes the first match the answer again.",
-    "/** Keys arrive as raw escape sequences; the line tracker only wants the printable tail. */",
     "/** Hand the AI panel a way to read this tab's tail without copying it on every keystroke. */",
     "// The last command's output is what a diagnosis needs; keep a bounded tail so a noisy build",
     "// cannot grow the buffer without limit.",
@@ -21294,6 +21262,10 @@ const allowed = new Map([
     "/**\n * The risk of one command line. `safe` is only \"no rule matched\", never \"the model approved it\".\n */",
     "// A shared global/sticky flag would move the match position between calls; these are none.",
     "/** The line the reader appears to be typing, stripped of a prompt prefix when one is visible. */",
+    "/** Raw key data can carry CSI/OSC sequences; only its printable tail is a command line. */",
+    "/**\n * Assess every submitted line through the same local gate. A pasted script is not one safe command\n * because its first line looked harmless, and callers can stop before the first dangerous line.\n */",
+    "// Prompt markers are anchored to a prompt-shaped prefix. Looking for the last `$ ` anywhere in the",
+    "// line truncates harmless commands such as `echo '$HOME'` and quoted strings containing `# `.",
   ]],
   ["src/client/features/webssh/egress-error.ts", [
     "/**\n * A single sentence that names the stage, so a reader can tell a TCP failure from a handshake or an\n * authentication failure without reading the raw platform message first.\n */",
@@ -21311,6 +21283,12 @@ const allowed = new Map([
   ["src/client/features/webssh/prefs.ts", [
     "/**\n * Terminal preferences live in localStorage beside the reader, like the editor's own font size: they\n * are a property of this browser, not of an account, and nothing here is secret.\n */",
     "/** Tolerates a missing, truncated or hand-edited value; every rejected field falls back on its own. */",
+    "/** A failed read must not be followed by a write that replaces the reader's stored value with defaults. */",
+  ]],
+  ["src/client/features/webssh/provider-brand-icons.ts", [
+    "// Existing brand assets come from @lobehub/icons-static-svg (MIT). Huawei, DigitalOcean, Vultr and",
+    "// Cloudflare come from simple-icons (CC0). Oracle is sourced from Oracle's official media resources via",
+    "// Wikimedia Commons; Linode uses the official Akamai Cloud logo served by linode.com.",
   ]],
   ["src/client/features/webssh/quick-commands.ts", [
     "/**\n * The preset command shelf beside the terminal. Presets ship with the app, but the list the reader\n * sees is the one in localStorage from the first open onwards: deleting a preset is a real deletion,\n * not something the next load quietly puts back. Entries carry either a translated title key (the\n * shipped presets) or a title the reader typed, and every one of them can be edited, re-categorised\n * and starred like a hand-written command.\n */",
@@ -21324,8 +21302,9 @@ const allowed = new Map([
     "/** `attempt` is the number of the retry being decided, starting at 1. */",
   ]],
   ["src/client/features/webssh/sftp-text.ts", [
-    "/**\n * One bounded read of a remote text file over SFTP.\n *\n * The editor and the AI file dialog both need exactly this: a UTF-8 file within a size ceiling,\n * fetched in the same block sizes the download route serves, and refused as binary when it decodes\n * as anything else. Keeping one implementation means the two surfaces cannot disagree about what\n * \"readable\" means.\n */",
     "/** The most a browser-side text surface will hold; larger files stay a download. */",
+    "/** Bounded, abortable SFTP reads shared by the editor and AI file dialog. */",
+    "// A non-JSON error still has the HTTP status text above.",
   ]],
   ["src/client/features/webssh/shortcuts.ts", [
     "/**\n * Every terminal-local key, in one table.\n *\n * The xterm handler and the help dialog read the same definitions, so a shortcut cannot work while the\n * dialog describes an older one. `shortcutConflicts` is the second reader: it answers which combinations\n * two actions claim at once, which is what keeps a future addition from silently shadowing a copy or a\n * search. Terminal keys stay on the platform modifier plus Shift because plain Ctrl+C has to remain\n * SIGINT, and Alt is never claimed here — it is a terminal modifier the shell receives.\n */",
@@ -21353,6 +21332,7 @@ const allowed = new Map([
     "/** The session the server created for this transport, once it exists. */",
     "/** Deliberate close: no reconnect should follow it. */",
     "/**\n   * Demo transports only: drop the link as if the server went away, so the reconnect path can be\n   * exercised before W2 exists. A real transport omits it and the UI hides the control.\n   */",
+    "/** The session ended or cannot be retried; only an explicit reader action may reconnect. */",
   ]],
   ["src/client/features/webssh/transport/websocket-transport.ts", [
     "/**\n * The real terminal transport: create a WebSSH session over REST, mint a one-time ticket, then\n * exchange JSON text frames on the same-origin socket. `open` is only reported after the server's\n * `ready` frame, so the status surface never claims a connection that has not finished its handshake.\n */",
@@ -21373,6 +21353,7 @@ const allowed = new Map([
     "/** The last `maxLines` of scrollback as plain text, for the AI panel's context. */",
     "/** The line under the cursor, prompt included; the caller strips the prompt. */",
     "/** True while a full-screen program (vim, less, top) owns the alternate buffer. */",
+    "/** OSC 8 and visible URLs are handed to the caller instead of opening without consent. */",
   ]],
   ["src/client/features/webssh/webssh.css", [
     "/* WebSSH's terminal glue. Colours come from xterm's theme object (built from the Inkstone palettes in\n   `terminal-themes.ts`); this file only makes the xterm surface take the box the app gives it. */",
@@ -33811,6 +33792,9 @@ const allowed = new Map([
   ["src/shared/nav/icon-catalog.ts", [
     "/** The category icons the picker offers, as kebab-case Lucide names. */",
   ]],
+  ["src/shared/nav/import-id.ts", [
+    "// A self-hosted instance may be opened over plain HTTP on a LAN, where SubtleCrypto is unavailable.",
+  ]],
   ["src/shared/nav/model.ts", [
     "/** A URL a bookmark may store, or null. Mail and phone links are kept but never fetched. */",
     "/** Reserved categories the blog projects; every other category stays private to the nav app. */",
@@ -33828,7 +33812,7 @@ const allowed = new Map([
     "/**\n * The body a WebDAV call may carry.\n *\n * Every field is optional because a saved config supplies them, but they still have to arrive as strings:\n * the handler used to cast the parsed JSON and call `.trim()` on whatever came back, so `{\"url\":123}`\n * answered with a TypeError instead of a 400.\n */",
     "// Keyed by link id, so the cap follows the link cap: without it a single document could carry millions",
     "// of visit entries that survive parsing and only get dropped later, one Map lookup at a time.",
-    "/**\n * What a `PUT /settings/webdav` body has to carry.\n *\n * The reader is saving a target, so a request that omits one of the two is a mistake rather than a\n * request to clear it — the defaults on `NavWebdavSettingsSchema` exist for reading a stored row back.\n */",
+    "/**\n * What a `PUT /settings/webdav` body has to carry.\n *\n * The reader is saving a target, so a request that omits one of the two is a mistake rather than a\n * request to clear it.\n */",
   ]],
   ["src/shared/note-template-render.test.ts", [
     "// The offset is the place the answer goes, in the content that was actually saved.",
@@ -36060,7 +36044,6 @@ const allowed = new Map([
     "// A model was spent on this account's behalf. Metadata names the feature, the model and the",
     "// token spend; it never carries the prompt, the transcript or any credential.",
     "/** The outbound stage a structured connection failure belongs to. */",
-    "/** The outbound path shape; relay modes stay reserved until a relay node is available. */",
     "/**\n * A connection failure described in the terms an operator can act on: which stage failed, which\n * address was attempted, how long it took, and the deepest message in the error's cause chain.\n * `region` is reserved for the region-pinned egress work and stays empty until that lands.\n */",
     "/** A proxy or jump hop, when the failed stage belongs to one. */",
     "/** The Durable Object location hint this session asked for; empty means no hint. */",
@@ -36073,10 +36056,11 @@ const allowed = new Map([
     "/** Empty inherits the account default mode. */",
     "/** Empty inherits the account default region; `auto` asks the resolver to pick. */",
     "/** Server-managed successful placement memory; read-only to the browser. */",
-    "/** Relay modes are shipped as configuration only until a relay node exists. */",
     "/** True when a fresh attempt may succeed; credentials and host-key failures are not retryable. */",
     "/** The next region hint the client may try, when automatic failover is allowed. */",
     "/** One stage of a region probe. */",
+    "/** The outbound path shape: direct, SSH ProxyJump, SOCKS5 or HTTP CONNECT. */",
+    "/** All four outbound modes are implemented; proxy modes still require an account allowlist entry. */",
   ]],
   ["src/shared/youtube/model.ts", [
     "/**\n * The YouTube app's shared vocabulary: the upstream shapes the API hands over, the library rows a\n * reader saves, the address that names a view, and the pure formatting/tree rules both sides use.\n *\n * Nothing here touches the network or the DOM. The worker's transforms and the reader's rendering\n * have to agree on every field, so the types live once and are imported by both builds.\n */",
@@ -36539,7 +36523,7 @@ const allowed = new Map([
     "/**\n * The image bed, as the assistant's hands.\n *\n * The library screen could already be searched by hand, but asking about it in words had no path: the\n * only image-bed code the turn could reach was the upload pipeline. These tools are that path, and they\n * are deliberately built on the same store and the same access rules the screen uses — `listFiles` for\n * every listing, `getStats` for the totals, the tag writer for tags, `softDeleteFiles` for a removal —\n * so a number the model reports and a number the screen draws cannot disagree.\n *\n * Permissions follow the image bed's own scopes rather than the assistant's: reading the library is open\n * to a member, while tagging, statistics and deletion are the owner's, exactly as the HTTP routes ask\n * (`list` for a listing, `delete`/`manage` for everything that changes a file or reads the whole\n * deployment's usage).\n */",
   ]],
   ["src/worker/assistant/index.ts", [
-    "/** Assistant store entry point used by the memos module. */",
+    "/** Assistant store entry point used by other worker modules. */",
   ]],
   ["src/worker/assistant/key-probe.ts", [
     "/**\n * Asking a provider whether a stored key still works.\n *\n * The only question a probe may answer is \"did the provider accept this credential\". It is deliberately\n * not a chat call: the cheapest free door every supported protocol has is its model listing, and a probe\n * that costs tokens is a probe nobody runs. When a provider does not publish that door the answer is\n * `probe_incompatible` rather than a guess.\n *\n * The shape of the answer is three outcomes, not two. A 429, a timeout or a 5xx says nothing about the\n * key, and reporting those as invalid is how a working credential gets deleted — so \"cannot tell\" is its\n * own result, with a reason that tells the reader whether to wait, retry later, or replace the key.\n */",
@@ -41966,6 +41950,9 @@ const allowed = new Map([
     "// Reader sync merges by entity version and carries explicit deletion tombstones.",
     "// Upload reservations and deletion outboxes keep R2 bytes inside the account budget until the",
     "// matching D1 transition has completed. Both tables are idempotent for fresh and existing databases.",
+    "// SQLite cannot change a primary key in place. The migration batch is atomic, so the staging table",
+    "// cannot be left behind by a failed attempt; running the completed sequence again copies the current",
+    "// rows through the same rebuild rather than treating the already-migrated table as empty.",
   ]],
   ["src/worker/db/writes.ts", [
     "/** Keeps tags, backlinks, full-text indexes, and change records consistent with note writes. */",
@@ -42348,12 +42335,12 @@ const allowed = new Map([
     "/** TTL for stored Responses objects, in hours. Default 168 (7 days); 0 keeps them forever. */",
     "/** Largest serialised Responses object the gateway will store, in bytes. Default 512 KiB. */",
     "/** TTL for gateway-generated images, in hours. Default 168 (7 days); 0 keeps them forever. */",
-    "/**\n   * Development-only escape hatch for the WebSSH outbound gate. Setting it to `1` lets a local\n   * `wrangler dev` connect to a Docker sshd on a private or loopback address; production must leave\n   * it unset, and port 25 and Cloudflare's own ranges stay blocked either way.\n   */",
     "/** Optional DNS-over-HTTPS endpoint for the WebSSH target resolver; must be https. */",
     "/** Icon conversion queue; optional so a deployment without Queues falls back to browser conversion. */",
     "/**\n   * Comma-separated IPv4/IPv6 addresses or CIDR ranges of reverse proxies a self-hosted deployment\n   * trusts. Unset (the default) keeps every client without a Cloudflare `cf` object on the shared\n   * `local` throttle key; setting it lets `X-Forwarded-For` supply a per-client key. Only declare\n   * ranges that actually terminate inbound traffic — a spoofable header on these ranges sets the key.\n   */",
     "/** Set only when the request authenticated with a project API token rather than a session. */",
     "/** The cross-isolate GitHub request counter; optional, falls back to the isolate-local budget. */",
+    "/**\n   * Development-only escape hatch for the WebSSH outbound gate. `1` or `true` lets a local\n   * `wrangler dev` connect to a private or loopback address. Request-facing gates reject an armed\n   * switch on a non-local origin, and port 25 and Cloudflare's own ranges stay blocked either way.\n   */",
   ]],
   ["src/worker/folders/store.ts", [
     "/**\n * Every read and write the folder HTTP routes make against D1.\n *\n * The shape follows `notes/store.ts` and `assistant/store.ts`: a store built per request from the\n * account it serves, methods that take already-validated input and hand back rows or the record the\n * route needs to answer with, and nothing in between that knows about HTTP. Two rules hold throughout:\n *  - every statement carries `user_id`, so one account's tree can never be read, moved or deleted\n *    through another's ids. The single exception is the id-collision probe, which answers a\n *    client-supplied id and is only meaningful across accounts;\n *  - a mutation's statements stay in one D1 batch. Folder writes are guarded on `updated_at`, and the\n *    recursive `ancestors`/`descendants` clauses inside them read the same rows they are about to\n *    change, so splitting a batch into sequential runs would let a concurrent move slip between the\n *    depth check and the update and produce a cycle the guard was written to refuse.\n *\n * The hierarchy rules themselves — parent validation, depth, subtree height, the name a new folder\n * gets, where a reordered folder lands — stay with the route, because they are decisions about the\n * request, and the errors they raise belong to the response.\n */",
@@ -43384,6 +43371,7 @@ const allowed = new Map([
     "// A `default` folder is opened by the deployment's own password, which every such folder shares. The",
     "// per-category budget would let that one secret be tried against folder after folder; this counter is",
     "// the one that has to answer for it.",
+    "/**\n * Atomically spends one password-verification attempt before the caller verifies the secret.\n *\n * The UPDATE refuses both an active lock and the attempt beyond the ceiling. Returning no row is\n * therefore a denial, not a budget that was consumed; the caller must not run password verification.\n */",
   ]],
   ["src/worker/nav/ai.ts", [
     "// Each call spends the account's own model quota, so it is metered like the outbound endpoints that",
@@ -43399,13 +43387,7 @@ const allowed = new Map([
     "// The declared header is the client's own account of its body — a chunked request carries no",
     "// `content-length` at all — so measuring the bytes is the only way the limit means anything.",
   ]],
-  ["src/worker/nav/check.ts", [
-    "// 404 and 410 are not \"suspicious\", they are the two commonest ways a bookmark stops existing. The old",
-    "// blanket 4xx → warning left them out of the \"broken\" filter, so \"recheck broken\" and the bulk delete",
-    "// both skipped precisely the links a reader opened this panel to find.",
-  ]],
   ["src/worker/nav/icons.ts", [
-    "/** Candidates are probed this many at a time, and only until the whole walk runs out of budget. */",
     "/**\n * Find the site's own logo by asking the candidate paths from here instead of from the reader's browser.\n *\n * The client used to walk the whole candidate list with `new Image()`, which meant up to 76 requests\n * straight from the reader to a third-party origin: their IP and browsing exposed, no way to cancel, and —\n * because a browser request never passes the host guard — a free intranet port probe for anyone who typed\n * a private address into the URL field. Doing it here puts every candidate behind the same resolver check\n * and budget as the rest of the outbound surface, and answers in one round trip.\n */",
     "// A refusal is not a miss: answering \"no icon found\" for a blocked address would let a caller read",
     "// the guard's decisions as an absence, which is the same oracle the literal check exists to remove.",
@@ -43436,13 +43418,14 @@ const allowed = new Map([
     "// The reader's one hot query is the whole-list read that every write path follows, and it orders by",
     "// creation, not by category: without this index that ORDER BY runs in a temporary B-tree.",
   ]],
-  ["src/worker/nav/store.ts", [
+  ["src/worker/nav/selectors.ts", [
     "// Walk the whole parent chain rather than one hop: a category is hidden when *any* ancestor is locked.",
     "// The one-level rule is enforced on every write path, but a tree that predates it — or one built by a",
     "// bulk import — must not silently leak a grandchild's links behind a locked root.",
+    "/**\n * The rows a lock hides *behind* it: any category with a locked, still-locked-out ancestor.\n *\n * Unlike `hiddenCategories`, the locked folder itself is not in here — the reader has to see it to know\n * what to unlock — but everything filed under it is exactly what its password is for, so its name, icon\n * and parent id stay on the server instead of riding along in the bootstrap payload.\n */",
     "/** Per-category totals over the links a reader may actually see; a hidden folder gets no entry at all. */",
-    "// Counted from the links the reader may see, never from the table: how many bookmarks a locked",
-    "// folder holds is exactly what its password exists to keep from a session without the key.",
+  ]],
+  ["src/worker/nav/store.ts", [
     "// Naming something that is not in this group is still an error — that is how a request carrying another",
     "// tenant's id gets refused — and a repeated id would silently collapse the order.",
     "// A reader who cannot see a locked category cannot order it either, so completeness is judged over the",
@@ -43455,13 +43438,9 @@ const allowed = new Map([
     "// a link at the same moment otherwise both observe the same MAX and both claim it.",
     "// `0` already answers \"not pinned\" for every unpinned row, so the head of the pinned list takes 1",
     "// rather than sharing one value with two meanings.",
-    "// Two statements per link — the visit row and the link itself — so the id chunk is halved against the",
-    "// batch ceiling rather than measured in the wrong unit.",
     "// One await per link would turn a 500-link rewrite into 500 round trips; the statements are",
     "// collected here and shipped in bounded batches below.",
     "/**\n   * Replace the whole tree with a snapshot, one restore at a time per account.\n   *\n   * A restore writes the incoming rows first and only then deletes what the snapshot does not contain, so a\n   * failure part-way through leaves a superset — old rows still alongside the new — and a retry reconciles\n   * it. What must not happen is two restores interleaving, or a restore racing a scheduled backup, which\n   * would let each delete the other's work. The backup path already holds a lease; this is the same guard\n   * on the entry point that writes.\n   */",
-    "// Report what actually landed: `importData` drops rows owned by another account, and a restore that",
-    "// claims to have brought them back would be describing a state the database does not have.",
     "// Without this line a damaged row and an unset one look identical from the outside: the reader finds",
     "// their preferences quietly back at their defaults with no way to tell which happened.",
     "// A batch is one transaction and D1 bounds it by statement count, so nothing here may grow with the",
@@ -43469,7 +43448,6 @@ const allowed = new Map([
     "// per-category deletes go out in their own chunks. A run interrupted between chunks leaves a superset",
     "// — links partly moved, categories still there — and deleting again finishes it, which is the same",
     "// contract the restore path documents.",
-    "/**\n * The rows a lock hides *behind* it: any category with a locked, still-locked-out ancestor.\n *\n * Unlike `hiddenCategories`, the locked folder itself is not in here — the reader has to see it to know\n * what to unlock — but everything filed under it is exactly what its password is for, so its name, icon\n * and parent id stay on the server instead of riding along in the bootstrap payload.\n */",
     "// What the reader may not see stays unsent, rather than sent and hidden by the client: a locked",
     "// folder's contents, down to the names of the folders inside it, are the thing being protected.",
     "// The group being renumbered, read from the index that already covers it — a drag inside one folder has",
@@ -43485,6 +43463,8 @@ const allowed = new Map([
     "/** How many bookmarks the account holds. A count, so a limit check costs one row of output, not the list. */",
     "// The unlock rows go with the categories they opened: `deleteCategory` already clears them, and a",
     "// snapshot that leaves one behind would let a stale token pass a folder re-created under that id.",
+    "// Five statements per link — trash snapshot, visits, tags, health and the link itself.",
+    "// Report what actually landed after foreign ids were remapped, never the pre-remap snapshot shape.",
   ]],
   ["src/worker/nav/tools.ts", [
     "// A protected folder's name, icon, parent and size are exactly what its password is for, and this view",
@@ -47093,7 +47073,6 @@ const allowed = new Map([
     "/** The shapes a secret takes when a command or its output echo one. */",
     "/** Terminal output as plain lines: no escapes, no carriage returns, no NUL bytes. */",
     "/** A transcript with the common secret shapes replaced before anything leaves the worker. */",
-    "/** Clean, redacted text ready for a prompt. */",
     "/**\n * Cut a long text in the middle rather than at the end.\n *\n * A terminal's first lines say what the reader ran and its last lines say how it failed; truncating\n * only the tail throws away the one line a diagnosis is usually about.\n */",
     "/** One bounded, trimmed string, or '' when the value is not one. */",
     "/**\n * The last `maxChars` of a string.\n *\n * A terminal's useful context is its tail: the error is at the bottom and the command that caused it\n * is a few lines above. Cutting from the front would keep the login banner and drop both.\n */",
@@ -47105,6 +47084,9 @@ const allowed = new Map([
     "/** A model's confidence label. */",
     "/** A finding/severity label. */",
     "/** A bounded integer field a model returned. */",
+    "/** Clean, redacted text ready for a prompt or a persisted AI result. */",
+    "/** Model output is untrusted too: apply the same hygiene before returning or storing it. */",
+    "/** A generated command is one terminal input line, never a script or prompt snippet. */",
   ]],
   ["src/worker/webssh/assistant-tools.ts", [
     "/**\n * The read-only WebSSH data the global assistant may see.\n *\n * These queries never touch `webssh_credentials` or `webssh_keys`: the assistant can answer \"which\n * hosts do I have\" and \"what happened in my last session\" without the model ever receiving a\n * password, a private key or a ciphertext. Host addresses and usernames are included because they\n * are what the reader named, and they are not secrets.\n */",
@@ -47112,9 +47094,8 @@ const allowed = new Map([
   ["src/worker/webssh/audit.ts", [
     "// Append-only WebSSH audit trail (plan §5.5). Metadata never carries a password, private key or",
     "// terminal output; it names ids, counts and result codes only.",
-    "/** The per-account ceiling the retention rule in plan §5.3.1 states. */",
     "/** SHA-256 hex of an IP or user agent, so the audit row can correlate without storing the raw value. */",
-    "// Trim by count, not age: the newest rows are the audit trail an operator would need first.",
+    "/** Scheduled retention: security evidence survives a year; high-volume operational rows survive 30 days. */",
   ]],
   ["src/worker/webssh/bcrypt-pbkdf.ts", [
     "/*\n * bcrypt_pbkdf for OpenSSH encrypted private keys.\n *\n * Typed TypeScript port of the OpenBSD `blowfish.c` and `bcrypt_pbkdf.c`\n * routines, following the reference port at\n * https://github.com/TritonDataCenter/node-bcrypt-pbkdf (the implementation the\n * sshpk ecosystem uses for OpenSSH private keys), itself a 1:1 port of the\n * OpenBSD C sources. Keeping it in source form avoids a runtime dependency and\n * the Node compatibility flag on Workers.\n *\n * The port changes only the I/O boundary: SHA-512 comes from WebCrypto\n * (`crypto.subtle.digest`, which is why the export is asynchronous), buffers are\n * `Uint8Array`, and the public signature is typed. Every constant and the\n * algorithm between those boundaries are unchanged from upstream.\n *\n * The original copyright and license notices follow, retained in full.\n */",
@@ -47123,7 +47104,6 @@ const allowed = new Map([
     "/*\n * The bcrypt_pbkdf portions are under the following license:\n *\n * Copyright (c) 2013 Ted Unangst <tedu@openbsd.org>\n *\n * Permission to use, copy, modify, and distribute this software for any\n * purpose with or without fee is hereby granted, provided that the above\n * copyright notice and this permission notice appear in all copies.\n *\n * THE SOFTWARE IS PROVIDED \"AS IS\" AND THE AUTHOR DISCLAIMS ALL WARRANTIES\n * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF\n * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR\n * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES\n * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN\n * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF\n * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.\n */",
     "/*\n * Performance improvements (Javascript-specific):\n *\n * Copyright 2016, Joyent Inc\n * Author: Alex Wilson <alex.wilson@joyent.com>\n *\n * Permission to use, copy, modify, and distribute this software for any\n * purpose with or without fee is hereby granted, provided that the above\n * copyright notice and this permission notice appear in all copies.\n *\n * THE SOFTWARE IS PROVIDED \"AS IS\" AND THE AUTHOR DISCLAIMS ALL WARRANTIES\n * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF\n * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR\n * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES\n * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN\n * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF\n * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.\n */",
     "// Ported from OpenBSD bcrypt_pbkdf.c v1.9",
-    "// Shared by stream2word and reset at the entry of every expansion, as upstream does.",
     "// Copy into an ArrayBuffer-backed view so both DOM and Workers typings accept it as a BufferSource.",
     "// Reading the cipher through a byte view keeps the odd/even word swap visible,",
     "// exactly as it is in the C source.",
@@ -47132,9 +47112,6 @@ const allowed = new Map([
   ["src/worker/webssh/connection.ts", [
     "// Outbound SSH target resolution and the SSRF gate for the WebSSH session runtime.",
     "//",
-    "// The worker never resolves a hostname at connect time: DNS answers are checked here, and the socket",
-    "// is opened against the address that passed the checks, so a second resolution (DNS rebinding) cannot",
-    "// swap in a private target between the check and the connection.",
     "/** Snapshot of Cloudflare's published edge ranges; a deployment cannot open TCP to its own edge. */",
     "/** Codes a session row records when the target never reaches SSH. */",
     "/** A refusal is not worth retrying; a DNS or TCP failure on a new attempt may succeed. */",
@@ -47151,6 +47128,11 @@ const allowed = new Map([
     "/** Defaults to `WEBSSH_CONNECT_TIMEOUT_MS`. */",
     "/**\n * Open the raw TCP socket against the validated address.\n *\n * `connect` is imported lazily so unit tests can inject their own transport without loading the\n * Workers-only module. Workers resolves the TCP outcome on `socket.opened`, so that promise is\n * awaited here: an unreachable destination otherwise surfaces only as a read-loop error, where the\n * phase and the elapsed time are no longer available.\n */",
     "// The platform may already have torn the socket down with the failed open.",
+    "// Direct and ProxyJump targets are resolved here and checked before their socket/channel opens, so a",
+    "// second resolution cannot swap in a private target. SOCKS5/HTTP CONNECT validate and pin the proxy",
+    "// endpoint the same way; the proxy resolves the requested target inside its own network boundary.",
+    "/** One outbound path for live sessions and probes. Relay failures never fall back to direct. */",
+    "// Proxies are always public endpoints, even when local sshd development overrides are enabled.",
   ]],
   ["src/worker/webssh/constants.ts", [
     "/** An idle terminal is closed after twenty minutes (plan D-01/R-02). */",
@@ -47163,20 +47145,11 @@ const allowed = new Map([
     "/** Replay slices are byte-addressed and bounded so one request never reads a whole recording. */",
     "/** How many expired recordings one retention fire processes. */",
     "/** The TCP open phase is bounded below the SSH handshake budget so a silent socket fails early. */",
+    "/** A disconnected browser may resume the same Durable Object during this grace period. */",
+    "/** Outbound abuse brakes; the auth-failure circuit is persisted through audit events. */",
   ]],
   ["src/worker/webssh/dashboards.ts", [
     "/** Turns one widget from a request or an imported file into a rectangle the grid can draw. */",
-  ]],
-  ["src/worker/webssh/do/host-key.ts", [
-    "// The host-key state machine W2 must apply before credentials leave the Worker (plan §8.1.1).",
-    "//",
-    "// This file mirrors W3's `WebsshHostKeysStore.check/recordSighting` against the shared",
-    "// `webssh_host_keys` table. It lives under `do/` because W2 and W3 were built in parallel; the merge",
-    "// replaces it with the W3 store, and no second write path is invented here.",
-    "/** The fingerprint a session should pin before connecting; null means the host has never been trusted. */",
-    "/** Record that this host presented a key; a trusted key keeps its trusted_at and refreshes last_seen. */",
-    "/** The host row's own \"last connected\" marker, which W3's list sorts by. */",
-    "/**\n * Marks the first-seen key as trusted without a user prompt, but only when the state machine already\n * decided it is untrusted (no trusted key and not revoked). A changed key never reaches this call.\n */",
   ]],
   ["src/worker/webssh/do/session.ts", [
     "// The per-session Durable Object: one SSH terminal, one WebSocket, one state row.",
@@ -47196,8 +47169,6 @@ const allowed = new Map([
     "/** Maps SFTP protocol/validation failures onto the REST status codes the Worker route forwards. */",
     "/**\n   * Recording is opt-in and off unless the account's explicit setting says otherwise. With it off\n   * this method only reads one settings row: no recording row, no object, no extra write.\n   */",
     "// Finish the recording before the runtime can be evicted; its own status row is authoritative.",
-    "// First-seen key: the reference client accepts it and records the fingerprint. The setting",
-    "// defaults on but can be turned off to restore a manual confirmation step.",
     "// ---- Monitor side channel ---------------------------------------------------------------",
     "/**\n   * The monitor REST surface reaches this object through the Worker binding. Each request re-reads\n   * the session row so a closed or foreign session answers 404/409 before any exec channel opens.\n   */",
     "/** At most one exec channel per three seconds per session; concurrent callers share the sample. */",
@@ -47212,6 +47183,8 @@ const allowed = new Map([
     "/**\n   * A failure carries the next region only when the account asked for automatic placement. The\n   * client creates a new session for that region because a Durable Object cannot move once created.\n   */",
     "// The Worker writes `egress_fallback` before issuing the ticket, so its presence means this",
     "// session is already the single region retry and must not propose another move.",
+    "// Credentials remain unsent while the browser confirms a first-seen key. The protocol core",
+    "// also applies its own deadline around this callback.",
   ]],
   ["src/worker/webssh/egress-error.ts", [
     "/** Placeholder messages that carry no diagnostic value once a deeper cause exists. */",
@@ -47223,13 +47196,13 @@ const allowed = new Map([
     "/** Two consecutive failures in the remembered region forget it, so the next plan starts fresh. */",
   ]],
   ["src/worker/webssh/egress.ts", [
-    "/** Relay modes are reserved until a relay node exists. */",
     "/** Tolerant read: a hand-edited or older row keeps whatever fields still make sense. */",
     "/** Validates the browser's host-level egress draft and fills omitted fields from the saved row. */",
-    "/** Settings writes stay on the direct path until a relay node exists. */",
     "/** A client-selected hint, or a hint selected by a previous region failover. */",
     "/** Set when this session is the single region retry, which must not fail over again. */",
     "/** The next hint to try after a retryable failure, or null when one retry is not allowed. */",
+    "/** Exact host or host:port entries only; an empty list denies every proxy. */",
+    "/** Validates all supported egress defaults and the account's exact proxy allowlist. */",
   ]],
   ["src/worker/webssh/hosts.ts", [
     "/**\n   * Creates a host from an import without a credential or key. The row is deliberately usable only\n   * after the owner attaches a secret, so a bulk import never invents an authentication method.\n   */",
@@ -47253,11 +47226,13 @@ const allowed = new Map([
     "/** Splits a CSV line, honouring double quotes and `\"\"` escapes. */",
     "// A pattern entry describes many machines; importing it as one host would be a guess.",
     "/** Validates one confirmed row and returns the normalized host input, or the reasons it was skipped. */",
+    "/** Inserts a validated batch in one D1 transaction so a failed row cannot leave a partial import. */",
   ]],
   ["src/worker/webssh/monitor/snapshot.ts", [
     "/**\n * One read-only sample in a single exec request. Every section falls back where a host has no\n * `/proc`: `sysctl` covers FreeBSD/macOS CPU, load, memory and boot time, `netstat -ibn` covers\n * their interface counters, and `ps aux` is the shared process source. The string stays on one\n * line because `buildExecRequest` refuses CR/LF, and it never interpolates user input.\n */",
     "/** Splits the marker-delimited exec output into named blocks; unknown text is ignored. */",
     "// Linux: user nice system idle iowait irq softirq steal; BSD: user nice sys intr idle.",
+    "// FreeBSD counts inactive pages as available; active pages are not reusable memory.",
   ]],
   ["src/worker/webssh/openssh-key.ts", [
     "/**\n * The parsed key plus the decrypted, still-padded private section. The protocol core needs the raw\n * section to lift a signing key out of it; callers that only need metadata use\n * `inspectOpenSshPrivateKey`.\n */",
@@ -47284,13 +47259,15 @@ const allowed = new Map([
     "// recording in memory. The D1 row is the authority: it is created before any object, marked",
     "// `finalizing` before the upload completes, and only `ready` once the object is readable.",
     "/** `webssh/txt/recordings/<user_id>/<yyyy>/<mm>/<session_id>.cast` (plan §5.4). */",
-    "/** Only tests lower this; production uses the R2 multipart floor. */",
     "/**\n   * Create the D1 row and point the session at it. A failed insert answers `null` so the caller\n   * simply runs the session without a recording rather than failing the connection.\n   */",
     "/** Raw SSH output, recorded as decoded text with a streaming decoder. */",
     "/**\n   * Close the object and finish the D1 row. Called once from the session's idempotent `finalize`;\n   * a second call is a no-op. Upload failures leave `failed`, and retention later removes both the\n   * row and any partial object.\n   */",
     "// An incomplete trailing multi-byte sequence is not replayable text; the session's own",
     "// output decoder drops the same tail.",
     "// Nothing to abort when the upload never left the single-put path.",
+    "/** Only tests lower these bounds; production uses bounded constants. */",
+    "/** Called once when the recording cannot continue, so the terminal can surface the failure. */",
+    "// Aborting a partial object is best-effort and must not delay terminal output.",
   ]],
   ["src/worker/webssh/recording/repository.ts", [
     "// The one read of a recording row. The owner-facing replay routes and the public share routes both",
@@ -47368,13 +47345,15 @@ const allowed = new Map([
     "// The Worker side owns authentication, tickets and the Durable Object hand-off; the DO owns the SSH",
     "// socket and the state machine. Every session lookup filters by `user_id`, so another account's id",
     "// answers 404 even when the id exists.",
-    "// Close rows whose owner never completed the upgrade (or whose DO vanished) before counting,",
-    "// then count only the rows a client could still attach to.",
     "/**\n * Precondition failures on the upgrade route answer as ordinary HTTP before any socket exists.\n * Throwing here would be correct for JSON routes but leaves a WebSocket client with a closed\n * transport instead of the reason, which is the one place a caller cannot read a body from.\n */",
     "/** The upgrade route. The ticket is consumed here, then the request is handed to the session DO. */",
     "// The session id is both the Durable Object name's second half and the D1 row key, so one",
     "// browser session always lands on one DO instance. Only the first `get()` respects the hint,",
     "// which is why the region chosen when the row was created is persisted and replayed here.",
+    "// Pending upgrades get a ticket-plus-reconnect grace period. Live rows are never swept merely",
+    "// because output is quiet; the DO owns their input-idle and maximum-lifetime timers.",
+    "// The slot check and insert share one SQL statement so concurrent requests cannot both take the",
+    "// final slot. The generated id is returned only when the guarded insert actually happened.",
   ]],
   ["src/worker/webssh/routes-settings.ts", [
     "// The explicit switch that turns recording on. Absent or unreadable settings mean off, never a",
@@ -47392,6 +47371,7 @@ const allowed = new Map([
     "// ---- directory listing ------------------------------------------------------------------------",
     "// ---- mutations ---------------------------------------------------------------------------------",
     "// ---- chunked upload staging --------------------------------------------------------------------",
+    "// The remote write already committed; leftover scratch objects are handled by the staging sweep.",
   ]],
   ["src/worker/webssh/routes-share.ts", [
     "// The share surface of a recording, in two halves.",
@@ -47421,6 +47401,7 @@ const allowed = new Map([
   ]],
   ["src/worker/webssh/schema.ts", [
     "/**\n * The one AI row that outlives a session: the handoff note for the next connection to a host.\n *\n * The primary key is (account, host, kind) rather than the session, because a handoff is read by\n * the host the reader reconnects to and the latest one replaces the last. A session summary that\n * nobody asked to keep is not stored at all.\n */",
+    "/** One-way cleanup for soft-deleted secrets plus the single-active-key invariant. */",
   ]],
   ["src/worker/webssh/session-ticket.ts", [
     "// One-time WebSocket tickets for the WebSSH session runtime.",
@@ -47436,13 +47417,13 @@ const allowed = new Map([
   ["src/worker/webssh/settings.ts", [
     "// Account-level WebSSH settings. Recording is off unless this row explicitly enables it, so a",
     "// deployment that never writes `webssh_settings` produces no recordings and no R2 objects.",
-    "// First-connection host-key trust is the opposite: it defaults on, because the reference client",
-    "// accepts a first-seen key without a prompt; a changed or revoked key is still blocked regardless.",
-    "/** Tolerant of hand-edited or older JSON: recording stays off, auto-trust stays on unless disabled. */",
-    "// Only an explicit `false` turns the switch off; a missing field from an older row means on.",
     "/** Merges one field so saving recording settings cannot silently reset the host-key switch. */",
     "// Egress defaults are the third group: the account chooses a region policy, while each host can",
     "// override it and remember the region that last connected.",
+    "// First-connection host-key trust defaults off: an unseen key must be confirmed explicitly, while a",
+    "// changed or revoked key remains blocked regardless of this setting.",
+    "/** The private-target escape hatch is valid only on a local development origin. */",
+    "/** Tolerant of hand-edited or older JSON: recording and first-key auto-trust stay off unless enabled. */",
   ]],
   ["src/worker/webssh/sftp/client.ts", [
     "// Derived from EdgeSSH 2026-11 snapshot (Apache-2.0) src/ssh/sftp.ts, with Inkstone adaptations.",
@@ -47450,19 +47431,23 @@ const allowed = new Map([
     "// explicit: INIT/VERSION, OPEN/CLOSE, READ/WRITE, STAT/LSTAT/FSTAT, OPENDIR/READDIR,",
     "// MKDIR/RMDIR/REMOVE/RENAME, SETSTAT/FSETSTAT, REALPATH and the posix-rename@openssh.com extension.",
     "// v3 RENAME never replaces an existing target; only the negotiated extension may do that.",
+    "// A timed-out or cancelled request may still answer late; its framed packet is safe to discard.",
   ]],
   ["src/worker/webssh/sftp/limits.ts", [
     "// W5 SFTP limits. The plan caps a single remote file at 2 GiB and each API read/write block at",
     "// 64 MiB; the wire protocol still uses 64 KiB packets so OpenSSH's sftp-server stays happy.",
     "/** 2 GiB staged in the smallest sensible 64 KiB block; bounds R2 object count per transfer. */",
     "/** R2 staging prefix from plan §5.4 (`webssh/{kind}/...`); `documents` is the upload category. */",
+    "/** Keep enough requests in flight to hide SSH round-trip latency without unbounded buffering. */",
+    "/** R2 staging is scratch space, so one account cannot pin an unbounded number of transfers. */",
   ]],
   ["src/worker/webssh/sftp/operations.ts", [
     "// W5 SFTP operations shared by the Durable Object and the route tests: directory listing,",
     "// bounded reads and streamed writes. Limits live in `limits.ts`, path rules in `paths.ts`.",
     "/** REALPATH + OPENDIR/READDIR until EOF; `.`/`..` and unsafe names are dropped. */",
     "/**\n * Reads at most `length` bytes, defaulting to a full 64 MiB block. A whole file larger than the\n * 2 GiB policy cap is refused even when the caller asked for a small range.\n */",
-    "/** Writes exactly `size` bytes from an async chunk source, one 64 KiB SFTP WRITE at a time. */",
+    "/** Rejects gaps, overlaps and malformed offsets before any remote file is opened. */",
+    "/** Writes exactly `size` bytes from an async chunk source through a bounded SFTP pipeline. */",
   ]],
   ["src/worker/webssh/sftp/paths.ts", [
     "// Remote path rules for W5. SFTP paths are absolute from the account root and may never contain a",
@@ -47624,6 +47609,7 @@ const allowed = new Map([
     "/** Empty for exec channels. */",
     "/** Empty for subsystem channels. */",
     "/**\n   * Opens an RFC 4254 `session` channel and runs one command on it (the connection protocol's `exec`\n   * request). Output streams through the handlers; `onExit` reports the channel's exit status. The\n   * command is a single line because `buildExecRequest` refuses CR/LF and NUL.\n   */",
+    "// A repeated CLOSE after our own close is harmless.",
   ]],
   ["src/worker/webssh/ssh/transport.ts", [
     "// Derived from EdgeSSH 2026-11 snapshot (Apache-2.0) src/ssh/transport.ts, with Inkstone adaptations.",
@@ -47645,6 +47631,8 @@ const allowed = new Map([
     "/** Terminal sizes outside this range are rejected rather than clamped (RFC 4254 geometry). */",
     "/** Target host validation at the protocol boundary; the SSRF decision itself belongs to W2. */",
     "/** Validates and normalizes the W2-owned connection contract before the handshake starts. */",
+    "/** Receive sequence number before this packet was consumed. */",
+    "/** ProxyJump authenticates without requesting a shell; terminal sessions keep the default. */",
   ]],
   ["src/worker/webssh/ssh/utils.ts", [
     "// Derived from EdgeSSH 2026-11 snapshot (Apache-2.0) src/ssh/utils.ts, with Inkstone adaptations.",
@@ -51075,8 +51063,6 @@ const allowed = new Map([
     "// The write paths refuse a third level, so reach one the way legacy data would: re-parent after creation.",
     "// A folder the expired token no longer opens contributes nothing to the totals either.",
     "// The lease is given back on the way out, so a later restore is not locked out for its whole TTL.",
-    "// The foreign rows are dropped rather than adopted, so claiming them would describe a database that",
-    "// does not contain them.",
     "// The first and the last row of the run both landed: a chunk loop that stops early or overshoots",
     "// shows up here, because 120 links is more than one batch may carry.",
     "// The head of the pinned list takes 1, because 0 is what every unpinned row already carries.",
@@ -53837,7 +53823,8 @@ const allowed = new Map([
   ]],
   ["tests/webssh-schema.test.ts", [
     "// The project tables append 385–396 after this lane's own block; later migrations add assistant,",
-    "// email, query indexes, properties, webhooks, task reminders, attachment encryption, CloudDrive remediation, all-day to-dos, calendar reliability, subscription remediation, project collaboration, server-side RSS reading, reader sync/storage, imgbed production hardening and ScriptsHub remediation through 515.",
+    "// email, query indexes, properties, webhooks, task reminders, attachment encryption, CloudDrive remediation, all-day to-dos, calendar reliability, subscription remediation, project collaboration, server-side RSS reading, reader sync/storage, imgbed production hardening, ScriptsHub remediation, navigation reliability/product capabilities and WebSSH secret lifecycle and imgbed product experience through 525.",
+
   ]],
   ["tests/webssh-session-routes.test.ts", [
     "// W2 REST surface against a real SQLite database: create, ticket, status, owner isolation and the",
@@ -53891,10 +53878,10 @@ const allowed = new Map([
   ["tests/webssh-ssh-live.test.ts", [
     "// W1 live acceptance: the protocol core drives a real OpenSSH server over `node:net`. It is",
     "// skipped unless a reachable test host is supplied, so a normal suite run stays self-contained.",
-    "// Run it with WEBSSH_SSH_HOST / PORT / USER / PASSWORD / FINGERPRINT pointing at the container",
-    "// described in the W1 report.",
     "// Errors reach the protocol through the readable stream; this listener only stops Node from",
     "// treating a reset during teardown as an unhandled event.",
+    "// Run it with WEBSSH_SSH_HOST / PORT / USER / FINGERPRINT pointing at the container",
+    "// described in the W1 report, plus either WEBSSH_SSH_PASSWORD or WEBSSH_SSH_PRIVATE_KEY.",
   ]],
   ["tests/webssh-ssh-packet.test.ts", [
     "// W1 protocol framing, identification and KEXINIT coverage.",
@@ -53919,11 +53906,11 @@ const allowed = new Map([
   ["tests/worker-layering.test.ts", [
     "/**\n * The worker's layers point one way: a route adapts HTTP, a store talks to D1, and nothing imports\n * upward (`AGENTS.md` rule 3).\n *\n * Both halves were violated at once in this repository. Nine routes carried raw SQL, and the fix\n * exposed the other direction: `notes/store.ts` imported `buildFtsQuery` from `routes/search`, and\n * `mcp/retrieval.ts` imported `searchUserNotes` from the same file — a persistence layer and a\n * non-HTTP consumer reaching into the presentation layer for behaviour. Counting only \"SQL inside a\n * route\" never finds that, so both are measured here, in both directions, with an empty allowance\n * list: a new violation fails this file rather than a review comment.\n *\n * `app.ts` is the one module allowed to name the route modules, because wiring the HTTP surface is\n * what its whole job is.\n */",
     "/** Every `.prepare(` / `.batch(` a route file writes, as `file:line`. */",
-    "/** Every import of a route module written by something that is not a route and is not the wiring. */",
     "// The rule is only meaningful while the layers still exist: app.ts must name routes, and a route",
     "// must still be a thing a store could wrongly import.",
     "// Positive control: both halves of this rule were violated for months, so a scan that could not",
     "// see either would be reporting the world it wishes for rather than the one it is in.",
+    "/** Every import of an HTTP route written by something that is not a route and is not the wiring. */",
   ]],
   ["tests/youtube-library.test.ts", [
     "// Behavioural coverage for the saved-library half of the YouTube app: the three saved kinds, the tag",

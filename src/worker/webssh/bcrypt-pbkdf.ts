@@ -100,6 +100,7 @@
 interface BlowfishState {
   readonly S: Uint32Array[]
   readonly P: Uint32Array
+  j: number
 }
 
 const BCRYPT_BLOCKS = 8
@@ -108,9 +109,6 @@ const CIPHERTEXT = new Uint8Array([
   79, 120, 121, 99, 104, 114, 111, 109, 97, 116, 105, 99, 66, 108, 111,
   119, 102, 105, 115, 104, 83, 119, 97, 116, 68, 121, 110, 97, 109, 105, 116, 101,
 ])
-
-// Shared by stream2word and reset at the entry of every expansion, as upstream does.
-let blfJ = 0
 
 function sha512(data: Uint8Array): Promise<Uint8Array> {
   // Copy into an ArrayBuffer-backed view so both DOM and Workers typings accept it as a BufferSource.
@@ -381,6 +379,7 @@ function createBlowfish(): BlowfishState {
       0x90d4f869, 0xa65cdea0, 0x3f09252d, 0xc208e69f,
       0xb74e6132, 0xce77e25b, 0x578fdfe3, 0x3ac372e6])
     ],
+    j: 0,
     P: new Uint32Array([
     0x243f6a88, 0x85a308d3, 0x13198a2e, 0x03707344,
     0xa4093822, 0x299f31d0, 0x082efa98, 0xec4e6c89,
@@ -408,11 +407,11 @@ function encipher(state: BlowfishState, x: Uint32Array, x8?: Uint8Array): void {
   x[1] = t
 }
 
-function stream2word(data: Uint8Array, dataBytes: number): number {
+function stream2word(state: BlowfishState, data: Uint8Array, dataBytes: number): number {
   let temp = 0
-  for (let i = 0; i < 4; i++, blfJ++) {
-    if (blfJ >= dataBytes) blfJ = 0
-    temp = (temp << 8) | data[blfJ]
+  for (let i = 0; i < 4; i++, state.j++) {
+    if (state.j >= dataBytes) state.j = 0
+    temp = (temp << 8) | data[state.j]
   }
   return temp
 }
@@ -421,9 +420,9 @@ function expand0state(state: BlowfishState, key: Uint8Array, keyBytes: number): 
   const d = new Uint32Array(2)
   const d8 = new Uint8Array(d.buffer)
 
-  blfJ = 0
-  for (let i = 0; i < 18; i++) state.P[i] ^= stream2word(key, keyBytes)
-  blfJ = 0
+  state.j = 0
+  for (let i = 0; i < 18; i++) state.P[i] ^= stream2word(state, key, keyBytes)
+  state.j = 0
 
   for (let i = 0; i < 18; i += 2) {
     encipher(state, d, d8)
@@ -449,13 +448,13 @@ function expandstate(
 ): void {
   const d = new Uint32Array(2)
 
-  blfJ = 0
-  for (let i = 0; i < 18; i++) state.P[i] ^= stream2word(key, keyBytes)
+  state.j = 0
+  for (let i = 0; i < 18; i++) state.P[i] ^= stream2word(state, key, keyBytes)
 
-  blfJ = 0
+  state.j = 0
   for (let i = 0; i < 18; i += 2) {
-    d[0] ^= stream2word(data, dataBytes)
-    d[1] ^= stream2word(data, dataBytes)
+    d[0] ^= stream2word(state, data, dataBytes)
+    d[1] ^= stream2word(state, data, dataBytes)
     encipher(state, d)
     state.P[i] = d[0]
     state.P[i + 1] = d[1]
@@ -463,14 +462,14 @@ function expandstate(
 
   for (let i = 0; i < 4; i++) {
     for (let k = 0; k < 256; k += 2) {
-      d[0] ^= stream2word(data, dataBytes)
-      d[1] ^= stream2word(data, dataBytes)
+      d[0] ^= stream2word(state, data, dataBytes)
+      d[1] ^= stream2word(state, data, dataBytes)
       encipher(state, d)
       state.S[i][k] = d[0]
       state.S[i][k + 1] = d[1]
     }
   }
-  blfJ = 0
+  state.j = 0
 }
 
 function enc(state: BlowfishState, data: Uint32Array, blocks: number): void {
@@ -487,7 +486,7 @@ function bcryptHash(sha2pass: Uint8Array, sha2salt: Uint8Array, out: Uint8Array)
     expand0state(state, sha2pass, 64)
   }
 
-  for (let i = 0; i < BCRYPT_BLOCKS; i++) cdata[i] = stream2word(CIPHERTEXT, CIPHERTEXT.byteLength)
+  for (let i = 0; i < BCRYPT_BLOCKS; i++) cdata[i] = stream2word(state, CIPHERTEXT, CIPHERTEXT.byteLength)
   for (let i = 0; i < 64; i++) enc(state, cdata, cdata.byteLength / 8)
 
   for (let i = 0; i < BCRYPT_BLOCKS; i++) {

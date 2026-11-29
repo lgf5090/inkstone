@@ -18,6 +18,39 @@ export interface WebSocketTransportOptions {
 }
 
 const PING_INTERVAL_MS = 30_000
+export const PONG_TIMEOUT_MS = 10_000
+
+const TERMINAL_ERROR_CODES = new Set([
+  'auth_failed',
+  'bad_frame',
+  'forbidden',
+  'host_key_changed',
+  'host_key_rejected',
+  'host_invalid',
+  'host_blocked',
+  'host_signature_invalid',
+  'input_limit',
+  'input_rejected',
+  'jump_failed',
+  'no_public_address',
+  'not_found',
+  'port_blocked',
+  'protocol_error',
+  'proxy_auth_failed',
+  'proxy_blocked',
+  'pty_rejected',
+  'session_expired',
+  'ticket_expired',
+  'unauthenticated',
+])
+
+function isTerminalErrorCode(code: string): boolean {
+  return TERMINAL_ERROR_CODES.has(code)
+}
+
+function isTerminalCreateError(error: unknown): boolean {
+  return error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429
+}
 
 function socketUrl(path: string): string {
   const url = new URL(path, window.location.origin)
@@ -30,6 +63,7 @@ export class WebSocketTerminalTransport implements TerminalTransport {
 
   private ws: WebSocket | null = null
   private pingTimer: ReturnType<typeof setInterval> | null = null
+  private pongTimer: ReturnType<typeof setTimeout> | null = null
   private deliberate = false
   private disposed = false
   private ready = false
@@ -70,7 +104,7 @@ export class WebSocketTerminalTransport implements TerminalTransport {
     } catch (error) {
       if (this.disposed) return
       const message = error instanceof ApiError ? error.message : 'The session could not be created'
-      this.handlers.onPhase({ phase: 'error', reason: 'session_create_failed', message })
+      this.handlers.onPhase({ phase: 'error', reason: 'session_create_failed', message, terminal: isTerminalCreateError(error) })
     }
   }
 
@@ -82,7 +116,6 @@ export class WebSocketTerminalTransport implements TerminalTransport {
       if (this.ws !== socket) return
       if (!this.ready) this.handlers.onPhase({ phase: 'connecting' })
       this.sendFrame({ type: 'resize', cols: this.sizes.cols, rows: this.sizes.rows })
-      this.pingTimer = setInterval(() => this.sendFrame({ type: 'ping' }), PING_INTERVAL_MS)
     }
 
     socket.onmessage = (event) => {
@@ -91,7 +124,7 @@ export class WebSocketTerminalTransport implements TerminalTransport {
       try {
         frame = JSON.parse(String(event.data)) as WebsshServerFrame
       } catch {
-        this.handlers.onPhase({ phase: 'error', reason: 'bad_frame', message: 'The server sent an invalid frame' })
+        this.handlers.onPhase({ phase: 'error', reason: 'bad_frame', message: 'The server sent an invalid frame', terminal: true })
         return
       }
       if (frame.type === 'ready') {
@@ -99,19 +132,37 @@ export class WebSocketTerminalTransport implements TerminalTransport {
         this.sizes = { cols: frame.cols, rows: frame.rows }
         this.handlers.onPhase({ phase: 'open' })
         this.sendFrame({ type: 'resize', cols: this.sizes.cols, rows: this.sizes.rows })
+        this.startPing()
+        return
+      }
+      if (frame.type === 'pong') {
+        this.clearPongTimer()
+        return
+      }
+      if (frame.type === 'host-key') {
+        void Promise.resolve(this.handlers.onHostKey?.(frame) ?? false)
+          .then((accepted) => this.sendFrame({ type: 'host-key-result', fingerprint: frame.fingerprint, accepted }))
+          .catch(() => this.sendFrame({ type: 'host-key-result', fingerprint: frame.fingerprint, accepted: false }))
+        return
+      }
+      if (frame.type === 'auth-challenge') {
+        void Promise.resolve(this.handlers.onAuthChallenge?.(frame) ?? [])
+          .then((responses) => this.sendFrame({ type: 'auth-challenge-result', responses }))
+          .catch(() => this.sendFrame({ type: 'auth-challenge-result', responses: [] }))
         return
       }
       if (frame.type === 'output') {
-        this.handlers.onOutput(frame.data)
+        this.handlers.onOutput(frame.data, () => this.sendFrame({ type: 'output-ack', bytes: frame.bytes }))
         return
       }
       if (frame.type === 'exit') {
         this.reported = true
-        this.handlers.onPhase({ phase: 'closed', reason: frame.reason, message: frame.message })
+        this.stopPing()
+        this.handlers.onPhase({ phase: 'closed', reason: frame.reason, message: frame.message, terminal: true })
         return
       }
       if (frame.type === 'error') {
-        const retryRegion = regionRetryTarget(frame.egress, this.regionRetryUsed)
+        const retryRegion = isTerminalErrorCode(frame.code) ? null : regionRetryTarget(frame.egress, this.regionRetryUsed)
         if (retryRegion) {
           this.regionRetryUsed = true
           this.retryFrom = this.currentRegion
@@ -126,13 +177,14 @@ export class WebSocketTerminalTransport implements TerminalTransport {
             // The old socket is already going away; the new session is the next attempt.
           }
           this.handlers.onPhase({ phase: 'connecting' })
-          this.handlers.onOutput(`\r\n\x1b[33m${t('webssh.egress.region.retry_note', { region: retryRegion })}\x1b[0m\r\n`)
+          this.handlers.onOutput(`\r\n\x1b[33m${t('webssh.egress.region.retry_note', { region: retryRegion })}\x1b[0m\r\n`, () => {})
           void this.open()
           return
         }
         this.reported = true
+        this.stopPing()
         const message = frame.egress ? formatEgressFailure(frame.egress, frame.message) : frame.message
-        this.handlers.onPhase({ phase: 'error', reason: frame.code, message })
+        this.handlers.onPhase({ phase: 'error', reason: frame.code, message, terminal: isTerminalErrorCode(frame.code) })
       }
     }
 
@@ -179,10 +231,37 @@ export class WebSocketTerminalTransport implements TerminalTransport {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(frame))
   }
 
+  private startPing(): void {
+    this.stopPing()
+    this.pingTimer = setInterval(() => this.ping(), PING_INTERVAL_MS)
+  }
+
+  private ping(): void {
+    if (this.disposed || this.reported || this.ws?.readyState !== WebSocket.OPEN) return
+    this.clearPongTimer()
+    this.sendFrame({ type: 'ping' })
+    this.pongTimer = setTimeout(() => {
+      if (this.disposed || this.reported) return
+      this.reported = true
+      this.stopPing()
+      this.handlers.onPhase({ phase: 'error', reason: 'pong_timeout', message: 'The server stopped answering pings' })
+      this.ws?.close()
+      this.ws = null
+    }, PONG_TIMEOUT_MS)
+  }
+
+  private clearPongTimer(): void {
+    if (this.pongTimer !== null) {
+      clearTimeout(this.pongTimer)
+      this.pongTimer = null
+    }
+  }
+
   private stopPing(): void {
     if (this.pingTimer !== null) {
       clearInterval(this.pingTimer)
       this.pingTimer = null
     }
+    this.clearPongTimer()
   }
 }

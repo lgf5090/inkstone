@@ -108,6 +108,48 @@ describe('CloudNav backup conversion', () => {
     expect(result.links.every((link) => result.categories.some((category) => category.id === link.categoryId))).toBe(true)
   })
 
+  it('reserves a category slot so 1000 source categories plus an orphan stay within the cap', () => {
+    const categories = Array.from({ length: 1000 }, (_, index) => ({
+      id: String(index + 1),
+      name: `Category ${index}`,
+      icon: 'Folder',
+      parentId: null,
+      sortOrder: index,
+      createdAt: 1_700_000_000,
+    }))
+    const result = parseCloudNavBackup({
+      categories,
+      links: [{ id: 'orphan', title: 'Orphan', url: 'https://orphan.example.com/', categoryId: 'missing' }],
+    }, { newId: idFactory(), now: NOW })
+
+    expect(result.categories).toHaveLength(1000)
+    expect(result.links).toHaveLength(1)
+    expect(result.stats).toMatchObject({
+      sourceCategories: 1000,
+      categories: 1000,
+      skippedCategories: 1,
+      orphanLinks: 1,
+      uncategorizedLinks: 1,
+    })
+    const uncategorized = result.categories.find((category) => category.name === 'Uncategorized')!
+    expect(result.links[0]!.categoryId).toBe(uncategorized.id)
+    expect(result.categories.every((category) => isNavId(category.id))).toBe(true)
+  })
+
+  it('reuses an existing root Uncategorized category for orphan links', () => {
+    const result = parseCloudNavBackup({
+      categories: [
+        { id: '1', name: 'Root', parentId: null },
+        { id: '2', name: 'Uncategorized', parentId: null },
+      ],
+      links: [{ id: 'orphan', title: 'Orphan', url: 'https://orphan.example.com/', categoryId: 'missing' }],
+    }, { newId: idFactory(), now: NOW })
+
+    expect(result.categories).toHaveLength(2)
+    expect(result.stats.categories).toBe(2)
+    expect(result.links[0]!.categoryId).toBe(result.categories[1]!.id)
+  })
+
   it('repairs a URL with a stray scheme prefix', () => {
     const result = parseCloudNavBackup({
       categories: [{ id: '1', name: 'Root', icon: 'Folder', parentId: null, sortOrder: 0, createdAt: 1 }],

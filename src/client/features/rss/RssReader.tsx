@@ -47,6 +47,7 @@ import { openFolderView } from '../../lib/folders'
 import { navigateToPath } from '../../lib/app-history'
 import { appTab } from '../shell/app-tabs'
 import { Button, IconButton } from '../../components/primitives'
+import { TooltipIconButton } from '../../components/tooltip-icon-button'
 import { Drawer, Tooltip } from '../../components/overlay'
 import { Field, Input, Segmented, Select, Slider } from '../../components/form'
 import { fullTime, shortSince } from '../../lib/time'
@@ -58,7 +59,9 @@ import { articleDisplayHtml } from './sanitize'
 import { appendToDailyNote, dailyNoteTitle, openSavedNote, savedNoteId, saveArticleAsNote } from './notes'
 import { runArticleAi, type RssAiKind } from './ai'
 import { useAssistant } from '../chat/assistant-store'
+import { usePinyinVersion } from '../../lib/pinyin'
 import { useRss, type RssReadingVersion } from './store'
+import { selectRssArticles } from './selection'
 import { ExcerptPopup } from './ExcerptPopup'
 import { reloadEntry } from './rssMenus'
 import { printArticle } from './print'
@@ -77,7 +80,7 @@ const THEME_SWATCHES: Array<[RssReadingTheme, string, string]> = [
   ['black', 'var(--rss-theme-black-bg)', 'var(--rss-theme-black-ink)'],
 ]
 
-export function RssReader({ onBack, focus, onToggleFocus }: { onBack?: () => void, focus?: boolean, onToggleFocus?: () => void }) {
+export function RssReader({ onBack, focus, onToggleFocus, forceBack }: { onBack?: () => void, focus?: boolean, onToggleFocus?: () => void, forceBack?: boolean }) {
   const library = useRss(state => state.library)
   const articles = useRss(state => state.articles)
   const channel = useRss(state => state.channel)
@@ -106,8 +109,10 @@ export function RssReader({ onBack, focus, onToggleFocus }: { onBack?: () => voi
   const [ai, setAi] = useState<{ kind: RssAiKind, text: string, running: boolean, error: string } | null>(null)
 
   const key = channelKey(channel)
+  const pinyinVersion = usePinyinVersion()
   const view = views[key] ?? { entryId: '', filter: 'all' as const, query: '', sort: 'newest' as const, version: 'original' as const, platform: 'all' as const, listTop: 0, readerTop: 0 }
-  const entries = useMemo(() => channelEntries({ library, articles }, channel), [library, articles, channel])
+  const channelItems = useMemo(() => channelEntries({ library, articles }, channel), [library, articles, channel])
+  const entries = useMemo(() => selectRssArticles(library, articles, channel, view).entries, [library, articles, channel, view.filter, view.sort, view.query, view.platform, pinyinVersion])
   // The channel list is a filter, and an open article can leave it: marking the only unread article
   // read, unstarring the only starred one, hiding it. That article is still the page the reader is
   // looking at, so it is resolved from what this device holds rather than from what still matches —
@@ -115,18 +120,20 @@ export function RssReader({ onBack, focus, onToggleFocus }: { onBack?: () => voi
   const entry = useMemo(() => {
     const listed = entries.find(item => item.id === view.entryId)
     if (listed) return listed
+    const left = channelItems.find(item => item.id === view.entryId)
+    if (left) return left
     for (const list of Object.values(articles)) {
-      const left = list.find(item => item.id === view.entryId)
-      if (left) return left
+      const held = list.find(item => item.id === view.entryId)
+      if (held) return held
     }
     return null
-  }, [entries, articles, view.entryId])
+  }, [entries, channelItems, articles, view.entryId])
   const feed = entry ? findFeed(library, entry.feedId) : undefined
   const audioQueue = useMemo(() => {
-    const playable = entries.filter(item => playableAudio(item.audioUrl))
+    const playable = channelItems.filter(item => playableAudio(item.audioUrl))
     if (entry && playableAudio(entry.audioUrl) && !playable.some(item => item.id === entry.id)) playable.unshift(entry)
     return playable
-  }, [entries, entry])
+  }, [channelItems, entry])
   const index = entry ? entries.findIndex(item => item.id === entry.id) : -1
   const read = entry ? isEntryRead(entry, new Set(library.readIds), feed?.readBefore) : false
   const starred = entry ? library.favorites.includes(entry.id) : false
@@ -282,10 +289,10 @@ export function RssReader({ onBack, focus, onToggleFocus }: { onBack?: () => voi
   }
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg-base)]">
-      <header data-print="hide" className="flex min-h-11 shrink-0 flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1">
+    <div className="@container rss-reader flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg-base)]">
+      <header data-print="hide" className="rss-tap-target flex min-h-11 shrink-0 flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1">
         {onBack && (
-          <IconButton label={t('rss.back')} size="sm" onClick={onBack} className="lg:hidden">
+          <IconButton label={t('rss.back')} size="sm" onClick={onBack} className={forceBack ? undefined : 'lg:hidden'}>
             <ArrowLeft size={15} />
           </IconButton>
         )}
@@ -300,56 +307,64 @@ export function RssReader({ onBack, focus, onToggleFocus }: { onBack?: () => voi
             {wordCount(entry) > 0 ? ` · ${t('rss.words', { n: wordCount(entry).toLocaleString() })}` : ''}
           </div>
         </div>
-        <IconButton label={starred ? t('rss.unstar') : t('rss.star')} size="sm" active={starred} onClick={() => toggleFavorite(entry.id)}>
-          <Star size={15} fill={starred ? 'currentColor' : 'none'} />
-        </IconButton>
-        <IconButton label={read ? t('rss.mark_unread') : t('rss.mark_read')} size="sm" active={read} onClick={() => markRead([entry.id], !read)}>
-          {read ? <Check size={15} /> : <Undo2 size={15} />}
-        </IconButton>
-        <IconButton label={later ? t('rss.not_later') : t('rss.read_later')} size="sm" active={later} onClick={() => toggleLater(entry.id)}>
-          <Bookmark size={15} fill={later ? 'currentColor' : 'none'} />
-        </IconButton>
-        <IconButton label={t('rss.save_note')} size="sm" onClick={() => void save()}>
-          <FileType2 size={15} />
-        </IconButton>
-        {noteId && (
-          <IconButton label={t('rss.open_saved_note')} size="sm" onClick={() => openSavedNote(noteId)}>
-            <BookOpen size={15} />
-          </IconButton>
-        )}
-        {settings.dailyNoteTitle.trim() && (
-          <IconButton label={t('rss.append_daily')} size="sm" onClick={() => void append()}>
-            <NotebookPen size={15} />
-          </IconButton>
-        )}
-        <IconButton
-          label={t('rss.hide_article')}
-          size="sm"
-          onClick={() => {
-            hideEntries([entry.id], true)
-            const next = entries[index + 1] ?? entries[index - 1]
-            if (next) openEntry(next.id)
-            else closeEntry()
-            useUi.getState().toast({
-              title: t('rss.hidden_toast', { n: 1 }),
-              action: { label: t('rss.undo'), run: () => hideEntries([entry.id], false) },
-            })
-            onBack?.()
-          }}
-        >
-          <EyeOff size={15} />
-        </IconButton>
-        {onToggleFocus && (
-          <IconButton label={t('rss.focus_mode')} size="sm" active={focus} onClick={onToggleFocus}>
-            <Focus size={15} />
-          </IconButton>
-        )}
-        <IconButton label={t('rss.typography')} size="sm" onClick={() => setTypography(true)}>
-          <Type size={15} />
-        </IconButton>
-        <IconButton label={t('rss.next_article')} size="sm" disabled={index < 0 || index >= entries.length - 1} onClick={() => step(1)}>
-          <ArrowLeft size={15} className="rotate-180" />
-        </IconButton>
+        <div role="toolbar" aria-label={t('rss.toolbar_actions')} className="flex flex-wrap items-center gap-1">
+          <div role="group" aria-label={t('rss.toolbar_reading')} className="flex items-center gap-1 first:border-l-0 first:pl-0">
+            <TooltipIconButton label={starred ? t('rss.unstar') : t('rss.star')} size="sm" active={starred} onClick={() => toggleFavorite(entry.id)}>
+              <Star size={15} fill={starred ? 'currentColor' : 'none'} />
+            </TooltipIconButton>
+            <TooltipIconButton label={read ? t('rss.mark_unread') : t('rss.mark_read')} size="sm" active={read} onClick={() => markRead([entry.id], !read)}>
+              {read ? <Check size={15} /> : <Undo2 size={15} />}
+            </TooltipIconButton>
+            <TooltipIconButton label={later ? t('rss.not_later') : t('rss.read_later')} size="sm" active={later} onClick={() => toggleLater(entry.id)}>
+              <Bookmark size={15} fill={later ? 'currentColor' : 'none'} />
+            </TooltipIconButton>
+          </div>
+          <div role="group" aria-label={t('rss.toolbar_save')} className="flex items-center gap-1 border-l border-[var(--border-subtle)] pl-1">
+            <TooltipIconButton label={t('rss.save_note')} size="sm" onClick={() => void save()}>
+              <FileType2 size={15} />
+            </TooltipIconButton>
+            {noteId && (
+              <TooltipIconButton label={t('rss.open_saved_note')} size="sm" onClick={() => openSavedNote(noteId)}>
+                <BookOpen size={15} />
+              </TooltipIconButton>
+            )}
+            {settings.dailyNoteTitle.trim() && (
+              <TooltipIconButton label={t('rss.append_daily')} size="sm" onClick={() => void append()}>
+                <NotebookPen size={15} />
+              </TooltipIconButton>
+            )}
+          </div>
+          <div role="group" aria-label={t('rss.toolbar_view')} className="flex items-center gap-1 border-l border-[var(--border-subtle)] pl-1">
+            <TooltipIconButton
+              label={t('rss.hide_article')}
+              size="sm"
+              onClick={() => {
+                hideEntries([entry.id], true)
+                const next = entries[index + 1] ?? entries[index - 1]
+                if (next) openEntry(next.id)
+                else closeEntry()
+                useUi.getState().toast({
+                  title: t('rss.hidden_toast', { n: 1 }),
+                  action: { label: t('rss.undo'), run: () => hideEntries([entry.id], false) },
+                })
+                onBack?.()
+              }}
+            >
+              <EyeOff size={15} />
+            </TooltipIconButton>
+            {onToggleFocus && (
+              <TooltipIconButton label={t('rss.focus_mode')} size="sm" active={focus} onClick={onToggleFocus}>
+                <Focus size={15} />
+              </TooltipIconButton>
+            )}
+            <TooltipIconButton label={t('rss.typography')} size="sm" onClick={() => setTypography(true)}>
+              <Type size={15} />
+            </TooltipIconButton>
+            <TooltipIconButton label={t('rss.next_article')} size="sm" disabled={index < 0 || index >= entries.length - 1} onClick={() => step(1)}>
+              <ArrowLeft size={15} className="rotate-180" />
+            </TooltipIconButton>
+          </div>
+        </div>
       </header>
 
       {settings.aiEnabled && (
@@ -407,7 +422,7 @@ export function RssReader({ onBack, focus, onToggleFocus }: { onBack?: () => voi
             '--rss-custom-font': settings.readingFont === 'custom' ? settings.customFont || 'serif' : undefined,
           } as CSSProperties}
         >
-          <h1 className="mb-1 text-[1.45em] leading-[1.35] font-semibold text-[var(--text-primary)]">
+          <h1 className="mb-1 text-[var(--text-primary)]">
             {entry.link
               ? <a href={entry.link} target="_blank" rel="noopener noreferrer nofollow">{entry.title || t('rss.untitled')}</a>
               : (entry.title || t('rss.untitled'))}
@@ -486,38 +501,36 @@ export function RssReader({ onBack, focus, onToggleFocus }: { onBack?: () => voi
 
       </div>
 
-      <footer data-print="hide" className="flex shrink-0 flex-wrap items-center gap-1 border-t border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1.5">
-        <IconButton label={t('rss.previous_article')} size="sm" disabled={index <= 0} onClick={() => step(-1)}>
-          <ArrowLeft size={15} />
-        </IconButton>
-        <a
-          href={entry.link || undefined}
-          target="_blank"
-          rel="noopener noreferrer nofollow"
-          aria-disabled={!entry.link}
-          className={cn(
-            'inline-flex h-9 items-center gap-1.5 rounded-[var(--r-md)] px-2 text-[length:var(--text-12)] font-medium',
-            'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
-            !entry.link && 'pointer-events-none opacity-45',
+      <footer data-print="hide" className="rss-reader-footer rss-tap-target flex shrink-0 flex-wrap items-center gap-1 border-t border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1.5">
+        <div className="rss-reader-footer-primary flex shrink-0 items-center gap-1">
+          <IconButton label={t('rss.previous_article')} size="sm" disabled={index <= 0} onClick={() => step(-1)}>
+            <ArrowLeft size={15} />
+          </IconButton>
+          <a
+            href={entry.link || undefined}
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+            aria-disabled={!entry.link}
+            className={cn(
+              'inline-flex h-9 items-center gap-1.5 rounded-[var(--r-md)] px-2 text-[length:var(--text-12)] font-medium',
+              'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
+              !entry.link && 'pointer-events-none opacity-45',
+            )}
+          >
+            <ExternalLink size={13} aria-hidden="true" />
+            {t('rss.open_original')}
+          </a>
+          <Button size="sm" variant="ghost" icon={<Link2 size={13} aria-hidden="true" />} onClick={() => void copy()}>
+            {t('rss.copy_link')}
+          </Button>
+        </div>
+        <div className="rss-reader-footer-secondary flex min-w-0 flex-wrap items-center gap-1">
+          <ToolButton label={t('rss.save_note_to')} icon={<FolderInput size={13} aria-hidden="true" />} onClick={() => setPicking(true)} />
+          <ToolButton label={t('rss.save_another_note')} icon={<CopyPlus size={13} aria-hidden="true" />} onClick={() => void saveFresh()} />
+          <ToolButton label={t('rss.print_article')} tooltip={t('rss.print_hint')} icon={<Printer size={13} aria-hidden="true" />} onClick={printArticle} />
+          {!entry.content && (
+            <ToolButton label={t('rss.reload_article')} icon={<RefreshCw size={13} aria-hidden="true" />} onClick={() => reloadEntry(entry)} />
           )}
-        >
-          <ExternalLink size={13} aria-hidden="true" />
-          {t('rss.open_original')}
-        </a>
-        <Button size="sm" variant="ghost" icon={<Link2 size={13} aria-hidden="true" />} onClick={() => void copy()}>
-          {t('rss.copy_link')}
-        </Button>
-        <ToolButton label={t('rss.save_note_to')} icon={<FolderInput size={13} aria-hidden="true" />} onClick={() => setPicking(true)} />
-        <ToolButton label={t('rss.save_another_note')} icon={<CopyPlus size={13} aria-hidden="true" />} onClick={() => void saveFresh()} />
-        <Tooltip label={t('rss.print_hint')} side="top">
-          <span className="inline-flex">
-            <ToolButton label={t('rss.print_article')} icon={<Printer size={13} aria-hidden="true" />} onClick={printArticle} />
-          </span>
-        </Tooltip>
-        {!entry.content && (
-          <ToolButton label={t('rss.reload_article')} icon={<RefreshCw size={13} aria-hidden="true" />} onClick={() => reloadEntry(entry)} />
-        )}
-        <div className="flex flex-wrap items-center gap-1">
           {settings.aiEnabled && version === 'original' && (
             <>
               <ToolButton label={t('rss.ai.summarise')} icon={<Sparkles size={13} aria-hidden="true" />} onClick={() => { setVersion('summary'); void ask('summary') }} />
@@ -543,11 +556,13 @@ export function RssReader({ onBack, focus, onToggleFocus }: { onBack?: () => voi
   )
 }
 
-function ToolButton({ label, icon, onClick }: { label: string, icon: ReactNode, onClick: () => void }): ReactElement {
+function ToolButton({ label, tooltip = label, icon, onClick }: { label: string, tooltip?: string, icon: ReactNode, onClick: () => void }): ReactElement {
   return (
-    <Button size="sm" variant="ghost" icon={icon} onClick={onClick}>
-      {label}
-    </Button>
+    <Tooltip label={tooltip} side="top">
+      <Button size="sm" variant="ghost" icon={icon} aria-label={label} onClick={onClick}>
+        <span className="sr-only @lg:not-sr-only">{label}</span>
+      </Button>
+    </Tooltip>
   )
 }
 

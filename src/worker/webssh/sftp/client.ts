@@ -37,6 +37,7 @@ const KNOWN_ATTR_FLAGS = (
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false })
+const displayDecoder = new TextDecoder('utf-8', { fatal: false, ignoreBOM: false })
 
 export class SFTPProtocolError extends Error {
   constructor(message: string) {
@@ -118,6 +119,15 @@ class Reader {
       return decoder.decode(bytes)
     } catch {
       throw new SFTPProtocolError(`Malformed SFTP ${label}: invalid UTF-8`)
+    }
+  }
+
+  readDisplayText(label: string): string {
+    const bytes = this.readStringBytes(label)
+    try {
+      return decoder.decode(bytes)
+    } catch {
+      return displayDecoder.decode(bytes)
     }
   }
 
@@ -623,7 +633,10 @@ export class SFTPClient {
     const id = reader.readUint32('request ID')
     if (id === 0) throw new SFTPProtocolError('Received an SFTP response with request ID zero')
     const request = this.pending.get(id)
-    if (!request) throw new SFTPProtocolError(`Received an SFTP response with unknown request ID ${id}`)
+    if (!request) {
+      // A timed-out or cancelled request may still answer late; its framed packet is safe to discard.
+      return
+    }
     this.pending.delete(id)
     clearTimeout(request.timer)
 
@@ -671,8 +684,8 @@ export class SFTPClient {
     const result: SFTPDirEntry[] = []
     for (let index = 0; index < count; index++) {
       result.push({
-        filename: reader.readText('filename'),
-        longname: reader.readText('long filename'),
+        filename: reader.readDisplayText('filename'),
+        longname: reader.readDisplayText('long filename'),
         attrs: parseAttrs(reader, this.maxExtendedAttributes),
       })
     }

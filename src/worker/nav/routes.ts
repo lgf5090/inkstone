@@ -4,6 +4,7 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { requireAuth } from '../middleware/auth'
 import { requestClientIp } from '../lib/request'
+import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 import {
   NavCategoryCreateSchema,
   NavCategoryDeleteSchema,
@@ -12,6 +13,7 @@ import {
   NavLinkCreateSchema,
   NavLinkPatchSchema,
   NavOrderSchema,
+  NavTrashRestoreSchema,
   NavUnlockSchema,
   NavVisitsSchema,
   NavBatchSchema,
@@ -20,23 +22,35 @@ import {
   NavSearchSettingsSchema,
   NavWebdavSettingsPutSchema,
 } from '@shared/nav/validation'
-import { NAV_LIMITS, normalizeLinkUrl } from '@shared/nav/model'
-import { NavStore, hiddenCategories } from './store'
+import { NAV_LIMITS, isNavId, normalizeLinkUrl, normalizeNavTag } from '@shared/nav/model'
+import { NavStore } from './store'
+import { navDuplicateGroups } from './duplicates'
+import { hiddenCategories } from './selectors'
+import { withNavWriteLease } from './lease'
 import {
-  assertUnlockAllowed,
   clearCategoryUnlocks,
   clearUnlockFailures,
   createCategoryUnlock,
   newCategoryPasswordHash,
   parseUnlockTokens,
-  recordUnlockFailure,
+  passwordModeOf,
+  reserveUnlockAttempt,
   resolveUnlockedCategoryIds,
   verifyCategoryPassword,
+  type NavCategoryRow,
 } from './access'
 
 export const navDataRoutes = new Hono<AppBindings>()
 
 navDataRoutes.use('*', requireAuth)
+navDataRoutes.use('*', async (c, next) => {
+  const path = c.req.path
+  if (path === '/api/nav' || path.startsWith('/api/nav/categories') || path.startsWith('/api/nav/links') || path === '/api/nav/visits' || path === '/api/nav/import' || path === '/api/nav/trash' || path.startsWith('/api/nav/trash/')) {
+    await withNavWriteLease(c, next)
+    return
+  }
+  await next()
+})
 
 function userId(c: Context<AppBindings>): string {
   const id = c.get('userId') ?? c.get('user')?.id
@@ -77,6 +91,7 @@ async function unlocked(c: Context<AppBindings>): Promise<Set<string>> {
 async function passwordFields(
   c: Context<AppBindings>,
   input: { passwordMode?: 'none' | 'custom' | 'default'; password?: string },
+  existing?: NavCategoryRow | null,
 ): Promise<{ passwordHash: string | null; useDefaultPassword: boolean }> {
   if (input.passwordMode === 'default') {
     if (!c.env.NAV_DEFAULT_CATEGORY_PASSWORD) {
@@ -85,8 +100,11 @@ async function passwordFields(
     return { passwordHash: null, useDefaultPassword: true }
   }
   if (input.passwordMode === 'custom') {
-    if (!input.password) throw ApiError.badRequest('A category password is required')
-    return { passwordHash: await newCategoryPasswordHash(input.password), useDefaultPassword: false }
+    if (input.password) return { passwordHash: await newCategoryPasswordHash(input.password), useDefaultPassword: false }
+    if (existing?.password_hash && !existing.use_default_password) {
+      return { passwordHash: existing.password_hash, useDefaultPassword: false }
+    }
+    throw ApiError.badRequest('A category password is required')
   }
   return { passwordHash: null, useDefaultPassword: false }
 }
@@ -111,12 +129,65 @@ async function sentinelCategory(nav: NavStore, name = 'Uncategorized'): Promise<
   return created.id
 }
 
+function pageOffset(raw: string | undefined): number {
+  const value = Number(raw ?? 0)
+  if (!Number.isSafeInteger(value) || value < 0) throw ApiError.badRequest('Invalid pagination offset')
+  return value
+}
+
 navDataRoutes.get('/', async (c) => {
   const nav = store(c)
-  const data = await nav.bootstrap(await unlocked(c))
+  const offset = pageOffset(c.req.query('offset'))
+  const data = await nav.bootstrap(await unlocked(c), offset)
   const visible = new Set(data.links.map((link) => link.id))
   data.visits = Object.fromEntries(Object.entries(data.visits).filter(([id]) => visible.has(id)))
   return c.json(data)
+})
+
+navDataRoutes.get('/search', async (c) => {
+  const nav = store(c)
+  const query = (c.req.query('q') ?? '').slice(0, 500)
+  const categoryId = c.req.query('categoryId') ?? null
+  if (categoryId && !isNavId(categoryId)) throw ApiError.badRequest('Invalid category id')
+  const includeChildren = c.req.query('includeChildren') === '1'
+  const rawTag = c.req.query('tag') ?? ''
+  if (rawTag.length > NAV_LIMITS.tagLength) throw ApiError.badRequest('Invalid tag')
+  const tag = rawTag ? normalizeNavTag(rawTag) : null
+  const offset = pageOffset(c.req.query('offset'))
+  return c.json(await nav.search(await unlocked(c), query, categoryId, includeChildren, offset, tag))
+})
+
+navDataRoutes.get('/duplicates', async (c) => {
+  return c.json({ groups: await navDuplicateGroups(store(c), await unlocked(c)) }, 200, { 'Cache-Control': 'no-store' })
+})
+
+navDataRoutes.get('/trash', async (c) => {
+  const nav = store(c)
+  const hidden = await hiddenFor(c, nav)
+  const entries = (await nav.trash()).filter((entry) => !hidden.has(entry.link.categoryId))
+  return c.json({ entries }, 200, { 'Cache-Control': 'no-store' })
+})
+
+navDataRoutes.post('/trash/:id/restore', async (c) => {
+  const nav = store(c)
+  const id = c.req.param('id')
+  if (!isNavId(id)) throw ApiError.badRequest('Invalid link id')
+  const input = await body(c, zod(NavTrashRestoreSchema))
+  const hidden = await hiddenFor(c, nav)
+  const entry = (await nav.trash()).find((item) => item.link.id === id)
+  if (!entry || hidden.has(entry.link.categoryId) || (input.fallbackCategoryId && hidden.has(input.fallbackCategoryId))) throw ApiError.notFound('Trashed link not found')
+  return c.json({ link: await nav.restoreTrash(id, input.fallbackCategoryId) })
+})
+
+navDataRoutes.delete('/trash/:id', async (c) => {
+  const nav = store(c)
+  const id = c.req.param('id')
+  if (!isNavId(id)) throw ApiError.badRequest('Invalid link id')
+  const hidden = await hiddenFor(c, nav)
+  const entry = (await nav.trash()).find((item) => item.link.id === id)
+  if (!entry || hidden.has(entry.link.categoryId)) throw ApiError.notFound('Trashed link not found')
+  await nav.purgeTrash(id)
+  return c.json({ ok: true })
 })
 
 navDataRoutes.post('/categories', async (c) => {
@@ -152,10 +223,12 @@ navDataRoutes.patch('/categories/:id', async (c) => {
   if (input.name !== undefined) patch.name = input.name
   if (input.icon !== undefined) patch.icon = input.icon
   if (input.passwordMode !== undefined) {
-    const password = await passwordFields(c, input)
+    const password = await passwordFields(c, input, existing)
     patch.passwordHash = password.passwordHash
     patch.useDefaultPassword = password.useDefaultPassword
-    await clearCategoryUnlocks(c.env.DB, userId(c), id)
+    if (input.passwordMode !== passwordModeOf(existing) || input.password) {
+      await clearCategoryUnlocks(c.env.DB, userId(c), id)
+    }
   }
   const category = await nav.updateCategory(id, patch)
   return c.json({ category })
@@ -190,13 +263,10 @@ navDataRoutes.post('/categories/:id/unlock', async (c) => {
   if (!category) throw ApiError.notFound('Category not found')
   const clientIp = requestClientIp(c)
   const sharedSecret = Boolean(category.use_default_password)
-  await assertUnlockAllowed(c.env.DB, user, id, clientIp, sharedSecret)
   const input = await body(c, zod(NavUnlockSchema))
+  await reserveUnlockAttempt(c.env.DB, user, id, clientIp, sharedSecret)
   const ok = await verifyCategoryPassword(category, input.password, c.env.NAV_DEFAULT_CATEGORY_PASSWORD)
-  if (!ok) {
-    await recordUnlockFailure(c.env.DB, user, id, clientIp, sharedSecret)
-    throw new ApiError(401, 'wrong_password', 'Wrong category password')
-  }
+  if (!ok) throw new ApiError(401, 'wrong_password', 'Wrong category password')
   await clearUnlockFailures(c.env.DB, user, id, clientIp, sharedSecret)
   const unlock = await createCategoryUnlock(c.env.DB, user, id)
   return c.json(unlock)
@@ -218,6 +288,9 @@ navDataRoutes.post('/links', async (c) => {
   const nav = store(c)
   const input = await body(c, zod(NavLinkCreateSchema))
   if ((await hiddenFor(c, nav)).has(input.categoryId)) throw ApiError.notFound('Category not found')
+  if (await nav.countLinks() >= NAV_LIMITS.importMaxLinks) {
+    throw new ApiError(413, 'nav_import_limit', `This account already holds the limit of ${NAV_LIMITS.importMaxLinks} bookmarks`)
+  }
   const url = normalizeLinkUrl(input.url)
   if (!url) throw ApiError.badRequest('Unsupported url')
   const link = await nav.createLink({
@@ -226,6 +299,7 @@ navDataRoutes.post('/links', async (c) => {
     url,
     icon: input.icon?.trim() || null,
     description: input.description?.trim() || null,
+    tags: input.tags,
     categoryId: input.categoryId,
     pinned: Boolean(input.pinned),
   })
@@ -245,6 +319,7 @@ navDataRoutes.patch('/links/:id', async (c) => {
   }
   if (input.icon !== undefined) patch.icon = input.icon?.trim() || null
   if (input.description !== undefined) patch.description = input.description?.trim() || null
+  if (input.tags !== undefined) patch.tags = input.tags
   if (input.categoryId !== undefined) patch.categoryId = input.categoryId
   if (input.pinned !== undefined) patch.pinned = input.pinned
   const link = await nav.updateLink(c.req.param('id'), patch)
@@ -271,7 +346,11 @@ navDataRoutes.post('/links/order', async (c) => {
 
 navDataRoutes.post('/visits', async (c) => {
   const input = await body(c, zod(NavVisitsSchema))
-  await store(c).recordVisits(input.visits)
+  await assertAttemptBudget(() => consumeAttemptBudget(c.env.DB, [
+    { key: `nav-visits:${userId(c)}`, maxAttempts: 600, windowMs: 60_000 },
+  ]))
+  const nav = store(c)
+  await nav.recordVisits(input.batchId, input.visits, await hiddenFor(c, nav))
   return c.json({ ok: true })
 })
 
@@ -290,8 +369,19 @@ navDataRoutes.post('/import', async (c) => {
   // The account-wide cap the parsers honour is enforced here too: the server is the boundary, and a client
   // that chunks 200 at a time can otherwise walk the collection past any number the UI promises.
   const held = await nav.countLinks()
-  if (held + links.length > NAV_LIMITS.importMaxLinks) {
-    throw new ApiError(413, 'nav_import_limit', `This account holds ${held} bookmarks and the limit is ${NAV_LIMITS.importMaxLinks}; ${links.length} more would not fit`)
+  const [existingUrls, existingIds] = await Promise.all([nav.existingLinkUrls(), nav.existingLinkIds()])
+  const seenUrls = new Set(existingUrls)
+  const seenIds = new Set(existingIds)
+  let growth = 0
+  for (const link of links) {
+    if (seenIds.has(link.id)) continue
+    if (input.skipExisting !== false && seenUrls.has(link.url)) continue
+    growth += 1
+    seenIds.add(link.id)
+    seenUrls.add(link.url)
+  }
+  if (held + growth > NAV_LIMITS.importMaxLinks) {
+    throw new ApiError(413, 'nav_import_limit', `This account holds ${held} bookmarks and the limit is ${NAV_LIMITS.importMaxLinks}; ${growth} more would not fit`)
   }
   // An import upserts by id, so a payload naming a locked category would rewrite its name and parent — or
   // file someone else's links into it — without ever asking for the key.
@@ -299,7 +389,7 @@ navDataRoutes.post('/import', async (c) => {
   if (input.categories.some((category) => hidden.has(category.id)) || links.some((link) => hidden.has(link.categoryId))) {
     throw ApiError.notFound('Category not found')
   }
-  const result = await nav.importData(input.categories, links, input.skipExisting !== false)
+  const result = await nav.importData(input.categories, links, input.skipExisting !== false, true, true, false, hidden, input.semanticDedup === true)
   // The store also reports how many categories landed, which the restore path needs; the import answer
   // carries the three counts its readers act on.
   return c.json({ imported: result.imported, skipped: result.skipped, remapped })
@@ -322,12 +412,17 @@ navDataRoutes.post('/links/batch', async (c) => {
     if (hidden.has(input.fallbackCategoryId)) throw ApiError.notFound('Category not found')
     return c.json(await nav.moveLinks(input.ids, input.fallbackCategoryId))
   }
+  if (input.action === 'tags') {
+    if (!input.tags) throw ApiError.badRequest('tags are required')
+    return c.json(await nav.tagLinks(input.ids, input.tags))
+  }
   if (!input.template) throw ApiError.badRequest('template is required')
   return c.json(await nav.rewriteLinks(input.ids, input.template))
 })
 
 export const navSettingsRoutes = new Hono<AppBindings>()
 navSettingsRoutes.use('*', requireAuth)
+navSettingsRoutes.use('*', withNavWriteLease)
 
 navSettingsRoutes.get('/', async (c) => {
   const nav = store(c)

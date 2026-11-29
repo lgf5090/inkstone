@@ -14,11 +14,14 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { isValidId, newId } from '../lib/id'
 import { readJson, requestClientIp } from '../lib/request'
+import { createMinuteBudget } from '../lib/rate-limit'
 import { hashAuditValue, recordAudit } from './audit'
 import {
   WEBSSH_API_PREFIX,
-  WEBSSH_IDLE_TIMEOUT_MS,
   WEBSSH_MAX_ACTIVE_SESSIONS_PER_USER,
+  WEBSSH_MAX_SESSION_LIFETIME_MS,
+  WEBSSH_PENDING_TTL_MS,
+  WEBSSH_SESSION_CREATE_RATE_PER_MINUTE,
 } from './constants'
 import {
   consumeTicket,
@@ -27,24 +30,16 @@ import {
   WEBSSH_TICKET_TOKEN_MAX_LENGTH,
 } from './session-ticket'
 import { normalizeTerminalSize } from './ssh/types'
-import { isWebsshRegionHint, parseHostEgress, resolveEgressPlan } from './egress'
+import { isProxyAllowed, isWebsshRegionHint, parseHostEgress, resolveEgressPlan } from './egress'
 import { readWebsshSettings } from './settings'
+import { WebsshRepository, type SessionHostRow, type SessionRow } from './repository'
 
 export const websshSessionRoutes = new Hono<AppBindings>()
 
-interface HostRow {
-  id: string
-  host: string
-  port: number
-  username: string
-  auth_method: string
-  credential_id: string
-  key_id: string
-  encoding: string
-  term_type: string
-  initial_command: string
-  egress: string
-}
+const consumeSessionCreateBudget = createMinuteBudget(
+  WEBSSH_SESSION_CREATE_RATE_PER_MINUTE,
+  'Too many WebSSH session creation attempts; try again shortly',
+)
 
 interface AuditEvent {
   eventType: Parameters<typeof recordAudit>[1]['eventType']
@@ -61,14 +56,8 @@ function audit(c: Context<AppBindings>, event: AuditEvent): void {
     .catch((error) => console.warn('[inkstone] WebSSH audit write failed:', (error as Error).message))
 }
 
-async function loadHost(c: Context<AppBindings>, userId: string, hostId: string): Promise<HostRow> {
-  const row = await c.env.DB.prepare(
-    `SELECT id, host, port, username, auth_method, credential_id, key_id, encoding, term_type, initial_command, egress
-       FROM webssh_hosts
-      WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`,
-  )
-    .bind(userId, hostId)
-    .first<HostRow>()
+async function loadHost(c: Context<AppBindings>, userId: string, hostId: string): Promise<SessionHostRow> {
+  const row = await new WebsshRepository(c.env.DB, userId).hostForSession(hostId)
   if (!row) throw ApiError.notFound('That host does not exist')
   return row
 }
@@ -77,13 +66,8 @@ async function loadSession(
   c: Context<AppBindings>,
   userId: string,
   sessionId: string,
-  columns: string,
-): Promise<Record<string, unknown>> {
-  const row = await c.env.DB.prepare(
-    `SELECT ${columns} FROM webssh_sessions WHERE id = ?1 AND user_id = ?2`,
-  )
-    .bind(sessionId, userId)
-    .first<Record<string, unknown>>()
+): Promise<SessionRow> {
+  const row = await new WebsshRepository(c.env.DB, userId).session(sessionId)
   if (!row) throw ApiError.notFound('That session does not exist')
   return row
 }
@@ -110,6 +94,7 @@ websshSessionRoutes.post('/sessions', async (c) => {
   const size = normalizeTerminalSize(body.cols ?? 120, body.rows ?? 40)
   if (!size) throw ApiError.badRequest('Invalid terminal size')
   if (!c.env.WEBSSH_SESSION) throw new ApiError(503, 'storage_unavailable', 'The WebSSH session runtime is not bound')
+  consumeSessionCreateBudget(userId)
 
   const host = await loadHost(c, userId, body.hostId)
   const settings = await readWebsshSettings(c.env.DB, userId)
@@ -119,50 +104,39 @@ websshSessionRoutes.post('/sessions', async (c) => {
     regionOverride: requestedRegion && requestedRegion !== 'auto' ? requestedRegion : undefined,
     retryFrom: retryFromRegion || undefined,
   })
-  if (!plan.available) {
-    throw new ApiError(
-      400,
-      'egress_mode_unavailable',
-      'Relay egress modes need a relay node and are not available yet',
-    )
+  if ((plan.mode === 'socks5' || plan.mode === 'http-connect')
+    && !isProxyAllowed(plan.proxy, settings.egress.proxyAllowlist)) {
+    throw ApiError.forbidden('This proxy host and port are not in the account allowlist')
   }
   const region = plan.regionHint
 
-  const db = c.env.DB
+  const repository = new WebsshRepository(c.env.DB, userId)
   const now = Date.now()
-  // Close rows whose owner never completed the upgrade (or whose DO vanished) before counting,
-  // then count only the rows a client could still attach to.
-  await db.prepare(
-    `UPDATE webssh_sessions
-        SET status = 'closed', ended_at = ?2, close_reason = 'stale'
-      WHERE user_id = ?1 AND status IN ('pending', 'connecting', 'active') AND last_activity_at < ?3`,
-  )
-    .bind(userId, now, now - WEBSSH_IDLE_TIMEOUT_MS)
-    .run()
-  const active = await db.prepare(
-    `SELECT COUNT(*) AS count FROM webssh_sessions
-      WHERE user_id = ?1 AND status IN ('pending', 'connecting', 'active')`,
-  )
-    .bind(userId)
-    .first<{ count: number }>()
-  if (Number(active?.count ?? 0) >= WEBSSH_MAX_ACTIVE_SESSIONS_PER_USER) {
+  // Pending upgrades get a ticket-plus-reconnect grace period. Live rows are never swept merely
+  // because output is quiet; the DO owns their input-idle and maximum-lifetime timers.
+  await repository.closeStaleSessions(now, WEBSSH_PENDING_TTL_MS, WEBSSH_MAX_SESSION_LIFETIME_MS)
+
+  const sessionId = newId()
+  const ipHash = await hashAuditValue(requestClientIp(c))
+  const userAgentHash = await hashAuditValue(c.req.header('User-Agent') ?? '')
+  // The slot check and insert share one SQL statement so concurrent requests cannot both take the
+  // final slot. The generated id is returned only when the guarded insert actually happened.
+  const insertedId = await repository.insertPendingSession({
+    id: sessionId,
+    hostId: body.hostId,
+    ipHash,
+    userAgentHash,
+    now,
+    region,
+    maxActive: WEBSSH_MAX_ACTIVE_SESSIONS_PER_USER,
+  })
+  if (!insertedId) {
     throw new ApiError(
       429,
       'too_many_attempts',
       `At most ${WEBSSH_MAX_ACTIVE_SESSIONS_PER_USER} WebSSH sessions may be open at once`,
     )
   }
-
-  const sessionId = newId()
-  const ipHash = await hashAuditValue(requestClientIp(c))
-  const userAgentHash = await hashAuditValue(c.req.header('User-Agent') ?? '')
-  await db.prepare(
-    `INSERT INTO webssh_sessions
-       (id, user_id, host_id, status, client_ip_hash, user_agent_hash, started_at, last_activity_at, region)
-     VALUES (?1, ?2, ?3, 'pending', ?4, ?5, ?6, ?6, ?7)`,
-  )
-    .bind(sessionId, userId, body.hostId, ipHash, userAgentHash, now, region)
-    .run()
   audit(c, {
     eventType: 'session_create',
     sessionId,
@@ -173,6 +147,7 @@ websshSessionRoutes.post('/sessions', async (c) => {
       region,
       regionSource: plan.regionSource,
       mode: plan.mode,
+      via: plan.mode === 'jump' ? plan.jumpHostId : plan.mode === 'direct' ? '' : `${plan.proxy.host}:${plan.proxy.port}`,
     },
   })
   if (retryFromRegion && retryFromRegion !== region) {
@@ -196,7 +171,7 @@ websshSessionRoutes.post('/sessions/:id/ticket', async (c) => {
   if (!isCanonicalOrigin(origin) || origin !== new URL(c.req.url).origin) {
     throw ApiError.forbidden('The WebSocket origin is not trusted')
   }
-  const row = await loadSession(c, userId, sessionId, 'status, started_at')
+  const row = await loadSession(c, userId, sessionId)
   if (row.status !== 'pending') throw ApiError.conflict('This session has already been attached')
 
   const ticket = await issueTicket(c.env.DB, { userId, sessionId, origin })
@@ -212,12 +187,7 @@ websshSessionRoutes.get('/sessions/:id', async (c) => {
   const userId = c.get('userId')
   const sessionId = c.req.param('id')
   if (!isValidId(sessionId)) throw ApiError.badRequest('Invalid session id')
-  const row = await loadSession(
-    c,
-    userId,
-    sessionId,
-    'status, region, started_at, connected_at, ended_at, last_activity_at, close_reason, error_code, host_id, recording_id',
-  )
+  const row = await loadSession(c, userId, sessionId)
   return c.json<WebsshSessionView>({
     id: sessionId,
     hostId: String(row.host_id ?? ''),
@@ -267,11 +237,7 @@ websshSessionRoutes.get('/sessions/:id/ws', async (c) => {
     return upgradeError(c, 503, 'storage_unavailable', 'The WebSSH session runtime is not bound')
   }
 
-  const row = await c.env.DB.prepare(
-    `SELECT status, region FROM webssh_sessions WHERE id = ?1 AND user_id = ?2`,
-  )
-    .bind(sessionId, userId)
-    .first<{ status: string; region: string }>()
+  const row = await new WebsshRepository(c.env.DB, userId).pendingSession(sessionId)
   if (!row) return upgradeError(c, 404, 'not_found', 'That session does not exist')
   if (row.status !== 'pending') return upgradeError(c, 409, 'conflict', 'This session has already been attached')
 

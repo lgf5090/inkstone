@@ -2,10 +2,10 @@ import { Hono, type Context } from 'hono'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { requireAuth } from '../middleware/auth'
-import { AssistantStore } from '../assistant/store'
-import { streamUpstream } from '../assistant/upstream'
+import { AssistantStore, streamUpstream } from '../assistant'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
-import { hiddenCategories, NavStore } from './store'
+import { NavStore } from './store'
+import { hiddenCategories } from './selectors'
 import { parseUnlockTokens, resolveUnlockedCategoryIds } from './access'
 import { normalizeLinkUrl } from '@shared/nav/model'
 import { NavAiSuggestSchema } from '@shared/nav/validation'
@@ -79,6 +79,10 @@ navAiRoutes.post('/ai/suggest', async (c) => {
   if (!model) throw new ApiError(503, 'nav_ai_unavailable', 'No usable AI model is configured')
   const provider = await assistant.vendorAccess(model.providerId)
   if (!provider || !provider.apiKey) throw new ApiError(503, 'nav_ai_unavailable', 'The AI provider has no usable key')
+  const assistantSettings = await assistant.getSettings()
+  if (!(await assistant.reserveRequests(1, assistantSettings.limits.maxRequestsPerDay))) {
+    throw ApiError.conflict(`The daily limit of ${assistantSettings.limits.maxRequestsPerDay} assistant requests is reached. It is adjustable in Assistant settings.`)
+  }
   const language = (c.req.header('accept-language') ?? '').toLowerCase().startsWith('zh') ? 'Simplified Chinese' : 'English'
   // Read from the store rather than from the request: the caller used to name the categories, which put
   // arbitrary — and protected — folder names in front of a third-party model.

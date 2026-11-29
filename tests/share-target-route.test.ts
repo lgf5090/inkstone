@@ -34,7 +34,7 @@ beforeEach(() => {
   app.route('/share-target', shareTargetRoutes)
 })
 
-function request(fields: Record<string, string>, origin = 'http://localhost', contentLength?: number, target?: 'todo'): Promise<Response> {
+function request(fields: Record<string, string>, origin = 'http://localhost', contentLength?: number, target?: 'todo' | 'nav'): Promise<Response> {
   const form = new FormData()
   for (const [key, value] of Object.entries(fields)) form.set(key, value)
   const headers = new Headers({ origin })
@@ -65,6 +65,17 @@ describe('PWA share target', () => {
     const id = location.slice(6)
     expect(sqlite.prepare('SELECT title, description, user_id FROM todos_tasks WHERE id = ?').get(id))
       .toMatchObject({ title: 'Read later', description: 'Worth reading\n\nhttps://example.com/article', user_id: USER })
+  })
+
+  it('opens the navigation editor for a shared page without creating a note or task', async () => {
+    const response = await request({ title: 'Read later', text: 'Worth reading', url: 'https://example.com/article' }, 'http://localhost', undefined, 'nav')
+    expect(response.status).toBe(303)
+    const location = new URL(response.headers.get('location')!, 'http://localhost')
+    expect(location.pathname).toBe('/nav')
+    expect(location.searchParams.get('add_url')).toBe('https://example.com/article')
+    expect(location.searchParams.get('add_title')).toBe('Read later')
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM notes').get()).toEqual({ n: 0 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM todos_tasks').get()).toEqual({ n: 0 })
   })
 
   it('uses a shared URL as the title when no title or text is supplied', async () => {

@@ -20,8 +20,7 @@ export function clearNavSessionStorage(): void {
       const key = window.localStorage.key(index)
       if (key?.startsWith(NAV_STORAGE_PREFIX)) window.localStorage.removeItem(key)
     }
-  } catch {
-    // Private mode or a blocked store: there is nothing left we can do about the bytes, and the
-    // in-memory state the caller clears still does its job.
+  } catch (error) {
+    console.warn('[inkstone] Navigation session storage could not be fully cleared:', error)
   }
 }

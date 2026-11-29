@@ -11,7 +11,7 @@
  */
 import { act, createElement } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { initI18n } from '../../lib/i18n'
+import { initI18n, t } from '../../lib/i18n'
 import { renderElement, type RenderedElement } from '../../lib/test-render'
 import { emptyLibrary, newFeed, newGroup } from '@shared/rss/model'
 import { useRss } from './store'
@@ -82,6 +82,13 @@ afterEach(() => {
 })
 
 describe('RssChannelRail folder row', () => {
+  it('announces what each top-level count represents', () => {
+    const container = rail()
+    const all = [...container.querySelectorAll<HTMLButtonElement>('button')]
+      .find(button => button.textContent?.includes(t('rss.channel_all')))
+    expect(all?.querySelector('[aria-label]')?.getAttribute('aria-label')).toBe(t('rss.count_feeds', { n: 1 }))
+  })
+
   it('names the collapse toggle and points it at the region it opens', () => {
     const container = rail()
     const toggle = toggleOf(folderRow(container))
@@ -207,6 +214,24 @@ describe('RssChannelRail tree', () => {
     expect(feed.style.paddingLeft).toBe('32px')
     // The fold glyph is one icon that turns, not a pair that swaps — the convention every tree draws.
     expect(toggleOf(folderRow(container)).querySelector('svg')!.getAttribute('class')).toContain('rotate-90')
+  })
+
+  it('keeps one tree row in the tab order while arrow keys move focus', async () => {
+    const container = rail()
+    click(toggleOf(folderRow(container)))
+    await act(async () => { await Promise.resolve() })
+    const go = nameButton(container)
+    const feed = feedRowOf(container)
+    const rows = [...tree(container).querySelectorAll<HTMLButtonElement>('[data-tree-row]')]
+
+    expect(rows.filter(row => row.tabIndex === 0)).toHaveLength(1)
+    focus(go)
+    expect(go.tabIndex).toBe(0)
+    expect(feed.tabIndex).toBe(-1)
+    press(go, 'ArrowDown')
+    expect(document.activeElement).toBe(feed)
+    expect(feed.tabIndex).toBe(0)
+    expect(go.tabIndex).toBe(-1)
   })
 
   it('walks the visible rows with the arrow keys and folds the branch back from the child', () => {

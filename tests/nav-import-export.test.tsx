@@ -4,11 +4,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { exportBookmarkHtml, parseBookmarkHtml } from '../src/shared/nav/bookmark'
 import {
   DEFAULT_NAV_SETTINGS,
+  normalizeLinkUrl,
   type NavBootstrap,
   type NavCategory,
   type NavLink,
 } from '../src/shared/nav/model'
-import { useNavStore } from '../src/client/features/nav/nav-store'
+import { useNavStore, clearNavSessionState } from '../src/client/features/nav/nav-store'
 import { useSession } from '../src/client/store/session'
 import { useUi } from '../src/client/store/ui'
 import { navApi } from '../src/client/features/nav/api'
@@ -43,6 +44,7 @@ function makeLink(overrides: Partial<NavLink> & Pick<NavLink, 'id' | 'title' | '
   return {
     icon: null,
     description: null,
+    tags: [],
     pinned: false,
     pinnedOrder: 0,
     sortOrder: 0,
@@ -88,6 +90,7 @@ beforeEach(() => {
   useSession.setState({ user: { id: 'user-1' } as never })
   useUi.setState({ toasts: [] })
   vi.spyOn(navApi, 'bootstrap').mockResolvedValue(BOOTSTRAP)
+  clearNavSessionState()
   seed([], [])
 })
 
@@ -210,6 +213,79 @@ describe('ImportExportModal', () => {
     expect(document.body.textContent).toContain(t('nav.import.progress', { imported: 201, skipped: 0 }))
   })
 
+  it('resumes a failed chunk with the same deterministic ids instead of reparsing duplicates', async () => {
+    const tools = makeCategory({ id: 'cat-tools', name: 'Tools' })
+    const links = Array.from({ length: 201 }, (_, index) => makeLink({
+      id: `link-${index}`,
+      title: `Bookmark ${index}`,
+      url: `https://example.com/${index}`,
+      categoryId: tools.id,
+      sortOrder: index,
+    }))
+    const html = exportBookmarkHtml(links, [tools])
+    const importSpy = vi.spyOn(navApi, 'importBookmarks')
+      .mockResolvedValueOnce({ imported: 200, skipped: 0, remapped: 0 })
+      .mockRejectedValueOnce(new Error('chunk failed'))
+      .mockResolvedValueOnce({ imported: 1, skipped: 0, remapped: 0 })
+    const bootstrap = vi.spyOn(navApi, 'bootstrap').mockResolvedValue(BOOTSTRAP)
+    rendered = renderElement(<ImportExportModal open onClose={vi.fn()} />)
+    const input = document.querySelector<HTMLInputElement>('input[accept*=".html"]')!
+    const file = new File([html], 'bookmarks.html', { type: 'text/html' })
+    Object.defineProperty(file, 'text', { value: async () => html })
+    Object.defineProperty(input, 'files', { configurable: true, value: [file] })
+    act(() => input.dispatchEvent(new Event('change', { bubbles: true })))
+    await flush()
+    await flush()
+    await flush()
+
+    expect(importSpy).toHaveBeenCalledTimes(2)
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('chunk failed')
+    expect(bootstrap).toHaveBeenCalledTimes(1)
+    const retry = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === t('nav.retry'))
+    if (!retry) throw new Error('No import retry button')
+    act(() => retry.click())
+    await flush()
+    await flush()
+    await flush()
+
+    expect(importSpy).toHaveBeenCalledTimes(3)
+    const failedChunk = importSpy.mock.calls[1]![0]
+    const retriedChunk = importSpy.mock.calls[2]![0]
+    expect(retriedChunk.links.map((link) => link.id)).toEqual(failedChunk.links.map((link) => link.id))
+    expect(retriedChunk.categories).toEqual([])
+    expect(retriedChunk.links).toHaveLength(1)
+    expect(document.body.textContent).toContain(t('nav.import.progress', { imported: 201, skipped: 0 }))
+  })
+
+  it('does not report import success until the refreshed library is readable', async () => {
+    const tools = makeCategory({ id: 'cat-tools', name: 'Tools' })
+    const html = exportBookmarkHtml([makeLink({ id: 'link-1', title: 'One', url: 'https://one.example/', categoryId: tools.id })], [tools])
+    const importSpy = vi.spyOn(navApi, 'importBookmarks').mockResolvedValue({ imported: 1, skipped: 0, remapped: 0 })
+    const bootstrap = vi.spyOn(navApi, 'bootstrap')
+      .mockRejectedValueOnce(new Error('refresh failed'))
+      .mockResolvedValueOnce(BOOTSTRAP)
+    rendered = renderElement(<ImportExportModal open onClose={vi.fn()} />)
+    const input = document.querySelector<HTMLInputElement>('input[accept*=".html"]')!
+    const file = new File([html], 'bookmarks.html', { type: 'text/html' })
+    Object.defineProperty(file, 'text', { value: async () => html })
+    Object.defineProperty(input, 'files', { configurable: true, value: [file] })
+    act(() => input.dispatchEvent(new Event('change', { bubbles: true })))
+    await flush()
+    await flush()
+    await flush()
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('refresh failed')
+    expect(useUi.getState().toasts.some((toast) => toast.title === t('nav.import.done'))).toBe(false)
+    const retry = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === t('nav.retry'))!
+    act(() => retry.click())
+    await flush()
+    await flush()
+    await flush()
+    expect(importSpy).toHaveBeenCalledTimes(1)
+    expect(bootstrap).toHaveBeenCalledTimes(2)
+    expect(useUi.getState().toasts.at(-1)?.title).toBe(t('nav.import.done'))
+  })
+
   it('warns when locked categories are left out of the export', () => {
     seed([
       makeCategory({ id: 'cat-locked', name: 'Locked', hasPassword: true, passwordMode: 'custom' }),
@@ -243,7 +319,7 @@ describe('JSON backup import', () => {
     links: [{
       id: linkId,
       title: 'Restored link',
-      url: 'https://restored.example.com/',
+      url: normalizeLinkUrl(`https://restored.example.com/${'汉'.repeat(1000)}`)!,
       icon: null,
       description: null,
       categoryId,
@@ -273,7 +349,7 @@ describe('JSON backup import', () => {
     await flush()
   }
 
-  it('previews and replaces with a complete Inkstone backup after confirmation', async () => {
+  it('previews and replaces a backup containing a 1000-character Unicode URL', async () => {
     const restore = vi.spyOn(navApi, 'restoreBackup').mockResolvedValue({
       restoredLinks: 1,
       restoredCategories: 1,
@@ -300,7 +376,7 @@ describe('JSON backup import', () => {
     await flush()
     await flush()
 
-    expect(restore).toHaveBeenCalledWith(backup)
+    expect(restore).toHaveBeenCalledWith(backup, [])
     expect(useUi.getState().toasts.at(-1)?.title).toBe(t('nav.json.restore_done'))
   })
 
@@ -355,6 +431,7 @@ describe('JSON backup import', () => {
         { id: '10', title: 'One', url: 'https://one.example.com/', icon: null, description: null, categoryId: '1', pinned: false, pinnedOrder: 0, sortOrder: 0, createdAt: 1_700_000_000 },
       ],
     })
+    await flush()
     const merge = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === t('nav.json.merge'))
     if (!merge) throw new Error('No merge button')
     act(() => merge.click())

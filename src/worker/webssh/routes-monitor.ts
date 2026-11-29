@@ -8,20 +8,15 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { isValidId } from '../lib/id'
 import { readJson } from '../lib/request'
+import { WebsshRepository } from './repository'
 
 export const websshMonitorRoutes = new Hono<AppBindings>()
 
-interface SessionRow {
-  status: string
-}
 
-async function loadOwnedSession(c: Context<AppBindings>, userId: string, sessionId: string): Promise<SessionRow> {
+
+async function loadOwnedSession(c: Context<AppBindings>, userId: string, sessionId: string): Promise<{ status: string }> {
   if (!isValidId(sessionId)) throw ApiError.badRequest('Invalid session id')
-  const row = await c.env.DB.prepare(
-    `SELECT status FROM webssh_sessions WHERE id = ?1 AND user_id = ?2`,
-  )
-    .bind(sessionId, userId)
-    .first<SessionRow>()
+  const row = await new WebsshRepository(c.env.DB, userId).sessionStatus(sessionId)
   if (!row) throw ApiError.notFound('That session does not exist')
   return row
 }

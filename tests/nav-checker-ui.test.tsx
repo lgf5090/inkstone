@@ -7,6 +7,7 @@ import {
   type NavCategory,
   type NavCheckResult,
   type NavLink,
+  normalizeLinkUrl,
 } from '../src/shared/nav/model'
 import { useNavStore } from '../src/client/features/nav/nav-store'
 import { useSession } from '../src/client/store/session'
@@ -14,7 +15,7 @@ import { useUi } from '../src/client/store/ui'
 import { ApiError } from '../src/client/lib/api'
 import { navApi } from '../src/client/features/nav/api'
 import { LinkCheckerModal } from '../src/client/features/nav/NavChecker'
-import { ConfirmHost } from '../src/client/components/overlay'
+import { ConfirmHost, PromptHost } from '../src/client/components/overlay'
 import { initI18n, t } from '../src/client/lib/i18n'
 import { renderElement, type RenderedElement } from '../src/client/lib/test-render'
 
@@ -58,6 +59,7 @@ function makeLink(overrides: { id: string; title: string; url: string } & Partia
     icon: null,
     description: null,
     categoryId: CATEGORY.id,
+    tags: [],
     pinned: false,
     pinnedOrder: 0,
     sortOrder: 0,
@@ -117,6 +119,14 @@ function buttonByLabel(label: string, root: Element | Document = document): HTML
   return match
 }
 
+function fillInput(input: HTMLInputElement, value: string): void {
+  act(() => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    setter?.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
 function lastDialog(): HTMLElement {
   const dialogs = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')]
   const dialog = dialogs.at(-1)
@@ -131,13 +141,14 @@ function mount(): { onClose: ReturnType<typeof vi.fn>; onEditLink: ReturnType<ty
     <>
       <LinkCheckerModal open onClose={onClose} onEditLink={onEditLink} />
       <ConfirmHost />
+      <PromptHost />
     </>,
   )
   return { onClose, onEditLink }
 }
 
-function cacheRow(level: NavCheckResult['level'], checkedAt: number): Record<string, unknown> {
-  return { status: 404, ok: false, level, durationMs: 12, errorCode: 'http_error', checkedAt }
+function cacheRow(level: NavCheckResult['level'], checkedAt: number, url: string): Record<string, unknown> {
+  return { url, status: 404, ok: false, level, durationMs: 12, errorCode: 'http_error', checkedAt }
 }
 
 beforeAll(async () => {
@@ -152,7 +163,7 @@ beforeEach(() => {
   checkSpy = vi.spyOn(navApi, 'check').mockImplementation(async (urls: string[]) => ({
     results: urls.map((url) => RESULTS.get(url) ?? { url, status: 200, ok: true, level: 'ok', durationMs: 10 }),
   }))
-  batchSpy = vi.spyOn(navApi, 'batch').mockResolvedValue({})
+  batchSpy = vi.spyOn(navApi, 'batch').mockResolvedValue({ deleted: 0, failed: [] })
   bootstrapSpy = vi.spyOn(navApi, 'bootstrap').mockResolvedValue(BOOTSTRAP)
   seed([BROKEN, WARNING, OK, SKIPPED])
 })
@@ -193,10 +204,24 @@ describe('LinkCheckerModal', () => {
     expect(document.body.textContent).toContain(t('nav.checker.error.http_error'))
     expect(buttonByText(t('nav.checker.restart'))).toBeTruthy()
 
-    const cached = JSON.parse(window.localStorage.getItem('inkstone.nav.linkCheck.user-1') ?? '{}') as Record<string, { level: string }>
+    const cached = JSON.parse(window.localStorage.getItem('inkstone.nav.linkCheck.user-1') ?? '{}') as Record<string, { level: string; url: string }>
     expect(Object.keys(cached)).toHaveLength(4)
     expect(cached[BROKEN.id]?.level).toBe('broken')
+    expect(cached[BROKEN.id]?.url).toBe(BROKEN.url)
     expect(cached[SKIPPED.id]?.level).toBe('skipped')
+  })
+
+  it('stores the normalized URL beside each cached verdict', async () => {
+    const rawUrl = 'https://EXAMPLE.com'
+    const link = makeLink({ id: 'link-normalized', title: 'Normalized', url: rawUrl })
+    seed([link])
+    mount()
+    click(buttonByText(t('nav.checker.start')))
+    await flush()
+    await flush()
+
+    const cached = JSON.parse(window.localStorage.getItem('inkstone.nav.linkCheck.user-1') ?? '{}') as Record<string, { url: string }>
+    expect(cached[link.id]?.url).toBe(normalizeLinkUrl(rawUrl))
   })
 
   it('hands each bookmark to exactly one worker when the scan runs concurrently', async () => {
@@ -290,9 +315,9 @@ describe('LinkCheckerModal', () => {
 
   it('filters rows and selects the visible or broken ones', async () => {
     window.localStorage.setItem('inkstone.nav.linkCheck.user-1', JSON.stringify({
-      [BROKEN.id]: cacheRow('broken', Date.now()),
-      [WARNING.id]: cacheRow('warning', Date.now()),
-      [OK.id]: cacheRow('ok', Date.now()),
+      [BROKEN.id]: cacheRow('broken', Date.now(), BROKEN.url),
+      [WARNING.id]: cacheRow('warning', Date.now(), WARNING.url),
+      [OK.id]: cacheRow('ok', Date.now(), OK.url),
     }))
     const { onEditLink } = mount()
     await flush()
@@ -321,8 +346,8 @@ describe('LinkCheckerModal', () => {
 
   it('deletes the broken selection through the batch endpoint after confirmation', async () => {
     window.localStorage.setItem('inkstone.nav.linkCheck.user-1', JSON.stringify({
-      [BROKEN.id]: cacheRow('broken', Date.now()),
-      [WARNING.id]: cacheRow('warning', Date.now()),
+      [BROKEN.id]: cacheRow('broken', Date.now(), BROKEN.url),
+      [WARNING.id]: cacheRow('warning', Date.now(), WARNING.url),
     }))
     mount()
     await flush()
@@ -336,9 +361,44 @@ describe('LinkCheckerModal', () => {
     expect(bootstrapSpy).toHaveBeenCalled()
   })
 
+  it('shows per-item rewrite outcomes and keeps failed rows selected', async () => {
+    window.localStorage.setItem('inkstone.nav.linkCheck.user-1', JSON.stringify({
+      [BROKEN.id]: cacheRow('broken', Date.now(), BROKEN.url),
+      [WARNING.id]: cacheRow('warning', Date.now(), WARNING.url),
+    }))
+    const rewritten = { ...BROKEN, url: 'https://fixed.example/path' }
+    bootstrapSpy.mockResolvedValue({
+      ...BOOTSTRAP,
+      categories: [CATEGORY],
+      links: [rewritten, WARNING],
+      counts: { total: 2, byCategory: { [CATEGORY.id]: 2 } },
+    })
+    batchSpy.mockResolvedValue({
+      updated: [{ id: BROKEN.id, url: rewritten.url }],
+      failed: [{ id: WARNING.id, error: 'invalid_url' }],
+    })
+    mount()
+    await flush()
+
+    click(buttonByText(t('nav.checker.select_current')))
+    click(buttonByText(t('nav.checker.batch_rewrite')))
+    const promptInput = lastDialog().querySelector<HTMLInputElement>('input')!
+    fillInput(promptInput, 'https://fixed.example{path}')
+    click(buttonByText(t('overlay.confirm'), lastDialog()))
+    await flush()
+    await flush()
+    await flush()
+
+    expect(document.body.textContent).toContain(t('nav.checker.batch_result'))
+    expect(document.body.textContent).toContain(`${BROKEN.title}: ${rewritten.url}`)
+    expect(document.body.textContent).toContain(`${WARNING.title}: ${t('nav.checker.error.invalid_url')}`)
+    expect(document.body.textContent).toContain(t('nav.checker.selected', { count: 1 }))
+    expect(bootstrapSpy).toHaveBeenCalled()
+  })
+
   it('ignores cached results older than the 24 hour window', async () => {
     window.localStorage.setItem('inkstone.nav.linkCheck.user-1', JSON.stringify({
-      [BROKEN.id]: cacheRow('broken', Date.now() - 25 * 60 * 60 * 1000),
+      [BROKEN.id]: cacheRow('broken', Date.now() - 25 * 60 * 60 * 1000, BROKEN.url),
     }))
     mount()
     await flush()
@@ -393,7 +453,7 @@ describe('LinkCheckerModal', () => {
   it('skips links whose cached verdict is still fresh and re-checks them only on demand', async () => {
     seed([BROKEN, WARNING])
     window.localStorage.setItem('inkstone.nav.linkCheck.user-1', JSON.stringify({
-      [BROKEN.id]: { status: 404, ok: false, level: 'broken', durationMs: 9, checkedAt: Date.now() },
+      [BROKEN.id]: { url: BROKEN.url, status: 404, ok: false, level: 'broken', durationMs: 9, checkedAt: Date.now() },
     }))
     mount()
     await flush()
@@ -409,6 +469,77 @@ describe('LinkCheckerModal', () => {
     expect(checkSpy.mock.calls[1]?.[0]).toEqual([BROKEN.url, WARNING.url])
   })
 
+  it('forces a fresh broken verdict through the recheck action', async () => {
+    seed([BROKEN])
+    mount()
+    click(buttonByText(t('nav.checker.start')))
+    await flush()
+    await flush()
+    expect(checkSpy).toHaveBeenCalledTimes(1)
+
+    click(buttonByText(t('nav.checker.recheck_broken')))
+    await flush()
+    await flush()
+
+    expect(checkSpy).toHaveBeenCalledTimes(2)
+    expect(checkSpy.mock.calls[1]?.[0]).toEqual([BROKEN.url])
+  })
+
+  it('drops a cached verdict as soon as its bookmark URL changes', async () => {
+    seed([BROKEN, WARNING])
+    const now = Date.now()
+    window.localStorage.setItem('inkstone.nav.linkCheck.user-1', JSON.stringify({
+      [BROKEN.id]: cacheRow('broken', now, BROKEN.url),
+      [WARNING.id]: cacheRow('warning', now, WARNING.url),
+    }))
+    mount()
+    await flush()
+    expect(document.body.textContent).toContain(`${t('nav.checker.broken')} 1`)
+    click(buttonByText(t('nav.checker.select_broken_count', { count: 1 })))
+    expect(buttonByText(t('nav.checker.batch_delete'))).toBeTruthy()
+
+    const repairedUrl = 'https://repaired.example/'
+    act(() => {
+      useNavStore.setState((state) => ({
+        links: state.links.map((link) => link.id === BROKEN.id ? { ...link, url: repairedUrl } : link),
+      }))
+    })
+    await flush()
+
+    expect(document.body.textContent).toContain(`${t('nav.checker.broken')} 0`)
+    expect(buttonByText(t('nav.checker.select_broken_count', { count: 0 })).disabled).toBe(true)
+    expect([...document.querySelectorAll<HTMLButtonElement>('button')].some((button) => button.textContent?.trim() === t('nav.checker.batch_delete'))).toBe(false)
+    const cached = JSON.parse(window.localStorage.getItem('inkstone.nav.linkCheck.user-1') ?? '{}') as Record<string, unknown>
+    expect(cached[BROKEN.id]).toBeUndefined()
+
+    click(buttonByText(t('nav.checker.scan_stale')))
+    await flush()
+    expect(checkSpy.mock.calls[0]?.[0]).toEqual([repairedUrl])
+  })
+
+  it('does not apply an in-flight verdict to a bookmark whose URL changed', async () => {
+    seed([BROKEN])
+    let release: ((value: { results: NavCheckResult[] }) => void) | null = null
+    checkSpy.mockImplementation(() => new Promise((resolve) => { release = resolve }))
+    mount()
+    click(buttonByLabel(`${t('nav.retry')} ${BROKEN.title}`))
+    await flush()
+
+    act(() => {
+      useNavStore.setState((state) => ({
+        links: state.links.map((link) => link.id === BROKEN.id ? { ...link, url: 'https://repaired.example/' } : link),
+      }))
+    })
+    await flush()
+    act(() => release?.({ results: [RESULTS.get(BROKEN.url)!] }))
+    await flush()
+    await flush()
+
+    expect(document.body.textContent).toContain(`${t('nav.checker.broken')} 0`)
+    const cached = JSON.parse(window.localStorage.getItem('inkstone.nav.linkCheck.user-1') ?? '{}') as Record<string, unknown>
+    expect(cached[BROKEN.id]).toBeUndefined()
+  })
+
   it('re-checks a skipped verdict instead of treating it as an answer', async () => {
     // `skipped` means the checker's own resolver could not answer, which says nothing about the
     // bookmark. Caching it as a verdict would freeze a whole library at "unknown" after one outage,
@@ -416,8 +547,8 @@ describe('LinkCheckerModal', () => {
     seed([BROKEN, WARNING])
     const now = Date.now()
     window.localStorage.setItem('inkstone.nav.linkCheck.user-1', JSON.stringify({
-      [BROKEN.id]: { status: null, ok: false, level: 'skipped', durationMs: 3, errorCode: 'dns_unavailable', checkedAt: now },
-      [WARNING.id]: { status: 403, ok: false, level: 'warning', durationMs: 9, checkedAt: now },
+      [BROKEN.id]: { url: BROKEN.url, status: null, ok: false, level: 'skipped', durationMs: 3, errorCode: 'dns_unavailable', checkedAt: now },
+      [WARNING.id]: { url: WARNING.url, status: 403, ok: false, level: 'warning', durationMs: 9, checkedAt: now },
     }))
     mount()
     await flush()
@@ -460,8 +591,8 @@ describe('LinkCheckerModal', () => {
     seed([BROKEN, WARNING])
     const now = Date.now()
     window.localStorage.setItem('inkstone.nav.linkCheck.user-1', JSON.stringify({
-      [BROKEN.id]: { status: 404, ok: false, level: 'broken', durationMs: 9, checkedAt: now },
-      [WARNING.id]: { status: 403, ok: false, level: 'warning', durationMs: 9, checkedAt: now },
+      [BROKEN.id]: { url: BROKEN.url, status: 404, ok: false, level: 'broken', durationMs: 9, checkedAt: now },
+      [WARNING.id]: { url: WARNING.url, status: 403, ok: false, level: 'warning', durationMs: 9, checkedAt: now },
     }))
     mount()
     await flush()

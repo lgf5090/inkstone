@@ -9,21 +9,24 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { isValidId } from '../lib/id'
 import { readJson, requestClientIp } from '../lib/request'
+import { createMinuteBudget } from '../lib/rate-limit'
 import { requireAuth } from '../middleware/auth'
 import { hashAuditValue, recordAudit } from './audit'
-import { isWebsshRegionHint, parseHostEgress, resolveEgressPlan } from './egress'
+import { isProxyAllowed, isWebsshRegionHint, parseHostEgress, resolveEgressPlan } from './egress'
 import { readWebsshSettings } from './settings'
+import { WEBSSH_EGRESS_TEST_RATE_PER_MINUTE } from './constants'
+import { WebsshRepository } from './repository'
 
 export const websshEgressRoutes = new Hono<AppBindings>()
 
 websshEgressRoutes.use('*', requireAuth)
 
-const PROBE_MAX_REGIONS = 3
+const consumeEgressTestBudget = createMinuteBudget(
+  WEBSSH_EGRESS_TEST_RATE_PER_MINUTE,
+  'Too many WebSSH egress probes; try again shortly',
+)
 
-interface HostRow {
-  id: string
-  egress: string
-}
+const PROBE_MAX_REGIONS = 3
 
 function readProbeRegions(value: unknown, fallback: WebsshRegionHint[]): WebsshRegionHint[] {
   if (value === undefined || value === null) return fallback.slice(0, PROBE_MAX_REGIONS)
@@ -51,13 +54,9 @@ function stepSummary(result: WebsshEgressTestResult): { phase: string; elapsedMs
   }
 }
 
-async function loadHost(c: Context<AppBindings>, userId: string, hostId: string): Promise<HostRow> {
+async function loadHost(c: Context<AppBindings>, userId: string, hostId: string): Promise<{ id: string; egress: string }> {
   if (!isValidId(hostId)) throw ApiError.notFound('That host does not exist')
-  const row = await c.env.DB.prepare(
-    `SELECT id, egress FROM webssh_hosts WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`,
-  )
-    .bind(userId, hostId)
-    .first<HostRow>()
+  const row = await new WebsshRepository(c.env.DB, userId).hostEgress(hostId)
   if (!row) throw ApiError.notFound('That host does not exist')
   return row
 }
@@ -66,16 +65,15 @@ websshEgressRoutes.post('/hosts/:id/egress-test', async (c) => {
   const userId = c.get('userId')
   const namespace = c.env.WEBSSH_SESSION
   if (!namespace) throw new ApiError(503, 'storage_unavailable', 'The WebSSH session runtime is not bound')
+  consumeEgressTestBudget(userId)
   const host = await loadHost(c, userId, c.req.param('id'))
   const settings = await readWebsshSettings(c.env.DB, userId)
   const plan = resolveEgressPlan(parseHostEgress(host.egress), settings.egress)
-  if (!plan.available) {
-    throw new ApiError(
-      400,
-      'egress_mode_unavailable',
-      'Relay egress modes need a relay node and are not available yet',
-    )
+  if ((plan.mode === 'socks5' || plan.mode === 'http-connect')
+    && !isProxyAllowed(plan.proxy, settings.egress.proxyAllowlist)) {
+    throw ApiError.forbidden('This proxy host and port are not in the account allowlist')
   }
+  const via = plan.mode === 'jump' ? plan.jumpHostId : plan.mode === 'direct' ? '' : `${plan.proxy.host}:${plan.proxy.port}`
   const body = await readJson<{ regions?: unknown }>(c, 4096)
   const regions = readProbeRegions(body.regions, plan.regionCandidates)
 
@@ -99,6 +97,7 @@ websshEgressRoutes.post('/hosts/:id/egress-test', async (c) => {
           port: 0,
           elapsedMs: 0,
           mode: plan.mode,
+          via,
           region,
           retryable: true,
         },
@@ -115,6 +114,8 @@ websshEgressRoutes.post('/hosts/:id/egress-test', async (c) => {
       eventType: 'egress_test',
       metadata: {
         region,
+        mode: plan.mode,
+        via,
         ok: result.ok,
         phase: summary.phase,
         elapsedMs: summary.elapsedMs,

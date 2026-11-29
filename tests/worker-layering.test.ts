@@ -18,8 +18,21 @@ import { describe, expect, it } from 'vitest'
  * what its whole job is.
  */
 const ROUTES_DIR = path.join('src', 'worker', 'routes')
+const WEBSSH_ROUTES_DIR = path.join('src', 'worker', 'webssh')
 const WORKER_DIR = 'src/worker'
 const WIRING = 'src/worker/app.ts'
+const WEBSSH_WIRING = 'src/worker/webssh/routes.ts'
+const NAV_HTTP_FILES = [
+  'src/worker/nav/routes.ts',
+  'src/worker/nav/backup.ts',
+  'src/worker/nav/ai.ts',
+  'src/worker/nav/icons.ts',
+  'src/worker/nav/metadata.ts',
+  'src/worker/nav/api-tokens.ts',
+  'src/worker/nav/collections.ts',
+  'src/worker/nav/archive-routes.ts',
+  'src/worker/nav/check.ts',
+]
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -31,11 +44,18 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 
 const repoPath = (file: string): string => path.relative(process.cwd(), file).replaceAll('\\', '/')
+const routeFiles = (): string[] => [...walk(ROUTES_DIR), ...NAV_HTTP_FILES, ...websshRouteFiles()]
+
+function websshRouteFiles(): string[] {
+  return fs.readdirSync(WEBSSH_ROUTES_DIR, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && /^routes-.*\.ts$/.test(entry.name))
+    .map((entry) => path.join(WEBSSH_ROUTES_DIR, entry.name))
+}
 
 /** Every `.prepare(` / `.batch(` a route file writes, as `file:line`. */
 function sqlInRoutes(): string[] {
   const found: string[] = []
-  for (const file of walk(ROUTES_DIR)) {
+  for (const file of routeFiles()) {
     const lines = fs.readFileSync(file, 'utf8').split('\n')
     lines.forEach((line, index) => {
       if (/\.(?:prepare|batch)\s*\(/.test(line))
@@ -45,16 +65,21 @@ function sqlInRoutes(): string[] {
   return found
 }
 
-/** Every import of a route module written by something that is not a route and is not the wiring. */
+/** Every import of an HTTP route written by something that is not a route and is not the wiring. */
 function upwardImports(): string[] {
   const found: string[] = []
+  const routes = new Set(routeFiles().map((file) => repoPath(path.resolve(file))))
   for (const file of walk(WORKER_DIR)) {
     const name = repoPath(file)
-    if (name.startsWith(ROUTES_DIR.replaceAll('\\', '/')) || name === WIRING) continue
+    if (routes.has(name) || name === WIRING || name === WEBSSH_WIRING) continue
     const lines = fs.readFileSync(file, 'utf8').split('\n')
     lines.forEach((line, index) => {
-      if (/from '\.\.?\/(?:\.\.\/)*routes\//.test(line) || /from '\.\/routes\//.test(line))
-        found.push(`${name}:${index + 1} ${line.trim().slice(0, 70)}`)
+      for (const match of line.matchAll(/from '([^']+)'/g)) {
+        const specifier = match[1]!
+        if (!specifier.startsWith('.')) continue
+        const target = repoPath(path.resolve(path.dirname(file), `${specifier}.ts`))
+        if (routes.has(target)) found.push(`${name}:${index + 1} ${line.trim().slice(0, 70)}`)
+      }
     })
   }
   return found
@@ -73,7 +98,9 @@ describe('the worker talks downward, never sideways into the HTTP layer', () => 
 
   it('measures something, so a broken scan cannot look like a clean worker', () => {
     const routes = walk(ROUTES_DIR)
+    const websshRoutes = websshRouteFiles()
     expect(routes.length, 'the scan found no route files, so it cannot be trusted').toBeGreaterThan(20)
+    expect(websshRoutes.length, 'the WebSSH route scan found no files').toBeGreaterThan(5)
     const stores = walk(WORKER_DIR).filter((file) => /store\.ts$/.test(file))
     expect(stores.length, 'the scan found no store modules, so it cannot be trusted').toBeGreaterThan(8)
     // The rule is only meaningful while the layers still exist: app.ts must name routes, and a route
@@ -94,5 +121,8 @@ describe('the worker talks downward, never sideways into the HTTP layer', () => 
     const storeSample = `import { buildFtsQuery } from '../routes/search'`
     expect(/\.(?:prepare|batch)\s*\(/.test(routeSample)).toBe(true)
     expect(/from '\.\.?\/(?:\.\.\/)*routes\//.test(storeSample)).toBe(true)
+    expect(NAV_HTTP_FILES).toContain('src/worker/nav/icons.ts')
+    expect(fs.readFileSync('src/worker/nav/icons.ts', 'utf8')).not.toMatch(/\.(?:prepare|batch)\s*\(/)
+    expect(fs.readFileSync('src/worker/nav/icon-store.ts', 'utf8')).toMatch(/\.prepare\s*\(/)
   })
 })

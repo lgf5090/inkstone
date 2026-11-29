@@ -7,6 +7,7 @@ import { KeyDerivation } from '../src/worker/webssh/ssh/keys'
 import { Curve25519KeyExchange } from '../src/worker/webssh/ssh/kex-curve25519'
 import { ECDHKeyExchange } from '../src/worker/webssh/ssh/kex-ecdh'
 import { concat, toBufferSource } from '../src/worker/webssh/ssh/utils'
+import { bcryptPbkdf } from '../src/worker/webssh/bcrypt-pbkdf'
 
 const encoder = new TextEncoder()
 
@@ -130,6 +131,19 @@ describe('Key derivation', () => {
     const first = await KeyDerivation.deriveKeys(sharedSecret, exchangeHash, sessionId, 12, 12, 32, 32, 16, 16)
     const otherHash = await KeyDerivation.deriveKeys(sharedSecret, new Uint8Array(32).fill(0xcc), sessionId, 12, 12, 32, 32, 16, 16)
     expect(first.ivClientToServer).not.toEqual(otherHash.ivClientToServer)
+  })
+})
+
+describe('bcrypt-pbkdf isolation', () => {
+  it('matches sequential derivation when private keys are opened concurrently', async () => {
+    const first = await bcryptPbkdf('first-secret', encoder.encode('salt-one'), 48, 1)
+    const second = await bcryptPbkdf('second-secret', encoder.encode('salt-two'), 48, 1)
+    const [concurrentFirst, concurrentSecond] = await Promise.all([
+      bcryptPbkdf('first-secret', encoder.encode('salt-one'), 48, 1),
+      bcryptPbkdf('second-secret', encoder.encode('salt-two'), 48, 1),
+    ])
+    expect(concurrentFirst).toEqual(first)
+    expect(concurrentSecond).toEqual(second)
   })
 })
 

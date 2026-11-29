@@ -21,6 +21,8 @@ run_worker_first = [
   "/c/*",
   "/collections",
   "/collections/*",
+  "/nav-collections",
+  "/nav-collections/*",
   "/feeds/*",
   "/schedule",
   "/schedule/*",

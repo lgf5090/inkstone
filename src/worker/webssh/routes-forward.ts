@@ -14,24 +14,15 @@ import {
   WEBSSH_FORWARD_RULE_NAME_MAX,
   WEBSSH_FORWARD_MAX_REQUEST_BYTES,
 } from './constants'
-import { isForwardMethod, isLoopbackTargetHost, normalizeForwardHost, normalizeForwardPort } from './forwarding/proxy'
+import { applyForwardResponseSecurity, isForwardMethod, isLoopbackTargetHost, normalizeForwardHost, normalizeForwardPort } from './forwarding/proxy'
+import { readWebsshDevAllowPrivateHosts } from './settings'
+import { WebsshRepository, type ForwardRuleRow } from './repository'
 
 export const websshForwardRoutes = new Hono<AppBindings>()
 
 const FORWARD_JSON_LIMIT = 8 * 1024
 
-interface RuleRow {
-  id: string
-  name: string
-  host_id: string
-  target_host: string
-  target_port: number
-  mode: string
-  created_at: number
-  updated_at: number
-}
-
-function ruleView(row: RuleRow): WebsshForwardRule {
+function ruleView(row: ForwardRuleRow): WebsshForwardRule {
   return {
     id: row.id,
     name: row.name,
@@ -46,23 +37,14 @@ function ruleView(row: RuleRow): WebsshForwardRule {
 
 async function loadOwnedSession(c: Context<AppBindings>, userId: string, sessionId: string): Promise<void> {
   if (!isValidId(sessionId)) throw ApiError.badRequest('Invalid session id')
-  const row = await c.env.DB.prepare(
-    `SELECT status FROM webssh_sessions WHERE id = ?1 AND user_id = ?2`,
-  )
-    .bind(sessionId, userId)
-    .first<{ status: string }>()
+  const row = await new WebsshRepository(c.env.DB, userId).sessionStatus(sessionId)
   if (!row) throw ApiError.notFound('That session does not exist')
   if (row.status !== 'active') throw new ApiError(409, 'session_not_ready', 'The SSH session is not active yet')
 }
 
 async function loadOwnedHost(c: Context<AppBindings>, userId: string, hostId: string): Promise<void> {
   if (!isValidId(hostId)) throw ApiError.badRequest('Invalid host id')
-  const row = await c.env.DB.prepare(
-    `SELECT id FROM webssh_hosts WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`,
-  )
-    .bind(userId, hostId)
-    .first<{ id: string }>()
-  if (!row) throw ApiError.notFound('That host does not exist')
+  if (!(await new WebsshRepository(c.env.DB, userId).hostExists(hostId))) throw ApiError.notFound('That host does not exist')
 }
 
 async function callSessionForward(
@@ -105,20 +87,8 @@ async function forwardError(response: Response): Promise<ApiError> {
 websshForwardRoutes.get('/forward/rules', async (c) => {
   const userId = c.get('userId')
   const hostId = c.req.query('hostId') ?? ''
-  const rows = hostId
-    ? await c.env.DB.prepare(
-      `SELECT id, name, host_id, target_host, target_port, mode, created_at, updated_at
-         FROM webssh_forward_rules
-        WHERE user_id = ?1 AND host_id = ?2
-        ORDER BY created_at DESC`,
-    ).bind(userId, hostId).all<RuleRow>()
-    : await c.env.DB.prepare(
-      `SELECT id, name, host_id, target_host, target_port, mode, created_at, updated_at
-         FROM webssh_forward_rules
-        WHERE user_id = ?1
-        ORDER BY created_at DESC`,
-    ).bind(userId).all<RuleRow>()
-  return c.json<WebsshForwardRuleListResponse>({ items: (rows.results ?? []).map(ruleView) })
+  const rows = await new WebsshRepository(c.env.DB, userId).listForwardRules(hostId || undefined)
+  return c.json<WebsshForwardRuleListResponse>({ items: rows.map(ruleView) })
 })
 
 websshForwardRoutes.post('/forward/rules', async (c) => {
@@ -138,24 +108,16 @@ websshForwardRoutes.post('/forward/rules', async (c) => {
   const targetHost = normalizeForwardHost(body.targetHost)
   const targetPort = normalizeForwardPort(body.targetPort)
   if (!targetHost || !targetPort) throw new ApiError(400, 'bad_request', 'The forward target host or port is invalid')
-  const allowPrivate = (c.env.WEBSSH_DEV_ALLOW_PRIVATE_HOSTS ?? '').trim().toLowerCase() === '1'
+  const allowPrivate = readWebsshDevAllowPrivateHosts(c.env.WEBSSH_DEV_ALLOW_PRIVATE_HOSTS, new URL(c.req.url).host)
   if (!isLoopbackTargetHost(targetHost) && !allowPrivate) {
     throw new ApiError(403, 'forward_blocked', 'Only loopback forward targets are allowed')
   }
-  const existing = await c.env.DB.prepare(
-    `SELECT id FROM webssh_forward_rules WHERE user_id = ?1 AND host_id = ?2 AND lower(name) = lower(?3)`,
-  )
-    .bind(userId, body.hostId, name)
-    .first<{ id: string }>()
+  const repository = new WebsshRepository(c.env.DB, userId)
+  const existing = await repository.findForwardRuleByName(body.hostId, name)
   if (existing) throw new ApiError(409, 'conflict', 'A forward rule with that name already exists')
   const now = Date.now()
   const id = newId()
-  await c.env.DB.prepare(
-    `INSERT INTO webssh_forward_rules (user_id, id, name, host_id, target_host, target_port, mode, created_at, updated_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'trusted', ?7, ?7)`,
-  )
-    .bind(userId, id, name, body.hostId, targetHost, targetPort, now)
-    .run()
+  await repository.insertForwardRule({ id, name, hostId: body.hostId, targetHost, targetPort, now })
   return c.json<{ rule: WebsshForwardRule }>({
     rule: {
       id, name, hostId: body.hostId, targetHost, targetPort, mode: 'trusted', createdAt: now, updatedAt: now,
@@ -167,11 +129,7 @@ websshForwardRoutes.delete('/forward/rules/:id', async (c) => {
   const userId = c.get('userId')
   const id = c.req.param('id')
   if (!isValidId(id)) throw ApiError.badRequest('Invalid rule id')
-  const deleted = await c.env.DB.prepare(
-    `DELETE FROM webssh_forward_rules WHERE user_id = ?1 AND id = ?2 RETURNING id`,
-  )
-    .bind(userId, id)
-    .first<{ id: string }>()
+  const deleted = await new WebsshRepository(c.env.DB, userId).deleteForwardRule(id)
   if (!deleted) throw ApiError.notFound('That forward rule does not exist')
   return c.json<{ ok: true }>({ ok: true })
 })
@@ -233,6 +191,9 @@ async function proxyForward(c: Context<AppBindings>): Promise<Response> {
   if (!isForwardMethod(method)) {
     return Response.json({ error: { code: 'forward_method_blocked', message: 'That HTTP method is not allowed through a forward' } }, { status: 405 })
   }
+  if (c.req.header('Sec-Fetch-Site')?.toLowerCase() === 'cross-site') {
+    return Response.json({ error: { code: 'forward_csrf_blocked', message: 'Cross-site forward requests are not allowed' } }, { status: 403 })
+  }
   const namespace = c.env.WEBSSH_SESSION
   if (!namespace) throw new ApiError(503, 'storage_unavailable', 'The WebSSH session runtime is not bound')
 
@@ -259,10 +220,14 @@ async function proxyForward(c: Context<AppBindings>): Promise<Response> {
   const headers = new Headers(c.req.raw.headers)
   headers.set('x-webssh-forward-path', forwardPath)
   const response = await stub.fetch(new Request(url, { method, headers, body }))
-  if (!response.ok) return forwardErrorResponse(response)
+  const forwarded = response.headers.get('x-webssh-forward-response') === '1'
+  if (!response.ok && !forwarded) return forwardErrorResponse(response)
+  const responseHeaders = applyForwardResponseSecurity(response.headers)
+  responseHeaders.delete('x-webssh-forward-response')
   return new Response(response.body, {
     status: response.status,
-    headers: response.headers,
+    statusText: response.statusText,
+    headers: responseHeaders,
   })
 }
 
