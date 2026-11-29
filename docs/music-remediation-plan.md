@@ -170,8 +170,8 @@
 
 ### WP10 规范
 
-- [ ] M39/M40/M41/M42/M45/M62/M63。
-- [ ] 公开入口、去重、deprecation、死代码与反向依赖清理。
+- [x] M39/M40/M41/M42/M45/M62/M63。
+- [x] 公开入口、去重、deprecation、死代码与反向依赖清理。
 
 ### WP11 产品增强
 
@@ -232,6 +232,7 @@
 - `df1aae4e3`：WP11 完成 F24：WebDAV MOVE 与 Alist fs/move 支持已导入曲目移动/重命名，保持曲目 ID 并事务迁移歌词、AI 歌词和音源覆盖，数据库失败时反向补偿；R2 新增 deleted_at 软删除、恢复、彻底删除、回收站视图与迁移 492/493，活跃库查询隐藏回收站数据且备份排除。最终音乐套件 84 文件 / 737 用例、Schema/迁移 52 项、普通类型检查、i18n/comments/hooks/a11y/ESLint/Stylelint 与生产构建通过；`typecheck:force` 超过 10 分钟工具上限，已停止而未伪报通过。生产 Worker + 外部 Chrome 以真实 16,044 字节 WAV 验证软删除后配额不变、回收站可见、恢复后回到文件列表、彻底删除后字节精确减少 16,044；1440/768/375 无横向溢出、无页面异常，并修复 375px 回收站行标题被按钮挤没的问题。
 - `6e74f5ada`：WP11 完成 F22：播客订阅同步落库，新增每节目更新提醒/自动缓存开关、30 分钟到期检查、首轮水位、幂等站内通知、Web Push 通用计数、服务端下载队列与退订取消；通知中心支持打开播客。最终音乐套件 85 文件 / 743 用例、Schema/迁移与 F22 定点 33 项、普通类型检查、i18n/comments/hooks/a11y/ESLint/Stylelint 与生产构建通过。生产 Worker + 外部 Chrome 以 mocked Provider 验证两个开关分别发送 `notifyEnabled`/`autoCache` 请求并保持状态，1440/768/375 无横向溢出、无页面异常；真实上游发布与推送由调度/路由测试覆盖，未使用个人账号外发。
 - `47bc5a9fd`：WP10 完成 M45 收口：在备份/云盘拆分基础上，将播放器 scrobble 实例、阈值、时长与幂等事件移入独立 Tracker，将订阅持久化从 Worker Store 委托给独立 Subscription Store；核心曲库 Store 保留曲目/歌单/历史职责。Tracker 与客户端 13 项、订阅/路由 6 项、普通类型检查、i18n/comments/hooks/a11y/ESLint/Stylelint 与生产构建通过；最终音乐套件 86 文件 / 746 用例通过（首次仅已知 60 秒公开分享限流窗口 flake，隔离 23 项与全量重跑均绿）。外部 Chrome 复跑 scrobble 设置保存、失败重试与 1440/768/375 布局正常。
+- WP10 收口审计：`worker-layering`、`music-route`、`app-tab-routes`、`music-player-store` 共 76 项通过；公开路由、弃用窗口、跨层引用与播放器 Store 契约均有自动测试覆盖，工作区无未提交残留。
 
 ## 兼容表面移除窗口
 
