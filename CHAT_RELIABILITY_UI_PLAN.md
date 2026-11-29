@@ -81,11 +81,21 @@
 - [x] P-05 安全产物预览（`ee58ab8ed`）
 - [x] P-06 数据/代码产出评估与最小实现（`cac84e782`）
 - [x] P-07 桌面集成与只读浏览（`4ca36ee92`）
-- [ ] P-08 视频理解能力表
+- [x] P-08 视频理解能力表（38 条附件边界用例通过）
 
 > P-06 采用现有 QuickJS `code_execute`（2s/32MB/无网络与 I/O）并补齐代码结果、Markdown 产物下载；不引入 Pyodide、外部沙箱或通用 Office/ZIP 生成。P-05 仅声明并执行 Markdown 预览，不执行 HTML/React。
 >
 > P-07 以 PWA shortcuts 交付“打开助手 / Quick Ask”桌面入口；只读浏览继续使用现有分享页。自治浏览器 Agent 会引入 SSRF、凭据与提示注入面，本轮不实现，也不以桌面壳包装掩盖该边界。
+
+### 0.5.1 多模态能力表
+
+| 输入 | OpenAI 兼容 | Anthropic Messages | Gemini | 当前契约 |
+|---|---|---|---|---|
+| 文本 | 是 | 是 | 是 | 所有聊天协议 |
+| 图片 | 是 | 是 | 是 | 模型 `vision` 与协议请求构造共同决定 |
+| 音频 | `input_audio`，wav/mp3 | 否 | 否 | 仅 OpenAI 兼容线且模型勾选 `audio` 时上传 |
+| 视频 | 否 | 否 | 否 | 不展示无效勾选；上传后明确不可读并保留下载/移除 |
+| 实时语音 | OpenAI 兼容 / ModelBest 中继 | 否 | 否 | 独立实时会话，不计入普通附件能力 |
 
 ### 0.6 当前验证基线
 
@@ -121,6 +131,7 @@
 - [x] 断线重连外部浏览器验收（Chrome 1440px：模拟第 1 帧后断线，Last-Event-ID=1 回放并实际绘制恢复文本；无横向溢出或运行异常；截图 `tmp/chat-reconnect-remote.png`）
 - [x] 数据/代码产出回归（tool detail 9 + artifact rendering 13 用例，exit 0；Chrome 实际下载 `Output plan.md` 且正文一致；截图 `tmp/product-artifact-download.png`）
 - [x] 桌面入口回归（PWA manifest 8 + Quick Ask launch 2 用例，exit 0；Chrome 从 `/?quickAsk=1` 打开面板并消费参数；截图 `tmp/product-quick-ask.png`）
+- [x] 多模态边界回归（upload gate 8 + unreadable 9 + model target 15 + audio accept 6，共 38 用例，exit 0；视频始终明确不可读且不上传）
 - [x] UI 定向测试（基线 29 文件；修复后 8 文件 / 100 用例，覆盖 composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
 - [x] lint（聊天 ESLint + chat/app Stylelint，exit 0）
 - [x] 构建（Worker/client/blog/music 四阶段，exit 0）
