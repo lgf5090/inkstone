@@ -575,7 +575,7 @@ UI 根据能力隐藏/禁用功能，并显示原因；不要让用户点击后�
 | RES-01 | TODO | 无 | HTTP 限流、并发、导出配额 | 429、并发上限、总字节配额 |
 | RES-02 | TODO | SAFE-01 | MCP read/write budget | 超预算拒绝 |
 | RES-03 | TODO | RES-01 | 上游流预算、batch 聚合、transaction 无行物化 | 超大响应不完整解析 |
-| RES-04 | TODO | RES-03 | Agent tool call 逐步预算 | 超限调用不执行 |
+| RES-04 | DONE | 无 | Agent tool call 逐步预算 | 超限调用不执行；6 项 AI 测试通过 |
 | RES-05 | TODO | 无 | R2 清理重试/定时任务/指标 | 删除失败保留元数据 |
 | A11Y-01 | TODO | 无 | Modal/SelectMenu 焦点陷阱 | Tab/Shift+Tab 不逃逸 |
 | A11Y-02 | TODO | 无 | ERD 关系键盘、pan、屏外节点 | 全键盘 ERD 流程 |
@@ -711,7 +711,7 @@ npm run build
 | UI-STOP-04 | P1 | TODO | - | - |
 | DATA-FIX-01~08 | P1 | TODO | - | - |
 | UI-FIX-01~04 | P1 | TODO | - | - |
-| RES-01~05 | P1/P2 | TODO | - | - |
+| RES-04 | P1/P2 | DONE | 待提交 | Agent 单步工具预算 6 项通过 |
 | A11Y-01~06 | P1/P2 | TODO | - | - |
 | UI-RESP-01~02 | P2 | TODO | - | - |
 | PERF-UI-01 | P2 | TODO | - | - |

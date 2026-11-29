@@ -209,6 +209,7 @@ export async function* streamDatabaseAgent(
         } else if (event.type === 'reasoning') {
           yield sse('reasoning', { content: event.delta })
         } else if (event.type === 'tool-call') {
+          if (toolCalls >= ai.settings.limits.maxToolCalls) continue
           calls.push({ id: event.id, name: event.name, args: event.args, result: '', error: false })
           toolCalls++
         } else if (event.type === 'usage') {

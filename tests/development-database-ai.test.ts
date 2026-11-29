@@ -6,11 +6,12 @@ const state = vi.hoisted(() => ({
   reserve: true,
   events: [] as Array<Array<Record<string, unknown>>>,
   toolCalls: [] as Array<{ name: string; args: Record<string, unknown> }>,
+  maxToolCalls: 50,
 }))
 
 vi.mock('../src/worker/assistant/store', () => ({
   AssistantStore: class {
-    async getSettings() { return {} }
+    async getSettings() { return { limits: { maxToolCalls: state.maxToolCalls } } }
     async reserveRequests() { return state.reserve }
     async pickProviderKey() { return { keyId: 'k1', key: 'sk-test', label: 'key' } }
     async markProviderKeyUsed() {}
@@ -61,6 +62,7 @@ beforeEach(() => {
   state.reserve = true
   state.events = []
   state.toolCalls = []
+  state.maxToolCalls = 50
 })
 
 describe('database AI streams', () => {
@@ -103,6 +105,17 @@ describe('database AI streams', () => {
     expect(output).toContain('"type":"tool_results"')
     expect(output).toContain('"type":"delta","content":"Two connections."')
     expect(output).toContain('"type":"done"')
+  })
+
+  it('stops accepting tool calls when the per-run budget is reached', async () => {
+    state.maxToolCalls = 1
+    state.events = [[
+      { type: 'tool-call', id: 'c1', name: 'list_connections', args: {} },
+      { type: 'tool-call', id: 'c2', name: 'list_connections', args: {} },
+      { type: 'usage', inputTokens: 1, outputTokens: 1 },
+    ]]
+    await collect(streamDatabaseAgent(env, 'u1', [{ role: 'user', content: 'list them' }], signal))
+    expect(state.toolCalls).toEqual([{ name: 'list_connections', args: {} }])
   })
 
   it('refuses an agent write until the conversation allows it, even with confirm', async () => {
