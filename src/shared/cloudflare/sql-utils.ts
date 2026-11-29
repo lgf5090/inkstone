@@ -144,6 +144,16 @@ function insideTriggerBody(state: ScanState): boolean {
   return state.inTrigger && state.beginDepth > 0
 }
 
+function isWordChar(char: string): boolean {
+  const code = char.charCodeAt(0)
+  return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95
+}
+
+function isWhitespace(char: string): boolean {
+  const code = char.charCodeAt(0)
+  return code === 32 || code === 9 || code === 10 || code === 13 || code === 12 || code === 11
+}
+
 /** The ranges of every statement, comments included and the terminal semicolon kept. */
 export function scanSqlStatementRanges(sql: string): SqlStatementRange[] {
   const ranges: SqlStatementRange[] = []
@@ -163,21 +173,28 @@ export function scanSqlStatementRanges(sql: string): SqlStatementRange[] {
     const next = sql[index + 1]
 
     if (state.inString) {
-      if (char === state.inString) {
-        if (next === state.inString) index += 1
-        else state.inString = null
+      const closing = sql.indexOf(state.inString, index + 1)
+      if (closing < 0) break
+      if (sql[closing + 1] === state.inString) {
+        index = closing + 1
+      } else {
+        state.inString = null
+        index = closing
       }
       continue
     }
     if (state.inLineComment) {
-      if (char === '\n') state.inLineComment = false
+      const newline = sql.indexOf('\n', index + 1)
+      if (newline < 0) break
+      state.inLineComment = false
+      index = newline
       continue
     }
     if (state.inBlockComment) {
-      if (char === '*' && next === '/') {
-        state.inBlockComment = false
-        index += 1
-      }
+      const closing = sql.indexOf('*/', index + 1)
+      if (closing < 0) break
+      state.inBlockComment = false
+      index = closing + 1
       continue
     }
 
@@ -210,7 +227,7 @@ export function scanSqlStatementRanges(sql: string): SqlStatementRange[] {
       continue
     }
 
-    if (/[A-Za-z0-9_]/.test(char)) {
+    if (isWordChar(char)) {
       begin(index)
       state.word += char
       continue
@@ -223,7 +240,7 @@ export function scanSqlStatementRanges(sql: string): SqlStatementRange[] {
       resetStatementState(state)
       continue
     }
-    if (!/\s/.test(char)) begin(index)
+    if (!isWhitespace(char)) begin(index)
   }
 
   flushWord()
@@ -321,7 +338,7 @@ function topLevelTokens(statement: string): SqlToken[] {
       tokens.push({ value: char, depth, kind: 'symbol' })
       continue
     }
-    if (/[A-Za-z0-9_]/.test(char)) {
+    if (isWordChar(char)) {
       word += char
       continue
     }

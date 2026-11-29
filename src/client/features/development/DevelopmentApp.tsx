@@ -8,9 +8,11 @@ import { IconButton } from '../../components/primitives'
 import { LoadingBlock } from '../../components/feedback'
 import { Resizer } from '../shell/Resizer'
 import { DevelopmentSidebar } from './DevelopmentSidebar'
-import { DatabaseApp } from './database/DatabaseApp'
 import { DEVELOPMENT_NAV_WIDTH, developmentModuleForPath, useDevelopmentStore } from './store'
 
+const DatabaseApp = lazy(() =>
+  import('./database/DatabaseApp').then((module) => ({ default: module.DatabaseApp })),
+)
 const XgetApp = lazy(() =>
   import('./xget/XgetApp').then((module) => ({ default: module.XgetApp })),
 )
@@ -120,7 +122,9 @@ export function DevelopmentApp() {
               <IconsApp />
             </Suspense>
           ) : (
-            <DatabaseApp />
+            <Suspense fallback={<LoadingBlock />}>
+              <DatabaseApp />
+            </Suspense>
           )}
         </main>
       </div>
