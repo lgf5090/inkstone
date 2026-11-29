@@ -10,6 +10,8 @@ import { autoTextBoxSize, fontStackFor } from '../../../lib/inknote/text-layout'
 import { getLocale, t } from '../../../lib/i18n'
 import { isImeComposing } from '../../../lib/ime'
 import { Button, IconButton } from '../../../components/primitives'
+import { Slider } from '../../../components/form'
+import { ColorWellField } from '../../../components/color-field'
 import { InknoteEngineImpl, type InknoteEngineApi, type InknoteEngineHostExtras } from '../engine/inknote-engine'
 import { renderPageToCanvas } from '../engine/renderer'
 import { shareOrDownload } from '../../../lib/inknote/share'
@@ -436,7 +438,12 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
   }
 
   const selectedImages = selection.filter((id) => id.startsWith('i:') && page.content.images.some((image) => `i:${image.id}` === id))
+  const selectedStrokes = selection.filter((id) => page.content.strokes.some((stroke) => id === stroke.id || id === `s:${stroke.id}`))
   const selectedTexts = selection.filter((id) => id.startsWith('t:') && page.content.texts.some((item) => `t:${item.id}` === id))
+  const firstSelectedStroke = page.content.strokes.find((stroke) => selectedStrokes.includes(stroke.id) || selectedStrokes.includes(`s:${stroke.id}`))
+  const firstSelectedText = page.content.texts.find((item) => selectedTexts.includes(`t:${item.id}`))
+  const selectionColor = firstSelectedStroke?.color ?? firstSelectedText?.color ?? tool.color
+  const selectionWidth = firstSelectedStroke?.width ?? tool.width
 
   const copySelectedText = () => {
     const text = page.content.texts.filter((item) => selectedTexts.includes(`t:${item.id}`)).map((item) => item.text).join('\n')
@@ -590,6 +597,8 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
           <IconButton label={t('inknote.action.delete_selection')} size="sm" onClick={() => selectionAction('delete')}><Trash2 size={14}/></IconButton>
           <IconButton label={t('inknote.action.copy_selection')} size="sm" onClick={() => selectionAction('copy')}><Copy size={14}/></IconButton>
           {selectedTexts.length > 0 && <IconButton label={t('inknote.selection.copy_text')} size="sm" onClick={copySelectedText}><ClipboardCopy size={14}/></IconButton>}
+          {(selectedStrokes.length > 0 || selectedTexts.length > 0) && <ColorWellField value={selectionColor} label={t('inknote.text.color')} onChange={(color) => engineRef.current?.setSelectionColor(color)}/>}
+          {selectedStrokes.length > 0 && <Slider value={selectionWidth} min={0.5} max={30} step={0.5} label={t('inknote.settings.stroke_width')} onChange={(width) => engineRef.current?.setSelectionWidth(width)} className="w-20 shrink-0"/>}
           {selectedImages.length === 1 && <IconButton label={t('inknote.selection.replace_image')} size="sm" onClick={() => replaceInput.current?.click()}><ImageUp size={14}/></IconButton>}
           {selectedImages.length === 1 && <IconButton label={t('inknote.selection.crop')} size="sm" onClick={() => setCropImageId(selectedImages[0]!.slice(2))}><Crop size={14}/></IconButton>}
           <IconButton label={t('inknote.selection.export')} size="sm" onClick={() => void exportSelection()}><FileImage size={14}/></IconButton>

@@ -698,10 +698,16 @@ export function drawText(
     return ctx.measureText(value).width
   }
   const layout = layoutTextBox(text.text, text, measure, { pageWidth: width, pageHeight: height, font })
-  const originX = text.x * width
-  const originY = text.y * height
+  const centerX = (text.x + text.w / 2) * width
+  const centerY = (text.y + text.h / 2) * height
 
   ctx.save()
+  if (text.rot) {
+    ctx.translate(centerX, centerY)
+    ctx.rotate(text.rot * Math.PI / 180)
+  }
+  const originX = text.x * width - (text.rot ? centerX : 0)
+  const originY = text.y * height - (text.rot ? centerY : 0)
   ctx.fillStyle = text.color
   ctx.textBaseline = 'top'
   for (const line of layout.lines) {

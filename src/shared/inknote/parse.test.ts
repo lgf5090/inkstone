@@ -14,7 +14,7 @@ function page(overrides: Partial<InknotePageContent> = {}): InknotePageContent {
     texts: [{
       id: 't1', x: 0.1, y: 0.2, w: 0.3, h: 0.1, text: 'Hello 世界', fontSize: 26,
       color: '#1e293b', align: 'left', bold: false, italic: false, underline: false,
-      hl: null, lh: 1.3, list: null,
+      hl: null, lh: 1.3, list: null, rot: 30,
     }],
     images: [{ id: 'i1', x: 0.2, y: 0.2, w: 0.4, h: 0.3, assetId: ASSET, url: `/api/inknote/assets/${ASSET}`, rot: 0, sticker: '⭐' }],
     ...overrides,

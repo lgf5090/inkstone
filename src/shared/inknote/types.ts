@@ -77,6 +77,7 @@ export interface InknoteTextBox {
   hl: string | null
   lh: number
   list: InknoteTextList
+  rot?: number
   /** Layer id; absent means the page's bottom layer. */
   layer?: string
 }
@@ -89,7 +90,7 @@ export interface InknoteImage {
   h: number
   assetId: string
   url: string
-  rot: 0 | 90 | 180 | 270
+  rot: number
   /** Emoji label when this image was inserted from the sticker picker. */
   sticker?: string
   /** Layer id; absent means the page's bottom layer. */

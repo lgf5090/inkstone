@@ -23,6 +23,7 @@ import {
   computeSelectionBox,
   fromContentPoint as contentToDisplayPoint,
   pointInPolygon,
+  rotatedBounds,
   SELECTION_PADDING,
   selectionBounds,
   toContentPoint as displayToContentPoint,
@@ -166,7 +167,9 @@ export interface InknoteEngineApi extends InknoteEngine {
   deleteSelection(): boolean
   copySelection(): boolean
   pasteSelection(): boolean
-  rotateSelection(): boolean
+  rotateSelection(angle?: number): boolean
+  setSelectionColor(color: string): boolean
+  setSelectionWidth(width: number): boolean
   moveSelection(dx: number, dy: number): boolean
   scaleSelection(corner: ScaleCorner, point: Point): boolean
   commitExternal(before: string, after: string, label: string): boolean
@@ -697,16 +700,14 @@ export class InknoteEngineImpl implements InknoteEngineApi {
   textLayerItems(): InknoteTextLayerItem[] {
     const page = this.page
     if (!page) return []
-    const width = this.metrics.width
-    const height = this.metrics.height
     return page.texts.filter((text) => this.itemVisible(text)).map((text) => {
-      const world = { x: text.x * width, y: text.y * height, w: text.w * width, h: text.h * height }
-      const topLeft = this.worldToScreen(world.x, world.y)
-      const bottomRight = this.worldToScreen(world.x + world.w, world.y + world.h)
+      const box = this.normalizedBox(text)
+      const topLeft = this.worldToScreen(box.x, box.y)
+      const bottomRight = this.worldToScreen(box.x + box.w, box.y + box.h)
       return {
         id: text.id,
         text: text.text,
-        world,
+        world: box,
         screen: { x: topLeft.x, y: topLeft.y, w: bottomRight.x - topLeft.x, h: bottomRight.y - topLeft.y },
         fontSizePx: text.fontSize * this.viewport.scale,
         color: text.color,
@@ -893,18 +894,82 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     return changed
   }
 
-  rotateSelection(): boolean {
+  rotateSelection(angle = 90): boolean {
     const page = this.page
-    if (!page || !this.selected.size || this.playbackLock) return false
-    const images = page.images.filter((image) => this.selected.has(`i:${image.id}`) || this.selected.has(image.id))
-    if (!images.length) return false
+    const box = this.selectionBox()
+    if (!page || !box || !this.selected.size || this.playbackLock || !Number.isFinite(angle) || angle === 0) return false
+    const center = { x: box.x + box.w / 2, y: box.y + box.h / 2 }
+    const radians = angle * Math.PI / 180
+    const cos = Math.cos(radians)
+    const sin = Math.sin(radians)
+    const rotatePoint = <T extends Point>(point: T): T => ({
+      ...point,
+      x: center.x + (point.x - center.x) * cos - (point.y - center.y) * sin,
+      y: center.y + (point.x - center.x) * sin + (point.y - center.y) * cos,
+    })
+    const normalize = (value: number): number => {
+      const next = ((value + angle) % 360 + 360) % 360
+      return next > 180 ? next - 360 : next
+    }
     this.beginEdit()
-    for (const image of images) {
-      image.rot = ((image.rot + 90) % 360) as InknoteImage['rot']
+    for (const stroke of page.strokes) {
+      if (!this.selected.has(`s:${stroke.id}`) && !this.selected.has(stroke.id)) continue
+      const points: InknoteStroke['points'] = []
+      for (const point of stroke.points) {
+        const rotated = rotatePoint(this.fromContentPoint(point))
+        points.push({
+          ...point,
+          x: rotated.x * this.metrics.contentWidth / this.metrics.width,
+          y: rotated.y * this.metrics.contentHeight / this.metrics.height,
+        })
+      }
+      stroke.points = points
+    }
+    for (const text of page.texts) {
+      if (!this.selected.has(`t:${text.id}`) && !this.selected.has(text.id)) continue
+      const rotated = rotatePoint({ x: (text.x + text.w / 2) * this.metrics.width, y: (text.y + text.h / 2) * this.metrics.height })
+      text.x = rotated.x / this.metrics.width - text.w / 2
+      text.y = rotated.y / this.metrics.height - text.h / 2
+      text.rot = normalize(text.rot ?? 0)
+    }
+    for (const image of page.images) {
+      if (!this.selected.has(`i:${image.id}`) && !this.selected.has(image.id)) continue
+      const rotated = rotatePoint({ x: (image.x + image.w / 2) * this.metrics.width, y: (image.y + image.h / 2) * this.metrics.height })
+      image.x = rotated.x / this.metrics.width - image.w / 2
+      image.y = rotated.y / this.metrics.height - image.h / 2
+      image.rot = normalize(image.rot)
     }
     const changed = this.commitEdit('rotate', 'move')
     this.refreshSelectionBox()
     this.notifySelection()
+    this.requestRender()
+    return changed
+  }
+
+  setSelectionColor(color: string): boolean {
+    const page = this.page
+    if (!page || !this.selected.size || this.playbackLock || !/^#[0-9a-f]{6}$/i.test(color)) return false
+    this.beginEdit()
+    for (const stroke of page.strokes) {
+      if (this.selected.has(`s:${stroke.id}`) || this.selected.has(stroke.id)) stroke.color = color
+    }
+    for (const text of page.texts) {
+      if (this.selected.has(`t:${text.id}`) || this.selected.has(text.id)) text.color = color
+    }
+    const changed = this.commitEdit('recolor', 'move')
+    this.requestRender()
+    return changed
+  }
+
+  setSelectionWidth(width: number): boolean {
+    const page = this.page
+    if (!page || !this.selected.size || this.playbackLock || !Number.isFinite(width)) return false
+    const next = Math.max(0.1, Math.min(100, width))
+    this.beginEdit()
+    for (const stroke of page.strokes) {
+      if (this.selected.has(`s:${stroke.id}`) || this.selected.has(stroke.id)) stroke.width = next
+    }
+    const changed = this.commitEdit('line-width', 'move')
     this.requestRender()
     return changed
   }
@@ -1757,13 +1822,14 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     this.host?.onSelectionChange([...this.selected])
   }
 
-  private normalizedBox(item: { x: number; y: number; w: number; h: number }): Bounds {
-    return {
+  private normalizedBox(item: { x: number; y: number; w: number; h: number; rot?: number }): Bounds {
+    const box = {
       x: item.x * this.metrics.width,
       y: item.y * this.metrics.height,
       w: item.w * this.metrics.width,
       h: item.h * this.metrics.height,
     }
+    return item.rot ? rotatedBounds(box, item.rot) : box
   }
 
   private shapeBox(stroke: InknoteStroke): Bounds | null {

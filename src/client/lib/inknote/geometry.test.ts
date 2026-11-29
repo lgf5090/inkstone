@@ -170,6 +170,12 @@ describe('selectionBounds', () => {
     expectBounds(selectionBounds(page(), ['i:i1', 's1'], METRICS), { x: 0, y: 0, w: 244.8, h: 316.8 })
   })
 
+  it('uses the rotated footprint of a text box', () => {
+    const content = page()
+    content.texts[0]!.rot = 90
+    expectBounds(selectionBounds(content, ['t:t1'], METRICS), { x: 457.2, y: 214.8, w: 105.6, h: 204 })
+  })
+
   it('matches plain ids against strokes then text, ignores unknown ids and duplicates', () => {
     expectBounds(selectionBounds(page(), ['t1'], METRICS), { x: 408, y: 264, w: 204, h: 105.6 })
     expect(selectionBounds(page(), ['missing'], METRICS)).toBeNull()

@@ -211,6 +211,7 @@ function parseText(value: unknown, layerIds: Set<string> | null = null): Inknote
   const listRaw = own(row, 'list')
   const list = listRaw === 'bullet' || listRaw === 'number' ? listRaw : null
   const alignRaw = own(row, 'align')
+  const rot = own(row, 'rot')
   return {
     id,
     x: finite(own(row, 'x'), 0, -2, 3),
@@ -227,6 +228,7 @@ function parseText(value: unknown, layerIds: Set<string> | null = null): Inknote
     hl,
     lh: finite(own(row, 'lh'), 1.3, 0.8, 3),
     list,
+    ...(typeof rot === 'number' && Number.isFinite(rot) ? { rot: Math.max(-180, Math.min(180, rot)) } : {}),
     ...parseLayerField(row, layerIds),
   }
 }
@@ -248,7 +250,7 @@ function parseImage(value: unknown, layerIds: Set<string> | null = null): Inknot
     h: finite(own(row, 'h'), 0.3, 0.001, 3),
     assetId: ref.assetId,
     url: ref.url,
-    rot: rot === 90 || rot === 180 || rot === 270 ? rot : 0,
+    rot: typeof rot === 'number' && Number.isFinite(rot) ? Math.max(-180, Math.min(180, rot)) : 0,
     ...(typeof sticker === 'string' ? { sticker: sticker.slice(0, 16) } : {}),
     ...parseLayerField(row, layerIds),
   }

@@ -156,7 +156,7 @@ export function selectionBounds(
       const points = target.stroke.points.map((point) => fromContentPoint(point, metrics))
       box = mergeBounds(box, boundsOf(points))
     } else if (target.kind === 'text') {
-      box = mergeBounds(box, normalizedBounds(target.text, metrics))
+      box = mergeBounds(box, rotatedTextBounds(target.text, metrics))
     } else {
       box = mergeBounds(box, rotatedImageBounds(target.image, metrics))
     }
@@ -199,9 +199,16 @@ function axisRatio(target: number, source: number): number {
 }
 
 export function rotatedImageBounds(image: InknoteImage, metrics: ContentMetrics): Bounds {
-  const box = normalizedBounds(image, metrics)
-  if (!image.rot) return box
-  const angle = image.rot * Math.PI / 180
+  return rotatedBounds(normalizedBounds(image, metrics), image.rot)
+}
+
+export function rotatedTextBounds(text: InknoteTextBox, metrics: ContentMetrics): Bounds {
+  return rotatedBounds(normalizedBounds(text, metrics), text.rot ?? 0)
+}
+
+export function rotatedBounds(box: Bounds, rotation: number): Bounds {
+  if (!rotation) return box
+  const angle = rotation * Math.PI / 180
   const cos = Math.cos(angle)
   const sin = Math.sin(angle)
   const centerX = box.x + box.w / 2
