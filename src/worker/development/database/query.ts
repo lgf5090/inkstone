@@ -63,6 +63,7 @@ export interface RawQueryResult {
   rows: unknown[][]
   rowsAffected?: number
   meta?: Record<string, unknown>
+  truncated?: boolean
 }
 
 async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -181,7 +182,7 @@ function normalizeMeta(meta: Record<string, unknown> | undefined): Record<string
 export function normalizeQueryResult(raw: RawQueryResult, startedAt: number): QueryResult {
   const columns = raw.columns.map((column) => String(column))
   const rows: unknown[][] = []
-  let truncated = raw.rows.length > MAX_QUERY_ROWS
+  let truncated = raw.truncated === true || raw.rows.length > MAX_QUERY_ROWS
   let bytes = utf8ByteLength(JSON.stringify(columns))
   for (const row of raw.rows) {
     if (rows.length >= MAX_QUERY_ROWS) {

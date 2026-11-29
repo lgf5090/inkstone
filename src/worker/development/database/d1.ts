@@ -1,14 +1,18 @@
+import { MAX_QUERY_BYTES, MAX_QUERY_ROWS } from '@shared/development/database/types'
 import { NO_REDIRECT, isRedirectResponse } from '../../lib/no-redirect'
 
 export const D1_API_BASE = 'https://api.cloudflare.com/client/v4'
 
 export const D1_REQUEST_TIMEOUT_MS = 30_000
+export const D1_SINGLE_RESPONSE_BYTES = MAX_QUERY_BYTES + 1024 * 1024
+export const D1_BATCH_RESPONSE_BYTES = MAX_QUERY_BYTES * 2
 
 export interface D1RawResult {
   columns: string[]
   rows: unknown[][]
   rowsAffected?: number
   meta?: Record<string, unknown>
+  truncated?: boolean
 }
 
 export interface D1QueryOptions {
@@ -84,11 +88,30 @@ function firstErrorMessage(body: unknown, fallback: string): string {
   return fallback
 }
 
-async function readBody(response: Response): Promise<unknown> {
+async function readBody(response: Response, maxBytes: number): Promise<unknown> {
+  if (!response.body) return null
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let text = ''
+  let bytes = 0
   try {
-    return await response.json()
-  } catch {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      bytes += value.byteLength
+      if (bytes > maxBytes) {
+        await reader.cancel()
+        throw new D1ApiError(413, `Cloudflare API response exceeded the ${maxBytes} byte limit`)
+      }
+      text += decoder.decode(value, { stream: true })
+    }
+    text += decoder.decode()
+    return JSON.parse(text) as unknown
+  } catch (error) {
+    if (error instanceof D1ApiError) throw error
     return null
+  } finally {
+    reader.releaseLock()
   }
 }
 
@@ -113,11 +136,18 @@ function entryToResult(entry: D1ApiQueryEntry | undefined, status: number, body:
   }
   const sourceRows = Array.isArray(entry?.results) ? entry.results : []
   const columns = sourceRows.length > 0 && sourceRows[0] ? Object.keys(sourceRows[0]) : []
-  const rows = sourceRows.map((row) => columns.map((column) => (row[column] === undefined ? null : row[column])))
+  const limited = sourceRows.slice(0, MAX_QUERY_ROWS)
+  const rows = limited.map((row) => columns.map((column) => (row[column] === undefined ? null : row[column])))
   const meta = normalizeMeta(entry?.meta)
   const rowsAffected =
     meta && typeof meta.changes === 'number' && Number.isFinite(meta.changes) ? meta.changes : undefined
-  return { columns, rows, rowsAffected, meta }
+  return {
+    columns,
+    rows,
+    rowsAffected,
+    meta,
+    ...(sourceRows.length > MAX_QUERY_ROWS ? { truncated: true } : {}),
+  }
 }
 
 export async function executeD1Query(options: D1QueryOptions): Promise<D1RawResult> {
@@ -129,7 +159,7 @@ export async function executeD1Query(options: D1QueryOptions): Promise<D1RawResu
     redirect: NO_REDIRECT,
   })
   if (isRedirectResponse(response)) throw new D1ApiError(502, 'Cloudflare API responded with a redirect')
-  const body = await readBody(response)
+  const body = await readBody(response, D1_SINGLE_RESPONSE_BYTES)
   if (!response.ok) {
     throw new D1ApiError(
       response.status,
@@ -168,7 +198,7 @@ export async function executeD1Batch(options: D1BatchOptions): Promise<D1RawResu
     redirect: NO_REDIRECT,
   })
   if (isRedirectResponse(response)) throw new D1ApiError(502, 'Cloudflare API responded with a redirect')
-  const body = await readBody(response)
+  const body = await readBody(response, D1_BATCH_RESPONSE_BYTES)
   if (!response.ok) {
     throw new D1ApiError(
       response.status,
@@ -218,7 +248,7 @@ export async function listD1Databases(
     },
   )
   if (isRedirectResponse(response)) throw new D1ApiError(502, 'Cloudflare API responded with a redirect')
-  const body = await readBody(response)
+  const body = await readBody(response, D1_SINGLE_RESPONSE_BYTES)
   if (!response.ok) {
     throw new D1ApiError(
       response.status,

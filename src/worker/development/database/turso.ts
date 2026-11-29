@@ -1,9 +1,11 @@
+import { MAX_QUERY_ROWS } from '@shared/development/database/types'
 import { assertRelayableEndpoint } from '@shared/ai-proxy-guard'
 
 export interface TursoStatementResult {
   columns: string[]
   rows: unknown[][]
   rowsAffected?: number
+  truncated?: boolean
 }
 
 export interface TursoQueryOptions {
@@ -56,13 +58,15 @@ function toStatementResult(result: {
   rowsAffected: number
 }): TursoStatementResult {
   const rows: unknown[][] = []
-  for (let index = 0; index < result.rows.length; index++) {
+  const limit = Math.min(result.rows.length, MAX_QUERY_ROWS)
+  for (let index = 0; index < limit; index++) {
     rows.push(Array.from(result.rows[index] as ArrayLike<unknown>))
   }
   return {
     columns: [...result.columns],
     rows,
     rowsAffected: result.rowsAffected,
+    ...(result.rows.length > MAX_QUERY_ROWS ? { truncated: true } : {}),
   }
 }
 

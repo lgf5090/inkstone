@@ -120,6 +120,22 @@ describe('D1 execution', () => {
     expect(result.rowsAffected).toBe(0)
   })
 
+  it('stops reading a D1 response when it exceeds the byte budget', async () => {
+    const chunk = new TextEncoder().encode('x'.repeat(1024))
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream({
+      start(controller) {
+        for (let index = 0; index < 10_000; index += 1) controller.enqueue(chunk)
+        controller.close()
+      },
+    }), { status: 200, headers: { 'content-type': 'application/json' } })))
+    await expect(executeD1Query({
+      accountId: ACCOUNT_ID,
+      apiToken: TOKEN,
+      databaseId: DATABASE_ID,
+      sql: 'select 1',
+    })).rejects.toMatchObject({ name: 'D1ApiError', status: 413 })
+  })
+
   it('derives columns from the first row and returns an empty column list for empty results', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => queryResponse([])))
     const empty = await executeD1Query({
