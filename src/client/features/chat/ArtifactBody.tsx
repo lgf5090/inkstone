@@ -51,12 +51,16 @@ export function ArtifactBody({ content, title }: { content: string, title: strin
   return (
     <PreviewBoundary source={content}>
       <div className="h-full overflow-y-auto px-3 py-2">
+        <p className="pb-2 text-[length:var(--text-12)] leading-relaxed text-[var(--text-secondary)]">
+          {t('assistant.canvas.preview_scope')}
+        </p>
         <MarkdownBody
           source={content}
           className="ink-chat-prose min-w-0"
           links={CHAT_NOTE_LINKS}
           embeds={{ content, title }}
           transformHtml={readOnlyDraftMarkup}
+          remoteImages="click"
         />
       </div>
     </PreviewBoundary>

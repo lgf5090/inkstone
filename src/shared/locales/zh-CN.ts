@@ -8119,6 +8119,7 @@ console.log(\`Hello, \${name}!\`)
     "assistant.canvas.title_placeholder": "草稿名称",
     "assistant.canvas.write": "编辑",
     "assistant.canvas.preview": "预览",
+    "assistant.canvas.preview_scope": "仅预览 Markdown，不执行 HTML 或 React。",
     "assistant.canvas.placeholder": "开始写…",
     "assistant.canvas.copy": "复制",
     "assistant.canvas.copied": "已复制",

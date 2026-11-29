@@ -8127,6 +8127,7 @@ const CORE_MESSAGES_TAIL = {
     "assistant.canvas.title_placeholder": "Draft name",
     "assistant.canvas.write": "Write",
     "assistant.canvas.preview": "Preview",
+    "assistant.canvas.preview_scope": "Markdown preview only. HTML and React are not executed.",
     "assistant.canvas.placeholder": "Start writing…",
     "assistant.canvas.copy": "Copy",
     "assistant.canvas.copied": "Copied",

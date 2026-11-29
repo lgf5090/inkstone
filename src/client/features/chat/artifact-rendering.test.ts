@@ -185,6 +185,20 @@ describe('a drawn draft', () => {
     expect(document.querySelectorAll('script').length).toBe(0)
     expect(document.querySelector('[onerror], [onload], [onclick], [onmouseover]'), 'a live handler reached the DOM').toBeNull()
   })
+
+  it('holds a remote image behind an explicit link and states the Markdown-only scope', async () => {
+    const source = 'https://images.example.org/chart.png'
+    await drawDraft(`![chart](${source})`)
+    const link = await untilDrawn('.ink-chat-prose a[data-remote-image]') as HTMLAnchorElement
+    expect(document.querySelector('.ink-chat-prose img'), 'the renderer fetched a model-authored remote image').toBeNull()
+    expect(link.textContent).toBe(t('assistant.chat.remote_image'))
+    expect(link.href).toBe(source)
+    expect(link.target).toBe('_blank')
+    expect(link.rel).toContain('noopener')
+    const scope = [...document.querySelectorAll('p')].find((line) => line.textContent === t('assistant.canvas.preview_scope'))
+    expect(scope, 'the preview does not state its Markdown-only scope').toBeTruthy()
+    expect(scope?.closest('a, button, input, select, textarea, [role="button"]'), 'the scope notice is interactive').toBeNull()
+  })
 })
 
 describe('the read-only boundary', () => {
