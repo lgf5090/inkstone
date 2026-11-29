@@ -31,11 +31,14 @@ export function assertTursoUrl(raw: string): string {
   if (parsed.protocol !== 'libsql:' && parsed.protocol !== 'https:') {
     throw new Error('The Turso URL must use libsql:// or https://')
   }
+  if (parsed.search) {
+    throw new Error('The Turso URL must not contain query parameters')
+  }
   if (parsed.username || parsed.password) {
     throw new Error('The Turso URL must not carry credentials')
   }
   if (!parsed.hostname) throw new Error('The Turso URL is not a valid URL')
-  const relay = new URL(`https://${parsed.host}${parsed.pathname}${parsed.search}`)
+  const relay = new URL(`https://${parsed.host}${parsed.pathname}`)
   try {
     assertRelayableEndpoint(relay.toString())
   } catch (error) {
@@ -78,9 +81,9 @@ function attachAbortClose(client: { close(): void }, signal?: AbortSignal): () =
 }
 
 export async function executeTursoQuery(options: TursoQueryOptions): Promise<TursoStatementResult> {
-  assertTursoUrl(options.url)
+  const url = assertTursoUrl(options.url)
   const { createClient } = await import('@libsql/client/web')
-  const client = createClient({ url: options.url, authToken: options.token })
+  const client = createClient({ url, authToken: options.token })
   const detach = attachAbortClose(client, options.signal)
   try {
     const result = await client.execute({
@@ -95,9 +98,9 @@ export async function executeTursoQuery(options: TursoQueryOptions): Promise<Tur
 }
 
 export async function executeTursoBatch(options: TursoBatchOptions): Promise<TursoStatementResult[]> {
-  assertTursoUrl(options.url)
+  const url = assertTursoUrl(options.url)
   const { createClient } = await import('@libsql/client/web')
-  const client = createClient({ url: options.url, authToken: options.token })
+  const client = createClient({ url, authToken: options.token })
   const detach = attachAbortClose(client, options.signal)
   try {
     const results = await client.batch(

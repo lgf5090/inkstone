@@ -14,6 +14,7 @@ import {
   failureToApiError,
   normalizeQueryResult,
   QueryFailure,
+  resolveQueryTarget,
 } from '../src/worker/development/database/query'
 import {
   assertTursoUrl,
@@ -32,6 +33,7 @@ vi.mock('@libsql/client/web', () => ({ createClient: libsql.createClient }))
 
 const USER = 'user-a'
 const CONNECTION_ID = '0123456789abcdefghjkmnpqrs'
+const TURSO_CONNECTION_ID = '0123456789abcdefghjkmnpqst'
 const ACCOUNT_ID = 'acct-1'
 const DATABASE_ID = 'db-1'
 const TOKEN = 'd1-token-secret'
@@ -394,6 +396,37 @@ describe('Turso', () => {
     }
     expect(() => assertTursoUrl('libsql://127.0.0.1')).toThrow(/publicly reachable database host/)
     expect(() => assertTursoUrl('libsql://127.0.0.1')).not.toThrow(/AI provider/)
+  })
+
+  it('rejects every query parameter so URL options cannot override credentials or TLS', () => {
+    for (const url of [
+      'libsql://demo.turso.io/?authToken=url-secret',
+      'libsql://demo.turso.io:8080/?tls=0',
+      'https://demo.turso.io/?authToken=url-secret',
+      'libsql://demo.turso.io/?mode=ro',
+    ]) {
+      expect(() => assertTursoUrl(url), url).toThrow(/query parameters/i)
+    }
+  })
+
+  it('rejects a saved Turso URL with query parameters when resolving its target', async () => {
+    await insertConnection(db, USER, {
+      id: TURSO_CONNECTION_ID,
+      name: 'Stored Turso',
+      type: 'turso',
+      tursoUrl: 'libsql://demo.turso.io/?authToken=url-secret',
+      secretCiphertext: 'v1.ciphertext',
+      createdAt: 1,
+      updatedAt: 1,
+    })
+
+    await expect(
+      resolveQueryTarget(env, db, USER, TURSO_CONNECTION_ID),
+    ).rejects.toMatchObject({
+      status: 400,
+      message: expect.stringMatching(/query parameters/i),
+    })
+    expect(libsql.createClient).not.toHaveBeenCalled()
   })
 
   it('creates one client, executes with args and always closes it', async () => {
