@@ -55,7 +55,7 @@
 - [x] F-05 向量/会话索引基准与优化（`107df740a`）
 - [x] F-06 模块拆分与循环依赖门禁（`e5ec0f397`）
 - [x] F-07 租约草稿节流与查询预算（`dc3f9bcbe`）
-- [ ] F-08 runId 事件日志与断线重连
+- [x] F-08 runId 事件日志与断线重连（`c93fad234`）
 
 ### 0.4 UI/UX
 
@@ -113,6 +113,8 @@
 - [x] 依赖环门禁（862 文件 0 环；工具/MCP/note-refs/todo-address 71 用例通过；植入环验证门禁会红）
 - [x] 租约节流回归（partial 22 + lease 12 用例，exit 0；类型/lint/注释门禁通过）
 - [x] 安全产物预览回归（artifact rendering 12 用例，exit 0；远程图片不自动渲染、HTML/React 不执行声明可见；类型/i18n/lint/注释门禁通过）
+- [x] 断线重连回归（assistant routes 260 + stream lifecycle 12 + client replay 3 + schema convergence 25，exit 0；类型/lint/注释/依赖环/四阶段构建通过）
+- [x] 断线重连外部浏览器验收（Chrome 1440px：模拟第 1 帧后断线，Last-Event-ID=1 回放并实际绘制恢复文本；无横向溢出或运行异常；截图 `tmp/chat-reconnect-remote.png`）
 - [x] UI 定向测试（基线 29 文件；修复后 8 文件 / 100 用例，覆盖 composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
 - [x] lint（聊天 ESLint + chat/app Stylelint，exit 0）
 - [x] 构建（Worker/client/blog/music 四阶段，exit 0）
@@ -328,6 +330,8 @@ Inkstone 聊天的**功能广度已经超过常见自托管笔记应用**，核�
 | F-06 | P2 | 单模块职责过重；聊天相关已核对 15 个文件超过 800 行，不是 20 个 | 客户端 10 个；`store.ts` 10787、`tools.ts` 5580、`routes/assistant.ts` 4856、`shared/assistant.ts` 3922、`runner.ts` 3193 | 按域拆 route/service/store aggregate，不按行数机械拆分；以依赖无环、测试定位时间、修改 blast radius 验收 |
 | F-07 | P2 风险 | 每 16 个流事件写一次租约，reasoning 也计数但不更新草稿；无时间节流和查询预算 | `runner.ts:1115-1120,1858-1868`；`store.ts:8837-8845` | 距上次 ≥2s 且新增文本 ≥200 字才写；reasoning 不单独触发；统计 D1 查询数。平台查询上限随套餐变化，不沿用未核实的“免费 50”数字 |
 | F-08 | P1 | 生成与 HTTP 连接绑定，断线/刷新会 abort；半截最多保留 4000 字，只能人工续写 | `routes/assistant.ts:1843-1880`；`store.ts:8904-8923`；`deep-research.ts:14-21` | 先做 runId + 持久事件 + Last-Event-ID 重连；再评估 Durable Object 后台执行。60s 生成第 10s 刷新后应自动续上 |
+
+> F-08 已用 Worker `waitUntil` + D1 持久事件日志实现单回合断线续跑与跨标签页恢复，事件保留一小时且不进入备份。未引入 Durable Object；其生命周期仍受 Workers 平台限制，多步深度研究的跨设备记录在 P-02 收口。
 
 ---
 
