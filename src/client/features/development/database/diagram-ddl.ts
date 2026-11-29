@@ -23,6 +23,7 @@ import {
   extractSqlTableReferences,
   parseCreateIndex,
   parseCreateTableDefinitions,
+  parseSchemaDefinition,
   rewriteSqlIdentifiers,
   tokenize,
   upper,
@@ -96,6 +97,8 @@ function columnDefinition(column: DiagramColumn, inlinePrimaryKey: boolean): str
     parts.push(`GENERATED ALWAYS AS ${column.generated}`)
     if (column.notNull) parts.push('NOT NULL')
     if (column.unique) parts.push('UNIQUE')
+    if (column.collate) parts.push(`COLLATE ${quoteIdent(column.collate)}`)
+    if (column.check) parts.push(`CHECK ${column.check}`)
     return parts.join(' ')
   }
 
@@ -221,6 +224,50 @@ function hasUnsupportedDefinition(raw: string): boolean {
     }
   }
   return false
+}
+
+const STRICT_COLUMN_TYPES = new Set(['INT', 'INTEGER', 'REAL', 'TEXT', 'BLOB', 'ANY'])
+
+function validateTableDefinition(table: DiagramTable, manualReasons: DiagramDdlManualReason[]): void {
+  const keyColumns = primaryKeyColumns(table)
+  for (const column of table.columns) {
+    if (!column.name.trim()) continue
+    const target = `${table.name}.${column.name}`
+    if (column.generated && (column.pk || column.autoIncrement || (column.default ?? '').trim())) {
+      addManualReason(manualReasons, 'unsupported_definition', target)
+    }
+    if (column.autoIncrement && (
+      !column.pk
+      || column.generated
+      || column.type.trim().toUpperCase() !== 'INTEGER'
+      || keyColumns.length !== 1
+      || table.withoutRowid
+    )) {
+      addManualReason(manualReasons, 'unsupported_definition', target)
+    }
+    if (table.strict && !STRICT_COLUMN_TYPES.has(column.type.trim().toUpperCase())) {
+      addManualReason(manualReasons, 'unsupported_definition', target)
+    }
+  }
+  if (table.withoutRowid && keyColumns.length === 0) {
+    addManualReason(manualReasons, 'unsupported_definition', table.name)
+  }
+}
+
+function validateRawIndex(index: DiagramIndex, table: DiagramTable, sourceTable = table.name): boolean {
+  if (!index.raw) return index.columns.length > 0
+  const parsed = parseCreateIndex(index.raw)
+  const declarationTable = parsed?.declarationTable.toLowerCase()
+  return Boolean(
+    parsed
+    && parsed.declarationName.toLowerCase() === index.name.toLowerCase()
+    && (declarationTable === table.name.toLowerCase() || declarationTable === sourceTable.toLowerCase())
+    && parsed.unique === index.unique,
+  )
+}
+
+function sqlStringLiteral(value: string): string {
+  return `'${value.replace(/'/g, "''")}'`
 }
 
 function mapIdentifier(value: string, mapping: ReadonlyMap<string, string>): string {
@@ -387,10 +434,14 @@ function rebuildStatements(
 
   const keyColumns = primaryKeyColumns(draft)
   const inlinePrimaryKey = keyColumns.length === 1
+  validateTableDefinition(draft, manualReasons)
   const columnDefinitions: string[] = []
   for (const column of alive) {
     const originalColumn = originalColumns.get(column.sourceName?.toLowerCase() ?? '')
     const originalDiagramColumn = originalDiagramColumns.get(column.sourceName?.toLowerCase() ?? '')
+    if (originalColumn && Boolean(originalColumn.generated) !== Boolean(column.generated)) {
+      addManualReason(manualReasons, 'unsupported_definition', `${draft.name}.${column.name}`)
+    }
     const unchanged = Boolean(
       originalColumn
       && originalDiagramColumn
@@ -421,9 +472,20 @@ function rebuildStatements(
   columnDefinitions.push(...constraints)
 
   const temporary = quoteIdent(uniqueTemporaryName(`${draft.name}__rebuild`, used))
+  const preserveSequence = original.columns.some((column) => column.autoIncrement)
+    && draft.columns.some((column) => column.autoIncrement)
+  const sequenceTable = preserveSequence
+    ? quoteIdent(uniqueTemporaryName(`${draft.name}__sequence`, used))
+    : null
   const statements: string[] = [
     `CREATE TABLE ${temporary} (\n  ${columnDefinitions.join(',\n  ')}\n)${tableOptions(draft)};`,
   ]
+  if (sequenceTable) {
+    statements.push(
+      `CREATE TABLE ${sequenceTable} (seq INTEGER NOT NULL);`,
+      `INSERT INTO ${sequenceTable} SELECT seq FROM sqlite_sequence WHERE name = ${sqlStringLiteral(currentName)};`,
+    )
+  }
   const copyColumns = alive.filter((column) => {
     const source = column.sourceName
     if (!source) return false
@@ -438,6 +500,13 @@ function rebuildStatements(
     `DROP TABLE ${quoteIdent(currentName)};`,
     `ALTER TABLE ${temporary} RENAME TO ${quoteIdent(draft.name)};`,
   )
+  if (sequenceTable) {
+    statements.push(
+      `UPDATE sqlite_sequence SET seq = MAX(seq, COALESCE((SELECT seq FROM ${sequenceTable}), seq)) WHERE name = ${sqlStringLiteral(draft.name)};`,
+      `INSERT INTO sqlite_sequence (name, seq) SELECT ${sqlStringLiteral(draft.name)}, seq FROM ${sequenceTable} WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = ${sqlStringLiteral(draft.name)});`,
+      `DROP TABLE ${sequenceTable};`,
+    )
+  }
   statements.push(...indexStatements(draft, mapping, removed, warnings))
 
   if (keyColumns.length === 0) warnings.push({ code: 'no_primary_key', target: draft.name })
@@ -528,12 +597,12 @@ function originalIndexesFor(schema: SchemaModel, tableName: string): DiagramInde
       unique: index.unique,
       columns: [...index.columns],
       raw: index.sql,
-      ...(index.sql && parseCreateIndex(index.sql)?.preserveRaw ? { readOnly: true } : {}),
+      ...(index.sql && parseCreateIndex(index.sql)?.preserveRaw ? { preserveRaw: true, readOnly: true } : {}),
     }))
 }
 
 function indexDefinition(index: DiagramIndex): string {
-  return JSON.stringify([index.unique, index.columns.map((column) => column.toLowerCase()), index.raw ?? '', index.readOnly ?? false])
+  return JSON.stringify([index.unique, index.columns.map((column) => column.toLowerCase()), index.raw ?? '', index.preserveRaw ?? false])
 }
 
 function indexDiffStatements(
@@ -749,7 +818,13 @@ export function buildDiagramDdl(
   for (const table of draft.tables) {
     const sourceName = renameSource.get(table.id) ?? table.id
     const originalTable = originalByName.get(sourceName.toLowerCase())
+    for (const index of table.indexes) {
+      if (!validateRawIndex(index, table, sourceName)) {
+        addManualReason(manualReasons, 'unsupported_definition', `${table.name}.${index.name}`)
+      }
+    }
     if (!originalTable) {
+      validateTableDefinition(table, manualReasons)
       created.push(table)
       continue
     }
@@ -985,6 +1060,93 @@ export function buildDiagramDdl(
     ? ['BEGIN;', ...body, ...foreignKeyCheckStatements(true, used), 'COMMIT;']
     : ['PRAGMA foreign_keys = OFF;', 'BEGIN;', ...body, ...foreignKeyCheckStatements(false, used), 'COMMIT;', 'PRAGMA foreign_keys = ON;']
   return { statements, warnings, summary, status: 'ready', manualReasons: [] }
+}
+
+export type SchemaDefinitionKind = 'view' | 'trigger'
+
+function definitionDependents(original: SchemaModel, targetName: string): Array<{ name: string; sql: string }> {
+  const target = targetName.toLowerCase()
+  return [
+    ...original.views.filter((view) => (
+      view.name.toLowerCase() !== target
+      && extractSqlTableReferences(view.sql, 'view').some((reference) => reference.toLowerCase() === target)
+    )),
+    ...original.triggers.filter((trigger) => (
+      trigger.name.toLowerCase() !== target
+      && extractSqlTableReferences(trigger.sql, 'trigger').some((reference) => reference.toLowerCase() === target)
+    )),
+  ]
+}
+
+export interface DefinitionDdlInput {
+  kind: SchemaDefinitionKind
+  previousName?: string
+  name?: string
+  sql?: string
+}
+
+export function buildDefinitionDdl(original: SchemaModel, input: DefinitionDdlInput): DiagramDdlPlan {
+  const manualReasons: DiagramDdlManualReason[] = []
+  const summary: DiagramDdlSummary = {
+    createdTables: 0,
+    rebuiltTables: 0,
+    droppedTables: 0,
+    createdIndexes: 0,
+    droppedIndexes: 0,
+  }
+  if (original.truncated) {
+    return {
+      statements: [], warnings: [], summary, status: 'manual',
+      manualReasons: [{ code: 'incomplete_schema', target: input.previousName ?? input.name ?? input.kind }],
+    }
+  }
+
+  const definitions = input.kind === 'view' ? original.views : original.triggers
+  const previous = input.previousName
+    ? definitions.find((definition) => definition.name.toLowerCase() === input.previousName!.toLowerCase())
+    : undefined
+  if (input.previousName && !previous) {
+    addManualReason(manualReasons, 'unsupported_definition', input.previousName)
+  }
+
+  if (input.sql === undefined) {
+    if (!input.previousName || !previous) {
+      addManualReason(manualReasons, 'unsupported_definition', input.previousName ?? input.kind)
+      return { statements: [], warnings: [], summary, status: 'manual', manualReasons }
+    }
+    if (input.kind === 'view') {
+      for (const dependent of definitionDependents(original, previous.name)) {
+        addManualReason(manualReasons, 'unsupported_dependency', dependent.name, [previous.name])
+      }
+    }
+    if (manualReasons.length > 0) return { statements: [], warnings: [], summary, status: 'manual', manualReasons }
+    return {
+      statements: ['BEGIN;', `DROP ${input.kind.toUpperCase()} ${quoteIdent(previous.name)};`, 'COMMIT;'],
+      warnings: [], summary, status: 'ready', manualReasons: [],
+    }
+  }
+
+  const parsed = parseSchemaDefinition(input.sql)
+  const name = input.name?.trim() ?? ''
+  if (!parsed || parsed.kind !== input.kind || !name || parsed.name.toLowerCase() !== name.toLowerCase()) {
+    addManualReason(manualReasons, 'unsupported_definition', name || input.previousName || input.kind)
+  }
+  const conflict = definitions.find((definition) => (
+    definition.name.toLowerCase() === name.toLowerCase()
+    && definition.name.toLowerCase() !== previous?.name.toLowerCase()
+  ))
+  if (conflict) addManualReason(manualReasons, 'unsupported_definition', conflict.name)
+  if (input.kind === 'view' && previous) {
+    for (const dependent of definitionDependents(original, previous.name)) {
+      addManualReason(manualReasons, 'unsupported_dependency', dependent.name, [previous.name])
+    }
+  }
+  if (manualReasons.length > 0) return { statements: [], warnings: [], summary, status: 'manual', manualReasons }
+
+  const statements = ['BEGIN;']
+  if (previous) statements.push(`DROP ${input.kind.toUpperCase()} ${quoteIdent(previous.name)};`)
+  statements.push(withSemicolon(input.sql), 'COMMIT;')
+  return { statements, warnings: [], summary, status: 'ready', manualReasons: [] }
 }
 
 export function relationshipsForTable(draft: DiagramDraft, tableId: string): DiagramRelationship[] {

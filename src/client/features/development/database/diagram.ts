@@ -35,6 +35,7 @@ export interface DiagramIndex {
   unique: boolean
   columns: string[]
   raw: string | null
+  preserveRaw?: boolean
   readOnly?: boolean
 }
 
@@ -165,7 +166,7 @@ function indexesForTable(schema: SchemaModel, tableName: string): DiagramIndex[]
       unique: index.unique,
       columns: [...index.columns],
       raw: index.sql,
-      ...(index.sql && parseCreateIndex(index.sql)?.preserveRaw ? { readOnly: true } : {}),
+      ...(index.sql && parseCreateIndex(index.sql)?.preserveRaw ? { preserveRaw: true, readOnly: true } : {}),
     }))
 }
 
@@ -370,12 +371,20 @@ export interface NewDiagramColumn {
   notNull: boolean
   unique: boolean
   default: string
+  generated?: string | null
+  autoIncrement?: boolean
+}
+
+export interface NewDiagramTableOptions {
+  strict?: boolean
+  withoutRowid?: boolean
 }
 
 export function createDiagramTable(
   name: string,
   columns: NewDiagramColumn[],
   position: DiagramPosition = { x: 0, y: 0 },
+  options: NewDiagramTableOptions = {},
 ): DiagramTable {
   let pkPosition = 0
   return {
@@ -392,13 +401,13 @@ export function createDiagramTable(
       unique: column.unique,
       check: null,
       collate: null,
-      generated: null,
-      autoIncrement: false,
+      generated: column.generated?.trim() || null,
+      autoIncrement: column.autoIncrement ?? false,
     })),
     constraints: [],
     indexes: [],
-    withoutRowid: false,
-    strict: false,
+    withoutRowid: options.withoutRowid ?? false,
+    strict: options.strict ?? false,
     x: position.x,
     y: position.y,
     width: ERD_NODE_WIDTH,
@@ -435,7 +444,7 @@ export function duplicateTable(
       id: `index-${table.name}-${index.id}`,
       name: `${name}_${index.name}`,
       raw: index.raw ? rewriteSqlIdentifiers(index.raw, { tables: mapping }) : null,
-      ...(index.readOnly ? { readOnly: true } : {}),
+      ...(index.preserveRaw ? { preserveRaw: true, readOnly: true } : {}),
     })),
     x: position.x,
     y: position.y,

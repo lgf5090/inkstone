@@ -182,6 +182,38 @@ describe('ErdView', () => {
     expect([...document.querySelectorAll('[role="menuitem"]')]).toHaveLength(2)
   })
 
+  it('selects, edits and deletes a relationship from the keyboard', async () => {
+    rendered = renderElement(
+      <ErdView tables={TABLES} editable onApplyDdl={async () => undefined} />,
+    )
+    const editButton = [...rendered.container.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.textContent === t('development.database.diagram.edit'),
+    )
+    act(() => editButton?.click())
+
+    const edge = rendered.container.querySelector<SVGGElement>('[data-flow-edge]')
+    expect(edge?.getAttribute('role')).toBe('button')
+    expect(edge?.getAttribute('tabindex')).toBe('0')
+    act(() => edge?.focus())
+    press(edge!, 'Enter')
+    expect(edge?.getAttribute('data-flow-edge-selected')).toBe('true')
+
+    const editRelation = [...rendered.container.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.textContent === t('development.database.diagram.edit_relation'),
+    )
+    expect(editRelation?.disabled).toBe(false)
+    press(edge!, 'F2')
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      t('development.database.diagram.source_table'),
+    )
+
+    press(document.activeElement ?? edge!, 'Escape')
+    await settle()
+    act(() => edge?.focus())
+    press(edge!, 'Delete')
+    expect(rendered.container.querySelectorAll('[data-flow-edge]')).toHaveLength(0)
+  })
+
   it('pans on background drag and zooms towards the wheel pointer', () => {
     const container = mount()
     const view = canvas(container)
@@ -271,6 +303,100 @@ describe('SvgFlow editing interactions', () => {
     expect(edge).not.toBeNull()
     pointer(edge!, 'pointerdown', 140, 20)
     expect(onEdgeSelect).toHaveBeenCalledWith('e1')
+  })
+
+  it('exposes relationship selection, editing and deletion to the keyboard', () => {
+    const onEdgeSelect = vi.fn()
+    const onEdgeEdit = vi.fn()
+    const onEdgeDelete = vi.fn()
+    const container = mountFlow({ onEdgeSelect, onEdgeEdit, onEdgeDelete })
+    const edge = container.querySelector<SVGGElement>('[data-flow-edge="e1"]')
+
+    expect(edge?.getAttribute('role')).toBe('button')
+    expect(edge?.getAttribute('tabindex')).toBe('0')
+    expect(edge?.getAttribute('aria-label')).toContain('a_id')
+    act(() => edge?.focus())
+    press(edge!, 'Enter')
+    expect(onEdgeSelect).toHaveBeenCalledWith('e1')
+    press(edge!, 'F2')
+    expect(onEdgeEdit).toHaveBeenCalledWith('e1')
+    press(edge!, 'Delete')
+    expect(onEdgeDelete).toHaveBeenCalledWith('e1')
+  })
+
+  it('pans with arrow keys without changing the node selection', () => {
+    const onSelectionChange = vi.fn()
+    const container = mountFlow({ selectedIds: new Set(['a', 'b']), onSelectionChange })
+    const view = canvas(container)
+    const layer = container.querySelector<HTMLElement>('[data-flow-node-layer]')
+    const before = layer?.style.transform
+
+    act(() => view.focus())
+    press(view, 'ArrowRight')
+    expect(layer?.style.transform).not.toBe(before)
+    expect(onSelectionChange).not.toHaveBeenCalled()
+  })
+
+  it('keeps controls inside nodes in the Tab order', () => {
+    const container = mountFlow({
+      renderNode: (id) => (
+        <div>
+          <button type="button">{id} first</button>
+          <button type="button">{id} last</button>
+        </div>
+      ),
+    })
+    const firstNode = node(container, 'a')
+    const buttons = firstNode.querySelectorAll<HTMLButtonElement>('button')
+    const enterFirst = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    act(() => { firstNode.dispatchEvent(enterFirst) })
+    expect(enterFirst.defaultPrevented).toBe(false)
+
+    const browserTab = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    })
+    act(() => { firstNode.dispatchEvent(browserTab) })
+    expect(browserTab.defaultPrevented).toBe(false)
+
+    const leaveLast = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    act(() => { buttons[1]!.dispatchEvent(leaveLast) })
+    expect(leaveLast.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(node(container, 'b'))
+  })
+
+  it('tabs to an off-screen node, reveals it and preserves multi-selection', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(200)
+    const onSelectionChange = vi.fn()
+    const container = mountFlow({
+      nodes: Array.from({ length: 130 }, (_, index) => ({
+        id: index === 0 ? 'a' : `node-${index}`,
+        x: index * 50,
+        y: 0,
+        width: 100,
+        height: 60,
+      })),
+      edges: [],
+      selectedIds: new Set(['node-1', 'node-2']),
+      onSelectionChange,
+    })
+    await settle()
+    const view = canvas(container)
+    const layer = container.querySelector<HTMLElement>('[data-flow-node-layer]')
+    for (let index = 0; index < 12; index += 1) press(view, 'ArrowLeft')
+    const panned = layer?.style.transform
+    expect(panned).not.toBeNull()
+    expect(container.querySelector('[data-flow-node="a"]')).toBeNull()
+
+    press(view, 'Tab')
+    await settle()
+
+    expect(document.activeElement).toBe(node(container, 'a'))
+    expect(layer?.style.transform).not.toBe(panned)
+    expect(onSelectionChange).not.toHaveBeenCalled()
   })
 
   it('honors a controlled viewport and reports zoom changes', () => {

@@ -302,6 +302,34 @@ describe('diagram DDL SQLite execution', () => {
     }
   })
 
+  it('preserves generated columns, STRICT and the AUTOINCREMENT high-water mark through a rebuild', () => {
+    const sqlite = new DatabaseSync(':memory:')
+    try {
+      sqlite.exec(`
+        CREATE TABLE metrics (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          amount INTEGER NOT NULL,
+          doubled INTEGER GENERATED ALWAYS AS (amount * 2) STORED
+        ) STRICT;
+        INSERT INTO metrics (id, amount) VALUES (1, 3), (50, 7);
+        DELETE FROM metrics WHERE id = 50;
+      `)
+      const original = readSchema(sqlite)
+      const plan = buildDiagramDdl(original, addColumn(schemaToDiagram(original), 'metrics', 'note'))
+      expect(plan.status).toBe('ready')
+      executePlan(sqlite, plan)
+
+      expect(sqlite.prepare('SELECT id, amount, doubled FROM metrics').all()).toEqual([{ id: 1, amount: 3, doubled: 6 }])
+      expect(objectSql(sqlite, 'table', 'metrics')).toContain('GENERATED ALWAYS AS (amount * 2) STORED')
+      expect(objectSql(sqlite, 'table', 'metrics')).toContain('STRICT')
+      const result = sqlite.prepare('INSERT INTO metrics (amount) VALUES (11)').run()
+      expect(Number(result.lastInsertRowid)).toBe(51)
+      expect(sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([])
+    } finally {
+      sqlite.close()
+    }
+  })
+
   it('requires manual handling when a preserved view would reference a removed column', () => {
     const sqlite = new DatabaseSync(':memory:')
     try {
