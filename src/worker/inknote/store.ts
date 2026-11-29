@@ -25,6 +25,13 @@ import { ApiError } from '../lib/errors'
 import { isValidId, newId } from '../lib/id'
 import { acquireLease } from '../lib/lease'
 import { inknoteAssetIsReferenced, inknoteAssetKeysByNote } from './assets'
+import {
+  createInknoteNoteVersion,
+  deleteInknoteNoteVersion,
+  listInknoteNoteVersions,
+  readInknoteNoteVersion,
+  type InknoteNoteVersionSummary,
+} from './versions'
 import { ensureInknoteSeed } from './seed'
 
 type Row = Record<string, unknown>
@@ -392,6 +399,23 @@ export class InknoteStore {
   }): Promise<{ note: InknoteNoteMeta; pages: InknotePage[] }> {
     const release = await this.noteLease(id)
     try {
+      return await this.replaceNoteUnlocked(id, input)
+    } finally {
+      await release()
+    }
+  }
+
+  private async replaceNoteUnlocked(id: string, input: {
+    baseRev: number
+    title?: string
+    notebookId?: string
+    paper?: unknown
+    pageWidth?: number
+    pageHeight?: number
+    colorTag?: string | null
+    pinned?: boolean
+    pages: Array<{ id: string; content: string }>
+  }): Promise<{ note: InknoteNoteMeta; pages: InknotePage[] }> {
       const current = await this.db.prepare(`SELECT ${NOTE_COLUMNS} FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, id).first<Row>()
       if (!current) throw ApiError.notFound('Note not found')
       if (number(current, 'rev') !== input.baseRev) throw ApiError.conflict('The note changed elsewhere')
@@ -462,9 +486,6 @@ export class InknoteStore {
       await this.db.batch(statements)
       const row = await this.db.prepare(`SELECT ${NOTE_COLUMNS} FROM inknote_notes WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id).first<Row>()
       return { note: toNoteMeta(row!), pages }
-    } finally {
-      await release()
-    }
   }
 
   async trashNote(id: string): Promise<number> {
@@ -585,6 +606,61 @@ export class InknoteStore {
     }
   }
 
+
+  async listNoteVersions(id: string): Promise<InknoteNoteVersionSummary[]> {
+    if (!await this.getNoteWithPages(id, 'none')) throw ApiError.notFound('Note not found')
+    return listInknoteNoteVersions(this.db, this.userId, id)
+  }
+
+  async createNoteVersion(id: string, label?: string): Promise<InknoteNoteVersionSummary> {
+    const release = await this.noteLease(id)
+    try {
+      const current = await this.getNoteWithPages(id, 'all')
+      if (!current) throw ApiError.notFound('Note not found')
+      const cleanLabel = (label ?? '').trim().slice(0, 120) || `Version ${new Date().toLocaleString()}`
+      return createInknoteNoteVersion(this.db, this.userId, id, cleanLabel, {
+        title: current.note.title,
+        notebookId: current.note.notebookId,
+        paper: current.note.paper,
+        pageWidth: current.note.pageWidth,
+        pageHeight: current.note.pageHeight,
+        colorTag: current.note.colorTag,
+        pinned: current.note.pinned,
+        pages: current.pages.map((page) => ({ id: page.id, content: serializePageContent(page.content) })),
+      })
+    } finally {
+      await release()
+    }
+  }
+
+  async deleteNoteVersion(id: string, versionId: string): Promise<void> {
+    if (!await this.getNoteWithPages(id, 'none')) throw ApiError.notFound('Note not found')
+    if (!await deleteInknoteNoteVersion(this.db, this.userId, id, versionId)) throw ApiError.notFound('Version not found')
+  }
+
+  async restoreNoteVersion(id: string, versionId: string): Promise<{ note: InknoteNoteMeta; pages: InknotePageDto[] }> {
+    const release = await this.noteLease(id)
+    try {
+      const current = await this.getNoteWithPages(id, 'all')
+      if (!current) throw ApiError.notFound('Note not found')
+      const version = await readInknoteNoteVersion(this.db, this.userId, id, versionId)
+      if (!Array.isArray(version.pages)) throw new ApiError(500, 'internal', 'The saved version is damaged')
+      await this.replaceNoteUnlocked(id, {
+        baseRev: current.note.rev,
+        title: version.title,
+        notebookId: version.notebookId,
+        paper: version.paper,
+        pageWidth: version.pageWidth,
+        pageHeight: version.pageHeight,
+        colorTag: version.colorTag,
+        pinned: version.pinned,
+        pages: version.pages,
+      })
+      return (await this.getNoteWithPages(id, 'all'))!
+    } finally {
+      await release()
+    }
+  }
 
   async createPage(noteId: string, input: { id?: string; afterPageId?: string; content?: string } = {}): Promise<{ page: InknotePageDto; created: boolean }> {
     const release = await this.noteLease(noteId)

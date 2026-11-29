@@ -4,6 +4,7 @@ import type {
   InknoteLibraryResponse,
   InknoteNoteResponse,
   InknoteNoteReplaceBody,
+  InknoteNoteVersion,
   InknotePageSaveResponse,
   InknoteSearchResponse,
   InknoteSettingsResponse,
@@ -52,6 +53,10 @@ export const inknoteApi = {
   restoreNote: (id: string) => request<InknoteNoteMeta>(`${BASE}/notes/${id}/restore`, { method: 'POST' }),
   purgeNote: (id: string) => request<{ purged: true }>(`${BASE}/notes/${id}/purge`, { method: 'DELETE' }),
   duplicateNote: (id: string, title?: string) => request<InknoteNoteResponse>(`${BASE}/notes/${id}/duplicate`, { method: 'POST', body: { title } }),
+  versions: (noteId: string) => request<{ versions: InknoteNoteVersion[] }>(`${BASE}/notes/${noteId}/versions`),
+  createVersion: (noteId: string, label?: string) => request<InknoteNoteVersion>(`${BASE}/notes/${noteId}/versions`, { method: 'POST', body: label ? { label } : {} }),
+  deleteVersion: (noteId: string, versionId: string) => request<{ deleted: true }>(`${BASE}/notes/${noteId}/versions/${versionId}`, { method: 'DELETE' }),
+  restoreVersion: (noteId: string, versionId: string) => request<InknoteNoteResponse>(`${BASE}/notes/${noteId}/versions/${versionId}/restore`, { method: 'POST' }),
 
   createPage: (noteId: string, input: { id?: string; afterPageId?: string; content?: string } = {}) =>
     request<InknotePage>(`${BASE}/notes/${noteId}/pages`, { method: 'POST', body: input }),

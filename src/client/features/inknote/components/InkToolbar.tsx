@@ -7,6 +7,7 @@ import {
   CircleDashed,
   Eraser,
   Files,
+  History,
   Highlighter,
   LassoSelect,
   Layers,
@@ -70,7 +71,7 @@ function toolLabel(tool: InknoteTool): string {
   return t((entry?.labelKey ?? 'inknote.tool.ballpen') as MessageKey)
 }
 
-export function InkToolbar({ tool, onChange, onPages, onLayers, onSettings, onRecord, onRead, onMarkup, onStickers, onAi, onUndo, onRedo, canUndo, canRedo, orientation = 'horizontal', favorites = [], showFavorites = false, onApplyFavorite, onSaveFavorite }: {
+export function InkToolbar({ tool, onChange, onPages, onLayers, onSettings, onRecord, onRead, onMarkup, onStickers, onVersions, onAi, onUndo, onRedo, canUndo, canRedo, orientation = 'horizontal', favorites = [], showFavorites = false, onApplyFavorite, onSaveFavorite }: {
   tool: InknoteToolState
   onUndo: () => void
   onRedo: () => void
@@ -84,6 +85,7 @@ export function InkToolbar({ tool, onChange, onPages, onLayers, onSettings, onRe
   onRead: () => void
   onMarkup: () => void
   onStickers: () => void
+  onVersions: () => void
   onAi: () => void
   orientation?: 'horizontal' | 'vertical'
   favorites?: readonly InknoteFavorite[]
@@ -283,6 +285,7 @@ export function InkToolbar({ tool, onChange, onPages, onLayers, onSettings, onRe
         <TooltipIconButton label={t('inknote.action.read')} size="sm" tooltipSide={vertical ? 'right' : 'bottom'} onClick={onRead}><Volume2 size={15} /></TooltipIconButton>
         <TooltipIconButton label={t('inknote.action.markup')} size="sm" tooltipSide={vertical ? 'right' : 'bottom'} onClick={onMarkup}><Pencil size={15} /></TooltipIconButton>
         <TooltipIconButton label={t('inknote.sticker.title')} size="sm" tooltipSide={vertical ? 'right' : 'bottom'} onClick={onStickers}><Smile size={15} /></TooltipIconButton>
+        <TooltipIconButton label={t('inknote.versions.title')} size="sm" tooltipSide={vertical ? 'right' : 'bottom'} onClick={onVersions}><History size={15} /></TooltipIconButton>
       </div>
       <span className={divider} />
       <div className={cn('flex shrink-0 items-center gap-0.5', vertical && 'flex-col')} role="group" aria-label={t('inknote.toolbar.group.note')}>

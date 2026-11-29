@@ -46,6 +46,14 @@ export interface InknoteNoteReplaceBody {
   pages: Array<{ id: string; content: string }>
 }
 
+export interface InknoteNoteVersion {
+  id: string
+  label: string
+  title: string
+  pageCount: number
+  createdAt: number
+}
+
 export interface InknotePageSaveResponse {
   rev: number
   updatedAt: number

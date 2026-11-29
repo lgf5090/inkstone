@@ -203,6 +203,34 @@ inknoteRoutes.get('/notes/:id', async (c) => {
   return c.json(response)
 })
 
+inknoteRoutes.get('/notes/:id/versions', async (c) => {
+  return c.json({ versions: await storeFor(c).listNoteVersions(requiredId(c.req.param('id'), 'id')) })
+})
+
+inknoteRoutes.post('/notes/:id/versions', async (c) => {
+  const body = await readJson<JsonBody>(c, SMALL_BODY_LIMIT)
+  const version = await storeFor(c).createNoteVersion(
+    requiredId(c.req.param('id'), 'id'),
+    optionalText(body.label, 'label', 120),
+  )
+  return c.json(version, 201)
+})
+
+inknoteRoutes.delete('/notes/:id/versions/:versionId', async (c) => {
+  await storeFor(c).deleteNoteVersion(
+    requiredId(c.req.param('id'), 'id'),
+    requiredId(c.req.param('versionId'), 'versionId'),
+  )
+  return c.json({ deleted: true })
+})
+
+inknoteRoutes.post('/notes/:id/versions/:versionId/restore', async (c) => {
+  return c.json(await storeFor(c).restoreNoteVersion(
+    requiredId(c.req.param('id'), 'id'),
+    requiredId(c.req.param('versionId'), 'versionId'),
+  ))
+})
+
 inknoteRoutes.post('/notes', async (c) => {
   const body = await readJson<JsonBody>(c, SMALL_BODY_LIMIT)
   if (body.pages !== undefined) {
