@@ -580,13 +580,13 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - [x] UI-06 录音关闭竞态（`c36378028`；8 项录音 hook 测试含 starting 取消，外部 Chrome 关闭后面板消失且音轨 ended）
 - [x] UI-07 画布对象键盘层（`8951cab0d`；外部 Chrome 无指针完成文字选择、Enter 编辑、方向键移动、Delete 删除与撤销通过）
 - [x] UI-08 演示焦点/空格/触控（`8951cab0d`；外部 Chrome 背景 inert、焦点在层内、Tab 循环、按钮空格不翻页、舞台空格翻页、色球 24px、关闭焦点回“更多”通过）
-- [ ] UI-09 保存失败不伪成功
-- [ ] UI-10 冲突保护状态
+- [x] UI-09 保存失败不伪成功（`c36378028`；saveAll 结果测试通过，外部 Chrome 离线 Ctrl+S 仅提示“保存失败”）
+- [x] UI-10 冲突保护状态（`c36378028`；外部 Chrome 重新加载 500 后冲突横幅与本地草稿均保留，并提示服务器错误）
 - [x] UI-11 危险操作确认（`c36378028`；外部 Chrome 丢弃草稿显示危险确认，取消后草稿保留；录音删除接入确认）
-- [ ] UI-12 打开 loading/error
+- [x] UI-12 打开 loading/error（`c36378028`；外部 Chrome 延迟 GET 期间显示 loading，失败后显示全局错误与重试）
 - [x] UI-13 请求失败不伪装空态（`b3755ac49`；外部 Chrome 搜索/录音 500 均显示错误而非空态）
 - [x] UI-14 tablist/toolbar 键盘（`442b65dce`；8 项相关测试、类型检查、a11y/hooks/eslint 通过；外部 Chrome 工具方向键与设置 Arrow/Home/End 通过）
-- [ ] UI-15 PDF 导出关闭取消
+- [x] UI-15 PDF 导出关闭取消（`c36378028`；外部 Chrome 导出中 ESC 不关闭，取消后提示“已取消导出”且保留对话框）
 - [x] UI-16 设置抽屉滚动（`442b65dce`；外部 Chrome 360×400 主体 scrollTop 286、scrollHeight 642、导航 top 恒为 44）
 - [x] UI-17 演示顶栏/旋转适配（`2bc4b3844`；外部 Chrome 667px 顶栏 scrollWidth 696、退出可达，旋转 667→844 后标注画布 635→812）
 - [x] UI-18 触控目标与 hover 操作（`2bc4b3844`；外部 Chrome 粗指针页面操作 opacity 1、页面/裁剪手柄计算尺寸均 24px）
