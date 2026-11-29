@@ -535,16 +535,16 @@ UI 根据能力隐藏/禁用功能，并显示原因；不要让用户点击后�
 
 | 任务 ID | 状态 | 依赖 | 交付物 | 验收 |
 |---|---|---|---|---|
-| SAFE-01 | TODO | 无 | `executeQuery` 单语句边界；explain 只读校验；D1 响应数量校验 | SEC-01 测试全部通过；只读无法写库 |
-| SAFE-02 | TODO | 无 | Turso URL 规范化，拒绝 `authToken/tls=0` | URL 凭据不明文入库；TLS 始终开启 |
-| SAFE-03 | TODO | SAFE-01 | 写分类补 `ANALYZE`、PRAGMA 赋值、REPLACE/UPSERT | `/query`、batch、transaction、本地驱动一致 |
-| DATA-STOP-01 | TODO | 无 | 远端依赖 FK 时禁止自动重建；manual 提示 | CASCADE/SET NULL/NO ACTION 测试 |
-| DATA-STOP-02 | TODO | DATA-STOP-01 | 全依赖图、原生 rename、提交前校验 | FK/视图/触发器 round-trip |
-| DATA-STOP-03 | TODO | 无 | 安全 row identity、`rowsAffected===1` | 可空主键/遮蔽 rowid/冲突测试 |
-| DATA-STOP-04 | TODO | 无 | 拒绝事务控制语句，恢复 FK 原状态 | 部分提交复现消失 |
-| UI-STOP-01 | TODO | 无 | Compare 结果绑定目标身份并锁定输入 | A→B 竞态测试 |
+| SAFE-01 | DONE | 无 | `executeQuery` 单语句边界；explain 只读校验；D1 响应数量校验 | SEC-01 测试全部通过；只读无法写库 |
+| SAFE-02 | DONE | 无 | Turso URL 规范化，拒绝 `authToken/tls=0` | URL 凭据不明文入库；TLS 始终开启 |
+| SAFE-03 | DONE | SAFE-01 | 写分类补 `ANALYZE`、PRAGMA 赋值、REPLACE/UPSERT | `/query`、batch、transaction、本地驱动一致 |
+| DATA-STOP-01 | DONE | 无 | 远端依赖 FK 时禁止自动重建；manual 提示 | CASCADE/SET NULL/NO ACTION 测试 |
+| DATA-STOP-02 | DONE | DATA-STOP-01 | 全依赖图、原生 rename、提交前校验 | FK/视图/触发器 round-trip |
+| DATA-STOP-03 | DONE | 无 | 安全 row identity、`rowsAffected===1` | 可空主键/遮蔽 rowid/冲突测试 |
+| DATA-STOP-04 | DONE | 无 | 拒绝事务控制语句，恢复 FK 原状态 | 部分提交复现消失 |
+| UI-STOP-01 | DONE | 无 | Compare 结果绑定目标身份并锁定输入 | A→B 竞态测试 |
 | UI-STOP-02 | TODO | 无 | 空串/NULL 三态、 dirty diff | 无修改保存不变值 |
-| UI-STOP-03 | TODO | 无 | Schema request sequence | A/B 乱序测试 |
+| UI-STOP-03 | DONE | 无 | Schema request sequence | A/B 乱序测试 |
 | UI-STOP-04 | TODO | 无 | 数据表 dirty 导航守卫 | 排序/筛选/翻页/关 tab 测试 |
 
 **Phase 0 出口条件**：所有 P0 有失败测试和修复提交；真实 D1 测试库验证 `explain_query` 不执行第二条写语句；SQLite FK/row identity/transaction 探针转为自动化测试。
@@ -738,18 +738,17 @@ npm run build
 
 ### 11.3 续做入口
 
-**下一步推荐：`SAFE-01`。**
+**下一步推荐：完成 Phase 1 剩余的 `UI-STOP-02`、`DATA-FIX-02/05/07/08`、`UI-FIX-01/03/04`。**
 
-理由：它是唯一可让只读 AI/MCP 权限直接变成写权限的 P0，且修复面相对集中，可先建立下游所有任务依赖的单语句执行边界。
+理由：Phase 0 的 P0 数据止损、参数绑定、严格 CSV、Schema 无损和资源预算已有提交；当前剩余工作集中在三驱动类型契约、数据编辑草稿与异步请求身份，是 Phase 2/3 的前置条件。
 
 续做时无需重新通读全部源码：
 
-1. 阅读 §4 `SEC-01`；
-2. 阅读 `src/worker/development/database/query.ts:291-309`、`d1.ts:123-147`、`tool-core.ts:42-43`、`executor.ts:145-147`；
-3. 先新增 `development-database-security-boundary.test.ts`；
-4. 修实现，运行该测试和数据库全套测试；
-5. 更新 §11.2 状态、Commit、验证证据；
-6. 再推进 `DATA-STOP-01`。
+1. 对照 §11.2 的 TODO 项和对应 Phase 任务行；
+2. 先读取该任务列出的实现与测试文件，不重复全库审计；
+3. 每个任务独立修改、运行针对性测试、ESLint 与测试类型检查；
+4. 提交后立即回填 §11.2 的 Commit 和验证证据，并同步对应 Phase 状态；
+5. Phase 1 出口条件满足后再推进 Phase 2 的 A11Y/响应式，随后进入 Phase 3/4。
 
 ### 11.4 提交规范
 
