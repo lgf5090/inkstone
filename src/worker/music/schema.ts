@@ -32,6 +32,9 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     r2_key TEXT,
     source TEXT NOT NULL DEFAULT '',
     source_quality TEXT NOT NULL DEFAULT '',
+    gain_db REAL NOT NULL DEFAULT 0,
+    peak REAL NOT NULL DEFAULT 0,
+    loudness_source TEXT NOT NULL DEFAULT '',
     program_id TEXT NOT NULL DEFAULT '',
     description TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
@@ -366,7 +369,7 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
   music_track: [
     'user_id', 'id', 'provider', 'provider_id', 'kind', 'title', 'artists', 'album', 'album_id',
     'cover_url', 'cover_key', 'duration_ms', 'format', 'bitrate', 'size', 'sha256', 'r2_key',
-    'source', 'source_quality', 'program_id', 'description', 'created_at', 'updated_at',
+    'source', 'source_quality', 'gain_db', 'peak', 'loudness_source', 'program_id', 'description', 'created_at', 'updated_at',
   ],
   music_playback_state: ['user_id', 'track_id', 'position_ms', 'duration_ms', 'updated_at'],
   music_playlist: [

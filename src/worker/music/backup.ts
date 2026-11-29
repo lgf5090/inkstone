@@ -95,7 +95,7 @@ export async function readBackupMusic(db: D1Database, userId: string): Promise<s
       db.prepare(
         `SELECT id, provider, provider_id, kind, title, artists, album, album_id, cover_url,
                 cover_key, duration_ms, format, bitrate, size, sha256, r2_key, source,
-                source_quality, program_id, description, created_at, updated_at
+                source_quality, gain_db, peak, loudness_source, program_id, description, created_at, updated_at
            FROM music_track WHERE user_id = ?1 ORDER BY created_at, id`,
       ).bind(userId).all<MusicBackupReadRows['tracks'][number]>(),
       db.prepare(
@@ -235,7 +235,7 @@ function trackStatements(
     `INSERT OR IGNORE INTO music_track (
        user_id, id, provider, provider_id, kind, title, artists, album, album_id, cover_url,
        cover_key, duration_ms, format, bitrate, size, sha256, r2_key, source, source_quality,
-       program_id, description, created_at, updated_at
+       gain_db, peak, loudness_source, program_id, description, created_at, updated_at
      )
      SELECT ?1,
        json_extract(j.value, '$.id'),
@@ -256,6 +256,9 @@ function trackStatements(
        json_extract(j.value, '$.r2Key'),
        json_extract(j.value, '$.source'),
        json_extract(j.value, '$.sourceQuality'),
+       COALESCE(json_extract(j.value, '$.gainDb'), 0),
+       COALESCE(json_extract(j.value, '$.peak'), 0),
+       COALESCE(json_extract(j.value, '$.loudnessSource'), ''),
        json_extract(j.value, '$.programId'),
        json_extract(j.value, '$.description'),
        json_extract(j.value, '$.createdAt'),

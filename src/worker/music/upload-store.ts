@@ -553,6 +553,9 @@ export async function completeMusicUpload(
         coverKey: snapshot.upload.coverKey ?? undefined,
         source: 'upload',
         sourceQuality: 'original',
+        gainDb: snapshot.metadata.gainDb,
+        peak: snapshot.metadata.peak,
+        loudnessSource: snapshot.metadata.loudnessSource ?? undefined,
       })
       await musicStore.registerObject({
         r2Key,

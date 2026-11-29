@@ -63,6 +63,18 @@ describe('music track snapshots', () => {
     expect(count('music_track')).toBe(1)
   })
 
+  it('persists embedded loudness and preserves it when a refresh omits the tags', async () => {
+    const first = await createTrack({ gainDb: -6.5, peak: 0.92, loudnessSource: 'replaygain' })
+    expect(first).toMatchObject({ gainDb: -6.5, peak: 0.92, loudnessSource: 'replaygain' })
+    const refreshed = await createTrack({ title: 'Refreshed' })
+    expect(refreshed).toMatchObject({ gainDb: -6.5, peak: 0.92, loudnessSource: 'replaygain' })
+
+    const batch = await store.upsertTracks([
+      trackInput({ provider: 'upload', providerId: 'r128', gainDb: -8.2, peak: 1.4, loudnessSource: 'r128' }),
+    ])
+    expect(batch[0]).toMatchObject({ gainDb: -8.2, peak: 1.4, loudnessSource: 'r128' })
+  })
+
   it('backfills programme identity from a provider snapshot without overwriting an edited title', async () => {
     const first = await createTrack({ kind: 'podcast', providerId: '900', title: 'Edited title' })
     expect(first.programId).toBeUndefined()

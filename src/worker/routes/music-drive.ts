@@ -343,6 +343,9 @@ musicDriveRoutes.post('/imported/:trackId/metadata', async (c) => {
       durationMs,
       bitrate,
       coverKey,
+      gainDb: metadata.gainDb,
+      peak: metadata.peak,
+      loudnessSource: metadata.loudnessSource ?? undefined,
     })
   } catch (error) {
     if (coverKey !== previousCoverKey) {

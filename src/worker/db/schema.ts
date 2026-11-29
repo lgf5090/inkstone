@@ -5352,6 +5352,21 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
       )`,
     ],
   },
+  {
+    version: 485,
+    skipIfColumnExists: { table: 'music_track', column: 'gain_db' },
+    statements: [`ALTER TABLE music_track ADD COLUMN gain_db REAL NOT NULL DEFAULT 0`],
+  },
+  {
+    version: 486,
+    skipIfColumnExists: { table: 'music_track', column: 'peak' },
+    statements: [`ALTER TABLE music_track ADD COLUMN peak REAL NOT NULL DEFAULT 0`],
+  },
+  {
+    version: 487,
+    skipIfColumnExists: { table: 'music_track', column: 'loudness_source' },
+    statements: [`ALTER TABLE music_track ADD COLUMN loudness_source TEXT NOT NULL DEFAULT ''`],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

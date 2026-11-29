@@ -51,12 +51,12 @@ export const MUSIC_PAGE_LIMIT_MAX = 100
 
 const TRACK_COLUMNS = `user_id, id, provider, provider_id, kind, title, artists, album, album_id,
   cover_url, cover_key, duration_ms, format, bitrate, size, sha256, r2_key, source, source_quality,
-  program_id, description, created_at, updated_at`
+  gain_db, peak, loudness_source, program_id, description, created_at, updated_at`
 
 const TRACK_COLUMNS_T = `t.user_id, t.id, t.provider, t.provider_id, t.kind, t.title, t.artists,
   t.album, t.album_id, t.cover_url, t.cover_key, t.duration_ms, t.format, t.bitrate, t.size,
-  t.sha256, t.r2_key, t.source, t.source_quality, t.program_id, t.description, t.created_at,
-  t.updated_at`
+  t.sha256, t.r2_key, t.source, t.source_quality, t.gain_db, t.peak, t.loudness_source,
+  t.program_id, t.description, t.created_at, t.updated_at`
 
 function toInteger(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) return Math.trunc(value)
@@ -116,6 +116,9 @@ export interface MusicTrackInput {
   r2Key?: string | null
   source?: string
   sourceQuality?: string
+  gainDb?: number
+  peak?: number
+  loudnessSource?: 'replaygain' | 'r128'
   programId?: string
   description?: string
   /** Zero means a provider snapshot; a saved row carries its own update time. */
@@ -289,6 +292,9 @@ interface TrackRow {
   r2_key: string | null
   source: string
   source_quality: string
+  gain_db: number
+  peak: number
+  loudness_source: string
   program_id: string
   description: string
   created_at: number
@@ -489,6 +495,11 @@ function toTrack(row: TrackRow): MusicTrack {
     r2Key: row.r2_key,
     source: row.source,
     sourceQuality: row.source_quality,
+    gainDb: row.gain_db,
+    peak: row.peak,
+    loudnessSource: row.loudness_source === 'replaygain' || row.loudness_source === 'r128'
+      ? row.loudness_source
+      : undefined,
     ...(row.program_id ? { programId: row.program_id } : {}),
     ...(row.description ? { description: row.description } : {}),
     createdAt: row.created_at,
@@ -642,6 +653,9 @@ export class MusicStore {
       durationMs: number
       bitrate: number | null
       coverKey: string
+      gainDb?: number
+      peak?: number
+      loudnessSource?: 'replaygain' | 'r128'
     },
   ): Promise<MusicTrack | null> {
     const current = await this.getTrack(id)
@@ -649,7 +663,7 @@ export class MusicStore {
     await this.db.prepare(
       `UPDATE music_track SET
          title = ?3, artists = ?4, album = ?5, duration_ms = ?6, bitrate = ?7, cover_key = ?8,
-         updated_at = ?9
+         gain_db = ?9, peak = ?10, loudness_source = ?11, updated_at = ?12
        WHERE user_id = ?1 AND id = ?2`,
     ).bind(
       this.userId,
@@ -660,6 +674,9 @@ export class MusicStore {
       patch.durationMs,
       patch.bitrate,
       patch.coverKey,
+      patch.gainDb ?? current.gainDb ?? 0,
+      patch.peak ?? current.peak ?? 0,
+      patch.loudnessSource ?? current.loudnessSource ?? '',
       Date.now(),
     ).run()
     return this.getTrack(id)
@@ -798,14 +815,17 @@ export class MusicStore {
       const r2Key = input.r2Key === undefined ? existing.r2_key : input.r2Key
       const source = input.source ?? (existing.source || input.provider)
       const sourceQuality = input.sourceQuality ?? existing.source_quality
+      const gainDb = input.gainDb ?? existing.gain_db
+      const peak = input.peak ?? existing.peak
+      const loudnessSource = input.loudnessSource ?? (existing.loudness_source || undefined)
       const programId = input.programId ?? existing.program_id
       const description = input.description ?? existing.description
       await this.db.prepare(
         `UPDATE music_track SET
            kind = ?3, title = ?4, artists = ?5, album = ?6, album_id = ?7, cover_url = ?8,
            cover_key = ?9, duration_ms = ?10, format = ?11, bitrate = ?12, size = ?13,
-           sha256 = ?14, r2_key = ?15, source = ?16, source_quality = ?17, program_id = ?18,
-           description = ?19, updated_at = ?20
+           sha256 = ?14, r2_key = ?15, source = ?16, source_quality = ?17, gain_db = ?18,
+           peak = ?19, loudness_source = ?20, program_id = ?21, description = ?22, updated_at = ?23
          WHERE user_id = ?1 AND id = ?2`,
       ).bind(
         this.userId,
@@ -825,6 +845,9 @@ export class MusicStore {
         r2Key,
         source,
         sourceQuality,
+        gainDb,
+        peak,
+        loudnessSource ?? '',
         programId,
         description,
         now,
@@ -835,7 +858,7 @@ export class MusicStore {
     const id = input.id ?? newId()
     await this.db.prepare(
       `INSERT INTO music_track (${TRACK_COLUMNS})
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)`,
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)`,
     ).bind(
       this.userId,
       id,
@@ -856,6 +879,9 @@ export class MusicStore {
       input.r2Key ?? null,
       input.source ?? input.provider,
       input.sourceQuality ?? '',
+      input.gainDb ?? 0,
+      input.peak ?? 0,
+      input.loudnessSource ?? '',
       input.programId ?? '',
       input.description ?? '',
       now,
@@ -900,8 +926,8 @@ export class MusicStore {
           `UPDATE music_track SET
              kind = ?3, title = ?4, artists = ?5, album = ?6, album_id = ?7, cover_url = ?8,
              cover_key = ?9, duration_ms = ?10, format = ?11, bitrate = ?12, size = ?13,
-             sha256 = ?14, r2_key = ?15, source = ?16, source_quality = ?17, program_id = ?18,
-             description = ?19, updated_at = ?20
+             sha256 = ?14, r2_key = ?15, source = ?16, source_quality = ?17, gain_db = ?18,
+             peak = ?19, loudness_source = ?20, program_id = ?21, description = ?22, updated_at = ?23
            WHERE user_id = ?1 AND id = ?2`,
         ).bind(
           this.userId,
@@ -921,6 +947,9 @@ export class MusicStore {
           input.r2Key === undefined ? row.r2_key : input.r2Key,
           input.source ?? (row.source || input.provider),
           input.sourceQuality ?? row.source_quality,
+          input.gainDb ?? row.gain_db,
+          input.peak ?? row.peak,
+          input.loudnessSource ?? row.loudness_source,
           input.programId ?? row.program_id,
           input.description ?? row.description,
           now,
@@ -934,7 +963,7 @@ export class MusicStore {
       const now = Date.now()
       statements.push(this.db.prepare(
         `INSERT INTO music_track (${TRACK_COLUMNS})
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)`,
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)`,
       ).bind(
         this.userId,
         id,
@@ -955,6 +984,9 @@ export class MusicStore {
         input.r2Key ?? null,
         input.source ?? input.provider,
         input.sourceQuality ?? '',
+        input.gainDb ?? 0,
+        input.peak ?? 0,
+        input.loudnessSource ?? '',
         input.programId ?? '',
         input.description ?? '',
         now,

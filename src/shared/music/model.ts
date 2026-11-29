@@ -104,6 +104,9 @@ export interface MusicTrack {
   r2Key: string | null
   source: string
   sourceQuality: string
+  gainDb?: number
+  peak?: number
+  loudnessSource?: 'replaygain' | 'r128'
   /** The Netease programme id of a podcast episode; absent for every other kind. */
   programId?: string
   /** The provider's description of a podcast episode; absent for every other kind. */

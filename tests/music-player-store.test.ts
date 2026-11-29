@@ -335,6 +335,20 @@ describe('music player store', () => {
     expect(probe).not.toHaveBeenCalled()
   })
 
+  it('uses embedded ReplayGain for local normalization without a network probe', async () => {
+    const local = track('loud-local', {
+      provider: 'upload', source: 'upload', updatedAt: 1, gainDb: -6, peak: 0.9, loudnessSource: 'replaygain',
+    })
+    useMusicSettings.getState().setLocal({ normalize: true })
+    const probe = vi.spyOn(musicApi, 'mediaProbe')
+
+    await expect(useMusicPlayer.getState().playTrack(local)).resolves.toBe(true)
+    expect(engineMock.play.mock.calls.at(-1)?.[0]).toMatchObject({
+      normalizationGain: Math.pow(10, -6 / 20),
+    })
+    expect(probe).not.toHaveBeenCalled()
+  })
+
   it('fails explicitly when a missing offline track is played without a network', async () => {
     const offline = track('missing', { provider: 'upload', source: 'upload', updatedAt: 1 })
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)

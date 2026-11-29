@@ -32,6 +32,8 @@ const MAX_ARTISTS = 20
 const MAX_ALBUM_CHARS = 300
 const MAX_DURATION_MS = 24 * 60 * 60 * 1000
 const MAX_BITRATE = 2_000_000
+const MAX_GAIN_DB = 60
+const MAX_PEAK = 4
 const MAX_FILENAME_CHARS = 180
 
 export interface MusicUploadMetadata {
@@ -40,6 +42,9 @@ export interface MusicUploadMetadata {
   album: string
   durationMs: number
   bitrate: number | null
+  gainDb: number
+  peak: number
+  loudnessSource: 'replaygain' | 'r128' | null
   /** Embedded lyrics; empty means none. Kept below the lyric cache ceiling. */
   lyrics: string
 }
@@ -104,6 +109,11 @@ export function sanitizeUploadMetadata(raw: unknown, fallbackTitle: string): Mus
     ? Math.trunc(record.bitrate)
     : null
   const lyrics = typeof record.lyrics === 'string' ? record.lyrics.trim().slice(0, 20_000) : ''
+  const gainDb = typeof record.gainDb === 'number' && Number.isFinite(record.gainDb) ? record.gainDb : 0
+  const peak = typeof record.peak === 'number' && Number.isFinite(record.peak) ? record.peak : 0
+  const loudnessSource = record.loudnessSource === 'replaygain' || record.loudnessSource === 'r128'
+    ? record.loudnessSource
+    : null
 
   return {
     title: truncateText(rawTitle || fallbackTitle, MAX_TITLE_CHARS) || 'Untitled',
@@ -111,6 +121,9 @@ export function sanitizeUploadMetadata(raw: unknown, fallbackTitle: string): Mus
     album: truncateText(rawAlbum, MAX_ALBUM_CHARS),
     durationMs: Math.min(MAX_DURATION_MS, Math.max(0, duration)),
     bitrate: bitrate !== null && bitrate >= 0 && bitrate <= MAX_BITRATE ? bitrate : null,
+    gainDb: Math.max(-MAX_GAIN_DB, Math.min(MAX_GAIN_DB, gainDb)),
+    peak: Math.max(0, Math.min(MAX_PEAK, peak)),
+    loudnessSource,
     lyrics,
   }
 }

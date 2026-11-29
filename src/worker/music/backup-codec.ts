@@ -143,6 +143,9 @@ interface TrackBackupRow {
   r2_key: string | null
   source: string
   source_quality: string
+  gain_db: number
+  peak: number
+  loudness_source: string
   program_id: string
   description: string
   created_at: number
@@ -410,6 +413,9 @@ function parseTrack(value: unknown, index: number, userId: string): MusicTrack {
     r2Key,
     source: optionalText(row.source, SOURCE_MAX, `Track ${index + 1} source`),
     sourceQuality: optionalText(row.sourceQuality, SOURCE_MAX, `Track ${index + 1} sourceQuality`),
+    gainDb: typeof row.gainDb === 'number' && Number.isFinite(row.gainDb) ? Math.max(-60, Math.min(60, row.gainDb)) : 0,
+    peak: typeof row.peak === 'number' && Number.isFinite(row.peak) ? Math.max(0, Math.min(4, row.peak)) : 0,
+    loudnessSource: row.loudnessSource === 'replaygain' || row.loudnessSource === 'r128' ? row.loudnessSource : undefined,
     programId: optionalText(row.programId, PROVIDER_ID_MAX, `Track ${index + 1} programId`),
     description: optionalText(row.description, DESCRIPTION_MAX, `Track ${index + 1} description`),
     createdAt: optionalTimestamp(row.createdAt, `Track ${index + 1} createdAt`),
@@ -946,6 +952,11 @@ function toBackupTrack(row: TrackBackupRow): MusicTrack {
     r2Key: row.r2_key || null,
     source: row.source,
     sourceQuality: row.source_quality,
+    gainDb: row.gain_db,
+    peak: row.peak,
+    loudnessSource: row.loudness_source === 'replaygain' || row.loudness_source === 'r128'
+      ? row.loudness_source
+      : undefined,
     ...(row.program_id ? { programId: row.program_id } : {}),
     ...(row.description ? { description: row.description } : {}),
     createdAt: row.created_at,

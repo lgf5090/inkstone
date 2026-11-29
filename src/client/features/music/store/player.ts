@@ -199,9 +199,9 @@ function clamp(value: number, min: number, max: number): number {
 export const NORMALIZATION_PREAMP_DB = 4
 
 /** The linear gain that brings a measured track as loud as others without clipping its peak. */
-export function normalizationGainFrom(gainDb: number, peak: number): number {
+export function normalizationGainFrom(gainDb: number, peak: number, preampDb = NORMALIZATION_PREAMP_DB): number {
   if (!Number.isFinite(gainDb) || (!gainDb && (!Number.isFinite(peak) || peak <= 0))) return 1
-  let gain = Math.pow(10, (gainDb + NORMALIZATION_PREAMP_DB) / 20)
+  let gain = Math.pow(10, (gainDb + preampDb) / 20)
   if (Number.isFinite(peak) && peak > 0) gain = Math.min(gain, 1 / peak)
   return Math.max(0.1, Math.min(4, gain))
 }
@@ -479,8 +479,8 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     }
     if (requestGeneration !== generation) return null
     let quality = track.sourceQuality || track.format || ''
-    let gainDb = 0
-    let peak = 0
+    let gainDb = track.gainDb ?? 0
+    let peak = track.peak ?? 0
     let preview = false
     let graphAllowed = true
     if (!offline && track.provider === 'netease' && !track.r2Key) {
@@ -512,7 +512,9 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
         rate: get().rate,
         equalizer: graphWanted,
         graphAllowed,
-        normalizationGain: prefs.normalize ? normalizationGainFrom(gainDb, peak) : 1,
+        normalizationGain: prefs.normalize
+          ? normalizationGainFrom(gainDb, peak, track.loudnessSource ? 0 : NORMALIZATION_PREAMP_DB)
+          : 1,
       },
       quality,
       gainDb,

@@ -463,6 +463,16 @@ describe('restore', () => {
     expect(afterPayload).toEqual(beforePayload)
   })
 
+  it('round-trips embedded loudness fields', async () => {
+    const saved = track('loudness', { gainDb: -6.5, peak: 0.92, loudnessSource: 'replaygain' })
+    await applyBackupMusic(db, USER, JSON.stringify(document({ tracks: [saved] })))
+    expect(await store.getTrack(saved.id)).toMatchObject({
+      gainDb: -6.5,
+      peak: 0.92,
+      loudnessSource: 'replaygain',
+    })
+  })
+
   it('is idempotent: importing the same document twice changes nothing', async () => {
     await seedFullLibrary()
     const text = (await readBackupMusic(db, USER))!
