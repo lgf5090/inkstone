@@ -118,6 +118,7 @@ import {
   WEBSSH_AI_SUMMARY_SCHEMA_STATEMENTS,
   WEBSSH_REQUIRED_TABLES,
   WEBSSH_SESSION_REGION_STATEMENTS,
+  WEBSSH_SECRET_LIFECYCLE_STATEMENTS,
   WEBSSH_SCHEMA_STATEMENTS,
 } from '../webssh/schema'
 import {
@@ -5546,6 +5547,10 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
            FROM scriptshub_files f WHERE f.user_id = scriptshub_snippets.user_id AND f.snippet_id = scriptshub_snippets.id
            ORDER BY f.position, f.created_at LIMIT 1), '')`,
     ],
+  },
+  {
+    version: 511,
+    statements: WEBSSH_SECRET_LIFECYCLE_STATEMENTS,
   },
 ]
 
