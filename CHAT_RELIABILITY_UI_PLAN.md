@@ -76,7 +76,7 @@
 
 - [x] P-01 可恢复备份（附件/脱敏配置/知识库/MCP）（`398e0b0d0`）
 - [ ] P-02 后台续跑与跨设备深度研究
-- [ ] P-03 消息级分支 DAG/树导航
+- [x] P-03 消息级分支 DAG/树导航（`e19184b49`）
 - [x] P-04 会话搜索质量（`edabd5f68`）
 - [x] P-05 安全产物预览（`ee58ab8ed`）
 - [x] P-06 数据/代码产出评估与最小实现（`cac84e782`）
@@ -90,6 +90,8 @@
 > P-04 使用 SQLite 字面量匹配和精确标题→标题子串→来源笔记→消息正文四级排序，保留 pinned 优先与 keyset 分页；不引入聊天 FTS5/BM25，避免在未证明需要时增加同步与存储成本。
 >
 > P-01 由 C-08 附件字节备份与配置 v2 共同交付：知识库/MCP 定义可恢复并重映射项目引用，Provider/MCP 凭据与 OAuth 状态永不导出，自定义参数整体省略；还原的 MCP 服务器停用且为 `ask`，工具/日志/隐私设置保留当前账号基线。
+>
+> P-03 采用“消息锚定 fork DAG”：复制型会话分支记录源消息与复制目标，消息行提供分支菜单，父/兄弟栏定位到对应消息；默认上下文仍走单一线性路径，不在同一会话内并行渲染多条路径。
 
 ### 0.5.1 多模态能力表
 
@@ -138,6 +140,7 @@
 - [x] 多模态边界回归（upload gate 8 + unreadable 9 + model target 15 + audio accept 6，共 38 用例，exit 0；视频始终明确不可读且不上传）
 - [x] 会话搜索回归（路由 13 + chat search 7 + omnisearch 14 用例，exit 0；Chrome 验证精确标题→标题子串→正文顺序；截图 `tmp/search-quality.png`）
 - [x] 可恢复配置回归（config transfer 9 + backup ceiling 7 用例，exit 0；Chrome 还原知识库/MCP、保持安全设置不变并确认 MCP 停用/ask；截图 `tmp/config-restore-data.png`）
+- [x] 消息分支回归（路由 3 + branch bar 5 + message branches 2 + schema 25，exit 0；Chrome 从源消息打开复制分支并定位成功；截图 `tmp/message-branches-menu.png`）
 - [x] UI 定向测试（基线 29 文件；修复后 8 文件 / 100 用例，覆盖 composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
 - [x] lint（聊天 ESLint + chat/app Stylelint，exit 0）
 - [x] 构建（Worker/client/blog/music 四阶段，exit 0）
