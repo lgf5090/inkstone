@@ -36,6 +36,7 @@ import {
 import { readStatsSummary, recordProxyStat } from '../development/xget/stats'
 import { isXgetProxyPath } from '../development/xget/paths'
 import { normalizeMethods, normalizeOrigins } from '../development/xget/settings-validation'
+import { addCorsHeaders, addSecurityHeaders } from '../development/xget/lib/utils/security'
 
 function requireOwner(c: Context<AppBindings>): void {
   if (c.get('user')?.role !== 'owner') {
@@ -150,13 +151,35 @@ function isCorsPreflight(c: Context<AppBindings>): boolean {
   )
 }
 
+function proxyErrorResponse(
+  c: Context<AppBindings>,
+  config: XgetConfig,
+  status: 401 | 429,
+  code: 'UNAUTHORIZED' | 'xget_rate_limited',
+  message: string,
+  headers: HeadersInit = {},
+): Response {
+  const responseHeaders = addCorsHeaders(new Headers(headers), c.req.raw, config)
+  addSecurityHeaders(responseHeaders)
+  responseHeaders.set('Cache-Control', 'private, no-store')
+  responseHeaders.set('Content-Type', 'application/json; charset=utf-8')
+  return new Response(JSON.stringify({ error: { code, message } }), {
+    status,
+    headers: responseHeaders,
+  })
+}
+
 function executionWaitUntil(
   c: Context<AppBindings>,
 ): ((task: Promise<unknown>) => void) | undefined {
   try {
     const executionCtx = c.executionCtx
     return (task) => executionCtx.waitUntil(task)
-  } catch {
+  } catch (error) {
+    console.warn(
+      '[xget] Execution context is unavailable; background writes will be awaited:',
+      error instanceof Error ? error.name : 'unknown error',
+    )
     return undefined
   }
 }
@@ -335,12 +358,12 @@ developmentXgetRoutes.use('*', async (c, next) => {
           await audit
         }
       }
-      return c.json(
-        {
-          success: false,
-          error: { code: 'xget_rate_limited', message: 'too many requests to the Xget proxy' },
-        },
+      return proxyErrorResponse(
+        c,
+        config,
         429,
+        'xget_rate_limited',
+        'too many requests to the Xget proxy',
         { 'Retry-After': String(limit.retryAfterSec) },
       )
     }
@@ -366,15 +389,12 @@ developmentXgetRoutes.use('*', async (c, next) => {
       } else {
         await audit
       }
-      return c.json(
-        {
-          success: false,
-          error: {
-            code: 'UNAUTHORIZED',
-            message: storedHash ? 'invalid proxy token' : 'anonymous access is disabled',
-          },
-        },
+      return proxyErrorResponse(
+        c,
+        config,
         401,
+        'UNAUTHORIZED',
+        storedHash ? 'invalid proxy token' : 'anonymous access is disabled',
       )
     }
   }

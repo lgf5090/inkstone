@@ -34,6 +34,8 @@ const XGET_ERROR_KEYS: Partial<Record<string, MessageKey>> = {
   xget_invalid_settings: 'development.xget.error.invalid_settings',
   xget_invalid_days: 'development.xget.error.invalid_days',
   xget_demo_readonly: 'development.xget.error.demo_readonly',
+  xget_rate_limited: 'development.xget.error.rate_limited',
+  UNAUTHORIZED: 'development.xget.error.unauthorized',
 }
 
 interface XgetErrorDetails {

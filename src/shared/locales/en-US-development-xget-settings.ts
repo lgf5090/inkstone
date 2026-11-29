@@ -95,4 +95,6 @@ export const EN_US_DEVELOPMENT_XGET_SETTINGS = {
   "development.xget.error.invalid_settings": "The settings values are invalid",
   "development.xget.error.invalid_days": "The stats range must be 1–{max} days or all",
   "development.xget.error.demo_readonly": "Xget is display-only in the demo",
+  "development.xget.error.rate_limited": "Too many Xget requests. Please retry later.",
+  "development.xget.error.unauthorized": "Xget access is denied. Check the proxy token or anonymous access setting.",
 } as const

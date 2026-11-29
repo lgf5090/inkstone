@@ -244,8 +244,17 @@ describe('Xget proxy API', () => {
 
   it('enforces the stored token for anonymous clients but lets a signed-in session through', async () => {
     await call('PUT', '/settings/token', { body: { token: 'token-12345678' } })
-    const missing = await call('GET', '/api/development/xget/gh/owner/repo/archive/main.zip', { user: null })
+    const missing = await call('GET', '/api/development/xget/gh/owner/repo/archive/main.zip', {
+      user: null,
+      headers: { Origin: 'https://app.example' },
+    })
     expect(missing.status).toBe(401)
+    expect(missing.headers.get('access-control-allow-origin')).toBe('*')
+    expect(missing.headers.get('x-frame-options')).toBe('DENY')
+    expect(missing.headers.get('cache-control')).toBe('private, no-store')
+    const deniedBody = await readJson<{ success?: boolean; error: { code: string } }>(missing)
+    expect(deniedBody.error.code).toBe('UNAUTHORIZED')
+    expect(deniedBody.success).toBeUndefined()
     const deniedAudit = sqlite
       .prepare("SELECT action, detail FROM development_xget_audit WHERE action = 'proxy.denied'")
       .get() as { action: string; detail: string } | undefined
@@ -339,13 +348,24 @@ describe('Xget proxy API', () => {
     })
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })))
 
-    const first = await call('GET', '/api/development/xget/gh/owner/repo/archive/main.zip', { user: null })
+    const first = await call('GET', '/api/development/xget/gh/owner/repo/archive/main.zip', {
+      user: null,
+      headers: { Origin: 'https://app.example' },
+    })
     expect(first.status).toBe(200)
 
-    const second = await call('GET', '/api/development/xget/gh/owner/repo/archive/main.zip', { user: null })
+    const second = await call('GET', '/api/development/xget/gh/owner/repo/archive/main.zip', {
+      user: null,
+      headers: { Origin: 'https://app.example' },
+    })
     expect(second.status).toBe(429)
     expect(second.headers.get('retry-after')).toBeTruthy()
-    expect((await readJson<{ error: { code: string } }>(second)).error.code).toBe('xget_rate_limited')
+    expect(second.headers.get('access-control-allow-origin')).toBe('*')
+    expect(second.headers.get('content-security-policy')).toContain("default-src 'none'")
+    expect(second.headers.get('cache-control')).toBe('private, no-store')
+    const limitedBody = await readJson<{ success?: boolean; error: { code: string } }>(second)
+    expect(limitedBody.error.code).toBe('xget_rate_limited')
+    expect(limitedBody.success).toBeUndefined()
 
     const audit = sqlite
       .prepare("SELECT actor, detail FROM development_xget_audit WHERE action = 'proxy.rate_limited'")

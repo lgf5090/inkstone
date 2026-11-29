@@ -95,4 +95,6 @@ export const ZH_CN_DEVELOPMENT_XGET_SETTINGS = {
   "development.xget.error.invalid_settings": "设置内容不合法",
   "development.xget.error.invalid_days": "统计范围需为 1–{max} 天或全部",
   "development.xget.error.demo_readonly": "演示模式不可修改 Xget 设置",
+  "development.xget.error.rate_limited": "Xget 请求过于频繁，请稍后重试。",
+  "development.xget.error.unauthorized": "Xget 访问被拒绝，请检查代理令牌或匿名访问设置。",
 } as const

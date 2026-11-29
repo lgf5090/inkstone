@@ -22,6 +22,12 @@ describe('the Xget error copy', () => {
     expect(describeXgetError(new ApiError(403, 'xget_demo_readonly', 'English'))).toBe(
       t('development.xget.error.demo_readonly'),
     )
+    expect(describeXgetError(new ApiError(429, 'xget_rate_limited', 'English'))).toBe(
+      t('development.xget.error.rate_limited'),
+    )
+    expect(describeXgetError(new ApiError(401, 'UNAUTHORIZED', 'English'))).toBe(
+      t('development.xget.error.unauthorized'),
+    )
   })
 
   it('does not append the raw English server detail for unknown xget codes', () => {
