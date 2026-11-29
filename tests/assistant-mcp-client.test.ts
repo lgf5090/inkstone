@@ -119,6 +119,21 @@ describe('bounded MCP responses', () => {
     vi.unstubAllGlobals()
   })
 
+  it('links the owning turn signal into the MCP handshake', async () => {
+    const controller = new AbortController()
+    let requestSignal: AbortSignal | undefined
+    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => {
+      requestSignal = init?.signal ?? undefined
+      return new Promise<Response>((_resolve, reject) => {
+        requestSignal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
+      })
+    }))
+    const pending = mcpInitialize('https://mcp.example.test/mcp', {}, 30, 'streamableHttp', controller.signal)
+    await vi.waitFor(() => expect(requestSignal).toBeDefined())
+    controller.abort()
+    await expect(pending).rejects.toThrow('too long')
+  })
+
   it('cancels a streamable JSON response as soon as it crosses the byte cap', async () => {
     let cancelled = false
     vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream<Uint8Array>({

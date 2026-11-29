@@ -852,8 +852,9 @@ export class AssistantRunner {
             serverIds: project.mcpServerIds,
             forceApproval: project.mcpMode === 'manual',
             off: project.mcpMode === 'off',
+            signal: this.turnSignal ?? undefined,
           }
-        : undefined)
+        : { signal: this.turnSignal ?? undefined })
       // A turn that may call nothing gets no vendor search either: on the wire that one is a tool, and an
       // answer that quietly cites pages the reader never let this turn look up is the failure the flag
       // exists to prevent.

@@ -26,6 +26,7 @@ import { withMcpOAuthHeaders } from './mcp-oauth'
 
 /** How many remote tools one turn may offer at all: their schemas travel with every request. */
 const MAX_EXTERNAL_TOOLS_PER_TURN = 24
+const MCP_DISCOVERY_CONCURRENCY = 4
 
 export interface ExternalTool {
   tool: AssistantMcpTool
@@ -66,29 +67,45 @@ async function visitListings(
   store: AssistantStore,
   servers: AssistantMcpServer[],
   visit: (server: AssistantMcpServer, session: McpSession, listing: McpToolListing) => void,
+  signal?: AbortSignal,
 ): Promise<{ problems: AssistantMcpProblem[] }> {
-  const problems: AssistantMcpProblem[] = []
-  for (const server of servers) {
-    const record = await store.mcpServerRecord(server.id)
-    if (!record) continue
-    let session: McpSession
-    try {
-      // The reader's own headers plus whatever token this server's authorization produced, resolved per
-      // server: an expired token is exchanged here, before the handshake, rather than failing the turn.
-      const headers = await withMcpOAuthHeaders(store, server.id, server.url, record.headers)
-      session = await mcpInitialize(server.url, headers, server.timeoutSeconds, server.transport)
-    } catch (error) {
-      // A refusal is not one thing: a server that answered 401 is asking for a login, and that is the one
-      // case this screen has a button for. The message goes to the reader; the status goes to the interface.
-      problems.push({
-        serverId: server.id,
-        label: server.label,
-        error: error instanceof Error ? error.message : 'unreachable',
-        needsAuthorization: error instanceof McpError && error.status === 401,
-      })
-      continue
+  type VisitResult =
+    | { server: AssistantMcpServer, session: McpSession, listing: McpToolListing }
+    | { problem: AssistantMcpProblem }
+  const results = new Array<VisitResult>(servers.length)
+  let next = 0
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      const index = next++
+      if (index >= servers.length) return
+      const server = servers[index]!
+      try {
+        const record = await store.mcpServerRecord(server.id)
+        if (!record) {
+          results[index] = { problem: { serverId: server.id, label: server.label, error: 'Server not found', needsAuthorization: false } }
+          continue
+        }
+        const headers = await withMcpOAuthHeaders(store, server.id, server.url, record.headers)
+        const session = await mcpInitialize(server.url, headers, server.timeoutSeconds, server.transport, signal)
+        const listing = await mcpListTools(session, server.id, server.label)
+        results[index] = { server, session, listing }
+      } catch (error) {
+        results[index] = {
+          problem: {
+            serverId: server.id,
+            label: server.label,
+            error: error instanceof Error ? error.message : 'unreachable',
+            needsAuthorization: error instanceof McpError && error.status === 401,
+          },
+        }
+      }
     }
-    visit(server, session, await mcpListTools(session, server.id, server.label))
+  }
+  await Promise.all(Array.from({ length: Math.min(MCP_DISCOVERY_CONCURRENCY, servers.length) }, () => worker()))
+  const problems: AssistantMcpProblem[] = []
+  for (const result of results) {
+    if ('problem' in result) problems.push(result.problem)
+    else visit(result.server, result.session, result.listing)
   }
   return { problems }
 }
@@ -101,7 +118,7 @@ async function visitListings(
  */
 export async function loadExternalTools(
   store: AssistantStore,
-  filter: { serverIds?: readonly string[]; forceApproval?: boolean; off?: boolean } = {},
+  filter: { serverIds?: readonly string[]; forceApproval?: boolean; off?: boolean; signal?: AbortSignal } = {},
 ): Promise<ExternalToolsResult> {
   const definitions: ToolDefinition[] = []
   const schemas: Record<string, Record<string, unknown>> = {}
@@ -155,7 +172,7 @@ export async function loadExternalTools(
         },
       } as ToolDefinition)
     }
-  })
+  }, filter.signal)
   problems.push(...failures)
 
   return { definitions, schemas, problems, called: () => calls }

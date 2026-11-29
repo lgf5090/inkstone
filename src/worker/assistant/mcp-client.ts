@@ -35,6 +35,8 @@ const CLIENT_NAME = 'Inkstone Assistant'
  * and a note index is not, and a constant here made the slow one unfixable from the screen that added it.
  */
 const timeoutMsFor = (seconds: number | undefined): number => Math.round((seconds ?? DEFAULT_MCP_TIMEOUT_SECONDS) * 1000)
+const requestSignal = (session: McpSession, timeout: AbortSignal): AbortSignal =>
+  session.signal ? AbortSignal.any([session.signal, timeout]) : timeout
 const MAX_RESPONSE_BYTES = 512 * 1024
 
 export interface McpFetchResult {
@@ -155,6 +157,8 @@ export interface McpSession {
   sessionId?: string
   /** The reader's own deadline for one answer from this server. */
   timeoutMs?: number
+  /** The owning turn's cancellation, linked into every request and body read. */
+  signal?: AbortSignal
 }
 
 export interface SseFrame {
@@ -299,13 +303,14 @@ async function replyOn(stream: SseStream, id: number): Promise<JsonRpcEnvelope> 
  */
 async function sseRpc(session: McpSession, method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown> {
   const controller = new AbortController()
+  const signal = requestSignal(session, controller.signal)
   const timer = setTimeout(() => controller.abort(), timeoutMs ?? session.timeoutMs ?? DEFAULT_MCP_TIMEOUT_SECONDS * 1000)
   let stream: SseStream | null = null
   try {
     // A `GET` with no body: this request is the session, and the server answers it by opening a stream.
     const response = await fetch(session.baseUrl, {
       method: 'GET',
-      signal: controller.signal,
+      signal,
       redirect: NO_REDIRECT,
       headers: { accept: 'text/event-stream', ...session.headers },
     })
@@ -320,16 +325,16 @@ async function sseRpc(session: McpSession, method: string, params: Record<string
         id: initId,
         method: 'initialize',
         params: { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: CLIENT_NAME, version: '1' } },
-      }, controller.signal)
+      }, signal)
       const postedInit = envelopeOf(initBody)
       const initReply = postedInit && postedInit.id === initId ? postedInit : await replyOn(stream, initId)
       if (initReply.error) throw new McpError(`The server said: ${String(initReply.error.message ?? 'unknown error').slice(0, 200)}`)
       // The notification has no reply. A 202 is the expected answer and anything else is ignored, because
       // the server has already accepted us by now.
-      await ssePost(session, postUrl, { jsonrpc: '2.0', method: 'notifications/initialized' }, controller.signal).catch(() => undefined)
+      await ssePost(session, postUrl, { jsonrpc: '2.0', method: 'notifications/initialized' }, signal).catch(() => undefined)
     }
     const id = nextId++
-    const body = await ssePost(session, postUrl, { jsonrpc: '2.0', id, method, params }, controller.signal)
+    const body = await ssePost(session, postUrl, { jsonrpc: '2.0', id, method, params }, signal)
     // A server may answer in the POST's own body; the ones that do not leave it empty and put the reply on
     // the stream. Reading both is what keeps a working server from looking offline.
     const posted = envelopeOf(body)
@@ -352,11 +357,12 @@ async function rpc(session: McpSession, method: string, params: Record<string, u
   if (session.transport === 'sse') return await sseRpc(session, method, params, timeoutMs)
   const id = nextId++
   const controller = new AbortController()
+  const signal = requestSignal(session, controller.signal)
   const timer = setTimeout(() => controller.abort(), timeoutMs ?? session.timeoutMs ?? DEFAULT_MCP_TIMEOUT_SECONDS * 1000)
   try {
     const response = await fetch(session.baseUrl, {
       method: 'POST',
-      signal: controller.signal,
+      signal,
       redirect: NO_REDIRECT,
       headers: {
         'content-type': 'application/json',
@@ -391,8 +397,9 @@ export async function mcpInitialize(
   headers: Record<string, string>,
   timeoutSeconds = DEFAULT_MCP_TIMEOUT_SECONDS,
   transport: AssistantMcpTransport = 'streamableHttp',
+  signal?: AbortSignal,
 ): Promise<McpSession> {
-  const session: McpSession = { baseUrl, headers, transport, timeoutMs: timeoutMsFor(timeoutSeconds) }
+  const session: McpSession = { baseUrl, headers, transport, timeoutMs: timeoutMsFor(timeoutSeconds), ...(signal ? { signal } : {}) }
   // An SSE server is handshaken inside every call's own stream, so there is nothing to do here: the first
   // listing is what proves the address, and it fails with the server's own reason if it cannot be reached.
   if (transport === 'sse') return session
@@ -407,7 +414,7 @@ export async function mcpInitialize(
     const notification = await fetch(baseUrl, {
       method: 'POST',
       redirect: NO_REDIRECT,
-      signal: AbortSignal.timeout(session.timeoutMs ?? DEFAULT_MCP_TIMEOUT_SECONDS * 1000),
+      signal: requestSignal(session, AbortSignal.timeout(session.timeoutMs ?? DEFAULT_MCP_TIMEOUT_SECONDS * 1000)),
       headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers, ...(session.sessionId ? { 'mcp-session-id': session.sessionId } : {}) },
       body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
     })
