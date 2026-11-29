@@ -2036,12 +2036,19 @@ function registerDatabaseTools(server: McpServer, options: InkstoneMcpServerOpti
       async (input, ctx) => safeTool(async () => {
         requireScope(ctx, options.auth, MCP_SCOPES.databaseRead)
         const args = input as Record<string, unknown>
-        if (definition.name === 'run_query' && isWriteSql(String(args.sql ?? ''))) {
+        const writes = definition.name === 'run_query' && isWriteSql(String(args.sql ?? ''))
+        if (writes) {
           requireScope(ctx, options.auth, MCP_SCOPES.databaseWrite)
           const preferences = await getMcpPreferencesCached(options.env.DB, options.auth.userId)
           if (!preferences.writeEnabled) throw ApiError.forbidden('Database writes are disabled for this account')
           if (args.confirm !== true) throw ApiError.badRequest('Database writes require confirm: true after the user agrees')
         }
+        await takeMcpToolBudget(
+          options.env,
+          options.auth.userId,
+          writes ? MCP_SCOPES.databaseWrite : MCP_SCOPES.databaseRead,
+          writes ? MCP_WRITE_ATTEMPTS_PER_MINUTE : MCP_READ_ATTEMPTS_PER_MINUTE,
+        )
         return structuredData(await executeDatabaseTool(options.env, options.auth.userId, definition.name, args))
       }),
     )

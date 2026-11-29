@@ -28,6 +28,7 @@ import type {
   SavedQuery,
 } from '../src/shared/development/database/types'
 import { makeD1 } from './doubles/d1-sqlite'
+import { createLoginAttemptsTable } from './doubles/login-attempts'
 import { testBindings, testDurableObjectNamespace, testR2Bucket } from './doubles/bindings'
 import type { TestR2Bucket } from './doubles/bindings'
 
@@ -82,10 +83,11 @@ interface CallOptions {
   user?: string | null
   body?: unknown
   env?: Env
+  headers?: Record<string, string>
 }
 
 async function call(method: string, path: string, options: CallOptions = {}): Promise<Response> {
-  const headers: Record<string, string> = {}
+  const headers: Record<string, string> = { ...options.headers }
   if (options.user !== null) headers['x-test-user'] = options.user ?? USER_A
   let body: string | undefined
   if (options.body !== undefined) {
@@ -150,10 +152,22 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+function seedAttempt(
+  key: string,
+  fails: number,
+  lastFailAt = Date.now(),
+  lockedUntil: number | null = null,
+): void {
+  sqlite.prepare(
+    'INSERT INTO login_attempts (key, fails, last_fail_at, locked_until) VALUES (?, ?, ?, ?)',
+  ).run(key, fails, lastFailAt, lockedUntil)
+}
+
 beforeEach(() => {
   vaultStorage.clear()
   sqlite = new DatabaseSync(':memory:')
   for (const statement of DEVELOPMENT_DATABASE_SCHEMA_STATEMENTS) sqlite.exec(statement)
+  createLoginAttemptsTable(sqlite)
   db = makeD1(sqlite)
   bucket = testR2Bucket()
   env = testBindings(db, {
@@ -862,5 +876,148 @@ describe('exports', () => {
     })
     expect(unavailable.status).toBe(503)
     expect((await bodyOf(unavailable)).error?.code).toBe('storage_unavailable')
+  })
+})
+
+describe('resource budgets and export quotas', () => {
+  const connectionId = '0123456789abcdefghjkmnpqrs'
+
+  it.each([
+    ['query', '/query', { connectionId, sql: 'select 1' }],
+    ['query-batch', '/query/batch', { connectionId, statements: [{ sql: 'select 1' }] }],
+    ['query-transaction', '/query/transaction', { connectionId, statements: [{ sql: 'select 1' }] }],
+    ['ai', '/ai/chat', { mode: 'generate', prompt: 'hello' }],
+    ['agent', '/agent/chat', { messages: [{ role: 'user', content: 'hello' }] }],
+    ['connections', '/connections', connectionBody('Limited')],
+    ['connections-test', '/connections/test', {
+      type: 'd1', d1AccountId: ACCOUNT_ID, d1DatabaseId: DATABASE_ID, secret: TOKEN,
+    }],
+    ['exports', '/exports', { format: 'txt', filename: 'limited.txt', content: 'x' }],
+  ])('enforces the per-user budget for %s before doing work', async (kind, path, body) => {
+    seedAttempt(`development-database-${kind}:user:${USER_A}`, 10_000)
+    const fetchMock = vi.fn(async () => queryResponse([]))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const response = await call('POST', path, { body })
+
+    expect(response.status).toBe(429)
+    expect((await bodyOf(response)).error?.code).toBe('too_many_attempts')
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(bucket.objects.size).toBe(0)
+  })
+
+  it('enforces the per-IP query budget independently of the account budget', async () => {
+    env.TRUSTED_PROXY_CIDRS = '203.0.113.0/24'
+    seedAttempt('development-database-query:ip:198.51.100.7', 10_000)
+    const fetchMock = vi.fn(async () => queryResponse([]))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const response = await call('POST', '/query', {
+      body: { connectionId, sql: 'select 1' },
+      headers: { 'x-forwarded-for': '198.51.100.7' },
+    })
+
+    expect(response.status).toBe(429)
+    expect((await bodyOf(response)).error?.code).toBe('too_many_attempts')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('caps concurrent queries per user and releases the slot after completion', async () => {
+    const created = await createConnection('Primary')
+    const now = Date.now()
+    const activePrefix = `development-database-query-active:${USER_A}:`
+    seedAttempt(`${activePrefix}seed-1`, 1, now, now + 60_000)
+    seedAttempt(`${activePrefix}seed-2`, 1, now, now + 60_000)
+    const fetchMock = vi.fn(async () => queryResponse([]))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const limited = await call('POST', '/query', {
+      body: { connectionId: created.id, sql: 'select 1' },
+    })
+    expect(limited.status).toBe(429)
+    expect((await bodyOf(limited)).error?.code).toBe('too_many_attempts')
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    sqlite.prepare('DELETE FROM login_attempts WHERE key = ?').run(`${activePrefix}seed-1`)
+    const allowed = await call('POST', '/query', {
+      body: { connectionId: created.id, sql: 'select 1' },
+    })
+    expect(allowed.status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const active = sqlite.prepare(
+      'SELECT COUNT(*) AS count FROM login_attempts WHERE key >= ? AND key < ?',
+    ).get(activePrefix, `${activePrefix}\uffff`) as { count: number }
+    expect(active.count).toBe(1)
+  })
+
+  it('limits retained export file count', async () => {
+    const now = Date.now()
+    for (let index = 0; index < 20; index++) {
+      const id = newId()
+      await insertExport(db, USER_A, {
+        id,
+        filename: `${index}.txt`,
+        format: 'txt',
+        r2Key: exportKey('txt', USER_A, id),
+        size: 1,
+        createdAt: now,
+      })
+    }
+
+    const response = await call('POST', '/exports', {
+      body: { format: 'txt', filename: 'one-more.txt', content: 'x' },
+    })
+
+    expect(response.status).toBe(429)
+    expect((await bodyOf(response)).error?.code).toBe('quota_exceeded')
+    expect(bucket.objects.size).toBe(0)
+  })
+
+  it('limits total retained export bytes', async () => {
+    const now = Date.now()
+    for (let index = 0; index < 8; index++) {
+      const id = newId()
+      await insertExport(db, USER_A, {
+        id,
+        filename: `${index}.txt`,
+        format: 'txt',
+        r2Key: exportKey('txt', USER_A, id),
+        size: MAX_EXPORT_BYTES,
+        createdAt: now,
+      })
+    }
+
+    const response = await call('POST', '/exports', {
+      body: { format: 'txt', filename: 'over-budget.txt', content: 'x' },
+    })
+
+    expect(response.status).toBe(429)
+    expect((await bodyOf(response)).error?.code).toBe('quota_exceeded')
+    expect(bucket.objects.size).toBe(0)
+  })
+
+  it('limits export uploads in a rolling day', async () => {
+    seedAttempt(`development-database-exports-daily:${USER_A}`, 20)
+
+    const response = await call('POST', '/exports', {
+      body: { format: 'txt', filename: 'daily-limit.txt', content: 'x' },
+    })
+
+    expect(response.status).toBe(429)
+    expect((await bodyOf(response)).error?.code).toBe('too_many_attempts')
+    expect(bucket.objects.size).toBe(0)
+  })
+
+  it('serializes export quota checks with a database lock', async () => {
+    const now = Date.now()
+    seedAttempt(`development-database-export-lock:${USER_A}`, 1, now, now + 60_000)
+
+    const response = await call('POST', '/exports', {
+      body: { format: 'txt', filename: 'locked.txt', content: 'x' },
+    })
+
+    expect(response.status).toBe(429)
+    expect((await bodyOf(response)).error?.code).toBe('too_many_attempts')
+    expect(bucket.objects.size).toBe(0)
   })
 })

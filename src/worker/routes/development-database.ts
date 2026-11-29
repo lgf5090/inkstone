@@ -30,11 +30,13 @@ import {
   MAX_SQL_LENGTH,
 } from '@shared/development/database/types'
 import { splitSqlStatements } from '@shared/development/database/sql-utils'
+import { utf8ByteLength } from '@shared/text-utils'
 import type { AppBindings } from '../env'
 import { newId } from '../lib/id'
 import { isValidId } from '../lib/id'
-import { ApiError } from '../lib/errors'
-import { JSON_BODY_LIMITS, readJson } from '../lib/request'
+import { ApiError, errorLogContext } from '../lib/errors'
+import { JSON_BODY_LIMITS, readJson, requestClientIp } from '../lib/request'
+import { assertAttemptBudget, consumeAttemptBudget, consumeCallerBudget, ThrottleError } from '../lib/throttle'
 import { requireAuth } from '../middleware/auth'
 import { executeD1Query, listD1Databases } from '../development/database/d1'
 import { databaseAiStatus, streamDatabaseAgent, streamDatabaseAi, streamResponse } from '../development/database/ai'
@@ -75,9 +77,10 @@ import {
   updateConnectionOrder,
   updateSavedQuery,
 } from '../development/database/store'
-import type { ConnectionPatch, ConnectionRecord } from '../development/database/store'
+import type { ConnectionPatch, ConnectionRecord, ExportRecord } from '../development/database/store'
 import { openConnectionSecret, sealConnectionSecret } from '../development/database/credentials'
 import {
+  assertExportSize,
   cleanupExpiredExports,
   deleteExportObject,
   deleteExportObjectBestEffort,
@@ -100,8 +103,126 @@ const EXPORT_BODY_LIMIT = MAX_EXPORT_BYTES * 2
 const SETTINGS_BODY_LIMIT = JSON_BODY_LIMITS.small
 const AI_BODY_LIMIT = 64 * 1024
 
+const MINUTE_MS = 60 * 1000
+const DAY_MS = 24 * 60 * 60 * 1_000
+const MAX_CONCURRENT_QUERIES = 2
+const QUERY_SLOT_TTL_MS = 10 * MINUTE_MS
+const ACCOUNT_LOCK_TTL_MS = 2 * MINUTE_MS
+const MAX_EXPORT_FILES = 20
+const MAX_EXPORT_TOTAL_BYTES = 64 * 1024 * 1024
+const MAX_EXPORT_UPLOADS_PER_DAY = 20
+const WORK_BUDGETS = {
+  query: { maxAttempts: 120, windowMs: MINUTE_MS },
+  'query-batch': { maxAttempts: 30, windowMs: MINUTE_MS },
+  'query-transaction': { maxAttempts: 20, windowMs: MINUTE_MS },
+  ai: { maxAttempts: 12, windowMs: MINUTE_MS },
+  agent: { maxAttempts: 8, windowMs: MINUTE_MS },
+  connections: { maxAttempts: 60, windowMs: MINUTE_MS },
+  'connections-test': { maxAttempts: 20, windowMs: MINUTE_MS },
+  exports: { maxAttempts: 60, windowMs: MINUTE_MS },
+} as const
+
+type WorkBudgetKind = keyof typeof WORK_BUDGETS
+
 function userIdOf(c: Context<AppBindings>): string {
   return c.get('userId')
+}
+
+function enforceWorkBudget(c: Context<AppBindings>, kind: WorkBudgetKind): Promise<void> {
+  return consumeCallerBudget(
+    c.env.DB,
+    `development-database-${kind}`,
+    userIdOf(c),
+    requestClientIp(c),
+    WORK_BUDGETS[kind],
+    'Too many development database requests',
+  )
+}
+
+async function releaseDatabaseLock(c: Context<AppBindings>, key: string, operation: string): Promise<void> {
+  try {
+    await c.env.DB.prepare('DELETE FROM login_attempts WHERE key = ?1').bind(key).run()
+  } catch (error) {
+    // The lock has a short TTL, so a failed release must not replace the query/export result. The stale
+    // row is reclaimed by the next acquisition once that TTL passes.
+    console.warn(`[inkstone] Releasing a development database ${operation} lock failed:`, errorLogContext(error))
+  }
+}
+
+async function acquireQuerySlot(c: Context<AppBindings>): Promise<string> {
+  const userId = userIdOf(c)
+  const prefix = `development-database-query-active:${userId}:`
+  const highKey = `${prefix}\uffff`
+  const key = `${prefix}${newId()}`
+  const now = Date.now()
+  const staleBefore = now - QUERY_SLOT_TTL_MS
+  await assertAttemptBudget(async () => {
+    const results = await c.env.DB.batch([
+      c.env.DB.prepare(
+        `DELETE FROM login_attempts
+          WHERE key >= ?1 AND key < ?2 AND last_fail_at < ?3`,
+      ).bind(prefix, highKey, staleBefore),
+      c.env.DB.prepare(
+        `INSERT INTO login_attempts (key, fails, last_fail_at, locked_until)
+         SELECT ?1, 1, ?2, ?3
+          WHERE (SELECT COUNT(*) FROM login_attempts
+                  WHERE key >= ?4 AND key < ?5 AND last_fail_at >= ?6) < ?7
+         RETURNING key`,
+      ).bind(key, now, now + QUERY_SLOT_TTL_MS, prefix, highKey, staleBefore, MAX_CONCURRENT_QUERIES),
+    ])
+    const acquired = (results[1]?.results?.[0] as { key?: string } | undefined)?.key
+    if (acquired !== key) throw new ThrottleError(1_000)
+  }, 'Too many concurrent development database queries')
+  return key
+}
+
+async function withQuerySlot<T>(c: Context<AppBindings>, run: () => Promise<T>): Promise<T> {
+  const key = await acquireQuerySlot(c)
+  try {
+    return await run()
+  } finally {
+    await releaseDatabaseLock(c, key, 'query slot')
+  }
+}
+
+async function acquireAccountLock(
+  c: Context<AppBindings>,
+  key: string,
+  operation: string,
+): Promise<() => Promise<void>> {
+  const now = Date.now()
+  await assertAttemptBudget(async () => {
+    const acquired = await c.env.DB.prepare(
+      `INSERT INTO login_attempts (key, fails, last_fail_at, locked_until)
+       VALUES (?1, 1, ?2, ?3)
+       ON CONFLICT(key) DO UPDATE SET
+         fails = 1,
+         last_fail_at = ?2,
+         locked_until = ?3
+       WHERE login_attempts.locked_until IS NULL OR login_attempts.locked_until <= ?2
+       RETURNING key`,
+    ).bind(key, now, now + ACCOUNT_LOCK_TTL_MS).first<{ key: string }>()
+    if (!acquired) throw new ThrottleError(1_000)
+  }, `Another development database ${operation} is already being prepared`)
+  return () => releaseDatabaseLock(c, key, operation)
+}
+
+function enforceDailyExportBudget(c: Context<AppBindings>): Promise<void> {
+  return assertAttemptBudget(() => consumeAttemptBudget(c.env.DB, [{
+    key: `development-database-exports-daily:${userIdOf(c)}`,
+    maxAttempts: MAX_EXPORT_UPLOADS_PER_DAY,
+    windowMs: DAY_MS,
+  }]), 'The daily development database export upload limit has been reached')
+}
+
+function assertExportStorageQuota(records: readonly ExportRecord[], incomingSize: number): void {
+  if (records.length >= MAX_EXPORT_FILES) {
+    throw new ApiError(429, 'quota_exceeded', `Exports are limited to ${MAX_EXPORT_FILES} files per account`, { retryAfter: 60 })
+  }
+  const retainedBytes = records.reduce((total, record) => total + record.size, 0)
+  if (retainedBytes + incomingSize > MAX_EXPORT_TOTAL_BYTES) {
+    throw new ApiError(429, 'quota_exceeded', `Exports are limited to ${MAX_EXPORT_TOTAL_BYTES / (1024 * 1024)} MB in total`, { retryAfter: 60 })
+  }
 }
 
 async function parseBody<T>(
@@ -178,40 +299,48 @@ developmentDatabaseRoutes.get('/connections', async (c) => {
 })
 
 developmentDatabaseRoutes.post('/connections', async (c) => {
+  await enforceWorkBudget(c, 'connections')
   const userId = userIdOf(c)
   const body = await parseBody(c, CreateConnectionSchema, CONNECTION_BODY_LIMIT)
-  if ((await countConnections(c.env.DB, userId)) >= MAX_CONNECTIONS) {
-    throw ApiError.badRequest(`Connections are limited to ${MAX_CONNECTIONS} per account`)
-  }
-  const secret = body.secret.trim()
-  if (!secret) throw ApiError.badRequest('The credential cannot be blank')
+  let tursoUrl = ''
   if (body.type === 'turso') {
     try {
-      assertTursoUrl(body.tursoUrl)
+      tursoUrl = assertTursoUrl(body.tursoUrl)
     } catch (error) {
       throw ApiError.badRequest(error instanceof Error ? error.message : 'The Turso URL is not valid')
     }
   }
-  const id = newId()
-  const secretCiphertext = await sealConnectionSecret(c.env, id, secret)
-  const now = Date.now()
-  await insertConnection(c.env.DB, userId, {
-    id,
-    name: body.name,
-    type: body.type,
-    d1AccountId: body.type === 'd1' ? body.d1AccountId : '',
-    d1DatabaseId: body.type === 'd1' ? body.d1DatabaseId : '',
-    d1DatabaseName: body.type === 'd1' ? (body.d1DatabaseName ?? '') : '',
-    tursoUrl: body.type === 'turso' ? body.tursoUrl : '',
-    secretCiphertext,
-    createdAt: now,
-    updatedAt: now,
-  })
-  const connection = await requireConnection(c, id)
-  return c.json({ ok: true, data: toConnectionView(connection) })
+  const release = await acquireAccountLock(c, `development-database-connection-lock:${userId}`, 'connection')
+  try {
+    if ((await countConnections(c.env.DB, userId)) >= MAX_CONNECTIONS) {
+      throw ApiError.badRequest(`Connections are limited to ${MAX_CONNECTIONS} per account`)
+    }
+    const secret = body.secret.trim()
+    if (!secret) throw ApiError.badRequest('The credential cannot be blank')
+    const id = newId()
+    const secretCiphertext = await sealConnectionSecret(c.env, id, secret)
+    const now = Date.now()
+    await insertConnection(c.env.DB, userId, {
+      id,
+      name: body.name,
+      type: body.type,
+      d1AccountId: body.type === 'd1' ? body.d1AccountId : '',
+      d1DatabaseId: body.type === 'd1' ? body.d1DatabaseId : '',
+      d1DatabaseName: body.type === 'd1' ? (body.d1DatabaseName ?? '') : '',
+      tursoUrl,
+      secretCiphertext,
+      createdAt: now,
+      updatedAt: now,
+    })
+    const connection = await requireConnection(c, id)
+    return c.json({ ok: true, data: toConnectionView(connection) })
+  } finally {
+    await release()
+  }
 })
 
 developmentDatabaseRoutes.post('/connections/test', async (c) => {
+  await enforceWorkBudget(c, 'connections-test')
   const body = await parseBody(c, TestConnectionSchema, CONNECTION_BODY_LIMIT)
   const started = Date.now()
   if (body.type === 'd1') {
@@ -250,6 +379,7 @@ developmentDatabaseRoutes.post('/connections/test', async (c) => {
 })
 
 developmentDatabaseRoutes.patch('/connections/:id', async (c) => {
+  await enforceWorkBudget(c, 'connections')
   const id = pathId(c)
   const body = await parseBody(c, UpdateConnectionSchema, CONNECTION_BODY_LIMIT)
   const existing = await requireConnection(c, id)
@@ -286,6 +416,7 @@ developmentDatabaseRoutes.patch('/connections/:id', async (c) => {
 })
 
 developmentDatabaseRoutes.delete('/connections/:id', async (c) => {
+  await enforceWorkBudget(c, 'connections')
   const id = pathId(c)
   const deleted = await deleteConnection(c.env.DB, userIdOf(c), id)
   if (!deleted) throw ApiError.notFound('Database connection not found')
@@ -293,6 +424,7 @@ developmentDatabaseRoutes.delete('/connections/:id', async (c) => {
 })
 
 developmentDatabaseRoutes.put('/connections/order', async (c) => {
+  await enforceWorkBudget(c, 'connections')
   const userId = userIdOf(c)
   const body = await parseBody(c, ConnectionOrderSchema, CONNECTION_BODY_LIMIT)
   if (new Set(body.ids).size !== body.ids.length) {
@@ -307,6 +439,7 @@ developmentDatabaseRoutes.put('/connections/order', async (c) => {
 })
 
 developmentDatabaseRoutes.patch('/connections/:id/flags', async (c) => {
+  await enforceWorkBudget(c, 'connections')
   const id = pathId(c)
   const body = await parseBody(c, ConnectionFlagsSchema, CONNECTION_BODY_LIMIT)
   await requireConnection(c, id)
@@ -334,6 +467,7 @@ developmentDatabaseRoutes.patch('/connections/:id/flags', async (c) => {
 })
 
 developmentDatabaseRoutes.post('/connections/:id/unlock', async (c) => {
+  await enforceWorkBudget(c, 'connections')
   const id = pathId(c)
   const body = await parseBody(c, ConnectionUnlockSchema, CONNECTION_BODY_LIMIT)
   await requireConnection(c, id)
@@ -350,6 +484,7 @@ developmentDatabaseRoutes.post('/connections/:id/unlock', async (c) => {
 })
 
 developmentDatabaseRoutes.post('/d1/databases', async (c) => {
+  await enforceWorkBudget(c, 'connections-test')
   const body = await parseBody(c, D1DatabasesSchema, CONNECTION_BODY_LIMIT)
   let accountId: string
   let apiToken: string
@@ -376,36 +511,40 @@ developmentDatabaseRoutes.post('/d1/databases', async (c) => {
 })
 
 developmentDatabaseRoutes.post('/query', async (c) => {
+  await enforceWorkBudget(c, 'query')
   const body = await parseBody(c, QuerySchema, QUERY_BODY_LIMIT)
   const statements = splitSqlStatements(body.sql)
   if (statements.length === 0) throw ApiError.badRequest('SQL cannot be empty')
   if (statements.length > 1) {
     throw ApiError.badRequest('Run one statement per query; use the batch endpoint for multiple statements')
   }
-  const startedAt = Date.now()
-  try {
-    const result = await executeQuery(
-      c.env,
-      c.env.DB,
-      userIdOf(c),
-      body.connectionId,
-      body.sql,
-      body.params ?? [],
-      { confirmProduction: body.confirmProduction === true },
-    )
-    if (body.recordHistory) await recordQueryRun(c, body.connectionId, body.sql, Date.now() - startedAt, null)
-    return c.json({ ok: true, data: result })
-  } catch (error) {
-    if (error instanceof QueryFailure) {
-      const detail = error.detail || error.message
-      if (body.recordHistory) await recordQueryRun(c, body.connectionId, body.sql, Date.now() - startedAt, detail)
-      throw failureToApiError(error)
+  return withQuerySlot(c, async () => {
+    const startedAt = Date.now()
+    try {
+      const result = await executeQuery(
+        c.env,
+        c.env.DB,
+        userIdOf(c),
+        body.connectionId,
+        body.sql,
+        body.params ?? [],
+        { confirmProduction: body.confirmProduction === true },
+      )
+      if (body.recordHistory) await recordQueryRun(c, body.connectionId, body.sql, Date.now() - startedAt, null)
+      return c.json({ ok: true, data: result })
+    } catch (error) {
+      if (error instanceof QueryFailure) {
+        const detail = error.detail || error.message
+        if (body.recordHistory) await recordQueryRun(c, body.connectionId, body.sql, Date.now() - startedAt, detail)
+        throw failureToApiError(error)
+      }
+      throw error
     }
-    throw error
-  }
+  })
 })
 
 developmentDatabaseRoutes.post('/query/batch', async (c) => {
+  await enforceWorkBudget(c, 'query-batch')
   const body = await parseBody(c, QueryBatchSchema, BATCH_BODY_LIMIT)
   for (const statement of body.statements) {
     const parts = splitSqlStatements(statement.sql)
@@ -414,29 +553,32 @@ developmentDatabaseRoutes.post('/query/batch', async (c) => {
       throw ApiError.badRequest('Each batch statement must contain a single SQL statement')
     }
   }
-  const startedAt = Date.now()
   const joined = body.statements.map((statement) => statement.sql).join(';\n')
-  try {
-    const results = await executeBatch(
-      c.env,
-      c.env.DB,
-      userIdOf(c),
-      body.connectionId,
-      body.statements,
-      { confirmProduction: body.confirmProduction === true },
-    )
-    if (body.recordHistory) await recordQueryRun(c, body.connectionId, joined, Date.now() - startedAt, null)
-    return c.json({ ok: true, data: { results } })
-  } catch (error) {
-    if (body.recordHistory) {
-      const detail = error instanceof QueryFailure ? (error.detail || error.message) : (error instanceof Error ? error.message : String(error))
-      await recordQueryRun(c, body.connectionId, joined, Date.now() - startedAt, detail)
+  return withQuerySlot(c, async () => {
+    const startedAt = Date.now()
+    try {
+      const results = await executeBatch(
+        c.env,
+        c.env.DB,
+        userIdOf(c),
+        body.connectionId,
+        body.statements,
+        { confirmProduction: body.confirmProduction === true },
+      )
+      if (body.recordHistory) await recordQueryRun(c, body.connectionId, joined, Date.now() - startedAt, null)
+      return c.json({ ok: true, data: { results } })
+    } catch (error) {
+      if (body.recordHistory) {
+        const detail = error instanceof QueryFailure ? (error.detail || error.message) : (error instanceof Error ? error.message : String(error))
+        await recordQueryRun(c, body.connectionId, joined, Date.now() - startedAt, detail)
+      }
+      queryFailure(error)
     }
-    queryFailure(error)
-  }
+  })
 })
 
 developmentDatabaseRoutes.post('/query/transaction', async (c) => {
+  await enforceWorkBudget(c, 'query-transaction')
   const body = await parseBody(c, TransactionSchema, BATCH_BODY_LIMIT)
   for (const statement of body.statements) {
     const parts = splitSqlStatements(statement.sql)
@@ -445,28 +587,30 @@ developmentDatabaseRoutes.post('/query/transaction', async (c) => {
       throw ApiError.badRequest('Each transaction statement must contain a single SQL statement')
     }
   }
-  const startedAt = Date.now()
   const joined = body.statements.map((statement) => statement.sql).join(';\n')
-  try {
-    const count = await executeTransaction(
-      c.env,
-      c.env.DB,
-      userIdOf(c),
-      body.connectionId,
-      body.statements,
-      { confirmProduction: body.confirmProduction === true },
-    )
-    if (body.recordHistory) await recordQueryRun(c, body.connectionId, joined, Date.now() - startedAt, null)
-    return c.json({ ok: true, data: { statements: count } })
-  } catch (error) {
-    if (body.recordHistory) {
-      const detail = error instanceof QueryFailure
-        ? (error.detail || error.message)
-        : (error instanceof Error ? error.message : String(error))
-      await recordQueryRun(c, body.connectionId, joined, Date.now() - startedAt, detail)
+  return withQuerySlot(c, async () => {
+    const startedAt = Date.now()
+    try {
+      const count = await executeTransaction(
+        c.env,
+        c.env.DB,
+        userIdOf(c),
+        body.connectionId,
+        body.statements,
+        { confirmProduction: body.confirmProduction === true },
+      )
+      if (body.recordHistory) await recordQueryRun(c, body.connectionId, joined, Date.now() - startedAt, null)
+      return c.json({ ok: true, data: { statements: count } })
+    } catch (error) {
+      if (body.recordHistory) {
+        const detail = error instanceof QueryFailure
+          ? (error.detail || error.message)
+          : (error instanceof Error ? error.message : String(error))
+        await recordQueryRun(c, body.connectionId, joined, Date.now() - startedAt, detail)
+      }
+      queryFailure(error)
     }
-    queryFailure(error)
-  }
+  })
 })
 
 developmentDatabaseRoutes.get('/saved-queries', async (c) => {
@@ -486,23 +630,28 @@ developmentDatabaseRoutes.post('/saved-queries', async (c) => {
   const userId = userIdOf(c)
   const body = await parseBody(c, SavedQueryCreateSchema, SAVED_QUERY_BODY_LIMIT)
   await requireConnection(c, body.connectionId)
-  if ((await countSavedQueries(c.env.DB, userId)) >= MAX_SAVED_QUERIES) {
-    throw ApiError.badRequest(`Saved queries are limited to ${MAX_SAVED_QUERIES} per account`)
+  const release = await acquireAccountLock(c, `development-database-saved-query-lock:${userId}`, 'saved query')
+  try {
+    if ((await countSavedQueries(c.env.DB, userId)) >= MAX_SAVED_QUERIES) {
+      throw ApiError.badRequest(`Saved queries are limited to ${MAX_SAVED_QUERIES} per account`)
+    }
+    const id = newId()
+    const now = Date.now()
+    await insertSavedQuery(c.env.DB, userId, {
+      id,
+      connectionId: body.connectionId,
+      name: body.name,
+      sql: body.sql,
+      namespace: body.namespace || 'default',
+      createdAt: now,
+      updatedAt: now,
+    })
+    const query = await findSavedQuery(c.env.DB, userId, id)
+    if (!query) throw ApiError.notFound('Saved query not found')
+    return c.json({ ok: true, data: query })
+  } finally {
+    await release()
   }
-  const id = newId()
-  const now = Date.now()
-  await insertSavedQuery(c.env.DB, userId, {
-    id,
-    connectionId: body.connectionId,
-    name: body.name,
-    sql: body.sql,
-    namespace: body.namespace || 'default',
-    createdAt: now,
-    updatedAt: now,
-  })
-  const query = await findSavedQuery(c.env.DB, userId, id)
-  if (!query) throw ApiError.notFound('Saved query not found')
-  return c.json({ ok: true, data: query })
 })
 
 developmentDatabaseRoutes.patch('/saved-queries/:id', async (c) => {
@@ -571,37 +720,49 @@ developmentDatabaseRoutes.put('/settings', async (c) => {
 })
 
 developmentDatabaseRoutes.post('/exports', async (c) => {
+  await enforceWorkBudget(c, 'exports')
   const userId = userIdOf(c)
   const body = await parseBody(c, ExportCreateSchema, EXPORT_BODY_LIMIT)
-  await cleanupExpiredExports(c.env, c.env.DB, userId)
-  const id = newId()
-  const createdAt = Date.now()
-  const written = await putExport(c.env, {
-    userId,
-    id,
-    format: body.format,
-    content: body.content,
-  })
+  const size = utf8ByteLength(body.content)
+  assertExportSize(size)
+  await enforceDailyExportBudget(c)
+  const release = await acquireAccountLock(c, `development-database-export-lock:${userId}`, 'export')
   try {
-    await insertExport(c.env.DB, userId, {
+    await cleanupExpiredExports(c.env, c.env.DB, userId)
+    const retained = await listExports(c.env.DB, userId, MAX_EXPORT_FILES)
+    assertExportStorageQuota(retained, size)
+    const id = newId()
+    const createdAt = Date.now()
+    const written = await putExport(c.env, {
+      userId,
       id,
-      filename: body.filename,
       format: body.format,
-      r2Key: written.key,
-      size: written.size,
-      createdAt,
+      content: body.content,
     })
-  } catch (error) {
-    await deleteExportObjectBestEffort(c.env, written.key)
-    throw error
+    try {
+      await insertExport(c.env.DB, userId, {
+        id,
+        filename: body.filename,
+        format: body.format,
+        r2Key: written.key,
+        size: written.size,
+        createdAt,
+      })
+    } catch (error) {
+      await deleteExportObjectBestEffort(c.env, written.key)
+      throw error
+    }
+    return c.json({
+      ok: true,
+      data: exportFileView(id, body.filename, body.format, written.size, createdAt),
+    })
+  } finally {
+    await release()
   }
-  return c.json({
-    ok: true,
-    data: exportFileView(id, body.filename, body.format, written.size, createdAt),
-  })
 })
 
 developmentDatabaseRoutes.get('/exports', async (c) => {
+  await enforceWorkBudget(c, 'exports')
   const userId = userIdOf(c)
   await cleanupExpiredExports(c.env, c.env.DB, userId)
   const files = await listExports(c.env.DB, userId)
@@ -612,6 +773,7 @@ developmentDatabaseRoutes.get('/exports', async (c) => {
 })
 
 developmentDatabaseRoutes.get('/exports/:id', async (c) => {
+  await enforceWorkBudget(c, 'exports')
   const id = pathId(c)
   const record = await findExport(c.env.DB, userIdOf(c), id)
   if (!record) throw ApiError.notFound('Export not found')
@@ -628,6 +790,7 @@ developmentDatabaseRoutes.get('/exports/:id', async (c) => {
 })
 
 developmentDatabaseRoutes.delete('/exports/:id', async (c) => {
+  await enforceWorkBudget(c, 'exports')
   const id = pathId(c)
   const record = await findExport(c.env.DB, userIdOf(c), id)
   if (!record) throw ApiError.notFound('Export not found')
@@ -643,11 +806,13 @@ developmentDatabaseRoutes.get('/ai/status', async (c) => {
 })
 
 developmentDatabaseRoutes.post('/ai/chat', async (c) => {
+  await enforceWorkBudget(c, 'ai')
   const body = await parseBody(c, AiChatSchema, AI_BODY_LIMIT)
   return streamResponse(streamDatabaseAi(c.env, userIdOf(c), body, c.req.raw.signal))
 })
 
 developmentDatabaseRoutes.post('/agent/chat', async (c) => {
+  await enforceWorkBudget(c, 'agent')
   const body = await parseBody(c, AgentChatSchema, AI_BODY_LIMIT)
   return streamResponse(streamDatabaseAgent(c.env, userIdOf(c), body.messages, c.req.raw.signal, body.allowWrites === true))
 })

@@ -821,15 +821,28 @@ export async function listExpiredExports(
   return (result.results ?? []).map(rowToExport)
 }
 
-export async function deleteExpiredExports(
+export async function deleteExports(
   db: D1Database,
   userId: string,
-  before: number,
-): Promise<void> {
-  await db
-    .prepare('DELETE FROM development_database_exports WHERE user_id = ?1 AND created_at < ?2')
-    .bind(userId, before)
-    .run()
+  ids: readonly string[],
+): Promise<number> {
+  const uniqueIds = [...new Set(ids)]
+  let deleted = 0
+  // Keep the user id plus every file id below D1's bound-parameter ceiling. A cleanup batch may be
+  // larger than one statement, and a failed later chunk leaves the earlier metadata removal intact.
+  for (let offset = 0; offset < uniqueIds.length; offset += 80) {
+    const chunk = uniqueIds.slice(offset, offset + 80)
+    const placeholders = chunk.map((_, index) => `?${index + 2}`).join(', ')
+    const result = await db
+      .prepare(
+        `DELETE FROM development_database_exports
+          WHERE user_id = ?1 AND id IN (${placeholders})`,
+      )
+      .bind(userId, ...chunk)
+      .run()
+    deleted += Number(result.meta.changes ?? 0)
+  }
+  return deleted
 }
 
 export async function deleteExport(db: D1Database, userId: string, id: string): Promise<boolean> {

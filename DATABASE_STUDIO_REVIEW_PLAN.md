@@ -572,11 +572,11 @@ UI 根据能力隐藏/禁用功能，并显示原因；不要让用户点击后�
 
 | 任务 ID | 状态 | 依赖 | 交付物 | 验收 |
 |---|---|---|---|---|
-| RES-01 | TODO | 无 | HTTP 限流、并发、导出配额 | 429、并发上限、总字节配额 |
-| RES-02 | TODO | SAFE-01 | MCP read/write budget | 超预算拒绝 |
+| RES-01 | DONE | 无 | HTTP 限流、并发、导出配额 | 69 项资源/API/MCP/R2 测试通过 |
+| RES-02 | DONE | SAFE-01 | MCP read/write budget | 真实 tools/call scope/预算测试通过 |
 | RES-03 | DONE | RES-01 | 上游流预算、batch 聚合、transaction 无行物化 | D1 超预算中止；行上限前置；26 项通过 |
 | RES-04 | DONE | 无 | Agent tool call 逐步预算 | 超限调用不执行；6 项 AI 测试通过 |
-| RES-05 | TODO | 无 | R2 清理重试/定时任务/指标 | 删除失败保留元数据 |
+| RES-05 | DONE | 无 | R2 清理重试/定时任务/指标 | 失败批次保留元数据；后台 TTL 待维护入口 |
 | A11Y-01 | TODO | 无 | Modal/SelectMenu 焦点陷阱 | Tab/Shift+Tab 不逃逸 |
 | A11Y-02 | TODO | 无 | ERD 关系键盘、pan、屏外节点 | 全键盘 ERD 流程 |
 | A11Y-03 | TODO | 无 | Command palette combobox/listbox | 屏幕阅读器宣布当前项 |
@@ -705,14 +705,17 @@ npm run build
 | DATA-STOP-02 | P0 | TODO | - | - |
 | DATA-STOP-03 | P0 | TODO | - | - |
 | DATA-STOP-04 | P0 | TODO | - | - |
-| UI-STOP-01 | P0 | DONE | 待提交 | Compare 目标绑定/乱序 5 项通过；ESLint 通过 |
+| UI-STOP-01 | P0 | DONE | 4e09f55fb | Compare 目标绑定/乱序 5 项通过；ESLint 通过 |
 | UI-STOP-02 | P1 | TODO | - | - |
 | UI-STOP-03 | P1 | DONE | b0be5b2e5 | Schema A/B 乱序回归 1 项通过；ESLint 通过 |
 | UI-STOP-04 | P1 | TODO | - | - |
 | DATA-FIX-01~08 | P1 | TODO | - | - |
 | UI-FIX-01~04 | P1 | TODO | - | - |
+| RES-01 | P1/P2 | DONE | 待提交 | 限流/并发/导出配额 69 项通过 |
+| RES-02 | P1/P2 | DONE | 待提交 | MCP 真实 tools/call 预算通过 |
 | RES-03 | P1/P2 | DONE | 0cc784ce8 | D1 流预算/行上限 26 项通过 |
 | RES-04 | P1/P2 | DONE | ae9e9f9d9 | Agent 单步工具预算 6 项通过 |
+| RES-05 | P1/P2 | DONE | 待提交 | R2 失败批次保留与重试通过 |
 | A11Y-01~06 | P1/P2 | TODO | - | - |
 | UI-RESP-01~02 | P2 | TODO | - | - |
 | PERF-UI-01 | P2 | TODO | - | - |
