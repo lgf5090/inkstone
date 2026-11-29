@@ -21,6 +21,7 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { JSON_BODY_LIMITS, readJson, requestClientIp } from '../lib/request'
 import { checkRateLimit } from '../lib/rate-limit'
+import { meterXgetAcrossIsolates } from '../durable/xget-limiter'
 import { hashToken } from '../lib/session-store'
 import { requireAuth } from '../middleware/auth'
 import { handleXgetRequest, resolveProxyTarget } from '../development/xget/lib/app/handle-request'
@@ -302,11 +303,24 @@ developmentXgetRoutes.use('*', async (c, next) => {
   const auditActor = c.get('userId') ? `user:${c.get('userId')}` : 'anonymous'
 
   if (!isCorsPreflight(c) && config.RATE_LIMIT_PER_MINUTE > 0) {
-    const limit = checkRateLimit(
+    const localLimit = checkRateLimit(
       `xget:${actorKey}`,
       config.RATE_LIMIT_PER_MINUTE,
       60_000,
     )
+    const sharedLimit = await meterXgetAcrossIsolates(
+      c.env,
+      actorKey,
+      config.RATE_LIMIT_PER_MINUTE,
+      60_000,
+    )
+    const limit = sharedLimit
+      ? {
+          ok: sharedLimit.allowed,
+          retryAfterSec: sharedLimit.retryAfter,
+          firstBlock: sharedLimit.firstBlock === true,
+        }
+      : localLimit
     if (!limit.ok) {
       if (limit.firstBlock) {
         const audit = recordXgetAudit(c.env.DB, {

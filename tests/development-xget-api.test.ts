@@ -13,7 +13,7 @@ import {
 } from '../src/worker/development/xget/schema'
 import { developmentXgetRoutes } from '../src/worker/routes/development-xget'
 import { makeD1 } from './doubles/d1-sqlite'
-import { testBindings } from './doubles/bindings'
+import { testBindings, testDurableObjectNamespace } from './doubles/bindings'
 
 const OWNER = 'owner-user'
 const MEMBER = 'member-user'
@@ -352,6 +352,36 @@ describe('Xget proxy API', () => {
       .get() as { actor: string; detail: string } | undefined
     expect(audit?.detail).toBe('gh')
     expect(audit?.actor).toBe('anonymous')
+  })
+
+  it('shares the rate limit across isolate-local buckets', async () => {
+    await call('PUT', '/settings', {
+      body: { allow_anonymous: true, rate_limit_per_minute: 1 },
+    })
+    const counts = new Map<string, number>()
+    env.XGET_LIMITER = testDurableObjectNamespace(async (request) => {
+      const body = await request.json() as { key: string; limit: number }
+      const count = (counts.get(body.key) ?? 0) + 1
+      counts.set(body.key, count)
+      if (count <= body.limit) return new Response(null, { status: 204 })
+      return Response.json(
+        { retryAfter: 60, firstBlock: count === body.limit + 1 },
+        { status: 429, headers: { 'Retry-After': '60' } },
+      )
+    })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })))
+
+    const first = await call('GET', '/api/development/xget/gh/owner/repo/archive/main.zip', { user: null })
+    expect(first.status).toBe(200)
+
+    clearRateLimit()
+    const second = await call('GET', '/api/development/xget/gh/owner/repo/archive/main.zip', { user: null })
+    expect(second.status).toBe(429)
+    expect(second.headers.get('retry-after')).toBe('60')
+    expect(counts.size).toBe(1)
+    expect(
+      sqlite.prepare("SELECT action FROM development_xget_audit WHERE action = 'proxy.rate_limited'").get(),
+    ).toBeTruthy()
   })
 
   it('audits settings and token changes without storing the token', async () => {

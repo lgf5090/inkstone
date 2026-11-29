@@ -147,6 +147,10 @@ name = "GITHUB_LIMITER"
 class_name = "GithubLimiter"
 
 [[durable_objects.bindings]]
+name = "XGET_LIMITER"
+class_name = "XgetLimiter"
+
+[[durable_objects.bindings]]
 name = "SUBAGENT"
 class_name = "SubagentRunner"
 
@@ -175,6 +179,10 @@ type = "durable-object"
 storage = "sqlite"
 
 [exports.GithubLimiter]
+type = "durable-object"
+storage = "sqlite"
+
+[exports.XgetLimiter]
 type = "durable-object"
 storage = "sqlite"
 
