@@ -79,9 +79,11 @@
 - [ ] P-03 消息级分支 DAG/树导航
 - [ ] P-04 会话搜索质量
 - [x] P-05 安全产物预览（`ee58ab8ed`）
-- [ ] P-06 数据/代码产出评估与最小实现
+- [x] P-06 数据/代码产出评估与最小实现（`cac84e782`）
 - [ ] P-07 桌面集成与只读浏览
 - [ ] P-08 视频理解能力表
+
+> P-06 采用现有 QuickJS `code_execute`（2s/32MB/无网络与 I/O）并补齐代码结果、Markdown 产物下载；不引入 Pyodide、外部沙箱或通用 Office/ZIP 生成。P-05 仅声明并执行 Markdown 预览，不执行 HTML/React。
 
 ### 0.6 当前验证基线
 
@@ -115,6 +117,7 @@
 - [x] 安全产物预览回归（artifact rendering 12 用例，exit 0；远程图片不自动渲染、HTML/React 不执行声明可见；类型/i18n/lint/注释门禁通过）
 - [x] 断线重连回归（assistant routes 260 + stream lifecycle 12 + client replay 3 + schema convergence 25，exit 0；类型/lint/注释/依赖环/四阶段构建通过）
 - [x] 断线重连外部浏览器验收（Chrome 1440px：模拟第 1 帧后断线，Last-Event-ID=1 回放并实际绘制恢复文本；无横向溢出或运行异常；截图 `tmp/chat-reconnect-remote.png`）
+- [x] 数据/代码产出回归（tool detail 9 + artifact rendering 13 用例，exit 0；Chrome 实际下载 `Output plan.md` 且正文一致；截图 `tmp/product-artifact-download.png`）
 - [x] UI 定向测试（基线 29 文件；修复后 8 文件 / 100 用例，覆盖 composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
 - [x] lint（聊天 ESLint + chat/app Stylelint，exit 0）
 - [x] 构建（Worker/client/blog/music 四阶段，exit 0）
