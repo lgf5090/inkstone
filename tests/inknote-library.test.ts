@@ -12,6 +12,7 @@ import { newId } from '../src/worker/lib/id'
 import { inknoteRoutes } from '../src/worker/routes/inknote'
 import type { InknoteLibraryResponse, InknoteNoteResponse } from '../src/shared/inknote/api'
 import type { InknoteNoteMeta, InknoteSubject } from '../src/shared/inknote/types'
+import { emptyPageContent, serializePageContent } from '../src/shared/inknote/parse'
 import { makeD1 } from './doubles/d1-sqlite'
 
 const ALICE = 'user-alice'
@@ -136,7 +137,7 @@ describe('inknote library', () => {
 
     const created = await createNote()
     expect(created.note.pageCount).toBe(1)
-    expect(created.note.contentBytes).toBe(0)
+    expect(created.note.contentBytes).toBe(new TextEncoder().encode(serializePageContent(emptyPageContent())).byteLength)
     expect(created.note.pageWidth).toBe(816)
     expect(created.note.pageHeight).toBe(1056)
     expect(created.note.contentWidth).toBe(816)

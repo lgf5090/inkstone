@@ -22,7 +22,7 @@ import type {
 } from '@shared/inknote/types'
 import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
-import { newId } from '../lib/id'
+import { isValidId, newId } from '../lib/id'
 import { acquireLease } from '../lib/lease'
 import { inknoteAssetIsReferenced, inknoteAssetKeysByNote } from './assets'
 import { ensureInknoteSeed } from './seed'
@@ -265,19 +265,23 @@ export class InknoteStore {
   async deleteNotebook(id: string): Promise<{ trashed: number; removed: number }> {
     const row = await this.db.prepare(`SELECT id FROM inknote_notebooks WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id).first()
     if (!row) throw ApiError.notFound('Notebook not found')
-    const result = await this.db.prepare(`UPDATE inknote_notes SET deleted_at = ?3 WHERE user_id = ?1 AND notebook_id = ?2 AND deleted_at IS NULL`).bind(this.userId, id, Date.now()).run()
-    await this.db.prepare(`DELETE FROM inknote_notebooks WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id).run()
-    return { trashed: result.meta.changes ?? 0, removed: 1 }
+    const [result] = await this.db.batch([
+      this.db.prepare(`UPDATE inknote_notes SET deleted_at = ?3 WHERE user_id = ?1 AND notebook_id = ?2 AND deleted_at IS NULL`).bind(this.userId, id, Date.now()),
+      this.db.prepare(`DELETE FROM inknote_notebooks WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id),
+    ])
+    return { trashed: result?.meta.changes ?? 0, removed: 1 }
   }
 
 
   async deleteSubject(id: string): Promise<{ trashed: number; removed: number }> {
     if (!await this.subjectExists(id)) throw ApiError.notFound('Project not found')
     const notebookCount = await this.notebookCountForSubject(id)
-    const result = await this.db.prepare(`UPDATE inknote_notes SET deleted_at = ?3 WHERE user_id = ?1 AND notebook_id IN (SELECT id FROM inknote_notebooks WHERE user_id = ?1 AND subject_id = ?2) AND deleted_at IS NULL`).bind(this.userId, id, Date.now()).run()
-    await this.db.prepare(`DELETE FROM inknote_notebooks WHERE user_id = ?1 AND subject_id = ?2`).bind(this.userId, id).run()
-    await this.db.prepare(`DELETE FROM inknote_subjects WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id).run()
-    return { trashed: result.meta.changes ?? 0, removed: notebookCount }
+    const [result] = await this.db.batch([
+      this.db.prepare(`UPDATE inknote_notes SET deleted_at = ?3 WHERE user_id = ?1 AND notebook_id IN (SELECT id FROM inknote_notebooks WHERE user_id = ?1 AND subject_id = ?2) AND deleted_at IS NULL`).bind(this.userId, id, Date.now()),
+      this.db.prepare(`DELETE FROM inknote_notebooks WHERE user_id = ?1 AND subject_id = ?2`).bind(this.userId, id),
+      this.db.prepare(`DELETE FROM inknote_subjects WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id),
+    ])
+    return { trashed: result?.meta.changes ?? 0, removed: notebookCount }
   }
 
 
@@ -344,6 +348,11 @@ export class InknoteStore {
 
 
   async updateNote(id: string, patch: { title?: string; notebookId?: string; paper?: unknown; pageWidth?: number; pageHeight?: number; colorTag?: string | null; pinned?: boolean; baseRev?: number }): Promise<InknoteNoteMeta> {
+    const release = await this.noteLease(id)
+    try { return await this.updateNoteUnlocked(id, patch) } finally { await release() }
+  }
+
+  private async updateNoteUnlocked(id: string, patch: { title?: string; notebookId?: string; paper?: unknown; pageWidth?: number; pageHeight?: number; colorTag?: string | null; pinned?: boolean; baseRev?: number }): Promise<InknoteNoteMeta> {
     const current = await this.db.prepare(`SELECT ${NOTE_COLUMNS} FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, id).first<Row>()
     if (!current) throw ApiError.notFound('Note not found')
     if (patch.baseRev !== undefined && number(current, 'rev') !== patch.baseRev) throw ApiError.conflict('The note changed elsewhere')
@@ -377,7 +386,100 @@ export class InknoteStore {
     return toNoteMeta(row!)
   }
 
+  async replaceNote(id: string, input: {
+    baseRev: number
+    title?: string
+    notebookId?: string
+    paper?: unknown
+    pageWidth?: number
+    pageHeight?: number
+    colorTag?: string | null
+    pinned?: boolean
+    pages: Array<{ id: string; content: string }>
+  }): Promise<{ note: InknoteNoteMeta; pages: InknotePage[] }> {
+    const release = await this.noteLease(id)
+    try {
+      const current = await this.db.prepare(`SELECT ${NOTE_COLUMNS} FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, id).first<Row>()
+      if (!current) throw ApiError.notFound('Note not found')
+      if (number(current, 'rev') !== input.baseRev) throw ApiError.conflict('The note changed elsewhere')
+      if (!Array.isArray(input.pages) || input.pages.length < 1 || input.pages.length > INKNOTE_LIMITS.pagesPerNote) {
+        throw ApiError.badRequest('The replacement must contain between one and 500 pages')
+      }
+      const title = (input.title ?? text(current, 'title')).trim()
+      if (!title || Array.from(title).length > INKNOTE_LIMITS.titleMaxLength) throw ApiError.badRequest('A note needs a valid title')
+      const notebookId = input.notebookId ?? text(current, 'notebook_id')
+      const notebook = await this.db.prepare(`SELECT id FROM inknote_notebooks WHERE user_id = ?1 AND id = ?2`).bind(this.userId, notebookId).first()
+      if (!notebook) throw ApiError.notFound('Notebook not found')
+      const paper = input.paper === undefined ? paperFromRow(current) : sanitizePaperInput(input.paper)
+      const width = Math.round(Math.min(INKNOTE_PAGE_SIZE_LIMITS.maxWidth, Math.max(INKNOTE_PAGE_SIZE_LIMITS.minWidth, input.pageWidth ?? number(current, 'page_width'))))
+      const height = Math.round(Math.min(INKNOTE_PAGE_SIZE_LIMITS.maxHeight, Math.max(INKNOTE_PAGE_SIZE_LIMITS.minHeight, input.pageHeight ?? number(current, 'page_height'))))
+      const seen = new Set<string>()
+      const assetIds = new Set<string>()
+      const pages: InknotePage[] = []
+      let totalBytes = 0
+      const now = Date.now()
+      for (const [position, raw] of input.pages.entries()) {
+        if (!raw || typeof raw.id !== 'string' || !isValidId(raw.id) || typeof raw.content !== 'string' || seen.has(raw.id)) {
+          throw ApiError.badRequest('The replacement pages are invalid')
+        }
+        seen.add(raw.id)
+        const parsed = sanitizePageForSave(raw.content)
+        if (!parsed.ok) {
+          if (parsed.reason === 'too_large') throw ApiError.tooLarge('A replacement page is too large')
+          throw ApiError.badRequest('A replacement page is invalid')
+        }
+        for (const assetId of parsed.result.assetIds) assetIds.add(assetId)
+        const content = serializePageContent(parsed.result.content)
+        totalBytes += utf8Bytes(content)
+        if (totalBytes > INKNOTE_LIMITS.noteContentMaxBytes) throw ApiError.tooLarge('This note has reached its content limit')
+        pages.push({ id: raw.id, position, content: parsed.result.content, rev: 1, updatedAt: now })
+      }
+      const ids = [...assetIds]
+      for (let index = 0; index < ids.length; index += 80) {
+        const chunk = ids.slice(index, index + 80)
+        const placeholders = chunk.map((_, offset) => `?${offset + 2}`).join(', ')
+        const { results } = await this.db.prepare(`SELECT id FROM inknote_assets WHERE user_id = ?1 AND id IN (${placeholders})`).bind(this.userId, ...chunk).all<{ id: string }>()
+        if (results.length !== chunk.length) throw ApiError.badRequest('A page references an unknown asset')
+      }
+      if (seen.size) {
+        const payload = JSON.stringify([...seen])
+        const { results } = await this.db.prepare(
+          `SELECT id, note_id FROM inknote_pages WHERE user_id = ?1 AND id IN (SELECT value FROM json_each(?2))`,
+        ).bind(this.userId, payload).all<{ id: string; note_id: string }>()
+        if (results.some((row) => row.note_id !== id)) throw ApiError.conflict('A replacement page belongs to another note')
+      }
+      const statements: D1PreparedStatement[] = [
+        this.db.prepare(`DELETE FROM inknote_pages WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id),
+      ]
+      for (const page of pages) {
+        const serialized = serializePageContent(page.content)
+        statements.push(this.db.prepare(
+          `INSERT INTO inknote_pages (user_id, id, note_id, position, content, search_text, rev, created_at, updated_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?7)`,
+        ).bind(this.userId, page.id, id, page.position, serialized, extractPageText(page.content), now))
+      }
+      statements.push(this.db.prepare(
+        `UPDATE inknote_notes SET notebook_id = ?3, title = ?4, title_key = ?5, paper_style = ?6, paper_color = ?7,
+           paper_spacing = ?8, page_width = ?9, page_height = ?10, content_width = ?9, content_height = ?10,
+           color_tag = ?11, pinned = ?12, page_count = ?13, content_bytes = ?14, rev = rev + 1, updated_at = ?15
+           WHERE user_id = ?1 AND id = ?2`,
+      ).bind(this.userId, id, notebookId, title, title.toLowerCase(), paper.style, paper.color, paper.spacing, width, height,
+        input.colorTag === undefined ? current.color_tag : input.colorTag, input.pinned === undefined ? Number(current.pinned) : input.pinned ? 1 : 0,
+        pages.length, totalBytes, now))
+      await this.db.batch(statements)
+      const row = await this.db.prepare(`SELECT ${NOTE_COLUMNS} FROM inknote_notes WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id).first<Row>()
+      return { note: toNoteMeta(row!), pages }
+    } finally {
+      await release()
+    }
+  }
+
   async trashNote(id: string): Promise<number> {
+    const release = await this.noteLease(id)
+    try { return await this.trashNoteUnlocked(id) } finally { await release() }
+  }
+
+  private async trashNoteUnlocked(id: string): Promise<number> {
     const now = Date.now()
     const result = await this.db.prepare(`UPDATE inknote_notes SET deleted_at = ?3, updated_at = ?3 WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, id, now).run()
     if (!result.meta.changes) throw ApiError.notFound('Note not found')
@@ -385,17 +487,30 @@ export class InknoteStore {
   }
 
   async restoreNote(id: string): Promise<InknoteNoteMeta> {
+    const release = await this.noteLease(id)
+    try { return await this.restoreNoteUnlocked(id) } finally { await release() }
+  }
+
+  private async restoreNoteUnlocked(id: string): Promise<InknoteNoteMeta> {
     const row = await this.db.prepare(`SELECT ${NOTE_COLUMNS} FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NOT NULL`).bind(this.userId, id).first<Row>()
     if (!row) throw ApiError.notFound('Note not found')
     let notebookId = text(row, 'notebook_id')
     const parent = await this.db.prepare(`SELECT id FROM inknote_notebooks WHERE user_id = ?1 AND id = ?2`).bind(this.userId, notebookId).first()
+    const now = Date.now()
+    const statements: D1PreparedStatement[] = []
     if (!parent) {
       const subject = await this.db.prepare(`SELECT id FROM inknote_subjects WHERE user_id = ?1 ORDER BY position, id LIMIT 1`).bind(this.userId).first<{ id: string }>()
       if (!subject) throw ApiError.badRequest('No project to restore into')
-      const created = await this.createNotebook({ subjectId: subject.id, name: INKNOTE_DEFAULT_NAMES.recoveredNotebook })
-      notebookId = created.notebook.id
+      if (await this.notebookCount() >= INKNOTE_LIMITS.notebooksPerUser) throw ApiError.badRequest('Too many notebooks')
+      notebookId = newId()
+      const position = Number((await this.db.prepare(`SELECT COALESCE(MAX(position), -1) + 1 AS p FROM inknote_notebooks WHERE user_id = ?1 AND subject_id = ?2`).bind(this.userId, subject.id).first<{ p: number }>())?.p ?? 0)
+      statements.push(this.db.prepare(
+        `INSERT INTO inknote_notebooks (user_id, id, subject_id, name, cover_color, emoji, position, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, '', '', ?5, ?6, ?6)`,
+      ).bind(this.userId, notebookId, subject.id, INKNOTE_DEFAULT_NAMES.recoveredNotebook, position, now))
     }
-    await this.db.prepare(`UPDATE inknote_notes SET deleted_at = NULL, notebook_id = ?3, updated_at = ?4, rev = rev + 1 WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id, notebookId, Date.now()).run()
+    statements.push(this.db.prepare(`UPDATE inknote_notes SET deleted_at = NULL, notebook_id = ?3, updated_at = ?4, rev = rev + 1 WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id, notebookId, now))
+    await this.db.batch(statements)
     const restored = await this.db.prepare(`SELECT ${NOTE_COLUMNS} FROM inknote_notes WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id).first<Row>()
     return toNoteMeta(restored!)
   }
@@ -634,11 +749,13 @@ export class InknoteStore {
       throw ApiError.badRequest('The page list does not match this note')
     }
     const payload = JSON.stringify(pageIds)
-    await this.db.prepare(
-      `UPDATE inknote_pages SET position = (SELECT CAST(key AS INTEGER) FROM json_each(?1) WHERE json_each.value = inknote_pages.id)
-        WHERE user_id = ?2 AND note_id = ?3 AND id IN (SELECT value FROM json_each(?1))`,
-    ).bind(payload, this.userId, noteId).run()
-    await this.db.prepare(`UPDATE inknote_notes SET updated_at = ?3 WHERE user_id = ?1 AND id = ?2`).bind(this.userId, noteId, Date.now()).run()
+    await this.db.batch([
+      this.db.prepare(
+        `UPDATE inknote_pages SET position = (SELECT CAST(key AS INTEGER) FROM json_each(?1) WHERE json_each.value = inknote_pages.id)
+          WHERE user_id = ?2 AND note_id = ?3 AND id IN (SELECT value FROM json_each(?1))`,
+      ).bind(payload, this.userId, noteId),
+      this.db.prepare(`UPDATE inknote_notes SET updated_at = ?3 WHERE user_id = ?1 AND id = ?2`).bind(this.userId, noteId, Date.now()),
+    ])
     return { pageIds }
   }
 

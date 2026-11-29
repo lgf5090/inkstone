@@ -31,6 +31,7 @@ import {
 const SMALL_BODY_LIMIT = 64 * 1024
 // The parsed page must stay under 1.8 MB; escaping inside a JSON string body is bounded by this.
 const PAGE_BODY_LIMIT = INKNOTE_LIMITS.pageContentMaxBytes * 6 + 64 * 1024
+const NOTE_BODY_LIMIT = INKNOTE_LIMITS.noteContentMaxBytes * 6 + 64 * 1024
 
 export const inknoteRoutes = new Hono<AppBindings>()
 
@@ -258,6 +259,32 @@ inknoteRoutes.patch('/notes/:id', async (c) => {
     pinned: optionalBoolean(body.pinned, 'pinned'),
     baseRev: body.baseRev,
   }))
+})
+
+inknoteRoutes.put('/notes/:id/replace', async (c) => {
+  const body = await readJson<JsonBody>(c, NOTE_BODY_LIMIT)
+  if (typeof body.baseRev !== 'number' || !Number.isInteger(body.baseRev) || body.baseRev < 1) {
+    throw ApiError.badRequest('baseRev must be a positive integer')
+  }
+  if (!Array.isArray(body.pages)) throw ApiError.badRequest('pages must be an array')
+  const pages = body.pages.map((raw) => {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw ApiError.badRequest('Each page must be an object')
+    const page = raw as Record<string, unknown>
+    if (typeof page.content !== 'string') throw ApiError.badRequest('Each page needs serialized content')
+    return { id: requiredId(page.id, 'page id'), content: page.content }
+  })
+  const result = await withInknoteAssetLease(c.env, c.get('userId'), () => storeFor(c).replaceNote(c.req.param('id'), {
+    baseRev: body.baseRev as number,
+    title: optionalText(body.title, 'title', INKNOTE_LIMITS.titleMaxLength),
+    notebookId: body.notebookId === undefined ? undefined : requiredId(body.notebookId, 'notebookId'),
+    paper: optionalPaper(body.paper),
+    pageWidth: body.pageWidth === undefined ? undefined : optionalPageSize(body.pageWidth, 'pageWidth', INKNOTE_PAGE_SIZE_LIMITS.minWidth, INKNOTE_PAGE_SIZE_LIMITS.maxWidth),
+    pageHeight: body.pageHeight === undefined ? undefined : optionalPageSize(body.pageHeight, 'pageHeight', INKNOTE_PAGE_SIZE_LIMITS.minHeight, INKNOTE_PAGE_SIZE_LIMITS.maxHeight),
+    colorTag: optionalColorTag(body.colorTag),
+    pinned: optionalBoolean(body.pinned, 'pinned'),
+    pages,
+  }))
+  return c.json(result)
 })
 
 inknoteRoutes.delete('/notes/:id', async (c) => {

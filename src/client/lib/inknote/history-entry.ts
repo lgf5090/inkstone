@@ -12,6 +12,10 @@ export interface PageSnapshot {
 
 export interface NoteSnapshot {
   noteId: string
+  title: string
+  notebookId: string
+  colorTag: string | null
+  pinned: boolean
   pages: PageSnapshot[]
   paper: InknotePaper
   pageWidth: number
@@ -31,6 +35,10 @@ export const HISTORY_BYTES = 64 * 1024 * 1024
 export function snapshotNote(note: InknoteNoteMeta, pages: readonly InknotePage[]): NoteSnapshot {
   return {
     noteId: note.id,
+    title: note.title,
+    notebookId: note.notebookId,
+    colorTag: note.colorTag,
+    pinned: note.pinned,
     paper: { ...note.paper },
     pageWidth: note.pageWidth,
     pageHeight: note.pageHeight,

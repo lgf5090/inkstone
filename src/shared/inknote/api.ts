@@ -34,6 +34,18 @@ export interface InknotePageSaveBody {
   baseRev: number
 }
 
+export interface InknoteNoteReplaceBody {
+  baseRev: number
+  title?: string
+  notebookId?: string
+  paper?: unknown
+  pageWidth?: number
+  pageHeight?: number
+  colorTag?: string | null
+  pinned?: boolean
+  pages: Array<{ id: string; content: string }>
+}
+
 export interface InknotePageSaveResponse {
   rev: number
   updatedAt: number

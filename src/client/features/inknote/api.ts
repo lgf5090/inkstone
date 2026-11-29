@@ -3,6 +3,7 @@ import { request } from '../../lib/api'
 import type {
   InknoteLibraryResponse,
   InknoteNoteResponse,
+  InknoteNoteReplaceBody,
   InknotePageSaveResponse,
   InknoteSearchResponse,
   InknoteSettingsResponse,
@@ -46,6 +47,7 @@ export const inknoteApi = {
     request<InknoteNoteResponse>(`${BASE}/notes`, { method: 'POST', body: input }),
   updateNote: (id: string, patch: { title?: string; notebookId?: string; paper?: unknown; pageWidth?: number; pageHeight?: number; colorTag?: string | null; pinned?: boolean; baseRev: number }) =>
     request<InknoteNoteMeta>(`${BASE}/notes/${id}`, { method: 'PATCH', body: patch }),
+  replaceNote: (id: string, input: InknoteNoteReplaceBody) => request<InknoteNoteResponse>(`${BASE}/notes/${id}/replace`, { method: 'PUT', body: input }),
   deleteNote: (id: string) => request<{ deletedAt: number }>(`${BASE}/notes/${id}`, { method: 'DELETE' }),
   restoreNote: (id: string) => request<InknoteNoteMeta>(`${BASE}/notes/${id}/restore`, { method: 'POST' }),
   purgeNote: (id: string) => request<{ purged: true }>(`${BASE}/notes/${id}/purge`, { method: 'DELETE' }),

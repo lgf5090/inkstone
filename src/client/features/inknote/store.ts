@@ -14,7 +14,7 @@ import type {
 } from '@shared/inknote/types'
 import { emptyPageContent, parseInknotePageContent, serializePageContent } from '@shared/inknote/parse'
 import { isEmptyPage } from '../../lib/inknote/note-search'
-import { samePageOrder, samePaper, snapshotNote, trimHistory, type InknoteHistoryEntry, type NoteSnapshot } from '../../lib/inknote/history-entry'
+import { samePageOrder, snapshotNote, trimHistory, type InknoteHistoryEntry, type NoteSnapshot } from '../../lib/inknote/history-entry'
 import { sanitizeInknoteSettings } from '@shared/inknote/settings'
 import { DEFAULT_INKNOTE_SETTINGS } from '@shared/inknote/constants'
 import { ApiError } from '../../lib/api'
@@ -128,9 +128,9 @@ let autoSnapshotAt = Date.now()
 const coverAttemptAt = new Map<string, number>()
 const coverUploaded = new Set<string>()
 let autoSnapshotInFlight = false
-let autoSnapshotRetryAt = readBackupError()?.retryAt ?? 0
 const AUTO_SNAPSHOT_RETRY_DELAY = 5 * 60 * 1000
 const BACKUP_ERROR_KEY = 'inknote-backup-error'
+let autoSnapshotRetryAt = readBackupError()?.retryAt ?? 0
 let settingsTimer: number | undefined
 let pendingSettings: InknoteSettings | null = null
 
@@ -431,29 +431,17 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
     const state = get()
     const note = state.note
     if (!note || note.id !== target.noteId) return
-    const targetIds = new Set(target.pages.map((page) => page.id))
-    for (const page of state.pages) {
-      if (!targetIds.has(page.id)) await inknoteApi.deletePage(note.id, page.id)
-    }
-    for (const page of target.pages) {
-      const existing = state.pages.find((entryPage) => entryPage.id === page.id)
-      const next = serializePageContent(page.content)
-      if (!existing) {
-        await inknoteApi.createPage(note.id, { id: page.id, content: next })
-      } else if (next !== serializePageContent(existing.content)) {
-        await inknoteApi.savePage(note.id, page.id, next, existing.rev)
-      }
-    }
-    const order = get().pages.filter((page) => targetIds.has(page.id)).map((page) => ({ id: page.id }))
-    if (!samePageOrder(order, target.pages)) await inknoteApi.reorderPages(note.id, target.pages.map((page) => page.id))
-    if (!samePaper(note.paper, target.paper) || note.pageWidth !== target.pageWidth || note.pageHeight !== target.pageHeight) {
-      await inknoteApi.updateNote(note.id, {
-        paper: target.paper,
-        pageWidth: target.pageWidth,
-        pageHeight: target.pageHeight,
-        baseRev: note.rev,
-      })
-    }
+    await inknoteApi.replaceNote(note.id, {
+      baseRev: note.rev,
+      title: target.title,
+      notebookId: target.notebookId,
+      paper: target.paper,
+      pageWidth: target.pageWidth,
+      pageHeight: target.pageHeight,
+      colorTag: target.colorTag,
+      pinned: target.pinned,
+      pages: target.pages.map((page) => ({ id: page.id, content: serializePageContent(page.content) })),
+    })
     await reloadNoteSilently(note.id, state.activePageIndex)
   }
 
