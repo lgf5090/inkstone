@@ -1,8 +1,9 @@
-import { useCallback, useRef, useState } from 'react'
-import { ApiError } from '../../lib/api'
-import { websshApi } from './api'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ApiError, request } from '../../lib/api'
+import { putSftpChunk } from './sftp-text'
 
 export const SFTP_UPLOAD_CONCURRENCY = 4
+const MAX_TRANSFER_JOBS = 200
 
 export interface UploadCandidate {
   file: File
@@ -30,6 +31,51 @@ export interface TransferSummary {
   failed: number
 }
 
+interface TransferJobInput extends TransferJob {
+  file: File
+}
+
+interface TransferGeneration {
+  readonly sessionId: string
+  readonly queue: TransferJobInput[]
+  readonly controllers: Map<string, AbortController>
+  readonly transferIds: Map<string, string>
+  readonly cancelled: Set<string>
+  readonly jobIds: Set<string>
+  active: number
+  disposed: boolean
+}
+
+function createGeneration(sessionId: string): TransferGeneration {
+  return {
+    sessionId,
+    queue: [],
+    controllers: new Map(),
+    transferIds: new Map(),
+    cancelled: new Set(),
+    jobIds: new Set(),
+    active: 0,
+    disposed: false,
+  }
+}
+
+function newJobId(): string {
+  return typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`
+}
+
+function publicJob(job: TransferJobInput): TransferJob {
+  return {
+    id: job.id,
+    name: job.name,
+    relativePath: job.relativePath,
+    remotePath: job.remotePath,
+    size: job.size,
+    uploaded: job.uploaded,
+    status: job.status,
+    error: job.error,
+  }
+}
+
 function joinPath(parent: string, name: string): string {
   if (parent === '/') return `/${name}`
   return `${parent.replace(/\/+$/, '')}/${name}`
@@ -39,6 +85,28 @@ function errorText(caught: unknown): string {
   if (caught instanceof ApiError) return caught.message
   if (caught instanceof Error && caught.message) return caught.message
   return 'The upload failed'
+}
+
+function throwIfAborted(signal: AbortSignal): void {
+  if (signal.aborted) throw signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError')
+}
+
+async function cancelStagedUpload(generation: TransferGeneration, jobId: string): Promise<void> {
+  const transferId = generation.transferIds.get(jobId)
+  if (!transferId) return
+  generation.transferIds.delete(jobId)
+  try {
+    await request(`/api/webssh/sessions/${generation.sessionId}/sftp/uploads/${transferId}`, { method: 'DELETE' })
+  } catch (error) {
+    console.warn('[inkstone] Could not cancel staged upload:', error)
+  }
+}
+
+function disposeGeneration(generation: TransferGeneration): void {
+  generation.disposed = true
+  generation.queue.length = 0
+  for (const controller of generation.controllers.values()) controller.abort()
+  for (const jobId of [...generation.transferIds.keys()]) void cancelStagedUpload(generation, jobId)
 }
 
 export function candidatesFromFileInput(files: FileList | null): UploadCandidate[] {
@@ -96,136 +164,170 @@ export async function collectDropCandidates(transfer: DataTransfer): Promise<Upl
 
 export function useSftpTransfers(sessionId: string, onFinished: () => void) {
   const [jobs, setJobs] = useState<TransferJob[]>([])
-  const cancelled = useRef(new Set<string>())
-  const queue = useRef<TransferJobInput[]>([])
-  const active = useRef(0)
+  const generationRef = useRef<TransferGeneration>(createGeneration(sessionId))
   const finishedRef = useRef(onFinished)
+  const pumpRef = useRef<(generation: TransferGeneration) => void>(() => undefined)
   finishedRef.current = onFinished
 
-  const updateJob = useCallback((id: string, patch: Partial<TransferJob>) => {
+  const updateJob = useCallback((generation: TransferGeneration, id: string, patch: Partial<TransferJob>) => {
+    if (generationRef.current !== generation || generation.disposed) return
     setJobs((current) => current.map((job) => (job.id === id ? { ...job, ...patch } : job)))
   }, [])
 
-  const runJob = useCallback(async (job: TransferJobInput) => {
-    if (cancelled.current.has(job.id)) {
-      updateJob(job.id, { status: 'cancelled' })
+  const runJob = useCallback(async (generation: TransferGeneration, job: TransferJobInput) => {
+    const controller = generation.controllers.get(job.id)
+    if (!controller) {
+      generation.active -= 1
+      pumpRef.current(generation)
       return
     }
-    updateJob(job.id, { status: 'uploading' })
-    let transferId = ''
     try {
-      const created = await websshApi.createUpload(sessionId, job.remotePath, job.size)
-      transferId = created.transferId
+      if (generation.disposed || generation.cancelled.has(job.id)) return
+      updateJob(generation, job.id, { status: 'uploading' })
+      const created = await request<{ transferId: string; chunkSize: number }>(
+        `/api/webssh/sessions/${generation.sessionId}/sftp/uploads`,
+        { method: 'POST', body: { path: job.remotePath, size: job.size }, signal: controller.signal },
+      )
+      generation.transferIds.set(job.id, created.transferId)
+      throwIfAborted(controller.signal)
       let offset = 0
       while (offset < job.size) {
-        if (cancelled.current.has(job.id)) {
-          await websshApi.cancelUpload(sessionId, transferId).catch((error: unknown) => {
-            console.warn('[inkstone] Could not cancel staged upload:', error)
-          })
-          updateJob(job.id, { status: 'cancelled' })
-          return
-        }
+        throwIfAborted(controller.signal)
         const chunk = job.file.slice(offset, Math.min(offset + created.chunkSize, job.size))
-        await websshApi.putChunk(sessionId, transferId, offset, chunk)
+        await putSftpChunk(generation.sessionId, created.transferId, offset, chunk, controller.signal)
         offset += chunk.size
-        updateJob(job.id, { uploaded: offset })
+        updateJob(generation, job.id, { uploaded: offset })
       }
-      await websshApi.completeUpload(sessionId, transferId)
-      updateJob(job.id, { status: 'done', uploaded: job.size })
+      throwIfAborted(controller.signal)
+      await request(`/api/webssh/sessions/${generation.sessionId}/sftp/uploads/${created.transferId}/complete`, {
+        method: 'POST',
+        signal: controller.signal,
+      })
+      throwIfAborted(controller.signal)
+      generation.transferIds.delete(job.id)
+      updateJob(generation, job.id, { status: 'done', uploaded: job.size })
       finishedRef.current()
     } catch (caught) {
-      if (transferId) {
-        await websshApi.cancelUpload(sessionId, transferId).catch(() => undefined)
-      }
-      if (cancelled.current.has(job.id)) {
-        updateJob(job.id, { status: 'cancelled' })
-        return
-      }
-      updateJob(job.id, { status: 'error', error: errorText(caught) })
+      await cancelStagedUpload(generation, job.id)
+      if (generation.disposed || generation.cancelled.has(job.id)) return
+      updateJob(generation, job.id, { status: 'error', error: errorText(caught) })
+    } finally {
+      generation.controllers.delete(job.id)
+      generation.active -= 1
+      pumpRef.current(generation)
     }
-  }, [sessionId, updateJob])
+  }, [updateJob])
 
-  const pump = useCallback(() => {
-    while (active.current < SFTP_UPLOAD_CONCURRENCY && queue.current.length > 0) {
-      const job = queue.current.shift()
+  const pump = useCallback((generation: TransferGeneration) => {
+    if (generation.disposed || generationRef.current !== generation) return
+    while (generation.active < SFTP_UPLOAD_CONCURRENCY && generation.queue.length > 0) {
+      const job = generation.queue.shift()
       if (!job) break
-      active.current += 1
-      void runJob(job).finally(() => {
-        active.current -= 1
-        pump()
-      })
+      if (generation.cancelled.has(job.id)) continue
+      const controller = new AbortController()
+      generation.controllers.set(job.id, controller)
+      generation.active += 1
+      void runJob(generation, job)
     }
   }, [runJob])
+  pumpRef.current = pump
+
+  useEffect(() => {
+    const generation = createGeneration(sessionId)
+    generationRef.current = generation
+    setJobs([])
+    return () => disposeGeneration(generation)
+  }, [sessionId])
 
   const enqueue = useCallback(async (candidates: UploadCandidate[], targetDir: string) => {
-    if (candidates.length === 0) return
-    const directories = new Set<string>()
-    for (const candidate of candidates) {
-      const parts = candidate.relativePath.split('/').filter(Boolean)
-      parts.pop()
-      let current = targetDir
-      for (const part of parts) {
-        current = joinPath(current, part)
-        directories.add(current)
+    const generation = generationRef.current
+    if (generation.disposed || candidates.length === 0) return
+    const controller = new AbortController()
+    const controllerKey = `enqueue:${newJobId()}`
+    generation.controllers.set(controllerKey, controller)
+    try {
+      const directories = new Set<string>()
+      for (const candidate of candidates) {
+        const parts = candidate.relativePath.split('/').filter(Boolean)
+        parts.pop()
+        let current = targetDir
+        for (const part of parts) {
+          current = joinPath(current, part)
+          directories.add(current)
+        }
       }
-    }
-    for (const directory of [...directories].sort((left, right) => left.split('/').length - right.split('/').length)) {
-      try {
-        await websshApi.listDir(sessionId, directory)
-      } catch {
-        await websshApi.mkdir(sessionId, directory).catch(() => undefined)
+      for (const directory of [...directories].sort((left, right) => left.split('/').length - right.split('/').length)) {
+        throwIfAborted(controller.signal)
+        try {
+          await request(`/api/webssh/sessions/${generation.sessionId}/sftp/list?path=${encodeURIComponent(directory)}`, {
+            signal: controller.signal,
+          })
+        } catch (caught) {
+          throwIfAborted(controller.signal)
+          await request(`/api/webssh/sessions/${generation.sessionId}/sftp/mkdir`, {
+            method: 'POST',
+            body: { path: directory },
+            signal: controller.signal,
+          })
+        }
       }
+      throwIfAborted(controller.signal)
+      if (generationRef.current !== generation || generation.disposed) return
+      if (generation.jobIds.size + candidates.length > MAX_TRANSFER_JOBS) {
+        throw new Error('Too many transfer jobs')
+      }
+      const next: TransferJobInput[] = candidates.map((candidate) => ({
+        id: newJobId(),
+        name: candidate.file.name,
+        relativePath: candidate.relativePath,
+        remotePath: joinPath(targetDir, candidate.relativePath),
+        size: candidate.file.size,
+        uploaded: 0,
+        status: 'queued',
+        error: '',
+        file: candidate.file,
+      }))
+      for (const job of next) generation.jobIds.add(job.id)
+      setJobs((current) => [...next.map(publicJob), ...current])
+      generation.queue.push(...next)
+      pump(generation)
+    } finally {
+      generation.controllers.delete(controllerKey)
     }
-    const next = candidates.map((candidate) => ({
-      id: typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`,
-      name: candidate.file.name,
-      relativePath: candidate.relativePath,
-      remotePath: joinPath(targetDir, candidate.relativePath),
-      size: candidate.file.size,
-      uploaded: 0,
-      status: 'queued' as const,
-      error: '',
-      file: candidate.file,
-    }))
-    setJobs((current) => [
-      ...next.map((job) => ({
-        id: job.id,
-        name: job.name,
-        relativePath: job.relativePath,
-        remotePath: job.remotePath,
-        size: job.size,
-        uploaded: job.uploaded,
-        status: job.status,
-        error: job.error,
-      })),
-      ...current,
-    ].slice(0, 200))
-    queue.current.push(...next)
-    pump()
-  }, [pump, sessionId])
+  }, [pump])
 
   const cancel = useCallback((id: string) => {
-    cancelled.current.add(id)
-    const index = queue.current.findIndex((job) => job.id === id)
-    if (index >= 0) {
-      queue.current.splice(index, 1)
-      updateJob(id, { status: 'cancelled' })
-    }
+    const generation = generationRef.current
+    generation.cancelled.add(id)
+    const index = generation.queue.findIndex((job) => job.id === id)
+    if (index >= 0) generation.queue.splice(index, 1)
+    generation.controllers.get(id)?.abort()
+    updateJob(generation, id, { status: 'cancelled' })
+    void cancelStagedUpload(generation, id)
   }, [updateJob])
 
   const cancelAll = useCallback(() => {
-    for (const job of queue.current) {
-      cancelled.current.add(job.id)
-      updateJob(job.id, { status: 'cancelled' })
-    }
-    queue.current = []
+    const generation = generationRef.current
+    for (const job of generation.queue) generation.cancelled.add(job.id)
+    generation.queue.length = 0
+    for (const controller of generation.controllers.values()) controller.abort()
     setJobs((current) => current.map((job) => (
       job.status === 'queued' || job.status === 'uploading' ? { ...job, status: 'cancelled' } : job
     )))
-  }, [updateJob])
+    for (const jobId of [...generation.transferIds.keys()]) void cancelStagedUpload(generation, jobId)
+  }, [])
 
   const clearFinished = useCallback(() => {
-    setJobs((current) => current.filter((job) => job.status === 'queued' || job.status === 'uploading'))
+    const generation = generationRef.current
+    setJobs((current) => {
+      for (const job of current) {
+        if (job.status !== 'queued' && job.status !== 'uploading') {
+          generation.jobIds.delete(job.id)
+          generation.cancelled.delete(job.id)
+        }
+      }
+      return current.filter((job) => job.status === 'queued' || job.status === 'uploading')
+    })
   }, [])
 
   const summary: TransferSummary = {
@@ -237,16 +339,4 @@ export function useSftpTransfers(sessionId: string, onFinished: () => void) {
   }
 
   return { jobs, summary, enqueue, cancel, cancelAll, clearFinished }
-}
-
-interface TransferJobInput {
-  id: string
-  name: string
-  relativePath: string
-  remotePath: string
-  size: number
-  uploaded: number
-  status: TransferStatus
-  error: string
-  file: File
 }
