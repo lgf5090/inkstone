@@ -617,7 +617,7 @@ UI 根据能力隐藏/禁用功能，并显示原因；不要让用户点击后�
 | ARCH-05 | TODO | 无 | `DatabaseApp` 懒加载，ERD/SQLite 保持按需 |
 | ARCH-06 | TODO | Phase 1 | 持久化偏好统一服务，清理散落 localStorage |
 | PERF-01 | TODO | ARCH-01~04 | 建立性能预算和 profiling 脚本 |
-| DOC-01 | TODO | 各 Phase | 数据库 Studio README、能力矩阵、运维/备份说明 |
+| DOC-01 | IN PROGRESS | 各 Phase | 数据库 Studio README、能力矩阵、运维/备份说明；基线手册已提交，待最终能力回填 |
 
 ---
 
@@ -734,7 +734,7 @@ npm run build
 | FEAT-OBS-01 | P3 | TODO | - | - |
 | ARCH-01~06 | P2 | TODO | - | - |
 | PERF-01 | P2 | TODO | - | - |
-| DOC-01 | P2 | TODO | - | - |
+| DOC-01 | P2 | IN PROGRESS | 853a59b67 | 基线运维手册与 22 项浏览器验收矩阵已提交；待各 Phase 合入后更新能力状态 |
 
 ### 11.3 续做入口
 
