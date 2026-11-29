@@ -1954,6 +1954,23 @@
   text-decoration-color: var(--accent);
 }
 
+.ink-prose a[data-remote-image] {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.25rem;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  background: var(--bg-inset);
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+.ink-prose a[data-remote-image]:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
 .ink-prose .wikilink {
   color: var(--accent);
   background: var(--accent-softer);

@@ -7880,6 +7880,7 @@ const CORE_MESSAGES_TAIL = {
     "assistant.chat.tokens_per_second": "tokens/sec",
     "assistant.chat.ttft": "first token {seconds}s",
     "assistant.chat.character_count": "{count} / {max} characters",
+    "assistant.chat.remote_image": "Load remote image",
     "assistant.chat.rerun_model": "Re-answer with another model",
     "assistant.conversation.settings.max_output_tokens": "Max output tokens",
     "assistant.conversation.settings.max_output_tokens_hint": "Leave empty to inherit the model ceiling; a thread can only ask for less.",

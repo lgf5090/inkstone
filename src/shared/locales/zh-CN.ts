@@ -7872,6 +7872,7 @@ console.log(\`Hello, \${name}!\`)
     "assistant.chat.tokens_per_second": "Token/秒",
     "assistant.chat.ttft": "首字 {seconds}s",
     "assistant.chat.character_count": "{count} / {max} 字",
+    "assistant.chat.remote_image": "加载远程图片",
     "assistant.chat.rerun_model": "换模型重答",
     "assistant.conversation.settings.max_output_tokens": "最大输出 Token",
     "assistant.conversation.settings.max_output_tokens_hint": "留空则沿用模型上限；会话级设置只能更小。",

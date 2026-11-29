@@ -203,6 +203,15 @@ const VERDICT_RELATIONSHIPS = ['supersedes', 'refines', 'contradicts', 'compleme
  */
 const CONTEXT_HISTORY_MESSAGES = 400
 
+function collectAllowedUrls(target: Set<string>, text: string): void {
+  for (const match of text.matchAll(/https?:\/\/[^\s<>"']+/gi)) {
+    const candidate = match[0].replace(/[),.!?;:]+$/, '')
+    if (!URL.canParse(candidate)) continue
+    const url = new URL(candidate)
+    if (url.protocol === 'https:' || url.protocol === 'http:') target.add(url.href)
+  }
+}
+
 /** How many of the most recent turns may carry picture bytes; older ones are named, not re-sent. */
 const IMAGE_RECENT_TURNS = 2
 
@@ -427,6 +436,8 @@ export class AssistantRunner {
   private conversationSettings: AssistantConversationSettings = {}
   private turnAllowedTools: readonly string[] | null = null
   private turnIsSubagent = false
+  private readonly turnUntrustedContent = { seen: false }
+  private readonly turnAllowedUrls = new Set<string>()
   private webSearchRequested = false
   private webSearchNative = false
   /**
@@ -534,6 +545,9 @@ export class AssistantRunner {
     this.webSearchRequested = input.webSearch === true
     this.webSearchNative = false
     this.webSearchFirstParty = false
+    this.turnUntrustedContent.seen = Boolean(input.attachments?.length)
+    this.turnAllowedUrls.clear()
+    collectAllowedUrls(this.turnAllowedUrls, input.message)
     this.turnScopes = (input.scopes ?? []).slice(0, MAX_TURN_SCOPES)
     // Also read before the scope is resolved: the note on screen is readable for this turn, and the
     // scope promise is what enforces that.
@@ -636,6 +650,7 @@ export class AssistantRunner {
       if (previous.source === 'import') {
         throw ApiError.conflict('A message restored from a backup cannot be retried. Send a new one instead.')
       }
+      collectAllowedUrls(this.turnAllowedUrls, previous.content)
     } else if (input.continueTurn) {
       if (!conversation) throw ApiError.badRequest('There is nothing to continue without a conversation.')
       const last = await this.store.lastMessage(conversation.id)
@@ -2708,6 +2723,8 @@ export class AssistantRunner {
       webSearchKey: await this.webSearchKey(),
       ...(this.contextDatabase?.connectionId ? { databaseConnectionId: this.contextDatabase.connectionId } : {}),
       ...(this.contextArtifact ? { artifactContext: { id: this.contextArtifact.id } } : {}),
+      untrustedContent: this.turnUntrustedContent,
+      allowedUrls: this.turnAllowedUrls,
       ...(generatedAttachments ? { generatedAttachments } : {}),
       ...(conversationId
         ? {

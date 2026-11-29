@@ -140,6 +140,7 @@ import { modelEndpoint } from './model-config'
 import { searchWeb } from './web-search'
 import { assertRelayableEndpoint } from '@shared/ai-proxy-guard'
 import { NO_REDIRECT, isRedirectResponse } from '../lib/no-redirect'
+import { readBoundedBytes } from '../lib/body-stream'
 import {
   discardDraftTool,
   draftEmailReplyTool,
@@ -307,6 +308,8 @@ export interface ToolContext {
    * reply, and reopening the thread tomorrow shows it again without the model having to be asked.
    */
   generatedAttachments?: string[]
+  untrustedContent?: { seen: boolean }
+  allowedUrls?: Set<string>
 }
 
 export interface PreparedTarget {
@@ -2799,6 +2802,10 @@ export const WEB_TOOLS: ToolDefinition[] = [
       } catch (error) {
         throw new ToolError(error instanceof Error ? error.message : 'The search engine did not answer.')
       }
+      if (ctx.untrustedContent) ctx.untrustedContent.seen = true
+      for (const hit of hits) {
+        if (ctx.allowedUrls && URL.canParse(hit.url)) ctx.allowedUrls.add(new URL(hit.url).href)
+      }
       return {
         query,
         results: hits,
@@ -2822,7 +2829,7 @@ export const WEB_TOOLS: ToolDefinition[] = [
         description: 'An absolute https URL of a public page.',
       },
     },
-    async run(args) {
+    async run(args, ctx) {
       let target: URL
       try {
         target = assertRelayableEndpoint(String(args.url))
@@ -2831,38 +2838,44 @@ export const WEB_TOOLS: ToolDefinition[] = [
       }
       // https only: a plain-http page can be rewritten in transit, and the model has no way to tell.
       if (target.protocol !== 'https:') throw new ToolError('Only an https URL can be read.')
-      let response: Response
-      // A page that accepts the connection and never answers would hold the turn open with no deadline:
-      // the attempt clock only covers the provider request, not the tool call the model is waiting on.
+      if (!ctx.allowedUrls?.has(target.href)) {
+        throw new ToolError('That URL was not provided by the reader or found by this turn\'s search. Ask for the link before fetching it.')
+      }
       const controller = new AbortController()
+      const deadline = Date.now() + 15_000
       let timedOut = false
       const timer = setTimeout(() => {
         timedOut = true
         controller.abort()
       }, 15_000)
+      let bytes: Uint8Array
+      let mime = ''
       try {
-        response = await fetch(target.toString(), {
+        const response = await fetch(target.toString(), {
           redirect: NO_REDIRECT,
           headers: { 'user-agent': 'Inkstone-Chat/1.0', accept: 'text/html,text/plain,application/json' },
           signal: controller.signal,
         })
-      } catch {
+        if (isRedirectResponse(response)) throw new ToolError('That URL redirects, which this tool does not follow.')
+        if (!response.ok) throw new ToolError(`That URL returned ${response.status}.`)
+        mime = (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase()
+        if (!/^(?:text\/|application\/(?:json|xml|xhtml\+xml))/.test(mime)) {
+          throw new ToolError(`That URL is ${mime || 'an unknown type'}, which is not a page this tool can read.`)
+        }
+        const declared = Number(response.headers.get('content-length') ?? 0)
+        if (declared > FETCH_URL_MAX_BYTES) throw new ToolError('That page is too large to read in one turn.')
+        bytes = await readBoundedBytes(response.body, {
+          maxBytes: FETCH_URL_MAX_BYTES,
+          deadline,
+          tooLarge: () => new ToolError('That page is too large to read in one turn.'),
+        })
+      } catch (error) {
+        if (error instanceof ToolError) throw error
         throw new ToolError(timedOut ? 'That URL took too long to answer.' : 'That URL could not be reached.')
       } finally {
         clearTimeout(timer)
       }
-      // A redirect is how a public address becomes a private one; the fetch refuses to follow, and the
-      // model is told so rather than handed the redirect target as if it had read it.
-      if (isRedirectResponse(response)) throw new ToolError('That URL redirects, which this tool does not follow.')
-      if (!response.ok) throw new ToolError(`That URL returned ${response.status}.`)
-      const mime = (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase()
-      if (!/^(?:text\/|application\/(?:json|xml|xhtml\+xml))/.test(mime)) {
-        throw new ToolError(`That URL is ${mime || 'an unknown type'}, which is not a page this tool can read.`)
-      }
-      const declared = Number(response.headers.get('content-length') ?? 0)
-      if (declared > FETCH_URL_MAX_BYTES) throw new ToolError('That page is too large to read in one turn.')
-      const bytes = new Uint8Array(await response.arrayBuffer())
-      if (bytes.byteLength > FETCH_URL_MAX_BYTES) throw new ToolError('That page is too large to read in one turn.')
+      if (ctx.untrustedContent) ctx.untrustedContent.seen = true
       const raw = new TextDecoder().decode(bytes)
       const page = /html|xml/.test(mime) ? readableText(raw) : { title: '', text: raw.trim() }
       return {
@@ -5519,6 +5532,7 @@ export class ToolExecutor {
     // A capability the deployment does not have, or an address the reader has not configured, takes the
     // tool away before the reader's policy is asked, because no policy can put it back.
     if (definition.requires && !definition.requires(this.ctx.env, this.ctx.settings, this.ctx)) return false
+    if (definition.name === 'fetch_url' && this.ctx.mode !== 'chat') return false
     if (this.ctx.settings.toolSettings[definition.name]?.enabled === false) return false
     // An Agent's whitelist can only narrow the account's policy. The explicit-empty case is why the
     // runner passes `projectToolsLimited` beside the list.
@@ -5613,7 +5627,10 @@ export class ToolExecutor {
     if (definition.name === 'ask_user_question' && definition.permission !== 'destructive') {
       return await definition.run(args, this.contextFor(callId))
     }
-    if (this.modeFor(definition) === 'auto') {
+    const tainted = this.ctx.untrustedContent?.seen === true
+    const networkRead = definition.external || definition.name === 'fetch_url' || definition.name === WEB_SEARCH_TOOL_NAME
+    const forceAsk = this.ctx.mode === 'chat' && (definition.name === 'fetch_url' || (tainted && (definition.permission !== 'read' || networkRead)))
+    if (!forceAsk && this.modeFor(definition) === 'auto') {
       // A read or a write *is* the call. A deletion goes through the same prepare/commit pair the
       // approval card runs, minus the wait: skipping `prepare` would also skip the lookup that decides
       // what this tool is allowed to touch.
@@ -5695,7 +5712,13 @@ export async function runApprovedAction(store: AssistantStore, ctx: ToolContext,
     // other.
     output = definition.permission === 'destructive'
       ? await definition.commit(stored.targetId, ctx, args)
-      : await definition.run(args, { ...ctx, callId: stored.id })
+      : await definition.run(args, {
+          ...ctx,
+          callId: stored.id,
+          ...(definition.name === 'fetch_url' && typeof args.url === 'string' && URL.canParse(args.url)
+            ? { allowedUrls: new Set([new URL(args.url).href]) }
+            : {}),
+        })
   } catch (error) {
     await store.resolvePendingAction(actionId, {
       status: 'failed',

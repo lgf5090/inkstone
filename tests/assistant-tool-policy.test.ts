@@ -1,7 +1,7 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_ASSISTANT_SETTINGS, type AssistantSettings, type AssistantToolModes } from '../src/shared/assistant'
 import type { TodoTask } from '../src/shared/todos/model'
-import { ToolExecutor, runApprovedAction, type ToolContext } from '../src/worker/assistant/tools'
+import { ToolExecutor, WEB_TOOLS, runApprovedAction, type ToolContext } from '../src/worker/assistant/tools'
 import type { AssistantStore } from '../src/worker/assistant/store'
 import type { Env } from '../src/worker/env'
 
@@ -65,6 +65,10 @@ function context(over: Partial<ToolContext> = {}): ToolContext {
 const settings = (toolModes: Partial<AssistantToolModes>): AssistantSettings => ({
   ...DEFAULT_ASSISTANT_SETTINGS,
   toolModes: { ...DEFAULT_ASSISTANT_SETTINGS.toolModes, ...toolModes },
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 const offered = (over: Partial<ToolContext> = {}): string[] =>
@@ -141,6 +145,81 @@ describe('a tool held for the reader', () => {
     const executor = new ToolExecutor(context({ store: s, settings: settings({ write: 'auto' }) }), { maxToolCalls: 8 })
     await executor.execute('create_task', { title: '买牛奶' }, 'call-1')
     expect(s.createTask).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks before a write once untrusted content has entered the turn', async () => {
+    const s = store()
+    const executor = new ToolExecutor(context({
+      store: s,
+      settings: settings({ write: 'auto' }),
+      untrustedContent: { seen: true },
+    }), { maxToolCalls: 8 })
+    const result = await executor.execute('create_task', { title: 'from injected page' }, 'call-1') as Record<string, unknown>
+    expect(result.status).toBe('awaiting_reader_approval')
+    expect(s.createTask).not.toHaveBeenCalled()
+  })
+
+  it('asks before an external read once untrusted content has entered the turn', async () => {
+    const run = vi.fn(async () => 'remote data')
+    const external = {
+      name: 'mcp_server_read_private', description: 'Reads remote data', permission: 'read' as const,
+      fields: {}, external: true, run,
+    }
+    const executor = new ToolExecutor(context({ untrustedContent: { seen: true } }), { maxToolCalls: 8 }, [external])
+    const result = await executor.execute(external.name, {}, 'call-1') as Record<string, unknown>
+    expect(result.status).toBe('awaiting_reader_approval')
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('always asks before fetch_url and never offers it to an unwatched run', async () => {
+    const s = store()
+    const executor = new ToolExecutor(context({ store: s, settings: settings({ read: 'auto' }) }), { maxToolCalls: 8 })
+    const result = await executor.execute('fetch_url', { url: 'https://example.org/page' }, 'call-1') as Record<string, unknown>
+    expect(result.status).toBe('awaiting_reader_approval')
+    expect(offered({ mode: 'scheduled', settings: settings({ read: 'auto' }) })).not.toContain('fetch_url')
+  })
+
+  it('refuses a fetch URL that neither the reader nor this turn supplied', async () => {
+    const fetchSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    const definition = WEB_TOOLS.find((entry) => entry.name === 'fetch_url')!
+    if (!('run' in definition)) throw new Error('fetch_url is not immediate')
+    await expect(definition.run({ url: 'https://example.org/injected' }, context({ allowedUrls: new Set() })))
+      .rejects.toThrow('was not provided by the reader')
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('cancels an allowed page response as soon as it crosses the byte cap', async () => {
+    let cancelled = false
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(512 * 1024 + 1))
+      },
+      cancel() {
+        cancelled = true
+      },
+    }), { headers: { 'content-type': 'text/plain' } })))
+    const definition = WEB_TOOLS.find((entry) => entry.name === 'fetch_url')!
+    if (!('run' in definition)) throw new Error('fetch_url is not immediate')
+    await expect(definition.run({ url: 'https://example.org/large' }, context({ allowedUrls: new Set(['https://example.org/large']) })))
+      .rejects.toThrow('too large')
+    expect(cancelled).toBe(true)
+  })
+
+  it('replays an approved fetch_url against the exact URL that was shown', async () => {
+    const action = {
+      id: 'a1', conversationId: 'c1', tool: 'fetch_url', targetId: '', targetLabel: 'https://example.org/approved',
+      args: { url: 'https://example.org/approved' }, status: 'approved', error: null, createdAt: 1, expiresAt: 2,
+    }
+    const s = store({
+      getPendingAction: vi.fn(async () => action),
+      claimPendingAction: vi.fn(async () => true),
+      resolvePendingAction: vi.fn(async () => undefined),
+    })
+    const fetchSpy = vi.fn(async () => new Response('approved page', { headers: { 'content-type': 'text/plain' } }))
+    vi.stubGlobal('fetch', fetchSpy)
+    await runApprovedAction(s, context({ store: s, allowedUrls: new Set() }), 'a1')
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
   })
 
   it('replays exactly the call the reader approved', async () => {

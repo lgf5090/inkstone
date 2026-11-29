@@ -230,6 +230,10 @@ export const RSS_TOOLS: readonly ToolDefinition[] = [
         mark: filter === 'unread' || filter === 'starred' || filter === 'later' ? filter : undefined,
         limit: shown,
       }))
+      if (ctx.untrustedContent) ctx.untrustedContent.seen = true
+      for (const entry of page.entries) {
+        if (ctx.allowedUrls && URL.canParse(entry.link)) ctx.allowedUrls.add(new URL(entry.link).href)
+      }
       return {
         entries: page.entries.map((entry) => ({
           ...viewEntry(entry, library, marks, zone),
@@ -257,6 +261,8 @@ export const RSS_TOOLS: readonly ToolDefinition[] = [
       if (!entry) throw new ToolError('No stored article has that id. Call rss_list_entries for the ids this account holds.')
       const marks = marksOf(library)
       const text = entry.content || entry.summary
+      if (ctx.untrustedContent) ctx.untrustedContent.seen = true
+      if (ctx.allowedUrls && URL.canParse(entry.link)) ctx.allowedUrls.add(new URL(entry.link).href)
       return {
         ...viewEntry(entry, library, marks, zone),
         content: untrustedArticle(text.slice(0, MAX_READ_CHARS)),

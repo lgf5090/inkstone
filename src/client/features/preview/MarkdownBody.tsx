@@ -110,6 +110,23 @@ export interface MarkdownBodyProps {
    */
   embeds?: { content: string, title: string }
   links?: MarkdownLinks
+  remoteImages?: 'allow' | 'click'
+}
+
+function holdRemoteImages(html: string, label: string): string {
+  const document = new DOMParser().parseFromString(html, 'text/html')
+  for (const image of [...document.querySelectorAll('img')]) {
+    const source = image.getAttribute('src') ?? ''
+    if (!/^https?:\/\//i.test(source)) continue
+    const link = document.createElement('a')
+    link.href = source
+    link.target = '_blank'
+    link.rel = 'noopener noreferrer'
+    link.setAttribute('data-remote-image', '')
+    link.textContent = label
+    image.replaceWith(link)
+  }
+  return document.body.innerHTML
 }
 
 export function MarkdownBody({
@@ -123,6 +140,7 @@ export function MarkdownBody({
   transformHtml,
   embeds,
   links,
+  remoteImages = 'allow',
 }: MarkdownBodyProps) {
   const locale = useLocale()
   const dark = useThemeDark()
@@ -142,14 +160,15 @@ export function MarkdownBody({
 
   const rendered = useMemo(() => {
     const result = renderMarkdown(source)
+    const transformed = transformHtml ? transformHtml(result.html) : result.html
     return {
-      html: transformHtml ? transformHtml(result.html) : result.html,
+      html: remoteImages === 'click' ? holdRemoteImages(transformed, t('assistant.chat.remote_image')) : transformed,
       fences: result.fences,
       hasEmbeds: result.hasEmbeds,
     }
     // `locale` is what the renderer reads to name its own built-ins, and `transformHtml` is a decision
     // the caller makes about this document rather than about the string.
-  }, [source, locale, transformHtml])
+  }, [source, locale, transformHtml, remoteImages])
   // A fresh literal on every render would make React rewrite the host each time anything else in the
   // thread changed, which repaints the answer mid-stream.
   const html = useMemo(() => ({ __html: rendered.html }), [rendered])

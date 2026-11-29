@@ -112,6 +112,7 @@ export function MarkdownReply({ source }: { source: string }) {
       // rendered either way — see the contract on the flag.
       deferOffscreen
       embeds={{ content: source, title: '' }}
+      remoteImages="click"
     />
   )
 }
