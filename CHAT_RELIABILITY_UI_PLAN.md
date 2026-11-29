@@ -50,7 +50,7 @@
 
 - [x] F-01 MCP 有界并发/取消/超时（`63b48f07d`）
 - [x] F-02 SSE 背压（`23cfd40ae`）
-- [ ] F-03 会话读并行/版本批量/删除 batch
+- [x] F-03 会话读并行/版本批量/删除 batch（`31ed50a3a`；版本计数已在单条 SQL，删除 batch 见 `8eefeb137`）
 - [ ] F-04 长会话渲染基准与优化
 - [ ] F-05 向量/会话索引基准与优化
 - [ ] F-06 模块拆分与循环依赖门禁
@@ -106,6 +106,7 @@
 - [x] 凭据解密失败回归（key ring 20 + 错误本地化 5 用例，exit 0；类型/lint/i18n/注释门禁通过）
 - [x] MCP 可靠性回归（client 23 + discovery 1 用例，exit 0；类型/lint/注释门禁通过）
 - [x] SSE 背压回归（写入原语 2 + stream lifecycle 10 用例，exit 0；类型/lint/注释门禁通过）
+- [x] 会话读并行回归（assistant routes 259 用例，exit 0；类型/lint/注释门禁通过）
 - [x] UI 定向测试（基线 29 文件；修复后 8 文件 / 100 用例，覆盖 composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
 - [x] lint（聊天 ESLint + chat/app Stylelint，exit 0）
 - [x] 构建（Worker/client/blog/music 四阶段，exit 0）
