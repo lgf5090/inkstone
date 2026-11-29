@@ -16,6 +16,7 @@ import {
   deleteAttachmentObjects,
   hasAttachmentStorage,
   putAttachmentObject,
+  readAttachmentObject,
   selectAttachmentStorage,
 } from '../attachments/backend'
 import type { AttachmentObjectStorage } from '../attachments/keys'
@@ -250,10 +251,11 @@ export async function deleteInknoteAsset(
  * caller keep an asset that could have been pruned, which is the safe direction.
  */
 export async function inknoteAssetIsReferenced(
-  db: D1Database,
+  env: Env,
   userId: string,
   assetId: string,
 ): Promise<boolean> {
+  const db = env.DB
   const url = `${INKNOTE_ASSET_URL_PREFIX}${assetId}`
   const page = await db.prepare(
     `SELECT 1 AS hit FROM inknote_pages WHERE user_id = ?1 AND instr(content, ?2) > 0 LIMIT 1`,
@@ -270,11 +272,13 @@ export async function inknoteAssetIsReferenced(
   const cover = await db.prepare(
     `SELECT 1 AS hit FROM inknote_notes WHERE user_id = ?1 AND cover_asset_id = ?2 LIMIT 1`,
   ).bind(userId, assetId).first<{ hit: number }>()
-  return Boolean(cover)
+  if (cover) return true
+  return (await referencedAssetIds(env, userId)).has(assetId)
 }
 
 /** The set of asset ids the account still references outside `inknote_assets`. */
-async function referencedAssetIds(db: D1Database, userId: string): Promise<Set<string>> {
+async function referencedAssetIds(env: Env, userId: string): Promise<Set<string>> {
+  const db = env.DB
   const ids = new Set<string>()
   const add = (value: unknown): void => {
     if (typeof value === 'string' && INKNOTE_ASSET_ID_RE.test(value)) ids.add(value)
@@ -303,6 +307,22 @@ async function referencedAssetIds(db: D1Database, userId: string): Promise<Set<s
     `SELECT cover_asset_id FROM inknote_notes WHERE user_id = ?1 AND cover_asset_id IS NOT NULL`,
   ).bind(userId).all<{ cover_asset_id: string }>()
   for (const row of notes.results ?? []) add(row.cover_asset_id)
+
+  const storage = selectAttachmentStorage(env)
+  if (storage) {
+    const snapshots = await db.prepare(`SELECT object_key FROM inknote_snapshots WHERE user_id = ?1`).bind(userId).all<{ object_key: string }>()
+    for (const snapshot of snapshots.results ?? []) {
+      let bytes = await readAttachmentObject(env, storage, `${snapshot.object_key}.assets.json`)
+      if (!bytes) bytes = await readAttachmentObject(env, storage, snapshot.object_key)
+      if (!bytes) continue
+      try {
+        const parsed = JSON.parse(new TextDecoder().decode(bytes)) as { assetIds?: unknown }
+        if (Array.isArray(parsed.assetIds)) for (const assetId of parsed.assetIds) add(assetId)
+      } catch (error) {
+        console.warn('[inkstone] Could not read snapshot asset references:', error)
+      }
+    }
+  }
   return ids
 }
 
@@ -320,7 +340,7 @@ export async function pruneInknoteAssets(
   env: Env,
   userId: string,
 ): Promise<{ removed: number; bytes: number }> {
-  const referenced = await referencedAssetIds(env.DB, userId)
+  const referenced = await referencedAssetIds(env, userId)
   const { results } = await env.DB.prepare(
     `SELECT id, size, object_key, storage FROM inknote_assets WHERE user_id = ?1 ORDER BY created_at, id`,
   ).bind(userId).all<{ id: string; size: number; object_key: string; storage: AttachmentObjectStorage }>()

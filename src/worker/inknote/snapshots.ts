@@ -510,6 +510,7 @@ export async function createInknoteSnapshot(
     }
   }
 
+  const assetIds = [...referenced]
   const payload = {
     format: INKNOTE_SNAPSHOT_FORMAT,
     version: INKNOTE_SNAPSHOT_VERSION,
@@ -521,7 +522,7 @@ export async function createInknoteSnapshot(
     pages: rows.pages,
     templates: rows.templates,
     settings,
-    assetIds: [...referenced],
+    assetIds,
   }
   const json = JSON.stringify(payload)
   const bytes = new TextEncoder().encode(json)
@@ -531,6 +532,7 @@ export async function createInknoteSnapshot(
 
   const id = newId()
   const objectKey = inknoteSnapshotObjectKey(userId, id)
+  const assetRefsKey = `${objectKey}.assets.json`
   await putAttachmentObject(env, storage, objectKey, bytes, {
     userId,
     objectId: id,
@@ -539,6 +541,20 @@ export async function createInknoteSnapshot(
     mime: 'application/json',
     sha256: await sha256Hex(bytes),
   })
+  try {
+    const assetRefsBytes = new TextEncoder().encode(JSON.stringify({ assetIds }))
+    await putAttachmentObject(env, storage, assetRefsKey, assetRefsBytes, {
+      userId,
+      objectId: id,
+      kind: 'import',
+      filename: `snapshot-${id}-assets.json`,
+      mime: 'application/json',
+      sha256: await sha256Hex(assetRefsBytes),
+    })
+  } catch (error) {
+    await deleteAttachmentObjects(env, storage, [objectKey]).catch((cleanupError) => console.warn('[inkstone] Could not remove a snapshot without asset references:', cleanupError))
+    throw error
+  }
 
   try {
     await env.DB.prepare(
@@ -547,7 +563,7 @@ export async function createInknoteSnapshot(
     ).bind(userId, id, snapshotLabelValue, rows.notes.length, bytes.byteLength, objectKey, now).run()
   } catch (error) {
     try {
-      await deleteAttachmentObjects(env, storage, [objectKey])
+      await deleteAttachmentObjects(env, storage, [objectKey, assetRefsKey])
     } catch (cleanupError) {
       await scheduleInknoteCleanup(env.DB, userId, [{ objectKey, storage }]).catch((queueError) => { console.warn('[inkstone] Snapshot cleanup queue write failed after a rollback:', queueError) })
       console.warn('[inkstone] Snapshot cleanup after a write rollback will retry later:', cleanupError)
@@ -640,6 +656,10 @@ export async function pruneInknoteSnapshots(
         `INSERT OR IGNORE INTO inknote_cleanup (user_id, object_key, storage, created_at)
          VALUES (?1, ?2, ?3, ?4)`,
       ).bind(userId, row.object_key, storage, now),
+      env.DB.prepare(
+        `INSERT OR IGNORE INTO inknote_cleanup (user_id, object_key, storage, created_at)
+         VALUES (?1, ?2 || '.assets.json', ?3, ?4)`,
+      ).bind(userId, row.object_key, storage, now),
     )
     if (statements.length >= WRITE_BATCH) {
       await env.DB.batch(statements.splice(0, statements.length))
@@ -664,6 +684,10 @@ export async function deleteInknoteSnapshot(
     statements.push(env.DB.prepare(
       `INSERT OR IGNORE INTO inknote_cleanup (user_id, object_key, storage, created_at)
        VALUES (?1, ?2, ?3, ?4)`,
+    ).bind(userId, row.object_key, storage, Date.now()))
+    statements.push(env.DB.prepare(
+      `INSERT OR IGNORE INTO inknote_cleanup (user_id, object_key, storage, created_at)
+       VALUES (?1, ?2 || '.assets.json', ?3, ?4)`,
     ).bind(userId, row.object_key, storage, Date.now()))
   }
   const results = await env.DB.batch(statements)

@@ -20,9 +20,11 @@ import type {
   InknoteSubject,
   InknoteTemplate,
 } from '@shared/inknote/types'
+import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
 import { acquireLease } from '../lib/lease'
+import { inknoteAssetIsReferenced, inknoteAssetKeysByNote } from './assets'
 import { ensureInknoteSeed } from './seed'
 
 type Row = Record<string, unknown>
@@ -398,14 +400,33 @@ export class InknoteStore {
     return toNoteMeta(restored!)
   }
 
-  async purgeNote(id: string): Promise<void> {
+  async purgeNote(id: string, env: Env): Promise<void> {
     const note = await this.db.prepare(`SELECT id FROM inknote_notes WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id).first()
     if (!note) throw ApiError.notFound('Note not found')
+    const assets = await inknoteAssetKeysByNote(this.db, this.userId, id)
+    const recordings = await this.db.prepare(`SELECT timeline_key FROM inknote_recordings WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id).all<{ timeline_key: string }>()
     await this.db.batch([
       this.db.prepare(`DELETE FROM inknote_pages WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id),
       this.db.prepare(`DELETE FROM inknote_recordings WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id),
       this.db.prepare(`DELETE FROM inknote_notes WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id),
     ])
+
+    const cleanup: D1PreparedStatement[] = []
+    const now = Date.now()
+    for (const row of recordings.results ?? []) {
+      if (!row.timeline_key) continue
+      cleanup.push(
+        this.db.prepare(`INSERT OR IGNORE INTO inknote_cleanup (user_id, object_key, storage, created_at) VALUES (?1, ?2, 'r2', ?3)`).bind(this.userId, row.timeline_key, now),
+      )
+    }
+    for (const asset of assets) {
+      if (await inknoteAssetIsReferenced(env, this.userId, asset.id)) continue
+      cleanup.push(
+        this.db.prepare(`DELETE FROM inknote_assets WHERE user_id = ?1 AND id = ?2`).bind(this.userId, asset.id),
+        this.db.prepare(`INSERT OR IGNORE INTO inknote_cleanup (user_id, object_key, storage, created_at) VALUES (?1, ?2, ?3, ?4)`).bind(this.userId, asset.objectKey, asset.storage, now),
+      )
+    }
+    if (cleanup.length) await this.db.batch(cleanup)
   }
 
   async deleteNote(id: string): Promise<{ deletedAt: number }> {

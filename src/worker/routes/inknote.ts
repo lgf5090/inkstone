@@ -21,6 +21,7 @@ import { isValidId } from '../lib/id'
 import { clampInt, readJson } from '../lib/request'
 import { requireAuth } from '../middleware/auth'
 import { searchInknote } from '../inknote/search'
+import { drainInknoteCleanup } from '../inknote/assets'
 import {
   INKNOTE_PAGE_SIZE_LIMITS,
   InknoteStore,
@@ -268,7 +269,9 @@ inknoteRoutes.post('/notes/:id/restore', async (c) => {
 })
 
 inknoteRoutes.delete('/notes/:id/purge', async (c) => {
-  await storeFor(c).purgeNote(c.req.param('id'))
+  await storeFor(c).purgeNote(c.req.param('id'), c.env)
+  await drainInknoteCleanup(c.env, c.get('userId'))
+    .catch((error) => console.warn('[inkstone] Purged Inknote objects will be cleaned up later:', error))
   return c.json({ purged: true })
 })
 

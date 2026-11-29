@@ -8,6 +8,8 @@ import type { AppBindings, Env } from '../src/worker/env'
 import { errorResponse } from '../src/worker/lib/errors'
 import { inknoteSnapshotObjectKey, pruneInknoteSnapshots } from '../src/worker/inknote/snapshots'
 import { inknoteSnapshotsRoutes } from '../src/worker/routes/inknote-snapshots'
+import { inknoteRoutes } from '../src/worker/routes/inknote'
+import { inknoteAssetsRoutes } from '../src/worker/routes/inknote-assets'
 import { makeD1 } from './doubles/d1-sqlite'
 import { testBindings, testR2Bucket, type TestR2Bucket } from './doubles/bindings'
 
@@ -26,6 +28,7 @@ const NOTE = id(3)
 const TEMPLATE = id(4)
 const ASSET = id(5)
 const COVER = id(6)
+const RECORDING = id(7)
 
 let sqlite: DatabaseSync
 let env: Env
@@ -179,6 +182,8 @@ beforeEach(() => {
     c.set('userId', mocks.userId)
     await next()
   })
+  app.route('/api/inknote', inknoteRoutes)
+  app.route('/api/inknote', inknoteAssetsRoutes)
   app.route('/api/inknote', inknoteSnapshotsRoutes)
 })
 
@@ -223,7 +228,7 @@ describe('inknote snapshots', () => {
     const list = await json<{ snapshots: InknoteSnapshotMeta[] }>(await send('GET', '/snapshots'))
     expect(list.snapshots).toHaveLength(10)
     expect(count('SELECT COUNT(*) AS n FROM inknote_snapshots WHERE user_id = ?', ALICE)).toBe(10)
-    expect(bucket.objects.size).toBe(10)
+    expect(bucket.objects.size).toBe(20)
     expect(list.snapshots.some((entry) => entry.id === ids[0])).toBe(false)
     expect(bucket.objects.has(keys[0]!)).toBe(false)
   })
@@ -251,6 +256,34 @@ describe('inknote snapshots', () => {
 
     await expect(pruneInknoteSnapshots(env, ALICE)).resolves.toEqual({ removed: 1 })
     expect(count('SELECT COUNT(*) AS n FROM inknote_snapshots WHERE user_id = ? AND label = ?', ALICE, 'auto')).toBe(5)
+  })
+
+  it('keeps assets referenced only by a snapshot during prune', async () => {
+    library()
+    const snapshot = await json<InknoteSnapshotMeta>(await send('POST', '/snapshots', { label: 'keep-assets' }))
+    sqlite.prepare(`UPDATE inknote_pages SET content = ? WHERE user_id = ? AND id = ?`).run(pageContent(null), ALICE, id(10))
+    sqlite.prepare(`DELETE FROM inknote_templates WHERE user_id = ?`).run(ALICE)
+
+    expect((await send('POST', '/assets/prune')).status).toBe(200)
+    expect(count('SELECT COUNT(*) AS n FROM inknote_assets WHERE user_id = ?', ALICE)).toBe(2)
+
+    expect((await send('POST', `/snapshots/${snapshot.id}/restore`)).status).toBe(200)
+    const page = sqlite.prepare('SELECT content FROM inknote_pages WHERE user_id = ? AND id = ?').get(ALICE, id(10)) as { content: string }
+    expect(page.content).toContain(ASSET)
+  })
+
+  it('purges note assets and recording timeline objects', async () => {
+    library()
+    const timelineKey = `inknote/txt/${ALICE}/recordings/${RECORDING}.json`
+    sqlite.prepare(`INSERT INTO inknote_recordings (user_id, id, note_id, title, duration_ms, audio_asset_id, timeline_key, peaks, created_at) VALUES (?, ?, ?, 'Rec', 1000, ?, ?, '[]', 1)`)
+      .run(ALICE, RECORDING, NOTE, ASSET, timelineKey)
+    bucket.objects.set(timelineKey, new TextEncoder().encode('[]'))
+    sqlite.prepare(`UPDATE inknote_assets SET note_id = ? WHERE user_id = ?`).run(NOTE, ALICE)
+
+    expect((await send('DELETE', `/notes/${NOTE}/purge`)).status).toBe(200)
+    expect(count('SELECT COUNT(*) AS n FROM inknote_assets WHERE user_id = ? AND id = ?', ALICE, COVER)).toBe(0)
+    expect(count('SELECT COUNT(*) AS n FROM inknote_assets WHERE user_id = ? AND id = ?', ALICE, ASSET)).toBe(1)
+    expect(bucket.objects.has(timelineKey)).toBe(false)
   })
 
   it('restores every table in batches and keeps asset rows', async () => {

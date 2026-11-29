@@ -123,7 +123,7 @@ export async function deleteInknoteRecording(env: Env, userId: string, id: strin
         .catch((cleanupError) => console.warn('[inkstone] Could not queue the recording timeline for cleanup:', cleanupError))
     })
   }
-  if (!await inknoteAssetIsReferenced(env.DB, userId, row.audio_asset_id)) {
+  if (!await inknoteAssetIsReferenced(env, userId, row.audio_asset_id)) {
     await deleteInknoteAsset(env, userId, row.audio_asset_id)
     await drainInknoteCleanup(env, userId)
   }

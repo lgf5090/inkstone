@@ -161,7 +161,7 @@ inknoteAssetsRoutes.delete('/assets/:id', async (c) => {
   if (!isValidId(id)) throw ApiError.notFound('Asset not found')
   const row = await inknoteAssetById(c.env.DB, userId, id)
   if (!row) throw ApiError.notFound('Asset not found')
-  if (await inknoteAssetIsReferenced(c.env.DB, userId, id)) {
+  if (await inknoteAssetIsReferenced(c.env, userId, id)) {
     throw ApiError.conflict('The asset is still used by a page, template, recording or cover')
   }
   if (!(await deleteInknoteAsset(c.env, userId, id))) throw ApiError.notFound('Asset not found')
