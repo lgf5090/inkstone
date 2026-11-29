@@ -17,7 +17,6 @@ export interface UseErdDraftHistoryResult {
   markSaved(): void
 }
 
-/** React state wrapper around the existing pure diagram history stack. */
 export function useErdDraftHistory(signature: ErdDraftSignature): UseErdDraftHistoryResult {
   const historyRef = useRef<DiagramHistory<DiagramDraft> | null>(null)
   const [, setHistoryTick] = useState(0)

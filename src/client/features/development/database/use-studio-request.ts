@@ -11,7 +11,6 @@ export interface StudioRequestController {
   cancel(): void
 }
 
-/** Owns request identity and cancellation; callers keep their own state and error handling. */
 export function useStudioRequest(): StudioRequestController {
   const sequenceRef = useRef(0)
   const controllerRef = useRef<AbortController | null>(null)

@@ -129,9 +129,7 @@ export interface SavedQuery {
   sql: string
   namespace: string
   updatedAt: number
-  /** Device-local defaults for placeholders declared by the saved SQL. */
   parameters?: Record<string, string>
-  /** Device-local library preference; the server schema does not persist this flag. */
   isFavorite?: boolean
 }
 

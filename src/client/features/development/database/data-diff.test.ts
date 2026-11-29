@@ -1,4 +1,3 @@
-/// <reference types="node" />
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { diffRows, type DataDiffInput } from './data-diff'

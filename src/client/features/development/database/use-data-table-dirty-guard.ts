@@ -17,7 +17,6 @@ export interface UseDataTableDirtyGuardResult {
   guardAction(action: () => void | Promise<void>): Promise<boolean>
 }
 
-/** Keeps cell edits local and gates row-identity changes without clearing edits on behalf of the caller. */
 export function useDataTableDirtyGuard({
   confirmDiscard,
   onDirtyChange,

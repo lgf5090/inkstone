@@ -32,7 +32,6 @@ export interface UseQueryExecutionResult {
   runExclusive<T>(operation: () => Promise<T>): Promise<QueryExecutionRunResult<T>>
 }
 
-/** Shares one synchronous execution lock between query and SQL-file work and owns result-scoped state. */
 export function useQueryExecution(): UseQueryExecutionResult {
   const [results, setResults] = useState<QueryResult[]>([])
   const [executedSql, setExecutedSql] = useState('')

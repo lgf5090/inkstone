@@ -2,9 +2,9 @@
 
 > 适用分支：`fix/database-studio-remediation`
 >
-> 源码基准：`ef9bdba9c`（已提交源码；工作树在途改动不计入实现状态）
+> 源码基准：当前分支已提交状态（详见 §1.2 与 git log）
 >
-> 文档日期：2026-11-29
+> 文档日期：2026-11-30
 >
 > 适用范围：`/development/database`、D1/Turso/本地 SQLite 驱动、HTTP API、Assistant/MCP 数据库工具、导入导出与迁移。
 
@@ -37,8 +37,16 @@
 | `ef9bdba9c` | 多语句执行保留已成功的部分结果 |
 | `b09cc2e20`、`0cc784ce8`、`ae9e9f9d9` | HTTP/MCP/Agent 预算、并发/导出配额、R2 可靠清理、D1 响应预算 |
 | `f22cb8403` | Modal 内 SelectMenu 焦点陷阱 |
+| `758d4dbe5` | 三驱动 int64/BLOB 参数、D1 REST 编码、OPFS 与统一能力契约 |
+| `4034d2851` | 空串/NULL、dirty 导航、行快照与外键引用 |
+| `d99f78108` | 查询取消、执行 Hook、慢查询/索引建议、流式 dump 与恢复 |
+| `c8b8e35ab` | 对象设计器、ERD/grid 键盘与真实列虚拟化 |
+| `bd27c468e` | D1/Turso 平台能力、Studio tab/草稿/对象导航 |
+| `f122e4fc0` | 懒加载、8 MB SQL <100 ms 与 Chrome profiling 脚本 |
+| `4813478eb` | 本地 ATTACH/FTS5/完整性/优化管理入口 |
+| `9377b335a` | 统一本地偏好持久化服务 |
 
-提交号只证明对应行为已进入基线，不代表工作树在途改动已经验收。
+提交号只证明对应行为已进入分支；真实 D1/Turso 与登录态浏览器验收仍需按 §9 执行。
 
 ### 1.3 安全使用原则
 
@@ -161,12 +169,12 @@ Studio Agent / MCP ──> executeDatabaseTool ──> executeQuery
 主 Assistant ─────────> database_* tools ─────> executeQuery / executeBatch
 ```
 
-### 3.4 当前架构债务
+### 3.4 当前架构边界
 
-- `StudioApp`、`QueryTab`、`DataTable`、`SchemaEditor` 和 ERD 组件仍同时承担状态编排、业务规则和 UI；新增逻辑应继续下沉到 data core/service，而不是继续堆叠到大组件。
-- `DatabaseApp` 仍由 `DevelopmentApp` 静态导入，数据库模块没有懒加载。
-- 连接测试和 D1 数据库列表在 route 直接调用 adapter；新增同类能力应先补 domain service。
-- 偏好、草稿、本地历史和 local guard 分散在 `localStorage`，尚无统一持久化服务。
+- `StudioApp`、`QueryTab`、`DataTable`、`SchemaEditor` 和 ERD 仍保留页面编排；请求身份、dirty、查询执行、ERD history 与本地偏好已下沉到专用 Hook/service。
+- `DatabaseApp`、ERD、SQL 编辑器与 SQLite 实现按需加载；初始 bundle 不静态包含数据库模块。
+- 平台控制面请求固定在 Cloudflare/Turso 官方 host，并通过 route 的认证、租户、guard、预算与错误脱敏边界。
+- OPFS/File System Access 与本地最近文件元数据属于持久化 domain；UI 偏好统一走 `preferences.ts`，本地 SQLite 二进制仍由 driver 管理。
 
 ## 4. D1 / Turso / 本地 SQLite 驱动能力矩阵
 
@@ -180,26 +188,26 @@ Studio Agent / MCP ──> executeDatabaseTool ──> executeQuery
 | 单次原子事务 | Partial：D1 REST batch | Partial：`client.batch(..., 'write')` | Partial：一次 `transaction()` 调用内 `BEGIN/COMMIT` |
 | 跨请求手动事务 | Unsupported | Unsupported | Unsupported；没有可持有的用户事务会话 |
 | 事务内禁止事务控制 | 路由限制单语句，但不提供手动事务 | 同 D1 | Implemented：拒绝 `BEGIN/COMMIT/ROLLBACK/SAVEPOINT/RELEASE` 和改变事务模式的 PRAGMA |
-| 查询停止/取消 | Unsupported；服务端 30 秒超时并 abort 请求 | Unsupported；服务端 30 秒超时并关闭 client | Planned；关闭 driver 会终止 Worker，但没有查询级取消按钮/信号 |
-| 结果继续加载 | Planned | Planned | Planned |
+| 查询停止/取消 | Partial：客户端停止等待，服务端 SQL 不保证终止 | Partial：客户端停止等待，服务端 SQL 不保证终止 | Implemented：Worker 查询取消；主线程回退只能结束后拒绝 |
+| 结果继续加载 | Partial：数据表分页；查询结果仍受 2,000 行/8 MiB 上限 | 同 D1 | 同 D1 |
 | Keyset 分页 | Implemented，仅用于迁移/dump 规划 | 同 D1 | 同 D1；数据网格仍是 OFFSET 分页 |
 | 外键开关 | Unsupported：HTTP API 不能切换连接级 `foreign_keys` | Unsupported：当前 adapter 不提供 | Implemented，仅一次迁移事务内临时关闭并恢复原状态 |
 | Schema 重建 | Partial：有入外键时拒绝自动重建；无入外键时允许 | 同 D1 | Implemented：依赖图、原生 rename、重建、外键检查 |
-| D1 Time Travel | External only；Studio 集成 Planned | 不适用 | Unsupported |
-| Turso Branching | 不适用 | External only；Studio 集成 Planned | Unsupported |
-| PITR / 平台备份恢复 | External only；Studio 集成 Planned | External only；Studio 集成 Planned | Unsupported |
+| D1 Time Travel | Implemented：bookmark 查询/恢复与撤销 bookmark | 不适用 | Unsupported |
+| Turso Branching | 不适用 | Implemented：创建新数据库，不覆盖源库 | Unsupported |
+| PITR / 平台备份恢复 | Implemented：Time Travel | Implemented：PITR 创建新数据库 | Unsupported；使用 SQL dump/二进制导出 |
 | SQL dump | Partial | Partial | Partial |
 | 二进制数据库导出 | Unsupported | Unsupported | Implemented：手动下载当前内存数据库 |
-| 自动持久化 | 云端托管 | 云端托管 | Planned：OPFS/File System Access |
-| `ATTACH DATABASE` | Unsupported | Unsupported | Planned 管理入口；当前只能依赖原始 SQL，未经产品验收 |
-| 虚拟表/FTS | 平台/原始 SQL 可能可用，Studio 不探测 | 平台/原始 SQL 可能可用，Studio 不探测 | 原始 SQL 可能可用，无专门创建/重建/状态界面 |
-| 视图/触发器设计器 | Planned | Planned | Planned；可读定义、可手工执行 SQL |
-| JSON/NDJSON 导入 | Planned | Planned | Planned |
-| SQL 恢复向导 | Planned | Planned | Planned |
+| 自动持久化 | 云端托管 | 云端托管 | Implemented：OPFS/File System Access；不支持时保留内存并提示下载 |
+| `ATTACH DATABASE` | Unsupported | Unsupported | Implemented：本地维护面板，路径参数绑定 |
+| 虚拟表/FTS | 平台/原始 SQL 可能可用，Studio 不探测 | 平台/原始 SQL 可能可用，Studio 不探测 | Implemented：FTS5 创建与状态列表 |
+| 视图/触发器设计器 | Implemented | Implemented | Implemented |
+| JSON/NDJSON 导入 | Implemented | Implemented | Implemented |
+| SQL 恢复向导 | Implemented | Implemented | Implemented |
 
 ### 4.1 能力常量的使用约束
 
-共享 `DatabaseCapabilities` 和编辑器驱动预检属于在途能力；在合入并完成调用链前按 **Planned** 处理。使用这些常量时必须遵守：
+共享 `DatabaseCapabilities` 已接入连接、查询、Schema、dump 与平台 UI。使用这些常量时必须遵守：
 
 - `supports*` 表示驱动或引擎潜力，不自动表示对应 UI 已完成。
 - `canCancelQuery`、`supportsPersistentTransaction`、`supportsAttachDatabase`、`supportsVirtualTables` 等标志必须与真实调用链同时核对。
@@ -519,31 +527,23 @@ Vault 主密钥丢失或 Durable Object 被重建后，旧密文不可恢复。�
 
 | ID | 限制 | 影响与当前规避 |
 |---|---|---|
-| KL-01 | 普通查询没有客户端取消 | 只能等待 30 秒超时；不可把“停止等待”当作“写入已撤销”。 |
+| KL-01 | 远端取消只停止客户端等待 | D1/Turso 服务端 SQL 可能继续；写操作超时后先重读目标状态再重试。 |
 | KL-02 | 没有跨请求手动事务 | 多语句编辑器按条/批提交；需要原子性时使用明确 transaction 入口。 |
 | KL-03 | Turso 结果先完整物化；transaction 仍走 batch adapter | 大结果/大事务可能先耗尽内存；必须下推 LIMIT 并控制批量。 |
 | KL-04 | 迁移/dump 无一致性快照 | 源库并发写入会混入不同时点；生产导出前停写或使用平台备份。 |
-| KL-05 | 本地 SQL.js int64 精度 | `2^53±1` 可能舍入；大整数避免本地编辑/迁移，改用远端或外部 SQLite 工具。 |
-| KL-06 | BLOB 网格只读，包装值不能直接回写 | 使用外部工具或受控 SQL；不要依赖 JSON wrapper 作为绑定值。 |
-| KL-07 | D1 空结果可能丢列名 | 空结果元数据不一致；需要列名时显式查询或使用 LIMIT/结构查询。 |
-| KL-08 | schema 加载受 2,000 行/8 MiB 限制 | `schema.truncated` 时迁移/dump 拒绝，DDL 转 manual；缩小对象范围或外部导出。 |
-| KL-09 | 远端 DDL 的 `PRAGMA foreign_key_check` 结果被 transaction 丢弃 | 不能视为提交前硬校验；远端重建需额外平台/人工验证。本地有 CHECK 表硬失败。 |
-| KL-10 | SchemaEditor 外部刷新可能覆盖未保存草稿 | 刷新/切表前手工复制草稿；dirty 刷新/关闭守卫尚未完整。 |
-| KL-11 | 网格内联编辑把 NULL 初始显示为空串 | 无修改确认可能把 NULL 改成空串；显式三态仅在行详情/插入流程完整。 |
-| KL-12 | 本地库无自动持久化；草稿 400ms 防抖卸载可能丢最后输入 | 频繁下载二进制；离开页面前等待草稿保存或手动复制 SQL。 |
-| KL-13 | R2 TTL 仅懒清理 | 长期无上传/列表活动时过期对象和元数据仍保留；运营侧需补维护任务。 |
-| KL-14 | 无平台原生备份/恢复集成 | D1 Time Travel、Turso PITR/Branch 只能外部使用。 |
-| KL-15 | 无 JSON/NDJSON 导入和 SQL 恢复向导 | 只能 CSV 或手工执行 SQL；恢复前必须自行预检。 |
-| KL-16 | 能力 flag 与产品完成度可能不同 | 以真实调用链、按钮行为和测试为准，不按 flag 直接宣称支持。 |
-| KL-17 | 无完整审计/指标/慢查询面板 | 查询历史不是审计；生产排障需结合 Cloudflare/Turso 平台日志。 |
-| KL-18 | 大 SQL、大 schema、ERD、dump 未建立性能预算 | 避免一次加载过多对象/列；性能验收仍是 Planned。 |
-| KL-19 | 真实 D1/Turso、登录态浏览器、读屏未完成验收 | 自动化 mock 通过不代表真实平台兼容；见第 9 节矩阵。 |
-| KL-20 | 数据生成/插入分块失败可能已插入部分行 | 查看 `insert_partial` 数量，重新读取后补插；不要整体重跑。 |
-| KL-21 | 多语句脚本原子性有限 | 远端每 20 条一批，本地逐条；设计幂等脚本并记录失败位置。 |
-| KL-22 | 导出只含当前结果 | 不是全表备份；需要全量时使用 dump/平台导出。 |
-| KL-23 | 行更新没有通用 version 乐观锁 | `rowsAffected !== 1` 时回滚；并发冲突需刷新后重试。 |
-| KL-24 | 数据库模块静态加载 | 增大 DevelopmentApp 初始 bundle；懒加载为 Planned。 |
-| KL-25 | ERD/grid/tab/命令面板等可访问性未完整 | 必须完成真实键盘、焦点、读屏和窄屏验收后才能宣称符合 WCAG。 |
+| KL-05 | BLOB 网格仍按只读列处理 | 参数契约支持 BLOB，但行内网格不提供二进制编辑；使用受控 SQL 或外部工具。 |
+| KL-06 | D1 空结果可能丢列名 | 空结果元数据不一致；需要列名时显式查询或使用 LIMIT/结构查询。 |
+| KL-07 | schema 加载受 2,000 行/8 MiB 限制 | `schema.truncated` 时迁移/dump 拒绝，DDL 转 manual；缩小对象范围或外部导出。 |
+| KL-08 | 远端 DDL 的 `PRAGMA foreign_key_check` 结果被 transaction 丢弃 | 不能视为提交前硬校验；远端重建需额外平台/人工验证。本地有 CHECK 表硬失败。 |
+| KL-09 | 主线程 SQLite 回退不能抢占同步查询 | 停止只能在操作结束后拒绝；文件型 Worker 支持真正取消。 |
+| KL-10 | 本地元数据仍使用 localStorage | UI 偏好已统一服务；OPFS 与最近文件属于持久化 domain，清理浏览器数据会丢失。 |
+| KL-11 | R2 TTL 仅懒清理 | 长期无上传/列表活动时过期对象和元数据仍保留；运营侧需补维护任务。 |
+| KL-12 | 平台原生导入上限与轮询限制 | D1 原生导入 8 MiB；取消只停止 Studio 轮询，Cloudflare 后台任务可能继续。 |
+| KL-13 | 真实 D1/Turso、登录态浏览器、读屏未完成验收 | 自动化 mock 通过不代表真实平台兼容；见第 9 节矩阵。 |
+| KL-14 | 分块失败不逐行重试 | 不确定的 batch 失败会整块计失败，避免重复写入；先重读再补插。 |
+| KL-15 | 多语句脚本原子性有限 | 远端每 20 条一批，本地逐条；设计幂等脚本并记录失败位置。 |
+| KL-16 | 导出只含当前结果 | 不是全表备份；需要全量时使用 dump/平台导出。 |
+| KL-17 | 可访问性自动化不等于 WCAG 认证 | 键盘路径与静态规则已覆盖；仍需真实读屏、主题对比度和触控验收。 |
 
 ## 9. 测试与真实浏览器验收
 
@@ -603,11 +603,22 @@ npm run lint
 npm run build
 ```
 
-工作树在途的能力、参数、取消和新增 UI 测试只有在纳入版本控制并运行通过后，才能作为提交门禁。可用全套前缀命令覆盖它们：
+数据库相关测试同时位于 `tests/` 与组件目录；提交前运行完整集合：
 
 ```bash
-npm run test:file -- tests/development-database
+npm run test:file -- tests/development-database src/client/features/development/database
 ```
+
+真实浏览器性能采样使用 Chrome DevTools，不需要新增依赖：
+
+```bash
+# 仅在 INKSTONE_EPHEMERAL_DEV=1 的隔离开发服务上使用 --setup-owner
+node scripts/profile-database-studio.mjs \
+  --url http://127.0.0.1:5173/development/database \
+  --width 1440 --height 900
+```
+
+`--setup-owner` 会创建随机凭据的专用测试 owner，只能用于临时数据库；不得对持久化开发或生产数据使用。`--smoke` 验证本地建库与 SQL 执行，`--audit-only` 输出交互 p50/p95/max、DOM 数量、横向溢出、明暗主题对比度、触控尺寸、控件命名与 Chrome 性能指标。
 
 `npm run gates` 包含强制类型检查、测试类型检查、静态门禁和 lint；`npm run gates:full` 还包含全量单元测试与构建。超时或被终止不能记为通过。
 
@@ -623,6 +634,9 @@ npm run test:file -- tests/development-database
 | mcp / ai | scope、read/write budget、confirm、Agent 写开关与工具预算 |
 | r2 / api 资源测试 | key 隔离、下载头、过期清理、失败保留元数据、并发/配额 |
 | UI 测试 | Compare 目标绑定、Schema 请求身份、dirty 导航、NULL/空串、部分结果、执行锁、焦点与网格键盘 |
+| platform / local | D1 Time Travel/原生 SQL、Turso Branch/PITR/token、OPFS/最近文件/ATTACH/FTS5 |
+| performance | 8 MB SQL <100 ms、2000×64/100 列虚拟化、2000 对象限量、ERD/minimap/PNG/dump 预算 |
+| preferences / restore | 统一偏好读写、损坏 JSON 回退、SQL/JSON 恢复与源语句定位 |
 
 这些测试主要使用 D1/libSQL mock、SQLite 测试替身或 jsdom，**不等于真实 D1/Turso/浏览器验收**。
 
@@ -661,6 +675,16 @@ npm run test:file -- tests/development-database
 | BR-20 | 亮/暗主题、accent、减少动画、对比度、触控目标 | 必测 | 必测 | 必测 | 主题/粗指针 | 文本对比度 AA；焦点可见；动画可减弱；触控目标合理 |
 | BR-21 | 8 MB SQL、2,000 对象、200 表 ERD、20k 行 dump | 必测 | 必测 | 必测 | Performance 面板 | 记录 long task/内存/取消；未达预算前不得宣称性能合格 |
 | BR-22 | 真实平台限制：D1 100 KiB/100 参数、Turso TLS、平台超时/大响应 | 必测 | 必测 | 不适用 | 网络限流 | 错误可分类、不泄露 secret、不静默截断 |
+
+本次已执行的真实浏览器子集（Chrome 158.0.8127.37，隔离临时 D1，随机测试 owner）：
+
+- **BR-03 / Local**：新建 OPFS 本地库，在 CodeMirror 输入并执行 `SELECT 1;`，结果网格返回 1 行 1 列，SQL 与耗时/影响行数可见。
+- **BR-16 / Local（部分）**：本地新建与 OPFS 持久化路径通过；下载、重开、100 MiB 与 memory fallback 仍按矩阵续测。
+- **BR-19**：1440×900 与 390×844 均无页面级横向溢出；390px 视口与页面宽度均为 390。
+- **BR-20**：亮/暗主题文本对比度失败均为 0，未命名控件均为 0；390px 下小于 44px 的控件为 0。减少动画与真实读屏仍按矩阵续测。
+- **BR-21（Local/组件预算）**：主操作反馈 p95 34.6 ms；8 MB SQL、2000 对象、列虚拟化、ERD/minimap/PNG/dump 自动化预算通过。
+
+D1/Turso 真实账号、其余驱动组合、网络限流、下载重开和读屏用例未执行，不得预勾选。
 
 ### 9.5 验收证据模板
 

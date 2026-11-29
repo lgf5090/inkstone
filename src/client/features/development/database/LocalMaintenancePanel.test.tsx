@@ -8,7 +8,7 @@ import type { StudioDriver } from './drivers'
 
 let view: RenderedElement | null = null
 let query: ReturnType<typeof vi.fn<StudioDriver['query']>>
-let onSchemaChanged: ReturnType<typeof vi.fn>
+let onSchemaChanged: ReturnType<typeof vi.fn<() => void>>
 
 beforeAll(async () => {
   await initI18n()
