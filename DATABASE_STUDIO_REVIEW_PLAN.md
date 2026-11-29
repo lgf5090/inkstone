@@ -610,12 +610,12 @@ UI 根据能力隐藏/禁用功能，并显示原因；不要让用户点击后�
 
 | 任务 ID | 状态 | 依赖 | 交付物 |
 |---|---|---|---|
-| ARCH-01 | TODO | Phase 0/1 稳定 | 拆分 `StudioApp`：连接/schema/tab/dialog 编排 |
-| ARCH-02 | TODO | Phase 0/1 稳定 | 拆分 `DataTable`：query/paging/dirty/grid/dialog |
-| ARCH-03 | IN PROGRESS | Phase 0/1 稳定 | 拆分 `QueryTab`：execution/results/library/editor；执行 Hook 已提交 |
+| ARCH-01 | DONE | Phase 0/1 稳定 | 拆分 `StudioApp`：连接/schema/tab/dialog 编排 |
+| ARCH-02 | DONE | Phase 0/1 稳定 | 拆分 `DataTable`：query/paging/dirty/grid/dialog |
+| ARCH-03 | DONE | Phase 0/1 稳定 | 拆分 `QueryTab`：execution/results/library/editor |
 | ARCH-04 | DONE | DATA-STOP-02 | 拆分 ERD/SchemaEditor 的 draft/history/layout/DDL |
 | ARCH-05 | DONE | 无 | `DatabaseApp` 懒加载，ERD/SQLite 保持按需 |
-| ARCH-06 | TODO | Phase 1 | 持久化偏好统一服务，清理散落 localStorage |
+| ARCH-06 | DONE | Phase 1 | 持久化偏好统一服务，清理散落 localStorage |
 | PERF-01 | IN PROGRESS | ARCH-01~04 | 建立性能预算和 profiling 脚本；自动化预算已通过，真实浏览器采样待执行 |
 | DOC-01 | IN PROGRESS | 各 Phase | 数据库 Studio README、能力矩阵、运维/备份说明；基线手册已提交，待最终能力回填 |
 
@@ -741,10 +741,10 @@ npm run build
 | FEAT-TURSO-01 | P2 | DONE | bd27c468e | Turso 平台/UI 测试通过 |
 | FEAT-LOCAL-01 | P1/P2 | DONE | 4813478eb | OPFS/最近文件/ATTACH/FTS5/完整性/优化测试通过 |
 | FEAT-OBS-01 | P3 | IN PROGRESS | d99f78108 | 慢查询标记与 Explain 索引建议已提交；审计指标待补 |
-| ARCH-01/02/03 | P2 | IN PROGRESS | 4034d2851, d99f78108 | 请求、dirty 与查询执行 Hook 已接入 |
+| ARCH-01/02/03 | P2 | DONE | 4034d2851, d99f78108, bd27c468e | 请求、dirty、查询执行与 Studio 编排 Hook 已接入 |
 | ARCH-04 | P2 | DONE | c8b8e35ab | ERD draft/history 与 Schema 草稿保护已接入 |
 | ARCH-05 | P2 | DONE | f122e4fc0 | DatabaseApp/ERD/SQLite 按需加载守卫通过 |
-| ARCH-06 | P2 | TODO | - | - |
+| ARCH-06 | P2 | DONE | 9377b335a | 偏好服务统一，3 项存储测试通过 |
 | PERF-01 | P2 | IN PROGRESS | f122e4fc0 | 自动化预算通过；Chrome profiling 脚本已提交，待真实采样 |
 | DOC-01 | P2 | IN PROGRESS | 853a59b67 | 基线运维手册与 22 项浏览器验收矩阵已提交；待各 Phase 合入后更新能力状态 |
 
