@@ -10,6 +10,7 @@ export function RemotePlaybackButton(): ReactElement | null {
   const current = useMusicPlayer(selectCurrentTrack)
   const status = useMusicPlayer((state) => state.status)
   const [available, setAvailable] = useState(false)
+  const [pending, setPending] = useState(false)
 
   useEffect(() => {
     setAvailable(musicAudioEngine.remotePlaybackAvailable())
@@ -19,13 +20,19 @@ export function RemotePlaybackButton(): ReactElement | null {
   return (
     <IconButton
       label={musicText('music.player.remote_playback')}
+      disabled={pending}
+      aria-busy={pending}
       onClick={() => {
+        setPending(true)
         void musicAudioEngine.promptRemotePlayback().catch((error: unknown) => {
+          if (error !== null && typeof error === 'object' && 'name' in error && error.name === 'NotAllowedError') return
           useUi.getState().toast({
             title: musicText('music.player.remote_playback_failed'),
-            description: error instanceof Error ? error.message : String(error),
+            description: musicText('music.player.remote_playback_failed_hint'),
             tone: 'danger',
           })
+        }).finally(() => {
+          setPending(false)
         })
       }}
     >

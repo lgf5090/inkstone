@@ -224,6 +224,7 @@ export const EN_US_MUSIC = {
   'music.player.error.playback': 'This track could not be played',
   'music.player.remote_playback': 'Choose a remote playback device',
   'music.player.remote_playback_failed': 'Remote playback could not be started',
+  'music.player.remote_playback_failed_hint': 'Make sure the device is on the same network and remote playback is allowed, then try again.',
   'music.player.error.autoplay': 'Press play to allow audio',
   'music.player.error.unsupported': 'This browser cannot play audio',
 
