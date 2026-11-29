@@ -1718,6 +1718,7 @@ export type ApiErrorCode =
   | 'music_source_unavailable'
   | 'music_preview_only'
   | 'music_storage_unavailable'
+  | 'music_relocation_failed'
   | 'music_quota_exceeded'
   | 'music_upload_invalid'
   | 'music_lyrics_unavailable'

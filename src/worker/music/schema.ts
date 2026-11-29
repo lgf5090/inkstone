@@ -39,6 +39,7 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     description TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
     PRIMARY KEY (user_id, id),
     UNIQUE (user_id, provider, provider_id)
   )`,
@@ -48,6 +49,7 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_music_track_size ON music_track(user_id, size)`,
   `CREATE INDEX IF NOT EXISTS idx_music_track_r2_key ON music_track(user_id, r2_key)`,
   `CREATE INDEX IF NOT EXISTS idx_music_track_cover_key ON music_track(user_id, cover_key)`,
+  `CREATE INDEX IF NOT EXISTS idx_music_track_trash ON music_track(user_id, deleted_at)`,
 
   `CREATE TABLE IF NOT EXISTS music_playlist_folder (
     user_id TEXT NOT NULL,
@@ -219,10 +221,12 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     size INTEGER NOT NULL,
     sha256 TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
+    deleted_at INTEGER,
     PRIMARY KEY (user_id, r2_key)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_music_object_sha ON music_object(user_id, sha256)`,
   `CREATE INDEX IF NOT EXISTS idx_music_object_track ON music_object(user_id, track_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_music_object_trash ON music_object(user_id, deleted_at)`,
 
   `CREATE TABLE IF NOT EXISTS music_upload (
     user_id TEXT NOT NULL,
@@ -449,6 +453,8 @@ export const MUSIC_REQUIRED_INDEXES: readonly string[] = [
   'idx_music_download_key',
   'idx_music_object_sha',
   'idx_music_object_track',
+  'idx_music_object_trash',
+  'idx_music_track_trash',
   'idx_music_upload_status',
   'idx_music_scrobble_due',
   'idx_music_scrobble_user_track',
@@ -461,7 +467,7 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
   music_track: [
     'user_id', 'id', 'provider', 'provider_id', 'kind', 'title', 'artists', 'album', 'album_id',
     'cover_url', 'cover_key', 'duration_ms', 'format', 'bitrate', 'size', 'sha256', 'r2_key',
-    'source', 'source_quality', 'gain_db', 'peak', 'loudness_source', 'program_id', 'description', 'created_at', 'updated_at',
+    'source', 'source_quality', 'gain_db', 'peak', 'loudness_source', 'program_id', 'description', 'created_at', 'updated_at', 'deleted_at',
   ],
   music_playback_state: ['user_id', 'track_id', 'position_ms', 'duration_ms', 'updated_at'],
   music_playlist_folder: ['user_id', 'id', 'name', 'sort_order', 'created_at', 'updated_at'],
@@ -490,7 +496,7 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
     'user_id', 'id', 'track_id', 'quality', 'format', 'status', 'progress', 'size', 'r2_key',
     'error', 'attempts', 'created_at', 'updated_at', 'completed_at',
   ],
-  music_object: ['user_id', 'r2_key', 'track_id', 'format', 'quality', 'size', 'sha256', 'created_at'],
+  music_object: ['user_id', 'r2_key', 'track_id', 'format', 'quality', 'size', 'sha256', 'created_at', 'deleted_at'],
   music_upload: [
     'user_id', 'id', 'filename', 'mime', 'size', 'format', 'status', 'r2_key', 'track_id',
     'cover_key', 'metadata_json', 'upload_id', 'parts_json', 'error', 'created_at', 'updated_at',

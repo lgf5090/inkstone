@@ -19,6 +19,8 @@ import { useMusicQuery } from '../query'
 import { EditTrackDialog } from '../components/EditTrackDialog'
 import { musicText } from '../components/labels'
 import { useMusicLibrary } from '../store/library'
+import { useMusicPlayer, selectCurrentTrack } from '../store/player'
+import { r2TrashApi } from '../r2-trash-api'
 import { toastFailure } from './parts/P2QueryState'
 import { MusicPageBody } from './parts/PageState'
 import { CloudDriveHeader, CloudDriveSearch, UploadProgress, type CloudSource } from './parts/CloudDriveToolbar'
@@ -64,6 +66,8 @@ export function CloudDrivePage(): ReactElement {
   const [source, setSource] = useState<CloudSource>(requestedSource ?? 'r2')
   const [path, setPath] = useState('')
   const [r2Page, setR2Page] = useState(1)
+  const [trashOpen, setTrashOpen] = useState(() => new URLSearchParams(search).get('trash') === '1')
+  const [trashPage, setTrashPage] = useState(1)
   const [pendingPath, setPendingPath] = useState<string | null>(null)
   const [uploadTask, setUploadTask] = useState<CloudUploadTask | null>(null)
   const [selectedPaths, setSelectedPaths] = useState<ReadonlySet<string>>(new Set())
@@ -129,6 +133,7 @@ export function CloudDrivePage(): ReactElement {
     ])
     return { drive, entries: r2.entries, truncated: r2.truncated, page: r2.page, tracks: uploads.items }
   }, [r2Page], { enabled: source === 'r2' })
+  const trashQuery = useMusicQuery(() => r2TrashApi.list(trashPage), [trashPage], { enabled: source === 'r2' && trashOpen })
   const webdavQuery = useMusicQuery(async () => {
     const [tracks, listing] = await Promise.all([musicApi.tracks('webdav'), musicApi.driveWebdav(path)])
     return { tracks: tracks.items, listing }
@@ -297,9 +302,9 @@ export function CloudDrivePage(): ReactElement {
     const keys = [...selectedKeys]
     if (keys.length === 0) return
     const approved = await confirm({
-      title: musicText('music.cloud.delete_selected_title'),
-      description: musicText('music.cloud.delete_r2_selected_body', { count: keys.length }),
-      confirmLabel: musicText('music.cloud.delete_selected'),
+      title: musicText('music.cloud.trash_confirm_title'),
+      description: musicText('music.cloud.trash_confirm_body', { count: keys.length }),
+      confirmLabel: musicText('music.cloud.trash'),
       tone: 'danger',
     })
     if (!approved) return
@@ -307,21 +312,57 @@ export function CloudDrivePage(): ReactElement {
     let skipped = 0
     try {
       for (const batch of chunks(keys, R2_DELETE_BATCH)) {
-        const result = await musicApi.driveR2Delete(batch)
+        const result = await r2TrashApi.trash(batch)
         removed += result.removed.length
         skipped += result.skipped.length
       }
+      const current = selectCurrentTrack(useMusicPlayer.getState())
+      if (current && r2Data?.entries.some((entry) => selectedKeys.has(entry.key) && entry.trackId === current.id)) {
+        useMusicPlayer.getState().setQueue([])
+      }
       useUi.getState().toast({
-        title: musicText('music.cloud.deleted_selected', { count: removed }),
+        title: musicText('music.cloud.trashed_selected', { count: removed }),
         description: skipped > 0 ? musicText('music.cloud.delete_skipped', { count: skipped }) : undefined,
         tone: skipped > 0 ? 'warning' : 'success',
       })
       setSelectedKeys(new Set())
       r2Query.reload()
+      trashQuery.reload()
       if (removed > 0) void useMusicLibrary.getState().load()
     } catch (error) {
-      toastFailure(musicText('music.cloud.delete_selected_failed'), error)
+      toastFailure(musicText('music.cloud.trash_failed'), error)
       if (removed > 0) r2Query.reload()
+    }
+  }
+
+  const restoreR2Entry = async (entry: MusicDriveR2Entry): Promise<void> => {
+    try {
+      const result = await r2TrashApi.restore([entry.key])
+      useUi.getState().toast({ title: musicText('music.cloud.restored_selected', { count: result.removed.length }), tone: 'success' })
+      trashQuery.reload()
+      r2Query.reload()
+      void useMusicLibrary.getState().load()
+    } catch (error) {
+      toastFailure(musicText('music.cloud.trash_failed'), error)
+    }
+  }
+
+  const purgeR2Entry = async (entry: MusicDriveR2Entry): Promise<void> => {
+    const approved = await confirm({
+      title: musicText('music.cloud.purge_confirm_title'),
+      description: musicText('music.cloud.purge_confirm_body', { count: 1 }),
+      confirmLabel: musicText('music.cloud.purge'),
+      tone: 'danger',
+    })
+    if (!approved) return
+    try {
+      const result = await r2TrashApi.purge([entry.key])
+      useUi.getState().toast({ title: musicText('music.cloud.purged_selected', { count: result.removed.length }), tone: 'success' })
+      trashQuery.reload()
+      r2Query.reload()
+      void useMusicLibrary.getState().load()
+    } catch (error) {
+      toastFailure(musicText('music.cloud.trash_failed'), error)
     }
   }
 
@@ -412,6 +453,13 @@ export function CloudDrivePage(): ReactElement {
           onRemoveTrack={() => { r2Query.reload(); void useMusicLibrary.getState().load() }}
           onPage={setR2Page}
           loading={r2Query.status === 'loading'}
+          trashOpen={trashOpen}
+          trashEntries={trashQuery.data?.entries ?? []}
+          trashLoading={trashQuery.status === 'loading'}
+          onOpenTrash={() => { setTrashPage(1); setTrashOpen(true) }}
+          onCloseTrash={() => setTrashOpen(false)}
+          onRestore={(entry) => { void restoreR2Entry(entry) }}
+          onPurge={(entry) => { void purgeR2Entry(entry) }}
         />
       )}
 
@@ -447,6 +495,11 @@ export function CloudDrivePage(): ReactElement {
           onRemoveEntry={(entry) => { void removeRemote(entry) }}
           onEditTrack={setEditingTrack}
           onRemoveTrack={() => { webdavQuery.reload(); void useMusicLibrary.getState().load() }}
+          onMovedTrack={(track) => {
+            useMusicPlayer.getState().updateTrackSnapshot(track)
+            webdavQuery.reload()
+            void useMusicLibrary.getState().load()
+          }}
         />
       )}
 
@@ -458,6 +511,11 @@ export function CloudDrivePage(): ReactElement {
           tracks={alistTracks}
           filter={normalizedFilter}
           onChanged={alistQuery.reload}
+          onMovedTrack={(track) => {
+            useMusicPlayer.getState().updateTrackSnapshot(track)
+            alistQuery.reload()
+            void useMusicLibrary.getState().load()
+          }}
           onMatchesChange={setAlistFileMatches}
           onEditTrack={setEditingTrack}
           onRemoveTrack={() => { alistQuery.reload(); void useMusicLibrary.getState().load() }}

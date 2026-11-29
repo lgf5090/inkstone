@@ -501,6 +501,30 @@ export async function putAlistFile(
   }
 }
 
+export async function moveAlistFile(ctx: AlistContext, rawFrom: string, rawTo: string): Promise<boolean> {
+  const from = normalizeAlistPath(rawFrom)
+  const to = normalizeAlistPath(rawTo)
+  if (!from || !to) throw ApiError.badRequest('Name source and destination files inside the mount.')
+  if (from === to) return true
+  const split = (value: string): { dir: string, name: string } => {
+    const slash = value.lastIndexOf('/')
+    return { dir: slash < 0 ? '' : value.slice(0, slash), name: value.slice(slash + 1) }
+  }
+  const source = split(from)
+  const destination = split(to)
+  try {
+    await alistRequest(ctx, '/api/fs/move', {
+      src_dir: joinAlistPath(ctx.root, source.dir),
+      dst_dir: joinAlistPath(ctx.root, destination.dir),
+      names: [source.name],
+    })
+    return true
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return false
+    throw error
+  }
+}
+
 /** Remove one file; a missing file answers false rather than an error so a batch can finish. */
 export async function removeAlistFile(ctx: AlistContext, rawPath: string): Promise<boolean> {
   const path = normalizeAlistPath(rawPath)

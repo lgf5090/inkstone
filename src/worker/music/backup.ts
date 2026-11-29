@@ -98,7 +98,7 @@ export async function readBackupMusic(db: D1Database, userId: string): Promise<s
         `SELECT id, provider, provider_id, kind, title, artists, album, album_id, cover_url,
                 cover_key, duration_ms, format, bitrate, size, sha256, r2_key, source,
                 source_quality, gain_db, peak, loudness_source, program_id, description, created_at, updated_at
-           FROM music_track WHERE user_id = ?1 ORDER BY created_at, id`,
+           FROM music_track WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY created_at, id`,
       ).bind(userId).all<MusicBackupReadRows['tracks'][number]>(),
       db.prepare(
         `SELECT id, name, sort_order, created_at, updated_at
@@ -128,7 +128,7 @@ export async function readBackupMusic(db: D1Database, userId: string): Promise<s
       ).bind(userId).all<MusicBackupReadRows['recent'][number]>(),
       db.prepare(
         `SELECT r2_key, track_id, format, quality, size, sha256, created_at
-           FROM music_object WHERE user_id = ?1 ORDER BY created_at, r2_key`,
+           FROM music_object WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY created_at, r2_key`,
       ).bind(userId).all<MusicBackupReadRows['objects'][number]>(),
       db.prepare(
         `SELECT track_key, source, config, updated_at

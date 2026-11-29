@@ -71,13 +71,14 @@ export function CloudPane({
   )
 }
 
-export function SelectionBar({ count, importable, busy, onImport, onDelete, onClear }: {
+export function SelectionBar({ count, importable, busy, onImport, onDelete, onClear, deleteLabel }: {
   count: number
   importable: number
   busy: boolean
   onImport: () => void
   onDelete: () => void
   onClear: () => void
+  deleteLabel?: string
 }): ReactElement {
   return (
     <div
@@ -96,7 +97,7 @@ export function SelectionBar({ count, importable, busy, onImport, onDelete, onCl
         </Button>
       )}
       <Button size="sm" variant="secondary" disabled={busy} onClick={onDelete}>
-        {musicText('music.cloud.delete_selected')}
+        {deleteLabel ?? musicText('music.cloud.delete_selected')}
       </Button>
       <Button size="sm" variant="ghost" disabled={busy} onClick={onClear}>
         {musicText('music.cloud.clear_selection')}

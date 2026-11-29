@@ -1,5 +1,5 @@
 import type { HTMLAttributes, ReactElement, RefObject } from 'react'
-import { Cloud, HardDrive, Music, Pencil } from 'lucide-react'
+import { Cloud, HardDrive, Music, Pencil, RotateCcw, Trash2 } from 'lucide-react'
 import type { MusicDriveR2Entry } from '@shared/music/api'
 import type { MusicTrack } from '@shared/music/model'
 import { formatBytes } from '@shared/music/format'
@@ -32,6 +32,13 @@ export function R2DrivePane({
   onRemoveTrack,
   onPage,
   loading,
+  trashOpen,
+  trashEntries,
+  trashLoading,
+  onOpenTrash,
+  onCloseTrash,
+  onRestore,
+  onPurge,
 }: {
   data: { drive: { r2: { bytes: number; objects: number } }; entries: readonly MusicDriveR2Entry[]; page: number; truncated: boolean }
   tracks: readonly MusicTrack[]
@@ -54,9 +61,33 @@ export function R2DrivePane({
   onRemoveTrack: () => void
   onPage: (page: number) => void
   loading: boolean
+  trashOpen: boolean
+  trashEntries: readonly MusicDriveR2Entry[]
+  trashLoading: boolean
+  onOpenTrash: () => void
+  onCloseTrash: () => void
+  onRestore: (entry: MusicDriveR2Entry) => void
+  onPurge: (entry: MusicDriveR2Entry) => void
 }): ReactElement {
   const filteredOut = filtered && data.entries.length > 0
   const uploading = uploadTask !== null
+  if (trashOpen) {
+    return (
+      <section className="flex h-full min-h-0 flex-col gap-3" aria-label={musicText('music.cloud.trash')}>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button size="sm" variant="secondary" icon={<RotateCcw size={14} />} onClick={onCloseTrash}>
+            {musicText('music.cloud.trash_close')}
+          </Button>
+          <span className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{musicText('music.cloud.trash_confirm_body', { count: trashEntries.length })}</span>
+        </div>
+        <CloudPane title={musicText('music.cloud.trash')} count={trashEntries.length}>
+          {trashLoading ? <Empty art="folder" compact title={musicText('common.loading')} /> : trashEntries.length > 0
+            ? <TrashList entries={trashEntries} onRestore={onRestore} onPurge={onPurge} />
+            : <Empty art="folder" compact title={musicText('music.cloud.trash_empty')} />}
+        </CloudPane>
+      </section>
+    )
+  }
   return (
     <section {...dropProps} className="relative flex h-full min-h-0 flex-col gap-3" aria-label={musicText('music.cloud.source.r2')}>
       {dragging && <DropOverlay />}
@@ -72,6 +103,9 @@ export function R2DrivePane({
           <span className="text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">{data.drive.r2.objects}</span>
         </div>
         <span className="flex-1" />
+        <Button size="sm" variant="ghost" icon={<Trash2 size={14} />} onClick={onOpenTrash}>
+          {musicText('music.cloud.trash_open')}
+        </Button>
         <UploadButton uploading={uploading} onClick={() => inputRef.current?.click()}>
           {musicText('music.cloud.upload_files')}
         </UploadButton>
@@ -113,6 +147,7 @@ export function R2DrivePane({
                 onImport={() => undefined}
                 onDelete={onDelete}
                 onClear={onClear}
+                deleteLabel={musicText('music.cloud.trash')}
               />
             )}
             {entries.length > 0
@@ -146,6 +181,36 @@ export function R2DrivePane({
         </CloudPane>
       </div>
     </section>
+  )
+}
+
+function TrashList({ entries, onRestore, onPurge }: {
+  entries: readonly MusicDriveR2Entry[]
+  onRestore: (entry: MusicDriveR2Entry) => void
+  onPurge: (entry: MusicDriveR2Entry) => void
+}): ReactElement {
+  return (
+    <ul className="flex flex-col divide-y divide-[var(--border-subtle)] rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+      {entries.map((entry) => (
+        <li key={entry.key} className="flex min-w-0 flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center">
+          <Music size={15} className="hidden shrink-0 text-[var(--text-tertiary)] sm:block" aria-hidden="true" />
+          <span className="flex min-w-0 flex-1 flex-col gap-px">
+            <span className="truncate text-[length:var(--text-12-5)] text-[var(--text-primary)]">{entry.title}</span>
+            <span className="truncate text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+              {[entry.artists.join(' / '), entry.format.toUpperCase(), formatBytes(entry.size)].filter(Boolean).join(' · ')}
+            </span>
+          </span>
+          <div className="flex shrink-0 items-center justify-end gap-2">
+            <Button size="sm" variant="ghost" icon={<RotateCcw size={13} />} onClick={() => onRestore(entry)}>
+              {musicText('music.cloud.restore')}
+            </Button>
+            <Button size="sm" variant="ghost" icon={<Trash2 size={13} />} onClick={() => onPurge(entry)}>
+              {musicText('music.cloud.purge')}
+            </Button>
+          </div>
+        </li>
+      ))}
+    </ul>
   )
 }
 

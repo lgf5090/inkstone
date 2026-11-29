@@ -6,8 +6,9 @@
  * never shown again: the server returns whether one is stored, not what it is.
  */
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent, type ReactElement } from 'react'
-import { ChevronLeft, Folder, FileAudio, Plus, Search, Trash2, Upload } from 'lucide-react'
+import { ChevronLeft, Folder, FileAudio, FolderInput, Plus, Search, Trash2, Upload } from 'lucide-react'
 import type { MusicMount, MusicTrack } from '@shared/music/model'
+import { parseMusicAlistProviderId } from '@shared/music/model'
 import {
   MUSIC_DRIVE_IMPORT_MAX_PATHS,
   MUSIC_DRIVE_UPLOAD_MAX_BYTES,
@@ -23,6 +24,8 @@ import { formatBytes } from '@shared/music/format'
 import { useUi } from '../../../store/ui'
 import { musicApi } from '../api'
 import { enrichImportedTracks } from '../cloud-metadata'
+import { moveCloudTrack } from '../cloud-drive-moves'
+import { CloudTrackMoveDialog } from './CloudTrackMoveDialog'
 import { useMusicQuery } from '../query'
 import { useMusicLibrary } from '../store/library'
 import { musicText } from './labels'
@@ -139,6 +142,8 @@ function EntryList({
   importingPath,
   selected,
   onToggle,
+  movablePaths,
+  onMove,
 }: {
   entries: MusicAlistEntry[]
   onOpen: (entry: MusicAlistEntry) => void
@@ -146,6 +151,8 @@ function EntryList({
   importingPath: string | null
   selected: ReadonlySet<string>
   onToggle: (path: string) => void
+  movablePaths: ReadonlySet<string>
+  onMove: (entry: MusicAlistEntry) => void
 }): ReactElement {
   return (
     <ul className="flex flex-col divide-y divide-[var(--border-subtle)] rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
@@ -175,6 +182,11 @@ function EntryList({
               <span className="shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{formatBytes(entry.sizeBytes)}</span>
             </div>
           )}
+          {!entry.isDirectory && movablePaths.has(entry.path) && (
+            <Button size="sm" variant="ghost" icon={<FolderInput size={13} />} onClick={() => onMove(entry)}>
+              {musicText('music.cloud.move_submit')}
+            </Button>
+          )}
           {!entry.isDirectory && entry.isMedia && (
             <Button
               size="sm"
@@ -191,9 +203,11 @@ function EntryList({
   )
 }
 
-export function AlistPanel({ mounts, onChanged, filter = '', onMatchesChange }: {
+export function AlistPanel({ mounts, tracks, onChanged, onMovedTrack, filter = '', onMatchesChange }: {
   mounts: MusicMount[]
+  tracks: readonly MusicTrack[]
   onChanged: () => void
+  onMovedTrack: (track: MusicTrack) => void
   filter?: string
   onMatchesChange?: (count: number) => void
 }): ReactElement {
@@ -207,12 +221,32 @@ export function AlistPanel({ mounts, onChanged, filter = '', onMatchesChange }: 
   const [busy, setBusy] = useState(false)
   const [importingPath, setImportingPath] = useState<string | null>(null)
   const [selectedPaths, setSelectedPaths] = useState<ReadonlySet<string>>(new Set())
+  const [movingEntry, setMovingEntry] = useState<MusicAlistEntry | null>(null)
   const [uploadTask, setUploadTask] = useState<AlistUploadTask | null>(null)
   const [dragging, setDragging] = useState(false)
   const uploadInput = useRef<HTMLInputElement>(null)
   const searchToken = useRef(0)
   const activeUpload = useRef<AlistUploadTask | null>(null)
   const active = mounts.find((mount) => mount.id === selected) ?? mounts[0] ?? null
+  const movingTrack = movingEntry && active
+    ? tracks.find((track) => {
+      const identity = parseMusicAlistProviderId(track.providerId)
+      return identity?.mountId === active.id && identity.path === movingEntry.path
+    }) ?? null
+    : null
+  const movablePaths = new Set(active
+    ? tracks.flatMap((track) => {
+      const identity = parseMusicAlistProviderId(track.providerId)
+      return identity?.mountId === active.id ? [identity.path] : []
+    })
+    : [])
+  const moveTrack = async (toPath: string): Promise<void> => {
+    if (!movingEntry || !movingTrack) return
+    const { track } = await moveCloudTrack({ trackId: movingTrack.id, fromPath: movingEntry.path, toPath })
+    onMovedTrack(track)
+    onChanged()
+    useUi.getState().toast({ title: musicText('music.cloud.moved'), tone: 'success' })
+  }
   const query = useMusicQuery(async () => {
     if (!active) return null
     return await musicApi.alistList(active.id, path)
@@ -718,6 +752,8 @@ export function AlistPanel({ mounts, onChanged, filter = '', onMatchesChange }: 
                 importingPath={importingPath}
                 selected={selectedPaths}
                 onToggle={toggle}
+                movablePaths={movablePaths}
+                onMove={setMovingEntry}
                 onImport={(entry) => { void importPaths([entry.path]) }}
                 onOpen={(entry) => {
                   if (entry.isDirectory) goToPath(entry.path)
@@ -728,6 +764,13 @@ export function AlistPanel({ mounts, onChanged, filter = '', onMatchesChange }: 
           </>
         )}
 
+      <CloudTrackMoveDialog
+        track={movingTrack}
+        open={movingEntry !== null}
+        currentPath={movingEntry?.path ?? ''}
+        onClose={() => setMovingEntry(null)}
+        onMove={moveTrack}
+      />
       <MountDialog
         open={addOpen}
         onClose={() => setAddOpen(false)}

@@ -231,7 +231,9 @@ describe('cloud file rows and uploads', () => {
       .mockResolvedValue({ path: '/Folder/song.mp3', size: 1_000 })
     rendered = renderElement(createElement(AlistPanel, {
       mounts: [mount('mount-1', 'Mount one'), mount('mount-2', 'Mount two')],
+      tracks: [],
       onChanged: vi.fn(),
+      onMovedTrack: vi.fn(),
     }))
     await flush()
 
@@ -266,7 +268,7 @@ describe('cloud file rows and uploads', () => {
   })
 
   it('clears the Alist token when the mount dialog closes', async () => {
-    rendered = renderElement(createElement(AlistPanel, { mounts: [], onChanged: vi.fn() }))
+    rendered = renderElement(createElement(AlistPanel, { mounts: [], tracks: [], onChanged: vi.fn(), onMovedTrack: vi.fn() }))
     await flush()
     act(() => buttonByText(rendered!.container, musicText('music.cloud.alist.add'))!.click())
     const token = document.querySelector<HTMLInputElement>('input[type="password"]')!

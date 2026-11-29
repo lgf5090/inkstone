@@ -638,10 +638,11 @@ export class MusicStore {
 
   // Tracks -------------------------------------------------------------------------------------
 
-  async getTrack(id: string): Promise<MusicTrack | null> {
-    const row = await this.trackRow(id)
+  async getTrack(id: string, includeDeleted = false): Promise<MusicTrack | null> {
+    const row = await this.trackRow(id, includeDeleted)
     return row ? toTrack(row) : null
   }
+
 
   /** Edit the display snapshot only; provider identity and storage columns stay untouched. */
   async updateTrackMetadata(
@@ -717,7 +718,7 @@ export class MusicStore {
   ): Promise<MusicTrack[]> {
     const { results } = await this.db.prepare(
       `SELECT ${TRACK_COLUMNS} FROM music_track
-        WHERE user_id = ?1 AND provider = ?2
+        WHERE user_id = ?1 AND provider = ?2 AND deleted_at IS NULL
         ORDER BY updated_at DESC, id DESC LIMIT ?3 OFFSET ?4`,
     ).bind(this.userId, provider, Math.min(2_000, Math.max(1, Math.trunc(limit))), Math.max(0, Math.trunc(offset))).all<TrackRow>()
     return results.map(toTrack)
@@ -725,7 +726,7 @@ export class MusicStore {
 
   async countTracksByProvider(provider: MusicProviderId): Promise<number> {
     const row = await this.db.prepare(
-      `SELECT COUNT(*) AS count FROM music_track WHERE user_id = ?1 AND provider = ?2`,
+      `SELECT COUNT(*) AS count FROM music_track WHERE user_id = ?1 AND provider = ?2 AND deleted_at IS NULL`,
     ).bind(this.userId, provider).first<{ count: number }>()
     return row?.count ?? 0
   }
@@ -738,7 +739,7 @@ export class MusicStore {
     const { results } = await this.db.prepare(
       `SELECT ${TRACK_COLUMNS} FROM music_track
         WHERE user_id = ?1 AND r2_key IS NOT NULL AND r2_key <> ''
-          AND provider <> 'upload'
+          AND provider <> 'upload' AND deleted_at IS NULL
         ORDER BY updated_at DESC, id DESC LIMIT ?2 OFFSET ?3`,
     ).bind(this.userId, Math.min(2_000, Math.max(1, Math.trunc(limit))), Math.max(0, Math.trunc(offset))).all<TrackRow>()
     return results.map(toTrack)
@@ -747,7 +748,7 @@ export class MusicStore {
   async countDownloadedTracks(): Promise<number> {
     const row = await this.db.prepare(
       `SELECT COUNT(*) AS count FROM music_track
-        WHERE user_id = ?1 AND r2_key IS NOT NULL AND r2_key <> '' AND provider <> 'upload'`,
+        WHERE user_id = ?1 AND r2_key IS NOT NULL AND r2_key <> '' AND provider <> 'upload' AND deleted_at IS NULL`,
     ).bind(this.userId).first<{ count: number }>()
     return row?.count ?? 0
   }
@@ -760,7 +761,7 @@ export class MusicStore {
     for (const chunk of idChunks(unique)) {
       const marks = chunk.map((_, index) => `?${index + 2}`).join(', ')
       const { results } = await this.db.prepare(
-        `SELECT ${TRACK_COLUMNS} FROM music_track WHERE user_id = ?1 AND id IN (${marks})`,
+        `SELECT ${TRACK_COLUMNS} FROM music_track WHERE user_id = ?1 AND id IN (${marks}) AND deleted_at IS NULL`,
       ).bind(this.userId, ...chunk).all<TrackRow>()
       for (const row of results) found.set(row.id, toTrack(row))
     }
@@ -781,6 +782,7 @@ export class MusicStore {
          FROM music_track t
         WHERE t.user_id = ?1
           AND (t.id = ?2 OR (t.provider = 'netease' AND t.provider_id = ?2))
+          AND t.deleted_at IS NULL
         ORDER BY CASE WHEN t.id = ?2 THEN 0 ELSE 1 END
         LIMIT 1`,
     ).bind(this.userId, id, accountUserId).first<TrackRow & { account_cookie: string | null; settings_json: string | null; override_source: string | null }>()
@@ -810,7 +812,7 @@ export class MusicStore {
    * provider refresh must not forget which R2 object the account already downloaded.
    */
   async upsertTrack(input: MusicTrackInput): Promise<MusicTrack> {
-    const existing = await this.trackRowByProvider(input.provider, input.providerId)
+    const existing = await this.trackRowByProvider(input.provider, input.providerId, true)
     const now = Date.now()
 
     if (existing) {
@@ -852,7 +854,8 @@ export class MusicStore {
            kind = ?3, title = ?4, artists = ?5, album = ?6, album_id = ?7, cover_url = ?8,
            cover_key = ?9, duration_ms = ?10, format = ?11, bitrate = ?12, size = ?13,
            sha256 = ?14, r2_key = ?15, source = ?16, source_quality = ?17, gain_db = ?18,
-           peak = ?19, loudness_source = ?20, program_id = ?21, description = ?22, updated_at = ?23
+           peak = ?19, loudness_source = ?20, program_id = ?21, description = ?22, updated_at = ?23,
+           deleted_at = NULL
          WHERE user_id = ?1 AND id = ?2`,
       ).bind(
         this.userId,
@@ -1571,13 +1574,15 @@ export class MusicStore {
     const limit = normalizeMusicLimit(options.limit)
     const offset = musicPageOffset(page, limit)
     const totalRow = await this.db.prepare(
-      `SELECT COUNT(*) AS count FROM music_playlist_item WHERE user_id = ?1 AND playlist_id = ?2`,
+      `SELECT COUNT(*) AS count FROM music_playlist_item i
+        JOIN music_track t ON t.user_id = i.user_id AND t.id = i.track_id AND t.deleted_at IS NULL
+       WHERE i.user_id = ?1 AND i.playlist_id = ?2`,
     ).bind(this.userId, playlistId).first<{ count: number }>()
     const total = totalRow?.count ?? 0
     const { results } = await this.db.prepare(
       `SELECT i.playlist_id, i.track_id, i.position, i.added_at, ${TRACK_COLUMNS_T}
          FROM music_playlist_item i
-         JOIN music_track t ON t.user_id = i.user_id AND t.id = i.track_id
+         JOIN music_track t ON t.user_id = i.user_id AND t.id = i.track_id AND t.deleted_at IS NULL
         WHERE i.user_id = ?1 AND i.playlist_id = ?2
         ORDER BY i.position, i.track_id
         LIMIT ?3 OFFSET ?4`,
@@ -1735,13 +1740,13 @@ export class MusicStore {
     const offset = musicPageOffset(page, limit)
     const totalRow = await this.db.prepare(
       `SELECT COUNT(*) AS count FROM music_favorite f
-        JOIN music_track t ON t.user_id = f.user_id AND t.id = f.track_id
+        JOIN music_track t ON t.user_id = f.user_id AND t.id = f.track_id AND t.deleted_at IS NULL
        WHERE f.user_id = ?1`,
     ).bind(this.userId).first<{ count: number }>()
     const total = totalRow?.count ?? 0
     const { results } = await this.db.prepare(
       `SELECT ${TRACK_COLUMNS_T}, f.pinned_at FROM music_favorite f
-        JOIN music_track t ON t.user_id = f.user_id AND t.id = f.track_id
+        JOIN music_track t ON t.user_id = f.user_id AND t.id = f.track_id AND t.deleted_at IS NULL
        WHERE f.user_id = ?1
        ORDER BY (f.pinned_at IS NULL), f.pinned_at DESC, f.created_at DESC, f.rowid DESC
        LIMIT ?2 OFFSET ?3`,
@@ -1873,7 +1878,7 @@ export class MusicStore {
       OR t.album LIKE ?2 ESCAPE '~')`
     const totalRow = await this.db.prepare(
       `SELECT COUNT(*) AS count FROM music_history h
-        JOIN music_track t ON t.user_id = h.user_id AND t.id = h.track_id
+        JOIN music_track t ON t.user_id = h.user_id AND t.id = h.track_id AND t.deleted_at IS NULL
        WHERE h.user_id = ?1 AND ${matches}`,
     ).bind(this.userId, pattern).first<{ count: number }>()
     const total = totalRow?.count ?? 0
@@ -1881,7 +1886,7 @@ export class MusicStore {
       `SELECT h.id AS history_id, h.track_id AS history_track_id, h.played_at, h.duration_played,
               h.completed, h.context_type, h.context_id, ${TRACK_COLUMNS_T}
          FROM music_history h
-         JOIN music_track t ON t.user_id = h.user_id AND t.id = h.track_id
+         JOIN music_track t ON t.user_id = h.user_id AND t.id = h.track_id AND t.deleted_at IS NULL
         WHERE h.user_id = ?1 AND ${matches}
         ORDER BY h.played_at DESC, h.id DESC
         LIMIT ?3 OFFSET ?4`,
@@ -2497,20 +2502,34 @@ export class MusicStore {
               t.title, t.artists, t.duration_ms
          FROM music_object o
          LEFT JOIN music_track t ON t.user_id = o.user_id AND t.id = o.track_id
-        WHERE o.user_id = ?1 ORDER BY o.created_at DESC, o.r2_key DESC LIMIT ?2 OFFSET ?3`,
+        WHERE o.user_id = ?1 AND o.deleted_at IS NULL ORDER BY o.created_at DESC, o.r2_key DESC LIMIT ?2 OFFSET ?3`,
     ).bind(this.userId, capped, start).all<ObjectRow>()
     return results.map(toObjectSummary)
   }
 
-  async getObject(r2Key: string): Promise<MusicObjectSummary | null> {
+  async getObject(r2Key: string, includeDeleted = false): Promise<MusicObjectSummary | null> {
     const row = await this.db.prepare(
       `SELECT o.r2_key, o.track_id, o.size, o.format, o.created_at,
               t.title, t.artists, t.duration_ms
          FROM music_object o
          LEFT JOIN music_track t ON t.user_id = o.user_id AND t.id = o.track_id
-        WHERE o.user_id = ?1 AND o.r2_key = ?2`,
+        WHERE o.user_id = ?1 AND o.r2_key = ?2${includeDeleted ? '' : ' AND o.deleted_at IS NULL'}`,
     ).bind(this.userId, r2Key).first<ObjectRow>()
     return row ? toObjectSummary(row) : null
+  }
+
+  async listTrashedObjects(limit = 100, offset = 0): Promise<MusicObjectSummary[]> {
+    const capped = Math.max(1, Math.min(500, Math.trunc(limit)))
+    const start = Math.max(0, Math.trunc(offset))
+    const { results } = await this.db.prepare(
+      `SELECT o.r2_key, o.track_id, o.size, o.format, o.created_at,
+              t.title, t.artists, t.duration_ms
+         FROM music_object o
+         LEFT JOIN music_track t ON t.user_id = o.user_id AND t.id = o.track_id
+        WHERE o.user_id = ?1 AND o.deleted_at IS NOT NULL
+        ORDER BY o.created_at DESC, o.r2_key DESC LIMIT ?2 OFFSET ?3`,
+    ).bind(this.userId, capped, start).all<ObjectRow>()
+    return results.map(toObjectSummary)
   }
 
   /** Put object keys on the retry queue. Duplicate keys keep their original timestamp. */
@@ -2559,15 +2578,15 @@ export class MusicStore {
 
   // Internals ----------------------------------------------------------------------------------
 
-  private async trackRow(id: string): Promise<TrackRow | null> {
+  private async trackRow(id: string, includeDeleted = false): Promise<TrackRow | null> {
     return this.db.prepare(
-      `SELECT ${TRACK_COLUMNS} FROM music_track WHERE user_id = ?1 AND id = ?2`,
+      `SELECT ${TRACK_COLUMNS} FROM music_track WHERE user_id = ?1 AND id = ?2${includeDeleted ? '' : ' AND deleted_at IS NULL'}`,
     ).bind(this.userId, id).first<TrackRow>()
   }
 
-  private async trackRowByProvider(provider: MusicProviderId, providerId: string): Promise<TrackRow | null> {
+  private async trackRowByProvider(provider: MusicProviderId, providerId: string, includeDeleted = false): Promise<TrackRow | null> {
     return this.db.prepare(
-      `SELECT ${TRACK_COLUMNS} FROM music_track WHERE user_id = ?1 AND provider = ?2 AND provider_id = ?3`,
+      `SELECT ${TRACK_COLUMNS} FROM music_track WHERE user_id = ?1 AND provider = ?2 AND provider_id = ?3${includeDeleted ? '' : ' AND deleted_at IS NULL'}`,
     ).bind(this.userId, provider, providerId).first<TrackRow>()
   }
 

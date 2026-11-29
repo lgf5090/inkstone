@@ -346,6 +346,124 @@ describe('imported metadata', () => {
   })
 })
 
+describe('cloud track move', () => {
+  it('moves a WebDAV reference and keeps its library identity', async () => {
+    const track = await store.upsertTrack({
+      provider: 'webdav', providerId: `${TARGET}:Album/song.mp3`, kind: 'song', title: 'Song',
+      artists: [], album: '', albumId: '', format: 'mp3', source: 'webdav',
+    })
+    await store.saveLyric({ trackKey: `webdav:${TARGET}:Album/song.mp3`, source: 'embedded', lrc: '[00:01]Hello' })
+    const fetchMock = vi.fn(async (input: URL | string, init: RequestInit = {}) => {
+      if (init.method === 'MOVE') return new Response(null, { status: 201 })
+      if (init.method === 'PROPFIND') {
+        const url = new URL(String(input))
+        return new Response(xml(entry(url.pathname, null, true)), { status: 207 })
+      }
+      if (init.method === 'MKCOL') return new Response(null, { status: 405 })
+      return new Response('unexpected', { status: 500 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const response = await send('/api/music/drive/cloud/move', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ trackId: track.id, fromPath: 'Album/song.mp3', toPath: 'song.mp3' }),
+    })
+    expect(response.status).toBe(200)
+    const body = await json<{ track: { id: string, providerId: string } }>(response)
+    expect(body.track).toMatchObject({ id: track.id, providerId: `${TARGET}:song.mp3` })
+    const moveCall = fetchMock.mock.calls.find(([, init]) => (init as RequestInit).method === 'MOVE') as unknown as [string, RequestInit]
+    const [, init] = moveCall
+    expect(new Headers(init.headers).get('Destination')).toBe(`${DAV}/music/song.mp3`)
+    expect(await store.getLyric(`webdav:${TARGET}:song.mp3`)).toMatchObject({ lrc: '[00:01]Hello' })
+  })
+
+  it('refuses a reference owned by a different WebDAV target without a request', async () => {
+    const track = await store.upsertTrack({
+      provider: 'webdav', providerId: `${'x'.repeat(26)}:song.mp3`, kind: 'song', title: 'Old target',
+      artists: [], album: '', albumId: '', format: 'mp3', source: 'webdav',
+    })
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const response = await send('/api/music/drive/cloud/move', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ trackId: track.id, fromPath: 'song.mp3', toPath: 'moved.mp3' }),
+    })
+    expect(response.status).toBe(404)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('refuses a foreign track before calling the cloud provider', async () => {
+    const foreign = await new MusicStore(db, MEMBER).upsertTrack({
+      provider: 'webdav', providerId: `${TARGET}:foreign.mp3`, kind: 'song', title: 'Foreign',
+      artists: [], album: '', albumId: '', format: 'mp3', source: 'webdav',
+    })
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const response = await send('/api/music/drive/cloud/move', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ trackId: foreign.id, fromPath: 'foreign.mp3', toPath: 'moved.mp3' }),
+    })
+    expect(response.status).toBe(404)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('R2 trash', () => {
+  it('soft-deletes, restores and permanently purges an owned object', async () => {
+    const key = `music/mp3/${OWNER}/trashed-original.mp3`
+    const track = await store.upsertTrack({
+      provider: 'upload', providerId: 'trashed-upload', kind: 'song', title: 'Trashed',
+      artists: [], album: '', albumId: '', format: 'mp3', source: 'upload', r2Key: key,
+    })
+    await bucket.put(key, new Uint8Array([1, 2, 3]))
+    await store.registerObject({ r2Key: key, trackId: track.id, format: 'mp3', quality: 'original', size: 3 })
+
+    const trashed = await send('/api/music/drive/r2/trash', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: [key] }),
+    })
+    expect(trashed.status).toBe(200)
+    expect(await json<{ removed: string[] }>(trashed)).toEqual({ removed: [key], skipped: [] })
+    expect(await store.getTrack(track.id)).toBeNull()
+    expect(await store.getTrack(track.id, true)).toMatchObject({ id: track.id })
+    expect(await store.listObjects()).toEqual([])
+    expect(await store.listTrashedObjects()).toHaveLength(1)
+    expect(bucket.objects.has(key)).toBe(true)
+
+    const restored = await send('/api/music/drive/r2/restore', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: [key] }),
+    })
+    expect(restored.status).toBe(200)
+    expect(await store.getTrack(track.id)).toMatchObject({ id: track.id })
+    expect(await store.listTrashedObjects()).toEqual([])
+
+    await send('/api/music/drive/r2/trash', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: [key] }),
+    })
+    const purged = await send('/api/music/drive/r2/purge', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: [key] }),
+    })
+    expect(purged.status).toBe(200)
+    expect(await store.getTrack(track.id, true)).toBeNull()
+    expect(await store.getObject(key, true)).toBeNull()
+    expect(bucket.objects.has(key)).toBe(false)
+  })
+
+  it('does not let one account trash another account object', async () => {
+    const key = `music/mp3/${MEMBER}/foreign-trash.mp3`
+    await bucket.put(key, new Uint8Array([1]))
+    await new MusicStore(db, MEMBER).registerObject({ r2Key: key, format: 'mp3', quality: 'original', size: 1 })
+    const response = await send('/api/music/drive/r2/trash', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: [key] }),
+    })
+    expect(response.status).toBe(200)
+    expect(await json<{ removed: string[]; skipped: unknown[] }>(response)).toEqual({ removed: [], skipped: [{ key, reason: 'missing' }] })
+    expect(bucket.objects.has(key)).toBe(true)
+  })
+})
+
 describe('library track removal', () => {
   it('lists downloaded online tracks under the download shelf', async () => {
     const downloaded = await store.upsertTrack({

@@ -306,6 +306,36 @@ export async function putMusicObject(
   if (!response.ok) throw storageFailure(response, 'uploading that file')
 }
 
+export async function moveMusicObject(ctx: MusicWebdavContext, rawFrom: string, rawTo: string): Promise<boolean> {
+  const from = normalizeCloudPath(rawFrom, { allowEmpty: false })
+  const to = normalizeCloudPath(rawTo, { allowEmpty: false })
+  if (from === to) return true
+  await webdavCall('creating the destination folder', () => ensureDirs(
+    ctx.base,
+    ctx.auth,
+    [joinCloudPath(ctx.dir, parentOf(to))].filter(Boolean),
+    new Set(),
+    AbortSignal.timeout(METADATA_TIMEOUT_MS),
+  ))
+  const response = await webdavCall('moving that file', () => webdavFetch(childUrl(ctx.base, joinCloudPath(ctx.dir, from)), {
+    method: 'MOVE',
+    headers: {
+      Authorization: ctx.auth,
+      Destination: childUrl(ctx.base, joinCloudPath(ctx.dir, to)),
+      Overwrite: 'F',
+      'User-Agent': USER_AGENT,
+    },
+    signal: AbortSignal.timeout(METADATA_TIMEOUT_MS),
+  }, ctx.base.origin))
+  await discardBody(response.body)
+  if (response.status === 404) return false
+  if (response.status === 412) {
+    throw new ApiError(409, 'conflict', 'A file with that name already exists in the destination folder.')
+  }
+  if (!response.ok) throw storageFailure(response, 'moving that file')
+  return true
+}
+
 export async function deleteMusicObject(ctx: MusicWebdavContext, rawPath: string): Promise<boolean> {
   const path = normalizeCloudPath(rawPath, { allowEmpty: false })
   const response = await webdavCall('deleting that file', () => webdavFetch(childUrl(ctx.base, joinCloudPath(ctx.dir, path)), {

@@ -5402,6 +5402,16 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
          ON music_playlist_item(track_id, user_id, playlist_id)`,
     ],
   },
+  {
+    version: 492,
+    skipIfColumnExists: { table: 'music_track', column: 'deleted_at' },
+    statements: [`ALTER TABLE music_track ADD COLUMN deleted_at INTEGER`],
+  },
+  {
+    version: 493,
+    skipIfColumnExists: { table: 'music_object', column: 'deleted_at' },
+    statements: [`ALTER TABLE music_object ADD COLUMN deleted_at INTEGER`],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

@@ -33,6 +33,7 @@ function r2Props(): ComponentProps<typeof R2DrivePane> {
     filtered: false, uploadTask: null, dragging: false, dropProps: {}, inputRef: createRef<HTMLInputElement>(),
     onUpload: vi.fn(), onSelectAll: vi.fn(), onToggle: vi.fn(), onEdit: vi.fn(),
     onDelete: vi.fn(), onClear: vi.fn(), onEditTrack: vi.fn(), onRemoveTrack: vi.fn(), onPage: vi.fn(), loading: false,
+    trashOpen: false, trashEntries: [], trashLoading: false, onOpenTrash: vi.fn(), onCloseTrash: vi.fn(), onRestore: vi.fn(), onPurge: vi.fn(),
   }
 }
 
@@ -42,7 +43,7 @@ function webdavProps(): ComponentProps<typeof WebdavDrivePane> {
     selectedCount: 0, importableCount: 0, filtered: false, pendingPath: null, uploadTask: null, dragging: false,
     dropProps: {}, inputRef: createRef<HTMLInputElement>(), onUpload: vi.fn(), onNavigate: vi.fn(), onToggle: vi.fn(),
     onSelectAll: vi.fn(), onImport: vi.fn(), onDelete: vi.fn(), onClear: vi.fn(), onImportEntry: vi.fn(),
-    onRemoveEntry: vi.fn(), onEditTrack: vi.fn(), onRemoveTrack: vi.fn(),
+    onRemoveEntry: vi.fn(), onEditTrack: vi.fn(), onRemoveTrack: vi.fn(), onMovedTrack: vi.fn(),
   }
 }
 
@@ -60,6 +61,20 @@ afterEach(() => {
 })
 
 describe('cloud drive presentation boundaries', () => {
+  it('opens the R2 trash and restores or purges a trashed entry', () => {
+    const props = r2Props()
+    rendered = renderElement(createElement(R2DrivePane, props))
+    buttonByText(rendered.container, musicText('music.cloud.trash_open'))!.click()
+    expect(props.onOpenTrash).toHaveBeenCalledOnce()
+
+    rendered.unmount()
+    rendered = renderElement(createElement(R2DrivePane, { ...props, trashOpen: true, trashEntries: [r2Entry] }))
+    buttonByText(rendered.container, musicText('music.cloud.restore'))!.click()
+    buttonByText(rendered.container, musicText('music.cloud.purge'))!.click()
+    expect(props.onRestore).toHaveBeenCalledWith(r2Entry)
+    expect(props.onPurge).toHaveBeenCalledWith(r2Entry)
+  })
+
   it('keeps R2 selection, editing and paging as callbacks', () => {
     const props = r2Props()
     rendered = renderElement(createElement(R2DrivePane, props))

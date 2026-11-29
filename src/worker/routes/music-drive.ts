@@ -25,6 +25,8 @@ import {
   musicAlistProviderId,
   musicTrackKey,
   musicWebdavProviderId,
+  parseMusicAlistProviderId,
+  parseMusicWebdavProviderId,
   type MusicMount,
   type MusicTrack,
 } from '@shared/music/model'
@@ -33,6 +35,9 @@ import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
 import { encryptMusicMountToken } from '../lib/crypto'
 import { readFormDataWithinLimit, readJson } from '../lib/request'
+import { createMinuteBudget } from '../lib/rate-limit'
+import { relocateCloudTrack } from '../music/cloud-relocation'
+import { purgeR2Objects, restoreR2Objects, trashR2Objects } from '../music/r2-trash'
 import { MusicDownloadStore } from '../music/download-store'
 import { markMusicRouteDeprecated } from '../music/deprecation'
 import { MusicStore, normalizeMusicPage } from '../music/store'
@@ -60,6 +65,7 @@ import {
   alistMountRoot,
   alistMountToken,
   listAlistDirectory,
+  moveAlistFile,
   normalizeAlistPath,
   putAlistFile,
   removeAlistFile,
@@ -72,6 +78,7 @@ import {
   deleteMusicObject,
   joinCloudPath,
   listMusicDirectory,
+  moveMusicObject,
   normalizeCloudPath,
   putMusicObject,
   statMusicObject,
@@ -89,6 +96,7 @@ const TRANSFER_USER_AGENT = 'Mozilla/5.0 (compatible; Inkstone/1.0; +https://git
 const TRANSFER_REFERER = 'https://music.163.com'
 const UPLOAD_FILENAME_MAX = 180
 const PLAYLIST_ID_MAX = 128
+const moveBudget = createMinuteBudget(60, 'Too many cloud music moves. Try again in a minute.')
 
 export const musicDriveRoutes = new Hono<AppBindings>()
 
@@ -101,6 +109,38 @@ musicDriveRoutes.get('/', async (c) => {
     webdav: { configured: Boolean(settings?.cloudWebdavTargetId) },
     mounts: mounts.length,
   })
+})
+
+musicDriveRoutes.post('/cloud/move', async (c) => {
+  moveBudget(c.get('userId'))
+  const body = await readJson<{ trackId?: unknown; fromPath?: unknown; toPath?: unknown }>(c, 4 * 1024)
+  const trackId = typeof body.trackId === 'string' ? body.trackId.trim() : ''
+  const fromPath = typeof body.fromPath === 'string' ? body.fromPath : ''
+  const toPath = typeof body.toPath === 'string' ? body.toPath : ''
+  if (!trackId || trackId.length > 128) throw ApiError.badRequest('A valid trackId is required')
+  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const track = await store.getTrack(trackId)
+  if (!track) throw ApiError.notFound('That track does not exist')
+  if (track.provider === 'webdav') {
+    const ctx = await resolveMusicWebdav(c.env, store, c.get('userId'))
+    const identity = parseMusicWebdavProviderId(track.providerId)
+    if (!identity || identity.targetId !== ctx.targetId) {
+      throw ApiError.notFound('That WebDAV target no longer owns this track.')
+    }
+    const relocated = await relocateCloudTrack(c.env, c.get('userId'), { trackId, fromPath, toPath }, (from, to) => moveMusicObject(ctx, from, to))
+    return c.json({ track: relocated })
+  }
+  if (track.provider === 'alist') {
+    const identity = parseMusicAlistProviderId(track.providerId)
+    if (!identity) throw ApiError.badRequest('That Alist track reference is invalid.')
+    const mounts = await store.listMounts()
+    const mount = mounts.find((entry) => entry.id === identity.mountId && entry.kind === 'alist')
+    if (!mount) throw ApiError.notFound('That Alist mount no longer exists.')
+    const ctx = await resolveAlistMount(c.env, store, mount.id)
+    const relocated = await relocateCloudTrack(c.env, c.get('userId'), { trackId, fromPath, toPath }, (from, to) => moveAlistFile(ctx, from, to))
+    return c.json({ track: relocated })
+  }
+  throw ApiError.badRequest('Only WebDAV and Alist tracks can be moved.')
 })
 
 /** The account's R2 objects, with the track snapshot that names each one when it still exists. */
@@ -122,6 +162,41 @@ musicDriveRoutes.get('/r2', async (c) => {
     page,
   }
   return c.json(result)
+})
+
+musicDriveRoutes.get('/r2/trash', async (c) => {
+  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const page = normalizeMusicPage(c.req.query('page'))
+  const objects = await store.listTrashedObjects(500, (page - 1) * 500)
+  const result: MusicDriveR2Listing = {
+    entries: objects.map((object) => ({
+      key: object.r2Key,
+      trackId: object.trackId,
+      title: object.title ?? object.r2Key.split('/').pop() ?? object.r2Key,
+      artists: object.artists.map((artist) => artist.name).filter(Boolean),
+      format: object.format,
+      size: object.size,
+      createdAt: object.createdAt,
+    })),
+    truncated: objects.length >= 500,
+    page,
+  }
+  return c.json(result)
+})
+
+musicDriveRoutes.post('/r2/trash', async (c) => {
+  const body = await readJson<{ keys?: unknown }>(c, IMPORT_BODY_LIMIT)
+  return c.json(await trashR2Objects(c.env, c.get('userId'), objectKeys(body.keys)))
+})
+
+musicDriveRoutes.post('/r2/restore', async (c) => {
+  const body = await readJson<{ keys?: unknown }>(c, IMPORT_BODY_LIMIT)
+  return c.json(await restoreR2Objects(c.env, c.get('userId'), objectKeys(body.keys)))
+})
+
+musicDriveRoutes.post('/r2/purge', async (c) => {
+  const body = await readJson<{ keys?: unknown }>(c, IMPORT_BODY_LIMIT)
+  return c.json(await purgeR2Objects(c.env, c.get('userId'), objectKeys(body.keys)))
 })
 
 /** Delete objects, and the library tracks that name them, when nothing else still references them. */

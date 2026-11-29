@@ -4,11 +4,12 @@ import { AlistPanel } from '../../components/AlistPanel'
 import { musicText } from '../../components/labels'
 import { CloudPane, ImportedTracks } from './CloudDriveParts'
 
-export function AlistDrivePane({ mounts, tracks, filter, onChanged, onMatchesChange, onEditTrack, onRemoveTrack }: {
+export function AlistDrivePane({ mounts, tracks, filter, onChanged, onMovedTrack, onMatchesChange, onEditTrack, onRemoveTrack }: {
   mounts: MusicMount[]
   tracks: readonly MusicTrack[]
   filter: string
   onChanged: () => void
+  onMovedTrack: (track: MusicTrack) => void
   onMatchesChange: (count: number) => void
   onEditTrack: (track: MusicTrack) => void
   onRemoveTrack: () => void
@@ -30,7 +31,7 @@ export function AlistDrivePane({ mounts, tracks, filter, onChanged, onMatchesCha
         />
       </CloudPane>
       <CloudPane title={musicText('music.cloud.all_files')}>
-        <AlistPanel mounts={mounts} onChanged={onChanged} filter={filter} onMatchesChange={onMatchesChange} />
+        <AlistPanel mounts={mounts} tracks={tracks} onChanged={onChanged} onMovedTrack={onMovedTrack} filter={filter} onMatchesChange={onMatchesChange} />
       </CloudPane>
     </div>
   )
