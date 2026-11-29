@@ -8242,9 +8242,6 @@ const allowed = new Map([
   ["src/client/features/memos/components/MemoQuickFind.tsx", [
     "/**\n * One dialog for both spellings of a lookup: plain words land in `q`, an expression lands in `filter`\n * only after the server's own validator accepts it.\n */",
   ]],
-  ["src/client/features/memos/media.ts", [
-    "/** Whether a link stays on this origin, so a share token must never be appended to it. */",
-  ]],
   ["src/client/features/memos/memo-envelope.test.ts", [
     "/** A body sealed by the deleted `memo-crypto.ts`, kept as literal bytes to prove old rows still open. */",
   ]],
@@ -42911,12 +42908,9 @@ const allowed = new Map([
   ]],
   ["src/worker/memos/store/list.ts", [
     "/** Rows one scan reads before asking the evaluator, so an untranslatable filter stays bounded. */",
-    "/**\n * The filter query, answered by SQL where SQL can answer it.\n *\n * A filter the compiler translated exactly is one query with the page's own LIMIT/OFFSET. Anything\n * else is narrowed by whatever part did translate and scanned in chunks, so the evaluator still sees\n * every candidate but the account's whole body is never loaded for one page. The previous ceiling\n * refused such a filter outright; scanning in order with the same cursor keeps a large account readable.\n */",
-    "// A partial (or absent) translation: walk the candidates in order, let the evaluator decide, and",
-    "// keep the order's own notion of the page. `offset` counts matched rows, the same unit the cursor",
-    "// encodes on the way out.",
     "// Anonymous placeholders so a compiled filter can append its own parameters in order.",
-    "/**\n * The position of a page: keyset for the ordinary feed, offset for a compiled filter.\n *\n * An offset cursor shifts when a memo is written while the reader pages, so a page can repeat a row\n * or skip one. The feed records the last row's `(pinned, time, id)` and asks for what sorts after it.\n * A filtered page keeps the offset because its ordering is decided by SQL that may shift with the\n * filter, and the cursor names those cases so a mismatched one is refused rather than answered twice.\n */",
+    "/**\n * The position of a page: both ordinary and filtered queries use the last row's sort key.\n *\n * A filtered query may still evaluate some candidates in JavaScript, but resuming after the last\n * scanned row avoids rescanning the prefix. Legacy offset cursors remain readable once.\n */",
+    "/**\n * The filter query, answered by SQL where SQL can answer it.\n *\n * Complete translations use one keyset page. Partial translations scan at most 5,000 candidates in\n * order, evaluate them in JavaScript, and resume after the last scanned row rather than rescanning the\n * account prefix. A scan that finds nothing within its budget fails explicitly instead of returning a\n * misleading empty page.\n */",
   ]],
   ["src/worker/memos/store/mutations.ts", [
     "// The plaintext that accompanies a seal is only a size check; the row keeps the ciphertext alone.",

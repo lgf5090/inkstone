@@ -21,6 +21,7 @@ const TAG_SEPARATOR = '\u001f'
 
 /** Rows one scan reads before asking the evaluator, so an untranslatable filter stays bounded. */
 const FILTER_SCAN_CHUNK = 2_000
+const FILTER_SCAN_MAX_ROWS = 5_000
 
 const TAGS_PROJECTION = `(SELECT GROUP_CONCAT(t.tag, char(31))
   FROM memos_tags t WHERE t.memo_id = i.id) AS tags_text`
@@ -71,12 +72,10 @@ interface MemoCursor {
 }
 
 /**
- * The position of a page: keyset for the ordinary feed, offset for a compiled filter.
+ * The position of a page: both ordinary and filtered queries use the last row's sort key.
  *
- * An offset cursor shifts when a memo is written while the reader pages, so a page can repeat a row
- * or skip one. The feed records the last row's `(pinned, time, id)` and asks for what sorts after it.
- * A filtered page keeps the offset because its ordering is decided by SQL that may shift with the
- * filter, and the cursor names those cases so a mismatched one is refused rather than answered twice.
+ * A filtered query may still evaluate some candidates in JavaScript, but resuming after the last
+ * scanned row avoids rescanning the prefix. Legacy offset cursors remain readable once.
  */
 function encodeMemoCursor(cursor: MemoCursor): string {
   return toBase64(utf8(JSON.stringify(cursor)))
@@ -127,6 +126,35 @@ function decodeMemoCursor(cursor: string | null | undefined): MemoCursor {
   }
 }
 
+function afterCondition(
+  after: MemoAfter,
+  orderColumn: string,
+  direction: 'ASC' | 'DESC',
+  pinnedOrder: boolean,
+): { sql: string; params: unknown[] } {
+  const compare = direction === 'ASC' ? '>' : '<'
+  if (pinnedOrder) {
+    return {
+      sql: `(i.pinned < ? OR (i.pinned = ? AND (${orderColumn} ${compare} ? OR (${orderColumn} = ? AND i.id ${compare} ?))))`,
+      params: [after.pinned, after.pinned, after.time, after.time, after.id],
+    }
+  }
+  return {
+    sql: `(${orderColumn} ${compare} ? OR (${orderColumn} = ? AND i.id ${compare} ?))`,
+    params: [after.time, after.time, after.id],
+  }
+}
+
+function rowAfter(row: MemoRow, orderBy: MemoOrderField, order: MemoOrderDirection, pinnedOrder: boolean): MemoAfter {
+  return {
+    pinned: pinnedOrder ? (row.pinned ? 1 : 0) : 0,
+    time: orderBy === 'updated' ? row.updated_at : row.created_at,
+    id: row.id,
+    orderBy,
+    order,
+  }
+}
+
 function toFilterRecord(row: MemoFilterRow): MemoFilterRecord {
   return {
     id: row.id,
@@ -153,10 +181,10 @@ function toFilterRecord(row: MemoFilterRow): MemoFilterRecord {
 /**
  * The filter query, answered by SQL where SQL can answer it.
  *
- * A filter the compiler translated exactly is one query with the page's own LIMIT/OFFSET. Anything
- * else is narrowed by whatever part did translate and scanned in chunks, so the evaluator still sees
- * every candidate but the account's whole body is never loaded for one page. The previous ceiling
- * refused such a filter outright; scanning in order with the same cursor keeps a large account readable.
+ * Complete translations use one keyset page. Partial translations scan at most 5,000 candidates in
+ * order, evaluate them in JavaScript, and resume after the last scanned row rather than rescanning the
+ * account prefix. A scan that finds nothing within its budget fails explicitly instead of returning a
+ * misleading empty page.
  */
 async function listFiltered(
   db: D1Database,
@@ -166,6 +194,11 @@ async function listFiltered(
     params: unknown[]
     filter: string
     orderBySql: string
+    orderBy: MemoOrderField
+    order: MemoOrderDirection
+    direction: 'ASC' | 'DESC'
+    pinnedOrder: boolean
+    after: MemoAfter | null
     offset: number
     limit: number
     tz: string | undefined
@@ -190,48 +223,62 @@ async function listFiltered(
   }
   const plan = planMemoFilterSql(prepared.ast, userId, context.now)
   const sql = plan.complete ?? plan.pushdown
-  const where = sql ? `${options.where} AND ${sql.sql}` : options.where
-  const params = [...options.params, ...(sql?.params ?? [])]
+  const after = options.after
+    ? afterCondition(options.after, options.orderBy === 'updated' ? 'i.updated_at' : 'i.created_at', options.direction, options.pinnedOrder)
+    : null
+  const where = [options.where, sql?.sql, after?.sql].filter(Boolean).join(' AND ')
+  const params = [...options.params, ...(sql?.params ?? []), ...(after?.params ?? [])]
 
   if (plan.complete) {
+    const paging = after ? 'LIMIT ?' : 'LIMIT ? OFFSET ?'
     const { results } = await db
       .prepare(
         `SELECT ${MEMO_COLUMNS}
            FROM memos_items i
           WHERE ${where}
           ORDER BY ${options.orderBySql}
-          LIMIT ? OFFSET ?`,
+          ${paging}`,
       )
-      .bind(...params, options.limit + 1, options.offset)
+      .bind(...params, options.limit + 1, ...(after ? [] : [options.offset]))
       .all<MemoRow>()
     const rows = results.slice(0, options.limit)
+    const last = rows.at(-1)
     return {
       items: await hydrateMemos(db, userId, rows),
-      nextCursor: results.length > options.limit
-        ? encodeMemoCursor({ offset: options.offset + rows.length, after: null })
+      nextCursor: results.length > options.limit && last
+        ? encodeMemoCursor({ offset: 0, after: rowAfter(last, options.orderBy, options.order, options.pinnedOrder) })
         : null,
     }
   }
 
-  // A partial (or absent) translation: walk the candidates in order, let the evaluator decide, and
-  // keep the order's own notion of the page. `offset` counts matched rows, the same unit the cursor
-  // encodes on the way out.
   const matched: MemoRow[] = []
   let scanned = 0
   let skipped = 0
-  for (;;) {
-    const { results } = await db
+  let lastScanned: MemoFilterRow | null = null
+  let exhausted = false
+  while (scanned < FILTER_SCAN_MAX_ROWS) {
+    const remaining = FILTER_SCAN_MAX_ROWS - scanned
+    const fetchSize = Math.min(FILTER_SCAN_CHUNK, remaining + 1)
+    const scanAfter: { sql: string; params: unknown[] } | null = lastScanned
+      ? afterCondition(rowAfter(lastScanned, options.orderBy, options.order, options.pinnedOrder), options.orderBy === 'updated' ? 'i.updated_at' : 'i.created_at', options.direction, options.pinnedOrder)
+      : after
+    const scanWhere: string = [options.where, sql?.sql, scanAfter?.sql].filter(Boolean).join(' AND ')
+    const scanParams: unknown[] = [...options.params, ...(sql?.params ?? []), ...(scanAfter?.params ?? [])]
+    const { results }: { results: MemoFilterRow[] } = await db
       .prepare(
         `SELECT ${MEMO_COLUMNS}, ${TAGS_PROJECTION}, ${MEDIA_PROJECTION}
            FROM memos_items i
-          WHERE ${where}
+          WHERE ${scanWhere}
           ORDER BY ${options.orderBySql}
-          LIMIT ? OFFSET ?`,
+          LIMIT ?`,
       )
-      .bind(...params, FILTER_SCAN_CHUNK, scanned)
+      .bind(...scanParams, fetchSize)
       .all<MemoFilterRow>()
     if (!results.length) break
-    for (const row of results) {
+    const candidates = results.slice(0, remaining)
+    exhausted = results.length > remaining
+    for (const row of candidates) {
+      lastScanned = row
       if (!compiled.filter.matches(toFilterRecord(row), context)) continue
       if (skipped < options.offset) {
         skipped += 1
@@ -240,15 +287,25 @@ async function listFiltered(
       matched.push(row)
       if (matched.length > options.limit) break
     }
-    scanned += results.length
-    if (matched.length > options.limit || results.length < FILTER_SCAN_CHUNK) break
+    scanned += candidates.length
+    if (matched.length > options.limit || exhausted || results.length < fetchSize) break
+  }
+  if (exhausted && matched.length === 0) {
+    throw ApiError.badRequest(
+      `This filter requires scanning more than ${FILTER_SCAN_MAX_ROWS} memos; add a tag, space, date, or other indexed condition`,
+    )
   }
 
   const rows = matched.slice(0, options.limit)
+  const hasMore = matched.length > options.limit || exhausted
+  const cursorRow = matched.length > options.limit ? rows.at(-1) : lastScanned
+  const legacyOffset = !after && !exhausted && options.offset > 0
   return {
     items: await hydrateMemos(db, userId, rows),
-    nextCursor: matched.length > options.limit
-      ? encodeMemoCursor({ offset: options.offset + rows.length, after: null })
+    nextCursor: hasMore && cursorRow
+      ? legacyOffset
+        ? encodeMemoCursor({ offset: options.offset + rows.length, after: null })
+        : encodeMemoCursor({ offset: 0, after: rowAfter(cursorRow, options.orderBy, options.order, options.pinnedOrder) })
       : null,
   }
 }
@@ -287,13 +344,20 @@ export async function listMemos(
   }
 
   const filter = options.filter?.trim()
+  if (cursor.after && (cursor.after.orderBy !== orderBy || cursor.after.order !== order)) {
+    throw ApiError.badRequest('The cursor belongs to another ordering')
+  }
   if (filter) {
-    if (cursor.after) throw ApiError.badRequest('A filtered page cannot resume from this cursor')
     return listFiltered(db, userId, {
       where: where.join(' AND '),
       params,
       filter,
       orderBySql,
+      orderBy,
+      order,
+      direction,
+      pinnedOrder: Boolean(pinnedOrder),
+      after: cursor.after,
       offset: cursor.offset,
       limit,
       tz: timeZone,
