@@ -4,10 +4,45 @@ import { resolve } from 'node:path'
 import { HELP_ROOT, helpSlugFromPath, isImgbedHelpPath, isImgbedPublicPath } from '../src/client/features/imgbed/help/routes'
 import { HELP_TOPICS, getHelpTopic, searchHelpTopics, topicPath } from '../src/client/features/imgbed/help/topics'
 
-const REQUIRED_SLUGS = ['quickstart', 'public-gallery', 'web-upload', 'picgo', 'sharex', 'tokens', 'custom-api', 'obsidian', 'troubleshooting']
+const REQUIRED_SLUGS = [
+  'quickstart', 'public-gallery', 'web-upload', 'picgo', 'sharex', 'tokens', 'custom-api', 'obsidian', 'troubleshooting',
+  'processing', 'channels', 'library', 'library-cards', 'tags', 'bulk-actions', 'keyboard-shortcuts', 'trash',
+  'albums', 'file-share', 'random-api', 'guest-upload', 'stats', 'backup-restore', 'webdav',
+  'client-compatibility', 'typora-mweb-vscode',
+]
+
+const REQUIRED_HEADINGS = {
+  'zh-CN': ['## 操作步骤', '## 配置示例', '## 限制与安全', '## 常见问题'],
+  'en-US': ['## Steps', '## Example', '## Limits and security', '## Troubleshooting'],
+} as const
+
+const ACCEPTANCE_QUERIES = [
+  ['ShareX', 'sharex'],
+  ['Obsidian', 'obsidian'],
+  ['公开画廊', 'public-gallery'],
+  ['Token', 'tokens'],
+  ['图片处理', 'processing'],
+  ['存储渠道', 'channels'],
+  ['文件库', 'library'],
+  ['文件卡片', 'library-cards'],
+  ['彩色标签', 'tags'],
+  ['批量操作', 'bulk-actions'],
+  ['快捷键', 'keyboard-shortcuts'],
+  ['回收站', 'trash'],
+  ['相册', 'albums'],
+  ['文件分享', 'file-share'],
+  ['随机图', 'random-api'],
+  ['访客上传', 'guest-upload'],
+  ['流量统计', 'stats'],
+  ['备份恢复', 'backup-restore'],
+  ['WebDAV', 'webdav'],
+  ['兼容矩阵', 'client-compatibility'],
+  ['Typora', 'typora-mweb-vscode'],
+] as const
 
 describe('imgbed help topics registry', () => {
-  it('ships the H-01 starter slugs once each', () => {
+  it('ships the H-01 and H-02 slugs once each', () => {
+    expect(HELP_TOPICS).toHaveLength(26)
     expect(HELP_TOPICS.map((topic) => topic.slug)).toEqual(REQUIRED_SLUGS)
     expect(new Set(HELP_TOPICS.map((topic) => topic.slug)).size).toBe(HELP_TOPICS.length)
   })
@@ -16,7 +51,7 @@ describe('imgbed help topics registry', () => {
     for (const locale of ['zh-CN', 'en-US'] as const) {
       expect(topic.title[locale].trim()).not.toBe('')
       expect(topic.summary[locale].trim()).not.toBe('')
-      expect(topic.markdown[locale]).toContain('## ')
+      for (const heading of REQUIRED_HEADINGS[locale]) expect(topic.markdown[locale]).toContain(heading)
       expect(topic.markdown[locale]).toContain('| --- |')
     }
     expect(topic.keywords.length).toBeGreaterThan(0)
@@ -28,15 +63,11 @@ describe('imgbed help topics registry', () => {
     }
   })
 
-  it.each(['ShareX', 'Obsidian', '公开画廊', 'Token'])('finds %s locally', (query) => {
-    expect(searchHelpTopics(query).length).toBeGreaterThan(0)
+  it.each(ACCEPTANCE_QUERIES)('matches %s to %s', (query, slug) => {
+    expect(searchHelpTopics(query)[0]?.slug).toBe(slug)
   })
 
-  it('matches the expected topic for each acceptance query and uses ordinary deep links', () => {
-    expect(searchHelpTopics('ShareX')[0]?.slug).toBe('sharex')
-    expect(searchHelpTopics('Obsidian')[0]?.slug).toBe('obsidian')
-    expect(searchHelpTopics('公开画廊')[0]?.slug).toBe('public-gallery')
-    expect(searchHelpTopics('Token')[0]?.slug).toBe('tokens')
+  it('uses ordinary deep links and returns no results for unknown terms', () => {
     expect(searchHelpTopics('no-such-help-term')).toEqual([])
     expect(topicPath('sharex')).toBe(`${HELP_ROOT}/sharex`)
   })

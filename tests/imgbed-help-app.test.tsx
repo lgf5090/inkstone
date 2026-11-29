@@ -49,7 +49,7 @@ describe('public imgbed help app', () => {
     window.history.replaceState({}, '', '/imgbed/help/sharex?q=Obsidian')
     rendered = renderElement(createElement(HelpApp))
     const results = rendered.container.querySelector('#help-results')?.closest('section')
-    expect(results?.textContent).toContain('1 topic found')
+    expect(results?.textContent).toContain('2 topics found')
     expect(results?.querySelector('a[href="/imgbed/help/obsidian"]')).not.toBeNull()
     expect(rendered.container.querySelector('article h1')?.textContent).toBe('ShareX')
     expect(rendered.container.querySelector<HTMLInputElement>('input[name="q"]')?.value).toBe('Obsidian')
