@@ -2327,12 +2327,16 @@ describe('temporary conversations', () => {
 
   it('stays out of a backup, and so does everything it carried', async () => {
     await useExampleModel()
+    const uploaded = await uploadFile('temporary.txt', 'do not back this up', 'text/plain')
     const id = await turn(true)
+    sqlite.prepare("UPDATE chat_messages SET attachments = ? WHERE conversation_id = ? AND role = 'user'")
+      .run(JSON.stringify([uploaded.attachment.id]), id)
     const payload = await call<{
-      data: { conversations: { id: string }[], messages: { conversation_id: string }[] }
+      data: { conversations: { id: string }[], messages: { conversation_id: string }[], chat_attachments: { id: string }[] }
     }>('GET', '/api/assistant/export')
     expect(payload.data.conversations.map((entry) => entry.id)).not.toContain(id)
     expect(payload.data.messages.some((entry) => entry.conversation_id === id)).toBe(false)
+    expect(payload.data.chat_attachments.some((entry) => entry.id === uploaded.attachment.id)).toBe(false)
   })
 
   it('is swept away once its retention has run out', async () => {
@@ -3565,7 +3569,7 @@ describe('chat attachments', () => {
     expect(detail.messages.find((entry) => entry.role === 'user')?.attachments ?? []).toEqual([])
   })
 
-  it('carries the attachment ids through a backup round-trip', async () => {
+  it('carries attachment metadata and bytes through a backup round-trip', async () => {
     const uploaded = await uploadFile('keep.txt', '要留在备份里', 'text/plain')
     await useExampleModel()
     // Stubbed for the same reason as the turn above: the round trip is the subject here, not reachability.
@@ -3576,13 +3580,44 @@ describe('chat attachments', () => {
     const conversationId = events.find((event) => event.type === 'start')!.conversationId!
     const payload = await call('GET', '/api/assistant/export') as Record<string, unknown>
     expect(JSON.stringify(payload)).toContain(uploaded.attachment.id)
+    expect(JSON.stringify(payload)).not.toContain(uploaded.attachment.key)
     await call('DELETE', `/api/assistant/conversations/${conversationId}`)
-    await call('POST', '/api/assistant/import', payload)
+    expect(chatR2.objects.has(uploaded.attachment.key)).toBe(false)
+    const imported = await call<{ imported: { attachments: number } }>('POST', '/api/assistant/import', payload)
+    expect(imported.imported.attachments).toBe(1)
     const detail = await call<{ messages: AssistantMessage[] }>('GET', `/api/assistant/conversations/${conversationId}`)
     const restored = detail.messages.find((entry) => entry.role === 'user')
     // The import rebuilds each row field by field, so a column it does not name is written as NULL and
     // the NOT NULL column makes the whole message disappear under INSERT OR IGNORE.
     expect(restored?.attachments).toEqual([uploaded.attachment.id])
+    expect(sqlite.prepare('SELECT user_id, id, key FROM chat_attachments').all(), 'restored attachment rows').toEqual([
+      expect.objectContaining({ user_id: USER, id: uploaded.attachment.id, key: uploaded.attachment.key }),
+    ])
+    const stored = sqlite.prepare('SELECT key FROM chat_attachments WHERE user_id = ? AND id = ?')
+      .get(USER, uploaded.attachment.id) as { key: string } | undefined
+    expect(stored?.key).toBe(uploaded.attachment.key)
+    expect(chatR2.objects.has(stored!.key)).toBe(true)
+    const served = await app.fetch(new Request(`http://localhost/api/assistant/files/${uploaded.attachment.id}`), env, ctx)
+    expect(served.status).toBe(200)
+    expect(await served.text()).toBe('要留在备份里')
+  })
+
+  it('drops a restored attachment reference when the backup has no bytes for it', async () => {
+    const uploaded = await uploadFile('missing.txt', 'bytes gone', 'text/plain')
+    await useExampleModel()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(sse(FINAL_FRAMES), { headers: { 'content-type': 'text/event-stream' } })))
+    const events = await chatEvents({ message: '记住这个附件', attachments: [uploaded.attachment.id] })
+    await settleTurns()
+    vi.unstubAllGlobals()
+    const conversationId = events.find((event) => event.type === 'start')!.conversationId!
+    const payload = await call('GET', '/api/assistant/export') as { data: { attachment_data: Record<string, string> } }
+    delete payload.data.attachment_data[uploaded.attachment.id]
+    await call('DELETE', `/api/assistant/conversations/${conversationId}`)
+    const imported = await call<{ imported: { attachments: number, skipped: string[] } }>('POST', '/api/assistant/import', payload)
+    expect(imported.imported.attachments).toBe(0)
+    expect(imported.imported.skipped.join(' ')).toMatch(/had no bytes/)
+    const detail = await call<{ messages: AssistantMessage[] }>('GET', `/api/assistant/conversations/${conversationId}`)
+    expect(detail.messages.find((entry) => entry.role === 'user')?.attachments).toEqual([])
   })
 
   it('ignores an attachment id that is not the reader’s own', async () => {

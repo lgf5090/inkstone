@@ -24,7 +24,8 @@ import {
 import { isTaskOpen } from '@shared/todos/status'
 import { ASSISTANT_MEMORY_CATEGORIES, AUTOMATION_KINDS, MAX_ARTIFACT_CONTENT_CHARS, MAX_ARTIFACT_TITLE_CHARS, MAX_AUTOMATION_TARGET_ID_CHARS, MAX_MESSAGE_CHARS, MAX_PROJECT_NOTES } from '@shared/assistant'
 import { ApiError } from '../lib/errors'
-import { AssistantStore, decodeFeedback, encodeFeedback } from './store'
+import { AssistantStore, decodeFeedback, decodeStringList, encodeFeedback } from './store'
+import { base64FromBytes, chatAttachmentKind, chatObjectKey, chatSizeLimit, putChatObject, readChatObject, deleteChatObject, CHAT_EXTRACTED_CHAR_CAP } from './chat-files'
 
 export const ASSISTANT_BACKUP_FORMAT = 'inkstone-assistant-backup'
 export const ASSISTANT_BACKUP_VERSION = 1
@@ -46,13 +47,32 @@ export interface AssistantBackup {
   format: typeof ASSISTANT_BACKUP_FORMAT
   version: number
   exportedAt: number
-  data: { settings: AssistantSettings } & Record<string, unknown>
+  data: {
+    settings: AssistantSettings
+    chat_attachments?: Record<string, unknown>[]
+    attachment_data?: Record<string, string>
+    attachment_missing?: string[]
+  } & Record<string, unknown>
 }
 
 export type ImportSummary = AssistantImportSummary
 
 export async function exportAssistant(store: AssistantStore): Promise<AssistantBackup> {
   const tables = await store.exportTables()
+  const attachmentData: Record<string, string> = {}
+  const attachmentMissing: string[] = []
+  for (const row of rows(tables.chat_attachments)) {
+    const id = typeof row.id === 'string' ? row.id : ''
+    const key = typeof row.key === 'string' ? row.key : ''
+    delete row.key
+    if (!id || !key) continue
+    const bytes = await readChatObject(store.env, key)
+    if (!bytes) {
+      attachmentMissing.push(id)
+      continue
+    }
+    attachmentData[id] = base64FromBytes(bytes)
+  }
   return {
     format: ASSISTANT_BACKUP_FORMAT,
     version: ASSISTANT_BACKUP_VERSION,
@@ -60,6 +80,8 @@ export async function exportAssistant(store: AssistantStore): Promise<AssistantB
     data: {
       settings: await store.getSettings(),
       ...tables,
+      attachment_data: attachmentData,
+      attachment_missing: attachmentMissing,
     },
   }
 }
@@ -150,6 +172,7 @@ export async function importAssistant(store: AssistantStore, raw: Record<string,
     artifactVersions: 0,
     messages: 0,
     answerVersions: 0,
+    attachments: 0,
     memories: 0,
     tasks: 0,
     projects: 0,
@@ -174,7 +197,7 @@ export async function importAssistant(store: AssistantStore, raw: Record<string,
 /** The summary's counts, said the way a reader needs them after a restore that stopped. */
 const LANDED_LABELS: readonly [key: keyof Omit<ImportSummary, 'skipped'>, label: string][] = [
   ['projects', 'project'], ['conversations', 'conversation'], ['messages', 'message'],
-  ['answerVersions', 'answer'], ['artifacts', 'draft'], ['artifactVersions', 'draft version'], ['memories', 'memory'],
+  ['answerVersions', 'answer'], ['attachments', 'attachment'], ['artifacts', 'draft'], ['artifactVersions', 'draft version'], ['memories', 'memory'],
   ['tasks', 'task'], ['automations', 'schedule'], ['notifications', 'notification'],
 ]
 
@@ -186,6 +209,85 @@ function landed(summary: ImportSummary): string {
   return parts.length ? `${parts.join(' and ')} had already landed` : 'nothing had landed yet'
 }
 
+function decodeBase64(value: string): Uint8Array | null {
+  try {
+    const binary = atob(value)
+    const bytes = new Uint8Array(binary.length)
+    for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index)
+    return bytes
+  } catch {
+    return null
+  }
+}
+
+async function restoreBackupAttachments(store: AssistantStore, data: Record<string, unknown>, summary: ImportSummary): Promise<Set<string>> {
+  const entries = rows(data.chat_attachments)
+  const encoded = data.attachment_data && typeof data.attachment_data === 'object' && !Array.isArray(data.attachment_data)
+    ? data.attachment_data as Record<string, unknown>
+    : {}
+  const referenced = new Set<string>()
+  for (const message of [...rows(data.messages), ...rows(data.answer_versions)]) {
+    for (const id of decodeStringList(message.attachments)) referenced.add(id)
+  }
+  const ids = [...new Set([...referenced, ...entries.map((entry) => idValue(entry.id)).filter((id): id is string => id !== null)])]
+  const held = await store.hasRows('chat_attachments', ids)
+  const available = new Set(held)
+  for (const entry of entries) {
+    const id = idValue(entry.id)
+    if (!id || held.has(id)) continue
+    const payload = encoded[id]
+    if (typeof payload !== 'string') {
+      summary.skipped.push(`attachment ${id} had no bytes in the backup and was not restored`)
+      continue
+    }
+    const bytes = decodeBase64(payload)
+    if (!bytes?.length) {
+      summary.skipped.push(`attachment ${id} had unreadable bytes in the backup and was not restored`)
+      continue
+    }
+    const filename = (textValue(entry.filename, 160) || 'file').replace(/[/\\]/g, '_')
+    const mime = textValue(entry.mime, 120)
+    const kind = chatAttachmentKind(mime, filename)
+    if (bytes.length > chatSizeLimit(kind)) {
+      summary.skipped.push(`attachment ${id} was larger than the ${kind} upload limit and was not restored`)
+      continue
+    }
+    const key = chatObjectKey(kind, store.userId, id, mime, filename)
+    await putChatObject(store.env, key, bytes, mime)
+    try {
+      await store.importRow('chat_attachments', {
+        id,
+        kind,
+        folder_id: idValue(entry.folder_id),
+        filename,
+        mime,
+        size: bytes.length,
+        key,
+        extracted_text: textValue(entry.extracted_text, CHAT_EXTRACTED_CHAR_CAP) || null,
+        is_starred: numberValue(entry.is_starred) === 1 ? 1 : 0,
+        is_pinned: numberValue(entry.is_pinned) === 1 ? 1 : 0,
+        tags: typeof entry.tags === 'string' ? entry.tags.slice(0, 8 * 1024) : '[]',
+        created_at: numberValue(entry.created_at, Date.now()),
+      })
+    } catch (error) {
+      await deleteChatObject(store.env, key).catch((cleanupError) => {
+        console.warn('[inkstone] backup attachment cleanup failed', cleanupError instanceof Error ? cleanupError.message : 'unknown')
+      })
+      throw error
+    }
+    if (!(await store.chatAttachments([id])).length) {
+      await deleteChatObject(store.env, key).catch((cleanupError) => {
+        console.warn('[inkstone] backup attachment cleanup failed', cleanupError instanceof Error ? cleanupError.message : 'unknown')
+      })
+      summary.skipped.push(`attachment ${id} could not be recorded and was not restored`)
+      continue
+    }
+    available.add(id)
+    summary.attachments++
+  }
+  return available
+}
+
 /**
  * One pass per table, each row decided against the account's own copy and written in batches.
  *
@@ -194,6 +296,7 @@ function landed(summary: ImportSummary): string {
  */
 async function mergeBackup(store: AssistantStore, data: Record<string, unknown>, summary: ImportSummary): Promise<void> {
   const { skipped } = summary
+  const availableAttachments = await restoreBackupAttachments(store, data, summary)
 
   for (const project of rows(data.projects)) {
     const id = idValue(project.id)
@@ -434,6 +537,7 @@ async function mergeBackup(store: AssistantStore, data: Record<string, unknown>,
 
   // Turns whose thread is here, read against the rows already in the account in one pass rather than one
   // query per message: this is the largest table in a backup by a wide margin.
+  let droppedAttachmentRefs = 0
   const messageEntries = rows(data.messages)
   const heldMessages = await store.hasRows('chat_messages', messageEntries.map((entry) => idValue(entry.id)).filter((id): id is string => id !== null))
   const messageRows: Record<string, unknown>[] = []
@@ -447,6 +551,8 @@ async function mergeBackup(store: AssistantStore, data: Record<string, unknown>,
     // either encoding, and re-encode writes the canonical form, which is also what bounds a hostile file's
     // reason and drops a value that names no verdict at all.
     const storedFeedback = decodeFeedback(message.feedback)
+    const attachments = decodeStringList(message.attachments)
+    droppedAttachmentRefs += attachments.length - attachments.filter((id) => availableAttachments.has(id)).length
     const row = {
       id,
       conversation_id: conversationId,
@@ -455,7 +561,7 @@ async function mergeBackup(store: AssistantStore, data: Record<string, unknown>,
       tools: typeof message.tools === 'string' ? message.tools : '[]',
       // Same reason as every other field here: a column this rebuild does not name is written as NULL,
       // and a NOT NULL column makes INSERT OR IGNORE drop the whole message.
-      attachments: typeof message.attachments === 'string' ? message.attachments : '[]',
+      attachments: JSON.stringify(attachments.filter((id) => availableAttachments.has(id))),
       // Named for the same reason, and bounded by the same cap the live turn writes under: a file is not
       // allowed to put more in a row than a model is.
       reasoning: typeof message.reasoning === 'string' ? clipReasoning(message.reasoning) : '',
@@ -500,6 +606,8 @@ async function mergeBackup(store: AssistantStore, data: Record<string, unknown>,
     const conversationId = idValue(version.conversation_id)
     if (!id || !messageId || !conversationId || !conversations.has(conversationId)) continue
     if (heldVersions.has(id)) continue
+    const attachments = decodeStringList(version.attachments)
+    droppedAttachmentRefs += attachments.length - attachments.filter((attachmentId) => availableAttachments.has(attachmentId)).length
     const row = {
       id,
       message_id: messageId,
@@ -508,7 +616,7 @@ async function mergeBackup(store: AssistantStore, data: Record<string, unknown>,
       reasoning: typeof version.reasoning === 'string' ? clipReasoning(version.reasoning) : '',
       tools: typeof version.tools === 'string' ? version.tools : '[]',
       sources: typeof version.sources === 'string' ? version.sources : '[]',
-      attachments: typeof version.attachments === 'string' ? version.attachments : '[]',
+      attachments: JSON.stringify(attachments.filter((id) => availableAttachments.has(id))),
       suggestions: typeof version.suggestions === 'string' ? version.suggestions : '[]',
       model_label: textValue(version.model_label, 200),
       input_tokens: numberValue(version.input_tokens),
@@ -519,6 +627,7 @@ async function mergeBackup(store: AssistantStore, data: Record<string, unknown>,
     versionRows.push(row)
   }
   await store.importRows('chat_answer_versions', versionRows, (landed) => { summary.answerVersions += landed })
+  if (droppedAttachmentRefs > 0) skipped.push(`${droppedAttachmentRefs} attachment reference(s) had no restorable file and were dropped`)
   const memoryEntries = rows(data.memories)
   const localMemoryAt = await store.storedUpdatedAts(
     'chat_memories',

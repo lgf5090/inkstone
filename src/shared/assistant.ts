@@ -3681,6 +3681,7 @@ export interface AssistantImportSummary {
   messages: number
   /** Answers the reader had paged away from, restored with their threads. */
   answerVersions: number
+  attachments: number
   memories: number
   tasks: number
   projects: number

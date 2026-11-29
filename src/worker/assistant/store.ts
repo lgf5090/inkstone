@@ -9735,6 +9735,11 @@ export class AssistantStore {
       conversation_tags: await select('chat_conversation_tags', `AND ${onlyKept}`),
       messages: await select('chat_messages', `AND ${onlyKept}`),
       answer_versions: await select('chat_answer_versions', `AND ${onlyKept}`),
+      chat_attachments: await select('chat_attachments', `AND (
+        id IN (SELECT j.value FROM chat_messages m JOIN json_each(m.attachments) j WHERE m.user_id = ?1 AND ${onlyKept})
+        OR id IN (SELECT j.value FROM chat_answer_versions v JOIN json_each(v.attachments) j WHERE v.user_id = ?1 AND ${onlyKept})
+        OR NOT EXISTS (SELECT 1 FROM chat_messages m JOIN json_each(m.attachments) j WHERE m.user_id = ?1 AND j.value = chat_attachments.id)
+      )`),
       memories: await select('chat_memories'),
       tasks,
       task_lists: await select('todos_lists'),
@@ -9804,6 +9809,7 @@ const EXPORT_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   // the mark gone, which is the quiet version of the loss rather than the loud one.
   chat_messages: ['id', 'conversation_id', 'role', 'content', 'reasoning', 'tools', 'attachments', 'status', 'error', 'source', 'input_tokens', 'output_tokens', 'cached_input_tokens', 'duration_ms', 'model_label', 'sources', 'feedback', 'scopes', 'suggestions', 'saved_at', 'created_at'],
   chat_answer_versions: ['id', 'message_id', 'conversation_id', 'content', 'reasoning', 'tools', 'sources', 'attachments', 'suggestions', 'model_label', 'input_tokens', 'output_tokens', 'duration_ms', 'created_at'],
+  chat_attachments: ['id', 'kind', 'folder_id', 'filename', 'mime', 'size', 'key', 'extracted_text', 'is_starred', 'is_pinned', 'tags', 'created_at'],
   // `note_id` is the note a fact was written out as: a pointer the management screen shows, so it
   // travels with the fact it belongs to.
   chat_memories: ['id', 'content', 'category', 'source', 'status', 'superseded_by', 'valid_from', 'valid_until', 'project_id', 'note_id', 'created_at', 'updated_at'],
