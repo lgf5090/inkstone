@@ -43,7 +43,7 @@
 - [x] S-05 提示注入出口与敏感写工具（`7ba0694`）
 - [x] S-06 审批重放重查工具状态（`4e66deec2`）
 - [x] S-07 Key reveal step-up 与注释契约（`ab9c8726c`）
-- [ ] S-08 解密失败显式报错
+- [x] S-08 解密失败显式报错（`22c9241f1`）
 - [x] S-09 MCP SSRF 内层对齐（`f9c361200`，20 用例通过）
 
 ### 0.3 性能与架构
@@ -103,6 +103,7 @@
 - [x] 审批重放策略回归（工具策略 15 用例，exit 0；类型/lint/注释门禁通过）
 - [x] Key reveal step-up 回归（审计 9 + key ring 19 用例，exit 0；类型/lint/i18n/注释门禁通过）
 - [x] Key reveal 外部浏览器验收（Chrome：密码弹窗、错误密码中文提示、正确密码揭示成功；截图 `tmp/key-reveal-step-up.png`）
+- [x] 凭据解密失败回归（key ring 20 + 错误本地化 5 用例，exit 0；类型/lint/i18n/注释门禁通过）
 - [x] UI 定向测试（基线 29 文件；修复后 8 文件 / 100 用例，覆盖 composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
 - [x] lint（聊天 ESLint + chat/app Stylelint，exit 0）
 - [x] 构建（Worker/client/blog/music 四阶段，exit 0）
