@@ -563,8 +563,8 @@ UI 根据能力隐藏/禁用功能，并显示原因；不要让用户点击后�
 | DATA-FIX-08 | DONE | UI-STOP-01 | Compare 2001 探测、key 唯一、应用前重读 | 2000/2001、重复 key、并发变更 |
 | UI-FIX-01 | TODO | UI-STOP-04 | SchemaEditor dirty 刷新/关闭保护 | 草稿不被静默覆盖 |
 | UI-FIX-02 | DONE | 无 | 部分查询结果保留、mutation 锁 | 同步 ref 锁与部分结果回归通过 |
-| UI-FIX-03 | TODO | 无 | 查询/schema/连接/AI 请求身份与取消 | 乱序/stop-restart 测试 |
-| UI-FIX-04 | TODO | UI-STOP-02 | 查询草稿 flush、每 tab dirty、local 策略 | 400ms 内刷新不丢最后输入 |
+| UI-FIX-03 | IN PROGRESS | 无 | 查询/schema/连接/AI 请求身份与取消 | 查询/AI 乱序与 stop-restart 已通过；schema/连接待集成 |
+| UI-FIX-04 | IN PROGRESS | UI-STOP-02 | 查询草稿 flush、每 tab dirty、local 策略 | 编辑器 flush/格式乱序已通过；tab 编排待提交 |
 
 **Phase 1 出口条件**：三驱动同 schema/同 SQL/同数据契约测试建立；数据迁移/dump 不再静默成功不完整结果。
 
@@ -594,15 +594,15 @@ UI 根据能力隐藏/禁用功能，并显示原因；不要让用户点击后�
 | 任务 ID | 状态 | 依赖 | 交付物 |
 |---|---|---|---|
 | FEAT-CAP-01 | IN PROGRESS | Phase 1 | 共享 capability model 和 UI 能力提示；核心模型已提交，UI 待集成 |
-| FEAT-CORE-01 | TODO | FEAT-CAP-01 | 查询取消、继续加载、流式导出、事务模式说明 |
+| FEAT-CORE-01 | IN PROGRESS | FEAT-CAP-01 | 查询取消、继续加载、流式导出、事务模式说明；取消与流式 dump 已提交 |
 | FEAT-CORE-02 | TODO | Phase 1 | FK 引用导航、乐观并发、显式 NULL/空串、数据编辑冲突 |
 | FEAT-CORE-03 | TODO | DATA-FIX-04 | 视图/触发器设计器、表达式/部分索引、生成列 |
-| FEAT-CORE-04 | TODO | DATA-FIX-03 | JSON/NDJSON 导入、SQL 恢复向导、备份元数据 |
+| FEAT-CORE-04 | IN PROGRESS | DATA-FIX-03 | JSON/NDJSON 导入、SQL 恢复向导、备份元数据；导入恢复已提交，元数据待补 |
 | FEAT-CORE-05 | TODO | FEAT-CAP-01 | 对象分组/颜色/最近使用、查询参数模板 |
 | FEAT-D1-01 | TODO | FEAT-CAP-01 | D1 Time Travel、数据库管理、R2 导入导出、限制提示 |
 | FEAT-TURSO-01 | TODO | FEAT-CAP-01 | Turso 数据库管理、Branch、PITR、Token 管理 |
 | FEAT-LOCAL-01 | IN PROGRESS | DATA-FIX-02 | OPFS/File System Access、最近文件、维护、ATTACH、FTS5；持久化核心已提交 |
-| FEAT-OBS-01 | TODO | RES-01 | 审计、慢查询、索引建议、指标 |
+| FEAT-OBS-01 | IN PROGRESS | RES-01 | 审计、慢查询、索引建议、指标；慢查询与 Explain 建议已提交 |
 
 **Phase 3 原则**：每个驱动能力必须有真实测试库或官方 API mock；不把“API 暂不支持”做成永远 disabled 的死按钮。
 
@@ -612,7 +612,7 @@ UI 根据能力隐藏/禁用功能，并显示原因；不要让用户点击后�
 |---|---|---|---|
 | ARCH-01 | TODO | Phase 0/1 稳定 | 拆分 `StudioApp`：连接/schema/tab/dialog 编排 |
 | ARCH-02 | TODO | Phase 0/1 稳定 | 拆分 `DataTable`：query/paging/dirty/grid/dialog |
-| ARCH-03 | TODO | Phase 0/1 稳定 | 拆分 `QueryTab`：execution/results/library/editor |
+| ARCH-03 | IN PROGRESS | Phase 0/1 稳定 | 拆分 `QueryTab`：execution/results/library/editor；执行 Hook 已提交 |
 | ARCH-04 | TODO | DATA-STOP-02 | 拆分 ERD/SchemaEditor 的 draft/history/layout/DDL |
 | ARCH-05 | TODO | 无 | `DatabaseApp` 懒加载，ERD/SQLite 保持按需 |
 | ARCH-06 | TODO | Phase 1 | 持久化偏好统一服务，清理散落 localStorage |
@@ -719,7 +719,8 @@ npm run build
 | DATA-FIX-05 | P1 | DONE | 8e4d5b899 | 完整列/表约束差异 10 项通过 |
 | DATA-FIX-08 | P1 | DONE | 8e4d5b899 | Compare 截断/重复键/并发重读 14 项通过；core 47 项通过 |
 | DATA-GEN-01 | P2 | DONE | ca29d541a | 数据生成配置边界与 UI 错误态 1 项通过；ESLint 通过 |
-| UI-FIX-01/03/04 | P1 | TODO | - | - |
+| UI-FIX-01 | P1 | TODO | - | - |
+| UI-FIX-03/04 | P1 | IN PROGRESS | d99f78108 | 查询取消、格式乱序、恢复与参数模板测试通过 |
 | RES-01 | P1/P2 | DONE | b09cc2e20 | 限流/并发/导出配额 69 项通过 |
 | RES-02 | P1/P2 | DONE | b09cc2e20 | MCP 真实 tools/call 预算通过 |
 | RES-03 | P1/P2 | DONE | 0cc784ce8 | D1 流预算/行上限 26 项通过 |
@@ -732,12 +733,13 @@ npm run build
 | UI-RESP-01~02 | P2 | TODO | - | - |
 | PERF-UI-01 | P2 | TODO | - | - |
 | FEAT-CAP-01 | P2 | IN PROGRESS | 758d4dbe5 | 共享能力模型与参数预算已提交；UI 集成待提交 |
-| FEAT-CORE-01~05 | P2 | TODO | - | - |
+| FEAT-CORE-01/04/05 | P2 | IN PROGRESS | d99f78108 | 查询取消、流式 dump、SQL/JSON 恢复与查询库已提交 |
 | FEAT-D1-01 | P2 | TODO | - | - |
 | FEAT-TURSO-01 | P2 | TODO | - | - |
 | FEAT-LOCAL-01 | P1/P2 | IN PROGRESS | 758d4dbe5 | OPFS/直接写入/并发保存核心 8 项通过；最近文件 UI 待提交 |
-| FEAT-OBS-01 | P3 | TODO | - | - |
-| ARCH-01~06 | P2 | TODO | - | - |
+| FEAT-OBS-01 | P3 | IN PROGRESS | d99f78108 | 慢查询标记与 Explain 索引建议已提交；审计指标待补 |
+| ARCH-01/02/03/04 | P2 | IN PROGRESS | 4034d2851, d99f78108 | 请求、dirty、查询执行与 ERD history Hook 已接入 |
+| ARCH-05/06 | P2 | TODO | - | - |
 | PERF-01 | P2 | TODO | - | - |
 | DOC-01 | P2 | IN PROGRESS | 853a59b67 | 基线运维手册与 22 项浏览器验收矩阵已提交；待各 Phase 合入后更新能力状态 |
 
