@@ -582,17 +582,15 @@ export class AssistantRunner {
       if (!conversation) throw ApiError.badRequest('There is nothing to retry without a conversation.')
       if (input.retryFromMessageId) {
         // A turn picked out of the middle of the thread. Everything after it was written on top of the
-        // answer being replaced, so it goes with that answer — but the answer itself is filed first, so
-        // the words survive even though the row does not.
+        // answer being replaced, so it goes with that answer. The old answer is filed first and the live
+        // row is replaced only when the new answer is ready.
         const target = await this.store.getMessage(input.retryFromMessageId)
         if (!target || target.conversationId !== conversation.id) throw ApiError.notFound('Message not found')
         if (target.role !== 'assistant') throw ApiError.badRequest('Only an answer can be asked again.')
         // Read from the anchor rather than from a page: a thread longer than one page has rows that no
-        // page containing the newest turn will ever return. Read it before the anchor row is deleted,
-        // because that row is what the range is measured from.
+        // page containing the newest turn will ever return.
         const later = await this.store.messagesAfter(conversation.id, target.id)
         reuseId = target.id
-        await this.store.deleteMessageRow(target.id)
         await this.store.archiveAnswerVersion({
           messageId: target.id,
           conversationId: conversation.id,
@@ -612,8 +610,6 @@ export class AssistantRunner {
         const last = await this.store.lastMessage(conversation.id)
         if (last && last.role === 'assistant' && last.status === 'complete') {
           reuseId = last.id
-          // Only the row goes: the answers this turn already displaced have to outlive this one.
-          await this.store.deleteMessageRow(last.id)
           await this.store.archiveAnswerVersion({
             messageId: last.id,
             conversationId: conversation.id,
@@ -627,13 +623,10 @@ export class AssistantRunner {
           })
         } else if (last && last.role === 'assistant') {
           reuseId = last.id
-          // The failed or stopped attempt loses its row, but the answers already behind it stay: they
-          // belong to this turn, not to the attempt that went wrong.
-          await this.store.deleteMessageRow(last.id)
         }
       }
-      const previous = await this.store.lastMessage(conversation.id)
-      if (!previous || previous.role !== 'user') throw ApiError.conflict('Nothing to retry.')
+      const previous = await this.store.lastUserMessage(conversation.id)
+      if (!previous) throw ApiError.conflict('Nothing to retry.')
       if (previous.source === 'import') {
         throw ApiError.conflict('A message restored from a backup cannot be retried. Send a new one instead.')
       }
@@ -650,9 +643,6 @@ export class AssistantRunner {
       if (last.source === 'import') throw ApiError.conflict('A message restored from a backup cannot be continued.')
       this.continueFrom = last
       reuseId = last.id
-      // The row is removed here and written back whole at the end, so the id and the place in the
-      // transcript stay the same while the answer grows.
-      await this.store.deleteMessageRow(last.id)
     } else {
       if (!message) throw ApiError.badRequest('Write something first.')
       if (message.length > MAX_MESSAGE_CHARS) throw ApiError.badRequest('That message is too long for one turn.')
@@ -719,10 +709,10 @@ export class AssistantRunner {
     let text = ''
     // A continued answer starts from what the reader could already see: the model writes the rest, and
     // the row is filed with both halves.
-    let answer = this.continueFrom?.content ?? ''
-    // Seeded before the first event, because a continued answer had its row deleted to make room for the
-    // whole of it: a turn killed before it wrote a token has already taken the reader's words with it, and
-    // the draft is the only copy left until the lease is renewed.
+    const initialAnswer = this.continueFrom?.content ?? ''
+    let answer = initialAnswer
+    // Seeded before the first event so a turn killed before it wrote a token still has the reader's words
+    // available to the lease renewal.
     this.leaseDraft = answer
     // Everything the turn has said so far, across its steps. The step's own text is what the model is
     // handed back after a tool call; this is what the reader watched arrive, and a turn filed from its
@@ -765,21 +755,25 @@ export class AssistantRunner {
       status: AssistantMessage['status'],
       error: string | null,
       usage: { inputTokens: number, outputTokens: number } | null,
-    ) => await this.store.addMessage({
-      id: assistantId,
-      conversationId,
-      role: 'assistant',
-      content: answer,
-      reasoning,
-      tools,
-      attachments: generatedAttachments,
-      status,
-      error,
-      durationMs: Math.max(0, Date.now() - startedAt),
-      modelLabel,
-      usage,
-      sources: [...this.turnSources.values()],
-    })
+    ) => {
+      const hasNewWords = answer !== initialAnswer
+      const previous = reuseId && !hasNewWords ? await this.store.getMessage(reuseId) : null
+      return this.store.addMessage({
+        id: assistantId,
+        conversationId,
+        role: 'assistant',
+        content: hasNewWords ? answer : previous?.content ?? answer,
+        reasoning: hasNewWords ? reasoning : previous?.reasoning ?? reasoning,
+        tools: hasNewWords ? tools : previous?.tools ?? tools,
+        attachments: hasNewWords ? generatedAttachments : previous?.attachments ?? generatedAttachments,
+        status,
+        error,
+        durationMs: Math.max(0, Date.now() - startedAt),
+        modelLabel,
+        usage,
+        sources: hasNewWords ? [...this.turnSources.values()] : previous?.sources ?? [],
+      })
+    }
 
     try {
       const resolved = await this.resolveModel(input)
@@ -1638,7 +1632,14 @@ export class AssistantRunner {
     }
     // The loop above only empties once everything that was started has settled, so nothing is left running
     // behind this; what was never started is dropped rather than run into a conversation nobody reads.
-    if (abandoned) throw new AbortError()
+    if (abandoned) {
+      for (const activity of activities) {
+        if (activity.status !== 'running') continue
+        activity.status = 'error'
+        activity.error = 'The reader stopped this turn before the tool finished.'
+      }
+      throw new AbortError()
+    }
   }
 
   /**

@@ -31,7 +31,7 @@ import type {
 import { DEFAULT_SEMANTIC_MODEL, MAX_ANSWER_VERSIONS, MAX_ARTIFACTS_PER_CONVERSATION, MAX_ARTIFACT_VERSIONS, MAX_MCP_TIMEOUT_SECONDS, MAX_SKILL_CONTENT_CHARS, MAX_SKILL_ICON_CHARS, MAX_SKILL_TITLE_CHARS, MAX_REASONING_CHARS, MAX_TOKEN_CEILING, MAX_TURN_SCOPES, MAX_TURN_TOOLS, ASSISTANT_TOOL_BY_NAME } from '../src/shared/assistant'
 import { makeD1 } from './doubles/d1-sqlite'
 import { toBase64 } from '../src/worker/lib/encoding'
-import { purgeExpiredEphemeralConversations } from '../src/worker/assistant/store'
+import { AssistantStore, purgeExpiredEphemeralConversations } from '../src/worker/assistant/store'
 import { isModelBestEndpoint, modelBestSocketUrl } from '../src/worker/assistant/realtime'
 import { testBindings, testDurableObjectNamespace, testR2Bucket } from './doubles/bindings'
 import { AI_EMBEDDING_MODEL } from '../src/worker/mcp/ai-search'
@@ -601,6 +601,23 @@ describe('drafts', () => {
     const versions = sqlite.prepare('SELECT count(*) AS n FROM chat_artifact_versions WHERE user_id = ?').get(USER) as { n: number }
     expect(remaining.n).toBe(0)
     expect(versions.n).toBe(0)
+  })
+
+  it('removes pending questions and share links with the conversation', async () => {
+    const conversation = await newConversation()
+    sqlite.prepare(`INSERT INTO chat_questions (user_id, id, conversation_id, call_id, questions, status, created_at, expires_at)
+      VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`)
+      .run(USER, 'question-1', conversation.id, 'call-1', '[]', 1, 2)
+    sqlite.prepare(`INSERT INTO chat_share_links (slug, conversation_id, user_id, scope, created_at)
+      VALUES (?, ?, ?, '', ?)`)
+      .run('share-slug', conversation.id, USER, 1)
+    expect(await status('DELETE', `/api/assistant/conversations/${conversation.id}`)).toBe(200)
+    const questions = sqlite.prepare('SELECT count(*) AS n FROM chat_questions WHERE user_id = ? AND conversation_id = ?')
+      .get(USER, conversation.id) as { n: number }
+    const shares = sqlite.prepare('SELECT count(*) AS n FROM chat_share_links WHERE user_id = ? AND conversation_id = ?')
+      .get(USER, conversation.id) as { n: number }
+    expect(questions.n).toBe(0)
+    expect(shares.n).toBe(0)
   })
 
   it('refuses a draft past the cap', async () => {
@@ -1275,6 +1292,30 @@ describe('re-taking a turn', () => {
     )
     expect(rootBranches.parent).toBeNull()
     expect(rootBranches.siblings).toEqual([])
+  })
+
+  it('does not copy executable approval ids into a fork', async () => {
+    const { conversation, firstAnswer } = await thread()
+    sqlite.prepare('UPDATE chat_messages SET tools = ? WHERE user_id = ? AND id = ?').run(JSON.stringify([{
+      id: 'tool-1',
+      name: 'update_note',
+      status: 'running',
+      approval: {
+        id: 'action-1',
+        tool: 'update_note',
+        conversationId: conversation.id,
+        targetId: 'note-1',
+        targetLabel: 'Private note',
+        status: 'pending',
+        error: null,
+        createdAt: 1,
+        expiresAt: 2,
+      },
+    }]), USER, firstAnswer.id)
+    const result = await call<{ messages: AssistantMessage[] }>(
+      'POST', `/api/assistant/conversations/${conversation.id}/fork`, { messageId: firstAnswer.id, title: 'No approval' },
+    )
+    expect(result.messages.at(-1)?.tools[0]?.approval).toBeUndefined()
   })
 
   it('forks an ephemeral pane with the source history, out of the list', async () => {
@@ -2305,6 +2346,21 @@ describe('temporary conversations', () => {
     // feature exists not to leave.
     const messages = sqlite.prepare('SELECT count(*) AS n FROM chat_messages WHERE conversation_id = ?').get(id) as { n: number }
     expect(messages.n).toBe(0)
+  })
+
+  it('takes uploaded attachments with it when retention sweeps the thread', async () => {
+    await useExampleModel()
+    const id = await turn(true)
+    const uploaded = await uploadFile('private.txt', 'temporary', 'text/plain')
+    const detail = await call<{ messages: AssistantMessage[] }>('GET', `/api/assistant/conversations/${id}`)
+    const message = detail.messages.find((entry) => entry.role === 'user')!
+    sqlite.prepare('UPDATE chat_messages SET attachments = ? WHERE user_id = ? AND id = ?')
+      .run(JSON.stringify([uploaded.attachment.id]), USER, message.id)
+    sqlite.prepare('UPDATE chat_conversations SET updated_at = ? WHERE id = ?').run(1, id)
+    expect(await purgeExpiredEphemeralConversations(env.DB, env, Date.now())).toBe(1)
+    const left = sqlite.prepare('SELECT count(*) AS n FROM chat_attachments WHERE user_id = ? AND id = ?')
+      .get(USER, uploaded.attachment.id) as { n: number }
+    expect(left.n).toBe(0)
   })
 
   it('leaves a kept conversation alone, however old', async () => {
@@ -4068,6 +4124,19 @@ describe('model input modalities', () => {
 })
 
 describe('answer versions', () => {
+  it('keeps a pruned tool result marked after reading the row again', async () => {
+    const store = new AssistantStore(env.DB as D1Database, USER, env)
+    const conversation = await store.createConversation('Pruned tools')
+    const message = await store.addMessage({
+      conversationId: conversation.id,
+      role: 'assistant',
+      content: 'Answer',
+      tools: [{ id: 'tool-1', name: 'search_notes', status: 'success', result: 'private result' }],
+    })
+    await store.pruneToolResults(conversation.id, 0)
+    const reread = await store.getMessage(message.id)
+    expect(reread?.tools[0]?.pruned).toBe(true)
+  })
 
   /**
    * One turn per call that thinks first and then answers.
@@ -4132,6 +4201,19 @@ describe('answer versions', () => {
     expect(versions.versions.map(version => version.content)).toEqual(['FIRST-ANSWER-1'])
     expect(versions.versions[0]?.usage).toEqual({ inputTokens: 30, outputTokens: 9 })
     expect(versions.versions[0]?.durationMs).toBeGreaterThanOrEqual(6)
+  })
+
+  it('keeps the previous answer when a retry fails before writing new words', async () => {
+    await useExampleModel()
+    vi.stubGlobal('fetch', answering('KEEP-THIS-ANSWER'))
+    const conversationId = await openThread()
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('provider offline') }))
+    await chatEvents({ conversationId, message: '', retry: true })
+    await settleTurns()
+    vi.unstubAllGlobals()
+    const rows = await thread(conversationId)
+    expect(rows.at(-1)?.content).toContain('KEEP-THIS-ANSWER')
+    expect(rows.at(-1)?.status).toBe('error')
   })
 
   it('swaps an earlier answer back, and the displaced one takes its slot', async () => {
@@ -5534,6 +5616,20 @@ describe('paged lists and threads', () => {
     expect(detail.messages).toHaveLength(2)
     expect(detail.messages[1]!.id).toBe(messageId(2))
     expect(detail.messages[1]!.content).toBe('The harbour was built inNothing is on the list.')
+  })
+
+  it('keeps a long answer whole when continuation fails before new words', async () => {
+    await useExampleModel()
+    const created = await call<{ conversation: AssistantConversation }>('POST', '/api/assistant/conversations', { title: 'Long half done' })
+    const original = 'x'.repeat(5_000)
+    seedMessage(1, created.conversation.id, 'user', 'Continue this.', 32_001)
+    seedMessage(2, created.conversation.id, 'assistant', original, 32_002)
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('provider offline') }))
+    await chatEvents({ conversationId: created.conversation.id, continue: true })
+    await settleTurns()
+    vi.unstubAllGlobals()
+    const detail = await call<{ messages: AssistantMessage[] }>('GET', `/api/assistant/conversations/${created.conversation.id}`)
+    expect(detail.messages[1]?.content).toBe(original)
   })
 
   it('asks an answer in the middle of a thread again, and files the one it replaced', async () => {

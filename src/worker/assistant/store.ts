@@ -145,6 +145,7 @@ import type { Env } from '../env'
 import { tagScopePredicate } from '../db/rows'
 import { ID_READ_BATCH, MAX_BATCH_STATEMENTS, chunkMarks, idChunks } from '../db/writes'
 import { ApiError } from '../lib/errors'
+import { deleteChatObject } from './chat-files'
 import { isValidId, newId } from '../lib/id'
 import { parseStoredJson } from '../lib/json'
 import { splitByLocalDay } from '@shared/todos/day-split'
@@ -729,6 +730,7 @@ export function decodeTools(value: unknown): ToolActivity[] {
       ...(typeof raw.args === 'string' ? { args: clipToolPayload(raw.args) } : {}),
       ...(typeof raw.result === 'string' ? { result: clipToolPayload(raw.result) } : {}),
       status: pickEnum(raw.status, ['running', 'success', 'error'] as const, 'success'),
+      ...(raw.pruned === true ? { pruned: true } : {}),
       ...(typeof raw.error === 'string' ? { error: raw.error.slice(0, 300) } : {}),
       ...(approval ? { approval } : {}),
       ...(effect ? { effect } : {}),
@@ -3836,29 +3838,29 @@ export class AssistantStore {
     if (cut < 0) return null
     const fork = await this.createConversation(title, source.folderId, ephemeral, from, source.noteId)
     const base = Date.now()
-    for (const [index, row] of rows.slice(0, cut + 1).entries()) {
-      await this.addMessage({
-        conversationId: fork.id,
-        role: row.role,
-        content: row.content,
-        reasoning: row.reasoning ?? '',
-        tools: row.tools,
-        attachments: row.attachments ?? [],
-        status: row.status,
-        error: row.error,
-        source: row.source,
-        usage: row.usage ?? null,
-        durationMs: row.durationMs,
-        modelLabel: row.modelLabel,
-        // What an answer cited and what the turn was allowed to read are part of the turn, not of the
-        // thread: dropped here, a fork would show the same words with the provenance gone, and the reader
-        // could no longer tell an answer that was grounded from one that was guessed.
-        ...(row.sources ? { sources: row.sources } : {}),
-        ...(row.scopes ? { scopes: row.scopes } : {}),
-        // One millisecond apart so the copied thread keeps the order it was read in: `addMessage` stamps
-        // `created_at` itself and a loop over the same tick would give every row the same one.
-        createdAt: base + index,
-      })
+    try {
+      for (const [index, row] of rows.slice(0, cut + 1).entries()) {
+        await this.addMessage({
+          conversationId: fork.id,
+          role: row.role,
+          content: row.content,
+          reasoning: row.reasoning ?? '',
+          tools: row.tools.map(({ approval: _approval, ...tool }) => tool),
+          attachments: row.attachments ?? [],
+          status: row.status,
+          error: row.error,
+          source: row.source,
+          usage: row.usage ?? null,
+          durationMs: row.durationMs,
+          modelLabel: row.modelLabel,
+          ...(row.sources ? { sources: row.sources } : {}),
+          ...(row.scopes ? { scopes: row.scopes } : {}),
+          createdAt: base + index,
+        })
+      }
+    } catch (error) {
+      await this.deleteConversation(fork.id)
+      throw error
     }
     return (await this.getConversation(fork.id)) ?? fork
   }
@@ -4008,19 +4010,15 @@ export class AssistantStore {
   }
 
   async deleteConversation(id: string): Promise<void> {
-    await this.write(`DELETE FROM chat_messages WHERE user_id = ?1 AND conversation_id = ?2`, id)
-    await this.write(`DELETE FROM chat_answer_versions WHERE user_id = ?1 AND conversation_id = ?2`, id)
-    await this.write(`DELETE FROM chat_pending_actions WHERE user_id = ?1 AND conversation_id = ?2`, id)
-    await this.write(`DELETE FROM chat_active_runs WHERE user_id = ?1 AND conversation_id = ?2`, id)
-    await this.write(`DELETE FROM chat_conversation_tags WHERE user_id = ?1 AND conversation_id = ?2`, id)
-    // A draft belongs to its thread: a conversation the reader deleted must not leave one behind to be
-    // found by nothing, and its history goes with the draft.
-    await this.write(`DELETE FROM chat_artifact_versions WHERE user_id = ?1 AND conversation_id = ?2`, id)
-    await this.write(`DELETE FROM chat_artifacts WHERE user_id = ?1 AND conversation_id = ?2`, id)
-    // The origin of a note the thread wrote goes with it: a backlink panel must not offer to open a
-    // conversation that no longer exists.
-    await this.write(`DELETE FROM chat_note_writes WHERE user_id = ?1 AND conversation_id = ?2`, id)
-    await this.write(`DELETE FROM chat_conversations WHERE user_id = ?1 AND id = ?2`, id)
+    const tables = [
+      'chat_messages', 'chat_answer_versions', 'chat_pending_actions', 'chat_active_runs',
+      'chat_conversation_tags', 'chat_artifact_versions', 'chat_artifacts', 'chat_note_writes',
+      'chat_questions', 'chat_share_links',
+    ]
+    await this.db.batch([
+      ...tables.map((table) => this.db.prepare(`DELETE FROM ${table} WHERE user_id = ?1 AND conversation_id = ?2`).bind(this.userId, id)),
+      this.db.prepare(`DELETE FROM chat_conversations WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id),
+    ])
   }
 
   async deleteAllConversations(): Promise<number> {
@@ -4028,15 +4026,15 @@ export class AssistantStore {
       `SELECT count(*) AS n FROM chat_conversations WHERE user_id = ?1`,
       this.userId,
     )
-    await this.write(`DELETE FROM chat_messages WHERE user_id = ?1`)
-    await this.write(`DELETE FROM chat_answer_versions WHERE user_id = ?1`)
-    await this.write(`DELETE FROM chat_pending_actions WHERE user_id = ?1`)
-    await this.write(`DELETE FROM chat_active_runs WHERE user_id = ?1`)
-    await this.write(`DELETE FROM chat_conversation_tags WHERE user_id = ?1`)
-    await this.write(`DELETE FROM chat_artifact_versions WHERE user_id = ?1`)
-    await this.write(`DELETE FROM chat_artifacts WHERE user_id = ?1`)
-    await this.write(`DELETE FROM chat_note_writes WHERE user_id = ?1`)
-    await this.write(`DELETE FROM chat_conversations WHERE user_id = ?1`)
+    const tables = [
+      'chat_messages', 'chat_answer_versions', 'chat_pending_actions', 'chat_active_runs',
+      'chat_conversation_tags', 'chat_artifact_versions', 'chat_artifacts', 'chat_note_writes',
+      'chat_questions', 'chat_share_links',
+    ]
+    await this.db.batch([
+      ...tables.map((table) => this.db.prepare(`DELETE FROM ${table} WHERE user_id = ?1`).bind(this.userId)),
+      this.db.prepare(`DELETE FROM chat_conversations WHERE user_id = ?1`).bind(this.userId),
+    ])
     return before?.n ?? 0
   }
 
@@ -4054,7 +4052,19 @@ export class AssistantStore {
         ORDER BY updated_at LIMIT ?3`,
       this.userId, before, limit,
     )
-    for (const row of rows) await this.deleteConversation(row.id)
+    for (const row of rows) {
+      const attachmentIds = await this.conversationAttachmentIds(row.id)
+      const files = await this.chatAttachmentRows(attachmentIds)
+      await this.deleteConversation(row.id)
+      await this.deleteChatAttachments(attachmentIds)
+      for (const file of files) {
+        try {
+          await deleteChatObject(this.env, file.key)
+        } catch (error) {
+          console.warn('[inkstone] temporary chat attachment cleanup failed', error instanceof Error ? error.message : 'unknown')
+        }
+      }
+    }
     return rows.length
   }
 
@@ -4454,7 +4464,26 @@ export class AssistantStore {
     await this.write(
       `INSERT INTO chat_messages
          (id, user_id, conversation_id, role, content, reasoning, tools, attachments, status, error, source, input_tokens, output_tokens, cached_input_tokens, duration_ms, model_label, feedback, sources, scopes, suggestions, created_at)
-       VALUES (?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?20, ?14, ?15, '', ?17, ?18, ?19, ?16)`,
+       VALUES (?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?20, ?14, ?15, '', ?17, ?18, ?19, ?16)
+       ON CONFLICT(user_id, id) DO UPDATE SET
+         conversation_id = excluded.conversation_id,
+         role = excluded.role,
+         content = excluded.content,
+         reasoning = excluded.reasoning,
+         tools = excluded.tools,
+         attachments = excluded.attachments,
+         status = excluded.status,
+         error = excluded.error,
+         source = excluded.source,
+         input_tokens = excluded.input_tokens,
+         output_tokens = excluded.output_tokens,
+         cached_input_tokens = excluded.cached_input_tokens,
+         duration_ms = excluded.duration_ms,
+         model_label = excluded.model_label,
+         sources = excluded.sources,
+         scopes = excluded.scopes,
+         suggestions = excluded.suggestions,
+         created_at = excluded.created_at`,
       id, input.conversationId, input.role, input.content, reasoning, JSON.stringify(tools), JSON.stringify(attachments),
       status, error, source, usage?.inputTokens ?? 0, usage?.outputTokens ?? 0, durationMs, input.modelLabel ?? '', at,
       JSON.stringify(input.sources ?? []),
@@ -4526,8 +4555,17 @@ export class AssistantStore {
     const chosen = removed
       .sort((left, right) => left.createdAt - right.createdAt || left.seq - right.seq)
       .map((row) => row.id)
-    for (const id of chosen) await this.deleteMessage(id)
-    if (chosen.length) await this.clearSummary(conversationId)
+    if (chosen.length) {
+      const ids = JSON.stringify(chosen)
+      await this.db.batch([
+        this.db.prepare(`DELETE FROM chat_messages WHERE user_id = ?1 AND conversation_id = ?2 AND id IN (SELECT value FROM json_each(?3))`)
+          .bind(this.userId, conversationId, ids),
+        this.db.prepare(`DELETE FROM chat_answer_versions WHERE user_id = ?1 AND message_id IN (SELECT value FROM json_each(?2))`)
+          .bind(this.userId, ids),
+        this.db.prepare(`UPDATE chat_conversations SET summary = NULL, summary_upto = NULL WHERE user_id = ?1 AND id = ?2`)
+          .bind(this.userId, conversationId),
+      ])
+    }
     return chosen
   }
 
@@ -4704,6 +4742,16 @@ export class AssistantStore {
     const r = await this.one<MessageRow>(
       `SELECT ${MESSAGE_COLUMNS} FROM chat_messages
         WHERE user_id = ?1 AND conversation_id = ?2 ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      this.userId, conversationId,
+    )
+    return r ? toMessage(r) : null
+  }
+
+  async lastUserMessage(conversationId: string): Promise<AssistantMessage | null> {
+    const r = await this.one<MessageRow>(
+      `SELECT ${MESSAGE_COLUMNS} FROM chat_messages
+        WHERE user_id = ?1 AND conversation_id = ?2 AND role = 'user'
+        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
       this.userId, conversationId,
     )
     return r ? toMessage(r) : null
