@@ -22,6 +22,7 @@
 - [ ] 320px 下主区可用，折叠/展开入口可达。
 - [ ] 项目列表与看板头部控件不被视口裁剪。
 - 涉及：`ProjectApp.tsx`、`BoardPage.tsx`、`ProjectSidebar.tsx` 及对应测试。
+- 进度：代码完成；`ProjectApp`、`ProjectSidebar`、`BoardPage` 共 56 项测试通过；浏览器复验集中在 UI-13。
 
 ### UI-02 表格长标题冻结列
 
@@ -29,12 +30,14 @@
 - [ ] 属性列可通过横向滚动到达。
 - [ ] 公开分享页沿用同一修复。
 - 涉及：`TableView.tsx`、`project-views.css` 及对应测试。
+- 进度：代码完成；新增布局契约测试，`BoardViews` 63 项测试通过；浏览器复验集中在 UI-13。
 
 ### UI-03 Sprint 纵向滚动
 
 - [ ] Sprint 内容超出视口时可独立滚动。
 - [ ] 最后一个创建/添加控件可到达。
 - 涉及：`SprintView.tsx`、`views/shell.tsx`、`project-views.css` 及对应测试。
+- 进度：代码完成；Sprint 内容区改为独立纵向滚动，布局契约测试通过；浏览器复验集中在 UI-13。
 
 ### UI-04 属性/筛选弹窗保存草稿保留
 
@@ -105,4 +108,3 @@
 ## 验证记录
 
 待逐项填写。
-- 进度：代码完成；`ProjectApp`、`ProjectSidebar`、`BoardPage` 共 56 项测试通过；浏览器复验集中在 UI-13。

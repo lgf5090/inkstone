@@ -155,7 +155,7 @@ export function TableView(props: TableProps): ReactElement {
             </td>
           )}
           <td className="pv-table-title px-3 text-[var(--text-primary)]">
-            <div className="flex items-center gap-1" style={{ paddingLeft: child ? '20px' : undefined }}>
+            <div className="flex min-w-0 max-w-full items-center gap-1" style={{ paddingLeft: child ? '20px' : undefined }}>
               {!child && <span aria-hidden="true" className="w-5 shrink-0 text-right text-[length:var(--text-11)] text-[var(--text-quaternary)] tabular">{index + 1}</span>}
               {child && <CornerDownRight size={13} aria-hidden="true" className="shrink-0 text-[var(--text-tertiary)]" />}
               {!child && (subtasks.length > 0
