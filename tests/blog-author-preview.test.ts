@@ -170,6 +170,12 @@ describe('preview links expose a draft only through their token', () => {
     expect((await request(ctx.app, ctx.env, '/api/blog/preview/not-a-token')).status).toBe(404)
   })
 
+  it('rejects a preview after the post or note enters the trash', async () => {
+    const created = await createBlogPreviewToken(ctx.db, USER, 'draft')
+    ctx.sqlite.prepare('UPDATE blog_posts SET deleted_at = ? WHERE id = ?').run(NOW, 'draft')
+    expect((await request(ctx.app, ctx.env, `/api/blog/preview/${created.token}`)).status).toBe(404)
+  })
+
   it('lists the link with its used state and keeps the plain token out of the list', async () => {
     const created = await createBlogPreviewToken(ctx.db, USER, 'draft')
     await request(ctx.app, ctx.env, `/api/blog/preview/${created.token}`)

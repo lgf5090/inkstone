@@ -5,13 +5,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { initializeDatabase } from '../src/worker/db/schema'
 import type { Env } from '../src/worker/env'
 import { blogPublicRoutes } from '../src/worker/blog/public-routes'
+import { deleteMedia, deleteMediaBatch } from '../src/worker/blog/media'
+import { likeCounts } from '../src/worker/blog/engagement'
+import { canReadBlogAsset } from '../src/worker/blog/asset-access'
+import { issueUnlockToken } from '../src/worker/blog/unlock'
+import { updateAdminPostMeta } from '../src/worker/blog/admin-store'
 import {
   blogArchive,
   findAdjacentPosts,
   findPublishedPostByAlias,
   listPostTags,
-  updateAdminPostMeta,
-} from '../src/worker/blog/store'
+  searchPublishedPosts,
+} from '../src/worker/blog/public-store'
 import { makeD1 } from './doubles/d1-sqlite'
 
 const USER = 'owner-1'
@@ -81,7 +86,7 @@ function post(
       options.slug,
       options.title,
       options.encrypted ?? 0,
-      options.alias ?? '',
+      options.alias?.replace(/^\/+|\/+$/g, '') ?? '',
       options.permalink ?? '',
       options.viewCount ?? 0,
       options.publishedAt ?? NOW - 1000,
@@ -90,11 +95,18 @@ function post(
     )
 }
 
+let backgroundTasks: Promise<unknown>[] = []
+
 function request(app: Hono, env: Env, path: string, headers: Record<string, string> = {}) {
   return app.fetch(
     new Request(`http://localhost${path}`, { headers: { 'x-blog-proxy-key': PROXY_KEY, ...headers } }),
     env,
+    { waitUntil: (task: Promise<unknown>) => { backgroundTasks.push(task) }, passThroughOnException() {} } as ExecutionContext,
   )
+}
+
+async function flushBackgroundTasks(): Promise<void> {
+  await Promise.all(backgroundTasks.splice(0))
 }
 
 describe('protected articles stay out of every public listing', () => {
@@ -144,8 +156,11 @@ describe('view counts only move for the page open', () => {
 
   it('increments once for a page read and leaves internal body reads alone', async () => {
     const first = await request(ctx.app, ctx.env, '/api/blog/posts/counted-post')
+    expect(first.status, await first.clone().text()).toBe(200)
     expect(((await first.json()) as { viewCount: number }).viewCount).toBe(6)
+    await flushBackgroundTasks()
     expect(stored()).toBe(6)
+    expect(ctx.sqlite.prepare('SELECT views, visitors FROM blog_visit_daily').get()).toMatchObject({ views: 1, visitors: 0 })
 
     const replay = await request(ctx.app, ctx.env, '/api/blog/posts/counted-post', { 'x-blog-view': 'none' })
     expect(((await replay.json()) as { viewCount: number }).viewCount).toBe(6)
@@ -153,7 +168,9 @@ describe('view counts only move for the page open', () => {
 
     const second = await request(ctx.app, ctx.env, '/api/blog/posts/counted-post')
     expect(((await second.json()) as { viewCount: number }).viewCount).toBe(7)
+    await flushBackgroundTasks()
     expect(stored()).toBe(7)
+    expect(ctx.sqlite.prepare('SELECT views, visitors FROM blog_visit_daily').get()).toMatchObject({ views: 2, visitors: 0 })
   })
 
   it('never counts a protected article, even when it is unlocked for reading', async () => {
@@ -204,6 +221,13 @@ describe('article aliases resolve to a safe 301 target', () => {
     expect(await resolve('/legacy-alias')).toEqual({ found: true, to: '/posts/newer-post', status: 301 })
     expect(warn).toHaveBeenCalled()
     warn.mockRestore()
+  })
+
+  it('creates a permanent redirect when the slug changes', async () => {
+    const updated = await updateAdminPostMeta(ctx.db, USER, 'other', { slug: 'new-other-post' })
+    expect(updated.slug).toBe('new-other-post')
+    expect(ctx.sqlite.prepare('SELECT from_slug, to_slug, status FROM blog_redirects WHERE from_slug = ?').get('/posts/other-post'))
+      .toMatchObject({ from_slug: '/posts/other-post', to_slug: '/posts/new-other-post', status: 301 })
   })
 
   it('rejects an admin alias change that another live post already owns', async () => {
@@ -320,6 +344,62 @@ describe('tag lookups stay inside the D1 bind budget', () => {
     } as unknown as D1Database
     const ids = Array.from({ length: 121 }, (_, index) => `p${index}`)
     await expect(listPostTags(limited, USER, ids)).resolves.toBeInstanceOf(Map)
+    await expect(likeCounts(limited, USER, ids)).resolves.toBeInstanceOf(Map)
+  })
+})
+
+describe('protected assets require their unlock token', () => {
+  it('does not serve a protected cover by id until the matching token is supplied', async () => {
+    const ctx = await installed()
+    post(ctx.sqlite, { id: 'protected', slug: 'protected', title: 'Protected', encrypted: 1 })
+    ctx.sqlite.prepare("UPDATE blog_posts SET cover_asset_id = 'asset-1', password_hash = 'hash' WHERE id = 'protected'").run()
+    const env = { ...ctx.env, BLOG_UNLOCK_SECRET: 'test-unlock-secret-0123456789' } as Env
+    await expect(canReadBlogAsset(env, ctx.db, USER, 'asset-1', undefined, undefined)).resolves.toBe(false)
+    const token = await issueUnlockToken(env, 'protected', 'hash')
+    await expect(canReadBlogAsset(env, ctx.db, USER, 'asset-1', token ?? undefined, undefined)).resolves.toBe(true)
+  })
+})
+
+describe('media deletion respects every blog reference', () => {
+  it('refuses album photos and allows deletion after the reference is removed', async () => {
+    const ctx = await installed()
+    ctx.sqlite.prepare(`INSERT INTO blog_assets (id, user_id, kind, object_key, filename, mime, size, hash, created_at)
+      VALUES ('asset-1', ?, 'image', 'blog/images/asset-1.png', 'a.png', 'image/png', 1, 'hash', ?)`)
+      .run(USER, NOW)
+    ctx.sqlite.prepare(`INSERT INTO blog_albums (id, user_id, slug, title, created_at, updated_at)
+      VALUES ('album-1', ?, 'album', 'Album', ?, ?)`)
+      .run(USER, NOW, NOW)
+    ctx.sqlite.prepare(`INSERT INTO blog_photos (id, user_id, album_id, asset_id, position)
+      VALUES ('photo-1', ?, 'album-1', 'asset-1', 0)`)
+      .run(USER)
+    await expect(deleteMedia({}, ctx.db, USER, 'asset-1')).rejects.toThrow('media_in_use')
+    ctx.sqlite.prepare('DELETE FROM blog_photos WHERE id = ?').run('photo-1')
+    await expect(deleteMedia({}, ctx.db, USER, 'asset-1')).resolves.toBeUndefined()
+  })
+
+  it('continues a batch after referenced or missing items and deduplicates ids', async () => {
+    const ctx = await installed()
+    ctx.sqlite.prepare(`INSERT INTO blog_assets (id, user_id, kind, object_key, filename, mime, size, hash, created_at)
+      VALUES ('asset-1', ?, 'image', 'blog/images/asset-1.png', 'a.png', 'image/png', 1, 'hash-1', ?),
+             ('asset-2', ?, 'image', 'blog/images/asset-2.png', 'b.png', 'image/png', 1, 'hash-2', ?)`)
+      .run(USER, NOW, USER, NOW)
+    ctx.sqlite.prepare(`INSERT INTO blog_albums (id, user_id, slug, title, created_at, updated_at)
+      VALUES ('album-1', ?, 'album', 'Album', ?, ?)`)
+      .run(USER, NOW, NOW)
+    ctx.sqlite.prepare(`INSERT INTO blog_photos (id, user_id, album_id, asset_id, position)
+      VALUES ('photo-1', ?, 'album-1', 'asset-1', 0)`)
+      .run(USER)
+
+    const result = await deleteMediaBatch({}, ctx.db, USER, ['asset-1', 'asset-2', 'missing', 'asset-2'])
+
+    expect(result).toEqual({
+      deleted: ['asset-2'],
+      failed: [
+        { id: 'asset-1', code: 'media_in_use' },
+        { id: 'missing', code: 'media_missing' },
+      ],
+    })
+    expect(ctx.sqlite.prepare('SELECT id FROM blog_assets ORDER BY id').all()).toEqual([{ id: 'asset-1' }])
   })
 })
 
@@ -352,5 +432,38 @@ describe('out-of-range pages select nothing', () => {
       items: unknown[]
     }
     expect(search.items).toEqual([])
+  })
+})
+
+describe('published content is frozen in the render snapshot', () => {
+  it('never returns live note edits, frontmatter or comments from the public detail', async () => {
+    const files = memoryFiles()
+    const ctx = await installed(files.bucket)
+    post(ctx.sqlite, { id: 'frozen', slug: 'frozen-post', title: 'Frozen' })
+    ctx.sqlite.prepare('UPDATE blog_posts SET render_key = ? WHERE id = ?').run('renders/frozen.json', 'frozen')
+    files.objects.set('renders/frozen.json', JSON.stringify({ markdown: 'Published body', html: '<p>Published body</p>' }))
+    ctx.sqlite.prepare('INSERT INTO notes (id, user_id, title, content, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run('note-frozen', USER, 'Frozen', '---\nsecret: value\n---\n\n%% private comment %%\nLive edit', NOW - 2000, NOW - 1000)
+
+    const response = await request(ctx.app, ctx.env, '/api/blog/posts/frozen-post')
+    expect(response.status, await response.clone().text()).toBe(200)
+    const body = (await response.json()) as { content: string }
+    expect(body.content).toBe('Published body')
+    expect(JSON.stringify(body)).not.toContain('Live edit')
+    expect(JSON.stringify(body)).not.toContain('private comment')
+    expect(JSON.stringify(body)).not.toContain('secret: value')
+    expect(body).toMatchObject({ seo: { canonical: '', noindex: false, ogImage: null } })
+  })
+
+  it('searches the published snapshot instead of the live note body', async () => {
+    const ctx = await installed()
+    post(ctx.sqlite, { id: 'search', slug: 'search-post', title: 'Search' })
+    ctx.sqlite.prepare('INSERT INTO notes (id, user_id, title, content, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run('note-search', USER, 'Search', 'live-only-secret', NOW - 2000, NOW - 1000)
+    ctx.sqlite.prepare('INSERT INTO blog_post_search (post_id, user_id, title, body) VALUES (?, ?, ?, ?)')
+      .run('search', USER, 'Search', 'snapshot-only-term')
+
+    expect((await searchPublishedPosts(ctx.db, USER, 'snapshot-only-term')).rows.map((row) => row.id)).toEqual(['search'])
+    expect((await searchPublishedPosts(ctx.db, USER, 'live-only-secret')).rows).toEqual([])
   })
 })

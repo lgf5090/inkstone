@@ -37,6 +37,16 @@ describe('reading runtime assets', () => {
     expect(requested).toEqual([`/blog-runtime/${BLOG_RENDERER_VERSION}/assets/main.js`])
   })
 
+  it('revalidates the stable entrypoint while hashed chunks stay immutable', async () => {
+    const { app, env } = harness()
+    const response = await app.fetch(
+      new Request(`http://localhost/blog-runtime/${BLOG_RENDERER_VERSION}/runtime.js`),
+      env,
+    )
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('public, max-age=0, must-revalidate')
+  })
+
   it('refuses a renderer generation that is not the one this build serves', async () => {
     const { app, env, requested } = harness()
     const response = await app.fetch(

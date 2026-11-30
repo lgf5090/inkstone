@@ -61,6 +61,7 @@ export interface BlogRenderSnapshot {
   rendererVersion: string
   noteId: string
   contentHash: string
+  markdown?: string
   html: string
   headings: BlogHeading[]
   fences: Record<string, string[]>
@@ -202,8 +203,22 @@ export interface BlogPostSummary {
   likeCount: number
 }
 
+export interface BlogSeo {
+  canonical: string
+  noindex: boolean
+  ogImage: string | null
+}
+
+export interface BlogPostRevision {
+  contentHash: string
+  rendererVersion: string
+  createdAt: number
+  current: boolean
+}
+
 export interface BlogPostDetail extends BlogPostSummary {
   content: string | null
+  seo: BlogSeo
   headings: BlogHeading[]
   render: BlogRenderSnapshot | null
   renderStatus: BlogRenderStatus
@@ -568,6 +583,20 @@ export interface BlogSavedPost extends BlogPostSummary {
 
 export type BlogNewsletterStatus = 'pending' | 'confirmed' | 'unsubscribed'
 
+export type BlogNewsletterCampaignStatus = 'queued' | 'sending' | 'completed' | 'failed'
+
+export interface BlogNewsletterCampaign {
+  id: string
+  subject: string
+  postId: string | null
+  status: BlogNewsletterCampaignStatus
+  total: number
+  sent: number
+  failed: number
+  createdAt: number
+  completedAt: number | null
+}
+
 export interface AdminNewsletterSubscriber {
   id: string
   email: string
@@ -602,7 +631,6 @@ export interface BlogAdminOverview {
   views: number
   moments: number
   albums: number
-  tasks: number
   commentsPending: number
   commentsApproved: number
   commentsSpam: number

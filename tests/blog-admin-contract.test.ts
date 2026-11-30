@@ -4,27 +4,37 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { BLOG_SCHEMA_STATEMENTS } from '../src/worker/blog/schema'
 import { NAV_SCHEMA_STATEMENTS } from '../src/worker/nav/schema'
 import { applyFriend, ensureFriendConfig, friendAdminConfig, listPublicFriends, parseFriendIconHtml } from '../src/worker/blog/friends'
-import { syncBlogPageFromNote } from '../src/worker/blog/pages'
+import { savePage, syncBlogPageFromNote } from '../src/worker/blog/pages'
 import { listPublicCollection, saveCollectionItem } from '../src/worker/blog/collections'
+import {
+  sweepDueScheduledBlogPosts,
+  publishPostSnapshot,
+  syncBlogPostFromNote,
+} from '../src/worker/blog/store'
+import {
+  bulkAdminPosts,
+  listAdminPosts,
+  updateAdminPostMeta,
+  listPostsNeedingRender,
+} from '../src/worker/blog/admin-store'
 import {
   blogArchive,
   findAdjacentPosts,
   findPublishedPost,
-  listAdminPosts,
   listPublishedPostsFiltered,
   searchPublishedPosts,
-  publishPostSnapshot,
-  syncBlogPostFromNote,
-  updateAdminPostMeta,
   toBlogSummary,
-  listPostsNeedingRender,
-} from '../src/worker/blog/store'
+} from '../src/worker/blog/public-store'
+import { listPostRevisions, prunePostRevisions, recordPostRevision, restorePostRevision } from '../src/worker/blog/post-revisions'
+import { readRenderSnapshot, writeRenderSnapshot } from '../src/worker/blog/render-snapshot'
+import { BLOG_REVISION_RETENTION } from '../src/shared/blog/limits'
 import { sha256Hex } from '../src/worker/lib/encoding'
 import { DEFAULT_BLOG_SETTINGS, publicBlogSite } from '@shared/blog/settings'
 import type { BlogRenderSnapshot } from '@shared/blog/model'
+import { parseFrontMatter } from '@shared/markdown-utils'
 
 type SqliteDatabase = {
-  prepare(sql: string): { run(...values: unknown[]): unknown; all(...values: unknown[]): unknown[] }
+  prepare(sql: string): { run(...values: unknown[]): unknown; all(...values: unknown[]): unknown[]; get(...values: unknown[]): unknown }
   exec(sql: string): void
 }
 
@@ -102,6 +112,7 @@ function d1Over(sqlite: SqliteDatabase): D1Database {
 
 const USER = 'owner-1'
 const NOTE = 'note-1'
+const NOW = 1_790_000_000_000
 
 function memoryBucket(): R2Bucket {
   const objects = new Map<string, string>()
@@ -116,6 +127,9 @@ function memoryBucket(): R2Bucket {
     },
     async head(key: string) {
       return objects.has(key) ? {} : null
+    },
+    async delete(key: string) {
+      objects.delete(key)
     },
   } as unknown as R2Bucket
 }
@@ -217,12 +231,13 @@ describe('blog admin projection', () => {
     expect(await findPublishedPost(db, USER, row!.slug)).toBeNull()
   })
 
-  it('turns a due scheduled post into a published row on the next admin read', async () => {
+  it('turns a due scheduled post into a published row on the scheduled sweep', async () => {
     const content = '---\nblogType: post\nisPublished: true\n---\n\nBody'
     const future = Date.now() + 60_000
     const row = await syncBlogPostFromNote(db, USER, note(content), Date.now() - 1000)
     sqlite.prepare('UPDATE blog_posts SET status = ?, published_at = ?, render_status = ? WHERE user_id = ? AND id = ?')
       .run('scheduled', Date.now() - 1, 'ready', USER, row!.id)
+    await sweepDueScheduledBlogPosts(db, Date.now())
     const listed = await listAdminPosts(db, USER, { status: 'published' })
     expect(listed.rows.map((item) => item.id)).toEqual([row!.id])
     expect(listed.rows[0].status).toBe('published')
@@ -243,6 +258,105 @@ describe('blog admin projection', () => {
     expect(published?.status).toBe('published')
     const list = await listPublishedPostsFiltered(db, USER, { page: 1, limit: 10 })
     expect(list.rows.map((item) => item.slug)).toEqual([row!.slug])
+  })
+
+  it('lists published snapshots and restores one without changing the note body', async () => {
+    const bucket = memoryBucket()
+    const firstContent = '---\nblogType: post\nisPublished: true\n---\n\nFirst snapshot term'
+    const first = snapshot(firstContent, '<p>First snapshot term</p>')
+    first.contentHash = await sha256Hex(firstContent)
+    first.markdown = 'First snapshot term'
+    const row = await syncBlogPostFromNote(db, USER, note(firstContent), NOW - 2000)
+    sqlite.prepare('UPDATE notes SET content = ? WHERE id = ?').run(firstContent, NOTE)
+    await publishPostSnapshot(db, bucket, USER, NOTE, first, NOW - 1000)
+
+    const secondContent = firstContent.replace('First snapshot term', 'Second snapshot term')
+    const second = snapshot(secondContent, '<p>Second snapshot term</p>')
+    second.contentHash = await sha256Hex(secondContent)
+    second.markdown = 'Second snapshot term'
+    sqlite.prepare('UPDATE notes SET content = ? WHERE id = ?').run(secondContent, NOTE)
+    await syncBlogPostFromNote(db, USER, note(secondContent), NOW - 500)
+    await publishPostSnapshot(db, bucket, USER, NOTE, second, NOW)
+
+    const revisions = await listPostRevisions(db, USER, row!.id)
+    expect(revisions.map((item) => item.contentHash)).toEqual([second.contentHash, first.contentHash])
+    expect(revisions[0]?.current).toBe(true)
+    const restored = await restorePostRevision(bucket, db, USER, row!.id, first.contentHash, NOW + 1)
+    expect(restored?.content_hash).toBe(first.contentHash)
+    expect((await readRenderSnapshot(bucket, restored!))?.html).toContain('First snapshot term')
+    expect(sqlite.prepare('SELECT content FROM notes WHERE id = ?').get(NOTE)).toEqual({ content: secondContent })
+    expect((await searchPublishedPosts(db, USER, 'First snapshot term')).total).toBe(1)
+    expect((await searchPublishedPosts(db, USER, 'Second snapshot term')).total).toBe(0)
+    expect((await listPostRevisions(db, USER, row!.id))[0]).toMatchObject({ contentHash: first.contentHash, current: true })
+  })
+
+  it('keeps only the configured newest snapshots and removes expired R2 objects', async () => {
+    const bucket = memoryBucket()
+    const row = await syncBlogPostFromNote(db, USER, note('---\nblogType: post\nisPublished: true\n---\n\nBody'), NOW)
+    let oldestKey = ''
+    for (let index = 0; index <= BLOG_REVISION_RETENTION; index += 1) {
+      const rendered = snapshot('Body', `<p>${index}</p>`)
+      rendered.contentHash = index.toString(16).padStart(64, '0')
+      const key = await writeRenderSnapshot(bucket, NOTE, rendered)
+      if (index === 0) oldestKey = key
+      await recordPostRevision(db, USER, row!.id, rendered, key, NOW + index)
+    }
+    await prunePostRevisions(bucket, db, USER, row!.id)
+    expect(sqlite.prepare('SELECT COUNT(*) AS total FROM blog_post_revisions').get()).toEqual({ total: BLOG_REVISION_RETENTION })
+    expect(await bucket.get(oldestKey)).toBeNull()
+    expect((await listPostRevisions(db, USER, row!.id))).toHaveLength(BLOG_REVISION_RETENTION)
+  })
+
+  it('refuses to embed an article protected only in the blog admin row', async () => {
+    const hostContent = '---\nblogType: post\nisPublished: true\n---\n\n![[Embedded]]'
+    const embeddedContent = '---\nblogType: post\nisPublished: true\n---\n\nSecret body'
+    sqlite.prepare('INSERT INTO notes (id, user_id, title, content, deleted_at) VALUES (?, ?, ?, ?, ?)')
+      .run('note-embedded', USER, 'Embedded', embeddedContent, null)
+    const embedded = await syncBlogPostFromNote(db, USER, { id: 'note-embedded', title: 'Embedded', content: embeddedContent, deleted_at: null })
+    sqlite.prepare('UPDATE blog_posts SET encrypted = 1 WHERE id = ?').run(embedded!.id)
+    sqlite.prepare('UPDATE notes SET content = ? WHERE id = ?').run(hostContent, NOTE)
+    const host = await syncBlogPostFromNote(db, USER, note(hostContent))
+    const rendered = snapshot(hostContent, '<p>Host</p>')
+    rendered.contentHash = await sha256Hex(hostContent)
+    rendered.embeds = [{ id: 'note-embedded', title: 'Embedded', content: parseFrontMatter(embeddedContent).body }]
+    await expect(publishPostSnapshot(db, memoryBucket(), USER, NOTE, rendered)).rejects.toThrow('blog_embed_protected')
+    expect(host?.status).not.toBe('withdrawn')
+  })
+
+  it('keeps a withdrawn post withdrawn when its note changes', async () => {
+    const content = '---\nblogType: post\nisPublished: true\n---\n\nBody'
+    const row = await syncBlogPostFromNote(db, USER, note(content))
+    sqlite.prepare("UPDATE blog_posts SET status = 'withdrawn' WHERE id = ?").run(row!.id)
+    const synced = await syncBlogPostFromNote(db, USER, note(content.replace('Body', 'Edited')))
+    expect(synced?.status).toBe('withdrawn')
+  })
+
+  it('does not revive a draft when its publication date changes', async () => {
+    const row = await syncBlogPostFromNote(db, USER, note('---\nblogType: post\nisPublished: false\n---\n\nBody'))
+    const updated = await updateAdminPostMeta(db, USER, row!.id, { publishedAt: Date.now() + 60_000 })
+    expect(updated.status).toBe('draft')
+    await expect(updateAdminPostMeta(db, USER, row!.id, { publishedAt: null })).resolves.toBeTruthy()
+  })
+
+  it('restores only posts that are actually in the trash', async () => {
+    const row = await syncBlogPostFromNote(db, USER, note('---\nblogType: post\nisPublished: true\n---\n\nBody'))
+    sqlite.prepare("UPDATE blog_posts SET status = 'published' WHERE id = ?").run(row!.id)
+    await bulkAdminPosts(db, USER, [NOTE], 'restore')
+    expect((await listAdminPosts(db, USER, { status: 'published' })).rows[0]?.id).toBe(row!.id)
+  })
+
+  it('keeps a scheduled post without a snapshot out of public reads', async () => {
+    const row = await syncBlogPostFromNote(db, USER, note('---\nblogType: post\nisPublished: true\n---\n\nBody'))
+    sqlite.prepare("UPDATE blog_posts SET status = 'scheduled', published_at = ?, render_key = NULL WHERE id = ?")
+      .run(Date.now() - 1, row!.id)
+    expect((await listPublishedPostsFiltered(db, USER, { page: 1, limit: 10 })).rows).toEqual([])
+    expect(await findPublishedPost(db, USER, row!.slug)).toBeNull()
+  })
+
+  it('preserves a note-backed page body when only metadata changes', async () => {
+    const page = await savePage(db, USER, null, { title: 'Page', body: 'Original', publish: true })
+    const updated = await savePage(db, USER, page.id, { title: 'Page', slug: 'changed', publish: true })
+    expect(updated.body).toBe('Original')
   })
 
   it('never exposes a protected article excerpt or description', async () => {
@@ -388,15 +502,14 @@ describe('blog admin projection', () => {
     expect(adjacent.previous).toBeNull()
   })
 
-  it('searches published notes through FTS and falls back when the index is absent', async () => {
+  it('searches published snapshots through FTS and fails loudly when the index is absent', async () => {
     const content = '---\nblogType: post\nisPublished: true\n---\n\nBody'
-    await syncBlogPostFromNote(db, USER, note(content), Date.now() - 1000)
+    const row = await syncBlogPostFromNote(db, USER, note(content), Date.now() - 1000)
     sqlite.prepare("UPDATE blog_posts SET status = 'published', published_at = ? WHERE user_id = ?").run(Date.now() - 500, USER)
-    const fallback = await searchPublishedPosts(db, USER, 'Scheduled', 1, 10)
-    expect(fallback.engine).toBe('like')
-    expect(fallback.rows).toHaveLength(1)
-    sqlite.exec('CREATE VIRTUAL TABLE notes_fts USING fts5(note_id, user_id, title, body)')
-    sqlite.prepare('INSERT INTO notes_fts (note_id, user_id, title, body) VALUES (?, ?, ?, ?)').run(NOTE, USER, 'Scheduled story', 'Body')
+    sqlite.exec('DROP TABLE blog_post_search')
+    await expect(searchPublishedPosts(db, USER, 'Scheduled', 1, 10)).rejects.toThrow(/no such table/i)
+    sqlite.exec('CREATE VIRTUAL TABLE blog_post_search USING fts5(post_id UNINDEXED, user_id UNINDEXED, title, body)')
+    sqlite.prepare('INSERT INTO blog_post_search (post_id, user_id, title, body) VALUES (?, ?, ?, ?)').run(row!.id, USER, 'Scheduled story', 'Body')
     const fts = await searchPublishedPosts(db, USER, 'Scheduled', 1, 10)
     expect(fts.engine).toBe('fts')
     expect(fts.rows).toHaveLength(1)
@@ -410,6 +523,14 @@ describe('blog admin projection', () => {
     const raw = sqlite.prepare(`SELECT created_at, updated_at FROM blog_moments WHERE user_id = ? AND id = ?`)
       .all(USER, moment.id)
     expect(raw).toHaveLength(1)
+  })
+
+  it('keeps future moments and albums out of public collections', async () => {
+    const future = Date.now() + 60_000
+    await saveCollectionItem(db, USER, 'moments', null, { content: 'Future moment', published_at: future })
+    await saveCollectionItem(db, USER, 'albums', null, { title: 'Future album', published_at: future })
+    expect(await listPublicCollection(db, USER, 'moments')).toEqual([])
+    expect(await listPublicCollection(db, USER, 'albums')).toEqual([])
   })
 
   it('keeps protected albums visible as locked and strips their password fields', async () => {

@@ -10,9 +10,12 @@ import { sha256Hex } from '../lib/encoding'
 import { newId } from '../lib/id'
 import { readEmailDeployment } from '../email/deployment'
 import { sendViaProvider } from '../email/outbound'
-import { loadBlogSettings } from './store'
+import { loadBlogSettings } from './settings-store'
+import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
+import { BlogError } from './errors'
 
 const COOLDOWN_MS = 10 * 60 * 1000
+const CONFIRM_TOKEN_TTL_MS = 72 * 60 * 60 * 1000
 const MAX_SOURCE_LENGTH = 40
 
 interface SubscriberRow {
@@ -57,6 +60,14 @@ function token(): string {
   return `${newId()}${newId()}`
 }
 
+export function newNewsletterToken(): string {
+  return token()
+}
+
+export function hashNewsletterToken(value: string): Promise<string> {
+  return tokenHash(value)
+}
+
 function tokenHash(value: string): Promise<string> {
   return sha256Hex(`blog-newsletter-token|${value}`)
 }
@@ -87,6 +98,19 @@ async function sendingReady(env: Env): Promise<boolean> {
   const deployment = await readEmailDeployment(env.DB)
   if (deployment?.provider === 'resend') return Boolean(deployment.resendKeyCiphertext)
   return Boolean(env.EMAIL)
+}
+
+export async function newsletterDeliveryContext(env: Env, userId: string): Promise<{
+  from: string
+  origin: string
+  siteTitle: string
+} | null> {
+  if (!(await sendingReady(env))) return null
+  const [from, settings] = await Promise.all([senderAddress(env, userId), loadBlogSettings(env.DB, userId)])
+  const originUrl = origin(env, settings)
+  if (!from || !originUrl) return null
+  const siteTitle = ((settings.site as { title?: unknown }).title as string | undefined)?.trim() || 'Inkstone'
+  return { from, origin: originUrl, siteTitle }
 }
 
 async function sendConfirmation(
@@ -123,6 +147,24 @@ async function sendConfirmation(
   }
 }
 
+export async function sendBlogOwnerNotification(
+  env: Env,
+  userId: string,
+  subject: string,
+  text: string,
+): Promise<boolean> {
+  if (!(await sendingReady(env))) return false
+  const [from, settings, owner] = await Promise.all([
+    senderAddress(env, userId),
+    loadBlogSettings(env.DB, userId),
+    env.DB.prepare('SELECT email FROM users WHERE id = ?1').bind(userId).first<{ email: string | null }>(),
+  ])
+  const to = owner?.email?.trim() || String((settings.profile as { email?: unknown }).email ?? '').trim()
+  if (!from || !to) return false
+  await sendViaProvider(env, userId, { to, from, subject, text })
+  return true
+}
+
 export async function subscribeNewsletter(
   env: Env,
   userId: string,
@@ -131,17 +173,27 @@ export async function subscribeNewsletter(
   now = Date.now(),
 ): Promise<BlogNewsletterSubscribeResult> {
   const parsed = normalizeSubscriberEmail(rawEmail)
-  if (!parsed) throw new Error('newsletter_invalid_email')
+  if (!parsed) throw new BlogError('newsletter_invalid_email')
   const existing = await env.DB
     .prepare(`SELECT * FROM blog_newsletter_subscribers WHERE user_id = ?1 AND email_normalized = ?2`)
     .bind(userId, parsed.normalized)
     .first<SubscriberRow>()
   if (existing?.status === 'confirmed') {
-    return { status: 'confirmed', emailSent: false, delivery: 'already_confirmed' }
+    return { status: 'pending', emailSent: false, delivery: 'unavailable' }
   }
   if (existing?.status === 'pending' && now - existing.updated_at < COOLDOWN_MS) {
     return { status: 'pending', emailSent: false, delivery: 'cooldown' }
   }
+  const emailKey = await tokenHash(parsed.normalized)
+  await assertAttemptBudget(
+    () => consumeAttemptBudget(env.DB, [{
+      key: `blog-newsletter-email:${userId}:${emailKey}`,
+      maxAttempts: 3,
+      windowMs: 24 * 60 * 60 * 1000,
+      lockMs: 60 * 60 * 1000,
+    }]),
+    'newsletter_rate_limited',
+  )
   const confirmToken = token()
   const unsubscribeToken = token()
   const confirmHash = await tokenHash(confirmToken)
@@ -195,6 +247,7 @@ export async function confirmNewsletter(
     .first<SubscriberRow>()
   if (!row || row.status === 'unsubscribed') return { status: 'invalid', already: false }
   if (row.status === 'confirmed') return { status: 'confirmed', already: true }
+  if (Date.now() - row.updated_at > CONFIRM_TOKEN_TTL_MS) return { status: 'invalid', already: false }
   await env.DB
     .prepare(
       `UPDATE blog_newsletter_subscribers
@@ -212,13 +265,28 @@ export async function unsubscribeNewsletter(
   rawToken: string,
 ): Promise<{ status: BlogNewsletterStatus | 'invalid'; already: boolean }> {
   const hash = await tokenHash(rawToken.trim())
-  const row = await env.DB
+  let row = await env.DB
     .prepare(
       `SELECT * FROM blog_newsletter_subscribers
         WHERE user_id = ?1 AND unsubscribe_token_hash = ?2 AND unsubscribe_token_hash != ''`,
     )
     .bind(userId, hash)
     .first<SubscriberRow>()
+  if (!row) {
+    const recipient = await env.DB
+      .prepare(
+        `SELECT subscriber_id FROM blog_newsletter_campaign_recipients
+          WHERE user_id = ?1 AND unsubscribe_token_hash = ?2`,
+      )
+      .bind(userId, hash)
+      .first<{ subscriber_id: string }>()
+    if (recipient) {
+      row = await env.DB
+        .prepare(`SELECT * FROM blog_newsletter_subscribers WHERE user_id = ?1 AND id = ?2`)
+        .bind(userId, recipient.subscriber_id)
+        .first<SubscriberRow>()
+    }
+  }
   if (!row) return { status: 'invalid', already: false }
   if (row.status === 'unsubscribed') return { status: 'unsubscribed', already: true }
   await env.DB
@@ -336,6 +404,18 @@ export function newsletterCsv(rows: AdminNewsletterSubscriber[]): string {
   return lines.join('\r\n')
 }
 
+export async function deleteNewsletterSubscriber(
+  db: D1Database,
+  userId: string,
+  subscriberId: string,
+): Promise<void> {
+  const deleted = await db.batch([
+    db.prepare(`DELETE FROM blog_newsletter_campaign_recipients WHERE user_id = ?1 AND subscriber_id = ?2`).bind(userId, subscriberId),
+    db.prepare(`DELETE FROM blog_newsletter_subscribers WHERE user_id = ?1 AND id = ?2`).bind(userId, subscriberId),
+  ])
+  if ((deleted[1]?.meta.changes ?? 0) === 0) throw new BlogError('newsletter_missing')
+}
+
 export async function rotateConfirmationToken(
   env: Env,
   userId: string,
@@ -345,11 +425,11 @@ export async function rotateConfirmationToken(
     .prepare(`SELECT * FROM blog_newsletter_subscribers WHERE user_id = ?1 AND id = ?2`)
     .bind(userId, subscriberId)
     .first<SubscriberRow>()
-  if (!row) throw new Error('newsletter_missing')
-  if (row.status !== 'pending') throw new Error('newsletter_not_pending')
+  if (!row) throw new BlogError('newsletter_missing')
+  if (row.status !== 'pending') throw new BlogError('newsletter_not_pending')
   const settings = await loadBlogSettings(env.DB, userId)
   const originUrl = origin(env, settings)
-  if (!originUrl) throw new Error('newsletter_origin_missing')
+  if (!originUrl) throw new BlogError('newsletter_origin_missing')
   const confirmToken = token()
   const confirmHash = await tokenHash(confirmToken)
   await env.DB

@@ -67,7 +67,7 @@ function request(
       ...init.headers,
     },
     body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-  }), env)
+  }), env, { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext)
 }
 
 async function tokenHash(token: string): Promise<string> {
@@ -128,6 +128,20 @@ describe('newsletter double opt-in', () => {
       method: 'POST', body: { token },
     })
     expect(await repeated.json()).toEqual({ status: 'confirmed', already: true })
+  })
+
+  it('rejects an expired confirmation token', async () => {
+    await request(ctx.app, ctx.env, '/api/blog/newsletter/subscribe', {
+      method: 'POST', body: { email: 'expired@example.com' },
+    })
+    const id = (ctx.sqlite.prepare('SELECT id FROM blog_newsletter_subscribers').get() as { id: string }).id
+    const { url } = await rotateConfirmationToken(ctx.env, USER, id)
+    const token = new URL(url).searchParams.get('token') ?? ''
+    ctx.sqlite.prepare('UPDATE blog_newsletter_subscribers SET updated_at = ? WHERE id = ?').run(Date.now() - 73 * 60 * 60 * 1000, id)
+    const response = await request(ctx.app, ctx.env, '/api/blog/newsletter/confirm', {
+      method: 'POST', body: { token },
+    })
+    expect(await response.json()).toEqual({ status: 'invalid', already: false })
   })
 
   it('unsubscribes with the stored token and keeps a repeated request honest', async () => {

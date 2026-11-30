@@ -12,7 +12,7 @@ const state = vi.hoisted(() => ({
   flush: vi.fn(async () => undefined),
   get: vi.fn(),
   publish: vi.fn(async () => ({})),
-  capture: vi.fn(async () => ({ version: 1 })),
+  capture: vi.fn(async (): Promise<{ version: number; warnings: string[] }> => ({ version: 1, warnings: [] })),
   toast: vi.fn(),
   reload: vi.fn(),
 }))
@@ -64,7 +64,7 @@ describe('refreshBlogSnapshot', () => {
     expect(await refreshBlogSnapshot('n1')).toBe(true)
     expect(state.flush).toHaveBeenCalledWith({ immediate: true })
     expect(state.capture).toHaveBeenCalledWith('n1', PUBLISHED)
-    expect(state.publish).toHaveBeenCalledWith('n1', { version: 1 })
+    expect(state.publish).toHaveBeenCalledWith('n1', expect.objectContaining({ version: 1 }))
   })
 
   it('falls back to the server when the note is not open here', async () => {
@@ -73,6 +73,13 @@ describe('refreshBlogSnapshot', () => {
     expect(await refreshBlogSnapshot('n1')).toBe(true)
     expect(state.flush).not.toHaveBeenCalled()
     expect(state.capture).toHaveBeenCalledWith('n1', PUBLISHED)
+  })
+
+  it('reports partial snapshot warnings instead of a clean success', async () => {
+    state.contents.n1 = PUBLISHED
+    state.capture.mockResolvedValue({ version: 1, warnings: ['attachment: upload failed'] })
+    expect(await refreshBlogSnapshot('n1')).toBe(true)
+    expect(state.toast).toHaveBeenCalledWith(expect.objectContaining({ tone: 'warning', description: 'attachment: upload failed' }))
   })
 
   it('does not republish a note that is no longer published', async () => {

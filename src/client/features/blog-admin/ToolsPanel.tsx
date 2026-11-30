@@ -80,12 +80,12 @@ export function ToolsPanel() {
         )}
       />
 
-      {health.error ? (
-        <AdminError message={health.error} onRetry={() => void health.reload()} />
-      ) : !data ? (
-        <AdminLoading />
-      ) : (
-        <div className="space-y-4">
+      <div className="space-y-4">
+        {health.error ? (
+          <AdminError message={health.error} onRetry={() => void health.reload()} />
+        ) : !data ? (
+          <AdminLoading />
+        ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Stat label={t('blog.admin.database')} value={data.database ? t('blog.admin.healthy') : t('blog.admin.unavailable')} tone={data.database ? 'success' : 'danger'} />
             <Stat label={t('blog.admin.storage')} value={data.storage ? t('blog.admin.healthy') : t('blog.admin.unavailable')} tone={data.storage ? 'success' : 'danger'} />
@@ -96,51 +96,61 @@ export function ToolsPanel() {
             <Stat label={t('blog.admin.render_stale')} value={String(data.stale)} tone={data.stale > 0 ? 'warning' : undefined} />
             <Stat label={t('blog.admin.render_missing')} value={String(data.missing)} tone={data.missing > 0 ? 'warning' : undefined} />
           </div>
+        )}
 
-          <AdminCard>
-            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
-              <h2 className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">{t('blog.admin.render_queue')}</h2>
-              <span className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('blog.admin.render_queue_hint')}</span>
-            </div>
-            {!queue.data ? (
-              <AdminLoading />
-            ) : queue.data.items.length === 0 ? (
-              <p className="p-4 text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('blog.admin.render_queue_empty')}</p>
-            ) : (
-              <ul className="divide-y divide-[var(--border-subtle)]">
-                {queue.data.items.map((item) => (
-                  <li key={item.noteId} className="flex items-center gap-2 px-4 py-2">
-                    <span className="min-w-0 flex-1 truncate text-[length:var(--text-12-5)] text-[var(--text-primary)]">{item.title || t('blog.admin.untitled_post')}</span>
-                    <Badge tone={item.renderStatus === 'failed' ? 'danger' : 'warning'}>{t(RENDER_LABEL[item.renderStatus] ?? 'blog.admin.render_missing')}</Badge>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </AdminCard>
+        <AdminCard>
+          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
+            <h2 className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">{t('blog.admin.render_queue')}</h2>
+            <span className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('blog.admin.render_queue_hint')}</span>
+          </div>
+          {queue.error ? (
+            <div className="p-4"><AdminError message={queue.error} onRetry={() => void queue.reload()} /></div>
+          ) : !queue.data ? (
+            <AdminLoading />
+          ) : queue.data.items.length === 0 ? (
+            <p className="p-4 text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('blog.admin.render_queue_empty')}</p>
+          ) : (
+            <ul className="divide-y divide-[var(--border-subtle)]">
+              {queue.data.items.map((item) => (
+                <li key={item.noteId} className="flex items-center gap-2 px-4 py-2">
+                  <span className="min-w-0 flex-1 truncate text-[length:var(--text-12-5)] text-[var(--text-primary)]">{item.title || t('blog.admin.untitled_post')}</span>
+                  <Badge tone={item.renderStatus === 'failed' ? 'danger' : 'warning'}>{t(RENDER_LABEL[item.renderStatus] ?? 'blog.admin.render_missing')}</Badge>
+                </li>
+              ))}
+            </ul>
+          )}
+        </AdminCard>
 
-          <AdminCard>
-            <div className="border-b border-[var(--border-subtle)] px-4 py-3">
-              <h2 className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">{t('blog.admin.audit_log')}</h2>
-            </div>
-            {!audit.data ? (
-              <AdminLoading />
-            ) : audit.data.items.length === 0 ? (
-              <div className="p-4"><AdminEmpty>{t('blog.admin.audit_empty')}</AdminEmpty></div>
-            ) : (
-              <ul className="max-h-80 divide-y divide-[var(--border-subtle)] overflow-y-auto">
-                {audit.data.items.map((entry: BlogAuditEntry) => (
-                  <li key={entry.id} className="flex items-center gap-2 px-4 py-1.5 text-[length:var(--text-11-5)]">
-                    <span className="font-mono text-[var(--text-secondary)]">{entry.action}</span>
-                    <span className="truncate text-[var(--text-quaternary)]">{entry.entity} · {entry.entityId}</span>
-                    <span className="ml-auto shrink-0 text-[var(--text-quaternary)]">{formatDateTime(entry.createdAt)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </AdminCard>
-        </div>
-      )}
+        <AdminCard>
+          <div className="border-b border-[var(--border-subtle)] px-4 py-3">
+            <h2 className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">{t('blog.admin.audit_log')}</h2>
+          </div>
+          {audit.error ? (
+            <div className="p-4"><AdminError message={audit.error} onRetry={() => void audit.reload()} /></div>
+          ) : !audit.data ? (
+            <AdminLoading />
+          ) : audit.data.items.length === 0 ? (
+            <div className="p-4"><AdminEmpty>{t('blog.admin.audit_empty')}</AdminEmpty></div>
+          ) : (
+            <AuditList items={audit.data.items} />
+          )}
+        </AdminCard>
+      </div>
     </div>
+  )
+}
+
+function AuditList({ items }: { items: BlogAuditEntry[] }) {
+  return (
+    <ul className="max-h-80 divide-y divide-[var(--border-subtle)] overflow-y-auto">
+      {items.map((entry) => (
+        <li key={entry.id} className="flex items-center gap-2 px-4 py-1.5 text-[length:var(--text-11-5)]">
+          <span className="font-mono text-[var(--text-secondary)]">{entry.action}</span>
+          <span className="truncate text-[var(--text-quaternary)]">{`${entry.entity} · ${entry.entityId}`}</span>
+          <span className="ml-auto shrink-0 text-[var(--text-quaternary)]">{formatDateTime(entry.createdAt)}</span>
+        </li>
+      ))}
+    </ul>
   )
 }
 

@@ -179,7 +179,29 @@ export function CollectionsPanel({ kind: rawKind }: { kind: string }) {
         <AdminEmpty>{t('blog.admin.collection_empty', { kind: t(KIND_LABEL[kind]) })}</AdminEmpty>
       ) : (
         <AdminCard className="overflow-hidden">
-          <div className="overflow-x-auto">
+          <ul className="divide-y divide-[var(--border-subtle)] md:hidden">
+            {list.map((item) => (
+              <li key={item.id} className="space-y-2 p-3">
+                <div className="flex items-start gap-2">
+                  <button type="button" onClick={() => kind === 'compass' ? setCompassShelf(item) : openEdit(item)} className="min-w-0 flex-1 truncate text-left font-medium text-[var(--text-primary)]">{item.title || t('blog.admin.untitled_item')}</button>
+                  <Badge tone={item.status === 'published' ? 'success' : item.status === 'draft' ? 'warning' : 'neutral'}>{item.status === 'published' ? t('blog.admin.status_published') : item.status === 'draft' ? t('blog.admin.status_draft') : t('blog.admin.status_active')}</Badge>
+                </div>
+                <p className="line-clamp-2 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{summary(item)}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {kind === 'albums' && <Button size="sm" variant="ghost" onClick={() => setPhotoAlbum(item)}>{t('blog.admin.album_photos_short', { count: Number(item.data.photoCount ?? 0) })}</Button>}
+                  {kind === 'compass' && <Button size="sm" variant="ghost" onClick={() => setCompassShelf(item)}>{t('blog.admin.compass_entries')}</Button>}
+                  <Button size="sm" variant="ghost" onClick={() => openEdit(item)}>{t('blog.admin.edit')}</Button>
+                  {liveUrl(item) && item.status === 'published' && (
+                    <a href={liveUrl(item)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-8 items-center gap-1 rounded-[var(--r-md)] px-2 text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)]">
+                      <ExternalLink size={13} aria-hidden="true" />{t('blog.admin.view_live')}
+                    </a>
+                  )}
+                  <Button size="sm" variant="ghost" onClick={() => void remove(item)}>{t('blog.admin.delete_forever')}</Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[700px] border-collapse text-left text-[length:var(--text-12-5)]">
               <caption className="sr-only">{t(KIND_LABEL[kind])}</caption>
               <thead>

@@ -36,23 +36,23 @@ import { useSession } from '../../store/session'
 import { useUi } from '../../store/ui'
 import { AssistantDock } from '../chat/AssistantDock'
 import { useAdminResource, type BlogArticleContext } from './shared'
-import { DashboardPanel } from './DashboardPanel'
-import { CalendarPanel } from './CalendarPanel'
-import { PostsPanel } from './PostsPanel'
-import { MediaPanel } from './MediaPanel'
-import { CommentsPanel } from './CommentsPanel'
-import { NewsletterPanel } from './NewsletterPanel'
-import { PagesPanel } from './PagesPanel'
-import { TaxonomyPanel } from './TaxonomyPanel'
-import { CollectionsPanel } from './CollectionsPanel'
-import { MenusPanel } from './MenusPanel'
-import { WidgetsPanel } from './WidgetsPanel'
-import { RedirectsPanel } from './RedirectsPanel'
-import { ToolsPanel } from './ToolsPanel'
-import { ImportExportPanel } from './ImportExportPanel'
-import { AccountPanel } from './AccountPanel'
-import { SettingsPanel } from './SettingsPanel'
-import { FriendsAdminPanel } from './FriendsAdminPanel'
+const DashboardPanel = lazy(() => import('./DashboardPanel').then((module) => ({ default: module.DashboardPanel })))
+const CalendarPanel = lazy(() => import('./CalendarPanel').then((module) => ({ default: module.CalendarPanel })))
+const PostsPanel = lazy(() => import('./PostsPanel').then((module) => ({ default: module.PostsPanel })))
+const MediaPanel = lazy(() => import('./MediaPanel').then((module) => ({ default: module.MediaPanel })))
+const CommentsPanel = lazy(() => import('./CommentsPanel').then((module) => ({ default: module.CommentsPanel })))
+const NewsletterPanel = lazy(() => import('./NewsletterPanel').then((module) => ({ default: module.NewsletterPanel })))
+const PagesPanel = lazy(() => import('./PagesPanel').then((module) => ({ default: module.PagesPanel })))
+const TaxonomyPanel = lazy(() => import('./TaxonomyPanel').then((module) => ({ default: module.TaxonomyPanel })))
+const CollectionsPanel = lazy(() => import('./CollectionsPanel').then((module) => ({ default: module.CollectionsPanel })))
+const MenusPanel = lazy(() => import('./MenusPanel').then((module) => ({ default: module.MenusPanel })))
+const WidgetsPanel = lazy(() => import('./WidgetsPanel').then((module) => ({ default: module.WidgetsPanel })))
+const RedirectsPanel = lazy(() => import('./RedirectsPanel').then((module) => ({ default: module.RedirectsPanel })))
+const ToolsPanel = lazy(() => import('./ToolsPanel').then((module) => ({ default: module.ToolsPanel })))
+const ImportExportPanel = lazy(() => import('./ImportExportPanel').then((module) => ({ default: module.ImportExportPanel })))
+const AccountPanel = lazy(() => import('./AccountPanel').then((module) => ({ default: module.AccountPanel })))
+const SettingsPanel = lazy(() => import('./SettingsPanel').then((module) => ({ default: module.SettingsPanel })))
+const FriendsAdminPanel = lazy(() => import('./FriendsAdminPanel').then((module) => ({ default: module.FriendsAdminPanel })))
 
 const PostEditor = lazy(() => import('./PostEditor').then((module) => ({ default: module.PostEditor })))
 const PageEditor = lazy(() => import('./PageEditor').then((module) => ({ default: module.PageEditor })))
@@ -151,7 +151,7 @@ function activeNav(pathname: string): NavId {
   return 'dashboard'
 }
 
-function NavLink({ item, active, badge }: { item: NavItem; active: boolean; badge?: number }) {
+function NavLink({ item, active, badge, onNavigate }: { item: NavItem; active: boolean; badge?: number; onNavigate?: () => void }) {
   const Icon = item.icon
   return (
     <a
@@ -161,6 +161,7 @@ function NavLink({ item, active, badge }: { item: NavItem; active: boolean; badg
         if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
         event.preventDefault()
         navigateToPath(item.path)
+        onNavigate?.()
       }}
       className={active
         ? 'flex items-center gap-2.5 rounded-[var(--r-md)] bg-[var(--accent-soft)] px-2.5 py-1.5 text-[length:var(--text-12-5)] font-medium text-[var(--accent-on-soft)]'
@@ -219,9 +220,7 @@ function SidebarBody({
             {group.label && <SectionLabel className="px-2.5">{t(group.label)}</SectionLabel>}
             <div className="space-y-0.5">
               {group.items.map((item) => (
-                <div key={item.id} onClick={onNavigate}>
-                  <NavLink item={item} active={active === item.id} badge={item.id === 'comments' ? pendingComments : undefined} />
-                </div>
+                <NavLink key={item.id} item={item} active={active === item.id} badge={item.id === 'comments' ? pendingComments : undefined} onNavigate={onNavigate} />
               ))}
             </div>
           </div>
@@ -514,7 +513,7 @@ export function BlogAdminApp() {
               aria-label={t('blog.admin.account')}
               className="inline-flex size-8 items-center justify-center rounded-full"
             >
-              <Avatar name={user?.name || user?.username || 'Owner'} src={user?.avatarUrl ?? undefined} size={26} />
+              <Avatar name={user?.name || user?.username || t('blog.admin.owner')} src={user?.avatarUrl ?? undefined} size={26} />
             </a>
           </div>
         </header>

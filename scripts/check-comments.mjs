@@ -39368,8 +39368,11 @@ const allowed = new Map([
     "// guard and must stay enabled in every wrangler config.",
   ]],
   ["src/worker/blog/admin-routes.ts", [
-    "/** One reading of a numeric query parameter, so every admin list paginates the same way. */",
     "/** An article path is a site-relative address or a bare slug, never a URL or a traversal. */",
+  ]],
+  ["src/worker/blog/admin-store.ts", [
+    "/** Inclusive bounds on the post's own date: publication when it has one, the last update otherwise. */",
+    "/**\n * Removes trashed posts for good, with everything the row pinned while it existed.\n *\n * `blog_post_assets` is what the media library reads to decide whether a file is still used, so a\n * deleted post that keeps its rows makes its images impossible to delete. The render snapshot lives in\n * R2 under `render_key`; removing the post without it would leave an unreachable object for the life\n * of the bucket. Cleanup is best-effort after the rows are gone: a storage failure must be logged, not\n * turned into a delete that pretends it did not happen.\n */",
   ]],
   ["src/worker/blog/author.ts", [
     "/**\n * The public author projection.\n *\n * A blog is owned by one account, so the author is that account's profile in the blog settings and\n * the article count is the same published, unencrypted set the author page lists.\n */",
@@ -39378,8 +39381,8 @@ const allowed = new Map([
     "/**\n * Friend links are nav links, not a second table: the blog projects the `friends` category subtree\n * and public applications land in the `friend_applications` subtree, where the nav app can review\n * them with the same editor and categories as any other bookmark.\n */",
     "// nav categories are one level deep (root + children); keep the walk explicit so a future",
     "// deeper category cannot silently fall out of the public projection.",
-    "/** Reads the public site's icon link without storing it; only the returned URL is kept. */",
     "// A malformed link must not hide the next candidate.",
+    "/** Returns a conventional icon address without fetching an arbitrary URL from the Worker. */",
   ]],
   ["src/worker/blog/guard.ts", [
     "/**\n * Public blog reads are served to the blog Worker, not to browsers. A deployment must set\n * BLOG_PROXY_KEY; local development may omit it so the two dev servers can talk without secrets.\n */",
@@ -39388,6 +39391,9 @@ const allowed = new Map([
     "// older rows have no variants; an empty list is the honest answer",
     "// The object key is derived from the type the worker verified, never from the name the client",
     "// sent: a file called `payload.html` must not decide what the bucket stores.",
+  ]],
+  ["src/worker/blog/migration-204.ts", [
+    "/** Frozen migration 204 schema from the original blog introduction. */",
   ]],
   ["src/worker/blog/music-library.ts", [
     "/**\n * The blog's read-only view of the owner's music library.\n *\n * Only tracks this account actually stored in R2 are publishable: a provider snapshot without bytes\n * would make the public page ask the music provider for a stream, which is neither the blog's data\n * nor a stable public source. Playlists are owner-scoped by their query, and a playlist id from\n * another account resolves to an empty list instead of a different owner's rows.\n *\n * Audio and covers never expose an R2 key. Each listed track gets a short-lived HMAC token bound to\n * the owner, the object kind and the track id; the public audio/cover routes verify it before reading\n * the bucket. The token is refreshed whenever `/api/blog/site` is rebuilt.\n */",
@@ -39399,25 +39405,43 @@ const allowed = new Map([
     "/**\n * Whether this deployment can sign a music link.\n *\n * `requireBlogProxy` accepts any non-empty proxy key, so the signer must accept the same key: a length\n * check here once rejected a real deployment's short key and silently dropped every R2 track while the\n * admin still counted them as playable.\n */",
     "/**\n * Resolve the configured scope and say why it has no tracks.\n *\n * The counts come from the same predicates the public list uses, so the status cannot disagree with\n * the entries the admin card counted.\n */",
   ]],
+  ["src/worker/blog/post-projection.ts", [
+    "/**\n * Replaces the media library's view of what one published article uses.\n *\n * The ids arrive from the owner's snapshot, but the table is still the trust boundary: every id is\n * checked against the owner's assets so a snapshot cannot make a post claim (and thereby pin) someone\n * else's file. An id that no longer exists is dropped; the body already carries a placeholder.\n */",
+  ]],
   ["src/worker/blog/preview.ts", [
     "/** A preview link is valid for one hour; the owner can mint another when it runs out. */",
     "/** Expired and revoked rows stay readable in the admin for this long, then the next mint clears them. */",
     "/**\n * Mints a preview link for one post.\n *\n * Only the SHA-256 of the token is stored: a database read cannot turn a row back into a working\n * link, and the plain token is handed to the owner once, at creation. The row is bound to the\n * owner and the post, so a token minted for one article cannot be replayed against another.\n */",
     "/**\n * Reads a draft through its preview token.\n *\n * The token is the only credential, so every failure answer is `null` and the route turns it into\n * the same 404: whether the link never existed, expired, was revoked or belongs to another owner\n * must not be distinguishable from outside. A successful read stamps `used_at` so the admin can see\n * the link was opened.\n */",
   ]],
-  ["src/worker/blog/public-routes.ts", [
-    "// Friend links moved to the nav app; only its dedicated projection above may serve them.",
-    "/**\n * The owner's audio, read through a short-lived token instead of an R2 key.\n *\n * `serveMusicStream` keeps its Range/ETag handling, so the browser seeks normally; the response stays\n * private because the token is per-track rather than a public object address.\n */",
-    "/** A cover image behind the same token; an uploaded cover is the only image read from R2 here. */",
-    "/** The canonical address an alias should land on, mirroring the blog's own `postUrl`. */",
+  ["src/worker/blog/public-content-routes.ts", [
+    "/**\n * How many feed entries may carry a body when a caller explicitly asks for one.\n *\n * RSS and Atom print the first 50 entries; the sitemap and llms routes call this endpoint without\n * the parameter, so their response never grows. Reading 50 snapshots once per cache miss is the\n * deliberate price of full-text feeds; the list itself stays unpaged for sitemap coverage.\n */",
     "// The reading runtime replays this endpoint to re-render a body over the snapshot that the page",
     "// already fetched. A body read is not another visit, so an internal caller sets `x-blog-view: none`",
     "// and the endpoint answers with the stored count without writing. Only the SSR page open counts.",
+  ]],
+  ["src/worker/blog/public-resource-routes.ts", [
     "// An explicit redirect always wins; an article alias is the fallback for paths the redirect table",
     "// does not own. Both are site-relative, so the blog can append its own query and stay on origin.",
     "// A malformed escape must not become a 500: the raw path simply will not match an alias.",
+    "/**\n * The owner's audio, read through a short-lived token instead of an R2 key.\n *\n * `serveMusicStream` keeps its Range/ETag handling, so the browser seeks normally; the response stays\n * private because the token is per-track rather than a public object address.\n */",
+    "/** A cover image behind the same token; an uploaded cover is the only image read from R2 here. */",
+    "// Friend links moved to the nav app; only its dedicated projection above may serve them.",
+  ]],
+  ["src/worker/blog/public-route-utils.ts", [
     "/**\n * Reads the page envelope. A page is only valid as a positive integer: `-1`, `0`, `abc` and\n * `1.5` are caller errors rather than \"start over\", and the routes answer them with an empty page.\n * A numeric page far past the last row is valid but naturally selects nothing.\n */",
-    "/**\n * How many feed entries may carry a body when a caller explicitly asks for one.\n *\n * RSS and Atom print the first 50 entries; the sitemap and llms routes call this endpoint without\n * the parameter, so their response never grows. Reading 50 snapshots once per cache miss is the\n * deliberate price of full-text feeds; the list itself stays unpaged for sitemap coverage.\n */",
+    "/** The canonical address an alias should land on, mirroring the blog's own `postUrl`. */",
+  ]],
+  ["src/worker/blog/public-store.ts", [
+    "/** The zone the `year` filter means; defaults to UTC when the caller has no site setting. */",
+    "/**\n   * Every matching row, without a page window. The public `/feeds` projection feeds the sitemap and\n   * the llms files as well as RSS, so a page cap there silently drops older slugs from discovery.\n   */",
+    "/** A listing's own order; the default keeps pinned articles first, as the home page always has. */",
+    "// The archive shows a year on the site's calendar, so the filter has to use the same boundary:",
+    "// an instant in the last hours of 31 December UTC can already belong to the next year locally.",
+    "/**\n * Groups the public archive by the site's calendar year and month.\n *\n * SQLite's `strftime` has no IANA zone, so a UTC `GROUP BY` would file a post published late on\n * 31 December UTC under the previous year for a site in Asia/Shanghai. The rows are therefore bucketed\n * in JavaScript through the shared zone conversion; only the published timestamp leaves D1.\n */",
+    "/**\n * Finds a published article by its public alias, which is a site-relative path stored without a\n * leading slash. Legacy rows may still carry a slash, so both spellings are compared. A protected\n * article has no public alias: resolving it would hand out the link the unlock page hides. When two\n * published articles still share an alias (possible before the admin conflict check existed), the\n * newest one wins deterministically and the collision is logged instead of silently guessing.\n */",
+    "// A locked article's excerpt and description come from the note body; a listing, feed or search",
+    "// result must not hand a reader the first lines the unlock page is protecting.",
   ]],
   ["src/worker/blog/runtime-routes.ts", [
     "/**\n * Serves the versioned reading runtime the blog loads for published articles.\n *\n * The files are ordinary build assets, but the path is claimed by the Worker for two reasons: a\n * version that no longer exists must answer 404 rather than the SPA's `index.html` (a module script\n * cannot recover from HTML), and the blog reads them through a proxy, so the response states the\n * immutable caching the content-hashed names already justify.\n */",
@@ -39433,22 +39457,9 @@ const allowed = new Map([
     "/** Blog tables, indexes and the required-shape lists the schema convergence repair reads. */",
   ]],
   ["src/worker/blog/store.ts", [
-    "/**\n * Replaces the media library's view of what one published article uses.\n *\n * The ids arrive from the owner's snapshot, but the table is still the trust boundary: every id is\n * checked against the owner's assets so a snapshot cannot make a post claim (and thereby pin) someone\n * else's file. An id that no longer exists is dropped; the body already carries a placeholder.\n */",
-    "// A locked article's excerpt and description come from the note body; a listing, feed or search",
-    "// result must not hand a reader the first lines the unlock page is protecting.",
-    "/** Inclusive bounds on the post's own date: publication when it has one, the last update otherwise. */",
-    "/**\n * Removes trashed posts for good, with everything the row pinned while it existed.\n *\n * `blog_post_assets` is what the media library reads to decide whether a file is still used, so a\n * deleted post that keeps its rows makes its images impossible to delete. The render snapshot lives in\n * R2 under `render_key`; removing the post without it would leave an unreachable object for the life\n * of the bucket. Cleanup is best-effort after the rows are gone: a storage failure must be logged, not\n * turned into a delete that pretends it did not happen.\n */",
-    "/**\n * Finds a published article by its public alias, which is a site-relative path stored without a\n * leading slash. Legacy rows may still carry a slash, so both spellings are compared. A protected\n * article has no public alias: resolving it would hand out the link the unlock page hides. When two\n * published articles still share an alias (possible before the admin conflict check existed), the\n * newest one wins deterministically and the collision is logged instead of silently guessing.\n */",
     "// A fresh frontmatter alias must not steal another article's path. The admin update rejects the",
     "// collision outright; note sync is automatic, so it keeps the article but leaves the alias empty",
     "// and says so instead of failing the whole sync.",
-    "/** The zone the `year` filter means; defaults to UTC when the caller has no site setting. */",
-    "/**\n   * Every matching row, without a page window. The public `/feeds` projection feeds the sitemap and\n   * the llms files as well as RSS, so a page cap there silently drops older slugs from discovery.\n   */",
-    "// The archive shows a year on the site's calendar, so the filter has to use the same boundary:",
-    "// an instant in the last hours of 31 December UTC can already belong to the next year locally.",
-    "/**\n * Groups the public archive by the site's calendar year and month.\n *\n * SQLite's `strftime` has no IANA zone, so a UTC `GROUP BY` would file a post published late on\n * 31 December UTC under the previous year for a site in Asia/Shanghai. The rows are therefore bucketed\n * in JavaScript through the shared zone conversion; only the published timestamp leaves D1.\n */",
-    "/** D1 accepts at most 100 bound parameters; one is the owner id, leaving 99 ids per statement. */",
-    "/** A listing's own order; the default keeps pinned articles first, as the home page always has. */",
   ]],
   ["src/worker/blog/unlock.ts", [
     "/**\n * Password gate for a published, protected article.\n *\n * The blog never sees the stored hash: it asks this API with the reader's password, and receives a\n * short-lived token signed with a deployment secret. The token is bound to one post, so unlocking one\n * article cannot be replayed to read another, and it carries an expiry so a copied cookie dies on its\n * own. The secret is optional; with it unset the gate answers 503 instead of issuing unsigned tokens.\n */",
@@ -53756,7 +53767,7 @@ const allowed = new Map([
   ["tests/webssh-schema.test.ts", [
     "// Mainline migrations stay on their published numbers; chat reliability appends 542–551 after them.",
     "// The project tables append 385–396 after this lane's own block; later migrations add assistant,",
-    "// email, query indexes, properties, webhooks, task reminders, attachment encryption, CloudDrive remediation, all-day to-dos, calendar reliability, subscription remediation, project collaboration, server-side RSS reading, reader sync/storage, imgbed production hardening, ScriptsHub remediation and Memos remediation through 564.",
+    "// email, query indexes, properties, webhooks, task reminders, attachment encryption, CloudDrive remediation, all-day to-dos, calendar reliability, subscription remediation, project collaboration, server-side RSS reading, reader sync/storage, imgbed production hardening, ScriptsHub remediation, Memos remediation and Blog remediation through 572.",
   ]],
   ["tests/webssh-session-routes.test.ts", [
     "// W2 REST surface against a real SQLite database: create, ticket, status, owner isolation and the",

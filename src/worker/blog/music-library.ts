@@ -72,15 +72,22 @@ export function blogMediaSigningReady(env: Env): boolean {
   return mediaSecret(env) !== null
 }
 
-async function sign(secret: string, payload: string): Promise<Uint8Array> {
-  const key = await crypto.subtle.importKey(
+async function mediaKey(secret: string): Promise<CryptoKey> {
+  return crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(secret),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign'],
   )
+}
+
+async function signWithKey(key: CryptoKey, payload: string): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload)))
+}
+
+async function sign(secret: string, payload: string): Promise<Uint8Array> {
+  return signWithKey(await mediaKey(secret), payload)
 }
 
 function equal(a: string, b: string): boolean {
@@ -101,6 +108,24 @@ export async function issueBlogMediaToken(
   if (!secret) return null
   const payload = base64Url(new TextEncoder().encode(JSON.stringify({ k: kind, u: userId, i: trackId, e: now + MEDIA_TOKEN_TTL_MS })))
   return `${payload}.${base64Url(await sign(secret, payload))}`
+}
+
+async function issueBlogMediaTokens(
+  env: Env,
+  kind: MediaTokenPayload['k'],
+  userId: string,
+  trackIds: readonly string[],
+  now = Date.now(),
+): Promise<Map<string, string>> {
+  const secret = mediaSecret(env)
+  if (!secret) return new Map()
+  const key = await mediaKey(secret)
+  const tokens = new Map<string, string>()
+  for (const trackId of trackIds) {
+    const payload = base64Url(new TextEncoder().encode(JSON.stringify({ k: kind, u: userId, i: trackId, e: now + MEDIA_TOKEN_TTL_MS })))
+    tokens.set(trackId, `${payload}.${base64Url(await signWithKey(key, payload))}`)
+  }
+  return tokens
 }
 
 export async function verifyBlogMediaToken(
@@ -377,12 +402,12 @@ async function publicTracks(
   rows: readonly PlayableTrackRow[],
 ): Promise<BlogMusicTrack[]> {
   const out: BlogMusicTrack[] = []
+  const audioTokens = await issueBlogMediaTokens(env, 'audio', userId, rows.map((row) => row.id))
+  const coverTokens = await issueBlogMediaTokens(env, 'cover', userId, rows.filter((row) => row.cover_key).map((row) => row.id))
   for (const row of rows) {
-    const audioToken = await issueBlogMediaToken(env, 'audio', userId, row.id)
+    const audioToken = audioTokens.get(row.id)
     if (!audioToken) continue
-    const coverToken = row.cover_key
-      ? await issueBlogMediaToken(env, 'cover', userId, row.id)
-      : null
+    const coverToken = row.cover_key ? coverTokens.get(row.id) ?? null : null
     const artist = parseArtists(row.artists).map((entry) => entry.name).join(', ')
     out.push({
       id: row.id,

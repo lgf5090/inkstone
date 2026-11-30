@@ -1,12 +1,14 @@
 import { slugifyBlogTitle } from '@shared/blog/frontmatter'
+import { BLOG_PUBLIC_POST_SQL } from './visibility'
 import { TAXONOMY_KINDS, type TaxonomyItem, type TaxonomyKind } from '@shared/blog/model'
 import { newId } from '../lib/id'
+import { BlogError } from './errors'
 
 function kindOf(value: unknown): TaxonomyKind {
   if (typeof value === 'string' && (TAXONOMY_KINDS as readonly string[]).includes(value)) {
     return value as TaxonomyKind
   }
-  throw new Error('taxonomy_kind_invalid')
+  throw new BlogError('taxonomy_kind_invalid')
 }
 
 function slugFor(value: string): string {
@@ -41,18 +43,18 @@ export async function listTaxonomy(db: D1Database, userId: string): Promise<{
   const [categories, tags, series] = await Promise.all([
     db.prepare(
       `SELECT c.id, c.name, c.slug, c.description, c.position,
-              (SELECT COUNT(*) FROM blog_posts p WHERE p.user_id = c.user_id AND p.category_id = c.id AND p.status IN ('published','scheduled') AND p.deleted_at IS NULL AND p.published_at IS NOT NULL AND p.published_at <= (strftime('%s','now') * 1000)) AS count
+              (SELECT COUNT(*) FROM blog_posts p WHERE p.user_id = c.user_id AND p.category_id = c.id AND ${BLOG_PUBLIC_POST_SQL} AND p.published_at <= (strftime('%s','now') * 1000)) AS count
        FROM blog_categories c WHERE c.user_id = ?1 ORDER BY c.position, c.name`,
     ).bind(userId).all<{ id: string; name: string; slug: string; description: string; position: number; count: number }>(),
     db.prepare(
       `SELECT t.id, t.name, t.slug, t.color, t.position,
               (SELECT COUNT(*) FROM blog_post_tags pt JOIN blog_posts p ON p.id = pt.post_id AND p.user_id = pt.user_id
-               WHERE pt.user_id = t.user_id AND pt.tag_id = t.id AND p.status IN ('published','scheduled') AND p.deleted_at IS NULL AND p.published_at IS NOT NULL AND p.published_at <= (strftime('%s','now') * 1000)) AS count
+               WHERE pt.user_id = t.user_id AND pt.tag_id = t.id AND ${BLOG_PUBLIC_POST_SQL} AND p.published_at <= (strftime('%s','now') * 1000)) AS count
        FROM blog_tags t WHERE t.user_id = ?1 ORDER BY t.position, t.name`,
     ).bind(userId).all<{ id: string; name: string; slug: string; color: string | null; position: number; count: number }>(),
     db.prepare(
       `SELECT s.id, s.title AS name, s.slug, s.description, s.status, s.position,
-              (SELECT COUNT(*) FROM blog_posts p WHERE p.user_id = s.user_id AND p.series_id = s.id AND p.status IN ('published','scheduled') AND p.deleted_at IS NULL AND p.published_at IS NOT NULL AND p.published_at <= (strftime('%s','now') * 1000)) AS count
+              (SELECT COUNT(*) FROM blog_posts p WHERE p.user_id = s.user_id AND p.series_id = s.id AND ${BLOG_PUBLIC_POST_SQL} AND p.published_at <= (strftime('%s','now') * 1000)) AS count
        FROM blog_series s WHERE s.user_id = ?1 ORDER BY s.position, s.title`,
     ).bind(userId).all<{ id: string; name: string; slug: string; description: string; status: string; position: number; count: number }>(),
   ])
@@ -89,8 +91,8 @@ export async function createTaxonomy(
 ): Promise<TaxonomyItem> {
   const kind = kindOf(rawKind)
   const name = input.name.trim()
-  if (!name) throw new Error('taxonomy_name_required')
-  if (name.length > 120) throw new Error('taxonomy_name_required')
+  if (!name) throw new BlogError('taxonomy_name_required')
+  if (name.length > 120) throw new BlogError('taxonomy_name_required')
   const slug = await uniqueSlug(db, userId, kind, input.slug?.trim() || name, null)
   const id = newId()
   if (kind === 'categories') {
@@ -122,7 +124,7 @@ export async function updateTaxonomy(
 ): Promise<void> {
   const kind = kindOf(rawKind)
   const name = input.name.trim()
-  if (!name) throw new Error('taxonomy_name_required')
+  if (!name) throw new BlogError('taxonomy_name_required')
   const slug = await uniqueSlug(db, userId, kind, input.slug?.trim() || name, id)
   if (kind === 'categories') {
     await db.prepare(
@@ -148,7 +150,7 @@ export async function deleteTaxonomy(
   const kind = kindOf(rawKind)
   if (kind === 'categories') {
     const used = await db.prepare(`SELECT COUNT(*) AS total FROM blog_posts WHERE user_id=?1 AND category_id=?2 AND deleted_at IS NULL`).bind(userId, id).first<{ total: number }>()
-    if ((used?.total ?? 0) > 0) throw new Error('taxonomy_in_use')
+    if ((used?.total ?? 0) > 0) throw new BlogError('taxonomy_in_use')
     await db.prepare(`DELETE FROM blog_categories WHERE user_id=?1 AND id=?2`).bind(userId, id).run()
   } else if (kind === 'tags') {
     await db.batch([
@@ -157,7 +159,7 @@ export async function deleteTaxonomy(
     ])
   } else {
     const used = await db.prepare(`SELECT COUNT(*) AS total FROM blog_posts WHERE user_id=?1 AND series_id=?2 AND deleted_at IS NULL`).bind(userId, id).first<{ total: number }>()
-    if ((used?.total ?? 0) > 0) throw new Error('taxonomy_in_use')
+    if ((used?.total ?? 0) > 0) throw new BlogError('taxonomy_in_use')
     await db.prepare(`DELETE FROM blog_series WHERE user_id=?1 AND id=?2`).bind(userId, id).run()
   }
 }

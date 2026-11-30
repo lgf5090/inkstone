@@ -19,9 +19,9 @@
   width: 2.6rem;
   height: 2.6rem;
   overflow: hidden;
-  border-radius: 0.65rem;
-  background: var(--surface-container);
-  color: var(--on-surface-variant);
+  border-radius: var(--r-md);
+  background: var(--bg-hover);
+  color: var(--text-tertiary);
 }
 
 .blog-music__cover img {
@@ -45,14 +45,14 @@
 }
 
 .blog-music__meta strong {
-  color: var(--on-surface);
-  font-size: 0.85rem;
+  color: var(--text-primary);
+  font-size: var(--text-13);
   font-weight: 600;
 }
 
 .blog-music__meta span {
-  color: var(--on-surface-variant);
-  font-size: 0.75rem;
+  color: var(--text-tertiary);
+  font-size: var(--text-11-5);
 }
 
 .blog-music__controls {
@@ -68,30 +68,30 @@
   width: 2rem;
   height: 2rem;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--r-full);
   background: transparent;
-  color: var(--on-surface-variant);
+  color: var(--text-tertiary);
   cursor: pointer;
 }
 
 .blog-music__button:hover {
-  background: var(--surface-container);
-  color: var(--primary);
+  background: var(--bg-hover);
+  color: var(--accent);
 }
 
 .blog-music__button--primary {
-  background: var(--primary-container);
-  color: var(--on-primary-container);
+  background: var(--accent-soft);
+  color: var(--accent-on-soft);
 }
 
 .blog-music__button[aria-pressed='true'] {
-  color: var(--primary);
+  color: var(--accent);
 }
 
 .blog-music__range {
   width: 100%;
   margin: 0;
-  accent-color: var(--primary);
+  accent-color: var(--accent);
 }
 
 .blog-music__row {
@@ -107,8 +107,8 @@
 
 .blog-music__time {
   flex: none;
-  color: var(--on-surface-variant);
-  font-size: 0.68rem;
+  color: var(--text-tertiary);
+  font-size: var(--text-10-5);
   font-variant-numeric: tabular-nums;
 }
 
@@ -118,16 +118,16 @@
   padding: 0;
   overflow: auto;
   list-style: none;
-  border-top: 1px solid var(--outline-variant);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .blog-music__playlist button {
   width: 100%;
   padding: 0.45rem 0.35rem;
   border: 0;
-  border-bottom: 1px solid var(--outline-variant);
+  border-bottom: 1px solid var(--border-subtle);
   background: transparent;
-  color: var(--on-surface-variant);
+  color: var(--text-tertiary);
   font-size: 0.78rem;
   text-align: left;
   cursor: pointer;
@@ -135,13 +135,13 @@
 
 .blog-music__playlist button:hover,
 .blog-music__playlist button[aria-current='true'] {
-  background: var(--surface-container);
-  color: var(--on-surface);
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
 .blog-music__status {
   margin: 0;
-  color: var(--on-surface-variant);
+  color: var(--text-tertiary);
   font-size: 0.72rem;
 }
 

@@ -29,17 +29,26 @@ export function MediaPicker({
 
   const upload = async (files: FileList | null) => {
     if (!files || files.length === 0) return
+    const selected = Array.from(files).slice(0, 10)
     setUploading(true)
+    let uploaded = 0
+    const failures: string[] = []
     try {
-      for (const file of Array.from(files).slice(0, 10)) {
-        await api.blog.media.upload(file)
+      for (const file of selected) {
+        try {
+          await api.blog.media.upload(file)
+          uploaded += 1
+        } catch (error) {
+          failures.push(`${file.name}: ${error instanceof Error ? error.message : String(error)}`)
+        }
       }
       await media.reload()
-    } catch (error) {
       toast({
-        title: t('blog.admin.media_upload_failed'),
-        description: error instanceof Error ? error.message : String(error),
-        tone: 'danger',
+        title: failures.length > 0 ? t('blog.admin.media_upload_failed') : t('blog.admin.saved'),
+        description: failures.length > 0
+          ? failures.join('\n')
+          : t('blog.admin.media_upload_summary', { uploaded, failed: 0 }),
+        tone: failures.length > 0 ? 'warning' : 'success',
       })
     } finally {
       setUploading(false)

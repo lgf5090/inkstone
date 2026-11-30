@@ -169,15 +169,15 @@ export function CalendarPanel() {
       ) : (
         <AdminCard className="divide-y divide-[var(--border-subtle)]">
           {[...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, dayItems]) => (
-            <div key={key} className="flex gap-3 px-4 py-2.5">
-              <div className="w-24 shrink-0 text-[length:var(--text-11-5)] font-medium text-[var(--text-tertiary)]">{key}</div>
+            <div key={key} className="flex flex-col gap-2 px-4 py-2.5 sm:flex-row sm:gap-3">
+              <div className="text-[length:var(--text-11-5)] font-medium text-[var(--text-tertiary)] sm:w-24 sm:shrink-0">{key}</div>
               <ul className="min-w-0 flex-1 space-y-1">
                 {dayItems.map((item) => (
                   <li key={item.id}>
-                    <button type="button" onClick={() => navigateToPath(`/blog-admin/posts/${encodeURIComponent(item.noteId)}`)} className="flex w-full items-center gap-2 text-left hover:text-[var(--accent)]">
+                    <button type="button" onClick={() => navigateToPath(`/blog-admin/posts/${encodeURIComponent(item.noteId)}`)} className="flex w-full flex-wrap items-center gap-2 text-left hover:text-[var(--accent)]">
                       <Badge tone={statusTone(item.status)}>{item.status === 'scheduled' ? t('blog.admin.status_scheduled') : t('blog.admin.status_published')}</Badge>
                       <span className="min-w-0 flex-1 truncate text-[length:var(--text-12-5)] text-[var(--text-primary)]">{item.title || t('blog.admin.untitled_post')}</span>
-                      <span className="shrink-0 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{formatDateTime(item.publishedAt)}</span>
+                      <span className="w-full text-[length:var(--text-10-5)] text-[var(--text-quaternary)] sm:w-auto sm:shrink-0">{formatDateTime(item.publishedAt)}</span>
                     </button>
                   </li>
                 ))}

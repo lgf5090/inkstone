@@ -132,33 +132,32 @@ describe('turning a note into a blog draft', () => {
 })
 
 describe('generating SEO fields', () => {
-  it('writes the chosen title, summary and slug into the post and tags into the note', async () => {
+  it('proposes SEO writes and applies them only after approval', async () => {
     const noteId = await makeNote('雨夜', '## 雨夜\n\n城市把灯光留在水里，行人绕开倒影。')
     await executor().execute('blog_create_draft', { note_id: noteId }, 'blog-seo-draft')
+    const before = postRow(noteId)!
 
-    const seo = await executor().execute('blog_seo', {
+    const proposal = await executor().execute('blog_apply_seo', {
       id: noteId,
       title: '雨夜：城市把灯光留在水里',
       description: '一篇关于雨夜与城市灯光的随笔。',
       slug: 'rainy-night-city-lights',
       tags: ['随笔', '城市'],
-    }, 'blog-seo-1') as { applied: boolean, applied_fields: Record<string, unknown> }
+    }, 'blog-seo-1') as { status: string }
+    expect(proposal.status).toBe('awaiting_reader_approval')
+    expect(postRow(noteId)).toEqual(before)
 
-    expect(seo.applied).toBe(true)
-    expect(seo.applied_fields).toMatchObject({
-      title: '雨夜：城市把灯光留在水里',
-      description: '一篇关于雨夜与城市灯光的随笔。',
-      excerpt: '一篇关于雨夜与城市灯光的随笔。',
-      slug: 'rainy-night-city-lights',
-    })
-    expect([...(seo.applied_fields.tags as string[])].sort()).toEqual(['城市', '随笔'])
+    const actions = await assistant.actionStatesForConversation(conversation.id)
+    const pending = [...actions.values()].find((action) => action.tool === 'blog_apply_seo')
+    expect(pending).toBeDefined()
+    const approved = await runApprovedAction(assistant, context(), pending!.id)
+    expect(approved.action?.status).toBe('approved')
 
     const row = postRow(noteId)
     expect(row!.slug).toBe('rainy-night-city-lights')
     expect(row!.description).toBe('一篇关于雨夜与城市灯光的随笔。')
     expect(row!.excerpt).toBe('一篇关于雨夜与城市灯光的随笔。')
     expect(sqlite.prepare('SELECT title FROM notes WHERE id = ?1').get(noteId)).toMatchObject({ title: '雨夜：城市把灯光留在水里' })
-
     const storedTags = sqlite.prepare(
       'SELECT t.name FROM blog_post_tags pt JOIN blog_tags t ON t.id = pt.tag_id AND t.user_id = pt.user_id WHERE pt.post_id = ?1',
     ).all(String(row!.id)) as Array<{ name: string }>
@@ -172,13 +171,28 @@ describe('generating SEO fields', () => {
     const preview = await executor().execute('blog_seo', {
       id: noteId,
       title: '另一个标题',
-      apply: false,
     }, 'blog-seo-2') as { applied: boolean, title_candidates: string[], suggested: Record<string, unknown> }
 
     expect(preview.applied).toBe(false)
     expect(preview.title_candidates.length).toBeGreaterThan(0)
     expect(preview.suggested.slug).toBeTruthy()
     expect(postRow(noteId)).toEqual(before)
+  })
+})
+
+describe('updating published content', () => {
+  it('holds body edits for reader approval', async () => {
+    const noteId = await makeNote('待更新文章', '旧正文。')
+    await executor().execute('blog_create_draft', { note_id: noteId }, 'blog-update-draft')
+    const proposal = await executor().execute('blog_update_post', { id: noteId, body: '新正文。' }, 'blog-update-1') as { status: string }
+    expect(proposal.status).toBe('awaiting_reader_approval')
+    expect(noteContent(noteId)).toContain('旧正文')
+    const actions = await assistant.actionStatesForConversation(conversation.id)
+    const pending = [...actions.values()].find((action) => action.tool === 'blog_update_post')
+    expect(pending).toBeDefined()
+    const approved = await runApprovedAction(assistant, context(), pending!.id)
+    expect(approved.action?.status).toBe('approved')
+    expect(noteContent(noteId)).toContain('新正文')
   })
 })
 

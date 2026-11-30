@@ -96,7 +96,22 @@ export function RedirectsPanel() {
         <AdminEmpty>{t('blog.admin.redirects_empty')}</AdminEmpty>
       ) : (
         <AdminCard className="overflow-hidden">
-          <div className="overflow-x-auto">
+          <ul className="divide-y divide-[var(--border-subtle)] md:hidden">
+            {items.map((item) => (
+              <li key={item.from} className="space-y-2 p-3">
+                <div className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate font-mono text-[var(--text-primary)]">{item.from}</span>
+                  <Badge tone={item.status === 301 ? 'accent' : 'neutral'}>{item.status}</Badge>
+                </div>
+                <p className="truncate font-mono text-[length:var(--text-11)] text-[var(--text-quaternary)]">→ {item.to}</p>
+                <div className="flex gap-1.5">
+                  <Button size="sm" variant="ghost" onClick={() => openEdit(item)}>{t('blog.admin.edit')}</Button>
+                  <Button size="sm" variant="ghost" onClick={() => void remove(item)}>{t('blog.admin.delete_forever')}</Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[620px] border-collapse text-left text-[length:var(--text-12-5)]">
               <caption className="sr-only">{t('blog.admin.redirects')}</caption>
               <thead>

@@ -15,7 +15,12 @@ import { readBlogFrontMatter, setBlogPublished, slugifyBlogTitle } from '@shared
 import type { BlogPostStatus } from '@shared/blog/model'
 import { parseLocalTime } from '@shared/assistant-time'
 import { extractTags, parseFrontMatter, replaceTagInContent, setFrontMatterValue } from '@shared/markdown-utils'
-import { blogOwnerUserId, bulkAdminPosts, findPostById, findPostByNoteId, listAdminPosts, listPostTags, recordBlogAudit, syncBlogPostFromNote, updateAdminPostMeta, type BlogPostWithNames, type BlogPostWithNote } from '../blog/store'
+import { syncBlogPostFromNote } from '../blog/store'
+import { findPostById, findPostByNoteId } from '../blog/post-read-store'
+import { blogOwnerUserId } from '../blog/settings-store'
+import { recordBlogAudit } from '../blog/audit-store'
+import { bulkAdminPosts, listAdminPosts, updateAdminPostMeta } from '../blog/admin-store'
+import { listPostTags, type BlogPostWithNames, type BlogPostWithNote } from '../blog/public-store'
 import { listTaxonomy } from '../blog/taxonomy'
 import { ApiError } from '../lib/errors'
 import { loadMcpNote } from '../mcp/retrieval'
@@ -327,8 +332,9 @@ export const BLOG_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'blog_update_post',
-    description: 'Edit an existing blog post. The body replaces the note body and the front matter is kept; title renames the note; excerpt, description, slug and series are written to the post itself. Tags replace the note tags, which the post shows.',
-    permission: 'write',
+    description: 'Propose edits to an existing blog post. Nothing changes until the reader approves the card naming the post.',
+    permission: 'destructive',
+    keepArgs: true,
     fields: {
       id: POST_REF_FIELD,
       title: { type: 'string', description: 'New title, which renames the note.', minLength: 1, maxLength: 300, optional: true },
@@ -340,9 +346,14 @@ export const BLOG_TOOLS: readonly ToolDefinition[] = [
       series_order: { type: 'integer', description: 'Position inside the series.', minimum: 0, maximum: 9999, optional: true },
       tags: { type: 'array', description: 'Tags that replace the note tags.', items: 'string', maxItems: MAX_TAGS, optional: true },
     },
-    async run(args, ctx) {
+    async prepare(args, ctx): Promise<PreparedTarget> {
       await requireBlogOwner(ctx)
       const row = await postFor(ctx, String(args.id))
+      return { targetId: row.id, targetLabel: `Update ${row.title || row.slug}` }
+    },
+    async commit(targetId, ctx, args) {
+      await requireBlogOwner(ctx)
+      const row = await postFor(ctx, targetId)
       await assertNoteReadable(ctx.env.DB, ctx.store.userId, row.note_id, await ctx.noteScope())
       const current = await loadMcpNote(ctx.env.DB, ctx.store.userId, row.note_id)
       let content = current.content
@@ -366,15 +377,14 @@ export const BLOG_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'blog_seo',
-    description: 'Return real, writable SEO fields for a post: title candidates taken from the article itself, a summary, a unique slug and tag suggestions. With apply left on it writes the fields you pass (and the derived summary and slug), so the admin screen shows them; with apply off it only answers with the values it would write.',
-    permission: 'write',
+    description: 'Return SEO suggestions for a post without writing: title candidates, summary, unique slug and tags.',
+    permission: 'read',
     fields: {
       id: POST_REF_FIELD,
       title: { type: 'string', description: 'The title you chose from the candidates.', minLength: 1, maxLength: 300, optional: true },
       description: { type: 'string', description: 'The SEO summary you wrote. Omit to derive one from the body.', maxLength: MAX_DESCRIPTION_CHARS, optional: true },
       slug: { type: 'string', description: 'Desired slug. Omit to derive one from the title.', maxLength: 200, optional: true },
-      tags: { type: 'array', description: 'Tags to suggest and, when applying, set on the note.', items: 'string', maxItems: MAX_TAGS, optional: true },
-      apply: { type: 'boolean', description: 'Write the fields into the post. Default true.', optional: true },
+      tags: { type: 'array', description: 'Tags to suggest.', items: 'string', maxItems: MAX_TAGS, optional: true },
     },
     async run(args, ctx) {
       await requireBlogOwner(ctx)
@@ -390,17 +400,45 @@ export const BLOG_TOOLS: readonly ToolDefinition[] = [
         ? [...new Set(args.tags.filter((tag): tag is string => typeof tag === 'string').map((tag) => tag.replace(/^#/, '').trim()).filter(Boolean))].slice(0, MAX_TAGS)
         : currentTags
       const requestedSlug = typeof args.slug === 'string' && args.slug.trim() ? args.slug.trim() : chosenTitle
-      const apply = args.apply !== false
-      const slug = apply ? requestedSlug : await freeSlug(ctx, requestedSlug, row.id)
-      const candidates = titleCandidates(content, row.title)
-      if (!apply) {
-        return {
-          applied: false,
-          title_candidates: candidates,
-          suggested: { title: chosenTitle, description, slug, tags },
-          post: presentPost(row, currentTags),
-        }
+      return {
+        applied: false,
+        title_candidates: titleCandidates(content, row.title),
+        suggested: { title: chosenTitle, description, slug: await freeSlug(ctx, requestedSlug, row.id), tags },
+        post: presentPost(row, currentTags),
       }
+    },
+  },
+  {
+    name: 'blog_apply_seo',
+    description: 'Propose applying SEO fields to a post. Nothing changes until the reader approves the card naming the post.',
+    permission: 'destructive',
+    keepArgs: true,
+    fields: {
+      id: POST_REF_FIELD,
+      title: { type: 'string', description: 'The title you chose from the candidates.', minLength: 1, maxLength: 300, optional: true },
+      description: { type: 'string', description: 'The SEO summary you wrote. Omit to derive one from the body.', maxLength: MAX_DESCRIPTION_CHARS, optional: true },
+      slug: { type: 'string', description: 'Desired slug. Omit to derive one from the title.', maxLength: 200, optional: true },
+      tags: { type: 'array', description: 'Tags to set on the note.', items: 'string', maxItems: MAX_TAGS, optional: true },
+    },
+    async prepare(args, ctx): Promise<PreparedTarget> {
+      await requireBlogOwner(ctx)
+      const row = await postFor(ctx, String(args.id))
+      return { targetId: row.id, targetLabel: `Apply SEO to ${row.title || row.slug}` }
+    },
+    async commit(targetId, ctx, args) {
+      await requireBlogOwner(ctx)
+      const row = await postFor(ctx, targetId)
+      await assertNoteReadable(ctx.env.DB, ctx.store.userId, row.note_id, await ctx.noteScope())
+      const content = await loadPostContent(ctx, row) ?? ''
+      const chosenTitle = typeof args.title === 'string' && args.title.trim() ? args.title.trim() : row.title
+      const description = typeof args.description === 'string' && args.description.trim()
+        ? args.description.trim()
+        : descriptionFrom(content) || row.excerpt
+      const tags = Array.isArray(args.tags)
+        ? [...new Set(args.tags.filter((tag): tag is string => typeof tag === 'string').map((tag) => tag.replace(/^#/, '').trim()).filter(Boolean))].slice(0, MAX_TAGS)
+        : await tagsFor(ctx, row.id)
+      const requestedSlug = typeof args.slug === 'string' && args.slug.trim() ? args.slug.trim() : chosenTitle
+      const slug = await freeSlug(ctx, requestedSlug, row.id)
       const note = await loadMcpNote(ctx.env.DB, ctx.store.userId, row.note_id)
       let next = note.content
       if (Array.isArray(args.tags)) next = withTags(next, tags)
@@ -408,17 +446,11 @@ export const BLOG_TOOLS: readonly ToolDefinition[] = [
         content: next,
         ...(chosenTitle !== row.title ? { title: chosenTitle } : {}),
       })
-      const patch: Parameters<typeof updateAdminPostMeta>[3] = {
-        slug,
-        excerpt: description,
-        description,
-      }
-      await ask(() => updateAdminPostMeta(ctx.env.DB, ctx.store.userId, row.id, patch))
+      await ask(() => updateAdminPostMeta(ctx.env.DB, ctx.store.userId, row.id, { slug, excerpt: description, description }))
       const updated = await postFor(ctx, row.id)
       await recordBlogAudit(ctx.env.DB, ctx.store.userId, 'post.seo', 'post', updated.id, { slug, by: 'assistant' })
       return {
         applied: true,
-        title_candidates: candidates,
         applied_fields: { title: updated.title, description: updated.description, excerpt: updated.excerpt, slug: updated.slug, tags: await tagsFor(ctx, updated.id) },
         post: presentPost(updated, await tagsFor(ctx, updated.id)),
       }

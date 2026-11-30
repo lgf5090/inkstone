@@ -64,14 +64,16 @@ export function WidgetsPanel() {
     setSidebar(sidebarSettings(settings.data))
   }, [settings.data])
 
-  const saveItems = async (next: BlogWidget[]) => {
+  const saveItems = async (next: BlogWidget[]): Promise<boolean> => {
     setBusy(true)
     try {
       await api.blog.settings.patch('widgets', { items: next })
       setItems(next)
       toast({ title: t('blog.admin.saved'), tone: 'success' })
+      return true
     } catch (error) {
       toast({ title: t('blog.admin.save_failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' })
+      return false
     } finally {
       setBusy(false)
     }
@@ -116,7 +118,7 @@ export function WidgetsPanel() {
     setAdding(true)
   }
 
-  const add = () => {
+  const add = async () => {
     const pages = pagesText.split(',').map((item) => item.trim()).filter(Boolean)
     const collapse = Number(collapseAfter)
     const extra = {
@@ -130,6 +132,7 @@ export function WidgetsPanel() {
         ? { ...item, type, title: title.trim(), config: type === 'custom' ? { html } : type === 'announcement' ? { text: announcementText } : item.config, ...extra }
         : item)
       : [...items, { id: `widget-${Date.now().toString(36)}`, type, title: title.trim(), enabled: true, config: type === 'custom' ? { html } : type === 'announcement' ? { text: announcementText } : {}, ...extra }]
+    if (!(await saveItems(next))) return
     setAdding(false)
     setEditingId(null)
     setTitle('')
@@ -139,7 +142,6 @@ export function WidgetsPanel() {
     setCollapseAfter('')
     setColumn('auto')
     setAnnouncementText('')
-    void saveItems(next)
   }
 
   const remove = async (widget: BlogWidget) => {

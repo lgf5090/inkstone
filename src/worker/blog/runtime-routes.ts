@@ -23,7 +23,9 @@ blogRuntimeRoutes.get('/:version/*', async (c) => {
   const upstream = await c.env.ASSETS.fetch(new Request(target.toString(), { method: 'GET' }))
   if (!upstream.ok) return new Response('Reading runtime not found', { status: upstream.status })
   const headers = new Headers(upstream.headers)
-  headers.set('Cache-Control', 'public, max-age=31536000, immutable')
+  headers.set('Cache-Control', rest === 'runtime.js' || rest === 'runtime.css'
+    ? 'public, max-age=0, must-revalidate'
+    : 'public, max-age=31536000, immutable')
   headers.set('Access-Control-Allow-Origin', '*')
   headers.set('X-Content-Type-Options', 'nosniff')
   return new Response(upstream.body, { status: 200, headers })

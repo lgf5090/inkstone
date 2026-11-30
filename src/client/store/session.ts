@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { DEFAULT_SETTINGS, mergeSettings, mergeSettingsPatch } from '@shared/constants'
 import type { ProjectSettings, PublicUser, SessionInfo, SiteInfo, TotpLoginChallenge, UserSettings } from '@shared/types'
-import { api, ApiError, CLIENT_ID } from '../lib/api'
+import { api, ApiError, clearBlogSettingsCache, CLIENT_ID } from '../lib/api'
 import { getLocale, setLocale, t } from '../lib/i18n'
 import { localDb, publishBroadcast } from '../lib/db'
 import { PINNED_WINDOWS_STORAGE_KEY, UI_STORAGE_KEY } from '../lib/runtime'
@@ -67,6 +67,7 @@ function prepareLocalAccountClear(notifyOtherTabs: boolean): void {
 }
 
 async function clearLocalAccountData(): Promise<void> {
+  clearBlogSettingsCache()
   prepareLocalAccountClear(false)
   await localDb.clear()
   try {
@@ -319,6 +320,7 @@ export const useSession = create<SessionState>((set, get) => ({
 
       sessionRequestSequence++
       sessionCacheEpoch++
+      clearBlogSettingsCache()
       const pendingSessionCache = sessionCacheTask
       resetSettingsPersistence(null)
       prepareLocalAccountClear(true)
@@ -497,7 +499,10 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 function adopt(info: SessionInfo, set: (partial: Partial<SessionState>) => void): void {
   const nextUserId = info.user?.id ?? null
-  if (settingsUserId !== nextUserId) resetSettingsPersistence(nextUserId)
+  if (settingsUserId !== nextUserId) {
+    clearBlogSettingsCache()
+    resetSettingsPersistence(nextUserId)
+  }
   const remote = mergeSettings(info.settings ?? {})
   const localPatch = outstandingSettingsPatch()
   const settings = localPatch ? mergeSettingsPatch(remote, localPatch) : remote

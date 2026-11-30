@@ -62,6 +62,7 @@ import {
   NAV_REQUIRED_TABLES,
   NAV_SCHEMA_STATEMENTS,
 } from '../nav/schema'
+import { BLOG_MIGRATION_204_STATEMENTS } from '../blog/migration-204'
 import {
   BLOG_ALL_SCHEMA_STATEMENTS,
   BLOG_COMMENT_SCHEMA_STATEMENTS,
@@ -69,6 +70,11 @@ import {
   BLOG_LIKE_SCHEMA_STATEMENTS,
   BLOG_NEWSLETTER_INDEX_STATEMENTS,
   BLOG_NEWSLETTER_TABLE_STATEMENTS,
+  BLOG_POST_SEARCH_SCHEMA_STATEMENTS,
+  BLOG_POST_REVISION_SCHEMA_STATEMENTS,
+  BLOG_VISIT_VISITOR_SCHEMA_STATEMENTS,
+  BLOG_PERFORMANCE_INDEX_STATEMENTS,
+  BLOG_ALIAS_NORMALIZATION_STATEMENTS,
   BLOG_REQUIRED_COLUMNS,
   BLOG_REQUIRED_INDEXES,
   BLOG_REQUIRED_TABLES,
@@ -3400,7 +3406,7 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
   },
   {
     version: 204,
-    statements: BLOG_ALL_SCHEMA_STATEMENTS,
+    statements: BLOG_MIGRATION_204_STATEMENTS,
   },
   {
     version: 205,
@@ -6180,6 +6186,30 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     statements: [
       `CREATE INDEX IF NOT EXISTS idx_inknote_notes_id ON inknote_notes(id)`,
     ],
+  },
+  {
+    version: 568,
+    statements: [...BLOG_POST_SEARCH_SCHEMA_STATEMENTS],
+  },
+  {
+    version: 569,
+    statements: [
+      ...BLOG_VISIT_VISITOR_SCHEMA_STATEMENTS,
+      ...BLOG_PERFORMANCE_INDEX_STATEMENTS,
+      ...BLOG_ALIAS_NORMALIZATION_STATEMENTS,
+    ],
+  },
+  {
+    version: 570,
+    statements: [`DROP TABLE IF EXISTS blog_tasks`],
+  },
+  {
+    version: 571,
+    statements: [...BLOG_NEWSLETTER_TABLE_STATEMENTS, ...BLOG_NEWSLETTER_INDEX_STATEMENTS],
+  },
+  {
+    version: 572,
+    statements: BLOG_POST_REVISION_SCHEMA_STATEMENTS,
   },
 ]
 

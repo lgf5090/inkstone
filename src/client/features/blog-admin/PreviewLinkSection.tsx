@@ -8,7 +8,7 @@ import { api } from '../../lib/api'
 import { copyText } from '../../lib/clipboard'
 import { t } from '../../lib/i18n'
 import { useUi } from '../../store/ui'
-import { formatDateTime, useAdminResource } from './shared'
+import { AdminLoading, formatDateTime, useAdminResource } from './shared'
 
 const STATUS_KEYS = {
   active: 'blog.admin.preview_status_active',
@@ -124,7 +124,9 @@ export function PreviewLinkSection({ post }: { post: BlogPostAdminDetail }) {
             </p>
           </div>
         )}
-        {tokens.error ? (
+        {tokens.loading ? (
+          <AdminLoading />
+        ) : tokens.error ? (
           <p className="text-[length:var(--text-11)] text-[var(--danger)]" role="alert">{tokens.error}</p>
         ) : items.length === 0 ? (
           <p className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('blog.admin.preview_empty')}</p>

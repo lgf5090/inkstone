@@ -10,6 +10,17 @@ import { useNotes } from '../../store/notes'
 import { useUi } from '../../store/ui'
 import { captureBlogSnapshot } from './snapshot'
 import { useBlogNoteStatus } from './status'
+import type { BlogRenderSnapshot } from '@shared/blog/model'
+
+function notifySnapshotWarnings(snapshot: BlogRenderSnapshot): boolean {
+  if (snapshot.warnings.length === 0) return false
+  useUi.getState().toast({
+    title: t('blog.admin.snapshot_partial'),
+    description: snapshot.warnings.join('\n'),
+    tone: 'warning',
+  })
+  return true
+}
 
 async function unpublishByNote(noteId: string): Promise<void> {
   try {
@@ -24,8 +35,10 @@ async function unpublishByNote(noteId: string): Promise<void> {
 async function saveNoteContent(noteId: string, transform: (content: string) => string): Promise<string> {
   const open = useNotes.getState().contents[noteId]
   if (open !== undefined) {
-    const next = transform(open)
-    if (next !== open) {
+    await useNotes.getState().flush({ immediate: true })
+    const current = useNotes.getState().contents[noteId] ?? open
+    const next = transform(current)
+    if (next !== current) {
       useNotes.getState().editContent(noteId, next)
       await useNotes.getState().flush({ immediate: true })
     }
@@ -121,10 +134,12 @@ export async function publishNoteToBlog(
     const snapshot = await captureBlogSnapshot(noteId, content)
     await api.blog.publish(noteId, snapshot)
     const scheduled = options.publishedAt && Date.parse(options.publishedAt) > Date.now()
-    ui.toast({
-      title: scheduled ? t('blog.admin.post_scheduled') : t('notes.published_to_blog'),
-      tone: 'success',
-    })
+    if (!notifySnapshotWarnings(snapshot)) {
+      ui.toast({
+        title: scheduled ? t('blog.admin.post_scheduled') : t('notes.published_to_blog'),
+        tone: 'success',
+      })
+    }
     void useBlogNoteStatus.getState().reload()
     return true
   } catch (error) {
@@ -153,6 +168,7 @@ export async function refreshBlogSnapshot(noteId: string): Promise<boolean> {
     if (meta.type === 'page') return false
     const snapshot = await captureBlogSnapshot(noteId, content)
     await api.blog.publish(noteId, snapshot)
+    notifySnapshotWarnings(snapshot)
     return true
   } catch (error) {
     ui.toast({

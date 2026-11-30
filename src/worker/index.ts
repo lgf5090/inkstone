@@ -118,6 +118,18 @@ export default {
       // reminder is cheap, and the sweep deduplicates by the reader's own local hour, so the fires that
       // follow find their deliveries already claimed.
       const subscriptionTick = sweepSubscriptions(env, event.scheduledTime)
+      const blogScheduleTick = import('./blog/store')
+        .then(({ sweepDueScheduledBlogPosts }) => sweepDueScheduledBlogPosts(env.DB, event.scheduledTime))
+        .catch((error) => {
+          console.warn('[inkstone] blog schedule sweep failed:', (error as Error).message)
+          return 0
+        })
+      const newsletterCampaignTick = import('./blog/newsletter-campaign')
+        .then(({ processNewsletterCampaigns }) => processNewsletterCampaigns(env, event.scheduledTime))
+        .catch((error) => {
+          console.warn('[inkstone] newsletter campaign sweep failed:', error instanceof Error ? error.message : String(error))
+          return 0
+        })
       const musicScrobbleTick = drainMusicScrobbles(env, event.scheduledTime).catch((error) => {
         console.warn('[inkstone] Music scrobble drain failed:', (error as Error).message)
         return null
@@ -244,7 +256,7 @@ export default {
         return null
       })
       if (!isDrainFire(event.scheduledTime)) {
-        await Promise.all([assistantTick, subscriptionTick, musicScrobbleTick, podcastUpdateTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, memoWebhookTick, noteWebhookTick, projectRetentionTick, memoTrashTick, memoFileGrantTick, memoImportTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, shortlinksTick, scriptshubRetentionTick, githubExportRetentionTick, compareTick, clouddriveTick])
+        await Promise.all([assistantTick, subscriptionTick, blogScheduleTick, newsletterCampaignTick, musicScrobbleTick, podcastUpdateTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, memoWebhookTick, noteWebhookTick, projectRetentionTick, memoTrashTick, memoFileGrantTick, memoImportTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, shortlinksTick, scriptshubRetentionTick, githubExportRetentionTick, compareTick, clouddriveTick])
         return
       }
       const drains: Promise<unknown>[] = [
@@ -301,7 +313,7 @@ export default {
             })(),
           ]
         : []
-      await Promise.all([...drains, ...heavy, subscriptionTick, musicScrobbleTick, podcastUpdateTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, noteWebhookTick, projectRetentionTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, shortlinksTick, scriptshubRetentionTick, githubExportRetentionTick, clouddriveTick])
+      await Promise.all([...drains, ...heavy, subscriptionTick, blogScheduleTick, newsletterCampaignTick, musicScrobbleTick, podcastUpdateTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, noteWebhookTick, projectRetentionTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, shortlinksTick, scriptshubRetentionTick, githubExportRetentionTick, clouddriveTick])
     })())
   },
 

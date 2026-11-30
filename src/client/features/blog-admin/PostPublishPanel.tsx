@@ -12,6 +12,7 @@ import { navigateToPath } from '../../lib/app-history'
 import { useUi } from '../../store/ui'
 import { MediaPicker } from './MediaPicker'
 import { PreviewLinkSection } from './PreviewLinkSection'
+import { PostRevisionsSection } from './PostRevisionsSection'
 import { saveDetailsInOrder } from './save-details'
 import { PostStatusBadge, formatDateTime, useAdminResource } from './shared'
 
@@ -163,7 +164,10 @@ export function PostPublishPanel({
           ...(password.trim() ? { password } : {}),
           ...(clearPassword ? { clearPassword: true } : {}),
         }),
-        () => updateNoteBlogMeta(noteId, { tags: tagNames }),
+        () => updateNoteBlogMeta(noteId, {
+          tags: tagNames,
+          ...(password.trim() ? { protected: true } : clearPassword ? { protected: false } : {}),
+        }),
       ))) return false
       setPassword('')
       setClearPassword(false)
@@ -265,7 +269,7 @@ export function PostPublishPanel({
     }
   }
 
-  publishRef.current = publishNow
+  publishRef.current = post.status === 'published' || post.status === 'scheduled' ? refresh : publishNow
   if (saveDetailsRef) saveDetailsRef.current = () => saveDetails(true)
 
   const chooseCover = (item: BlogMediaItem) => {
@@ -339,6 +343,10 @@ export function PostPublishPanel({
 
       <PreviewLinkSection post={post} />
 
+      {(post.status === 'published' || post.status === 'scheduled') && post.contentHash && (
+        <PostRevisionsSection postId={post.id} currentHash={post.contentHash} onRestored={onChanged} />
+      )}
+
       {post.status !== 'published' && (
       <section>
         <SectionLabel>{t('blog.admin.schedule')}</SectionLabel>
@@ -396,7 +404,7 @@ export function PostPublishPanel({
           {coverUrl ? (
             <div className="relative overflow-hidden rounded-[var(--r-md)]">
               <img src={coverUrl} alt="" className="aspect-[16/9] w-full object-cover" />
-              <button type="button" onClick={() => { setCoverAssetId(''); setCoverUrl('') }} className="absolute right-1.5 top-1.5 rounded-full bg-black/60 p-1 text-white" aria-label={t('blog.admin.remove_cover')}>
+              <button type="button" onClick={() => { setCoverAssetId(''); setCoverUrl('') }} className="absolute right-1.5 top-1.5 rounded-full bg-[var(--scrim-strong)] p-1 text-[var(--on-scrim)]" aria-label={t('blog.admin.remove_cover')}>
                 <X size={12} />
               </button>
             </div>

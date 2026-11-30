@@ -6,6 +6,10 @@ import type {
 } from '@shared/blog/model'
 import { sha256Hex } from '../lib/encoding'
 import { newId } from '../lib/id'
+import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
+import { BlogError } from './errors'
+
+const MAX_PENDING_COMMENTS = 100
 
 export interface DiscussionSettings {
   enabled: boolean
@@ -66,16 +70,43 @@ export async function listApprovedComments(
   db: D1Database,
   userId: string,
   postId: string,
-): Promise<PublicBlogComment[]> {
-  const { results } = await db
-    .prepare(
+  page = 1,
+  limit = 20,
+): Promise<{ items: PublicBlogComment[]; total: number; page: number; limit: number }> {
+  const safeLimit = Math.min(Math.max(limit, 1), 50)
+  const safePage = Math.max(page, 1)
+  const offset = (safePage - 1) * safeLimit
+  const [roots, count] = await Promise.all([
+    db.prepare(
       `SELECT id, parent_id, author_name, author_url, content, created_at
        FROM blog_comments
        WHERE user_id = ?1 AND post_id = ?2 AND status = 'approved' AND deleted_at IS NULL
+         AND parent_id IS NULL
+       ORDER BY created_at, id LIMIT ?3 OFFSET ?4`,
+    ).bind(userId, postId, safeLimit, offset).all<{
+      id: string
+      parent_id: string | null
+      author_name: string
+      author_url: string
+      content: string
+      created_at: number
+    }>(),
+    db.prepare(
+      `SELECT COUNT(*) AS total FROM blog_comments
+       WHERE user_id = ?1 AND post_id = ?2 AND status = 'approved' AND deleted_at IS NULL
+         AND parent_id IS NULL`,
+    ).bind(userId, postId).first<{ total: number }>(),
+  ])
+  const items = roots.results.map(publicComment)
+  if (items.length > 0) {
+    const placeholders = items.map((_, index) => `?${index + 3}`).join(', ')
+    const replies = await db.prepare(
+      `SELECT id, parent_id, author_name, author_url, content, created_at
+       FROM blog_comments
+       WHERE user_id = ?1 AND post_id = ?2 AND status = 'approved' AND deleted_at IS NULL
+         AND parent_id IN (${placeholders})
        ORDER BY created_at, id`,
-    )
-    .bind(userId, postId)
-    .all<{
+    ).bind(userId, postId, ...items.map((item) => item.id)).all<{
       id: string
       parent_id: string | null
       author_name: string
@@ -83,16 +114,13 @@ export async function listApprovedComments(
       content: string
       created_at: number
     }>()
-  const byId = new Map<string, PublicBlogComment>()
-  const roots: PublicBlogComment[] = []
-  for (const row of results) {
-    const node = publicComment(row)
-    byId.set(node.id, node)
-    const parent = node.parentId ? byId.get(node.parentId) : undefined
-    if (parent) parent.replies.push(node)
-    else roots.push(node)
+    const byId = new Map(items.map((item) => [item.id, item]))
+    for (const row of replies.results) {
+      const parent = row.parent_id ? byId.get(row.parent_id) : undefined
+      if (parent) parent.replies.push(publicComment(row))
+    }
   }
-  return roots
+  return { items, total: count?.total ?? 0, page: safePage, limit: safeLimit }
 }
 
 export interface CreateCommentInput {
@@ -113,18 +141,18 @@ export async function createBlogComment(
   settings: DiscussionSettings,
   now = Date.now(),
 ): Promise<{ status: BlogCommentStatus; comment: PublicBlogComment | null }> {
-  if (!settings.enabled) throw new Error('comment_closed')
+  if (!settings.enabled) throw new BlogError('comment_closed')
   const authorName = input.authorName.trim().slice(0, 80)
   const email = input.email.trim()
   const url = input.url.trim().slice(0, 300)
   const content = input.content.trim()
-  if (!content) throw new Error('comment_invalid')
-  if (content.length > settings.maxLength) throw new Error('comment_too_long')
-  if (settings.requireNameEmail && !authorName) throw new Error('comment_invalid')
-  if (settings.requireNameEmail && !isEmail(email)) throw new Error('comment_invalid')
-  if (email && !isEmail(email)) throw new Error('comment_invalid')
-  if (url && !isHttpUrl(url)) throw new Error('comment_invalid')
-  if (input.parentId && !settings.allowReplies) throw new Error('comment_replies_disabled')
+  if (!content) throw new BlogError('comment_invalid')
+  if (content.length > settings.maxLength) throw new BlogError('comment_too_long')
+  if (settings.requireNameEmail && !authorName) throw new BlogError('comment_invalid')
+  if (settings.requireNameEmail && !isEmail(email)) throw new BlogError('comment_invalid')
+  if (email && !isEmail(email)) throw new BlogError('comment_invalid')
+  if (url && !isHttpUrl(url)) throw new BlogError('comment_invalid')
+  if (input.parentId && !settings.allowReplies) throw new BlogError('comment_replies_disabled')
   if (input.parentId) {
     const parent = await db
       .prepare(
@@ -133,17 +161,27 @@ export async function createBlogComment(
       )
       .bind(userId, postId, input.parentId)
       .first<{ id: string }>()
-    if (!parent) throw new Error('comment_parent_missing')
+    if (!parent) throw new BlogError('comment_parent_missing')
   }
 
   const ipHash = await sha256Hex(`${input.ip}|${userId}|blog-comment-ip`)
   const userAgentHash = await sha256Hex(`${input.userAgent.slice(0, 512)}|${userId}`)
-  const since = now - 60 * 60 * 1000
-  const recent = await db
-    .prepare(`SELECT COUNT(*) AS total FROM blog_comments WHERE user_id = ?1 AND ip_hash = ?2 AND created_at >= ?3`)
-    .bind(userId, ipHash, since)
-    .first<{ total: number }>()
-  if ((recent?.total ?? 0) >= settings.rateLimitPerHour) throw new Error('comment_rate_limited')
+  await assertAttemptBudget(
+    () => consumeAttemptBudget(db, [{
+      key: `blog-comment:${userId}:${ipHash}`,
+      maxAttempts: settings.rateLimitPerHour,
+      windowMs: 60 * 60 * 1000,
+      lockMs: 15 * 60 * 1000,
+    }]),
+    'comment_rate_limited',
+  )
+  if (settings.requireApproval) {
+    const pending = await db
+      .prepare(`SELECT COUNT(*) AS total FROM blog_comments WHERE user_id = ?1 AND status = 'pending' AND deleted_at IS NULL`)
+      .bind(userId)
+      .first<{ total: number }>()
+    if ((pending?.total ?? 0) >= MAX_PENDING_COMMENTS) throw new BlogError('comment_queue_full')
+  }
 
   const emailHash = email ? await sha256Hex(`${userId}|${email.toLowerCase()}`) : ''
   const id = newId()

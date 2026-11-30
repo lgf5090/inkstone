@@ -41,6 +41,7 @@ import type {
   AdminBlogComment,
   BlogAdminOverview,
   BlogNewsletterList,
+  BlogNewsletterCampaign,
   BlogCommentStatus,
   BlogAlbumPhoto,
   BlogAuditEntry,
@@ -55,6 +56,7 @@ import type {
   BlogPostAdminDetail,
   BlogPostAdminItem,
   BlogPostRow,
+  BlogPostRevision,
   BlogPreviewToken,
   BlogRedirectItem,
   BlogRenderSnapshot,
@@ -227,6 +229,17 @@ import { getLocale, t, translateApiError, translateAssistantMessage } from './i1
 
 
 export const CLIENT_ID = randomLocalId()
+
+const BLOG_SETTINGS_CACHE_MS = 5_000
+let blogSettingsCache: { data: BlogSettings; expiresAt: number } | null = null
+let blogSettingsInflight: Promise<BlogSettings> | null = null
+let blogSettingsEpoch = 0
+
+export function clearBlogSettingsCache(): void {
+  blogSettingsEpoch++
+  blogSettingsCache = null
+  blogSettingsInflight = null
+}
 
 /**
  * A list as the organizer page reads it: the shared shape plus where it sits.
@@ -1087,6 +1100,13 @@ export const api = {
         `/api/blog/admin/posts/${encodeURIComponent(postId)}/preview-tokens/${encodeURIComponent(hash)}`,
         { method: 'DELETE' },
       ),
+    revisions: (postId: string) =>
+      request<{ items: BlogPostRevision[] }>(`/api/blog/admin/posts/${encodeURIComponent(postId)}/revisions`),
+    restoreRevision: (postId: string, contentHash: string) =>
+      request<BlogPostRow>(`/api/blog/admin/posts/${encodeURIComponent(postId)}/revisions/${encodeURIComponent(contentHash)}/restore`, {
+        method: 'POST',
+        body: {},
+      }),
     publish: (noteId: string, snapshot: BlogRenderSnapshot) =>
       request<BlogPostRow>(`/api/blog/admin/posts/${encodeURIComponent(noteId)}/publish`, {
         method: 'POST',
@@ -1099,9 +1119,27 @@ export const api = {
         body: {},
       }),
     settings: {
-      get: () => request<BlogSettings>('/api/blog/admin/settings'),
-      patch: (key: BlogSettingKey, value: unknown) =>
-        request<BlogSettings>('/api/blog/admin/settings', { method: 'PATCH', body: { key, value } }),
+      get: () => {
+        if (blogSettingsCache && blogSettingsCache.expiresAt > Date.now()) return Promise.resolve(blogSettingsCache.data)
+        if (blogSettingsInflight) return blogSettingsInflight
+        const epoch = blogSettingsEpoch
+        const task = request<BlogSettings>('/api/blog/admin/settings').then((data) => {
+          if (epoch === blogSettingsEpoch) blogSettingsCache = { data, expiresAt: Date.now() + BLOG_SETTINGS_CACHE_MS }
+          return data
+        }).finally(() => {
+          if (epoch === blogSettingsEpoch) blogSettingsInflight = null
+        })
+        blogSettingsInflight = task
+        return task
+      },
+      patch: (key: BlogSettingKey, value: unknown) => {
+        clearBlogSettingsCache()
+        const epoch = blogSettingsEpoch
+        return request<BlogSettings>('/api/blog/admin/settings', { method: 'PATCH', body: { key, value } }).then((data) => {
+          if (epoch === blogSettingsEpoch) blogSettingsCache = { data, expiresAt: Date.now() + BLOG_SETTINGS_CACHE_MS }
+          return data
+        })
+      },
     },
     musicLibrary: () => request<BlogMusicLibrarySummary>('/api/blog/admin/music/library'),
     comments: {
@@ -1134,6 +1172,12 @@ export const api = {
           `/api/blog/admin/newsletter/subscribers/${encodeURIComponent(id)}/confirm-link`,
           { method: 'POST', body: {} },
         ),
+      remove: (id: string) =>
+        request<{ ok: true }>(`/api/blog/admin/newsletter/subscribers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+      campaigns: () =>
+        request<{ items: BlogNewsletterCampaign[] }>('/api/blog/admin/newsletter/campaigns'),
+      createCampaign: (input: { subject: string; content: string; postId?: string | null }) =>
+        request<BlogNewsletterCampaign>('/api/blog/admin/newsletter/campaigns', { method: 'POST', body: input }),
       exportCsv: async (params: { status?: string; q?: string } = {}) => {
         const { response, filename } = await fetchDownload(
           `/api/blog/admin/newsletter/subscribers/export${toQuery(params)}`,
@@ -1161,6 +1205,12 @@ export const api = {
       },
       remove: (id: string) =>
         request<{ ok: true }>(`/api/blog/admin/media/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+      removeMany: (ids: string[]) =>
+        request<{ deleted: string[]; failed: Array<{ id: string; code: string }> }>('/api/blog/admin/media/bulk-delete', {
+          method: 'POST',
+          body: { ids },
+          timeoutMs: 60_000,
+        }),
     },
     pages: {
       list: () => request<{ items: BlogPageItem[] }>('/api/blog/admin/pages'),
@@ -1169,7 +1219,7 @@ export const api = {
         request<BlogPageItem>(`/api/blog/admin/pages/by-note/${encodeURIComponent(noteId)}`),
       create: (input: { title: string; slug?: string; kind?: string; body: string; publish: boolean }) =>
         request<BlogPageItem>('/api/blog/admin/pages', { method: 'POST', body: input }),
-      update: (id: string, input: { title: string; slug?: string; kind?: string; body: string; publish: boolean }) =>
+      update: (id: string, input: { title: string; slug?: string; kind?: string; body?: string; publish: boolean }) =>
         request<BlogPageItem>(`/api/blog/admin/pages/${encodeURIComponent(id)}`, { method: 'PATCH', body: input }),
       remove: (id: string) =>
         request<{ ok: true }>(`/api/blog/admin/pages/${encodeURIComponent(id)}`, { method: 'DELETE' }),
@@ -1178,10 +1228,10 @@ export const api = {
           method: 'POST',
           body: { noteId },
         }),
-      publish: (id: string, published: boolean) =>
+      publish: (id: string, published: boolean, publishedAt?: number) =>
         request<BlogPageItem>(`/api/blog/admin/pages/${encodeURIComponent(id)}/publish`, {
           method: 'POST',
-          body: { published },
+          body: { published, ...(publishedAt === undefined ? {} : { publishedAt }) },
         }),
     },
     collections: {
@@ -1240,10 +1290,13 @@ export const api = {
       purge: () => request<{ configured: boolean; purged: boolean; message?: string }>('/api/blog/admin/tools/purge', { method: 'POST', body: {} }),
       exportData: () => request<Record<string, unknown>>('/api/blog/admin/export'),
       importData: (data: Record<string, unknown>) =>
-        request<{ ok: true; settings: number; redirects: number }>('/api/blog/admin/import', {
+        request<{ ok: true; settings: number; redirects: number; skipped?: number }>('/api/blog/admin/import', {
           method: 'POST',
           body: data,
           timeoutMs: 60_000,
+        }).then((result) => {
+          if (result.settings > 0) clearBlogSettingsCache()
+          return result
         }),
     },
     account: {
