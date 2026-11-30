@@ -108,4 +108,23 @@ describe('a task’s history', () => {
     expect(alert!.textContent).toContain('The connection went away')
     expect(view.container.textContent).not.toContain(t('todo.history.empty'))
   })
+
+  it('retries a failed read without reopening the editor', async () => {
+    service.failure = new Error('offline')
+    view = renderElement(createElement(TaskHistory, { taskId: 't1' }))
+    await act(async () => { toggle(view!.container).click(); await Promise.resolve() })
+    await settle()
+    expect(view.container.textContent).toContain(t('todo.history.error'))
+
+    service.failure = null
+    service.events = [{ id: 'e1', kind: 'born', fromStatus: null, toStatus: 'todo', at: 1 }]
+    const retry = [...view.container.querySelectorAll<HTMLButtonElement>('button')]
+      .find((entry) => (entry.textContent ?? '').trim() === t('common.retry'))!
+    await act(async () => { retry.click(); await Promise.resolve() })
+    await settle()
+
+    expect(service.calls).toBe(2)
+    expect(view.container.textContent).not.toContain(t('todo.history.error'))
+    expect(view.container.querySelector('ol')).not.toBeNull()
+  })
 })

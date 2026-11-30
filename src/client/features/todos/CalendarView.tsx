@@ -34,7 +34,7 @@ import {
   type WeekStartDay,
 } from '../../lib/time'
 import { useTodos } from './store'
-import { FINE_POINTER_QUERY, TODO_DRAG_TYPE, isTodoTaskDrag, readTodoTaskDrag } from './TaskCard'
+import { FINE_POINTER_QUERY, TODO_DRAG_GROUP_TYPE, TODO_DRAG_TYPE, isTodoTaskDrag, pickedTodoGroup, readTodoTaskDropIds } from './TaskCard'
 import { taskColorOf } from './task-face'
 import {
   allDayTasksForDay,
@@ -137,9 +137,17 @@ function timeOf(task: TodoTask, timezone: string): string | null {
   return minute.endsWith('T23:59') ? null : minute.slice(11)
 }
 
+function startTaskDrag(event: React.DragEvent, taskId: string, rows: readonly TodoTask[]): void {
+  event.dataTransfer.setData(TODO_DRAG_TYPE, taskId)
+  event.dataTransfer.effectAllowed = 'move'
+  const group = pickedTodoGroup(taskId, rows)
+  if (group.length > 0) event.dataTransfer.setData(TODO_DRAG_GROUP_TYPE, JSON.stringify(group))
+}
+
 /** A chip is one task on one day; a bar is one task across several. Both open the task. */
-function TaskChip({ task, color, time, dragEnabled, onOpen }: {
+function TaskChip({ task, rows, color, time, dragEnabled, onOpen }: {
   task: TodoTask
+  rows: readonly TodoTask[]
   color: string
   time: string | null
   dragEnabled: boolean
@@ -149,10 +157,7 @@ function TaskChip({ task, color, time, dragEnabled, onOpen }: {
     <button
       type="button"
       draggable={dragEnabled ? true : undefined}
-      onDragStart={(event) => {
-        event.dataTransfer.setData(TODO_DRAG_TYPE, task.id)
-        event.dataTransfer.effectAllowed = 'move'
-      }}
+      onDragStart={(event) => startTaskDrag(event, task.id, rows)}
       onClick={onOpen}
       title={task.title}
       className="flex w-full min-w-0 items-center gap-1 rounded-[var(--r-xs)] px-0.5 py-px text-left transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
@@ -165,8 +170,9 @@ function TaskChip({ task, color, time, dragEnabled, onOpen }: {
 }
 
 /** The bar a task covering several days draws across one week's columns. */
-function SpanRow({ bar, color, weekStart, weekEnd, timezone, dragEnabled, onOpen }: {
+function SpanRow({ bar, rows, color, weekStart, weekEnd, timezone, dragEnabled, onOpen }: {
   bar: SpanBar
+  rows: readonly TodoTask[]
   color: string
   weekStart: string
   weekEnd: string
@@ -186,10 +192,7 @@ function SpanRow({ bar, color, weekStart, weekEnd, timezone, dragEnabled, onOpen
     <button
       type="button"
       draggable={dragEnabled ? true : undefined}
-      onDragStart={(event) => {
-        event.dataTransfer.setData(TODO_DRAG_TYPE, bar.task.id)
-        event.dataTransfer.effectAllowed = 'move'
-      }}
+      onDragStart={(event) => startTaskDrag(event, bar.task.id, rows)}
       onClick={onOpen}
       title={bar.task.title}
       data-calendar-span={bar.task.id}
@@ -285,8 +288,8 @@ function MonthWeek({ cells, tasks, lists, timezone, compact, almanac, display, d
                 if (!isTodoTaskDrag(event)) return
                 event.preventDefault()
                 setDropKey(null)
-                const dragged = readTodoTaskDrag(event)
-                if (dragged) onReschedule(dragged, cell.key)
+                const draggedIds = readTodoTaskDropIds(event)
+                for (const draggedId of draggedIds) onReschedule(draggedId, cell.key)
               }}
               className={cn(
                 'group relative flex min-w-0 flex-col gap-0.5 rounded-[var(--r-md)] border p-1',
@@ -331,7 +334,7 @@ function MonthWeek({ cells, tasks, lists, timezone, compact, almanac, display, d
               {cell.inMonth && (
                 <button
                   type="button"
-                  aria-label={t('todo.calendar.add_on_day')}
+                  aria-label={t('todo.calendar.add_on_day_aria', { date: formatDateKey(cell.key) })}
                   onClick={() => onAdd(cell.key)}
                   /* A finger has no hover, so below `md` the plus is drawn rather than revealed — and
                      at a thumb's size rather than a mouse's. The pseudo-element widens the target to
@@ -356,6 +359,7 @@ function MonthWeek({ cells, tasks, lists, timezone, compact, almanac, display, d
                     <TaskChip
                       key={task.id}
                       task={task}
+                      rows={tasks}
                       color={taskColorOf(task, lists)}
                       time={timeOf(task, timezone)}
                       dragEnabled={dragEnabled}
@@ -386,6 +390,7 @@ function MonthWeek({ cells, tasks, lists, timezone, compact, almanac, display, d
             <SpanRow
               key={bar.task.id}
               bar={bar}
+              rows={tasks}
               color={taskColorOf(bar.task, lists)}
               weekStart={weekKeys[0]!}
               weekEnd={weekKeys[weekKeys.length - 1]!}
@@ -538,8 +543,8 @@ function WeekTimeGrid({ week, tasks, lists, timezone, todayKey, now, dragEnabled
                 if (!isTodoTaskDrag(event)) return
                 event.preventDefault()
                 setDropKey(null)
-                const dragged = readTodoTaskDrag(event)
-                if (dragged) onReschedule(dragged, day.key, null)
+                const draggedIds = readTodoTaskDropIds(event)
+                for (const draggedId of draggedIds) onReschedule(draggedId, day.key, null)
               }}
             >
               {allDay.slice(0, 3).map((task) => (
@@ -547,10 +552,7 @@ function WeekTimeGrid({ week, tasks, lists, timezone, todayKey, now, dragEnabled
                   key={task.id}
                   type="button"
                   draggable={dragEnabled ? true : undefined}
-                  onDragStart={(event) => {
-                    event.dataTransfer.setData(TODO_DRAG_TYPE, task.id)
-                    event.dataTransfer.effectAllowed = 'move'
-                  }}
+                  onDragStart={(event) => startTaskDrag(event, task.id, tasks)}
                   onClick={() => onOpenTask(task)}
                   className="flex min-w-0 items-center gap-1 rounded-[var(--r-xs)] px-1 py-0.5 text-left text-[length:var(--text-10)] hover:bg-[var(--bg-hover)]"
                   style={{ backgroundColor: `color-mix(in oklab, ${taskColorOf(task, lists)} 14%, transparent)` }}
@@ -616,8 +618,8 @@ function WeekTimeGrid({ week, tasks, lists, timezone, todayKey, now, dragEnabled
                   const rect = event.currentTarget.getBoundingClientRect()
                   const hour = Math.max(0, Math.min(23, Math.floor(((event.clientY - rect.top) / rect.height) * 24)))
                   setDropKey(null)
-                  const dragged = readTodoTaskDrag(event)
-                  if (dragged) onReschedule(dragged, day.key, hour)
+                  const draggedIds = readTodoTaskDropIds(event)
+                  for (const draggedId of draggedIds) onReschedule(draggedId, day.key, hour)
                 }}
               >
                 {Array.from({ length: slotCountFor(zoom) }, (_, index) => minuteForSlot(zoom, index)).map((minute) => (
@@ -659,10 +661,7 @@ function WeekTimeGrid({ week, tasks, lists, timezone, todayKey, now, dragEnabled
                     type="button"
                     draggable={dragEnabled ? true : undefined}
                     data-calendar-block={block.task.id}
-                    onDragStart={(event) => {
-                      event.dataTransfer.setData(TODO_DRAG_TYPE, block.task.id)
-                      event.dataTransfer.effectAllowed = 'move'
-                    }}
+                    onDragStart={(event) => startTaskDrag(event, block.task.id, tasks)}
                     onClick={() => onOpenTask(block.task)}
                     title={block.task.title}
                     className="absolute z-[var(--z-sticky)] flex flex-col overflow-hidden rounded-[var(--r-xs)] px-1 py-0.5 text-left text-[length:var(--text-10)] shadow-[var(--shadow-xs)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
@@ -705,7 +704,6 @@ export function CalendarView() {
   const display = useMemo(() => resolveDisplay(prefs, locale), [prefs, locale])
   const almanac = useAlmanac(display.lunar || display.festivals)
   const weekdayLabels = useMemo(() => narrowWeekdayLabels(locale, weekStart), [locale, weekStart])
-  const todayKey = useMemo(() => localDate(Date.now(), timezone), [timezone])
 
   const [mode, setMode] = useState<CalendarMode>('month')
   /**
@@ -714,7 +712,8 @@ export function CalendarView() {
    * line that does not move is worse than no line at all — it is a claim about the present that is
    * quietly an hour old. One tick a minute is finer than the line is drawn.
    */
-  const now = useNow(NOW_TICK_MS, mode === 'week')
+  const now = useNow(NOW_TICK_MS)
+  const todayKey = localDate(now, timezone)
   /**
    * How finely the week's hour axis is divided. A reading of the axis, not a setting: it is not
    * persisted and does not travel with the account, so switching a device cannot surprise the reader

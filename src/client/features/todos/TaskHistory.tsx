@@ -18,6 +18,7 @@ import type { TaskEvent, TaskStatus } from '@shared/todos/model'
 import { api } from '../../lib/api'
 import { localeTag, t, type MessageKey } from '../../lib/i18n'
 import { LoadingBlock } from '../../components/feedback'
+import { Button } from '../../components/primitives'
 
 /** The words each status is read as, the same ones the board's columns and the group headings use. */
 const STATUS_KEYS: Record<TaskStatus, MessageKey> = {
@@ -58,6 +59,7 @@ function HistoryRow({ event }: { event: TaskEvent }) {
 export function TaskHistory({ taskId }: { taskId: string }) {
   const [open, setOpen] = useState(false)
   const [state, setState] = useState<HistoryState>({ status: 'idle' })
+  const [revision, setRevision] = useState(0)
   const panelId = useId()
   /**
    * Which task this component has already asked about.
@@ -82,7 +84,12 @@ export function TaskHistory({ taskId }: { taskId: string }) {
         if (live) setState({ status: 'error', message: failure instanceof Error ? failure.message : String(failure) })
       })
     return () => { live = false }
-  }, [open, taskId])
+  }, [open, taskId, revision])
+
+  const retry = (): void => {
+    asked.current = null
+    setRevision((value) => value + 1)
+  }
 
   return (
     <section className="flex flex-col gap-1.5">
@@ -100,10 +107,13 @@ export function TaskHistory({ taskId }: { taskId: string }) {
         <div id={panelId} className="rounded-[var(--r-md)] border border-[var(--border-subtle)] px-2 py-1">
           {state.status === 'loading' && <LoadingBlock />}
           {state.status === 'error' && (
-            <p role="alert" className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
-              {t('todo.history.error')}
-              <span className="mt-0.5 block break-words text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{state.message}</span>
-            </p>
+            <div role="alert" className="flex flex-wrap items-center gap-2 text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
+              <span>
+                {t('todo.history.error')}
+                <span className="mt-0.5 block break-words text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{state.message}</span>
+              </span>
+              <Button size="sm" variant="ghost" onClick={retry}>{t('common.retry')}</Button>
+            </div>
           )}
           {state.status === 'ready' && (state.events.length === 0
             ? <p className="text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{t('todo.history.empty')}</p>

@@ -34,6 +34,16 @@ const server = vi.hoisted(() => ({
   releaseCreate: null as null | (() => void),
 }))
 
+const overlay = vi.hoisted(() => ({ answer: false, calls: 0 }))
+
+vi.mock('../../components/overlay', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../components/overlay')>()),
+  confirm: async () => {
+    overlay.calls += 1
+    return overlay.answer
+  },
+}))
+
 const EMPTY_COUNTS = { inbox: 0, today: 0, upcoming: 0, overdue: 0, all: 0, completed: 0, starred: 0, byList: {}, byTag: {} }
 
 vi.mock('../../lib/api', () => ({
@@ -113,6 +123,8 @@ beforeEach(async () => {
   server.failUpdate = false
   server.holdCreate = false
   server.releaseCreate = null
+  overlay.answer = false
+  overlay.calls = 0
   server.rows.set('a', task('a', 'File the return'))
   useTodos.setState(original, true)
 })
@@ -187,6 +199,83 @@ function saveButton(): HTMLButtonElement {
   return button
 }
 
+function cancelButton(): HTMLButtonElement {
+  const button = [...panel().querySelectorAll<HTMLButtonElement>('button')]
+    .find((entry) => (entry.textContent ?? '').trim() === t('todo.action.cancel'))
+  if (!button) throw new Error('the editor offers no cancel button')
+  return button
+}
+
+describe('closing an edited draft', () => {
+  it('asks before discarding changes and stays when the answer is no', async () => {
+    await mountEditor(server.rows.get('a')!)
+    typeInto(titleField(), 'File the return early')
+
+    await act(async () => { cancelButton().click() })
+    await flush()
+
+    expect(overlay.calls).toBe(1)
+    expect(useTodos.getState().editorOpen).toBe(true)
+    expect(titleField().value).toBe('File the return early')
+  })
+
+  it('closes when the reader confirms the discard', async () => {
+    overlay.answer = true
+    await mountEditor(server.rows.get('a')!)
+    typeInto(titleField(), 'File the return early')
+
+    await act(async () => { cancelButton().click() })
+    await flush()
+
+    expect(overlay.calls).toBe(1)
+    expect(useTodos.getState().editorOpen).toBe(false)
+  })
+
+  it('closes a clean editor without asking', async () => {
+    await mountEditor(server.rows.get('a')!)
+
+    await act(async () => { cancelButton().click() })
+    await flush()
+
+    expect(overlay.calls).toBe(0)
+    expect(useTodos.getState().editorOpen).toBe(false)
+  })
+
+  it('cannot be dismissed while a create is in flight', async () => {
+    server.holdCreate = true
+    await mountDraft({ title: 'Buy stamps' })
+    const field = titleField()
+    act(() => { field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    await flush()
+
+    expect(cancelButton().disabled).toBe(true)
+    const close = panel().querySelector<HTMLButtonElement>(`button[aria-label="${t('common.close')}"]`)!
+    act(() => { close.click() })
+    await flush()
+    expect(useTodos.getState().editorOpen).toBe(true)
+
+    await act(async () => {
+      server.releaseCreate?.()
+      await new Promise((resolve) => { setTimeout(resolve, 0) })
+    })
+    expect(useTodos.getState().editorOpen).toBe(false)
+  })
+})
+
+describe('the task editor touch targets', () => {
+  it('keeps icon and footer controls finger-sized on a phone', async () => {
+    await mountEditor(server.rows.get('a')!)
+    const star = panel().querySelector<HTMLButtonElement>(`button[aria-label="${t('todo.task.star')}"]`)!
+    const close = panel().querySelector<HTMLButtonElement>(`button[aria-label="${t('common.close')}"]`)!
+    expect(star.className).toContain('size-11')
+    expect(close.className).toContain('size-11')
+    expect(cancelButton().className).toContain('min-h-11')
+    expect(saveButton().className).toContain('min-h-11')
+    const swatch = panel().querySelector<HTMLButtonElement>(`button[aria-label="${t('todo.list.no_color')}"]`)!
+    expect(swatch.className).toContain('before:-inset-2')
+  })
+})
+
 describe('a save the server refused', () => {
   it('keeps the panel open on the draft the reader typed', async () => {
     server.failUpdate = true
@@ -215,6 +304,8 @@ describe('a save the server refused', () => {
     await flush()
 
     expect(server.created).toHaveLength(1)
+    const saving = panel().querySelector<HTMLButtonElement>('button[aria-busy="true"]')
+    expect(saving?.textContent).toContain(t('todo.task.saving'))
 
     await act(async () => {
       server.releaseCreate?.()

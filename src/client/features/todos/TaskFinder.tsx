@@ -8,7 +8,7 @@
  * screen. Three answers are owed and all three are said: a search in flight, one that found nothing, and
  * one that was refused — an empty list would otherwise read as "no such task exists".
  */
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Plus, Search } from 'lucide-react'
 import { t } from '../../lib/i18n'
 import { Button } from '../../components/primitives'
@@ -33,26 +33,44 @@ export function TaskFinder({ findLabel, statusId, excludeIds, onPick }: {
   const [results, setResults] = useState<TaskRef[]>([])
   const [searching, setSearching] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [answeredQuery, setAnsweredQuery] = useState('')
+  const requestId = useRef(0)
+
+  const changeQuery = (value: string): void => {
+    requestId.current += 1
+    setQuery(value)
+    setResults([])
+    setSearching(false)
+    setFailed(false)
+    setAnsweredQuery('')
+  }
 
   const find = async (): Promise<void> => {
     const words = query.trim()
-    if (!words || searching) return
+    if (!words) return
+    const id = ++requestId.current
     setSearching(true)
     setFailed(false)
+    setResults([])
+    setAnsweredQuery('')
     try {
       const excluded = new Set(excludeIds)
       const found = await searchTasks(words)
+      if (id !== requestId.current) return
       setResults(found
         .filter((task) => !excluded.has(task.id))
         .slice(0, FIND_LIMIT)
         .map((task) => ({ id: task.id, title: task.title, status: task.status })))
+      setAnsweredQuery(words)
     } catch (error) {
+      if (id !== requestId.current) return
       // The refusal is said rather than swallowed into the empty case.
       console.warn('[inkstone] The task finder could not search:', error)
       setResults([])
       setFailed(true)
+      setAnsweredQuery(words)
     } finally {
-      setSearching(false)
+      if (id === requestId.current) setSearching(false)
     }
   }
 
@@ -66,7 +84,7 @@ export function TaskFinder({ findLabel, statusId, excludeIds, onPick }: {
           aria-describedby={statusId}
           leading={<Search size={12} />}
           className="min-w-0 flex-1"
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => changeQuery(event.target.value)}
           onKeyDown={(event) => {
             if (event.key !== 'Enter' || isImeComposing(event)) return
             event.preventDefault()
@@ -78,7 +96,7 @@ export function TaskFinder({ findLabel, statusId, excludeIds, onPick }: {
       <p id={statusId} role="status" className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
         {searching && t('common.loading')}
         {!searching && failed && t('todo.toast.failed')}
-        {!searching && !failed && query.trim() && results.length === 0 && t('todo.empty.search')}
+        {!searching && !failed && answeredQuery === query.trim() && query.trim() && results.length === 0 && t('todo.empty.search')}
       </p>
       {results.length > 0 && (
         <ul className="flex flex-col gap-0.5">
@@ -88,8 +106,7 @@ export function TaskFinder({ findLabel, statusId, excludeIds, onPick }: {
                 type="button"
                 onClick={() => {
                   onPick(hit)
-                  setResults([])
-                  setQuery('')
+                  changeQuery('')
                 }}
                 className="flex min-h-9 w-full min-w-0 items-center gap-2 rounded-[var(--r-md)] px-2 text-left text-[length:var(--text-12-5)] hover:bg-[var(--bg-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
               >

@@ -155,6 +155,14 @@ export function readTodoTaskDropIds(event: React.DragEvent): string[] {
   return single ? [single] : []
 }
 
+export function pickedTodoGroup(taskId: string, rows: readonly TodoTask[] = useTodos.getState().tasks): string[] {
+  const state = useTodos.getState()
+  if (!state.selectedIds.has(taskId)) return []
+  const group = rows.filter((entry) => state.selectedIds.has(entry.id)).map((entry) => entry.id)
+  // A group of one is the single row it always was, and "Move 1 items" is not a promise worth painting.
+  return group.length > 1 ? group : []
+}
+
 /** Where the pointer holds the group's label, so it does not sit under the finger and vanish. */
 const DRAG_GHOST_ANCHOR_PX = 12
 
@@ -212,6 +220,13 @@ export async function moveTodoTask(
       tone: 'danger',
     })
   }
+}
+
+export async function moveTodoTaskGroup(
+  ids: readonly string[],
+  placement: { beforeId: string | null; listId?: string | null },
+): Promise<void> {
+  for (const id of ids) await moveTodoTask(id, placement)
 }
 
 /**
@@ -526,13 +541,7 @@ export const TaskCard = memo(function TaskCard({ task, lists, bounds, timezone, 
    * number of writes the drop can make, and the order is the page's own rather than the order the
    * reader happened to tick them in.
    */
-  const pickedGroup = (): string[] => {
-    const state = useTodos.getState()
-    if (!state.selectedIds.has(task.id)) return []
-    const group = state.tasks.filter((entry) => state.selectedIds.has(entry.id)).map((entry) => entry.id)
-    // A group of one is the single row it always was, and "Move 1 items" is not a promise worth painting.
-    return group.length > 1 ? group : []
-  }
+  const pickedGroup = (): string[] => pickedTodoGroup(task.id)
   /**
    * The long press a phone uses to enter selection mode.
    *
@@ -715,6 +724,18 @@ export const TaskCard = memo(function TaskCard({ task, lists, bounds, timezone, 
       })
     : []
 
+  const toggleFromCheckbox = async (event: React.MouseEvent<HTMLButtonElement>): Promise<void> => {
+    const card = event.currentTarget.closest('article')
+    const cards = card?.parentElement ? [...card.parentElement.querySelectorAll('article')] : []
+    const index = card ? cards.indexOf(card) : -1
+    const next = cards[index + 1] ?? cards[Math.max(0, index - 1)]
+    await toggle(task)
+    if (card?.isConnected) return
+    const target = next?.querySelector<HTMLElement>('[data-todo-open]')
+      ?? document.querySelector<HTMLElement>('[data-app-frame]')
+    target?.focus({ preventScroll: true })
+  }
+
   return (
     <article
       data-todo-selected={selected ? '' : undefined}
@@ -891,7 +912,7 @@ export const TaskCard = memo(function TaskCard({ task, lists, bounds, timezone, 
           aria-label={owed
             ? t('todo.a11y.mark_done', { title: task.title })
             : t('todo.a11y.mark_open', { title: task.title })}
-          onClick={() => { void toggle(task) }}
+          onClick={(event) => { void toggleFromCheckbox(event) }}
           className="mt-0.5 flex size-11 shrink-0 items-center justify-center rounded-full transition-transform duration-[var(--dur-fast)] active:scale-90 motion-reduce:transform-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] md:size-7"
         >
           <span
@@ -1130,7 +1151,7 @@ export const TaskCard = memo(function TaskCard({ task, lists, bounds, timezone, 
         {!selectionMode && !compact && (
           <button
             type="button"
-            aria-label={task.starred ? t('todo.task.unstar') : t('todo.task.star')}
+            aria-label={task.starred ? t('todo.task.unstar_named', { title: task.title }) : t('todo.task.star_named', { title: task.title })}
             aria-pressed={task.starred}
             onClick={onStar}
             className={cn(

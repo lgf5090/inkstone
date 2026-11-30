@@ -522,6 +522,7 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { section: 'todo', titleKey: 'assistant.settings.timezone', detailKey: 'assistant.settings.timezone_hint' },
   { section: 'todo', titleKey: 'settings.todo_digest', detailKey: 'settings.todo_digest_hint', termKeys: ['settings.todo_digest_time'] },
   { section: 'todo', titleKey: 'settings.todo_default_remind', detailKey: 'settings.todo_default_remind_hint', termKeys: ['settings.todo_default_remind_none'] },
+  { section: 'todo', titleKey: 'settings.todo_single_key_shortcuts', detailKey: 'settings.todo_single_key_shortcuts_hint' },
   { section: 'todo', titleKey: 'settings.todo_goals', detailKey: 'settings.todo_goals_hint' },
   { section: 'todo', titleKey: 'settings.todo_focus', detailKey: 'settings.todo_focus_hint' },
   { section: 'todo', titleKey: 'settings.todo_focus_strategy', detailKey: 'settings.todo_focus_strategy_hint', termKeys: ['settings.todo_focus_strategy_countdown', 'settings.todo_focus_strategy_pomodoro', 'settings.todo_focus_strategy_flowtime'] },

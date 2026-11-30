@@ -142,6 +142,18 @@ describe('the dialog frame', () => {
     expect(panel.contains(save)).toBe(true)
   })
 
+  it('reserves the bottom safe area when there is no footer', () => {
+    act(() => root.render(createElement(Modal, {
+      open: true,
+      onClose: () => undefined,
+      title: 'Day agenda',
+      children: createElement('div', null, 'body'),
+    })))
+    const body = dialog().querySelector<HTMLElement>('[data-modal-body]')!
+    expect(body.className).toContain('pb-[calc(1rem+env(safe-area-inset-bottom))]')
+    expect(body.className).toContain('md:pb-5')
+  })
+
   it('caps its height below the backdrop padding, so the footer stays on screen', () => {
     mountDialog()
     const panel = dialog()

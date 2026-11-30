@@ -716,6 +716,7 @@ export interface TodoSettings {
    * through that merge.
    */
   savedFilters?: SavedTodoFilter[]
+  singleKeyShortcuts?: boolean
   /**
    * How the focus overlay runs: which strategy, how long, and whether a break keeps counting.
    *

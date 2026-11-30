@@ -45,6 +45,7 @@ import { TodoKeysHelp } from './TodoKeysHelp'
 import { TODO_ROW_MENU_WIDTH, useTodoShortcuts } from './use-todo-shortcuts'
 import { TodoContent } from './views/registry'
 import { surfaceBadge, surfacesFor, surfacesForPhoneMore } from './views/nav'
+import { todoSidebarVisible } from './todo-layout'
 
 type Page = 'main' | 'lists'
 
@@ -91,6 +92,7 @@ function useWide(): boolean {
 
 export function TodosApp() {
   const wide = useWide()
+  const roomy = useMediaQuery('(min-width: 1280px)')
   const status = useTodos((state) => state.status)
   const error = useTodos((state) => state.error)
   const load = useTodos((state) => state.load)
@@ -116,6 +118,7 @@ export function TodosApp() {
   const dueTo = useTodos((state) => state.dueTo)
   const dayEnd = useTodos((state) => state.dayEnd)
   const assistantDockOpen = useUi((state) => state.assistantDockOpen)
+  const assistantNeedsFocus = assistantDockOpen && !roomy
   const todoNavWidth = useUi((state) => state.todoNavWidth)
   const setLayout = useUi((state) => state.setLayout)
   const applySavedFilter = useTodos((state) => state.applySavedFilter)
@@ -128,10 +131,13 @@ export function TodosApp() {
   const title = useViewTitle()
   const [page, setPage] = useState<Page>('main')
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const showSidebar = todoSidebarVisible({ wide, sidebarOpen, assistantDockOpen, roomy })
   // On a phone the header has no room for a box that is only sometimes used, so the search is one tap
   // away rather than absent: the toggle opens the same field a wide window keeps on screen.
   const [searchOpen, setSearchOpen] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
+  const searchButtonRef = useRef<HTMLButtonElement>(null)
+  const restoreSearchFocus = useRef(false)
   /** The phone's overflow: the surfaces that do not fit beside the title. */
   const moreRef = useRef<HTMLButtonElement>(null)
   const [moreOpen, setMoreOpen] = useState(false)
@@ -228,6 +234,17 @@ export function TodosApp() {
     updateSettings({ todo: { savedFilters: savedFilters.filter((entry) => entry.id !== id) } })
   }
 
+  const closeSearch = (): void => {
+    restoreSearchFocus.current = true
+    setSearchOpen(false)
+  }
+
+  useEffect(() => {
+    if (searchOpen || !restoreSearchFocus.current) return
+    restoreSearchFocus.current = false
+    searchButtonRef.current?.focus({ preventScroll: true })
+  }, [searchOpen])
+
   // Every keystroke the container answers lives in `use-todo-shortcuts.ts`, which also holds the list
   // the `?` panel prints. What used to sit here was a five-key handler inside an effect with no
   // dependency list, so each render left another listener on the document behind it (defect A18).
@@ -238,7 +255,7 @@ export function TodosApp() {
     contentRef,
     searchRef,
     openSearch: () => setSearchOpen(true),
-    closeSearch: () => setSearchOpen(false),
+    closeSearch,
     toggleSidebar: () => setSidebarOpen((open) => !open),
     newTask,
     goMain: () => setPage('main'),
@@ -249,7 +266,7 @@ export function TodosApp() {
     if (isImeComposing(event)) return
     if (event.key !== 'Escape') return
     if (query) setQuery('')
-    else if (!wide) setSearchOpen(false)
+    else if (!wide) closeSearch()
   }
 
   const searchField = (
@@ -317,15 +334,17 @@ export function TodosApp() {
         {wide ? (
           <>
             <div className="relative min-w-0">{searchField}</div>
-            <IconButton
-              label={t('todo.action.toggle_sidebar')}
-              size="sm"
-              className="size-7"
-              active={sidebarOpen}
-              onClick={() => setSidebarOpen((open) => !open)}
-            >
-              <PanelLeft size={15} />
-            </IconButton>
+            {!assistantNeedsFocus && (
+              <IconButton
+                label={t('todo.action.toggle_sidebar')}
+                size="sm"
+                className="size-7"
+                active={sidebarOpen}
+                onClick={() => setSidebarOpen((open) => !open)}
+              >
+                <PanelLeft size={15} />
+              </IconButton>
+            )}
             {!IS_DEMO_MODE && (
               <IconButton
                 label={t('todo.action.ask_assistant')}
@@ -353,7 +372,7 @@ export function TodosApp() {
               <div className="relative flex min-w-0 flex-1">{searchField}</div>
             ) : (
               /* A finger's height: on a phone this is the only way to reach a search at all. */
-              <IconButton label={t('todo.action.search')} size="sm" className="size-11" onClick={() => setSearchOpen(true)}>
+              <IconButton ref={searchButtonRef} label={t('todo.action.search')} size="sm" className="size-11" onClick={() => setSearchOpen(true)}>
                 <Search size={16} />
               </IconButton>
             )}
@@ -547,7 +566,7 @@ export function TodosApp() {
           `Esc` has taken it away belongs to the same lifetime. */}
       <FocusLayer />
       <div className="flex min-h-0 flex-1">
-        {wide && sidebarOpen && (
+        {showSidebar && (
           <>
             {sidebar}
             <Resizer

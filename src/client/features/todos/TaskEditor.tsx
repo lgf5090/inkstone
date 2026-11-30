@@ -21,7 +21,7 @@ import { SelectMenu } from '../../components/select-menu'
 import { TagPill } from '../../components/TagChip'
 import { renderMarkdown } from '../../lib/markdown/renderer'
 import { DatePicker } from '../../components/date-picker'
-import { Menu, Modal, prompt } from '../../components/overlay'
+import { confirm, Menu, Modal, prompt } from '../../components/overlay'
 import { api } from '../../lib/api'
 import { useUi } from '../../store/ui'
 import { useSession } from '../../store/session'
@@ -155,6 +155,10 @@ type RepeatSeries = Pick<RepeatRule, 'untilAt' | 'count' | 'produced' | 'paused'
 
 const NO_SERIES: RepeatSeries = {}
 const NO_TEMPLATES: TodoTemplate[] = []
+
+function EditorIconButton(props: React.ComponentProps<typeof IconButton>) {
+  return <IconButton {...props} size="sm" className={cn('size-11 md:size-7', props.className)} />
+}
 
 /** The series a row or a quick-add draft already carries; an absent limit reads as no limit. */
 function seriesOf(rule: RepeatRule | null | undefined): RepeatSeries {
@@ -371,6 +375,7 @@ export function TaskEditor() {
    */
   const [submitting, setSubmitting] = useState(false)
   const submittingRef = useRef(false)
+  const [baseline, setBaseline] = useState('')
   const [askQuestion, setAskQuestion] = useState('')
   const [askState, setAskState] = useState<TaskAskState>({ status: 'idle' })
   /** The turn outlives the panel's re-renders; a write after unmount is the one thing it must not do. */
@@ -420,40 +425,66 @@ export function TaskEditor() {
     const source = draft ?? {}
     const task = source.id ? rows.find((entry) => entry.id === source.id) ?? done.find((entry) => entry.id === source.id) : null
     const sourceDueAt = task ? task.dueAt : typeof source.dueAt === 'number' ? source.dueAt : null
-    setTitle(task?.title ?? source.title ?? '')
-    setNotes(task?.description ?? source.description ?? '')
+    const initial = {
+      title: task?.title ?? source.title ?? '',
+      notes: task?.description ?? source.description ?? '',
+      priority: task?.priority ?? source.priority ?? 'medium' as TodoPriority,
+      starred: task?.starred ?? source.starred ?? false,
+      dueText: task
+        ? task.dueAllDay && task.dueOn ? task.dueOn : dueValue(task.dueAt, zone)
+        : typeof source.dueAt === 'string' ? source.dueAt : source.dueAt ? dueValue(source.dueAt, zone) : '',
+      dueAllDay: task?.dueAllDay ?? source.dueAllDay ?? false,
+      startText: seedStartText(source, task, zone),
+      estimate: task?.timeEstimateMs ?? source.timeEstimate ?? null,
+      listId: task?.listId ?? source.listId ?? '',
+      icon: task?.icon ?? source.icon ?? null,
+      color: task?.color ?? source.color ?? null,
+      repeat: task?.repeat?.freq ?? source.repeat?.freq ?? 'none' as 'none' | RepeatFrequency,
+      interval: task?.repeat?.interval ?? source.repeat?.interval ?? 1,
+      weekdays: task?.repeat?.weekdays ?? source.repeat?.weekdays ?? [],
+      monthlyMode: task?.repeat?.monthlyMode ?? source.repeat?.monthlyMode ?? 'day' as RepeatMonthlyMode,
+      series: seriesOf(task?.repeat ?? source.repeat),
+      // An existing task brings its pending list; a quick-add draft brings one instant. The select shows
+      // the preset that instant equals, so a line typed as "15 minutes before" arrives with the same
+      // words in the panel, while the list below is what will actually be saved.
+      reminders: normalizeReminderTimes(task
+        ? task.reminders ?? []
+        : source.reminders ?? (typeof source.remindAt === 'number' ? [source.remindAt] : [])),
+      tagNames: task ? task.tags.map((tag) => tag.name) : source.tags ?? [],
+      dependsOn: task?.dependsOn ?? [],
+      parentId: task?.parentId ?? source.parentId ?? null,
+      stepInput: '',
+      tagInput: '',
+      askQuestion: '',
+      steps: [] as TaskStep[],
+    }
+    setBaseline(JSON.stringify({ ...initial, dependsOn: initial.dependsOn.map((entry) => entry.id) }))
+    setTitle(initial.title)
+    setNotes(initial.notes)
     setNotesMode('edit')
-    setPriority(task?.priority ?? source.priority ?? 'medium')
-    setStarred(task?.starred ?? source.starred ?? false)
-    setDueText(task
-      ? task.dueAllDay && task.dueOn ? task.dueOn : dueValue(task.dueAt, zone)
-      : typeof source.dueAt === 'string' ? source.dueAt : source.dueAt ? dueValue(source.dueAt, zone) : '')
-    setDueAllDay(task?.dueAllDay ?? source.dueAllDay ?? false)
-    setStartText(seedStartText(source, task, zone))
+    setPriority(initial.priority)
+    setStarred(initial.starred)
+    setDueText(initial.dueText)
+    setDueAllDay(initial.dueAllDay)
+    setStartText(initial.startText)
     // Both doors hand the same number in milliseconds — the row's own column, or the estimate a
     // quick-add line wrote into the draft — so the panel opens on it without parsing anything.
-    setEstimate(task?.timeEstimateMs ?? source.timeEstimate ?? null)
+    setEstimate(initial.estimate)
     setEstimateInvalid(false)
     setSeed((count) => count + 1)
-    setListId(task?.listId ?? source.listId ?? '')
-    setIcon(task?.icon ?? source.icon ?? null)
-    setColor(task?.color ?? source.color ?? null)
-    setRepeat(task?.repeat?.freq ?? source.repeat?.freq ?? 'none')
-    setInterval(task?.repeat?.interval ?? source.repeat?.interval ?? 1)
-    setWeekdays(task?.repeat?.weekdays ?? source.repeat?.weekdays ?? [])
-    setMonthlyMode(task?.repeat?.monthlyMode ?? source.repeat?.monthlyMode ?? 'day')
-    setSeries(seriesOf(task?.repeat ?? source.repeat))
-    // An existing task brings its pending list; a quick-add draft brings one instant. The select shows
-    // the preset that instant equals, so a line typed as "15 minutes before" arrives with the same
-    // words in the panel, while the list below is what will actually be saved.
-    const initialReminders = task
-      ? task.reminders ?? []
-      : source.reminders ?? (typeof source.remindAt === 'number' ? [source.remindAt] : [])
-    setReminders(normalizeReminderTimes(initialReminders))
-    setRemind(remindOffsetOf({ dueAt: sourceDueAt, remindAt: initialReminders[0] ?? null }))
-    setTagNames(task ? task.tags.map((tag) => tag.name) : source.tags ?? [])
-    setDependsOn(task?.dependsOn ?? [])
-    setParentId(task?.parentId ?? source.parentId ?? null)
+    setListId(initial.listId)
+    setIcon(initial.icon)
+    setColor(initial.color)
+    setRepeat(initial.repeat)
+    setInterval(initial.interval)
+    setWeekdays(initial.weekdays)
+    setMonthlyMode(initial.monthlyMode)
+    setSeries(initial.series)
+    setReminders(initial.reminders)
+    setRemind(remindOffsetOf({ dueAt: sourceDueAt, remindAt: initial.reminders[0] ?? null }))
+    setTagNames(initial.tagNames)
+    setDependsOn(initial.dependsOn)
+    setParentId(initial.parentId)
     setParentTitle(null)
     setParentUnreadable(false)
     setStepInput('')
@@ -570,6 +601,50 @@ export function TaskEditor() {
   const excludeDay = (day: string): void => {
     patchSeries({ excludedDays: [...new Set([...excludedDays, day])].sort() })
   }
+
+  const formSnapshot = JSON.stringify({
+    title,
+    notes,
+    priority,
+    starred,
+    dueText,
+    dueAllDay,
+    startText,
+    estimate,
+    listId,
+    icon,
+    color,
+    repeat,
+    interval,
+    weekdays,
+    monthlyMode,
+    series,
+    reminders,
+    tagNames,
+    dependsOn: dependsOn.map((entry) => entry.id),
+    parentId,
+    stepInput,
+    tagInput,
+    askQuestion,
+    steps: existing ? [] : steps.map((step) => step.text),
+  })
+  const dirty = baseline !== '' && formSnapshot !== baseline
+
+  const leaveEditor = async (after: () => void): Promise<void> => {
+    if (submittingRef.current) return
+    if (dirty) {
+      const discard = await confirm({
+        title: t('todo.task.unsaved_title'),
+        description: t('todo.task.unsaved_hint'),
+        confirmLabel: t('todo.action.discard'),
+        tone: 'danger',
+      })
+      if (!discard) return
+    }
+    after()
+  }
+
+  const requestClose = (): void => { void leaveEditor(close) }
 
   const save = async (): Promise<void> => {
     if (submittingRef.current) return
@@ -823,29 +898,30 @@ export function TaskEditor() {
   return (
     <Modal
       open={open}
-      onClose={close}
+      onClose={requestClose}
+      dismissible={!submitting}
       title={existing ? t('todo.task.edit_title') : t('todo.task.new_title')}
       width={560}
       footer={(
         <div className="flex w-full items-center gap-2">
           {existing && (
-            <Button variant="danger" size="sm" onClick={() => { void remove() }}>
+            <Button variant="danger" size="sm" className="min-h-11 md:min-h-7" disabled={submitting} onClick={() => { void remove() }}>
               <Trash2 size={14} />{t('todo.action.delete')}
             </Button>
           )}
           {!existing && templates.length > 0 && (
-            <Button ref={templateRef} variant="ghost" size="sm" aria-haspopup="menu" aria-expanded={templateMenuOpen} onClick={() => setTemplateMenuOpen((value) => !value)}>
+            <Button ref={templateRef} variant="ghost" size="sm" className="min-h-11 md:min-h-7" aria-haspopup="menu" aria-expanded={templateMenuOpen} onClick={() => setTemplateMenuOpen((value) => !value)}>
               <LayoutTemplate size={14} />{t('todo.template.use')}
             </Button>
           )}
           {existing && (
-            <Button variant="ghost" size="sm" onClick={() => { void saveAsTemplate() }}>
+            <Button variant="ghost" size="sm" className="min-h-11 md:min-h-7" disabled={submitting} onClick={() => { void saveAsTemplate() }}>
               <LayoutTemplate size={14} />{t('todo.template.save')}
             </Button>
           )}
           <span className="ml-auto" />
-          <Button variant="ghost" size="sm" onClick={close}>{t('todo.action.cancel')}</Button>
-          <Button size="sm" disabled={!title.trim() || submitting || estimateInvalid} onClick={() => { void save() }}>{t('todo.action.save')}</Button>
+          <Button variant="ghost" size="sm" className="min-h-11 md:min-h-7" disabled={submitting} onClick={requestClose}>{t('todo.action.cancel')}</Button>
+          <Button size="sm" className="min-h-11 md:min-h-7" loading={submitting} disabled={!title.trim() || estimateInvalid} onClick={() => { void save() }}>{submitting ? t('todo.task.saving') : t('todo.action.save')}</Button>
           <Menu
             anchor={templateRef}
             open={templateMenuOpen}
@@ -868,14 +944,14 @@ export function TaskEditor() {
     >
       <div className="flex flex-col gap-3">
         <div className="flex items-start gap-2">
-          <IconButton
+          <EditorIconButton
             label={starred ? t('todo.task.unstar') : t('todo.task.star')}
             active={starred}
             size="sm"
             onClick={() => setStarred((value) => !value)}
           >
             <Star size={15} className={starred ? 'text-[var(--warning)]' : 'text-[var(--text-quaternary)]'} fill={starred ? 'currentColor' : 'none'} />
-          </IconButton>
+          </EditorIconButton>
           <Input
             autoFocus
             value={title}
@@ -929,11 +1005,11 @@ export function TaskEditor() {
             cover the composer the reader was just handed. */}
         {existing && (
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={() => { close(); startChatAboutTask(existing) }}>
+            <Button variant="ghost" size="sm" disabled={submitting} onClick={() => { void leaveEditor(() => { close(); startChatAboutTask(existing) }) }}>
               <Sparkles size={13} />{t('todo.task.ask_ai')}
             </Button>
             {existing.conversationId && (
-              <Button variant="ghost" size="sm" onClick={() => { close(); openConversationInChat(existing.conversationId!) }}>
+              <Button variant="ghost" size="sm" disabled={submitting} onClick={() => { void leaveEditor(() => { close(); openConversationInChat(existing.conversationId!) }) }}>
                 <MessagesSquare size={13} />{t('todo.task.from_chat')}
               </Button>
             )}
@@ -953,13 +1029,13 @@ export function TaskEditor() {
                 {t('todo.task.ai_title')}
               </span>
               {askState.status !== 'idle' && (
-                <IconButton
+                <EditorIconButton
                   label={t('todo.task.ai_clear')}
                   size="sm"
                   onClick={() => { setAskState({ status: 'idle' }); setAskQuestion('') }}
                 >
                   <X size={12} />
-                </IconButton>
+                </EditorIconButton>
               )}
             </div>
             <div className="flex items-center gap-1.5">
@@ -1297,9 +1373,9 @@ export function TaskEditor() {
           <div className="flex items-center justify-between gap-2">
             <span className="text-[length:var(--text-11)] font-medium text-[var(--text-secondary)]">{t('todo.task.icon')}</span>
             {icon && (
-              <IconButton label={t('todo.list.icon_clear')} size="sm" onClick={() => setIcon(null)}>
+              <EditorIconButton label={t('todo.list.icon_clear')} size="sm" onClick={() => setIcon(null)}>
                 <X size={12} />
-              </IconButton>
+              </EditorIconButton>
             )}
           </div>
           <ListIconPicker value={icon} onChange={setIcon} />
@@ -1328,13 +1404,13 @@ export function TaskEditor() {
                     : current.map((entry, position) => (position === index ? parsed : entry))))
                 }}
               />
-              <IconButton
+              <EditorIconButton
                 label={t('todo.task.reminder_remove')}
                 size="sm"
                 onClick={() => setReminders((current) => current.filter((_, position) => position !== index))}
               >
                 <X size={12} />
-              </IconButton>
+              </EditorIconButton>
             </div>
           ))}
           {reminders.length < MAX_REMINDERS_PER_TASK && (
@@ -1433,13 +1509,13 @@ export function TaskEditor() {
               <span className="min-w-0 flex-1 truncate text-[length:var(--text-12-5)]">
                 {parentUnreadable ? t('todo.task.parent_unreadable') : parentTitle ?? t('common.loading')}
               </span>
-              <IconButton
+              <EditorIconButton
                 label={t('todo.task.parent_clear')}
                 size="xs"
                 onClick={() => setParentId(null)}
               >
                 <X size={11} />
-              </IconButton>
+              </EditorIconButton>
             </div>
           )}
           {parentId === null && (
@@ -1472,13 +1548,13 @@ export function TaskEditor() {
                 {entry.title}
               </span>
               {isTaskDone(entry.status) && <span className="shrink-0 text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{t('todo.smart.completed')}</span>}
-              <IconButton
+              <EditorIconButton
                 label={`${t('todo.action.delete')} ${entry.title}`}
                 size="xs"
                 onClick={() => setDependsOn((current) => current.filter((one) => one.id !== entry.id))}
               >
                 <X size={11} />
-              </IconButton>
+              </EditorIconButton>
             </div>
           ))}
           <TaskFinder
@@ -1503,23 +1579,23 @@ export function TaskEditor() {
                 label={<span className={cn('block min-w-0 truncate text-[length:var(--text-12-5)]', step.done && 'text-[var(--text-tertiary)] line-through')}>{step.text}</span>}
                 className="min-w-0 flex-1"
               />
-              <IconButton
+              <EditorIconButton
                 label={t('quickadd.move_step_up')}
                 size="sm"
                 disabled={index === 0 || ordering}
                 onClick={() => { void moveStep(index, -1) }}
               >
                 <ChevronUp size={12} />
-              </IconButton>
-              <IconButton
+              </EditorIconButton>
+              <EditorIconButton
                 label={t('quickadd.move_step_down')}
                 size="sm"
                 disabled={index === steps.length - 1 || ordering}
                 onClick={() => { void moveStep(index, 1) }}
               >
                 <ChevronDown size={12} />
-              </IconButton>
-              <IconButton
+              </EditorIconButton>
+              <EditorIconButton
                 label={t('todo.action.delete')}
                 size="sm"
                 onClick={() => {
@@ -1528,7 +1604,7 @@ export function TaskEditor() {
                 }}
               >
                 <X size={12} />
-              </IconButton>
+              </EditorIconButton>
             </div>
           ))}
           <div className="flex items-center gap-1.5">
@@ -1543,9 +1619,9 @@ export function TaskEditor() {
                 commitStep()
               }}
             />
-            <IconButton label={t('todo.task.step_add')} size="sm" onClick={commitStep}>
+            <EditorIconButton label={t('todo.task.step_add')} size="sm" onClick={commitStep}>
               <Plus size={13} />
-            </IconButton>
+            </EditorIconButton>
           </div>
         </div>
 

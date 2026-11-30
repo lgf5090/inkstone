@@ -253,11 +253,51 @@ describe('entering selection', () => {
     expect(bar!.lastElementChild?.getAttribute('aria-label')).toBe(t('todo.batch.exit'))
   })
 
+  it('clears the mode when the listing question changes', async () => {
+    stubBreakpoint(true)
+    await render()
+
+    act(() => {
+      titleButton(view!.container, 'First').dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }),
+      )
+    })
+    expect(batchBar(view!.container)).not.toBeNull()
+
+    act(() => { useTodos.getState().setQuery('Second') })
+
+    expect(batchBar(view!.container)).toBeNull()
+    expect(useTodos.getState().selectedIds.size).toBe(0)
+  })
+
+  it('falls back to the app frame when selection starts without a focused control', async () => {
+    stubBreakpoint(true)
+    await render()
+    const frame = document.createElement('div')
+    frame.setAttribute('data-app-frame', '')
+    frame.tabIndex = -1
+    document.body.append(frame)
+    const first = titleButton(view!.container, 'First')
+    act(() => {
+      first.blur()
+      first.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }))
+    })
+    expect(batchBar(view!.container)).not.toBeNull()
+
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+    expect(document.activeElement).toBe(frame)
+    frame.remove()
+  })
+
   it('clears the mode with Escape without opening a task', async () => {
     stubBreakpoint(true)
     await render()
+    const first = titleButton(view!.container, 'First')
     act(() => {
-      titleButton(view!.container, 'First').dispatchEvent(
+      first.focus()
+      first.dispatchEvent(
         new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }),
       )
     })
@@ -268,6 +308,7 @@ describe('entering selection', () => {
     })
     expect(batchBar(view!.container)).toBeNull()
     expect(useTodos.getState().editorOpen).toBe(false)
+    expect(document.activeElement).toBe(first)
   })
 })
 
@@ -292,6 +333,25 @@ describe('the star the bar owes the picked rows', () => {
 
     // The route reads an explicit true rather than its own default, so the bar says which way it starred.
     expect(service.batches).toEqual([{ ids: ['a', 'b'], op: 'star', value: 'true' }])
+  })
+})
+
+describe('phone search focus', () => {
+  it('returns focus to the search button when Escape closes the field', async () => {
+    stubBreakpoint(false)
+    await render()
+    const search = [...view!.container.querySelectorAll<HTMLButtonElement>('button')]
+      .find((entry) => entry.getAttribute('aria-label') === t('todo.action.search'))!
+    act(() => { search.click() })
+    const input = view!.container.querySelector<HTMLInputElement>(`input[aria-label="${t('todo.action.search')}"]`)!
+    expect(document.activeElement).toBe(input)
+
+    act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+    await act(async () => { await Promise.resolve() })
+
+    const restored = [...view!.container.querySelectorAll<HTMLButtonElement>('button')]
+      .find((entry) => entry.getAttribute('aria-label') === t('todo.action.search'))!
+    expect(document.activeElement).toBe(restored)
   })
 })
 

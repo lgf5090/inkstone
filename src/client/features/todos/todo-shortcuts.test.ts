@@ -101,6 +101,7 @@ vi.mock('../../lib/api', async () => {
 })
 
 import { useTodos } from './store'
+import { useSession } from '../../store/session'
 import { TodosApp } from './TodosApp'
 import { TODO_ROW_MENU_WIDTH, useTodoShortcuts } from './use-todo-shortcuts'
 import { TodoKeysHelp } from './TodoKeysHelp'
@@ -157,6 +158,9 @@ beforeEach(async () => {
   server.moves.length = 0
   server.steps.length = 0
   useTodos.setState(original, true)
+  useSession.setState((state) => ({
+    settings: { ...state.settings, todo: { ...state.settings.todo, singleKeyShortcuts: true } },
+  }))
   frameProps = {}
   host = {
     openSearch: vi.fn(() => {}),
@@ -420,6 +424,20 @@ describe('the frame’s own keys', () => {
     expect(host.toggleSidebar).toHaveBeenCalledTimes(1)
     expect(press('/')).toBe(true)
     expect(document.activeElement).toBe(field('the search field'))
+  })
+
+  it('leaves bare keys alone when single-key shortcuts are disabled', () => {
+    useSession.setState((state) => ({
+      settings: { ...state.settings, todo: { ...state.settings.todo, singleKeyShortcuts: false } },
+    }))
+    mount({ searchOpen: true })
+
+    expect(press('n')).toBe(false)
+    expect(press('/')).toBe(false)
+    expect(host.newTask).not.toHaveBeenCalled()
+    expect(host.openSearch).not.toHaveBeenCalled()
+    expect(press('Escape')).toBe(false)
+    expect(host.closeSearch).toHaveBeenCalledTimes(1)
   })
 
   it('opens the phone’s search instead of focusing a field that is not on screen', () => {

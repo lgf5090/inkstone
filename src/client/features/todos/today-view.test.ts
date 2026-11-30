@@ -201,6 +201,9 @@ describe('the today screen', () => {
     const choose = [...container.querySelectorAll('button')]
       .find((button) => (button.textContent ?? '').includes('Renew the lease'))
     expect(choose, 'the matching task was never offered').toBeDefined()
+    const results = container.querySelector('[data-today-picker-results]')
+    expect(results?.classList.contains('max-h-64')).toBe(true)
+    expect(results?.classList.contains('overflow-y-auto')).toBe(true)
 
     await act(async () => {
       choose!.click()
@@ -268,6 +271,9 @@ describe('the today screen', () => {
     const offered = [...container.querySelectorAll<HTMLElement>('[data-today-suggestion]')]
       .map((item) => item.getAttribute('data-today-suggestion'))
     expect(offered).toEqual(['overdue', 'starred', 'free'])
+    const suggestions = container.querySelector('[data-today-plan-suggestions]')
+    expect(suggestions?.classList.contains('max-h-64')).toBe(true)
+    expect(suggestions?.classList.contains('overflow-y-auto')).toBe(true)
 
     const accept = container.querySelector<HTMLButtonElement>(
       `button[aria-label="${t('todo.today.smart_plan_accept', { title: 'Pay rent' })}"]`,

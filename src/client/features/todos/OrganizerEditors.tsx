@@ -84,7 +84,7 @@ export function ColorPicker({ value, onChange, allowNone }: {
       <span className="text-[length:var(--text-10-5)] font-medium uppercase tracking-[var(--tracking-label)] text-[var(--text-quaternary)]">
         {t(labelKey)}
       </span>
-      <div role="group" aria-label={t(labelKey)} className="grid grid-cols-8 gap-1.5">
+      <div role="group" aria-label={t(labelKey)} className="grid grid-cols-4 gap-1.5 sm:grid-cols-8">
         {colors.map((color) => (
           <Swatch
             key={color}
@@ -92,6 +92,7 @@ export function ColorPicker({ value, onChange, allowNone }: {
             background={color}
             label={organizerColorLabel(color, t)}
             active={value === color}
+            className="relative before:absolute before:-inset-2 before:content-['']"
             onPick={() => { setRefused(false); onChange(color) }}
           />
         ))}
@@ -108,6 +109,7 @@ export function ColorPicker({ value, onChange, allowNone }: {
             icon={<Ban size={13} />}
             label={t('todo.list.no_color')}
             active={value === null}
+            className="relative before:absolute before:-inset-2 before:content-['']"
             onPick={() => { setRefused(false); onChange(null) }}
           />
           <span className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('todo.list.no_color')}</span>

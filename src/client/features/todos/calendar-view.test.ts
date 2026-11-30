@@ -12,9 +12,10 @@ import type { TodoTask } from '@shared/todos/model'
 import { MAX_TASKS_PER_QUERY } from '@shared/todos/model'
 import { buildMonthGridCells } from '../../components/calendar-grids'
 import { initI18n, localeTag, t } from '../../lib/i18n'
-import { addDaysKey, daysBetweenKeys, weekStartFor } from '../../lib/time'
+import { addDaysKey, daysBetweenKeys, formatDateKey, weekStartFor } from '../../lib/time'
 import { renderElement, stubBreakpoint, type RenderedElement } from '../../lib/test-render'
 import { CalendarView } from './CalendarView'
+import { TODO_DRAG_GROUP_TYPE, TODO_DRAG_TYPE } from './TaskCard'
 import { useTodos } from './store'
 
 interface ListParams {
@@ -59,6 +60,7 @@ const service = vi.hoisted(() => ({
   rows: [] as TodoTask[],
   /** When set, the listing answers this `total` instead of its own row count, to model a truncated page. */
   totalOverride: undefined as number | undefined,
+  updates: [] as { id: string; patch: Record<string, unknown> }[],
   answer(params: ListParams): Record<string, unknown> {
     service.requests.push(params)
     return {
@@ -74,7 +76,14 @@ const service = vi.hoisted(() => ({
 }))
 
 vi.mock('../../lib/api', () => ({
-  api: { todos: { list: async (params: ListParams = {}) => service.answer(params) } },
+  api: { todos: {
+    list: async (params: ListParams = {}) => service.answer(params),
+    update: async (id: string, patch: Record<string, unknown>) => {
+      service.updates.push({ id, patch })
+      const task = service.rows.find((entry) => entry.id === id)!
+      return { task: { ...task, ...patch }, next: null }
+    },
+  } },
 }))
 
 const original = useTodos.getState()
@@ -111,6 +120,7 @@ beforeEach(async () => {
   service.requests.length = 0
   service.rows = []
   service.totalOverride = undefined
+  service.updates.length = 0
   useTodos.setState({ timezone: 'UTC', editorOpen: false, draft: null })
 })
 
@@ -119,6 +129,7 @@ afterEach(() => {
   view = null
   document.body.innerHTML = ''
   useTodos.setState(original, true)
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -148,6 +159,78 @@ describe('the month grid', () => {
     expect(cell!.textContent).toContain('+1')
     expect(service.requests[0]?.limit).toBe(500)
     expect(service.requests[0]?.view).toBe('open')
+  })
+
+  it('writes the picked group into a real calendar dragstart', async () => {
+    stubBreakpoint(true)
+    const due = Date.UTC(YEAR, MONTH, 5, 9)
+    service.rows = [row('a', 'Alpha', due), row('b', 'Bravo', due)]
+    useTodos.setState({ selectedIds: new Set(['a', 'b']) })
+    const container = await mount()
+    const chip = [...container.querySelectorAll<HTMLButtonElement>(`[data-calendar-cell="${dayKey(YEAR, MONTH, 5)}"] button`)]
+      .find((button) => (button.textContent ?? '').includes('Alpha'))!
+    const bag = new Map<string, string>()
+    const event = new Event('dragstart', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'dataTransfer', {
+      value: {
+        setData: (key: string, value: string) => { bag.set(key, value) },
+        effectAllowed: 'none',
+      },
+    })
+    await act(async () => { chip.dispatchEvent(event) })
+
+    expect(bag.get(TODO_DRAG_TYPE)).toBe('a')
+    expect(JSON.parse(bag.get(TODO_DRAG_GROUP_TYPE) ?? 'null')).toEqual(['a', 'b'])
+  })
+
+  it('moves the today marker when the month stays open across midnight', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(Date.UTC(YEAR, MONTH, 29, 23, 59, 30)))
+    stubBreakpoint(true)
+    view = renderElement(createElement(CalendarView))
+    await act(async () => {
+      for (let index = 0; index < 8; index += 1) await Promise.resolve()
+    })
+
+    const before = view.container.querySelector<HTMLElement>(`[data-calendar-cell="${dayKey(YEAR, MONTH, 29)}"]`)!
+    expect(before.className).toContain('ring-[var(--accent)]')
+
+    await act(async () => {
+      vi.advanceTimersByTime(60_000)
+      for (let index = 0; index < 8; index += 1) await Promise.resolve()
+    })
+
+    const after = view.container.querySelector<HTMLElement>(`[data-calendar-cell="${dayKey(YEAR, MONTH, 30)}"]`)!
+    expect(after.className).toContain('ring-[var(--accent)]')
+    expect(before.className).not.toContain('ring-[var(--accent)]')
+  })
+
+  it('reschedules every row carried by a picked-group drop', async () => {
+    stubBreakpoint(true)
+    const due = Date.UTC(YEAR, MONTH, 5, 9)
+    service.rows = [row('a', 'Alpha', due), row('b', 'Bravo', due)]
+    const container = await mount()
+    const target = container.querySelector<HTMLElement>(`[data-calendar-cell="${dayKey(YEAR, MONTH, 6)}"]`)!
+    const bag = new Map<string, string>([
+      [TODO_DRAG_TYPE, 'a'],
+      [TODO_DRAG_GROUP_TYPE, JSON.stringify(['a', 'b'])],
+    ])
+    const dataTransfer = {
+      types: [...bag.keys()],
+      getData: (key: string) => bag.get(key) ?? '',
+      dropEffect: 'none',
+    }
+    for (const type of ['dragover', 'drop']) {
+      const event = new Event(type, { bubbles: true, cancelable: true })
+      Object.defineProperty(event, 'dataTransfer', { value: dataTransfer })
+      await act(async () => { target.dispatchEvent(event) })
+    }
+    await settle()
+
+    expect(service.updates).toEqual([
+      { id: 'a', patch: { dueAt: `${dayKey(YEAR, MONTH, 6)}T09:00` } },
+      { id: 'b', patch: { dueAt: `${dayKey(YEAR, MONTH, 6)}T09:00` } },
+    ])
   })
 
   it('draws colour dots and a count on a phone instead of unreadable titles', async () => {
@@ -245,10 +328,12 @@ describe('the month grid', () => {
   it('draws the month cell plus on a phone, at a thumb size', async () => {
     stubBreakpoint(false)
     const container = await mount()
+    const label = t('todo.calendar.add_on_day_aria', { date: formatDateKey(dayKey(YEAR, MONTH, 5)) })
     const plus = container.querySelector<HTMLElement>(
-      `[data-calendar-cell="${dayKey(YEAR, MONTH, 5)}"] button[aria-label="${t('todo.calendar.add_on_day')}"]`,
+      `[data-calendar-cell="${dayKey(YEAR, MONTH, 5)}"] button[aria-label="${label}"]`,
     )
-    expect(plus, 'a month cell has no plus').not.toBeNull()
+    expect(plus, 'a month cell has no date-specific plus').not.toBeNull()
+    expect(plus!.getAttribute('aria-label')).toContain(formatDateKey(dayKey(YEAR, MONTH, 5)))
     // `opacity-0` as a bare class would hide it behind a hover a finger cannot perform.
     expect(plus!.classList.contains('opacity-0')).toBe(false)
     expect(plus!.classList.contains('size-9')).toBe(true)
