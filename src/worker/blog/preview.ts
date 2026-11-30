@@ -160,7 +160,7 @@ export async function readBlogPreview(
     || row.post_deleted_at !== null || row.note_deleted_at !== null) return null
   const tags = await listPostTags(db, row.user_id, [row.id])
   await db
-    .prepare(`UPDATE blog_preview_tokens SET used_at = COALESCE(used_at, ?3) WHERE user_id = ?1 AND token_hash = ?2`)
+    .prepare(`UPDATE blog_preview_tokens SET used_at = ?3 WHERE user_id = ?1 AND token_hash = ?2 AND used_at IS NULL`)
     .bind(row.user_id, hash, now)
     .run()
   return {

@@ -86,7 +86,7 @@ function post(
       options.slug,
       options.title,
       options.encrypted ?? 0,
-      options.alias ?? '',
+      options.alias?.replace(/^\/+|\/+$/g, '') ?? '',
       options.permalink ?? '',
       options.viewCount ?? 0,
       options.publishedAt ?? NOW - 1000,
@@ -95,11 +95,18 @@ function post(
     )
 }
 
+let backgroundTasks: Promise<unknown>[] = []
+
 function request(app: Hono, env: Env, path: string, headers: Record<string, string> = {}) {
   return app.fetch(
     new Request(`http://localhost${path}`, { headers: { 'x-blog-proxy-key': PROXY_KEY, ...headers } }),
     env,
+    { waitUntil: (task: Promise<unknown>) => { backgroundTasks.push(task) }, passThroughOnException() {} } as ExecutionContext,
   )
+}
+
+async function flushBackgroundTasks(): Promise<void> {
+  await Promise.all(backgroundTasks.splice(0))
 }
 
 describe('protected articles stay out of every public listing', () => {
@@ -149,8 +156,11 @@ describe('view counts only move for the page open', () => {
 
   it('increments once for a page read and leaves internal body reads alone', async () => {
     const first = await request(ctx.app, ctx.env, '/api/blog/posts/counted-post')
+    expect(first.status, await first.clone().text()).toBe(200)
     expect(((await first.json()) as { viewCount: number }).viewCount).toBe(6)
+    await flushBackgroundTasks()
     expect(stored()).toBe(6)
+    expect(ctx.sqlite.prepare('SELECT views, visitors FROM blog_visit_daily').get()).toMatchObject({ views: 1, visitors: 0 })
 
     const replay = await request(ctx.app, ctx.env, '/api/blog/posts/counted-post', { 'x-blog-view': 'none' })
     expect(((await replay.json()) as { viewCount: number }).viewCount).toBe(6)
@@ -158,7 +168,9 @@ describe('view counts only move for the page open', () => {
 
     const second = await request(ctx.app, ctx.env, '/api/blog/posts/counted-post')
     expect(((await second.json()) as { viewCount: number }).viewCount).toBe(7)
+    await flushBackgroundTasks()
     expect(stored()).toBe(7)
+    expect(ctx.sqlite.prepare('SELECT views, visitors FROM blog_visit_daily').get()).toMatchObject({ views: 2, visitors: 0 })
   })
 
   it('never counts a protected article, even when it is unlocked for reading', async () => {
@@ -402,6 +414,7 @@ describe('published content is frozen in the render snapshot', () => {
       .run('note-frozen', USER, 'Frozen', '---\nsecret: value\n---\n\n%% private comment %%\nLive edit', NOW - 2000, NOW - 1000)
 
     const response = await request(ctx.app, ctx.env, '/api/blog/posts/frozen-post')
+    expect(response.status, await response.clone().text()).toBe(200)
     const body = (await response.json()) as { content: string }
     expect(body.content).toBe('Published body')
     expect(JSON.stringify(body)).not.toContain('Live edit')

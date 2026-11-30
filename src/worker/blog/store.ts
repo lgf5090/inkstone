@@ -78,7 +78,8 @@ export async function blogCounts(db: D1Database, userId: string): Promise<BlogSi
          (SELECT COUNT(*) FROM blog_tags WHERE user_id = ?1) AS tags,
          (SELECT COUNT(*) FROM blog_series WHERE user_id = ?1) AS series,
          (SELECT COALESCE(SUM(view_count), 0) FROM blog_posts WHERE user_id = ?1
-            AND status IN ('published','scheduled') AND deleted_at IS NULL) AS views`,
+            AND status IN ('published','scheduled') AND deleted_at IS NULL
+            AND published_at IS NOT NULL AND published_at <= (strftime('%s','now') * 1000)) AS views`,
     )
     .bind(userId)
     .first<{ posts: number; categories: number; tags: number; series: number; views: number }>()
@@ -91,11 +92,30 @@ export async function blogCounts(db: D1Database, userId: string): Promise<BlogSi
   }
 }
 
-export async function incrementPostView(db: D1Database, userId: string, postId: string): Promise<void> {
-  await db
-    .prepare('UPDATE blog_posts SET view_count = view_count + 1 WHERE id = ?1 AND user_id = ?2')
-    .bind(postId, userId)
-    .run()
+export async function recordBlogView(
+  db: D1Database,
+  userId: string,
+  postId: string,
+  day: string,
+  visitorId: string | null,
+  now = Date.now(),
+): Promise<void> {
+  let newVisitor = false
+  if (visitorId) {
+    const visitorHash = await sha256Hex(`${userId}|${visitorId}|blog-visitor`)
+    const inserted = await db.prepare(
+      `INSERT OR IGNORE INTO blog_visit_visitors (user_id, day, visitor_hash, created_at)
+       VALUES (?1, ?2, ?3, ?4) RETURNING visitor_hash`,
+    ).bind(userId, day, visitorHash, now).first<{ visitor_hash: string }>()
+    newVisitor = Boolean(inserted)
+  }
+  await db.batch([
+    db.prepare('UPDATE blog_posts SET view_count = view_count + 1 WHERE id = ?1 AND user_id = ?2').bind(postId, userId),
+    db.prepare(
+      `INSERT INTO blog_visit_daily (user_id, day, views, visitors) VALUES (?1, ?2, 1, ?3)
+       ON CONFLICT(user_id, day) DO UPDATE SET views = views + 1, visitors = visitors + ?3`,
+    ).bind(userId, day, newVisitor ? 1 : 0),
+  ])
 }
 
 function slugifyValue(value: string): string {
@@ -234,8 +254,9 @@ export async function listPublishedPostsFiltered(
   }
   const needle = query.q?.trim().slice(0, 200)
   if (needle) {
-    where.push('(p.title LIKE ? OR p.excerpt LIKE ? OR p.description LIKE ?)')
-    binds.push(`%${needle}%`, `%${needle}%`, `%${needle}%`)
+    const escaped = needle.replace(/[\\%_]/g, '\\$&')
+    where.push("(p.title LIKE ? ESCAPE '\\' OR p.excerpt LIKE ? ESCAPE '\\' OR p.description LIKE ? ESCAPE '\\')")
+    binds.push(`%${escaped}%`, `%${escaped}%`, `%${escaped}%`)
   }
   if (query.year) {
     // The archive shows a year on the site's calendar, so the filter has to use the same boundary:
@@ -453,7 +474,7 @@ export async function findPublishedPostByAlias(
       `SELECT p.slug, p.permalink FROM blog_posts p
        WHERE p.user_id = ?1 AND p.encrypted = 0 AND p.status IN ('published','scheduled')
          AND p.deleted_at IS NULL AND p.published_at IS NOT NULL AND p.published_at <= ?2
-         AND (p.alias = ?3 OR p.alias = ?4 OR trim(p.alias, '/') = ?3)
+         AND p.alias IN (?3, ?4)
        ORDER BY p.published_at DESC, p.id DESC
        LIMIT 2`,
     )
@@ -868,6 +889,16 @@ async function markDueScheduledPublished(db: D1Database, userId: string, now: nu
     .run()
 }
 
+export async function sweepDueScheduledBlogPosts(db: D1Database, now = Date.now()): Promise<number> {
+  const { results } = await db.prepare(
+    `SELECT DISTINCT user_id FROM blog_posts
+     WHERE status = 'scheduled' AND render_status = 'ready' AND deleted_at IS NULL
+       AND published_at IS NOT NULL AND published_at <= ?1 LIMIT 100`,
+  ).bind(now).all<{ user_id: string }>()
+  for (const row of results) await markDueScheduledPublished(db, row.user_id, now)
+  return results.length
+}
+
 export interface AdminPostQuery {
   status?: string
   q?: string
@@ -887,7 +918,6 @@ export async function listAdminPosts(
   userId: string,
   options: AdminPostQuery = {},
 ): Promise<{ rows: BlogPostWithNames[]; total: number }> {
-  await markDueScheduledPublished(db, userId, Date.now())
   const safeLimit = Math.min(Math.max(options.limit ?? 20, 1), 100)
   const page = Math.max(options.page ?? 1, 1)
   const offset = (page - 1) * safeLimit
@@ -976,7 +1006,6 @@ export async function blogAdminOverview(
   commentsSpam: number
 }> {
   const now = Date.now()
-  await markDueScheduledPublished(db, userId, now)
   const row = await db
     .prepare(
       `SELECT
@@ -990,7 +1019,8 @@ export async function blogAdminOverview(
             AND (status = 'scheduled' OR (status = 'published' AND published_at > ?2))) AS scheduled,
          (SELECT COUNT(*) FROM blog_posts WHERE user_id = ?1 AND status = 'published' AND deleted_at IS NULL
             AND (render_status = 'stale' OR renderer_version <> ?3)) AS stale,
-         (SELECT COALESCE(SUM(view_count), 0) FROM blog_posts WHERE user_id = ?1) AS views,
+         (SELECT COALESCE(SUM(view_count), 0) FROM blog_posts WHERE user_id = ?1
+            AND deleted_at IS NULL AND status IN ('published','scheduled')) AS views,
          (SELECT COUNT(*) FROM blog_moments WHERE user_id = ?1 AND deleted_at IS NULL) AS moments,
          (SELECT COUNT(*) FROM blog_albums WHERE user_id = ?1) AS albums,
          (SELECT COUNT(*) FROM blog_tasks WHERE user_id = ?1 AND status IN ('pending','running')) AS tasks,

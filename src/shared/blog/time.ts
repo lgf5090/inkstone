@@ -10,6 +10,11 @@ export function normalizeBlogTimeZone(value: unknown): string {
 }
 
 /** The `YYYY` / `MM` a published instant belongs to on the site's calendar. */
+export function blogDayKey(instant: number, timeZone: string): string {
+  const parts = getZonedParts(new Date(instant), normalizeBlogTimeZone(timeZone))
+  return `${String(parts.year).padStart(4, '0')}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`
+}
+
 export function archiveBucket(instant: number, timeZone: string): { year: string; month: string } {
   const parts = getZonedParts(new Date(instant), normalizeBlogTimeZone(timeZone))
   return {

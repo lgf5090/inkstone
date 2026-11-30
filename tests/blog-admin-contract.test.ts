@@ -14,6 +14,7 @@ import {
   listAdminPosts,
   listPublishedPostsFiltered,
   searchPublishedPosts,
+  sweepDueScheduledBlogPosts,
   publishPostSnapshot,
   syncBlogPostFromNote,
   updateAdminPostMeta,
@@ -219,12 +220,13 @@ describe('blog admin projection', () => {
     expect(await findPublishedPost(db, USER, row!.slug)).toBeNull()
   })
 
-  it('turns a due scheduled post into a published row on the next admin read', async () => {
+  it('turns a due scheduled post into a published row on the scheduled sweep', async () => {
     const content = '---\nblogType: post\nisPublished: true\n---\n\nBody'
     const future = Date.now() + 60_000
     const row = await syncBlogPostFromNote(db, USER, note(content), Date.now() - 1000)
     sqlite.prepare('UPDATE blog_posts SET status = ?, published_at = ?, render_status = ? WHERE user_id = ? AND id = ?')
       .run('scheduled', Date.now() - 1, 'ready', USER, row!.id)
+    await sweepDueScheduledBlogPosts(db, Date.now())
     const listed = await listAdminPosts(db, USER, { status: 'published' })
     expect(listed.rows.map((item) => item.id)).toEqual([row!.id])
     expect(listed.rows[0].status).toBe('published')

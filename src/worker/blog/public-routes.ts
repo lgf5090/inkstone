@@ -6,6 +6,7 @@ import { readJson, requestClientIp } from '../lib/request'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 import { sha256Hex } from '../lib/encoding'
 import { blogSiteTimeZone, publicBlogSite } from '@shared/blog/settings'
+import { blogDayKey } from '@shared/blog/time'
 import { normalizeLinkUrl } from '@shared/nav/model'
 import type { BlogPostDetail } from '@shared/blog/model'
 import { verifyPassword } from '../lib/password'
@@ -60,7 +61,7 @@ import {
   findPublishedPost,
   findPublishedPostByAlias,
   findPublishedPostByPermalink,
-  incrementPostView,
+  recordBlogView,
   listPostTags,
   listPublishedPostsFiltered,
   loadBlogSettings,
@@ -249,6 +250,7 @@ blogPublicRoutes.get('/search', async (c) => {
  * deliberate price of full-text feeds; the list itself stays unpaged for sitemap coverage.
  */
 const FEED_CONTENT_LIMIT = 50
+const FEED_CONTENT_MAX_BYTES = 8 * 1024 * 1024
 
 blogPublicRoutes.get('/feeds', async (c) => {
   const userId = await ownerId(c)
@@ -264,12 +266,15 @@ blogPublicRoutes.get('/feeds', async (c) => {
   const includeContent = c.req.query('includeContent') === '1'
   const bodies = new Map<string, string>()
   if (includeContent) {
-    const recent = rows.slice(0, FEED_CONTENT_LIMIT)
-    const snapshots = await Promise.all(recent.map(async (row) => {
+    let contentBytes = 0
+    for (const row of rows.slice(0, FEED_CONTENT_LIMIT)) {
       const render = await readRenderSnapshot(c.env.FILES, row)
-      return [row.id, render?.html ?? ''] as const
-    }))
-    for (const [id, html] of snapshots) if (html) bodies.set(id, html)
+      const html = render?.html ?? ''
+      if (!html) continue
+      contentBytes += new TextEncoder().encode(html).byteLength
+      if (contentBytes > FEED_CONTENT_MAX_BYTES) break
+      bodies.set(row.id, html)
+    }
   }
   const posts = rows.map((row, index) => {
     const summary = toBlogSummary(row, tags.get(row.id) ?? [], likes.get(row.id) ?? 0)
@@ -435,8 +440,11 @@ blogPublicRoutes.get('/posts/:slug', async (c) => {
   // already fetched. A body read is not another visit, so an internal caller sets `x-blog-view: none`
   // and the endpoint answers with the stored count without writing. Only the SSR page open counts.
   const countView = c.req.header('x-blog-view') !== 'none' && row.encrypted !== 1
-  const tags = await listPostTags(c.env.DB, userId, [row.id])
-  const likes = row.encrypted === 1 ? 0 : await oneLikeCount(c.env.DB, userId, row.id)
+  const [tags, likes, viewSettings] = await Promise.all([
+    listPostTags(c.env.DB, userId, [row.id]),
+    row.encrypted === 1 ? Promise.resolve(0) : oneLikeCount(c.env.DB, userId, row.id),
+    countView ? loadBlogSettings(c.env.DB, userId) : Promise.resolve(null),
+  ])
   const render = await readRenderSnapshot(c.env.FILES, row)
   const detail: BlogPostDetail = {
     ...toBlogSummary(row, tags.get(row.id) ?? [], likes),
@@ -450,7 +458,19 @@ blogPublicRoutes.get('/posts/:slug', async (c) => {
     permalink: row.permalink,
     viewCount: row.view_count + (countView ? 1 : 0),
   }
-  if (countView) await incrementPostView(c.env.DB, userId, row.id)
+  if (countView && viewSettings) {
+    const now = Date.now()
+    c.executionCtx.waitUntil(recordBlogView(
+      c.env.DB,
+      userId,
+      row.id,
+      blogDayKey(now, blogSiteTimeZone(viewSettings)),
+      visitorOf(c),
+      now,
+    ).catch((error) => {
+      console.warn('[inkstone] blog view stat could not be recorded', error)
+    }))
+  }
   return c.json(detail, 200, {
     'Cache-Control': row.encrypted === 1
       ? 'private, no-store'
