@@ -43,7 +43,7 @@ const AUTO_SNAPSHOT_LIMIT = 2
 type SnapshotCell = string | number | null
 type SnapshotRow = Record<string, SnapshotCell>
 
-type ColumnType = 'string' | 'int' | 'string?' | 'int?'
+type ColumnType = 'string' | 'int' | 'float' | 'string?' | 'int?'
 
 interface ColumnDefinition {
   name: string
@@ -52,7 +52,7 @@ interface ColumnDefinition {
 
 interface SnapshotTable {
   table: string
-  key: 'subjects' | 'notebooks' | 'notes' | 'pages' | 'templates' | 'note_versions' | 'note_links' | 'page_bookmarks' | 'note_sources'
+  key: 'subjects' | 'notebooks' | 'notes' | 'pages' | 'templates' | 'note_versions' | 'note_links' | 'page_bookmarks' | 'note_sources' | 'study_cards'
   orderBy: string
   where?: string
   columns: readonly ColumnDefinition[]
@@ -203,6 +203,24 @@ const SNAPSHOT_TABLES: readonly SnapshotTable[] = [
       { name: 'created_at', type: 'int' },
     ],
   },
+  {
+    table: 'inknote_study_cards',
+    key: 'study_cards',
+    orderBy: 'due_at, created_at, id',
+    where: `note_id IN (SELECT id FROM inknote_notes WHERE user_id = ?1 AND encrypted = 0)`,
+    columns: [
+      { name: 'id', type: 'string' },
+      { name: 'note_id', type: 'string' },
+      { name: 'page_id', type: 'string' },
+      { name: 'front', type: 'string' },
+      { name: 'back', type: 'string' },
+      { name: 'due_at', type: 'int' },
+      { name: 'interval_days', type: 'int' },
+      { name: 'ease', type: 'float' },
+      { name: 'reviews', type: 'int' },
+      { name: 'created_at', type: 'int' },
+    ],
+  },
 ]
 
 export interface InknoteSnapshotMetaRow {
@@ -270,6 +288,10 @@ function readCell(row: JsonRecord, column: ColumnDefinition): SnapshotCell {
     if (typeof value !== 'number' || !Number.isSafeInteger(value)) throw corrupt()
     return value
   }
+  if (column.type === 'float') {
+    if (typeof value !== 'number' || !Number.isFinite(value)) throw corrupt()
+    return value
+  }
   if (value === undefined || value === null) return null
   if (column.type === 'string?') {
     if (typeof value !== 'string') throw corrupt()
@@ -305,7 +327,7 @@ function parseSnapshot(raw: unknown, userId: string): ParsedSnapshot {
   const rows = {} as Record<SnapshotTable['key'], SnapshotRow[]>
   for (const table of SNAPSHOT_TABLES) {
     const rawRows = own(row, table.key)
-    if (rawRows === undefined && ['note_versions', 'note_links', 'page_bookmarks', 'note_sources'].includes(table.key)) {
+    if (rawRows === undefined && ['note_versions', 'note_links', 'page_bookmarks', 'note_sources', 'study_cards'].includes(table.key)) {
       rows[table.key] = []
       continue
     }
@@ -597,6 +619,7 @@ export async function createInknoteSnapshot(
     note_links: rows.note_links,
     page_bookmarks: rows.page_bookmarks,
     note_sources: rows.note_sources,
+    study_cards: rows.study_cards,
     settings,
     assetIds,
   }

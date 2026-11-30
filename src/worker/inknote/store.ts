@@ -658,6 +658,7 @@ export class InknoteStore {
       this.db.prepare(`DELETE FROM inknote_note_shares WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id),
       this.db.prepare(`DELETE FROM inknote_note_locks WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id),
       this.db.prepare(`DELETE FROM inknote_note_lock_assets WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id),
+      this.db.prepare(`DELETE FROM inknote_study_cards WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id),
       this.db.prepare(`DELETE FROM inknote_recordings WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id),
       this.db.prepare(`DELETE FROM inknote_notes WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id),
     ])

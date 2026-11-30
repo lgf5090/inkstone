@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Library, LayoutTemplate, MoreHorizontal, PanelRight, Plus, Settings, Sparkles, Upload, X, FileText, Share2, LockKeyhole, Unlock } from 'lucide-react'
+import { Library, LayoutTemplate, MoreHorizontal, PanelRight, Plus, Settings, Sparkles, Upload, X, FileText, Share2, LockKeyhole, Unlock, BookOpen } from 'lucide-react'
 import { t } from '../../lib/i18n'
 import { isImeComposing, isEnterKey } from '../../lib/ime'
 import { cn } from '../../lib/cn'
@@ -35,6 +35,7 @@ import { StickerDialog } from './panels/StickerDialog'
 import { VersionHistoryDialog } from './panels/VersionHistoryDialog'
 import { LinksDialog } from './panels/LinksDialog'
 import { ShareDialog } from './panels/ShareDialog'
+import { StudyDialog } from './panels/StudyDialog'
 import { TemplateCenter } from './panels/TemplateCenter'
 import { ShortcutsDialog, WelcomeDialog } from './panels/InkHelpDialogs'
 import { useInknoteHotkeys } from './use-inknote-hotkeys'
@@ -122,6 +123,7 @@ export function InknoteApp() {
   const [versionsOpen, setVersionsOpen] = useState(false)
   const [linksOpen, setLinksOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
+  const [studyOpen, setStudyOpen] = useState(false)
   const [lockBusy, setLockBusy] = useState(false)
   const [unlockedView, setUnlockedView] = useState(false)
   const [activeLayerId, setActiveLayerId] = useState<string | null>(null)
@@ -511,6 +513,7 @@ export function InknoteApp() {
       { id: 'attach', label: t('inknote.action.attach'), onSelect: () => { setMoreMenu(null); attachInput.current?.click() } },
       { id: 'attachments', label: t('inknote.attachments.title'), onSelect: () => { setMoreMenu(null); setAttachmentsOpen(true) } },
       { id: 'share', label: t('inknote.share.manage'), onSelect: () => { setMoreMenu(null); setShareOpen(true) } },
+      { id: 'study', label: t('inknote.study.title'), onSelect: () => { setMoreMenu(null); setStudyOpen(true) } },
       { id: 'import', label: t('inknote.action.import'), onSelect: () => { setMoreMenu(null); importInput.current?.click() } },
       { id: 'present', label: t('inknote.action.presentation'), separatorBefore: true, onSelect: () => { setMoreMenu(null); window.requestAnimationFrame(() => setPresentationOpen(true)) } },
       { id: 'pdf-export', label: t('inknote.action.export_pdf'), separatorBefore: true, onSelect: () => { setMoreMenu(null); setPdfExportOpen(true) } },
@@ -579,6 +582,7 @@ export function InknoteApp() {
         {note?.sourcePdf && !note.encrypted && <IconButton label={t('inknote.pdf.source_open')} size="sm" onClick={() => window.open(note.sourcePdf!.url, '_blank', 'noopener,noreferrer')}><FileText size={15}/></IconButton>}
         {note && <IconButton label={t(note.encrypted ? (unlockedView ? 'inknote.lock.relock' : 'inknote.lock.unlock_view') : 'inknote.lock.action')} size="sm" onClick={() => note.encrypted ? (unlockedView ? void relock() : void unlockView()) : void lockNote()} disabled={lockBusy}>{note.encrypted ? <LockKeyhole size={15}/> : <Unlock size={15}/>}</IconButton>}
         {note && !note.encrypted && <IconButton label={t('inknote.share.manage')} size="sm" onClick={() => setShareOpen(true)}><Share2 size={15}/></IconButton>}
+        {note && !note.encrypted && <IconButton label={t('inknote.study.title')} size="sm" onClick={() => setStudyOpen(true)}><BookOpen size={15}/></IconButton>}
         {!note?.encrypted && <IconButton label={t('inknote.action.ai')} size="sm" onClick={() => toggleAssistantDock()}><Sparkles size={15}/></IconButton>}
         {!note?.encrypted && <IconButton label={t('inknote.action.more')} size="sm" onClick={(event) => setMoreMenu({ x: event.clientX, y: event.clientY, items: moreItems() })}><MoreHorizontal size={15}/></IconButton>}
         <IconButton label={t('inknote.action.settings')} size="sm" onClick={() => setSettingsOpen(true)}><Settings size={15}/></IconButton>
@@ -780,6 +784,13 @@ export function InknoteApp() {
       {note && !note.encrypted && <VersionHistoryDialog open={versionsOpen} onClose={() => setVersionsOpen(false)} noteId={note.id} onRestored={() => openNote(note.id)}/>}
       {note && !note.encrypted && <LinksDialog open={linksOpen} onClose={() => setLinksOpen(false)} note={note} activePageId={activePageId}/>}
       {note && !note.encrypted && <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} noteId={note.id}/>}
+      {note && activePage && !note.encrypted && <StudyDialog open={studyOpen} onClose={() => setStudyOpen(false)} noteId={note.id} pageId={activePage.id} onOpenNote={(targetNoteId, targetPageId) => {
+        setStudyOpen(false)
+        void openNote(targetNoteId).then(() => {
+          const state = useInknoteStore.getState()
+          if (state.pages.some((page) => page.id === targetPageId)) state.setActivePage(targetPageId)
+        })
+      }}/>}
       <AttachmentsDialog open={attachmentsOpen} onClose={() => setAttachmentsOpen(false)} note={note}/>
       <ScanDialog open={scanOpen} onClose={() => setScanOpen(false)} notebookId={note?.notebookId ?? library?.notebooks[0]?.id ?? null}/>
       {note && settings && <ExportLibraryPdfDialog open={libraryPdfOpen} onClose={() => setLibraryPdfOpen(false)} notes={(library?.notes ?? []).filter((entry) => entry.notebookId === note.notebookId)} settings={settings}/>}

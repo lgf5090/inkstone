@@ -272,6 +272,21 @@ export interface InknoteTemplate {
   createdAt: number
 }
 
+export type InknoteStudyRating = 'again' | 'hard' | 'good' | 'easy'
+
+export interface InknoteStudyCard {
+  id: string
+  noteId: string
+  pageId: string
+  front: string
+  back: string
+  dueAt: number
+  intervalDays: number
+  ease: number
+  reviews: number
+  createdAt: number
+}
+
 export interface InknoteSettings {
   version: 1
   fingerDraw: boolean

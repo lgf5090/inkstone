@@ -40,6 +40,7 @@ const MAX_NOTE_VERSIONS = 10_000
 const MAX_NOTE_LINKS = 20_000
 const MAX_PAGE_BOOKMARKS = 50_000
 const MAX_NOTE_SOURCES = 10_000
+const MAX_STUDY_CARDS = INKNOTE_LIMITS.studyCardsMax
 const BATCH = 100
 
 type Row = Record<string, unknown>
@@ -74,6 +75,7 @@ export interface InknoteBackupDocument {
   noteLinks: Row[]
   pageBookmarks: Row[]
   noteSources: Row[]
+  studyCards: Row[]
   missingAssets: string[]
   settings: unknown
 }
@@ -112,6 +114,11 @@ function optionalInteger(value: unknown, min: number, max: number): number | nul
   return value === null || value === undefined ? null : integer(value, min, max)
 }
 
+function real(value: unknown, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw ApiError.badRequest('The Inknote backup has an invalid number')
+  return Math.min(max, Math.max(min, value))
+}
+
 function id(value: unknown): string {
   if (typeof value !== 'string' || !isValidId(value)) throw ApiError.badRequest(`The Inknote backup has an invalid id: ${String(value).slice(0, 40)}`)
   return value
@@ -132,7 +139,7 @@ function rows(value: unknown, max: number, label: string): Row[] {
 }
 
 export async function readBackupInknote(env: Env, userId: string): Promise<string | null> {
-  const [subjects, notebooks, notes, pages, templates, recordings, assets, noteVersions, noteLinks, pageBookmarks, noteSources, settings, locks] = await Promise.all([
+  const [subjects, notebooks, notes, pages, templates, recordings, assets, noteVersions, noteLinks, pageBookmarks, noteSources, studyCards, settings, locks] = await Promise.all([
     env.DB.prepare(`SELECT id, name, position FROM inknote_subjects WHERE user_id = ?1 ORDER BY position, id`).bind(userId).all<Row>(),
     env.DB.prepare(`SELECT id, subject_id, name, cover_color, emoji, position FROM inknote_notebooks WHERE user_id = ?1 ORDER BY position, id`).bind(userId).all<Row>(),
     env.DB.prepare(`SELECT id, notebook_id, title, paper_style, paper_color, paper_spacing, page_width, page_height, content_width, content_height, color_tag, pinned, page_count, content_bytes, cover_asset_id, rev, created_at, updated_at, deleted_at FROM inknote_notes WHERE user_id = ?1 AND encrypted = 0 ORDER BY created_at, id`).bind(userId).all<Row>(),
@@ -144,6 +151,7 @@ export async function readBackupInknote(env: Env, userId: string): Promise<strin
     env.DB.prepare(`SELECT id, source_note_id, target_note_id, target_page_id, label, created_at FROM inknote_note_links WHERE user_id = ?1 ORDER BY created_at, id`).bind(userId).all<Row>(),
     env.DB.prepare(`SELECT note_id, page_id, label, created_at FROM inknote_page_bookmarks WHERE user_id = ?1 ORDER BY created_at, page_id`).bind(userId).all<Row>(),
     env.DB.prepare(`SELECT note_id, kind, asset_id, page_count, created_at FROM inknote_note_sources WHERE user_id = ?1 ORDER BY note_id`).bind(userId).all<Row>(),
+    env.DB.prepare(`SELECT id, note_id, page_id, front, back, due_at, interval_days, ease, reviews, created_at FROM inknote_study_cards WHERE user_id = ?1 ORDER BY due_at, created_at, id`).bind(userId).all<Row>(),
     env.DB.prepare(`SELECT config FROM inknote_settings WHERE user_id = ?1`).bind(userId).first<{ config: string }>(),
     env.DB.prepare(`SELECT note_id FROM inknote_note_locks WHERE user_id = ?1`).bind(userId).all<{ note_id: string }>(),
   ])
@@ -155,6 +163,7 @@ export async function readBackupInknote(env: Env, userId: string): Promise<strin
   noteLinks.results = noteLinks.results.filter((row) => !lockedIds.has(String(row.source_note_id)) && !lockedIds.has(String(row.target_note_id)))
   pageBookmarks.results = pageBookmarks.results.filter((row) => !lockedIds.has(String(row.note_id)))
   noteSources.results = noteSources.results.filter((row) => !lockedIds.has(String(row.note_id)))
+  studyCards.results = studyCards.results.filter((row) => !lockedIds.has(String(row.note_id)))
   if (subjects.results.length === 0 && notes.results.length === 0 && templates.results.length === 0 && assets.results.length === 0 && recordings.results.length === 0) return null
 
   let budget = INKNOTE_BACKUP_ASSET_BUDGET
@@ -222,6 +231,7 @@ export async function readBackupInknote(env: Env, userId: string): Promise<strin
     noteLinks: noteLinks.results,
     pageBookmarks: pageBookmarks.results,
     noteSources: noteSources.results,
+    studyCards: studyCards.results,
     missingAssets,
     settings: settings ? safeJson(settings.config, {}) : null,
   }
@@ -277,6 +287,7 @@ export async function applyBackupInknote(env: Env, userId: string, source: strin
   const noteLinks = row.noteLinks === undefined ? [] : rows(row.noteLinks, MAX_NOTE_LINKS, 'note links')
   const pageBookmarks = row.pageBookmarks === undefined ? [] : rows(row.pageBookmarks, MAX_PAGE_BOOKMARKS, 'page bookmarks')
   const noteSources = row.noteSources === undefined ? [] : rows(row.noteSources, MAX_NOTE_SOURCES, 'note sources')
+  const studyCards = row.studyCards === undefined ? [] : rows(row.studyCards, MAX_STUDY_CARDS, 'study cards')
   const missingAssets = Array.isArray(row.missingAssets)
     ? row.missingAssets.filter((entry): entry is string => typeof entry === 'string' && isValidId(entry))
     : []
@@ -459,6 +470,19 @@ export async function applyBackupInknote(env: Env, userId: string, source: strin
       `INSERT OR REPLACE INTO inknote_note_sources (user_id, note_id, kind, asset_id, page_count, created_at)
        VALUES (?1, ?2, 'pdf', ?3, ?4, ?5)`,
     ).bind(userId, noteId, id(entry.asset_id), integer(entry.page_count, 1, 10_000), integer(entry.created_at, 0, Number.MAX_SAFE_INTEGER)))
+  }
+  for (const entry of studyCards) {
+    const noteId = id(entry.note_id)
+    const pageId = id(entry.page_id)
+    const front = text(entry.front, INKNOTE_LIMITS.studyTextMax).trim()
+    const back = text(entry.back, INKNOTE_LIMITS.studyTextMax).trim()
+    if (!noteIds.has(noteId) || !pageKeys.has(`${noteId}:${pageId}`) || !front || !back) throw ApiError.badRequest('The Inknote backup has an invalid study card')
+    statements.push(env.DB.prepare(
+      `INSERT OR REPLACE INTO inknote_study_cards (id, user_id, note_id, page_id, front, back, due_at, interval_days, ease, reviews, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`,
+    ).bind(id(entry.id), userId, noteId, pageId, front, back,
+      integer(entry.due_at, 0, Number.MAX_SAFE_INTEGER), integer(entry.interval_days, 0, 365),
+      real(entry.ease, 1.3, 2.8), integer(entry.reviews, 0, 1_000_000), integer(entry.created_at, 0, Number.MAX_SAFE_INTEGER)))
   }
 
   const preImport = await createInknoteSnapshot(env, userId, 'before-import')

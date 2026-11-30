@@ -108,6 +108,8 @@ export const INKNOTE_LIMITS = {
   favoritesMax: 20,
   textPresetsMax: 20,
   aiPromptMax: 2_000,
+  studyCardsMax: 500,
+  studyTextMax: 4_000,
 } as const
 
 export const INKNOTE_ASSET_URL_PREFIX = '/api/inknote/assets/'

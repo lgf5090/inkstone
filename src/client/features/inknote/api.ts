@@ -23,6 +23,8 @@ import type {
   InknoteRecording,
   InknoteSettings,
   InknoteShare,
+  InknoteStudyCard,
+  InknoteStudyRating,
   InknoteSubject,
   InknoteNotebook,
   InknoteTemplate,
@@ -72,6 +74,10 @@ export const inknoteApi = {
   revokeShare: (noteId: string, shareId: string) => request<{ revoked: true }>(`${BASE}/notes/${noteId}/shares/${shareId}`, { method: 'DELETE' }),
   lockNote: (noteId: string, payload: string, assetIds: string[], baseRev: number) => request<InknoteNoteResponse>(`${BASE}/notes/${noteId}/lock`, { method: 'POST', body: { payload, assetIds, baseRev } }),
   unlockNote: (noteId: string, title: string, pages: Array<{ id: string; content: string }>, baseRev: number) => request<InknoteNoteResponse>(`${BASE}/notes/${noteId}/unlock`, { method: 'POST', body: { title, pages, baseRev } }),
+  studyCards: (noteId?: string) => request<{ cards: InknoteStudyCard[] }>(`${BASE}/study-cards${noteId ? `?noteId=${encodeURIComponent(noteId)}` : ''}`),
+  createStudyCard: (noteId: string, pageId: string, front: string, back: string) => request<InknoteStudyCard>(`${BASE}/notes/${noteId}/study-cards`, { method: 'POST', body: { pageId, front, back } }),
+  rateStudyCard: (cardId: string, rating: InknoteStudyRating) => request<InknoteStudyCard>(`${BASE}/study-cards/${cardId}`, { method: 'PATCH', body: { rating } }),
+  deleteStudyCard: (cardId: string) => request<{ deleted: true }>(`${BASE}/study-cards/${cardId}`, { method: 'DELETE' }),
 
   createPage: (noteId: string, input: { id?: string; afterPageId?: string; content?: string } = {}) =>
     request<InknotePage>(`${BASE}/notes/${noteId}/pages`, { method: 'POST', body: input }),

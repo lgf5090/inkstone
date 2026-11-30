@@ -30,6 +30,7 @@ import {
 } from '../inknote/links'
 import { drainInknoteCleanup, withInknoteAssetLease } from '../inknote/assets'
 import { createInknoteShare, listInknoteShares, revokeInknoteShare } from '../inknote/shares'
+import { createInknoteStudyCard, deleteInknoteStudyCard, listInknoteStudyCards, rateInknoteStudyCard } from '../inknote/study'
 import {
   INKNOTE_PAGE_SIZE_LIMITS,
   InknoteStore,
@@ -327,6 +328,31 @@ inknoteRoutes.delete('/notes/:id/shares/:shareId', async (c) => {
   const revoked = await revokeInknoteShare(c.env.DB, c.get('userId'), requiredId(c.req.param('id'), 'id'), requiredId(c.req.param('shareId'), 'shareId'))
   if (!revoked) throw ApiError.notFound('Share not found')
   return c.json({ revoked: true })
+})
+
+inknoteRoutes.get('/study-cards', async (c) => {
+  const noteId = optionalId(c.req.query('noteId'), 'noteId')
+  return c.json({ cards: await listInknoteStudyCards(c.env.DB, c.get('userId'), noteId) })
+})
+
+inknoteRoutes.post('/notes/:id/study-cards', async (c) => {
+  const body = await readJson<JsonBody>(c, SMALL_BODY_LIMIT)
+  if (typeof body.front !== 'string' || typeof body.back !== 'string') throw ApiError.badRequest('front and back must be strings')
+  const card = await createInknoteStudyCard(c.env.DB, c.get('userId'), requiredId(c.req.param('id'), 'id'), requiredId(body.pageId, 'pageId'), body.front, body.back)
+  return c.json(card, 201)
+})
+
+inknoteRoutes.patch('/study-cards/:id', async (c) => {
+  const body = await readJson<JsonBody>(c, SMALL_BODY_LIMIT)
+  if (body.rating !== 'again' && body.rating !== 'hard' && body.rating !== 'good' && body.rating !== 'easy') throw ApiError.badRequest('Invalid rating')
+  const card = await rateInknoteStudyCard(c.env.DB, c.get('userId'), requiredId(c.req.param('id'), 'id'), body.rating)
+  if (!card) throw ApiError.notFound('Flashcard not found')
+  return c.json(card)
+})
+
+inknoteRoutes.delete('/study-cards/:id', async (c) => {
+  if (!await deleteInknoteStudyCard(c.env.DB, c.get('userId'), requiredId(c.req.param('id'), 'id'))) throw ApiError.notFound('Flashcard not found')
+  return c.json({ deleted: true })
 })
 
 inknoteRoutes.post('/notes', async (c) => {

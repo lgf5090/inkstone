@@ -1,10 +1,12 @@
 /** The live page: engine mount, text overlay and the selection bar. */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { ClipboardCopy, Copy, Crop, FileImage, ImageUp, RotateCw, ScanText, SquareDashed, Trash2, X } from 'lucide-react'
+import { ClipboardCopy, Copy, Crop, FileImage, ImageUp, RotateCw, ScanText, Sigma, SquareDashed, Trash2, X } from 'lucide-react'
 import type { InknoteNoteMeta, InknotePage, InknotePageContent, InknoteSettings, InknoteTextBox } from '@shared/inknote/types'
 import { INKNOTE_LIMITS } from '@shared/inknote/constants'
 import { isLayerVisible, layersOf } from '@shared/inknote/layers'
 import { serializePageContent } from '@shared/inknote/parse'
+import { normalizeFormulaInput } from '@shared/inknote/study'
+import { randomLocalId } from '../../../lib/random-id'
 import { inknoteTextDefaults } from '../tool-state'
 import { autoTextBoxSize, fontStackFor } from '../../../lib/inknote/text-layout'
 import { getLocale, t } from '../../../lib/i18n'
@@ -368,24 +370,32 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
     touchPage()
   }
 
-  const recognizeSelection = async () => {
-    const engine = engineRef.current
-    const box = engine?.selectionBox()
-    if (!engine || !box) return
-    const ids = engine.selectionIds()
+  const renderSelectionCrop = (): HTMLCanvasElement | null => {
+    const box = engineRef.current?.selectionBox()
+    if (!box) return null
     const rendered = renderPageToCanvas(page.content, note.paper, {
       width: note.pageWidth,
       height: note.pageHeight,
       contentWidth: note.contentWidth,
       contentHeight: note.contentHeight,
     }, note.pageWidth, fontStackFor(settings.fontFamily))
-    if (!rendered) { toast({ title: t('inknote.ocr.failed'), tone: 'danger' }); return }
+    if (!rendered) return null
     const crop = document.createElement('canvas')
     crop.width = Math.max(1, Math.ceil(box.w))
     crop.height = Math.max(1, Math.ceil(box.h))
     const context = crop.getContext('2d')
-    if (!context) { toast({ title: t('inknote.ocr.failed'), tone: 'danger' }); return }
+    if (!context) return null
     context.drawImage(rendered, box.x, box.y, box.w, box.h, 0, 0, crop.width, crop.height)
+    return crop
+  }
+
+  const recognizeSelection = async () => {
+    const engine = engineRef.current
+    const box = engine?.selectionBox()
+    if (!engine || !box) return
+    const ids = engine.selectionIds()
+    const crop = renderSelectionCrop()
+    if (!crop) { toast({ title: t('inknote.ocr.failed'), tone: 'danger' }); return }
     try {
       const detected = await detectInknoteText(crop)
       if (detected === null && !firstSelectedStroke?.ocrText) {
@@ -402,6 +412,46 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
       engine.selectIds(ids)
       engine.setSelectionOcrText(value)
       touchPage()
+    } catch (error) {
+      toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })
+    }
+  }
+
+  const recognizeFormulaSelection = async () => {
+    const engine = engineRef.current
+    const box = engine?.selectionBox()
+    if (!engine || !box) return
+    const crop = renderSelectionCrop()
+    if (!crop) { toast({ title: t('inknote.formula.failed'), tone: 'danger' }); return }
+    try {
+      const detected = await detectInknoteText(crop)
+      const value = await prompt({
+        title: t('inknote.formula.title'),
+        description: detected === null && !firstSelectedStroke?.ocrText
+          ? `${t('inknote.formula.unsupported')} ${t('inknote.formula.description')}`
+          : t('inknote.formula.description'),
+        defaultValue: detected ?? firstSelectedStroke?.ocrText ?? '',
+        confirmLabel: t('inknote.formula.insert'),
+      })
+      if (value === null) return
+      const formula = normalizeFormulaInput(value)
+      if (!formula) return
+      const item: InknoteTextBox = {
+        ...inknoteTextDefaults(),
+        id: randomLocalId('formula'),
+        x: Math.min(0.95, Math.max(0, box.x / note.pageWidth)),
+        y: Math.min(0.95, Math.max(0, box.y / note.pageHeight)),
+        w: Math.min(0.9, Math.max(0.1, box.w / note.pageWidth)),
+        h: 0.14,
+        text: `$${formula}$`,
+        fontSize: settings.textSize,
+        color: tool.color,
+        ...(activeLayerId ? { layer: activeLayerId } : {}),
+      }
+      const saved = await useInknoteStore.getState().appendText(page.id, [item])
+      if (!saved) toast({ title: t('inknote.save_failed'), tone: 'danger' })
+      engine.clearSelection()
+      engine.renderNow()
     } catch (error) {
       toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })
     }
@@ -640,6 +690,7 @@ export function InkCanvasArea({ note, page, pageIndex, pageCount, previousPage, 
           {selectedTexts.length > 0 && <IconButton label={t('inknote.selection.copy_text')} size="sm" onClick={copySelectedText}><ClipboardCopy size={14}/></IconButton>}
           {(selectedStrokes.length > 0 || selectedTexts.length > 0) && <ColorWellField value={selectionColor} label={t('inknote.text.color')} onChange={(color) => engineRef.current?.setSelectionColor(color)}/>}
           {selectedStrokes.length > 0 && <IconButton label={t('inknote.ocr.title')} size="sm" onClick={() => void recognizeSelection()}><ScanText size={14}/></IconButton>}
+          {selectedStrokes.length > 0 && <IconButton label={t('inknote.formula.title')} size="sm" onClick={() => void recognizeFormulaSelection()}><Sigma size={14}/></IconButton>}
           {selectedStrokes.length > 0 && <Slider value={selectionWidth} min={0.5} max={30} step={0.5} label={t('inknote.settings.stroke_width')} onChange={(width) => engineRef.current?.setSelectionWidth(width)} className="w-20 shrink-0"/>}
           {selectedImages.length === 1 && <IconButton label={t('inknote.selection.replace_image')} size="sm" onClick={() => replaceInput.current?.click()}><ImageUp size={14}/></IconButton>}
           {selectedImages.length === 1 && <IconButton label={t('inknote.selection.crop')} size="sm" onClick={() => setCropImageId(selectedImages[0]!.slice(2))}><Crop size={14}/></IconButton>}

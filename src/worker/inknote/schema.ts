@@ -148,6 +148,25 @@ export const INKNOTE_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_inknote_note_lock_assets_asset
     ON inknote_note_lock_assets(user_id, asset_id)`,
 
+  `CREATE TABLE IF NOT EXISTS inknote_study_cards (
+    id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    note_id TEXT NOT NULL,
+    page_id TEXT NOT NULL,
+    front TEXT NOT NULL,
+    back TEXT NOT NULL,
+    due_at INTEGER NOT NULL,
+    interval_days INTEGER NOT NULL,
+    ease REAL NOT NULL,
+    reviews INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_inknote_study_cards_due
+    ON inknote_study_cards(user_id, due_at, id)`,
+  `CREATE INDEX IF NOT EXISTS idx_inknote_study_cards_note
+    ON inknote_study_cards(user_id, note_id, created_at, id)`,
+
   `CREATE TABLE IF NOT EXISTS inknote_pages (
     user_id TEXT NOT NULL,
     id TEXT NOT NULL,
@@ -292,6 +311,7 @@ export const INKNOTE_REQUIRED_TABLES = [
   'inknote_note_shares',
   'inknote_note_locks',
   'inknote_note_lock_assets',
+  'inknote_study_cards',
   'inknote_pages',
   'inknote_page_asset_refs',
   'inknote_assets',
@@ -313,6 +333,7 @@ export const INKNOTE_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]
   inknote_note_shares: ['id', 'user_id', 'note_id', 'token_hash', 'role', 'expires_at', 'created_at', 'revoked_at'],
   inknote_note_locks: ['user_id', 'note_id', 'payload', 'created_at'],
   inknote_note_lock_assets: ['user_id', 'note_id', 'asset_id'],
+  inknote_study_cards: ['id', 'user_id', 'note_id', 'page_id', 'front', 'back', 'due_at', 'interval_days', 'ease', 'reviews', 'created_at'],
   inknote_pages: ['user_id', 'id', 'note_id', 'position', 'content', 'search_text', 'rev', 'created_at', 'updated_at'],
   inknote_page_asset_refs: ['user_id', 'page_id', 'asset_id'],
   inknote_assets: ['user_id', 'id', 'note_id', 'page_id', 'kind', 'filename', 'mime', 'size', 'sha256', 'object_key', 'width', 'height', 'storage', 'created_at'],
@@ -337,6 +358,8 @@ export const INKNOTE_REQUIRED_INDEXES = [
   'idx_inknote_note_sources_asset',
   'idx_inknote_note_shares_note',
   'idx_inknote_note_lock_assets_asset',
+  'idx_inknote_study_cards_due',
+  'idx_inknote_study_cards_note',
   'idx_inknote_pages_note',
   'idx_inknote_page_asset_refs_asset',
   'idx_inknote_assets_note',
