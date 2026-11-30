@@ -356,10 +356,10 @@ export function CardDialog({ card, properties, members, people, contents, siblin
   const saveBlockEdit = async (block: ProjectContent) => {
     const title = blockDraft
     const previous = block.title
-    setEditingBlockId(null)
     await run(async () => {
       const updated = await patchCardContent(block.id, { title })
       setBlocks((current) => current.map((entry) => (entry.id === block.id ? updated : entry)))
+      setEditingBlockId(null)
       onCommand?.({
         undo: async () => { const restored = await patchCardContent(block.id, { title: previous }); setBlocks((current) => current.map((entry) => (entry.id === block.id ? restored : entry))) },
         redo: async () => { const reapplied = await patchCardContent(block.id, { title }); setBlocks((current) => current.map((entry) => (entry.id === block.id ? reapplied : entry))) },
@@ -386,10 +386,10 @@ export function CardDialog({ card, properties, members, people, contents, siblin
       return
     }
     const fields = { ...block.fields, assigneeId: draft.assigneeId || undefined, dueAt: dueAt ?? undefined }
-    setChecklistEdit(null)
     await run(async () => {
       const updated = await patchCardContent(block.id, { title: draft.title, fields })
       setBlocks((current) => current.map((entry) => entry.id === block.id ? updated : entry))
+      setChecklistEdit(null)
       onCommand?.({
         undo: async () => { const restored = await patchCardContent(block.id, { title: block.title, fields: block.fields }); setBlocks((current) => current.map((entry) => entry.id === block.id ? restored : entry)) },
         redo: async () => { const reapplied = await patchCardContent(block.id, { title: draft.title, fields }); setBlocks((current) => current.map((entry) => entry.id === block.id ? reapplied : entry)) },
