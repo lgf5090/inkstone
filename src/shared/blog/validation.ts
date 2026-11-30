@@ -68,7 +68,7 @@ export const BlogPublishSchema = z.object({ snapshot: BlogSnapshotSchema })
 
 export const BlogSettingPatchSchema = z.object({
   key: z.enum(BLOG_SETTING_KEYS),
-  value: z.unknown(),
+  value: z.record(z.string(), z.unknown()),
 })
 
 export type BlogSnapshotInput = z.infer<typeof BlogSnapshotSchema>

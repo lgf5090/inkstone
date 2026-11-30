@@ -114,7 +114,7 @@ export const ZH_CN_BLOG_ADMIN = {
   "blog.admin.import_json": "导入 JSON",
   "blog.admin.import_report": "已导入 {settings} 组设置和 {redirects} 条重定向。",
   "blog.admin.import_scope": "导入范围",
-  "blog.admin.import_scope_posts": "文章与页面仍保存在笔记应用中；导出只包含元数据。",
+  "blog.admin.import_scope_posts": "文章、页面、分类和集合不能通过这个仅恢复设置的导入入口恢复。",
   "blog.admin.import_scope_redirects": "重定向按来源路径合并。",
   "blog.admin.import_scope_settings": "设置分组会被替换。",
   "blog.admin.import_title": "确认导入此文件？",

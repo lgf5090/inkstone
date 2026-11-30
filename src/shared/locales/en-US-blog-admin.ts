@@ -114,7 +114,7 @@ export const EN_US_BLOG_ADMIN = {
   "blog.admin.import_json": "Import JSON",
   "blog.admin.import_report": "Imported {settings} setting groups and {redirects} redirects.",
   "blog.admin.import_scope": "What is imported",
-  "blog.admin.import_scope_posts": "Posts and pages stay in the notes app; the export only lists their metadata.",
+  "blog.admin.import_scope_posts": "Posts, pages, taxonomy and collections cannot be restored by this settings-only import.",
   "blog.admin.import_scope_redirects": "Redirects are merged by source path.",
   "blog.admin.import_scope_settings": "Settings groups are replaced.",
   "blog.admin.import_title": "Import this file?",

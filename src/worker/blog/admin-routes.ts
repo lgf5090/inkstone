@@ -1010,12 +1010,30 @@ blogAdminRoutes.post('/import', async (c) => {
   const id = userId(c)
   const payload = await readJson<Record<string, unknown>>(c, 4 * 1024 * 1024)
   if (payload.version !== 1) throw ApiError.badRequest('Unsupported export version')
+  const unsupported = [
+    ...(payload.taxonomy && typeof payload.taxonomy === 'object' && Object.values(payload.taxonomy as Record<string, unknown>).some((items) => Array.isArray(items) && items.length > 0) ? ['taxonomy'] : []),
+    ...(Array.isArray(payload.pages) && payload.pages.length > 0 ? ['pages'] : []),
+    ...(payload.collections && typeof payload.collections === 'object' && Object.values(payload.collections as Record<string, unknown>).some((items) => Array.isArray(items) && items.length > 0) ? ['collections'] : []),
+    ...(Array.isArray(payload.posts) && payload.posts.length > 0 ? ['posts'] : []),
+  ]
+  if (unsupported.length > 0) {
+    throw ApiError.badRequest(`This import cannot restore: ${unsupported.join(', ')}. Export is a settings backup only.`)
+  }
   let settingsCount = 0
   let redirectCount = 0
+  let skipped = 0
   if (payload.settings && typeof payload.settings === 'object' && !Array.isArray(payload.settings)) {
     for (const [key, value] of Object.entries(payload.settings as Record<string, unknown>)) {
-      if (!(BLOG_SETTING_KEYS as readonly string[]).includes(key)) continue
-      await saveBlogSetting(c.env.DB, id, key as (typeof BLOG_SETTING_KEYS)[number], value)
+      if (!(BLOG_SETTING_KEYS as readonly string[]).includes(key)) {
+        skipped += 1
+        continue
+      }
+      const parsed = BlogSettingPatchSchema.safeParse({ key, value })
+      if (!parsed.success) {
+        skipped += 1
+        continue
+      }
+      await saveBlogSetting(c.env.DB, id, parsed.data.key, parsed.data.value)
       settingsCount += 1
     }
   }
@@ -1040,8 +1058,8 @@ blogAdminRoutes.post('/import', async (c) => {
       redirectCount += 1
     }
   }
-  await recordBlogAudit(c.env.DB, id, 'tools.import', 'site', 'export', { settingsCount, redirectCount })
-  return c.json({ ok: true, settings: settingsCount, redirects: redirectCount })
+  await recordBlogAudit(c.env.DB, id, 'tools.import', 'site', 'export', { settingsCount, redirectCount, skipped })
+  return c.json({ ok: true, settings: settingsCount, redirects: redirectCount, skipped })
 })
 
 blogAdminRoutes.get('/note-status', async (c) => {

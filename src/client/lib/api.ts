@@ -1210,7 +1210,7 @@ export const api = {
       purge: () => request<{ configured: boolean; purged: boolean; message?: string }>('/api/blog/admin/tools/purge', { method: 'POST', body: {} }),
       exportData: () => request<Record<string, unknown>>('/api/blog/admin/export'),
       importData: (data: Record<string, unknown>) =>
-        request<{ ok: true; settings: number; redirects: number }>('/api/blog/admin/import', {
+        request<{ ok: true; settings: number; redirects: number; skipped?: number }>('/api/blog/admin/import', {
           method: 'POST',
           body: data,
           timeoutMs: 60_000,
