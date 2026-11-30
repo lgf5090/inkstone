@@ -1,7 +1,7 @@
 import { ApiError } from '../lib/errors'
 import { NavStore } from '../nav/store'
 import type { NavCategoryRow } from '../nav/access'
-import { guardedFetch, readGuardedBytes } from '../nav/safe-fetch'
+import { isBlockedTarget } from '@shared/ai-proxy-guard'
 import { normalizeLinkUrl, type NavCardStyle, type NavCategoryKind, type NavSearchMode } from '@shared/nav/model'
 
 /**
@@ -14,7 +14,7 @@ const FRIEND_NAME = 'Friends'
 const APPLICATION_NAME = 'Friend requests'
 const FRIEND_ICON = 'link'
 const APPLICATION_ICON = 'inbox'
-const MAX_APPLICATIONS = 500
+const MAX_APPLICATIONS = 50
 
 export interface FriendConfig {
   friends: { id: string; name: string }
@@ -247,17 +247,15 @@ export function parseFriendIconHtml(html: string, baseUrl: string): string {
   return new URL('/favicon.ico', base).toString()
 }
 
-/** Reads the public site's icon link without storing it; only the returned URL is kept. */
+/** Returns a conventional icon address without fetching an arbitrary URL from the Worker. */
 export async function resolveFriendIcon(raw: string): Promise<string> {
   const url = normalizeLinkUrl(raw)
   if (!url || !/^https?:\/\//i.test(url)) throw ApiError.badRequest('Enter a valid http(s) address')
-  const result = await guardedFetch(url, { timeoutMs: 6000, maxRedirects: 3, headers: { Accept: 'text/html,application/xhtml+xml' } })
-  if (result.error || !result.response.ok) throw ApiError.badRequest('The site did not return a readable page')
-  const type = result.response.headers.get('content-type') ?? ''
-  if (/^image\//i.test(type)) return result.finalUrl
-  const bytes = await readGuardedBytes(result.response, 256 * 1024, 6000)
-  if (!bytes) throw ApiError.badRequest('The site did not return a readable page')
-  return parseFriendIconHtml(new TextDecoder().decode(bytes), result.finalUrl)
+  const parsed = new URL(url)
+  if (parsed.username || parsed.password || isBlockedTarget(parsed.hostname)) {
+    throw ApiError.badRequest('Enter a public http(s) address')
+  }
+  return new URL('/favicon.ico', parsed).toString()
 }
 
 export async function applyFriend(db: D1Database, userId: string, input: FriendApplicationInput): Promise<{ duplicate: boolean }> {

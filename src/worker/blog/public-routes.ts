@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono'
 import { getCookie } from 'hono/cookie'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
-import { readJson, requestClientIp } from '../lib/request'
+import { readFormDataWithinLimit, readJson, requestClientIp } from '../lib/request'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 import { sha256Hex } from '../lib/encoding'
 import { blogSiteTimeZone, publicBlogSite } from '@shared/blog/settings'
@@ -690,9 +690,9 @@ blogPublicRoutes.get('/calendar', async (c) => {
 blogPublicRoutes.get('/assets/:id', async (c) => {
   const userId = await ownerId(c)
   const row = await c.env.DB
-    .prepare(`SELECT object_key, mime FROM blog_assets WHERE user_id = ?1 AND id = ?2`)
+    .prepare(`SELECT object_key, mime, kind FROM blog_assets WHERE user_id = ?1 AND id = ?2`)
     .bind(userId, c.req.param('id'))
-    .first<{ object_key: string; mime: string }>()
+    .first<{ object_key: string; mime: string; kind: string }>()
   if (!row) throw ApiError.notFound('Asset not found')
   if (!await canReadBlogAsset(c.env, c.env.DB, userId, c.req.param('id'), c.req.header('x-blog-unlock'), c.req.header('x-blog-album-unlock'))) {
     throw ApiError.notFound('Asset not found')
@@ -704,7 +704,7 @@ blogPublicRoutes.get('/assets/:id', async (c) => {
     status: 200,
     headers: {
       'Content-Type': row.mime || object.httpMetadata?.contentType || 'application/octet-stream',
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Cache-Control': row.kind === 'pending-icon' ? 'no-store' : 'public, max-age=31536000, immutable',
       'X-Content-Type-Options': 'nosniff',
       ...(object.httpEtag ? { ETag: object.httpEtag } : {}),
     },
@@ -858,13 +858,13 @@ blogPublicRoutes.post('/friends/icon-upload', async (c) => {
     () => consumeAttemptBudget(c.env.DB, [{ key: ipKey, maxAttempts: 10, windowMs: 60 * 60 * 1000, lockMs: 30 * 60 * 1000 }]),
     'Too many icon uploads',
   )
-  const form = await c.req.formData().catch(() => null)
+  const form = await readFormDataWithinLimit(c.req, 256 * 1024 + 64 * 1024).catch(() => null)
   const file = form?.get('file')
   if (!(file instanceof File)) throw ApiError.badRequest('Choose an image file')
   if (file.size <= 0 || file.size > 256 * 1024) throw ApiError.badRequest('The icon must be at most 256 KB')
   if (!/^image\/(png|jpeg|gif|webp|avif)$/i.test(file.type)) throw ApiError.badRequest('Choose a PNG, JPEG, GIF, WebP or AVIF image')
   try {
-    const item = await uploadMedia({ FILES: c.env.FILES }, c.env.DB, userId, file)
+    const item = await uploadMedia({ FILES: c.env.FILES }, c.env.DB, userId, file, Date.now(), { pendingIcon: true, maxBytes: 256 * 1024 })
     return c.json({ icon: item.url }, 201)
   } catch (error) {
     throw ApiError.badRequest(error instanceof Error ? error.message : 'The icon could not be stored')

@@ -76,7 +76,7 @@ export async function listMedia(
 ): Promise<{ items: BlogMediaItem[]; total: number }> {
   const safeLimit = Math.min(Math.max(limit, 1), 100)
   const offset = (Math.max(page, 1) - 1) * safeLimit
-  const where = ['user_id = ?1']
+  const where = ['user_id = ?1', "kind <> 'pending-icon'"]
   const binds: (string | number)[] = [userId]
   if (kind) { binds.push(kind); where.push(`kind = ?${binds.length}`) }
   if (q) { binds.push(`%${q.replace(/[%_]/g, '\\$&')}%`); where.push(`filename LIKE ?${binds.length} ESCAPE '\\'`)}
@@ -101,15 +101,17 @@ export async function uploadMedia(
   userId: string,
   file: File,
   now = Date.now(),
+  options: { pendingIcon?: boolean; maxBytes?: number } = {},
 ): Promise<BlogMediaItem> {
   if (!env.FILES) throw new Error('media_storage_unavailable')
-  if (file.size <= 0 || file.size > MEDIA_MAX_BYTES) throw new Error('media_too_large')
+  const maxBytes = options.maxBytes ?? MEDIA_MAX_BYTES
+  if (file.size <= 0 || file.size > maxBytes) throw new Error('media_too_large')
   const mime = file.type || 'application/octet-stream'
   if (!allowedMime(mime)) throw new Error('media_type_not_allowed')
   const bytes = new Uint8Array(await file.arrayBuffer())
   if (mime.startsWith('image/') && !imageSignature(bytes, mime)) throw new Error('media_type_not_allowed')
   const hash = await sha256Hex(bytes)
-  const kind = mediaKind(mime)
+  const kind = options.pendingIcon ? 'pending-icon' : mediaKind(mime)
   const existing = await db
     .prepare(`SELECT id, kind, filename, mime, size, width, height, created_at, variants FROM blog_assets WHERE user_id = ?1 AND hash = ?2 AND kind = ?3`)
     .bind(userId, hash, kind)
@@ -117,11 +119,11 @@ export async function uploadMedia(
   if (existing) return toItem(existing)
   const id = newId()
   const ext = extensionFor(mime)
-  const folder = kind === 'image' ? 'images' : kind === 'audio' ? 'audio' : kind === 'video' ? 'video' : 'files'
+  const folder = kind === 'pending-icon' ? 'pending-icons' : kind === 'image' ? 'images' : kind === 'audio' ? 'audio' : kind === 'video' ? 'video' : 'files'
   const year = new Date(now).getUTCFullYear()
   const objectKey = `blog/${folder}/${year}/${id}.${ext}`
   await env.FILES.put(objectKey, bytes, {
-    httpMetadata: { contentType: mime, cacheControl: 'public, max-age=31536000, immutable' },
+    httpMetadata: { contentType: mime, cacheControl: options.pendingIcon ? 'no-store' : 'public, max-age=31536000, immutable' },
     customMetadata: { userId, kind, hash },
   })
   const filename = file.name.replace(/[\\/\u0000-\u001f]/g, '').slice(0, 160) || `upload.${ext}`

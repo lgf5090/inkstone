@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
-import { readJson } from '../lib/request'
+import { readFormDataWithinLimit, readJson } from '../lib/request'
 import { requireAuth, requireOwner } from '../middleware/auth'
 import { BlogPublishSchema, BlogSettingPatchSchema } from '@shared/blog/validation'
 import { BLOG_SETTING_KEYS } from '@shared/blog/settings'
@@ -639,8 +639,8 @@ blogAdminRoutes.get('/media', async (c) => {
 blogAdminRoutes.post('/media', async (c) => {
   const id = userId(c)
   try {
-    const body = await c.req.parseBody()
-    const file = body.file
+    const body = await readFormDataWithinLimit(c.req, MEDIA_MAX_BYTES + 1024 * 1024)
+    const file = body.get('file')
     if (!(file instanceof File)) throw new Error('media_missing')
     const item = await uploadMedia(c.env, c.env.DB, id, file)
     await recordBlogAudit(c.env.DB, id, 'media.upload', 'media', item.id, { filename: item.filename, size: item.size })

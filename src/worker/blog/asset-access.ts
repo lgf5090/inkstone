@@ -45,7 +45,8 @@ export async function canReadBlogAsset(
        (SELECT COUNT(*) FROM blog_series WHERE user_id = ?1 AND cover_asset_id = ?2) +
        (SELECT COUNT(*) FROM blog_projects WHERE user_id = ?1 AND cover_asset_id = ?2) +
        (SELECT COUNT(*) FROM blog_games WHERE user_id = ?1 AND cover_asset_id = ?2) +
-       (SELECT COUNT(*) FROM blog_anime WHERE user_id = ?1 AND cover_asset_id = ?2) AS total`,
+       (SELECT COUNT(*) FROM blog_anime WHERE user_id = ?1 AND cover_asset_id = ?2) +
+       (SELECT COUNT(*) FROM nav_links WHERE user_id = ?1 AND icon = ?2) AS total`,
   ).bind(userId, assetId).first<{ total: number }>()
   return (other?.total ?? 0) > 0
 }
