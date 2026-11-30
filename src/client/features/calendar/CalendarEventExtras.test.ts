@@ -79,7 +79,7 @@ describe('CalendarEventExtras loading', () => {
     expect(host.querySelectorAll('[role="status"]')).toHaveLength(0)
   })
 
-  it('exposes the current color to the visible selected-state style', async () => {
+  it('exposes the current color and soft-background link token', async () => {
     vi.mocked(api.getEventExtras).mockResolvedValue({
       event: {
         ...event,
@@ -93,6 +93,7 @@ describe('CalendarEventExtras loading', () => {
     const selected = host.querySelector<HTMLButtonElement>('.calendar-color-swatch[aria-pressed="true"]')
     expect(selected).not.toBeNull()
     expect(selected?.style.backgroundColor).toBe('rgb(70, 167, 88)')
+    expect(host.querySelector('a')?.className).toContain('text-[var(--accent-on-soft)]')
   })
 
   it('shows a visible error instead of disabled empty controls when loading fails', async () => {

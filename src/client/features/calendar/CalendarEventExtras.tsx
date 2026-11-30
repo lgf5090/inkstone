@@ -642,7 +642,7 @@ export function CalendarEventExtras({
                 href={event.conference.joinUrl}
                 target="_blank"
                 rel="noreferrer noopener"
-                className="min-w-0 flex-1 truncate text-[length:var(--text-11-5)] text-[var(--accent)] underline-offset-2 hover:underline"
+                className="min-w-0 flex-1 truncate text-[length:var(--text-11-5)] text-[var(--accent-on-soft)] underline-offset-2 hover:underline"
               >
                 {event.conference.meetingId || event.conference.joinUrl}
               </a>
