@@ -130,6 +130,20 @@ describe('newsletter double opt-in', () => {
     expect(await repeated.json()).toEqual({ status: 'confirmed', already: true })
   })
 
+  it('rejects an expired confirmation token', async () => {
+    await request(ctx.app, ctx.env, '/api/blog/newsletter/subscribe', {
+      method: 'POST', body: { email: 'expired@example.com' },
+    })
+    const id = (ctx.sqlite.prepare('SELECT id FROM blog_newsletter_subscribers').get() as { id: string }).id
+    const { url } = await rotateConfirmationToken(ctx.env, USER, id)
+    const token = new URL(url).searchParams.get('token') ?? ''
+    ctx.sqlite.prepare('UPDATE blog_newsletter_subscribers SET updated_at = ? WHERE id = ?').run(Date.now() - 73 * 60 * 60 * 1000, id)
+    const response = await request(ctx.app, ctx.env, '/api/blog/newsletter/confirm', {
+      method: 'POST', body: { token },
+    })
+    expect(await response.json()).toEqual({ status: 'invalid', already: false })
+  })
+
   it('unsubscribes with the stored token and keeps a repeated request honest', async () => {
     const unsubscribeToken = 'unsubscribe-known-token'
     ctx.sqlite.prepare(

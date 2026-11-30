@@ -6,6 +6,9 @@ import type {
 } from '@shared/blog/model'
 import { sha256Hex } from '../lib/encoding'
 import { newId } from '../lib/id'
+import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
+
+const MAX_PENDING_COMMENTS = 100
 
 export interface DiscussionSettings {
   enabled: boolean
@@ -138,12 +141,22 @@ export async function createBlogComment(
 
   const ipHash = await sha256Hex(`${input.ip}|${userId}|blog-comment-ip`)
   const userAgentHash = await sha256Hex(`${input.userAgent.slice(0, 512)}|${userId}`)
-  const since = now - 60 * 60 * 1000
-  const recent = await db
-    .prepare(`SELECT COUNT(*) AS total FROM blog_comments WHERE user_id = ?1 AND ip_hash = ?2 AND created_at >= ?3`)
-    .bind(userId, ipHash, since)
-    .first<{ total: number }>()
-  if ((recent?.total ?? 0) >= settings.rateLimitPerHour) throw new Error('comment_rate_limited')
+  await assertAttemptBudget(
+    () => consumeAttemptBudget(db, [{
+      key: `blog-comment:${userId}:${ipHash}`,
+      maxAttempts: settings.rateLimitPerHour,
+      windowMs: 60 * 60 * 1000,
+      lockMs: 15 * 60 * 1000,
+    }]),
+    'comment_rate_limited',
+  )
+  if (settings.requireApproval) {
+    const pending = await db
+      .prepare(`SELECT COUNT(*) AS total FROM blog_comments WHERE user_id = ?1 AND status = 'pending' AND deleted_at IS NULL`)
+      .bind(userId)
+      .first<{ total: number }>()
+    if ((pending?.total ?? 0) >= MAX_PENDING_COMMENTS) throw new Error('comment_queue_full')
+  }
 
   const emailHash = email ? await sha256Hex(`${userId}|${email.toLowerCase()}`) : ''
   const id = newId()

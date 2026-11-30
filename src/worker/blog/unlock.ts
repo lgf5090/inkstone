@@ -1,6 +1,7 @@
 import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
+import { sha256Hex } from '../lib/encoding'
 
 /**
  * Password gate for a published, protected article.
@@ -57,10 +58,11 @@ function equal(a: string, b: string): boolean {
   return diff === 0
 }
 
-export async function issueUnlockToken(env: Env, postId: string, now = Date.now()): Promise<string | null> {
+export async function issueUnlockToken(env: Env, postId: string, passwordHash: string, now = Date.now()): Promise<string | null> {
   const secret = unlockSecret(env)
-  if (!secret) return null
-  const payload = base64Url(encoder().encode(JSON.stringify({ p: postId, e: now + TOKEN_TTL_MS })))
+  if (!secret || !passwordHash) return null
+  const version = await sha256Hex(passwordHash)
+  const payload = base64Url(encoder().encode(JSON.stringify({ p: postId, e: now + TOKEN_TTL_MS, v: version })))
   const signature = base64Url(await sign(secret, payload))
   return `${payload}.${signature}`
 }
@@ -69,10 +71,11 @@ export async function verifyUnlockToken(
   env: Env,
   postId: string,
   token: string | null | undefined,
+  passwordHash: string | null | undefined,
   now = Date.now(),
 ): Promise<boolean> {
   const secret = unlockSecret(env)
-  if (!secret || !token || token.length > MAX_TOKEN_LENGTH) return false
+  if (!secret || !token || !passwordHash || token.length > MAX_TOKEN_LENGTH) return false
   const [payload, signature, extra] = token.split('.')
   if (!payload || !signature || extra) return false
   const expected = base64Url(await sign(secret, payload))
@@ -80,8 +83,9 @@ export async function verifyUnlockToken(
   const bytes = fromBase64Url(payload)
   if (!bytes) return false
   try {
-    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as { p?: unknown; e?: unknown }
-    return parsed.p === postId && typeof parsed.e === 'number' && Number.isFinite(parsed.e) && parsed.e > now
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as { p?: unknown; e?: unknown; v?: unknown }
+    return parsed.p === postId && parsed.v === await sha256Hex(passwordHash)
+      && typeof parsed.e === 'number' && Number.isFinite(parsed.e) && parsed.e > now
   } catch {
     return false
   }
@@ -91,21 +95,21 @@ export function unlockExpiry(now = Date.now()): number {
   return now + TOKEN_TTL_MS
 }
 
-function attemptKey(postId: string, ip: string): string {
-  return `blog-unlock:${postId}:${ip}`
+async function attemptKey(postId: string, ip: string): Promise<string> {
+  return `blog-unlock:${postId}:${await sha256Hex(ip)}`
 }
 
 export async function guardUnlockAttempt(db: D1Database, postId: string, ip: string): Promise<void> {
   await assertAttemptBudget(
-    () => consumeAttemptBudget(db, [
-      { key: attemptKey(postId, ip), maxAttempts: 10, windowMs: 10 * 60 * 1000, lockMs: 15 * 60 * 1000 },
+    async () => consumeAttemptBudget(db, [
+      { key: await attemptKey(postId, ip), maxAttempts: 10, windowMs: 10 * 60 * 1000, lockMs: 15 * 60 * 1000 },
     ]),
     'Too many unlock attempts',
   )
 }
 
 export async function clearUnlockAttempts(db: D1Database, postId: string, ip: string): Promise<void> {
-  await db.prepare('DELETE FROM login_attempts WHERE key = ?1').bind(attemptKey(postId, ip)).run()
+  await db.prepare('DELETE FROM login_attempts WHERE key = ?1').bind(await attemptKey(postId, ip)).run()
 }
 
 export function unlockNotConfigured(): ApiError {

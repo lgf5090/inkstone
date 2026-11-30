@@ -11,8 +11,10 @@ import { newId } from '../lib/id'
 import { readEmailDeployment } from '../email/deployment'
 import { sendViaProvider } from '../email/outbound'
 import { loadBlogSettings } from './store'
+import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 
 const COOLDOWN_MS = 10 * 60 * 1000
+const CONFIRM_TOKEN_TTL_MS = 72 * 60 * 60 * 1000
 const MAX_SOURCE_LENGTH = 40
 
 interface SubscriberRow {
@@ -137,11 +139,21 @@ export async function subscribeNewsletter(
     .bind(userId, parsed.normalized)
     .first<SubscriberRow>()
   if (existing?.status === 'confirmed') {
-    return { status: 'confirmed', emailSent: false, delivery: 'already_confirmed' }
+    return { status: 'pending', emailSent: false, delivery: 'unavailable' }
   }
   if (existing?.status === 'pending' && now - existing.updated_at < COOLDOWN_MS) {
     return { status: 'pending', emailSent: false, delivery: 'cooldown' }
   }
+  const emailKey = await tokenHash(parsed.normalized)
+  await assertAttemptBudget(
+    () => consumeAttemptBudget(env.DB, [{
+      key: `blog-newsletter-email:${userId}:${emailKey}`,
+      maxAttempts: 3,
+      windowMs: 24 * 60 * 60 * 1000,
+      lockMs: 60 * 60 * 1000,
+    }]),
+    'newsletter_rate_limited',
+  )
   const confirmToken = token()
   const unsubscribeToken = token()
   const confirmHash = await tokenHash(confirmToken)
@@ -195,6 +207,7 @@ export async function confirmNewsletter(
     .first<SubscriberRow>()
   if (!row || row.status === 'unsubscribed') return { status: 'invalid', already: false }
   if (row.status === 'confirmed') return { status: 'confirmed', already: true }
+  if (Date.now() - row.updated_at > CONFIRM_TOKEN_TTL_MS) return { status: 'invalid', already: false }
   await env.DB
     .prepare(
       `UPDATE blog_newsletter_subscribers

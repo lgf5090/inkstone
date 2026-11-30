@@ -125,6 +125,7 @@ export async function readBlogPreview(
     .prepare(
       `SELECT t.user_id, t.expires_at, t.revoked_at, p.id, p.slug, p.title, p.excerpt, p.description,
               p.cover_asset_id, p.encrypted, p.published_at, p.updated_at, p.word_count, p.reading_minutes,
+              p.deleted_at AS post_deleted_at, n.deleted_at AS note_deleted_at,
               c.name AS category_name, s.title AS series_title, n.content
        FROM blog_preview_tokens t
        JOIN blog_posts p ON p.id = t.post_id AND p.user_id = t.user_id
@@ -146,6 +147,8 @@ export async function readBlogPreview(
       cover_asset_id: string | null
       encrypted: number
       published_at: number | null
+      post_deleted_at: number | null
+      note_deleted_at: number | null
       updated_at: number
       word_count: number
       reading_minutes: number
@@ -153,7 +156,8 @@ export async function readBlogPreview(
       series_title: string | null
       content: string | null
     }>()
-  if (!row || row.revoked_at !== null || row.expires_at <= now || row.content === null) return null
+  if (!row || row.revoked_at !== null || row.expires_at <= now || row.content === null
+    || row.post_deleted_at !== null || row.note_deleted_at !== null) return null
   const tags = await listPostTags(db, row.user_id, [row.id])
   await db
     .prepare(`UPDATE blog_preview_tokens SET used_at = COALESCE(used_at, ?3) WHERE user_id = ?1 AND token_hash = ?2`)

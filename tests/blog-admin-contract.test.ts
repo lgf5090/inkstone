@@ -467,6 +467,14 @@ describe('blog admin projection', () => {
     expect(raw).toHaveLength(1)
   })
 
+  it('keeps future moments and albums out of public collections', async () => {
+    const future = Date.now() + 60_000
+    await saveCollectionItem(db, USER, 'moments', null, { content: 'Future moment', published_at: future })
+    await saveCollectionItem(db, USER, 'albums', null, { title: 'Future album', published_at: future })
+    expect(await listPublicCollection(db, USER, 'moments')).toEqual([])
+    expect(await listPublicCollection(db, USER, 'albums')).toEqual([])
+  })
+
   it('keeps protected albums visible as locked and strips their password fields', async () => {
     const open = await saveCollectionItem(db, USER, 'albums', null, { title: 'Open album', published_at: Date.now() })
     const locked = await saveCollectionItem(db, USER, 'albums', null, {

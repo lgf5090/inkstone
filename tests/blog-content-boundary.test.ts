@@ -7,6 +7,8 @@ import type { Env } from '../src/worker/env'
 import { blogPublicRoutes } from '../src/worker/blog/public-routes'
 import { deleteMedia } from '../src/worker/blog/media'
 import { likeCounts } from '../src/worker/blog/engagement'
+import { canReadBlogAsset } from '../src/worker/blog/asset-access'
+import { issueUnlockToken } from '../src/worker/blog/unlock'
 import {
   blogArchive,
   findAdjacentPosts,
@@ -324,6 +326,18 @@ describe('tag lookups stay inside the D1 bind budget', () => {
     const ids = Array.from({ length: 121 }, (_, index) => `p${index}`)
     await expect(listPostTags(limited, USER, ids)).resolves.toBeInstanceOf(Map)
     await expect(likeCounts(limited, USER, ids)).resolves.toBeInstanceOf(Map)
+  })
+})
+
+describe('protected assets require their unlock token', () => {
+  it('does not serve a protected cover by id until the matching token is supplied', async () => {
+    const ctx = await installed()
+    post(ctx.sqlite, { id: 'protected', slug: 'protected', title: 'Protected', encrypted: 1 })
+    ctx.sqlite.prepare("UPDATE blog_posts SET cover_asset_id = 'asset-1', password_hash = 'hash' WHERE id = 'protected'").run()
+    const env = { ...ctx.env, BLOG_UNLOCK_SECRET: 'test-unlock-secret-0123456789' } as Env
+    await expect(canReadBlogAsset(env, ctx.db, USER, 'asset-1', undefined, undefined)).resolves.toBe(false)
+    const token = await issueUnlockToken(env, 'protected', 'hash')
+    await expect(canReadBlogAsset(env, ctx.db, USER, 'asset-1', token ?? undefined, undefined)).resolves.toBe(true)
   })
 })
 

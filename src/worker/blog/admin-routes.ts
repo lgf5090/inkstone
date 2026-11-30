@@ -1128,7 +1128,7 @@ blogAdminRoutes.post('/comments/:id/reply', async (c) => {
   const content = typeof payload.content === 'string' ? payload.content.trim().slice(0, 4_000) : ''
   if (!content) throw ApiError.badRequest('A reply is required')
   const parent = await c.env.DB.prepare(
-    `SELECT id, post_id FROM blog_comments WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`,
+    `SELECT id, post_id FROM blog_comments WHERE user_id = ?1 AND id = ?2 AND status = 'approved' AND deleted_at IS NULL`,
   ).bind(id, c.req.param('id')).first<{ id: string; post_id: string }>()
   if (!parent) throw ApiError.notFound('Comment not found')
   const [user, settings] = await Promise.all([

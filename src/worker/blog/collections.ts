@@ -304,9 +304,9 @@ export async function listPublicCollection(
   const kind = collectionKind(rawKind)
   const items = await listCollectionItems(db, userId, kind)
   const visible = kind === 'moments'
-    ? items.filter((item) => item.status === 'published')
+    ? items.filter((item) => item.status === 'published' && item.publishedAt !== null && item.publishedAt <= Date.now())
     : kind === 'albums'
-      ? items.filter((item) => item.status === 'published')
+      ? items.filter((item) => item.status === 'published' && item.publishedAt !== null && item.publishedAt <= Date.now())
       : kind === 'friends'
         ? items.filter((item) => item.status === 'published')
         : items

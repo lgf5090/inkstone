@@ -33,6 +33,7 @@ import { uploadMedia } from './media'
 import { renderSVG } from 'uqr'
 import { getPublishedPage, listPublishedPages } from './pages'
 import { sanitizeBlogHtml } from './sanitize'
+import { canReadBlogAsset } from './asset-access'
 import { listPublicCollection } from './collections'
 import { blogAuthorPage } from './author'
 import { readBlogPreview } from './preview'
@@ -309,7 +310,7 @@ blogPublicRoutes.get('/posts/:slug/render', async (c) => {
   const userId = await ownerId(c)
   const row = await findPublishedPost(c.env.DB, userId, c.req.param('slug'))
   if (!row) throw ApiError.notFound('Post not found')
-  if (row.encrypted === 1 && !(await verifyUnlockToken(c.env, row.id, c.req.header('x-blog-unlock')))) {
+  if (row.encrypted === 1 && !(await verifyUnlockToken(c.env, row.id, c.req.header('x-blog-unlock'), row.password_hash))) {
     throw new ApiError(403, 'forbidden', 'This post is protected', {
       protected: true,
       hint: row.password_hint,
@@ -346,7 +347,7 @@ blogPublicRoutes.get('/posts/:slug/comments', async (c) => {
   const userId = await ownerId(c)
   const row = await findPublishedPost(c.env.DB, userId, c.req.param('slug'))
   if (!row) throw ApiError.notFound('Post not found')
-  if (row.encrypted === 1 && !(await verifyUnlockToken(c.env, row.id, c.req.header('x-blog-unlock')))) {
+  if (row.encrypted === 1 && !(await verifyUnlockToken(c.env, row.id, c.req.header('x-blog-unlock'), row.password_hash))) {
     throw new ApiError(403, 'forbidden', 'This post is protected', {
       protected: true,
       hint: row.password_hint,
@@ -374,13 +375,12 @@ blogPublicRoutes.post('/posts/:slug/comments', async (c) => {
   const userId = await ownerId(c)
   const row = await findPublishedPost(c.env.DB, userId, c.req.param('slug'))
   if (!row) throw ApiError.notFound('Post not found')
-  if (row.encrypted === 1 && !(await verifyUnlockToken(c.env, row.id, c.req.header('x-blog-unlock')))) {
+  if (row.encrypted === 1 && !(await verifyUnlockToken(c.env, row.id, c.req.header('x-blog-unlock'), row.password_hash))) {
     throw new ApiError(403, 'forbidden', 'This post is protected', {
       protected: true,
       hint: row.password_hint,
     })
   }
-  if (row.encrypted === 1) throw new ApiError(403, 'forbidden', 'This post is protected')
   const blogSettings = await loadBlogSettings(c.env.DB, userId)
   const provider = (blogSettings.comment as { provider?: string }).provider ?? 'local'
   const settings = discussionSettings(blogSettings)
@@ -411,11 +411,14 @@ blogPublicRoutes.post('/posts/:slug/comments', async (c) => {
     if (message === 'comment_rate_limited') {
       throw new ApiError(429, 'too_many_attempts', 'Please wait before commenting again')
     }
+    if (message === 'comment_queue_full') {
+      throw new ApiError(429, 'too_many_attempts', 'The comment queue is full')
+    }
     if (message === 'comment_too_long') throw ApiError.badRequest('The comment is too long')
     if (message === 'comment_closed') throw ApiError.badRequest('Comments are closed on this post')
     if (message === 'comment_replies_disabled') throw ApiError.badRequest('Replies are turned off')
     if (message === 'comment_parent_missing') throw ApiError.badRequest('The comment being replied to is gone')
-    throw ApiError.badRequest('Check the name, email and comment fields')
+    throw error
   }
 })
 
@@ -423,7 +426,7 @@ blogPublicRoutes.get('/posts/:slug', async (c) => {
   const userId = await ownerId(c)
   const row = await findPublishedPost(c.env.DB, userId, c.req.param('slug'))
   if (!row) throw ApiError.notFound('Post not found')
-  const unlocked = row.encrypted !== 1 || (await verifyUnlockToken(c.env, row.id, c.req.header('x-blog-unlock')))
+  const unlocked = row.encrypted !== 1 || (await verifyUnlockToken(c.env, row.id, c.req.header('x-blog-unlock'), row.password_hash))
   if (!unlocked) throw new ApiError(403, 'forbidden', 'This post is protected', {
     protected: true,
     hint: row.password_hint,
@@ -474,7 +477,7 @@ blogPublicRoutes.post('/posts/:slug/unlock', async (c) => {
     })
   }
   await clearUnlockAttempts(c.env.DB, row.id, ip)
-  const token = await issueUnlockToken(c.env, row.id)
+  const token = await issueUnlockToken(c.env, row.id, row.password_hash)
   if (!token) throw unlockNotConfigured()
   return c.json({ token, expiresAt: unlockExpiry() }, 200, { 'Cache-Control': 'private, no-store' })
 })
@@ -498,6 +501,7 @@ blogPublicRoutes.post('/newsletter/subscribe', async (c) => {
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
     if (message === 'newsletter_invalid_email') throw ApiError.badRequest('Enter a valid email address')
+    if (message === 'newsletter_rate_limited') throw new ApiError(429, 'too_many_attempts', 'Please wait before requesting another confirmation email')
     throw error
   }
 })
@@ -589,7 +593,7 @@ blogPublicRoutes.get('/tags', async (c) => {
   const userId = await ownerId(c)
   const { results } = await c.env.DB
     .prepare(
-      `SELECT t.id, t.name, t.slug, t.color, COUNT(pt.post_id) AS count
+      `SELECT t.id, t.name, t.slug, t.color, COUNT(p.id) AS count
        FROM blog_tags t
        LEFT JOIN blog_post_tags pt ON pt.tag_id = t.id AND pt.user_id = t.user_id
        LEFT JOIN blog_posts p ON p.id = pt.post_id AND p.user_id = pt.user_id
@@ -670,6 +674,9 @@ blogPublicRoutes.get('/assets/:id', async (c) => {
     .bind(userId, c.req.param('id'))
     .first<{ object_key: string; mime: string }>()
   if (!row) throw ApiError.notFound('Asset not found')
+  if (!await canReadBlogAsset(c.env, c.env.DB, userId, c.req.param('id'), c.req.header('x-blog-unlock'), c.req.header('x-blog-album-unlock'))) {
+    throw ApiError.notFound('Asset not found')
+  }
   if (!c.env.FILES) throw new ApiError(503, 'storage_unavailable', 'Blog storage is not configured')
   const object = await c.env.FILES.get(row.object_key)
   if (!object) throw ApiError.notFound('Asset not found')
@@ -726,7 +733,7 @@ blogPublicRoutes.post('/collections/albums/:slug/unlock', async (c) => {
   await guardUnlockAttempt(c.env.DB, target, ip)
   if (!(await verifyPassword(password, album.password_hash))) throw new ApiError(403, 'wrong_password', 'Incorrect password')
   await clearUnlockAttempts(c.env.DB, target, ip)
-  const token = await issueUnlockToken(c.env, target)
+  const token = await issueUnlockToken(c.env, target, album.password_hash)
   if (!token) throw unlockNotConfigured()
   return c.json({ token, expiresAt: unlockExpiry() }, 200, { 'Cache-Control': 'no-store' })
 })
@@ -738,7 +745,7 @@ blogPublicRoutes.get('/collections/albums/:slug', async (c) => {
   ).bind(userId, c.req.param('slug'), Date.now()).first<Record<string, unknown>>()
   if (!album) throw ApiError.notFound('Album not found')
   if (typeof album.password_hash === 'string' && album.password_hash
-    && !(await verifyUnlockToken(c.env, `album:${album.id}`, c.req.header('x-blog-album-unlock')))) {
+    && !(await verifyUnlockToken(c.env, `album:${album.id}`, c.req.header('x-blog-album-unlock'), album.password_hash))) {
     throw new ApiError(403, 'forbidden', 'This album is protected', { protected: true, hint: album.password_hint })
   }
   const { results: photos } = await c.env.DB.prepare(
