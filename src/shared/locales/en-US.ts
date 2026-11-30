@@ -10632,6 +10632,7 @@ const CORE_MESSAGES_TAIL = {
     "todo.action.search": "Search tasks",
     "todo.action.edit": "Edit",
     "todo.action.save": "Save",
+    "todo.task.saving": "Saving…",
     "todo.action.discard": "Discard",
     "todo.task.unsaved_title": "Discard unsaved changes?",
     "todo.task.unsaved_hint": "Closing this panel will lose the edits you have not saved.",

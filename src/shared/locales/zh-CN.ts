@@ -10624,6 +10624,7 @@ console.log(\`Hello, \${name}!\`)
     "todo.action.search": "搜索待办",
     "todo.action.edit": "编辑",
     "todo.action.save": "保存",
+    "todo.task.saving": "保存中…",
     "todo.action.discard": "放弃更改",
     "todo.task.unsaved_title": "放弃未保存的更改？",
     "todo.task.unsaved_hint": "关闭面板后，本次尚未保存的编辑内容将丢失。",

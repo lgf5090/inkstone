@@ -290,6 +290,8 @@ describe('a save the server refused', () => {
     await flush()
 
     expect(server.created).toHaveLength(1)
+    const saving = panel().querySelector<HTMLButtonElement>('button[aria-busy="true"]')
+    expect(saving?.textContent).toContain(t('todo.task.saving'))
 
     await act(async () => {
       server.releaseCreate?.()

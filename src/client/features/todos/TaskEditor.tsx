@@ -914,7 +914,7 @@ export function TaskEditor() {
           )}
           <span className="ml-auto" />
           <Button variant="ghost" size="sm" disabled={submitting} onClick={requestClose}>{t('todo.action.cancel')}</Button>
-          <Button size="sm" disabled={!title.trim() || submitting || estimateInvalid} onClick={() => { void save() }}>{t('todo.action.save')}</Button>
+          <Button size="sm" loading={submitting} disabled={!title.trim() || estimateInvalid} onClick={() => { void save() }}>{submitting ? t('todo.task.saving') : t('todo.action.save')}</Button>
           <Menu
             anchor={templateRef}
             open={templateMenuOpen}
