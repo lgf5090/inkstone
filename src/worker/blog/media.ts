@@ -137,6 +137,25 @@ export async function uploadMedia(
   }
 }
 
+export async function deleteMediaBatch(
+  env: { FILES?: R2Bucket },
+  db: D1Database,
+  userId: string,
+  ids: readonly string[],
+): Promise<{ deleted: string[]; failed: Array<{ id: string; code: string }> }> {
+  const deleted: string[] = []
+  const failed: Array<{ id: string; code: string }> = []
+  for (const id of new Set(ids)) {
+    try {
+      await deleteMedia(env, db, userId, id)
+      deleted.push(id)
+    } catch (error) {
+      failed.push({ id, code: error instanceof Error ? error.message : 'media_delete_failed' })
+    }
+  }
+  return { deleted, failed }
+}
+
 export async function deleteMedia(
   env: { FILES?: R2Bucket },
   db: D1Database,

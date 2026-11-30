@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { initializeDatabase } from '../src/worker/db/schema'
 import type { Env } from '../src/worker/env'
 import { blogPublicRoutes } from '../src/worker/blog/public-routes'
-import { deleteMedia } from '../src/worker/blog/media'
+import { deleteMedia, deleteMediaBatch } from '../src/worker/blog/media'
 import { likeCounts } from '../src/worker/blog/engagement'
 import { canReadBlogAsset } from '../src/worker/blog/asset-access'
 import { issueUnlockToken } from '../src/worker/blog/unlock'
@@ -375,6 +375,31 @@ describe('media deletion respects every blog reference', () => {
     await expect(deleteMedia({}, ctx.db, USER, 'asset-1')).rejects.toThrow('media_in_use')
     ctx.sqlite.prepare('DELETE FROM blog_photos WHERE id = ?').run('photo-1')
     await expect(deleteMedia({}, ctx.db, USER, 'asset-1')).resolves.toBeUndefined()
+  })
+
+  it('continues a batch after referenced or missing items and deduplicates ids', async () => {
+    const ctx = await installed()
+    ctx.sqlite.prepare(`INSERT INTO blog_assets (id, user_id, kind, object_key, filename, mime, size, hash, created_at)
+      VALUES ('asset-1', ?, 'image', 'blog/images/asset-1.png', 'a.png', 'image/png', 1, 'hash-1', ?),
+             ('asset-2', ?, 'image', 'blog/images/asset-2.png', 'b.png', 'image/png', 1, 'hash-2', ?)`)
+      .run(USER, NOW, USER, NOW)
+    ctx.sqlite.prepare(`INSERT INTO blog_albums (id, user_id, slug, title, created_at, updated_at)
+      VALUES ('album-1', ?, 'album', 'Album', ?, ?)`)
+      .run(USER, NOW, NOW)
+    ctx.sqlite.prepare(`INSERT INTO blog_photos (id, user_id, album_id, asset_id, position)
+      VALUES ('photo-1', ?, 'album-1', 'asset-1', 0)`)
+      .run(USER)
+
+    const result = await deleteMediaBatch({}, ctx.db, USER, ['asset-1', 'asset-2', 'missing', 'asset-2'])
+
+    expect(result).toEqual({
+      deleted: ['asset-2'],
+      failed: [
+        { id: 'asset-1', code: 'media_in_use' },
+        { id: 'missing', code: 'media_missing' },
+      ],
+    })
+    expect(ctx.sqlite.prepare('SELECT id FROM blog_assets ORDER BY id').all()).toEqual([{ id: 'asset-1' }])
   })
 })
 

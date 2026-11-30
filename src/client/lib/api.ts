@@ -1160,6 +1160,12 @@ export const api = {
       },
       remove: (id: string) =>
         request<{ ok: true }>(`/api/blog/admin/media/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+      removeMany: (ids: string[]) =>
+        request<{ deleted: string[]; failed: Array<{ id: string; code: string }> }>('/api/blog/admin/media/bulk-delete', {
+          method: 'POST',
+          body: { ids },
+          timeoutMs: 60_000,
+        }),
     },
     pages: {
       list: () => request<{ items: BlogPageItem[] }>('/api/blog/admin/pages'),

@@ -32,7 +32,7 @@ import {
   rotateConfirmationToken,
 } from './newsletter'
 import { friendAdminConfig } from './friends'
-import { deleteMedia, listMedia, MEDIA_MAX_BYTES, uploadMedia } from './media'
+import { deleteMedia, deleteMediaBatch, listMedia, MEDIA_MAX_BYTES, uploadMedia } from './media'
 import { createBlogPreviewToken, listBlogPreviewTokens, revokeBlogPreviewToken } from './preview'
 import {
   deletePage,
@@ -654,6 +654,21 @@ blogAdminRoutes.post('/media', async (c) => {
   } catch (error) {
     mapContentError(error)
   }
+})
+
+blogAdminRoutes.post('/media/bulk-delete', async (c) => {
+  const id = userId(c)
+  const body = await readJson<{ ids?: unknown }>(c, 64 * 1024)
+  if (!Array.isArray(body.ids) || body.ids.length === 0 || body.ids.length > 100
+    || body.ids.some((value) => typeof value !== 'string' || value.length === 0 || value.length > 64)) {
+    throw ApiError.badRequest('Provide between 1 and 100 media ids')
+  }
+  const ids = [...new Set(body.ids as string[])]
+  const result = await deleteMediaBatch(c.env, c.env.DB, id, ids)
+  for (const mediaId of result.deleted) {
+    await recordBlogAudit(c.env.DB, id, 'media.delete', 'media', mediaId, { bulk: true })
+  }
+  return c.json(result)
 })
 
 blogAdminRoutes.delete('/media/:id', async (c) => {
