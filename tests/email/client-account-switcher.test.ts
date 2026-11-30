@@ -46,6 +46,7 @@ afterEach(() => {
   view = null
   document.body.innerHTML = ''
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   useEmailStore.setState(original, true)
 })
 
@@ -91,9 +92,43 @@ describe('the mailbox switcher', () => {
     const settings = [...document.querySelectorAll<HTMLButtonElement>('button')]
       .filter((node) => node.getAttribute('aria-label') === t('email.header.settings'))
     expect(settings).toHaveLength(2)
+    expect(settings[0]?.closest('.hidden')?.className).toContain('[@media(hover:none)]:flex')
     const remove = [...document.querySelectorAll<HTMLButtonElement>('button')]
       .filter((node) => node.getAttribute('aria-label') === t('email.accounts.delete_address', { address: 'team@example.com' }))
     expect(remove).toHaveLength(1)
+  })
+
+  it('clamps the panel into a short viewport when there is not enough room below', () => {
+    vi.stubGlobal('innerWidth', 375)
+    vi.stubGlobal('innerHeight', 600)
+    view = renderElement(createElement(EmailAccountSwitcher, {
+      accounts,
+      activeAccountId: 'a1',
+      onManageAccounts: vi.fn(),
+    }))
+    vi.spyOn(trigger(), 'getBoundingClientRect').mockReturnValue({
+      top: 300, bottom: 340, left: 20, right: 220, width: 200, height: 40, x: 20, y: 300, toJSON: () => ({}),
+    })
+    act(() => trigger().click())
+    const panel = document.querySelector<HTMLElement>('[role="dialog"]')!
+    expect(Number.parseFloat(panel.style.top)).toBe(8)
+    expect(Number.parseFloat(panel.style.top) + 420).toBeLessThanOrEqual(592)
+  })
+
+  it('opens above the trigger when that side has more room', () => {
+    vi.stubGlobal('innerWidth', 375)
+    vi.stubGlobal('innerHeight', 600)
+    view = renderElement(createElement(EmailAccountSwitcher, {
+      accounts,
+      activeAccountId: 'a1',
+      onManageAccounts: vi.fn(),
+    }))
+    vi.spyOn(trigger(), 'getBoundingClientRect').mockReturnValue({
+      top: 500, bottom: 540, left: 20, right: 220, width: 200, height: 40, x: 20, y: 500, toJSON: () => ({}),
+    })
+    act(() => trigger().click())
+    const panel = document.querySelector<HTMLElement>('[role="dialog"]')!
+    expect(Number.parseFloat(panel.style.top)).toBe(74)
   })
 
   it('routes account settings and starts mailbox creation from the footer rows', () => {

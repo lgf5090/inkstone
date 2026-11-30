@@ -174,7 +174,7 @@ export function EmailFrame({ body, attachments, subject }: {
     let contentWindow: Window | null = null
     const measure = (): void => {
       const doc = iframe.contentDocument
-      if (!doc) return
+      if (!doc?.documentElement) return
       const next = Math.max(
         doc.documentElement.scrollHeight,
         doc.body?.scrollHeight ?? 0,
@@ -191,7 +191,7 @@ export function EmailFrame({ body, attachments, subject }: {
       contentWindow = iframe.contentWindow
       contentWindow?.addEventListener?.('load', measure, true)
       const doc = iframe.contentDocument
-      if (!doc || typeof ResizeObserver !== 'function') return
+      if (!doc?.documentElement || typeof ResizeObserver !== 'function') return
       observer?.disconnect()
       observer = new ResizeObserver(measure)
       if (doc.body) observer.observe(doc.body)

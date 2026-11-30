@@ -165,6 +165,22 @@ afterEach(() => {
 })
 
 describe('the mailbox settings page', () => {
+  it('asks before leaving with unsaved settings', async () => {
+    const onBack = vi.fn()
+    view = renderElement(createElement('div', null,
+      createElement(AccountSettingsPage, { accountId: 'a1', onBack }),
+      createElement(ConfirmHost)))
+    await settle()
+    change(inputFor(t('email.settings.display_name')), 'Unsaved name')
+    await act(async () => { ariaButton(t('common.close')).click() })
+    await settle()
+    expect(onBack).not.toHaveBeenCalled()
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(t('common.unsaved_title'))
+    await act(async () => { button(t('common.discard_changes')).click() })
+    await settle()
+    expect(onBack).toHaveBeenCalledTimes(1)
+  })
+
   it('searches sections and saves reply-to plus deployment delivery settings', async () => {
     const update = vi.spyOn(api.email, 'updateAccount').mockImplementation(async (id, body) => ({
       ...account,

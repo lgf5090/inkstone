@@ -155,6 +155,7 @@ function replyAllRecipients(original: EmailMessage, self: string): { to: string;
 function initialFields(account: EmailAccount, mode: EmailComposeMode, original: EmailMessage | null): {
   to: string
   cc: string
+  bcc: string
   subject: string
   body: string
   showCc: boolean
@@ -163,20 +164,20 @@ function initialFields(account: EmailAccount, mode: EmailComposeMode, original: 
   const selected = initialSignature(account)
   const signature = selected.block
   if (!original || mode === 'new') {
-    return { to: '', cc: '', subject: '', body: signature.trimStart(), showCc: false, signature: selected }
+    return { to: '', cc: '', bcc: '', subject: '', body: signature.trimStart(), showCc: false, signature: selected }
   }
   const quote = buildEmailQuoteMarkdown(original.date, original.sender, original.body)
   if (mode === 'forward') {
     const forwarded = `\n\n---------- Forwarded message ----------\nFrom: ${original.sender}\nDate: ${formatEmailQuotedDate(original.date)}\nSubject: ${original.subject}\n\n${stripEmailHtmlToText(original.body)}`
-    return { to: '', cc: '', subject: original.subject.startsWith('Fwd:') ? original.subject : `Fwd: ${original.subject}`, body: `${signature}${forwarded}`.trimStart(), showCc: false, signature: selected }
+    return { to: '', cc: '', bcc: '', subject: original.subject.startsWith('Fwd:') ? original.subject : `Fwd: ${original.subject}`, body: `${signature}${forwarded}`.trimStart(), showCc: false, signature: selected }
   }
   const subject = original.subject.startsWith('Re:') ? original.subject : `Re: ${original.subject}`
   const body = `${signature}${quote}`.trimStart()
   if (mode === 'reply-all') {
     const recipients = replyAllRecipients(original, account.address)
-    return { to: recipients.to, cc: recipients.cc, subject, body, showCc: Boolean(recipients.cc), signature: selected }
+    return { to: recipients.to, cc: recipients.cc, bcc: '', subject, body, showCc: Boolean(recipients.cc), signature: selected }
   }
-  return { to: original.sender, cc: '', subject, body, showCc: false, signature: selected }
+  return { to: original.sender, cc: '', bcc: '', subject, body, showCc: false, signature: selected }
 }
 
 export function ComposePanel({
@@ -209,13 +210,13 @@ export function ComposePanel({
   }, [baseInitial, offlineDraft])
   const [to, setTo] = useState(initial.to)
   const [cc, setCc] = useState(initial.cc)
-  const [bcc, setBcc] = useState('')
+  const [bcc, setBcc] = useState(initial.bcc)
   const [subject, setSubject] = useState(initial.subject)
   const [body, setBody] = useState(initial.body)
   const [baseline, setBaseline] = useState(() => ({
     to: baseInitial.to,
     cc: baseInitial.cc,
-    bcc: '',
+    bcc: baseInitial.bcc,
     subject: baseInitial.subject,
     body: baseInitial.body,
   }))
@@ -229,6 +230,7 @@ export function ComposePanel({
   const [sending, setSending] = useState(false)
   const [scheduling, setScheduling] = useState(false)
   const [undoSeconds, setUndoSeconds] = useState<number | null>(null)
+  const sendLocked = sending || scheduling || undoSeconds !== null
   const [scheduleOpen, setScheduleOpen] = useState(false)
   const [customScheduleOpen, setCustomScheduleOpen] = useState(false)
   const [customScheduleDate, setCustomScheduleDate] = useState('')
@@ -264,7 +266,7 @@ export function ComposePanel({
   const undoInterval = useRef<number | null>(null)
   const pendingSend = useRef<PendingSend | null>(null)
   const mounted = useRef(true)
-  const initialFieldsRef = useRef({ to: initial.to, cc: initial.cc, bcc: '', subject: initial.subject, body: initial.body })
+  const initialFieldsRef = useRef({ to: initial.to, cc: initial.cc, bcc: initial.bcc, subject: initial.subject, body: initial.body })
   const latestFields = useRef({ to, cc, bcc, subject, body })
   latestFields.current = { to, cc, bcc, subject, body }
   /** The draft write this save is typed on; a mismatch means another device saved after it. */
@@ -938,14 +940,14 @@ export function ComposePanel({
         : ''
 
   return (
-    <section className="flex h-full min-h-0 min-w-0 flex-col bg-[var(--bg-base)]" aria-label={t(titleKey)}>
+    <section className="flex h-full min-h-0 min-w-0 flex-col bg-[var(--bg-base)]" aria-label={t(titleKey)} aria-busy={sendLocked}>
       <header className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3">
         <h2 className="text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">{t(titleKey)}</h2>
         <IconButton label={t('common.close')} size="sm" onClick={() => { void close() }} disabled={sending || scheduling || draftLoadState === 'loading'}>
           <X size={15} />
         </IconButton>
       </header>
-      <div className="min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto p-3 md:p-4">
+      <fieldset disabled={sendLocked} className="min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto p-3 md:p-4">
         <Field label={t('email.compose.to')} required>
           <RecipientField value={to} onChange={setTo} placeholder={t('email.compose.recipient_placeholder')} />
         </Field>
@@ -1023,6 +1025,7 @@ export function ComposePanel({
               onReady={(view) => { viewRef.current = view }}
               placeholder={t('email.compose.body_placeholder')}
               label={t('email.compose.body_label')}
+              editable={!sendLocked}
             />
           ) : (
             <div
@@ -1084,12 +1087,12 @@ export function ComposePanel({
             {error}
           </div>
         )}
-      </div>
+      </fieldset>
       <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] px-3 py-2">
         <Button size="sm" variant="ghost" onClick={() => { void discard() }} disabled={sending || scheduling || draftLoadState === 'loading'}>
           {t('email.compose.discard')}
         </Button>
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 max-w-full flex-1 flex-wrap items-center justify-end gap-2">
           {undoSeconds !== null && (
             <span className="text-[length:var(--text-11-5)] text-[var(--accent)]">
               {t('email.compose.sending_in', { seconds: undoSeconds })}
@@ -1110,7 +1113,7 @@ export function ComposePanel({
           <Button size="sm" variant="secondary" onClick={() => { void saveDraft() }} loading={saving} disabled={!draftReady || sending || scheduling}>
             {t('email.compose.save_draft')}
           </Button>
-          <div className="flex items-center">
+          <div className="flex shrink-0 items-center">
             <Button
               size="sm"
               variant="primary"

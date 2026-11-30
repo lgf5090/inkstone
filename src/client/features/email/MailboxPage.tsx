@@ -221,6 +221,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
   const loadContacts = useEmailStore((state) => state.loadContacts)
   const lastAssistantEmail = useRef<string | null>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const settingsCloseGuard = useRef<(() => Promise<boolean>) | null>(null)
 
   const emailContext = useMemo<EmailAssistantContext>(() => ({
     accountId: account.id,
@@ -696,7 +697,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
         </IconButton>
       </Tooltip>
       <Tooltip label={t('email.compose.schedule_send')} side="bottom">
-        <IconButton label={t('email.compose.schedule_send')} size="sm" onClick={() => setScheduledOpen(true)}>
+        <IconButton label={t('email.compose.schedule_send')} size="sm" className="size-11 md:size-7" onClick={() => setScheduledOpen(true)}>
           <Clock size={15} />
         </IconButton>
       </Tooltip>
@@ -1105,7 +1106,12 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
         <div className="space-y-4">
           <section className="space-y-2" aria-label={t('email.compose.schedule_send')}>
             {scheduledActiveStatus === 'loading' && <p className="text-sm text-[var(--text-tertiary)]">{t('common.loading')}</p>}
-            {scheduledActiveError && <p role="alert" className="text-sm text-[var(--danger)]">{scheduledActiveError}</p>}
+            {scheduledActiveError && (
+              <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-sm)] bg-[var(--danger-soft)] px-2.5 py-1.5 text-[length:var(--text-12)] text-[var(--danger)]">
+                <span>{scheduledActiveError}</span>
+                <Button size="sm" variant="ghost" onClick={() => { void loadScheduledSends(account.id) }}>{t('common.retry')}</Button>
+              </div>
+            )}
             {scheduledActiveStatus === 'ready' && scheduledActive.length === 0 && (
               <p className="text-sm text-[var(--text-tertiary)]">{t('email.list.empty.search')}</p>
             )}
@@ -1113,7 +1119,12 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
           </section>
           <div className="space-y-2">
             {scheduledHistoryStatus === 'loading' && <p className="text-sm text-[var(--text-tertiary)]">{t('common.loading')}</p>}
-            {scheduledHistoryError && <p role="alert" className="text-sm text-[var(--danger)]">{scheduledHistoryError}</p>}
+            {scheduledHistoryError && (
+              <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-sm)] bg-[var(--danger-soft)] px-2.5 py-1.5 text-[length:var(--text-12)] text-[var(--danger)]">
+                <span>{scheduledHistoryError}</span>
+                <Button size="sm" variant="ghost" onClick={() => { void loadScheduledSends(account.id, { history: true }) }}>{t('common.retry')}</Button>
+              </div>
+            )}
             {scheduledHistoryStatus === 'ready' && scheduledHistory.length === 0 && (
               <p className="text-sm text-[var(--text-tertiary)]">{t('email.list.empty.search')}</p>
             )}
@@ -1161,13 +1172,17 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
       />
       <Modal
         open={panel === 'settings'}
-        onClose={goList}
+        onClose={() => {
+          void (async () => {
+            if (!settingsCloseGuard.current || await settingsCloseGuard.current()) goList()
+          })()
+        }}
         ariaLabel={t('email.settings.title')}
         width={980}
         className="h-[min(88dvh,900px)]"
         bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden p-0 md:p-0"
       >
-        <div className="h-full min-h-0"><AccountSettingsPage accountId={account.id} onBack={goList} /></div>
+        <div className="h-full min-h-0"><AccountSettingsPage accountId={account.id} onBack={goList} closeGuardRef={settingsCloseGuard} /></div>
       </Modal>
       <Modal
         open={panel === 'rules'}

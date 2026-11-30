@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { EmailAttachment } from '@shared/email/model'
 import { renderElement, type RenderedElement } from '../../src/client/lib/test-render'
 import { EmailFrame } from '../../src/client/features/email/EmailFrame'
@@ -25,6 +25,7 @@ afterEach(() => {
   view = null
   document.body.innerHTML = ''
   document.documentElement.dataset.theme = 'light'
+  vi.useRealTimers()
 })
 
 function documentOf(): string {
@@ -76,6 +77,21 @@ describe('the email reading frame', () => {
     expect(button).not.toBeNull()
     act(() => { button!.click() })
     expect(documentOf()).toContain('img-src * data: blob:')
+  })
+
+  it('ignores delayed measurements after the frame document is torn down', () => {
+    vi.useFakeTimers()
+    view = renderElement(createElement(EmailFrame, {
+      body: '<p>Hello there</p>',
+      attachments: [],
+      subject: 'Hello',
+    }))
+    const frame = document.querySelector<HTMLIFrameElement>('iframe')!
+    Object.defineProperty(frame, 'contentDocument', {
+      configurable: true,
+      get: () => ({ documentElement: null, body: null }),
+    })
+    expect(() => act(() => { vi.advanceTimersByTime(2500) })).not.toThrow()
   })
 
   it('rewrites cid images to the attachment URL', () => {

@@ -55,15 +55,24 @@ export function EmailAccountSwitcher({
       if (!rect) return
       const width = Math.min(PANEL_WIDTH, window.innerWidth - 16)
       const left = Math.min(Math.max(8, rect.left), window.innerWidth - width - 8)
+      const panelHeight = Math.min(PANEL_MAX_HEIGHT, window.innerHeight * 0.7)
       const below = rect.bottom + 6
-      const top = below + PANEL_MAX_HEIGHT > window.innerHeight - 8 && rect.top > PANEL_MAX_HEIGHT
-        ? Math.max(8, rect.top - PANEL_MAX_HEIGHT - 6)
-        : below
+      const above = rect.top - panelHeight - 6
+      const belowSpace = window.innerHeight - rect.bottom - 14
+      const aboveSpace = rect.top - 14
+      const openAbove = belowSpace < panelHeight && aboveSpace > belowSpace
+      const top = openAbove
+        ? Math.max(8, above)
+        : Math.min(below, Math.max(8, window.innerHeight - panelHeight - 8))
       setPosition({ top, left })
     }
     place()
     window.addEventListener('resize', place)
-    return () => window.removeEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
   }, [open])
 
   useEffect(() => {
@@ -159,16 +168,16 @@ export function EmailAccountSwitcher({
                   </button>
                   <span className="flex shrink-0 items-center gap-0.5">
                     {selected && (
-                      <Check size={14} aria-hidden="true" className="mx-1 shrink-0 text-[var(--accent)] group-hover:hidden" />
+                      <Check size={14} aria-hidden="true" className="mx-1 shrink-0 text-[var(--accent)] group-hover:hidden group-focus-within:hidden [@media(hover:none)]:hidden" />
                     )}
-                    <span className="hidden items-center gap-0.5 group-focus-within:flex group-hover:flex">
+                    <span className="hidden items-center gap-0.5 group-focus-within:flex group-hover:flex [@media(hover:none)]:flex">
                       <Tooltip label={t('email.header.settings')} side="top">
-                        <IconButton label={t('email.header.settings')} size="xs" onClick={() => openSettings(account)}>
+                        <IconButton label={t('email.header.settings')} size="sm" className="size-11 md:size-7" onClick={() => openSettings(account)}>
                           <Settings2 size={13} />
                         </IconButton>
                       </Tooltip>
                       <Tooltip label={t('email.accounts.delete_address', { address: account.address })} side="top">
-                        <IconButton label={t('email.accounts.delete_address', { address: account.address })} size="xs" onClick={() => { void remove(account) }}>
+                        <IconButton label={t('email.accounts.delete_address', { address: account.address })} size="sm" className="size-11 md:size-7" onClick={() => { void remove(account) }}>
                           <Trash2 size={13} />
                         </IconButton>
                       </Tooltip>

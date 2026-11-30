@@ -95,6 +95,16 @@ afterEach(() => {
 })
 
 describe('the mailbox keyboard shortcuts', () => {
+  it('keeps the message toolbar touch targets aligned', async () => {
+    const view = mount('inbox', 'm1')
+    await flush()
+    const schedule = document.querySelector<HTMLButtonElement>(`button[aria-label="${t('email.compose.schedule_send')}"]`)
+    expect(schedule).not.toBeNull()
+    expect(schedule?.className).toContain('size-11')
+    expect(schedule?.className).toContain('md:size-7')
+    view.unmount()
+  })
+
   it('opens a new message on c', async () => {
     const view = mount('inbox')
     await flush()

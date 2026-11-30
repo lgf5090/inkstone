@@ -312,6 +312,21 @@ describe('the saved searches section', () => {
     view.unmount()
   })
 
+  it('finds custom folders nested under a system folder', () => {
+    const view = renderElement(createElement(FolderSidebar, sidebarProps({
+      folders: [...folders, { id: 'inbox-child', name: 'Inbox Child', isDeletable: true, unreadCount: 0, totalCount: 0, parentId: 'inbox', color: null, sortOrder: 0 }],
+    })))
+    const box = document.querySelector<HTMLInputElement>(`input[aria-label="${t('email.a11y.folders')}"]`)!
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    act(() => {
+      setter.call(box, 'Inbox Child')
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(maybeTreeRow('Inbox Child')).not.toBeNull()
+    expect(maybeTreeRow('Inbox')).not.toBeNull()
+    view.unmount()
+  })
+
   it('disables the save button outside search and saves the active query', () => {
     const onSaveCurrentSearch = vi.fn()
     const idle = renderElement(createElement(FolderSidebar, sidebarProps({

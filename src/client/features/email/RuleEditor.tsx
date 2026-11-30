@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { MessageKey } from '@shared/locales/en-US'
 import { EMAIL_INBOUND_MAX_BYTES, type EmailFolder } from '@shared/email/model'
 import {
@@ -15,7 +15,7 @@ import {
 import { EMAIL_TAG_PATH_MAX_CHARS } from '@shared/email/tags'
 import { Button } from '../../components/primitives'
 import { Checkbox, Field, Input, Select, Switch } from '../../components/form'
-import { Modal } from '../../components/overlay'
+import { Modal, confirm } from '../../components/overlay'
 import { api } from '../../lib/api'
 import { t } from '../../lib/i18n'
 import { emailErrorText } from './errors'
@@ -178,15 +178,33 @@ export function RuleEditor({
   onSaved: (filter: EmailFilter) => void
 }) {
   const [draft, setDraft] = useState<RuleDraft>(EMPTY_DRAFT)
+  const initialDraft = useRef<RuleDraft>(EMPTY_DRAFT)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!open) return
-    setDraft(draftFromFilter(filter))
+    const next = draftFromFilter(filter)
+    initialDraft.current = next
+    setDraft(next)
     setSaving(false)
     setError(null)
   }, [filter, open])
+
+  const dirty = JSON.stringify(draft) !== JSON.stringify(initialDraft.current)
+  const requestClose = async (): Promise<void> => {
+    if (saving) return
+    if (dirty) {
+      const confirmed = await confirm({
+        title: t('common.unsaved_title'),
+        description: t('common.unsaved_hint'),
+        confirmLabel: t('common.discard_changes'),
+        tone: 'danger',
+      })
+      if (!confirmed) return
+    }
+    onClose()
+  }
 
   const update = <K extends keyof RuleDraft>(key: K, value: RuleDraft[K]): void => {
     setDraft((current) => ({ ...current, [key]: value }))
@@ -215,12 +233,12 @@ export function RuleEditor({
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={() => { void requestClose() }}
       dismissible={!saving}
       title={filter ? t('email.rules.edit_named', { name: filter.name }) : t('email.rules.new')}
       footer={(
         <>
-          <Button variant="ghost" disabled={saving} onClick={onClose}>{t('common.cancel')}</Button>
+          <Button variant="ghost" disabled={saving} onClick={() => { void requestClose() }}>{t('common.cancel')}</Button>
           <Button disabled={saving} onClick={() => { void save() }}>{t('common.save')}</Button>
         </>
       )}
