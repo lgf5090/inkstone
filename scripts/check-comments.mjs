@@ -39424,7 +39424,6 @@ const allowed = new Map([
     "// guard and must stay enabled in every wrangler config.",
   ]],
   ["src/worker/blog/admin-routes.ts", [
-    "/** One reading of a numeric query parameter, so every admin list paginates the same way. */",
     "/** An article path is a site-relative address or a bare slug, never a URL or a traversal. */",
   ]],
   ["src/worker/blog/author.ts", [
