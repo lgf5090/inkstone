@@ -377,7 +377,7 @@ export function Modal({ open, onClose, title, description, children, footer, wid
                 </p>)}
             </div>
             <Tooltip label={t("common.close")} combo={dismissible ? 'escape' : undefined} side="left">
-              <IconButton label={t("common.close")} size="sm" onClick={requestClose} className="-mr-1 -mt-0.5">
+              <IconButton label={t("common.close")} size="sm" onClick={requestClose} className="size-11 -mr-1 -mt-0.5 md:size-7">
                 <X size={15}/>
               </IconButton>
             </Tooltip>

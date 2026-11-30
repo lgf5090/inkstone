@@ -262,6 +262,20 @@ describe('closing an edited draft', () => {
   })
 })
 
+describe('the task editor touch targets', () => {
+  it('keeps icon and footer controls finger-sized on a phone', async () => {
+    await mountEditor(server.rows.get('a')!)
+    const star = panel().querySelector<HTMLButtonElement>(`button[aria-label="${t('todo.task.star')}"]`)!
+    const close = panel().querySelector<HTMLButtonElement>(`button[aria-label="${t('common.close')}"]`)!
+    expect(star.className).toContain('size-11')
+    expect(close.className).toContain('size-11')
+    expect(cancelButton().className).toContain('min-h-11')
+    expect(saveButton().className).toContain('min-h-11')
+    const swatch = panel().querySelector<HTMLButtonElement>(`button[aria-label="${t('todo.list.no_color')}"]`)!
+    expect(swatch.className).toContain('before:-inset-2')
+  })
+})
+
 describe('a save the server refused', () => {
   it('keeps the panel open on the draft the reader typed', async () => {
     server.failUpdate = true

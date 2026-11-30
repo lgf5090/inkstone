@@ -156,6 +156,10 @@ type RepeatSeries = Pick<RepeatRule, 'untilAt' | 'count' | 'produced' | 'paused'
 const NO_SERIES: RepeatSeries = {}
 const NO_TEMPLATES: TodoTemplate[] = []
 
+function EditorIconButton(props: React.ComponentProps<typeof IconButton>) {
+  return <IconButton {...props} size="sm" className={cn('size-11 md:size-7', props.className)} />
+}
+
 /** The series a row or a quick-add draft already carries; an absent limit reads as no limit. */
 function seriesOf(rule: RepeatRule | null | undefined): RepeatSeries {
   if (!rule) return NO_SERIES
@@ -898,23 +902,23 @@ export function TaskEditor() {
       footer={(
         <div className="flex w-full items-center gap-2">
           {existing && (
-            <Button variant="danger" size="sm" disabled={submitting} onClick={() => { void remove() }}>
+            <Button variant="danger" size="sm" className="min-h-11 md:min-h-7" disabled={submitting} onClick={() => { void remove() }}>
               <Trash2 size={14} />{t('todo.action.delete')}
             </Button>
           )}
           {!existing && templates.length > 0 && (
-            <Button ref={templateRef} variant="ghost" size="sm" aria-haspopup="menu" aria-expanded={templateMenuOpen} onClick={() => setTemplateMenuOpen((value) => !value)}>
+            <Button ref={templateRef} variant="ghost" size="sm" className="min-h-11 md:min-h-7" aria-haspopup="menu" aria-expanded={templateMenuOpen} onClick={() => setTemplateMenuOpen((value) => !value)}>
               <LayoutTemplate size={14} />{t('todo.template.use')}
             </Button>
           )}
           {existing && (
-            <Button variant="ghost" size="sm" disabled={submitting} onClick={() => { void saveAsTemplate() }}>
+            <Button variant="ghost" size="sm" className="min-h-11 md:min-h-7" disabled={submitting} onClick={() => { void saveAsTemplate() }}>
               <LayoutTemplate size={14} />{t('todo.template.save')}
             </Button>
           )}
           <span className="ml-auto" />
-          <Button variant="ghost" size="sm" disabled={submitting} onClick={requestClose}>{t('todo.action.cancel')}</Button>
-          <Button size="sm" loading={submitting} disabled={!title.trim() || estimateInvalid} onClick={() => { void save() }}>{submitting ? t('todo.task.saving') : t('todo.action.save')}</Button>
+          <Button variant="ghost" size="sm" className="min-h-11 md:min-h-7" disabled={submitting} onClick={requestClose}>{t('todo.action.cancel')}</Button>
+          <Button size="sm" className="min-h-11 md:min-h-7" loading={submitting} disabled={!title.trim() || estimateInvalid} onClick={() => { void save() }}>{submitting ? t('todo.task.saving') : t('todo.action.save')}</Button>
           <Menu
             anchor={templateRef}
             open={templateMenuOpen}
@@ -937,14 +941,14 @@ export function TaskEditor() {
     >
       <div className="flex flex-col gap-3">
         <div className="flex items-start gap-2">
-          <IconButton
+          <EditorIconButton
             label={starred ? t('todo.task.unstar') : t('todo.task.star')}
             active={starred}
             size="sm"
             onClick={() => setStarred((value) => !value)}
           >
             <Star size={15} className={starred ? 'text-[var(--warning)]' : 'text-[var(--text-quaternary)]'} fill={starred ? 'currentColor' : 'none'} />
-          </IconButton>
+          </EditorIconButton>
           <Input
             autoFocus
             value={title}
@@ -1022,13 +1026,13 @@ export function TaskEditor() {
                 {t('todo.task.ai_title')}
               </span>
               {askState.status !== 'idle' && (
-                <IconButton
+                <EditorIconButton
                   label={t('todo.task.ai_clear')}
                   size="sm"
                   onClick={() => { setAskState({ status: 'idle' }); setAskQuestion('') }}
                 >
                   <X size={12} />
-                </IconButton>
+                </EditorIconButton>
               )}
             </div>
             <div className="flex items-center gap-1.5">
@@ -1366,9 +1370,9 @@ export function TaskEditor() {
           <div className="flex items-center justify-between gap-2">
             <span className="text-[length:var(--text-11)] font-medium text-[var(--text-secondary)]">{t('todo.task.icon')}</span>
             {icon && (
-              <IconButton label={t('todo.list.icon_clear')} size="sm" onClick={() => setIcon(null)}>
+              <EditorIconButton label={t('todo.list.icon_clear')} size="sm" onClick={() => setIcon(null)}>
                 <X size={12} />
-              </IconButton>
+              </EditorIconButton>
             )}
           </div>
           <ListIconPicker value={icon} onChange={setIcon} />
@@ -1397,13 +1401,13 @@ export function TaskEditor() {
                     : current.map((entry, position) => (position === index ? parsed : entry))))
                 }}
               />
-              <IconButton
+              <EditorIconButton
                 label={t('todo.task.reminder_remove')}
                 size="sm"
                 onClick={() => setReminders((current) => current.filter((_, position) => position !== index))}
               >
                 <X size={12} />
-              </IconButton>
+              </EditorIconButton>
             </div>
           ))}
           {reminders.length < MAX_REMINDERS_PER_TASK && (
@@ -1502,13 +1506,13 @@ export function TaskEditor() {
               <span className="min-w-0 flex-1 truncate text-[length:var(--text-12-5)]">
                 {parentUnreadable ? t('todo.task.parent_unreadable') : parentTitle ?? t('common.loading')}
               </span>
-              <IconButton
+              <EditorIconButton
                 label={t('todo.task.parent_clear')}
                 size="xs"
                 onClick={() => setParentId(null)}
               >
                 <X size={11} />
-              </IconButton>
+              </EditorIconButton>
             </div>
           )}
           {parentId === null && (
@@ -1541,13 +1545,13 @@ export function TaskEditor() {
                 {entry.title}
               </span>
               {isTaskDone(entry.status) && <span className="shrink-0 text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{t('todo.smart.completed')}</span>}
-              <IconButton
+              <EditorIconButton
                 label={`${t('todo.action.delete')} ${entry.title}`}
                 size="xs"
                 onClick={() => setDependsOn((current) => current.filter((one) => one.id !== entry.id))}
               >
                 <X size={11} />
-              </IconButton>
+              </EditorIconButton>
             </div>
           ))}
           <TaskFinder
@@ -1572,23 +1576,23 @@ export function TaskEditor() {
                 label={<span className={cn('block min-w-0 truncate text-[length:var(--text-12-5)]', step.done && 'text-[var(--text-tertiary)] line-through')}>{step.text}</span>}
                 className="min-w-0 flex-1"
               />
-              <IconButton
+              <EditorIconButton
                 label={t('quickadd.move_step_up')}
                 size="sm"
                 disabled={index === 0 || ordering}
                 onClick={() => { void moveStep(index, -1) }}
               >
                 <ChevronUp size={12} />
-              </IconButton>
-              <IconButton
+              </EditorIconButton>
+              <EditorIconButton
                 label={t('quickadd.move_step_down')}
                 size="sm"
                 disabled={index === steps.length - 1 || ordering}
                 onClick={() => { void moveStep(index, 1) }}
               >
                 <ChevronDown size={12} />
-              </IconButton>
-              <IconButton
+              </EditorIconButton>
+              <EditorIconButton
                 label={t('todo.action.delete')}
                 size="sm"
                 onClick={() => {
@@ -1597,7 +1601,7 @@ export function TaskEditor() {
                 }}
               >
                 <X size={12} />
-              </IconButton>
+              </EditorIconButton>
             </div>
           ))}
           <div className="flex items-center gap-1.5">
@@ -1612,9 +1616,9 @@ export function TaskEditor() {
                 commitStep()
               }}
             />
-            <IconButton label={t('todo.task.step_add')} size="sm" onClick={commitStep}>
+            <EditorIconButton label={t('todo.task.step_add')} size="sm" onClick={commitStep}>
               <Plus size={13} />
-            </IconButton>
+            </EditorIconButton>
           </div>
         </div>
 
