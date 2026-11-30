@@ -189,9 +189,9 @@ function CategoryRow({ label, icon, count, active, locked, small, expanded, hasC
       className={cn('flex items-center gap-0.5 rounded-[var(--r-sm)]', active ? 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]')}
     >
       {!small && (
-        <span className="flex size-9 shrink-0 items-center justify-center md:size-7">
+        <span className="flex size-[var(--nav-category-arrow-slot)] shrink-0 items-center justify-center">
           {hasChildren ? (
-            <IconButton label={expanded ? t('nav.collapse_sidebar') : t('nav.expand_sidebar')} onClick={onToggle} aria-expanded={expanded}>
+            <IconButton size="xs" label={expanded ? t('nav.collapse_sidebar') : t('nav.expand_sidebar')} onClick={onToggle} aria-expanded={expanded}>
               {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
             </IconButton>
           ) : null}
@@ -882,7 +882,7 @@ function NavAppContent() {
                 onDropLink={(event) => dropLinkIntoCategory(event, root.id)}
               />
               {open && children.map((child) => (
-                <div key={child.id} className="ml-3 border-l border-[var(--border-subtle)] pl-1">
+                <div key={child.id} className="ml-[var(--nav-category-child-indent)] border-l border-[var(--border-subtle)]">
                   <CategoryRow
                     label={categoryDisplayName(child.name, child.kind)}
                     icon={child.icon}

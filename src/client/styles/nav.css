@@ -1,3 +1,14 @@
+:root {
+  --nav-category-arrow-slot: 36px;
+  --nav-category-child-indent: calc(var(--nav-category-arrow-slot) - 7px);
+}
+
+@media (min-width: 768px) {
+  :root {
+    --nav-category-arrow-slot: 24px;
+  }
+}
+
 /* Nav is the app a phone reader taps through the most, and its controls are the shared size tokens:
    `SIZES.sm` is 36px and `IconButton` is 36px on a phone, both under the target size rule 13 asks for.
    Round 2 raised the header row by hand (`min-h-11 md:min-h-0`) and left everything below it small, so
