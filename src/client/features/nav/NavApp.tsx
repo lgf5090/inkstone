@@ -14,7 +14,7 @@ import { copyText } from '../../lib/clipboard'
 import { isImeComposing } from '../../lib/ime'
 import { usePinyinVersion } from '../../lib/pinyin'
 import { IS_DEMO_MODE } from '../../lib/runtime'
-import { Button, Badge, IconButton } from '../../components/primitives'
+import { Button, Badge, IconButton, Kbd } from '../../components/primitives'
 import { Input, Segmented, Select } from '../../components/form'
 import { Empty, LoadingBlock } from '../../components/feedback'
 import { FilterInput } from '../../components/FilterInput'
@@ -1012,6 +1012,7 @@ function NavAppContent() {
                 aria-expanded={suggestionsOpen && suggestions.length > 0}
                 aria-controls={suggestionsOpen && suggestions.length > 0 ? 'nav-search-suggestions' : undefined}
                 aria-activedescendant={suggestionIndex >= 0 ? `nav-search-suggestion-${suggestionIndex}` : undefined}
+                trailing={!query ? <span className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 md:inline-flex"><Kbd keys={['/']} /></span> : undefined}
               />
               {suggestionsOpen && suggestions.length > 0 && (
                 <div id="nav-search-suggestions" role="listbox" className="absolute inset-x-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-[var(--r-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 shadow-[var(--shadow-pop)]">
@@ -1046,7 +1047,7 @@ function NavAppContent() {
             <Button size="sm" variant="secondary" className="min-h-11 md:min-h-0" icon={<Unplug size={14} />} onClick={() => setCheckerOpen(true)} title={t('nav.checker')}><span className="hidden sm:inline">{t('nav.checker')}</span></Button>
             <Button size="sm" variant="secondary" className="min-h-11 md:min-h-0" icon={<Copy size={14} />} onClick={() => setDuplicatesOpen(true)} title={t('nav.duplicates.title')}><span className="hidden sm:inline">{t('nav.duplicates.title')}</span></Button>
             <Button size="sm" variant="secondary" className="min-h-11 md:min-h-0" icon={<Trash2 size={14} />} onClick={() => setTrashOpen(true)} title={t('nav.trash.title')}><span className="hidden sm:inline">{t('nav.trash.title')}</span></Button>
-            <Button size="sm" variant="primary" className="min-h-11 md:min-h-0" icon={<Plus size={14} />} onClick={() => openEditor()}>{t('nav.add')}</Button>
+            <Button size="sm" variant="primary" className="min-h-11 md:min-h-0" icon={<Plus size={14} />} trailing={<span className="hidden md:inline-flex"><Kbd keys={['n']} /></span>} onClick={() => openEditor()}>{t('nav.add')}</Button>
             <IconButton label={t('nav.ai.open')} className="min-h-11 min-w-11 md:min-h-0 md:min-w-0" active={assistantDockOpen} onClick={() => setAssistantDock(!assistantDockOpen)}><Bot size={15} /></IconButton>
             <IconButton ref={settingsAnchor} label={t('nav.settings')} className="min-h-11 min-w-11 md:min-h-0 md:min-w-0" onClick={() => setSettingsMenuOpen(true)}><Settings size={15} /></IconButton>
           </div>
