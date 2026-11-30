@@ -628,7 +628,7 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - [x] G-03 完整离线库（`f67a86ea9`；按账号 IndexedDB 缓存资料库、笔记、页面资产与录音，离线建页使用 26 位稳定 ID 重放，同内容 409 视为幂等成功；107 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过，外部 Chrome 断网冷刷新、PDF 画布哈希一致、离线建页笔画重连后 pageCount=2/rev=2/1 笔、录音 blob 播放均通过）
 - [x] G-04 墨迹质量（`061f4c757`；coalesced/predicted/tilt 已接入，44 项引擎测试与外部 Chrome 倾斜角回读通过）
 - [x] G-05 无限画布（裁定暂缓；固定页模型与无限文档是不同交互范式，需独立用户研究证明首要需求后再立项）
-- [ ] G-06 分享与协作
+- [x] G-06 分享与协作（`89b1e231d`；哈希 token 查看/编辑角色、撤销/过期、公开 no-store 投影与引用资产代理，编辑复用页级 CAS；43 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过，外部 Chrome 查看权限 403、编辑保存 rev=2、撤销后 404/no-store）
 - [x] G-07 单篇版本历史（`cc6344167`；独立版本表、50 篇上限、CRUD/危险确认恢复，复用 note lease 与原子替换；版本/schema/备份回归测试通过，外部 Chrome 保存多个版本并恢复正文）
 - [x] G-08 书写辅助/扫描增强（`c84396fab`；自动边缘检测、四点透视矫正、灰度去阴影与增强开关；8 项测试、类型、i18n、comments、hooks、a11y、build 通过，外部 Chrome 400×300→308×218）
 - [x] G-09 选中内容自由变换（`18a8c2a93`；混合选择统一旋转、改色、改线宽，文本/图片任意角度与旋转边界；85 项测试、类型、i18n、comments、build 通过，外部 Chrome 90°/ff0000/4.5 落库）
@@ -672,6 +672,7 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - 2026-11-29：G-01 完成，commit `0f46bc9b1`；68 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 识别文本修正为 after recognition 后搜索 total=1。
 - 2026-11-30：G-02 完成，commit `47f92e785`；94 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 真实导入 PDF，原资产返回 200 application/pdf/%PDF-1.4，逐页 searchOnly 文本落库，搜索 total=1，打开原 PDF 按钮可见。
 - 2026-11-30：G-03 完成，commit `f67a86ea9`；107 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 生产 bundle 断网冷刷新仍由 Service Worker 打开两页笔记，PDF 画布在线/离线哈希均为 2533703173，离线建页与笔画重连后 pageCount=2、rev=2、strokes=1、pending/drafts 清空，离线录音列表与 blob 播放通过。
+- 2026-11-30：G-06 完成，commit `89b1e231d`；43 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 公开查看链接无编辑控件且写入 403，编辑链接添加文字保存后拥有者页 rev=2，撤销链接立即返回 404/no-store。
 
 ## Sources
 
