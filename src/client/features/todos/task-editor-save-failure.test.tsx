@@ -34,6 +34,16 @@ const server = vi.hoisted(() => ({
   releaseCreate: null as null | (() => void),
 }))
 
+const overlay = vi.hoisted(() => ({ answer: false, calls: 0 }))
+
+vi.mock('../../components/overlay', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../components/overlay')>()),
+  confirm: async () => {
+    overlay.calls += 1
+    return overlay.answer
+  },
+}))
+
 const EMPTY_COUNTS = { inbox: 0, today: 0, upcoming: 0, overdue: 0, all: 0, completed: 0, starred: 0, byList: {}, byTag: {} }
 
 vi.mock('../../lib/api', () => ({
@@ -113,6 +123,8 @@ beforeEach(async () => {
   server.failUpdate = false
   server.holdCreate = false
   server.releaseCreate = null
+  overlay.answer = false
+  overlay.calls = 0
   server.rows.set('a', task('a', 'File the return'))
   useTodos.setState(original, true)
 })
@@ -186,6 +198,69 @@ function saveButton(): HTMLButtonElement {
   if (!button) throw new Error('the editor offers no save button')
   return button
 }
+
+function cancelButton(): HTMLButtonElement {
+  const button = [...panel().querySelectorAll<HTMLButtonElement>('button')]
+    .find((entry) => (entry.textContent ?? '').trim() === t('todo.action.cancel'))
+  if (!button) throw new Error('the editor offers no cancel button')
+  return button
+}
+
+describe('closing an edited draft', () => {
+  it('asks before discarding changes and stays when the answer is no', async () => {
+    await mountEditor(server.rows.get('a')!)
+    typeInto(titleField(), 'File the return early')
+
+    await act(async () => { cancelButton().click() })
+    await flush()
+
+    expect(overlay.calls).toBe(1)
+    expect(useTodos.getState().editorOpen).toBe(true)
+    expect(titleField().value).toBe('File the return early')
+  })
+
+  it('closes when the reader confirms the discard', async () => {
+    overlay.answer = true
+    await mountEditor(server.rows.get('a')!)
+    typeInto(titleField(), 'File the return early')
+
+    await act(async () => { cancelButton().click() })
+    await flush()
+
+    expect(overlay.calls).toBe(1)
+    expect(useTodos.getState().editorOpen).toBe(false)
+  })
+
+  it('closes a clean editor without asking', async () => {
+    await mountEditor(server.rows.get('a')!)
+
+    await act(async () => { cancelButton().click() })
+    await flush()
+
+    expect(overlay.calls).toBe(0)
+    expect(useTodos.getState().editorOpen).toBe(false)
+  })
+
+  it('cannot be dismissed while a create is in flight', async () => {
+    server.holdCreate = true
+    await mountDraft({ title: 'Buy stamps' })
+    const field = titleField()
+    act(() => { field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    await flush()
+
+    expect(cancelButton().disabled).toBe(true)
+    const close = panel().querySelector<HTMLButtonElement>(`button[aria-label="${t('common.close')}"]`)!
+    act(() => { close.click() })
+    await flush()
+    expect(useTodos.getState().editorOpen).toBe(true)
+
+    await act(async () => {
+      server.releaseCreate?.()
+      await new Promise((resolve) => { setTimeout(resolve, 0) })
+    })
+    expect(useTodos.getState().editorOpen).toBe(false)
+  })
+})
 
 describe('a save the server refused', () => {
   it('keeps the panel open on the draft the reader typed', async () => {
