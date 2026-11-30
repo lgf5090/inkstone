@@ -1150,7 +1150,7 @@ export const TaskCard = memo(function TaskCard({ task, lists, bounds, timezone, 
         {!selectionMode && !compact && (
           <button
             type="button"
-            aria-label={task.starred ? t('todo.task.unstar') : t('todo.task.star')}
+            aria-label={task.starred ? t('todo.task.unstar_named', { title: task.title }) : t('todo.task.star_named', { title: task.title })}
             aria-pressed={task.starred}
             onClick={onStar}
             className={cn(

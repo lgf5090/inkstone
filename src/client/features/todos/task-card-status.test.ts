@@ -181,6 +181,16 @@ describe('the status in a card menu', () => {
     expect(service.updates).toEqual([{ id: 'a', patch: { status: 'todo' } }])
   })
 
+  it('names the task in the star button for screen readers', () => {
+    const row = task('a', 'todo', 'Write the report')
+    renderCard(row)
+    const star = view!.container.querySelector<HTMLButtonElement>(
+      `button[aria-label="${t('todo.task.star_named', { title: row.title })}"]`,
+    )
+    expect(star).not.toBeNull()
+    expect(star!.getAttribute('aria-pressed')).toBe('false')
+  })
+
   it('gives the menu a finger-sized target', () => {
     renderCard(task('a', 'todo', 'Write the report'))
     expect(menuTrigger(task('a', 'todo', 'Write the report')).className).toContain('size-11')
