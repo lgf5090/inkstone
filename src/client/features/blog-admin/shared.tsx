@@ -208,16 +208,30 @@ export function TabBar<T extends string>({
   onChange: (value: T) => void
   label: string
 }) {
+  const buttonRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const moveFocus = (index: number) => {
+    const next = (index + tabs.length) % tabs.length
+    onChange(tabs[next]!.id)
+    buttonRefs.current[next]?.focus()
+  }
   return (
     <div role="tablist" aria-label={label} className="flex flex-wrap items-center gap-1 border-b border-[var(--border-subtle)]">
-      {tabs.map((tab) => {
+      {tabs.map((tab, index) => {
         const active = tab.id === value
         return (
           <button
             key={tab.id}
+            ref={(node) => { buttonRefs.current[index] = node }}
             type="button"
             role="tab"
             aria-selected={active}
+            tabIndex={active ? 0 : -1}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowRight') { event.preventDefault(); moveFocus(index + 1) }
+              else if (event.key === 'ArrowLeft') { event.preventDefault(); moveFocus(index - 1) }
+              else if (event.key === 'Home') { event.preventDefault(); moveFocus(0) }
+              else if (event.key === 'End') { event.preventDefault(); moveFocus(tabs.length - 1) }
+            }}
             onClick={() => onChange(tab.id)}
             className={cn(
               '-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-[length:var(--text-12-5)] font-medium transition-colors',

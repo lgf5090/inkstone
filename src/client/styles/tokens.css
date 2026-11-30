@@ -360,6 +360,8 @@
   --shadow-soft: 0 1px 2px oklch(0% 0 0 / 12%), 0 4px 16px -4px oklch(0% 0 0 / 10%);
 
   --scrim: oklch(0% 0 0 / 55%);
+  --scrim-strong: oklch(0% 0 0 / 60%);
+  --on-scrim: oklch(100% 0 0);
   --selection: color-mix(in oklab, var(--accent) 30%, transparent);
   --success: oklch(72% 0.145 155);
   --warning: oklch(80% 0.15 82);
@@ -473,6 +475,8 @@
   --shadow-soft: 0 1px 2px oklch(20% 0.01 265 / 6%), 0 4px 16px -4px oklch(20% 0.01 265 / 6%);
 
   --scrim: oklch(35% 0.01 265 / 32%);
+  --scrim-strong: oklch(0% 0 0 / 60%);
+  --on-scrim: oklch(100% 0 0);
   --selection: color-mix(in oklab, var(--accent) 22%, transparent);
   --brand-accent: #bb4430;
 

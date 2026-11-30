@@ -130,7 +130,7 @@ export function MenusPanel() {
         <AdminCard className="overflow-hidden">
           <ul className="divide-y divide-[var(--border-subtle)]">
             {links.map((link, index) => (
-              <li key={`${link.label}-${index}`} className="px-3 py-2">
+              <li key={`${link.href}|${link.label}`} className="px-3 py-2">
                 <div className="flex items-center gap-2">
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[length:var(--text-12-5)] font-medium text-[var(--text-primary)]">{link.label}</span>
@@ -145,7 +145,7 @@ export function MenusPanel() {
                 {link.children && link.children.length > 0 && (
                   <ul className="mt-1 space-y-1 border-l border-[var(--border-subtle)] pl-4">
                     {link.children.map((child, childIndex) => (
-                      <li key={`${child.label}-${childIndex}`} className="flex items-center gap-2">
+                      <li key={`${child.href}|${child.label}`} className="flex items-center gap-2">
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-[length:var(--text-11-5)] text-[var(--text-secondary)]">{child.label}</span>
                           <span className="block truncate text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{child.href}</span>

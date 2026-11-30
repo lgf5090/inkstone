@@ -399,7 +399,7 @@ export function PostPublishPanel({
           {coverUrl ? (
             <div className="relative overflow-hidden rounded-[var(--r-md)]">
               <img src={coverUrl} alt="" className="aspect-[16/9] w-full object-cover" />
-              <button type="button" onClick={() => { setCoverAssetId(''); setCoverUrl('') }} className="absolute right-1.5 top-1.5 rounded-full bg-black/60 p-1 text-white" aria-label={t('blog.admin.remove_cover')}>
+              <button type="button" onClick={() => { setCoverAssetId(''); setCoverUrl('') }} className="absolute right-1.5 top-1.5 rounded-full bg-[var(--scrim-strong)] p-1 text-[var(--on-scrim)]" aria-label={t('blog.admin.remove_cover')}>
                 <X size={12} />
               </button>
             </div>

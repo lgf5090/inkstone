@@ -217,6 +217,7 @@ interface MenuState {
   x: number
   y: number
   target: HTMLElement
+  returnFocus: HTMLElement
   selection: string
   href: string | null
   image: HTMLImageElement | null
@@ -236,6 +237,11 @@ function ReadingSurface({ options }: { options: BlogReadingMountOptions }) {
   const [tableCopy, setTableCopy] = useState<CopyTableState | null>(null)
   const [menu, setMenu] = useState<MenuState | null>(null)
   const [copied, setCopied] = useState('')
+  const closeMenu = () => {
+    const focus = menu?.returnFocus
+    setMenu(null)
+    if (focus?.isConnected) focus.focus()
+  }
   const contextAction = (action: string) =>
     options.contextMenu === undefined || options.contextMenu.actions.includes(action)
 
@@ -297,7 +303,15 @@ function ReadingSurface({ options }: { options: BlogReadingMountOptions }) {
       )
       if (!hasAction) return
       event.preventDefault()
-      setMenu({ x: event.clientX, y: event.clientY, target: target as HTMLElement, selection, href: anchor?.href ?? null, image: image ?? null })
+      setMenu({
+        x: event.clientX,
+        y: event.clientY,
+        target: target as HTMLElement,
+        returnFocus: target.closest<HTMLElement>('a, button, [tabindex]') ?? target as HTMLElement,
+        selection,
+        href: anchor?.href ?? null,
+        image: image ?? null,
+      })
       setHover(null)
       setTableCopy(null)
     }
@@ -328,7 +342,7 @@ function ReadingSurface({ options }: { options: BlogReadingMountOptions }) {
 
   useEffect(() => {
     if (!menu) return
-    const close = () => setMenu(null)
+    const close = () => closeMenu()
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') close()
     }
@@ -347,7 +361,7 @@ function ReadingSurface({ options }: { options: BlogReadingMountOptions }) {
   }, [menu])
 
   const run = (action: () => Promise<void> | void) => {
-    setMenu(null)
+    closeMenu()
     try {
       void Promise.resolve(action()).then(() => {
         setCopied(options.labels.copied)
@@ -432,7 +446,7 @@ function ReadingSurface({ options }: { options: BlogReadingMountOptions }) {
           onKeyDown={(event) => {
             if (event.key === 'Escape') {
               event.preventDefault()
-              setMenu(null)
+              closeMenu()
               return
             }
             if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
@@ -445,9 +459,9 @@ function ReadingSurface({ options }: { options: BlogReadingMountOptions }) {
         >
           {menu.selection && contextAction('copySelection') && <button type="button" role="menuitem" onClick={() => run(() => copyToClipboard(menu.selection))}>{options.labels.copySelection}</button>}
           {menu.href && contextAction('copyLink') && <button type="button" role="menuitem" onClick={() => run(() => copyToClipboard(menu.href!))}>{options.labels.copyLink}</button>}
-          {menu.image && contextAction('openImage') && <button type="button" role="menuitem" onClick={() => { setMenu(null); menu.image!.click() }}>{options.labels.openImage}</button>}
+          {menu.image && contextAction('openImage') && <button type="button" role="menuitem" onClick={() => { closeMenu(); menu.image!.click() }}>{options.labels.openImage}</button>}
           {menu.image && contextAction('copyImage') && <button type="button" role="menuitem" onClick={() => run(() => copyToClipboard(menu.image!.src))}>{options.labels.copyImage}</button>}
-          {contextAction('backToTop') && <button type="button" role="menuitem" onClick={() => { setMenu(null); window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }}>{options.labels.backToTop}</button>}
+          {contextAction('backToTop') && <button type="button" role="menuitem" onClick={() => { closeMenu(); window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }}>{options.labels.backToTop}</button>}
         </div>,
         document.body,
       )}

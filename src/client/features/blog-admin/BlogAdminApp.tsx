@@ -151,7 +151,7 @@ function activeNav(pathname: string): NavId {
   return 'dashboard'
 }
 
-function NavLink({ item, active, badge }: { item: NavItem; active: boolean; badge?: number }) {
+function NavLink({ item, active, badge, onNavigate }: { item: NavItem; active: boolean; badge?: number; onNavigate?: () => void }) {
   const Icon = item.icon
   return (
     <a
@@ -161,6 +161,7 @@ function NavLink({ item, active, badge }: { item: NavItem; active: boolean; badg
         if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
         event.preventDefault()
         navigateToPath(item.path)
+        onNavigate?.()
       }}
       className={active
         ? 'flex items-center gap-2.5 rounded-[var(--r-md)] bg-[var(--accent-soft)] px-2.5 py-1.5 text-[length:var(--text-12-5)] font-medium text-[var(--accent-on-soft)]'
@@ -219,9 +220,7 @@ function SidebarBody({
             {group.label && <SectionLabel className="px-2.5">{t(group.label)}</SectionLabel>}
             <div className="space-y-0.5">
               {group.items.map((item) => (
-                <div key={item.id} onClick={onNavigate}>
-                  <NavLink item={item} active={active === item.id} badge={item.id === 'comments' ? pendingComments : undefined} />
-                </div>
+                <NavLink key={item.id} item={item} active={active === item.id} badge={item.id === 'comments' ? pendingComments : undefined} onNavigate={onNavigate} />
               ))}
             </div>
           </div>
@@ -514,7 +513,7 @@ export function BlogAdminApp() {
               aria-label={t('blog.admin.account')}
               className="inline-flex size-8 items-center justify-center rounded-full"
             >
-              <Avatar name={user?.name || user?.username || 'Owner'} src={user?.avatarUrl ?? undefined} size={26} />
+              <Avatar name={user?.name || user?.username || t('blog.admin.owner')} src={user?.avatarUrl ?? undefined} size={26} />
             </a>
           </div>
         </header>
