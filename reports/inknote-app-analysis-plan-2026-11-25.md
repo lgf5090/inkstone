@@ -625,7 +625,7 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 
 - [x] G-01 手写识别/搜索（`0f46bc9b1`；本地 TextDetector 识别、ocrText 修正/清空并进入搜索索引；68 项测试、类型、i18n、comments、hooks、a11y、build 通过，外部 Chrome 修正后搜索 total=1）
 - [x] G-02 PDF 矢量文本层/页面管理（`47f92e785`；导入时保留原 PDF、逐页写入 searchOnly 文本层并接入搜索，来源资产受清理保护且纳入快照/备份；94 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过，外部 Chrome 原件 200 application/pdf、隐藏文本与搜索 total=1 均通过）
-- [ ] G-03 完整离线库
+- [x] G-03 完整离线库（`f67a86ea9`；按账号 IndexedDB 缓存资料库、笔记、页面资产与录音，离线建页使用 26 位稳定 ID 重放，同内容 409 视为幂等成功；107 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过，外部 Chrome 断网冷刷新、PDF 画布哈希一致、离线建页笔画重连后 pageCount=2/rev=2/1 笔、录音 blob 播放均通过）
 - [x] G-04 墨迹质量（`061f4c757`；coalesced/predicted/tilt 已接入，44 项引擎测试与外部 Chrome 倾斜角回读通过）
 - [x] G-05 无限画布（裁定暂缓；固定页模型与无限文档是不同交互范式，需独立用户研究证明首要需求后再立项）
 - [ ] G-06 分享与协作
@@ -671,6 +671,7 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - 2026-11-29：G-10 完成，commit `bf70306e4`；12 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 当前页书签 1、出链 1、目标笔记反链可见且控制台无错误。
 - 2026-11-29：G-01 完成，commit `0f46bc9b1`；68 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 识别文本修正为 after recognition 后搜索 total=1。
 - 2026-11-30：G-02 完成，commit `47f92e785`；94 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 真实导入 PDF，原资产返回 200 application/pdf/%PDF-1.4，逐页 searchOnly 文本落库，搜索 total=1，打开原 PDF 按钮可见。
+- 2026-11-30：G-03 完成，commit `f67a86ea9`；107 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 生产 bundle 断网冷刷新仍由 Service Worker 打开两页笔记，PDF 画布在线/离线哈希均为 2533703173，离线建页与笔画重连后 pageCount=2、rev=2、strokes=1、pending/drafts 清空，离线录音列表与 blob 播放通过。
 
 ## Sources
 
