@@ -34,7 +34,7 @@ import {
   type WeekStartDay,
 } from '../../lib/time'
 import { useTodos } from './store'
-import { FINE_POINTER_QUERY, TODO_DRAG_TYPE, isTodoTaskDrag, readTodoTaskDrag } from './TaskCard'
+import { FINE_POINTER_QUERY, TODO_DRAG_TYPE, isTodoTaskDrag, readTodoTaskDropIds } from './TaskCard'
 import { taskColorOf } from './task-face'
 import {
   allDayTasksForDay,
@@ -285,8 +285,8 @@ function MonthWeek({ cells, tasks, lists, timezone, compact, almanac, display, d
                 if (!isTodoTaskDrag(event)) return
                 event.preventDefault()
                 setDropKey(null)
-                const dragged = readTodoTaskDrag(event)
-                if (dragged) onReschedule(dragged, cell.key)
+                const draggedIds = readTodoTaskDropIds(event)
+                for (const draggedId of draggedIds) onReschedule(draggedId, cell.key)
               }}
               className={cn(
                 'group relative flex min-w-0 flex-col gap-0.5 rounded-[var(--r-md)] border p-1',
@@ -538,8 +538,8 @@ function WeekTimeGrid({ week, tasks, lists, timezone, todayKey, now, dragEnabled
                 if (!isTodoTaskDrag(event)) return
                 event.preventDefault()
                 setDropKey(null)
-                const dragged = readTodoTaskDrag(event)
-                if (dragged) onReschedule(dragged, day.key, null)
+                const draggedIds = readTodoTaskDropIds(event)
+                for (const draggedId of draggedIds) onReschedule(draggedId, day.key, null)
               }}
             >
               {allDay.slice(0, 3).map((task) => (
@@ -616,8 +616,8 @@ function WeekTimeGrid({ week, tasks, lists, timezone, todayKey, now, dragEnabled
                   const rect = event.currentTarget.getBoundingClientRect()
                   const hour = Math.max(0, Math.min(23, Math.floor(((event.clientY - rect.top) / rect.height) * 24)))
                   setDropKey(null)
-                  const dragged = readTodoTaskDrag(event)
-                  if (dragged) onReschedule(dragged, day.key, hour)
+                  const draggedIds = readTodoTaskDropIds(event)
+                  for (const draggedId of draggedIds) onReschedule(draggedId, day.key, hour)
                 }}
               >
                 {Array.from({ length: slotCountFor(zoom) }, (_, index) => minuteForSlot(zoom, index)).map((minute) => (

@@ -26,7 +26,7 @@ import {
   TaskCard,
   isTodoTaskDrag,
   moveTodoTask,
-  readTodoTaskDrag,
+  readTodoTaskDropIds,
   useTaskMoves,
   type TaskMoveControls,
 } from './TaskCard'
@@ -150,26 +150,28 @@ export function StatusBoard({ tasks, group }: { tasks: readonly TodoTask[]; grou
    * A row already in the column writes nothing, because a gesture that changed nothing should not bump
    * the row's revision or reload the page.
    */
-  const dropInto = (key: string, draggedId: string): void => {
-    const dragged = tasks.find((entry) => entry.id === draggedId)
-    if (!dragged) return
-    if (group === 'status') {
-      if (dragged.status === key) return
-      void updateTask(dragged.id, { status: key as TaskStatus })
-      return
+  const dropInto = async (key: string, draggedIds: readonly string[]): Promise<void> => {
+    for (const draggedId of draggedIds) {
+      const dragged = tasks.find((entry) => entry.id === draggedId)
+      if (!dragged) continue
+      if (group === 'status') {
+        if (dragged.status === key) continue
+        await updateTask(dragged.id, { status: key as TaskStatus })
+        continue
+      }
+      if (group === 'priority') {
+        if (dragged.priority === key) continue
+        await updateTask(dragged.id, { priority: key as TaskPriority })
+        continue
+      }
+      // The list is the one dimension whose drop moves the row between two manual sequences, and moving
+      // between them needs the anchored append: a bare `listId` patch would carry the row's number in the
+      // list it leaves into the middle of the destination's own. The inbox is named by a null, not by
+      // leaving the field out — leaving it out means "stay where you are".
+      const listId = key === BOARD_INBOX_COLUMN ? null : key
+      if (dragged.listId === listId) continue
+      await moveTodoTask(dragged.id, { beforeId: null, listId })
     }
-    if (group === 'priority') {
-      if (dragged.priority === key) return
-      void updateTask(dragged.id, { priority: key as TaskPriority })
-      return
-    }
-    // The list is the one dimension whose drop moves the row between two manual sequences, and moving
-    // between them needs the anchored append: a bare `listId` patch would carry the row's number in the
-    // list it leaves into the middle of the destination's own. The inbox is named by a null, not by
-    // leaving the field out — leaving it out means "stay where you are".
-    const listId = key === BOARD_INBOX_COLUMN ? null : key
-    if (dragged.listId === listId) return
-    void moveTodoTask(dragged.id, { beforeId: null, listId })
   }
 
   /**
@@ -239,8 +241,8 @@ export function StatusBoard({ tasks, group }: { tasks: readonly TodoTask[]; grou
                 if (!isTodoTaskDrag(event)) return
                 event.preventDefault()
                 setDropColumn(null)
-                const draggedId = readTodoTaskDrag(event)
-                if (draggedId) dropInto(column.key, draggedId)
+                const draggedIds = readTodoTaskDropIds(event)
+                if (draggedIds.length > 0) void dropInto(column.key, draggedIds)
               }}
               className={cn(
                 'flex min-w-0 flex-col overflow-hidden rounded-[var(--r-lg)] border bg-[var(--bg-surface)]',

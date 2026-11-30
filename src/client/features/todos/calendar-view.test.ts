@@ -15,6 +15,7 @@ import { initI18n, localeTag, t } from '../../lib/i18n'
 import { addDaysKey, daysBetweenKeys, weekStartFor } from '../../lib/time'
 import { renderElement, stubBreakpoint, type RenderedElement } from '../../lib/test-render'
 import { CalendarView } from './CalendarView'
+import { TODO_DRAG_GROUP_TYPE, TODO_DRAG_TYPE } from './TaskCard'
 import { useTodos } from './store'
 
 interface ListParams {
@@ -59,6 +60,7 @@ const service = vi.hoisted(() => ({
   rows: [] as TodoTask[],
   /** When set, the listing answers this `total` instead of its own row count, to model a truncated page. */
   totalOverride: undefined as number | undefined,
+  updates: [] as { id: string; patch: Record<string, unknown> }[],
   answer(params: ListParams): Record<string, unknown> {
     service.requests.push(params)
     return {
@@ -74,7 +76,14 @@ const service = vi.hoisted(() => ({
 }))
 
 vi.mock('../../lib/api', () => ({
-  api: { todos: { list: async (params: ListParams = {}) => service.answer(params) } },
+  api: { todos: {
+    list: async (params: ListParams = {}) => service.answer(params),
+    update: async (id: string, patch: Record<string, unknown>) => {
+      service.updates.push({ id, patch })
+      const task = service.rows.find((entry) => entry.id === id)!
+      return { task: { ...task, ...patch }, next: null }
+    },
+  } },
 }))
 
 const original = useTodos.getState()
@@ -111,6 +120,7 @@ beforeEach(async () => {
   service.requests.length = 0
   service.rows = []
   service.totalOverride = undefined
+  service.updates.length = 0
   useTodos.setState({ timezone: 'UTC', editorOpen: false, draft: null })
 })
 
@@ -148,6 +158,34 @@ describe('the month grid', () => {
     expect(cell!.textContent).toContain('+1')
     expect(service.requests[0]?.limit).toBe(500)
     expect(service.requests[0]?.view).toBe('open')
+  })
+
+  it('reschedules every row carried by a picked-group drop', async () => {
+    stubBreakpoint(true)
+    const due = Date.UTC(YEAR, MONTH, 5, 9)
+    service.rows = [row('a', 'Alpha', due), row('b', 'Bravo', due)]
+    const container = await mount()
+    const target = container.querySelector<HTMLElement>(`[data-calendar-cell="${dayKey(YEAR, MONTH, 6)}"]`)!
+    const bag = new Map<string, string>([
+      [TODO_DRAG_TYPE, 'a'],
+      [TODO_DRAG_GROUP_TYPE, JSON.stringify(['a', 'b'])],
+    ])
+    const dataTransfer = {
+      types: [...bag.keys()],
+      getData: (key: string) => bag.get(key) ?? '',
+      dropEffect: 'none',
+    }
+    for (const type of ['dragover', 'drop']) {
+      const event = new Event(type, { bubbles: true, cancelable: true })
+      Object.defineProperty(event, 'dataTransfer', { value: dataTransfer })
+      await act(async () => { target.dispatchEvent(event) })
+    }
+    await settle()
+
+    expect(service.updates).toEqual([
+      { id: 'a', patch: { dueAt: `${dayKey(YEAR, MONTH, 6)}T09:00` } },
+      { id: 'b', patch: { dueAt: `${dayKey(YEAR, MONTH, 6)}T09:00` } },
+    ])
   })
 
   it('draws colour dots and a count on a phone instead of unreadable titles', async () => {

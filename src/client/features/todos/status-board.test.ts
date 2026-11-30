@@ -58,7 +58,7 @@ vi.mock('../../lib/api', () => ({
 import { ListTaskView } from './TaskViews'
 import { StatusBoard } from './status-board'
 import type { BoardDimension } from './task-groups'
-import { TODO_DRAG_TYPE } from './TaskCard'
+import { TODO_DRAG_GROUP_TYPE, TODO_DRAG_TYPE } from './TaskCard'
 import { useTodos } from './store'
 
 const NOW = Date.parse('2026-10-20T09:00:00Z')
@@ -190,8 +190,9 @@ function order(key: string): string[] {
 }
 
 /** The transfer a browser hands a drop target: our own type, carrying one task id. */
-function transfer(draggedId: string): DataTransfer {
-  const bag = new Map([[TODO_DRAG_TYPE, draggedId]])
+function transfer(draggedId: string, group?: readonly string[]): DataTransfer {
+  const bag = new Map<string, string>([[TODO_DRAG_TYPE, draggedId]])
+  if (group) bag.set(TODO_DRAG_GROUP_TYPE, JSON.stringify(group))
   const dataTransfer = {
     getData: (key: string) => bag.get(key) ?? '',
     setData: (key: string, value: string) => { bag.set(key, value) },
@@ -209,19 +210,18 @@ function transfer(draggedId: string): DataTransfer {
  * for a drop on its body, the card for a drop between two rows — with the same payload a browser
  * carries. What the surface does with it is the part under test.
  */
-async function dropOn(node: Element, draggedId: string): Promise<void> {
+async function dropOn(node: Element, draggedId: string, group?: readonly string[]): Promise<void> {
   for (const type of ['dragover', 'drop'] as const) {
     const event = new Event(type, { bubbles: true, cancelable: true })
-    Object.defineProperty(event, 'dataTransfer', { value: transfer(draggedId) })
+    Object.defineProperty(event, 'dataTransfer', { value: transfer(draggedId, group) })
     await act(async () => {
       node.dispatchEvent(event)
-      await Promise.resolve()
-      await Promise.resolve()
+      for (let index = 0; index < 12; index += 1) await Promise.resolve()
     })
   }
 }
 
-const dropOnColumn = (key: string, draggedId: string): Promise<void> => dropOn(column(key), draggedId)
+const dropOnColumn = (key: string, draggedId: string, group?: readonly string[]): Promise<void> => dropOn(column(key), draggedId, group)
 
 /**
  * The half of a drag that paints a gap: the pointer arriving over a node with a row in hand.
@@ -312,6 +312,18 @@ describe('the board cut by status', () => {
     expect(service.moves).toEqual([])
   })
 
+  it('moves every row in a picked group into the status column', async () => {
+    renderBoard([task('a', 'todo'), task('b', 'todo'), task('c', 'in_progress')])
+
+    await dropOnColumn('done', 'a', ['a', 'b'])
+
+    expect(service.updates).toEqual([
+      { id: 'a', patch: { status: 'done' } },
+      { id: 'b', patch: { status: 'done' } },
+    ])
+    expect(service.moves).toEqual([])
+  })
+
   it('writes nothing when a task is dropped into the status it already has', async () => {
     renderBoard([task('a', 'todo'), task('b', 'in_progress')])
 
@@ -348,6 +360,20 @@ describe('the board cut by list', () => {
     expect(service.moves[0]!.body.beforeId).toBeNull()
     expect(service.moves[0]!.body.listId).toBe('L2')
     expect(Object.keys(service.moves[0]!.body).sort()).toEqual(['beforeId', 'listId'])
+    expect(service.updates).toEqual([])
+  })
+
+  it('appends a picked group to another list in page order', async () => {
+    renderBoard([
+      task('a', 'todo', { listId: 'L1' }),
+      task('b', 'todo', { listId: 'L1' }),
+      task('c', 'todo', { listId: 'L2' }),
+    ], 'list')
+
+    await dropOnColumn('L2', 'a', ['a', 'b'])
+
+    expect(service.moves.map((entry) => entry.id)).toEqual(['a', 'b'])
+    expect(service.moves.every((entry) => entry.body.beforeId === null && entry.body.listId === 'L2')).toBe(true)
     expect(service.updates).toEqual([])
   })
 

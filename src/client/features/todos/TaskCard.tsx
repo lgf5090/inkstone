@@ -214,6 +214,14 @@ export async function moveTodoTask(
   }
 }
 
+/** Move a picked group in page order, keeping each append behind the previous one. */
+export async function moveTodoTaskGroup(
+  ids: readonly string[],
+  placement: { beforeId: string | null; listId?: string | null },
+): Promise<void> {
+  for (const id of ids) await moveTodoTask(id, placement)
+}
+
 /**
  * The rows a manual order may move this one between, in the order the page read them.
  *

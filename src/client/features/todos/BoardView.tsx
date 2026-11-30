@@ -22,8 +22,8 @@ import { quickAddHighlights } from './quick-add-highlight'
 import {
   TaskRow,
   isTodoTaskDrag,
-  moveTodoTask,
-  readTodoTaskDrag,
+  moveTodoTaskGroup,
+  readTodoTaskDropIds,
   useListingBounds,
   useTaskMoves,
   useTaskRowActions,
@@ -491,10 +491,10 @@ export function BoardView({ onOpenList }: { onOpenList: (listId: string) => void
                 if (!isTodoTaskDrag(event)) return
                 event.preventDefault()
                 setDropCard(null)
-                const draggedId = readTodoTaskDrag(event)
+                const draggedIds = readTodoTaskDropIds(event)
                 // A card is a collection, not a place: dropping on it appends to that list, which is
                 // also the only cross-list gesture the board offers without opening a list.
-                if (draggedId) void moveTodoTask(draggedId, { beforeId: null, listId: card.listId })
+                if (draggedIds.length > 0) void moveTodoTaskGroup(draggedIds, { beforeId: null, listId: card.listId })
               }}
               className={cn(
                 'flex min-w-0 flex-col overflow-hidden rounded-[var(--r-lg)] border bg-[var(--bg-surface)]',
