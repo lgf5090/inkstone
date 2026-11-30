@@ -813,6 +813,7 @@ describe('navigation focus and accessible names', () => {
     act(() => useNavStore.setState({ sync: 'saving' }))
     await flush()
     const live = document.querySelector('[role="status"][aria-live="polite"]')
+    expect(live?.classList.contains('hidden')).toBe(false)
     expect(live?.textContent).toBe(t('nav.sync.saving'))
     act(() => useNavStore.setState({ sync: 'saved' }))
     await flush()
