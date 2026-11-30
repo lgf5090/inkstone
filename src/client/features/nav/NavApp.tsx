@@ -436,7 +436,10 @@ function NavAppContent() {
       .map((link) => ({ id: `link:${link.id}`, label: link.title, kind: 'link', categoryId: link.categoryId, subcategoryId: null, query: link.title }))
     return [...categoryMatches, ...linkMatches].slice(0, 8)
   }, [query, categories, links, pinyinVersion])
-  useClickOutside([searchContainerRef], suggestionsOpen, () => setSuggestionsOpen(false))
+  useClickOutside([searchContainerRef], suggestionsOpen, () => {
+    setSuggestionsOpen(false)
+    setSuggestionIndex(-1)
+  })
   useEffect(() => {
     setSuggestionIndex(-1)
     if (suggestions.length === 0) setSuggestionsOpen(false)
@@ -816,7 +819,15 @@ function NavAppContent() {
       setSuggestionsOpen(false)
       return
     }
-    if (!suggestionsOpen || !suggestions.length) return
+    if (!suggestions.length) return
+    if (!suggestionsOpen) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        setSuggestionsOpen(true)
+        setSuggestionIndex(event.key === 'ArrowDown' ? 0 : suggestions.length - 1)
+      }
+      return
+    }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       const step = event.key === 'ArrowDown' ? 1 : -1
@@ -996,7 +1007,11 @@ function NavAppContent() {
               ref={searchContainerRef}
               className="relative min-w-[var(--nav-search-field-min-width)] flex-1"
               onFocus={() => { if (suggestions.length > 0) setSuggestionsOpen(true) }}
-              onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setSuggestionsOpen(false) }}
+              onBlur={(event) => {
+                if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+                setSuggestionsOpen(false)
+                setSuggestionIndex(-1)
+              }}
             >
               <FilterInput
                 inputRef={searchRef}
@@ -1011,7 +1026,7 @@ function NavAppContent() {
                 role="combobox"
                 aria-expanded={suggestionsOpen && suggestions.length > 0}
                 aria-controls={suggestionsOpen && suggestions.length > 0 ? 'nav-search-suggestions' : undefined}
-                aria-activedescendant={suggestionIndex >= 0 ? `nav-search-suggestion-${suggestionIndex}` : undefined}
+                aria-activedescendant={suggestionsOpen && suggestionIndex >= 0 ? `nav-search-suggestion-${suggestionIndex}` : undefined}
                 trailing={!query ? <span className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 md:inline-flex"><Kbd keys={['/']} /></span> : undefined}
               />
               {suggestionsOpen && suggestions.length > 0 && (

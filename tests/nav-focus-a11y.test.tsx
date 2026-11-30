@@ -258,6 +258,19 @@ describe('navigation focus and accessible names', () => {
     act(() => search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
     await flush()
     expect(document.querySelector('#nav-search-suggestions')).toBeNull()
+    expect(search.getAttribute('aria-activedescendant')).toBeNull()
+
+    act(() => search.focus())
+    setInputValue(search, 'Exam')
+    await flush()
+    act(() => document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
+    await flush()
+    expect(document.querySelector('#nav-search-suggestions')).toBeNull()
+    expect(search.value).toBe('Exam')
+    act(() => search.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })))
+    await flush()
+    expect(document.querySelector('#nav-search-suggestions')).toBeTruthy()
+    expect(search.getAttribute('aria-activedescendant')).toBeTruthy()
   })
 
   it('routes a bang query to the named external engine even in internal mode', async () => {
