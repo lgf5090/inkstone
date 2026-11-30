@@ -808,6 +808,43 @@ describe('the mailbox scheduled send manager', () => {
     expect(list).toHaveBeenLastCalledWith(account.id, expect.objectContaining({ status: 'history', cursor: '200:job-1' }))
   })
 
+  it('retries failed scheduled lists without closing the dialog', async () => {
+    stubWideShow()
+    vi.spyOn(api.email, 'listFolders').mockResolvedValue([])
+    vi.spyOn(api.email, 'listTags').mockResolvedValue([])
+    vi.spyOn(api.email, 'listSearches').mockResolvedValue([])
+    vi.spyOn(api.email, 'listEmails').mockResolvedValue({ emails: [], totalCount: 0 })
+    vi.spyOn(api.email, 'listContacts').mockResolvedValue([])
+    vi.spyOn(api.email, 'listGroups').mockResolvedValue([])
+    const list = vi.spyOn(api.email, 'listScheduledSends').mockResolvedValue({ items: [], nextCursor: null })
+    const view = renderElement(createElement(MailboxPage, {
+      account,
+      address: { kind: 'mailbox', accountId: account.id, folderId: 'inbox', messageId: null, compose: null, draftId: null },
+    }))
+    await flush()
+    act(() => { ariaButton(t('email.compose.schedule_send')).click() })
+    await flush()
+    act(() => {
+      useEmailStore.setState({
+        scheduledAccountId: account.id,
+        scheduledActiveStatus: 'error',
+        scheduledActiveError: 'Active list failed',
+        scheduledHistoryStatus: 'error',
+        scheduledHistoryError: 'History list failed',
+      })
+    })
+    expect(document.body.textContent).toContain('Active list failed')
+    expect(document.body.textContent).toContain('History list failed')
+    await act(async () => { button(t('common.retry')).click() })
+    await flush()
+    expect(list).toHaveBeenLastCalledWith(account.id, expect.objectContaining({ status: 'active' }))
+    await act(async () => { button(t('common.retry')).click() })
+    await flush()
+    expect(list).toHaveBeenLastCalledWith(account.id, expect.objectContaining({ status: 'history' }))
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    view.unmount()
+  })
+
   it('lists active and failed jobs, opens rescheduling, and cancels a queued job', async () => {
     stubWideShow()
     const active: EmailScheduledSend = {

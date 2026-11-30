@@ -1106,7 +1106,12 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
         <div className="space-y-4">
           <section className="space-y-2" aria-label={t('email.compose.schedule_send')}>
             {scheduledActiveStatus === 'loading' && <p className="text-sm text-[var(--text-tertiary)]">{t('common.loading')}</p>}
-            {scheduledActiveError && <p role="alert" className="text-sm text-[var(--danger)]">{scheduledActiveError}</p>}
+            {scheduledActiveError && (
+              <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-sm)] bg-[var(--danger-soft)] px-2.5 py-1.5 text-[length:var(--text-12)] text-[var(--danger)]">
+                <span>{scheduledActiveError}</span>
+                <Button size="sm" variant="ghost" onClick={() => { void loadScheduledSends(account.id) }}>{t('common.retry')}</Button>
+              </div>
+            )}
             {scheduledActiveStatus === 'ready' && scheduledActive.length === 0 && (
               <p className="text-sm text-[var(--text-tertiary)]">{t('email.list.empty.search')}</p>
             )}
@@ -1114,7 +1119,12 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
           </section>
           <div className="space-y-2">
             {scheduledHistoryStatus === 'loading' && <p className="text-sm text-[var(--text-tertiary)]">{t('common.loading')}</p>}
-            {scheduledHistoryError && <p role="alert" className="text-sm text-[var(--danger)]">{scheduledHistoryError}</p>}
+            {scheduledHistoryError && (
+              <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-sm)] bg-[var(--danger-soft)] px-2.5 py-1.5 text-[length:var(--text-12)] text-[var(--danger)]">
+                <span>{scheduledHistoryError}</span>
+                <Button size="sm" variant="ghost" onClick={() => { void loadScheduledSends(account.id, { history: true }) }}>{t('common.retry')}</Button>
+              </div>
+            )}
             {scheduledHistoryStatus === 'ready' && scheduledHistory.length === 0 && (
               <p className="text-sm text-[var(--text-tertiary)]">{t('email.list.empty.search')}</p>
             )}
