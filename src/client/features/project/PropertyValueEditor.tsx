@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactElement } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import type { ProjectBoardMember, ProjectCard, ProjectPeople, ProjectProperty } from '@shared/project/model'
 import { projectMultiValueIds, projectPersonLabel } from '@shared/project/model'
 import { moveProjectDateValue, parseProjectDateValue, projectInputToStamp, projectStampToInput, projectTimeZoneName } from '@shared/project/date'
@@ -97,7 +97,11 @@ function RelationPicker({ targetBoardId, multiple, selected, disabled, label, on
 
 export function PropertyValueEditor({ property, value, members, disabled, onChange, card, onDone, people }: PropertyValueEditorProps): ReactElement {
   const [draft, setDraft] = useState(value)
-  useEffect(() => { setDraft(value) }, [value])
+  const draftRevision = useRef(0)
+  useEffect(() => {
+    if (value === draft) draftRevision.current = 0
+    else if (draftRevision.current === 0) setDraft(value)
+  }, [value, draft])
   const self = useSession((state) => state.user)
   const locale = useLocale()
 
@@ -222,7 +226,7 @@ export function PropertyValueEditor({ property, value, members, disabled, onChan
           disabled={disabled}
           aria-label={property.name}
           inputMode={property.type === 'number' || property.type === 'estimate' ? 'decimal' : undefined}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => { draftRevision.current += 1; setDraft(event.target.value) }}
           onBlur={commitText}
           onKeyDown={(event) => {
             if (event.key === 'Escape' && !isImeComposing(event)) { event.preventDefault(); onDone?.(); return }

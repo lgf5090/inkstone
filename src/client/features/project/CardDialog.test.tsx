@@ -110,6 +110,27 @@ describe('the card dialog', () => {
     expect(api.patchProjectCard).not.toHaveBeenCalled()
   })
 
+  it('serializes title saves and ignores an older response after newer input', async () => {
+    let resolveFirst: (value: ProjectCard) => void = () => {}
+    const onPatchCard = vi.fn()
+      .mockImplementationOnce(() => new Promise<ProjectCard>((resolve) => { resolveFirst = resolve }))
+      .mockResolvedValueOnce({ ...card, title: 'Second' })
+    const onUpdated = vi.fn()
+    await act(async () => {
+      view = renderElement(createElement(CardDialog, { card, properties, members: [], people: {}, contents: [], siblings: [], canEdit: true, onClose: vi.fn(), onUpdated, onRefresh: vi.fn(), onDelete: vi.fn(), onPatchCard }))
+    })
+    const title = document.body.querySelector<HTMLInputElement>(`input[aria-label="${t('project.board.title_column')}"]`)!
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    await act(async () => { setter.call(title, 'First'); title.dispatchEvent(new Event('input', { bubbles: true })); title.dispatchEvent(new FocusEvent('focusout', { bubbles: true })) })
+    await act(async () => { setter.call(title, 'Second'); title.dispatchEvent(new Event('input', { bubbles: true })); title.dispatchEvent(new FocusEvent('focusout', { bubbles: true })) })
+    expect(title.value).toBe('Second')
+    await act(async () => { resolveFirst({ ...card, title: 'First' }); await new Promise((resolve) => setTimeout(resolve, 0)) })
+    expect(onPatchCard).toHaveBeenNthCalledWith(2, 'c1', { title: 'Second' })
+    expect(onUpdated).not.toHaveBeenCalledWith({ ...card, title: 'First' })
+    expect(title.value).toBe('Second')
+    expect(onUpdated).toHaveBeenCalledWith({ ...card, title: 'Second' })
+  })
+
   it('shows a formula error instead of an empty cell', async () => {
     await act(async () => {
       view = renderElement(createElement(CardDialog, {

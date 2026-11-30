@@ -65,6 +65,8 @@ export function CardDialog({ card, properties, members, people, contents, siblin
   const cardRef = useRef(card)
   cardRef.current = card
   const [title, setTitle] = useState(card.title)
+  const titleRevision = useRef(0)
+  const titleQueue = useRef<Promise<void>>(Promise.resolve())
   const [comments, setComments] = useState<ProjectComment[] | null>(null)
   const [commentsError, setCommentsError] = useState(false)
   const [commentsAttempt, setCommentsAttempt] = useState(0)
@@ -200,7 +202,7 @@ export function CardDialog({ card, properties, members, people, contents, siblin
     })
   }
 
-  useEffect(() => { setTitle(card.title) }, [card.title])
+  useEffect(() => { if (titleRevision.current === 0) setTitle(card.title) }, [card.title])
   useEffect(() => {
     if (detailTruncated) return
     setBlocks((current) => {
@@ -266,7 +268,15 @@ export function CardDialog({ card, properties, members, people, contents, siblin
   }, [card.id, onPatchCard, onUpdated])
 
   const commitTitle = () => {
-    if (title !== card.title) void run(() => patch({ title }))
+    if (title === card.title) return
+    const nextTitle = title
+    const revision = ++titleRevision.current
+    titleQueue.current = titleQueue.current.then(() => run(async () => {
+      const updated = onPatchCard
+        ? await onPatchCard(card.id, { title: nextTitle })
+        : await patchProjectCard(card.id, { title: nextTitle })
+      if (revision === titleRevision.current && updated) onUpdated(updated)
+    }))
   }
 
   const postComment = async () => {
@@ -607,7 +617,7 @@ export function CardDialog({ card, properties, members, people, contents, siblin
           value={title}
           disabled={!canEdit}
           aria-label={t('project.board.title_column')}
-          onChange={(event) => setTitle(event.target.value)}
+          onChange={(event) => { titleRevision.current += 1; setTitle(event.target.value) }}
           onBlur={commitTitle}
           onKeyDown={(event) => commitOnEnter(event, commitTitle)}
         />

@@ -145,6 +145,22 @@ describe('the editor and the table cell agree', () => {
   })
 })
 
+describe('text property drafts', () => {
+  it('ignores a stale server value while the reader is editing', async () => {
+    const text: ProjectProperty = { id: 'pt', name: 'Notes', type: 'text', options: [] }
+    const onChange = vi.fn()
+    await act(async () => { view = renderElement(createElement(PropertyValueEditor, { property: text, value: 'Old', members: [], disabled: false, onChange })) })
+    const input = view.container.querySelector<HTMLInputElement>('input[aria-label="Notes"]')!
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    await act(async () => { setter.call(input, 'New'); input.dispatchEvent(new Event('input', { bubbles: true })) })
+    await act(async () => { view.rerender(createElement(PropertyValueEditor, { property: text, value: 'Old response', members: [], disabled: false, onChange })) })
+    expect(input.value).toBe('New')
+    await act(async () => { view.rerender(createElement(PropertyValueEditor, { property: text, value: 'New', members: [], disabled: false, onChange })) })
+    await act(async () => { view.rerender(createElement(PropertyValueEditor, { property: text, value: 'External', members: [], disabled: false, onChange })) })
+    expect(input.value).toBe('External')
+  })
+})
+
 describe('the relation picker read state', () => {
   const relation: ProjectProperty = { id: 'rel', name: 'Related', type: 'relation', options: [], config: { targetBoardId: 'target' } }
 
