@@ -5722,6 +5722,10 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     version: 523,
     statements: [`DROP TABLE IF EXISTS blog_tasks`],
   },
+  {
+    version: 524,
+    statements: [...BLOG_NEWSLETTER_TABLE_STATEMENTS, ...BLOG_NEWSLETTER_INDEX_STATEMENTS],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

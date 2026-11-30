@@ -12,6 +12,8 @@ export type BlogErrorCode =
   | 'comment_parent_missing' | 'comment_queue_full'
   | 'newsletter_invalid_email' | 'newsletter_missing'
   | 'newsletter_not_pending' | 'newsletter_origin_missing' | 'friend_category_missing'
+  | 'newsletter_sender_missing' | 'newsletter_no_subscribers' | 'newsletter_campaign_missing'
+  | 'newsletter_campaign_invalid'
 
 export class BlogError extends Error {
   constructor(readonly code: BlogErrorCode) {
@@ -57,6 +59,10 @@ const BLOG_ERROR_MESSAGES: Record<BlogErrorCode, string> = {
   newsletter_missing: 'Subscriber not found',
   newsletter_not_pending: 'Only a pending subscriber needs a confirmation link',
   newsletter_origin_missing: 'Set BLOG_PUBLIC_ORIGIN or the blog site URL first',
+  newsletter_sender_missing: 'Configure an email sender before creating a campaign',
+  newsletter_no_subscribers: 'There are no confirmed subscribers to send to',
+  newsletter_campaign_missing: 'Newsletter campaign not found',
+  newsletter_campaign_invalid: 'Enter a campaign subject and message',
   friend_category_missing: 'Friend category not found',
 }
 
@@ -78,6 +84,8 @@ export function mapBlogError(error: unknown): never {
     case 'comment_replies_disabled':
     case 'comment_parent_missing':
     case 'newsletter_invalid_email':
+    case 'newsletter_no_subscribers':
+    case 'newsletter_campaign_invalid':
       throw ApiError.badRequest(BLOG_ERROR_MESSAGES[error.code])
     case 'blog_post_missing':
     case 'blog_note_missing':
@@ -85,6 +93,7 @@ export function mapBlogError(error: unknown): never {
     case 'media_missing':
     case 'page_missing':
     case 'newsletter_missing':
+    case 'newsletter_campaign_missing':
     case 'friend_category_missing':
       throw ApiError.notFound(BLOG_ERROR_MESSAGES[error.code])
     case 'taxonomy_in_use':
@@ -105,6 +114,7 @@ export function mapBlogError(error: unknown): never {
     case 'blog_r2_unavailable':
       throw new ApiError(503, 'storage_unavailable', BLOG_ERROR_MESSAGES[error.code])
     case 'newsletter_origin_missing':
+    case 'newsletter_sender_missing':
       throw new ApiError(503, 'server_misconfigured', BLOG_ERROR_MESSAGES[error.code])
     case 'comment_queue_full':
       throw new ApiError(429, 'too_many_attempts', BLOG_ERROR_MESSAGES[error.code])

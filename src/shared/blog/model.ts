@@ -576,6 +576,20 @@ export interface BlogSavedPost extends BlogPostSummary {
 
 export type BlogNewsletterStatus = 'pending' | 'confirmed' | 'unsubscribed'
 
+export type BlogNewsletterCampaignStatus = 'queued' | 'sending' | 'completed' | 'failed'
+
+export interface BlogNewsletterCampaign {
+  id: string
+  subject: string
+  postId: string | null
+  status: BlogNewsletterCampaignStatus
+  total: number
+  sent: number
+  failed: number
+  createdAt: number
+  completedAt: number | null
+}
+
 export interface AdminNewsletterSubscriber {
   id: string
   email: string

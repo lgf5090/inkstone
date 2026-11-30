@@ -125,8 +125,9 @@ blogPublicEngagementRoutes.post('/newsletter/confirm', async (c) => {
 blogPublicEngagementRoutes.post('/newsletter/unsubscribe', async (c) => {
   const userId = await ownerId(c)
   await guardNewsletter(c, 'unsubscribe', 60)
-  const body = await readJson<{ token?: unknown }>(c, 4 * 1024)
-  const token = typeof body.token === 'string' ? body.token.trim() : ''
+  const queryToken = c.req.query('token')?.trim() ?? ''
+  const body = queryToken ? {} : await readJson<{ token?: unknown }>(c, 4 * 1024)
+  const token = queryToken || (typeof body.token === 'string' ? body.token.trim() : '')
   if (!token || token.length > 200) throw ApiError.badRequest('An unsubscribe token is required')
   return c.json(await unsubscribeNewsletter(c.env, userId, token), 200, { 'Cache-Control': 'no-store' })
 })

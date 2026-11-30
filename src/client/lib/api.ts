@@ -40,6 +40,7 @@ import type {
   AdminBlogComment,
   BlogAdminOverview,
   BlogNewsletterList,
+  BlogNewsletterCampaign,
   BlogCommentStatus,
   BlogAlbumPhoto,
   BlogAuditEntry,
@@ -1133,6 +1134,12 @@ export const api = {
           `/api/blog/admin/newsletter/subscribers/${encodeURIComponent(id)}/confirm-link`,
           { method: 'POST', body: {} },
         ),
+      remove: (id: string) =>
+        request<{ ok: true }>(`/api/blog/admin/newsletter/subscribers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+      campaigns: () =>
+        request<{ items: BlogNewsletterCampaign[] }>('/api/blog/admin/newsletter/campaigns'),
+      createCampaign: (input: { subject: string; content: string; postId?: string | null }) =>
+        request<BlogNewsletterCampaign>('/api/blog/admin/newsletter/campaigns', { method: 'POST', body: input }),
       exportCsv: async (params: { status?: string; q?: string } = {}) => {
         const { response, filename } = await fetchDownload(
           `/api/blog/admin/newsletter/subscribers/export${toQuery(params)}`,

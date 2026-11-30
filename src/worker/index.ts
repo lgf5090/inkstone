@@ -122,6 +122,12 @@ export default {
           console.warn('[inkstone] blog schedule sweep failed:', (error as Error).message)
           return 0
         })
+      const newsletterCampaignTick = import('./blog/newsletter-campaign')
+        .then(({ processNewsletterCampaigns }) => processNewsletterCampaigns(env, event.scheduledTime))
+        .catch((error) => {
+          console.warn('[inkstone] newsletter campaign sweep failed:', error instanceof Error ? error.message : String(error))
+          return 0
+        })
       // ICS feeds need a copy on the server whether or not the reader has the calendar tab open;
       // the sweep itself spaces successes and failures, so this fire only starts what is due.
       const calendarTick = refreshDueIcsSubscriptions(env, event.scheduledTime)
@@ -211,7 +217,7 @@ export default {
         return null
       })
       if (!isDrainFire(event.scheduledTime)) {
-        await Promise.all([assistantTick, subscriptionTick, blogScheduleTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, noteWebhookTick, projectRetentionTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, shortlinksTick, scriptshubRetentionTick, compareTick, clouddriveTick])
+        await Promise.all([assistantTick, subscriptionTick, blogScheduleTick, newsletterCampaignTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, noteWebhookTick, projectRetentionTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, shortlinksTick, scriptshubRetentionTick, compareTick, clouddriveTick])
         return
       }
       const drains: Promise<unknown>[] = [
@@ -267,7 +273,7 @@ export default {
             })(),
           ]
         : []
-      await Promise.all([...drains, ...heavy, subscriptionTick, blogScheduleTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, shortlinksTick, scriptshubRetentionTick, clouddriveTick])
+      await Promise.all([...drains, ...heavy, subscriptionTick, blogScheduleTick, newsletterCampaignTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, shortlinksTick, scriptshubRetentionTick, clouddriveTick])
     })())
   },
 

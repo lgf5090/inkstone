@@ -5,7 +5,8 @@ import { readJson } from '../lib/request'
 import { BLOG_COMMENT_STATUSES, type BlogCommentStatus } from '@shared/blog/model'
 import { newId } from '../lib/id'
 import { bulkSetCommentStatus, commentStats, listAdminComments, setCommentStatus } from './comments'
-import { exportNewsletterSubscribers, listNewsletterSubscribers, newsletterCsv, rotateConfirmationToken } from './newsletter'
+import { exportNewsletterSubscribers, listNewsletterSubscribers, newsletterCsv, rotateConfirmationToken, deleteNewsletterSubscriber } from './newsletter'
+import { createNewsletterCampaign, listNewsletterCampaigns } from './newsletter-campaign'
 import { loadBlogSettings } from './settings-store'
 import { recordBlogAudit } from './audit-store'
 import { pageQuery, userId } from './admin-route-utils'
@@ -54,6 +55,37 @@ blogAdminEngagementRoutes.post('/newsletter/subscribers/:id/confirm-link', async
     const link = await rotateConfirmationToken(c.env, id, c.req.param('id'))
     await recordBlogAudit(c.env.DB, id, 'newsletter.confirm_link', 'newsletter', c.req.param('id'), {})
     return c.json(link)
+  } catch (error) {
+    mapBlogError(error)
+  }
+})
+
+blogAdminEngagementRoutes.get('/newsletter/campaigns', async (c) => {
+  return c.json({ items: await listNewsletterCampaigns(c.env.DB, userId(c)) }, 200, { 'Cache-Control': 'no-store' })
+})
+
+blogAdminEngagementRoutes.post('/newsletter/campaigns', async (c) => {
+  const id = userId(c)
+  const payload = await readJson<Record<string, unknown>>(c, 32 * 1024)
+  try {
+    const campaign = await createNewsletterCampaign(c.env, id, {
+      subject: typeof payload.subject === 'string' ? payload.subject : '',
+      content: typeof payload.content === 'string' ? payload.content : '',
+      postId: typeof payload.postId === 'string' ? payload.postId : null,
+    })
+    await recordBlogAudit(c.env.DB, id, 'newsletter.campaign_create', 'newsletter', campaign.id, { total: campaign.total })
+    return c.json(campaign, 201)
+  } catch (error) {
+    mapBlogError(error)
+  }
+})
+
+blogAdminEngagementRoutes.delete('/newsletter/subscribers/:id', async (c) => {
+  const id = userId(c)
+  try {
+    await deleteNewsletterSubscriber(c.env.DB, id, c.req.param('id'))
+    await recordBlogAudit(c.env.DB, id, 'newsletter.subscriber_delete', 'newsletter', c.req.param('id'), {})
+    return c.json({ ok: true })
   } catch (error) {
     mapBlogError(error)
   }

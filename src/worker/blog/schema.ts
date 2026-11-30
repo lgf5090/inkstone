@@ -535,6 +535,31 @@ export const BLOG_NEWSLETTER_TABLE_STATEMENTS: readonly string[] = [
     last_sent_at INTEGER,
     PRIMARY KEY (user_id, id)
   )`,
+  `CREATE TABLE IF NOT EXISTS blog_newsletter_campaigns (
+    id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    content TEXT NOT NULL,
+    post_id TEXT,
+    status TEXT NOT NULL DEFAULT 'queued',
+    total INTEGER NOT NULL DEFAULT 0,
+    sent INTEGER NOT NULL DEFAULT 0,
+    failed INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    completed_at INTEGER,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS blog_newsletter_campaign_recipients (
+    user_id TEXT NOT NULL,
+    campaign_id TEXT NOT NULL,
+    subscriber_id TEXT NOT NULL,
+    email TEXT NOT NULL,
+    unsubscribe_token_hash TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, campaign_id, subscriber_id)
+  )`,
 ]
 
 export const BLOG_NEWSLETTER_INDEX_STATEMENTS: readonly string[] = [
@@ -546,6 +571,12 @@ export const BLOG_NEWSLETTER_INDEX_STATEMENTS: readonly string[] = [
      ON blog_newsletter_subscribers(user_id, confirm_token_hash)`,
   `CREATE INDEX IF NOT EXISTS idx_blog_newsletter_unsubscribe
      ON blog_newsletter_subscribers(user_id, unsubscribe_token_hash)`,
+  `CREATE INDEX IF NOT EXISTS idx_blog_newsletter_campaigns_status
+     ON blog_newsletter_campaigns(user_id, status, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_blog_newsletter_recipients_pending
+     ON blog_newsletter_campaign_recipients(user_id, campaign_id, status)`,
+  `CREATE INDEX IF NOT EXISTS idx_blog_newsletter_recipients_token
+     ON blog_newsletter_campaign_recipients(user_id, unsubscribe_token_hash)`,
 ]
 
 export const BLOG_LIKE_SCHEMA_STATEMENTS: readonly string[] = [
@@ -610,6 +641,8 @@ export const BLOG_REQUIRED_TABLES = [
   'blog_audit',
   'blog_comments',
   'blog_newsletter_subscribers',
+  'blog_newsletter_campaigns',
+  'blog_newsletter_campaign_recipients',
   'blog_post_likes',
   'blog_post_favorites',
 ] as const
@@ -650,6 +683,8 @@ export const BLOG_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> 
   blog_audit: ['id', 'user_id', 'action', 'entity', 'entity_id', 'detail', 'created_at'],
   blog_comments: ['id', 'user_id', 'post_id', 'parent_id', 'author_name', 'author_email_hash', 'author_url', 'content', 'status', 'ip_hash', 'user_agent_hash', 'created_at', 'updated_at', 'deleted_at'],
   blog_newsletter_subscribers: ['id', 'user_id', 'email', 'email_normalized', 'status', 'source', 'confirm_token_hash', 'unsubscribe_token_hash', 'created_at', 'updated_at', 'confirmed_at', 'unsubscribed_at', 'last_sent_at'],
+  blog_newsletter_campaigns: ['id', 'user_id', 'subject', 'content', 'post_id', 'status', 'total', 'sent', 'failed', 'created_at', 'completed_at'],
+  blog_newsletter_campaign_recipients: ['user_id', 'campaign_id', 'subscriber_id', 'email', 'unsubscribe_token_hash', 'status', 'created_at', 'updated_at'],
   blog_post_likes: ['user_id', 'post_id', 'visitor_hash', 'created_at'],
   blog_post_favorites: ['user_id', 'post_id', 'visitor_hash', 'created_at'],
 }
@@ -711,6 +746,9 @@ export const BLOG_REQUIRED_INDEXES = [
   'idx_blog_newsletter_status',
   'idx_blog_newsletter_confirm',
   'idx_blog_newsletter_unsubscribe',
+  'idx_blog_newsletter_campaigns_status',
+  'idx_blog_newsletter_recipients_pending',
+  'idx_blog_newsletter_recipients_token',
   'idx_blog_post_likes_post',
   'idx_blog_post_favorites_visitor',
 ] as const

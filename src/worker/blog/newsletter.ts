@@ -60,6 +60,14 @@ function token(): string {
   return `${newId()}${newId()}`
 }
 
+export function newNewsletterToken(): string {
+  return token()
+}
+
+export function hashNewsletterToken(value: string): Promise<string> {
+  return tokenHash(value)
+}
+
 function tokenHash(value: string): Promise<string> {
   return sha256Hex(`blog-newsletter-token|${value}`)
 }
@@ -90,6 +98,19 @@ async function sendingReady(env: Env): Promise<boolean> {
   const deployment = await readEmailDeployment(env.DB)
   if (deployment?.provider === 'resend') return Boolean(deployment.resendKeyCiphertext)
   return Boolean(env.EMAIL)
+}
+
+export async function newsletterDeliveryContext(env: Env, userId: string): Promise<{
+  from: string
+  origin: string
+  siteTitle: string
+} | null> {
+  if (!(await sendingReady(env))) return null
+  const [from, settings] = await Promise.all([senderAddress(env, userId), loadBlogSettings(env.DB, userId)])
+  const originUrl = origin(env, settings)
+  if (!from || !originUrl) return null
+  const siteTitle = ((settings.site as { title?: unknown }).title as string | undefined)?.trim() || 'Inkstone'
+  return { from, origin: originUrl, siteTitle }
 }
 
 async function sendConfirmation(
@@ -244,13 +265,28 @@ export async function unsubscribeNewsletter(
   rawToken: string,
 ): Promise<{ status: BlogNewsletterStatus | 'invalid'; already: boolean }> {
   const hash = await tokenHash(rawToken.trim())
-  const row = await env.DB
+  let row = await env.DB
     .prepare(
       `SELECT * FROM blog_newsletter_subscribers
         WHERE user_id = ?1 AND unsubscribe_token_hash = ?2 AND unsubscribe_token_hash != ''`,
     )
     .bind(userId, hash)
     .first<SubscriberRow>()
+  if (!row) {
+    const recipient = await env.DB
+      .prepare(
+        `SELECT subscriber_id FROM blog_newsletter_campaign_recipients
+          WHERE user_id = ?1 AND unsubscribe_token_hash = ?2`,
+      )
+      .bind(userId, hash)
+      .first<{ subscriber_id: string }>()
+    if (recipient) {
+      row = await env.DB
+        .prepare(`SELECT * FROM blog_newsletter_subscribers WHERE user_id = ?1 AND id = ?2`)
+        .bind(userId, recipient.subscriber_id)
+        .first<SubscriberRow>()
+    }
+  }
   if (!row) return { status: 'invalid', already: false }
   if (row.status === 'unsubscribed') return { status: 'unsubscribed', already: true }
   await env.DB
@@ -366,6 +402,18 @@ export function newsletterCsv(rows: AdminNewsletterSubscriber[]): string {
     ].map(csvCell).join(','))
   }
   return lines.join('\r\n')
+}
+
+export async function deleteNewsletterSubscriber(
+  db: D1Database,
+  userId: string,
+  subscriberId: string,
+): Promise<void> {
+  const deleted = await db.batch([
+    db.prepare(`DELETE FROM blog_newsletter_campaign_recipients WHERE user_id = ?1 AND subscriber_id = ?2`).bind(userId, subscriberId),
+    db.prepare(`DELETE FROM blog_newsletter_subscribers WHERE user_id = ?1 AND id = ?2`).bind(userId, subscriberId),
+  ])
+  if ((deleted[1]?.meta.changes ?? 0) === 0) throw new BlogError('newsletter_missing')
 }
 
 export async function rotateConfirmationToken(
