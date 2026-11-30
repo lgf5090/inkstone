@@ -297,6 +297,9 @@ describe('navigation focus and accessible names', () => {
     mountNavApp([LINK])
     await flush()
     click(buttonByLabel(`${t('nav.select')} ${LINK.title}`, document))
+    const toolbar = document.querySelector(`section[aria-label="${t('nav.bulk.title')}"]`)
+    expect(toolbar?.closest('main')).toBeNull()
+    expect(toolbar?.querySelector('[role="status"]')?.textContent).toContain('1')
     const tags = document.querySelector<HTMLInputElement>(`input[aria-label="${t('nav.bulk.tags')}"]`)!
     setInputValue(tags, 'bulk, work')
     click(buttonByText(t('nav.bulk.tag'), document))
