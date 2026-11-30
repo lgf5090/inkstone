@@ -3,12 +3,15 @@ import {
   Archive,
   CalendarDays,
   Compass,
+  Hash,
   Home,
   Inbox,
   ListFilter,
   Map,
   Paperclip,
   Settings,
+  Sparkles,
+  Trash2,
 } from 'lucide-react'
 import { MEMOS_APP_PATH } from '@shared/memos/constants'
 import type { MemoSpace } from '@shared/memos/types'
@@ -78,6 +81,13 @@ export function MemoSidebar({
       active: route.kind === 'archived',
     },
     {
+      id: 'trash',
+      path: `${MEMOS_APP_PATH}/trash`,
+      labelKey: 'memos.nav.trash',
+      icon: <Trash2 size={14} />,
+      active: route.kind === 'trash',
+    },
+    {
       id: 'calendar',
       path: `${spaceBase}/calendar`,
       labelKey: 'memos.nav.calendar',
@@ -104,6 +114,20 @@ export function MemoSidebar({
       labelKey: 'memos.nav.views',
       icon: <ListFilter size={14} />,
       active: route.kind === 'views',
+    },
+    {
+      id: 'tags',
+      path: `${MEMOS_APP_PATH}/tags`,
+      labelKey: 'memos.nav.manage_tags',
+      icon: <Hash size={14} />,
+      active: route.kind === 'tags',
+    },
+    {
+      id: 'review',
+      path: `${MEMOS_APP_PATH}/review`,
+      labelKey: 'memos.review.title',
+      icon: <Sparkles size={14} />,
+      active: route.kind === 'review',
     },
     {
       id: 'inbox',

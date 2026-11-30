@@ -7,17 +7,40 @@ import { enhancePreview } from '../../../lib/markdown/enhance'
 import { registerFenceBodies } from '../../../lib/markdown/fence-bodies'
 import { renderMarkdown } from '../../../lib/markdown/renderer'
 import { useUi } from '../../../store/ui'
-import { isSameOriginUrl, memoAttachmentUrl } from '../media'
 import { findMentionRanges } from '../mentions'
 import { matchingMemoTagRule } from '../tag-rules'
 import { findMemoTasks, toggleMemoTask } from '../task-toggle'
 
 const NO_TAG_RULES: readonly MemoTagRule[] = []
 const HIGHLIGHT_SKIP = 'code, pre, a, script, style, mark'
+const MARKUP_CACHE_LIMIT = 100
+const MARKUP_CACHE_MAX_CONTENT = 100_000
+const markupCache = new Map<string, ReturnType<typeof memoMarkup>>()
+
+function cachedMemoMarkup(
+  content: string,
+  interactiveTasks: boolean,
+  interactiveTags: boolean,
+  tagRules: readonly MemoTagRule[],
+  highlight: readonly string[] | undefined,
+): ReturnType<typeof memoMarkup> {
+  if (content.length > MARKUP_CACHE_MAX_CONTENT) {
+    return memoMarkup(content, interactiveTasks, interactiveTags, tagRules, highlight)
+  }
+  const key = JSON.stringify([content, interactiveTasks, interactiveTags, tagRules, highlight])
+  const cached = markupCache.get(key)
+  if (cached) return cached
+  const rendered = memoMarkup(content, interactiveTasks, interactiveTags, tagRules, highlight)
+  markupCache.set(key, rendered)
+  if (markupCache.size > MARKUP_CACHE_LIMIT) {
+    const oldest = markupCache.keys().next().value
+    if (oldest !== undefined) markupCache.delete(oldest)
+  }
+  return rendered
+}
 
 export interface MemoBodyProps {
   content: string
-  shareToken?: string
   tagRules?: readonly MemoTagRule[]
   highlight?: readonly string[]
   onTagPress?: (tag: string) => void
@@ -68,17 +91,6 @@ function paintTagRules(root: DocumentFragment, tagRules: readonly MemoTagRule[])
     dot.className = 'mr-1 inline-block size-[var(--memo-tag-dot)] rounded-[var(--r-full)] align-middle'
     dot.style.backgroundColor = rule.backgroundColor
     tag.prepend(dot)
-  }
-}
-
-function shareAttachmentUrls(root: DocumentFragment, shareToken: string): void {
-  for (const anchor of root.querySelectorAll<HTMLAnchorElement>('a[href*="/api/memos/files/"]')) {
-    const href = anchor.getAttribute('href')
-    if (href && isSameOriginUrl(href)) anchor.setAttribute('href', memoAttachmentUrl(href, shareToken))
-  }
-  for (const image of root.querySelectorAll<HTMLImageElement>('img[src*="/api/memos/files/"]')) {
-    const src = image.getAttribute('src')
-    if (src && isSameOriginUrl(src)) image.setAttribute('src', memoAttachmentUrl(src, shareToken))
   }
 }
 
@@ -136,14 +148,12 @@ function memoMarkup(
   interactiveTasks: boolean,
   interactiveTags: boolean,
   tagRules: readonly MemoTagRule[],
-  shareToken: string | undefined,
   highlight: readonly string[] | undefined,
 ) {
   const rendered = renderMarkdown(content, { hideFrontMatter: true })
   const hasTags = rendered.html.includes('data-tag=')
   const words = highlight ?? []
-  const needsFrame = Boolean(shareToken)
-    || rendered.html.includes('task-list-item-checkbox')
+  const needsFrame = rendered.html.includes('task-list-item-checkbox')
     || rendered.html.includes('@')
     || hasTags
     || words.length > 0
@@ -160,14 +170,12 @@ function memoMarkup(
   linkMentions(frame.content)
   if (hasTags && tagRules.length > 0) paintTagRules(frame.content, tagRules)
   if (hasTags && !interactiveTags) stripTagInteraction(frame.content)
-  if (shareToken) shareAttachmentUrls(frame.content, shareToken)
   if (words.length > 0) paintHighlights(frame.content, words)
   return { html: frame.innerHTML, fences: rendered.fences }
 }
 
 export function MemoBody({
   content,
-  shareToken,
   tagRules = NO_TAG_RULES,
   highlight,
   onTagPress,
@@ -178,9 +186,9 @@ export function MemoBody({
   const interactiveTags = onTagPress !== undefined
   const markup = useMemo(
     () => (content.trim()
-      ? memoMarkup(content, interactiveTasks, interactiveTags, tagRules, shareToken, highlight)
+      ? cachedMemoMarkup(content, interactiveTasks, interactiveTags, tagRules, highlight)
       : null),
-    [content, interactiveTasks, interactiveTags, tagRules, shareToken, highlight],
+    [content, interactiveTasks, interactiveTags, tagRules, highlight],
   )
   const hostRef = useRef<HTMLDivElement>(null)
   const theme = useUi((state) => state.theme)
@@ -248,7 +256,7 @@ export function MemoBody({
   return (
     <div
       ref={hostRef}
-      className={cn('ink-prose ink-memo-prose min-w-0 text-[length:var(--text-13)]', className)}
+      className={cn('ink-prose ink-memo-prose min-w-0 text-[length:var(--text-13)] [content-visibility:auto] [contain-intrinsic-size:auto_160px]', className)}
       onClick={onClick}
       onKeyDown={onKeyDown}
       dangerouslySetInnerHTML={{ __html: markup.html }}

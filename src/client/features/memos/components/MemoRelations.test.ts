@@ -48,8 +48,8 @@ function memo(overrides: Partial<Memo> = {}): Memo {
   }
 }
 
-function relation(relatedMemoId: string, snippet: string): MemoRelation {
-  return { memoId: 'memo-1', relatedMemoId, relatedSnippet: snippet, createdAt: 100 }
+function relation(relatedMemoId: string, snippet: string, memoId = 'memo-1'): MemoRelation {
+  return { memoId, relatedMemoId, relatedSnippet: snippet, createdAt: 100 }
 }
 
 let view: RenderedElement | null = null
@@ -209,18 +209,23 @@ describe('the memo relations section', () => {
     expect(dialog()!.textContent).toContain('The server refused.')
   })
 
-  it('opens a referenced memo', async () => {
+  it('opens outgoing targets and incoming source memos', async () => {
     api.relations.get.mockResolvedValue({
-      outgoing: [relation('m-4', 'Existing reference')],
-      incoming: [],
+      outgoing: [relation('m-4', 'Outgoing target')],
+      incoming: [relation('memo-1', 'Incoming source', 'm-9')],
     })
     const onOpen = vi.fn()
     view = renderElement(createElement(MemoRelations, { memo: memo(), onOpen }))
     await flush()
 
-    const row = [...view.container.querySelectorAll<HTMLButtonElement>('button')]
-      .find((button) => button.textContent?.includes('Existing reference'))
-    click(row!)
-    expect(onOpen).toHaveBeenCalledWith('m-4')
+    const outgoing = [...view.container.querySelectorAll<HTMLButtonElement>('button')]
+      .find((button) => button.textContent?.includes('Outgoing target'))
+    click(outgoing!)
+    expect(onOpen).toHaveBeenLastCalledWith('m-4')
+
+    const incoming = [...view.container.querySelectorAll<HTMLButtonElement>('button')]
+      .find((button) => button.textContent?.includes('Incoming source'))
+    click(incoming!)
+    expect(onOpen).toHaveBeenLastCalledWith('m-9')
   })
 })

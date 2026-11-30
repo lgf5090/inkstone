@@ -5,6 +5,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
   type ReactElement,
+  type RefObject,
 } from 'react'
 import { ChevronLeft, ChevronRight, Download, Play, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react'
 import type { MemoAttachment } from '@shared/memos/types'
@@ -13,6 +14,7 @@ import { Button } from '../../../components/primitives'
 import { TooltipIconButton } from '../../../components/tooltip-icon-button'
 import { t } from '../../../lib/i18n'
 import { attachmentDimensions, mediaMetadataLines, motionVideoUrl } from '../media'
+import { AttachmentImagePending, useAttachmentImageSource } from './AttachmentMedia'
 
 export interface MemoLightboxProps {
   images: MemoAttachment[]
@@ -29,6 +31,43 @@ const DOUBLE_CLICK_ZOOM = 2
 const SWIPE_MIN_DISTANCE = 48
 const SWIPE_MAX_DURATION_MS = 800
 const IDLE_PAN = { x: 0, y: 0 }
+
+function LightboxImage({ attachment, onFailed, imageRef, onDoubleClick, pan, zoom }: {
+  attachment: MemoAttachment
+  onFailed: () => void
+  imageRef: RefObject<HTMLImageElement | null>
+  onDoubleClick: () => void
+  pan: Point
+  zoom: number
+}): ReactElement | null {
+  const source = useAttachmentImageSource(attachment)
+  const dimensions = attachmentDimensions(attachment)
+  useEffect(() => {
+    if (source.failed) onFailed()
+  }, [onFailed, source.failed])
+  if (source.converting) {
+    return (
+      <AttachmentImagePending className="border-[var(--media-surface)] bg-[var(--media-control)] text-[var(--media-text)]" />
+    )
+  }
+  if (source.failed) return null
+  return (
+    <img
+      ref={imageRef}
+      src={source.src}
+      alt={attachment.filename}
+      width={dimensions.width}
+      height={dimensions.height}
+      draggable={false}
+      onDoubleClick={onDoubleClick}
+      onError={source.onError}
+      style={{ transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})` }}
+      className={zoom > MIN_ZOOM
+        ? 'max-h-full max-w-full cursor-grab touch-none rounded-[var(--r-md)] object-contain select-none active:cursor-grabbing'
+        : 'max-h-full max-w-full cursor-zoom-in touch-none rounded-[var(--r-md)] object-contain select-none'}
+    />
+  )
+}
 
 interface Point {
   x: number
@@ -153,7 +192,6 @@ export function MemoLightbox({ images, index, onIndexChange, onClose }: MemoLigh
   if (!current || activeIndex === null) return null
 
   const metadata = mediaMetadataLines(current)
-  const dimensions = attachmentDimensions(current)
   const counter = t('memos.media.counter', { index: activeIndex + 1, total })
   const downloadLabel = t('memos.attachments.download', { name: current.filename })
   const zoomPercent = Math.round(zoom * 100)
@@ -373,19 +411,14 @@ export function MemoLightbox({ images, index, onIndexChange, onClose }: MemoLigh
               </a>
             </div>
           ) : (
-            <img
-              ref={imageRef}
-              src={current.url}
-              alt={current.filename}
-              width={dimensions.width}
-              height={dimensions.height}
-              draggable={false}
+            <LightboxImage
+              key={current.id}
+              attachment={current}
+              onFailed={() => setImageFailedId(current.id)}
+              imageRef={imageRef}
               onDoubleClick={() => applyZoom(zoom > MIN_ZOOM ? MIN_ZOOM : DOUBLE_CLICK_ZOOM)}
-              onError={() => setImageFailedId(current.id)}
-              style={{ transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})` }}
-              className={zoom > MIN_ZOOM
-                ? 'max-h-full max-w-full cursor-grab touch-none rounded-[var(--r-md)] object-contain select-none active:cursor-grabbing'
-                : 'max-h-full max-w-full cursor-zoom-in touch-none rounded-[var(--r-md)] object-contain select-none'}
+              pan={pan}
+              zoom={zoom}
             />
           )}
           {total > 1 ? (

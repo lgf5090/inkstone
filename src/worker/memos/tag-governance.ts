@@ -1,0 +1,200 @@
+import { rewriteMemoTag } from '@shared/memos/markdown'
+import type { MemoTagRewriteResult } from '@shared/memos/types'
+import { ApiError } from '../lib/errors'
+import { newId } from '../lib/id'
+import { deriveMemoFields } from './derive'
+import { trashMemo } from './store/deletion'
+import { parseTagList } from './store/fields'
+
+export interface MemoTagRewriteInput {
+  from: unknown
+  to?: unknown
+  action: unknown
+}
+
+interface TaggedMemoRow {
+  id: string
+  parent_id: string | null
+  content: string
+  encrypted: number
+  rev: number
+  has_location: number
+  updated_at: number
+}
+
+const TAG_BATCH_SIZE = 5
+
+function validatedTag(value: unknown, field: string): string {
+  const tags = parseTagList([value], field)
+  if (tags.length !== 1) throw ApiError.badRequest(`${field} must be one tag`)
+  return tags[0]!
+}
+
+export async function listMemoIdsForTag(db: D1Database, userId: string, from: string): Promise<string[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT i.id FROM memos_items i JOIN memos_tags t ON t.memo_id = i.id
+        WHERE i.user_id = ?1 AND i.deleted_at IS NULL
+          AND (t.tag = ?2 OR substr(t.tag, 1, length(?2) + 1) = ?2 || '/')`,
+    )
+    .bind(userId, from)
+    .all<{ id: string }>()
+  return results.map((row) => row.id)
+}
+
+export async function rewriteMemoTagAcrossAccount(
+  db: D1Database,
+  userId: string,
+  input: MemoTagRewriteInput,
+): Promise<MemoTagRewriteResult> {
+  const from = validatedTag(input.from, 'from')
+  if (input.action !== 'rename' && input.action !== 'detach' && input.action !== 'delete') {
+    throw ApiError.badRequest('action must be rename, detach, or delete')
+  }
+  const to = input.action === 'rename' ? validatedTag(input.to, 'to') : ''
+  if (to === from) return { updated: 0, encryptedSkipped: 0, deleted: 0 }
+
+  const result: MemoTagRewriteResult = { updated: 0, encryptedSkipped: 0, deleted: 0 }
+  let afterId = ''
+  for (;;) {
+    const { results: rows } = await db
+      .prepare(
+        `SELECT i.id, i.parent_id, i.content, i.encrypted, i.rev, i.has_location, i.updated_at
+           FROM memos_items i
+          WHERE i.user_id = ?1 AND i.deleted_at IS NULL AND i.id > ?2
+            AND EXISTS (
+              SELECT 1 FROM memos_tags t
+               WHERE t.memo_id = i.id
+                 AND (t.tag = ?3 OR substr(t.tag, 1, length(?3) + 1) = ?3 || '/')
+            )
+          ORDER BY i.id ASC LIMIT ${TAG_BATCH_SIZE}`,
+      )
+      .bind(userId, afterId, from)
+      .all<TaggedMemoRow>()
+    if (!rows.length) break
+    afterId = rows[rows.length - 1]!.id
+
+    if (input.action === 'delete') {
+      for (const row of rows) {
+        if (await trashMemo(db, userId, row.id)) result.deleted += 1
+      }
+      continue
+    }
+
+    const statements: D1PreparedStatement[] = []
+    const updates: number[] = []
+    const now = Math.floor(Date.now() / 1000)
+    for (const row of rows) {
+      const updatedAt = Math.max(now, row.updated_at + 1)
+      const guardValues = row.encrypted
+        ? [row.id, userId, row.rev + 1]
+        : [row.id, userId, row.rev + 1, rewriteMemoTag(row.content, from, to).content]
+      const guard = (start: number): string => row.encrypted
+        ? `EXISTS (SELECT 1 FROM memos_items WHERE id = ?${start} AND user_id = ?${start + 1} AND rev = ?${start + 2} AND deleted_at IS NULL)`
+        : `EXISTS (SELECT 1 FROM memos_items WHERE id = ?${start} AND user_id = ?${start + 1} AND rev = ?${start + 2} AND content = ?${start + 3} AND deleted_at IS NULL)`
+      if (row.encrypted) {
+        updates.push(statements.length)
+        statements.push(
+          db
+            .prepare('UPDATE memos_items SET rev = rev + 1, updated_at = ?2 WHERE id = ?1 AND user_id = ?3 AND rev = ?4')
+            .bind(row.id, updatedAt, userId, row.rev),
+        )
+        if (to) {
+          statements.push(
+            db
+              .prepare(
+                `UPDATE memos_tags SET tag = ?2 || substr(tag, length(?3) + 1)
+                  WHERE memo_id = ?1
+                    AND (tag = ?3 OR substr(tag, 1, length(?3) + 1) = ?3 || '/')
+                    AND ${guard(4)}`,
+              )
+              .bind(row.id, to, from, ...guardValues),
+          )
+        } else {
+          statements.push(
+            db
+              .prepare(
+                `DELETE FROM memos_tags WHERE memo_id = ?1
+                  AND (tag = ?2 OR substr(tag, 1, length(?2) + 1) = ?2 || '/')
+                  AND ${guard(3)}`,
+              )
+              .bind(row.id, from, ...guardValues),
+          )
+        }
+        statements.push(
+          db
+            .prepare(`INSERT INTO memos_changes (user_id, kind, memo_id, at)
+                      SELECT ?1, ?2, ?3, ?4 WHERE ${guard(5)}`)
+            .bind(userId, row.parent_id ? 'comment' : 'memo', row.id, now, ...guardValues),
+        )
+        result.encryptedSkipped += 1
+        continue
+      }
+
+      const rewritten = rewriteMemoTag(row.content, from, to)
+      const derived = deriveMemoFields(rewritten.content, Boolean(row.has_location))
+      updates.push(statements.length + 1)
+      statements.push(
+        db
+          .prepare(
+            `INSERT INTO memos_versions (
+               id, user_id, memo_id, rev, content, content_cipher, encrypted, tags_json, created_at
+             )
+             SELECT ?1, ?2, id, rev, content, content_cipher, encrypted,
+                    COALESCE((SELECT json_group_array(tag) FROM memos_tags WHERE memo_id = id), '[]'), ?3
+               FROM memos_items
+              WHERE id = ?4 AND user_id = ?2 AND rev = ?5 AND deleted_at IS NULL`,
+          )
+          .bind(newId(), userId, now, row.id, row.rev),
+      )
+      statements.push(
+        db
+          .prepare(
+            `UPDATE memos_items
+                SET content = ?1, title = ?2, snippet = ?3,
+                    has_link = ?4, has_code = ?5, has_task_list = ?6, has_incomplete_tasks = ?7,
+                    word_count = ?8, rev = rev + 1, updated_at = ?9
+              WHERE id = ?10 AND user_id = ?11 AND rev = ?12 AND content = ?13 AND deleted_at IS NULL`,
+          )
+          .bind(
+            rewritten.content,
+            derived.title,
+            derived.snippet,
+            derived.hasLink ? 1 : 0,
+            derived.hasCode ? 1 : 0,
+            derived.hasTaskList ? 1 : 0,
+            derived.hasIncompleteTasks ? 1 : 0,
+            derived.wordCount,
+            updatedAt,
+            row.id,
+            userId,
+            row.rev,
+            row.content,
+          ),
+      )
+      statements.push(
+        db
+          .prepare(`DELETE FROM memos_tags WHERE memo_id = ?1 AND ${guard(2)}`)
+          .bind(row.id, ...guardValues),
+      )
+      for (const tag of derived.tags) {
+        statements.push(
+          db
+            .prepare(`INSERT OR IGNORE INTO memos_tags (memo_id, tag) SELECT ?1, ?2 WHERE ${guard(3)}`)
+            .bind(row.id, tag, ...guardValues),
+        )
+      }
+      statements.push(
+        db
+          .prepare(`INSERT INTO memos_changes (user_id, kind, memo_id, at)
+                    SELECT ?1, ?2, ?3, ?4 WHERE ${guard(5)}`)
+          .bind(userId, row.parent_id ? 'comment' : 'memo', row.id, now, ...guardValues),
+      )
+    }
+    const batchResults = await db.batch(statements)
+    for (const index of updates) {
+      if (batchResults[index]?.meta.changes) result.updated += 1
+    }
+  }
+  return result
+}

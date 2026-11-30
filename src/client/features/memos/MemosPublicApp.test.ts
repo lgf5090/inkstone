@@ -103,7 +103,7 @@ afterEach(() => {
 })
 
 describe('the public memo surface', () => {
-  it('renders a shared memo with the token carried on its attachments', async () => {
+  it('renders a shared memo with server-issued file grants on its attachments', async () => {
     api.publicMemos.share.mockResolvedValue(memo({
       content: 'shared **body**',
       tags: ['work'],
@@ -115,8 +115,8 @@ describe('the public memo surface', () => {
           size: 120,
           width: 10,
           height: 10,
-          url: '/api/memos/files/att-1',
-          thumbnailUrl: '/api/memos/files/att-1?thumb=1',
+          url: '/api/memos/files/att-1?grant=file-token',
+          thumbnailUrl: '/api/memos/files/att-1?thumb=1&grant=file-token',
           motion: null,
           mediaMetadata: null,
           createdAt: 1,
@@ -128,7 +128,7 @@ describe('the public memo surface', () => {
           size: 240,
           width: null,
           height: null,
-          url: '/api/memos/files/doc-1',
+          url: '/api/memos/files/doc-1?grant=file-token',
           thumbnailUrl: null,
           motion: null,
           mediaMetadata: null,
@@ -144,13 +144,16 @@ describe('the public memo surface', () => {
     expect(host.textContent).toContain('body')
     expect(host.textContent).toContain('work')
     const image = host.querySelector('img')
-    expect(image?.getAttribute('src')).toBe('/api/memos/files/att-1?thumb=1&share=tok-1')
-    const documentLink = host.querySelector('a[href="/api/memos/files/doc-1?share=tok-1"]')
+    expect(image?.getAttribute('src')).toBe('/api/memos/files/att-1?thumb=1&grant=file-token')
+    const documentLink = host.querySelector('a[href="/api/memos/files/doc-1?grant=file-token"]')
     expect(documentLink).not.toBeNull()
     expect(host.querySelector('[aria-haspopup="menu"]')).toBeNull()
     expect(host.querySelector('textarea')).toBeNull()
     expect(host.textContent).not.toContain(t('memos.card.actions'))
     expect(host.textContent).not.toContain(t('memos.comments.placeholder'))
+    const home = host.querySelector<HTMLAnchorElement>('header a[href="/"]')
+    expect(home?.textContent).toContain('Inkstone')
+    expect(home?.classList.contains('min-h-10')).toBe(true)
   })
 
   it('shows the not-found state for a share that no longer resolves', async () => {

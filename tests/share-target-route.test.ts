@@ -34,7 +34,7 @@ beforeEach(() => {
   app.route('/share-target', shareTargetRoutes)
 })
 
-function request(fields: Record<string, string>, origin = 'http://localhost', contentLength?: number, target?: 'todo' | 'nav'): Promise<Response> {
+function request(fields: Record<string, string>, origin = 'http://localhost', contentLength?: number, target?: 'todo' | 'nav' | 'memo'): Promise<Response> {
   const form = new FormData()
   for (const [key, value] of Object.entries(fields)) form.set(key, value)
   const headers = new Headers({ origin })
@@ -76,6 +76,16 @@ describe('PWA share target', () => {
     expect(location.searchParams.get('add_title')).toBe('Read later')
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM notes').get()).toEqual({ n: 0 })
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM todos_tasks').get()).toEqual({ n: 0 })
+  })
+
+  it('creates a memo when the Memos share target is named', async () => {
+    const response = await request({ text: 'Captured memo', url: 'https://example.com/memo' }, 'http://localhost', undefined, 'memo')
+    expect(response.status).toBe(303)
+    const location = response.headers.get('location')!
+    expect(location).toMatch(/^\/memos\/m\/[a-z0-9]{26}$/)
+    const id = location.slice('/memos/m/'.length)
+    expect(sqlite.prepare('SELECT content, user_id FROM memos_items WHERE id = ?').get(id))
+      .toMatchObject({ content: 'Captured memo\n\nhttps://example.com/memo', user_id: USER })
   })
 
   it('uses a shared URL as the title when no title or text is supplied', async () => {

@@ -8,6 +8,15 @@ export const MEMO_QUICK_FILTERS = [
   'has_incomplete_tasks',
   'has_code',
   'has_location',
+  'has_image',
+  'has_audio',
+  'no_tags',
+  'last_year_today',
+  'source_web',
+  'source_share',
+  'source_api',
+  'source_import',
+  'source_assistant',
   'visibility_public',
   'visibility_protected',
   'visibility_private',
@@ -24,6 +33,15 @@ const QUICK_EXPRESSIONS: Record<MemoQuickFilter, string> = {
   has_incomplete_tasks: 'has_incomplete_tasks',
   has_code: 'has_code',
   has_location: 'has_location',
+  has_image: 'has_image',
+  has_audio: 'has_audio',
+  no_tags: 'size(tags) == 0',
+  last_year_today: '',
+  source_web: 'source == "web"',
+  source_share: 'source == "share"',
+  source_api: 'source == "api"',
+  source_import: 'source == "import"',
+  source_assistant: 'source == "assistant"',
   visibility_public: 'visibility == "PUBLIC"',
   visibility_protected: 'visibility == "PROTECTED"',
   visibility_private: 'visibility == "PRIVATE"',
@@ -200,7 +218,13 @@ export function memoFilterExpression(
   if (visibility.length === 1) clauses.push(visibility[0]!)
   else if (visibility.length > 1) clauses.push(`(${visibility.join(' || ')})`)
   for (const value of quick) {
-    if (!value.startsWith('visibility_')) clauses.push(QUICK_EXPRESSIONS[value])
+    if (value === 'last_year_today') {
+      const now = new Date()
+      const start = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate())
+      const end = new Date(start)
+      end.setDate(end.getDate() + 1)
+      clauses.push(`created_ts >= timestamp("${start.toISOString()}") && created_ts < timestamp("${end.toISOString()}")`)
+    } else if (!value.startsWith('visibility_')) clauses.push(QUICK_EXPRESSIONS[value])
   }
   const expression = filter.trim()
   if (expression) clauses.push(`(${expression})`)

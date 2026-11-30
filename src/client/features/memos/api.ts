@@ -6,6 +6,8 @@ import {
 import type {
   Memo,
   MemoAttachment,
+  MemoBatchAction,
+  MemoBatchResult,
   MemoCommentInput,
   MemoCreateInput,
   MemoListQuery,
@@ -18,19 +20,25 @@ import type {
   MemoReactionInput,
   MemoReactionSummary,
   MemoRelation,
+  MemoReviewResponse,
   MemoShare,
   MemoShareCreateInput,
   MemoSpace,
   MemoSpaceInput,
   MemoStats,
+  MemoTagRewriteResult,
   MemoToken,
   MemoTokenCreateInput,
   MemoTokenCreateResult,
+  MemoTrashPage,
+  MemoVersion,
   MemoView,
   MemoViewInput,
   MemoViewValidation,
+  MemoVisibility,
 } from '@shared/memos/types'
 import { request, type RequestOptions } from '../../lib/api'
+import { memoTimeZone } from './calendar-model'
 
 export { MEMO_ATTACHMENT_SCOPES, type MemoAttachmentScope }
 
@@ -42,6 +50,11 @@ export interface MemoRelationsPair {
 export interface MemoAttachmentPage {
   items: MemoAttachment[]
   nextCursor: string | null
+  summary: {
+    totalBytes: number
+    unusedBytes: number
+    counts: Record<MemoAttachmentScope, number>
+  }
 }
 
 export interface MemoAttachmentQuery {
@@ -50,6 +63,13 @@ export interface MemoAttachmentQuery {
   memoId?: string | null
   cursor?: string | null
   limit?: number
+}
+
+export interface MemoChange {
+  seq: number
+  kind: string
+  memoId: string | null
+  at: number
 }
 
 export interface MemoCommentQuery {
@@ -85,6 +105,7 @@ export interface MemoStatsQuery {
   to?: number
   tz?: string
   timeBasis?: 'created' | 'updated'
+  includeDays?: boolean
 }
 
 export interface MemoPublicQuery {
@@ -123,6 +144,14 @@ export const memosApi = {
     }), { signal })
   },
 
+  capture(input: { content?: string; title?: string; url?: string; visibility?: MemoVisibility }): Promise<Memo> {
+    return memoRequest<Memo>('/capture', { method: 'POST', body: input })
+  },
+
+  changes(since: number, signal?: AbortSignal): Promise<{ changes: MemoChange[]; nextCursor: number }> {
+    return memoRequest(`/changes${queryString({ since })}`, { signal })
+  },
+
   get(id: string, signal?: AbortSignal): Promise<Memo> {
     return memoRequest<Memo>(`/${encodeURIComponent(id)}`, { signal })
   },
@@ -135,12 +164,35 @@ export const memosApi = {
     return memoRequest<Memo>(`/${encodeURIComponent(id)}`, { method: 'PATCH', body: input })
   },
 
+  batch(input: { ids: string[]; action: MemoBatchAction; spaceId?: string | null; tag?: string }): Promise<MemoBatchResult> {
+    return memoRequest<MemoBatchResult>('/batch', { method: 'POST', body: input })
+  },
+
   remove(id: string): Promise<{ ok: true }> {
     return memoRequest<{ ok: true }>(`/${encodeURIComponent(id)}`, { method: 'DELETE' })
   },
 
+  purge(id: string): Promise<{ ok: true }> {
+    return memoRequest<{ ok: true }>(`/${encodeURIComponent(id)}?purge=1`, { method: 'DELETE' })
+  },
+
   restore(id: string): Promise<Memo> {
     return memoRequest<Memo>(`/${encodeURIComponent(id)}/restore`, { method: 'POST' })
+  },
+
+  trash: {
+    list(cursor?: string | null, signal?: AbortSignal): Promise<MemoTrashPage> {
+      return memoRequest<MemoTrashPage>(`/trash${queryString({ cursor, limit: 50 })}`, { signal })
+    },
+  },
+
+  versions: {
+    list(id: string, signal?: AbortSignal): Promise<{ versions: MemoVersion[] }> {
+      return memoRequest<{ versions: MemoVersion[] }>(`/${encodeURIComponent(id)}/versions`, { signal })
+    },
+    restore(id: string, versionId: string): Promise<Memo> {
+      return memoRequest<Memo>(`/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/restore`, { method: 'POST' })
+    },
   },
 
   comments: {
@@ -218,6 +270,21 @@ export const memosApi = {
     },
   },
 
+  review: {
+    get(mode: 'daily' | 'random', signal?: AbortSignal): Promise<MemoReviewResponse> {
+      return memoRequest<MemoReviewResponse>(`/review${queryString({ mode, limit: 20, tz: memoTimeZone() })}`, { signal })
+    },
+    related(id: string, signal?: AbortSignal): Promise<MemoListResponse> {
+      return memoRequest<MemoListResponse>(`/review/related/${encodeURIComponent(id)}${queryString({ limit: 20 })}`, { signal })
+    },
+  },
+
+  tags: {
+    rewrite(input: { from: string; to?: string; action: 'rename' | 'detach' | 'delete' }): Promise<MemoTagRewriteResult> {
+      return memoRequest<MemoTagRewriteResult>('/tags/rewrite', { method: 'POST', body: input })
+    },
+  },
+
   preferences: {
     get(signal?: AbortSignal): Promise<MemoPreferences> {
       return memoRequest<MemoPreferences>('/preferences', { signal })
@@ -276,7 +343,7 @@ export const memosApi = {
       )
     },
 
-    upload(input: MemoAttachmentUploadInput): Promise<MemoAttachment> {
+    upload(input: MemoAttachmentUploadInput, signal?: AbortSignal): Promise<MemoAttachment> {
       const form = new FormData()
       form.append('file', input.file)
       if (input.thumbnail) form.append('thumbnail', input.thumbnail)
@@ -284,7 +351,7 @@ export const memosApi = {
       if (input.metadata) form.append('metadata', JSON.stringify(input.metadata))
       if (input.motionGroupId) form.append('motionGroupId', input.motionGroupId)
       if (input.motionRole) form.append('motionRole', input.motionRole)
-      return memoRequest<MemoAttachment>('/attachments', { method: 'POST', formData: form })
+      return memoRequest<MemoAttachment>('/attachments', { method: 'POST', formData: form, signal })
     },
 
     delete(id: string): Promise<{ ok: true }> {
@@ -312,6 +379,7 @@ export const memosApi = {
           to: query.to,
           tz: query.tz,
           timeBasis: query.timeBasis,
+          includeDays: query.includeDays === false ? 0 : undefined,
         })}`,
         { signal },
       )

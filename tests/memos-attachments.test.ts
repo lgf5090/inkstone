@@ -152,17 +152,19 @@ function insertAttachmentRow(
   attachmentId: string,
   userId: string,
   size: number,
-  options: { storage?: 'r2' | 'kv'; memoId?: string | null } = {},
+  options: { storage?: 'r2' | 'kv'; memoId?: string | null; filename?: string; mime?: string } = {},
 ): void {
   sqlite.prepare(
     `INSERT INTO memos_attachments
        (id, user_id, memo_id, filename, mime, size, storage, storage_key, width, height,
         thumbnail_key, media_metadata, motion_group_id, motion_role, created_at, updated_at)
-     VALUES (?, ?, ?, 'file.bin', 'application/octet-stream', ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL, 1, 1)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL, 1, 1)`,
   ).run(
     attachmentId,
     userId,
     options.memoId ?? null,
+    options.filename ?? 'file.bin',
+    options.mime ?? 'application/octet-stream',
     size,
     options.storage ?? 'r2',
     `memos/${userId}/${attachmentId}.bin`,
@@ -290,6 +292,41 @@ describe('memo attachment uploads', () => {
     expect(accepted.status).toBe(201)
   })
 
+  it('includes thumbnail bytes when enforcing the account quota', async () => {
+    const original = pngBytes()
+    const thumbnail = jpegBytes()
+    insertAttachmentRow(
+      id(23),
+      ALICE,
+      LIMITS.attachmentQuotaBytes - original.byteLength - thumbnail.byteLength + 1,
+    )
+
+    const rejected = await upload(ALICE, original, { thumbnail: { bytes: thumbnail } })
+    expect(rejected.status).toBe(413)
+    expect(await rejected.json()).toEqual({
+      error: {
+        code: 'memo_attachment_quota',
+        message: 'The account attachment quota has been reached',
+      },
+    })
+    expect(r2.objects.size).toBe(0)
+    expect(one<{ count: number }>('SELECT COUNT(*) AS count FROM memos_attachments')?.count).toBe(1)
+  })
+
+  it('limits thumbnails to 1 MB before touching storage', async () => {
+    const rejected = await upload(ALICE, pngBytes(), {
+      thumbnail: { bytes: new Uint8Array(1024 * 1024 + 1) },
+    })
+    expect(rejected.status).toBe(413)
+    expect(await rejected.json()).toEqual({
+      error: {
+        code: 'memo_attachment_too_large',
+        message: 'The thumbnail exceeds the 1 MB limit',
+      },
+    })
+    expect(r2.objects.size).toBe(0)
+  })
+
   it('shares the 100 uploads per hour budget with the notes uploader', async () => {
     const now = Date.now()
     sqlite.prepare(
@@ -322,8 +359,23 @@ describe('memo attachment library', () => {
       headers: { 'x-test-user': ALICE },
     })
     expect(media.status).toBe(200)
-    const mediaBody = await media.json() as { items: Array<{ id: string }> }
+    const mediaBody = await media.json() as {
+      items: Array<{ id: string }>
+      nextCursor: string | null
+      summary: {
+        totalBytes: number
+        unusedBytes: number
+        counts: Record<string, number>
+      }
+    }
     expect(mediaBody.items.map((item) => item.id).sort()).toEqual([imageId, videoId].sort())
+    expect(mediaBody.nextCursor).toBeNull()
+    expect(mediaBody.summary).toEqual({
+      totalBytes: pngBytes().byteLength + mp4Bytes().byteLength + mp3Bytes().byteLength
+        + pdfBytes().byteLength,
+      unusedBytes: pngBytes().byteLength + mp3Bytes().byteLength + pdfBytes().byteLength,
+      counts: { all: 4, media: 2, audio: 1, documents: 1, unused: 3 },
+    })
 
     const audioPage = await request('/api/memos/attachments?scope=audio', {
       headers: { 'x-test-user': ALICE },
@@ -352,9 +404,18 @@ describe('memo attachment library', () => {
     const first = await request('/api/memos/attachments?limit=2', {
       headers: { 'x-test-user': ALICE },
     })
-    const firstBody = await first.json() as { items: unknown[]; nextCursor: string }
+    const firstBody = await first.json() as {
+      items: unknown[]
+      nextCursor: string
+      summary: {
+        totalBytes: number
+        unusedBytes: number
+        counts: Record<string, number>
+      }
+    }
     expect(firstBody.items).toHaveLength(2)
     expect(firstBody.nextCursor).toEqual(expect.any(String))
+    expect(firstBody.summary).toEqual(mediaBody.summary)
     const second = await request(
       `/api/memos/attachments?limit=2&cursor=${encodeURIComponent(firstBody.nextCursor)}`,
       { headers: { 'x-test-user': ALICE } },
@@ -365,6 +426,21 @@ describe('memo attachment library', () => {
 
     const foreign = await request('/api/memos/attachments', { headers: { 'x-test-user': BOB } })
     expect((await foreign.json() as { items: unknown[] }).items).toHaveLength(0)
+  })
+
+  it('counts generic-MIME HEIC files as media and excludes them from documents', async () => {
+    insertAttachmentRow(id(90), ALICE, 123, { filename: 'sample.HEIC', mime: 'application/octet-stream' })
+    insertAttachmentRow(id(91), ALICE, 456, { filename: 'scan.heif', mime: 'application/octet-stream' })
+    insertAttachmentRow(id(92), ALICE, 789, { filename: 'file.bin', mime: 'application/octet-stream' })
+
+    const media = await request('/api/memos/attachments?scope=media', { headers: { 'x-test-user': ALICE } })
+    const mediaBody = await media.json() as { items: Array<{ filename: string }>; summary: { counts: Record<string, number> } }
+    expect(mediaBody.items.map((item) => item.filename).sort()).toEqual(['sample.HEIC', 'scan.heif'])
+    expect(mediaBody.summary.counts).toEqual({ all: 3, media: 2, audio: 0, documents: 1, unused: 3 })
+
+    const documents = await request('/api/memos/attachments?scope=documents', { headers: { 'x-test-user': ALICE } })
+    const documentBody = await documents.json() as { items: Array<{ filename: string }> }
+    expect(documentBody.items.map((item) => item.filename)).toEqual(['file.bin'])
   })
 
   it('scopes the library to a single space and validates the space id', async () => {
@@ -405,6 +481,24 @@ describe('memo attachment library', () => {
 
     expect(await filenames(`?spaceId=${spaceA}&memoId=${id(82)}`)).toEqual(['alpha.pdf', 'alpha.png'])
     expect(await filenames(`?spaceId=${spaceB}&memoId=${id(82)}`)).toEqual([])
+
+    const summaryResponse = await request(`/api/memos/attachments?spaceId=${spaceA}&limit=1`, {
+      headers: { 'x-test-user': ALICE },
+    })
+    const summaryBody = await summaryResponse.json() as {
+      items: unknown[]
+      summary: {
+        totalBytes: number
+        unusedBytes: number
+        counts: Record<string, number>
+      }
+    }
+    expect(summaryBody.items).toHaveLength(1)
+    expect(summaryBody.summary).toEqual({
+      totalBytes: pngBytes().byteLength + pdfBytes().byteLength,
+      unusedBytes: 0,
+      counts: { all: 2, media: 1, audio: 0, documents: 1, unused: 0 },
+    })
 
     expect(await filenames('')).toEqual(['alpha.pdf', 'alpha.png', 'beta.mp3', 'beta.mp4', 'free.png'])
     expect(await filenames('?scope=unused')).toEqual(['free.png'])

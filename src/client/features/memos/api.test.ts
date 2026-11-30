@@ -70,6 +70,24 @@ describe('memo list and detail', () => {
     expect(callOf(fetchMock)[0]).toBe('/api/memos')
   })
 
+  it('captures a memo through the token-compatible endpoint', async () => {
+    const fetchMock = stubFetch({ id: 'memo1' })
+    await memosApi.capture({ title: 'Capture', content: 'Body', url: 'https://example.com' })
+    expect(callOf(fetchMock)).toEqual(['/api/memos/capture', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ title: 'Capture', content: 'Body', url: 'https://example.com' }),
+    })])
+  })
+
+  it('runs a batch memo operation', async () => {
+    const fetchMock = stubFetch({ updated: 2, failed: 0 })
+    await memosApi.batch({ ids: ['memo1', 'memo2'], action: 'tag', tag: 'bulk' })
+    expect(callOf(fetchMock)).toEqual(['/api/memos/batch', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ ids: ['memo1', 'memo2'], action: 'tag', tag: 'bulk' }),
+    })])
+  })
+
   it('gets one memo with its id encoded', async () => {
     const fetchMock = stubFetch({ id: 'abc/def' })
     const controller = new AbortController()
@@ -92,6 +110,18 @@ describe('memo list and detail', () => {
     expect(callOf(fetchMock, 1)[1].method).toBe('DELETE')
     expect(callOf(fetchMock, 2)[0]).toBe('/api/memos/memo1/restore')
     expect(callOf(fetchMock, 2)[1].method).toBe('POST')
+  })
+
+  it('lists trash and permanently deletes or restores versions', async () => {
+    const fetchMock = stubFetch({ items: [], nextCursor: null, versions: [], id: 'memo1' })
+    await memosApi.purge('memo1')
+    await memosApi.trash.list('next')
+    await memosApi.versions.list('memo1')
+    await memosApi.versions.restore('memo1', 'version1')
+    expect(callOf(fetchMock, 0)).toEqual(['/api/memos/memo1?purge=1', expect.objectContaining({ method: 'DELETE' })])
+    expect(callOf(fetchMock, 1)[0]).toBe('/api/memos/trash?cursor=next&limit=50')
+    expect(callOf(fetchMock, 2)[0]).toBe('/api/memos/memo1/versions')
+    expect(callOf(fetchMock, 3)).toEqual(['/api/memos/memo1/versions/version1/restore', expect.objectContaining({ method: 'POST' })])
   })
 })
 
@@ -297,6 +327,16 @@ describe('stats, shares and public data', () => {
     })
     await memosApi.stats.get({ spaceId: 'space1', from: 10, to: 20, tz: 'UTC', timeBasis: 'updated' })
     expect(callOf(fetchMock)[0]).toBe('/api/memos/stats?spaceId=space1&from=10&to=20&tz=UTC&timeBasis=updated')
+    await memosApi.stats.get({ includeDays: false })
+    expect(callOf(fetchMock, 1)[0]).toBe('/api/memos/stats?includeDays=0')
+  })
+
+  it('loads daily reviews and related memos', async () => {
+    const fetchMock = stubFetch({ items: [], nextCursor: null, date: '2026-11-29', todayCount: 0 })
+    await memosApi.review.get('random')
+    await memosApi.review.related('memo1')
+    expect(fetchMock.mock.calls[0]?.[0]).toMatch(/^\/api\/memos\/review\?mode=random&limit=20&tz=/)
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/memos/review/related/memo1?limit=20')
   })
 
   it('lists, creates and removes shares', async () => {

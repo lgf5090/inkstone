@@ -73,10 +73,10 @@ function insertMemo(
 ): void {
   sqlite.prepare(
     `INSERT INTO memos_items (
-       id, user_id, space_id, parent_id, content, content_search, title, snippet,
+       id, user_id, space_id, parent_id, content, title, snippet,
        visibility, state, pinned, has_link, has_code, has_task_list, has_incomplete_tasks,
        has_location, rev, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, '', '', '', '', 'private', 'normal', 0, 0, 0, 0, 0, 0, 1, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, '', '', '', 'private', 'normal', 0, 0, 0, 0, 0, 0, 1, ?, ?)`,
   ).run(id, userId, spaceId, parentId, updatedAt, updatedAt)
 }
 

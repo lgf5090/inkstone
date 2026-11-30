@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Copy, Trash2 } from 'lucide-react'
-import type { MemoToken, MemoTokenCreateResult } from '@shared/memos/types'
+import type { MemoToken, MemoTokenCreateResult, MemoTokenScope } from '@shared/memos/types'
 import { Badge, Button } from '../../../../components/primitives'
 import { Field, Input, Select } from '../../../../components/form'
 import { LoadingBlock } from '../../../../components/feedback'
@@ -26,6 +26,11 @@ const EXPIRY_KEYS: Record<TokenExpiry, MessageKey> = {
   '30': 'memos.settings.tokens_expiry_30',
   '90': 'memos.settings.tokens_expiry_90',
 }
+const SCOPE_KEYS: Record<MemoTokenScope, MessageKey> = {
+  read: 'memos.settings.tokens_scope_read',
+  memos: 'memos.settings.tokens_scope_memos',
+  owner: 'memos.settings.tokens_scope_owner',
+}
 
 const EXPIRY_DAYS: Record<Exclude<TokenExpiry, 'never'>, number> = {
   '30': 30,
@@ -48,7 +53,8 @@ export function AccessTokensSettings() {
     [revision],
   )
   const [description, setDescription] = useState('')
-  const [expiry, setExpiry] = useState<TokenExpiry>('never')
+  const [scope, setScope] = useState<MemoTokenScope>('read')
+  const [expiry, setExpiry] = useState<TokenExpiry>('90')
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
   const [created, setCreated] = useState<MemoTokenCreateResult | null>(null)
@@ -74,6 +80,7 @@ export function AccessTokensSettings() {
     try {
       const result = await memosApi.tokens.create({
         description: trimmed,
+        scope,
         expiresAt: expiryTimestamp(expiry),
       })
       setCreated(result)
@@ -145,6 +152,16 @@ export function AccessTokensSettings() {
             }}
           />
         </Field>
+        <Field label={t('memos.settings.tokens_scope_label')} className="w-[var(--memo-field-narrow-width)]">
+          <Select value={scope} disabled={creating} onChange={(event) => {
+            const next = event.target.value
+            if (next === 'read' || next === 'memos' || next === 'owner') setScope(next)
+          }}>
+            <option value="read">{t(SCOPE_KEYS.read)}</option>
+            <option value="memos">{t(SCOPE_KEYS.memos)}</option>
+            <option value="owner">{t(SCOPE_KEYS.owner)}</option>
+          </Select>
+        </Field>
         <Field label={t('memos.settings.tokens_expiry_label')} className="w-[var(--memo-field-narrow-width)]">
           <Select
             value={expiry}
@@ -214,6 +231,9 @@ export function AccessTokensSettings() {
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-1.5 text-[length:var(--text-12-5)] font-medium text-[var(--text-primary)]">
                       <span className="min-w-0 break-words">{label}</span>
+                      <Badge tone={token.scope === 'read' ? 'neutral' : token.scope === 'owner' ? 'warning' : 'accent'}>
+                        {t(SCOPE_KEYS[token.scope])}
+                      </Badge>
                       {isExpired(token, nowMs) ? (
                         <Badge tone="warning">{t('memos.settings.tokens_expired')}</Badge>
                       ) : null}

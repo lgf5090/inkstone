@@ -440,6 +440,13 @@ const CLICK_CONTAINER_EXCEPTIONS = new Map<string, { sites: number; reason: stri
       reason: 'The subtask list, one subtask row and the add-subtask field: all three stop a click from reaching the card (or the pane) that holds them, which is what keeps ticking a checkbox from also activating what is behind it. The card is a container now (SH-107) and these guards stay because the pane underneath is not the card.',
     },
   ],
+  [
+    'src/client/features/memos/components/MemoCard.tsx',
+    {
+      sites: 1,
+      reason: 'The memo card opens on click for the pointer path and keeps an explicit Open memo link plus real action buttons for keyboard and screen-reader users; nested controls stop propagation, so the article is a pointer shortcut rather than the control container.',
+    },
+  ],
   // The archive shelf and the import/export panel used to be listed here: each wrote its own
   // `stopPropagation` div. Both are drawn by the board's shared panel now, which stops the same
   // presses at one place (`ui/kanban-panel.tsx`) while placing them under their own control, so the

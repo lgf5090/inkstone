@@ -15,7 +15,7 @@ import { formatBytes } from '../../../../lib/time'
 import { ImportExportSettings } from './ImportExportSettings'
 
 const client = vi.hoisted(() => ({
-  downloadExport: vi.fn<() => Promise<{ blob: Blob; filename: string }>>(),
+  downloadExport: vi.fn<(options?: { includeAttachments?: boolean; signal?: AbortSignal }) => Promise<{ blob: Blob; filename: string }>>(),
   createImportSession: vi.fn<(input: { filename: string; totalSize: number }, signal?: AbortSignal) => Promise<MemoImportSession>>(),
   uploadImportChunk: vi.fn<(sessionId: string, offset: number, chunk: Blob, signal?: AbortSignal) => Promise<{ received: number }>>(),
   planImport: vi.fn<(sessionId: string, signal?: AbortSignal) => Promise<MemoImportPlan>>(),
@@ -160,6 +160,13 @@ afterEach(() => {
 })
 
 describe('the import and export settings section', () => {
+  it('shows the PWA and PAT capture addresses', () => {
+    const host = renderSettings()
+    expect(labeledControl<HTMLInputElement>(t('memos.settings.capture_share_target')).value).toContain('/share-target?target=memo')
+    expect(labeledControl<HTMLInputElement>(t('memos.settings.capture_endpoint')).value).toContain('/api/memos/capture')
+    expect(host.textContent).toContain(t('memos.settings.capture'))
+  })
+
   it('downloads the export and saves it under the returned filename', async () => {
     const host = renderSettings()
     click(buttonNamed(t('memos.settings.transfer_export_button')))
@@ -167,6 +174,15 @@ describe('the import and export settings section', () => {
 
     expect(client.downloadExport).toHaveBeenCalledTimes(1)
     expect(downloadBlob).toHaveBeenCalledWith('memos-export-alice.zip', expect.any(Blob))
+    expect(host.textContent).not.toContain(t('memos.settings.transfer_export_failed'))
+  })
+
+  it('downloads a body-only archive when attachment bytes are excluded', async () => {
+    const host = renderSettings()
+    setValue(labeledControl<HTMLSelectElement>(t('memos.settings.transfer_export_mode')), 'body')
+    click(buttonNamed(t('memos.settings.transfer_export_button')))
+    await flush()
+    expect(client.downloadExport).toHaveBeenCalledWith({ includeAttachments: false })
     expect(host.textContent).not.toContain(t('memos.settings.transfer_export_failed'))
   })
 

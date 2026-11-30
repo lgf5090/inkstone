@@ -140,7 +140,7 @@ describe('memo calendar page', () => {
     expect(container.querySelector('a[href="/memos/m/memo-1"] img')).toBeNull()
     expect(api.list).toHaveBeenCalledWith(
       expect.objectContaining({
-        limit: 100,
+        limit: 50,
         orderBy: 'created',
         order: 'asc',
       }),
@@ -150,6 +150,20 @@ describe('memo calendar page', () => {
       expect.objectContaining({ timeBasis: 'created' }),
       expect.any(AbortSignal),
     )
+  })
+
+  it('loads every page of the month instead of truncating at the first page', async () => {
+    api.list
+      .mockResolvedValueOnce({ items: [memo('memo-1', 'First page', CREATED_AT)], nextCursor: 'next-page' })
+      .mockResolvedValueOnce({ items: [memo('memo-2', 'Second page', CREATED_AT + 60)], nextCursor: null })
+    view = renderElement(createElement(MemoCalendarPage))
+    await flush()
+    await flush()
+    await flush()
+    expect(api.list).toHaveBeenCalledTimes(2)
+    expect(api.list.mock.calls[1]?.[0]).toEqual(expect.objectContaining({ cursor: 'next-page' }))
+    expect(view.container.textContent).toContain('First page')
+    expect(view.container.textContent).toContain('Second page')
   })
 
   it('moves the selected day and the address with the arrow, Home and End keys', async () => {

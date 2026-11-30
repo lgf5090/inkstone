@@ -8,10 +8,12 @@ import { navigateToPath } from '../../lib/app-history'
 import { initI18n, t } from '../../lib/i18n'
 import { installTestGlobals, stubBreakpoint } from '../../lib/test-render'
 import { MemosApp } from './MemosApp'
-import { useMemos } from './state'
+import { saveMemoDraft, useMemos } from './state'
+import { memoComposerDraftScope } from './components/MemoComposer'
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
+  changes: vi.fn(),
   get: vi.fn(),
   create: vi.fn(),
   patch: vi.fn(),
@@ -25,7 +27,11 @@ const api = vi.hoisted(() => ({
   spaces: { list: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
   attachments: { list: vi.fn(), upload: vi.fn(), delete: vi.fn(), batchDelete: vi.fn(), prune: vi.fn() },
   stats: { get: vi.fn() },
+  trash: { list: vi.fn() },
+  review: { get: vi.fn(), related: vi.fn() },
+  versions: { list: vi.fn(), restore: vi.fn() },
   publicMemos: { explore: vi.fn(), userMemos: vi.fn(), userMemo: vi.fn(), share: vi.fn() },
+  batch: vi.fn(),
 }))
 
 vi.mock('./api', () => ({ memosApi: api }))
@@ -96,6 +102,7 @@ beforeEach(async () => {
   useMemos.getState().reset()
   vi.clearAllMocks()
   api.list.mockResolvedValue(emptyList())
+  api.changes.mockResolvedValue({ changes: [], nextCursor: 0 })
   api.spaces.list.mockResolvedValue({ spaces: [] })
   api.views.list.mockResolvedValue({ views: [] })
   api.preferences.get.mockResolvedValue({ ...MEMO_PREFERENCES_DEFAULTS })
@@ -110,7 +117,12 @@ beforeEach(async () => {
   })
   api.comments.list.mockResolvedValue(emptyList())
   api.relations.get.mockResolvedValue({ outgoing: [], incoming: [] })
+  api.trash.list.mockResolvedValue({ items: [], nextCursor: null })
+  api.review.get.mockResolvedValue({ items: [], nextCursor: null, date: '2026-11-29', todayCount: 0 })
+  api.review.related.mockResolvedValue({ items: [], nextCursor: null })
+  api.versions.list.mockResolvedValue({ versions: [] })
   api.get.mockResolvedValue(memo())
+  api.batch.mockResolvedValue({ updated: 0, failed: 0 })
 })
 
 afterEach(() => {
@@ -141,6 +153,22 @@ describe('the memos container', () => {
     expect(api.list.mock.calls[0]?.[0]).toMatchObject({ state: 'normal', orderBy: 'created', order: 'desc' })
   })
 
+  it('enters selection mode and selects a memo for batch actions', async () => {
+    api.list.mockResolvedValue({ items: [memo()], nextCursor: null })
+    const host = mount()
+    await flush()
+    const select = [...host.querySelectorAll('button')]
+      .find((button) => button.textContent?.includes(t('memos.batch.select')))
+    expect(select).toBeDefined()
+    click(select!)
+    const checkbox = host.querySelector<HTMLButtonElement>('[role="checkbox"]')
+    expect(checkbox).not.toBeNull()
+    click(checkbox!)
+    expect(checkbox!.getAttribute('aria-checked')).toBe('true')
+    expect(host.querySelector('[data-memos-batch-bar]')).not.toBeNull()
+    expect(host.textContent).toContain(t('memos.batch.selected', { count: 1 }))
+  })
+
   it('switches pages from the address and keeps the sidebar in step', async () => {
     const host = mount()
     await flush()
@@ -150,6 +178,21 @@ describe('the memos container', () => {
     expect(host.querySelector('[data-memos-feed="archived"]')).not.toBeNull()
     expect(link(host, t('memos.nav.archived')).getAttribute('aria-current')).toBe('page')
     expect(api.list.mock.calls.at(-1)?.[0]).toMatchObject({ state: 'archived' })
+
+    act(() => navigateToPath('/memos/trash'))
+    await flush()
+    expect(host.querySelector('[data-memos-trash]')).not.toBeNull()
+    expect(link(host, t('memos.nav.trash')).getAttribute('aria-current')).toBe('page')
+
+    act(() => navigateToPath('/memos/tags'))
+    await flush()
+    expect(host.querySelector('[data-memos-tags]')).not.toBeNull()
+    expect(link(host, t('memos.nav.manage_tags')).getAttribute('aria-current')).toBe('page')
+
+    act(() => navigateToPath('/memos/review'))
+    await flush()
+    expect(host.querySelector('[data-memos-review]')).not.toBeNull()
+    expect(link(host, t('memos.review.title')).getAttribute('aria-current')).toBe('page')
 
     act(() => navigateToPath('/memos/calendar'))
     await flush()
@@ -192,9 +235,13 @@ describe('the memos container', () => {
     expect(links[0]?.getAttribute('href')).toBe('#one')
     expect(panel?.querySelector('#one')).not.toBeNull()
 
+    const heading = panel!.querySelector<HTMLElement>('#two')!
+    heading.removeAttribute('tabindex')
     const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {})
     click(links[1]!)
     expect(scrollIntoView).toHaveBeenCalled()
+    expect(heading.getAttribute('tabindex')).toBe('-1')
+    expect(document.activeElement).toBe(heading)
     scrollIntoView.mockRestore()
   })
 
@@ -297,6 +344,23 @@ describe('the memos container', () => {
     expect(host.textContent).toContain(t('memos.public.explore_title'))
     expect(host.textContent).toContain('public body')
     expect(api.publicMemos.explore).toHaveBeenCalled()
+  })
+
+  it('does not carry a draft from one space into another', async () => {
+    const spaces: MemoSpace[] = [
+      { id: 'space-a', title: 'Space A', description: '', icon: '', memoCount: 0, createdAt: 1, updatedAt: 1 },
+      { id: 'space-b', title: 'Space B', description: '', icon: '', memoCount: 0, createdAt: 1, updatedAt: 1 },
+    ]
+    api.spaces.list.mockResolvedValue({ spaces })
+    saveMemoDraft('guest', memoComposerDraftScope('space-a'), { content: 'space A draft', spaceId: 'space-a' })
+    window.history.replaceState(null, '', '/memos/spaces/space-a')
+    const host = mount()
+    await flush()
+    expect(host.querySelector('.cm-content')?.textContent).toContain('space A draft')
+
+    act(() => navigateToPath('/memos/spaces/space-b'))
+    await flush()
+    expect(host.querySelector('.cm-content')?.textContent).not.toContain('space A draft')
   })
 
   it('follows spaces and saved views from the sidebar', async () => {

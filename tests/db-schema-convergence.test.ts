@@ -230,10 +230,10 @@ describe('a boot onto a database whose ledger lies', () => {
     const declared = new Set<string>()
     for (const statement of [...TABLES, ...ADDITIONS]) {
       for (const match of statement.matchAll(/ADD\s+COLUMN\s+(\w+)/gi)) declared.add(match[1])
-      const body = /^CREATE TABLE IF NOT EXISTS (\w+) \(([\s\S]*)\)/i.exec(statement.trim())
+      const body = /^CREATE (?:VIRTUAL )?TABLE IF NOT EXISTS (\w+)(?: USING \w+)?\s*\(([\s\S]*)\)/i.exec(statement.trim())
       if (!body) continue
       for (const line of body[2].split('\n')) {
-        const column = /^\s*(\w+)\s+/.exec(line.trim())
+        const column = /^\s*(\w+)\b/.exec(line.trim())
         if (column && !/^(PRIMARY|UNIQUE|FOREIGN|CHECK|CONSTRAINT)$/i.test(column[1])) declared.add(`${body[1]}.${column[1]}`)
       }
     }
@@ -496,12 +496,15 @@ const ACCOUNT_GLOBAL_KEYS = new Map<string, string>([
   ['links', 'composite (source_note_id, target_key) on account-owned notes'],
   ['memos_spaces', 'id is a 26-character newId(); every read binds user_id'],
   ['memos_items', 'id is a 26-character newId(); every read binds user_id'],
+  ['memos_versions', 'id is a 26-character newId(); history reads and deletes bind user_id'],
   ['memos_reactions', 'id is a 26-character newId(); every read binds user_id'],
   ['memos_attachments', 'id is a 26-character newId(); every read binds user_id'],
   ['memos_shares', 'id is a 26-character newId(); every read binds user_id'],
   ['memos_views', 'id is a 26-character newId(); every read binds user_id'],
   ['memos_tokens', 'id is a 26-character newId(); every read binds user_id'],
   ['memos_webhooks', 'id is a 26-character newId(); every read binds user_id'],
+  ['memos_webhook_deliveries', 'id is a crypto-random delivery id; claim, retry, list and cleanup bind user_id'],
+  ['memos_file_grants', 'token_hash is a SHA-256 digest of a random grant; redemption binds user_id, memo and attachment'],
   ['memos_import_sessions', 'id is a 26-character newId(); every read binds user_id'],
   ['memos_changes', 'seq INTEGER PRIMARY KEY AUTOINCREMENT, every read filters on user_id'],
   // An append-only fact row, not an account's record: the id exists so the visit log can page over a

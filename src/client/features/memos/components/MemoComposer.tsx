@@ -1,13 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactElement } from 'react'
-import { CalendarClock, Eye, EyeOff, MapPin, Maximize2, Mic, Minimize2, Paperclip, Square, X } from 'lucide-react'
+import { CalendarClock, ChevronLeft, ChevronRight, Eye, EyeOff, Lock, MapPin, Maximize2, Mic, Minimize2, Paperclip, Square, X } from 'lucide-react'
 import {
   MEMO_ATTACHMENT_MAX_BYTES,
   MEMO_CONTENT_MAX_BYTES,
   MEMO_ENCRYPTED_CONTENT_MAX_BYTES,
-  MEMO_DEFAULT_VISIBILITY,
+  MEMOS_API_PREFIX,
 } from '@shared/memos/constants'
 import { scanMemoTags } from '@shared/memos/markdown'
-import { NoteLockSession } from '@shared/crypto'
 import {
   MEMO_VISIBILITIES,
   type Memo,
@@ -30,7 +29,13 @@ import { useUi } from '../../../store/ui'
 import { memoAi, memoTranscriptionTarget } from '../ai-client'
 import { memosApi } from '../api'
 import { memoErrorMessage, memoIsAbortError } from '../errors'
-import { useMemoLock } from '../memo-lock'
+import {
+  createMemoSeal,
+  memoHasSession,
+  sealMemoBody,
+  useMemoLock,
+  type MemoSeal,
+} from '../memo-lock'
 import { prepareMemoAttachment } from '../image-metadata'
 import { memoPlaceLabel } from '../location'
 import { formatMediaDuration } from '../media'
@@ -46,6 +51,7 @@ import { memoDateValue, memoLocalTimestamp, memoTimeValue } from './memo-time'
 import { LocationPicker } from './LocationPicker'
 import { MemoBody } from './MemoBody'
 import { MemoEditor, type MemoEditorHandle } from './MemoEditor'
+import { MemoPassphraseDialog } from './MemoPassphraseDialog'
 
 const VISIBILITY_KEYS: Record<MemoVisibility, MessageKey> = {
   private: 'memos.visibility.private',
@@ -78,9 +84,24 @@ export interface MemoComposerProps {
   onCancel?: () => void
 }
 
-interface UploadingFile {
+interface UploadTask {
   key: number
   name: string
+  file: File
+  motion: MemoMotionAssignment | null
+  controller: AbortController
+  status: 'uploading' | 'error'
+  error: string | null
+}
+
+type ComposerAttachment = Pick<MemoAttachment, 'id' | 'filename' | 'mime'>
+
+async function rollbackComposerAttachment(id: string): Promise<void> {
+  try {
+    await memosApi.attachments.delete(id)
+  } catch (error) {
+    console.warn('[inkstone] Could not roll back a failed memo attachment insertion', error)
+  }
 }
 
 export function MemoComposer({
@@ -110,15 +131,17 @@ export function MemoComposer({
   const fileInputRef = useRef<HTMLInputElement>(null)
   const uploadKey = useRef(0)
   const uploadingRef = useRef(0)
-  const attachmentIdsRef = useRef<string[]>(
-    restored?.attachmentIds ?? memo?.attachments.map((attachment) => attachment.id) ?? [],
-  )
+  const uploadControllersRef = useRef(new Set<AbortController>())
+  const initialAttachmentIds = restored?.attachmentIds ?? memo?.attachments.map((attachment) => attachment.id) ?? []
+  const initialAttachmentIdsRef = useRef([...initialAttachmentIds])
+  const removedAttachmentIdsRef = useRef<string[]>([])
+  const attachmentIdsRef = useRef<string[]>([...initialAttachmentIds])
   const reasonId = useId()
   const previousSpaceProp = useRef(spaceId)
 
   const [text, setText] = useState(initialContent ?? memo?.content ?? restored?.content ?? '')
   const [visibility, setVisibility] = useState<MemoVisibility>(
-    memo?.visibility ?? restored?.visibility ?? MEMO_DEFAULT_VISIBILITY,
+    memo?.visibility ?? restored?.visibility ?? preferences.defaultVisibility,
   )
   const [space, setSpace] = useState<string | null>(
     memo?.spaceId ?? spaceId ?? restored?.spaceId ?? null,
@@ -127,7 +150,10 @@ export function MemoComposer({
     initialLocation ?? memo?.location ?? restored?.location ?? null,
   )
   const [locationOpen, setLocationOpen] = useState(false)
-  const [attachmentIds, setAttachmentIds] = useState<string[]>(restored?.attachmentIds ?? [])
+  const [attachmentIds, setAttachmentIds] = useState<string[]>([...initialAttachmentIds])
+  const [attachmentItems, setAttachmentItems] = useState<ComposerAttachment[]>(
+    memo?.attachments ?? initialAttachmentIds.map((id) => ({ id, filename: t('memos.composer.attachment_fallback'), mime: 'application/octet-stream' })),
+  )
   const [createdAt, setCreatedAt] = useState(startingCreatedAt)
   const [updatedAt, setUpdatedAt] = useState(startingUpdatedAt)
   const [updatedAtEdited, setUpdatedAtEdited] = useState(false)
@@ -135,10 +161,12 @@ export function MemoComposer({
   const [showPreview, setShowPreview] = useState(false)
   const [focusMode, setFocusMode] = useState(false)
   const [timeOpen, setTimeOpen] = useState(false)
-  const [uploading, setUploading] = useState<UploadingFile[]>([])
+  const [uploadTasks, setUploadTasks] = useState<UploadTask[]>([])
   const [dragActive, setDragActive] = useState(false)
   const [attempted, setAttempted] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [sealOpen, setSealOpen] = useState(false)
+  const visibilityEditedRef = useRef(false)
   const recorder = useMemoRecorder()
   const [transcribing, setTranscribing] = useState(false)
   const transcribeAbort = useRef<AbortController | null>(null)
@@ -152,6 +180,8 @@ export function MemoComposer({
     return () => {
       mountedRef.current = false
       transcribeAbort.current?.abort()
+      for (const controller of uploadControllersRef.current) controller.abort()
+      uploadControllersRef.current.clear()
     }
   }, [])
 
@@ -173,6 +203,11 @@ export function MemoComposer({
     setSpace(spaceId)
   }, [memo, spaceId])
 
+  useEffect(() => {
+    if (editing || restored || visibilityEditedRef.current) return
+    setVisibility(preferences.defaultVisibility)
+  }, [editing, preferences.defaultVisibility, restored])
+
   const { clearDraft } = useMemoDraft({
     userId,
     scope,
@@ -187,10 +222,12 @@ export function MemoComposer({
   const byteLength = useMemo(() => new TextEncoder().encode(text).length, [text])
   const isEmpty = text.trim().length === 0
   const tooLarge = byteLength > MEMO_CONTENT_MAX_BYTES
-  const sealedTooLarge = editing && Boolean(memo?.encrypted) && byteLength > MEMO_ENCRYPTED_CONTENT_MAX_BYTES
-  const uploadPending = uploading.length > 0
+  const sealTooLarge = byteLength > MEMO_ENCRYPTED_CONTENT_MAX_BYTES
+  const sealedTooLarge = editing && Boolean(memo?.encrypted) && sealTooLarge
+  const uploadPending = uploadTasks.some((task) => task.status === 'uploading')
   const saveDisabled = saving || uploadPending || transcribing || tooLarge || sealedTooLarge
     || isEmpty || Boolean(conflictHere)
+  const sealDisabled = saveDisabled || sealTooLarge
   const disabledReason = tooLarge
     ? t('memos.composer.too_large')
     : sealedTooLarge
@@ -311,13 +348,15 @@ export function MemoComposer({
 
   const uploadOne = async (
     file: File,
-    motion: MemoMotionAssignment | null = null,
+    motion: MemoMotionAssignment | null,
+    controller: AbortController,
   ): Promise<boolean> => {
     let attachment: MemoAttachment | null = null
     try {
       const prepared = await prepareMemoAttachment(file, {
         saveMediaMetadata: preferences.saveMediaMetadata,
       })
+      if (controller.signal.aborted || !mountedRef.current) return false
       const uploaded = await memosApi.attachments.upload({
         file: prepared.file,
         thumbnail: prepared.thumbnail,
@@ -325,27 +364,130 @@ export function MemoComposer({
         memoId: memo?.id ?? null,
         motionGroupId: motion?.groupId ?? null,
         motionRole: motion?.role ?? null,
-      })
+      }, controller.signal)
       attachment = uploaded
+      if (controller.signal.aborted || !mountedRef.current) {
+        await rollbackComposerAttachment(uploaded.id)
+        return false
+      }
       if (motion?.role !== 'video') appendSnippet(attachmentMarkdown(uploaded))
       attachmentIdsRef.current = [...attachmentIdsRef.current, uploaded.id]
       setAttachmentIds((current) => [...current, uploaded.id])
+      setAttachmentItems((current) => [...current, { id: uploaded.id, filename: uploaded.filename, mime: uploaded.mime }])
       return true
     } catch (error) {
-      if (attachment) {
-        try {
-          await memosApi.attachments.delete(attachment.id)
-        } catch (cleanupError) {
-          console.warn('[inkstone] Could not roll back a failed memo attachment insertion', cleanupError)
-        }
-      }
-      useUi.getState().toast({
-        title: t('memos.composer.upload_failed', { name: file.name }),
-        description: memoErrorMessage(error),
-        tone: 'danger',
-      })
-      return false
+      if (attachment) await rollbackComposerAttachment(attachment.id)
+      if (controller.signal.aborted || !mountedRef.current || memoIsAbortError(error)) return false
+      throw error
     }
+  }
+
+  const runUpload = async (task: UploadTask): Promise<boolean> => {
+    uploadControllersRef.current.add(task.controller)
+    uploadingRef.current += 1
+    setUploadTasks((current) => current.some((item) => item.key === task.key)
+      ? current.map((item) => item.key === task.key
+        ? { ...task, status: 'uploading', error: null }
+        : item)
+      : [...current, { ...task, status: 'uploading', error: null }])
+    let uploaded = false
+    try {
+      uploaded = await uploadOne(task.file, task.motion, task.controller)
+      if (mountedRef.current && uploaded) {
+        setUploadTasks((current) => current.filter((item) => item.key !== task.key))
+      }
+    } catch (error) {
+      if (mountedRef.current && !task.controller.signal.aborted && !memoIsAbortError(error)) {
+        const message = memoErrorMessage(error)
+        setUploadTasks((current) => current.map((item) => item.key === task.key
+          ? { ...item, status: 'error', error: message }
+          : item))
+        useUi.getState().toast({
+          title: t('memos.composer.upload_failed', { name: task.name }),
+          description: message,
+          tone: 'danger',
+        })
+      }
+    } finally {
+      uploadControllersRef.current.delete(task.controller)
+      uploadingRef.current -= 1
+      if (mountedRef.current && task.controller.signal.aborted) {
+        setUploadTasks((current) => current.filter((item) => item.key !== task.key))
+      }
+    }
+    return uploaded
+  }
+
+  const startUpload = (file: File, motion: MemoMotionAssignment | null): Promise<boolean> => {
+    const task: UploadTask = {
+      key: ++uploadKey.current,
+      name: file.name,
+      file,
+      motion,
+      controller: new AbortController(),
+      status: 'uploading',
+      error: null,
+    }
+    return runUpload(task)
+  }
+
+  const retryUpload = (task: UploadTask): void => {
+    if (saving || task.status !== 'error') return
+    void runUpload({ ...task, controller: new AbortController(), status: 'uploading', error: null })
+  }
+
+  const cancelUpload = (task: UploadTask): void => {
+    task.controller.abort()
+    if (mountedRef.current) {
+      setUploadTasks((current) => current.filter((item) => item.key !== task.key))
+    }
+  }
+
+  const moveAttachment = (id: string, direction: -1 | 1): void => {
+    const ids = [...attachmentIdsRef.current]
+    const index = ids.indexOf(id)
+    const target = index + direction
+    if (index < 0 || target < 0 || target >= ids.length) return
+    const first = ids[index]!
+    ids[index] = ids[target]!
+    ids[target] = first
+    attachmentIdsRef.current = ids
+    setAttachmentIds(ids)
+    setAttachmentItems((current) => {
+      const items = [...current]
+      const from = items.findIndex((item) => item.id === id)
+      const to = from + direction
+      if (from < 0 || to < 0 || to >= items.length) return current
+      const first = items[from]!
+      items[from] = items[to]!
+      items[to] = first
+      return items
+    })
+  }
+
+  const removeAttachment = (id: string): void => {
+    const item = attachmentItems.find((entry) => entry.id === id)
+    attachmentIdsRef.current = attachmentIdsRef.current.filter((entry) => entry !== id)
+    setAttachmentIds(attachmentIdsRef.current)
+    setAttachmentItems((current) => current.filter((entry) => entry.id !== id))
+    if (item) {
+      const markdown = attachmentMarkdown({ ...item, url: `${MEMOS_API_PREFIX}/files/${encodeURIComponent(id)}` })
+      setText((current) => current.split(markdown).join('').replace(/\n{3,}/g, '\n\n'))
+    }
+    if (editing) {
+      removedAttachmentIdsRef.current = [...new Set([...removedAttachmentIdsRef.current, id])]
+    } else {
+      void memosApi.attachments.delete(id).catch((error: unknown) => {
+        useUi.getState().toast({ title: t('memos.composer.attachment_remove_failed'), description: memoErrorMessage(error), tone: 'warning' })
+      })
+    }
+  }
+
+  const cancelComposer = (): void => {
+    for (const controller of uploadControllersRef.current) controller.abort()
+    uploadControllersRef.current.clear()
+    if (mountedRef.current) setUploadTasks([])
+    onCancel?.()
   }
 
   const uploadFiles = async (files: File[]): Promise<void> => {
@@ -365,70 +507,88 @@ export function MemoComposer({
       accepted.push(file)
     }
     const pairing = await pairMemoMotionFiles(accepted)
+    if (!mountedRef.current) return
     const failedGroups = new Set<string>()
     for (const file of pairing.files) {
+      if (!mountedRef.current) return
       const motion = pairing.assignments.get(file) ?? null
       if (motion?.role === 'video' && failedGroups.has(motion.groupId)) continue
-      const key = ++uploadKey.current
-      uploadingRef.current += 1
-      setUploading((current) => [...current, { key, name: file.name }])
-      try {
-        const uploaded = await uploadOne(file, motion)
-        if (!uploaded && motion?.role === 'still') failedGroups.add(motion.groupId)
-      } finally {
-        uploadingRef.current -= 1
-        setUploading((current) => current.filter((item) => item.key !== key))
-      }
+      const uploaded = await startUpload(file, motion)
+      if (!uploaded && motion?.role === 'still') failedGroups.add(motion.groupId)
     }
   }
 
-  const submit = async (): Promise<void> => {
+  const submit = async (sealPassphrase?: string): Promise<void> => {
     setAttempted(true)
     setSaveError(null)
     if (saving || uploadingRef.current > 0 || transcribing || tooLarge || sealedTooLarge
       || isEmpty || conflictHere) return
+    if (sealPassphrase && sealTooLarge) throw new Error(t('memos.cipher.too_large'))
     setSaving(true)
     const state = useMemos.getState()
     let saved: Memo | null
-    if (memo) {
-      let input: MemoPatchInput
-      if (memo.encrypted) {
-        const passphrase = useMemoLock.getState().passphrase
-        if (!passphrase) {
-          setSaving(false)
-          const message = t('memos.cipher.session_locked')
-          setSaveError(message)
-          useUi.getState().toast({ title: message, tone: 'warning' })
-          return
+    let newSeal: MemoSeal | null = null
+    try {
+      if (memo) {
+        let input: MemoPatchInput
+        if (memo.encrypted) {
+          if (!memoHasSession(memo.id)) {
+            setSaving(false)
+            const message = t('memos.cipher.session_locked')
+            setSaveError(message)
+            useUi.getState().toast({ title: message, tone: 'warning' })
+            return
+          }
+          const contentCipher = await sealMemoBody(memo.id, text)
+          input = {
+            rev: revRef.current,
+            encrypted: true,
+            contentCipher,
+            tags: scanMemoTags(text),
+            attachmentIds: attachmentIdsRef.current,
+          }
+        } else {
+          input = { rev: revRef.current, content: text }
+          const changed = attachmentIdsRef.current.length !== initialAttachmentIdsRef.current.length
+            || attachmentIdsRef.current.some((id, index) => id !== initialAttachmentIdsRef.current[index])
+          if (changed) input.attachmentIds = [...attachmentIdsRef.current]
         }
-        const contentCipher = await (await NoteLockSession.create(passphrase)).seal(text)
-        input = {
-          rev: revRef.current,
-          encrypted: true,
-          contentCipher,
-          tags: scanMemoTags(text),
-          attachmentIds: attachmentIdsRef.current,
-        }
+        if (visibility !== memo.visibility) input.visibility = visibility
+        if (space !== memo.spaceId) input.spaceId = space
+        if (createdAt !== memo.createdAt) input.createdAt = createdAt
+        if (updatedAt !== memo.updatedAt) input.updatedAt = updatedAt
+        if (!sameLocation(location, memo.location)) input.location = location
+        saved = await state.patch(memo.id, input)
       } else {
-        input = { rev: revRef.current, content: text }
+        const input: MemoCreateInput = {
+          content: text,
+          visibility,
+          spaceId: space,
+          location,
+          createdAt,
+          updatedAt,
+        }
+        if (attachmentIdsRef.current.length > 0) input.attachmentIds = attachmentIdsRef.current
+        if (sealPassphrase) {
+          newSeal = await createMemoSeal(sealPassphrase, text)
+          input.content = ''
+          input.encrypted = true
+          input.contentCipher = newSeal.contentCipher
+          input.tags = scanMemoTags(text)
+        }
+        saved = await state.create(input)
       }
-      if (visibility !== memo.visibility) input.visibility = visibility
-      if (space !== memo.spaceId) input.spaceId = space
-      if (createdAt !== memo.createdAt) input.createdAt = createdAt
-      if (updatedAt !== memo.updatedAt) input.updatedAt = updatedAt
-      if (!sameLocation(location, memo.location)) input.location = location
-      saved = await state.patch(memo.id, input)
-    } else {
-      const input: MemoCreateInput = {
-        content: text,
-        visibility,
-        spaceId: space,
-        location,
-        createdAt,
-        updatedAt,
-      }
-      if (attachmentIdsRef.current.length > 0) input.attachmentIds = attachmentIdsRef.current
-      saved = await state.create(input)
+    } catch (error) {
+      setSaving(false)
+      const message = memoErrorMessage(error)
+      setSaveError(message)
+      useUi.getState().toast({
+        title: t('memos.composer.failed'),
+        description: message,
+        tone: 'danger',
+      })
+      if (sealPassphrase) throw error
+      return
     }
     setSaving(false)
     if (!saved) {
@@ -441,11 +601,34 @@ export function MemoComposer({
           description: message,
           tone: 'danger',
         })
+        if (sealPassphrase) throw new Error(message)
       }
       return
     }
     revRef.current = saved.rev
+    if (editing && removedAttachmentIdsRef.current.length > 0) {
+      const removed = removedAttachmentIdsRef.current
+      removedAttachmentIdsRef.current = []
+      await Promise.all(removed.map(async (id) => {
+        try {
+          await memosApi.attachments.delete(id)
+        } catch (error) {
+          useUi.getState().toast({
+            title: t('memos.composer.attachment_cleanup_failed'),
+            description: memoErrorMessage(error),
+            tone: 'warning',
+          })
+        }
+      }))
+    }
+    initialAttachmentIdsRef.current = saved.attachments.map((attachment) => attachment.id)
+    attachmentIdsRef.current = [...initialAttachmentIdsRef.current]
+    setAttachmentIds([...initialAttachmentIdsRef.current])
+    setAttachmentItems(saved.attachments)
     if (memo?.encrypted) useMemoLock.getState().lock(memo.id)
+    if (newSeal && sealPassphrase) {
+      useMemoLock.getState().rememberMemoSession(saved.id, newSeal.session, sealPassphrase)
+    }
     useUi.getState().toast({
       title: t(editing ? 'memos.composer.saved' : 'memos.composer.created'),
       tone: 'success',
@@ -454,7 +637,10 @@ export function MemoComposer({
       clearDraft()
       setText('')
       attachmentIdsRef.current = []
+      initialAttachmentIdsRef.current = []
       setAttachmentIds([])
+      setAttachmentItems([])
+      setUploadTasks([])
       const now = Math.floor(Date.now() / 1000)
       setCreatedAt(now)
       setUpdatedAt(now)
@@ -462,6 +648,7 @@ export function MemoComposer({
       setLocation(null)
       setAttempted(false)
       setShowPreview(false)
+      setSealOpen(false)
     }
     onSaved?.(saved)
   }
@@ -495,7 +682,7 @@ export function MemoComposer({
     <form
       onSubmit={onSubmit}
       className={cn(
-        'rounded-[var(--r-lg)] border bg-[var(--bg-surface)] p-2.5 shadow-sm',
+        'rounded-[var(--r-lg)] border bg-[var(--bg-surface)] p-2.5 shadow-[var(--shadow-sm)]',
         dragActive ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)]',
       )}
       data-memo-composer=""
@@ -555,16 +742,66 @@ export function MemoComposer({
           ) : null}
         </div>
       ) : null}
-      {uploading.length > 0 ? (
-        <div
-          role="status"
-          aria-live="polite"
-          className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]"
-        >
-          <Spinner size={12} />
-          <span className="min-w-0 truncate">
-            {t('memos.composer.uploading', { name: uploading.map((file) => file.name).join(', ') })}
-          </span>
+      {attachmentItems.length > 0 ? (
+        <ul className="mt-1.5 space-y-1" aria-label={t('memos.composer.attachments')} data-memo-composer-attachments="">
+          {attachmentItems.map((item, index) => (
+            <li key={item.id} className="flex min-w-0 items-center gap-1.5 rounded-[var(--r-sm)] bg-[var(--bg-inset)] px-1.5 py-1">
+              <Paperclip size={12} aria-hidden="true" className="shrink-0 text-[var(--text-quaternary)]" />
+              <span className="min-w-0 flex-1 truncate text-[length:var(--text-11)] text-[var(--text-secondary)]">{item.filename}</span>
+              <TooltipIconButton
+                label={t('memos.composer.attachment_move_up')}
+                size="xs"
+                disabled={index === 0}
+                onClick={() => moveAttachment(item.id, -1)}
+              >
+                <ChevronLeft size={12} />
+              </TooltipIconButton>
+              <TooltipIconButton
+                label={t('memos.composer.attachment_move_down')}
+                size="xs"
+                disabled={index === attachmentItems.length - 1}
+                onClick={() => moveAttachment(item.id, 1)}
+              >
+                <ChevronRight size={12} />
+              </TooltipIconButton>
+              <TooltipIconButton label={t('memos.composer.attachment_remove')} size="xs" onClick={() => removeAttachment(item.id)}>
+                <X size={12} />
+              </TooltipIconButton>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {uploadTasks.length > 0 ? (
+        <div className="mt-1.5 space-y-1" aria-live="polite">
+          {uploadTasks.map((task) => (
+            <div
+              key={task.key}
+              role={task.status === 'error' ? 'alert' : 'status'}
+              className="flex min-w-0 items-center gap-1.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]"
+            >
+              {task.status === 'uploading' ? <Spinner size={12} /> : null}
+              <span className="min-w-0 flex-1 truncate">
+                {task.status === 'error'
+                  ? t('memos.composer.upload_failed', { name: task.name })
+                  : t('memos.composer.uploading', { name: task.name })}
+              </span>
+              {task.status === 'error' ? (
+                <>
+                  <span className="text-[length:var(--text-10-5)] text-[var(--danger)]">{task.error}</span>
+                  <Button size="sm" variant="ghost" className="h-7 px-1.5" onClick={() => retryUpload(task)}>
+                    {t('memos.common.retry')}
+                  </Button>
+                </>
+              ) : null}
+              <TooltipIconButton
+                label={t('memos.composer.cancel')}
+                size="xs"
+                onClick={() => cancelUpload(task)}
+              >
+                <X size={11} />
+              </TooltipIconButton>
+            </div>
+          ))}
         </div>
       ) : null}
       {conflictHere ? (
@@ -594,10 +831,11 @@ export function MemoComposer({
           aria-label={t('memos.composer.visibility')}
           value={visibility}
           onChange={(event) => {
+            visibilityEditedRef.current = true
             const next = MEMO_VISIBILITIES.find((value) => value === event.target.value)
             if (next) setVisibility(next)
           }}
-          className="h-8 w-24 text-[length:var(--text-11-5)] md:h-7"
+          className="h-11 w-24 text-[length:var(--text-11-5)] md:h-7"
         >
           {MEMO_VISIBILITIES.map((value) => (
             <option key={value} value={value}>{t(VISIBILITY_KEYS[value])}</option>
@@ -607,7 +845,7 @@ export function MemoComposer({
           aria-label={t('memos.composer.space')}
           value={space ?? ''}
           onChange={(event) => setSpace(event.target.value || null)}
-          className="h-8 w-28 text-[length:var(--text-11-5)] md:h-7"
+          className="h-11 w-28 text-[length:var(--text-11-5)] md:h-7"
         >
           <option value="">{t('memos.composer.space_none')}</option>
           {spaces.status === 'error' ? (
@@ -634,18 +872,18 @@ export function MemoComposer({
           </TooltipIconButton>
         </span>
         {timeOpen ? (
-          <div className="flex min-w-0 flex-col gap-1">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <span className="w-20 shrink-0 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+          <div className="flex w-full min-w-0 flex-col gap-1 sm:w-auto">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span className="w-full shrink-0 text-[length:var(--text-10-5)] text-[var(--text-quaternary)] sm:w-20">
                 {t('memos.composer.created_at')}
               </span>
               <DatePicker
                 label={t('memos.composer.created_at')}
                 value={createdDateValue}
                 onChange={setCreatedDate}
-                className="w-36"
+                className="min-w-0 flex-1 sm:flex-none sm:w-36"
               />
-              <span className="block w-24">
+              <span className="block w-24 shrink-0">
                 <TimeField
                   label={t('memos.composer.created_at')}
                   value={createdTimeValue}
@@ -653,15 +891,15 @@ export function MemoComposer({
                 />
               </span>
             </div>
-            <div className="flex min-w-0 items-center gap-1.5">
-              <span className="w-20 shrink-0 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span className="w-full shrink-0 text-[length:var(--text-10-5)] text-[var(--text-quaternary)] sm:w-20">
                 {t('memos.composer.updated_at')}
               </span>
               <DatePicker
                 label={t('memos.composer.updated_at')}
                 value={updatedDateValue}
                 onChange={setUpdatedDate}
-                className="w-36"
+                className="min-w-0 flex-1 sm:flex-none sm:w-36"
               />
               <span className="block w-24">
                 <TimeField
@@ -673,7 +911,10 @@ export function MemoComposer({
             </div>
           </div>
         ) : null}
-        <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        <div
+          data-memo-composer-actions=""
+          className="ml-auto flex w-full min-w-0 flex-wrap items-center justify-end gap-0.5 sm:w-auto sm:flex-nowrap"
+        >
           <TooltipIconButton
             label={t(
               recorder.status === 'recording' || recorder.status === 'stopping'
@@ -727,8 +968,20 @@ export function MemoComposer({
           >
             {focusMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
           </TooltipIconButton>
+          {!editing ? (
+            <TooltipIconButton
+              label={t('memos.cipher.seal')}
+              disabledHint={sealTooLarge ? t('memos.cipher.too_large') : undefined}
+              size="sm"
+              active={sealOpen}
+              disabled={sealDisabled}
+              onClick={() => setSealOpen(true)}
+            >
+              <Lock size={14} />
+            </TooltipIconButton>
+          ) : null}
           {onCancel ? (
-            <Button size="sm" variant="ghost" disabled={saving} onClick={onCancel}>
+            <Button size="sm" variant="ghost" className="h-11 md:h-7" disabled={saving} onClick={cancelComposer}>
               {t('memos.composer.cancel')}
             </Button>
           ) : null}
@@ -737,6 +990,7 @@ export function MemoComposer({
             type="submit"
             size="sm"
             variant="primary"
+            className="h-11 md:h-7"
             loading={saving}
             disabled={saveDisabled}
             aria-describedby={disabledReason ? reasonId : undefined}
@@ -788,6 +1042,15 @@ export function MemoComposer({
     />
   ) : null
 
+  const sealDialog = !editing ? (
+    <MemoPassphraseDialog
+      open={sealOpen}
+      mode="seal"
+      onClose={() => setSealOpen(false)}
+      onSubmit={(value) => submit(value)}
+    />
+  ) : null
+
   if (focusMode) {
     return (
       <Modal
@@ -799,8 +1062,9 @@ export function MemoComposer({
       >
         {form}
         {locationPicker}
+        {sealDialog}
       </Modal>
     )
   }
-  return <>{form}{locationPicker}</>
+  return <>{form}{locationPicker}{sealDialog}</>
 }

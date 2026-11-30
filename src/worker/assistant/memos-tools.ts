@@ -14,6 +14,7 @@
 import { MEMO_VISIBILITIES, type Memo, type MemoVisibility } from '@shared/memos/types'
 import { MemosStore, type MemoAttachmentObjectRef } from '../memos/store'
 import { deleteMemoObjects } from '../memos/cleanup'
+import { dispatchMemoWebhookEvent } from '../memos/webhooks'
 import { listSpaces, spaceBelongsToUser } from '../memos/spaces'
 import { ToolError, type ToolContext, type ToolDefinition } from './tool-contract'
 
@@ -350,9 +351,11 @@ export const MEMOS_TOOLS: ToolDefinition[] = [
       const visibility = visibilityOf(args.visibility)
       const memo = await store.create({
         content,
+        source: 'assistant',
         ...(visibility ? { visibility } : {}),
         ...(spaceId !== undefined ? { spaceId } : {}),
       })
+      await dispatchMemoWebhookEvent(ctx.env, ctx.store.userId, 'memos.memo.created', memo, ctx.origin)
       return { created: presentMemo(memo) }
     },
   },
@@ -384,7 +387,8 @@ export const MEMOS_TOOLS: ToolDefinition[] = [
       if (!parent) throw new ToolError('This memo no longer exists.')
       const body = typeof args.content === 'string' ? args.content.trim() : ''
       if (!body) throw new ToolError('This comment has no content.')
-      const comment = await store.create({ content: body, parentId: parent.id })
+      const comment = await store.create({ content: body, parentId: parent.id, source: 'assistant' })
+      await dispatchMemoWebhookEvent(ctx.env, ctx.store.userId, 'memos.memo.comment.created', comment, ctx.origin)
       return { comment: presentComment(comment) }
     },
   },
@@ -431,6 +435,7 @@ export const MEMOS_TOOLS: ToolDefinition[] = [
         if (!result) continue
         deleted++
         objects.push(...result.attachmentObjects)
+        await dispatchMemoWebhookEvent(ctx.env, ctx.store.userId, 'memos.memo.deleted', memo, ctx.origin)
       }
       if (!deleted) throw new ToolError('Those memos no longer exist.')
       if (objects.length) await deleteMemoObjects(ctx.env, objects)

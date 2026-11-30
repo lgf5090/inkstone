@@ -25,6 +25,9 @@ export interface MemoFilterRecord {
   hasTaskList: boolean
   hasIncompleteTasks: boolean
   hasLocation: boolean
+  hasImage: boolean
+  hasAudio: boolean
+  source: string
   createdAt: number
   updatedAt: number
 }
@@ -145,6 +148,12 @@ class Evaluator {
         return record.hasCode
       case 'has_location':
         return record.hasLocation
+      case 'has_image':
+        return record.hasImage
+      case 'has_audio':
+        return record.hasAudio
+      case 'source':
+        return record.source
       case 'created_ts':
         return record.createdAt
       case 'updated_ts':

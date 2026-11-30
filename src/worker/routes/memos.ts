@@ -18,7 +18,10 @@ import { ApiError } from '../lib/errors'
 import { isValidId } from '../lib/id'
 import { JSON_BODY_LIMITS, clampInt, readJson } from '../lib/request'
 import { requireMemoUser } from '../memos/auth'
+import { listMemoChanges } from '../memos/changes'
 import { scheduleMemoObjectCleanup } from '../memos/cleanup'
+import { listMemoVersions, restoreMemoVersion } from '../memos/history'
+import { listMemoTrash } from '../memos/trash'
 import {
   MemosStore,
   type MemoCommentFields,
@@ -113,6 +116,22 @@ memoListRoutes.use('*', requireMemoUser)
 
 memoListRoutes.get('/', async (c) => c.json(await memoStore(c).list(listOptions(c))))
 
+memoListRoutes.get('/changes', async (c) => {
+  const rawSince = c.req.query('since') ?? '0'
+  const since = Number(rawSince)
+  if (!Number.isSafeInteger(since) || since < 0) throw ApiError.badRequest('since must be a non-negative integer')
+  return c.json(await listMemoChanges(c.env.DB, c.get('userId'), since))
+})
+
+memoListRoutes.get('/trash', async (c) => {
+  return c.json(await listMemoTrash(
+    c.env.DB,
+    c.get('userId'),
+    c.req.query('cursor') || undefined,
+    clampInt(c.req.query('limit'), 1, MEMO_MAX_PAGE_SIZE, MEMO_PAGE_SIZE),
+  ))
+})
+
 memoListRoutes.post('/', async (c) => {
   const body = await readJson<MemoCreateFields>(c, JSON_BODY_LIMITS.note)
   const memo = await memoStore(c).create(body)
@@ -142,8 +161,10 @@ memoListRoutes.patch('/:id', async (c) => {
 
 memoListRoutes.delete('/:id', async (c) => {
   const id = memoId(c)
-  const memo = await memoStore(c).get(id)
-  const result = await memoStore(c).delete(id)
+  const purge = c.req.query('purge')
+  if (purge !== undefined && purge !== '1') throw ApiError.badRequest('purge must be 1')
+  const memo = purge === '1' ? null : await memoStore(c).get(id)
+  const result = purge === '1' ? await memoStore(c).purge(id) : await memoStore(c).delete(id)
   if (!result) throw ApiError.notFound('Memo not found')
   if (result.attachmentObjects.length) {
     scheduleMemoObjectCleanup(c, result.attachmentObjects)
@@ -155,6 +176,22 @@ memoListRoutes.delete('/:id', async (c) => {
 memoListRoutes.post('/:id/restore', async (c) => {
   const memo = await memoStore(c).restore(memoId(c))
   if (!memo) throw ApiError.notFound('Memo not found')
+  scheduleMemoWebhook(c, 'memos.memo.updated', memo)
+  return c.json(memo)
+})
+
+memoListRoutes.get('/:id/versions', async (c) => {
+  const versions = await listMemoVersions(c.env.DB, c.get('userId'), memoId(c))
+  if (!versions) throw ApiError.notFound('Memo not found')
+  return c.json({ versions })
+})
+
+memoListRoutes.post('/:id/versions/:versionId/restore', async (c) => {
+  const versionId = c.req.param('versionId')
+  if (!isValidId(versionId)) throw ApiError.notFound('Version not found')
+  const memo = await restoreMemoVersion(c.env.DB, c.get('userId'), memoId(c), versionId)
+  if (!memo) throw ApiError.notFound('Memo not found')
+  scheduleMemoWebhook(c, 'memos.memo.updated', memo)
   return c.json(memo)
 })
 

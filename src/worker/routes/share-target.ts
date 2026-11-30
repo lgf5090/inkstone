@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { LIMITS } from '@shared/constants'
+import { MEMOS_APP_PATH } from '@shared/memos/constants'
 import { isHttpUrl } from '@shared/nav/model'
 import { countText, deriveExcerpt } from '@shared/markdown-utils'
 import { truncateText } from '@shared/text-utils'
@@ -13,6 +14,7 @@ import { broadcastCursor, scheduleFtsDrain } from '../lib/notify'
 import { assertContentSize, readFormDataWithinLimit } from '../lib/request'
 import { requireAuth } from '../middleware/auth'
 import { NotesStore } from '../notes/store'
+import { MemosStore } from '../memos/store'
 import { scheduleAiDrainForNote } from '../mcp/ai-search'
 import type { AppBindings } from '../env'
 
@@ -40,7 +42,11 @@ shareTargetRoutes.post('/', requireAuth, async (c) => {
 
   const userId = c.get('userId')
   const target = c.req.query('target') ?? 'note'
-  if (target !== 'note' && target !== 'todo' && target !== 'nav') throw ApiError.badRequest('Unknown share target')
+  if (target !== 'note' && target !== 'todo' && target !== 'nav' && target !== 'memo') throw ApiError.badRequest('Unknown share target')
+  if (target === 'memo') {
+    const memo = await new MemosStore(c.env.DB, userId).create({ content, source: 'share' })
+    return c.redirect(`${MEMOS_APP_PATH}/m/${memo.id}`, 303)
+  }
   const title = sharedTitle || truncateText(sharedText.split('\n')[0] || sharedUrl, LIMITS.titleMaxLength)
   if (target === 'nav') {
     const url = sharedUrl || (isHttpUrl(sharedText.trim()) ? sharedText.trim() : '')

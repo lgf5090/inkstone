@@ -1,5 +1,7 @@
 import {
   MEMO_WEBHOOK_MAX_BYTES,
+  MEMO_WEBHOOK_MAX_ATTEMPTS,
+  MEMO_WEBHOOK_RETENTION_SECONDS,
   MEMO_WEBHOOK_SECRET_PREFIX,
   MEMO_WEBHOOK_TIMEOUT_MS,
 } from '@shared/memos/constants'
@@ -47,6 +49,23 @@ interface WebhookRow {
   secret_ciphertext: string
   created_at: number
   updated_at: number
+}
+
+interface DeliveryRow {
+  id: string
+  webhook_id: string
+  activity_type: string
+  payload: string
+  message_id: string
+  attempts: number
+  next_attempt_at: number
+  status: string
+  last_error: string
+  claim_token: string
+  lease_until: number
+  created_at: number
+  url: string | null
+  secret_ciphertext: string | null
 }
 
 const WEBHOOK_COLUMNS = 'id, title, url, secret_ciphertext, created_at, updated_at'
@@ -198,6 +217,11 @@ export async function deleteMemoWebhook(
     .prepare('DELETE FROM memos_webhooks WHERE id = ?1 AND user_id = ?2')
     .bind(id, userId)
     .run()
+  if (meta.changes > 0) {
+    await db.prepare('DELETE FROM memos_webhook_deliveries WHERE webhook_id = ?1 AND user_id = ?2')
+      .bind(id, userId)
+      .run()
+  }
   return meta.changes > 0
 }
 
@@ -248,56 +272,152 @@ async function signMemoWebhook(
   return `${SIGNATURE_VERSION},${toBase64(signature)}`
 }
 
-function createMessageId(): string {
-  return `msg_${toBase64Url(crypto.getRandomValues(new Uint8Array(MESSAGE_ID_BYTES)))}`
-}
-
 function memoPageUrl(origin: string, memoId: string): string {
   return `${origin.replace(/\/+$/, '')}/memos/m/${memoId}`
 }
 
-async function deliverMemoWebhook(env: Env, row: WebhookRow, body: string): Promise<void> {
-  try {
-    const secret = await decryptMemoWebhookSecret(env, row.id, row.secret_ciphertext)
-    if (!secret) {
-      console.warn(`[inkstone] Memo webhook ${row.id} has no readable signing secret; delivery skipped`)
-      return
+async function deliverMemoWebhook(env: Env, deliveryId: string, now: number): Promise<boolean> {
+  const claimToken = toBase64Url(crypto.getRandomValues(new Uint8Array(16)))
+  const claimed = await env.DB.prepare(
+    `UPDATE memos_webhook_deliveries
+        SET claim_token = ?2, lease_until = ?3
+      WHERE id = ?1 AND status = 'pending' AND next_attempt_at <= ?4
+        AND (claim_token = '' OR lease_until <= ?4)
+      RETURNING id`,
+  )
+    .bind(deliveryId, claimToken, now + 60, now)
+    .first<{ id: string }>()
+  if (!claimed) return false
+  const row = await env.DB.prepare(
+    `SELECT d.*, w.url, w.secret_ciphertext
+       FROM memos_webhook_deliveries d
+       LEFT JOIN memos_webhooks w ON w.id = d.webhook_id AND w.user_id = d.user_id
+      WHERE d.id = ?1`,
+  )
+    .bind(deliveryId)
+    .first<DeliveryRow>()
+  if (!row) return false
+
+  let error = ''
+  if (!row.url || !row.secret_ciphertext) {
+    error = 'Webhook is no longer active'
+  } else {
+    const target = checkTarget(row.url)
+    if (!target.url || target.url.protocol !== 'https:') {
+      error = 'Webhook target is not reachable'
+    } else {
+      try {
+        const secret = await decryptMemoWebhookSecret(env, row.webhook_id, row.secret_ciphertext)
+        if (!secret) throw new Error('Webhook signing secret is unavailable')
+        const timestamp = now
+        const signature = await signMemoWebhook(secret, row.message_id, timestamp, row.payload)
+        const response = await outbound(row.url, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'user-agent': 'Inkstone-Memos-Webhook/1',
+            'webhook-id': row.message_id,
+            'webhook-timestamp': String(timestamp),
+            'webhook-signature': signature,
+          },
+          body: row.payload,
+          timeoutMs: MEMO_WEBHOOK_TIMEOUT_MS,
+          maxBytes: MEMO_WEBHOOK_MAX_BYTES,
+        })
+        error = response.ok ? '' : String(response.status || response.error || 'Webhook delivery failed')
+      } catch (cause) {
+        error = cause instanceof Error ? cause.message : String(cause)
+      }
     }
-    const messageId = createMessageId()
-    const timestamp = nowSeconds()
-    const signature = await signMemoWebhook(secret, messageId, timestamp, body)
-    const response = await outbound(row.url, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'user-agent': 'Inkstone-Memos-Webhook/1',
-        'webhook-id': messageId,
-        'webhook-timestamp': String(timestamp),
-        'webhook-signature': signature,
-      },
-      body,
-      timeoutMs: MEMO_WEBHOOK_TIMEOUT_MS,
-      maxBytes: MEMO_WEBHOOK_MAX_BYTES,
-    })
-    if (!response.ok) {
-      console.warn(
-        `[inkstone] Memo webhook ${row.id} delivery failed: ${response.status || response.error}`,
-      )
-    }
-  } catch (error) {
-    // Best-effort by design: a webhook that cannot be reached must not make the memo write disappear,
-    // and there is no retry queue, so the row id and the reason are all the record that will exist.
-    console.warn(`[inkstone] Memo webhook ${row.id} delivery failed:`, error)
   }
+
+  const attempts = row.attempts + 1
+  const status = !error ? 'delivered' : attempts >= MEMO_WEBHOOK_MAX_ATTEMPTS ? 'failed' : 'pending'
+  const retryDelay = Math.min(6 * 60 * 60, 30 * 2 ** attempts)
+  await env.DB.prepare(
+    `UPDATE memos_webhook_deliveries
+        SET attempts = ?1, status = ?2, last_error = ?3, next_attempt_at = ?4,
+            claim_token = '', lease_until = 0
+      WHERE id = ?5 AND claim_token = ?6 AND status = 'pending'`,
+  )
+    .bind(attempts, status, error.slice(0, 240), now + retryDelay, deliveryId, claimToken)
+    .run()
+  if (error) console.warn(`[inkstone] Memo webhook ${row.webhook_id} delivery failed: ${error}`)
+  return true
 }
 
-/**
- * Deliver one memo activity to every webhook the account owns.
- *
- * The caller runs this through `waitUntil`: the mutation has already been committed and answered, and
- * the delivery is not allowed to change that answer. Failures reach the log by webhook id only, never
- * with the secret or the memo body.
- */
+export async function drainMemoWebhookDeliveries(
+  db: D1Database,
+  env: Env,
+  now: number,
+  limit = 20,
+): Promise<number> {
+  const { results } = await db
+    .prepare(
+      `SELECT id FROM memos_webhook_deliveries
+        WHERE status = 'pending' AND next_attempt_at <= ?1
+          AND (claim_token = '' OR lease_until <= ?1)
+        ORDER BY next_attempt_at, id LIMIT ?2`,
+    )
+    .bind(now, Math.max(1, Math.min(100, limit)))
+    .all<{ id: string }>()
+  let processed = 0
+  for (const row of results) {
+    try {
+      if (await deliverMemoWebhook(env, row.id, now)) processed += 1
+    } catch (cause) {
+      console.warn('[inkstone] memo webhook drain failed:', cause instanceof Error ? cause.message : cause)
+    }
+  }
+  await db.prepare("DELETE FROM memos_webhook_deliveries WHERE status IN ('delivered', 'failed') AND created_at < ?1")
+    .bind(now - MEMO_WEBHOOK_RETENTION_SECONDS)
+    .run()
+  return processed
+}
+
+export async function listMemoWebhookDeliveries(
+  db: D1Database,
+  userId: string,
+  webhookId: string,
+): Promise<Array<{ id: string; activityType: string; status: string; attempts: number; lastError: string; createdAt: number }>> {
+  const { results } = await db
+    .prepare(
+      `SELECT id, activity_type, status, attempts, last_error, created_at
+         FROM memos_webhook_deliveries
+        WHERE user_id = ?1 AND webhook_id = ?2
+        ORDER BY created_at DESC, id DESC LIMIT 50`,
+    )
+    .bind(userId, webhookId)
+    .all<{ id: string; activity_type: string; status: string; attempts: number; last_error: string; created_at: number }>()
+  return results.map((row) => ({
+    id: row.id,
+    activityType: row.activity_type,
+    status: row.status,
+    attempts: row.attempts,
+    lastError: row.last_error,
+    createdAt: row.created_at,
+  }))
+}
+
+export async function retryMemoWebhookDelivery(
+  db: D1Database,
+  userId: string,
+  webhookId: string,
+  deliveryId: string,
+): Promise<boolean> {
+  const { meta } = await db
+    .prepare(
+      `UPDATE memos_webhook_deliveries
+          SET status = 'pending', attempts = 0, next_attempt_at = ?3, last_error = '',
+              claim_token = '', lease_until = 0
+        WHERE id = ?1 AND user_id = ?2 AND webhook_id = ?4 AND status = 'failed'`,
+    )
+    .bind(deliveryId, userId, nowSeconds(), webhookId)
+    .run()
+  return meta.changes > 0
+}
+
+/** Deliver one memo activity to every webhook the account owns. */
 export async function dispatchMemoWebhookEvent(
   env: Env,
   userId: string,
@@ -320,10 +440,19 @@ export async function dispatchMemoWebhookEvent(
       memo,
     }
     const body = JSON.stringify(payload)
-    await Promise.all(rows.map((row) => deliverMemoWebhook(env, row, body)))
+    const now = nowSeconds()
+    const statements = rows.map((row) => {
+      const id = newId()
+      return env.DB.prepare(
+        `INSERT INTO memos_webhook_deliveries
+           (id, user_id, webhook_id, activity_type, payload, message_id, attempts,
+            next_attempt_at, status, last_error, claim_token, lease_until, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, 'pending', '', '', 0, ?7)`,
+      ).bind(id, userId, row.id, activityType, body, `msg_${toBase64Url(crypto.getRandomValues(new Uint8Array(MESSAGE_ID_BYTES)))}`, now)
+    })
+    await env.DB.batch(statements)
+    await drainMemoWebhookDeliveries(env.DB, env, now, rows.length)
   } catch (error) {
-    // The mutation already answered; a failure to even list the targets belongs in the log beside the
-    // delivery failures, not in the response.
     console.warn(`[inkstone] Memo webhooks for user ${userId} could not be dispatched:`, error)
   }
 }

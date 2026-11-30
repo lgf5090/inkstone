@@ -105,13 +105,31 @@ export function MemoCalendarPage({ onOpenMemo }: MemoCalendarPageProps): ReactEl
     [selection.year, selection.month, timeZone],
   )
   const monthMemos = useMemoResource(
-    (signal) => memosApi.list({
-      filter: memoCreatedRangeFilter(range.start, range.end),
-      limit: MEMO_MAX_PAGE_SIZE,
-      orderBy: 'created',
-      order: 'asc',
-      spaceId,
-    }, signal),
+    async (signal) => {
+      const items: Memo[] = []
+      const seen = new Set<string>()
+      const seenCursors = new Set<string>()
+      let cursor: string | null = null
+      do {
+        const page = await memosApi.list({
+          filter: memoCreatedRangeFilter(range.start, range.end),
+          limit: MEMO_MAX_PAGE_SIZE,
+          orderBy: 'created',
+          order: 'asc',
+          spaceId,
+          cursor,
+        }, signal)
+        for (const memo of page.items) {
+          if (seen.has(memo.id)) continue
+          seen.add(memo.id)
+          items.push(memo)
+        }
+        cursor = page.nextCursor
+        if (cursor && seenCursors.has(cursor)) throw new Error('Memo calendar pagination repeated a cursor')
+        if (cursor) seenCursors.add(cursor)
+      } while (cursor && !signal.aborted)
+      return { items, nextCursor: null }
+    },
     [range.start, range.end, spaceId, listRevision],
   )
   const stats = useMemoResource(
@@ -166,9 +184,6 @@ export function MemoCalendarPage({ onOpenMemo }: MemoCalendarPageProps): ReactEl
     || (monthMemos.status === 'loading' && monthCount === 0)
   const listFailed = monthMemos.status === 'error' && monthCount === 0
   const monthEmpty = monthMemos.status === 'ready' && monthCount === 0
-  const truncated = monthMemos.status === 'ready'
-    && monthCount > 0
-    && Boolean(monthMemos.data?.nextCursor)
   const monthLabel = useMemo(
     () => new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'long' })
       .format(new Date(selection.year, selection.month - 1, 1)),
@@ -286,7 +301,7 @@ export function MemoCalendarPage({ onOpenMemo }: MemoCalendarPageProps): ReactEl
             <section
               aria-labelledby={monthHeadingId}
               aria-busy={listLoading || stats.status === 'loading'}
-              className="min-w-0 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 shadow-sm"
+              className="min-w-0 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 shadow-[var(--shadow-sm)]"
             >
               <div className="flex flex-wrap items-center gap-1.5">
                 <TooltipIconButton
@@ -332,12 +347,13 @@ export function MemoCalendarPage({ onOpenMemo }: MemoCalendarPageProps): ReactEl
                   onRetry={monthMemos.reload}
                 />
               ) : null}
-              <div
-                role="grid"
-                aria-label={t('memos.calendar.grid_label', { month: monthLabel })}
-                onKeyDown={handleGridKeyDown}
-                className="mt-2 select-none"
-              >
+              <div className="mt-2 overflow-x-auto pb-1">
+                <div
+                  role="grid"
+                  aria-label={t('memos.calendar.grid_label', { month: monthLabel })}
+                  onKeyDown={handleGridKeyDown}
+                  className="min-w-[320px] select-none sm:min-w-0"
+                >
                 <div role="row" className="grid grid-cols-7 gap-[var(--sp-0-5)]">
                   {weekdayLabels.map((label, index) => (
                     <div
@@ -404,6 +420,7 @@ export function MemoCalendarPage({ onOpenMemo }: MemoCalendarPageProps): ReactEl
                   </div>
                 ))}
               </div>
+              </div>
               <div
                 aria-hidden="true"
                 className="mt-2 flex items-center justify-end gap-1 text-[length:var(--text-9)] text-[var(--text-quaternary)]"
@@ -418,18 +435,10 @@ export function MemoCalendarPage({ onOpenMemo }: MemoCalendarPageProps): ReactEl
                 ))}
                 <span>{t('memos.calendar.heat_more')}</span>
               </div>
-              {truncated ? (
-                <p
-                  role="status"
-                  className="mt-1 text-[length:var(--text-10-5)] leading-relaxed text-[var(--text-quaternary)]"
-                >
-                  {t('memos.calendar.truncated')}
-                </p>
-              ) : null}
             </section>
             <section
               aria-labelledby={dayHeadingId}
-              className="min-w-0 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 shadow-sm"
+              className="min-w-0 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 shadow-[var(--shadow-sm)]"
             >
               <div className="flex flex-wrap items-center gap-2">
                 <div className="min-w-0 flex-1">

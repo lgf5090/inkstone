@@ -18,6 +18,7 @@ import { makeD1 } from './doubles/d1-sqlite'
 import { testBindings } from './doubles/bindings'
 
 const MEMOS_MIGRATION_VERSION = 145
+const MEMOS_FTS_MIGRATION_VERSION = 559
 
 function tablesOf(sqlite: DatabaseSync): Set<string> {
   const rows = sqlite.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all() as Array<{ name: string }>
@@ -91,6 +92,22 @@ describe('the memos tables', () => {
   })
 })
 
+describe('migration 559', () => {
+  it('rebuilds FTS rows without duplicating an existing index', async () => {
+    const sqlite = await installed()
+    sqlite.prepare(`INSERT INTO memos_items (id, user_id, content, visibility, state, created_at, updated_at)
+      VALUES ('m1', 'u1', 'searchable memo', 'private', 'normal', 1, 1)`).run()
+    expect((sqlite.prepare('SELECT COUNT(*) AS n FROM memos_fts').get() as { n: number }).n).toBe(1)
+
+    sqlite.exec(`DELETE FROM schema_migrations WHERE version = ${MEMOS_FTS_MIGRATION_VERSION}`)
+    await reboot(sqlite)
+
+    expect((sqlite.prepare('SELECT COUNT(*) AS n FROM memos_fts').get() as { n: number }).n).toBe(1)
+    expect(columnsOf(sqlite, 'memos_items').has('content_search')).toBe(false)
+    expect(migrationVersions(sqlite).filter((version) => version === MEMOS_FTS_MIGRATION_VERSION)).toHaveLength(1)
+  })
+})
+
 describe('migration 145', () => {
   it('builds the memos schema on its own', () => {
     const sqlite = new DatabaseSync(':memory:')
@@ -127,7 +144,8 @@ describe('migration 145', () => {
     await reboot(sqlite)
 
     expect(tablesOf(sqlite).has('memos_items')).toBe(true)
-    expect(columnsOf(sqlite, 'memos_items').has('content_search')).toBe(true)
+    expect(tablesOf(sqlite).has('memos_fts')).toBe(true)
+    expect(columnsOf(sqlite, 'memos_items').has('content_search')).toBe(false)
     for (const index of MEMOS_REQUIRED_INDEXES.filter((name) => name.startsWith('idx_memos_user_') || name === 'idx_memos_parent' || name === 'idx_memos_public')) {
       expect(indexesOf(sqlite).has(index)).toBe(true)
     }

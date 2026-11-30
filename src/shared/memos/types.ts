@@ -5,6 +5,7 @@ export type MemoVisibility = (typeof MEMO_VISIBILITIES)[number]
 
 export const MEMO_STATES = ['normal', 'archived'] as const
 export type MemoState = (typeof MEMO_STATES)[number]
+export type MemoSource = 'web' | 'share' | 'api' | 'import' | 'assistant'
 
 export const MEMO_ORDER_FIELDS = ['created', 'updated'] as const
 export type MemoOrderField = (typeof MEMO_ORDER_FIELDS)[number]
@@ -120,6 +121,8 @@ export interface Memo {
   rev: number
   createdAt: number
   updatedAt: number
+  source?: MemoSource
+  wordCount?: number
   /**
    * The body was sealed in the browser. `content` is empty on the server, and `contentCipher` carries
    * the sealed value only on the owner's own API; public/share/export/assistant paths never receive it.
@@ -148,6 +151,47 @@ export interface MemoListResponse {
   nextCursor: string | null
 }
 
+export interface MemoTrashEntry {
+  id: string
+  content: string
+  snippet: string
+  encrypted: boolean
+  deletedAt: number
+  createdAt: number
+  updatedAt: number
+}
+
+export interface MemoTrashPage {
+  items: MemoTrashEntry[]
+  nextCursor: string | null
+}
+
+export interface MemoVersion {
+  id: string
+  rev: number
+  createdAt: number
+  encrypted: boolean
+  preview: string
+}
+
+export interface MemoTagRewriteResult {
+  updated: number
+  encryptedSkipped: number
+  deleted: number
+}
+
+export interface MemoReviewResponse extends MemoListResponse {
+  date: string
+  todayCount: number
+}
+
+export type MemoBatchAction = 'archive' | 'restore' | 'trash' | 'move' | 'tag'
+
+export interface MemoBatchResult {
+  updated: number
+  failed: number
+}
+
 export interface MemoCreateInput {
   id?: string
   content: string
@@ -162,6 +206,7 @@ export interface MemoCreateInput {
   /** Seal `contentCipher` instead of `content`; the server then stores no plaintext body. */
   encrypted?: boolean
   contentCipher?: string
+  source?: MemoSource
   /** Tags computed in the browser, because a sealed body cannot be scanned on the server. */
   tags?: string[]
 }
@@ -180,6 +225,7 @@ export interface MemoPatchInput {
   updatedAt?: number
   encrypted?: boolean
   contentCipher?: string
+  source?: MemoSource
   tags?: string[]
 }
 
@@ -311,11 +357,11 @@ export interface MemoDraft {
 /**
  * What a Memos access token may reach.
  *
- * `memos` is the default and covers the memo data an automation needs. `owner` additionally reaches
+ * `read` covers GET requests only. `memos` covers ordinary memo data. `owner` additionally reaches
  * the token ledger and the account archive, which a leaked automation credential must not be able to
  * use to renew itself or to take the whole account with it.
  */
-export type MemoTokenScope = 'memos' | 'owner'
+export type MemoTokenScope = 'read' | 'memos' | 'owner'
 
 export interface MemoToken {
   id: string
@@ -394,6 +440,12 @@ export interface MemoImportReport {
   failed: number
   failures: MemoImportIssue[]
   warnings: MemoImportIssue[]
+}
+
+export interface MemoImportCommitReport extends MemoImportReport {
+  status: 'committing' | 'completed'
+  cursor: number
+  total: number
 }
 
 export interface MemoImportSession {

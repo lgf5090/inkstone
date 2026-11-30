@@ -244,7 +244,7 @@ describe('the memo composer', () => {
     const input = view.container.querySelector<HTMLInputElement>('input[type="file"]')
     expect(input).not.toBeNull()
     await chooseFiles(input!, [new File(['x'], 'photo.png', { type: 'image/png' })])
-    expect(api.attachments.upload).toHaveBeenCalledWith(expect.objectContaining({ memoId: null }))
+    expect(api.attachments.upload).toHaveBeenCalledWith(expect.objectContaining({ memoId: null }), expect.any(AbortSignal))
     expect(editorText(view.container)).toContain('![photo.png](/api/memos/files/att-1)')
     const submit = [...view.container.querySelectorAll('button')].find((button) => button.textContent?.includes(t('memos.composer.save')))
     click(submit!)
@@ -342,6 +342,32 @@ describe('the reaction bar', () => {
     expect(api.reactions.upsert).toHaveBeenCalledWith(item.id, { type: '👍' })
     expect(chip!.getAttribute('aria-pressed')).toBe('true')
     expect(chip!.textContent).toContain('2')
+  })
+
+  it('serializes reaction writes so one failed toggle does not roll back another', async () => {
+    const item = memo({ reactions: [
+      { type: '👍', count: 1, reacted: false },
+      { type: '🎉', count: 1, reacted: false },
+    ] })
+    api.reactions.upsert
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ reactions: [
+        { type: '👍', count: 1, reacted: false },
+        { type: '🎉', count: 2, reacted: true },
+      ] })
+    api.reactions.list.mockResolvedValue({ reactions: item.reactions })
+    view = renderElement(createElement(MemoReactions, { memo: item }))
+    await flush()
+    const chips = ['👍', '🎉'].map((emoji) => [...view!.container.querySelectorAll<HTMLButtonElement>('button')]
+      .find((button) => button.getAttribute('aria-label') === t('memos.reactions.react_with', { emoji }))!)
+    click(chips[0]!)
+    click(chips[1]!)
+    await flush()
+    expect(api.reactions.upsert).toHaveBeenCalledTimes(2)
+    expect(api.reactions.list).toHaveBeenCalledWith(item.id)
+    expect(chips[0]!.getAttribute('aria-pressed')).toBe('false')
+    expect(chips[1]!.getAttribute('aria-pressed')).toBe('true')
+    expect(chips[1]!.textContent).toContain('2')
   })
 
   it('draws reactions read-only on an archived memo', () => {

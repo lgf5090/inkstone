@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { CornerDownRight } from 'lucide-react'
 import { MEMOS_APP_PATH } from '@shared/memos/constants'
 import type { Memo } from '@shared/memos/types'
@@ -21,15 +21,25 @@ export function MemoInboxPage(): ReactElement {
   const [cursor, setCursor] = useState<string | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
   const [moreError, setMoreError] = useState<string | null>(null)
+  const loadTicket = useRef(0)
   const resource = useMemoResource(
     (signal) => memosApi.list({ commentsOnly: true, limit: INBOX_PAGE, orderBy: 'created', order: 'desc' }, signal),
     [revision],
   )
-  const items = [...(resource.data?.items ?? []), ...more]
+  useEffect(() => {
+    loadTicket.current += 1
+    setMore([])
+    setCursor(null)
+    setLoadingMore(false)
+    setMoreError(null)
+  }, [revision])
+  const firstPageIds = new Set((resource.data?.items ?? []).map((comment) => comment.id))
+  const items = [...(resource.data?.items ?? []), ...more.filter((comment) => !firstPageIds.has(comment.id))]
   const nextCursor = cursor ?? resource.data?.nextCursor ?? null
 
   const loadMore = useCallback(async (): Promise<void> => {
     if (!nextCursor || loadingMore) return
+    const ticket = ++loadTicket.current
     setLoadingMore(true)
     setMoreError(null)
     try {
@@ -40,13 +50,14 @@ export function MemoInboxPage(): ReactElement {
         order: 'desc',
         cursor: nextCursor,
       })
+      if (ticket !== loadTicket.current) return
       setMore((current) => [...current, ...page.items])
       setCursor(page.nextCursor)
     } catch (error) {
-      if (memoIsAbortError(error)) return
+      if (ticket !== loadTicket.current || memoIsAbortError(error)) return
       setMoreError(memoErrorMessage(error))
     } finally {
-      setLoadingMore(false)
+      if (ticket === loadTicket.current) setLoadingMore(false)
     }
   }, [loadingMore, nextCursor])
 
@@ -93,7 +104,7 @@ export function MemoInboxPage(): ReactElement {
             {items.map((comment) => (
               <li
                 key={comment.id}
-                className="rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-sm"
+                className="rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-[var(--shadow-sm)]"
               >
                 <header className="flex items-center gap-1.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
                   <CornerDownRight size={12} aria-hidden="true" />

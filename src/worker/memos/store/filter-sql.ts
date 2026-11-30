@@ -12,6 +12,7 @@
  */
 import type { MemoFilterBinaryOperator, MemoFilterNode } from '@shared/memos/filter'
 import { parseDurationSeconds, parseTimestampSeconds } from '@shared/memos/filter/datetime'
+import { MEMO_AUDIO_ATTACHMENT_SQL, MEMO_IMAGE_ATTACHMENT_SQL } from '../attachment-classification'
 
 export interface MemoFilterSql {
   sql: string
@@ -25,7 +26,7 @@ export interface MemoFilterSqlPlan {
   pushdown: MemoFilterSql | null
 }
 
-const TEXT_SEARCH = 'i.content_search'
+const TEXT_SEARCH = 'i.content'
 
 function combine(parts: readonly (MemoFilterSql | null)[], operator: 'AND' | 'OR'): MemoFilterSql | null {
   const present = parts.filter((part): part is MemoFilterSql => part !== null)
@@ -62,6 +63,8 @@ function column(node: MemoFilterNode): Value | null {
   switch (node.name) {
     case 'content':
       return { sql: 'i.content', params: [], kind: 'string' }
+    case 'source':
+      return { sql: 'i.source', params: [], kind: 'string' }
     case 'visibility':
       return { sql: 'i.visibility', params: [], kind: 'string' }
     case 'pinned':
@@ -187,7 +190,7 @@ function equality(
       if (typeof literal !== 'string') return null
       const value = literal.startsWith('spaces/') ? literal.slice('spaces/'.length) : null
       if (value === null) return { sql: negate ? '1' : '0', params: [] }
-      return { sql: `(i.space_id ${negate ? '<>' : '='} ?)`, params: [value] }
+      return { sql: negate ? '(i.space_id IS NULL OR i.space_id <> ?)' : '(i.space_id = ?)', params: [value] }
     }
   }
   if (left.kind === 'number' && right.sql === '?') {
@@ -235,8 +238,8 @@ function tagComparison(
   if (values.some((value) => typeof value !== 'string')) return null
   if (!values.length) return { sql: '0', params: [] }
   return {
-    sql: `EXISTS (SELECT 1 FROM memos_tags t WHERE t.memo_id = i.id AND t.tag IN (${values.map(() => '?').join(', ')}))`,
-    params: values,
+    sql: 'EXISTS (SELECT 1 FROM memos_tags t WHERE t.memo_id = i.id AND t.tag IN (SELECT value FROM json_each(?)))',
+    params: [JSON.stringify(values)],
   }
 }
 
@@ -256,11 +259,14 @@ function stringCall(node: MemoFilterNode, now: number): MemoFilterSql | null {
   if (!needle) return { sql: '1', params: [] }
   switch (node.method) {
     case 'contains':
-      return { sql: `(instr(${TEXT_SEARCH}, ?) > 0)`, params: [needle] }
+      if (needle.length < 3) return { sql: `(instr(lower(${TEXT_SEARCH}), ?) > 0)`, params: [needle] }
+      return {
+        sql: 'EXISTS(SELECT 1 FROM memos_fts WHERE memos_fts MATCH ? AND id = i.id)',
+        params: [`"${needle.replace(/"/g, '""')}"`],
+      }
     case 'startsWith':
-      return { sql: `(instr(${TEXT_SEARCH}, ?) = 1)`, params: [needle] }
     case 'endsWith':
-      return { sql: `(substr(${TEXT_SEARCH}, -length(?)) = ?)`, params: [needle, needle] }
+      return null
     default:
       // `matches` is a regular expression; SQLite has no equivalent here, so the evaluator keeps it.
       return null
@@ -279,14 +285,14 @@ function tagSetCall(node: MemoFilterNode, now: number): MemoFilterSql | null {
     if (node.method === 'contains') {
       if (!values.length) return { sql: '1', params: [] }
       return {
-        sql: `(${values.map(() => 'EXISTS (SELECT 1 FROM memos_tags t WHERE t.memo_id = i.id AND t.tag = ?)').join(' AND ')})`,
-        params: values,
+        sql: '(SELECT COUNT(*) FROM memos_tags t WHERE t.memo_id = i.id AND t.tag IN (SELECT value FROM json_each(?))) = ?',
+        params: [JSON.stringify(values), values.length],
       }
     }
     if (node.method === 'intersects') {
       if (!values.length) return { sql: '0', params: [] }
-      const sql = `EXISTS (SELECT 1 FROM memos_tags t WHERE t.memo_id = i.id AND t.tag IN (${values.map(() => '?').join(', ')}))`
-      return { sql, params: values }
+      const sql = 'EXISTS (SELECT 1 FROM memos_tags t WHERE t.memo_id = i.id AND t.tag IN (SELECT value FROM json_each(?)))'
+      return { sql, params: [JSON.stringify(values)] }
     }
     return null
   }
@@ -349,6 +355,10 @@ function booleanOf(node: MemoFilterNode, now: number, viewerId: string): MemoFil
         const value = column(node)
         return value ? { sql: `(${value.sql} = 1)`, params: [] } : null
       }
+      case 'has_image':
+        return { sql: `EXISTS(SELECT 1 FROM memos_attachments a WHERE a.memo_id = i.id AND ${MEMO_IMAGE_ATTACHMENT_SQL})`, params: [] }
+      case 'has_audio':
+        return { sql: `EXISTS(SELECT 1 FROM memos_attachments a WHERE a.memo_id = i.id AND ${MEMO_AUDIO_ATTACHMENT_SQL})`, params: [] }
       default:
         return null
     }

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Memo, MemoLocation } from '@shared/memos/types'
+import { MEMO_PREFERENCES_DEFAULTS } from '@shared/memos/constants'
+import type { Memo, MemoAttachment, MemoLocation } from '@shared/memos/types'
 import { initI18n, t } from '../../../lib/i18n'
 import { renderElement, type RenderedElement } from '../../../lib/test-render'
 import { useUi } from '../../../store/ui'
@@ -58,6 +59,22 @@ function memo(overrides: Partial<Memo> = {}): Memo {
     createdAt: BASE,
     updatedAt: BASE,
     ...overrides,
+  }
+}
+
+function attachment(id: string, filename: string): MemoAttachment {
+  return {
+    id,
+    filename,
+    mime: 'text/plain',
+    size: 4,
+    width: null,
+    height: null,
+    url: `/api/memos/files/${id}`,
+    thumbnailUrl: null,
+    motion: null,
+    mediaMetadata: null,
+    createdAt: BASE,
   }
 }
 
@@ -130,6 +147,7 @@ beforeEach(async () => {
   })
   api.create.mockResolvedValue(memo({ id: 'new-memo', content: 'hello' }))
   api.patch.mockResolvedValue(memo())
+  api.attachments.delete.mockResolvedValue({ ok: true })
 })
 
 afterEach(() => {
@@ -139,6 +157,44 @@ afterEach(() => {
 })
 
 describe('the memo composer times', () => {
+  it('reorders and removes attachments before patching the memo', async () => {
+    const first = attachment('a'.repeat(26), 'first.txt')
+    const second = attachment('b'.repeat(26), 'second.txt')
+    view = renderElement(createElement(MemoComposer, { memo: memo({ attachments: [first, second] }) }))
+    await flush()
+    expect(view.container.querySelectorAll('[data-memo-composer-attachments] li')).toHaveLength(2)
+    click(buttonLabelled(view.container, t('memos.composer.attachment_move_down')))
+    click(buttonLabelled(view.container, t('memos.composer.attachment_remove')))
+    click(buttonNamed(t('memos.composer.save')))
+    await flush()
+    expect(api.patch).toHaveBeenCalledWith('memo-1', expect.objectContaining({ attachmentIds: [first.id] }))
+    expect(api.attachments.delete).toHaveBeenCalledWith(second.id)
+  })
+
+  it('keeps composer actions wrapping inside a narrow viewport', async () => {
+    view = renderElement(createElement(MemoComposer, { initialContent: 'hello' }))
+    await flush()
+
+    const actions = view.container.querySelector<HTMLElement>('[data-memo-composer-actions]')
+    expect(actions).not.toBeNull()
+    expect(actions?.classList.contains('w-full')).toBe(true)
+    expect(actions?.classList.contains('flex-wrap')).toBe(true)
+    expect(actions?.classList.contains('sm:w-auto')).toBe(true)
+    expect(actions?.contains(buttonNamed(t('memos.composer.save')))).toBe(true)
+    expect(buttonNamed(t('memos.composer.save')).classList.contains('h-11')).toBe(true)
+  })
+
+  it('uses the configured default visibility for a new memo', async () => {
+    api.preferences.get.mockResolvedValue({ ...MEMO_PREFERENCES_DEFAULTS, defaultVisibility: 'public' })
+    view = renderElement(createElement(MemoComposer, { initialContent: 'hello' }))
+    await flush()
+    const visibility = view.container.querySelector<HTMLSelectElement>('select[aria-label="' + t('memos.composer.visibility') + '"]')
+    expect(visibility?.value).toBe('public')
+    click(buttonNamed(t('memos.composer.save')))
+    await flush()
+    expect(api.create).toHaveBeenCalledWith(expect.objectContaining({ content: 'hello', visibility: 'public' }))
+  })
+
   it('creates a memo with both times, syncing updatedAt until it is edited directly', async () => {
     saveMemoDraft('guest', memoComposerDraftScope(null), { content: 'hello', visibility: 'private' })
     view = renderElement(createElement(MemoComposer, { initialCreatedAt: BASE }))

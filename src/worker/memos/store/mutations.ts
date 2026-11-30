@@ -12,6 +12,7 @@ import {
   parseId,
   parseIdList,
   parseLocation,
+  parseMemoSource,
   parseNullableId,
   parseRev,
   parseState,
@@ -49,6 +50,7 @@ export interface MemoCreateFields {
   updatedAt?: unknown
   encrypted?: unknown
   contentCipher?: unknown
+  source?: unknown
   tags?: unknown
 }
 
@@ -66,6 +68,7 @@ export interface MemoPatchFields {
   updatedAt?: unknown
   encrypted?: unknown
   contentCipher?: unknown
+  source?: unknown
   tags?: unknown
 }
 
@@ -97,6 +100,7 @@ export async function createMemo(
     throw ApiError.badRequest('contentCipher is required when encrypted is true')
   }
   const sealed = encrypted ? parseContentCipher(fields.contentCipher) : ''
+  const source = parseMemoSource(fields.source)
   // The plaintext that accompanies a seal is only a size check; the row keeps the ciphertext alone.
   if (encrypted && fields.content !== undefined) parseEncryptedContent(fields.content)
   const content = encrypted ? '' : parseContent(fields.content)
@@ -145,14 +149,16 @@ export async function createMemo(
     db
       .prepare(
         `INSERT INTO memos_items (
-           id, user_id, space_id, parent_id, content, content_search, title, snippet,
+           id, user_id, space_id, parent_id, content, title, snippet,
            visibility, state, pinned, has_link, has_code, has_task_list, has_incomplete_tasks,
            has_location, location_placeholder, latitude, longitude, encrypted, content_cipher,
            rev, created_at, updated_at
-         ) VALUES (
-           ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'normal', 0, ?10, ?11, ?12, ?13,
-           ?14, ?15, ?16, ?17, ?18, ?19, 1, ?20, ?21
-         )`,
+         ) SELECT
+           ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'normal', 0, ?9, ?10, ?11, ?12,
+           ?13, ?14, ?15, ?16, ?17, ?18, 1, ?19, ?20
+         WHERE NOT EXISTS (SELECT 1 FROM memos_items WHERE id = ?1)
+           AND (SELECT COUNT(*) FROM memos_attachments a JOIN json_each(?21) j ON j.value = a.id
+                 WHERE a.user_id = ?2 AND a.memo_id IS NULL) = ?22`,
       )
       .bind(
         id,
@@ -160,7 +166,6 @@ export async function createMemo(
         spaceId,
         parent?.id ?? null,
         content,
-        derived.contentSearch,
         derived.title,
         derived.snippet,
         visibility,
@@ -176,34 +181,47 @@ export async function createMemo(
         sealed,
         createdAt,
         updatedAt,
+        JSON.stringify(attachmentIds),
+        attachmentIds.length,
       ),
+    db
+      .prepare('UPDATE memos_items SET source = ?2, word_count = ?3 WHERE id = ?1 AND user_id = ?4')
+      .bind(id, source, encrypted ? 0 : derived.wordCount, userId),
     ...derived.tags.map((tag) =>
       db
-        .prepare('INSERT OR IGNORE INTO memos_tags (memo_id, tag) VALUES (?1, ?2)')
-        .bind(id, tag),
+        .prepare('INSERT OR IGNORE INTO memos_tags (memo_id, tag) SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM memos_items WHERE id = ?1 AND user_id = ?3)')
+        .bind(id, tag, userId),
     ),
     ...relatedMemoIds.map((relatedMemoId) =>
       db
         .prepare(
-          'INSERT OR IGNORE INTO memos_relations (memo_id, related_memo_id, created_at) VALUES (?1, ?2, ?3)',
+          `INSERT OR IGNORE INTO memos_relations (memo_id, related_memo_id, created_at)
+           SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM memos_items WHERE id = ?1 AND user_id = ?4)`,
         )
-        .bind(id, relatedMemoId, changeAt),
+        .bind(id, relatedMemoId, changeAt, userId),
     ),
-    ...attachmentIds.map((attachmentId) =>
+    ...attachmentIds.map((attachmentId, index) =>
       db
         .prepare(
           `UPDATE memos_attachments
-              SET memo_id = ?1, updated_at = ?2
-            WHERE id = ?3 AND user_id = ?4 AND (memo_id IS NULL OR memo_id = ?1)`,
+              SET memo_id = ?1, updated_at = ?2, position = ?3
+            WHERE id = ?4 AND user_id = ?5 AND (memo_id IS NULL OR memo_id = ?1)
+              AND EXISTS (SELECT 1 FROM memos_items WHERE id = ?1 AND user_id = ?5)`,
         )
-        .bind(id, changeAt, attachmentId, userId),
+        .bind(id, changeAt, index + 1, attachmentId, userId),
     ),
     db
-      .prepare('INSERT INTO memos_changes (user_id, kind, memo_id, at) VALUES (?1, ?2, ?3, ?4)')
+      .prepare(`INSERT INTO memos_changes (user_id, kind, memo_id, at)
+                SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM memos_items WHERE id = ?3 AND user_id = ?1)`)
       .bind(userId, parent ? 'comment' : 'memo', id, changeAt),
   ]
 
-  await db.batch(statements)
+  const results = await db.batch(statements)
+  if (!results[0]?.meta.changes) {
+    throw ApiError.conflict(attachmentIds.length > 0
+      ? 'An attachment is already used by another memo'
+      : 'This memo id is already in use')
+  }
   return readBack(db, userId, id)
 }
 
@@ -226,6 +244,8 @@ export async function patchMemo(
     ? wasEncrypted
     : parseBoolean(fields.encrypted, 'encrypted')
   const encryptionChanged = encrypted !== wasEncrypted
+  const source = fields.source === undefined ? current.source : parseMemoSource(fields.source)
+  const sourceChanged = source !== current.source
 
   let content: string
   let contentCipher = current.content_cipher
@@ -308,12 +328,11 @@ export async function patchMemo(
   const nextRev = current.rev + 1
   const changeAt = nowSeconds()
 
-  // A sealed memo keeps none of the plaintext-derived metadata: no title, snippet, search text or
-  // feature flags that were computed before the seal. The tags are structure the reader chose to
-  // keep, so they survive unless the browser sent a new set.
+  // A sealed memo keeps none of the plaintext-derived metadata: no title, snippet or feature flags
+  // that were computed before the seal. The tags are structure the reader chose to keep, so they
+  // survive unless the browser sent a new set.
   const title = encrypted ? '' : derived?.title ?? current.title
   const snippet = encrypted ? '' : derived?.snippet ?? current.snippet
-  const contentSearch = encrypted ? '' : derived?.contentSearch ?? current.content_search
   const hasLink = encrypted ? false : (derived ? derived.hasLink : Boolean(current.has_link))
   const hasCode = encrypted ? false : (derived ? derived.hasCode : Boolean(current.has_code))
   const hasTaskList = encrypted ? false : (derived ? derived.hasTaskList : Boolean(current.has_task_list))
@@ -328,20 +347,38 @@ export async function patchMemo(
       WHERE id = ?${start} AND user_id = ?${start + 1} AND rev = ?${start + 2}
         AND content = ?${start + 3} AND updated_at = ?${start + 4})`
 
-  const statements: D1PreparedStatement[] = [
+  const statements: D1PreparedStatement[] = []
+  const snapshotContent = contentChanged || cipherChanged
+  if (snapshotContent) {
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO memos_versions (
+             id, user_id, memo_id, rev, content, content_cipher, encrypted, tags_json, created_at
+           )
+           SELECT ?1, ?2, id, rev, content, content_cipher, encrypted,
+                  COALESCE((SELECT json_group_array(tag) FROM memos_tags WHERE memo_id = id), '[]'), ?3
+             FROM memos_items
+            WHERE id = ?4 AND user_id = ?2 AND rev = ?5 AND deleted_at IS NULL`,
+        )
+        .bind(newId(), userId, changeAt, id, current.rev),
+    )
+  }
+  statements.push(
     db
       .prepare(
         `UPDATE memos_items
-            SET content = ?1, content_search = ?2, title = ?3, snippet = ?4, visibility = ?5,
-                state = ?6, pinned = ?7, has_link = ?8, has_code = ?9, has_task_list = ?10,
-                has_incomplete_tasks = ?11, has_location = ?12, location_placeholder = ?13,
-                latitude = ?14, longitude = ?15, rev = ?16, created_at = ?17, updated_at = ?18,
-                space_id = ?19, encrypted = ?20, content_cipher = ?21
-          WHERE id = ?22 AND user_id = ?23 AND rev = ?24`,
+            SET content = ?1, title = ?2, snippet = ?3, visibility = ?4,
+                state = ?5, pinned = ?6, has_link = ?7, has_code = ?8, has_task_list = ?9,
+                has_incomplete_tasks = ?10, has_location = ?11, location_placeholder = ?12,
+                latitude = ?13, longitude = ?14, rev = ?15, created_at = ?16, updated_at = ?17,
+                space_id = ?18, encrypted = ?19, content_cipher = ?20
+          WHERE id = ?21 AND user_id = ?22 AND rev = ?23
+            AND (SELECT COUNT(*) FROM memos_attachments a JOIN json_each(?24) j ON j.value = a.id
+                  WHERE a.user_id = ?22 AND (a.memo_id IS NULL OR a.memo_id = ?21)) = ?25`,
       )
       .bind(
         content,
-        contentSearch,
         title,
         snippet,
         visibility,
@@ -364,8 +401,10 @@ export async function patchMemo(
         id,
         userId,
         current.rev,
+        JSON.stringify(attachmentIdsToBind),
+        attachmentIdsToBind.length,
       ),
-  ]
+  )
 
   if (tagReplacement !== null) {
     statements.push(
@@ -408,30 +447,29 @@ export async function patchMemo(
           .bind(changeAt, userId, id, ...guardValues),
       )
     } else {
-      const placeholders = attachmentTargetIds.map((_, index) => `?${index + 4}`).join(', ')
       statements.push(
         db
           .prepare(
             `UPDATE memos_attachments
                 SET memo_id = NULL, updated_at = ?1
               WHERE user_id = ?2 AND memo_id = ?3
-                AND id NOT IN (${placeholders}) AND ${guard(4 + attachmentTargetIds.length)}`,
+                AND id NOT IN (SELECT value FROM json_each(?4)) AND ${guard(5)}`,
           )
-          .bind(changeAt, userId, id, ...attachmentTargetIds, ...guardValues),
+          .bind(changeAt, userId, id, JSON.stringify(attachmentTargetIds), ...guardValues),
       )
     }
   }
 
-  for (const attachmentId of attachmentIdsToBind) {
+  for (const [index, attachmentId] of attachmentIdsToBind.entries()) {
     statements.push(
       db
         .prepare(
           `UPDATE memos_attachments
-              SET memo_id = ?1, updated_at = ?2
-            WHERE user_id = ?3 AND id = ?4
-              AND (memo_id IS NULL OR memo_id = ?1) AND ${guard(5)}`,
+              SET memo_id = ?1, updated_at = ?2, position = ?3
+            WHERE user_id = ?4 AND id = ?5
+              AND (memo_id IS NULL OR memo_id = ?1) AND ${guard(6)}`,
         )
-        .bind(id, changeAt, userId, attachmentId, ...guardValues),
+        .bind(id, changeAt, index + 1, userId, attachmentId, ...guardValues),
     )
   }
 
@@ -443,9 +481,23 @@ export async function patchMemo(
       )
       .bind(userId, current.parent_id ? 'comment' : 'memo', id, changeAt, ...guardValues),
   )
+  if (snapshotContent) {
+    statements.push(
+      db
+        .prepare(`UPDATE memos_items SET word_count = ?2 WHERE id = ?1 AND ${guard(3)}`)
+        .bind(id, encrypted ? 0 : derived?.wordCount ?? current.word_count, ...guardValues),
+    )
+  }
+  if (sourceChanged) {
+    statements.push(
+      db
+        .prepare(`UPDATE memos_items SET source = ?2 WHERE id = ?1 AND ${guard(3)}`)
+        .bind(id, source, ...guardValues),
+    )
+  }
 
   const results = await db.batch(statements)
-  if (!results[0]?.meta.changes) {
+  if (!results[snapshotContent ? 1 : 0]?.meta.changes) {
     const latest = await readMemo(db, userId, id)
     return latest ? { status: 'conflict', current: latest } : { status: 'missing' }
   }
@@ -457,17 +509,19 @@ export async function restoreMemo(
   userId: string,
   id: string,
 ): Promise<Memo | null> {
-  const current = await loadMemoRow(db, userId, id)
+  const current = await loadMemoRow(db, userId, id, true)
   if (!current) return null
   const updatedAt = Math.max(nowSeconds(), current.updated_at + 1)
   await db.batch([
     db
       .prepare(
         `UPDATE memos_items
-            SET state = 'normal', rev = rev + 1, updated_at = ?3
-          WHERE id = ?1 AND user_id = ?2`,
+            SET deleted_at = NULL,
+                state = CASE WHEN ?3 = 1 AND parent_id IS NULL THEN 'normal' ELSE state END,
+                rev = rev + 1, updated_at = ?4
+          WHERE user_id = ?2 AND (id = ?1 OR parent_id = ?1)`,
       )
-      .bind(id, userId, updatedAt),
+      .bind(id, userId, current.deleted_at === null && current.parent_id === null ? 1 : 0, updatedAt),
     db
       .prepare('INSERT INTO memos_changes (user_id, kind, memo_id, at) VALUES (?1, ?2, ?3, ?4)')
       .bind(userId, current.parent_id ? 'comment' : 'memo', id, nowSeconds()),

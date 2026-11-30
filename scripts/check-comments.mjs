@@ -8212,20 +8212,18 @@ const allowed = new Map([
   ["src/client/features/memos/components/MemoQuickFind.tsx", [
     "/**\n * One dialog for both spellings of a lookup: plain words land in `q`, an expression lands in `filter`\n * only after the server's own validator accepts it.\n */",
   ]],
-  ["src/client/features/memos/media.ts", [
-    "/** Whether a link stays on this origin, so a share token must never be appended to it. */",
-  ]],
   ["src/client/features/memos/memo-envelope.test.ts", [
     "/** A body sealed by the deleted `memo-crypto.ts`, kept as literal bytes to prove old rows still open. */",
   ]],
   ["src/client/features/memos/memo-lock.ts", [
-    "/**\n * The passphrase the tab is currently using, and per-memo reveal timestamps.\n *\n * The passphrase lives in `sessionStorage`, not `localStorage`: closing the tab forgets it, and a\n * reader who shares a machine does not leave the key behind. Decrypted bodies are kept only in\n * memory, so a reload with a lost session storage can never render stale plaintext. This is a real\n * sealed-body scheme — the server never receives the passphrase or the plaintext — with the honest\n * caveat that a script running in this origin could read the session value, as it could read any\n * page.\n */",
     "/** memo id → epoch ms at which the reveal expires (0 = until the tab closes). */",
-    "// Private-mode storage refusal only costs the reader a passphrase re-entry; it is not a failure",
-    "// worth interrupting the unlock that is already visible.",
-    "// See writeJson: the unlock still works for this page even when storage is unavailable.",
     "/** The decrypted body when this memo is revealed, or null while it stays sealed. */",
-    "/**\n * Open a sealed memo with the shared envelope, keeping the two error messages the memo reader shows.\n *\n * The shared module distinguishes `wrong-password` from `invalid-envelope`; this layer maps those\n * back to the copy Memos already uses, so removing the private crypto module changes no visible text.\n */",
+    "/** The latest in-memory passphrase, used only as a hint by the existing reveal controls. */",
+    "/** Each memo owns the derived key that opened or created its sealed body. */",
+    "// Reveal timestamps are optional; the in-memory lock remains authoritative when storage refuses.",
+    "// Storage may be unavailable in private mode; no passphrase is read or written by this store.",
+    "/** Open a sealed memo with a one-off session, keeping the memo reader's established error copy. */",
+    "// Corrupt or unavailable session storage only discards optional reveal timestamps.",
   ]],
   ["src/client/features/memos/motion-photo.ts", [
     "/**\n * Pairs picked files that belong together before any upload starts.\n *\n * A Live Photo arrives as two files with one stem, and an Android Motion Photo carries its video\n * inside the JPEG. Both become one still/video group so the gallery can play the motion instead of\n * showing a second, separate attachment. Anything that does not pair uploads exactly as before.\n */",
@@ -33645,21 +33643,22 @@ const allowed = new Map([
     "/**\n * The plaintext ceiling for a memo that is going to be sealed. AES-GCM ciphertext plus its base64\n * envelope is about 1.4x the plaintext, and a D1 row is capped at 2 MB; keeping the encrypted form\n * well under that leaves room for tags, timestamps and the rest of the row.\n */",
     "/** The ceiling on a stored sealed value, including the version prefix, salt and nonce. */",
     "/** `<prefix><salt>:<nonce>:<ciphertext>` — the shared sealed-text prefix, so both features match. */",
+    "// D1 caps a row at 2 MB; plaintext and its search copy must fit with metadata.",
   ]],
   ["src/shared/memos/export.ts", [
-    "/** The body was sealed in the browser and is not part of this plaintext archive. */",
+    "/** The body is stored as a sealed envelope and requires the original passphrase to open. */",
   ]],
   ["src/shared/memos/map-endpoints.ts", [
     "/** External endpoints shared by the memo map client and the Worker CSP. */",
   ]],
   ["src/shared/memos/types.ts", [
-    "/**\n * What a Memos access token may reach.\n *\n * `memos` is the default and covers the memo data an automation needs. `owner` additionally reaches\n * the token ledger and the account archive, which a leaked automation credential must not be able to\n * use to renew itself or to take the whole account with it.\n */",
     "/**\n   * The body was sealed in the browser. `content` is empty on the server, and `contentCipher` carries\n   * the sealed value only on the owner's own API; public/share/export/assistant paths never receive it.\n   */",
     "/** Only replies/comments, newest first — the reader's inbox of replies on their own memos. */",
     "/** Seal `contentCipher` instead of `content`; the server then stores no plaintext body. */",
     "/** Tags computed in the browser, because a sealed body cannot be scanned on the server. */",
     "/** Minutes a revealed sealed memo stays visible; 0 keeps it visible until the tab closes. */",
     "/** Re-mask every sealed memo as soon as the reader moves to another Memos screen. */",
+    "/**\n * What a Memos access token may reach.\n *\n * `read` covers GET requests only. `memos` covers ordinary memo data. `owner` additionally reaches\n * the token ledger and the account archive, which a leaked automation credential must not be able to\n * use to renew itself or to take the whole account with it.\n */",
   ]],
   ["src/shared/music/api.ts", [
     "/** Wire shapes for `/api/music`. The worker returns camelCase; D1 rows never leave the worker. */",
@@ -42797,9 +42796,6 @@ const allowed = new Map([
     "// Resolve the credential first: a delegating call that only reports its refusal afterwards cannot",
     "// catch the scope it just learned, and the route would already have run.",
   ]],
-  ["src/worker/memos/export.ts", [
-    "/**\n * What a sealed memo's content file says.\n *\n * The archive is plaintext by design: an importer has no key, and shipping the ciphertext would only\n * create a file nobody can read. Saying so in the body is the honest alternative to an empty entry.\n */",
-  ]],
   ["src/worker/memos/pat.ts", [
     "/** A token's reach, named explicitly; anything else would silently become a session. */",
     "/**\n * Revokes one token and every token it minted.\n *\n * A token can create children (an owner-scope token does, when it manages the ledger), and a child\n * outliving its parent would be exactly the \"revoked but still works\" hole the scope split exists to\n * close. The recursive CTE walks that parent chain in one statement.\n */",
@@ -42844,28 +42840,21 @@ const allowed = new Map([
   ]],
   ["src/worker/memos/store/list.ts", [
     "/** Rows one scan reads before asking the evaluator, so an untranslatable filter stays bounded. */",
-    "/**\n * The filter query, answered by SQL where SQL can answer it.\n *\n * A filter the compiler translated exactly is one query with the page's own LIMIT/OFFSET. Anything\n * else is narrowed by whatever part did translate and scanned in chunks, so the evaluator still sees\n * every candidate but the account's whole body is never loaded for one page. The previous ceiling\n * refused such a filter outright; scanning in order with the same cursor keeps a large account readable.\n */",
-    "// A partial (or absent) translation: walk the candidates in order, let the evaluator decide, and",
-    "// keep the order's own notion of the page. `offset` counts matched rows, the same unit the cursor",
-    "// encodes on the way out.",
     "// Anonymous placeholders so a compiled filter can append its own parameters in order.",
-    "/**\n * The position of a page: keyset for the ordinary feed, offset for a compiled filter.\n *\n * An offset cursor shifts when a memo is written while the reader pages, so a page can repeat a row\n * or skip one. The feed records the last row's `(pinned, time, id)` and asks for what sorts after it.\n * A filtered page keeps the offset because its ordering is decided by SQL that may shift with the\n * filter, and the cursor names those cases so a mismatched one is refused rather than answered twice.\n */",
+    "/**\n * The position of a page: both ordinary and filtered queries use the last row's sort key.\n *\n * A filtered query may still evaluate some candidates in JavaScript, but resuming after the last\n * scanned row avoids rescanning the prefix. Legacy offset cursors remain readable once.\n */",
+    "/**\n * The filter query, answered by SQL where SQL can answer it.\n *\n * Complete translations use one keyset page. Partial translations scan at most 5,000 candidates in\n * order, evaluate them in JavaScript, and resume after the last scanned row rather than rescanning the\n * account prefix. A scan that finds nothing within its budget fails explicitly instead of returning a\n * misleading empty page.\n */",
   ]],
   ["src/worker/memos/store/mutations.ts", [
     "// The plaintext that accompanies a seal is only a size check; the row keeps the ciphertext alone.",
     "// The plaintext itself never travels with a patch: `content` is checked only for its size ceiling,",
     "// and the sealed value is what the row keeps.",
-    "// A sealed memo keeps none of the plaintext-derived metadata: no title, snippet, search text or",
-    "// feature flags that were computed before the seal. The tags are structure the reader chose to",
-    "// keep, so they survive unless the browser sent a new set.",
+    "// A sealed memo keeps none of the plaintext-derived metadata: no title, snippet or feature flags",
+    "// that were computed before the seal. The tags are structure the reader chose to keep, so they",
+    "// survive unless the browser sent a new set.",
   ]],
   ["src/worker/memos/webhooks.ts", [
     "/**\n * Standard Webhooks signs `id.timestamp.body` with the decoded secret, and the versioned prefix is what\n * lets a receiver tell which scheme produced the value. The body is the JSON exactly as sent, so a\n * re-serialised copy at the receiver would not verify.\n */",
-    "// Best-effort by design: a webhook that cannot be reached must not make the memo write disappear,",
-    "// and there is no retry queue, so the row id and the reason are all the record that will exist.",
-    "/**\n * Deliver one memo activity to every webhook the account owns.\n *\n * The caller runs this through `waitUntil`: the mutation has already been committed and answered, and\n * the delivery is not allowed to change that answer. Failures reach the log by webhook id only, never\n * with the secret or the memo body.\n */",
-    "// The mutation already answered; a failure to even list the targets belongs in the log beside the",
-    "// delivery failures, not in the response.",
+    "/** Deliver one memo activity to every webhook the account owns. */",
   ]],
   ["src/worker/middleware/auth.ts", [
     "/**\n * How stale `users.last_seen_at` may get before a request writes a fresh one.\n *\n * A reader's every request would otherwise take a write to the `users` row, so the bump is rate-limited\n * to one per interval; the same number is the guard in the `UPDATE` so two concurrent requests cannot\n * both decide they were the one that crossed the interval.\n */",
@@ -53767,6 +53756,8 @@ const allowed = new Map([
   ]],
   ["tests/webssh-schema.test.ts", [
     "// Mainline migrations stay on their published numbers; chat reliability appends 542–551 after them.",
+    "// The project tables append 385–396 after this lane's own block; later migrations add assistant,",
+    "// email, query indexes, properties, webhooks, task reminders, attachment encryption, CloudDrive remediation, all-day to-dos, calendar reliability, subscription remediation, project collaboration, server-side RSS reading, reader sync/storage, imgbed production hardening, ScriptsHub remediation and Memos remediation through 564.",
   ]],
   ["tests/webssh-session-routes.test.ts", [
     "// W2 REST surface against a real SQLite database: create, ticket, status, owner isolation and the",

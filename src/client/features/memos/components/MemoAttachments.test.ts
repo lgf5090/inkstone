@@ -22,6 +22,12 @@ const ai = vi.hoisted(() => ({
   transcribe: vi.fn(),
 }))
 
+const heic = vi.hoisted(() => ({
+  heicTo: vi.fn(),
+}))
+
+vi.mock('heic-to/csp', () => heic)
+
 vi.mock('../ai-client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../ai-client')>()
   return { ...actual, memoAi: ai }
@@ -89,6 +95,7 @@ beforeAll(async () => {
 beforeEach(() => {
   useUi.setState({ toasts: [] })
   vi.clearAllMocks()
+  heic.heicTo.mockReset()
   api.preferences.get.mockResolvedValue(MEMO_PREFERENCES_DEFAULTS)
   ai.providers.mockResolvedValue([])
 })
@@ -106,6 +113,7 @@ afterEach(() => {
   view = null
   document.body.innerHTML = ''
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 describe('the memo attachment gallery', () => {
@@ -217,6 +225,180 @@ describe('the memo attachment gallery', () => {
     expect(fallback?.querySelector('a[aria-label="Download broken.jpg"]')).not.toBeNull()
   })
 
+  it('converts an undecodable HEIC preview locally and releases the object URL', async () => {
+    const original = new Blob(['heic'], { type: 'application/octet-stream' })
+    const jpeg = new Blob(['jpeg'], { type: 'image/jpeg' })
+    const createObjectURL = vi.fn(() => 'blob:heic-preview')
+    const revokeObjectURL = vi.fn()
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, blob: vi.fn().mockResolvedValue(original) }))
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = createObjectURL
+      static revokeObjectURL = revokeObjectURL
+    })
+    heic.heicTo.mockResolvedValue(jpeg)
+    const item = attachment({ filename: 'sample.HEIC', mime: 'application/octet-stream' })
+    const rendered = render([item])
+    act(() => { rendered.container.querySelector('img')!.dispatchEvent(new Event('error')) })
+    await flush(8)
+
+    expect(fetch).toHaveBeenCalledWith(item.url)
+    expect(heic.heicTo).toHaveBeenCalledWith({ blob: original, type: 'image/jpeg', quality: 0.82 })
+    expect(rendered.container.querySelector('img')?.getAttribute('src')).toBe('blob:heic-preview')
+    expect(createObjectURL).toHaveBeenCalledWith(jpeg)
+    act(() => { view?.unmount() })
+    view = null
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:heic-preview')
+  })
+
+  it('shows a preparing state instead of a premature HEIC error', async () => {
+    let finish: ((blob: Blob) => void) | undefined
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, blob: vi.fn().mockResolvedValue(new Blob(['heic'])) }))
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = vi.fn(() => 'blob:pending-heic')
+      static revokeObjectURL = vi.fn()
+    })
+    heic.heicTo.mockReturnValue(new Promise<Blob>((resolve) => { finish = resolve }))
+    const item = attachment({ filename: 'sample.HEIC', mime: 'application/octet-stream' })
+    const rendered = render([item])
+    act(() => { rendered.container.querySelector('img')!.dispatchEvent(new Event('error')) })
+    await flush(6)
+
+    expect(rendered.container.querySelector('[role="status"]')?.textContent).toContain(t('memos.media.preparing_preview'))
+    expect(rendered.container.textContent).not.toContain(t('memos.media.image_failed'))
+    finish!(new Blob(['jpeg'], { type: 'image/jpeg' }))
+    await flush(6)
+  })
+
+  it('reuses a decoded HEIC preview after the gallery remounts', async () => {
+    const original = new Blob(['heic'])
+    const jpeg = new Blob(['jpeg'], { type: 'image/jpeg' })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, blob: vi.fn().mockResolvedValue(original) }))
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = vi.fn(() => 'blob:reused-heic')
+      static revokeObjectURL = vi.fn()
+    })
+    heic.heicTo.mockResolvedValue(jpeg)
+    const item = attachment({
+      filename: 'reused.HEIC',
+      mime: 'application/octet-stream',
+      url: '/api/memos/files/heic-reused',
+    })
+    const first = render([item])
+    act(() => { first.container.querySelector('img')!.dispatchEvent(new Event('error')) })
+    await flush(8)
+    act(() => { view?.unmount() })
+    view = null
+    document.body.innerHTML = ''
+    const second = render([item])
+    act(() => { second.container.querySelector('img')!.dispatchEvent(new Event('error')) })
+    await flush(8)
+
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(heic.heicTo).toHaveBeenCalledTimes(1)
+    expect(second.container.querySelector('img')?.getAttribute('src')).toBe('blob:reused-heic')
+  })
+
+  it('limits simultaneous HEIC decodes to two', async () => {
+    await import('heic-to/csp')
+    const resolvers: Array<(blob: Blob) => void> = []
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, blob: vi.fn().mockResolvedValue(new Blob(['heic'])) }))
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = vi.fn(() => 'blob:limited-heic')
+      static revokeObjectURL = vi.fn()
+    })
+    heic.heicTo.mockImplementation(() => new Promise<Blob>((resolve) => { resolvers.push(resolve) }))
+    const items = Array.from({ length: 3 }, (_, index) => attachment({
+      filename: `limited-${index}.HEIC`,
+      mime: 'application/octet-stream',
+      url: `/api/memos/files/heic-limited-${index}`,
+    }))
+    const rendered = render(items)
+    try {
+      for (const image of rendered.container.querySelectorAll('img')) {
+        act(() => { image.dispatchEvent(new Event('error')) })
+      }
+      await vi.waitFor(() => { expect(heic.heicTo).toHaveBeenCalledTimes(2) })
+      expect(fetch).toHaveBeenCalledTimes(2)
+      await act(async () => { resolvers[0]!(new Blob(['first'], { type: 'image/jpeg' })) })
+      await vi.waitFor(() => { expect(heic.heicTo).toHaveBeenCalledTimes(3) })
+      await act(async () => {
+        for (let index = 1; index < resolvers.length; index += 1) {
+          resolvers[index]?.(new Blob([`preview-${index}`], { type: 'image/jpeg' }))
+        }
+      })
+      await flush(8)
+    } finally {
+      await act(async () => {
+        for (let index = 0; index < resolvers.length; index += 1) {
+          resolvers[index]?.(new Blob([`cleanup-${index}`], { type: 'image/jpeg' }))
+        }
+      })
+      await flush(8)
+    }
+  })
+
+  it('tries the original HEIC after a thumbnail failure before converting', async () => {
+    const original = new Blob(['heic'])
+    const jpeg = new Blob(['jpeg'], { type: 'image/jpeg' })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, blob: vi.fn().mockResolvedValue(original) }))
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = vi.fn(() => 'blob:heic-after-thumb')
+      static revokeObjectURL = vi.fn()
+    })
+    heic.heicTo.mockResolvedValue(jpeg)
+    const item = attachment({
+      filename: 'sample.HEIC',
+      mime: 'application/octet-stream',
+      url: '/api/memos/files/heic-original',
+      thumbnailUrl: '/api/memos/files/heic-thumb',
+    })
+    const rendered = render([item])
+    act(() => { rendered.container.querySelector('img')!.dispatchEvent(new Event('error')) })
+    expect(rendered.container.querySelector('img')?.getAttribute('src')).toBe(item.url)
+    expect(heic.heicTo).not.toHaveBeenCalled()
+    act(() => { rendered.container.querySelector('img')!.dispatchEvent(new Event('error')) })
+    await flush(8)
+
+    expect(fetch).toHaveBeenCalledWith(item.url)
+    expect(rendered.container.querySelector('img')?.getAttribute('src')).toBe('blob:heic-after-thumb')
+  })
+
+  it('ignores a HEIC conversion that finishes after unmount', async () => {
+    let finish: ((blob: Blob) => void) | undefined
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, blob: vi.fn().mockResolvedValue(new Blob(['heic'])) }))
+    const createObjectURL = vi.fn(() => 'blob:late-heic')
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = createObjectURL
+      static revokeObjectURL = vi.fn()
+    })
+    heic.heicTo.mockReturnValue(new Promise<Blob>((resolve) => { finish = resolve }))
+    const item = attachment({ filename: 'sample.HEIC', mime: 'application/octet-stream' })
+    const rendered = render([item])
+    act(() => { rendered.container.querySelector('img')!.dispatchEvent(new Event('error')) })
+    await vi.waitFor(() => { expect(heic.heicTo).toHaveBeenCalledTimes(1) })
+    act(() => { view?.unmount() })
+    view = null
+    finish!(new Blob(['jpeg'], { type: 'image/jpeg' }))
+    await flush()
+
+    expect(createObjectURL).not.toHaveBeenCalled()
+  })
+
+  it('keeps the download fallback when HEIC conversion fails', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, blob: vi.fn().mockResolvedValue(new Blob(['heic'])) }))
+    heic.heicTo.mockRejectedValue(new Error('decoder failed'))
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const item = attachment({ filename: 'sample.HEIC', mime: 'application/octet-stream' })
+    const rendered = render([item])
+    act(() => { rendered.container.querySelector('img')!.dispatchEvent(new Event('error')) })
+    await flush(8)
+
+    expect(rendered.container.querySelector('img')).toBeNull()
+    expect(rendered.container.querySelector('[role="status"]')?.textContent).toContain(t('memos.media.image_failed'))
+    expect(rendered.container.querySelector(`a[aria-label="Download ${item.filename}"]`)).not.toBeNull()
+    expect(warning).toHaveBeenCalledWith('[inkstone] HEIC preview conversion failed', item.id, expect.any(Error))
+  })
+
   it('shows capture metadata below an image in the detail view but not on a card', () => {
     const item = attachment({
       filename: 'trip.jpg',
@@ -270,6 +452,42 @@ describe('the memo attachment gallery', () => {
     click(buttonWithText(t('memos.media.show_still'), dialog()!))
     expect(dialog()?.querySelector('video')).toBeNull()
     expect(dialog()?.querySelector('img')).not.toBeNull()
+  })
+
+  it('renders a paired Live Photo as one still instead of a duplicate video', () => {
+    const still = attachment({
+      filename: 'IMG_0001.HEIC',
+      mime: 'application/octet-stream',
+      motion: { groupId: 'group-live', role: 'still' },
+    })
+    const video = attachment({
+      filename: 'IMG_0001.MOV',
+      mime: 'video/quicktime',
+      motion: { groupId: 'group-live', role: 'video' },
+    })
+    const rendered = render([still, video])
+    expect(rendered.container.querySelectorAll('button[aria-label="Open Live Photo IMG_0001.HEIC"]')).toHaveLength(1)
+    expect(rendered.container.querySelector('video[controls]')).toBeNull()
+    expect(rendered.container.textContent).not.toContain('IMG_0001.MOV')
+  })
+
+  it('does not count a paired Live Photo video as a compact leftover', () => {
+    const still = attachment({
+      filename: 'live.HEIC',
+      mime: 'application/octet-stream',
+      motion: { groupId: 'group-compact', role: 'still' },
+    })
+    const video = attachment({
+      filename: 'live.MOV',
+      mime: 'video/quicktime',
+      motion: { groupId: 'group-compact', role: 'video' },
+    })
+    const others = Array.from({ length: 4 }, () => attachment())
+    const rendered = render([still, video, ...others], true)
+
+    expect(rendered.container.querySelectorAll('button[aria-label^="Open image"]')).toHaveLength(3)
+    expect(rendered.container.querySelectorAll('button[aria-label^="Open Live Photo"]')).toHaveLength(1)
+    expect(rendered.container.textContent).toContain(t('memos.attachments.more', { count: 1 }))
   })
 
   it('previews a Live Photo on a tile while the pointer is over it', () => {

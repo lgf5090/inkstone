@@ -161,6 +161,97 @@ describe('the memo card', () => {
     expect(comment).not.toBeNull()
   })
 
+  it('offers an explicit open memo link', () => {
+    const onOpen = vi.fn()
+    const rendered = render({ memo: memo({ id: 'memo-open' }), onOpen })
+    const open = [...rendered.container.querySelectorAll<HTMLAnchorElement>('a')]
+      .find((anchor) => anchor.textContent?.trim() === t('memos.card.open'))
+    expect(open?.getAttribute('href')).toBe('/memos/m/memo-open')
+    click(open!)
+    expect(onOpen).toHaveBeenCalledWith('memo-open')
+  })
+
+  it('opens the memo when its body is clicked', () => {
+    const onOpen = vi.fn()
+    const rendered = render({ memo: memo({ content: 'open this body' }), onOpen })
+    click(rendered.container.querySelector('.ink-memo-prose p')!)
+    expect(onOpen).toHaveBeenCalledWith('memo-1')
+  })
+
+  it('does not open while text is selected', () => {
+    const onOpen = vi.fn()
+    const rendered = render({ memo: memo({ content: 'select this body' }), onOpen })
+    const paragraph = rendered.container.querySelector('.ink-memo-prose p')!
+    const range = document.createRange()
+    range.selectNodeContents(paragraph)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+
+    click(paragraph)
+    expect(onOpen).not.toHaveBeenCalled()
+
+    selection.removeAllRanges()
+    click(paragraph)
+    expect(onOpen).toHaveBeenCalledWith('memo-1')
+  })
+
+  it('leaves links, buttons and task checkboxes to their own actions', async () => {
+    const item = memo({ content: '[[Linked memo]]\n\n- [ ] ship it' })
+    api.patch.mockResolvedValue({ ...item, content: '[[Linked memo]]\n\n- [x] ship it', rev: 2 })
+    const onOpen = vi.fn()
+    const rendered = render({ memo: item, onOpen })
+
+    click(rendered.container.querySelector('a[data-wikilink]')!)
+    click(menuTrigger())
+    click(rendered.container.querySelector<HTMLInputElement>('input[type="checkbox"]')!)
+    await flush()
+
+    expect(onOpen).not.toHaveBeenCalled()
+  })
+
+  it('lets double-click editing win over the delayed body click', () => {
+    vi.useFakeTimers()
+    try {
+      const onOpen = vi.fn()
+      const onStartEdit = vi.fn()
+      const rendered = render({
+        memo: memo({ content: 'double click this body' }),
+        doubleClickEdit: true,
+        onOpen,
+        onStartEdit,
+      })
+      const paragraph = rendered.container.querySelector('.ink-memo-prose p')!
+
+      click(paragraph)
+      act(() => { vi.advanceTimersByTime(300) })
+      expect(onOpen).toHaveBeenCalledWith('memo-1')
+
+      onOpen.mockClear()
+      click(paragraph)
+      const range = document.createRange()
+      range.selectNodeContents(paragraph)
+      const selection = window.getSelection()!
+      selection.removeAllRanges()
+      selection.addRange(range)
+      expect(selection.isCollapsed).toBe(false)
+      act(() => { vi.advanceTimersByTime(300) })
+      expect(onOpen).not.toHaveBeenCalled()
+      window.getSelection()!.removeAllRanges()
+
+      click(paragraph)
+      click(paragraph)
+      act(() => {
+        paragraph.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }))
+      })
+      act(() => { vi.advanceTimersByTime(300) })
+      expect(onStartEdit).toHaveBeenCalledTimes(1)
+      expect(onOpen).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('reports a tag press to the caller', () => {
     const pressed: string[] = []
     render({ memo: memo({ tags: ['work'] }), onTagPress: (tag) => pressed.push(tag) })

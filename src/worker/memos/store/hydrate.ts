@@ -4,6 +4,7 @@ import type {
   MemoLocation,
   MemoReactionSummary,
   MemoRelation,
+  MemoSource,
   MemoState,
   MemoVisibility,
 } from '@shared/memos/types'
@@ -11,14 +12,14 @@ import { toMemoAttachmentView, type MemoAttachmentRow } from '../attachments'
 
 export const BATCH_ID_CHUNK = 90
 
-export const MEMO_COLUMNS = `i.id, i.user_id, i.space_id, i.parent_id, i.content, i.content_search,
+export const MEMO_COLUMNS = `i.id, i.user_id, i.space_id, i.parent_id, i.content,
   i.title, i.snippet, i.visibility, i.state, i.pinned, i.has_link, i.has_code, i.has_task_list,
   i.has_incomplete_tasks, i.has_location, i.location_placeholder, i.latitude, i.longitude, i.encrypted,
-  i.content_cipher, i.rev, i.created_at, i.updated_at`
+  i.content_cipher, i.rev, i.source, i.word_count, i.created_at, i.updated_at, i.deleted_at`
 
 const ATTACHMENT_COLUMNS = `a.id, a.user_id, a.memo_id, a.filename, a.mime, a.size, a.storage,
   a.storage_key, a.width, a.height, a.thumbnail_key, a.media_metadata, a.motion_group_id,
-  a.motion_role, a.created_at, a.updated_at`
+  a.motion_role, a.position, a.created_at, a.updated_at`
 
 export interface MemoRow {
   id: string
@@ -26,7 +27,6 @@ export interface MemoRow {
   space_id: string | null
   parent_id: string | null
   content: string
-  content_search: string
   title: string
   snippet: string
   visibility: MemoVisibility
@@ -43,8 +43,11 @@ export interface MemoRow {
   encrypted: number
   content_cipher: string
   rev: number
+  source: MemoSource
+  word_count: number
   created_at: number
   updated_at: number
+  deleted_at: number | null
 }
 
 interface TagRow {
@@ -116,9 +119,10 @@ export async function loadMemoRow(
   db: D1Database,
   userId: string,
   id: string,
+  includeDeleted = false,
 ): Promise<MemoRow | null> {
   return db
-    .prepare(`SELECT ${MEMO_COLUMNS} FROM memos_items i WHERE i.id = ?1 AND i.user_id = ?2`)
+    .prepare(`SELECT ${MEMO_COLUMNS} FROM memos_items i WHERE i.id = ?1 AND i.user_id = ?2${includeDeleted ? '' : ' AND i.deleted_at IS NULL'}`)
     .bind(id, userId)
     .first<MemoRow>()
 }
@@ -145,7 +149,7 @@ export async function hydrateMemos(
         .prepare(
           `SELECT ${ATTACHMENT_COLUMNS} FROM memos_attachments a
             WHERE a.user_id = ?1 AND a.memo_id IN (${placeholders})
-            ORDER BY a.created_at ASC, a.id ASC`,
+            ORDER BY a.position ASC, a.created_at ASC, a.id ASC`,
         )
         .bind(userId, ...chunk),
       db
@@ -162,7 +166,7 @@ export async function hydrateMemos(
         .prepare(
           `SELECT r.memo_id, r.related_memo_id, r.created_at, m.snippet AS related_snippet
              FROM memos_relations r
-             JOIN memos_items m ON m.id = r.related_memo_id AND m.user_id = ?1
+             JOIN memos_items m ON m.id = r.related_memo_id AND m.user_id = ?1 AND m.deleted_at IS NULL
             WHERE r.memo_id IN (${placeholders})
             ORDER BY r.memo_id ASC, r.created_at ASC, r.related_memo_id ASC`,
         )
@@ -170,7 +174,7 @@ export async function hydrateMemos(
       db
         .prepare(
           `SELECT parent_id, COUNT(*) AS count FROM memos_items
-            WHERE user_id = ?1 AND state = 'normal' AND parent_id IN (${placeholders})
+            WHERE user_id = ?1 AND state = 'normal' AND deleted_at IS NULL AND parent_id IN (${placeholders})
             GROUP BY parent_id`,
         )
         .bind(userId, ...chunk),
@@ -256,6 +260,8 @@ export async function hydrateMemos(
     relations: relations.get(row.id) ?? [],
     commentCount: commentCounts.get(row.id) ?? 0,
     rev: row.rev,
+    source: row.source,
+    wordCount: row.word_count,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     encrypted: Boolean(row.encrypted),

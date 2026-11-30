@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { Paperclip, Pencil, Trash2, X } from 'lucide-react'
-import { MEMO_ATTACHMENT_MAX_BYTES, MEMO_COMMENT_PAGE_SIZE } from '@shared/memos/constants'
+import { MEMO_ATTACHMENT_MAX_BYTES, MEMO_COMMENT_PAGE_SIZE, MEMO_MAX_PAGE_SIZE } from '@shared/memos/constants'
 import type { Memo, MemoAttachment } from '@shared/memos/types'
 import { Button, Spinner } from '../../../components/primitives'
 import { TooltipIconButton } from '../../../components/tooltip-icon-button'
@@ -14,7 +14,8 @@ import { memosApi } from '../api'
 import { memoErrorMessage, memoIsAbortError } from '../errors'
 import { bump } from '../events'
 import { prepareMemoAttachment } from '../image-metadata'
-import { loadMemoDraft } from '../state'
+import { loadMemoDraft, newMemoId, optimisticMemo } from '../state'
+import { enqueueMemoOperation, isRetryableMemoError } from '../outbox'
 import { useMemoDraft } from '../use-memo-draft'
 import { useMemoPreferences } from '../use-memo-preferences'
 import { MemoAttachments } from './MemoAttachments'
@@ -103,6 +104,24 @@ function AttachmentDraftList({
   )
 }
 
+async function restoreCommentAttachments(ids: string[], signal: AbortSignal): Promise<MemoAttachment[]> {
+  const wanted = new Set(ids)
+  const restored: MemoAttachment[] = []
+  let cursor: string | null = null
+  do {
+    const page = await memosApi.attachments.list({
+      scope: 'unused',
+      cursor,
+      limit: MEMO_MAX_PAGE_SIZE,
+    }, signal)
+    for (const attachment of page.items) {
+      if (wanted.has(attachment.id)) restored.push(attachment)
+    }
+    cursor = page.nextCursor
+  } while (cursor && restored.length < ids.length)
+  return restored
+}
+
 export function MemoComments(props: MemoCommentsProps): ReactElement {
   return <MemoCommentsThread key={props.memoId} {...props} />
 }
@@ -123,8 +142,11 @@ function MemoCommentsThread({
     error: null,
     loadingMore: false,
   })
-  const [text, setText] = useState(() => (disabled ? '' : loadMemoDraft(userId, scope)?.content ?? ''))
+  const [restoredDraft] = useState(() => (disabled ? null : loadMemoDraft(userId, scope)))
+  const [text, setText] = useState(restoredDraft?.content ?? '')
+  const [newAttachmentIds, setNewAttachmentIds] = useState<string[]>(restoredDraft?.attachmentIds ?? [])
   const [newAttachments, setNewAttachments] = useState<MemoAttachment[]>([])
+  const [restoringAttachments, setRestoringAttachments] = useState((restoredDraft?.attachmentIds.length ?? 0) > 0)
   const [uploadingNew, setUploadingNew] = useState(false)
   const [newAttachmentError, setNewAttachmentError] = useState<string | null>(null)
   const [posting, setPosting] = useState(false)
@@ -149,8 +171,32 @@ function MemoCommentsThread({
     scope,
     enabled: !disabled,
     value: text,
+    attachmentIds: newAttachmentIds,
   })
   const total = Math.max(initialCount + added, state.items.length)
+
+  useEffect(() => {
+    const ids = restoredDraft?.attachmentIds ?? []
+    if (ids.length === 0) return
+    const controller = new AbortController()
+    setRestoringAttachments(true)
+    restoreCommentAttachments(ids, controller.signal)
+      .then((attachments) => {
+        if (controller.signal.aborted) return
+        setNewAttachments((current) => [
+          ...attachments,
+          ...current.filter((attachment) => !ids.includes(attachment.id)),
+        ])
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted || memoIsAbortError(error)) return
+        setNewAttachmentError(memoErrorMessage(error))
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setRestoringAttachments(false)
+      })
+    return () => controller.abort()
+  }, [restoredDraft])
 
   useEffect(() => {
     setAdded(0)
@@ -233,6 +279,7 @@ function MemoCommentsThread({
   }
 
   const removeNewAttachment = (attachment: MemoAttachment): void => {
+    setNewAttachmentIds((current) => current.filter((id) => id !== attachment.id))
     setNewAttachments((current) => current.filter((item) => item.id !== attachment.id))
     void deleteCommentAttachments([attachment])
   }
@@ -250,27 +297,49 @@ function MemoCommentsThread({
     if (!content || posting || disabled || uploadingNew) return
     setPosting(true)
     setPostError(null)
-    const pending = newAttachments
+    const pending = [...newAttachmentIds]
+    const input = pending.length > 0 ? { content, attachmentIds: pending } : { content }
     try {
-      const comment = await memosApi.comments.create(memoId, pending.length > 0
-        ? { content, attachmentIds: pending.map((attachment) => attachment.id) }
-        : { content })
+      const comment = await memosApi.comments.create(memoId, input)
       setState((current) => ({ ...current, items: [...current.items, comment] }))
       setAdded((value) => value + 1)
       clearDraft()
       setText('')
+      setNewAttachmentIds([])
       setNewAttachments([])
       setNewAttachmentError(null)
       bump('list')
     } catch (error) {
-      setPostError(memoErrorMessage(error))
-      if (pending.length > 0) {
-        await deleteCommentAttachments(pending)
+      if (isRetryableMemoError(error)) {
+        if (!enqueueMemoOperation({ kind: 'comment', memoId, payload: input })) {
+          setPostError(t('memos.outbox.storage_failed'))
+          return
+        }
+        const comment = optimisticMemo({ ...input, parentId: memoId }, newMemoId())
+        setState((current) => ({ ...current, items: [...current.items, comment] }))
+        setAdded((value) => value + 1)
+        clearDraft()
+        setText('')
+        setNewAttachmentIds([])
         setNewAttachments([])
+        setNewAttachmentError(null)
+      } else {
+        setPostError(memoErrorMessage(error))
       }
     } finally {
       setPosting(false)
     }
+  }
+
+  const cancelNewComment = (): void => {
+    if (posting || uploadingNew || restoringAttachments) return
+    clearDraft()
+    setText('')
+    setNewAttachmentIds([])
+    setNewAttachments([])
+    void deleteCommentAttachments(newAttachments)
+    setNewAttachmentError(null)
+    setPostError(null)
   }
 
   const startEdit = (comment: Memo): void => {
@@ -562,7 +631,7 @@ function MemoCommentsThread({
             >
               <Paperclip size={14} />
             </TooltipIconButton>
-            {uploadingNew ? (
+            {uploadingNew || restoringAttachments ? (
               <span role="status" className="inline-flex items-center gap-1 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
                 <Spinner size={12} />
                 {t('memos.comments.uploading_attachment')}
@@ -571,6 +640,15 @@ function MemoCommentsThread({
             <span className="hidden text-[length:var(--text-10-5)] text-[var(--text-quaternary)] sm:inline">
               {t('memos.comments.hint')}
             </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={posting || uploadingNew || restoringAttachments}
+              onClick={cancelNewComment}
+            >
+              {t('memos.common.cancel')}
+            </Button>
             <Button
               type="submit"
               size="sm"
@@ -594,7 +672,12 @@ function MemoCommentsThread({
               event.target.value = ''
               void uploadFiles(
                 files,
-                (attachment) => setNewAttachments((current) => [...current, attachment]),
+                (attachment) => {
+                  setNewAttachmentIds((current) => current.includes(attachment.id)
+                    ? current
+                    : [...current, attachment.id])
+                  setNewAttachments((current) => [...current, attachment])
+                },
                 setUploadingNew,
                 setNewAttachmentError,
               )

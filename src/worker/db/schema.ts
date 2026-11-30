@@ -5555,6 +5555,7 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     ],
   },
   {
+
     // SQLite cannot change a primary key in place. The migration batch is atomic, so the staging table
     // cannot be left behind by a failed attempt; running the completed sequence again copies the current
     // rows through the same rebuild rather than treating the already-migrated table as empty.
@@ -5999,7 +6000,163 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
         PRIMARY KEY (user_id)
       )`,
     ],
-  }
+  },
+  {
+    version: 552,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS memos_versions (
+         id TEXT PRIMARY KEY,
+         user_id TEXT NOT NULL,
+         memo_id TEXT NOT NULL,
+         rev INTEGER NOT NULL,
+         content TEXT NOT NULL DEFAULT '',
+         content_cipher TEXT NOT NULL DEFAULT '',
+         encrypted INTEGER NOT NULL DEFAULT 0,
+         tags_json TEXT NOT NULL DEFAULT '[]',
+         created_at INTEGER NOT NULL
+       )`,
+      `CREATE INDEX IF NOT EXISTS idx_memos_versions_memo
+         ON memos_versions(user_id, memo_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_memos_versions_created
+         ON memos_versions(created_at)`,
+    ],
+  },
+  {
+    version: 553,
+    skipIfColumnExists: { table: 'memos_items', column: 'deleted_at' },
+    statements: [
+      `ALTER TABLE memos_items ADD COLUMN deleted_at INTEGER`,
+      `CREATE INDEX IF NOT EXISTS idx_memos_trash
+         ON memos_items(user_id, deleted_at DESC, id DESC)`,
+    ],
+  },
+  {
+    version: 554,
+    skipIfColumnExists: { table: 'memos_attachments', column: 'position' },
+    statements: [`ALTER TABLE memos_attachments ADD COLUMN position INTEGER NOT NULL DEFAULT 0`],
+  },
+  {
+    version: 555,
+    skipIfColumnExists: { table: 'memos_items', column: 'source' },
+    statements: [`ALTER TABLE memos_items ADD COLUMN source TEXT NOT NULL DEFAULT 'web'`],
+  },
+  {
+    version: 556,
+    skipIfColumnExists: { table: 'memos_items', column: 'word_count' },
+    statements: [`ALTER TABLE memos_items ADD COLUMN word_count INTEGER NOT NULL DEFAULT 0`],
+  },
+  {
+    version: 557,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS memos_webhook_deliveries (
+         id TEXT PRIMARY KEY,
+         user_id TEXT NOT NULL,
+         webhook_id TEXT NOT NULL,
+         activity_type TEXT NOT NULL,
+         payload TEXT NOT NULL,
+         message_id TEXT NOT NULL,
+         attempts INTEGER NOT NULL DEFAULT 0,
+         next_attempt_at INTEGER NOT NULL,
+         status TEXT NOT NULL DEFAULT 'pending'
+           CHECK (status IN ('pending','delivered','failed')),
+         last_error TEXT NOT NULL DEFAULT '',
+         claim_token TEXT NOT NULL DEFAULT '',
+         lease_until INTEGER NOT NULL DEFAULT 0,
+         created_at INTEGER NOT NULL
+       )`,
+      `CREATE INDEX IF NOT EXISTS idx_memos_webhook_deliveries_due
+         ON memos_webhook_deliveries(status, next_attempt_at, id)`,
+      `CREATE INDEX IF NOT EXISTS idx_memos_webhook_deliveries_webhook
+         ON memos_webhook_deliveries(webhook_id, created_at DESC)`,
+    ],
+  },
+  {
+    version: 558,
+    statements: [
+      `ALTER TABLE memos_tokens RENAME TO memos_tokens_read_scope_old`,
+      `CREATE TABLE memos_tokens (
+         id TEXT PRIMARY KEY,
+         user_id TEXT NOT NULL,
+         token_hash TEXT NOT NULL UNIQUE,
+         prefix TEXT NOT NULL,
+         description TEXT NOT NULL DEFAULT '',
+         scope TEXT NOT NULL DEFAULT 'read' CHECK (scope IN ('read','memos','owner')),
+         parent_token_id TEXT,
+         expires_at INTEGER,
+         created_at INTEGER NOT NULL,
+         last_used_at INTEGER
+       )`,
+      `INSERT INTO memos_tokens (
+         id, user_id, token_hash, prefix, description, scope, parent_token_id, expires_at, created_at, last_used_at
+       ) SELECT id, user_id, token_hash, prefix, description, scope, parent_token_id, expires_at, created_at, last_used_at
+         FROM memos_tokens_read_scope_old`,
+      `DROP TABLE memos_tokens_read_scope_old`,
+      `CREATE INDEX idx_memos_tokens_user ON memos_tokens(user_id)`,
+    ],
+  },
+  {
+    version: 559,
+    statements: [
+      `CREATE VIRTUAL TABLE IF NOT EXISTS memos_fts USING fts5(
+         id UNINDEXED,
+         user_id UNINDEXED,
+         content,
+         tokenize = 'trigram'
+       )`,
+      `CREATE TRIGGER IF NOT EXISTS memos_items_fts_insert AFTER INSERT ON memos_items BEGIN
+        INSERT INTO memos_fts(rowid, id, user_id, content)
+        VALUES (new.rowid, new.id, new.user_id, new.content);
+      END`,
+      `CREATE TRIGGER IF NOT EXISTS memos_items_fts_delete AFTER DELETE ON memos_items BEGIN
+        DELETE FROM memos_fts WHERE rowid = old.rowid;
+      END`,
+      `CREATE TRIGGER IF NOT EXISTS memos_items_fts_update AFTER UPDATE OF content ON memos_items BEGIN
+        DELETE FROM memos_fts WHERE rowid = old.rowid;
+        INSERT INTO memos_fts(rowid, id, user_id, content)
+        VALUES (new.rowid, new.id, new.user_id, new.content);
+      END`,
+      `DELETE FROM memos_fts`,
+      `INSERT INTO memos_fts(rowid, id, user_id, content)
+       SELECT rowid, id, user_id, content FROM memos_items`,
+      `CREATE INDEX IF NOT EXISTS idx_memos_relations_related
+         ON memos_relations(related_memo_id, memo_id)`,
+    ],
+  },
+  {
+    version: 560,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS memos_file_grants (
+         token_hash TEXT PRIMARY KEY,
+         user_id TEXT NOT NULL,
+         memo_id TEXT NOT NULL,
+         attachment_id TEXT NOT NULL,
+         expires_at INTEGER NOT NULL,
+         created_at INTEGER NOT NULL
+       )`,
+      `CREATE INDEX IF NOT EXISTS idx_memos_file_grants_expiry
+         ON memos_file_grants(expires_at)`,
+    ],
+  },
+  {
+    version: 561,
+    skipIfColumnExists: { table: 'memos_import_sessions', column: 'status' },
+    statements: [`ALTER TABLE memos_import_sessions ADD COLUMN status TEXT NOT NULL DEFAULT 'uploading'`],
+  },
+  {
+    version: 562,
+    skipIfColumnExists: { table: 'memos_import_sessions', column: 'cursor' },
+    statements: [`ALTER TABLE memos_import_sessions ADD COLUMN cursor INTEGER NOT NULL DEFAULT 0`],
+  },
+  {
+    version: 563,
+    skipIfColumnExists: { table: 'memos_import_sessions', column: 'state_json' },
+    statements: [`ALTER TABLE memos_import_sessions ADD COLUMN state_json TEXT NOT NULL DEFAULT '{}'`],
+  },
+  {
+    version: 564,
+    skipIfColumnExists: { table: 'memos_import_sessions', column: 'commit_expires_at' },
+    statements: [`ALTER TABLE memos_import_sessions ADD COLUMN commit_expires_at INTEGER NOT NULL DEFAULT 0`],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
@@ -6355,6 +6512,7 @@ async function createSchema(db: D1Database): Promise<DatabaseState> {
   // table since before any version number was spent on it.
   await migrateTaskReminders(db)
   await applyMigrations(db)
+  await dropMemosSearchCopyColumn(db)
   await backfillNoteProperties(db)
   await backfillNoteTaskReminders(db)
   await repairReaderBookTenantKey(db)
@@ -6388,6 +6546,13 @@ async function createSchema(db: D1Database): Promise<DatabaseState> {
     ftsEnabled: state.ftsEnabled,
   }))
   return state
+}
+
+async function dropMemosSearchCopyColumn(db: D1Database): Promise<void> {
+  const { results } = await db.prepare('PRAGMA table_info(memos_items)').all<{ name: string }>()
+  if (results.some((column) => column.name === 'content_search')) {
+    await db.prepare('ALTER TABLE memos_items DROP COLUMN content_search').run()
+  }
 }
 
 async function upgradeFtsIdentifiers(db: D1Database): Promise<void> {

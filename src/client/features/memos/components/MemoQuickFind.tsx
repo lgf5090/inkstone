@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type ReactElement } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactElement } from 'react'
 import { Braces, Search } from 'lucide-react'
 import { Button } from '../../../components/primitives'
 import { Field, Input, Segmented } from '../../../components/form'
@@ -27,11 +27,17 @@ export interface MemoQuickFindProps {
  */
 export function MemoQuickFind({ open, query, onClose }: MemoQuickFindProps): ReactElement {
   const formId = useId()
+  const failureId = `${formId}-error`
+  const inputRef = useRef<HTMLInputElement>(null)
   const [mode, setMode] = useState<QuickFindMode>(query.q.trim() || !query.filter.trim() ? 'text' : 'cel')
   const [text, setText] = useState(query.q)
   const [expression, setExpression] = useState(query.filter)
   const [checking, setChecking] = useState(false)
   const [failure, setFailure] = useState<QuickFindFailure | null>(null)
+
+  useEffect(() => {
+    if (failure) inputRef.current?.focus()
+  }, [failure, mode])
 
   const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
@@ -102,11 +108,13 @@ export function MemoQuickFind({ open, query, onClose }: MemoQuickFindProps): Rea
         {mode === 'text' ? (
           <Field label={t('memos.quick_find.text_label')} hint={t('memos.quick_find.text_hint')}>
             <Input
+              ref={inputRef}
               data-autofocus
               type="search"
               value={text}
               leading={<Search size={13} />}
               invalid={failure !== null}
+              aria-describedby={failure ? failureId : undefined}
               placeholder={t('memos.quick_find.text_placeholder')}
               onChange={(event) => {
                 setText(event.target.value)
@@ -118,10 +126,12 @@ export function MemoQuickFind({ open, query, onClose }: MemoQuickFindProps): Rea
         ) : (
           <Field label={t('memos.quick_find.cel_label')} hint={t('memos.quick_find.cel_hint')}>
             <Input
+              ref={inputRef}
               data-autofocus
               value={expression}
               leading={<Braces size={13} />}
               invalid={failure !== null}
+              aria-describedby={failure ? failureId : undefined}
               placeholder={t('memos.quick_find.cel_placeholder')}
               onChange={(event) => {
                 setExpression(event.target.value)
@@ -132,7 +142,7 @@ export function MemoQuickFind({ open, query, onClose }: MemoQuickFindProps): Rea
           </Field>
         )}
         {failure ? (
-          <div role="alert" className="rounded-[var(--r-sm)] bg-[var(--danger-soft)] px-2.5 py-2">
+          <div id={failureId} role="alert" className="rounded-[var(--r-sm)] bg-[var(--danger-soft)] px-2.5 py-2">
             <p className="text-[length:var(--text-11-5)] leading-relaxed text-[var(--danger)]">
               {failure.message}
             </p>

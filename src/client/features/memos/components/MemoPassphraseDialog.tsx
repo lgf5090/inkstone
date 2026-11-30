@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent, type ReactElement } from 'react'
+import { useEffect, useId, useState, type FormEvent, type ReactElement, type ReactNode } from 'react'
 import { ShieldCheck } from 'lucide-react'
 import { Button } from '../../../components/primitives'
 import { Field, Input } from '../../../components/form'
@@ -28,29 +28,29 @@ const CONFIRM_KEYS: Record<MemoCipherMode, MessageKey> = {
 export interface MemoPassphraseDialogProps {
   open: boolean
   mode: MemoCipherMode
-  defaultPassphrase?: string
   onClose: () => void
   onSubmit: (passphrase: string) => Promise<void>
+  description?: ReactNode
 }
 
 export function MemoPassphraseDialog({
   open,
   mode,
-  defaultPassphrase = '',
   onClose,
   onSubmit,
+  description,
 }: MemoPassphraseDialogProps): ReactElement {
   const fieldId = useId()
-  const [passphrase, setPassphrase] = useState(defaultPassphrase)
+  const [passphrase, setPassphrase] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!open) return
-    setPassphrase(defaultPassphrase)
+    setPassphrase('')
     setBusy(false)
     setError(null)
-  }, [open, defaultPassphrase, mode])
+  }, [open, mode])
 
   const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
@@ -79,7 +79,7 @@ export function MemoPassphraseDialog({
       open={open}
       onClose={onClose}
       title={t(TITLE_KEYS[mode])}
-      description={t(DESCRIPTION_KEYS[mode])}
+      description={description ?? t(DESCRIPTION_KEYS[mode])}
       width={460}
       footer={(
         <div className="flex items-center justify-end gap-2">
@@ -100,7 +100,7 @@ export function MemoPassphraseDialog({
       )}
     >
       <form id={fieldId} onSubmit={(event) => void submit(event)} className="space-y-3 pt-1">
-        <Field label={t('memos.cipher.passphrase_label')} hint={t('memos.cipher.passphrase_hint')}>
+        <Field label={t('memos.cipher.passphrase_label')}>
           <Input
             id={`${fieldId}-passphrase`}
             type="password"

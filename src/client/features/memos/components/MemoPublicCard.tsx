@@ -1,21 +1,11 @@
 import type { ReactElement } from 'react'
 import { ArrowLeft, Lock, Pin } from 'lucide-react'
-import type { Memo, MemoAttachment } from '@shared/memos/types'
+import type { Memo } from '@shared/memos/types'
 import { Avatar, Badge } from '../../../components/primitives'
 import { t } from '../../../lib/i18n'
 import { fullTime, shortTime } from '../../../lib/time'
-import { memoAttachmentUrl } from '../media'
 import { MemoAttachments } from './MemoAttachments'
 import { MemoBody } from './MemoBody'
-
-export function applyShareToken(memo: Memo, shareToken: string): Memo {
-  const attachments: MemoAttachment[] = memo.attachments.map((attachment) => ({
-    ...attachment,
-    url: memoAttachmentUrl(attachment.url, shareToken),
-    thumbnailUrl: attachment.thumbnailUrl ? memoAttachmentUrl(attachment.thumbnailUrl, shareToken) : null,
-  }))
-  return { ...memo, attachments }
-}
 
 function MemoCreator({ memo }: { memo: Memo }): ReactElement | null {
   const creator = memo.creator
@@ -85,7 +75,7 @@ export function MemoPublicCard({ memo, href }: MemoPublicCardProps): ReactElemen
   return (
     <article
       data-public-memo-id={memo.id}
-      className="flex min-w-0 flex-col rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-sm"
+      className="flex min-w-0 flex-col rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-[var(--shadow-sm)]"
     >
       <header className="flex min-w-0 flex-wrap items-center gap-1.5">
         <MemoCreator memo={memo} />
@@ -113,18 +103,17 @@ export function MemoPublicCard({ memo, href }: MemoPublicCardProps): ReactElemen
 
 export interface MemoPublicArticleProps {
   memo: Memo
-  shareToken?: string
   backHref?: string
   backLabel?: string
 }
 
-export function MemoPublicArticle({ memo, shareToken, backHref, backLabel }: MemoPublicArticleProps): ReactElement {
+export function MemoPublicArticle({ memo, backHref, backLabel }: MemoPublicArticleProps): ReactElement {
   const createdMs = memo.createdAt * 1000
   const updatedMs = memo.updatedAt * 1000
   return (
     <article
       data-public-memo-id={memo.id}
-      className="min-w-0 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-sm md:p-4"
+      className="min-w-0 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-[var(--shadow-sm)] md:p-4"
     >
       {backHref && backLabel ? (
         <a
@@ -149,7 +138,7 @@ export function MemoPublicArticle({ memo, shareToken, backHref, backLabel }: Mem
       ) : null}
       {memo.encrypted
         ? <SealedPublicBody />
-        : <MemoBody content={memo.content} shareToken={shareToken} className="mt-3" />}
+        : <MemoBody content={memo.content} className="mt-3" />}
       <MemoTags tags={memo.tags} />
       <MemoAttachments attachments={memo.attachments} className="mt-3" />
     </article>

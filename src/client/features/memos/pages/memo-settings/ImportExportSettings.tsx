@@ -8,7 +8,7 @@ import type {
   MemoImportSession,
 } from '@shared/memos/types'
 import { Button, Spinner } from '../../../../components/primitives'
-import { Field, Select } from '../../../../components/form'
+import { Field, Input, Select } from '../../../../components/form'
 import { confirm } from '../../../../components/overlay'
 import { ApiError } from '../../../../lib/api'
 import { downloadBlob } from '../../../../lib/export-note'
@@ -47,7 +47,7 @@ function isConflictPolicy(value: string): value is MemoImportConflictPolicy {
 }
 
 function validateImportArchive(file: File): string | null {
-  if (!/\.zip$/i.test(file.name)) return t('memos.settings.transfer_invalid_type')
+  if (!/\.(zip|html?|json)$/i.test(file.name)) return t('memos.settings.transfer_invalid_type')
   if (file.size <= 0) return t('memos.settings.transfer_empty')
   if (file.size > MEMO_IMPORT_ARCHIVE_MAX_BYTES) {
     return t('memos.settings.transfer_too_large', {
@@ -234,6 +234,7 @@ export function ImportExportSettings(): ReactElement {
   const [report, setReport] = useState<MemoImportReport | null>(null)
   const [failure, setFailure] = useState<ImportFailure | null>(null)
   const [exporting, setExporting] = useState(false)
+  const [exportMode, setExportMode] = useState<'full' | 'body'>('full')
   const [exportFailure, setExportFailure] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const controllerRef = useRef<AbortController | null>(null)
@@ -247,7 +248,7 @@ export function ImportExportSettings(): ReactElement {
     setExporting(true)
     setExportFailure(null)
     try {
-      const download = await memoTransferClient.downloadExport()
+      const download = await memoTransferClient.downloadExport({ includeAttachments: exportMode === 'full' })
       downloadBlob(download.filename, download.blob)
     } catch (error) {
       setExportFailure(settingsErrorMessage(error))
@@ -551,6 +552,14 @@ export function ImportExportSettings(): ReactElement {
       <p className="mt-1 text-[length:var(--text-11)] leading-relaxed text-[var(--text-quaternary)]">
         {t('memos.settings.transfer_export_sealed_hint')}
       </p>
+      <div className="mt-2 max-w-[var(--memo-field-wide-width)]">
+        <Field label={t('memos.settings.transfer_export_mode')} hint={t('memos.settings.transfer_export_mode_hint')}>
+          <Select value={exportMode} onChange={(event) => setExportMode(event.target.value === 'body' ? 'body' : 'full')}>
+            <option value="full">{t('memos.settings.transfer_export_full')}</option>
+            <option value="body">{t('memos.settings.transfer_export_body')}</option>
+          </Select>
+        </Field>
+      </div>
       <div className="mt-2">
         <Button
           size="sm"
@@ -576,6 +585,22 @@ export function ImportExportSettings(): ReactElement {
       ) : null}
       <div className="mt-4 border-t border-[var(--border-subtle)] pt-3">
         <h4 className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
+          {t('memos.settings.capture')}
+        </h4>
+        <p className="mt-0.5 text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-tertiary)]">
+          {t('memos.settings.capture_hint')}
+        </p>
+        <div className="mt-2 space-y-2">
+          <Field label={t('memos.settings.capture_share_target')}>
+            <Input readOnly value={`${window.location.origin}/share-target?target=memo`} aria-label={t('memos.settings.capture_share_target')} />
+          </Field>
+          <Field label={t('memos.settings.capture_endpoint')} hint={t('memos.settings.capture_endpoint_hint')}>
+            <Input readOnly value={`${window.location.origin}/api/memos/capture`} aria-label={t('memos.settings.capture_endpoint')} />
+          </Field>
+        </div>
+      </div>
+      <div className="mt-4 border-t border-[var(--border-subtle)] pt-3">
+        <h4 className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
           {t('memos.settings.transfer_import')}
         </h4>
         <p className="mt-0.5 text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-tertiary)]">
@@ -585,7 +610,7 @@ export function ImportExportSettings(): ReactElement {
         <input
           ref={fileInputRef}
           type="file"
-          accept=".zip,application/zip"
+          accept=".zip,.html,.htm,.json,application/zip,text/html,application/json"
           hidden
           disabled={busy}
           onChange={onFileChange}

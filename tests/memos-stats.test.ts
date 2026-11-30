@@ -68,10 +68,10 @@ function insertMemo(seed: MemoSeed): void {
   const createdAt = seed.createdAt ?? 1_000
   sqlite.prepare(
     `INSERT INTO memos_items (
-       id, user_id, space_id, parent_id, content, content_search, title, snippet,
+       id, user_id, space_id, parent_id, content, title, snippet,
        visibility, state, pinned, has_link, has_code, has_task_list, has_incomplete_tasks,
        has_location, rev, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, '', '', '', '', 'private', ?, 0, ?, ?, ?, ?, 0, 1, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, '', '', '', 'private', ?, 0, ?, ?, ?, ?, 0, 1, ?, ?)`,
   ).run(
     seed.id,
     seed.userId ?? OWNER,
@@ -139,6 +139,15 @@ describe('memo stats', () => {
     })
   })
 
+  it('can omit day buckets while keeping overview and tag counts', async () => {
+    insertMemo({ id: memoId(1), createdAt: seconds('2026-01-01T15:30:00Z') })
+    insertTag(memoId(1), 'work')
+    const body = await stats('?includeDays=0')
+    expect(body.total).toBe(1)
+    expect(body.tagCounts).toEqual({ work: 1 })
+    expect(body.dayCounts).toEqual({})
+  })
+
   it('counts normal top-level memos, archived memos, and normal comments', async () => {
     insertMemo({ id: memoId(1) })
     insertMemo({ id: memoId(2) })
@@ -197,7 +206,7 @@ describe('memo stats', () => {
     expect(body.typeCounts).toEqual({ link: 1, code: 1, todo: 1, undo: 1 })
   })
 
-  it('buckets days in the requested IANA timezone and falls back to UTC', async () => {
+  it('buckets days in the requested IANA timezone and rejects an invalid zone', async () => {
     insertMemo({ id: memoId(1), createdAt: seconds('2026-01-01T15:30:00Z') })
     insertMemo({ id: memoId(2), createdAt: seconds('2026-01-01T16:30:00Z') })
     insertMemo({ id: memoId(3), createdAt: seconds('2026-01-02T15:30:00Z') })
@@ -208,8 +217,11 @@ describe('memo stats', () => {
     const shanghai = await stats(`?tz=${encodeURIComponent('Asia/Shanghai')}`)
     expect(shanghai.dayCounts).toEqual({ '2026-01-01': 1, '2026-01-02': 2 })
 
-    const fallback = await stats('?tz=Mars/Olympus')
-    expect(fallback.dayCounts).toEqual({ '2026-01-01': 2, '2026-01-02': 1 })
+    const utc = await stats('?tz=UTC')
+    expect(utc.dayCounts).toEqual({ '2026-01-01': 2, '2026-01-02': 1 })
+
+    const invalid = await request('?tz=Mars/Olympus')
+    expect(invalid.status).toBe(400)
   })
 
   it('applies from and to on the chosen time basis', async () => {

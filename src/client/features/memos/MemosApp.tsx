@@ -7,11 +7,11 @@ import { MEMOS_MESSAGE_KEYS } from '@shared/memos/keys'
 import type { Memo, MemoDisplayPreferences, MemoState } from '@shared/memos/types'
 import { TooltipIconButton } from '../../components/tooltip-icon-button'
 import { Drawer } from '../../components/overlay'
-import { useBreakpoint } from '../../lib/hooks'
+import { useBreakpoint, useMediaQuery } from '../../lib/hooks'
 import { navigateToPath, usePathname } from '../../lib/app-history'
 import { t, type MessageKey } from '../../lib/i18n'
 import { MemoDetail } from './components/MemoDetail'
-import { AssistantDock } from '../chat/AssistantDock'
+import { AssistantDock } from '../chat'
 import { buildMemoPageContext } from './assistant-context'
 import { useRevision } from './events'
 import { MemoFeedPage } from './pages/MemoFeedPage'
@@ -21,6 +21,9 @@ import { MemoExplorePage } from './pages/MemoExplorePage'
 import { MemoInboxPage } from './pages/MemoInboxPage'
 import { MemoMapPage } from './pages/MemoMapPage'
 import { MemoSettingsPage } from './pages/MemoSettingsPage'
+import { MemoTrashPage } from './pages/MemoTrashPage'
+import { MemoTagsPage } from './pages/MemoTagsPage'
+import { MemoReviewPage } from './pages/MemoReviewPage'
 import { MemoPlaceholderPage } from './pages/MemoPlaceholderPage'
 import { MemoViewsPage } from './pages/MemoViewsPage'
 import { parseMemoPath, type MemoRoute } from './route'
@@ -35,6 +38,7 @@ import {
 import { useMemoSpaces } from './use-memo-spaces'
 import { useMemoPreferences } from './use-memo-preferences'
 import { useMemoLock } from './memo-lock'
+import { useMemoOutbox } from './outbox'
 import { useSession } from '../../store/session'
 import {
   buildMemoSearch,
@@ -49,6 +53,9 @@ const SECTION_KEYS: Partial<Record<MemoRoute['kind'], MessageKey>> = {
   home: 'memos.nav.home',
   explore: 'memos.nav.explore',
   archived: 'memos.nav.archived',
+  trash: 'memos.nav.trash',
+  tags: 'memos.nav.manage_tags',
+  review: 'memos.review.title',
   calendar: 'memos.nav.calendar',
   attachments: 'memos.nav.attachments',
   map: 'memos.nav.map',
@@ -95,11 +102,13 @@ export function MemosApp(): ReactElement {
   const pathname = usePathname()
   const search = useMemoSearch()
   const userId = useSession((state) => state.user?.id ?? null)
+  const outboxCount = useMemoOutbox(userId)
   const preferences = useMemoPreferences()
   const urlState = useMemo(() => readMemoUrlState(search), [search])
   const route = parseMemoPath(pathname)
   const breakpoint = useBreakpoint()
   const desktop = breakpoint === 'desktop'
+  const wideDesktop = useMediaQuery('(min-width: 1440px)')
   // A tablet has the room for a 380px column beside the feed, which is the same rule the subscriptions
   // app uses. Only a phone keeps the assistant in its own tab, because there is no honest room for both.
   const dockAvailable = breakpoint !== 'mobile'
@@ -315,8 +324,14 @@ export function MemosApp(): ReactElement {
   let content: ReactElement
   if (route.kind === 'home' || route.kind === 'archived' || route.kind === 'space') {
     content = missingSpace ? <MemoPlaceholderPage kind="spaceMissing" /> : feed
+  } else if (route.kind === 'trash') {
+    content = <MemoTrashPage />
+  } else if (route.kind === 'tags') {
+    content = <MemoTagsPage />
+  } else if (route.kind === 'review') {
+    content = <MemoReviewPage relatedId={route.relatedId} />
   } else if (route.kind === 'memo') {
-    content = desktop ? feed : (
+    content = desktop && wideDesktop ? feed : (
       <MemoDetail
         memoId={route.id}
         spaceName={detailSpaceName}
@@ -367,6 +382,11 @@ export function MemosApp(): ReactElement {
           </span>
         ) : null}
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          {outboxCount > 0 ? (
+            <span role="status" className="rounded-full bg-[var(--warning-soft)] px-2 py-0.5 text-[length:var(--text-10-5)] text-[var(--warning)]">
+              {t('memos.outbox.pending', { count: outboxCount })}
+            </span>
+          ) : null}
           {dockAvailable ? (
             <TooltipIconButton
               label={t('assistant.dock.toggle')}
@@ -429,7 +449,7 @@ export function MemosApp(): ReactElement {
         <main className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-memos-page={route.kind}>
           {content}
         </main>
-        {desktop && route.kind === 'memo' ? (
+        {desktop && wideDesktop && route.kind === 'memo' ? (
           <>
           <Resizer
             label={t('memos.resize_detail')}

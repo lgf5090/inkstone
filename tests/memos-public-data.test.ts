@@ -81,17 +81,16 @@ function insertMemo(id: string, options: MemoSeed = {}): void {
   const content = options.content ?? `content ${id}`
   sqlite.prepare(
     `INSERT INTO memos_items (
-       id, user_id, space_id, parent_id, content, content_search, title, snippet,
+       id, user_id, space_id, parent_id, content, title, snippet,
        visibility, state, pinned, has_link, has_code, has_task_list, has_incomplete_tasks,
        has_location, location_placeholder, latitude, longitude, rev, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, 1, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, 1, ?, ?)`,
   ).run(
     id,
     options.userId ?? ALICE,
     options.spaceId ?? null,
     options.parentId ?? null,
     content,
-    content.toLowerCase(),
     '',
     content,
     options.visibility ?? 'public',
@@ -316,8 +315,8 @@ describe('public profile', () => {
     await expectNotFound('/users/nobody/memos', 'User not found')
   })
 
-  it('pages by created time with an offset cursor', async () => {
-    const created = [160, 161, 162, 163, 164]
+  it('pages by created time with a keyset cursor', async () => {
+    const created = [160, 161, 162, 162, 164]
     const extra = created.map((createdAt, index) => {
       const memoId = `k${String(index).padStart(25, '0')}`
       insertMemo(memoId, { createdAt, content: `paged ${index}` })
@@ -454,6 +453,18 @@ describe('public share page', () => {
     expect(memo.commentCount).toBe(0)
     expect(memo.reactions).toEqual([])
     expect(memo.relations).toEqual([])
+  })
+
+  it('issues short-lived grants for body links and attachments instead of exposing the share token', async () => {
+    const attachmentId = 'n'.repeat(26)
+    sqlite.prepare('UPDATE memos_items SET content = ? WHERE id = ?')
+      .run(`![photo](/api/memos/files/${attachmentId})`, ALICE_PRIVATE)
+    const share = await createShare(db, ALICE, ALICE_PRIVATE)
+    const memo = await memoBody(`/shares/${tokenFrom(share)}`)
+    expect(memo.content).toContain('grant=memo_file_')
+    expect(memo.content).not.toContain(tokenFrom(share))
+    expect(memo.attachments[0]?.url).toContain('grant=memo_file_')
+    expect(memo.attachments[0]?.url).not.toContain('share=')
   })
 
   it('refuses expired, revoked and unknown tokens', async () => {

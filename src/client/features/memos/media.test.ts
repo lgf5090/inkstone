@@ -6,6 +6,7 @@ import {
   formatMediaDuration,
   isAudioAttachment,
   isDocumentAttachment,
+  isHeicAttachment,
   isImageAttachment,
   isMediaAttachment,
   isVideoAttachment,
@@ -47,6 +48,16 @@ describe('attachment media classification', () => {
     expect(isDocumentAttachment(attachment({ mime: 'audio/mpeg' }))).toBe(false)
   })
 
+  it('recognizes HEIC and HEIF even when the upload MIME is generic', () => {
+    expect(isHeicAttachment(attachment({ filename: 'sample.HEIC', mime: 'image/heic' }))).toBe(true)
+    expect(isHeicAttachment(attachment({ filename: 'sample.heif', mime: 'image/heif' }))).toBe(true)
+    expect(isHeicAttachment(attachment({ filename: 'sample.HEIC', mime: 'application/octet-stream' }))).toBe(true)
+    expect(isImageAttachment(attachment({ filename: 'sample.HEIC', mime: 'application/octet-stream' }))).toBe(true)
+    expect(isMediaAttachment(attachment({ filename: 'sample.HEIC', mime: 'application/octet-stream' }))).toBe(true)
+    expect(isDocumentAttachment(attachment({ filename: 'sample.HEIC', mime: 'application/octet-stream' }))).toBe(false)
+    expect(isHeicAttachment(attachment({ filename: 'photo.jpg', mime: 'image/jpeg' }))).toBe(false)
+  })
+
   it('derives image dimensions from the attachment and then its metadata', () => {
     expect(attachmentDimensions(attachment())).toEqual({ width: 1200, height: 800 })
     expect(attachmentDimensions(attachment({
@@ -65,9 +76,9 @@ describe('motion photos', () => {
       .toBe('/api/memos/files/attachment-1?motion=1')
     expect(motionVideoUrl(attachment({ motion: { groupId: 'group-1', role: 'video' } }))).toBeNull()
     expect(motionVideoUrl(attachment({
-      url: '/api/memos/files/attachment-1?share=token',
+      url: '/api/memos/files/attachment-1?grant=token',
       motion: { groupId: 'group-1', role: 'still' },
-    }))).toBe('/api/memos/files/attachment-1?share=token&motion=1')
+    }))).toBe('/api/memos/files/attachment-1?grant=token&motion=1')
   })
 })
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
-import { StickyNote } from 'lucide-react'
+import { ArrowLeft, StickyNote } from 'lucide-react'
 import { MEMOS_MESSAGE_KEYS } from '@shared/memos/keys'
 import type { Memo, MemoListResponse } from '@shared/memos/types'
 import type { PublicUser } from '@shared/types'
@@ -8,7 +8,7 @@ import { Avatar, Button } from '../../components/primitives'
 import { ApiError } from '../../lib/api'
 import { t, type MessageKey } from '../../lib/i18n'
 import { memosApi } from './api'
-import { applyShareToken, MemoPublicArticle, MemoPublicCard } from './components/MemoPublicCard'
+import { MemoPublicArticle, MemoPublicCard } from './components/MemoPublicCard'
 import { memoErrorMessage, memoIsAbortError } from './errors'
 import type { MemoPublicView } from './public-route'
 
@@ -260,11 +260,9 @@ function PublicMemoPage(props: PublicMemoProps): ReactElement {
       />
     )
   }
-  const memo = props.kind === 'share' ? applyShareToken(resource.data, props.token) : resource.data
   return (
     <MemoPublicArticle
-      memo={memo}
-      shareToken={props.kind === 'share' ? props.token : undefined}
+      memo={resource.data}
       backHref={props.kind === 'profileMemo' ? `/memos/u/${encodeURIComponent(props.username)}` : undefined}
       backLabel={props.kind === 'profileMemo' ? t('memos.public.back_to_profile') : undefined}
     />
@@ -305,6 +303,13 @@ export function MemosPublicApp({ route }: { route: MemoPublicView }): ReactEleme
         <span className="hidden min-w-0 truncate text-[length:var(--text-11-5)] text-[var(--text-quaternary)] sm:inline">
           {t(SECTION_TITLES[route.kind])}
         </span>
+        <a
+          href="/"
+          className="ml-auto inline-flex min-h-10 shrink-0 items-center gap-1 rounded-[var(--r-sm)] px-1.5 text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] md:min-h-0"
+        >
+          <ArrowLeft size={13} aria-hidden="true" />
+          <span>{t('memos.public.back_to_inkstone')}</span>
+        </a>
       </header>
       <main className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[var(--memo-reading-width)] px-4 py-4 md:px-5 md:py-5">

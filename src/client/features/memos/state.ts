@@ -3,6 +3,7 @@ import { create } from 'zustand'
 import {
   MEMO_DEFAULT_VISIBILITY,
   MEMO_PAGE_SIZE,
+  MEMO_SYNC_POLL_MS,
 } from '@shared/memos/constants'
 import type {
   Memo,
@@ -17,8 +18,10 @@ import { ApiError } from '../../lib/api'
 import { t } from '../../lib/i18n'
 import { randomLocalId } from '../../lib/random-id'
 import { memosApi } from './api'
+import { memoTimeZone } from './calendar-model'
 import { bump, isMemoDomain, type MemoDomain } from './events'
 import { taggedMemoFilter } from './url-state'
+import { enqueueMemoOperation, isRetryableMemoError } from './outbox'
 export {
   MEMO_DISPLAY_STORAGE_KEY,
   MEMO_DRAFT_STORAGE_PREFIX,
@@ -95,7 +98,7 @@ interface MemosState {
   clearConflict: () => void
 }
 
-function newMemoId(): string {
+export function newMemoId(): string {
   const bytes = new Uint8Array(26)
   crypto.getRandomValues(bytes)
   return Array.from(bytes, (byte) => MEMO_ID_ALPHABET[byte & 31]).join('')
@@ -113,6 +116,7 @@ function toListQuery(query: MemoQuery, cursor: string | null): MemoListQuery {
     order: query.order,
     cursor,
     limit: MEMO_PAGE_SIZE,
+    tz: memoTimeZone(),
   }
   if (query.spaceId) result.spaceId = query.spaceId
   return result
@@ -174,7 +178,7 @@ function applyOptimisticPatch(memo: Memo, input: MemoPatchInput): Memo {
   }
 }
 
-function optimisticMemo(input: MemoCreateInput, id: string): Memo {
+export function optimisticMemo(input: MemoCreateInput, id: string): Memo {
   const now = Math.floor(Date.now() / 1000)
   return {
     id,
@@ -290,8 +294,13 @@ export const useMemos = create<MemosState>()((set, get) => {
     try {
       const page = await memosApi.list(toListQuery(query, null), controller.signal)
       if (ticket !== listTicket) return
+      const currentItems = get().items
+      const incomingIds = new Set(page.items.map((memo) => memo.id))
+      const items = resetItems
+        ? page.items
+        : [...page.items, ...currentItems.filter((memo) => !incomingIds.has(memo.id))]
       set({
-        items: page.items,
+        items,
         cursor: page.nextCursor,
         hasMore: page.nextCursor !== null,
         status: 'ready',
@@ -402,6 +411,16 @@ export const useMemos = create<MemosState>()((set, get) => {
           : MEMO_LIST_WRITE_DOMAINS)
         return saved
       } catch (error) {
+        if (isRetryableMemoError(error)) {
+          if (!enqueueMemoOperation({ kind: 'create', payload: { ...input, id } })) {
+            set((state) => ({
+              items: state.items.filter((entry) => entry.id !== id),
+              mutationError: t('memos.outbox.storage_failed'),
+            }))
+            return null
+          }
+          return optimistic
+        }
         set((state) => ({
           items: state.items.filter((entry) => entry.id !== id),
           mutationError: failureMessage(error),
@@ -438,6 +457,19 @@ export const useMemos = create<MemosState>()((set, get) => {
         else afterMutation(MEMO_CONTENT_WRITE_DOMAINS, domains)
         return saved
       } catch (error) {
+        if (isRetryableMemoError(error)) {
+          if (!enqueueMemoOperation({ kind: 'patch', memoId: id, payload: input })) {
+            set((state) => ({
+              items: beforeItem
+                ? state.items.map((entry) => entry.id === id ? beforeItem : entry)
+                : state.items,
+              detail: beforeDetail && state.detail?.id === id ? beforeDetail : state.detail,
+              mutationError: t('memos.outbox.storage_failed'),
+            }))
+            return null
+          }
+          return beforeItem ? applyOptimisticPatch(beforeItem, input) : beforeDetail
+        }
         const message = t('api.error.conflict')
         if (error instanceof ApiError && error.isConflict) {
           let current: Memo | null = null
@@ -577,8 +609,14 @@ export function useRefreshOnFocus(domains: readonly MemoDomain[] = MEMO_FOCUS_DO
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return
     let hidden = document.visibilityState === 'hidden'
+    let refreshQueued = false
     const refresh = (): void => {
-      for (const domain of domains) bump(domain)
+      if (refreshQueued) return
+      refreshQueued = true
+      queueMicrotask(() => {
+        refreshQueued = false
+        for (const domain of domains) bump(domain)
+      })
     }
     const onVisibilityChange = (): void => {
       if (document.visibilityState === 'hidden') {
@@ -605,5 +643,57 @@ export function useMemoSync(): void {
   useRefreshOnFocus()
   useEffect(() => {
     channel()
+    let disposed = false
+    let since = 0
+    let timer: number | null = null
+    let inFlight = false
+    let activeController: AbortController | null = null
+    const schedule = (): void => {
+      if (disposed || timer !== null) return
+      timer = window.setTimeout(() => { void poll() }, MEMO_SYNC_POLL_MS)
+    }
+    const poll = async (): Promise<void> => {
+      timer = null
+      if (disposed || inFlight || document.visibilityState === 'hidden') {
+        schedule()
+        return
+      }
+      inFlight = true
+      const controller = new AbortController()
+      activeController = controller
+      try {
+        const page = await memosApi.changes(since, controller.signal)
+        if (disposed) return
+        since = page.nextCursor
+        if (page.changes.length > 0) {
+          bump('list')
+          bump('detail')
+          bump('stats')
+        }
+      } catch (error) {
+        if (!disposed && !isAbortError(error)) {
+          console.warn('[inkstone] Memo incremental sync failed', error)
+        }
+      } finally {
+        inFlight = false
+        activeController = null
+        schedule()
+      }
+    }
+    const onVisibilityChange = (): void => {
+      if (document.visibilityState === 'visible' && timer !== null) {
+        window.clearTimeout(timer)
+        timer = null
+        void poll()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    schedule()
+    return () => {
+      disposed = true
+      activeController?.abort()
+      if (timer !== null) window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
   }, [])
 }

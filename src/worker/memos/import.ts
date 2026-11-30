@@ -2,10 +2,14 @@ import {
   MEMO_ATTACHMENT_MAX_BYTES,
   MEMO_CONTENT_MAX_BYTES,
   MEMO_IMPORT_CHUNK_BYTES,
+  MEMO_IMPORT_COMMIT_BATCH_SIZE,
+  MEMO_IMPORT_COMMIT_LEASE_MS,
   MEMO_IMPORT_CONTENT_MAX_BYTES,
   MEMO_IMPORT_EXPANDED_MAX_BYTES,
   MEMO_IMPORT_EXPANSION_RATIO,
   MEMO_IMPORT_MANIFEST_MAX_BYTES,
+  MEMO_IMPORT_MAX_ACTIVE_SESSIONS,
+  MEMO_IMPORT_MAX_STAGED_BYTES,
   MEMO_IMPORT_MAX_ENTRIES,
   MEMO_IMPORT_RECORD_MAX_BYTES,
   MEMO_IMPORT_SESSION_TTL_MS,
@@ -24,11 +28,13 @@ import {
 } from '@shared/memos/export'
 import type {
   MemoImportConflictPolicy,
+  MemoImportCommitReport,
   MemoImportIssue,
   MemoImportPlan,
-  MemoImportReport,
   MemoImportSession,
+  Memo,
   MemoLocation,
+  MemoSource,
   MemoState,
   MemoVisibility,
 } from '@shared/memos/types'
@@ -52,6 +58,7 @@ import {
   saveMemoAttachment,
 } from './attachments'
 import { createMemo, patchMemo } from './store/mutations'
+import { parseFlomoHtml, parseFlomoJson, type ParsedFlomoArchive } from './flomo-import'
 
 const ARCHIVE_MAX_BYTES = MEMO_EXPORT_MAX_TOTAL_BYTES
 const RATIO_FLOOR_BYTES = 64 * 1024
@@ -61,6 +68,10 @@ const ID_ATTEMPTS = 5
 const LOOKUP_CHUNK = 90
 const STATEMENT_CHUNK = 90
 const SESSION_TTL_SECONDS = MEMO_IMPORT_SESSION_TTL_MS / 1000
+const COMMIT_LEASE_SECONDS = MEMO_IMPORT_COMMIT_LEASE_MS / 1000
+const MAX_ATTACHMENT_SAVES_PER_COMMIT = 8
+const IMPORT_SESSION_COLUMNS = `id, user_id, filename, total_size, received, storage_key, created_at, expires_at,
+  status, cursor, state_json, commit_expires_at`
 const RECORD_NAME_PATTERN = /^memos\/([^/]+)\.json$/
 const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false })
 
@@ -91,6 +102,10 @@ interface ImportSessionRow {
   storage_key: string
   created_at: number
   expires_at: number
+  status: 'uploading' | 'committing' | 'completed'
+  cursor: number
+  state_json: string
+  commit_expires_at: number
 }
 
 interface MemoRowInfo {
@@ -132,6 +147,10 @@ interface ImportedMemo {
   pinned: boolean
   contentPath: string
   content: string
+  contentCipher: string | null
+  encrypted: boolean
+  tags: string[]
+  source: MemoSource
   location: MemoLocation | null
   space: { uid: string; title: string | null } | null
   parent: string | null
@@ -158,20 +177,60 @@ interface PreparedAttachments {
   failure: MemoImportIssue | null
 }
 
-interface RelationPlan {
+interface IssueLogState {
+  items: MemoImportIssue[]
+  dropped: number
+}
+
+interface PendingImport {
   uid: string
-  memoId: string
-  related: string[]
-  replace: boolean
+  action: 'create' | 'replace'
+  targetId: string
+  baseRev: number | null
+  parentId: string | null
+  spaceId: string | null
+  attachmentIndex: number
+  attachmentIds: Array<string | null>
+  createdIds: string[]
+}
+
+interface ImportProgressState {
+  created: number
+  updated: number
+  skipped: number
+  failed: number
+  failures: IssueLogState
+  warnings: IssueLogState
+  targets: Record<string, ImportedTarget>
+  relationModes: Record<string, 'replace' | 'append'>
+  spaces: Record<string, string>
+  relationOffset: number
+  total: number
+  policy: MemoImportConflictPolicy
+  pending: PendingImport | null
 }
 
 class IssueLog {
-  private readonly items: MemoImportIssue[] = []
-  private dropped = 0
+  private readonly items: MemoImportIssue[]
+  private dropped: number
+  private readonly keys = new Set<string>()
+
+  constructor(state?: IssueLogState) {
+    this.items = state ? [...state.items] : []
+    this.dropped = state?.dropped ?? 0
+    for (const issue of this.items) this.keys.add(issueKey(issue))
+  }
 
   add(issue: MemoImportIssue): void {
+    const key = issueKey(issue)
+    if (this.keys.has(key)) return
+    this.keys.add(key)
     if (this.items.length < MAX_ISSUES) this.items.push(issue)
     else this.dropped += 1
+  }
+
+  snapshot(): IssueLogState {
+    return { items: [...this.items], dropped: this.dropped }
   }
 
   finish(): MemoImportIssue[] {
@@ -221,13 +280,34 @@ export async function createMemoImportSession(
     const { meta } = await env.DB.prepare(
       `INSERT OR IGNORE INTO memos_import_sessions (
          id, user_id, filename, total_size, received, storage_key, created_at, expires_at
-       ) VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7)`,
+       )
+       SELECT ?1, ?2, ?3, ?4, 0, ?5, ?6, ?7
+        WHERE (SELECT COUNT(*) FROM memos_import_sessions WHERE user_id = ?2 AND expires_at > ?6 AND status <> 'completed') < ?8
+          AND (SELECT COALESCE(SUM(total_size), 0) FROM memos_import_sessions WHERE user_id = ?2 AND expires_at > ?6 AND status <> 'completed') + ?4 <= ?9`,
     )
-      .bind(id, userId, filename, totalSize, storageKey, now, expiresAt)
+      .bind(
+        id,
+        userId,
+        filename,
+        totalSize,
+        storageKey,
+        now,
+        expiresAt,
+        MEMO_IMPORT_MAX_ACTIVE_SESSIONS,
+        MEMO_IMPORT_MAX_STAGED_BYTES,
+      )
       .run()
     if (meta.changes) {
       return { id, filename, totalSize, received: 0, chunkSize: MEMO_IMPORT_CHUNK_BYTES, expiresAt }
     }
+  }
+  const usage = await env.DB.prepare(
+    `SELECT COUNT(*) AS active, COALESCE(SUM(total_size), 0) AS staged
+       FROM memos_import_sessions WHERE user_id = ?1 AND expires_at > ?2 AND status <> 'completed'`,
+  ).bind(userId, now).first<{ active: number; staged: number }>()
+  if (Number(usage?.active ?? 0) >= MEMO_IMPORT_MAX_ACTIVE_SESSIONS
+    || Number(usage?.staged ?? 0) + totalSize > MEMO_IMPORT_MAX_STAGED_BYTES) {
+    throw new MemoImportError(409, 'memo_import_conflict', 'The account has too many active import sessions or too much staged data')
   }
   throw ApiError.conflict('Could not create an import session. Try again')
 }
@@ -359,183 +439,321 @@ export async function commitMemoImport(
   userId: string,
   sessionId: string,
   policyInput: unknown,
-): Promise<MemoImportReport> {
+  onMemo?: (memo: Memo, activity: 'created' | 'updated') => void,
+): Promise<MemoImportCommitReport> {
   const policy = parsePolicy(policyInput)
+  const notifyMemo = (memo: Memo, activity: 'created' | 'updated'): void => {
+    try {
+      onMemo?.(memo, activity)
+    } catch (error) {
+      console.warn('[inkstone] Imported memo webhook dispatch failed:', error)
+    }
+  }
   const session = await loadActiveSession(env, userId, sessionId)
-  const archive = await readArchive(env, session)
-  const warnings = archive.warnings
-  const failures = new IssueLog()
-  let failed = 0
-  const fail = (issue: MemoImportIssue): void => {
-    failed += 1
-    failures.add(issue)
+  const prior = parseImportProgress(session.state_json)
+  if (prior && prior.policy !== policy) {
+    throw new MemoImportError(400, 'memo_import_invalid', 'The conflict policy cannot change after commit starts')
+  }
+  if (session.status === 'completed' && prior) return importCommitReport(prior, session.cursor, prior.total, 'completed')
+
+  const now = nowSeconds()
+  if (session.status === 'committing' && session.commit_expires_at > now) {
+    throw new MemoImportError(409, 'memo_import_conflict', 'Another import commit is still running')
+  }
+  const claimed = await env.DB.prepare(
+    `UPDATE memos_import_sessions
+        SET status = 'committing', commit_expires_at = ?1
+      WHERE id = ?2 AND user_id = ?3
+        AND (status != 'committing' OR commit_expires_at <= ?4)`,
+  ).bind(now + COMMIT_LEASE_SECONDS, session.id, userId, now).run()
+  if (!claimed.meta.changes) {
+    throw new MemoImportError(409, 'memo_import_conflict', 'Another import commit is still running')
   }
 
-  const archiveByUid = new Map(archive.memos.map((memo) => [memo.uid, memo]))
-  const memoRows = await loadMemoRows(env.DB, archive.memos.map((memo) => memo.uid))
-  const attachmentRows = await loadAttachmentRows(
-    env.DB,
-    archive.memos.flatMap((memo) => memo.attachments.map((attachment) => attachment.uid)),
-  )
-  const externalIds = new Set<string>()
-  for (const memo of archive.memos) {
-    if (memo.parent && !archiveByUid.has(memo.parent)) externalIds.add(memo.parent)
-    for (const relation of memo.relations) {
-      if (!archiveByUid.has(relation)) externalIds.add(relation)
-    }
-  }
-  const externalRows = await loadMemoRows(env.DB, [...externalIds])
-  const spaces = new ImportSpaceResolver(env.DB, userId)
-  const targets = new Map<string, ImportedTarget>()
-  const relations: RelationPlan[] = []
+  try {
+    const archive = await readArchive(env, session)
+    const ordered = orderedMemos(archive.memos)
+    const archiveByUid = new Map(archive.memos.map((memo) => [memo.uid, memo]))
+    const progress = prior ?? emptyImportProgress(policy)
+    progress.total = ordered.length
+    const warnings = new IssueLog(progress.warnings)
+    for (const issue of archive.warnings.snapshot().items) warnings.add(issue)
+    const failures = new IssueLog(progress.failures)
+    const targets = new Map(Object.entries(progress.targets))
+    const spaces = new ImportSpaceResolver(env.DB, userId, progress.spaces)
+    let cursor = session.cursor
+    let relationOffset = progress.relationOffset
+    let pending = progress.pending
+    let processed = 0
 
-  let created = 0
-  let updated = 0
-  let skipped = 0
+    while (processed < MEMO_IMPORT_COMMIT_BATCH_SIZE && (pending || cursor < ordered.length)) {
+      const memo = pending ? archiveByUid.get(pending.uid) : ordered[cursor]
+      if (!memo) throw new Error(`Imported memo ${pending?.uid ?? cursor} disappeared from the archive`)
+      const batchIds = [memo.uid]
+      if (memo.parent && !archiveByUid.has(memo.parent) && !targets.has(memo.parent)) batchIds.push(memo.parent)
+      const memoRows = await loadMemoRows(env.DB, batchIds)
+      const externalRows = new Map([...memoRows.entries()].filter(([id]) => !archiveByUid.has(id)))
+      const existing = memoRows.get(memo.uid)
+      const own = existing?.user_id === userId ? existing : null
+      let action: 'create' | 'replace' | 'skip'
+      let targetId: string
+      if (pending) {
+        action = pending.action
+        targetId = pending.targetId
+      } else if (own) {
+        action = policy === 'skip' ? 'skip' : policy === 'replace' ? 'replace' : 'create'
+        targetId = action === 'create' ? await newMemoId(env.DB) : own.id
+      } else if (existing) {
+        action = 'create'
+        targetId = await newMemoId(env.DB)
+      } else {
+        action = 'create'
+        targetId = isValidId(memo.uid) ? memo.uid : await newMemoId(env.DB)
+      }
 
-  for (const memo of orderedMemos(archive.memos)) {
-    const existing = memoRows.get(memo.uid)
-    const own = existing && existing.user_id === userId ? existing : null
-    let action: 'create' | 'replace' | 'skip'
-    let targetId: string
-    if (own) {
-      action = policy === 'skip' ? 'skip' : policy === 'replace' ? 'replace' : 'create'
-      targetId = action === 'create' ? await newMemoId(env.DB) : own.id
-    } else if (existing) {
-      action = 'create'
-      targetId = await newMemoId(env.DB)
-    } else {
-      action = 'create'
-      targetId = isValidId(memo.uid) ? memo.uid : await newMemoId(env.DB)
-    }
+      if (action === 'skip' && own) {
+        progress.skipped += 1
+        targets.set(memo.uid, { id: own.id, state: own.state, parentId: own.parent_id })
+        progress.relationModes[memo.uid] = 'append'
+        pending = null
+        cursor += 1
+        processed += 1
+        continue
+      }
 
-    if (action === 'skip' && own) {
-      skipped += 1
-      targets.set(memo.uid, { id: own.id, state: own.state, parentId: own.parent_id })
-      continue
-    }
-
-    if (utf8ByteLength(memo.content) > MEMO_CONTENT_MAX_BYTES) {
-      fail({
-        code: 'content_too_large',
-        path: recordPath(memo),
-        message: `Memo ${memo.uid} exceeds the ${MEMO_CONTENT_MAX_BYTES} byte content limit`,
-      })
-      continue
-    }
-
-    const parentId = resolveMemoParent(memo, archiveByUid, targets, externalRows, userId, warnings)
-    const prepared = await prepareAttachments(env, userId, memo, targetId, attachmentRows, warnings)
-    if (prepared.failure) {
-      fail(prepared.failure)
-      continue
-    }
-
-    const spaceId = memo.space ? await spaces.resolve(memo.space) : null
-
-    if (action === 'replace' && own) {
-      try {
-        const boundAttachments = await currentAttachmentIds(env.DB, userId, own.id)
-        const result = await patchMemo(env.DB, userId, own.id, {
-          rev: own.rev,
-          content: memo.content,
-          visibility: memo.visibility,
-          spaceId,
-          pinned: memo.pinned,
-          state: memo.state,
-          location: memo.location,
-          attachmentIds: [...new Set([...boundAttachments, ...prepared.ids])],
-          createdAt: memo.createTime,
-          updatedAt: memo.updateTime,
+      if (utf8ByteLength(memo.content) > MEMO_CONTENT_MAX_BYTES) {
+        progress.failed += 1
+        failures.add({
+          code: 'content_too_large',
+          path: recordPath(memo),
+          message: `Memo ${memo.uid} exceeds the ${MEMO_CONTENT_MAX_BYTES} byte content limit`,
         })
-        if (result.status === 'updated') {
-          updated += 1
-          targets.set(memo.uid, { id: own.id, state: memo.state, parentId: own.parent_id })
-          relations.push({ uid: memo.uid, memoId: own.id, related: memo.relations, replace: true })
-        } else {
-          await discardCreatedAttachments(env, userId, prepared.createdIds)
-          fail({
-            code: result.status === 'conflict' ? 'replace_conflict' : 'replace_missing',
-            path: recordPath(memo),
-            message: result.status === 'conflict'
-              ? `Memo ${memo.uid} changed while it was being replaced`
-              : `Memo ${memo.uid} no longer exists`,
+        pending = null
+        cursor += 1
+        processed += 1
+        continue
+      }
+
+      const parentId = pending?.parentId ?? resolveMemoParent(memo, archiveByUid, targets, externalRows, userId, warnings)
+      const spaceId = pending?.spaceId ?? (memo.space ? await spaces.resolve(memo.space) : null)
+      const attachmentRows = await loadAttachmentRows(env.DB, memo.attachments.map((attachment) => attachment.uid))
+      const prepared = await prepareAttachmentsResumable(
+        env,
+        userId,
+        memo,
+        targetId,
+        attachmentRows,
+        warnings,
+        pending,
+        MAX_ATTACHMENT_SAVES_PER_COMMIT,
+      )
+      if (!prepared.complete) {
+        pending = {
+          uid: memo.uid,
+          action: action === 'replace' ? 'replace' : 'create',
+          targetId,
+          baseRev: pending?.baseRev ?? own?.rev ?? null,
+          parentId,
+          spaceId,
+          attachmentIndex: prepared.nextIndex,
+          attachmentIds: prepared.ids,
+          createdIds: prepared.createdIds,
+        }
+        break
+      }
+      if (prepared.failure) {
+        await discardCreatedAttachments(env, userId, prepared.createdIds)
+        progress.failed += 1
+        failures.add(prepared.failure)
+        pending = null
+        cursor += 1
+        processed += 1
+        continue
+      }
+
+      try {
+        if (action === 'replace' && own) {
+          const boundAttachments = await currentAttachmentIds(env.DB, userId, own.id)
+          const result = await patchMemo(env.DB, userId, own.id, {
+            rev: pending?.baseRev ?? own.rev,
+            content: memo.content,
+            source: memo.source,
+            ...(memo.encrypted ? { encrypted: true, contentCipher: memo.contentCipher, tags: memo.tags } : {}),
+            visibility: memo.visibility,
+            spaceId,
+            pinned: memo.pinned,
+            state: memo.state,
+            location: memo.location,
+            attachmentIds: [...new Set([...boundAttachments, ...prepared.ids])],
+            createdAt: memo.createTime,
+            updatedAt: memo.updateTime,
           })
+          if (result.status !== 'updated') {
+            await discardCreatedAttachments(env, userId, prepared.createdIds)
+            progress.failed += 1
+            failures.add({
+              code: result.status === 'conflict' ? 'replace_conflict' : 'replace_missing',
+              path: recordPath(memo),
+              message: result.status === 'conflict'
+                ? `Memo ${memo.uid} changed while it was being replaced`
+                : `Memo ${memo.uid} no longer exists`,
+            })
+            pending = null
+            cursor += 1
+            processed += 1
+            continue
+          }
+          progress.updated += 1
+          notifyMemo(result.memo, 'updated')
+          targets.set(memo.uid, { id: own.id, state: memo.state, parentId: own.parent_id })
+          progress.relationModes[memo.uid] = 'replace'
+        } else {
+          const memoRecord = await createMemoWithRetry(env.DB, userId, memo, targetId, parentId, spaceId, prepared.ids)
+          let importedMemo = memoRecord
+          if (memo.pinned || memo.state === 'archived') {
+            const finalized = await patchMemo(env.DB, userId, memoRecord.id, {
+              rev: memoRecord.rev,
+              pinned: memo.pinned,
+              state: memo.state,
+              updatedAt: memo.updateTime,
+            })
+            if (finalized.status === 'updated') importedMemo = finalized.memo
+            else {
+              warnings.add({
+                code: 'state_not_applied',
+                path: recordPath(memo),
+                message: `Memo ${memo.uid} was imported without its archived or pinned state`,
+              })
+            }
+          }
+          progress.created += 1
+          notifyMemo(importedMemo, 'created')
+          targets.set(memo.uid, { id: memoRecord.id, state: memo.state, parentId })
+          progress.relationModes[memo.uid] = 'append'
         }
       } catch (error) {
         await discardCreatedAttachments(env, userId, prepared.createdIds)
-        if (error instanceof ApiError && (error.status === 400 || error.status === 413 || error.status === 415)) {
-          fail({ code: 'replace_failed', path: recordPath(memo), message: error.message })
+        if (error instanceof ApiError && [400, 409, 413, 415].includes(error.status)) {
+          progress.failed += 1
+          failures.add({ code: action === 'replace' ? 'replace_failed' : 'create_failed', path: recordPath(memo), message: error.message })
         } else {
           throw error
         }
       }
-      continue
+      pending = null
+      cursor += 1
+      processed += 1
     }
 
-    try {
-      const memoRecord = await createMemoWithRetry(env.DB, userId, memo, targetId, parentId, spaceId, prepared.ids)
-      if (memo.pinned || memo.state === 'archived') {
-        const finalized = await patchMemo(env.DB, userId, memoRecord.id, {
-          rev: memoRecord.rev,
-          pinned: memo.pinned,
-          state: memo.state,
-          updatedAt: memo.updateTime,
-        })
-        if (finalized.status !== 'updated') {
-          warnings.add({
-            code: 'state_not_applied',
-            path: recordPath(memo),
-            message: `Memo ${memo.uid} was imported without its archived or pinned state`,
-          })
+    if (!pending && cursor >= ordered.length) {
+      const relationEnd = Math.min(ordered.length, relationOffset + MEMO_IMPORT_COMMIT_BATCH_SIZE)
+      const relationMemos = ordered.slice(relationOffset, relationEnd)
+      const externalIds = new Set<string>()
+      for (const memo of relationMemos) {
+        for (const related of memo.relations) {
+          if (!archiveByUid.has(related) && !targets.has(related)) externalIds.add(related)
         }
       }
-      created += 1
-      targets.set(memo.uid, { id: memoRecord.id, state: memo.state, parentId })
-      relations.push({ uid: memo.uid, memoId: memoRecord.id, related: memo.relations, replace: false })
-    } catch (error) {
-      await discardCreatedAttachments(env, userId, prepared.createdIds)
-      if (error instanceof ApiError && (error.status === 400 || error.status === 409 || error.status === 413 || error.status === 415)) {
-        fail({ code: 'create_failed', path: recordPath(memo), message: error.message })
-      } else {
-        throw error
+      const externalRows = await loadMemoRows(env.DB, [...externalIds])
+      for (const memo of relationMemos) {
+        const target = targets.get(memo.uid)
+        if (!target) continue
+        const resolved: string[] = []
+        for (const related of memo.relations) {
+          const targetId = targets.get(related)?.id ?? (externalRows.get(related)?.user_id === userId ? externalRows.get(related)?.id : null)
+          if (!targetId) {
+            warnings.add({
+              code: 'relation_missing',
+              path: recordPath(memo),
+              message: `Related memo ${related} was not imported`,
+            })
+            continue
+          }
+          if (targetId === target.id || resolved.includes(targetId)) continue
+          resolved.push(targetId)
+        }
+        await writeRelations(env.DB, target.id, resolved, progress.relationModes[memo.uid] === 'replace')
       }
+      relationOffset = relationEnd
     }
-  }
 
-  for (const plan of relations) {
-    const resolved: string[] = []
-    for (const related of plan.related) {
-      const target = targets.get(related)
-      const external = externalRows.get(related)
-      const targetId = target?.id ?? (external && external.user_id === userId ? external.id : null)
-      if (!targetId) {
-        warnings.add({
-          code: 'relation_missing',
-          path: `memos/${plan.uid}.json`,
-          message: `Related memo ${related} was not imported`,
-        })
-        continue
-      }
-      if (targetId === plan.memoId || resolved.includes(targetId)) continue
-      resolved.push(targetId)
-    }
-    await writeRelations(env.DB, plan.memoId, resolved, plan.replace)
-  }
-
-  try {
-    await removeSession(env, session)
+    const completed = !pending && cursor >= ordered.length && relationOffset >= ordered.length
+    progress.failures = failures.snapshot()
+    progress.warnings = warnings.snapshot()
+    progress.targets = Object.fromEntries(targets)
+    progress.spaces = spaces.snapshot()
+    progress.relationOffset = relationOffset
+    progress.pending = pending
+    await env.DB.prepare(
+      `UPDATE memos_import_sessions
+          SET status = ?1, cursor = ?2, state_json = ?3, commit_expires_at = 0
+        WHERE id = ?4 AND user_id = ?5`,
+    ).bind(completed ? 'completed' : 'committing', cursor, JSON.stringify(progress), session.id, userId).run()
+    if (completed) await deleteSessionObjects(env, session)
+    return importCommitReport(progress, cursor, ordered.length, completed ? 'completed' : 'committing')
   } catch (error) {
-    console.warn('[inkstone] The imported archive could not be removed from staging:', error)
+    await env.DB.prepare(
+      `UPDATE memos_import_sessions SET commit_expires_at = 0 WHERE id = ?1 AND user_id = ?2`,
+    ).bind(session.id, userId).run()
+    throw error
   }
+}
 
+function emptyImportProgress(policy: MemoImportConflictPolicy): ImportProgressState {
   return {
-    created,
-    updated,
-    skipped,
-    failed,
+    created: 0,
+    updated: 0,
+    skipped: 0,
+    failed: 0,
+    failures: { items: [], dropped: 0 },
+    warnings: { items: [], dropped: 0 },
+    targets: {},
+    relationModes: {},
+    spaces: {},
+    relationOffset: 0,
+    total: 0,
+    policy,
+    pending: null,
+  }
+}
+
+function parseImportProgress(value: string): ImportProgressState | null {
+  try {
+    const parsed = JSON.parse(value) as Partial<ImportProgressState>
+    if (!parsed || typeof parsed !== 'object' || !['skip', 'replace', 'duplicate'].includes(parsed.policy ?? '')) return null
+    return {
+      ...emptyImportProgress(parsed.policy!),
+      ...parsed,
+      failures: parsed.failures ?? { items: [], dropped: 0 },
+      warnings: parsed.warnings ?? { items: [], dropped: 0 },
+      targets: parsed.targets ?? {},
+      relationModes: parsed.relationModes ?? {},
+      spaces: parsed.spaces ?? {},
+      pending: parsed.pending ?? null,
+    }
+  } catch {
+    return null
+  }
+}
+
+function importCommitReport(
+  progress: ImportProgressState,
+  cursor: number,
+  total: number,
+  status: 'committing' | 'completed',
+): MemoImportCommitReport {
+  const failures = new IssueLog(progress.failures)
+  const warnings = new IssueLog(progress.warnings)
+  return {
+    created: progress.created,
+    updated: progress.updated,
+    skipped: progress.skipped,
+    failed: progress.failed,
     failures: failures.finish(),
     warnings: warnings.finish(),
+    status,
+    cursor,
+    total,
   }
 }
 
@@ -546,7 +764,7 @@ export async function cancelMemoImportSession(
 ): Promise<void> {
   if (!isValidId(sessionId)) throw ApiError.notFound('Import session not found')
   const session = await env.DB.prepare(
-    `SELECT id, user_id, filename, total_size, received, storage_key, created_at, expires_at
+    `SELECT ${IMPORT_SESSION_COLUMNS}
        FROM memos_import_sessions
       WHERE id = ?1 AND user_id = ?2`,
   )
@@ -569,7 +787,7 @@ async function loadActiveSession(
 ): Promise<ImportSessionRow> {
   if (!isValidId(sessionId)) throw ApiError.notFound('Import session not found or expired')
   const session = await env.DB.prepare(
-    `SELECT id, user_id, filename, total_size, received, storage_key, created_at, expires_at
+    `SELECT ${IMPORT_SESSION_COLUMNS}
        FROM memos_import_sessions
       WHERE id = ?1 AND user_id = ?2`,
   )
@@ -587,11 +805,32 @@ async function loadActiveSession(
   return session
 }
 
+export async function pruneExpiredMemoImportSessions(env: Env, now: number, limit = 20): Promise<number> {
+  const { results } = await env.DB.prepare(
+    `SELECT ${IMPORT_SESSION_COLUMNS} FROM memos_import_sessions
+      WHERE expires_at <= ?1 ORDER BY expires_at ASC, id ASC LIMIT ?2`,
+  )
+    .bind(now, Math.max(1, Math.min(100, limit)))
+    .all<ImportSessionRow>()
+  for (const session of results) {
+    const { meta } = await env.DB.prepare('DELETE FROM memos_import_sessions WHERE id = ?1 AND user_id = ?2')
+      .bind(session.id, session.user_id)
+      .run()
+    if (!meta.changes) continue
+    try {
+      await deleteSessionObjects(env, session)
+    } catch (error) {
+      console.warn('[inkstone] Expired import staging could not be removed:', error)
+    }
+  }
+  return results.length
+}
+
 async function purgeExpiredSessions(env: Env, userId: string, now: number): Promise<void> {
   const { results } = await env.DB.prepare(
     `DELETE FROM memos_import_sessions
       WHERE user_id = ?1 AND expires_at <= ?2
-      RETURNING id, user_id, filename, total_size, received, storage_key, created_at, expires_at`,
+      RETURNING ${IMPORT_SESSION_COLUMNS}`,
   )
     .bind(userId, now)
     .all<ImportSessionRow>()
@@ -666,9 +905,72 @@ async function readStagedArchive(env: Env, session: ImportSessionRow): Promise<U
   return bytes
 }
 
+function flomoArchive(parsed: ParsedFlomoArchive, warnings: IssueLog): ParsedArchive {
+  for (const warning of parsed.warnings) {
+    warnings.add({ code: 'flomo_warning', path: 'flomo', message: warning })
+  }
+  return {
+    manifest: parsed.manifest,
+    memos: parsed.memos.map((memo) => ({
+      uid: memo.uid,
+      createTime: memo.createdAt,
+      updateTime: memo.updatedAt,
+      state: 'normal',
+      visibility: 'private',
+      pinned: false,
+      contentPath: '',
+      content: memo.content,
+      contentCipher: null,
+      encrypted: false,
+      tags: memo.tags,
+      source: 'import',
+      location: null,
+      space: null,
+      parent: null,
+      relations: [],
+      attachments: [],
+    })),
+    attachmentCount: 0,
+    warnings,
+  }
+}
+
 function parseArchive(bytes: Uint8Array): ParsedArchive {
   const warnings = new IssueLog()
+  const isZip = bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b
+    && bytes[2] === 0x03 && bytes[3] === 0x04
+  if (!isZip) {
+    let text: string
+    try {
+      text = UTF8.decode(bytes)
+    } catch {
+      throw invalid('The flomo import is not valid UTF-8')
+    }
+    try {
+      return flomoArchive(text.trimStart().startsWith('<') ? parseFlomoHtml(text) : parseFlomoJson(text), warnings)
+    } catch (error) {
+      if (error instanceof MemoImportError) throw error
+      throw invalid(error instanceof Error ? error.message : 'The flomo import could not be read')
+    }
+  }
   const entries = unzipEntries(bytes)
+  if (!entries[MEMO_EXPORT_MANIFEST_ENTRY]) {
+    const htmlName = Object.keys(entries).find((name) => /\.html?$/i.test(name))
+    const jsonName = Object.keys(entries).find((name) => /\.json$/i.test(name) && name !== MEMO_EXPORT_MANIFEST_ENTRY)
+    const name = htmlName ?? jsonName
+    if (!name) throw invalid('manifest.json is missing')
+    const contentBytes = entries[name]!
+    if (contentBytes.byteLength > MEMO_IMPORT_CONTENT_MAX_BYTES) {
+      throw tooLarge(`${name} exceeds ${MEMO_IMPORT_CONTENT_MAX_BYTES} bytes`)
+    }
+    try {
+      const text = UTF8.decode(contentBytes)
+      return flomoArchive(htmlName ? parseFlomoHtml(text) : parseFlomoJson(text), warnings)
+    } catch (error) {
+      if (error instanceof MemoImportError) throw error
+      throw invalid(error instanceof Error ? error.message : 'The flomo import could not be read')
+    }
+  }
   const manifest = parseManifest(entries)
   const memos: ImportedMemo[] = []
   const attachmentUids = new Set<string>()
@@ -825,18 +1127,24 @@ function parseMemoRecord(
   const state = stateAt(root, path, warnings)
   const visibility = visibilityAt(root, path, warnings)
   const pinned = booleanAt(root, 'pinned', `${path}.pinned`)
+  const encrypted = root.encrypted === undefined ? false : booleanAt(root, 'encrypted', `${path}.encrypted`)
   const contentPath = entryPathAt(root, 'contentPath', `${path}.contentPath`)
   const contentBytes = entries[contentPath]
   if (!contentBytes) throw invalid(`Memo ${uid} content file ${contentPath} is missing`)
   if (contentBytes.byteLength > MEMO_IMPORT_CONTENT_MAX_BYTES) {
     throw tooLarge(`Memo ${uid} content exceeds ${MEMO_IMPORT_CONTENT_MAX_BYTES} bytes`)
   }
-  let content: string
+  let decodedContent: string
   try {
-    content = UTF8.decode(contentBytes)
+    decodedContent = UTF8.decode(contentBytes)
   } catch {
     throw invalid(`Memo ${uid} content is not valid UTF-8`)
   }
+  const tagValues = optionalArrayAt(root, 'tags', `${path}.tags`)
+  const tags = tagValues?.map((value, index) => {
+    if (typeof value !== 'string' || !value) throw invalid(`${path}.tags[${index}] must be a non-empty string`)
+    return value
+  }) ?? []
 
   return {
     uid,
@@ -846,13 +1154,24 @@ function parseMemoRecord(
     visibility,
     pinned,
     contentPath,
-    content,
+    content: encrypted ? '' : decodedContent,
+    contentCipher: encrypted ? decodedContent : null,
+    encrypted,
+    tags,
+    source: sourceAt(root, path),
     location: locationAt(root, path, warnings),
     space: spaceAt(root, path),
     parent: root.parent === undefined ? null : uidValue(root.parent, `${path}.parent`),
     relations: relationsAt(root, path, warnings),
     attachments: attachmentsAt(root, path, entries),
   }
+}
+
+function sourceAt(root: Record<string, unknown>, path: string): MemoSource {
+  if (root.source === undefined) return 'import'
+  if (root.source === 'web' || root.source === 'share' || root.source === 'api'
+    || root.source === 'import' || root.source === 'assistant') return root.source
+  throw invalid(`${path}.source must be web, share, api, import, or assistant`)
 }
 
 function stateAt(root: Record<string, unknown>, path: string, warnings: IssueLog): MemoState {
@@ -1087,18 +1406,25 @@ function resolveMemoParent(
   return null
 }
 
-async function prepareAttachments(
+async function prepareAttachmentsResumable(
   env: Env,
   userId: string,
   memo: ImportedMemo,
   memoId: string,
   existing: Map<string, AttachmentRowInfo>,
   warnings: IssueLog,
-): Promise<PreparedAttachments> {
-  const ids: string[] = []
-  const createdIds: string[] = []
+  pending: PendingImport | null,
+  maxSaves: number,
+): Promise<PreparedAttachments & { nextIndex: number; complete: boolean }> {
+  const attachmentIds: Array<string | null> = pending
+    ? [...pending.attachmentIds]
+    : Array.from({ length: memo.attachments.length }, () => null)
+  const createdIds = pending ? [...pending.createdIds] : []
+  let index = pending?.attachmentIndex ?? 0
+  let saves = 0
 
-  for (const attachment of memo.attachments) {
+  for (; index < memo.attachments.length; index += 1) {
+    const attachment = memo.attachments[index]!
     if (attachment.external) {
       warnings.add({
         code: 'external_attachment',
@@ -1109,52 +1435,65 @@ async function prepareAttachments(
     }
     if (!attachment.bytes || !attachment.sha256) {
       return {
-        ids,
+        ids: attachmentIds.filter((id): id is string => id !== null),
         createdIds,
         failure: { code: 'attachment_invalid', path: recordPath(memo), message: `Attachment ${attachment.uid} has no bytes` },
+        nextIndex: index,
+        complete: true,
       }
     }
     if (attachment.bytes.byteLength > MEMO_ATTACHMENT_MAX_BYTES) {
       return {
-        ids,
+        ids: attachmentIds.filter((id): id is string => id !== null),
         createdIds,
         failure: {
           code: 'attachment_too_large',
           path: recordPath(memo),
           message: `Attachment ${attachment.uid} exceeds the ${MEMO_ATTACHMENT_MAX_BYTES} byte limit`,
         },
+        nextIndex: index,
+        complete: true,
       }
     }
     if (attachment.bytes.byteLength !== attachment.size) {
       return {
-        ids,
+        ids: attachmentIds.filter((id): id is string => id !== null),
         createdIds,
         failure: {
           code: 'attachment_size_mismatch',
           path: recordPath(memo),
           message: `Attachment ${attachment.uid} does not match its recorded size`,
         },
+        nextIndex: index,
+        complete: true,
       }
     }
     if (await sha256Hex(attachment.bytes) !== attachment.sha256) {
       return {
-        ids,
+        ids: attachmentIds.filter((id): id is string => id !== null),
         createdIds,
         failure: {
           code: 'attachment_digest_mismatch',
           path: recordPath(memo),
           message: `Attachment ${attachment.uid} does not match its recorded SHA-256 digest`,
         },
+        nextIndex: index,
+        complete: true,
       }
     }
-  }
-
-  for (const attachment of memo.attachments) {
-    if (attachment.external || !attachment.bytes || !attachment.sha256) continue
     const reusable = await reusableAttachmentId(env, userId, attachment, memoId, existing)
     if (reusable) {
-      ids.push(reusable)
+      attachmentIds[index] = reusable
       continue
+    }
+    if (saves >= maxSaves) {
+      return {
+        ids: attachmentIds.filter((id): id is string => id !== null),
+        createdIds,
+        failure: null,
+        nextIndex: index,
+        complete: false,
+      }
     }
     const id = freshAttachmentId(attachment, existing)
     try {
@@ -1171,29 +1510,35 @@ async function prepareAttachments(
         motionRole: null,
         createdAt: attachment.createTime,
       })
-      ids.push(saved.id)
+      attachmentIds[index] = saved.id
       createdIds.push(saved.id)
+      saves += 1
     } catch (error) {
-      await discardCreatedAttachments(env, userId, createdIds)
       if (error instanceof MemoAttachmentError) {
-        if (error.status === 503) {
-          throw new MemoImportError(503, 'storage_unavailable', error.message)
-        }
+        if (error.status === 503) throw new MemoImportError(503, 'storage_unavailable', error.message)
         return {
-          ids: [],
-          createdIds: [],
+          ids: attachmentIds.filter((id): id is string => id !== null),
+          createdIds,
           failure: {
             code: error.code,
             path: recordPath(memo),
             message: `Attachment ${attachment.uid} could not be imported: ${error.message}`,
           },
+          nextIndex: index,
+          complete: true,
         }
       }
       throw error
     }
   }
 
-  return { ids, createdIds, failure: null }
+  return {
+    ids: attachmentIds.filter((id): id is string => id !== null),
+    createdIds,
+    failure: null,
+    nextIndex: index,
+    complete: true,
+  }
 }
 
 async function reusableAttachmentId(
@@ -1241,13 +1586,15 @@ async function createMemoWithRetry(
   parentId: string | null,
   spaceId: string | null,
   attachmentIds: readonly string[],
-): Promise<{ id: string; rev: number }> {
+): Promise<Memo> {
   let targetId = id
   for (let attempt = 0; attempt < ID_ATTEMPTS; attempt++) {
     try {
       const created = await createMemo(db, userId, {
         id: targetId,
         content: memo.content,
+        source: memo.source,
+        ...(memo.encrypted ? { encrypted: true, contentCipher: memo.contentCipher, tags: memo.tags } : {}),
         visibility: memo.visibility,
         spaceId,
         parentId,
@@ -1256,7 +1603,7 @@ async function createMemoWithRetry(
         createdAt: memo.createTime,
         updatedAt: memo.updateTime,
       })
-      return { id: created.id, rev: created.rev }
+      return created
     } catch (error) {
       if (error instanceof ApiError && error.status === 409 && attempt < ID_ATTEMPTS - 1) {
         targetId = newId()
@@ -1359,12 +1706,19 @@ async function currentAttachmentIds(
 }
 
 class ImportSpaceResolver {
-  private readonly cache = new Map<string, string>()
+  private readonly cache: Map<string, string>
 
   constructor(
     private readonly db: D1Database,
     private readonly userId: string,
-  ) {}
+    initial: Record<string, string> = {},
+  ) {
+    this.cache = new Map(Object.entries(initial))
+  }
+
+  snapshot(): Record<string, string> {
+    return Object.fromEntries(this.cache)
+  }
 
   async resolve(space: { uid: string; title: string | null }): Promise<string> {
     const cached = this.cache.get(space.uid)
@@ -1520,6 +1874,10 @@ function isAbsoluteUri(value: string): boolean {
 
 function recordPath(memo: ImportedMemo): string {
   return `memos/${memo.uid}.json`
+}
+
+function issueKey(issue: MemoImportIssue): string {
+  return JSON.stringify([issue.code, issue.path ?? '', issue.message])
 }
 
 function unixSeconds(timestamp: string): number | null {

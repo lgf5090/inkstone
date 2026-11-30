@@ -34,6 +34,7 @@ export const EN_US_MEMOS_SHARE = {
     "memos.share.image_failed": "Could not create the image.",
     "memos.share.image_author": "By {name} @{username}",
     "memos.public.share_title": "Shared memo",
+    "memos.public.back_to_inkstone": "Back to Inkstone",
     "memos.public.explore_title": "Explore",
     "memos.public.explore_description": "Public memos from this server.",
     "memos.public.profile_title": "Profile",

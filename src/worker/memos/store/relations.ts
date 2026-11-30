@@ -33,7 +33,7 @@ export async function resolveRelatedMemoIds(
   for (const chunk of chunkValues(ids, BATCH_ID_CHUNK)) {
     const placeholders = chunk.map((_, index) => `?${index + 2}`).join(', ')
     const { results } = await db
-      .prepare(`SELECT id FROM memos_items WHERE user_id = ?1 AND id IN (${placeholders})`)
+      .prepare(`SELECT id FROM memos_items WHERE user_id = ?1 AND id IN (${placeholders}) AND deleted_at IS NULL`)
       .bind(userId, ...chunk)
       .all<{ id: string }>()
     for (const row of results) found.add(row.id)
@@ -54,7 +54,7 @@ async function loadRelations(
       .prepare(
         `SELECT r.memo_id, r.related_memo_id, r.created_at, m.snippet AS related_snippet
            FROM memos_relations r
-           JOIN memos_items m ON m.id = r.related_memo_id AND m.user_id = ?2
+           JOIN memos_items m ON m.id = r.related_memo_id AND m.user_id = ?2 AND m.deleted_at IS NULL
           WHERE r.memo_id = ?1
           ORDER BY r.created_at ASC, r.related_memo_id ASC`,
       )
@@ -63,7 +63,7 @@ async function loadRelations(
       .prepare(
         `SELECT r.memo_id, r.related_memo_id, r.created_at, m.snippet AS related_snippet
            FROM memos_relations r
-           JOIN memos_items m ON m.id = r.memo_id AND m.user_id = ?2
+           JOIN memos_items m ON m.id = r.memo_id AND m.user_id = ?2 AND m.deleted_at IS NULL
           WHERE r.related_memo_id = ?1
           ORDER BY r.created_at ASC, r.memo_id ASC`,
       )

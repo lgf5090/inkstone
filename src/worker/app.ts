@@ -16,6 +16,10 @@ import { inknoteSettingsRoutes } from './routes/inknote-settings'
 import { inknoteSnapshotsRoutes } from './routes/inknote-snapshots'
 import { inknoteRecordingsRoutes } from './routes/inknote-recordings'
 import { memoListRoutes } from './routes/memos'
+import { memoTagRoutes } from './routes/memos/tags'
+import { memoReviewRoutes } from './routes/memos/review'
+import { memoCaptureRoutes } from './routes/memos/capture'
+import { memoBatchRoutes } from './routes/memos/batch'
 import { memoSpaceRoutes } from './routes/memos/spaces'
 import { memoViewRoutes } from './routes/memos/views'
 import { memoTokenRoutes } from './routes/memos/tokens'
@@ -30,6 +34,7 @@ import { memoAiRoutes } from './routes/memos/ai'
 import { memoLinkMetaRoutes } from './routes/memos/link-meta'
 import { memoAttachmentRoutes } from './routes/memos/attachments'
 import { memoFileRoutes } from './routes/memos/files'
+import { memoD1Budget } from './memos/d1-budget'
 import { foldersRoutes } from './routes/folders'
 import { tagsRoutes } from './routes/tags'
 import { communityTemplatesRoutes } from './routes/community-templates'
@@ -259,6 +264,7 @@ export function createApp() {
   // `/api/memos` mounts: a mounted app's `use('*')` would otherwise turn an anonymous
   // share page into a 401 before these routes ever see it.
   app.route('/api/public/calendar', calendarBookingRoutes)
+  app.use('/api/memos/*', memoD1Budget)
   app.route('/api/memos/public', memoPublicDataRoutes)
   app.route('/api/memos/files', memoFileRoutes)
   app.route('/api/memos/spaces', memoSpaceRoutes)
@@ -271,6 +277,10 @@ export function createApp() {
   app.route('/api/memos/ai', memoAiRoutes)
   app.route('/api/memos/link-metadata', memoLinkMetaRoutes)
   app.route('/api/memos/attachments', memoAttachmentRoutes)
+  app.route('/api/memos/tags', memoTagRoutes)
+  app.route('/api/memos/review', memoReviewRoutes)
+  app.route('/api/memos/capture', memoCaptureRoutes)
+  app.route('/api/memos/batch', memoBatchRoutes)
   app.route('/api/memos', memoShareRoutes)
   app.route('/api/memos', memoReactionRoutes)
   app.route('/api/memos', memoListRoutes)

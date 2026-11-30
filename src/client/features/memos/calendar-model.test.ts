@@ -121,6 +121,9 @@ describe('memo month filters', () => {
       hasTaskList: false,
       hasIncompleteTasks: false,
       hasLocation: false,
+      hasImage: false,
+      hasAudio: false,
+      source: 'web',
       createdAt: Date.UTC(2026, 9, 15) / 1000,
       updatedAt: Date.UTC(2026, 9, 15) / 1000,
     }

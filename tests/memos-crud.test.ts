@@ -2,10 +2,12 @@
 import { DatabaseSync } from 'node:sqlite'
 import type { ExecutionContext } from 'hono'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import type { Memo, MemoListResponse, MemoRelation } from '../src/shared/memos/types'
+import type { Memo, MemoListResponse, MemoRelation, MemoTrashPage, MemoVersion } from '../src/shared/memos/types'
+import { MEMO_CIPHER_PREFIX, MEMO_CONTENT_MAX_BYTES } from '../src/shared/memos/constants'
 import { createApp } from '../src/worker/app'
 import type { Env } from '../src/worker/env'
 import { hashToken } from '../src/worker/lib/session-store'
+import { pruneExpiredMemoTrash } from '../src/worker/memos/trash'
 import { testBindings, testR2Bucket, type TestR2Bucket } from './doubles/bindings'
 import { makeD1 } from './doubles/d1-sqlite'
 
@@ -82,17 +84,21 @@ function insertAttachmentRow(options: {
   memoId?: string | null
   storageKey: string
   thumbnailKey?: string | null
+  filename?: string
+  mime?: string
 }): void {
   const now = Math.floor(Date.now() / 1000)
   sqlite.prepare(
     `INSERT INTO memos_attachments (
        id, user_id, memo_id, filename, mime, size, storage, storage_key, width, height,
        thumbnail_key, media_metadata, motion_group_id, motion_role, created_at, updated_at
-     ) VALUES (?, ?, ?, 'file.png', 'image/png', 4, 'r2', ?, 1, 1, ?, NULL, NULL, NULL, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, 4, 'r2', ?, 1, 1, ?, NULL, NULL, NULL, ?, ?)`,
   ).run(
     options.id,
     options.userId,
     options.memoId ?? null,
+    options.filename ?? 'file.png',
+    options.mime ?? 'image/png',
     options.storageKey,
     options.thumbnailKey ?? null,
     now,
@@ -114,6 +120,7 @@ beforeEach(async () => {
   sqlite.exec('DELETE FROM memos_attachments')
   sqlite.exec('DELETE FROM memos_shares')
   sqlite.exec('DELETE FROM memos_changes')
+  sqlite.exec('DELETE FROM memos_versions')
   sqlite.exec('DELETE FROM memos_spaces')
   sqlite.exec('DELETE FROM sessions')
   sqlite.exec('DELETE FROM users')
@@ -252,8 +259,26 @@ describe('memo CRUD', () => {
     expect((await call('POST', '/api/memos', { body: { content: 'x', id: 'nope' } })).status).toBe(400)
     expect((await call('POST', '/api/memos', { body: { content: 'x', spaceId: 'nope' } })).status).toBe(400)
     expect((await call('POST', '/api/memos', { body: { content: 42 } })).status).toBe(400)
-    const huge = 'x'.repeat(1_900_001)
+    const huge = 'x'.repeat(MEMO_CONTENT_MAX_BYTES + 1)
     expect((await call('POST', '/api/memos', { body: { content: huge } })).status).toBe(413)
+    const boundary = await createMemo({ content: 'x'.repeat(MEMO_CONTENT_MAX_BYTES) })
+    expect(new TextEncoder().encode(boundary.content).byteLength).toBe(MEMO_CONTENT_MAX_BYTES)
+    const storedBytes = sqlite.prepare(
+      'SELECT LENGTH(CAST(content AS BLOB)) AS bytes FROM memos_items WHERE id = ?',
+    ).get(boundary.id) as { bytes: number }
+    expect(storedBytes.bytes).toBe(MEMO_CONTENT_MAX_BYTES)
+  })
+
+  it('exposes incremental changes without exposing another account', async () => {
+    const created = await createMemo({ content: 'sync me' })
+    const response = await call('GET', '/api/memos/changes?since=0')
+    expect(response.status).toBe(200)
+    const page = await json<{ changes: Array<{ seq: number; kind: string; memoId: string | null }>; nextCursor: number }>(response)
+    expect(page.changes).toEqual([expect.objectContaining({ kind: 'memo', memoId: created.id })])
+    const after = await call('GET', `/api/memos/changes?since=${page.nextCursor}`)
+    expect(await json(after)).toEqual({ changes: [], nextCursor: page.nextCursor })
+    expect((await call('GET', '/api/memos/changes?since=0', { session: OTHER_TOKEN })).status).toBe(200)
+    expect((await call('GET', '/api/memos/changes?since=-1')).status).toBe(400)
   })
 
   it('keeps a client supplied id unique across accounts', async () => {
@@ -327,7 +352,7 @@ describe('memo CRUD', () => {
     expect(stampedMemo.updatedAt).toBe(750)
   })
 
-  it('cascades tags, reactions, and shares when a memo is deleted', async () => {
+  it('moves a memo to trash, revokes shares, and restores its recoverable data', async () => {
     const memo = await createMemo({ content: '#keep reaction' })
     sqlite.prepare('INSERT INTO memos_reactions (id, user_id, memo_id, type, created_at) VALUES (?, ?, ?, ?, ?)')
       .run('r'.repeat(26), OWNER_ID, memo.id, '👍', 1_000)
@@ -336,13 +361,181 @@ describe('memo CRUD', () => {
     ).run('s'.repeat(26), OWNER_ID, memo.id, 'token-hash', 1_000)
 
     expect((await call('DELETE', `/api/memos/${memo.id}`)).status).toBe(200)
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_tags').get()).toEqual({ count: 1 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_reactions').get()).toEqual({ count: 1 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_shares').get()).toEqual({ count: 0 })
+    expect(sqlite.prepare('SELECT deleted_at FROM memos_items WHERE id = ?').get(memo.id)).not.toEqual({ deleted_at: null })
+    expect((await call('GET', `/api/memos/${memo.id}`)).status).toBe(404)
+    expect((await listMemos()).items).toEqual([])
+    const trash = await json<{ items: Array<{ id: string }> }>(await call('GET', '/api/memos/trash'))
+    expect(trash.items.map((entry) => entry.id)).toEqual([memo.id])
+
+    expect((await call('POST', `/api/memos/${memo.id}/restore`)).status).toBe(200)
+    expect((await call('GET', `/api/memos/${memo.id}`)).status).toBe(200)
+    expect((await json<MemoTrashPage>(await call('GET', '/api/memos/trash'))).items).toEqual([])
+
+    expect((await call('DELETE', `/api/memos/${memo.id}?purge=1`)).status).toBe(200)
     expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_tags').get()).toEqual({ count: 0 })
     expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_reactions').get()).toEqual({ count: 0 })
-    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_shares').get()).toEqual({ count: 0 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_items').get()).toEqual({ count: 0 })
+  })
+
+  it('permanently prunes expired trash and its attachment objects', async () => {
+    const attachmentId = 't'.repeat(26)
+    insertAttachmentRow({ id: attachmentId, userId: OWNER_ID, storageKey: 'memos/expired' })
+    bucket.objects.set('memos/expired', new Uint8Array([1]))
+    const memo = await createMemo({ content: 'expired', attachmentIds: [attachmentId] })
+    expect((await call('DELETE', `/api/memos/${memo.id}`)).status).toBe(200)
+    sqlite.prepare('UPDATE memos_items SET deleted_at = 1 WHERE id = ?').run(memo.id)
+
+    await expect(pruneExpiredMemoTrash(env, Math.floor(Date.now() / 1000))).resolves.toBe(1)
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_items').get()).toEqual({ count: 0 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_attachments').get()).toEqual({ count: 0 })
+    expect(bucket.objects.has('memos/expired')).toBe(false)
+  })
+
+  it('snapshots text changes and restores an earlier version without losing the current one', async () => {
+    const memo = await createMemo({ content: 'first version' })
+    expect((await call('PATCH', `/api/memos/${memo.id}`, { body: { rev: 1, content: 'second version' } })).status).toBe(200)
+    const history = await json<{ versions: MemoVersion[] }>(await call('GET', `/api/memos/${memo.id}/versions`))
+    expect(history.versions).toHaveLength(1)
+    expect(history.versions[0]).toMatchObject({ rev: 1, preview: 'first version' })
+    const restored = await call('POST', `/api/memos/${memo.id}/versions/${history.versions[0]!.id}/restore`)
+    expect(restored.status, await restored.clone().text()).toBe(200)
+    expect((await json<Memo>(restored)).content).toBe('first version')
+    const nextHistory = await json<{ versions: MemoVersion[] }>(await call('GET', `/api/memos/${memo.id}/versions`))
+    expect(nextHistory.versions.some((version) => version.preview === 'second version')).toBe(true)
+  })
+})
+
+describe('memo batch operations', () => {
+  it('archives, restores, tags, moves, and trashes selected memos', async () => {
+    const first = await createMemo({ content: 'first' })
+    const second = await createMemo({ content: 'second' })
+    const ids = [first.id, second.id]
+    const archive = await call('POST', '/api/memos/batch', { body: { ids, action: 'archive' } })
+    expect(archive.status).toBe(200)
+    expect(await json<{ updated: number; failed: number }>(archive)).toEqual({ updated: 2, failed: 0 })
+    expect((await listMemos()).items).toEqual([])
+    expect((await listMemos('?state=archived')).items).toHaveLength(2)
+
+    expect((await call('POST', '/api/memos/batch', { body: { ids, action: 'restore' } })).status).toBe(200)
+    expect((await listMemos()).items).toHaveLength(2)
+    expect((await call('POST', '/api/memos/batch', { body: { ids, action: 'tag', tag: 'bulk' } })).status).toBe(200)
+    expect((await listMemos()).items.every((memo) => memo.tags.includes('bulk'))).toBe(true)
+    expect((await call('POST', '/api/memos/batch', { body: { ids, action: 'move', spaceId: null } })).status).toBe(200)
+
+    expect((await call('POST', '/api/memos/batch', { body: { ids, action: 'trash' } })).status).toBe(200)
+    expect((await call('GET', `/api/memos/${first.id}`)).status).toBe(404)
+    expect((await call('GET', `/api/memos/${second.id}`)).status).toBe(404)
+    expect((await call('POST', '/api/memos/batch', { body: { ids: [], action: 'archive' } })).status).toBe(400)
+    expect((await call('POST', '/api/memos/batch', { body: { ids, action: 'unknown' } })).status).toBe(400)
+  })
+})
+
+describe('memo capture', () => {
+  it('captures titled text and a URL through the session endpoint', async () => {
+    const response = await call('POST', '/api/memos/capture', {
+      body: { title: 'Capture', content: 'Shared body', url: 'https://example.com/item', visibility: 'public' },
+    })
+    expect(response.status).toBe(201)
+    const memo = await json<Memo>(response)
+    expect(memo.content).toBe('# Capture\n\nShared body\n\nhttps://example.com/item')
+    expect(memo.visibility).toBe('public')
+    expect((await call('POST', '/api/memos/capture', { body: { url: 'file:///etc/passwd' } })).status).toBe(400)
+    expect((await call('POST', '/api/memos/capture', { body: {} })).status).toBe(400)
+  })
+})
+
+describe('memo review', () => {
+  it('returns today memos first and fills the daily queue with older notes', async () => {
+    const now = Math.floor(Date.now() / 1000)
+    const today = await createMemo({ content: 'today', createdAt: now })
+    const older = await createMemo({ content: 'older', createdAt: now - 10 * 86_400 })
+    const response = await call('GET', '/api/memos/review?mode=daily&tz=UTC')
+    expect(response.status).toBe(200)
+    const body = await json<{ items: Memo[]; todayCount: number; date: string }>(response)
+    expect(body.todayCount).toBe(1)
+    expect(body.date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(body.items.map((memo) => memo.id)).toEqual([today.id, older.id])
+    expect((await call('GET', '/api/memos/review?mode=invalid')).status).toBe(400)
+  })
+
+  it('finds related memos through shared tags and direct relations only', async () => {
+    const source = await createMemo({ content: 'source #work' })
+    const shared = await createMemo({ content: 'shared #work/child' })
+    const linked = await createMemo({ content: 'linked' })
+    const unrelated = await createMemo({ content: 'unrelated #other' })
+    expect((await call('PUT', `/api/memos/${source.id}/relations`, { body: { relatedMemoIds: [linked.id] } })).status).toBe(200)
+    const response = await call('GET', `/api/memos/review/related/${source.id}`)
+    expect(response.status).toBe(200)
+    const body = await json<MemoListResponse>(response)
+    expect(body.items.map((memo) => memo.id).sort()).toEqual([shared.id, linked.id].sort())
+    expect(body.items.some((memo) => memo.id === unrelated.id)).toBe(false)
+  })
+})
+
+describe('memo tag governance', () => {
+  it('renames a tag subtree in plaintext while leaving code spans untouched', async () => {
+    const memo = await createMemo({ content: '#work/old and #other `#work/old`' })
+    const response = await call('POST', '/api/memos/tags/rewrite', {
+      body: { from: 'work', to: 'area', action: 'rename' },
+    })
+    expect(response.status).toBe(200)
+    expect(await json<{ updated: number }>(response)).toEqual({ updated: 1, encryptedSkipped: 0, deleted: 0 })
+    const updated = await json<Memo>(await call('GET', `/api/memos/${memo.id}`))
+    expect(updated.content).toBe('#area/old and #other `#work/old`')
+    expect(updated.tags).toEqual(['area', 'area/old', 'other'])
+    const history = await json<{ versions: MemoVersion[] }>(await call('GET', `/api/memos/${memo.id}/versions`))
+    expect(history.versions[0]?.preview).toContain('#work/old')
+  })
+
+  it('detaches a tag without deleting its memos', async () => {
+    const memo = await createMemo({ content: 'keep #work/old' })
+    const response = await call('POST', '/api/memos/tags/rewrite', {
+      body: { from: 'work', action: 'detach' },
+    })
+    expect(response.status).toBe(200)
+    const updated = await json<Memo>(await call('GET', `/api/memos/${memo.id}`))
+    expect(updated.content).toBe('keep ')
+    expect(updated.tags).toEqual([])
+  })
+
+  it('moves matching memos to trash and updates sealed structural tags honestly', async () => {
+    const plain = await createMemo({ content: 'delete #work' })
+    const ciphertext = `${MEMO_CIPHER_PREFIX}c2FsdA==:bm9uY2U=:Y2lwaGVydGV4dA==`
+    const sealed = await createMemo({ content: '', encrypted: true, contentCipher: ciphertext, tags: ['work'] })
+    const renamed = await call('POST', '/api/memos/tags/rewrite', {
+      body: { from: 'work', to: 'area', action: 'rename' },
+    })
+    expect(renamed.status).toBe(200)
+    expect(await json<{ updated: number; encryptedSkipped: number }>(renamed)).toEqual({ updated: 2, encryptedSkipped: 1, deleted: 0 })
+    expect((await json<Memo>(await call('GET', `/api/memos/${sealed.id}`))).contentCipher).toBe(ciphertext)
+    expect((await json<Memo>(await call('GET', `/api/memos/${sealed.id}`))).tags).toEqual(['area'])
+
+    const deleted = await call('POST', '/api/memos/tags/rewrite', {
+      body: { from: 'area', action: 'delete' },
+    })
+    expect(deleted.status).toBe(200)
+    expect(await json<{ deleted: number }>(deleted)).toEqual({ updated: 0, encryptedSkipped: 0, deleted: 2 })
+    expect((await call('GET', `/api/memos/${plain.id}`)).status).toBe(404)
+    expect((await call('GET', `/api/memos/${sealed.id}`)).status).toBe(404)
   })
 })
 
 describe('memo derivation', () => {
+  it('tracks source and word count through create, patch, and filtering', async () => {
+    const memo = await createMemo({ content: 'one two three', source: 'api' })
+    expect(memo.source).toBe('api')
+    expect(memo.wordCount).toBe(3)
+    expect((await listMemos(`?filter=${encodeURIComponent('source == "api"')}`)).items.map((entry) => entry.id)).toEqual([memo.id])
+    const response = await call('PATCH', `/api/memos/${memo.id}`, {
+      body: { rev: 1, content: 'four five', source: 'share' },
+    })
+    expect(response.status).toBe(200)
+    expect(await json<Memo>(response)).toMatchObject({ source: 'share', wordCount: 2 })
+  })
+
   it('persists tags, properties, and the title from the content', async () => {
     const content = [
       '# Release notes',
@@ -402,10 +595,23 @@ describe('memo filters', () => {
     expect(byHour.items).toHaveLength(2)
   })
 
-  it('rejects invalid expressions with the parser position', async () => {
+  it('rejects invalid expressions and time zones with the parser position', async () => {
     const response = await call('GET', `/api/memos?filter=${encodeURIComponent('tag in [')}`)
     expect(response.status).toBe(400)
     expect((await json<{ error: { message: string } }>(response)).error.message).toMatch(/Invalid filter/)
+    expect((await call('GET', '/api/memos?tz=Mars/Olympus')).status).toBe(400)
+  })
+
+  it('keeps trigram search in sync through updates and deletes', async () => {
+    const memo = await createMemo({ content: 'Unique Coffee Note' })
+    expect((await listMemos(`?filter=${encodeURIComponent('content.contains("ffee")')}`)).items.map((entry) => entry.id))
+      .toEqual([memo.id])
+    expect((await call('PATCH', `/api/memos/${memo.id}`, { body: { rev: 1, content: 'Tea only' } })).status).toBe(200)
+    expect((await listMemos(`?filter=${encodeURIComponent('content.contains("ffee")')}`)).items).toEqual([])
+    expect((await listMemos(`?filter=${encodeURIComponent('content.contains("Tea")')}`)).items.map((entry) => entry.id))
+      .toEqual([memo.id])
+    expect((await call('DELETE', `/api/memos/${memo.id}?purge=1`)).status).toBe(200)
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_fts WHERE id = ?').get(memo.id)).toEqual({ count: 0 })
   })
 
   it('paginates filtered results', async () => {
@@ -420,6 +626,32 @@ describe('memo filters', () => {
     )
     expect(second.items).toHaveLength(1)
     expect(second.nextCursor).toBeNull()
+  })
+
+  it('resumes evaluator filters after the last scanned row without repeating matches', async () => {
+    sqlite.prepare(
+      `WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 1500)
+       INSERT INTO memos_items (id, user_id, content, created_at, updated_at)
+       SELECT 'r' || printf('%025d', n), ?, CASE WHEN n IN (1, 1401) THEN 'match ' || n ELSE 'entry' END, n, n FROM seq`,
+    ).run(OWNER_ID)
+    const filter = encodeURIComponent('content.matches("^match")')
+    const first = await listMemos(`?limit=1&order=asc&filter=${filter}`)
+    expect(first.items.map((memo) => memo.content)).toEqual(['match 1'])
+    expect(first.nextCursor).not.toBeNull()
+    const second = await listMemos(`?limit=1&order=asc&cursor=${encodeURIComponent(first.nextCursor!)}&filter=${filter}`)
+    expect(second.items.map((memo) => memo.content)).toEqual(['match 1401'])
+    expect(second.nextCursor, JSON.stringify(second)).toBeNull()
+  })
+
+  it('fails explicitly when an evaluator filter exceeds its scan budget without a match', async () => {
+    sqlite.prepare(
+      `WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 2001)
+       INSERT INTO memos_items (id, user_id, content, created_at, updated_at)
+       SELECT 's' || printf('%025d', n), ?, 'entry', n, n FROM seq`,
+    ).run(OWNER_ID)
+    const response = await call('GET', `/api/memos?filter=${encodeURIComponent('content.matches("^missing")')}`)
+    expect(response.status).toBe(400)
+    expect((await response.json() as { error: { message: string } }).error.message).toContain('1568')
   })
 
   it('pages a filter over a large account instead of refusing it', async () => {
@@ -472,6 +704,56 @@ describe('memo attachments', () => {
     expect(unknownReference.status).toBe(400)
   })
 
+  it('filters memos by image and audio attachments', async () => {
+    const imageId = 'k'.repeat(26)
+    const heicId = 'n'.repeat(26)
+    const audioId = 'm'.repeat(26)
+    insertAttachmentRow({ id: imageId, userId: OWNER_ID, storageKey: 'memos/image' })
+    insertAttachmentRow({
+      id: heicId,
+      userId: OWNER_ID,
+      storageKey: 'memos/heic',
+      filename: 'photo.HEIC',
+      mime: 'application/octet-stream',
+    })
+    insertAttachmentRow({ id: audioId, userId: OWNER_ID, storageKey: 'memos/audio' })
+    sqlite.prepare('UPDATE memos_attachments SET mime = ? WHERE id = ?').run('audio/mpeg', audioId)
+    const imageMemo = await createMemo({ content: 'image', attachmentIds: [imageId] })
+    const heicMemo = await createMemo({ content: 'heic', attachmentIds: [heicId] })
+    const audioMemo = await createMemo({ content: 'audio', attachmentIds: [audioId] })
+    expect((await listMemos(`?filter=${encodeURIComponent('has_image')}`)).items.map((memo) => memo.id).sort())
+      .toEqual([imageMemo.id, heicMemo.id].sort())
+    expect((await listMemos(`?filter=${encodeURIComponent('has_audio')}`)).items.map((memo) => memo.id)).toEqual([audioMemo.id])
+  })
+
+  it('does not let concurrent creates silently lose an attachment binding', async () => {
+    const attachmentId = 'h'.repeat(26)
+    insertAttachmentRow({ id: attachmentId, userId: OWNER_ID, storageKey: 'memos/shared' })
+    const responses = await Promise.all([
+      call('POST', '/api/memos', { body: { content: 'first', attachmentIds: [attachmentId] } }),
+      call('POST', '/api/memos', { body: { content: 'second', attachmentIds: [attachmentId] } }),
+    ])
+    expect(responses.map((response) => response.status).sort()).toEqual([201, 400])
+    const bound = sqlite.prepare('SELECT COUNT(*) AS count FROM memos_attachments WHERE id = ? AND memo_id IS NOT NULL')
+      .get(attachmentId) as { count: number }
+    expect(bound.count).toBe(1)
+  })
+
+  it('persists attachment order through patch and read-back', async () => {
+    const first = 'q'.repeat(26)
+    const second = 'r'.repeat(26)
+    insertAttachmentRow({ id: first, userId: OWNER_ID, storageKey: 'memos/order-first' })
+    insertAttachmentRow({ id: second, userId: OWNER_ID, storageKey: 'memos/order-second' })
+    const memo = await createMemo({ content: 'ordered', attachmentIds: [first, second] })
+    expect(memo.attachments.map((attachment) => attachment.id)).toEqual([first, second])
+    const response = await call('PATCH', `/api/memos/${memo.id}`, {
+      body: { rev: 1, attachmentIds: [second, first] },
+    })
+    expect(response.status).toBe(200)
+    expect((await json<Memo>(response)).attachments.map((attachment) => attachment.id)).toEqual([second, first])
+    expect((await json<Memo>(await call('GET', `/api/memos/${memo.id}`))).attachments.map((attachment) => attachment.id)).toEqual([second, first])
+  })
+
   it('replaces bindings on patch and removes objects with the memo', async () => {
     const first = 'f'.repeat(26)
     const second = 'g'.repeat(26)
@@ -497,6 +779,12 @@ describe('memo attachments', () => {
 
     const removed = await call('DELETE', `/api/memos/${memo.id}`)
     expect(removed.status).toBe(200)
+    await Promise.all(pending)
+    expect(bucket.objects.has('memos/first')).toBe(true)
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM memos_attachments WHERE memo_id IS NOT NULL').get())
+      .toEqual({ count: 1 })
+
+    expect((await call('DELETE', `/api/memos/${memo.id}?purge=1`)).status).toBe(200)
     await Promise.all(pending)
     expect(bucket.objects.has('memos/first')).toBe(false)
     expect(bucket.objects.has('memos/second')).toBe(true)
@@ -615,10 +903,9 @@ describe('sealed memos', () => {
     expect(memo.contentCipher).toBe(CIPHER)
     expect(memo.tags).toEqual(['private', 'private/secret'])
 
-    const row = sqlite.prepare('SELECT content, content_search, title, snippet, content_cipher FROM memos_items WHERE id = ?')
+    const row = sqlite.prepare('SELECT content, title, snippet, content_cipher FROM memos_items WHERE id = ?')
       .get(memo.id) as Record<string, string>
     expect(row.content).toBe('')
-    expect(row.content_search).toBe('')
     expect(row.title).toBe('')
     expect(row.snippet).toBe('')
     expect(row.content_cipher).toBe(CIPHER)

@@ -19,9 +19,12 @@ import { fromBase64Url, toBase64, utf8 } from '../src/worker/lib/encoding'
 import { errorResponse } from '../src/worker/lib/errors'
 import {
   MEMO_WEBHOOK_TITLE_MAX_LENGTH,
+  drainMemoWebhookDeliveries,
   type MemoWebhookPayload,
 } from '../src/worker/memos/webhooks'
 import { memoListRoutes } from '../src/worker/routes/memos'
+import { memoBatchRoutes } from '../src/worker/routes/memos/batch'
+import { memoTagRoutes } from '../src/worker/routes/memos/tags'
 import { memoWebhookRoutes } from '../src/worker/routes/memos/webhooks'
 import { testBindings, testDurableObjectNamespace } from './doubles/bindings'
 import { makeD1 } from './doubles/d1-sqlite'
@@ -42,6 +45,8 @@ app.use('/api/*', async (c, next) => {
   await next()
 })
 app.route('/api/memos/webhooks', memoWebhookRoutes)
+app.route('/api/memos/batch', memoBatchRoutes)
+app.route('/api/memos/tags', memoTagRoutes)
 app.route('/api/memos', memoListRoutes)
 
 const pending: Promise<unknown>[] = []
@@ -458,5 +463,56 @@ describe('memo webhook delivery', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('delivery failed: network down'))
     const listed = await call('GET', '/api/memos')
     expect((await json<MemoListResponse>(listed)).items).toHaveLength(1)
+  })
+
+  it('emits updated activities for batch and tag governance writes', async () => {
+    await createWebhook()
+    const memo = await createMemo({ content: 'batch body' })
+    await flushWebhooks()
+
+    const batch = await call('POST', '/api/memos/batch', {
+      body: { ids: [memo.id], action: 'tag', tag: 'bulk' },
+    })
+    expect(batch.status).toBe(200)
+    await flushWebhooks()
+    expect(deliveryAt(1).payload.activityType).toBe('memos.memo.updated')
+    expect(deliveryAt(1).payload.memo.content).toContain('#bulk')
+
+    const renamed = await call('POST', '/api/memos/tags/rewrite', {
+      body: { from: 'bulk', to: 'renamed', action: 'rename' },
+    })
+    expect(renamed.status).toBe(200)
+    await flushWebhooks()
+    expect(deliveryAt(2).payload.activityType).toBe('memos.memo.updated')
+    expect(deliveryAt(2).payload.memo.content).toContain('#renamed')
+  })
+
+  it('persists failed deliveries, retries with the same message id, and supports manual retry', async () => {
+    const hook = await createWebhook()
+    fetchMock.mockRejectedValueOnce(new Error('offline'))
+    await createMemo({ content: 'durable delivery' })
+    await flushWebhooks()
+    const first = sqlite.prepare('SELECT * FROM memos_webhook_deliveries').get() as {
+      id: string; status: string; attempts: number; message_id: string
+    }
+    expect(first).toMatchObject({ status: 'pending', attempts: 1 })
+    const firstHeaders = deliveryAt(0).init.headers as Record<string, string>
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    sqlite.prepare('UPDATE memos_webhook_deliveries SET next_attempt_at = 0 WHERE id = ?').run(first.id)
+    await drainMemoWebhookDeliveries(makeD1(sqlite), env, Math.floor(Date.now() / 1000))
+    const secondHeaders = deliveryAt(1).init.headers as Record<string, string>
+    expect(secondHeaders['webhook-id']).toBe(firstHeaders['webhook-id'])
+    expect(secondHeaders['webhook-id']).toBe(first.message_id)
+    expect(sqlite.prepare('SELECT status, attempts FROM memos_webhook_deliveries WHERE id = ?').get(first.id))
+      .toEqual({ status: 'delivered', attempts: 2 })
+
+    sqlite.prepare("UPDATE memos_webhook_deliveries SET status = 'failed' WHERE id = ?").run(first.id)
+    const retried = await call('POST', `/api/memos/webhooks/${hook.webhook.id}/deliveries/${first.id}/retry`)
+    expect(retried.status).toBe(200)
+    expect(sqlite.prepare('SELECT status, attempts FROM memos_webhook_deliveries WHERE id = ?').get(first.id))
+      .toEqual({ status: 'pending', attempts: 0 })
+    const listed = await call('GET', `/api/memos/webhooks/${hook.webhook.id}/deliveries`)
+    expect((await json<{ deliveries: Array<{ id: string }> }>(listed)).deliveries[0]?.id).toBe(first.id)
   })
 })

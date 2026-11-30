@@ -2,6 +2,7 @@ import { useRef, useState, type ReactElement } from 'react'
 import {
   Archive,
   Copy,
+  History,
   Link2,
   ListChecks,
   ListX,
@@ -17,16 +18,24 @@ import {
 import { MEMOS_APP_PATH, MEMO_ENCRYPTED_CONTENT_MAX_BYTES } from '@shared/memos/constants'
 import { scanMemoTags } from '@shared/memos/markdown'
 import type { Memo } from '@shared/memos/types'
-import { NoteLockSession } from '@shared/crypto'
 import { TooltipIconButton } from '../../../components/tooltip-icon-button'
 import { Menu, confirm, type MenuItem } from '../../../components/overlay'
 import { copyText } from '../../../lib/clipboard'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
-import { memoPlaintext, openMemoBody, useMemoLock } from '../memo-lock'
+import {
+  createMemoSeal,
+  memoHasSession,
+  memoPlaintext,
+  openMemoBody,
+  openMemoWithSession,
+  useMemoLock,
+} from '../memo-lock'
 import { useMemos } from '../state'
+import { navigateMemoUrl } from '../url-state'
 import { setAllMemoTasks } from '../task-toggle'
 import { MemoPassphraseDialog, type MemoCipherMode } from './MemoPassphraseDialog'
+import { MemoHistoryDialog } from './MemoHistoryDialog'
 import { MemoShareDialog } from './MemoShareDialog'
 
 export interface MemoCardActionsProps {
@@ -51,9 +60,9 @@ export function MemoCardActions({
 }: MemoCardActionsProps): ReactElement {
   const [open, setOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [cipherMode, setCipherMode] = useState<MemoCipherMode | null>(null)
   const anchorRef = useRef<HTMLButtonElement>(null)
-  const passphrase = useMemoLock((state) => state.passphrase)
   const notify = (title: string, tone: 'default' | 'success' | 'danger' | 'warning', description?: string): void => {
     useUi.getState().toast({ title, tone, description })
   }
@@ -139,21 +148,19 @@ export function MemoCardActions({
     if (contentBytes(memo.content) > MEMO_ENCRYPTED_CONTENT_MAX_BYTES) {
       throw new Error(t('memos.cipher.too_large'))
     }
-    const cipher = await (await NoteLockSession.create(value)).seal(memo.content)
+    const { contentCipher } = await createMemoSeal(value, memo.content)
     const saved = await useMemos.getState().patch(memo.id, {
       rev: memo.rev,
       encrypted: true,
-      contentCipher: cipher,
+      contentCipher,
       tags: scanMemoTags(memo.content),
     })
     if (!saved) throw new Error(useMemos.getState().mutationError ?? t('memos.card.action_failed'))
-    useMemoLock.getState().setPassphrase(value)
     useMemoLock.getState().lock(memo.id)
     notify(t('memos.cipher.sealed'), 'success')
   }
 
-  const unseal = async (value: string): Promise<void> => {
-    const plaintext = memoPlaintext(memo.id) ?? await openMemoBody(value, memo.contentCipher)
+  const removeSeal = async (plaintext: string): Promise<void> => {
     const saved = await useMemos.getState().patch(memo.id, {
       rev: memo.rev,
       encrypted: false,
@@ -162,6 +169,17 @@ export function MemoCardActions({
     if (!saved) throw new Error(useMemos.getState().mutationError ?? t('memos.card.action_failed'))
     useMemoLock.getState().lock(memo.id)
     notify(t('memos.cipher.unsealed'), 'success')
+  }
+
+  const unsealWithSession = async (): Promise<void> => {
+    await removeSeal(await openMemoWithSession(memo.id, memo.contentCipher))
+  }
+
+  const unseal = async (value: string): Promise<void> => {
+    const plaintext = memoHasSession(memo.id)
+      ? await openMemoWithSession(memo.id, memo.contentCipher)
+      : await openMemoBody(value, memo.contentCipher)
+    await removeSeal(plaintext)
   }
 
   const cipherAction = memo.encrypted ? 'unseal' as const : 'seal' as const
@@ -203,7 +221,10 @@ export function MemoCardActions({
       label: memo.encrypted ? t('memos.cipher.unseal') : t('memos.cipher.seal'),
       icon: memo.encrypted ? <Unlock size={13} /> : <Lock size={13} />,
       separatorBefore: true,
-      onSelect: () => setCipherMode(memo.encrypted ? 'unseal' : 'seal'),
+      onSelect: () => {
+        if (memo.encrypted && memoHasSession(memo.id)) void unsealWithSession().catch(() => failed())
+        else setCipherMode(memo.encrypted ? 'unseal' : 'seal')
+      },
     })
   } else {
     items.push({
@@ -235,6 +256,19 @@ export function MemoCardActions({
       : t('memos.card.copy_content'),
     icon: <Copy size={13} />,
     onSelect: () => void copyContent(),
+  })
+  items.push({
+    id: 'related',
+    label: t('memos.review.related_title'),
+    icon: <Link2 size={13} />,
+    onSelect: () => navigateMemoUrl(`${MEMOS_APP_PATH}/review/related/${encodeURIComponent(memo.id)}`, ''),
+  })
+  items.push({
+    id: 'history',
+    label: t('memos.history.title'),
+    icon: <History size={13} />,
+    separatorBefore: true,
+    onSelect: () => setHistoryOpen(true),
   })
   items.push({
     id: 'delete',
@@ -279,10 +313,11 @@ export function MemoCardActions({
         />
       ) : null}
       <MemoShareDialog memoId={memo.id} memo={memo} open={shareOpen} onClose={() => setShareOpen(false)} />
+      <MemoHistoryDialog memoId={memo.id} open={historyOpen} onClose={() => setHistoryOpen(false)} />
       <MemoPassphraseDialog
         open={cipherMode !== null}
         mode={cipherMode ?? cipherAction}
-        defaultPassphrase={passphrase ?? ''}
+        description={cipherMode === 'seal' ? t('memos.cipher.seal_existing_warning') : undefined}
         onClose={() => setCipherMode(null)}
         onSubmit={cipherMode === 'unseal' ? unseal : seal}
       />

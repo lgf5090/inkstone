@@ -5,11 +5,15 @@ import { Zip, ZipPassThrough, unzipSync, zipSync, type Unzipped } from 'fflate'
 import { Hono } from 'hono'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
+  MEMO_CIPHER_PREFIX,
   MEMO_IMPORT_CHUNK_BYTES,
   MEMO_IMPORT_MANIFEST_MAX_BYTES,
+  MEMO_IMPORT_MAX_ACTIVE_SESSIONS,
+  MEMO_IMPORT_MAX_STAGED_BYTES,
   MEMO_IMPORT_RECORD_MAX_BYTES,
 } from '../src/shared/memos/constants'
 import type {
+  MemoImportCommitReport,
   MemoImportPlan,
   MemoImportReport,
   MemoImportSession,
@@ -17,7 +21,7 @@ import type {
 import { initializeDatabase } from '../src/worker/db/schema'
 import type { AppBindings, Env } from '../src/worker/env'
 import { errorResponse } from '../src/worker/lib/errors'
-import { createMemoImportSession } from '../src/worker/memos/import'
+import { createMemoImportSession, pruneExpiredMemoImportSessions } from '../src/worker/memos/import'
 import { memoTransferRoutes } from '../src/worker/routes/memos/transfer'
 import {
   testBindings,
@@ -376,6 +380,22 @@ function commitSession(
   )
 }
 
+async function commitToCompletion(
+  instance: Instance,
+  userId: string,
+  sessionId: string,
+  body: unknown = {},
+): Promise<MemoImportCommitReport> {
+  for (let attempt = 0; attempt < 1_000; attempt += 1) {
+    const response = await commitSession(instance, userId, sessionId, body)
+    if (response.status === 409) continue
+    expect(response.status).toBe(200)
+    const report = await response.json() as MemoImportCommitReport
+    if (report.status === 'completed') return report
+  }
+  throw new Error('Import did not complete')
+}
+
 async function importArchive(
   instance: Instance,
   userId: string,
@@ -386,14 +406,12 @@ async function importArchive(
   const planResponse = await planSession(instance, userId, session.id)
   expect(planResponse.status).toBe(200)
   const plan = await planResponse.json() as MemoImportPlan
-  const commitResponse = await commitSession(
+  const report = await commitToCompletion(
     instance,
     userId,
     session.id,
     conflictPolicy === undefined ? {} : { conflictPolicy },
   )
-  expect(commitResponse.status).toBe(200)
-  const report = await commitResponse.json() as MemoImportReport
   return { session, plan, report }
 }
 
@@ -496,7 +514,7 @@ describe('memo import sessions', () => {
       renamedCount: 0,
     })
     expect(plan.exportTime).toBeGreaterThan(0)
-    expect(report).toEqual({
+    expect(report).toMatchObject({
       created: 3,
       updated: 0,
       skipped: 0,
@@ -507,6 +525,7 @@ describe('memo import sessions', () => {
 
     const main = queryOne<{
       content: string
+      source: string
       visibility: string
       state: string
       pinned: number
@@ -516,9 +535,10 @@ describe('memo import sessions', () => {
       longitude: number | null
       created_at: number
       updated_at: number
-    }>(target, 'SELECT content, visibility, state, pinned, space_id, location_placeholder, latitude, longitude, created_at, updated_at FROM memos_items WHERE user_id = ? AND id = ?', CHARLIE, MEMO_MAIN)
+    }>(target, 'SELECT content, source, visibility, state, pinned, space_id, location_placeholder, latitude, longitude, created_at, updated_at FROM memos_items WHERE user_id = ? AND id = ?', CHARLIE, MEMO_MAIN)
     expect(main).toMatchObject({
       content: NORMAL_CONTENT,
+      source: 'web',
       visibility: 'private',
       state: 'normal',
       pinned: 1,
@@ -551,6 +571,117 @@ describe('memo import sessions', () => {
     expect([...target.r2.objects.keys()].some((key) => key.startsWith('memo-import/'))).toBe(false)
   })
 
+  it('round-trips a sealed memo as ciphertext with its tags and without plaintext', async () => {
+    const sealedId = id(30)
+    const ciphertext = `${MEMO_CIPHER_PREFIX}c2FsdA==:bm9uY2U=:Y2lwaGVydGV4dA==`
+    run(
+      source,
+      `INSERT INTO memos_items (
+         id, user_id, content, title, snippet, visibility, state, pinned,
+         encrypted, content_cipher, rev, created_at, updated_at
+       ) VALUES (?, ?, '', '', '', 'private', 'normal', 0, 1, ?, 1, ?, ?)`,
+      sealedId,
+      ALICE,
+      ciphertext,
+      BASE_TIME + 400,
+      BASE_TIME + 400,
+    )
+    run(source, 'INSERT INTO memos_tags (memo_id, tag) VALUES (?, ?)', sealedId, 'secret')
+    const archive = await exportArchive(source)
+    const entries = unzipSync(archive)
+    expect(decode(entries[`memos/${sealedId}.cipher`]!)).toBe(ciphertext)
+    expect(decode(entries[`memos/${sealedId}.json`]!)).toContain('"encrypted":true')
+    expect(Object.values(entries).map(decode).join('\n')).not.toContain('sealed plaintext')
+
+    const target = await createInstance()
+    insertUser(target, CHARLIE, 'charlie', 'Charlie')
+    const { report } = await importArchive(target, CHARLIE, archive)
+    expect(report.failed).toBe(0)
+    expect(queryOne<{ content: string; encrypted: number; content_cipher: string }>(
+      target,
+      'SELECT content, encrypted, content_cipher FROM memos_items WHERE id = ?',
+      sealedId,
+    )).toEqual({ content: '', encrypted: 1, content_cipher: ciphertext })
+    expect(query<{ tag: string }>(target, 'SELECT tag FROM memos_tags WHERE memo_id = ?', sealedId))
+      .toEqual([{ tag: 'secret' }])
+  })
+
+  it('imports flomo HTML directly with tags and timestamps', async () => {
+    const target = await createInstance()
+    insertUser(target, CHARLIE, 'charlie', 'Charlie')
+    const archive = encode(`
+      <div class="memo">
+        <div class="time">2026-01-02 03:04</div>
+        <div class="content">flomo body<br>second line</div>
+        <div class="tags">#work #idea</div>
+      </div>
+    `)
+    const { plan, report } = await importArchive(target, CHARLIE, archive)
+    expect(plan).toMatchObject({ exporter: 'flomo', memoCount: 1, newCount: 1 })
+    expect(report).toMatchObject({ created: 1, failed: 0 })
+    const rows = query<{ content: string; source: string; created_at: number }>(target, 'SELECT content, source, created_at FROM memos_items')
+    expect(rows).toEqual([{ content: 'flomo body\nsecond line\n\n#work #idea', source: 'import', created_at: Date.UTC(2026, 0, 2, 3, 4) / 1000 }])
+    expect(query<{ tag: string }>(target, 'SELECT tag FROM memos_tags ORDER BY tag').map((row) => row.tag)).toEqual(['idea', 'work'])
+  })
+
+  it('imports flomo JSON wrapper objects without requiring a ZIP', async () => {
+    const target = await createInstance()
+    insertUser(target, CHARLIE, 'charlie', 'Charlie')
+    const archive = encode(JSON.stringify({ data: [
+      { content: 'first', created_at: 1_800_000_000, tags: ['one'] },
+      { content: 'second', created_at: 1_800_000_060, tags: ['two'] },
+    ] }))
+    const { report } = await importArchive(target, CHARLIE, archive)
+    expect(report).toMatchObject({ created: 2, failed: 0 })
+    expect(count(target, 'SELECT COUNT(*) AS n FROM memos_items WHERE source = ?', 'import')).toBe(2)
+  })
+
+  it('commits large imports in resumable batches without duplicating rows', async () => {
+    for (let index = 0; index < 9; index += 1) {
+      insertMemo(source, {
+        memoId: `b${String(index).padStart(25, '0')}`,
+        userId: ALICE,
+        content: `batch memo ${index}`,
+        visibility: 'private',
+        state: 'normal',
+        createdAt: BASE_TIME + index + 1,
+        updatedAt: BASE_TIME + index + 1,
+      })
+    }
+    const archive = await exportArchive(source)
+    const target = await createInstance()
+    insertUser(target, ALICE, 'alice', 'Alice')
+    const session = await uploadArchive(target, ALICE, archive)
+
+    const first = await commitSession(target, ALICE, session.id)
+    expect(first.status).toBe(200)
+    const firstReport = await first.json() as MemoImportCommitReport
+    expect(firstReport.status).toBe('committing')
+    expect(firstReport.cursor).toBeGreaterThan(0)
+    expect(firstReport.cursor).toBeLessThan(firstReport.total)
+
+    const report = await commitToCompletion(target, ALICE, session.id)
+    expect(report.status).toBe('completed')
+    expect(report.created).toBe(12)
+    expect(count(target, 'SELECT COUNT(*) AS n FROM memos_items WHERE user_id = ?', ALICE)).toBe(12)
+  })
+
+  it('rejects a concurrent commit while another batch owns the lease', async () => {
+    const archive = await exportArchive(source)
+    const target = await createInstance()
+    insertUser(target, ALICE, 'alice', 'Alice')
+    const session = await uploadArchive(target, ALICE, archive)
+
+    const responses = await Promise.all([
+      commitSession(target, ALICE, session.id),
+      commitSession(target, ALICE, session.id),
+    ])
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 409])
+    const report = await commitToCompletion(target, ALICE, session.id)
+    expect(report.created).toBe(3)
+    expect(count(target, 'SELECT COUNT(*) AS n FROM memos_items WHERE user_id = ?', ALICE)).toBe(3)
+  })
+
   it('skips existing memos under the skip policy', async () => {
     const archive = editArchive(await exportArchive(source), (entries) => {
       setContent(entries, MEMO_MAIN, REPLACED_CONTENT)
@@ -562,7 +693,7 @@ describe('memo import sessions', () => {
     const { plan, report } = await importArchive(source, ALICE, archive, 'skip')
 
     expect(plan).toMatchObject({ newCount: 0, existingCount: 3, renamedCount: 0 })
-    expect(report).toEqual({
+    expect(report).toMatchObject({
       created: 0,
       updated: 0,
       skipped: 3,
@@ -589,7 +720,7 @@ describe('memo import sessions', () => {
 
     const { report } = await importArchive(source, ALICE, archive, 'replace')
 
-    expect(report).toEqual({
+    expect(report).toMatchObject({
       created: 0,
       updated: 3,
       skipped: 0,
@@ -652,9 +783,7 @@ describe('memo import sessions', () => {
     const plan = await planResponse.json() as MemoImportPlan
     expect(plan).toMatchObject({ memoCount: 3, newCount: 2, existingCount: 0, renamedCount: 1 })
 
-    const commitResponse = await commitSession(target, BOB, session.id, { conflictPolicy: 'skip' })
-    expect(commitResponse.status).toBe(200)
-    const report = await commitResponse.json() as MemoImportReport
+    const report = await commitToCompletion(target, BOB, session.id, { conflictPolicy: 'skip' })
     expect(report.created).toBe(3)
     expect(report.skipped).toBe(0)
 
@@ -753,6 +882,53 @@ describe('memo import sessions', () => {
       source.env,
     )
     expect(again.status).toBe(404)
+  })
+
+  it('enforces active-session and staged-byte budgets', async () => {
+    const half = MEMO_IMPORT_MAX_STAGED_BYTES / 2
+    await createSession(source, ALICE, half)
+    await createSession(source, ALICE, half)
+    const overBytes = await jsonRequest(source, ALICE, '/api/memos/import/sessions', 'POST', {
+      filename: 'too-much.zip',
+      totalSize: 1,
+    })
+    expect(overBytes.status).toBe(409)
+    expect((await overBytes.json() as { error: { code: string } }).error.code).toBe('memo_import_conflict')
+
+    const target = await createInstance()
+    insertUser(target, CHARLIE, 'charlie', 'Charlie')
+    for (let index = 0; index < MEMO_IMPORT_MAX_ACTIVE_SESSIONS; index += 1) {
+      await createSession(target, CHARLIE, 1)
+    }
+    const overCount = await jsonRequest(target, CHARLIE, '/api/memos/import/sessions', 'POST', {
+      filename: 'too-many.zip',
+      totalSize: 1,
+    })
+    expect(overCount.status).toBe(409)
+  })
+
+  it('frees the active-session budget when an import completes', async () => {
+    const target = await createInstance()
+    insertUser(target, CHARLIE, 'charlie', 'Charlie')
+    const archive = await exportArchive(source)
+    await importArchive(target, CHARLIE, archive)
+    for (let index = 0; index < MEMO_IMPORT_MAX_ACTIVE_SESSIONS; index += 1) {
+      await createSession(target, CHARLIE, 1)
+    }
+    const overCount = await jsonRequest(target, CHARLIE, '/api/memos/import/sessions', 'POST', {
+      filename: 'one-too-many.zip',
+      totalSize: 1,
+    })
+    expect(overCount.status).toBe(409)
+  })
+
+  it('prunes expired sessions across accounts', async () => {
+    const target = await createInstance()
+    insertUser(target, CHARLIE, 'charlie', 'Charlie')
+    const session = await createSession(target, CHARLIE, 10)
+    run(target, 'UPDATE memos_import_sessions SET expires_at = 0 WHERE id = ?', session.id)
+    await expect(pruneExpiredMemoImportSessions(target.env, Math.floor(Date.now() / 1000))).resolves.toBe(1)
+    expect(queryOne(target, 'SELECT id FROM memos_import_sessions WHERE id = ?', session.id)).toBeUndefined()
   })
 
   it('expires sessions after their TTL', async () => {

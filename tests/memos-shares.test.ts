@@ -57,9 +57,9 @@ function nowSeconds(): number {
 function insertMemo(id: string, userId: string, state: 'normal' | 'archived' = 'normal'): void {
   sqlite.prepare(
     `INSERT INTO memos_items (
-       id, user_id, content, content_search, title, snippet, visibility, state, pinned,
+       id, user_id, content, title, snippet, visibility, state, pinned,
        has_link, has_code, has_task_list, has_incomplete_tasks, has_location, rev, created_at, updated_at
-     ) VALUES (?, ?, '', '', '', '', 'private', ?, 0, 0, 0, 0, 0, 0, 1, 100, 100)`,
+     ) VALUES (?, ?, '', '', '', 'private', ?, 0, 0, 0, 0, 0, 0, 1, 100, 100)`,
   ).run(id, userId, state)
 }
 

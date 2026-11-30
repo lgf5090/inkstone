@@ -1,11 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import type { Memo, MemoDisplayPreferences, MemoOrderDirection, MemoOrderField } from '@shared/memos/types'
 import { Button } from '../../../components/primitives'
+import { Input, Select } from '../../../components/form'
+import { confirm } from '../../../components/overlay'
+import { useUi } from '../../../store/ui'
 import { Empty, Skeleton } from '../../../components/feedback'
 import { TagChip } from '../../../components/TagChip'
 import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
 import { suggestMemoTags } from '../tag-suggestions'
+import { bump } from '../events'
+import { memosApi } from '../api'
+import { memoErrorMessage } from '../errors'
 import { useMemos } from '../state'
 import { useMemoPreferences } from '../use-memo-preferences'
 import type { MemoQuickFilter, MemoUrlState } from '../url-state'
@@ -66,6 +72,12 @@ export function MemoFeedPage({
   const error = useMemos((state) => state.error)
   const hasMore = useMemos((state) => state.hasMore)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [selecting, setSelecting] = useState(false)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [batchBusy, setBatchBusy] = useState(false)
+  const [batchError, setBatchError] = useState<string | null>(null)
+  const [batchTag, setBatchTag] = useState('')
+  const [batchSpace, setBatchSpace] = useState('')
   const sentinelRef = useRef<HTMLDivElement>(null)
   const preferences = useMemoPreferences()
   const suggestedTags = useMemo(() => suggestMemoTags(items, urlState.tag), [items, urlState.tag])
@@ -102,6 +114,55 @@ export function MemoFeedPage({
     return () => observer.disconnect()
   }, [hasMore, items.length])
 
+  useEffect(() => {
+    const available = new Set(items.map((memo) => memo.id))
+    setSelected((current) => {
+      const next = new Set([...current].filter((id) => available.has(id)))
+      return next.size === current.size ? current : next
+    })
+  }, [items])
+
+  const toggleSelected = (id: string): void => {
+    setSelected((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const runBatch = async (action: 'archive' | 'restore' | 'trash' | 'move' | 'tag'): Promise<void> => {
+    if (!selected.size || batchBusy) return
+    if (action === 'trash' && !await confirm({
+      title: t('memos.batch.trash_title'),
+      description: t('memos.batch.trash_description', { count: selected.size }),
+      confirmLabel: t('memos.batch.trash'),
+      tone: 'danger',
+    })) return
+    setBatchBusy(true)
+    setBatchError(null)
+    try {
+      const result = await memosApi.batch({
+        ids: [...selected],
+        action,
+        ...(action === 'move' ? { spaceId: batchSpace || null } : {}),
+        ...(action === 'tag' ? { tag: batchTag.trim() } : {}),
+      })
+      for (const domain of ['list', 'detail', 'stats', 'spaces'] as const) bump(domain)
+      await useMemos.getState().refresh()
+      setSelected(new Set())
+      useUi.getState().toast({
+        title: t('memos.batch.done', { count: result.updated }),
+        description: result.failed > 0 ? t('memos.batch.failed', { count: result.failed }) : undefined,
+        tone: result.failed > 0 ? 'warning' : 'success',
+      })
+    } catch (error) {
+      setBatchError(memoErrorMessage(error))
+    } finally {
+      setBatchBusy(false)
+    }
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col" data-memos-feed={kind}>
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -117,6 +178,7 @@ export function MemoFeedPage({
           {kind === 'home' ? (
             <div className="mt-2.5">
               <MemoComposer
+                key={spaceId ?? 'unfiled'}
                 spaceId={spaceId}
                 onSaved={(saved) => {
                   setEditingId(null)
@@ -139,6 +201,52 @@ export function MemoFeedPage({
               onDisplayChange={onDisplayChange}
             />
           </div>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <Button size="sm" variant={selecting ? 'primary' : 'ghost'} onClick={() => { setSelecting((value) => !value); setSelected(new Set()); setBatchError(null) }}>
+              {t(selecting ? 'memos.batch.done_selecting' : 'memos.batch.select')}
+            </Button>
+            {selecting ? (
+              <span role="status" className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                {t('memos.batch.selected', { count: selected.size })}
+              </span>
+            ) : null}
+          </div>
+          {selecting ? (
+            <div data-memos-batch-bar="" className="mt-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-raised)] p-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button size="sm" variant="secondary" disabled={batchBusy || items.length === 0} onClick={() => setSelected(items.every((memo) => selected.has(memo.id)) ? new Set() : new Set(items.map((memo) => memo.id)))}>
+                  {t('memos.batch.select_loaded')}
+                </Button>
+                <Button size="sm" variant="ghost" disabled={batchBusy || selected.size === 0} onClick={() => setSelected(new Set())}>
+                  {t('memos.batch.clear')}
+                </Button>
+                {kind === 'home' ? (
+                  <Button size="sm" variant="secondary" disabled={batchBusy || selected.size === 0} onClick={() => void runBatch('archive')}>
+                    {t('memos.card.archive')}
+                  </Button>
+                ) : (
+                  <Button size="sm" variant="secondary" disabled={batchBusy || selected.size === 0} onClick={() => void runBatch('restore')}>
+                    {t('memos.card.restore')}
+                  </Button>
+                )}
+                <Select value={batchSpace} aria-label={t('memos.batch.space')} disabled={batchBusy} onChange={(event) => setBatchSpace(event.target.value)}>
+                  <option value="">{t('memos.batch.unfiled')}</option>
+                  {[...spaceTitles].map(([id, title]) => <option key={id} value={id}>{title}</option>)}
+                </Select>
+                <Button size="sm" variant="secondary" disabled={batchBusy || selected.size === 0} onClick={() => void runBatch('move')}>
+                  {t('memos.batch.move')}
+                </Button>
+                <Input value={batchTag} aria-label={t('memos.batch.tag')} disabled={batchBusy} onChange={(event) => setBatchTag(event.target.value)} className="max-w-40" />
+                <Button size="sm" variant="secondary" disabled={batchBusy || selected.size === 0 || !batchTag.trim()} onClick={() => void runBatch('tag')}>
+                  {t('memos.batch.add_tag')}
+                </Button>
+                <Button size="sm" variant="ghost" disabled={batchBusy || selected.size === 0} onClick={() => void runBatch('trash')}>
+                  {t('memos.common.delete')}
+                </Button>
+              </div>
+              {batchError ? <p role="alert" className="mt-1 text-[length:var(--text-11-5)] text-[var(--danger)]">{batchError}</p> : null}
+            </div>
+          ) : null}
           {suggestedTags.length > 0 ? (
             <div role="group" aria-label={t('memos.feed.suggested_tags')} className="mt-2 flex flex-wrap items-center gap-1.5">
               <span className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">
@@ -208,7 +316,7 @@ export function MemoFeedPage({
               <span className="min-w-0 flex-1 truncate text-[length:var(--text-11-5)] text-[var(--danger)]">
                 {error ?? t('memos.feed.error_description')}
               </span>
-              <Button size="sm" variant="ghost" className="h-7 shrink-0 px-1.5" onClick={() => void useMemos.getState().refresh()}>
+              <Button size="sm" variant="ghost" className="h-7 shrink-0 px-1.5" onClick={() => void useMemos.getState().loadMore()}>
                 {t('memos.common.retry')}
               </Button>
             </div>
@@ -234,6 +342,7 @@ export function MemoFeedPage({
                   doubleClickEdit={preferences.preferences.enableDoubleClickEdit}
                   highlight={highlightWords}
                   maskAutoLockMinutes={preferences.preferences.maskAutoLockMinutes}
+                  selection={selecting ? { selected: selected.has(memo.id), onToggle: () => toggleSelected(memo.id) } : undefined}
                   onOpen={onOpen}
                   onStartEdit={() => setEditingId(memo.id)}
                   onEndEdit={() => setEditingId(null)}

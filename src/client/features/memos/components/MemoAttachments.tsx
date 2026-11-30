@@ -3,7 +3,7 @@ import type { MemoAttachment } from '@shared/memos/types'
 import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
 import { attachmentDimensions, isAudioAttachment, isImageAttachment, isVideoAttachment, mediaMetadataLines, motionVideoUrl } from '../media'
-import { AttachmentAudio, AttachmentDocument, AttachmentMotionBadge, AttachmentUnavailable, AttachmentVideo, useAttachmentImageSource } from './AttachmentMedia'
+import { AttachmentAudio, AttachmentDocument, AttachmentImagePending, AttachmentMotionBadge, AttachmentUnavailable, AttachmentVideo, useAttachmentImageSource } from './AttachmentMedia'
 import { MemoLightbox } from './MemoLightbox'
 
 export interface MemoAttachmentsProps {
@@ -36,6 +36,9 @@ function GalleryImage({ attachment, index, compact, multiple, onOpen }: {
   }
   const stopPreview = (): void => {
     setPreviewActive(false)
+  }
+  if (source.converting) {
+    return <AttachmentImagePending className={cn('min-w-0', multiple && 'aspect-square')} />
   }
   if (source.failed) {
     return (
@@ -134,8 +137,15 @@ function GalleryVideo({ attachment, compact, multiple }: {
 export function MemoAttachments({ attachments, compact = false, className }: MemoAttachmentsProps): ReactElement | null {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
   if (attachments.length === 0) return null
-  const shown = compact ? attachments.slice(0, 4) : attachments
-  const remaining = attachments.length - shown.length
+  const stillMotionGroups = new Set(
+    attachments
+      .filter((attachment) => attachment.motion?.role === 'still')
+      .map((attachment) => attachment.motion!.groupId),
+  )
+  const galleryAttachments = attachments.filter((attachment) =>
+    attachment.motion?.role !== 'video' || !stillMotionGroups.has(attachment.motion.groupId))
+  const shown = compact ? galleryAttachments.slice(0, 4) : galleryAttachments
+  const remaining = galleryAttachments.length - shown.length
   const images = shown.filter(isImageAttachment)
   const media = shown.filter((attachment) => isImageAttachment(attachment) || isVideoAttachment(attachment))
   const audios = shown.filter(isAudioAttachment)

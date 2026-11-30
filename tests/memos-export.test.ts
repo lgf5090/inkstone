@@ -319,6 +319,7 @@ describe('memo export archive', () => {
       visibility: 'PRIVATE',
       pinned: true,
       contentPath: `memos/${MEMO_NORMAL}.md`,
+      source: 'web',
       tags: ['work', 'work/q3'],
       location: { placeholder: 'Office', latitude: 52.52, longitude: 13.405 },
       space: { uid: SPACE_WORK, title: 'Work' },
@@ -442,6 +443,33 @@ describe('memo export archive', () => {
       memos: 3,
       attachments: 2,
     })
+  })
+
+  it('exports memos and metadata without attachment bytes on request', async () => {
+    const response = await app.request(
+      'http://localhost/api/memos/export?attachments=0',
+      { headers: { 'x-test-user': ALICE } },
+      env,
+    )
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-disposition')).toContain('-body.zip')
+    const entries = unzipSync(new Uint8Array(await response.arrayBuffer()))
+    expect(Object.keys(entries)).toHaveLength(7)
+    expect(Object.keys(entries).some((path) => path.startsWith('attachments/'))).toBe(false)
+    expect(parseMemoExportManifest(JSON.parse(textOf(entries, 'manifest.json'))).counts).toEqual({
+      memos: 3,
+      attachments: 0,
+    })
+    expect(parseMemoExportMemoRecord(JSON.parse(textOf(entries, `memos/${MEMO_NORMAL}.json`))).attachments).toBeUndefined()
+  })
+
+  it('rejects an invalid attachment export mode', async () => {
+    const response = await app.request(
+      'http://localhost/api/memos/export?attachments=all',
+      { headers: { 'x-test-user': ALICE } },
+      env,
+    )
+    expect(response.status).toBe(400)
   })
 
   it('refuses archives above the entry and byte caps before reading attachments', async () => {

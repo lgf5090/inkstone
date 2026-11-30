@@ -13,6 +13,7 @@ import {
   commitMemoImport,
   createMemoImportSession,
 } from '../../memos/import'
+import { dispatchMemoWebhookEvent } from '../../memos/webhooks'
 
 const EXPORT_CONTENT_TYPE = 'application/zip'
 
@@ -34,7 +35,11 @@ memoTransferRoutes.onError((err, c) => {
 })
 
 memoTransferRoutes.get('/export', requireMemoOwner, async (c) => {
-  const archive = await buildMemoExport(c.env, c.get('userId'))
+  const attachments = c.req.query('attachments')
+  if (attachments !== undefined && attachments !== '0' && attachments !== '1') {
+    throw new ApiError(400, 'bad_request', 'attachments must be 0 or 1')
+  }
+  const archive = await buildMemoExport(c.env, c.get('userId'), { includeAttachments: attachments !== '0' })
   return new Response(archive.stream, {
     headers: {
       'content-type': EXPORT_CONTENT_TYPE,
@@ -81,6 +86,16 @@ memoTransferRoutes.post('/import/sessions/:id/commit', async (c) => {
     c.get('userId'),
     c.req.param('id'),
     body.conflictPolicy,
+    (memo, activity) => {
+      const delivery = dispatchMemoWebhookEvent(
+        c.env,
+        c.get('userId'),
+        activity === 'created' ? 'memos.memo.created' : 'memos.memo.updated',
+        memo,
+        new URL(c.req.url).origin,
+      )
+      try { c.executionCtx.waitUntil(delivery) } catch (error) { console.warn('[inkstone] Import webhook has no execution context', error); void delivery }
+    },
   )
   return c.json(report)
 })

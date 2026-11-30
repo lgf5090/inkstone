@@ -34,16 +34,22 @@ import {
   readImageSize,
 } from '../lib/image'
 import { parseMemoMediaMetadata, safeMemoMime } from './media'
+import {
+  MEMO_AUDIO_ATTACHMENT_SQL,
+  MEMO_DOCUMENT_ATTACHMENT_SQL,
+  MEMO_MEDIA_ATTACHMENT_SQL,
+} from './attachment-classification'
 
 export const MEMO_FILE_URL_PREFIX = '/api/memos/files/'
 
-export { MEMO_ATTACHMENT_SCOPES, type MemoAttachmentScope }
+export { MEMO_ATTACHMENT_SCOPES, MEMO_THUMBNAIL_MAX_BYTES, type MemoAttachmentScope }
 
 const MEMO_REFERENCE_LOOKUP_LIMIT = 20
 const MEMO_REFERENCE_WINDOW_CHARS = 300
 const BATCH_ID_CHUNK = 90
 const DELETE_STATEMENT_LIMIT = 100
 const PRUNE_BATCH_SIZE = 100
+const MEMO_THUMBNAIL_MAX_BYTES = 1024 * 1024
 
 type MemoAttachmentErrorCode =
   | Extract<MemoApiErrorCode, 'memo_attachment_too_large' | 'memo_attachment_quota' | 'memo_attachment_in_use'>
@@ -76,6 +82,7 @@ export interface MemoAttachmentRow {
   media_metadata: string | null
   motion_group_id: string | null
   motion_role: string | null
+  position: number
   created_at: number
   updated_at: number
 }
@@ -88,6 +95,10 @@ export interface MemoAttachmentListRow extends MemoAttachmentRow {
 export interface MemoAttachmentFileRow extends MemoAttachmentRow {
   memo_visibility: MemoVisibility | null
   memo_state: MemoState | null
+  memo_encrypted: number | null
+  memo_parent_encrypted: number | null
+  memo_deleted: number | null
+  memo_parent_deleted: number | null
 }
 
 export interface MemoAttachmentMemoSummary {
@@ -126,25 +137,57 @@ export interface MemoAttachmentDeleteResult {
   freedBytes: number
 }
 
+export interface MemoAttachmentCursor {
+  createdAt: number
+  id: string
+}
+
 export interface MemoAttachmentListOptions {
   scope: MemoAttachmentScope
   spaceId: string | null
   memoId: string | null
-  offset: number
+  cursor: MemoAttachmentCursor | null
   limit: number
 }
 
 export interface MemoAttachmentListPage {
   rows: MemoAttachmentListRow[]
-  nextOffset: number | null
+  nextCursor: MemoAttachmentCursor | null
+  summary: MemoAttachmentListSummary
+}
+
+export interface MemoAttachmentListSummary {
+  totalBytes: number
+  unusedBytes: number
+  counts: Record<MemoAttachmentScope, number>
+}
+
+interface MemoAttachmentSummaryRow {
+  totalBytes: number
+  unusedBytes: number
+  allCount: number
+  mediaCount: number
+  audioCount: number
+  documentsCount: number
+  unusedCount: number
 }
 
 const ATTACHMENT_COLUMNS = `a.id, a.user_id, a.memo_id, a.filename, a.mime, a.size, a.storage,
   a.storage_key, a.width, a.height, a.thumbnail_key, a.media_metadata, a.motion_group_id,
-  a.motion_role, a.created_at, a.updated_at`
+  a.motion_role, a.position, a.created_at, a.updated_at`
 
 const ATTACHMENT_LIST_COLUMNS = `${ATTACHMENT_COLUMNS}, m.title AS memo_title,
   m.snippet AS memo_snippet`
+
+const MEMO_FILE_COLUMNS = `${ATTACHMENT_COLUMNS}, m.encrypted AS memo_encrypted,
+  parent_memo.encrypted AS memo_parent_encrypted,
+  (m.deleted_at IS NOT NULL) AS memo_deleted,
+  (parent_memo.deleted_at IS NOT NULL) AS memo_parent_deleted,
+  COALESCE(parent_memo.visibility, m.visibility) AS memo_visibility,
+  COALESCE(parent_memo.state, m.state) AS memo_state`
+
+const MEMO_FILE_JOINS = `LEFT JOIN memos_items m ON m.id = a.memo_id AND m.user_id = a.user_id
+  LEFT JOIN memos_items parent_memo ON parent_memo.id = m.parent_id AND parent_memo.user_id = a.user_id`
 
 export async function saveMemoAttachment(
   env: Env,
@@ -157,11 +200,11 @@ export async function saveMemoAttachment(
       `The file exceeds the ${MEMO_ATTACHMENT_MAX_BYTES / 1024 / 1024} MB limit`,
     )
   }
-  if (input.thumbnail && input.thumbnail.bytes.byteLength > MEMO_ATTACHMENT_MAX_BYTES) {
+  if (input.thumbnail && input.thumbnail.bytes.byteLength > MEMO_THUMBNAIL_MAX_BYTES) {
     throw new MemoAttachmentError(
       413,
       'memo_attachment_too_large',
-      `The thumbnail exceeds the ${MEMO_ATTACHMENT_MAX_BYTES / 1024 / 1024} MB limit`,
+      `The thumbnail exceeds the ${MEMO_THUMBNAIL_MAX_BYTES / 1024 / 1024} MB limit`,
     )
   }
 
@@ -213,8 +256,9 @@ export async function saveMemoAttachment(
   })
   const mediaMetadata = input.mediaMetadata ? JSON.stringify(input.mediaMetadata) : null
 
+  const thumbnailBytes = thumbnail?.bytes.byteLength ?? 0
   return withAttachmentQuotaLease(env, input.userId, async (usedBytes) => {
-    if (usedBytes + input.bytes.byteLength > attachmentQuotaBytesForEnv(env)) {
+    if (usedBytes + input.bytes.byteLength + thumbnailBytes > attachmentQuotaBytesForEnv(env)) {
       throw new MemoAttachmentError(
         413,
         'memo_attachment_quota',
@@ -296,6 +340,7 @@ export async function saveMemoAttachment(
       media_metadata: mediaMetadata,
       motion_group_id: input.motionGroupId,
       motion_role: input.motionRole,
+      position: 0,
       created_at: input.createdAt,
       updated_at: input.createdAt,
     }
@@ -307,14 +352,35 @@ export async function listMemoAttachments(
   userId: string,
   options: MemoAttachmentListOptions,
 ): Promise<MemoAttachmentListPage> {
-  const clauses = ['a.user_id = ?1']
+  const summaryValues: Array<string | number> = [userId]
+  const summaryClauses = ['a.user_id = ?1', '(a.memo_id IS NULL OR m.deleted_at IS NULL)']
+  if (options.spaceId) {
+    summaryValues.push(options.spaceId)
+    summaryClauses.push(`m.space_id = ?${summaryValues.length}`)
+  }
+  const summaryRow = await db.prepare(
+    `SELECT COALESCE(SUM(a.size), 0) AS totalBytes,
+       COALESCE(SUM(CASE WHEN a.memo_id IS NULL THEN a.size ELSE 0 END), 0) AS unusedBytes,
+       COUNT(*) AS allCount,
+       COALESCE(SUM(CASE WHEN ${MEMO_MEDIA_ATTACHMENT_SQL} THEN 1 ELSE 0 END), 0) AS mediaCount,
+       COALESCE(SUM(CASE WHEN ${MEMO_AUDIO_ATTACHMENT_SQL} THEN 1 ELSE 0 END), 0) AS audioCount,
+       COALESCE(SUM(CASE WHEN ${MEMO_DOCUMENT_ATTACHMENT_SQL} THEN 1 ELSE 0 END), 0) AS documentsCount,
+       COALESCE(SUM(CASE WHEN a.memo_id IS NULL THEN 1 ELSE 0 END), 0) AS unusedCount
+      FROM memos_attachments a
+      LEFT JOIN memos_items m ON m.id = a.memo_id AND m.user_id = a.user_id
+     WHERE ${summaryClauses.join(' AND ')}`,
+  )
+    .bind(...summaryValues)
+    .first<MemoAttachmentSummaryRow>()
+
+  const clauses = ['a.user_id = ?1', '(a.memo_id IS NULL OR m.deleted_at IS NULL)']
   const values: Array<string | number> = [userId]
   if (options.scope === 'media') {
-    clauses.push(`(a.mime LIKE 'image/%' OR a.mime LIKE 'video/%')`)
+    clauses.push(MEMO_MEDIA_ATTACHMENT_SQL)
   } else if (options.scope === 'audio') {
-    clauses.push(`a.mime LIKE 'audio/%'`)
+    clauses.push(MEMO_AUDIO_ATTACHMENT_SQL)
   } else if (options.scope === 'documents') {
-    clauses.push(`a.mime NOT LIKE 'image/%' AND a.mime NOT LIKE 'video/%' AND a.mime NOT LIKE 'audio/%'`)
+    clauses.push(MEMO_DOCUMENT_ATTACHMENT_SQL)
   } else if (options.scope === 'unused') {
     clauses.push('a.memo_id IS NULL')
   }
@@ -326,10 +392,13 @@ export async function listMemoAttachments(
     values.push(options.memoId)
     clauses.push(`a.memo_id = ?${values.length}`)
   }
+  if (options.cursor) {
+    const start = values.length + 1
+    values.push(options.cursor.createdAt, options.cursor.createdAt, options.cursor.id)
+    clauses.push(`(a.created_at < ?${start} OR (a.created_at = ?${start + 1} AND a.id < ?${start + 2}))`)
+  }
   const limitIndex = values.length + 1
   values.push(options.limit + 1)
-  const offsetIndex = values.length + 1
-  values.push(options.offset)
 
   const { results } = await db.prepare(
     `SELECT ${ATTACHMENT_LIST_COLUMNS}
@@ -337,15 +406,29 @@ export async function listMemoAttachments(
        LEFT JOIN memos_items m ON m.id = a.memo_id AND m.user_id = a.user_id
       WHERE ${clauses.join(' AND ')}
       ORDER BY a.created_at DESC, a.id DESC
-      LIMIT ?${limitIndex} OFFSET ?${offsetIndex}`,
+      LIMIT ?${limitIndex}`,
   )
     .bind(...values)
     .all<MemoAttachmentListRow>()
 
   const rows = results.slice(0, options.limit)
+  const last = rows.at(-1)
   return {
     rows,
-    nextOffset: results.length > options.limit ? options.offset + rows.length : null,
+    nextCursor: results.length > options.limit && last
+      ? { createdAt: last.created_at, id: last.id }
+      : null,
+    summary: {
+      totalBytes: Number(summaryRow?.totalBytes ?? 0),
+      unusedBytes: Number(summaryRow?.unusedBytes ?? 0),
+      counts: {
+        all: Number(summaryRow?.allCount ?? 0),
+        media: Number(summaryRow?.mediaCount ?? 0),
+        audio: Number(summaryRow?.audioCount ?? 0),
+        documents: Number(summaryRow?.documentsCount ?? 0),
+        unused: Number(summaryRow?.unusedCount ?? 0),
+      },
+    },
   }
 }
 
@@ -420,9 +503,9 @@ export async function memoAttachmentForFile(
   id: string,
 ): Promise<MemoAttachmentFileRow | null> {
   return db.prepare(
-    `SELECT ${ATTACHMENT_COLUMNS}, m.visibility AS memo_visibility, m.state AS memo_state
+    `SELECT ${MEMO_FILE_COLUMNS}
        FROM memos_attachments a
-       LEFT JOIN memos_items m ON m.id = a.memo_id AND m.user_id = a.user_id
+       ${MEMO_FILE_JOINS}
       WHERE a.id = ?1`,
   )
     .bind(id)
@@ -432,35 +515,18 @@ export async function memoAttachmentForFile(
 export async function motionVideoForAttachment(
   db: D1Database,
   row: MemoAttachmentRow,
-): Promise<MemoAttachmentRow | null> {
+): Promise<MemoAttachmentFileRow | null> {
   if (!row.motion_group_id) return null
   return db.prepare(
-    `SELECT ${ATTACHMENT_COLUMNS}
+    `SELECT ${MEMO_FILE_COLUMNS}
        FROM memos_attachments a
+       ${MEMO_FILE_JOINS}
       WHERE a.user_id = ?1 AND a.motion_group_id = ?2 AND a.motion_role = 'video'
       ORDER BY CASE WHEN a.id = ?3 THEN 0 ELSE 1 END, a.created_at ASC, a.id ASC
       LIMIT 1`,
   )
     .bind(row.user_id, row.motion_group_id, row.id)
-    .first<MemoAttachmentRow>()
-}
-
-export async function shareVouchesForAttachment(
-  db: D1Database,
-  tokenHash: string,
-  userId: string,
-  memoId: string,
-  now: number,
-): Promise<boolean> {
-  const row = await db.prepare(
-    `SELECT 1 AS ok FROM memos_shares
-      WHERE token_hash = ?1 AND user_id = ?2 AND memo_id = ?3
-        AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?4)
-      LIMIT 1`,
-  )
-    .bind(tokenHash, userId, memoId, now)
-    .first<{ ok: number }>()
-  return Boolean(row)
+    .first<MemoAttachmentFileRow>()
 }
 
 export function toMemoAttachmentView(
@@ -490,7 +556,7 @@ export function toMemoAttachmentView(
 
 async function memoBelongsToUser(db: D1Database, userId: string, memoId: string): Promise<boolean> {
   const row = await db.prepare(
-    'SELECT id FROM memos_items WHERE id = ?1 AND user_id = ?2',
+    'SELECT id FROM memos_items WHERE id = ?1 AND user_id = ?2 AND deleted_at IS NULL',
   )
     .bind(memoId, userId)
     .first<{ id: string }>()

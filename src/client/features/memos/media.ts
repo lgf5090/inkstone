@@ -1,12 +1,20 @@
 import type { MemoAttachment } from '@shared/memos/types'
 import { t } from '../../lib/i18n'
 
+export function isHeicAttachment(attachment: Pick<MemoAttachment, 'filename' | 'mime'>): boolean {
+  const mime = attachment.mime.toLowerCase()
+  return mime === 'image/heic'
+    || mime === 'image/heif'
+    || /\.(?:heic|heif)$/i.test(attachment.filename)
+}
+
 export function isMediaAttachment(attachment: MemoAttachment): boolean {
-  return attachment.mime.startsWith('image/') || attachment.mime.startsWith('video/')
+  return attachment.mime.toLowerCase().startsWith('image/') || isVideoAttachment(attachment) || isHeicAttachment(attachment)
 }
 
 export function isImageAttachment(attachment: MemoAttachment): boolean {
-  return attachment.mime.startsWith('image/') && !attachment.mime.startsWith('image/svg')
+  const mime = attachment.mime.toLowerCase()
+  return (mime.startsWith('image/') && !mime.startsWith('image/svg')) || isHeicAttachment(attachment)
 }
 
 export function isVideoAttachment(attachment: MemoAttachment): boolean {
@@ -19,24 +27,6 @@ export function isAudioAttachment(attachment: MemoAttachment): boolean {
 
 export function isDocumentAttachment(attachment: MemoAttachment): boolean {
   return !isMediaAttachment(attachment) && !isAudioAttachment(attachment)
-}
-
-export function memoAttachmentUrl(url: string, shareToken: string): string {
-  const hashIndex = url.indexOf('#')
-  const base = hashIndex >= 0 ? url.slice(0, hashIndex) : url
-  const hash = hashIndex >= 0 ? url.slice(hashIndex) : ''
-  const separator = base.includes('?') ? '&' : '?'
-  return `${base}${separator}share=${encodeURIComponent(shareToken)}${hash}`
-}
-
-/** Whether a link stays on this origin, so a share token must never be appended to it. */
-export function isSameOriginUrl(href: string): boolean {
-  if (typeof window === 'undefined') return false
-  try {
-    return new URL(href, window.location.origin).origin === window.location.origin
-  } catch {
-    return false
-  }
 }
 
 export function motionVideoUrl(attachment: MemoAttachment): string | null {

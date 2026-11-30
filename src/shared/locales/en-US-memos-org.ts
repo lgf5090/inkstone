@@ -54,7 +54,6 @@ export const EN_US_MEMOS_ORG = {
   "memos.calendar.error_title": "Memos for this month could not be loaded",
   "memos.calendar.error_description": "The month's memos could not be loaded. Try again.",
   "memos.calendar.stats_error": "Daily totals could not be loaded.",
-  "memos.calendar.truncated": "Only the first 100 memos of this month are shown.",
   "memos.calendar.heat_less": "Less",
   "memos.calendar.heat_more": "More",
   "memos.calendar.memo_no_text": "No text",

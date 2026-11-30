@@ -22,6 +22,7 @@ Inkstone is offered as a network service, so §13 of the license applies: every 
 | Cloudflare TypeScript SDK (`cloudflare`), AI Gateway request/response types | [cloudflare/cloudflare-typescript](https://github.com/cloudflare/cloudflare-typescript) | 7.3.0 | Apache-2.0 | `src/worker/cloudflare/ai-gateway-platform.ts`, type-only imports |
 | AI Gateway analytics GraphQL query shape (`aiGatewayRequestsAdaptiveGroups`) | [pedrofuentes/stream-deck-cloudflare-utilities](https://github.com/pedrofuentes/stream-deck-cloudflare-utilities) `src/services/cloudflare-ai-gateway-api.ts` | 1.2.1 | MIT | `src/worker/cloudflare/ai-gateway-platform.ts` |
 | WebSSH SSH transport, key exchange, authentication, channel and SFTP protocol | [EdgeSSH](https://github.com/EdgeSSH/EdgeSSH) (derived from [cmliu/CF-Workers-WebSSH](https://github.com/cmliu/CF-Workers-WebSSH)) | 2026-11 snapshot | Apache-2.0 | `src/worker/webssh/ssh/`, `src/worker/webssh/sftp/`; each ported file carries its origin in the header |
+| Browser HEIC/HEIF preview decoder | [hoppergee/heic-to](https://github.com/hoppergee/heic-to) | 1.6.7 | LGPL-3.0 | lazy `heic-to/csp` import in Memos attachment previews |
 
 Every file that carries copied or adapted text from the upstream project states its origin in a comment of this form, at the file header or at the ported section:
 

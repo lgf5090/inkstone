@@ -40,6 +40,13 @@ function buttonByText(text: string): HTMLButtonElement {
   return found
 }
 
+function expectFailureFocus(input: HTMLInputElement): void {
+  const error = document.querySelector<HTMLElement>('[role="alert"]')
+  expect(error).not.toBeNull()
+  expect(input.getAttribute('aria-describedby')?.split(/\s+/)).toContain(error!.id)
+  expect(document.activeElement).toBe(input)
+}
+
 function render(onClose = vi.fn()): ReturnType<typeof vi.fn> {
   view = renderElement(createElement(MemoQuickFind, {
     open: true,
@@ -90,6 +97,7 @@ describe('the quick find dialog', () => {
     expect(api.views.validate).toHaveBeenCalledWith('bad (')
     expect(document.body.textContent).toContain('unexpected token')
     expect(document.body.textContent).toContain(t('memos.views.validation_position', { position: 4 }))
+    expectFailureFocus(input!)
     expect(onClose).not.toHaveBeenCalled()
     expect(window.location.search).toBe('?tag=work&quick=pinned')
   })
@@ -118,15 +126,18 @@ describe('the quick find dialog', () => {
     await flush()
 
     expect(document.body.textContent).toContain(t('api.error.unknown'))
+    expectFailureFocus(document.querySelector<HTMLInputElement>('input[data-autofocus]')!)
     expect(onClose).not.toHaveBeenCalled()
     expect(window.location.search).toBe('?tag=work&quick=pinned')
   })
 
   it('refuses an empty query', async () => {
     const onClose = render()
+    const input = document.querySelector<HTMLInputElement>('input[data-autofocus]')!
     click(buttonByText(t('memos.quick_find.submit')))
     await flush()
     expect(document.body.textContent).toContain(t('memos.quick_find.required'))
+    expectFailureFocus(input)
     expect(onClose).not.toHaveBeenCalled()
     expect(window.location.search).toBe('?tag=work&quick=pinned')
   })

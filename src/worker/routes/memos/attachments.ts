@@ -20,6 +20,7 @@ import { assertAttemptBudget, consumeAttemptBudget } from '../../lib/throttle'
 import { requireMemoUser } from '../../memos/auth'
 import {
   MEMO_ATTACHMENT_SCOPES,
+  MEMO_THUMBNAIL_MAX_BYTES,
   MemoAttachmentError,
   deleteMemoAttachments,
   getMemoAttachment,
@@ -27,6 +28,7 @@ import {
   pruneUnusedMemoAttachments,
   saveMemoAttachment,
   toMemoAttachmentView,
+  type MemoAttachmentCursor,
   type MemoAttachmentScope,
 } from '../../memos/attachments'
 import { parseMemoMediaMetadata } from '../../memos/media'
@@ -79,11 +81,11 @@ memoAttachmentRoutes.post('/', async (c) => {
   if (thumbnailField !== null && !(thumbnailField instanceof File)) {
     throw ApiError.badRequest('Invalid thumbnail field')
   }
-  if (thumbnailField instanceof File && thumbnailField.size > MEMO_ATTACHMENT_MAX_BYTES) {
+  if (thumbnailField instanceof File && thumbnailField.size > MEMO_THUMBNAIL_MAX_BYTES) {
     throw new MemoAttachmentError(
       413,
       'memo_attachment_too_large',
-      `The thumbnail exceeds the ${MEMO_ATTACHMENT_MAX_BYTES / 1024 / 1024} MB limit`,
+      `The thumbnail exceeds the ${MEMO_THUMBNAIL_MAX_BYTES / 1024 / 1024} MB limit`,
     )
   }
 
@@ -173,12 +175,13 @@ memoAttachmentRoutes.get('/', async (c) => {
     scope: rawScope as MemoAttachmentScope,
     spaceId,
     memoId,
-    offset: parseOffsetCursor(c.req.query('cursor')),
+    cursor: parseKeysetCursor(c.req.query('cursor')),
     limit: clampInt(c.req.query('limit'), 1, MEMO_MAX_PAGE_SIZE, MEMO_PAGE_SIZE),
   })
   return c.json({
     items: page.rows.map(toMemoAttachmentView),
-    nextCursor: page.nextOffset === null ? null : encodeOffsetCursor(page.nextOffset),
+    nextCursor: page.nextCursor === null ? null : encodeKeysetCursor(page.nextCursor),
+    summary: page.summary,
   })
 })
 
@@ -218,12 +221,12 @@ memoAttachmentRoutes.post('/prune', async (c) => {
   return c.json({ removed: result.deleted, freedBytes: result.freedBytes })
 })
 
-function encodeOffsetCursor(offset: number): string {
-  return toBase64(new TextEncoder().encode(JSON.stringify({ offset })))
+function encodeKeysetCursor(cursor: MemoAttachmentCursor): string {
+  return toBase64(new TextEncoder().encode(JSON.stringify(cursor)))
 }
 
-function parseOffsetCursor(value: string | undefined): number {
-  if (!value) return 0
+function parseKeysetCursor(value: string | undefined): MemoAttachmentCursor | null {
+  if (!value) return null
   if (value.length > CURSOR_MAX_CHARS) throw ApiError.badRequest('Invalid attachment cursor')
   let parsed: unknown
   try {
@@ -231,11 +234,12 @@ function parseOffsetCursor(value: string | undefined): number {
   } catch {
     throw ApiError.badRequest('Invalid attachment cursor')
   }
-  const offset = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
-    ? (parsed as { offset?: unknown }).offset
-    : undefined
-  if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0) {
+  const cursor = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+    ? parsed as { createdAt?: unknown; id?: unknown }
+    : null
+  if (!cursor || !Number.isSafeInteger(cursor.createdAt) || (cursor.createdAt as number) < 0
+    || typeof cursor.id !== 'string' || !isValidId(cursor.id)) {
     throw ApiError.badRequest('Invalid attachment cursor')
   }
-  return offset
+  return { createdAt: cursor.createdAt as number, id: cursor.id }
 }

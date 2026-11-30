@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react'
 import { AlertTriangle } from 'lucide-react'
-import { MEMO_MAX_PAGE_SIZE, MEMOS_APP_PATH } from '@shared/memos/constants'
+import { MEMOS_APP_PATH } from '@shared/memos/constants'
 import type { MemoAttachment } from '@shared/memos/types'
 import { Button } from '../../../components/primitives'
 import { Empty, Skeleton, type EmptyArt } from '../../../components/feedback'
@@ -15,7 +15,6 @@ import {
   attachmentScopeSearch,
   groupAttachmentsByMonth,
   readAttachmentScope,
-  summarizeAttachments,
   type AttachmentLibraryTotals,
 } from '../attachment-groups'
 import { LibraryMediaTile, LibraryRow } from '../components/AttachmentLibraryItems'
@@ -65,7 +64,6 @@ const SCOPE_EMPTY: Record<MemoAttachmentScope, { title: MessageKey; description:
 }
 
 type LibraryStatus = 'loading' | 'ready' | 'loadingMore' | 'error'
-type TotalsStatus = 'loading' | 'ready' | 'error'
 
 function monthLabel(key: string, formatter: Intl.DateTimeFormat): string {
   const [year, month] = key.split('-').map(Number)
@@ -97,8 +95,6 @@ export function MemoAttachmentsPage({ onOpenMemo }: MemoAttachmentsPageProps): R
   const [error, setError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
   const [totals, setTotals] = useState<AttachmentLibraryTotals | null>(null)
-  const [totalsStatus, setTotalsStatus] = useState<TotalsStatus>('loading')
-  const [totalsKey, setTotalsKey] = useState(0)
   const [busy, setBusy] = useState(false)
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
   const monthFormatter = useMemo(
@@ -110,6 +106,7 @@ export function MemoAttachmentsPage({ onOpenMemo }: MemoAttachmentsPageProps): R
     const controller = new AbortController()
     setLoadedScope(null)
     setItems([])
+    setTotals(null)
     setCursor(null)
     setStatus('loading')
     setError(null)
@@ -118,6 +115,7 @@ export function MemoAttachmentsPage({ onOpenMemo }: MemoAttachmentsPageProps): R
       .then((page) => {
         if (controller.signal.aborted) return
         setItems(page.items)
+        setTotals(page.summary)
         setLoadedScope(scope)
         setCursor(page.nextCursor)
         setStatus('ready')
@@ -130,22 +128,6 @@ export function MemoAttachmentsPage({ onOpenMemo }: MemoAttachmentsPageProps): R
       })
     return () => controller.abort()
   }, [scope, spaceId, reloadKey])
-
-  useEffect(() => {
-    const controller = new AbortController()
-    setTotalsStatus('loading')
-    void loadAllAttachments(spaceId, controller.signal)
-      .then((all) => {
-        if (controller.signal.aborted) return
-        setTotals(summarizeAttachments(all))
-        setTotalsStatus('ready')
-      })
-      .catch((totalsError: unknown) => {
-        if (controller.signal.aborted || memoIsAbortError(totalsError)) return
-        setTotalsStatus('error')
-      })
-    return () => controller.abort()
-  }, [totalsKey, spaceId])
 
   const groups = useMemo(() => groupAttachmentsByMonth(items), [items])
   const images = useMemo(() => items.filter(isImageAttachment), [items])
@@ -213,7 +195,6 @@ export function MemoAttachmentsPage({ onOpenMemo }: MemoAttachmentsPageProps): R
     try {
       await memosApi.attachments.delete(attachment.id)
       setReloadKey((value) => value + 1)
-      setTotalsKey((value) => value + 1)
       bump('attachments')
       bump('list')
       bump('detail')
@@ -230,7 +211,7 @@ export function MemoAttachmentsPage({ onOpenMemo }: MemoAttachmentsPageProps): R
   }
 
   const pruneUnused = async (): Promise<void> => {
-    if (busy || totalsStatus !== 'ready' || !totals) return
+    if (busy || !totals) return
     const agreed = await confirm({
       title: t('memos.attachments.library.prune_confirm_title'),
       description: t('memos.attachments.library.prune_confirm_description', {
@@ -245,7 +226,6 @@ export function MemoAttachmentsPage({ onOpenMemo }: MemoAttachmentsPageProps): R
     try {
       const result = await memosApi.attachments.prune()
       setReloadKey((value) => value + 1)
-      setTotalsKey((value) => value + 1)
       bump('attachments')
       toast(result.removed > 0
         ? {
@@ -268,13 +248,13 @@ export function MemoAttachmentsPage({ onOpenMemo }: MemoAttachmentsPageProps): R
     }
   }
 
-  const totalCount = totalsStatus === 'ready' && totals ? totals.counts.all : null
+  const totalCount = totals?.counts.all ?? null
   const scopeSettled = loadedScope === scope
   const initialLoading = !scopeSettled || (status === 'loading' && items.length === 0)
   const empty = SCOPE_EMPTY[scope]
   const scopeOptions = MEMO_ATTACHMENT_SCOPES.map((value) => {
     const label = t(SCOPE_LABEL_KEYS[value])
-    const count = totalsStatus === 'ready' && totals ? totals.counts[value] : null
+    const count = totals?.counts[value] ?? null
     return {
       value,
       label: (
@@ -321,18 +301,7 @@ export function MemoAttachmentsPage({ onOpenMemo }: MemoAttachmentsPageProps): R
               label={t('memos.attachments.library.filters')}
             />
           </div>
-          {totalsStatus === 'error' ? (
-            <div role="status" className="mt-2 flex flex-wrap items-center gap-2 rounded-[var(--r-md)] bg-[var(--bg-raised)] px-2.5 py-1.5">
-              <AlertTriangle size={13} aria-hidden="true" className="shrink-0 text-[var(--warning)]" />
-              <span className="min-w-0 flex-1 text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
-                {t('memos.attachments.library.counts_failed')}
-              </span>
-              <Button size="sm" variant="ghost" className="h-7 shrink-0 px-1.5" onClick={() => setTotalsKey((value) => value + 1)}>
-                {t('memos.common.retry')}
-              </Button>
-            </div>
-          ) : null}
-          {scope === 'unused' && totalsStatus === 'ready' && totals && totals.counts.unused > 0 ? (
+          {scope === 'unused' && totals && totals.counts.unused > 0 ? (
             <div
               role="status"
               className="mt-2 flex flex-wrap items-center gap-2 rounded-[var(--r-md)] bg-[color-mix(in_oklab,var(--warning)_12%,transparent)] px-2.5 py-2"
@@ -459,23 +428,4 @@ export function MemoAttachmentsPage({ onOpenMemo }: MemoAttachmentsPageProps): R
       />
     </div>
   )
-}
-
-async function loadAllAttachments(
-  spaceId: string | null,
-  signal: AbortSignal,
-): Promise<MemoAttachment[]> {
-  const all: MemoAttachment[] = []
-  const seen = new Set<string>()
-  let cursor: string | null = null
-  do {
-    const page = await memosApi.attachments.list({ spaceId, cursor, limit: MEMO_MAX_PAGE_SIZE }, signal)
-    for (const item of page.items) {
-      if (seen.has(item.id)) continue
-      seen.add(item.id)
-      all.push(item)
-    }
-    cursor = page.nextCursor
-  } while (cursor && !signal.aborted)
-  return all
 }

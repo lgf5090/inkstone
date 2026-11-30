@@ -10,6 +10,7 @@ import { attachmentDimensions, isAudioAttachment, isImageAttachment, motionVideo
 import {
   AttachmentAudio,
   AttachmentDocument,
+  AttachmentImagePending,
   AttachmentMotionBadge,
   AttachmentUnavailable,
   AttachmentVideo,
@@ -41,7 +42,7 @@ function SourceMemoLink({ attachment, onOpen }: {
       href={`${MEMOS_APP_PATH}/m/${encodeURIComponent(memo.id)}`}
       onClick={onClick}
       title={label}
-      className="inline-flex min-w-0 items-center gap-1 rounded-[var(--r-xs)] text-[length:var(--text-10-5)] text-[var(--text-tertiary)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+      className="inline-flex min-h-10 max-w-full min-w-0 items-center gap-1 rounded-[var(--r-xs)] text-[length:var(--text-10-5)] text-[var(--text-tertiary)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] md:min-h-0"
     >
       <Paperclip size={10} aria-hidden="true" className="shrink-0" />
       <span className="truncate">{label}</span>
@@ -71,7 +72,9 @@ export function LibraryMediaTile({ attachment, busy, onOpenImage, onDelete, onOp
     >
       <div className="relative aspect-[4/3] bg-[var(--bg-inset)]">
         {image ? (
-          source.failed ? (
+          source.converting ? (
+            <AttachmentImagePending className="absolute inset-0 rounded-none" />
+          ) : source.failed ? (
             <div className="absolute inset-0 p-2">
               <AttachmentUnavailable
                 attachment={attachment}

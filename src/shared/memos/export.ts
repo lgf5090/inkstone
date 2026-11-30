@@ -5,6 +5,8 @@ export const MEMO_EXPORT_MANIFEST_ENTRY = 'manifest.json'
 export const MEMO_EXPORT_GENERATOR_NAME = 'inkstone'
 export const MEMO_EXPORT_MAX_ENTRIES = 10_000
 export const MEMO_EXPORT_MAX_TOTAL_BYTES = 64 * 1024 * 1024
+export const MEMO_EXPORT_BODY_MAX_ENTRIES = 100_000
+export const MEMO_EXPORT_BODY_MAX_TOTAL_BYTES = 256 * 1024 * 1024
 
 export const MEMO_EXPORT_STATES = ['NORMAL', 'ARCHIVED'] as const
 export type MemoExportState = (typeof MEMO_EXPORT_STATES)[number]
@@ -96,6 +98,8 @@ export interface MemoExportMemoRecord {
   visibility: MemoExportVisibility
   pinned: boolean
   contentPath: string
+  source?: 'web' | 'share' | 'api' | 'import' | 'assistant'
+  wordCount?: number
   tags?: string[]
   location?: MemoExportLocation
   space?: MemoExportSpace
@@ -103,7 +107,7 @@ export interface MemoExportMemoRecord {
   relations?: MemoExportRelation[]
   attachments?: MemoExportAttachment[]
   reactions?: MemoExportReaction[]
-  /** The body was sealed in the browser and is not part of this plaintext archive. */
+  /** The body is stored as a sealed envelope and requires the original passphrase to open. */
   encrypted?: boolean
 }
 
@@ -174,6 +178,11 @@ export function memoExportMemoContentPath(uid: string): string {
   return `memos/${uid}.md`
 }
 
+export function memoExportMemoCipherPath(uid: string): string {
+  requireUid(uid, 'uid')
+  return `memos/${uid}.cipher`
+}
+
 export function memoExportAttachmentPath(uid: string, filename: string): string {
   requireUid(uid, 'uid')
   return `attachments/${uid}/${memoExportSafeFilename(filename)}`
@@ -240,7 +249,10 @@ export function parseMemoExportMemoRecord(value: unknown): MemoExportMemoRecord 
   const state = oneOfAt(root, 'state', 'memo.state', MEMO_EXPORT_STATES)
   const visibility = oneOfAt(root, 'visibility', 'memo.visibility', MEMO_EXPORT_VISIBILITIES)
   const pinned = booleanAt(root, 'pinned', 'memo.pinned')
+  const encrypted = root.encrypted === undefined ? false : booleanAt(root, 'encrypted', 'memo.encrypted')
   const contentPath = entryPathAt(root, 'contentPath', 'memo.contentPath')
+  const source = root.source === undefined ? undefined : oneOfAt(root, 'source', 'memo.source', ['web', 'share', 'api', 'import', 'assistant'] as const)
+  const wordCount = root.wordCount === undefined ? undefined : nonNegativeIntegerAt(root, 'wordCount', 'memo.wordCount')
   const tags = optionalArrayAt(root, 'tags', 'memo.tags')
     ?.map((item, index) => nonEmptyStringValue(item, `memo.tags[${index}]`))
   const location = root.location === undefined ? undefined : parseLocation(root.location)
@@ -262,6 +274,9 @@ export function parseMemoExportMemoRecord(value: unknown): MemoExportMemoRecord 
     visibility,
     pinned,
     contentPath,
+    ...(source !== undefined ? { source } : {}),
+    ...(wordCount !== undefined ? { wordCount } : {}),
+    ...(encrypted ? { encrypted: true } : {}),
     ...(tags !== undefined ? { tags } : {}),
     ...(location !== undefined ? { location } : {}),
     ...(space !== undefined ? { space } : {}),

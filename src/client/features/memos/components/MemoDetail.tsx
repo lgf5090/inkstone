@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactElement } from 'react'
 import { ArrowLeft, MapPin, Pin, X } from 'lucide-react'
-import type { MemoVisibility } from '@shared/memos/types'
+import type { MemoSource, MemoVisibility } from '@shared/memos/types'
 import { Badge, Button } from '../../../components/primitives'
 import { TooltipIconButton } from '../../../components/tooltip-icon-button'
 import { Empty, LoadingBlock } from '../../../components/feedback'
@@ -37,6 +37,13 @@ const VISIBILITY_TONES: Record<MemoVisibility, 'neutral' | 'accent' | 'warning'>
   private: 'neutral',
   protected: 'warning',
   public: 'accent',
+}
+const SOURCE_LABEL_KEYS: Record<MemoSource, MessageKey> = {
+  web: 'memos.source.web',
+  share: 'memos.source.share',
+  api: 'memos.source.api',
+  import: 'memos.source.import',
+  assistant: 'memos.source.assistant',
 }
 
 const OUTLINE_INDENT: Record<number, string> = {
@@ -134,6 +141,7 @@ export function MemoDetail({
       .find((element) => element.id === id)
     if (!heading) return
     event.preventDefault()
+    heading.tabIndex = -1
     heading.focus({ preventScroll: true })
     heading.scrollIntoView({ block: 'start' })
   }
@@ -195,6 +203,12 @@ export function MemoDetail({
           ) : null}
           {isNew ? <Badge tone="accent">{t('memos.card.new')}</Badge> : null}
           <Badge tone={VISIBILITY_TONES[memo.visibility]}>{t(VISIBILITY_KEYS[memo.visibility])}</Badge>
+          {memo.source ? <Badge>{t(SOURCE_LABEL_KEYS[memo.source])}</Badge> : null}
+          {!memo.encrypted && (memo.wordCount ?? 0) > 0 ? (
+            <span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+              {t('memos.card.word_count', { count: memo.wordCount })}
+            </span>
+          ) : null}
           {memo.encrypted ? (
             <Badge tone="warning">{t(sealedLocked ? 'memos.cipher.badge_locked' : 'memos.cipher.badge')}</Badge>
           ) : null}
