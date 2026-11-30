@@ -155,6 +155,14 @@ export function readTodoTaskDropIds(event: React.DragEvent): string[] {
   return single ? [single] : []
 }
 
+/** The picked rows a drag starting on this task carries, in the page's own order. */
+export function pickedTodoGroup(taskId: string, rows: readonly TodoTask[] = useTodos.getState().tasks): string[] {
+  const state = useTodos.getState()
+  if (!state.selectedIds.has(taskId)) return []
+  const group = rows.filter((entry) => state.selectedIds.has(entry.id)).map((entry) => entry.id)
+  return group.length > 1 ? group : []
+}
+
 /** Where the pointer holds the group's label, so it does not sit under the finger and vanish. */
 const DRAG_GHOST_ANCHOR_PX = 12
 
@@ -534,13 +542,7 @@ export const TaskCard = memo(function TaskCard({ task, lists, bounds, timezone, 
    * number of writes the drop can make, and the order is the page's own rather than the order the
    * reader happened to tick them in.
    */
-  const pickedGroup = (): string[] => {
-    const state = useTodos.getState()
-    if (!state.selectedIds.has(task.id)) return []
-    const group = state.tasks.filter((entry) => state.selectedIds.has(entry.id)).map((entry) => entry.id)
-    // A group of one is the single row it always was, and "Move 1 items" is not a promise worth painting.
-    return group.length > 1 ? group : []
-  }
+  const pickedGroup = (): string[] => pickedTodoGroup(task.id)
   /**
    * The long press a phone uses to enter selection mode.
    *

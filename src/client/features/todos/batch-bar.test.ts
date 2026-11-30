@@ -270,6 +270,27 @@ describe('entering selection', () => {
     expect(useTodos.getState().selectedIds.size).toBe(0)
   })
 
+  it('falls back to the app frame when selection starts without a focused control', async () => {
+    stubBreakpoint(true)
+    await render()
+    const frame = document.createElement('div')
+    frame.setAttribute('data-app-frame', '')
+    frame.tabIndex = -1
+    document.body.append(frame)
+    const first = titleButton(view!.container, 'First')
+    act(() => {
+      first.blur()
+      first.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }))
+    })
+    expect(batchBar(view!.container)).not.toBeNull()
+
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+    expect(document.activeElement).toBe(frame)
+    frame.remove()
+  })
+
   it('clears the mode with Escape without opening a task', async () => {
     stubBreakpoint(true)
     await render()

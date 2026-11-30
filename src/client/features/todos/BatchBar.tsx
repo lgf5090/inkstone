@@ -32,7 +32,7 @@ export function BatchBar() {
   const batchTasks = useTodos((state) => state.batchTasks)
   const clearSelection = useTodos((state) => state.clearSelection)
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null)
-  const returnFocusRef = useRef<HTMLElement | null>(null)
+  const returnFocusRef = useRef<HTMLElement | null | undefined>(undefined)
   const moveRef = useRef<HTMLButtonElement>(null)
   const priorityRef = useRef<HTMLButtonElement>(null)
   const tagRef = useRef<HTMLButtonElement>(null)
@@ -40,13 +40,16 @@ export function BatchBar() {
   const count = selectedIds.size
   useEffect(() => {
     if (count > 0) {
-      if (!returnFocusRef.current && document.activeElement instanceof HTMLElement) {
-        returnFocusRef.current = document.activeElement
+      if (returnFocusRef.current === undefined) {
+        const active = document.activeElement
+        returnFocusRef.current = active instanceof HTMLElement
+          && active !== document.body && active !== document.documentElement ? active : null
       }
       return
     }
+    if (returnFocusRef.current === undefined) return
     const target = returnFocusRef.current
-    returnFocusRef.current = null
+    returnFocusRef.current = undefined
     if (target?.isConnected) target.focus({ preventScroll: true })
     else document.querySelector<HTMLElement>('[data-app-frame]')?.focus({ preventScroll: true })
   }, [count])

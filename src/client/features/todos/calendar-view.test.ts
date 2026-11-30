@@ -161,6 +161,28 @@ describe('the month grid', () => {
     expect(service.requests[0]?.view).toBe('open')
   })
 
+  it('writes the picked group into a real calendar dragstart', async () => {
+    stubBreakpoint(true)
+    const due = Date.UTC(YEAR, MONTH, 5, 9)
+    service.rows = [row('a', 'Alpha', due), row('b', 'Bravo', due)]
+    useTodos.setState({ selectedIds: new Set(['a', 'b']) })
+    const container = await mount()
+    const chip = [...container.querySelectorAll<HTMLButtonElement>(`[data-calendar-cell="${dayKey(YEAR, MONTH, 5)}"] button`)]
+      .find((button) => (button.textContent ?? '').includes('Alpha'))!
+    const bag = new Map<string, string>()
+    const event = new Event('dragstart', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'dataTransfer', {
+      value: {
+        setData: (key: string, value: string) => { bag.set(key, value) },
+        effectAllowed: 'none',
+      },
+    })
+    await act(async () => { chip.dispatchEvent(event) })
+
+    expect(bag.get(TODO_DRAG_TYPE)).toBe('a')
+    expect(JSON.parse(bag.get(TODO_DRAG_GROUP_TYPE) ?? 'null')).toEqual(['a', 'b'])
+  })
+
   it('moves the today marker when the month stays open across midnight', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date(Date.UTC(YEAR, MONTH, 29, 23, 59, 30)))
