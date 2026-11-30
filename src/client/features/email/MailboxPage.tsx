@@ -697,7 +697,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
         </IconButton>
       </Tooltip>
       <Tooltip label={t('email.compose.schedule_send')} side="bottom">
-        <IconButton label={t('email.compose.schedule_send')} size="sm" onClick={() => setScheduledOpen(true)}>
+        <IconButton label={t('email.compose.schedule_send')} size="sm" className="size-11 md:size-7" onClick={() => setScheduledOpen(true)}>
           <Clock size={15} />
         </IconButton>
       </Tooltip>

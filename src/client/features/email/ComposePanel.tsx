@@ -1092,7 +1092,7 @@ export function ComposePanel({
         <Button size="sm" variant="ghost" onClick={() => { void discard() }} disabled={sending || scheduling || draftLoadState === 'loading'}>
           {t('email.compose.discard')}
         </Button>
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 max-w-full flex-1 flex-wrap items-center justify-end gap-2">
           {undoSeconds !== null && (
             <span className="text-[length:var(--text-11-5)] text-[var(--accent)]">
               {t('email.compose.sending_in', { seconds: undoSeconds })}
@@ -1113,7 +1113,7 @@ export function ComposePanel({
           <Button size="sm" variant="secondary" onClick={() => { void saveDraft() }} loading={saving} disabled={!draftReady || sending || scheduling}>
             {t('email.compose.save_draft')}
           </Button>
-          <div className="flex items-center">
+          <div className="flex shrink-0 items-center">
             <Button
               size="sm"
               variant="primary"
