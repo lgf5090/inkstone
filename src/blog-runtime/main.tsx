@@ -70,6 +70,28 @@ function normalizeTarget(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, ' ')
 }
 
+const OVERLAY_MARGIN = 8
+const HOVER_CARD_HEIGHT = 96
+const TABLE_COPY_WIDTH = 120
+const TABLE_COPY_HEIGHT = 32
+
+function hoverPosition(rect: DOMRect): { x: number; y: number } {
+  const width = Math.min(352, Math.max(0, window.innerWidth - OVERLAY_MARGIN * 2))
+  const x = Math.max(OVERLAY_MARGIN, Math.min(rect.left, window.innerWidth - width - OVERLAY_MARGIN))
+  const below = rect.bottom + 6
+  const y = below + HOVER_CARD_HEIGHT <= window.innerHeight - OVERLAY_MARGIN
+    ? below
+    : Math.max(OVERLAY_MARGIN, rect.top - HOVER_CARD_HEIGHT - 6)
+  return { x, y }
+}
+
+function tableCopyPosition(rect: DOMRect): { x: number; y: number } {
+  return {
+    x: Math.max(OVERLAY_MARGIN, Math.min(rect.right - 20, window.innerWidth - TABLE_COPY_WIDTH - OVERLAY_MARGIN)),
+    y: Math.max(OVERLAY_MARGIN, Math.min(rect.top + 6, window.innerHeight - TABLE_COPY_HEIGHT - OVERLAY_MARGIN)),
+  }
+}
+
 function stubNote(id: string, title: string): NoteSummary {
   const now = Date.now()
   return {
@@ -231,21 +253,21 @@ function ReadingSurface({ options }: { options: BlogReadingMountOptions }) {
         const targetName = wiki.dataset.wikilink ?? ''
         const href = currentHref(options.wikiLinks, targetName)
         const rect = wiki.getBoundingClientRect()
-        setHover({ x: rect.left, y: rect.bottom + 6, title: wiki.textContent?.trim() || targetName, detail: href ? options.labels.article : '', anchor: wiki })
+        setHover({ ...hoverPosition(rect), title: wiki.textContent?.trim() || targetName, detail: href ? options.labels.article : '', anchor: wiki })
         setTableCopy(null)
         return
       }
       const anchor = target.closest<HTMLAnchorElement>('a[href^="http"]')
       if (anchor) {
         const rect = anchor.getBoundingClientRect()
-        setHover({ x: rect.left, y: rect.bottom + 6, title: anchor.textContent?.trim() || anchor.href, detail: anchor.href, anchor })
+        setHover({ ...hoverPosition(rect), title: anchor.textContent?.trim() || anchor.href, detail: anchor.href, anchor })
         setTableCopy(null)
         return
       }
       const table = target.closest<HTMLTableElement>('table')
       if (table && !table.closest('.kanban-block')) {
         const rect = table.getBoundingClientRect()
-        setTableCopy({ x: rect.right - 20, y: rect.top + 6, table })
+        setTableCopy({ ...tableCopyPosition(rect), table })
         setHover(null)
         return
       }
@@ -264,10 +286,17 @@ function ReadingSurface({ options }: { options: BlogReadingMountOptions }) {
       const host = target.closest('[data-preview-content]')
       if (!host) return
       if (options.contextMenu?.enable === false || options.contextMenu?.actions.length === 0) return
-      event.preventDefault()
       const selection = window.getSelection()?.toString().trim() ?? ''
       const anchor = target.closest<HTMLAnchorElement>('a[href]')
       const image = target.closest<HTMLImageElement>('img')
+      const hasAction = Boolean(
+        (selection && contextAction('copySelection'))
+        || (anchor && contextAction('copyLink'))
+        || (image && (contextAction('openImage') || contextAction('copyImage')))
+        || contextAction('backToTop'),
+      )
+      if (!hasAction) return
+      event.preventDefault()
       setMenu({ x: event.clientX, y: event.clientY, target: target as HTMLElement, selection, href: anchor?.href ?? null, image: image ?? null })
       setHover(null)
       setTableCopy(null)
@@ -277,12 +306,12 @@ function ReadingSurface({ options }: { options: BlogReadingMountOptions }) {
       setHover((current) => {
         if (!current || !document.contains(current.anchor)) return null
         const rect = current.anchor.getBoundingClientRect()
-        return { ...current, x: rect.left, y: rect.bottom + 6 }
+        return { ...current, ...hoverPosition(rect) }
       })
       setTableCopy((current) => {
         if (!current || !document.contains(current.table)) return null
         const rect = current.table.getBoundingClientRect()
-        return { ...current, x: rect.right - 20, y: rect.top + 6 }
+        return { ...current, ...tableCopyPosition(rect) }
       })
     }
     root.addEventListener('pointerover', onPointerOver)
@@ -418,7 +447,7 @@ function ReadingSurface({ options }: { options: BlogReadingMountOptions }) {
           {menu.href && contextAction('copyLink') && <button type="button" role="menuitem" onClick={() => run(() => copyToClipboard(menu.href!))}>{options.labels.copyLink}</button>}
           {menu.image && contextAction('openImage') && <button type="button" role="menuitem" onClick={() => { setMenu(null); menu.image!.click() }}>{options.labels.openImage}</button>}
           {menu.image && contextAction('copyImage') && <button type="button" role="menuitem" onClick={() => run(() => copyToClipboard(menu.image!.src))}>{options.labels.copyImage}</button>}
-          {contextAction('backToTop') && <button type="button" role="menuitem" onClick={() => { setMenu(null); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>{options.labels.backToTop}</button>}
+          {contextAction('backToTop') && <button type="button" role="menuitem" onClick={() => { setMenu(null); window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }}>{options.labels.backToTop}</button>}
         </div>,
         document.body,
       )}

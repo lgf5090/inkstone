@@ -91,7 +91,27 @@ export function PagesPanel() {
         <AdminEmpty>{t('blog.admin.no_pages')}</AdminEmpty>
       ) : (
         <AdminCard className="overflow-hidden">
-          <div className="overflow-x-auto">
+          <ul className="divide-y divide-[var(--border-subtle)] md:hidden">
+            {items.map((page) => (
+              <li key={page.id} className="space-y-2 p-3">
+                <div className="flex items-start gap-2">
+                  <button type="button" onClick={() => open(page)} className="min-w-0 flex-1 truncate text-left font-medium text-[var(--text-primary)]">{page.title}</button>
+                  <Badge tone={page.publishedAt ? 'success' : 'neutral'}>{page.publishedAt ? t('blog.admin.status_published') : t('blog.admin.status_draft')}</Badge>
+                </div>
+                <p className="truncate font-mono text-[length:var(--text-11)] text-[var(--text-quaternary)]">/{page.slug}</p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button size="sm" variant="ghost" onClick={() => open(page)}>{t('blog.admin.edit')}</Button>
+                  {page.publishedAt && siteUrl && (
+                    <a href={`${siteUrl}/pages/${page.slug}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-8 items-center gap-1 rounded-[var(--r-md)] px-2 text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)]">
+                      <ExternalLink size={13} aria-hidden="true" />{t('blog.admin.view_live')}
+                    </a>
+                  )}
+                  <Button size="sm" variant="ghost" onClick={() => void remove(page)}>{t('blog.admin.delete_forever')}</Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[700px] border-collapse text-left text-[length:var(--text-12-5)]">
               <caption className="sr-only">{t('blog.admin.pages')}</caption>
               <thead>

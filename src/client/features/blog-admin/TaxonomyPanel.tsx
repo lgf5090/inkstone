@@ -127,7 +127,23 @@ export function TaxonomyPanel({ initialKind = 'categories' }: { initialKind?: Ta
         ) : items.length === 0 ? (
           <AdminEmpty>{t('blog.admin.taxonomy_empty')}</AdminEmpty>
         ) : (
-          <div className="overflow-x-auto rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+          <>
+          <ul className="space-y-3 md:hidden">
+            {items.map((item) => (
+              <li key={item.id} className="space-y-2 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+                <div className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1 font-medium text-[var(--text-primary)]">{item.name}</span>
+                  <Badge tone="neutral">{item.count}</Badge>
+                </div>
+                <p className="truncate font-mono text-[length:var(--text-11)] text-[var(--text-quaternary)]">/{item.slug}</p>
+                <div className="flex gap-1.5">
+                  <Button size="sm" variant="ghost" onClick={() => edit(item)}>{t('blog.admin.taxonomy_edit')}</Button>
+                  <Button size="sm" variant="ghost" onClick={() => void remove(item)}>{t('blog.admin.taxonomy_delete')}</Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] md:block">
             <table className="w-full min-w-[560px] border-collapse text-left text-[length:var(--text-12-5)]">
               <caption className="sr-only">{t(TABS.find((tab) => tab.kind === kind)!.label)}</caption>
               <thead className="border-b border-[var(--border-subtle)] text-[length:var(--text-11)] tracking-wide text-[var(--text-tertiary)] uppercase">
@@ -163,6 +179,7 @@ export function TaxonomyPanel({ initialKind = 'categories' }: { initialKind?: Ta
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
 

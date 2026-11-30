@@ -143,7 +143,10 @@ function MusicCard({ music, labels }: { music: BlogMusicConfig; labels: BlogMusi
   const tracks = useMemo(() => music.tracks.map(toMusicTrack), [music])
   const sources = useMemo(() => Object.fromEntries(tracks.map((track, index) => [track.id, music.tracks[index]!.source])), [tracks, music.tracks])
   const [ready, setReady] = useState(false)
+  const [metingLoading, setMetingLoading] = useState(false)
+  const [metingEmpty, setMetingEmpty] = useState(false)
   const [metingError, setMetingError] = useState('')
+  const [metingRetry, setMetingRetry] = useState(0)
   const [playlistOpen, setPlaylistOpen] = useState(false)
   const current = useMusicPlayer(selectCurrentTrack)
   const queue = useMusicPlayer((state) => state.queue)
@@ -170,19 +173,28 @@ function MusicCard({ music, labels }: { music: BlogMusicConfig; labels: BlogMusi
     const metingKey = `${music.provider}:${music.meting?.server ?? ''}:${music.meting?.type ?? ''}:${music.meting?.id ?? ''}:${music.meting?.api ?? ''}`
     if ((music.provider === 'meting' || music.provider === 'mixed') && metingLoadedFor !== metingKey) {
       metingLoadedFor = metingKey
+      setMetingLoading(true)
+      setMetingEmpty(false)
+      setMetingError('')
       void fetchMeting(music).then((remote) => {
-        if (remote.length === 0) return
+        setMetingLoading(false)
+        if (remote.length === 0) {
+          metingLoadedFor = ''
+          if (tracks.length === 0) setMetingEmpty(true)
+          return
+        }
         const merged = [...music.tracks, ...remote].map(toMusicTrack)
         const mergedSources = { ...sources, ...Object.fromEntries(merged.map((track, index) => [track.id, (index < music.tracks.length ? music.tracks[index] : remote[index - music.tracks.length])!.source])) }
         setMusicSourceOverrides(mergedSources)
         useMusicPlayer.getState().setQueue(merged, { autoplay: false, mode: playMode(music.defaultMode) })
       }).catch((error) => {
+        setMetingLoading(false)
         metingLoadedFor = ''
         setMetingError(error instanceof Error ? error.message : String(error))
       })
     }
     // Navigation replaces the card but must not stop the station; the engine and queue outlive it.
-  }, [music, sources, tracks])
+  }, [music, sources, tracks, metingRetry])
 
   const start = () => {
     if (!current) return
@@ -253,7 +265,8 @@ function MusicCard({ music, labels }: { music: BlogMusicConfig; labels: BlogMusi
         <input className="blog-music__range" type="range" min={0} max={1} step={0.05} value={muted ? 0 : volume} aria-label={labels.volume} onChange={(event) => useMusicPlayer.getState().setVolume(Number(event.target.value))} />
       </div>
 
-      {!ready && <p className="blog-music__status" role="status">{labels.loading}</p>}
+      {(!ready || metingLoading) && <p className="blog-music__status" role="status">{labels.loading}</p>}
+      {metingEmpty && <button type="button" className="blog-music__button blog-music__status" onClick={() => setMetingRetry((value) => value + 1)}>{labels.empty}</button>}
       {metingError && <p className="blog-music__status blog-music__error" role="status">{labels.error}</p>}
       {status === 'error' && <p className="blog-music__status blog-music__error" role="status">{labels.error}</p>}
       <span className="sr-only" aria-live="polite">{current ? `${labels.nowPlaying}: ${current.title}` : ''}</span>
