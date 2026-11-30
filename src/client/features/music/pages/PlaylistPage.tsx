@@ -8,21 +8,28 @@
  * the player queued, which remains the list the pressed row came from.
  */
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
-import { LocateFixed, MoreHorizontal, Play, Rows3, Search } from 'lucide-react'
+import { Headphones, LocateFixed, MoreHorizontal, Play, Rows3, Search, Trash2 } from 'lucide-react'
 import { musicArtistNames } from '@shared/music/format'
 import { Button, IconButton } from '../../../components/primitives'
 import { Input } from '../../../components/form'
+import type { MenuItem } from '../../../components/overlay'
 import { navigateToAddress } from '../../../lib/app-history'
 import { musicApi } from '../api'
+import type { MusicTrack } from '@shared/music/model'
 import { Pager } from '../components/Pager'
+import { SectionHeader } from '../components/SectionHeader'
 import { PlaylistMenu } from '../components/PlaylistMenu'
 import { SongList } from '../components/SongList'
 import { musicText } from '../components/labels'
 import { useMusicQuery } from '../query'
 import { useMusicLibrary } from '../store/library'
 import { selectCurrentTrack, useMusicPlayer } from '../store/player'
+import { useMusicListening } from '../store/listening'
+import { similarPlaylists } from '../recommendations'
 import { DetailHero, DetailHeroSkeleton } from './parts/Hero'
+import { MusicCard } from './parts/MediaCards'
 import { MusicPageBody, PageError, TrackListSkeleton } from './parts/PageState'
+import { toastFailure } from './parts/P2QueryState'
 import { playTracks } from './parts/playback'
 
 const PAGE_SIZE = 100
@@ -35,16 +42,24 @@ export function PlaylistPage({ id }: PlaylistPageProps): ReactElement {
   const [page, setPage] = useState(1)
   const [filter, setFilter] = useState('')
   const [compact, setCompact] = useState(false)
+  const [loadingAll, setLoadingAll] = useState(false)
+  const [itemsByPlaylist, setItemsByPlaylist] = useState<Record<string, readonly MusicTrack[]>>({})
   const listRef = useRef<HTMLDivElement>(null)
+  const playAllController = useRef<AbortController | null>(null)
   const recentRecorded = useRef<string | null>(null)
   const current = useMusicPlayer(selectCurrentTrack)
   const localPlaylists = useMusicLibrary((state) => state.playlists)
   const localPlaylist = localPlaylists.find((playlist) => playlist.id === id) ?? null
+  const listeningPlaylistId = useMusicListening((state) => state.playlistId)
+  const listeningLoading = useMusicListening((state) => state.loading)
+  const loadListening = useMusicListening((state) => state.load)
+  const startListening = useMusicListening((state) => state.start)
+  const leaveListening = useMusicListening((state) => state.leave)
   // A Netease playlist id is numeric; a local one is a generated 26-character id. This keeps a
   // deep link correct on the first render, before the library store has answered.
   const provider = localPlaylist ? 'local' : /^\d+$/.test(id) ? 'netease' : 'local'
   const query = useMusicQuery(
-    () => musicApi.playlist(id, provider, page, PAGE_SIZE),
+    (signal) => musicApi.playlist(id, provider, page, PAGE_SIZE, signal),
     [id, page, provider],
   )
 
@@ -52,10 +67,59 @@ export function PlaylistPage({ id }: PlaylistPageProps): ReactElement {
     setPage(1)
     setFilter('')
     setCompact(false)
+    playAllController.current?.abort()
+    playAllController.current = null
+    setLoadingAll(false)
   }, [id])
+
+  useEffect(() => () => {
+    playAllController.current?.abort()
+    playAllController.current = null
+  }, [])
+
+  useEffect(() => {
+    if (localPlaylist) void loadListening(localPlaylist.id, localPlaylist.role)
+  }, [localPlaylist?.id, localPlaylist?.role, loadListening])
+
+  useEffect(() => {
+    if (!localPlaylist || localPlaylist.role !== 'editor' || listeningPlaylistId === localPlaylist.id) return
+    const timer = window.setInterval(() => { void loadListening(localPlaylist.id, 'editor') }, 5_000)
+    return () => window.clearInterval(timer)
+  }, [localPlaylist?.id, localPlaylist?.role, listeningPlaylistId, loadListening])
 
   const detail = query.data?.playlist.id === id ? query.data : null
   const tracks = detail?.tracks ?? []
+  const similarPlaylistCandidates = useMemo(
+    () => localPlaylists.filter((playlist) => playlist.id !== id && playlist.trackCount > 0).slice(0, 12),
+    [localPlaylists, id],
+  )
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setItemsByPlaylist({})
+    // This shelf is best-effort: one unavailable local playlist must not block or fail the page
+    // being viewed, so each optional request settles independently and failures are omitted.
+    void Promise.allSettled(similarPlaylistCandidates.map(async (playlist) => {
+      const answer = await musicApi.playlist(playlist.id, 'local', 1, 100, controller.signal)
+      return [playlist.id, answer.tracks] as const
+    })).then((results) => {
+      if (controller.signal.aborted) return
+      const loaded: Record<string, readonly MusicTrack[]> = {}
+      for (const result of results) {
+        if (result.status === 'fulfilled') loaded[result.value[0]] = result.value[1]
+      }
+      setItemsByPlaylist(loaded)
+    })
+    return () => controller.abort()
+  }, [similarPlaylistCandidates])
+
+  const similarLocalPlaylists = useMemo(() => similarPlaylists(
+    tracks.map((track) => track.id),
+    [...new Set(tracks.flatMap((track) => track.artists.map((artist) => artist.id)).filter(Boolean))],
+    similarPlaylistCandidates,
+    itemsByPlaylist,
+    12,
+  ), [tracks, similarPlaylistCandidates, itemsByPlaylist])
 
   useEffect(() => {
     if (!detail || recentRecorded.current === detail.playlist.id) return
@@ -83,6 +147,24 @@ export function PlaylistPage({ id }: PlaylistPageProps): ReactElement {
     if (!row) return
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     row.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' })
+  }
+
+  const playAll = async (): Promise<void> => {
+    if (loadingAll) return
+    const controller = new AbortController()
+    playAllController.current = controller
+    setLoadingAll(true)
+    try {
+      const allTracks = await musicApi.playlistAll(id, provider, PAGE_SIZE, { signal: controller.signal })
+      if (!controller.signal.aborted) playTracks(allTracks)
+    } catch (error) {
+      if (!controller.signal.aborted) toastFailure(musicText('music.playlist.load_failed'), error)
+    } finally {
+      if (playAllController.current === controller) {
+        playAllController.current = null
+        setLoadingAll(false)
+      }
+    }
   }
 
   if (!detail) {
@@ -131,10 +213,38 @@ export function PlaylistPage({ id }: PlaylistPageProps): ReactElement {
               variant="primary"
               icon={<Play size={14} />}
               disabled={tracks.length === 0}
-              onClick={() => playTracks(tracks)}
+              loading={loadingAll}
+              onClick={() => {
+                void playAll()
+              }}
             >
               {musicText('music.common.play_all')}
             </Button>
+            {localPlaylist && (
+              <Button
+                variant="secondary"
+                icon={<Headphones size={14} />}
+                loading={listeningLoading}
+                disabled={listeningPlaylistId !== id && localPlaylist.role === 'editor'}
+                onClick={() => {
+                  if (listeningPlaylistId === id) {
+                    void leaveListening()
+                    return
+                  }
+                  if (localPlaylist.role === 'owner') {
+                    void startListening(id, currentInList ? current?.id ?? null : null).catch((error: unknown) => {
+                      toastFailure(musicText('music.listening.start_failed'), error)
+                    })
+                  }
+                }}
+              >
+                {musicText(listeningPlaylistId === id
+                  ? 'music.listening.leave'
+                  : localPlaylist.role === 'owner'
+                    ? 'music.listening.start'
+                    : 'music.listening.waiting')}
+              </Button>
+            )}
             {localPlaylist && (
               <PlaylistMenu
                 playlist={localPlaylist}
@@ -151,6 +261,26 @@ export function PlaylistPage({ id }: PlaylistPageProps): ReactElement {
           </div>
         )}
       />
+
+      {similarLocalPlaylists.length > 0 && (
+        <section aria-label={musicText('music.similar.playlists.title')} className="flex flex-col gap-[var(--sp-3)]">
+          <SectionHeader
+            title={musicText('music.similar.playlists.title')}
+            description={musicText('music.similar.playlists.description')}
+          />
+          <div className="music-card-grid">
+            {similarLocalPlaylists.map(({ item, reason }) => (
+              <MusicCard
+                key={item.id}
+                coverSrc={item.coverUrl}
+                title={item.name}
+                meta={musicText(reason)}
+                onOpen={() => navigateToAddress(`/music/playlist/${encodeURIComponent(item.id)}`)}
+              />
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
         <div className="w-full md:max-w-[320px]">
@@ -186,6 +316,22 @@ export function PlaylistPage({ id }: PlaylistPageProps): ReactElement {
           tracks={visibleTracks}
           loading={query.status === 'loading'}
           onPlay={(track, queue) => playTracks(queue, track)}
+          extraMenuItemsFor={localPlaylist?.role === 'editor' ? (track): MenuItem[] => [{
+            id: 'remove-from-playlist',
+            label: musicText('music.playlist.remove_track'),
+            icon: <Trash2 size={14} />,
+            tone: 'danger',
+            separatorBefore: true,
+            onSelect: () => {
+              void useMusicLibrary.getState().removePlaylistTrack(localPlaylist.id, track.id).then((removed) => {
+                if (!removed) {
+                  toastFailure(musicText('music.playlist.remove_track_failed'), new Error(musicText('music.library.error.playlist')))
+                  return
+                }
+                query.reload()
+              })
+            },
+          }] : undefined}
           emptyAction={needle ? (
             <Button size="sm" variant="secondary" onClick={() => setFilter('')}>
               {musicText('music.playlist.clear_filter')}

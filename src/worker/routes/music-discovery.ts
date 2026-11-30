@@ -16,6 +16,8 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { readOptionalJson } from '../lib/request'
 import { MusicStore, musicPageOffset, normalizeMusicLimit, normalizeMusicPage } from '../music/store'
+import { PodcastWatchStore } from '../music/podcast-watch-store'
+import { cancelPodcastAutoCache } from '../music/podcast-updates'
 import type {
   MusicAlbumQuery,
   MusicArtistQuery,
@@ -98,6 +100,34 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     }
   }
 
+  async function cachedGuarded(
+    c: Context<AppBindings>,
+    ttlSeconds: number,
+    run: (provider: MusicProvider) => Promise<Response>,
+  ): Promise<Response> {
+    const cache = typeof caches === 'undefined' ? null : caches.default
+    if (!cache) return await guarded(c, run)
+    const url = new URL(c.req.url)
+    const key = new Request(`https://inkstone-music-cache.invalid${url.pathname}${url.search}`)
+    try {
+      const hit = await cache.match(key)
+      if (hit) return hit
+    } catch (error) {
+      console.warn('[inkstone] Music discovery cache could not be read:', error)
+    }
+    const response = await guarded(c, run)
+    if (response.ok) {
+      try {
+        const cached = response.clone()
+      cached.headers.set('Cache-Control', `public, max-age=${ttlSeconds}`)
+      await cache.put(key, cached)
+      } catch (error) {
+        console.warn('[inkstone] Music discovery cache could not be written:', error)
+      }
+    }
+    return response
+  }
+
   routes.get('/home', (c) => guarded(c, async (provider) => c.json(await provider.home())))
 
   routes.get('/daily', (c) => guarded(c, async (provider) => c.json({ tracks: await provider.dailyTracks() })))
@@ -171,13 +201,13 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     })
   })
 
-  routes.get('/search/hot', (c) => guarded(c, async (provider) => {
+  routes.get('/search/hot', (c) => cachedGuarded(c, 300, async (provider) => {
     const hot = await provider.searchHot()
     // The client renders keyword strings; the score only ordered the list upstream.
     return c.json({ defaultKeyword: hot.defaultKeyword, items: hot.items.map((item) => item.keyword) })
   }))
 
-  routes.get('/playlists/categories', (c) => guarded(c, async (provider) => (
+  routes.get('/playlists/categories', (c) => cachedGuarded(c, 300, async (provider) => (
     c.json({ items: await provider.playlistCategories() })
   )))
 
@@ -186,7 +216,7 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     const resolvedKind: MusicPlaylistQuery['kind'] =
       kind === 'recommended' || kind === 'highquality' ? kind : 'hot'
     const order = c.req.query('order') === 'new' ? 'new' : 'hot'
-    return guarded(c, async (provider) => {
+    return cachedGuarded(c, 300, async (provider) => {
       const query: MusicPlaylistQuery = {
         ...pageOf(c),
         kind: resolvedKind,
@@ -203,7 +233,10 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     if (c.req.query('provider') === 'local') {
       return guarded(c, async () => {
         const page = pageOf(c)
-        const store = new MusicStore(c.env.DB, c.get('userId'))
+        const caller = new MusicStore(c.env.DB, c.get('userId'))
+        const access = await caller.resolvePlaylistAccess(id)
+        if (!access) throw ApiError.notFound('That playlist does not exist')
+        const store = access.ownerId === c.get('userId') ? caller : new MusicStore(c.env.DB, access.ownerId)
         const playlist = await store.getPlaylist(id)
         if (!playlist) throw ApiError.notFound('That playlist does not exist')
         const items = await store.listPlaylistItems(id, { page: page.page, limit: page.limit })
@@ -231,14 +264,14 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     })
   })
 
-  routes.get('/albums/newest', (c) => guarded(c, async (provider) => (
+  routes.get('/albums/newest', (c) => cachedGuarded(c, 300, async (provider) => (
     c.json(await provider.albums({ ...pageOf(c), kind: 'newest' }))
   )))
 
   routes.get('/albums/new', (c) => {
     const area = c.req.query('area') ?? 'ALL'
     if (!isAlbumArea(area)) throw ApiError.badRequest('The album area is not supported')
-    return guarded(c, async (provider) => {
+    return cachedGuarded(c, 300, async (provider) => {
       const query: MusicAlbumQuery = { ...pageOf(c), kind: 'new', area }
       return c.json(await provider.albums(query))
     })
@@ -246,7 +279,20 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
 
   routes.get('/albums/:id', (c) => {
     const id = boundedId(c.req.param('id'), 'album')
-    return guarded(c, async (provider) => c.json(await provider.album(id)))
+    return guarded(c, async (provider) => {
+      const page = pageOf(c)
+      // Both Netease adapters return the complete album in one upstream answer. Page that answer here
+      // rather than ignoring the client's page/limit and drawing a pager over the same full list.
+      const detail = await provider.album(id)
+      const total = Math.max(detail.total, detail.tracks.length)
+      const tracks = detail.tracks.slice(page.offset, page.offset + page.limit)
+      return c.json({
+        ...detail,
+        tracks,
+        total,
+        hasMore: page.offset + tracks.length < total,
+      })
+    })
   })
 
   routes.get('/artists/:id/songs', (c) => {
@@ -319,7 +365,7 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     })
   })
 
-  routes.get('/toplists', (c) => guarded(c, async (provider) => (
+  routes.get('/toplists', (c) => cachedGuarded(c, 300, async (provider) => (
     c.json({ items: await provider.toplists() })
   )))
 
@@ -338,7 +384,7 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     const area = MV_AREA[c.req.query('area') ?? 'ALL'] ?? ''
     const type = c.req.query('type') === 'ALL' || !c.req.query('type') ? '' : c.req.query('type')!
     const order = c.req.query('order') === 'new' ? '\u6700\u65b0' : ''
-    return guarded(c, async (provider) => {
+    return cachedGuarded(c, 300, async (provider) => {
       const query: MusicMvQuery = { ...pageOf(c), area, type, order }
       return c.json(await provider.mvList(query))
     })
@@ -349,31 +395,31 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     return guarded(c, async (provider) => c.json(await provider.mvDetail(id)))
   })
 
-  routes.get('/podcasts/categories', (c) => guarded(c, async (provider) => (
+  routes.get('/podcasts/categories', (c) => cachedGuarded(c, 300, async (provider) => (
     c.json({ items: await provider.radioCategories() })
   )))
 
-  routes.get('/podcasts/recommend', (c) => guarded(c, async (provider) => (
+  routes.get('/podcasts/recommend', (c) => cachedGuarded(c, 300, async (provider) => (
     c.json({ items: await provider.radioRecommend() })
   )))
 
-  routes.get('/podcasts/today', (c) => guarded(c, async (provider) => (
+  routes.get('/podcasts/today', (c) => cachedGuarded(c, 300, async (provider) => (
     c.json({ tracks: await provider.radioToday() })
   )))
 
-  routes.get('/radio/categories', (c) => guarded(c, async (provider) => (
+  routes.get('/radio/categories', (c) => cachedGuarded(c, 300, async (provider) => (
     c.json({ items: await provider.radioCategories() })
   )))
 
-  routes.get('/radio/recommend', (c) => guarded(c, async (provider) => (
+  routes.get('/radio/recommend', (c) => cachedGuarded(c, 300, async (provider) => (
     c.json({ items: await provider.radioRecommend() })
   )))
 
-  routes.get('/radio/today', (c) => guarded(c, async (provider) => (
+  routes.get('/radio/today', (c) => cachedGuarded(c, 300, async (provider) => (
     c.json({ tracks: await provider.radioToday() })
   )))
 
-  routes.get('/radio/hot', (c) => guarded(c, async (provider) => {
+  routes.get('/radio/hot', (c) => cachedGuarded(c, 300, async (provider) => {
     const query = {
       ...pageOf(c),
       categoryId: c.req.query('cat') || c.req.query('categoryId') || undefined,
@@ -386,7 +432,7 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     return c.json(await provider.radioSubscriptions(page))
   }))
 
-  routes.get('/podcasts', (c) => guarded(c, async (provider) => {
+  routes.get('/podcasts', (c) => cachedGuarded(c, 300, async (provider) => {
     const query = {
       ...pageOf(c),
       categoryId: c.req.query('cat') || c.req.query('categoryId') || undefined,
@@ -401,6 +447,24 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     const subscribe = body.subscribe !== false
     return guarded(c, async (provider) => {
       await provider.radioSubscribe(id, subscribe)
+      const store = new MusicStore(c.env.DB, c.get('userId'))
+      if (subscribe) {
+        const detail = await provider.radio(id, { limit: 1, offset: 0 })
+        await store.createSubscription({
+          kind: 'radio',
+          providerId: detail.radio.id,
+          name: detail.radio.name,
+          coverUrl: detail.radio.coverUrl,
+        })
+      } else {
+        const subscriptions = await store.listSubscriptions()
+        const local = subscriptions.find((entry) => entry.kind === 'radio' && entry.providerId === id)
+        if (local) {
+          await cancelPodcastAutoCache(c.env, c.get('userId'), local.providerId)
+          await store.deleteSubscription(local.id)
+          await new PodcastWatchStore(c.env.DB, c.get('userId')).delete(local.id)
+        }
+      }
       return c.json({ ok: true })
     })
   })

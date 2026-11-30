@@ -164,6 +164,27 @@ export interface MusicPlaylistDetail {
   hasMore: boolean
 }
 
+export type MusicListeningStatus = 'playing' | 'paused'
+
+export interface MusicListeningRoom {
+  playlistId: string
+  currentTrackId: string | null
+  status: MusicListeningStatus
+  positionMs: number
+  revision: number
+  updatedAt: number
+  hostSeenAt: number
+  expiresAt: number
+}
+
+export interface MusicListeningRoomUpdate {
+  expectedRevision: number
+  currentTrackId: string | null
+  status: MusicListeningStatus
+  positionMs: number
+  heartbeat?: boolean
+}
+
 export interface MusicAlbumDetail {
   album: MusicAlbumSummary
   description: string
@@ -253,11 +274,22 @@ export interface MusicHealth {
   netease: boolean
   upstream: boolean
   account?: { netease: boolean }
+  deprecations?: {
+    fields: string[]
+    replacement: Record<string, string | null>
+    sunset: string
+  }
 }
 
 export interface MusicUploadInit {
   uploadId: string
   partSize: number
+  uploadedParts: number[]
+}
+
+/** The durable task snapshot used to resume a multipart upload after a lost response or retry. */
+export interface MusicUploadSnapshot {
+  upload: MusicUpload
   uploadedParts: number[]
 }
 
@@ -355,6 +387,7 @@ export interface MusicDriveR2Entry {
 export interface MusicDriveR2Listing {
   entries: MusicDriveR2Entry[]
   truncated: boolean
+  page: number
 }
 
 export interface MusicDriveBatchResult {

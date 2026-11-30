@@ -20,6 +20,7 @@ import {
   searchRepositories,
 } from '../src/worker/development/github/github-repos'
 import {
+  MAX_GIST_DETAIL_BYTES,
   MAX_GIST_FILE_BYTES,
   MAX_GITHUB_TEXT_BYTES,
 } from '../src/shared/development/github/limits'
@@ -209,6 +210,8 @@ describe('development github repository proxy', () => {
                 content_type: 'application/zip',
                 size: 10,
                 browser_download_url: 'https://example/asset.zip',
+                digest: 'sha256:abc123',
+                state: 'uploaded',
               },
             ],
           })),
@@ -241,6 +244,7 @@ describe('development github repository proxy', () => {
     expect(detail.releasesTruncated).toBe(true)
     expect(detail.releases[0]?.isLatest).toBe(true)
     expect(detail.releases[0]?.assets[0]).not.toHaveProperty('apiUrl')
+    expect(detail.releases[0]?.assets[0]).toMatchObject({ digest: 'sha256:abc123', state: 'uploaded' })
     expect(detail.languages).toEqual([
       { name: 'TypeScript', bytes: 750, percentage: 75 },
       { name: 'CSS', bytes: 250, percentage: 25 },
@@ -335,6 +339,20 @@ describe('development github gist proxy', () => {
     expect(headersOf(calls[0]!).Authorization).toBe('Bearer tok')
   })
 
+  it('falls back to single-item pages when a remote list response is too large', async () => {
+    stubFetch((url) => {
+      if (url.includes('per_page=10&page=1')) {
+        return new Response(null, { status: 200, headers: { 'content-length': String(MAX_GIST_DETAIL_BYTES + 1) } })
+      }
+      const page = Number(new URL(url).searchParams.get('page'))
+      return jsonResponse([gistRaw({ id: page.toString(16).padStart(8, '0') })])
+    })
+    const result = await listGithubGists('public', { page: 1, perPage: 10 })
+    expect(calls).toHaveLength(11)
+    expect(result.items).toHaveLength(10)
+    expect(result.hasNext).toBe(true)
+  })
+
   it('requires an account token for my gists', async () => {
     stubFetch(() => jsonResponse([]))
     await expect(listGithubGists('mine', { page: 1, perPage: 30 })).rejects.toMatchObject({
@@ -379,6 +397,16 @@ describe('development github gist proxy', () => {
     const gist = await fetchGistDetail('abcdef12', 'tok')
     expect(gist.files[0]?.content).toBe('hello')
     expect(new URL(calls[0]!.url).pathname).toBe('/gists/abcdef12')
+  })
+
+  it('rejects a truncated remote gist instead of saving partial content', async () => {
+    stubFetch(() => jsonResponse(gistRaw({
+      truncated: true,
+      files: {
+        'a.txt': { filename: 'a.txt', language: null, content: 'partial', size: 2_000_000, truncated: true },
+      },
+    })))
+    await expect(fetchGistDetail('abcdef12', 'tok')).rejects.toMatchObject({ status: 413, code: 'gist_truncated' })
   })
 
   it('creates a gist and validates the files payload', async () => {
@@ -663,13 +691,14 @@ describe('development github repository detail edges', () => {
     expect(detail.warnings).toEqual([])
   })
 
-  it('marks the newest published release as latest regardless of list order', async () => {
+  it('marks the official latest release by created date and excludes drafts and prereleases', async () => {
     stubFetch(() => jsonResponse([
-      { id: 1, tag_name: 'v1.0.0', published_at: '2025-01-01T00:00:00Z', prerelease: false, assets: [] },
-      { id: 2, tag_name: 'v2.0.0', published_at: '2025-06-01T00:00:00Z', prerelease: false, assets: [] },
-      { id: 3, tag_name: 'v3.0.0-beta', published_at: '2025-09-01T00:00:00Z', prerelease: true, assets: [] },
+      { id: 1, tag_name: 'v1.0.0', created_at: '2025-01-01T00:00:00Z', published_at: '2025-06-01T00:00:00Z', prerelease: false, assets: [] },
+      { id: 2, tag_name: 'v2.0.0', created_at: '2025-02-01T00:00:00Z', published_at: '2025-01-15T00:00:00Z', prerelease: false, assets: [] },
+      { id: 3, tag_name: 'draft', created_at: '2025-09-01T00:00:00Z', published_at: null, draft: true, prerelease: false, assets: [] },
+      { id: 4, tag_name: 'v3.0.0-beta', created_at: '2025-10-01T00:00:00Z', published_at: '2025-10-01T00:00:00Z', prerelease: true, assets: [] },
     ], 200))
     const detail = await fetchRepoDetail('releases/demo', 'main', undefined, ['releases'])
-    expect(detail.releases.map((release) => release.isLatest)).toEqual([false, true, false])
+    expect(detail.releases.map((release) => release.isLatest)).toEqual([false, true, false, false])
   })
 })

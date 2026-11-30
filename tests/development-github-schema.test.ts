@@ -28,6 +28,24 @@ describe('development github schema', () => {
     sqlite.close()
   })
 
+  it('backfills gist search text and keeps the FTS index in sync', () => {
+    const sqlite = new DatabaseSync(':memory:')
+    for (const statement of DEVELOPMENT_GITHUB_SCHEMA_STATEMENTS) sqlite.exec(statement)
+    sqlite.prepare(`INSERT INTO development_github_gists
+      (user_id, id, description, url, data_json, tag_ids, pinned, favorited, notes, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run('user', 'abcdef12', 'old', '', '{"files":[]}', '[]', 0, 0, '', 1, 1)
+    for (const statement of DEVELOPMENT_GITHUB_EXTRA_MIGRATIONS) sqlite.exec(statement)
+    const row = sqlite.prepare('SELECT search_text FROM development_github_gists WHERE id = ?').get('abcdef12') as { search_text: string }
+    expect(row.search_text).toContain('old')
+    const found = sqlite.prepare('SELECT id FROM development_github_gists_fts WHERE development_github_gists_fts MATCH ?').all('old') as Array<{ id: string }>
+    expect(found.map((entry) => entry.id)).toEqual(['abcdef12'])
+    sqlite.exec("UPDATE development_github_gists SET description = 'new', search_text = 'new' WHERE id = 'abcdef12'")
+    expect((sqlite.prepare('SELECT id FROM development_github_gists_fts WHERE development_github_gists_fts MATCH ?').all('old') as unknown[])).toEqual([])
+    expect((sqlite.prepare('SELECT id FROM development_github_gists_fts WHERE development_github_gists_fts MATCH ?').all('new') as unknown[])).toHaveLength(1)
+    sqlite.close()
+  })
+
   it('is idempotent', () => {
     const sqlite = new DatabaseSync(':memory:')
     for (const statement of DEVELOPMENT_GITHUB_SCHEMA_STATEMENTS) sqlite.exec(statement)

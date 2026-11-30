@@ -78,9 +78,10 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
   const removeSearchHistory = useMusicUi((state) => state.removeSearchHistory)
   const clearSearchHistory = useMusicUi((state) => state.clearSearchHistory)
   const searching = term.length > 0
+  const resultKey = JSON.stringify([term, type, page])
   const hot = useMusicQuery(() => musicApi.hot(), [], { enabled: !searching })
   const resultQuery = useMusicQuery(
-    () => musicApi.search(type, term, page, PAGE_SIZE),
+    async (signal) => ({ key: resultKey, result: await musicApi.search(type, term, page, PAGE_SIZE, signal) }),
     [term, type, page],
     { enabled: searching },
   )
@@ -148,7 +149,7 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
 
   const hotItems = hot.data?.items ?? []
   const hotLoading = hot.status === 'idle' || hot.status === 'loading'
-  const result = resultQuery.data?.type === type ? resultQuery.data : null
+  const result = resultQuery.data?.key === resultKey ? resultQuery.data.result : null
   const searchingIdle = resultQuery.status === 'idle'
   const resultLabel = musicText(SEARCH_TYPE_KEYS[type])
 

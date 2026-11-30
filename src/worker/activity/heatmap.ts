@@ -47,7 +47,7 @@ export const KIND_QUERIES: readonly KindQuery[] = [
   { kind: 'memos', table: 'memos_items', column: 'created_at', mode: 'epoch', unit: 's', sql: 'SELECT date(created_at, \'unixepoch\', ?4) AS day, COUNT(*) AS total FROM memos_items WHERE user_id = ?1 AND created_at >= ?2 AND created_at < ?3 GROUP BY day' },
   { kind: 'events', table: 'calendar_events', column: 'created_at', mode: 'epoch', unit: 'ms', sql: 'SELECT date(created_at / 1000, \'unixepoch\', ?4) AS day, COUNT(*) AS total FROM calendar_events WHERE user_id = ?1 AND created_at >= ?2 AND created_at < ?3 GROUP BY day' },
   { kind: 'uploads', table: 'CloudDrive_files', column: 'uploaded_at', mode: 'epoch', unit: 'ms', sql: 'SELECT date(uploaded_at / 1000, \'unixepoch\', ?4) AS day, COUNT(*) AS total FROM CloudDrive_files WHERE user_id = ?1 AND uploaded_at >= ?2 AND uploaded_at < ?3 GROUP BY day' },
-  { kind: 'music', table: 'music_history', column: 'played_at', mode: 'epoch', unit: 'ms', sql: 'SELECT date(played_at / 1000, \'unixepoch\', ?4) AS day, COUNT(*) AS total FROM music_history WHERE user_id = ?1 AND played_at >= ?2 AND played_at < ?3 GROUP BY day' },
+  { kind: 'music', table: 'music_play_daily', column: 'day', mode: 'storedDay', unit: 'ms', sql: 'SELECT day, SUM(plays) AS total FROM music_play_daily WHERE user_id = ?1 AND day BETWEEN ?2 AND ?3 GROUP BY day' },
   // A conversation is counted once per thing the reader said, not once per answer as well.
   { kind: 'chat', table: 'chat_messages', column: 'created_at', mode: 'epoch', unit: 'ms', sql: "SELECT date(created_at / 1000, 'unixepoch', ?4) AS day, COUNT(*) AS total FROM chat_messages WHERE user_id = ?1 AND role = 'user' AND created_at >= ?2 AND created_at < ?3 GROUP BY day" },
 ]

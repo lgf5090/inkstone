@@ -67,7 +67,7 @@ export function QuietCommentLayer({
         <button
           type="button"
           className="music-quiet-comment__open"
-          onClick={() => useMusicUi.getState().setNowPlayingTab('comments')}
+          onClick={() => useMusicUi.getState().setNowPlayingOpen(true, 'comments')}
         >
           {musicText('music.comments.open')}
         </button>

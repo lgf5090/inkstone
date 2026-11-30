@@ -374,6 +374,7 @@ export function parseLyrics(input: string): LyricParseResult {
   const metadata: LyricMetadata[] = []
   const lines: LyricLine[] = []
   let invalid = 0
+  let lrcOffset = 0
   const rawLines = text.split(/\r?\n/)
 
   for (const rawLine of rawLines) {
@@ -385,7 +386,11 @@ export function parseLyrics(input: string): LyricParseResult {
       else invalid++
       continue
     }
-    if (LRC_METADATA.test(line)) continue
+    if (LRC_METADATA.test(line)) {
+      const offset = /^\[offset:([+-]?\d+)\]$/i.exec(line)
+      if (offset) lrcOffset = Number(offset[1])
+      continue
+    }
     if (line.startsWith('[')) {
       const looksWordTimed = WORD_LINE.test(line)
       const wordLine = parseWordLine(line)
@@ -408,14 +413,19 @@ export function parseLyrics(input: string): LyricParseResult {
   if (sung.length === 0 && invalid > 0) return { ok: false, error: 'No lyric lines could be parsed' }
   if (invalid > 0 && invalid > rawLines.length * 0.5) return { ok: false, error: 'Too many malformed lyric lines' }
 
-  sung.sort((left, right) => {
+  const adjusted = lrcOffset === 0 ? sung : sung.map((line) => (
+    line.startTime >= 0 && line.words.length === 0
+      ? { ...line, startTime: Math.max(0, line.startTime + lrcOffset) }
+      : line
+  ))
+  adjusted.sort((left, right) => {
     if (left.startTime === right.startTime) return 0
     if (left.startTime === -1) return -1
     if (right.startTime === -1) return 1
     return left.startTime - right.startTime
   })
 
-  return { ok: true, data: { metadata, lines: fillDurations(sung) } }
+  return { ok: true, data: { metadata, lines: fillDurations(adjusted) } }
 }
 
 /** Lines with no timing are labels, not lyrics; the player ignores them when seeking. */

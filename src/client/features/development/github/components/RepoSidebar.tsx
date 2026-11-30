@@ -242,7 +242,7 @@ export const RepoSidebar = memo(function RepoSidebar({
       <div key={collection.id} data-slot="collection-row" data-collection-id={collection.id}>
         <div className="flex items-center gap-1" style={{ paddingLeft: `${depth * 12}px` }}>
           {children.length > 0
-            ? <IconButton label={open ? t('development.github.common.collapse') : t('development.github.common.expand')} size="sm" onClick={() => onToggleExpand(key)}>{open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</IconButton>
+            ? <IconButton label={open ? t('development.github.common.collapse_named', { name: collection.name }) : t('development.github.common.expand_named', { name: collection.name })} size="sm" onClick={() => onToggleExpand(key)}>{open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</IconButton>
             : <span className="w-6 shrink-0" />}
           <div className="min-w-0 flex-1">
             <SidebarItem

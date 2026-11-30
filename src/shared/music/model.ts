@@ -104,6 +104,9 @@ export interface MusicTrack {
   r2Key: string | null
   source: string
   sourceQuality: string
+  gainDb?: number
+  peak?: number
+  loudnessSource?: 'replaygain' | 'r128'
   /** The Netease programme id of a podcast episode; absent for every other kind. */
   programId?: string
   /** The provider's description of a podcast episode; absent for every other kind. */
@@ -112,20 +115,65 @@ export interface MusicTrack {
   updatedAt: number
 }
 
+export type MusicPlaylistRole = 'owner' | 'editor'
+
+export interface MusicPlaylistMember {
+  userId: string
+  username: string
+  name: string
+  role: 'editor'
+  status: 'pending' | 'accepted' | 'declined'
+  createdAt: number
+}
+
+export interface MusicPlaylistInvite {
+  playlistId: string
+  playlistName: string
+  ownerId: string
+  ownerName: string
+  createdAt: number
+}
+
+export interface MusicPlaylistFolder {
+  id: string
+  name: string
+  sortOrder: number
+  createdAt: number
+  updatedAt: number
+}
+
 export interface MusicPlaylist {
   id: string
+  ownerId: string
+  role: MusicPlaylistRole
   name: string
   description: string
   coverUrl: string
   provider: 'local' | 'netease'
   providerId: string
   kind: 'manual' | 'imported' | 'favorites'
+  folderId: string | null
   sortOrder: number
   /** When the reader pinned the playlist, or null. Pinned rows sort ahead of the shelf order. */
   pinnedAt: number | null
   /** The public address segment while the playlist is shared, or null. */
   shareSlug: string | null
   trackCount: number
+  createdAt: number
+  updatedAt: number
+}
+
+export interface MusicSmartPlaylistRules {
+  query: string
+  source: 'all' | 'upload' | 'download' | 'webdav' | 'alist'
+  favoritesOnly: boolean
+  sort: 'recent' | 'title' | 'duration'
+}
+
+export interface MusicSmartPlaylist {
+  id: string
+  name: string
+  rules: MusicSmartPlaylistRules
   createdAt: number
   updatedAt: number
 }
@@ -266,6 +314,18 @@ export interface MusicSubscription {
   name: string
   coverUrl: string
   createdAt: number
+}
+
+export interface MusicPodcastWatch {
+  subscriptionId: string
+  programId: string
+  name: string
+  coverUrl: string
+  notifyEnabled: boolean
+  autoCache: boolean
+  nextCheckAt: number
+  lastCheckedAt: number | null
+  lastError: string
 }
 
 export interface MusicSettings {

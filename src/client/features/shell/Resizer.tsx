@@ -158,19 +158,23 @@ export function SplitResizer({
   ratio,
   onChange,
   onReset,
+  min = 0.2,
+  max = 0.8,
 }: {
   label: string
   containerRef: React.RefObject<HTMLElement | null>
   ratio: number
   onChange: (next: number) => void
   onReset?: () => void
+  min?: number
+  max?: number
 }) {
   return (
     <VerticalResizeHandle
       label={label}
       value={ratio}
-      min={0.2}
-      max={0.8}
+      min={min}
+      max={max}
       keyboardStep={0.02}
       ariaScale={100}
       onChange={onChange}

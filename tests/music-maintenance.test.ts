@@ -39,6 +39,25 @@ describe('music maintenance', () => {
 
   it('does not construct a provider or queue when there is no work', async () => {
     const result = await runMusicMaintenance(env)
-    expect(result).toEqual({ objectsRemoved: 0, objectsFailed: 0, uploadsAborted: 0, queuesNudged: 0 })
+    expect(result).toEqual({ objectsRemoved: 0, objectsFailed: 0, uploadsAborted: 0, queuesNudged: 0, listeningRoomsRemoved: 0 })
+  })
+
+  it('removes expired listening rooms while keeping live hosts', async () => {
+    const now = Date.now()
+    await db.prepare(
+      `INSERT INTO music_listening_room
+       (user_id, playlist_id, current_track_id, status, position_ms, revision, updated_at, host_seen_at, expires_at)
+       VALUES (?1, 'expired', NULL, 'paused', 0, 1, ?2, ?2, ?2)`,
+    ).bind(OWNER, now - 1).run()
+    await db.prepare(
+      `INSERT INTO music_listening_room
+       (user_id, playlist_id, current_track_id, status, position_ms, revision, updated_at, host_seen_at, expires_at)
+       VALUES (?1, 'live', NULL, 'paused', 0, 1, ?2, ?2, ?3)`,
+    ).bind(OWNER, now, now + 60_000).run()
+
+    const result = await runMusicMaintenance(env, now)
+    expect(result.listeningRoomsRemoved).toBe(1)
+    const remaining = await db.prepare('SELECT playlist_id FROM music_listening_room').all<{ playlist_id: string }>()
+    expect(remaining.results.map((row) => row.playlist_id)).toEqual(['live'])
   })
 })

@@ -6,7 +6,7 @@ import {
   batchUpdateGists,
   batchUpdateRepos,
   collectDescendantTagIds,
-  deleteExpiredExports,
+  deleteExport,
   deleteGistTags,
   deleteCollection,
   deleteGists,
@@ -410,7 +410,7 @@ describe('development github exports', () => {
     expect((await listExpiredExports(db, USER_A, 1500)).map((record) => record.id)).toEqual([
       'export-1',
     ])
-    expect(await deleteExpiredExports(db, USER_A, 1500)).toBe(1)
+    expect(await deleteExport(db, USER_A, 'export-1')).toBe(true)
     expect(await findExport(db, USER_A, 'export-1')).toBeNull()
   })
 })

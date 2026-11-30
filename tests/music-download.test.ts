@@ -137,7 +137,7 @@ function multipartBucket(): { bucket: R2Bucket; objects: Map<string, Uint8Array>
 }
 
 /** A Durable Object state held in one map, with the alarm left readable for assertions. */
-function fakeState(): { state: DurableObjectState; alarmAt: () => number | null } {
+function fakeState(): { state: DurableObjectState; alarmAt: () => number | null; values: Map<string, unknown> } {
   const values = new Map<string, unknown>()
   let alarm: number | null = null
   const state = {
@@ -160,7 +160,7 @@ function fakeState(): { state: DurableObjectState; alarmAt: () => number | null 
       },
     },
   } as unknown as DurableObjectState
-  return { state, alarmAt: () => alarm }
+  return { state, alarmAt: () => alarm, values }
 }
 
 /** Byte-for-byte without vitest's deep walk over eight million entries. */
@@ -609,6 +609,50 @@ describe('music queue object', () => {
     await queue.alarm()
     await expect(downloads.get(firstId)).resolves.toMatchObject({ status: 'done' })
     await expect(downloads.get(secondId)).resolves.toMatchObject({ status: 'done' })
+  })
+
+  it('does not let paused cursors occupy the only download slot', async () => {
+    await store.saveSettings({ ...DEFAULT_MUSIC_SETTINGS, downloadConcurrency: 1 })
+    const pausedId = await enqueue(await createTrack('paused'))
+    const { state } = fakeState()
+    const queue = new MusicQueue(state, env)
+    await queue.fetch(new Request('https://music-queue.internal/kick', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'kick', userId: USER_A, downloadId: pausedId }),
+    }))
+    await queue.alarm()
+    expect((await downloads.get(pausedId))?.progress ?? 0).toBeGreaterThan(0)
+    await downloads.requestPause(pausedId)
+
+    const queuedId = await enqueue(await createTrack('queued'))
+    await queue.fetch(new Request('https://music-queue.internal/kick', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'kick', userId: USER_A, downloadId: queuedId }),
+    }))
+    await queue.alarm()
+    expect((await downloads.get(queuedId))?.status).toBe('running')
+    expect((await downloads.get(queuedId))?.progress ?? 0).toBeGreaterThan(0)
+  })
+
+  it('aborts a stale paused multipart before forgetting its cursor', async () => {
+    const pausedId = await enqueue(await createTrack('stale'))
+    const { state, values } = fakeState()
+    const queue = new MusicQueue(state, env)
+    await queue.fetch(new Request('https://music-queue.internal/kick', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'kick', userId: USER_A, downloadId: pausedId }),
+    }))
+    await queue.alarm()
+    await downloads.requestPause(pausedId)
+    const cursors = values.get('cursors') as Record<string, MusicDownloadCursor>
+    const cursor = cursors[pausedId]!
+    cursor.updatedAt = Date.now() - 8 * 24 * 60 * 60 * 1000
+    await queue.alarm()
+    expect(cursors[pausedId]).toBeUndefined()
+    expect(() => env.FILES!.resumeMultipartUpload(cursor.key, cursor.uploadId)).toThrow()
   })
 
   it('answers 503 when the deployment has no queue binding', async () => {

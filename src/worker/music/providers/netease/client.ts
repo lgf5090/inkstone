@@ -25,7 +25,7 @@ import type {
   MusicToplistSummary,
   MusicUserProfile,
 } from '../../../../shared/music/api'
-import type { MusicCommentPage } from '../../../../shared/music/comments'
+import type { MusicCommentPage, MusicCommentPost } from '../../../../shared/music/comments'
 import {
   MusicProviderError,
   type MusicAlbumQuery,
@@ -85,6 +85,7 @@ export interface NeteaseProviderOptions {
   cookie?: string
   timeoutMs?: number
   retries?: number
+  beforeRequest?: () => void
 }
 
 function playlistTrackIds(body: unknown): string[] {
@@ -137,6 +138,7 @@ export class NeteaseProvider implements MusicProvider, NeteaseLoginTransport {
   private readonly cookies = new Map<string, string>()
   private readonly timeoutMs: number
   private readonly retries: number
+  private readonly beforeRequest?: () => void
   private readonly login: NeteaseLogin
 
   constructor(options: NeteaseProviderOptions = {}) {
@@ -145,6 +147,7 @@ export class NeteaseProvider implements MusicProvider, NeteaseLoginTransport {
     }
     this.timeoutMs = options.timeoutMs ?? 8_000
     this.retries = options.retries ?? 1
+    this.beforeRequest = options.beforeRequest
     this.login = new NeteaseLogin(this)
   }
 
@@ -165,6 +168,7 @@ export class NeteaseProvider implements MusicProvider, NeteaseLoginTransport {
   }
 
   private async exchange(call: NeteaseCall): Promise<NeteaseResponse> {
+    this.beforeRequest?.()
     const response = await requestNetease(call.path, call.crypto, call.body, {
       cookie: this.currentCookie(),
       timeoutMs: this.timeoutMs,
@@ -245,23 +249,20 @@ export class NeteaseProvider implements MusicProvider, NeteaseLoginTransport {
   }
 
   async home(): Promise<MusicHome> {
-    const [playlists, songs, artists, albums] = await Promise.all([
+    const daily = this.hasSession()
+      ? this.dailyTracks().catch((error: unknown) => {
+          if (!(error instanceof MusicProviderError) || error.code !== 'auth_required') throw error
+          console.warn('[music] daily recommendations need a fresh Netease login:', error.message)
+          return []
+        })
+      : Promise.resolve<MusicTrack[]>([])
+    const [playlists, songs, artists, albums, dailyTracks] = await Promise.all([
       this.bodyOf(neteaseEndpoints.personalizedPlaylists(12)),
       this.bodyOf(neteaseEndpoints.personalizedNewSongs(12)),
       this.bodyOf(neteaseEndpoints.topArtists({ limit: 12, offset: 0 })),
       this.bodyOf(neteaseEndpoints.albumNewest()),
+      daily,
     ])
-    let dailyTracks: MusicTrack[] = []
-    if (this.hasSession()) {
-      try {
-        dailyTracks = await this.dailyTracks()
-      } catch (error) {
-        // A public home feed must still render when the stored login has expired; the account
-        // status endpoint is what marks it expired, so only the auth failure is absorbed here.
-        if (!(error instanceof MusicProviderError) || error.code !== 'auth_required') throw error
-        console.warn('[music] daily recommendations need a fresh Netease login:', error.message)
-      }
-    }
     return {
       dailyTracks,
       fmEnabled: this.hasSession(),
@@ -293,6 +294,10 @@ export class NeteaseProvider implements MusicProvider, NeteaseLoginTransport {
 
   async likeComment(input: MusicCommentLike): Promise<void> {
     await this.bodyOf(neteaseEndpoints.commentLike(input))
+  }
+
+  async postComment(input: MusicCommentPost): Promise<void> {
+    await this.bodyOf(neteaseEndpoints.commentPost(input))
   }
 
   async heartMode(query: MusicHeartModeQuery): Promise<MusicTrack[]> {
@@ -645,6 +650,7 @@ export function createNeteaseProvider(options: CreateNeteaseProviderOptions = {}
       cookie: options.cookie,
       timeoutMs: options.timeoutMs,
       retries: options.retries,
+      beforeRequest: options.beforeRequest,
     })
   }
   return new NeteaseProvider(options)

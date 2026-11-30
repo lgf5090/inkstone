@@ -145,6 +145,7 @@ describe('saved repository batch actions', () => {
 
     act(() => checkbox(view.container, t('development.github.repos.select_item', { name: 'acme/repo-1' })).click())
     expect(view.container.textContent).toContain(t('development.github.repos.selected', { count: 1 }))
+    expect(checkbox(view.container, t('development.github.repos.select_all')).getAttribute('aria-checked')).toBe('mixed')
 
     const pin = Array.from(view.container.querySelectorAll('button'))
       .find((button) => (button.textContent ?? '').trim() === t('development.github.repos.pin'))

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resolveCustomSource } from '../src/worker/music/providers/custom/resolver'
-import { createMusicSourceResolver } from '../src/worker/music/providers/source'
+import { createMusicSourceResolver, resolveMusicSource } from '../src/worker/music/providers/source'
 import { DEFAULT_MUSIC_SETTINGS, type MusicTrack } from '../src/shared/music/model'
 
 const track: MusicTrack = {
@@ -105,6 +105,53 @@ describe('custom HTTP resolver', () => {
     })
     await expect(disabled.resolveCustom('exhigh')).resolves.toBeNull()
     expect(disabled.officialAllowed).toBe(true)
+  })
+
+  it('keeps official first when the account lists official before custom', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const settings = {
+      ...DEFAULT_MUSIC_SETTINGS,
+      customResolverEnabled: true,
+      customResolverUrl: config.url,
+      customResolverParams: config.params,
+      customResolverResponsePath: config.responseUrlPath,
+      customResolverQualityMap: config.qualityMapping,
+      sourcePriority: ['official', 'custom'] as Array<'official' | 'custom'>,
+    }
+    const resolver = createMusicSourceResolver(track, settings)
+    const official = vi.fn(async () => ({ url: 'https://cdn.example.test/official.mp3', format: 'mp3', level: 'exhigh', quality: 'exhigh', size: null, bitrate: null, gain: 0, peak: 0, freeTrial: false, expiresAt: 0 }))
+    await expect(resolveMusicSource('exhigh', official, resolver)).resolves.toMatchObject({
+      custom: false,
+      source: { url: 'https://cdn.example.test/official.mp3' },
+    })
+    expect(official).toHaveBeenCalledOnce()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('falls back to custom only after an official-first source fails', async () => {
+    const fetchMock = vi.fn(async () => new Response(
+      JSON.stringify({ data: { url: 'https://cdn.example.test/custom.mp3' } }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    ))
+    vi.stubGlobal('fetch', fetchMock)
+    const settings = {
+      ...DEFAULT_MUSIC_SETTINGS,
+      customResolverEnabled: true,
+      customResolverUrl: config.url,
+      customResolverParams: config.params,
+      customResolverResponsePath: config.responseUrlPath,
+      customResolverQualityMap: config.qualityMapping,
+      sourcePriority: ['official', 'custom'] as Array<'official' | 'custom'>,
+    }
+    const resolver = createMusicSourceResolver(track, settings)
+    const official = vi.fn(async () => { throw new Error('official unavailable') })
+    await expect(resolveMusicSource('exhigh', official, resolver)).resolves.toMatchObject({
+      custom: true,
+      source: { url: 'https://cdn.example.test/custom.mp3' },
+    })
+    expect(official).toHaveBeenCalledOnce()
+    expect(fetchMock).toHaveBeenCalledOnce()
   })
 
   it('refuses an HTTP audio address even when the host is public', async () => {

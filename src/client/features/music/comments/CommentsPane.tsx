@@ -7,7 +7,7 @@
  * a toast with the way to the login screen, while any other refusal keeps the rollback the store
  * already applied and says what happened.
  */
-import { useCallback, useEffect, useMemo, useRef, type ReactElement } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { Heart } from 'lucide-react'
 import type { MusicComment } from '@shared/music/comments'
 import { ApiError } from '../../../lib/api'
@@ -17,8 +17,11 @@ import { fullTime } from '../../../lib/time'
 import { navigateToPath } from '../../../lib/app-history'
 import { useUi } from '../../../store/ui'
 import { Button } from '../../../components/primitives'
+import { Textarea } from '../../../components/form'
 import { LoadingBlock } from '../../../components/feedback'
 import { selectCurrentTrack, useMusicPlayer } from '../store/player'
+import { musicApi } from '../api'
+import { useMusicQuery } from '../query'
 import { musicText } from '../components/labels'
 import { RemoteAvatar } from '../pages/parts/P2MediaCard'
 import { commentAvatarUrl } from './comment-display'
@@ -30,7 +33,7 @@ function detailOf(error: unknown): string {
 }
 
 /** Report a like the store rolled back, naming the one failure the reader can resolve themselves. */
-function reportLikeFailure(error: unknown): void {
+function reportWriteFailure(error: unknown): void {
   if (error instanceof ApiError && error.isAuth) {
     useUi.getState().toast({
       title: musicText('music.login.not_connected'),
@@ -53,10 +56,12 @@ function CommentRow({
   comment,
   busy,
   onLike,
+  onReply,
 }: {
   comment: MusicComment
   busy: boolean
   onLike: (comment: MusicComment) => void
+  onReply: (comment: MusicComment) => void
 }): ReactElement {
   const when = useRelativeTime(comment.createdAt)
   const avatar = commentAvatarUrl(comment.avatarUrl)
@@ -84,6 +89,9 @@ function CommentRow({
         <p className="music-comments__content">{comment.content}</p>
         <div className="music-comments__footer">
           {comment.ipLocation && <span className="music-comments__ip">{comment.ipLocation}</span>}
+          <button type="button" className="music-comments__reply-button" aria-label={musicText('music.comments.reply_name', { name: comment.nickname })} onClick={() => onReply(comment)}>
+            {musicText('music.comments.reply')}
+          </button>
           <button
             type="button"
             className={cn('music-comments__like', liked && 'music-comments__like--on')}
@@ -117,6 +125,10 @@ export function CommentsPane(): ReactElement {
   const track = useMusicPlayer(selectCurrentTrack)
   const trackId = track?.id
   const view = useComments(trackId)
+  const account = useMusicQuery(() => musicApi.account(), [])
+  const [content, setContent] = useState('')
+  const [replyTo, setReplyTo] = useState<MusicComment | null>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
   const bucket = view.bucket
   const hot = bucket?.hot ?? []
   const latest = useMemo(() => {
@@ -127,8 +139,30 @@ export function CommentsPane(): ReactElement {
 
   const onLike = useCallback(async (comment: MusicComment) => {
     const outcome = await view.like(comment)
-    if (!outcome.ok && !outcome.busy) reportLikeFailure(outcome.error)
+    if (!outcome.ok && !outcome.busy) reportWriteFailure(outcome.error)
   }, [view])
+
+  useEffect(() => {
+    setContent('')
+    setReplyTo(null)
+  }, [trackId])
+
+  const onReply = useCallback((comment: MusicComment) => {
+    setReplyTo(comment)
+    textareaRef.current?.focus()
+  }, [])
+
+  const onPost = useCallback(async () => {
+    const outcome = await view.post(content, replyTo?.id)
+    if (!outcome.ok && !outcome.busy) {
+      reportWriteFailure(outcome.error)
+      return
+    }
+    if (outcome.ok) {
+      setContent('')
+      setReplyTo(null)
+    }
+  }, [view, content, replyTo])
 
   const sentinelRef = useRef<HTMLDivElement>(null)
   const loadMore = useEvent(view.loadMore)
@@ -166,6 +200,39 @@ export function CommentsPane(): ReactElement {
         )}
       </header>
 
+      {account.status === 'ready' && !account.data?.account ? (
+        <div className="music-comments__connect">
+          <p>{musicText('music.comments.connect_hint')}</p>
+          <Button size="sm" variant="secondary" onClick={() => navigateToPath('/music/login')}>
+            {musicText('music.comments.connect')}
+          </Button>
+        </div>
+      ) : (
+        <form className="music-comments__composer" onSubmit={(event) => { event.preventDefault(); void onPost() }}>
+          {replyTo && (
+            <div className="music-comments__composer-reply">
+              <span>{musicText('music.comments.reply_to')} {replyTo.nickname}</span>
+              <button type="button" onClick={() => setReplyTo(null)}>{musicText('common.cancel')}</button>
+            </div>
+          )}
+          <Textarea
+            ref={textareaRef}
+            value={content}
+            onChange={(event) => setContent(event.target.value)}
+            maxLength={500}
+            rows={3}
+            aria-label={musicText('music.comments.write')}
+            placeholder={musicText('music.comments.placeholder')}
+          />
+          <div className="music-comments__composer-actions">
+            <span className="music-comments__counter">{musicText('music.comments.counter', { count: content.length })}</span>
+            <Button type="submit" size="sm" variant="primary" loading={bucket?.postBusy === true} disabled={!content.trim() || bucket?.postBusy === true}>
+              {bucket?.postBusy ? musicText('music.comments.posting') : musicText('music.comments.send')}
+            </Button>
+          </div>
+        </form>
+      )}
+
       {firstLoad && <LoadingBlock label={musicText('common.loading')} />}
 
       {failed && (
@@ -190,6 +257,7 @@ export function CommentsPane(): ReactElement {
                   comment={comment}
                   busy={bucket.likeBusy[comment.id] === true}
                   onLike={onLike}
+                  onReply={onReply}
                 />
               ))}
             </section>
@@ -204,6 +272,7 @@ export function CommentsPane(): ReactElement {
                   comment={comment}
                   busy={bucket.likeBusy[comment.id] === true}
                   onLike={onLike}
+                  onReply={onReply}
                 />
               ))}
             </section>

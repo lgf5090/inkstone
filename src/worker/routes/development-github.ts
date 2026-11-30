@@ -32,7 +32,7 @@ import {
   SavedGistInputSchema,
   SavedGithubRepoInputSchema,
 } from '@shared/development/github/schemas'
-import type { GistItem, GithubRepoDetailPart, GithubTag, GithubTrackedApp } from '@shared/development/github/types'
+import type { GistItem, GithubCollection, GithubRepoDetailPart, GithubTag, GithubTrackedApp } from '@shared/development/github/types'
 import { utf8ByteLength } from '@shared/text-utils'
 import {
   MAX_GITHUB_IMAGE_URL_CHARS,
@@ -56,6 +56,7 @@ import { requireAuth } from '../middleware/auth'
 import {
   addGithubAccount,
   deleteGithubAccount,
+  effectiveGithubAccount,
   effectiveGithubToken,
   githubTokenForUsername,
   listAccountViews,
@@ -79,6 +80,7 @@ import {
   assertExportStorage,
   buildGistExport,
   cleanupExpiredExports,
+  deleteExportObject,
   deleteExportObjectBestEffort,
   EXPORT_CONTENT_TYPES,
   exportFileView,
@@ -126,6 +128,8 @@ export const developmentGithubRoutes = new Hono<AppBindings>()
 developmentGithubRoutes.use('*', requireAuth)
 
 const searchBudget = createGithubBudget(20, 'search', 'Too many GitHub searches. Try again in a minute.')
+const anonymousSearchBudget = createGithubBudget(10, 'search-anonymous', 'Too many anonymous GitHub searches. Try again in a minute.')
+const anonymousDiscoverBudget = createGithubBudget(2, 'discover-anonymous', 'Too many anonymous GitHub discovery requests. Try again in a minute.')
 const detailBudget = createGithubBudget(40, 'detail', 'Too many GitHub detail requests. Try again in a minute.')
 const listBudget = createGithubBudget(60, 'list', 'Too many GitHub list requests. Try again in a minute.')
 const writeBudget = createGithubBudget(30, 'write', 'Too many GitHub write requests. Try again in a minute.')
@@ -162,6 +166,7 @@ const GithubGistUpdateSchema = z
   .object({
     description: z.string().max(8000).optional(),
     files: z.record(z.string(), GistFilePatchSchema).optional(),
+    account: z.string().min(1).max(100).optional(),
   })
   .refine((value) => value.description !== undefined || value.files !== undefined, {
     message: 'Provide a description or files to update',
@@ -210,6 +215,7 @@ const StarredQuerySchema = z.object({
 
 const GistDetailQuerySchema = z.object({
   gist: z.string().min(8).max(64),
+  account: z.string().min(1).max(100).optional(),
 })
 
 function userIdOf(c: Context<AppBindings>): string {
@@ -273,6 +279,13 @@ function accountPathId(c: Context<AppBindings>): string {
   return value
 }
 
+function accountQuery(c: Context<AppBindings>): string | undefined {
+  const value = c.req.query('account')?.trim()
+  if (!value) return undefined
+  if (!isValidId(value)) throw ApiError.badRequest('Invalid account id')
+  return value
+}
+
 function exportPathId(c: Context<AppBindings>): string {
   const value = c.req.param('id')
   if (!value || !isValidId(value)) throw ApiError.badRequest('Invalid export id')
@@ -291,6 +304,20 @@ async function assertTagParent(
   }
   if (collectDescendantTagIds(tags, id).includes(parentId)) {
     throw ApiError.badRequest('A tag cannot be nested under its own descendant')
+  }
+}
+
+async function assertCollectionParent(
+  collections: readonly GithubCollection[],
+  id: string,
+  parentId: string | null,
+): Promise<void> {
+  if (!parentId) return
+  if (parentId === id || collectDescendantTagIds(collections, id).includes(parentId)) {
+    throw ApiError.badRequest('A collection cannot be nested under itself or its descendant')
+  }
+  if (!collections.some((collection) => collection.id === parentId)) {
+    throw ApiError.badRequest('The parent collection does not exist')
   }
 }
 
@@ -334,6 +361,9 @@ function requireToken(token: string | null, message: string): string {
 }
 
 function assertSavedGistData(gist: GistItem): void {
+  if (gist.truncated || gist.files.some((file) => file.truncated)) {
+    throw new ApiError(413, 'gist_truncated', 'The gist is truncated by GitHub and cannot be saved completely')
+  }
   const names = new Set<string>()
   for (const file of gist.files) {
     if (
@@ -351,14 +381,15 @@ function assertSavedGistData(gist: GistItem): void {
   }
 }
 
-async function resolveGistWriteToken(c: Context<AppBindings>, gistId: string): Promise<string> {
+async function resolveGistWriteToken(c: Context<AppBindings>, gistId: string, accountId?: string): Promise<string> {
   const userId = userIdOf(c)
-  const token = requireToken(
-    await effectiveGithubToken(c.env, c.env.DB, userId),
-    'Add a GitHub account before changing gists',
-  )
+  const account = await effectiveGithubAccount(c.env, c.env.DB, userId, accountId)
+  const token = requireToken(account?.token ?? null, 'Add a GitHub account before changing gists')
   const gist = await fetchGistDetail(gistId, token)
   const owner = gist.owner?.login ?? ''
+  if (accountId && owner.toLowerCase() !== account?.record.username.toLowerCase()) {
+    throw githubNotFound('Gist not found for this account')
+  }
   const ownerToken = owner
     ? await githubTokenForUsername(c.env, c.env.DB, userId, owner)
     : null
@@ -553,6 +584,7 @@ developmentGithubRoutes.put('/collections/:id', async (c) => {
   if (collections.some((collection) => collection.id !== id && collection.name.trim().toLowerCase() === name)) {
     throw ApiError.badRequest('A collection with this name already exists')
   }
+  await assertCollectionParent(collections, id, body.parentId ?? null)
   const missing = await findMissingRepoIds(c.env.DB, userId, body.repoIds)
   if (missing.length > 0) throw ApiError.badRequest('Some repositories do not exist', { missing })
   const collection = await upsertCollection(c.env.DB, userId, {
@@ -622,6 +654,7 @@ developmentGithubRoutes.delete('/gist/tags/:id', async (c) => {
 })
 
 developmentGithubRoutes.get('/gist/gists', async (c) => {
+  await listBudget.spend(c.env, userIdOf(c))
   const gists = await listGistSummaries(c.env.DB, userIdOf(c))
   return c.json({ ok: true, data: { gists } })
 })
@@ -641,6 +674,7 @@ developmentGithubRoutes.get('/gist/gists/search', async (c) => {
 })
 
 developmentGithubRoutes.get('/gist/gists/:id', async (c) => {
+  await detailBudget.spend(c.env, userIdOf(c))
   const userId = userIdOf(c)
   const id = gistPathId(c)
   const gist = await findGist(c.env.DB, userId, id)
@@ -735,7 +769,9 @@ developmentGithubRoutes.post('/mirrors/probe', async (c) => {
   const userId = userIdOf(c)
   await probeBudget.spend(c.env, userId)
   const body = await parseBody(c, GithubMirrorProbeSchema, SMALL_BODY_LIMIT)
-  for (const mirror of body.mirrors) assertMirrorUrl(mirror.url)
+  for (const mirror of body.mirrors) {
+    if (mirror.id !== 'github' || mirror.url.trim()) assertMirrorUrl(mirror.url)
+  }
   const results = await probeMirrors(body.mirrors)
   return c.json({ ok: true, data: { results } })
 })
@@ -762,9 +798,10 @@ developmentGithubRoutes.delete('/accounts/:id', async (c) => {
 
 developmentGithubRoutes.get('/search', async (c) => {
   const userId = userIdOf(c)
-  await searchBudget.spend(c.env, userId)
   const query = parseQuery(c, GithubSearchQuerySchema)
   const token = await effectiveGithubToken(c.env, c.env.DB, userId)
+  if (token) await searchBudget.spend(c.env, userId)
+  else await anonymousSearchBudget.spend(c.env, 'shared')
   const result = await searchRepositories(
     {
       q: query.q,
@@ -782,9 +819,16 @@ developmentGithubRoutes.get('/search', async (c) => {
 
 developmentGithubRoutes.get('/discover', async (c) => {
   const userId = userIdOf(c)
-  await discoverBudget.spend(c.env, userId)
   const query = parseQuery(c, GithubDiscoverQuerySchema)
-  const token = await effectiveGithubToken(c.env, c.env.DB, userId)
+  const account = await effectiveGithubAccount(c.env, c.env.DB, userId)
+  const token = account?.token ?? null
+  if (token) await discoverBudget.spend(c.env, userId)
+  else await anonymousDiscoverBudget.spend(c.env, 'shared')
+  const identity = {
+    userId,
+    accountId: account?.record.id ?? null,
+    accountUpdatedAt: account?.record.updatedAt ?? 0,
+  }
   const tracked = createTrackedLookup(await listApps(c.env.DB, userId))
   const result = await discoverRepositories(
     {
@@ -805,15 +849,23 @@ developmentGithubRoutes.get('/discover', async (c) => {
     },
     token,
     tracked,
+    identity,
   )
   return c.json({ ok: true, data: result })
 })
 
 developmentGithubRoutes.get('/search/store', async (c) => {
   const userId = userIdOf(c)
-  await searchBudget.spend(c.env, userId)
   const query = parseQuery(c, GithubStoreSearchQuerySchema)
-  const token = await effectiveGithubToken(c.env, c.env.DB, userId)
+  const account = await effectiveGithubAccount(c.env, c.env.DB, userId)
+  const token = account?.token ?? null
+  if (token) await searchBudget.spend(c.env, userId)
+  else await anonymousSearchBudget.spend(c.env, 'shared')
+  const identity = {
+    userId,
+    accountId: account?.record.id ?? null,
+    accountUpdatedAt: account?.record.updatedAt ?? 0,
+  }
   const tracked = createTrackedLookup(await listApps(c.env.DB, userId))
   const result = await searchStoreRepositories(
     {
@@ -833,6 +885,7 @@ developmentGithubRoutes.get('/search/store', async (c) => {
     },
     token,
     tracked,
+    identity,
   )
   return c.json({ ok: true, data: result })
 })
@@ -959,7 +1012,7 @@ developmentGithubRoutes.get('/gist/detail', async (c) => {
   await detailBudget.spend(c.env, userId)
   const query = parseQuery(c, GistDetailQuerySchema)
   if (!isGistId(query.gist)) throw ApiError.badRequest('Invalid gist id')
-  const token = await effectiveGithubToken(c.env, c.env.DB, userId)
+  const token = await effectiveGithubToken(c.env, c.env.DB, userId, query.account)
   const gist = await fetchGistDetail(query.gist, token)
   return c.json({ ok: true, data: gist })
 })
@@ -1030,7 +1083,7 @@ developmentGithubRoutes.get('/gist/github-gists/:id', async (c) => {
   await detailBudget.spend(c.env, userIdOf(c))
   const id = gistPathId(c)
   const token = requireToken(
-    await effectiveGithubToken(c.env, c.env.DB, userIdOf(c)),
+    await effectiveGithubToken(c.env, c.env.DB, userIdOf(c), accountQuery(c)),
     'Add a GitHub account before changing gists',
   )
   const gist = await fetchGistDetail(id, token)
@@ -1041,7 +1094,7 @@ developmentGithubRoutes.patch('/gist/github-gists/:id', async (c) => {
   await writeBudget.spend(c.env, userIdOf(c))
   const id = gistPathId(c)
   const body = await parseBody(c, GithubGistUpdateSchema, GIST_BODY_LIMIT)
-  const token = await resolveGistWriteToken(c, id)
+  const token = await resolveGistWriteToken(c, id, body.account)
   const gist = await updateGithubGist(id, { description: body.description, files: body.files }, token)
   return c.json({ ok: true, data: { gist } })
 })
@@ -1049,7 +1102,7 @@ developmentGithubRoutes.patch('/gist/github-gists/:id', async (c) => {
 developmentGithubRoutes.delete('/gist/github-gists/:id', async (c) => {
   await writeBudget.spend(c.env, userIdOf(c))
   const id = gistPathId(c)
-  const token = await resolveGistWriteToken(c, id)
+  const token = await resolveGistWriteToken(c, id, accountQuery(c))
   await deleteGithubGist(id, token)
   return c.json({ ok: true, data: { ok: true } })
 })
@@ -1077,8 +1130,9 @@ developmentGithubRoutes.post('/gists/:id/exports', async (c) => {
     format: body.format,
     content,
   })
+  let inserted = false
   try {
-    await insertExport(c.env.DB, userId, {
+    inserted = await insertExport(c.env.DB, userId, {
       id: exportId,
       filename,
       format: body.format,
@@ -1089,6 +1143,10 @@ developmentGithubRoutes.post('/gists/:id/exports', async (c) => {
   } catch (error) {
     await deleteExportObjectBestEffort(c.env, written.key)
     throw error
+  }
+  if (!inserted) {
+    await deleteExportObjectBestEffort(c.env, written.key)
+    throw new ApiError(429, 'too_many_attempts', 'Export storage quota reached')
   }
   return c.json({
     ok: true,
@@ -1118,7 +1176,7 @@ developmentGithubRoutes.get('/exports/:id', async (c) => {
   const record = await findExport(c.env.DB, userId, id)
   if (!record) throw githubNotFound('Export not found')
   if (record.createdAt + EXPORT_TTL_MS < Date.now()) {
-    await deleteExportObjectBestEffort(c.env, record.r2Key)
+    await deleteExportObject(c.env, record.r2Key)
     await deleteExport(c.env.DB, userId, id)
     throw githubNotFound('Export not found')
   }
@@ -1143,7 +1201,7 @@ developmentGithubRoutes.delete('/exports/:id', async (c) => {
   assertExportStorage(c.env)
   const record = await findExport(c.env.DB, userId, id)
   if (!record) throw githubNotFound('Export not found')
-  await deleteExportObjectBestEffort(c.env, record.r2Key)
+  await deleteExportObject(c.env, record.r2Key)
   await deleteExport(c.env.DB, userId, id)
   return c.json({ ok: true, data: { ok: true } })
 })

@@ -8,7 +8,8 @@
  */
 import { act, createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { MusicArtistSummary, MusicSearchResult, MusicUserSummary } from '../src/shared/music/api'
+import type { MusicArtistSummary, MusicSearchResult, MusicSearchSuggestion, MusicUserSummary } from '../src/shared/music/api'
+import type { MusicTrack } from '../src/shared/music/model'
 import { initI18n } from '../src/client/lib/i18n'
 import { installTestGlobals, renderElement, type RenderedElement } from '../src/client/lib/test-render'
 import { musicApi } from '../src/client/features/music/api'
@@ -45,6 +46,31 @@ const user: MusicUserSummary = {
   nickname: 'Listener one',
   avatarUrl: 'https://provider.example/user.jpg',
   signature: 'Listening since 2019',
+}
+
+function track(id: string, title: string): MusicTrack {
+  return {
+    id,
+    provider: 'netease',
+    providerId: id,
+    kind: 'song',
+    title,
+    artists: [{ id: 'artist-1', name: 'Artist one' }],
+    album: '',
+    albumId: '',
+    coverUrl: '',
+    coverKey: '',
+    durationMs: 180_000,
+    format: 'mp3',
+    bitrate: null,
+    size: null,
+    sha256: '',
+    r2Key: null,
+    source: 'netease',
+    sourceQuality: '',
+    createdAt: 0,
+    updatedAt: 0,
+  }
 }
 
 function buttonByText(scope: HTMLElement, text: string): HTMLButtonElement | undefined {
@@ -128,6 +154,47 @@ describe('SearchPage', () => {
     act(() => card.click())
     expect(window.location.pathname).toBe('/music/user/user-1')
   })
+
+  it('does not show page one results under a pending page two key', async () => {
+    let resolvePageTwo!: (value: MusicSearchResult) => void
+    const search = vi.spyOn(musicApi, 'search')
+      .mockResolvedValueOnce({ ...emptyResult('song'), tracks: [track('p1', 'Page one result')], total: 31 })
+      .mockImplementationOnce(() => new Promise((resolve) => { resolvePageTwo = resolve }))
+    rendered = renderElement(createElement(SearchPage, { query: 'pages' }))
+    await act(async () => { await Promise.resolve() })
+
+    act(() => buttonByText(rendered!.container, '2')!.click())
+    expect(rendered.container.textContent).not.toContain('Page one result')
+    expect(rendered.container.querySelector('[aria-busy="true"]')).toBeTruthy()
+    await act(async () => {
+      resolvePageTwo({ ...emptyResult('song'), tracks: [track('p2', 'Page two result')], total: 31 })
+      await Promise.resolve()
+    })
+    expect(search).toHaveBeenLastCalledWith('song', 'pages', 2, 30, expect.any(AbortSignal))
+    expect(rendered.container.textContent).toContain('Page two result')
+  })
+
+  it('hides the previous term while a new term/page key is loading', async () => {
+    let resolveNext!: (value: MusicSearchResult) => void
+    const search = vi.spyOn(musicApi, 'search')
+      .mockResolvedValueOnce({ ...emptyResult('song'), tracks: [track('old', 'Old result')], total: 1 })
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveNext = resolve }))
+    window.history.replaceState(null, '', '/music/search?q=old')
+    rendered = renderElement(createElement(SearchPage, { query: 'old' }))
+    await act(async () => { await Promise.resolve() })
+    expect(rendered.container.textContent).toContain('Old result')
+
+    rendered.rerender(createElement(SearchPage, { query: 'new' }))
+    expect(rendered.container.textContent).not.toContain('Old result')
+    expect(rendered.container.querySelector('[aria-busy="true"]')).toBeTruthy()
+
+    await act(async () => {
+      resolveNext({ ...emptyResult('song'), tracks: [track('new', 'New result')], total: 1 })
+      await Promise.resolve()
+    })
+    expect(search).toHaveBeenLastCalledWith('song', 'new', 1, 30, expect.any(AbortSignal))
+    expect(rendered.container.textContent).toContain('New result')
+  })
 })
 
 describe('MusicSearchBox', () => {
@@ -188,6 +255,33 @@ describe('MusicSearchBox', () => {
     expect(onCommit).toHaveBeenCalledWith('Artist nine')
   })
 
+  it('drops a previous term suggestion when the input changes', async () => {
+    let resolveOld!: (value: { items: MusicSearchSuggestion[] }) => void
+    vi.spyOn(musicApi, 'suggest')
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve }))
+      .mockImplementationOnce(() => new Promise(() => undefined))
+    rendered = renderElement(createElement(MusicSearchBox, {
+      value: 'old',
+      onChange: () => undefined,
+      onCommit: vi.fn(),
+    }))
+    const input = rendered.container.querySelector<HTMLInputElement>('input')!
+    act(() => input.focus())
+    await act(async () => { await new Promise((resolve) => window.setTimeout(resolve, 220)) })
+
+    rendered.rerender(createElement(MusicSearchBox, {
+      value: 'new',
+      onChange: () => undefined,
+      onCommit: vi.fn(),
+    }))
+    await act(async () => {
+      resolveOld({ items: [{ kind: 'artist', id: 'old', name: 'Stale artist', detail: '' }] })
+      await Promise.resolve()
+    })
+    expect(rendered.container.textContent).not.toContain('Stale artist')
+    expect(rendered.container.querySelector('[role="option"][aria-disabled="true"]')).toBeTruthy()
+  })
+
   it('moves the active row with Home and End without committing', async () => {
     vi.spyOn(musicApi, 'suggest').mockResolvedValue({
       items: [
@@ -213,6 +307,9 @@ describe('MusicSearchBox', () => {
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }))
     })
     expect(input.getAttribute('aria-activedescendant')).toContain('-1')
+    expect(document.activeElement).toBe(input)
+    expect([...rendered.container.querySelectorAll<HTMLButtonElement>('[role="option"]')]
+      .every((option) => option.tabIndex === -1)).toBe(true)
     act(() => {
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
     })

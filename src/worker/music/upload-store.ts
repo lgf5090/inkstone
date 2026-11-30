@@ -39,7 +39,6 @@ import {
 import {
   MUSIC_AUDIO_CACHE_CONTROL,
   MUSIC_COVER_CACHE_CONTROL,
-  assertMusicQuota,
   discardMusicObjects,
   headMusicObject,
   musicCoverKeyFor,
@@ -184,7 +183,9 @@ export class MusicUploadStore {
          (user_id, id, filename, mime, size, format, status, r2_key, upload_id,
           metadata_json, parts_json, created_at, updated_at)
        SELECT ?1, ?2, ?3, ?4, ?5, ?6, 'uploading', ?7, ?8, ?9, '[]', ?10, ?10
-        WHERE (SELECT COUNT(*) FROM music_upload WHERE user_id = ?1 AND status = 'uploading') < ?11`,
+        WHERE (SELECT COUNT(*) FROM music_upload WHERE user_id = ?1 AND status = 'uploading') < ?11
+          AND (SELECT COALESCE(SUM(size), 0) FROM music_object WHERE user_id = ?1) + ?5
+              + (SELECT COALESCE(SUM(size), 0) FROM music_upload WHERE user_id = ?1 AND status = 'uploading') <= ?12`,
     ).bind(
       this.userId,
       input.id,
@@ -197,8 +198,17 @@ export class MusicUploadStore {
       JSON.stringify(input.metadata),
       now,
       MUSIC_LIMITS.maxActiveUploads,
+      MUSIC_LIMITS.quotaBytes,
     ).run()
     return (result.meta.changes ?? 0) > 0
+  }
+
+  async activeSummary(): Promise<{ count: number; reservedBytes: number }> {
+    const row = await this.db.prepare(
+      `SELECT COUNT(*) AS count, COALESCE(SUM(size), 0) AS reserved_bytes
+         FROM music_upload WHERE user_id = ?1 AND status = 'uploading'`,
+    ).bind(this.userId).first<{ count: number; reserved_bytes: number }>()
+    return { count: row?.count ?? 0, reservedBytes: row?.reserved_bytes ?? 0 }
   }
 
   /** Attach the R2 multipart id to a reservation; false means the row stopped being a reservation. */
@@ -303,8 +313,6 @@ export async function startMusicUpload(
   const uploads = new MusicUploadStore(env.DB, userId)
   const metadata = sanitizeUploadMetadata(input.metadata, titleFromFilename(filename))
 
-  await assertMusicQuota(musicStore, size)
-
   const id = newId()
   const r2Key = musicObjectKeyFor({ format, userId, trackId: id, quality: 'original' })
   // Reserve the slot before R2 is touched; the conditional insert is the concurrency guard.
@@ -318,6 +326,10 @@ export async function startMusicUpload(
     r2UploadId: '',
     metadata,
   }))) {
+    const [usage, active] = await Promise.all([musicStore.quotaUsage(), uploads.activeSummary()])
+    if (usage.bytes + active.reservedBytes + size > MUSIC_LIMITS.quotaBytes) {
+      throw new ApiError(413, 'music_quota_exceeded', 'The account music storage quota would be exceeded')
+    }
     throw new ApiError(
       409,
       'conflict',
@@ -485,16 +497,15 @@ export async function completeMusicUpload(
   if (parts.length !== expectedParts || parts.some((part, index) => part.partNumber !== index + 1)) {
     throw invalidUpload('The upload is missing one or more parts')
   }
-  if (!(await uploads.claimCompletion(id))) {
-    const latest = await uploads.get(id)
-    if (latest?.upload.status === 'completed') {
-      const track = latest.upload.trackId ? await musicStore.getTrack(latest.upload.trackId) : null
-      if (track && latest.upload.r2Key) return { track, upload: latest.upload }
-    }
-    throw new ApiError(409, 'music_upload_invalid', 'The upload is already being completed. Try again shortly.')
-  }
-
   return withMusicQuotaLease(env, musicStore, snapshot.upload.size, async () => {
+    if (!(await uploads.claimCompletion(id))) {
+      const latest = await uploads.get(id)
+      if (latest?.upload.status === 'completed') {
+        const track = latest.upload.trackId ? await musicStore.getTrack(latest.upload.trackId) : null
+        if (track && latest.upload.r2Key) return { track, upload: latest.upload }
+      }
+      throw new ApiError(409, 'music_upload_invalid', 'The upload is already being completed. Try again shortly.')
+    }
     const bucket = requireMusicBucket(env)
     try {
       await bucket.resumeMultipartUpload(r2Key, r2UploadId).complete(
@@ -542,6 +553,9 @@ export async function completeMusicUpload(
         coverKey: snapshot.upload.coverKey ?? undefined,
         source: 'upload',
         sourceQuality: 'original',
+        gainDb: snapshot.metadata.gainDb,
+        peak: snapshot.metadata.peak,
+        loudnessSource: snapshot.metadata.loudnessSource ?? undefined,
       })
       await musicStore.registerObject({
         r2Key,

@@ -380,16 +380,33 @@ interface RouteErrorBody {
  * the streamed turn calls this, and `stream-refusal.test.ts` pins its output against the JSON path's for the
  * same body, which is the only way the rule stays one rule.
  */
+function acceptedPermissionReason(details: unknown): string | undefined {
+  if (!details || typeof details !== 'object') return undefined
+  const accepted = (details as { acceptedPermissions?: unknown }).acceptedPermissions
+  if (!Array.isArray(accepted)) return undefined
+  const labels = accepted.flatMap((entry) => {
+    if (!entry || typeof entry !== 'object') return []
+    const permission = (entry as { permission?: unknown }).permission
+    const level = (entry as { level?: unknown }).level
+    return typeof permission === 'string' && typeof level === 'string'
+      ? [t('development.github.errors.required_permission', { permission: permission.slice(0, 100), level: level.slice(0, 40) })]
+      : []
+  })
+  return labels.length > 0 ? labels.join('; ') : undefined
+}
+
 export function routeApiError(status: number, body: unknown, retryAfterMs?: number): ApiError {
   const error = (body as { error?: RouteErrorBody } | null | undefined)?.error
   const code = error?.code ?? 'unknown'
   const fallback = error?.message ?? t('api.request_failed_status', { status })
+  const reason = typeof body === 'string' ? body : error?.message
+  const permissionReason = code === 'github_forbidden' ? acceptedPermissionReason(error?.details) : undefined
   return new ApiError(
     status,
     code,
     translateApiError(code, fallback),
     error?.details,
-    serverReason(error?.message, error?.details),
+    permissionReason ? serverReason(permissionReason, undefined) : serverReason(reason, error?.details),
     retryAfterMs,
   )
 }
@@ -558,6 +575,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
           invalidJson = true
         }
       }
+    } else if (!response.ok) {
+      data = await response.text()
     }
 
     if (!response.ok) throw routeApiError(response.status, data, retryAfterMs(response.headers))

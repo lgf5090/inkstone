@@ -97,6 +97,20 @@ describe('the reason the route gave stays visible', () => {
     expect((error as ApiError).retryAfterMs).toBe(12_000)
   })
 
+  it('keeps a plain-text refusal as a bounded, redacted detail line', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('upstream failed\npassword=supersecretvalue12345', {
+      status: 502,
+      headers: { 'content-type': 'text/plain' },
+    })))
+    const error = await api.assistant.updateModel('m1', { label: 'x' })
+      .then(() => null)
+      .catch((caught: unknown) => caught as ApiError)
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error?.serverMessage).toContain('upstream failed')
+    expect(error?.serverMessage).not.toContain('supersecretvalue12345')
+    expect(error?.serverMessage).not.toContain('\n')
+  })
+
   it('carries the same line all the way to the form that prints it', async () => {
     const failure = await failureTheFormSees(fieldRefusal)
     expect(failure.headline).toBe(t('api.error.bad_request'))

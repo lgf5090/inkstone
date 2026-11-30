@@ -3,6 +3,7 @@ import { History, Search, SlidersHorizontal, X } from 'lucide-react'
 import type { GithubSortKey } from '@shared/development/github/types'
 import { GITHUB_SORT_OPTIONS } from '@shared/development/github/types'
 import { t } from '../../../../lib/i18n'
+import { isImeComposing, isEnterKey } from '../../../../lib/ime'
 import { IconButton } from '../../../../components/primitives'
 import { Input } from '../../../../components/form'
 import { Menu, type MenuItem } from '../../../../components/overlay'
@@ -46,7 +47,7 @@ export function StoreSearchBar({
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       <form
-        className="min-w-0 flex-1 basis-full sm:basis-0"
+        className="github-store-search-form min-w-0 flex-1"
         onSubmit={(event) => {
           event.preventDefault()
           onSubmit(draft)
@@ -57,6 +58,11 @@ export function StoreSearchBar({
           <Input
             value={draft}
             onChange={(event) => onDraftChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (!isEnterKey(event)) return
+              event.preventDefault()
+              if (!isImeComposing(event)) onSubmit(draft)
+            }}
             placeholder={t('development.github.store.search_placeholder')}
             aria-label={t('development.github.store.search')}
             className="h-8 pl-8 pr-8 text-[length:var(--text-12)]"

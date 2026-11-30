@@ -19,6 +19,7 @@ export interface CommentsView {
   retry: () => void
   retryMore: () => void
   like: (comment: MusicComment) => Promise<CommentLikeOutcome>
+  post: (content: string, replyToCommentId?: string) => Promise<CommentLikeOutcome>
 }
 
 /** Load the first page of `trackId` unless it is already cached, and expose the actions on it. */
@@ -27,6 +28,7 @@ export function useComments(trackId: string | null | undefined): CommentsView {
   const load = useCommentsStore((state) => state.load)
   const loadMore = useCommentsStore((state) => state.loadMore)
   const like = useCommentsStore((state) => state.like)
+  const post = useCommentsStore((state) => state.post)
 
   useEffect(() => {
     if (!trackId) return
@@ -50,7 +52,12 @@ export function useComments(trackId: string | null | undefined): CommentsView {
     return like(trackId, comment.id, !comment.liked)
   }, [trackId, like])
 
-  return { bucket, loadMore: onLoadMore, retry: onRetry, retryMore: onRetryMore, like: onLike }
+  const onPost = useCallback((content: string, replyToCommentId?: string) => {
+    if (!trackId) return Promise.resolve({ ok: false })
+    return post(trackId, content, replyToCommentId)
+  }, [trackId, post])
+
+  return { bucket, loadMore: onLoadMore, retry: onRetry, retryMore: onRetryMore, like: onLike, post: onPost }
 }
 
 /**

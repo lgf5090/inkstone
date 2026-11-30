@@ -57,6 +57,7 @@ export function RepoList({
   onRefresh,
   items,
   totalCount,
+  incomplete = false,
   savedTotal,
   savedTruncated,
   onLoadAllSaved,
@@ -107,6 +108,7 @@ export function RepoList({
   onRefresh: () => void
   items: GithubRepo[]
   totalCount: number
+  incomplete?: boolean
   savedTotal: number
   savedTruncated: boolean
   onLoadAllSaved: () => void
@@ -154,6 +156,7 @@ export function RepoList({
   const hasMore = isExplore && items.length === GITHUB_PER_PAGE && page * GITHUB_PER_PAGE < Math.min(totalCount, 1000)
   const hasPrev = page > 1
   const allSelected = items.length > 0 && items.every((repo) => selectedIds.has(String(repo.id)))
+  const someSelected = items.some((repo) => selectedIds.has(String(repo.id)))
   const selectedSaved = Array.from(selectedIds).map((id) => repoMap.get(id)).filter((repo): repo is SavedGithubRepo => Boolean(repo))
   const allSelectedPinned = selectedSaved.length > 0 && selectedSaved.every((repo) => repo.pinned)
   const allSelectedFavorited = selectedSaved.length > 0 && selectedSaved.every((repo) => repo.favorited)
@@ -196,11 +199,11 @@ export function RepoList({
     }))
   }, [collection, repoMap, onToggleCollectionRepo])
   return (
-    <div className="flex h-full min-w-0 flex-col border-r border-[var(--border-subtle)]" data-slot="repo-list">
+    <div className="github-list flex h-full min-w-0 flex-col border-r border-[var(--border-subtle)]" data-slot="repo-list">
       <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)]">
         <div className="flex items-center gap-1.5 px-2 py-2">
           <IconButton label={t('development.github.common.toggle_sidebar')} size="sm" className="size-8 md:size-8" onClick={toggleSidebar}><PanelLeft size={15} /></IconButton>
-          {!isExplore && <Checkbox checked={allSelected} onChange={onSelectAllRepos} ariaLabel={t('development.github.repos.select_all')} className="shrink-0" />}
+          {!isExplore && <Checkbox checked={allSelected} indeterminate={someSelected && !allSelected} onChange={onSelectAllRepos} ariaLabel={t('development.github.repos.select_all')} className="shrink-0" />}
           <div className="min-w-0 flex-1">
             <Input
               ref={searchRef}
@@ -235,21 +238,21 @@ export function RepoList({
               trailing={draft ? <IconButton label={t('common.clear')} size="sm" onClick={() => { setDraft(''); onClear(); searchRef?.current?.focus() }}><X size={12} /></IconButton> : undefined}
             />
           </div>
-          <IconButton ref={historyAnchor} variant="secondary" size="sm" className="hidden size-8 md:size-8 sm:inline-flex" label={t('development.github.repos.search_history')} onClick={() => setHistoryOpen(true)}><History size={14} /></IconButton>
+          <IconButton ref={historyAnchor} variant="secondary" size="sm" className="github-search-history size-8 md:size-8" label={t('development.github.repos.search_history')} onClick={() => setHistoryOpen(true)}><History size={14} /></IconButton>
           <IconButton ref={mirrorAnchor} variant="secondary" size="sm" className="size-8 md:size-8" label={t('development.github.mirrors.section')} onClick={() => setMirrorOpen(true)}><Globe size={14} /></IconButton>
           <IconButton ref={settingsAnchor} variant="secondary" size="sm" className="size-8 md:size-8" label={t('development.github.repos.more_settings')} onClick={() => setSettingsOpen(true)}><Settings2 size={14} /></IconButton>
           <IconButton label={t('development.github.common.toggle_detail')} size="sm" className="size-8 md:size-8" onClick={toggleDetail} disabled={detailDisabled}><PanelRight size={15} /></IconButton>
         </div>
         {isExplore ? (
-          <div className="flex items-center gap-1.5 px-2 pb-2">
-            <div className="hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto xl:flex">
+          <div className="flex flex-wrap items-center gap-1.5 px-2 pb-2">
+            <div className="github-filter-shortcuts min-w-0 flex-1 items-center gap-1 overflow-x-auto">
               {GITHUB_RANGE_OPTIONS.map((option) => {
                 const active = prefs.range === option.value
                 return <Button key={option.value} variant="ghost" size="sm" onClick={() => onUpdatePrefs({ range: option.value }, draft)} data-active={active || undefined} className={cn('h-auto shrink-0 rounded-full px-2.5 py-1 text-[length:var(--text-11)] font-medium', active ? 'bg-[var(--accent)] text-[var(--accent-contrast)] hover:bg-[var(--accent)] hover:text-[var(--accent-contrast)]' : 'bg-[var(--bg-raised)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)]')}>{t(option.labelKey)}</Button>
               })}
               <LanguageMenu value={prefs.language} onChange={(language) => onUpdatePrefs({ language }, draft)} />
             </div>
-            <div className="flex min-w-0 flex-1 items-center gap-1.5 xl:hidden">
+            <div className="github-filter-selects min-w-0 flex-1 items-center gap-1.5">
               <SelectMenu
                 value={prefs.range}
                 options={GITHUB_RANGE_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey) }))}
@@ -262,6 +265,7 @@ export function RepoList({
               <LanguageMenu value={prefs.language} onChange={(language) => onUpdatePrefs({ language }, draft)} />
             </div>
             <span className="ml-auto shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('development.github.repos.result_count', { count: formatNumber(totalCount) })}</span>
+            {incomplete && <span role="status" className="text-[length:var(--text-11)] text-[var(--warning)]">{t('development.github.repos.search_incomplete')}</span>}
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2 px-2 pb-2 text-[length:var(--text-11)] text-[var(--text-quaternary)]">

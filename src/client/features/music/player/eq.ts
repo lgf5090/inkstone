@@ -1,5 +1,5 @@
 /**
- * The ten-band equalizer, wired between the shared audio element and the speakers.
+ * The ten-band equalizer, wired between music audio elements and the speakers.
  *
  * A `MediaElementAudioSourceNode` can only be created once per element, and a source that fails to
  * connect leaves the element silent, so every step here degrades to "no equalizer" instead of
@@ -32,11 +32,11 @@ export const EQ_PRESETS: Record<NamedPreset, readonly number[]> = {
   flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
   pop: [-1.5, 3.5, 5.5, 3.5, -0.5, -1.5, 1.5, 2.5, 2.5, 2.5],
   rock: [4.5, 3.5, 2, 0.5, -0.5, -1, 0.5, 2, 2.5, 3.5],
-  classical: [3.5, 3, 2.5, 1.5, -0.5, -1.5, -1.5, 0.5, 2, 3],
-  jazz: [3, 2, 1.5, 2, -1, -1.5, -0.5, 1, 2.5, 3],
-  hiphop: [5, 4.5, 3, 1.5, -0.5, -1, 0.5, 1.5, 2, 2.5],
-  vocal: [-2, -1.5, -1, 0.5, 2, 3.5, 3, 1.5, 0.5, 0],
-  dance: [4, 3.5, 2.5, 1, 0, -0.5, 1.5, 2.5, 3, 2.5],
+  classical: [3.5, 3, 2.5, 1.5, -0.5, -1.5, -1.5, 0.5, 2, 2.5],
+  jazz: [3, 2, 1.5, 2, -1, -1.5, -0.5, 1, 2.5, 2],
+  hiphop: [5, 4.5, 3, 1.5, -0.5, -1, 0.5, 2, 2.5, 2.5],
+  vocal: [-2, -1.5, 0.5, 2, 3.5, 3, 1.5, 0.5, 0],
+  dance: [4, 3.5, 2.5, 1, 0, -0.5, 1.5, 2.5, 3, 2],
   acoustic: [2, 1.5, 1, 1.5, 2, 1.5, 2, 2.5, 2, 1.5],
 }
 
@@ -71,6 +71,14 @@ export const DEFAULT_EQ_SETTINGS: EqSettings = {
 }
 
 export type EqUnavailableReason = 'unsupported' | 'cross-origin' | 'failed'
+
+interface EqChain {
+  source: MediaElementAudioSourceNode
+  gain: GainNode | null
+  compressor: DynamicsCompressorNode | null
+  filters: BiquadFilterNode[]
+  normalizationGain: number
+}
 
 function clampGain(value: number): number {
   if (!Number.isFinite(value)) return 0
@@ -146,20 +154,17 @@ function audioContextConstructor(): typeof AudioContext | null {
 
 export class MusicEqualizer {
   private context: AudioContext | null = null
-  private source: MediaElementAudioSourceNode | null = null
-  private filters: BiquadFilterNode[] = []
-  private gain: GainNode | null = null
-  private compressor: DynamicsCompressorNode | null = null
-  private element: HTMLAudioElement | null = null
+  private chains = new Map<HTMLAudioElement, EqChain>()
+  private activeElement: HTMLAudioElement | null = null
   private enabled = DEFAULT_EQ_SETTINGS.enabled
   private leveling = DEFAULT_EQ_SETTINGS.leveling
   private gains = [...DEFAULT_EQ_GAINS]
-  private normalizationGain = 1
   private reason: EqUnavailableReason | null = null
 
   /** Whether an `AudioContext` graph is attached to the element the engine is playing through. */
   get available(): boolean {
-    return this.source !== null && this.context !== null
+    const chain = this.activeElement ? this.chains.get(this.activeElement) : null
+    return Boolean(chain?.gain && this.context)
   }
 
   get unavailableReason(): EqUnavailableReason | null {
@@ -210,7 +215,9 @@ export class MusicEqualizer {
       this.reason = 'cross-origin'
       return false
     }
-    if (this.element === element && this.source) {
+    const existing = this.chains.get(element)
+    if (existing?.gain) {
+      this.activeElement = element
       return true
     }
     const Context = audioContextConstructor()
@@ -218,23 +225,19 @@ export class MusicEqualizer {
       this.reason = 'unsupported'
       return false
     }
-    // A browser can only ever capture one element once. If a previous graph exists for another
-    // element, leave it alone rather than half-building a second one.
-    if (this.source) return false
 
     let context: AudioContext | null = this.context
     let source: MediaElementAudioSourceNode | null = null
+    let gain: GainNode | null = null
     try {
       if (!context) context = new Context()
-      // Capturing a suspended context is a one-way door into silence. Leave the element on its
-      // direct output and let a later press try again with a running context.
       if (context.state !== 'running') {
         this.reason = 'failed'
         this.context = context
         return false
       }
       source = context.createMediaElementSource(element)
-      const gain = context.createGain()
+      gain = context.createGain()
       const compressor = context.createDynamicsCompressor()
       compressor.threshold.value = -24
       compressor.knee.value = 24
@@ -249,31 +252,21 @@ export class MusicEqualizer {
         filter.gain.value = this.gains[index] ?? 0
         return filter
       })
+      const chain: EqChain = { source, gain, compressor, filters, normalizationGain: 1 }
       this.context = context
-      this.source = source
-      this.gain = gain
-      this.compressor = compressor
-      this.filters = filters
-      this.element = element
+      this.chains.set(element, chain)
+      this.activeElement = element
       this.reason = null
-      this.applyEnabled()
+      this.applyChain(chain)
       return true
     } catch {
-      // Building the graph failed. If the element was captured before the failure there is no way
-      // back to direct output, so the best remaining move is to route the captured source straight
-      // to the destination and report the equalizer as unavailable.
       this.reason = 'failed'
-      this.source = null
-      this.filters = []
-      this.gain = null
-      this.compressor = null
-      this.element = null
       if (context && source) {
         try {
           source.connect(context.destination)
+          this.chains.set(element, { source, gain, compressor: null, filters: [], normalizationGain: 1 })
           this.context = context
         } catch {
-          // Nothing else can be done; the engine still owns the element and will report its own error.
           this.context = null
         }
       } else {
@@ -283,21 +276,40 @@ export class MusicEqualizer {
     }
   }
 
+  release(element: HTMLAudioElement): void {
+    const chain = this.chains.get(element)
+    if (!chain) return
+    try {
+      chain.source.disconnect()
+      for (const filter of chain.filters) filter.disconnect()
+      chain.compressor?.disconnect()
+      chain.gain?.disconnect()
+    } catch {
+      this.reason = 'failed'
+    }
+    this.chains.delete(element)
+    if (this.activeElement === element) this.activeElement = this.chains.keys().next().value ?? null
+  }
+
   setEnabled(enabled: boolean): void {
     this.enabled = enabled
-    if (this.available) this.applyEnabled()
+    for (const chain of this.chains.values()) this.applyChain(chain)
   }
 
   setLeveling(leveling: boolean): void {
     this.leveling = leveling
-    if (this.available) this.applyEnabled()
+    for (const chain of this.chains.values()) this.applyChain(chain)
   }
 
   /** A linear gain from the provider's measured loudness; 1 leaves the track alone. */
-  setNormalizationGain(gain: number): void {
-    this.normalizationGain = Number.isFinite(gain) && gain > 0 ? gain : 1
-    if (this.gain && this.context) {
-      this.gain.gain.setValueAtTime(this.normalizationGain, this.context.currentTime)
+  setNormalizationGain(gain: number, element = this.activeElement): void {
+    const normalized = Number.isFinite(gain) && gain > 0 ? gain : 1
+    if (!element) return
+    const chain = this.chains.get(element)
+    if (!chain) return
+    chain.normalizationGain = normalized
+    if (chain.gain && this.context) {
+      chain.gain.gain.setValueAtTime(normalized, this.context.currentTime)
     }
   }
 
@@ -309,9 +321,10 @@ export class MusicEqualizer {
   setBandGain(index: number, gain: number): void {
     if (index < 0 || index >= EQ_FREQUENCIES.length) return
     this.gains[index] = clampGain(gain)
-    const filter = this.filters[index]
-    if (filter && this.context) {
-      filter.gain.setValueAtTime(this.gains[index]!, this.context.currentTime)
+    const now = this.context?.currentTime ?? 0
+    for (const chain of this.chains.values()) {
+      const filter = chain.filters[index]
+      if (filter) filter.gain.setValueAtTime(this.gains[index]!, now)
     }
   }
 
@@ -327,7 +340,7 @@ export class MusicEqualizer {
     this.leveling = false
     this.gains = [...DEFAULT_EQ_GAINS]
     this.writeGains()
-    if (this.available) this.applyEnabled()
+    for (const chain of this.chains.values()) this.applyChain(chain)
   }
 
   /** Resume a context the browser suspended. Failing here only costs the equalizer, not playback. */
@@ -342,12 +355,15 @@ export class MusicEqualizer {
 
   private writeGains(): void {
     const now = this.context?.currentTime ?? 0
-    this.filters.forEach((filter, index) => filter.gain.setValueAtTime(this.gains[index] ?? 0, now))
+    for (const chain of this.chains.values()) {
+      chain.filters.forEach((filter, index) => filter.gain.setValueAtTime(this.gains[index] ?? 0, now))
+    }
   }
 
-  private applyEnabled(): void {
-    const { source, gain, context, filters, compressor } = this
-    if (!source || !gain || !context) return
+  private applyChain(chain: EqChain): void {
+    const { source, gain, filters, compressor } = chain
+    const context = this.context
+    if (!gain || !context) return
     try {
       source.disconnect()
       for (const filter of filters) filter.disconnect()
@@ -370,11 +386,9 @@ export class MusicEqualizer {
         source.connect(tail)
       }
       if (this.leveling && compressor) compressor.connect(gain)
-      gain.gain.setValueAtTime(this.normalizationGain, context.currentTime)
+      gain.gain.setValueAtTime(chain.normalizationGain, context.currentTime)
       gain.connect(context.destination)
     } catch {
-      // A broken chain must not silence the track. Direct output is the fallback, and the panel can
-      // read `available` to say the equalizer is off.
       this.reason = 'failed'
       try {
         source.connect(context.destination)

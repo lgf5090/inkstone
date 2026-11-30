@@ -8,10 +8,14 @@
 import { act, createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MusicTrack } from '../src/shared/music/model'
+import type { LyricLine } from '../src/shared/music/lyrics'
 import { initI18n, t } from '../src/client/lib/i18n'
 import { installTestGlobals, renderElement, type RenderedElement } from '../src/client/lib/test-render'
 import { MiniPlayer } from '../src/client/features/music/components/MiniPlayer'
 import { NowPlaying } from '../src/client/features/music/components/NowPlaying'
+import { QuietCommentLayer } from '../src/client/features/music/comments/QuietCommentLayer'
+import { useCommentsStore } from '../src/client/features/music/comments/store'
+import { useMusicSettings } from '../src/client/features/music/store/settings'
 import { PlayBar } from '../src/client/features/music/components/PlayBar'
 import { musicText } from '../src/client/features/music/components/labels'
 import { useMusicLibrary } from '../src/client/features/music/store/library'
@@ -105,6 +109,7 @@ beforeEach(async () => {
   await initI18n()
   resetPlayer()
   resetUi()
+  useMusicSettings.setState((state) => ({ local: { ...state.local, hotComments: false } }))
   useMusicLibrary.setState({ favorites: [] })
 })
 
@@ -142,6 +147,35 @@ describe('the Now Playing layer', () => {
     })
     act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
     expect(dialog()).toBeNull()
+  })
+
+  it('opens the comments tab from a quiet comment over full lyrics', () => {
+    const lines: LyricLine[] = [{ startTime: 10_000, duration: 4_000, fullText: 'Singing', words: [] }]
+    useMusicSettings.setState((state) => ({ local: { ...state.local, hotComments: true } }))
+    useCommentsStore.setState({
+      activeTrackId: first.id,
+      buckets: {
+        [first.id]: {
+          trackId: first.id,
+          hot: [{
+            id: 'hot-1', userId: 'u', nickname: 'Listener', avatarUrl: '', content: 'A quiet comment',
+            createdAt: 0, likedCount: 0, liked: false, ipLocation: '',
+          }],
+          latest: [], total: 1, status: 'ready', error: null, hasMore: false,
+          loadingMore: false, loadMoreError: null, likeBusy: {}, postBusy: false, generation: 1,
+        },
+      },
+    })
+    useMusicPlayer.setState({ positionMs: 2_000, durationMs: first.durationMs })
+    useMusicUi.getState().setLyricsOpen(true)
+    rendered = renderElement(createElement(QuietCommentLayer, { lines }))
+    const open = [...rendered.container.querySelectorAll<HTMLButtonElement>('button')]
+      .find((button) => button.textContent === musicText('music.comments.open'))
+    expect(open).toBeTruthy()
+    act(() => open!.click())
+    expect(useMusicUi.getState().lyricsOpen).toBe(false)
+    expect(useMusicUi.getState().nowPlayingOpen).toBe(true)
+    expect(useMusicUi.getState().nowPlayingTab).toBe('comments')
   })
 
   it('switches to the queue and starts the pressed track', async () => {

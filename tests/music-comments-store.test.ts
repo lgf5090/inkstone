@@ -47,6 +47,26 @@ describe('the comments store', () => {
     expect(bucket.hasMore).toBe(false)
   })
 
+  it('posts a reply and reloads the provider page', async () => {
+    vi.spyOn(musicApi, 'comments').mockResolvedValueOnce(page({ hasMore: false }))
+    vi.spyOn(musicApi, 'postComment').mockResolvedValueOnce({ ok: true })
+    vi.spyOn(musicApi, 'comments').mockResolvedValueOnce(page({ hot: [], latest: [comment('new')], total: 1, hasMore: false }))
+    await useCommentsStore.getState().load('track-post')
+    const outcome = await useCommentsStore.getState().post('track-post', '  hello  ', '1')
+    expect(outcome.ok).toBe(true)
+    expect(musicApi.postComment).toHaveBeenCalledWith('track-post', 'hello', '1')
+    expect(useCommentsStore.getState().buckets['track-post']?.latest.map((entry) => entry.id)).toEqual(['new'])
+  })
+
+  it('keeps the draft actionable when posting fails', async () => {
+    vi.spyOn(musicApi, 'comments').mockResolvedValueOnce(page({ hasMore: false }))
+    vi.spyOn(musicApi, 'postComment').mockRejectedValueOnce(new Error('refused'))
+    await useCommentsStore.getState().load('track-post-fail')
+    const outcome = await useCommentsStore.getState().post('track-post-fail', 'hello')
+    expect(outcome.ok).toBe(false)
+    expect(useCommentsStore.getState().buckets['track-post-fail']?.postBusy).toBe(false)
+  })
+
   it('rolls back a like the provider refuses', async () => {
     vi.spyOn(musicApi, 'comments').mockResolvedValueOnce(page({ hasMore: false }))
     vi.spyOn(musicApi, 'likeComment').mockRejectedValueOnce(new Error('refused'))

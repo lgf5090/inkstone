@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { CheckCircle2, ExternalLink, Eye, EyeOff, KeyRound, Loader2, ShieldCheck, Trash2 } from 'lucide-react'
 import type { GithubAccountView } from '@shared/development/github/types'
 import { localeTag, t } from '../../../../lib/i18n'
@@ -29,17 +29,20 @@ export function AccountsView({
   const [showToken, setShowToken] = useState(false)
   const [pending, setPending] = useState(false)
   const [deleting, setDeleting] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [tokenError, setTokenError] = useState<string | null>(null)
+  const [accountError, setAccountError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
+  const tokenErrorId = useId()
 
   const add = async () => {
     const trimmed = token.trim()
     if (!trimmed) {
-      setError(t('development.github.accounts.token_required'))
+      setTokenError(t('development.github.accounts.token_required'))
       return
     }
     setPending(true)
-    setError(null)
+    setTokenError(null)
+    setAccountError(null)
     setSuccess(null)
     try {
       const account = await onAdd(trimmed)
@@ -49,7 +52,7 @@ export function AccountsView({
       setSuccess(t('development.github.accounts.added_plain'))
       setToken('')
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t('development.github.accounts.add_failed'))
+      setTokenError(cause instanceof Error ? cause.message : t('development.github.accounts.add_failed'))
     } finally {
       setPending(false)
     }
@@ -64,12 +67,14 @@ export function AccountsView({
     })
     if (!ok) return
     setDeleting(account.id)
-    setError(null)
+    setTokenError(null)
+    setAccountError(null)
+    setSuccess(null)
     try {
       await onDelete(account.id)
       setSuccess(t('development.github.accounts.deleted'))
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t('development.github.accounts.delete_failed'))
+      setAccountError(cause instanceof Error ? cause.message : t('development.github.accounts.delete_failed'))
     } finally {
       setDeleting(null)
     }
@@ -82,6 +87,7 @@ export function AccountsView({
         <div>
           <p className="font-medium text-[var(--text-secondary)]">{t('development.github.accounts.desc_title')}</p>
           <p className="mt-0.5">{t('development.github.accounts.desc')}</p>
+          <p className="mt-1 text-[var(--text-tertiary)]">{t('development.github.accounts.current_scope_hint')}</p>
         </div>
       </div>
 
@@ -114,6 +120,7 @@ export function AccountsView({
         )}
       </div>
 
+      {accountError && <p className="text-[length:var(--text-11)] text-[var(--danger)]" role="alert">{accountError}</p>}
       <div className="shrink-0 space-y-2 rounded-[var(--r-lg)] border border-[var(--border-subtle)] p-3">
         <label htmlFor="github-account-token" className="text-[length:var(--text-12)] font-medium">{t('development.github.accounts.add_new')}</label>
         <div className="flex items-center gap-2">
@@ -121,8 +128,10 @@ export function AccountsView({
             id="github-account-token"
             type={showToken ? 'text' : 'password'}
             value={token}
-            onChange={(event) => { setToken(event.target.value); setError(null) }}
+            onChange={(event) => { setToken(event.target.value); setTokenError(null) }}
             onKeyDown={(event) => { if (isImeComposing(event)) return; if (isEnterKey(event) && token.trim() && !pending) { event.preventDefault(); void add() } }}
+            aria-invalid={Boolean(tokenError)}
+            aria-describedby={tokenError ? tokenErrorId : undefined}
             autoComplete="off"
             autoCapitalize="off"
             spellCheck={false}
@@ -141,8 +150,12 @@ export function AccountsView({
         <a href="https://github.com/settings/tokens/new?scopes=gist" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[length:var(--text-11)] text-[var(--accent)] hover:underline">
           <ExternalLink size={12} /> {t('development.github.accounts.create_token_link')}
         </a>
-        {error && <p className="text-[length:var(--text-11)] text-[var(--danger)]" role="alert">{error}</p>}
-        {success && <p className="flex items-center gap-1 text-[length:var(--text-11)] text-[var(--success)]"><CheckCircle2 size={12} /> {success}</p>}
+        <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.github.accounts.fine_grained_hint')}</p>
+        <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[length:var(--text-11)] text-[var(--accent)] hover:underline">
+          <ExternalLink size={12} /> {t('development.github.accounts.create_fine_grained_link')}
+        </a>
+        {tokenError && <p id={tokenErrorId} className="text-[length:var(--text-11)] text-[var(--danger)]" role="alert">{tokenError}</p>}
+        {success && <p role="status" className="flex items-center gap-1 text-[length:var(--text-11)] text-[var(--success)]"><CheckCircle2 size={12} /> {success}</p>}
       </div>
     </div>
   )

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { Check, Pencil, Plus, Tag as TagIcon, Trash2, X } from 'lucide-react'
 import type { GithubTag } from '@shared/development/github/types'
 import { t } from '../../../../lib/i18n'
@@ -38,6 +38,7 @@ export function TagManager({
   const [editName, setEditName] = useState('')
   const [editColor, setEditColor] = useState('#64748b')
   const [editParentId, setEditParentId] = useState(ROOT)
+  const addErrorId = useId()
 
   const parentOptions = useMemo(() => [
     { value: ROOT, label: t('development.github.tags.top_level') },
@@ -104,7 +105,7 @@ export function TagManager({
             <TagIcon size={14} /> {t('development.github.tags.create_new')}
           </h3>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <Input value={name} onChange={(event) => setName(event.target.value)} placeholder={t('development.github.tags.name_placeholder')} className="h-8" onKeyDown={(event) => { if (isImeComposing(event)) return; if (isEnterKey(event)) add() }} />
+            <Input aria-label={t('development.github.tags.name_placeholder')} value={name} onChange={(event) => setName(event.target.value)} placeholder={t('development.github.tags.name_placeholder')} aria-invalid={addDuplicate} aria-describedby={addDuplicate ? addErrorId : undefined} className="h-8" onKeyDown={(event) => { if (isImeComposing(event)) return; if (isEnterKey(event)) add() }} />
             <SelectMenu value={parentId} options={parentOptions} onChange={setParentId} label={t('development.github.tags.top_level')} size="sm" searchable />
           </div>
           <div className="mt-2">
@@ -113,7 +114,7 @@ export function TagManager({
           <Button size="sm" className="mt-2" onClick={add} disabled={!name.trim() || addDuplicate}>
             <Plus size={14} /> {t('development.github.tags.add')}
           </Button>
-          {addDuplicate && <p role="alert" className="mt-1 text-[length:var(--text-11)] text-[var(--danger)]">{t('development.github.tags.duplicate')}</p>}
+          {addDuplicate && <p id={addErrorId} role="alert" className="mt-1 text-[length:var(--text-11)] text-[var(--danger)]">{t('development.github.tags.duplicate')}</p>}
         </div>
 
         <div>
@@ -134,7 +135,7 @@ export function TagManager({
                     {editing ? (
                       <div className="flex min-w-0 flex-1 flex-col gap-2">
                         <div className="flex items-center gap-2">
-                          <Input autoFocus value={editName} onChange={(event) => setEditName(event.target.value)} className="h-7 flex-1" onKeyDown={(event) => { if (isImeComposing(event)) return; if (isEnterKey(event)) saveEdit(); if (event.key === 'Escape') setEditingId(null) }} />
+                          <Input aria-label={t('development.github.tags.name_placeholder')} autoFocus value={editName} onChange={(event) => setEditName(event.target.value)} className="h-7 flex-1" onKeyDown={(event) => { if (isImeComposing(event)) return; if (isEnterKey(event)) saveEdit(); if (event.key === 'Escape') setEditingId(null) }} />
                           <IconButton label={t('common.save')} size="sm" onClick={saveEdit}><Check size={14} /></IconButton>
                           <IconButton label={t('common.cancel')} size="sm" onClick={() => setEditingId(null)}><X size={14} /></IconButton>
                         </div>

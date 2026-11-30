@@ -4,10 +4,14 @@ import {
   DEFAULT_GITHUB_MIRRORS,
   DEFAULT_GITHUB_PREFS,
 } from '@shared/development/github/types'
+import type { PublicUser } from '@shared/types'
+import { useSession } from '../src/client/store/session'
 import {
   DEFAULT_LAYOUT_PREFS,
+  clearGithubSessionStorage,
   clearRecentRepos,
   loadCurrentMirrorId,
+  loadActiveAccountId,
   loadGistPrefs,
   loadGistViewMode,
   loadLayoutPrefs,
@@ -17,6 +21,7 @@ import {
   loadSectionView,
   recordRecentRepo,
   saveCurrentMirrorId,
+  saveActiveAccountId,
   saveGistPrefs,
   saveGistViewMode,
   saveLayoutPrefs,
@@ -26,10 +31,12 @@ import {
 } from '../src/client/features/development/github/prefs'
 
 beforeEach(() => {
+  useSession.setState({ user: null })
   localStorage.clear()
 })
 
 afterEach(() => {
+  useSession.setState({ user: null })
   localStorage.clear()
 })
 
@@ -60,9 +67,9 @@ describe('GitHub local preferences', () => {
   })
 
   it('falls back from corrupt JSON and unknown values', () => {
-    localStorage.setItem('inkstone.development.github.prefs', '{not json')
+    localStorage.setItem('inkstone.development.github.anonymous.prefs', '{not json')
     expect(loadRepoPrefs()).toEqual(DEFAULT_GITHUB_PREFS)
-    localStorage.setItem('inkstone.development.github.prefs', JSON.stringify({
+    localStorage.setItem('inkstone.development.github.anonymous.prefs', JSON.stringify({
       range: 'decade',
       sort: 'created',
       order: 'sideways',
@@ -74,11 +81,11 @@ describe('GitHub local preferences', () => {
       order: DEFAULT_GITHUB_PREFS.order,
       language: 'x'.repeat(64),
     })
-    localStorage.setItem('inkstone.development.github.gist-prefs', JSON.stringify({ sort: 'stars', order: 'up' }))
+    localStorage.setItem('inkstone.development.github.anonymous.gist-prefs', JSON.stringify({ sort: 'stars', order: 'up' }))
     expect(loadGistPrefs()).toEqual(DEFAULT_GIST_PREFS)
-    localStorage.setItem('inkstone.development.github.gist-view-mode', 'grid')
+    localStorage.setItem('inkstone.development.github.anonymous.gist-view-mode', 'grid')
     expect(loadGistViewMode()).toBe('list')
-    localStorage.setItem('inkstone.development.github.mirror', '')
+    localStorage.setItem('inkstone.development.github.anonymous.mirror', '')
     expect(loadCurrentMirrorId()).toBe(DEFAULT_GITHUB_MIRRORS[0]!.id)
   })
 
@@ -87,7 +94,7 @@ describe('GitHub local preferences', () => {
     expect(loadLayoutPrefs()).toEqual({ sidebarWidth: 300, detailRatio: 0.7 })
     saveLayoutPrefs({ sidebarWidth: 100 })
     expect(loadLayoutPrefs()).toEqual({ sidebarWidth: 200, detailRatio: 0.7 })
-    localStorage.setItem('inkstone.development.github.layout', JSON.stringify({ sidebarWidth: 'wide', detailRatio: null }))
+    localStorage.setItem('inkstone.development.github.anonymous.layout', JSON.stringify({ sidebarWidth: 'wide', detailRatio: null }))
     expect(loadLayoutPrefs()).toEqual(DEFAULT_LAYOUT_PREFS)
   })
 
@@ -112,7 +119,34 @@ describe('GitHub local preferences', () => {
     expect(loadSectionView('favorites')).toBe('list')
     saveSectionView('favorites', 'grid')
     expect(loadSectionView('favorites')).toBe('grid')
-    localStorage.setItem('inkstone.development.github.store-view.apps', 'table')
+    localStorage.setItem('inkstone.development.github.anonymous.store-view.apps', 'table')
     expect(loadSectionView('apps')).toBe('list')
+  })
+
+  it('keeps private preferences scoped to the signed-in application user', () => {
+    useSession.setState({ user: { id: 'user-a' } as PublicUser })
+    saveSearchHistory(['private/a'])
+    saveActiveAccountId('account-a')
+    useSession.setState({ user: { id: 'user-b' } as PublicUser })
+    expect(loadSearchHistory()).toEqual([])
+    expect(loadActiveAccountId()).toBeNull()
+    saveSearchHistory(['private/b'])
+    useSession.setState({ user: { id: 'user-a' } as PublicUser })
+    expect(loadSearchHistory()).toEqual(['private/a'])
+    expect(loadActiveAccountId()).toBe('account-a')
+  })
+
+  it('clears every GitHub preference when the application account changes', () => {
+    saveSearchHistory(['private/repo'])
+    recordRecentRepo('private/repo', '')
+    saveActiveAccountId('account')
+    saveRepoPrefs({ range: 'month', sort: 'forks', order: 'asc', language: 'Rust' })
+    localStorage.setItem('inkstone.unrelated', 'keep')
+    clearGithubSessionStorage()
+    expect(loadSearchHistory()).toEqual([])
+    expect(loadRecentRepos()).toEqual([])
+    expect(loadRepoPrefs()).toEqual(DEFAULT_GITHUB_PREFS)
+    expect(localStorage.getItem('inkstone.unrelated')).toBe('keep')
+    expect(localStorage.getItem('inkstone.development.github.anonymous.account')).toBeNull()
   })
 })
