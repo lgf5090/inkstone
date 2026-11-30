@@ -302,6 +302,20 @@ describe('filing what the day finished', () => {
     expect(screen().textContent).toContain('Still open')
   })
 
+  it('names only the rows this page can put away when the bucket has more', async () => {
+    service.tasks = [
+      task('a', 'Filed the report', { status: 'done' }),
+      task('b', 'Closed the ticket', { status: 'done' }),
+    ]
+    service.extra = 7
+
+    await open()
+    await press(buttonWith(t('todo.finish_day.file_away', { count: 2 }))!)
+
+    expect(service.batches).toEqual([{ ids: ['a', 'b'], op: 'archive', value: 'true' }])
+    expect(screen().textContent).toContain(t('todo.finish_day.more', { count: 7 }))
+  })
+
   it('brings the swept bucket back when the toast is taken up', async () => {
     service.tasks = [task('a', 'Filed the report', { status: 'done' })]
 

@@ -308,7 +308,7 @@ export function FinishDayView() {
         title={t('todo.finish_day.finished')}
         bucket={answer.done}
         meta={metaOf}
-        aside={{ label: t('todo.finish_day.file_away', { count: bucketCount(answer.done) }), run: fileAway }}
+        aside={{ label: t('todo.finish_day.file_away', { count: answer.done.rows.length }), run: fileAway }}
         asideBusy={filing}
         busyId={busyId}
         actions={() => []}
