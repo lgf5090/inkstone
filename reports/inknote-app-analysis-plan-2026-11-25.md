@@ -676,11 +676,12 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - 2026-11-30：G-13 完成，commit `5cfa4cb16`；59 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 锁定后 API 仅返回 memoenc:v2 密文、页正文清空且搜索 total=0，错误密码被拒，正确密码解锁查看与解锁编辑后 note/page rev=3。
 - 2026-11-30：G-14 完成，commit `85aee7c19`；85 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 无 TextDetector 时手动校正并插入 `$x+1$`，闪卡正反面 KaTeX 渲染，良好复习后 intervalDays=1、reviews=1。
 - 2026-11-30：最终全量回归发现跨账号客户端笔记 ID 可并发创建；commit `578c18eb4` 改为同账号幂等、跨账号 409，并在 D1 批次内用全局存在性条件插入原子拒绝碰撞。三项 Inknote 迁移顺延为 565–567，避开主仓已占用的 511–564；library/assets/lock/schema 定向 82 项通过，typecheck、typecheck:tests、eslint 与 build 通过。全量 12 分片仍待最终汇总。
+- 2026-11-30：最终全量回归发现裁剪拖动容器嵌套四个按钮；commit `882ad371e` 将拖动层与角柄拆为兄弟节点。控件守护 18/18、类型检查通过；外部 Chrome 验证拖动、缩放、280×210 PNG 产物像素和 390×844 窄屏布局。
 
 ### 13.8 最终回归收口
 
 - [x] 跨账号客户端笔记 ID 碰撞（`578c18eb4`；跨账号并发仅一个成功、另一个 409，同账号并发均成功且仅一页；迁移 565–567 与非唯一索引测试通过）
-- [ ] 裁剪弹窗拖动容器嵌套控件（代码与外部浏览器验收完成，待提交）
+- [x] 裁剪弹窗拖动容器嵌套控件（`882ad371e`；控件守护 18/18 通过；外部 Chrome 拖动 40/30→60/40、右下缩放 320×240→280×210，产物 PNG 280×210 且中心像素为绿色，390×844 窄屏无横向溢出、四角柄完整可见）
 - [ ] 全量 12 分片最终汇总（进行中）
 
 ## Sources
