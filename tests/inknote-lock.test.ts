@@ -58,7 +58,7 @@ beforeEach(() => {
 describe('Inknote note lock', () => {
   it('adds the encrypted flag to an existing note table', () => {
     sqlite.exec('ALTER TABLE inknote_notes DROP COLUMN encrypted')
-    const migration = SCHEMA_MIGRATIONS.find((entry) => entry.version === 512)
+    const migration = SCHEMA_MIGRATIONS.find((entry) => entry.version === 566)
     expect(migration).toBeDefined()
     for (const statement of migration!.statements) sqlite.exec(statement)
     expect(sqlite.prepare('PRAGMA table_info(inknote_notes)').all()).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'encrypted', dflt_value: '0' })]))

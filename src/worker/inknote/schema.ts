@@ -67,6 +67,8 @@ export const INKNOTE_SCHEMA_STATEMENTS: readonly string[] = [
     ON inknote_notes(user_id, deleted_at, updated_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_inknote_notes_title
     ON inknote_notes(user_id, title_key)`,
+  `CREATE INDEX IF NOT EXISTS idx_inknote_notes_id
+    ON inknote_notes(id)`,
 
   `CREATE TABLE IF NOT EXISTS inknote_note_versions (
     user_id TEXT NOT NULL,
@@ -351,6 +353,7 @@ export const INKNOTE_REQUIRED_INDEXES = [
   'idx_inknote_notes_recent',
   'idx_inknote_notes_trash',
   'idx_inknote_notes_title',
+  'idx_inknote_notes_id',
   'idx_inknote_note_versions_note',
   'idx_inknote_note_links_source',
   'idx_inknote_note_links_target',

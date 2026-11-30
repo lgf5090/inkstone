@@ -428,6 +428,8 @@ export class InknoteStore {
     if (input.id) {
       const existing = await this.getNoteWithPages(id, 'all')
       if (existing) return { ...existing, created: false }
+      const owner = await this.db.prepare(`SELECT user_id FROM inknote_notes WHERE id = ?1`).bind(id).first<{ user_id: string }>()
+      if (owner) throw ApiError.conflict('That note id is already in use')
     }
     if (await this.noteCount() >= INKNOTE_LIMITS.notesPerUser) throw ApiError.badRequest('Too many notes')
     const titleInput = (input.title ?? '').trim()
@@ -440,12 +442,13 @@ export class InknoteStore {
     const title = titleInput || defaultTitle(now)
     const content = emptyPageContent()
     const serialized = serializePageContent(content)
-    await this.db.batch([
+    const [result] = await this.db.batch([
       this.db.prepare(
         `INSERT INTO inknote_notes
          (user_id, id, notebook_id, title, title_key, paper_style, paper_color, paper_spacing,
           page_width, page_height, content_width, content_height, color_tag, pinned, page_count, content_bytes, cover_asset_id, rev, created_at, updated_at, deleted_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?9, ?10, NULL, 0, 1, ?12, NULL, 1, ?11, ?11, NULL)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?9, ?10, NULL, 0, 1, ?12, NULL, 1, ?11, ?11, NULL
+          WHERE NOT EXISTS (SELECT 1 FROM inknote_notes WHERE id = ?2)
          ON CONFLICT(user_id, id) DO NOTHING`,
       ).bind(this.userId, id, input.notebookId, title, title.toLowerCase(), paper.style, paper.color, paper.spacing, width, height, now, utf8Bytes(serialized)),
       this.db.prepare(
@@ -453,6 +456,11 @@ export class InknoteStore {
          SELECT ?1, ?2, ?3, 0, ?4, '', 1, ?5, ?5 WHERE changes() = 1`,
       ).bind(this.userId, pageId, id, serialized, now),
     ])
+    if (result?.meta.changes !== 1) {
+      const existing = await this.getNoteWithPages(id, 'all')
+      if (existing) return { ...existing, created: false }
+      throw ApiError.conflict('That note id is already in use')
+    }
     const row = await this.db.prepare(`SELECT ${NOTE_COLUMNS} FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, id).first<Row>()
     if (!row) throw ApiError.conflict('That note id is already in use')
     const pages = await this.pagesFor(id)

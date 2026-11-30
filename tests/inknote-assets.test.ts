@@ -354,7 +354,7 @@ describe('an inknote asset', () => {
       DROP TRIGGER trg_inknote_page_asset_refs_delete;
     `)
     insertPage(USER, PAGE, NOTE, pageContent(`/api/inknote/assets/${assetId}`))
-    const migration = SCHEMA_MIGRATIONS.find((entry) => entry.version === 511)
+    const migration = SCHEMA_MIGRATIONS.find((entry) => entry.version === 565)
     expect(migration).toBeDefined()
     for (const statement of migration!.statements) sqlite.exec(statement)
     expect(sqlite.prepare(

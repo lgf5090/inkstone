@@ -5548,7 +5548,7 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     ],
   },
   {
-    version: 511,
+    version: 565,
     statements: [
       `INSERT OR IGNORE INTO inknote_page_asset_refs (user_id, page_id, asset_id)
        SELECT p.user_id, p.id,
@@ -5559,10 +5559,16 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     ],
   },
   {
-    version: 512,
+    version: 566,
     skipIfColumnExists: { table: 'inknote_notes', column: 'encrypted' },
     statements: [
       `ALTER TABLE inknote_notes ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0`,
+    ],
+  },
+  {
+    version: 567,
+    statements: [
+      `CREATE INDEX IF NOT EXISTS idx_inknote_notes_id ON inknote_notes(id)`,
     ],
   },
 ]
