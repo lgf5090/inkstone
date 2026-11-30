@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest'
 const css = readFileSync('src/client/styles/project-views.css', 'utf8')
 const table = readFileSync('src/client/features/project/views/TableView.tsx', 'utf8')
 const sprint = readFileSync('src/client/features/project/views/SprintView.tsx', 'utf8')
+const workload = readFileSync('src/client/features/project/WorkloadPage.tsx', 'utf8')
+const overlay = readFileSync('src/client/components/overlay.tsx', 'utf8')
 
 describe('project view layout contracts', () => {
   it('bounds the sticky table title column so long titles cannot cover the canvas', () => {
@@ -16,5 +18,15 @@ describe('project view layout contracts', () => {
 
   it('gives sprint content its own vertical scroll region', () => {
     expect(sprint).toContain('min-h-0 flex-1 space-y-3 overflow-y-auto p-3')
+  })
+
+  it('lets the workload range controls wrap inside narrow headers', () => {
+    expect(workload).toContain('ml-auto flex max-w-full flex-wrap items-center gap-1')
+    expect(workload).toContain('min-w-0 text-center text-[length:var(--text-12)]')
+  })
+
+  it('repositions open menus when the viewport changes', () => {
+    expect(overlay).toContain("window.addEventListener('orientationchange', reposition)")
+    expect(overlay).toContain('searchable, viewportRevision]')
   })
 })

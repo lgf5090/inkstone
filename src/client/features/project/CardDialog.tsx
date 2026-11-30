@@ -640,7 +640,7 @@ export function CardDialog({ card, properties, members, people, contents, siblin
               <Button size="sm" variant="ghost" onClick={watch.retry}>{t('project.common.retry')}</Button>
             </span>
           )}
-          <IconButton ref={menuAnchor} label={t('project.card.menu')} size="sm" onClick={() => setMenuOpen(true)}>
+          <IconButton ref={menuAnchor} label={t('project.card.menu')} onClick={() => setMenuOpen(true)}>
             <MoreHorizontal size={15} />
           </IconButton>
           <Menu

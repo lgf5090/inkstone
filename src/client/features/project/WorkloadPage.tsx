@@ -77,9 +77,9 @@ export function WorkloadPage(): ReactElement {
         <IconButton label={t('project.workload.back')} size="sm" onClick={() => navigateToPath('/project')}><ArrowLeft size={16} /></IconButton>
         <Gauge size={16} aria-hidden="true" className="text-[var(--accent)]" />
         <h1 className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">{t('project.workload.title')}</h1>
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex max-w-full flex-wrap items-center gap-1">
           <IconButton label={t('project.workload.previous')} size="sm" onClick={() => setRange((current) => ({ from: current.from - 7 * DAY_MS, to: current.to - 7 * DAY_MS }))}><ChevronLeft size={16} /></IconButton>
-          <span className="min-w-40 text-center text-[length:var(--text-12)] text-[var(--text-secondary)]">{rangeLabel}</span>
+          <span className="min-w-0 text-center text-[length:var(--text-12)] text-[var(--text-secondary)]">{rangeLabel}</span>
           <IconButton label={t('project.workload.next')} size="sm" onClick={() => setRange((current) => ({ from: current.from + 7 * DAY_MS, to: current.to + 7 * DAY_MS }))}><ChevronRight size={16} /></IconButton>
           <Button size="sm" variant="ghost" onClick={() => setRange(currentWeek())}>{t('project.workload.this_week')}</Button>
         </div>

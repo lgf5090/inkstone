@@ -753,6 +753,7 @@ export function Menu({ anchor, open, onClose, items, align = 'start', width = 20
         origin: 'top left',
     });
     const [cursor, setCursor] = useState(0);
+    const [viewportRevision, setViewportRevision] = useState(0);
     const [submenu, setSubmenu] = useState<OpenSubmenu | null>(null);
     const [submenuPosition, setSubmenuPosition] = useState<{
         top: number;
@@ -807,7 +808,20 @@ export function Menu({ anchor, open, onClose, items, align = 'start', width = 20
         left = Math.min(Math.max(viewport.left + margin, left), viewport.right - menuWidth - margin);
         setPosition({ top, left, origin: `${flipUp ? 'bottom' : 'top'} ${align === 'end' ? 'right' : 'left'}` });
         setCursor(visibleItems.findIndex((i) => !i.disabled));
-    }, [open, visibleItems, align, menuWidth, anchorRef, point, header, headerHeight, searchable]);
+    }, [open, visibleItems, align, menuWidth, anchorRef, point, header, headerHeight, searchable, viewportRevision]);
+    useEffect(() => {
+        if (!open)
+            return;
+        const reposition = () => setViewportRevision((value) => value + 1);
+        window.addEventListener('resize', reposition);
+        window.addEventListener('orientationchange', reposition);
+        window.visualViewport?.addEventListener('resize', reposition);
+        return () => {
+            window.removeEventListener('resize', reposition);
+            window.removeEventListener('orientationchange', reposition);
+            window.visualViewport?.removeEventListener('resize', reposition);
+        };
+    }, [open]);
     useEffect(() => {
         if (!open)
             setSubmenu(null);
