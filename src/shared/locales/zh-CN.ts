@@ -10542,6 +10542,7 @@ console.log(\`Hello, \${name}!\`)
     "todo.calendar.error": "日历读取失败",
     "todo.calendar.day_aria": "{date} · {count} 个任务",
     "todo.calendar.add_on_day": "在这一天添加待办",
+    "todo.calendar.add_on_day_aria": "在 {date} 添加待办",
     "todo.calendar.add_at": "在 {date} {time} 添加待办",
     "todo.calendar.day_empty": "这天没有到期的待办",
     "todo.calendar.day_count": "{count} 个任务",

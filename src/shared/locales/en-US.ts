@@ -10550,6 +10550,7 @@ const CORE_MESSAGES_TAIL = {
     "todo.calendar.error": "The calendar could not be loaded",
     "todo.calendar.day_aria": "{date} · {count} tasks",
     "todo.calendar.add_on_day": "Add a task on this day",
+    "todo.calendar.add_on_day_aria": "Add a task on {date}",
     "todo.calendar.add_at": "Add a task on {date} at {time}",
     "todo.calendar.day_empty": "Nothing due this day",
     "todo.calendar.day_count": "{count} tasks",

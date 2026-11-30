@@ -331,7 +331,7 @@ function MonthWeek({ cells, tasks, lists, timezone, compact, almanac, display, d
               {cell.inMonth && (
                 <button
                   type="button"
-                  aria-label={t('todo.calendar.add_on_day')}
+                  aria-label={t('todo.calendar.add_on_day_aria', { date: formatDateKey(cell.key) })}
                   onClick={() => onAdd(cell.key)}
                   /* A finger has no hover, so below `md` the plus is drawn rather than revealed — and
                      at a thumb's size rather than a mouse's. The pseudo-element widens the target to
@@ -705,7 +705,6 @@ export function CalendarView() {
   const display = useMemo(() => resolveDisplay(prefs, locale), [prefs, locale])
   const almanac = useAlmanac(display.lunar || display.festivals)
   const weekdayLabels = useMemo(() => narrowWeekdayLabels(locale, weekStart), [locale, weekStart])
-  const todayKey = useMemo(() => localDate(Date.now(), timezone), [timezone])
 
   const [mode, setMode] = useState<CalendarMode>('month')
   /**
@@ -714,7 +713,8 @@ export function CalendarView() {
    * line that does not move is worse than no line at all — it is a claim about the present that is
    * quietly an hour old. One tick a minute is finer than the line is drawn.
    */
-  const now = useNow(NOW_TICK_MS, mode === 'week')
+  const now = useNow(NOW_TICK_MS)
+  const todayKey = localDate(now, timezone)
   /**
    * How finely the week's hour axis is divided. A reading of the axis, not a setting: it is not
    * persisted and does not travel with the account, so switching a device cannot surprise the reader
