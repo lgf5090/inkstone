@@ -8,7 +8,7 @@ import {
   countSavedQueries,
   deleteConnection,
   deleteExport,
-  deleteExpiredExports,
+  deleteExports,
   deleteSavedQuery,
   findConnection,
   findExport,
@@ -287,7 +287,8 @@ describe('export store', () => {
     expect(expired.map((record) => record.id)).toEqual(['exp-1'])
     expect(await listExpiredExports(db, USER_B, 2_000)).toHaveLength(1)
 
-    await deleteExpiredExports(db, USER_A, 2_000)
+    expect(await deleteExports(db, USER_A, ['exp-1'])).toBe(1)
+    expect(await deleteExports(db, USER_B, ['exp-1'])).toBe(0)
     expect(await findExport(db, USER_A, 'exp-1')).toBeNull()
     expect(await findExport(db, USER_A, 'exp-2')).not.toBeNull()
 

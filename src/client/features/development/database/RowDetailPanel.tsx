@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Download, Eye, Loader2, Pencil, Save, X } from 'lucide-react'
+import { useEffect, useId, useMemo, useState } from 'react'
+import { Download, Eye, Link2, Loader2, Pencil, Save, X } from 'lucide-react'
 import { INKSTONE_BLOB_KEY } from '@shared/development/database/types'
 import { t } from '../../../lib/i18n'
 import { Button, IconButton } from '../../../components/primitives'
@@ -13,13 +13,16 @@ type DetailExtra =
   | { column: string; kind: 'blob'; bytes: Uint8Array }
   | { column: string; kind: 'image'; src: string }
 
+type DetailValue = string | null
+
 export interface RowDetailPanelProps {
   columns: string[]
   row: unknown[]
   title: string
   editable?: boolean
   readOnlyColumns?: Set<string>
-  onSave?: (values: Record<string, string>) => Promise<void> | void
+  onSave?: (values: Record<string, DetailValue>) => Promise<void> | void
+  onViewReferences?: (column: string) => void
   onClose: () => void
 }
 
@@ -27,6 +30,10 @@ function displayValue(value: unknown): unknown {
   if (value instanceof Uint8Array) return `[BLOB ${value.byteLength} bytes]`
   if (value && typeof value === 'object' && INKSTONE_BLOB_KEY in value) return '[BLOB]'
   return value
+}
+
+function editableValue(value: unknown): DetailValue {
+  return value === null || value === undefined ? null : String(value)
 }
 
 function formatBytes(size: number): string {
@@ -60,22 +67,33 @@ export function RowDetailPanel({
   editable = false,
   readOnlyColumns,
   onSave,
+  onViewReferences,
   onClose,
 }: RowDetailPanelProps) {
   const [editing, setEditing] = useState(false)
-  const [values, setValues] = useState<Record<string, string>>({})
+  const [values, setValues] = useState<Record<string, DetailValue>>({})
   const [saving, setSaving] = useState(false)
   const [hexView, setHexView] = useState<{ column: string; bytes: Uint8Array } | null>(null)
+  const fieldId = useId()
 
   useEffect(() => {
     setEditing(false)
-    const next: Record<string, string> = {}
+    const next: Record<string, DetailValue> = {}
     columns.forEach((column, index) => {
-      const value = row[index]
-      next[column] = value === null || value === undefined ? '' : String(value)
+      next[column] = editableValue(row[index])
     })
     setValues(next)
   }, [row, columns])
+
+  const changes = useMemo(() => {
+    const next: Record<string, DetailValue> = {}
+    columns.forEach((column, index) => {
+      if (readOnlyColumns?.has(column) || !(column in values)) return
+      const value = values[column]!
+      if (value !== editableValue(row[index])) next[column] = value
+    })
+    return next
+  }, [columns, readOnlyColumns, row, values])
 
   const data = useMemo(() => {
     const object: Record<string, unknown> = {}
@@ -101,10 +119,10 @@ export function RowDetailPanel({
   }, [columns, row])
 
   const save = async () => {
-    if (!onSave) return
+    if (!onSave || Object.keys(changes).length === 0) return
     setSaving(true)
     try {
-      await onSave(values)
+      await onSave(changes)
       setEditing(false)
     } finally {
       setSaving(false)
@@ -129,21 +147,51 @@ export function RowDetailPanel({
       {editing ? (
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
           <div className="space-y-2">
-            {columns.map((column) => {
+            {columns.map((column, index) => {
               const readOnly = readOnlyColumns?.has(column)
+              const value = column in values ? values[column]! : ''
+              const inputId = `${fieldId}-${index}`
               return (
-                <label key={column} className="grid grid-cols-[minmax(80px,1fr)_2fr] items-center gap-2">
-                  <span className="truncate text-[length:var(--text-11)] text-[var(--text-secondary)]" title={column}>
+                <div key={column} className="grid grid-cols-[minmax(80px,1fr)_2fr] items-start gap-2">
+                  <label htmlFor={inputId} className="truncate pt-2 text-[length:var(--text-11)] text-[var(--text-secondary)]" title={column}>
                     {column}
-                  </span>
-                  <Input
-                    value={values[column] ?? ''}
-                    disabled={readOnly}
-                    placeholder={t('development.database.detail.null_placeholder')}
-                    onChange={(event) => setValues((current) => ({ ...current, [column]: event.target.value }))}
-                    className="h-8 text-[length:var(--text-12)]"
-                  />
-                </label>
+                  </label>
+                  <div className="min-w-0 space-y-1">
+                    <Input
+                      id={inputId}
+                      aria-label={column}
+                      value={value === null ? '' : value}
+                      disabled={readOnly || value === null}
+                      placeholder={value === null ? t('development.database.table.null') : undefined}
+                      onChange={(event) => setValues((current) => ({ ...current, [column]: event.target.value }))}
+                      className="h-8 text-[length:var(--text-12)]"
+                    />
+                    {!readOnly && (
+                      <div className="flex gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 min-w-0 flex-1 px-2 text-[length:var(--text-11)]"
+                          aria-label={`${t('development.database.table.set_null')} ${column}`}
+                          aria-pressed={value === null}
+                          onClick={() => setValues((current) => ({ ...current, [column]: null }))}
+                        >
+                          {t('development.database.table.set_null')}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 min-w-0 flex-1 px-2 text-[length:var(--text-11)]"
+                          aria-label={`${t('development.database.table.set_empty_string')} ${column}`}
+                          aria-pressed={value === ''}
+                          onClick={() => setValues((current) => ({ ...current, [column]: '' }))}
+                        >
+                          {t('development.database.table.set_empty_string')}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                </div>
               )
             })}
           </div>
@@ -151,7 +199,7 @@ export function RowDetailPanel({
             <Button variant="secondary" size="sm" className="h-8 flex-1" onClick={() => setEditing(false)}>
               {t('development.database.detail.cancel')}
             </Button>
-            <Button size="sm" className="h-8 flex-1" onClick={() => void save()} disabled={saving}>
+            <Button size="sm" className="h-8 flex-1" onClick={() => void save()} disabled={saving || Object.keys(changes).length === 0}>
               {saving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
               {t('development.database.detail.save')}
             </Button>
@@ -183,6 +231,23 @@ export function RowDetailPanel({
                   </div>
                   {extra.kind === 'image' && <ImageThumb src={extra.src} alt={extra.column} />}
                 </div>
+              ))}
+            </div>
+          )}
+          {onViewReferences && (
+            <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-[var(--border-subtle)] px-2 py-1.5">
+              {columns.map((column) => (
+                <Button
+                  key={column}
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 shrink-0 px-2 text-[length:var(--text-11)]"
+                  aria-label={`${t('development.database.doc.references')}: ${column}`}
+                  onClick={() => onViewReferences(column)}
+                >
+                  <Link2 size={12} />
+                  {column}
+                </Button>
               ))}
             </div>
           )}

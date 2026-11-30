@@ -14,6 +14,7 @@ import {
   failureToApiError,
   normalizeQueryResult,
   QueryFailure,
+  resolveQueryTarget,
 } from '../src/worker/development/database/query'
 import {
   assertTursoUrl,
@@ -32,6 +33,7 @@ vi.mock('@libsql/client/web', () => ({ createClient: libsql.createClient }))
 
 const USER = 'user-a'
 const CONNECTION_ID = '0123456789abcdefghjkmnpqrs'
+const TURSO_CONNECTION_ID = '0123456789abcdefghjkmnpqst'
 const ACCOUNT_ID = 'acct-1'
 const DATABASE_ID = 'db-1'
 const TOKEN = 'd1-token-secret'
@@ -118,6 +120,34 @@ describe('D1 execution', () => {
     expect(result.rowsAffected).toBe(0)
   })
 
+  it('stops reading a D1 response when it exceeds the byte budget', async () => {
+    const chunk = new TextEncoder().encode('x'.repeat(1024))
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream({
+      start(controller) {
+        for (let index = 0; index < 10_000; index += 1) controller.enqueue(chunk)
+        controller.close()
+      },
+    }), { status: 200, headers: { 'content-type': 'application/json' } })))
+    await expect(executeD1Query({
+      accountId: ACCOUNT_ID,
+      apiToken: TOKEN,
+      databaseId: DATABASE_ID,
+      sql: 'select 1',
+    })).rejects.toMatchObject({ name: 'D1ApiError', status: 413 })
+  })
+
+  it('keeps column metadata from later rows when the first D1 row is empty', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => queryResponse([{}, { b: 2, a: 1 }])))
+    const result = await executeD1Query({
+      accountId: ACCOUNT_ID,
+      apiToken: TOKEN,
+      databaseId: DATABASE_ID,
+      sql: 'select b, a from t',
+    })
+    expect(result.columns).toEqual(['b', 'a'])
+    expect(result.rows).toEqual([[null, null], [2, 1]])
+  })
+
   it('derives columns from the first row and returns an empty column list for empty results', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => queryResponse([])))
     const empty = await executeD1Query({
@@ -181,6 +211,31 @@ describe('D1 execution', () => {
     )
     expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${TOKEN}`)
     expect(url).not.toContain(TOKEN)
+  })
+
+  it('follows D1 database list pagination without repeating or dropping pages', async () => {
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const page = Number(new URL(String(input)).searchParams.get('page') ?? '1')
+      return jsonResponse({
+        success: true,
+        result: page === 1
+          ? [{ uuid: 'u1', name: 'first' }]
+          : [{ uuid: 'u2', name: 'second' }],
+        result_info: { page, per_page: 100, total_pages: 2 },
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const databases = await listD1Databases({ accountId: ACCOUNT_ID, apiToken: TOKEN })
+    expect(databases).toEqual([
+      { uuid: 'u1', name: 'first' },
+      { uuid: 'u2', name: 'second' },
+    ])
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual([
+      'https://api.cloudflare.com/client/v4/accounts/acct-1/d1/database?per_page=100',
+      'https://api.cloudflare.com/client/v4/accounts/acct-1/d1/database?per_page=100&page=2',
+    ])
   })
 
   it('maps upstream 403 and 429 to permission and rate-limit statuses', async () => {
@@ -394,6 +449,37 @@ describe('Turso', () => {
     }
     expect(() => assertTursoUrl('libsql://127.0.0.1')).toThrow(/publicly reachable database host/)
     expect(() => assertTursoUrl('libsql://127.0.0.1')).not.toThrow(/AI provider/)
+  })
+
+  it('rejects every query parameter so URL options cannot override credentials or TLS', () => {
+    for (const url of [
+      'libsql://demo.turso.io/?authToken=url-secret',
+      'libsql://demo.turso.io:8080/?tls=0',
+      'https://demo.turso.io/?authToken=url-secret',
+      'libsql://demo.turso.io/?mode=ro',
+    ]) {
+      expect(() => assertTursoUrl(url), url).toThrow(/query parameters/i)
+    }
+  })
+
+  it('rejects a saved Turso URL with query parameters when resolving its target', async () => {
+    await insertConnection(db, USER, {
+      id: TURSO_CONNECTION_ID,
+      name: 'Stored Turso',
+      type: 'turso',
+      tursoUrl: 'libsql://demo.turso.io/?authToken=url-secret',
+      secretCiphertext: 'v1.ciphertext',
+      createdAt: 1,
+      updatedAt: 1,
+    })
+
+    await expect(
+      resolveQueryTarget(env, db, USER, TURSO_CONNECTION_ID),
+    ).rejects.toMatchObject({
+      status: 400,
+      message: expect.stringMatching(/query parameters/i),
+    })
+    expect(libsql.createClient).not.toHaveBeenCalled()
   })
 
   it('creates one client, executes with args and always closes it', async () => {

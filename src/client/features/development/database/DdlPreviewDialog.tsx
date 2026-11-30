@@ -21,6 +21,7 @@ export function DdlPreviewDialog({ plan, remote, executing, onClose, onExecute }
     <Modal
       open={open}
       onClose={onClose}
+      dismissible={!executing}
       title={t('development.database.diagram.save_title')}
       width={760}
       footer={

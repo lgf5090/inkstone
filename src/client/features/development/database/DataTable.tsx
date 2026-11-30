@@ -8,6 +8,7 @@ import {
   FileJson,
   FileText,
   Filter,
+  Link2,
   Loader2,
   Plus,
   RefreshCw,
@@ -28,7 +29,7 @@ import { copyText } from '../../../lib/clipboard'
 import { useUi } from '../../../store/ui'
 import { Button, IconButton } from '../../../components/primitives'
 import { Checkbox, Field, Input } from '../../../components/form'
-import { Menu, Modal, confirm, prompt } from '../../../components/overlay'
+import { Drawer, Menu, Modal, confirm, prompt } from '../../../components/overlay'
 import { SelectMenu } from '../../../components/select-menu'
 import { ResultGrid } from './ResultGrid'
 import { RowDetailPanel } from './RowDetailPanel'
@@ -41,12 +42,27 @@ import { ExportPanel } from './ExportPanel'
 import { AggregatePanel } from './AggregatePanel'
 import { ToolbarPanel } from './ToolbarPanel'
 import type { StudioDriver, StudioStatement } from './drivers'
-import { buildCountSql, buildTableDataSql, primaryKeyColumns } from './schema-utils'
+import { availableRowidAlias, buildCountSql, buildTableDataSql, internalRowidAlias, safePrimaryKeyColumns } from './schema-utils'
 import { buildWhere } from './filter-ops'
-import { buildDelete, buildUpdate, fromTemporalInput, rowKeyOf, temporalKind, toTemporalInput } from './row-ops'
+import {
+  asRowMutationConflict,
+  buildDelete,
+  buildRowsAffectedAssertion,
+  buildUpdate,
+  duplicatePrimaryKeyRows,
+  fromTemporalInput,
+  loadForeignKeyReferenceRows,
+  rowKeyOf,
+  temporalKind,
+  toTemporalInput,
+  type ForeignKeyReferenceRows,
+  type RowMutationStatement,
+} from './row-ops'
 import { insertRowsInChunks } from './transfer-ops'
 import { downloadBlob, projectColumns, sqlLiteral } from './export-utils'
 import type { FilterCondition, FilterOperator } from './types'
+import { useStudioRequest } from './use-studio-request'
+import { useDataTableDirtyGuard } from './use-data-table-dirty-guard'
 
 const PAGE_SIZES = [50, 100, 200] as const
 
@@ -67,23 +83,36 @@ const OPERATORS: Array<{ value: FilterOperator; labelKey: string }> = [
 export interface DataTableProps {
   ensureWritable?: () => Promise<boolean>
   onSchemaChanged?: () => void
+  onDirtyChange?: (dirty: boolean) => void
   driver: StudioDriver
   table: ParsedTable
   active?: boolean
   onError: (message: string) => void
 }
 
+interface ReferenceRequest {
+  column: string
+  row: number | null
+}
+
 function isBlobValue(value: unknown): boolean {
   return value instanceof Uint8Array || (Boolean(value) && typeof value === 'object' && '__inkstone_blob__' in (value as object))
 }
 
-export function DataTable({ driver, table, active = true, ensureWritable, onSchemaChanged, onError }: DataTableProps) {
-  const pkColumns = useMemo(() => primaryKeyColumns(table), [table])
-  const useRowid = pkColumns.length === 0 && !table.withoutRowid
-  const editable = pkColumns.length > 0 || useRowid
+export function DataTable({ driver, table, active = true, ensureWritable, onSchemaChanged, onDirtyChange, onError }: DataTableProps) {
+  const pkColumns = useMemo(() => safePrimaryKeyColumns(table), [table])
+  const rowidAlias = useMemo(() => availableRowidAlias(table), [table])
+  const rowidResultAlias = useMemo(() => internalRowidAlias(table), [table])
+  const useRowid = rowidAlias !== null
+  const [rowidUnavailable, setRowidUnavailable] = useState(false)
+  const editable = pkColumns.length > 0 || (useRowid && !rowidUnavailable)
   const [columns, setColumns] = useState<string[]>(table.columns.map((column) => column.name))
   const [rows, setRows] = useState<unknown[][]>([])
   const [rowids, setRowids] = useState<unknown[]>([])
+  const duplicatePkRows = useMemo(
+    () => duplicatePrimaryKeyRows(rows, columns, pkColumns),
+    [rows, columns, pkColumns],
+  )
   const [total, setTotal] = useState<number | null>(null)
   const [truncated, setTruncated] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -101,7 +130,6 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
   const [detailRow, setDetailRow] = useState<number | null>(null)
   const [editing, setEditing] = useState<{ row: number; col: number } | null>(null)
   const [editValue, setEditValue] = useState('')
-  const [dirty, setDirty] = useState<Map<number, Map<number, unknown>>>(new Map())
   const [insertOpen, setInsertOpen] = useState(false)
   const [insertValues, setInsertValues] = useState<Record<string, string>>({})
   const [insertNulls, setInsertNulls] = useState<Set<string>>(new Set())
@@ -117,9 +145,27 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
   const [lastRefreshAt, setLastRefreshAt] = useState<Date | null>(null)
   const [currentSql, setCurrentSql] = useState('')
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [mutationConflict, setMutationConflict] = useState<string | null>(null)
+  const [referenceRequest, setReferenceRequest] = useState<ReferenceRequest | null>(null)
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const loadSeq = useRef(0)
   const lastLoadError = useRef<string | null>(null)
+  const dirtyCountRef = useRef(0)
+  const { start: startLoad } = useStudioRequest()
+  const confirmDiscard = useCallback(async () => await confirm({
+    title: t('development.database.table.uncommitted'),
+    description: t('development.database.table.refresh_blocked'),
+    confirmLabel: t('development.database.table.discard'),
+    tone: 'danger',
+  }), [])
+  const {
+    dirty,
+    dirtyCount,
+    setCellDirty: updateCellDirty,
+    clearCellDirty: removeCellDirty,
+    clearDirty,
+    guardAction,
+  } = useDataTableDirtyGuard({ confirmDiscard, onDirtyChange })
+  dirtyCountRef.current = dirtyCount
 
   const searchColumns = useMemo(() => table.columns.map((column) => column.name), [table.columns])
   const where = useMemo(() => buildWhere(filters, debouncedSearch, searchColumns), [filters, debouncedSearch, searchColumns])
@@ -138,7 +184,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     skipCount = false,
     preserveDirty = false,
   ) => {
-    const seq = ++loadSeq.current
+    const request = startLoad()
     setLoading(true)
     try {
       const whereValue = targetWhere === undefined ? where : targetWhere
@@ -153,24 +199,34 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
 
       let result: QueryResult
       let rowid = -1
+      let rowidMissing = false
       if (useRowid) {
-        const withRowid = data.sql.replace(/^SELECT \*/i, 'SELECT rowid AS "__inkstone_rowid__", *')
+        const withRowid = data.sql.replace(
+          /^SELECT \*/i,
+          `SELECT ${quoteIdent(rowidAlias!)} AS ${quoteIdent(rowidResultAlias)}, *`,
+        )
         try {
-          result = await driver.query(withRowid, data.params)
-          if (result.columns[0] === '__inkstone_rowid__') rowid = 0
+          result = await driver.query(withRowid, data.params, { signal: request.signal })
+          if (result.columns[0] === rowidResultAlias) rowid = 0
+          else {
+            rowidMissing = true
+            result = await driver.query(data.sql, data.params, { signal: request.signal })
+          }
         } catch (cause) {
           const message = cause instanceof Error ? cause.message.toLowerCase() : String(cause).toLowerCase()
-          if (!message.includes('rowid')) throw cause
-          result = await driver.query(data.sql, data.params)
+          if (!message.includes('rowid') && !message.includes('oid')) throw cause
+          rowidMissing = true
+          result = await driver.query(data.sql, data.params, { signal: request.signal })
         }
       } else {
-        result = await driver.query(data.sql, data.params)
+        result = await driver.query(data.sql, data.params, { signal: request.signal })
       }
-      if (seq !== loadSeq.current) return
+      if (!request.isCurrent()) return
 
-      const nextColumns = result.columns.length > 0
-        ? result.columns.filter((column) => column !== '__inkstone_rowid__')
-        : table.columns.map((column) => column.name)
+      setRowidUnavailable(rowidMissing)
+      const nextColumns = rowid >= 0
+        ? result.columns.slice(1)
+        : result.columns.length > 0 ? result.columns : table.columns.map((column) => column.name)
       setColumns(nextColumns)
       setRowids(result.rows.map((row) => (rowid >= 0 ? row[0] : null)))
       setRows(result.rows.map((row) => (rowid >= 0 ? row.slice(1) : row)))
@@ -178,10 +234,11 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
       setPageSize(targetPageSize)
       setTruncated(Boolean(result.truncated))
       if (!preserveDirty) {
-        setDirty(new Map())
+        clearDirty()
         setEditing(null)
         setSelectedRows(new Set())
         setDetailRow(null)
+        setReferenceRequest(null)
       }
       lastLoadError.current = null
       setLoadError(null)
@@ -189,25 +246,52 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
       if (!skipCount) {
         try {
           const count = buildCountSql(table.name, whereValue?.sql, whereValue?.params)
-          const countResult = await driver.query(count.sql, count.params)
-          if (seq !== loadSeq.current) return
+          const countResult = await driver.query(count.sql, count.params, { signal: request.signal })
+          if (!request.isCurrent()) return
           const value = countResult.rows[0]?.[0]
           setTotal(typeof value === 'number' ? value : Number(value ?? 0))
         } catch {
-          if (seq === loadSeq.current) setTotal(null)
+          if (request.isCurrent()) setTotal(null)
         }
       }
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause)
-      if (seq === loadSeq.current && message !== lastLoadError.current) {
+      if (request.isCurrent() && message !== lastLoadError.current) {
         lastLoadError.current = message
         onError(message)
       }
-      if (seq === loadSeq.current) setLoadError(message)
+      if (request.isCurrent()) setLoadError(message)
     } finally {
-      if (seq === loadSeq.current) setLoading(false)
+      if (request.isCurrent()) setLoading(false)
     }
-  }, [driver, onError, table, useRowid, where])
+  }, [clearDirty, driver, onError, rowidAlias, rowidResultAlias, startLoad, table, useRowid, where])
+
+  const discardEditsIfConfirmed = async (): Promise<boolean> => {
+    if (dirtyCountRef.current === 0) return true
+    return await guardAction(async () => {
+      clearDirty()
+      setEditing(null)
+    })
+  }
+
+  const loadAfterDiscard = async (
+    targetPage: number,
+    targetPageSize: number,
+    targetSort: TableSortRule[],
+    targetWhere?: { sql: string; params: unknown[] } | null,
+    skipCount = false,
+  ) => {
+    setSelectedRows(new Set())
+    setDetailRow(null)
+    setReferenceRequest(null)
+    await load(targetPage, targetPageSize, targetSort, targetWhere, skipCount, true)
+  }
+
+  const reload = async (...args: Parameters<typeof loadAfterDiscard>): Promise<boolean> => {
+    if (!(await discardEditsIfConfirmed())) return false
+    await loadAfterDiscard(...args)
+    return true
+  }
 
   const booted = useRef(false)
   useEffect(() => {
@@ -225,9 +309,12 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     }
     if (searchTimer.current) clearTimeout(searchTimer.current)
     searchTimer.current = setTimeout(() => {
-      const next = buildWhere(filters, search, searchColumns)
-      setDebouncedSearch(search)
-      void load(0, pageSize, sort, next)
+      void (async () => {
+        if (!(await discardEditsIfConfirmed())) return
+        const next = buildWhere(filters, search, searchColumns)
+        setDebouncedSearch(search)
+        await loadAfterDiscard(0, pageSize, sort, next)
+      })()
     }, 300)
     return () => {
       if (searchTimer.current) clearTimeout(searchTimer.current)
@@ -237,76 +324,61 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
   const totalPages = total === null ? 0 : Math.max(1, Math.ceil(total / pageSize))
   const goPage = (next: number) => {
     const clamped = Math.max(0, Math.min(next, totalPages - 1))
-    if (clamped !== page) void load(clamped, pageSize, sort, where, true)
+    if (clamped !== page) void reload(clamped, pageSize, sort, where, true)
   }
 
-  const applySort = (next: TableSortRule[]) => {
+  const applySort = async (next: TableSortRule[]) => {
+    if (!(await discardEditsIfConfirmed())) return
     setSort(next)
-    void load(0, pageSize, next, where)
+    await loadAfterDiscard(0, pageSize, next, where)
   }
 
   const sortBy = (column: string, additive: boolean) => {
     const index = sort.findIndex((rule) => rule.column === column)
     const current = index >= 0 ? sort[index] : undefined
     if (!additive) {
-      if (!current) applySort([{ column, dir: 'ASC' }])
-      else if (current.dir === 'ASC') applySort([{ column, dir: 'DESC' }])
-      else applySort([])
+      if (!current) void applySort([{ column, dir: 'ASC' }])
+      else if (current.dir === 'ASC') void applySort([{ column, dir: 'DESC' }])
+      else void applySort([])
       return
     }
     if (!current) {
-      applySort([...sort, { column, dir: 'ASC' }])
+      void applySort([...sort, { column, dir: 'ASC' }])
       return
     }
     if (current.dir === 'ASC') {
-      applySort(sort.map((rule) => rule.column === column ? { column, dir: 'DESC' } : rule))
+      void applySort(sort.map((rule) => rule.column === column ? { column, dir: 'DESC' } : rule))
       return
     }
-    applySort(sort.filter((rule) => rule.column !== column))
+    void applySort(sort.filter((rule) => rule.column !== column))
   }
 
   const sortOne = (column: string, dir: 'ASC' | 'DESC') => {
-    applySort([{ column, dir }])
+    void applySort([{ column, dir }])
+  }
+
+  const applyFilters = async (next: FilterCondition[]) => {
+    if (!(await discardEditsIfConfirmed())) return
+    setFilters(next)
+    await loadAfterDiscard(0, pageSize, sort, buildWhere(next, debouncedSearch, searchColumns))
   }
 
   const keyFor = (rowIndex: number) => rowKeyOf(
     rows[rowIndex] ?? [],
     columns,
-    pkColumns,
+    duplicatePkRows.has(rowIndex) ? [] : pkColumns,
     rowids[rowIndex],
+    { rowidAlias: rowidUnavailable ? null : rowidAlias },
   )
 
-  const setCellDirty = (row: number, column: number, value: unknown) => {
-    setDirty((current) => {
-      const next = new Map(current)
-      const cells = new Map(next.get(row) ?? [])
-      cells.set(column, value === '' ? null : value)
-      next.set(row, cells)
-      return next
-    })
-  }
+  const snapshotFor = (rowIndex: number): Array<[string, unknown]> => columns.map((column, index) => [column, rows[rowIndex]?.[index]])
 
-  const setCellDirtyRaw = (row: number, column: number, value: unknown) => {
-    setDirty((current) => {
-      const next = new Map(current)
-      const cells = new Map(next.get(row) ?? [])
-      cells.set(column, value)
-      next.set(row, cells)
-      return next
-    })
+  const setCellDirty = (row: number, column: number, value: unknown) => {
+    updateCellDirty(row, column, value)
   }
 
   const clearCellDirty = (row: number, column: number) => {
-    setDirty((current) => {
-      const next = new Map(current)
-      const cells = next.get(row)
-      if (!cells) return current
-      const copy = new Map(cells)
-      copy.delete(column)
-      if (copy.size === 0) next.delete(row)
-      else next.set(row, copy)
-      return next
-    })
+    removeCellDirty(row, column)
   }
 
   const typeByName = useMemo(() => new Map(table.columns.map((column) => [column.name, column.type])), [table.columns])
@@ -336,33 +408,26 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     setEditing(null)
   }
 
-  const dirtyCount = useMemo(() => {
-    let count = 0
-    for (const cells of dirty.values()) count += cells.size
-    return count
-  }, [dirty])
-
   const commitChanges = async () => {
     if (!(await allowed())) return
     if (dirtyCount === 0) return
-    const statements: StudioStatement[] = []
+    const statements: RowMutationStatement[] = []
     for (const [rowIndex, cells] of dirty) {
       const key = keyFor(rowIndex)
       if (key.kind === 'none') continue
       const changes = [...cells].map(([column, value]) => [columns[column] ?? '', value] as const).filter(([column]) => column)
-      const statement = buildUpdate(table.name, key, changes)
+      const statement = buildUpdate(table.name, key, changes, snapshotFor(rowIndex))
       if (statement) statements.push(statement)
     }
     if (statements.length === 0) return
     try {
-      await driver.transaction(statements, { confirmProduction: true })
-      setDirty(new Map())
+      await runRowMutations(statements)
+      dirtyCountRef.current = 0
+      clearDirty()
       setEditing(null)
-      void load(page, pageSize, sort, where)
+      void loadAfterDiscard(page, pageSize, sort, where)
     } catch (cause) {
-      onError(t('development.database.table.transaction_failed', {
-        message: cause instanceof Error ? cause.message : String(cause),
-      }))
+      reportMutationFailure(cause, 'development.database.table.transaction_failed')
     }
   }
 
@@ -376,20 +441,18 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
       tone: 'danger',
     })
     if (!okToDelete) return
-    const statements: StudioStatement[] = []
+    const statements: RowMutationStatement[] = []
     for (const rowIndex of targets) {
-      const statement = buildDelete(table.name, keyFor(rowIndex))
+      const statement = buildDelete(table.name, keyFor(rowIndex), snapshotFor(rowIndex))
       if (statement) statements.push(statement)
     }
-    if (statements.length === 0) return
+    if (statements.length === 0 || !(await discardEditsIfConfirmed())) return
     try {
-      await driver.transaction(statements, { confirmProduction: true })
+      await runRowMutations(statements)
       setSelectedRows(new Set())
-      void load(page, pageSize, sort, where)
+      void loadAfterDiscard(page, pageSize, sort, where)
     } catch (cause) {
-      onError(t('development.database.table.delete_failed', {
-        message: cause instanceof Error ? cause.message : String(cause),
-      }))
+      reportMutationFailure(cause, 'development.database.table.delete_failed')
     }
   }
 
@@ -424,15 +487,38 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
 
   const allowed = async () => (ensureWritable ? await ensureWritable() : true)
 
+  const runRowMutations = async (statements: RowMutationStatement[]) => {
+    setMutationConflict(null)
+    if (driver.type === 'sqlite') {
+      await driver.transaction(statements, { confirmProduction: true })
+      return
+    }
+    const guarded: StudioStatement[] = []
+    for (const statement of statements) {
+      guarded.push({ sql: statement.sql, params: statement.params }, buildRowsAffectedAssertion())
+    }
+    await driver.transaction(guarded, { confirmProduction: true })
+  }
+
+  const reportMutationFailure = (cause: unknown, messageKey: 'development.database.table.transaction_failed' | 'development.database.table.delete_failed') => {
+    const conflict = asRowMutationConflict(cause)
+    if (conflict) {
+      setMutationConflict(conflict.message)
+      onError(t('common.save_failed'))
+      return
+    }
+    onError(t(messageKey, { message: cause instanceof Error ? cause.message : String(cause) }))
+  }
+
   const submitInsert = async () => {
     if (!(await allowed())) return
     const entries = table.columns
       .filter((column) => insertNulls.has(column.name) || column.name in insertValues)
       .map((column) => [
         column.name,
-        insertNulls.has(column.name) || insertValues[column.name] === '' ? null : insertValues[column.name],
+        insertNulls.has(column.name) ? null : insertValues[column.name],
       ] as const)
-    if (entries.length === 0) return
+    if (entries.length === 0 || !(await discardEditsIfConfirmed())) return
     const columns = entries.map(([column]) => column)
     const row = entries.map(([, value]) => value)
     const count = Math.max(1, Math.min(100, Math.trunc(Number(insertCount)) || 1))
@@ -443,7 +529,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
         if (outcome.inserted > 0) {
           setInsertOpen(false)
           setInsertCount('1')
-          void load(page, pageSize, sort, where)
+          void loadAfterDiscard(page, pageSize, sort, where)
         }
         onError(t('development.database.table.insert_partial', {
           done: outcome.inserted,
@@ -454,7 +540,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
       }
       setInsertOpen(false)
       setInsertCount('1')
-      void load(page, pageSize, sort, where)
+      void loadAfterDiscard(page, pageSize, sort, where)
     } catch (cause) {
       onError(cause instanceof Error ? cause.message : String(cause))
     }
@@ -471,30 +557,28 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
       ...(current === null || current === undefined ? {} : { defaultValue: String(current) }),
     })
     if (value === null) return
-    const statements: StudioStatement[] = []
+    const statements: RowMutationStatement[] = []
     for (const rowIndex of targets) {
       const key = keyFor(rowIndex)
       if (key.kind === 'none') continue
-      const statement = buildUpdate(table.name, key, [[column, value === '' ? null : value]])
+      const statement = buildUpdate(table.name, key, [[column, value]], snapshotFor(rowIndex))
       if (statement) statements.push(statement)
     }
-    if (statements.length === 0) return
+    if (statements.length === 0 || !(await discardEditsIfConfirmed())) return
     try {
-      await driver.transaction(statements, { confirmProduction: true })
+      await runRowMutations(statements)
     } catch (cause) {
-      onError(t('development.database.table.transaction_failed', {
-        message: cause instanceof Error ? cause.message : String(cause),
-      }))
+      reportMutationFailure(cause, 'development.database.table.transaction_failed')
       return
     }
     useUi.getState().toast({ title: t('development.database.table.bulk_done', { count: statements.length }), tone: 'success' })
     setSelectedRows(new Set())
-    void load(page, pageSize, sort, where)
+    void loadAfterDiscard(page, pageSize, sort, where)
   }
 
   const refreshRef = useRef<() => void>(() => {})
   refreshRef.current = () => {
-    if (!loading && dirtyCount === 0) void load(page, pageSize, sort, where)
+    if (!loading) void reload(page, pageSize, sort, where)
   }
   useEffect(() => {
     if (!active || refreshSeconds <= 0) return
@@ -504,7 +588,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     return () => clearInterval(timer)
   }, [refreshSeconds, active])
 
-  const saveDetail = async (values: Record<string, string>) => {
+  const saveDetail = async (values: Record<string, string | null>) => {
     if (!(await allowed())) return
     if (detailRow === null) return
     const key = keyFor(detailRow)
@@ -512,16 +596,14 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
       onError(t('development.database.table.row_readonly'))
       return
     }
-    const changes = columns
-      .filter((column) => !readOnlyColumns.has(column))
-      .map((column) => [column, values[column] === '' ? null : values[column]] as const)
-    const statement = buildUpdate(table.name, key, changes)
-    if (!statement) return
+    const changes = Object.entries(values).filter(([column]) => !readOnlyColumns.has(column))
+    const statement = buildUpdate(table.name, key, changes, snapshotFor(detailRow))
+    if (!statement || !(await discardEditsIfConfirmed())) return
     try {
-      await driver.query(statement.sql, statement.params, { confirmProduction: true })
-      void load(page, pageSize, sort, where)
+      await runRowMutations([statement])
+      void loadAfterDiscard(page, pageSize, sort, where)
     } catch (cause) {
-      onError(cause instanceof Error ? cause.message : String(cause))
+      reportMutationFailure(cause, 'development.database.table.transaction_failed')
     }
   }
 
@@ -560,8 +642,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
       op,
       value: op === 'isNull' || op === 'notNull' ? '' : value,
     }]
-    setFilters(next)
-    void load(0, pageSize, sort, buildWhere(next, debouncedSearch, searchColumns))
+    void applyFilters(next)
   }
 
   const pickDistinct = (value: string | null) => {
@@ -572,12 +653,28 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
       op: (value === null ? 'isNull' : 'equals') as FilterOperator,
       value: value ?? '',
     }]
-    setFilters(next)
-    void load(0, pageSize, sort, buildWhere(next, debouncedSearch, searchColumns))
+    void applyFilters(next)
     setDistinctColumn(null)
   }
 
+  const openColumnReferences = (columnIndex: number) => {
+    const column = columns[columnIndex]
+    if (!column) return
+    const row = detailRow ?? (selectedRows.size === 1 ? [...selectedRows][0]! : null)
+    setReferenceRequest({ column, row })
+  }
+
   const contextItems = contextMenu ? [
+    {
+      id: 'references',
+      label: t('development.database.doc.references'),
+      icon: <Link2 size={13} />,
+      onSelect: () => {
+        const column = columns[contextMenu.col]
+        if (column) setReferenceRequest({ column, row: contextMenu.row })
+        setContextMenu(null)
+      },
+    },
     {
       id: 'null',
       label: t('development.database.table.set_null'),
@@ -586,7 +683,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     {
       id: 'empty',
       label: t('development.database.table.set_empty_string'),
-      onSelect: () => { setCellDirtyRaw(contextMenu.row, contextMenu.col, ''); setContextMenu(null) },
+      onSelect: () => { setCellDirty(contextMenu.row, contextMenu.col, ''); setContextMenu(null) },
     },
     {
       id: 'default',
@@ -656,23 +753,16 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
           try {
             const text = await navigator.clipboard.readText()
             const lines = text.split(/\r?\n/)
-            setDirty((current) => {
-              const next = new Map(current)
-              for (let rowOffset = 0; rowOffset < lines.length; rowOffset++) {
-                const targetRow = contextMenu.row + rowOffset
-                if (targetRow >= rows.length) break
-                const cells = lines[rowOffset]!.split('\t')
-                const map = new Map(next.get(targetRow) ?? [])
-                for (let columnOffset = 0; columnOffset < cells.length; columnOffset++) {
-                  const targetColumn = contextMenu.col + columnOffset
-                  if (targetColumn >= columns.length) break
-                  const value = cells[columnOffset]!
-                  map.set(targetColumn, value === '' || value.toLowerCase() === 'null' ? null : value)
-                }
-                next.set(targetRow, map)
+            for (let rowOffset = 0; rowOffset < lines.length; rowOffset++) {
+              const targetRow = contextMenu.row + rowOffset
+              if (targetRow >= rows.length) break
+              const cells = lines[rowOffset]!.split('\t')
+              for (let columnOffset = 0; columnOffset < cells.length; columnOffset++) {
+                const targetColumn = contextMenu.col + columnOffset
+                if (targetColumn >= columns.length) break
+                updateCellDirty(targetRow, targetColumn, cells[columnOffset]!)
               }
-              return next
-            })
+            }
           } catch (cause) {
             onError(cause instanceof Error ? cause.message : String(cause))
           }
@@ -777,9 +867,8 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1.5">
         <TooltipIcon
-          label={dirtyCount > 0 ? t('development.database.table.refresh_blocked') : t('development.database.table.refresh')}
-          disabled={dirtyCount > 0}
-          onClick={() => void load(page, pageSize, sort, where)}
+          label={t('development.database.table.refresh')}
+          onClick={() => void reload(page, pageSize, sort, where)}
         >
           {loading ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
         </TooltipIcon>
@@ -810,7 +899,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
                   <Save size={14} />
                   {t('development.database.table.commit', { count: dirtyCount })}
                 </Button>
-                <Button variant="ghost" size="sm" onClick={() => { setDirty(new Map()); setEditing(null) }}>
+                <Button variant="ghost" size="sm" onClick={() => { clearDirty(); setEditing(null) }}>
                   <Undo2 size={14} />
                   {t('development.database.table.discard')}
                 </Button>
@@ -838,11 +927,6 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
             {t('development.database.table.refreshed_at', { time: lastRefreshAt.toLocaleTimeString(undefined, { hour12: false }) })}
           </span>
         )}
-        {refreshSeconds > 0 && dirtyCount > 0 && (
-          <span className="shrink-0 rounded bg-[var(--warning-soft)] px-1.5 py-0.5 text-[length:var(--text-11)] text-[var(--warning)]">
-            {t('development.database.table.refresh_paused')}
-          </span>
-        )}
         <SelectMenu
           label={t('development.database.table.auto_refresh')}
           value={String(refreshSeconds)}
@@ -863,7 +947,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
             label={t('development.database.table.page_size')}
             value={String(pageSize)}
             options={PAGE_SIZES.map((size) => ({ value: String(size), label: `${size}/${t('development.database.table.page')}` }))}
-            onChange={(value) => void load(0, Number(value), sort, where)}
+            onChange={(value) => void reload(0, Number(value), sort, where)}
             className="w-24"
             size="sm"
           />
@@ -887,8 +971,11 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
               if (isImeComposing(event)) return
               if (isEnterKey(event)) {
                 if (searchTimer.current) clearTimeout(searchTimer.current)
-                setDebouncedSearch(search)
-                void load(0, pageSize, sort, buildWhere(filters, search, searchColumns))
+                void (async () => {
+                  if (!(await discardEditsIfConfirmed())) return
+                  setDebouncedSearch(search)
+                  await loadAfterDiscard(0, pageSize, sort, buildWhere(filters, search, searchColumns))
+                })()
               }
               if (event.key === 'Escape') setSearch('')
             }}
@@ -912,8 +999,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
               <span className="text-[var(--text-tertiary)]">{filter.op === 'isNull' || filter.op === 'notNull' ? '' : filter.value}</span>
               <button type="button" onClick={() => {
                 const next = filters.filter((entry) => entry.id !== filter.id)
-                setFilters(next)
-                void load(0, pageSize, sort, buildWhere(next, debouncedSearch, searchColumns))
+                void applyFilters(next)
               }} aria-label={t('development.database.table.remove_filter')} className="rounded p-0.5 text-[var(--text-tertiary)] hover:text-[var(--danger)]">
                 <X size={11} />
               </button>
@@ -925,7 +1011,22 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
       {loadError && (
         <div role="alert" className="flex shrink-0 items-center gap-2 border-b border-[var(--danger)]/30 bg-[var(--danger-soft)] px-3 py-1.5 text-[length:var(--text-11)] text-[var(--danger)]">
           <span className="min-w-0 flex-1 truncate" title={loadError}>{loadError}</span>
-          <Button variant="secondary" size="sm" onClick={() => void load(page, pageSize, sort, where)}>{t('common.retry')}</Button>
+          <Button variant="secondary" size="sm" onClick={() => void reload(page, pageSize, sort, where)}>{t('common.retry')}</Button>
+        </div>
+      )}
+
+      {mutationConflict && (
+        <div role="alert" className="flex shrink-0 items-center gap-2 border-b border-[var(--danger)]/30 bg-[var(--danger-soft)] px-3 py-1.5 text-[length:var(--text-11)] text-[var(--danger)]">
+          <span className="min-w-0 flex-1 truncate" title={mutationConflict}>{t('common.save_failed')} · {mutationConflict}</span>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void (async () => {
+              if (await reload(page, pageSize, sort, where)) setMutationConflict(null)
+            })()}
+          >
+            {t('development.database.table.refresh')}
+          </Button>
         </div>
       )}
 
@@ -939,6 +1040,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
             onSort={sortBy}
             onSortDir={sortOne}
             onDistinctColumn={setDistinctColumn}
+            onViewReferences={openColumnReferences}
             hiddenColumns={hiddenColumns}
             onToggleColumn={(index) => setHiddenColumns((current) => {
               const next = new Set(current)
@@ -968,6 +1070,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
             sort={sort}
             onSort={sortBy}
             onDistinctColumn={setDistinctColumn}
+            onViewReferences={openColumnReferences}
             hiddenColumns={hiddenColumns}
             onToggleColumn={(index) => setHiddenColumns((current) => {
               const next = new Set(current)
@@ -983,7 +1086,13 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
           />
         )}
         {detailRow !== null && rows[detailRow] && (
-          <div className="absolute inset-y-0 right-0 z-20 w-[85vw] max-w-sm">
+          <Drawer
+            open
+            onClose={() => setDetailRow(null)}
+            ariaLabel={t('development.database.table.row_detail', { table: table.name, row: detailRow + 1 })}
+            width={384}
+            bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden p-0"
+          >
             <RowDetailPanel
               columns={columns}
               row={rows[detailRow]!}
@@ -991,9 +1100,10 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
               editable={editable}
               readOnlyColumns={readOnlyColumns}
               onSave={(values) => saveDetail(values)}
+              onViewReferences={(column) => setReferenceRequest({ column, row: detailRow })}
               onClose={() => setDetailRow(null)}
             />
-          </div>
+          </Drawer>
         )}
       </div>
 
@@ -1028,6 +1138,15 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
         label={t('development.database.table.cell_actions')}
         items={contextItems}
         width={230}
+      />
+
+      <ReferenceRowsDialog
+        driver={driver}
+        table={table.name}
+        columns={columns}
+        request={referenceRequest}
+        row={referenceRequest?.row != null ? rows[referenceRequest.row] ?? null : null}
+        onClose={() => setReferenceRequest(null)}
       />
 
       <Modal
@@ -1109,7 +1228,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
         driver={driver}
         {...(ensureWritable ? { ensureWritable } : {})}
         onClose={() => setGenerateOpen(false)}
-        onGenerated={() => void load(page, pageSize, sort, where)}
+        onGenerated={() => void reload(page, pageSize, sort, where)}
         onError={onError}
       />
 
@@ -1119,7 +1238,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
         driver={driver}
         {...(ensureWritable ? { ensureWritable } : {})}
         onClose={() => setImportOpen(false)}
-        onImported={() => void load(page, pageSize, sort, where)}
+        onImported={() => void reload(page, pageSize, sort, where)}
         {...(onSchemaChanged ? { onSchemaChanged } : {})}
         onError={onError}
       />
@@ -1146,12 +1265,82 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
         onClose={() => setFilterOpen(false)}
         columns={searchColumns}
         filters={filters}
-        onChange={(next) => {
-          setFilters(next)
-          void load(0, pageSize, sort, buildWhere(next, debouncedSearch, searchColumns))
-        }}
+        onChange={(next) => { void applyFilters(next) }}
       />
     </div>
+  )
+}
+
+function ReferenceRowsDialog({
+  driver,
+  table,
+  columns,
+  request,
+  row,
+  onClose,
+}: {
+  driver: StudioDriver
+  table: string
+  columns: string[]
+  request: ReferenceRequest | null
+  row: readonly unknown[] | null
+  onClose: () => void
+}) {
+  const [state, setState] = useState<{ loading: boolean; error: string | null; references: ForeignKeyReferenceRows[] | null }>({
+    loading: false,
+    error: null,
+    references: null,
+  })
+
+  useEffect(() => {
+    if (!request) {
+      setState({ loading: false, error: null, references: null })
+      return
+    }
+    let cancelled = false
+    setState({ loading: true, error: null, references: null })
+    void loadForeignKeyReferenceRows(driver, { table, column: request.column, columns, row })
+      .then((references) => {
+        if (!cancelled) setState({ loading: false, error: null, references })
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) setState({ loading: false, error: cause instanceof Error ? cause.message : String(cause), references: null })
+      })
+    return () => { cancelled = true }
+  }, [driver, table, columns, request, row])
+
+  return (
+    <Modal
+      open={request !== null}
+      onClose={onClose}
+      title={request ? `${t('development.database.doc.references')} · ${table}.${request.column}` : t('development.database.doc.references')}
+      description={t('development.database.query.read_only')}
+      width={760}
+      footer={<Button variant="ghost" size="sm" onClick={onClose}>{t('common.close')}</Button>}
+    >
+      <div className="max-h-[60vh] min-h-40 space-y-3 overflow-auto">
+        {state.loading ? (
+          <div role="status" className="flex items-center justify-center gap-2 py-8 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+            <Loader2 size={14} className="animate-spin" />
+            {t('development.database.export.loading')}
+          </div>
+        ) : state.error ? (
+          <p role="alert" className="rounded-[var(--r-md)] border border-[var(--danger)]/30 bg-[var(--danger-soft)] p-2 text-[length:var(--text-11)] text-[var(--danger)]">{state.error}</p>
+        ) : state.references?.length === 0 ? (
+          <p className="py-8 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('development.database.grid.no_data')}</p>
+        ) : state.references?.map((reference, index) => (
+          <section key={`${reference.direction}-${reference.table}-${index}`} aria-label={reference.table}>
+            <div className="mb-1 flex items-center gap-2 px-1">
+              <h3 className="min-w-0 flex-1 truncate font-mono text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{reference.table}</h3>
+              <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.database.search.row_count', { count: reference.rows.length })}</span>
+            </div>
+            <div className="h-56 overflow-hidden rounded-[var(--r-md)] border border-[var(--border-subtle)]">
+              <ResultGrid columns={reference.columns} rows={reference.rows} />
+            </div>
+          </section>
+        ))}
+      </div>
+    </Modal>
   )
 }
 

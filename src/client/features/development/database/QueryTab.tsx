@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   Bookmark,
   Eraser,
@@ -11,6 +11,8 @@ import {
   Search,
   Settings,
   Sparkles,
+  Square,
+  Star,
   Trash2,
   BarChart3,
   Camera,
@@ -22,8 +24,9 @@ import {
   Wand2,
   X,
 } from 'lucide-react'
-import type { QueryHistoryEntry, QueryResult, SavedQuery, SchemaModel } from '@shared/development/database/types'
-import { HISTORY_LIMIT_MAX, MAX_QUERY_BYTES, MAX_QUERY_ROWS } from '@shared/development/database/types'
+import type { DatabaseCapabilities, QueryHistoryEntry, QueryResult, SavedQuery, SchemaModel } from '@shared/development/database/types'
+import { HISTORY_LIMIT_MAX, MAX_SAVED_QUERIES, MAX_SAVED_SQL_LENGTH } from '@shared/development/database/types'
+import { utf8ByteLength } from '@shared/text-utils'
 import { splitSqlStatements, isWriteSql, isDestructiveSql, isSchemaChangeSql } from '@shared/development/database/sql-utils'
 import { isImeComposing, isEnterKey } from '../../../lib/ime'
 import { useUi } from '../../../store/ui'
@@ -31,13 +34,15 @@ import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
 import { Button, IconButton } from '../../../components/primitives'
 import { Input, Field, Segmented } from '../../../components/form'
-import { Menu, Modal, confirm } from '../../../components/overlay'
+import { Drawer, Menu, Modal, confirm } from '../../../components/overlay'
+import { useMediaQuery } from '../../../lib/hooks'
 import { ApiError } from '../../../lib/api'
 import { ToolbarPanel } from './ToolbarPanel'
 import { SqlEditor } from './SqlEditor'
 import { ResultGrid } from './ResultGrid'
 import { RowDetailPanel } from './RowDetailPanel'
 import { ExportPanel } from './ExportPanel'
+import { DatabaseDumpDialog } from './DatabaseDumpDialog'
 import { downloadBlob, downloadTextFile } from './export-utils'
 import { StructurePeekDialog } from './StructurePeekDialog'
 import { ResultChart } from './ResultChart'
@@ -47,8 +52,12 @@ import { AggregatePanel } from './AggregatePanel'
 import { ExplainPlanView, isExplainPlanResult, toExplainPlanRows } from './ExplainPlanView'
 import { AiSqlPanel } from './AiSqlPanel'
 import { AgentPanel } from './AgentPanel'
-import type { StudioDriver } from './drivers'
-import { findPlaceholders, replacePlaceholders, type PlaceholderValues } from './placeholders'
+import { getDatabaseCapabilities, isAbortError, type StudioDriver } from './drivers'
+import { databaseCapabilityReason } from './capability-text'
+import { useQueryExecution } from './use-query-execution'
+import { buildQueryInsights } from './query-insights'
+import { readJsonPreference, writeJsonPreference } from './preferences'
+import { bindPlaceholders, bindSqlStatements, findPlaceholders, type PlaceholderValues } from './placeholders'
 import { formatSql } from './format-sql'
 import {
   clearHistory,
@@ -66,23 +75,125 @@ import {
 
 const LOCAL_HISTORY_PREFIX = 'inkstone.development.database.history.'
 const LOCAL_SAVED_PREFIX = 'inkstone.development.database.saved.'
+const LOCAL_SAVED_METADATA_PREFIX = 'inkstone.development.database.saved-metadata.'
+const SAVED_QUERY_NAME_MAX_CHARS = 100
+const SAVED_QUERY_NAMESPACE_MAX_CHARS = 50
+const SAVED_QUERY_PARAMETER_MAX_CHARS = 4_096
+const SAVED_QUERY_ID_MAX_CHARS = 200
+const SAVED_QUERY_IMPORT_MAX_BYTES = MAX_SAVED_SQL_LENGTH * MAX_SAVED_QUERIES * 2 + 64 * 1024
 
-function readLocal<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as T) : fallback
-  } catch (error) {
-    console.warn('[inkstone] Development database local history could not be read:', error)
-    return fallback
+type SavedParameterTemplate = Record<string, string>
+
+interface SavedQueryMetadata {
+  parameters?: SavedParameterTemplate
+  isFavorite?: boolean
+}
+
+type SavedQueryMetadataMap = Record<string, SavedQueryMetadata>
+
+interface ImportedSavedQuery {
+  name: string
+  sql: string
+  namespace: string
+  parameters: SavedParameterTemplate
+  isFavorite: boolean
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function savedText(value: unknown, max: number): string {
+  return typeof value === 'string' ? value.trim().slice(0, max) : ''
+}
+
+function parameterTemplate(value: unknown, sql: string): SavedParameterTemplate {
+  if (!isRecord(value)) return {}
+  const template: SavedParameterTemplate = Object.create(null) as SavedParameterTemplate
+  for (const name of findPlaceholders(sql)) {
+    const parameter = value[name]
+    if (typeof parameter === 'string') template[name] = parameter.slice(0, SAVED_QUERY_PARAMETER_MAX_CHARS)
+  }
+  return template
+}
+
+function savedQueryEntry(value: unknown, connectionId: string): SavedQuery | null {
+  if (!isRecord(value)) return null
+  const id = savedText(value.id, SAVED_QUERY_ID_MAX_CHARS)
+  const name = savedText(value.name, SAVED_QUERY_NAME_MAX_CHARS)
+  const sql = typeof value.sql === 'string' ? value.sql : ''
+  if (!id || !name || !sql.trim() || sql.length > MAX_SAVED_SQL_LENGTH) return null
+  const parameters = parameterTemplate(value.parameters, sql)
+  return {
+    id,
+    connectionId,
+    name,
+    sql,
+    namespace: savedText(value.namespace, SAVED_QUERY_NAMESPACE_MAX_CHARS) || 'default',
+    updatedAt: typeof value.updatedAt === 'number' && Number.isFinite(value.updatedAt) ? Math.max(0, value.updatedAt) : 0,
+    ...(Object.keys(parameters).length > 0 ? { parameters } : {}),
+    ...(value.isFavorite === true ? { isFavorite: true } : {}),
   }
 }
 
-function writeLocal(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value))
-  } catch (error) {
-    console.warn('[inkstone] Development database local history could not be saved:', error)
+function readSavedQueryMetadata(connectionId: string): SavedQueryMetadataMap {
+  const value = readJsonPreference<unknown>(`${LOCAL_SAVED_METADATA_PREFIX}${connectionId}`, {})
+  if (!isRecord(value)) return {}
+  const metadata: SavedQueryMetadataMap = Object.create(null) as SavedQueryMetadataMap
+  for (const [id, entry] of Object.entries(value)) {
+    if (!id || id.length > SAVED_QUERY_ID_MAX_CHARS || !isRecord(entry)) continue
+    const parameters: SavedParameterTemplate = Object.create(null) as SavedParameterTemplate
+    if (isRecord(entry.parameters)) {
+      for (const [name, parameter] of Object.entries(entry.parameters)) {
+        if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && typeof parameter === 'string') {
+          parameters[name] = parameter.slice(0, SAVED_QUERY_PARAMETER_MAX_CHARS)
+        }
+      }
+    }
+    metadata[id] = {
+      ...(Object.keys(parameters).length > 0 ? { parameters } : {}),
+      ...(entry.isFavorite === true ? { isFavorite: true } : {}),
+    }
   }
+  return metadata
+}
+
+function savedQueryMetadata(entries: SavedQuery[]): SavedQueryMetadataMap {
+  const metadata: SavedQueryMetadataMap = Object.create(null) as SavedQueryMetadataMap
+  for (const entry of entries) {
+    const parameters = parameterTemplate(entry.parameters, entry.sql)
+    metadata[entry.id] = {
+      ...(Object.keys(parameters).length > 0 ? { parameters } : {}),
+      ...(entry.isFavorite ? { isFavorite: true } : {}),
+    }
+  }
+  return metadata
+}
+
+function mergeSavedQueryMetadata(entries: SavedQuery[], metadata: SavedQueryMetadataMap): SavedQuery[] {
+  return entries.map((entry) => {
+    const preferences = metadata[entry.id]
+    const parameters = parameterTemplate(preferences?.parameters, entry.sql)
+    return {
+      ...entry,
+      ...(Object.keys(parameters).length > 0 ? { parameters } : {}),
+      ...(preferences?.isFavorite ? { isFavorite: true } : {}),
+    }
+  })
+}
+
+function withSavedQueryMetadata(entry: SavedQuery, parameters: SavedParameterTemplate, isFavorite = false): SavedQuery {
+  const template = parameterTemplate(parameters, entry.sql)
+  const next = { ...entry }
+  if (Object.keys(template).length > 0) next.parameters = template
+  else delete next.parameters
+  if (isFavorite) next.isFavorite = true
+  else delete next.isFavorite
+  return next
+}
+
+function savedQueryKey(name: string, namespace: string): string {
+  return `${namespace.trim().toLowerCase()}\u0000${name.trim().toLowerCase()}`
 }
 
 function historyEntry(value: unknown): QueryHistoryEntry {
@@ -106,15 +217,55 @@ function resultTableName(sql: string): string | null {
   return match[1].replace(/^"|"$/g, '').replace(/^`|`$/g, '').replace(/^\[|\]$/g, '')
 }
 
+function metaCount(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+}
+
+function formatByteLimit(bytes: number): string {
+  return bytes % 1024 === 0 ? `${bytes / 1024} KB` : `${bytes.toLocaleString()} bytes`
+}
+
+function queryLimitReason(
+  capabilities: DatabaseCapabilities,
+  label: string,
+  maxSqlBytes: number,
+  maxParameters: number,
+): string | null {
+  if (maxSqlBytes > capabilities.maxSqlBytes) {
+    return `${label} SQL exceeds the ${formatByteLimit(capabilities.maxSqlBytes)} per-statement limit (${maxSqlBytes.toLocaleString()} bytes).`
+  }
+  if (maxParameters > capabilities.maxParameters) {
+    return `${label} SQL exceeds the ${capabilities.maxParameters.toLocaleString()} parameter per-statement limit (${maxParameters.toLocaleString()} parameters).`
+  }
+  return null
+}
+
+export interface QueryDraftState {
+  sql: string
+  dirty: boolean
+  revision: number
+}
+
+function queryCancellationMessage(cause: unknown, canCancel: boolean, unavailableReason?: string): string {
+  const cancelled = t('tasks.edit_cancelled')
+  if (canCancel) return cancelled
+  const reason = isAbortError(cause) && cause.message.includes('main-thread')
+    ? t('development.database.capability.cancel_sqlite')
+    : unavailableReason
+  return reason ? `${cancelled} — ${reason}` : cancelled
+}
+
 export interface QueryTabProps {
   driver: StudioDriver
   connectionId: string
   connectionType: 'd1' | 'turso' | 'sqlite'
   schemaModel: SchemaModel
   initialSql?: string
+  initialDirty?: boolean
   active?: boolean
   writesBlocked?: boolean
   onDraftChange?: (sql: string) => void
+  onDraftStateChange?: (state: QueryDraftState) => void
   onSchemaChanged?: () => void
   ensureWritable?: () => Promise<boolean>
   onOpenSql?: (sql: string) => void
@@ -122,24 +273,71 @@ export interface QueryTabProps {
   onError: (message: string) => void
 }
 
-export function QueryTab({ driver, connectionId, connectionType, schemaModel, initialSql, active: tabActive = true, writesBlocked = false, onDraftChange, onSchemaChanged, ensureWritable, onOpenSql, onSqlChange, onError }: QueryTabProps) {
+export function QueryTab({
+  driver,
+  connectionId,
+  connectionType,
+  schemaModel,
+  initialSql,
+  initialDirty = Boolean(initialSql),
+  active: tabActive = true,
+  writesBlocked = false,
+  onDraftChange,
+  onDraftStateChange,
+  onSchemaChanged,
+  ensureWritable,
+  onOpenSql,
+  onSqlChange,
+  onError,
+}: QueryTabProps) {
   const isLocal = connectionType === 'sqlite'
-  const [sql, setSql] = useState(initialSql ?? '')
-  const [results, setResults] = useState<QueryResult[]>([])
-  const [executedSql, setExecutedSql] = useState('')
-  const [activeResult, setActiveResult] = useState(0)
-  const [running, setRunning] = useState(false)
+  const isMobile = useMediaQuery('(max-width: 639px)')
+  const capabilities = getDatabaseCapabilities(connectionType)
+  const canCancelQuery = driver.canCancelQuery ?? capabilities.canCancelQuery
+  const cancelUnavailableReason = databaseCapabilityReason(connectionType, 'canCancelQuery')
+  const capabilityReasonId = useId()
+  const cancelReasonId = useId()
+  const [sql, setSqlState] = useState(initialSql ?? '')
+  const sqlRef = useRef(sql)
+  const sqlRevision = useRef(0)
+  const formatRequestSeq = useRef(0)
+  const baselineSql = initialDirty ? '' : initialSql ?? ''
+  const dirty = sql !== baselineSql
+  const setSql = useCallback((next: string | ((current: string) => string)) => {
+    const value = typeof next === 'function' ? next(sqlRef.current) : next
+    if (value === sqlRef.current) return
+    sqlRef.current = value
+    sqlRevision.current += 1
+    setSqlState(value)
+  }, [])
+  const {
+    results,
+    setResults,
+    executedSql,
+    setExecutedSql,
+    activeResult,
+    setActiveResult,
+    running,
+    setRunning,
+    error,
+    setError,
+    progress,
+    setProgress,
+    detailRow,
+    setDetailRow,
+    selectedRows,
+    setSelectedRows,
+    showResults,
+    clearResults,
+    runExclusive,
+  } = useQueryExecution()
+  const queryAbort = useRef<AbortController | null>(null)
   const [sqlOpen, setSqlOpen] = useState(false)
   const [peekOpen, setPeekOpen] = useState(false)
   const [chartOpen, setChartOpen] = useState(false)
   const diagnostics = useMemo(() => (sql.trim() && sql.length <= 20_000 ? diagnoseSql(sql, schemaModel) : []), [schemaModel, sql])
-  const [fileRunning, setFileRunning] = useState(false)
-  const [fileRun, setFileRun] = useState<{ name: string; total: number; done: number; failed: Array<{ index: number; sql: string; message: string }> } | null>(null)
-  const fileInput = useRef<HTMLInputElement>(null)
+  const [restoreOpen, setRestoreOpen] = useState(false)
   const libraryInput = useRef<HTMLInputElement>(null)
-  const fileCancel = useRef(false)
-  const [error, setError] = useState<string | null>(null)
-  const [progress, setProgress] = useState<{ current: number; total: number } | null>(null)
   const [cursor, setCursor] = useState({ line: 1, column: 0 })
   const [resultSearch, setResultSearch] = useState('')
   const [debouncedResultSearch, setDebouncedResultSearch] = useState('')
@@ -147,8 +345,6 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
     const timer = setTimeout(() => setDebouncedResultSearch(resultSearch), 200)
     return () => clearTimeout(timer)
   }, [resultSearch])
-  const [detailRow, setDetailRow] = useState<number | null>(null)
-  const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set())
   const [history, setHistory] = useState<QueryHistoryEntry[]>([])
   const [saved, setSaved] = useState<SavedQuery[]>([])
   const [historySearch, setHistorySearch] = useState('')
@@ -160,6 +356,7 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
   const [saveOpen, setSaveOpen] = useState(false)
   const [saveName, setSaveName] = useState('')
   const [saveNamespace, setSaveNamespace] = useState('')
+  const [saveParameters, setSaveParameters] = useState<SavedParameterTemplate>({})
   const [editingSaved, setEditingSaved] = useState<SavedQuery | null>(null)
   const [renameNamespace, setRenameNamespace] = useState<{ old: string; value: string } | null>(null)
   const [groupConfirm, setGroupConfirm] = useState(false)
@@ -174,19 +371,41 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
   const moreAnchor = useRef<HTMLButtonElement>(null)
   const settingsSaving = useRef(false)
 
+  const commitSaved = useCallback((next: SavedQuery[]) => {
+    setSaved(next)
+    if (isLocal) writeJsonPreference(`${LOCAL_SAVED_PREFIX}${connectionId}`, next)
+    else writeJsonPreference(`${LOCAL_SAVED_METADATA_PREFIX}${connectionId}`, savedQueryMetadata(next))
+  }, [connectionId, isLocal])
+
   const namespace = useMemo(() => {
     const result: Record<string, string[]> = {}
     for (const table of schemaModel.tables) result[table.name] = table.columns.map((column) => column.name)
     return result
   }, [schemaModel])
 
-  const statementCount = useMemo(() => splitSqlStatements(sql).length, [sql])
+  const sqlStatements = useMemo(() => splitSqlStatements(sql), [sql])
+  const statementCount = sqlStatements.length
+  const maxStatementSqlBytes = useMemo(
+    () => Math.max(0, ...sqlStatements.map((statement) => utf8ByteLength(statement))),
+    [sqlStatements],
+  )
   const aiTables = useMemo(
     () => schemaModel.tables.map((table) => ({ name: table.name, columns: table.columns.map((column) => ({ name: column.name, type: column.type })) })),
     [schemaModel],
   )
 
   const placeholders = useMemo(() => findPlaceholders(sql), [sql])
+  const maxStatementParameters = useMemo(() => {
+    if (placeholders.length === 0) return 0
+    const values = Object.fromEntries(placeholders.map((name) => [name, null]))
+    return Math.max(0, ...bindSqlStatements(sql, values).map((statement) => statement.params.length))
+  }, [placeholders, sql])
+  const capabilityLimitReason = queryLimitReason(
+    capabilities,
+    driver.label,
+    maxStatementSqlBytes,
+    maxStatementParameters,
+  )
 
   useEffect(() => {
     setPlaceholderValues((current) => {
@@ -198,11 +417,23 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
 
   useEffect(() => {
     if (!isLocal) {
+      const metadata = readSavedQueryMetadata(connectionId)
       void listHistory(connectionId).then(setHistory).catch((cause) => onError(describeError(cause)))
-      void listSavedQueries(connectionId).then(setSaved).catch((cause) => onError(describeError(cause)))
+      void listSavedQueries(connectionId)
+        .then((entries) => {
+          const merged = mergeSavedQueryMetadata(
+            entries.map((entry) => savedQueryEntry(entry, connectionId)).filter((entry): entry is SavedQuery => entry !== null),
+            metadata,
+          )
+          setSaved(merged)
+          writeJsonPreference(`${LOCAL_SAVED_METADATA_PREFIX}${connectionId}`, savedQueryMetadata(merged))
+        })
+        .catch((cause) => onError(describeError(cause)))
     } else {
-      setHistory(readLocal<unknown[]>(`${LOCAL_HISTORY_PREFIX}${connectionId}`, []).slice(0, HISTORY_LIMIT_MAX).map(historyEntry))
-      setSaved(readLocal<SavedQuery[]>(`${LOCAL_SAVED_PREFIX}${connectionId}`, []))
+      setHistory(readJsonPreference<unknown[]>(`${LOCAL_HISTORY_PREFIX}${connectionId}`, []).slice(0, HISTORY_LIMIT_MAX).map(historyEntry))
+      setSaved(readJsonPreference<unknown[]>(`${LOCAL_SAVED_PREFIX}${connectionId}`, [])
+        .map((entry) => savedQueryEntry(entry, connectionId))
+        .filter((entry): entry is SavedQuery => entry !== null))
     }
     void getSettings().then((settings) => setHistoryLimited(settings.historyLimit)).catch((error) => console.warn('[inkstone] Development database history settings could not be read:', error))
   }, [connectionId, isLocal, onError])
@@ -213,8 +444,12 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
   }, [historyLimited, isLocal])
 
   useEffect(() => {
-    if (initialSql) setSql(initialSql)
-  }, [initialSql])
+    if (initialSql !== undefined) setSql(initialSql)
+  }, [initialSql, setSql])
+
+  useEffect(() => {
+    onDraftStateChange?.({ sql, dirty, revision: sqlRevision.current })
+  }, [sql, dirty, onDraftStateChange])
 
   useEffect(() => {
     if (!tabActive) return
@@ -233,35 +468,35 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
     }
     setHistory((current) => {
       const next = [entry, ...current.filter((item) => item.query !== text)].slice(0, historyLimited)
-      if (isLocal) writeLocal(`${LOCAL_HISTORY_PREFIX}${connectionId}`, next)
+      if (isLocal) writeJsonPreference(`${LOCAL_HISTORY_PREFIX}${connectionId}`, next)
       return next
     })
   }, [connectionId, historyLimited, isLocal])
 
-  const execute = useCallback(async (text?: string) => {
+  const executeUnlocked = useCallback(async (text?: string) => {
     const target = (text ?? sql).trim()
     if (!target) {
       setError(t('development.database.query.no_statements'))
       return
     }
-    const names = findPlaceholders(target)
-    if (names.some((name) => String(placeholderValues[name] ?? '').trim() === '')) {
-      onError(t('development.database.query.fill_placeholders'))
+    let statements: ReturnType<typeof bindSqlStatements>
+    try {
+      statements = bindSqlStatements(target, placeholderValues)
+    } catch (cause) {
+      setError(describeError(cause))
       return
     }
-    const resolved = names.length ? replacePlaceholders(target, placeholderValues) : target
-    const statements = splitSqlStatements(resolved)
     if (statements.length === 0) {
       setError(t('development.database.query.no_statements'))
       return
     }
     let confirmedProduction = false
-    if (ensureWritable && statements.some(isWriteSql)) {
+    if (ensureWritable && statements.some((statement) => isWriteSql(statement.sql))) {
       const ok = await ensureWritable()
       if (!ok) return
       confirmedProduction = true
     }
-    if (statements.some(isDestructiveSql)) {
+    if (statements.some((statement) => isDestructiveSql(statement.sql))) {
       const ok = await confirm({
         title: t('development.database.query.destructive_title'),
         description: t('development.database.query.destructive_description'),
@@ -270,18 +505,20 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
       })
       if (!ok) return
     }
+    const controller = new AbortController()
+    queryAbort.current = controller
     setRunning(true)
     setError(null)
     const startedAt = Date.now()
     let failedAt: number | null = null
+    const next: QueryResult[] = []
     try {
-      const next: QueryResult[] = []
       if (!isLocal && statements.length > 1) {
         for (let offset = 0; offset < statements.length; offset += MAX_BATCH_STATEMENTS) {
           const chunk = statements.slice(offset, offset + MAX_BATCH_STATEMENTS)
           setProgress({ current: Math.min(offset + chunk.length, statements.length), total: statements.length })
           try {
-            next.push(...await runBatch(connectionId, chunk.map((statement) => ({ sql: statement })), true, confirmedProduction))
+            next.push(...await runBatch(connectionId, chunk, true, confirmedProduction, controller.signal))
           } catch (cause) {
             if (cause instanceof ApiError) {
               const index = (cause.details as { statementIndex?: unknown } | undefined)?.statementIndex
@@ -293,88 +530,71 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
       } else {
         for (let index = 0; index < statements.length; index++) {
           setProgress({ current: index + 1, total: statements.length })
-          next.push(await driver.query(statements[index]!, undefined, { recordHistory: true, confirmProduction: confirmedProduction }))
+          const statement = statements[index]!
+          next.push(await driver.query(statement.sql, statement.params, { recordHistory: true, confirmProduction: confirmedProduction, signal: controller.signal }))
         }
       }
-      setResults(next)
-      setExecutedSql(target)
-      setActiveResult(0)
-      setDetailRow(null)
-      setSelectedRows(new Set())
+      controller.signal.throwIfAborted()
+      showResults(next, target)
       pushHistory(target, Date.now() - startedAt, null)
-      if (statements.some(isSchemaChangeSql)) onSchemaChanged?.()
+      if (statements.some((statement) => isSchemaChangeSql(statement.sql))) onSchemaChanged?.()
       if (!isLocal) {
         void listHistory(connectionId).then(setHistory).catch((cause) => console.warn('[inkstone] Development database history could not be re-read:', cause))
       }
     } catch (cause) {
+      if (isAbortError(cause) || controller.signal.aborted) {
+        const message = queryCancellationMessage(cause, driver.canCancelQuery ?? capabilities.canCancelQuery, cancelUnavailableReason)
+        if (next.length > 0) {
+          setResults(next)
+          setExecutedSql(target)
+          setActiveResult(0)
+        }
+        setError(message)
+        pushHistory(target, Date.now() - startedAt, message)
+        return
+      }
       const message = describeError(cause)
       const detail = failedAt !== null
         ? `${message} — ${t('development.database.query.batch_partial', { n: failedAt })}`
         : message
+      if (next.length > 0) {
+        setResults(next)
+        setExecutedSql(target)
+        setActiveResult(0)
+      }
       setError(detail)
       pushHistory(target, Date.now() - startedAt, detail)
     } finally {
+      if (queryAbort.current === controller) queryAbort.current = null
       setProgress(null)
       setRunning(false)
     }
-  }, [connectionId, driver, ensureWritable, isLocal, onError, onSchemaChanged, placeholderValues, pushHistory, sql])
+  }, [capabilities, connectionId, driver, ensureWritable, isLocal, onError, onSchemaChanged, placeholderValues, pushHistory, sql])
 
-  const runSqlFile = async (file: File) => {
-    const text = (await file.text()).replace(/^\uFEFF/, '')
-    const statements = splitSqlStatements(text)
-    if (statements.length === 0) {
-      onError(t('development.database.query.file_empty'))
-      return
-    }
-    if (statements.some(isWriteSql)) {
-      if (ensureWritable && !(await ensureWritable())) return
-      if (statements.some(isDestructiveSql)) {
-        const ok = await confirm({
-          title: t('development.database.query.destructive_title'),
-          description: t('development.database.query.file_destructive', { count: statements.length }),
-          confirmLabel: t('development.database.query.run'),
-          tone: 'danger',
-        })
-        if (!ok) return
-      }
-    }
-    const confirmedProduction = statements.some(isWriteSql) && Boolean(ensureWritable)
-    fileCancel.current = false
-    setFileRunning(true)
-    const failed: Array<{ index: number; sql: string; message: string }> = []
-    let done = 0
-    setFileRun({ name: file.name, total: statements.length, done: 0, failed: [] })
-    try {
-      for (let index = 0; index < statements.length; index++) {
-        if (fileCancel.current) break
-        try {
-          await driver.query(statements[index]!, undefined, { confirmProduction: confirmedProduction })
-        } catch (cause) {
-          failed.push({ index: index + 1, sql: statements[index]!.slice(0, 160), message: cause instanceof Error ? cause.message : String(cause) })
-        }
-        done = index + 1
-        setFileRun({ name: file.name, total: statements.length, done, failed: [...failed] })
-      }
-      if (statements.some(isSchemaChangeSql)) onSchemaChanged?.()
-      useUi.getState().toast({
-        title: t('development.database.query.file_done', { count: done - failed.length }),
-        ...(failed.length > 0 ? { description: t('development.database.query.file_failed', { count: failed.length }), tone: 'warning' as const } : { tone: 'success' as const }),
-      })
-    } finally {
-      setFileRunning(false)
-    }
-  }
+  const execute = useCallback(async (text?: string) => {
+    await runExclusive(() => executeUnlocked(text))
+  }, [executeUnlocked, runExclusive])
 
   const exportLibrary = () => {
     const payload = {
       version: 1,
       exportedAt: new Date().toISOString(),
-      queries: saved.map((entry) => ({ name: entry.name, sql: entry.sql, namespace: entry.namespace })),
+      queries: saved.map((entry) => ({
+        name: entry.name,
+        sql: entry.sql,
+        namespace: entry.namespace,
+        ...(entry.parameters && Object.keys(entry.parameters).length > 0 ? { parameters: entry.parameters } : {}),
+        ...(entry.isFavorite ? { isFavorite: true } : {}),
+      })),
     }
     downloadTextFile(`saved-queries-${Date.now()}.json`, JSON.stringify(payload, null, 2), 'application/json')
   }
 
   const importLibrary = async (file: File) => {
+    if (file.size > SAVED_QUERY_IMPORT_MAX_BYTES) {
+      onError(t('development.database.query.library_invalid'))
+      return
+    }
     let parsed: unknown
     try {
       parsed = JSON.parse(await file.text())
@@ -382,10 +602,19 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
       onError(t('development.database.query.library_invalid'))
       return
     }
-    const entries = Array.isArray((parsed as { queries?: unknown })?.queries) ? (parsed as { queries: unknown[] }).queries : []
-    const valid = entries.filter((entry): entry is { name: string; sql: string; namespace?: string } => {
-      const record = entry as { name?: unknown; sql?: unknown }
-      return typeof record.name === 'string' && record.name.trim().length > 0 && typeof record.sql === 'string'
+    const entries = isRecord(parsed) && Array.isArray(parsed.queries) ? parsed.queries : []
+    const valid = entries.flatMap((entry): ImportedSavedQuery[] => {
+      if (!isRecord(entry)) return []
+      const name = savedText(entry.name, SAVED_QUERY_NAME_MAX_CHARS)
+      const sql = typeof entry.sql === 'string' ? entry.sql : ''
+      if (!name || !sql.trim() || sql.length > MAX_SAVED_SQL_LENGTH) return []
+      return [{
+        name,
+        sql,
+        namespace: savedText(entry.namespace, SAVED_QUERY_NAMESPACE_MAX_CHARS) || 'default',
+        parameters: parameterTemplate(entry.parameters, sql),
+        isFavorite: entry.isFavorite === true,
+      }]
     })
     if (valid.length === 0) {
       onError(t('development.database.query.library_empty'))
@@ -394,34 +623,37 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
     let created = 0
     let skipped = 0
     try {
+      const seen = new Set(saved.map((entry) => savedQueryKey(entry.name, entry.namespace)))
       if (isLocal) {
         const now = Date.now()
         const additions: SavedQuery[] = []
         for (const entry of valid) {
-          const namespace = typeof entry.namespace === 'string' && entry.namespace ? entry.namespace : 'default'
-          if (saved.some((item) => item.name === entry.name && (item.namespace || 'default') === namespace)) {
+          const key = savedQueryKey(entry.name, entry.namespace)
+          if (seen.has(key) || saved.length + additions.length >= MAX_SAVED_QUERIES) {
             skipped += 1
             continue
           }
-          additions.push({ id: `local-${now}-${created}`, connectionId, name: entry.name, sql: entry.sql, namespace, updatedAt: now })
+          seen.add(key)
+          const item: SavedQuery = { id: `local-${now}-${created}`, connectionId, name: entry.name, sql: entry.sql, namespace: entry.namespace, updatedAt: now }
+          additions.push(withSavedQueryMetadata(item, entry.parameters, entry.isFavorite))
           created += 1
         }
-        if (additions.length > 0) {
-          const next = [...additions, ...saved]
-          setSaved(next)
-          writeLocal(`${LOCAL_SAVED_PREFIX}${connectionId}`, next)
-        }
+        if (additions.length > 0) commitSaved([...additions, ...saved])
       } else {
+        const additions: SavedQuery[] = []
         for (const entry of valid) {
-          const namespace = typeof entry.namespace === 'string' && entry.namespace ? entry.namespace : 'default'
-          if (saved.some((item) => item.name === entry.name && (item.namespace || 'default') === namespace)) {
+          const key = savedQueryKey(entry.name, entry.namespace)
+          if (seen.has(key) || saved.length + additions.length >= MAX_SAVED_QUERIES) {
             skipped += 1
             continue
           }
-          await createSavedQuery({ connectionId, name: entry.name, sql: entry.sql, namespace })
+          seen.add(key)
+          const item = await createSavedQuery({ connectionId, name: entry.name, sql: entry.sql, namespace: entry.namespace })
+          additions.push(withSavedQueryMetadata(item, entry.parameters, entry.isFavorite))
           created += 1
         }
-        setSaved(await listSavedQueries(connectionId))
+        const entries = await listSavedQueries(connectionId)
+        commitSaved(mergeSavedQueryMetadata(entries, savedQueryMetadata([...additions, ...saved])))
       }
       useUi.getState().toast({ title: t('development.database.query.library_done', { created, skipped }), tone: 'success' })
     } catch (cause) {
@@ -445,33 +677,48 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
     const target = sql.trim()
     if (!target) return
     const statements = splitSqlStatements(target)
-    if (statements.length === 0) {
+    const first = statements[0]
+    if (!first) {
       setError(t('development.database.query.no_statements'))
       return
     }
+    let statement: ReturnType<typeof bindPlaceholders>
+    try {
+      statement = bindPlaceholders(first, placeholderValues)
+    } catch (cause) {
+      setError(describeError(cause))
+      return
+    }
+    const controller = new AbortController()
+    queryAbort.current = controller
     setRunning(true)
     setError(null)
     try {
-      const result = await driver.query(`EXPLAIN QUERY PLAN ${statements[0]}`, undefined, { recordHistory: true })
-      setResults([result])
-      setActiveResult(0)
-      setDetailRow(null)
-      setSelectedRows(new Set())
+      const result = await driver.query(`EXPLAIN QUERY PLAN ${statement.sql}`, statement.params, { recordHistory: true, signal: controller.signal })
+      controller.signal.throwIfAborted()
+      showResults([result], target)
     } catch (cause) {
-      setError(describeError(cause))
+      setError(isAbortError(cause) || controller.signal.aborted
+        ? queryCancellationMessage(cause, driver.canCancelQuery ?? capabilities.canCancelQuery, cancelUnavailableReason)
+        : describeError(cause))
     } finally {
+      if (queryAbort.current === controller) queryAbort.current = null
       setRunning(false)
     }
-  }, [driver, sql])
+  }, [capabilities, driver, placeholderValues, sql])
 
   const format = useCallback(async () => {
-    const result = await formatSql(sql)
+    const text = sqlRef.current
+    const revision = sqlRevision.current
+    const request = ++formatRequestSeq.current
+    const result = await formatSql(text)
+    if (request !== formatRequestSeq.current || revision !== sqlRevision.current) return
     if (!result.ok) {
       onError(result.error)
       return
     }
     setSql(result.sql)
-  }, [onError, sql])
+  }, [onError, setSql])
 
   const active = results[activeResult]
   const filteredRows = useMemo(() => {
@@ -494,31 +741,62 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
 
   const selectDetailRow = useCallback((index: number) => setDetailRow(index), [])
 
+  const openSaveQuery = (item?: SavedQuery) => {
+    setEditingSaved(item ?? null)
+    setSaveName(item?.name ?? '')
+    setSaveNamespace(item?.namespace ?? '')
+    setSaveParameters(Object.fromEntries(placeholders.map((name) => [
+      name,
+      String(placeholderValues[name] ?? item?.parameters?.[name] ?? ''),
+    ])))
+    setSavedOpen(false)
+    setSaveOpen(true)
+  }
+
+  const openSavedQuery = (item: SavedQuery) => {
+    setSql(item.sql)
+    setPlaceholderValues(Object.fromEntries(findPlaceholders(item.sql).map((name) => [name, item.parameters?.[name] ?? ''])))
+    setSavedOpen(false)
+  }
+
+  const toggleSavedFavorite = (item: SavedQuery) => {
+    commitSaved(saved.map((entry) => entry.id === item.id ? { ...entry, isFavorite: !entry.isFavorite } : entry))
+  }
+
   const saveQuery = async () => {
     if (!saveName.trim() || !sql.trim()) return
-    const queryNamespace = saveNamespace.trim() || 'default'
+    if (sql.length > MAX_SAVED_SQL_LENGTH) {
+      onError(t('development.database.query.library_invalid'))
+      return
+    }
+    const queryNamespace = saveNamespace.trim().slice(0, SAVED_QUERY_NAMESPACE_MAX_CHARS) || 'default'
+    const name = saveName.trim().slice(0, SAVED_QUERY_NAME_MAX_CHARS)
+    const parameters = parameterTemplate(saveParameters, sql)
     try {
       if (isLocal) {
         const now = Date.now()
         const item: SavedQuery = editingSaved
-          ? { ...editingSaved, name: saveName.trim(), sql, namespace: queryNamespace, updatedAt: now }
-          : { id: `local-${now}`, connectionId, name: saveName.trim(), sql, namespace: queryNamespace, updatedAt: now }
+          ? { ...editingSaved, name, sql, namespace: queryNamespace, updatedAt: now }
+          : { id: `local-${now}`, connectionId, name, sql, namespace: queryNamespace, updatedAt: now }
+        const withMetadata = withSavedQueryMetadata(item, parameters, editingSaved?.isFavorite ?? false)
         const next = editingSaved
-          ? saved.map((entry) => entry.id === item.id ? item : entry)
-          : [...saved, item]
-        setSaved(next)
-        writeLocal(`${LOCAL_SAVED_PREFIX}${connectionId}`, next)
+          ? saved.map((entry) => entry.id === withMetadata.id ? withMetadata : entry)
+          : [...saved, withMetadata]
+        commitSaved(next)
       } else if (editingSaved) {
-        const updated = await updateSavedQuery(editingSaved.id, { name: saveName.trim(), sql, namespace: queryNamespace })
-        setSaved((current) => current.map((entry) => entry.id === updated.id ? updated : entry))
+        const updated = await updateSavedQuery(editingSaved.id, { name, sql, namespace: queryNamespace })
+        const withMetadata = withSavedQueryMetadata(updated, parameters, editingSaved.isFavorite ?? false)
+        commitSaved(saved.map((entry) => entry.id === withMetadata.id ? withMetadata : entry))
       } else {
-        const created = await createSavedQuery({ connectionId, name: saveName.trim(), sql, namespace: queryNamespace })
-        setSaved((current) => [created, ...current])
+        const created = await createSavedQuery({ connectionId, name, sql, namespace: queryNamespace })
+        const withMetadata = withSavedQueryMetadata(created, parameters)
+        commitSaved([withMetadata, ...saved])
       }
       setSaveOpen(false)
       setEditingSaved(null)
       setSaveName('')
       setSaveNamespace('')
+      setSaveParameters({})
     } catch (cause) {
       onError(cause instanceof Error ? cause.message : String(cause))
     }
@@ -535,8 +813,7 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
     try {
       if (!isLocal) await deleteSavedQuery(item.id)
       const next = saved.filter((entry) => entry.id !== item.id)
-      setSaved(next)
-      if (isLocal) writeLocal(`${LOCAL_SAVED_PREFIX}${connectionId}`, next)
+      commitSaved(next)
     } catch (cause) {
       onError(cause instanceof Error ? cause.message : String(cause))
     }
@@ -548,13 +825,14 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
     try {
       if (isLocal) {
         const next = saved.map((entry) => (entry.namespace || 'default') === oldName ? { ...entry, namespace: nextName } : entry)
-        setSaved(next)
-        writeLocal(`${LOCAL_SAVED_PREFIX}${connectionId}`, next)
+        commitSaved(next)
       } else {
+        let next = saved
         for (const entry of saved.filter((item) => (item.namespace || 'default') === oldName)) {
           const updated = await updateSavedQuery(entry.id, { namespace: nextName })
-          setSaved((current) => current.map((item) => item.id === updated.id ? updated : item))
+          next = next.map((item) => item.id === updated.id ? withSavedQueryMetadata(updated, item.parameters ?? {}, item.isFavorite ?? false) : item)
         }
+        commitSaved(next)
       }
     } catch (cause) {
       onError(cause instanceof Error ? cause.message : String(cause))
@@ -575,12 +853,10 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
     if (!ok) return
     try {
       if (isLocal) {
-        const next = saved.filter((entry) => (entry.namespace || 'default') !== name)
-        setSaved(next)
-        writeLocal(`${LOCAL_SAVED_PREFIX}${connectionId}`, next)
+        commitSaved(saved.filter((entry) => (entry.namespace || 'default') !== name))
       } else {
         for (const entry of saved.filter((item) => (item.namespace || 'default') === name)) await deleteSavedQuery(entry.id)
-        setSaved((current) => current.filter((entry) => (entry.namespace || 'default') !== name))
+        commitSaved(saved.filter((entry) => (entry.namespace || 'default') !== name))
       }
     } catch (cause) {
       onError(cause instanceof Error ? cause.message : String(cause))
@@ -602,7 +878,7 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
       } else {
         const next = history.slice(0, historyLimited)
         setHistory(next)
-        writeLocal(`${LOCAL_HISTORY_PREFIX}${connectionId}`, next)
+        writeJsonPreference(`${LOCAL_HISTORY_PREFIX}${connectionId}`, next)
       }
       setSettingsOpen(false)
     } catch (cause) {
@@ -629,34 +905,125 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
       const name = entry.namespace || 'default'
       map.set(name, [...(map.get(name) ?? []), entry])
     }
-    return [...map.entries()].map(
-      ([name, items]) => [name, items.toSorted((left, right) => right.updatedAt - left.updatedAt)] as const,
-    )
+    return [...map.entries()]
+      .toSorted(([left], [right]) => left.localeCompare(right, undefined, { sensitivity: 'base' }))
+      .map(([name, items]) => [
+        name,
+        items.toSorted((left, right) => {
+          if (Boolean(left.isFavorite) !== Boolean(right.isFavorite)) return left.isFavorite ? -1 : 1
+          if (left.updatedAt !== right.updatedAt) return right.updatedAt - left.updatedAt
+          return left.name.localeCompare(right.name, undefined, { sensitivity: 'base' })
+        }),
+      ] as const)
   }, [saved])
 
   const detail = detailRow !== null ? filteredRows[detailRow] : null
+  const rowsRead = metaCount(active?.meta?.rows_read)
+  const rowsWritten = metaCount(active?.meta?.rows_written)
+  const changes = metaCount(active?.meta?.changes) ?? (typeof active?.rowsAffected === 'number' ? metaCount(active.rowsAffected) : null)
+  const queryInsights = useMemo(() => active
+    ? buildQueryInsights(active, executedSql, active && isExplainPlanResult(active.columns) ? toExplainPlanRows(active.rows) : [])
+    : null, [active, executedSql])
+
+  const sidePanelControls = sidePanel ? (
+    <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2">
+      <Segmented
+        value={sidePanel}
+        onChange={(value: 'ai' | 'agent') => setSidePanel(value)}
+        label={t('development.database.query.ai_mode')}
+        options={[
+          { value: 'ai', label: t('development.database.query.ai') },
+          { value: 'agent', label: t('development.database.query.agent') },
+        ]}
+        size="sm"
+        className="min-w-0 flex-1"
+      />
+      {!isMobile && (
+        <IconButton label={t('development.database.query.close_sidebar')} size="sm" onClick={() => setSidePanel(null)}>
+          <X size={14} />
+        </IconButton>
+      )}
+    </div>
+  ) : null
+
+  const sidePanelContent = (
+    <div className="min-h-0 flex-1">
+      {panelVisited.ai && (
+        <div className={sidePanel === 'ai' ? 'h-full' : 'hidden'}>
+          <AiSqlPanel
+            tables={aiTables}
+            currentSql={sql}
+            onInsert={insertSql}
+            onError={onError}
+            className="h-full"
+          />
+        </div>
+      )}
+      {panelVisited.agent && (
+        <div className={sidePanel === 'agent' ? 'h-full' : 'hidden'}>
+          <AgentPanel className="h-full" onToolComplete={onSchemaChanged} writesBlocked={writesBlocked} />
+        </div>
+      )}
+    </div>
+  )
 
   return (
     <div className="flex h-full min-h-0">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex min-h-40 shrink-0 flex-col border-b border-[var(--border-subtle)]">
           <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1">
-            <Button size="sm" onClick={() => void execute()} disabled={running || !sql.trim()}>
+            <Button
+              size="sm"
+              onClick={() => void execute()}
+              disabled={running || !sql.trim() || Boolean(capabilityLimitReason)}
+              aria-describedby={capabilityLimitReason ? capabilityReasonId : undefined}
+              title={capabilityLimitReason ?? undefined}
+            >
               {running ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
               {statementCount > 1 ? t('development.database.query.run_all') : t('development.database.query.run')}
             </Button>
-            <Button variant="secondary" size="sm" onClick={() => void explain()} disabled={running || !sql.trim()}>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void explain()}
+              disabled={running || !sql.trim() || Boolean(capabilityLimitReason)}
+              aria-describedby={capabilityLimitReason ? capabilityReasonId : undefined}
+              title={capabilityLimitReason ?? undefined}
+            >
               {t('development.database.query.explain')}
             </Button>
+            {running && (
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => queryAbort.current?.abort()}
+                  disabled={!canCancelQuery}
+                  aria-describedby={canCancelQuery ? undefined : cancelReasonId}
+                  title={canCancelQuery ? undefined : cancelUnavailableReason}
+                >
+                  <Square size={13} />
+                  {t('development.database.query.file_stop')}
+                </Button>
+                {!canCancelQuery && (
+                  <span
+                    id={cancelReasonId}
+                    role="status"
+                    className="max-w-64 text-[length:var(--text-11)] leading-relaxed text-[var(--danger)]"
+                  >
+                    {cancelUnavailableReason}
+                  </span>
+                )}
+              </>
+            )}
             <Button variant="secondary" size="sm" onClick={() => setSidePanel((current) => current ? null : 'ai')} aria-pressed={sidePanel !== null}>
               <Sparkles size={14} />
               {t('development.database.query.ai')}
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => fileInput.current?.click()} title={t('development.database.query.run_file')} disabled={fileRunning}>
+            <Button variant="ghost" size="sm" onClick={() => setRestoreOpen(true)} title={t('development.database.query.run_file')} disabled={running}>
               <FileUp size={14} />
               {t('development.database.query.run_file')}
             </Button>
-            <input ref={fileInput} type="file" accept=".sql,.txt" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void runSqlFile(file) }} />
             <Button ref={moreAnchor} variant="secondary" size="sm" onClick={() => setMoreOpen((value) => !value)} aria-haspopup="menu" aria-expanded={moreOpen}>
               <MoreHorizontal size={14} />
               {t('development.database.query.more')}
@@ -665,11 +1032,20 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
             {!isWriteSql(sql) && sql.trim() && (
               <span className="hidden text-[length:var(--text-11)] text-[var(--text-tertiary)] sm:inline">{t('development.database.query.read_only')}</span>
             )}
-            <Button variant="secondary" size="sm" onClick={() => { setEditingSaved(null); setSaveName(''); setSaveNamespace(''); setSaveOpen(true) }}>
+            <Button variant="secondary" size="sm" onClick={() => openSaveQuery()}>
               <Save size={14} />
               {t('development.database.query.save')}
             </Button>
           </div>
+          {capabilityLimitReason && (
+            <p
+              id={capabilityReasonId}
+              role="alert"
+              className="shrink-0 border-b border-[var(--danger)]/30 bg-[var(--danger-soft)] px-3 py-1.5 text-[length:var(--text-11)] leading-relaxed text-[var(--danger)]"
+            >
+              {capabilityLimitReason}
+            </p>
+          )}
           <Menu
             anchor={moreAnchor}
             open={moreOpen}
@@ -680,7 +1056,7 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
               { id: 'chart', label: t('development.database.chart.title'), icon: <BarChart3 size={13} />, disabled: results.length === 0, onSelect: () => { setMoreOpen(false); setChartOpen((value) => !value) } },
               { id: 'peek', label: t('development.database.query.peek_title'), icon: <Table2 size={13} />, onSelect: () => { setMoreOpen(false); setPeekOpen(true) } },
               { id: 'format', label: t('development.database.query.format'), icon: <Wand2 size={13} />, onSelect: () => { setMoreOpen(false); void format() } },
-              { id: 'clear', label: t('development.database.query.clear_results'), icon: <Eraser size={13} />, disabled: results.length === 0, onSelect: () => { setMoreOpen(false); setResults([]); setError(null) } },
+              { id: 'clear', label: t('development.database.query.clear_results'), icon: <Eraser size={13} />, disabled: results.length === 0, onSelect: () => { setMoreOpen(false); clearResults() } },
               { id: 'history', label: t('development.database.query.history'), icon: <History size={13} />, separatorBefore: true, onSelect: () => { setMoreOpen(false); setHistoryOpen(true) } },
               { id: 'saved', label: t('development.database.query.saved_queries'), icon: <Bookmark size={13} />, onSelect: () => { setMoreOpen(false); setSavedOpen(true) } },
             ]}
@@ -691,7 +1067,7 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
               onChange={setSql}
               schema={namespace}
               ariaLabel={t('development.database.query.editor_label')}
-              onExecute={(text) => void execute(text)}
+              onExecute={(text) => { if (!capabilityLimitReason) void execute(text) }}
               onFormat={() => void format()}
               onCursorChange={(line, column) => setCursor({ line, column })}
               className="h-full min-h-0"
@@ -718,30 +1094,11 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
                   <Input
                     value={String(placeholderValues[name] ?? '')}
                     onChange={(event) => setPlaceholderValues((current) => ({ ...current, [name]: event.target.value }))}
-                    onKeyDown={(event) => { if (isImeComposing(event)) return; if (isEnterKey(event)) void execute() }}
+                    onKeyDown={(event) => { if (isImeComposing(event) || capabilityLimitReason) return; if (isEnterKey(event)) void execute() }}
                     placeholder={t('development.database.query.placeholder_value')}
                     className="h-7 w-36 text-[length:var(--text-11)]"
                   />
                 </label>
-              ))}
-            </div>
-          )}
-          {fileRun && (
-            <div className="shrink-0 space-y-1 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-1.5">
-              <div className="flex items-center gap-2 text-[length:var(--text-11)] text-[var(--text-tertiary)]" role="status">
-                {fileRunning && <Loader2 size={12} className="animate-spin text-[var(--accent)]" />}
-                <span className="min-w-0 flex-1 truncate">{t('development.database.query.file_progress', { name: fileRun.name, done: fileRun.done, total: fileRun.total })}</span>
-                {fileRunning && (
-                  <Button variant="ghost" size="sm" onClick={() => { fileCancel.current = true }}>{t('development.database.query.file_stop')}</Button>
-                )}
-                {!fileRunning && (
-                  <Button variant="ghost" size="sm" onClick={() => setFileRun(null)}>{t('development.database.common.clear')}</Button>
-                )}
-              </div>
-              {fileRun.failed.slice(0, 5).map((failure) => (
-                <div key={failure.index} className="truncate text-[length:var(--text-11)] text-[var(--danger)]" title={failure.sql}>
-                  #{failure.index} · {failure.message}
-                </div>
               ))}
             </div>
           )}
@@ -777,18 +1134,24 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
                   {t('development.database.grid.show_sql')}
                 </Button>
               )}
-              {active && <ExportPanel columns={active.columns} rows={filteredRows} tableName={resultTableName(executedSql) ?? t('development.database.query.result_name', { n: activeResult + 1 })} selectedRows={selectedRows} truncated={Boolean(active.truncated)} />}
+              {active && <ExportPanel columns={active.columns} rows={filteredRows} pageRows={active.rows} tableName={resultTableName(executedSql) ?? t('development.database.query.result_name', { n: activeResult + 1 })} selectedRows={selectedRows} truncated={Boolean(active.truncated)} />}
               {active && <AggregatePanel columns={active.columns} rows={filteredRows} selectedRows={selectedRows} />}
               {active?.truncated && (
                 <span className="shrink-0 rounded bg-[var(--warning-soft)] px-1.5 py-0.5 text-[length:var(--text-11)] text-[var(--warning)]">
-                  {t('development.database.query.truncated', { rows: MAX_QUERY_ROWS, size: MAX_QUERY_BYTES / (1024 * 1024) })}
+                  {t('development.database.query.truncated', { rows: capabilities.maxResultRows, size: capabilities.maxResultBytes / (1024 * 1024) })}
+                </span>
+              )}
+              {queryInsights?.slow && (
+                <span role="status" className="shrink-0 rounded bg-[var(--warning-soft)] px-1.5 py-0.5 text-[length:var(--text-11)] text-[var(--warning)]">
+                  {t('development.database.query.slow')}
                 </span>
               )}
               {active && (
-                <span className="shrink-0 pl-2 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                <span data-query-metrics className="shrink-0 pl-2 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
                   {filteredRows.length.toLocaleString()} {t('development.database.query.rows')} · {active.durationMs}{t('development.database.query.ms')}
-                  {typeof active.meta?.rows_read === 'number' && <> · {t('development.database.query.rows_read', { count: active.meta.rows_read as number })}</>}
-                  {typeof active.meta?.rows_written === 'number' && (active.meta.rows_written as number) > 0 && <> · {t('development.database.query.rows_written', { count: active.meta.rows_written as number })}</>}
+                  {rowsRead !== null && <> · {t('development.database.query.rows_read', { count: rowsRead })}</>}
+                  {rowsWritten !== null && <> · {t('development.database.query.rows_written', { count: rowsWritten })}</>}
+                  {changes !== null && <> · {t('development.database.query.affected', { count: changes })}</>}
                 </span>
               )}
             </div>
@@ -830,7 +1193,7 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
             <div className="absolute inset-0">
               {active ? (
                 isExplainPlanResult(active.columns) ? (
-                  <ExplainPlanView rows={toExplainPlanRows(active.rows)} className="h-full" />
+                  <ExplainPlanView rows={toExplainPlanRows(active.rows)} sql={executedSql} className="h-full" />
                 ) : (
                   <ResultGrid
                     columns={active.columns}
@@ -846,7 +1209,7 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
                   <span>{running ? t('development.database.query.executing_hint') : t('development.database.query.result_placeholder')}</span>
                   {!running && (
                     <span className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">
-                      {t('development.database.query.row_cap', { rows: MAX_QUERY_ROWS, size: MAX_QUERY_BYTES / (1024 * 1024) })}
+                      {t('development.database.query.row_cap', { rows: capabilities.maxResultRows, size: capabilities.maxResultBytes / (1024 * 1024) })}
                     </span>
                   )}
                 </div>
@@ -867,46 +1230,23 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
         </div>
       </div>
 
-      {anyPanelMounted && (
-        <aside aria-label={t('development.database.query.ai_panel')} className={cn('relative z-20 w-[360px] shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-base)] max-sm:absolute max-sm:inset-y-0 max-sm:right-0 max-sm:w-full', sidePanel ? 'flex' : 'hidden')}>
-          {sidePanel && (
-            <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2">
-              <Segmented
-                value={sidePanel}
-                onChange={(value: 'ai' | 'agent') => setSidePanel(value)}
-                label={t('development.database.query.ai_mode')}
-                options={[
-                  { value: 'ai', label: t('development.database.query.ai') },
-                  { value: 'agent', label: t('development.database.query.agent') },
-                ]}
-                size="sm"
-                className="min-w-0 flex-1"
-              />
-              <IconButton label={t('development.database.query.close_sidebar')} size="sm" onClick={() => setSidePanel(null)}>
-                <X size={14} />
-              </IconButton>
-            </div>
-          )}
-          <div className="min-h-0 flex-1">
-            {panelVisited.ai && (
-              <div className={sidePanel === 'ai' ? 'h-full' : 'hidden'}>
-                <AiSqlPanel
-                  tables={aiTables}
-                  currentSql={sql}
-                  onInsert={insertSql}
-                  onError={onError}
-                  className="h-full"
-                />
-              </div>
-            )}
-            {panelVisited.agent && (
-              <div className={sidePanel === 'agent' ? 'h-full' : 'hidden'}>
-                <AgentPanel className="h-full" onToolComplete={onSchemaChanged} writesBlocked={writesBlocked} />
-              </div>
-            )}
-          </div>
+      {!isMobile && anyPanelMounted && (
+        <aside aria-label={t('development.database.query.ai_panel')} className={cn('relative z-20 w-[360px] shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-base)]', sidePanel ? 'flex' : 'hidden')}>
+          {sidePanelControls}
+          {sidePanelContent}
         </aside>
       )}
+
+      <Drawer
+        open={isMobile && sidePanel !== null}
+        onClose={() => setSidePanel(null)}
+        title={t('development.database.query.ai_panel')}
+        width={360}
+        bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden p-0"
+      >
+        {sidePanelControls}
+        {sidePanelContent}
+      </Drawer>
 
       <ToolbarPanel open={historyOpen} onClose={() => setHistoryOpen(false)} anchor={moreAnchor} label={t('development.database.query.history')} width={340} suspended={settingsOpen}>
         <div className="mb-2 flex items-center gap-1.5">
@@ -950,7 +1290,7 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
             if (!ok) return
             if (!isLocal) await clearHistory(connectionId)
             setHistory([])
-            if (isLocal) writeLocal(`${LOCAL_HISTORY_PREFIX}${connectionId}`, [])
+            if (isLocal) writeJsonPreference(`${LOCAL_HISTORY_PREFIX}${connectionId}`, [])
           })().catch((cause) => onError(cause instanceof Error ? cause.message : String(cause))) }}>
             <Trash2 size={13} />
             {t('development.database.query.clear_history')}
@@ -964,7 +1304,7 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
         ) : groups.map(([group, items]) => (
           <div key={group} className="mb-2">
             <div className="flex items-center gap-1 px-1 py-1">
-              <span className="min-w-0 flex-1 truncate text-[length:var(--text-11)] font-semibold text-[var(--text-tertiary)]">{group} ({items.length})</span>
+              <span data-saved-namespace={group} className="min-w-0 flex-1 truncate text-[length:var(--text-11)] font-semibold text-[var(--text-tertiary)]">{group} ({items.length})</span>
               <IconButton label={t('development.database.query.rename_group')} size="xs" onClick={() => setRenameNamespace({ old: group, value: group })}>
                 <FolderPen size={12} />
               </IconButton>
@@ -974,10 +1314,18 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
             </div>
             {items.map((item) => (
               <div key={item.id} className="flex items-center gap-1">
-                <button type="button" onClick={() => { setSql(item.sql); setSavedOpen(false) }} className="min-w-0 flex-1 truncate rounded px-1.5 py-1 text-left text-[length:var(--text-11)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]">
+                <button type="button" data-saved-query-name={item.name} onClick={() => openSavedQuery(item)} className="min-w-0 flex-1 truncate rounded px-1.5 py-1 text-left text-[length:var(--text-11)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]">
                   {item.name}
                 </button>
-                <IconButton label={t('development.database.query.update_saved')} size="xs" onClick={() => { setEditingSaved(item); setSaveName(item.name); setSaveNamespace(item.namespace || 'default'); setSavedOpen(false); setSaveOpen(true) }}>
+                <IconButton
+                  label={item.isFavorite ? t('development.database.app.unfavorite') : t('development.database.app.favorite')}
+                  size="xs"
+                  onClick={() => toggleSavedFavorite(item)}
+                  className={item.isFavorite ? 'text-[var(--warning)]' : undefined}
+                >
+                  <Star size={12} />
+                </IconButton>
+                <IconButton label={t('development.database.query.update_saved')} size="xs" onClick={() => openSaveQuery(item)}>
                   <Bookmark size={12} />
                 </IconButton>
                 <IconButton label={t('development.database.query.delete_saved')} size="xs" onClick={() => void removeSaved(item)}>
@@ -996,7 +1344,7 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
             <Upload size={13} />
             {t('development.database.query.library_import')}
           </Button>
-          <input ref={libraryInput} type="file" accept=".json" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importLibrary(file) }} />
+          <input ref={libraryInput} type="file" accept=".json" aria-label={t('development.database.query.library_import')} className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importLibrary(file) }} />
         </div>
       </ToolbarPanel>
 
@@ -1014,11 +1362,24 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
       >
         <div className="space-y-3">
           <Field label={t('development.database.query.name')} required>
-            <Input value={saveName} onChange={(event) => setSaveName(event.target.value)} placeholder={t('development.database.query.name_placeholder')} />
+            <Input value={saveName} onChange={(event) => setSaveName(event.target.value)} maxLength={SAVED_QUERY_NAME_MAX_CHARS} placeholder={t('development.database.query.name_placeholder')} />
           </Field>
           <Field label={t('development.database.query.namespace')}>
-            <Input value={saveNamespace} onChange={(event) => setSaveNamespace(event.target.value)} placeholder="default" />
+            <Input value={saveNamespace} onChange={(event) => setSaveNamespace(event.target.value)} maxLength={SAVED_QUERY_NAMESPACE_MAX_CHARS} placeholder="default" />
           </Field>
+          {placeholders.map((name) => (
+            <label key={name} className="flex items-center gap-2">
+              <span className="w-20 shrink-0 truncate font-mono text-[length:var(--text-11)] text-[var(--accent)]">:{name}</span>
+              <Input
+                aria-label={`:${name}`}
+                value={saveParameters[name] ?? ''}
+                onChange={(event) => setSaveParameters((current) => ({ ...current, [name]: event.target.value }))}
+                maxLength={SAVED_QUERY_PARAMETER_MAX_CHARS}
+                placeholder={t('development.database.query.placeholder_value')}
+                className="h-8 text-[length:var(--text-11)]"
+              />
+            </label>
+          ))}
         </div>
       </Modal>
 
@@ -1053,6 +1414,18 @@ export function QueryTab({ driver, connectionId, connectionType, schemaModel, in
           <Input type="number" min={5} max={500} value={String(historyLimited)} onChange={(event) => setHistoryLimited(Number(event.target.value))} />
         </Field>
       </Modal>
+
+      <DatabaseDumpDialog
+        open={restoreOpen}
+        mode="restore"
+        driver={driver}
+        schema={schemaModel}
+        connectionName={driver.label}
+        ensureWritable={ensureWritable}
+        onSchemaChanged={onSchemaChanged}
+        onClose={() => setRestoreOpen(false)}
+        onError={onError}
+      />
     </div>
   )
 }

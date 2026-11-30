@@ -8,7 +8,7 @@ import {
   syncRelationships,
   type DiagramDraft,
 } from '../src/client/features/development/database/diagram'
-import { buildDiagramDdl } from '../src/client/features/development/database/diagram-ddl'
+import { buildDefinitionDdl, buildDiagramDdl } from '../src/client/features/development/database/diagram-ddl'
 import type { DiagramConstraint } from '../src/client/features/development/database/constraints'
 import { parseCreateTable } from '../src/client/features/development/database/schema-parse'
 
@@ -87,17 +87,20 @@ describe('buildDiagramDdl', () => {
     expect(plan.summary.createdTables).toBe(1)
   })
 
-  it('drops tables and warns about dependent views', () => {
+  it('requires manual handling before dropping a table with dependent views', () => {
     const base = schema({
       views: [{ name: 'order_view', sql: 'CREATE VIEW order_view AS SELECT * FROM orders', table: 'orders' }],
     })
     const draft = draftOf(base)
     const next = syncRelationships({ tables: draft.tables.filter((table) => table.id !== 'orders'), relationships: [] })
     const plan = buildDiagramDdl(base, next, { views: base.views })
-    expect(plan.statements).toContain('DROP TABLE "orders";')
+    expect(plan.status).toBe('manual')
+    expect(plan.statements).toEqual([])
+    expect(plan.manualReasons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'unsupported_dependency', target: 'order_view' }),
+    ]))
     expect(plan.warnings).toEqual(expect.arrayContaining([
       expect.objectContaining({ code: 'data_loss_drop_table', target: 'orders' }),
-      expect.objectContaining({ code: 'dropped_table_has_dependents', target: 'orders' }),
     ]))
     expect(plan.summary.droppedTables).toBe(1)
   })
@@ -147,7 +150,8 @@ describe('buildDiagramDdl', () => {
     }))
     const plan = buildDiagramDdl(schema(), draft)
     expect(plan.statements.some((statement) => statement.includes('CREATE TABLE "accounts__rebuild"'))).toBe(true)
-    expect(plan.statements.some((statement) => statement.includes('FROM "users";'))).toBe(true)
+    expect(plan.statements).toContain('ALTER TABLE "users" RENAME TO "accounts";')
+    expect(plan.statements.some((statement) => statement.includes('FROM "accounts";'))).toBe(true)
     expect(plan.statements).toContain('ALTER TABLE "accounts__rebuild" RENAME TO "accounts";')
   })
 
@@ -165,16 +169,17 @@ describe('buildDiagramDdl', () => {
     expect(plan.statements.some((statement) => statement.includes('"user_id" INTEGER'))).toBe(false)
   })
 
-  it('renames columns and maps indexes and copied data', () => {
+  it('uses native column rename instead of rebuilding the table', () => {
     const draft = updateTable(draftOf(), 'users', (table) => ({
       ...table,
       columns: table.columns.map((column) => (column.name === 'email' ? { ...column, name: 'mail' } : column)),
     }))
     const plan = buildDiagramDdl(schema(), draft)
-    expect(plan.statements.some((statement) => statement.includes('INSERT INTO "users__rebuild" ("id", "mail") SELECT "id", "email" FROM "users";'))).toBe(true)
+    expect(plan.statements).toContain('ALTER TABLE "users" RENAME COLUMN "email" TO "mail";')
+    expect(plan.statements.some((statement) => statement.includes('__rebuild'))).toBe(false)
   })
 
-  it('preserves unknown constraints verbatim', () => {
+  it('requires manual handling for constraints that cannot be expressed safely', () => {
     const unknown: DiagramConstraint = { id: 'unknown', kind: 'unknown', raw: 'EXCLUDE USING gist (room WITH =)' }
     const draft = updateTable(draftOf(), 'tags', (table) => ({
       ...table,
@@ -182,9 +187,10 @@ describe('buildDiagramDdl', () => {
       constraints: [...table.constraints, unknown],
     }))
     const plan = buildDiagramDdl(schema(), draft)
-    expect(plan.statements.some((statement) => statement.includes('EXCLUDE USING gist'))).toBe(true)
-    expect(plan.warnings).toEqual(expect.arrayContaining([
-      expect.objectContaining({ code: 'unknown_constraint_preserved' }),
+    expect(plan.status).toBe('manual')
+    expect(plan.statements).toEqual([])
+    expect(plan.manualReasons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'unsupported_definition' }),
     ]))
   })
 
@@ -269,5 +275,193 @@ describe('buildDiagramDdl', () => {
     const tags = findTable(draft, 'tags')!
     expect(buildRelationships(draft.tables).length).toBe(1)
     expect(tags.constraints).toHaveLength(0)
+  })
+
+  it('edits expression and partial indexes as one validated raw SQL statement', () => {
+    const base = schema({
+      indexes: [{
+        name: 'idx_orders_code',
+        unique: false,
+        columns: [],
+        origin: 'c',
+        table: 'orders',
+        sql: 'CREATE INDEX idx_orders_code ON orders (lower(code) COLLATE NOCASE DESC) WHERE code IS NOT NULL',
+      }],
+    })
+    const draft = updateTable(draftOf(base), 'orders', (table) => ({
+      ...table,
+      indexes: table.indexes.map((index) => ({
+        ...index,
+        unique: true,
+        raw: 'CREATE UNIQUE INDEX idx_orders_code ON orders (lower(code) COLLATE BINARY DESC) WHERE code IS NOT NULL',
+      })),
+    }))
+    const plan = buildDiagramDdl(base, draft)
+    expect(plan.status).toBe('ready')
+    expect(plan.statements).toContain('DROP INDEX "idx_orders_code";')
+    expect(plan.statements).toContain(
+      'CREATE UNIQUE INDEX idx_orders_code ON orders (lower(code) COLLATE BINARY DESC) WHERE code IS NOT NULL;',
+    )
+    expect(plan.statements.some((statement) => statement.includes('__rebuild'))).toBe(false)
+  })
+
+  it.each([
+    'CREATE INDEX idx_bad ON tags (name); DROP TABLE users;',
+    'CREATE INDEX idx_bad ON users (email)',
+    'CREATE INDEX other_name ON tags (name)',
+  ])('requires manual handling for unsafe raw index SQL: %s', (sql) => {
+    const draft = updateTable(draftOf(), 'tags', (table) => ({
+      ...table,
+      indexes: [{ id: 'bad', name: 'idx_bad', unique: false, columns: ['name'], raw: sql }],
+    }))
+    const plan = buildDiagramDdl(schema(), draft)
+    expect(plan.status).toBe('manual')
+    expect(plan.statements).toEqual([])
+    expect(plan.manualReasons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'unsupported_definition', target: 'tags.idx_bad' }),
+    ]))
+  })
+
+  it('preserves generated columns and strict table options through an unrelated rebuild', () => {
+    const original = table(`CREATE TABLE metrics (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      amount INTEGER NOT NULL,
+      doubled INTEGER GENERATED ALWAYS AS (amount * 2) STORED,
+      label TEXT COLLATE NOCASE CHECK (label <> '')
+    ) STRICT`)
+    const base = schema({ tables: [original] })
+    const draft = updateTable(draftOf(base), 'metrics', (table) => ({
+      ...table,
+      columns: [...table.columns, {
+        id: 'new-note', name: 'note', type: 'TEXT', notNull: false, pk: false, pkPosition: 0,
+        default: null, unique: false, check: null, collate: null, generated: null, autoIncrement: false,
+      }],
+    }))
+    const plan = buildDiagramDdl(base, draft)
+    expect(plan.status).toBe('ready')
+    const create = plan.statements.find((statement) => statement.includes('metrics__rebuild'))
+    expect(create).toContain('AUTOINCREMENT')
+    expect(create).toContain('GENERATED ALWAYS AS (amount * 2) STORED')
+    expect(create).toContain('COLLATE NOCASE')
+    expect(create).toContain('STRICT')
+    expect(plan.statements.some((statement) => /INSERT INTO .*doubled/.test(statement))).toBe(false)
+  })
+
+  it('preserves WITHOUT ROWID when rebuilding a table', () => {
+    const original = table('CREATE TABLE memberships (user_id INTEGER, tenant_id INTEGER, PRIMARY KEY (user_id, tenant_id)) WITHOUT ROWID')
+    const base = schema({ tables: [original] })
+    const draft = updateTable(draftOf(base), 'memberships', (table) => ({
+      ...table,
+      columns: table.columns.map((column) => column.name === 'tenant_id' ? { ...column, notNull: true } : column),
+    }))
+    const plan = buildDiagramDdl(base, draft)
+    expect(plan.status).toBe('ready')
+    expect(plan.statements.find((statement) => statement.includes('memberships__rebuild'))).toContain('WITHOUT ROWID')
+  })
+
+  it.each(['add', 'remove'])('requires manual handling when changing a column to or from generated: %s', (direction) => {
+    const original = table(direction === 'remove'
+      ? 'CREATE TABLE metrics (id INTEGER PRIMARY KEY, amount INTEGER, doubled INTEGER GENERATED ALWAYS AS (amount * 2) STORED)'
+      : 'CREATE TABLE metrics (id INTEGER PRIMARY KEY, amount INTEGER, doubled INTEGER)')
+    const base = schema({ tables: [original] })
+    const draft = updateTable(draftOf(base), 'metrics', (table) => ({
+      ...table,
+      columns: table.columns.map((column) => column.name === 'doubled'
+        ? { ...column, generated: direction === 'add' ? '(amount * 2) STORED' : null }
+        : column),
+    }))
+    const plan = buildDiagramDdl(base, draft)
+    expect(plan.status).toBe('manual')
+    expect(plan.statements).toEqual([])
+    expect(plan.manualReasons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'unsupported_definition', target: 'metrics.doubled' }),
+    ]))
+  })
+
+  it('rejects generated primary keys and invalid AUTOINCREMENT placements before execution', () => {
+    const base = schema({ tables: [table('CREATE TABLE metrics (id INTEGER PRIMARY KEY, amount INTEGER)')] })
+    const generatedKey = updateTable(draftOf(base), 'metrics', (table) => ({
+      ...table,
+      columns: table.columns.map((column) => column.name === 'amount'
+        ? { ...column, pk: true, pkPosition: 2, generated: '(id + 1)' }
+        : column),
+    }))
+    expect(buildDiagramDdl(base, generatedKey).status).toBe('manual')
+
+    const invalidAutoIncrement = updateTable(draftOf(base), 'metrics', (table) => ({
+      ...table,
+      columns: table.columns.map((column) => column.name === 'amount'
+        ? { ...column, pk: true, pkPosition: 2, autoIncrement: true }
+        : column),
+    }))
+    const plan = buildDiagramDdl(base, invalidAutoIncrement)
+    expect(plan.status).toBe('manual')
+    expect(plan.statements).toEqual([])
+  })
+})
+
+describe('buildDefinitionDdl', () => {
+  it('previews view and trigger creation, replacement and deletion', () => {
+    const base = schema({
+      views: [{ name: 'user_view', sql: 'CREATE VIEW user_view AS SELECT id FROM users' }],
+      triggers: [{ name: 'user_trigger', sql: 'CREATE TRIGGER user_trigger AFTER INSERT ON users BEGIN SELECT 1; END', table: 'users' }],
+    })
+    const create = buildDefinitionDdl(base, {
+      kind: 'view', name: 'active_users', sql: 'CREATE VIEW active_users AS SELECT id FROM users WHERE id > 0',
+    })
+    expect(create.status).toBe('ready')
+    expect(create.statements).toEqual(['BEGIN;', 'CREATE VIEW active_users AS SELECT id FROM users WHERE id > 0;', 'COMMIT;'])
+
+    const replace = buildDefinitionDdl(base, {
+      kind: 'trigger', previousName: 'user_trigger', name: 'user_trigger',
+      sql: 'CREATE TRIGGER user_trigger BEFORE INSERT ON users BEGIN SELECT 2; END',
+    })
+    expect(replace.statements).toEqual([
+      'BEGIN;', 'DROP TRIGGER "user_trigger";',
+      'CREATE TRIGGER user_trigger BEFORE INSERT ON users BEGIN SELECT 2; END;', 'COMMIT;',
+    ])
+
+    const remove = buildDefinitionDdl(base, { kind: 'view', previousName: 'user_view' })
+    expect(remove.statements).toEqual(['BEGIN;', 'DROP VIEW "user_view";', 'COMMIT;'])
+  })
+
+  it.each([
+    { kind: 'view' as const, name: 'bad', sql: 'CREATE VIEW bad AS SELECT 1; DROP TABLE users;' },
+    { kind: 'trigger' as const, name: 'bad', sql: 'CREATE TABLE bad (id INTEGER)' },
+    { kind: 'view' as const, name: 'user_view', sql: 'CREATE VIEW user_view AS SELECT 1' },
+  ])('requires manual handling for invalid or conflicting definitions: %j', (input) => {
+    const base = schema({ views: [{ name: 'user_view', sql: 'CREATE VIEW user_view AS SELECT id FROM users' }] })
+    const plan = buildDefinitionDdl(base, input)
+    expect(plan.status).toBe('manual')
+    expect(plan.statements).toEqual([])
+    expect(plan.manualReasons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'unsupported_definition' }),
+    ]))
+  })
+
+  it('requires manual handling when a deleted or replaced view has dependents', () => {
+    const base = schema({
+      views: [
+        { name: 'user_view', sql: 'CREATE VIEW user_view AS SELECT id FROM users' },
+        { name: 'user_ids', sql: 'CREATE VIEW user_ids AS SELECT id FROM user_view' },
+      ],
+      triggers: [{
+        name: 'user_view_insert',
+        sql: 'CREATE TRIGGER user_view_insert INSTEAD OF INSERT ON user_view BEGIN SELECT 1; END',
+        table: 'user_view',
+      }],
+    })
+    for (const input of [
+      { kind: 'view' as const, previousName: 'user_view' },
+      { kind: 'view' as const, previousName: 'user_view', name: 'user_view', sql: 'CREATE VIEW user_view AS SELECT email FROM users' },
+    ]) {
+      const plan = buildDefinitionDdl(base, input)
+      expect(plan.status).toBe('manual')
+      expect(plan.statements).toEqual([])
+      expect(plan.manualReasons).toEqual(expect.arrayContaining([
+        expect.objectContaining({ code: 'unsupported_dependency', target: 'user_ids' }),
+        expect.objectContaining({ code: 'unsupported_dependency', target: 'user_view_insert' }),
+      ]))
+    }
   })
 })

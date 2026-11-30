@@ -1,6 +1,10 @@
 import { z } from 'zod'
 import {
   EXPORT_FORMATS,
+  INKSTONE_BLOB_KEY,
+  INKSTONE_INT64_KEY,
+  SQLITE_INT64_MAX,
+  SQLITE_INT64_MIN,
   HISTORY_LIMIT_MAX,
   HISTORY_LIMIT_MIN,
   MAX_AI_MESSAGE_CHARS,
@@ -11,6 +15,8 @@ import {
   MAX_SAVED_SQL_LENGTH,
   MAX_SQL_LENGTH,
   MAX_TRANSACTION_STATEMENTS,
+  type DatabaseParam,
+  type EncodedDatabaseParam,
 } from './types'
 
 export const DATABASE_ID_RE = /^[0-9a-hjkmnp-tv-z]{26}$/
@@ -22,7 +28,131 @@ const AccountIdSchema = z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_-]+$
 const D1DatabaseIdSchema = z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9-]+$/, 'Invalid database id')
 const TursoUrlSchema = z.string().trim().min(1).max(2_048)
 const SecretSchema = z.string().min(1).max(4_096)
-const ParamsSchema = z.array(z.unknown()).max(1_000)
+
+const Base64Schema = z.string().regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/).refine((value) => {
+  try {
+    return btoa(atob(value)) === value
+  } catch {
+    return false
+  }
+}, 'Invalid base64')
+
+const Int64TextSchema = z.string().regex(/^-?(?:0|[1-9]\d*)$/).refine((value) => {
+  const parsed = BigInt(value)
+  return parsed >= SQLITE_INT64_MIN && parsed <= SQLITE_INT64_MAX && parsed.toString() === value
+}, 'Expected a signed 64-bit integer')
+
+const InkstoneBlobSchema = z.object({ [INKSTONE_BLOB_KEY]: Base64Schema }).strict()
+const InkstoneInt64Schema = z.object({ [INKSTONE_INT64_KEY]: Int64TextSchema }).strict()
+const SqliteInt64Schema = z.bigint().refine(
+  (value) => value >= SQLITE_INT64_MIN && value <= SQLITE_INT64_MAX,
+  'Expected a signed 64-bit integer',
+)
+
+export const DatabaseParamSchema = z.union([
+  z.null(),
+  z.string(),
+  z.number().finite(),
+  z.boolean(),
+  SqliteInt64Schema,
+  z.instanceof(Uint8Array),
+  InkstoneBlobSchema,
+  InkstoneInt64Schema,
+  z.undefined(),
+])
+
+export const EncodedDatabaseParamSchema = z.union([
+  z.null(),
+  z.string(),
+  z.number().finite(),
+  z.boolean(),
+  InkstoneBlobSchema,
+  InkstoneInt64Schema,
+])
+
+export const ParamsSchema = z.array(DatabaseParamSchema).max(1_000).transform(normalizeDatabaseParams)
+export const EncodedDatabaseParamsSchema = z.array(EncodedDatabaseParamSchema).max(1_000)
+
+const BASE64_CHUNK_BYTES = 32_768
+
+function encodeBase64(bytes: Uint8Array): string {
+  let binary = ''
+  for (let offset = 0; offset < bytes.byteLength; offset += BASE64_CHUNK_BYTES) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + BASE64_CHUNK_BYTES))
+  }
+  return btoa(binary)
+}
+
+function decodeBase64(value: string): Uint8Array {
+  const binary = atob(value)
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0))
+}
+
+function parameterError(index: number, error: unknown): Error {
+  const detail = error instanceof z.ZodError ? error.issues[0]?.message ?? 'Invalid value' : String(error)
+  return new Error(`Invalid database parameter at index ${index}: ${detail}`, { cause: error })
+}
+
+export function encodeDatabaseParam(value: unknown): EncodedDatabaseParam {
+  const parsed = DatabaseParamSchema.parse(value)
+  if (parsed === undefined || parsed === null) return null
+  if (typeof parsed === 'bigint') return { [INKSTONE_INT64_KEY]: parsed.toString() }
+  if (parsed instanceof Uint8Array) return { [INKSTONE_BLOB_KEY]: encodeBase64(parsed) }
+  if (typeof parsed === 'object') {
+    if (INKSTONE_BLOB_KEY in parsed) return { [INKSTONE_BLOB_KEY]: parsed[INKSTONE_BLOB_KEY] }
+    if (INKSTONE_INT64_KEY in parsed) return { [INKSTONE_INT64_KEY]: parsed[INKSTONE_INT64_KEY] }
+  }
+  return parsed
+}
+
+export function encodeDatabaseParams(params: readonly unknown[]): EncodedDatabaseParam[] {
+  if (!Array.isArray(params)) throw new Error('Database parameters must be an array.')
+  return params.map((value, index) => {
+    try {
+      return encodeDatabaseParam(value)
+    } catch (error) {
+      throw parameterError(index, error)
+    }
+  })
+}
+
+export function decodeDatabaseParam(value: unknown): DatabaseParam {
+  const parsed = EncodedDatabaseParamSchema.parse(value)
+  if (parsed !== null && typeof parsed === 'object') {
+    if (INKSTONE_BLOB_KEY in parsed) return decodeBase64(parsed[INKSTONE_BLOB_KEY])
+    if (INKSTONE_INT64_KEY in parsed) return BigInt(parsed[INKSTONE_INT64_KEY])
+  }
+  return parsed
+}
+
+export function decodeDatabaseParams(params: readonly unknown[]): DatabaseParam[] {
+  if (!Array.isArray(params)) throw new Error('Database parameters must be an array.')
+  return params.map((value, index) => {
+    try {
+      return decodeDatabaseParam(value)
+    } catch (error) {
+      throw parameterError(index, error)
+    }
+  })
+}
+
+export function normalizeDatabaseParam(value: unknown): DatabaseParam {
+  const parsed = DatabaseParamSchema.parse(value)
+  if (parsed === undefined || parsed === null) return null
+  if (typeof parsed === 'bigint' || parsed instanceof Uint8Array) return parsed
+  return decodeDatabaseParam(parsed)
+}
+
+export function normalizeDatabaseParams(params: readonly unknown[]): DatabaseParam[] {
+  if (!Array.isArray(params)) throw new Error('Database parameters must be an array.')
+  return params.map((value, index) => {
+    try {
+      return normalizeDatabaseParam(value)
+    } catch (error) {
+      throw parameterError(index, error)
+    }
+  })
+}
 
 export const CreateConnectionSchema = z.discriminatedUnion('type', [
   z.object({

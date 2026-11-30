@@ -1,4 +1,5 @@
 import type { DiagramPosition, DiagramPositions } from './diagram'
+import { readTextPreference, writeTextPreference } from './preferences'
 
 export interface DiagramLayoutStore {
   getItem(key: string): string | null
@@ -14,7 +15,11 @@ const FALLBACK_CONNECTION_KEY = 'default'
 export const MAX_DIAGRAM_POSITIONS = 500
 
 function defaultStorage(): DiagramLayoutStore | null {
-  return typeof localStorage !== 'undefined' ? localStorage : null
+  if (typeof localStorage === 'undefined') return null
+  return {
+    getItem: readTextPreference,
+    setItem: writeTextPreference,
+  }
 }
 
 function sanitizeConnectionKey(connectionKey: string): string {

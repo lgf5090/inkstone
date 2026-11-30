@@ -1,6 +1,13 @@
 import { CLIENT_HEADER } from '@shared/constants'
+import { encodeDatabaseParams } from '@shared/development/database/schemas'
 import type {
   D1DatabaseInfo,
+  D1DatabasePage,
+  D1RestoreResult,
+  D1SqlExportResult,
+  D1SqlImportResult,
+  D1TimeTravelInfo,
+  D1TransferResult,
   DatabaseConnectionInput,
   DatabaseConnectionPatch,
   DatabaseConnectionView,
@@ -11,6 +18,13 @@ import type {
   QueryResult,
   QueryStatement,
   SavedQuery,
+  TursoDatabaseCreateInput,
+  TursoPlatformAccessInput,
+  TursoPlatformCreateResult,
+  TursoPlatformOverview,
+  TursoPlatformToken,
+  TursoPlatformTokenCreateInput,
+  TursoPlatformTokenCreateResult,
 } from '@shared/development/database/types'
 import { ApiError, request, routeApiError, type RequestOptions } from '../../../lib/api'
 import { getLocale, t } from '../../../lib/i18n'
@@ -116,6 +130,195 @@ export async function listD1Databases(input: {
   return data.databases ?? []
 }
 
+export interface D1DatabaseListInput {
+  accountId?: string
+  apiToken?: string
+  connectionId?: string
+  page?: number
+  perPage?: number
+  name?: string
+}
+
+export function listD1DatabasePage(input: D1DatabaseListInput): Promise<D1DatabasePage> {
+  return requestData<D1DatabasePage>('/d1/database-page', { method: 'POST', body: input })
+}
+
+export function createD1Database(
+  connectionId: string,
+  name: string,
+  adHoc?: { accountId: string; apiToken: string },
+): Promise<D1DatabaseInfo> {
+  return requestData<D1DatabaseInfo>('/d1/databases/create', {
+    method: 'POST',
+    body: {
+      ...(connectionId ? { connectionId } : adHoc),
+      name,
+    },
+  })
+}
+
+export async function deleteD1Database(connectionId: string, databaseId: string): Promise<void> {
+  await requestData<unknown>('/d1/databases/delete', {
+    method: 'POST',
+    body: { connectionId, databaseId, confirmDelete: true },
+  })
+}
+
+export function getD1TimeTravelInfo(connectionId: string, timestamp?: string): Promise<D1TimeTravelInfo> {
+  return requestData<D1TimeTravelInfo>('/d1/time-travel', {
+    method: 'POST',
+    body: { connectionId, ...(timestamp ? { timestamp } : {}) },
+  })
+}
+
+export function restoreD1TimeTravel(connectionId: string, bookmark: string): Promise<D1RestoreResult> {
+  return requestData<D1RestoreResult>('/d1/time-travel/restore', {
+    method: 'POST',
+    body: { connectionId, bookmark, confirmDestructive: true },
+  })
+}
+
+export function getTursoPlatformOverview(input: TursoPlatformAccessInput): Promise<TursoPlatformOverview> {
+  return requestData<TursoPlatformOverview>('/turso/platform/databases', { method: 'POST', body: input })
+}
+
+export function createTursoDatabase(input: TursoDatabaseCreateInput): Promise<TursoPlatformCreateResult> {
+  return requestData<TursoPlatformCreateResult>('/turso/platform/databases/create', { method: 'POST', body: input })
+}
+
+export async function deleteTursoDatabase(input: TursoPlatformAccessInput & { name: string; confirmation: string }): Promise<void> {
+  await requestData<unknown>('/turso/platform/databases/delete', { method: 'POST', body: input })
+}
+
+export function createTursoDatabaseToken(input: TursoPlatformAccessInput & {
+  databaseName: string
+  authorization?: 'full-access' | 'read-only'
+  expiration?: string
+}): Promise<{ token: string }> {
+  return requestData<{ token: string }>('/turso/platform/databases/token', { method: 'POST', body: input })
+}
+
+export function listTursoPlatformTokens(input: TursoPlatformAccessInput): Promise<TursoPlatformToken[]> {
+  return requestData<TursoPlatformToken[]>('/turso/platform/tokens', { method: 'POST', body: input })
+}
+
+export function createTursoPlatformToken(input: TursoPlatformTokenCreateInput): Promise<TursoPlatformTokenCreateResult> {
+  return requestData<TursoPlatformTokenCreateResult>('/turso/platform/tokens/create', { method: 'POST', body: input })
+}
+
+export async function revokeTursoPlatformToken(input: TursoPlatformAccessInput & { tokenId: string }): Promise<void> {
+  await requestData<unknown>('/turso/platform/tokens/revoke', { method: 'POST', body: input })
+}
+
+export function saveTursoPlatformCredentials(
+  connectionId: string,
+  organization: string,
+  platformToken: string,
+): Promise<{ configured: true; organization: string }> {
+  return requestData<{ configured: true; organization: string }>('/turso/platform/credentials', {
+    method: 'PUT',
+    body: { connectionId, organization, platformToken },
+  })
+}
+
+export function updateTursoConnectionCredentials(
+  connectionId: string,
+  input: { name?: string; tursoUrl?: string; databaseToken: string },
+): Promise<DatabaseConnectionView> {
+  return requestData<DatabaseConnectionView>(`/turso/connections/${encodeURIComponent(connectionId)}/credentials`, {
+    method: 'PATCH',
+    body: input,
+  })
+}
+
+const D1_TRANSFER_POLL_INTERVAL_MS = 2_000
+const MAX_D1_TRANSFER_POLLS = 120
+
+function abortError(signal?: AbortSignal): unknown {
+  return signal?.reason ?? new DOMException('The operation was aborted', 'AbortError')
+}
+
+function waitForD1TransferPoll(signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(abortError(signal))
+  return new Promise((resolve, reject) => {
+    const finish = (): void => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }
+    const onAbort = (): void => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+      reject(abortError(signal))
+    }
+    const timer = setTimeout(finish, D1_TRANSFER_POLL_INTERVAL_MS)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+function completedD1Transfer(result: D1TransferResult): D1TransferResult {
+  if (result.status === 'error') {
+    throw new ApiError(502, 'd1_transfer_failed', result.error || 'The Cloudflare D1 transfer failed')
+  }
+  return result
+}
+
+export async function exportD1Sql(connectionId: string, signal?: AbortSignal): Promise<D1SqlExportResult> {
+  let currentBookmark: string | undefined
+  for (let attempt = 0; attempt < MAX_D1_TRANSFER_POLLS; attempt += 1) {
+    const result = completedD1Transfer(await requestData<D1TransferResult>('/d1/export', {
+      method: 'POST',
+      body: { connectionId, ...(currentBookmark ? { currentBookmark } : {}) },
+      signal,
+    }))
+    if (result.status === 'complete') {
+      if (!result.filename || !result.signedUrl) {
+        throw new ApiError(502, 'invalid_response', 'The server returned an incomplete D1 export.')
+      }
+      return {
+        filename: result.filename,
+        signedUrl: result.signedUrl,
+        expiresInSeconds: 3_600,
+      }
+    }
+    currentBookmark = result.currentBookmark
+    if (!currentBookmark) {
+      throw new ApiError(502, 'invalid_response', 'The server returned a D1 export without its job bookmark.')
+    }
+    if (attempt + 1 < MAX_D1_TRANSFER_POLLS) await waitForD1TransferPoll(signal)
+  }
+  throw new ApiError(0, 'request_timeout', t('api.request_timed_out'))
+}
+
+export async function importD1Sql(
+  connectionId: string,
+  sql: string,
+  signal?: AbortSignal,
+): Promise<D1SqlImportResult> {
+  let result = completedD1Transfer(await requestData<D1TransferResult>('/d1/import', {
+    method: 'POST',
+    body: { connectionId, sql, confirmImport: true },
+    signal,
+  }))
+  for (let attempt = 0; result.status === 'pending' && attempt < MAX_D1_TRANSFER_POLLS; attempt += 1) {
+    if (!result.currentBookmark) {
+      throw new ApiError(502, 'invalid_response', 'The server returned a D1 import without its job bookmark.')
+    }
+    await waitForD1TransferPoll(signal)
+    result = completedD1Transfer(await requestData<D1TransferResult>('/d1/import/poll', {
+      method: 'POST',
+      body: { connectionId, currentBookmark: result.currentBookmark },
+      signal,
+    }))
+  }
+  if (result.status === 'pending') {
+    throw new ApiError(0, 'request_timeout', t('api.request_timed_out'))
+  }
+  return {
+    ...(result.finalBookmark ? { finalBookmark: result.finalBookmark } : {}),
+    ...(result.numQueries === undefined ? {} : { numQueries: result.numQueries }),
+  }
+}
+
 export interface ConnectionTestResult {
   ok: boolean
   latencyMs: number
@@ -132,19 +335,28 @@ export function testConnection(input: {
   return requestData<ConnectionTestResult>('/connections/test', { method: 'POST', body: input })
 }
 
+function encodeStatements(statements: readonly QueryStatement[]): QueryStatement[] {
+  return statements.map((statement) => ({
+    sql: statement.sql,
+    ...(statement.params === undefined ? {} : { params: encodeDatabaseParams(statement.params) }),
+  }))
+}
+
 export function runQuery(
   connectionId: string,
   sql: string,
   params: unknown[] = [],
   recordHistory = false,
   confirmProduction = false,
+  signal?: AbortSignal,
 ): Promise<QueryResult> {
   return requestData<QueryResult>('/query', {
     method: 'POST',
+    signal,
     body: {
       connectionId,
       sql,
-      params,
+      params: encodeDatabaseParams(params),
       ...(recordHistory ? { recordHistory: true } : {}),
       ...(confirmProduction ? { confirmProduction: true } : {}),
     },
@@ -156,12 +368,14 @@ export async function runBatch(
   statements: QueryStatement[],
   recordHistory = false,
   confirmProduction = false,
+  signal?: AbortSignal,
 ): Promise<QueryResult[]> {
   const data = await requestData<{ results?: QueryResult[] }>('/query/batch', {
     method: 'POST',
+    signal,
     body: {
       connectionId,
-      statements,
+      statements: encodeStatements(statements),
       ...(recordHistory ? { recordHistory: true } : {}),
       ...(confirmProduction ? { confirmProduction: true } : {}),
     },
@@ -173,12 +387,14 @@ export async function runTransaction(
   connectionId: string,
   statements: QueryStatement[],
   confirmProduction = false,
+  signal?: AbortSignal,
 ): Promise<void> {
   await requestData<{ statements?: number }>('/query/transaction', {
     method: 'POST',
+    signal,
     body: {
       connectionId,
-      statements,
+      statements: encodeStatements(statements),
       ...(confirmProduction ? { confirmProduction: true } : {}),
     },
   })

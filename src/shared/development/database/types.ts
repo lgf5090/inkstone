@@ -1,5 +1,33 @@
 export const DATABASE_CONNECTION_TYPES = ['d1', 'turso'] as const
 export type DatabaseConnectionType = (typeof DATABASE_CONNECTION_TYPES)[number]
+export type DatabaseDriverType = DatabaseConnectionType | 'sqlite'
+export type DatabaseTransactionMode = 'batch' | 'libsql-batch' | 'persistent'
+
+export interface DatabaseCapabilityFlags {
+  readonly canCancelQuery: boolean
+  readonly supportsPersistentTransaction: boolean
+  readonly supportsKeysetPagination: boolean
+  readonly supportsSchemaRebuild: boolean
+  readonly supportsForeignKeyToggle: boolean
+  readonly supportsTimeTravel: boolean
+  readonly supportsBranching: boolean
+  readonly supportsBackupRestore: boolean
+  readonly supportsAttachDatabase: boolean
+  readonly supportsVirtualTables: boolean
+  readonly supportsPersistentStorage: boolean
+}
+
+export type DatabaseCapabilityFlag = keyof DatabaseCapabilityFlags
+
+export interface DatabaseCapabilities extends DatabaseCapabilityFlags {
+  readonly maxSqlBytes: number
+  readonly maxParameters: number
+  readonly maxResultBytes: number
+  readonly maxResultRows: number
+  readonly transactionMode: DatabaseTransactionMode
+  readonly summary: string
+  readonly unavailableReasons: Readonly<Partial<Record<DatabaseCapabilityFlag, string>>>
+}
 
 export const HISTORY_LIMIT_MIN = 5
 export const HISTORY_LIMIT_MAX = 500
@@ -61,10 +89,24 @@ export interface DatabaseConnectionPatch {
 }
 
 export const INKSTONE_BLOB_KEY = '__inkstone_blob__'
+export const INKSTONE_INT64_KEY = '__inkstone_int64__'
 
 export interface InkstoneBlob {
   [INKSTONE_BLOB_KEY]: string
 }
+
+export interface InkstoneInt64 {
+  [INKSTONE_INT64_KEY]: string
+}
+
+export type DatabaseParam = null | string | number | boolean | bigint | Uint8Array
+export type DatabaseParamInput = DatabaseParam | InkstoneBlob | InkstoneInt64 | undefined
+export type EncodedDatabaseParam = null | string | number | boolean | InkstoneBlob | InkstoneInt64
+
+export const D1_MAX_BOUND_PARAMETERS = 100
+export const D1_MAX_SQL_BYTES = 100 * 1024
+export const SQLITE_INT64_MIN = -9223372036854775808n
+export const SQLITE_INT64_MAX = 9223372036854775807n
 
 export interface QueryResult {
   columns: string[]
@@ -87,6 +129,8 @@ export interface SavedQuery {
   sql: string
   namespace: string
   updatedAt: number
+  parameters?: Record<string, string>
+  isFavorite?: boolean
 }
 
 export interface QueryHistoryEntry {
@@ -107,6 +151,88 @@ export interface D1DatabaseInfo {
   name: string
 }
 
+export interface D1DatabasePagination {
+  page: number
+  perPage: number
+  totalCount?: number
+  totalPages?: number
+}
+
+export interface D1DatabasePage {
+  databases: D1DatabaseInfo[]
+  pagination: D1DatabasePagination
+}
+
+export interface D1TimeTravelInfo {
+  supported: boolean
+  reason?: string
+  databaseVersion?: string
+  bookmark?: string
+  retention: { freeDays: number; paidDays: number }
+}
+
+export interface D1RestoreResult {
+  bookmark: string
+  previousBookmark?: string
+  message?: string
+}
+
+export interface D1TransferResult {
+  status: 'pending' | 'complete' | 'error'
+  currentBookmark?: string
+  messages: string[]
+  error?: string
+  filename?: string
+  signedUrl?: string
+  finalBookmark?: string
+  numQueries?: number
+}
+
+export interface D1SqlExportResult {
+  filename: string
+  signedUrl: string
+  expiresInSeconds: number
+}
+
+export interface D1SqlImportResult {
+  finalBookmark?: string
+  numQueries?: number
+}
+
+export const D1_NATIVE_IMPORT_MAX_BYTES = MAX_EXPORT_BYTES
+export const D1_TIME_TRAVEL_RETENTION = { freeDays: 7, paidDays: 30 } as const
+export const D1_PLATFORM_LABEL = 'D1 platform & Time Travel'
+
+export interface D1PlatformCapabilities {
+  readonly listDatabases: boolean
+  readonly createDatabase: boolean
+  readonly deleteDatabase: boolean
+  readonly renameDatabase: boolean
+  readonly timeTravel: boolean
+  readonly nativeSqlExport: boolean
+  readonly nativeSqlImport: boolean
+  readonly maxImportBytes: number
+  readonly unavailableReasons: Readonly<Partial<Record<
+    'listDatabases' | 'createDatabase' | 'deleteDatabase' | 'renameDatabase' | 'timeTravel' | 'nativeSqlExport' | 'nativeSqlImport',
+    string
+  >>>
+}
+
+export const D1_PLATFORM_CAPABILITIES = {
+  listDatabases: true,
+  createDatabase: true,
+  deleteDatabase: true,
+  renameDatabase: false,
+  timeTravel: true,
+  nativeSqlExport: true,
+  nativeSqlImport: true,
+  maxImportBytes: D1_NATIVE_IMPORT_MAX_BYTES,
+  unavailableReasons: {
+    renameDatabase: 'Cloudflare’s documented D1 REST API updates read replication only; database rename is not exposed.',
+    timeTravel: 'Time Travel requires a production D1 database; legacy alpha databases only support the retired snapshot backup API.',
+  },
+} as const satisfies D1PlatformCapabilities
+
 export interface DatabaseExportFile {
   id: string
   filename: string
@@ -114,6 +240,88 @@ export interface DatabaseExportFile {
   size: number
   url: string
   createdAt: number
+}
+
+export const TURSO_PLATFORM_CAPABILITIES = {
+  databaseManagement: true,
+  branching: true,
+  pointInTimeRecovery: true,
+  apiTokenManagement: true,
+  databaseTokenCreation: true,
+} as const
+
+export interface TursoPlatformDatabase {
+  name: string
+  id: string
+  hostname: string
+  group: string
+  primaryRegion: string
+  deleteProtection: boolean
+  blockReads: boolean
+  blockWrites: boolean
+  parent: { id: string; name: string; branchedAt: string } | null
+}
+
+export interface TursoPlatformQuota {
+  plan: string | null
+  used: number
+  limit: number | null
+  limitKnown: boolean
+}
+
+export interface TursoPlatformRetention {
+  pitr: string
+  deletedDatabase: string
+}
+
+export interface TursoPlatformOverview {
+  organization: string
+  databases: TursoPlatformDatabase[]
+  quota: TursoPlatformQuota
+  quotaWarning?: string
+  retention: TursoPlatformRetention
+  requiresNewDatabaseToken: true
+  capabilities: typeof TURSO_PLATFORM_CAPABILITIES
+}
+
+export interface TursoPlatformToken {
+  id: string
+  name: string
+  organization: string
+  group?: string
+  scopes: string[]
+  owner?: { username: string }
+  createdAt: string
+}
+
+export interface TursoPlatformAccessInput {
+  connectionId?: string
+  organization?: string
+  platformToken?: string
+}
+
+export interface TursoDatabaseCreateInput extends TursoPlatformAccessInput {
+  name: string
+  group: string
+  sourceDatabaseName?: string
+  timestamp?: string
+}
+
+export interface TursoPlatformCreateResult {
+  database: TursoPlatformDatabase
+  operation: 'create' | 'branch' | 'pitr'
+  requiresNewDatabaseToken: true
+}
+
+export interface TursoPlatformTokenCreateInput extends TursoPlatformAccessInput {
+  name: string
+  group?: string
+  scopes: string[]
+}
+
+export interface TursoPlatformTokenCreateResult {
+  token: string
+  tokenInfo: TursoPlatformToken
 }
 
 export type DatabaseErrorKind =

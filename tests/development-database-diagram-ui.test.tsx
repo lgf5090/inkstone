@@ -23,7 +23,7 @@ function schema(tables: ParsedTable[] = [USERS, ORDERS]): SchemaModel {
 
 let rendered: RenderedElement | null = null
 
-function mount(tables: ParsedTable[] = [USERS, ORDERS], source = schema(tables)) {
+function mount(tables: ParsedTable[] = [USERS, ORDERS], source = schema(tables), remote = false) {
   const onApplyDdl = vi.fn(async (_statements: string[]) => undefined)
   const ensureWritable = vi.fn(async () => true)
   rendered = renderElement(
@@ -34,6 +34,7 @@ function mount(tables: ParsedTable[] = [USERS, ORDERS], source = schema(tables))
       connectionKey="ui-test"
       ensureWritable={ensureWritable}
       onApplyDdl={onApplyDdl}
+      remote={remote}
     />,
   )
   return { container: rendered.container, onApplyDdl, ensureWritable }
@@ -204,5 +205,25 @@ describe('ErdView edit mode', () => {
     act(() => issueRow!.click())
     const logs = container.querySelector('[data-flow-node="logs"]')
     expect(logs?.getAttribute('aria-current')).toBe('true')
+  })
+
+  it('blocks remote table rebuilds with inbound foreign keys before applying DDL', async () => {
+    const { container, onApplyDdl, ensureWritable } = mount([USERS, ORDERS], schema(), true)
+    enterEdit(container)
+    click(t('development.database.diagram.add_relation'), container)
+    click(t('development.database.diagram.target_table'))
+    act(() => menuItem('orders').click())
+    click(`${t('development.database.diagram.source_columns')} 1`)
+    act(() => menuItem('id').click())
+    click(`${t('development.database.diagram.target_columns')} 1`)
+    act(() => menuItem('id').click())
+    click(t('development.database.diagram.save_relation'))
+    await settle()
+
+    click(t('development.database.diagram.save'), container)
+    await settle()
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    expect(onApplyDdl).not.toHaveBeenCalled()
+    expect(ensureWritable).not.toHaveBeenCalled()
   })
 })

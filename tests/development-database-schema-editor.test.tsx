@@ -30,12 +30,13 @@ function schema(): SchemaModel {
 
 let rendered: RenderedElement | null = null
 
-function mount() {
+function mount(selectedTable: ParsedTable = USERS, driverType: 'sqlite' | 'turso' = 'sqlite', schemaModel: SchemaModel = schema()) {
   const transaction = vi.fn(async () => undefined)
+  const query = vi.fn(async () => ({ columns: [], rows: [], durationMs: 0 }))
   const driver = {
-    type: 'sqlite',
+    type: driverType,
     label: 'test',
-    query: vi.fn(async () => ({ columns: [], rows: [], durationMs: 0 })),
+    query,
     transaction,
     isDirty: () => false,
     markSaved: () => undefined,
@@ -45,14 +46,14 @@ function mount() {
   rendered = renderElement(
     <SchemaEditor
       driver={driver}
-      table={USERS}
-      schemaModel={schema()}
+      table={selectedTable}
+      schemaModel={schemaModel}
       ensureWritable={async () => true}
       onSchemaChanged={onSchemaChanged}
       onError={() => undefined}
     />,
   )
-  return { container: rendered.container, transaction, onSchemaChanged }
+  return { container: rendered.container, transaction, query, onSchemaChanged }
 }
 
 function button(label: string, root: HTMLElement | Document = document.body): HTMLButtonElement {
@@ -70,6 +71,14 @@ function click(label: string, root: HTMLElement | Document = document.body): voi
 function typeInto(input: HTMLInputElement, value: string): void {
   act(() => {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    setter.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+function typeIntoTextarea(input: HTMLTextAreaElement, value: string): void {
+  act(() => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
     setter.call(input, value)
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
@@ -113,6 +122,7 @@ describe('SchemaEditor tabs', () => {
       t('development.database.editor.tab_indexes'),
       t('development.database.editor.tab_foreign_keys'),
       t('development.database.editor.tab_constraints'),
+      t('development.database.app.sql_definition'),
     ])
   })
 
@@ -133,6 +143,81 @@ describe('SchemaEditor tabs', () => {
     click(t('development.database.diagram.execute'))
     await settle()
     expect(transaction).toHaveBeenCalledTimes(1)
+  })
+
+  it('edits expression and partial index SQL and keeps a read-only preview', async () => {
+    const sql = 'CREATE INDEX idx_users_email ON users (lower(email) COLLATE NOCASE DESC) WHERE email IS NOT NULL'
+    const model = schema()
+    model.indexes = [{ name: 'idx_users_email', unique: false, columns: [], origin: 'c', sql, table: 'users' }]
+    const { container } = mount(USERS, 'sqlite', model)
+    click(t('development.database.editor.tab_indexes'), container)
+    expect(container.querySelector('pre')?.textContent).toContain('WHERE email IS NOT NULL')
+    const row = [...container.querySelectorAll('div')].find((entry) => entry.textContent === 'idx_users_email')
+    expect(row).toBeTruthy()
+    click(t('development.database.editor.edit'), row!)
+    const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!
+    const textarea = dialog.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${t('development.database.app.sql_definition')}"]`)
+    expect(textarea?.value).toBe(sql)
+    expect(textarea?.readOnly).toBe(false)
+    typeIntoTextarea(textarea!, 'CREATE UNIQUE INDEX idx_users_email ON users (lower(email) COLLATE BINARY DESC) WHERE email IS NOT NULL')
+    click(t('development.database.index.save'), dialog)
+    await settle()
+
+    click(t('development.database.schema.save_changes'), container)
+    expect(document.body.textContent).toContain('CREATE UNIQUE INDEX idx_users_email ON users (lower(email) COLLATE BINARY DESC) WHERE email IS NOT NULL;')
+  })
+
+  it('shows and preserves generated and table option properties', async () => {
+    const metrics = table(`CREATE TABLE metrics (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      amount INTEGER NOT NULL,
+      doubled INTEGER GENERATED ALWAYS AS (amount * 2) STORED
+    ) STRICT`)
+    mount(metrics, 'sqlite', { tables: [metrics], views: [], triggers: [], indexes: [] })
+    expect(document.body.querySelector(`button[role="checkbox"][aria-label="AUTOINCREMENT id"]`)).toBeTruthy()
+    expect(document.body.querySelector<HTMLInputElement>('input[aria-label="GENERATED doubled"]')?.value).toBe('(amount * 2) STORED')
+    expect(document.body.querySelector('button[role="checkbox"][aria-label="STRICT"]')).toBeTruthy()
+
+    rendered?.unmount()
+    const memberships = table('CREATE TABLE memberships (user_id INTEGER, tenant_id INTEGER, PRIMARY KEY (user_id, tenant_id)) WITHOUT ROWID')
+    mount(memberships, 'sqlite', { tables: [memberships], views: [], triggers: [], indexes: [] })
+    expect(document.body.querySelector('button[role="checkbox"][aria-label="WITHOUT ROWID"]')).toBeTruthy()
+  })
+
+  it('creates a table with generated, AUTOINCREMENT and STRICT options through preview', async () => {
+    const { container, transaction, query } = mount()
+    click(t('development.database.schema.create_table'), container)
+    const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!
+    typeInto(dialog.querySelector<HTMLInputElement>(`input[aria-label="${t('development.database.schema.table_name')}"]`)!, 'metrics')
+    act(() => dialog.querySelector<HTMLButtonElement>('button[role="checkbox"][aria-label="AUTOINCREMENT id"]')!.click())
+    act(() => dialog.querySelector<HTMLButtonElement>('button[role="checkbox"][aria-label="STRICT"]')!.click())
+    typeInto(dialog.querySelector<HTMLInputElement>('input[aria-label="GENERATED name"]')!, "(upper('x')) VIRTUAL")
+    click(t('development.database.schema.create'), dialog)
+    await settle()
+    expect(document.body.textContent).toContain('AUTOINCREMENT')
+    expect(document.body.textContent).toContain("GENERATED ALWAYS AS (upper('x')) VIRTUAL")
+    expect(document.body.textContent).toContain('STRICT')
+    expect(transaction).not.toHaveBeenCalled()
+    expect(query).not.toHaveBeenCalled()
+  })
+
+  it('previews table deletion and blocks it when a view depends on the table', async () => {
+    const independent = mount()
+    click(t('development.database.schema.drop_table'), independent.container)
+    await settle()
+    expect(document.body.textContent).toContain('DROP TABLE "users";')
+    expect(independent.query).not.toHaveBeenCalled()
+    expect(independent.transaction).not.toHaveBeenCalled()
+    click(t('development.database.common.cancel'), document.body.querySelector<HTMLElement>('[role="dialog"]')!)
+
+    const model = schema()
+    model.views = [{ name: 'user_view', sql: 'CREATE VIEW user_view AS SELECT id FROM users' }]
+    const dependent = mount(USERS, 'sqlite', model)
+    click(t('development.database.schema.drop_table'), dependent.container)
+    await settle()
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    expect(dependent.query).not.toHaveBeenCalled()
+    expect(dependent.transaction).not.toHaveBeenCalled()
   })
 
   it('adds a unique constraint and rebuilds the table', async () => {
@@ -177,5 +262,90 @@ describe('SchemaEditor tabs', () => {
 
     click(t('development.database.schema.save_changes'), container)
     expect(document.body.textContent).toContain('FOREIGN KEY ("id") REFERENCES "orders" ("id")')
+  })
+
+  it('creates, edits and deletes SQL definitions only through a confirmed preview', async () => {
+    const model = schema()
+    model.views = [{ name: 'user_view', sql: 'CREATE VIEW user_view AS SELECT id FROM users' }]
+    model.triggers = [{
+      name: 'user_trigger',
+      sql: 'CREATE TRIGGER user_trigger AFTER INSERT ON users BEGIN SELECT 1; END',
+      table: 'users',
+    }]
+    const { container, transaction, onSchemaChanged } = mount(USERS, 'sqlite', model)
+    click(t('development.database.app.sql_definition'), container)
+
+    click('CREATE VIEW')
+    let dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!
+    typeIntoTextarea(
+      dialog.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${t('development.database.app.sql_definition')}"]`)!,
+      'CREATE VIEW active_users AS SELECT id FROM users WHERE id > 0',
+    )
+    click(t('development.database.common.save'), dialog)
+    await settle()
+    expect(document.body.textContent).toContain('CREATE VIEW active_users AS SELECT id FROM users WHERE id > 0;')
+    expect(transaction).not.toHaveBeenCalled()
+    click(t('development.database.diagram.execute'))
+    await settle()
+    expect(transaction).toHaveBeenCalledTimes(1)
+    expect(onSchemaChanged).toHaveBeenCalledTimes(1)
+
+    click('EDIT user_trigger')
+    dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!
+    typeIntoTextarea(
+      dialog.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${t('development.database.app.sql_definition')}"]`)!,
+      'CREATE TRIGGER user_trigger BEFORE INSERT ON users BEGIN SELECT 2; END',
+    )
+    click(t('development.database.common.save'), dialog)
+    await settle()
+    expect(document.body.textContent).toContain('DROP TRIGGER "user_trigger";')
+    expect(document.body.textContent).toContain('CREATE TRIGGER user_trigger BEFORE INSERT ON users BEGIN SELECT 2; END;')
+    expect(transaction).toHaveBeenCalledTimes(1)
+    click(t('development.database.common.cancel'), document.body.querySelector<HTMLElement>('[role="dialog"]')!)
+
+    click('DELETE user_view')
+    await settle()
+    expect(document.body.textContent).toContain('DROP VIEW "user_view";')
+    expect(transaction).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps dependent view deletion manual instead of executing DROP VIEW', async () => {
+    const model = schema()
+    model.views = [
+      { name: 'user_view', sql: 'CREATE VIEW user_view AS SELECT id FROM users' },
+      { name: 'user_ids', sql: 'CREATE VIEW user_ids AS SELECT id FROM user_view' },
+    ]
+    const { container, transaction, query } = mount(USERS, 'sqlite', model)
+    click(t('development.database.app.sql_definition'), container)
+    click('DELETE user_view')
+    await settle()
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    expect(transaction).not.toHaveBeenCalled()
+    expect(query).not.toHaveBeenCalled()
+  })
+
+  it('blocks a remote rebuild with inbound foreign keys before opening the execute dialog', async () => {
+    const { container, transaction } = mount(USERS, 'turso')
+    const notNull = container.querySelector<HTMLButtonElement>(`button[role="checkbox"][aria-label="${t('development.database.schema.not_null')} email"]`)
+    expect(notNull).toBeTruthy()
+    act(() => notNull!.click())
+    click(t('development.database.schema.save_changes'), container)
+    await settle()
+
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    expect(transaction).not.toHaveBeenCalled()
+  })
+
+  it('does not request foreign-key disabling for a supported remote rebuild', async () => {
+    const { container, transaction } = mount(ORDERS, 'turso')
+    const notNull = container.querySelector<HTMLButtonElement>(`button[role="checkbox"][aria-label="${t('development.database.schema.not_null')} user_id"]`)
+    expect(notNull).toBeTruthy()
+    act(() => notNull!.click())
+    click(t('development.database.schema.save_changes'), container)
+    expect(document.body.textContent).toContain('orders__rebuild')
+    click(t('development.database.diagram.execute'))
+    await settle()
+
+    expect(transaction).toHaveBeenCalledWith(expect.any(Array), { confirmProduction: true, foreignKeysOff: false })
   })
 })

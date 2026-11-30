@@ -189,7 +189,7 @@ export function parseTableConstraint(raw: string): DiagramConstraint | null {
           kind: 'check',
           ...(name ? { name } : {}),
           raw: '',
-          expression: renderTokens(tokens.slice(i + 2, end)),
+          expression: renderTokens(tokens.slice(i + 2, end)).replace(/\)\s+AND\s+\(/g, ') AND('),
         }
       }
     }

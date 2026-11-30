@@ -79,11 +79,15 @@ function compactValue(value: unknown): unknown {
 
 function compact(result: QueryResult, limit = MAX_RESULT_ROWS): Record<string, unknown> {
   const rows = result.rows.slice(0, limit).map((row) => row.map(compactValue))
+  const truncated = result.truncated === true || result.rows.length > limit
   return {
     columns: result.columns,
     rows,
     rowCount: result.rows.length,
-    ...(result.rows.length > limit ? { truncated: true, note: `Only the first ${limit} rows are shown.` } : {}),
+    ...(truncated ? {
+      truncated: true,
+      ...(result.rows.length > limit ? { note: `Only the first ${limit} rows are shown.` } : {}),
+    } : {}),
     ...(typeof result.rowsAffected === 'number' ? { rowsAffected: result.rowsAffected } : {}),
   }
 }
@@ -237,7 +241,10 @@ export const DATABASE_TOOLS: ToolDefinition[] = [
     fields: { connectionId: CONNECTION_FIELD, sql: { ...SQL_FIELD, description: 'The SELECT/WITH statement to explain.' } },
     async run(args, ctx) {
       const connectionId = connectionIdOf(args, ctx)
-      return compact(await run(ctx, connectionId, explainSql(String(args.sql))), 200)
+      const statements = splitSqlStatements(String(args.sql))
+      if (statements.length !== 1) throw new ToolError('Run one statement at a time.')
+      if (isWriteSql(statements[0]!)) throw new ToolError('Explain accepts only read-only statements.')
+      return compact(await run(ctx, connectionId, explainSql(statements[0]!)), 200)
     },
   },
   {

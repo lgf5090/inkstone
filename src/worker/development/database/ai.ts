@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { normalizeAssistantSettings, type AssistantSettings } from '@shared/assistant'
 import { DATABASE_AI_SYSTEM_PROMPT, DATABASE_AGENT_SYSTEM_PROMPT } from '@shared/development/database/prompt'
 import { DATABASE_TOOL_DEFS } from '@shared/development/database/tools'
-import { isWriteSql } from '@shared/development/database/sql-utils'
+import { isWriteSql, splitSqlStatements } from '@shared/development/database/sql-utils'
 import type { AssistantModel } from '@shared/assistant'
 import type { Env } from '../../env'
 import { AssistantStore, type ProviderRow } from '../../assistant/store'
@@ -23,7 +23,9 @@ export const AGENT_WRITE_REFUSAL =
   'Writes are off for this conversation. Ask the reader to turn on the write switch in the Agent panel, or run the statement from the query editor.'
 
 export function isAgentWrite(name: string, args: Record<string, unknown>): boolean {
-  return name === 'run_query' && isWriteSql(String(args.sql ?? ''))
+  if (name !== 'run_query' && name !== 'explain_query') return false
+  const sql = String(args.sql ?? '')
+  return splitSqlStatements(sql).length !== 1 || isWriteSql(sql)
 }
 
 export interface ResolvedDatabaseAi {  store: AssistantStore
@@ -136,7 +138,7 @@ export async function* streamDatabaseAi(
     yield sse('done', {})
   } catch (error) {
     const failure = errorCode(error)
-    await ai.store.incrementUsage({ errors: 1 }, undefined, ai.model.label, keyRef(ai))
+    await ai.store.incrementUsage({ ...usage, errors: 1 }, undefined, ai.model.label, keyRef(ai))
     yield sse('error', failure)
   }
 }
@@ -168,6 +170,11 @@ export async function* streamDatabaseAgent(
   const turns: ModelTurn[] = messages.map((message) => ({ role: message.role, content: message.content }))
   const tools = toolSchemas()
   const totalUsage = { inputTokens: 0, outputTokens: 0 }
+  const resolvedAi = ai
+  const settleCompletedUsage = async (): Promise<void> => {
+    if (totalUsage.inputTokens === 0 && totalUsage.outputTokens === 0) return
+    await resolvedAi.store.incrementUsage(totalUsage, undefined, resolvedAi.model.label, keyRef(resolvedAi))
+  }
   let toolCalls = 0
   const maxSteps = Math.min(8, ai.settings.limits.maxAgentSteps)
   yield sse('start', { model: ai.model.label || ai.model.model })
@@ -175,10 +182,12 @@ export async function* streamDatabaseAgent(
   try {
     for (let step = 0; step < maxSteps; step++) {
       if (signal.aborted) {
+        await settleCompletedUsage()
         yield sse('done', { aborted: true })
         return
       }
       if (!(await ai.store.reserveRequests(1, ai.settings.limits.maxRequestsPerDay, ai.model.label, keyRef(ai)))) {
+        await settleCompletedUsage()
         yield sse('error', { code: 'quota', message: 'The daily assistant request limit was reached.' })
         return
       }
@@ -207,15 +216,18 @@ export async function* streamDatabaseAgent(
         } else if (event.type === 'reasoning') {
           yield sse('reasoning', { content: event.delta })
         } else if (event.type === 'tool-call') {
+          if (toolCalls >= ai.settings.limits.maxToolCalls) continue
           calls.push({ id: event.id, name: event.name, args: event.args, result: '', error: false })
           toolCalls++
         } else if (event.type === 'usage') {
-          stepUsage.inputTokens = Math.max(stepUsage.inputTokens, event.inputTokens)
-          stepUsage.outputTokens = Math.max(stepUsage.outputTokens, event.outputTokens)
+          const inputTokens = Math.max(stepUsage.inputTokens, event.inputTokens)
+          const outputTokens = Math.max(stepUsage.outputTokens, event.outputTokens)
+          totalUsage.inputTokens += inputTokens - stepUsage.inputTokens
+          totalUsage.outputTokens += outputTokens - stepUsage.outputTokens
+          stepUsage.inputTokens = inputTokens
+          stepUsage.outputTokens = outputTokens
         }
       }
-      totalUsage.inputTokens += stepUsage.inputTokens
-      totalUsage.outputTokens += stepUsage.outputTokens
       if (calls.length === 0) break
 
       yield sse('tool_calls', {
@@ -254,7 +266,7 @@ export async function* streamDatabaseAgent(
     yield sse('done', {})
   } catch (error) {
     const failure = errorCode(error)
-    await ai.store.incrementUsage({ errors: 1 }, undefined, ai.model.label, keyRef(ai))
+    await ai.store.incrementUsage({ ...totalUsage, errors: 1 }, undefined, ai.model.label, keyRef(ai))
     yield sse('error', failure)
   }
 }

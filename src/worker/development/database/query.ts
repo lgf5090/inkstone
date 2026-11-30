@@ -1,7 +1,7 @@
 import { classifyDatabaseError, databaseErrorMessage } from '@shared/development/database/errors'
 import { MAX_QUERY_BYTES, MAX_QUERY_ROWS, INKSTONE_BLOB_KEY } from '@shared/development/database/types'
 import type { DatabaseErrorKind, QueryResult } from '@shared/development/database/types'
-import { isWriteSql } from '@shared/development/database/sql-utils'
+import { isWriteSql, splitSqlStatements } from '@shared/development/database/sql-utils'
 import { utf8ByteLength } from '@shared/text-utils'
 import type { Env } from '../../env'
 import { toBase64 } from '../../lib/encoding'
@@ -63,6 +63,7 @@ export interface RawQueryResult {
   rows: unknown[][]
   rowsAffected?: number
   meta?: Record<string, unknown>
+  truncated?: boolean
 }
 
 async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -181,7 +182,7 @@ function normalizeMeta(meta: Record<string, unknown> | undefined): Record<string
 export function normalizeQueryResult(raw: RawQueryResult, startedAt: number): QueryResult {
   const columns = raw.columns.map((column) => String(column))
   const rows: unknown[][] = []
-  let truncated = raw.rows.length > MAX_QUERY_ROWS
+  let truncated = raw.truncated === true || raw.rows.length > MAX_QUERY_ROWS
   let bytes = utf8ByteLength(JSON.stringify(columns))
   for (const row of raw.rows) {
     if (rows.length >= MAX_QUERY_ROWS) {
@@ -297,11 +298,16 @@ export async function executeQuery(
   params: unknown[] = [],
   options: QueryRunOptions = {},
 ): Promise<QueryResult> {
+  const statements = splitSqlStatements(sql)
+  if (statements.length !== 1) {
+    throw ApiError.badRequest('Run one statement at a time.')
+  }
+  const statement = statements[0]!
   const target = await resolveQueryTarget(env, db, userId, connectionId)
-  assertWritePolicy(target.connection, [{ sql }], options)
+  assertWritePolicy(target.connection, [{ sql: statement }], options)
   const startedAt = Date.now()
   try {
-    const raw = await withTimeout((signal) => runOnTarget(target, sql, params, signal))
+    const raw = await withTimeout((signal) => runOnTarget(target, statement, params, signal))
     return normalizeQueryResult(raw, startedAt)
   } catch (error) {
     throw failureFromError(error, targetSecrets(target))

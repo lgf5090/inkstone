@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronsUpDown, EyeOff, ListFilter, Pin, PinOff, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronsUpDown, EyeOff, Link2, ListFilter, Pin, PinOff, X } from 'lucide-react'
 import { INKSTONE_BLOB_KEY, type TableSortRule } from '@shared/development/database/types'
 import { cn } from '../../../lib/cn'
 import { isImeComposing, isEnterKey } from '../../../lib/ime'
@@ -13,9 +13,14 @@ import { toMarkdown } from './export-utils'
 
 const ROW_HEIGHT = 34
 const OVERSCAN = 8
+const COLUMN_OVERSCAN = 2
 const DEFAULT_COLUMN_WIDTH = 150
 const MIN_COLUMN_WIDTH = 60
+const MAX_COLUMN_WIDTH = 600
+const COLUMN_RESIZE_STEP = 10
 const ROW_NUMBER_WIDTH = 46
+const DEFAULT_VIEWPORT_WIDTH = 1_200
+export const RESULT_GRID_COLUMN_BUDGET = 64
 
 export interface ResultGridProps {
   columns: string[]
@@ -24,6 +29,7 @@ export interface ResultGridProps {
   onSort?: (column: string, additive: boolean) => void
   onSortDir?: (column: string, direction: 'ASC' | 'DESC') => void
   onDistinctColumn?: (column: string) => void
+  onViewReferences?: (columnIndex: number) => void
   editInputType?: (columnIndex: number) => 'date' | 'time' | 'datetime-local' | undefined
   hiddenColumns?: Set<number>
   onToggleColumn?: (columnIndex: number) => void
@@ -83,6 +89,7 @@ export const ResultGrid = memo(function ResultGrid({
   onSort,
   onSortDir,
   onDistinctColumn,
+  onViewReferences,
   editInputType,
   hiddenColumns,
   onToggleColumn,
@@ -105,7 +112,9 @@ export const ResultGrid = memo(function ResultGrid({
   const viewport = useRef<HTMLDivElement>(null)
   const editInput = useRef<HTMLInputElement>(null)
   const [scrollTop, setScrollTop] = useState(0)
+  const [scrollLeft, setScrollLeft] = useState(0)
   const [viewportHeight, setViewportHeight] = useState(600)
+  const [viewportWidth, setViewportWidth] = useState(DEFAULT_VIEWPORT_WIDTH)
   const [pinned, setPinned] = useState<Set<number>>(new Set())
   const [widths, setWidths] = useState<Record<number, number>>({})
   const [menu, setMenu] = useState<{ col: number; x: number; y: number } | null>(null)
@@ -113,7 +122,10 @@ export const ResultGrid = memo(function ResultGrid({
   useEffect(() => {
     const element = viewport.current
     if (!element) return
-    const measure = () => setViewportHeight(element.clientHeight || 600)
+    const measure = () => {
+      setViewportHeight(element.clientHeight || 600)
+      setViewportWidth(element.clientWidth || DEFAULT_VIEWPORT_WIDTH)
+    }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(element)
@@ -140,6 +152,50 @@ export const ResultGrid = memo(function ResultGrid({
     return map
   }, [visibleColumns, pinned, widths])
 
+  const columnLayout = useMemo(() => {
+    let left = ROW_NUMBER_WIDTH
+    const entries = visibleColumns.map((column, vpos) => {
+      const width = widths[column] ?? DEFAULT_COLUMN_WIDTH
+      const entry = { column, vpos, left, right: left + width, width }
+      left += width
+      return entry
+    })
+    return { entries, totalWidth: left }
+  }, [visibleColumns, widths])
+
+  const renderedColumns = useMemo(() => {
+    if (visibleColumns.length <= RESULT_GRID_COLUMN_BUDGET) {
+      return columnLayout.entries.map((entry) => ({ kind: 'column' as const, ...entry }))
+    }
+    const overscan = DEFAULT_COLUMN_WIDTH * COLUMN_OVERSCAN
+    const viewportLeft = Math.max(0, scrollLeft - overscan)
+    const viewportRight = scrollLeft + viewportWidth + overscan
+    const rendered: Array<
+      | { kind: 'column'; column: number; vpos: number; left: number; right: number; width: number }
+      | { kind: 'spacer'; key: string; width: number }
+    > = []
+    let gapStart = -1
+    let gapWidth = 0
+    const flushGap = () => {
+      if (gapStart < 0) return
+      rendered.push({ kind: 'spacer', key: `spacer-${gapStart}`, width: gapWidth })
+      gapStart = -1
+      gapWidth = 0
+    }
+    for (const entry of columnLayout.entries) {
+      const inWindow = entry.right >= viewportLeft && entry.left <= viewportRight
+      if (pinned.has(entry.column) || inWindow) {
+        flushGap()
+        rendered.push({ kind: 'column', ...entry })
+      } else {
+        if (gapStart < 0) gapStart = entry.vpos
+        gapWidth += entry.width
+      }
+    }
+    flushGap()
+    return rendered
+  }, [columnLayout.entries, pinned, scrollLeft, viewportWidth, visibleColumns.length])
+
   const start = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN)
   const end = Math.min(rows.length, Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) + OVERSCAN)
   const visibleRows = rows.slice(start, end)
@@ -156,8 +212,36 @@ export const ResultGrid = memo(function ResultGrid({
     if (!element) return
     const top = row * ROW_HEIGHT
     const bottom = top + ROW_HEIGHT
-    if (top < element.scrollTop) element.scrollTop = top
-    else if (bottom > element.scrollTop + element.clientHeight) element.scrollTop = bottom - element.clientHeight
+    let nextTop = element.scrollTop
+    if (top < element.scrollTop) nextTop = top
+    else if (bottom > element.scrollTop + element.clientHeight) nextTop = bottom - element.clientHeight
+    if (nextTop === element.scrollTop) return
+    element.scrollTop = nextTop
+    setScrollTop(nextTop)
+  }
+
+  const scrollColumnIntoView = (vcol: number) => {
+    const element = viewport.current
+    const entry = columnLayout.entries[vcol]
+    if (!element || !entry || pinned.has(entry.column)) return
+    const pinnedWidth = visibleColumns.reduce((total, column) => (
+      pinned.has(column) ? total + (widths[column] ?? DEFAULT_COLUMN_WIDTH) : total
+    ), 0)
+    let nextLeft = element.scrollLeft
+    if (entry.left < element.scrollLeft + pinnedWidth) nextLeft = Math.max(0, entry.left - pinnedWidth)
+    else if (entry.right > element.scrollLeft + element.clientWidth) nextLeft = entry.right - element.clientWidth
+    if (nextLeft === element.scrollLeft) return
+    element.scrollLeft = nextLeft
+    setScrollLeft(nextLeft)
+  }
+
+  const focusCellElement = (row: number, vcol: number): boolean => {
+    const selector = `[data-cell="${row}-${vcol}"]`
+    const target = viewport.current?.querySelector<HTMLElement>(selector)
+    if (!target) return false
+    target.focus({ preventScroll: true })
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    return true
   }
 
   const focusCell = (row: number, vcol: number) => {
@@ -166,10 +250,10 @@ export const ResultGrid = memo(function ResultGrid({
     const nextVcol = Math.max(0, Math.min(visibleColumns.length - 1, vcol))
     setFocus({ row: nextRow, vcol: nextVcol })
     scrollRowIntoView(nextRow)
-    const selector = `[data-cell="${nextRow}-${nextVcol}"]`
-    const target = viewport.current?.querySelector<HTMLElement>(selector)
-    if (target) target.focus({ preventScroll: true })
-    else setTimeout(() => viewport.current?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true }), 0)
+    scrollColumnIntoView(nextVcol)
+    if (!focusCellElement(nextRow, nextVcol)) {
+      setTimeout(() => focusCellElement(nextRow, nextVcol), 0)
+    }
   }
 
   const moveFocus = (rowDelta: number, colDelta: number) => {
@@ -193,7 +277,7 @@ export const ResultGrid = memo(function ResultGrid({
 
   const onGridKeyDown = (event: ReactKeyboardEvent<HTMLTableElement>) => {
     if (isImeComposing(event)) return
-    if ((event.target as HTMLElement).closest('input, textarea, button, a')) return
+    if ((event.target as HTMLElement).closest('input, textarea, button, a, [role="separator"]')) return
     if (!focusTarget) return
     const { row, vcol } = focusTarget
     const page = Math.max(1, Math.ceil(viewportHeight / ROW_HEIGHT) - 1)
@@ -279,6 +363,26 @@ export const ResultGrid = memo(function ResultGrid({
     document.addEventListener('pointerup', up)
   }
 
+  const resizeWithKeyboard = (event: ReactKeyboardEvent, column: number) => {
+    const current = widths[column] ?? DEFAULT_COLUMN_WIDTH
+    const max = Math.max(MAX_COLUMN_WIDTH, current)
+    let next: number
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      next = Math.max(MIN_COLUMN_WIDTH, current - COLUMN_RESIZE_STEP)
+    } else if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      next = Math.min(max, current + COLUMN_RESIZE_STEP)
+    } else if (event.key === 'Home') {
+      next = MIN_COLUMN_WIDTH
+    } else if (event.key === 'End') {
+      next = max
+    } else {
+      return
+    }
+    event.preventDefault()
+    event.stopPropagation()
+    setWidths((previous) => ({ ...previous, [column]: next }))
+  }
+
   const openMenu = (column: number, event: MouseEvent) => {
     event.preventDefault()
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
@@ -342,6 +446,15 @@ export const ResultGrid = memo(function ResultGrid({
         setMenu(null)
       },
     }] : []),
+    ...(onViewReferences ? [{
+      id: 'references',
+      label: t('development.database.doc.references'),
+      icon: <Link2 size={13} />,
+      onSelect: () => {
+        onViewReferences(menu.col)
+        setMenu(null)
+      },
+    }] : []),
     ...(onToggleColumn ? [{
       id: 'hide',
       label: t('development.database.grid.hide_column'),
@@ -361,16 +474,23 @@ export const ResultGrid = memo(function ResultGrid({
       <div
         ref={viewport}
         className="h-full overflow-auto overscroll-contain"
-        onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
+        onScroll={(event) => {
+          setScrollTop(event.currentTarget.scrollTop)
+          setScrollLeft(event.currentTarget.scrollLeft)
+        }}
       >
         <table
           role="grid"
           aria-label={t('development.database.grid.label')}
-          aria-rowcount={rows.length}
+          aria-rowcount={rows.length + 1}
           aria-colcount={tableColumns}
+          data-result-column-count={columns.length}
+          data-column-virtualization-recommended={columns.length > RESULT_GRID_COLUMN_BUDGET ? 'true' : undefined}
+          data-column-virtualization={visibleColumns.length > RESULT_GRID_COLUMN_BUDGET ? 'true' : undefined}
           aria-multiselectable={onSelectionChange ? true : undefined}
           onKeyDown={onGridKeyDown}
-          className="w-full table-fixed border-collapse text-[length:var(--text-12)]"
+          className="table-fixed border-collapse text-[length:var(--text-12)]"
+          style={{ width: columnLayout.totalWidth, minWidth: columnLayout.totalWidth }}
         >
           <thead className="sticky top-0 z-20 bg-[var(--bg-sunken)]">
             <tr role="row">
@@ -383,11 +503,21 @@ export const ResultGrid = memo(function ResultGrid({
               >
                 #
               </th>
-              {visibleColumns.map((column, vpos) => {
+              {renderedColumns.map((entry) => {
+                if (entry.kind === 'spacer') {
+                  return <th key={entry.key} aria-hidden="true" style={{ width: entry.width, minWidth: entry.width, maxWidth: entry.width }} />
+                }
+                const { column, vpos } = entry
                 const name = columns[column]!
                 const ruleIndex = sort?.findIndex((rule) => rule.column === name) ?? -1
                 const rule = ruleIndex >= 0 ? sort?.[ruleIndex] : undefined
                 const sorted = Boolean(rule)
+                const direction = rule?.dir === 'ASC'
+                  ? t('development.database.grid.sort_asc')
+                  : t('development.database.grid.sort_desc')
+                const sortLabel = rule
+                  ? `${direction}${(sort?.length ?? 0) > 1 ? ` ${ruleIndex + 1}` : ''}`
+                  : t('development.database.grid.click_sort')
                 const icon = !rule ? <ArrowUpDown size={12} /> : rule.dir === 'ASC' ? <ArrowUp size={12} /> : <ArrowDown size={12} />
                 const isPinned = pinned.has(column)
                 const width = widths[column] ?? DEFAULT_COLUMN_WIDTH
@@ -397,7 +527,7 @@ export const ResultGrid = memo(function ResultGrid({
                     scope="col"
                     role="columnheader"
                     aria-colindex={vpos + 2}
-                    aria-sort={ruleIndex === 0 ? (rule!.dir === 'ASC' ? 'ascending' : 'descending') : undefined}
+                    aria-sort={rule ? (rule.dir === 'ASC' ? 'ascending' : 'descending') : undefined}
                     className={cn('group relative border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-0 py-0 text-left', isPinned && 'sticky z-30')}
                     style={{
                       width,
@@ -410,13 +540,14 @@ export const ResultGrid = memo(function ResultGrid({
                       <button
                         type="button"
                         onClick={(event) => onSort?.(name, event.shiftKey)}
+                        aria-label={`${name}: ${sortLabel}`}
                         title={sorted ? (rule!.dir === 'ASC' ? t('development.database.grid.sort_asc_cancel') : t('development.database.grid.sort_desc_cancel')) : t('development.database.grid.click_sort')}
                         className="flex min-w-0 flex-1 items-center gap-1 truncate text-left font-semibold text-[var(--text-primary)]"
                       >
                         <span className="truncate">{name}</span>
-                        {onSort && <span className={cn('shrink-0', sorted ? 'text-[var(--accent)]' : 'opacity-30')}>{icon}</span>}
+                        {onSort && <span aria-hidden="true" className={cn('shrink-0', sorted ? 'text-[var(--accent)]' : 'opacity-30')}>{icon}</span>}
                         {sorted && (sort?.length ?? 0) > 1 && (
-                          <span aria-hidden="true" className="shrink-0 rounded-full bg-[var(--accent-soft)] px-1 text-[length:var(--text-11)] font-medium text-[var(--accent)]">
+                          <span aria-label={String(ruleIndex + 1)} className="shrink-0 rounded-full bg-[var(--accent-soft)] px-1 text-[length:var(--text-11)] font-medium text-[var(--accent)]">
                             {ruleIndex + 1}
                           </span>
                         )}
@@ -432,9 +563,17 @@ export const ResultGrid = memo(function ResultGrid({
                       </button>
                     </div>
                     <div
-                      className="absolute right-0 top-0 z-30 h-full w-1.5 cursor-col-resize hover:bg-[var(--accent)]/40"
+                      role="separator"
+                      tabIndex={0}
+                      aria-label={name}
+                      aria-orientation="vertical"
+                      aria-valuemin={MIN_COLUMN_WIDTH}
+                      aria-valuemax={Math.max(MAX_COLUMN_WIDTH, width)}
+                      aria-valuenow={width}
+                      aria-valuetext={`${width}px`}
+                      className="absolute right-0 top-0 z-30 h-full w-1.5 cursor-col-resize hover:bg-[var(--accent)]/40 focus-visible:bg-[var(--accent)] focus-visible:outline-none"
                       onPointerDown={(event) => resize(event, column)}
-                      aria-hidden="true"
+                      onKeyDown={(event) => resizeWithKeyboard(event, column)}
                     />
                   </th>
                 )
@@ -477,7 +616,11 @@ export const ResultGrid = memo(function ResultGrid({
                   >
                     {index + 1}
                   </th>
-                  {visibleColumns.map((column, vpos) => {
+                  {renderedColumns.map((entry) => {
+                    if (entry.kind === 'spacer') {
+                      return <td key={entry.key} aria-hidden="true" style={{ width: entry.width, minWidth: entry.width, maxWidth: entry.width }} />
+                    }
+                    const { column, vpos } = entry
                     const isPinned = pinned.has(column)
                     const pendingCells = dirty?.get(index)
                     const pending = pendingCells?.has(column) ? pendingCells.get(column) : undefined

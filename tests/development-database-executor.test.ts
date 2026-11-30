@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const state = vi.hoisted(() => ({
   queries: [] as Array<{ sql: string; params: unknown[] }>,
   fail: false,
+  truncated: false,
 }))
 
 vi.mock('../src/worker/development/database/query', async (importOriginal) => {
@@ -13,7 +14,7 @@ vi.mock('../src/worker/development/database/query', async (importOriginal) => {
     executeQuery: async (_env: unknown, _db: unknown, _userId: string, _connectionId: string, sql: string, params: unknown[] = []) => {
       if (state.fail) throw new actual.QueryFailure('permission', 'Authentication error')
       state.queries.push({ sql, params })
-      return { columns: ['a'], rows: [[1]], durationMs: 1 }
+      return { columns: ['a'], rows: [[1]], durationMs: 1, ...(state.truncated ? { truncated: true } : {}) }
     },
   }
 })
@@ -22,7 +23,13 @@ vi.mock('../src/worker/development/database/store', () => ({
   listConnections: async () => [{ id: '0123456789abcdefghjkmnpqrs', name: 'One', type: 'd1', d1DatabaseName: 'db' }],
 }))
 
+vi.mock('../src/worker/assistant/tools', () => ({
+  ToolError: class ToolError extends Error {},
+}))
+
 import { executeDatabaseTool, formatToolResult } from '../src/worker/development/database/executor'
+import { DATABASE_TOOLS } from '../src/worker/assistant/database-tools'
+import type { ToolContext } from '../src/worker/assistant/tools'
 import type { Env } from '../src/worker/env'
 
 const env = { DB: {} } as Env
@@ -30,6 +37,7 @@ const env = { DB: {} } as Env
 beforeEach(() => {
   state.queries = []
   state.fail = false
+  state.truncated = false
 })
 
 describe('database tool executor', () => {
@@ -45,6 +53,20 @@ describe('database tool executor', () => {
     expect(formatted.rows[0]?.a).toBe(1)
     expect(String(formatted.rows[0]?.b).endsWith('…')).toBe(true)
     expect(formatted.truncated).toBe(false)
+  })
+
+  it('preserves upstream truncation in compact assistant results', async () => {
+    state.truncated = true
+    const definition = DATABASE_TOOLS.find((tool) => tool.name === 'database_run_query')
+    if (!definition || !('run' in definition)) throw new Error('Missing database_run_query tool')
+    const ctx = {
+      env,
+      store: { userId: 'u1' },
+      databaseConnectionId: '0123456789abcdefghjkmnpqrs',
+    } as unknown as ToolContext
+
+    const result = await definition.run({ sql: 'select 1' }, ctx)
+    expect(result).toMatchObject({ columns: ['a'], rows: [[1]], rowCount: 1, truncated: true })
   })
 
   it('lists tables by name', async () => {
@@ -97,8 +119,18 @@ describe('database tool executor', () => {
     expect(state.queries[0]?.params).toEqual([])
   })
 
-  it('prefixes explain queries', async () => {
+  it('prefixes explain queries and refuses writes or scripts', async () => {
     await executeDatabaseTool(env, 'u1', 'explain_query', { connectionId: '0123456789abcdefghjkmnpqrs', sql: 'select 1' })
     expect(state.queries[0]?.sql).toBe('EXPLAIN QUERY PLAN select 1')
+
+    await expect(executeDatabaseTool(env, 'u1', 'explain_query', {
+      connectionId: '0123456789abcdefghjkmnpqrs',
+      sql: 'select 1; delete from t',
+    })).rejects.toThrow('one statement')
+    await expect(executeDatabaseTool(env, 'u1', 'explain_query', {
+      connectionId: '0123456789abcdefghjkmnpqrs',
+      sql: 'delete from t',
+    })).rejects.toThrow('read-only')
+    expect(state.queries).toHaveLength(1)
   })
 })

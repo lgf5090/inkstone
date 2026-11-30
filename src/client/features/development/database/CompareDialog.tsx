@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Copy, Download, GitCompare, Loader2 } from 'lucide-react'
 import type { DatabaseConnectionView, SchemaModel } from '@shared/development/database/types'
 import { MAX_QUERY_ROWS } from '@shared/development/database/types'
@@ -11,19 +11,85 @@ import { SelectMenu } from '../../../components/select-menu'
 import { useUi } from '../../../store/ui'
 import { createDriver, type StudioDriver } from './drivers'
 import { loadSchema } from './schema-utils'
+import { parseCreateTableDefinitions } from './schema-parse'
 import { diffSchemas, objectDiffStatements, schemaStatements, type TableShape } from './schema-diff'
-import { diffRows } from './data-diff'
+import { diffRows, type DataDiffResult } from './data-diff'
 import { quoteIdent } from '@shared/development/database/sql-utils'
 import { downloadTextFile } from './export-utils'
 
 type Mode = 'schema' | 'data'
+type CompareTarget = { kind: 'remote'; id: string } | { kind: 'local'; file: File }
+
+interface CompareContext {
+  target: CompareTarget
+  mode: Mode
+  table: string | null
+  keys: string[]
+}
+
+function sameTarget(left: CompareTarget, right: CompareTarget): boolean {
+  if (left.kind === 'remote' && right.kind === 'remote') return left.id === right.id
+  if (left.kind === 'local' && right.kind === 'local') return left.file === right.file
+  return false
+}
+
+function matchesContext(result: CompareResult, context: CompareContext): boolean {
+  return sameTarget(result.target, context.target)
+    && result.mode === context.mode
+    && result.table === context.table
+    && result.keys.length === context.keys.length
+    && result.keys.every((key, index) => key === context.keys[index])
+}
 
 function shapesOf(schema: SchemaModel): TableShape[] {
-  return schema.tables.map((table) => ({
-    name: table.name,
-    sql: table.sql,
-    columns: table.columns.map((column) => ({ name: column.name, type: column.type, notNull: column.notNull, pk: column.pk })),
-  }))
+  return schema.tables.map((table) => {
+    const definitions = parseCreateTableDefinitions(table.sql)?.columns
+    return {
+      name: table.name,
+      sql: table.sql,
+      constraints: table.tableConstraints,
+      withoutRowid: table.withoutRowid,
+      strict: table.strict,
+      columns: table.columns.map((column) => ({
+        ...column,
+        ...(definitions?.has(column.name.toLowerCase()) ? { definition: definitions.get(column.name.toLowerCase()) } : {}),
+      })),
+    }
+  })
+}
+
+async function readDataDiff(
+  sourceDriver: StudioDriver,
+  targetDriver: StudioDriver,
+  table: string,
+  keys: string[],
+  isCurrent: () => boolean,
+): Promise<{ diff: DataDiffResult; truncated: boolean } | null> {
+  const orderBy = keys.map(quoteIdent).join(', ')
+  const rowSql = `SELECT * FROM ${quoteIdent(table)} ORDER BY ${orderBy} LIMIT ${MAX_QUERY_ROWS + 1}`
+  const sourceRows = await sourceDriver.query(rowSql)
+  if (!isCurrent()) return null
+  const targetRows = await targetDriver.query(rowSql)
+  if (!isCurrent()) return null
+  const truncated = Boolean(
+    sourceRows.truncated
+    || targetRows.truncated
+    || sourceRows.rows.length > MAX_QUERY_ROWS
+    || targetRows.rows.length > MAX_QUERY_ROWS,
+  )
+  const diff = diffRows({
+    table,
+    keyColumns: keys,
+    sourceColumns: sourceRows.columns,
+    sourceRows: sourceRows.rows,
+    targetColumns: targetRows.columns,
+    targetRows: targetRows.rows,
+  }, { allowDeletes: !truncated })
+  return { diff, truncated }
+}
+
+function sameStatements(left: string[], right: string[]): boolean {
+  return left.length === right.length && left.every((statement, index) => statement === right[index])
 }
 
 export interface CompareDialogProps {
@@ -37,7 +103,7 @@ export interface CompareDialogProps {
   onError: (message: string) => void
 }
 
-interface CompareResult {
+interface CompareResult extends CompareContext {
   statements: string[]
   summary: string
   truncated?: boolean
@@ -56,9 +122,38 @@ export function CompareDialog({ open, sourceDriver, sourceLabel, sourceConnectio
   const [localTarget, setLocalTarget] = useState<{ name: string; file: File } | null>(null)
   const localDriverRef = useRef<StudioDriver | null>(null)
   const localInput = useRef<HTMLInputElement>(null)
+  const requestSequenceRef = useRef(0)
+  const operationRef = useRef<'compare' | 'apply' | null>(null)
 
+  const busy = running || applying
   const table = sourceSchema.tables.find((entry) => entry.name === tableName) ?? sourceSchema.tables[0] ?? null
   const keyCandidates = table?.columns.map((column) => column.name) ?? []
+  const selectedTarget = targets.find((connection) => connection.id === targetId)
+  const targetIdentity: CompareTarget | null = localTarget
+    ? { kind: 'local', file: localTarget.file }
+    : selectedTarget ? { kind: 'remote', id: selectedTarget.id } : null
+  const effectiveKeys = keys.length > 0
+    ? keys
+    : table?.columns.filter((column) => column.pk).map((column) => column.name) ?? []
+  const currentContext: CompareContext | null = targetIdentity ? {
+    target: targetIdentity,
+    mode,
+    table: mode === 'data' ? table?.name ?? null : null,
+    keys: mode === 'data' ? [...effectiveKeys] : [],
+  } : null
+  const currentContextRef = useRef(currentContext)
+  currentContextRef.current = currentContext
+  const resultMatchesCurrent = result !== null && currentContext !== null && matchesContext(result, currentContext)
+
+  const closeLocalDriver = useCallback(() => {
+    localDriverRef.current?.close()
+    localDriverRef.current = null
+  }, [])
+
+  const clearResult = useCallback(() => {
+    requestSequenceRef.current += 1
+    setResult(null)
+  }, [])
 
   useEffect(() => {
     if (mode !== 'data') return
@@ -68,118 +163,176 @@ export function CompareDialog({ open, sourceDriver, sourceLabel, sourceConnectio
   }, [mode, table?.name])
 
   useEffect(() => {
-    if (open) return
-    localDriverRef.current?.close()
-    localDriverRef.current = null
-  }, [open])
+    if (!open) {
+      setResult(null)
+      setRunning(false)
+    }
+    return () => {
+      requestSequenceRef.current += 1
+      if (operationRef.current === 'compare') operationRef.current = null
+      closeLocalDriver()
+    }
+  }, [open, closeLocalDriver])
 
-  const makeTargetDriver = (): StudioDriver | null => {
-    if (localTarget) {
-      if (!localDriverRef.current) localDriverRef.current = createDriver({ kind: 'local', label: localTarget.name, file: localTarget.file })
+  const makeTargetDriver = (target: CompareTarget): StudioDriver | null => {
+    if (target.kind === 'local') {
+      if (!localDriverRef.current) localDriverRef.current = createDriver({ kind: 'local', label: target.file.name, file: target.file })
       return localDriverRef.current
     }
-    const target = targets.find((connection) => connection.id === targetId)
-    if (!target) return null
-    return createDriver({ kind: 'remote', connectionId: target.id, type: target.type, label: target.name })
+    const connection = targets.find((entry) => entry.id === target.id)
+    if (!connection) return null
+    return createDriver({ kind: 'remote', connectionId: connection.id, type: connection.type, label: connection.name })
   }
 
   const compare = async () => {
-    if (running) return
+    if (operationRef.current || !targetIdentity) return
+    const sequence = ++requestSequenceRef.current
+    const context: CompareContext = {
+      target: targetIdentity,
+      mode,
+      table: mode === 'data' ? table?.name ?? null : null,
+      keys: mode === 'data' ? [...effectiveKeys] : [],
+    }
+    operationRef.current = 'compare'
     setRunning(true)
     setResult(null)
     let targetDriver: StudioDriver | null = null
     let closeAfter = false
     try {
-      targetDriver = makeTargetDriver()
+      targetDriver = makeTargetDriver(context.target)
       if (!targetDriver) return
-      closeAfter = !localTarget
-      if (mode === 'schema') {
+      closeAfter = context.target.kind === 'remote'
+      if (context.mode === 'schema') {
         const targetSchema = await loadSchema(targetDriver)
+        if (requestSequenceRef.current !== sequence) return
         const diffs = diffSchemas(shapesOf(sourceSchema), shapesOf(targetSchema))
         const statements = schemaStatements(diffs, shapesOf(sourceSchema))
         statements.push(...objectDiffStatements(sourceSchema, targetSchema))
         const missing = diffs.filter((diff) => diff.missingInTarget).length
         const added = diffs.reduce((total, diff) => total + diff.addedColumns.length, 0)
         const changed = diffs.filter((diff) => diff.typeChanges.length > 0 || diff.removedColumns.length > 0 || diff.constraintChanges.length > 0).length
-        const manual = changed > 0
+        const manual = changed > 0 || diffs.some((diff) => diff.manualColumns.length > 0)
         setResult({
+          ...context,
+          keys: [...context.keys],
           statements,
           summary: t('development.database.compare.schema_summary', { missing, added, changed }),
           ...(manual ? { manual: true } : {}),
         })
       } else {
-        if (!table) return
-        const keysToUse = keys.length > 0 ? keys : table.columns.filter((column) => column.pk).map((column) => column.name)
-        if (keysToUse.length === 0) {
+        if (!table || context.keys.length === 0) {
           onError(t('development.database.compare.need_key'))
           return
         }
-        const orderBy = keysToUse.map(quoteIdent).join(', ')
-        const rowSql = `SELECT * FROM ${quoteIdent(table.name)} ORDER BY ${orderBy} LIMIT ${MAX_QUERY_ROWS}`
-        const sourceRows = await sourceDriver.query(rowSql)
-        const targetRows = await targetDriver.query(rowSql)
-        const truncated = Boolean(sourceRows.truncated || targetRows.truncated)
-        const diff = diffRows({
-          table: table.name,
-          keyColumns: keysToUse,
-          sourceColumns: sourceRows.columns,
-          sourceRows: sourceRows.rows,
-          targetColumns: targetRows.columns,
-          targetRows: targetRows.rows,
-        }, { allowDeletes: !truncated })
+        const data = await readDataDiff(sourceDriver, targetDriver, table.name, context.keys, () => requestSequenceRef.current === sequence)
+        if (!data || requestSequenceRef.current !== sequence) return
         setResult({
-          statements: [...diff.inserts, ...diff.updates, ...diff.deletes],
-          summary: t('development.database.compare.data_summary', { inserts: diff.inserts.length, updates: diff.updates.length, deletes: diff.deletes.length }),
-          ...(truncated ? { truncated: true } : {}),
+          ...context,
+          keys: [...context.keys],
+          statements: [...data.diff.inserts, ...data.diff.updates, ...data.diff.deletes],
+          summary: t('development.database.compare.data_summary', { inserts: data.diff.inserts.length, updates: data.diff.updates.length, deletes: data.diff.deletes.length }),
+          ...(data.truncated ? { truncated: true } : {}),
         })
       }
     } catch (error) {
-      onError(error instanceof Error ? error.message : String(error))
+      if (requestSequenceRef.current === sequence) onError(error instanceof Error ? error.message : String(error))
     } finally {
       if (closeAfter) targetDriver?.close()
-      setRunning(false)
+      if (requestSequenceRef.current === sequence) {
+        operationRef.current = null
+        setRunning(false)
+      }
     }
   }
 
   const apply = async () => {
-    const target = targets.find((connection) => connection.id === targetId)
-    if ((!localTarget && !target) || !result || result.statements.length === 0 || applying) return
-    if (target && !localTarget) {
-      if (target.readOnly) {
-        onError(t('development.database.transfer.readonly_target', { name: target.name }))
-        return
-      }
-      if (target.production) {
-        const proceed = await confirm({
-          title: t('development.database.guard.prod_title', { name: target.name }),
-          description: t('development.database.guard.prod_description'),
-          confirmLabel: t('development.database.guard.prod_confirm'),
-          tone: 'danger',
-        })
-        if (!proceed) return
-      }
+    const currentResult = result
+    if (!currentResult || currentResult.statements.length === 0 || currentResult.truncated || operationRef.current) return
+    const context = currentContextRef.current
+    const requireRecompare = () => {
+      clearResult()
+      onError(`${t('common.retry')}: ${t('development.database.compare.run')}`)
     }
-    const ok = await confirm({
-      title: t('development.database.compare.apply_title', { count: result.statements.length }),
-      description: t('development.database.compare.apply_description'),
-      confirmLabel: t('development.database.compare.apply'),
-      tone: 'danger',
-    })
-    if (!ok) return
+    if (!context || !matchesContext(currentResult, context)) {
+      requireRecompare()
+      return
+    }
+    const remoteTargetId = context.target.kind === 'remote' ? context.target.id : null
+    const target = remoteTargetId ? targets.find((connection) => connection.id === remoteTargetId) : null
+    if (remoteTargetId && !target) {
+      requireRecompare()
+      return
+    }
+    const sequence = requestSequenceRef.current
+    operationRef.current = 'apply'
     setApplying(true)
     let targetDriver: StudioDriver | null = null
     let closeAfter = false
     try {
-      targetDriver = makeTargetDriver()
-      if (!targetDriver) return
-      closeAfter = !localTarget
-      await targetDriver.transaction(result.statements.map((sql) => ({ sql })), { confirmProduction: true })
-      useUi.getState().toast({ title: t('development.database.compare.applied', { count: result.statements.length }), tone: 'success' })
-      setResult(null)
+      if (target) {
+        if (target.readOnly) {
+          onError(t('development.database.transfer.readonly_target', { name: target.name }))
+          return
+        }
+        if (target.production) {
+          const proceed = await confirm({
+            title: t('development.database.guard.prod_title', { name: target.name }),
+            description: t('development.database.guard.prod_description'),
+            confirmLabel: t('development.database.guard.prod_confirm'),
+            tone: 'danger',
+          })
+          if (!proceed) return
+        }
+      }
+      const ok = await confirm({
+        title: t('development.database.compare.apply_title', { count: currentResult.statements.length }),
+        description: t('development.database.compare.apply_description'),
+        confirmLabel: t('development.database.compare.apply'),
+        tone: 'danger',
+      })
+      if (!ok) return
+      const isCurrent = () => {
+        const latestContext = currentContextRef.current
+        return requestSequenceRef.current === sequence && latestContext !== null && matchesContext(currentResult, latestContext)
+      }
+      if (!isCurrent()) {
+        requireRecompare()
+        return
+      }
+      targetDriver = makeTargetDriver(currentResult.target)
+      if (!targetDriver) {
+        requireRecompare()
+        return
+      }
+      closeAfter = currentResult.target.kind === 'remote'
+      if (currentResult.mode === 'data') {
+        if (!currentResult.table) {
+          requireRecompare()
+          return
+        }
+        const fresh = await readDataDiff(sourceDriver, targetDriver, currentResult.table, currentResult.keys, isCurrent)
+        if (!fresh) {
+          requireRecompare()
+          return
+        }
+        const statements = [...fresh.diff.inserts, ...fresh.diff.updates, ...fresh.diff.deletes]
+        if (fresh.truncated || !sameStatements(statements, currentResult.statements)) {
+          requireRecompare()
+          return
+        }
+      }
+      await targetDriver.transaction(currentResult.statements.map((sql) => ({ sql })), { confirmProduction: true })
+      if (requestSequenceRef.current === sequence) {
+        useUi.getState().toast({ title: t('development.database.compare.applied', { count: currentResult.statements.length }), tone: 'success' })
+        setResult(null)
+      }
     } catch (error) {
-      onError(t('development.database.compare.apply_failed', { done: 0, total: result.statements.length, message: error instanceof Error ? error.message : String(error) }))
+      if (requestSequenceRef.current === sequence) {
+        onError(t('development.database.compare.apply_failed', { done: 0, total: currentResult.statements.length, message: error instanceof Error ? error.message : String(error) }))
+      }
     } finally {
       if (closeAfter) targetDriver?.close()
+      operationRef.current = null
       setApplying(false)
     }
   }
@@ -193,13 +346,14 @@ export function CompareDialog({ open, sourceDriver, sourceLabel, sourceConnectio
   return (
     <Modal
       open={open}
-      onClose={() => { if (!running && !applying) onClose() }}
+      dismissible={!busy}
+      onClose={() => { if (!busy) onClose() }}
       title={t('development.database.compare.title')}
       description={t('development.database.compare.hint', { source: sourceLabel })}
       width={680}
       footer={
         <>
-          <Button variant="ghost" size="sm" onClick={onClose} disabled={running || applying}>{t('development.database.common.cancel')}</Button>
+          <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>{t('development.database.common.cancel')}</Button>
           {result && (
             <>
               <Button variant="ghost" size="sm" onClick={() => void copyAll()}>
@@ -210,14 +364,14 @@ export function CompareDialog({ open, sourceDriver, sourceLabel, sourceConnectio
                 <Download size={13} />
                 {t('development.database.compare.download')}
               </Button>
-              <Button size="sm" onClick={() => void apply()} disabled={applying || result.statements.length === 0}>
+              <Button size="sm" onClick={() => void apply()} disabled={busy || !resultMatchesCurrent || result.truncated || result.statements.length === 0}>
                 {applying ? <Loader2 size={13} className="animate-spin" /> : <GitCompare size={13} />}
                 {t('development.database.compare.apply')}
               </Button>
             </>
           )}
-          {!result && (
-            <Button size="sm" onClick={() => void compare()} disabled={running || (!targetId && !localTarget)}>
+          {(!result || !resultMatchesCurrent) && (
+            <Button size="sm" onClick={() => void compare()} disabled={busy || !targetIdentity}>
               {running ? <Loader2 size={13} className="animate-spin" /> : <GitCompare size={13} />}
               {t('development.database.compare.run')}
             </Button>
@@ -233,28 +387,39 @@ export function CompareDialog({ open, sourceDriver, sourceLabel, sourceConnectio
               label={t('development.database.compare.target')}
               value={targetId}
               options={targets.map((connection) => ({ value: connection.id, label: `${connection.name} · ${connection.type === 'd1' ? 'D1' : 'Turso'}` }))}
-              onChange={(value) => { setTargetId(value); setResult(null) }}
+              disabled={busy}
+              onChange={(value) => {
+                if (busy) return
+                closeLocalDriver()
+                setLocalTarget(null)
+                setTargetId(value)
+                clearResult()
+              }}
             />
           </div>
           <div className="flex flex-col items-start gap-1">
             <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.database.compare.or_local')}</span>
-            <Button variant="secondary" size="sm" onClick={() => localInput.current?.click()}>
+            <Button variant="secondary" size="sm" disabled={busy} onClick={() => { if (!busy) localInput.current?.click() }}>
               {localTarget ? localTarget.name : t('development.database.compare.local_file')}
             </Button>
-            <input ref={localInput} type="file" accept=".db,.sqlite,.sqlite3,.db3" className="hidden" onChange={(event) => {
-              const file = event.target.files?.[0]
-              event.target.value = ''
-              if (!file) return
-              localDriverRef.current?.close()
-              localDriverRef.current = null
+            <input ref={localInput} type="file" accept=".db,.sqlite,.sqlite3,.db3" className="hidden" disabled={busy} onChange={(event) => {
+              const file = event.currentTarget.files?.[0]
+              event.currentTarget.value = ''
+              if (!file || busy) return
+              closeLocalDriver()
               setLocalTarget({ name: file.name, file })
               setTargetId('')
-              setResult(null)
+              clearResult()
             }} />
           </div>
           <Segmented
             value={mode}
-            onChange={(value) => { setMode(value); setResult(null) }}
+            disabled={busy}
+            onChange={(value) => {
+              if (busy) return
+              setMode(value)
+              clearResult()
+            }}
             label={t('development.database.compare.mode')}
             options={[
               { value: 'schema', label: t('development.database.compare.mode_schema') },
@@ -271,22 +436,36 @@ export function CompareDialog({ open, sourceDriver, sourceLabel, sourceConnectio
                 label={t('development.database.compare.table')}
                 value={table?.name ?? ''}
                 options={sourceSchema.tables.map((entry) => ({ value: entry.name, label: entry.name }))}
-                onChange={(value) => { setTableName(value); setKeys([]); setResult(null) }}
+                disabled={busy}
+                onChange={(value) => {
+                  if (busy) return
+                  setTableName(value)
+                  setKeys([])
+                  clearResult()
+                }}
               />
             </div>
             <div className="min-w-48 flex-1">
               <div className="mb-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.database.compare.keys', { count: keys.length })}</div>
               <div className="flex flex-wrap gap-1">
                 {keyCandidates.map((candidate) => (
-                  <button
+                  <Button
                     key={candidate}
-                    type="button"
+                    variant="ghost"
+                    size="sm"
                     aria-pressed={keys.includes(candidate)}
-                    onClick={() => { setKeys((current) => current.includes(candidate) ? current.filter((item) => item !== candidate) : [...current, candidate]); setResult(null) }}
-                    className={keys.includes(candidate) ? 'rounded bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[length:var(--text-11)] text-[var(--accent)]' : 'rounded bg-[var(--bg-sunken)] px-1.5 py-0.5 font-mono text-[length:var(--text-11)] text-[var(--text-tertiary)]'}
+                    disabled={busy}
+                    onClick={() => {
+                      if (busy) return
+                      setKeys((current) => current.includes(candidate) ? current.filter((item) => item !== candidate) : [...current, candidate])
+                      clearResult()
+                    }}
+                    className={keys.includes(candidate)
+                      ? 'bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[length:var(--text-11)] text-[var(--accent)]'
+                      : 'bg-[var(--bg-sunken)] px-1.5 py-0.5 font-mono text-[length:var(--text-11)] text-[var(--text-tertiary)]'}
                   >
                     {candidate}
-                  </button>
+                  </Button>
                 ))}
               </div>
             </div>

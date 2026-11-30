@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { Loader2, Upload } from 'lucide-react'
-import type { ParsedTable } from '@shared/development/database/types'
+import { MAX_TRANSACTION_STATEMENTS, type ParsedTable } from '@shared/development/database/types'
 import { quoteIdent } from '@shared/development/database/sql-utils'
 import { t } from '../../../lib/i18n'
 import { Button } from '../../../components/primitives'
@@ -8,11 +8,36 @@ import { Checkbox, Input, Segmented } from '../../../components/form'
 import { Modal } from '../../../components/overlay'
 import { SelectMenu } from '../../../components/select-menu'
 import { useUi } from '../../../store/ui'
-import type { StudioDriver } from './drivers'
-import { inferColumnType, parseCsv, type ParsedCsv } from './csv-parse'
-import { insertRowsInChunks } from './transfer-ops'
+import { isAbortError, type StudioDriver, type StudioStatement } from './drivers'
+import { databaseCapabilityReason } from './capability-text'
+import {
+  CsvParseError,
+  MAX_CSV_ROWS,
+  inferColumnType,
+  parseCsv,
+  readCsvFile,
+  type ParsedCsv,
+} from './csv-parse'
+import { buildInsertStatements } from './transfer-ops'
 
-const MAX_IMPORT_ROWS = 5000
+const MAX_IMPORT_ROWS = MAX_CSV_ROWS
+
+type CsvParseState =
+  | { state: 'ready'; parsed: ParsedCsv }
+  | { state: 'empty' }
+  | { state: 'invalid' | 'too-large'; message: string }
+
+interface CsvFileIssue {
+  kind: 'invalid' | 'too-large'
+  message: string
+}
+
+function fileIssue(error: unknown): CsvFileIssue {
+  return {
+    kind: error instanceof CsvParseError ? error.kind : 'invalid',
+    message: error instanceof Error ? error.message : String(error),
+  }
+}
 
 export interface CsvImportDialogProps {
   open: boolean
@@ -28,31 +53,45 @@ export interface CsvImportDialogProps {
 export function CsvImportDialog({ open, table, driver, ensureWritable, onClose, onImported, onSchemaChanged, onError }: CsvImportDialogProps) {
   const [text, setText] = useState('')
   const [fileName, setFileName] = useState('')
+  const [fileSelected, setFileSelected] = useState(false)
+  const [fileFailure, setFileFailure] = useState<CsvFileIssue | null>(null)
+  const [loadingFile, setLoadingFile] = useState(false)
   const [hasHeader, setHasHeader] = useState(true)
   const [nullText, setNullText] = useState('')
   const [mode, setMode] = useState<'existing' | 'new'>('existing')
   const [newName, setNewName] = useState('')
   const [mapping, setMapping] = useState<string[]>([])
   const [running, setRunning] = useState(false)
+  const [cancelledMessage, setCancelledMessage] = useState<string | null>(null)
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  const cancelRef = useRef<AbortController | null>(null)
 
-  const parsed = useMemo<ParsedCsv | null>(() => {
-    if (!text) return null
+  const parseState = useMemo<CsvParseState | null>(() => {
+    if (!fileSelected || fileFailure || loadingFile) return null
     try {
-      return parseCsv(text, { hasHeader })
-    } catch {
-      return null
+      const parsed = parseCsv(text, { hasHeader })
+      return parsed.headers.length === 0 || parsed.rows.length === 0
+        ? { state: 'empty' }
+        : { state: 'ready', parsed }
+    } catch (error) {
+      const issue = fileIssue(error)
+      return { state: issue.kind, message: issue.message }
     }
-  }, [text, hasHeader])
+  }, [fileFailure, fileSelected, hasHeader, loadingFile, text])
+  const parsed = parseState?.state === 'ready' ? parseState.parsed : null
 
   const targetColumns = table.columns.map((column) => column.name)
 
   const reset = () => {
     setText('')
     setFileName('')
+    setFileSelected(false)
+    setFileFailure(null)
+    setLoadingFile(false)
     setMapping([])
     setProgress(null)
+    setCancelledMessage(null)
     setHasHeader(true)
     setNullText('')
     setMode('existing')
@@ -62,8 +101,18 @@ export function CsvImportDialog({ open, table, driver, ensureWritable, onClose, 
   const chooseFile = async (file: File | null) => {
     if (!file) return
     setFileName(file.name)
-    setText(await file.text())
+    setFileSelected(true)
+    setFileFailure(null)
+    setLoadingFile(true)
+    setText('')
     setMapping([])
+    try {
+      setText(await readCsvFile(file))
+    } catch (error) {
+      setFileFailure(fileIssue(error))
+    } finally {
+      setLoadingFile(false)
+    }
   }
 
   const effectiveMapping = useMemo(() => {
@@ -78,10 +127,6 @@ export function CsvImportDialog({ open, table, driver, ensureWritable, onClose, 
 
   const run = async () => {
     if (!parsed || running) return
-    if (parsed.rows.length > MAX_IMPORT_ROWS) {
-      onError(t('development.database.import.too_many', { max: MAX_IMPORT_ROWS }))
-      return
-    }
     const targets = effectiveMapping.filter(Boolean)
     if (targets.length === 0) {
       onError(t('development.database.import.no_columns'))
@@ -92,37 +137,55 @@ export function CsvImportDialog({ open, table, driver, ensureWritable, onClose, 
       return
     }
     if (ensureWritable && !(await ensureWritable())) return
+    const controller = new AbortController()
+    cancelRef.current = controller
+    setCancelledMessage(null)
     setRunning(true)
     const targetTable = mode === 'new' ? newName.trim() : table.name
     try {
+      const statements: StudioStatement[] = []
       if (mode === 'new') {
         const columns = parsed.headers.map((header, index) => {
           const values = parsed.rows.map((row) => row[index] ?? '')
           return `${quoteIdent(header)} ${inferColumnType(values)}`
         })
-        await driver.query(`CREATE TABLE ${quoteIdent(targetTable)} (${columns.join(', ')})`, undefined, { confirmProduction: true })
+        statements.push({ sql: `CREATE TABLE ${quoteIdent(targetTable)} (${columns.join(', ')})` })
       }
       const indexes = effectiveMapping.map((target, index) => target ? index : -1).filter((index) => index >= 0)
       const rows = parsed.rows.map((row) => indexes.map((sourceIndex) => {
         const value = row[sourceIndex] ?? ''
         return nullText !== '' && value === nullText ? null : value
       }))
-      const outcome = await insertRowsInChunks(driver, targetTable, targets, rows, (done) => {
-        setProgress({ done, total: rows.length })
-      }, { confirmProduction: true })
-      const done = outcome.inserted
-      const failed = outcome.failed
+      statements.push(...buildInsertStatements(targetTable, targets, rows))
+      if (statements.length > MAX_TRANSACTION_STATEMENTS) {
+        throw new Error(t('development.database.transfer.too_many_statements', { max: MAX_TRANSACTION_STATEMENTS }))
+      }
+      setProgress({ done: 0, total: rows.length })
+      await driver.transaction(statements, { confirmProduction: true, signal: controller.signal })
+      controller.signal.throwIfAborted()
+      setProgress({ done: rows.length, total: rows.length })
       useUi.getState().toast({
-        title: t('development.database.import.done', { count: done }),
-        ...(failed > 0 ? { description: t('development.database.import.failed', { count: failed }), tone: 'warning' as const } : { tone: 'success' as const }),
+        title: t('development.database.import.done', { count: rows.length }),
+        tone: 'success',
       })
       if (mode === 'new') onSchemaChanged?.()
       onImported()
       reset()
       onClose()
     } catch (error) {
+      if (isAbortError(error) || controller.signal.aborted) {
+        const cancelled = t('tasks.edit_cancelled')
+        const reason = driver.canCancelQuery === false
+          ? isAbortError(error) && error.message.includes('main-thread')
+            ? t('development.database.capability.cancel_sqlite')
+            : databaseCapabilityReason(driver.type, 'canCancelQuery')
+          : undefined
+        setCancelledMessage(reason ? `${cancelled} — ${reason}` : cancelled)
+        return
+      }
       onError(error instanceof Error ? error.message : String(error))
     } finally {
+      if (cancelRef.current === controller) cancelRef.current = null
       setRunning(false)
       setProgress(null)
     }
@@ -131,13 +194,14 @@ export function CsvImportDialog({ open, table, driver, ensureWritable, onClose, 
   return (
     <Modal
       open={open}
-      onClose={() => { if (!running) onClose() }}
+      onClose={() => { if (!running && !loadingFile) onClose() }}
+      dismissible={!running && !loadingFile}
       title={t('development.database.import.title', { table: table.name })}
       description={t('development.database.import.hint', { max: MAX_IMPORT_ROWS })}
       width={620}
       footer={
         <>
-          <Button variant="ghost" size="sm" onClick={onClose} disabled={running}>{t('development.database.common.cancel')}</Button>
+          <Button variant="ghost" size="sm" onClick={onClose} disabled={running || loadingFile}>{t('development.database.common.cancel')}</Button>
           <Button size="sm" onClick={() => void run()} disabled={!parsed || running || parsed.rows.length === 0}>
             {running && <Loader2 size={13} className="animate-spin" />}
             {t('development.database.import.run')}
@@ -147,13 +211,35 @@ export function CsvImportDialog({ open, table, driver, ensureWritable, onClose, 
     >
       <div className="space-y-3">
         <div className="flex items-center gap-2">
-          <Button variant="secondary" size="sm" onClick={() => fileInput.current?.click()} disabled={running}>
+          <Button variant="secondary" size="sm" onClick={() => fileInput.current?.click()} disabled={running || loadingFile}>
             <Upload size={13} />
             {t('development.database.import.choose_file')}
           </Button>
           <span className="min-w-0 flex-1 truncate text-[length:var(--text-11)] text-[var(--text-secondary)]">{fileName || t('development.database.import.no_file')}</span>
-          <input ref={fileInput} type="file" accept=".csv,.tsv,.txt" className="hidden" onChange={(event) => void chooseFile(event.target.files?.[0] ?? null)} />
+          <input ref={fileInput} type="file" accept=".csv,.tsv,.txt" className="hidden" disabled={running || loadingFile} onChange={(event) => void chooseFile(event.target.files?.[0] ?? null)} />
         </div>
+
+        {loadingFile && (
+          <p role="status" className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('common.loading')}</p>
+        )}
+
+        {!loadingFile && fileFailure && (
+          <p role="alert" data-csv-state={fileFailure.kind} className={`rounded-[var(--r-md)] border p-2 text-[length:var(--text-11)] leading-relaxed ${fileFailure.kind === 'too-large' ? 'border-[var(--warning)]/30 bg-[var(--warning-soft)] text-[var(--warning)]' : 'border-[var(--danger)]/30 bg-[var(--danger-soft)] text-[var(--danger)]'}`}>
+            {fileFailure.message}
+          </p>
+        )}
+
+        {!loadingFile && !fileFailure && parseState?.state === 'empty' && (
+          <p role="status" data-csv-state="empty" className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-2 text-[length:var(--text-11)] text-[var(--text-secondary)]">
+            {t('development.database.grid.no_data')}
+          </p>
+        )}
+
+        {!loadingFile && !fileFailure && parseState && parseState.state !== 'ready' && parseState.state !== 'empty' && (
+          <p role="alert" data-csv-state={parseState.state} className={`rounded-[var(--r-md)] border p-2 text-[length:var(--text-11)] leading-relaxed ${parseState.state === 'too-large' ? 'border-[var(--warning)]/30 bg-[var(--warning-soft)] text-[var(--warning)]' : 'border-[var(--danger)]/30 bg-[var(--danger-soft)] text-[var(--danger)]'}`}>
+            {parseState.message}
+          </p>
+        )}
 
         <div className="flex flex-wrap items-center gap-3">
           <Checkbox checked={hasHeader} onChange={setHasHeader} ariaLabel={t('development.database.import.has_header')} />
@@ -229,8 +315,10 @@ export function CsvImportDialog({ open, table, driver, ensureWritable, onClose, 
           <div className="flex items-center gap-2 text-[length:var(--text-11)] text-[var(--text-tertiary)]" role="status">
             <Loader2 size={12} className="animate-spin" />
             {t('development.database.import.progress', { done: progress.done, total: progress.total })}
+            <Button variant="ghost" size="sm" onClick={() => cancelRef.current?.abort()}>{t('development.database.query.file_stop')}</Button>
           </div>
         )}
+        {cancelledMessage && <p role="status" className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{cancelledMessage}</p>}
       </div>
     </Modal>
   )

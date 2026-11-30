@@ -28,12 +28,16 @@ export function AiSqlPanel({ tables, currentSql, onInsert, onError, className }:
   const { configured, modelLabel, failed, reload } = useAiStatus()
   const abortRef = useRef<AbortController | null>(null)
 
-  useEffect(() => () => abortRef.current?.abort(), [])
+  useEffect(() => () => {
+    const controller = abortRef.current
+    abortRef.current = null
+    controller?.abort()
+  }, [])
 
   const schema = useMemo(() => buildSchemaPrompt(tables ?? [], currentSql), [tables, currentSql])
 
   const run = () => {
-    if (streaming) return
+    if (abortRef.current) return
     if (mode === 'generate' && !prompt.trim()) {
       onError(t('development.database.ai.enter_requirement'))
       return
@@ -48,24 +52,27 @@ export function AiSqlPanel({ tables, currentSql, onInsert, onError, className }:
     const controller = new AbortController()
     abortRef.current = controller
     void streamAiChat({ mode, prompt: prompt.trim(), currentSql, schemaText: schema.text }, (event) => {
+      if (abortRef.current !== controller) return
       if (event.type === 'delta') setOutput((current) => current + event.content)
       if (event.type === 'error') setError(event.message)
     }, controller.signal)
       .catch((cause) => {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || abortRef.current !== controller) return
         const message = cause instanceof Error ? cause.message : String(cause)
         setError(message)
         onError(message)
       })
       .finally(() => {
-        if (abortRef.current === controller) abortRef.current = null
+        if (abortRef.current !== controller) return
+        abortRef.current = null
         setStreaming(false)
       })
   }
 
   const stop = () => {
-    abortRef.current?.abort()
+    const controller = abortRef.current
     abortRef.current = null
+    controller?.abort()
     setStreaming(false)
   }
 

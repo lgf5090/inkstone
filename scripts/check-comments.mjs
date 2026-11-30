@@ -201,6 +201,9 @@ const allowed = new Map([
     "// white cascade because that is the palette the existing text-ladder gates were measured",
     "// against; gates that care about both ask for them by name.",
   ]],
+  ["scripts/profile-database-studio.mjs", [
+    "// Retry while Chrome starts.",
+  ]],
   ["src/blog-runtime/katex-stub.css", [
     "/* The blog entry already ships KaTeX's stylesheet; the runtime must not inline its fonts a second time. */",
   ]],
@@ -703,6 +706,9 @@ const allowed = new Map([
     "// A touch screen has no hover: a long press is the only way to ask what a glyph means.",
     "// A disabled row that carries a reason stays hoverable: the span is what the tooltip listens",
     "// to, so the explanation arrives even though the button itself refuses the press.",
+    "/** The active dialog panel that nested menus should portal into instead of escaping to `body`. */",
+    "// A menu inside this panel is part of its tab order. Only a deliberately external menu",
+    "// keeps its own traversal outside the dialog's focus trap.",
   ]],
   ["src/client/components/password-strength.tsx", [
     "/** Shared visual feedback for any flow that asks the reader to choose a password. */",
@@ -7341,6 +7347,20 @@ const allowed = new Map([
   ["src/client/features/development/certhub/rules.ts", [
     "// The matching rule lives in the shared layer because the worker repairs stored orders with it too;",
     "// a client-only copy would let the form and the repair path disagree about a domain's zone.",
+  ]],
+  ["src/client/features/development/database/StudioApp.tsx", [
+    "// beforeunload is the browser's mandatory unload boundary; in-app exits use the Studio confirm dialog.",
+  ]],
+  ["src/client/features/development/database/drivers.ts", [
+    "// sql.js runs synchronously inside the Worker, so the message cannot preempt the active call;",
+    "// terminating the Worker is the interruption boundary for both queries and transactions.",
+  ]],
+  ["src/client/features/development/database/row-ops.ts", [
+    "// Remote transactions commit before their per-statement metadata reaches the client. This companion",
+    "// statement turns SQLite's CHANGES() result into an in-transaction error, preserving server-side rollback.",
+  ]],
+  ["src/client/features/development/database/sqlite-query.ts", [
+    "/**\n * SQL.js binds bigint as TEXT and safe integers above 32 bits as REAL. Casting only integer placeholders\n * keeps decimal text exact while preserving INTEGER semantics for typeof(?), comparisons and RETURNING.\n */",
   ]],
   ["src/client/features/development/icons/IconsApp.tsx", [
     "// The tuple below is the exact filter surface; the browse object also carries view settings that",
@@ -33105,8 +33125,7 @@ const allowed = new Map([
     "/** The statement the caret at `position` belongs to; whitespace between statements belongs to the next. */",
     "/** Whether the text contains any statement that changes data or schema. */",
     "/** The CREATE TABLE text the table builder previews and executes. */",
-    "/**\n * The pragmas that only read.\n *\n * `PRAGMA` is both halves of this editor's vocabulary: `table_info` is how a reader inspects a table,\n * while `journal_mode = WAL` or `writable_schema = ON` changes the database. The verb cannot be banned\n * as a whole, so the name decides — and a name nobody listed here is treated as a write, which is the\n * safe direction for a guard that runs before the statement does.\n */",
-    "// `PRAGMA schema.name` puts the schema first; either depth-0 word may be the pragma's own name.",
+    "/**\n * The pragmas that only read.\n *\n * `PRAGMA` is both halves of this editor's vocabulary: `table_info` is how a reader inspects a table,\n * while `journal_mode = WAL` or `writable_schema = ON` changes the database. The verb cannot be banned\n * as a whole, so the name decides — and a name nobody listed here is treated as a write, which is the\n * safe direction for a guard that runs before the statement does. `page_size` and `encoding` are reads\n * only without a setter; their `=` and parenthesized forms change the database.\n */",
   ]],
   ["src/shared/constants.ts", [
     "// D1 limits an entire row to 2,000,000 bytes; reserve room for note metadata.",
@@ -42060,6 +42079,22 @@ const allowed = new Map([
   ]],
   ["src/worker/development/database/d1.ts", [
     "// D1 REST batch is the transaction boundary: a failed entry rolls the whole sequence back.",
+    "/** Fixed-host JSON control-plane request shared by D1 platform operations. */",
+  ]],
+  ["src/worker/development/database/r2.ts", [
+    "/**\n * Remove expired export objects in bounded batches, then remove only the metadata whose whole R2 batch\n * succeeded. A rejected batch stays eligible for the next call; deleting an already-missing R2 object is\n * safe, so a metadata-write failure can also be retried without losing the record prematurely.\n *\n * Export routes invoke this lazily. R2 has no automatic object TTL, and the Worker cron entry is not wired\n * to this per-user sweep here: without route activity, expired objects and their rows remain until a\n * maintenance caller invokes the cleanup for the owning users.\n */",
+  ]],
+  ["src/worker/development/database/store.ts", [
+    "// Keep the user id plus every file id below D1's bound-parameter ceiling. A cleanup batch may be",
+    "// larger than one statement, and a failed later chunk leaves the earlier metadata removal intact.",
+  ]],
+  ["src/worker/development/database/turso-platform.ts", [
+    "// Group-scoped provisioning tokens can manage databases but cannot read organization billing data.",
+    "// Keep those operations available and surface the missing quota explicitly instead of failing the list.",
+  ]],
+  ["src/worker/development/database/turso.ts", [
+    "/** The existing vault field stores one opaque token; this bundle keeps SQL and control-plane credentials separate inside it. */",
+    "/** Single-token records created before platform management remain valid SQL credentials. */",
   ]],
   ["src/worker/development/icons/bulk-import.ts", [
     "/** Names this job will walk (the missing subset for a fill-missing job). */",
@@ -44552,6 +44587,13 @@ const allowed = new Map([
     "// it selectable again without claiming the old health result still holds.",
     "// The zone read inside this helper accepts both user tokens and account API tokens (`cfat_`);",
     "// `/user/tokens/verify` is only consulted for the former, as an extra diagnostic.",
+  ]],
+  ["src/worker/routes/development-database.ts", [
+    "// The lock has a short TTL, so a failed release must not replace the query/export result. The stale",
+    "// row is reclaimed by the next acquisition once that TTL passes.",
+    "// Platform restore/import/delete have the same data-loss risk as an unqualified SQL DELETE. The",
+    "// caller's explicit destructive confirmation also satisfies the production guard; read-only still",
+    "// requires the existing timed unlock.",
   ]],
   ["src/worker/routes/development-icons.ts", [
     "/** A brake on a client that spams the conversion endpoint; it is per isolate, like the other budgets. */",
@@ -51184,6 +51226,9 @@ const allowed = new Map([
     "// The account receiving the file already knows this id, and the notice it holds is its own.",
     "/**\n * `chat_notifications.link`: the screen a delivered notice was about, carried on the row.\n *\n * A reminder that cannot be opened from is a delivery with the last step missing. The row said what\n * arrived and whether the reader had looked; it never said where the thing itself lives, so pressing the\n * notice could only ever show a list. The link is that pointer, spelled `<app>:<id>` — today `todo:<task\n * id>` — and it is deliberately not a URL: the row must not carry an address the deployment did not choose\n * (an open redirect waiting to be handed to a browser), while an app-and-id pair is resolved by the client,\n * which already knows how to reach a task and what to do when the reader cannot.\n *\n * Version 128 spends one column, as every version here does. The three properties that matter are that an\n * account predating it gets the column on its next boot, that the writer keeps what it was given and answers\n * null for what it was not, and that the backup carries it across — `chat_notifications` is in the export,\n * so a column that is exported but not in the import allowlist is a pointer a restore quietly loses.\n */",
     "/** The notification table as the shape before version 128, with every later boot able to notice it is missing. */",
+  ]],
+  ["tests/overlay-modal-select-focus.test.tsx", [
+    "/** jsdom has no native Tab traversal; perform it only when the application did not cancel the key. */",
   ]],
   ["tests/phase4-regressions.test.ts", [
     "// The curated hints stay, because they are what tells an operator what to fix.",

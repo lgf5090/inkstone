@@ -32,6 +32,17 @@ const EXPORT_ROW_HEIGHT = 19
 const EXPORT_HEADER_BASELINE = 18
 const EXPORT_FIRST_ROW_BASELINE = 41
 const ARROW_MARKER_ID = 'arrow'
+export const MAX_FLOW_PNG_PIXELS = 16_000_000
+export const MAX_FLOW_PNG_DIMENSION = 16_384
+
+export function assertFlowPngBudget(width: number, height: number): void {
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) {
+    throw new Error('PNG export dimensions must be positive safe integers.')
+  }
+  if (width > MAX_FLOW_PNG_DIMENSION || height > MAX_FLOW_PNG_DIMENSION || width * height > MAX_FLOW_PNG_PIXELS) {
+    throw new Error('PNG export exceeds the pixel budget; export SVG instead.')
+  }
+}
 const COLOR_FALLBACK = {
   accent: '#8b5cf6',
   border: '#e4e4e7',
@@ -188,6 +199,7 @@ export async function downloadFlowPng(
 ): Promise<void> {
   const palette = readFlowPalette()
   const { svg, width, height } = buildExportSvg(nodes, edges, exportNode, palette)
+  assertFlowPngBudget(width, height)
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height

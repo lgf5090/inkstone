@@ -24,27 +24,37 @@ function keyOf(row: unknown[], indexes: number[]): string {
   return indexes.map((index) => JSON.stringify(row[index] ?? null)).join('|')
 }
 
+function assertUniqueKeys(rows: unknown[][], indexes: number[], side: string): void {
+  const seen = new Set<string>()
+  for (const row of rows) {
+    const key = keyOf(row, indexes)
+    if (seen.has(key)) throw new Error(`Compare key columns must uniquely identify every ${side} row.`)
+    seen.add(key)
+  }
+}
+
+function snapshotClause(row: unknown[], columns: string[]): string {
+  return columns.map((column, index) => {
+    const value = row[index]
+    return value === null || value === undefined
+      ? `${quoteIdent(column)} IS NULL`
+      : `${quoteIdent(column)} = ${sqlLiteral(value)} COLLATE BINARY`
+  }).join(' AND ')
+}
+
 export function diffRows(input: DataDiffInput, options: DataDiffOptions = {}): DataDiffResult {
-  const empty: DataDiffResult = { inserts: [], updates: [], deletes: [] }
   const allowDeletes = options.allowDeletes ?? true
   const sourceKeyIndexes = input.keyColumns.map((column) => input.sourceColumns.indexOf(column))
   const targetKeyIndexes = input.keyColumns.map((column) => input.targetColumns.indexOf(column))
   if (input.keyColumns.length === 0 || sourceKeyIndexes.some((index) => index < 0) || targetKeyIndexes.some((index) => index < 0)) {
-    return empty
+    throw new Error('Compare key columns are missing from the source or target data.')
   }
+  assertUniqueKeys(input.sourceRows, sourceKeyIndexes, 'source')
+  assertUniqueKeys(input.targetRows, targetKeyIndexes, 'target')
   const targetIndexByColumn = new Map(input.targetColumns.map((column, index) => [column, index]))
   const sharedColumns = input.sourceColumns
     .map((column, index) => ({ column, index }))
     .filter(({ column }) => targetIndexByColumn.has(column))
-
-  const keyClause = (row: unknown[], indexes: number[]) => input.keyColumns
-    .map((column, position) => {
-      const value = row[indexes[position]!]
-      return value === null || value === undefined
-        ? `${quoteIdent(column)} IS NULL`
-        : `${quoteIdent(column)} = ${sqlLiteral(value)}`
-    })
-    .join(' AND ')
 
   const targetByKey = new Map<string, unknown[]>()
   for (const row of input.targetRows) targetByKey.set(keyOf(row, targetKeyIndexes), row)
@@ -67,13 +77,13 @@ export function diffRows(input: DataDiffInput, options: DataDiffOptions = {}): D
       .filter(({ column, index }) => JSON.stringify(row[index] ?? null) !== JSON.stringify(existing[targetIndexByColumn.get(column)!] ?? null))
       .map(({ column, index }) => `${quoteIdent(column)} = ${sqlLiteral(row[index])}`)
     if (changes.length > 0) {
-      updates.push(`UPDATE ${quoteIdent(input.table)} SET ${changes.join(', ')} WHERE ${keyClause(row, sourceKeyIndexes)};`)
+      updates.push(`UPDATE ${quoteIdent(input.table)} SET ${changes.join(', ')} WHERE ${snapshotClause(existing, input.targetColumns)};`)
     }
   }
 
   for (const row of input.targetRows) {
     if (allowDeletes && !seen.has(keyOf(row, targetKeyIndexes))) {
-      deletes.push(`DELETE FROM ${quoteIdent(input.table)} WHERE ${keyClause(row, targetKeyIndexes)};`)
+      deletes.push(`DELETE FROM ${quoteIdent(input.table)} WHERE ${snapshotClause(row, input.targetColumns)};`)
     }
   }
 

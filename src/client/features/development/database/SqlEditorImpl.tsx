@@ -48,55 +48,67 @@ import { RangeSet, RangeSetBuilder } from '@codemirror/state'
 import { t } from '../../../lib/i18n'
 import { findStatementRangeAt } from '@shared/development/database/sql-utils'
 import { SQLITE_FUNCTIONS } from './sqlite-functions'
+import { readTextPreference, writeTextPreference } from './preferences'
 
 const FONT_SIZE_KEY = 'inkstone.development.database.editor-font'
 const FONT_SIZE_MIN = 10
 const FONT_SIZE_MAX = 24
 
 function loadFontSize(): number {
-  try {
-    const value = Number.parseInt(localStorage.getItem(FONT_SIZE_KEY) ?? '', 10)
-    if (Number.isFinite(value)) return Math.max(FONT_SIZE_MIN, Math.min(FONT_SIZE_MAX, value))
-  } catch (error) {
-    console.warn('[inkstone] Development database editor font size could not be read:', error)
-  }
+  const value = Number.parseInt(readTextPreference(FONT_SIZE_KEY) ?? '', 10)
+  if (Number.isFinite(value)) return Math.max(FONT_SIZE_MIN, Math.min(FONT_SIZE_MAX, value))
   return 13
 }
 
 function saveFontSize(value: number): void {
-  try {
-    localStorage.setItem(FONT_SIZE_KEY, String(value))
-  } catch (error) {
-    console.warn('[inkstone] Development database editor font size could not be saved:', error)
-  }
+  writeTextPreference(FONT_SIZE_KEY, String(value))
 }
 
 type DecorationSet = RangeSet<Decoration>
 const statementLine = Decoration.line({ class: 'cm-db-statement-line' })
 
-function statementDecorations(state: EditorState): DecorationSet {
-  const range = findStatementRangeAt(state.doc.toString(), state.selection.main.head)
+export function statementDecorations(
+  view: Pick<EditorView, 'state' | 'visibleRanges'>,
+  range: ReturnType<typeof findStatementRangeAt>,
+): DecorationSet {
   if (!range) return RangeSet.empty
   const builder = new RangeSetBuilder<Decoration>()
-  const last = state.doc.lineAt(Math.min(range.to - 1, state.doc.length - 1))
-  let line = state.doc.lineAt(range.from)
-  for (;;) {
-    builder.add(line.from, line.from, statementLine)
-    if (line.number >= last.number) break
-    line = state.doc.line(line.number + 1)
+  for (const visible of view.visibleRanges) {
+    const from = Math.max(range.from, visible.from)
+    const to = Math.min(range.to, visible.to)
+    if (from >= to) continue
+    const last = view.state.doc.lineAt(to - 1)
+    let line = view.state.doc.lineAt(from)
+    for (;;) {
+      builder.add(line.from, line.from, statementLine)
+      if (line.number >= last.number) break
+      line = view.state.doc.line(line.number + 1)
+    }
   }
   return builder.finish()
 }
 
 function statementHighlight(): Extension {
-  return StateField.define<DecorationSet>({
-    create: (state) => statementDecorations(state),
-    update: (value, transaction) => {
-      if (!transaction.docChanged && !transaction.selection) return value
-      return statementDecorations(transaction.state)
+  return ViewPlugin.fromClass(
+    class {
+      decorations: DecorationSet
+      private range: ReturnType<typeof findStatementRangeAt>
+
+      constructor(view: EditorView) {
+        this.range = findStatementRangeAt(view.state.doc.toString(), view.state.selection.main.head)
+        this.decorations = statementDecorations(view, this.range)
+      }
+
+      update(update: ViewUpdate) {
+        if (update.docChanged || update.selectionSet) {
+          this.range = findStatementRangeAt(update.state.doc.toString(), update.state.selection.main.head)
+        }
+        if (!update.docChanged && !update.selectionSet && !update.viewportChanged) return
+        this.decorations = statementDecorations(update.view, this.range)
+      }
     },
-    provide: (field) => EditorView.decorations.from(field),
-  })
+    { decorations: (value) => value.decorations },
+  )
 }
 
 const tableNameMark = Decoration.mark({ class: 'cm-db-table-name' })
@@ -226,11 +238,13 @@ export default function SqlEditorImpl({
   const languageCompartment = useRef(new Compartment())
   const callbacks = useRef({ onChange, onExecute, onFormat, onCursorChange })
   callbacks.current = { onChange, onExecute, onFormat, onCursorChange }
+  const inputRevision = useRef(0)
 
   const themeExtension = (size: number): Extension => EditorView.theme({
     '&': { height: '100%', backgroundColor: 'transparent', color: 'var(--text-primary)' },
     '.cm-scroller': { fontFamily: 'var(--font-mono, ui-monospace, monospace)', lineHeight: '1.6' },
     '.cm-content': { paddingBlock: '6px', fontSize: `${size}px`, caretColor: 'var(--accent)' },
+    '.cm-placeholder': { color: 'var(--text-tertiary)' },
     '.cm-gutters': { backgroundColor: 'var(--bg-sunken)', color: 'var(--text-quaternary)', border: 'none', fontSize: `${size}px` },
     '.cm-activeLine': { backgroundColor: 'var(--bg-hover)' },
     '.cm-activeLineGutter': { backgroundColor: 'var(--bg-hover)', color: 'var(--text-secondary)' },
@@ -308,10 +322,12 @@ export default function SqlEditorImpl({
             run: (target) => {
               closeCompletion(target)
               const text = target.state.doc.toString()
+              const revision = inputRevision.current
               const format = callbacks.current.onFormat
               if (format) format(text)
               else void import('./format-sql').then(({ formatSql }) => formatSql(text)).then((result) => {
                 if (!result.ok || result.sql === text) return
+                if (inputRevision.current !== revision || view.current !== target || target.state.doc.toString() !== text) return
                 target.dispatch({ changes: { from: 0, to: text.length, insert: result.sql } })
               })
               return true
@@ -343,7 +359,10 @@ export default function SqlEditorImpl({
         ]),
         keymap.of([...defaultKeymap, ...historyKeymap, ...completionKeymap, ...closeBracketsKeymap, ...searchKeymap]),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged) callbacks.current.onChange(update.state.doc.toString())
+          if (update.docChanged) {
+            inputRevision.current += 1
+            callbacks.current.onChange(update.state.doc.toString())
+          }
           if (update.selectionSet || update.docChanged) {
             const head = update.state.selection.main.head
             const line = update.state.doc.lineAt(head)

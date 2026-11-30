@@ -39,6 +39,9 @@ export interface SvgFlowProps {
   onSelectionChange?: (ids: Set<string>) => void
   selectedEdgeId?: string | null
   onEdgeSelect?: (edgeId: string | null) => void
+  edgeLabel?: (edge: FlowEdgeDef) => string
+  onEdgeEdit?: (edgeId: string) => void
+  onEdgeDelete?: (edgeId: string) => void
   onDeleteSelection?: () => void
   snapGrid?: number
   viewport?: Viewport
@@ -79,8 +82,11 @@ const FIT_MAX_ZOOM = 1.2
 const FIT_MIN_ZOOM = 0.02
 const NODE_NUDGE = 12
 const NODE_NUDGE_FINE = 1
+const PAN_STEP = 40
+const NODE_VIEW_PADDING = 24
 const MINIMAP_WIDTH = 120
 const MINIMAP_MIN_HEIGHT = 40
+const MINIMAP_MAX_HEIGHT = 160
 const MINIMAP_MIN_NODE_PX = 2
 const ARROW_MARKER_ID = 'arrow'
 
@@ -106,6 +112,9 @@ export function SvgFlow({
   onSelectionChange,
   selectedEdgeId,
   onEdgeSelect,
+  edgeLabel,
+  onEdgeEdit,
+  onEdgeDelete,
   onDeleteSelection,
   snapGrid,
   viewport: controlledViewport,
@@ -122,6 +131,8 @@ export function SvgFlow({
   const [internalSelected, setInternalSelected] = useState<string | null>(null)
   const [internalSelectedIds, setInternalSelectedIds] = useState<Set<string>>(() => new Set())
   const [internalEdge, setInternalEdge] = useState<string | null>(null)
+  const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null)
+  const [focusedEdgeId, setFocusedEdgeId] = useState<string | null>(null)
   const [marquee, setMarquee] = useState<MarqueeState | null>(null)
   const [exporting, setExporting] = useState(false)
 
@@ -134,6 +145,19 @@ export function SvgFlow({
     return selected ? new Set([selected]) : new Set<string>()
   }, [internalSelectedIds, selected, selectedIds])
   const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes])
+  const navigableEdges = useMemo(
+    () => edges.filter((edge) => nodeById.has(edge.source) && nodeById.has(edge.target)),
+    [edges, nodeById],
+  )
+  const edgeFocusNodeIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const edge of edges) {
+      if (edge.id !== activeEdge && edge.id !== focusedEdgeId) continue
+      ids.add(edge.source)
+      ids.add(edge.target)
+    }
+    return ids
+  }, [activeEdge, edges, focusedEdgeId])
   const nodeSignature = nodes.map((node) => node.id).join('|')
   const shouldCull = nodes.length > 120
 
@@ -155,16 +179,19 @@ export function SvgFlow({
 
   const visibleNodes = useMemo(() => {
     if (!visibleRect) return nodes
-    return nodes.filter((node) => node.id === selected
+    return nodes.filter((node) => node.id === focusedNodeId
+      || node.id === selected
+      || edgeFocusNodeIds.has(node.id)
       || (node.x + node.width >= visibleRect.minX
         && node.x <= visibleRect.maxX
         && node.y + node.height >= visibleRect.minY
         && node.y <= visibleRect.maxY))
-  }, [nodes, selected, visibleRect])
+  }, [edgeFocusNodeIds, focusedNodeId, nodes, selected, visibleRect])
 
   const visibleEdges = useMemo(() => {
     if (!visibleRect) return edges
     return edges.filter((edge) => {
+      if (edge.id === activeEdge || edge.id === focusedEdgeId) return true
       const source = nodeById.get(edge.source)
       const target = nodeById.get(edge.target)
       if (!source || !target) return false
@@ -174,7 +201,7 @@ export function SvgFlow({
         && Math.max(source.y + source.height, target.y + target.height) + padding >= visibleRect.minY
         && Math.min(source.y, target.y) - padding <= visibleRect.maxY
     })
-  }, [edges, nodeById, visibleRect])
+  }, [activeEdge, edges, focusedEdgeId, nodeById, visibleRect])
 
   const select = useCallback(
     (id: string | null) => {
@@ -203,6 +230,66 @@ export function SvgFlow({
     },
     [onEdgeSelect],
   )
+
+  const revealRect = useCallback((rect: { x: number; y: number; width: number; height: number }) => {
+    if (size.width === 0 || size.height === 0) return
+    const left = rect.x * viewport.zoom + viewport.x
+    const top = rect.y * viewport.zoom + viewport.y
+    const right = left + rect.width * viewport.zoom
+    const bottom = top + rect.height * viewport.zoom
+    let x = viewport.x
+    let y = viewport.y
+    if (left < NODE_VIEW_PADDING) x += NODE_VIEW_PADDING - left
+    else if (right > size.width - NODE_VIEW_PADDING) x -= right - (size.width - NODE_VIEW_PADDING)
+    if (top < NODE_VIEW_PADDING) y += NODE_VIEW_PADDING - top
+    else if (bottom > size.height - NODE_VIEW_PADDING) y -= bottom - (size.height - NODE_VIEW_PADDING)
+    if (x !== viewport.x || y !== viewport.y) updateViewport({ ...viewport, x, y })
+  }, [size.height, size.width, updateViewport, viewport])
+
+  const revealNode = useCallback((id: string) => {
+    const node = nodeById.get(id)
+    if (node) revealRect(node)
+  }, [nodeById, revealRect])
+
+  const revealEdge = useCallback((id: string) => {
+    const edge = edges.find((entry) => entry.id === id)
+    if (!edge) return
+    const source = nodeById.get(edge.source)
+    const target = nodeById.get(edge.target)
+    if (!source || !target) return
+    const x = Math.min(source.x, target.x)
+    const y = Math.min(source.y, target.y)
+    revealRect({
+      x,
+      y,
+      width: Math.max(source.x + source.width, target.x + target.width) - x,
+      height: Math.max(source.y + source.height, target.y + target.height) - y,
+    })
+  }, [edges, nodeById, revealRect])
+
+  const focusNode = useCallback((id: string) => {
+    if (!nodeById.has(id)) return
+    setFocusedNodeId(id)
+    const focus = () => {
+      const target = [...containerRef.current?.querySelectorAll<HTMLElement>('[data-flow-node]') ?? []]
+        .find((element) => element.dataset.flowNode === id)
+      target?.focus({ preventScroll: true })
+    }
+    focus()
+    setTimeout(focus, 0)
+  }, [nodeById])
+
+  const focusEdge = useCallback((id: string) => {
+    if (!edges.some((edge) => edge.id === id)) return
+    setFocusedEdgeId(id)
+    const focus = () => {
+      const target = [...containerRef.current?.querySelectorAll<SVGElement>('[data-flow-edge]') ?? []]
+        .find((element) => element.getAttribute('data-flow-edge') === id)
+      target?.focus({ preventScroll: true })
+    }
+    focus()
+    setTimeout(focus, 0)
+  }, [edges])
 
   useEffect(() => {
     const element = containerRef.current
@@ -413,6 +500,27 @@ export function SvgFlow({
 
   const onNodeKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLDivElement>, id: string) => {
+      if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const focusableDescendants = [
+          ...event.currentTarget.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex="0"]',
+          ),
+        ]
+        const isWrapper = event.target === event.currentTarget
+        const isLastDescendant = focusableDescendants.at(-1) === event.target
+        if (isWrapper && !event.shiftKey && focusableDescendants.length > 0) return
+        if (!isWrapper && !isLastDescendant) return
+        const index = nodes.findIndex((node) => node.id === id)
+        const nextIndex = event.shiftKey ? index - 1 : index + 1
+        if (nextIndex >= 0 && nextIndex < nodes.length) {
+          event.preventDefault()
+          focusNode(nodes[nextIndex]!.id)
+        } else if (event.shiftKey && index === 0 && onEdgeSelect && navigableEdges.length > 0) {
+          event.preventDefault()
+          focusEdge(navigableEdges[navigableEdges.length - 1]!.id)
+        }
+        return
+      }
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault()
         select(id)
@@ -439,7 +547,7 @@ export function SvgFlow({
       select(id)
       onNodesChange(id, node.x + dx, node.y + dy)
     },
-    [nodeById, onNodeContextMenu, onNodesChange, select],
+    [focusEdge, focusNode, navigableEdges, nodeById, nodes, onEdgeSelect, onNodeContextMenu, onNodesChange, select],
   )
 
   const onNodeContextMenuEvent = useCallback(
@@ -454,11 +562,95 @@ export function SvgFlow({
     [onNodeContextMenu, select],
   )
 
+  const onEdgeKeyDown = useCallback(
+    (event: ReactKeyboardEvent<SVGGElement>, id: string) => {
+      if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const index = navigableEdges.findIndex((edge) => edge.id === id)
+        const nextIndex = event.shiftKey ? index - 1 : index + 1
+        if (event.shiftKey && index === 0) {
+          event.preventDefault()
+          containerRef.current?.focus({ preventScroll: true })
+        } else if (nextIndex >= 0 && nextIndex < navigableEdges.length) {
+          event.preventDefault()
+          focusEdge(navigableEdges[nextIndex]!.id)
+        } else if (!event.shiftKey && nodes.length > 0) {
+          event.preventDefault()
+          focusNode(nodes[0]!.id)
+        }
+        return
+      }
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault()
+        event.stopPropagation()
+        selectEdge(id)
+        return
+      }
+      if (event.key === 'F2' && onEdgeEdit) {
+        event.preventDefault()
+        event.stopPropagation()
+        selectEdge(id)
+        onEdgeEdit(id)
+        return
+      }
+      if (event.key === 'Delete' || event.key === 'Backspace') {
+        if (!onEdgeDelete && !(activeEdge === id && onDeleteSelection)) return
+        event.preventDefault()
+        event.stopPropagation()
+        selectEdge(id)
+        if (onEdgeDelete) {
+          onEdgeDelete(id)
+          setFocusedEdgeId(null)
+          containerRef.current?.focus({ preventScroll: true })
+        } else {
+          onDeleteSelection?.()
+        }
+        return
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        selectEdge(null)
+        containerRef.current?.focus({ preventScroll: true })
+      }
+    },
+    [activeEdge, focusEdge, focusNode, navigableEdges, nodes, onDeleteSelection, onEdgeDelete, onEdgeEdit, selectEdge],
+  )
+
   const onCanvasKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLDivElement>) => {
       if (event.defaultPrevented) return
       const target = event.target instanceof Element ? event.target : null
       const editing = target?.closest('input, textarea, select, [contenteditable="true"]')
+      if (
+        !editing
+        && event.key === 'Tab'
+        && !event.ctrlKey
+        && !event.metaKey
+        && !event.altKey
+        && event.target === event.currentTarget
+        && !event.shiftKey
+      ) {
+        const firstEdge = onEdgeSelect ? navigableEdges[0] : undefined
+        if (firstEdge) {
+          event.preventDefault()
+          focusEdge(firstEdge.id)
+          return
+        }
+        if (nodes.length > 0) {
+          event.preventDefault()
+          focusNode(nodes[0]!.id)
+          return
+        }
+      }
+      if (!editing && event.target === event.currentTarget && event.key.startsWith('Arrow')) {
+        const dx = event.key === 'ArrowLeft' ? 1 : event.key === 'ArrowRight' ? -1 : 0
+        const dy = event.key === 'ArrowUp' ? 1 : event.key === 'ArrowDown' ? -1 : 0
+        if (dx === 0 && dy === 0) return
+        event.preventDefault()
+        const distance = PAN_STEP / viewport.zoom
+        updateViewport({ ...viewport, x: viewport.x + dx * distance, y: viewport.y + dy * distance })
+        return
+      }
       if (!editing && onDeleteSelection && (selection.size > 0 || activeEdge)) {
         if (event.key === 'Delete' || event.key === 'Backspace') {
           event.preventDefault()
@@ -476,7 +668,7 @@ export function SvgFlow({
         zoomBy(1 / ZOOM_STEP, size.width / 2, size.height / 2)
       }
     },
-    [activeEdge, onDeleteSelection, selection, size.height, size.width, zoomBy],
+    [activeEdge, focusEdge, focusNode, navigableEdges, nodes, onDeleteSelection, onEdgeSelect, selection, size.height, size.width, updateViewport, viewport, zoomBy],
   )
 
   const downloadPng = useCallback(async () => {
@@ -501,15 +693,16 @@ export function SvgFlow({
     const maxY = Math.max(...nodes.map((node) => node.y + node.height))
     const boxWidth = Math.max(maxX - minX, 1)
     const boxHeight = Math.max(maxY - minY, 1)
-    const scale = MINIMAP_WIDTH / boxWidth
-    const height = Math.max(MINIMAP_MIN_HEIGHT, Math.round(boxHeight * scale))
+    const scaleX = MINIMAP_WIDTH / boxWidth
+    const scaleY = Math.min(scaleX, MINIMAP_MAX_HEIGHT / boxHeight)
+    const height = Math.max(MINIMAP_MIN_HEIGHT, Math.round(boxHeight * scaleY))
     const viewRect = {
-      x: (-viewport.x / viewport.zoom - minX) * scale,
-      y: (-viewport.y / viewport.zoom - minY) * scale,
-      width: (size.width / viewport.zoom) * scale,
-      height: (size.height / viewport.zoom) * scale,
+      x: (-viewport.x / viewport.zoom - minX) * scaleX,
+      y: (-viewport.y / viewport.zoom - minY) * scaleY,
+      width: (size.width / viewport.zoom) * scaleX,
+      height: (size.height / viewport.zoom) * scaleY,
     }
-    return { width: MINIMAP_WIDTH, height, scale, minX, minY, viewRect }
+    return { width: MINIMAP_WIDTH, height, scaleX, scaleY, minX, minY, viewRect }
   }, [nodes, size.height, size.width, viewport])
 
   return (
@@ -531,7 +724,7 @@ export function SvgFlow({
       onPointerCancel={onPointerUp}
       onKeyDown={onCanvasKeyDown}
     >
-      <svg className="pointer-events-none absolute inset-0 size-full" aria-hidden="true">
+      <svg className="pointer-events-none absolute inset-0 size-full" aria-hidden={onEdgeSelect ? undefined : true}>
         <defs>
           <marker
             id={ARROW_MARKER_ID}
@@ -551,9 +744,32 @@ export function SvgFlow({
             if (!source || !target) return null
             const geometry = edgeGeometry(source, target)
             const isSelectedEdge = activeEdge === edge.id
+            const isFocusedEdge = focusedEdgeId === edge.id
             const interactive = Boolean(onEdgeSelect)
+            const shortcuts = [
+              'Enter Space',
+              onEdgeEdit ? 'F2' : null,
+              onEdgeDelete || onDeleteSelection ? 'Delete' : null,
+            ].filter(Boolean).join(' ')
             return (
-              <g key={edge.id} data-flow-edge={edge.id} data-flow-edge-selected={isSelectedEdge ? 'true' : undefined}>
+              <g
+                key={edge.id}
+                data-flow-edge={edge.id}
+                data-flow-edge-selected={isSelectedEdge ? 'true' : undefined}
+                data-flow-edge-focused={isFocusedEdge ? 'true' : undefined}
+                role={interactive ? 'button' : undefined}
+                tabIndex={interactive ? 0 : undefined}
+                aria-label={interactive ? (edgeLabel?.(edge) ?? edge.label ?? edge.id) : undefined}
+                aria-pressed={interactive ? isSelectedEdge : undefined}
+                aria-keyshortcuts={interactive ? shortcuts : undefined}
+                className="outline-none"
+                onFocus={() => {
+                  setFocusedEdgeId(edge.id)
+                  revealEdge(edge.id)
+                }}
+                onBlur={() => setFocusedEdgeId((current) => current === edge.id ? null : current)}
+                onKeyDown={(event) => onEdgeKeyDown(event, edge.id)}
+              >
                 {interactive && (
                   <path
                     d={geometry.d}
@@ -571,8 +787,8 @@ export function SvgFlow({
                   d={geometry.d}
                   fill="none"
                   stroke="var(--accent)"
-                  strokeWidth={isSelectedEdge ? 2.2 : 1.2}
-                  strokeOpacity={isSelectedEdge ? 1 : 0.65}
+                  strokeWidth={isSelectedEdge || isFocusedEdge ? 2.2 : 1.2}
+                  strokeOpacity={isSelectedEdge || isFocusedEdge ? 1 : 0.65}
                   markerEnd={`url(#${ARROW_MARKER_ID})`}
                   style={interactive ? { pointerEvents: 'stroke', cursor: 'pointer' } : undefined}
                 />
@@ -627,7 +843,14 @@ export function SvgFlow({
               style={{ left: node.x, top: node.y, width: node.width, height: node.height }}
               onPointerDown={(event) => onNodePointerDown(event, node.id)}
               onDoubleClick={() => onNodeDoubleClick?.(node.id)}
-              onFocus={() => { if (!pointerFocus.current) select(node.id) }}
+              onFocus={() => {
+                setFocusedNodeId(node.id)
+                if (!pointerFocus.current) revealNode(node.id)
+              }}
+              onBlur={(event) => {
+                if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return
+                setFocusedNodeId((current) => current === node.id ? null : current)
+              }}
               onKeyDown={(event) => onNodeKeyDown(event, node.id)}
               onContextMenu={(event) => onNodeContextMenuEvent(event, node.id)}
             >
@@ -715,10 +938,10 @@ export function SvgFlow({
             {nodes.map((node) => (
               <rect
                 key={node.id}
-                x={(node.x - minimap.minX) * minimap.scale}
-                y={(node.y - minimap.minY) * minimap.scale}
-                width={Math.max(MINIMAP_MIN_NODE_PX, node.width * minimap.scale)}
-                height={Math.max(MINIMAP_MIN_NODE_PX, node.height * minimap.scale)}
+                x={(node.x - minimap.minX) * minimap.scaleX}
+                y={(node.y - minimap.minY) * minimap.scaleY}
+                width={Math.max(MINIMAP_MIN_NODE_PX, node.width * minimap.scaleX)}
+                height={Math.max(MINIMAP_MIN_NODE_PX, node.height * minimap.scaleY)}
                 rx={1.5}
                 fill="var(--accent)"
                 opacity={0.55}

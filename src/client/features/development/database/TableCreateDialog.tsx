@@ -31,37 +31,49 @@ export interface CreateTableColumn {
   notNull: boolean
   unique: boolean
   default: string
+  generated: string | null
+  autoIncrement: boolean
+}
+
+export interface CreateTableOptions {
+  strict: boolean
+  withoutRowid: boolean
 }
 
 export interface TableCreateDialogProps {
   open: boolean
   onClose: () => void
-  onConfirm: (name: string, columns: CreateTableColumn[]) => Promise<boolean>
+  advanced?: boolean
+  onConfirm: (name: string, columns: CreateTableColumn[], options?: CreateTableOptions) => Promise<boolean>
 }
 
 function defaultColumns(): CreateTableColumn[] {
   return [
-    { id: 'c1', name: 'id', type: 'INTEGER', pk: true, notNull: true, unique: false, default: '' },
-    { id: 'c2', name: 'name', type: 'TEXT', pk: false, notNull: false, unique: false, default: '' },
+    { id: 'c1', name: 'id', type: 'INTEGER', pk: true, notNull: true, unique: false, default: '', generated: null, autoIncrement: false },
+    { id: 'c2', name: 'name', type: 'TEXT', pk: false, notNull: false, unique: false, default: '', generated: null, autoIncrement: false },
   ]
 }
 
-export function TableCreateDialog({ open, onClose, onConfirm }: TableCreateDialogProps) {
+export function TableCreateDialog({ open, onClose, advanced = false, onConfirm }: TableCreateDialogProps) {
   const [name, setName] = useState('')
   const [columns, setColumns] = useState<CreateTableColumn[]>(defaultColumns)
+  const [strict, setStrict] = useState(false)
+  const [withoutRowid, setWithoutRowid] = useState(false)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     if (!open) return
     setName('')
     setColumns(defaultColumns())
+    setStrict(false)
+    setWithoutRowid(false)
     setBusy(false)
   }, [open])
 
   const confirm = () => {
     if (busy) return
     setBusy(true)
-    void onConfirm(name, columns).then((ok) => {
+    void onConfirm(name, columns, { strict, withoutRowid }).then((ok) => {
       if (ok) onClose()
     }).finally(() => setBusy(false))
   }
@@ -91,6 +103,22 @@ export function TableCreateDialog({ open, onClose, onConfirm }: TableCreateDialo
             aria-label={t('development.database.schema.table_name')}
           />
         </Field>
+        {advanced && (
+          <div className="flex flex-wrap items-center gap-3">
+            <Checkbox
+              checked={strict}
+              label={t('development.database.schema.strict')}
+              ariaLabel={t('development.database.schema.strict')}
+              onChange={setStrict}
+            />
+            <Checkbox
+              checked={withoutRowid}
+              label={t('development.database.schema.without_rowid')}
+              ariaLabel={t('development.database.schema.without_rowid')}
+              onChange={setWithoutRowid}
+            />
+          </div>
+        )}
         <div className="space-y-1.5">
           {columns.map((column, index) => (
             <div key={column.id} className="grid grid-cols-[1fr_1.1fr_auto_auto_1.2fr_auto] items-center gap-1.5">
@@ -144,6 +172,27 @@ export function TableCreateDialog({ open, onClose, onConfirm }: TableCreateDialo
               </IconButton>
             </div>
           ))}
+          {advanced && columns.map((column, index) => (
+            <div key={`${column.id}-advanced`} className="grid grid-cols-[1fr_auto] items-end gap-1.5 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2">
+              <Input
+                value={column.generated ?? ''}
+                onChange={(event) => setColumns((current) => current.map((entry) => (
+                  entry.id === column.id ? { ...entry, generated: event.target.value.trim() === '' ? null : event.target.value } : entry
+                )))}
+                placeholder={t('development.database.schema.generated_placeholder')}
+                aria-label={`${t('development.database.schema.generated')} ${column.name || index + 1}`}
+                className="h-7 font-mono"
+              />
+              <Checkbox
+                checked={column.autoIncrement}
+                ariaLabel={`${t('development.database.schema.autoincrement')} ${column.name || index + 1}`}
+                disabled={!column.pk || column.type.toUpperCase() !== 'INTEGER' || Boolean(column.generated) || withoutRowid}
+                onChange={(next) => setColumns((current) => current.map((entry) => (
+                  entry.id === column.id ? { ...entry, autoIncrement: next } : entry
+                )))}
+              />
+            </div>
+          ))}
           <Button
             variant="secondary"
             size="sm"
@@ -156,6 +205,8 @@ export function TableCreateDialog({ open, onClose, onConfirm }: TableCreateDialo
               notNull: false,
               unique: false,
               default: '',
+              generated: null,
+              autoIncrement: false,
             }])}
           >
             <Plus size={13} />

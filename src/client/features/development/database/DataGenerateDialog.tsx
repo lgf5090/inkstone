@@ -53,11 +53,11 @@ export function DataGenerateDialog({ open, table, driver, ensureWritable, onClos
   const run = async () => {
     const total = Math.max(1, Math.min(1000, Math.trunc(Number(count)) || 1))
     if (active.length === 0 || running) return
-    if (ensureWritable && !(await ensureWritable())) return
     setRunning(true)
-    const columns = active.map((column) => column.name)
-    const rows = generateRows(active.map((column) => ({ name: column.name, config: configs[column.name]! })), total)
     try {
+      if (ensureWritable && !(await ensureWritable())) return
+      const columns = active.map((column) => column.name)
+      const rows = generateRows(active.map((column) => ({ name: column.name, config: configs[column.name]! })), total)
       const outcome = await insertRowsInChunks(driver, table.name, columns, rows, (done) => {
         setProgress({ done, total })
       }, { confirmProduction: true })

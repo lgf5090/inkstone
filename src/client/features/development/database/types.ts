@@ -13,6 +13,27 @@ export type StudioSelection = SavedConnectionSelection | LocalConnectionSelectio
 
 export type StudioTabKind = 'query' | 'data' | 'schema' | 'tools' | 'erd'
 
+export type StudioObjectLocation =
+  | { kind: 'table'; name: string }
+  | { kind: 'column'; table: string; name: string }
+  | { kind: 'view' | 'trigger'; name: string }
+
+export const STUDIO_OBJECT_LOCATION_EVENT = 'inkstone:database-studio:locate-object'
+
+let pendingStudioObjectLocation: StudioObjectLocation | null = null
+
+export function requestStudioObjectLocation(location: StudioObjectLocation): void {
+  pendingStudioObjectLocation = location
+  if (typeof window === 'undefined') return
+  window.dispatchEvent(new CustomEvent<StudioObjectLocation>(STUDIO_OBJECT_LOCATION_EVENT, { detail: location }))
+}
+
+export function consumePendingStudioObjectLocation(): StudioObjectLocation | null {
+  const location = pendingStudioObjectLocation
+  pendingStudioObjectLocation = null
+  return location
+}
+
 export interface StudioTab {
   id: string
   kind: StudioTabKind

@@ -1,20 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRightLeft, Loader2 } from 'lucide-react'
 import type { DatabaseConnectionView, SchemaModel } from '@shared/development/database/types'
-import { MAX_TRANSACTION_STATEMENTS } from '@shared/development/database/types'
-import { quoteIdent } from '@shared/development/database/sql-utils'
 import { t } from '../../../lib/i18n'
 import { Button } from '../../../components/primitives'
 import { Checkbox, Segmented } from '../../../components/form'
 import { Modal, confirm } from '../../../components/overlay'
 import { SelectMenu } from '../../../components/select-menu'
 import { useUi } from '../../../store/ui'
-import { createDriver, type StudioDriver, type StudioStatement } from './drivers'
-import { buildInsertStatements } from './transfer-ops'
-import { stableOrderBy } from './schema-utils'
+import { createDriver, isAbortError, type StudioDriver } from './drivers'
+import { buildTransferPlan, DataTransferCancelledError, DEFAULT_TRANSFER_BUDGET } from './transfer-ops'
+
+const TARGET_TRANSACTION_CANCEL_MESSAGE = 'Cancellation was requested while the target transaction was running; it may have completed.'
 
 type Mode = 'both' | 'structure' | 'data'
-type Status = { state: 'pending' | 'running' | 'done' | 'failed'; rows?: number; message?: string }
+type Status = { state: 'pending' | 'running' | 'done' | 'failed' | 'cancelled'; rows?: number; message?: string }
 
 export interface DataTransferDialogProps {
   open: boolean
@@ -27,9 +26,6 @@ export interface DataTransferDialogProps {
   onError: (message: string) => void
 }
 
-const PAGE = 500
-const ROW_CAP = 5000
-
 export function DataTransferDialog({ open, sourceDriver, sourceLabel, sourceConnectionId, schema, connections, onClose, onError }: DataTransferDialogProps) {
   const targets = connections.filter((connection) => connection.id !== sourceConnectionId)
   const [targetId, setTargetId] = useState('')
@@ -38,7 +34,7 @@ export function DataTransferDialog({ open, sourceDriver, sourceLabel, sourceConn
   const [running, setRunning] = useState(false)
   const [status, setStatus] = useState<Record<string, Status>>({})
   const [progress, setProgress] = useState<{ index: number; total: number; table: string } | null>(null)
-  const cancelRef = useRef(false)
+  const cancelRef = useRef<AbortController | null>(null)
 
   const tableNames = useMemo(() => schema.tables.map((table) => table.name), [schema.tables])
 
@@ -70,86 +66,70 @@ export function DataTransferDialog({ open, sourceDriver, sourceLabel, sourceConn
       })
       if (!ok) return
     }
-    cancelRef.current = false
+    const controller = new AbortController()
+    cancelRef.current = controller
     setRunning(true)
     const nextStatus: Record<string, Status> = {}
     for (const name of chosen) nextStatus[name] = { state: 'pending' }
     setStatus(nextStatus)
     let targetDriver: StudioDriver
+    let writing = false
     try {
       targetDriver = createDriver({ kind: 'remote', connectionId: target.id, type: target.type, label: target.name })
     } catch (error) {
+      if (cancelRef.current === controller) cancelRef.current = null
       onError(error instanceof Error ? error.message : String(error))
       setRunning(false)
       return
     }
-    const statements: StudioStatement[] = []
-    const rowsByTable = new Map<string, number>()
     try {
-      for (let index = 0; index < chosen.length; index++) {
-        const tableName = chosen[index]!
-        if (cancelRef.current) break
-        setProgress({ index, total: chosen.length, table: tableName })
-        setStatus((current) => ({ ...current, [tableName]: { state: 'running' } }))
-        const table = schema.tables.find((entry) => entry.name === tableName)
-        let rows = 0
-        if (mode !== 'data') {
-          if (!table?.sql.trim()) throw new Error(t('development.database.transfer.no_definition'))
-          statements.push({ sql: table.sql.trim().replace(/;+$/, '') })
+      const plan = await buildTransferPlan({
+        query: (sql, params) => sourceDriver.query(sql, params, { signal: controller.signal }),
+      }, schema, chosen, {
+        includeStructure: mode !== 'data',
+        includeData: mode !== 'structure',
+        shouldCancel: () => controller.signal.aborted,
+        onProgress: (table, index, total) => {
+          setProgress({ index, total, table })
+          setStatus((current) => ({ ...current, [table]: { state: 'running' } }))
+        },
+      })
+      if (controller.signal.aborted) throw new DataTransferCancelledError()
+      writing = true
+      await targetDriver.transaction(plan.statements, { confirmProduction: true, signal: controller.signal })
+      if (controller.signal.aborted) {
+        for (const name of chosen) {
+          setStatus((current) => ({
+            ...current,
+            [name]: { state: 'cancelled', message: TARGET_TRANSACTION_CANCEL_MESSAGE },
+          }))
         }
-        if (mode !== 'structure') {
-          let offset = 0
-          const orderBy = table ? stableOrderBy(table) : ''
-          for (;;) {
-            if (cancelRef.current) break
-            const page = await sourceDriver.query(`SELECT * FROM ${quoteIdent(tableName)}${orderBy ? ` ${orderBy}` : ''} LIMIT ${PAGE} OFFSET ${offset}`)
-            if (page.rows.length === 0) break
-            const remaining = ROW_CAP - rows
-            if (remaining <= 0) throw new Error(t('development.database.transfer.row_cap_exceeded', { rows: ROW_CAP }))
-            const slice = page.rows.slice(0, remaining)
-            statements.push(...buildInsertStatements(tableName, page.columns, slice))
-            rows += slice.length
-            if (rows >= ROW_CAP || page.rows.length < PAGE) break
-            offset += PAGE
-          }
-        }
-        rowsByTable.set(tableName, rows)
-      }
-      if (cancelRef.current) {
-        for (const name of chosen) setStatus((current) => ({ ...current, [name]: { state: 'pending' } }))
         return
       }
-      if (mode !== 'data') {
-        const chosenSet = new Set(chosen)
-        statements.push(
-          ...schema.indexes
-            .filter((index) => index.sql && index.table && chosenSet.has(index.table))
-            .map((index) => ({ sql: index.sql!.trim().replace(/;+$/, '') })),
-          ...schema.views
-            .filter((view) => view.sql && view.table && chosenSet.has(view.table))
-            .map((view) => ({ sql: view.sql.trim().replace(/;+$/, '') })),
-          ...schema.triggers
-            .filter((trigger) => trigger.sql && trigger.table && chosenSet.has(trigger.table))
-            .map((trigger) => ({ sql: trigger.sql.trim().replace(/;+$/, '') })),
-        )
-      }
-      if (statements.length > MAX_TRANSACTION_STATEMENTS) {
-        throw new Error(t('development.database.transfer.too_many_statements', { max: MAX_TRANSACTION_STATEMENTS }))
-      }
-      await targetDriver.transaction(statements, { confirmProduction: true })
-      for (const name of chosen) {
-        setStatus((current) => ({ ...current, [name]: { state: 'done', rows: rowsByTable.get(name) ?? 0 } }))
+      for (const name of plan.tableOrder) {
+        setStatus((current) => ({ ...current, [name]: { state: 'done', rows: plan.rowsByTable.get(name) ?? 0 } }))
       }
       useUi.getState().toast({
         title: t('development.database.transfer.done', { done: chosen.length }),
         tone: 'success',
       })
     } catch (error) {
-      for (const name of chosen) {
-        setStatus((current) => ({ ...current, [name]: { state: 'failed', message: error instanceof Error ? error.message : String(error) } }))
+      const message = error instanceof Error ? error.message : String(error)
+      if (error instanceof DataTransferCancelledError || isAbortError(error)) {
+        const cancelledMessage = writing
+          ? TARGET_TRANSACTION_CANCEL_MESSAGE
+          : new DataTransferCancelledError().message
+        for (const name of chosen) {
+          setStatus((current) => ({ ...current, [name]: { state: 'cancelled', message: cancelledMessage } }))
+        }
+        return
       }
-      onError(t('development.database.transfer.failed_summary', { count: chosen.length }))
+      for (const name of chosen) {
+        setStatus((current) => ({ ...current, [name]: { state: 'failed', message } }))
+      }
+      onError(message)
     } finally {
+      if (cancelRef.current === controller) cancelRef.current = null
       targetDriver.close()
       setRunning(false)
       setProgress(null)
@@ -160,6 +140,7 @@ export function DataTransferDialog({ open, sourceDriver, sourceLabel, sourceConn
     <Modal
       open={open}
       onClose={() => { if (!running) onClose() }}
+      dismissible={!running}
       title={t('development.database.transfer.title')}
       description={t('development.database.transfer.hint', { source: sourceLabel })}
       width={620}
@@ -226,7 +207,8 @@ export function DataTransferDialog({ open, sourceDriver, sourceLabel, sourceConn
                           {entry.state === 'running' ? t('development.database.transfer.status_running')
                             : entry.state === 'done' ? t('development.database.transfer.status_done', { rows: entry.rows ?? 0 })
                               : entry.state === 'failed' ? t('development.database.transfer.status_failed')
-                                : ''}
+                                : entry.state === 'cancelled' ? t('development.database.common.cancel')
+                                  : ''}
                         </span>
                       )}
                     </label>
@@ -235,12 +217,12 @@ export function DataTransferDialog({ open, sourceDriver, sourceLabel, sourceConn
               </div>
             </div>
 
-            <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.database.transfer.row_cap', { rows: ROW_CAP })}</p>
+            <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.database.transfer.row_cap', { rows: DEFAULT_TRANSFER_BUDGET.maxRowsPerTable })}</p>
             {progress && (
               <div className="flex items-center gap-2 text-[length:var(--text-11)] text-[var(--text-tertiary)]" role="status">
                 <Loader2 size={12} className="animate-spin" />
                 {t('development.database.transfer.progress', { table: progress.table, index: progress.index + 1, total: progress.total })}
-                <Button variant="ghost" size="sm" onClick={() => { cancelRef.current = true }}>{t('development.database.transfer.stop')}</Button>
+                <Button variant="ghost" size="sm" onClick={() => cancelRef.current?.abort()}>{t('development.database.transfer.stop')}</Button>
               </div>
             )}
           </>

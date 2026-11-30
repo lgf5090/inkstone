@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Database, FileCode2, KeyRound, Table2, Zap } from 'lucide-react'
 import type { DatabaseConnectionView, SchemaModel } from '@shared/development/database/types'
 import { t } from '../../../lib/i18n'
@@ -7,6 +7,11 @@ import { Modal } from '../../../components/overlay'
 import { FilterInput } from '../../../components/FilterInput'
 import { compileQuery } from '../../../lib/query-match'
 import { isImeComposing } from '../../../lib/ime'
+import { requestStudioObjectLocation, type StudioObjectLocation } from './types'
+
+export function locateStudioObject(location: StudioObjectLocation): void {
+  requestStudioObjectLocation(location)
+}
 
 export interface PaletteCommand {
   id: string
@@ -14,6 +19,7 @@ export interface PaletteCommand {
   hint: string
   group: string
   icon: 'connection' | 'table' | 'column' | 'view' | 'trigger' | 'action'
+  location?: StudioObjectLocation
   run: () => void
 }
 
@@ -41,6 +47,9 @@ export function StudioCommandPalette({
   const [query, setQuery] = useState('')
   const [cursor, setCursor] = useState(0)
   const listRef = useRef<HTMLDivElement>(null)
+  const paletteId = useId()
+  const listboxId = `${paletteId}-listbox`
+  const optionId = (index: number) => `${paletteId}-option-${index}`
 
   const commands = useMemo<PaletteCommand[]>(() => {
     if (!open) return []
@@ -59,17 +68,17 @@ export function StudioCommandPalette({
       list.push({ id: 'conn-local', label: t('development.database.app.local_file'), hint: 'SQLite', group: t('development.database.palette.group_connections'), icon: 'connection', run: onSelectLocal })
     }
     for (const table of schema?.tables ?? []) {
-      list.push({ id: `table-${table.name}`, label: table.name, hint: t('development.database.palette.hint_data'), group: t('development.database.palette.group_tables'), icon: 'table', run: () => onOpenData(table.name) })
-      list.push({ id: `schema-${table.name}`, label: table.name, hint: t('development.database.palette.hint_schema'), group: t('development.database.palette.group_tables'), icon: 'table', run: () => onOpenSchema(table.name) })
+      list.push({ id: `table-${table.name}`, label: table.name, hint: t('development.database.palette.hint_data'), group: t('development.database.palette.group_tables'), icon: 'table', location: { kind: 'table', name: table.name }, run: () => onOpenData(table.name) })
+      list.push({ id: `schema-${table.name}`, label: table.name, hint: t('development.database.palette.hint_schema'), group: t('development.database.palette.group_tables'), icon: 'table', location: { kind: 'table', name: table.name }, run: () => onOpenSchema(table.name) })
       for (const column of table.columns) {
-        list.push({ id: `col-${table.name}-${column.name}`, label: `${table.name}.${column.name}`, hint: column.type || t('development.database.palette.group_columns'), group: t('development.database.palette.group_columns'), icon: 'column', run: () => onOpenData(table.name) })
+        list.push({ id: `col-${encodeURIComponent(table.name)}-${encodeURIComponent(column.name)}`, label: `${table.name}.${column.name}`, hint: column.type || t('development.database.palette.group_columns'), group: t('development.database.palette.group_columns'), icon: 'column', location: { kind: 'column', table: table.name, name: column.name }, run: () => onOpenSchema(table.name) })
       }
     }
     for (const view of schema?.views ?? []) {
-      list.push({ id: `view-${view.name}`, label: view.name, hint: 'VIEW', group: t('development.database.palette.group_objects'), icon: 'view', run: () => onViewSql({ kind: 'view', name: view.name, sql: view.sql }) })
+      list.push({ id: `view-${view.name}`, label: view.name, hint: 'VIEW', group: t('development.database.palette.group_objects'), icon: 'view', location: { kind: 'view', name: view.name }, run: () => onViewSql({ kind: 'view', name: view.name, sql: view.sql }) })
     }
     for (const trigger of schema?.triggers ?? []) {
-      list.push({ id: `trigger-${trigger.name}`, label: trigger.name, hint: 'TRIGGER', group: t('development.database.palette.group_objects'), icon: 'trigger', run: () => onViewSql({ kind: 'trigger', name: trigger.name, sql: trigger.sql }) })
+      list.push({ id: `trigger-${trigger.name}`, label: trigger.name, hint: 'TRIGGER', group: t('development.database.palette.group_objects'), icon: 'trigger', location: { kind: 'trigger', name: trigger.name }, run: () => onViewSql({ kind: 'trigger', name: trigger.name, sql: trigger.sql }) })
     }
     list.push({ id: 'action-new-query', label: t('development.database.palette.action_new_query'), hint: 'Ctrl/Cmd+Enter', group: t('development.database.palette.group_actions'), icon: 'action', run: onNewQuery })
     list.push({ id: 'action-export-schema', label: t('development.database.palette.action_export_schema'), hint: '.schema.sql', group: t('development.database.palette.group_actions'), icon: 'action', run: onExportSchema })
@@ -81,7 +90,7 @@ export function StudioCommandPalette({
 
   const filtered = useMemo(() => {
     const text = query.trim().toLowerCase()
-    const matched = text ? commands.filter((command) => command.label.toLowerCase().includes(text) || command.group.toLowerCase().includes(text)) : commands
+    const matched = text ? commands.filter((command) => command.label.toLowerCase().includes(text) || command.hint.toLowerCase().includes(text) || command.group.toLowerCase().includes(text)) : commands
     return matched.slice(0, 60)
   }, [commands, query])
 
@@ -98,11 +107,12 @@ export function StudioCommandPalette({
   useEffect(() => {
     const node = listRef.current?.querySelector<HTMLElement>(`[data-index="${cursor}"]`)
     node?.scrollIntoView({ block: 'nearest' })
-  }, [cursor])
+  }, [cursor, filtered])
 
   const runAt = (index: number) => {
     const command = filtered[index]
     if (!command) return
+    if (command.location) locateStudioObject(command.location)
     onClose()
     command.run()
   }
@@ -127,22 +137,36 @@ export function StudioCommandPalette({
         placeholder={t('development.database.palette.placeholder')}
         escapeWhenEmpty="release"
         className="mt-0"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-haspopup="listbox"
+        aria-expanded="true"
+        aria-controls={listboxId}
+        aria-activedescendant={filtered.length > 0 ? optionId(cursor) : undefined}
         onKeyDown={(event) => {
           if (isImeComposing(event)) return
-          if (event.key === 'ArrowDown') { event.preventDefault(); setCursor((current) => Math.min(current + 1, filtered.length - 1)) }
-          else if (event.key === 'ArrowUp') { event.preventDefault(); setCursor((current) => Math.max(current - 1, 0)) }
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+            event.preventDefault()
+            if (filtered.length === 0) return
+            if (event.key === 'Home') setCursor(0)
+            else if (event.key === 'End') setCursor(filtered.length - 1)
+            else setCursor((current) => event.key === 'ArrowDown'
+              ? Math.min(current + 1, filtered.length - 1)
+              : Math.max(current - 1, 0))
+          }
           else if (event.key === 'Enter') { event.preventDefault(); runAt(cursor) }
         }}
       />
-      <div ref={listRef} className="mt-2 max-h-80 overflow-y-auto" role="listbox" aria-label={t('development.database.palette.title')}>
-        {filtered.length === 0 ? (
-          <p className="py-6 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('development.database.palette.no_results')}</p>
-        ) : filtered.map((command, index) => (
+      <div ref={listRef} id={listboxId} className="mt-2 max-h-80 overflow-y-auto" role="listbox" aria-label={t('development.database.palette.title')}>
+        {filtered.map((command, index) => (
           <button
             key={command.id}
+            id={optionId(index)}
             type="button"
             role="option"
             aria-selected={index === cursor}
+            tabIndex={-1}
+            data-command-id={command.id}
             data-index={index}
             onMouseEnter={() => setCursor(index)}
             onClick={() => runAt(index)}
@@ -158,6 +182,9 @@ export function StudioCommandPalette({
           </button>
         ))}
       </div>
+      {filtered.length === 0 && (
+        <p role="status" className="py-6 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('development.database.palette.no_results')}</p>
+      )}
     </Modal>
   )
 }

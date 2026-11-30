@@ -1,27 +1,27 @@
 // @vitest-environment node
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { parseCreateTable, parseCreateIndex } from '../src/client/features/development/database/schema-parse'
+import { parseCreateTable, parseCreateIndex, parseSchemaDefinition } from '../src/client/features/development/database/schema-parse'
 import { buildTableDataSql, loadSchema, stableOrderBy } from '../src/client/features/development/database/schema-utils'
 import { buildDistinctSql } from '../src/client/features/development/database/distinct-ops'
 import { buildDataSearchSql, searchableColumns } from '../src/client/features/development/database/data-search'
 import { buildInsertManySql, buildRowInsert, chunkInsertRows, insertRowsInChunks } from '../src/client/features/development/database/transfer-ops'
-import { generateRows } from '../src/client/features/development/database/data-generate'
+import { generateRows, generateValue, type GenConfig } from '../src/client/features/development/database/data-generate'
 import { diagnoseSql } from '../src/client/features/development/database/sql-diagnostics'
 import { computeColumnWidths } from '../src/client/features/development/database/snapshot'
 import { diffSchemas, objectDiffStatements, schemaStatements } from '../src/client/features/development/database/schema-diff'
 import { diffRows } from '../src/client/features/development/database/data-diff'
 import { inferColumnType, parseCsv } from '../src/client/features/development/database/csv-parse'
-import { projectColumns, sqlLiteral, toCsv, toInsertSql, toMarkdown, toSchemaSql } from '../src/client/features/development/database/export-utils'
+import { projectColumns, sqlLiteral, toCsv, toInsertSql, toJson, toMarkdown, toSchemaSql } from '../src/client/features/development/database/export-utils'
 import { transformValue } from '../src/client/features/development/database/transform-value'
 import { INKSTONE_BLOB_KEY } from '../src/shared/development/database/types'
 import { blobBytes, blobFileName, hexDump, imageSource } from '../src/client/features/development/database/blob-view'
 import { buildWhere } from '../src/client/features/development/database/filter-ops'
 import { listObjectsSql, previewSql, searchObjectsSql, tableInfoSql } from '../src/worker/development/database/tool-core'
 import { SCHEMA_PROMPT_BUDGET_CHARS, buildSchemaPrompt } from '../src/client/features/development/database/schema-prompt'
-import { buildInsert, buildUpdate, fromTemporalInput, rowKeyOf, temporalKind, toTemporalInput } from '../src/client/features/development/database/row-ops'
+import { asRowMutationConflict, assertRowsAffected, buildDelete, buildInsert, buildUpdate, fromTemporalInput, rowKeyOf, temporalKind, toTemporalInput } from '../src/client/features/development/database/row-ops'
 import type { StudioDriver } from '../src/client/features/development/database/drivers'
-import { findPlaceholders, replacePlaceholders } from '../src/client/features/development/database/placeholders'
+import { bindPlaceholders, bindSqlStatements, findPlaceholders } from '../src/client/features/development/database/placeholders'
 import { isDestructiveSql, isSchemaChangeSql, isWriteSql, splitSqlStatements } from '../src/shared/development/database/sql-utils'
 
 describe('development database core', () => {
@@ -43,6 +43,34 @@ describe('development database core', () => {
 
     const index = parseCreateIndex('CREATE INDEX "i" ON "t" ("a" COLLATE NOCASE DESC)')
     expect(index?.columns).toEqual(['a'])
+  })
+
+  it('parses index identity, expressions, ordering, collation and partial predicates without losing raw SQL', () => {
+    const sql = 'CREATE UNIQUE INDEX "idx_metrics" ON "metrics" (lower("label") COLLATE NOCASE DESC, "amount" ASC) WHERE "amount" > 0;'
+    const index = parseCreateIndex(sql)
+    expect(index).toMatchObject({
+      declarationName: 'idx_metrics',
+      declarationTable: 'metrics',
+      unique: true,
+      columns: ['amount'],
+      where: '"amount" > 0',
+      preserveRaw: true,
+    })
+    expect(parseCreateIndex(`${sql} DROP TABLE metrics;`)).toBeNull()
+    expect(parseCreateIndex('CREATE INDEX idx ON metrics (lower(label)) WHERE')).toBeNull()
+  })
+
+  it('parses one view or trigger definition and rejects mixed or multi-statement SQL', () => {
+    expect(parseSchemaDefinition('CREATE VIEW active_users AS SELECT id FROM users WHERE id > 0;')).toEqual({
+      kind: 'view', name: 'active_users',
+    })
+    expect(parseSchemaDefinition(`CREATE TRIGGER user_guard BEFORE INSERT ON users
+      WHEN NEW.id < 0 BEGIN SELECT RAISE(ABORT, 'invalid'); END;`)).toEqual({
+      kind: 'trigger', name: 'user_guard', table: 'users',
+    })
+    expect(parseSchemaDefinition('CREATE VIEW bad AS SELECT 1; DROP TABLE users;')).toBeNull()
+    expect(parseSchemaDefinition('CREATE TABLE bad (id INTEGER)')).toBeNull()
+    expect(parseSchemaDefinition('CREATE VIEW bad AS')).toBeNull()
   })
 
   it('splits trigger bodies without losing inner semicolons', () => {
@@ -81,11 +109,63 @@ describe('development database core', () => {
     expect(isDestructiveSql('WITH doomed AS (SELECT id FROM t) DELETE FROM t WHERE id IN (SELECT id FROM doomed)')).toBe(false)
   })
 
-  it('finds placeholders outside strings and comments and types values', () => {
+  it('treats ANALYZE and PRAGMA setters as writes, including schema-qualified forms', () => {
+    expect(isWriteSql('ANALYZE')).toBe(true)
+    expect(isWriteSql('ANALYZE users')).toBe(true)
+    for (const sql of [
+      'PRAGMA page_size = 65536',
+      'PRAGMA page_size(65536)',
+      "PRAGMA encoding = 'UTF-16'",
+      'PRAGMA main.page_size = 65536',
+      'PRAGMA main.page_size(65536)',
+      "PRAGMA main.encoding = 'UTF-16'",
+      'PRAGMA page_size.unknown_setting',
+    ]) {
+      expect(isWriteSql(sql), sql).toBe(true)
+    }
+    for (const sql of [
+      'PRAGMA page_size',
+      'PRAGMA encoding',
+      'PRAGMA main.page_size',
+      'PRAGMA main.encoding',
+      'PRAGMA main.table_info(users)',
+      'PRAGMA page_size /* = 1 */',
+    ]) {
+      expect(isWriteSql(sql), sql).toBe(false)
+    }
+  })
+
+  it('binds named placeholders without changing text values', () => {
     const sql = `SELECT ':no', "a:no" FROM t WHERE id = :id -- :comment\n AND n = :n`
     expect(findPlaceholders(sql)).toEqual(['id', 'n'])
-    expect(replacePlaceholders('SELECT * FROM t LIMIT :n', { n: '10' })).toBe('SELECT * FROM t LIMIT 10')
-    expect(replacePlaceholders('SELECT :s', { s: "a'b" })).toBe("SELECT 'a''b'")
+    expect(bindPlaceholders('SELECT * FROM t LIMIT :n', { n: '10' })).toEqual({
+      sql: 'SELECT * FROM t LIMIT ?',
+      params: ['10'],
+    })
+    expect(bindPlaceholders('SELECT :s, :s', { s: "a'b" })).toEqual({
+      sql: 'SELECT ?, ?',
+      params: ["a'b", "a'b"],
+    })
+
+    const db = new DatabaseSync(':memory:')
+    try {
+      const statement = db.prepare('SELECT ? AS value, typeof(?) AS storage')
+      for (const value of ['NULL', '001', 'true', '']) {
+        const row = statement.get(value, value) as { value: string; storage: string }
+        expect(row.value).toBe(value)
+        expect(row.storage).toBe('text')
+      }
+    } finally {
+      db.close()
+    }
+  })
+
+  it('binds every statement independently for editor and file execution', () => {
+    expect(bindSqlStatements('SELECT :value; SELECT :value, :empty;', { value: 'NULL', empty: '' })).toEqual([
+      { sql: 'SELECT ?;', params: ['NULL'] },
+      { sql: 'SELECT ?, ?;', params: ['NULL', ''] },
+    ])
+    expect(() => bindPlaceholders('SELECT :missing', {})).toThrow('Missing value for placeholder :missing')
   })
 
   it('projects columns and row values together when a column is hidden', () => {
@@ -107,7 +187,46 @@ describe('development database core', () => {
     expect(buildInsert('t', [['created_at', null]])?.params).toEqual([null])
   })
 
-  it('hides SQLite and D1 internal objects from the schema model', async () => {
+  it('filters only exact internal object names for the active driver', async () => {
+    const rows = [
+      ['table', 'users', 'users', 'CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)'],
+      ['table', 'sqlite_sequence', 'sqlite_sequence', 'CREATE TABLE sqlite_sequence(name,seq)'],
+      ['table', 'sqlite_stat1', 'sqlite_stat1', 'CREATE TABLE sqlite_stat1(tbl,idx,stat)'],
+      ['table', 'sqlite_custom', 'sqlite_custom', 'CREATE TABLE sqlite_custom(id INTEGER)'],
+      ['table', '_cf_KV', '_cf_KV', 'CREATE TABLE _cf_KV(key TEXT PRIMARY KEY, value BLOB)'],
+      ['table', '_cf_METADATA', '_cf_METADATA', 'CREATE TABLE _cf_METADATA(id INTEGER)'],
+      ['table', '_cf_custom', '_cf_custom', 'CREATE TABLE _cf_custom(id INTEGER)'],
+      ['index', 'idx_users_name', 'users', 'CREATE INDEX idx_users_name ON users(name)'],
+      ['index', 'idx_sequence', 'sqlite_sequence', 'CREATE INDEX idx_sequence ON sqlite_sequence(seq)'],
+      ['view', 'v_users', 'v_users', 'CREATE VIEW v_users AS SELECT name FROM users'],
+      ['trigger', 'trg_users', 'users', 'CREATE TRIGGER trg_users AFTER INSERT ON users BEGIN SELECT 1; END'],
+      ['trigger', 'trg_sequence', 'sqlite_sequence', 'CREATE TRIGGER trg_sequence AFTER INSERT ON sqlite_sequence BEGIN SELECT 1; END'],
+    ]
+    const driverFor = (type: StudioDriver['type']): StudioDriver => ({
+      type,
+      label: 'fake',
+      close: () => {},
+      transaction: async () => {},
+      isDirty: () => false,
+      markSaved: () => {},
+      query: async () => ({ columns: ['type', 'name', 'tbl_name', 'sql'], rows, durationMs: 0 }),
+    })
+
+    const sqlite = await loadSchema(driverFor('sqlite'))
+    expect(sqlite.tables.map((table) => table.name)).toEqual([
+      'users', 'sqlite_custom', '_cf_KV', '_cf_METADATA', '_cf_custom',
+    ])
+    expect(sqlite.indexes.map((index) => index.name)).toEqual(['idx_users_name'])
+    expect(sqlite.triggers.map((trigger) => trigger.name)).toEqual(['trg_users'])
+
+    const d1 = await loadSchema(driverFor('d1'))
+    expect(d1.tables.map((table) => table.name)).toEqual(['users', 'sqlite_custom', '_cf_custom'])
+    expect(d1.views.map((view) => view.name)).toEqual(['v_users'])
+    expect(d1.indexes.map((index) => index.name)).toEqual(['idx_users_name'])
+    expect(d1.triggers.map((trigger) => trigger.name)).toEqual(['trg_users'])
+  })
+
+  it('surfaces table schema parse failures instead of returning empty columns', async () => {
     const driver: StudioDriver = {
       type: 'sqlite',
       label: 'fake',
@@ -117,21 +236,11 @@ describe('development database core', () => {
       markSaved: () => {},
       query: async () => ({
         columns: ['type', 'name', 'tbl_name', 'sql'],
-        rows: [
-          ['table', 'users', 'users', 'CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)'],
-          ['table', 'sqlite_sequence', 'sqlite_sequence', 'CREATE TABLE sqlite_sequence(name,seq)'],
-          ['table', '_cf_KV', '_cf_KV', 'CREATE TABLE _cf_KV(key TEXT PRIMARY KEY, value BLOB)'],
-          ['index', 'idx_users_name', 'users', 'CREATE INDEX idx_users_name ON users(name)'],
-          ['view', 'v_users', 'v_users', 'CREATE VIEW v_users AS SELECT name FROM users'],
-          ['trigger', 'trg_users', 'users', 'CREATE TRIGGER trg_users AFTER INSERT ON users BEGIN SELECT 1; END'],
-        ],
+        rows: [['table', 'broken', 'broken', 'CREATE TABLE broken']],
         durationMs: 0,
       }),
     }
-    const model = await loadSchema(driver)
-    expect(model.tables.map((table) => table.name)).toEqual(['users'])
-    expect(model.views.map((view) => view.name)).toEqual(['v_users'])
-    expect(model.triggers.map((trigger) => trigger.name)).toEqual(['trg_users'])
+    await expect(loadSchema(driver)).rejects.toThrow(/could not parse.*broken/i)
   })
 
   it('keeps the AI schema prompt inside its budget and leads with mentioned tables', () => {
@@ -260,7 +369,7 @@ describe('development database core', () => {
     expect(buildRowInsert('t', ['a', 'b'], ["x'y", null])).toBe(`INSERT INTO "t" ("a", "b") VALUES ('x''y', NULL)`)
   })
 
-  it('builds multi-row inserts, chunks them, and falls back per row', async () => {
+  it('builds multi-row inserts, chunks them, and does not retry an uncertain failed chunk', async () => {
     expect(buildInsertManySql('t', ['a', 'b'], [[1, "x'y"], [null, 2]])).toBe(`INSERT INTO "t" ("a", "b") VALUES (1, 'x''y'), (NULL, 2)`)
     const chunks = chunkInsertRows(['a'], Array.from({ length: 120 }, (_, index) => [index]))
     expect(chunks.map((chunk) => chunk.length)).toEqual([50, 50, 20])
@@ -274,9 +383,10 @@ describe('development database core', () => {
       },
     }
     const outcome = await insertRowsInChunks(driver, 't', ['a'], [[1], [999], [2]])
-    expect(outcome.inserted).toBe(2)
-    expect(outcome.failed).toBe(1)
-    expect(outcome.errors).toEqual(['bad row'])
+    expect(outcome.inserted).toBe(0)
+    expect(outcome.failed).toBe(3)
+    expect(outcome.errors).toEqual(['batch rejected'])
+    expect(calls).toHaveLength(1)
     expect(calls[0]).toContain('), (')
   })
 
@@ -307,6 +417,34 @@ describe('development database core', () => {
     expect(['a', 'b']).toContain(first[0]?.[8])
     expect(first[0]).toHaveLength(9)
     expect(generateRows([], 2)).toEqual([[], []])
+  })
+
+  it('rejects invalid generator ranges and non-finite generated values', () => {
+    const invalid: Array<[GenConfig, RegExp]> = [
+      [{ kind: 'integer', min: 2, max: 1 }, /min.*max/i],
+      [{ kind: 'integer', min: 0.5, max: 1 }, /integer/i],
+      [{ kind: 'integer', min: Number.NaN }, /finite/i],
+      [{ kind: 'integer', max: Number.POSITIVE_INFINITY }, /finite/i],
+      [{ kind: 'sequence', step: 0 }, /step/i],
+      [{ kind: 'sequence', step: 1.5 }, /step/i],
+      [{ kind: 'sequence', start: Number.POSITIVE_INFINITY }, /finite/i],
+      [{ kind: 'real', min: 2, max: 1 }, /min.*max/i],
+      [{ kind: 'real', min: -Number.MAX_VALUE, max: Number.MAX_VALUE }, /finite|range/i],
+      [{ kind: 'real', decimals: -1 }, /decimals/i],
+      [{ kind: 'real', decimals: 1.5 }, /decimals/i],
+      [{ kind: 'real', decimals: 7 }, /decimals/i],
+      [{ kind: 'text', length: 0 }, /length/i],
+      [{ kind: 'text', length: 65 }, /length/i],
+      [{ kind: 'enum', values: [] }, /enum/i],
+      [{ kind: 'enum', values: ['   '] }, /enum/i],
+    ]
+    for (const [config, error] of invalid) {
+      expect(() => generateRows([{ name: 'value', config }], 1), config.kind).toThrow(error)
+    }
+    expect(() => generateValue({ kind: 'integer', min: 0, max: 1 }, 0, () => Number.NaN)).toThrow(/finite/i)
+    expect(() => generateRows([
+      { name: 'value', config: { kind: 'sequence', start: Number.MAX_SAFE_INTEGER, step: 1 } },
+    ], 2)).toThrow(/sequence.*(?:finite|safe)/i)
   })
 
   it('diffs schemas and emits only additive statements', () => {
@@ -390,9 +528,9 @@ describe('development database core', () => {
       `INSERT INTO "t" ("id", "name", "note") VALUES (2, 'b', NULL);`,
       `INSERT INTO "t" ("id", "name", "note") VALUES (4, 'd', 'z');`,
     ])
-    expect(result.updates).toEqual([`UPDATE "t" SET "note" = 'x' WHERE "id" = 1;`])
-    expect(result.deletes).toEqual([`DELETE FROM "t" WHERE "id" = 3;`])
-    expect(diffRows({ table: 't', keyColumns: ['missing'], sourceColumns: ['id'], sourceRows: [[1]], targetColumns: ['id'], targetRows: [] })).toEqual({ inserts: [], updates: [], deletes: [] })
+    expect(result.updates).toEqual([`UPDATE "t" SET "note" = 'x' WHERE "id" = 1 COLLATE BINARY AND "name" = 'a' COLLATE BINARY AND "note" = 'y' COLLATE BINARY AND "extra" IS NULL;`])
+    expect(result.deletes).toEqual([`DELETE FROM "t" WHERE "id" = 3 COLLATE BINARY AND "name" = 'c' COLLATE BINARY AND "note" = 'q' COLLATE BINARY AND "extra" IS NULL;`])
+    expect(() => diffRows({ table: 't', keyColumns: ['missing'], sourceColumns: ['id'], sourceRows: [[1]], targetColumns: ['id'], targetRows: [] })).toThrow(/key column/i)
   })
 
   it('matches null keys with IS NULL and can omit deletes for a truncated sample', () => {
@@ -404,7 +542,7 @@ describe('development database core', () => {
       targetColumns: ['k', 'v'],
       targetRows: [[null, 'b']],
     })
-    expect(nullKey.updates).toEqual([`UPDATE "t" SET "v" = 'a' WHERE "k" IS NULL;`])
+    expect(nullKey.updates).toEqual([`UPDATE "t" SET "v" = 'a' WHERE "k" IS NULL AND "v" = 'b' COLLATE BINARY;`])
     const deleted = diffRows({
       table: 't',
       keyColumns: ['k'],
@@ -457,6 +595,14 @@ describe('development database core', () => {
     expect(sqlLiteral(wrapper)).toBe("X'010203'")
     expect(toInsertSql('t', ['b'], [[wrapper]])).toBe('INSERT INTO "t" ("b") VALUES (X\'010203\');')
     expect(toCsv(['b'], [[wrapper]], { bom: false })).toBe("b\r\nX'010203'")
+  })
+
+  it('keeps __proto__ as an ordinary JSON export column', () => {
+    const parsed = JSON.parse(toJson(['__proto__', 'constructor'], [['safe', 7]])) as Array<Record<string, unknown>>
+    expect(Object.hasOwn(parsed[0]!, '__proto__')).toBe(true)
+    expect(parsed[0]?.__proto__).toBe('safe')
+    expect(parsed[0]?.constructor).toBe(7)
+    expect(Object.getPrototypeOf(parsed[0]!)).toBe(Object.prototype)
   })
 
   it('neutralizes spreadsheet formulas in delimited exports without touching numbers', () => {
@@ -522,5 +668,45 @@ describe('development database core', () => {
 
     const rowid = rowKeyOf([5], ['id'], [], 9)
     expect(buildUpdate('t', rowid, [['id', 6]])?.sql).toBe('UPDATE "t" SET "id" = ? WHERE rowid = ?')
+  })
+
+  it('rejects an update when any original row value changed concurrently', () => {
+    const db = new DatabaseSync(':memory:')
+    db.exec("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, note TEXT); INSERT INTO t VALUES (1, 'Alice', NULL)")
+    const key = rowKeyOf([1, 'Alice', null], ['id', 'name', 'note'], ['id'])
+    const update = buildUpdate('t', key, [['name', 'Bob']], [['id', 1], ['name', 'Alice'], ['note', null]])!
+    expect(update.sql).toBe('UPDATE "t" SET "name" = ? WHERE "id" = ? AND "name" IS ? AND "note" IS ?')
+    expect(update.params).toEqual(['Bob', 1, 'Alice', null])
+
+    db.prepare('UPDATE t SET note = ? WHERE id = ?').run('external', 1)
+    const stale = db.prepare(update.sql).run(...update.params as never[])
+    expect(stale.changes).toBe(0)
+    expect(db.prepare('SELECT name, note FROM t WHERE id = 1').get()).toEqual({ name: 'Alice', note: 'external' })
+    db.close()
+  })
+
+  it('rejects a delete when the original row changed concurrently', () => {
+    const db = new DatabaseSync(':memory:')
+    db.exec("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO t VALUES (1, 'Alice')")
+    const key = rowKeyOf([1, 'Alice'], ['id', 'name'], ['id'])
+    const deletion = buildDelete('t', key, [['id', 1], ['name', 'Alice']])!
+    expect(deletion.sql).toBe('DELETE FROM "t" WHERE "id" = ? AND "name" IS ?')
+    expect(deletion.params).toEqual([1, 'Alice'])
+
+    db.prepare('UPDATE t SET name = ? WHERE id = ?').run('external', 1)
+    const stale = db.prepare(deletion.sql).run(...deletion.params as never[])
+    expect(stale.changes).toBe(0)
+    expect(db.prepare('SELECT COUNT(*) AS count FROM t').get()).toEqual({ count: 1 })
+    db.close()
+  })
+
+  it('asks the user to reload after an optimistic concurrency conflict', () => {
+    expect(() => assertRowsAffected(0)).toThrow(/reload/i)
+  })
+
+  it('recognizes conflicts serialized by the worker and remote row-count assertion', () => {
+    expect(asRowMutationConflict(new Error('Expected 1 affected row(s), received 0. The row changed since it was loaded.'))?.message).toMatch(/reload/i)
+    expect(asRowMutationConflict(new Error('integer overflow'))?.message).toMatch(/reload/i)
+    expect(asRowMutationConflict(new Error('UNIQUE constraint failed'))).toBeNull()
   })
 })

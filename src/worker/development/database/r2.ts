@@ -5,9 +5,9 @@ import {
 import type { DatabaseExportFile, ExportFormat } from '@shared/development/database/types'
 import { utf8ByteLength } from '@shared/text-utils'
 import type { Env } from '../../env'
-import { ApiError } from '../../lib/errors'
+import { ApiError, errorLogContext } from '../../lib/errors'
 import {
-  deleteExpiredExports,
+  deleteExports,
   listExpiredExports,
 } from './store'
 
@@ -36,6 +36,13 @@ export interface ExportWritten {
   key: string
   size: number
 }
+
+export interface ExportCleanupResult {
+  deleted: number
+  failed: number
+}
+
+const EXPORT_DELETE_BATCH_SIZE = 100
 
 function fileBucket(env: Env): R2Bucket {
   if (!env.FILES) {
@@ -71,13 +78,17 @@ export function exportFileView(
   }
 }
 
+export function assertExportSize(size: number): void {
+  if (size > MAX_EXPORT_BYTES) {
+    throw ApiError.tooLarge(`Exports are limited to ${MAX_EXPORT_BYTES / (1024 * 1024)} MB`)
+  }
+}
+
 export async function putExport(env: Env, write: ExportWrite): Promise<ExportWritten> {
   const bucket = fileBucket(env)
   assertOwner(write.userId)
   const size = utf8ByteLength(write.content)
-  if (size > MAX_EXPORT_BYTES) {
-    throw ApiError.tooLarge(`Exports are limited to ${MAX_EXPORT_BYTES / (1024 * 1024)} MB`)
-  }
+  assertExportSize(size)
   const key = exportKey(write.format, write.userId, write.id)
   await bucket.put(key, write.content, {
     httpMetadata: { contentType: EXPORT_CONTENT_TYPES[write.format] },
@@ -105,21 +116,43 @@ export async function deleteExportObjectBestEffort(env: Env, key: string): Promi
   }
 }
 
+/**
+ * Remove expired export objects in bounded batches, then remove only the metadata whose whole R2 batch
+ * succeeded. A rejected batch stays eligible for the next call; deleting an already-missing R2 object is
+ * safe, so a metadata-write failure can also be retried without losing the record prematurely.
+ *
+ * Export routes invoke this lazily. R2 has no automatic object TTL, and the Worker cron entry is not wired
+ * to this per-user sweep here: without route activity, expired objects and their rows remain until a
+ * maintenance caller invokes the cleanup for the owning users.
+ */
 export async function cleanupExpiredExports(
   env: Env,
   db: D1Database,
   userId: string,
-): Promise<void> {
+): Promise<ExportCleanupResult> {
   const bucket = fileBucket(env)
   const cutoff = Date.now() - EXPORT_TTL_MS
   const expired = await listExpiredExports(db, userId, cutoff)
-  if (expired.length === 0) return
-  try {
-    await bucket.delete(expired.map((record) => record.r2Key))
-  } catch (error) {
-    console.warn('[inkstone] Cleaning up expired development database exports failed:', error)
+  const result: ExportCleanupResult = { deleted: 0, failed: 0 }
+  for (let offset = 0; offset < expired.length; offset += EXPORT_DELETE_BATCH_SIZE) {
+    const batch = expired.slice(offset, offset + EXPORT_DELETE_BATCH_SIZE)
+    try {
+      await bucket.delete(batch.map((record) => record.r2Key))
+      result.deleted += await deleteExports(
+        db,
+        userId,
+        batch.map((record) => record.id),
+      )
+    } catch (error) {
+      result.failed += batch.length
+      console.warn('[inkstone] Cleaning up expired development database exports failed:', {
+        userId,
+        count: batch.length,
+        error: errorLogContext(error),
+      })
+    }
   }
-  await deleteExpiredExports(db, userId, cutoff)
+  return result
 }
 
 function sanitizeFilename(filename: string): string {

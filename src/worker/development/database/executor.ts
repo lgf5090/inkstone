@@ -1,11 +1,12 @@
 import type { Env } from '../../env'
 import { INKSTONE_BLOB_KEY, MAX_TOOL_CELL_CHARS, MAX_TOOL_ROWS, type QueryResult } from '@shared/development/database/types'
 import { databaseToolDef } from '@shared/development/database/tools'
-import { isDestructiveSql, isWriteSql } from '@shared/development/database/sql-utils'
+import { isDestructiveSql, isWriteSql, splitSqlStatements } from '@shared/development/database/sql-utils'
 import { ApiError } from '../../lib/errors'
 import { listConnections } from './store'
 import { executeQuery, failureToApiError, QueryFailure } from './query'
 import {
+  assertReadOnlyStatement,
   escapeLike,
   explainSql,
   foreignKeysSql,
@@ -132,6 +133,9 @@ export async function executeDatabaseTool(
     }
     case 'run_query': {
       const sql = String(input.sql ?? '').trim()
+      if (splitSqlStatements(sql).length !== 1) {
+        throw ApiError.badRequest('Run one statement at a time.')
+      }
       if (isDestructiveSql(sql)) {
         throw ApiError.badRequest('The agent refuses destructive statements. Run this one from the query editor, which asks for confirmation.')
       }
@@ -143,7 +147,7 @@ export async function executeDatabaseTool(
       return { ...formatToolResult(result), rowsAffected: result.rowsAffected, meta: result.meta }
     }
     case 'explain_query': {
-      const sql = String(input.sql ?? '').trim()
+      const sql = assertReadOnlyStatement(String(input.sql ?? '').trim())
       return formatToolResult(await query(env, userId, connectionId, explainSql(sql)))
     }
     default:

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { DatabaseSync } from 'node:sqlite'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEVELOPMENT_DATABASE_SCHEMA_STATEMENTS } from '../src/worker/development/database/schema'
 import {
   cleanupExpiredExports,
@@ -38,6 +38,7 @@ beforeEach(() => {
 
 afterEach(() => {
   sqlite.close()
+  vi.restoreAllMocks()
 })
 
 describe('export keys and objects', () => {
@@ -130,6 +131,46 @@ describe('export cleanup', () => {
     expect(bucket.objects.has(freshKey)).toBe(true)
     expect(await findExport(db, USER, 'old')).toBeNull()
     expect(await findExport(db, USER, 'fresh')).not.toBeNull()
+  })
+
+  it('keeps metadata for a failed delete batch and retries it on the next cleanup', async () => {
+    const now = Date.now()
+    const expiredAt = now - EXPORT_TTL_MS - 1_000
+    const firstKey = exportKey('txt', USER, 'expired-0')
+    const lastKey = exportKey('txt', USER, 'expired-100')
+    await bucket.put(firstKey, 'first')
+    await bucket.put(lastKey, 'last')
+    for (let index = 0; index < 101; index++) {
+      const id = `expired-${index}`
+      await insertExport(db, USER, {
+        id,
+        filename: `${id}.txt`,
+        format: 'txt',
+        r2Key: exportKey('txt', USER, id),
+        size: 1,
+        createdAt: expiredAt + index,
+      })
+    }
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const deleteSpy = vi.spyOn(bucket, 'delete').mockRejectedValueOnce(new Error('R2 unavailable'))
+
+    const first = await cleanupExpiredExports(env, db, USER)
+
+    expect(deleteSpy).toHaveBeenCalledTimes(2)
+    expect(first).toEqual({ deleted: 1, failed: 100 })
+    expect(await findExport(db, USER, 'expired-0')).not.toBeNull()
+    expect(await findExport(db, USER, 'expired-99')).not.toBeNull()
+    expect(await findExport(db, USER, 'expired-100')).toBeNull()
+    expect(bucket.objects.has(firstKey)).toBe(true)
+    expect(bucket.objects.has(lastKey)).toBe(false)
+
+    deleteSpy.mockRestore()
+    const retry = await cleanupExpiredExports(env, db, USER)
+
+    expect(retry).toEqual({ deleted: 100, failed: 0 })
+    expect(await findExport(db, USER, 'expired-0')).toBeNull()
+    expect(await findExport(db, USER, 'expired-99')).toBeNull()
+    expect(bucket.objects.has(firstKey)).toBe(false)
   })
 })
 

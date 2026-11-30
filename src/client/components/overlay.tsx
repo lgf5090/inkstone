@@ -151,6 +151,8 @@ export function useLockScroll(active: boolean): void {
     }, [active]);
 }
 const dialogStack: symbol[] = [];
+/** The active dialog panel that nested menus should portal into instead of escaping to `body`. */
+const OverlayPortalContext = createContext<HTMLElement | null>(null);
 
 /**
  * Whether any dialog, drawer or menu currently owns the keyboard.
@@ -226,7 +228,12 @@ export function useDialogFocus<T extends HTMLElement>(active: boolean, panelRef:
             ? requestedInitial
             : [...(panel?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR) ?? [])]
                 .find(isAvailableFocusTarget);
-        (initial ?? panel)?.focus({ preventScroll: true });
+        const focusInitial = () => {
+            if (!panel?.isConnected) return;
+            (initial ?? panel)?.focus({ preventScroll: true });
+        };
+        focusInitial();
+        const focusFrame = requestAnimationFrame(focusInitial);
         // A `loading` primary Button renders `disabled`, and Chromium drops the caret from a button it
         // has just disabled, so the whole request would otherwise be spent with focus on `<body>` —
         // outside this panel, where the Tab guard below cannot see it, so Tab walks the page behind the
@@ -278,7 +285,9 @@ export function useDialogFocus<T extends HTMLElement>(active: boolean, panelRef:
                 return;
             }
             const current = document.activeElement as HTMLElement | null;
-            if (current?.closest('[role="menu"]'))
+            // A menu inside this panel is part of its tab order. Only a deliberately external menu
+            // keeps its own traversal outside the dialog's focus trap.
+            if (current && !currentPanel.contains(current) && current.closest('[role="menu"]'))
                 return;
             const index = current ? focusable.indexOf(current) : -1;
             if (event.shiftKey && index <= 0) {
@@ -294,6 +303,7 @@ export function useDialogFocus<T extends HTMLElement>(active: boolean, panelRef:
         document.addEventListener('focusin', onFocusIn, true);
         document.addEventListener('focusout', keepCaretInside, true);
         return () => {
+            cancelAnimationFrame(focusFrame);
             document.removeEventListener('keydown', onKeyDown, true);
             document.removeEventListener('focusin', onFocusIn, true);
             document.removeEventListener('focusout', keepCaretInside, true);
@@ -346,6 +356,11 @@ export function Modal({ open, onClose, title, description, children, footer, wid
 }) {
     const fullscreen = variant === 'fullscreen';
     const panelRef = useRef<HTMLDivElement>(null);
+    const [portalContainer, setPortalContainer] = useState<HTMLDivElement | null>(null);
+    const setPanelRef = useCallback((panel: HTMLDivElement | null) => {
+        panelRef.current = panel;
+        setPortalContainer(panel);
+    }, []);
     const titleId = useId();
     const descriptionId = useId();
     // Asked for but not allowed, the gesture is still taken: leaving Escape unanswered would hand it to
@@ -360,11 +375,10 @@ export function Modal({ open, onClose, title, description, children, footer, wid
     if (!open)
         return null;
     return createPortal(
-
-
+    <OverlayPortalContext.Provider value={portalContainer}>
     <div className={cn('app-viewport-fixed fixed z-[var(--z-modal)] flex items-end justify-center overflow-hidden md:items-start md:overflow-y-auto md:p-8', fullscreen && 'md:overflow-hidden md:p-0')}>
       <div className="anim-fade absolute inset-0 bg-[var(--scrim)]" onClick={requestClose} aria-hidden="true"/>
-      <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined} aria-describedby={description ? descriptionId : undefined} aria-label={title ? undefined : (ariaLabel ?? t("overlay.dialog"))} tabIndex={-1} className={cn('anim-pop relative flex w-full flex-col outline-none', fullscreen
+      <div ref={setPanelRef} role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined} aria-describedby={description ? descriptionId : undefined} aria-label={title ? undefined : (ariaLabel ?? t("overlay.dialog"))} tabIndex={-1} className={cn('anim-pop relative flex w-full flex-col outline-none', fullscreen
         ? 'h-[100dvh] max-h-none border-0 md:h-[100dvh] md:my-0 md:rounded-none'
         : 'max-h-[calc(var(--app-viewport-height,100dvh)-env(safe-area-inset-top))] rounded-t-[var(--r-2xl)] border border-b-0 border-[var(--border-default)] bg-[var(--bg-overlay)] shadow-[var(--shadow-modal)] md:my-auto md:max-h-[calc(var(--app-viewport-height,100dvh)-4rem)] md:rounded-[var(--r-2xl)] md:border-b', className)} style={fullscreen ? undefined : { maxWidth: width }}>
         {(title || description) && (<div className="flex shrink-0 items-start justify-between gap-4 px-4 pt-4 pb-3 md:px-5">
@@ -389,7 +403,8 @@ export function Modal({ open, onClose, title, description, children, footer, wid
             {footer}
           </div>)}
       </div>
-    </div>, document.body);
+    </div>
+    </OverlayPortalContext.Provider>, document.body);
 }
 
 interface ConfirmOptions {
@@ -745,6 +760,9 @@ export function Menu({ anchor, open, onClose, items, align = 'start', width = 20
     const menuRef = useRef<HTMLDivElement>(null);
     const submenuRef = useRef<HTMLDivElement>(null);
     const searchRef = useRef<HTMLDivElement>(null);
+    const overlayContainer = useContext(OverlayPortalContext);
+    const portalContainer = container === undefined ? overlayContainer : container;
+    const portalTarget = portalContainer ?? document.body;
     const [query, setQuery] = useState('');
     const [position, setPosition] = useState<{
         top: number;
@@ -811,7 +829,7 @@ export function Menu({ anchor, open, onClose, items, align = 'start', width = 20
         left = Math.min(Math.max(viewport.left + margin, left), viewport.right - menuWidth - margin);
         setPosition({ top, left, origin: `${flipUp ? 'bottom' : 'top'} ${align === 'end' ? 'right' : 'left'}` });
         setCursor(visibleItems.findIndex((i) => !i.disabled));
-    }, [open, visibleItems, align, menuWidth, anchorRef, point, header, headerHeight, searchable, viewportRevision]);
+    }, [open, visibleItems, align, menuWidth, anchorRef, point, header, headerHeight, searchable, portalTarget, viewportRevision]);
     useEffect(() => {
         if (!open)
             return;
@@ -855,14 +873,14 @@ export function Menu({ anchor, open, onClose, items, align = 'start', width = 20
         // behind the menu, which is invisible to a test that only counts the rows.
         if (!paintsOpaqueFill(panel))
             console.warn('[inkstone] A submenu panel paints no opaque background; its rows will float over the page behind them.');
-    }, [submenu]);
+    }, [submenu, portalTarget]);
     useEffect(() => {
         if (!submenu?.focus)
             return;
         const panel = submenuRef.current;
         const first = panel?.querySelector<HTMLElement>('button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])');
         (first ?? panel)?.focus({ preventScroll: true });
-    }, [submenu]);
+    }, [submenu, portalTarget]);
     useEscape(open, () => {
         if (submenu) {
             setSubmenu(null);
@@ -896,11 +914,11 @@ export function Menu({ anchor, open, onClose, items, align = 'start', width = 20
         menuRef.current
             ?.querySelector<HTMLElement>(`[data-menu-index="${cursor}"]`)
             ?.focus({ preventScroll: true });
-    }, [open, cursor, submenu, searchable]);
+    }, [open, cursor, submenu, searchable, portalTarget]);
     useEffect(() => {
         if (open && searchable)
             searchRef.current?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true });
-    }, [open, searchable]);
+    }, [open, searchable, portalTarget]);
     // The menu's own keys. Arrows and Enter walk the list, so they are asked for before the shared
     // filter contract makes its decision; a non-empty box leaves Escape to that contract, which takes
     // the text back out. An empty box closes the menu itself, because the field marks itself
@@ -1116,7 +1134,7 @@ export function Menu({ anchor, open, onClose, items, align = 'start', width = 20
           </div>);
         })}
       </div>
-    </div>, container ?? document.body)}
+    </div>, portalTarget)}
       {submenuItem?.submenu && createPortal(<div ref={submenuRef} role="group" aria-label={submenuItem.label} tabIndex={-1} className="anim-pop fixed outline-none" style={{
         top: submenuPosition?.top ?? 0,
         left: submenuPosition?.left ?? 0,
@@ -1126,7 +1144,7 @@ export function Menu({ anchor, open, onClose, items, align = 'start', width = 20
           {typeof submenuItem.submenu === 'function'
             ? submenuItem.submenu({ closeMenu: onClose })
             : submenuItem.submenu}
-        </div>, container ?? document.body)}
+        </div>, portalTarget)}
     </>);
 }
 export function MenuSubmenuList({ label, items, width = 178, zIndex = Z_INDEX.submenu }: {

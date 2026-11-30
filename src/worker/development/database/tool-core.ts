@@ -1,4 +1,4 @@
-import { quoteIdent } from '@shared/development/database/sql-utils'
+import { isWriteSql, quoteIdent, splitSqlStatements } from '@shared/development/database/sql-utils'
 
 export function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (character) => `\\${character}`)
@@ -39,6 +39,18 @@ export function rowCountSql(table: string): string {
   return `SELECT COUNT(*) AS count FROM ${quoteIdent(table)}`
 }
 
+export function assertSingleStatement(sql: string): string {
+  const statements = splitSqlStatements(sql)
+  if (statements.length !== 1) throw new Error('Run one statement at a time.')
+  return statements[0]!
+}
+
+export function assertReadOnlyStatement(sql: string): string {
+  const statement = assertSingleStatement(sql)
+  if (isWriteSql(statement)) throw new Error('Explain accepts only read-only statements.')
+  return statement
+}
+
 export function explainSql(sql: string): string {
-  return `EXPLAIN QUERY PLAN ${sql}`
+  return `EXPLAIN QUERY PLAN ${assertReadOnlyStatement(sql)}`
 }

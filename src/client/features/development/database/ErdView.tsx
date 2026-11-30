@@ -31,10 +31,7 @@ import {
   type DiagramTable,
 } from './diagram'
 import { makeDiagramId } from './constraints'
-import {
-  createDiagramHistory,
-  type DiagramHistory,
-} from './diagram-history'
+import { useErdDraftHistory } from './use-erd-draft-history'
 import { loadDiagramPositions, saveDiagramPositions } from './diagram-layout'
 import { downloadFlowPng, downloadFlowSvg } from './flow-export'
 import { downloadTextFile } from './export-utils'
@@ -103,6 +100,22 @@ function notify(message: string, tone: 'success' | 'danger' | 'warning'): void {
   useUi.getState().toast({ title: message, tone })
 }
 
+function manualWarning(plan: DiagramDdlPlan): string {
+  const reason = plan.manualReasons[0]
+  if (!reason) return t('development.database.diagram.no_changes')
+  if (reason.code === 'incomplete_schema') return t('development.database.app.schema_truncated')
+  if (reason.code === 'remote_inbound_foreign_keys' || reason.code === 'foreign_keys_required') {
+    return `${t('development.database.diagram.remote_warning')} ${reason.target}`
+  }
+  if (reason.code === 'unsupported_dependency') {
+    return t('development.database.ddl.warning_dependents', {
+      target: reason.target,
+      columns: (reason.columns ?? []).join(', '),
+    })
+  }
+  return t('development.database.ddl.warning_unknown_constraint', { target: reason.target })
+}
+
 export function ErdView({
   tables,
   schema,
@@ -131,17 +144,23 @@ export function ErdView({
   const [saving, setSaving] = useState(false)
   const [schemaChanged, setSchemaChanged] = useState(false)
   const [relationDrag, setRelationDrag] = useState<RelationDrag | null>(null)
-  const historyRef = useRef<DiagramHistory<DiagramDraft> | null>(null)
-  const [, setHistoryTick] = useState(0)
   const relationDragRef = useRef<RelationDrag | null>(null)
   const wrapperRef = useRef<HTMLDivElement>(null)
   const lastSchemaKey = useRef(tableSignature(fullSchema))
-  const [baseline, setBaseline] = useState('')
-
-  const bump = useCallback(() => setHistoryTick((tick) => tick + 1), [])
-  const draft = mode === 'edit' ? historyRef.current?.present ?? null : null
-  const dirty = Boolean(draft && baseline && diagramSignature(draft) !== baseline)
-  const issues = useMemo<DiagramIssue[]>(() => (draft ? validateDiagram(draft) : []), [draft, mode, baseline])
+  const {
+    draft: historyDraft,
+    dirty,
+    canUndo,
+    canRedo,
+    getDraft,
+    push: pushHistory,
+    undo: undoHistory,
+    redo: redoHistory,
+    reset: resetHistory,
+    markSaved,
+  } = useErdDraftHistory(diagramSignature)
+  const draft = mode === 'edit' ? historyDraft : null
+  const issues = useMemo<DiagramIssue[]>(() => (draft ? validateDiagram(draft) : []), [draft, mode])
   const positions = useMemo<DiagramPositions>(() => {
     if (!draft) return {}
     return Object.fromEntries(draft.tables.map((table) => [table.name, { x: table.x, y: table.y }]))
@@ -223,22 +242,17 @@ export function ErdView({
       return
     }
     const next = schemaToDiagram(fullSchema, loadDiagramPositions(connectionKey))
-    historyRef.current = createDiagramHistory(next)
-    setBaseline(diagramSignature(next))
+    resetHistory(next)
     setSchemaChanged(false)
-  }, [connectionKey, dirty, fullSchema, mode, schema])
+  }, [connectionKey, dirty, fullSchema, mode, resetHistory, schema])
 
   const pushDraft = useCallback((next: DiagramDraft, coalesceKey?: string) => {
-    const history = historyRef.current
-    if (!history) return
-    history.push(next, coalesceKey ? { coalesceKey } : undefined)
-    bump()
-  }, [bump])
+    pushHistory(next, coalesceKey ? { coalesceKey } : undefined)
+  }, [pushHistory])
 
   const enterEdit = () => {
     const next = schemaToDiagram(fullSchema, loadDiagramPositions(connectionKey))
-    historyRef.current = createDiagramHistory(next)
-    setBaseline(diagramSignature(next))
+    resetHistory(next)
     setMode('edit')
     setSchemaChanged(false)
     setSelectedIds(new Set())
@@ -268,8 +282,7 @@ export function ErdView({
 
   const reloadFromSchema = () => {
     const next = schemaToDiagram(fullSchema, loadDiagramPositions(connectionKey))
-    historyRef.current = createDiagramHistory(next)
-    setBaseline(diagramSignature(next))
+    resetHistory(next)
     setSchemaChanged(false)
     setSelectedIds(new Set())
     setSelectedEdgeId(null)
@@ -277,22 +290,20 @@ export function ErdView({
   }
 
   const undo = () => {
-    if (!historyRef.current?.undo()) return
-    bump()
+    if (!undoHistory()) return
     setSelectedIds(new Set())
     setSelectedEdgeId(null)
   }
 
   const redo = () => {
-    if (!historyRef.current?.redo()) return
-    bump()
+    if (!redoHistory()) return
     setSelectedIds(new Set())
     setSelectedEdgeId(null)
   }
 
   const moveNode = useCallback((id: string, x: number, y: number) => {
-    if (mode === 'edit' && historyRef.current) {
-      const present = historyRef.current.present
+    const present = getDraft()
+    if (mode === 'edit' && present) {
       const next = {
         ...present,
         tables: present.tables.map((table) => (
@@ -305,12 +316,12 @@ export function ErdView({
     setViewNodes((previous) => previous.map((node) => (
       node.id === id ? { ...node, x, y } : node
     )))
-  }, [mode, pushDraft])
+  }, [getDraft, mode, pushDraft])
 
   const startRelationDrag = (tableId: string, columnName: string, event: ReactPointerEvent) => {
     event.preventDefault()
     event.stopPropagation()
-    const present = historyRef.current?.present
+    const present = getDraft()
     const table = present ? findTable(present, tableId) : null
     if (!table) return
     const index = table.columns.findIndex((column) => column.name === columnName)
@@ -333,7 +344,7 @@ export function ErdView({
   }
 
   const deleteRelation = (constraintId?: string, startTableId?: string) => {
-    const present = historyRef.current?.present
+    const present = getDraft()
     if (!present) return
     let owner = startTableId
     let target = constraintId
@@ -353,7 +364,7 @@ export function ErdView({
   }
 
   const deleteTables = async (ids: Set<string>) => {
-    const present = historyRef.current?.present
+    const present = getDraft()
     if (!present || ids.size === 0) return
     const names = [...ids]
       .map((id) => findTable(present, id)?.name ?? id)
@@ -387,7 +398,7 @@ export function ErdView({
   }
 
   const applyRelationship = (input: RelationshipInput) => {
-    const present = historyRef.current?.present
+    const present = getDraft()
     if (!present) return
     const constraint = {
       id: input.constraintId ?? makeDiagramId('constraint'),
@@ -414,8 +425,31 @@ export function ErdView({
     setRelationDialog(null)
   }
 
+  const editRelation = (relationshipId: string | null = selectedEdgeId) => {
+    const relationship = draft?.relationships.find((entry) => entry.id === relationshipId)
+    if (!relationship) return
+    setRelationDialog({
+      initial: {
+        startTableId: relationship.startTableId,
+        startColumns: relationship.startColumns,
+        endTableId: relationship.endTableId,
+        endColumns: relationship.endColumns,
+        onUpdate: relationship.onUpdate,
+        onDelete: relationship.onDelete,
+        constraintId: relationship.constraintId,
+        ...(relationship.name ? { name: relationship.name } : {}),
+      },
+    })
+  }
+
+  const deleteEdge = (edgeId: string) => {
+    const relationship = draft?.relationships.find((entry) => entry.id === edgeId)
+    if (!relationship) return
+    deleteRelation(relationship.constraintId, relationship.startTableId)
+  }
+
   const createTable = async (name: string, columns: CreateTableColumn[]): Promise<boolean> => {
-    const present = historyRef.current?.present
+    const present = getDraft()
     if (!present) return false
     const trimmed = name.trim()
     if (!trimmed) {
@@ -441,7 +475,7 @@ export function ErdView({
   }
 
   const confirmRename = () => {
-    const present = historyRef.current?.present
+    const present = getDraft()
     if (!rename || !present) return
     const value = rename.value.trim()
     if (!value) {
@@ -459,7 +493,7 @@ export function ErdView({
   }
 
   const duplicate = (tableId: string) => {
-    const present = historyRef.current?.present
+    const present = getDraft()
     const table = present ? findTable(present, tableId) : null
     if (!present || !table) return
     const name = uniqueTableName(present, `${table.name}_copy`)
@@ -469,7 +503,7 @@ export function ErdView({
   }
 
   const autoLayout = () => {
-    const present = historyRef.current?.present
+    const present = getDraft()
     if (!present) return
     const layout = buildErdLayout(diagramTablesToParsedTables(present))
     const byId = new Map(layout.nodes.map((node) => [node.id, node]))
@@ -486,13 +520,17 @@ export function ErdView({
   }
 
   const save = () => {
-    const present = historyRef.current?.present
+    const present = getDraft()
     if (!present) return
     const plan = buildDiagramDdl(fullSchema, present, {
       views: fullSchema.views,
       triggers: fullSchema.triggers,
       indexes: fullSchema.indexes,
-    })
+    }, { remote })
+    if (plan.status === 'manual') {
+      notify(manualWarning(plan), 'warning')
+      return
+    }
     if (plan.statements.length === 0) {
       notify(t('development.database.diagram.no_changes'), 'warning')
       return
@@ -501,16 +539,12 @@ export function ErdView({
   }
 
   const execute = async () => {
-    if (!preview || !onApplyDdl) return
+    if (!preview || preview.status !== 'ready' || !onApplyDdl) return
     if (ensureWritable && !(await ensureWritable())) return
     setSaving(true)
     try {
       await onApplyDdl(preview.statements)
-      const present = historyRef.current?.present
-      if (present) {
-        historyRef.current?.reset(present)
-        setBaseline(diagramSignature(present))
-      }
+      markSaved()
       setPreview(null)
       notify(t('development.database.diagram.saved'), 'success')
     } catch (error) {
@@ -721,30 +755,15 @@ ${schemaToMermaid(exportSchema())}
       {mode === 'edit' && draft && (
         <ErdToolbar
           dirty={dirty}
-          canUndo={Boolean(historyRef.current?.canUndo)}
-          canRedo={Boolean(historyRef.current?.canRedo)}
+          canUndo={canUndo}
+          canRedo={canRedo}
           issues={issues}
           selectedEdge={selectedEdgeId !== null}
           saving={saving}
           onExit={() => void exitEdit()}
           onNewTable={() => setCreateOpen(true)}
           onAddRelation={() => setRelationDialog({ initial: {} })}
-          onEditRelation={() => {
-            const relationship = draft.relationships.find((entry) => entry.id === selectedEdgeId)
-            if (!relationship) return
-            setRelationDialog({
-              initial: {
-                startTableId: relationship.startTableId,
-                startColumns: relationship.startColumns,
-                endTableId: relationship.endTableId,
-                endColumns: relationship.endColumns,
-                onUpdate: relationship.onUpdate,
-                onDelete: relationship.onDelete,
-                constraintId: relationship.constraintId,
-                ...(relationship.name ? { name: relationship.name } : {}),
-              },
-            })
-          }}
+          onEditRelation={() => editRelation()}
           onDeleteRelation={() => deleteRelation()}
           onUndo={undo}
           onRedo={redo}
@@ -791,6 +810,13 @@ ${schemaToMermaid(exportSchema())}
           onNodeDoubleClick={onOpenSchema}
           selectedEdgeId={selectedEdgeId}
           onEdgeSelect={mode === 'edit' ? setSelectedEdgeId : undefined}
+          edgeLabel={(edge) => {
+            const source = tableById.get(edge.source)?.name ?? edge.source
+            const target = tableById.get(edge.target)?.name ?? edge.target
+            return `${t('development.database.diagram.relation_title')}: ${edge.label ?? edge.id} (${source} → ${target})`
+          }}
+          onEdgeEdit={mode === 'edit' ? editRelation : undefined}
+          onEdgeDelete={mode === 'edit' ? deleteEdge : undefined}
           viewport={viewport}
           onViewportChange={setViewport}
           nodeLabel={(id) => t('development.database.erd.node_label', { table: id })}
