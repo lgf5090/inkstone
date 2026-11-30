@@ -1,7 +1,7 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Checkbox, CommitNumberInput, Segmented, Slider, Switch, commitOnEnter } from './form'
+import { Checkbox, CommitNumberInput, Field, Input, Segmented, Slider, Switch, commitOnEnter } from './form'
 
 const nextFrame = () => new Promise((resolve) => window.requestAnimationFrame(() => resolve(undefined)))
 
@@ -45,6 +45,18 @@ async function release(input: HTMLInputElement) {
     input.dispatchEvent(new Event('pointerup', { bubbles: true }))
   })
 }
+
+describe('Field', () => {
+  it('associates an error with its control', () => {
+    act(() => root.render(createElement(Field, { label: 'Name', required: true, error: 'Name is required', children: createElement(Input, { value: '', readOnly: true }) })))
+    const input = host.querySelector('input')!
+    const alert = host.querySelector('[role="alert"]')!
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(input.getAttribute('aria-required')).toBe('true')
+    expect(input.getAttribute('aria-describedby')).toContain(alert.id)
+    expect(alert.textContent).toBe('Name is required')
+  })
+})
 
 describe('CommitNumberInput', () => {
   it('commits on blur instead of on every keystroke', async () => {

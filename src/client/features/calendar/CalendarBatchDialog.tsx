@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Temporal } from 'temporal-polyfill'
 import type { Event } from '@dayflow/react'
 import { temporalToEpochMs } from '@shared/calendar/model'
@@ -24,6 +24,9 @@ export function CalendarBatchDialog({ open, events, timeZone, onClose, onMove, o
   const [time, setTime] = useState('09:00')
   const [color, setColor] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [invalidField, setInvalidField] = useState<'date' | 'time' | null>(null)
+  const dateRef = useRef<HTMLInputElement>(null)
+  const timeRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (!open || !first) return
@@ -35,17 +38,26 @@ export function CalendarBatchDialog({ open, events, timeZone, onClose, onMove, o
     setTime(wall.time)
     setColor('')
     setError(null)
+    setInvalidField(null)
   }, [open, first, timeZone])
 
   const move = (): void => {
+    let firstInvalid: 'date' | 'time' | null = null
     try {
       Temporal.PlainDate.from(date)
-      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error('invalid_time')
-      setError(null)
-      onMove(date, time)
     } catch {
-      setError(t('calendar.batch.invalid_move'))
+      firstInvalid = 'date'
     }
+    if (!firstInvalid && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) firstInvalid = 'time'
+    if (firstInvalid) {
+      setInvalidField(firstInvalid)
+      setError(t('calendar.batch.invalid_move'))
+      window.requestAnimationFrame(() => (firstInvalid === 'date' ? dateRef.current : timeRef.current)?.focus())
+      return
+    }
+    setInvalidField(null)
+    setError(null)
+    onMove(date, time)
   }
 
   return (
@@ -63,11 +75,11 @@ export function CalendarBatchDialog({ open, events, timeZone, onClose, onMove, o
       )}
     >
       <div className="space-y-3">
-        <Field label={t('calendar.batch.move_date')}>
-          <Input value={date} onChange={event => setDate(event.target.value)} placeholder="YYYY-MM-DD" />
+        <Field label={t('calendar.batch.move_date')} error={invalidField === 'date' ? error ?? undefined : undefined}>
+          <Input ref={dateRef} value={date} invalid={invalidField === 'date'} onChange={event => setDate(event.target.value)} placeholder="YYYY-MM-DD" />
         </Field>
-        <Field label={t('calendar.batch.move_time')}>
-          <Input value={time} onChange={event => setTime(event.target.value)} placeholder={t('calendar.event.time_placeholder')} />
+        <Field label={t('calendar.batch.move_time')} error={invalidField === 'time' ? error ?? undefined : undefined}>
+          <Input ref={timeRef} value={time} invalid={invalidField === 'time'} onChange={event => setTime(event.target.value)} placeholder={t('calendar.event.time_placeholder')} />
         </Field>
         <Field label={t('calendar.batch.color')}>
           <Select value={color} onChange={event => setColor(event.target.value)}>
@@ -77,7 +89,6 @@ export function CalendarBatchDialog({ open, events, timeZone, onClose, onMove, o
             ))}
           </Select>
         </Field>
-        {error && <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{error}</p>}
       </div>
     </Modal>
   )

@@ -515,17 +515,20 @@ interface FieldChildProps {
   'aria-labelledby'?: string
   'aria-describedby'?: string
   'aria-required'?: boolean
+  'aria-invalid'?: boolean
 }
 
 export function Field({
   label,
   hint,
+  error,
   children,
   className,
   required,
 }: {
   label: string
   hint?: ReactNode
+  error?: string
   children: ReactNode
   className?: string
   required?: boolean
@@ -533,6 +536,7 @@ export function Field({
   const id = useId()
   const labelId = `${id}-label`
   const hintId = hint ? `${id}-hint` : undefined
+  const errorId = error ? `${id}-error` : undefined
   const child = isValidElement<FieldChildProps>(children) ? children : null
   // A conditional child arrives as one fragment holding the real branches. A fragment takes no `id`, so
   // treating it as the control would leave the label's `for` pointing at nothing a reader could reach:
@@ -550,8 +554,9 @@ export function Field({
     control = cloneElement(child, {
       id: controlId,
       'aria-labelledby': child.props['aria-labelledby'] ?? labelId,
-      'aria-describedby': [child.props['aria-describedby'], hintId].filter(Boolean).join(' ') || undefined,
+      'aria-describedby': [child.props['aria-describedby'], hintId, errorId].filter(Boolean).join(' ') || undefined,
       'aria-required': child.props['aria-required'] ?? (required || undefined),
+      'aria-invalid': child.props['aria-invalid'] ?? (error ? true : undefined),
     })
   } else if (child && wrapper) {
     // A box cannot be labelled, so it is named as the group its label describes and the control inside is
@@ -562,7 +567,8 @@ export function Field({
       'aria-labelledby': child.props['aria-label'] || child.props['aria-labelledby']
         ? child.props['aria-labelledby']
         : labelId,
-      'aria-describedby': [child.props['aria-describedby'], hintId].filter(Boolean).join(' ') || undefined,
+      'aria-describedby': [child.props['aria-describedby'], hintId, errorId].filter(Boolean).join(' ') || undefined,
+      'aria-invalid': child.props['aria-invalid'] ?? (error ? true : undefined),
     })
   }
   return (
@@ -576,9 +582,10 @@ export function Field({
       <div
         role={multiple ? 'group' : undefined}
         aria-labelledby={multiple ? labelId : undefined}
-        aria-describedby={multiple ? hintId : undefined}
+        aria-describedby={multiple ? [hintId, errorId].filter(Boolean).join(' ') || undefined : undefined}
       >{control}</div>
       {hint && <p id={hintId} className="text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-quaternary)]">{hint}</p>}
+      {error && <p id={errorId} role="alert" className="text-[length:var(--text-11-5)] leading-relaxed text-[var(--danger)]">{error}</p>}
     </div>
   )
 }

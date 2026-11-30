@@ -130,6 +130,8 @@ export function CalendarFormDialog({ open, mode, calendar, groups, defaultGroupI
   const [groupId, setGroupId] = useState('')
   const [isDefault, setIsDefault] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [nameError, setNameError] = useState<string | null>(null)
+  const nameRef = useRef<HTMLInputElement>(null)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -140,15 +142,19 @@ export function CalendarFormDialog({ open, mode, calendar, groups, defaultGroupI
     setGroupId(mode === 'edit' ? calendar?.groupId ?? '' : defaultGroupId ?? '')
     setIsDefault(false)
     setError(null)
+    setNameError(null)
     setSaving(false)
   }, [open, mode, calendar, defaultGroupId])
 
   const submit = async (): Promise<void> => {
     const trimmed = name.trim()
     if (!trimmed) {
-      setError(t('calendar.calendar.name_required'))
+      setNameError(t('calendar.calendar.name_required'))
+      setError(null)
+      window.requestAnimationFrame(() => nameRef.current?.focus())
       return
     }
+    setNameError(null)
     setSaving(true)
     setError(null)
     try {
@@ -197,13 +203,18 @@ export function CalendarFormDialog({ open, mode, calendar, groups, defaultGroupI
       )}
     >
       <div className="space-y-4 pt-1">
-        <Field label={t('calendar.calendar.name')} required>
+        <Field label={t('calendar.calendar.name')} required error={nameError ?? undefined}>
           <Input
+            ref={nameRef}
             data-autofocus
             value={name}
+            invalid={Boolean(nameError)}
             maxLength={MAX_CALENDAR_NAME}
             placeholder={t('calendar.calendar.name_placeholder')}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => {
+              setName(event.target.value)
+              if (nameError) setNameError(null)
+            }}
             onKeyDown={(event) => {
               if (isImeComposing(event)) return
               if (isEnterKey(event)) {

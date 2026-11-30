@@ -86,5 +86,10 @@ describe('CalendarBatchDialog', () => {
     })
     expect(onMove).not.toHaveBeenCalled()
     expect(dialog.textContent).toContain(t('calendar.batch.invalid_move'))
+    await act(async () => { await new Promise<void>(resolve => requestAnimationFrame(() => resolve())) })
+    const alert = dialog.querySelector('[role="alert"]')!
+    expect(time.getAttribute('aria-invalid')).toBe('true')
+    expect(time.getAttribute('aria-describedby')).toContain(alert.id)
+    expect(document.activeElement).toBe(time)
   })
 })
