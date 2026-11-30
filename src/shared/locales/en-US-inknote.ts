@@ -460,6 +460,7 @@ export const EN_US_INKNOTE = {
   'inknote.drafts.restore': 'Restore drafts',
   'inknote.drafts.discard': 'Discard drafts',
   'inknote.offline_hint': 'You are offline. Changes are kept locally and retried when the connection returns.',
+  'inknote.offline_cache_failed': 'The offline copy is incomplete. Reopen this note online to retry caching its assets.',
   'inknote.retry': 'Retry save',
   'inknote.action.export_rtf': 'Export RTF',
   'inknote.action.export_markdown': 'Export Markdown',

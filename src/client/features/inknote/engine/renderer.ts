@@ -36,6 +36,7 @@ import {
 } from '../../../lib/inknote/stroke-math'
 import { layoutTextBox } from '../../../lib/inknote/text-layout'
 import { layerIdOf, layersOf } from '@shared/inknote/layers'
+import { resolveInknoteAssetUrl } from '../offline-assets'
 
 export const RENDER_SCALE = 2.5
 export const MAX_RASTER_PIXELS = 16_000_000
@@ -323,6 +324,7 @@ interface ImageCacheEntry {
   image: HTMLImageElement
   status: 'loading' | 'loaded' | 'error'
   listeners: Set<(image: HTMLImageElement | null) => void>
+  release?: () => void
 }
 
 const imageCache = new Map<string, ImageCacheEntry>()
@@ -333,6 +335,8 @@ function touchImage(url: string, entry: ImageCacheEntry): void {
 }
 
 function settleImage(entry: ImageCacheEntry, status: 'loaded' | 'error'): void {
+  entry.release?.()
+  entry.release = undefined
   entry.status = status
   const value = status === 'loaded' ? entry.image : null
   for (const listener of entry.listeners) listener(value)
@@ -343,12 +347,16 @@ function evictImage(): void {
   if (imageCache.size < IMAGE_CACHE_LIMIT) return
   for (const [url, entry] of imageCache) {
     if (entry.status !== 'loading') {
+      entry.release?.()
       imageCache.delete(url)
       return
     }
   }
   const oldest = imageCache.keys().next().value
-  if (oldest !== undefined) imageCache.delete(oldest)
+  if (oldest !== undefined) {
+    imageCache.get(oldest)?.release?.()
+    imageCache.delete(oldest)
+  }
 }
 
 /**
@@ -375,14 +383,22 @@ function requestImage(url: string, listener?: (image: HTMLImageElement | null) =
   if (listener) entry.listeners.add(listener)
   image.onload = () => settleImage(entry, 'loaded')
   image.onerror = () => settleImage(entry, 'error')
-  image.src = url
+  void resolveInknoteAssetUrl(url).then((resolved) => {
+    entry.release = resolved.release
+    image.src = resolved.url
+  }).catch(() => {
+    image.src = url
+  })
   imageCache.set(url, entry)
   return entry
 }
 
 /** Test/export hook: drop decoded images and listeners without touching the DOM. */
 export function clearImageCache(): void {
-  for (const entry of imageCache.values()) entry.listeners.clear()
+  for (const entry of imageCache.values()) {
+    entry.listeners.clear()
+    entry.release?.()
+  }
   imageCache.clear()
 }
 

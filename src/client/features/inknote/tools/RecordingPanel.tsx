@@ -20,6 +20,9 @@ import { cn } from '../../../lib/cn'
 import { inknoteDisplayName } from '../names'
 import { Input } from '../../../components/form'
 import { createInknoteSpeechRecognition, type InknoteSpeechRecognition } from '../../../lib/inknote/speech-recognition'
+import { useSession } from '../../../store/session'
+import { readCachedRecordings, saveCachedRecordings } from '../offline-library'
+import { cacheInknoteAssetUrl, resolveInknoteAssetUrl } from '../offline-assets'
 
 export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { open: boolean; noteId: string | null; onClose: () => void; getEngine: () => InknoteEngineApi | null; onPage: (pageId: string) => void }) {
   const [items, setItems] = useState<InknoteRecording[]>([])
@@ -27,6 +30,7 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
   const [loadError, setLoadError] = useState(false)
   const [playing, setPlaying] = useState<string | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
+  const audioObjectUrlRef = useRef<string | null>(null)
   const recordingRef = useRef<{ start: number; events: InknoteTimelineEvent[] } | null>(null)
   const peakSamplesRef = useRef<AudioPeakSample[]>([])
   const recognitionRef = useRef<InknoteSpeechRecognition | null>(null)
@@ -59,9 +63,21 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
     void inknoteApi.recordings(noteId).then((response) => {
       setItems(response.recordings)
       setLoading(false)
-    }).catch(() => {
-      setLoadError(true)
-      setLoading(false)
+    }).catch(async () => {
+      try {
+        const userId = useSession.getState().user?.id
+        const cached = userId ? await readCachedRecordings(userId, noteId) : undefined
+        if (cached) {
+          setItems(cached.recordings)
+          setLoadError(false)
+        } else {
+          setLoadError(true)
+        }
+      } catch {
+        setLoadError(true)
+      } finally {
+        setLoading(false)
+      }
     })
   }
   useEffect(() => {
@@ -102,6 +118,8 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
     replayTimers.current = []
     audioRef.current?.pause()
     audioRef.current = null
+    if (audioObjectUrlRef.current) URL.revokeObjectURL(audioObjectUrlRef.current)
+    audioObjectUrlRef.current = null
     getEngine()?.setPlaybackLock(false)
     const snapshot = replaySnapshot.current
     replaySnapshot.current = null
@@ -127,6 +145,16 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
         const peaks = audioPeaksFromSamples(peakSamplesRef.current)
         const asset = await inknoteApi.uploadAsset(file, 'audio', noteId)
         await inknoteApi.createRecording({ noteId, title: `${t('inknote.default_recording')} ${items.length + 1}`, durationMs: recorder.seconds * 1000, audioAssetId: asset.id, timeline, peaks })
+        const userId = useSession.getState().user?.id
+        if (userId) {
+          try {
+            await cacheInknoteAssetUrl(asset.url)
+            const latest = await inknoteApi.recordings(noteId)
+            await saveCachedRecordings(userId, noteId, latest.recordings)
+          } catch {
+            toast({ title: t('inknote.offline_cache_failed'), tone: 'danger' })
+          }
+        }
         load()
       } catch (error) {
         toast({ title: String(error), tone: 'danger' })
@@ -179,7 +207,9 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
       getEngine()?.setPlaybackLock(true)
       const first = events[0]!.pageId
       onPage(first)
-      const audio = new Audio(item.audioUrl)
+      const resolved = await resolveInknoteAssetUrl(item.audioUrl).catch(() => ({ url: item.audioUrl, release: () => {} }))
+      const audio = new Audio(resolved.url)
+      audioObjectUrlRef.current = resolved.url.startsWith('blob:') ? resolved.url : null
       audioRef.current = audio
       void audio.play().catch((error) => { console.warn('[inkstone] Recording playback refused to start:', error) })
       setPlaying(item.id)
@@ -195,24 +225,39 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
       const last = events[events.length - 1]!.t
       replayTimers.current.push(window.setTimeout(() => stopReplay(), last + 600))
     } catch (error) {
+      stopReplay()
       toast({ title: String(error), tone: 'danger' })
     }
   }
 
-  const play = (item: InknoteRecording) => {
+  const play = async (item: InknoteRecording) => {
     if (playing === item.id) {
       audioRef.current?.pause()
       audioRef.current = null
+      if (audioObjectUrlRef.current) URL.revokeObjectURL(audioObjectUrlRef.current)
+      audioObjectUrlRef.current = null
       setPlaying(null)
       return
     }
     stopReplay()
     audioRef.current?.pause()
-    const audio = new Audio(item.audioUrl)
+    const resolved = await resolveInknoteAssetUrl(item.audioUrl).catch(() => ({ url: item.audioUrl, release: () => {} }))
+    const audio = new Audio(resolved.url)
+    audioObjectUrlRef.current = resolved.url.startsWith('blob:') ? resolved.url : null
     audio.playbackRate = speed
     audio.ontimeupdate = () => setProgress(audio.duration ? audio.currentTime / audio.duration : 0)
-    audio.onended = () => { setPlaying(null); setProgress(0) }
-    audio.onerror = () => { setPlaying(null); setProgress(0) }
+    audio.onended = () => {
+      if (audioObjectUrlRef.current) URL.revokeObjectURL(audioObjectUrlRef.current)
+      audioObjectUrlRef.current = null
+      setPlaying(null)
+      setProgress(0)
+    }
+    audio.onerror = () => {
+      if (audioObjectUrlRef.current) URL.revokeObjectURL(audioObjectUrlRef.current)
+      audioObjectUrlRef.current = null
+      setPlaying(null)
+      setProgress(0)
+    }
     audioRef.current = audio
     setProgress(0)
     void audio.play().catch((error) => { console.warn('[inkstone] Recording playback refused to start:', error); setPlaying(null) })
@@ -246,8 +291,8 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
     }
   }
 
-  const jumpTranscript = (item: InknoteRecording, event: InknoteRecordingEventTranscript) => {
-    if (playing !== item.id) play(item)
+  const jumpTranscript = async (item: InknoteRecording, event: InknoteRecordingEventTranscript) => {
+    if (playing !== item.id) await play(item)
     const audio = audioRef.current
     if (audio) {
       const seekTo = () => {
@@ -312,7 +357,7 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
         {!loading && !loadError && items.map((item) => (
           <div key={item.id} className="space-y-1 rounded-[var(--r-sm)] border border-[var(--border-subtle)] p-2">
             <div className="flex items-center gap-2">
-              <button type="button" className="min-w-0 flex-1 truncate text-left text-[length:var(--text-12)]" onClick={() => play(item)}>{playing === item.id ? '■ ' : '▶ '}{inknoteDisplayName(item.title)}</button>
+              <button type="button" className="min-w-0 flex-1 truncate text-left text-[length:var(--text-12)]" onClick={() => void play(item)}>{playing === item.id ? '■ ' : '▶ '}{inknoteDisplayName(item.title)}</button>
               <span className="text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{`${Math.floor(item.durationMs / 1000)}s`}</span>
               <IconButton label={t('inknote.recording.replay')} size="xs" active={replayId === item.id} onClick={() => void replay(item)}><RotateCcw size={11}/></IconButton>
               <IconButton label={t('inknote.recording.transcript')} size="xs" active={transcriptId === item.id} onClick={() => void showTranscript(item)}><Captions size={11}/></IconButton>
@@ -331,7 +376,7 @@ export function RecordingPanel({ open, noteId, onClose, getEngine, onPage }: { o
                 ) : (
                   <div className="max-h-48 space-y-1 overflow-y-auto">
                     {transcriptItems.filter((event) => event.data.text.toLocaleLowerCase().includes(transcriptQuery.toLocaleLowerCase())).map((event, index) => (
-                      <button key={`${event.t}-${index}`} type="button" onClick={() => jumpTranscript(item, event)} className="block w-full rounded-[var(--r-xs)] px-2 py-1 text-left hover:bg-[var(--bg-hover)]">
+                      <button key={`${event.t}-${index}`} type="button" onClick={() => void jumpTranscript(item, event)} className="block w-full rounded-[var(--r-xs)] px-2 py-1 text-left hover:bg-[var(--bg-hover)]">
                         <span className="me-2 text-[length:var(--text-10)] tabular-nums text-[var(--text-tertiary)]">{Math.floor(event.t / 60000)}:{String(Math.floor(event.t / 1000) % 60).padStart(2, '0')}</span>
                         <span className="text-[length:var(--text-12)]">{event.data.text}</span>
                       </button>

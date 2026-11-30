@@ -3,9 +3,11 @@ import { create } from 'zustand'
 import { inknoteApi } from './api'
 import type {
   InknoteNoteMeta,
+  InknotePage,
   InknotePageContent,
   InknoteSettings,
 } from '@shared/inknote/types'
+import type { InknoteNoteResponse, InknotePageSaveResponse } from '@shared/inknote/api'
 import { emptyPageContent, parseInknotePageContent, serializePageContent } from '@shared/inknote/parse'
 import { isEmptyPage } from '../../lib/inknote/note-search'
 import { samePageOrder, snapshotNote, trimHistory, type InknoteHistoryEntry, type NoteSnapshot } from '../../lib/inknote/history-entry'
@@ -14,8 +16,22 @@ import { DEFAULT_INKNOTE_SETTINGS } from '@shared/inknote/constants'
 import { ApiError } from '../../lib/api'
 import { t } from '../../lib/i18n'
 import { useUi } from '../../store/ui'
+import { useSession } from '../../store/session'
 import { randomLocalId } from '../../lib/random-id'
 import { deleteInknoteDraft, readInknoteDraft, writeInknoteDraft } from './drafts'
+import {
+  cacheNoteAssets,
+  deleteCachedNote,
+  enqueuePendingPage,
+  listPendingPages,
+  readCachedLibrary,
+  readCachedNote,
+  removePendingPage,
+  saveCachedAsset,
+  saveCachedLibrary,
+  saveCachedNote,
+  saveCachedRecordings,
+} from './offline-library'
 import { createCoverManager } from './cover'
 import { createAutoBackup } from './auto-backup'
 import type { Conflict, InknoteState } from './store-types'
@@ -34,6 +50,7 @@ const syncChannel = typeof BroadcastChannel === 'undefined' ? null : new Broadca
 const contentVersions = new Map<string, number>()
 let settingsTimer: number | undefined
 let pendingSettings: InknoteSettings | null = null
+let offlineReplay: Promise<void> | null = null
 
 function message(error: unknown): string {
   if (error instanceof ApiError) return error.serverMessage ?? error.message
@@ -65,6 +82,78 @@ const autoBackup = createAutoBackup(
 )
 
 export const useInknoteStore = create<InknoteState>((set, get) => {
+  function cacheUserId(): string | null {
+    return useSession.getState().user?.id ?? null
+  }
+
+  function isOfflineError(error: unknown): boolean {
+    return error instanceof ApiError ? error.status === 0 : typeof navigator !== 'undefined' && !navigator.onLine
+  }
+
+  async function fetchAssetBlob(url: string): Promise<Blob> {
+    const response = await fetch(url)
+    if (!response.ok) throw new Error(`Inknote asset request failed with ${response.status}`)
+    return response.blob()
+  }
+
+  async function cacheAssetUrl(url: string): Promise<void> {
+    const userId = cacheUserId()
+    const match = /^\/api\/inknote\/assets\/([^/?]+)/.exec(url)
+    if (!userId || !match) return
+    await saveCachedAsset(userId, match[1]!, await fetchAssetBlob(url))
+  }
+
+  async function cacheOpenNoteAssets(response: InknoteNoteResponse): Promise<void> {
+    const userId = cacheUserId()
+    if (!userId) return
+    await cacheNoteAssets(userId, response, new Map(), async (assetIds) => {
+      const blobs = new Map<string, Blob>()
+      for (const assetId of assetIds) blobs.set(assetId, await fetchAssetBlob(`/api/inknote/assets/${assetId}`))
+      return blobs
+    })
+    const recordings = await inknoteApi.recordings(response.note.id)
+    await saveCachedRecordings(userId, response.note.id, recordings.recordings)
+    for (const recording of recordings.recordings) {
+      await saveCachedAsset(userId, recording.audioAssetId, await fetchAssetBlob(recording.audioUrl))
+    }
+  }
+
+  async function cacheCurrentNote(): Promise<void> {
+    const userId = cacheUserId()
+    const { note, pages } = get()
+    if (!userId || !note) return
+    await saveCachedNote(userId, note.id, { note, pages })
+  }
+
+  async function cacheCurrentLibrary(): Promise<void> {
+    const userId = cacheUserId()
+    const library = get().library
+    if (!userId || !library) return
+    await saveCachedLibrary(userId, {
+      ...library,
+      counts: {
+        subjects: library.subjects.length,
+        notebooks: library.notebooks.length,
+        notes: library.notes.length,
+      },
+    })
+  }
+
+  async function readDrafts(noteId: string, pages: InknotePage[]): Promise<InknoteState['drafts']> {
+    const drafts: InknoteState['drafts'] = {}
+    for (const page of pages) {
+      const key = `inknote-draft:${noteId}:${page.id}`
+      try {
+        const draft = await readInknoteDraft(key)
+        if (!draft) continue
+        const content = parseInknotePageContent(draft.content)
+        if (content.ok) drafts[page.id] = { content: content.content, savedAt: draft.savedAt, offline: draft.offline }
+        try { localStorage.removeItem(key) } catch { /* storage may be unavailable */ }
+      } catch (error) { console.warn('[inkstone] Could not read Inknote draft:', error) }
+    }
+    return drafts
+  }
+
   async function persist(pageId: string): Promise<boolean> {
     if (get().replaying) return true
     const { note } = get()
@@ -93,6 +182,50 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
     return saved
   }
 
+  async function completeSave(noteId: string, pageId: string, page: InknotePage, saved: InknotePageSaveResponse): Promise<void> {
+    if (page.position === 0) contentVersions.set(noteId, (contentVersions.get(noteId) ?? 0) + 1)
+    const contentVersion = contentVersions.get(noteId)
+    await deleteInknoteDraft(`inknote-draft:${noteId}:${pageId}`)
+      .catch((error) => console.warn('[inkstone] Could not remove the saved Inknote draft:', error))
+    // Only the rows that moved are rebuilt. A save that changed nothing used to hand every page and
+    // the note a fresh object, and the canvas read that as a new document: its effects ran setPage and
+    // fitView mid-stroke, which is how a stroke was cut or a zoom snapped back while autosave ran.
+    set((state) => {
+      const current = state.pages.find((entry) => entry.id === pageId)
+      const pageMoved = current !== undefined && (current.rev !== saved.rev || current.updatedAt !== saved.updatedAt)
+      const noteMoved = state.note !== null && state.note.id === noteId && state.note.updatedAt !== saved.updatedAt
+      const drafts = Object.prototype.hasOwnProperty.call(state.drafts, pageId)
+        ? Object.fromEntries(Object.entries(state.drafts).filter(([id]) => id !== pageId))
+        : state.drafts
+      if (!pageMoved && !noteMoved && drafts === state.drafts) return { saveState: 'saved' }
+      return {
+        pages: pageMoved
+          ? state.pages.map((entry) => entry.id === pageId ? { ...entry, rev: saved.rev, updatedAt: saved.updatedAt } : entry)
+          : state.pages,
+        note: noteMoved && state.note ? { ...state.note, updatedAt: saved.updatedAt } : state.note,
+        library: state.library
+          ? { ...state.library, notes: state.library.notes.map((entry) => entry.id === noteId ? { ...entry, updatedAt: saved.updatedAt, ...(contentVersion === undefined ? {} : { contentVersion }) } : entry) }
+          : state.library,
+        drafts,
+        saveState: 'saved',
+        saveError: null,
+      }
+    })
+    try {
+      if (!dirtyPages.has(pageId)) await cacheCurrentNote()
+    } catch (error) {
+      console.warn('[inkstone] Could not update the offline Inknote copy:', error)
+      set({ offlineCacheError: true })
+    }
+    syncChannel?.postMessage({ type: 'page-saved', noteId, pageId, rev: saved.rev })
+    if (saved.dropped > 0) useUi.getState().toast({ title: t('inknote.save_dropped', { count: String(saved.dropped) }), tone: 'danger' })
+    if (page.position === 0) {
+      const current = get()
+      if (current.note?.id === noteId) void covers.uploadFirstPageCover(noteId, current.note, page, contentVersion ?? 0)
+    }
+    void autoBackup.maybe(get().library?.settings.autoBackup ?? true)
+  }
+
   async function persistNow(noteId: string, pageId: string): Promise<boolean> {
     const { pages } = get()
     const page = pages.find((entry) => entry.id === pageId)
@@ -100,42 +233,17 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
     set({ saveState: 'saving', saveError: null })
     try {
       const content = serializePageContent(page.content)
-      const saved = await inknoteApi.savePage(noteId, pageId, content, page.rev)
-      if (page.position === 0) contentVersions.set(noteId, (contentVersions.get(noteId) ?? 0) + 1)
-      const contentVersion = contentVersions.get(noteId)
-      await deleteInknoteDraft(`inknote-draft:${noteId}:${pageId}`)
-        .catch((error) => console.warn('[inkstone] Could not remove the saved Inknote draft:', error))
-      // Only the rows that moved are rebuilt. A save that changed nothing used to hand every page and
-      // the note a fresh object, and the canvas read that as a new document: its effects ran setPage and
-      // fitView mid-stroke, which is how a stroke was cut or a zoom snapped back while autosave ran.
-      set((state) => {
-        const current = state.pages.find((entry) => entry.id === pageId)
-        const pageMoved = current !== undefined && (current.rev !== saved.rev || current.updatedAt !== saved.updatedAt)
-        const noteMoved = state.note !== null && state.note.id === noteId && state.note.updatedAt !== saved.updatedAt
-        const drafts = Object.prototype.hasOwnProperty.call(state.drafts, pageId)
-          ? Object.fromEntries(Object.entries(state.drafts).filter(([id]) => id !== pageId))
-          : state.drafts
-        if (!pageMoved && !noteMoved && drafts === state.drafts) return { saveState: 'saved' }
-        return {
-          pages: pageMoved
-            ? state.pages.map((entry) => entry.id === pageId ? { ...entry, rev: saved.rev, updatedAt: saved.updatedAt } : entry)
-            : state.pages,
-          note: noteMoved && state.note ? { ...state.note, updatedAt: saved.updatedAt } : state.note,
-          library: state.library
-            ? { ...state.library, notes: state.library.notes.map((entry) => entry.id === noteId ? { ...entry, updatedAt: saved.updatedAt, ...(contentVersion === undefined ? {} : { contentVersion }) } : entry) }
-            : state.library,
-          drafts,
-          saveState: 'saved',
-          saveError: null,
-        }
-      })
-      syncChannel?.postMessage({ type: 'page-saved', noteId, pageId, rev: saved.rev })
-      if (saved.dropped > 0) useUi.getState().toast({ title: t('inknote.save_dropped', { count: String(saved.dropped) }), tone: 'danger' })
-      if (page.position === 0) {
-        const current = get()
-        if (current.note?.id === noteId) void covers.uploadFirstPageCover(noteId, current.note, page, contentVersion ?? 0)
+      let saved: InknotePageSaveResponse
+      try {
+        saved = await inknoteApi.savePage(noteId, pageId, content, page.rev)
+      } catch (error) {
+        const current = error instanceof ApiError && error.status === 409
+          ? (error.details as { current?: Conflict } | undefined)?.current
+          : undefined
+        if (!current || current.content !== content) throw error
+        saved = { rev: current.rev, updatedAt: current.updatedAt, dropped: 0 }
       }
-      void autoBackup.maybe(get().library?.settings.autoBackup ?? true)
+      await completeSave(noteId, pageId, page, saved)
       return true
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
@@ -149,12 +257,14 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
           }))
           // The page in this tab is still unsaved. Keep it as a draft so closing the tab cannot lose it.
           dirtyPages.add(pageId)
-          await writeDraft(noteId, pageId, page, false)
+          const latest = get().pages.find((entry) => entry.id === pageId) ?? page
+          await writeDraft(noteId, pageId, latest, false)
           return false
         }
       }
       const offline = error instanceof ApiError ? error.status === 0 : true
-      await writeDraft(noteId, pageId, page, offline)
+      const latest = get().pages.find((entry) => entry.id === pageId) ?? page
+      await writeDraft(noteId, pageId, latest, offline)
       dirtyPages.add(pageId)
       set({ saveState: offline ? 'offline' : 'error', saveError: message(error) })
       return false
@@ -174,6 +284,12 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
     set((state) => ({
       drafts: { ...state.drafts, [pageId]: { content: page.content, savedAt, offline } },
     }))
+    try {
+      await cacheCurrentNote()
+    } catch (error) {
+      console.warn('[inkstone] Could not cache the offline Inknote draft:', error)
+      set({ offlineCacheError: true })
+    }
   }
 
   function scheduleSave(pageId: string) {
@@ -291,6 +407,7 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
     contentVersion: 0,
     saveState: 'idle',
     saveError: null,
+    offlineCacheError: false,
     backupError: autoBackup.initialError,
     backupRetryAt: autoBackup.initialRetryAt,
     conflicts: {},
@@ -329,9 +446,48 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
           initialized: true,
           error: null,
         })
+        const userId = cacheUserId()
+        if (userId) {
+          try {
+            await saveCachedLibrary(userId, {
+              ...library,
+              settings: sanitizeInknoteSettings(settings.config),
+              templates: templates.templates,
+            })
+            set({ offlineCacheError: false })
+          } catch (error) {
+            console.warn('[inkstone] Could not cache the Inknote library:', error)
+            set({ offlineCacheError: true })
+          }
+        }
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) {
           set({ loading: false, initialized: true, unauthorized: true, error: null })
+          return
+        }
+        const userId = cacheUserId()
+        let cached: Awaited<ReturnType<typeof readCachedLibrary>>
+        try {
+          cached = isOfflineError(error) && userId ? await readCachedLibrary(userId) : undefined
+        } catch {
+          set({ loading: false, initialized: true, error: message(error) })
+          return
+        }
+        if (cached) {
+          set({
+            library: {
+              subjects: cached.subjects,
+              notebooks: cached.notebooks,
+              notes: cached.notes,
+              settings: sanitizeInknoteSettings(cached.settings),
+              templates: cached.templates,
+            },
+            tabs: cached.settings.openTabs.filter((id) => cached.notes.some((note) => note.id === id)),
+            loading: false,
+            initialized: true,
+            error: null,
+            saveState: 'offline',
+          })
           return
         }
         set({ loading: false, initialized: true, error: message(error) })
@@ -360,6 +516,16 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
             note: state.note ? (same ? state.note : server ?? state.note) : null,
           }
         })
+        const userId = cacheUserId()
+        const current = get().library
+        if (userId && current) {
+          try {
+            await saveCachedLibrary(userId, { ...library, settings: current.settings, templates: current.templates })
+          } catch (error) {
+            console.warn('[inkstone] Could not refresh the offline Inknote library:', error)
+            set({ offlineCacheError: true })
+          }
+        }
       } catch {
         // A background refresh is allowed to miss; the next save or focus retries it.
       }
@@ -368,42 +534,62 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
     async openNote(id, pageIndex = 0) {
       await get().saveAll()
       set({ opening: true, error: null })
+      let response: InknoteNoteResponse
+      let offline = false
       try {
-        const response = await inknoteApi.note(id, 'all')
-        const index = Math.min(Math.max(0, pageIndex), Math.max(0, response.pages.length - 1))
-        const drafts: InknoteState['drafts'] = {}
-        for (const page of response.pages) {
-          const key = `inknote-draft:${id}:${page.id}`
-          try {
-            const draft = await readInknoteDraft(key)
-            if (!draft) continue
-            const content = parseInknotePageContent(draft.content)
-            if (content.ok) drafts[page.id] = { content: content.content, savedAt: draft.savedAt, offline: draft.offline }
-            try { localStorage.removeItem(key) } catch { /* storage may be unavailable */ }
-          } catch (error) { console.warn('[inkstone] Could not read Inknote draft:', error) }
-        }
-        set((state) => ({
-          note: response.note,
-          pages: response.pages,
-          activePageId: response.pages[index]?.id ?? null,
-          activePageIndex: index,
-          tabs: state.tabs.includes(id) ? state.tabs : [id, ...state.tabs].slice(0, 20),
-          opening: false,
-          contentVersion: state.contentVersion + 1,
-          conflicts: {},
-          drafts,
-          undoStack: [],
-          redoStack: [],
-          saveState: 'saved',
-        }))
+        response = await inknoteApi.note(id, 'all')
       } catch (error) {
-        set({ opening: false, error: message(error) })
+        const userId = cacheUserId()
+        let cached: InknoteNoteResponse | undefined
+        try {
+          cached = isOfflineError(error) && userId ? await readCachedNote(userId, id) : undefined
+        } catch {
+          set({ opening: false, error: message(error) })
+          return
+        }
+        if (!cached) {
+          set({ opening: false, error: message(error) })
+          return
+        }
+        response = cached
+        offline = true
+      }
+      const index = Math.min(Math.max(0, pageIndex), Math.max(0, response.pages.length - 1))
+      const drafts = await readDrafts(id, response.pages)
+      set((state) => ({
+        note: response.note,
+        pages: response.pages,
+        activePageId: response.pages[index]?.id ?? null,
+        activePageIndex: index,
+        tabs: state.tabs.includes(id) ? state.tabs : [id, ...state.tabs].slice(0, 20),
+        opening: false,
+        contentVersion: state.contentVersion + 1,
+        conflicts: {},
+        drafts,
+        undoStack: [],
+        redoStack: [],
+        saveState: offline ? 'offline' : 'saved',
+      }))
+      const userId = cacheUserId()
+      if (!offline && userId) {
+        try {
+          await saveCachedNote(userId, id, response)
+          await cacheOpenNoteAssets(response)
+          set({ offlineCacheError: false })
+        } catch (error) {
+          console.warn('[inkstone] Could not complete the offline Inknote copy:', error)
+          set({ offlineCacheError: true })
+        }
       }
     },
 
     closeNote() {
       void (async () => {
         await get().saveAll()
+        await cacheCurrentNote().catch((error) => {
+          console.warn('[inkstone] Could not cache the closed Inknote note:', error)
+          set({ offlineCacheError: true })
+        })
         dirtyPages.clear()
         set({ note: null, pages: [], activePageId: null, activePageIndex: 0, conflicts: {}, drafts: {}, undoStack: [], redoStack: [] })
       })()
@@ -417,6 +603,10 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
       if (next) { void get().openNote(next); return }
       void (async () => {
         await get().saveAll()
+        await cacheCurrentNote().catch((error) => {
+          console.warn('[inkstone] Could not cache the closed Inknote note:', error)
+          set({ offlineCacheError: true })
+        })
         dirtyPages.clear()
         set({ note: null, pages: [], activePageId: null, activePageIndex: 0, conflicts: {}, drafts: {}, undoStack: [], redoStack: [] })
       })()
@@ -479,7 +669,16 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
       }
       state.recordContentHistory(pageId, before, serializePageContent(content), 'image')
       state.replacePageContent(pageId, content)
-      return await state.savePage(pageId)
+      const saved = await state.savePage(pageId)
+      if (saved) {
+        try {
+          await cacheAssetUrl(asset.url)
+        } catch (error) {
+          console.warn('[inkstone] Could not cache the inserted Inknote asset:', error)
+          set({ offlineCacheError: true })
+        }
+      }
+      return saved
     },
 
     async appendText(pageId, items) {
@@ -542,6 +741,10 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
           contentVersion: state.contentVersion + 1,
           saveState: 'saved',
         }))
+        await Promise.all([cacheCurrentNote(), cacheCurrentLibrary()]).catch((error) => {
+          console.warn('[inkstone] Could not cache the new Inknote note:', error)
+          set({ offlineCacheError: true })
+        })
         return response.note.id
       } catch (error) {
         set({ error: message(error) })
@@ -564,6 +767,10 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
           note: next,
           library: updateLibraryNote(state.library, next),
         }))
+        await Promise.all([cacheCurrentNote(), cacheCurrentLibrary()]).catch((error) => {
+          console.warn('[inkstone] Could not cache Inknote metadata:', error)
+          set({ offlineCacheError: true })
+        })
         if (before && undoable) {
           const after = currentSnapshot()
           if (after) pushEntry({ kind: 'note', before, after, label: 'page-style' })
@@ -604,6 +811,10 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
         tabs: state.tabs.filter((tab) => tab !== id),
         ...(state.note?.id === id ? { note: null, pages: [], activePageId: null, activePageIndex: 0, undoStack: [], redoStack: [] } : {}),
       }))
+      await cacheCurrentLibrary().catch((error) => {
+        console.warn('[inkstone] Could not update the offline Inknote library:', error)
+        set({ offlineCacheError: true })
+      })
     },
 
     async restoreNote(id) {
@@ -617,6 +828,14 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
         library: state.library ? { ...state.library, notes: state.library.notes.filter((entry) => entry.id !== id) } : null,
         tabs: state.tabs.filter((tab) => tab !== id),
       }))
+      const userId = cacheUserId()
+      try {
+        if (userId) await deleteCachedNote(userId, id)
+        await cacheCurrentLibrary()
+      } catch (error) {
+        console.warn('[inkstone] Could not remove the purged Inknote note from the offline copy:', error)
+        set({ offlineCacheError: true })
+      }
     },
 
     async duplicateNote(id) {
@@ -630,6 +849,10 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
         tabs: [response.note.id, ...state.tabs].slice(0, 20),
         contentVersion: state.contentVersion + 1,
       }))
+      await Promise.all([cacheCurrentNote(), cacheCurrentLibrary()]).catch((error) => {
+        console.warn('[inkstone] Could not cache the duplicated Inknote note:', error)
+        set({ offlineCacheError: true })
+      })
       return response.note.id
     },
 
@@ -663,7 +886,39 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
       if (!note) return
       const before = currentSnapshot()
       await get().saveAll()
-      const page = await inknoteApi.createPage(note.id, afterPageId ? { afterPageId } : {})
+      let page: InknotePage
+      let createdOffline = false
+      try {
+        page = await inknoteApi.createPage(note.id, afterPageId ? { afterPageId } : {})
+      } catch (error) {
+        const userId = cacheUserId()
+        if (!isOfflineError(error) || !userId) {
+          set({ error: message(error) })
+          return
+        }
+        const position = afterPageId
+          ? get().pages.findIndex((entry) => entry.id === afterPageId) + 1
+          : get().pages.length
+        page = {
+          id: randomLocalId().slice(0, 26),
+          position: Math.max(0, position),
+          rev: 1,
+          updatedAt: Date.now(),
+          content: emptyPageContent(),
+        }
+        try {
+          await enqueuePendingPage(userId, {
+            id: page.id,
+            noteId: note.id,
+            afterPageId: afterPageId ?? null,
+            createdAt: page.updatedAt,
+          })
+        } catch (cacheError) {
+          set({ error: message(cacheError) })
+          return
+        }
+        createdOffline = true
+      }
       const pages = [...get().pages]
       const index = pages.findIndex((entry) => entry.id === page.id)
       if (index < 0) pages.splice(Math.min(pages.length, (afterPageId ? pages.findIndex((entry) => entry.id === afterPageId) + 1 : pages.length)), 0, page)
@@ -674,7 +929,12 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
         activePageId: page.id,
         activePageIndex: next.findIndex((entry) => entry.id === page.id),
         contentVersion: state.contentVersion + 1,
+        saveState: createdOffline ? 'offline' : 'saved',
       }))
+      await Promise.all([cacheCurrentNote(), cacheCurrentLibrary()]).catch((error) => {
+        console.warn('[inkstone] Could not cache the new Inknote page:', error)
+        set({ offlineCacheError: true })
+      })
       const after = currentSnapshot()
       if (before && after) pushEntry({ kind: 'note', before, after, label: 'page-add' })
     },
@@ -879,20 +1139,63 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
     },
 
     async replayOfflineDrafts() {
-      const { note, drafts } = get()
-      if (!note) return
-      for (const [pageId, draft] of Object.entries(drafts)) {
-        if (!draft.offline) continue
-        get().replacePageContent(pageId, draft.content)
-        const saved = await get().savePage(pageId)
-        if (saved) {
-          set((state) => {
-            const next = { ...state.drafts }
-            delete next[pageId]
-            return { drafts: next }
-          })
+      if (offlineReplay) return offlineReplay
+      offlineReplay = (async () => {
+        const userId = cacheUserId()
+        if (!userId) return
+        const pending = await listPendingPages(userId)
+        for (const entry of pending) {
+          try {
+            const page = await inknoteApi.createPage(entry.noteId, {
+              id: entry.id,
+              ...(entry.afterPageId ? { afterPageId: entry.afterPageId } : {}),
+            })
+            await removePendingPage(userId, entry.id)
+            if (get().note?.id === entry.noteId) {
+              set((state) => ({
+                pages: state.pages.map((current) => current.id === page.id
+                  ? { ...current, rev: page.rev, updatedAt: page.updatedAt, position: page.position }
+                  : current),
+                note: state.note ? { ...state.note, pageCount: Math.max(state.note.pageCount, state.pages.length) } : null,
+              }))
+              await cacheCurrentNote()
+            } else {
+              const cached = await readCachedNote(userId, entry.noteId)
+              if (cached) {
+                await saveCachedNote(userId, entry.noteId, {
+                  ...cached,
+                  note: { ...cached.note, pageCount: Math.max(cached.note.pageCount, cached.pages.length + 1) },
+                  pages: cached.pages.some((current) => current.id === page.id)
+                    ? cached.pages.map((current) => current.id === page.id ? page : current)
+                    : [...cached.pages, page].sort((a, b) => a.position - b.position),
+                })
+              }
+            }
+          } catch (error) {
+            if (isOfflineError(error)) break
+            set({ error: message(error) })
+          }
         }
-      }
+        const { note, drafts } = get()
+        if (!note) return
+        for (const [pageId, draft] of Object.entries(drafts)) {
+          if (get().conflicts[pageId]) continue
+          get().replacePageContent(pageId, draft.content)
+          const saved = await get().savePage(pageId)
+          if (saved) {
+            set((state) => {
+              const next = { ...state.drafts }
+              delete next[pageId]
+              return { drafts: next }
+            })
+          }
+        }
+      })().catch((error) => {
+        set({ error: message(error) })
+      }).finally(() => {
+        offlineReplay = null
+      })
+      return offlineReplay
     },
 
     async discardDrafts() {

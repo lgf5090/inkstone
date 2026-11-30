@@ -460,6 +460,7 @@ export const ZH_CN_INKNOTE = {
   'inknote.drafts.restore': '恢复草稿',
   'inknote.drafts.discard': '忽略草稿',
   'inknote.offline_hint': '当前离线，改动已保存在本地，联网后会自动重试',
+  'inknote.offline_cache_failed': '离线副本尚不完整，请联网后重新打开这篇笔记以重试缓存资产。',
   'inknote.retry': '重试保存',
   'inknote.action.export_rtf': '导出 RTF',
   'inknote.action.export_markdown': '导出 Markdown',

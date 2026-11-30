@@ -36,6 +36,7 @@ export interface InknoteState {
   contentVersion: number
   saveState: InknoteSaveState
   saveError: string | null
+  offlineCacheError: boolean
   backupError: string | null
   backupRetryAt: number
   conflicts: Record<string, Conflict>
