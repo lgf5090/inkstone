@@ -387,7 +387,11 @@ blogAdminRoutes.delete('/posts/:id/preview-tokens/:hash', async (c) => {
 
 blogAdminRoutes.get('/posts/:id/revisions', async (c) => {
   const id = userId(c)
-  return c.json({ items: await listPostRevisions(c.env.DB, id, c.req.param('id')) }, 200, { 'Cache-Control': 'no-store' })
+  try {
+    return c.json({ items: await listPostRevisions(c.env.DB, id, c.req.param('id')) }, 200, { 'Cache-Control': 'no-store' })
+  } catch (error) {
+    mapBlogError(error)
+  }
 })
 
 blogAdminRoutes.post('/posts/:id/revisions/:hash/restore', async (c) => {
