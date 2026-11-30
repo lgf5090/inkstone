@@ -113,6 +113,22 @@ describe('the project container', () => {
     expect(rows()).toHaveLength(1)
     expect(text()).not.toContain(t('project.boards.load_failed'))
   })
+
+  it('moves the sidebar into a closeable drawer on narrow screens', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }))
+    vi.mocked(api.fetchProjectBoards).mockResolvedValue([])
+    await mount()
+    expect(view.container.querySelector('aside')).toBeNull()
+    const toggle = [...view.container.querySelectorAll('button')].find((button) => button.getAttribute('aria-label') === t('project.board.toggle_sidebar'))!
+    await act(async () => { toggle.click() })
+    const drawer = document.querySelector('[data-surface="drawer"]')
+    expect(drawer).not.toBeNull()
+    expect(drawer?.textContent).toContain(t('project.title'))
+    const close = [...drawer!.querySelectorAll('button')].find((button) => button.getAttribute('aria-label') === t('common.close'))!
+    await act(async () => { close.click() })
+    expect(document.querySelector('[data-surface="drawer"]')).toBeNull()
+    vi.unstubAllGlobals()
+  })
 })
 describe('the board list card view', () => {
   beforeEach(() => { localStorage.clear() })

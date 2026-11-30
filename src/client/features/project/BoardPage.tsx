@@ -18,7 +18,7 @@ import { Button, IconButton, Avatar } from '../../components/primitives'
 import { Input } from '../../components/form'
 import { SelectMenu } from '../../components/select-menu'
 import { Empty, LoadingBlock } from '../../components/feedback'
-import { confirm, Modal } from '../../components/overlay'
+import { confirm, Drawer, Modal } from '../../components/overlay'
 import { batchPatchProjectBoard, createCardFromTemplate, createProjectCard, createProjectView, deleteProjectCard, deleteProjectView, duplicateProjectCard, duplicateProjectView, fetchBoardActivity, fetchBoardCursor, patchProjectBoard, patchProjectCard, patchProjectView, undeleteProjectCard, undeleteProjectView } from './api'
 import { createUndoStack } from './undo'
 import { useBoardSession } from './use-board-session'
@@ -30,6 +30,7 @@ import { EmojiPicker } from '../emoji/EmojiPicker'
 import { randomProjectIcon, readRandomIconPref } from './project-icon'
 import { readSidebarOpenPref, writeSidebarOpenPref } from './project-prefs'
 import { useSession } from '../../store/session'
+import { useMediaQuery } from '../../lib/hooks'
 import { useProjectStore } from './store'
 import { ProjectSidebar } from './ProjectSidebar'
 import { ImportDialog } from './ImportDialog'
@@ -144,7 +145,10 @@ export function BoardPage({ boardId }: { boardId: string }): ReactElement {
   useAssistantToolRefresh(PROJECT_WRITE_TOOL_NAMES, refresh)
   const [showActivity, setShowActivity] = useState(false)
   const [showImport, setShowImport] = useState(false)
-  const [sidebarOpen, setSidebarOpen] = useState(readSidebarOpenPref)
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(readSidebarOpenPref)
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
+  const mobile = useMediaQuery('(max-width: 767px)')
+  const sidebarOpen = mobile ? mobileSidebarOpen : desktopSidebarOpen
   const [activity, setActivity] = useState<ProjectActivityEntry[]>([])
   const [activityStatus, setActivityStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const locale = useLocale()
@@ -594,7 +598,13 @@ export function BoardPage({ boardId }: { boardId: string }): ReactElement {
 
   return (
     <div className="flex h-full w-full min-w-0 bg-[var(--bg-base)]" data-project-board-page={boardId}>
-      {sidebarOpen && <ProjectSidebar boards={boards} onImport={() => setShowImport(true)} />}
+      {mobile
+        ? mobileSidebarOpen && (
+          <Drawer open side="left" width={320} leftOffset={48} title={t('project.title')} onClose={() => setMobileSidebarOpen(false)}>
+            <ProjectSidebar boards={boards} onImport={() => setShowImport(true)} embedded />
+          </Drawer>
+        )
+        : desktopSidebarOpen && <ProjectSidebar boards={boards} onImport={() => setShowImport(true)} />}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {usingCachedBundle && (
           <div role="status" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--accent-soft)] px-3 py-2 text-[length:var(--text-12)] text-[var(--text-secondary)]">
@@ -612,7 +622,10 @@ export function BoardPage({ boardId }: { boardId: string }): ReactElement {
             label={t('project.board.toggle_sidebar')}
             size="sm"
             active={sidebarOpen}
-            onClick={() => setSidebarOpen((v) => { writeSidebarOpenPref(!v); return !v })}
+            onClick={() => {
+              if (mobile) setMobileSidebarOpen((v) => !v)
+              else setDesktopSidebarOpen((v) => { writeSidebarOpenPref(!v); return !v })
+            }}
           >
             <PanelLeft size={16} />
           </IconButton>

@@ -105,3 +105,4 @@
 ## 验证记录
 
 待逐项填写。
+- 进度：代码完成；`ProjectApp`、`ProjectSidebar`、`BoardPage` 共 56 项测试通过；浏览器复验集中在 UI-13。
