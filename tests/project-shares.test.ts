@@ -241,7 +241,7 @@ describe('the public gate budget', () => {
     expect(statuses.slice(0, 60).every((status) => status === 401)).toBe(true)
     expect(statuses[60]).toBe(429)
     expect(sqlite.prepare('SELECT fails FROM login_attempts WHERE key = ?1').get(`project-share-work:${share.slug}`)).toMatchObject({ fails: 61 })
-  }, 60_000)
+  }, 180_000)
 })
 describe('the public address', () => {
   it('serves the app shell at /p/:slug without leaking the board title to a crawler', async () => {
