@@ -176,6 +176,20 @@ describe('the image lightbox zoom', () => {
     expect(image()?.getAttribute('src')).toBe('blob:lightbox-heic')
   })
 
+  it('falls back to download when HEIC conversion fails in the lightbox', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, blob: vi.fn().mockResolvedValue(new Blob(['heic'])) }))
+    heic.heicTo.mockRejectedValue(new Error('decoder failed'))
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const item = attachment({ filename: 'sample.HEIC', mime: 'application/octet-stream' })
+    render([item])
+    act(() => { image()!.dispatchEvent(new Event('error')) })
+    await flush()
+
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain(t('memos.media.image_failed'))
+    expect(dialog()?.querySelector('img')).toBeNull()
+    expect(dialog()?.querySelector(`a[aria-label="Download ${item.filename}"]`)).not.toBeNull()
+  })
+
   it('falls back to the download row when the image cannot be displayed', () => {
     render([attachment({ filename: 'broken.jpg' })])
     act(() => {

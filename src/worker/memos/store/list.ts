@@ -14,6 +14,7 @@ import type {
 import { utf8ByteLength } from '@shared/text-utils'
 import { fromBase64, fromUtf8, toBase64, utf8 } from '../../lib/encoding'
 import { ApiError } from '../../lib/errors'
+import { MEMO_AUDIO_ATTACHMENT_SQL, MEMO_IMAGE_ATTACHMENT_SQL } from '../attachment-classification'
 import { resolveMemoTimeZone } from '../timezone'
 import { MEMO_COLUMNS, hydrateMemos, type MemoRow } from './hydrate'
 
@@ -26,9 +27,9 @@ const FILTER_SCAN_MAX_ROWS = FILTER_SCAN_CHUNK * 49
 const TAGS_PROJECTION = `(SELECT GROUP_CONCAT(t.tag, char(31))
   FROM memos_tags t WHERE t.memo_id = i.id) AS tags_text`
 const MEDIA_PROJECTION = `(SELECT EXISTS(SELECT 1 FROM memos_attachments a
-  WHERE a.memo_id = i.id AND a.mime LIKE 'image/%')) AS has_image,
+  WHERE a.memo_id = i.id AND ${MEMO_IMAGE_ATTACHMENT_SQL})) AS has_image,
   (SELECT EXISTS(SELECT 1 FROM memos_attachments a
-  WHERE a.memo_id = i.id AND a.mime LIKE 'audio/%')) AS has_audio`
+  WHERE a.memo_id = i.id AND ${MEMO_AUDIO_ATTACHMENT_SQL})) AS has_audio`
 
 interface MemoFilterRow extends MemoRow {
   tags_text: string | null

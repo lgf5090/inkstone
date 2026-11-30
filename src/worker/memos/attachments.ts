@@ -34,6 +34,11 @@ import {
   readImageSize,
 } from '../lib/image'
 import { parseMemoMediaMetadata, safeMemoMime } from './media'
+import {
+  MEMO_AUDIO_ATTACHMENT_SQL,
+  MEMO_DOCUMENT_ATTACHMENT_SQL,
+  MEMO_MEDIA_ATTACHMENT_SQL,
+} from './attachment-classification'
 
 export const MEMO_FILE_URL_PREFIX = '/api/memos/files/'
 
@@ -357,10 +362,9 @@ export async function listMemoAttachments(
     `SELECT COALESCE(SUM(a.size), 0) AS totalBytes,
        COALESCE(SUM(CASE WHEN a.memo_id IS NULL THEN a.size ELSE 0 END), 0) AS unusedBytes,
        COUNT(*) AS allCount,
-       COALESCE(SUM(CASE WHEN a.mime LIKE 'image/%' OR a.mime LIKE 'video/%' THEN 1 ELSE 0 END), 0) AS mediaCount,
-       COALESCE(SUM(CASE WHEN a.mime LIKE 'audio/%' THEN 1 ELSE 0 END), 0) AS audioCount,
-       COALESCE(SUM(CASE WHEN a.mime NOT LIKE 'image/%' AND a.mime NOT LIKE 'video/%'
-                              AND a.mime NOT LIKE 'audio/%' THEN 1 ELSE 0 END), 0) AS documentsCount,
+       COALESCE(SUM(CASE WHEN ${MEMO_MEDIA_ATTACHMENT_SQL} THEN 1 ELSE 0 END), 0) AS mediaCount,
+       COALESCE(SUM(CASE WHEN ${MEMO_AUDIO_ATTACHMENT_SQL} THEN 1 ELSE 0 END), 0) AS audioCount,
+       COALESCE(SUM(CASE WHEN ${MEMO_DOCUMENT_ATTACHMENT_SQL} THEN 1 ELSE 0 END), 0) AS documentsCount,
        COALESCE(SUM(CASE WHEN a.memo_id IS NULL THEN 1 ELSE 0 END), 0) AS unusedCount
       FROM memos_attachments a
       LEFT JOIN memos_items m ON m.id = a.memo_id AND m.user_id = a.user_id
@@ -372,11 +376,11 @@ export async function listMemoAttachments(
   const clauses = ['a.user_id = ?1', '(a.memo_id IS NULL OR m.deleted_at IS NULL)']
   const values: Array<string | number> = [userId]
   if (options.scope === 'media') {
-    clauses.push(`(a.mime LIKE 'image/%' OR a.mime LIKE 'video/%')`)
+    clauses.push(MEMO_MEDIA_ATTACHMENT_SQL)
   } else if (options.scope === 'audio') {
-    clauses.push(`a.mime LIKE 'audio/%'`)
+    clauses.push(MEMO_AUDIO_ATTACHMENT_SQL)
   } else if (options.scope === 'documents') {
-    clauses.push(`a.mime NOT LIKE 'image/%' AND a.mime NOT LIKE 'video/%' AND a.mime NOT LIKE 'audio/%'`)
+    clauses.push(MEMO_DOCUMENT_ATTACHMENT_SQL)
   } else if (options.scope === 'unused') {
     clauses.push('a.memo_id IS NULL')
   }

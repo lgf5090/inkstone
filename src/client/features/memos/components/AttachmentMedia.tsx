@@ -23,6 +23,7 @@ import { formatBytes } from '../../../lib/time'
 import { useUi } from '../../../store/ui'
 import { memoAi, memoTranscriptionTarget, type MemoAiProvider } from '../ai-client'
 import { memoErrorMessage, memoIsAbortError } from '../errors'
+import { convertHeicPreview } from '../heic-preview'
 import { attachmentDimensions, formatMediaDuration, isHeicAttachment } from '../media'
 import { useMemoPreferences } from '../use-memo-preferences'
 
@@ -61,11 +62,7 @@ export function useAttachmentImageSource(attachment: MemoAttachment): Attachment
     let active = true
     const convert = async (): Promise<void> => {
       try {
-        const response = await fetch(attachment.url)
-        if (!response.ok) throw new Error(`HEIC download failed with HTTP ${response.status}`)
-        const blob = await response.blob()
-        const { heicTo } = await import('heic-to/csp')
-        const jpeg = await heicTo({ blob, type: 'image/jpeg', quality: 0.82 })
+        const jpeg = await convertHeicPreview(attachment.url)
         if (!active || generation !== generationRef.current) return
         const objectUrl = URL.createObjectURL(jpeg)
         objectUrlRef.current = objectUrl

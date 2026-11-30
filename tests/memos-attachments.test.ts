@@ -152,17 +152,19 @@ function insertAttachmentRow(
   attachmentId: string,
   userId: string,
   size: number,
-  options: { storage?: 'r2' | 'kv'; memoId?: string | null } = {},
+  options: { storage?: 'r2' | 'kv'; memoId?: string | null; filename?: string; mime?: string } = {},
 ): void {
   sqlite.prepare(
     `INSERT INTO memos_attachments
        (id, user_id, memo_id, filename, mime, size, storage, storage_key, width, height,
         thumbnail_key, media_metadata, motion_group_id, motion_role, created_at, updated_at)
-     VALUES (?, ?, ?, 'file.bin', 'application/octet-stream', ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL, 1, 1)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL, 1, 1)`,
   ).run(
     attachmentId,
     userId,
     options.memoId ?? null,
+    options.filename ?? 'file.bin',
+    options.mime ?? 'application/octet-stream',
     size,
     options.storage ?? 'r2',
     `memos/${userId}/${attachmentId}.bin`,
@@ -424,6 +426,21 @@ describe('memo attachment library', () => {
 
     const foreign = await request('/api/memos/attachments', { headers: { 'x-test-user': BOB } })
     expect((await foreign.json() as { items: unknown[] }).items).toHaveLength(0)
+  })
+
+  it('counts generic-MIME HEIC files as media and excludes them from documents', async () => {
+    insertAttachmentRow(id(90), ALICE, 123, { filename: 'sample.HEIC', mime: 'application/octet-stream' })
+    insertAttachmentRow(id(91), ALICE, 456, { filename: 'scan.heif', mime: 'application/octet-stream' })
+    insertAttachmentRow(id(92), ALICE, 789, { filename: 'file.bin', mime: 'application/octet-stream' })
+
+    const media = await request('/api/memos/attachments?scope=media', { headers: { 'x-test-user': ALICE } })
+    const mediaBody = await media.json() as { items: Array<{ filename: string }>; summary: { counts: Record<string, number> } }
+    expect(mediaBody.items.map((item) => item.filename).sort()).toEqual(['sample.HEIC', 'scan.heif'])
+    expect(mediaBody.summary.counts).toEqual({ all: 3, media: 2, audio: 0, documents: 1, unused: 3 })
+
+    const documents = await request('/api/memos/attachments?scope=documents', { headers: { 'x-test-user': ALICE } })
+    const documentBody = await documents.json() as { items: Array<{ filename: string }> }
+    expect(documentBody.items.map((item) => item.filename)).toEqual(['file.bin'])
   })
 
   it('scopes the library to a single space and validates the space id', async () => {

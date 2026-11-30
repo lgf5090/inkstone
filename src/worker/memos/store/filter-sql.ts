@@ -12,6 +12,7 @@
  */
 import type { MemoFilterBinaryOperator, MemoFilterNode } from '@shared/memos/filter'
 import { parseDurationSeconds, parseTimestampSeconds } from '@shared/memos/filter/datetime'
+import { MEMO_AUDIO_ATTACHMENT_SQL, MEMO_IMAGE_ATTACHMENT_SQL } from '../attachment-classification'
 
 export interface MemoFilterSql {
   sql: string
@@ -355,9 +356,9 @@ function booleanOf(node: MemoFilterNode, now: number, viewerId: string): MemoFil
         return value ? { sql: `(${value.sql} = 1)`, params: [] } : null
       }
       case 'has_image':
-        return { sql: `EXISTS(SELECT 1 FROM memos_attachments a WHERE a.memo_id = i.id AND a.mime LIKE 'image/%')`, params: [] }
+        return { sql: `EXISTS(SELECT 1 FROM memos_attachments a WHERE a.memo_id = i.id AND ${MEMO_IMAGE_ATTACHMENT_SQL})`, params: [] }
       case 'has_audio':
-        return { sql: `EXISTS(SELECT 1 FROM memos_attachments a WHERE a.memo_id = i.id AND a.mime LIKE 'audio/%')`, params: [] }
+        return { sql: `EXISTS(SELECT 1 FROM memos_attachments a WHERE a.memo_id = i.id AND ${MEMO_AUDIO_ATTACHMENT_SQL})`, params: [] }
       default:
         return null
     }

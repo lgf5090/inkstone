@@ -30,6 +30,7 @@ describe('the memo filter SQL planner', () => {
 
   it('pushes media quick filters to attachment existence checks', () => {
     expect(plan('has_image').complete?.sql).toContain("a.mime LIKE 'image/%'")
+    expect(plan('has_image').complete?.sql).toContain("LOWER(a.filename) LIKE '%.heic'")
     expect(plan('has_audio').complete?.sql).toContain("a.mime LIKE 'audio/%'")
   })
 

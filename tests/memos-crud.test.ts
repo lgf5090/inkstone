@@ -84,17 +84,21 @@ function insertAttachmentRow(options: {
   memoId?: string | null
   storageKey: string
   thumbnailKey?: string | null
+  filename?: string
+  mime?: string
 }): void {
   const now = Math.floor(Date.now() / 1000)
   sqlite.prepare(
     `INSERT INTO memos_attachments (
        id, user_id, memo_id, filename, mime, size, storage, storage_key, width, height,
        thumbnail_key, media_metadata, motion_group_id, motion_role, created_at, updated_at
-     ) VALUES (?, ?, ?, 'file.png', 'image/png', 4, 'r2', ?, 1, 1, ?, NULL, NULL, NULL, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, 4, 'r2', ?, 1, 1, ?, NULL, NULL, NULL, ?, ?)`,
   ).run(
     options.id,
     options.userId,
     options.memoId ?? null,
+    options.filename ?? 'file.png',
+    options.mime ?? 'image/png',
     options.storageKey,
     options.thumbnailKey ?? null,
     now,
@@ -702,13 +706,23 @@ describe('memo attachments', () => {
 
   it('filters memos by image and audio attachments', async () => {
     const imageId = 'k'.repeat(26)
+    const heicId = 'n'.repeat(26)
     const audioId = 'm'.repeat(26)
     insertAttachmentRow({ id: imageId, userId: OWNER_ID, storageKey: 'memos/image' })
+    insertAttachmentRow({
+      id: heicId,
+      userId: OWNER_ID,
+      storageKey: 'memos/heic',
+      filename: 'photo.HEIC',
+      mime: 'application/octet-stream',
+    })
     insertAttachmentRow({ id: audioId, userId: OWNER_ID, storageKey: 'memos/audio' })
     sqlite.prepare('UPDATE memos_attachments SET mime = ? WHERE id = ?').run('audio/mpeg', audioId)
     const imageMemo = await createMemo({ content: 'image', attachmentIds: [imageId] })
+    const heicMemo = await createMemo({ content: 'heic', attachmentIds: [heicId] })
     const audioMemo = await createMemo({ content: 'audio', attachmentIds: [audioId] })
-    expect((await listMemos(`?filter=${encodeURIComponent('has_image')}`)).items.map((memo) => memo.id)).toEqual([imageMemo.id])
+    expect((await listMemos(`?filter=${encodeURIComponent('has_image')}`)).items.map((memo) => memo.id).sort())
+      .toEqual([imageMemo.id, heicMemo.id].sort())
     expect((await listMemos(`?filter=${encodeURIComponent('has_audio')}`)).items.map((memo) => memo.id)).toEqual([audioMemo.id])
   })
 
