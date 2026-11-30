@@ -180,7 +180,7 @@ export function SprintView({ boardId, cards, canEdit, publicView = false, onOpen
   return (
     <ViewShell data-view="sprint">
       <ViewHead icon={<Target size={14} aria-hidden="true" />} title={t('project.sprint.title')} count={sprints.length} />
-      <div className="space-y-3 p-3">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
         {status === 'error' && (
           <div className="flex items-center gap-2 text-[length:var(--text-12)] text-[var(--danger)]">
             <span role="status">{t('project.sprint.load_failed')}</span>

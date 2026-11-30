@@ -1305,6 +1305,9 @@ body.pv-dragging * {
   position: sticky;
   left: 0;
   z-index: var(--pv-z-ribbon);
+  width: clamp(200px, 32vw, 420px);
+  max-width: clamp(200px, 32vw, 420px);
+  overflow: hidden;
   background: var(--bg-base);
 }
 .pv-table thead th.pv-table-title {

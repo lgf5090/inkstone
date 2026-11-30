@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
-import { Archive, Clock, Copy, Download, Folder, Gauge, ListTodo, MoreHorizontal, Pencil, Pin, Plus, Save, Search, Smile, SquareKanban, Star, Trash2, Upload } from 'lucide-react'
+import { Archive, Clock, Copy, Download, Folder, Gauge, ListTodo, MoreHorizontal, PanelLeft, Pencil, Pin, Plus, Save, Search, Smile, SquareKanban, Star, Trash2, Upload } from 'lucide-react'
 import type { MessageKey } from '@shared/locales/en-US'
 import type { ProjectBoardSummary, ProjectRole } from '@shared/project/model'
 import { t, useLocale } from '../../lib/i18n'
 import { navigateToPath, usePathname } from '../../lib/app-history'
 import { Button, IconButton } from '../../components/primitives'
 import { Empty, LoadingBlock } from '../../components/feedback'
-import { confirm, Menu, Modal, prompt, type MenuItem } from '../../components/overlay'
+import { confirm, Drawer, Menu, Modal, prompt, type MenuItem } from '../../components/overlay'
 import type { SkinTone } from '@shared/types'
 import { EmojiPicker } from '../emoji/EmojiPicker'
 import { useUi } from '../../store/ui'
@@ -24,6 +24,7 @@ import { TemplatePicker } from './TemplatePicker'
 import { TrashDialog } from './TrashDialog'
 import { migrateProjectBoardMarks, readBoardListLayoutPref, useProjectBoardMarks, writeBoardListLayoutPref } from './project-prefs'
 import { useSession } from '../../store/session'
+import { useMediaQuery } from '../../lib/hooks'
 import { PROJECT_OPTION_COLORS, projectOptionCssColor } from '@shared/project/option-color'
 import { Seg } from './views/shell'
 
@@ -67,6 +68,8 @@ function BoardList(): ReactElement {
   const [showTrash, setShowTrash] = useState(false)
   const [showArchive, setShowArchive] = useState(false)
   const [layout, setLayout] = useState<'list' | 'cards'>(readBoardListLayoutPref)
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
+  const mobile = useMediaQuery('(max-width: 767px)')
   const chooseLayout = (next: 'list' | 'cards'): void => { setLayout(next); writeBoardListLayoutPref(next) }
 
   useEffect(() => {
@@ -96,9 +99,16 @@ function BoardList(): ReactElement {
 
   return (
     <div className="flex h-full min-h-0 bg-[var(--bg-base)]" data-project-app="">
-      <ProjectSidebar boards={boards} onImport={() => setShowImport(true)} />
+      {mobile
+        ? mobileSidebarOpen && (
+          <Drawer open side="left" width={320} leftOffset={48} title={t('project.title')} onClose={() => setMobileSidebarOpen(false)}>
+            <ProjectSidebar boards={boards} onImport={() => setShowImport(true)} embedded />
+          </Drawer>
+        )
+        : <ProjectSidebar boards={boards} onImport={() => setShowImport(true)} />}
       <div className="flex min-w-0 flex-1 flex-col">
-      <header className="flex shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
+      <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
+        {mobile && <IconButton label={t('project.board.toggle_sidebar')} size="sm" onClick={() => setMobileSidebarOpen(true)}><PanelLeft size={16} /></IconButton>}
         <span aria-hidden="true" className="flex size-7 items-center justify-center rounded-[var(--r-md)] bg-[var(--accent-soft)] text-[var(--accent-on-soft)]">
           <SquareKanban size={16} />
         </span>

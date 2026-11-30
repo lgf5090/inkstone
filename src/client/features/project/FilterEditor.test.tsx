@@ -199,4 +199,19 @@ describe('typed filter values (C-10/C-11)', () => {
     expect(onClose).not.toHaveBeenCalled()
     expect(clauseRow().querySelector('input')).not.toBeNull()
   })
+
+  it('does not dismiss an in-flight save with Escape', async () => {
+    await mount()
+    await click(t('project.view.add_filter'))
+    await type(clauseRow().querySelector('input') as HTMLInputElement, 'keep me')
+    let settle: (value: boolean) => void = () => {}
+    onPatch.mockImplementation(() => new Promise<boolean>((resolve) => { settle = resolve }))
+    await click(t('common.save'))
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(onClose).not.toHaveBeenCalled()
+    expect((clauseRow().querySelector('input') as HTMLInputElement).value).toBe('keep me')
+    await act(async () => { settle(false) })
+    expect(onClose).not.toHaveBeenCalled()
+    expect((clauseRow().querySelector('input') as HTMLInputElement).value).toBe('keep me')
+  })
 })

@@ -106,7 +106,7 @@ export function buildCategoryTree(
   return roots
 }
 
-export function ProjectSidebar({ boards, onImport }: { boards: ProjectBoardSummary[], onImport: () => void }): ReactElement {
+export function ProjectSidebar({ boards, onImport, embedded = false }: { boards: ProjectBoardSummary[], onImport: () => void, embedded?: boolean }): ReactElement {
   const [categories, setCategories] = useState<ProjectCategory[]>([])
   const [edges, setEdges] = useState<ProjectCategoryBoard[]>([])
   const [categoryStatus, setCategoryStatus] = useState<'loading' | 'ready' | 'error'>('loading')
@@ -536,8 +536,13 @@ export function ProjectSidebar({ boards, onImport }: { boards: ProjectBoardSumma
   }
 
   return (
-    <aside ref={asideRef} className="relative flex shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)]" style={{ '--pv-sidebar-w': `${width}px`, width: 'var(--pv-sidebar-w)' } as React.CSSProperties} aria-label={t('project.title')}>
-      <button
+    <aside
+      ref={asideRef}
+      className={embedded ? 'flex h-full min-h-0 flex-col bg-[var(--bg-sunken)]' : 'relative flex shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)]'}
+      style={embedded ? undefined : { '--pv-sidebar-w': `${width}px`, width: 'var(--pv-sidebar-w)' } as React.CSSProperties}
+      aria-label={t('project.title')}
+    >
+      {!embedded && <button
         type="button"
         role="separator"
         aria-orientation="vertical"
@@ -565,7 +570,7 @@ export function ProjectSidebar({ boards, onImport }: { boards: ProjectBoardSumma
             onCancel: () => { asideRef.current?.style.setProperty('--pv-sidebar-w', `${startWidth}px`); setWidth(startWidth) },
           })
         }}
-      />
+      />}
       <div className="space-y-2 p-2">
         <button
           type="button"

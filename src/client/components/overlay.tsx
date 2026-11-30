@@ -30,7 +30,7 @@ export function useEscape(active: boolean, onEscape: () => void): void {
         const handler = () => callbackRef.current();
         escStack.push(handler);
         const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key !== 'Escape' || event.isComposing || event.repeat || event.defaultPrevented)
+            if (event.key !== 'Escape' || isImeComposing(event) || event.repeat || event.defaultPrevented)
                 return;
             if (ownsEscape(event.target))
                 return;
@@ -753,6 +753,7 @@ export function Menu({ anchor, open, onClose, items, align = 'start', width = 20
         origin: 'top left',
     });
     const [cursor, setCursor] = useState(0);
+    const [viewportRevision, setViewportRevision] = useState(0);
     const [submenu, setSubmenu] = useState<OpenSubmenu | null>(null);
     const [submenuPosition, setSubmenuPosition] = useState<{
         top: number;
@@ -807,7 +808,20 @@ export function Menu({ anchor, open, onClose, items, align = 'start', width = 20
         left = Math.min(Math.max(viewport.left + margin, left), viewport.right - menuWidth - margin);
         setPosition({ top, left, origin: `${flipUp ? 'bottom' : 'top'} ${align === 'end' ? 'right' : 'left'}` });
         setCursor(visibleItems.findIndex((i) => !i.disabled));
-    }, [open, visibleItems, align, menuWidth, anchorRef, point, header, headerHeight, searchable]);
+    }, [open, visibleItems, align, menuWidth, anchorRef, point, header, headerHeight, searchable, viewportRevision]);
+    useEffect(() => {
+        if (!open)
+            return;
+        const reposition = () => setViewportRevision((value) => value + 1);
+        window.addEventListener('resize', reposition);
+        window.addEventListener('orientationchange', reposition);
+        window.visualViewport?.addEventListener('resize', reposition);
+        return () => {
+            window.removeEventListener('resize', reposition);
+            window.removeEventListener('orientationchange', reposition);
+            window.visualViewport?.removeEventListener('resize', reposition);
+        };
+    }, [open]);
     useEffect(() => {
         if (!open)
             setSubmenu(null);
@@ -964,9 +978,16 @@ export function Menu({ anchor, open, onClose, items, align = 'start', width = 20
         if (!open)
             return;
         const onKeyDown = (event: KeyboardEvent) => {
-            if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)
+            if (event.defaultPrevented || isImeComposing(event) || event.ctrlKey || event.metaKey || event.altKey || (event.shiftKey && event.key !== 'Tab'))
                 return;
             const target = event.target instanceof HTMLElement ? event.target : null;
+            if (event.key === 'Tab') {
+                event.preventDefault();
+                event.stopPropagation();
+                onClose();
+                queueMicrotask(() => anchorRef?.current?.focus({ preventScroll: true }));
+                return;
+            }
             // The filter field handles its own keys; a Space typed there is a character, not a press.
             if (target && searchRef.current?.contains(target))
                 return;

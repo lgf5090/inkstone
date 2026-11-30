@@ -17,11 +17,13 @@ const existing: ProjectProperty[] = [{ id: 'p1', name: 'Status', type: 'select',
 type SaveFn = (properties: ProjectProperty[], deletedIds: string[]) => Promise<void>
 let view: RenderedElement
 let onSave: Mock<SaveFn>
+let onClose: ReturnType<typeof vi.fn<() => void>>
 async function mount(properties: ProjectProperty[] = existing): Promise<void> {
   onSave = vi.fn<SaveFn>()
   onSave.mockResolvedValue(undefined)
+  onClose = vi.fn<() => void>()
   await act(async () => {
-    view = renderElement(createElement(BoardPropertiesDialog, { boardId: 'b1', properties, onClose: vi.fn(), onSave }))
+    view = renderElement(createElement(BoardPropertiesDialog, { boardId: 'b1', properties, onClose, onSave }))
   })
 }
 beforeEach(async () => { await initI18n() })
@@ -83,6 +85,22 @@ describe('the property dialog', () => {
     const [draft, deleted] = onSave.mock.calls[0]!
     expect(draft).toHaveLength(0)
     expect(deleted).toEqual(['p1'])
+  })
+
+  it('blocks dismissal while saving and keeps the draft after a failure', async () => {
+    await mount()
+    const nameInput = document.body.querySelector(`input[placeholder="${t('project.props.name')}"]`) as HTMLInputElement
+    await act(async () => { setInput(nameInput, 'Priority') })
+    await act(async () => { [...document.body.querySelectorAll('button')].find((button) => button.textContent === t('project.props.add'))!.click() })
+    let fail: (reason: Error) => void = () => {}
+    onSave.mockImplementation(() => new Promise<void>((_resolve, reject) => { fail = reject }))
+    await act(async () => { [...document.body.querySelectorAll('button')].find((button) => button.textContent === t('common.save'))!.click() })
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(onClose).not.toHaveBeenCalled()
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull()
+    await act(async () => { fail(new Error('save failed')) })
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull()
+    expect([...document.body.querySelectorAll<HTMLInputElement>('input[aria-label]')].some((input) => input.value === 'Priority')).toBe(true)
   })
 })
 describe('option colour and name (R3-12)', () => {

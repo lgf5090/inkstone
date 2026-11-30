@@ -12,6 +12,7 @@
  * from leaving a stale drop line behind.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { t } from '../../../lib/i18n'
 
 export interface DragDropTarget {
   zone: string
@@ -86,17 +87,20 @@ export function useDragSort(options: {
   /** The full set travelling together when the pressed card is part of a multi-selection. */
   groupOf?: (id: string) => readonly string[]
   geometry?: () => DragGeometry
+  describeTarget?: (target: DragDropTarget) => string
   onDrop: (id: string, target: DragDropTarget) => void
 }): {
   draggingId: string | null
   keyboardDragId: string | null
+  announcement: string
   overStore: DragOverStore
   start: (event: ReactPointerEvent, id: string) => void
   onKeyDown: (event: ReactKeyboardEvent, id: string) => void
 } {
-  const { enabled, groupOf, geometry, onDrop } = options
+  const { enabled, groupOf, geometry, describeTarget, onDrop } = options
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const [keyboardDragId, setKeyboardDragId] = useState<string | null>(null)
+  const [announcement, setAnnouncement] = useState('')
   const keyboardAnchor = useRef<HTMLElement | null>(null)
   const overRef = useRef<DragDropTarget | null>(null)
   const listeners = useRef(new Set<() => void>())
@@ -117,6 +121,9 @@ export function useDragSort(options: {
   groupRef.current = groupOf
   const geometryRef = useRef(geometry)
   geometryRef.current = geometry
+  const describeTargetRef = useRef(describeTarget)
+  describeTargetRef.current = describeTarget
+  const targetLabel = useCallback((target: DragDropTarget): string => describeTargetRef.current?.(target) ?? `${target.zone} ${target.index + 1}`, [])
   const clearKeyboard = useCallback(() => {
     keyboardAnchor.current = null
     setKeyboardDragId(null)
@@ -129,7 +136,12 @@ export function useDragSort(options: {
 
   useEffect(() => {
     if (!keyboardDragId) return
-    const key = (event: KeyboardEvent): void => { if (event.key === 'Escape') clearKeyboard() }
+    const key = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        setAnnouncement(t('project.view.keyboard_drag_cancelled'))
+        clearKeyboard()
+      }
+    }
     const focus = (event: FocusEvent): void => { if (event.target !== keyboardAnchor.current) clearKeyboard() }
     window.addEventListener('keydown', key)
     document.addEventListener('focusin', focus)
@@ -349,7 +361,12 @@ export function useDragSort(options: {
 
   const onKeyDown = useCallback((event: ReactKeyboardEvent, id: string) => {
     if (!enabled) return
-    if (event.key === 'Escape') { event.preventDefault(); clearKeyboard(); return }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      setAnnouncement(t('project.view.keyboard_drag_cancelled'))
+      clearKeyboard()
+      return
+    }
     const root = (event.currentTarget as HTMLElement).closest('[data-drag-root]') as HTMLElement | null
     if (!root) return
     const group = new Set(groupRef.current?.(id) ?? [id])
@@ -373,6 +390,7 @@ export function useDragSort(options: {
       event.preventDefault()
       if (keyboardDragId === id) {
         const target = overRef.current
+        if (target) setAnnouncement(t('project.view.keyboard_drag_dropped', { target: targetLabel(target) }))
         clearKeyboard()
         if (target) dropRef.current(id, target)
       } else if (!keyboardDragId) {
@@ -381,6 +399,7 @@ export function useDragSort(options: {
           keyboardAnchor.current = event.currentTarget as HTMLElement
           setKeyboardDragId(id)
           overRef.current = target
+          setAnnouncement(t('project.view.keyboard_drag_picked'))
           notify()
         }
       }
@@ -400,8 +419,9 @@ export function useDragSort(options: {
     if (!zone) return
     const target = { zone: zone.key, index: Math.min(index, zone.ids.filter((itemId) => !group.has(itemId)).length) }
     overRef.current = target
+    setAnnouncement(t('project.view.keyboard_drag_moved', { target: targetLabel(target) }))
     notify()
-  }, [enabled, keyboardDragId, clearKeyboard, notify])
+  }, [enabled, keyboardDragId, clearKeyboard, notify, targetLabel])
 
-  return useMemo(() => ({ draggingId, keyboardDragId, overStore, start, onKeyDown }), [draggingId, keyboardDragId, overStore, start, onKeyDown])
+  return useMemo(() => ({ draggingId, keyboardDragId, announcement, overStore, start, onKeyDown }), [draggingId, keyboardDragId, announcement, overStore, start, onKeyDown])
 }

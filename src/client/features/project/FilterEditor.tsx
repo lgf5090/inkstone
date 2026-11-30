@@ -205,10 +205,11 @@ export function FilterModal({ view, properties, members, people, canEdit, onClos
     <Modal
       open
       onClose={onClose}
+      dismissible={!saving}
       title={t('project.view.filter')}
       width={640}
       footer={<>
-        <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
+        <Button variant="ghost" disabled={saving} onClick={onClose}>{t('common.cancel')}</Button>
         <Button variant="primary" disabled={saving || !canEdit} onClick={() => void save()}>{t('common.save')}</Button>
       </>}
     >

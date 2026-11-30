@@ -110,6 +110,27 @@ describe('the card dialog', () => {
     expect(api.patchProjectCard).not.toHaveBeenCalled()
   })
 
+  it('serializes title saves and ignores an older response after newer input', async () => {
+    let resolveFirst: (value: ProjectCard) => void = () => {}
+    const onPatchCard = vi.fn()
+      .mockImplementationOnce(() => new Promise<ProjectCard>((resolve) => { resolveFirst = resolve }))
+      .mockResolvedValueOnce({ ...card, title: 'Second' })
+    const onUpdated = vi.fn()
+    await act(async () => {
+      view = renderElement(createElement(CardDialog, { card, properties, members: [], people: {}, contents: [], siblings: [], canEdit: true, onClose: vi.fn(), onUpdated, onRefresh: vi.fn(), onDelete: vi.fn(), onPatchCard }))
+    })
+    const title = document.body.querySelector<HTMLInputElement>(`input[aria-label="${t('project.board.title_column')}"]`)!
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    await act(async () => { setter.call(title, 'First'); title.dispatchEvent(new Event('input', { bubbles: true })); title.dispatchEvent(new FocusEvent('focusout', { bubbles: true })) })
+    await act(async () => { setter.call(title, 'Second'); title.dispatchEvent(new Event('input', { bubbles: true })); title.dispatchEvent(new FocusEvent('focusout', { bubbles: true })) })
+    expect(title.value).toBe('Second')
+    await act(async () => { resolveFirst({ ...card, title: 'First' }); await new Promise((resolve) => setTimeout(resolve, 0)) })
+    expect(onPatchCard).toHaveBeenNthCalledWith(2, 'c1', { title: 'Second' })
+    expect(onUpdated).not.toHaveBeenCalledWith({ ...card, title: 'First' })
+    expect(title.value).toBe('Second')
+    expect(onUpdated).toHaveBeenCalledWith({ ...card, title: 'Second' })
+  })
+
   it('shows a formula error instead of an empty cell', async () => {
     await act(async () => {
       view = renderElement(createElement(CardDialog, {
@@ -167,6 +188,20 @@ describe('the card dialog', () => {
     expect(document.body.textContent).toContain('New body')
   })
 
+  it('keeps a text block draft open when persistence fails', async () => {
+    const block = { id: 'text1', cardId: 'c1', boardId: 'b1', type: 'text' as const, title: 'Old body', fields: {}, position: 0, ...stamps }
+    vi.mocked(api.patchCardContent).mockRejectedValue(new Error('save failed'))
+    await act(async () => {
+      view = renderElement(createElement(CardDialog, { card, properties, members: [], people: {}, contents: [block], siblings: [], canEdit: true, onClose: vi.fn(), onUpdated: vi.fn(), onRefresh: vi.fn(), onDelete: vi.fn() }))
+    })
+    await act(async () => { document.body.querySelector<HTMLButtonElement>(`button[aria-label="${t('project.card.edit_content')}"]`)!.click() })
+    const textarea = document.body.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${t('project.card.edit_content')}"]`)!
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+    await act(async () => { setter.call(textarea, 'Retry body'); textarea.dispatchEvent(new Event('input', { bubbles: true })) })
+    await act(async () => { [...document.body.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === t('common.save'))!.click() })
+    expect(document.body.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${t('project.card.edit_content')}"]`)?.value).toBe('Retry body')
+  })
+
   it('toggles a checkbox content block through patchCardContent', async () => {
     const block = { id: 'a1', cardId: 'c1', boardId: 'b1', type: 'checkbox' as const, title: 'Step', fields: { checked: false }, position: 0, createdBy: 'u1', modifiedBy: 'u1', createAt: 1, updateAt: 1, deleteAt: 0 }
     vi.mocked(api.patchCardContent).mockResolvedValue({ ...block, fields: { checked: true } })
@@ -204,6 +239,20 @@ describe('the card dialog', () => {
     await act(async () => { setter.call(due, '2026-12-01'); due.dispatchEvent(new Event('input', { bubbles: true })) })
     await act(async () => { [...document.body.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === t('common.save'))!.click() })
     expect(api.patchCardContent).toHaveBeenCalledWith('a1', { title: 'Ship', fields: { checked: false, assigneeId: 'u2', dueAt } })
+  })
+
+  it('keeps checklist edits open when persistence fails', async () => {
+    const block = { id: 'a1', cardId: 'c1', boardId: 'b1', type: 'checkbox' as const, title: 'Step', fields: { checked: false }, position: 0, ...stamps }
+    vi.mocked(api.patchCardContent).mockRejectedValue(new Error('save failed'))
+    await act(async () => {
+      view = renderElement(createElement(CardDialog, { card, properties, members: [], people: {}, contents: [block], siblings: [], canEdit: true, onClose: vi.fn(), onUpdated: vi.fn(), onRefresh: vi.fn(), onDelete: vi.fn() }))
+    })
+    await act(async () => { document.body.querySelector<HTMLButtonElement>(`button[aria-label="${t('project.card.edit_checklist')}"]`)!.click() })
+    const title = document.body.querySelector<HTMLInputElement>(`input[aria-label="${t('project.card.checkbox_block')}"]`)!
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    await act(async () => { setter.call(title, 'Retry step'); title.dispatchEvent(new Event('input', { bubbles: true })) })
+    await act(async () => { [...document.body.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === t('common.save'))!.click() })
+    expect(document.body.querySelector<HTMLInputElement>(`input[aria-label="${t('project.card.checkbox_block')}"]`)?.value).toBe('Retry step')
   })
 
   it('keeps an invalid checklist date distinct from clearing it', async () => {
@@ -268,6 +317,16 @@ describe('card actions menu (B-9)', () => {
     expect(item).not.toBeNull()
     return item
   }
+
+  it('closes on Tab and returns focus to the menu trigger', async () => {
+    await mount()
+    const anchor = document.body.querySelector(`button[aria-label="${t('project.card.menu')}"]`) as HTMLButtonElement
+    await openMenu()
+    expect(document.querySelector('[role="menu"]')).not.toBeNull()
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })) })
+    expect(document.querySelector('[role="menu"]')).toBeNull()
+    expect(document.activeElement).toBe(anchor)
+  })
 
   it('duplicates the card and refreshes the board', async () => {
     vi.mocked(api.duplicateProjectCard).mockResolvedValue({ ...card, id: 'c2' })

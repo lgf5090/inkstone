@@ -67,6 +67,17 @@ afterEach(() => {
 });
 
 describe('Menu without submenus', () => {
+    it('closes a searchable menu when Tab leaves its filter field', () => {
+        const onClose = vi.fn();
+        act(() => {
+            root.render(createElement(Menu, { anchor: POINT, open: true, searchable: true, onClose, items: [{ id: 'plain', label: 'Plain' }] }));
+        });
+        const field = menu()?.querySelector<HTMLInputElement>('input[role="searchbox"]');
+        expect(field).toBeTruthy();
+        keyDown('Tab', field!);
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
     it('selects an item and closes', () => {
         const onSelect = vi.fn();
         const onClose = vi.fn();
