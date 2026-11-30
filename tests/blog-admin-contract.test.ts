@@ -444,14 +444,12 @@ describe('blog admin projection', () => {
     expect(adjacent.previous).toBeNull()
   })
 
-  it('searches published snapshots through FTS and falls back when the index is absent', async () => {
+  it('searches published snapshots through FTS and fails loudly when the index is absent', async () => {
     const content = '---\nblogType: post\nisPublished: true\n---\n\nBody'
     const row = await syncBlogPostFromNote(db, USER, note(content), Date.now() - 1000)
     sqlite.prepare("UPDATE blog_posts SET status = 'published', published_at = ? WHERE user_id = ?").run(Date.now() - 500, USER)
     sqlite.exec('DROP TABLE blog_post_search')
-    const fallback = await searchPublishedPosts(db, USER, 'Scheduled', 1, 10)
-    expect(fallback.engine).toBe('like')
-    expect(fallback.rows).toHaveLength(1)
+    await expect(searchPublishedPosts(db, USER, 'Scheduled', 1, 10)).rejects.toThrow(/no such table/i)
     sqlite.exec('CREATE VIRTUAL TABLE blog_post_search USING fts5(post_id UNINDEXED, user_id UNINDEXED, title, body)')
     sqlite.prepare('INSERT INTO blog_post_search (post_id, user_id, title, body) VALUES (?, ?, ?, ?)').run(row!.id, USER, 'Scheduled story', 'Body')
     const fts = await searchPublishedPosts(db, USER, 'Scheduled', 1, 10)
