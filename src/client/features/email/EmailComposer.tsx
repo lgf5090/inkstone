@@ -1,19 +1,21 @@
 import { useEffect, useRef } from 'react'
-import { EditorState } from '@codemirror/state'
+import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView, keymap, placeholder as placeholderExt } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { editorTheme } from '../../editor/theme'
 
-export function EmailComposer({ value, onChange, onReady, placeholder, label }: {
+export function EmailComposer({ value, onChange, onReady, placeholder, label, editable = true }: {
   value: string
   onChange: (value: string) => void
   onReady?: (view: EditorView | null) => void
   placeholder?: string
   label?: string
+  editable?: boolean
 }) {
   const hostRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
+  const editableCompartment = useRef(new Compartment())
 
   useEffect(() => {
     const host = hostRef.current
@@ -27,6 +29,7 @@ export function EmailComposer({ value, onChange, onReady, placeholder, label }: 
           keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
           markdown(),
           EditorView.lineWrapping,
+          editableCompartment.current.of(EditorView.editable.of(editable)),
           editorTheme(),
           ...(label ? [EditorView.contentAttributes.of({ 'aria-label': label })] : []),
           placeholderExt(placeholder ?? ''),
@@ -44,6 +47,13 @@ export function EmailComposer({ value, onChange, onReady, placeholder, label }: 
       viewRef.current = null
     }
   }, [])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    view.dispatch({ effects: editableCompartment.current.reconfigure(EditorView.editable.of(editable)) })
+    view.contentDOM.setAttribute('aria-readonly', String(!editable))
+  }, [editable])
 
   useEffect(() => {
     const view = viewRef.current

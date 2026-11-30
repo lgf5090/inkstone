@@ -233,6 +233,9 @@ describe('the compose panel', () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     const first = panel('new')
     change(inputFor(t('email.compose.subject')), 'Offline subject')
+    act(() => { button(t('email.compose.show_cc')).click() })
+    change(inputFor(t('email.compose.bcc')), 'hidden@example.com')
+    press(inputFor(t('email.compose.bcc')), 'Enter')
     await act(async () => { button(t('email.compose.save_draft')).click() })
     await flush()
     const key = 'inkstone:email:offline-draft:v1:new:a1:new:none'
@@ -244,9 +247,11 @@ describe('the compose panel', () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
     const restored = panel('new')
     expect(inputFor(t('email.compose.subject')).value).toBe('Offline subject')
+    expect(recipientChip('hidden@example.com')).toBeTruthy()
     await act(async () => { window.dispatchEvent(new Event('online')) })
     await flush()
     expect(saveDraft).toHaveBeenCalledTimes(2)
+    expect(saveDraft.mock.calls[1]?.[1]).toEqual(expect.objectContaining({ bcc: 'hidden@example.com' }))
     expect(localStorage.getItem(key)).toBeNull()
     restored.unmount()
   })
@@ -558,7 +563,7 @@ describe('the compose panel', () => {
     view.unmount()
   })
 
-  it('holds autosave while a message is being sent', async () => {
+  it('locks editing while a message is being sent', async () => {
     vi.useFakeTimers()
     const saveDraft = vi.spyOn(api.email, 'saveDraft').mockResolvedValue({ draftId: 'd1' })
     let finishSend: (() => void) | null = null
@@ -576,6 +581,8 @@ describe('the compose panel', () => {
     })
     expect(saveDraft).toHaveBeenCalledTimes(1)
     expect(sendDraft).not.toHaveBeenCalled()
+    expect(inputFor(t('email.compose.subject')).closest('fieldset')?.disabled).toBe(true)
+    expect(document.querySelector('.cm-content')?.getAttribute('aria-readonly')).toBe('true')
     change(inputFor(t('email.compose.subject')), 'Hello while sending')
     await settle(5000)
     expect(saveDraft).toHaveBeenCalledTimes(1)
