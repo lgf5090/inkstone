@@ -43,7 +43,7 @@ export interface FileActions {
   addTag: (entry: CloudDriveEntry, tag: string, color: string) => Promise<boolean>
   removeTag: (entry: CloudDriveEntry, tag: string) => Promise<boolean>
   move: (ids: string[], toPath: string, entries?: CloudDriveEntry[], toMountId?: string) => Promise<boolean>
-  copy: (ids: string[], toPath: string, toMountId?: string) => Promise<boolean>
+  copy: (ids: string[], toPath: string, toMountId?: string, entries?: CloudDriveEntry[]) => Promise<boolean>
   trash: (ids: string[], entries?: CloudDriveEntry[]) => Promise<boolean>
   restore: (ids: string[]) => Promise<boolean>
   purge: (ids?: string[], all?: boolean) => Promise<boolean>
@@ -65,18 +65,21 @@ function successfulIds(results: { id: string; ok: boolean }[]): string[] {
   return results.filter((result) => result.ok).map((result) => result.id)
 }
 
-function failedResults(results: { ok: boolean }[]): number {
-  return results.filter((result) => !result.ok).length
+function failedItemLabels(ids: readonly string[], entries?: readonly CloudDriveEntry[]): string {
+  return ids.slice(0, 3).map((id) => entries?.find((entry) => entry.id === id)?.name ?? id).join(', ')
+    + (ids.length > 3 ? '…' : '')
 }
 
 export function useFileActions({ mountId, refresh, external = false, onLocalChange }: FileActionsOptions): FileActions {
   const [pending, setPending] = useState(0)
   const uploadConflict = useCloudDriveStore((state) => state.prefs.uploadConflict)
 
-  const execute = useCallback(async (work: () => Promise<void>): Promise<boolean> => {
+  const execute = useCallback(async (work: () => Promise<void | boolean>): Promise<boolean> => {
     setPending((count) => count + 1)
+    let completed = true
     try {
-      await work()
+      const result = await work()
+      completed = result !== false
     } catch (error) {
       showError(error)
       return false
@@ -88,7 +91,7 @@ export function useFileActions({ mountId, refresh, external = false, onLocalChan
     } catch (error) {
       showError(error)
     }
-    return true
+    return completed
   }, [refresh])
 
   const mkdir = useCallback((parentPathValue: string, name: string) => execute(async () => {
@@ -177,33 +180,61 @@ export function useFileActions({ mountId, refresh, external = false, onLocalChan
         else moved.push(entry.id)
       }
       if (moved.length > 0) onLocalChange?.({ type: 'remove', ids: moved })
-      if (skipped > 0) showError(new CloudDriveApiError('internal', 'partial move', 0))
-      else showSuccess(t('clouddrive.toast.moved', { count: moved.length }))
+      if (skipped > 0) {
+        useUi.getState().toast({
+          title: t('clouddrive.toast.failed'),
+          description: t('clouddrive.toast.partial_move', { count: skipped, items: failedItemLabels(entries.map((entry) => entry.id).filter((id) => !moved.includes(id)), entries) }),
+          tone: 'danger',
+        })
+        return false
+      }
+      showSuccess(t('clouddrive.toast.moved', { count: moved.length }))
       return
     }
     const result = await clouddriveApi.move({ ids, mountId, toMountId, toPath, conflict: 'rename' })
     const moved = successfulIds(result.results.filter((item) => !item.sourceRetained))
     if (moved.length > 0) onLocalChange?.({ type: 'remove', ids: moved })
-    const failed = result.results.filter((item) => !item.ok || item.sourceRetained).length
-    if (failed > 0) showError(new CloudDriveApiError('internal', 'partial move', 0))
-    else showSuccess(t('clouddrive.toast.moved', { count: moved.length }))
+    const failedItems = result.results.filter((item) => !item.ok || item.sourceRetained)
+    if (failedItems.length > 0) {
+      useUi.getState().toast({
+        title: t('clouddrive.toast.failed'),
+        description: t('clouddrive.toast.partial_move', { count: failedItems.length, items: failedItemLabels(failedItems.map((item) => item.id), entries) }),
+        tone: 'danger',
+      })
+      return false
+    }
+    showSuccess(t('clouddrive.toast.moved', { count: moved.length }))
   }), [execute, external, mountId, onLocalChange])
 
-  const copy = useCallback((ids: string[], toPath: string, toMountId?: string) => execute(async () => {
+  const copy = useCallback((ids: string[], toPath: string, toMountId?: string, entries?: CloudDriveEntry[]) => execute(async () => {
     const result = await clouddriveApi.copy({ ids, mountId, toMountId, toPath, conflict: 'rename' })
     const copied = successfulIds(result.results).length
-    const failed = result.results.filter((item) => !item.ok || item.sourceRetained).length
-    if (failed > 0) showError(new CloudDriveApiError('internal', 'partial copy', 0))
-    else showSuccess(t('clouddrive.toast.copied', { count: copied }))
+    const failedItems = result.results.filter((item) => !item.ok || item.sourceRetained)
+    if (failedItems.length > 0) {
+      useUi.getState().toast({
+        title: t('clouddrive.toast.failed'),
+        description: t('clouddrive.toast.partial_copy', { count: failedItems.length, items: failedItemLabels(failedItems.map((item) => item.id), entries) }),
+        tone: 'danger',
+      })
+      return false
+    }
+    showSuccess(t('clouddrive.toast.copied', { count: copied }))
   }), [execute, mountId])
 
   const trash = useCallback((ids: string[], entries?: CloudDriveEntry[]) => execute(async () => {
     if (external) {
       if (!entries || entries.length === 0) throw new CloudDriveApiError('internal', 'missing entries', 0)
       const result = await clouddriveApi.externalDelete(mountId, entries.map((entry) => entry.path))
+      if (result.failed > 0) {
+        useUi.getState().toast({
+          title: t('clouddrive.toast.failed'),
+          description: t('clouddrive.toast.partial_delete', { count: result.failed, items: failedItemLabels(ids, entries) }),
+          tone: 'danger',
+        })
+        return false
+      }
       onLocalChange?.({ type: 'remove', ids })
-      if (result.failed > 0) showError(new CloudDriveApiError('internal', `${result.failed} item(s) could not be deleted`, 0))
-      else showSuccess(t('clouddrive.toast.deleted_external', { count: result.deleted }))
+      showSuccess(t('clouddrive.toast.deleted_external', { count: result.deleted }))
       return
     }
     const result = await clouddriveApi.remove(ids)
@@ -214,13 +245,28 @@ export function useFileActions({ mountId, refresh, external = false, onLocalChan
   const restore = useCallback((ids: string[]) => execute(async () => {
     const result = await clouddriveApi.restore(ids, mountId)
     const restored = successfulIds(result.results).length
-    const failed = failedResults(result.results)
-    if (failed > 0) showError(new CloudDriveApiError('internal', 'partial restore', 0))
-    else showSuccess(t('clouddrive.toast.restored', { count: restored }))
+    const failedItems = result.results.filter((item) => !item.ok)
+    if (failedItems.length > 0) {
+      useUi.getState().toast({
+        title: t('clouddrive.toast.failed'),
+        description: t('clouddrive.toast.partial_restore', { count: failedItems.length, items: failedItemLabels(failedItems.map((item) => item.id)) }),
+        tone: 'danger',
+      })
+      return false
+    }
+    showSuccess(t('clouddrive.toast.restored', { count: restored }))
   }), [execute, mountId])
 
   const purge = useCallback((ids?: string[], all = false) => execute(async () => {
     const result = await clouddriveApi.purge({ ids, all, mountId })
+    if (result.failed > 0) {
+      useUi.getState().toast({
+        title: t('clouddrive.toast.failed'),
+        description: t('clouddrive.toast.partial_purge', { count: result.failed, items: failedItemLabels(ids ?? []) }),
+        tone: 'danger',
+      })
+      return false
+    }
     if (ids?.length) onLocalChange?.({ type: 'remove', ids })
     showSuccess(t('clouddrive.toast.purged', { count: result.deleted || ids?.length || 0 }))
   }), [execute, onLocalChange, mountId])

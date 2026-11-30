@@ -23,6 +23,12 @@ export function VaultPage() {
     if (mounts.some((mount) => mount.id === mountId)) return
     setMountId(mounts[0]?.id ?? '')
   }, [mountId, mounts])
+  useEffect(() => {
+    setVaultUnlockToken(null)
+    setUnlocked(false)
+    setPassword('')
+    setCurrentPassword('')
+  }, [mountId, path])
 
   const submit = async (mode: 'create' | 'unlock') => {
     setBusy(true)
@@ -80,7 +86,7 @@ export function VaultPage() {
           <span className="text-[length:var(--text-12)]">{unlocked ? t('clouddrive.vault.open') : t('clouddrive.vault.closed')}</span>
         </div>
         <div className="grid gap-2">
-          <Field label={t('clouddrive.vault.mount')}>
+          <Field label={t('clouddrive.vault.mount_name')}>
             <Select value={mountId} onChange={(event) => setMountId(event.target.value)}>
               {mounts.map((mount) => <option key={mount.id} value={mount.id}>{mount.name}</option>)}
             </Select>

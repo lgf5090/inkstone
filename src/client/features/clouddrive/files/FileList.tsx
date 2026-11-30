@@ -110,17 +110,19 @@ export function FileList({
         <tr>
           <th scope="col" className="w-9">
             {showCheckboxes && (
-              <input
-                ref={selectAllRef}
-                type="checkbox"
-                className="cd-checkbox"
-                checked={allSelected}
-                aria-label={t('clouddrive.action.select_all')}
-                onChange={() => (allSelected ? onClearSelection() : onSelectAll())}
-              />
+              <label className="flex size-9 items-center justify-center">
+                <input
+                  ref={selectAllRef}
+                  type="checkbox"
+                  className="cd-checkbox"
+                  checked={allSelected}
+                  aria-label={t('clouddrive.action.select_all')}
+                  onChange={() => (allSelected ? onClearSelection() : onSelectAll())}
+                />
+              </label>
             )}
           </th>
-          {header('name')}
+          {header('name', 'cd-col-name')}
           {columns.includes('size') && header('size', 'w-[88px]')}
           {columns.includes('modified') && header('modified', 'cd-col-modified w-[148px]')}
           {showPath && <th scope="col" className="cd-col-location w-[200px]">{t('clouddrive.search.location')}</th>}
@@ -173,14 +175,16 @@ export function FileList({
             >
               <td>
                 {showCheckboxes && (
-                  <input
-                    type="checkbox"
-                    className="cd-checkbox"
-                    checked={isSelected}
-                    aria-label={entry.name}
-                    onClick={(event) => event.stopPropagation()}
-                    onChange={() => onSelect(entry, 'toggle')}
-                  />
+                  <label className="flex size-9 items-center justify-center">
+                    <input
+                      type="checkbox"
+                      className="cd-checkbox"
+                      checked={isSelected}
+                      aria-label={entry.name}
+                      onClick={(event) => event.stopPropagation()}
+                      onChange={() => onSelect(entry, 'toggle')}
+                    />
+                  </label>
                 )}
               </td>
               <td>

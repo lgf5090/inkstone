@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Download, FolderOpen, FolderPlus, RefreshCw, Save, Users } from 'lucide-react'
 import { formatBytes } from '@shared/byte-format'
 import { t } from '../../../lib/i18n'
@@ -21,50 +21,79 @@ export function SharedPage() {
   const [items, setItems] = useState<CloudDriveSharedItem[]>([])
   const [itemsCursor, setItemsCursor] = useState<string | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
+  const [itemsError, setItemsError] = useState(false)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [browse, setBrowse] = useState<BrowseState | null>(null)
+  const [browseError, setBrowseError] = useState<{ cursor: string | null } | null>(null)
+  const [browseBusy, setBrowseBusy] = useState(false)
   const [busy, setBusy] = useState(false)
   const [newFolder, setNewFolder] = useState<{ ownerId: string; folderId: string; path: string } | null>(null)
   const refreshKey = useCloudDriveStore((state) => state.refreshKey)
+  const itemsRequest = useRef(0)
+  const browseRequest = useRef(0)
 
   const load = useCallback(async () => {
+    const request = ++itemsRequest.current
     setStatus('loading')
+    setItemsError(false)
+    setLoadingMore(false)
     try {
       const result = await clouddriveApi.sharedWithMe()
+      if (request !== itemsRequest.current) return
       setItems(result.shared)
       setItemsCursor(result.cursor)
       setStatus('ready')
     } catch {
-      setStatus('error')
+      if (request === itemsRequest.current) setStatus('error')
     }
   }, [])
-  useEffect(() => { void load() }, [load, refreshKey])
+  useEffect(() => {
+    void load()
+    return () => {
+      itemsRequest.current += 1
+      browseRequest.current += 1
+    }
+  }, [load, refreshKey])
 
   const loadMoreItems = async () => {
     if (!itemsCursor || loadingMore) return
+    const request = ++itemsRequest.current
     setLoadingMore(true)
+    setItemsError(false)
     try {
       const result = await clouddriveApi.sharedWithMe(itemsCursor)
+      if (request !== itemsRequest.current) return
       setItems((current) => [...current, ...result.shared])
       setItemsCursor(result.cursor)
     } catch {
-      setStatus('error')
+      if (request === itemsRequest.current) setItemsError(true)
     } finally {
-      setLoadingMore(false)
+      if (request === itemsRequest.current) setLoadingMore(false)
     }
   }
 
+  const closeBrowse = () => {
+    browseRequest.current += 1
+    setBrowse(null)
+    setBrowseError(null)
+    setBrowseBusy(false)
+  }
+
   const openFolder = async (item: CloudDriveSharedItem, path: string, next: string | null = null) => {
-    setBusy(true)
+    const request = ++browseRequest.current
+    setBrowseBusy(true)
+    setBrowseError(null)
+    if (!next) setBrowse({ item, path, entries: [], cursor: null })
     try {
       const result = await clouddriveApi.sharedList(item.ownerId, item.fileId, path, next)
+      if (request !== browseRequest.current) return
       setBrowse((current) => next && current
         ? { ...current, entries: [...current.entries, ...result.entries], cursor: result.cursor }
         : { item, path: result.path, entries: result.entries, cursor: result.cursor })
     } catch {
-      if (!next) setBrowse(null)
+      if (request === browseRequest.current) setBrowseError({ cursor: next })
     } finally {
-      setBusy(false)
+      if (request === browseRequest.current) setBrowseBusy(false)
     }
   }
 
@@ -118,7 +147,7 @@ export function SharedPage() {
           <h1 className="text-[length:var(--text-15)] font-semibold text-[var(--text-primary)]">{t('clouddrive.shared.title')}</h1>
           <p className="mt-0.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('clouddrive.shared.description')}</p>
         </div>
-        <Button size="sm" variant="ghost" onClick={() => { setBrowse(null); void load() }}><RefreshCw size={13} /> {t('clouddrive.toolbar.refresh')}</Button>
+        <Button size="sm" variant="ghost" onClick={() => { closeBrowse(); void load() }}><RefreshCw size={13} /> {t('clouddrive.toolbar.refresh')}</Button>
       </div>
       {status === 'loading' && <div className="flex h-32 items-center justify-center"><Spinner /></div>}
       {status === 'error' && (
@@ -140,7 +169,8 @@ export function SharedPage() {
               {item.kind === 'folder' ? <FolderOpen size={15} className="text-[var(--accent)]" aria-hidden /> : <Download size={15} className="text-[var(--text-tertiary)]" aria-hidden />}
               <button
                 type="button"
-                className="min-w-0 flex-1 truncate text-left text-[length:var(--text-12)] text-[var(--text-primary)] hover:underline"
+                className="min-w-0 flex-1 truncate text-left text-[length:var(--text-12)] text-[var(--text-primary)] hover:underline disabled:cursor-wait disabled:opacity-60"
+                disabled={browseBusy}
                 onClick={() => (item.kind === 'folder' ? void openFolder(item, item.path) : openFile(item.ownerId, item.fileId))}
               >
                 {item.name}
@@ -155,16 +185,22 @@ export function SharedPage() {
         </ul>
       )}
       {!browse && itemsCursor && (
-        <div className="flex justify-center">
+        <div className="flex flex-col items-center gap-2">
           <Button size="sm" variant="secondary" loading={loadingMore} onClick={() => void loadMoreItems()}>
             {t('clouddrive.search.load_more')}
           </Button>
+          {itemsError && (
+            <div role="alert" className="flex items-center gap-2 text-[length:var(--text-11)] text-[var(--danger)]">
+              <span>{t('clouddrive.failed')}</span>
+              <Button size="sm" variant="ghost" onClick={() => void loadMoreItems()}>{t('clouddrive.retry')}</Button>
+            </div>
+          )}
         </div>
       )}
       {browse && (
         <div className="flex min-h-0 flex-1 flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <IconButton label={t('clouddrive.shared.back')} onClick={() => setBrowse(null)}><ArrowLeft size={14} /></IconButton>
+            <IconButton label={t('clouddrive.shared.back')} onClick={closeBrowse}><ArrowLeft size={14} /></IconButton>
             <strong className="text-[length:var(--text-13)] text-[var(--text-primary)]">{browse.item.name}</strong>
             <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{browse.path}</span>
             <span className="text-[length:var(--text-10)] text-[var(--text-tertiary)]">{t(`clouddrive.acl.role.${browse.item.role}`)}</span>
@@ -173,10 +209,26 @@ export function SharedPage() {
                 {t('clouddrive.toolbar.new_folder')}
               </Button>
             )}
-            {busy && <Spinner size={12} />}
+            {browseBusy && <Spinner size={12} />}
           </div>
-          {browse.entries.length === 0 && <p className="py-6 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('clouddrive.shared.folder_empty')}</p>}
-          {browse.entries.length > 0 && (
+          {browseError && browse.entries.length > 0 && (
+            <div role="alert" className="flex flex-wrap items-center gap-2 text-[length:var(--text-11)] text-[var(--danger)]">
+              <span>{t('clouddrive.failed')}</span>
+              <Button size="sm" variant="ghost" onClick={() => void openFolder(browse.item, browse.path, browseError.cursor)}>{t('clouddrive.retry')}</Button>
+            </div>
+          )}
+          {browseBusy && browse.entries.length === 0 ? (
+            <div role="status" className="flex items-center justify-center gap-2 py-6 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+              <Spinner size={14} /> {t('clouddrive.loading')}
+            </div>
+          ) : browseError && browse.entries.length === 0 ? (
+            <div role="alert" className="flex flex-col items-center gap-2 py-6 text-center">
+              <p className="text-[length:var(--text-12)] text-[var(--danger)]">{t('clouddrive.failed')}</p>
+              <Button size="sm" variant="secondary" onClick={() => void openFolder(browse.item, browse.path, browseError.cursor)}>{t('clouddrive.retry')}</Button>
+            </div>
+          ) : browse.entries.length === 0 ? (
+            <p className="py-6 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('clouddrive.shared.folder_empty')}</p>
+          ) : (
             <ul className="flex flex-col gap-1">
               {browse.entries.map((entry) => (
                 <li key={entry.fileId} className="flex min-w-0 items-center gap-2 rounded-[var(--r-md)] px-2 py-1.5 hover:bg-[var(--bg-hover)]">
@@ -202,7 +254,7 @@ export function SharedPage() {
           )}
           {browse.cursor && (
             <div className="flex justify-center">
-              <Button size="sm" variant="secondary" loading={busy} onClick={() => void openFolder(browse.item, browse.path, browse.cursor)}>
+              <Button size="sm" variant="secondary" loading={browseBusy} disabled={browseBusy} onClick={() => void openFolder(browse.item, browse.path, browse.cursor)}>
                 {t('clouddrive.search.load_more')}
               </Button>
             </div>

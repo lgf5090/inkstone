@@ -20,9 +20,14 @@ export function AdminFilesPage() {
   const [onlyRecord, setOnlyRecord] = useState(false)
   const [memberHidden, setMemberHidden] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null)
 
   const load = useCallback(async (append = false, from: string | null = null) => {
-    setStatus(append ? 'ready' : 'loading'); setError(null)
+    if (append) setLoadingMore(true)
+    else setStatus('loading')
+    setError(null)
+    setLoadMoreError(null)
     try {
       const result = await clouddriveAdminApi.files({ q: query || undefined, cursor: from })
       setFiles((current) => append ? [...current, ...result.files] : result.files)
@@ -30,7 +35,11 @@ export function AdminFilesPage() {
       setMemberHidden(!result.ownerCanViewMemberFiles)
       setStatus('ready')
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught)); setStatus('error')
+      const message = caught instanceof Error ? caught.message : String(caught)
+      if (append) setLoadMoreError(message)
+      else { setError(message); setStatus('error') }
+    } finally {
+      if (append) setLoadingMore(false)
     }
   }, [query])
 
@@ -67,7 +76,12 @@ export function AdminFilesPage() {
                 <thead className="text-[var(--text-tertiary)]"><tr><th className="w-8 p-2"><input type="checkbox" aria-label={adminT('clouddrive.admin.files.select')} checked={selected.size === files.length && files.length > 0} onChange={() => setSelected(selected.size === files.length ? new Set() : new Set(files.map((file) => file.id)))} /></th><th className="p-2">{adminT('clouddrive.admin.files.name')}</th><th className="p-2">{adminT('clouddrive.admin.files.mime')}</th><th className="p-2">{adminT('clouddrive.admin.files.size')}</th><th className="p-2">{adminT('clouddrive.admin.files.remaining_views')}</th><th className="p-2">{adminT('clouddrive.admin.files.storage')}</th><th className="p-2">{adminT('clouddrive.admin.files.creator')}</th><th className="p-2">{adminT('clouddrive.admin.files.created')}</th></tr></thead>
                 <tbody>{files.map((file) => { const checked = selected.has(file.id); return <tr key={file.id} className="border-t border-[var(--border-subtle)]"><td className="p-2"><input type="checkbox" checked={checked} aria-label={file.name} onChange={() => { const next = new Set(selected); if (checked) next.delete(file.id); else next.add(file.id); setSelected(next) }} /></td><td className="p-2"><div className="truncate font-medium text-[var(--text-primary)]">{file.name}</div><div className="truncate text-[length:var(--text-10)] text-[var(--text-tertiary)]">{file.path}</div></td><td className="p-2 text-[var(--text-tertiary)]">{file.mime}</td><td className="p-2 tabular">{formatBytes(file.size)}</td><td className="p-2">{file.remainingViews === null ? adminT('clouddrive.admin.files.unlimited') : adminT('clouddrive.admin.files.remaining_views_value', { count: file.remainingViews })}</td><td className="p-2 text-[var(--text-tertiary)]">{file.storage ?? '—'}</td><td className="p-2 text-[var(--text-tertiary)]">{file.creator?.name ?? '—'}</td><td className="p-2 text-[var(--text-tertiary)]">{formatAdminDateTime(file.createdAt)}</td></tr> })}</tbody>
               </table></div>
-              {cursor && <div className="mt-2 flex justify-center"><Button size="sm" variant="secondary" onClick={() => void load(true, cursor)}>{adminT('clouddrive.admin.files.load_more')}</Button></div>}
+              {cursor && (
+                <div className="mt-2 flex flex-col items-center gap-2">
+                  <Button size="sm" variant="secondary" loading={loadingMore} onClick={() => void load(true, cursor)}>{adminT('clouddrive.admin.files.load_more')}</Button>
+                  {loadMoreError && <AdminError message={loadMoreError} onRetry={() => void load(true, cursor)} />}
+                </div>
+              )}
             </AdminCard>
           )}
         </div>

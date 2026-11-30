@@ -31,6 +31,7 @@ export function MaintenancePage() {
   const [scanned, setScanned] = useState<number | null>(null)
   const [scanning, setScanning] = useState(false)
   const [scanningFailed, setScanningFailed] = useState(false)
+  const [scanTruncated, setScanTruncated] = useState(false)
   const [busy, setBusy] = useState(false)
   const [imported, setImported] = useState<CloudDriveImportResult | null>(null)
 
@@ -39,12 +40,14 @@ export function MaintenancePage() {
   const scan = async () => {
     setScanning(true)
     setScanningFailed(false)
+    setScanTruncated(false)
     setOrphans([])
     setScanned(0)
     try {
       const found: CloudDriveOrphanObject[] = []
       let cursor: string | null = null
       let total = 0
+      let truncated = false
       for (let page = 0; page < SCAN_PAGE_CAP; page += 1) {
         const result = await clouddriveAdminApi.orphans(cursor)
         found.push(...result.orphans)
@@ -53,8 +56,18 @@ export function MaintenancePage() {
         setOrphans([...found])
         if (result.done || !result.cursor) break
         cursor = result.cursor
+        if (page + 1 === SCAN_PAGE_CAP) {
+          truncated = true
+          setScanTruncated(true)
+          break
+        }
       }
-      toast({ title: adminT('clouddrive.admin.maintenance.scan_done', { scanned: total }) })
+      toast({
+        title: truncated
+          ? adminT('clouddrive.admin.maintenance.scan_truncated', { pages: SCAN_PAGE_CAP, scanned: formatAdminNumber(total) })
+          : adminT('clouddrive.admin.maintenance.scan_done', { scanned: total }),
+        tone: truncated ? 'warning' : undefined,
+      })
     } catch (caught) {
       setScanningFailed(true)
       toast({
@@ -179,7 +192,12 @@ export function MaintenancePage() {
           )}
         >
           {scanningFailed && <AdminNotice tone="warning">{adminT('clouddrive.common.failed')}</AdminNotice>}
-          {!scanningFailed && scanned !== null && orphans.length === 0 && (
+          {scanTruncated && (
+            <AdminNotice tone="warning">
+              {adminT('clouddrive.admin.maintenance.scan_truncated', { pages: SCAN_PAGE_CAP, scanned: formatAdminNumber(scanned ?? 0) })}
+            </AdminNotice>
+          )}
+          {!scanningFailed && !scanTruncated && scanned !== null && orphans.length === 0 && (
             <p className="text-[length:var(--text-12)] text-[var(--text-secondary)]">
               {adminT('clouddrive.admin.maintenance.orphans_empty')}
             </p>

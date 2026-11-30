@@ -103,13 +103,16 @@ export function AlbumPage({ onOpenFiles }: AlbumPageProps) {
 
   const loadMore = useCallback(async () => {
     if (!cursor || more === 'loading') return
+    const sequence = ++requestRef.current
     setMore('loading')
     try {
       const result = await clouddriveApi.album({ cursor, kind })
+      if (sequence !== requestRef.current) return
       setEntries((current) => mergeEntries(current, result.groups.flatMap((group) => group.files)))
       setCursor(result.cursor)
       setMore('idle')
     } catch (caught) {
+      if (sequence !== requestRef.current) return
       setMore('error')
       toast({ title: ct('clouddrive.album.load_more_failed'), description: describeError(caught), tone: 'danger' })
     }

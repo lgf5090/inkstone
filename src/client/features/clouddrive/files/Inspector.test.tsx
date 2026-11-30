@@ -79,6 +79,33 @@ afterEach(() => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
 })
 
+describe('the desktop Inspector', () => {
+  it('returns focus to the opener after its close button unmounts', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1200 })
+    view = renderElement(createElement(Harness))
+    const trigger = view.container.querySelector<HTMLButtonElement>('button')!
+    act(() => { trigger.focus(); trigger.click() })
+    await settle()
+    const close = document.querySelector<HTMLButtonElement>('aside.cd-inspector button[aria-label]')!
+    act(() => close.click())
+    await settle()
+    expect(document.querySelector('aside.cd-inspector')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+  })
+})
+
+describe('the tablet Inspector drawer', () => {
+  it('uses an overlay instead of compressing the file table', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 800 })
+    view = renderElement(createElement(Harness))
+    const trigger = view.container.querySelector<HTMLButtonElement>('button')!
+    act(() => { trigger.focus(); trigger.click() })
+    await settle()
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(document.querySelector('aside.cd-inspector')).toBeNull()
+  })
+})
+
 describe('the mobile Inspector drawer', () => {
   it('is a named dialog, traps Tab and returns focus after Escape', async () => {
     view = renderElement(createElement(Harness))

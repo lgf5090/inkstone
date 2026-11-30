@@ -33,6 +33,27 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+describe('CloudDrive context-menu panels', () => {
+  it('gives tag flyouts menu semantics and a bounded scroll area', () => {
+    view = renderElement(createElement(TagEditorMenu, {
+      asMenu: true,
+      tags: Array.from({ length: 31 }, (_, index) => ({ name: `tag-${index}`, color: ORGANIZER_COLORS[0] })),
+      onAdd: vi.fn(),
+      onRemove: vi.fn(),
+    }))
+    const menu = view.container.querySelector<HTMLElement>('[role="menu"]')!
+    expect(menu).not.toBeNull()
+    expect(menu.className).toContain('max-h-[min(380px,calc(100dvh-1rem))]')
+    expect(menu.querySelector('.overflow-y-auto')).not.toBeNull()
+    expect(menu.querySelectorAll('[role="menuitem"]').length).toBeGreaterThan(30)
+  })
+
+  it('marks folder colour swatches as menu items only in context menus', () => {
+    view = renderElement(createElement(FolderColorMenu, { asMenu: true, value: null, onPick: vi.fn() }))
+    expect(view.container.querySelectorAll('[role="menuitem"][aria-pressed]').length).toBe(ORGANIZER_COLORS.length + 1)
+  })
+})
+
 describe('CloudDrive organizer form errors', () => {
   it('associates a custom-colour refusal with the field and keeps keyboard focus there', async () => {
     const onPick = vi.fn()

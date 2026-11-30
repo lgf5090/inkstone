@@ -202,6 +202,7 @@ export function ContextMenu({
         separatorBefore: true,
         submenu: ({ closeMenu }) => (
           <FolderColorMenu
+            asMenu
             value={entry.color}
             onPick={(color) => {
               onColor(entry, color)
@@ -217,6 +218,7 @@ export function ContextMenu({
         disabled: !single || !metadataWritable,
         submenu: () => (
           <TagEditorMenu
+            asMenu
             tags={entry.tags}
             busy={busy}
             onAdd={(tag, color) => onAddTag(entry, tag, color)}

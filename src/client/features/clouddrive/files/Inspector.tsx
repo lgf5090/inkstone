@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ExternalLink, Share2, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { CloudDriveEntry } from '@shared/clouddrive/model'
 import { formatBytes } from '@shared/byte-format'
 import { t } from '../../../lib/i18n'
 import { clouddriveApi, type CloudDriveAclGrant, type CloudDriveAclRole } from '../api'
-import { Button, IconButton } from '../../../components/primitives'
+import { Button, IconButton, Spinner } from '../../../components/primitives'
 import { DatePicker } from '../../../components/date-picker'
 import { Input, Select, Textarea } from '../../../components/form'
 import { Drawer } from '../../../components/overlay'
@@ -38,21 +38,42 @@ function AclEditor({ entry }: { entry: CloudDriveEntry }) {
   const toast = useUi((state) => state.toast)
   const [grants, setGrants] = useState<CloudDriveAclGrant[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [loadError, setLoadError] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const [username, setUsername] = useState('')
   const [role, setRole] = useState<CloudDriveAclRole>('viewer')
   const [expiresAt, setExpiresAt] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
-  const load = (next: string | null = null) => {
+  const requestId = useRef(0)
+  const load = useCallback(async (next: string | null = null) => {
+    const request = ++requestId.current
+    setLoadError(false)
     if (next) setLoadingMore(true)
-    void clouddriveApi.aclGrants(entry.id, next).then((result) => {
+    else {
+      setStatus('loading')
+      setGrants([])
+      setCursor(null)
+    }
+    try {
+      const result = await clouddriveApi.aclGrants(entry.id, next)
+      if (request !== requestId.current) return
       setGrants((current) => next ? [...current, ...result.grants] : result.grants)
       setCursor(result.cursor)
-    }).catch((error) => {
+      setStatus('ready')
+    } catch (error) {
+      if (request !== requestId.current) return
       console.warn('[inkstone] CloudDrive ACL grants could not be read', error)
-    }).finally(() => setLoadingMore(false))
-  }
-  useEffect(() => { load() }, [entry.id])
+      setLoadError(true)
+      if (!next) setStatus('error')
+    } finally {
+      if (request === requestId.current) setLoadingMore(false)
+    }
+  }, [entry.id])
+  useEffect(() => {
+    void load()
+    return () => { requestId.current += 1 }
+  }, [load])
   const fail = (caught: unknown) => toast({
     title: t('clouddrive.toast.failed'),
     description: caught instanceof Error ? caught.message : '',
@@ -98,7 +119,7 @@ function AclEditor({ entry }: { entry: CloudDriveEntry }) {
     }
   }
   return (
-    <section>
+    <section aria-busy={status === 'loading' || loadingMore}>
       <h3 className="mb-1 text-[length:var(--text-11)] font-medium text-[var(--text-tertiary)]">{t('clouddrive.inspector.acl')}</h3>
       <p className="mb-1 text-[length:var(--text-10)] text-[var(--text-tertiary)]">{t('clouddrive.inspector.acl_hint')}</p>
       <div className="flex flex-col gap-1.5">
@@ -113,7 +134,18 @@ function AclEditor({ entry }: { entry: CloudDriveEntry }) {
         </div>
         <Button size="sm" variant="secondary" loading={busy} onClick={() => void add()}>{t('clouddrive.inspector.acl_add')}</Button>
       </div>
-      {grants.length === 0 ? <p className="mt-1 text-[length:var(--text-10)] text-[var(--text-tertiary)]">{t('clouddrive.inspector.acl_empty')}</p> : (
+      {status === 'loading' && (
+        <div role="status" className="mt-2 flex items-center gap-2 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+          <Spinner size={14} /> {t('clouddrive.loading')}
+        </div>
+      )}
+      {loadError && (
+        <div role="alert" className="mt-2 flex flex-wrap items-center gap-2">
+          <p className="text-[length:var(--text-11)] text-[var(--danger)]">{t('clouddrive.failed')}</p>
+          <Button size="sm" variant="secondary" onClick={() => void load(cursor)}>{t('clouddrive.retry')}</Button>
+        </div>
+      )}
+      {status === 'ready' && !loadError && grants.length === 0 ? <p className="mt-1 text-[length:var(--text-10)] text-[var(--text-tertiary)]">{t('clouddrive.inspector.acl_empty')}</p> : (
         <ul className="mt-2 flex flex-col gap-2 text-[length:var(--text-11)] text-[var(--text-secondary)]">
           {grants.map((grant) => (
             <li key={grant.granteeId} className="flex flex-col gap-1 border-t border-[var(--border-subtle)] pt-1">
@@ -142,7 +174,7 @@ function AclEditor({ entry }: { entry: CloudDriveEntry }) {
           ))}
         </ul>
       )}
-      {cursor && (
+      {cursor && !loadError && (
         <Button size="sm" variant="secondary" className="mt-1" loading={loadingMore} onClick={() => load(cursor)}>
           {t('clouddrive.search.load_more')}
         </Button>
@@ -302,10 +334,29 @@ export function Inspector({
   // it when it first opens instead of claiming "not shared" for files it never looked at.
   const [sharedIds, setSharedIds] = useState<Set<string> | null>(null)
   const sharesRequested = useRef(false)
-  const mobile = useMediaQuery('(max-width: 767px)')
+  const mobile = useMediaQuery('(max-width: 1023px)')
   const sessionUserId = useSession((state) => state.user?.id)
   const bootstrapUserId = useCloudDriveStore((state) => state.bootstrap?.user.id)
   const currentUserId = sessionUserId ?? bootstrapUserId ?? ''
+  const wasOpen = useRef(false)
+  const returnFocus = useRef<HTMLElement | null>(null)
+
+  useEffect(() => {
+    if (open) {
+      if (!wasOpen.current) {
+        const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+        const trigger = [...document.querySelectorAll<HTMLElement>('[aria-label]')]
+          .find((element) => element.getAttribute('aria-label') === t('clouddrive.toolbar.inspector'))
+        returnFocus.current = active && !active.closest('[role="dialog"], [role="menu"]') ? active : trigger ?? null
+      }
+    } else if (wasOpen.current) {
+      const trigger = [...document.querySelectorAll<HTMLElement>('[aria-label]')]
+        .find((element) => element.getAttribute('aria-label') === t('clouddrive.toolbar.inspector'))
+      const target = returnFocus.current?.isConnected ? returnFocus.current : trigger
+      queueMicrotask(() => target?.focus({ preventScroll: true }))
+    }
+    wasOpen.current = open
+  }, [open])
 
   useEffect(() => {
     if (!open || sharesRequested.current) return
@@ -385,7 +436,7 @@ export function Inspector({
               <CommentsPanel key={single.id} entry={single} ownerId={currentUserId} currentUserId={currentUserId} />
             )}
             {single.storageKind === 'distributed' && <DistributedParts entry={single} />}
-            {single.storageKind !== 'external' && !readOnly && !single.readOnly && <AclEditor entry={single} />}
+            {single.storageKind !== 'external' && !readOnly && !single.readOnly && <AclEditor key={single.id} entry={single} />}
             {single.kind === 'folder' && folderSummary && <FolderSizeTool entry={single} />}
             {single.kind === 'folder' && (
               <section>

@@ -142,9 +142,14 @@
 
 [data-clouddrive-files] .cd-list {
   inline-size: 100%;
+  min-inline-size: 560px;
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
+}
+
+[data-clouddrive-files] .cd-col-name {
+  min-inline-size: 180px;
 }
 
 [data-clouddrive-files] .cd-list th {
@@ -167,6 +172,7 @@
   align-items: center;
   gap: 4px;
   inline-size: 100%;
+  block-size: 32px;
   padding: 0;
   border: 0;
   background: none;
@@ -377,6 +383,20 @@
   word-break: break-word;
 }
 
+@media (max-width: 1100px) {
+  [data-clouddrive-files] .cd-col-status,
+  [data-clouddrive-files] .cd-col-tags {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  [data-clouddrive-files] .cd-col-modified,
+  [data-clouddrive-files] .cd-col-kind {
+    display: none;
+  }
+}
+
 @media (max-width: 767px) {
   [data-clouddrive-files] .cd-col-modified,
   [data-clouddrive-files] .cd-col-kind,
@@ -404,14 +424,6 @@
   }
 }
 
-/* Tiles are the other long list in this app: hundreds of them in one folder means hundreds of layout
-   boxes off screen. `auto` in front of the size remembers each box, so the scrollbar does not jump.
-   The list view is deliberately absent — a `<tr>` takes no containment from the browser. */
-[data-clouddrive-files] .cd-grid-item,
-[data-clouddrive-files] .cd-gallery-thumb {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 96px;
-}
 /* The folder a dragged row is hovering: a list row, a grid tile or one breadcrumb step. An inset
    ring rather than an outline, because `.cd-list-row` already answers `outline: none` and the focus
    ring has to stay readable on a row that is both focused and a target. */

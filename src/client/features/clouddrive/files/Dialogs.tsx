@@ -442,6 +442,13 @@ export function BatchRenameDialog({
   const problems = plan.filter((item) => item.problem !== null)
   const changed = plan.filter((item) => item.name !== item.from)
   const preview = plan.slice(0, 12)
+  const invalidCount = plan.filter((item) => item.problem === 'invalid').length
+  const duplicateCount = plan.filter((item) => item.problem === 'duplicate').length
+  const problemSummary = [
+    t('clouddrive.status.items', { count: problems.length }),
+    invalidCount > 0 ? `${t('clouddrive.status.items', { count: invalidCount })} · ${t('clouddrive.rename.invalid')}` : '',
+    duplicateCount > 0 ? `${t('clouddrive.status.items', { count: duplicateCount })} · ${t('clouddrive.rename.duplicate')}` : '',
+  ].filter(Boolean).join(' / ')
 
   const submit = async () => {
     if (problems.length > 0 || changed.length === 0) return
@@ -505,6 +512,14 @@ export function BatchRenameDialog({
             />
           </label>
         )}
+        <p
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          className={`text-[length:var(--text-11)] ${problems.length > 0 ? 'text-[var(--danger)]' : 'text-[var(--text-tertiary)]'}`}
+        >
+          {problemSummary}
+        </p>
         <ul role="list" className="m-0 flex list-none flex-col gap-1 p-0 text-[length:var(--text-12)]">
           {preview.map((item) => (
             <li key={item.id} className="flex min-w-0 flex-wrap items-baseline gap-1.5">
