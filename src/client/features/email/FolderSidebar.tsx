@@ -209,17 +209,15 @@ export function FolderSidebar({
   )
   const customTree = useMemo(() => emailFolderTree(customRoots), [customRoots])
   const moveTree = useMemo(() => toMoveMenuTree(emailFolderTree(customFolders)), [customFolders])
-  const shownSystemNodes = useMemo(
-    () => searchingFolders ? systemNodes.filter((node) => queryKeeps(compiledFolderQuery, folderLabel(node.folder))) : systemNodes,
-    [compiledFolderQuery, pinyinVersion, searchingFolders, systemNodes],
-  )
-  const shownCustomTree = useMemo(
-    () => searchingFolders ? filterFolderNodes(customTree, compiledFolderQuery) : customTree,
-    [compiledFolderQuery, customTree, pinyinVersion, searchingFolders],
+  const shownSystemNodes = systemNodes
+  const shownCustomTree = customTree
+  const shownSearchTree = useMemo(
+    () => searchingFolders ? filterFolderNodes(tree, compiledFolderQuery) : [],
+    [compiledFolderQuery, pinyinVersion, searchingFolders, tree],
   )
   const treeParentIds = useMemo(() => collectParentFolderIds(tree), [tree])
   const allParentsExpanded = treeParentIds.length > 0 && treeParentIds.every((id) => expanded.has(id))
-  const noFolderMatches = searchingFolders && shownSystemNodes.length === 0 && shownCustomTree.length === 0
+  const noFolderMatches = searchingFolders && shownSearchTree.length === 0
 
   useEffect(() => {
     if (!activeFolderId) return
@@ -387,6 +385,20 @@ export function FolderSidebar({
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
               <nav aria-label={t('email.a11y.folders')} className="flex flex-col gap-3">
+                {searchingFolders && (
+                  <div role="tree" aria-label={t('email.a11y.folders')} className="flex flex-col gap-0.5">
+                    {shownSearchTree.map((node, index) => (
+                      <FolderBranch
+                        key={node.folder.id}
+                        node={node}
+                        setSize={shownSearchTree.length}
+                        posInSet={index + 1}
+                        actions={actions}
+                      />
+                    ))}
+                  </div>
+                )}
+                {!searchingFolders && (
                 <div role="tree" aria-label={t('email.a11y.folders')} className="flex flex-col gap-0.5">
                   {shownSystemNodes.map((node, index) => (
                     <FolderBranch
@@ -398,6 +410,7 @@ export function FolderSidebar({
                     />
                   ))}
                 </div>
+                )}
                 {!searchingFolders && (
                   <div className="flex flex-col gap-0.5">
                     <SectionLabel className="px-2 py-0">{t('email.folder.views')}</SectionLabel>
@@ -432,6 +445,7 @@ export function FolderSidebar({
                     })}
                   </div>
                 )}
+                {!searchingFolders && (
                 <div className="flex flex-col gap-0.5">
                   <SectionLabel className="px-2 py-0">{t('email.folder.custom')}</SectionLabel>
                   {shownCustomTree.length > 0 && (
@@ -451,6 +465,7 @@ export function FolderSidebar({
                     <p className="m-0 px-2 py-1 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('email.folder.empty')}</p>
                   )}
                 </div>
+                )}
                 {noFolderMatches && (
                   <p className="m-0 px-2 py-1 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('email.sidebar.no_matches')}</p>
                 )}
