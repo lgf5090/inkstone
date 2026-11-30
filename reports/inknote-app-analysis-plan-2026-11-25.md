@@ -624,7 +624,7 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 ### 13.6 主流功能
 
 - [x] G-01 手写识别/搜索（`0f46bc9b1`；本地 TextDetector 识别、ocrText 修正/清空并进入搜索索引；68 项测试、类型、i18n、comments、hooks、a11y、build 通过，外部 Chrome 修正后搜索 total=1）
-- [ ] G-02 PDF 矢量文本层/页面管理
+- [x] G-02 PDF 矢量文本层/页面管理（`47f92e785`；导入时保留原 PDF、逐页写入 searchOnly 文本层并接入搜索，来源资产受清理保护且纳入快照/备份；94 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过，外部 Chrome 原件 200 application/pdf、隐藏文本与搜索 total=1 均通过）
 - [ ] G-03 完整离线库
 - [x] G-04 墨迹质量（`061f4c757`；coalesced/predicted/tilt 已接入，44 项引擎测试与外部 Chrome 倾斜角回读通过）
 - [x] G-05 无限画布（裁定暂缓；固定页模型与无限文档是不同交互范式，需独立用户研究证明首要需求后再立项）
@@ -670,6 +670,7 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - 2026-11-29：G-08 完成，commit `c84396fab`；8 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 透视扫描图增强后由 400×300 输出为 308×218 背景页。
 - 2026-11-29：G-10 完成，commit `bf70306e4`；12 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 当前页书签 1、出链 1、目标笔记反链可见且控制台无错误。
 - 2026-11-29：G-01 完成，commit `0f46bc9b1`；68 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 识别文本修正为 after recognition 后搜索 total=1。
+- 2026-11-30：G-02 完成，commit `47f92e785`；94 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 真实导入 PDF，原资产返回 200 application/pdf/%PDF-1.4，逐页 searchOnly 文本落库，搜索 total=1，打开原 PDF 按钮可见。
 
 ## Sources
 
