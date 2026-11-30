@@ -7,20 +7,22 @@ import { applyFriend, ensureFriendConfig, friendAdminConfig, listPublicFriends, 
 import { savePage, syncBlogPageFromNote } from '../src/worker/blog/pages'
 import { listPublicCollection, saveCollectionItem } from '../src/worker/blog/collections'
 import {
-  blogArchive,
   bulkAdminPosts,
-  findAdjacentPosts,
-  findPublishedPost,
   listAdminPosts,
-  listPublishedPostsFiltered,
-  searchPublishedPosts,
   sweepDueScheduledBlogPosts,
   publishPostSnapshot,
   syncBlogPostFromNote,
   updateAdminPostMeta,
-  toBlogSummary,
   listPostsNeedingRender,
 } from '../src/worker/blog/store'
+import {
+  blogArchive,
+  findAdjacentPosts,
+  findPublishedPost,
+  listPublishedPostsFiltered,
+  searchPublishedPosts,
+  toBlogSummary,
+} from '../src/worker/blog/public-store'
 import { sha256Hex } from '../src/worker/lib/encoding'
 import { DEFAULT_BLOG_SETTINGS, publicBlogSite } from '@shared/blog/settings'
 import type { BlogRenderSnapshot } from '@shared/blog/model'

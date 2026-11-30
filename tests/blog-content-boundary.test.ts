@@ -9,14 +9,14 @@ import { deleteMedia, deleteMediaBatch } from '../src/worker/blog/media'
 import { likeCounts } from '../src/worker/blog/engagement'
 import { canReadBlogAsset } from '../src/worker/blog/asset-access'
 import { issueUnlockToken } from '../src/worker/blog/unlock'
+import { updateAdminPostMeta } from '../src/worker/blog/store'
 import {
   blogArchive,
   findAdjacentPosts,
   findPublishedPostByAlias,
   listPostTags,
   searchPublishedPosts,
-  updateAdminPostMeta,
-} from '../src/worker/blog/store'
+} from '../src/worker/blog/public-store'
 import { makeD1 } from './doubles/d1-sqlite'
 
 const USER = 'owner-1'

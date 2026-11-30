@@ -1,6 +1,7 @@
 import type { BlogAuthorPublic, BlogAuthorPage, BlogSitePublic } from '@shared/blog/model'
 import { publicBlogSite } from '@shared/blog/settings'
-import { listPostTags, listPublishedPostsFiltered, loadBlogSettings, toBlogSummary } from './store'
+import { loadBlogSettings } from './store'
+import { listPostTags, listPublishedPostsFiltered, toBlogSummary } from './public-store'
 
 const EMPTY_COUNTS: BlogSitePublic['counts'] = { posts: 0, categories: 0, tags: 0, series: 0, views: 0 }
 

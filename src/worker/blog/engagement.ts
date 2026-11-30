@@ -2,7 +2,7 @@ import type { BlogEngagementState, BlogSavedPost } from '@shared/blog/model'
 import { blogBatches } from '@shared/blog/limits'
 import { BLOG_PUBLIC_POST_SQL } from './visibility'
 import { sha256Hex } from '../lib/encoding'
-import { toBlogSummary, type BlogPostWithNames } from './store'
+import { toBlogSummary, type BlogPostWithNames } from './public-store'
 
 export const BLOG_VISITOR_COOKIE = 'inkstone_blog_visitor'
 const VISITOR_PATTERN = /^[A-Za-z0-9_-]{16,80}$/

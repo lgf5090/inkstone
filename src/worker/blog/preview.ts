@@ -1,6 +1,6 @@
 import type { BlogPreviewDetail, BlogPreviewToken } from '@shared/blog/model'
 import { sha256Hex } from '../lib/encoding'
-import { listPostTags } from './store'
+import { listPostTags } from './public-store'
 
 /** A preview link is valid for one hour; the owner can mint another when it runs out. */
 export const BLOG_PREVIEW_TOKEN_TTL_MS = 60 * 60 * 1000
