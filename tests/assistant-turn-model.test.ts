@@ -150,8 +150,9 @@ function stubWire(...answers: Array<{ at: string, frames: string[] } | { status:
 async function streamed(body: Record<string, unknown>): Promise<ChatStreamEvent[]> {
   const response = await chat(body)
   expect(response.status, await response.clone().text()).toBe(200)
-  return (await response.text()).split('\n\n').filter((part) => part.startsWith('data:'))
-    .map((part) => JSON.parse(part.slice(5)) as ChatStreamEvent)
+  return (await response.text()).split('\n\n')
+    .flatMap((frame) => frame.split('\n').filter((line) => line.startsWith('data:')))
+    .map((line) => JSON.parse(line.slice(5).trimStart()) as ChatStreamEvent)
 }
 
 const doneOf = (events: ChatStreamEvent[]): AssistantMessage | undefined =>
