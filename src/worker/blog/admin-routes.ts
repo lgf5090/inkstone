@@ -39,7 +39,8 @@ import { blogAdminEngagementRoutes } from './admin-engagement-routes'
 import { blogAdminSystemRoutes } from './admin-system-routes'
 import { mapContentError, pageQuery, userId } from './admin-route-utils'
 import { listPostTags, toBlogSummary } from './public-store'
-import { mapBlogError } from './errors'
+import { listPostRevisions, restorePostRevision } from './post-revisions'
+import { BlogError, mapBlogError } from './errors'
 
 export const blogAdminRoutes = new Hono<AppBindings>()
 
@@ -382,6 +383,25 @@ blogAdminRoutes.delete('/posts/:id/preview-tokens/:hash', async (c) => {
   if (!(await revokeBlogPreviewToken(c.env.DB, id, post.id, hash))) throw ApiError.notFound('Preview link not found')
   await recordBlogAudit(c.env.DB, id, 'post.preview_revoke', 'post', post.id, { hash })
   return c.json({ ok: true })
+})
+
+blogAdminRoutes.get('/posts/:id/revisions', async (c) => {
+  const id = userId(c)
+  return c.json({ items: await listPostRevisions(c.env.DB, id, c.req.param('id')) }, 200, { 'Cache-Control': 'no-store' })
+})
+
+blogAdminRoutes.post('/posts/:id/revisions/:hash/restore', async (c) => {
+  const id = userId(c)
+  const hash = c.req.param('hash')
+  if (!/^[a-f0-9]{64}$/.test(hash)) throw ApiError.badRequest('Invalid snapshot revision')
+  try {
+    const post = await restorePostRevision(c.env.FILES, c.env.DB, id, c.req.param('id'), hash)
+    if (!post) throw new BlogError('blog_post_missing')
+    await recordBlogAudit(c.env.DB, id, 'post.revision_restore', 'post', post.id, { contentHash: hash })
+    return c.json(post)
+  } catch (error) {
+    mapBlogError(error)
+  }
 })
 
 blogAdminRoutes.post('/posts/:postId/unpublish', async (c) => {

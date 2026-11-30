@@ -209,6 +209,13 @@ export interface BlogSeo {
   ogImage: string | null
 }
 
+export interface BlogPostRevision {
+  contentHash: string
+  rendererVersion: string
+  createdAt: number
+  current: boolean
+}
+
 export interface BlogPostDetail extends BlogPostSummary {
   content: string | null
   seo: BlogSeo

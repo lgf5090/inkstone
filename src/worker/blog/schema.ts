@@ -29,6 +29,20 @@ export const BLOG_POST_SEARCH_SCHEMA_STATEMENTS: readonly string[] = [
    )`,
 ]
 
+export const BLOG_POST_REVISION_SCHEMA_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS blog_post_revisions (
+     user_id TEXT NOT NULL,
+     post_id TEXT NOT NULL,
+     content_hash TEXT NOT NULL,
+     render_key TEXT NOT NULL,
+     renderer_version TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     PRIMARY KEY (user_id, post_id, content_hash)
+   )`,
+  `CREATE INDEX IF NOT EXISTS idx_blog_post_revisions_latest
+     ON blog_post_revisions(user_id, post_id, created_at DESC, content_hash DESC)`,
+]
+
 export const BLOG_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS blog_settings (
     user_id TEXT NOT NULL,
@@ -96,6 +110,7 @@ export const BLOG_SCHEMA_STATEMENTS: readonly string[] = [
      ON blog_posts(user_id, updated_at DESC, id)`,
 
   ...BLOG_POST_SEARCH_SCHEMA_STATEMENTS,
+  ...BLOG_POST_REVISION_SCHEMA_STATEMENTS,
   ...BLOG_VISIT_VISITOR_SCHEMA_STATEMENTS,
 
   `CREATE TABLE IF NOT EXISTS blog_categories (
@@ -615,6 +630,7 @@ export const BLOG_ALL_SCHEMA_STATEMENTS: readonly string[] = [
 export const BLOG_REQUIRED_TABLES = [
   'blog_settings',
   'blog_posts',
+  'blog_post_revisions',
   'blog_categories',
   'blog_tags',
   'blog_post_tags',
@@ -657,6 +673,7 @@ export const BLOG_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> 
     'render_hash', 'renderer_version', 'render_status', 'render_generated_at', 'published_at',
     'created_at', 'updated_at', 'deleted_at',
   ],
+  blog_post_revisions: ['user_id', 'post_id', 'content_hash', 'render_key', 'renderer_version', 'created_at'],
   blog_categories: ['id', 'user_id', 'name', 'slug', 'description', 'position', 'created_at', 'updated_at'],
   blog_tags: ['id', 'user_id', 'name', 'slug', 'color', 'position', 'created_at'],
   blog_post_tags: ['user_id', 'post_id', 'tag_id', 'position'],
@@ -691,6 +708,7 @@ export const BLOG_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> 
 
 export const BLOG_REQUIRED_INDEXES = [
   'idx_blog_settings_user',
+  'idx_blog_post_revisions_latest',
   'idx_blog_posts_user_note',
   'idx_blog_posts_user_slug',
   'idx_blog_posts_user_status',

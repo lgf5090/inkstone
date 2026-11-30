@@ -55,6 +55,7 @@ import type {
   BlogPostAdminDetail,
   BlogPostAdminItem,
   BlogPostRow,
+  BlogPostRevision,
   BlogPreviewToken,
   BlogRedirectItem,
   BlogRenderSnapshot,
@@ -1069,6 +1070,13 @@ export const api = {
         `/api/blog/admin/posts/${encodeURIComponent(postId)}/preview-tokens/${encodeURIComponent(hash)}`,
         { method: 'DELETE' },
       ),
+    revisions: (postId: string) =>
+      request<{ items: BlogPostRevision[] }>(`/api/blog/admin/posts/${encodeURIComponent(postId)}/revisions`),
+    restoreRevision: (postId: string, contentHash: string) =>
+      request<BlogPostRow>(`/api/blog/admin/posts/${encodeURIComponent(postId)}/revisions/${encodeURIComponent(contentHash)}/restore`, {
+        method: 'POST',
+        body: {},
+      }),
     publish: (noteId: string, snapshot: BlogRenderSnapshot) =>
       request<BlogPostRow>(`/api/blog/admin/posts/${encodeURIComponent(noteId)}/publish`, {
         method: 'POST',

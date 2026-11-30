@@ -456,6 +456,10 @@ export async function purgeAdminPosts(
     renderKeys.push(...results.flatMap((row) => row.render_key ? [row.render_key] : []))
     for (const postBatch of blogBatches(results.map((row) => row.id))) {
       const postPlaceholders = postBatch.map((_, index) => `?${index + 2}`).join(', ')
+      const revisions = await db.prepare(
+        `SELECT render_key FROM blog_post_revisions WHERE user_id = ?1 AND post_id IN (${postPlaceholders})`,
+      ).bind(userId, ...postBatch).all<{ render_key: string }>()
+      renderKeys.push(...revisions.results.map((row) => row.render_key))
       await db.batch([
         db.prepare(`DELETE FROM blog_post_assets WHERE user_id = ?1 AND post_id IN (${postPlaceholders})`).bind(userId, ...postBatch),
         db.prepare(`DELETE FROM blog_post_tags WHERE user_id = ?1 AND post_id IN (${postPlaceholders})`).bind(userId, ...postBatch),
@@ -463,6 +467,7 @@ export async function purgeAdminPosts(
         db.prepare(`DELETE FROM blog_post_likes WHERE user_id = ?1 AND post_id IN (${postPlaceholders})`).bind(userId, ...postBatch),
         db.prepare(`DELETE FROM blog_post_favorites WHERE user_id = ?1 AND post_id IN (${postPlaceholders})`).bind(userId, ...postBatch),
         db.prepare(`DELETE FROM blog_preview_tokens WHERE user_id = ?1 AND post_id IN (${postPlaceholders})`).bind(userId, ...postBatch),
+        db.prepare(`DELETE FROM blog_post_revisions WHERE user_id = ?1 AND post_id IN (${postPlaceholders})`).bind(userId, ...postBatch),
         db.prepare(`DELETE FROM blog_post_search WHERE user_id = ?1 AND post_id IN (${postPlaceholders})`).bind(userId, ...postBatch),
         db.prepare(`DELETE FROM blog_posts WHERE user_id = ?1 AND id IN (${postPlaceholders})`).bind(userId, ...postBatch),
       ])

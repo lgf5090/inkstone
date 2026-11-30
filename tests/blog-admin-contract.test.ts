@@ -25,13 +25,16 @@ import {
   searchPublishedPosts,
   toBlogSummary,
 } from '../src/worker/blog/public-store'
+import { listPostRevisions, prunePostRevisions, recordPostRevision, restorePostRevision } from '../src/worker/blog/post-revisions'
+import { readRenderSnapshot, writeRenderSnapshot } from '../src/worker/blog/render-snapshot'
+import { BLOG_REVISION_RETENTION } from '../src/shared/blog/limits'
 import { sha256Hex } from '../src/worker/lib/encoding'
 import { DEFAULT_BLOG_SETTINGS, publicBlogSite } from '@shared/blog/settings'
 import type { BlogRenderSnapshot } from '@shared/blog/model'
 import { parseFrontMatter } from '@shared/markdown-utils'
 
 type SqliteDatabase = {
-  prepare(sql: string): { run(...values: unknown[]): unknown; all(...values: unknown[]): unknown[] }
+  prepare(sql: string): { run(...values: unknown[]): unknown; all(...values: unknown[]): unknown[]; get(...values: unknown[]): unknown }
   exec(sql: string): void
 }
 
@@ -109,6 +112,7 @@ function d1Over(sqlite: SqliteDatabase): D1Database {
 
 const USER = 'owner-1'
 const NOTE = 'note-1'
+const NOW = 1_790_000_000_000
 
 function memoryBucket(): R2Bucket {
   const objects = new Map<string, string>()
@@ -123,6 +127,9 @@ function memoryBucket(): R2Bucket {
     },
     async head(key: string) {
       return objects.has(key) ? {} : null
+    },
+    async delete(key: string) {
+      objects.delete(key)
     },
   } as unknown as R2Bucket
 }
@@ -251,6 +258,53 @@ describe('blog admin projection', () => {
     expect(published?.status).toBe('published')
     const list = await listPublishedPostsFiltered(db, USER, { page: 1, limit: 10 })
     expect(list.rows.map((item) => item.slug)).toEqual([row!.slug])
+  })
+
+  it('lists published snapshots and restores one without changing the note body', async () => {
+    const bucket = memoryBucket()
+    const firstContent = '---\nblogType: post\nisPublished: true\n---\n\nFirst snapshot term'
+    const first = snapshot(firstContent, '<p>First snapshot term</p>')
+    first.contentHash = await sha256Hex(firstContent)
+    first.markdown = 'First snapshot term'
+    const row = await syncBlogPostFromNote(db, USER, note(firstContent), NOW - 2000)
+    sqlite.prepare('UPDATE notes SET content = ? WHERE id = ?').run(firstContent, NOTE)
+    await publishPostSnapshot(db, bucket, USER, NOTE, first, NOW - 1000)
+
+    const secondContent = firstContent.replace('First snapshot term', 'Second snapshot term')
+    const second = snapshot(secondContent, '<p>Second snapshot term</p>')
+    second.contentHash = await sha256Hex(secondContent)
+    second.markdown = 'Second snapshot term'
+    sqlite.prepare('UPDATE notes SET content = ? WHERE id = ?').run(secondContent, NOTE)
+    await syncBlogPostFromNote(db, USER, note(secondContent), NOW - 500)
+    await publishPostSnapshot(db, bucket, USER, NOTE, second, NOW)
+
+    const revisions = await listPostRevisions(db, USER, row!.id)
+    expect(revisions.map((item) => item.contentHash)).toEqual([second.contentHash, first.contentHash])
+    expect(revisions[0]?.current).toBe(true)
+    const restored = await restorePostRevision(bucket, db, USER, row!.id, first.contentHash, NOW + 1)
+    expect(restored?.content_hash).toBe(first.contentHash)
+    expect((await readRenderSnapshot(bucket, restored!))?.html).toContain('First snapshot term')
+    expect(sqlite.prepare('SELECT content FROM notes WHERE id = ?').get(NOTE)).toEqual({ content: secondContent })
+    expect((await searchPublishedPosts(db, USER, 'First snapshot term')).total).toBe(1)
+    expect((await searchPublishedPosts(db, USER, 'Second snapshot term')).total).toBe(0)
+    expect((await listPostRevisions(db, USER, row!.id))[0]).toMatchObject({ contentHash: first.contentHash, current: true })
+  })
+
+  it('keeps only the configured newest snapshots and removes expired R2 objects', async () => {
+    const bucket = memoryBucket()
+    const row = await syncBlogPostFromNote(db, USER, note('---\nblogType: post\nisPublished: true\n---\n\nBody'), NOW)
+    let oldestKey = ''
+    for (let index = 0; index <= BLOG_REVISION_RETENTION; index += 1) {
+      const rendered = snapshot('Body', `<p>${index}</p>`)
+      rendered.contentHash = index.toString(16).padStart(64, '0')
+      const key = await writeRenderSnapshot(bucket, NOTE, rendered)
+      if (index === 0) oldestKey = key
+      await recordPostRevision(db, USER, row!.id, rendered, key, NOW + index)
+    }
+    await prunePostRevisions(bucket, db, USER, row!.id)
+    expect(sqlite.prepare('SELECT COUNT(*) AS total FROM blog_post_revisions').get()).toEqual({ total: BLOG_REVISION_RETENTION })
+    expect(await bucket.get(oldestKey)).toBeNull()
+    expect((await listPostRevisions(db, USER, row!.id))).toHaveLength(BLOG_REVISION_RETENTION)
   })
 
   it('refuses to embed an article protected only in the blog admin row', async () => {

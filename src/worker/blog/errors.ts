@@ -14,6 +14,7 @@ export type BlogErrorCode =
   | 'newsletter_not_pending' | 'newsletter_origin_missing' | 'friend_category_missing'
   | 'newsletter_sender_missing' | 'newsletter_no_subscribers' | 'newsletter_campaign_missing'
   | 'newsletter_campaign_invalid'
+  | 'blog_revision_missing' | 'blog_revision_not_publishable'
 
 export class BlogError extends Error {
   constructor(readonly code: BlogErrorCode) {
@@ -63,6 +64,8 @@ const BLOG_ERROR_MESSAGES: Record<BlogErrorCode, string> = {
   newsletter_no_subscribers: 'There are no confirmed subscribers to send to',
   newsletter_campaign_missing: 'Newsletter campaign not found',
   newsletter_campaign_invalid: 'Enter a campaign subject and message',
+  blog_revision_missing: 'Snapshot revision not found',
+  blog_revision_not_publishable: 'Only a published or scheduled post can restore a snapshot',
   friend_category_missing: 'Friend category not found',
 }
 
@@ -86,6 +89,7 @@ export function mapBlogError(error: unknown): never {
     case 'newsletter_invalid_email':
     case 'newsletter_no_subscribers':
     case 'newsletter_campaign_invalid':
+    case 'blog_revision_not_publishable':
       throw ApiError.badRequest(BLOG_ERROR_MESSAGES[error.code])
     case 'blog_post_missing':
     case 'blog_note_missing':
@@ -94,6 +98,7 @@ export function mapBlogError(error: unknown): never {
     case 'page_missing':
     case 'newsletter_missing':
     case 'newsletter_campaign_missing':
+    case 'blog_revision_missing':
     case 'friend_category_missing':
       throw ApiError.notFound(BLOG_ERROR_MESSAGES[error.code])
     case 'taxonomy_in_use':

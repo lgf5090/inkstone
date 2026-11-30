@@ -39461,6 +39461,9 @@ const allowed = new Map([
     "/**\n * Whether this deployment can sign a music link.\n *\n * `requireBlogProxy` accepts any non-empty proxy key, so the signer must accept the same key: a length\n * check here once rejected a real deployment's short key and silently dropped every R2 track while the\n * admin still counted them as playable.\n */",
     "/**\n * Resolve the configured scope and say why it has no tracks.\n *\n * The counts come from the same predicates the public list uses, so the status cannot disagree with\n * the entries the admin card counted.\n */",
   ]],
+  ["src/worker/blog/post-projection.ts", [
+    "/**\n * Replaces the media library's view of what one published article uses.\n *\n * The ids arrive from the owner's snapshot, but the table is still the trust boundary: every id is\n * checked against the owner's assets so a snapshot cannot make a post claim (and thereby pin) someone\n * else's file. An id that no longer exists is dropped; the body already carries a placeholder.\n */",
+  ]],
   ["src/worker/blog/preview.ts", [
     "/** A preview link is valid for one hour; the owner can mint another when it runs out. */",
     "/** Expired and revoked rows stay readable in the admin for this long, then the next mint clears them. */",
@@ -39510,7 +39513,6 @@ const allowed = new Map([
     "/** Blog tables, indexes and the required-shape lists the schema convergence repair reads. */",
   ]],
   ["src/worker/blog/store.ts", [
-    "/**\n * Replaces the media library's view of what one published article uses.\n *\n * The ids arrive from the owner's snapshot, but the table is still the trust boundary: every id is\n * checked against the owner's assets so a snapshot cannot make a post claim (and thereby pin) someone\n * else's file. An id that no longer exists is dropped; the body already carries a placeholder.\n */",
     "// A fresh frontmatter alias must not steal another article's path. The admin update rejects the",
     "// collision outright; note sync is automatic, so it keeps the article but leaves the alias empty",
     "// and says so instead of failing the whole sync.",

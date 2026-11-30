@@ -41,6 +41,8 @@ describe('purging a trashed blog post', () => {
         VALUES ('token','u1','p1',100,1);
       INSERT INTO blog_post_search (post_id,user_id,title,body)
         VALUES ('p1','u1','Trashed','Body');
+      INSERT INTO blog_post_revisions (user_id,post_id,content_hash,render_key,renderer_version,created_at)
+        VALUES ('u1','p1','older-hash','blog/txt/renders/n1/older.json','test',1);
     `)
     const removed: string[] = []
     const bucket = { delete: vi.fn(async (key: string) => { removed.push(key) }) } as unknown as R2Bucket
@@ -50,10 +52,10 @@ describe('purging a trashed blog post', () => {
     expect(count).toBe(1)
     expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM blog_posts`).get()).toMatchObject({ n: 0 })
     expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM blog_post_assets`).get()).toMatchObject({ n: 0 })
-    for (const table of ['blog_post_tags', 'blog_comments', 'blog_post_likes', 'blog_post_favorites', 'blog_preview_tokens', 'blog_post_search']) {
+    for (const table of ['blog_post_tags', 'blog_comments', 'blog_post_likes', 'blog_post_favorites', 'blog_preview_tokens', 'blog_post_search', 'blog_post_revisions']) {
       expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get(), table).toMatchObject({ n: 0 })
     }
-    expect(removed).toEqual(['blog/txt/renders/n1/hash.json'])
+    expect(removed).toEqual(['blog/txt/renders/n1/hash.json', 'blog/txt/renders/n1/older.json'])
   })
 
   it('does nothing to a post that is not in the trash, and is safe to run twice', async () => {

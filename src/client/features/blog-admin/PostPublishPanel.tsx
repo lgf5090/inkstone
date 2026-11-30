@@ -12,6 +12,7 @@ import { navigateToPath } from '../../lib/app-history'
 import { useUi } from '../../store/ui'
 import { MediaPicker } from './MediaPicker'
 import { PreviewLinkSection } from './PreviewLinkSection'
+import { PostRevisionsSection } from './PostRevisionsSection'
 import { saveDetailsInOrder } from './save-details'
 import { PostStatusBadge, formatDateTime, useAdminResource } from './shared'
 
@@ -341,6 +342,10 @@ export function PostPublishPanel({
       </section>
 
       <PreviewLinkSection post={post} />
+
+      {(post.status === 'published' || post.status === 'scheduled') && post.contentHash && (
+        <PostRevisionsSection postId={post.id} currentHash={post.contentHash} onRestored={onChanged} />
+      )}
 
       {post.status !== 'published' && (
       <section>
