@@ -221,6 +221,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
   const loadContacts = useEmailStore((state) => state.loadContacts)
   const lastAssistantEmail = useRef<string | null>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const settingsCloseGuard = useRef<(() => Promise<boolean>) | null>(null)
 
   const emailContext = useMemo<EmailAssistantContext>(() => ({
     accountId: account.id,
@@ -1161,13 +1162,17 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
       />
       <Modal
         open={panel === 'settings'}
-        onClose={goList}
+        onClose={() => {
+          void (async () => {
+            if (!settingsCloseGuard.current || await settingsCloseGuard.current()) goList()
+          })()
+        }}
         ariaLabel={t('email.settings.title')}
         width={980}
         className="h-[min(88dvh,900px)]"
         bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden p-0 md:p-0"
       >
-        <div className="h-full min-h-0"><AccountSettingsPage accountId={account.id} onBack={goList} /></div>
+        <div className="h-full min-h-0"><AccountSettingsPage accountId={account.id} onBack={goList} closeGuardRef={settingsCloseGuard} /></div>
       </Modal>
       <Modal
         open={panel === 'rules'}

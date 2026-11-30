@@ -703,6 +703,7 @@ describe('the compose panel', () => {
     await settle(2000)
 
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain(t('email.compose.draft_conflict_title'))
+    expect(document.querySelector('[role="dialog"] button[aria-label="' + t('common.close') + '"]')).toBeNull()
     act(() => { button(t('email.compose.use_server_version')).click() })
     expect(inputFor(t('email.compose.subject')).value).toBe('Written elsewhere')
     expect(editorText()).toContain('Other text')

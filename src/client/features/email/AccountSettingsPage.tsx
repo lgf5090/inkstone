@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import {
   Bot,
   CalendarOff,
@@ -111,7 +111,28 @@ function vacationInputTimestamp(value: string): number | null {
   return Number.isFinite(time) ? time : null
 }
 
-export function AccountSettingsPage({ accountId, onBack }: { accountId: string; onBack?: () => void }) {
+function serializeSettingsDraft(value: {
+  displayName: string
+  replyTo: string
+  signatures: EmailSignature[]
+  defaultSignatureId: string | null
+  agentPrompt: string
+  autoDraft: boolean
+  focusedInbox: boolean
+  vacationEnabled: boolean
+  vacationStart: string
+  vacationEnd: string
+  vacationSubject: string
+  vacationBody: string
+}): string {
+  return JSON.stringify(value)
+}
+
+export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
+  accountId: string
+  onBack?: () => void
+  closeGuardRef?: { current: (() => Promise<boolean>) | null }
+}) {
   const account = useEmailStore((state) => state.accounts.find((entry) => entry.id === accountId) ?? null)
   const accountsStatus = useEmailStore((state) => state.accountsStatus)
   const accountsError = useEmailStore((state) => state.accountsError)
@@ -139,6 +160,7 @@ export function AccountSettingsPage({ accountId, onBack }: { accountId: string; 
   const [saving, setSaving] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [baseline, setBaseline] = useState('')
   const conflictRef = useRef(false)
   const [section, setSection] = useState<EmailSettingsSection>('account')
   const [query, setQuery] = useState('')
@@ -155,6 +177,38 @@ export function AccountSettingsPage({ accountId, onBack }: { accountId: string; 
     return [...sections, ...fields.filter((entry) => !seen.has(`${entry.section}:${entry.titleKey}`))]
   }, [compiledQuery, pinyinVersion, searching])
   const endpoint = useMemo(mcpEndpoint, [])
+  const currentSnapshot = serializeSettingsDraft({
+    displayName,
+    replyTo,
+    signatures,
+    defaultSignatureId,
+    agentPrompt,
+    autoDraft,
+    focusedInbox,
+    vacationEnabled,
+    vacationStart,
+    vacationEnd,
+    vacationSubject,
+    vacationBody,
+  })
+  const dirty = currentSnapshot !== baseline
+  const confirmClose = useCallback(async (): Promise<boolean> => {
+    if (saving) return false
+    if (!dirty) return true
+    return confirm({
+      title: t('common.unsaved_title'),
+      description: t('common.unsaved_hint'),
+      confirmLabel: t('common.discard_changes'),
+      tone: 'danger',
+    })
+  }, [dirty, saving])
+
+  useEffect(() => {
+    if (!closeGuardRef) return
+    closeGuardRef.current = confirmClose
+    return () => { closeGuardRef.current = null }
+  }, [closeGuardRef, confirmClose])
+
   const signatureRoving = useRovingRadio(
     signatures.map((signature) => signature.id),
     defaultSignatureId ?? '',
@@ -195,6 +249,23 @@ export function AccountSettingsPage({ accountId, onBack }: { accountId: string; 
     setVacationEnd(vacationInputValue(vacation.end))
     setVacationSubject(vacation.subject)
     setVacationBody(vacation.body)
+    setBaseline(serializeSettingsDraft({
+      displayName: account.displayName,
+      replyTo: account.settings.replyTo ?? '',
+      signatures: normalized.signatures.map((signature) => ({
+        ...signature,
+        name: signature.name || t('email.signatures.untitled'),
+      })),
+      defaultSignatureId: normalized.defaultId,
+      agentPrompt: account.settings.agentSystemPrompt ?? '',
+      autoDraft: account.settings.autoDraft ?? true,
+      focusedInbox: account.settings.focusedInbox !== false,
+      vacationEnabled: vacation.enabled,
+      vacationStart: vacationInputValue(vacation.start),
+      vacationEnd: vacationInputValue(vacation.end),
+      vacationSubject: vacation.subject,
+      vacationBody: vacation.body,
+    }))
     if (conflictRef.current) conflictRef.current = false
     else setError(null)
   }, [account?.id, account?.updatedAt])
@@ -290,6 +361,7 @@ export function AccountSettingsPage({ accountId, onBack }: { accountId: string; 
         settings,
         expectedUpdatedAt: Date.parse(account.updatedAt),
       })
+      setBaseline(currentSnapshot)
       useUi.getState().toast({ title: t('email.settings.saved'), tone: 'success' })
     } catch (reason) {
       if (reason instanceof ApiError ? reason.isConflict : Boolean(reason && typeof reason === 'object' && 'status' in reason && reason.status === 409)) {
@@ -372,7 +444,8 @@ export function AccountSettingsPage({ accountId, onBack }: { accountId: string; 
     return t('email.settings.auto_draft_skipped_other')
   })()
   const activeSection = EMAIL_SETTINGS_SECTIONS.find((entry) => entry.id === section) ?? EMAIL_SETTINGS_SECTIONS[0]!
-  const closeSettings = (): void => {
+  const closeSettings = async (): Promise<void> => {
+    if (!(await confirmClose())) return
     if (onBack) onBack()
     else navigateToPath(emailFolderPath(account.id, 'inbox'))
   }
@@ -435,7 +508,7 @@ export function AccountSettingsPage({ accountId, onBack }: { accountId: string; 
           <Button size="sm" icon={<Save size={14} />} loading={saving} onClick={() => { void save() }}>
             {t('email.settings.save')}
           </Button>
-          <IconButton label={t('common.close')} size="sm" onClick={closeSettings}>
+          <IconButton label={t('common.close')} size="sm" onClick={() => { void closeSettings() }} disabled={saving}>
             <X size={15} />
           </IconButton>
         </header>

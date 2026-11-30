@@ -207,6 +207,23 @@ describe('the rules page', () => {
     expect(document.body.textContent).toContain('Invoices 2')
   })
 
+  it('asks before discarding unsaved rule edits', async () => {
+    view = harness()
+    await settle()
+    act(() => { buttonByLabel(t('email.rules.edit_named', { name: 'Invoices' })).click() })
+    change(inputFor(t('email.rules.name')), 'Unsaved rule')
+    await act(async () => { buttonByText(t('common.cancel')).click() })
+    await settle()
+    const confirmation = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')]
+      .find((dialog) => dialog.textContent?.includes(t('common.unsaved_title')))
+    expect(confirmation).toBeTruthy()
+    expect(inputFor(t('email.rules.name')).value).toBe('Unsaved rule')
+    await act(async () => { buttonByText(t('common.discard_changes'), confirmation!).click() })
+    await settle()
+    expect([...document.querySelectorAll('[role="dialog"]')].some((dialog) =>
+      dialog.textContent?.includes(t('email.rules.edit_named', { name: 'Invoices' })))).toBe(false)
+  })
+
   it('round-trips OR, NOT and stop controls with keyboard-focusable semantics', async () => {
     vi.mocked(api.email.listFilters).mockResolvedValue([{
       ...filter,
