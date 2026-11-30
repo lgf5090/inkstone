@@ -27,7 +27,7 @@ import {
   type CalendarView,
 } from '@dayflow/react'
 import { createDragPlugin } from '@dayflow/plugin-drag'
-import { createKeyboardShortcutsPlugin } from '@dayflow/plugin-keyboard-shortcuts'
+import { createKeyboardShortcutsPlugin, type KeyboardShortcutsService } from '@dayflow/plugin-keyboard-shortcuts'
 import { createLocalizationPlugin, zh } from '@dayflow/plugin-localization'
 import { createSidebarPlugin } from '@dayflow/plugin-sidebar'
 import { AlertTriangle, Menu as MenuIcon } from 'lucide-react'
@@ -77,6 +77,7 @@ import { CalendarPrintSheet } from './CalendarPrintSheet'
 import { CalendarBatchDialog } from './CalendarBatchDialog'
 import { batchColorUpdates, batchMoveUpdates } from './batch'
 import { nextEventSelection, type EventSelectionModifiers } from './event-selection'
+import { calendarOverlayOpen, calendarShortcutsBlocked } from './keyboard-scope'
 import { buildPrintSheet, printCalendarSheet, printPeriod } from './print'
 import { observeViewSwitcher } from './view-switcher-a11y'
 import type { PrintSheet } from './print'
@@ -242,8 +243,21 @@ function singleInstanceKeyboardPlugin(
       const previous = holder[KEYBOARD_CLEANUP]
       if (typeof previous === 'function') previous()
       const cleanup = plugin.install(app)
+      const shortcuts = plugin.api as KeyboardShortcutsService | undefined
+      const sync = (event?: KeyboardEvent): void => {
+        const blocked = calendarShortcutsBlocked(document.activeElement, calendarOverlayOpen())
+        if (blocked) shortcuts?.disable()
+        else shortcuts?.enable()
+        if (event?.key === 'Tab' && !blocked) event.stopImmediatePropagation()
+      }
+      const onKeyDown = (event: KeyboardEvent): void => sync(event)
+      const onFocus = (): void => sync()
+      window.addEventListener('keydown', onKeyDown, true)
+      document.addEventListener('focusin', onFocus, true)
       holder[KEYBOARD_CLEANUP] = typeof cleanup === 'function' ? cleanup : null
       return () => {
+        window.removeEventListener('keydown', onKeyDown, true)
+        document.removeEventListener('focusin', onFocus, true)
         if (holder[KEYBOARD_CLEANUP] === cleanup) holder[KEYBOARD_CLEANUP] = null
         if (typeof cleanup === 'function') cleanup()
       }
