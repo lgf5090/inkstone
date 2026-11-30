@@ -1,10 +1,10 @@
 # 数据库 Studio 深度审查与整改计划
 
-> 审查基准：`3f1f02c909b08358c13fe6b8b6c5d29670f82476`  
-> 分支：`fix/database-studio-remediation`  
-> 审查日期：2026-11-29  
-> 文档状态：**Phase 0 安全与数据止损进行中**  
-> 适用范围：`src/client/features/development/database/**`、`src/worker/development/database/**`、`src/worker/routes/development-database.ts`、`src/shared/development/database/**`、相关 Assistant/MCP 集成及 `tests/development-database*`。  
+> 审查基准：`3f1f02c909b08358c13fe6b8b6c5d29670f82476`
+> 分支：`fix/database-studio-remediation`
+> 审查日期：2026-11-29
+> 文档状态：**全部文档任务完成；真实 D1/Turso 与实体读屏验收 BLOCKED**
+> 适用范围：`src/client/features/development/database/**`、`src/worker/development/database/**`、`src/worker/routes/development-database.ts`、`src/shared/development/database/**`、相关 Assistant/MCP 集成及 `tests/development-database*`。
 > 续做规则：每次只推进一个任务 ID；完成后补充验证证据、提交号和状态；未验证不得标记 `DONE`。
 
 ---
