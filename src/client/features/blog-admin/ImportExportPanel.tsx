@@ -71,7 +71,7 @@ export function ImportExportPanel() {
         <AdminCard className="p-4">
           <h2 className="text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">{t('blog.admin.import')}</h2>
           <p className="mt-1 text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('blog.admin.import_hint')}</p>
-          <input ref={inputRef} type="file" accept="application/json,.json" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importData(file) }} />
+          <input ref={inputRef} type="file" accept="application/json,.json" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importData(file) }} />
           <Button size="sm" icon={<Upload size={13} />} loading={importing} onClick={() => inputRef.current?.click()} className="mt-3">{t('blog.admin.import_json')}</Button>
           {report && <p role="status" className="mt-2 text-[length:var(--text-11-5)] text-[var(--success)]">{report}</p>}
         </AdminCard>

@@ -35,14 +35,16 @@ export function MenusPanel() {
     setLinks(navLinks(settings.data))
   }, [settings.data])
 
-  const save = async (next: NavLink[]) => {
+  const save = async (next: NavLink[]): Promise<boolean> => {
     setBusy(true)
     try {
       await api.blog.settings.patch('nav', { links: next })
       setLinks(next)
       toast({ title: t('blog.admin.saved'), tone: 'success' })
+      return true
     } catch (error) {
       toast({ title: t('blog.admin.save_failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' })
+      return false
     } finally {
       setBusy(false)
     }
@@ -62,7 +64,7 @@ export function MenusPanel() {
     setHref(link.href)
   }
 
-  const submit = () => {
+  const submit = async () => {
     const cleanLabel = label.trim()
     const cleanHref = href.trim()
     if (!cleanLabel || !validHref(cleanHref) || !editing) return
@@ -78,8 +80,7 @@ export function MenusPanel() {
       else children[editing.index] = { ...children[editing.index], label: cleanLabel, href: cleanHref }
       next[editing.parentIndex] = { ...parent, children }
     }
-    setEditing(null)
-    void save(next)
+    if (await save(next)) setEditing(null)
   }
 
   const move = (index: number, delta: number) => {
