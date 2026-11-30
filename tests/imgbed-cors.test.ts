@@ -8,6 +8,7 @@ import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import { imgbedUploadRoutes } from '../src/worker/imgbed/upload-routes'
 import { saveSettingsGroup } from '../src/worker/imgbed/store'
 import { parseSecuritySettings } from '../src/shared/imgbed/settings'
+import { createApp } from '../src/worker/app'
 import type { AppBindings } from '../src/worker/env'
 
 async function setup() {
@@ -30,6 +31,16 @@ describe('imgbed client CORS', () => {
     expect(allowed.headers.get('access-control-allow-headers')).toContain('authorization')
     const denied = await app.request('/api/imgbed/upload', { method: 'OPTIONS', headers: { Origin: 'https://untrusted.example' } }, env)
     expect(denied.headers.get('access-control-allow-origin')).toBeNull()
+  })
+
+  it('keeps preflight working when mounted in the complete Worker app', async () => {
+    const { env } = await setup()
+    const app = createApp()
+    const response = await app.request('/api/imgbed/upload', {
+      method: 'OPTIONS', headers: { Origin: 'app://obsidian.md', 'Access-Control-Request-Method': 'POST' },
+    }, env)
+    expect(response.status).toBe(204)
+    expect(response.headers.get('access-control-allow-origin')).toBe('app://obsidian.md')
   })
 
   it('keeps same-origin requests working and validates origin entries', async () => {

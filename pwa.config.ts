@@ -287,6 +287,7 @@ function serviceWorkerSource(buildId: string, coreUrls: string[], allUrls: strin
 	const CACHE_META_URL = '/.inkstone-cache-meta'
 	const MANIFEST_META_PREFIX = '/.inkstone-offline-manifest/'
 	const CURRENT_MANIFEST_URL = MANIFEST_META_PREFIX + BUILD_ID
+	const NAVIGATION_NETWORK_TIMEOUT_MS = 1500
 	const NETWORK_ONLY_EXACT_PATHS = ['/authorize', '/mcp']
 	const NETWORK_ONLY_PATH_PREFIXES = ['/api/', '/authorize/', '/mcp/', '/oauth/', '/.well-known/']
 	// One tag for every Inkstone push, which is what keeps five schedules from leaving five notices in the
@@ -482,20 +483,28 @@ self.addEventListener('fetch', (event) => {
   // live in a cache named after the build that wrote them, and the activate step deletes every older one, so
   // cache-first cannot outlive a deploy by more than one reload.
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request).catch(async () => {
-        try {
-          const shell = await caches.open(SHELL_CACHE)
-          const cached = await shell.match('/index.html')
-          // No cached shell is a real answer with nothing to give, not a page to dress up: the browser
-          // shows its own offline notice, which is true, instead of a blank document from a cache that
-          // was never filled.
-          return cached || Response.error()
-        } catch {
-          return Response.error()
-        }
-      }),
-    )
+    event.respondWith((async () => {
+      const controller = new AbortController()
+      const timeout = setTimeout(() => controller.abort(), NAVIGATION_NETWORK_TIMEOUT_MS)
+      try {
+        const response = await fetch(request, { signal: controller.signal, redirect: 'follow' })
+        if (response.ok) return response
+      } catch {
+        // Offline navigations may hang instead of rejecting, so the cached shell is the bounded fallback.
+      } finally {
+        clearTimeout(timeout)
+      }
+      try {
+        const shell = await caches.open(SHELL_CACHE)
+        const cached = await shell.match('/index.html')
+        // Cache entries can carry a redirected response flag that navigation requests in manual mode reject.
+        return cached
+          ? new Response(cached.body, { status: cached.status, statusText: cached.statusText, headers: cached.headers })
+          : Response.error()
+      } catch {
+        return Response.error()
+      }
+    })())
     return
   }
 

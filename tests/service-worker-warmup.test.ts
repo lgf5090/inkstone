@@ -1,26 +1,29 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { inkstonePwa } from '../pwa.config'
 
 const ORIGIN = 'https://note.test'
 
-type FakeInit = { status?: number; headers?: Record<string, string> }
+type FakeInit = { status?: number; headers?: Record<string, string>; redirected?: boolean }
 
 class FakeResponse {
   readonly body: string
   readonly status: number
   readonly ok: boolean
+  readonly redirected: boolean
   readonly headers: Headers
 
   constructor(body: string, init: FakeInit = {}) {
     this.body = body
     this.status = init.status ?? 200
     this.ok = this.status >= 200 && this.status < 300
+    this.redirected = init.redirected ?? false
     this.headers = new Headers(init.headers ?? {})
   }
 
   clone() {
     return new FakeResponse(this.body, {
       status: this.status,
+      redirected: this.redirected,
       headers: Object.fromEntries(this.headers.entries()),
     })
   }
@@ -177,12 +180,14 @@ function bootServiceWorker(options: {
   documents?: string[]
   poisoned?: Array<{ cache: string, path: string }>
   responses?: Record<string, FakeResponse>
+  hanging?: string[]
 } = {}) {
   const listeners = new Map<string, Array<(event: never) => void>>()
   const statuses: Array<Record<string, unknown>> = []
   const fetched: string[] = []
   const caches = new FakeCacheStorage()
   const failing = new Set(options.failing ?? [])
+  const hanging = new Set(options.hanging ?? [])
   const errors = new Set(options.errors ?? [])
   const documents = new Set(options.documents ?? [])
   if (options.previousShell) caches.maps.set('inkstone-shell-previous', new FakeCache())
@@ -195,9 +200,12 @@ function bootServiceWorker(options: {
     caches.open = async () => { throw new Error('cache storage unavailable') }
   }
 
-  const fetchImpl = async (input: unknown) => {
+  const fetchImpl = async (input: unknown, init?: { signal?: AbortSignal }) => {
     const path = toPath(input)
     fetched.push(path)
+    if (hanging.has(path)) return new Promise<FakeResponse>((_, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
+    })
     if (failing.has(path)) throw new TypeError('Failed to fetch')
     if (errors.has(path)) return new FakeResponse('', { status: 503 })
     if (documents.has(path)) return documentResponse()
@@ -235,10 +243,10 @@ function bootServiceWorker(options: {
 
   const install = () => dispatch('install', () => ({}))
   const message = (data: Record<string, unknown>) => dispatch('message', () => ({ data }))
-  const requestPath = async (path: string) => {
+  const requestPath = async (path: string, mode = 'cors') => {
     let respondWith: Promise<unknown> | null = null
     await dispatch('fetch', () => ({
-      request: { method: 'GET', url: ORIGIN + path, mode: 'cors' },
+      request: { method: 'GET', url: ORIGIN + path, mode },
       respondWith: (promise: Promise<unknown>) => { respondWith = promise },
     }))
     if (!respondWith) throw new Error(`the worker answered nothing for ${path}`)
@@ -352,6 +360,42 @@ it('reports an error state when the cache layer fails, without rejecting', async
   await expect(worker.message({ type: 'WARM_OFFLINE_CACHE' })).resolves.toHaveLength(1)
   expect(worker.statuses.at(-1)?.status).toBe('error')
   expect(worker.statuses.at(-1)?.type).toBe('OFFLINE_CACHE_STATUS')
+})
+
+it('falls back to a fresh cached-shell response for failed and non-OK deep-link navigations', async () => {
+  const worker = bootServiceWorker({
+    failing: ['/imgbed/help/keyboard-shortcuts'],
+    errors: ['/imgbed/help/unavailable'],
+    responses: {
+      [ORIGIN + '/index.html']: new FakeResponse(APP_DOCUMENT, {
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+        redirected: true,
+      }),
+    },
+  })
+  await worker.install()
+  const offline = await worker.requestPath('/imgbed/help/keyboard-shortcuts', 'navigate') as FakeResponse
+  expect(await offline.text()).toBe(APP_DOCUMENT)
+  expect(offline.redirected).toBe(false)
+
+  const unavailable = await worker.requestPath('/imgbed/help/unavailable', 'navigate') as FakeResponse
+  expect(await unavailable.text()).toBe(APP_DOCUMENT)
+
+  const online = await worker.requestPath('/imgbed/help/online', 'navigate') as FakeResponse
+  expect(await online.text()).toBe('body:/imgbed/help/online')
+})
+
+it('bounds a hung deep-link navigation and serves the cached shell', async () => {
+  const worker = bootServiceWorker({ hanging: ['/imgbed/help/keyboard-shortcuts'] })
+  await worker.install()
+  vi.useFakeTimers()
+  try {
+    const response = worker.requestPath('/imgbed/help/keyboard-shortcuts', 'navigate') as Promise<FakeResponse>
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(await (await response).text()).toBe('body:/index.html')
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 it('caches the shell before anything else so a first visit can boot offline', async () => {
