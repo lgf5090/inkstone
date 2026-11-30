@@ -7,7 +7,7 @@
  * recent row and the same pinyin matching), so a reader who picked 🏠 for a folder can pick it here
  * and find it the same way.
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { t, useLocale } from '../../lib/i18n'
@@ -25,12 +25,26 @@ import { LIST_ICON_GROUPS, ListIcon } from './list-icons'
 
 const EMOJI_LIMIT = 120
 
-function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+function TabButton({ active, onClick, children, id, controls, tabIndex, buttonRef, tab }: {
+  active: boolean
+  onClick: () => void
+  children: React.ReactNode
+  id: string
+  controls: string
+  tabIndex: number
+  buttonRef: (node: HTMLButtonElement | null) => void
+  tab: 'icons' | 'emoji'
+}) {
   return (
     <button
+      ref={buttonRef}
       type="button"
       role="tab"
+      id={id}
       aria-selected={active}
+      aria-controls={controls}
+      tabIndex={tabIndex}
+      data-tab={tab}
       onClick={onClick}
       className={cn(
         'min-h-9 rounded-[var(--r-sm)] px-2.5 text-[length:var(--text-12)] transition-colors',
@@ -74,6 +88,19 @@ export function ListIconPicker({ value, onChange }: {
   onChange: (icon: string | null) => void
 }) {
   const [tab, setTab] = useState<'icons' | 'emoji'>('icons')
+  const panelId = useId()
+  const tabRefs = useRef<Record<'icons' | 'emoji', HTMLButtonElement | null>>({ icons: null, emoji: null })
+  const onTabKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+    event.preventDefault()
+    const tabs = ['icons', 'emoji'] as const
+    const current = tabs.indexOf((event.target as HTMLElement).dataset.tab as 'icons' | 'emoji')
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+      : (current + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length
+    const target = tabs[next]!
+    setTab(target)
+    tabRefs.current[target]?.focus()
+  }
   const [query, setQuery] = useState('')
   const [catalog, setCatalog] = useState<readonly EmojiCategory[] | null>(null)
   const { recentIcons } = useFolderPreferences()
@@ -118,9 +145,9 @@ export function ListIconPicker({ value, onChange }: {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
-        <div role="tablist" aria-label={t('todo.list.icon_label')} className="flex gap-0.5 rounded-[var(--r-md)] bg-[var(--bg-inset)] p-0.5">
-          <TabButton active={tab === 'icons'} onClick={() => setTab('icons')}>{t('todo.icon.tab_icons')}</TabButton>
-          <TabButton active={tab === 'emoji'} onClick={() => setTab('emoji')}>{t('todo.icon.tab_emoji')}</TabButton>
+        <div role="tablist" aria-label={t('todo.list.icon_label')} onKeyDown={onTabKeyDown} className="flex gap-0.5 rounded-[var(--r-md)] bg-[var(--bg-inset)] p-0.5">
+          <TabButton id={`${panelId}-icons-tab`} controls={`${panelId}-icons-panel`} tab="icons" tabIndex={tab === 'icons' ? 0 : -1} buttonRef={(node) => { tabRefs.current.icons = node }} active={tab === 'icons'} onClick={() => setTab('icons')}>{t('todo.icon.tab_icons')}</TabButton>
+          <TabButton id={`${panelId}-emoji-tab`} controls={`${panelId}-emoji-panel`} tab="emoji" tabIndex={tab === 'emoji' ? 0 : -1} buttonRef={(node) => { tabRefs.current.emoji = node }} active={tab === 'emoji'} onClick={() => setTab('emoji')}>{t('todo.icon.tab_emoji')}</TabButton>
         </div>
         {tab === 'emoji' && (
           <label className="relative min-w-0 flex-1">
@@ -146,7 +173,7 @@ export function ListIconPicker({ value, onChange }: {
       </div>
 
       {tab === 'icons' ? (
-        <div className="flex max-h-64 flex-col gap-2 overflow-y-auto pr-0.5">
+        <div id={`${panelId}-icons-panel`} role="tabpanel" aria-labelledby={`${panelId}-icons-tab`} className="flex max-h-64 flex-col gap-2 overflow-y-auto pr-0.5">
           {LIST_ICON_GROUPS.map((group) => (
             <section key={group.id} aria-label={t(group.labelKey)}>
               <h4 className="px-0.5 pb-1 text-[length:var(--text-10-5)] font-medium uppercase tracking-[var(--tracking-label)] text-[var(--text-quaternary)]">
@@ -166,7 +193,7 @@ export function ListIconPicker({ value, onChange }: {
           ))}
         </div>
       ) : (
-        <div className="flex max-h-64 flex-col gap-2 overflow-y-auto pr-0.5">
+        <div id={`${panelId}-emoji-panel`} role="tabpanel" aria-labelledby={`${panelId}-emoji-tab`} className="flex max-h-64 flex-col gap-2 overflow-y-auto pr-0.5">
           {catalog === null && (
             <p className="px-1 py-6 text-center text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{t('todo.icon.loading')}</p>
           )}
