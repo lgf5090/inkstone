@@ -371,9 +371,9 @@ export function NavLinkEditor({ open, link, initial, defaultCategoryId, onClose 
           <Input value={title} onChange={(event) => setTitle(event.target.value)} data-autofocus placeholder="Example" />
         </Field>
         <Field label={t('nav.link.url')}>
-          <div className="flex items-center gap-2">
-            <Input value={url} onChange={(event) => updateUrl(event.target.value)} placeholder="https://example.com" className="min-w-0 flex-1" />
-            <Button size="sm" variant="secondary" icon={metadataBusy ? <Loader2 size={13} className="animate-spin" /> : <Globe2 size={13} />} onClick={() => void fetchMetadata()} disabled={!url.trim() || metadataBusy}>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <Input value={url} onChange={(event) => updateUrl(event.target.value)} placeholder="https://example.com" className="w-full min-w-0 sm:flex-1" />
+            <Button size="sm" variant="secondary" icon={metadataBusy ? <Loader2 size={13} className="animate-spin" /> : <Globe2 size={13} />} onClick={() => void fetchMetadata()} disabled={!url.trim() || metadataBusy} className="self-end sm:self-auto">
               {t('nav.link.metadata_fetch')}
             </Button>
           </div>
@@ -382,7 +382,7 @@ export function NavLinkEditor({ open, link, initial, defaultCategoryId, onClose 
           label={t('nav.link.icon')}
           hint={iconBroken && iconPreview ? <span role="status">{t('nav.link.icon_broken')}</span> : undefined}
         >
-          <div className="flex items-center gap-2">
+          <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
             <div className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
               {iconPreview && !iconBroken ? (
                 <img src={iconPreview} alt="" className="size-full object-contain" referrerPolicy="no-referrer" onError={() => setIconBroken(true)} />
@@ -390,17 +390,19 @@ export function NavLinkEditor({ open, link, initial, defaultCategoryId, onClose 
                 <span className="flex size-full items-center justify-center bg-[var(--bg-hover)] text-[length:var(--text-11)] font-semibold text-[var(--text-secondary)]">{initialFor(title, url)}</span>
               )}
             </div>
-            <Input value={icon} onChange={(event) => { setIcon(event.target.value); setIconBroken(false) }} placeholder="https://example.com/icon.png" className="min-w-0 flex-1" />
-            <IconButton label={t('nav.link.icon_fetch')} onClick={() => void fetchIcon(true)} disabled={!url.trim() || iconBusy !== null}>
-              {iconBusy === 'fetch' ? <Loader2 size={14} className="animate-spin" /> : <Wand2 size={14} />}
-            </IconButton>
-            <IconButton label={t('nav.link.icon_detect')} onClick={() => void detectLogo()} disabled={!url.trim() || iconBusy !== null}>
-              {iconBusy === 'detect' ? <Loader2 size={14} className="animate-spin" /> : <ImagePlus size={14} />}
-            </IconButton>
-            <IconButton label={t('nav.link.icon_upload')} onClick={() => fileRef.current?.click()} disabled={iconBusy !== null}>
-              {iconBusy === 'upload' ? <Loader2 size={14} className="animate-spin" /> : <ImagePlus size={14} />}
-            </IconButton>
-            {icon && <IconButton label={t('nav.link.icon_clear')} onClick={() => setIcon('')}><X size={14} /></IconButton>}
+            <Input value={icon} onChange={(event) => { setIcon(event.target.value); setIconBroken(false) }} placeholder="https://example.com/icon.png" className="w-full min-w-0" />
+            <div className="col-span-3 flex justify-end gap-1 sm:col-span-1">
+              <IconButton label={t('nav.link.icon_fetch')} onClick={() => void fetchIcon(true)} disabled={!url.trim() || iconBusy !== null}>
+                {iconBusy === 'fetch' ? <Loader2 size={14} className="animate-spin" /> : <Wand2 size={14} />}
+              </IconButton>
+              <IconButton label={t('nav.link.icon_detect')} onClick={() => void detectLogo()} disabled={!url.trim() || iconBusy !== null}>
+                {iconBusy === 'detect' ? <Loader2 size={14} className="animate-spin" /> : <ImagePlus size={14} />}
+              </IconButton>
+              <IconButton label={t('nav.link.icon_upload')} onClick={() => fileRef.current?.click()} disabled={iconBusy !== null}>
+                {iconBusy === 'upload' ? <Loader2 size={14} className="animate-spin" /> : <ImagePlus size={14} />}
+              </IconButton>
+              {icon && <IconButton label={t('nav.link.icon_clear')} onClick={() => setIcon('')}><X size={14} /></IconButton>}
+            </div>
             <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/x-icon" className="hidden" onChange={(event) => void upload(event.target.files?.[0] ?? null)} />
           </div>
           <Checkbox checked={autoFetch} onChange={setAutoFetch} label={t('nav.link.auto_icon')} />
