@@ -8,6 +8,11 @@ export const BlogHeadingSchema = z.object({
   html: z.string().max(8000).optional(),
 })
 
+export const BlogAssetUrlSchema = z.string().min(1).max(2000).refine((value) => {
+  if (/^https?:\/\//i.test(value)) return true
+  return value.startsWith('/') && !value.startsWith('//')
+}, 'Asset URLs must be public http(s) or site-relative paths')
+
 export const BlogSnapshotSchema = z.object({
   version: z.literal(1),
   rendererVersion: z.string().min(1).max(200),
@@ -26,7 +31,7 @@ export const BlogSnapshotSchema = z.object({
       z.object({
         attachmentId: z.string().max(200).optional(),
         blogAssetId: z.string().max(200).optional(),
-        url: z.string().min(1).max(2000),
+        url: BlogAssetUrlSchema,
         filename: z.string().max(500).optional(),
         mime: z.string().max(200).optional(),
         size: z.number().int().nonnegative().max(1024 * 1024 * 1024).optional(),
@@ -36,7 +41,7 @@ export const BlogSnapshotSchema = z.object({
     )
     .max(500),
   wikiLinks: z
-    .array(z.object({ target: z.string().min(1).max(500), slug: z.string().max(500).nullable() }))
+    .array(z.object({ target: z.string().min(1).max(500), slug: z.string().max(200).regex(/^[A-Za-z0-9_-]+$/).nullable() }))
     .max(2000),
   settings: z.object({
     locale: z.string().min(1).max(32),

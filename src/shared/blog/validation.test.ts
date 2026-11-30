@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { BlogSettingPatchSchema } from './validation'
+import { BlogAssetUrlSchema, BlogSettingPatchSchema } from './validation'
+
+describe('blog asset URL validation', () => {
+  it('allows public and site-relative URLs', () => {
+    expect(BlogAssetUrlSchema.safeParse('https://example.com/a.png').success).toBe(true)
+    expect(BlogAssetUrlSchema.safeParse('/api/blog/assets/a1').success).toBe(true)
+  })
+
+  it('rejects script and protocol-relative URLs', () => {
+    expect(BlogAssetUrlSchema.safeParse('javascript:alert(1)').success).toBe(false)
+    expect(BlogAssetUrlSchema.safeParse('//evil.example/a.png').success).toBe(false)
+  })
+})
 
 describe('blog setting patch validation', () => {
   it('accepts a settings group object', () => {

@@ -470,22 +470,6 @@ export const BLOG_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_blog_preview_tokens_hash
      ON blog_preview_tokens(token_hash)`,
 
-  `CREATE TABLE IF NOT EXISTS blog_tasks (
-    id TEXT NOT NULL,
-    user_id TEXT NOT NULL,
-    type TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'pending',
-    payload TEXT NOT NULL DEFAULT '{}',
-    progress INTEGER NOT NULL DEFAULT 0,
-    error TEXT,
-    created_at INTEGER NOT NULL,
-    started_at INTEGER,
-    finished_at INTEGER,
-    PRIMARY KEY (user_id, id)
-  )`,
-  `CREATE INDEX IF NOT EXISTS idx_blog_tasks_user_status
-     ON blog_tasks(user_id, status, created_at DESC)`,
-
   `CREATE TABLE IF NOT EXISTS blog_visit_daily (
     user_id TEXT NOT NULL,
     day TEXT NOT NULL,
@@ -621,7 +605,6 @@ export const BLOG_REQUIRED_TABLES = [
   'blog_post_assets',
   'blog_redirects',
   'blog_preview_tokens',
-  'blog_tasks',
   'blog_visit_daily',
   'blog_visit_visitors',
   'blog_audit',
@@ -662,7 +645,6 @@ export const BLOG_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> 
   blog_post_assets: ['user_id', 'post_id', 'asset_id', 'source_ref', 'created_at'],
   blog_redirects: ['user_id', 'from_slug', 'to_slug', 'status', 'created_at'],
   blog_preview_tokens: ['token_hash', 'user_id', 'post_id', 'expires_at', 'created_at', 'used_at', 'revoked_at'],
-  blog_tasks: ['id', 'user_id', 'type', 'status', 'payload', 'progress', 'error', 'created_at', 'started_at', 'finished_at'],
   blog_visit_daily: ['user_id', 'day', 'views', 'visitors'],
   blog_visit_visitors: ['user_id', 'day', 'visitor_hash', 'created_at'],
   blog_audit: ['id', 'user_id', 'action', 'entity', 'entity_id', 'detail', 'created_at'],
@@ -721,7 +703,6 @@ export const BLOG_REQUIRED_INDEXES = [
   'idx_blog_post_assets_asset',
   'idx_blog_preview_tokens_expiry',
   'idx_blog_preview_tokens_hash',
-  'idx_blog_tasks_user_status',
   'idx_blog_audit_user_created',
   'idx_blog_comments_post',
   'idx_blog_comments_status',

@@ -17,7 +17,6 @@ import { BLOG_RENDERER_VERSION } from '@shared/blog/renderer'
 import { useMusicPlayer, selectCurrentTrack } from '../client/features/music/store/player'
 import { setMusicLibraryIntegration, setMusicSourceOverrides } from '../client/features/music/player/source-overrides'
 import { FloatingMusicPlayer } from '../client/features/music/components/FloatingMusicPlayer'
-import { useMusicSettings } from '../client/features/music/store/settings'
 import { useMusicLibrary } from '../client/features/music/store/library'
 import { initI18nForReading } from '../client/lib/i18n'
 
@@ -298,7 +297,6 @@ async function mountFloating(options: BlogMusicMountOptions): Promise<BlogMusicH
   const sources = Object.fromEntries(tracks.map((track, index) => [track.id, options.music.tracks[index]!.source]))
   setMusicSourceOverrides(sources)
   setMusicLibraryIntegration(false)
-  useMusicSettings.setState({ serverStatus: 'error' })
   useMusicLibrary.setState({ status: 'ready' })
   if (!initialized) {
     const player = useMusicPlayer.getState()

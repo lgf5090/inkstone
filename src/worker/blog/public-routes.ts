@@ -35,6 +35,7 @@ import { renderSVG } from 'uqr'
 import { getPublishedPage, listPublishedPages } from './pages'
 import { sanitizeBlogHtml } from './sanitize'
 import { canReadBlogAsset } from './asset-access'
+import { BLOG_PUBLIC_POST_SQL } from './visibility'
 import { listPublicCollection } from './collections'
 import { blogAuthorPage } from './author'
 import { readBlogPreview } from './preview'
@@ -598,8 +599,8 @@ blogPublicRoutes.get('/categories', async (c) => {
       `SELECT c.id, c.name, c.slug, c.description, c.position, COUNT(p.id) AS count
        FROM blog_categories c
        LEFT JOIN blog_posts p ON p.category_id = c.id AND p.user_id = c.user_id
-         AND p.status IN ('published','scheduled') AND p.deleted_at IS NULL AND p.encrypted = 0
-         AND p.published_at IS NOT NULL AND p.published_at <= (strftime('%s','now') * 1000)
+         AND ${BLOG_PUBLIC_POST_SQL} AND p.encrypted = 0
+         AND p.published_at <= (strftime('%s','now') * 1000)
        WHERE c.user_id = ?1
        GROUP BY c.id
        ORDER BY c.position, c.name`,
@@ -617,8 +618,8 @@ blogPublicRoutes.get('/tags', async (c) => {
        FROM blog_tags t
        LEFT JOIN blog_post_tags pt ON pt.tag_id = t.id AND pt.user_id = t.user_id
        LEFT JOIN blog_posts p ON p.id = pt.post_id AND p.user_id = pt.user_id
-         AND p.status IN ('published','scheduled') AND p.deleted_at IS NULL AND p.encrypted = 0
-         AND p.published_at IS NOT NULL AND p.published_at <= (strftime('%s','now') * 1000)
+         AND ${BLOG_PUBLIC_POST_SQL} AND p.encrypted = 0
+         AND p.published_at <= (strftime('%s','now') * 1000)
        WHERE t.user_id = ?1
        GROUP BY t.id
        ORDER BY t.position, t.name`,
@@ -636,8 +637,8 @@ blogPublicRoutes.get('/series', async (c) => {
               COUNT(p.id) AS count
        FROM blog_series s
        LEFT JOIN blog_posts p ON p.series_id = s.id AND p.user_id = s.user_id
-         AND p.status IN ('published','scheduled') AND p.deleted_at IS NULL AND p.encrypted = 0
-         AND p.published_at IS NOT NULL AND p.published_at <= (strftime('%s','now') * 1000)
+         AND ${BLOG_PUBLIC_POST_SQL} AND p.encrypted = 0
+         AND p.published_at <= (strftime('%s','now') * 1000)
        WHERE s.user_id = ?1
        GROUP BY s.id
        ORDER BY s.position, s.title`,
@@ -676,9 +677,9 @@ blogPublicRoutes.get('/calendar', async (c) => {
     .prepare(
       `SELECT p.slug, p.title, p.published_at AS publishedAt
        FROM blog_posts p
-       WHERE p.user_id = ?1 AND p.status IN ('published','scheduled') AND p.deleted_at IS NULL
+       WHERE p.user_id = ?1 AND ${BLOG_PUBLIC_POST_SQL}
          AND p.encrypted = 0
-         AND p.published_at IS NOT NULL AND p.published_at <= (strftime('%s','now') * 1000)
+         AND p.published_at <= (strftime('%s','now') * 1000)
        ORDER BY p.published_at ASC
        LIMIT 2000`,
     )

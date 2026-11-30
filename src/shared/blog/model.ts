@@ -603,7 +603,6 @@ export interface BlogAdminOverview {
   views: number
   moments: number
   albums: number
-  tasks: number
   commentsPending: number
   commentsApproved: number
   commentsSpam: number

@@ -15,6 +15,7 @@ import { BLOG_RENDERER_VERSION } from '@shared/blog/renderer'
 import { archiveBucket, BLOG_DEFAULT_TIME_ZONE, zonedYearRange } from '@shared/blog/time'
 import { rescheduledBlogPostStatus, syncedBlogPostStatus } from '@shared/blog/state'
 import { blogBatches } from '@shared/blog/limits'
+import { BLOG_PUBLIC_POST_SQL } from './visibility'
 
 const POST_COLUMNS = `p.id, p.user_id, p.note_id, p.slug, p.title, p.excerpt, p.description,
   p.cover_asset_id, p.category_id, p.series_id, p.series_order, p.status, p.pinned,
@@ -233,10 +234,7 @@ export async function listPublishedPostsFiltered(
   const offset = (Math.max(query.page ?? 1, 1) - 1) * safeLimit
   const where = [
     'p.user_id = ?',
-    "p.status IN ('published','scheduled')",
-    'p.deleted_at IS NULL',
-    "(p.status = 'published' OR p.render_key IS NOT NULL)",
-    'p.published_at IS NOT NULL',
+    BLOG_PUBLIC_POST_SQL,
     'p.published_at <= ?',
   ]
   const binds: unknown[] = [userId, Date.now()]
@@ -358,8 +356,7 @@ export async function findAdjacentPosts(
   const base = `SELECT ${POST_COLUMNS} FROM blog_posts p
     LEFT JOIN blog_categories c ON c.id = p.category_id AND c.user_id = p.user_id
     LEFT JOIN blog_series s ON s.id = p.series_id AND s.user_id = p.user_id
-    WHERE p.user_id = ? AND p.status IN ('published','scheduled') AND p.deleted_at IS NULL
-      AND (p.status = 'published' OR p.render_key IS NOT NULL)
+    WHERE p.user_id = ? AND ${BLOG_PUBLIC_POST_SQL}
       AND p.encrypted = 0
       AND p.published_at IS NOT NULL AND p.published_at <= ?`
   const [previous, next] = await Promise.all([
@@ -390,30 +387,24 @@ export async function searchPublishedPosts(
   const joins = `LEFT JOIN blog_categories c ON c.id = p.category_id AND c.user_id = p.user_id
     LEFT JOIN blog_series s ON s.id = p.series_id AND s.user_id = p.user_id`
   const where = `blog_post_search.user_id = ? AND blog_post_search MATCH ?
-    AND p.status IN ('published','scheduled') AND p.deleted_at IS NULL
+    AND ${BLOG_PUBLIC_POST_SQL}
     AND p.encrypted = 0
-    AND p.published_at IS NOT NULL AND p.published_at <= ?`
-  try {
-    const [rows, count] = await Promise.all([
-      db.prepare(`SELECT ${POST_COLUMNS} FROM blog_post_search
-        JOIN blog_posts p ON p.id = blog_post_search.post_id AND p.user_id = blog_post_search.user_id
-        ${joins}
-        WHERE ${where}
-        ORDER BY rank LIMIT ? OFFSET ?`)
-        .bind(userId, match, Date.now(), safeLimit, offset)
-        .all<BlogPostWithNames>(),
-      db.prepare(`SELECT COUNT(*) AS total FROM blog_post_search
-        JOIN blog_posts p ON p.id = blog_post_search.post_id AND p.user_id = blog_post_search.user_id
-        WHERE ${where}`)
-        .bind(userId, match, Date.now())
-        .first<{ total: number }>(),
-    ])
-    return { rows: rows.results, total: count?.total ?? 0, engine: 'fts' }
-  } catch (error) {
-    console.warn('[inkstone] blog search fell back to LIKE:', error)
-    const fallback = await listPublishedPostsFiltered(db, userId, { q: rawQuery, page, limit: safeLimit, excludeEncrypted: true })
-    return { ...fallback, engine: 'like' }
-  }
+    AND p.published_at <= ?`
+  const [rows, count] = await Promise.all([
+    db.prepare(`SELECT ${POST_COLUMNS} FROM blog_post_search
+      JOIN blog_posts p ON p.id = blog_post_search.post_id AND p.user_id = blog_post_search.user_id
+      ${joins}
+      WHERE ${where}
+      ORDER BY rank LIMIT ? OFFSET ?`)
+      .bind(userId, match, Date.now(), safeLimit, offset)
+      .all<BlogPostWithNames>(),
+    db.prepare(`SELECT COUNT(*) AS total FROM blog_post_search
+      JOIN blog_posts p ON p.id = blog_post_search.post_id AND p.user_id = blog_post_search.user_id
+      WHERE ${where}`)
+      .bind(userId, match, Date.now())
+      .first<{ total: number }>(),
+  ])
+  return { rows: rows.results, total: count?.total ?? 0, engine: 'fts' }
 }
 
 export async function findPublishedPost(
@@ -428,9 +419,8 @@ export async function findPublishedPost(
        LEFT JOIN notes n ON n.id = p.note_id AND n.user_id = p.user_id
        LEFT JOIN blog_categories c ON c.id = p.category_id AND c.user_id = p.user_id
        LEFT JOIN blog_series s ON s.id = p.series_id AND s.user_id = p.user_id
-       WHERE p.user_id = ?1 AND p.slug = ?2 AND p.status IN ('published','scheduled')
-         AND p.deleted_at IS NULL AND (p.status = 'published' OR p.render_key IS NOT NULL)
-         AND p.published_at IS NOT NULL AND p.published_at <= ?3`,
+       WHERE p.user_id = ?1 AND p.slug = ?2 AND ${BLOG_PUBLIC_POST_SQL}
+         AND p.published_at <= ?3`,
     )
     .bind(userId, slug, Date.now())
     .first<BlogPostWithNote>()
@@ -445,9 +435,9 @@ export async function findPublishedPostByPermalink(
   const row = await db
     .prepare(
       `SELECT p.slug FROM blog_posts p
-       WHERE p.user_id = ?1 AND p.permalink = ?2 AND p.status IN ('published','scheduled')
+       WHERE p.user_id = ?1 AND p.permalink = ?2 AND ${BLOG_PUBLIC_POST_SQL}
          AND p.encrypted = 0
-         AND p.deleted_at IS NULL AND p.published_at IS NOT NULL AND p.published_at <= ?3
+         AND p.published_at <= ?3
        LIMIT 1`,
     )
     .bind(userId, permalink, Date.now())
@@ -472,8 +462,8 @@ export async function findPublishedPostByAlias(
   const { results } = await db
     .prepare(
       `SELECT p.slug, p.permalink FROM blog_posts p
-       WHERE p.user_id = ?1 AND p.encrypted = 0 AND p.status IN ('published','scheduled')
-         AND p.deleted_at IS NULL AND p.published_at IS NOT NULL AND p.published_at <= ?2
+       WHERE p.user_id = ?1 AND p.encrypted = 0 AND ${BLOG_PUBLIC_POST_SQL}
+         AND p.published_at <= ?2
          AND p.alias IN (?3, ?4)
        ORDER BY p.published_at DESC, p.id DESC
        LIMIT 2`,
@@ -1000,7 +990,6 @@ export async function blogAdminOverview(
   views: number
   moments: number
   albums: number
-  tasks: number
   commentsPending: number
   commentsApproved: number
   commentsSpam: number
@@ -1023,7 +1012,6 @@ export async function blogAdminOverview(
             AND deleted_at IS NULL AND status IN ('published','scheduled')) AS views,
          (SELECT COUNT(*) FROM blog_moments WHERE user_id = ?1 AND deleted_at IS NULL) AS moments,
          (SELECT COUNT(*) FROM blog_albums WHERE user_id = ?1) AS albums,
-         (SELECT COUNT(*) FROM blog_tasks WHERE user_id = ?1 AND status IN ('pending','running')) AS tasks,
          (SELECT COUNT(*) FROM blog_comments WHERE user_id = ?1 AND status = 'pending' AND deleted_at IS NULL) AS commentsPending,
          (SELECT COUNT(*) FROM blog_comments WHERE user_id = ?1 AND status = 'approved' AND deleted_at IS NULL) AS commentsApproved,
          (SELECT COUNT(*) FROM blog_comments WHERE user_id = ?1 AND status = 'spam' AND deleted_at IS NULL) AS commentsSpam`,
@@ -1040,14 +1028,13 @@ export async function blogAdminOverview(
       views: number
       moments: number
       albums: number
-      tasks: number
       commentsPending: number
       commentsApproved: number
       commentsSpam: number
     }>()
   return row ?? {
     posts: 0, published: 0, drafts: 0, pending: 0, scheduled: 0, trash: 0, stale: 0, views: 0,
-    moments: 0, albums: 0, tasks: 0, commentsPending: 0, commentsApproved: 0, commentsSpam: 0,
+    moments: 0, albums: 0, commentsPending: 0, commentsApproved: 0, commentsSpam: 0,
   }
 }
 

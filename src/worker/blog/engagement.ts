@@ -1,5 +1,6 @@
 import type { BlogEngagementState, BlogSavedPost } from '@shared/blog/model'
 import { blogBatches } from '@shared/blog/limits'
+import { BLOG_PUBLIC_POST_SQL } from './visibility'
 import { sha256Hex } from '../lib/encoding'
 import { toBlogSummary, type BlogPostWithNames } from './store'
 
@@ -126,7 +127,7 @@ export async function listSavedPosts(
   const safeLimit = Math.min(Math.max(limit, 1), 50)
   const offset = (Math.max(page, 1) - 1) * safeLimit
   const where = `f.user_id = ?1 AND f.visitor_hash = ?2 AND p.encrypted = 0
-       AND p.status IN ('published','scheduled') AND p.deleted_at IS NULL
+       AND ${BLOG_PUBLIC_POST_SQL}
        AND p.published_at IS NOT NULL AND p.published_at <= ?3`
   const [rows, totalRow] = await Promise.all([
     db

@@ -4,6 +4,7 @@ import { ApiError } from '../lib/errors'
 import { readFormDataWithinLimit, readJson } from '../lib/request'
 import { requireAuth, requireOwner } from '../middleware/auth'
 import { BlogPublishSchema, BlogSettingPatchSchema } from '@shared/blog/validation'
+import { BLOG_RENDERER_VERSION } from '@shared/blog/renderer'
 import { BLOG_SETTING_KEYS } from '@shared/blog/settings'
 import { blogBatches } from '@shared/blog/limits'
 import {
@@ -85,7 +86,7 @@ blogAdminRoutes.use('*', requireAuth, requireOwner)
 const SNAPSHOT_BODY_LIMIT = 8 * 1024 * 1024
 
 function userId(c: Context<AppBindings>): string {
-  const id = c.get('userId') ?? c.get('user')?.id
+  const id = c.get('userId')
   if (!id) throw ApiError.unauthenticated()
   return id
 }
@@ -421,6 +422,7 @@ blogAdminRoutes.post('/posts/:noteId/publish', async (c) => {
   }
   const snapshot = parsed.data.snapshot
   if (snapshot.noteId !== noteId) throw ApiError.badRequest('The snapshot belongs to another note')
+  if (snapshot.rendererVersion !== BLOG_RENDERER_VERSION) throw ApiError.badRequest('The snapshot renderer version is not supported')
   const sanitized = sanitizeBlogHtml(snapshot.html)
   if (!sanitized.trim()) throw ApiError.badRequest('The snapshot contains no renderable HTML')
   const note = await noteFor(c, noteId)
@@ -429,6 +431,10 @@ blogAdminRoutes.post('/posts/:noteId/publish', async (c) => {
     const row = await publishPostSnapshot(c.env.DB, c.env.FILES, id, noteId, {
       ...snapshot,
       html: sanitized,
+      headings: snapshot.headings.map((heading) => ({
+        ...heading,
+        ...(heading.html ? { html: sanitizeBlogHtml(heading.html) } : {}),
+      })),
     })
     await recordBlogAudit(c.env.DB, id, 'post.publish', 'post', row.id, {
       slug: row.slug,

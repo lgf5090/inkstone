@@ -61,6 +61,7 @@ import {
   NAV_REQUIRED_TABLES,
   NAV_SCHEMA_STATEMENTS,
 } from '../nav/schema'
+import { BLOG_MIGRATION_204_STATEMENTS } from '../blog/migration-204'
 import {
   BLOG_ALL_SCHEMA_STATEMENTS,
   BLOG_COMMENT_SCHEMA_STATEMENTS,
@@ -3399,7 +3400,7 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
   },
   {
     version: 204,
-    statements: BLOG_ALL_SCHEMA_STATEMENTS,
+    statements: BLOG_MIGRATION_204_STATEMENTS,
   },
   {
     version: 205,
@@ -5716,6 +5717,10 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
       ...BLOG_PERFORMANCE_INDEX_STATEMENTS,
       ...BLOG_ALIAS_NORMALIZATION_STATEMENTS,
     ],
+  },
+  {
+    version: 523,
+    statements: [`DROP TABLE IF EXISTS blog_tasks`],
   },
 ]
 
