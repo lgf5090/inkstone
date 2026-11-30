@@ -1633,7 +1633,7 @@ export const useTodos = create<TodosState>((set, get) => ({
 
   // Typing is not a move: the address follows the text, but no extra back button is left behind for it.
   setQuery: (query) => {
-    set({ query })
+    set({ query, selectedIds: new Set<string>() })
     replaceTodoAddress(viewSelection(get()))
     scheduleListing(get)
   },
@@ -1661,13 +1661,13 @@ export const useTodos = create<TodosState>((set, get) => ({
   // does, and the listing is asked for again rather than re-sliced from the order it was read in.
   setSort: (sort) => {
     if (get().sort === sort) return
-    set({ sort })
+    set({ sort, selectedIds: new Set<string>() })
     pushTodoAddress(viewSelection(get()))
     void get().load()
   },
 
   setDueRange: ({ from, to }) => {
-    set({ dueFrom: from, dueTo: to })
+    set({ dueFrom: from, dueTo: to, selectedIds: new Set<string>() })
     pushTodoAddress(viewSelection(get()))
     void get().load()
   },
@@ -1676,7 +1676,7 @@ export const useTodos = create<TodosState>((set, get) => ({
   // takes the same history entry a date window does.
   setCompletedRange: ({ from, to }) => {
     if (get().completedFrom === from && get().completedTo === to) return
-    set({ completedFrom: from, completedTo: to })
+    set({ completedFrom: from, completedTo: to, selectedIds: new Set<string>() })
     pushTodoAddress(viewSelection(get()))
     void get().load()
   },

@@ -253,6 +253,23 @@ describe('entering selection', () => {
     expect(bar!.lastElementChild?.getAttribute('aria-label')).toBe(t('todo.batch.exit'))
   })
 
+  it('clears the mode when the listing question changes', async () => {
+    stubBreakpoint(true)
+    await render()
+
+    act(() => {
+      titleButton(view!.container, 'First').dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }),
+      )
+    })
+    expect(batchBar(view!.container)).not.toBeNull()
+
+    act(() => { useTodos.getState().setQuery('Second') })
+
+    expect(batchBar(view!.container)).toBeNull()
+    expect(useTodos.getState().selectedIds.size).toBe(0)
+  })
+
   it('clears the mode with Escape without opening a task', async () => {
     stubBreakpoint(true)
     await render()
