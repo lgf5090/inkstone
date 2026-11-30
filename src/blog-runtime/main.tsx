@@ -180,22 +180,27 @@ function applyReadingSettings(settings: Partial<BlogReadingSettings> | undefined
  * only their label, so they are recognised by it here. New labels mean a new entry, not a write:
  * the writer above is what makes the page safe.
  */
-const READ_ONLY_ACTIONS = new Set([
-  t('preview.kanban_new_item'),
-  t('preview.kanban_new_group'),
-  t('preview.kanban_rename_card'),
-  t('preview.kanban_new_view'),
-  t('preview.kanban_view_actions'),
-  t('preview.kanban_more_actions'),
-  t('common.undo'),
-  t('common.redo'),
-])
+function readOnlyActions(): Set<string> {
+  return new Set([
+    t('preview.kanban_new_item'),
+    t('preview.kanban_new_group'),
+    t('preview.kanban_rename_card'),
+    t('preview.kanban_new_view'),
+    t('preview.kanban_view_actions'),
+    t('preview.kanban_more_actions'),
+    t('common.undo'),
+    t('common.redo'),
+  ])
+}
 
-function hideWriteActions(root: HTMLElement): void {
-  for (const button of root.querySelectorAll<HTMLButtonElement>('.is-readonly button')) {
+function hideWriteActions(root: Element, actions = readOnlyActions()): void {
+  const buttons = root.matches('.is-readonly button')
+    ? [root as HTMLButtonElement]
+    : root.querySelectorAll<HTMLButtonElement>('.is-readonly button')
+  for (const button of buttons) {
     const text = (button.textContent ?? '').replace(/^\+\s*/, '').trim()
     const label = (button.getAttribute('aria-label') ?? '').trim()
-    if (READ_ONLY_ACTIONS.has(text) || READ_ONLY_ACTIONS.has(label)) button.style.display = 'none'
+    if (actions.has(text) || actions.has(label)) button.style.display = 'none'
   }
 }
 
@@ -492,7 +497,15 @@ async function mount(options: BlogReadingMountOptions): Promise<BlogReadingHandl
   )
   // Views are mounted asynchronously after the first paint, so a one-shot sweep would run before
   // the board has buttons to sweep.
-  hideObserver = new MutationObserver(() => hideWriteActions(options.container))
+  hideObserver = new MutationObserver((mutations) => {
+    const actions = readOnlyActions()
+    for (const mutation of mutations) {
+      for (const node of mutation.addedNodes) {
+        const element = node instanceof Element ? node : node.parentElement
+        if (element) hideWriteActions(element, actions)
+      }
+    }
+  })
   hideObserver.observe(options.container, { childList: true, subtree: true })
   const sweep = window.setTimeout(() => hideWriteActions(options.container), 600)
   return {

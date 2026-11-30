@@ -226,6 +226,17 @@ import { getLocale, t, translateApiError } from './i18n'
 
 export const CLIENT_ID = randomLocalId()
 
+const BLOG_SETTINGS_CACHE_MS = 5_000
+let blogSettingsCache: { data: BlogSettings; expiresAt: number } | null = null
+let blogSettingsInflight: Promise<BlogSettings> | null = null
+let blogSettingsEpoch = 0
+
+export function clearBlogSettingsCache(): void {
+  blogSettingsEpoch++
+  blogSettingsCache = null
+  blogSettingsInflight = null
+}
+
 /**
  * A list as the organizer page reads it: the shared shape plus where it sits.
  *
@@ -1069,9 +1080,27 @@ export const api = {
         body: {},
       }),
     settings: {
-      get: () => request<BlogSettings>('/api/blog/admin/settings'),
-      patch: (key: BlogSettingKey, value: unknown) =>
-        request<BlogSettings>('/api/blog/admin/settings', { method: 'PATCH', body: { key, value } }),
+      get: () => {
+        if (blogSettingsCache && blogSettingsCache.expiresAt > Date.now()) return Promise.resolve(blogSettingsCache.data)
+        if (blogSettingsInflight) return blogSettingsInflight
+        const epoch = blogSettingsEpoch
+        const task = request<BlogSettings>('/api/blog/admin/settings').then((data) => {
+          if (epoch === blogSettingsEpoch) blogSettingsCache = { data, expiresAt: Date.now() + BLOG_SETTINGS_CACHE_MS }
+          return data
+        }).finally(() => {
+          if (epoch === blogSettingsEpoch) blogSettingsInflight = null
+        })
+        blogSettingsInflight = task
+        return task
+      },
+      patch: (key: BlogSettingKey, value: unknown) => {
+        clearBlogSettingsCache()
+        const epoch = blogSettingsEpoch
+        return request<BlogSettings>('/api/blog/admin/settings', { method: 'PATCH', body: { key, value } }).then((data) => {
+          if (epoch === blogSettingsEpoch) blogSettingsCache = { data, expiresAt: Date.now() + BLOG_SETTINGS_CACHE_MS }
+          return data
+        })
+      },
     },
     musicLibrary: () => request<BlogMusicLibrarySummary>('/api/blog/admin/music/library'),
     comments: {
@@ -1214,6 +1243,9 @@ export const api = {
           method: 'POST',
           body: data,
           timeoutMs: 60_000,
+        }).then((result) => {
+          if (result.settings > 0) clearBlogSettingsCache()
+          return result
         }),
     },
     account: {

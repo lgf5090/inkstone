@@ -36,23 +36,23 @@ import { useSession } from '../../store/session'
 import { useUi } from '../../store/ui'
 import { AssistantDock } from '../chat/AssistantDock'
 import { useAdminResource, type BlogArticleContext } from './shared'
-import { DashboardPanel } from './DashboardPanel'
-import { CalendarPanel } from './CalendarPanel'
-import { PostsPanel } from './PostsPanel'
-import { MediaPanel } from './MediaPanel'
-import { CommentsPanel } from './CommentsPanel'
-import { NewsletterPanel } from './NewsletterPanel'
-import { PagesPanel } from './PagesPanel'
-import { TaxonomyPanel } from './TaxonomyPanel'
-import { CollectionsPanel } from './CollectionsPanel'
-import { MenusPanel } from './MenusPanel'
-import { WidgetsPanel } from './WidgetsPanel'
-import { RedirectsPanel } from './RedirectsPanel'
-import { ToolsPanel } from './ToolsPanel'
-import { ImportExportPanel } from './ImportExportPanel'
-import { AccountPanel } from './AccountPanel'
-import { SettingsPanel } from './SettingsPanel'
-import { FriendsAdminPanel } from './FriendsAdminPanel'
+const DashboardPanel = lazy(() => import('./DashboardPanel').then((module) => ({ default: module.DashboardPanel })))
+const CalendarPanel = lazy(() => import('./CalendarPanel').then((module) => ({ default: module.CalendarPanel })))
+const PostsPanel = lazy(() => import('./PostsPanel').then((module) => ({ default: module.PostsPanel })))
+const MediaPanel = lazy(() => import('./MediaPanel').then((module) => ({ default: module.MediaPanel })))
+const CommentsPanel = lazy(() => import('./CommentsPanel').then((module) => ({ default: module.CommentsPanel })))
+const NewsletterPanel = lazy(() => import('./NewsletterPanel').then((module) => ({ default: module.NewsletterPanel })))
+const PagesPanel = lazy(() => import('./PagesPanel').then((module) => ({ default: module.PagesPanel })))
+const TaxonomyPanel = lazy(() => import('./TaxonomyPanel').then((module) => ({ default: module.TaxonomyPanel })))
+const CollectionsPanel = lazy(() => import('./CollectionsPanel').then((module) => ({ default: module.CollectionsPanel })))
+const MenusPanel = lazy(() => import('./MenusPanel').then((module) => ({ default: module.MenusPanel })))
+const WidgetsPanel = lazy(() => import('./WidgetsPanel').then((module) => ({ default: module.WidgetsPanel })))
+const RedirectsPanel = lazy(() => import('./RedirectsPanel').then((module) => ({ default: module.RedirectsPanel })))
+const ToolsPanel = lazy(() => import('./ToolsPanel').then((module) => ({ default: module.ToolsPanel })))
+const ImportExportPanel = lazy(() => import('./ImportExportPanel').then((module) => ({ default: module.ImportExportPanel })))
+const AccountPanel = lazy(() => import('./AccountPanel').then((module) => ({ default: module.AccountPanel })))
+const SettingsPanel = lazy(() => import('./SettingsPanel').then((module) => ({ default: module.SettingsPanel })))
+const FriendsAdminPanel = lazy(() => import('./FriendsAdminPanel').then((module) => ({ default: module.FriendsAdminPanel })))
 
 const PostEditor = lazy(() => import('./PostEditor').then((module) => ({ default: module.PostEditor })))
 const PageEditor = lazy(() => import('./PageEditor').then((module) => ({ default: module.PageEditor })))
