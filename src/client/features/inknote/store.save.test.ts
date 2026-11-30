@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** Saving must write only changed pages, and an edit made during a request must still reach the server. */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { InknoteNoteMeta, InknotePage } from '@shared/inknote/types'
 import { emptyPageContent, serializePageContent } from '@shared/inknote/parse'
 import { DEFAULT_INKNOTE_SETTINGS } from '@shared/inknote/constants'
@@ -8,6 +8,7 @@ import { ApiError } from '../../lib/api'
 
 const mocks = vi.hoisted(() => ({
   savePage: vi.fn(),
+  copyPage: vi.fn(),
   uploadAsset: vi.fn(),
   createSnapshot: vi.fn(),
   library: vi.fn(),
@@ -19,6 +20,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('./api', () => ({
   inknoteApi: {
     savePage: mocks.savePage,
+    copyPage: mocks.copyPage,
     uploadAsset: mocks.uploadAsset,
     createSnapshot: mocks.createSnapshot,
     library: mocks.library,
@@ -28,12 +30,29 @@ vi.mock('./api', () => ({
   },
 }))
 
+vi.mock('./engine/renderer', () => ({ renderPageToCanvas: () => null }))
+
+vi.mock('./offline-library', () => ({
+  cacheNoteAssets: vi.fn(async () => {}),
+  deleteCachedNote: vi.fn(async () => {}),
+  enqueuePendingPage: vi.fn(async () => {}),
+  listPendingPages: vi.fn(async () => []),
+  readCachedLibrary: vi.fn(async () => undefined),
+  readCachedNote: vi.fn(async () => undefined),
+  readCachedRecordings: vi.fn(async () => undefined),
+  removePendingPage: vi.fn(async () => {}),
+  saveCachedAsset: vi.fn(async () => {}),
+  saveCachedLibrary: vi.fn(async () => {}),
+  saveCachedNote: vi.fn(async () => {}),
+  saveCachedRecordings: vi.fn(async () => {}),
+}))
+
 function note(): InknoteNoteMeta {
   return {
     id: 'n1', notebookId: 'b1', title: 'Note', pageCount: 2, contentBytes: 10,
     pageWidth: 816, pageHeight: 1056, contentWidth: 816, contentHeight: 1056,
     paper: { style: 'line', color: 'white', spacing: 'normal' }, colorTag: null, pinned: false,
-    coverAssetId: null, coverUrl: null, rev: 1, createdAt: 1, updatedAt: 1, deletedAt: null,
+    coverAssetId: 'cover-test', coverUrl: '/cover-test', rev: 1, createdAt: 1, updatedAt: 1, deletedAt: null,
   }
 }
 
@@ -45,7 +64,7 @@ async function loaded() {
   const { useInknoteStore } = await import('./store')
   useInknoteStore.setState({
     note: note(),
-    pages: [page('p1', 1), page('p2', 2)],
+    pages: [page('p1', 0), page('p2', 1)],
     activePageId: 'p1',
     activePageIndex: 0,
     library: {
@@ -59,12 +78,17 @@ async function loaded() {
     undoStack: [],
     redoStack: [],
     saveState: 'saved',
+    offlineCacheError: false,
   })
   return useInknoteStore
 }
 
 beforeEach(() => {
+  localStorage.clear()
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(new Blob(['asset']))))
   mocks.savePage.mockReset()
+  mocks.createSnapshot.mockReset()
+  mocks.copyPage.mockReset()
   mocks.uploadAsset.mockReset()
   mocks.createSnapshot.mockReset()
   mocks.library.mockReset()
@@ -75,7 +99,22 @@ beforeEach(() => {
   }))
 })
 
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
 describe('page saving', () => {
+  it('stores a sticker as an image asset with its emoji label', async () => {
+    const store = await loaded()
+    const saved = await store.getState().insertImageAsset('n1', 'p1', {
+      id: 'asset-1', kind: 'image', filename: 'sticker.png', mime: 'image/png', size: 10,
+      width: 256, height: 256, url: '/api/inknote/assets/asset-1', createdAt: 1,
+    }, null, '⭐')
+    expect(saved).toBe(true)
+    expect(store.getState().pages[0]!.content.images[0]).toMatchObject({ assetId: 'asset-1', sticker: '⭐' })
+    expect(mocks.savePage).toHaveBeenCalledTimes(1)
+  })
+
   it('writes only the pages that changed', async () => {
     const store = await loaded()
     await store.getState().saveAll()
@@ -115,6 +154,80 @@ describe('page saving', () => {
     expect(mocks.savePage).toHaveBeenCalledTimes(2)
     expect(mocks.savePage.mock.calls[1]![2]).toContain('later')
     await store.getState().saveAll()
+  })
+
+  it('reports a failed saveAll instead of success', async () => {
+    const store = await loaded()
+    mocks.savePage.mockRejectedValue(new ApiError(0, 'offline', 'Offline'))
+    store.getState().touchPage()
+    await expect(store.getState().saveAll()).resolves.toBe(false)
+  })
+
+  it('advances the thumbnail content version only when the first page changes', async () => {
+    const store = await loaded()
+    store.getState().touchPage()
+    await store.getState().savePage('p1')
+    const firstVersion = store.getState().library?.notes[0]?.contentVersion
+    expect(firstVersion).toBeGreaterThan(0)
+    store.getState().replacePageContent('p2', emptyPageContent())
+    await store.getState().savePage('p2')
+    expect(store.getState().library?.notes[0]?.contentVersion).toBe(firstVersion)
+  })
+
+  it('persists automatic backup failures and clears them after a successful retry', async () => {
+    const store = await loaded()
+    mocks.createSnapshot.mockRejectedValue(new ApiError(500, 'internal', 'Backup unavailable'))
+    await expect(store.getState().retryAutoSnapshot()).resolves.toBe(false)
+    expect(store.getState().backupError).toContain('Backup unavailable')
+    expect(JSON.parse(localStorage.getItem('inknote-backup-error')!)).toMatchObject({ message: 'Backup unavailable' })
+
+    mocks.createSnapshot.mockResolvedValue({ id: 'snapshot' })
+    await expect(store.getState().retryAutoSnapshot()).resolves.toBe(true)
+    expect(store.getState().backupError).toBeNull()
+    expect(localStorage.getItem('inknote-backup-error')).toBeNull()
+  })
+
+  it('does not copy a page whose latest save failed', async () => {
+    const store = await loaded()
+    mocks.savePage.mockRejectedValue(new ApiError(0, 'offline', 'No connection'))
+    store.getState().touchPage()
+    await expect(store.getState().copyPageTo('n2', 'p1')).rejects.toThrow()
+    expect(mocks.copyPage).not.toHaveBeenCalled()
+  })
+
+  it('keeps a conflict visible instead of reporting the page saved', async () => {
+    const store = await loaded()
+    mocks.savePage.mockRejectedValue(new ApiError(409, 'conflict', 'Changed elsewhere', {
+      current: {
+        content: serializePageContent({
+          ...emptyPageContent(),
+          texts: [{
+            id: 'remote', x: 0, y: 0, w: 0.5, h: 0.1, text: 'remote', fontSize: 26, color: '#1e293b',
+            align: 'left', bold: false, italic: false, underline: false, hl: null, lh: 1.3, list: null,
+          }],
+        }),
+        rev: 2,
+        updatedAt: 2,
+      },
+    }))
+    store.getState().touchPage()
+    expect(await store.getState().savePage('p1')).toBe(false)
+    expect(store.getState().saveState).toBe('conflict')
+    expect(store.getState().conflicts.p1?.rev).toBe(2)
+    expect(store.getState().drafts.p1).toBeDefined()
+  })
+
+  it('treats a repeated save with identical server content as synced', async () => {
+    const store = await loaded()
+    const content = serializePageContent(store.getState().pages[0]!.content)
+    mocks.savePage.mockRejectedValue(new ApiError(409, 'conflict', 'Changed elsewhere', {
+      current: { content, rev: 2, updatedAt: 2 },
+    }))
+    store.getState().touchPage()
+    expect(await store.getState().savePage('p1')).toBe(true)
+    expect(store.getState().saveState).toBe('saved')
+    expect(store.getState().pages[0]?.rev).toBe(2)
+    expect(store.getState().drafts.p1).toBeUndefined()
   })
 
   it('keeps a local draft and reports offline when a save fails', async () => {

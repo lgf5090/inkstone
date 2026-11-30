@@ -64,6 +64,13 @@ export const PAPER_LINE_HEIGHT = 48
 export const PAPER_GRID_SIZE = 38
 export const SHAPE_SNAP_SIZE = 38
 
+export const INKNOTE_DEFAULT_NAMES = {
+  subject: '__inknote_default_subject__',
+  notebook: '__inknote_default_notebook__',
+  recoveredNotebook: '__inknote_recovered_notebook__',
+  recording: '__inknote_default_recording__',
+} as const
+
 export const INKNOTE_LIMITS = {
   titleMaxLength: 512,
   nameMaxLength: 120,
@@ -88,12 +95,21 @@ export const INKNOTE_LIMITS = {
   importMaxNotes: 500,
   snapshotMaxBytes: 16 * 1024 * 1024,
   snapshotRetention: 10,
+  snapshotAutoRetention: 5,
+  snapshotCreatesPerMinute: 20,
   timelineMaxBytes: 8 * 1024 * 1024,
   recordingMaxMs: 4 * 60 * 60 * 1000,
+  recordingsPerNote: 200,
+  recordingTimelineTotalBytes: 64 * 1024 * 1024,
+  recordingCreatesPerHour: 120,
+  transcriptMaxLength: 5_000,
+  ocrTextMaxLength: 5_000,
   openTabsMax: 20,
   favoritesMax: 20,
   textPresetsMax: 20,
   aiPromptMax: 2_000,
+  studyCardsMax: 500,
+  studyTextMax: 4_000,
 } as const
 
 export const INKNOTE_ASSET_URL_PREFIX = '/api/inknote/assets/'
@@ -107,6 +123,7 @@ export const DEFAULT_INKNOTE_SETTINGS: InknoteSettings = {
   tool: 'ballpen',
   color: '#1e293b',
   shape: 'line',
+  shapeFill: null,
   penColor: '#1e293b',
   ballpenColor: '#1e293b',
   hlColor: '#fde047',

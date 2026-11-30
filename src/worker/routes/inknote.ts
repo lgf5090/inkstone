@@ -22,6 +22,16 @@ import { clampInt, readJson } from '../lib/request'
 import { requireAuth } from '../middleware/auth'
 import { searchInknote } from '../inknote/search'
 import {
+  bookmarkInknotePage,
+  createInknoteNoteLink,
+  deleteInknoteNoteLink,
+  deleteInknotePageBookmark,
+  listInknoteNoteLinks,
+} from '../inknote/links'
+import { drainInknoteCleanup, withInknoteAssetLease } from '../inknote/assets'
+import { createInknoteShare, listInknoteShares, revokeInknoteShare } from '../inknote/shares'
+import { createInknoteStudyCard, deleteInknoteStudyCard, listInknoteStudyCards, rateInknoteStudyCard } from '../inknote/study'
+import {
   INKNOTE_PAGE_SIZE_LIMITS,
   InknoteStore,
   type InknotePageDto,
@@ -30,6 +40,7 @@ import {
 const SMALL_BODY_LIMIT = 64 * 1024
 // The parsed page must stay under 1.8 MB; escaping inside a JSON string body is bounded by this.
 const PAGE_BODY_LIMIT = INKNOTE_LIMITS.pageContentMaxBytes * 6 + 64 * 1024
+const NOTE_BODY_LIMIT = INKNOTE_LIMITS.noteContentMaxBytes * 6 + 64 * 1024
 
 export const inknoteRoutes = new Hono<AppBindings>()
 
@@ -201,6 +212,149 @@ inknoteRoutes.get('/notes/:id', async (c) => {
   return c.json(response)
 })
 
+inknoteRoutes.get('/notes/:id/versions', async (c) => {
+  return c.json({ versions: await storeFor(c).listNoteVersions(requiredId(c.req.param('id'), 'id')) })
+})
+
+inknoteRoutes.post('/notes/:id/versions', async (c) => {
+  const body = await readJson<JsonBody>(c, SMALL_BODY_LIMIT)
+  const version = await storeFor(c).createNoteVersion(
+    requiredId(c.req.param('id'), 'id'),
+    optionalText(body.label, 'label', 120),
+  )
+  return c.json(version, 201)
+})
+
+inknoteRoutes.delete('/notes/:id/versions/:versionId', async (c) => {
+  await storeFor(c).deleteNoteVersion(
+    requiredId(c.req.param('id'), 'id'),
+    requiredId(c.req.param('versionId'), 'versionId'),
+  )
+  return c.json({ deleted: true })
+})
+
+inknoteRoutes.post('/notes/:id/versions/:versionId/restore', async (c) => {
+  return c.json(await storeFor(c).restoreNoteVersion(
+    requiredId(c.req.param('id'), 'id'),
+    requiredId(c.req.param('versionId'), 'versionId'),
+  ))
+})
+
+inknoteRoutes.post('/notes/:id/source-pdf', async (c) => {
+  const body = await readJson<JsonBody>(c, SMALL_BODY_LIMIT)
+  if (typeof body.pageCount !== 'number' || !Number.isInteger(body.pageCount) || body.pageCount < 1 || body.pageCount > 10_000) {
+    throw ApiError.badRequest('pageCount must be a positive integer')
+  }
+  await storeFor(c).setNoteSourcePdf(requiredId(c.req.param('id'), 'id'), requiredId(body.assetId, 'assetId'), body.pageCount)
+  return c.json({ saved: true }, 201)
+})
+
+inknoteRoutes.post('/notes/:id/lock', async (c) => {
+  const body = await readJson<JsonBody>(c, NOTE_BODY_LIMIT)
+  if (typeof body.payload !== 'string' || !Array.isArray(body.assetIds)) throw ApiError.badRequest('payload and assetIds are required')
+  if (typeof body.baseRev !== 'number' || !Number.isInteger(body.baseRev) || body.baseRev < 1) throw ApiError.badRequest('baseRev must be a positive integer')
+  const result = await storeFor(c).lockNote(requiredId(c.req.param('id'), 'id'), {
+    payload: body.payload,
+    assetIds: body.assetIds.map((assetId) => requiredId(assetId, 'assetId')),
+    baseRev: body.baseRev,
+  }, c.env)
+  return c.json(result)
+})
+
+inknoteRoutes.post('/notes/:id/unlock', async (c) => {
+  const body = await readJson<JsonBody>(c, NOTE_BODY_LIMIT)
+  if (typeof body.title !== 'string' || !Array.isArray(body.pages)) throw ApiError.badRequest('title and pages are required')
+  if (typeof body.baseRev !== 'number' || !Number.isInteger(body.baseRev) || body.baseRev < 1) throw ApiError.badRequest('baseRev must be a positive integer')
+  const pages = body.pages.map((entry) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw ApiError.badRequest('pages must be an array')
+    const page = entry as Record<string, unknown>
+    if (typeof page.content !== 'string') throw ApiError.badRequest('page content must be a string')
+    return { id: requiredId(page.id, 'page id'), content: page.content }
+  })
+  const result = await storeFor(c).unlockNote(requiredId(c.req.param('id'), 'id'), { title: body.title, pages, baseRev: body.baseRev })
+  return c.json(result)
+})
+
+inknoteRoutes.get('/notes/:id/links', async (c) => {
+  return c.json(await listInknoteNoteLinks(c.env.DB, c.get('userId'), requiredId(c.req.param('id'), 'id')))
+})
+
+inknoteRoutes.post('/notes/:id/links', async (c) => {
+  const body = await readJson<JsonBody>(c, SMALL_BODY_LIMIT)
+  const link = await createInknoteNoteLink(
+    c.env.DB,
+    c.get('userId'),
+    requiredId(c.req.param('id'), 'id'),
+    requiredId(body.targetNoteId, 'targetNoteId'),
+    optionalId(body.targetPageId, 'targetPageId') ?? null,
+    optionalText(body.label, 'label', 120) ?? '',
+  )
+  return c.json(link, 201)
+})
+
+inknoteRoutes.delete('/notes/:id/links/:linkId', async (c) => {
+  await deleteInknoteNoteLink(c.env.DB, c.get('userId'), requiredId(c.req.param('id'), 'id'), requiredId(c.req.param('linkId'), 'linkId'))
+  return c.json({ deleted: true })
+})
+
+inknoteRoutes.post('/notes/:id/bookmarks', async (c) => {
+  const body = await readJson<JsonBody>(c, SMALL_BODY_LIMIT)
+  const bookmark = await bookmarkInknotePage(
+    c.env.DB,
+    c.get('userId'),
+    requiredId(c.req.param('id'), 'id'),
+    requiredId(body.pageId, 'pageId'),
+    optionalText(body.label, 'label', 120) ?? '',
+  )
+  return c.json(bookmark, 201)
+})
+
+inknoteRoutes.delete('/notes/:id/bookmarks/:pageId', async (c) => {
+  await deleteInknotePageBookmark(c.env.DB, c.get('userId'), requiredId(c.req.param('id'), 'id'), requiredId(c.req.param('pageId'), 'pageId'))
+  return c.json({ deleted: true })
+})
+
+inknoteRoutes.get('/notes/:id/shares', async (c) => {
+  return c.json({ shares: await listInknoteShares(c.env.DB, c.get('userId'), requiredId(c.req.param('id'), 'id')) })
+})
+
+inknoteRoutes.post('/notes/:id/shares', async (c) => {
+  const body = await readJson<JsonBody>(c, SMALL_BODY_LIMIT)
+  const share = await createInknoteShare(c.env.DB, c.get('userId'), requiredId(c.req.param('id'), 'id'), body.role, body.expiresAt)
+  return c.json(share, 201)
+})
+
+inknoteRoutes.delete('/notes/:id/shares/:shareId', async (c) => {
+  const revoked = await revokeInknoteShare(c.env.DB, c.get('userId'), requiredId(c.req.param('id'), 'id'), requiredId(c.req.param('shareId'), 'shareId'))
+  if (!revoked) throw ApiError.notFound('Share not found')
+  return c.json({ revoked: true })
+})
+
+inknoteRoutes.get('/study-cards', async (c) => {
+  const noteId = optionalId(c.req.query('noteId'), 'noteId')
+  return c.json({ cards: await listInknoteStudyCards(c.env.DB, c.get('userId'), noteId) })
+})
+
+inknoteRoutes.post('/notes/:id/study-cards', async (c) => {
+  const body = await readJson<JsonBody>(c, SMALL_BODY_LIMIT)
+  if (typeof body.front !== 'string' || typeof body.back !== 'string') throw ApiError.badRequest('front and back must be strings')
+  const card = await createInknoteStudyCard(c.env.DB, c.get('userId'), requiredId(c.req.param('id'), 'id'), requiredId(body.pageId, 'pageId'), body.front, body.back)
+  return c.json(card, 201)
+})
+
+inknoteRoutes.patch('/study-cards/:id', async (c) => {
+  const body = await readJson<JsonBody>(c, SMALL_BODY_LIMIT)
+  if (body.rating !== 'again' && body.rating !== 'hard' && body.rating !== 'good' && body.rating !== 'easy') throw ApiError.badRequest('Invalid rating')
+  const card = await rateInknoteStudyCard(c.env.DB, c.get('userId'), requiredId(c.req.param('id'), 'id'), body.rating)
+  if (!card) throw ApiError.notFound('Flashcard not found')
+  return c.json(card)
+})
+
+inknoteRoutes.delete('/study-cards/:id', async (c) => {
+  if (!await deleteInknoteStudyCard(c.env.DB, c.get('userId'), requiredId(c.req.param('id'), 'id'))) throw ApiError.notFound('Flashcard not found')
+  return c.json({ deleted: true })
+})
+
 inknoteRoutes.post('/notes', async (c) => {
   const body = await readJson<JsonBody>(c, SMALL_BODY_LIMIT)
   if (body.pages !== undefined) {
@@ -259,6 +413,32 @@ inknoteRoutes.patch('/notes/:id', async (c) => {
   }))
 })
 
+inknoteRoutes.put('/notes/:id/replace', async (c) => {
+  const body = await readJson<JsonBody>(c, NOTE_BODY_LIMIT)
+  if (typeof body.baseRev !== 'number' || !Number.isInteger(body.baseRev) || body.baseRev < 1) {
+    throw ApiError.badRequest('baseRev must be a positive integer')
+  }
+  if (!Array.isArray(body.pages)) throw ApiError.badRequest('pages must be an array')
+  const pages = body.pages.map((raw) => {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw ApiError.badRequest('Each page must be an object')
+    const page = raw as Record<string, unknown>
+    if (typeof page.content !== 'string') throw ApiError.badRequest('Each page needs serialized content')
+    return { id: requiredId(page.id, 'page id'), content: page.content }
+  })
+  const result = await withInknoteAssetLease(c.env, c.get('userId'), () => storeFor(c).replaceNote(c.req.param('id'), {
+    baseRev: body.baseRev as number,
+    title: optionalText(body.title, 'title', INKNOTE_LIMITS.titleMaxLength),
+    notebookId: body.notebookId === undefined ? undefined : requiredId(body.notebookId, 'notebookId'),
+    paper: optionalPaper(body.paper),
+    pageWidth: body.pageWidth === undefined ? undefined : optionalPageSize(body.pageWidth, 'pageWidth', INKNOTE_PAGE_SIZE_LIMITS.minWidth, INKNOTE_PAGE_SIZE_LIMITS.maxWidth),
+    pageHeight: body.pageHeight === undefined ? undefined : optionalPageSize(body.pageHeight, 'pageHeight', INKNOTE_PAGE_SIZE_LIMITS.minHeight, INKNOTE_PAGE_SIZE_LIMITS.maxHeight),
+    colorTag: optionalColorTag(body.colorTag),
+    pinned: optionalBoolean(body.pinned, 'pinned'),
+    pages,
+  }))
+  return c.json(result)
+})
+
 inknoteRoutes.delete('/notes/:id', async (c) => {
   return c.json(await storeFor(c).deleteNote(c.req.param('id')))
 })
@@ -268,7 +448,11 @@ inknoteRoutes.post('/notes/:id/restore', async (c) => {
 })
 
 inknoteRoutes.delete('/notes/:id/purge', async (c) => {
-  await storeFor(c).purgeNote(c.req.param('id'))
+  await withInknoteAssetLease(c.env, c.get('userId'), async () => {
+    await storeFor(c).purgeNote(c.req.param('id'), c.env)
+    await drainInknoteCleanup(c.env, c.get('userId'))
+      .catch((error) => console.warn('[inkstone] Purged Inknote objects will be cleaned up later:', error))
+  })
   return c.json({ purged: true })
 })
 
@@ -332,12 +516,14 @@ inknoteRoutes.put('/notes/:id/pages/:pageId', async (c) => {
   if (typeof body.baseRev !== 'number' || !Number.isInteger(body.baseRev) || body.baseRev < 1) {
     throw ApiError.badRequest('baseRev must be a positive integer')
   }
-  const result = await storeFor(c).savePageContent(
+  const content = body.content
+  const baseRev = body.baseRev
+  const result = await withInknoteAssetLease(c.env, c.get('userId'), () => storeFor(c).savePageContent(
     c.req.param('id'),
     c.req.param('pageId'),
-    body.content,
-    body.baseRev,
-  )
+    content,
+    baseRev,
+  ))
   const response: InknotePageSaveResponse & { searchText: string } = result
   return c.json(response)
 })

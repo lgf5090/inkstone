@@ -1,5 +1,6 @@
 /** Snapshot routes: create from the server's own library, list, restore and delete. */
 import { Hono } from 'hono'
+import { INKNOTE_LIMITS } from '@shared/inknote/constants'
 import {
   createInknoteSnapshot,
   deleteInknoteSnapshot,
@@ -12,6 +13,7 @@ import { ApiError } from '../lib/errors'
 import { isValidId } from '../lib/id'
 import { JSON_BODY_LIMITS, readOptionalJson } from '../lib/request'
 import { requireAuth } from '../middleware/auth'
+import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 
 export const inknoteSnapshotsRoutes = new Hono<AppBindings>()
 
@@ -27,7 +29,14 @@ inknoteSnapshotsRoutes.post('/snapshots', async (c) => {
   if (body.label !== undefined && body.label !== null && typeof body.label !== 'string') {
     throw ApiError.badRequest('label must be a string')
   }
-  const snapshot = await createInknoteSnapshot(c.env, c.get('userId'), body.label ?? undefined)
+  const userId = c.get('userId')
+  await assertAttemptBudget(() => consumeAttemptBudget(c.env.DB, [{
+    key: `inknote-snapshot-create:${userId}`,
+    maxAttempts: INKNOTE_LIMITS.snapshotCreatesPerMinute,
+    windowMs: 60 * 1000,
+    lockMs: 60 * 1000,
+  }]), 'Too many snapshots. Try again shortly.')
+  const snapshot = await createInknoteSnapshot(c.env, userId, body.label ?? undefined)
   return c.json(snapshot, 201)
 })
 

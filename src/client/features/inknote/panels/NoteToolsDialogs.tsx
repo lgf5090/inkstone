@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { InknoteNoteMeta, InknotePage } from '@shared/inknote/types'
 import { HIGHLIGHTER_COLORS } from '@shared/inknote/constants'
 import { t } from '../../../lib/i18n'
+import { cn } from '../../../lib/cn'
 import { Button } from '../../../components/primitives'
 import { Modal } from '../../../components/overlay'
 import { Input } from '../../../components/form'
@@ -28,14 +29,21 @@ export function FindDialog({ open, onClose, pages, onJump }: ToolProps) {
   const [busy, setBusy] = useState(false)
   const matches = useMemo(() => findPageText(pages, query), [pages, query])
 
-  const applyPages = async (next: InknotePage[], changedPageIds: string[]): Promise<void> => {
+  const applyPages = async (next: InknotePage[], changedPageIds: string[]): Promise<boolean> => {
     setBusy(true)
     try {
       for (const id of changedPageIds) {
         const page = next.find((entry) => entry.id === id)
         if (page) replacePageContent(page.id, page.content)
-        await savePage(id)
+        if (!await savePage(id)) {
+          toast({ title: t('inknote.save_failed'), tone: 'danger' })
+          return false
+        }
       }
+      return true
+    } catch (error) {
+      toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })
+      return false
     } finally {
       setBusy(false)
     }
@@ -44,8 +52,9 @@ export function FindDialog({ open, onClose, pages, onJump }: ToolProps) {
   const replaceAll = async () => {
     const result = replacePageText(pages, query, replacement)
     if (result.count === 0) { toast({ title: t('inknote.find.no_results') }); return }
-    await applyPages(result.pages, result.changedPageIds)
-    toast({ title: t('inknote.find.replaced', { count: String(result.count) }) })
+    if (await applyPages(result.pages, result.changedPageIds)) {
+      toast({ title: t('inknote.find.replaced', { count: String(result.count) }) })
+    }
   }
 
   const highlight = async (color: string | null) => {
@@ -88,8 +97,8 @@ export function OutlineDialog({ open, onClose, pages, onJump }: ToolProps) {
       <div className="max-h-80 overflow-y-auto">
         {entries.length === 0 && <p className="py-4 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('inknote.outline.empty')}</p>}
         {entries.map((entry, index) => (
-          <button key={`${entry.textId}:${index}`} type="button" onClick={() => onJump(entry.pageId)} className="flex w-full items-baseline gap-2 border-b border-[var(--border-subtle)] px-2 py-1.5 text-left last:border-b-0 hover:bg-[var(--bg-hover)]" style={{ paddingInlineStart: entry.level === 1 ? 8 : 24 }}>
-            <span className="truncate text-[length:var(--text-12)]" style={{ fontWeight: entry.level === 1 ? 600 : 400 }}>{entry.text}</span>
+          <button key={`${entry.textId}:${index}`} type="button" onClick={() => onJump(entry.pageId)} className={cn('flex w-full items-baseline gap-2 border-b border-[var(--border-subtle)] py-1.5 text-left last:border-b-0 hover:bg-[var(--bg-hover)]', entry.level === 1 ? 'pl-2' : 'pl-6')}>
+            <span className={cn('truncate text-[length:var(--text-12)]', entry.level === 1 ? 'font-semibold' : 'font-normal')}>{entry.text}</span>
             <span className="ms-auto shrink-0 text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{entry.pageIndex + 1}</span>
           </button>
         ))}

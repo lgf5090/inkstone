@@ -192,6 +192,37 @@ describe('the voice recorder', () => {
     expect(current().status).toBe('idle')
   })
 
+  it('cancels an active recording without producing a file', async () => {
+    const tracks = [{ stop: vi.fn() }]
+    mediaDevices.getUserMedia.mockResolvedValue(fakeStream(tracks))
+    await start()
+    const recorder = FakeMediaRecorder.instances[0]!
+
+    act(() => current().cancel())
+
+    expect(current().status).toBe('idle')
+    expect(recorder.state).toBe('inactive')
+    expect(tracks[0]!.stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('releases a late microphone grant after cancellation while starting', async () => {
+    const tracks = [{ stop: vi.fn() }]
+    let grant: ((stream: MediaStream) => void) | null = null
+    mediaDevices.getUserMedia.mockReturnValue(new Promise<MediaStream>((resolve) => { grant = resolve }))
+    view = renderElement(createElement(Harness))
+    let starting: Promise<string | null> | null = null
+    act(() => { starting = current().start() })
+    act(() => current().cancel())
+    await act(async () => {
+      grant?.(fakeStream(tracks))
+      expect(await starting).toBeNull()
+    })
+
+    expect(current().status).toBe('idle')
+    expect(FakeMediaRecorder.instances).toHaveLength(0)
+    expect(tracks[0]!.stop).toHaveBeenCalledTimes(1)
+  })
+
   it('passes audioBitsPerSecond and the caller\'s file prefix to the recording', async () => {
     mediaDevices.getUserMedia.mockResolvedValue(fakeStream())
 

@@ -1,12 +1,14 @@
 // @vitest-environment node
 import { DatabaseSync } from 'node:sqlite'
 import { Hono } from 'hono'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LIMITS } from '../src/shared/constants'
-import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
+import { SCHEMA_MIGRATIONS, SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import type { AppBindings, Env } from '../src/worker/env'
 import { errorResponse } from '../src/worker/lib/errors'
 import { inknoteAssetsRoutes } from '../src/worker/routes/inknote-assets'
+import { inknoteRoutes } from '../src/worker/routes/inknote'
+import { withInknoteAssetLease } from '../src/worker/inknote/assets'
 import { makeD1 } from './doubles/d1-sqlite'
 import { testBindings, testR2Bucket, type TestR2Bucket } from './doubles/bindings'
 
@@ -49,6 +51,27 @@ function png(width = 1, height = 1): Uint8Array {
   view.setUint32(16, width)
   view.setUint32(20, height)
   return bytes
+}
+
+function isoBox(type: string, payload: Uint8Array): Uint8Array {
+  const box = new Uint8Array(8 + payload.length)
+  new DataView(box.buffer).setUint32(0, box.length)
+  box.set(new TextEncoder().encode(type), 4)
+  box.set(payload, 8)
+  return box
+}
+
+function avif(width: number, height: number): Uint8Array {
+  const brand = new Uint8Array(8)
+  brand.set(new TextEncoder().encode('avif'), 0)
+  const ispePayload = new Uint8Array(12)
+  const ispeView = new DataView(ispePayload.buffer)
+  ispeView.setUint32(4, width)
+  ispeView.setUint32(8, height)
+  const metaPayload = new Uint8Array(4)
+  const iprp = isoBox('iprp', isoBox('ipco', isoBox('ispe', ispePayload)))
+  const meta = isoBox('meta', new Uint8Array([...metaPayload, ...iprp]))
+  return new Uint8Array([...isoBox('ftyp', brand), ...meta])
 }
 
 function insertNote(userId: string, noteId: string): void {
@@ -95,6 +118,17 @@ function fillQuota(userId: string): void {
   ).run(id(90), userId, LIMITS.attachmentQuotaBytes)
 }
 
+function pageContent(assetUrl?: string): string {
+  return JSON.stringify({
+    format: 'inknote-page',
+    version: 1,
+    strokes: [],
+    texts: [],
+    images: assetUrl ? [{ id: 'img-1', url: assetUrl }] : [],
+    bg: null,
+  })
+}
+
 function assetRows(userId = USER): number {
   return Number((sqlite.prepare(
     'SELECT COUNT(*) AS n FROM inknote_assets WHERE user_id = ?',
@@ -133,6 +167,7 @@ beforeEach(() => {
     await next()
   })
   app.route('/api/inknote', inknoteAssetsRoutes)
+  app.route('/api/inknote', inknoteRoutes)
 })
 
 describe('an inknote asset', () => {
@@ -200,6 +235,20 @@ describe('an inknote asset', () => {
     expect(bucket.objects.size).toBe(0)
   })
 
+  it('reads AVIF dimensions and enforces the pixel ceiling', async () => {
+    const valid = await upload('image', avif(640, 480), { filename: 'pixel.avif', type: 'image/avif' })
+    expect(valid.status).toBe(201)
+    expect(await body<AssetBody>(valid)).toMatchObject({ width: 640, height: 480 })
+    expect((await upload('image', avif(7_000, 7_000), { filename: 'huge.avif', type: 'image/avif' })).status).toBe(413)
+    const brand = new Uint8Array(8)
+    brand.set(new TextEncoder().encode('avif'))
+    const ispePayload = new Uint8Array(12)
+    new DataView(ispePayload.buffer).setUint32(4, 10)
+    let nested = isoBox('ispe', ispePayload)
+    for (let index = 0; index < 10; index++) nested = isoBox('meta', new Uint8Array([...new Uint8Array(4), ...nested]))
+    expect((await upload('image', new Uint8Array([...isoBox('ftyp', brand), ...nested]), { filename: 'deep.avif', type: 'image/avif' })).status).toBe(400)
+  })
+
   it('is private to its owner', async () => {
     const asset = await body<AssetBody>(await upload('image', png()))
     mocks.userId = OTHER
@@ -233,6 +282,21 @@ describe('an inknote asset', () => {
     expect(bucket.objects.has(`inknote/attachments/${USER}/${spare.id}.txt`)).toBe(false)
   })
 
+  it('keeps a note source PDF attached and protected from pruning', async () => {
+    insertNote(USER, NOTE)
+    const pdf = new TextEncoder().encode('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF')
+    const asset = await body<AssetBody>(await upload('pdf', pdf, { filename: 'source.pdf', type: 'application/pdf', noteId: NOTE }))
+    const attached = await app.request(`/api/inknote/notes/${NOTE}/source-pdf`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ assetId: asset.id, pageCount: 3 }),
+    }, env)
+    expect(attached.status).toBe(201)
+    const note = await body<{ note: { sourcePdf?: { assetId: string; pageCount: number } } }>(await app.request(`/api/inknote/notes/${NOTE}`, {}, env))
+    expect(note.note.sourcePdf).toMatchObject({ assetId: asset.id, pageCount: 3 })
+    await app.request('/api/inknote/assets/prune', { method: 'POST' }, env)
+    expect(assetRows()).toBe(1)
+  })
+
   it('replaces a cover at the fixed note key', async () => {
     insertNote(USER, NOTE)
     const first = await body<AssetBody>(await upload('cover', png(1, 1), {
@@ -241,21 +305,61 @@ describe('an inknote asset', () => {
       noteId: NOTE,
     }))
     expect(first.id).toBe(NOTE)
-    expect(first.url).toBe(`/api/inknote/assets/${NOTE}`)
+    expect(first.url).toMatch(new RegExp(`^/api/inknote/assets/${NOTE}\\?v=\\d+$`))
     const key = `inknote/images/${USER}/covers/${NOTE}.jpg`
     expect(bucket.objects.has(key)).toBe(true)
     expect((sqlite.prepare(
       'SELECT cover_asset_id FROM inknote_notes WHERE user_id = ? AND id = ?',
     ).get(USER, NOTE) as { cover_asset_id: string }).cover_asset_id).toBe(NOTE)
 
+    await new Promise((resolve) => setTimeout(resolve, 5))
     const second = await body<AssetBody>(await upload('cover', png(2, 2), {
       filename: 'cover.jpg',
       type: 'image/png',
       noteId: NOTE,
     }))
     expect(second.width).toBe(2)
+    expect(second.url).not.toBe(first.url)
     expect(assetRows()).toBe(1)
+    expect((sqlite.prepare(
+      'SELECT rev, updated_at FROM inknote_notes WHERE user_id = ? AND id = ?',
+    ).get(USER, NOTE) as { rev: number; updated_at: number }).rev).toBe(3)
     expect(new Uint8Array(bucket.objects.get(key)!)).toEqual(png(2, 2))
+  })
+
+  it('keeps the page asset index in sync on insert, update and delete', async () => {
+    insertNote(USER, NOTE)
+    const first = await body<AssetBody>(await upload('image', png()))
+    const second = await body<AssetBody>(await upload('image', png()))
+    insertPage(USER, PAGE, NOTE, pageContent(first.url))
+    const refs = (): Array<{ asset_id: string }> => sqlite.prepare(
+      'SELECT asset_id FROM inknote_page_asset_refs WHERE user_id = ? AND page_id = ? ORDER BY asset_id',
+    ).all(USER, PAGE) as Array<{ asset_id: string }>
+    expect(refs()).toEqual([{ asset_id: first.id }])
+
+    sqlite.prepare('UPDATE inknote_pages SET content = ? WHERE user_id = ? AND id = ?')
+      .run(pageContent(second.url), USER, PAGE)
+    expect(refs()).toEqual([{ asset_id: second.id }])
+
+    sqlite.prepare('DELETE FROM inknote_pages WHERE user_id = ? AND id = ?').run(USER, PAGE)
+    expect(refs()).toEqual([])
+  })
+
+  it('backfills page asset references for databases created before the index', () => {
+    insertNote(USER, NOTE)
+    const assetId = id(88)
+    sqlite.exec(`
+      DROP TRIGGER trg_inknote_page_asset_refs_insert;
+      DROP TRIGGER trg_inknote_page_asset_refs_update;
+      DROP TRIGGER trg_inknote_page_asset_refs_delete;
+    `)
+    insertPage(USER, PAGE, NOTE, pageContent(`/api/inknote/assets/${assetId}`))
+    const migration = SCHEMA_MIGRATIONS.find((entry) => entry.version === 565)
+    expect(migration).toBeDefined()
+    for (const statement of migration!.statements) sqlite.exec(statement)
+    expect(sqlite.prepare(
+      'SELECT asset_id FROM inknote_page_asset_refs WHERE user_id = ? AND page_id = ?',
+    ).get(USER, PAGE)).toEqual({ asset_id: assetId })
   })
 
   it('prunes only assets no page, template, recording or cover names', async () => {
@@ -308,6 +412,45 @@ describe('an inknote asset', () => {
     const foreign = await app.request(`/api/inknote/assets?noteId=${NOTE}`, {}, env)
     expect(foreign.status).toBe(200)
     expect((await body<{ assets: AssetBody[] }>(foreign)).assets).toEqual([])
+  })
+
+  it('serializes page saves and pruning with the account asset lease', async () => {
+    insertNote(USER, NOTE)
+    insertPage(USER, PAGE, NOTE, pageContent())
+    const asset = await body<AssetBody>(await upload('image', png()))
+    const gate = Promise.withResolvers<void>()
+    const holding = withInknoteAssetLease(env, USER, () => gate.promise)
+    await vi.waitFor(() => {
+      expect(sqlite.prepare(`SELECT key FROM app_meta WHERE key = ?`).get(`inknote-assets:${USER}`)).toBeDefined()
+    })
+
+    expect((await app.request('/api/inknote/assets/prune', { method: 'POST' }, env)).status).toBe(409)
+    const content = pageContent(asset.url)
+    const refused = await app.request(`/api/inknote/notes/${NOTE}/pages/${PAGE}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content, baseRev: 1 }),
+    }, env)
+    expect(refused.status).toBe(409)
+
+    gate.resolve()
+    await holding
+    const saved = await app.request(`/api/inknote/notes/${NOTE}/pages/${PAGE}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content, baseRev: 1 }),
+    }, env)
+    expect(saved.status).toBe(200)
+    expect((await app.request('/api/inknote/assets/prune', { method: 'POST' }, env)).status).toBe(200)
+    expect(assetRows()).toBe(1)
+  })
+
+  it('releases the asset lease when a mutation fails', async () => {
+    await upload('attachment', new Uint8Array([1]), { filename: 'stale.txt', type: 'text/plain' })
+    await expect(withInknoteAssetLease(env, USER, async () => { throw new Error('injected') })).rejects.toThrow('injected')
+    const response = await app.request('/api/inknote/assets/prune', { method: 'POST' }, env)
+    expect(response.status).toBe(200)
+    expect(await body<{ removed: number }>(response)).toEqual({ removed: 1, bytes: 1 })
   })
 
   it('rejects an upload for a note or page that is not the caller', async () => {

@@ -6157,6 +6157,30 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     skipIfColumnExists: { table: 'memos_import_sessions', column: 'commit_expires_at' },
     statements: [`ALTER TABLE memos_import_sessions ADD COLUMN commit_expires_at INTEGER NOT NULL DEFAULT 0`],
   },
+  {
+    version: 565,
+    statements: [
+      `INSERT OR IGNORE INTO inknote_page_asset_refs (user_id, page_id, asset_id)
+       SELECT p.user_id, p.id,
+              substr(j.value, instr(j.value, '/api/inknote/assets/') + length('/api/inknote/assets/'), 26)
+         FROM inknote_pages AS p,
+              json_tree(CASE WHEN json_valid(p.content) THEN p.content ELSE json_object('raw', p.content) END) AS j
+        WHERE j.type = 'text' AND instr(j.value, '/api/inknote/assets/') > 0`,
+    ],
+  },
+  {
+    version: 566,
+    skipIfColumnExists: { table: 'inknote_notes', column: 'encrypted' },
+    statements: [
+      `ALTER TABLE inknote_notes ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0`,
+    ],
+  },
+  {
+    version: 567,
+    statements: [
+      `CREATE INDEX IF NOT EXISTS idx_inknote_notes_id ON inknote_notes(id)`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

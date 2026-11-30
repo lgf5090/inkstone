@@ -6,7 +6,6 @@
  * client must never be able to name another account's object.
  */
 import {
-  INKNOTE_ASSET_ID_RE,
   INKNOTE_ASSET_URL_PREFIX,
   INKNOTE_LIMITS,
 } from '@shared/inknote/constants'
@@ -16,6 +15,7 @@ import {
   deleteAttachmentObjects,
   hasAttachmentStorage,
   putAttachmentObject,
+  readAttachmentObject,
   selectAttachmentStorage,
 } from '../attachments/backend'
 import type { AttachmentObjectStorage } from '../attachments/keys'
@@ -24,6 +24,7 @@ import type { Env } from '../env'
 import { sha256Hex } from '../lib/encoding'
 import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
+import { acquireLease } from '../lib/lease'
 import {
   extensionFor,
   readImageSize,
@@ -120,6 +121,15 @@ export function isInknoteAssetKind(value: unknown): value is InknoteAssetKind {
   return typeof value === 'string' && (ASSET_KINDS as readonly string[]).includes(value)
 }
 
+export async function withInknoteAssetLease<T>(env: Env, userId: string, operation: () => Promise<T>): Promise<T> {
+  const release = await acquireLease(env.DB, `inknote-assets:${userId}`, 5 * 60 * 1000, 'Inknote assets are being changed elsewhere. Try again.')
+  try {
+    return await operation()
+  } finally {
+    await release()
+  }
+}
+
 /**
  * The object key for one asset. `cover` uses the note id as its id so the key is fixed and a new
  * cover replaces the bytes the previous upload left there.
@@ -154,7 +164,7 @@ export function inknoteAssetDto(row: InknoteAssetRow): InknoteAsset {
     size: row.size,
     width: row.width,
     height: row.height,
-    url: `${INKNOTE_ASSET_URL_PREFIX}${row.id}`,
+    url: `${INKNOTE_ASSET_URL_PREFIX}${row.id}${row.kind === 'cover' ? `?v=${row.created_at}` : ''}`,
     createdAt: row.created_at,
   }
 }
@@ -246,19 +256,23 @@ export async function deleteInknoteAsset(
 /**
  * Whether a page, template, recording or note still names this asset.
  *
- * `instr` is used instead of `LIKE` so an id needs no escaping; a false positive only makes the
- * caller keep an asset that could have been pruned, which is the safe direction.
+ * Page references are maintained by triggers on page writes, so deletion and pruning never scan
+ * page bodies. A failed write cannot leave a stale positive because the page and its refs commit together.
  */
 export async function inknoteAssetIsReferenced(
-  db: D1Database,
+  env: Env,
   userId: string,
   assetId: string,
 ): Promise<boolean> {
-  const url = `${INKNOTE_ASSET_URL_PREFIX}${assetId}`
+  const db = env.DB
   const page = await db.prepare(
-    `SELECT 1 AS hit FROM inknote_pages WHERE user_id = ?1 AND instr(content, ?2) > 0 LIMIT 1`,
-  ).bind(userId, url).first<{ hit: number }>()
+    `SELECT 1 AS hit FROM inknote_page_asset_refs WHERE user_id = ?1 AND asset_id = ?2 LIMIT 1`,
+  ).bind(userId, assetId).first<{ hit: number }>()
   if (page) return true
+  const locked = await db.prepare(
+    `SELECT 1 AS hit FROM inknote_note_lock_assets WHERE user_id = ?1 AND asset_id = ?2 LIMIT 1`,
+  ).bind(userId, assetId).first<{ hit: number }>()
+  if (locked) return true
   const template = await db.prepare(
     `SELECT 1 AS hit FROM inknote_templates WHERE user_id = ?1 AND bg_asset_id = ?2 LIMIT 1`,
   ).bind(userId, assetId).first<{ hit: number }>()
@@ -270,24 +284,30 @@ export async function inknoteAssetIsReferenced(
   const cover = await db.prepare(
     `SELECT 1 AS hit FROM inknote_notes WHERE user_id = ?1 AND cover_asset_id = ?2 LIMIT 1`,
   ).bind(userId, assetId).first<{ hit: number }>()
-  return Boolean(cover)
+  if (cover) return true
+  const source = await db.prepare(
+    `SELECT 1 AS hit FROM inknote_note_sources WHERE user_id = ?1 AND asset_id = ?2 LIMIT 1`,
+  ).bind(userId, assetId).first<{ hit: number }>()
+  if (source) return true
+  return (await referencedAssetIds(env, userId)).has(assetId)
 }
 
 /** The set of asset ids the account still references outside `inknote_assets`. */
-async function referencedAssetIds(db: D1Database, userId: string): Promise<Set<string>> {
+async function referencedAssetIds(env: Env, userId: string): Promise<Set<string>> {
+  const db = env.DB
   const ids = new Set<string>()
   const add = (value: unknown): void => {
-    if (typeof value === 'string' && INKNOTE_ASSET_ID_RE.test(value)) ids.add(value)
+    if (typeof value === 'string') ids.add(value)
   }
 
   const pages = await db.prepare(
-    `SELECT content FROM inknote_pages WHERE user_id = ?1`,
-  ).bind(userId).all<{ content: string }>()
-  const pattern = new RegExp(`${escapeRegExp(INKNOTE_ASSET_URL_PREFIX)}([0-9a-hjkmnp-tv-z]{26})`, 'g')
-  for (const row of pages.results ?? []) {
-    if (typeof row.content !== 'string') continue
-    for (const match of row.content.matchAll(pattern)) add(match[1])
-  }
+    `SELECT asset_id FROM inknote_page_asset_refs WHERE user_id = ?1`,
+  ).bind(userId).all<{ asset_id: string }>()
+  for (const row of pages.results ?? []) add(row.asset_id)
+  const locked = await db.prepare(
+    `SELECT asset_id FROM inknote_note_lock_assets WHERE user_id = ?1`,
+  ).bind(userId).all<{ asset_id: string }>()
+  for (const row of locked.results ?? []) add(row.asset_id)
 
   const templates = await db.prepare(
     `SELECT bg_asset_id FROM inknote_templates WHERE user_id = ?1 AND bg_asset_id IS NOT NULL`,
@@ -303,11 +323,28 @@ async function referencedAssetIds(db: D1Database, userId: string): Promise<Set<s
     `SELECT cover_asset_id FROM inknote_notes WHERE user_id = ?1 AND cover_asset_id IS NOT NULL`,
   ).bind(userId).all<{ cover_asset_id: string }>()
   for (const row of notes.results ?? []) add(row.cover_asset_id)
-  return ids
-}
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const sources = await db.prepare(
+    `SELECT asset_id FROM inknote_note_sources WHERE user_id = ?1`,
+  ).bind(userId).all<{ asset_id: string }>()
+  for (const row of sources.results ?? []) add(row.asset_id)
+
+  const storage = selectAttachmentStorage(env)
+  if (storage) {
+    const snapshots = await db.prepare(`SELECT object_key FROM inknote_snapshots WHERE user_id = ?1`).bind(userId).all<{ object_key: string }>()
+    for (const snapshot of snapshots.results ?? []) {
+      let bytes = await readAttachmentObject(env, storage, `${snapshot.object_key}.assets.json`)
+      if (!bytes) bytes = await readAttachmentObject(env, storage, snapshot.object_key)
+      if (!bytes) continue
+      try {
+        const parsed = JSON.parse(new TextDecoder().decode(bytes)) as { assetIds?: unknown }
+        if (Array.isArray(parsed.assetIds)) for (const assetId of parsed.assetIds) add(assetId)
+      } catch (error) {
+        console.warn('[inkstone] Could not read snapshot asset references:', error)
+      }
+    }
+  }
+  return ids
 }
 
 /**
@@ -320,7 +357,7 @@ export async function pruneInknoteAssets(
   env: Env,
   userId: string,
 ): Promise<{ removed: number; bytes: number }> {
-  const referenced = await referencedAssetIds(env.DB, userId)
+  const referenced = await referencedAssetIds(env, userId)
   const { results } = await env.DB.prepare(
     `SELECT id, size, object_key, storage FROM inknote_assets WHERE user_id = ?1 ORDER BY created_at, id`,
   ).bind(userId).all<{ id: string; size: number; object_key: string; storage: AttachmentObjectStorage }>()
@@ -455,7 +492,45 @@ function isPdf(bytes: Uint8Array): boolean {
     && bytes[4] === 0x2d
 }
 
-function validateBytes(
+const AVIF_CONTAINER_BOXES = new Set(['meta', 'iprp', 'ipco', 'moov', 'trak', 'mdia', 'minf', 'stbl'])
+
+function readAvifDimensions(bytes: Uint8Array): { width: number; height: number } | null {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const find = (start: number, end: number, depth = 0): { width: number; height: number } | null => {
+    if (depth > 8) return null
+    let offset = start
+    while (offset + 8 <= end) {
+      let size = view.getUint32(offset)
+      const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8))
+      let header = 8
+      if (size === 1) {
+        if (offset + 16 > end) return null
+        size = Number(view.getBigUint64(offset + 8))
+        header = 16
+      } else if (size === 0) {
+        size = end - offset
+      }
+      if (size < header || offset + size > end) return null
+      const payload = offset + header
+      const boxEnd = offset + size
+      if (type === 'ispe' && size >= 16) {
+        const width = view.getUint32(payload + 4)
+        const height = view.getUint32(payload + 8)
+        return width > 0 && height > 0 ? { width, height } : null
+      }
+      if (AVIF_CONTAINER_BOXES.has(type)) {
+        const childStart = type === 'meta' ? payload + 4 : payload
+        const found = find(childStart, boxEnd, depth + 1)
+        if (found) return found
+      }
+      offset = boxEnd
+    }
+    return null
+  }
+  return find(0, bytes.byteLength)
+}
+
+export function validateInknoteAssetBytes(
   kind: InknoteAssetKind,
   bytes: Uint8Array,
   reportedMime: string,
@@ -485,17 +560,14 @@ function validateBytes(
   if (IMAGE_KINDS.has(kind)) {
     if (!mime.startsWith('image/')) throw ApiError.badRequest('The file is not a supported image')
     const dimensions = readImageSize(bytes, mime)
-    if (mime === 'image/avif') {
-      // AVIF dimensions are not parsed by the shared reader; the signature is the only check left.
-      return { mime, width: null, height: null }
-    }
-    if (!dimensions || dimensions.width <= 0 || dimensions.height <= 0) {
+    const actual = mime === 'image/avif' ? readAvifDimensions(bytes) : dimensions
+    if (!actual || actual.width <= 0 || actual.height <= 0) {
       throw ApiError.badRequest('The image dimensions could not be read')
     }
-    if (dimensions.width * dimensions.height > IMAGE_MAX_PIXELS) {
+    if (actual.width * actual.height > IMAGE_MAX_PIXELS) {
       throw ApiError.tooLarge('The image exceeds the 40 MP limit')
     }
-    return { mime, width: dimensions.width, height: dimensions.height }
+    return { mime, width: actual.width, height: actual.height }
   }
 
   return { mime, width: null, height: null }
@@ -552,7 +624,7 @@ export async function persistInknoteAsset(
     )
   }
 
-  const validated = validateBytes(kind, input.bytes, input.reportedMime)
+  const validated = validateInknoteAssetBytes(kind, input.bytes, input.reportedMime)
   const filename = sanitizeAttachmentFilename(input.filename || 'file')
   const sha256 = await sha256Hex(input.bytes)
   const objectKey = inknoteAssetObjectKey(kind, input.userId, id, validated.mime, filename)
@@ -619,8 +691,8 @@ export async function persistInknoteAsset(
     const statements: D1PreparedStatement[] = [insert]
     if (kind === 'cover') {
       statements.push(env.DB.prepare(
-        `UPDATE inknote_notes SET cover_asset_id = ?3 WHERE user_id = ?1 AND id = ?2`,
-      ).bind(input.userId, noteId, id))
+        `UPDATE inknote_notes SET cover_asset_id = ?3, rev = rev + 1, updated_at = ?4 WHERE user_id = ?1 AND id = ?2`,
+      ).bind(input.userId, noteId, id, createdAt))
       if (previous.row && previous.row.id !== id) {
         statements.push(env.DB.prepare(
           `DELETE FROM inknote_assets WHERE user_id = ?1 AND id = ?2`,

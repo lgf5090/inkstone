@@ -18,6 +18,7 @@ import {
   listInknoteAssets,
   persistInknoteAsset,
   pruneInknoteAssets,
+  withInknoteAssetLease,
 } from '../inknote/assets'
 import { ApiError } from '../lib/errors'
 import { isValidId } from '../lib/id'
@@ -72,16 +73,19 @@ inknoteAssetsRoutes.post('/assets', async (c) => {
     size: stored.size,
     width: stored.width,
     height: stored.height,
-    url: `/api/inknote/assets/${stored.id}`,
+    url: `/api/inknote/assets/${stored.id}${stored.kind === 'cover' ? `?v=${stored.createdAt}` : ''}`,
     createdAt: stored.createdAt,
   }, 201)
 })
 
 inknoteAssetsRoutes.post('/assets/prune', async (c) => {
   const userId = c.get('userId')
-  const result = await pruneInknoteAssets(c.env, userId)
-  await drainInknoteCleanup(c.env, userId).catch((error) => {
-    console.warn('[inkstone] Inknote asset cleanup will retry later:', error)
+  const result = await withInknoteAssetLease(c.env, userId, async () => {
+    const pruned = await pruneInknoteAssets(c.env, userId)
+    await drainInknoteCleanup(c.env, userId).catch((error) => {
+      console.warn('[inkstone] Inknote asset cleanup will retry later:', error)
+    })
+    return pruned
   })
   return c.json(result)
 })
@@ -159,14 +163,16 @@ inknoteAssetsRoutes.delete('/assets/:id', async (c) => {
   const userId = c.get('userId')
   const id = c.req.param('id')
   if (!isValidId(id)) throw ApiError.notFound('Asset not found')
-  const row = await inknoteAssetById(c.env.DB, userId, id)
-  if (!row) throw ApiError.notFound('Asset not found')
-  if (await inknoteAssetIsReferenced(c.env.DB, userId, id)) {
-    throw ApiError.conflict('The asset is still used by a page, template, recording or cover')
-  }
-  if (!(await deleteInknoteAsset(c.env, userId, id))) throw ApiError.notFound('Asset not found')
-  await drainInknoteCleanup(c.env, userId).catch((error) => {
-    console.warn('[inkstone] Inknote asset cleanup will retry later:', error)
+  await withInknoteAssetLease(c.env, userId, async () => {
+    const row = await inknoteAssetById(c.env.DB, userId, id)
+    if (!row) throw ApiError.notFound('Asset not found')
+    if (await inknoteAssetIsReferenced(c.env, userId, id)) {
+      throw ApiError.conflict('The asset is still used by a page, template, recording or cover')
+    }
+    if (!(await deleteInknoteAsset(c.env, userId, id))) throw ApiError.notFound('Asset not found')
+    await drainInknoteCleanup(c.env, userId).catch((error) => {
+      console.warn('[inkstone] Inknote asset cleanup will retry later:', error)
+    })
   })
   return c.json({ ok: true })
 })

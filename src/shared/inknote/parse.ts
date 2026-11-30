@@ -10,6 +10,7 @@ import { INKNOTE_PAGE_FORMAT, INKNOTE_PAGE_VERSION, type InknoteImage,
   InknotePageBackground,
   InknotePageContent,
   InknotePoint,
+  InknoteRecordingEvent,
   InknoteShapeKind,
   InknoteStroke,
   InknoteTextBox,
@@ -118,7 +119,15 @@ function parsePoint(value: unknown): InknotePoint | null {
   const y = own(row, 'y')
   if (typeof x !== 'number' || !Number.isFinite(x) || Math.abs(x) > 1e6) return null
   if (typeof y !== 'number' || !Number.isFinite(y) || Math.abs(y) > 1e6) return null
-  return { x, y, p: finite(own(row, 'p'), 1, 0.15, 1) }
+  const tx = own(row, 'tx')
+  const ty = own(row, 'ty')
+  return {
+    x,
+    y,
+    p: finite(own(row, 'p'), 1, 0.15, 1),
+    ...(typeof tx === 'number' && Number.isFinite(tx) ? { tx: Math.max(-90, Math.min(90, tx)) } : {}),
+    ...(typeof ty === 'number' && Number.isFinite(ty) ? { ty: Math.max(-90, Math.min(90, ty)) } : {}),
+  }
 }
 
 function parseLayers(value: unknown): InknoteLayer[] {
@@ -148,7 +157,7 @@ function parseLayerField(row: JsonRecord, layerIds: Set<string> | null): { layer
   return typeof value === 'string' && layerIds.has(value) ? { layer: value } : {}
 }
 
-function parseStroke(value: unknown, layerIds: Set<string> | null = null): InknoteStroke | null {
+function parseStroke(value: unknown, layerIds: Set<string> | null = null, onDroppedPoint?: () => void): InknoteStroke | null {
   const row = record(value)
   if (!row) return null
   const id = own(row, 'id')
@@ -162,6 +171,7 @@ function parseStroke(value: unknown, layerIds: Set<string> | null = null): Inkno
   for (const raw of rawPoints) {
     const point = parsePoint(raw)
     if (point) points.push(point)
+    else onDroppedPoint?.()
   }
   if (points.length < 1) return null
   const shapeValue = own(row, 'shape')
@@ -172,6 +182,8 @@ function parseStroke(value: unknown, layerIds: Set<string> | null = null): Inkno
   const style = typeof styleValue === 'string' && PEN_STYLES.has(styleValue)
     ? styleValue as InknoteStroke['style']
     : 'normal'
+  const fill = normalizeInknoteColor(own(row, 'fill'))
+  const ocrText = own(row, 'ocrText')
   return {
     id,
     tool: tool as InknoteStroke['tool'],
@@ -180,6 +192,8 @@ function parseStroke(value: unknown, layerIds: Set<string> | null = null): Inkno
     color,
     width: finite(own(row, 'width'), 4, 0.1, 100),
     points,
+    ...(shape && fill ? { fill } : {}),
+    ...(typeof ocrText === 'string' && ocrText.trim() ? { ocrText: ocrText.trim().slice(0, INKNOTE_LIMITS.ocrTextMaxLength) } : {}),
     ...parseLayerField(row, layerIds),
   }
 }
@@ -199,6 +213,7 @@ function parseText(value: unknown, layerIds: Set<string> | null = null): Inknote
   const listRaw = own(row, 'list')
   const list = listRaw === 'bullet' || listRaw === 'number' ? listRaw : null
   const alignRaw = own(row, 'align')
+  const rot = own(row, 'rot')
   return {
     id,
     x: finite(own(row, 'x'), 0, -2, 3),
@@ -215,6 +230,8 @@ function parseText(value: unknown, layerIds: Set<string> | null = null): Inknote
     hl,
     lh: finite(own(row, 'lh'), 1.3, 0.8, 3),
     list,
+    ...(typeof rot === 'number' && Number.isFinite(rot) ? { rot: Math.max(-180, Math.min(180, rot)) } : {}),
+    ...(own(row, 'searchOnly') === true ? { searchOnly: true } : {}),
     ...parseLayerField(row, layerIds),
   }
 }
@@ -227,6 +244,7 @@ function parseImage(value: unknown, layerIds: Set<string> | null = null): Inknot
   const ref = assetRef(own(row, 'url'))
   if (!ref) return null
   const rot = own(row, 'rot')
+  const sticker = own(row, 'sticker')
   return {
     id,
     x: finite(own(row, 'x'), 0.28, -2, 3),
@@ -235,7 +253,8 @@ function parseImage(value: unknown, layerIds: Set<string> | null = null): Inknot
     h: finite(own(row, 'h'), 0.3, 0.001, 3),
     assetId: ref.assetId,
     url: ref.url,
-    rot: rot === 90 || rot === 180 || rot === 270 ? rot : 0,
+    rot: typeof rot === 'number' && Number.isFinite(rot) ? Math.max(-180, Math.min(180, rot)) : 0,
+    ...(typeof sticker === 'string' ? { sticker: sticker.slice(0, 16) } : {}),
     ...parseLayerField(row, layerIds),
   }
 }
@@ -289,7 +308,7 @@ export function parseInknotePageContent(raw: unknown): PageParseResult {
   let dropped = 0
   let points = 0
   for (const entry of rawStrokes) {
-    const stroke = parseStroke(entry, layerIds)
+    const stroke = parseStroke(entry, layerIds, () => { dropped++ })
     if (!stroke) { dropped++; continue }
     points += stroke.points.length
     if (points > INKNOTE_LIMITS.pointsPerPage) return { ok: false, reason: 'too_large' }
@@ -340,9 +359,64 @@ export function sanitizePageForSave(raw: unknown): { ok: true; result: ParsedSav
   }
 }
 
+export function parseInknoteRecordingEvent(raw: unknown): InknoteRecordingEvent | null {
+  const row = record(raw)
+  if (!row) return null
+  const t = own(row, 't')
+  const pageId = own(row, 'pageId')
+  if (typeof t !== 'number' || !Number.isFinite(t) || t < 0 || t > INKNOTE_LIMITS.recordingMaxMs) return null
+  if (typeof pageId !== 'string' || !ITEM_ID_RE.test(pageId)) return null
+  const type = own(row, 'type')
+  if (type === 'stroke') {
+    const data = parseStroke(own(row, 'data'))
+    return data ? { t, type, pageId, data } : null
+  }
+  if (type === 'erase') {
+    const data = record(own(row, 'data'))
+    const ids = data ? array(own(data, 'ids')) : []
+    if (!data || !ids.length || ids.length > INKNOTE_LIMITS.strokesPerPage || ids.some((id) => typeof id !== 'string' || !ITEM_ID_RE.test(id))) return null
+    return { t, type, pageId, data: { ids: ids as string[] } }
+  }
+  if (type === 'page') {
+    const data = record(own(row, 'data'))
+    const to = data ? own(data, 'to') : null
+    if (typeof to !== 'number' || !Number.isInteger(to) || to < 0) return null
+    return { t, type, pageId, data: { to } }
+  }
+  if (type === 'transcript') {
+    const data = record(own(row, 'data'))
+    const text = data ? own(data, 'text') : null
+    if (typeof text !== 'string' || !text.trim() || text.length > INKNOTE_LIMITS.transcriptMaxLength) return null
+    return { t, type, pageId, data: { text: text.trim() } }
+  }
+  return null
+}
+
+export function parseTemplateTexts(raw: unknown): InknoteTextBox[] | null {
+  let value = raw
+  if (typeof raw === 'string') {
+    try { value = JSON.parse(raw) as unknown } catch { return null }
+  }
+  if (!Array.isArray(value) || value.length > INKNOTE_LIMITS.textsPerPage) return null
+  const texts: InknoteTextBox[] = []
+  for (const entry of value) {
+    const text = parseText(entry, null)
+    if (!text) return null
+    texts.push(text)
+  }
+  return texts
+}
+
 export function extractPageText(content: InknotePageContent): string {
   const parts: string[] = []
   let length = 0
+  for (const item of content.strokes) {
+    const text = item.ocrText?.replace(/\s+/g, ' ').trim()
+    if (!text) continue
+    parts.push(text)
+    length += text.length + 1
+    if (length >= 200_000) break
+  }
   for (const item of content.texts) {
     const text = item.text.replace(/\s+/g, ' ').trim()
     if (!text) continue
@@ -350,7 +424,7 @@ export function extractPageText(content: InknotePageContent): string {
     length += text.length + 1
     if (length >= 200_000) break
   }
-  return parts.join('\n').slice(0, 200_000)
+  return parts.join('\n').slice(0, 200_000).toLocaleLowerCase()
 }
 
 export interface Note2Envelope {

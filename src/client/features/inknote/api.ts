@@ -3,6 +3,11 @@ import { request } from '../../lib/api'
 import type {
   InknoteLibraryResponse,
   InknoteNoteResponse,
+  InknoteNoteReplaceBody,
+  InknoteNoteVersion,
+  InknoteNoteLinksResponse,
+  InknoteNoteLink,
+  InknotePageBookmark,
   InknotePageSaveResponse,
   InknoteSearchResponse,
   InknoteSettingsResponse,
@@ -17,6 +22,9 @@ import type {
   InknotePage,
   InknoteRecording,
   InknoteSettings,
+  InknoteShare,
+  InknoteStudyCard,
+  InknoteStudyRating,
   InknoteSubject,
   InknoteNotebook,
   InknoteTemplate,
@@ -46,10 +54,30 @@ export const inknoteApi = {
     request<InknoteNoteResponse>(`${BASE}/notes`, { method: 'POST', body: input }),
   updateNote: (id: string, patch: { title?: string; notebookId?: string; paper?: unknown; pageWidth?: number; pageHeight?: number; colorTag?: string | null; pinned?: boolean; baseRev: number }) =>
     request<InknoteNoteMeta>(`${BASE}/notes/${id}`, { method: 'PATCH', body: patch }),
+  replaceNote: (id: string, input: InknoteNoteReplaceBody) => request<InknoteNoteResponse>(`${BASE}/notes/${id}/replace`, { method: 'PUT', body: input }),
   deleteNote: (id: string) => request<{ deletedAt: number }>(`${BASE}/notes/${id}`, { method: 'DELETE' }),
   restoreNote: (id: string) => request<InknoteNoteMeta>(`${BASE}/notes/${id}/restore`, { method: 'POST' }),
   purgeNote: (id: string) => request<{ purged: true }>(`${BASE}/notes/${id}/purge`, { method: 'DELETE' }),
   duplicateNote: (id: string, title?: string) => request<InknoteNoteResponse>(`${BASE}/notes/${id}/duplicate`, { method: 'POST', body: { title } }),
+  versions: (noteId: string) => request<{ versions: InknoteNoteVersion[] }>(`${BASE}/notes/${noteId}/versions`),
+  createVersion: (noteId: string, label?: string) => request<InknoteNoteVersion>(`${BASE}/notes/${noteId}/versions`, { method: 'POST', body: label ? { label } : {} }),
+  deleteVersion: (noteId: string, versionId: string) => request<{ deleted: true }>(`${BASE}/notes/${noteId}/versions/${versionId}`, { method: 'DELETE' }),
+  restoreVersion: (noteId: string, versionId: string) => request<InknoteNoteResponse>(`${BASE}/notes/${noteId}/versions/${versionId}/restore`, { method: 'POST' }),
+  links: (noteId: string) => request<InknoteNoteLinksResponse>(`${BASE}/notes/${noteId}/links`),
+  createLink: (noteId: string, input: { targetNoteId: string; targetPageId?: string; label?: string }) => request<InknoteNoteLink>(`${BASE}/notes/${noteId}/links`, { method: 'POST', body: input }),
+  deleteLink: (noteId: string, linkId: string) => request<{ deleted: true }>(`${BASE}/notes/${noteId}/links/${linkId}`, { method: 'DELETE' }),
+  bookmarkPage: (noteId: string, pageId: string, label?: string) => request<InknotePageBookmark>(`${BASE}/notes/${noteId}/bookmarks`, { method: 'POST', body: { pageId, label } }),
+  deleteBookmark: (noteId: string, pageId: string) => request<{ deleted: true }>(`${BASE}/notes/${noteId}/bookmarks/${pageId}`, { method: 'DELETE' }),
+  setSourcePdf: (noteId: string, assetId: string, pageCount: number) => request<{ saved: true }>(`${BASE}/notes/${noteId}/source-pdf`, { method: 'POST', body: { assetId, pageCount } }),
+  shares: (noteId: string) => request<{ shares: InknoteShare[] }>(`${BASE}/notes/${noteId}/shares`),
+  createShare: (noteId: string, role: InknoteShare['role'], expiresAt?: number) => request<InknoteShare>(`${BASE}/notes/${noteId}/shares`, { method: 'POST', body: { role, ...(expiresAt === undefined ? {} : { expiresAt }) } }),
+  revokeShare: (noteId: string, shareId: string) => request<{ revoked: true }>(`${BASE}/notes/${noteId}/shares/${shareId}`, { method: 'DELETE' }),
+  lockNote: (noteId: string, payload: string, assetIds: string[], baseRev: number) => request<InknoteNoteResponse>(`${BASE}/notes/${noteId}/lock`, { method: 'POST', body: { payload, assetIds, baseRev } }),
+  unlockNote: (noteId: string, title: string, pages: Array<{ id: string; content: string }>, baseRev: number) => request<InknoteNoteResponse>(`${BASE}/notes/${noteId}/unlock`, { method: 'POST', body: { title, pages, baseRev } }),
+  studyCards: (noteId?: string) => request<{ cards: InknoteStudyCard[] }>(`${BASE}/study-cards${noteId ? `?noteId=${encodeURIComponent(noteId)}` : ''}`),
+  createStudyCard: (noteId: string, pageId: string, front: string, back: string) => request<InknoteStudyCard>(`${BASE}/notes/${noteId}/study-cards`, { method: 'POST', body: { pageId, front, back } }),
+  rateStudyCard: (cardId: string, rating: InknoteStudyRating) => request<InknoteStudyCard>(`${BASE}/study-cards/${cardId}`, { method: 'PATCH', body: { rating } }),
+  deleteStudyCard: (cardId: string) => request<{ deleted: true }>(`${BASE}/study-cards/${cardId}`, { method: 'DELETE' }),
 
   createPage: (noteId: string, input: { id?: string; afterPageId?: string; content?: string } = {}) =>
     request<InknotePage>(`${BASE}/notes/${noteId}/pages`, { method: 'POST', body: input }),
@@ -87,17 +115,7 @@ export const inknoteApi = {
     form.set('kind', kind)
     if (noteId) form.set('noteId', noteId)
     if (pageId) form.set('pageId', pageId)
-    const response = await fetch(`${BASE}/assets`, {
-      method: 'POST',
-      body: form,
-      headers: { 'X-Inkstone-Client': '1' },
-      credentials: 'same-origin',
-    })
-    if (!response.ok) {
-      const data = await response.json().catch(() => null) as { error?: { message?: string } } | null
-      throw new Error(data?.error?.message ?? `Upload failed (${response.status})`)
-    }
-    return await response.json() as InknoteAsset
+    return await request<InknoteAsset>(`${BASE}/assets`, { method: 'POST', formData: form })
   },
   deleteAsset: (id: string) => request<{ ok: true }>(`${BASE}/assets/${id}`, { method: 'DELETE' }),
   assets: (noteId: string, kind?: InknoteAsset['kind']) =>

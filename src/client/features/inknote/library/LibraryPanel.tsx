@@ -3,18 +3,19 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronRight, FilePlus2, FolderInput, FolderPlus, ListChecks, MoreHorizontal, NotebookPen, Pin, Search, Trash2, X } from 'lucide-react'
 import type { InknoteNoteMeta, InknoteSearchResult } from '@shared/inknote/types'
 import { TAG_COLORS } from '@shared/inknote/constants'
-import { paperSurfaceFor } from '@shared/inknote/color'
+import { paperForegroundFor, paperSurfaceFor } from '@shared/inknote/color'
 import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
 import { Button, IconButton } from '../../../components/primitives'
 import { Select } from '../../../components/form'
-import { Empty } from '../../../components/feedback'
+import { Empty, LoadingBlock } from '../../../components/feedback'
 import { TooltipIconButton } from '../../../components/tooltip-icon-button'
 import { useFilterInput } from '../../../components/FilterInput'
 import { confirm, Menu, MenuSubmenuList, Modal, Tooltip, prompt, type MenuItem } from '../../../components/overlay'
 import { useUi } from '../../../store/ui'
 import { inknoteApi } from '../api'
 import { useInknoteStore } from '../store'
+import { inknoteDisplayName, inknoteNoteTitle } from '../names'
 
 interface Props {
   selectedNotebookId: string | null
@@ -83,11 +84,12 @@ function tagColorLabel(color: string): string {
 function NoteCover({ note }: { note: InknoteNoteMeta }) {
   const surface = paperSurfaceFor(note.paper.color)
   const holder = useRef<HTMLSpanElement>(null)
+  const cacheKey = `${note.id}:${note.contentVersion ?? 0}`
   const [visible, setVisible] = useState(false)
-  const [src, setSrc] = useState<string | null>(note.coverUrl ?? coverCache.get(note.id) ?? null)
+  const [src, setSrc] = useState<string | null>(note.contentVersion ? null : note.coverUrl ?? coverCache.get(cacheKey) ?? null)
   useEffect(() => {
-    if (note.coverUrl) setSrc(note.coverUrl)
-  }, [note.coverUrl])
+    setSrc(note.contentVersion ? null : note.coverUrl ?? coverCache.get(cacheKey) ?? null)
+  }, [note.coverUrl, note.contentVersion, cacheKey])
   useEffect(() => {
     if (src || visible) return
     // An empty note has no cover yet and no ink to preview; fetching its detail only to render a blank
@@ -115,16 +117,16 @@ function NoteCover({ note }: { note: InknoteNoteMeta }) {
         if (cancelled) return
         const canvas = renderPageToCanvas(detail.pages[0].content, note.paper, { width: note.pageWidth, height: note.pageHeight, contentWidth: note.contentWidth, contentHeight: note.contentHeight }, 90, fontStackFor('system'))
         const data = canvas?.toDataURL('image/jpeg', 0.72) ?? null
-        if (data && !cancelled) { rememberCover(note.id, data); setSrc(data) }
+        if (data && !cancelled) { rememberCover(cacheKey, data); setSrc(data) }
       } catch (error) {
         console.warn('[inkstone] The note cover could not be rendered:', error)
       }
     })
     return () => { cancelled = true }
-  }, [note.id, note.paper, note.pageWidth, note.pageHeight, note.contentWidth, note.contentHeight, src, visible])
+  }, [note.id, note.contentVersion, cacheKey, note.paper, note.pageWidth, note.pageHeight, note.contentWidth, note.contentHeight, src, visible])
   return (
-    <span ref={holder} className="relative flex h-12 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[3px] border border-[var(--border-subtle)] text-[length:var(--text-12)] font-semibold" style={{ background: surface.bg, color: surface.dark ? '#f8fafc' : '#475569' }}>
-      {src ? <img src={src} alt="" className="size-full object-cover" loading="lazy" /> : note.title.slice(0, 1)}
+    <span ref={holder} className="relative flex h-12 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[3px] border border-[var(--border-subtle)] text-[length:var(--text-12)] font-semibold" style={{ background: surface.bg, color: paperForegroundFor(note.paper.color) }}>
+      {src ? <img src={src} alt="" className="size-full object-cover" loading="lazy" /> : inknoteNoteTitle(note).slice(0, 1)}
     </span>
   )
 }
@@ -151,6 +153,8 @@ export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen
   const [limit, setLimit] = useState(100)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<InknoteSearchResult[] | null>(null)
+  const [searching, setSearching] = useState(false)
+  const [searchError, setSearchError] = useState(false)
   const [menu, setMenu] = useState<MenuState | null>(null)
   const [tagFilter, setTagFilter] = useState<string | null>(null)
   const settings = useInknoteStore((state) => state.library?.settings)
@@ -162,6 +166,7 @@ export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen
   const [moveTarget, setMoveTarget] = useState('')
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const searchTimer = useRef<number | undefined>(undefined)
+  const searchVersion = useRef(0)
 
   useEffect(() => { setLimit(100) }, [selectedNotebookId, recent, tagFilter])
   const subjects = library?.subjects ?? []
@@ -191,11 +196,28 @@ export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen
   const runSearch = (value: string) => {
     setQuery(value)
     if (searchTimer.current) window.clearTimeout(searchTimer.current)
-    if (!value.trim()) { setResults(null); return }
+    const version = ++searchVersion.current
+    if (!value.trim()) {
+      setResults(null)
+      setSearching(false)
+      setSearchError(false)
+      return
+    }
+    setResults(null)
+    setSearching(true)
+    setSearchError(false)
     searchTimer.current = window.setTimeout(() => {
       inknoteApi.search(value, { notebookId: undefined, limit: 50 })
-        .then((response) => setResults(response.results))
-        .catch(() => setResults([]))
+        .then((response) => {
+          if (version !== searchVersion.current) return
+          setResults(response.results)
+          setSearching(false)
+        })
+        .catch(() => {
+          if (version !== searchVersion.current) return
+          setSearchError(true)
+          setSearching(false)
+        })
     }, 180)
   }
 
@@ -299,14 +321,21 @@ export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen
         ))}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
-        {results !== null ? (
+        {searchError ? (
+          <div role="alert" className="px-2 py-4 text-center">
+            <p className="text-[length:var(--text-12)] text-[var(--danger)]">{t('inknote.load_failed')}</p>
+            <Button size="sm" variant="secondary" className="mt-2" onClick={() => runSearch(query)}>{t('inknote.retry')}</Button>
+          </div>
+        ) : searching ? (
+          <LoadingBlock />
+        ) : results !== null ? (
           <div className="space-y-0.5">
             <p className="px-1 py-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('inknote.search_results')}</p>
             {results.length === 0 && <p className="px-2 py-3 text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('inknote.no_results')}</p>}
             {results.map((result) => (
               <button key={result.noteId} type="button" onClick={() => void openNote(result.noteId, result.pageIndex).then(() => onAfterOpen?.())} className="block w-full rounded-[var(--r-sm)] px-2 py-1.5 text-left hover:bg-[var(--bg-hover)]">
                 <span className="block truncate text-[length:var(--text-12)] font-medium">{result.title}</span>
-                <span className="block truncate text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{result.subjectName} / {result.notebookName} · {result.pageIndex + 1}</span>
+                <span className="block truncate text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{inknoteDisplayName(result.subjectName)} / {inknoteDisplayName(result.notebookName)} · {result.pageIndex + 1}</span>
                 {result.snippet && <span className="mt-0.5 block truncate text-[length:var(--text-11)] text-[var(--text-secondary)]">{result.snippet}</span>}
               </button>
             ))}
@@ -325,9 +354,9 @@ export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen
               return (
                 <div key={entry.id} className="mb-1">
                   <div className="group flex items-center gap-0.5 rounded-[var(--r-sm)] hover:bg-[var(--bg-hover)]">
-                    <button type="button" aria-label={entry.name} className="flex min-w-0 flex-1 items-center gap-1 px-1 py-1 text-left text-[length:var(--text-12)] font-semibold" onClick={() => setCollapsed((current) => { const next = new Set(current); if (next.has(entry.id)) next.delete(entry.id); else next.add(entry.id); return next })}>
+                    <button type="button" aria-label={inknoteDisplayName(entry.name)} className="flex min-w-0 flex-1 items-center gap-1 px-1 py-1 text-left text-[length:var(--text-12)] font-semibold" onClick={() => setCollapsed((current) => { const next = new Set(current); if (next.has(entry.id)) next.delete(entry.id); else next.add(entry.id); return next })}>
                       <ChevronRight size={11} className={cn('shrink-0 transition-transform', isOpen && 'rotate-90')} />
-                      <span className="truncate">{entry.name}</span>
+                      <span className="truncate">{inknoteDisplayName(entry.name)}</span>
                       <span className="ml-auto text-[length:var(--text-10)] text-[var(--text-quaternary)]">{children.reduce((sum, child) => sum + notes.filter((note) => note.notebookId === child.id).length, 0)}</span>
                     </button>
                     <IconButton label={t('inknote.rename')} size="xs" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); void subjectMenu(entry.id, entry.name, rect.right, rect.bottom) }}><MoreHorizontal size={12}/></IconButton>
@@ -336,7 +365,7 @@ export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen
                     <div key={item.id} className={cn('group flex items-center gap-0.5 rounded-[var(--r-sm)] pl-4', item.id === notebook?.id ? 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)]' : 'hover:bg-[var(--bg-hover)]')}>
                       <button type="button" onClick={() => { setRecent(false); onSelectNotebook(item.id) }} className="flex min-w-0 flex-1 items-center gap-1.5 px-1.5 py-1 text-left text-[length:var(--text-12)]">
                         <span className="size-2 shrink-0 rounded-full" style={{ background: item.coverColor || 'var(--accent)' }} />
-                        <span className="truncate">{item.emoji ? `${item.emoji} ` : ''}{item.name}</span>
+                        <span className="truncate">{item.emoji ? `${item.emoji} ` : ''}{inknoteDisplayName(item.name)}</span>
                       </button>
                       <IconButton label={t('inknote.rename')} size="xs" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); void notebookMenu({ id: item.id, name: item.name }, rect.right, rect.bottom) }}><MoreHorizontal size={12}/></IconButton>
                     </div>
@@ -388,7 +417,7 @@ export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen
                   {selectMode && <span aria-hidden="true" className={cn('flex size-4 shrink-0 items-center justify-center rounded-[3px] border border-[var(--border-strong)]', selected.has(note.id) && 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-contrast)]')}>{selected.has(note.id) ? '✓' : ''}</span>}
                   <NoteCover note={note} />
                   <span className="min-w-0 flex-1">
-                    <span className={cn('block truncate text-[length:var(--text-12)]', note.pinned && 'font-semibold')}>{note.title || t('inknote.untitled')}</span>
+                    <span className={cn('block truncate text-[length:var(--text-12)]', note.pinned && 'font-semibold')}>{inknoteNoteTitle(note)}</span>
                     <span className="block truncate text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{t('inknote.pages_count', { count: note.pageCount })}</span>
                   </span>
                   {note.colorTag && <span className="size-2 shrink-0 rounded-full" style={{ background: note.colorTag }} />}
@@ -412,8 +441,8 @@ export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen
           <Select aria-label={t('inknote.move_target')} value={moveTarget} onChange={(event) => setMoveTarget(event.target.value)} className="w-full">
             <option value="">{t('inknote.move_target')}</option>
             {subjects.map((entry) => (
-              <optgroup key={entry.id} label={entry.name}>
-                {notebooks.filter((item) => item.subjectId === entry.id).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              <optgroup key={entry.id} label={inknoteDisplayName(entry.name)}>
+                {notebooks.filter((item) => item.subjectId === entry.id).map((item) => <option key={item.id} value={item.id}>{inknoteDisplayName(item.name)}</option>)}
               </optgroup>
             ))}
           </Select>
@@ -471,7 +500,7 @@ function TrashDialog({ open, onClose, onRestore, onPurge }: { open: boolean; onC
         {notes.length === 0 && <p className="py-4 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('inknote.no_notes')}</p>}
         {notes.map((note) => (
           <div key={note.id} className="flex items-center gap-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)] px-2 py-1.5">
-            <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)]">{note.title}</span>
+            <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)]">{inknoteNoteTitle(note)}</span>
             <Button size="sm" variant="ghost" onClick={() => void onRestore(note.id).then(() => setNotes((list) => list.filter((entry) => entry.id !== note.id)))}>{t('inknote.restore')}</Button>
             <Button size="sm" variant="ghost" onClick={() => void confirm({ title: t('inknote.purge'), description: t('inknote.confirm_purge'), confirmLabel: t('inknote.purge') }).then((ok) => ok ? onPurge(note.id).then(() => setNotes((list) => list.filter((entry) => entry.id !== note.id))) : undefined)}>{t('inknote.purge')}</Button>
           </div>

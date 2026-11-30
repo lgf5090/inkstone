@@ -1,24 +1,29 @@
-import { useEffect, useRef, useState } from 'react'
-import { Library, LayoutTemplate, MoreHorizontal, PanelRight, Plus, Settings, Sparkles, Upload, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Library, LayoutTemplate, MoreHorizontal, PanelRight, Plus, Settings, Sparkles, Upload, X, FileText, Share2, LockKeyhole, Unlock, BookOpen } from 'lucide-react'
 import { t } from '../../lib/i18n'
 import { isImeComposing, isEnterKey } from '../../lib/ime'
 import { cn } from '../../lib/cn'
-import { useBreakpoint } from '../../lib/hooks'
+import { useBreakpoint, useResizeObserver } from '../../lib/hooks'
 import { navigateToPath, replaceAddress } from '../../lib/app-history'
 import { Button, IconButton } from '../../components/primitives'
-import { ConfirmHost, Drawer, Menu, Modal, PromptHost, confirm, type MenuItem } from '../../components/overlay'
+import { ConfirmHost, Drawer, Menu, Modal, PromptHost, confirm, prompt, type MenuItem } from '../../components/overlay'
 import { Empty, LoadingBlock } from '../../components/feedback'
 import { useUi } from '../../store/ui'
 import { IS_DEMO_MODE } from '../../lib/runtime'
 import { inknoteApi } from './api'
 import { inknoteTextDefaults, inknoteToolState } from './tool-state'
 import { DEFAULT_INKNOTE_SETTINGS } from '@shared/inknote/constants'
-import { serializePageContent } from '@shared/inknote/parse'
-import { randomLocalId } from '../../lib/random-id'
+import { INKNOTE_ASSISTANT_NOTE_TEXT_MAX } from '@shared/inknote/assistant-context'
+
 import { answerTextBoxes } from '../../lib/inknote/assistant-answer'
+import { randomLocalId } from '../../lib/random-id'
 import type { InknoteFavorite, InknoteSettings } from '@shared/inknote/types'
-import { useInknoteStore } from './store'
+import { useInknoteStore, type InknoteSaveState } from './store'
+import { inknoteDisplayName, inknoteNoteTitle } from './names'
 import { InkCanvasArea } from './components/InkCanvasArea'
+import { InknoteLockedView } from './InknoteLockedView'
+import { clearInknoteSession, hasInknoteSession, inknoteAssetIds, openInknotePayload, retainInknoteSession, sealInknotePayload } from './note-lock'
+import { NoteLockSession } from '@shared/crypto'
 import { InkPagesPanel } from './components/InkPagesPanel'
 import { InkToolbar } from './components/InkToolbar'
 import { LibraryPanel } from './library/LibraryPanel'
@@ -26,6 +31,11 @@ import { NotePickerDialog } from './library/NotePickerDialog'
 import { SettingsDrawer } from './panels/SettingsDrawer'
 import { FindDialog, OutlineDialog, StatsDialog } from './panels/NoteToolsDialogs'
 import { LayersDialog } from './panels/LayersDialog'
+import { StickerDialog } from './panels/StickerDialog'
+import { VersionHistoryDialog } from './panels/VersionHistoryDialog'
+import { LinksDialog } from './panels/LinksDialog'
+import { ShareDialog } from './panels/ShareDialog'
+import { StudyDialog } from './panels/StudyDialog'
 import { TemplateCenter } from './panels/TemplateCenter'
 import { ShortcutsDialog, WelcomeDialog } from './panels/InkHelpDialogs'
 import { useInknoteHotkeys } from './use-inknote-hotkeys'
@@ -43,9 +53,13 @@ import { exportLongImage, exportNotebookFile, exportNoteFile, exportPagePng, exp
 import type { InknoteEngineApi } from './engine/inknote-engine'
 import type { InknoteToolState } from './engine/inknote-engine-types'
 
+const SIDEBAR_MIN_WIDTH = 1280
+const SIDEBAR_AI_MIN_WIDTH = 1660
+
 export function InknoteApp() {
   const initialized = useInknoteStore((state) => state.initialized)
   const loading = useInknoteStore((state) => state.loading)
+  const opening = useInknoteStore((state) => state.opening)
   const error = useInknoteStore((state) => state.error)
   const unauthorized = useInknoteStore((state) => state.unauthorized)
   const library = useInknoteStore((state) => state.library)
@@ -54,6 +68,9 @@ export function InknoteApp() {
   const activePageId = useInknoteStore((state) => state.activePageId)
   const tabs = useInknoteStore((state) => state.tabs)
   const saveState = useInknoteStore((state) => state.saveState)
+  const offlineCacheError = useInknoteStore((state) => state.offlineCacheError)
+  const backupError = useInknoteStore((state) => state.backupError)
+  const retryAutoSnapshot = useInknoteStore((state) => state.retryAutoSnapshot)
   const conflicts = useInknoteStore((state) => state.conflicts)
   const drafts = useInknoteStore((state) => state.drafts)
   const restoreDrafts = useInknoteStore((state) => state.restoreDrafts)
@@ -73,7 +90,6 @@ export function InknoteApp() {
   const updateNoteMeta = useInknoteStore((state) => state.updateNoteMeta)
   const updateSettings = useInknoteStore((state) => state.updateSettings)
   const saveAll = useInknoteStore((state) => state.saveAll)
-  const savePage = useInknoteStore((state) => state.savePage)
   const undoHistory = useInknoteStore((state) => state.undo)
   const redoHistory = useInknoteStore((state) => state.redo)
   const canUndo = useInknoteStore((state) => state.undoStack.length > 0)
@@ -84,7 +100,11 @@ export function InknoteApp() {
   const assistantDockOpen = useUi((state) => state.assistantDockOpen)
   const toggleAssistantDock = useUi((state) => state.toggleAssistantDock)
   const breakpoint = useBreakpoint()
-  const compact = breakpoint !== 'desktop'
+  const appRef = useRef<HTMLDivElement>(null)
+  const [appWidth, setAppWidth] = useState(() => window.innerWidth)
+  useResizeObserver(appRef, (rect) => setAppWidth(rect.width))
+  const sidebarsAvailable = breakpoint === 'desktop' && appWidth >= (assistantDockOpen ? SIDEBAR_AI_MIN_WIDTH : SIDEBAR_MIN_WIDTH)
+  const compact = !sidebarsAvailable
   const [selectedNotebook, setSelectedNotebook] = useState<string | null>(null)
   const [libraryOpen, setLibraryOpen] = useState(false)
   const [libraryVisible, setLibraryVisible] = useState(true)
@@ -99,6 +119,13 @@ export function InknoteApp() {
   const [statsOpen, setStatsOpen] = useState(false)
   const [templatesOpen, setTemplatesOpen] = useState(false)
   const [layersOpen, setLayersOpen] = useState(false)
+  const [stickersOpen, setStickersOpen] = useState(false)
+  const [versionsOpen, setVersionsOpen] = useState(false)
+  const [linksOpen, setLinksOpen] = useState(false)
+  const [shareOpen, setShareOpen] = useState(false)
+  const [studyOpen, setStudyOpen] = useState(false)
+  const [lockBusy, setLockBusy] = useState(false)
+  const [unlockedView, setUnlockedView] = useState(false)
   const [activeLayerId, setActiveLayerId] = useState<string | null>(null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [attachmentsOpen, setAttachmentsOpen] = useState(false)
@@ -115,6 +142,7 @@ export function InknoteApp() {
   const attachInput = useRef<HTMLInputElement>(null)
   const importInput = useRef<HTMLInputElement>(null)
   const [markup, setMarkup] = useState(false)
+  const [conflictBusy, setConflictBusy] = useState(false)
   const [title, setTitle] = useState('')
   const engineRef = useRef<InknoteEngineApi | null>(null)
   const settings = library?.settings
@@ -124,16 +152,23 @@ export function InknoteApp() {
   const assistantContext = note ? {
     noteId: note.id,
     noteTitle: note.title,
-    notebookName: library?.notebooks.find((entry) => entry.id === note.notebookId)?.name ?? '',
+    notebookName: inknoteDisplayName(library?.notebooks.find((entry) => entry.id === note.notebookId)?.name ?? ''),
     pageIndex: activeIndex,
     pageCount: pages.length,
     pageText: (activePage?.content.texts ?? []).map((item) => item.text).join('\n').slice(0, 6000),
-    noteText: pages.map((page) => page.content.texts.map((item) => item.text).join('\n')).join('\n\n').slice(0, 12000),
+    noteText: pages.map((page) => page.content.texts.map((item) => item.text).join('\n')).join('\n\n').slice(0, INKNOTE_ASSISTANT_NOTE_TEXT_MAX),
     ...(settings?.aiPrompt ? { rolePrompt: settings.aiPrompt } : {}),
   } : null
 
   useEffect(() => { void bootstrap() }, [bootstrap])
   useEffect(() => { if (note) setTitle(note.title) }, [note?.id, note?.title])
+  useEffect(() => {
+    setUnlockedView(Boolean(note?.id && hasInknoteSession(note.id)))
+  }, [note?.id, note?.encrypted])
+  useEffect(() => {
+    const id = note?.id
+    return () => { if (id) clearInknoteSession(id) }
+  }, [note?.id])
   useEffect(() => {
     const visible = activePage?.content.layers?.filter((layer) => layer.visible)
     setActiveLayerId((previous) => previous && visible?.some((layer) => layer.id === previous)
@@ -169,6 +204,7 @@ export function InknoteApp() {
       if (data?.type !== 'page-saved' || !data.noteId || !data.pageId || typeof data.rev !== 'number') return
       const state = useInknoteStore.getState()
       if (state.note?.id !== data.noteId || state.saveState !== 'saved') return
+      if (engineRef.current?.isInteracting()) return
       const page = state.pages.find((entry) => entry.id === data.pageId)
       if (!page || page.rev >= data.rev) return
       void state.openNote(data.noteId, state.activePageIndex)
@@ -187,10 +223,152 @@ export function InknoteApp() {
   }, [saveAll, replayOfflineDrafts])
 
   const persistTitle = () => {
-    if (!note) return
+    if (!note || note.encrypted) return
     const next = title.trim()
     if (!next) { setTitle(note.title); return }
-    if (next !== note.title) void updateNoteMeta({ title: next })
+    if (next !== note.title) void updateNoteMeta({ title: next }).then((saved) => {
+      if (!saved) { setTitle(note.title); toast({ title: t('inknote.save_failed'), tone: 'danger' }) }
+    })
+  }
+
+  const openLockedPayload = async () => {
+    if (!note?.sealed) return null
+    const password = await prompt({
+      title: t('inknote.lock.password'),
+      inputType: 'password',
+      placeholder: t('inknote.lock.password'),
+      confirmLabel: t('inknote.lock.unlock_view'),
+    })
+    if (!password) return null
+    const session = await NoteLockSession.fromEnvelope(password, note.sealed.payload)
+    const opened = await openInknotePayload(session, note.id, note.sealed.payload)
+    return { session, opened }
+  }
+
+  const unlockView = async () => {
+    if (!note || lockBusy) return
+    setLockBusy(true)
+    try {
+      const result = await openLockedPayload()
+      if (!result) return
+      retainInknoteSession(note.id, result.session)
+      const meta = new Map(pages.map((page) => [page.id, page]))
+      useInknoteStore.setState((state) => ({
+        note: state.note ? { ...state.note, title: result.opened.title } : state.note,
+        pages: result.opened.pages.map((page) => ({
+          id: page.id,
+          content: page.content,
+          encrypted: true,
+          position: meta.get(page.id)?.position ?? 0,
+          rev: meta.get(page.id)?.rev ?? 1,
+          updatedAt: meta.get(page.id)?.updatedAt ?? Date.now(),
+        })),
+        saveState: 'saved',
+        saveError: null,
+      }))
+      setTitle(result.opened.title)
+      setUnlockedView(true)
+    } catch (error) {
+      toast({ title: t('inknote.lock.unlock_failed'), tone: 'danger' })
+    } finally {
+      setLockBusy(false)
+    }
+  }
+
+  const unlockForEdit = async () => {
+    if (!note || lockBusy) return
+    setLockBusy(true)
+    try {
+      const result = await openLockedPayload()
+      if (!result) return
+      await inknoteApi.unlockNote(note.id, result.opened.title, result.opened.pages.map((page) => ({ id: page.id, content: page.serialized })), note.rev)
+      clearInknoteSession(note.id)
+      setUnlockedView(false)
+      await openNote(note.id)
+    } catch (error) {
+      toast({ title: t('inknote.lock.unlock_failed'), tone: 'danger' })
+    } finally {
+      setLockBusy(false)
+    }
+  }
+
+  const relock = async () => {
+    if (!note || lockBusy) return
+    setLockBusy(true)
+    try {
+      clearInknoteSession(note.id)
+      setUnlockedView(false)
+      await openNote(note.id)
+    } finally {
+      setLockBusy(false)
+    }
+  }
+
+  const lockNote = async () => {
+    if (!note || lockBusy) return
+    setLockBusy(true)
+    try {
+      const password = await prompt({
+        title: t('inknote.lock.create'),
+        inputType: 'password',
+        placeholder: t('inknote.lock.password'),
+        confirmLabel: t('inknote.lock.action'),
+      })
+      if (!password) return
+      if (!await confirm({
+        title: t('inknote.lock.create'),
+        description: t('inknote.lock.confirm_description'),
+        confirmLabel: t('inknote.lock.action'),
+        tone: 'danger',
+      })) return
+      await saveAll()
+      const current = useInknoteStore.getState()
+      if (!current.note) return
+      const session = await NoteLockSession.create(password)
+      const payload = await sealInknotePayload(session, current.note.id, current.note.title, current.pages)
+      await inknoteApi.lockNote(current.note.id, payload, inknoteAssetIds(current.note, current.pages), current.note.rev)
+      clearInknoteSession(current.note.id)
+      setUnlockedView(false)
+      await openNote(current.note.id)
+    } catch (error) {
+      toast({ title: t('inknote.lock.lock_failed'), tone: 'danger' })
+    } finally {
+      setLockBusy(false)
+    }
+  }
+
+  const reloadConflict = async () => {
+    if (!note || !activePage || conflictBusy) return
+    setConflictBusy(true)
+    try {
+      await inknoteApi.note(note.id)
+      clearConflict(activePage.id)
+      await openNote(note.id, activeIndex)
+    } catch (error) {
+      toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })
+    } finally {
+      setConflictBusy(false)
+    }
+  }
+
+  const saveConflictAsNew = async () => {
+    if (!note || !activePage || conflictBusy) return
+    setConflictBusy(true)
+    try {
+      const content = JSON.stringify(activePage.content)
+      await inknoteApi.createPage(note.id, { afterPageId: activePage.id, content })
+      clearConflict(activePage.id)
+      await openNote(note.id)
+    } catch (error) {
+      toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })
+    } finally {
+      setConflictBusy(false)
+    }
+  }
+
+  const discardAllDrafts = async () => {
+    if (!await confirm({ title: t('inknote.drafts.discard'), description: t('inknote.drafts.discard_confirm'), confirmLabel: t('inknote.drafts.discard'), tone: 'danger' })) return
+    if (!await discardDrafts()) toast({ title: t('inknote.save_failed'), tone: 'danger' })
   }
 
   const clearActivePage = () => {
@@ -199,12 +377,15 @@ export function InknoteApp() {
   }
 
   const removeBlankPages = () => {
-    void deleteBlankPages().then((count) => toast({ title: count > 0 ? t('inknote.page.blank_removed', { count: String(count) }) : t('inknote.page.no_blank') }))
+    void deleteBlankPages()
+      .then((count) => toast({ title: count > 0 ? t('inknote.page.blank_removed', { count: String(count) }) : t('inknote.page.no_blank') }))
+      .catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' }))
   }
 
   const removePage = (id: string) => {
-    void confirm({ title: t('inknote.page.delete'), description: t('inknote.confirm_delete_note'), confirmLabel: t('inknote.delete') })
+    void confirm({ title: t('inknote.page.delete'), description: t('inknote.page.delete_confirm'), confirmLabel: t('inknote.delete'), tone: 'danger' })
       .then((ok) => ok ? deletePage(id) : undefined)
+      .catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' }))
   }
 
   const movePage = (id: string, direction: -1 | 1) => {
@@ -213,19 +394,25 @@ export function InknoteApp() {
     const ids = pages.map((page) => page.id)
     ids.splice(index, 1)
     ids.splice(index + direction, 0, id)
-    void reorderPages(ids)
+    void reorderPages(ids).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' }))
+  }
+
+  const exportActivePagePng = () => {
+    if (note && activePage && settings) {
+      void exportPagePng(note, activePage, settings).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' }))
+    }
   }
 
   useInknoteHotkeys({
-    enabled: () => Boolean(useInknoteStore.getState().note),
+    enabled: () => Boolean(useInknoteStore.getState().note && !useInknoteStore.getState().note?.encrypted),
     undo: () => { void undoHistory() },
     redo: () => { void redoHistory() },
-    save: () => { void saveAll(); toast({ title: t('inknote.saved') }) },
+    save: () => { void saveAll().then((saved) => toast(saved ? { title: t('inknote.saved') } : { title: t('inknote.save_failed'), tone: 'danger' })) },
     newNote: () => { void createNote(note?.notebookId ?? library?.notebooks[0]?.id) },
     find: () => setFindOpen(true),
     outline: () => setOutlineOpen(true),
     present: () => { if (note) setPresentationOpen(true) },
-    exportPage: () => { if (note && activePage && settings) void exportPagePng(note, activePage, settings) },
+    exportPage: exportActivePagePng,
     previousPage: () => { const state = useInknoteStore.getState(); const previous = state.pages[state.activePageIndex - 1]; if (previous) state.setActivePage(previous.id) },
     nextPage: () => { const state = useInknoteStore.getState(); const next = state.pages[state.activePageIndex + 1]; if (next) state.setActivePage(next.id) },
     selectAll: () => { engineRef.current?.selectAll(); engineRef.current?.renderNow() },
@@ -252,6 +439,7 @@ export function InknoteApp() {
     }
     if (patch.style !== undefined) void updateSettings(settings.tool === 'pen' ? { penStyle: patch.style } : { ballpenStyle: patch.style })
     if (patch.shape !== undefined) void updateSettings({ shape: patch.shape })
+    if (patch.shapeFill !== undefined) void updateSettings({ shapeFill: patch.shapeFill })
     if (patch.eraserSize !== undefined) void updateSettings({ eraserSize: patch.eraserSize })
     if (patch.eraserMode !== undefined) void updateSettings({ eraserMode: patch.eraserMode })
   }
@@ -266,19 +454,13 @@ export function InknoteApp() {
     onCue: (cue) => { if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('inknote:tts-cue', { detail: cue })) },
   })
 
-  const insertAssistantAnswer = (text: string) => {
-    const engine = engineRef.current
+  const insertAssistantAnswer = async (text: string) => {
     const page = activePage
-    if (!engine || !page || !settings || !note) return
-    const before = serializePageContent(page.content)
-    for (const box of answerTextBoxes(text, { pageHeight: note.pageHeight, textSize: settings.textSize })) {
-      page.content.texts.push({ ...inknoteTextDefaults(), id: randomLocalId(), ...box, ...(activeLayerId ? { layer: activeLayerId } : {}) })
-    }
-    if (engine.commitExternal(before, serializePageContent(page.content), 'assistant')) {
-      engine.renderNow()
-      void savePage()
-      toast({ title: t('assistant.inknote.inserted') })
-    }
+    if (!page || !settings || !note) return
+    const items = answerTextBoxes(text, { pageHeight: note.pageHeight, textSize: settings.textSize })
+      .map((box) => ({ ...inknoteTextDefaults(), id: randomLocalId(), ...box, ...(activeLayerId ? { layer: activeLayerId } : {}) }))
+    if (await useInknoteStore.getState().appendText(page.id, items)) toast({ title: t('assistant.inknote.inserted') })
+    else toast({ title: t('inknote.save_failed'), tone: 'danger' })
   }
 
   const readAssistantAnswer = (text: string) => {
@@ -308,45 +490,47 @@ export function InknoteApp() {
   }
 
   const readAloud = () => {
-    if (!tts.supported) { toast({ title: t('inknote.read.unsupported' as never), tone: 'danger' }); return }
+    if (!tts.supported) { toast({ title: t('inknote.read.unsupported'), tone: 'danger' }); return }
     if (tts.active) { tts.stop(); return }
-    if ((activePage?.content.texts ?? []).every((item) => !item.text.trim())) { toast({ title: t('inknote.read.empty' as never) }); return }
+    if ((activePage?.content.texts ?? []).every((item) => !item.text.trim())) { toast({ title: t('inknote.read.empty') }); return }
     tts.togglePage()
   }
 
   const readWholeNote = () => {
-    if (!tts.supported) { toast({ title: t('inknote.read.unsupported' as never), tone: 'danger' }); return }
+    if (!tts.supported) { toast({ title: t('inknote.read.unsupported'), tone: 'danger' }); return }
     if (tts.active) { tts.stop(); return }
-    if (pages.every((page) => page.content.texts.every((item) => !item.text.trim()))) { toast({ title: t('inknote.read.empty' as never) }); return }
+    if (pages.every((page) => page.content.texts.every((item) => !item.text.trim()))) { toast({ title: t('inknote.read.empty') }); return }
     tts.readAll()
   }
 
   function moreItems(): MenuItem[] {
-    if (!note || !settings) return []
+    if (!note || !settings || note.encrypted) return []
     return [
-      { id: 'image', label: t('inknote.action.add_image' as never), onSelect: () => { setMoreMenu(null); imageInput.current?.click() } },
-      { id: 'camera', label: t('inknote.action.camera' as never), onSelect: () => { setMoreMenu(null); cameraInput.current?.click() } },
-      { id: 'scan', label: t('inknote.action.scan' as never), onSelect: () => { setMoreMenu(null); setScanOpen(true) } },
-      { id: 'pdf', label: t('inknote.action.import_pdf' as never), onSelect: () => { setMoreMenu(null); pdfInput.current?.click() } },
-      { id: 'attach', label: t('inknote.action.attach' as never), onSelect: () => { setMoreMenu(null); attachInput.current?.click() } },
-      { id: 'attachments', label: t('inknote.attachments.title' as never), onSelect: () => { setMoreMenu(null); setAttachmentsOpen(true) } },
-      { id: 'import', label: t('inknote.action.import' as never), onSelect: () => { setMoreMenu(null); importInput.current?.click() } },
-      { id: 'present', label: t('inknote.action.presentation' as never), separatorBefore: true, onSelect: () => { setMoreMenu(null); setPresentationOpen(true) } },
-      { id: 'pdf-export', label: t('inknote.action.export_pdf' as never), separatorBefore: true, onSelect: () => { setMoreMenu(null); setPdfExportOpen(true) } },
-      { id: 'png-export', label: t('inknote.action.export_page_png' as never), onSelect: () => { setMoreMenu(null); if (activePage) void exportPagePng(note, activePage, settings) } },
-      { id: 'library-pdf', label: t('inknote.action.export_library_pdf' as never), onSelect: () => { setMoreMenu(null); setLibraryPdfOpen(true) } },
-      { id: 'long-image', label: t('inknote.action.export_long_image' as never), onSelect: () => { setMoreMenu(null); void exportLongImage(note, pages, settings, { title: note.title }).then((ok) => { if (ok) toast({ title: t('inknote.export.long_done') }) }).catch((error) => toast({ title: String(error), tone: 'danger' })) } },
-      { id: 'note-export', label: t('inknote.action.export_note' as never), onSelect: () => { setMoreMenu(null); void exportNoteFile(note, pages) } },
-      { id: 'notebook-export', label: t('inknote.action.export_notebook' as never), onSelect: () => { setMoreMenu(null); void exportNotebookFile() } },
-      { id: 'text-export', label: t('inknote.action.export_text' as never), onSelect: () => { setMoreMenu(null); exportTextFile(note, pages, 'txt') } },
-      { id: 'md-export', label: t('inknote.action.export_markdown' as never), onSelect: () => { setMoreMenu(null); exportTextFile(note, pages, 'md') } },
-      { id: 'rtf-export', label: t('inknote.action.export_rtf' as never), onSelect: () => { setMoreMenu(null); exportTextFile(note, pages, 'rtf') } },
-      { id: 'find', label: t('inknote.action.find' as never), separatorBefore: true, onSelect: () => { setMoreMenu(null); setFindOpen(true) } },
-      { id: 'layers', label: t('inknote.action.layers' as never), onSelect: () => { setMoreMenu(null); setLayersOpen(true) } },
-      { id: 'outline', label: t('inknote.action.outline' as never), onSelect: () => { setMoreMenu(null); setOutlineOpen(true) } },
-      { id: 'stats', label: t('inknote.action.stats' as never), onSelect: () => { setMoreMenu(null); setStatsOpen(true) } },
-      { id: 'templates', label: t('inknote.action.templates' as never), onSelect: () => { setMoreMenu(null); setTemplatesOpen(true) } },
-      { id: 'read-all', label: t('inknote.action.read_all' as never), onSelect: () => { setMoreMenu(null); readWholeNote() } },
+      { id: 'image', label: t('inknote.action.add_image'), onSelect: () => { setMoreMenu(null); imageInput.current?.click() } },
+      { id: 'camera', label: t('inknote.action.camera'), onSelect: () => { setMoreMenu(null); cameraInput.current?.click() } },
+      { id: 'scan', label: t('inknote.action.scan'), onSelect: () => { setMoreMenu(null); setScanOpen(true) } },
+      { id: 'pdf', label: t('inknote.action.import_pdf'), onSelect: () => { setMoreMenu(null); pdfInput.current?.click() } },
+      { id: 'attach', label: t('inknote.action.attach'), onSelect: () => { setMoreMenu(null); attachInput.current?.click() } },
+      { id: 'attachments', label: t('inknote.attachments.title'), onSelect: () => { setMoreMenu(null); setAttachmentsOpen(true) } },
+      { id: 'share', label: t('inknote.share.manage'), onSelect: () => { setMoreMenu(null); setShareOpen(true) } },
+      { id: 'study', label: t('inknote.study.title'), onSelect: () => { setMoreMenu(null); setStudyOpen(true) } },
+      { id: 'import', label: t('inknote.action.import'), onSelect: () => { setMoreMenu(null); importInput.current?.click() } },
+      { id: 'present', label: t('inknote.action.presentation'), separatorBefore: true, onSelect: () => { setMoreMenu(null); window.requestAnimationFrame(() => setPresentationOpen(true)) } },
+      { id: 'pdf-export', label: t('inknote.action.export_pdf'), separatorBefore: true, onSelect: () => { setMoreMenu(null); setPdfExportOpen(true) } },
+      { id: 'png-export', label: t('inknote.action.export_page_png'), onSelect: () => { setMoreMenu(null); exportActivePagePng() } },
+      { id: 'library-pdf', label: t('inknote.action.export_library_pdf'), onSelect: () => { setMoreMenu(null); setLibraryPdfOpen(true) } },
+      { id: 'long-image', label: t('inknote.action.export_long_image'), onSelect: () => { setMoreMenu(null); void exportLongImage(note, pages, settings, { title: note.title }).then((ok) => { if (ok) toast({ title: t('inknote.export.long_done') }) }).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })) } },
+      { id: 'note-export', label: t('inknote.action.export_note'), onSelect: () => { setMoreMenu(null); void exportNoteFile(note, pages) } },
+      { id: 'notebook-export', label: t('inknote.action.export_notebook'), onSelect: () => { setMoreMenu(null); void exportNotebookFile() } },
+      { id: 'text-export', label: t('inknote.action.export_text'), onSelect: () => { setMoreMenu(null); exportTextFile(note, pages, 'txt') } },
+      { id: 'md-export', label: t('inknote.action.export_markdown'), onSelect: () => { setMoreMenu(null); exportTextFile(note, pages, 'md') } },
+      { id: 'rtf-export', label: t('inknote.action.export_rtf'), onSelect: () => { setMoreMenu(null); exportTextFile(note, pages, 'rtf') } },
+      { id: 'find', label: t('inknote.action.find'), separatorBefore: true, onSelect: () => { setMoreMenu(null); setFindOpen(true) } },
+      { id: 'layers', label: t('inknote.action.layers'), onSelect: () => { setMoreMenu(null); setLayersOpen(true) } },
+      { id: 'outline', label: t('inknote.action.outline'), onSelect: () => { setMoreMenu(null); setOutlineOpen(true) } },
+      { id: 'stats', label: t('inknote.action.stats'), onSelect: () => { setMoreMenu(null); setStatsOpen(true) } },
+      { id: 'templates', label: t('inknote.action.templates'), onSelect: () => { setMoreMenu(null); setTemplatesOpen(true) } },
+      { id: 'read-all', label: t('inknote.action.read_all'), onSelect: () => { setMoreMenu(null); readWholeNote() } },
       { id: 'snapshot', label: t('inknote.settings.snapshots'), onSelect: () => { setMoreMenu(null); setSnapshotsOpen(true) } },
     ]
   }
@@ -363,38 +547,58 @@ export function InknoteApp() {
     </div>
   )
 
+  const closePresentation = () => {
+    setPresentationOpen(false)
+    window.requestAnimationFrame(() => {
+      const label = t('inknote.action.more')
+      Array.from(document.querySelectorAll<HTMLButtonElement>('.inknote-app button'))
+        .find((button) => button.getAttribute('aria-label') === label)?.focus()
+    })
+  }
+
   const showLibrary = !compact && !markup && libraryVisible
-  const showPages = !compact && !markup && pagesVisible
-  const leftToolbar = !compact && !markup && settings?.toolbar === 'left'
+  const showPages = !compact && !markup && pagesVisible && !note?.encrypted
+  const leftToolbar = !compact && !markup && settings?.toolbar === 'left' && !note?.encrypted
   const conflictPage = activePage ? conflicts[activePage.id] : undefined
 
   return (
-    <div className="inknote-app relative flex h-full min-h-0 flex-col overflow-hidden bg-[var(--bg-base)]">
+    <div ref={appRef} className="inknote-app relative flex h-full min-h-0 flex-col overflow-hidden bg-[var(--bg-base)] pt-[env(safe-area-inset-top)]" inert={presentationOpen || undefined}>
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2">
         <IconButton label={t('inknote.library')} size="sm" active={!compact && libraryVisible} onClick={() => compact ? setLibraryOpen(true) : setLibraryVisible((value) => !value)}><Library size={16}/></IconButton>
         <input
-          value={title}
+          value={note?.encrypted && !unlockedView ? t('inknote.locked_title') : title}
           onChange={(event) => setTitle(event.target.value)}
           onBlur={persistTitle}
           onKeyDown={(event) => { if (isImeComposing(event)) return; if (isEnterKey(event)) { event.preventDefault(); event.currentTarget.blur() } }}
           placeholder={t('inknote.untitled')}
           aria-label={t('inknote.rename')}
-          className="min-w-0 flex-1 bg-transparent text-[length:var(--text-14)] font-semibold outline-none"
-          disabled={!note}
+          className="min-w-0 flex-1 rounded-[var(--r-sm)] bg-transparent px-1 text-[length:var(--text-14)] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          disabled={!note || note.encrypted}
         />
         <span data-save-state={saveState} aria-live="polite" className="hidden shrink-0 text-[length:var(--text-11)] text-[var(--text-tertiary)] sm:inline">
-          {saveState === 'saving' ? t('inknote.saving') : saveState === 'pending' ? t('inknote.save') : saveState === 'offline' ? t('inknote.offline') : saveState === 'error' ? t('inknote.save_failed') : t('inknote.saved')}
+          {saveStateLabel(saveState)}
         </span>
-        <IconButton label={t('inknote.action.ai')} size="sm" onClick={() => toggleAssistantDock()}><Sparkles size={15}/></IconButton>
-        <IconButton label={t('inknote.action.more')} size="sm" onClick={(event) => setMoreMenu({ x: event.clientX, y: event.clientY, items: moreItems() })}><MoreHorizontal size={15}/></IconButton>
+        {markup && <Button size="sm" variant="secondary" onClick={() => setMarkup(false)}>{t('inknote.action.exit_markup')}</Button>}
+        {note?.sourcePdf && !note.encrypted && <IconButton label={t('inknote.pdf.source_open')} size="sm" onClick={() => window.open(note.sourcePdf!.url, '_blank', 'noopener,noreferrer')}><FileText size={15}/></IconButton>}
+        {note && <IconButton label={t(note.encrypted ? (unlockedView ? 'inknote.lock.relock' : 'inknote.lock.unlock_view') : 'inknote.lock.action')} size="sm" onClick={() => note.encrypted ? (unlockedView ? void relock() : void unlockView()) : void lockNote()} disabled={lockBusy}>{note.encrypted ? <LockKeyhole size={15}/> : <Unlock size={15}/>}</IconButton>}
+        {note && !note.encrypted && <IconButton label={t('inknote.share.manage')} size="sm" onClick={() => setShareOpen(true)}><Share2 size={15}/></IconButton>}
+        {note && !note.encrypted && <IconButton label={t('inknote.study.title')} size="sm" onClick={() => setStudyOpen(true)}><BookOpen size={15}/></IconButton>}
+        {!note?.encrypted && <IconButton label={t('inknote.action.ai')} size="sm" onClick={() => toggleAssistantDock()}><Sparkles size={15}/></IconButton>}
+        {!note?.encrypted && <IconButton label={t('inknote.action.more')} size="sm" onClick={(event) => setMoreMenu({ x: event.clientX, y: event.clientY, items: moreItems() })}><MoreHorizontal size={15}/></IconButton>}
         <IconButton label={t('inknote.action.settings')} size="sm" onClick={() => setSettingsOpen(true)}><Settings size={15}/></IconButton>
         {compact && <IconButton label={t('inknote.action.pages')} size="sm" onClick={() => setPagesOpen(true)}><PanelRight size={16}/></IconButton>}
       </header>
 
+      {error && (
+        <div role="alert" className="flex shrink-0 items-center gap-2 border-b border-[var(--danger)] bg-[var(--danger-soft)] px-3 py-1.5 text-[length:var(--text-12)]">
+          <span className="min-w-0 flex-1 truncate" title={error}>{error}</span>
+          <button type="button" className="underline" onClick={() => void (note ? openNote(note.id, activeIndex) : bootstrap())}>{t('inknote.retry')}</button>
+        </div>
+      )}
       {IS_DEMO_MODE && (
         <div role="status" className="flex shrink-0 items-center justify-center border-b border-[var(--border-subtle)] bg-[var(--warning-soft)] px-3 py-1 text-[length:var(--text-11)] text-[var(--text-secondary)]">{t('inknote.demo_readonly')}</div>
       )}
-      {!markup && settings && !leftToolbar && (
+      {!markup && settings && !leftToolbar && !note?.encrypted && (
         <div className={cn('relative z-[var(--z-float)] shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]', settings.toolbar === 'bottom' && 'order-3 border-b-0 border-t')}>
           <InkToolbar
             tool={tool}
@@ -409,6 +613,9 @@ export function InknoteApp() {
             onRecord={() => setRecordingOpen(true)}
             onRead={readAloud}
             onMarkup={() => setMarkup((value) => !value)}
+            onStickers={() => setStickersOpen(true)}
+            onVersions={() => setVersionsOpen(true)}
+            onLinks={() => setLinksOpen(true)}
             onAi={() => toggleAssistantDock()}
             favorites={settings.favorites}
             showFavorites={settings.favoritesBar}
@@ -421,8 +628,8 @@ export function InknoteApp() {
       {conflictPage && (
         <div role="alert" className="flex shrink-0 items-center gap-2 border-b border-[var(--danger)] bg-[var(--danger-soft)] px-3 py-1.5 text-[length:var(--text-12)]">
           <span className="min-w-0 flex-1 truncate">{t('inknote.conflict')}</span>
-          <button type="button" className="underline" onClick={() => { if (activePage) { clearConflict(activePage.id); void openNote(note!.id, activeIndex) } }}>{t('inknote.reload')}</button>
-          <button type="button" className="underline" onClick={() => { if (activePage && note) { const content = JSON.stringify(activePage.content); clearConflict(activePage.id); void inknoteApi.createPage(note.id, { afterPageId: activePage.id, content }).then(() => openNote(note.id)) } }}>{t('inknote.save_as_new_page')}</button>
+          <button type="button" className="underline disabled:opacity-50" disabled={conflictBusy} onClick={() => void reloadConflict()}>{t('inknote.reload')}</button>
+          <button type="button" className="underline disabled:opacity-50" disabled={conflictBusy} onClick={() => void saveConflictAsNew()}>{t('inknote.save_as_new_page')}</button>
         </div>
       )}
 
@@ -430,12 +637,24 @@ export function InknoteApp() {
         <div role="status" className="flex shrink-0 items-center gap-2 border-b border-[var(--warning)] bg-[var(--warning-soft)] px-3 py-1.5 text-[length:var(--text-12)]">
           <span className="min-w-0 flex-1 truncate">{t('inknote.drafts.found', { count: String(Object.keys(drafts).length) })}</span>
           <button type="button" className="underline" onClick={() => void restoreDrafts()}>{t('inknote.drafts.restore')}</button>
-          <button type="button" className="underline" onClick={discardDrafts}>{t('inknote.drafts.discard')}</button>
+          <button type="button" className="underline" onClick={() => void discardAllDrafts()}>{t('inknote.drafts.discard')}</button>
         </div>
       )}
-      {saveState === 'offline' && !conflictPage && (
-        <div role="status" className="flex shrink-0 items-center gap-2 border-b border-[var(--warning)] bg-[var(--warning-soft)] px-3 py-1.5 text-[length:var(--text-12)]">
-          <span className="min-w-0 flex-1 truncate">{t('inknote.offline_hint')}</span>
+      {settings?.autoBackup && backupError && (
+        <div role="alert" className="flex shrink-0 items-center gap-2 border-b border-[var(--danger)] bg-[var(--danger-soft)] px-3 py-1.5 text-[length:var(--text-12)]">
+          <span className="min-w-0 flex-1 truncate" title={backupError}>{t('inknote.backup_failed')}</span>
+          <button type="button" className="underline" onClick={() => void retryAutoSnapshot()}>{t('inknote.backup_retry')}</button>
+          <button type="button" className="underline" onClick={() => void exportNotebookFile().catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' }))}>{t('inknote.backup_export')}</button>
+        </div>
+      )}
+      {offlineCacheError && (
+        <div role="alert" className="flex shrink-0 items-center gap-2 border-b border-[var(--warning)] bg-[var(--warning-soft)] px-3 py-1.5 text-[length:var(--text-12)]">
+          <span className="min-w-0 flex-1 truncate">{t('inknote.offline_cache_failed')}</span>
+        </div>
+      )}
+      {(saveState === 'offline' || saveState === 'error') && !conflictPage && (
+        <div role="alert" className="flex shrink-0 items-center gap-2 border-b border-[var(--warning)] bg-[var(--warning-soft)] px-3 py-1.5 text-[length:var(--text-12)]">
+          <span className="min-w-0 flex-1 truncate">{saveState === 'offline' ? t('inknote.offline_hint') : t('inknote.save_failed')}</span>
           <button type="button" className="underline" onClick={() => void saveAll()}>{t('inknote.retry')}</button>
         </div>
       )}
@@ -446,7 +665,8 @@ export function InknoteApp() {
             <LibraryPanel selectedNotebookId={selectedNotebook} onSelectNotebook={setSelectedNotebook} />
           </div>
         )}
-        <main className={cn('flex min-w-0 flex-1 overflow-hidden', leftToolbar ? 'flex-row' : 'flex-col')}>
+        <main className={cn('relative flex min-w-0 flex-1 overflow-hidden', leftToolbar ? 'flex-row' : 'flex-col')}>
+          {opening && <div className="absolute inset-0 z-[var(--z-float)] flex items-center justify-center bg-[var(--bg-overlay)]"><LoadingBlock /></div>}
           {leftToolbar && settings && (
             <div className="relative z-[var(--z-float)] w-11 shrink-0 border-r border-[var(--border-subtle)] bg-[var(--bg-surface)]">
               <InkToolbar
@@ -463,6 +683,9 @@ export function InknoteApp() {
                 onRecord={() => setRecordingOpen(true)}
                 onRead={readAloud}
                 onMarkup={() => setMarkup((value) => !value)}
+                onStickers={() => setStickersOpen(true)}
+                onVersions={() => setVersionsOpen(true)}
+                onLinks={() => setLinksOpen(true)}
                 onAi={() => toggleAssistantDock()}
                 favorites={settings.favorites}
                 showFavorites={settings.favoritesBar}
@@ -472,7 +695,9 @@ export function InknoteApp() {
             </div>
           )}
           {note && activePage && settings
-            ? <InkCanvasArea
+            ? note.encrypted
+              ? <InknoteLockedView note={note} pages={pages} unlocked={unlockedView} busy={lockBusy} onUnlock={() => void unlockView()} onUnlockEdit={() => void unlockForEdit()} onLock={() => void relock()} />
+              : <InkCanvasArea
                 note={note}
                 page={activePage}
                 pageIndex={activeIndex}
@@ -487,7 +712,8 @@ export function InknoteApp() {
                 onSelectPage={setActivePage}
                 onEngine={(engine) => { engineRef.current = engine }}
               />
-            : <div className="flex h-full min-h-0 flex-1 items-center justify-center p-6">
+            : <div className="flex h-full min-h-0 flex-1 flex-col overflow-y-auto p-6">
+                <div className="my-auto w-full">
                 <Empty title={t('inknote.empty_title')} description={t('inknote.empty_body')} action={
                   <div className="flex flex-col items-center gap-2">
                     <Button size="sm" variant="primary" icon={<Plus size={13}/>} disabled={!library?.notebooks[0]} onClick={() => void createNote(library?.notebooks[0]?.id)}>{t('inknote.new_note')}</Button>
@@ -497,16 +723,17 @@ export function InknoteApp() {
                     </div>
                   </div>
                 } />
+                </div>
               </div>}
         </main>
         {showPages && note && settings && (
           <InkPagesPanel note={note} pages={pages} activePageId={activePageId} settings={settings} onSelect={setActivePage} onClear={clearActivePage} onDeleteBlank={removeBlankPages} onCopyTo={() => setPickerMode('copy')} onAdd={() => void createPage(activePageId ?? undefined)} onDuplicate={(id) => void duplicatePage(id)} onDelete={removePage} onMove={movePage} />
         )}
-        {assistantDockOpen && <AssistantDock surface="inknote" inknote={assistantContext} onInsertAnswer={insertAssistantAnswer} onReadAnswer={readAssistantAnswer}/>}
+        {assistantDockOpen && !note?.encrypted && <AssistantDock surface="inknote" inknote={assistantContext} onInsertAnswer={insertAssistantAnswer} onReadAnswer={readAssistantAnswer}/>}
       </div>
 
       {tabs.length > 0 && (
-        <div role="toolbar" aria-label={t('inknote.library')} className="flex h-8 shrink-0 items-center gap-0.5 border-t border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-1">
+        <div role="toolbar" aria-label={t('inknote.library')} className="flex h-[calc(2rem+env(safe-area-inset-bottom))] shrink-0 items-center gap-0.5 border-t border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-1 pb-[env(safe-area-inset-bottom)]">
           <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
           {tabs.map((id) => {
             const meta = library?.notes.find((entry) => entry.id === id)
@@ -514,7 +741,7 @@ export function InknoteApp() {
             return (
               <div key={id} className={cn('flex max-w-40 shrink-0 items-center rounded-[var(--r-xs)]', note?.id === id ? 'bg-[var(--bg-surface)]' : 'text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)]')}>
                 <button type="button" aria-current={note?.id === id ? 'page' : undefined} onClick={() => void openNote(id)} className="min-w-0 flex-1 truncate px-2 py-1 text-left text-[length:var(--text-11)]">
-                  {meta.title}
+                  {inknoteNoteTitle(meta)}
                 </button>
                 <IconButton label={t('inknote.close')} size="xs" onClick={() => { closeTab(id); if (note?.id === id) replaceAddress('/inknote') }}><X size={10}/></IconButton>
               </div>
@@ -534,10 +761,10 @@ export function InknoteApp() {
       {settings && <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} note={note} settings={settings} onOpenSnapshots={() => { setSettingsOpen(false); setSnapshotsOpen(true) }} onOpenShortcuts={() => { setSettingsOpen(false); setShortcutsOpen(true) }} onOpenTemplates={() => { setSettingsOpen(false); setTemplatesOpen(true) }} pageCount={pages.length} onAddPage={() => void createPage(activePageId ?? undefined)} onDuplicatePage={() => { if (activePageId) void duplicatePage(activePageId) }} onClearPage={clearActivePage} onDeleteBlankPages={removeBlankPages} />}
       <SnapshotsDialog open={snapshotsOpen} onClose={() => setSnapshotsOpen(false)} />
       <RecordingPanel open={recordingOpen} noteId={note?.id ?? null} onClose={() => setRecordingOpen(false)} getEngine={() => engineRef.current} onPage={setActivePage} />
-      <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file && note && activePage) void insertImage(file, note, activePage, activeLayerId).then(() => toast({ title: t('inknote.saved') })).catch((error) => toast({ title: String(error), tone: 'danger' })) }} />
-      <input ref={imageInput} type="file" accept="image/*" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file && note && activePage) void insertImage(file, note, activePage, activeLayerId).then(() => toast({ title: t('inknote.saved') })).catch((error) => toast({ title: String(error), tone: 'danger' })) }} />
+      <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file && note && activePage) void insertImage(file, note, activePage, activeLayerId).then((saved) => toast(saved ? { title: t('inknote.saved') } : { title: t('inknote.save_failed'), tone: 'danger' })).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })) }} />
+      <input ref={imageInput} type="file" accept="image/*" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file && note && activePage) void insertImage(file, note, activePage, activeLayerId).then((saved) => toast(saved ? { title: t('inknote.saved') } : { title: t('inknote.save_failed'), tone: 'danger' })).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })) }} />
       <input ref={pdfInput} type="file" accept="application/pdf,.pdf" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) setPdfFile(file) }} />
-      <input ref={attachInput} type="file" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file && note) void inknoteApi.uploadAsset(file, 'attachment', note.id).then(() => toast({ title: t('inknote.saved') })).catch((error) => toast({ title: String(error), tone: 'danger' })) }} />
+      <input ref={attachInput} type="file" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file && note) void inknoteApi.uploadAsset(file, 'attachment', note.id).then(() => toast({ title: t('inknote.saved') })).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })) }} />
       <input ref={importInput} type="file" accept=".note,.notebook,.json,application/json" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) setImportFile(file) }} />
       {moreMenu && <Menu anchor={{ x: moreMenu.x, y: moreMenu.y }} open onClose={() => setMoreMenu(null)} items={moreMenu.items} />}
       {note && <FindDialog open={findOpen} onClose={() => setFindOpen(false)} pages={pages} onJump={(id) => { setActivePage(id); setFindOpen(false) }}/>}
@@ -546,13 +773,24 @@ export function InknoteApp() {
       <NotePickerDialog open={pickerMode !== null} onClose={() => setPickerMode(null)} title={pickerMode === 'copy' ? t('inknote.copy_page_to') : t('inknote.open_note')} excludeIds={pickerMode === 'open' ? tabs : []} onPick={(picked) => {
         if (pickerMode === 'copy') {
           if (!activePageId) return
-          void copyPageTo(picked.id, activePageId).then(() => toast({ title: t('inknote.copied_page', { title: picked.title }) })).catch((error) => toast({ title: String(error), tone: 'danger' }))
+          void copyPageTo(picked.id, activePageId).then(() => toast({ title: t('inknote.copied_page', { title: picked.title }) })).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' }))
           return
         }
         void openNote(picked.id)
       }}/>
       <TemplateCenter open={templatesOpen} onClose={() => setTemplatesOpen(false)} notebookId={note?.notebookId ?? library?.notebooks[0]?.id ?? null}/>
       <LayersDialog open={layersOpen} onClose={() => setLayersOpen(false)} page={activePage} activeLayerId={activeLayerId} onActiveLayer={setActiveLayerId}/>
+      {note && activePage && <StickerDialog open={stickersOpen} onClose={() => setStickersOpen(false)} noteId={note.id} pageId={activePage.id} layerId={activeLayerId}/>}
+      {note && !note.encrypted && <VersionHistoryDialog open={versionsOpen} onClose={() => setVersionsOpen(false)} noteId={note.id} onRestored={() => openNote(note.id)}/>}
+      {note && !note.encrypted && <LinksDialog open={linksOpen} onClose={() => setLinksOpen(false)} note={note} activePageId={activePageId}/>}
+      {note && !note.encrypted && <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} noteId={note.id}/>}
+      {note && activePage && !note.encrypted && <StudyDialog open={studyOpen} onClose={() => setStudyOpen(false)} noteId={note.id} pageId={activePage.id} onOpenNote={(targetNoteId, targetPageId) => {
+        setStudyOpen(false)
+        void openNote(targetNoteId).then(() => {
+          const state = useInknoteStore.getState()
+          if (state.pages.some((page) => page.id === targetPageId)) state.setActivePage(targetPageId)
+        })
+      }}/>}
       <AttachmentsDialog open={attachmentsOpen} onClose={() => setAttachmentsOpen(false)} note={note}/>
       <ScanDialog open={scanOpen} onClose={() => setScanOpen(false)} notebookId={note?.notebookId ?? library?.notebooks[0]?.id ?? null}/>
       {note && settings && <ExportLibraryPdfDialog open={libraryPdfOpen} onClose={() => setLibraryPdfOpen(false)} notes={(library?.notes ?? []).filter((entry) => entry.notebookId === note.notebookId)} settings={settings}/>}
@@ -561,11 +799,21 @@ export function InknoteApp() {
       {note && settings && <ExportPdfDialog open={pdfExportOpen} onClose={() => setPdfExportOpen(false)} note={note} pages={pages} settings={settings}/>}
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)}/>
       {settings && <WelcomeDialog open={initialized && !settings.welcomeSeen} onStart={() => void updateSettings({ welcomeSeen: true })} onClose={() => void updateSettings({ welcomeSeen: true })}/>}
-      {presentationOpen && note && <PresentationOverlay note={note} pages={pages} initialIndex={activeIndex} onClose={() => setPresentationOpen(false)} />}
+      {presentationOpen && note && <PresentationOverlay note={note} pages={pages} initialIndex={activeIndex} onClose={closePresentation} />}
       <ConfirmHost />
       <PromptHost />
     </div>
   )
+}
+
+function saveStateLabel(state: InknoteSaveState): string {
+  if (state === 'saving') return t('inknote.saving')
+  if (state === 'pending') return t('inknote.save')
+  if (state === 'offline') return t('inknote.offline')
+  if (state === 'error') return t('inknote.save_failed')
+  if (state === 'conflict') return t('inknote.conflict')
+  if (state === 'idle') return t('inknote.not_saved')
+  return t('inknote.saved')
 }
 
 function snapSize(bytes: number): string {
@@ -577,17 +825,37 @@ function SnapshotsDialog({ open, onClose }: { open: boolean; onClose: () => void
   const toast = useUi((state) => state.toast)
   const [items, setItems] = useState<{ id: string; label: string; noteCount: number; size: number; createdAt: number }[]>([])
   const [busy, setBusy] = useState(false)
-  const load = () => { if (open) inknoteApi.snapshots().then((response) => setItems(response.snapshots)).catch(() => setItems([])) }
-  useEffect(load, [open])
+  const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState(false)
+  const load = useCallback(() => {
+    if (!open) return
+    setLoading(true)
+    setLoadError(false)
+    void inknoteApi.snapshots().then((response) => {
+      setItems(response.snapshots)
+      setLoading(false)
+    }).catch(() => {
+      setLoadError(true)
+      setLoading(false)
+    })
+  }, [open])
+  useEffect(() => { void load() }, [load])
   return (
     <Modal open={open} onClose={onClose} title={t('inknote.settings.snapshots')} width={520}>
       <div className="space-y-1">
         <div className="mb-2 flex items-center gap-2">
-          <Button size="sm" variant="primary" loading={busy} onClick={() => { setBusy(true); void inknoteApi.createSnapshot('manual').then(load).finally(() => setBusy(false)) }}>{t('inknote.settings.snapshots')}</Button>
+          <Button size="sm" variant="primary" loading={busy} onClick={() => { setBusy(true); void inknoteApi.createSnapshot('manual').then(load).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' })).finally(() => setBusy(false)) }}>{t('inknote.settings.snapshots')}</Button>
           <span className="text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{t('inknote.snapshots.retention')}</span>
         </div>
-        {items.length === 0 && <p className="py-4 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('inknote.snapshots.empty')}</p>}
-        {items.map((item) => (
+        {loading && <LoadingBlock />}
+        {loadError && (
+          <div role="alert" className="py-4 text-center">
+            <p className="text-[length:var(--text-12)] text-[var(--danger)]">{t('inknote.load_failed')}</p>
+            <Button size="sm" variant="secondary" className="mt-2" onClick={load}>{t('inknote.retry')}</Button>
+          </div>
+        )}
+        {!loading && !loadError && items.length === 0 && <p className="py-4 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('inknote.snapshots.empty')}</p>}
+        {!loading && !loadError && items.map((item) => (
           <div key={item.id} className="flex items-center gap-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)] px-2 py-1.5">
             <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)]">{new Date(item.createdAt).toLocaleString()} · {t('inknote.snapshots.notes', { count: String(item.noteCount) })} · {snapSize(item.size)}{item.label !== 'manual' ? ` · ${item.label}` : ''}</span>
             <button type="button" className="text-[length:var(--text-11)] underline" onClick={() => void (async () => {
@@ -601,7 +869,7 @@ function SnapshotsDialog({ open, onClose }: { open: boolean; onClose: () => void
                 toast({ title: String(error), tone: 'danger' })
               }
             })()}>{t('inknote.restore')}</button>
-            <button type="button" className="text-[length:var(--text-11)] text-[var(--danger)]" onClick={() => void inknoteApi.deleteSnapshot(item.id).then(load)}>{t('inknote.delete')}</button>
+            <button type="button" className="text-[length:var(--text-11)] text-[var(--danger)]" onClick={() => void inknoteApi.deleteSnapshot(item.id).then(load).catch((error) => toast({ title: error instanceof Error ? error.message : String(error), tone: 'danger' }))}>{t('inknote.delete')}</button>
           </div>
         ))}
       </div>

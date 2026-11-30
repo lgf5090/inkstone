@@ -7798,6 +7798,9 @@ const allowed = new Map([
   ["src/client/features/inknote/components/InkToolbar.tsx", [
     "/** The ink tools and their palette, shared by the top, left and bottom toolbar layouts. */",
   ]],
+  ["src/client/features/inknote/drafts.ts", [
+    "/* storage may be unavailable */",
+  ]],
   ["src/client/features/inknote/engine/engine-core.test.ts", [
     "// An autosave's row coming back, or a refresh that returns the same revision: same page object and",
     "// same paper values. setPage must not cancel the stroke in flight or reset the viewport.",
@@ -7816,6 +7819,7 @@ const allowed = new Map([
     "/** One atomic edit finished; both strings are serialized page snapshots for history. */",
     "/** Recording replay locks editing; only the host may still replace page content. */",
     "/** Swap in a page object the host rebuilt; keeps the viewport and drops history tied to the old object. */",
+    "/** True while a pointer, gesture, pan or selection transform can still be cancelled by a page swap. */",
   ]],
   ["src/client/features/inknote/engine/inknote-engine.ts", [
     "/**\n * The Inknote canvas engine (S1).\n *\n * The engine owns one mutable page object, the pointer state machine, the viewport, the off-screen\n * page raster and its own bounded content history. It never imports React or the store: the host\n * supplies page, paper, metrics, tool and font through callbacks and receives synchronous change\n * notifications. All pointer work stays inside pointer events and rAF; serialization happens only\n * when an edit starts or finishes.\n */",
@@ -7908,6 +7912,7 @@ const allowed = new Map([
     "// note2's v4 importer reads `src`, which is the field the file format has always used for a",
     "// carried image. The runtime model calls it `url`; writing only that field exported a file the",
     "// importer read back with no pictures.",
+    "/** Wait for cold media before rasterising; cancellation is the only non-error exit. */",
   ]],
   ["src/client/features/inknote/library/LibraryPanel.tsx", [
     "/** The project → notebook → note library. One panel, shared by the desktop column and mobile drawer. */",
@@ -7936,6 +7941,11 @@ const allowed = new Map([
   ["src/client/features/inknote/panels/TemplateCenter.tsx", [
     "/** The template shelf: the seven built-ins plus the account's saved pages. */",
   ]],
+  ["src/client/features/inknote/store-types.ts", [
+    "/** Drafts left by a failed save, keyed by page id; the reader decides whether to restore. */",
+    "/** A replay is writing into the pages for the reader to watch; saves must not leave with it. */",
+    "/** Unified undo: content edits, page arrays, paper and page size share one stack. */",
+  ]],
   ["src/client/features/inknote/store.save.test.ts", [
     "/** Saving must write only changed pages, and an edit made during a request must still reach the server. */",
   ]],
@@ -7943,12 +7953,7 @@ const allowed = new Map([
     "/** The Inknote client store: the library, one open note, page saves and optimistic metadata. */",
     "// A background refresh is allowed to miss; the next save or focus retries it.",
     "/* storage may be unavailable */",
-    "/** Drafts left by a failed save, keyed by page id; the reader decides whether to restore. */",
-    "/* a corrupt draft is not a restore candidate */",
     "// A batch reports one count for every note it could not change; the caller shows it.",
-    "/** The server keeps ten snapshots and the account may have switched automatic backups off. */",
-    "/** A replay is writing into the pages for the reader to watch; saves must not leave with it. */",
-    "/** Unified undo: content edits, page arrays, paper and page size share one stack. */",
     "// Only the rows that moved are rebuilt. A save that changed nothing used to hand every page and",
     "// the note a fresh object, and the canvas read that as a new document: its effects ran setPage and",
     "// fitView mid-stroke, which is how a stroke was cut or a zoom snapped back while autosave ran.",
@@ -7961,8 +7966,6 @@ const allowed = new Map([
     "// The conflict itself is still reported below; a read that also failed changes nothing",
     "// about what the reader has to do.",
     "/** Page ids whose content changed since the last successful save. */",
-    "// The upload response already carries the URL, so the list can show the cover without a full",
-    "// library round-trip after every note's first save.",
     "// A save started before this edit. Remember that the row is dirty and let the finished request",
     "// start a second one; returning the in-flight result alone used to lose the newer content.",
     "// An edit that landed while this request was in flight starts one more save, and the caller waits",
@@ -22933,11 +22936,6 @@ const allowed = new Map([
     "/** Deep copy of the pages a replay will touch, so the recording cannot leave its ink behind. */",
     "/** Timeline events in recorded order, capped to the byte budget the server accepts. */",
   ]],
-  ["src/client/lib/inknote/tts.ts", [
-    "/**\n * Read-aloud queue with an injected speaker.\n *\n * The browser adapter (S4-06) supplies `speak/cancel/pause/resume`; this module never touches\n * `window`. A generation token makes callbacks from a cancelled utterance harmless, and the pump is\n * iterative so a synchronous fake speaker cannot overflow the stack on a long note.\n */",
-    "/** Called when a sentence starts; `index` is zero-based and `total` counts the whole queue. */",
-    "/** Split on terminal punctuation in both scripts, trimming and dropping empty pieces. */",
-  ]],
   ["src/client/lib/inkpad/color.ts", [
     "/**\n * A colour that is safe to persist and later paste into an SVG attribute. Tinycolor rejects\n * unknown keywords; the character check keeps a value that parses but carries markup out of\n * the exporter's attribute string.\n */",
     "/** The canonical form used by the SVG exporter; null when the value is not a safe colour. */",
@@ -31355,6 +31353,8 @@ const allowed = new Map([
     "// A second press before the recorder has packaged the blob must wait for the same session, not",
     "// start a second one: `MediaRecorder.state` is already `inactive` by then, so a fresh call would",
     "// answer null and read as an empty recording.",
+    "/** Receives bounded waveform samples while the microphone is live. */",
+    "/** Ends the session without producing or uploading a file. */",
   ]],
   ["src/client/lib/year-grid-prefs.ts", [
     "// Corrupt or missing stored prefs fall back to the default below.",
@@ -31905,15 +31905,6 @@ const allowed = new Map([
     "/* The passage the reader quoted into the chat: read-only, and gone when the note is left. */",
     "/* A wrapped logical line carries one number and one faint tick per continuation row, each at\n   the height CodeMirror gave that visual row. The number keeps its source-line meaning. */",
     "/* A phone keeps the toolbar on one row and scrolls it sideways. The fade says there is more\n   than the last visible icon; it is a hint, not a control, so it never takes a tap. */",
-  ]],
-  ["src/client/styles/inknote-canvas.css", [
-    "/* Scoped styles for the ink note app; see docs/improvement/inknote/port-plan-1.md. */",
-  ]],
-  ["src/client/styles/inknote-tools.css", [
-    "/* Scoped styles for the ink note app; see docs/improvement/inknote/port-plan-1.md. */",
-  ]],
-  ["src/client/styles/inknote.css", [
-    "/* Scoped styles for the ink note app; see docs/improvement/inknote/port-plan-1.md. */",
   ]],
   ["src/client/styles/inkpad.css", [
     "/* A deliberate dark board for white-ink files opened in a light UI; it must not follow the theme. */",
@@ -33334,6 +33325,9 @@ const allowed = new Map([
     "/** The durable shapes every Inknote surface agrees on: pages, notes, assets, settings. */",
     "/** Layer id; absent means the page's bottom layer. */",
     "/** Bottom first. Absent on pages written before layers existed; they read as one default layer. */",
+    "/** Optional fill for closed shapes; absent means outline only. */",
+    "/** Emoji label when this image was inserted from the sticker picker. */",
+    "/** Locally recognized handwriting text, corrected by the reader. */",
   ]],
   ["src/shared/linter.test.ts", [
     "/**\n * The settings blob's boundary.\n *\n * A reader can bring this object into the app from a backup restore as well as from the settings\n * page, and the panel's own refusals are not in the way then. So everything that a lint run will\n * later compile or iterate is checked here: the shape, the size, and the flags. A value the\n * normaliser cannot recognise is dropped rather than passed on, because the alternative is a stored\n * string reaching `new RegExp` or a rule's option.\n */",
@@ -42386,16 +42380,15 @@ const allowed = new Map([
     "/**\n * The object key for one asset. `cover` uses the note id as its id so the key is fixed and a new\n * cover replaces the bytes the previous upload left there.\n */",
     "/** Every object a note claims, for a purge that wants to queue them together. */",
     "/** Delete one row and queue its object; callers do the reference scan first. */",
-    "/**\n * Whether a page, template, recording or note still names this asset.\n *\n * `instr` is used instead of `LIKE` so an id needs no escaping; a false positive only makes the\n * caller keep an asset that could have been pruned, which is the safe direction.\n */",
     "/** The set of asset ids the account still references outside `inknote_assets`. */",
     "/**\n * Queue every asset no page, template, recording or cover still names.\n *\n * Ordinary saves never call this: undo, snapshots and a shared page all rely on an asset outliving\n * the reference that just disappeared from the current page JSON.\n */",
     "/** Delete queued objects best-effort; a failed storage keeps its row for the next drain. */",
     "/** Check the note/page hint an upload carries; both must be this account's rows. */",
-    "// AVIF dimensions are not parsed by the shared reader; the signature is the only check left.",
     "/**\n * Validate, store and record one upload.\n *\n * The bytes are written before the row so a failed insert can roll the object back; for a cover the\n * row is the fixed id (the note id), which is what makes re-uploading replace the same key.\n */",
     "// The cover key is shared, so only a different backend's old object is safe to queue.",
     "/** The quota figure the upload route reports to the client, kept beside the enforcement. */",
     "/** The assets one note owns, newest first, optionally narrowed to one kind. */",
+    "/**\n * Whether a page, template, recording or note still names this asset.\n *\n * Page references are maintained by triggers on page writes, so deletion and pruning never scan\n * page bodies. A failed write cannot leave a stale positive because the page and its refs commit together.\n */",
   ]],
   ["src/worker/inknote/backup.ts", [
     "/**\n * The Inknote slice of the account backup.\n *\n * Everything the app owns is written as one JSON document: tables, pages, settings, templates,\n * recordings with their timelines, and the bytes of every asset as base64. One file keeps the restore\n * inside the existing music/calendar path; the budget below is what keeps it inside the 64 MB upload\n * limit. Assets that would push the document past the budget are listed as missing instead of being\n * silently dropped, and the restore reports them.\n */",
@@ -42406,8 +42399,6 @@ const allowed = new Map([
   ]],
   ["src/worker/inknote/recordings.ts", [
     "/**\n * Recording metadata rows and the timeline objects that sit beside them in R2.\n *\n * The audio itself is an `inknote_assets` row of kind `audio`; this table carries what the player\n * needs around it (duration, peaks, a title) and the key of the timeline the recorder wrote.\n */",
-    "// The row is already gone, so a failed timeline delete leaves one unreachable object and has no",
-    "// response surface left to report on; the audio asset below goes through the cleanup queue instead.",
   ]],
   ["src/worker/inknote/schema.ts", [
     "/**\n * The hand-written notebook's tables, declared where every boot can find them.\n *\n * Every new table is `CREATE TABLE IF NOT EXISTS`, so no migration number is spent: an existing\n * database converges through the table/index statements the boot already replays. Columns added to\n * these tables later are the exception and belong in SCHEMA_MIGRATIONS with their own version.\n */",
@@ -42416,7 +42407,6 @@ const allowed = new Map([
     "/**\n * Inknote search: literal substring matching over note titles and the text extracted from pages.\n *\n * The corpus is personal-scale, so there is no FTS index and no tokeniser — a `LIKE` with escaped\n * wildcards is enough, and it is the only way a one-character Chinese term matches. Each note\n * appears once: a title hit wins (page index 0), otherwise the first matching page is reported.\n */",
     "/** `%`, `_` and the escape character itself are literal, as the reader typed them. */",
     "/** A 160-character window around the first hit, whitespace collapsed, never HTML. */",
-    "// `title_key` is stored lower-cased; SQLite's LIKE folds ASCII case for page text as well.",
     "// Only the first rows can reach the response; reading every matching page back made a common",
     "// one-character query pay for the whole account's text.",
   ]],
@@ -42429,7 +42419,7 @@ const allowed = new Map([
     "/** `false` means the account reached the template ceiling in the same statement that inserted. */",
     "/**\n * Build and store one snapshot.\n *\n * Automatic snapshots are capped at two per minute; manual ones are not, because the settings screen\n * lets a reader take several before a risky change and the retention sweep is the real ceiling.\n */",
     "/** Drop snapshots past the retention window and queue their objects for best-effort deletion. */",
-    "/**\n * Replace the library with a snapshot.\n *\n * The current state is snapshotted first, the restore lease keeps a second restore out, and rows are\n * deleted then inserted in batches of at most 100 statements. Asset rows are deliberately untouched.\n */",
+    "/**\n * Replace the library with a snapshot and roll back to the pre-restore snapshot on any failure.\n * Asset rows are deliberately untouched; the restore lease keeps concurrent restores out.\n */",
   ]],
   ["src/worker/inknote/store.ts", [
     "/**\n * Every read and write the Inknote routes make against D1.\n *\n * The same rules as `notes/store.ts`: a store is built per request from the authenticated account,\n * every statement carries `user_id`, and a mutation's statements stay in one batch so the rev guard\n * means what it says.\n */",

@@ -23,6 +23,8 @@ import {
   computeSelectionBox,
   fromContentPoint as contentToDisplayPoint,
   pointInPolygon,
+  rotatedBounds,
+  SELECTION_PADDING,
   selectionBounds,
   toContentPoint as displayToContentPoint,
   type Bounds,
@@ -37,9 +39,11 @@ import {
 import { paperLineStep } from '../../../lib/inknote/paper'
 import { detectShape, snapToGrid } from '../../../lib/inknote/shape-recognition'
 import { pressureFilter } from '../../../lib/inknote/stroke-math'
-import { isLayerVisible, layersOf } from '@shared/inknote/layers'
+import { appendStrokeSnapshot } from '../../../lib/inknote/snapshot-delta'
+import { isLayerVisible, layerIdOf, layersOf } from '@shared/inknote/layers'
 import { InknoteHistory } from './history'
 import {
+  clearImageCache,
   drawShape,
   drawStroke,
   inknoteCanvasBudget,
@@ -158,11 +162,15 @@ export interface InknoteEngineApi extends InknoteEngine {
   clearHistory(): void
   selectionBox(): Bounds | null
   getSelectionIds(): string[]
+  selectIds(ids: readonly string[]): void
   selectAll(): void
   deleteSelection(): boolean
   copySelection(): boolean
   pasteSelection(): boolean
-  rotateSelection(): boolean
+  rotateSelection(angle?: number): boolean
+  setSelectionColor(color: string): boolean
+  setSelectionOcrText(text: string): boolean
+  setSelectionWidth(width: number): boolean
   moveSelection(dx: number, dy: number): boolean
   scaleSelection(corner: ScaleCorner, point: Point): boolean
   commitExternal(before: string, after: string, label: string): boolean
@@ -312,6 +320,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
   private lastPageTurnAt = 0
 
   private activeStroke: InknoteStroke | null = null
+  private predictedStroke: InknoteStroke | null = null
   private activeLastDisplay: Point | null = null
   private lastSampleAt = 0
   private lastPressure = 1
@@ -421,6 +430,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     this.host = null
     this.raster = null
     this.rasterCtx = null
+    clearImageCache()
     this.page = null
     this.mounted = false
   }
@@ -614,6 +624,10 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     return true
   }
 
+  isInteracting(): boolean {
+    return Boolean(this.activeStroke || this.curShape || this.lassoPath || this.selectionMove || this.selectionScale || this.gesture || this.pan || this.touchScroll || this.pointers.size)
+  }
+
   setPlaybackLock(locked: boolean): void {
     this.playbackLock = locked
     if (locked) {
@@ -687,16 +701,14 @@ export class InknoteEngineImpl implements InknoteEngineApi {
   textLayerItems(): InknoteTextLayerItem[] {
     const page = this.page
     if (!page) return []
-    const width = this.metrics.width
-    const height = this.metrics.height
     return page.texts.filter((text) => this.itemVisible(text)).map((text) => {
-      const world = { x: text.x * width, y: text.y * height, w: text.w * width, h: text.h * height }
-      const topLeft = this.worldToScreen(world.x, world.y)
-      const bottomRight = this.worldToScreen(world.x + world.w, world.y + world.h)
+      const box = this.normalizedBox(text)
+      const topLeft = this.worldToScreen(box.x, box.y)
+      const bottomRight = this.worldToScreen(box.x + box.w, box.y + box.h)
       return {
         id: text.id,
         text: text.text,
-        world,
+        world: box,
         screen: { x: topLeft.x, y: topLeft.y, w: bottomRight.x - topLeft.x, h: bottomRight.y - topLeft.y },
         fontSizePx: text.fontSize * this.viewport.scale,
         color: text.color,
@@ -786,6 +798,19 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     this.requestRender()
   }
 
+  selectIds(ids: readonly string[]): void {
+    const page = this.page
+    if (!page) return
+    const available = new Set<string>()
+    for (const stroke of page.strokes) if (this.itemVisible(stroke)) available.add(stroke.id)
+    for (const text of page.texts) if (this.itemVisible(text)) available.add(`t:${text.id}`)
+    for (const image of page.images) if (this.itemVisible(image)) available.add(`i:${image.id}`)
+    this.selected = new Set(ids.filter((id) => available.has(id)))
+    this.refreshSelectionBox()
+    this.notifySelection()
+    this.requestRender()
+  }
+
   deleteSelection(): boolean {
     const page = this.page
     if (!page || !this.selected.size || this.playbackLock) return false
@@ -870,18 +895,97 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     return changed
   }
 
-  rotateSelection(): boolean {
+  rotateSelection(angle = 90): boolean {
     const page = this.page
-    if (!page || !this.selected.size || this.playbackLock) return false
-    const images = page.images.filter((image) => this.selected.has(`i:${image.id}`) || this.selected.has(image.id))
-    if (!images.length) return false
+    const box = this.selectionBox()
+    if (!page || !box || !this.selected.size || this.playbackLock || !Number.isFinite(angle) || angle === 0) return false
+    const center = { x: box.x + box.w / 2, y: box.y + box.h / 2 }
+    const radians = angle * Math.PI / 180
+    const cos = Math.cos(radians)
+    const sin = Math.sin(radians)
+    const rotatePoint = <T extends Point>(point: T): T => ({
+      ...point,
+      x: center.x + (point.x - center.x) * cos - (point.y - center.y) * sin,
+      y: center.y + (point.x - center.x) * sin + (point.y - center.y) * cos,
+    })
+    const normalize = (value: number): number => {
+      const next = ((value + angle) % 360 + 360) % 360
+      return next > 180 ? next - 360 : next
+    }
     this.beginEdit()
-    for (const image of images) {
-      image.rot = ((image.rot + 90) % 360) as InknoteImage['rot']
+    for (const stroke of page.strokes) {
+      if (!this.selected.has(`s:${stroke.id}`) && !this.selected.has(stroke.id)) continue
+      const points: InknoteStroke['points'] = []
+      for (const point of stroke.points) {
+        const rotated = rotatePoint(this.fromContentPoint(point))
+        points.push({
+          ...point,
+          x: rotated.x * this.metrics.contentWidth / this.metrics.width,
+          y: rotated.y * this.metrics.contentHeight / this.metrics.height,
+        })
+      }
+      stroke.points = points
+    }
+    for (const text of page.texts) {
+      if (!this.selected.has(`t:${text.id}`) && !this.selected.has(text.id)) continue
+      const rotated = rotatePoint({ x: (text.x + text.w / 2) * this.metrics.width, y: (text.y + text.h / 2) * this.metrics.height })
+      text.x = rotated.x / this.metrics.width - text.w / 2
+      text.y = rotated.y / this.metrics.height - text.h / 2
+      text.rot = normalize(text.rot ?? 0)
+    }
+    for (const image of page.images) {
+      if (!this.selected.has(`i:${image.id}`) && !this.selected.has(image.id)) continue
+      const rotated = rotatePoint({ x: (image.x + image.w / 2) * this.metrics.width, y: (image.y + image.h / 2) * this.metrics.height })
+      image.x = rotated.x / this.metrics.width - image.w / 2
+      image.y = rotated.y / this.metrics.height - image.h / 2
+      image.rot = normalize(image.rot)
     }
     const changed = this.commitEdit('rotate', 'move')
     this.refreshSelectionBox()
     this.notifySelection()
+    this.requestRender()
+    return changed
+  }
+
+  setSelectionColor(color: string): boolean {
+    const page = this.page
+    if (!page || !this.selected.size || this.playbackLock || !/^#[0-9a-f]{6}$/i.test(color)) return false
+    this.beginEdit()
+    for (const stroke of page.strokes) {
+      if (this.selected.has(`s:${stroke.id}`) || this.selected.has(stroke.id)) stroke.color = color
+    }
+    for (const text of page.texts) {
+      if (this.selected.has(`t:${text.id}`) || this.selected.has(text.id)) text.color = color
+    }
+    const changed = this.commitEdit('recolor', 'move')
+    this.requestRender()
+    return changed
+  }
+
+  setSelectionOcrText(text: string): boolean {
+    const page = this.page
+    if (!page || !this.selected.size || this.playbackLock || typeof text !== 'string') return false
+    const clean = text.trim().slice(0, INKNOTE_LIMITS.ocrTextMaxLength)
+    this.beginEdit()
+    for (const stroke of page.strokes) {
+      if (!this.selected.has(`s:${stroke.id}`) && !this.selected.has(stroke.id)) continue
+      if (clean) stroke.ocrText = clean
+      else delete stroke.ocrText
+    }
+    const changed = this.commitEdit('ocr', 'move')
+    this.requestRender()
+    return changed
+  }
+
+  setSelectionWidth(width: number): boolean {
+    const page = this.page
+    if (!page || !this.selected.size || this.playbackLock || !Number.isFinite(width)) return false
+    const next = Math.max(0.1, Math.min(100, width))
+    this.beginEdit()
+    for (const stroke of page.strokes) {
+      if (this.selected.has(`s:${stroke.id}`) || this.selected.has(stroke.id)) stroke.width = next
+    }
+    const changed = this.commitEdit('line-width', 'move')
     this.requestRender()
     return changed
   }
@@ -964,7 +1068,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
           shape: null,
           color: tool.color,
           width: this.toContentWidth(tool.width),
-          points: [{ ...content, p: this.lastPressure }],
+          points: [{ ...content, p: this.lastPressure, ...this.pointTilt(event) }],
           layer: this.currentLayerId(),
         }
         this.activeLastDisplay = snapped
@@ -1015,6 +1119,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     const pointer = this.pointers.get(event.pointerId)
     if (!pointer) return
     event.preventDefault()
+    this.predictedStroke = null
     const local = this.local(event)
     const previous = { x: pointer.x, y: pointer.y }
     pointer.x = local.x
@@ -1049,8 +1154,14 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     this.lastPointerWorld = world
     const tool = this.getTool()
     if (this.activeStroke) {
-      this.lastPressure = this.pressure(event)
-      this.appendStrokeSample(world, this.lastPressure, false)
+      const coalesced = typeof event.getCoalescedEvents === 'function' ? event.getCoalescedEvents() : []
+      const samples = coalesced.length ? coalesced : [event]
+      for (const sample of samples) {
+        const sampleLocal = this.local(sample)
+        this.lastPressure = this.pressure(sample)
+        this.appendStrokeSample(this.screenToWorld(sampleLocal.x, sampleLocal.y), this.lastPressure, false, this.pointTilt(sample))
+      }
+      this.previewPredictedStroke(event)
       this.requestRender()
       return
     }
@@ -1100,6 +1211,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     if (!pointer) return
     event.preventDefault()
     this.clearDwell()
+    this.predictedStroke = null
     const local = this.local(event)
     const world = this.screenToWorld(local.x, local.y)
     this.lastPointerWorld = world
@@ -1129,7 +1241,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
 
     const tool = this.getTool()
     if (this.activeStroke) {
-      this.finishActiveStroke(world, Math.max(0, Date.now() - this.lastSampleAt), cancelled, this.pressure(event))
+      this.finishActiveStroke(world, Math.max(0, Date.now() - this.lastSampleAt), cancelled, this.pressure(event), event)
     } else if (tool.tool === 'eraser' || tool.tool === 'pixelEraser') {
       this.finishErase(tool, cancelled)
     } else if (tool.tool === 'lasso') {
@@ -1189,7 +1301,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     for (const pointer of pointers) pointer.gestureStart = { x: pointer.x, y: pointer.y }
     this.gesture = {
       count: pointers.length,
-      tGap: Math.abs(first.t - second.t),
+      tGap: Math.max(...pointers.map((pointer) => pointer.t)) - Math.min(...pointers.map((pointer) => pointer.t)),
       dist: Math.hypot(first.x - second.x, first.y - second.y),
       mid,
       startMid: { ...mid },
@@ -1203,6 +1315,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
       lastScroll: { ...mid },
     }
     this.activeStroke = null
+    this.predictedStroke = null
     this.activeLastDisplay = null
     this.lassoPath = null
     this.curShape = null
@@ -1234,11 +1347,11 @@ export class InknoteEngineImpl implements InknoteEngineApi {
   private updateGesture(): void {
     const gesture = this.gesture
     if (!gesture) return
-    const pointers = [...this.pointers.values()].slice(0, 2)
+    const pointers = [...this.pointers.values()]
+    for (const pointer of pointers) this.trackGestureMove(pointer)
     const first = pointers[0]
     const second = pointers[1]
     if (!first || !second) return
-    for (const pointer of pointers) this.trackGestureMove(pointer)
     const distance = Math.hypot(first.x - second.x, first.y - second.y)
     const mid = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 }
     const ratio = gesture.dist > 0 ? distance / gesture.dist : 1
@@ -1317,11 +1430,12 @@ export class InknoteEngineImpl implements InknoteEngineApi {
 
   /* ------------------------------ strokes, erasing and shapes ------------------------------ */
 
-  private finishActiveStroke(world: Point | null, holdMs: number, cancelled: boolean, pressure: number): void {
+  private finishActiveStroke(world: Point | null, holdMs: number, cancelled: boolean, pressure: number, event?: PointerEvent): void {
     const stroke = this.activeStroke
     if (!stroke) return
-    if (world) this.appendStrokeSample(world, pressure, true)
+    if (world) this.appendStrokeSample(world, pressure, true, this.pointTilt(event))
     this.activeStroke = null
+    this.predictedStroke = null
     this.activeLastDisplay = null
     this.clearDwell()
     if (!stroke.points.length) {
@@ -1347,7 +1461,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     this.maybeAutoPage(stroke)
   }
 
-  private appendStrokeSample(world: Point, rawPressure: number, final: boolean): boolean {
+  private appendStrokeSample(world: Point, rawPressure: number, final: boolean, tilt: { tx?: number; ty?: number } = {}): boolean {
     const stroke = this.activeStroke
     if (!stroke || !stroke.points.length) return false
     if (stroke.points.length >= INKNOTE_LIMITS.pointsPerStroke) return false
@@ -1367,15 +1481,38 @@ export class InknoteEngineImpl implements InknoteEngineApi {
           x: lastPoint.x + (content.x - lastPoint.x) * ratio,
           y: lastPoint.y + (content.y - lastPoint.y) * ratio,
           p: filtered,
+          ...tilt,
         })
       }
     } else {
-      stroke.points.push({ ...content, p: filtered })
+      stroke.points.push({ ...content, p: filtered, ...tilt })
     }
     this.activeLastDisplay = snapped
     this.lastSampleAt = Date.now()
     if (!final) this.armDwell()
     return true
+  }
+
+  private previewPredictedStroke(event: PointerEvent): void {
+    const stroke = this.activeStroke
+    if (!stroke || typeof event.getPredictedEvents !== 'function') return
+    const predicted = event.getPredictedEvents()
+    if (!predicted.length) return
+    const points = [...stroke.points]
+    let lastDisplay = this.activeLastDisplay ?? contentToDisplayPoint(points[points.length - 1]!, this.metrics)
+    for (const sample of predicted) {
+      if (points.length >= INKNOTE_LIMITS.pointsPerStroke) break
+      const local = this.local(sample)
+      const world = this.snapWorld(this.screenToWorld(local.x, local.y), stroke.tool)
+      if (Math.hypot(world.x - lastDisplay.x, world.y - lastDisplay.y) < MIN_SAMPLE_DISTANCE) continue
+      points.push({
+        ...this.toContentPoint(world),
+        p: pressureFilter(this.pressure(sample), points[points.length - 1]!.p),
+        ...this.pointTilt(sample),
+      })
+      lastDisplay = world
+    }
+    this.predictedStroke = points.length === stroke.points.length ? null : { ...stroke, points }
   }
 
   private armDwell(): void {
@@ -1399,6 +1536,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     const recognized = this.recognizeStroke(stroke)
     if (!recognized) return
     this.activeStroke = null
+    this.predictedStroke = null
     this.activeLastDisplay = null
     const page = this.page
     if (!page) return
@@ -1427,6 +1565,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
       color: stroke.color,
       width: stroke.width,
       points: detectedPoints.map((point) => ({ ...this.toContentPoint(point), p: 1 })),
+      ...(stroke.layer ? { layer: stroke.layer } : {}),
     }
   }
 
@@ -1449,6 +1588,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
       style: 'normal',
       shape: shape.kind,
       color: tool.color,
+      ...(tool.shapeFill ? { fill: tool.shapeFill } : {}),
       width: this.toContentWidth(tool.width),
       points: [
         { ...this.toContentPoint(shape.start), p: 1 },
@@ -1641,14 +1781,43 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     this.requestRender()
   }
 
-  private hitHandle(world: Point): ScaleCorner | null {
+  private selectionHandlePoints(): Point[] | null {
     const box = this.selectionBox()
-    if (!box) return null
+    if (!box || !this.selected.size) return null
+    if (this.selected.size === 1) {
+      const image = this.page?.images.find((entry) => this.selected.has(`i:${entry.id}`))
+      if (image) {
+        const width = image.w * this.metrics.width + SELECTION_PADDING * 2
+        const height = image.h * this.metrics.height + SELECTION_PADDING * 2
+        const centerX = (image.x + image.w / 2) * this.metrics.width
+        const centerY = (image.y + image.h / 2) * this.metrics.height
+        const angle = image.rot * Math.PI / 180
+        const cos = Math.cos(angle)
+        const sin = Math.sin(angle)
+        return [
+          { x: -width / 2, y: -height / 2 },
+          { x: width / 2, y: -height / 2 },
+          { x: -width / 2, y: height / 2 },
+          { x: width / 2, y: height / 2 },
+        ].map((point) => ({ x: centerX + point.x * cos - point.y * sin, y: centerY + point.x * sin + point.y * cos }))
+      }
+    }
+    return [
+      { x: box.x, y: box.y },
+      { x: box.x + box.w, y: box.y },
+      { x: box.x, y: box.y + box.h },
+      { x: box.x + box.w, y: box.y + box.h },
+    ]
+  }
+
+  private hitHandle(world: Point): ScaleCorner | null {
+    const points = this.selectionHandlePoints()
+    if (!points) return null
     const corners: Array<[ScaleCorner, Point]> = [
-      ['nw', { x: box.x, y: box.y }],
-      ['ne', { x: box.x + box.w, y: box.y }],
-      ['sw', { x: box.x, y: box.y + box.h }],
-      ['se', { x: box.x + box.w, y: box.y + box.h }],
+      ['nw', points[0]!],
+      ['ne', points[1]!],
+      ['sw', points[2]!],
+      ['se', points[3]!],
     ]
     for (const [corner, point] of corners) {
       if (Math.hypot(world.x - point.x, world.y - point.y) <= LASSO_HANDLE_RADIUS) return corner
@@ -1669,13 +1838,14 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     this.host?.onSelectionChange([...this.selected])
   }
 
-  private normalizedBox(item: { x: number; y: number; w: number; h: number }): Bounds {
-    return {
+  private normalizedBox(item: { x: number; y: number; w: number; h: number; rot?: number }): Bounds {
+    const box = {
       x: item.x * this.metrics.width,
       y: item.y * this.metrics.height,
       w: item.w * this.metrics.width,
       h: item.h * this.metrics.height,
     }
+    return item.rot ? rotatedBounds(box, item.rot) : box
   }
 
   private shapeBox(stroke: InknoteStroke): Bounds | null {
@@ -1703,7 +1873,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
       this.requestRender()
       return false
     }
-    const after = serializePageContent(page)
+    const after = appended ? appendStrokeSnapshot(before, appended) : serializePageContent(page)
     if (before === after) {
       this.requestRender()
       return false
@@ -1767,6 +1937,7 @@ export class InknoteEngineImpl implements InknoteEngineApi {
 
   private cancelInteraction(): void {
     this.activeStroke = null
+    this.predictedStroke = null
     this.activeLastDisplay = null
     this.curShape = null
     this.lassoPath = null
@@ -1805,19 +1976,27 @@ export class InknoteEngineImpl implements InknoteEngineApi {
   /** A committed stroke is appended to the raster instead of re-rendering every earlier stroke. */
   private drawStrokeOnRaster(stroke: InknoteStroke): void {
     const ctx = this.rasterCtx
-    if (!ctx || !this.rasterReady || this.dirtyRaster || !this.itemVisible(stroke)) return
+    const page = this.page
+    if (!ctx || !page || !this.rasterReady || this.dirtyRaster || !this.itemVisible(stroke)) return
+    const layers = layersOf(page)
+    const topLayer = layers.filter((layer) => layer.visible).at(-1)
+    const hasTextAboveInk = page.texts.some((item) => layerIdOf(item, layers) === layerIdOf(stroke, layers))
+    if (!topLayer || layerIdOf(stroke, layers) !== topLayer.id || hasTextAboveInk) {
+      this.dirtyRaster = true
+      return
+    }
     drawStroke(ctx, stroke, this.metrics, this.paper)
   }
 
   private drawLiveInk(ctx: CanvasRenderingContext2D): void {
     const page = this.page
     if (!page) return
-    if (this.activeStroke && this.itemVisible(this.activeStroke)) drawStroke(ctx, this.activeStroke, this.metrics, this.paper)
+    if (this.activeStroke && this.itemVisible(this.predictedStroke ?? this.activeStroke)) drawStroke(ctx, this.predictedStroke ?? this.activeStroke, this.metrics, this.paper)
     if (this.curShape && this.curShapeVisible()) {
       const tool = this.getTool()
       ctx.save()
       ctx.globalAlpha = SHAPE_PREVIEW_ALPHA
-      drawShape(ctx, this.curShape.kind, [this.curShape.start, this.curShape.end], tool.color, Math.max(1, tool.width))
+      drawShape(ctx, this.curShape.kind, [this.curShape.start, this.curShape.end], tool.color, Math.max(1, tool.width), tool.shapeFill)
       ctx.restore()
     }
     if (this.eraseIds.size) {
@@ -1863,29 +2042,25 @@ export class InknoteEngineImpl implements InknoteEngineApi {
   }
 
   private drawSelection(ctx: CanvasRenderingContext2D): void {
-    const box = this.selectionBox()
-    if (!box || !this.selected.size) return
-    let x = box.x
-    let y = box.y
-    if (this.selectionMove) {
-      x += this.selectionMove.dx
-      y += this.selectionMove.dy
-    }
+    const points = this.selectionHandlePoints()
+    if (!points) return
+    const moved = this.selectionMove
+    const visible = points.map((point) => ({ x: point.x + (moved?.dx ?? 0), y: point.y + (moved?.dy ?? 0) }))
+    const polygon = [visible[0]!, visible[1]!, visible[3]!, visible[2]!]
     ctx.save()
+    ctx.beginPath()
+    ctx.moveTo(polygon[0]!.x, polygon[0]!.y)
+    for (const point of polygon.slice(1)) ctx.lineTo(point.x, point.y)
+    ctx.closePath()
     ctx.fillStyle = SELECTION_FILL
-    ctx.fillRect(x, y, box.w, box.h)
+    ctx.fill()
     ctx.strokeStyle = SELECTION_STROKE
     ctx.lineWidth = 1.5
     ctx.setLineDash([5, 4])
-    ctx.strokeRect(x, y, box.w, box.h)
+    ctx.stroke()
     ctx.setLineDash([])
     ctx.fillStyle = SELECTION_HANDLE
-    for (const point of [
-      { x, y },
-      { x: x + box.w, y },
-      { x, y: y + box.h },
-      { x: x + box.w, y: y + box.h },
-    ]) {
+    for (const point of visible) {
       ctx.beginPath()
       ctx.arc(point.x, point.y, 5, 0, Math.PI * 2)
       ctx.fill()
@@ -1960,8 +2135,8 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     return this.page ? layersOf(this.page) : []
   }
 
-  private itemVisible(item: { layer?: string }): boolean {
-    return isLayerVisible(item, this.layerList())
+  private itemVisible(item: { layer?: string; searchOnly?: boolean }): boolean {
+    return !item.searchOnly && isLayerVisible(item, this.layerList())
   }
 
   private currentLayerId(): string | undefined {
@@ -1988,6 +2163,14 @@ export class InknoteEngineImpl implements InknoteEngineApi {
   private pressure(event: PointerEvent): number {
     if (event.pointerType === 'pen') return clamp(event.pressure || 0.6, 0.15, 1)
     return 1
+  }
+
+  private pointTilt(event?: PointerEvent): { tx?: number; ty?: number } {
+    if (!event || event.pointerType !== 'pen') return {}
+    return {
+      ...(Number.isFinite(event.tiltX) ? { tx: clamp(event.tiltX, -90, 90) } : {}),
+      ...(Number.isFinite(event.tiltY) ? { ty: clamp(event.tiltY, -90, 90) } : {}),
+    }
   }
 
   private snapWorld(point: Point, tool: InknoteStroke['tool']): Point {

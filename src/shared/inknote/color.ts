@@ -50,6 +50,24 @@ export function paperSurfaceFor(color: string): InknotePaperSurface {
   }
 }
 
+export function paperForegroundFor(paperColor: string): string {
+  const normalized = normalizeInknoteColor(paperColor) ?? '#ffffff'
+  const hex = normalized.slice(1, 7)
+  const channels = [0, 2, 4].map((offset) => parseInt(hex.slice(offset, offset + 2), 16))
+  const linear = channels.map((channel) => {
+    const value = channel / 255
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+  })
+  const luminance = 0.2126 * linear[0]! + 0.7152 * linear[1]! + 0.0722 * linear[2]!
+  const contrast = (foreground: number): number => {
+    const [r, g, b] = [foreground, foreground, foreground]
+    const light = (value: number) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+    const value = 0.2126 * light(r!) + 0.7152 * light(g!) + 0.0722 * light(b!)
+    return (Math.max(value, luminance) + 0.05) / (Math.min(value, luminance) + 0.05)
+  }
+  return contrast(17 / 255) >= contrast(248 / 255) ? '#111827' : '#f8fafc'
+}
+
 export function inkColorForPaper(paperColor: string, preferred: string): string {
   const surface = paperSurfaceFor(paperColor)
   if (!surface.dark) return preferred

@@ -1,13 +1,17 @@
 // @vitest-environment node
 import { DatabaseSync } from 'node:sqlite'
+import { LIMITS } from '../src/shared/constants'
 import { Hono } from 'hono'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { InknoteSnapshotMeta } from '../src/shared/inknote/types'
 import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import type { AppBindings, Env } from '../src/worker/env'
 import { errorResponse } from '../src/worker/lib/errors'
-import { inknoteSnapshotObjectKey } from '../src/worker/inknote/snapshots'
+import { inknoteSnapshotObjectKey, pruneInknoteSnapshots } from '../src/worker/inknote/snapshots'
+import { inknoteUsage } from '../src/worker/inknote/usage'
 import { inknoteSnapshotsRoutes } from '../src/worker/routes/inknote-snapshots'
+import { inknoteRoutes } from '../src/worker/routes/inknote'
+import { inknoteAssetsRoutes } from '../src/worker/routes/inknote-assets'
 import { makeD1 } from './doubles/d1-sqlite'
 import { testBindings, testR2Bucket, type TestR2Bucket } from './doubles/bindings'
 
@@ -26,6 +30,7 @@ const NOTE = id(3)
 const TEMPLATE = id(4)
 const ASSET = id(5)
 const COVER = id(6)
+const RECORDING = id(7)
 
 let sqlite: DatabaseSync
 let env: Env
@@ -179,6 +184,8 @@ beforeEach(() => {
     c.set('userId', mocks.userId)
     await next()
   })
+  app.route('/api/inknote', inknoteRoutes)
+  app.route('/api/inknote', inknoteAssetsRoutes)
   app.route('/api/inknote', inknoteSnapshotsRoutes)
 })
 
@@ -206,6 +213,31 @@ describe('inknote snapshots', () => {
 
     const list = await json<{ snapshots: InknoteSnapshotMeta[] }>(await send('GET', '/snapshots'))
     expect(list.snapshots).toEqual([meta])
+    const usage = await inknoteUsage(env, ALICE)
+    expect(usage.snapshotsBytes).toBe(meta.size)
+    expect(usage.snapshotsBytes).toBeGreaterThan(0)
+  })
+
+  it('counts snapshot bytes against the attachment quota before writing', async () => {
+    library()
+    sqlite.prepare(
+      `INSERT INTO attachments (
+         id, user_id, scope, note_id, folder_id, filename, mime, size, sha256, object_key,
+         width, height, is_starred, is_pinned, tags, storage, created_at
+       ) VALUES (?, ?, 'notes', NULL, NULL, 'full', 'text/plain', ?, 'hash', 'full', NULL, NULL, 0, 0, '[]', 'r2', 1)`,
+    ).run(id(500), ALICE, LIMITS.attachmentQuotaBytes)
+
+    expect((await send('POST', '/snapshots', { label: 'over-quota' })).status).toBe(413)
+    expect(count('SELECT COUNT(*) AS n FROM inknote_snapshots WHERE user_id = ?', ALICE)).toBe(0)
+    expect(bucket.objects.size).toBe(0)
+  })
+
+  it('rate limits manual snapshot creation', async () => {
+    library()
+    for (let index = 0; index < 20; index++) {
+      expect((await send('POST', '/snapshots', { label: `manual-${index}` })).status).toBe(201)
+    }
+    expect((await send('POST', '/snapshots', { label: 'one-too-many' })).status).toBe(429)
   })
 
   it('keeps the ten newest snapshots', async () => {
@@ -223,9 +255,62 @@ describe('inknote snapshots', () => {
     const list = await json<{ snapshots: InknoteSnapshotMeta[] }>(await send('GET', '/snapshots'))
     expect(list.snapshots).toHaveLength(10)
     expect(count('SELECT COUNT(*) AS n FROM inknote_snapshots WHERE user_id = ?', ALICE)).toBe(10)
-    expect(bucket.objects.size).toBe(10)
+    expect(bucket.objects.size).toBe(20)
     expect(list.snapshots.some((entry) => entry.id === ids[0])).toBe(false)
     expect(bucket.objects.has(keys[0]!)).toBe(false)
+  })
+
+  it('never lets automatic snapshots replace manual snapshots', async () => {
+    library()
+    for (let index = 0; index < 10; index++) {
+      insertSnapshotRow(ALICE, id(1_000 + index), `manual-${index}`, `manual-${index}`, 1_000 + index)
+    }
+    for (let index = 0; index < 7; index++) {
+      insertSnapshotRow(ALICE, id(2_000 + index), 'auto', `auto-${index}`, 2_000 + index)
+    }
+
+    await expect(pruneInknoteSnapshots(env, ALICE)).resolves.toEqual({ removed: 7 })
+    expect(count('SELECT COUNT(*) AS n FROM inknote_snapshots WHERE user_id = ? AND label = ?', ALICE, 'auto')).toBe(0)
+    expect(count('SELECT COUNT(*) AS n FROM inknote_snapshots WHERE user_id = ? AND label LIKE ?', ALICE, 'manual-%')).toBe(10)
+    expect(count('SELECT COUNT(*) AS n FROM inknote_snapshots WHERE user_id = ?', ALICE)).toBe(10)
+  })
+
+  it('caps automatic snapshots even below the total retention limit', async () => {
+    library()
+    for (let index = 0; index < 6; index++) {
+      insertSnapshotRow(ALICE, id(3_000 + index), 'auto', `auto-${index}`, 3_000 + index)
+    }
+
+    await expect(pruneInknoteSnapshots(env, ALICE)).resolves.toEqual({ removed: 1 })
+    expect(count('SELECT COUNT(*) AS n FROM inknote_snapshots WHERE user_id = ? AND label = ?', ALICE, 'auto')).toBe(5)
+  })
+
+  it('keeps assets referenced only by a snapshot during prune', async () => {
+    library()
+    const snapshot = await json<InknoteSnapshotMeta>(await send('POST', '/snapshots', { label: 'keep-assets' }))
+    sqlite.prepare(`UPDATE inknote_pages SET content = ? WHERE user_id = ? AND id = ?`).run(pageContent(null), ALICE, id(10))
+    sqlite.prepare(`DELETE FROM inknote_templates WHERE user_id = ?`).run(ALICE)
+
+    expect((await send('POST', '/assets/prune')).status).toBe(200)
+    expect(count('SELECT COUNT(*) AS n FROM inknote_assets WHERE user_id = ?', ALICE)).toBe(2)
+
+    expect((await send('POST', `/snapshots/${snapshot.id}/restore`)).status).toBe(200)
+    const page = sqlite.prepare('SELECT content FROM inknote_pages WHERE user_id = ? AND id = ?').get(ALICE, id(10)) as { content: string }
+    expect(page.content).toContain(ASSET)
+  })
+
+  it('purges note assets and recording timeline objects', async () => {
+    library()
+    const timelineKey = `inknote/txt/${ALICE}/recordings/${RECORDING}.json`
+    sqlite.prepare(`INSERT INTO inknote_recordings (user_id, id, note_id, title, duration_ms, audio_asset_id, timeline_key, peaks, created_at) VALUES (?, ?, ?, 'Rec', 1000, ?, ?, '[]', 1)`)
+      .run(ALICE, RECORDING, NOTE, ASSET, timelineKey)
+    bucket.objects.set(timelineKey, new TextEncoder().encode('[]'))
+    sqlite.prepare(`UPDATE inknote_assets SET note_id = ? WHERE user_id = ?`).run(NOTE, ALICE)
+
+    expect((await send('DELETE', `/notes/${NOTE}/purge`)).status).toBe(200)
+    expect(count('SELECT COUNT(*) AS n FROM inknote_assets WHERE user_id = ? AND id = ?', ALICE, COVER)).toBe(0)
+    expect(count('SELECT COUNT(*) AS n FROM inknote_assets WHERE user_id = ? AND id = ?', ALICE, ASSET)).toBe(1)
+    expect(bucket.objects.has(timelineKey)).toBe(false)
   })
 
   it('restores every table in batches and keeps asset rows', async () => {
@@ -269,6 +354,34 @@ describe('inknote snapshots', () => {
 
     const list = await json<{ snapshots: InknoteSnapshotMeta[] }>(await send('GET', '/snapshots'))
     expect(list.snapshots.some((entry) => entry.label === 'pre-restore')).toBe(true)
+  })
+
+  it('rolls back to the pre-restore snapshot when an insert batch fails', async () => {
+    library()
+    const snapshot = await json<InknoteSnapshotMeta>(await send('POST', '/snapshots', { label: 'before-change' }))
+    sqlite.prepare(`UPDATE inknote_notes SET title = 'Changed' WHERE user_id = ? AND id = ?`).run(ALICE, NOTE)
+
+    const original = env.DB
+    let batchCalls = 0
+    env.DB = new Proxy(original, {
+      get(target, property) {
+        if (property === 'batch') {
+          return (...args: unknown[]) => {
+            batchCalls += 1
+            if (batchCalls === 2) throw new Error('injected restore failure')
+            return Reflect.apply(target.batch, target, args)
+          }
+        }
+        const value = Reflect.get(target, property)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+
+    const response = await send('POST', `/snapshots/${snapshot.id}/restore`)
+    expect(response.status).toBe(500)
+    const row = sqlite.prepare('SELECT title FROM inknote_notes WHERE user_id = ? AND id = ?').get(ALICE, NOTE) as { title: string }
+    expect(row.title).toBe('Changed')
+    expect(count('SELECT COUNT(*) AS n FROM inknote_pages WHERE user_id = ?', ALICE)).toBe(1)
   })
 
   it('reports assets the snapshot names but the account no longer has', async () => {

@@ -14,6 +14,12 @@ interface Rect {
 }
 
 const MIN_SIZE = 8
+const CORNER_LABELS = {
+  nw: 'inknote.crop.corner_nw',
+  ne: 'inknote.crop.corner_ne',
+  sw: 'inknote.crop.corner_sw',
+  se: 'inknote.crop.corner_se',
+} as const
 
 function clampRect(rect: Rect, size: { width: number; height: number }): Rect {
   const w = Math.min(size.width, Math.max(MIN_SIZE, Math.round(rect.w)))
@@ -124,30 +130,37 @@ export function CropDialog({ open, imageUrl, onClose, onApply }: {
             <img src={imageUrl} alt="" className="block max-h-[52vh] max-w-full select-none" draggable={false}/>
             {natural && (
               <>
-                <div aria-hidden="true" className="pointer-events-none absolute bg-black/45" style={{ left: 0, top: 0, width: '100%', height: percent(rect.y, natural.height) }}/>
-                <div aria-hidden="true" className="pointer-events-none absolute bg-black/45" style={{ left: 0, top: percent(rect.y + rect.h, natural.height), right: 0, bottom: 0 }}/>
-                <div aria-hidden="true" className="pointer-events-none absolute bg-black/45" style={{ left: 0, top: percent(rect.y, natural.height), width: percent(rect.x, natural.width), height: percent(rect.h, natural.height) }}/>
-                <div aria-hidden="true" className="pointer-events-none absolute bg-black/45" style={{ left: percent(rect.x + rect.w, natural.width), top: percent(rect.y, natural.height), right: 0, height: percent(rect.h, natural.height) }}/>
+                <div aria-hidden="true" className="pointer-events-none absolute bg-[var(--scrim)]" style={{ left: 0, top: 0, width: '100%', height: percent(rect.y, natural.height) }}/>
+                <div aria-hidden="true" className="pointer-events-none absolute bg-[var(--scrim)]" style={{ left: 0, top: percent(rect.y + rect.h, natural.height), right: 0, bottom: 0 }}/>
+                <div aria-hidden="true" className="pointer-events-none absolute bg-[var(--scrim)]" style={{ left: 0, top: percent(rect.y, natural.height), width: percent(rect.x, natural.width), height: percent(rect.h, natural.height) }}/>
+                <div aria-hidden="true" className="pointer-events-none absolute bg-[var(--scrim)]" style={{ left: percent(rect.x + rect.w, natural.width), top: percent(rect.y, natural.height), right: 0, height: percent(rect.h, natural.height) }}/>
                 <div
-                  role="presentation"
-                  className="absolute cursor-move border border-[var(--accent)]"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute border border-[var(--accent)]"
+                  style={{ left: percent(rect.x, natural.width), top: percent(rect.y, natural.height), width: percent(rect.w, natural.width), height: percent(rect.h, natural.height) }}
+                />
+                <div
+                  aria-hidden="true"
+                  className="absolute cursor-move"
                   style={{ left: percent(rect.x, natural.width), top: percent(rect.y, natural.height), width: percent(rect.w, natural.width), height: percent(rect.h, natural.height) }}
                   onPointerDown={begin('move')}
-                >
-                  {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
-                    <span
-                      key={corner}
-                      aria-hidden="true"
-                      onPointerDown={begin(corner)}
-                      className="absolute size-3 rounded-full border border-white bg-[var(--accent)]"
-                      style={{
-                        left: corner === 'nw' || corner === 'sw' ? -6 : 'calc(100% - 6px)',
-                        top: corner === 'nw' || corner === 'ne' ? -6 : 'calc(100% - 6px)',
-                        cursor: `${corner}-resize`,
-                      }}
-                    />
-                  ))}
-                </div>
+                />
+                {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
+                  <button
+                    key={corner}
+                    type="button"
+                    aria-label={t(CORNER_LABELS[corner])}
+                    onPointerDown={begin(corner)}
+                    className="absolute flex size-6 items-center justify-center rounded-full border-0 bg-transparent p-0"
+                    style={{
+                      left: `calc(${percent(rect.x + (corner === 'nw' || corner === 'sw' ? 0 : rect.w), natural.width)} - 12px)`,
+                      top: `calc(${percent(rect.y + (corner === 'nw' || corner === 'ne' ? 0 : rect.h), natural.height)} - 12px)`,
+                      cursor: `${corner}-resize`,
+                    }}
+                  >
+                    <span aria-hidden="true" className="size-3 rounded-full border border-[var(--bg-surface)] bg-[var(--accent)]"/>
+                  </button>
+                ))}
               </>
             )}
           </div>

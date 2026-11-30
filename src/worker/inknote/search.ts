@@ -66,15 +66,16 @@ export async function searchInknote(
   const q = input.q.trim()
   if (!q) return { results: [], total: 0 }
   const needle = q.slice(0, INKNOTE_LIMITS.searchQueryMaxLength)
-  // `title_key` is stored lower-cased; SQLite's LIKE folds ASCII case for page text as well.
-  const pattern = `%${escapeLike(needle.toLowerCase())}%`
+  const folded = needle.toLocaleLowerCase()
+  const pattern = `%${escapeLike(folded)}%`
+  const rawPattern = `%${escapeLike(needle)}%`
   const limit = Math.min(
     Math.max(1, Math.trunc(input.limit ?? DEFAULT_LIMIT)),
     INKNOTE_LIMITS.searchResultsMax,
   )
   const notebookId = input.notebookId?.trim() || undefined
-  const notebookFilter = notebookId ? ' AND n.notebook_id = ?3' : ''
-  const notebookFilterPages = notebookId ? ' AND n.notebook_id = ?3' : ''
+  const notebookFilter = ' AND (?3 IS NULL OR n.notebook_id = ?3)'
+  const notebookFilterPages = ' AND (?3 IS NULL OR n.notebook_id = ?3)'
   // Only the first rows can reach the response; reading every matching page back made a common
   // one-character query pay for the whole account's text.
   const scanLimit = Math.min(INKNOTE_LIMITS.searchResultsMax, Math.max(limit, limit * 2))
@@ -87,8 +88,8 @@ export async function searchInknote(
        FROM inknote_notes n
        LEFT JOIN inknote_notebooks b ON b.user_id = n.user_id AND b.id = n.notebook_id
        LEFT JOIN inknote_subjects s ON s.user_id = b.user_id AND s.id = b.subject_id
-      WHERE n.user_id = ?1 AND n.deleted_at IS NULL
-        AND n.title_key LIKE ?2 ESCAPE '\\'${notebookFilter}
+      WHERE n.user_id = ?1 AND n.deleted_at IS NULL AND n.encrypted = 0
+        AND (n.title_key LIKE ?2 ESCAPE '\\' OR n.title LIKE ?4 ESCAPE '\\')${notebookFilter}
       ORDER BY n.updated_at DESC, n.id ASC
       LIMIT ${scanLimit}`,
   )
@@ -103,20 +104,31 @@ export async function searchInknote(
          JOIN inknote_notes n ON n.user_id = p.user_id AND n.id = p.note_id
          LEFT JOIN inknote_notebooks b ON b.user_id = n.user_id AND b.id = n.notebook_id
          LEFT JOIN inknote_subjects s ON s.user_id = b.user_id AND s.id = b.subject_id
-        WHERE p.user_id = ?1 AND n.deleted_at IS NULL
-          AND p.search_text LIKE ?2 ESCAPE '\\'${notebookFilterPages}
+        WHERE p.user_id = ?1 AND n.deleted_at IS NULL AND n.encrypted = 0
+          AND (p.search_text LIKE ?2 ESCAPE '\\' OR p.search_text LIKE ?4 ESCAPE '\\')${notebookFilterPages}
      )
      SELECT note_id, title, notebook_id, notebook_name, subject_name, updated_at, page_position, hit_text
        FROM hits WHERE rank_no = 1
       ORDER BY updated_at DESC, note_id ASC
       LIMIT ${scanLimit}`,
   )
-  const bind = (statement: D1PreparedStatement) => (
-    notebookId ? statement.bind(userId, pattern, notebookId) : statement.bind(userId, pattern)
+  const countStatement = db.prepare(
+    `SELECT COUNT(*) AS total FROM (
+       SELECT n.id FROM inknote_notes n
+        WHERE n.user_id = ?1 AND n.deleted_at IS NULL AND n.encrypted = 0
+          AND (n.title_key LIKE ?2 ESCAPE '\\' OR n.title LIKE ?4 ESCAPE '\\')${notebookFilter}
+       UNION
+       SELECT n.id FROM inknote_pages p
+         JOIN inknote_notes n ON n.user_id = p.user_id AND n.id = p.note_id
+        WHERE p.user_id = ?1 AND n.deleted_at IS NULL AND n.encrypted = 0
+          AND (p.search_text LIKE ?2 ESCAPE '\\' OR p.search_text LIKE ?4 ESCAPE '\\')${notebookFilterPages}
+     )`,
   )
-  const [titleResult, pageResult] = await Promise.all([
+  const bind = (statement: D1PreparedStatement) => statement.bind(userId, pattern, notebookId ?? null, rawPattern)
+  const [titleResult, pageResult, countResult] = await Promise.all([
     bind(titleStatement).all<SearchRow>(),
     bind(pageStatement).all<SearchRow>(),
+    bind(countStatement).first<{ total: number }>(),
   ])
 
   const merged = new Map<string, { result: InknoteSearchResult; updatedAt: number }>()
@@ -140,6 +152,6 @@ export async function searchInknote(
 
   return {
     results: ordered.slice(0, limit).map((entry) => entry.result),
-    total: ordered.length,
+    total: Number(countResult?.total ?? 0),
   }
 }

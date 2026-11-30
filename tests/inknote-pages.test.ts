@@ -147,6 +147,59 @@ function overPageLimitContent(): string {
 }
 
 describe('inknote pages', () => {
+  it('atomically replaces note pages and metadata through one request', async () => {
+    const created = await createNote('Before replace')
+    const added = await send('POST', `/notes/${created.note.id}/pages`, { content: textContent('second') })
+    expect(added.status).toBe(201)
+    const second = await read<InknotePage>(added)
+    const replacement = {
+      baseRev: created.note.rev,
+      title: 'After replace',
+      paper: { style: 'grid', color: 'white', spacing: 'normal' },
+      pageWidth: 1056,
+      pageHeight: 816,
+      pages: [
+        { id: second.id, content: textContent('second replaced') },
+        { id: created.pages[0]!.id, content: textContent('first replaced') },
+      ],
+    }
+    const response = await send('PUT', `/notes/${created.note.id}/replace`, replacement)
+    expect(response.status).toBe(200)
+    const replaced = await read<InknoteNoteResponse>(response)
+    expect(replaced.note).toMatchObject({ title: 'After replace', rev: created.note.rev + 1, pageWidth: 1056, pageHeight: 816, pageCount: 2 })
+    expect(replaced.pages.map((page) => page.id)).toEqual([second.id, created.pages[0]!.id])
+    expect(replaced.pages[0]!.content.texts[0]!.text).toBe('second replaced')
+
+    const stale = await send('PUT', `/notes/${created.note.id}/replace`, { ...replacement, baseRev: created.note.rev })
+    expect(stale.status).toBe(409)
+    const unchanged = await read<InknoteNoteResponse>(await send('GET', `/notes/${created.note.id}`))
+    expect(unchanged.note.rev).toBe(replaced.note.rev)
+    expect(unchanged.pages[0]!.content.texts[0]!.text).toBe('second replaced')
+  })
+
+  it('leaves the note untouched when the replacement batch fails', async () => {
+    const created = await createNote('Atomic replace')
+    const original = db
+    db = new Proxy(original, {
+      get(target, property) {
+        if (property === 'batch') return () => { throw new Error('injected replace failure') }
+        const value = Reflect.get(target, property)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const response = await send('PUT', `/notes/${created.note.id}/replace`, {
+      baseRev: created.note.rev,
+      title: 'Must not persist',
+      pages: [{ id: created.pages[0]!.id, content: textContent('must not persist') }],
+    })
+    expect(response.status).toBe(500)
+    const row = sqlite.prepare('SELECT title, rev FROM inknote_notes WHERE id = ?').get(created.note.id) as { title: string; rev: number }
+    expect(row).toEqual({ title: 'Atomic replace', rev: created.note.rev })
+    const page = sqlite.prepare('SELECT content FROM inknote_pages WHERE id = ?').get(created.pages[0]!.id) as { content: string }
+    expect(page.content).not.toContain('must not persist')
+    db = original
+  })
+
   it('applies the paper and page size requested when the note is created', async () => {
     const lib = await library()
     const response = await send('POST', '/notes', {
@@ -169,6 +222,33 @@ describe('inknote pages', () => {
     expect(response.status).toBe(400)
   })
 
+  it('rejects a stale note metadata revision without overwriting the winner', async () => {
+    const created = await createNote('CAS title')
+    const first = await send('PATCH', `/notes/${created.note.id}`, { title: 'Winner', baseRev: 1 })
+    expect(first.status).toBe(200)
+    const stale = await send('PATCH', `/notes/${created.note.id}`, { title: 'Loser', baseRev: 1 })
+    expect(stale.status).toBe(409)
+    const current = await read<InknoteNoteResponse>(await send('GET', `/notes/${created.note.id}`))
+    expect(current.note.title).toBe('Winner')
+  })
+
+  it('rejects page saves and structure changes for a trashed note', async () => {
+    const created = await createNote('Trashed pages')
+    expect((await send('DELETE', `/notes/${created.note.id}`)).status).toBe(200)
+    expect((await send('PUT', `/notes/${created.note.id}/pages/${created.pages[0]!.id}`, { content: textContent('no'), baseRev: 1 })).status).toBe(404)
+    expect((await send('POST', `/notes/${created.note.id}/pages`, {})).status).toBe(404)
+    expect((await send('POST', `/notes/${created.note.id}/pages/reorder`, { pageIds: [created.pages[0]!.id] })).status).toBe(404)
+  })
+
+  it('keeps content bytes aligned with the canonical stored page', async () => {
+    const created = await createNote('Canonical bytes')
+    const raw = `  ${textContent('canonical')}  `
+    expect((await send('PUT', `/notes/${created.note.id}/pages/${created.pages[0]!.id}`, { content: raw, baseRev: 1 })).status).toBe(200)
+    const page = sqlite.prepare('SELECT content FROM inknote_pages WHERE id = ?').get(created.pages[0]!.id) as { content: string }
+    const note = sqlite.prepare('SELECT content_bytes FROM inknote_notes WHERE id = ?').get(created.note.id) as { content_bytes: number }
+    expect(Number(note.content_bytes)).toBe(Buffer.byteLength(page.content))
+  })
+
   it('saves a page, bumps its rev, rejects a stale rev and returns the server copy', async () => {
     const created = await createNote()
     const noteId = created.note.id
@@ -179,9 +259,10 @@ describe('inknote pages', () => {
       baseRev: 1,
     })
     expect(saved.status).toBe(200)
-    const saveResult = await read<{ rev: number; updatedAt: number; searchText: string }>(saved)
+    const saveResult = await read<{ rev: number; updatedAt: number; searchText: string; dropped: number }>(saved)
     expect(saveResult.rev).toBe(2)
     expect(saveResult.searchText).toBe('first version')
+    expect(saveResult.dropped).toBe(0)
 
     const stale = await send('PUT', `/notes/${noteId}/pages/${page.id}`, {
       content: textContent('stale version'),
@@ -201,6 +282,20 @@ describe('inknote pages', () => {
     const metadataOnly = await read<InknoteNoteResponse>(await send('GET', `/notes/${noteId}?content=none`))
     expect(metadataOnly.pages).toEqual([])
     expect(metadataOnly.note.pageCount).toBe(1)
+  })
+
+  it('reports invalid points removed during a successful save', async () => {
+    const created = await createNote()
+    const content = JSON.stringify({
+      ...JSON.parse(textContent('kept')),
+      strokes: [{
+        id: 'stroke', tool: 'pen', style: 'normal', shape: null, color: '#112233', width: 4,
+        points: [{ x: 0.1, y: 0.1, p: 0.5 }, { x: 'bad', y: 0.1, p: 0.5 }],
+      }],
+    })
+    const saved = await send('PUT', `/notes/${created.note.id}/pages/${created.pages[0]!.id}`, { content, baseRev: 1 })
+    expect(saved.status).toBe(200)
+    expect(await read<{ dropped: number }>(saved)).toMatchObject({ dropped: 1 })
   })
 
   it('rejects malformed and over-limit content without writing', async () => {

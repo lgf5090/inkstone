@@ -149,7 +149,7 @@ inknoteSettingsRoutes.delete('/templates/:id', async (c) => {
   }
 
   const bgAssetId = existing.bg_asset_id
-  if (bgAssetId && !(await inknoteAssetIsReferenced(c.env.DB, userId, bgAssetId))) {
+  if (bgAssetId && !(await inknoteAssetIsReferenced(c.env, userId, bgAssetId))) {
     await deleteInknoteAsset(c.env, userId, bgAssetId)
   }
   await drainInknoteCleanup(c.env, userId).catch((error) => {

@@ -19,6 +19,7 @@ export function inknoteToolState(settings: InknoteSettings): InknoteToolState {
     width,
     style: tool === 'pen' ? settings.penStyle : settings.ballpenStyle,
     shape: settings.shape,
+    shapeFill: settings.shapeFill,
     eraserSize: settings.eraserSize,
     eraserMode: settings.eraserMode,
   }

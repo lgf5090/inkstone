@@ -5,13 +5,15 @@ import { DatabaseSync } from 'node:sqlite'
 import { Hono } from 'hono'
 import type { ExecutionContext } from 'hono'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
+import { SCHEMA_MIGRATIONS, SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import type { AppBindings } from '../src/worker/env'
 import { errorResponse } from '../src/worker/lib/errors'
 import { newId } from '../src/worker/lib/id'
+import { InknoteStore } from '../src/worker/inknote/store'
 import { inknoteRoutes } from '../src/worker/routes/inknote'
 import type { InknoteLibraryResponse, InknoteNoteResponse } from '../src/shared/inknote/api'
 import type { InknoteNoteMeta, InknoteSubject } from '../src/shared/inknote/types'
+import { emptyPageContent, serializePageContent } from '../src/shared/inknote/parse'
 import { makeD1 } from './doubles/d1-sqlite'
 
 const ALICE = 'user-alice'
@@ -136,7 +138,7 @@ describe('inknote library', () => {
 
     const created = await createNote()
     expect(created.note.pageCount).toBe(1)
-    expect(created.note.contentBytes).toBe(0)
+    expect(created.note.contentBytes).toBe(new TextEncoder().encode(serializePageContent(emptyPageContent())).byteLength)
     expect(created.note.pageWidth).toBe(816)
     expect(created.note.pageHeight).toBe(1056)
     expect(created.note.contentWidth).toBe(816)
@@ -179,6 +181,46 @@ describe('inknote library', () => {
       title: 'Stolen',
     })
     expect(collision.status).toBe(409)
+  })
+
+  it('atomically rejects a client note id claimed concurrently by another account', async () => {
+    const aliceLibrary = await library(ALICE)
+    const bobLibrary = await library(BOB)
+    const id = newId()
+    const results = await Promise.allSettled([
+      new InknoteStore(db, ALICE).createNote({ id, notebookId: aliceLibrary.notebooks[0]!.id, title: 'Alice' }),
+      new InknoteStore(db, BOB).createNote({ id, notebookId: bobLibrary.notebooks[0]!.id, title: 'Bob' }),
+    ])
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
+    const rejected = results.find((result) => result.status === 'rejected')
+    expect(rejected).toMatchObject({ status: 'rejected', reason: { status: 409 } })
+    const rows = sqlite.prepare('SELECT user_id FROM inknote_notes WHERE id = ?').all(id)
+    expect(rows).toHaveLength(1)
+    expect(sqlite.prepare('SELECT COUNT(*) AS total FROM inknote_pages WHERE note_id = ?').get(id)).toEqual({ total: 1 })
+  })
+
+  it('keeps concurrent same-account retries idempotent', async () => {
+    const aliceLibrary = await library(ALICE)
+    const id = newId()
+    const input = { id, notebookId: aliceLibrary.notebooks[0]!.id, title: 'Retry' }
+    const results = await Promise.allSettled([
+      new InknoteStore(db, ALICE).createNote(input),
+      new InknoteStore(db, ALICE).createNote(input),
+    ])
+    expect(results.every((result) => result.status === 'fulfilled')).toBe(true)
+    expect(results.map((result) => result.status === 'fulfilled' && result.value.created).sort()).toEqual([false, true])
+    expect(sqlite.prepare('SELECT COUNT(*) AS total FROM inknote_notes WHERE id = ?').get(id)).toEqual({ total: 1 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS total FROM inknote_pages WHERE note_id = ?').get(id)).toEqual({ total: 1 })
+  })
+
+  it('adds the global note id lookup as a non-unique index', () => {
+    sqlite.exec('DROP INDEX idx_inknote_notes_id')
+    const migration = SCHEMA_MIGRATIONS.find((entry) => entry.version === 567)
+    expect(migration).toBeDefined()
+    for (const statement of migration!.statements) sqlite.exec(statement)
+    const index = sqlite.prepare(`SELECT "unique" AS is_unique FROM pragma_index_list('inknote_notes') WHERE name = 'idx_inknote_notes_id'`).get()
+    expect(index).toEqual({ is_unique: 0 })
+    expect(sqlite.prepare(`SELECT name FROM pragma_index_info('idx_inknote_notes_id')`).all()).toEqual([{ name: 'id' }])
   })
 
   it('soft deletes, restores and purges a note with its pages', async () => {

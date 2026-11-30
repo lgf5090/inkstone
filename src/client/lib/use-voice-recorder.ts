@@ -14,6 +14,7 @@
  * identifiers their own message catalog understands. Everything else stays the same between surfaces.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { monitorAudioPeaks, type AudioPeakSample } from './inknote/audio-peaks'
 
 /**
  * Offered in this order: Opus in WebM is what Chromium and Firefox produce, and it is the smallest
@@ -55,6 +56,8 @@ export interface VoiceRecorderOptions {
   audioBitsPerSecond?: number
   /** What a failed session answers with; defaults are identifiers, not display text. */
   errorKeys?: VoiceRecorderErrorKeys
+  /** Receives bounded waveform samples while the microphone is live. */
+  onAudioPeak?: (sample: AudioPeakSample) => void
 }
 
 export interface VoiceRecorder {
@@ -67,6 +70,8 @@ export interface VoiceRecorder {
   start: () => Promise<string | null>
   /** Ends the session. Resolves with the recording, or null when nothing usable was captured. */
   stop: () => Promise<File | null>
+  /** Ends the session without producing or uploading a file. */
+  cancel: () => void
   /** Marks the last `error` as reported, so the same failure can be raised again next time. */
   clearError: () => void
 }
@@ -112,18 +117,23 @@ export function useVoiceRecorder(options: VoiceRecorderOptions = {}): VoiceRecor
     filePrefix = DEFAULT_FILE_PREFIX,
     audioBitsPerSecond,
     errorKeys = DEFAULT_ERROR_KEYS,
+    onAudioPeak,
   } = options
   const [status, setStatus] = useState<VoiceRecorderStatus>('idle')
   const [seconds, setSeconds] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const recorderRef = useRef<MediaRecorder | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
+  const peakMonitorRef = useRef<(() => void) | null>(null)
+  const onAudioPeakRef = useRef(onAudioPeak)
+  useEffect(() => { onAudioPeakRef.current = onAudioPeak }, [onAudioPeak])
   const chunksRef = useRef<Blob[]>([])
   const timerRef = useRef<number | null>(null)
   const startedAtRef = useRef(0)
   const stopResolveRef = useRef<((file: File | null) => void) | null>(null)
   const stopPromiseRef = useRef<Promise<File | null> | null>(null)
   const mountedRef = useRef(true)
+  const startGenerationRef = useRef(0)
 
   const clearTimer = useCallback(() => {
     if (timerRef.current === null) return
@@ -153,6 +163,8 @@ export function useVoiceRecorder(options: VoiceRecorderOptions = {}): VoiceRecor
         }
       }
     }
+    peakMonitorRef.current?.()
+    peakMonitorRef.current = null
     releaseTracks(streamRef.current)
     streamRef.current = null
     chunksRef.current = []
@@ -169,6 +181,7 @@ export function useVoiceRecorder(options: VoiceRecorderOptions = {}): VoiceRecor
 
   const start = useCallback(async (): Promise<string | null> => {
     if (recorderRef.current) return null
+    const generation = ++startGenerationRef.current
     const mediaDevices = typeof navigator === 'undefined' ? undefined : navigator.mediaDevices
     if (typeof MediaRecorder === 'undefined' || !mediaDevices?.getUserMedia) {
       return errorKeys.unsupported
@@ -182,7 +195,7 @@ export function useVoiceRecorder(options: VoiceRecorderOptions = {}): VoiceRecor
       if (mountedRef.current) setStatus('idle')
       return microphoneRefusal(error, errorKeys)
     }
-    if (!mountedRef.current) {
+    if (!mountedRef.current || generation !== startGenerationRef.current) {
       releaseTracks(stream)
       return null
     }
@@ -219,6 +232,7 @@ export function useVoiceRecorder(options: VoiceRecorderOptions = {}): VoiceRecor
       if (mountedRef.current) setSeconds(Math.floor((Date.now() - startedAtRef.current) / 1000))
     }, TIMER_INTERVAL_MS)
     recorder.start()
+    peakMonitorRef.current = monitorAudioPeaks(stream, (sample) => onAudioPeakRef.current?.(sample))
     setStatus('recording')
     return null
   }, [audioBitsPerSecond, errorKeys, filePrefix, releaseTracks, teardown])
@@ -243,6 +257,11 @@ export function useVoiceRecorder(options: VoiceRecorderOptions = {}): VoiceRecor
     return promise
   }, [teardown])
 
+  const cancel = useCallback(() => {
+    startGenerationRef.current += 1
+    teardown(null)
+  }, [teardown])
+
   const clearError = useCallback(() => setError(null), [])
 
   useEffect(() => {
@@ -253,5 +272,5 @@ export function useVoiceRecorder(options: VoiceRecorderOptions = {}): VoiceRecor
     }
   }, [teardown])
 
-  return { status, seconds, error, start, stop, clearError }
+  return { status, seconds, error, start, stop, cancel, clearError }
 }

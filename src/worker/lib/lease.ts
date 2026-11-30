@@ -1,4 +1,5 @@
 import { ApiError } from './errors'
+import { sha256Hex } from './encoding'
 import { newId } from './id'
 
 
@@ -40,8 +41,9 @@ export async function acquireLease(
     released = true
     await db.prepare(
       `DELETE FROM app_meta WHERE key = ?1 AND json_extract(value, '$.token') = ?2`,
-    ).bind(key, token).run().catch((error) => {
-      console.warn(`[inkstone] Task lock ${key} will release automatically after timeout:`, error)
+    ).bind(key, token).run().catch(async (error) => {
+      const keyHash = await sha256Hex(key)
+      console.warn(`[inkstone] Task lock ${keyHash} will release automatically after timeout:`, error)
     })
   }) as LeaseRelease
   release.renew = renew

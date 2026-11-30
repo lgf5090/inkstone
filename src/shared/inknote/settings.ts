@@ -124,6 +124,7 @@ export function sanitizeInknoteSettings(raw: unknown): InknoteSettings {
     tool: oneOf(own(row, 'tool'), TOOLS, DEFAULT_INKNOTE_SETTINGS.tool),
     color: color ?? (oneOf(own(row, 'tool'), TOOLS, 'ballpen') === 'highlighter' ? HIGHLIGHTER_COLORS[0]! : DEFAULT_INKNOTE_SETTINGS.color),
     shape: oneOf(own(row, 'shape'), SHAPES, DEFAULT_INKNOTE_SETTINGS.shape),
+    shapeFill: own(row, 'shapeFill') === null ? null : normalizeInknoteColor(own(row, 'shapeFill')),
     penColor: penColor ?? DEFAULT_INKNOTE_SETTINGS.penColor,
     ballpenColor: ballpenColor ?? DEFAULT_INKNOTE_SETTINGS.ballpenColor,
     hlColor: hlColor ?? DEFAULT_INKNOTE_SETTINGS.hlColor,

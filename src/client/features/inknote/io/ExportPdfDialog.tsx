@@ -60,7 +60,7 @@ export function ExportPdfDialog({ open, onClose, note, pages, settings }: Props)
   }
 
   return (
-    <Modal open={open} onClose={onClose} title={t('inknote.pdf.title')} width={440}>
+    <Modal open={open} onClose={() => { if (!busy) onClose() }} dismissible={!busy} title={t('inknote.pdf.title')} width={440}>
       <div className="space-y-3">
         <label className="block space-y-1">
           <span className="text-[length:var(--text-12)]">{t('inknote.pdf.range')}</span>

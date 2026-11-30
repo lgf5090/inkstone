@@ -11,6 +11,7 @@ import {
   INKNOTE_ASSISTANT_ROLE_MAX,
   type InknoteAssistantContext,
 } from '@shared/inknote/assistant-context'
+import { parseInknotePageContent } from '@shared/inknote/parse'
 import type { Env } from '../env'
 import { isValidId } from '../lib/id'
 
@@ -53,10 +54,23 @@ export async function resolveInknoteContext(
       WHERE n.user_id = ?1 AND n.id = ?2 AND n.deleted_at IS NULL`,
   ).bind(userId, noteId).first<NoteRow>()
   if (!owned) return null
-  const pageCount = Math.max(1, Math.min(500, pageNumber(row.pageCount, 1)))
+  const pages = await env.DB.prepare(
+    `SELECT position, content FROM inknote_pages WHERE user_id = ?1 AND note_id = ?2 ORDER BY position ASC`,
+  ).bind(userId, noteId).all<{ position: number; content: string }>()
+  const pageCount = Math.max(1, pages.results.length)
   const pageIndex = Math.min(pageCount - 1, pageNumber(row.pageIndex, 0))
-  const pageText = text(row.pageText, INKNOTE_ASSISTANT_PAGE_TEXT_MAX) ?? ''
-  const noteText = text(row.noteText, INKNOTE_ASSISTANT_NOTE_TEXT_MAX)
+  let selectedPageText = ''
+  let noteText = ''
+  for (const page of pages.results) {
+    const parsed = parseInknotePageContent(page.content)
+    if (!parsed.ok) continue
+    const value = parsed.content.texts.map((item) => item.text).join('\n')
+    if (page.position === pageIndex) selectedPageText = value
+    if (noteText.length < INKNOTE_ASSISTANT_NOTE_TEXT_MAX) {
+      noteText = `${noteText}${noteText ? '\n\n' : ''}${value}`.slice(0, INKNOTE_ASSISTANT_NOTE_TEXT_MAX)
+    }
+  }
+  const pageText = selectedPageText.slice(0, INKNOTE_ASSISTANT_PAGE_TEXT_MAX)
   const rolePrompt = text(row.rolePrompt, INKNOTE_ASSISTANT_ROLE_MAX)?.trim()
   return {
     noteId,

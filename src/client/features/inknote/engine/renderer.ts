@@ -36,6 +36,7 @@ import {
 } from '../../../lib/inknote/stroke-math'
 import { layoutTextBox } from '../../../lib/inknote/text-layout'
 import { layerIdOf, layersOf } from '@shared/inknote/layers'
+import { resolveInknoteAssetUrl } from '../offline-assets'
 
 export const RENDER_SCALE = 2.5
 export const MAX_RASTER_PIXELS = 16_000_000
@@ -323,6 +324,7 @@ interface ImageCacheEntry {
   image: HTMLImageElement
   status: 'loading' | 'loaded' | 'error'
   listeners: Set<(image: HTMLImageElement | null) => void>
+  release?: () => void
 }
 
 const imageCache = new Map<string, ImageCacheEntry>()
@@ -333,6 +335,8 @@ function touchImage(url: string, entry: ImageCacheEntry): void {
 }
 
 function settleImage(entry: ImageCacheEntry, status: 'loaded' | 'error'): void {
+  entry.release?.()
+  entry.release = undefined
   entry.status = status
   const value = status === 'loaded' ? entry.image : null
   for (const listener of entry.listeners) listener(value)
@@ -343,12 +347,16 @@ function evictImage(): void {
   if (imageCache.size < IMAGE_CACHE_LIMIT) return
   for (const [url, entry] of imageCache) {
     if (entry.status !== 'loading') {
+      entry.release?.()
       imageCache.delete(url)
       return
     }
   }
   const oldest = imageCache.keys().next().value
-  if (oldest !== undefined) imageCache.delete(oldest)
+  if (oldest !== undefined) {
+    imageCache.get(oldest)?.release?.()
+    imageCache.delete(oldest)
+  }
 }
 
 /**
@@ -375,14 +383,22 @@ function requestImage(url: string, listener?: (image: HTMLImageElement | null) =
   if (listener) entry.listeners.add(listener)
   image.onload = () => settleImage(entry, 'loaded')
   image.onerror = () => settleImage(entry, 'error')
-  image.src = url
+  void resolveInknoteAssetUrl(url).then((resolved) => {
+    entry.release = resolved.release
+    image.src = resolved.url
+  }).catch(() => {
+    image.src = url
+  })
   imageCache.set(url, entry)
   return entry
 }
 
 /** Test/export hook: drop decoded images and listeners without touching the DOM. */
 export function clearImageCache(): void {
-  for (const entry of imageCache.values()) entry.listeners.clear()
+  for (const entry of imageCache.values()) {
+    entry.listeners.clear()
+    entry.release?.()
+  }
   imageCache.clear()
 }
 
@@ -493,7 +509,7 @@ export function drawStroke(
   ctx.lineJoin = 'round'
 
   if (stroke.shape) {
-    drawShape(ctx, stroke.shape, points, stroke.color, width)
+    drawShape(ctx, stroke.shape, points, stroke.color, width, stroke.fill)
     ctx.restore()
     return
   }
@@ -615,6 +631,7 @@ export function drawShape(
   points: readonly Point[],
   color: string,
   width: number,
+  fill?: string | null,
 ): void {
   if (points.length < 2) return
   const first = points[0]!
@@ -624,6 +641,13 @@ export function drawShape(
   ctx.lineWidth = Math.max(1, width)
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
+  const finishClosed = () => {
+    if (fill) {
+      ctx.fillStyle = fill
+      ctx.fill()
+    }
+    ctx.stroke()
+  }
   ctx.beginPath()
 
   if (kind === 'line' || kind === 'arrow') {
@@ -647,7 +671,7 @@ export function drawShape(
       Math.abs(second.x - first.x),
       Math.abs(second.y - first.y),
     )
-    ctx.stroke()
+    finishClosed()
   } else if (kind === 'ellipse') {
     ctx.ellipse(
       (first.x + second.x) / 2,
@@ -658,16 +682,16 @@ export function drawShape(
       0,
       Math.PI * 2,
     )
-    ctx.stroke()
+    finishClosed()
   } else if (kind === 'circle') {
     const radius = Math.max(Math.abs(second.x - first.x), Math.abs(second.y - first.y)) / 2
     ctx.ellipse((first.x + second.x) / 2, (first.y + second.y) / 2, radius, radius, 0, 0, Math.PI * 2)
-    ctx.stroke()
+    finishClosed()
   } else if (kind === 'polygon') {
     ctx.moveTo(points[0]!.x, points[0]!.y)
     for (let index = 1; index < points.length; index++) ctx.lineTo(points[index]!.x, points[index]!.y)
     ctx.closePath()
-    ctx.stroke()
+    finishClosed()
   } else if (kind === 'curve') {
     traceSmoothPath(ctx, points)
     ctx.stroke()
@@ -682,7 +706,7 @@ export function drawText(
   metrics: ContentMetrics,
   font: string,
 ): void {
-  if (!text.text) return
+  if (!text.text || text.searchOnly) return
   const width = metrics.width || INKNOTE_PAGE_WIDTH
   const height = metrics.height || INKNOTE_PAGE_HEIGHT
   const measure = (value: string, spec: string): number => {
@@ -690,10 +714,16 @@ export function drawText(
     return ctx.measureText(value).width
   }
   const layout = layoutTextBox(text.text, text, measure, { pageWidth: width, pageHeight: height, font })
-  const originX = text.x * width
-  const originY = text.y * height
+  const centerX = (text.x + text.w / 2) * width
+  const centerY = (text.y + text.h / 2) * height
 
   ctx.save()
+  if (text.rot) {
+    ctx.translate(centerX, centerY)
+    ctx.rotate(text.rot * Math.PI / 180)
+  }
+  const originX = text.x * width - (text.rot ? centerX : 0)
+  const originY = text.y * height - (text.rot ? centerY : 0)
   ctx.fillStyle = text.color
   ctx.textBaseline = 'top'
   for (const line of layout.lines) {

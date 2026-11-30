@@ -1,5 +1,5 @@
 /** Inknote's own settings, kept out of the account-wide settings panel. */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { InknoteNoteMeta, InknotePaperStyle, InknoteSettings } from '@shared/inknote/types'
 import { APP_VERSION } from '@shared/constants'
 import { PAPER_COLORS, PAPER_STYLES } from '@shared/inknote/constants'
@@ -36,8 +36,14 @@ export function SettingsDrawer({ open, onClose, note, settings, onOpenSnapshots,
   onDeleteBlankPages?: () => void
 }) {
   const [section, setSection] = useState<string>('tools')
-  const [usage, setUsage] = useState<{ assetsBytes: number; quotaBytes: number; notes: number; pages: number; assets: number } | null>(null)
-  useEffect(() => { if (open) void inknoteApi.usage().then(setUsage).catch(() => setUsage(null)) }, [open])
+  const navRef = useRef<HTMLDivElement>(null)
+  const [usage, setUsage] = useState<{ assetsBytes: number; snapshotsBytes: number; quotaBytes: number; notes: number; pages: number; assets: number } | null>(null)
+  const [usageError, setUsageError] = useState(false)
+  useEffect(() => {
+    if (!open) return
+    setUsageError(false)
+    void inknoteApi.usage().then((value) => { setUsage(value); setUsageError(false) }).catch(() => setUsageError(true))
+  }, [open])
   const updateSettings = useInknoteStore((state) => state.updateSettings)
   const resetSettings = useInknoteStore((state) => state.resetSettings)
   const updateNoteMeta = useInknoteStore((state) => state.updateNoteMeta)
@@ -51,17 +57,32 @@ export function SettingsDrawer({ open, onClose, note, settings, onOpenSnapshots,
       toast({ title: String(error), tone: 'danger' })
     }
   }
+  const selectTab = (id: string, focus = false) => {
+    setSection(id)
+    if (focus) window.requestAnimationFrame(() => navRef.current?.querySelector<HTMLButtonElement>(`#inknote-settings-tab-${id}`)?.focus())
+  }
+  const handleTabKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const current = SECTIONS.findIndex(([id]) => id === section)
+    let next = current
+    if (event.key === 'ArrowDown') next = (current + 1) % SECTIONS.length
+    else if (event.key === 'ArrowUp') next = (current - 1 + SECTIONS.length) % SECTIONS.length
+    else if (event.key === 'Home') next = 0
+    else if (event.key === 'End') next = SECTIONS.length - 1
+    else return
+    event.preventDefault()
+    selectTab(SECTIONS[next]![0], true)
+  }
   const paper = note?.paper ?? settings.defaultPaper
   const setPaper = (patch: Partial<InknoteNoteMeta['paper']>) => {
     if (!note) return
     void updateNoteMeta({ paper: { ...note.paper, ...patch } })
   }
   return (
-    <Drawer open={open} onClose={onClose} title={t('inknote.settings.title')} width={430}>
-      <div className="flex min-h-0 flex-1">
-        <nav className="w-32 shrink-0 border-r border-[var(--border-subtle)] p-2" aria-label={t('inknote.settings.title')} role="tablist" aria-orientation="vertical">
+    <Drawer open={open} onClose={onClose} title={t('inknote.settings.title')} width={430} bodyClassName="overflow-hidden">
+      <div className="flex h-full min-h-0">
+        <nav ref={navRef} onKeyDown={handleTabKeyDown} className="w-32 shrink-0 border-r border-[var(--border-subtle)] p-2" aria-label={t('inknote.settings.title')} role="tablist" aria-orientation="vertical">
           {SECTIONS.map(([id, key]) => (
-            <button key={id} id={`inknote-settings-tab-${id}`} type="button" role="tab" aria-selected={section === id} aria-controls={`inknote-settings-panel-${id}`} onClick={() => setSection(id)} className={cn('mb-0.5 block w-full rounded-[var(--r-sm)] px-2 py-1.5 text-left text-[length:var(--text-12)]', section === id ? 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)]' : 'hover:bg-[var(--bg-hover)]')}>{t(key as MessageKey)}</button>
+            <button key={id} id={`inknote-settings-tab-${id}`} type="button" role="tab" tabIndex={section === id ? 0 : -1} aria-selected={section === id} aria-controls={section === id ? `inknote-settings-panel-${id}` : undefined} onClick={() => selectTab(id)} className={cn('mb-0.5 block w-full rounded-[var(--r-sm)] px-2 py-1.5 text-left text-[length:var(--text-12)]', section === id ? 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)]' : 'hover:bg-[var(--bg-hover)]')}>{t(key as MessageKey)}</button>
           ))}
         </nav>
         <div className="min-w-0 flex-1 overflow-y-auto px-3 pb-6" role="tabpanel" id={`inknote-settings-panel-${section}`} aria-labelledby={`inknote-settings-tab-${section}`} tabIndex={0}>
@@ -131,7 +152,7 @@ export function SettingsDrawer({ open, onClose, note, settings, onOpenSnapshots,
           {section === 'data' && (
             <div>
               <SettingRow title={t('inknote.settings.auto_backup')}><Switch checked={settings.autoBackup} onChange={(value) => void updateSettings({ autoBackup: value })} label={t('inknote.settings.auto_backup')} /></SettingRow>
-              <SettingRow title={t('inknote.settings.usage')}><span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{usage ? `${(usage.assetsBytes / 1024 / 1024).toFixed(1)} MB / ${(usage.quotaBytes / 1024 / 1024 / 1024).toFixed(1)} GB · ${usage.notes} / ${usage.pages}` : '—'}</span></SettingRow>
+              <SettingRow title={t('inknote.settings.usage')}><span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{usageError ? t('inknote.load_failed') : usage ? `${(usage.assetsBytes / 1024 / 1024).toFixed(1)} MB / ${(usage.quotaBytes / 1024 / 1024 / 1024).toFixed(1)} GB · ${usage.notes} / ${usage.pages} · ${t('inknote.settings.usage_snapshots', { size: `${(usage.snapshotsBytes / 1024 / 1024).toFixed(1)} MB` })}` : '—'}</span></SettingRow>
               <div className="space-y-1 pt-2">
                 <Button block variant="secondary" onClick={onOpenSnapshots}>{t('inknote.settings.snapshots')}</Button>
                 <Button block variant="ghost" onClick={() => void confirm({ title: t('inknote.settings.cleanup'), confirmLabel: t('inknote.settings.cleanup') }).then((ok) => ok ? prune() : undefined)}>{t('inknote.settings.cleanup')}</Button>

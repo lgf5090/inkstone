@@ -13,6 +13,7 @@ import {
 import { sanitizeInknoteSettings } from '@shared/inknote/settings'
 import type { InknoteSettings, InknoteSnapshotMeta } from '@shared/inknote/types'
 import {
+  attachmentQuotaBytesForEnv,
   deleteAttachmentObjects,
   hasAttachmentStorage,
   putAttachmentObject,
@@ -20,9 +21,10 @@ import {
   selectAttachmentStorage,
 } from '../attachments/backend'
 import type { AttachmentObjectStorage } from '../attachments/keys'
+import { withAttachmentQuotaLease } from '../attachments/storage'
 import type { Env } from '../env'
 import { sha256Hex } from '../lib/encoding'
-import { ApiError } from '../lib/errors'
+import { ApiError, errorLogContext } from '../lib/errors'
 import { newId } from '../lib/id'
 import { acquireLease } from '../lib/lease'
 import { drainInknoteCleanup, scheduleInknoteCleanup } from './assets'
@@ -41,7 +43,7 @@ const AUTO_SNAPSHOT_LIMIT = 2
 type SnapshotCell = string | number | null
 type SnapshotRow = Record<string, SnapshotCell>
 
-type ColumnType = 'string' | 'int' | 'string?' | 'int?'
+type ColumnType = 'string' | 'int' | 'float' | 'string?' | 'int?'
 
 interface ColumnDefinition {
   name: string
@@ -50,8 +52,9 @@ interface ColumnDefinition {
 
 interface SnapshotTable {
   table: string
-  key: 'subjects' | 'notebooks' | 'notes' | 'pages' | 'templates'
+  key: 'subjects' | 'notebooks' | 'notes' | 'pages' | 'templates' | 'note_versions' | 'note_links' | 'page_bookmarks' | 'note_sources' | 'study_cards'
   orderBy: string
+  where?: string
   columns: readonly ColumnDefinition[]
 }
 
@@ -87,6 +90,7 @@ const SNAPSHOT_TABLES: readonly SnapshotTable[] = [
     table: 'inknote_notes',
     key: 'notes',
     orderBy: 'created_at, id',
+    where: 'encrypted = 0',
     columns: [
       { name: 'id', type: 'string' },
       { name: 'notebook_id', type: 'string' },
@@ -114,6 +118,7 @@ const SNAPSHOT_TABLES: readonly SnapshotTable[] = [
     table: 'inknote_pages',
     key: 'pages',
     orderBy: 'note_id, position, id',
+    where: `note_id IN (SELECT id FROM inknote_notes WHERE user_id = ?1 AND encrypted = 0)`,
     columns: [
       { name: 'id', type: 'string' },
       { name: 'note_id', type: 'string' },
@@ -143,6 +148,77 @@ const SNAPSHOT_TABLES: readonly SnapshotTable[] = [
       { name: 'sub_size', type: 'int' },
       { name: 'created_at', type: 'int' },
       { name: 'updated_at', type: 'int' },
+    ],
+  },
+  {
+    table: 'inknote_note_versions',
+    key: 'note_versions',
+    orderBy: 'note_id, created_at, id',
+    where: `note_id IN (SELECT id FROM inknote_notes WHERE user_id = ?1 AND encrypted = 0)`,
+    columns: [
+      { name: 'id', type: 'string' },
+      { name: 'note_id', type: 'string' },
+      { name: 'label', type: 'string' },
+      { name: 'payload', type: 'string' },
+      { name: 'created_at', type: 'int' },
+    ],
+  },
+  {
+    table: 'inknote_note_links',
+    key: 'note_links',
+    orderBy: 'source_note_id, created_at, id',
+    where: `source_note_id IN (SELECT id FROM inknote_notes WHERE user_id = ?1 AND encrypted = 0)
+      AND target_note_id IN (SELECT id FROM inknote_notes WHERE user_id = ?1 AND encrypted = 0)`,
+    columns: [
+      { name: 'id', type: 'string' },
+      { name: 'source_note_id', type: 'string' },
+      { name: 'target_note_id', type: 'string' },
+      { name: 'target_page_id', type: 'string?' },
+      { name: 'label', type: 'string' },
+      { name: 'created_at', type: 'int' },
+    ],
+  },
+  {
+    table: 'inknote_page_bookmarks',
+    key: 'page_bookmarks',
+    orderBy: 'note_id, created_at, page_id',
+    where: `note_id IN (SELECT id FROM inknote_notes WHERE user_id = ?1 AND encrypted = 0)`,
+    columns: [
+      { name: 'note_id', type: 'string' },
+      { name: 'page_id', type: 'string' },
+      { name: 'label', type: 'string' },
+      { name: 'created_at', type: 'int' },
+    ],
+  },
+  {
+    table: 'inknote_note_sources',
+    key: 'note_sources',
+    orderBy: 'note_id',
+    where: `note_id IN (SELECT id FROM inknote_notes WHERE user_id = ?1 AND encrypted = 0)`,
+    columns: [
+      { name: 'note_id', type: 'string' },
+      { name: 'kind', type: 'string' },
+      { name: 'asset_id', type: 'string' },
+      { name: 'page_count', type: 'int' },
+      { name: 'created_at', type: 'int' },
+    ],
+  },
+  {
+    table: 'inknote_study_cards',
+    key: 'study_cards',
+    orderBy: 'due_at, created_at, id',
+    where: `note_id IN (SELECT id FROM inknote_notes WHERE user_id = ?1 AND encrypted = 0)`,
+    columns: [
+      { name: 'id', type: 'string' },
+      { name: 'note_id', type: 'string' },
+      { name: 'page_id', type: 'string' },
+      { name: 'front', type: 'string' },
+      { name: 'back', type: 'string' },
+      { name: 'due_at', type: 'int' },
+      { name: 'interval_days', type: 'int' },
+      { name: 'ease', type: 'float' },
+      { name: 'reviews', type: 'int' },
+      { name: 'created_at', type: 'int' },
     ],
   },
 ]
@@ -212,6 +288,10 @@ function readCell(row: JsonRecord, column: ColumnDefinition): SnapshotCell {
     if (typeof value !== 'number' || !Number.isSafeInteger(value)) throw corrupt()
     return value
   }
+  if (column.type === 'float') {
+    if (typeof value !== 'number' || !Number.isFinite(value)) throw corrupt()
+    return value
+  }
   if (value === undefined || value === null) return null
   if (column.type === 'string?') {
     if (typeof value !== 'string') throw corrupt()
@@ -247,6 +327,10 @@ function parseSnapshot(raw: unknown, userId: string): ParsedSnapshot {
   const rows = {} as Record<SnapshotTable['key'], SnapshotRow[]>
   for (const table of SNAPSHOT_TABLES) {
     const rawRows = own(row, table.key)
+    if (rawRows === undefined && ['note_versions', 'note_links', 'page_bookmarks', 'note_sources', 'study_cards'].includes(table.key)) {
+      rows[table.key] = []
+      continue
+    }
     if (!Array.isArray(rawRows)) throw corrupt()
     rows[table.key] = rawRows.map((entry) => readRow(entry, table, userId))
   }
@@ -298,6 +382,11 @@ function snapshotAssetIds(snapshot: ParsedSnapshot): string[] {
       ids.add(row.bg_asset_id)
     }
   }
+  for (const row of snapshot.rows.note_sources) {
+    if (typeof row.asset_id === 'string' && INKNOTE_ASSET_ID_RE.test(row.asset_id)) {
+      ids.add(row.asset_id)
+    }
+  }
   return [...ids]
 }
 
@@ -329,7 +418,7 @@ async function readSnapshotRows(
   const rows = {} as Record<SnapshotTable['key'], SnapshotRow[]>
   for (const table of SNAPSHOT_TABLES) {
     const { results } = await db.prepare(
-      `SELECT * FROM ${table.table} WHERE user_id = ?1 ORDER BY ${table.orderBy}`,
+      `SELECT * FROM ${table.table} WHERE user_id = ?1${table.where ? ` AND ${table.where}` : ''} ORDER BY ${table.orderBy}`,
     ).bind(userId).all<SnapshotRow>()
     rows[table.key] = results ?? []
   }
@@ -509,7 +598,13 @@ export async function createInknoteSnapshot(
       referenced.add(row.bg_asset_id)
     }
   }
+  for (const row of rows.note_sources) {
+    if (typeof row.asset_id === 'string' && INKNOTE_ASSET_ID_RE.test(row.asset_id)) {
+      referenced.add(row.asset_id)
+    }
+  }
 
+  const assetIds = [...referenced]
   const payload = {
     format: INKNOTE_SNAPSHOT_FORMAT,
     version: INKNOTE_SNAPSHOT_VERSION,
@@ -520,49 +615,75 @@ export async function createInknoteSnapshot(
     notes: rows.notes,
     pages: rows.pages,
     templates: rows.templates,
+    note_versions: rows.note_versions,
+    note_links: rows.note_links,
+    page_bookmarks: rows.page_bookmarks,
+    note_sources: rows.note_sources,
+    study_cards: rows.study_cards,
     settings,
-    assetIds: [...referenced],
+    assetIds,
   }
   const json = JSON.stringify(payload)
   const bytes = new TextEncoder().encode(json)
-  if (bytes.byteLength > INKNOTE_LIMITS.snapshotMaxBytes) {
+  const assetRefsBytes = new TextEncoder().encode(JSON.stringify({ assetIds }))
+  const totalSize = bytes.byteLength + assetRefsBytes.byteLength
+  if (totalSize > INKNOTE_LIMITS.snapshotMaxBytes) {
     throw ApiError.tooLarge('The library is too large for a snapshot; export a .notebook file instead')
   }
 
-  const id = newId()
-  const objectKey = inknoteSnapshotObjectKey(userId, id)
-  await putAttachmentObject(env, storage, objectKey, bytes, {
-    userId,
-    objectId: id,
-    kind: 'import',
-    filename: `snapshot-${id}.json`,
-    mime: 'application/json',
-    sha256: await sha256Hex(bytes),
-  })
-
-  try {
-    await env.DB.prepare(
-      `INSERT INTO inknote_snapshots (user_id, id, label, note_count, size, object_key, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
-    ).bind(userId, id, snapshotLabelValue, rows.notes.length, bytes.byteLength, objectKey, now).run()
-  } catch (error) {
-    try {
-      await deleteAttachmentObjects(env, storage, [objectKey])
-    } catch (cleanupError) {
-      await scheduleInknoteCleanup(env.DB, userId, [{ objectKey, storage }]).catch((queueError) => { console.warn('[inkstone] Snapshot cleanup queue write failed after a rollback:', queueError) })
-      console.warn('[inkstone] Snapshot cleanup after a write rollback will retry later:', cleanupError)
+  return await withAttachmentQuotaLease(env, userId, async (usedBytes) => {
+    if (usedBytes + totalSize > attachmentQuotaBytesForEnv(env)) {
+      throw ApiError.tooLarge('The account attachment quota has been reached')
     }
-    throw error
-  }
+    const id = newId()
+    const objectKey = inknoteSnapshotObjectKey(userId, id)
+    const assetRefsKey = `${objectKey}.assets.json`
+    await putAttachmentObject(env, storage, objectKey, bytes, {
+      userId,
+      objectId: id,
+      kind: 'import',
+      filename: `snapshot-${id}.json`,
+      mime: 'application/json',
+      sha256: await sha256Hex(bytes),
+    })
+    try {
+      await putAttachmentObject(env, storage, assetRefsKey, assetRefsBytes, {
+        userId,
+        objectId: id,
+        kind: 'import',
+        filename: `snapshot-${id}-assets.json`,
+        mime: 'application/json',
+        sha256: await sha256Hex(assetRefsBytes),
+      })
+    } catch (error) {
+      await deleteAttachmentObjects(env, storage, [objectKey]).catch((cleanupError) => console.warn('[inkstone] Could not remove a snapshot without asset references:', cleanupError))
+      throw error
+    }
 
-  await pruneInknoteSnapshots(env, userId).catch((error) => {
-    console.warn('[inkstone] Snapshot retention will retry on the next save:', error)
-  })
-  await drainInknoteCleanup(env, userId).catch((error) => {
-    console.warn('[inkstone] Snapshot cleanup will retry later:', error)
-  })
+    try {
+      await env.DB.prepare(
+        `INSERT INTO inknote_snapshots (user_id, id, label, note_count, size, object_key, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
+      ).bind(userId, id, snapshotLabelValue, rows.notes.length, totalSize, objectKey, now).run()
+    } catch (error) {
+      try {
+        await deleteAttachmentObjects(env, storage, [objectKey, assetRefsKey])
+      } catch (cleanupError) {
+        await scheduleInknoteCleanup(env.DB, userId, [{ objectKey, storage }]).catch((queueError) => { console.warn('[inkstone] Snapshot cleanup queue write failed after a rollback:', queueError) })
+        console.warn('[inkstone] Snapshot cleanup after a write rollback will retry later:', cleanupError)
+      }
+      throw error
+    }
 
-  return { id, label: snapshotLabelValue, noteCount: rows.notes.length, size: bytes.byteLength, createdAt: now }
+    await pruneInknoteSnapshots(env, userId).catch((error) => {
+      console.warn('[inkstone] Snapshot retention will retry on the next save:', error)
+    })
+    await drainInknoteCleanup(env, userId).catch((error) => {
+      console.warn('[inkstone] Snapshot cleanup will retry later:', error)
+    })
+
+    return { id, label: snapshotLabelValue, noteCount: rows.notes.length, size: totalSize, createdAt: now }
+  })
 }
 
 export async function listInknoteSnapshots(
@@ -603,20 +724,46 @@ export async function pruneInknoteSnapshots(
   const storage = selectAttachmentStorage(env)
   if (!storage) return { removed: 0 }
   const { results } = await env.DB.prepare(
-    `SELECT id, object_key FROM inknote_snapshots WHERE user_id = ?1
-      ORDER BY created_at DESC, id DESC LIMIT -1 OFFSET ?2`,
-  ).bind(userId, Math.max(0, keep)).all<{ id: string; object_key: string }>()
-  const stale = results ?? []
-  if (!stale.length) return { removed: 0 }
+    `SELECT id, label, object_key FROM inknote_snapshots WHERE user_id = ?1
+      ORDER BY created_at DESC, id DESC`,
+  ).bind(userId).all<{ id: string; label: string; object_key: string }>()
+  const rows = results ?? []
 
+  const stale = new Set<string>()
+  const labelCounts = new Map<string, number>()
+  for (const row of rows) {
+    const count = (labelCounts.get(row.label) ?? 0) + 1
+    labelCounts.set(row.label, count)
+    const labelKeep = row.label === 'auto' ? Math.min(keep, INKNOTE_LIMITS.snapshotAutoRetention) : keep
+    if (count > labelKeep) stale.add(row.id)
+  }
+
+  let remaining = rows.filter((row) => !stale.has(row.id))
+  for (const row of remaining.filter((entry) => entry.label === 'auto').toReversed()) {
+    if (remaining.length <= keep) break
+    stale.add(row.id)
+    remaining = remaining.filter((entry) => entry.id !== row.id)
+  }
+  for (const row of remaining.toReversed()) {
+    if (remaining.length <= keep) break
+    stale.add(row.id)
+    remaining = remaining.filter((entry) => entry.id !== row.id)
+  }
+
+  const doomed = rows.filter((row) => stale.has(row.id))
+  if (!doomed.length) return { removed: 0 }
   const statements: D1PreparedStatement[] = []
   const now = Date.now()
-  for (const row of stale) {
+  for (const row of doomed) {
     statements.push(
       env.DB.prepare(`DELETE FROM inknote_snapshots WHERE user_id = ?1 AND id = ?2`).bind(userId, row.id),
       env.DB.prepare(
         `INSERT OR IGNORE INTO inknote_cleanup (user_id, object_key, storage, created_at)
          VALUES (?1, ?2, ?3, ?4)`,
+      ).bind(userId, row.object_key, storage, now),
+      env.DB.prepare(
+        `INSERT OR IGNORE INTO inknote_cleanup (user_id, object_key, storage, created_at)
+         VALUES (?1, ?2 || '.assets.json', ?3, ?4)`,
       ).bind(userId, row.object_key, storage, now),
     )
     if (statements.length >= WRITE_BATCH) {
@@ -624,7 +771,7 @@ export async function pruneInknoteSnapshots(
     }
   }
   if (statements.length) await env.DB.batch(statements)
-  return { removed: stale.length }
+  return { removed: doomed.length }
 }
 
 export async function deleteInknoteSnapshot(
@@ -642,6 +789,10 @@ export async function deleteInknoteSnapshot(
     statements.push(env.DB.prepare(
       `INSERT OR IGNORE INTO inknote_cleanup (user_id, object_key, storage, created_at)
        VALUES (?1, ?2, ?3, ?4)`,
+    ).bind(userId, row.object_key, storage, Date.now()))
+    statements.push(env.DB.prepare(
+      `INSERT OR IGNORE INTO inknote_cleanup (user_id, object_key, storage, created_at)
+       VALUES (?1, ?2 || '.assets.json', ?3, ?4)`,
     ).bind(userId, row.object_key, storage, Date.now()))
   }
   const results = await env.DB.batch(statements)
@@ -694,20 +845,66 @@ function insertStatements(
   )
 }
 
+async function readSnapshotForRestore(
+  env: Env,
+  userId: string,
+  id: string,
+): Promise<{ snapshot: ReturnType<typeof parseSnapshot> }> {
+  const meta = await snapshotMetaById(env.DB, userId, id)
+  if (!meta) throw ApiError.notFound('Snapshot not found')
+  const bytes = await readSnapshotObject(env, meta.object_key)
+  if (!bytes) throw ApiError.notFound('Snapshot data is missing')
+  if (bytes.byteLength > INKNOTE_LIMITS.snapshotMaxBytes) {
+    throw ApiError.tooLarge('The snapshot exceeds the 16 MB limit')
+  }
+  let raw: unknown
+  try {
+    raw = JSON.parse(new TextDecoder().decode(bytes))
+  } catch {
+    throw corrupt()
+  }
+  return { snapshot: parseSnapshot(raw, userId) }
+}
+
+async function replaceLibraryFromSnapshot(
+  env: Env,
+  userId: string,
+  snapshot: ReturnType<typeof parseSnapshot>,
+): Promise<void> {
+  const deletes: D1PreparedStatement[] = SNAPSHOT_TABLES.map((table) =>
+    env.DB.prepare(`DELETE FROM ${table.table} WHERE user_id = ?1`).bind(userId),
+  )
+  deletes.push(env.DB.prepare(`DELETE FROM inknote_settings WHERE user_id = ?1`).bind(userId))
+  await env.DB.batch(deletes)
+
+  let statements: D1PreparedStatement[] = []
+  const flush = async (): Promise<void> => {
+    if (!statements.length) return
+    await env.DB.batch(statements)
+    statements = []
+  }
+  for (const table of SNAPSHOT_TABLES) {
+    for (const statement of insertStatements(env.DB, table, userId, snapshot.rows[table.key])) {
+      statements.push(statement)
+      if (statements.length >= WRITE_BATCH) await flush()
+    }
+  }
+  statements.push(env.DB.prepare(
+    `INSERT INTO inknote_settings (user_id, config, updated_at) VALUES (?1, ?2, ?3)`,
+  ).bind(userId, JSON.stringify(snapshot.settings), Date.now()))
+  await flush()
+}
+
 /**
- * Replace the library with a snapshot.
- *
- * The current state is snapshotted first, the restore lease keeps a second restore out, and rows are
- * deleted then inserted in batches of at most 100 statements. Asset rows are deliberately untouched.
+ * Replace the library with a snapshot and roll back to the pre-restore snapshot on any failure.
+ * Asset rows are deliberately untouched; the restore lease keeps concurrent restores out.
  */
 export async function restoreInknoteSnapshot(
   env: Env,
   userId: string,
   id: string,
 ): Promise<{ restored: true; missingAssets: string[] }> {
-  const meta = await snapshotMetaById(env.DB, userId, id)
-  if (!meta) throw ApiError.notFound('Snapshot not found')
-
+  const { snapshot } = await readSnapshotForRestore(env, userId, id)
   const release = await acquireLease(
     env.DB,
     `inknote-snapshot-restore:${userId}`,
@@ -715,45 +912,21 @@ export async function restoreInknoteSnapshot(
     'Another snapshot restore is already running for this account',
   )
   try {
-    const bytes = await readSnapshotObject(env, meta.object_key)
-    if (!bytes) throw ApiError.notFound('Snapshot data is missing')
-    if (bytes.byteLength > INKNOTE_LIMITS.snapshotMaxBytes) {
-      throw ApiError.tooLarge('The snapshot exceeds the 16 MB limit')
-    }
-    let raw: unknown
+    const locked = await env.DB.prepare(`SELECT note_id FROM inknote_note_locks WHERE user_id = ?1 LIMIT 1`).bind(userId).first()
+    if (locked) throw ApiError.conflict('Unlock all notes before restoring a snapshot')
+    const preRestore = await createInknoteSnapshot(env, userId, 'pre-restore')
     try {
-      raw = JSON.parse(new TextDecoder().decode(bytes))
-    } catch {
-      throw corrupt()
-    }
-    const snapshot = parseSnapshot(raw, userId)
-
-    await createInknoteSnapshot(env, userId, 'pre-restore')
-
-    const deletes: D1PreparedStatement[] = SNAPSHOT_TABLES.map((table) =>
-      env.DB.prepare(`DELETE FROM ${table.table} WHERE user_id = ?1`).bind(userId),
-    )
-    deletes.push(env.DB.prepare(`DELETE FROM inknote_settings WHERE user_id = ?1`).bind(userId))
-    await env.DB.batch(deletes)
-
-    let statements: D1PreparedStatement[] = []
-    const flush = async (): Promise<void> => {
-      if (!statements.length) return
-      await env.DB.batch(statements)
-      statements = []
-    }
-    for (const table of SNAPSHOT_TABLES) {
-      for (const statement of insertStatements(env.DB, table, userId, snapshot.rows[table.key])) {
-        statements.push(statement)
-        if (statements.length >= WRITE_BATCH) await flush()
+      await replaceLibraryFromSnapshot(env, userId, snapshot)
+    } catch (error) {
+      try {
+        const rollback = await readSnapshotForRestore(env, userId, preRestore.id)
+        await replaceLibraryFromSnapshot(env, userId, rollback.snapshot)
+      } catch (rollbackError) {
+        console.error('[inkstone] Snapshot restore rollback failed', errorLogContext(error), errorLogContext(rollbackError))
+        throw new ApiError(500, 'internal', 'Snapshot restore failed and the rollback failed')
       }
+      throw error
     }
-    const restoredAt = Date.now()
-    statements.push(env.DB.prepare(
-      `INSERT INTO inknote_settings (user_id, config, updated_at) VALUES (?1, ?2, ?3)`,
-    ).bind(userId, JSON.stringify(snapshot.settings), restoredAt))
-    await flush()
-
     const missingAssets = await missingAssetIds(env.DB, userId, snapshotAssetIds(snapshot))
     return { restored: true, missingAssets }
   } finally {

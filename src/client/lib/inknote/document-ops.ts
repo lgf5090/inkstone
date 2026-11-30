@@ -51,9 +51,17 @@ export function pixelErase(
       continue
     }
 
+    const threshold = keepRadius + stroke.width / 2
     const keep = stroke.points.map((point) => !segments.some(([a, b]) =>
-      segmentDistance(point.x, point.y, a.x, a.y, b.x, b.y) <= keepRadius + stroke.width / 2))
-    if (keep.every(Boolean)) {
+      segmentDistance(point.x, point.y, a.x, a.y, b.x, b.y) <= threshold))
+    const breaks = new Set<number>()
+    for (let index = 0; index < stroke.points.length - 1; index++) {
+      const start = stroke.points[index]!
+      const end = stroke.points[index + 1]!
+      if (segments.some(([a, b]) => segmentsWithinDistance(start, end, a, b, threshold))) breaks.add(index)
+    }
+    if (breaks.size) changed = true
+    if (keep.every(Boolean) && breaks.size === 0) {
       out.push(stroke)
       continue
     }
@@ -65,6 +73,7 @@ export function pixelErase(
       run = []
     }
     for (let i = 0; i < stroke.points.length; i++) {
+      if (i > 0 && breaks.has(i - 1)) flush()
       if (keep[i]) run.push(stroke.points[i]!)
       else flush()
     }
@@ -204,6 +213,16 @@ function segmentCrossesBox(a: Point, b: Point, box: Bounds): boolean {
     if (segmentsIntersect(a, b, c, d)) return true
   }
   return false
+}
+
+function segmentsWithinDistance(a: Point, b: Point, c: Point, d: Point, radius: number): boolean {
+  if (segmentsIntersect(a, b, c, d)) return true
+  return Math.min(
+    segmentDistance(a.x, a.y, c.x, c.y, d.x, d.y),
+    segmentDistance(b.x, b.y, c.x, c.y, d.x, d.y),
+    segmentDistance(c.x, c.y, a.x, a.y, b.x, b.y),
+    segmentDistance(d.x, d.y, a.x, a.y, b.x, b.y),
+  ) <= radius
 }
 
 function segmentsIntersect(a: Point, b: Point, c: Point, d: Point): boolean {

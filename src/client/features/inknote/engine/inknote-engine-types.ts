@@ -33,6 +33,7 @@ export interface InknoteToolState {
   width: number
   style: InknotePenStyle
   shape: InknoteShapeTool
+  shapeFill?: string | null
   eraserSize: number
   eraserMode: 'stroke' | 'pixel'
 }
@@ -73,6 +74,8 @@ export interface InknoteEngine {
   applyContent(content: InknotePageContent): void
   /** Swap in a page object the host rebuilt; keeps the viewport and drops history tied to the old object. */
   loadContent(content: InknotePageContent): void
+  /** True while a pointer, gesture, pan or selection transform can still be cancelled by a page swap. */
+  isInteracting(): boolean
   /** Recording replay locks editing; only the host may still replace page content. */
   setPlaybackLock(locked: boolean): void
   destroyRecordingReplay(): void

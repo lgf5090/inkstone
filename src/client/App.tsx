@@ -41,6 +41,9 @@ const CollectionPage = lazy(() =>
 const ProjectSharePage = lazy(() =>
   import('./features/project/ProjectSharePage').then((module) => ({ default: module.ProjectSharePage })),
 )
+const InknoteSharePage = lazy(() =>
+  import('./features/inknote/InknoteSharePage').then((module) => ({ default: module.InknoteSharePage })),
+)
 const MemosPublicApp = lazy(() =>
   import('./features/memos/MemosPublicApp').then((module) => ({ default: module.MemosPublicApp })),
 )
@@ -195,11 +198,15 @@ export function App() {
     const match = /^\/p\/([A-Za-z0-9_-]+)/.exec(location.pathname)
     return match?.[1] ?? null
   })
+  const [inknoteShareToken] = useState(() => {
+    const match = /^\/inknote\/s\/([A-Za-z0-9_-]{43})\/?$/.exec(location.pathname)
+    return match?.[1] ?? null
+  })
 
   useEffect(() => {
-    if (shareSlug || conversationShareSlug || collectionSlug || musicShareSlug || isPresenter || memoAlwaysPublic || imgbedPublic || driveShareSlug || driveRequestSlug || websshReplaySlug || projectShareSlug) return
+    if (shareSlug || conversationShareSlug || collectionSlug || musicShareSlug || isPresenter || memoAlwaysPublic || imgbedPublic || driveShareSlug || driveRequestSlug || websshReplaySlug || projectShareSlug || inknoteShareToken) return
     void load()
-  }, [load, shareSlug, conversationShareSlug, collectionSlug, musicShareSlug, isPresenter, memoAlwaysPublic, imgbedPublic, driveShareSlug, driveRequestSlug, websshReplaySlug, projectShareSlug])
+  }, [load, shareSlug, conversationShareSlug, collectionSlug, musicShareSlug, isPresenter, memoAlwaysPublic, imgbedPublic, driveShareSlug, driveRequestSlug, websshReplaySlug, projectShareSlug, inknoteShareToken])
 
   useEffect(() => watchSystemTheme(), [])
 
@@ -220,16 +227,16 @@ export function App() {
   useEffect(() => installTemplaterCreationTrigger(), [])
 
   useEffect(() => {
-    if ((shareSlug || conversationShareSlug || collectionSlug || isPresenter || memoAlwaysPublic || imgbedPublic || driveShareSlug || driveRequestSlug || websshReplaySlug || projectShareSlug) || status !== 'loading') return
+    if ((shareSlug || conversationShareSlug || collectionSlug || isPresenter || memoAlwaysPublic || imgbedPublic || driveShareSlug || driveRequestSlug || websshReplaySlug || projectShareSlug || inknoteShareToken) || status !== 'loading') return
     requestOfflineWarmup()
-  }, [shareSlug, conversationShareSlug, collectionSlug, isPresenter, memoAlwaysPublic, imgbedPublic, driveShareSlug, websshReplaySlug, projectShareSlug, status])
+  }, [shareSlug, conversationShareSlug, collectionSlug, isPresenter, memoAlwaysPublic, imgbedPublic, driveShareSlug, websshReplaySlug, projectShareSlug, inknoteShareToken, status])
 
   useEffect(() => {
-    if (shareSlug || conversationShareSlug || isPresenter || memoAlwaysPublic || imgbedPublic || driveShareSlug || driveRequestSlug || websshReplaySlug || projectShareSlug || status !== 'loading') dismissBootScreen()
-  }, [status, shareSlug, isPresenter, memoAlwaysPublic, imgbedPublic, driveShareSlug, driveRequestSlug, websshReplaySlug, projectShareSlug])
+    if (shareSlug || conversationShareSlug || isPresenter || memoAlwaysPublic || imgbedPublic || driveShareSlug || driveRequestSlug || websshReplaySlug || projectShareSlug || inknoteShareToken || status !== 'loading') dismissBootScreen()
+  }, [status, shareSlug, isPresenter, memoAlwaysPublic, imgbedPublic, driveShareSlug, driveRequestSlug, websshReplaySlug, projectShareSlug, inknoteShareToken])
 
   useEffect(() => {
-    if (shareSlug || conversationShareSlug || isPresenter || memoAlwaysPublic || imgbedPublic || driveShareSlug || driveRequestSlug || websshReplaySlug || projectShareSlug) return
+    if (shareSlug || conversationShareSlug || isPresenter || memoAlwaysPublic || imgbedPublic || driveShareSlug || driveRequestSlug || websshReplaySlug || projectShareSlug || inknoteShareToken) return
     const timer = window.setTimeout(() => {
       dismissBootScreen()
       // Set whether or not the session has resolved by now: the flag only ever paints while the status is
@@ -237,7 +244,7 @@ export function App() {
       setBootStalled(true)
     }, BOOT_WATCHDOG_MS)
     return () => window.clearTimeout(timer)
-  }, [shareSlug, isPresenter, memoAlwaysPublic, websshReplaySlug, projectShareSlug])
+  }, [shareSlug, isPresenter, memoAlwaysPublic, websshReplaySlug, projectShareSlug, inknoteShareToken])
 
   if (isPresenter) {
     return (
@@ -331,12 +338,12 @@ export function App() {
     )
   }
 
-  if (shareSlug || conversationShareSlug || collectionSlug || projectShareSlug) {
+  if (shareSlug || conversationShareSlug || collectionSlug || projectShareSlug || inknoteShareToken) {
     return (
       <>
         <ErrorBoundary>
           <Suspense fallback={<PageFallback />}>
-            {shareSlug ? <SharePage slug={shareSlug} /> : conversationShareSlug ? <ConversationSharePage slug={conversationShareSlug}/> : projectShareSlug ? <ProjectSharePage slug={projectShareSlug} /> : <CollectionPage slug={collectionSlug!}/>}
+            {inknoteShareToken ? <InknoteSharePage token={inknoteShareToken} /> : shareSlug ? <SharePage slug={shareSlug} /> : conversationShareSlug ? <ConversationSharePage slug={conversationShareSlug}/> : projectShareSlug ? <ProjectSharePage slug={projectShareSlug} /> : <CollectionPage slug={collectionSlug!}/>}
           </Suspense>
         </ErrorBoundary>
         <Toaster />

@@ -37,6 +37,8 @@ export interface InknotePoint {
   x: number
   y: number
   p: number
+  tx?: number
+  ty?: number
 }
 
 export interface InknoteLayer {
@@ -53,8 +55,23 @@ export interface InknoteStroke {
   color: string
   width: number
   points: InknotePoint[]
+  /** Optional fill for closed shapes; absent means outline only. */
+  fill?: string | null
+  /** Locally recognized handwriting text, corrected by the reader. */
+  ocrText?: string
   /** Layer id; absent means the page's bottom layer. */
   layer?: string
+}
+
+export type InknoteShareRole = 'view' | 'edit'
+
+export interface InknoteShare {
+  id: string
+  noteId: string
+  role: InknoteShareRole
+  expiresAt: number | null
+  createdAt: number
+  url?: string
 }
 
 export interface InknoteTextBox {
@@ -73,6 +90,8 @@ export interface InknoteTextBox {
   hl: string | null
   lh: number
   list: InknoteTextList
+  rot?: number
+  searchOnly?: boolean
   /** Layer id; absent means the page's bottom layer. */
   layer?: string
 }
@@ -85,7 +104,9 @@ export interface InknoteImage {
   h: number
   assetId: string
   url: string
-  rot: 0 | 90 | 180 | 270
+  rot: number
+  /** Emoji label when this image was inserted from the sticker picker. */
+  sticker?: string
   /** Layer id; absent means the page's bottom layer. */
   layer?: string
 }
@@ -131,16 +152,21 @@ export interface InknoteNoteMeta {
   pinned: boolean
   coverAssetId: string | null
   coverUrl: string | null
+  encrypted?: boolean
+  sealed?: { payload: string }
   rev: number
   createdAt: number
   updatedAt: number
   deletedAt: number | null
+  sourcePdf?: { assetId: string; url: string; pageCount: number }
+  contentVersion?: number
 }
 
 export interface InknotePage {
   id: string
   position: number
   content: InknotePageContent
+  encrypted?: boolean
   rev: number
   updatedAt: number
 }
@@ -203,10 +229,17 @@ export interface InknoteRecordingEventPage {
   pageId: string
   data: { to: number }
 }
+export interface InknoteRecordingEventTranscript {
+  t: number
+  type: 'transcript'
+  pageId: string
+  data: { text: string }
+}
 export type InknoteRecordingEvent =
   | InknoteRecordingEventStroke
   | InknoteRecordingEventErase
   | InknoteRecordingEventPage
+  | InknoteRecordingEventTranscript
 
 export interface InknoteTextPreset {
   name: string
@@ -239,12 +272,28 @@ export interface InknoteTemplate {
   createdAt: number
 }
 
+export type InknoteStudyRating = 'again' | 'hard' | 'good' | 'easy'
+
+export interface InknoteStudyCard {
+  id: string
+  noteId: string
+  pageId: string
+  front: string
+  back: string
+  dueAt: number
+  intervalDays: number
+  ease: number
+  reviews: number
+  createdAt: number
+}
+
 export interface InknoteSettings {
   version: 1
   fingerDraw: boolean
   tool: InknoteTool
   color: string
   shape: InknoteShapeTool
+  shapeFill: string | null
   penColor: string
   ballpenColor: string
   hlColor: string

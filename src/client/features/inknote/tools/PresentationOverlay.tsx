@@ -1,12 +1,13 @@
 /** Full-screen presentation: paging, laser pointer, annotation strokes and timed autoplay. */
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { ChevronLeft, ChevronRight, Eraser, Highlighter, MousePointer2, X } from 'lucide-react'
 import type { InknoteNoteMeta, InknotePage } from '@shared/inknote/types'
 import { HIGHLIGHTER_COLORS } from '@shared/inknote/constants'
 import { t } from '../../../lib/i18n'
 import { cn } from '../../../lib/cn'
 import { IconButton } from '../../../components/primitives'
-import { confirm } from '../../../components/overlay'
+import { confirm, useDialogFocus } from '../../../components/overlay'
 import { fontStackFor } from '../../../lib/inknote/text-layout'
 import { randomLocalId } from '../../../lib/random-id'
 import { renderPageToCanvas } from '../engine/renderer'
@@ -32,6 +33,7 @@ export function PresentationOverlay({ note, pages, initialIndex, onClose }: {
   const [color, setColor] = useState(ANNOTATION_COLORS[0]!)
   const [annotations, setAnnotations] = useState<AnnotationPoint[][]>([])
   const [laser, setLaser] = useState<{ x: number; y: number } | null>(null)
+  const [stageRevision, setStageRevision] = useState(0)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const overlayRef = useRef<HTMLCanvasElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
@@ -49,10 +51,14 @@ export function PresentationOverlay({ note, pages, initialIndex, onClose }: {
     })
   }, [pages.length])
 
+  useDialogFocus(true, rootRef)
+
   useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null
-    rootRef.current?.focus()
-    return () => previous?.focus?.()
+    const stage = stageRef.current
+    if (!stage || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => setStageRevision((value) => value + 1))
+    observer.observe(stage)
+    return () => observer.disconnect()
   }, [])
 
   useEffect(() => {
@@ -102,7 +108,7 @@ export function PresentationOverlay({ note, pages, initialIndex, onClose }: {
       context.arc(laser.x, laser.y, 18, 0, Math.PI * 2)
       context.fill()
     }
-  }, [annotations, laser, color])
+  }, [annotations, laser, color, stageRevision])
 
   useEffect(() => {
     if (!playing) { setProgress(0); return }
@@ -129,6 +135,8 @@ export function PresentationOverlay({ note, pages, initialIndex, onClose }: {
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.isComposing) return
+      const target = event.target
+      if (event.key !== 'Escape' && target instanceof HTMLElement && target.closest('button, input, select, textarea, a[href], [contenteditable="true"]')) return
       if (event.key === 'Escape') { event.preventDefault(); void requestClose(); return }
       if (event.key === 'ArrowRight' || event.key === ' ') { event.preventDefault(); changePage(index + 1) }
       if (event.key === 'ArrowLeft') { event.preventDefault(); changePage(index - 1) }
@@ -164,22 +172,25 @@ export function PresentationOverlay({ note, pages, initialIndex, onClose }: {
       })),
     }))
     store.replacePageContent(page.id, { ...content, strokes: [...content.strokes, ...strokes] })
-    await store.savePage(page.id)
+    if (!await store.savePage(page.id)) {
+      toast({ title: t('inknote.save_failed'), tone: 'danger' })
+      return
+    }
     setAnnotations([])
     toast({ title: t('inknote.presentation.saved') })
   }
 
   if (!page) return null
-  return (
+  return createPortal(
     <div ref={rootRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={t('inknote.action.presentation')} data-presentation-index={index} data-presentation-playing={playing} data-presentation-progress={Math.round(progress * 100)} className="fixed inset-0 z-[var(--z-modal)] flex flex-col bg-black outline-none">
-      <div className="flex h-11 items-center gap-2 bg-black/60 px-3 text-white">
+      <div className="flex h-11 shrink-0 items-center gap-2 overflow-x-auto bg-black/60 px-3 text-white [&>*]:shrink-0">
         <span className="text-[length:var(--text-12)] tabular-nums">{index + 1} / {pages.length}</span>
         <span className="mx-2 h-1 w-32 overflow-hidden rounded-full bg-white/20">
           <span className="block h-full origin-left bg-white transition-[width] duration-100" style={{ width: `${Math.round(progress * 100)}%` }}/>
         </span>
         <div className="flex items-center gap-0.5" role="group" aria-label={t('inknote.presentation.interval')}>
           {INTERVALS.map((seconds) => (
-            <button key={seconds} type="button" aria-pressed={interval === seconds} onClick={() => setIntervalSeconds(seconds)} className={cn('rounded px-1.5 py-0.5 text-[length:var(--text-11)]', interval === seconds ? 'bg-white/25' : 'hover:bg-white/15')}>{`${seconds}s`}</button>
+            <button key={seconds} type="button" aria-pressed={interval === seconds} onClick={() => setIntervalSeconds(seconds)} className={cn('inline-flex min-h-6 items-center rounded px-1.5 text-[length:var(--text-11)] focus-visible:outline-2 focus-visible:outline-white', interval === seconds ? 'bg-white/25' : 'hover:bg-white/15')}>{`${seconds}s`}</button>
           ))}
         </div>
         <button type="button" className="rounded px-2 py-1 text-[length:var(--text-12)] hover:bg-white/15" onClick={() => setPlaying((value) => !value)}>{playing ? t('inknote.presentation.pause') : t('inknote.presentation.play')}</button>
@@ -188,7 +199,9 @@ export function PresentationOverlay({ note, pages, initialIndex, onClose }: {
         <IconButton label={t('inknote.presentation.annotate')} size="sm" active={tool === 'annotate'} onClick={() => setTool('annotate')}><Highlighter size={15}/></IconButton>
         <div className="flex items-center gap-1" role="group" aria-label={t('inknote.presentation.color')}>
           {ANNOTATION_COLORS.map((value) => (
-            <button key={value} type="button" aria-label={value} aria-pressed={color === value} onClick={() => setColor(value)} className={cn('size-4 rounded-full', color === value && 'ring-2 ring-white')} style={{ background: value }}/>
+            <button key={value} type="button" aria-label={value} aria-pressed={color === value} onClick={() => setColor(value)} className="flex size-6 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+              <span className={cn('size-3.5 rounded-full', color === value && 'ring-2 ring-white')} style={{ background: value }}/>
+            </button>
           ))}
         </div>
         <IconButton label={t('inknote.presentation.save')} size="sm" onClick={() => void saveAnnotations()} disabled={annotations.length === 0}><span className="text-[length:var(--text-11)]">✓</span></IconButton>
@@ -196,7 +209,7 @@ export function PresentationOverlay({ note, pages, initialIndex, onClose }: {
         <IconButton label={t('inknote.presentation.exit')} size="sm" onClick={() => void requestClose()}><X size={16}/></IconButton>
       </div>
       <div
-        className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4"
+        className={cn('relative flex min-h-0 flex-1 touch-none select-none items-center justify-center overflow-hidden p-4', tool === 'annotate' ? 'cursor-crosshair' : 'cursor-default')}
         onPointerDown={(event) => {
           swipe.current = { x: event.clientX, y: event.clientY }
           if (tool === 'annotate') {
@@ -231,9 +244,8 @@ export function PresentationOverlay({ note, pages, initialIndex, onClose }: {
         }}
         onPointerLeave={() => setLaser(null)}
         onDoubleClick={(event) => { if (event.target === event.currentTarget) void requestClose() }}
-        style={{ cursor: tool === 'annotate' ? 'crosshair' : 'default' }}
       >
-        <div ref={stageRef} className="relative max-h-full max-w-full" style={{ aspectRatio: `${note.pageWidth} / ${note.pageHeight}`, width: 'min(100%, 1400px)' }}>
+        <div ref={stageRef} className="relative max-h-full w-[min(100%,1400px)] max-w-full" style={{ aspectRatio: `${note.pageWidth} / ${note.pageHeight}` }}>
           <canvas ref={canvasRef} className="block size-full bg-white shadow-2xl" aria-label={note.title}/>
           <canvas ref={overlayRef} className="pointer-events-none absolute inset-0 size-full"/>
         </div>
@@ -243,6 +255,7 @@ export function PresentationOverlay({ note, pages, initialIndex, onClose }: {
         <span>{note.title}</span>
         <IconButton label={t('inknote.page.next')} size="sm" onClick={() => changePage(index + 1)}><ChevronRight size={18}/></IconButton>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

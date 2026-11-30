@@ -2,7 +2,8 @@
 import { useMemo } from 'react'
 import type { InknoteTemplate } from '@shared/inknote/types'
 import { BUILTIN_TEMPLATES } from '@shared/inknote/constants'
-import { paperSurfaceFor } from '@shared/inknote/color'
+import { paperForegroundFor, paperSurfaceFor } from '@shared/inknote/color'
+import type { MessageKey } from '@shared/locales/en-US'
 import { t } from '../../../lib/i18n'
 import { Button, IconButton } from '../../../components/primitives'
 import { Modal, confirm, prompt } from '../../../components/overlay'
@@ -30,20 +31,23 @@ export function TemplateCenter({ open, onClose, notebookId }: Props) {
 
   const applyTemplate = async (template: InknoteTemplate, mode: 'new' | 'page') => {
     const store = useInknoteStore.getState()
-    const content = templateContent(template, (key) => t(key as never), pageSize)
+    const content = templateContent(template, (key) => t(key), pageSize)
     if (mode === 'new') {
       if (!notebookId) { toast({ title: t('inknote.template.no_notebook') }); return }
-      const id = await store.createNote(notebookId, templateName(template, (key) => t(key as never)))
+      const id = await store.createNote(notebookId, templateName(template, (key) => t(key)))
       if (!id) return
       await store.updateNoteMeta({ paper: template.paper })
       const page = useInknoteStore.getState().pages[0]
-      if (page) { store.replacePageContent(page.id, content); await store.savePage(page.id) }
+      if (page) {
+        store.replacePageContent(page.id, content)
+        if (!await store.savePage(page.id)) { toast({ title: t('inknote.save_failed'), tone: 'danger' }); return }
+      }
     } else {
       await store.createPage()
       const pageId = useInknoteStore.getState().activePageId
       if (!pageId) return
       store.replacePageContent(pageId, content)
-      await store.savePage(pageId)
+      if (!await store.savePage(pageId)) { toast({ title: t('inknote.save_failed'), tone: 'danger' }); return }
     }
     onClose()
   }
@@ -78,13 +82,13 @@ export function TemplateCenter({ open, onClose, notebookId }: Props) {
         <div className="grid max-h-[60vh] grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3">
           {all.map((template) => {
             const surface = paperSurfaceFor(template.paper.color)
-            const name = templateName(template, (key) => t(key as never))
+            const name = templateName(template, (key) => t(key))
             return (
               <div key={template.id} className="flex flex-col rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2">
                 <div className="mb-1.5 h-20 rounded-[var(--r-xs)] border border-[var(--border-subtle)]" style={{ background: template.bgUrl ? `center / cover no-repeat url(${JSON.stringify(template.bgUrl)})` : surface.bg }}>
-                  <div className="flex h-full flex-col justify-center px-2" style={{ color: surface.dark ? '#f8fafc' : '#475569' }}>
-                    <span className="truncate text-[length:var(--text-12)] font-semibold">{templateTitle(template, (key) => t(key as never))}</span>
-                    {template.builtIn && template.sub && <span className="truncate text-[length:var(--text-10)]">{t(template.sub as never)}</span>}
+                  <div className="flex h-full flex-col justify-center px-2" style={{ color: paperForegroundFor(template.paper.color) }}>
+                    <span className="truncate text-[length:var(--text-12)] font-semibold">{templateTitle(template, (key) => t(key))}</span>
+                    {template.builtIn && template.sub && <span className="truncate text-[length:var(--text-10)]">{t(template.sub as MessageKey)}</span>}
                   </div>
                 </div>
                 <span className="truncate text-[length:var(--text-11)]">{name}</span>

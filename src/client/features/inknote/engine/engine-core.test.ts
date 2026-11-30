@@ -329,6 +329,10 @@ function pointerEvent(
     pointerType?: string
     button?: number
     pressure?: number
+    tiltX?: number
+    tiltY?: number
+    coalesced?: Event[]
+    predicted?: Event[]
   },
 ): Event {
   const event = new Event(type, { bubbles: true, cancelable: true })
@@ -340,6 +344,10 @@ function pointerEvent(
     clientX: init.x,
     clientY: init.y,
     pressure: init.pressure ?? 0.5,
+    tiltX: init.tiltX ?? 0,
+    tiltY: init.tiltY ?? 0,
+    getCoalescedEvents: () => init.coalesced ?? [],
+    getPredictedEvents: () => init.predicted ?? [],
   })
   return event
 }
@@ -391,6 +399,15 @@ describe('engine lifecycle and viewport', () => {
     engine.setPage(page, PAPER, METRICS)
     drawStroke(secondCanvas, engine, [{ x: 100, y: 100 }, { x: 200, y: 200 }])
     expect(page.strokes).toHaveLength(1)
+  })
+
+  it('reports pointer interaction until the stroke is committed or cancelled', () => {
+    const { engine, canvas } = setup()
+    expect(engine.isInteracting()).toBe(false)
+    canvas.dispatchEvent(pointerEvent('pointerdown', { x: 100, y: 100 }))
+    expect(engine.isInteracting()).toBe(true)
+    canvas.dispatchEvent(pointerEvent('pointerup', { x: 120, y: 120 }))
+    expect(engine.isInteracting()).toBe(false)
   })
 
   it('pans with the right mouse button and never draws it as ink', () => {
@@ -498,6 +515,35 @@ describe('pointer input, tools and gestures', () => {
     expect(onContentChange).toHaveBeenCalledWith('stroke')
   })
 
+  it('consumes coalesced pen samples and tilt without persisting predicted points', () => {
+    const { engine, canvas, page } = setup()
+    const start = engine.worldToScreen(100, 100)
+    const middle = engine.worldToScreen(130, 100)
+    const end = engine.worldToScreen(160, 100)
+    const predicted = engine.worldToScreen(220, 100)
+    canvas.dispatchEvent(pointerEvent('pointerdown', {
+      x: start.x, y: start.y, pointerType: 'pen', tiltX: 10, tiltY: -5,
+    }))
+    canvas.dispatchEvent(pointerEvent('pointermove', {
+      x: end.x,
+      y: end.y,
+      pointerType: 'pen',
+      tiltX: 15,
+      tiltY: -10,
+      coalesced: [pointerEvent('pointermove', {
+        x: middle.x, y: middle.y, pointerType: 'pen', tiltX: 15, tiltY: -10,
+      })],
+      predicted: [pointerEvent('pointermove', {
+        x: predicted.x, y: predicted.y, pointerType: 'pen', tiltX: 90, tiltY: 90,
+      })],
+    }))
+    canvas.dispatchEvent(pointerEvent('pointerup', { x: end.x, y: end.y, pointerType: 'pen' }))
+    const stroke = page.strokes[0]!
+    expect(stroke.points.some((point) => point.tx === 10 && point.ty === -5)).toBe(true)
+    expect(stroke.points.some((point) => point.tx === 15 && point.ty === -10)).toBe(true)
+    expect(stroke.points.some((point) => point.tx === 90)).toBe(false)
+  })
+
   it('commits a single tap as a one-point dot', () => {
     const { engine, canvas, page } = setup()
     const screen = engine.worldToScreen(100, 100)
@@ -519,11 +565,12 @@ describe('pointer input, tools and gestures', () => {
   })
 
   it('creates a rectangle through the shape tool and drops a too-short drag', () => {
-    const { engine, canvas, page } = setup({ tool: toolState({ tool: 'shape', shape: 'rect', color: '#123456', width: 6 }) })
+    const { engine, canvas, page } = setup({ tool: toolState({ tool: 'shape', shape: 'rect', color: '#123456', width: 6, shapeFill: '#facc15' }) })
     drawStroke(canvas, engine, [{ x: 300, y: 300 }, { x: 500, y: 450 }])
     expect(page.strokes).toHaveLength(1)
     const shape = page.strokes[0]!
     expect(shape.shape).toBe('rect')
+    expect(shape.fill).toBe('#facc15')
     expect(shape.points[0]!.x).toBeCloseTo(225)
     expect(shape.points[1]!.x).toBeCloseTo(375)
 
@@ -663,6 +710,30 @@ describe('pointer input, tools and gestures', () => {
     now.mockRestore()
   })
 
+  it('tracks the third finger when rejecting a three-finger tap', () => {
+    const { canvas, onGesture } = setup()
+    canvas.dispatchEvent(pointerEvent('pointerdown', { x: 100, y: 100, id: 1, pointerType: 'touch' }))
+    canvas.dispatchEvent(pointerEvent('pointerdown', { x: 200, y: 100, id: 2, pointerType: 'touch' }))
+    canvas.dispatchEvent(pointerEvent('pointerdown', { x: 300, y: 100, id: 3, pointerType: 'touch' }))
+    canvas.dispatchEvent(pointerEvent('pointermove', { x: 380, y: 100, id: 3, pointerType: 'touch' }))
+    canvas.dispatchEvent(pointerEvent('pointerup', { x: 100, y: 100, id: 1, pointerType: 'touch' }))
+    canvas.dispatchEvent(pointerEvent('pointerup', { x: 200, y: 100, id: 2, pointerType: 'touch' }))
+    canvas.dispatchEvent(pointerEvent('pointerup', { x: 380, y: 100, id: 3, pointerType: 'touch' }))
+    expect(onGesture).not.toHaveBeenCalled()
+  })
+
+  it('keeps the initial pinch anchor under the current midpoint', () => {
+    const { engine, canvas } = setup()
+    const anchor = engine.screenToWorld(150, 400)
+    canvas.dispatchEvent(pointerEvent('pointerdown', { x: 100, y: 400, id: 1, pointerType: 'touch' }))
+    canvas.dispatchEvent(pointerEvent('pointerdown', { x: 200, y: 400, id: 2, pointerType: 'touch' }))
+    canvas.dispatchEvent(pointerEvent('pointermove', { x: 50, y: 400, id: 1, pointerType: 'touch' }))
+    canvas.dispatchEvent(pointerEvent('pointermove', { x: 250, y: 400, id: 2, pointerType: 'touch' }))
+    const movedAnchor = engine.screenToWorld(150, 400)
+    expect(movedAnchor.x).toBeCloseTo(anchor.x)
+    expect(movedAnchor.y).toBeCloseTo(anchor.y)
+  })
+
   it('scrolls the host with one-finger touch and falls back to viewport panning', () => {
     const onScroll = vi.fn()
     const { engine, canvas, page } = setup({ extras: { onScroll } })
@@ -778,12 +849,23 @@ describe('history and selection', () => {
 
     expect(engine.rotateSelection()).toBe(true)
     expect(current.images[0]!.rot).toBe(90)
+    expect(current.texts[0]!.rot).toBe(90)
+    expect(current.strokes[0]!.points[0]!.x).not.toBeCloseTo(75)
+    expect(engine.setSelectionColor('#ff0000')).toBe(true)
+    expect(engine.setSelectionWidth(9)).toBe(true)
+    expect(current.strokes[0]!.color).toBe('#ff0000')
+    expect(current.texts[0]!.color).toBe('#ff0000')
+    expect(current.strokes[0]!.width).toBe(9)
+    expect(engine.setSelectionOcrText('Newton law')).toBe(true)
+    expect(current.strokes[0]!.ocrText).toBe('Newton law')
+    expect(engine.setSelectionOcrText('')).toBe(true)
+    expect(current.strokes[0]!.ocrText).toBeUndefined()
     expect(engine.copySelection()).toBe(true)
     expect(engine.pasteSelection()).toBe(true)
     expect(current.strokes).toHaveLength(2)
     expect(current.texts).toHaveLength(2)
     expect(current.images).toHaveLength(2)
-    expect(current.strokes[1]!.points[0]!.x).toBeCloseTo(100 + METRICS.contentWidth * 0.02)
+    expect(current.strokes[1]!.points[0]!.x - current.strokes[0]!.points[0]!.x).toBeCloseTo(METRICS.contentWidth * 0.02)
 
     expect(engine.deleteSelection()).toBe(true)
     expect(current.strokes).toHaveLength(1)
@@ -791,6 +873,17 @@ describe('history and selection', () => {
     expect(current.images).toHaveLength(1)
     expect(engine.undo()).toBe(true)
     expect(current.strokes).toHaveLength(2)
+  })
+
+  it('selects only visible object ids for keyboard navigation', () => {
+    const page = blankPage({
+      texts: [textBox(), textBox({ id: 't2', layer: 'hidden' })],
+      layers: [{ id: 'layer-1', name: '', visible: true }, { id: 'hidden', name: '', visible: false }],
+    })
+    const { engine, onSelectionChange } = setup({ page })
+    engine.selectIds(['t:t1', 't:t2', 'missing'])
+    expect(engine.selectionIds()).toEqual(['t:t1'])
+    expect(onSelectionChange).toHaveBeenLastCalledWith(['t:t1'])
   })
 
   it('moves and scales the selection through the public API', () => {
@@ -809,12 +902,13 @@ describe('history and selection', () => {
   it('selects strokes, text and images with the lasso', () => {
     const page = blankPage({
       strokes: [testStroke('s1', [[100, 100], [120, 100]])],
-      texts: [textBox({ x: 0.4, y: 0.4, w: 0.2, h: 0.1 })],
+      texts: [textBox({ x: 0.4, y: 0.4, w: 0.2, h: 0.1 }), textBox({ id: 't2', searchOnly: true })],
       images: [{ id: 'i1', x: 0.2, y: 0.7, w: 0.1, h: 0.1, assetId: 'a1', url: '/api/inknote/assets/a1', rot: 0 }],
     })
     const { engine, canvas, onSelectionChange } = setup({ page, tool: toolState({ tool: 'lasso' }) })
     drawStroke(canvas, engine, [{ x: 20, y: 20 }, { x: 790, y: 20 }, { x: 790, y: 1030 }, { x: 20, y: 1030 }])
     expect(engine.selectionIds()).toEqual(expect.arrayContaining(['s1', 't:t1', 'i:i1']))
+    expect(engine.selectionIds()).not.toContain('t:t2')
     expect(onSelectionChange).toHaveBeenLastCalledWith(expect.arrayContaining(['s1', 't:t1', 'i:i1']))
   })
 
@@ -824,8 +918,9 @@ describe('history and selection', () => {
     let clock = 1_000
     now.mockImplementation(() => clock)
     const { engine, canvas, page } = setup({
+      page: blankPage({ layers: [{ id: 'lower', name: '', visible: true }, { id: 'upper', name: '', visible: true }] }),
       tool: toolState({ tool: 'pen', color: '#123456', width: 5 }),
-      extras: { onShapeRecognized },
+      extras: { onShapeRecognized, getActiveLayerId: () => 'lower' },
     })
     const points = [{ x: 100, y: 100 }, { x: 300, y: 100 }, { x: 300, y: 300 }, { x: 100, y: 300 }, { x: 100, y: 100 }]
     const first = engine.worldToScreen(points[0]!.x, points[0]!.y)
@@ -839,6 +934,7 @@ describe('history and selection', () => {
     canvas.dispatchEvent(pointerEvent('pointerup', { x: last.x, y: last.y }))
     expect(page.strokes).toHaveLength(1)
     expect(page.strokes[0]!.shape).toBe('square')
+    expect(page.strokes[0]!.layer).toBe('lower')
     expect(onShapeRecognized).toHaveBeenCalledWith('square')
     now.mockRestore()
   })
@@ -880,6 +976,31 @@ describe('performance budgets', () => {
     drawStroke(canvas, engine, [{ x: 100, y: 100 }, { x: 300, y: 200 }])
     flushFrames()
     expect(rasterContext.count('stroke')).toBeLessThanOrEqual(3)
+  })
+
+  it('publishes a canonical appended stroke snapshot to the host', () => {
+    const strokes = Array.from({ length: 300 }, (_, index) => testStroke(`s${index}`, [[10 + index, 10], [30 + index, 40]]))
+    const { engine, canvas, page, onCommit } = setup({ page: blankPage({ strokes }) })
+    drawStroke(canvas, engine, [{ x: 100, y: 100 }, { x: 300, y: 200 }])
+    expect(onCommit).toHaveBeenCalledTimes(1)
+    expect(onCommit.mock.calls[0]![1]).toBe(serializePageContent(page))
+  })
+
+  it('repaints the raster when a new stroke belongs to a lower layer', () => {
+    const upper = testStroke('upper', [[10, 10], [30, 40]])
+    upper.layer = 'upper'
+    const strokes = [upper]
+    const { engine, canvas, page } = setup({
+      page: blankPage({ strokes, layers: [{ id: 'lower', name: '', visible: true }, { id: 'upper', name: '', visible: true }] }),
+      extras: { getActiveLayerId: () => 'lower' },
+    })
+    flushFrames()
+    const rasterContext = contextFor(createdCanvases[0]!)
+    rasterContext.reset()
+    drawStroke(canvas, engine, [{ x: 100, y: 100 }, { x: 300, y: 200 }])
+    flushFrames()
+    expect(page.strokes[1]!.layer).toBe('lower')
+    expect(rasterContext.count('stroke')).toBe(2)
   })
 
   it('serializes and parses thirty thousand points inside the budget', () => {
