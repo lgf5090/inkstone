@@ -161,12 +161,13 @@ export function BoardPropertiesDialog({ boardId, properties, onClose, onSave }: 
       <Modal
         open
         onClose={onClose}
+        dismissible={!saving}
         title={t('project.props.title')}
         width={640}
         footer={<>
           <Button variant="ghost" onClick={() => setAutomationsOpen(true)}>{t('project.automations.open')}</Button>
           <Button variant="ghost" onClick={() => setIntegrationsOpen(true)}>{t('project.integrations.open')}</Button>
-          <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
+          <Button variant="ghost" disabled={saving} onClick={onClose}>{t('common.cancel')}</Button>
           <Button variant="primary" disabled={saving || targetReadsPending} onClick={() => void save()}>{t('common.save')}</Button>
         </>}
       >
