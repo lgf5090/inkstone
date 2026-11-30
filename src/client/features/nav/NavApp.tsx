@@ -18,7 +18,7 @@ import { Button, Badge, IconButton } from '../../components/primitives'
 import { Input, Segmented, Select } from '../../components/form'
 import { Empty, LoadingBlock } from '../../components/feedback'
 import { FilterInput } from '../../components/FilterInput'
-import { Drawer, Menu, confirm, hasOpenLayer, useContextMenu, type MenuItem } from '../../components/overlay'
+import { Drawer, Menu, confirm, hasOpenLayer, useContextMenu, useClickOutside, type MenuItem } from '../../components/overlay'
 import { SelectMenu } from '../../components/select-menu'
 import { useUi } from '../../store/ui'
 import { useSession } from '../../store/session'
@@ -307,6 +307,7 @@ function NavAppContent() {
   const [searchLoading, setSearchLoading] = useState(false)
   const [searchError, setSearchError] = useState<string | null>(null)
   const [suggestionIndex, setSuggestionIndex] = useState(-1)
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false)
   const [searchAttempt, setSearchAttempt] = useState(0)
   const [dragId, setDragId] = useState<string | null>(null)
   const [selectedLinks, setSelectedLinks] = useState<Set<string>>(new Set())
@@ -320,6 +321,7 @@ function NavAppContent() {
   const searchPagePending = useRef(false)
   const settingsAnchor = useRef<HTMLButtonElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
+  const searchContainerRef = useRef<HTMLDivElement>(null)
   const loadMoreRef = useRef<HTMLDivElement>(null)
   const mainRef = useRef<HTMLElement>(null)
 
@@ -398,7 +400,11 @@ function NavAppContent() {
       .map((link) => ({ id: `link:${link.id}`, label: link.title, kind: 'link', categoryId: link.categoryId, subcategoryId: null, query: link.title }))
     return [...categoryMatches, ...linkMatches].slice(0, 8)
   }, [query, categories, links, pinyinVersion])
-  useEffect(() => { setSuggestionIndex(-1) }, [query])
+  useClickOutside([searchContainerRef], suggestionsOpen, () => setSuggestionsOpen(false))
+  useEffect(() => {
+    setSuggestionIndex(-1)
+    if (suggestions.length === 0) setSuggestionsOpen(false)
+  }, [query, suggestions.length])
   const subcategories = useMemo(() => selectedRoot ? categories.filter((category) => category.parentId === selectedRoot.id).sort((a, b) => a.sortOrder - b.sortOrder) : [], [categories, selectedRoot])
   const expandableRoots = useMemo(() => categories.filter((category) => !category.parentId && categories.some((item) => item.parentId === category.id)), [categories])
   const allRootsExpanded = expandableRoots.length > 0 && expandableRoots.every((category) => expanded.has(category.id))
@@ -763,11 +769,18 @@ function NavAppContent() {
       setQuery('')
     } else setQuery(suggestion.query)
     setSuggestionIndex(-1)
+    setSuggestionsOpen(false)
   }
 
   function handleSearchKeyDown(event: React.KeyboardEvent<HTMLInputElement>): void {
     if (isImeComposing(event)) return
-    if (!suggestions.length) return
+    if (event.key === 'Escape' && suggestionsOpen) {
+      event.preventDefault()
+      setSuggestionIndex(-1)
+      setSuggestionsOpen(false)
+      return
+    }
+    if (!suggestionsOpen || !suggestions.length) return
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       const step = event.key === 'ArrowDown' ? 1 : -1
@@ -777,16 +790,12 @@ function NavAppContent() {
     if (event.key === 'Enter' && suggestionIndex >= 0) {
       event.preventDefault()
       applySuggestion(suggestions[suggestionIndex]!)
-      return
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      setSuggestionIndex(-1)
     }
   }
 
   async function submitSearch(event: React.FormEvent): Promise<void> {
     event.preventDefault()
+    setSuggestionsOpen(false)
     const text = query.trim()
     if (!text) return
     const bang = /^!([^\s]+)\s+(.+)$/.exec(text)
@@ -933,11 +942,16 @@ function NavAppContent() {
                 {tags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
               </Select>
             )}
-            <div className="relative min-w-[var(--nav-search-field-min-width)] flex-1">
+            <div
+              ref={searchContainerRef}
+              className="relative min-w-[var(--nav-search-field-min-width)] flex-1"
+              onFocus={() => { if (suggestions.length > 0) setSuggestionsOpen(true) }}
+              onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setSuggestionsOpen(false) }}
+            >
               <FilterInput
                 inputRef={searchRef}
                 value={query}
-                onChange={setQuery}
+                onChange={(value) => { setQuery(value); setSuggestionsOpen(Boolean(value.trim())) }}
                 onKeyDown={handleSearchKeyDown}
                 query={compiledQuery}
                 label={t('nav.search.placeholder')}
@@ -945,11 +959,11 @@ function NavAppContent() {
                 size="panel"
                 className="mt-0 w-full"
                 role="combobox"
-                aria-expanded={suggestions.length > 0}
-                aria-controls={suggestions.length > 0 ? 'nav-search-suggestions' : undefined}
+                aria-expanded={suggestionsOpen && suggestions.length > 0}
+                aria-controls={suggestionsOpen && suggestions.length > 0 ? 'nav-search-suggestions' : undefined}
                 aria-activedescendant={suggestionIndex >= 0 ? `nav-search-suggestion-${suggestionIndex}` : undefined}
               />
-              {suggestions.length > 0 && (
+              {suggestionsOpen && suggestions.length > 0 && (
                 <div id="nav-search-suggestions" role="listbox" className="absolute inset-x-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-[var(--r-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 shadow-[var(--shadow-pop)]">
                   {suggestions.map((suggestion, index) => (
                     <Button
@@ -957,6 +971,7 @@ function NavAppContent() {
                       id={`nav-search-suggestion-${index}`}
                       role="option"
                       aria-selected={suggestionIndex === index}
+                      tabIndex={-1}
                       variant="ghost"
                       size="sm"
                       block

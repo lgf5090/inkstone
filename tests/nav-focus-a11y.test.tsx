@@ -221,6 +221,28 @@ describe('navigation focus and accessible names', () => {
     act(() => search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })))
     expect(search.value).toBe('')
     expect(useNavStore.getState().selectedCategory).toBe(CATEGORY.id)
+
+    act(() => search.focus())
+    setInputValue(search, 'Exam')
+    await flush()
+    expect(document.querySelector('#nav-search-suggestions')).toBeTruthy()
+    act(() => search.blur())
+    await flush()
+    expect(document.querySelector('#nav-search-suggestions')).toBeNull()
+
+    act(() => search.focus())
+    setInputValue(search, 'Exam')
+    await flush()
+    act(() => document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
+    await flush()
+    expect(document.querySelector('#nav-search-suggestions')).toBeNull()
+
+    act(() => search.focus())
+    setInputValue(search, 'Exam')
+    await flush()
+    act(() => search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+    await flush()
+    expect(document.querySelector('#nav-search-suggestions')).toBeNull()
   })
 
   it('routes a bang query to the named external engine even in internal mode', async () => {
