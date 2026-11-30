@@ -77,9 +77,32 @@ function restoreMoveFocus(linkId: string, direction: -1 | 1, trigger: HTMLButton
 }
 
 const SIDEBAR_HIDDEN_PREFIX = 'inkstone.nav.sidebarHidden.'
+const SIDEBAR_WIDTH_PREFIX = 'inkstone.nav.sidebarWidth.'
+const SIDEBAR_MIN_WIDTH = 180
+const SIDEBAR_MAX_WIDTH = 360
+const SIDEBAR_DEFAULT_WIDTH = 228
 
 function sidebarHiddenKey(userId: string): string {
   return `${SIDEBAR_HIDDEN_PREFIX}${userId}`
+}
+
+function sidebarWidthKey(userId: string): string {
+  return `${SIDEBAR_WIDTH_PREFIX}${userId}`
+}
+
+function clampSidebarWidth(value: number): number {
+  return Math.round(Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, value)))
+}
+
+function readSidebarWidth(userId: string): number {
+  if (typeof window === 'undefined' || !userId) return SIDEBAR_DEFAULT_WIDTH
+  try {
+    const stored = Number(window.localStorage.getItem(sidebarWidthKey(userId)))
+    return Number.isFinite(stored) && stored > 0 ? clampSidebarWidth(stored) : SIDEBAR_DEFAULT_WIDTH
+  } catch (error) {
+    console.warn('[inkstone] Navigation sidebar width could not be read:', error)
+    return SIDEBAR_DEFAULT_WIDTH
+  }
 }
 
 function readSidebarHidden(userId: string): boolean {
@@ -278,9 +301,13 @@ function NavAppContent() {
   }, [compiledQuery])
   const userId = useSession((state) => state.user?.id ?? '')
   const [sidebarHidden, setSidebarHidden] = useState(() => readSidebarHidden(userId))
+  const [sidebarWidth, setSidebarWidth] = useState(() => readSidebarWidth(userId))
   // The toggle belongs to the account whose session is loaded, so an account switch reads that account's
   // own value instead of inheriting the one left on the screen.
-  useEffect(() => { setSidebarHidden(readSidebarHidden(userId)) }, [userId])
+  useEffect(() => {
+    setSidebarHidden(readSidebarHidden(userId))
+    setSidebarWidth(readSidebarWidth(userId))
+  }, [userId])
   const [mobileOpen, setMobileOpen] = useState(false)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [editor, setEditor] = useState<{ open: boolean; link: NavLink | null; initial: { title: string; url: string } | null; defaultCategoryId?: string }>({ open: false, link: null, initial: null })
@@ -322,6 +349,7 @@ function NavAppContent() {
   const settingsAnchor = useRef<HTMLButtonElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const searchContainerRef = useRef<HTMLDivElement>(null)
+  const sidebarResizeRef = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null)
   const loadMoreRef = useRef<HTMLDivElement>(null)
   const mainRef = useRef<HTMLElement>(null)
 
@@ -335,6 +363,14 @@ function NavAppContent() {
       console.warn('[inkstone] Navigation sidebar preference could not be written:', error)
     }
   }, [sidebarHidden, userId])
+  useEffect(() => {
+    if (typeof window === 'undefined' || !userId) return
+    try {
+      window.localStorage.setItem(sidebarWidthKey(userId), String(sidebarWidth))
+    } catch (error) {
+      console.warn('[inkstone] Navigation sidebar width could not be written:', error)
+    }
+  }, [sidebarWidth, userId])
   useEffect(() => {
     if (typeof window === 'undefined') return
     const params = new URLSearchParams(window.location.search)
@@ -834,6 +870,20 @@ function NavAppContent() {
     { id: 'delete', label: t('nav.delete'), icon: <Trash2 size={13} />, tone: 'danger', onSelect: () => void removeLink(menuLink) },
   ] : []
 
+  function resizeSidebarBy(delta: number): void {
+    setSidebarWidth((current) => clampSidebarWidth(current + delta))
+  }
+
+  function handleSidebarResizeKey(event: React.KeyboardEvent<HTMLDivElement>): void {
+    const step = event.shiftKey ? 24 : 8
+    if (event.key === 'ArrowLeft') resizeSidebarBy(-step)
+    else if (event.key === 'ArrowRight') resizeSidebarBy(step)
+    else if (event.key === 'Home') setSidebarWidth(SIDEBAR_MIN_WIDTH)
+    else if (event.key === 'End') setSidebarWidth(SIDEBAR_MAX_WIDTH)
+    else return
+    event.preventDefault()
+  }
+
   function sidebar() {
     return (
       <div className="flex min-h-full flex-col gap-0.5 p-2" onContextMenu={(event) => { if (event.target === event.currentTarget) openCategoryMenu(event, null) }}>
@@ -1016,7 +1066,8 @@ function NavAppContent() {
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {!sidebarHidden && (
-          <aside onContextMenu={(event) => { if (event.target === event.currentTarget) openCategoryMenu(event, null) }} className="hidden w-[var(--nav-sidebar-width)] shrink-0 overflow-y-auto border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] md:block">
+          <>
+            <aside style={{ width: sidebarWidth }} onContextMenu={(event) => { if (event.target === event.currentTarget) openCategoryMenu(event, null) }} className="hidden shrink-0 overflow-y-auto border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] md:block">
             <div className="flex items-center justify-between px-3 py-2">
               <span className="text-[length:var(--text-10-5)] font-semibold uppercase tracking-wide text-[var(--text-quaternary)]">{t('nav.categories')}</span>
               <div className="flex items-center gap-0.5">
@@ -1034,6 +1085,38 @@ function NavAppContent() {
             </div>
             {sidebar()}
           </aside>
+          <div
+            role="separator"
+            aria-label={t('nav.sidebar.resize')}
+            aria-orientation="vertical"
+            aria-valuemin={SIDEBAR_MIN_WIDTH}
+            aria-valuemax={SIDEBAR_MAX_WIDTH}
+            aria-valuenow={sidebarWidth}
+            tabIndex={0}
+            onDoubleClick={() => setSidebarWidth(SIDEBAR_DEFAULT_WIDTH)}
+            onKeyDown={handleSidebarResizeKey}
+            onPointerDown={(event) => {
+              if (event.button !== 0) return
+              event.preventDefault()
+              event.currentTarget.setPointerCapture(event.pointerId)
+              sidebarResizeRef.current = { pointerId: event.pointerId, startX: event.clientX, startWidth: sidebarWidth }
+            }}
+            onPointerMove={(event) => {
+              const resize = sidebarResizeRef.current
+              if (!resize || resize.pointerId !== event.pointerId) return
+              setSidebarWidth(clampSidebarWidth(resize.startWidth + event.clientX - resize.startX))
+            }}
+            onPointerUp={(event) => {
+              if (sidebarResizeRef.current?.pointerId !== event.pointerId) return
+              sidebarResizeRef.current = null
+              if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
+            }}
+            onPointerCancel={() => { sidebarResizeRef.current = null }}
+            className="group hidden w-2 shrink-0 cursor-col-resize touch-none items-center justify-center bg-[var(--bg-sunken)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] md:flex"
+          >
+            <span className="h-full w-px bg-[var(--border-subtle)] group-hover:bg-[var(--accent)]" aria-hidden="true" />
+          </div>
+          </>
         )}
         <main ref={mainRef} className="min-h-0 flex-1 overflow-y-auto p-2 sm:p-3">
           {subcategories.length > 0 && (

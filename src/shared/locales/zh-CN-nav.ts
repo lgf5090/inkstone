@@ -32,6 +32,7 @@ export const ZH_CN_NAV = {
   'nav.move_up': '上移',
   'nav.move_down': '下移',
   'nav.categories': '分类',
+  'nav.sidebar.resize': '调整分类侧栏宽度',
   'nav.collapse_sidebar': '折叠分类',
   'nav.expand_sidebar': '展开分类',
   'nav.expand_all': '展开全部',

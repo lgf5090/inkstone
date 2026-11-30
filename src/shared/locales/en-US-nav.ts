@@ -32,6 +32,7 @@ export const EN_US_NAV = {
   'nav.move_up': 'Move up',
   'nav.move_down': 'Move down',
   'nav.categories': 'Categories',
+  'nav.sidebar.resize': 'Resize categories',
   'nav.collapse_sidebar': 'Collapse categories',
   'nav.expand_sidebar': 'Expand categories',
   'nav.expand_all': 'Expand all',

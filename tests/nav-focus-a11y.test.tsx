@@ -123,6 +123,21 @@ afterEach(() => {
 })
 
 describe('navigation focus and accessible names', () => {
+  it('resizes the sidebar with the keyboard and persists the chosen width', async () => {
+    mountNavApp([LINK])
+    await flush()
+    const separator = document.querySelector<HTMLElement>(`[role="separator"][aria-label="${t('nav.sidebar.resize')}"]`)
+    if (!separator) throw new Error('No sidebar resize separator')
+    expect(separator.getAttribute('aria-valuenow')).toBe('228')
+    act(() => separator.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })))
+    await flush()
+    expect(separator.getAttribute('aria-valuenow')).toBe('236')
+    expect(window.localStorage.getItem('inkstone.nav.sidebarWidth.user-1')).toBe('236')
+    act(() => separator.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true })))
+    await flush()
+    expect(separator.getAttribute('aria-valuenow')).toBe('360')
+  })
+
   it('can scope a root category to its own links when it has children', async () => {
     const child: NavCategory = { ...CATEGORY, id: 'cat-child', name: 'Child', parentId: CATEGORY.id }
     const childLink: NavLink = { ...LINK, id: 'link-child', title: 'Child link', categoryId: child.id }
