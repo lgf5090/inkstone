@@ -79,6 +79,22 @@ describe('CalendarEventExtras loading', () => {
     expect(host.querySelectorAll('[role="status"]')).toHaveLength(0)
   })
 
+  it('exposes the current color to the visible selected-state style', async () => {
+    vi.mocked(api.getEventExtras).mockResolvedValue({
+      event: {
+        ...event,
+        color: '#46a758',
+        conference: { joinUrl: 'https://meet.example.com/room', provider: 'jitsi', meetingId: 'room' },
+      },
+      reminders: [], attendees: [], attachments: [],
+    })
+    renderExtras()
+    await act(async () => {})
+    const selected = host.querySelector<HTMLButtonElement>('.calendar-color-swatch[aria-pressed="true"]')
+    expect(selected).not.toBeNull()
+    expect(selected?.style.backgroundColor).toBe('rgb(70, 167, 88)')
+  })
+
   it('shows a visible error instead of disabled empty controls when loading fails', async () => {
     vi.mocked(api.getEventExtras).mockRejectedValue(new Error('Network unavailable'))
     renderExtras()

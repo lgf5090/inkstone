@@ -445,7 +445,7 @@ export function CalendarEventExtras({
 
   if (loading || (!event && error)) {
     return (
-      <section className="max-h-[var(--calendar-scroll-max-height)] shrink-0 overflow-y-auto overscroll-contain border-t border-[var(--border-subtle)] px-3 py-2.5">
+      <section className="calendar-event-extras max-h-[var(--calendar-scroll-max-height)] shrink-0 overflow-y-auto overscroll-contain border-t border-[var(--border-subtle)] px-3 py-2.5">
         <div className="flex items-center justify-between gap-2">
           <h3 className="min-w-0 flex-1 truncate text-[length:var(--text-12-5)] font-semibold text-[var(--text-primary)]">
             {loading ? t('calendar.extras.loading') : t('calendar.extras.load_failed')}
@@ -466,7 +466,7 @@ export function CalendarEventExtras({
   }
 
   return (
-    <section className="max-h-[var(--calendar-scroll-max-height)] shrink-0 overflow-y-auto overscroll-contain border-t border-[var(--border-subtle)] px-3 py-2.5">
+    <section className="calendar-event-extras max-h-[var(--calendar-scroll-max-height)] shrink-0 overflow-y-auto overscroll-contain border-t border-[var(--border-subtle)] px-3 py-2.5">
       <div className="flex items-start justify-between gap-2">
         <h3 className="min-w-0 flex-1 truncate text-[length:var(--text-12-5)] font-semibold text-[var(--text-primary)]">
           {event?.title || t('calendar.event.untitled')}
@@ -525,7 +525,7 @@ export function CalendarEventExtras({
             aria-pressed={event?.color?.toLowerCase() === color}
             disabled={rev === null || readOnly || savingColor}
             onClick={() => changeColor(color)}
-            className="size-6 rounded-full border border-[var(--border-subtle)] transition-transform hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-45"
+            className="calendar-color-swatch size-6 rounded-full border border-[var(--border-subtle)] transition-transform hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-45"
             style={{ backgroundColor: color }}
           />
         ))}

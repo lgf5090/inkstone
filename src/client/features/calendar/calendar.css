@@ -468,6 +468,10 @@
   min-height: var(--calendar-toolbar-height);
 }
 
+.calendar-event-extras .calendar-color-swatch[aria-pressed="true"] {
+  box-shadow: 0 0 0 var(--sp-0-5) var(--bg-sunken), 0 0 0 var(--sp-1) var(--accent);
+}
+
 .inkstone-calendar .df-view-switcher-btn:hover {
   background: var(--bg-hover);
   color: var(--text-secondary);

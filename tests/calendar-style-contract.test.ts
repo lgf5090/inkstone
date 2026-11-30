@@ -56,6 +56,11 @@ describe('calendar style contracts', () => {
     expect(css).toContain('min-width: var(--calendar-toolbar-icon);')
   })
 
+  it('marks the selected event color visually as well as semantically', () => {
+    expect(css).toContain('.calendar-event-extras .calendar-color-swatch[aria-pressed="true"]')
+    expect(css).toContain('box-shadow: 0 0 0 var(--sp-0-5) var(--bg-sunken), 0 0 0 var(--sp-1) var(--accent);')
+  })
+
   it('documents every scoped print important override', () => {
     const important = css.split('\n')
       .map((line, index) => ({ line: line.trim(), index }))
