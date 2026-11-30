@@ -63,6 +63,18 @@ describe('music track snapshots', () => {
     expect(count('music_track')).toBe(1)
   })
 
+  it('persists embedded loudness and preserves it when a refresh omits the tags', async () => {
+    const first = await createTrack({ gainDb: -6.5, peak: 0.92, loudnessSource: 'replaygain' })
+    expect(first).toMatchObject({ gainDb: -6.5, peak: 0.92, loudnessSource: 'replaygain' })
+    const refreshed = await createTrack({ title: 'Refreshed' })
+    expect(refreshed).toMatchObject({ gainDb: -6.5, peak: 0.92, loudnessSource: 'replaygain' })
+
+    const batch = await store.upsertTracks([
+      trackInput({ provider: 'upload', providerId: 'r128', gainDb: -8.2, peak: 1.4, loudnessSource: 'r128' }),
+    ])
+    expect(batch[0]).toMatchObject({ gainDb: -8.2, peak: 1.4, loudnessSource: 'r128' })
+  })
+
   it('backfills programme identity from a provider snapshot without overwriting an edited title', async () => {
     const first = await createTrack({ kind: 'podcast', providerId: '900', title: 'Edited title' })
     expect(first.programId).toBeUndefined()
@@ -107,6 +119,43 @@ describe('music track snapshots', () => {
   })
 })
 
+describe('music track merging', () => {
+  it('moves playlist, favourite, history and daily statistics to the keeper before cleanup', async () => {
+    const keeper = await createTrack({ provider: 'upload', providerId: 'keeper' })
+    const duplicate = await createTrack({ provider: 'upload', providerId: 'duplicate', r2Key: 'music/mp3/u1/duplicate.mp3' })
+    await store.registerObject({ r2Key: duplicate.r2Key!, trackId: duplicate.id, format: 'mp3', quality: 'original', size: 100 })
+    const playlist = await store.createPlaylist({ name: 'Merged' })
+    await store.addPlaylistItem(playlist.id, keeper.id)
+    await store.addPlaylistItem(playlist.id, duplicate.id)
+    await store.addFavorite(keeper.id)
+    await store.addFavorite(duplicate.id)
+    await store.recordHistory({ trackId: keeper.id, playedAt: 1_000, durationPlayed: 1_000 })
+    await store.recordHistory({ trackId: duplicate.id, playedAt: 40_000, durationPlayed: 2_000 })
+
+    const result = await store.mergeTracks(keeper.id, [duplicate.id])
+
+    expect(result.removed).toEqual([duplicate.id])
+    expect(result.queuedObjects).toEqual([duplicate.r2Key])
+    expect(await store.getTrack(duplicate.id)).toBeNull()
+    expect((await store.listPlaylistItems(playlist.id, { page: 1, limit: 10 }))?.items.map((item) => item.track.id)).toEqual([keeper.id])
+    expect((await store.listFavorites()).items.map((item) => item.id)).toEqual([keeper.id])
+    expect((await store.listHistory()).items.map((item) => item.trackId)).toEqual([keeper.id, keeper.id])
+    expect(sqlite.prepare(`SELECT track_id, SUM(plays) AS plays, SUM(duration_ms) AS duration_ms FROM music_play_daily GROUP BY track_id`).get())
+      .toEqual({ track_id: keeper.id, plays: 2, duration_ms: 3_000 })
+  })
+
+  it('refuses to merge a duplicate with an active download', async () => {
+    const keeper = await createTrack({ provider: 'upload', providerId: 'keeper' })
+    const duplicate = await createTrack({ provider: 'upload', providerId: 'duplicate' })
+    sqlite.prepare(
+      `INSERT INTO music_download (user_id, id, track_id, quality, format, r2_key, created_at, updated_at)
+       VALUES ('u1', 'd1', ?, 'original', 'mp3', 'music/mp3/u1/d1.mp3', 1, 1)`,
+    ).run(duplicate.id)
+    await expect(store.mergeTracks(keeper.id, [duplicate.id])).rejects.toThrow(/Pause or cancel/)
+    expect(await store.getTrack(duplicate.id)).not.toBeNull()
+  })
+})
+
 describe('music playlists', () => {
   it('creates, lists and updates a local playlist', async () => {
     const playlist = await store.createPlaylist({ name: 'Morning' })
@@ -118,6 +167,50 @@ describe('music playlists', () => {
     expect(await other.getPlaylist(playlist.id)).toBeNull()
     expect(await other.updatePlaylist(playlist.id, { name: 'No' })).toBeNull()
     expect(await other.deletePlaylist(playlist.id)).toBe(false)
+  })
+
+  it('groups playlists into account-scoped folders and returns them to root on folder deletion', async () => {
+    const folder = await store.createPlaylistFolder('Focus')
+    const second = await store.createPlaylistFolder('Archive')
+    expect((await store.listPlaylistFolders()).map((entry) => entry.id)).toEqual([folder.id, second.id])
+    expect(await store.updatePlaylistFolder(folder.id, 'Deep focus')).toMatchObject({ name: 'Deep focus' })
+
+    const playlist = await store.createPlaylist({ name: 'Work', folderId: folder.id })
+    expect(playlist.folderId).toBe(folder.id)
+    expect(await store.setPlaylistFolder(playlist.id, null)).toMatchObject({ folderId: null })
+    expect(await store.setPlaylistFolder(playlist.id, folder.id)).toMatchObject({ folderId: folder.id })
+    await expect(store.setPlaylistFolder(playlist.id, 'missing')).rejects.toThrow(/folder/)
+    await expect(other.createPlaylist({ name: 'No', folderId: folder.id })).rejects.toThrow(/folder/)
+
+    expect(await other.updatePlaylistFolder(folder.id, 'No')).toBeNull()
+    expect(await other.deletePlaylistFolder(folder.id)).toBe(false)
+    expect(await store.deletePlaylistFolder(folder.id)).toBe(true)
+    expect(await store.getPlaylist(playlist.id)).toMatchObject({ name: 'Work', folderId: null })
+    expect((await store.listPlaylistFolders()).map((entry) => entry.id)).toEqual([second.id])
+  })
+
+  it('lists accepted shared playlists at the collaborator root and resolves editor access without copying the playlist', async () => {
+    const folder = await store.createPlaylistFolder('Owner folder')
+    const playlist = await store.createPlaylist({ name: 'Shared', folderId: folder.id })
+    const track = await createTrack({ providerId: 'shared-track' })
+    await store.addPlaylistItem(playlist.id, track.id)
+    sqlite.prepare(
+      `INSERT INTO music_playlist_member
+         (owner_user_id, playlist_id, user_id, role, status, created_at, updated_at)
+       VALUES ('u1', ?1, 'u2', 'editor', 'accepted', 1, 1)`,
+    ).run(playlist.id)
+
+    expect(await other.listPlaylists()).toEqual([
+      expect.objectContaining({ id: playlist.id, ownerId: 'u1', role: 'editor', folderId: null, pinnedAt: null, shareSlug: null }),
+    ])
+    expect(await other.resolvePlaylistAccess(playlist.id)).toEqual({ ownerId: 'u1', role: 'editor' })
+    expect(await other.resolveTrackAccess(track.id)).toEqual({ ownerId: 'u1' })
+    expect(await store.resolveTrackAccess(track.id)).toEqual({ ownerId: 'u1' })
+    expect(await store.resolvePlaylistAccess(playlist.id)).toEqual({ ownerId: 'u1', role: 'owner' })
+    expect(await other.getPlaylist(playlist.id)).toBeNull()
+
+    await store.deletePlaylist(playlist.id)
+    expect(count('music_playlist_member')).toBe(0)
   })
 
   it('adds, orders, reorders and removes items', async () => {
@@ -204,13 +297,13 @@ describe('music history', () => {
   it('records a play and lists the newest entries with their track', async () => {
     const track = await createTrack()
     const early = await store.recordHistory({ trackId: track.id, playedAt: 1000 })
-    const late = await store.recordHistory({ trackId: track.id, playedAt: 2000, completed: true })
+    const late = await store.recordHistory({ trackId: track.id, playedAt: 40_000, completed: true })
     expect(early).not.toBeNull()
     expect(late?.completed).toBe(true)
 
     const page = await store.listHistory({ limit: 1 })
     expect(page.total).toBe(2)
-    expect(page.items[0]).toMatchObject({ playedAt: 2000, track: { id: track.id } })
+    expect(page.items[0]).toMatchObject({ playedAt: 40_000, track: { id: track.id } })
   })
 
   it('refuses another account and trims to the ceiling', async () => {
@@ -234,7 +327,7 @@ describe('music history', () => {
     }
     expect(count('music_history')).toBe(MUSIC_LIMITS.historyEntries)
 
-    await store.recordHistory({ trackId: track.id, playedAt: MUSIC_LIMITS.historyEntries + 1 })
+    await store.recordHistory({ trackId: track.id, playedAt: MUSIC_LIMITS.historyEntries + 60_000 })
     expect(count('music_history')).toBe(MUSIC_LIMITS.historyEntries)
     expect(sqlite.prepare(`SELECT MIN(played_at) AS oldest FROM music_history`).get()).toEqual({ oldest: 2 })
   })
@@ -243,11 +336,11 @@ describe('music history', () => {
     const first = await createTrack()
     const second = await createTrack({ providerId: '43', title: 'Second' })
     const plays = [
-      await store.recordHistory({ trackId: first.id, playedAt: Date.UTC(2026, 0, 1, 23, 30) }),
-      await store.recordHistory({ trackId: first.id, playedAt: Date.UTC(2026, 0, 1, 23, 45) }),
-      await store.recordHistory({ trackId: second.id, playedAt: Date.UTC(2026, 0, 2, 1, 0) }),
-      await store.recordHistory({ trackId: second.id, playedAt: Date.UTC(2026, 0, 2, 17, 0) }),
-      await store.recordHistory({ trackId: first.id, playedAt: Date.UTC(2026, 0, 3, 0, 0) }),
+      await store.recordHistory({ trackId: first.id, playedAt: Date.UTC(2026, 0, 1, 23, 30), timezoneOffset: 480 }),
+      await store.recordHistory({ trackId: first.id, playedAt: Date.UTC(2026, 0, 1, 23, 50), timezoneOffset: 480 }),
+      await store.recordHistory({ trackId: second.id, playedAt: Date.UTC(2026, 0, 2, 1, 0), timezoneOffset: 480 }),
+      await store.recordHistory({ trackId: second.id, playedAt: Date.UTC(2026, 0, 2, 17, 0), timezoneOffset: 480 }),
+      await store.recordHistory({ trackId: first.id, playedAt: Date.UTC(2026, 0, 3, 0, 0), timezoneOffset: 480 }),
     ]
 
     const summary = await store.historySummary(480)
@@ -531,7 +624,7 @@ describe('deleting a track', () => {
     expect(await store.quotaUsage()).toEqual({ bytes: 0, count: 0 })
   })
 
-  it('keeps an object a download still names', async () => {
+  it('cancels active downloads and releases their object reference when the track is deleted', async () => {
     const key = 'music/mp3/u1/t1-original.mp3'
     const track = await createTrack({ r2Key: key })
     await store.registerObject({ r2Key: key, trackId: track.id, format: 'mp3', quality: 'original', size: 100 })
@@ -541,10 +634,11 @@ describe('deleting a track', () => {
     ).run(track.id, key)
 
     const result = await store.deleteTrack(track.id)
-    expect(result.queuedObjects).toEqual([])
-    expect(await store.objectReferenceCount(key)).toBe(1)
-    expect(await store.quotaUsage()).toEqual({ bytes: 100, count: 1 })
-    expect(await store.removeObject(key)).toBe(false)
+    expect(result.queuedObjects).toEqual([key])
+    expect(await store.objectReferenceCount(key)).toBe(0)
+    expect(await store.quotaUsage()).toEqual({ bytes: 0, count: 0 })
+    expect(sqlite.prepare(`SELECT COUNT(*) AS count FROM music_download WHERE id = 'd1'`).get()).toEqual({ count: 0 })
+    expect(await store.removeObject(key)).toBe(true)
   })
 })
 
@@ -684,5 +778,64 @@ describe('music pagination', () => {
     expect(musicPageOffset(1, 50)).toBe(0)
     expect(musicPageOffset(3, 20)).toBe(40)
     expect(musicPageOffset(0, 0)).toBe(0)
+  })
+})
+
+describe('music remediation data contracts', () => {
+  it('bulk-upserts one hundred new tracks without changing provider identities', async () => {
+    const inputs = Array.from({ length: 100 }, (_, index) => trackInput({
+      providerId: `bulk-${index}`,
+      title: `Bulk ${index}`,
+    }))
+    const saved = await store.upsertTracks(inputs)
+    expect(saved).toHaveLength(100)
+    expect(new Set(saved.map((track) => track.id)).size).toBe(100)
+    expect(count('music_track')).toBe(100)
+    const refreshed = await store.upsertTracks([inputs[0]!])
+    expect(refreshed[0]?.id).toBe(saved[0]?.id)
+  })
+
+  it('pages stored objects without dropping rows after the first page', async () => {
+    const insert = sqlite.prepare(
+      `INSERT INTO music_object (user_id, r2_key, track_id, format, quality, size, sha256, created_at)
+       VALUES ('u1', ?, NULL, 'mp3', 'original', 1, '', ?)`,
+    )
+    insert.run('music/mp3/u1/a.mp3', 1)
+    insert.run('music/mp3/u1/b.mp3', 2)
+    insert.run('music/mp3/u1/c.mp3', 3)
+    const first = await store.listObjects(2, 0)
+    const second = await store.listObjects(2, 2)
+    expect(first.map((entry) => entry.r2Key)).toEqual(['music/mp3/u1/c.mp3', 'music/mp3/u1/b.mp3'])
+    expect(second.map((entry) => entry.r2Key)).toEqual(['music/mp3/u1/a.mp3'])
+  })
+
+  it('deduplicates a play window and accumulates duration in the daily aggregate', async () => {
+    const track = await createTrack()
+    const first = await store.recordHistory({ trackId: track.id, playedAt: 1_000, durationPlayed: 10_000 })
+    const second = await store.recordHistory({ trackId: track.id, playedAt: 2_000, durationPlayed: 20_000, completed: true })
+    expect(second?.id).toBe(first?.id)
+    expect(second).toMatchObject({ durationPlayed: 20_000, completed: true })
+    expect((await store.listHistory()).total).toBe(1)
+    expect((await store.historySummary()).totalPlays).toBe(1)
+    expect(sqlite.prepare(`SELECT plays, duration_ms FROM music_play_daily`).get()).toEqual({ plays: 1, duration_ms: 20_000 })
+  })
+
+  it('reads a per-track source override with the playback context', async () => {
+    const track = await createTrack()
+    await store.saveSourceOverride({ trackKey: `netease:${track.providerId}`, source: 'custom', config: {} })
+    const playback = await store.getPlaybackTrack(track.id)
+    expect(playback?.sourceOverride).toBe('custom')
+    expect((await store.getPlaybackTrack(track.id, 'u2'))?.sourceOverride).toBeNull()
+    await store.deleteSourceOverride(`netease:${track.providerId}`)
+    expect((await store.getPlaybackTrack(track.id))?.sourceOverride).toBeNull()
+  })
+
+  it('searches artist names without matching JSON keys and rejects oversized patterns', async () => {
+    const track = await createTrack({ title: 'Only Song', artists: [{ id: 'artist-1', name: 'Alice' }] })
+    await store.recordHistory({ trackId: track.id })
+    expect((await store.listHistory({ q: 'name' })).total).toBe(0)
+    expect((await store.listHistory({ q: 'id' })).total).toBe(0)
+    expect((await store.listHistory({ q: 'Alice' })).total).toBe(1)
+    await expect(store.listHistory({ q: '汉'.repeat(30) })).rejects.toThrow('too long')
   })
 })

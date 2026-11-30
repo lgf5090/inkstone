@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react'
-import { FolderPlus, Images, Link2, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
+import { FolderPlus, Images, Link2, Pencil, Plus, Search, Trash2, X, ArrowUp, ArrowDown, ImagePlus, Ticket, Copy } from 'lucide-react'
 import type { ImgbedFile } from '@shared/imgbed/model'
 import { Button, IconButton } from '../../../components/primitives'
 import { Checkbox, Input, Textarea } from '../../../components/form'
 import { Empty, LoadingBlock } from '../../../components/feedback'
 import { Modal, confirm } from '../../../components/overlay'
+import { DatePicker } from '../../../components/date-picker'
+import { copyText } from '../../../lib/clipboard'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import {
@@ -14,9 +16,15 @@ import {
   imgbedGetAlbum,
   imgbedList,
   imgbedListAlbums,
+  imgbedListGuestClaims,
+  imgbedOrderAlbumFiles,
   imgbedRemoveAlbumFiles,
+  imgbedSetAlbumCover,
   imgbedUpdateAlbum,
+  imgbedCreateGuestClaim,
+  imgbedRevokeGuestClaim,
   type ImgbedAlbum,
+  type ImgbedGuestClaim,
 } from '../api'
 import { ShareDialog, type ShareTarget } from '../library/ShareDialog'
 
@@ -35,6 +43,9 @@ export function AlbumsPage(): ReactElement {
   const [editor, setEditor] = useState<{ album: ImgbedAlbum | null } | null>(null)
   const [adding, setAdding] = useState(false)
   const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null)
+  const [claimsOpen, setClaimsOpen] = useState(false)
+  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const [savingOrder, setSavingOrder] = useState(false)
 
   const load = useCallback(async (): Promise<void> => {
     setLoading(true)
@@ -65,8 +76,50 @@ export function AlbumsPage(): ReactElement {
     try {
       await imgbedRemoveAlbumFiles(selected.id, [file.id])
       setFiles((current) => current.filter((item) => item.id !== file.id))
-      setSelected((current) => current ? { ...current, fileCount: Math.max(0, current.fileCount - 1) } : current)
+      setSelected((current) => current ? { ...current, fileCount: Math.max(0, current.fileCount - 1), coverFileId: current.coverFileId === file.id ? null : current.coverFileId } : current)
     } catch (reason) { toast({ title: reason instanceof Error ? reason.message : t('imgbed.common.error'), tone: 'danger' }) }
+  }
+
+  const saveOrder = async (ordered: ImgbedFile[]): Promise<void> => {
+    if (!selected || savingOrder) return
+    const previous = files
+    const previousAlbum = selected
+    setSavingOrder(true)
+    setFiles(ordered)
+    try {
+      const detail = await imgbedOrderAlbumFiles(selected.id, ordered.map((file) => file.id))
+      setSelected(detail.album)
+      setFiles(detail.files)
+      await load()
+    } catch (reason) {
+      setFiles(previous)
+      setSelected(previousAlbum)
+      toast({ title: reason instanceof Error ? reason.message : t('imgbed.common.error'), tone: 'danger' })
+    } finally { setSavingOrder(false) }
+  }
+
+  const moveFile = (file: ImgbedFile, offset: number): void => {
+    const from = files.findIndex((item) => item.id === file.id)
+    const to = from + offset
+    if (from < 0 || to < 0 || to >= files.length) return
+    const ordered = [...files]
+    const [moved] = ordered.splice(from, 1)
+    ordered.splice(to, 0, moved!)
+    void saveOrder(ordered)
+  }
+
+  const chooseCover = async (file: ImgbedFile): Promise<void> => {
+    if (!selected || selected.coverFileId === file.id) return
+    const previous = selected.coverFileId
+    setSelected({ ...selected, coverFileId: file.id })
+    try {
+      const album = await imgbedSetAlbumCover(selected.id, file.id)
+      setSelected(album)
+      await load()
+    } catch (reason) {
+      setSelected({ ...selected, coverFileId: previous })
+      toast({ title: reason instanceof Error ? reason.message : t('imgbed.common.error'), tone: 'danger' })
+    }
   }
 
   const deleteSelected = async (): Promise<void> => {
@@ -81,7 +134,7 @@ export function AlbumsPage(): ReactElement {
   }
 
   return (
-    <div className="min-h-full space-y-4 p-3 md:p-5">
+    <div className="mx-auto min-h-full w-full max-w-6xl space-y-4 p-3 md:p-5">
       <header className="flex flex-wrap items-center gap-2">
         <div className="min-w-0 flex-1">
           <h2 className="text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">{t('imgbed.album.title')}</h2>
@@ -98,7 +151,7 @@ export function AlbumsPage(): ReactElement {
           {albums.map((album) => (
             <button key={album.id} type="button" onClick={() => void openAlbum(album)} className="flex min-h-[132px] flex-col rounded-[var(--r-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 text-left transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]">
               <span className="flex items-center gap-2">
-                <span className="flex size-9 items-center justify-center rounded-[var(--r-md)] bg-[var(--accent-soft)] text-[var(--accent-on-soft)]"><Images size={17} /></span>
+                {album.coverFileId ? <img src={`/imgbed/file/${filePath(album.coverFileId)}?from=admin&thumbnail=1`} alt="" className="size-9 rounded-[var(--r-md)] object-cover" /> : <span className="flex size-9 items-center justify-center rounded-[var(--r-md)] bg-[var(--accent-soft)] text-[var(--accent-on-soft)]"><Images size={17} /></span>}
                 <span className="min-w-0 flex-1 truncate text-[length:var(--text-14)] font-medium text-[var(--text-primary)]">{album.name}</span>
                 {album.hasPublicShare ? <Link2 size={14} role="img" aria-label={t('imgbed.share.active')} className="shrink-0 text-[var(--accent)]" /> : null}
               </span>
@@ -115,13 +168,14 @@ export function AlbumsPage(): ReactElement {
         if (selected?.id === album.id) await openAlbum(album)
       }} />
 
-      <Modal open={Boolean(selected)} onClose={() => { setSelected(null); setFiles([]) }} title={selected?.name ?? ''} width={920}>
+      <Modal open={Boolean(selected)} onClose={() => { setSelected(null); setFiles([]); setClaimsOpen(false) }} title={selected?.name ?? ''} width={920}>
         {selected ? (
           <div className="space-y-4">
             <div className="flex flex-wrap items-start gap-3">
               <p className="min-w-0 flex-1 whitespace-pre-wrap text-[length:var(--text-12)] text-[var(--text-tertiary)]">{selected.description || t('imgbed.album.no_description')}</p>
               <div className="flex flex-wrap gap-1">
                 <Button size="sm" icon={<Plus size={13} />} onClick={() => setAdding(true)}>{t('imgbed.album.add_files')}</Button>
+                <Button size="sm" icon={<Ticket size={13} />} onClick={() => setClaimsOpen(true)}>{t('imgbed.guest_claim.title')}</Button>
                 <Button size="sm" icon={<Link2 size={13} />} onClick={() => setShareTarget({ kind: 'album', id: selected.id, name: selected.name })}>{t('imgbed.share.title')}</Button>
                 <IconButton size="sm" label={t('imgbed.album.edit')} onClick={() => setEditor({ album: selected })}><Pencil size={14} /></IconButton>
                 <IconButton size="sm" label={t('imgbed.album.delete')} variant="danger" onClick={() => void deleteSelected()}><Trash2 size={14} /></IconButton>
@@ -132,8 +186,18 @@ export function AlbumsPage(): ReactElement {
               <Empty art="search" title={t('imgbed.album.files_empty')} action={<Button icon={<Plus size={13} />} onClick={() => setAdding(true)}>{t('imgbed.album.add_files')}</Button>} />
             ) : (
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-                {files.map((file) => (
-                  <div key={file.id} className="group relative overflow-hidden rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                {files.map((file, index) => (
+                  <div key={file.id} draggable={!savingOrder} onDragStart={(event) => { setDraggingId(file.id); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', file.id) }} onDragEnd={() => setDraggingId(null)} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move' }} onDrop={(event) => {
+                    event.preventDefault()
+                    const sourceId = draggingId ?? event.dataTransfer.getData('text/plain')
+                    setDraggingId(null)
+                    const source = files.find((item) => item.id === sourceId)
+                    const target = files.findIndex((item) => item.id === file.id)
+                    if (!source || source.id === file.id || target < 0) return
+                    const ordered = files.filter((item) => item.id !== source.id)
+                    ordered.splice(target, 0, source)
+                    void saveOrder(ordered)
+                  }} className={`group relative overflow-hidden rounded-[var(--r-md)] border bg-[var(--bg-surface)] ${selected.coverFileId === file.id ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)]'} ${draggingId === file.id ? 'opacity-50' : ''}`}>
                     <a href={`/imgbed/file/${filePath(file.id)}?from=admin&v=${file.updatedAt}`} target="_blank" rel="noreferrer" className="block focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]">
                       <div className="flex aspect-[4/3] items-center justify-center bg-[var(--bg-inset)]">
                         {file.fileType.startsWith('image/') && file.fileType !== 'image/svg+xml'
@@ -142,7 +206,14 @@ export function AlbumsPage(): ReactElement {
                       </div>
                       <span className="block truncate px-2 py-1.5 text-[length:var(--text-11-5)] text-[var(--text-secondary)]">{file.fileName}</span>
                     </a>
-                    <IconButton size="xs" label={t('imgbed.album.remove_file')} className="absolute right-1 top-1 bg-[var(--bg-overlay)]/90" onClick={() => void removeFile(file)}><X size={12} /></IconButton>
+                    <div className="flex items-center justify-between gap-1 border-t border-[var(--border-subtle)] p-1">
+                      <Button size="sm" variant={selected.coverFileId === file.id ? 'primary' : 'ghost'} icon={<ImagePlus size={12} />} disabled={savingOrder || selected.coverFileId === file.id} onClick={() => void chooseCover(file)}>{t(selected.coverFileId === file.id ? 'imgbed.album.cover_selected' : 'imgbed.album.set_cover')}</Button>
+                      <div className="flex items-center">
+                        <IconButton size="xs" label={t('imgbed.album.move_up')} disabled={savingOrder || index === 0} onClick={() => moveFile(file, -1)}><ArrowUp size={12} /></IconButton>
+                        <IconButton size="xs" label={t('imgbed.album.move_down')} disabled={savingOrder || index === files.length - 1} onClick={() => moveFile(file, 1)}><ArrowDown size={12} /></IconButton>
+                        <IconButton size="xs" label={t('imgbed.album.remove_file')} disabled={savingOrder} onClick={() => void removeFile(file)}><X size={12} /></IconButton>
+                      </div>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -150,6 +221,8 @@ export function AlbumsPage(): ReactElement {
           </div>
         ) : null}
       </Modal>
+
+      <GuestClaimsManager album={selected} open={claimsOpen} onClose={() => setClaimsOpen(false)} />
 
       <AddAlbumFiles album={selected} open={adding} onClose={() => setAdding(false)} onAdded={async (_ids, added) => {
         setAdding(false)
@@ -162,6 +235,113 @@ export function AlbumsPage(): ReactElement {
       }} />
       <ShareDialog target={shareTarget} open={Boolean(shareTarget)} onClose={() => setShareTarget(null)} onChanged={() => void load()} />
     </div>
+  )
+}
+
+function GuestClaimsManager({ album, open, onClose }: { album: ImgbedAlbum | null; open: boolean; onClose: () => void }): ReactElement {
+  const toast = useUi((state) => state.toast)
+  const [claims, setClaims] = useState<ImgbedGuestClaim[]>([])
+  const [loading, setLoading] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [created, setCreated] = useState<{ token: string; url: string } | null>(null)
+  const [folder, setFolder] = useState('guest/uploads')
+  const [quotaMB, setQuotaMB] = useState('100')
+  const [expiresAt, setExpiresAt] = useState('')
+
+  const load = useCallback(async (): Promise<void> => {
+    if (!album) return
+    setLoading(true)
+    setError('')
+    try { setClaims(await imgbedListGuestClaims(album.id)) }
+    catch (reason) { setError(reason instanceof Error ? reason.message : t('imgbed.common.error')) }
+    finally { setLoading(false) }
+  }, [album])
+
+  useEffect(() => {
+    if (!open) return
+    setCreated(null)
+    const expiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+    expiry.setMinutes(expiry.getMinutes() - expiry.getTimezoneOffset())
+    setExpiresAt(expiry.toISOString().slice(0, 16))
+    void load()
+  }, [open, load])
+
+  if (!album) return <Modal open={false} onClose={onClose} title="">{null}</Modal>
+  const create = async (event: FormEvent): Promise<void> => {
+    event.preventDefault()
+    const expiry = new Date(expiresAt).getTime()
+    if (!folder.trim() || !Number.isSafeInteger(Number(quotaMB)) || Number(quotaMB) <= 0 || !Number.isFinite(expiry)) {
+      setError(t('imgbed.guest_claim.invalid'))
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const result = await imgbedCreateGuestClaim(album.id, { folder: folder.trim(), quotaMB: Number(quotaMB), expiresAt: expiry })
+      setCreated({ token: result.token, url: result.url })
+      await load()
+    } catch (reason) { setError(reason instanceof Error ? reason.message : t('imgbed.common.error')) }
+    finally { setBusy(false) }
+  }
+  const revoke = async (claim: ImgbedGuestClaim): Promise<void> => {
+    if (!await confirm({ title: t('imgbed.guest_claim.revoke_confirm'), tone: 'danger', confirmLabel: t('imgbed.guest_claim.revoke') })) return
+    setBusy(true)
+    setError('')
+    try {
+      await imgbedRevokeGuestClaim(album.id, claim.tokenPrefix)
+      await load()
+    } catch (reason) { setError(reason instanceof Error ? reason.message : t('imgbed.common.error')) }
+    finally { setBusy(false) }
+  }
+  const copy = async (): Promise<void> => {
+    if (!created) return
+    const ok = await copyText(`${location.origin}${created.url}`)
+    toast({ title: t(ok ? 'imgbed.upload.copied' : 'imgbed.common.error'), tone: ok ? 'success' : 'danger' })
+  }
+  return (
+    <Modal open={open} onClose={onClose} title={t('imgbed.guest_claim.title')} width={720}>
+      <div className="space-y-4">
+        {created ? (
+          <section className="space-y-2 rounded-[var(--r-md)] border border-[var(--accent)] bg-[var(--accent-soft)] p-3" aria-live="polite">
+            <p className="text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{t('imgbed.guest_claim.once')}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input readOnly value={`${location.origin}${created.url}`} aria-label={t('imgbed.guest_claim.url')} className="min-w-0 flex-1" onFocus={(event) => event.currentTarget.select()} />
+              <Button icon={<Copy size={13} />} onClick={() => void copy()}>{t('imgbed.upload.copy')}</Button>
+            </div>
+          </section>
+        ) : null}
+        <form className="grid gap-3 sm:grid-cols-3" onSubmit={(event) => void create(event)}>
+          <label className="space-y-1 sm:col-span-2">
+            <span className="text-[length:var(--text-12)] text-[var(--text-secondary)]">{t('imgbed.guest_claim.folder')}</span>
+            <Input required value={folder} maxLength={255} onChange={(event) => setFolder(event.target.value)} />
+          </label>
+          <label className="space-y-1">
+            <span className="text-[length:var(--text-12)] text-[var(--text-secondary)]">{t('imgbed.guest_claim.quota')}</span>
+            <Input required type="number" min={1} max={1048576} value={quotaMB} onChange={(event) => setQuotaMB(event.target.value)} />
+          </label>
+          <div className="space-y-1 sm:col-span-2">
+            <DatePicker label={t('imgbed.guest_claim.expires')} withTime value={expiresAt} onChange={setExpiresAt} />
+          </div>
+          <div className="flex items-end"><Button type="submit" variant="primary" icon={<Plus size={13} />} loading={busy}>{t('imgbed.guest_claim.create')}</Button></div>
+        </form>
+        {error ? <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{error}</p> : null}
+        {loading ? <LoadingBlock label={t('imgbed.common.loading')} /> : !claims.length ? <Empty art="search" title={t('imgbed.guest_claim.empty')} /> : (
+          <div className="space-y-2">
+            {claims.map((claim) => (
+              <div key={claim.tokenPrefix} className="flex flex-wrap items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-default)] p-3">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="truncate text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">{claim.folder}</p>
+                  <p className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('imgbed.guest_claim.usage', { used: (claim.usedBytes / 1024 / 1024).toFixed(1), quota: (claim.quotaBytes / 1024 / 1024).toFixed(0), files: claim.uploadedFiles })} · {new Date(claim.expiresAt).toLocaleString()}</p>
+                </div>
+                <span className="text-[length:var(--text-12)] text-[var(--text-secondary)]">{t(`imgbed.guest_claim.status.${claim.status}`)}</span>
+                {claim.status === 'active' ? <Button size="sm" variant="danger" loading={busy} onClick={() => void revoke(claim)}>{t('imgbed.guest_claim.revoke')}</Button> : null}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </Modal>
   )
 }
 
@@ -195,7 +375,7 @@ function AlbumEditor({ editor, onClose, onSaved }: { editor: { album: ImgbedAlbu
         {error ? <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{error}</p> : null}
         <label className="block space-y-1">
           <span className="text-[length:var(--text-12)] text-[var(--text-secondary)]">{t('imgbed.settings.name')}</span>
-          <Input autoFocus required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
+          <Input data-autofocus required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
         </label>
         <label className="block space-y-1">
           <span className="text-[length:var(--text-12)] text-[var(--text-secondary)]">{t('imgbed.album.description')}</span>

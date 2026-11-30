@@ -1,23 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronUp, FolderPlus, Lock, Pencil, Plus, Search, Trash2 } from 'lucide-react'
-import { isEmojiIcon, NAV_UNCATEGORIZED, normalizeCategoryName, normalizeIconName, type NavCategory, type NavPasswordMode } from '@shared/nav/model'
-import { NAV_ICON_NAMES } from '@shared/nav/icon-catalog'
+import { NAV_LIMITS, NAV_UNCATEGORIZED, normalizeCategoryName, type NavCategory, type NavPasswordMode } from '@shared/nav/model'
 import { Modal, confirm } from '../../components/overlay'
 import { Button, IconButton } from '../../components/primitives'
 import { Field, Input, Segmented, Select } from '../../components/form'
 import { useUi } from '../../store/ui'
 import { getLocale, t } from '../../lib/i18n'
-import { cn } from '../../lib/cn'
-import { EMOJI_ICON_ENTRIES } from '../../lib/emoji-catalog-data'
-import { searchEmojiIn } from '../../lib/emoji-catalog-core'
 import { usePinyinVersion } from '../../lib/pinyin'
 import { compileQuery, queryMatches } from '../../lib/query-match'
-import { categoryOptions } from './api'
+import { categoryDisplayName, categoryOptions } from './api'
 import { navErrorMessage, navErrorToast } from './errors'
 import { NavIcon } from './nav-icons'
 import { useNavStore } from './nav-store'
+import { IconPicker } from './IconPicker'
 
-const CATEGORY_NAME_LIMIT = 60
 const PASSWORD_MIN_LENGTH = 8
 
 /**
@@ -34,148 +30,6 @@ function nameCollator(): Intl.Collator {
   return collatorCache.collator
 }
 
-type IconTab = 'emoji' | 'lucide'
-
-/**
- * The category icon picker: the curated Lucide set and the emoji catalogue, with one search box
- * narrowing whichever tab is showing. Every tile is a button that names itself, and the current
- * value stays visible above the grid so a pick is confirmed without leaving the form.
- */
-export function IconPicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const [tab, setTab] = useState<IconTab>(() => (isEmojiIcon(value) ? 'emoji' : 'lucide'))
-  const [query, setQuery] = useState('')
-  const pinyinVersion = usePinyinVersion()
-  const normalized = normalizeIconName(value)
-  const emojiEntries = useMemo(
-    () => (query.trim() ? searchEmojiIn(EMOJI_ICON_ENTRIES, query) : EMOJI_ICON_ENTRIES),
-    [query, pinyinVersion],
-  )
-  const lucideNames = useMemo(() => {
-    const needle = query.trim().toLowerCase()
-    return needle ? NAV_ICON_NAMES.filter((name) => name.includes(needle)) : NAV_ICON_NAMES
-  }, [query])
-  const total = tab === 'emoji' ? emojiEntries.length : lucideNames.length
-
-  // One tab stop for the whole grid: a few hundred buttons in the tab ring made the keyboard walk out of
-  // the dialog before reaching the fields below it. Arrows move the cursor inside the grid instead.
-  const gridEntryIndex = tab === 'emoji'
-    ? emojiEntries.findIndex((entry) => entry.char === value)
-    : lucideNames.indexOf(normalized)
-  const roving = (index: number, selected: boolean): number => (selected || index === Math.max(gridEntryIndex, 0) ? 0 : -1)
-
-  function moveWithinGrid(event: React.KeyboardEvent<HTMLDivElement>): void {
-    const step = event.key === 'ArrowRight' || event.key === 'ArrowDown'
-      ? 1
-      : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
-        ? -1
-        : 0
-    if (!step && event.key !== 'Home' && event.key !== 'End') return
-    const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button')]
-    if (!buttons.length) return
-    event.preventDefault()
-    const at = buttons.indexOf(document.activeElement as HTMLButtonElement)
-    const next = event.key === 'Home'
-      ? 0
-      : event.key === 'End'
-        ? buttons.length - 1
-        : Math.min(buttons.length - 1, Math.max(0, (at < 0 ? 0 : at) + step))
-    buttons[next]?.focus()
-  }
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <Segmented<IconTab>
-          label={t('nav.category.icon')}
-          size="sm"
-          value={tab}
-          options={[
-            { value: 'emoji', label: t('nav.icon.emoji') },
-            { value: 'lucide', label: t('nav.icon.lucide') },
-          ]}
-          onChange={setTab}
-        />
-        <Input
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          aria-label={t('nav.icon.search')}
-          placeholder={t('nav.icon.search')}
-          autoComplete="off"
-          spellCheck={false}
-          className="min-w-0 flex-1"
-        />
-      </div>
-      <div className="flex items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2.5 py-1.5">
-        <span className="flex size-6 shrink-0 items-center justify-center rounded-[var(--r-sm)] bg-[var(--bg-surface)]">
-          <NavIcon name={value} size={15} />
-        </span>
-        <span className="text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{t('nav.icon.current')}</span>
-        <span className="min-w-0 flex-1 truncate text-right text-[length:var(--text-12)] text-[var(--text-secondary)]">
-          {isEmojiIcon(value) ? value : normalized}
-        </span>
-      </div>
-      {total === 0 ? (
-        <p className="rounded-[var(--r-md)] border border-[var(--border-subtle)] px-3 py-6 text-center text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">
-          {t('nav.empty_search.title')}
-        </p>
-      ) : (
-        <div
-          role="group"
-          aria-label={tab === 'emoji' ? t('nav.icon.emoji') : t('nav.icon.lucide')}
-          onKeyDown={moveWithinGrid}
-          className="grid max-h-56 grid-cols-[repeat(auto-fill,minmax(2.5rem,1fr))] content-start gap-1 overflow-y-auto rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5"
-        >
-          {tab === 'emoji'
-            ? emojiEntries.map((entry) => {
-                const active = value === entry.char
-                return (
-                  <button
-                    key={entry.char}
-                    type="button"
-                    aria-label={entry.char}
-                    aria-pressed={active}
-                    tabIndex={roving(emojiEntries.findIndex((item) => item.char === entry.char), active)}
-                    title={entry.keys}
-                    onClick={() => onChange(entry.char)}
-                    className={cn(
-                      'flex size-9 items-center justify-center rounded-[var(--r-sm)] text-[length:var(--text-15)] leading-none transition-colors',
-                      active
-                        ? 'bg-[var(--accent-soft)] ring-1 ring-[var(--accent-ring)]'
-                        : 'hover:bg-[var(--bg-hover)]',
-                    )}
-                  >
-                    <span aria-hidden="true">{entry.char}</span>
-                  </button>
-                )
-              })
-            : lucideNames.map((name) => {
-                const active = normalized === name
-                return (
-                  <button
-                    key={name}
-                    type="button"
-                    tabIndex={roving(lucideNames.indexOf(name), active)}
-                    aria-label={name}
-                    aria-pressed={active}
-                    title={name}
-                    onClick={() => onChange(name)}
-                    className={cn(
-                      'flex size-9 items-center justify-center rounded-[var(--r-sm)] transition-colors',
-                      active
-                        ? 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)] ring-1 ring-[var(--accent-ring)]'
-                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
-                    )}
-                  >
-                    <NavIcon name={name} size={17} />
-                  </button>
-                )
-              })}
-        </div>
-      )}
-    </div>
-  )
-}
-
 interface CategoryRowProps {
   category: NavCategory
   count: number
@@ -190,6 +44,7 @@ interface CategoryRowProps {
 }
 
 function CategoryRow({ category, count, first, last, disabled, onEdit, onAddChild, onMoveUp, onMoveDown, onDelete }: CategoryRowProps) {
+  const displayName = categoryDisplayName(category.name, category.kind)
   return (
     <div
       data-nav-category-id={category.id}
@@ -198,7 +53,7 @@ function CategoryRow({ category, count, first, last, disabled, onEdit, onAddChil
       <span className="flex size-6 shrink-0 items-center justify-center rounded-[var(--r-sm)] bg-[var(--bg-inset)] text-[var(--text-secondary)]">
         <NavIcon name={category.icon} size={15} />
       </span>
-      <span className="min-w-0 flex-1 truncate text-[length:var(--text-13)] text-[var(--text-primary)]">{category.name}</span>
+      <span className="min-w-0 flex-1 truncate text-[length:var(--text-13)] text-[var(--text-primary)]">{displayName}</span>
       {category.hasPassword && (
         <Lock size={12} aria-label={t('nav.locked')} role="img" className="shrink-0 text-[var(--text-quaternary)]" />
       )}
@@ -246,6 +101,7 @@ interface EditorState {
   name: string
   icon: string
   passwordMode: NavPasswordMode
+  initialPasswordMode: NavPasswordMode
   password: string
   /** Editing a category that already carries a custom password: a blank field means "keep it". */
   hasCustomPassword: boolean
@@ -258,6 +114,7 @@ const EMPTY_EDITOR: EditorState = {
   name: '',
   icon: 'folder',
   passwordMode: 'none',
+  initialPasswordMode: 'none',
   password: '',
   hasCustomPassword: false,
 }
@@ -275,6 +132,7 @@ interface DeleteState {
 export function CategoryManagerModal({ open, onClose, initialEditId = null, initialParentId, initialDeleteId = null }: { open: boolean; onClose: () => void; initialEditId?: string | null; initialParentId?: string | null; initialDeleteId?: string | null }) {
   const categories = useNavStore((state) => state.categories)
   const links = useNavStore((state) => state.links)
+  const unlocks = useNavStore((state) => state.unlocks)
   const createCategory = useNavStore((state) => state.createCategory)
   const updateCategory = useNavStore((state) => state.updateCategory)
   const deleteCategory = useNavStore((state) => state.deleteCategory)
@@ -355,7 +213,11 @@ export function CategoryManagerModal({ open, onClose, initialEditId = null, init
   function fallbackChoices(target: NavCategory): { value: string; label: string }[] {
     const removed = new Set<string>([target.id])
     for (const child of tree.children.get(target.id) ?? []) removed.add(child.id)
-    return categoryOptions(categories).filter((option) => !removed.has(option.value))
+    return categoryOptions(categories).filter((option) => {
+      if (removed.has(option.value)) return false
+      const category = categories.find((item) => item.id === option.value)
+      return !category?.hasPassword || Boolean(unlocks[category.id])
+    })
   }
 
   function startCreate(parent: NavCategory | null) {
@@ -376,6 +238,7 @@ export function CategoryManagerModal({ open, onClose, initialEditId = null, init
       name: category.name,
       icon: category.icon || 'folder',
       passwordMode: category.passwordMode,
+      initialPasswordMode: category.passwordMode,
       password: '',
       hasCustomPassword: category.passwordMode === 'custom' && category.hasPassword,
     })
@@ -410,7 +273,7 @@ export function CategoryManagerModal({ open, onClose, initialEditId = null, init
   }
 
   const trimmedName = editor ? normalizeCategoryName(editor.name) : ''
-  const nameValid = trimmedName.length > 0 && trimmedName.length <= CATEGORY_NAME_LIMIT
+  const nameValid = trimmedName.length > 0 && trimmedName.length <= NAV_LIMITS.categoryName
   const passwordValid = !editor || editor.passwordMode !== 'custom'
     || editor.password.length >= PASSWORD_MIN_LENGTH
     || (editor.hasCustomPassword && editor.password.length === 0)
@@ -418,12 +281,14 @@ export function CategoryManagerModal({ open, onClose, initialEditId = null, init
 
   async function save() {
     if (!editor || !canSave) return
-    const body: { name: string; icon: string; passwordMode: NavPasswordMode; password?: string } = {
+    const body: { name: string; icon: string; passwordMode?: NavPasswordMode; password?: string } = {
       name: trimmedName,
       icon: editor.icon || 'folder',
-      passwordMode: editor.passwordMode,
     }
-    if (editor.passwordMode === 'custom' && editor.password) body.password = editor.password
+    if (editor.passwordMode !== editor.initialPasswordMode || editor.password) {
+      body.passwordMode = editor.passwordMode
+      if (editor.passwordMode === 'custom' && editor.password) body.password = editor.password
+    }
     setBusy(true)
     try {
       if (editor.id) {
@@ -540,7 +405,7 @@ export function CategoryManagerModal({ open, onClose, initialEditId = null, init
     >
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[150px] flex-1">
+          <div className="relative min-w-[var(--nav-parent-min-width)] flex-1">
             <Search size={13} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[var(--text-quaternary)]" />
             <Input
               value={filter}
@@ -587,7 +452,7 @@ export function CategoryManagerModal({ open, onClose, initialEditId = null, init
                 <Input
                   value={editor.name}
                   onChange={(event) => setEditor((current) => (current ? { ...current, name: event.target.value } : current))}
-                  maxLength={CATEGORY_NAME_LIMIT}
+                  maxLength={NAV_LIMITS.categoryName}
                   required
                   data-autofocus
                 />

@@ -4,11 +4,12 @@
 import type { WebsshSftpEntry } from '@shared/webssh/types'
 import type { SFTPClient } from './client'
 import type { SFTPAttrs, SFTPFileKind } from './types'
-import { formatSftpPermissions, getSftpFileKind } from './types'
+import { formatSftpPermissions, getSftpFileKind, SFTP_OPEN_FLAGS } from './types'
 import {
   WEBSSH_SFTP_MAX_BLOCK_BYTES,
   WEBSSH_SFTP_MAX_DIRECTORY_ENTRIES,
   WEBSSH_SFTP_MAX_FILE_BYTES,
+  WEBSSH_SFTP_PIPELINE_DEPTH,
   WEBSSH_SFTP_WIRE_CHUNK_BYTES,
 } from './limits'
 import { isSafeRemoteName, joinRemotePath } from './paths'
@@ -115,26 +116,76 @@ export async function readFileRange(
   if (requested > WEBSSH_SFTP_MAX_BLOCK_BYTES) throw new SftpOperationError('block_too_large', 'A read block may not exceed 64 MiB')
   const toRead = Math.min(requested, remainingFile)
 
-  const handle = await client.openFile(path, 0x00000001)
-  const chunks: Uint8Array[] = []
+  const handle = await client.openFile(path, SFTP_OPEN_FLAGS.READ)
+  const output = new Uint8Array(toRead)
   let position = offset
   let remaining = toRead
+  let received = 0
   try {
     while (remaining > 0) {
-      const block = Math.min(remaining, WEBSSH_SFTP_WIRE_CHUNK_BYTES)
-      const data = await client.readFile(handle, position, block)
-      if (!data || data.length === 0) break
-      chunks.push(data)
-      position += data.length
-      remaining -= data.length
+      const batch: Array<{ offset: number; length: number }> = []
+      for (let index = 0; index < WEBSSH_SFTP_PIPELINE_DEPTH && remaining > 0; index += 1) {
+        const length = Math.min(remaining, WEBSSH_SFTP_WIRE_CHUNK_BYTES)
+        batch.push({ offset: position, length })
+        position += length
+        remaining -= length
+      }
+      const settled = await Promise.allSettled(batch.map((item) => client.readFile(handle, item.offset, item.length)))
+      const failed = settled.find((result): result is PromiseRejectedResult => result.status === 'rejected')
+      if (failed) throw failed.reason
+      const results = settled.map((result) => (result as PromiseFulfilledResult<Uint8Array | null>).value)
+      let restartAt: number | null = null
+      for (let index = 0; index < results.length; index += 1) {
+        const data = results[index]
+        if (!data || data.length === 0) {
+          remaining = 0
+          break
+        }
+        output.set(data, received)
+        received += data.length
+        if (data.length < batch[index].length) {
+          restartAt = batch[index].offset + data.length
+          break
+        }
+      }
+      if (restartAt !== null) {
+        position = restartAt
+        remaining = toRead - received
+      } else if (remaining === 0) {
+        break
+      }
     }
   } finally {
     await client.closeHandle(handle).catch(() => undefined)
   }
-  return { data: concatChunks(chunks), offset, size, attrs }
+  return { data: received === output.length ? output : output.slice(0, received), offset, size, attrs }
 }
 
-/** Writes exactly `size` bytes from an async chunk source, one 64 KiB SFTP WRITE at a time. */
+export interface SftpUploadPart {
+  readonly key: string
+  readonly size: number
+}
+
+/** Rejects gaps, overlaps and malformed offsets before any remote file is opened. */
+export function validateSftpUploadParts(parts: readonly SftpUploadPart[], prefix: string, size: number): number {
+  if (!Number.isSafeInteger(size) || size < 0) throw new SftpOperationError('invalid_size', 'The upload size is invalid')
+  const sorted = [...parts].sort((left, right) => left.key.localeCompare(right.key))
+  let covered = 0
+  for (const part of sorted) {
+    const partPrefix = `${prefix}parts/`
+    const suffix = part.key.slice(partPrefix.length)
+    if (!part.key.startsWith(partPrefix) || !/^\d{12}$/.test(suffix)) throw new SftpOperationError('upload_incomplete', 'The staged upload has an invalid part')
+    const offset = Number(suffix)
+    if (!Number.isSafeInteger(offset) || offset !== covered || !Number.isSafeInteger(part.size) || part.size <= 0 || offset + part.size > size) {
+      throw new SftpOperationError('upload_incomplete', 'The staged upload does not cover the declared file size')
+    }
+    covered += part.size
+  }
+  if (covered !== size) throw new SftpOperationError('upload_incomplete', 'The staged upload does not cover the declared file size')
+  return covered
+}
+
+/** Writes exactly `size` bytes from an async chunk source through a bounded SFTP pipeline. */
 export async function writeFileChunks(
   client: SFTPClient,
   path: string,
@@ -143,35 +194,58 @@ export async function writeFileChunks(
 ): Promise<void> {
   if (!Number.isSafeInteger(size) || size < 0) throw new SftpOperationError('invalid_size', 'The upload size is invalid')
   if (size > WEBSSH_SFTP_MAX_FILE_BYTES) throw new SftpOperationError('file_too_large', 'The upload exceeds the 2 GiB limit')
-  const handle = await client.openFile(path, 0x00000002 | 0x00000008 | 0x00000010)
+  if (!client.posixRenameSupported) {
+    throw new SftpOperationError('atomic_overwrite_unsupported', 'The SFTP server cannot atomically replace files')
+  }
+  const directory = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) || '/' : '/'
+  const temporaryPath = `${directory === '/' ? '' : directory}/.inkstone-upload-${crypto.randomUUID()}`
+  const handle = await client.openFile(
+    temporaryPath,
+    SFTP_OPEN_FLAGS.WRITE | SFTP_OPEN_FLAGS.CREATE | SFTP_OPEN_FLAGS.TRUNCATE | SFTP_OPEN_FLAGS.EXCLUSIVE,
+  )
   let written = 0
+  let closed = false
+  const close = async () => {
+    if (closed) return
+    closed = true
+    await client.closeHandle(handle)
+  }
+  const removeTemporary = async () => {
+    try {
+      await client.removeFile(temporaryPath)
+    } catch (error) {
+      console.warn('[inkstone] Could not remove temporary SFTP upload:', error)
+    }
+  }
   try {
+    const pending: Array<Promise<{ error?: unknown }>> = []
+    const flush = async () => {
+      const results = await Promise.all(pending.splice(0))
+      const failed = results.find((result) => 'error' in result)
+      if (failed) throw failed.error
+    }
     for await (const chunk of chunks) {
       let offset = 0
       while (offset < chunk.length) {
         const block = chunk.subarray(offset, offset + WEBSSH_SFTP_WIRE_CHUNK_BYTES)
         if (written + block.length > size) throw new SftpOperationError('size_mismatch', 'The upload is larger than the declared size')
-        await client.writeFile(handle, written, block)
+        pending.push(client.writeFile(handle, written, block).then(() => ({}), (error: unknown) => ({ error })))
         written += block.length
         offset += block.length
+        if (pending.length >= WEBSSH_SFTP_PIPELINE_DEPTH) await flush()
       }
     }
+    await flush()
     if (written !== size) throw new SftpOperationError('size_mismatch', 'The upload is shorter than the declared size')
-    await client.closeHandle(handle)
+    await close()
+    await client.rename(temporaryPath, path, true)
   } catch (error) {
-    await client.closeHandle(handle).catch(() => undefined)
+    try {
+      await close()
+    } catch (closeError) {
+      console.warn('[inkstone] Could not close temporary SFTP upload:', closeError)
+    }
+    await removeTemporary()
     throw error
   }
-}
-
-function concatChunks(chunks: Uint8Array[]): Uint8Array {
-  let total = 0
-  for (const chunk of chunks) total += chunk.length
-  const output = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    output.set(chunk, offset)
-    offset += chunk.length
-  }
-  return output
 }

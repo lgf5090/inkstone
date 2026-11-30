@@ -15,6 +15,7 @@ import type { WebsshHost, WebsshProvider } from '@shared/webssh/types'
 import { providerDefinition, providerShort } from '@shared/webssh/providers'
 import { t } from '../../lib/i18n'
 import { cn } from '../../lib/cn'
+import { providerBrandIcon } from './provider-brand-icons'
 
 export function providerText(id: string, providers: readonly WebsshProvider[]): string {
   const custom = providers.find((provider) => provider.id === id)
@@ -101,6 +102,7 @@ export function HostIcon({
   const color = custom?.color || providerDefinition(host.provider).color
   const short = providerShort(host.provider, custom?.label)
   const glyphSize = Math.max(10, size - 6)
+  const brandIcon = custom ? null : providerBrandIcon(host.provider)
 
   if (host.iconKind === 'image' && host.iconUrl && !imageFailed) {
     return (
@@ -137,6 +139,27 @@ export function HostIcon({
       >
         {host.iconValue}
       </span>
+    )
+  }
+  if (brandIcon) {
+    return (
+      <span
+        aria-hidden="true"
+        className={cn('flex shrink-0 items-center justify-center rounded-[var(--r-xs)] bg-[var(--bg-inset)]', className)}
+        style={{
+          width: size,
+          height: size,
+          maskImage: `url("${brandIcon}")`,
+          WebkitMaskImage: `url("${brandIcon}")`,
+          maskRepeat: 'no-repeat',
+          WebkitMaskRepeat: 'no-repeat',
+          maskPosition: 'center',
+          WebkitMaskPosition: 'center',
+          maskSize: 'contain',
+          WebkitMaskSize: 'contain',
+          backgroundColor: color,
+        }}
+      />
     )
   }
   return (

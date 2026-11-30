@@ -29,7 +29,7 @@ describe('navigation unlock store', () => {
 
   async function unlockMany(count: number): Promise<void> {
     for (let index = 0; index < count; index += 1) {
-      const expiresAt = 1_000_000 + index * 1_000
+      const expiresAt = Date.now() + 1_000_000 + index * 1_000
       vi.spyOn(navApi, 'unlockCategory').mockResolvedValue({ token: `token-${index}`, expiresAt })
       vi.spyOn(navApi, 'bootstrap').mockResolvedValue(BOOTSTRAP)
       await useNavStore.getState().unlock(`cat-${index}`, 'password')
@@ -58,6 +58,47 @@ describe('navigation unlock store', () => {
     vi.setSystemTime(new Date(9000))
     await useNavStore.getState().load(true)
     expect(useNavStore.getState().unlocks['cat-x']).toBeUndefined()
+  })
+
+  it('sends unlock tokens with every category write', async () => {
+    const token = 'category-token'
+    useNavStore.setState({ unlocks: { locked: { token, expiresAt: Date.now() + 60_000 } } })
+    vi.spyOn(navApi, 'bootstrap').mockResolvedValue(BOOTSTRAP)
+    const create = vi.spyOn(navApi, 'createCategory').mockResolvedValue({ category: { id: 'new', name: 'New', icon: 'folder', parentId: null, hasPassword: false, passwordMode: 'none', sortOrder: 0, createdAt: 0 } })
+    const update = vi.spyOn(navApi, 'updateCategory').mockResolvedValue({ category: { id: 'locked', name: 'Locked', icon: 'folder', parentId: null, hasPassword: true, passwordMode: 'custom', sortOrder: 0, createdAt: 0 } })
+    const remove = vi.spyOn(navApi, 'deleteCategory').mockResolvedValue({ ok: true })
+    const order = vi.spyOn(navApi, 'orderCategories').mockResolvedValue({ ok: true })
+
+    await useNavStore.getState().createCategory({ name: 'New' })
+    await useNavStore.getState().updateCategory('locked', { name: 'Renamed' })
+    await useNavStore.getState().deleteCategory('locked', 'fallback')
+    await useNavStore.getState().reorderCategories(null, ['locked'])
+
+    expect(create).toHaveBeenCalledWith({ name: 'New' }, [token])
+    expect(update).toHaveBeenCalledWith('locked', { name: 'Renamed' }, [token])
+    expect(remove).toHaveBeenCalledWith('locked', 'fallback', [token])
+    expect(order).toHaveBeenCalledWith(null, ['locked'], [token])
+  })
+
+  it('ignores a stale bootstrap from the previous account', async () => {
+    let resolveA: ((value: NavBootstrap) => void) | undefined
+    let resolveB: ((value: NavBootstrap) => void) | undefined
+    vi.spyOn(navApi, 'bootstrap')
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveA = resolve }))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveB = resolve }))
+    const first = useNavStore.getState().load(true)
+    useSession.setState({ user: { ...USER, id: 'user-2', username: 'user-2' } })
+    const second = useNavStore.getState().load(true)
+    resolveB?.({ ...BOOTSTRAP, counts: { total: 2, byCategory: {} }, links: [
+      { id: 'b', title: 'B', url: 'https://b.example.com/', icon: null, description: null, categoryId: 'cat', tags: [], pinned: false, pinnedOrder: 0, sortOrder: 0, createdAt: 0, updatedAt: 0 },
+    ] })
+    await second
+    resolveA?.({ ...BOOTSTRAP, counts: { total: 1, byCategory: {} }, links: [
+      { id: 'a', title: 'A', url: 'https://a.example.com/', icon: null, description: null, categoryId: 'cat', tags: [], pinned: false, pinnedOrder: 0, sortOrder: 0, createdAt: 0, updatedAt: 0 },
+    ] })
+    await first
+    expect(useNavStore.getState().links.map((link) => link.title)).toEqual(['B'])
+    expect(useNavStore.getState().counts.total).toBe(2)
   })
 
   it('ignores entries left by the older token-only format', async () => {

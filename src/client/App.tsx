@@ -24,6 +24,7 @@ import { NoteLockPasswordHost } from './features/notes/note-lock-actions'
 import { useUi } from './store/ui'
 import { attachmentInsertMarkdown } from './features/attachment-hub/attachment-insert'
 import type { HubAttachmentWithUsage } from '@shared/attachment-hub'
+import { isImgbedHelpPath, isImgbedPublicPath } from './features/imgbed/help/routes'
 
 const AppTabHost = lazy(() =>
   import('./features/shell/AppTabHost').then((module) => ({ default: module.AppTabHost })),
@@ -51,6 +52,9 @@ const WebsshReplayPage = lazy(() =>
 )
 const ImgbedPublicApp = lazy(() =>
   import('./features/imgbed/public/PublicApp').then((module) => ({ default: module.ImgbedPublicApp })),
+)
+const HelpApp = lazy(() =>
+  import('./features/imgbed/help/HelpApp').then((module) => ({ default: module.HelpApp })),
 )
 const DriveRequestPage = lazy(() =>
   import('./features/clouddrive/public').then((module) => ({ default: module.DriveRequestPage })),
@@ -173,7 +177,8 @@ export function App() {
   const [isPresenter] = useState(() => new URLSearchParams(location.search).has('presenter'))
   const [memoSurface] = useState(() => classifyMemoSurface(location.pathname))
   const memoAlwaysPublic = memoSurface.kind === 'public'
-  const [imgbedPublic] = useState(() => /^\/imgbed\/(?:browse|share|album|guest)(\/|$)/.test(location.pathname))
+  const [imgbedPublic] = useState(() => isImgbedPublicPath(location.pathname))
+  const [imgbedHelp] = useState(() => isImgbedHelpPath(location.pathname))
   const [driveShareSlug] = useState(() => {
     const match = /^\/d\/([A-Za-z0-9_-]{20})\/?$/.exec(location.pathname)
     return match?.[1] ?? null
@@ -263,6 +268,20 @@ export function App() {
         <ErrorBoundary>
           <Suspense fallback={<PageFallback />}>
             <DriveSharePage slug={driveShareSlug} />
+          </Suspense>
+        </ErrorBoundary>
+        <Toaster />
+        <UpdateCard />
+      </>
+    )
+  }
+
+  if (imgbedHelp) {
+    return (
+      <>
+        <ErrorBoundary>
+          <Suspense fallback={<PageFallback />}>
+            <HelpApp />
           </Suspense>
         </ErrorBoundary>
         <Toaster />

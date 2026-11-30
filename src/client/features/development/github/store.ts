@@ -16,11 +16,12 @@ import type {
   SavedGithubRepo,
 } from '@shared/development/github/types'
 import { useUi } from '../../../store/ui'
+import { useSession } from '../../../store/session'
 import { t } from '../../../lib/i18n'
 import { githubApi } from './api'
-import { clearGithubCache } from './cache'
+import { clearGithubCache, setGithubCacheUserId } from './cache'
 import { collectTagDescendants } from './lib/tags'
-import { loadActiveAccountId, saveActiveAccountId } from './prefs'
+import { clearGithubSessionStorage, loadActiveAccountId, saveActiveAccountId } from './prefs'
 
 export type GithubLoadStatus = 'idle' | 'loading' | 'ready' | 'error'
 
@@ -49,7 +50,7 @@ export interface GithubStore {
   deleteTag: (id: string) => Promise<void>
   upsertGistTag: (tag: GithubTag) => Promise<void>
   deleteGistTag: (id: string) => Promise<void>
-  upsertRepo: (repo: SavedGithubRepo) => Promise<void>
+  upsertRepo: (repo: SavedGithubRepo) => Promise<boolean>
   deleteRepo: (id: string) => Promise<void>
   batchDeleteRepos: (ids: string[]) => Promise<void>
   batchUpdateRepos: (ids: string[], patch: RepoBatchPatch) => Promise<void>
@@ -72,17 +73,40 @@ export interface GithubStore {
 
 type CollectionKey = 'tags' | 'repos' | 'collections' | 'gistTags' | 'gists' | 'mirrors' | 'accounts' | 'apps'
 
+const COLLECTION_KEYS: readonly CollectionKey[] = ['tags', 'repos', 'collections', 'gistTags', 'gists', 'mirrors', 'accounts', 'apps']
 const DEFAULT_CAPABILITIES: GithubCapabilities = { exports: false }
 const MAX_LOAD_PAGES = 50
 const writeQueues = new Map<string, Promise<void>>()
+const revisions = new Map<CollectionKey, number>()
+let revisionSequence = 0
+let writeEpoch = 0
 let loadPromise: Promise<void> | null = null
 let bootstrapSequence = 0
 
-function enqueue<T>(key: string, task: () => Promise<T>): Promise<T> {
+class GithubSessionChangedError extends Error {}
+
+function bump(collection: CollectionKey): number {
+  revisionSequence += 1
+  revisions.set(collection, revisionSequence)
+  return revisionSequence
+}
+
+function isCurrent(collection: CollectionKey, revision: number): boolean {
+  return revisions.get(collection) === revision
+}
+
+function enqueue<T>(key: string, task: () => Promise<T>, onStale?: () => T): Promise<T> {
+  const epoch = writeEpoch
+  const run = (): Promise<T> => {
+    if (epoch !== writeEpoch) {
+      return onStale ? Promise.resolve().then(onStale) : Promise.resolve(undefined as T)
+    }
+    return task()
+  }
   const previous = writeQueues.get(key) ?? Promise.resolve()
-  const next = previous.then(task, task)
+  const next = previous.then(run, run)
   const tracked = next.then(() => undefined, (error) => {
-    console.warn('[inkstone] GitHub write queue failed:', error)
+    if (!(error instanceof GithubSessionChangedError)) console.warn('[inkstone] GitHub write queue failed:', error)
   })
   writeQueues.set(key, tracked)
   void tracked.finally(() => {
@@ -96,6 +120,7 @@ function errorText(error: unknown): string {
 }
 
 function notifyFailure(error: unknown): void {
+  if (error instanceof GithubSessionChangedError) return
   const description = errorText(error)
   useUi.getState().toast({
     title: t('development.github.errors.unknown'),
@@ -171,17 +196,6 @@ function applyGistMeta(gist: SavedGist, patch: GistMetaPatch): SavedGist {
 }
 
 export const useGithubStore = create<GithubStore>((set, get) => {
-  const revisions = new Map<CollectionKey, number>()
-
-  const bump = (collection: CollectionKey): number => {
-    const next = (revisions.get(collection) ?? 0) + 1
-    revisions.set(collection, next)
-    return next
-  }
-
-  const isCurrent = (collection: CollectionKey, revision: number): boolean =>
-    revisions.get(collection) === revision
-
   const reloadCollection = async (collection: CollectionKey): Promise<void> => {
     switch (collection) {
       case 'tags':
@@ -229,6 +243,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
 
   const applyBootstrap = (data: GithubBootstrap, sequence: number): void => {
     if (sequence !== bootstrapSequence) return
+    for (const collection of COLLECTION_KEYS) bump(collection)
     const accounts = data.accounts ?? []
     const current = get().activeAccountId
     const activeAccountId = accounts.some((account) => account.id === current)
@@ -292,7 +307,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
       if (get().status === 'ready') return
       if (loadPromise) return loadPromise
       const pending = runBootstrap().finally(() => {
-        loadPromise = null
+        if (loadPromise === pending) loadPromise = null
       })
       loadPromise = pending
       return pending
@@ -344,7 +359,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
       const next = { ...tag, updatedAt: Date.now() }
       const revision = bump('tags')
       set((state) => ({ tags: upsertById(state.tags, next) }))
-      await enqueue(`tag:${tag.id}`, async () => {
+      await enqueue('tags', async () => {
         try {
           const saved = await githubApi.upsertTag(next)
           if (isCurrent('tags', revision)) set((state) => ({ tags: upsertById(state.tags, saved) }))
@@ -363,7 +378,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
         tags: state.tags.filter((tag) => !removed.has(tag.id)),
         repos: stripTags(state.repos, removed),
       }))
-      await enqueue(`tag:${id}`, async () => {
+      await enqueue('tags', async () => {
         try {
           await githubApi.deleteTag(id)
         } catch (error) {
@@ -380,7 +395,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
       const next = { ...tag, updatedAt: Date.now() }
       const revision = bump('gistTags')
       set((state) => ({ gistTags: upsertById(state.gistTags, next) }))
-      await enqueue(`gist-tag:${tag.id}`, async () => {
+      await enqueue('gistTags', async () => {
         try {
           const saved = await githubApi.upsertGistTag(next)
           if (isCurrent('gistTags', revision)) set((state) => ({ gistTags: upsertById(state.gistTags, saved) }))
@@ -399,7 +414,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
         gistTags: state.gistTags.filter((tag) => !removed.has(tag.id)),
         gists: stripTags(state.gists, removed),
       }))
-      await enqueue(`gist-tag:${id}`, async () => {
+      await enqueue('gistTags', async () => {
         try {
           await githubApi.deleteGistTag(id)
         } catch (error) {
@@ -416,15 +431,17 @@ export const useGithubStore = create<GithubStore>((set, get) => {
       const next = { ...repo, updatedAt: Date.now() }
       const revision = bump('repos')
       set((state) => ({ repos: upsertById(state.repos, next) }))
-      await enqueue(`repo:${repo.id}`, async () => {
+      return enqueue('repos', async () => {
         try {
           const saved = await githubApi.upsertRepo(next)
           if (isCurrent('repos', revision)) set((state) => ({ repos: upsertById(state.repos, saved) }))
+          return true
         } catch (error) {
           notifyFailure(error)
           if (isCurrent('repos', revision)) await reconcile(['repos'])
+          return false
         }
-      })
+      }, () => false)
     },
 
     deleteRepo: async (id) => {
@@ -436,7 +453,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
         repos: state.repos.filter((repo) => repo.id !== id),
         collections: stripRepoIdsFromCollections(state.collections, new Set([id])),
       }))
-      await enqueue(`repo:${id}`, async () => {
+      await enqueue('repos', async () => {
         try {
           await githubApi.deleteRepo(id)
           if (removed) {
@@ -473,7 +490,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
         repos: state.repos.filter((repo) => !removed.has(repo.id)),
         collections: stripRepoIdsFromCollections(state.collections, removed),
       }))
-      await enqueue('repos:batch', async () => {
+      await enqueue('repos', async () => {
         try {
           await githubApi.batchDeleteRepos(Array.from(removed))
         } catch (error) {
@@ -490,7 +507,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
       const next = { ...collection, updatedAt: Date.now() }
       const revision = bump('collections')
       set((state) => ({ collections: upsertCollectionById(state.collections, next) }))
-      await enqueue(`collection:${collection.id}`, async () => {
+      await enqueue('collections', async () => {
         try {
           const saved = await githubApi.upsertCollection(next)
           if (isCurrent('collections', revision)) {
@@ -506,7 +523,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
     deleteCollection: async (id) => {
       const revision = bump('collections')
       set((state) => ({ collections: state.collections.filter((collection) => collection.id !== id) }))
-      await enqueue(`collection:${id}`, async () => {
+      await enqueue('collections', async () => {
         try {
           await githubApi.deleteCollection(id)
         } catch (error) {
@@ -523,7 +540,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
       set((state) => ({
         repos: state.repos.map((repo) => (targets.has(repo.id) ? applyBatchPatch(repo, patch) : repo)),
       }))
-      await enqueue('repos:batch', async () => {
+      await enqueue('repos', async () => {
         try {
           await githubApi.batchUpdateRepos(Array.from(targets), patch)
         } catch (error) {
@@ -537,7 +554,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
       const next = { ...gist, updatedAt: Date.now() }
       const revision = bump('gists')
       set((state) => ({ gists: upsertById(state.gists, next) }))
-      await enqueue(`gist:${gist.id}`, async () => {
+      await enqueue('gists', async () => {
         try {
           const saved = await githubApi.upsertGist(next)
           if (isCurrent('gists', revision)) set((state) => ({ gists: upsertById(state.gists, saved) }))
@@ -552,7 +569,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
       const removed = get().gists.find((gist) => gist.id === id) ?? null
       const revision = bump('gists')
       set((state) => ({ gists: state.gists.filter((gist) => gist.id !== id) }))
-      await enqueue(`gist:${id}`, async () => {
+      await enqueue('gists', async () => {
         try {
           await githubApi.deleteGist(id)
           if (removed) {
@@ -576,7 +593,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
     patchGist: async (id, patch) => {
       const revision = bump('gists')
       set((state) => ({ gists: state.gists.map((gist) => (gist.id === id ? applyGistMeta(gist, patch) : gist)) }))
-      await enqueue(`gist:${id}`, async () => {
+      await enqueue('gists', async () => {
         try {
           const saved = await githubApi.patchSavedGist(id, patch)
           if (isCurrent('gists', revision)) {
@@ -598,7 +615,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
       if (removed.size === 0) return
       const revision = bump('gists')
       set((state) => ({ gists: state.gists.filter((gist) => !removed.has(gist.id)) }))
-      await enqueue('gists:batch', async () => {
+      await enqueue('gists', async () => {
         try {
           await githubApi.batchDeleteGists(Array.from(removed))
         } catch (error) {
@@ -615,7 +632,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
       set((state) => ({
         gists: state.gists.map((gist) => (targets.has(gist.id) ? applyBatchPatch(gist, patch) : gist)),
       }))
-      await enqueue('gists:batch', async () => {
+      await enqueue('gists', async () => {
         try {
           await githubApi.batchUpdateGists(Array.from(targets), patch)
         } catch (error) {
@@ -666,6 +683,8 @@ export const useGithubStore = create<GithubStore>((set, get) => {
           if (isCurrent('accounts', revision)) await reconcile(['accounts'])
           throw error
         }
+      }, () => {
+        throw new GithubSessionChangedError()
       })
     },
 
@@ -714,22 +733,82 @@ export const useGithubStore = create<GithubStore>((set, get) => {
         try {
           await githubApi.deleteApp(id)
         } catch (error) {
-          notifyFailure(error)
           if (isCurrent('apps', revision)) await reconcile(['apps'])
+          throw error
         }
       })
     },
 
     checkApps: async (ids) => {
+      const revision = bump('apps')
       return enqueue('apps', async () => {
         const result = await githubApi.checkApps(ids)
-        set((state) => {
-          const byId = new Map(state.apps.map((app) => [app.id, app]))
-          for (const app of result.apps) byId.set(app.id, app)
-          return { apps: Array.from(byId.values()) }
-        })
+        if (isCurrent('apps', revision)) {
+          set((state) => {
+            const byId = new Map(state.apps.map((app) => [app.id, app]))
+            for (const app of result.apps) byId.set(app.id, app)
+            return { apps: Array.from(byId.values()) }
+          })
+        }
         return result
+      }, () => {
+        throw new GithubSessionChangedError()
       })
     },
   }
 })
+
+export function clearGithubSessionState(): void {
+  bootstrapSequence += 1
+  loadPromise = null
+  writeEpoch += 1
+  writeQueues.clear()
+  for (const collection of COLLECTION_KEYS) bump(collection)
+  clearGithubCache()
+  clearGithubSessionStorage()
+  useGithubStore.setState({
+    status: 'idle',
+    error: null,
+    tags: [],
+    repos: [],
+    collections: [],
+    gistTags: [],
+    gists: [],
+    mirrors: [],
+    accounts: [],
+    apps: [],
+    activeAccountId: null,
+    capabilities: DEFAULT_CAPABILITIES,
+    repoTotal: 0,
+    gistTotal: 0,
+    truncatedRepos: false,
+    truncatedGists: false,
+  })
+}
+
+let observedUserId: string | null | undefined
+
+function applySessionUser(userId: string | null): void {
+  if (observedUserId === undefined) {
+    observedUserId = userId
+    setGithubCacheUserId(userId)
+    return
+  }
+  if (observedUserId === userId) return
+  observedUserId = userId
+  setGithubCacheUserId(userId)
+  clearGithubSessionState()
+}
+
+if (typeof window !== 'undefined') {
+  applySessionUser(useSession.getState().user?.id ?? null)
+  useSession.subscribe((state, previous) => {
+    const userId = state.user?.id ?? null
+    if (userId !== (previous.user?.id ?? null)) applySessionUser(userId)
+  })
+  window.addEventListener('inkstone:session-cleared', () => {
+    observedUserId = null
+    setGithubCacheUserId(null)
+    clearGithubSessionState()
+  })
+}

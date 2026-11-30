@@ -26,10 +26,9 @@ import {
 import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
 import { sha256Hex } from '../lib/encoding'
-import { decryptMusicCookie } from '../lib/crypto'
+import { musicProviderFor } from './providers/account'
 import { AssistantStore } from '../assistant/store'
 import { OneShotError, runOneShot } from '../assistant/one-shot'
-import { createNeteaseProvider } from './providers/netease/client'
 import { MusicProviderError } from './providers/types'
 import { MusicStore } from './store'
 
@@ -52,18 +51,7 @@ async function lyricDocument(
 ): Promise<MusicLyric> {
   const cached = await store.getLyric(trackKey)
   if (cached) return cached
-  const stored = await store.getAccountCookie('netease')
-  let cookie: string | undefined
-  if (stored) {
-    try {
-      cookie = (await decryptMusicCookie(env, store.userId, stored)) ?? undefined
-    } catch (error) {
-      // Anonymous reads still reach the public catalogue; a vault problem must not make the reader
-      // believe the track has no lyric.
-      console.warn('[inkstone] Music account cookie could not be decrypted; reading lyrics anonymously:', error)
-    }
-  }
-  const provider = createNeteaseProvider({ cookie, upstreamBaseUrl: env.MUSIC_UPSTREAM_API })
+  const provider = await musicProviderFor(env, store.userId)
   try {
     const payload = await provider.lyrics(providerId)
     if (!payload.lyric) {
@@ -145,7 +133,11 @@ function oneShotError(error: unknown): ApiError {
 
 export async function translateMusicLyrics(input: TranslateMusicLyricsInput): Promise<MusicAiTranslateResponse> {
   const store = new MusicStore(input.env.DB, input.userId)
-  const track = await store.getTrack(input.trackId) ?? await store.findTrack('netease', input.trackId)
+  const localTrack = await store.getTrack(input.trackId) ?? await store.findTrack('netease', input.trackId)
+  const access = localTrack ? { ownerId: input.userId } : await store.resolveTrackAccess(input.trackId)
+  if (!access) throw ApiError.notFound('That track does not exist')
+  const trackStore = access.ownerId === input.userId ? store : new MusicStore(input.env.DB, access.ownerId)
+  const track = await trackStore.getTrack(input.trackId) ?? await trackStore.findTrack('netease', input.trackId)
   if (!track) throw ApiError.notFound('That track does not exist')
   if (track.provider !== 'netease') throw ApiError.notFound('No lyrics are available for this track')
   const trackKey = musicTrackKey(track.provider, track.providerId)

@@ -259,7 +259,7 @@ export function AppsView({
                     >{app.fullName}</a>
                     <span className="text-[length:var(--text-10)] text-[var(--text-quaternary)]">{platformLabel(app.platform)}</span>
                     <StatusBadge app={app} />
-                    <span className="ml-auto flex shrink-0 items-center gap-0.5 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
+                    <span className="github-row-actions ml-auto flex shrink-0 items-center gap-0.5">
                       <RowMenu app={app} onPatch={(patch) => onPatch(app, patch)} />
                       <IconButton label={t('development.github.apps.check_one')} size="sm" disabled={checking} onClick={() => onCheck([app.id])}><RefreshCw size={12} /></IconButton>
                       <IconButton label={t('development.github.apps.remove')} size="sm" onClick={() => void remove(app)}><Trash2 size={12} /></IconButton>

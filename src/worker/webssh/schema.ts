@@ -295,6 +295,31 @@ export const WEBSSH_SESSION_REGION_STATEMENTS: readonly string[] = [
   `ALTER TABLE webssh_sessions ADD COLUMN region TEXT NOT NULL DEFAULT ''`,
 ]
 
+/** One-way cleanup for soft-deleted secrets plus the single-active-key invariant. */
+export const WEBSSH_SECRET_LIFECYCLE_STATEMENTS: readonly string[] = [
+  `UPDATE webssh_credentials
+      SET password_ciphertext = ''
+    WHERE deleted_at IS NOT NULL AND password_ciphertext <> ''`,
+  `UPDATE webssh_keys
+      SET private_key_ciphertext = '', passphrase_ciphertext = '',
+          fingerprint = 'deleted:' || id
+    WHERE deleted_at IS NOT NULL
+      AND (private_key_ciphertext <> '' OR passphrase_ciphertext <> '' OR fingerprint NOT LIKE 'deleted:%')`,
+  `UPDATE webssh_host_keys AS older
+      SET revoked_at = older.trusted_at
+    WHERE older.trusted_at IS NOT NULL AND older.revoked_at IS NULL
+      AND EXISTS (
+        SELECT 1 FROM webssh_host_keys AS newer
+         WHERE newer.user_id = older.user_id AND newer.host_id = older.host_id
+           AND newer.trusted_at IS NOT NULL AND newer.revoked_at IS NULL
+           AND (newer.trusted_at > older.trusted_at
+                OR (newer.trusted_at = older.trusted_at AND newer.fingerprint > older.fingerprint))
+      )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_webssh_host_keys_one_trusted
+     ON webssh_host_keys(user_id, host_id)
+     WHERE trusted_at IS NOT NULL AND revoked_at IS NULL`,
+]
+
 export const WEBSSH_FORWARD_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS webssh_forward_rules (
     user_id TEXT NOT NULL,

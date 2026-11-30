@@ -83,7 +83,7 @@ export interface GithubAccountView {
 }
 
 export const DEFAULT_GITHUB_MIRRORS: GithubMirrorSource[] = [
-  { id: 'gh-proxy', name: 'gh-proxy', url: 'https://gh-proxy.com', enabled: true, createdAt: 0 },
+  { id: 'github', name: 'GitHub', url: '', enabled: true, createdAt: 0 },
 ]
 
 export interface GithubReleaseAsset {
@@ -94,6 +94,8 @@ export interface GithubReleaseAsset {
   size: number
   downloadUrl: string
   downloadCount: number
+  digest: string | null
+  state: string
 }
 
 export interface GithubRelease {
@@ -162,7 +164,7 @@ export const GITHUB_ALL_VIEW = 'all'
 export const GITHUB_PINNED_VIEW = 'pinned'
 export const GITHUB_FAV_VIEW = 'favorited'
 export const GITHUB_PER_PAGE = 25
-export const GIST_REMOTE_PER_PAGE = 30
+export const GIST_REMOTE_PER_PAGE = 10
 export const GITHUB_COLLECTION_VIEW_PREFIX = 'collection:'
 
 export interface GithubPrefs {
@@ -207,6 +209,7 @@ export interface GithubSearchParams {
 
 export interface GithubSearchResult {
   total: number
+  incomplete: boolean
   items: GithubRepo[]
 }
 
@@ -238,6 +241,7 @@ export interface GistItem {
   owner: { login: string; avatarUrl: string } | null
   files: GistFile[]
   fileCount: number
+  truncated?: boolean
   createdAt: string
   updatedAt: string
 }
@@ -407,6 +411,7 @@ export interface GithubDiscoverResult {
   perPage: number
   total: number
   hasNext: boolean
+  incomplete: boolean
   items: GithubDiscoverItem[]
   verified: boolean
   checked: number

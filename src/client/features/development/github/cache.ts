@@ -32,9 +32,11 @@ interface CacheEntry {
 
 const cache = new Map<string, CacheEntry>()
 let cacheBytes = 0
+let cacheEpoch = 0
+let cacheUserId: string | null = null
 
-function cacheKey(...parts: (string | number)[]): string {
-  return JSON.stringify(parts)
+function cacheKey(...parts: (string | number | null)[]): string {
+  return JSON.stringify([cacheUserId, cacheEpoch, ...parts])
 }
 
 function estimateBytes(data: unknown): number {
@@ -78,8 +80,15 @@ function writeCache(key: string, data: unknown): void {
 }
 
 export function clearGithubCache(): void {
+  cacheEpoch += 1
   cache.clear()
   cacheBytes = 0
+}
+
+export function setGithubCacheUserId(userId: string | null): void {
+  if (cacheUserId === userId) return
+  cacheUserId = userId
+  clearGithubCache()
 }
 
 export interface GithubQuery<T> {
@@ -132,14 +141,15 @@ function useGithubQuery<T>(
     controllerRef.current?.abort()
     const controller = new AbortController()
     controllerRef.current = controller
+    const epoch = cacheEpoch
     setState({ data: cached ?? null, loading: true, error: null })
     try {
       const data = await loadRef.current(controller.signal)
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted || epoch !== cacheEpoch) return
       writeCache(key, data)
       setState({ data, loading: false, error: null })
     } catch (error) {
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted || epoch !== cacheEpoch) return
       setState({ data: cached ?? null, loading: false, error: asError(error) })
     } finally {
       if (controllerRef.current === controller) controllerRef.current = null
@@ -227,7 +237,7 @@ export function useRemoteGists(
     githubApi.remoteGists(type, username, page, accountId, signal))
 }
 
-export function useGistDetailRemote(id: string | null | undefined): GithubQuery<GistItem> {
-  const key = id ? cacheKey('gist-detail', id) : null
-  return useGithubQuery(key, DETAIL_TTL_MS, Boolean(id), (signal) => githubApi.gistDetail(id!, signal))
+export function useGistDetailRemote(id: string | null | undefined, accountId?: string | null): GithubQuery<GistItem> {
+  const key = id ? cacheKey('gist-detail', id, accountId ?? '') : null
+  return useGithubQuery(key, DETAIL_TTL_MS, Boolean(id), (signal) => githubApi.gistDetail(id!, accountId, signal))
 }

@@ -6,13 +6,15 @@ import {
   normalizeCategoryName,
   normalizeIconName,
   normalizeLinkUrl,
+  semanticUrlKey,
   type NavCategory,
   type NavLink,
   type NavVisit,
 } from '@shared/nav/model'
 import type { ToolContext } from '../assistant/tool-contract'
 import { resolveUnlockedCategoryIds } from './access'
-import { NavStore, hiddenCategories, visibleLinks } from './store'
+import { NavStore } from './store'
+import { hiddenCategories, visibleLinks } from './selectors'
 
 export class NavToolError extends Error {
   constructor(message: string) {
@@ -55,13 +57,12 @@ export function navResolveCategory(ref: unknown, scope: NavToolScope): NavCatego
   const byId = isNavId(value) ? scope.categories.find((category) => category.id === value) : undefined
   const name = normalizeCategoryName(value).toLowerCase()
   const byName = scope.categories.filter((category) => category.name.toLowerCase() === name)
-  const category = byId ?? (byName.length === 1 ? byName[0] : undefined)
-  if (!category) {
-    if (byName.length > 1) throw new NavToolError(`Several categories are named "${value}". Use one of these ids: ${byName.map((item) => `${item.id} (${item.name})`).join(', ')}.`)
-    throw new NavToolError(`No category matches "${value}".`)
+  if (byId && !isHidden(scope, byId.id)) return byId
+  if (!byId && byName.length === 1 && !isHidden(scope, byName[0]!.id)) return byName[0]!
+  if (byName.length > 1 && byName.every((category) => !isHidden(scope, category.id))) {
+    throw new NavToolError(`Several categories are named "${value}". Use one of these ids: ${byName.map((item) => `${item.id} (${item.name})`).join(', ')}.`)
   }
-  if (isHidden(scope, category.id)) throw new NavToolError(`"${category.name}" is protected. Unlock it in the navigation app before reading or changing its links.`)
-  return category
+  throw new NavToolError(`No category matches "${value}".`)
 }
 
 export function navVisibleLink(ref: unknown, scope: NavToolScope): NavLink {
@@ -181,9 +182,9 @@ export async function navGetLink(args: Record<string, unknown>, scope: NavToolSc
 export async function navFindDuplicates(scope: NavToolScope): Promise<Record<string, unknown>> {
   const groups = new Map<string, NavLink[]>()
   for (const link of scope.visible) {
-    const group = groups.get(link.url) ?? []
+    const group = groups.get(semanticUrlKey(link.url) ?? link.url) ?? []
     group.push(link)
-    groups.set(link.url, group)
+    groups.set(semanticUrlKey(link.url) ?? link.url, group)
   }
   const duplicates = [...groups.entries()]
     .filter(([, group]) => group.length > 1)

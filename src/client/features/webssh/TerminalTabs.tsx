@@ -4,12 +4,13 @@
  * does. The status dot repeats the connection phase without relying on colour alone: the dot's
  * tooltip and the status bar both say the phase in words.
  */
-import { useRef } from 'react'
-import { Plus, Settings2, Keyboard, X, FolderOpen, History, ScrollText, Sparkles, Video, Activity, LayoutDashboard, Globe, Command } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { Plus, Settings2, Keyboard, X, FolderOpen, History, ScrollText, Sparkles, Video, Activity, LayoutDashboard, Globe, Command, MoreHorizontal } from 'lucide-react'
 import { t } from '../../lib/i18n'
 import { cn } from '../../lib/cn'
+import { useBreakpoint } from '../../lib/hooks'
 import { IconButton } from '../../components/primitives'
-import { Tooltip } from '../../components/overlay'
+import { Menu, Tooltip, type MenuItem } from '../../components/overlay'
 import type { TerminalSessionPhase } from './use-terminal-session'
 
 export interface TerminalTabView {
@@ -95,6 +96,9 @@ export function TerminalTabs({
   panelId: string
 }) {
   const refs = useRef<Array<HTMLButtonElement | null>>([])
+  const moreAnchor = useRef<HTMLButtonElement | null>(null)
+  const [moreOpen, setMoreOpen] = useState(false)
+  const compact = useBreakpoint() !== 'desktop'
 
   const focusTab = (index: number) => {
     const clamped = Math.max(0, Math.min(tabs.length - 1, index))
@@ -103,6 +107,17 @@ export function TerminalTabs({
     refs.current[clamped]?.focus()
     onSelect(tab.id)
   }
+
+  const moreItems: MenuItem[] = [
+    ...(onOpenSnippets ? [{ id: 'snippets', label: t('webssh.snippet.open'), icon: <ScrollText size={15} aria-hidden="true" />, disabled: snippetsDisabled, onSelect: onOpenSnippets }] : []),
+    ...(onOpenReplay ? [{ id: 'replay', label: t('webssh.replay.open'), icon: <History size={15} aria-hidden="true" />, disabled: replayDisabled, onSelect: onOpenReplay }] : []),
+    ...(onOpenForward ? [{ id: 'forward', label: t('webssh.forward.open'), icon: <Globe size={15} aria-hidden="true" />, disabled: forwardDisabled, onSelect: onOpenForward }] : []),
+    ...(onOpenRecordingSettings ? [{ id: 'recording', label: t('webssh.session_settings.open'), icon: <Video size={15} aria-hidden="true" />, onSelect: onOpenRecordingSettings }] : []),
+    ...(onOpenMonitor ? [{ id: 'monitor', label: t('webssh.monitor.open'), icon: <Activity size={15} aria-hidden="true" />, disabled: monitorDisabled, onSelect: onOpenMonitor }] : []),
+    ...(onOpenDashboard ? [{ id: 'dashboard', label: t('webssh.dashboard.open'), icon: <LayoutDashboard size={15} aria-hidden="true" />, onSelect: onOpenDashboard }] : []),
+    { id: 'shortcuts', label: t('webssh.action.shortcuts'), icon: <Keyboard size={15} aria-hidden="true" />, onSelect: onOpenShortcuts },
+    { id: 'settings', label: t('webssh.action.settings'), icon: <Settings2 size={15} aria-hidden="true" />, onSelect: onOpenSettings },
+  ]
 
   return (
     <div className="flex min-w-0 shrink-0 items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1.5">
@@ -200,59 +215,78 @@ export function TerminalTabs({
             </IconButton>
           </Tooltip>
         )}
-        {onOpenSnippets && (
-          <Tooltip label={t('webssh.snippet.open')}>
-            <IconButton label={t('webssh.snippet.open')} size="sm" disabled={snippetsDisabled} onClick={onOpenSnippets}>
-              <ScrollText size={15} aria-hidden="true" />
+        {!compact && (
+          <>
+            {onOpenSnippets && (
+              <Tooltip label={t('webssh.snippet.open')}>
+                <IconButton label={t('webssh.snippet.open')} size="sm" disabled={snippetsDisabled} onClick={onOpenSnippets}>
+                  <ScrollText size={15} aria-hidden="true" />
+                </IconButton>
+              </Tooltip>
+            )}
+            {onOpenReplay && (
+              <Tooltip label={t('webssh.replay.open')}>
+                <IconButton label={t('webssh.replay.open')} size="sm" disabled={replayDisabled} onClick={onOpenReplay}>
+                  <History size={15} aria-hidden="true" />
+                </IconButton>
+              </Tooltip>
+            )}
+            {onOpenForward && (
+              <Tooltip label={t('webssh.forward.open')}>
+                <IconButton label={t('webssh.forward.open')} size="sm" disabled={forwardDisabled} onClick={onOpenForward}>
+                  <Globe size={15} aria-hidden="true" />
+                </IconButton>
+              </Tooltip>
+            )}
+            {onOpenRecordingSettings && (
+              <Tooltip label={t('webssh.session_settings.open')}>
+                <IconButton label={t('webssh.session_settings.open')} size="sm" onClick={onOpenRecordingSettings}>
+                  <Video size={15} aria-hidden="true" />
+                </IconButton>
+              </Tooltip>
+            )}
+            {onOpenMonitor && (
+              <Tooltip label={t('webssh.monitor.open')}>
+                <IconButton label={t('webssh.monitor.open')} size="sm" active={monitorOpen} disabled={monitorDisabled} onClick={onOpenMonitor}>
+                  <Activity size={15} aria-hidden="true" />
+                </IconButton>
+              </Tooltip>
+            )}
+            {onOpenDashboard && (
+              <Tooltip label={t('webssh.dashboard.open')}>
+                <IconButton label={t('webssh.dashboard.open')} size="sm" active={dashboardActive} onClick={onOpenDashboard}>
+                  <LayoutDashboard size={15} aria-hidden="true" />
+                </IconButton>
+              </Tooltip>
+            )}
+            <Tooltip label={t('webssh.action.shortcuts')}>
+              <IconButton label={t('webssh.action.shortcuts')} size="sm" onClick={onOpenShortcuts}>
+                <Keyboard size={15} aria-hidden="true" />
+              </IconButton>
+            </Tooltip>
+            <Tooltip label={t('webssh.action.settings')}>
+              <IconButton label={t('webssh.action.settings')} size="sm" onClick={onOpenSettings}>
+                <Settings2 size={15} aria-hidden="true" />
+              </IconButton>
+            </Tooltip>
+          </>
+        )}
+        {compact && (
+          <Tooltip label={t('webssh.list.more_actions')}>
+            <IconButton
+              ref={moreAnchor}
+              label={t('webssh.list.more_actions')}
+              size="sm"
+              aria-haspopup="menu"
+              aria-expanded={moreOpen}
+              onClick={() => setMoreOpen(true)}
+            >
+              <MoreHorizontal size={15} aria-hidden="true" />
             </IconButton>
           </Tooltip>
         )}
-        {onOpenReplay && (
-          <Tooltip label={t('webssh.replay.open')}>
-            <IconButton label={t('webssh.replay.open')} size="sm" disabled={replayDisabled} onClick={onOpenReplay}>
-              <History size={15} aria-hidden="true" />
-            </IconButton>
-          </Tooltip>
-        )}
-        {onOpenForward && (
-          <Tooltip label={t('webssh.forward.open')}>
-            <IconButton label={t('webssh.forward.open')} size="sm" disabled={forwardDisabled} onClick={onOpenForward}>
-              <Globe size={15} aria-hidden="true" />
-            </IconButton>
-          </Tooltip>
-        )}
-        {onOpenRecordingSettings && (
-          <Tooltip label={t('webssh.session_settings.open')}>
-            <IconButton label={t('webssh.session_settings.open')} size="sm" onClick={onOpenRecordingSettings}>
-              <Video size={15} aria-hidden="true" />
-            </IconButton>
-          </Tooltip>
-        )}
-        {onOpenMonitor && (
-          <Tooltip label={t('webssh.monitor.open')}>
-            <IconButton label={t('webssh.monitor.open')} size="sm" active={monitorOpen} disabled={monitorDisabled} onClick={onOpenMonitor}>
-              <Activity size={15} aria-hidden="true" />
-            </IconButton>
-          </Tooltip>
-        )}
-        {onOpenDashboard && (
-          <Tooltip label={t('webssh.dashboard.open')}>
-            <IconButton label={t('webssh.dashboard.open')} size="sm" active={dashboardActive} onClick={onOpenDashboard}>
-              <LayoutDashboard size={15} aria-hidden="true" />
-            </IconButton>
-          </Tooltip>
-        )}
-        <Tooltip label={t('webssh.action.shortcuts')}>
-          <IconButton label={t('webssh.action.shortcuts')} size="sm" onClick={onOpenShortcuts}>
-            <Keyboard size={15} aria-hidden="true" />
-          </IconButton>
-        </Tooltip>
-        <Tooltip label={t('webssh.action.settings')}>
-          <IconButton label={t('webssh.action.settings')} size="sm" onClick={onOpenSettings}>
-            <Settings2 size={15} aria-hidden="true" />
-          </IconButton>
-        </Tooltip>
       </div>
+      <Menu anchor={moreAnchor} open={moreOpen} onClose={() => setMoreOpen(false)} items={moreItems} label={t('webssh.list.more_actions')} align="end" />
     </div>
   )
 }

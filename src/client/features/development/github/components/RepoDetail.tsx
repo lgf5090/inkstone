@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, Calendar, Code2, Copy, Download, Edit3, ExternalLink, FileText, GitBranch, Globe, Heart, History, Package, PackagePlus, Save, Scale, Sparkles, Star, Tag as TagIcon, Terminal, User } from 'lucide-react'
-import type { GithubMirrorSource, GithubRelease, GithubReleaseAsset, GithubRepo } from '@shared/development/github/types'
+import type { GithubMirrorSource, GithubRelease, GithubReleaseAsset, GithubRepo, GithubWarningSource } from '@shared/development/github/types'
 import { assetPlatform } from '@shared/development/github/platforms'
-import { t } from '../../../../lib/i18n'
+import { t, type MessageKey } from '../../../../lib/i18n'
 import { navigateToPath } from '../../../../lib/app-history'
 import { useAssistant } from '../../../chat/assistant-store'
 import { copyText } from '../../../../lib/clipboard'
@@ -41,6 +41,15 @@ function Stat({ icon, label, value }: { icon: React.ReactNode; label: string; va
       <span className="ml-auto min-w-0 truncate text-[length:var(--text-11)] font-medium" title={value}>{value}</span>
     </div>
   )
+}
+
+const WARNING_LABEL_KEYS: Record<GithubWarningSource, MessageKey> = {
+  branches: 'development.github.repos.warning_branches',
+  tags: 'development.github.repos.warning_tags',
+  languages: 'development.github.repos.warning_languages',
+  releases: 'development.github.repos.warning_releases',
+  readme: 'development.github.repos.warning_readme',
+  commits: 'development.github.repos.warning_commits',
 }
 
 function ReleaseMenu({ releases, index, onChange }: { releases: GithubRelease[]; index: number; onChange: (index: number) => void }) {
@@ -92,9 +101,12 @@ function AssetPicker({ assets, value, onChange, mirrorBase }: { assets: GithubRe
         <>
           <div className="flex items-center gap-1.5">
             <Button variant="secondary" size="sm" onClick={() => void copy()}><Copy size={12} />{t('development.github.repos.copy_mirror_url')}</Button>
-            <a href={mirrorUrl} target="_blank" rel="noopener noreferrer" className="inline-flex h-7 items-center gap-1 rounded-[var(--r-sm)] border border-[var(--border-default)] px-2 text-[length:var(--text-11)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"><Download size={12} />{t('development.github.repos.download_via_mirror')}</a>
+            <a href={mirrorUrl} target="_blank" rel="noopener noreferrer" className="inline-flex h-7 items-center gap-1 rounded-[var(--r-sm)] border border-[var(--border-default)] px-2 text-[length:var(--text-11)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"><Download size={12} />{t(mirrorBase ? 'development.github.repos.download_via_mirror' : 'development.github.repos.download_direct')}</a>
           </div>
-          <div className="truncate text-[length:var(--text-11)] text-[var(--text-quaternary)]" title={mirrorUrl}>{t('development.github.repos.mirror_url')}: {mirrorUrl}</div>
+          <div className="break-all text-[length:var(--text-11)] text-[var(--text-quaternary)]" title={mirrorUrl}>{t(mirrorBase ? 'development.github.repos.mirror_url' : 'development.github.mirrors.direct')}: {mirrorUrl}</div>
+          {current.digest
+            ? <div className="break-all text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.github.repos.asset_digest')}: {current.digest}</div>
+            : <div className="text-[length:var(--text-11)] text-[var(--warning)]">{t('development.github.repos.asset_digest_missing')}</div>}
         </>
       )}
     </div>
@@ -203,7 +215,7 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
           ? t('development.github.store.download_hint_match', { platform: platformLabel(devicePlatform) })
           : t('development.github.store.download_hint_other', { asset: platformLabel(downloadPlatform), device: platformLabel(devicePlatform) })
   const readmeFailed = detail.warnings.some((warning) => warning.source === 'readme')
-  const submitTrack = async (values: TrackAppValues) => {
+  const submitTrack = async (values: TrackAppValues): Promise<boolean> => {
     const app = buildTrackedApp(repo, values.platform, values.assetPattern, values.installedTag)
     try {
       await upsertApp(app)
@@ -213,23 +225,23 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
         description: error instanceof Error ? error.message : undefined,
         tone: 'danger',
       })
-      return
+      return false
     }
     setTrackOpen(false)
     toast({ title: t('development.github.apps.saved', { name: repo.fullName }), tone: 'success' })
-    if (accounts.length === 0) return
-    try {
-      const result = await checkApps([app.id])
-      if (result.failed.length > 0) {
-        toast({ title: t('development.github.apps.check_failed'), description: result.failed[0]?.message, tone: 'warning' })
-      }
-    } catch (error) {
-      toast({
-        title: t('development.github.apps.check_failed'),
-        description: error instanceof Error ? error.message : undefined,
-        tone: 'warning',
+    if (accounts.length === 0) return true
+    void checkApps([app.id])
+      .then((result) => {
+        if (result.failed.length > 0) toast({ title: t('development.github.apps.check_failed'), description: result.failed[0]?.message, tone: 'warning' })
       })
-    }
+      .catch((error) => {
+        toast({
+          title: t('development.github.apps.check_failed'),
+          description: error instanceof Error ? error.message : undefined,
+          tone: 'warning',
+        })
+      })
+    return true
   }
   const copyValue = async (value: string, message: string) => {
     const ok = await copyText(value)
@@ -261,7 +273,7 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
   return (
     <div className="gh-detail h-full min-w-0 overflow-y-auto overscroll-contain" data-slot="repo-detail">
       {detail.rateLimited && <div className="flex items-start gap-2 border-b border-[color-mix(in_oklab,var(--warning)_35%,transparent)] bg-[color-mix(in_oklab,var(--warning)_10%,transparent)] p-3 text-[length:var(--text-11)] text-[var(--warning)]"><AlertCircle size={14} className="mt-0.5 shrink-0" /><div><p className="font-medium">{t('development.github.repos.rate_limited_title')}</p><p className="mt-0.5">{t('development.github.repos.rate_limited_hint')}</p></div></div>}
-      {!detail.rateLimited && detail.warnings.length > 0 && <div className="flex items-start gap-2 border-b border-[color-mix(in_oklab,var(--warning)_30%,transparent)] p-3 text-[length:var(--text-11)] text-[var(--warning)]"><AlertCircle size={14} className="mt-0.5 shrink-0" /><div><p className="font-medium">{t('development.github.repos.partial_failed')}</p><ul className="mt-0.5 list-inside list-disc">{detail.warnings.map((warning, index) => <li key={`${warning.source}-${index}`}>{warning.source}: {warning.message}</li>)}</ul></div></div>}
+      {!detail.rateLimited && detail.warnings.length > 0 && <div className="flex items-start gap-2 border-b border-[color-mix(in_oklab,var(--warning)_30%,transparent)] p-3 text-[length:var(--text-11)] text-[var(--warning)]"><AlertCircle size={14} className="mt-0.5 shrink-0" /><div><p className="font-medium">{t('development.github.repos.partial_failed')}</p><ul className="mt-0.5 list-inside list-disc">{detail.warnings.map((warning, index) => <li key={`${warning.source}-${index}`}>{t(WARNING_LABEL_KEYS[warning.source])}: {warning.message}</li>)}</ul></div></div>}
 
       <div className="border-b border-[var(--border-subtle)] p-4">
         <div className="gh-detail-head">
@@ -397,7 +409,7 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
         <div className="mb-2 flex items-center gap-2"><FileText size={15} className="text-[var(--text-tertiary)]" /><h3 className="text-[length:var(--text-13)] font-semibold">{t('development.github.repos.notes')}</h3>{!editingNotes && <Button variant="ghost" size="sm" className="ml-auto" onClick={() => { setNotesDraft(notes); setEditingNotes(true) }}><Edit3 size={11} />{t('common.edit')}</Button>}</div>
         {editingNotes ? <div className="space-y-2"><Textarea value={notesDraft} onChange={(event) => setNotesDraft(event.target.value)} placeholder={t('development.github.repos.notes_placeholder')} className="min-h-20 text-[length:var(--text-11)]" autoFocus /><div className="flex justify-end gap-1"><Button variant="secondary" size="sm" onClick={() => setEditingNotes(false)}>{t('common.cancel')}</Button><Button size="sm" onClick={() => { onUpdateNotes(notesDraft); setEditingNotes(false) }}><Save size={11} />{t('common.save')}</Button></div></div> : notes ? <p className="whitespace-pre-wrap text-[length:var(--text-11)] text-[var(--text-secondary)]">{notes}</p> : <p className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('development.github.repos.no_notes')}</p>}
       </div>}
-      <TrackAppDialog open={trackOpen} repo={repo} release={release ?? null} onClose={() => setTrackOpen(false)} onSubmit={(values) => void submitTrack(values)} />
+      <TrackAppDialog open={trackOpen} repo={repo} release={release ?? null} onClose={() => setTrackOpen(false)} onSubmit={submitTrack} />
       <DeveloperDialog open={developerOpen} login={repo.owner.login} onClose={() => setDeveloperOpen(false)} onOpenRepo={(next) => onOpenRepo?.(next)} />
     </div>
   )

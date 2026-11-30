@@ -6,7 +6,7 @@ import { Empty, LoadingBlock } from '../../../components/feedback'
 import { copyText } from '../../../lib/clipboard'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
-import { imgbedApi, imgbedUpload } from '../api'
+import { imgbedApi, imgbedRedeemGuestClaim, imgbedUpload, type ImgbedGuestClaimSession } from '../api'
 import { applyUploadWatermark } from '../upload/watermark'
 import type { ImgbedWatermarkSettings } from '@shared/imgbed/settings'
 
@@ -19,10 +19,14 @@ interface GuestUploadConfig {
   watermark: ImgbedWatermarkSettings
   channel: string
   nameType: string
+  guestClaim?: Omit<ImgbedGuestClaimSession, 'sessionExpiresAt'> | null
+  claimInvalid?: boolean
 }
 
 export function GuestUploadPage(): ReactElement {
   const [config, setConfig] = useState<GuestUploadConfig | null>(null)
+  const [claim, setClaim] = useState<ImgbedGuestClaimSession | null>(null)
+  const [claimInvalid, setClaimInvalid] = useState(false)
   const [error, setError] = useState('')
   const [dragging, setDragging] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -32,22 +36,47 @@ export function GuestUploadPage(): ReactElement {
   const toast = useUi((state) => state.toast)
 
   useEffect(() => {
+    let active = true
+    const code = new URLSearchParams(location.search).get('claim')
     imgbedApi<GuestUploadConfig>('/api/imgbed/public/upload-config')
-      .then(setConfig)
-      .catch((reason: Error) => setError(reason.message))
+      .then(async (loaded) => {
+        if (!active) return
+        setConfig(loaded)
+        if (loaded.claimInvalid) {
+          setClaimInvalid(true)
+          setError(t('imgbed.guest.claim_invalid'))
+          return
+        }
+        if (loaded.guestClaim) setClaim({ ...loaded.guestClaim, sessionExpiresAt: loaded.guestClaim.expiresAt })
+        if (!code) return
+        try {
+          const redeemed = await imgbedRedeemGuestClaim(code)
+          if (!active) return
+          setClaim(redeemed)
+          const cleanUrl = new URL(location.href)
+          cleanUrl.searchParams.delete('claim')
+          history.replaceState({}, '', cleanUrl)
+        } catch (reason) {
+          if (active) setError(reason instanceof Error ? reason.message : t('imgbed.common.error'))
+        }
+      })
+      .catch((reason: Error) => { if (active) setError(reason.message) })
+    return () => { active = false }
   }, [])
 
+  const uploadConfig = config && claim ? { ...config, enabled: true, folder: claim.folder } : config
+
   const upload = async (file: File): Promise<void> => {
-    if (!config || busy) return
+    if (!uploadConfig || busy) return
     setBusy(true)
     setProgress(0)
     setError('')
     setResult(null)
     try {
-      if (file.size > config.maxFileSizeMB * 1024 * 1024) throw new Error(t('imgbed.error.file_too_large'))
-      const prepared = await applyUploadWatermark(file, config.watermark)
+      if (file.size > uploadConfig.maxFileSizeMB * 1024 * 1024) throw new Error(t('imgbed.error.file_too_large'))
+      const prepared = await applyUploadWatermark(file, uploadConfig.watermark)
       const controller = new AbortController()
-      const first = (await imgbedUpload(prepared, config.folder.replace(/^\/+/, ''), config.nameType, config.channel, '', setProgress, controller.signal, config.chunkThresholdMB))[0]
+      const first = (await imgbedUpload(prepared, uploadConfig.folder.replace(/^\/+/, ''), uploadConfig.nameType, uploadConfig.channel, '', setProgress, controller.signal, uploadConfig.chunkThresholdMB))[0]
       if (!first?.url) throw new Error(t('imgbed.upload.failed'))
       setResult({ url: first.url, id: first.id })
     } catch (reason) {
@@ -72,14 +101,16 @@ export function GuestUploadPage(): ReactElement {
 
   if (!config && !error) return <div className="flex h-full items-center justify-center"><LoadingBlock label={t('imgbed.common.loading')} /></div>
   if (error && !config) return <div className="flex h-full items-center justify-center p-6"><Empty art="search" title={error} action={<Button onClick={() => location.reload()}>{t('imgbed.common.retry')}</Button>} /></div>
-  if (!config?.enabled) return <div className="flex h-full items-center justify-center p-6"><Empty art="search" title={t('imgbed.guest.disabled')} /></div>
+  if (claimInvalid || (!claim && new URLSearchParams(location.search).has('claim'))) return <div className="flex h-full items-center justify-center p-6"><Empty art="search" title={error || t('imgbed.common.loading')} action={<Button onClick={() => location.reload()}>{t('imgbed.common.retry')}</Button>} /></div>
+  if (!uploadConfig?.enabled) return <div className="flex h-full items-center justify-center p-6"><Empty art="search" title={t('imgbed.guest.disabled')} /></div>
 
-  const accept = config.allowedFileTypes.map((extension) => `.${extension}`).join(',')
+  const accept = uploadConfig.allowedFileTypes.map((extension) => `.${extension}`).join(',')
   return (
     <div className="mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center gap-4 p-4 md:p-8">
       <header className="space-y-1 text-center">
         <h1 className="text-[length:var(--text-18)] font-semibold text-[var(--text-primary)]">{t('imgbed.guest.title')}</h1>
         <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('imgbed.guest.hint')}</p>
+        {claim ? <p className="text-[length:var(--text-12)] text-[var(--text-secondary)]">{t('imgbed.guest.claim_context', { folder: claim.folder, expires: new Date(claim.expiresAt).toLocaleString() })}</p> : null}
       </header>
       <section
         onDragOver={(event) => { event.preventDefault(); setDragging(true) }}

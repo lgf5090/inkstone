@@ -99,18 +99,19 @@ export function DiscoverList({
   const hasFilters = activeFilterCount > 0
 
   return (
-    <div className="flex h-full min-h-0 flex-col" data-slot="github-discover">
+    <div className="github-list flex h-full min-h-0 flex-col" data-slot="github-discover">
       <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-[var(--border-subtle)] px-3 py-2">
         <IconButton label={t('development.github.common.toggle_sidebar')} size="sm" className="size-8 shrink-0 md:size-8" onClick={onOpenSidebar}><PanelLeft size={15} /></IconButton>
         <span className="min-w-0 max-w-full truncate text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">
           {query ? t('development.github.store.search_results', { query }) : chartLabel(result)}
         </span>
         {result && <span className="text-[length:var(--text-11)] tabular-nums text-[var(--text-quaternary)]">{t('development.github.store.results', { count: formatNumber(result.total) })}</span>}
+        {result?.incomplete && <span role="status" className="text-[length:var(--text-11)] text-[var(--warning)]">{t('development.github.store.search_incomplete')}</span>}
         {loading && result && <Spinner size={12} className="text-[var(--text-quaternary)]" />}
         {result && (
           <span className="ml-auto flex items-center gap-1 text-[length:var(--text-10)] text-[var(--text-quaternary)]">
             <ShieldCheck size={11} />
-            <span className="hidden sm:inline">{result.verified ? t('development.github.store.verified_hint') : t('development.github.store.unverified_hint')}</span>
+            <span className="github-store-verified">{result.verified ? t('development.github.store.verified_hint') : t('development.github.store.unverified_hint')}</span>
           </span>
         )}
         <IconButton label={t('development.github.store.refresh')} size="sm" className="size-8 shrink-0 md:size-8" onClick={onRefresh}><RefreshCw size={14} className={loading ? 'animate-spin' : ''} /></IconButton>

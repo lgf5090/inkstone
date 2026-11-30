@@ -19,7 +19,7 @@ import type { WebsshSftpEntry } from '@shared/webssh/types'
 import { Button, IconButton, Spinner } from '../../components/primitives'
 import { Empty } from '../../components/feedback'
 import { Field, Input } from '../../components/form'
-import { Modal, Tooltip, confirm } from '../../components/overlay'
+import { Modal, Tooltip, confirm, useDialogInert } from '../../components/overlay'
 import { ApiError } from '../../lib/api'
 import { isImeComposing, isEnterKey } from '../../lib/ime'
 import { useUi } from '../../store/ui'
@@ -35,6 +35,21 @@ import {
 } from './use-sftp-transfers'
 import { loadSftpDirectory, saveSftpDirectory } from './prefs'
 import { FileAiDialog } from './FileAiDialog'
+import { downloadSftpBlock } from './sftp-text'
+
+const DOWNLOAD_BLOCK_BYTES = 4 * 1024 * 1024
+
+interface DownloadWritable {
+  write(data: Uint8Array): Promise<void>
+  close(): Promise<void>
+  abort?(): Promise<void>
+}
+
+interface DownloadFileHandle {
+  createWritable(): Promise<DownloadWritable>
+}
+
+type DownloadFilePicker = (options: { suggestedName: string }) => Promise<DownloadFileHandle>
 
 function joinPath(parent: string, name: string): string {
   if (parent === '/') return `/${name}`
@@ -61,7 +76,9 @@ function formatMode(mtime: number | null): string {
 }
 
 function errorText(caught: unknown): string {
-  return caught instanceof ApiError ? caught.message : t('webssh.error.generic')
+  if (caught instanceof ApiError) return caught.message
+  if (caught instanceof Error && caught.message) return caught.message
+  return t('webssh.error.generic')
 }
 
 const ROW_GRID = 'grid min-w-[720px] grid-cols-[minmax(180px,1fr)_70px_80px_130px_90px_90px_100px_104px] items-center gap-2 px-2'
@@ -85,6 +102,13 @@ export function SftpPanel({
 }) {
   const inputRef = useRef<HTMLInputElement | null>(null)
   const folderInputRef = useRef<HTMLInputElement | null>(null)
+  const panelRef = useRef<HTMLElement | null>(null)
+  const downloadControllerRef = useRef<AbortController | null>(null)
+  const fullscreenToggleRef = useRef(onToggleFullscreen)
+  const sessionRef = useRef(sessionId)
+  sessionRef.current = sessionId
+  fullscreenToggleRef.current = onToggleFullscreen
+  useDialogInert(fullscreen, panelRef)
   const initialDirectory = useMemo(() => loadSftpDirectory(hostId) ?? homePath, [hostId, homePath])
   const [path, setPath] = useState(initialDirectory)
   const [pathDraft, setPathDraft] = useState(initialDirectory)
@@ -107,6 +131,53 @@ export function SftpPanel({
 
   const refresh = () => setReloadToken((value) => value + 1)
   const transfers = useSftpTransfers(sessionId, refresh)
+
+  useEffect(() => () => downloadControllerRef.current?.abort(), [])
+  useEffect(() => {
+    downloadControllerRef.current?.abort()
+    setBusy(false)
+    setEditorTarget(null)
+    setAskTarget(null)
+    setRenameTarget(null)
+    setMkdirOpen(false)
+  }, [sessionId])
+
+  useEffect(() => {
+    if (!fullscreen || !fullscreenToggleRef.current) return
+    const panel = panelRef.current
+    if (!panel) return
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    panel.focus()
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]')
+      if (dialog && dialog !== panel) return
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        fullscreenToggleRef.current?.()
+        return
+      }
+      if (event.key !== 'Tab') return
+      const focusable = [...panel.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      )].filter((element) => element.getClientRects().length > 0)
+      const first = focusable[0]
+      const last = focusable.at(-1)
+      if (!first || !last) return
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === panel)) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+    document.addEventListener('keydown', onKeyDown, true)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true)
+      previous?.focus()
+    }
+  }, [fullscreen])
 
   useEffect(() => {
     folderInputRef.current?.setAttribute('webkitdirectory', '')
@@ -159,68 +230,95 @@ export function SftpPanel({
   }
 
   const download = async (entry: WebsshSftpEntry) => {
+    const controller = new AbortController()
+    downloadControllerRef.current?.abort()
+    downloadControllerRef.current = controller
+    const requestedSession = sessionId
+    let writable: DownloadWritable | null = null
     setBusy(true)
     try {
+      const picker = (window as Window & { showSaveFilePicker?: DownloadFilePicker }).showSaveFilePicker
+      if (picker) {
+        const handle = await picker.call(window, { suggestedName: entry.name })
+        writable = await handle.createWritable()
+      }
       const chunks: Blob[] = []
       let offset = 0
       let total = entry.size
-      for (let i = 0; i < 64; i += 1) {
-        const response = await websshApi.download(sessionId, entry.path, offset)
-        const headerSize = Number(response.headers.get('x-webssh-file-size') ?? '0')
-        if (Number.isSafeInteger(headerSize) && headerSize > 0) total = headerSize
+      while (offset < total) {
+        const response = await downloadSftpBlock(requestedSession, entry.path, offset, DOWNLOAD_BLOCK_BYTES, controller.signal)
+        const rawSize = response.headers.get('x-webssh-file-size')
+        const headerSize = rawSize === null ? Number.NaN : Number(rawSize)
+        if (Number.isSafeInteger(headerSize) && headerSize >= 0) total = headerSize
         const blob = await response.blob()
-        chunks.push(blob)
+        if (blob.size === 0 && offset < total) throw new Error(t('webssh.error.generic'))
+        if (writable) await writable.write(new Uint8Array(await blob.arrayBuffer()))
+        else chunks.push(blob)
         offset += blob.size
-        if (blob.size === 0 || offset >= total) break
+        if (controller.signal.aborted || sessionRef.current !== requestedSession) throw new DOMException('Download cancelled', 'AbortError')
+        if (offset >= total) break
       }
-      const url = URL.createObjectURL(new Blob(chunks))
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = entry.name
-      anchor.click()
-      URL.revokeObjectURL(url)
+      if (controller.signal.aborted || sessionRef.current !== requestedSession) throw new DOMException('Download cancelled', 'AbortError')
+      if (writable) {
+        await writable.close()
+        writable = null
+      } else {
+        const url = URL.createObjectURL(new Blob(chunks))
+        const anchor = document.createElement('a')
+        anchor.href = url
+        anchor.download = entry.name
+        anchor.click()
+        window.setTimeout(() => URL.revokeObjectURL(url), 0)
+      }
       toast(t('webssh.sftp.download_done', { name: entry.name }))
     } catch (caught) {
-      toast(errorText(caught), 'danger')
+      if (writable) await writable.abort?.().catch((error: unknown) => console.warn('[inkstone] WebSSH download cleanup failed:', error))
+      if (caught instanceof DOMException && caught.name === 'AbortError') return
+      if (!controller.signal.aborted && sessionRef.current === requestedSession) toast(errorText(caught), 'danger')
     } finally {
-      setBusy(false)
+      if (downloadControllerRef.current === controller) downloadControllerRef.current = null
+      if (sessionRef.current === requestedSession) setBusy(false)
     }
   }
 
   const removeEntry = async (entry: WebsshSftpEntry) => {
+    const requestedSession = sessionId
     const approved = await confirm({
       title: t('webssh.sftp.remove_title'),
       description: t('webssh.sftp.remove_description', { name: entry.name }),
       tone: 'danger',
       confirmLabel: t('webssh.actions.delete'),
     })
-    if (!approved) return
+    if (!approved || sessionRef.current !== requestedSession) return
     setBusy(true)
     try {
-      await websshApi.remove(sessionId, entry.path, entry.kind === 'directory' ? 'directory' : 'file')
+      await websshApi.remove(requestedSession, entry.path, entry.kind === 'directory' ? 'directory' : 'file')
+      if (sessionRef.current !== requestedSession) return
       toast(t('webssh.sftp.removed', { name: entry.name }))
       refresh()
     } catch (caught) {
-      toast(errorText(caught), 'danger')
+      if (sessionRef.current === requestedSession) toast(errorText(caught), 'danger')
     } finally {
-      setBusy(false)
+      if (sessionRef.current === requestedSession) setBusy(false)
     }
   }
 
   const createFolder = async () => {
     const name = mkdirName.trim()
     if (!name) return
+    const requestedSession = sessionId
     setBusy(true)
     try {
-      await websshApi.mkdir(sessionId, joinPath(path, name))
+      await websshApi.mkdir(requestedSession, joinPath(path, name))
+      if (sessionRef.current !== requestedSession) return
       setMkdirOpen(false)
       setMkdirName('')
       toast(t('webssh.sftp.created', { name }))
       refresh()
     } catch (caught) {
-      toast(errorText(caught), 'danger')
+      if (sessionRef.current === requestedSession) toast(errorText(caught), 'danger')
     } finally {
-      setBusy(false)
+      if (sessionRef.current === requestedSession) setBusy(false)
     }
   }
 
@@ -228,29 +326,42 @@ export function SftpPanel({
     if (!renameTarget) return
     const name = renameName.trim()
     if (!name) return
+    const requestedSession = sessionId
     setBusy(true)
     try {
-      await websshApi.rename(sessionId, renameTarget.path, joinPath(path, name), false)
+      await websshApi.rename(requestedSession, renameTarget.path, joinPath(path, name), false)
+      if (sessionRef.current !== requestedSession) return
       setRenameTarget(null)
       toast(t('webssh.sftp.renamed', { name }))
       refresh()
     } catch (caught) {
-      toast(errorText(caught), 'danger')
+      if (sessionRef.current === requestedSession) toast(errorText(caught), 'danger')
     } finally {
-      setBusy(false)
+      if (sessionRef.current === requestedSession) setBusy(false)
     }
   }
 
   const uploadFiles = async (candidates: ReturnType<typeof candidatesFromFileInput>) => {
     if (candidates.length === 0) return
-    await transfers.enqueue(candidates, path)
+    const requestedSession = sessionId
+    try {
+      await transfers.enqueue(candidates, path)
+    } catch (caught) {
+      if (sessionRef.current === requestedSession && !(caught instanceof DOMException && caught.name === 'AbortError')) {
+        toast(errorText(caught), 'danger')
+      }
+    }
   }
 
   const onDrop = async (event: DragEvent<HTMLElement>) => {
     event.preventDefault()
     setDragActive(false)
-    const candidates = await collectDropCandidates(event.dataTransfer)
-    await uploadFiles(candidates)
+    try {
+      const candidates = await collectDropCandidates(event.dataTransfer)
+      await uploadFiles(candidates)
+    } catch (caught) {
+      toast(errorText(caught), 'danger')
+    }
   }
 
   const moveFocus = (next: number) => {
@@ -292,10 +403,14 @@ export function SftpPanel({
 
   return (
     <section
+      ref={panelRef}
+      role={fullscreen ? 'dialog' : undefined}
+      aria-modal={fullscreen ? true : undefined}
+      tabIndex={fullscreen ? -1 : undefined}
       aria-label={t('webssh.sftp.title')}
       className={fullscreen
-        ? 'absolute inset-0 z-30 flex min-h-0 w-full flex-col bg-[var(--bg-surface)]'
-        : 'relative flex min-h-0 w-full flex-col border-[var(--border-subtle)] bg-[var(--bg-surface)] md:w-[560px] md:shrink-0 md:border-s'}
+        ? 'absolute inset-0 z-[var(--z-modal)] flex min-h-0 w-full max-w-full flex-col bg-[var(--bg-surface)]'
+        : 'relative flex min-h-0 w-full max-w-full flex-col border-[var(--border-subtle)] bg-[var(--bg-surface)] md:w-[560px] md:max-w-full md:shrink-0 md:border-s'}
       onDragOver={(event) => {
         event.preventDefault()
         setDragActive(true)
@@ -450,7 +565,10 @@ export function SftpPanel({
               <ul className="mt-1 max-h-24 space-y-0.5 overflow-y-auto">
                 {transfers.jobs.slice(0, 8).map((job) => (
                   <li key={job.id} className="flex items-center gap-2 text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">
-                    <span className="min-w-0 flex-1 truncate">{job.relativePath}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{job.relativePath}</span>
+                      {job.error && <span role="alert" className="block truncate text-[var(--danger)]">{job.error}</span>}
+                    </span>
                     <span className="shrink-0">
                       {job.status === 'done'
                         ? t('webssh.sftp.transfers.done')
@@ -461,13 +579,9 @@ export function SftpPanel({
                             : `${Math.round(job.size === 0 ? 100 : job.uploaded / job.size * 100)}%`}
                     </span>
                     {(job.status === 'uploading' || job.status === 'queued') && (
-                      <button
-                        type="button"
-                        className="shrink-0 text-[var(--danger)] underline"
-                        onClick={() => transfers.cancel(job.id)}
-                      >
+                      <Button size="sm" variant="ghost" className="shrink-0 text-[var(--danger)]" onClick={() => transfers.cancel(job.id)}>
                         {t('webssh.sftp.transfers.cancel')}
-                      </button>
+                      </Button>
                     )}
                   </li>
                 ))}
@@ -475,8 +589,8 @@ export function SftpPanel({
             </div>
           )}
 
-          <div className="shrink-0 overflow-x-auto">
-            <div className={ROW_GRID + ' border-b border-[var(--border-subtle)] py-1 text-[length:var(--text-10-5)] uppercase tracking-wide text-[var(--text-quaternary)]'}>
+          <div className="min-h-0 flex-1 overflow-auto">
+            <div className={ROW_GRID + ' sticky top-0 z-[var(--z-sticky)] border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1 text-[length:var(--text-10-5)] uppercase tracking-wide text-[var(--text-quaternary)]'}>
               <span>{t('webssh.sftp.column.name')}</span>
               <span>{t('webssh.sftp.column.size')}</span>
               <span>{t('webssh.sftp.column.type')}</span>
@@ -486,9 +600,7 @@ export function SftpPanel({
               <span>{t('webssh.sftp.column.permissions')}</span>
               <span>{t('webssh.sftp.column.actions')}</span>
             </div>
-          </div>
 
-          <div className="min-h-0 flex-1 overflow-auto">
             {loading ? (
               <div className="flex items-center justify-center p-6"><Spinner size={16} /></div>
             ) : error ? (
@@ -579,7 +691,7 @@ export function SftpPanel({
       </div>
 
       {dragActive && (
-        <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-[var(--accent-soft)]/40">
+        <div className="pointer-events-none absolute inset-0 z-[var(--z-sticky)] flex max-w-full items-center justify-center bg-[var(--accent-soft)]/40">
           <div className="rounded-[var(--r-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-2 text-[length:var(--text-12-5)] text-[var(--text-primary)] shadow-[var(--shadow-md)]">
             {t('webssh.sftp.drop_hint')}
           </div>

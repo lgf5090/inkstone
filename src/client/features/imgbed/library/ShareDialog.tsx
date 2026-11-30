@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactElement } from 'react'
-import { Copy, ExternalLink, Link2, Trash2 } from 'lucide-react'
+import { Copy, ExternalLink, Link2, RefreshCw, Trash2 } from 'lucide-react'
 import { Button, IconButton } from '../../../components/primitives'
 import { Input } from '../../../components/form'
 import { DatePicker } from '../../../components/date-picker'
@@ -14,6 +14,8 @@ import {
   imgbedListShares,
   imgbedRevokeAlbumShare,
   imgbedRevokeShare,
+  imgbedRotateAlbumShare,
+  imgbedRotateShare,
   type ImgbedShare,
 } from '../api'
 
@@ -104,6 +106,25 @@ export function ShareDialog({ target, open, onClose, onChanged }: {
     }
   }
 
+  const rotate = async (id?: string): Promise<void> => {
+    const label = t('imgbed.share.rotate')
+    if (!await confirm({ title: label, description: t('imgbed.share.rotate_confirm_desc'), tone: 'danger', confirmLabel: label })) return
+    setBusy(true)
+    setError('')
+    try {
+      const result = target.kind === 'file' && id
+        ? await imgbedRotateShare(id)
+        : target.kind === 'album' ? await imgbedRotateAlbumShare(target.id) : null
+      if (!result) throw new Error(t('imgbed.common.error'))
+      setCreatedUrl(`${location.origin}${result.url}`)
+      if (target.kind === 'file') setShares(await imgbedListShares(target.id))
+      else setAlbumShared(true)
+      onChanged?.()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : t('imgbed.common.error'))
+    } finally { setBusy(false) }
+  }
+
   const copy = async (): Promise<void> => {
     const ok = await copyText(createdUrl)
     toast({ title: t(ok ? 'imgbed.upload.copied' : 'imgbed.common.error'), tone: ok ? 'success' : 'danger' })
@@ -141,6 +162,7 @@ export function ShareDialog({ target, open, onClose, onChanged }: {
             <div key={share.id} className="flex items-center gap-2 text-[length:var(--text-12)] text-[var(--text-secondary)]">
               <Link2 size={13} aria-hidden="true" />
               <span className="min-w-0 flex-1">{share.hasPassword ? t('imgbed.share.password_set') : t('imgbed.share.no_password')} · {share.expiresAt ? new Date(share.expiresAt).toLocaleString() : t('imgbed.settings.token_never_expires')}</span>
+              <IconButton size="sm" label={t('imgbed.share.rotate')} disabled={busy} onClick={() => void rotate(share.id)}><RefreshCw size={13} /></IconButton>
               <IconButton size="sm" label={t('imgbed.share.revoke')} disabled={busy} onClick={() => void revoke(share.id)}><Trash2 size={13} /></IconButton>
             </div>
           ))}
@@ -148,6 +170,7 @@ export function ShareDialog({ target, open, onClose, onChanged }: {
             <div className="flex items-center gap-2 text-[length:var(--text-12)] text-[var(--text-secondary)]">
               <Link2 size={13} aria-hidden="true" />
               <span className="min-w-0 flex-1">{t('imgbed.share.active')}</span>
+              <IconButton size="sm" label={t('imgbed.share.rotate')} disabled={busy} onClick={() => void rotate()}><RefreshCw size={13} /></IconButton>
               <IconButton size="sm" label={t('imgbed.album.revoke_share')} disabled={busy} onClick={() => void revoke()}><Trash2 size={13} /></IconButton>
             </div>
           ) : null}

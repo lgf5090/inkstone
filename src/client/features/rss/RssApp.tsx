@@ -30,6 +30,7 @@ import { takeRssSection } from './rss-commands'
 import { useRss } from './store'
 import { RssChannelRail } from './RssChannelRail'
 import { RssArticleList } from './RssArticleList'
+import { MAX_LIST_WIDTH, MIN_LIST_WIDTH } from './RssListParts'
 import { RssReader } from './RssReader'
 import { SubscriptionCenter } from './SubscriptionCenter'
 import { RssSearchPanel } from './RssSearchPanel'
@@ -37,6 +38,9 @@ import { RssKeys } from './RssKeys'
 import { RssSettings } from '../settings/RssSettings'
 
 type Pane = 'rail' | 'list' | 'reader'
+
+const RAIL_WIDTH = 224
+const MIN_READER_WIDTH = 480
 
 export function RssApp(): ReactElement {
   const status = useRss(state => state.status)
@@ -51,16 +55,19 @@ export function RssApp(): ReactElement {
   const retrySave = useRss(state => state.retrySave)
   const userId = useSession(state => state.user?.id)
   const keyboardShortcuts = useSession(state => state.settings.rss.keyboardShortcuts)
+  const listWidth = useSession(state => state.settings.rss.listWidth)
   const [pane, setPane] = useState<Pane>('list')
   const [railHidden, setRailHidden] = useState(false)
   const [center, setCenter] = useState<'manage' | 'add' | 'discover' | null>(null)
   const [addUrl, setAddUrl] = useState('')
   const [preferences, setPreferences] = useState(false)
   const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches)
+  const [viewportWidth, setViewportWidth] = useState(() => typeof window !== 'undefined' ? window.innerWidth : 0)
   // The dock needs a third column, not a three-pane rail: 768px is where this app already lets
   // two panes share the screen, so it is where the assistant column stops taking a pane.
   const [dockable, setDockable] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches)
   const assistantDockOpen = useUi(state => state.assistantDockOpen)
+  const assistantDockWidth = useUi(state => state.assistantDockWidth)
   const views = useRss(state => state.views)
 
   useEffect(() => {
@@ -75,6 +82,12 @@ export function RssApp(): ReactElement {
     const onChange = (): void => setDockable(query.matches)
     query.addEventListener('change', onChange)
     return () => query.removeEventListener('change', onChange)
+  }, [])
+
+  useEffect(() => {
+    const onResize = (): void => setViewportWidth(window.innerWidth)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
   }, [])
 
   // Below the three-pane breakpoint the rail is a pane of its own — a full screen on a phone, a
@@ -92,6 +105,11 @@ export function RssApp(): ReactElement {
   const [focus, setFocus] = useState(false)
   const [search, setSearch] = useState(false)
   const [keys, setKeys] = useState(false)
+  const boundedListWidth = Math.min(MAX_LIST_WIDTH, Math.max(MIN_LIST_WIDTH, listWidth))
+  const railWidth = wide && !railHidden && !focus ? RAIL_WIDTH : 0
+  const dockWidth = assistantDockOpen && dockable ? assistantDockWidth : 0
+  const listHiddenForDock = assistantDockOpen && dockable && !focus
+    && viewportWidth - railWidth - boundedListWidth - dockWidth < MIN_READER_WIDTH
 
   useEffect(() => {
     void useRss.getState().load()
@@ -189,14 +207,16 @@ export function RssApp(): ReactElement {
 
   return (
     <section className="flex h-full min-h-0 flex-col bg-[var(--bg-base)]">
-      <header data-print="hide" className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3">
-        <IconButton
-          label={railOpen ? t('rss.collapse') : t('rss.expand')}
-          size="sm"
-          onClick={toggleRail}
-        >
-          {railOpen ? <PanelLeftClose size={15} /> : <PanelLeftOpen size={15} />}
-        </IconButton>
+      <header data-print="hide" className="rss-tap-target flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3">
+        <Tooltip label={railOpen ? t('rss.collapse') : t('rss.expand')}>
+          <IconButton
+            label={railOpen ? t('rss.collapse') : t('rss.expand')}
+            size="sm"
+            onClick={toggleRail}
+          >
+            {railOpen ? <PanelLeftClose size={15} /> : <PanelLeftOpen size={15} />}
+          </IconButton>
+        </Tooltip>
         <Rss size={15} className="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
         <h1 className="min-w-0 truncate text-[length:var(--text-13-5)] font-semibold text-[var(--text-primary)]">{title}</h1>
         {progress && (
@@ -268,6 +288,11 @@ export function RssApp(): ReactElement {
               </div>
             </div>
           )
+        : status === 'loading' && library.feeds.length === 0 ? (
+            <div role="status" className="flex min-h-0 flex-1 items-center justify-center px-6 text-[length:var(--text-13)] text-[var(--text-tertiary)]">
+              {t('rss.loading')}
+            </div>
+          )
         : (
             <div className="relative flex min-h-0 flex-1">
               {!railHidden && !focus && (
@@ -282,7 +307,7 @@ export function RssApp(): ReactElement {
                   <RssChannelRail onPick={() => setPane('list')} />
                 </div>
               )}
-              {!focus && (
+              {!focus && !listHiddenForDock && (
                 <div data-print="hide" className={cn('min-h-0 flex-1 md:flex-none lg:flex-none', pane === 'list' ? 'block' : 'hidden md:block')}>
                   <RssArticleList
                     onOpen={() => setPane('reader')}
@@ -292,7 +317,11 @@ export function RssApp(): ReactElement {
               )}
               <div className={cn('min-w-0 flex-1', pane === 'reader' ? 'flex' : 'hidden md:flex')}>
                 <RssReader
-                  onBack={() => setPane('list')}
+                  onBack={() => {
+                    if (listHiddenForDock) useUi.getState().setAssistantDock(false)
+                    else setPane('list')
+                  }}
+                  forceBack={listHiddenForDock}
                   focus={focus}
                   onToggleFocus={() => setFocus(on => !on)}
                 />
@@ -332,13 +361,13 @@ export function RssApp(): ReactElement {
       />
       <RssKeys open={keys} onClose={() => setKeys(false)} enabled={keyboardShortcuts} />
       {offline && status === 'ready' && (
-        <div className="flex items-center gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-2">
+        <div role="status" className="flex items-center gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-2">
           <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('rss.error.offline_cache')}</span>
           <Button size="sm" onClick={() => void useRss.getState().reconcile()}>{t('rss.retry')}</Button>
         </div>
       )}
       {status === 'error' && (
-        <div className="flex items-center gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-2">
+        <div role="alert" className="flex items-center gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-2">
           <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)] text-[var(--danger)]">{saveError ?? t('rss.error.load_failed')}</span>
           <Button size="sm" onClick={() => void useRss.getState().load()}>{t('rss.retry')}</Button>
         </div>

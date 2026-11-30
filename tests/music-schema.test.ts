@@ -84,6 +84,25 @@ describe('the music tables', () => {
     expect(tables().size).toBeGreaterThanOrEqual(MUSIC_REQUIRED_TABLES.length)
   })
 
+  it('adds playlist folders and membership to a library written before version 529', () => {
+    const legacy = new DatabaseSync(':memory:')
+    legacy.exec(`CREATE TABLE music_playlist (
+      user_id TEXT NOT NULL, id TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL, PRIMARY KEY (user_id, id)
+    )`)
+    legacy.prepare(`INSERT INTO music_playlist (user_id, id, sort_order, created_at) VALUES ('u1', 'p1', 0, 1)`).run()
+    for (const version of [529, 530, 531]) {
+      const migration = SCHEMA_MIGRATIONS.find((entry) => entry.version === version)
+      expect(migration).toBeTruthy()
+      for (const statement of migration!.statements) legacy.exec(statement)
+    }
+    expect(legacy.prepare(`SELECT folder_id FROM music_playlist WHERE user_id = 'u1' AND id = 'p1'`).get())
+      .toEqual({ folder_id: null })
+    expect(legacy.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'music_playlist_folder'`).get())
+      .toEqual({ name: 'music_playlist_folder' })
+    legacy.close()
+  })
+
   it('invalidates only the legacy Netease lyrics that never asked for YRC', () => {
     const insert = (key: string, source: string, yrc: string): void => {
       sqlite.prepare(
@@ -122,6 +141,20 @@ describe('the music tables', () => {
     insertTrack('u1', 't1', '42')
     expect(() => insertTrack('u1', 't2', '42')).toThrow()
     expect(() => insertTrack('u2', 't2', '42')).not.toThrow()
+  })
+
+  it('keeps one membership per account, owner and playlist', () => {
+    const insert = (userId: string, ownerId: string, playlistId: string): void => {
+      sqlite.prepare(
+        `INSERT INTO music_playlist_member
+           (user_id, owner_user_id, playlist_id, role, status, created_at, updated_at)
+         VALUES (?1, ?2, ?3, 'editor', 'pending', 1, 1)`,
+      ).run(userId, ownerId, playlistId)
+    }
+    insert('u2', 'u1', 'p1')
+    expect(() => insert('u2', 'u1', 'p1')).toThrow()
+    expect(() => insert('u3', 'u1', 'p1')).not.toThrow()
+    expect(() => insert('u2', 'u4', 'p1')).not.toThrow()
   })
 
   it('keep one row per playlist item, favourite, recent container, download and subscription', () => {

@@ -24,6 +24,19 @@ export interface CommandRiskResult {
   matches: CommandRiskMatch[]
 }
 
+export interface CommandInputLine {
+  lineNumber: number
+  command: string
+  risk: CommandRiskResult
+}
+
+export interface CommandInputAssessment {
+  lines: CommandInputLine[]
+  level: CommandRiskLevel
+  matches: CommandRiskMatch[]
+  dangerousLines: CommandInputLine[]
+}
+
 interface CommandRiskRule extends CommandRiskMatch {
   pattern: RegExp
 }
@@ -167,12 +180,42 @@ export function detectCommandRisk(command: string): CommandRiskResult {
   return { level, matches }
 }
 
+/** Raw key data can carry CSI/OSC sequences; only its printable tail is a command line. */
+const INPUT_ESCAPE = /\x1b(?:\][^\x07]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])/g
+
+export function stripInputSequences(input: string): string {
+  return input.replace(INPUT_ESCAPE, '')
+}
+
+/**
+ * Assess every submitted line through the same local gate. A pasted script is not one safe command
+ * because its first line looked harmless, and callers can stop before the first dangerous line.
+ */
+export function assessInput(input: string): CommandInputAssessment {
+  const lines = stripInputSequences(input)
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((command, index) => ({
+      lineNumber: index + 1,
+      command,
+      risk: detectCommandRisk(command),
+    }))
+  const dangerousLines = lines.filter((line) => line.risk.level === 'danger')
+  const matches = lines.flatMap((line) => line.risk.matches)
+  const level: CommandRiskLevel = dangerousLines.length > 0
+    ? 'danger'
+    : matches.length > 0
+      ? 'caution'
+      : 'safe'
+  return { lines, level, matches, dangerousLines }
+}
+
 /** The line the reader appears to be typing, stripped of a prompt prefix when one is visible. */
 export function commandFromPromptLine(line: string): string {
   const text = line.replace(/\s+$/, '')
-  const marker = text.lastIndexOf('$ ')
-  const hash = text.lastIndexOf('# ')
-  const chevron = text.lastIndexOf('> ')
-  const at = Math.max(marker, hash, chevron)
-  return at >= 0 ? text.slice(at + 2).trim() : text.trim()
+  // Prompt markers are anchored to a prompt-shaped prefix. Looking for the last `$ ` anywhere in the
+  // line truncates harmless commands such as `echo '$HOME'` and quoted strings containing `# `.
+  const prompt = /^(?:\([^)]*\)\s*)?(?:\[[^\]]+\]\s*)?(?:(?:[^\s@]+@[^\s@]+|[\w.-]+:[^\n]*?)\s*[$#>❯]|[$#>❯])(?:\s+(.*))?$/
+  const match = prompt.exec(text)
+  return match ? (match[1] ?? '').trim() : text.trim()
 }

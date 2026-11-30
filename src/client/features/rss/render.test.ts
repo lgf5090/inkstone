@@ -74,6 +74,17 @@ describe('articleDisplayHtml', () => {
     expect(html).toContain('target="_blank"')
   })
 
+  it('preserves model numbers and Latin confusables code point for code point', () => {
+    const html = articleDisplayHtml('<p>M077CE 3C 45W 8888mAh MDY-17-EE 11Vdc 4.1A</p>', { images: 'off', relay })
+    const host = document.createElement('div')
+    host.innerHTML = html
+    const text = host.textContent || ''
+    expect(text).toContain('M077CE')
+    expect(text).not.toContain('Mo77CE')
+    expect([...text].map(char => char.codePointAt(0))).toContain(0x30)
+    expect([...text].map(char => char.codePointAt(0))).not.toContain(0xff10)
+  })
+
   it('resolves a body’s relative addresses against the article, not the notebook', () => {
     const clean = sanitizeFeedHtml('<a href="/posts/2">x</a><img src="/i.png">', 'https://blog.example.com/entry')
     expect(clean).toContain('href="https://blog.example.com/posts/2"')

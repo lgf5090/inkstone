@@ -1,11 +1,20 @@
 // Outbound SSH target resolution and the SSRF gate for the WebSSH session runtime.
 //
-// The worker never resolves a hostname at connect time: DNS answers are checked here, and the socket
-// is opened against the address that passed the checks, so a second resolution (DNS rebinding) cannot
-// swap in a private target between the check and the connection.
+// Direct and ProxyJump targets are resolved here and checked before their socket/channel opens, so a
+// second resolution cannot swap in a private target. SOCKS5/HTTP CONNECT validate and pin the proxy
+// endpoint the same way; the proxy resolves the requested target inside its own network boundary.
 
+import type {
+  WebsshEgressMode,
+  WebsshEgressPhase,
+  WebsshEgressProxyConfig,
+} from '@shared/webssh/types'
 import { isBlockedTarget, isIpLiteralHost } from '@shared/ai-proxy-guard'
 import { isValidHost } from './ssh/types'
+import type { SSHConnectionConfig, SSHHostKeyInfo, SSHSessionSink, SSHTransportSocket } from './ssh/types'
+import { SSHSession, type SSHDirectTCPIPChannel } from './ssh/session'
+import { assertProxyAllowed, WebsshProxyBlockedError } from './egress'
+import { toBase64, utf8 } from '../lib/encoding'
 import { WEBSSH_CONNECT_TIMEOUT_MS } from './constants'
 
 const DOH_URL_DEFAULT = 'https://cloudflare-dns.com/dns-query'
@@ -45,17 +54,33 @@ export type WebsshConnectionFailureCode =
   | 'dns_failed'
   | 'no_public_address'
   | 'connect_failed'
+  | 'proxy_blocked'
+  | 'proxy_auth_failed'
+  | 'proxy_rejected'
+  | 'proxy_protocol_error'
+  | 'proxy_timeout'
+  | 'jump_failed'
 
 export class WebsshConnectionError extends Error {
   readonly code: WebsshConnectionFailureCode
   /** A refusal is not worth retrying; a DNS or TCP failure on a new attempt may succeed. */
   readonly retryable: boolean
+  readonly phase: WebsshEgressPhase
+  readonly via?: string
 
-  constructor(code: WebsshConnectionFailureCode, message: string, options?: { cause?: unknown }) {
+  constructor(
+    code: WebsshConnectionFailureCode,
+    message: string,
+    options: { cause?: unknown; phase?: WebsshEgressPhase; via?: string; retryable?: boolean } = {},
+  ) {
     super(message, options)
     this.name = 'WebsshConnectionError'
     this.code = code
-    this.retryable = !(code === 'host_invalid' || code === 'port_blocked' || code === 'host_blocked' || code === 'no_public_address')
+    this.phase = options.phase ?? (code === 'dns_failed' ? 'dns' : 'connect')
+    this.via = options.via
+    this.retryable = options.retryable ?? !(code === 'host_invalid' || code === 'port_blocked' || code === 'host_blocked'
+      || code === 'no_public_address' || code === 'proxy_blocked' || code === 'proxy_auth_failed'
+      || code === 'proxy_rejected' || code === 'proxy_protocol_error')
   }
 }
 
@@ -330,4 +355,444 @@ export async function openSshSocket(
     }
   }
   return socket
+}
+
+const PROXY_RESPONSE_MAX_BYTES = 16 * 1024
+const SOCKS_AUTH_FIELD_MAX_BYTES = 255
+
+class ProxyResponseReader {
+  private readonly reader: ReadableStreamDefaultReader<Uint8Array>
+  private readonly deadline: number
+  private buffered = new Uint8Array(0)
+
+  constructor(
+    private readonly socket: Socket,
+    private readonly timeoutMs: number,
+    deadline = Date.now() + timeoutMs,
+  ) {
+    this.reader = socket.readable.getReader()
+    this.deadline = deadline
+  }
+
+  private remainingTimeout(): number {
+    const remaining = this.deadline - Date.now()
+    if (remaining <= 0) throw proxyFailure('proxy_timeout', `The proxy handshake timed out after ${this.timeoutMs} ms`)
+    return remaining
+  }
+
+  deadlineMs(): number {
+    this.remainingTimeout()
+    return this.deadline
+  }
+
+  private async nextChunk(): Promise<Uint8Array> {
+    let timer: ReturnType<typeof setTimeout> | null = null
+    try {
+      const next = await Promise.race([
+        this.reader.read(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(proxyFailure('proxy_timeout', `The proxy handshake timed out after ${this.timeoutMs} ms`)), this.remainingTimeout())
+        }),
+      ])
+      if (next.done) throw proxyFailure('proxy_protocol_error', 'The proxy closed before its handshake completed')
+      return next.value
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  }
+
+  async read(length: number): Promise<Uint8Array> {
+    while (this.buffered.length < length) {
+      const value = await this.nextChunk()
+      if (value.length > 0) {
+        const merged = new Uint8Array(this.buffered.length + value.length)
+        merged.set(this.buffered)
+        merged.set(value, this.buffered.length)
+        this.buffered = merged
+      }
+    }
+    const out = this.buffered.slice(0, length)
+    this.buffered = this.buffered.slice(length)
+    return out
+  }
+
+  async readUntil(marker: Uint8Array): Promise<Uint8Array> {
+    for (;;) {
+      for (let index = 0; index <= this.buffered.length - marker.length; index += 1) {
+        if (marker.every((byte, offset) => this.buffered[index + offset] === byte)) {
+          const end = index + marker.length
+          const out = this.buffered.slice(0, end)
+          this.buffered = this.buffered.slice(end)
+          return out
+        }
+      }
+      if (this.buffered.length > PROXY_RESPONSE_MAX_BYTES) {
+        throw proxyFailure('proxy_protocol_error', 'The proxy response headers are too large')
+      }
+      const value = await this.nextChunk()
+      const merged = new Uint8Array(this.buffered.length + value.length)
+      merged.set(this.buffered)
+      merged.set(value, this.buffered.length)
+      this.buffered = merged
+      if (this.buffered.length > PROXY_RESPONSE_MAX_BYTES) {
+        throw proxyFailure('proxy_protocol_error', 'The proxy response headers are too large')
+      }
+    }
+  }
+
+  transport(): SSHTransportSocket {
+    const socket = this.socket
+    const reader = this.reader
+    const prefix = this.buffered
+    const readable = new ReadableStream<Uint8Array>({
+      start(streamController) {
+        if (prefix.length > 0) streamController.enqueue(prefix)
+      },
+      async pull(streamController) {
+        try {
+          const next = await reader.read()
+          if (next.done) {
+            reader.releaseLock()
+            streamController.close()
+          } else streamController.enqueue(next.value)
+        } catch (error) {
+          reader.releaseLock()
+          streamController.error(error)
+        }
+      },
+      cancel() {
+        void reader.cancel().catch(() => undefined)
+      },
+    })
+    return { readable, writable: socket.writable, close: () => {
+      void reader.cancel().catch(() => undefined)
+      return socket.close()
+    } }
+  }
+}
+
+function proxyFailure(code: WebsshConnectionFailureCode, message: string): WebsshConnectionError {
+  return new WebsshConnectionError(code, message, { phase: 'proxy' })
+}
+
+function encodeIpv6(address: string): Uint8Array {
+  const value = ipv6ToBigInt(address)
+  if (value === null) throw proxyFailure('proxy_protocol_error', 'The target IPv6 address is invalid')
+  const out = new Uint8Array(16)
+  for (let index = 0; index < 16; index += 1) out[index] = Number((value >> BigInt((15 - index) * 8)) & 0xffn)
+  return out
+}
+
+function encodeSocksAddress(host: string): Uint8Array {
+  const normalized = host.replace(/^\[|\]$/g, '')
+  if (normalized.includes(':')) {
+    const address = encodeIpv6(normalized)
+    return new Uint8Array([4, ...address])
+  }
+  if (ipv4ToInt(normalized) !== null) {
+    return new Uint8Array([1, ...normalized.split('.').map(Number)])
+  }
+  const name = utf8(normalized)
+  if (name.length === 0 || name.length > 255) throw proxyFailure('proxy_protocol_error', 'The target hostname is invalid')
+  return new Uint8Array([3, name.length, ...name])
+}
+
+function validateProxyCredentials(proxy: WebsshEgressProxyConfig, password: string | undefined): { username: Uint8Array; password: Uint8Array } | null {
+  if (proxy.auth === 'none') return null
+  if (!password || !proxy.username || /[\0\r\n]/.test(proxy.username)) {
+    throw proxyFailure('proxy_auth_failed', 'The proxy password credential is unavailable')
+  }
+  const username = utf8(proxy.username)
+  const secret = utf8(password)
+  if (username.length > SOCKS_AUTH_FIELD_MAX_BYTES || secret.length > SOCKS_AUTH_FIELD_MAX_BYTES) {
+    throw proxyFailure('proxy_auth_failed', 'The proxy username or password is too long')
+  }
+  return { username, password: secret }
+}
+
+async function writeProxy(socket: Socket, bytes: Uint8Array, deadline: number): Promise<void> {
+  const writer = socket.writable.getWriter()
+  let timer: ReturnType<typeof setTimeout> | null = null
+  try {
+    await Promise.race([
+      writer.write(bytes),
+      new Promise<never>((_, reject) => {
+        const remaining = deadline - Date.now()
+        if (remaining <= 0) reject(proxyFailure('proxy_timeout', 'The proxy handshake timed out'))
+        else timer = setTimeout(() => reject(proxyFailure('proxy_timeout', 'The proxy handshake timed out')), remaining)
+      }),
+    ])
+  } catch (error) {
+    if (error instanceof WebsshConnectionError) throw error
+    throw proxyFailure('proxy_protocol_error', `The proxy handshake write failed: ${error instanceof Error ? error.message : String(error)}`)
+  } finally {
+    if (timer) clearTimeout(timer)
+    writer.releaseLock()
+  }
+}
+
+async function negotiateSocks5(
+  socket: Socket,
+  targetHost: string,
+  targetPort: number,
+  proxy: WebsshEgressProxyConfig,
+  password: string | undefined,
+  timeoutMs: number,
+): Promise<SSHTransportSocket> {
+  const input = new ProxyResponseReader(socket, timeoutMs)
+  const credentials = validateProxyCredentials(proxy, password)
+  await writeProxy(socket, credentials
+    ? new Uint8Array([5, 2, 0, 2])
+    : new Uint8Array([5, 1, 0]), input.deadlineMs())
+  const greeting = await input.read(2)
+  if (greeting[0] !== 5 || greeting[1] !== (credentials ? 2 : 0)) {
+    throw proxyFailure(credentials ? 'proxy_auth_failed' : 'proxy_rejected', 'The SOCKS5 proxy refused the requested authentication method')
+  }
+  if (credentials) {
+    await writeProxy(socket, new Uint8Array([1, credentials.username.length, ...credentials.username, credentials.password.length, ...credentials.password]), input.deadlineMs())
+    const auth = await input.read(2)
+    if (auth[0] !== 1 || auth[1] !== 0) throw proxyFailure('proxy_auth_failed', 'SOCKS5 username/password authentication failed')
+  }
+  const port = new Uint8Array(2)
+  new DataView(port.buffer).setUint16(0, targetPort)
+  await writeProxy(socket, new Uint8Array([5, 1, 0, ...encodeSocksAddress(targetHost), ...port]), input.deadlineMs())
+  const reply = await input.read(4)
+  if (reply[0] !== 5 || reply[2] !== 0) throw proxyFailure('proxy_protocol_error', 'The SOCKS5 proxy returned a malformed response')
+  if (reply[1] !== 0) throw proxyFailure('proxy_rejected', `The SOCKS5 proxy refused the target connection (code ${reply[1]})`)
+  const addressType = reply[3]
+  if (addressType === 1) await input.read(4)
+  else if (addressType === 4) await input.read(16)
+  else if (addressType === 3) {
+    const length = (await input.read(1))[0]
+    if (length === 0) throw proxyFailure('proxy_protocol_error', 'The SOCKS5 proxy returned an empty bound address')
+    await input.read(length)
+  } else throw proxyFailure('proxy_protocol_error', 'The SOCKS5 proxy returned an unsupported bound address type')
+  await input.read(2)
+  return input.transport()
+}
+
+async function negotiateHttpConnect(
+  socket: Socket,
+  targetHost: string,
+  targetPort: number,
+  proxy: WebsshEgressProxyConfig,
+  password: string | undefined,
+  timeoutMs: number,
+): Promise<SSHTransportSocket> {
+  const credentials = validateProxyCredentials(proxy, password)
+  const authorityHost = targetHost.includes(':') && !targetHost.startsWith('[') ? `[${targetHost}]` : targetHost
+  const authority = `${authorityHost}:${targetPort}`
+  const headers = [
+    `CONNECT ${authority} HTTP/1.1`,
+    `Host: ${authority}`,
+    'Proxy-Connection: Keep-Alive',
+    ...(credentials ? [`Proxy-Authorization: Basic ${toBase64(utf8(`${proxy.username}:${password}`))}`] : []),
+    '',
+    '',
+  ]
+  const deadline = Date.now() + timeoutMs
+  await writeProxy(socket, utf8(headers.join('\r\n')), deadline)
+  const input = new ProxyResponseReader(socket, timeoutMs, deadline)
+  const bytes = await input.readUntil(utf8('\r\n\r\n'))
+  let text: string
+  try {
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes)
+  } catch (error) {
+    throw proxyFailure('proxy_protocol_error', `The HTTP CONNECT proxy returned invalid UTF-8: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  const lines = text.split('\r\n')
+  const status = lines[0]
+  if (!status || !/^HTTP\/1\.[01] 200(?: [^\r\n]*)?$/.test(status)) {
+    const code = /^HTTP\/1\.[01] (\d{3})/.exec(status ?? '')?.[1]
+    throw proxyFailure(code === '407' ? 'proxy_auth_failed' : 'proxy_rejected', `The HTTP CONNECT proxy rejected the tunnel${code ? ` (HTTP ${code})` : ''}`)
+  }
+  if (text.includes('\0') || /[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text)
+    || lines.slice(1).filter((line) => line.length > 0).some((line) => !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+:[^\r\n]*$/.test(line))) {
+    throw proxyFailure('proxy_protocol_error', 'The HTTP CONNECT proxy returned malformed headers')
+  }
+  return input.transport()
+}
+
+export interface ProxyJumpConfig {
+  config: SSHConnectionConfig
+  onHostKey(info: SSHHostKeyInfo): Promise<boolean> | boolean
+}
+
+export type ProxyJumpSessionFactory = (
+  socket: SSHTransportSocket,
+  config: SSHConnectionConfig,
+  sink: SSHSessionSink,
+) => Pick<SSHSession, 'start' | 'openForward' | 'close'>
+
+export interface OpenWebsshConnectionOptions {
+  mode: WebsshEgressMode
+  proxy?: WebsshEgressProxyConfig
+  proxyAllowlist?: readonly string[]
+  proxyPassword?: string
+  jump?: ProxyJumpConfig
+  allowPrivateHosts?: boolean
+  dohUrl?: string
+  lookup?: DohLookup
+  connectImpl?: ConnectImpl
+  jumpSessionFactory?: ProxyJumpSessionFactory
+  timeoutMs?: number
+}
+
+export interface WebsshOpenedConnection {
+  socket: SSHTransportSocket
+  target: SshTarget | null
+  via: string
+}
+
+async function openProxyJump(
+  targetHost: string,
+  targetPort: number,
+  jump: ProxyJumpConfig,
+  options: OpenWebsshConnectionOptions,
+): Promise<SSHTransportSocket> {
+  const target = await resolveSshTarget(jump.config.host, jump.config.port, {
+    allowPrivateHosts: options.allowPrivateHosts,
+    dohUrl: options.dohUrl,
+    lookup: options.lookup,
+  })
+  const socket = await openSshSocket(target, options.connectImpl, { timeoutMs: options.timeoutMs })
+  let session: Pick<SSHSession, 'start' | 'openForward' | 'close'> | null = null
+  try {
+    const ready = Promise.withResolvers<void>()
+    const sink: SSHSessionSink = {
+      status: () => undefined,
+      output: () => undefined,
+      hostKey: (info) => jump.onHostKey(info),
+      ready: () => ready.resolve(),
+      exit: () => undefined,
+      closed: (_reason, error) => ready.reject(error ?? new Error('The ProxyJump SSH session closed before the tunnel opened')),
+    }
+    const createSession = options.jumpSessionFactory ?? ((jumpSocket, config, sink) => new SSHSession(jumpSocket, config, sink))
+    session = createSession(socket as SSHTransportSocket, { ...jump.config, openShell: false }, sink)
+    await session.start()
+    let handshakeTimer: ReturnType<typeof setTimeout> | null = null
+    try {
+      await Promise.race([
+        ready.promise,
+        new Promise<never>((_, reject) => {
+          const timeoutMs = jump.config.handshakeTimeoutMs ?? 20_000
+          handshakeTimer = setTimeout(() => reject(new WebsshConnectionError('jump_failed', `The ProxyJump handshake timed out after ${timeoutMs} ms`, { phase: 'jump' })), timeoutMs)
+        }),
+      ])
+    } finally {
+      if (handshakeTimer) clearTimeout(handshakeTimer)
+    }
+    let channel: SSHDirectTCPIPChannel | null = null
+    let streamController: ReadableStreamDefaultController<Uint8Array>
+    let ended = false
+    let closePromise: Promise<void> | null = null
+    const readable = new ReadableStream<Uint8Array>({
+      start(controller) { streamController = controller },
+      cancel() { session?.close() },
+    })
+    channel = await session.openForward(targetHost, targetPort, {
+      onData: (data) => { if (!ended) streamController.enqueue(data) },
+      onEof: () => {
+        if (ended) return
+        ended = true
+        streamController.close()
+        session?.close()
+      },
+      onClose: () => {
+        if (ended) return
+        ended = true
+        streamController.close()
+        session?.close()
+      },
+    })
+    const activeChannel = channel
+    const activeSession = session
+    const writable = new WritableStream<Uint8Array>({
+      write(chunk) {
+        if (ended) throw new Error('The ProxyJump channel is closed')
+        return activeChannel.write(chunk)
+      },
+      abort() { activeSession.close() },
+    })
+    return {
+      readable,
+      writable,
+      close: () => {
+        if (closePromise) return closePromise
+        ended = true
+        closePromise = (async () => {
+          try { await activeChannel.close() }
+          finally { activeSession.close() }
+        })()
+        return closePromise
+      },
+    }
+  } catch (error) {
+    session?.close()
+    if (error instanceof WebsshConnectionError) throw error
+    const retryable = error instanceof Error && 'retryable' in error
+      ? Boolean((error as { retryable?: unknown }).retryable)
+      : true
+    throw new WebsshConnectionError('jump_failed', `The ProxyJump tunnel failed: ${error instanceof Error ? error.message : String(error)}`, {
+      cause: error,
+      phase: 'jump',
+      retryable,
+    })
+  }
+}
+
+/** One outbound path for live sessions and probes. Relay failures never fall back to direct. */
+export async function openWebsshConnection(
+  host: string,
+  port: number,
+  options: OpenWebsshConnectionOptions,
+): Promise<WebsshOpenedConnection> {
+  if (options.mode === 'direct' || options.mode === 'jump') {
+    const target = await resolveSshTarget(host, port, {
+      allowPrivateHosts: options.allowPrivateHosts,
+      dohUrl: options.dohUrl,
+      lookup: options.lookup,
+    })
+    if (options.mode === 'jump') {
+      if (!options.jump) throw new WebsshConnectionError('jump_failed', 'ProxyJump has no jump host configured', { phase: 'jump' })
+      const socket = await openProxyJump(target.address, target.port, options.jump, options)
+      return { socket, target, via: `${options.jump.config.host}:${options.jump.config.port}` }
+    }
+    const socket = await openSshSocket(target, options.connectImpl, { timeoutMs: options.timeoutMs })
+    return { socket: socket as SSHTransportSocket, target, via: '' }
+  }
+
+  const proxy = options.proxy
+  if (!proxy || !isValidHost(proxy.host.trim()) || !Number.isInteger(proxy.port) || proxy.port < 1 || proxy.port > 65535) {
+    throw new WebsshConnectionError('host_invalid', 'The proxy host or port is invalid', { phase: 'proxy' })
+  }
+  if (!isValidHost(host.trim()) || !Number.isInteger(port) || port < 1 || port > 65535 || port === 25) {
+    throw new WebsshConnectionError('host_invalid', 'The relayed SSH target is invalid', { phase: 'proxy' })
+  }
+  try {
+    assertProxyAllowed(proxy, options.proxyAllowlist ?? [])
+  } catch (error) {
+    if (error instanceof WebsshProxyBlockedError) {
+      throw new WebsshConnectionError('proxy_blocked', error.message, { phase: 'proxy', via: `${proxy.host}:${proxy.port}` })
+    }
+    throw error
+  }
+  // Proxies are always public endpoints, even when local sshd development overrides are enabled.
+  const proxyTarget = await resolveSshTarget(proxy.host, proxy.port, {
+    allowPrivateHosts: false,
+    dohUrl: options.dohUrl,
+    lookup: options.lookup,
+  })
+  const socket = await openSshSocket(proxyTarget, options.connectImpl, { timeoutMs: options.timeoutMs })
+  const timeoutMs = options.timeoutMs ?? WEBSSH_CONNECT_TIMEOUT_MS
+  try {
+    const targetHost = host.trim().replace(/^\[|\]$/g, '')
+    const transport = options.mode === 'socks5'
+      ? await negotiateSocks5(socket, targetHost, port, proxy, options.proxyPassword, timeoutMs)
+      : await negotiateHttpConnect(socket, targetHost, port, proxy, options.proxyPassword, timeoutMs)
+    return { socket: transport, target: null, via: `${proxy.host}:${proxy.port}` }
+  } catch (error) {
+    await socket.close().catch(() => undefined)
+    throw error
+  }
 }

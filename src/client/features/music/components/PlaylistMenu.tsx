@@ -7,10 +7,11 @@
  * sees the change in the same render.
  */
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactElement } from 'react'
-import { FileDown, FileUp, Image as ImageIcon, Pencil, Pin, PinOff, Play, Share2, Trash2 } from 'lucide-react'
+import { FileDown, FileUp, Image as ImageIcon, LogOut, Pencil, Pin, PinOff, Play, Share2, Trash2, UserRound } from 'lucide-react'
 import type { MusicPlaylist, MusicTrack } from '@shared/music/model'
+import { MUSIC_COVER_MIME_TYPES, MUSIC_LIMITS, normalizeMusicCoverMime } from '@shared/music/constants'
 import { Button } from '../../../components/primitives'
-import { Field, Input, Textarea } from '../../../components/form'
+import { Field, Input, Select, Textarea } from '../../../components/form'
 import { Menu, Modal, confirm, type MenuItem } from '../../../components/overlay'
 import { copyText } from '../../../lib/clipboard'
 import { useUi } from '../../../store/ui'
@@ -19,6 +20,7 @@ import { useMusicLibrary } from '../store/library'
 import { useMusicPlayer } from '../store/player'
 import { buildM3U } from '../m3u'
 import { M3UActions } from './M3UActions'
+import { PlaylistCollaboratorsDialog } from './PlaylistCollaboratorsDialog'
 import { musicText } from './labels'
 import { toastFailure } from '../pages/parts/P2QueryState'
 
@@ -28,9 +30,6 @@ export interface PlaylistMenuTriggerProps {
   'aria-haspopup': 'menu'
   'aria-expanded': boolean
 }
-
-const COVER_MAX_BYTES = 5 * 1024 * 1024
-const COVER_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp'])
 
 export function PlaylistMenu({ playlist, onDeleted, onChanged, children }: {
   playlist: MusicPlaylist
@@ -43,11 +42,14 @@ export function PlaylistMenu({ playlist, onDeleted, onChanged, children }: {
   const [editOpen, setEditOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
+  const [collaboratorsOpen, setCollaboratorsOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  const editor = playlist.role === 'editor'
   const toast = useUi((state) => state.toast)
   const updatePlaylist = useMusicLibrary((state) => state.updatePlaylist)
   const deletePlaylist = useMusicLibrary((state) => state.deletePlaylist)
   const sharePlaylist = useMusicLibrary((state) => state.sharePlaylist)
+  const leavePlaylist = useMusicLibrary((state) => state.leavePlaylist)
 
   const loadTracks = async (): Promise<MusicTrack[]> => {
     const tracks: MusicTrack[] = []
@@ -124,6 +126,22 @@ export function PlaylistMenu({ playlist, onDeleted, onChanged, children }: {
     onDeleted?.()
   }
 
+  const leave = async (): Promise<void> => {
+    const approved = await confirm({
+      title: musicText('music.playlist.leave_title', { name: playlist.name }),
+      description: musicText('music.playlist.leave_body'),
+      confirmLabel: musicText('music.playlist.leave'),
+      tone: 'danger',
+    })
+    if (!approved) return
+    if (!(await leavePlaylist(playlist.id))) {
+      toast({ title: musicText('music.library.error.collaboration'), tone: 'danger' })
+      return
+    }
+    toast({ title: musicText('music.playlist.left'), tone: 'success' })
+    onDeleted?.()
+  }
+
   const items: MenuItem[] = [
     {
       id: 'play',
@@ -132,45 +150,62 @@ export function PlaylistMenu({ playlist, onDeleted, onChanged, children }: {
       disabled: busy,
       onSelect: () => { void play() },
     },
-    {
-      id: 'pin',
-      label: musicText(playlist.pinnedAt ? 'music.playlist.unpin' : 'music.playlist.pin'),
-      icon: playlist.pinnedAt ? <PinOff size={14} /> : <Pin size={14} />,
-      checked: Boolean(playlist.pinnedAt),
-      onSelect: () => { void togglePin() },
-    },
-    {
-      id: 'edit',
-      label: musicText('music.playlist.edit'),
-      icon: <Pencil size={14} />,
-      onSelect: () => setEditOpen(true),
-    },
-    {
-      id: 'import',
-      label: musicText('music.playlist.import'),
-      icon: <FileUp size={14} />,
-      onSelect: () => setImportOpen(true),
-    },
+    ...(editor ? [
+      {
+        id: 'leave',
+        label: musicText('music.playlist.leave'),
+        icon: <LogOut size={14} />,
+        tone: 'danger' as const,
+        separatorBefore: true,
+        onSelect: () => { void leave() },
+      },
+    ] : [
+      {
+        id: 'pin',
+        label: musicText(playlist.pinnedAt ? 'music.playlist.unpin' : 'music.playlist.pin'),
+        icon: playlist.pinnedAt ? <PinOff size={14} /> : <Pin size={14} />,
+        checked: Boolean(playlist.pinnedAt),
+        onSelect: () => { void togglePin() },
+      },
+      {
+        id: 'collaborators',
+        label: musicText('music.playlist.collaborators'),
+        icon: <UserRound size={14} />,
+        onSelect: () => setCollaboratorsOpen(true),
+      },
+      {
+        id: 'edit',
+        label: musicText('music.playlist.edit'),
+        icon: <Pencil size={14} />,
+        onSelect: () => setEditOpen(true),
+      },
+      {
+        id: 'import',
+        label: musicText('music.playlist.import'),
+        icon: <FileUp size={14} />,
+        onSelect: () => setImportOpen(true),
+      },
+      {
+        id: 'share',
+        label: musicText('music.playlist.share'),
+        icon: <Share2 size={14} />,
+        onSelect: () => setShareOpen(true),
+      },
+      {
+        id: 'delete',
+        label: musicText('music.playlist.delete'),
+        icon: <Trash2 size={14} />,
+        tone: 'danger' as const,
+        separatorBefore: true,
+        onSelect: () => { void remove() },
+      },
+    ]),
     {
       id: 'export',
       label: musicText('music.playlist.export'),
       icon: <FileDown size={14} />,
       disabled: busy,
       onSelect: () => { void exportM3U() },
-    },
-    {
-      id: 'share',
-      label: musicText('music.playlist.share'),
-      icon: <Share2 size={14} />,
-      onSelect: () => setShareOpen(true),
-    },
-    {
-      id: 'delete',
-      label: musicText('music.playlist.delete'),
-      icon: <Trash2 size={14} />,
-      tone: 'danger',
-      separatorBefore: true,
-      onSelect: () => { void remove() },
     },
   ]
 
@@ -213,6 +248,13 @@ export function PlaylistMenu({ playlist, onDeleted, onChanged, children }: {
           onClose={() => setEditOpen(false)}
         />
       )}
+      {collaboratorsOpen && (
+        <PlaylistCollaboratorsDialog
+          playlist={playlist}
+          open
+          onClose={() => setCollaboratorsOpen(false)}
+        />
+      )}
       {shareOpen && (
         <SharePlaylistDialog
           playlist={playlist}
@@ -243,6 +285,7 @@ function EditPlaylistDialog({ playlist, open, onClose }: {
 }): ReactElement {
   const [name, setName] = useState(playlist.name)
   const [description, setDescription] = useState(playlist.description)
+  const [folderId, setFolderId] = useState(playlist.folderId ?? '')
   const [coverUrl, setCoverUrl] = useState('')
   const [coverFile, setCoverFile] = useState<File | null>(null)
   const [coverRemoved, setCoverRemoved] = useState(false)
@@ -250,6 +293,7 @@ function EditPlaylistDialog({ playlist, open, onClose }: {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  const folders = useMusicLibrary((state) => state.playlistFolders)
   const toast = useUi((state) => state.toast)
   const initialCoverUrl = playlist.coverUrl.startsWith('/api/') ? '' : playlist.coverUrl
 
@@ -257,11 +301,12 @@ function EditPlaylistDialog({ playlist, open, onClose }: {
     if (!open) return
     setName(playlist.name)
     setDescription(playlist.description)
+    setFolderId(playlist.folderId ?? '')
     setCoverUrl(initialCoverUrl)
     setCoverFile(null)
     setCoverRemoved(false)
     setError(null)
-  }, [open, playlist.name, playlist.description, initialCoverUrl])
+  }, [open, playlist.name, playlist.description, playlist.folderId, initialCoverUrl])
 
   useEffect(() => {
     if (!coverFile) {
@@ -273,15 +318,18 @@ function EditPlaylistDialog({ playlist, open, onClose }: {
     return () => URL.revokeObjectURL(url)
   }, [coverFile])
 
-  const preview = coverRemoved ? '' : fileUrl || (playlist.coverUrl.startsWith('/api/') ? playlist.coverUrl : coverUrl)
+  const remotePreview = playlist.coverUrl.startsWith('/api/') ? playlist.coverUrl : coverUrl
+  const preview = coverRemoved
+    ? ''
+    : fileUrl || (/^https?:\/\//i.test(remotePreview) ? musicApi.providerCoverUrl(remotePreview) : remotePreview)
 
   const chooseCover = (file: File | undefined): void => {
     if (!file) return
-    if (!COVER_TYPES.has(file.type)) {
+    if (!normalizeMusicCoverMime(file.type)) {
       setError(musicText('music.playlist.cover_invalid'))
       return
     }
-    if (file.size > COVER_MAX_BYTES) {
+    if (file.size > MUSIC_LIMITS.coverMaxBytes) {
       setError(musicText('music.playlist.cover_too_large'))
       return
     }
@@ -300,9 +348,10 @@ function EditPlaylistDialog({ playlist, open, onClose }: {
     setSaving(true)
     setError(null)
     try {
-      const patch: { name: string; description: string; coverUrl?: string } = {
+      const patch: { name: string; description: string; coverUrl?: string; folderId: string | null } = {
         name: value,
         description: description.trim(),
+        folderId: folderId || null,
       }
       if (!coverFile && !coverRemoved && coverUrl.trim() !== initialCoverUrl) {
         patch.coverUrl = coverUrl.trim()
@@ -335,6 +384,12 @@ function EditPlaylistDialog({ playlist, open, onClose }: {
       <form className="flex flex-col gap-4" onSubmit={(event) => { void save(event) }}>
         <Field label={musicText('music.playlist.name')} required>
           <Input value={name} maxLength={200} onChange={(event) => setName(event.target.value)} />
+        </Field>
+        <Field label={musicText('music.playlist.folder.label')}>
+          <Select value={folderId} onChange={(event) => setFolderId(event.target.value)}>
+            <option value="">{musicText('music.playlist.folder.none')}</option>
+            {folders.map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
+          </Select>
         </Field>
         <Field label={musicText('music.playlist.description')}>
           <Textarea
@@ -385,7 +440,7 @@ function EditPlaylistDialog({ playlist, open, onClose }: {
               ref={fileInput}
               type="file"
               hidden
-              accept={Array.from(COVER_TYPES).join(',')}
+              accept={MUSIC_COVER_MIME_TYPES.join(',')}
               onChange={(event) => {
                 chooseCover(event.target.files?.[0])
                 event.target.value = ''

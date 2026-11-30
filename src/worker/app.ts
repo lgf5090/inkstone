@@ -92,7 +92,7 @@ import { developmentCerthubOpenRoutes } from './routes/development-certhub-open'
 import { developmentIconsRoutes } from './routes/development-icons'
 import { websshRoutes } from './webssh/routes'
 import { websshPublicShareRoutes } from './webssh/routes-share'
-import { imgbedUploadRoutes } from './imgbed/upload-routes'
+import { imgbedCorsPreflight, imgbedUploadRoutes } from './imgbed/upload-routes'
 import { youtubeRoutes } from './youtube/routes'
 import {
   clouddrivePublicRoutes,
@@ -118,6 +118,10 @@ import { navDataRoutes, navSettingsRoutes } from './nav/routes'
 import { navBackupRoutes } from './nav/backup'
 import { navIconRoutes } from './nav/icons'
 import { navAiRoutes } from './nav/ai'
+import { navMetadataRoutes } from './nav/metadata'
+import { navPublicApiRoutes, navTokenRoutes } from './nav/api-tokens'
+import { navCollectionRoutes, navPublicCollectionRoutes } from './nav/collections'
+import { navArchiveRoutes } from './nav/archive-routes'
 import { navCheckRoutes } from './nav/check'
 import { calendarRoutes } from './routes/calendar'
 import { projectRoutes, projectPublicRoutes } from './project/routes'
@@ -221,6 +225,8 @@ export function createApp() {
   app.use('/authorize', loadSession)
   app.use('/share-target', loadSession)
 
+  app.options('/api/imgbed/*', imgbedCorsPreflight)
+
   app.get('/api/health', async (c) => {
     const database = c.get('database')
     if (!c.get('userId')) return c.json({ ok: true })
@@ -293,6 +299,12 @@ export function createApp() {
   app.route('/api/nav', navBackupRoutes)
   app.route('/api/nav', navIconRoutes)
   app.route('/api/nav', navAiRoutes)
+  app.route('/api/nav', navMetadataRoutes)
+  app.route('/api/nav', navTokenRoutes)
+  app.route('/api/nav', navCollectionRoutes)
+  app.route('/api/nav', navArchiveRoutes)
+  app.route('/api/public/nav', navPublicApiRoutes)
+  app.route('/nav-collections', navPublicCollectionRoutes)
   app.route('/api/nav/check', navCheckRoutes)
   app.route('/api/subscriptions', subscriptionRoutes)
   app.route('/api', searchRoutes)

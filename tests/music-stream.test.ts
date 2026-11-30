@@ -8,6 +8,7 @@ import { Hono } from 'hono'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MusicProvider, MusicStreamSource } from '../src/worker/music/providers/types'
 import { MUSIC_SCHEMA_STATEMENTS } from '../src/worker/music/schema'
+import { DEFAULT_MUSIC_SETTINGS } from '../src/shared/music/model'
 import { MusicStore } from '../src/worker/music/store'
 import { errorResponse } from '../src/worker/lib/errors'
 import type { AppBindings, Env } from '../src/worker/env'
@@ -124,6 +125,70 @@ describe('online music stream', () => {
     expect(new Uint8Array(await second.arrayBuffer())).toEqual(AUDIO.slice(4))
     expect(stream).toHaveBeenCalledTimes(1)
     expect(ranges).toEqual(['bytes=0-3', 'bytes=4-9'])
-    expect(providerMock.options).toEqual({ spendBudget: false })
+    expect(providerMock.options).toMatchObject({ spendBudget: false })
+
+    const download = await app.fetch(new Request(
+      `http://localhost/api/music/media/stream/${track.id}?download=1`,
+      { headers: { range: 'bytes=0-9' } },
+    ), env)
+    expect(download.status).toBe(206)
+    expect(download.headers.get('content-disposition')).toContain('attachment')
+    expect(download.headers.get('content-disposition')).toContain('Online.mp3')
+    expect(download.headers.get('cache-control')).toBe('private, no-store')
+    expect(new Uint8Array(await download.arrayBuffer())).toEqual(AUDIO)
+    expect(stream).toHaveBeenCalledTimes(1)
+  })
+
+  it('caches a custom resolver answer across repeated range requests', async () => {
+    const store = new MusicStore(db, USER)
+    await store.saveSettings({
+      ...DEFAULT_MUSIC_SETTINGS,
+      customResolverEnabled: true,
+      customResolverUrl: 'https://resolver.example.test/audio',
+      customResolverMethod: 'GET',
+      customResolverParams: {},
+      customResolverResponsePath: '',
+      customResolverQualityMap: {},
+      sourcePriority: ['custom', 'official'],
+    })
+    const official = vi.fn()
+    providerMock.provider = { id: 'netease', stream: official } as unknown as MusicProvider
+    const track = await store.upsertTrack({
+      provider: 'netease', providerId: '43', title: 'Custom', format: 'mp3', size: AUDIO.byteLength,
+    })
+    let resolverCalls = 0
+    vi.stubGlobal('fetch', async (input: URL | string, init: RequestInit = {}) => {
+      const url = new URL(String(input))
+      if (url.hostname === 'resolver.example.test') {
+        resolverCalls += 1
+        return new Response(JSON.stringify('https://m1.music.126.net/custom.mp3'), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      }
+      const range = new Headers(init.headers).get('range')
+      const match = /^bytes=(\d+)-(\d+)$/.exec(range ?? '')
+      const start = Number(match?.[1] ?? 0)
+      const end = Math.min(Number(match?.[2] ?? AUDIO.byteLength - 1), AUDIO.byteLength - 1)
+      const body = AUDIO.slice(start, end + 1)
+      return new Response(body, {
+        status: 206,
+        headers: {
+          'content-type': 'audio/mpeg',
+          'content-length': String(body.byteLength),
+          'content-range': `bytes ${start}-${end}/${AUDIO.byteLength}`,
+        },
+      })
+    })
+    for (const range of ['bytes=0-3', 'bytes=4-9']) {
+      const response = await app.fetch(new Request(
+        `http://localhost/api/music/media/stream/${track.id}`,
+        { headers: { range } },
+      ), env)
+      expect(response.status).toBe(206)
+      await response.arrayBuffer()
+    }
+    expect(resolverCalls).toBe(1)
+    expect(official).not.toHaveBeenCalled()
   })
 })

@@ -3,8 +3,9 @@ import { act } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PublicUser } from '../src/shared/types'
 import { DEFAULT_NAV_SETTINGS, type NavBootstrap, type NavCategory, type NavLink } from '../src/shared/nav/model'
+import { NavApp } from '../src/client/features/nav/NavApp'
 import { NavLinkEditor } from '../src/client/features/nav/NavLinkEditor'
-import { IconPicker } from '../src/client/features/nav/NavCategories'
+import { IconPicker } from '../src/client/features/nav/IconPicker'
 import { NavSettingsModal } from '../src/client/features/nav/NavSettings'
 import { ConfirmHost } from '../src/client/components/overlay'
 import { useNavStore } from '../src/client/features/nav/nav-store'
@@ -20,12 +21,13 @@ const CATEGORY: NavCategory = {
 }
 const LINK: NavLink = {
   id: 'link-a', title: 'Example', url: 'https://example.com/', icon: null, description: null,
-  categoryId: CATEGORY.id, pinned: false, pinnedOrder: 0, sortOrder: 0, createdAt: 1, updatedAt: 1,
+  categoryId: CATEGORY.id, tags: [], pinned: false, pinnedOrder: 0, sortOrder: 0, createdAt: 1, updatedAt: 1,
 }
 
 const USER: PublicUser = {
   id: 'user-1', login: 'user-1', name: 'user-1', avatarUrl: '', role: 'member', createdAt: 0, username: 'user-1',
 }
+const originalReorderLinks = useNavStore.getState().reorderLinks
 
 let rendered: RenderedElement | null = null
 
@@ -47,6 +49,50 @@ function dialog(): HTMLElement {
   return node
 }
 
+function buttonByLabel(label: string, root: Element | Document = dialog()): HTMLButtonElement {
+  const button = [...root.querySelectorAll<HTMLButtonElement>('button[aria-label]')]
+    .find((item) => item.getAttribute('aria-label') === label)
+  if (!button) throw new Error(`No button labelled "${label}"`)
+  return button
+}
+
+function buttonByText(text: string, root: Element | Document = dialog()): HTMLButtonElement {
+  const button = [...root.querySelectorAll<HTMLButtonElement>('button')]
+    .find((item) => item.textContent?.trim() === text)
+  if (!button) throw new Error(`No button labelled "${text}"`)
+  return button
+}
+
+function setInputValue(input: HTMLInputElement, value: string): void {
+  act(() => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!
+    setter.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reject: (reason: unknown) => void } {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail })
+  return { promise, resolve, reject }
+}
+
+function mountNavApp(links: NavLink[], selectedCategory: string | null = null): void {
+  const data: NavBootstrap = {
+    categories: [CATEGORY], links, visits: {}, settings: DEFAULT_NAV_SETTINGS,
+    webdav: { url: '', username: '', hasPassword: false },
+    counts: { total: links.length, byCategory: { [CATEGORY.id]: links.length } }, serverTime: 1,
+  }
+  useNavStore.setState({
+    status: 'ready', error: null, categories: data.categories, links, visits: {}, counts: data.counts,
+    settings: data.settings, sync: 'idle', unlocks: {}, selectedCategory, selectedSubcategory: null, query: '',
+    nextOffset: null, loadingMore: false, loadMoreError: null, pinnedTotal: null, normalTotal: null, recentLinks: [], frequentLinks: [],
+  })
+  vi.spyOn(navApi, 'bootstrap').mockResolvedValue(data)
+  rendered = renderElement(<NavApp />)
+}
+
 beforeAll(async () => {
   await initI18n()
 })
@@ -58,11 +104,16 @@ beforeEach(() => {
   useSession.setState({ user: USER })
   useUi.setState({ toasts: [] })
   vi.spyOn(navApi, 'aiModels').mockResolvedValue({ models: [], selected: '', available: false, reason: 'no_model' })
+  vi.spyOn(navApi, 'listApiTokens').mockResolvedValue({ tokens: [] })
+  vi.spyOn(navApi, 'listCollections').mockResolvedValue({ collections: [] })
   useNavStore.setState({
     status: 'ready', error: null, categories: [CATEGORY], links: [LINK], visits: {},
     counts: { total: 1, byCategory: { [CATEGORY.id]: 1 } },
+    tags: [],
     settings: DEFAULT_NAV_SETTINGS,
     sync: 'idle', unlocks: {}, selectedCategory: null, selectedSubcategory: null, query: '',
+    nextOffset: null, loadingMore: false, loadMoreError: null, pinnedTotal: null, normalTotal: null, recentLinks: [], frequentLinks: [],
+    reorderLinks: originalReorderLinks,
   })
 })
 
@@ -72,6 +123,190 @@ afterEach(() => {
 })
 
 describe('navigation focus and accessible names', () => {
+  it('can scope a root category to its own links when it has children', async () => {
+    const child: NavCategory = { ...CATEGORY, id: 'cat-child', name: 'Child', parentId: CATEGORY.id }
+    const childLink: NavLink = { ...LINK, id: 'link-child', title: 'Child link', categoryId: child.id }
+    const data: NavBootstrap = {
+      categories: [CATEGORY, child], links: [LINK, childLink], visits: {}, settings: DEFAULT_NAV_SETTINGS,
+      webdav: { url: '', username: '', hasPassword: false }, counts: { total: 2, byCategory: { [CATEGORY.id]: 1, [child.id]: 1 } }, serverTime: 1,
+    }
+    useNavStore.setState({ status: 'ready', error: null, categories: data.categories, links: data.links, visits: {}, counts: data.counts, settings: data.settings, sync: 'idle', unlocks: {}, selectedCategory: null, selectedSubcategory: null, query: '' })
+    vi.spyOn(navApi, 'bootstrap').mockResolvedValue(data)
+    rendered = renderElement(<NavApp />)
+    await flush()
+    const toolsButton = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim().startsWith('Tools'))
+    if (!toolsButton) throw new Error('No Tools category button')
+    act(() => toolsButton.click())
+    await flush()
+    const ownOnly = [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((radio) => radio.textContent?.trim() === t('nav.category.scope_self'))
+    if (!ownOnly) throw new Error('No own-only scope control')
+    act(() => ownOnly.click())
+    await flush()
+    expect(document.body.textContent).toContain('Example')
+    expect(document.body.textContent).not.toContain('Child link')
+  })
+
+  it('loads another server search page from the visible load-more control', async () => {
+    const first = { ...LINK, id: 'remote-first', title: 'Remote first' }
+    const second = { ...LINK, id: 'remote-second', title: 'Remote second' }
+    const data: NavBootstrap = {
+      categories: [CATEGORY], links: [LINK], visits: {}, settings: DEFAULT_NAV_SETTINGS,
+      webdav: { url: '', username: '', hasPassword: false },
+      counts: { total: 2, byCategory: { [CATEGORY.id]: 2 } }, serverTime: 1,
+      nextOffset: 500, pinnedTotal: 0, normalTotal: 2, recentLinks: [], frequentLinks: [],
+    }
+    useNavStore.setState({
+      status: 'ready', error: null, categories: data.categories, links: data.links, visits: {}, counts: data.counts,
+      settings: data.settings, sync: 'idle', unlocks: {}, selectedCategory: null, selectedSubcategory: null, query: '',
+      nextOffset: 500, loadingMore: false, pinnedTotal: 0, normalTotal: 2, recentLinks: [], frequentLinks: [],
+    })
+    vi.spyOn(navApi, 'bootstrap').mockResolvedValue(data)
+    const search = vi.spyOn(navApi, 'search')
+      .mockResolvedValueOnce({ links: [first], total: 2, nextOffset: 500, pinnedTotal: 0, normalTotal: 2 })
+      .mockResolvedValueOnce({ links: [second], total: 2, nextOffset: null, pinnedTotal: 0, normalTotal: 2 })
+    rendered = renderElement(<NavApp />)
+    await flush()
+
+    const input = document.querySelector<HTMLInputElement>(`input[aria-label="${t('nav.search.placeholder')}"]`)
+    if (!input) throw new Error('No navigation search input')
+    setInputValue(input, 'Remote')
+    await flush()
+    await flush()
+    expect(document.body.textContent).toContain('Remote first')
+    expect(document.body.textContent).not.toContain('Remote second')
+
+    const more = [...document.querySelectorAll<HTMLButtonElement>('button')]
+      .find((button) => button.textContent?.includes(t('nav.load_more', { shown: 1, total: 2 })))
+    if (!more) throw new Error('No search load-more button')
+    click(more)
+    await flush()
+    expect(search).toHaveBeenLastCalledWith('Remote', null, false, 500, [], null)
+    expect(document.body.textContent).toContain('Remote second')
+  })
+
+  it('shows a visible retry when loading another bookmark page fails', async () => {
+    mountNavApp([LINK])
+    await flush()
+    act(() => useNavStore.setState({ nextOffset: 500, normalTotal: 2 }))
+    vi.mocked(navApi.bootstrap).mockRejectedValueOnce(new Error('page failed'))
+    await act(async () => { await useNavStore.getState().loadMore() })
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(t('nav.load_more_failed'))
+
+    vi.mocked(navApi.bootstrap).mockResolvedValueOnce({
+      categories: [CATEGORY], links: [LINK], visits: {}, settings: DEFAULT_NAV_SETTINGS,
+      webdav: { url: '', username: '', hasPassword: false }, counts: { total: 1, byCategory: { [CATEGORY.id]: 1 } },
+      serverTime: 1, nextOffset: null, normalTotal: 1,
+    })
+    click(buttonByText(t('nav.retry'), document))
+    await flush()
+    expect(document.querySelector('[role="alert"]')?.textContent ?? '').not.toContain(t('nav.load_more_failed'))
+  })
+
+  it('offers keyboard-selectable link and category search suggestions', async () => {
+    mountNavApp([LINK])
+    await flush()
+    const search = document.querySelector<HTMLInputElement>('input[type="search"]')!
+    setInputValue(search, 'Exam')
+    await flush()
+    const option = document.querySelector<HTMLElement>('[role="option"]')
+    expect(option?.textContent).toContain('Example')
+    act(() => search.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+    act(() => search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })))
+    expect(search.value).toBe('Example')
+
+    setInputValue(search, 'Tools')
+    await flush()
+    expect(document.querySelector('[role="option"]')?.textContent).toContain('Tools')
+    act(() => search.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+    act(() => search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })))
+    expect(search.value).toBe('')
+    expect(useNavStore.getState().selectedCategory).toBe(CATEGORY.id)
+  })
+
+  it('routes a bang query to the named external engine even in internal mode', async () => {
+    mountNavApp([LINK])
+    await flush()
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const search = document.querySelector<HTMLInputElement>('input[type="search"]')!
+    setInputValue(search, '!bing cloudflare docs')
+    await act(async () => {
+      search.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    expect(open).toHaveBeenCalledWith('https://www.bing.com/search?q=cloudflare%20docs', '_blank', 'noopener,noreferrer')
+  })
+
+  it('shows link tags and filters the grid by the selected tag', async () => {
+    const tagged = { ...LINK, tags: ['work'], health: { level: 'broken' as const, status: 404, checkedAt: Date.now() } }
+    const other = { ...LINK, id: 'link-other-tag', title: 'Other tag', tags: ['personal'] }
+    useNavStore.setState({ tags: ['personal', 'work'] })
+    mountNavApp([tagged, other])
+    await flush()
+    expect(document.body.textContent).toContain('work')
+    expect(document.body.textContent).toContain(t('nav.health.broken'))
+    const filter = document.querySelector(`select[aria-label="${t('nav.tags.filter')}"]`) as HTMLSelectElement | null
+    if (!filter) throw new Error('No tag filter')
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!
+      setter.call(filter, 'work')
+      filter.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await flush()
+    expect(document.body.textContent).toContain('Example')
+    expect(document.body.textContent).not.toContain('Other tag')
+  })
+
+  it('applies bulk tags to selected cards through the batch endpoint', async () => {
+    const batch = vi.spyOn(navApi, 'batch').mockResolvedValue({ tagged: [LINK.id], failed: [] })
+    mountNavApp([LINK])
+    await flush()
+    click(buttonByLabel(`${t('nav.select')} ${LINK.title}`, document))
+    const tags = document.querySelector<HTMLInputElement>(`input[aria-label="${t('nav.bulk.tags')}"]`)!
+    setInputValue(tags, 'bulk, work')
+    click(buttonByText(t('nav.bulk.tag'), document))
+    await flush()
+    expect(batch).toHaveBeenCalledWith({ action: 'tags', ids: [LINK.id], tags: ['bulk', 'work'] }, [])
+  })
+
+  it('keeps failed bulk items selected and reports the partial result', async () => {
+    vi.spyOn(navApi, 'batch').mockResolvedValue({ tagged: [], failed: [LINK.id] })
+    mountNavApp([LINK])
+    await flush()
+    click(buttonByLabel(`${t('nav.select')} ${LINK.title}`, document))
+    const tags = document.querySelector<HTMLInputElement>(`input[aria-label="${t('nav.bulk.tags')}"]`)!
+    setInputValue(tags, 'bulk')
+    click(buttonByText(t('nav.bulk.tag'), document))
+    await flush()
+    expect(buttonByLabel(`${t('nav.select')} ${LINK.title}`, document).getAttribute('aria-checked')).toBe('true')
+    expect(useUi.getState().toasts.map((toast) => toast.title)).toContain(t('nav.bulk.partial', { succeeded: 0, failed: 1 }))
+  })
+
+  it('drops a dragged card onto a sidebar category', async () => {
+    const update = vi.spyOn(navApi, 'updateLink').mockResolvedValue({ link: LINK })
+    mountNavApp([LINK])
+    await flush()
+    const card = document.querySelector('article')!
+    const dataTransfer = { setData: vi.fn(), effectAllowed: '', dropEffect: '' }
+    const dragStart = new Event('dragstart', { bubbles: true })
+    Object.defineProperty(dragStart, 'dataTransfer', { value: dataTransfer })
+    act(() => card.dispatchEvent(dragStart))
+    const categoryButton = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim().startsWith('Tools'))!
+    const drop = new Event('drop', { bubbles: true, cancelable: true })
+    Object.defineProperty(drop, 'dataTransfer', { value: dataTransfer })
+    act(() => categoryButton.parentElement!.dispatchEvent(drop))
+    await flush()
+    expect(update).toHaveBeenCalledWith(LINK.id, { categoryId: CATEGORY.id }, [])
+  })
+
+  it('honors the current-tab and new-tab open policy on cards', async () => {
+    mountNavApp([LINK])
+    await flush()
+    const anchor = () => document.querySelector<HTMLAnchorElement>(`a[href="${LINK.url}"]`)!
+    expect(anchor().target).toBe('_blank')
+    act(() => useNavStore.setState((state) => ({ settings: { ...state.settings, display: { ...state.settings.display, openInNewTab: false } } })))
+    await flush()
+    expect(anchor().target).toBe('')
+  })
+
   it('puts the caret in the title field when the link editor opens', async () => {
     rendered = renderElement(
       <>
@@ -88,6 +323,119 @@ describe('navigation focus and accessible names', () => {
     // which left keyboard users starting on the dialog's close button.
     expect(active?.hasAttribute('data-autofocus')).toBe(true)
     expect(active?.getAttribute('aria-label')).not.toBe(t('nav.close'))
+  })
+
+  it('ignores a manual icon response after the URL changes', async () => {
+    useNavStore.setState((state) => ({
+      settings: { ...state.settings, display: { ...state.settings.display, autoFetchIcon: false } },
+    }))
+    const pending = deferred<Awaited<ReturnType<typeof navApi.captureIcon>>>()
+    const capture = vi.spyOn(navApi, 'captureIcon').mockReturnValue(pending.promise)
+    vi.spyOn(navApi, 'cacheFavicon').mockResolvedValue({ ok: true })
+    rendered = renderElement(<NavLinkEditor open link={null} initial={{ title: 'A', url: 'https://a.example/' }} onClose={() => {}} />)
+    await flush()
+    await flush()
+
+    click(buttonByLabel(t('nav.link.icon_fetch')))
+    await flush()
+    expect(capture).toHaveBeenCalledWith('https://a.example/favicon.ico')
+    const url = [...dialog().querySelectorAll<HTMLInputElement>('input')]
+      .find((input) => input.placeholder === 'https://example.com')!
+    setInputValue(url, 'https://b.example/')
+    await flush()
+
+    act(() => pending.resolve({ icon: { id: 'old', url: '/api/nav/icons/old.png', width: null, height: null } }))
+    await flush()
+
+    const icon = [...dialog().querySelectorAll<HTMLInputElement>('input')]
+      .find((input) => input.placeholder === 'https://example.com/icon.png')!
+    expect(icon.value).toBe('')
+    expect(buttonByLabel(t('nav.link.icon_fetch')).disabled).toBe(false)
+    expect(useUi.getState().toasts.map((item) => item.title)).not.toContain(t('nav.link.icon_detected'))
+  })
+
+  it('clears upload busy state and ignores a response after close and reopen', async () => {
+    useNavStore.setState((state) => ({
+      settings: { ...state.settings, display: { ...state.settings.display, autoFetchIcon: false } },
+    }))
+    const pending = deferred<Awaited<ReturnType<typeof navApi.uploadIcon>>>()
+    vi.spyOn(navApi, 'uploadIcon').mockReturnValue(pending.promise)
+    rendered = renderElement(<NavLinkEditor open link={null} initial={{ title: 'A', url: 'https://a.example/' }} onClose={() => {}} />)
+    await flush()
+    await flush()
+
+    const fileInput = dialog().querySelector<HTMLInputElement>('input[type="file"]')!
+    const file = new File(['png'], 'icon.png', { type: 'image/png' })
+    Object.defineProperty(fileInput, 'files', { configurable: true, value: [file] })
+    act(() => fileInput.dispatchEvent(new Event('change', { bubbles: true })))
+    await flush()
+    expect(buttonByLabel(t('nav.link.icon_upload')).disabled).toBe(true)
+
+    rendered.rerender(<NavLinkEditor open={false} link={null} initial={{ title: 'A', url: 'https://a.example/' }} onClose={() => {}} />)
+    await flush()
+    rendered.rerender(<NavLinkEditor open link={null} initial={{ title: 'B', url: 'https://b.example/' }} onClose={() => {}} />)
+    await flush()
+    await flush()
+    expect(buttonByLabel(t('nav.link.icon_upload')).disabled).toBe(false)
+
+    act(() => pending.resolve({ icon: { id: 'old', url: '/api/nav/icons/old.png', width: null, height: null } }))
+    await flush()
+    const icon = [...dialog().querySelectorAll<HTMLInputElement>('input')]
+      .find((input) => input.placeholder === 'https://example.com/icon.png')!
+    expect(icon.value).toBe('')
+    expect(useUi.getState().toasts.map((item) => item.title)).not.toContain(t('nav.link.icon_uploaded'))
+  })
+
+  it('fills title, description and proxied icon from page metadata', async () => {
+    vi.spyOn(navApi, 'fetchMetadata').mockResolvedValue({ title: 'Fetched title', description: 'Fetched description', icon: 'https://example.com/icon.png' })
+    vi.spyOn(navApi, 'captureIcon').mockResolvedValue({ icon: { id: 'a'.repeat(26), url: '/api/nav/icons/' + 'a'.repeat(26), width: 32, height: 32 } })
+    rendered = renderElement(<NavLinkEditor open link={null} initial={{ title: '', url: 'https://example.com/' }} onClose={() => {}} />)
+    await flush()
+    click(buttonByText(t('nav.link.metadata_fetch')))
+    await flush()
+    await flush()
+    const fields = [...dialog().querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')]
+    expect(fields.some((field) => field.value === 'Fetched title')).toBe(true)
+    expect(fields.some((field) => field.value === 'Fetched description')).toBe(true)
+    expect(fields.some((field) => field.value === '/api/nav/icons/' + 'a'.repeat(26))).toBe(true)
+    expect(navApi.captureIcon).toHaveBeenCalledWith('https://example.com/icon.png')
+  })
+
+  it('ignores an AI response after the URL changes', async () => {
+    useNavStore.setState((state) => ({
+      settings: { ...state.settings, display: { ...state.settings.display, autoFetchIcon: false } },
+    }))
+    vi.spyOn(navApi, 'aiModels').mockResolvedValue({ models: [], selected: '', available: true, reason: null })
+    const pending = deferred<Awaited<ReturnType<typeof navApi.aiSuggest>>>()
+    const suggest = vi.spyOn(navApi, 'aiSuggest').mockReturnValue(pending.promise)
+    rendered = renderElement(<NavLinkEditor open link={null} initial={{ title: 'A', url: 'https://a.example/' }} onClose={() => {}} />)
+    await flush()
+    await flush()
+
+    click(buttonByText(t('nav.link.ai_fill')))
+    await flush()
+    expect(suggest).toHaveBeenCalledWith({ title: 'A', url: 'https://a.example/' })
+    const url = [...dialog().querySelectorAll<HTMLInputElement>('input')]
+      .find((input) => input.placeholder === 'https://example.com')!
+    setInputValue(url, 'https://b.example/')
+    await flush()
+
+    act(() => pending.resolve({ description: 'old description', categoryId: 'cat-old' }))
+    await flush()
+    expect(dialog().querySelector<HTMLTextAreaElement>('textarea')?.value).toBe('')
+    const select = dialog().querySelector('select') as HTMLSelectElement | null
+    expect(select?.value).toBe(CATEGORY.id)
+  })
+
+  it('associates the description textarea with its visible field label', async () => {
+    rendered = renderElement(<NavLinkEditor open link={null} onClose={() => {}} />)
+    await flush()
+    await flush()
+
+    const description = dialog().querySelector<HTMLTextAreaElement>('textarea')!
+    const labelledBy = description.getAttribute('aria-labelledby')
+    expect(labelledBy).toBeTruthy()
+    expect(dialog().querySelector(`#${CSS.escape(labelledBy!)}`)?.textContent).toBe(t('nav.link.description'))
   })
 
   it('keeps what the reader typed when the store refreshes behind the dialog', async () => {
@@ -199,6 +547,50 @@ describe('navigation focus and accessible names', () => {
       .not.toContain(t('nav.link.icon_broken').slice(0, 12))
   })
 
+  it('offers a bookmarklet and a navigation system-share address', async () => {
+    rendered = renderElement(<NavSettingsModal open onClose={() => {}} />)
+    await flush()
+    const shareTab = [...dialog().querySelectorAll<HTMLElement>('[role="tab"]')].find(
+      (tab) => tab.textContent?.trim() === t('nav.settings.share'),
+    )
+    if (!shareTab) throw new Error('No share settings tab')
+    click(shareTab)
+    const values = [...dialog().querySelectorAll<HTMLInputElement>('input')].map((input) => input.value)
+    expect(values.some((value) => value.includes('/nav?add_url=') && value.startsWith('javascript:'))).toBe(true)
+    expect(values).toContain(`${window.location.origin}/share-target?target=nav`)
+  })
+
+  it('saves dirty display settings even after switching to a non-editing tab', async () => {
+    const saveSettings = vi.spyOn(navApi, 'saveSettings').mockResolvedValue({ value: null } as never)
+    rendered = renderElement(<NavSettingsModal open onClose={() => {}} />)
+    await flush()
+    const title = dialog().querySelector<HTMLInputElement>('input')
+    if (!title) throw new Error('No navigation title input')
+    setInputValue(title, 'Saved from another tab')
+    const shareTab = [...dialog().querySelectorAll<HTMLElement>('[role="tab"]')].find(
+      (tab) => tab.textContent?.trim() === t('nav.settings.share'),
+    )
+    click(shareTab!)
+    click(buttonByText(t('nav.save')))
+    await flush()
+    expect(saveSettings).toHaveBeenCalledWith('display', expect.objectContaining({ navTitle: 'Saved from another tab' }))
+    expect(saveSettings).not.toHaveBeenCalledWith('ai', expect.anything())
+  })
+
+  it('shows an AI model loading failure instead of an empty model list', async () => {
+    vi.mocked(navApi.aiModels).mockRejectedValueOnce(new Error('models unavailable'))
+    rendered = renderElement(<NavSettingsModal open onClose={() => {}} />)
+    await flush()
+    const aiTab = [...dialog().querySelectorAll<HTMLElement>('[role="tab"]')].find(
+      (tab) => tab.textContent?.trim() === t('nav.settings.ai'),
+    )
+    if (!aiTab) throw new Error('No AI settings tab')
+    click(aiTab)
+    await flush()
+    expect(dialog().querySelector('[role="alert"]')?.textContent).toContain('models unavailable')
+    expect(dialog().textContent).not.toContain(t('nav.settings.no_model'))
+  })
+
   it('names the search-source enable box for what it does and ties its error to the field', async () => {
     rendered = renderElement(
       <>
@@ -282,6 +674,95 @@ describe('navigation focus and accessible names', () => {
     const titles = useUi.getState().toasts.map((toast) => toast.title)
     expect(titles).toContain(t('nav.settings.source_url_error'))
     expect(titles).not.toContain(t('nav.settings.source_url'))
+  })
+
+  it('keeps the moved boundary card rendered and focused after sorting', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
+    const links = Array.from({ length: 414 }, (_, index) => ({
+      ...LINK,
+      id: `boundary-${index}`,
+      title: `Boundary ${index}`,
+      url: `https://boundary-${index}.example/`,
+      sortOrder: index,
+    }))
+    mountNavApp(links, CATEGORY.id)
+    await flush()
+    await flush()
+    expect(document.querySelectorAll('article').length).toBeLessThan(100)
+
+    const reorder = vi.fn(async (_scope: 'pinned' | 'category', orderedIds: string[]) => {
+      const byId = new Map(links.map((link) => [link.id, link]))
+      act(() => {
+        useNavStore.setState({
+          links: orderedIds.map((id, sortOrder) => ({ ...byId.get(id)!, sortOrder })),
+        })
+      })
+    })
+    useNavStore.setState({ reorderLinks: reorder })
+    click(buttonByText(t('nav.sort'), document))
+    const root = document.querySelector<HTMLElement>('main')!
+    const grid = document.querySelector<HTMLElement>('.relative.w-full')!
+    Object.defineProperty(grid, 'getBoundingClientRect', { configurable: true, value: () => ({ top: -3200 }) })
+    root.scrollTop = 3200
+    await act(async () => { root.dispatchEvent(new Event('scroll')) })
+
+    const moved = links[119]!
+    const card = document.getElementById(`nav-title-${moved.id}`)!.closest('article')!
+    const moveDown = buttonByLabel(t('nav.move_down'), card)
+    moveDown.focus()
+    await act(async () => {
+      moveDown.click()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    await flush()
+
+    expect(reorder).toHaveBeenCalledWith('category', expect.any(Array), CATEGORY.id)
+    expect(document.querySelectorAll('article').length).toBeLessThan(100)
+    const movedCard = document.getElementById(`nav-title-${moved.id}`)!.closest('article')!
+    expect(document.activeElement?.closest('article')).toBe(movedCard)
+    expect((document.activeElement as HTMLElement).getAttribute('aria-label')).toBe(t('nav.move_down'))
+  })
+
+  it('shows refused regex errors while keeping the last valid link results', async () => {
+    const other = { ...LINK, id: 'link-other', title: 'Other', url: 'https://different.test/' }
+    mountNavApp([LINK, other])
+    await flush()
+    await flush()
+    const search = document.querySelector<HTMLInputElement>('input[type="search"]')!
+    setInputValue(search, '/Example/')
+    await flush()
+    await flush()
+    expect(document.querySelectorAll('article')).toHaveLength(1)
+    expect(document.body.textContent).toContain(LINK.title)
+
+    setInputValue(search, '/(/')
+    await flush()
+    await flush()
+    expect(search.getAttribute('aria-invalid')).toBe('true')
+    expect(document.querySelector('[role="status"]')?.textContent).toBe(t('filter.regex_syntax'))
+    expect(document.querySelectorAll('article')).toHaveLength(1)
+    expect(document.body.textContent).toContain(LINK.title)
+
+    setInputValue(search, `/${'a'.repeat(200)}/`)
+    await flush()
+    await flush()
+    expect(document.querySelector('[role="status"]')?.textContent).toBe(t('filter.regex_unsafe'))
+    expect(document.querySelectorAll('article')).toHaveLength(1)
+    expect(document.body.textContent).toContain(LINK.title)
+  })
+
+  it('announces navigation sync status through a live region', async () => {
+    mountNavApp([LINK])
+    await flush()
+    act(() => useNavStore.setState({ sync: 'saving' }))
+    await flush()
+    const live = document.querySelector('[role="status"][aria-live="polite"]')
+    expect(live?.textContent).toBe(t('nav.sync.saving'))
+    act(() => useNavStore.setState({ sync: 'saved' }))
+    await flush()
+    expect(live?.textContent).toBe(t('nav.sync.saved'))
   })
 
   it('keeps the icon grid to one tab stop and walks it with arrows', async () => {

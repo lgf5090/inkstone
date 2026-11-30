@@ -26,6 +26,7 @@ export function RssSearchPanel({ open, onClose, onPick }: {
 }): ReactElement {
   const [term, setTerm] = useState('')
   const [remote, setRemote] = useState<RssEntry[]>([])
+  const [remoteStatus, setRemoteStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const library = useRss(state => state.library)
   const loadAllCached = useRss(state => state.loadAllCached)
   const index = useRss(state => state.allCached)
@@ -42,7 +43,9 @@ export function RssSearchPanel({ open, onClose, onPick }: {
   useEffect(() => {
     if (!open || !searching || advanced.error || query.error) return
     let active = true
+    setRemoteStatus('idle')
     const timer = window.setTimeout(() => {
+      setRemoteStatus('loading')
       void api.rss.search(advanced.text, '', {
         field: advanced.field,
         author: advanced.author,
@@ -50,11 +53,15 @@ export function RssSearchPanel({ open, onClose, onPick }: {
         before: advanced.before,
         is: advanced.mark ?? '',
       }).then(result => {
-        if (active) setRemote(result.articles)
+        if (active) {
+          setRemote(result.articles)
+          setRemoteStatus('ready')
+        }
       }).catch((error: unknown) => {
         if (!active) return
         console.warn('[inkstone] RSS server search failed', error)
         setRemote([])
+        setRemoteStatus('error')
       })
     }, 250)
     return () => {
@@ -101,6 +108,8 @@ export function RssSearchPanel({ open, onClose, onPick }: {
           </p>
         )}
         {advanced.error && <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{t('rss.search_invalid')}</p>}
+        {searching && !advanced.error && !query.error && remoteStatus === 'loading' && <p role="status" className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('rss.search_pending')}</p>}
+        {searching && !advanced.error && !query.error && remoteStatus === 'error' && <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{t('rss.search_server_failed')}</p>}
         {searching && !advanced.error && !query.error && (
           <ul className="max-h-[52vh] min-h-0 space-y-1 overflow-y-auto">
             {results.map(({ entry }) => (

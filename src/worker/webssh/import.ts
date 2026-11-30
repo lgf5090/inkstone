@@ -4,6 +4,7 @@
 
 import type { WebsshImportCandidate, WebsshImportPreview } from '@shared/webssh/types'
 import { ApiError } from '../lib/errors'
+import { newId } from '../lib/id'
 import {
   normalizeHostAddress,
   normalizeHostName,
@@ -97,8 +98,12 @@ function splitCsvLine(line: string): string[] {
   return cells
 }
 
+function spreadsheetSafeCell(value: string): string {
+  return /^'[=+\-@\t\r]/.test(value) ? value.slice(1) : value
+}
+
 function splitTags(value: string): string[] {
-  return value.split(/[|;]/).map((tag) => tag.trim()).filter(Boolean)
+  return value.split(/[,|;]/).map((tag) => tag.trim()).filter(Boolean)
 }
 
 export function detectImportFormat(content: string): 'ssh-config' | 'csv' {
@@ -110,8 +115,10 @@ export function detectImportFormat(content: string): 'ssh-config' | 'csv' {
 export function parseSshConfig(content: string): WebsshImportPreview {
   const candidates: WebsshImportCandidate[] = []
   let rejected = 0
-  let block: { aliases: string[]; hostname: string; port: number; username: string; provider: string } | null = null
+  let block: { aliases: string[]; hostname: string; port: number; username: string; provider: string; tags: string[] } | null = null
   let skipBlock = false
+  let pendingProvider = 'other'
+  let pendingTags: string[] = []
 
   const flush = () => {
     if (!block) return
@@ -126,7 +133,7 @@ export function parseSshConfig(content: string): WebsshImportPreview {
       host: block.hostname || alias,
       port: block.port,
       username: block.username,
-      tags: [],
+      tags: block.tags,
       provider: block.provider,
     }))
     block = null
@@ -136,7 +143,16 @@ export function parseSshConfig(content: string): WebsshImportPreview {
     const line = rawLine.replace(/\s+#.*$/, '').trim()
     const comment = /^\s*#\s*provider\s*:\s*(\S+)/i.exec(rawLine)
     if (comment) {
-      if (block) block.provider = normalizeProviderId(comment[1])
+      const provider = normalizeProviderId(comment[1] ?? '')
+      if (block) block.provider = provider
+      else pendingProvider = provider
+      continue
+    }
+    const tagsComment = /^\s*#\s*tags\s*:\s*(.*)$/i.exec(rawLine)
+    if (tagsComment) {
+      const tags = splitTags(tagsComment[1] ?? '')
+      if (block) block.tags = tags
+      else pendingTags = tags
       continue
     }
     if (!line || line.startsWith('#')) continue
@@ -147,7 +163,9 @@ export function parseSshConfig(content: string): WebsshImportPreview {
     if (keyword === 'host') {
       flush()
       const aliases = argument.split(/\s+/).filter(Boolean)
-      block = { aliases, hostname: '', port: 22, username: '', provider: 'other' }
+      block = { aliases, hostname: '', port: 22, username: '', provider: pendingProvider, tags: pendingTags }
+      pendingProvider = 'other'
+      pendingTags = []
       // A pattern entry describes many machines; importing it as one host would be a guess.
       skipBlock = aliases.length === 0 || aliases.some((alias) => WILDCARD.test(alias))
       continue
@@ -179,7 +197,7 @@ export function parseCsv(content: string): WebsshImportPreview {
 
   for (const line of lines) {
     if (!line.trim()) continue
-    const cells = splitCsvLine(line)
+    const cells = splitCsvLine(line).map(spreadsheetSafeCell)
     if (!columns) {
       const header = cells.map((cell) => cell.trim().toLowerCase())
       if (header.includes('host') || header.includes('hostname')) {
@@ -283,4 +301,40 @@ export function normalizeImportCommit(value: unknown): { input: WebsshImportComm
   return issues.length
     ? { input: null, issues }
     : { input: { name, host, port, username, tags, provider: normalizeProviderId(raw.provider) }, issues }
+}
+
+/** Inserts a validated batch in one D1 transaction so a failed row cannot leave a partial import. */
+export async function insertImportedHosts(
+  db: D1Database,
+  userId: string,
+  values: WebsshImportCommitInput[],
+  now: number,
+): Promise<string[]> {
+  if (!values.length) return []
+  const order = await db.prepare(
+    'SELECT MAX(sort_order) AS sort_order FROM webssh_hosts WHERE user_id = ?1 AND deleted_at IS NULL',
+  ).bind(userId).first<{ sort_order: number | null }>()
+  const firstOrder = Number(order?.sort_order ?? 0) + 1000
+  const ids = values.map(() => newId())
+  await db.batch(values.map((input, index) => db.prepare(
+    `INSERT INTO webssh_hosts (
+       user_id, id, name, name_folded, host, port, username, group_id, auth_method, credential_id,
+       key_id, encoding, term_type, initial_command, color, tags, notes, favorite, pinned, sort_order,
+       provider, icon_kind, icon_value, icon_key, created_at, updated_at
+     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, '', 'password', '', '', 'utf-8', 'xterm-256color', '',
+               '', ?8, '', 0, 0, ?9, ?10, '', '', '', ?11, ?11)`,
+  ).bind(
+    userId,
+    ids[index]!,
+    input.name,
+    input.name.toLowerCase(),
+    input.host,
+    input.port,
+    input.username,
+    JSON.stringify(input.tags),
+    firstOrder + index * 1000,
+    normalizeProviderId(input.provider ?? ''),
+    now,
+  )))
+  return ids
 }

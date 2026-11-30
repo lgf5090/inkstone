@@ -58,17 +58,21 @@ function readNumber(value: unknown): number {
 
 function normalizeFile(value: unknown): GistFile {
   const raw = isRecord(value) ? value : {}
+  const original = typeof raw.content === 'string' ? raw.content : ''
+  const content = original.slice(0, MAX_GIST_FILE_BYTES)
   return {
     filename: readString(raw.filename, MAX_GIST_FILENAME),
     language: readNullableString(raw.language, 100),
-    content: readString(raw.content, MAX_GIST_FILE_BYTES),
+    content,
     size: readNumber(raw.size),
+    truncated: raw.truncated === true || new TextEncoder().encode(original).byteLength > MAX_GIST_FILE_BYTES,
   }
 }
 
 export function normalizeGist(value: unknown): GistItem {
   const raw = isRecord(value) ? value : {}
   const filesRaw = isRecord(raw.files) ? raw.files : {}
+  const fileCount = Object.keys(filesRaw).length
   const files = Object.values(filesRaw)
     .map((file) => normalizeFile(file))
     .filter((file) => file.filename.length > 0)
@@ -86,7 +90,8 @@ export function normalizeGist(value: unknown): GistItem {
         }
       : null,
     files,
-    fileCount: files.length,
+    fileCount,
+    truncated: raw.truncated === true || fileCount > MAX_GIST_FILES || files.some((file) => file.truncated),
     createdAt: readString(raw.created_at, 64),
     updatedAt: readString(raw.updated_at, 64),
   }
@@ -125,12 +130,38 @@ export async function listGithubGists(
       path = `/users/${encodeURIComponent(username)}/gists?${query}`
     }
   }
-  const { data, link } = await githubJson<unknown[]>(path, {
-    token,
-    timeoutMs: GITHUB_TIMEOUT_MS,
-  })
+  let data: unknown[] = []
+  let link: string | null = null
+  let fallback = false
+  try {
+    const response = await githubJson<unknown[]>(path, {
+      token,
+      timeoutMs: GITHUB_TIMEOUT_MS,
+      maxBytes: MAX_GIST_DETAIL_BYTES,
+    })
+    data = response.data
+    link = response.link
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.code !== 'github_upstream' || !error.message.includes('too much data') || perPage > 10) {
+      throw error
+    }
+    const basePath = path.split('?')[0]!
+    const start = (page - 1) * perPage
+    fallback = true
+    for (let offset = 0; offset < perPage; offset += 1) {
+      const oneQuery = `per_page=1&page=${start + offset + 1}`
+      const response = await githubJson<unknown[]>(`${basePath}?${oneQuery}`, {
+        token,
+        timeoutMs: GITHUB_TIMEOUT_MS,
+        maxBytes: MAX_GIST_DETAIL_BYTES,
+      })
+      const rows = Array.isArray(response.data) ? response.data : []
+      data.push(...rows)
+      if (rows.length === 0) break
+    }
+  }
   const items = Array.isArray(data) ? data.map((item) => normalizeGist(item)) : []
-  return { items, page, perPage, hasNext: hasNextPage(link) }
+  return { items, page, perPage, hasNext: fallback ? items.length === perPage : hasNextPage(link) }
 }
 
 export async function fetchGistDetail(
@@ -143,7 +174,11 @@ export async function fetchGistDetail(
     timeoutMs: GITHUB_TIMEOUT_MS,
     maxBytes: MAX_GIST_DETAIL_BYTES,
   })
-  return normalizeGist(data)
+  const gist = normalizeGist(data)
+  if (gist.truncated) {
+    throw new ApiError(413, 'gist_truncated', 'The gist is truncated by GitHub and cannot be saved completely')
+  }
+  return gist
 }
 
 function assertGistFilename(filename: string): void {

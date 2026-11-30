@@ -1,8 +1,8 @@
 // @vitest-environment node
 // W1 live acceptance: the protocol core drives a real OpenSSH server over `node:net`. It is
 // skipped unless a reachable test host is supplied, so a normal suite run stays self-contained.
-// Run it with WEBSSH_SSH_HOST / PORT / USER / PASSWORD / FINGERPRINT pointing at the container
-// described in the W1 report.
+// Run it with WEBSSH_SSH_HOST / PORT / USER / FINGERPRINT pointing at the container
+// described in the W1 report, plus either WEBSSH_SSH_PASSWORD or WEBSSH_SSH_PRIVATE_KEY.
 
 import net from 'node:net'
 import { Readable, Writable } from 'node:stream'
@@ -12,17 +12,20 @@ import { describe, expect, it } from 'vitest'
 import { SSHSession } from '../src/worker/webssh/ssh/session'
 import { SSHSessionError } from '../src/worker/webssh/ssh/errors'
 import type { SSHConnectionConfig, SSHTransportSocket } from '../src/worker/webssh/ssh/types'
-import { makeTestSink } from './webssh-ssh-test-utils'
+import { deferred, makeTestSink } from './webssh-ssh-test-utils'
 
 const LIVE_HOST = process.env.WEBSSH_SSH_HOST
 const LIVE_PORT = Number(process.env.WEBSSH_SSH_PORT ?? '22')
 const LIVE_USER = process.env.WEBSSH_SSH_USER
 const LIVE_PASSWORD = process.env.WEBSSH_SSH_PASSWORD
+const LIVE_PRIVATE_KEY = process.env.WEBSSH_SSH_PRIVATE_KEY
 const LIVE_FINGERPRINT = process.env.WEBSSH_SSH_FINGERPRINT
 const LIVE_KEX = process.env.WEBSSH_SSH_EXPECT_KEX ?? 'curve25519-sha256'
 const LIVE_HOST_KEY = process.env.WEBSSH_SSH_EXPECT_HOST_KEY ?? 'ssh-ed25519'
 const LIVE_HOST_KEY_TYPE = process.env.WEBSSH_SSH_EXPECT_HOST_KEY_TYPE ?? 'ssh-ed25519'
-const LIVE = Boolean(LIVE_HOST && LIVE_USER && LIVE_PASSWORD && LIVE_FINGERPRINT)
+const STRESS_BYTES = Number(process.env.WEBSSH_SSH_STRESS_BYTES ?? '1073741824')
+const STRESS_TIMEOUT_MS = Number(process.env.WEBSSH_SSH_STRESS_TIMEOUT_MS ?? '240000')
+const LIVE = Boolean(LIVE_HOST && LIVE_USER && LIVE_FINGERPRINT && (LIVE_PASSWORD || LIVE_PRIVATE_KEY))
 
 const encoder = new TextEncoder()
 
@@ -66,8 +69,9 @@ function config(overrides: Partial<SSHConnectionConfig> = {}): SSHConnectionConf
     host: LIVE_HOST as string,
     port: LIVE_PORT,
     username: LIVE_USER as string,
-    authMethod: 'password',
-    password: LIVE_PASSWORD as string,
+    authMethod: LIVE_PRIVATE_KEY ? 'publickey' : 'password',
+    password: LIVE_PRIVATE_KEY ? undefined : LIVE_PASSWORD as string,
+    privateKey: LIVE_PRIVATE_KEY ? readFileSync(LIVE_PRIVATE_KEY, 'utf8') : undefined,
     cols: 120,
     rows: 40,
     term: 'xterm-256color',
@@ -78,7 +82,7 @@ function config(overrides: Partial<SSHConnectionConfig> = {}): SSHConnectionConf
 }
 
 describe.skipIf(!LIVE)('live OpenSSH server', () => {
-  it('completes version exchange, KEX, password auth, PTY, echo and exit', async () => {
+  it('completes version exchange, KEX, default auth, PTY, echo and exit', async () => {
     const live = await connect(LIVE_HOST as string, LIVE_PORT)
     const sink = makeTestSink()
     const session = new SSHSession(live.socket, config(), sink)
@@ -150,7 +154,7 @@ describe.skipIf(!LIVE)('live OpenSSH server', () => {
     session.close()
   })
 
-  it('reports auth_failed for a wrong password', async () => {
+  it.skipIf(!LIVE_PASSWORD)('reports auth_failed for a wrong password', async () => {
     const live = await connect(LIVE_HOST as string, LIVE_PORT)
     const sink = makeTestSink()
     const session = new SSHSession(live.socket, config({ password: 'definitely-wrong' }), sink)
@@ -199,6 +203,36 @@ describe.skipIf(!LIVE)('live OpenSSH server', () => {
     expect((closed.error as SSHSessionError).code).toBe('host_key_rejected')
     await session.waitForReadLoop()
   })
+
+  it.skipIf(process.env.WEBSSH_SSH_STRESS !== '1')('streams 1 GiB through a real SSH session', async () => {
+    const live = await connect(LIVE_HOST as string, LIVE_PORT)
+    const sink = makeTestSink()
+    const done = deferred<void>()
+    let bytes = 0
+    let tail = ''
+    sink.output = (data) => {
+      bytes += data.length
+      tail = (tail + new TextDecoder().decode(data)).slice(-32)
+      if (process.env.WEBSSH_SSH_STRESS_VERBOSE === '1' && bytes % (4 * 1024 * 1024) < data.length) {
+        console.log(`[webssh-live] ${bytes} bytes`)
+      }
+      if (tail.includes('__DONE__')) done.resolve()
+    }
+    if (!Number.isSafeInteger(STRESS_BYTES) || STRESS_BYTES < 1 || STRESS_BYTES > 1024 * 1024 * 1024) {
+      throw new Error('WEBSSH_SSH_STRESS_BYTES must be between 1 and 1 GiB')
+    }
+    const session = new SSHSession(live.socket, config(), sink)
+    await session.start()
+    await withTimeout(sink.readySignal.promise, 15_000, 'shell ready')
+    session.write(encoder.encode(`head -c ${STRESS_BYTES} /dev/zero | tr '\\0' 'x'; printf '\\n__%s__\\n' DONE\n`))
+    try {
+      await withTimeout(done.promise, STRESS_TIMEOUT_MS, 'SSH stress output')
+    } catch (error) {
+      throw new Error(`SSH stress output stopped after ${bytes} of ${STRESS_BYTES} bytes`, { cause: error })
+    }
+    expect(bytes).toBeGreaterThanOrEqual(STRESS_BYTES)
+    session.close()
+  }, STRESS_TIMEOUT_MS + 5_000)
 
   it('reports a remote disconnect while the shell is ready', async () => {
     const live = await connect(LIVE_HOST as string, LIVE_PORT)

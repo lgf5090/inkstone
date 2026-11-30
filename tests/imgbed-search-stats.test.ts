@@ -27,7 +27,7 @@ async function seed(db: D1Database, id: string, fileType = 'image/png') {
     id, objectKey: id, fileName: id.split('/').pop()!, fileType, sizeBytes: 1,
     width: null, height: null, uploadIp: null, uploadAddress: null,
     source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2_env', channelId: 'env_cfr2_00000000000000000000',
-    uploaderId: null, createdAt: 1,
+    uploaderId: 'owner', createdAt: 1,
   })
 }
 

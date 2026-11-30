@@ -1,13 +1,15 @@
 import { useId, useState, type FormEvent, type ReactElement } from 'react'
 import { Button } from '../../../components/primitives'
-import { Input } from '../../../components/form'
+import { Input, Segmented, Textarea } from '../../../components/form'
 import { Modal } from '../../../components/overlay'
 import { useUi } from '../../../store/ui'
 import { useMusicLibrary } from '../store/library'
 import {
   PlaylistImportError,
   importNeteasePlaylist,
+  importPlaylistText,
   parseNeteasePlaylistId,
+  parsePlaylistText,
 } from '../playlist-import'
 import { musicText } from './labels'
 
@@ -22,6 +24,7 @@ export function PlaylistImportDialog({
   onImported: (playlistId: string) => void
 }): ReactElement {
   const [value, setValue] = useState('')
+  const [mode, setMode] = useState<'link' | 'text'>('link')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const inputId = useId()
@@ -36,14 +39,20 @@ export function PlaylistImportDialog({
   const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
     if (busy) return
-    if (!parseNeteasePlaylistId(value)) {
+    if (mode === 'link' && !parseNeteasePlaylistId(value)) {
       setError(musicText('music.import.invalid'))
+      return
+    }
+    if (mode === 'text' && parsePlaylistText(value).length === 0) {
+      setError(musicText('music.import.text_empty'))
       return
     }
     setBusy(true)
     setError(null)
     try {
-      const result = await importNeteasePlaylist(value, musicText('music.import.default_name'))
+      const result = mode === 'link'
+        ? await importNeteasePlaylist(value, musicText('music.import.default_name'))
+        : await importPlaylistText(value, musicText('music.import.text_default_name'))
       await useMusicLibrary.getState().load()
       useUi.getState().toast({
         title: result.truncated
@@ -53,6 +62,7 @@ export function PlaylistImportDialog({
             count: result.imported,
           }),
         tone: result.truncated ? 'warning' : 'success',
+        ...(result.skipped ? { description: musicText('music.import.text_skipped', { count: result.skipped }) } : {}),
       })
       setValue('')
       onImported(result.playlist.id)
@@ -80,18 +90,40 @@ export function PlaylistImportDialog({
       dismissible={!busy}
     >
       <form className="flex flex-col gap-[var(--sp-3)]" onSubmit={(event) => { void submit(event) }}>
+        <Segmented
+          value={mode}
+          options={[
+            { value: 'link', label: musicText('music.import.mode_link') },
+            { value: 'text', label: musicText('music.import.mode_text') },
+          ]}
+          onChange={setMode}
+          label={musicText('music.import.mode_label')}
+          disabled={busy}
+        />
         <div className="flex flex-col gap-[var(--sp-1)]">
           <label htmlFor={inputId} className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
-            {musicText('music.import.input_label')}
+            {musicText(mode === 'link' ? 'music.import.input_label' : 'music.import.text_label')}
           </label>
-          <Input
-            id={inputId}
-            placeholder={musicText('music.import.placeholder')}
-            value={value}
-            maxLength={2048}
-            disabled={busy}
-            onChange={(event) => setValue(event.target.value)}
-          />
+          {mode === 'link' ? (
+            <Input
+              id={inputId}
+              placeholder={musicText('music.import.placeholder')}
+              value={value}
+              maxLength={2048}
+              disabled={busy}
+              onChange={(event) => setValue(event.target.value)}
+            />
+          ) : (
+            <Textarea
+              id={inputId}
+              placeholder={musicText('music.import.text_placeholder')}
+              value={value}
+              maxLength={20_000}
+              rows={8}
+              disabled={busy}
+              onChange={(event) => setValue(event.target.value)}
+            />
+          )}
         </div>
         {busy && (
           <p role="status" className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">

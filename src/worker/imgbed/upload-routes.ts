@@ -1,9 +1,11 @@
 import { Hono, type Context } from 'hono'
+import { getCookie } from 'hono/cookie'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { requireImgbedActor, resolveImgbedActor, type ImgbedActor } from './auth'
+import { assertGuestClaimQuota, GUEST_CLAIM_COOKIE, releaseGuestClaimReservation, reserveGuestClaimQuota } from './guest-claims'
 import { StorageError } from './storage'
-import { moderateUploadedImage, uploadSingle, type UploadQuery } from './upload-service'
+import { moderateUploadedImage, uploadSingle, type UploadQuery, type UploadResult } from './upload-service'
 import { buildFileId, resolveFileType, sanitizeFileName, sanitizeFolderPath, type ImgbedFile, type ImgbedPart, type ImgbedChannelType } from '@shared/imgbed/model'
 import { deleteFileRow, deleteUploadParts, fileExists, getSettingsGroup, insertFile, listUploadParts, upsertUploadPart } from './store'
 import { parseSecuritySettings, parseUploadSettings } from '@shared/imgbed/settings'
@@ -18,6 +20,8 @@ import { imgbedMetric } from './metrics'
 import { UrlGuardError, assertPublicHttpUrl } from './url-guard'
 import { stripImageMetadata } from './metadata'
 import { requestClientIp } from '../lib/request'
+import { isImgbedClientProfile } from '@shared/imgbed/client-profiles'
+import { profileFiles, profileSuccess, profileUploadForm } from './client-profiles'
 
 export const imgbedUploadRoutes = new Hono<AppBindings>()
 
@@ -32,6 +36,31 @@ function queryFrom(requestUrl: string): UploadQuery {
     autoRetry: url.searchParams.get('autoRetry') ?? undefined,
   }
 }
+
+function clientCorsHeaders(origin: string | undefined, allowedOrigins: readonly string[]): Record<string, string> {
+  if (!origin || !allowedOrigins.includes(origin)) return { Vary: 'Origin' }
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'authorization, content-type, x-inkstone-client',
+    'Access-Control-Expose-Headers': 'retry-after',
+    Vary: 'Origin',
+  }
+}
+
+export async function imgbedCorsPreflight(c: Context<AppBindings>): Promise<Response> {
+  const security = parseSecuritySettings(await getSettingsGroup(c.env.DB, 'security'))
+  for (const [name, value] of Object.entries(clientCorsHeaders(c.req.header('origin'), security.access.allowedClientOrigins))) c.header(name, value)
+  return c.body(null, 204)
+}
+
+imgbedUploadRoutes.use('*', async (c, next) => {
+  await next()
+  const security = parseSecuritySettings(await getSettingsGroup(c.env.DB, 'security'))
+  for (const [name, value] of Object.entries(clientCorsHeaders(c.req.header('origin'), security.access.allowedClientOrigins))) c.header(name, value)
+})
+
+imgbedUploadRoutes.options('*', imgbedCorsPreflight)
 
 function uploadFailure(c: { json: (body: unknown, status?: number) => Response }, error: unknown): Response {
   if (error instanceof ApiError) {
@@ -54,7 +83,7 @@ async function requireUploadActor(c: Context<AppBindings>): Promise<ImgbedActor>
     if (!authorized) throw ApiError.unauthenticated()
     return authorized
   }
-  if (c.req.header('authorization')) throw ApiError.unauthenticated()
+  if (c.req.header('authorization') || getCookie(c, GUEST_CLAIM_COOKIE)) throw ApiError.unauthenticated()
   const upload = parseUploadSettings(await getSettingsGroup(c.env.DB, 'upload'))
   if (!upload.guestUpload.enabled) throw ApiError.unauthenticated()
   const ip = requestClientIp(c.req.raw, c.env.TRUSTED_PROXY_CIDRS)
@@ -63,6 +92,7 @@ async function requireUploadActor(c: Context<AppBindings>): Promise<ImgbedActor>
 
 async function queryForActor(c: Context<AppBindings>, actor: ImgbedActor, query: UploadQuery): Promise<UploadQuery> {
   if (actor.kind !== 'guest') return query
+  if (actor.guestClaim) return { ...query, uploadFolder: actor.guestClaim.folder, uploadChannel: undefined, channelName: undefined, uploadNameType: undefined }
   const upload = parseUploadSettings(await getSettingsGroup(c.env.DB, 'upload'))
   return { ...query, uploadFolder: upload.guestUpload.folder, uploadChannel: undefined, channelName: undefined, uploadNameType: undefined }
 }
@@ -72,11 +102,53 @@ imgbedUploadRoutes.post('/upload', async (c) => {
     const actor = await requireUploadActor(c)
     await assertUploadAllowed(c.env, c.req.raw, actor.kind === 'guest')
     const form = await readUploadForm(c.req.raw)
+    const reservation = actor.guestClaim && form.get('file') instanceof File
+      ? await reserveGuestClaimQuota(c.env.DB, actor.guestClaim, (form.get('file') as File).size, (form.get('file') as File).name)
+      : null
     const query = await queryForActor(c, actor, queryFrom(c.req.url))
-    const result = await uploadSingle(c.env, c.env.DB, actor, c.req.raw, form, query, { skipUploadGuard: true })
-    return c.json([result])
+    try {
+      const result = await uploadSingle(c.env, c.env.DB, actor, c.req.raw, form, query, { skipUploadGuard: true })
+      return c.json([result])
+    } finally {
+      if (reservation) await releaseGuestClaimReservation(c.env.DB, reservation).catch((cleanupError) => {
+        imgbedMetric('warn', 'maintenance.failure', { stage: 'guest-quota-release', error: (cleanupError as Error).message })
+      })
+    }
   } catch (error) {
     return uploadFailure(c, error)
+  }
+})
+
+imgbedUploadRoutes.post('/profiles/:profile/upload', async (c) => {
+  const profile = c.req.param('profile')
+  if (!isImgbedClientProfile(profile)) return c.json({ error: { code: 'UNKNOWN_PROFILE', message: 'Unknown client profile' } }, 404)
+  try {
+    const actor = await requireUploadActor(c)
+    const form = await readUploadForm(c.req.raw)
+    const files = profileFiles(form, profile)
+    if (!files.length) throw ApiError.badRequest('No file was uploaded')
+    if (profile === 'custom-image-auto-uploader' && files.length !== 1) throw ApiError.badRequest('This profile accepts one file at a time')
+    const query = { ...await queryForActor(c, actor, queryFrom(c.req.url)), returnFormat: 'full' }
+    const results: UploadResult[] = []
+    for (const file of files) {
+      await assertUploadAllowed(c.env, c.req.raw, actor.kind === 'guest')
+      const reservation = actor.guestClaim ? await reserveGuestClaimQuota(c.env.DB, actor.guestClaim, file.size, file.name) : null
+      try {
+        results.push(await uploadSingle(c.env, c.env.DB, actor, c.req.raw, profileUploadForm(file), query, { skipUploadGuard: true }))
+      } finally {
+        if (reservation) await releaseGuestClaimReservation(c.env.DB, reservation).catch((cleanupError) => {
+          imgbedMetric('warn', 'maintenance.failure', { stage: 'guest-quota-release', error: (cleanupError as Error).message })
+        })
+      }
+    }
+    return c.json(profileSuccess(profile, results))
+  } catch (error) {
+    const failure = uploadFailure(c, error)
+    if (profile === 'custom-image-auto-uploader') {
+      const message = error instanceof ApiError || error instanceof StorageError ? error.message : 'The upload failed'
+      return c.json({ status: false, message }, failure.status as 400 | 401 | 403 | 404 | 413 | 415 | 429 | 500 | 502 | 503)
+    }
+    return failure
   }
 })
 
@@ -129,6 +201,7 @@ imgbedUploadRoutes.post('/uploads/init', async (c) => {
     const size = Number(body?.size ?? 0)
     if (!fileName || !Number.isFinite(size) || size <= 0) throw ApiError.badRequest('fileName and size are required')
     if (size > 5 * 1024 * 1024 * 1024) throw new StorageError('File exceeds the 5 GB limit', 413, 'file_too_large')
+    if (actor.guestClaim) await assertGuestClaimQuota(c.env.DB, actor.guestClaim, size)
     const page = await getSettingsGroup(c.env.DB, 'page')
     const upload = await getSettingsGroup(c.env.DB, 'upload')
     const configuredMax = Math.max(1, Number(upload.maxFileSizeMB) || 5000) * 1024 * 1024
@@ -140,7 +213,7 @@ imgbedUploadRoutes.post('/uploads/init', async (c) => {
     if (!channel) throw new StorageError('No upload channel is configured', 400, 'no_channel')
     const fileType = resolveFileType(fileName, body?.fileType)
     assertUploadFileType(fileName, fileType, upload.allowedFileTypes)
-    const folder = sanitizeFolderPath(guest ? upload.guestUpload.folder : body?.folder ?? page.defaultFolder)
+    const folder = sanitizeFolderPath(actor.guestClaim ? actor.guestClaim.folder : guest ? upload.guestUpload.folder : body?.folder ?? page.defaultFolder)
     const nameType = (guest ? page.defaultNameType : body?.nameType ?? page.defaultNameType) as 'default' | 'index' | 'origin' | 'short'
     const fileId = await buildFileId({ fileName, fileType, folder, nameType, exists: (candidate) => fileExists(c.env.DB, candidate) })
     const id = newId()
@@ -158,13 +231,28 @@ imgbedUploadRoutes.post('/uploads/init', async (c) => {
     if (channel.type === 'cfr2' || channel.type === 's3') {
       multipart = await createMultipart(c.env, channel, { id: fileId, fileName, fileType, bytes: new Uint8Array() })
     }
-    await c.env.DB.prepare(
-      `INSERT INTO imgbed_upload_sessions
-         (id, actor_key, file_name, file_type, folder, name_type, channel, channel_name, channel_id, declared_size,
-          total_parts, part_size, remote_upload_id, object_key, status, file_id, created_at, expires_at)
-       VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,'uploading',?15,?16,?17)`,
-    ).bind(id, actor.actorKey, fileName, fileType, folder, nameType, channel.type, channel.name, channel.id, size,
-      totalParts, partSize, multipart?.uploadId ?? '', multipart?.objectKey ?? '', fileId, Date.now(), expiresAt).run()
+    const now = Date.now()
+    const insertSql = actor.guestClaim
+      ? `INSERT INTO imgbed_upload_sessions
+           (id, actor_key, file_name, file_type, folder, name_type, channel, channel_name, channel_id, declared_size,
+            total_parts, part_size, remote_upload_id, object_key, status, file_id, created_at, expires_at)
+         SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,'uploading',?15,?16,?17
+          WHERE COALESCE((SELECT SUM(file_size_bytes) FROM imgbed_files
+              WHERE uploader_id = ?2 AND directory = ?5 AND deleted_at IS NULL), 0)
+              + COALESCE((SELECT SUM(declared_size) FROM imgbed_upload_sessions
+              WHERE actor_key = ?2 AND status IN ('uploading', 'completing') AND expires_at > ?16), 0) + ?10 <= ?18`
+      : `INSERT INTO imgbed_upload_sessions
+           (id, actor_key, file_name, file_type, folder, name_type, channel, channel_name, channel_id, declared_size,
+            total_parts, part_size, remote_upload_id, object_key, status, file_id, created_at, expires_at)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,'uploading',?15,?16,?17)`
+    const binds: unknown[] = [id, actor.actorKey, fileName, fileType, folder, nameType, channel.type, channel.name, channel.id, size,
+      totalParts, partSize, multipart?.uploadId ?? '', multipart?.objectKey ?? '', fileId, now, expiresAt]
+    if (actor.guestClaim) binds.push(actor.guestClaim.quotaBytes)
+    const inserted = await c.env.DB.prepare(insertSql).bind(...binds as [unknown, ...unknown[]]).run()
+    if ((inserted.meta.changes ?? 0) === 0) {
+      if (multipart) await abortMultipart(c.env, channel, { uploadId: multipart.uploadId, objectKey: multipart.objectKey })
+      throw new ApiError(413, 'quota_exceeded', 'Guest upload quota exceeded')
+    }
     return c.json({ mode: channel.type === 'telegram' || channel.type === 'discord' ? 'chunked' : 'multipart', uploadId: id, partSize, totalParts, channel: channel.type, channelName: channel.name })
   } catch (error) { return uploadFailure(c, error) }
 })

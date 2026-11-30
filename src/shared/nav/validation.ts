@@ -11,6 +11,7 @@ import {
   normalizeCategoryName,
   normalizeIconName,
   normalizeLinkUrl,
+  normalizeNavTags,
   normalizeSearchSource,
   type NavBackupState,
   type NavSearchSettings,
@@ -25,9 +26,10 @@ function iconValue(value: unknown): string {
 
 const categoryName = z.string().trim().min(1).max(NAV_LIMITS.categoryName).transform(normalizeCategoryName)
 const linkTitle = z.string().trim().min(1).max(NAV_LIMITS.title)
-const linkUrl = z.string().trim().min(1).max(NAV_LIMITS.url).refine((value) => normalizeLinkUrl(value) !== null, 'unsupported url')
+const linkUrl = z.string().trim().min(1).max(NAV_LIMITS.normalizedUrl).refine((value) => normalizeLinkUrl(value) !== null, 'unsupported url')
 const iconUrl = z.union([z.string().trim().max(NAV_LIMITS.url).refine(isSafeIconValue, 'unsupported icon'), z.null()])
 const description = z.union([z.string().max(NAV_LIMITS.description), z.null()])
+const tags = z.array(z.string().max(NAV_LIMITS.tagLength)).max(NAV_LIMITS.tagsPerLink).transform(normalizeNavTags)
 
 export const NavLinkCreateSchema = z.object({
   id: navId.optional(),
@@ -35,6 +37,7 @@ export const NavLinkCreateSchema = z.object({
   url: linkUrl,
   icon: iconUrl.optional(),
   description: description.optional(),
+  tags: tags.optional(),
   categoryId: navId,
   pinned: z.boolean().optional(),
 })
@@ -45,6 +48,7 @@ export const NavLinkPatchSchema = z.object({
   url: linkUrl.optional(),
   icon: iconUrl.optional(),
   description: description.optional(),
+  tags: tags.optional(),
   categoryId: navId.optional(),
   pinned: z.boolean().optional(),
 })
@@ -80,15 +84,26 @@ export const NavOrderSchema = z.object({
 })
 
 export const NavVisitsSchema = z.object({
+  batchId: z.string().min(1).max(64),
   visits: z.array(z.object({ linkId: navId, count: z.number().int().min(1).max(1000) })).max(NAV_LIMITS.visitsPerRequest),
 })
 
 export const NavBatchSchema = z.object({
-  action: z.enum(['delete', 'move', 'rewrite']),
+  action: z.enum(['delete', 'move', 'rewrite', 'tags']),
   ids: z.array(navId).min(1).max(500),
   fallbackCategoryId: navId.optional(),
   template: z.string().max(NAV_LIMITS.url).optional(),
+  tags: tags.optional(),
 })
+
+export const NavArchiveSchema = z.object({ linkId: navId })
+export const NavHighlightSchema = z.object({
+  linkId: navId,
+  quote: z.string().trim().min(1).max(2000),
+  note: z.string().trim().max(500).default(''),
+})
+
+export const NavMetadataSchema = z.object({ url: linkUrl })
 
 export const NavAiSuggestSchema = z.object({
   title: z.string().trim().min(1).max(NAV_LIMITS.title),
@@ -96,11 +111,11 @@ export const NavAiSuggestSchema = z.object({
   // prompt, so a multi-line or odd-scheme value is prompt surface nobody meant to send. The category list
   // is no longer taken from the caller at all — the server reads its own, so a client cannot put names it
   // invented (or names of folders it has not unlocked) in front of the model.
-  url: z.string().trim().min(1).max(NAV_LIMITS.url).refine((value) => normalizeLinkUrl(value) !== null, 'unsupported url'),
+  url: linkUrl,
 })
 
 export const NavCheckSchema = z.object({
-  urls: z.array(z.string().max(NAV_LIMITS.url)).max(NAV_LIMITS.checkBatch),
+  urls: z.array(z.string().max(NAV_LIMITS.normalizedUrl)).max(NAV_LIMITS.checkBatch),
 })
 
 const searchSourceSchema = z.object({
@@ -113,8 +128,14 @@ const searchSourceSchema = z.object({
 })
 
 export const NavDisplaySettingsSchema = z.object({
-  navTitle: z.string().max(60).default(''),
+  navTitle: z.string().max(NAV_LIMITS.navTitle).default(''),
   cardStyle: z.enum(['detailed', 'simple']).default('detailed'),
+  layout: z.enum(['grid', 'list']).default('grid'),
+  density: z.enum(['comfortable', 'compact']).default('comfortable'),
+  columns: z.union([z.enum(['auto']), z.literal(2), z.literal(3), z.literal(4)]).default('auto'),
+  healthSchedule: z.enum(['off', 'daily', 'weekly']).default('off'),
+  openInNewTab: z.boolean().default(true),
+  offlineLibrary: z.boolean().default(false),
   recentLinksCount: z.number().int().min(0).max(NAV_LIMITS.recentLinks).default(10),
   frequentLinksCount: z.number().int().min(0).max(NAV_LIMITS.frequentLinks).default(10),
   autoFetchIcon: z.boolean().default(true),
@@ -126,18 +147,23 @@ export const NavSearchSettingsSchema = z.object({
   selectedSourceId: z.string().max(64).nullable().default(null),
 })
 
-export const NavAiSettingsSchema = z.object({ modelId: z.string().max(64).default('') })
+export const NavTrashRestoreSchema = z.object({ fallbackCategoryId: navId.optional() })
 
-export const NavWebdavSettingsSchema = z.object({
-  url: z.string().trim().max(NAV_LIMITS.url).default(''),
-  username: z.string().trim().max(200).default(''),
+export const NavCollectionInputSchema = z.object({
+  slug: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{1,47}$/),
+  title: z.string().trim().min(1).max(NAV_LIMITS.title),
+  description: z.string().trim().max(NAV_LIMITS.description).default(''),
+  categoryId: navId,
+  enabled: z.boolean().default(false),
 })
+
+export const NavAiSettingsSchema = z.object({ modelId: z.string().max(64).default('') })
 
 /**
  * What a `PUT /settings/webdav` body has to carry.
  *
  * The reader is saving a target, so a request that omits one of the two is a mistake rather than a
- * request to clear it — the defaults on `NavWebdavSettingsSchema` exist for reading a stored row back.
+ * request to clear it.
  */
 export const NavWebdavSettingsPutSchema = z.object({
   url: z.string().trim().max(NAV_LIMITS.url),
@@ -232,6 +258,7 @@ export const NavImportSchema = z.object({
     url: linkUrl,
     icon: iconUrl,
     description,
+    tags: tags.optional(),
     categoryId: navId,
     pinned: z.boolean(),
     pinnedOrder: z.number().int().min(0),
@@ -239,6 +266,7 @@ export const NavImportSchema = z.object({
     createdAt: z.number().int().nonnegative(),
   })).max(NAV_LIMITS.importLinksPerRequest),
   skipExisting: z.boolean().optional(),
+  semanticDedup: z.boolean().optional(),
   fallbackCategoryName: categoryName.optional(),
 }).superRefine(refineUniqueBulkIds)
 
@@ -259,6 +287,7 @@ const backupLink = z.object({
   url: linkUrl,
   icon: iconUrl,
   description,
+  tags: tags.optional(),
   categoryId: navId,
   pinned: z.boolean(),
   pinnedOrder: z.number().int().min(0),
@@ -266,6 +295,11 @@ const backupLink = z.object({
   createdAt: z.number().int().nonnegative(),
 })
 const backupVisit = z.object({ lastVisitedAt: z.number().int().nonnegative(), visitCount: z.number().int().nonnegative() })
+const backupIcon = z.object({
+  id: navId,
+  contentType: z.enum(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'image/x-icon']),
+  data: z.string().min(1).max(1_500_000).regex(/^[A-Za-z0-9+/]*={0,2}$/),
+})
 
 export const NavBackupScheduleSchema = z.enum(['off', 'hourly', 'sixHourly', 'daily', 'weekly'])
 
@@ -295,7 +329,7 @@ export function parseNavBackupState(raw: unknown): NavBackupState {
 
 export const NavBackupSchema = z.object({
   format: z.literal('inkstone-nav-backup'),
-  version: z.literal(1),
+  version: z.union([z.literal(1), z.literal(2)]),
   createdAt: z.number().int().nonnegative().optional(),
   categories: z.array(backupCategory).max(5000),
   links: z.array(backupLink).max(NAV_LIMITS.importMaxLinks),
@@ -306,6 +340,7 @@ export const NavBackupSchema = z.object({
     'Too many visit entries',
   ),
   settings: NavSettingsGroupSchema.partial().optional(),
+  icons: z.array(backupIcon).max(500).optional(),
 }).superRefine(refineSnapshotTree)
 
 export const NavIconCaptureSchema = z.object({ url: z.string().trim().min(1).max(NAV_LIMITS.url) })

@@ -9,7 +9,9 @@ import { runScheduledNavBackups } from '../src/worker/nav/backup-scheduler'
 import { navDataRoutes, navSettingsRoutes } from '../src/worker/nav/routes'
 import { errorResponse } from '../src/worker/lib/errors'
 import { sha256Hex } from '../src/worker/lib/encoding'
-import { DEFAULT_NAV_SETTINGS, NAV_LIMITS, NAV_UNCATEGORIZED, newNavId, type NavBackup, type NavBackupConfig, type NavBootstrap, type NavCategory, type NavLink, type NavSettings } from '../src/shared/nav/model'
+import { acquireLease } from '../src/worker/lib/lease'
+import { navWriteLeaseKey } from '../src/worker/nav/lease'
+import { DEFAULT_NAV_SETTINGS, NAV_LIMITS, NAV_UNCATEGORIZED, newNavId, type NavBackup, type NavBackupConfig, type NavBootstrap, type NavCategory, type NavLink, type NavSearchResult, type NavSettings, type NavTrashEntry } from '../src/shared/nav/model'
 import type { AppBindings, Env } from '../src/worker/env'
 import { testBindings, testDurableObjectNamespace } from './doubles/bindings'
 import { makeD1 } from './doubles/d1-sqlite'
@@ -73,6 +75,7 @@ function makeVault(): DurableObjectNamespace {
 }
 
 const app = testApp()
+let visitBatch = 0
 
 let sqlite: DatabaseSync
 let env: Env
@@ -82,9 +85,13 @@ async function call(method: string, path: string, options: CallOptions = {}): Pr
   const headers: Record<string, string> = { ...options.headers }
   if (userId) headers['x-test-user'] = userId
   let body: string | undefined
-  if (options.body !== undefined) {
+  let payload = options.body
+  if (path === '/api/nav/visits' && payload && typeof payload === 'object' && !('batchId' in payload)) {
+    payload = { ...payload, batchId: `test-batch-${++visitBatch}` }
+  }
+  if (payload !== undefined) {
     headers['content-type'] = 'application/json'
-    body = JSON.stringify(options.body)
+    body = JSON.stringify(payload)
   }
   return app.fetch(new Request(`http://localhost${path}`, { method, headers, body }), env)
 }
@@ -377,6 +384,32 @@ describe('category CRUD and ordering', () => {
     expect(count('nav_categories')).toBe(3)
   })
 
+  it('keeps locked category positions unique while ordering visible siblings', async () => {
+    const alpha = await createCategory(USER_A, 'Alpha')
+    const locked = await createCategory(USER_A, 'Locked', { passwordMode: 'custom', password: 'order-password' })
+    const gamma = await createCategory(USER_A, 'Gamma')
+    sqlite.prepare('UPDATE nav_categories SET sort_order = ? WHERE id = ?').run(0, alpha.id)
+    sqlite.prepare('UPDATE nav_categories SET sort_order = ? WHERE id = ?').run(1, locked.id)
+    sqlite.prepare('UPDATE nav_categories SET sort_order = ? WHERE id = ?').run(2, gamma.id)
+
+    expect((await call('POST', '/api/nav/categories/order', { body: { parentId: null, orderedIds: [gamma.id, alpha.id] } })).status).toBe(200)
+    const headers = await seedUnlock(USER_A, locked.id, 'order-password')
+    const after = await json<NavBootstrap>(await call('GET', '/api/nav', { headers }))
+    expect(after.categories.map((category) => category.name)).toEqual(['Gamma', 'Locked', 'Alpha'])
+    expect(new Set(after.categories.map((category) => category.sortOrder)).size).toBe(3)
+  })
+
+  it('assigns fresh fallback positions when deleting a category', async () => {
+    const source = await createCategory(USER_A, 'Source')
+    const fallback = await createCategory(USER_A, 'Fallback')
+    await createLink(USER_A, fallback.id, 'Existing fallback')
+    await createLink(USER_A, source.id, 'Moved one')
+    await createLink(USER_A, source.id, 'Moved two')
+    expect((await call('DELETE', `/api/nav/categories/${source.id}`, { body: { fallbackCategoryId: fallback.id } })).status).toBe(200)
+    const rows = sqlite.prepare('SELECT sort_order FROM nav_links WHERE user_id = ? AND category_id = ? ORDER BY sort_order').all(USER_A, fallback.id) as Array<{ sort_order: number }>
+    expect(rows.map((row) => row.sort_order)).toEqual([0, 1, 2])
+  })
+
   it('reorders a group only when the order covers every id exactly once', async () => {
     const first = await createCategory(USER_A, 'First')
     const second = await createCategory(USER_A, 'Second')
@@ -445,9 +478,9 @@ describe('category passwords and unlock tokens', () => {
     expect(unlockBody.token).toMatch(/^[A-Za-z0-9_-]{43}$/)
     expect(unlockBody.expiresAt).toBeGreaterThan(Date.now() + 11 * 60 * 60 * 1000)
     const stored = sqlite.prepare('SELECT token_hash FROM nav_category_unlocks WHERE user_id = ? AND category_id = ?')
-      .get(USER_A, locked.id) as { token_hash: string }
-    expect(stored.token_hash).not.toBe(unlockBody.token)
-    expect(stored.token_hash).toBe(await sha256Hex(unlockBody.token))
+      .all(USER_A, locked.id) as Array<{ token_hash: string }>
+    expect(stored.some((row) => row.token_hash === unlockBody.token)).toBe(false)
+    expect(stored.map((row) => row.token_hash)).toContain(await sha256Hex(unlockBody.token))
 
     const unlocked = await json<NavBootstrap>(await call('GET', '/api/nav', {
       headers: { 'X-Nav-Unlocks': unlockBody.token },
@@ -495,7 +528,7 @@ describe('category passwords and unlock tokens', () => {
 
   it('drops the unlock rows of the categories a restore removes', async () => {
     const doomed = await createCategory(USER_A, 'Doomed folder', { passwordMode: 'custom', password: 'restore-password' })
-    await seedUnlock(USER_A, doomed.id, 'restore-password')
+    const headers = await seedUnlock(USER_A, doomed.id, 'restore-password')
     const keep = await createCategory(USER_A, 'Keeper')
     expect(count('nav_category_unlocks')).toBe(1)
 
@@ -508,7 +541,7 @@ describe('category passwords and unlock tokens', () => {
       visits: {},
       settings: DEFAULT_NAV_SETTINGS,
     }
-    const restored = await call('POST', '/api/nav/backup/restore', { body: backup })
+    const restored = await call('POST', '/api/nav/backup/restore', { headers, body: backup })
     expect(restored.status, await restored.clone().text()).toBe(200)
     expect(categoryRow(doomed.id)).toBeUndefined()
     // A token left behind would open a folder re-created later under that same id.
@@ -538,11 +571,14 @@ describe('category passwords and unlock tokens', () => {
     const restored = await json<{ restoredLinks: number; restoredCategories: number }>(
       await call('POST', '/api/nav/backup/restore', { body: backup }),
     )
-    // The foreign rows are dropped rather than adopted, so claiming them would describe a database that
-    // does not contain them.
-    expect(restored.restoredLinks).toBe(1)
-    expect(restored.restoredCategories).toBe(1)
+    expect(restored.restoredLinks).toBe(2)
+    expect(restored.restoredCategories).toBe(2)
     expect(linkRow(stolen.id)).toBeDefined()
+    const after = await json<NavBootstrap>(await call('GET', '/api/nav'))
+    const imported = after.links.find((row) => row.title === 'Foreign link')
+    expect(imported).toBeDefined()
+    expect(imported!.id).not.toBe(stolen.id)
+    expect(after.categories.some((row) => row.id === theirs.id)).toBe(false)
   })
 
   it('rewrites more links than one batch may carry', async () => {
@@ -690,6 +726,15 @@ describe('category passwords and unlock tokens', () => {
     const unlock = await json<{ token: string }>(await call('POST', `/api/nav/categories/${locked.id}/unlock`, { body: { password: 'category-password' } }))
     const headers = { 'X-Nav-Unlocks': unlock.token }
     expect((await call('PATCH', `/api/nav/categories/${locked.id}`, { headers, body: { name: 'Renamed' } })).status).toBe(200)
+    const originalHash = categoryRow(locked.id)!.password_hash
+    const preserved = await call('PATCH', `/api/nav/categories/${locked.id}`, {
+      headers,
+      body: { name: 'Renamed again', passwordMode: 'custom' },
+    })
+    expect(preserved.status).toBe(200)
+    expect(categoryRow(locked.id)!.password_hash).toBe(originalHash)
+    const child = await createCategory(USER_A, 'Child', { parentId: locked.id }, headers)
+    expect(child.parentId).toBe(locked.id)
     expect((await call('POST', '/api/nav/links/order', { headers, body: { scope: 'category', categoryId: locked.id, orderedIds: [hiddenLink.id] } })).status).toBe(200)
     expect((await call('DELETE', `/api/nav/categories/${locked.id}`, { headers, body: { fallbackCategoryId: open.id } })).status).toBe(200)
     const merged = await json<NavBootstrap>(await call('GET', '/api/nav'))
@@ -936,7 +981,17 @@ describe('category passwords and unlock tokens', () => {
     expect(row.use_default_password).toBe(1)
 
     expect((await call('POST', `/api/nav/categories/${created.id}/unlock`, { body: { password: 'nope' } })).status).toBe(401)
-    expect((await call('POST', `/api/nav/categories/${created.id}/unlock`, { body: { password: 'server-default-password' } })).status).toBe(200)
+    const unlock = await json<{ token: string }>(await call('POST', `/api/nav/categories/${created.id}/unlock`, { body: { password: 'server-default-password' } }))
+    expect(unlock.token).toBeTruthy()
+    const headers = { 'X-Nav-Unlocks': unlock.token }
+    await createLink(USER_A, created.id, 'Default hidden', {}, headers)
+    const renamed = await call('PATCH', `/api/nav/categories/${created.id}`, {
+      headers,
+      body: { name: 'Default renamed', passwordMode: 'default' },
+    })
+    expect(renamed.status).toBe(200)
+    const stillUnlocked = await json<NavBootstrap>(await call('GET', '/api/nav', { headers }))
+    expect(stillUnlocked.links.map((link) => link.title)).toContain('Default hidden')
 
     delete env.NAV_DEFAULT_CATEGORY_PASSWORD
     const unavailable = await call('POST', `/api/nav/categories/${created.id}/unlock`, { body: { password: 'server-default-password' } })
@@ -1052,6 +1107,35 @@ describe('link CRUD, pinning and ordering', () => {
     expect((await call('POST', '/api/nav/links', {
       body: { title: 'Cross', url: 'https://cross.example.com/', categoryId: otherCategory.id },
     })).status).toBe(400)
+  })
+
+  it('normalizes, persists and filters link tags without leaking locked tags', async () => {
+    const open = await createCategory(USER_A, 'Open tags')
+    const tagged = await createLink(USER_A, open.id, 'Tagged', { tags: ['Work', 'work', '阅读'] })
+    expect(tagged.tags).toEqual(['work', '阅读'])
+    const byTag = await json<NavSearchResult>(await call('GET', `/api/nav/search?tag=${encodeURIComponent('work')}`))
+    expect(byTag.links.map((link) => link.id)).toContain(tagged.id)
+
+    const locked = await createCategory(USER_A, 'Locked tags', { passwordMode: 'custom', password: '12345678' })
+    const unlockHeaders = await seedUnlock(USER_A, locked.id, '12345678')
+    await createLink(USER_A, locked.id, 'Hidden tagged', { tags: ['secret-tag'] }, unlockHeaders)
+    const bootstrap = await json<NavBootstrap>(await call('GET', '/api/nav'))
+    expect(bootstrap.tags).toContain('work')
+    expect(bootstrap.tags).not.toContain('secret-tag')
+    expect((await json<NavSearchResult>(await call('GET', '/api/nav/search?tag=secret-tag'))).total).toBe(0)
+
+    const patched = await call('PATCH', `/api/nav/links/${tagged.id}`, { body: { tags: ['new'] } })
+    expect((await json<{ link: NavLink }>(patched)).link.tags).toEqual(['new'])
+  })
+
+  it('round-trips link tags through backup v2', async () => {
+    const category = await createCategory(USER_A, 'Backup tags')
+    await createLink(USER_A, category.id, 'Tagged backup', { tags: ['backup', 'reading'] })
+    const backup = await json<NavBackup>(await call('GET', '/api/nav/backup'))
+    expect(backup.links[0]?.tags).toEqual(['backup', 'reading'])
+    expect((await call('POST', '/api/nav/backup/restore', { body: backup })).status).toBe(200)
+    const result = await json<NavSearchResult>(await call('GET', '/api/nav/search?tag=backup'))
+    expect(result.links[0]?.tags).toEqual(['backup', 'reading'])
   })
 
   it('patches fields, moves categories, pins and unpins, and deletes visits', async () => {
@@ -1200,6 +1284,43 @@ describe('visits', () => {
     })).status).toBe(200)
     expect(count('nav_link_visits')).toBe(2)
   })
+
+  it('restores visit counts exactly instead of keeping larger local values', async () => {
+    const category = await createCategory(USER_A, 'Restore visits')
+    const link = await createLink(USER_A, category.id, 'Restore visit link')
+    await call('POST', '/api/nav/visits', { body: { visits: [{ linkId: link.id, count: 5 }] } })
+    const backup: NavBackup = {
+      format: 'inkstone-nav-backup',
+      version: 2,
+      createdAt: 1,
+      categories: [{ id: category.id, name: category.name, icon: category.icon, parentId: null, sortOrder: 0, createdAt: 1, hasPassword: false, passwordMode: 'none' }],
+      links: [{ id: link.id, title: link.title, url: link.url, icon: null, description: null, categoryId: category.id, pinned: false, pinnedOrder: 0, sortOrder: 0, createdAt: 1 }],
+      visits: { [link.id]: { lastVisitedAt: 1, visitCount: 2 } },
+      settings: DEFAULT_NAV_SETTINGS,
+    }
+    expect((await call('POST', '/api/nav/backup/restore', { body: backup })).status).toBe(200)
+    const after = await json<NavBootstrap>(await call('GET', '/api/nav'))
+    expect(after.visits[link.id]).toEqual({ lastVisitedAt: 1, visitCount: 2 })
+  })
+
+  it('does not apply the same visit batch twice', async () => {
+    const category = await createCategory(USER_A, 'Replay')
+    const link = await createLink(USER_A, category.id, 'Replay link')
+    const body = { batchId: 'same-batch', visits: [{ linkId: link.id, count: 2 }] }
+    expect((await call('POST', '/api/nav/visits', { body })).status).toBe(200)
+    expect((await call('POST', '/api/nav/visits', { body })).status).toBe(200)
+    const after = await json<NavBootstrap>(await call('GET', '/api/nav'))
+    expect(after.visits[link.id]!.visitCount).toBe(2)
+  })
+
+  it('ignores visits for links inside a locked category', async () => {
+    const locked = await createCategory(USER_A, 'Locked visits', { passwordMode: 'custom', password: 'password-123' })
+    const headers = await seedUnlock(USER_A, locked.id, 'password-123')
+    const link = await createLink(USER_A, locked.id, 'Hidden visit', {}, headers)
+    expect((await call('POST', '/api/nav/visits', { body: { visits: [{ linkId: link.id, count: 4 }] } })).status).toBe(200)
+    const after = await json<NavBootstrap>(await call('GET', '/api/nav', { headers }))
+    expect(after.visits[link.id]).toBeUndefined()
+  })
 })
 
 describe('bookmark import', () => {
@@ -1259,6 +1380,48 @@ describe('bookmark import', () => {
     expect(count('nav_links')).toBe(1)
     expect(linkRow(linkId)!.url).toBe('https://import.example.com/changed')
     expect(linkRow(linkId)!.title).toBe('Changed')
+  })
+
+  it('does not reuse a locked same-named category during an unlocked import', async () => {
+    await createCategory(USER_A, 'Secret', { passwordMode: 'custom', password: '12345678' })
+    const categoryId = 'e'.repeat(26)
+    const linkId = 'f'.repeat(26)
+    const response = await call('POST', '/api/nav/import', {
+      body: {
+        categories: [{ id: categoryId, name: 'Secret', icon: 'folder', parentId: null, sortOrder: 1, createdAt: 1 }],
+        links: [{ id: linkId, title: 'Open link', url: 'https://open.example.com/', icon: null, description: null, categoryId, pinned: false, pinnedOrder: 0, sortOrder: 0, createdAt: 1 }],
+        skipExisting: true,
+      },
+    })
+    expect(response.status).toBe(200)
+    expect(linkRow(linkId)?.category_id).toBe(categoryId)
+    const bootstrap = await json<NavBootstrap>(await call('GET', '/api/nav'))
+    expect(bootstrap.links.map((link) => link.id)).toContain(linkId)
+  })
+
+  it('counts a deterministic retry as an upsert instead of a duplicate skip', async () => {
+    const categoryId = 'c'.repeat(26)
+    const linkId = 'd'.repeat(26)
+    const body = {
+      categories: [{ id: categoryId, name: 'Retry', icon: 'folder', parentId: null, sortOrder: 0, createdAt: 1 }],
+      links: [{ id: linkId, title: 'Retry link', url: 'https://retry.example.com/', icon: null, description: null, categoryId, pinned: false, pinnedOrder: 0, sortOrder: 0, createdAt: 1 }],
+      skipExisting: true,
+    }
+    expect(await json(await call('POST', '/api/nav/import', { body }))).toMatchObject({ imported: 1, skipped: 0 })
+    expect(await json(await call('POST', '/api/nav/import', { body }))).toMatchObject({ imported: 1, skipped: 0 })
+    expect(count('nav_links')).toBe(1)
+  })
+
+  it('deduplicates semantic URL variants during import when requested', async () => {
+    const categoryId = newNavId()
+    const categories = [importCategory(categoryId, 'Semantic')]
+    const firstLink = importLink(newNavId(), 'https://example.com/path?b=2&utm_source=x&a=1#section', categoryId)
+    const first = await call('POST', '/api/nav/import', { body: { categories, links: [firstLink], skipExisting: true, semanticDedup: true } })
+    expect(await json(first)).toMatchObject({ imported: 1, skipped: 0 })
+    const duplicate = importLink(newNavId(), 'http://example.com/path?a=1&b=2', categoryId)
+    const second = await call('POST', '/api/nav/import', { body: { categories, links: [duplicate], skipExisting: true, semanticDedup: true } })
+    expect(await json(second)).toMatchObject({ imported: 0, skipped: 1 })
+    expect(count('nav_links')).toBe(1)
   })
 
   it('deduplicates repeated URLs inside one request', async () => {
@@ -1401,6 +1564,30 @@ describe('bookmark import', () => {
     expect(after.categories.filter((category) => category.name === NAV_UNCATEGORIZED)).toHaveLength(1)
   })
 
+  it('reuses a same-named folder on repeated imports and imports folder-only files', async () => {
+    const firstCategory = importCategory(newNavId(), 'Repeated folder')
+    const firstLink = importLink(newNavId(), 'https://repeat.example.com/item', firstCategory.id)
+    expect((await call('POST', '/api/nav/import', { body: { categories: [firstCategory], links: [firstLink], skipExisting: true } })).status).toBe(200)
+
+    const secondCategory = importCategory(newNavId(), 'Repeated folder')
+    const secondLink = importLink(newNavId(), firstLink.url, secondCategory.id)
+    expect((await call('POST', '/api/nav/import', { body: { categories: [secondCategory], links: [secondLink], skipExisting: true } })).status).toBe(200)
+    expect(count('nav_categories')).toBe(1)
+    expect(count('nav_links')).toBe(1)
+
+    const emptyCategory = importCategory(newNavId(), 'Folder only')
+    expect((await call('POST', '/api/nav/import', { body: { categories: [emptyCategory], links: [], skipExisting: true } })).status).toBe(200)
+    expect(count('nav_categories')).toBe(2)
+  })
+
+  it('does not reset a reserved category kind during an ordinary import', async () => {
+    const category = await createCategory(USER_A, 'Friends')
+    sqlite.prepare('UPDATE nav_categories SET kind = ? WHERE user_id = ? AND id = ?').run('friends', USER_A, category.id)
+    const imported = importCategory(category.id, 'Renamed by import')
+    expect((await call('POST', '/api/nav/import', { body: { categories: [imported], links: [], skipExisting: true } })).status).toBe(200)
+    expect(categoryRow(category.id)!.kind).toBe('friends')
+  })
+
   it('refuses an import that would take the account past the bookmark limit', async () => {
     const category = await createCategory(USER_A, 'Home')
     sqlite.exec('BEGIN')
@@ -1422,21 +1609,31 @@ describe('bookmark import', () => {
     expect(await errorCode(response)).toBe('nav_import_limit')
     // Rejected whole, rather than writing what fit and leaving the reader to diff the file.
     expect(count('nav_links')).toBe(NAV_LIMITS.importMaxLinks)
+
+    const duplicate = await call('POST', '/api/nav/import', {
+      body: { categories: [], links: [importLink(newNavId(), 'https://packed.example.com/0', category.id)], skipExisting: true },
+    })
+    expect(duplicate.status).toBe(200)
+    expect(await json(duplicate)).toMatchObject({ imported: 0, skipped: 1 })
+    const create = await call('POST', '/api/nav/links', { body: { title: 'Over limit', url: 'https://over.example.com/new', categoryId: category.id } })
+    expect(create.status).toBe(413)
+    expect(count('nav_links')).toBe(NAV_LIMITS.importMaxLinks)
   })
 
-  it('does not let one user overwrite another user\'s rows by reusing their ids', async () => {
+  it('remaps ids owned by another user instead of dropping or overwriting rows', async () => {
     const category = await createCategory(USER_A, 'Alice Private')
     const link = await createLink(USER_A, category.id, 'Alice Link', { url: 'https://alice.example.com/original' })
 
     const hijack = await call('POST', '/api/nav/import', {
       user: USER_B,
       body: {
-        categories: [{ id: category.id, name: 'Hijacked', icon: 'skull', parentId: null, sortOrder: 0, createdAt: 0 }],
-        links: [importLink(link.id, 'https://evil.example.com/hijacked', category.id, 'Hijacked Link')],
+        categories: [{ id: category.id, name: 'Imported', icon: 'skull', parentId: null, sortOrder: 0, createdAt: 0 }],
+        links: [importLink(link.id, 'https://evil.example.com/hijacked', category.id, 'Imported Link')],
         skipExisting: false,
       },
     })
     expect(hijack.status).toBe(200)
+    expect(await json(hijack)).toEqual({ imported: 1, skipped: 0, remapped: 0 })
 
     const alice = await json<NavBootstrap>(await call('GET', '/api/nav'))
     expect(alice.categories).toHaveLength(1)
@@ -1447,8 +1644,13 @@ describe('bookmark import', () => {
     expect(linkRow(link.id)!.user_id).toBe(USER_A)
 
     const bob = await json<NavBootstrap>(await call('GET', '/api/nav', { user: USER_B }))
-    expect(bob.categories).toEqual([])
-    expect(bob.links).toEqual([])
+    expect(bob.categories).toHaveLength(1)
+    expect(bob.categories[0]).toMatchObject({ name: 'Imported', icon: 'skull' })
+    expect(bob.categories[0]!.id).not.toBe(category.id)
+    expect(bob.links).toHaveLength(1)
+    expect(bob.links[0]).toMatchObject({ title: 'Imported Link', url: 'https://evil.example.com/hijacked' })
+    expect(bob.links[0]!.id).not.toBe(link.id)
+    expect(bob.links[0]!.categoryId).toBe(bob.categories[0]!.id)
   })
 
   it('allows the same URL in two different users\' imports', async () => {
@@ -1509,6 +1711,49 @@ describe('batch link operations', () => {
     expect(linkRow(remove.id)).toBeUndefined()
     expect(linkRow(keep.id)).toBeDefined()
     expect(count('nav_link_visits')).toBe(0)
+  })
+
+  it('restores a trashed link with its tags and visits, then purges it permanently', async () => {
+    const category = await createCategory(USER_A, 'Trash restore')
+    const link = await createLink(USER_A, category.id, 'Restore me', { tags: ['saved'] })
+    await call('POST', '/api/nav/visits', { body: { visits: [{ linkId: link.id, count: 3 }] } })
+    expect((await call('DELETE', `/api/nav/links/${link.id}`)).status).toBe(200)
+    expect(linkRow(link.id)).toBeUndefined()
+    const trash = await json<{ entries: NavTrashEntry[] }>(await call('GET', '/api/nav/trash'))
+    expect(trash.entries[0]).toMatchObject({ link: { id: link.id, tags: ['saved'] }, visit: { visitCount: 3 } })
+
+    const restored = await call('POST', `/api/nav/trash/${link.id}/restore`, { body: {} })
+    expect(restored.status).toBe(200)
+    expect((await json<{ link: NavLink }>(restored)).link.tags).toEqual(['saved'])
+    const bootstrap = await json<NavBootstrap>(await call('GET', '/api/nav'))
+    expect(bootstrap.visits[link.id]?.visitCount).toBe(3)
+
+    await call('DELETE', `/api/nav/links/${link.id}`)
+    expect((await call('DELETE', `/api/nav/trash/${link.id}`)).status).toBe(200)
+    expect((await json<{ entries: NavTrashEntry[] }>(await call('GET', '/api/nav/trash'))).entries).toEqual([])
+    expect((await call('POST', `/api/nav/trash/${link.id}/restore`, { body: {} })).status).toBe(404)
+  })
+
+  it('hides trashed links behind a locked category', async () => {
+    const category = await createCategory(USER_A, 'Locked trash', { passwordMode: 'custom', password: '12345678' })
+    const headers = await seedUnlock(USER_A, category.id, '12345678')
+    const link = await createLink(USER_A, category.id, 'Secret trashed', {}, headers)
+    await call('DELETE', `/api/nav/links/${link.id}`, { headers })
+    expect((await json<{ entries: NavTrashEntry[] }>(await call('GET', '/api/nav/trash'))).entries).toEqual([])
+    const unlocked = await json<{ entries: NavTrashEntry[] }>(await call('GET', '/api/nav/trash', { headers }))
+    expect(unlocked.entries.map((entry) => entry.link.id)).toContain(link.id)
+  })
+
+  it('applies tags to a batch of links and reports unowned ids', async () => {
+    const category = await createCategory(USER_A, 'Batch tags')
+    const first = await createLink(USER_A, category.id, 'First tagged')
+    const second = await createLink(USER_A, category.id, 'Second tagged')
+    const missing = newNavId()
+    const response = await call('POST', '/api/nav/links/batch', { body: { action: 'tags', ids: [first.id, second.id, missing], tags: ['Batch', 'batch'] } })
+    expect(response.status).toBe(200)
+    expect(await json(response)).toEqual({ tagged: [first.id, second.id], failed: [missing] })
+    const result = await json<NavSearchResult>(await call('GET', '/api/nav/search?tag=batch'))
+    expect(result.links.map((link) => link.id).sort()).toEqual([first.id, second.id].sort())
   })
 
   it('moves links to another owned category and reports missing ids', async () => {
@@ -1611,6 +1856,12 @@ describe('settings groups', () => {
     expect(initial.display).toEqual({
       navTitle: '',
       cardStyle: 'detailed',
+      layout: 'grid',
+      density: 'comfortable',
+      columns: 'auto',
+      healthSchedule: 'off',
+      openInNewTab: true,
+      offlineLibrary: false,
       recentLinksCount: 10,
       frequentLinksCount: 10,
       autoFetchIcon: true,
@@ -1628,6 +1879,12 @@ describe('settings groups', () => {
     expect((await json<{ value: NavSettings['display'] }>(display)).value).toEqual({
       navTitle: 'My Nav',
       cardStyle: 'simple',
+      layout: 'grid',
+      density: 'comfortable',
+      columns: 'auto',
+      healthSchedule: 'off',
+      openInNewTab: true,
+      offlineLibrary: false,
       recentLinksCount: 5,
       frequentLinksCount: 0,
       autoFetchIcon: false,
@@ -1747,6 +2004,9 @@ describe('WebDAV settings and secrets', () => {
 
     const cleared = await call('PUT', '/api/nav/webdav/secret', { body: { clear: true } })
     expect(cleared.status).toBe(200)
+    expect(cleared.headers.get('deprecation')).toBe('true')
+    expect(cleared.headers.get('sunset')).toBe('Mon, 31 May 2027 00:00:00 GMT')
+    expect(cleared.headers.get('link')).toContain('/api/nav/webdav/config')
     expect(await json(cleared)).toEqual({ hasPassword: false })
     expect(count('nav_secrets')).toBe(0)
   })
@@ -1754,6 +2014,7 @@ describe('WebDAV settings and secrets', () => {
   it('answers 503 when asked to encrypt a WebDAV password without a vault', async () => {
     const response = await call('PUT', '/api/nav/webdav/secret', { body: { password: 'dav-password' } })
     expect(response.status).toBe(503)
+    expect(response.headers.get('deprecation')).toBe('true')
     expect(await errorCode(response)).toBe('storage_unavailable')
     expect(count('nav_secrets')).toBe(0)
     expect((await call('PUT', '/api/nav/webdav/secret', { body: {} })).status).toBe(400)
@@ -1844,6 +2105,24 @@ describe('WebDAV backup runs', () => {
     expect(calls.some((call) => call.method === 'DELETE' && call.url.endsWith('inkstone-nav-backup_2026-01-01_00-00-00.json'))).toBe(false)
   })
 
+  it('keeps retention history entries when remote deletion fails', async () => {
+    env = testBindings(makeD1(sqlite), { CREDENTIAL_VAULT: makeVault() })
+    await configure(1)
+    sqlite.prepare("UPDATE nav_settings SET value = ?1 WHERE user_id = ?2 AND key = 'backup'").run(JSON.stringify({
+      schedule: 'hourly', retention: 1, lastRunAt: null, lastStatus: null, lastError: null, lastFilename: null,
+      history: ['inkstone-nav-backup_2026-01-01_00-00-00.json'],
+    }), NAV_USER)
+    vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const method = (init?.method ?? 'GET').toUpperCase()
+      if (method === 'DELETE') return new Response(null, { status: 500 })
+      return new Response(null, { status: method === 'PROPFIND' ? 207 : 201 })
+    }))
+    const response = await call('POST', '/api/nav/webdav/backup', { user: NAV_USER, body: { timestamped: true } })
+    expect(response.status).toBe(200)
+    const state = JSON.parse((sqlite.prepare("SELECT value FROM nav_settings WHERE user_id = ?1 AND key = 'backup'").get(NAV_USER) as { value: string }).value) as { history: string[] }
+    expect(state.history).toContain('inkstone-nav-backup_2026-01-01_00-00-00.json')
+  })
+
   it('runs the scheduled backup for a due account', async () => {
     env = testBindings(makeD1(sqlite), { CREDENTIAL_VAULT: makeVault() })
     await configure(0)
@@ -1926,7 +2205,8 @@ describe('local JSON backup', () => {
     await call('POST', '/api/nav/visits', { body: { visits: [{ linkId: openLink.id, count: 2 }] } })
     await call('PUT', '/api/nav/settings/display', { body: { navTitle: 'Snapshot' } })
 
-    const exportedResponse = await call('GET', '/api/nav/backup')
+    expect((await call('GET', '/api/nav/backup')).status).toBe(403)
+    const exportedResponse = await call('GET', '/api/nav/backup', { headers: seedHeaders })
     expect(exportedResponse.status).toBe(200)
     expect(exportedResponse.headers.get('cache-control')).toBe('no-store')
     const exported = await json<NavBackup>(exportedResponse)
@@ -1941,7 +2221,7 @@ describe('local JSON backup', () => {
     await createLink(USER_A, open.id, 'Extra Link')
     await call('PUT', '/api/nav/settings/display', { body: { navTitle: 'Changed' } })
 
-    const restoredResponse = await call('POST', '/api/nav/backup/restore', { body: exported })
+    const restoredResponse = await call('POST', '/api/nav/backup/restore', { headers: seedHeaders, body: exported })
     expect(restoredResponse.status).toBe(200)
     const restored = await json<{ restoredLinks: number; restoredCategories: number; unlockedCategoryNames: string[] }>(restoredResponse)
     expect(restored.restoredLinks).toBe(2)
@@ -1962,6 +2242,32 @@ describe('local JSON backup', () => {
       headers: { 'X-Nav-Unlocks': unlock.token },
     }))
     expect(visible.links.map((link) => link.title).sort()).toEqual(['Hidden Link', 'Open Link'])
+  })
+
+  it('restores a snapshot from another account with remapped ids instead of clearing the target', async () => {
+    const sourceCategory = await createCategory(USER_A, 'Source')
+    const sourceLink = await createLink(USER_A, sourceCategory.id, 'Source Link')
+    await call('POST', '/api/nav/visits', { body: { visits: [{ linkId: sourceLink.id, count: 3 }] } })
+    const exported = await json<NavBackup>(await call('GET', '/api/nav/backup'))
+    const targetCategory = await createCategory(USER_B, 'Target')
+    await createLink(USER_B, targetCategory.id, 'Target Link')
+
+    const restored = await call('POST', '/api/nav/backup/restore', { user: USER_B, body: exported })
+    expect(restored.status).toBe(200)
+    expect(await json(restored)).toMatchObject({ restoredLinks: 1, restoredCategories: 1, restoredVisits: 1 })
+
+    const target = await json<NavBootstrap>(await call('GET', '/api/nav', { user: USER_B }))
+    expect(target.categories).toHaveLength(1)
+    expect(target.categories[0]).toMatchObject({ name: 'Source' })
+    expect(target.categories[0]!.id).not.toBe(sourceCategory.id)
+    expect(target.links).toHaveLength(1)
+    expect(target.links[0]).toMatchObject({ title: 'Source Link', categoryId: target.categories[0]!.id })
+    expect(target.links[0]!.id).not.toBe(sourceLink.id)
+    expect(target.visits[target.links[0]!.id]!.visitCount).toBe(3)
+
+    const source = await json<NavBootstrap>(await call('GET', '/api/nav'))
+    expect(source.categories[0]!.id).toBe(sourceCategory.id)
+    expect(source.links[0]!.id).toBe(sourceLink.id)
   })
 
   it('unlocks a protected category that the account does not have yet', async () => {
@@ -2024,3 +2330,252 @@ describe('local JSON backup', () => {
 function importCategoryForBackup(id: string, name: string, parentId: string | null) {
   return { id, name, icon: 'folder', parentId, sortOrder: 0, createdAt: 1, hasPassword: false }
 }
+
+describe('WebDAV backup versions and credential-based recovery', () => {
+  const NAV_USER = 'c'.repeat(26)
+  const OLDER = 'inkstone-nav-backup_2026-01-01_00-00-00.json'
+  const LATEST = 'inkstone-nav-backup_2026-01-02_00-00-00.json'
+
+  function backupPayload(name: string): NavBackup {
+    const categoryId = newNavId()
+    return {
+      format: 'inkstone-nav-backup',
+      version: 1,
+      createdAt: 1,
+      categories: [{ id: categoryId, name, icon: 'folder', parentId: null, sortOrder: 0, createdAt: 1, hasPassword: false, passwordMode: 'none' }],
+      links: [],
+      visits: {},
+      settings: DEFAULT_NAV_SETTINGS,
+    }
+  }
+
+  function webdavVersionsStub(payloads: Record<string, NavBackup>, listing?: string): Array<{ method: string; url: string; depth: string | null; authorization: string | null }> {
+    const calls: Array<{ method: string; url: string; depth: string | null; authorization: string | null }> = []
+    const xml = listing ?? `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">
+      <D:response><D:href>/root/${OLDER}</D:href></D:response>
+      <D:response><D:href>https://dav.example.com/root/${LATEST}</D:href></D:response>
+      <D:response><D:href>/root/inkstone-nav-backup.json</D:href></D:response>
+      <D:response><D:href>/root/nested/inkstone-nav-backup_2026-01-03_00-00-00.json</D:href></D:response>
+      <D:response><D:href>/root/unrelated.txt</D:href></D:response>
+    </D:multistatus>`
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      const method = (init?.method ?? 'GET').toUpperCase()
+      const headers = new Headers(init?.headers)
+      calls.push({ method, url, depth: headers.get('Depth'), authorization: headers.get('Authorization') })
+      if (method === 'PROPFIND') return new Response(xml, { status: 207, headers: { 'Content-Type': 'application/xml' } })
+      const filename = Object.keys(payloads).find((candidate) => url.endsWith(candidate))
+      if (!filename) return new Response(null, { status: 404 })
+      return Response.json(payloads[filename])
+    }))
+    return calls
+  }
+
+  async function configureSavedTarget(): Promise<void> {
+    env = testBindings(makeD1(sqlite), { CREDENTIAL_VAULT: makeVault() })
+    const response = await call('PUT', '/api/nav/webdav/config', {
+      user: NAV_USER,
+      body: { url: 'https://dav.example.com/root', username: 'alice', password: 'dav-password' },
+    })
+    expect(response.status).toBe(200)
+  }
+
+  it('lists only timestamped files in the configured directory, newest first', async () => {
+    await configureSavedTarget()
+    const calls = webdavVersionsStub({})
+    const response = await call('GET', '/api/nav/webdav/backups', { user: NAV_USER })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(await json(response)).toEqual({
+      versions: [
+        { filename: LATEST, createdAt: Date.parse('2026-01-02T00:00:00Z') },
+        { filename: OLDER, createdAt: Date.parse('2026-01-01T00:00:00Z') },
+      ],
+    })
+    expect(calls).toEqual([{
+      method: 'PROPFIND',
+      url: 'https://dav.example.com/root/',
+      depth: '1',
+      authorization: `Basic ${btoa('alice:dav-password')}`,
+    }])
+    expect((await call('GET', '/api/nav/webdav/backups', { user: null })).status).toBe(401)
+  })
+
+  it('restores a selected file with one-time credentials and no stored config or vault', async () => {
+    env = testBindings(makeD1(sqlite))
+    const calls = webdavVersionsStub({ [OLDER]: backupPayload('Recovered') })
+    const response = await call('POST', '/api/nav/webdav/restore', {
+      user: NAV_USER,
+      body: {
+        filename: OLDER,
+        url: 'https://dav.example.com/root',
+        username: 'alice',
+        password: 'one-time-password',
+      },
+    })
+    expect(response.status, await response.clone().text()).toBe(200)
+    expect(await json(response)).toMatchObject({ filename: OLDER, restoredCategories: 1 })
+    expect(calls.map((entry) => entry.method)).toEqual(['GET'])
+    expect(calls[0]?.authorization).toBe(`Basic ${btoa('alice:one-time-password')}`)
+    const after = await json<NavBootstrap>(await call('GET', '/api/nav', { user: NAV_USER }))
+    expect(after.categories.map((category) => category.name)).toEqual(['Recovered'])
+    expect(count('nav_secrets')).toBe(0)
+  })
+
+  it('falls back through remote versions when the latest file is missing', async () => {
+    await configureSavedTarget()
+    const calls = webdavVersionsStub({ [OLDER]: backupPayload('Fallback') })
+    const response = await call('POST', '/api/nav/webdav/restore', { user: NAV_USER, body: {} })
+    expect(response.status, await response.clone().text()).toBe(200)
+    expect(await json(response)).toMatchObject({ filename: OLDER, restoredCategories: 1 })
+    expect(calls.map((entry) => entry.url)).toEqual([
+      'https://dav.example.com/root/',
+      `https://dav.example.com/root/${LATEST}`,
+      `https://dav.example.com/root/${OLDER}`,
+    ])
+  })
+
+  it('reports a missing selected file without silently restoring another version', async () => {
+    await configureSavedTarget()
+    const calls = webdavVersionsStub({ [OLDER]: backupPayload('Wrong version') })
+    const response = await call('POST', '/api/nav/webdav/restore', { user: NAV_USER, body: { filename: LATEST } })
+    expect(response.status).toBe(404)
+    expect(await errorCode(response)).toBe('not_found')
+    expect(calls.map((entry) => entry.method)).toEqual(['GET'])
+    expect(count('nav_categories')).toBe(0)
+  })
+
+  it('reports when every listed remote version is missing', async () => {
+    await configureSavedTarget()
+    webdavVersionsStub({})
+    const response = await call('POST', '/api/nav/webdav/restore', { user: NAV_USER, body: {} })
+    expect(response.status).toBe(404)
+    expect(await errorCode(response)).toBe('not_found')
+  })
+
+  it('rejects unsafe filenames and URLs before contacting WebDAV', async () => {
+    await configureSavedTarget()
+    const calls = webdavVersionsStub({})
+    for (const filename of ['../secret.json', 'inkstone-nav-backup.json', `${LATEST}?x=1`, 42]) {
+      const response = await call('POST', '/api/nav/webdav/restore', { user: NAV_USER, body: { filename } })
+      expect(response.status).toBe(400)
+    }
+    const insecure = await call('POST', '/api/nav/webdav/restore', {
+      user: NAV_USER,
+      body: { url: 'http://dav.example.com/root', username: 'alice', password: 'one-time-password' },
+    })
+    expect(insecure.status).toBe(400)
+    expect(calls).toEqual([])
+  })
+
+  it('keeps the category-unlock authorization check on WebDAV restore', async () => {
+    await configureSavedTarget()
+    await createCategory(NAV_USER, 'Locked', { passwordMode: 'custom', password: 'category-password' })
+    const calls = webdavVersionsStub({ [OLDER]: backupPayload('Recovered') })
+    const response = await call('POST', '/api/nav/webdav/restore', { user: NAV_USER, body: { filename: OLDER } })
+    expect(response.status).toBe(403)
+    expect(await errorCode(response)).toBe('nav_locked_categories')
+    expect(calls).toEqual([])
+  })
+
+  it('surfaces malformed or cross-origin directory XML as a WebDAV failure', async () => {
+    await configureSavedTarget()
+    webdavVersionsStub({}, '<html><body>not a multistatus</body></html>')
+    const malformed = await call('GET', '/api/nav/webdav/backups', { user: NAV_USER })
+    expect(malformed.status).toBe(502)
+    expect(await errorCode(malformed)).toBe('nav_webdav_failed')
+
+    webdavVersionsStub({}, '<D:multistatus xmlns:D="DAV:"><D:response><D:href>https://other.example/root/inkstone-nav-backup_2026-01-03_00-00-00.json</D:href></D:response></D:multistatus>')
+    const crossOrigin = await call('GET', '/api/nav/webdav/backups', { user: NAV_USER })
+    expect(crossOrigin.status).toBe(502)
+    expect(await errorCode(crossOrigin)).toBe('nav_webdav_failed')
+  })
+})
+
+describe('navigation pagination and server search', () => {
+  async function seedLargeLibrary(): Promise<NavCategory> {
+    const category = await createCategory(USER_A, 'Large')
+    const insert = sqlite.prepare(`INSERT INTO nav_links
+      (id, user_id, title, url, icon, description, category_id, pinned, pinned_order, sort_order, created_at, updated_at)
+      VALUES (?, ?, ?, ?, NULL, NULL, ?, 0, 0, ?, ?, ?)`)
+    sqlite.exec('BEGIN')
+    for (let index = 0; index < 501; index++) {
+      const id = `link-${String(index).padStart(21, '0')}`
+      insert.run(id, USER_A, index === 500 ? 'Match Needle beyond first page' : `Match ${String(index).padStart(3, '0')}`, `https://example.com/${index}`, category.id, index, index + 1, index + 1)
+    }
+    sqlite.exec('COMMIT')
+    return category
+  }
+
+  it('returns a bounded bootstrap page and the remaining links on request', async () => {
+    await seedLargeLibrary()
+    const first = await json<NavBootstrap>(await call('GET', '/api/nav'))
+    expect(first.links).toHaveLength(NAV_LIMITS.pageSize)
+    expect(first.counts.total).toBe(501)
+    expect(first.normalTotal).toBe(501)
+    expect(first.nextOffset).toBe(500)
+
+    const second = await json<NavBootstrap>(await call('GET', '/api/nav?offset=500'))
+    expect(second.links).toHaveLength(1)
+    expect(second.links[0]?.title).toBe('Match Needle beyond first page')
+    expect(second.nextOffset).toBeNull()
+  })
+
+  it('finds and paginates matches outside the first bootstrap page', async () => {
+    const category = await seedLargeLibrary()
+    const found = await json<NavSearchResult>(await call('GET', '/api/nav/search?q=Needle'))
+    expect(found.total).toBe(1)
+    expect(found.links[0]?.title).toBe('Match Needle beyond first page')
+    expect(found.nextOffset).toBeNull()
+
+    const first = await json<NavSearchResult>(await call('GET', '/api/nav/search?q=Match'))
+    expect(first.links).toHaveLength(500)
+    expect(first.total).toBe(501)
+    expect(first.nextOffset).toBe(500)
+
+    const second = await json<NavSearchResult>(await call('GET', '/api/nav/search?q=Match&offset=500'))
+    expect(second.links).toHaveLength(1)
+    expect(second.links[0]?.title).toBe('Match Needle beyond first page')
+    expect(second.nextOffset).toBeNull()
+
+    const scoped = await json<NavSearchResult>(await call('GET', `/api/nav/search?q=Match&categoryId=${category.id}&includeChildren=1&offset=500`))
+    expect(scoped.links).toHaveLength(1)
+    expect(scoped.nextOffset).toBeNull()
+  })
+
+  it('groups semantic duplicate links for the duplicate dashboard', async () => {
+    const category = await createCategory(USER_A, 'Duplicates')
+    await createLink(USER_A, category.id, 'First', { url: 'https://example.com/path?utm_source=a#one' })
+    await createLink(USER_A, category.id, 'Second', { url: 'http://example.com/path' })
+    await createLink(USER_A, category.id, 'Unique', { url: 'https://unique.example.com/' })
+    const result = await json<{ groups: Array<{ links: Array<{ title: string }> }> }>(await call('GET', '/api/nav/duplicates'))
+    expect(result.groups).toHaveLength(1)
+    expect(result.groups[0]?.links.map((link) => link.title)).toEqual(['First', 'Second'])
+  })
+
+  it('ranks exact and prefix title matches ahead of description matches', async () => {
+    const category = await createCategory(USER_A, 'Relevance')
+    await createLink(USER_A, category.id, 'Alpha target', { description: 'target' })
+    await createLink(USER_A, category.id, 'Target extended')
+    await createLink(USER_A, category.id, 'Target')
+    const result = await json<NavSearchResult>(await call('GET', '/api/nav/search?q=target'))
+    expect(result.links.map((link) => link.title)).toEqual(['Target', 'Target extended', 'Alpha target'])
+  })
+
+  it('rejects invalid paging offsets instead of silently restarting at zero', async () => {
+    await seedLargeLibrary()
+    expect((await call('GET', '/api/nav?offset=-1')).status).toBe(400)
+    expect((await call('GET', '/api/nav/search?q=x&offset=1.5')).status).toBe(400)
+  })
+})
+
+describe('navigation write lease', () => {
+  it('rejects an ordinary write while another navigation write holds the tenant lease', async () => {
+    const release = await acquireLease(env.DB, navWriteLeaseKey(USER_A), 30_000, 'held')
+    const blocked = await call('POST', '/api/nav/categories', { body: { name: 'Blocked', icon: 'folder' } })
+    expect(blocked.status).toBe(409)
+    await release()
+    const accepted = await call('POST', '/api/nav/categories', { body: { name: 'Accepted', icon: 'folder' } })
+    expect(accepted.status).toBe(200)
+  })
+})

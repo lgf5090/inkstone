@@ -183,6 +183,32 @@ describe('WebsshSessionRecorder', () => {
     expect(row).toMatchObject({ status: 'ready', size_bytes: object!.byteLength })
   })
 
+  it('stops at the bounded buffer quota and reports the recording failure', async () => {
+    const failures: string[] = []
+    const recorder = await WebsshSessionRecorder.start({
+      db,
+      bucket,
+      userId,
+      sessionId,
+      hostId,
+      cols: 80,
+      rows: 24,
+      term: 'xterm',
+      now: 1_000,
+      maxBufferBytes: 256,
+      onFailure: (message) => failures.push(message),
+    })
+    recorder!.tapOutput(new TextEncoder().encode('x'.repeat(300)))
+    expect(failures).toHaveLength(1)
+    expect(failures[0]).toContain('quota')
+    recorder!.tapOutput(new TextEncoder().encode('discarded'))
+    await recorder!.finish(1_100)
+    expect(bucket.objects.get(recorder!.r2Key)).toBeUndefined()
+    expect(sqlite.prepare('SELECT status FROM webssh_recordings WHERE id = ?').get(recorder!.recordingId))
+      .toEqual({ status: 'failed' })
+    expect(failures).toHaveLength(1)
+  })
+
   it('is idempotent: a second finish does not rewrite the object or the row', async () => {
     const recorder = await WebsshSessionRecorder.start({
       db,

@@ -36,9 +36,23 @@ export function redactSecrets(text: string): string {
   return SECRET_PATTERNS.reduce((result, [pattern, replacement]) => result.replace(pattern, replacement), text)
 }
 
-/** Clean, redacted text ready for a prompt. */
+/** Clean, redacted text ready for a prompt or a persisted AI result. */
 export function sanitizeTerminalText(text: string): string {
   return redactSecrets(stripTerminalControl(text))
+}
+
+/** Model output is untrusted too: apply the same hygiene before returning or storing it. */
+export function sanitizeAiText(value: unknown): string {
+  return typeof value === 'string' ? sanitizeTerminalText(value) : ''
+}
+
+/** A generated command is one terminal input line, never a script or prompt snippet. */
+export function sanitizeSingleLineCommand(value: unknown, maxChars: number): string {
+  return sanitizeAiText(value)
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/^[\$#>]\s+/, '')
+    .trim()
+    .slice(0, maxChars)
 }
 
 /**
@@ -114,7 +128,7 @@ export function readStringList(value: unknown, maxItems: number, maxChars: numbe
   const out: string[] = []
   for (const item of value) {
     if (typeof item !== 'string') continue
-    const text = item.trim().slice(0, maxChars)
+    const text = sanitizeAiText(item).trim().slice(0, maxChars)
     if (text) out.push(text)
     if (out.length >= maxItems) break
   }

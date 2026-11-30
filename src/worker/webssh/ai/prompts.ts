@@ -26,7 +26,14 @@ const COMMON_RULES = [
 ].join(' ')
 
 function scopeJson(scope: PromptScope | null): string {
-  return JSON.stringify(scope ?? { hostLabel: 'unknown host', hostTerm: '', hostEncoding: '', sessionStatus: null, sessionStartedAt: null })
+  const value = scope ?? { hostLabel: 'unknown host', hostTerm: '', hostEncoding: '', sessionStatus: null, sessionStartedAt: null }
+  return JSON.stringify({
+    ...value,
+    hostLabel: sanitizeTerminalText(value.hostLabel),
+    hostTerm: sanitizeTerminalText(value.hostTerm),
+    hostEncoding: sanitizeTerminalText(value.hostEncoding),
+    sessionStatus: value.sessionStatus === null ? null : sanitizeTerminalText(value.sessionStatus),
+  })
 }
 
 function transcriptJson(transcript: string, maxChars: number): string {
@@ -172,7 +179,7 @@ export function recordingSearchPrompt(input: {
   const user = JSON.stringify({
     question: sanitizeTerminalText(input.query).slice(0, 600),
     truncated: input.truncated,
-    lines: input.lines,
+    lines: input.lines.map((line) => sanitizeTerminalText(line)),
   })
   return { system, user }
 }
@@ -191,7 +198,9 @@ export function auditSummaryPrompt(input: {
   ].join(' ')
   const user = JSON.stringify({
     windowDays: input.days,
-    events: input.events,
+    events: input.events.map((event) => Object.fromEntries(
+      Object.entries(event).map(([key, value]) => [key, typeof value === 'string' ? sanitizeTerminalText(value) : value]),
+    )),
   })
   return { system, user }
 }

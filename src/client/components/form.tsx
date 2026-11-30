@@ -15,7 +15,7 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react'
-import { Check } from 'lucide-react'
+import { Check, Minus } from 'lucide-react'
 import { cn } from '../lib/cn'
 import { isImeComposing } from '../lib/ime'
 import { Tooltip } from './overlay'
@@ -380,7 +380,7 @@ export function Segmented<T extends string>({
             onClick={() => onChange(option.value)}
             onKeyDown={roving.keyHandlerFor(index)}
             className={cn(
-              'relative z-[var(--z-sticky)] inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--r-sm)] font-medium',
+              'relative ink-tap-pad z-[var(--z-sticky)] inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--r-sm)] font-medium',
               'transition-[color,background-color] duration-[var(--dur-fast)] ease-[var(--ease-out)]',
               'disabled:pointer-events-none disabled:opacity-45',
               size === 'sm' ? 'h-8 px-2.5 text-[length:var(--text-11-5)] md:h-[22px] md:px-2' : 'h-9 px-3 text-[length:var(--text-12-5)] md:h-[26px] md:px-2.5',
@@ -640,6 +640,7 @@ export function Checkbox({
   ariaLabel,
   className,
   disabled,
+  indeterminate = false,
 }: {
   checked: boolean
   onChange: (next: boolean) => void
@@ -648,12 +649,14 @@ export function Checkbox({
   className?: string
   /** A control that cannot be answered yet: shown, named, and skipped by the keyboard. */
   disabled?: boolean
+  indeterminate?: boolean
 }) {
+  const active = checked || indeterminate
   return (
     <button
       type="button"
       role="checkbox"
-      aria-checked={checked}
+      aria-checked={indeterminate ? 'mixed' : checked}
       aria-label={ariaLabel}
       disabled={disabled}
       onClick={() => onChange(!checked)}
@@ -666,12 +669,12 @@ export function Checkbox({
       <span
         className={cn(
           'inline-flex size-[15px] shrink-0 items-center justify-center rounded-[5px] border transition-colors duration-[var(--dur-fast)]',
-          checked
+          active
             ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-contrast)]'
             : 'border-[var(--border-strong)] bg-[var(--bg-inset)]',
         )}
       >
-        {checked && <Check size={11} strokeWidth={3} />}
+        {indeterminate ? <Minus size={11} strokeWidth={3} /> : checked ? <Check size={11} strokeWidth={3} /> : null}
       </span>
       {label && <span className="text-[var(--text-secondary)]">{label}</span>}
     </button>

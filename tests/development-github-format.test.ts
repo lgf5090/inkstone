@@ -64,6 +64,7 @@ describe('GitHub format helpers', () => {
     const original = 'https://github.com/acme/repo/archive/refs/tags/v1.zip'
     expect(buildMirrorDownloadUrl('https://gh-proxy.com/', original)).toBe(`https://gh-proxy.com/${original}`)
     expect(buildMirrorDownloadUrl('https://gh-proxy.com/base', original)).toBe(`https://gh-proxy.com/base/${original}`)
+    expect(buildMirrorDownloadUrl('', original)).toBe(original)
     expect(buildMirrorDownloadUrl('javascript:alert(1)', original)).toBe('')
     expect(buildMirrorDownloadUrl('https://user:pass@gh-proxy.com', original)).toBe('')
     expect(buildMirrorDownloadUrl('https://gh-proxy.com', 'javascript:alert(1)')).toBe('')

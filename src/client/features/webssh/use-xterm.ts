@@ -26,12 +26,14 @@ export interface XtermOptions {
   /** Absent in a replay surface, where the browser's own find should keep the keystroke. */
   onSearchRequest?: () => void
   onFullscreenRequest?: () => void
+  /** OSC 8 and visible URLs are handed to the caller instead of opening without consent. */
+  onLinkRequest?: (url: string) => void
   onSearchResults?: (event: ISearchResultChangeEvent) => void
   onReady?: () => void
 }
 
 export interface XtermController {
-  write: (data: string) => void
+  write: (data: string, callback?: () => void) => void
   focus: () => void
   fit: () => void
   clear: () => void
@@ -71,6 +73,7 @@ export function useXterm(containerRef: RefObject<HTMLDivElement | null>, options
   const onClearRequest = useEvent(options.onClearRequest)
   const onSearchRequest = useEvent(options.onSearchRequest ?? (() => {}))
   const onFullscreenRequest = useEvent(options.onFullscreenRequest ?? (() => {}))
+  const onLinkRequest = useEvent(options.onLinkRequest ?? (() => {}))
   const onSearchResults = useEvent(options.onSearchResults ?? (() => {}))
   const onReady = useEvent(options.onReady ?? (() => {}))
 
@@ -118,6 +121,31 @@ export function useXterm(containerRef: RefObject<HTMLDivElement | null>, options
     const resizeSubscription = terminal.onResize(({ cols, rows }) => onResize(cols, rows))
     const selectionSubscription = terminal.onSelectionChange(() => onSelectionChange(terminal.hasSelection()))
     const resultsSubscription = searchAddon.onDidChangeResults((event) => onSearchResults(event))
+    const linkSubscription = terminal.registerLinkProvider({
+      provideLinks(bufferLineNumber, callback) {
+        const line = terminal.buffer.active.getLine(bufferLineNumber)
+        if (!line) {
+          callback(undefined)
+          return
+        }
+        const text = line.translateToString(true)
+        const links: Array<{
+          range: { start: { x: number; y: number }; end: { x: number; y: number } }
+          text: string
+          activate: (event: MouseEvent, text: string) => void
+        }> = []
+        const pattern = /\b(?:https?:\/\/|mailto:)[^\s<>"']+/gi
+        for (const match of text.matchAll(pattern)) {
+          const startX = match.index ?? 0
+          links.push({
+            range: { start: { x: startX, y: bufferLineNumber }, end: { x: startX + match[0].length, y: bufferLineNumber } },
+            text: match[0],
+            activate: (_event, url) => onLinkRequest(url),
+          })
+        }
+        callback(links.length > 0 ? links : undefined)
+      },
+    })
 
     terminal.attachCustomKeyEventHandler((event) => {
       const action = terminalShortcutAction(event)
@@ -145,6 +173,7 @@ export function useXterm(containerRef: RefObject<HTMLDivElement | null>, options
       cancelAnimationFrame(frame)
       observer.disconnect()
       resultsSubscription.dispose()
+      linkSubscription.dispose()
       selectionSubscription.dispose()
       resizeSubscription.dispose()
       dataSubscription.dispose()
@@ -153,7 +182,7 @@ export function useXterm(containerRef: RefObject<HTMLDivElement | null>, options
       fitAddonRef.current = null
       searchAddonRef.current = null
     }
-  }, [containerRef, onClearRequest, onCopyRequest, onFullscreenRequest, onInput, onPasteRequest, onReady, onResize, onSearchRequest, onSearchResults, onSelectionChange])
+  }, [containerRef, onClearRequest, onCopyRequest, onFullscreenRequest, onInput, onLinkRequest, onPasteRequest, onReady, onResize, onSearchRequest, onSearchResults, onSelectionChange])
 
   // Theme and type are options, not a new terminal: changing them keeps scrollback and selection.
   useEffect(() => {
@@ -166,7 +195,7 @@ export function useXterm(containerRef: RefObject<HTMLDivElement | null>, options
   }, [options.theme, options.fontSize, options.cursorBlink])
 
   const controller = useRef<XtermController>({
-    write: (data) => terminalRef.current?.write(data),
+    write: (data, callback) => terminalRef.current?.write(data, callback),
     focus: () => terminalRef.current?.focus(),
     fit: () => {
       const container = containerRef.current

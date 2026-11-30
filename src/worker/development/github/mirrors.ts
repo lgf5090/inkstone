@@ -2,7 +2,7 @@ import { MAX_MIRRORS } from '@shared/development/github/limits'
 import { DEFAULT_GITHUB_MIRRORS } from '@shared/development/github/types'
 import type { GithubMirrorProbeResult, GithubMirrorSource } from '@shared/development/github/types'
 import { ApiError } from '../../lib/errors'
-import { checkTarget } from '../../lib/outbound'
+import { assertPublicHttpUrl } from '../../imgbed/url-guard'
 
 export const MIRROR_ID_PATTERN = /^[A-Za-z0-9_-]{1,100}$/
 
@@ -41,6 +41,10 @@ export function assertMirrorUrl(value: string): string {
   if (parsed.username || parsed.password) {
     throw ApiError.badRequest('A mirror URL cannot contain credentials')
   }
+  const defaultPort = parsed.protocol === 'https:' ? '443' : '80'
+  if (parsed.port && parsed.port !== defaultPort) {
+    throw ApiError.badRequest('A mirror URL cannot use a custom port')
+  }
   return url
 }
 
@@ -65,12 +69,23 @@ export async function probeMirrors(
   return results
 }
 
+async function assertMirrorTarget(raw: string): Promise<URL | null> {
+  try {
+    const parsed = new URL(raw)
+    const defaultPort = parsed.protocol === 'https:' ? '443' : '80'
+    if (parsed.port && parsed.port !== defaultPort) return null
+    return await assertPublicHttpUrl(parsed)
+  } catch {
+    return null
+  }
+}
+
 async function probeMirror(input: { id: string; url: string }): Promise<GithubMirrorProbeResult> {
-  const target = checkTarget(input.url)
-  if (!target.url) return { id: input.id, ok: false, status: 0, latencyMs: null, error: 'blocked' }
+  const target = await assertMirrorTarget(input.url || 'https://github.com')
+  if (!target) return { id: input.id, ok: false, status: 0, latencyMs: null, error: 'blocked' }
   const startedAt = Date.now()
   try {
-    const response = await fetch(target.url.toString(), {
+    const response = await fetch(target.toString(), {
       method: 'HEAD',
       redirect: 'manual',
       signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
@@ -78,7 +93,7 @@ async function probeMirror(input: { id: string; url: string }): Promise<GithubMi
     const latencyMs = Date.now() - startedAt
     discardBody(response)
     if (response.status === 405 || response.status === 501) {
-      return await probeWithRange(target.url, startedAt, input.id)
+      return await probeWithRange(input, startedAt)
     }
     const ok = response.status < 500
     return { id: input.id, ok, status: response.status, latencyMs, error: ok ? '' : 'http' }
@@ -88,10 +103,11 @@ async function probeMirror(input: { id: string; url: string }): Promise<GithubMi
 }
 
 async function probeWithRange(
-  url: URL,
+  input: { id: string; url: string },
   startedAt: number,
-  id: string,
 ): Promise<GithubMirrorProbeResult> {
+  const url = await assertMirrorTarget(input.url || 'https://github.com')
+  if (!url) return { id: input.id, ok: false, status: 0, latencyMs: null, error: 'blocked' }
   try {
     const response = await fetch(url.toString(), {
       headers: { Range: 'bytes=0-0' },
@@ -101,9 +117,9 @@ async function probeWithRange(
     const latencyMs = Date.now() - startedAt
     discardBody(response)
     const ok = response.status < 500
-    return { id, ok, status: response.status, latencyMs, error: ok ? '' : 'http' }
+    return { id: input.id, ok, status: response.status, latencyMs, error: ok ? '' : 'http' }
   } catch (error) {
-    return probeFailure(id, error)
+    return probeFailure(input.id, error)
   }
 }
 
@@ -152,10 +168,13 @@ export async function replaceMirrors(
     seen.add(mirror.id)
     const name = mirror.name.trim()
     if (!name) throw ApiError.badRequest('A mirror name cannot be blank')
+    if (mirror.id === 'github' && mirror.url.trim()) {
+      throw ApiError.badRequest('The GitHub direct source cannot have a mirror URL')
+    }
     values.push({
       id: mirror.id,
       name,
-      url: assertMirrorUrl(mirror.url),
+      url: mirror.id === 'github' ? '' : assertMirrorUrl(mirror.url),
       enabled: mirror.enabled,
       createdAt: mirror.createdAt ?? now,
     })

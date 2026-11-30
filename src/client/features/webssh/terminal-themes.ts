@@ -4,10 +4,11 @@
  * light shell. ANSI colours are fixed per palette so syntax and command output stay legible either way.
  */
 import type { ITheme } from '@xterm/xterm'
+import type { ISearchDecorationOptions } from '@xterm/addon-search'
 import type { TerminalThemeId } from './prefs'
 import { mergeTerminalTheme, type TerminalColorOverrides } from './appearance'
 
-const DARK: ITheme = {
+const DARK = {
   background: '#1e1b19',
   foreground: '#dfdcd6',
   cursor: '#e0664a',
@@ -30,9 +31,9 @@ const DARK: ITheme = {
   brightMagenta: '#e0a8e0',
   brightCyan: '#95dedb',
   brightWhite: '#f5f3ef',
-}
+} satisfies ITheme
 
-const LIGHT: ITheme = {
+const LIGHT = {
   background: '#fdfcfa',
   foreground: '#2a2523',
   cursor: '#bb4430',
@@ -55,7 +56,7 @@ const LIGHT: ITheme = {
   brightMagenta: '#9a4a9a',
   brightCyan: '#2b8080',
   brightWhite: '#f7f5f1',
-}
+} satisfies ITheme
 
 export function resolveTerminalTheme(
   id: TerminalThemeId,
@@ -68,3 +69,22 @@ export function resolveTerminalTheme(
 }
 
 export const TERMINAL_THEME_PALETTES = { dark: DARK, light: LIGHT } as const
+
+export const TERMINAL_SEARCH_DECORATIONS = {
+  dark: {
+    matchBackground: '#3a2f28',
+    matchBorder: DARK.brightBlack,
+    matchOverviewRuler: DARK.cursor,
+    activeMatchBackground: DARK.cursor,
+    activeMatchBorder: DARK.brightRed,
+    activeMatchColorOverviewRuler: DARK.cursor,
+  },
+  light: {
+    matchBackground: '#f3e2d9',
+    matchBorder: LIGHT.brightBlack,
+    matchOverviewRuler: LIGHT.cursor,
+    activeMatchBackground: LIGHT.cursor,
+    activeMatchBorder: LIGHT.red,
+    activeMatchColorOverviewRuler: LIGHT.cursor,
+  },
+} as const satisfies Record<'dark' | 'light', ISearchDecorationOptions>

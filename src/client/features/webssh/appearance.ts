@@ -117,12 +117,21 @@ export function parseAppearance(raw: string | null | undefined): WebsshAppearanc
 
 export function loadAppearance(): WebsshAppearance {
   if (typeof localStorage === 'undefined') return { ...DEFAULT_APPEARANCE }
-  return parseAppearance(localStorage.getItem(APPEARANCE_STORAGE_KEY))
+  try {
+    return parseAppearance(localStorage.getItem(APPEARANCE_STORAGE_KEY))
+  } catch (error) {
+    console.warn('[inkstone] WebSSH appearance load failed:', error)
+    return { ...DEFAULT_APPEARANCE }
+  }
 }
 
 export function saveAppearance(appearance: WebsshAppearance): void {
   if (typeof localStorage === 'undefined') return
-  localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(appearance))
+  try {
+    localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(appearance))
+  } catch (error) {
+    console.warn('[inkstone] WebSSH appearance save failed:', error)
+  }
 }
 
 /** The CSS variables the workspace and the terminal surface read. */

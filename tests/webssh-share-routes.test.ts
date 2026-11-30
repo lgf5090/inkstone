@@ -315,6 +315,8 @@ describe('public gate', () => {
     const { app, slug } = await shareOf()
     const gate = await request(app, `/api/public/webssh/shares/${slug}`, jsonInit({}))
     expect(gate.status).toBe(200)
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM webssh_audit_events WHERE event_type = 'share_access'").get())
+      .toEqual({ count: 1 })
     const view = await gate.json() as WebsshPublicShareView & Record<string, unknown>
     expect(view).toEqual({
       share: {

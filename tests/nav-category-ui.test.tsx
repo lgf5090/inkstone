@@ -5,8 +5,9 @@ import { DEFAULT_NAV_SETTINGS, NAV_UNCATEGORIZED, type NavBootstrap, type NavCat
 import { useNavStore } from '../src/client/features/nav/nav-store'
 import { useSession } from '../src/client/store/session'
 import { useUi } from '../src/client/store/ui'
-import { navApi } from '../src/client/features/nav/api'
-import { CategoryManagerModal, IconPicker, UnlockModal } from '../src/client/features/nav/NavCategories'
+import { categoryDisplayName, navApi } from '../src/client/features/nav/api'
+import { CategoryManagerModal, UnlockModal } from '../src/client/features/nav/NavCategories'
+import { IconPicker } from '../src/client/features/nav/IconPicker'
 import { ConfirmHost } from '../src/client/components/overlay'
 import { initI18n, t } from '../src/client/lib/i18n'
 import { renderElement, type RenderedElement } from '../src/client/lib/test-render'
@@ -59,6 +60,7 @@ function makeLink(categoryId: string): NavLink {
     icon: null,
     description: null,
     categoryId,
+    tags: [],
     pinned: false,
     pinnedOrder: 0,
     sortOrder: 0,
@@ -227,6 +229,14 @@ describe('CategoryManagerModal', () => {
     expect(categoryRow(BETA.id).querySelector(`[aria-label="${t('nav.locked')}"]`)).not.toBeNull()
   })
 
+  it('translates reserved blog category names without changing stored names', () => {
+    seed([makeCategory({ id: 'cat-friends', name: 'Friends', kind: 'friends' })], [])
+    mountManager()
+    const row = document.querySelector('[data-nav-category-id="cat-friends"]')
+    expect(row?.textContent).toContain(categoryDisplayName('Friends', 'friends'))
+    expect(useNavStore.getState().categories[0]?.name).toBe('Friends')
+  })
+
   it('creates a root and then a child under a root', async () => {
     mountManager()
 
@@ -241,8 +251,7 @@ describe('CategoryManagerModal', () => {
       name: 'Tools',
       icon: 'folder',
       parentId: null,
-      passwordMode: 'none',
-    }))
+    }), [])
 
     click(buttonByLabel(t('nav.category.add_child', { name: 'Alpha' })))
     const childName = document.querySelector<HTMLInputElement>('input[maxlength="60"]')
@@ -254,7 +263,7 @@ describe('CategoryManagerModal', () => {
     expect(spies.create).toHaveBeenLastCalledWith(expect.objectContaining({
       name: 'Alpha two',
       parentId: ALPHA.id,
-    }))
+    }), [])
   })
 
   it('requires eight characters before saving a new custom password', async () => {
@@ -285,7 +294,7 @@ describe('CategoryManagerModal', () => {
       icon: 'folder',
       passwordMode: 'custom',
       password: '12345678',
-    }))
+    }), [])
   })
 
   it('keeps an existing custom password when the field is left blank', async () => {
@@ -299,10 +308,11 @@ describe('CategoryManagerModal', () => {
 
     expect(spies.update).toHaveBeenCalledWith(BETA.id, expect.objectContaining({
       name: 'Beta',
-      passwordMode: 'custom',
-    }))
+      icon: 'globe',
+    }), [])
     const body = spies.update.mock.calls.at(-1)?.[1] as Record<string, unknown>
     expect(body).not.toHaveProperty('password')
+    expect(body).not.toHaveProperty('passwordMode')
   })
 
   it('opens the edit form directly for a category named by the caller', () => {
@@ -343,11 +353,12 @@ describe('CategoryManagerModal', () => {
     click(buttonByText(t('nav.category.sort_name')))
     await flush()
 
-    expect(spies.order).toHaveBeenCalledWith(null, [alpha2.id, zeta.id])
-    expect(spies.order).toHaveBeenCalledWith(zeta.id, [able.id, zulu.id])
+    expect(spies.order).toHaveBeenCalledWith(null, [alpha2.id, zeta.id], [])
+    expect(spies.order).toHaveBeenCalledWith(zeta.id, [able.id, zulu.id], [])
   })
 
   it('opens the delete panel for a category named by the caller', () => {
+    useNavStore.setState({ unlocks: { [BETA.id]: { token: 'beta-token', expiresAt: Date.now() + 60_000 } } })
     mountManager({ initialDeleteId: ALPHA.id })
 
     expect(document.body.textContent).toContain(`${t('nav.category.delete_title')}: Alpha`)
@@ -363,7 +374,7 @@ describe('CategoryManagerModal', () => {
     click(buttonByText(t('nav.save')))
     await flush()
 
-    expect(spies.create).toHaveBeenCalledWith(expect.objectContaining({ name: 'From menu', parentId: ALPHA.id }))
+    expect(spies.create).toHaveBeenCalledWith(expect.objectContaining({ name: 'From menu', parentId: ALPHA.id }), [])
   })
 
   it('moves a category with the up/down buttons', async () => {
@@ -372,10 +383,11 @@ describe('CategoryManagerModal', () => {
     click(buttonByLabel(`${t('nav.move_down')} Alpha`))
     await flush()
 
-    expect(spies.order).toHaveBeenCalledWith(null, [BETA.id, ALPHA.id])
+    expect(spies.order).toHaveBeenCalledWith(null, [BETA.id, ALPHA.id], [])
   })
 
   it('deletes into the chosen fallback after confirmation', async () => {
+    useNavStore.setState({ unlocks: { [BETA.id]: { token: 'beta-token', expiresAt: Date.now() + 60_000 } } })
     mountManager()
 
     click(buttonByLabel(`${t('nav.delete')} Alpha`))
@@ -387,7 +399,7 @@ describe('CategoryManagerModal', () => {
     click(buttonByText(t('nav.delete'), lastDialog() as unknown as ParentNode))
     await flush()
 
-    expect(spies.remove).toHaveBeenCalledWith(ALPHA.id, BETA.id)
+    expect(spies.remove).toHaveBeenCalledWith(ALPHA.id, BETA.id, ['beta-token'])
   })
 
   it('creates an uncategorized fallback before deleting the last category', async () => {
@@ -409,8 +421,8 @@ describe('CategoryManagerModal', () => {
       icon: 'folder',
       parentId: null,
       passwordMode: 'none',
-    }))
-    expect(spies.remove).toHaveBeenCalledWith(GAMMA.id, 'cat-fallback')
+    }), [])
+    expect(spies.remove).toHaveBeenCalledWith(GAMMA.id, 'cat-fallback', [])
   })
 })
 

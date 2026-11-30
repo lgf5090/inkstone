@@ -6,7 +6,7 @@ import { navigateToAddress } from '../../../../lib/app-history'
 import { confirm } from '../../../../components/overlay'
 import { useUi } from '../../../../store/ui'
 import { githubApi } from '../api'
-import { repoAddress } from '../routes'
+import { collectionAddress, repoAddress, tabAddress, tagAddress } from '../routes'
 import { useGithubSearch } from '../cache'
 import { useGithubStore } from '../store'
 import { loadRepoPrefs, loadSearchHistory, saveRepoPrefs, saveSearchHistory, loadRecentRepos, recordRecentRepo, clearRecentRepos } from '../prefs'
@@ -81,7 +81,9 @@ export function ReposPane({
   const [searchHistory, setSearchHistory] = useState(loadSearchHistory)
   const [extraRepo, setExtraRepo] = useState<GithubRepo | null>(null)
   const [recentRepos, setRecentRepos] = useState(loadRecentRepos)
-  const lookupRef = useRef<string | null>(null)
+  const lookupSequenceRef = useRef(0)
+  const previousDeepLinkRef = useRef<string | null>(null)
+  const previousDeepLinkViewRef = useRef<GithubViewId | null>(deepLinkView)
   const searchRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -109,7 +111,7 @@ export function ReposPane({
 
   const selectedRepo = useMemo<GithubRepo | null>(() => {
     if (!selectedRepoId) return null
-    const fromSearch = search.data?.items.find((repo) => String(repo.id) === selectedRepoId)
+    const fromSearch = (search.data?.items ?? []).find((repo) => String(repo.id) === selectedRepoId)
     if (fromSearch) return fromSearch
     const saved = repos.find((repo) => repo.id === selectedRepoId)?.data
     if (saved) return saved
@@ -126,8 +128,8 @@ export function ReposPane({
   const listItems = useMemo<GithubRepo[]>(() => {
     if (isExplore) return search.data?.items ?? []
     const saved = selectedCollection ? repos : sortSavedRepos(repos)
-    return filterRepos(saved, selectedView, query, collections).map((repo) => repo.data)
-  }, [isExplore, search.data, repos, selectedView, query, collections, selectedCollection])
+    return filterRepos(saved, selectedView, query, collections, tags).map((repo) => repo.data)
+  }, [isExplore, search.data, repos, selectedView, query, collections, selectedCollection, tags])
 
   const totalCount = isExplore ? (search.data?.total ?? 0) : listItems.length
   const repoMap = useMemo(() => new Map(repos.map((repo) => [repo.id, repo])), [repos])
@@ -159,7 +161,27 @@ export function ReposPane({
     setSelectedRepoId(null)
     setSelectedIds(new Set())
     setPage(1)
+    navigateToAddress(view.startsWith('tag:')
+      ? tagAddress(view.slice(4))
+      : view.startsWith(GITHUB_COLLECTION_VIEW_PREFIX)
+        ? collectionAddress(view.slice(GITHUB_COLLECTION_VIEW_PREFIX.length))
+        : tabAddress('repos'))
   }, [])
+
+  useEffect(() => {
+    setSelectedIds((previous) => (previous.size === 0 ? previous : new Set()))
+  }, [query, committedQuery, selectedView, page])
+
+  useEffect(() => {
+    if (previousDeepLinkViewRef.current === deepLinkView) return
+    previousDeepLinkViewRef.current = deepLinkView
+    if (deepLinkView) setSelectedView(deepLinkView)
+    setSelectedRepoId(null)
+  }, [deepLinkView])
+
+  useEffect(() => {
+    if (selectedRepoId && !selectedRepo) setSelectedRepoId(null)
+  }, [selectedRepo, selectedRepoId])
 
   useEffect(() => {
     setSelectedIds((previous) => {
@@ -191,7 +213,7 @@ export function ReposPane({
     const next: SavedGithubRepo = existing
       ? { ...existing, ...patch, updatedAt: now }
       : { id, fullName: repo.fullName, url: repo.url, data: repo, tagIds: [], pinned: false, favorited: false, notes: '', createdAt: now, updatedAt: now, ...patch }
-    void upsertRepo(next)
+    return upsertRepo(next)
   }, [upsertRepo])
 
   const togglePin = useCallback((repo: GithubRepo) => {
@@ -289,26 +311,21 @@ export function ReposPane({
   }, [])
 
   const openRecent = useCallback((fullName: string) => {
-    const saved = useGithubStore.getState().repos.find((repo) => repo.fullName.toLowerCase() === fullName.toLowerCase())
-    if (saved) {
-      setSelectedView(GITHUB_ALL_VIEW)
-      setSelectedRepoId(saved.id)
-      return
-    }
-    void githubApi.repoLookup(fullName)
-      .then((repo) => {
-        setExtraRepo(repo)
-        setSelectedRepoId(String(repo.id))
-        setRecentRepos(recordRecentRepo(repo.fullName, repo.owner.avatarUrl))
-      })
-      .catch((error) => {
-        toast({ title: t('development.github.repos.deep_link_missing'), description: error instanceof Error ? error.message : undefined, tone: 'danger' })
-      })
-  }, [toast])
+    navigateToAddress(repoAddress(fullName))
+  }, [])
 
   const selectedFullName = selectedRepo?.fullName ?? null
   useEffect(() => {
-    if (!deepLinkRepo) return
+    const sequence = ++lookupSequenceRef.current
+    const previous = previousDeepLinkRef.current
+    previousDeepLinkRef.current = deepLinkRepo
+    if (!deepLinkRepo) {
+      if (previous) {
+        setSelectedRepoId(null)
+        setExtraRepo(null)
+      }
+      return
+    }
     const normalized = deepLinkRepo.toLowerCase()
     if (selectedFullName?.toLowerCase() === normalized) return
     const saved = repos.find((repo) => repo.fullName.toLowerCase() === normalized)
@@ -317,16 +334,19 @@ export function ReposPane({
       setSelectedRepoId(saved.id)
       return
     }
-    if (lookupRef.current === normalized) return
-    lookupRef.current = normalized
-    void githubApi.repoLookup(deepLinkRepo)
+    const controller = new AbortController()
+    void githubApi.repoLookup(deepLinkRepo, controller.signal)
       .then((repo) => {
+        if (controller.signal.aborted || sequence !== lookupSequenceRef.current) return
+        setSelectedView(GITHUB_ALL_VIEW)
         setExtraRepo(repo)
         setSelectedRepoId(String(repo.id))
       })
       .catch((error) => {
+        if (controller.signal.aborted || sequence !== lookupSequenceRef.current) return
         toast({ title: t('development.github.repos.deep_link_missing'), description: error instanceof Error ? error.message : undefined, tone: 'danger' })
       })
+    return () => controller.abort()
   }, [deepLinkRepo, repos, selectedFullName, toast])
 
   const addTag = useCallback((name: string, color: string, parentId: string | null) => {
@@ -356,10 +376,12 @@ export function ReposPane({
       const existing = new Set(useGithubStore.getState().repos.map((repo) => repo.id))
       const result = await syncStarredRepositories(existing, (repo) => saveRepo(repo, {}))
       toast({
-        title: result.truncated
-          ? t('development.github.repos.stars_synced_partial', { added: result.added, total: result.scanned, pages: result.pages })
-          : t('development.github.repos.stars_synced', { added: result.added, total: result.scanned }),
-        tone: result.truncated ? 'warning' : 'success',
+        title: result.failed > 0
+          ? t('development.github.repos.stars_synced_with_failures', { added: result.added, failed: result.failed })
+          : result.truncated
+            ? t('development.github.repos.stars_synced_partial', { added: result.added, total: result.scanned, pages: result.pages })
+            : t('development.github.repos.stars_synced', { added: result.added, total: result.scanned }),
+        tone: result.failed > 0 || result.truncated ? 'warning' : 'success',
       })
     } catch (error) {
       toast({ title: t('development.github.repos.stars_sync_failed'), description: error instanceof Error ? error.message : undefined, tone: 'danger' })
@@ -435,8 +457,27 @@ export function ReposPane({
     toast({ title: t('development.github.repos.export_csv_done'), tone: 'success' })
   }, [tags, repos, toast])
 
-  const sidebar = (
-    <RepoSidebar tags={tags} collections={collections} savedRepos={repos} selectedView={selectedView} onSelect={selectView} expanded={expanded} onToggleExpand={toggleExpand} onManageTags={() => setTagManagerOpen(true)} onManageCollections={() => setCollectionManagerOpen(true)} onImportRepo={() => setImportOpen(true)} onAddTag={addTag} onUpdateTag={updateTag} onDeleteTags={(ids) => ids.forEach((id) => void deleteTag(id))} onSaveCollection={(collection) => void upsertCollection(collection)} onDeleteCollection={removeCollection} recentRepos={recentRepos} onOpenRecent={openRecent} onClearRecent={() => setRecentRepos(clearRecentRepos())} />
+  const sidebar = ({ closeSidebar }: { closeSidebar: () => void }) => (
+    <RepoSidebar
+      tags={tags}
+      collections={collections}
+      savedRepos={repos}
+      selectedView={selectedView}
+      onSelect={(view) => { selectView(view); closeSidebar() }}
+      expanded={expanded}
+      onToggleExpand={toggleExpand}
+      onManageTags={() => { setTagManagerOpen(true); closeSidebar() }}
+      onManageCollections={() => { setCollectionManagerOpen(true); closeSidebar() }}
+      onImportRepo={() => { setImportOpen(true); closeSidebar() }}
+      onAddTag={addTag}
+      onUpdateTag={updateTag}
+      onDeleteTags={(ids) => ids.forEach((id) => void deleteTag(id))}
+      onSaveCollection={(collection) => void upsertCollection(collection)}
+      onDeleteCollection={removeCollection}
+      recentRepos={recentRepos}
+      onOpenRecent={(fullName) => { openRecent(fullName); closeSidebar() }}
+      onClearRecent={() => setRecentRepos(clearRecentRepos())}
+    />
   )
 
   return (
@@ -447,6 +488,7 @@ export function ReposPane({
         sidebarFooter={<SidebarFooter onOpenAccounts={onOpenAccounts} onOpenMirrors={onOpenMirrors} currentMirrorName={currentMirror?.name} />}
         detailDisabled={!selectedRepo}
         detailKey={selectedRepoId}
+        active={active}
         sidebar={sidebar}
         list={({ toggleSidebar, toggleDetail, detailDisabled }) => (
           <RepoList
@@ -470,6 +512,7 @@ export function ReposPane({
             onRefresh={() => { if (isExplore) void search.refetch(); else void refreshLocal() }}
             items={listItems}
             totalCount={totalCount}
+            incomplete={Boolean(search.data?.incomplete)}
             savedTotal={repoTotal}
             savedTruncated={truncatedRepos}
             onLoadAllSaved={() => void loadAllRepos()}

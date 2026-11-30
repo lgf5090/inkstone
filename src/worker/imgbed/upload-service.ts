@@ -14,7 +14,7 @@ import type { Env } from '../env'
 import { readImageSize } from '../lib/image'
 import { requestClientIp } from '../lib/request'
 import type { ImgbedActor } from './auth'
-import { deleteFileRow, fileExists, findActiveFileBySha256, getSettingsGroup, getSecretRow, insertFile, updateFileMetadata } from './store'
+import { deleteFileRow, fileExists, findActiveFileBySha256, getFile, getSettingsGroup, getSecretRow, insertFile, updateFileMetadata } from './store'
 import { UrlGuardError, assertExternalHttpUrl, assertPublicHttpUrl } from './url-guard'
 import {
   StorageError,
@@ -195,6 +195,8 @@ export async function uploadSingle(
   const page = await getSettingsGroup(db, 'page')
   const upload = await getSettingsGroup(db, 'upload')
   const security = parseSecuritySettings(await getSettingsGroup(db, 'security'))
+  const others = await getSettingsGroup(db, 'others')
+  const existing = options.replaceId ? await getFile(db, options.replaceId, true) : null
   const ip = options.skipUploadGuard
     ? requestClientIp(request, env.TRUSTED_PROXY_CIDRS)
     : await assertUploadAllowed(env, request)
@@ -225,7 +227,7 @@ export async function uploadSingle(
 
   const checksum = external ? null : await sha256(bytes)
   const duplicate = !external && !options.replaceId && checksum
-    ? await findActiveFileBySha256(db, size, checksum)
+    ? await findActiveFileBySha256(db, size, checksum, actor.kind === 'session' && actor.role === 'owner' ? undefined : { userId: actor.userId })
     : null
   if (duplicate) {
     const src = query.returnFormat === 'full'
@@ -265,7 +267,7 @@ export async function uploadSingle(
     await insertFile(db, {
       id, objectKey: '', fileName, fileType, sizeBytes: 0, width: null, height: null,
       uploadIp: ip, uploadAddress: address, source: 'external', externalLink: safe.href,
-      channel: 'External', channelName: 'External', channelId: 'external', uploaderId: actor.userId, createdAt: now,
+      channel: 'External', channelName: 'External', channelId: 'external', uploaderId: actor.userId, galleryPublished: others.publicBrowse.autoPublish, createdAt: now,
     })
     return {
       src: `/imgbed/file/${id}`, url: `/imgbed/file/${id}`,
@@ -326,7 +328,7 @@ export async function uploadSingle(
       width: dimensions?.width ?? null, height: dimensions?.height ?? null,
       uploadIp: ip, uploadAddress: address, label: 'None',
       source: channel.type, channel: canonicalChannel(channel), channelName: channel.name, channelId: channel.id,
-      parts: telegramParts, uploaderId: actor.userId, createdAt: now,
+      parts: telegramParts, uploaderId: actor.userId, galleryPublished: existing ? existing.galleryPublished !== false : others.publicBrowse.autoPublish, createdAt: now,
     })
     await moderateUploadedImage(env, db, request, { id, fileType })
     invalidateChannelUsage()

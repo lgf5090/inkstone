@@ -1,11 +1,12 @@
 // Account-level WebSSH settings. Recording is off unless this row explicitly enables it, so a
 // deployment that never writes `webssh_settings` produces no recordings and no R2 objects.
-// First-connection host-key trust is the opposite: it defaults on, because the reference client
-// accepts a first-seen key without a prompt; a changed or revoked key is still blocked regardless.
+// First-connection host-key trust defaults off: an unseen key must be confirmed explicitly, while a
+// changed or revoked key remains blocked regardless of this setting.
 // Egress defaults are the third group: the account chooses a region policy, while each host can
 // override it and remember the region that last connected.
 
 import type { WebsshRecordingSettingsView } from '@shared/webssh/types'
+import { ApiError } from '../lib/errors'
 import { WEBSSH_RECORDING_RETENTION_DAYS } from './constants'
 import {
   defaultEgressSettings,
@@ -26,10 +27,24 @@ export interface WebsshSettings {
 }
 
 function defaults(): WebsshSettings {
-  return { recording: { enabled: false }, hostKeys: { autoTrustFirst: true }, egress: defaultEgressSettings() }
+  return { recording: { enabled: false }, hostKeys: { autoTrustFirst: false }, egress: defaultEgressSettings() }
 }
 
-/** Tolerant of hand-edited or older JSON: recording stays off, auto-trust stays on unless disabled. */
+/** The private-target escape hatch is valid only on a local development origin. */
+export function readWebsshDevAllowPrivateHosts(value: string | undefined, requestHost?: string): boolean {
+  if (value !== '1' && value !== 'true') return false
+  if (requestHost) {
+    const hostname = requestHost.toLowerCase()
+    const local = hostname === 'localhost' || hostname.endsWith('.localhost')
+      || hostname === '127.0.0.1' || hostname === '::1' || hostname === '[::1]'
+    if (!local) {
+      throw new ApiError(503, 'server_misconfigured', 'The WebSSH private-host development switch is not allowed on this origin')
+    }
+  }
+  return true
+}
+
+/** Tolerant of hand-edited or older JSON: recording and first-key auto-trust stay off unless enabled. */
 export function parseWebsshSettings(raw: string | null | undefined): WebsshSettings {
   if (!raw) return defaults()
   try {
@@ -40,8 +55,7 @@ export function parseWebsshSettings(raw: string | null | undefined): WebsshSetti
     }
     return {
       recording: { enabled: value?.recording?.enabled === true },
-      // Only an explicit `false` turns the switch off; a missing field from an older row means on.
-      hostKeys: { autoTrustFirst: value?.hostKeys?.autoTrustFirst !== false },
+      hostKeys: { autoTrustFirst: value?.hostKeys?.autoTrustFirst === true },
       egress: parseEgressSettings(value?.egress),
     }
   } catch {

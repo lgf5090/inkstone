@@ -67,6 +67,8 @@ export interface SongRowProps {
   disabledReason?: string
   /** Extra or replacement menu rows. Omitted means the built-in "play next" row. */
   menuItems?: MenuItem[]
+  extraMenuItems?: MenuItem[]
+  offline?: boolean
   onPlay: (track: MusicTrack) => void
   /** A page that owns an edit dialog can add the metadata action to the default menu. */
   onEditTrack?: (track: MusicTrack) => void
@@ -98,6 +100,8 @@ export function SongRow({
   playing = false,
   disabledReason,
   menuItems,
+  extraMenuItems,
+  offline = false,
   onPlay,
   onEditTrack,
   onRemoveTrack,
@@ -138,7 +142,7 @@ export function SongRow({
     try {
       // A preview is playable but must not be saved as the song; the stream route marks it before
       // the browser follows the provider's redirect.
-      const probe = await fetch(url, { headers: { Range: 'bytes=0-0' } })
+      const probe = await musicApi.mediaProbe(url, { headers: { Range: 'bytes=0-0' }, signal: AbortSignal.timeout(4_000) })
       preview = probe.headers.get('x-music-free-trial') === '1'
       refused = !probe.ok && probe.status !== 206
       await probe.body?.cancel().catch((error: unknown) => {
@@ -241,7 +245,8 @@ export function SongRow({
   }
   const downloadLyrics = (): void => {
     void musicApi.lyrics(track.id).then((lyric) => {
-      const text = [lyric.lrc.trim(), lyric.tlyric.trim()].filter(Boolean).join('\n\n')
+      const primary = lyric.lrc.trim() || lyric.yrc.trim()
+      const text = [primary, lyric.tlyric.trim()].filter(Boolean).join('\n\n')
       if (!text) {
         useUi.getState().toast({ title: musicText('music.song.lyrics_unavailable'), tone: 'warning' })
         return
@@ -249,7 +254,7 @@ export function SongRow({
       const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
       const anchor = document.createElement('a')
       anchor.href = url
-      anchor.download = buildExportFilename(settings.downloadNameFormat, track, 'lrc')
+      anchor.download = buildExportFilename(settings.downloadNameFormat, track, lyric.lrc.trim() ? 'lrc' : 'yrc')
       anchor.click()
       URL.revokeObjectURL(url)
     }).catch((error: unknown) => fail(musicText('music.song.download_lyrics_failed'), error))
@@ -292,7 +297,7 @@ export function SongRow({
         : []),
   ]
 
-  const items = menuItems ?? [
+  const items = menuItems ? [...menuItems, ...(extraMenuItems ?? [])] : [
     {
       id: 'play',
       label: musicText('music.song.play'),
@@ -452,6 +457,7 @@ export function SongRow({
         void toggleFavorite(track)
       },
     },
+    ...(extraMenuItems ?? []),
   ]
   const hasMenu = items.length > 0
   const menuOpen = moreOpen || context.point !== null
@@ -513,6 +519,11 @@ export function SongRow({
               aria-label={musicText('music.song.pinned')}
               className="ms-1 inline-block text-[var(--accent)] align-[-1px]"
             />
+          )}
+          {offline && (
+            <span className="ms-1 inline-block rounded-[var(--r-sm)] bg-[var(--accent-soft)] px-1 align-[1px] text-[length:var(--text-9)] font-medium text-[var(--accent-on-soft)]">
+              {musicText('music.offline.available')}
+            </span>
           )}
         </span>
         <span className="music-row__meta" title={musicArtistNames(track)}>{musicArtistNames(track)}</span>

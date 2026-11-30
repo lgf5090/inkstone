@@ -128,7 +128,9 @@ export class WebsshCredentialsStore extends WebsshStore {
       })
     }
     await this.db.prepare(
-      'UPDATE webssh_credentials SET deleted_at = ?3, updated_at = ?3 WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL',
+      `UPDATE webssh_credentials
+          SET deleted_at = ?3, updated_at = ?3, password_ciphertext = ''
+        WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`,
     )
       .bind(this.userId, id, Math.max(this.now, existing.updatedAt + 1))
       .run()

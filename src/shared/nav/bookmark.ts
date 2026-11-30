@@ -31,12 +31,21 @@ export interface BookmarkParseResult {
   categories: NavImportCategory[]
   links: NavImportLink[]
   skipped: number
+  flattenedCategories: number
 }
 
 interface ParseOptions {
   now?: number
   newId?: () => string
   uncategorizedName?: string
+}
+
+function timestampOf(raw: string | null, fallback: number): number {
+  if (!raw?.trim()) return fallback
+  const seconds = Number(raw)
+  if (!Number.isFinite(seconds) || seconds < 0) return fallback
+  const timestamp = Math.round(seconds * 1000)
+  return Number.isSafeInteger(timestamp) ? timestamp : fallback
 }
 
 /** Read a Netscape bookmark file without executing or trusting any of its content. */
@@ -49,9 +58,10 @@ export function parseBookmarkHtml(text: string, options: ParseOptions = {}): Boo
   const links: NavImportLink[] = []
   const byName = new Map<string, string>()
   let skipped = 0
+  let flattenedCategories = 0
   let sortOrder = 0
 
-  const categoryFor = (name: string, parentId: string | null): string | null => {
+  const categoryFor = (name: string, parentId: string | null, createdAt: number): string | null => {
     const clean = name.trim().replace(/\s+/g, ' ')
     if (!clean) return null
     const key = `${parentId ?? ''}:${clean.toLowerCase()}`
@@ -64,7 +74,7 @@ export function parseBookmarkHtml(text: string, options: ParseOptions = {}): Boo
       icon: 'folder',
       parentId,
       sortOrder: categories.filter((item) => item.parentId === parentId).length,
-      createdAt: now,
+      createdAt,
     }
     categories.push(category)
     byName.set(key, category.id)
@@ -84,10 +94,11 @@ export function parseBookmarkHtml(text: string, options: ParseOptions = {}): Boo
           continue
         }
         if (depth >= 2) {
+          flattenedCategories += 1
           visitList(childDl, parentId, depth)
           continue
         }
-        const id = categoryFor(label, parentId)
+        const id = categoryFor(label, parentId, timestampOf(heading.getAttribute('add_date'), now))
         if (id) visitList(childDl, id, depth + 1)
         continue
       }
@@ -100,7 +111,7 @@ export function parseBookmarkHtml(text: string, options: ParseOptions = {}): Boo
       const title = (anchor.textContent ?? '').trim() || url
       const rawIcon = anchor.getAttribute('icon')
       const icon = rawIcon && isSafeIconValue(rawIcon) ? rawIcon : null
-      const categoryId = parentId ?? categoryFor(uncategorizedName, null)
+      const categoryId = parentId ?? categoryFor(uncategorizedName, null, now)
       if (!categoryId) {
         skipped += 1
         continue
@@ -119,14 +130,14 @@ export function parseBookmarkHtml(text: string, options: ParseOptions = {}): Boo
         pinned: false,
         pinnedOrder: 0,
         sortOrder: sortOrder++,
-        createdAt: now,
+        createdAt: timestampOf(anchor.getAttribute('add_date'), now),
       })
     }
   }
 
   const root = doc.querySelector('dl')
   if (root) visitList(root, null, 0)
-  return { categories, links, skipped }
+  return { categories, links, skipped, flattenedCategories }
 }
 
 function escapeHtml(value: string): string {
@@ -170,7 +181,7 @@ export function exportBookmarkHtml(
   const anchor = (link: NavLink): string => {
     const icon = absoluteIcon(link.icon, origin)
     const iconAttribute = icon ? ` ICON="${escapeHtml(icon)}"` : ''
-    return `        <DT><A HREF="${escapeHtml(link.url)}" ADD_DATE="${Math.floor(link.createdAt / 1000)}"${iconAttribute}>${escapeHtml(link.title)}</A>\n`
+    return `        <DT><A HREF="${escapeHtml(link.url)}" ADD_DATE="${Math.floor(link.createdAt / 1000)}" LAST_MODIFIED="${Math.floor(link.updatedAt / 1000)}"${iconAttribute}>${escapeHtml(link.title)}</A>\n`
   }
   const writeCategory = (category: NavCategory, depth: number): string => {
     const pad = '    '.repeat(depth)

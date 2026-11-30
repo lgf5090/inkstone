@@ -1321,6 +1321,7 @@ export type RealtimeMessage =
       cardId?: string
       commentId?: string
     }
+  | { type: 'music-room-changed'; playlistId: string; revision: number; origin: string | null }
   | { type: 'ping' }
   | { type: 'pong'; serverTime: number }
 
@@ -1731,9 +1732,12 @@ export type ApiErrorCode =
   | 'music_source_unavailable'
   | 'music_preview_only'
   | 'music_storage_unavailable'
+  | 'music_relocation_failed'
   | 'music_quota_exceeded'
   | 'music_upload_invalid'
   | 'music_lyrics_unavailable'
+  | 'music_lyric_match_not_found'
+  | 'music_lyric_match_unsupported'
   | 'music_ai_unavailable'
   | 'music_ai_quota'
   | 'music_ai_mismatch'
@@ -1775,12 +1779,17 @@ export type ApiErrorCode =
   | 'clouddrive_member_sync_disabled'
   | 'nav_ai_unavailable'
   | 'nav_ai_invalid_response'
+  | 'nav_metadata_unavailable'
+  | 'nav_metadata_invalid'
+  | 'nav_archive_unavailable'
+  | 'nav_archive_invalid'
   | 'nav_blocked_target'
   | 'nav_default_password_not_configured'
   | 'nav_webdav_failed'
   | 'nav_icon_invalid'
   | 'nav_icon_not_found'
   | 'nav_order_mismatch'
+  | 'nav_locked_categories'
   | 'nav_import_limit'
   | 'apitester_state_conflict'
   | 'apitester_state_too_large'
@@ -1798,10 +1807,12 @@ export type ApiErrorCode =
   | 'apitester_file_too_large'
   | 'github_rate_limited'
   | 'github_forbidden'
+  | 'github_invalid_query'
   | 'github_token_invalid'
   | 'github_token_required'
   | 'github_not_found'
   | 'github_upstream'
+  | 'gist_truncated'
   | 'youtube_not_configured'
   | 'youtube_quota_exceeded'
   | 'youtube_upstream'

@@ -121,7 +121,7 @@ export function RecordingsPanel({ open, onClose }: { open: boolean; onClose: () 
           <div className="max-h-[60vh] overflow-auto rounded-[var(--r-md)] border border-[var(--border-subtle)]">
             <table className="w-full border-collapse text-left">
               <thead>
-                <tr className="sticky top-0 z-10 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] text-[length:var(--text-11)] uppercase tracking-wide text-[var(--text-quaternary)]">
+                <tr className="sticky top-0 z-[var(--z-menu)] border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] text-[length:var(--text-11)] uppercase tracking-wide text-[var(--text-quaternary)]">
                   <th className="px-2 py-1.5 font-medium">{t('webssh.recordings.column_host')}</th>
                   <th className="hidden px-2 py-1.5 font-medium sm:table-cell">{t('webssh.recordings.column_session')}</th>
                   <th className="px-2 py-1.5 font-medium">{t('webssh.recordings.column_created')}</th>

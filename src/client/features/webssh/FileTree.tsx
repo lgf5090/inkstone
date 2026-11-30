@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight, Folder, X } from 'lucide-react'
 import type { WebsshSftpEntry } from '@shared/webssh/types'
-import { IconButton, Spinner } from '../../components/primitives'
+import { Button, IconButton, Spinner } from '../../components/primitives'
 import { Tooltip } from '../../components/overlay'
+import { ApiError } from '../../lib/api'
 import { t } from '../../lib/i18n'
 import { websshApi } from './api'
 
@@ -19,32 +20,50 @@ function baseName(path: string): string {
   return path.split('/').filter(Boolean).pop() ?? path
 }
 
+function errorText(caught: unknown): string {
+  if (caught instanceof ApiError) return caught.message
+  if (caught instanceof Error && caught.message) return caught.message
+  return t('webssh.error.generic')
+}
+
 export function FileTree({ sessionId, rootPath, currentPath, onNavigate, onClose }: FileTreeProps) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set([rootPath]))
   const [cache, setCache] = useState<Record<string, WebsshSftpEntry[]>>({})
   const [loading, setLoading] = useState<Record<string, boolean>>({})
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const generationRef = useRef(0)
 
   const load = useCallback(async (path: string) => {
+    const generation = generationRef.current
     setLoading((current) => ({ ...current, [path]: true }))
+    setErrors((current) => {
+      const next = { ...current }
+      delete next[path]
+      return next
+    })
     try {
       const listing = await websshApi.listDir(sessionId, path)
+      if (generationRef.current !== generation) return
       const directories = listing.entries.filter((entry) => entry.kind === 'directory')
       setCache((current) => ({ ...current, [path]: directories }))
-    } catch {
-      setCache((current) => {
-        const next = { ...current }
-        delete next[path]
-        return next
-      })
+    } catch (caught) {
+      if (generationRef.current !== generation) return
+      setErrors((current) => ({ ...current, [path]: errorText(caught) }))
     } finally {
-      setLoading((current) => ({ ...current, [path]: false }))
+      if (generationRef.current === generation) setLoading((current) => ({ ...current, [path]: false }))
     }
   }, [sessionId])
 
   useEffect(() => {
+    generationRef.current += 1
     setExpanded(new Set([rootPath]))
     setCache({})
+    setErrors({})
+    setLoading({})
     void load(rootPath)
+    return () => {
+      generationRef.current += 1
+    }
   }, [rootPath, load])
 
   const toggle = (path: string) => {
@@ -58,6 +77,13 @@ export function FileTree({ sessionId, rootPath, currentPath, onNavigate, onClose
       return next
     })
   }
+
+  const renderError = (path: string): ReactNode => errors[path] ? (
+    <div role="alert" className="space-y-1 px-2 py-1 text-[length:var(--text-10-5)] text-[var(--danger)]">
+      <p>{errors[path]}</p>
+      <Button size="sm" variant="ghost" onClick={() => void load(path)}>{t('webssh.actions.retry')}</Button>
+    </div>
+  ) : null
 
   const renderRows = (path: string, depth: number): ReactNode => {
     const children = cache[path] ?? []
@@ -93,7 +119,10 @@ export function FileTree({ sessionId, rootPath, currentPath, onNavigate, onClose
             <Spinner size={10} />
           </div>
         ) : (
-          <ul>{renderRows(entry.path, depth + 1)}</ul>
+          <>
+            {renderError(entry.path)}
+            <ul>{renderRows(entry.path, depth + 1)}</ul>
+          </>
         ))}
       </li>
     ))
@@ -102,7 +131,7 @@ export function FileTree({ sessionId, rootPath, currentPath, onNavigate, onClose
   return (
     <aside
       aria-label={t('webssh.sftp.tree.title')}
-      className="flex min-h-0 w-[180px] shrink-0 flex-col border-e border-[var(--border-subtle)] bg-[var(--bg-sunken)]"
+      className="flex min-h-0 w-[180px] max-w-full shrink-0 flex-col border-e border-[var(--border-subtle)] bg-[var(--bg-sunken)]"
     >
       <div className="flex shrink-0 items-center gap-1 border-b border-[var(--border-subtle)] px-1.5 py-1">
         <span className="min-w-0 flex-1 truncate text-[length:var(--text-11)] font-medium text-[var(--text-secondary)]">
@@ -141,7 +170,10 @@ export function FileTree({ sessionId, rootPath, currentPath, onNavigate, onClose
           {expanded.has(rootPath) && (loading[rootPath] ? (
             <div className="flex items-center gap-1 py-1 ps-5"><Spinner size={10} /></div>
           ) : (
-            <ul>{renderRows(rootPath, 1)}</ul>
+            <>
+              {renderError(rootPath)}
+              <ul>{renderRows(rootPath, 1)}</ul>
+            </>
           ))}
         </li>
       </ul>

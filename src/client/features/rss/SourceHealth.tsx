@@ -78,8 +78,13 @@ export function SourceHealth(): ReactElement | null {
       <div className="mb-2 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
         {t('rss.health.summary', { n: rows.length, sleeping })}
       </div>
-      <div className="max-h-[280px] overflow-y-auto rounded-[var(--r-lg)] border border-[var(--border-subtle)]">
-        <table className="w-full border-collapse text-[length:var(--text-12)]">
+      <div
+        role="region"
+        aria-label={t('rss.health')}
+        tabIndex={0}
+        className="max-h-[280px] overflow-auto rounded-[var(--r-lg)] border border-[var(--border-subtle)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+      >
+        <table className="w-full min-w-[640px] border-collapse text-[length:var(--text-12)]">
           <thead className="sticky top-0 bg-[var(--bg-sunken)] text-[length:var(--text-11)] text-[var(--text-quaternary)]">
             <tr>
               <th className="px-2 py-1.5 text-left font-medium">{t('rss.health.col.source')}</th>

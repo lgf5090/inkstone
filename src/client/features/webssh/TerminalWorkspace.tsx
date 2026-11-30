@@ -5,6 +5,8 @@ import type { WebsshHost } from '@shared/webssh/types'
 import { t } from '../../lib/i18n'
 import { useBreakpoint, useThemeDark } from '../../lib/hooks'
 import { Button, IconButton } from '../../components/primitives'
+import { confirm } from '../../components/overlay'
+import { assessInput } from './command-risk'
 import { websshAiApi } from './ai-client'
 import { Empty } from '../../components/feedback'
 import { useUi } from '../../store/ui'
@@ -22,7 +24,7 @@ import { MonitorPanel } from './MonitorPanel'
 import { DashboardGrid } from './DashboardGrid'
 import { QuickCommandsPanel, type SendTarget } from './QuickCommandsPanel'
 import { appearanceStyle, type WebsshAppearance } from './appearance'
-import { loadTerminalSettings, saveTerminalSettings, type TerminalSettings } from './prefs'
+import { loadTerminalSettingsWithStatus, saveTerminalSettings, type TerminalSettings } from './prefs'
 import { WebSocketTerminalTransport } from './transport/websocket-transport'
 import type { TerminalTransportFactory } from './transport/types'
 import type { TerminalSessionPhase } from './use-terminal-session'
@@ -45,11 +47,13 @@ export function TerminalWorkspace({
   host,
   newTabToken = 0,
   appearance,
+  active: workspaceActive = true,
   onActiveSession,
 }: {
   host: WebsshHost
   newTabToken?: number
   appearance: WebsshAppearance
+  active?: boolean
   onActiveSession?: (view: WebsshActiveSessionView | null) => void
 }) {
   const isMobile = useBreakpoint() === 'mobile'
@@ -58,7 +62,8 @@ export function TerminalWorkspace({
   const [statuses, setStatuses] = useState<Record<string, TerminalSessionPhase>>({})
   const sequenceRef = useRef(1)
   const lastNewTabToken = useRef(newTabToken)
-  const [settings, setSettings] = useState<TerminalSettings>(loadTerminalSettings)
+  const [settingsLoad] = useState(loadTerminalSettingsWithStatus)
+  const [settings, setSettings] = useState<TerminalSettings>(settingsLoad.settings)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [filesOpen, setFilesOpen] = useState(false)
@@ -83,8 +88,8 @@ export function TerminalWorkspace({
   const isDark = useThemeDark()
 
   useEffect(() => {
-    saveTerminalSettings(settings)
-  }, [settings])
+    if (settingsLoad.canPersist) saveTerminalSettings(settings)
+  }, [settings, settingsLoad.canPersist])
 
   useEffect(() => {
     setTabs([{ id: 'session-1', title: host.name, sessionId: null }])
@@ -93,6 +98,9 @@ export function TerminalWorkspace({
     sequenceRef.current = 1
     setFilesOpen(false)
     setFilesFullscreen(false)
+    setSettingsOpen(false)
+    setShortcutsOpen(false)
+    setRecordingOpen(false)
     setCwdPath(null)
     setCwdToken(0)
     setQuickOpen(false)
@@ -102,9 +110,11 @@ export function TerminalWorkspace({
     setSnippetsOpen(false)
     setForwardOpen(false)
     setInsertRequest(null)
+    insertTokenRef.current = 0
     setMonitorOpen(false)
     setView('terminal')
     controllersRef.current.clear()
+    setSources({})
     setHandoff(null)
     setHandoffDismissed(false)
   }, [host.id, host.name])
@@ -151,10 +161,25 @@ export function TerminalWorkspace({
     else controllersRef.current.delete(id)
   }, [])
 
-  const sendCommand = (text: string, target: SendTarget) => {
+  const sendCommand = async (text: string, target: SendTarget) => {
     const ids = target === 'all'
       ? tabs.filter((tab) => statuses[tab.id] === 'open').map((tab) => tab.id)
       : activeId ? [activeId] : []
+    const assessment = assessInput(text)
+    const dangerous = assessment.dangerousLines[0]
+    if (dangerous || target === 'all') {
+      const approved = await confirm({
+        title: dangerous
+          ? t('webssh.ai.risk.confirm_title')
+          : t('webssh.quick.target_all', { count: ids.length }),
+        description: dangerous
+          ? assessment.dangerousLines.map((line) => line.command).join('\n')
+          : text,
+        confirmLabel: dangerous ? t('webssh.ai.risk.confirm_run') : t('webssh.quick.send_all'),
+        tone: dangerous ? 'danger' : 'default',
+      })
+      if (!approved) return
+    }
     let sent = 0
     for (const id of ids) {
       if (controllersRef.current.get(id)?.send(text)) sent += 1
@@ -220,7 +245,7 @@ export function TerminalWorkspace({
   const reportActiveSession = onActiveSession
   useEffect(() => {
     if (!reportActiveSession) return
-    reportActiveSession(activeId
+    reportActiveSession(workspaceActive && activeId
       ? {
         sessionId: activeSessionId,
         hostId: host.id,
@@ -228,7 +253,7 @@ export function TerminalWorkspace({
         status: statuses[activeId] ?? null,
       }
       : null)
-  }, [reportActiveSession, activeId, activeSessionId, host.id, host.name, statuses])
+  }, [reportActiveSession, workspaceActive, activeId, activeSessionId, host.id, host.name, statuses])
 
   const reportCwd = useCallback((path: string) => {
     setCwdPath(path)
@@ -318,10 +343,10 @@ export function TerminalWorkspace({
           </IconButton>
         </aside>
       )}
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row">
         {view === 'dashboard' && <DashboardGrid sessionId={activeSessionId} />}
         {quickOpen && (
-          <div className={isMobile ? 'absolute inset-0 z-20 bg-[var(--bg-surface)]' : 'flex min-h-0 w-[300px] shrink-0 border-e border-[var(--border-subtle)]'}>
+          <div className={isMobile ? 'absolute inset-0 z-[var(--z-workspace)] bg-[var(--bg-surface)]' : 'flex min-h-0 w-[300px] shrink-0 border-e border-[var(--border-subtle)]'}>
             <QuickCommandsPanel
               open={quickOpen}
               onClose={() => setQuickOpen(false)}
@@ -332,7 +357,7 @@ export function TerminalWorkspace({
             />
           </div>
         )}
-        <div className={view === 'dashboard' ? 'hidden' : 'relative min-h-0 flex-1'}>
+        <div className={view === 'dashboard' ? 'hidden' : 'relative min-h-0 min-w-0 flex-1'}>
           {tabs.length === 0 ? (
             <Empty
               art="select"
@@ -349,17 +374,17 @@ export function TerminalWorkspace({
               <TerminalPane
                 key={tab.id}
                 session={tab}
-                active={tab.id === activeId}
+                active={workspaceActive && tab.id === activeId}
                 settings={settings}
                 appearance={appearance}
                 isDark={isDark}
                 createTransport={factoryFor()}
                 panelId={PANEL_ID}
                 homePath={homePath}
-                insertRequest={tab.id === activeId ? insertRequest : null}
+                insertRequest={workspaceActive && tab.id === activeId ? insertRequest : null}
                 onPhaseChange={reportPhase}
                 onSessionId={(sessionId) => reportSession(tab.id, sessionId)}
-                onCwd={tab.id === activeId ? reportCwd : undefined}
+                onCwd={workspaceActive && tab.id === activeId ? reportCwd : undefined}
                 onController={registerController}
                 onSourceReady={reportSource}
               />
@@ -367,7 +392,7 @@ export function TerminalWorkspace({
           )}
         </div>
         {filesOpen && activeSessionId && (
-          <div className={filesFullscreen ? 'contents' : isMobile ? 'absolute inset-0 z-20 bg-[var(--bg-surface)]' : 'flex min-h-0'}>
+          <div className={filesFullscreen ? 'contents' : isMobile ? 'absolute inset-0 z-[var(--z-workspace)] bg-[var(--bg-surface)]' : 'flex min-h-0'}>
             <SftpPanel
               sessionId={activeSessionId}
               hostId={host.id}
@@ -383,12 +408,12 @@ export function TerminalWorkspace({
           </div>
         )}
         {view === 'terminal' && monitorOpen && activeSessionId && (
-          <div className={isMobile ? 'absolute inset-0 z-20 bg-[var(--bg-surface)]' : 'flex min-h-0'}>
+          <div className={isMobile ? 'absolute inset-0 z-[var(--z-workspace)] bg-[var(--bg-surface)]' : 'flex min-h-0'}>
             <MonitorPanel sessionId={activeSessionId} onClose={() => setMonitorOpen(false)} />
           </div>
         )}
         {aiOpen && activeSessionId && activeSource && (
-          <div className={isMobile ? 'absolute inset-0 z-20 bg-[var(--bg-surface)]' : 'flex min-h-0'}>
+          <div className={isMobile ? 'absolute inset-0 z-[var(--z-workspace)] bg-[var(--bg-surface)]' : 'flex min-h-0'}>
             <WebsshAiPanel
               host={host}
               sessionId={activeSessionId}

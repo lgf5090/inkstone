@@ -33,7 +33,7 @@ async function seed(db: D1Database, bucket: ReturnType<typeof testR2Bucket>, id:
   await insertFile(db, {
     id, objectKey, fileName: id.split('/').pop()!, fileType: 'image/png', sizeBytes: body.length,
     width: null, height: null, uploadIp: null, uploadAddress: null,
-    source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2_env', channelId: 'env_cfr2_00000000000000000000', uploaderId: null, createdAt: 1,
+    source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2_env', channelId: 'env_cfr2_00000000000000000000', uploaderId: 'owner', createdAt: 1,
   })
 }
 

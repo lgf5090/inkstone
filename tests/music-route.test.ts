@@ -1,12 +1,12 @@
 // @vitest-environment node
 import { DatabaseSync } from 'node:sqlite'
 import { Hono } from 'hono'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MUSIC_LIMITS } from '../src/shared/music/constants'
 import { DEFAULT_MUSIC_SETTINGS } from '../src/shared/music/model'
 import type { MusicProvider } from '../src/worker/music/providers/types'
 import { MUSIC_SCHEMA_STATEMENTS } from '../src/worker/music/schema'
-import { MusicStore } from '../src/worker/music/store'
+import { MusicStore, type MusicTrackInput } from '../src/worker/music/store'
 import { errorResponse } from '../src/worker/lib/errors'
 import type { AppBindings, Env } from '../src/worker/env'
 import { musicRoutes } from '../src/worker/routes/music'
@@ -85,9 +85,10 @@ beforeEach(() => {
 
 afterEach(() => {
   sqlite.close()
+  vi.unstubAllGlobals()
 })
 
-function track(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+function track(overrides: Partial<MusicTrackInput> = {}): MusicTrackInput {
   return {
     provider: 'netease',
     providerId: '42',
@@ -106,11 +107,19 @@ function track(overrides: Record<string, unknown> = {}): Record<string, unknown>
 
 describe('music route authentication and health', () => {
   it('refuses every path without a session, including health', async () => {
-    for (const path of ['/api/music/health', '/api/music/home', '/api/music/library']) {
+    for (const path of ['/api/music/health', '/api/music/home', '/api/music/library', '/api/music/library/playback-state']) {
       const response = await call('GET', path, { user: null })
       expect(response.status).toBe(401)
       expect((await json<{ error: { code: string } }>(response)).error.code).toBe('unauthenticated')
     }
+    const match = await call('POST', '/api/music/library/lyrics/local-1/match', { user: null })
+    expect(match.status).toBe(401)
+    const playback = await call('PUT', '/api/music/library/playback-state', {
+      user: null,
+      body: { trackId: 'track-1', positionMs: 1, durationMs: 2 },
+    })
+    expect(playback.status).toBe(401)
+    expect((await json<{ error: { code: string } }>(match)).error.code).toBe('unauthenticated')
   })
 
   it('reports provider and storage without any credential', async () => {
@@ -124,7 +133,19 @@ describe('music route authentication and health', () => {
       netease: false,
       upstream: false,
       account: { netease: false },
+      deprecations: {
+        fields: ['netease', 'upstream', 'account'],
+        replacement: { netease: 'provider', upstream: 'provider', account: null },
+        sunset: '2027-03-31T00:00:00Z',
+      },
     })
+  })
+  it('marks the legacy source-override delete with a migration window', async () => {
+    const response = await call('DELETE', '/api/music/settings/source-overrides/netease%3A42')
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Deprecation')).toBe('true')
+    expect(response.headers.get('Sunset')).toBe('Wed, 31 Mar 2027 00:00:00 GMT')
+    expect(response.headers.get('Link')).toContain('rel="successor-version"')
   })
 })
 
@@ -205,6 +226,66 @@ describe('discovery routes', () => {
     expect(calls).toContain('search:1:0')
   })
 
+  it('pages an album whose upstream detail returns every song at once', async () => {
+    const albumIds: string[] = []
+    const { local } = discoveryApp({
+      album: async (id: string) => {
+        albumIds.push(id)
+        return {
+          album: {
+            id,
+            name: 'Album',
+            coverUrl: '',
+            artists: [],
+            publishTime: 0,
+            trackCount: 5,
+          },
+          description: '',
+          tracks: Array.from({ length: 5 }, (_, index) => ({
+            id: String(index + 1),
+            provider: 'netease',
+            providerId: String(index + 1),
+            kind: 'song',
+            title: `Track ${index + 1}`,
+            artists: [],
+            album: 'Album',
+            albumId: id,
+            coverUrl: '',
+            coverKey: '',
+            durationMs: 1_000,
+            format: 'mp3',
+            bitrate: null,
+            size: null,
+            sha256: '',
+            r2Key: null,
+            source: 'netease',
+            sourceQuality: '',
+            createdAt: 0,
+            updatedAt: 0,
+          })),
+          total: 5,
+          hasMore: false,
+        }
+      },
+    })
+
+    const second = await local.fetch(new Request('http://localhost/api/music/albums/9?page=2&limit=2'))
+    expect(second.status).toBe(200)
+    await expect(json(second)).resolves.toMatchObject({
+      total: 5,
+      hasMore: true,
+      tracks: [{ id: '3' }, { id: '4' }],
+    })
+
+    const last = await local.fetch(new Request('http://localhost/api/music/albums/9?page=3&limit=2'))
+    await expect(json(last)).resolves.toMatchObject({
+      total: 5,
+      hasMore: false,
+      tracks: [{ id: '5' }],
+    })
+    expect(albumIds).toEqual(['9', '9'])
+  })
+
   it('rejects an unknown search type', async () => {
     const { local } = discoveryApp()
     const response = await local.fetch(new Request('http://localhost/api/music/search?q=x&type=video'))
@@ -268,6 +349,70 @@ describe('discovery routes', () => {
 })
 
 describe('library routes', () => {
+  it('stores cross-device playback state per account and rejects foreign tracks', async () => {
+    const store = new MusicStore(env.DB, OWNER)
+    const owned = await store.upsertTrack(track({ provider: 'upload', providerId: 'resume' }))
+    await expect(json(await call('GET', '/api/music/library/playback-state'))).resolves.toEqual({ state: null })
+
+    const saved = await call('PUT', '/api/music/library/playback-state', {
+      body: { trackId: owned.id, positionMs: 12_345, durationMs: 180_000 },
+    })
+    expect(saved.status).toBe(200)
+    const loaded = await call('GET', '/api/music/library/playback-state')
+    await expect(json(loaded)).resolves.toMatchObject({
+      state: { track: { id: owned.id, title: 'A Song' }, positionMs: 12_345, durationMs: 180_000 },
+    })
+    await expect(json(await call('GET', '/api/music/library/playback-state', { user: MEMBER }))).resolves.toEqual({ state: null })
+    expect((await call('PUT', '/api/music/library/playback-state', {
+      user: MEMBER,
+      body: { trackId: owned.id, positionMs: 1, durationMs: 2 },
+    })).status).toBe(404)
+    const clamped = await call('PUT', '/api/music/library/playback-state', {
+      body: { trackId: owned.id, positionMs: -1, durationMs: 180_000 },
+    })
+    expect(clamped.status).toBe(200)
+    await expect(json(clamped)).resolves.toMatchObject({ state: { positionMs: 0 } })
+  })
+
+  it('stores podcast progress per account', async () => {
+    const saved = await call('PUT', '/api/music/library/podcasts/episode-1/progress', { body: { positionMs: 12_000, durationMs: 60_000 } })
+    expect(saved.status).toBe(200)
+    const loaded = await call('GET', '/api/music/library/podcasts/episode-1/progress')
+    await expect(json(loaded)).resolves.toMatchObject({ progress: { programId: 'episode-1', positionMs: 12_000, durationMs: 60_000 } })
+    const foreign = await call('GET', '/api/music/library/podcasts/episode-1/progress', { user: MEMBER })
+    await expect(json(foreign)).resolves.toEqual({ progress: null })
+  })
+
+  it('stores smart playlist rules and isolates them by account', async () => {
+    const created = await call('POST', '/api/music/library/smart-playlists', {
+      body: { name: 'Rain', rules: { query: 'rain', source: 'webdav', favoritesOnly: true, sort: 'duration' } },
+    })
+    expect(created.status).toBe(201)
+    const playlist = await json<{ id: string }>(created)
+    const listed = await call('GET', '/api/music/library/smart-playlists')
+    await expect(json(listed)).resolves.toMatchObject({ items: [{ id: playlist.id, name: 'Rain', rules: { query: 'rain', source: 'webdav' } }] })
+    const foreign = await call('GET', '/api/music/library/smart-playlists', { user: MEMBER })
+    await expect(json(foreign)).resolves.toEqual({ items: [] })
+    expect((await call('DELETE', `/api/music/library/smart-playlists/${playlist.id}`)).status).toBe(200)
+  })
+
+  it('merges owned duplicate tracks and rejects an empty duplicate list', async () => {
+    const store = new MusicStore(env.DB, OWNER)
+    const keeper = await store.upsertTrack(track({ provider: 'upload', providerId: 'keeper' }))
+    const duplicate = await store.upsertTrack(track({ provider: 'upload', providerId: 'duplicate' }))
+    const merged = await call('POST', '/api/music/library/tracks/merge', {
+      body: { keeperId: keeper.id, duplicateIds: [duplicate.id] },
+    })
+    expect(merged.status).toBe(200)
+    await expect(json(merged)).resolves.toEqual({ removed: [duplicate.id] })
+    expect(await store.getTrack(duplicate.id)).toBeNull()
+
+    const invalid = await call('POST', '/api/music/library/tracks/merge', {
+      body: { keeperId: keeper.id, duplicateIds: [] },
+    })
+    expect(invalid.status).toBe(400)
+  })
+
   it('keeps one account out of another account playlist', async () => {
     const created = await call('POST', '/api/music/library/playlists', {
       user: OWNER,
@@ -310,6 +455,171 @@ describe('library routes', () => {
       favorites: [{ id: trackId }],
       tracks: [{ id: trackId }],
     })
+  })
+})
+
+describe('local lyric matching', () => {
+  function onlineSong(id: string, title: string, artists: string[]) {
+    return {
+      id,
+      name: title,
+      ar: artists.map((name) => ({ id: name, name })),
+      al: { id: 'album-1', name: 'Album', picUrl: '' },
+      dt: 180_000,
+      h: { br: 320_000, size: 1_000, extension: 'mp3' },
+    }
+  }
+
+  function providerFetch(songs: ReturnType<typeof onlineSong>[], lyric = '[00:01.00]Hello') {
+    env.MUSIC_UPSTREAM_API = 'https://music.example/api'
+    const requests: URL[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input))
+      requests.push(url)
+      if (url.pathname === '/api/cloudsearch') {
+        return Response.json({ code: 200, result: { songs, songCount: songs.length } })
+      }
+      if (url.pathname === '/api/lyric/new') {
+        return Response.json({
+          code: 200,
+          lrc: { lyric },
+          tlyric: { lyric: lyric ? '[00:01.00]Ni hao' : '' },
+          yrc: { lyric: '' },
+        })
+      }
+      throw new Error(`Unexpected provider request: ${url.pathname}`)
+    }))
+    return requests
+  }
+
+  it('matches normalized title and artists, caches under the local key, and returns the lyric response shape', async () => {
+    const store = new MusicStore(env.DB, OWNER)
+    const local = await store.upsertTrack(track({
+      id: 'local-1',
+      provider: 'upload',
+      providerId: 'upload-file-1',
+      title: '  Ａ　Song ',
+      artists: [{ id: '', name: ' Artist  One ' }, { id: '', name: 'Second Artist' }],
+    }))
+    const requests = providerFetch([
+      onlineSong('wrong-artist', 'A Song', ['Someone Else']),
+      onlineSong('matched', 'A   Song', ['SECOND ARTIST', 'ARTIST ONE']),
+    ])
+
+    const response = await call('POST', `/api/music/library/lyrics/${local.id}/match`)
+    expect(response.status).toBe(200)
+    await expect(json(response)).resolves.toEqual({
+      lrc: '[00:01.00]Hello',
+      tlyric: '[00:01.00]Ni hao',
+      yrc: '',
+      source: 'netease',
+      fetchedAt: expect.any(Number),
+    })
+    expect(requests.map((url) => url.pathname)).toEqual(['/api/cloudsearch', '/api/lyric/new'])
+    expect(requests[0]?.searchParams.get('keywords')).toContain('Ａ　Song')
+    expect(requests[0]?.searchParams.get('limit')).toBe('20')
+    expect(requests[1]?.searchParams.get('id')).toBe('matched')
+    await expect(store.getLyric('upload:upload-file-1')).resolves.toMatchObject({
+      trackKey: 'upload:upload-file-1',
+      source: 'netease',
+      lrc: '[00:01.00]Hello',
+    })
+    await expect(store.getLyric('netease:matched')).resolves.toBeNull()
+
+    const cached = await call('GET', `/api/music/library/lyrics/${local.id}`)
+    expect(cached.status).toBe(200)
+    await expect(json(cached)).resolves.toMatchObject({ lrc: '[00:01.00]Hello', source: 'netease' })
+    expect(requests).toHaveLength(2)
+  })
+
+  it('rejects a same-title result when the artist differs and never fetches its lyrics', async () => {
+    const store = new MusicStore(env.DB, OWNER)
+    const local = await store.upsertTrack(track({
+      provider: 'webdav',
+      providerId: 'target:song.mp3',
+      title: 'A Song',
+      artists: [{ id: '', name: 'Artist One' }],
+    }))
+    const requests = providerFetch([
+      onlineSong('wrong-artist', 'A Song', ['Someone Else']),
+      onlineSong('partial-artist', 'A Song', ['Artist One', 'Someone Else']),
+      onlineSong('wrong-title', 'A Song (Live)', ['Artist One']),
+    ])
+
+    const response = await call('POST', `/api/music/library/lyrics/${local.id}/match`)
+    expect(response.status).toBe(404)
+    await expect(json(response)).resolves.toMatchObject({ error: { code: 'music_lyric_match_not_found' } })
+    expect(requests.map((url) => url.pathname)).toEqual(['/api/cloudsearch'])
+    await expect(store.getLyric('webdav:target:song.mp3')).resolves.toBeNull()
+  })
+
+  it('rejects online, MV and podcast tracks before calling the provider', async () => {
+    const store = new MusicStore(env.DB, OWNER)
+    const samples = [
+      await store.upsertTrack(track({ id: 'online-1', provider: 'netease', providerId: '42' })),
+      await store.upsertTrack(track({ id: 'mv-1', provider: 'upload', providerId: 'mv-file', kind: 'mv' })),
+      await store.upsertTrack(track({ id: 'podcast-1', provider: 'alist', providerId: 'mount:episode.mp3', kind: 'podcast' })),
+    ]
+    const fetchSpy = vi.fn(async () => { throw new Error('provider must not be called') })
+    vi.stubGlobal('fetch', fetchSpy)
+    env.MUSIC_UPSTREAM_API = 'https://music.example/api'
+
+    for (const sample of samples) {
+      const response = await call('POST', `/api/music/library/lyrics/${sample.id}/match`)
+      expect(response.status).toBe(409)
+      await expect(json(response)).resolves.toMatchObject({ error: { code: 'music_lyric_match_unsupported' } })
+    }
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('returns an explicit miss when local metadata cannot identify an artist', async () => {
+    const store = new MusicStore(env.DB, OWNER)
+    const local = await store.upsertTrack(track({
+      provider: 'alist',
+      providerId: 'mount:song.mp3',
+      title: 'A Song',
+      artists: [],
+    }))
+    const fetchSpy = vi.fn(async () => { throw new Error('provider must not be called') })
+    vi.stubGlobal('fetch', fetchSpy)
+
+    const response = await call('POST', `/api/music/library/lyrics/${local.id}/match`)
+    expect(response.status).toBe(404)
+    await expect(json(response)).resolves.toMatchObject({ error: { code: 'music_lyric_match_not_found' } })
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('honors disabled lyric caching while still returning the matched lyric', async () => {
+    const store = new MusicStore(env.DB, OWNER)
+    await store.saveSettings({ ...DEFAULT_MUSIC_SETTINGS, cacheLyrics: false })
+    const local = await store.upsertTrack(track({
+      provider: 'upload',
+      providerId: 'uncached-file',
+      title: 'A Song',
+      artists: [{ id: '', name: 'Artist One' }],
+    }))
+    providerFetch([onlineSong('matched', 'A Song', ['Artist One'])])
+
+    const response = await call('POST', `/api/music/library/lyrics/${local.id}/match`)
+    expect(response.status).toBe(200)
+    await expect(json(response)).resolves.toMatchObject({ lrc: '[00:01.00]Hello' })
+    await expect(store.getLyric('upload:uncached-file')).resolves.toBeNull()
+  })
+
+  it('does not cache an empty lyric from an otherwise exact match', async () => {
+    const store = new MusicStore(env.DB, OWNER)
+    const local = await store.upsertTrack(track({
+      provider: 'upload',
+      providerId: 'empty-file',
+      title: 'A Song',
+      artists: [{ id: '', name: 'Artist One' }],
+    }))
+    providerFetch([onlineSong('matched', 'A Song', ['Artist One'])], '')
+
+    const response = await call('POST', `/api/music/library/lyrics/${local.id}/match`)
+    expect(response.status).toBe(404)
+    await expect(json(response)).resolves.toMatchObject({ error: { code: 'music_lyrics_unavailable' } })
+    await expect(store.getLyric('upload:empty-file')).resolves.toBeNull()
   })
 })
 

@@ -183,14 +183,16 @@ function parseMemory(lines: string[]): WebsshMonitorMemory {
   if (numbers.length >= 7 && numbers.every((value) => Number.isFinite(value))) {
     const total = numbers[0]
     const pageSize = numbers[1]
-    const available = (numbers[2] + numbers[3] + numbers[6]) * pageSize
+    // FreeBSD counts inactive pages as available; active pages are not reusable memory.
+    const available = (numbers[2] + numbers[6]) * pageSize
     const swapTotal = numbers.length > 7 ? numbers[7] : null
+    const swapUsed = numbers.length > 8 ? Math.max(0, swapTotal! - numbers[8] * pageSize) : null
     return {
       totalBytes: total,
       usedBytes: Math.max(0, total - available),
       availableBytes: available,
       swapTotalBytes: swapTotal,
-      swapUsedBytes: null,
+      swapUsedBytes: swapUsed,
     }
   }
   return { totalBytes: null, usedBytes: null, availableBytes: null, swapTotalBytes: null, swapUsedBytes: null }

@@ -31,7 +31,7 @@ import { Checkbox, Input } from '../../components/form'
 import { Empty, NoteListSkeleton } from '../../components/feedback'
 import { Menu, MenuSubmenuList, Modal, Tooltip, confirm, useContextMenu, type MenuItem } from '../../components/overlay'
 import { SelectMenu } from '../../components/select-menu'
-import { FolderPicker } from '../folders/FolderPicker'
+import { FolderPicker } from '../folders'
 import { useUi } from '../../store/ui'
 import { ApiError } from '../../lib/api'
 import { websshApi } from './api'
@@ -40,6 +40,13 @@ import { HostIcon, providerText } from './HostIcon'
 import { WEBSSH_HOST_DRAG } from './HostSidebar'
 
 export type HostDensity = 'comfortable' | 'compact'
+
+const ROW_CONTROL_SELECTOR = 'button, input, select, textarea, a[href], [role="button"], [role="checkbox"], [role="menuitem"], [role="tab"]'
+
+/** Row shortcuts belong to the row itself, never to a control drawn inside it. */
+export function isHostRowControl(event: React.SyntheticEvent): boolean {
+  return event.target instanceof Element && Boolean(event.target.closest(ROW_CONTROL_SELECTOR))
+}
 
 const SESSION_STATUS_KEY: Record<WebsshHostSessionSummary['status'], 'webssh.history.status.pending' | 'webssh.history.status.connecting' | 'webssh.history.status.active' | 'webssh.history.status.closed' | 'webssh.history.status.error'> = {
   pending: 'webssh.history.status.pending',
@@ -509,11 +516,15 @@ export function HostList(props: HostListProps) {
                         t('webssh.toast.host_moved'),
                       )
                     }}
-                    onClick={() => props.onSelect(host.id)}
-                    onDoubleClick={() => props.onConnect(host)}
+                    onClick={(event) => {
+                      if (!isHostRowControl(event)) props.onSelect(host.id)
+                    }}
+                    onDoubleClick={(event) => {
+                      if (!isHostRowControl(event)) props.onConnect(host)
+                    }}
                     onContextMenu={(event) => openMenu(host, event)}
                     onKeyDown={(event) => {
-                      if (isImeComposing(event)) return
+                      if (isHostRowControl(event) || isImeComposing(event)) return
                       if (event.key === 'Enter' || event.key === ' ') {
                         event.preventDefault()
                         props.onSelect(host.id)

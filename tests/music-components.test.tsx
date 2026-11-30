@@ -14,6 +14,7 @@ import { initI18n } from '../src/client/lib/i18n'
 import { installTestGlobals, renderElement, type RenderedElement } from '../src/client/lib/test-render'
 import { PlayBar } from '../src/client/features/music/components/PlayBar'
 import { SongRow } from '../src/client/features/music/components/SongRow'
+import { SongList } from '../src/client/features/music/components/SongList'
 import { FloatingMusicPlayer } from '../src/client/features/music/components/FloatingMusicPlayer'
 import { musicApi } from '../src/client/features/music/api'
 import { useMusicLibrary } from '../src/client/features/music/store/library'
@@ -85,6 +86,7 @@ afterEach(() => {
   rendered?.unmount()
   rendered = null
   useMusicUi.setState({ queueOpen: false, lyricsOpen: false })
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -168,6 +170,26 @@ describe('SongRow', () => {
 
     // The row is current: its state cell is the playing mark rather than a number.
     expect(rendered.container.querySelector('.music-row--active')).toBeTruthy()
+  })
+})
+
+describe('SongList', () => {
+  it('exposes library column headers and sort state inside a table row', () => {
+    const onSort = vi.fn()
+    rendered = renderElement(createElement(SongList, {
+      tracks: [track()],
+      onPlay: () => undefined,
+      columns: { source: true, size: true },
+      sort: { key: 'title', direction: 'asc' },
+      onSort,
+    }))
+    const table = rendered.container.querySelector('[role="table"]')
+    expect(table?.getAttribute('aria-label')).toBe(musicText('music.nav.library'))
+    const header = table?.querySelector('[role="row"]')
+    expect(header).toBeTruthy()
+    expect(header?.querySelector('[role="columnheader"][aria-sort="ascending"]')?.textContent)
+      .toContain(musicText('music.songlist.title'))
+    expect(table?.querySelector('[role="rowgroup"]')).toBeTruthy()
   })
 })
 
@@ -267,5 +289,33 @@ describe('FloatingMusicPlayer', () => {
     act(() => orb!.click())
     expect(document.querySelector('.music-floating--expanded')).toBeTruthy()
     expect(document.querySelector('.music-floating--expanded')!.textContent).toContain(sample.title)
+  })
+
+  it('uploads playback progress every ten seconds and on leaving the player', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(musicApi, 'lyrics').mockResolvedValue({ lrc: '', tlyric: '', yrc: '', source: 'upload', fetchedAt: 0 })
+    const save = vi.spyOn(musicApi, 'savePlaybackState').mockResolvedValue({
+      state: { track: track(), positionMs: 45_000, durationMs: 185_000, updatedAt: 1 },
+    })
+    const sample = track()
+    useMusicLibrary.setState({ status: 'ready' })
+    useMusicPlayer.setState({
+      queue: { tracks: [sample], index: 0, mode: 'order', original: null },
+      status: 'playing',
+      durationMs: sample.durationMs,
+      positionMs: 30_000,
+    })
+    await act(async () => {
+      rendered = renderElement(createElement(FloatingMusicPlayer))
+      await Promise.resolve()
+    })
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    expect(save).toHaveBeenCalledWith(sample.id, 30_000, sample.durationMs)
+
+    await act(async () => { useMusicPlayer.setState({ positionMs: 45_000 }) })
+    await act(async () => { rendered!.unmount() })
+    rendered = null
+    expect(save).toHaveBeenLastCalledWith(sample.id, 45_000, sample.durationMs)
+    vi.useRealTimers()
   })
 })

@@ -7,6 +7,7 @@ import type { Env } from '../src/worker/env'
 import { hashToken } from '../src/worker/lib/session-store'
 import { testBindings } from './doubles/bindings'
 import { makeD1 } from './doubles/d1-sqlite'
+import { pruneWebsshAudits, recordAudit } from '../src/worker/webssh/audit'
 
 const OWNER_ID = 'user-owner'
 const OTHER_ID = 'user-other'
@@ -123,6 +124,19 @@ describe('audit retrieval', () => {
 
   it('rejects an unknown event type', async () => {
     expect((await call('/api/webssh/audit?eventType=nope')).status).toBe(400)
+  })
+})
+
+describe('audit retention', () => {
+  it('prunes operational rows by age while retaining security evidence', async () => {
+    const now = Date.now()
+    await recordAudit(env.DB, { userId: OWNER_ID, eventType: 'connect', now: now - 31 * 86_400_000 })
+    await recordAudit(env.DB, { userId: OWNER_ID, eventType: 'host_key_changed', now: now - 31 * 86_400_000 })
+    await recordAudit(env.DB, { userId: OWNER_ID, eventType: 'auth_fail', now: now - 366 * 86_400_000 })
+    await pruneWebsshAudits(env.DB, now)
+    const rows = sqlite.prepare('SELECT event_type FROM webssh_audit_events WHERE user_id = ? ORDER BY event_type')
+      .all(OWNER_ID) as Array<{ event_type: string }>
+    expect(rows.map((row) => row.event_type)).toEqual(['host_key_changed'])
   })
 })
 

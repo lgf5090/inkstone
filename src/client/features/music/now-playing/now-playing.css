@@ -2,12 +2,8 @@
    All colours come from the tokens above; the only literals are the fallback stage shades. */
 
 .music-np {
-  --music-stage-bg: #0b0b0d;
-  --music-stage-fg: oklch(98% 0 0);
-  --music-stage-fg-dim: oklch(78% 0.01 280);
-  --music-stage-hairline: color-mix(in oklab, white 14%, transparent);
-  --music-stage-surface: color-mix(in oklab, white 8%, transparent);
-  --music-stage-shadow: 0 24px 60px -20px rgb(0 0 0 / 0.65);
+  --music-stage-hairline: color-mix(in oklab, var(--music-stage-white) 14%, transparent);
+  --music-stage-surface: color-mix(in oklab, var(--music-stage-white) 8%, transparent);
   /* The cover may publish its own tint on this element; until it does, the app accent is the answer.
      Do not alias --accent back to --music-accent: that is a cycle and leaves both undefined. */
   --music-accent: var(--accent);
@@ -17,18 +13,18 @@
   --accent-on-soft: var(--music-stage-fg);
   /* Re-point the shared primitives' tokens at the dark stage. */
   --text-primary: var(--music-stage-fg);
-  --text-secondary: color-mix(in oklab, white 72%, transparent);
-  --text-tertiary: color-mix(in oklab, white 55%, transparent);
-  --text-quaternary: color-mix(in oklab, white 38%, transparent);
+  --text-secondary: color-mix(in oklab, var(--music-stage-white) 72%, transparent);
+  --text-tertiary: color-mix(in oklab, var(--music-stage-white) 55%, transparent);
+  --text-quaternary: color-mix(in oklab, var(--music-stage-white) 38%, transparent);
   --bg-base: var(--music-stage-bg);
-  --bg-sunken: color-mix(in oklab, white 4%, var(--music-stage-bg));
-  --bg-raised: color-mix(in oklab, white 9%, var(--music-stage-bg));
-  --bg-surface: color-mix(in oklab, white 7%, var(--music-stage-bg));
-  --bg-overlay: color-mix(in oklab, white 10%, var(--music-stage-bg));
-  --bg-hover: color-mix(in oklab, white 12%, transparent);
+  --bg-sunken: color-mix(in oklab, var(--music-stage-white) 4%, var(--music-stage-bg));
+  --bg-raised: color-mix(in oklab, var(--music-stage-white) 9%, var(--music-stage-bg));
+  --bg-surface: color-mix(in oklab, var(--music-stage-white) 7%, var(--music-stage-bg));
+  --bg-overlay: color-mix(in oklab, var(--music-stage-white) 10%, var(--music-stage-bg));
+  --bg-hover: color-mix(in oklab, var(--music-stage-white) 12%, transparent);
   --border-subtle: var(--music-stage-hairline);
-  --border-default: color-mix(in oklab, white 22%, transparent);
-  --scrim: rgb(0 0 0 / 0.6);
+  --border-default: color-mix(in oklab, var(--music-stage-white) 22%, transparent);
+  --scrim: var(--music-stage-scrim);
   color-scheme: dark;
   position: relative;
   display: flex;
@@ -63,7 +59,7 @@
   inset: 0;
   background:
     radial-gradient(120% 80% at 22% 10%, color-mix(in oklab, var(--music-accent) 26%, transparent), transparent 62%),
-    linear-gradient(180deg, rgb(11 11 13 / 0.35), var(--music-stage-bg) 72%);
+    linear-gradient(180deg, color-mix(in oklab, var(--music-stage-bg) 35%, transparent), var(--music-stage-bg) 72%);
 }
 
 .music-np__topbar {
@@ -104,7 +100,7 @@
 
 .music-np__tabs .music-tabs__tab:hover {
   color: var(--text-secondary);
-  background: color-mix(in oklab, white 8%, transparent);
+  background: color-mix(in oklab, var(--music-stage-white) 8%, transparent);
 }
 
 .music-np__close {
@@ -207,12 +203,12 @@
 
 .music-np__quality {
   padding: 1px 6px;
-  border: 1px solid color-mix(in oklab, #f5d58a 55%, transparent);
+  border: 1px solid color-mix(in oklab, var(--music-stage-quality) 55%, transparent);
   border-radius: var(--r-xs);
   font-size: var(--text-9-5);
   font-weight: 750;
   letter-spacing: 0.06em;
-  color: #f5d58a;
+  color: var(--music-stage-quality);
 }
 
 .music-np__progress {
@@ -253,13 +249,13 @@
   background: linear-gradient(
     to right,
     var(--accent) 0 var(--pct),
-    color-mix(in oklab, white 30%, transparent) var(--pct) var(--music-buffered, 0%),
-    color-mix(in oklab, white 16%, transparent) var(--music-buffered, 0%)
+    color-mix(in oklab, var(--music-stage-white) 30%, transparent) var(--pct) var(--music-buffered, 0%),
+    color-mix(in oklab, var(--music-stage-white) 16%, transparent) var(--music-buffered, 0%)
   );
 }
 
 .music-np__scrubber .ink-slider::-moz-range-track {
-  background: color-mix(in oklab, white 16%, transparent);
+  background: color-mix(in oklab, var(--music-stage-white) 16%, transparent);
 }
 
 .music-np__progress--compact .music-np__time {
@@ -281,7 +277,7 @@
   background: var(--music-stage-fg);
   color: var(--music-stage-bg);
   border-radius: 999px;
-  box-shadow: 0 10px 28px -10px rgb(0 0 0 / 0.8);
+  box-shadow: var(--music-stage-play-shadow);
 }
 
 .music-np__play:hover {
@@ -309,12 +305,12 @@
   background: linear-gradient(
     to right,
     var(--accent) 0 var(--pct),
-    color-mix(in oklab, white 18%, transparent) var(--pct)
+    color-mix(in oklab, var(--music-stage-white) 18%, transparent) var(--pct)
   );
 }
 
 .music-np__volume .ink-slider::-moz-range-track {
-  background: color-mix(in oklab, white 18%, transparent);
+  background: color-mix(in oklab, var(--music-stage-white) 18%, transparent);
 }
 
 .music-np__pane {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import { Button } from '../../../components/primitives'
-import { Checkbox, Field, Input, Select, Switch, Textarea } from '../../../components/form'
+import { Checkbox, Field, Input, Select, SettingRow, Switch, Textarea } from '../../../components/form'
 import { Empty, LoadingBlock } from '../../../components/feedback'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
@@ -65,6 +65,15 @@ function SaveRow({ saving, save }: { saving: boolean; save: () => Promise<void> 
 
 function Panel({ children }: { children: ReactNode }): ReactElement {
   return <div className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">{children}</div>
+}
+
+function SettingsSection({ title, children }: { title: string; children: ReactNode }): ReactElement {
+  return (
+    <section aria-label={title} className="space-y-1 border-b border-[var(--border-subtle)] pb-2 last:border-b-0 last:pb-0">
+      <h3 className="text-[length:var(--text-12)] font-semibold text-[var(--text-primary)]">{title}</h3>
+      {children}
+    </section>
+  )
 }
 
 export function PageSettingsForm(): ReactElement {
@@ -160,15 +169,54 @@ export function OthersSettingsForm(): ReactElement {
   const hasPassword = Boolean((value.webDAV as unknown as { hasPassword?: boolean }).hasPassword)
   return (
     <Panel>
-      <div className="grid gap-3 md:grid-cols-2">
-        <Field label={t('imgbed.settings.public_browse')}><div className="flex flex-col gap-2"><Switch checked={value.publicBrowse.enabled} onChange={(next) => setValue({ ...value, publicBrowse: { ...value.publicBrowse, enabled: next } })} label={t('imgbed.settings.enabled')} /><Input value={value.publicBrowse.allowedDir} onChange={(event) => setValue({ ...value, publicBrowse: { ...value.publicBrowse, allowedDir: event.target.value } })} placeholder={t('imgbed.settings.allowed_dir')} /></div></Field>
-        <Field label={t('imgbed.settings.random_api')}><div className="flex flex-col gap-2"><Switch checked={value.randomImageAPI.enabled} onChange={(next) => setValue({ ...value, randomImageAPI: { ...value.randomImageAPI, enabled: next } })} label={t('imgbed.settings.enabled')} /><Input value={value.randomImageAPI.allowedDir} onChange={(event) => setValue({ ...value, randomImageAPI: { ...value.randomImageAPI, allowedDir: event.target.value } })} placeholder={t('imgbed.settings.allowed_dir')} /></div></Field>
-        <Field label={t('imgbed.settings.trash_retention')} hint={t('imgbed.settings.trash_retention_hint')}><Input type="number" min={1} max={3650} value={value.trash.retentionDays} onChange={(event) => setValue({ ...value, trash: { retentionDays: Number(event.target.value) } })} /></Field>
-        <Field label={t('imgbed.settings.webdav_enabled')} className="md:col-span-2"><Switch checked={value.webDAV.enabled} onChange={(next) => setValue({ ...value, webDAV: { ...value.webDAV, enabled: next } })} label={t('imgbed.settings.enabled')} /></Field>
-        <Field label={t('imgbed.settings.webdav_user')}><Input value={value.webDAV.username} onChange={(event) => setValue({ ...value, webDAV: { ...value.webDAV, username: event.target.value } })} /></Field>
-        <Field label={t('imgbed.settings.webdav_password')}><Input type="password" value={password} onChange={(event) => { setPassword(event.target.value); setClearPassword(false) }} placeholder={hasPassword ? '••••••••' : ''} trailing={hasPassword ? <button type="button" className="text-[length:var(--text-10-5)] text-[var(--danger)]" onClick={() => { setPassword(''); setClearPassword(true) }}>{t('imgbed.settings.clear')}</button> : undefined} /></Field>
-        <Field label={t('imgbed.settings.webdav_channel')}><Input value={value.webDAV.uploadChannel} onChange={(event) => setValue({ ...value, webDAV: { ...value.webDAV, uploadChannel: event.target.value } })} placeholder="cfr2" /></Field>
-        <Field label={t('imgbed.settings.webdav_channel_name')}><Input value={value.webDAV.channelName} onChange={(event) => setValue({ ...value, webDAV: { ...value.webDAV, channelName: event.target.value } })} /></Field>
+      <div className="space-y-3">
+        <SettingsSection title={t('imgbed.settings.public_browse')}>
+          <SettingRow title={t('imgbed.settings.enabled')}>
+            <Switch checked={value.publicBrowse.enabled} onChange={(next) => setValue({ ...value, publicBrowse: { ...value.publicBrowse, enabled: next } })} label={t('imgbed.settings.enabled')} />
+          </SettingRow>
+          <SettingRow title={t('imgbed.settings.allowed_dir')}>
+            <Input value={value.publicBrowse.allowedDir} onChange={(event) => setValue({ ...value, publicBrowse: { ...value.publicBrowse, allowedDir: event.target.value } })} placeholder={t('imgbed.settings.allowed_dir')} aria-label={t('imgbed.settings.allowed_dir')} />
+          </SettingRow>
+          <SettingRow title={t('imgbed.settings.show_original_names')} description={t('imgbed.settings.show_original_names_hint')}>
+            <Switch checked={value.publicBrowse.showOriginalNames} onChange={(next) => setValue({ ...value, publicBrowse: { ...value.publicBrowse, showOriginalNames: next } })} label={t('imgbed.settings.show_original_names')} />
+          </SettingRow>
+          <SettingRow title={t('imgbed.settings.show_public_tags')} description={t('imgbed.settings.show_public_tags_hint')}>
+            <Switch checked={value.publicBrowse.showTags} onChange={(next) => setValue({ ...value, publicBrowse: { ...value.publicBrowse, showTags: next } })} label={t('imgbed.settings.show_public_tags')} />
+          </SettingRow>
+          <SettingRow title={t('imgbed.settings.auto_publish')} description={t('imgbed.settings.auto_publish_hint')}>
+            <Switch checked={value.publicBrowse.autoPublish} onChange={(next) => setValue({ ...value, publicBrowse: { ...value.publicBrowse, autoPublish: next } })} label={t('imgbed.settings.auto_publish')} />
+          </SettingRow>
+        </SettingsSection>
+        <SettingsSection title={t('imgbed.settings.random_api')}>
+          <SettingRow title={t('imgbed.settings.enabled')}>
+            <Switch checked={value.randomImageAPI.enabled} onChange={(next) => setValue({ ...value, randomImageAPI: { ...value.randomImageAPI, enabled: next } })} label={t('imgbed.settings.enabled')} />
+          </SettingRow>
+          <SettingRow title={t('imgbed.settings.allowed_dir')}>
+            <Input value={value.randomImageAPI.allowedDir} onChange={(event) => setValue({ ...value, randomImageAPI: { ...value.randomImageAPI, allowedDir: event.target.value } })} placeholder={t('imgbed.settings.allowed_dir')} aria-label={t('imgbed.settings.allowed_dir')} />
+          </SettingRow>
+        </SettingsSection>
+        <SettingsSection title={t('imgbed.settings.trash_retention')}>
+          <SettingRow title={t('imgbed.settings.trash_retention')} description={t('imgbed.settings.trash_retention_hint')}>
+            <Input type="number" min={1} max={3650} value={value.trash.retentionDays} onChange={(event) => setValue({ ...value, trash: { retentionDays: Number(event.target.value) } })} aria-label={t('imgbed.settings.trash_retention')} />
+          </SettingRow>
+        </SettingsSection>
+        <SettingsSection title={t('imgbed.settings.webdav')}>
+          <SettingRow title={t('imgbed.settings.webdav_enabled')}>
+            <Switch checked={value.webDAV.enabled} onChange={(next) => setValue({ ...value, webDAV: { ...value.webDAV, enabled: next } })} label={t('imgbed.settings.webdav_enabled')} />
+          </SettingRow>
+          <SettingRow title={t('imgbed.settings.webdav_user')}>
+            <Input value={value.webDAV.username} onChange={(event) => setValue({ ...value, webDAV: { ...value.webDAV, username: event.target.value } })} aria-label={t('imgbed.settings.webdav_user')} />
+          </SettingRow>
+          <SettingRow title={t('imgbed.settings.webdav_password')}>
+            <Input type="password" value={password} onChange={(event) => { setPassword(event.target.value); setClearPassword(false) }} placeholder={hasPassword ? '••••••••' : ''} aria-label={t('imgbed.settings.webdav_password')} trailing={hasPassword ? <Button type="button" size="sm" variant="ghost" className="h-auto px-0 text-[length:var(--text-10-5)] text-[var(--danger)]" onClick={() => { setPassword(''); setClearPassword(true) }}>{t('imgbed.settings.clear')}</Button> : undefined} />
+          </SettingRow>
+          <SettingRow title={t('imgbed.settings.webdav_channel')}>
+            <Input value={value.webDAV.uploadChannel} onChange={(event) => setValue({ ...value, webDAV: { ...value.webDAV, uploadChannel: event.target.value } })} placeholder="cfr2" aria-label={t('imgbed.settings.webdav_channel')} />
+          </SettingRow>
+          <SettingRow title={t('imgbed.settings.webdav_channel_name')}>
+            <Input value={value.webDAV.channelName} onChange={(event) => setValue({ ...value, webDAV: { ...value.webDAV, channelName: event.target.value } })} aria-label={t('imgbed.settings.webdav_channel_name')} />
+          </SettingRow>
+        </SettingsSection>
       </div>
       <div className="mt-3 flex justify-end"><Button loading={saving} onClick={() => void save({ ...value, webDAV: { ...value.webDAV, ...(password ? { password } : {}), ...(clearPassword ? { clearPassword: true } : {}) } }).then(() => { setPassword(''); setClearPassword(false) })}>{t('imgbed.settings.save')}</Button></div>
     </Panel>
@@ -186,6 +234,7 @@ export function SecuritySettingsForm(): ReactElement {
       <div className="grid gap-3 md:grid-cols-2">
         <Field label={t('imgbed.settings.white_list_mode')}><Switch checked={value.access.whiteListMode} onChange={(next) => setValue({ ...value, access: { ...value.access, whiteListMode: next } })} label={t('imgbed.settings.enabled')} /></Field>
         <Field label={t('imgbed.settings.allowed_domains')}><Input value={value.access.allowedDomains} onChange={(event) => setValue({ ...value, access: { ...value.access, allowedDomains: event.target.value } })} placeholder={t('imgbed.settings.domains_placeholder')} /></Field>
+        <Field label={t('imgbed.settings.allowed_client_origins')} hint={t('imgbed.settings.allowed_client_origins_hint')}><Input value={value.access.allowedClientOrigins.join(', ')} onChange={(event) => setValue({ ...value, access: { ...value.access, allowedClientOrigins: event.target.value.split(',').map((item) => item.trim()).filter(Boolean) } })} placeholder={t('imgbed.settings.client_origins_placeholder')} /></Field>
         <Field label={t('imgbed.settings.image_transform')}><Switch checked={value.access.imageTransformEnabled} onChange={(next) => setValue({ ...value, access: { ...value.access, imageTransformEnabled: next } })} label={t('imgbed.settings.enabled')} /></Field>
         <Field label={t('imgbed.settings.allowed_sizes')}><Input value={value.access.imageTransformAllowedSizes} onChange={(event) => setValue({ ...value, access: { ...value.access, imageTransformAllowedSizes: event.target.value } })} placeholder={t('imgbed.settings.sizes_placeholder')} /></Field>
         <Field label={t('imgbed.settings.moderation')} className="md:col-span-2"><Switch checked={value.moderate.enabled} onChange={(next) => setValue({ ...value, moderate: { ...value.moderate, enabled: next } })} label={t('imgbed.settings.enabled')} /></Field>

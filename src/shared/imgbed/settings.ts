@@ -75,6 +75,7 @@ export interface ImgbedIpQuerySettings {
 
 export interface ImgbedAccessSettings {
   allowedDomains: string
+  allowedClientOrigins: string[]
   whiteListMode: boolean
   imageTransformEnabled: boolean
   imageTransformAllowedSizes: string
@@ -88,7 +89,7 @@ export interface ImgbedSecuritySettings {
 
 export interface ImgbedOthersSettings {
   randomImageAPI: { enabled: boolean; allowedDir: string }
-  publicBrowse: { enabled: boolean; allowedDir: string }
+  publicBrowse: { enabled: boolean; allowedDir: string; showOriginalNames: boolean; showTags: boolean; autoPublish: boolean }
   trash: { retentionDays: number }
   webDAV: {
     enabled: boolean
@@ -160,6 +161,7 @@ export const IMGBED_SETTINGS_DEFAULTS: ImgbedSettingsMap = {
     },
     access: {
       allowedDomains: '',
+      allowedClientOrigins: ['app://obsidian.md'],
       whiteListMode: false,
       imageTransformEnabled: false,
       imageTransformAllowedSizes: '',
@@ -167,7 +169,7 @@ export const IMGBED_SETTINGS_DEFAULTS: ImgbedSettingsMap = {
   },
   others: {
     randomImageAPI: { enabled: false, allowedDir: '' },
-    publicBrowse: { enabled: false, allowedDir: '' },
+    publicBrowse: { enabled: false, allowedDir: '', showOriginalNames: false, showTags: false, autoPublish: false },
     trash: { retentionDays: 30 },
     webDAV: { enabled: false, username: '', passwordHash: '', uploadChannel: '', channelName: '' },
   },
@@ -360,6 +362,9 @@ export function parseSecuritySettings(input: unknown, previous?: ImgbedSecurityS
     },
     access: {
       allowedDomains: text(access.allowedDomains, 2048, prev.access.allowedDomains),
+      allowedClientOrigins: Array.isArray(access.allowedClientOrigins)
+        ? [...new Set(access.allowedClientOrigins.slice(0, 20).map((item) => text(item, 256)).filter((item) => /^[a-z][a-z0-9+.-]*:\/\/[^/?#\s]+$/i.test(item)))]
+        : prev.access.allowedClientOrigins,
       whiteListMode: bool(access.whiteListMode, prev.access.whiteListMode),
       imageTransformEnabled: bool(access.imageTransformEnabled, prev.access.imageTransformEnabled),
       imageTransformAllowedSizes: normalizeAllowedSizes(access.imageTransformAllowedSizes ?? prev.access.imageTransformAllowedSizes),
@@ -382,6 +387,9 @@ export function parseOthersSettings(input: unknown, previous?: ImgbedOthersSetti
     publicBrowse: {
       enabled: bool(publicBrowse.enabled, prev.publicBrowse.enabled),
       allowedDir: text(publicBrowse.allowedDir, 2048, prev.publicBrowse.allowedDir),
+      showOriginalNames: bool(publicBrowse.showOriginalNames, prev.publicBrowse.showOriginalNames),
+      showTags: bool(publicBrowse.showTags, prev.publicBrowse.showTags),
+      autoPublish: bool(publicBrowse.autoPublish, prev.publicBrowse.autoPublish),
     },
     trash: {
       retentionDays: int(trash.retentionDays, 1, 3650, prev.trash.retentionDays),

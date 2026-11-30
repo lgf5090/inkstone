@@ -83,7 +83,7 @@ export function parseCloudNavBackup(raw: unknown, options: ParseOptions = {}): C
     throw new Error('Not a CloudNav backup')
   }
   const nextId = options.newId ?? newNavId
-  const uncategorizedName = options.uncategorizedName ?? 'Uncategorized'
+  const uncategorizedName = normalizeCategoryName(options.uncategorizedName ?? 'Uncategorized').slice(0, NAV_LIMITS.categoryName)
   const now = options.now ?? Date.now()
   const stats: CloudNavStats = {
     sourceCategories: sourceCategories.length,
@@ -106,7 +106,8 @@ export function parseCloudNavBackup(raw: unknown, options: ParseOptions = {}): C
   const categories: NavImportCategory[] = []
   const parentIds = new Map<string, string | null>()
   const categoryMap = new Map<string, string>()
-  const categoryLimit = 1000
+  const maxCategories = 1000
+  const categoryLimit = sourceCategories.length >= maxCategories ? maxCategories - 1 : maxCategories
   for (const entry of sourceCategories) {
     if (categories.length >= categoryLimit) {
       stats.skippedCategories += 1
@@ -151,10 +152,15 @@ export function parseCloudNavBackup(raw: unknown, options: ParseOptions = {}): C
   let uncategorizedId: string | null = null
   const ensureUncategorized = (): string => {
     if (uncategorizedId) return uncategorizedId
+    const existing = categories.find((category) => category.parentId === null && category.name.toLowerCase() === uncategorizedName.toLowerCase())
+    if (existing) {
+      uncategorizedId = existing.id
+      return uncategorizedId
+    }
     uncategorizedId = nextId()
     categories.push({
       id: uncategorizedId,
-      name: uncategorizedName.slice(0, NAV_LIMITS.categoryName),
+      name: uncategorizedName,
       icon: 'folder',
       parentId: null,
       sortOrder: categories.filter((item) => item.parentId === null).length,

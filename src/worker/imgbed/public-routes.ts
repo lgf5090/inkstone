@@ -1,4 +1,5 @@
 import { Hono, type Context } from 'hono'
+import { getCookie } from 'hono/cookie'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { verifyPassword } from '../lib/password'
@@ -10,6 +11,8 @@ import { checkRateLimit } from '../lib/rate-limit'
 import { imgbedMetric } from './metrics'
 import { fileAccessDecision, publicDirectoryAllowed } from './access'
 import { getAlbumFiles, resolveAlbumShare } from './albums'
+import { listTagColors } from './tags'
+import { GUEST_CLAIM_COOKIE, readGuestClaimCookie } from './guest-claims'
 import { resolveFileShare } from './shares'
 import {
   isShareToken,
@@ -50,9 +53,13 @@ imgbedPublicRoutes.get('/public/upload-config', async (c) => {
     getSettingsGroup(c.env.DB, 'page'),
     getSettingsGroup(c.env.DB, 'upload'),
   ])
+  const claim = await readGuestClaimCookie(c)
+  const hasGuestCookie = Boolean(getCookie(c, GUEST_CLAIM_COOKIE))
   return c.json({
-    enabled: upload.guestUpload.enabled,
-    folder: upload.guestUpload.folder,
+    enabled: claim ? true : !hasGuestCookie && upload.guestUpload.enabled,
+    folder: claim?.folder ?? upload.guestUpload.folder,
+    guestClaim: claim ? { folder: claim.folder, quotaBytes: claim.quotaBytes, expiresAt: claim.expiresAt } : null,
+    claimInvalid: hasGuestCookie && !claim,
     maxFileSizeMB: upload.maxFileSizeMB,
     chunkThresholdMB: upload.chunkThresholdMB,
     allowedFileTypes: upload.allowedFileTypes,
@@ -116,8 +123,8 @@ imgbedPublicRoutes.get('/public/album', async (c) => {
   return c.json({
     passwordRequired: false,
     expiresAt: share.expiresAt,
-    album: { id: share.id, name: share.name, description: share.description, fileCount: files.length },
-    files: files.map(publicFile),
+    album: { id: share.id, name: share.name, description: share.description, coverFileId: files.some((file) => file.id === share.coverFileId) ? share.coverFileId : null, fileCount: files.length },
+    files: files.map((file) => publicFile(file)),
   }, 200, { 'Cache-Control': 'private, no-store' })
 })
 
@@ -176,8 +183,10 @@ imgbedPublicRoutes.get('/public/list', async (c) => {
     dir, start, count, search: search.keywords, recursive,
     includeTags: search.includeTags,
     excludeTags: search.excludeTags,
+    tagPrefix: url.searchParams.get('tag') ?? undefined,
     fileType: type ? [type] : undefined,
     accessStatus: ['normal'],
+    galleryPublishedOnly: true,
     sort: sort === 'size' || sort === 'fileName' || sort === 'rawName' ? sort : 'time',
     sortOrder: sortOrder === 'asc' ? 'asc' : 'desc',
     afterCreatedAt: url.searchParams.has('afterCreatedAt') ? Number(url.searchParams.get('afterCreatedAt')) : undefined,
@@ -186,19 +195,26 @@ imgbedPublicRoutes.get('/public/list', async (c) => {
   })
   const hideRootFiles = root && allowed.length > 0 && !rootEntryAllowed
   const directories = result.directories.filter((entry) => publicDirectoryAllowed(entry.replace(/\/$/, ''), others.publicBrowse.allowedDir))
+  const visibleFiles = hideRootFiles ? [] : result.files
+  const tagColors = others.publicBrowse.showTags
+    ? await listTagColors(c.env.DB, visibleFiles.flatMap((file) => file.tags))
+    : {}
   return c.json({
-    files: hideRootFiles ? [] : result.files.map(publicFile),
+    files: visibleFiles.map((file) => publicFile(file, others.publicBrowse.showOriginalNames, others.publicBrowse.showTags)),
     directories,
     totalCount: hideRootFiles ? 0 : result.totalCount,
     returnedCount: hideRootFiles ? 0 : result.returnedCount,
     allowedDirs: allowed,
+    tagColors,
     fromCache: false,
   }, 200, { 'Cache-Control': 'public, max-age=60', 'Access-Control-Allow-Origin': '*' })
 })
 
-function publicFile(file: ImgbedFile) {
+function publicFile(file: ImgbedFile, showOriginalNames = false, showTags = false) {
   return {
     name: file.id,
+    displayName: showOriginalNames ? file.fileName : file.id,
+    tags: showTags ? file.tags : undefined,
     metadata: {
       FileType: file.fileType,
       TimeStamp: file.createdAt,

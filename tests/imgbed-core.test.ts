@@ -21,7 +21,7 @@ function database() {
 }
 
 const access = {
-  allowedDomains: '', whiteListMode: false, imageTransformEnabled: false, imageTransformAllowedSizes: '',
+  allowedDomains: '', allowedClientOrigins: [], whiteListMode: false, imageTransformEnabled: false, imageTransformAllowedSizes: '',
 }
 
 describe('imgbed schema', () => {

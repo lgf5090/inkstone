@@ -117,7 +117,7 @@ export class WebsshKeysStore extends WebsshStore {
       throw ApiError.badRequest('This key is not encrypted, so it must not carry a passphrase')
     }
     const duplicate = await this.db.prepare(
-      'SELECT id FROM webssh_keys WHERE user_id = ?1 AND fingerprint = ?2 LIMIT 1',
+      'SELECT id FROM webssh_keys WHERE user_id = ?1 AND fingerprint = ?2 AND deleted_at IS NULL LIMIT 1',
     )
       .bind(this.userId, info.fingerprint)
       .first<{ id: string }>()
@@ -173,7 +173,10 @@ export class WebsshKeysStore extends WebsshStore {
       })
     }
     await this.db.prepare(
-      'UPDATE webssh_keys SET deleted_at = ?3, updated_at = ?3 WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL',
+      `UPDATE webssh_keys
+          SET deleted_at = ?3, updated_at = ?3, private_key_ciphertext = '', passphrase_ciphertext = '',
+              fingerprint = 'deleted:' || id
+        WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`,
     )
       .bind(this.userId, id, Math.max(this.now, existing.updatedAt + 1))
       .run()

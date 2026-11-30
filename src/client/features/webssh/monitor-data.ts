@@ -14,6 +14,7 @@ export interface MonitorHistoryEntry {
 }
 
 export const MONITOR_POLL_INTERVAL_MS = 5_000
+export const MONITOR_NOT_READY_RETRY_MS = 30_000
 export const MONITOR_HISTORY_LIMIT = 120
 
 export interface MonitorData {
@@ -45,16 +46,22 @@ export function useMonitorSnapshot(sessionId: string | null, enabled = true): Mo
     }
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | null = null
+    let inFlight = false
+    let retryDelay = MONITOR_POLL_INTERVAL_MS
     setSnapshot(null)
     setHistory([])
     setError(null)
+    const visible = () => typeof document === 'undefined' || document.visibilityState === 'visible'
     const poll = () => {
+      if (cancelled || inFlight || !visible()) return
+      inFlight = true
       setLoading(true)
       websshApi.monitor(sessionId)
         .then((next) => {
           if (cancelled || sessionRef.current !== sessionId) return
           setSnapshot(next)
           setError(null)
+          retryDelay = MONITOR_POLL_INTERVAL_MS
           setHistory((current) => [
             ...current,
             { at: next.sampledAt, rx: next.network.total.rx ?? 0, tx: next.network.total.tx ?? 0, cpu: next.resources.cpuPercent },
@@ -65,18 +72,31 @@ export function useMonitorSnapshot(sessionId: string | null, enabled = true): Mo
           if (caught instanceof ApiError && caught.status === 409) {
             setSnapshot(null)
             setHistory([])
+            retryDelay = MONITOR_NOT_READY_RETRY_MS
           }
           setError(caught instanceof ApiError ? caught.message : 'monitor unavailable')
         })
         .finally(() => {
           if (cancelled || sessionRef.current !== sessionId) return
+          inFlight = false
           setLoading(false)
-          timer = setTimeout(poll, MONITOR_POLL_INTERVAL_MS)
+          if (visible()) timer = setTimeout(poll, retryDelay)
         })
     }
-    poll()
+    const onVisibilityChange = () => {
+      if (cancelled) return
+      if (timer) {
+        clearTimeout(timer)
+        timer = null
+      }
+      if (visible()) poll()
+    }
+    if (visible()) poll()
+    else setLoading(false)
+    document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
       cancelled = true
+      document.removeEventListener('visibilitychange', onVisibilityChange)
       if (timer) clearTimeout(timer)
     }
   }, [sessionId, enabled, tick])

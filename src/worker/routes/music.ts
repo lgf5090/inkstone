@@ -11,31 +11,52 @@
  * import cycle and the provider seam stays in one place.
  */
 import { Hono, type Context } from 'hono'
-import { musicTrackKey } from '@shared/music/model'
+import { musicTrackKey, type MusicTrack } from '@shared/music/model'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
-import { decryptMusicCookie } from '../lib/crypto'
 import { requireAuth } from '../middleware/auth'
 import { MusicStore } from '../music/store'
+import { MUSIC_DEPRECATION_SUNSET } from '../music/deprecation'
 import { selectMusicStorage } from '../music/storage'
-import { createNeteaseProvider } from '../music/providers/netease/client'
-import { spendProviderRead } from '../music/providers/budget'
+import { musicProviderFor } from '../music/providers/account'
 import { MusicProviderError, type MusicProvider } from '../music/providers/types'
 import { createMusicDiscoveryRoutes } from './music-discovery'
 import { createMusicCommentsRoutes } from './music-comments'
 import { musicDriveRoutes } from './music-drive'
 import { musicLibraryRoutes } from './music-library'
+import { musicPlaylistMemberRoutes } from './music-playlist-members'
+import { musicListeningRoutes } from './music-listening'
 import { createMusicAccountRoutes } from './music-account'
 import { musicDownloadRoutes } from './music-downloads'
 import { musicFileRoutes } from './music-files'
 import { musicSettingsRoutes } from './music-settings'
 import { musicUploadRoutes } from './music-uploads'
+import { musicScrobbleRoutes } from './music-scrobble'
 
 type Ctx = Context<AppBindings>
 
 export interface MusicProviderRequestOptions {
   /** Login flows must start from an empty jar rather than merging the account already stored. */
   anonymous?: boolean
+}
+
+const LYRIC_MATCH_SEARCH_LIMIT = 20
+
+/** Fold compatibility width, case and whitespace without discarding meaningful punctuation. */
+function normalizeLyricMatchText(value: string): string {
+  return value.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim()
+}
+
+function lyricMatchArtists(track: MusicTrack): Set<string> {
+  return new Set(track.artists.map((artist) => normalizeLyricMatchText(artist.name)).filter(Boolean))
+}
+
+function sameLyricMatchArtists(track: MusicTrack, candidate: MusicTrack): boolean {
+  const local = lyricMatchArtists(track)
+  const online = lyricMatchArtists(candidate)
+  return local.size > 0
+    && local.size === online.size
+    && [...local].every((artist) => online.has(artist))
 }
 
 /** What a child router may use from this module without importing it at runtime. */
@@ -89,25 +110,7 @@ export function musicProviderErrorToApiError(error: unknown): unknown {
  * with whatever session was stored before.
  */
 async function providerFor(c: Ctx, options: MusicProviderRequestOptions = {}): Promise<MusicProvider> {
-  const userId = c.get('userId')
-  spendProviderRead(userId)
-  let cookie: string | undefined
-  if (!options.anonymous) {
-    const stored = await new MusicStore(c.env.DB, userId).getAccountCookie('netease')
-    if (stored) {
-      try {
-        cookie = (await decryptMusicCookie(c.env, userId, stored)) ?? undefined
-      } catch (error) {
-        // Anonymous fallback is the honest answer: the account row exists but this deployment cannot
-        // read it, and failing every read would hide the public catalogue behind a vault problem.
-        console.warn('[inkstone] Music account cookie could not be decrypted; reading anonymously:', error)
-      }
-    }
-  }
-  return createNeteaseProvider({
-    cookie,
-    upstreamBaseUrl: c.env.MUSIC_UPSTREAM_API,
-  })
+  return await musicProviderFor(c.env, c.get('userId'), { anonymous: options.anonymous })
 }
 
 export const musicRoutes = new Hono<AppBindings>()
@@ -125,6 +128,11 @@ musicRoutes.get('/health', async (c) => {
     netease: Boolean(account),
     upstream: upstream === 'external',
     account: { netease: Boolean(account) },
+    deprecations: {
+      fields: ['netease', 'upstream', 'account'],
+      replacement: { netease: 'provider', upstream: 'provider', account: null },
+      sunset: MUSIC_DEPRECATION_SUNSET,
+    },
   })
 })
 
@@ -139,12 +147,17 @@ musicRoutes.get('/library/lyrics/:trackId', async (c) => {
   const trackId = c.req.param('trackId') ?? ''
   if (!trackId || trackId.length > 128) throw ApiError.notFound('That track does not exist')
   const store = new MusicStore(c.env.DB, c.get('userId'))
-  const track = await store.getTrack(trackId) ?? await store.findTrack('netease', trackId)
+  const localTrack = await store.getTrack(trackId) ?? await store.findTrack('netease', trackId)
+  const access = localTrack ? { ownerId: c.get('userId') } : await store.resolveTrackAccess(trackId)
+  if (!access) throw ApiError.notFound('That track does not exist')
+  const trackStore = access.ownerId === c.get('userId') ? store : new MusicStore(c.env.DB, access.ownerId)
+  const track = await trackStore.getTrack(trackId) ?? await trackStore.findTrack('netease', trackId)
   if (!track) throw ApiError.notFound('That track does not exist')
   const cached = await store.getLyric(musicTrackKey(track.provider, track.providerId))
   if (cached) return c.json(cached)
-  // Only the Netease provider has a lyric endpoint. An upload or a WebDAV reference either carried
-  // its lyric at import time or has none; asking Netease with that id would be a different song.
+  // Only the Netease provider has an automatic lyric endpoint. Uploads and cloud references can
+  // still use the explicit exact-match action below; asking Netease with their local id would be a
+  // different song.
   if (track.provider !== 'netease') {
     throw new ApiError(404, 'music_lyrics_unavailable', 'No lyrics are available for this track')
   }
@@ -171,6 +184,83 @@ musicRoutes.get('/library/lyrics/:trackId', async (c) => {
   }
 })
 
+/**
+ * Match one local song's title and complete artist set against the online catalogue, then cache the
+ * lyric under the local track key. This deliberately calls only search and lyrics: matching lyrics
+ * never unlocks audio, downloads or any paid provider capability.
+ */
+musicRoutes.post('/library/lyrics/:trackId/match', async (c) => {
+  const trackId = c.req.param('trackId') ?? ''
+  if (!trackId || trackId.length > 128) throw ApiError.notFound('That track does not exist')
+  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const localTrack = await store.getTrack(trackId) ?? await store.findTrack('netease', trackId)
+  const access = localTrack ? { ownerId: c.get('userId') } : await store.resolveTrackAccess(trackId)
+  if (!access) throw ApiError.notFound('That track does not exist')
+  const trackStore = access.ownerId === c.get('userId') ? store : new MusicStore(c.env.DB, access.ownerId)
+  const track = await trackStore.getTrack(trackId) ?? await trackStore.findTrack('netease', trackId)
+  if (!track) throw ApiError.notFound('That track does not exist')
+  if (track.provider === 'netease' || track.kind !== 'song') {
+    throw new ApiError(409, 'music_lyric_match_unsupported', 'Only local songs can match online lyrics')
+  }
+
+  const title = normalizeLyricMatchText(track.title)
+  const artists = lyricMatchArtists(track)
+  if (!title || artists.size === 0) {
+    throw new ApiError(404, 'music_lyric_match_not_found', 'No exact title and artist match is available for this track')
+  }
+
+  try {
+    const provider = await providerFor(c)
+    const keywords = [track.title, ...track.artists.map((artist) => artist.name)].join(' ').trim()
+    const result = await provider.search({
+      type: 'song',
+      keywords,
+      limit: LYRIC_MATCH_SEARCH_LIMIT,
+      offset: 0,
+    })
+    const candidate = result.tracks.find((item) => item.kind === 'song'
+      && item.providerId !== ''
+      && normalizeLyricMatchText(item.title) === title
+      && sameLyricMatchArtists(track, item))
+    if (!candidate) {
+      throw new ApiError(404, 'music_lyric_match_not_found', 'No exact title and artist match is available for this track')
+    }
+
+    const payload = await provider.lyrics(candidate.providerId)
+    const lyric = payload.lyric
+    if (!lyric || (!lyric.lrc && !lyric.tlyric && !lyric.yrc)) {
+      throw new ApiError(404, 'music_lyrics_unavailable', 'No lyrics are available for the matched track')
+    }
+    const settings = await store.getSettings()
+    const saved = settings?.cacheLyrics === false
+      ? {
+          trackKey: musicTrackKey(track.provider, track.providerId),
+          source: lyric.source,
+          lrc: lyric.lrc,
+          tlyric: lyric.tlyric,
+          yrc: lyric.yrc,
+          fetchedAt: Date.now(),
+        }
+      : await store.saveLyric({
+          trackKey: musicTrackKey(track.provider, track.providerId),
+          source: lyric.source,
+          lrc: lyric.lrc,
+          tlyric: lyric.tlyric,
+          yrc: lyric.yrc,
+        })
+    return c.json({
+      lrc: saved.lrc,
+      tlyric: saved.tlyric,
+      yrc: saved.yrc,
+      source: saved.source,
+      fetchedAt: saved.fetchedAt,
+    })
+  } catch (error) {
+    if (error instanceof ApiError) throw error
+    throw musicProviderErrorToApiError(error)
+  }
+})
+
 const deps: MusicRouteDeps = {
   provider: providerFor,
   translate: musicProviderErrorToApiError,
@@ -180,6 +270,9 @@ const deps: MusicRouteDeps = {
 // it does not own with its own 404 before the next router saw the request, so every router gets a
 // prefix and discovery is the only app left at the root, registered last.
 musicRoutes.route('/library', musicLibraryRoutes)
+musicRoutes.route('/library', musicPlaylistMemberRoutes)
+musicRoutes.route('/library', musicListeningRoutes)
+musicRoutes.route('/library/scrobble', musicScrobbleRoutes)
 musicRoutes.route('/account', createMusicAccountRoutes(deps))
 musicRoutes.route('/media', musicFileRoutes)
 musicRoutes.route('/uploads', musicUploadRoutes)

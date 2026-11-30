@@ -20,6 +20,10 @@ function setup() {
   const bucket = testR2Bucket()
   const env = testBindings(db, { FILES: bucket })
   const app = new Hono<AppBindings>()
+  app.use('*', async (c, next) => {
+    if (c.req.header('x-test-user') === 'owner') c.set('user', { id: 'owner', username: 'owner', name: 'owner', avatarUrl: '', login: 'owner', role: 'owner', createdAt: 1, settingsRaw: '' })
+    await next()
+  })
   app.onError((error, c) => errorResponse(c, error))
   app.route('/api/imgbed', imgbedSettingsRoutes)
   app.route('/api/imgbed', imgbedUploadRoutes)
@@ -79,8 +83,7 @@ describe('imgbed channel identity', () => {
       width: null, height: null, uploadIp: null, uploadAddress: null,
       source: 's3', channel: 'S3', channelName: 'S3', channelId: 'custom', uploaderId: null, createdAt: 1,
     })
-    const bearer = await token(db, ['manage'])
-    const response = await app.request('/api/imgbed/channels/custom', { method: 'DELETE', headers: { authorization: `Bearer ${bearer}` } }, env)
+    const response = await app.request('/api/imgbed/channels/custom', { method: 'DELETE', headers: { 'x-test-user': 'owner' } }, env)
     expect(response.status).toBe(409)
     expect(await db.prepare("SELECT id FROM imgbed_channels WHERE id = 'custom'").first()).toBeTruthy()
   })

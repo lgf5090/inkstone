@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { createElement } from 'react'
+import { act, createElement } from 'react'
 import { emptyLibrary, newFeed, type RssEntry } from '@shared/rss/model'
 import { initI18n } from '../../lib/i18n'
 import { renderElement } from '../../lib/test-render'
@@ -29,6 +29,7 @@ describe('article row accessibility', () => {
       onPick: vi.fn(),
       onMenu: vi.fn(),
       onPreview: vi.fn(),
+      onPreviewEnd: vi.fn(),
     }))
     const button = rendered.container.querySelector<HTMLButtonElement>('button[data-entry="e1"]')
     expect(button?.getAttribute('aria-label')).toBe(entry.title)
@@ -36,6 +37,35 @@ describe('article row accessibility', () => {
     expect(button?.getAttribute('aria-pressed')).toBe('false')
     expect(button?.hasAttribute('aria-selected')).toBe(false)
     expect(button?.getAttribute('aria-current')).toBeNull()
+    rendered.unmount()
+  })
+
+  it('opens the same preview from keyboard focus and retires it on blur', () => {
+    const onPreview = vi.fn()
+    const onPreviewEnd = vi.fn()
+    const rendered = renderElement(createElement(EntryRows, {
+      entries: [entry],
+      library: { ...emptyLibrary(), feeds: [feed] },
+      readIds: new Set<string>(),
+      starred: new Set<string>(),
+      picked: new Set<string>(),
+      selected: '',
+      density: 'comfortable',
+      images: 'off',
+      thumbnail: false,
+      groupByDay: false,
+      onPick: vi.fn(),
+      onMenu: vi.fn(),
+      onPreview,
+      onPreviewEnd,
+    }))
+    const button = rendered.container.querySelector<HTMLButtonElement>('button[data-entry="e1"]')!
+    act(() => button.focus())
+    expect(onPreview).toHaveBeenCalledWith(entry, feed, expect.objectContaining({ width: expect.any(Number), height: expect.any(Number) }))
+    act(() => button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    expect(onPreviewEnd).toHaveBeenCalledOnce()
+    act(() => button.blur())
+    expect(onPreviewEnd).toHaveBeenCalledTimes(2)
     rendered.unmount()
   })
 })

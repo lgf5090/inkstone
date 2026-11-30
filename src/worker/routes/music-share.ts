@@ -9,8 +9,10 @@ import { Hono, type Context } from 'hono'
 import { musicArtistNames } from '@shared/music/format'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
+import { sha256Hex } from '../lib/encoding'
 import { isValidSlug } from '../lib/id'
 import { createMinuteBudget } from '../lib/rate-limit'
+import { requestClientIp } from '../lib/request'
 import { MusicStore, type MusicPlaylistItemEntry } from '../music/store'
 import { meterPublicShareAcrossIsolates } from '../music/share-limiter'
 import { readMusicObjectStream, requireMusicStorage } from '../music/storage'
@@ -28,6 +30,7 @@ const COVER_MIME_BY_EXTENSION: Record<string, string> = {
 export const musicSharePublicRoutes = new Hono<AppBindings>()
 
 const PUBLIC_SHARE_LIMIT = 120
+const PUBLIC_SHARE_IP_LIMIT = 300
 const PUBLIC_SHARE_WINDOW_MS = 60_000
 const PUBLIC_SHARE_MESSAGE = 'Too many requests for this shared playlist. Try again in a minute.'
 const publicShareBudget = createMinuteBudget(PUBLIC_SHARE_LIMIT, PUBLIC_SHARE_MESSAGE)
@@ -36,25 +39,25 @@ async function meterPublicShare(
   c: Context<AppBindings>,
   next: () => Promise<void>,
 ): Promise<void> {
-  // A public slug has no session to meter; the caller address plus the slug keeps one hot link from
-  // spending the deployment's D1 budget without making the same visitor's other links share a bucket.
-  const ip = c.req.header('cf-connecting-ip') ?? c.req.header('x-forwarded-for')?.split(',', 1)[0]?.trim() ?? 'anonymous'
+  const ip = requestClientIp(c)
   const slug = /\/playlists\/([^/]+)/.exec(c.req.path)?.[1]
     ?? c.req.path.split('/').filter(Boolean).at(-1)
     ?? 'index'
-  const key = `${ip}:${slug}`
-  const shared = await meterPublicShareAcrossIsolates(c.env, key, PUBLIC_SHARE_LIMIT, PUBLIC_SHARE_WINDOW_MS)
-  if (shared) {
-    if (!shared.allowed) {
-      throw new ApiError(429, 'too_many_attempts', PUBLIC_SHARE_MESSAGE, {
-        retryAfter: shared.retryAfter,
-      })
+  const slugKey = await sha256Hex(slug)
+  const enforce = async (key: string, limit: number): Promise<void> => {
+    const shared = await meterPublicShareAcrossIsolates(c.env, key, limit, PUBLIC_SHARE_WINDOW_MS)
+    if (shared) {
+      if (!shared.allowed) {
+        throw new ApiError(429, 'too_many_attempts', PUBLIC_SHARE_MESSAGE, {
+          retryAfter: shared.retryAfter,
+        })
+      }
+      return
     }
-  } else {
-    // A deployment without the binding, or a limiter that could not answer, keeps the old
-    // per-isolate brake rather than failing the link outright.
     publicShareBudget(key)
   }
+  await enforce(`ip:${ip}`, PUBLIC_SHARE_IP_LIMIT)
+  await enforce(`link:${ip}:${slugKey}`, PUBLIC_SHARE_LIMIT)
   await next()
 }
 

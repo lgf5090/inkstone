@@ -141,6 +141,21 @@ describe('snippet CRUD', () => {
     expect((await json<WebsshSnippetListResponse>(await call('GET', '/api/webssh/snippets'))).total).toBe(0)
   })
 
+  it('keeps omitted title and command fields on PATCH', async () => {
+    const snippet = await createSnippet({ description: 'keep me', tags: ['ops'], shell: 'bash' })
+    const response = await call('PATCH', `/api/webssh/snippets/${snippet.id}`, { body: { favorite: true } })
+    expect(response.status).toBe(200)
+    const updated = (await json<{ snippet: WebsshSnippet }>(response)).snippet
+    expect(updated).toMatchObject({
+      title: snippet.title,
+      command: snippet.command,
+      description: 'keep me',
+      tags: ['ops'],
+      shell: 'bash',
+      favorite: true,
+    })
+  })
+
   it('never returns or mutates another account\'s snippet', async () => {
     const snippet = await createSnippet()
     for (const [method, path, body] of [
@@ -216,6 +231,50 @@ describe('host import', () => {
 
     const hosts = await json<{ items: WebsshHost[] }>(await call('GET', '/api/webssh/hosts'))
     expect(hosts.items).toHaveLength(2)
+  })
+
+  it('rolls back the whole batch when one imported host fails', async () => {
+    sqlite.exec(`
+      CREATE TRIGGER fail_webssh_import BEFORE INSERT ON webssh_hosts
+      WHEN NEW.name = 'boom'
+      BEGIN SELECT RAISE(ABORT, 'forced import failure'); END;
+    `)
+    const response = await call('POST', '/api/webssh/imports', {
+      body: { hosts: [
+        { name: 'good', host: '192.0.2.1', port: 22, username: 'root' },
+        { name: 'boom', host: '192.0.2.2', port: 22, username: 'root' },
+      ] },
+    })
+    sqlite.exec('DROP TRIGGER fail_webssh_import')
+    expect(response.status).toBe(500)
+    expect((sqlite.prepare('SELECT COUNT(*) AS n FROM webssh_hosts').get() as { n: number }).n).toBe(0)
+  })
+
+  it('neutralizes CSV formulas and round-trips CSV and ssh-config exports', async () => {
+    const formulaName = '=HYPERLINK("https://example.com","open")'
+    const imported = await json<WebsshImportCommitResult>(await call('POST', '/api/webssh/imports', {
+      body: { hosts: [{
+        name: formulaName, host: 'web.example.com', port: 2222, username: 'deploy', tags: ['prod', 'web'], provider: 'aws',
+      }] },
+    }))
+    expect(imported.created).toHaveLength(1)
+
+    const csvText = await (await call('GET', '/api/webssh/hosts/export?format=csv')).text()
+    expect(csvText).toContain(`"'${formulaName.replace(/"/g, '""')}"`)
+    const csvPreview = await json<WebsshImportPreview>(await call('POST', '/api/webssh/imports/preview', {
+      body: { format: 'csv', content: csvText },
+    }))
+    expect(csvPreview.candidates[0]).toMatchObject({
+      name: formulaName, host: 'web.example.com', port: 2222, username: 'deploy', tags: ['prod', 'web'], provider: 'aws',
+    })
+
+    const configText = await (await call('GET', '/api/webssh/hosts/export')).text()
+    const configPreview = await json<WebsshImportPreview>(await call('POST', '/api/webssh/imports/preview', {
+      body: { format: 'ssh-config', content: configText },
+    }))
+    expect(configPreview.candidates[0]).toMatchObject({
+      host: 'web.example.com', port: 2222, username: 'deploy', tags: ['prod', 'web'], provider: 'aws',
+    })
   })
 
   it('previews CSV with a header, quoted fields and tags', async () => {

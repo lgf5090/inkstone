@@ -85,12 +85,16 @@ export interface FakeSftpOptions {
   directoryEntries?: SFTPDirEntry[]
   posixRename?: boolean
   capabilities?: { lstat?: boolean; fstat?: boolean; setstat?: boolean; fsetstat?: boolean }
+  failRename?: boolean
 }
 
 export class FakeSftpServer {
   readonly requestTypes: number[] = []
   readonly writes: Array<{ offset: number; length: number }> = []
   readonly mutations: Array<{ type: number; path?: string }> = []
+  readonly opens: string[] = []
+  readonly removes: string[] = []
+  readonly renames: Array<{ from: string; to: string; overwrite: boolean }> = []
   private client: SFTPClient | null = null
   private readDirCalls = 0
   private readonly options: Required<Pick<FakeSftpOptions, 'canonicalPath' | 'posixRename'>> & FakeSftpOptions
@@ -170,6 +174,7 @@ export class FakeSftpServer {
         this.send(join([typeByte(SFTP_PACKET_TYPES.ATTRS), uint32(id), attrs(this.options.fileAttrs ?? { size: 12, permissions: 0o100644, mtime: 99 })]))
         return
       case SFTP_PACKET_TYPES.OPEN:
+        this.opens.push(parseFirstString(body))
         this.send(join([typeByte(SFTP_PACKET_TYPES.HANDLE), uint32(id), sshString('file-handle')]))
         return
       case SFTP_PACKET_TYPES.READ: {
@@ -197,18 +202,34 @@ export class FakeSftpServer {
       case SFTP_PACKET_TYPES.MKDIR:
       case SFTP_PACKET_TYPES.REMOVE:
       case SFTP_PACKET_TYPES.RMDIR:
-      case SFTP_PACKET_TYPES.RENAME:
+        if (type === SFTP_PACKET_TYPES.REMOVE) this.removes.push(parseFirstString(body))
         this.mutations.push({ type, path: parseFirstString(body) })
         this.send(status(id, SFTP_STATUS.OK))
         return
+      case SFTP_PACKET_TYPES.RENAME: {
+        const from = parseFirstString(body)
+        const to = parseSecondString(body)
+        this.renames.push({ from, to, overwrite: false })
+        this.mutations.push({ type, path: from })
+        this.send(status(id, SFTP_STATUS.OK))
+        return
+      }
       case SFTP_PACKET_TYPES.CLOSE:
         this.send(status(id, SFTP_STATUS.OK))
         return
       case SFTP_PACKET_TYPES.EXTENDED: {
         const extension = parseFirstString(body)
         if (extension === 'posix-rename@openssh.com' && this.options.posixRename) {
-          this.mutations.push({ type, path: parseSecondString(body) })
-          this.send(status(id, SFTP_STATUS.OK))
+          const first = stringAt(body, 5)
+          const from = first.value
+          const to = stringAt(body, first.next).value
+          this.mutations.push({ type, path: from })
+          if (this.options.failRename) {
+            this.send(status(id, SFTP_STATUS.FAILURE, 'rename failed'))
+          } else {
+            this.renames.push({ from, to, overwrite: true })
+            this.send(status(id, SFTP_STATUS.OK))
+          }
         } else {
           this.send(status(id, SFTP_STATUS.OP_UNSUPPORTED, 'unsupported extension'))
         }

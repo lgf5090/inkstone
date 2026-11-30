@@ -27,15 +27,16 @@ import { copyText } from '../../lib/clipboard'
 import { useMediaQuery } from '../../lib/hooks'
 import { useUi } from '../../store/ui'
 import { Button, IconButton, Spinner } from '../../components/primitives'
-import { Modal, Tooltip, useEscape, useLockScroll } from '../../components/overlay'
-import { commandFromPromptLine, detectCommandRisk, type CommandRiskMatch, type CommandRiskResult } from './command-risk'
+import { Field, Input } from '../../components/form'
+import { Modal, Tooltip, confirm, useDialogFocus, useDialogInert, useEscape, useLockScroll } from '../../components/overlay'
+import { assessInput, commandFromPromptLine, detectCommandRisk, stripInputSequences, type CommandRiskMatch, type CommandRiskResult } from './command-risk'
 import type { WebsshAiTerminalSource } from './WebsshAiPanel'
 import { MobileKeyBar } from './MobileKeyBar'
 import type { WebsshAppearance } from './appearance'
-import { resolveTerminalTheme } from './terminal-themes'
+import { TERMINAL_SEARCH_DECORATIONS, resolveTerminalTheme } from './terminal-themes'
 import { TerminalSearchBar } from './TerminalSearchBar'
 import type { TerminalSettings } from './prefs'
-import type { TerminalTransportFactory } from './transport/types'
+import type { TerminalAuthChallenge, TerminalHostKeyRequest, TerminalTransportFactory } from './transport/types'
 import { MAX_RECONNECT_ATTEMPTS } from './session-retry'
 import { useTerminalSession, type TerminalSessionPhase } from './use-terminal-session'
 import { useXterm, type XtermController } from './use-xterm'
@@ -52,27 +53,6 @@ export interface TerminalPaneController {
   send: (text: string) => boolean
   isOpen: () => boolean
 }
-
-const SEARCH_DECORATIONS_DARK = {
-  matchBackground: '#3a2f28',
-  matchBorder: '#6b5749',
-  matchOverviewRuler: '#e0664a',
-  activeMatchBackground: '#e0664a',
-  activeMatchBorder: '#f08a78',
-  activeMatchColorOverviewRuler: '#e0664a',
-}
-
-const SEARCH_DECORATIONS_LIGHT = {
-  matchBackground: '#f3e2d9',
-  matchBorder: '#d8b9a8',
-  matchOverviewRuler: '#bb4430',
-  activeMatchBackground: '#bb4430',
-  activeMatchBorder: '#a33327',
-  activeMatchColorOverviewRuler: '#bb4430',
-}
-
-/** Keys arrive as raw escape sequences; the line tracker only wants the printable tail. */
-const INPUT_ESCAPE = /\x1b(?:\][^\x07]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])/g
 
 const PHASE_TONE: Record<TerminalSessionPhase, string> = {
   connecting: 'text-[var(--warning)]',
@@ -124,7 +104,8 @@ export function TerminalPane({
   insertRequest?: { text: string; token: number } | null
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null)
-  const writeRef = useRef<(data: string) => void>(() => {})
+  const paneRef = useRef<HTMLDivElement | null>(null)
+  const writeRef = useRef<(data: string, callback?: () => void) => void>(() => {})
   const apiRef = useRef<XtermController | null>(null)
   const insertTokenRef = useRef(0)
   const cwdRef = useRef(homePath)
@@ -142,7 +123,12 @@ export function TerminalPane({
   const [searchRegex, setSearchRegex] = useState(false)
   const [searchResults, setSearchResults] = useState({ resultIndex: -1, resultCount: 0 })
   const [riskNotice, setRiskNotice] = useState<CommandRiskResult>({ level: 'safe', matches: [] })
-  const [pendingDanger, setPendingDanger] = useState<{ command: string; matches: CommandRiskMatch[] } | null>(null)
+  const [pendingDanger, setPendingDanger] = useState<{ command: string; matches: CommandRiskMatch[]; sendOnConfirm: string } | null>(null)
+  const [hostKeyRequest, setHostKeyRequest] = useState<TerminalHostKeyRequest | null>(null)
+  const hostKeyResolverRef = useRef<((accepted: boolean) => void) | null>(null)
+  const [authChallenge, setAuthChallenge] = useState<TerminalAuthChallenge | null>(null)
+  const [authResponses, setAuthResponses] = useState<string[]>([])
+  const authResolverRef = useRef<((responses: string[]) => void) | null>(null)
 
   const coarsePointer = useMediaQuery('(pointer: coarse)')
   const narrow = useMediaQuery('(max-width: 767px)')
@@ -151,29 +137,81 @@ export function TerminalPane({
 
   useEscape(fullscreen, () => setFullscreen(false))
   useLockScroll(fullscreen)
+  useDialogFocus(fullscreen, paneRef)
+  useDialogInert(fullscreen, paneRef)
 
   const theme = useMemo(
     () => resolveTerminalTheme(settings.theme, isDark, appearance.terminalColors, appearance.surfaceOpacity),
     [settings.theme, isDark, appearance.terminalColors, appearance.surfaceOpacity],
   )
 
+  const requestHostKey = (request: TerminalHostKeyRequest): Promise<boolean> => {
+    hostKeyResolverRef.current?.(false)
+    return new Promise((resolve) => {
+      hostKeyResolverRef.current = resolve
+      setHostKeyRequest(request)
+    })
+  }
+
+  const settleHostKey = (accepted: boolean) => {
+    hostKeyResolverRef.current?.(accepted)
+    hostKeyResolverRef.current = null
+    setHostKeyRequest(null)
+    apiRef.current?.focus()
+  }
+
+  const requestAuthChallenge = (challenge: TerminalAuthChallenge): Promise<string[]> => {
+    authResolverRef.current?.([])
+    return new Promise((resolve) => {
+      authResolverRef.current = resolve
+      setAuthResponses(challenge.prompts.map(() => ''))
+      setAuthChallenge(challenge)
+    })
+  }
+
+  const settleAuthChallenge = (responses: string[] | null) => {
+    authResolverRef.current?.(responses ?? [])
+    authResolverRef.current = null
+    setAuthChallenge(null)
+    setAuthResponses([])
+    apiRef.current?.focus()
+  }
+
+  useEffect(() => () => {
+    hostKeyResolverRef.current?.(false)
+    authResolverRef.current?.([])
+  }, [])
+
   const connection = useTerminalSession({
     createTransport,
     initialCols: dimensions.cols,
     initialRows: dimensions.rows,
-    onOutput: (data) => {
+    onOutput: (data, ack) => {
       const oscPath = parseOsc7Path(data)
       if (oscPath) {
         cwdRef.current = oscPath
         onCwd?.(oscPath)
       }
-      writeRef.current(data)
+      writeRef.current(data, ack)
       // The last command's output is what a diagnosis needs; keep a bounded tail so a noisy build
       // cannot grow the buffer without limit.
       outputSinceCommandRef.current = (outputSinceCommandRef.current + data).slice(-20000)
     },
     onSessionId,
+    onHostKey: requestHostKey,
+    onAuthChallenge: requestAuthChallenge,
   })
+
+  useEffect(() => {
+    if (connection.phase !== 'closed' && connection.phase !== 'failed') return
+    hostKeyResolverRef.current?.(false)
+    authResolverRef.current?.([])
+    hostKeyResolverRef.current = null
+    authResolverRef.current = null
+    setHostKeyRequest(null)
+    setAuthChallenge(null)
+    setAuthResponses([])
+  }, [connection.phase])
 
   /**
    * Typed input, with the line tracker, the cwd tracker and the danger gate on the way through.
@@ -185,7 +223,7 @@ export function TerminalPane({
   const handleInput = (data: string) => {
     if (pendingDanger) return
     const updateLine = (chunk: string) => {
-      for (const char of chunk.replace(INPUT_ESCAPE, '')) {
+      for (const char of stripInputSequences(chunk)) {
         if (char === '\x7f') inputLineRef.current = inputLineRef.current.slice(0, -1)
         else if (char === '\x15' || char === '\x03') inputLineRef.current = ''
         else if (char >= ' ' && char !== '\x7f') inputLineRef.current += char
@@ -204,27 +242,30 @@ export function TerminalPane({
     // The visible line also carries a command recalled from history, which the tracker never saw.
     const visible = commandFromPromptLine(apiRef.current?.getCurrentLine() ?? '')
     const command = visible.length >= typed.length ? visible : typed
+    const pieces = data.split(/(\r\n|\r|\n)/)
+    const submitted = [command, ...pieces.filter((_, index) => index % 2 === 0).slice(1)]
+    const assessment = assessInput(submitted.join('\n'))
+    const dangerous = assessment.dangerousLines[0]
     const nextPath = resolveCdCommand(command, cwdRef.current, homePath)
     if (nextPath) {
       cwdRef.current = nextPath
       onCwd?.(nextPath)
     }
-    if (!command) {
+    if (dangerous) {
+      const dangerousIndex = dangerous.lineNumber - 1
+      const beforeDanger = dangerousIndex === 0
+        ? data.slice(0, enterAt)
+        : pieces.slice(0, dangerousIndex * 2).join('')
+      if (beforeDanger) connection.send(beforeDanger)
       inputLineRef.current = ''
+      lastCommandRef.current = dangerous.command
       outputSinceCommandRef.current = ''
-      connection.send(data)
-      return
-    }
-
-    const risk = detectCommandRisk(command)
-    if (risk.level === 'danger') {
-      const beforeEnter = data.slice(0, enterAt)
-      if (beforeEnter) connection.send(beforeEnter)
-      inputLineRef.current = ''
-      lastCommandRef.current = command
-      outputSinceCommandRef.current = ''
-      setRiskNotice(risk)
-      setPendingDanger({ command, matches: risk.matches })
+      setRiskNotice(dangerous.risk)
+      setPendingDanger({
+        command: dangerous.command,
+        matches: dangerous.risk.matches,
+        sendOnConfirm: dangerousIndex === 0 ? '\r' : `${dangerous.command}\r`,
+      })
       return
     }
 
@@ -297,7 +338,7 @@ export function TerminalPane({
     caseSensitive: searchCaseSensitive,
     regex: searchRegex,
     incremental: true,
-    decorations: isDark ? SEARCH_DECORATIONS_DARK : SEARCH_DECORATIONS_LIGHT,
+    decorations: isDark ? TERMINAL_SEARCH_DECORATIONS.dark : TERMINAL_SEARCH_DECORATIONS.light,
   })
 
   const find = (direction: 'next' | 'previous') => {
@@ -357,6 +398,11 @@ export function TerminalPane({
     onClearRequest: clearTerminal,
     onSearchRequest: () => setSearchOpen(true),
     onFullscreenRequest: () => setFullscreen((value) => !value),
+    onLinkRequest: (url) => {
+      void confirm({ title: url, confirmLabel: t('common.open') }).then((approved) => {
+        if (approved) window.open(url, '_blank', 'noopener,noreferrer')
+      })
+    },
     onSearchResults: (event: ISearchResultChangeEvent) => setSearchResults(event),
   })
   writeRef.current = xterm.write
@@ -394,7 +440,7 @@ export function TerminalPane({
       caseSensitive: searchCaseSensitive,
       regex: searchRegex,
       incremental: true,
-      decorations: isDark ? SEARCH_DECORATIONS_DARK : SEARCH_DECORATIONS_LIGHT,
+      decorations: isDark ? TERMINAL_SEARCH_DECORATIONS.dark : TERMINAL_SEARCH_DECORATIONS.light,
     })
   }, [searchOpen, searchTerm, searchCaseSensitive, searchRegex, isDark])
 
@@ -408,7 +454,15 @@ export function TerminalPane({
   }, [fullscreen])
 
   useEffect(() => {
-    if (!active) setFullscreen(false)
+    if (!active) {
+      setFullscreen(false)
+      return
+    }
+    const frame = requestAnimationFrame(() => {
+      apiRef.current?.fit()
+      apiRef.current?.focus()
+    })
+    return () => cancelAnimationFrame(frame)
   }, [active])
 
   /**
@@ -470,6 +524,7 @@ export function TerminalPane({
 
   return (
     <div
+      ref={paneRef}
       role={fullscreen ? 'dialog' : 'tabpanel'}
       id={`${panelId}-panel-${session.id}`}
       aria-modal={fullscreen || undefined}
@@ -477,12 +532,12 @@ export function TerminalPane({
       aria-labelledby={fullscreen ? undefined : `${panelId}-tab-${session.id}`}
       aria-hidden={!active}
       className={cn(
-        'flex min-h-0 flex-col',
+        'flex min-h-0 min-w-0 flex-col overflow-hidden',
         fullscreen
           ? 'fixed inset-0 z-[var(--z-top)] bg-[var(--bg-base)]'
           : cn('absolute inset-0', appearance.background ? 'bg-transparent' : 'bg-[var(--bg-editor)]'),
         active || fullscreen ? 'visible' : 'pointer-events-none invisible',
-        !fullscreen && active && 'z-10',
+        !fullscreen && active && 'z-[var(--z-menu)]',
       )}
     >
       {banner()}
@@ -533,7 +588,10 @@ export function TerminalPane({
         {t('webssh.terminal.hint')}
       </p>
       {showKeys && (
-        <MobileKeyBar disabled={connection.phase !== 'open'} onKey={(data) => apiRef.current?.input(data)} />
+        <MobileKeyBar disabled={connection.phase !== 'open'} onKey={(data) => {
+          apiRef.current?.input(data)
+          apiRef.current?.focus()
+        }} />
       )}
       <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-t border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1">
         <span
@@ -615,6 +673,73 @@ export function TerminalPane({
         </div>
       </div>
       <Modal
+        open={authChallenge !== null}
+        onClose={() => settleAuthChallenge(null)}
+        title={t('webssh.auth.title')}
+        description={t('webssh.auth.description')}
+        width={520}
+        footer={
+          <>
+            <Button variant="ghost" data-autofocus onClick={() => settleAuthChallenge(null)}>
+              {t('webssh.actions.cancel')}
+            </Button>
+            <Button variant="primary" onClick={() => settleAuthChallenge(authResponses)}>
+              {t('webssh.auth.submit')}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          {authChallenge?.name && <p className="text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">{authChallenge.name}</p>}
+          {authChallenge?.instruction && <p className="whitespace-pre-wrap text-[length:var(--text-12-5)] text-[var(--text-secondary)]">{authChallenge.instruction}</p>}
+          {authChallenge?.prompts.map((prompt, index) => (
+            <Field key={`${index}-${prompt.text}`} label={prompt.text || t('webssh.auth.prompt', { index: index + 1 })}>
+              <Input
+                type={prompt.echo ? 'text' : 'password'}
+                value={authResponses[index] ?? ''}
+                maxLength={4096}
+                autoComplete="off"
+                onChange={(event) => setAuthResponses((current) => current.map((value, position) => position === index ? event.target.value : value))}
+              />
+            </Field>
+          ))}
+        </div>
+      </Modal>
+      <Modal
+        open={hostKeyRequest !== null}
+        onClose={() => settleHostKey(false)}
+        title={t('webssh.fingerprint.title')}
+        description={t('webssh.fingerprint.description')}
+        width={540}
+        footer={
+          <>
+            <Button variant="ghost" data-autofocus onClick={() => settleHostKey(false)}>
+              {t('webssh.actions.cancel')}
+            </Button>
+            <Button variant="primary" onClick={() => settleHostKey(true)}>
+              {t('webssh.fingerprint.trust')}
+            </Button>
+          </>
+        }
+      >
+        <dl className="space-y-3 text-[length:var(--text-12-5)]">
+          <div>
+            <dt className="text-[var(--text-tertiary)]">{t('webssh.fingerprint.algorithm')}</dt>
+            <dd className="font-mono text-[var(--text-primary)]">{hostKeyRequest?.keyType}</dd>
+          </div>
+          <div>
+            <dt className="text-[var(--text-tertiary)]">{t('webssh.fingerprint.value')}</dt>
+            <dd className="break-all font-mono text-[var(--text-primary)]">{hostKeyRequest?.fingerprint}</dd>
+          </div>
+          {hostKeyRequest?.expectedFingerprint && (
+            <div>
+              <dt className="text-[var(--text-tertiary)]">{t('webssh.fingerprint.trusted_fingerprint', { fingerprint: '' })}</dt>
+              <dd className="break-all font-mono text-[var(--text-danger)]">{hostKeyRequest.expectedFingerprint}</dd>
+            </div>
+          )}
+        </dl>
+      </Modal>
+      <Modal
         open={pendingDanger !== null}
         onClose={() => {
           setPendingDanger(null)
@@ -638,7 +763,7 @@ export function TerminalPane({
             <Button
               variant="danger"
               onClick={() => {
-                connection.send('\r')
+                if (pendingDanger) connection.send(pendingDanger.sendOnConfirm)
                 setPendingDanger(null)
                 setRiskNotice({ level: 'safe', matches: [] })
                 apiRef.current?.focus()

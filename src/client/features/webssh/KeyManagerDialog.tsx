@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Download, Trash2 } from 'lucide-react'
 import type { WebsshKey } from '@shared/webssh/types'
 import { Button, IconButton } from '../../components/primitives'
@@ -33,6 +33,15 @@ export function KeyManagerDialog({ open, onClose, keys, onChanged }: {
   const [passphrase, setPassphrase] = useState('')
   const [importing, setImporting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!open) {
+      setLabel('')
+      setPrivateKey('')
+      setPassphrase('')
+      setError(null)
+    }
+  }, [open])
 
   const importKey = async () => {
     setImporting(true)

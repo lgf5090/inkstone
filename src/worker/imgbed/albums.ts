@@ -9,6 +9,7 @@ export interface ImgbedAlbum {
   id: string
   name: string
   description: string
+  coverFileId: string | null
   fileCount: number
   hasPublicShare: boolean
   shareHasPassword: boolean
@@ -20,12 +21,14 @@ export interface ImgbedAlbum {
 export interface ResolvedImgbedAlbumShare extends ShareAccessRecord {
   name: string
   description: string
+  coverFileId: string | null
 }
 
 interface AlbumRow {
   id: string
   name: string
   description: string
+  cover_file_id: string | null
   share_token_hash: string | null
   share_password_hash: string
   share_expires_at: number | null
@@ -42,6 +45,7 @@ function toAlbum(row: AlbumRow, now = Date.now()): ImgbedAlbum {
     id: row.id,
     name: row.name,
     description: row.description,
+    coverFileId: row.cover_file_id,
     fileCount: Number(row.file_count ?? 0),
     hasPublicShare: active,
     shareHasPassword: active && Boolean(row.share_password_hash),
@@ -73,7 +77,7 @@ export async function createAlbum(db: D1Database, name: string, description: str
   await db.prepare(
     'INSERT INTO imgbed_albums (id, name, description, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)',
   ).bind(id, name, description, now).run()
-  return { id, name, description, fileCount: 0, hasPublicShare: false, shareHasPassword: false, shareExpiresAt: null, createdAt: now, updatedAt: now }
+  return { id, name, description, coverFileId: null, fileCount: 0, hasPublicShare: false, shareHasPassword: false, shareExpiresAt: null, createdAt: now, updatedAt: now }
 }
 
 export async function updateAlbum(
@@ -102,8 +106,8 @@ export async function deleteAlbum(db: D1Database, id: string): Promise<boolean> 
 export async function addAlbumFiles(db: D1Database, albumId: string, fileIds: readonly string[]): Promise<number> {
   const now = Date.now()
   const statements = [...new Set(fileIds)].map((fileId) => db.prepare(
-    `INSERT OR IGNORE INTO imgbed_album_files (album_id, file_id, created_at)
-     SELECT ?1, ?2, ?3
+    `INSERT OR IGNORE INTO imgbed_album_files (album_id, file_id, created_at, position)
+     SELECT ?1, ?2, ?3, (SELECT COALESCE(MAX(position), -1) + 1 FROM imgbed_album_files WHERE album_id = ?1)
       WHERE EXISTS (SELECT 1 FROM imgbed_files WHERE id = ?2)
         AND (SELECT COUNT(*) FROM imgbed_album_files WHERE album_id = ?1) < ?4`,
   ).bind(albumId, fileId, now, IMGBED_ALBUM_FILE_LIMIT))
@@ -122,16 +126,42 @@ export async function removeAlbumFiles(db: D1Database, albumId: string, fileIds:
   const statements = unique.map((fileId) => db.prepare(
     'DELETE FROM imgbed_album_files WHERE album_id = ?1 AND file_id = ?2',
   ).bind(albumId, fileId))
+  const album = await db.prepare('SELECT cover_file_id FROM imgbed_albums WHERE id = ?1').bind(albumId).first<{ cover_file_id: string | null }>()
+  const clearCover = album?.cover_file_id !== null && unique.includes(album?.cover_file_id ?? '')
   const results = await db.batch([
     ...statements,
+    ...(clearCover ? [db.prepare('UPDATE imgbed_albums SET cover_file_id = NULL WHERE id = ?1').bind(albumId)] : []),
     db.prepare('UPDATE imgbed_albums SET updated_at = ?2 WHERE id = ?1').bind(albumId, now),
   ])
   return results.slice(0, statements.length).reduce((sum, result) => sum + (result.meta.changes ?? 0), 0)
 }
 
+export async function reorderAlbumFiles(db: D1Database, albumId: string, fileIds: readonly string[]): Promise<boolean> {
+  const unique = [...new Set(fileIds)]
+  if (unique.length > IMGBED_ALBUM_FILE_LIMIT) return false
+  const current = await getAlbumFileIds(db, albumId)
+  if (current.length !== unique.length || current.some((id) => !unique.includes(id))) return false
+  const now = Date.now()
+  const results = await db.batch([
+    ...unique.map((fileId, index) => db.prepare(
+      'UPDATE imgbed_album_files SET position = ?3 WHERE album_id = ?1 AND file_id = ?2',
+    ).bind(albumId, fileId, index)),
+    db.prepare('UPDATE imgbed_albums SET updated_at = ?2 WHERE id = ?1').bind(albumId, now),
+  ])
+  return results.slice(0, unique.length).every((result) => (result.meta.changes ?? 0) === 1)
+}
+
+export async function setAlbumCover(db: D1Database, albumId: string, fileId: string | null): Promise<boolean> {
+  if (fileId !== null && !await isFileInAlbum(db, albumId, fileId)) return false
+  const result = await db.prepare(
+    'UPDATE imgbed_albums SET cover_file_id = ?2, updated_at = ?3 WHERE id = ?1',
+  ).bind(albumId, fileId, Date.now()).run()
+  return (result.meta.changes ?? 0) > 0
+}
+
 export async function getAlbumFileIds(db: D1Database, albumId: string): Promise<string[]> {
   const { results } = await db.prepare(
-    'SELECT file_id FROM imgbed_album_files WHERE album_id = ?1 ORDER BY created_at, file_id',
+    'SELECT file_id FROM imgbed_album_files WHERE album_id = ?1 ORDER BY position, created_at, file_id',
   ).bind(albumId).all<{ file_id: string }>()
   return (results ?? []).map((row) => row.file_id)
 }
@@ -166,6 +196,15 @@ export async function createAlbumShare(
   return token
 }
 
+export async function rotateAlbumShare(db: D1Database, albumId: string): Promise<string | null> {
+  const row = await db.prepare('SELECT share_token_hash, share_password_hash, share_expires_at FROM imgbed_albums WHERE id = ?1 AND share_token_hash IS NOT NULL AND share_revoked_at IS NULL').bind(albumId).first<AlbumRow>()
+  if (!row?.share_token_hash) return null
+  const token = newShareToken()
+  const tokenHash = await shareTokenHash(token)
+  const result = await db.prepare('UPDATE imgbed_albums SET share_token_hash = ?2, updated_at = ?3 WHERE id = ?1 AND share_token_hash = ?4').bind(albumId, tokenHash, Date.now(), row.share_token_hash).run()
+  return (result.meta.changes ?? 0) > 0 ? token : null
+}
+
 export async function revokeAlbumShare(db: D1Database, albumId: string): Promise<boolean> {
   const result = await db.prepare(
     `UPDATE imgbed_albums
@@ -180,7 +219,7 @@ export async function resolveAlbumShare(db: D1Database, token: string): Promise<
   const tokenHash = await shareTokenHash(token)
   const row = await db.prepare(
     `SELECT id, share_token_hash, share_password_hash, share_expires_at, share_revoked_at,
-            name, description, created_at, updated_at
+            name, description, cover_file_id, created_at, updated_at
        FROM imgbed_albums WHERE share_token_hash = ?1`,
   ).bind(tokenHash).first<AlbumRow>()
   if (!row || !row.share_token_hash) return null
@@ -192,6 +231,7 @@ export async function resolveAlbumShare(db: D1Database, token: string): Promise<
     revokedAt: row.share_revoked_at,
     name: row.name,
     description: row.description,
+    coverFileId: row.cover_file_id,
   }
   return shareIsValid(share) ? share : null
 }

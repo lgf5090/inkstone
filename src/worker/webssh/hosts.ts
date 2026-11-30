@@ -723,7 +723,7 @@ export class WebsshHostsStore extends WebsshStore {
    * Applies one action to many hosts. Every statement carries the owner id, so a forged id in the
    * payload is skipped rather than touched; `skipped` tells the caller how many were left out.
    */
-  async batch(input: WebsshHostBatchInput): Promise<WebsshHostBatchResult> {
+  async applyBatch(input: WebsshHostBatchInput): Promise<WebsshHostBatchResult> {
     const ids = [...new Set(input.ids)].filter((id) => isValidId(id)).slice(0, 100)
     if (ids.length === 0) return { affected: 0, skipped: input.ids.length }
     const found: Array<{ id: string; tags: string }> = []

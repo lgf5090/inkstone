@@ -9,6 +9,12 @@ function fakeState(): DurableObjectState {
     storage: {
       async get(key: string) { return values.get(key) },
       async put(key: string, value: unknown) { values.set(key, value) },
+      async transaction<T>(run: (tx: { get: <V>(key: string) => Promise<V | undefined>; put: (key: string, value: unknown) => Promise<void> }) => Promise<T>): Promise<T> {
+        return await run({
+          get: async <V>(key: string) => values.get(key) as V | undefined,
+          put: async (key: string, value: unknown) => { values.set(key, value) },
+        })
+      },
     },
     async blockConcurrencyWhile<T>(run: () => Promise<T>): Promise<T> { return await run() },
   } as unknown as DurableObjectState

@@ -15,6 +15,71 @@ export interface PlaylistImportResult {
   playlist: MusicPlaylist
   imported: number
   truncated: boolean
+  skipped?: number
+}
+
+export interface PlaylistTextEntry {
+  title: string
+  artist: string
+}
+
+export function parsePlaylistText(input: string, limit = 200): PlaylistTextEntry[] {
+  const entries: PlaylistTextEntry[] = []
+  for (const raw of input.split(/\r?\n/)) {
+    const line = raw.trim().replace(/^(?:\[\d+\]|\d+[.\u3001)\uff09])\s*/, '')
+    if (!line || line.startsWith('#')) continue
+    const [titlePart, artistPart] = line.split(/\s+(?:-|—|–|\t)\s+|\t+/, 2)
+    const title = titlePart?.trim() ?? ''
+    if (!title) continue
+    entries.push({ title, artist: artistPart?.trim() ?? '' })
+    if (entries.length >= limit) break
+  }
+  return entries
+}
+
+function normalized(value: string): string {
+  return value.trim().toLocaleLowerCase()
+}
+
+export async function importPlaylistText(
+  input: string,
+  fallbackName: string,
+): Promise<PlaylistImportResult> {
+  const entries = parsePlaylistText(input)
+  if (entries.length === 0) throw new PlaylistImportError('empty')
+  const playlist = await musicApi.createPlaylist(fallbackName)
+  const seen = new Set<string>()
+  let imported = 0
+  let skipped = 0
+  try {
+    for (const entry of entries) {
+      const answer = await musicApi.search('song', `${entry.title} ${entry.artist}`.trim(), 1, 10)
+      const match = answer.tracks.find((track) => {
+        if (normalized(track.title) !== normalized(entry.title)) return false
+        return !entry.artist || track.artists.some((artist) => normalized(artist.name).includes(normalized(entry.artist)))
+      })
+      if (!match) {
+        skipped += 1
+        continue
+      }
+      if (seen.has(match.id)) continue
+      seen.add(match.id)
+      await musicApi.addPlaylistItems(playlist.id, [match])
+      imported += 1
+    }
+  } catch (error) {
+    try {
+      await musicApi.deletePlaylist(playlist.id)
+    } catch (rollbackError) {
+      console.warn('[inkstone] A half-imported text playlist could not be removed:', rollbackError)
+    }
+    throw error
+  }
+  if (imported === 0) {
+    await musicApi.deletePlaylist(playlist.id)
+    throw new PlaylistImportError('empty')
+  }
+  return { playlist, imported, truncated: false, skipped }
 }
 
 /** A share link, a playlist URL or a bare id; only the digits become the provider id. */
@@ -67,7 +132,8 @@ export async function importNeteasePlaylist(
     // itself fails the original error still names the failure the reader can act on.
     try {
       await musicApi.deletePlaylist(playlist.id)
-    } catch {
+    } catch (rollbackError) {
+      console.warn('[inkstone] A half-imported music playlist could not be removed:', rollbackError)
       // Best-effort rollback; the server may already have removed it or be unreachable.
     }
     throw error

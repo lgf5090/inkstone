@@ -7,9 +7,11 @@
  * affordable on a 300 MB upload.
  */
 import {
+  MUSIC_COVER_EXTENSION_BY_MIME,
   MUSIC_FORMAT_EXTENSIONS,
   formatFromFilename,
   isMusicFormat,
+  normalizeMusicCoverMime,
   type MusicFormat,
 } from '@shared/music/constants'
 import { truncateText } from '@shared/text-utils'
@@ -30,15 +32,9 @@ const MAX_ARTISTS = 20
 const MAX_ALBUM_CHARS = 300
 const MAX_DURATION_MS = 24 * 60 * 60 * 1000
 const MAX_BITRATE = 2_000_000
+const MAX_GAIN_DB = 60
+const MAX_PEAK = 4
 const MAX_FILENAME_CHARS = 180
-
-const COVER_EXTENSIONS: Record<string, string> = {
-  'image/png': 'png',
-  'image/jpeg': 'jpg',
-  'image/gif': 'gif',
-  'image/webp': 'webp',
-  'image/avif': 'avif',
-}
 
 export interface MusicUploadMetadata {
   title: string
@@ -46,6 +42,9 @@ export interface MusicUploadMetadata {
   album: string
   durationMs: number
   bitrate: number | null
+  gainDb: number
+  peak: number
+  loudnessSource: 'replaygain' | 'r128' | null
   /** Embedded lyrics; empty means none. Kept below the lyric cache ceiling. */
   lyrics: string
 }
@@ -110,6 +109,11 @@ export function sanitizeUploadMetadata(raw: unknown, fallbackTitle: string): Mus
     ? Math.trunc(record.bitrate)
     : null
   const lyrics = typeof record.lyrics === 'string' ? record.lyrics.trim().slice(0, 20_000) : ''
+  const gainDb = typeof record.gainDb === 'number' && Number.isFinite(record.gainDb) ? record.gainDb : 0
+  const peak = typeof record.peak === 'number' && Number.isFinite(record.peak) ? record.peak : 0
+  const loudnessSource = record.loudnessSource === 'replaygain' || record.loudnessSource === 'r128'
+    ? record.loudnessSource
+    : null
 
   return {
     title: truncateText(rawTitle || fallbackTitle, MAX_TITLE_CHARS) || 'Untitled',
@@ -117,6 +121,9 @@ export function sanitizeUploadMetadata(raw: unknown, fallbackTitle: string): Mus
     album: truncateText(rawAlbum, MAX_ALBUM_CHARS),
     durationMs: Math.min(MAX_DURATION_MS, Math.max(0, duration)),
     bitrate: bitrate !== null && bitrate >= 0 && bitrate <= MAX_BITRATE ? bitrate : null,
+    gainDb: Math.max(-MAX_GAIN_DB, Math.min(MAX_GAIN_DB, gainDb)),
+    peak: Math.max(0, Math.min(MAX_PEAK, peak)),
+    loudnessSource,
     lyrics,
   }
 }
@@ -171,7 +178,7 @@ export function formatCompatibleWithContainer(declared: MusicFormat, sniffed: Mu
  * purpose: it is executable markup, not a picture this app renders from user input.
  */
 export function inspectMusicCover(bytes: Uint8Array, reportedMime: string): MusicCoverInfo {
-  const mime = normalizeCoverMime(reportedMime)
+  const mime = normalizeMusicCoverMime(reportedMime)
   if (!mime) throw invalidCover('The cover must be a PNG, JPEG, GIF, WebP or AVIF image')
   if (!hasExpectedImageSignature(bytes, mime)) {
     throw invalidCover('The cover bytes do not match the declared image type')
@@ -182,7 +189,7 @@ export function inspectMusicCover(bytes: Uint8Array, reportedMime: string): Musi
   }
   return {
     mime,
-    extension: COVER_EXTENSIONS[mime]!,
+    extension: MUSIC_COVER_EXTENSION_BY_MIME[mime]!,
     width: dimensions?.width ?? null,
     height: dimensions?.height ?? null,
   }
@@ -191,12 +198,6 @@ export function inspectMusicCover(bytes: Uint8Array, reportedMime: string): Musi
 /** The canonical extension for a format, used only when a filename must be synthesised. */
 export function extensionForMusicFormat(format: MusicFormat): string {
   return MUSIC_FORMAT_EXTENSIONS[format][0] ?? format
-}
-
-function normalizeCoverMime(reported: string): string | null {
-  const raw = reported.trim().toLowerCase().split(';', 1)[0] ?? ''
-  const mime = raw === 'image/jpg' || raw === 'image/pjpeg' ? 'image/jpeg' : raw
-  return COVER_EXTENSIONS[mime] ? mime : null
 }
 
 function invalidCover(message: string): ApiError {

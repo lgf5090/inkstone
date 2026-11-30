@@ -2,6 +2,7 @@ import {
   GITHUB_DETAIL_TIMEOUT_MS,
   GITHUB_SEARCH_TIMEOUT_MS,
   GITHUB_TIMEOUT_MS,
+  MAX_GITHUB_SEARCH_RESULTS,
   MAX_GITHUB_TEXT_BYTES,
 } from '@shared/development/github/limits'
 import type {
@@ -180,6 +181,9 @@ export async function searchRepositoriesByQuery(
   perPage: number,
   token?: string | null,
 ): Promise<GithubSearchResult> {
+  if (page * perPage > MAX_GITHUB_SEARCH_RESULTS) {
+    throw new ApiError(400, 'github_invalid_query', `GitHub search cannot exceed ${MAX_GITHUB_SEARCH_RESULTS} results`)
+  }
   const search = new URLSearchParams({
     q: query,
     per_page: String(perPage),
@@ -187,14 +191,14 @@ export async function searchRepositoriesByQuery(
   })
   if (sort) search.set('sort', sort)
   search.set('order', order)
-  const { data } = await githubJson<{ total_count?: unknown; items?: unknown }>(
+  const { data } = await githubJson<{ total_count?: unknown; incomplete_results?: unknown; items?: unknown }>(
     `/search/repositories?${search.toString()}`,
     { token, timeoutMs: GITHUB_SEARCH_TIMEOUT_MS },
   )
   const items = Array.isArray(data?.items) ? data.items.map((item) => normalizeRepo(item)) : []
   const rawTotal = Number(data?.total_count)
   const total = Number.isFinite(rawTotal) && rawTotal >= 0 ? Math.trunc(rawTotal) : items.length
-  return { total, items }
+  return { total, incomplete: data?.incomplete_results === true, items }
 }
 
 interface SourceOutcome<T> {
@@ -235,6 +239,8 @@ function normalizeAsset(value: unknown): GithubReleaseAsset {
     size: readNumber(raw.size),
     downloadUrl: readHttpUrl(raw.browser_download_url, 2048),
     downloadCount: readNumber(raw.download_count),
+    digest: readNullableString(raw.digest, 200),
+    state: readString(raw.state, 40) || 'uploaded',
   }
 }
 
@@ -258,7 +264,7 @@ export function normalizeLatestStableRelease(values: readonly unknown[]): Github
   for (const value of values) {
     const raw = isRecord(value) ? value : {}
     if (raw.draft === true || raw.prerelease === true) continue
-    const publishedAt = Date.parse(String(raw.published_at ?? raw.created_at ?? ''))
+    const publishedAt = Date.parse(String(raw.created_at ?? raw.published_at ?? ''))
     if (!Number.isFinite(publishedAt)) continue
     if (!latest || publishedAt > latest.publishedAt) {
       latest = { release: normalizeRelease(value, false), publishedAt }
@@ -271,10 +277,10 @@ function latestReleaseId(values: readonly unknown[]): string | null {
   let latest: { id: string; publishedAt: number } | null = null
   for (const value of values) {
     const raw = isRecord(value) ? value : {}
-    if (raw.prerelease === true) continue
+    if (raw.draft === true || raw.prerelease === true) continue
     const id = String(readInteger(raw.id))
     if (id === '0') continue
-    const publishedAt = Date.parse(String(raw.published_at ?? raw.created_at ?? ''))
+    const publishedAt = Date.parse(String(raw.created_at ?? raw.published_at ?? ''))
     if (!Number.isFinite(publishedAt)) continue
     if (!latest || publishedAt > latest.publishedAt) latest = { id, publishedAt }
   }

@@ -1,42 +1,47 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  AlertCircle, ArrowDown, ArrowUp, Bot, CheckCircle2, ChevronDown, ChevronRight, Cloud,
+  AlertCircle, Bot, BookOpen, CheckCircle2, ChevronDown, ChevronRight, Cloud,
   ChevronsDown, ChevronsUp,
   Copy, ExternalLink, FolderCog, FolderPlus, GripVertical, History, LayoutGrid, List, Lock,
   RefreshCw,
-  MoreHorizontal, PanelLeft, Pencil, Pin, Plus, QrCode, Rows3, Search, Settings,
+  PanelLeft, Pencil, Pin, Plus, QrCode, Rows3, Search, Settings,
   Trash2, TrendingUp, Unplug, Upload, X,
 } from 'lucide-react'
-import { compileQuery, queryMatches } from '../../lib/query-match'
-import { t, tCount } from '../../lib/i18n'
+import { compileQuery, queryMatches, type Query } from '../../lib/query-match'
+import { t } from '../../lib/i18n'
 import { cn } from '../../lib/cn'
 import { copyText } from '../../lib/clipboard'
-import { usePinyinVersion } from '../../lib/pinyin'
 import { isImeComposing } from '../../lib/ime'
+import { usePinyinVersion } from '../../lib/pinyin'
 import { IS_DEMO_MODE } from '../../lib/runtime'
 import { Button, Badge, IconButton } from '../../components/primitives'
-import { Input, Segmented } from '../../components/form'
+import { Input, Segmented, Select } from '../../components/form'
 import { Empty, LoadingBlock } from '../../components/feedback'
+import { FilterInput } from '../../components/FilterInput'
 import { Drawer, Menu, confirm, hasOpenLayer, useContextMenu, type MenuItem } from '../../components/overlay'
 import { SelectMenu } from '../../components/select-menu'
 import { useUi } from '../../store/ui'
 import { useSession } from '../../store/session'
-import { useAssistantToolRefresh } from '../chat/tool-refresh'
-import { AssistantDock } from '../chat/AssistantDock'
+import { AssistantDock, useAssistantToolRefresh } from '../chat'
 import {
-  avatarTint, buildSearchUrl, initialFor, isHttpUrl, linkMatchesQuery,
-  type NavCategory, type NavLink,
+  buildSearchUrl, isHttpUrl, linkMatchesQuery, normalizeNavTags,
+  type NavCategory, type NavLink, type NavBatchResult,
 } from '@shared/nav/model'
 import type { NavAssistantContext } from '@shared/nav/assistant-context'
-import { categoryDisplayName } from './api'
-import { navErrorToast } from './errors'
+import { categoryDisplayName, navApi } from './api'
+import { navErrorMessage, navErrorToast } from './errors'
 import { requestTokens, useNavStore } from './nav-store'
 import { NavIcon } from './nav-icons'
 import { NavLinkEditor } from './NavLinkEditor'
+import { LinkCard } from './NavLinkCard'
+import { NavLinkGrid } from './NavLinkGrid'
 import { NavSettingsModal } from './NavSettings'
 import { NavBackupModal } from './NavBackupPanel'
 import { CategoryManagerModal, UnlockModal } from './NavCategories'
 import { LinkCheckerModal } from './NavChecker'
+import { NavDuplicatesModal } from './NavDuplicatesModal'
+import { NavTrashModal } from './NavTrashModal'
+import { NavArchiveModal } from './NavArchiveModal'
 import { ImportExportModal, QrModal } from './NavImport'
 
 const NAV_WRITE_TOOLS = new Set([
@@ -51,11 +56,25 @@ const NAV_WRITE_TOOLS = new Set([
   'nav_delete_category',
 ])
 
-const NAV_RENDER_PAGE = 120
-/** How much of a letter avatar's plate is the chart colour itself; the rest is the card surface. */
-const AVATAR_TINT_MIX = 18
-const AVATAR_GLYPH_RATIO = 0.38
-const AUTO_LOAD_LIMIT = 600
+interface SearchSuggestion {
+  id: string
+  label: string
+  kind: 'category' | 'link'
+  categoryId: string
+  subcategoryId: string | null
+  query: string
+}
+
+function restoreMoveFocus(linkId: string, direction: -1 | 1, trigger: HTMLButtonElement): void {
+  const active = document.activeElement
+  // A reader who deliberately tabbed elsewhere during the write keeps their new focus.
+  if (active !== document.body && active !== trigger && active?.isConnected) return
+  const label = t(direction === -1 ? 'nav.move_up' : 'nav.move_down')
+  const card = document.getElementById(`nav-title-${linkId}`)?.closest('article')
+  const fallback = [...(card?.querySelectorAll<HTMLButtonElement>('button') ?? [])]
+    .find((button) => button.getAttribute('aria-label') === label)
+  ;(trigger.isConnected ? trigger : fallback)?.focus()
+}
 
 const SIDEBAR_HIDDEN_PREFIX = 'inkstone.nav.sidebarHidden.'
 
@@ -67,127 +86,32 @@ function readSidebarHidden(userId: string): boolean {
   if (typeof window === 'undefined' || !userId) return false
   try {
     return window.localStorage.getItem(sidebarHiddenKey(userId)) === '1'
-  } catch {
-    // Private mode or a blocked store: the default — sidebar shown — is the only answer we can verify.
+  } catch (error) {
+    console.warn('[inkstone] Navigation sidebar preference could not be read:', error)
     return false
   }
 }
 
-function createMatcher(query: string): (link: NavLink) => boolean {
-  const text = query.trim()
+function createMatcher(query: Query): (link: NavLink) => boolean {
+  const text = query.text.trim()
   if (!text) return () => true
-  const compiled = compileQuery(text)
-  if (compiled.error) return () => true
-  if (compiled.pattern) {
+  if (query.error) return () => false
+  if (query.pattern) {
     return (link) => {
-      compiled.pattern!.lastIndex = 0
-      return compiled.pattern!.test(link.title) || compiled.pattern!.test(link.description ?? '') || compiled.pattern!.test(link.url)
+      query.pattern!.lastIndex = 0
+      return query.pattern!.test(link.title) || query.pattern!.test(link.description ?? '') || query.pattern!.test(link.url)
     }
   }
-  return (link) => queryMatches(compiled, link.title) !== null || linkMatchesQuery(link, text)
-}
-
-function LinkIcon({ link, size = 40 }: { link: NavLink; size?: number }) {
-  const [failedIcon, setFailedIcon] = useState<string | null>(null)
-  if (link.icon && failedIcon !== link.icon) {
-    return (
-      <span className="flex shrink-0 items-center justify-center overflow-hidden rounded-[var(--r-md)] bg-[var(--bg-inset)]" style={{ width: size, height: size }}>
-        <img src={link.icon} alt="" width={size * 0.7} height={size * 0.7} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="object-contain" onError={() => setFailedIcon(link.icon)} />
-      </span>
-    )
-  }
-  return (
-    <span className="flex shrink-0 items-center justify-center rounded-[var(--r-md)] font-semibold text-[var(--text-primary)]" style={{ width: size, height: size, fontSize: size * AVATAR_GLYPH_RATIO, background: `color-mix(in oklab, ${avatarTint(link.title || link.url)} ${AVATAR_TINT_MIX}%, var(--bg-surface))` }} aria-hidden>
-      {initialFor(link.title, link.url)}
-    </span>
-  )
+  return (link) => queryMatches(query, link.title) !== null || linkMatchesQuery(link, text)
 }
 
 function SyncBadge({ status }: { status: 'idle' | 'saving' | 'saved' | 'error' }) {
   if (status === 'idle') return null
   return (
-    <span className={cn('hidden items-center gap-1 text-[length:var(--text-10-5)] sm:flex', status === 'error' ? 'text-[var(--danger)]' : status === 'saved' ? 'text-[var(--success)]' : 'text-[var(--text-tertiary)]')}>
-      {status === 'saved' ? <CheckCircle2 size={12} /> : status === 'error' ? <AlertCircle size={12} /> : <span className="size-2 animate-pulse rounded-full bg-current" />}
+    <span role="status" aria-live="polite" aria-atomic="true" className={cn('hidden items-center gap-1 text-[length:var(--text-10-5)] sm:flex', status === 'error' ? 'text-[var(--danger)]' : status === 'saved' ? 'text-[var(--success)]' : 'text-[var(--text-tertiary)]')}>
+      {status === 'saved' ? <CheckCircle2 size={12} aria-hidden="true" /> : status === 'error' ? <AlertCircle size={12} aria-hidden="true" /> : <span className="size-2 animate-pulse rounded-full bg-current" aria-hidden="true" />}
       {status === 'saving' ? t('nav.sync.saving') : status === 'saved' ? t('nav.sync.saved') : t('nav.sync.error')}
     </span>
-  )
-}
-
-interface CardProps {
-  link: NavLink
-  detailed: boolean
-  visitCount?: number
-  sorting: boolean
-  onOpen: (link: NavLink) => void
-  onEdit: (link: NavLink) => void
-  onDelete: (link: NavLink) => void
-  onMenu: (link: NavLink, point: { x: number; y: number }) => void
-  onMove: (link: NavLink, direction: -1 | 1) => void
-  onDropOn: (target: NavLink) => void
-  onDragStart?: (link: NavLink) => void
-  onDragEnd?: () => void
-}
-
-// An off-screen card is skipped by `content-visibility: auto`, so only these numbers hold its place.
-// Both are the content box of a card that has really been laid out, measured in the browser: reserve
-// more and a band shows two heights while it scrolls in, reserve less and the rows jump as they render.
-const CARD_DETAILED_CLASS = 'gap-1 p-3 [contain-intrinsic-size:auto_86px]'
-const CARD_SIMPLE_CLASS = 'min-h-[56px] justify-center p-2.5 [contain-intrinsic-size:auto_35px]'
-
-function LinkCard({ link, detailed, visitCount, sorting, onOpen, onEdit, onDelete, onMenu, onMove, onDropOn, onDragStart, onDragEnd }: CardProps) {
-  const titleId = `nav-title-${link.id}`
-  const anchorProps = isHttpUrl(link.url)
-    ? { href: link.url, target: '_blank', rel: 'noopener noreferrer' }
-    : { href: link.url }
-  return (
-    <article
-      draggable={sorting}
-      className={cn(
-        'group relative flex min-w-0 flex-col rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] transition-[transform,box-shadow,border-color,background-color] duration-[var(--dur-fast)] hover:-translate-y-0.5 hover:border-[var(--border-default)] hover:bg-[var(--bg-raised)] hover:shadow-[var(--shadow-soft)] [content-visibility:auto]',
-        detailed ? CARD_DETAILED_CLASS : CARD_SIMPLE_CLASS,
-        sorting && 'cursor-grab',
-      )}
-      onContextMenu={(event) => { event.preventDefault(); onMenu(link, { x: event.clientX, y: event.clientY }) }}
-      onDragStart={(event) => { if (!sorting) { event.preventDefault(); return }; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', link.id); onDragStart?.(link) }}
-      onDragEnd={() => onDragEnd?.()}
-      onDragOver={(event) => { if (sorting) event.preventDefault() }}
-      onDrop={(event) => { if (sorting) { event.preventDefault(); onDropOn(link) } }}
-    >
-      <a {...anchorProps} draggable={sorting ? false : undefined} aria-labelledby={titleId} className="absolute inset-0 z-0 rounded-[var(--r-md)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]" onClick={() => onOpen(link)} onAuxClick={(event) => { if (event.button === 1) onOpen(link) }} />
-      <div className="pointer-events-none relative z-10 flex min-w-0 items-center gap-2.5">
-        <LinkIcon link={link} size={detailed ? 40 : 32} />
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 pr-9 [@media(hover:hover)]:pr-0">
-          <span id={titleId} className={cn('min-w-0 truncate font-medium text-[var(--text-primary)]', detailed ? 'text-[length:var(--text-14)]' : 'text-[length:var(--text-13)]')}>{link.title}</span>
-          {link.pinned && <Pin size={11} className="shrink-0 text-[var(--warning)]" aria-label={t('nav.pinned')} role="img" />}
-          {typeof visitCount === 'number' && visitCount > 0 && <Badge tone="neutral" className="shrink-0 whitespace-nowrap">{tCount('nav.visit_count', visitCount)}</Badge>}
-        </div>
-        <div className={cn('pointer-events-auto absolute right-0.5 top-0.5 z-20 flex items-center gap-0.5', !sorting && 'opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100')}>
-          {/* Four stops per card made the list the longest tab ring in the app; the same two actions are
-              in the menu below, which is keyboard reachable and announces itself. */}
-          <span className="hidden [@media(hover:hover)]:inline-flex"><IconButton label={t('nav.edit')} tabIndex={-1} onClick={() => onEdit(link)}><Pencil size={13} /></IconButton><IconButton label={t('nav.delete')} tabIndex={-1} onClick={() => onDelete(link)}><Trash2 size={13} /></IconButton></span>
-          <IconButton label={t('nav.more')} onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); onMenu(link, { x: rect.right, y: rect.bottom }) }}><MoreHorizontal size={14} /></IconButton>
-        </div>
-      </div>
-      {/* Reserved even when empty, and clamped to one line: with a two-line clamp and an optional row the
-          same band rendered 86, 112 and 131 pixel cards side by side, which reads as a broken grid. */}
-      {detailed && (
-        <p className="pointer-events-none relative z-10 mt-0.5 line-clamp-1 text-[length:var(--text-12)] leading-relaxed text-[var(--text-tertiary)]">{link.description || '\u00A0'}</p>
-      )}
-      {detailed && (
-        <p className="pointer-events-none relative z-10 truncate text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{link.url}</p>
-      )}
-      {sorting && (
-        <div className="pointer-events-auto relative z-10 mt-1 flex items-center justify-between gap-1 text-[length:var(--text-10)] text-[var(--text-quaternary)]">
-          <span aria-hidden="true" className="inline-flex cursor-grab items-center gap-1 rounded-[var(--r-xs)] px-1 py-0.5">
-            <GripVertical size={12} /> {t('nav.sort')}
-          </span>
-          <span className="flex items-center gap-0.5">
-            <IconButton label={t('nav.move_up')} onClick={() => onMove(link, -1)}><ArrowUp size={13} /></IconButton>
-            <IconButton label={t('nav.move_down')} onClick={() => onMove(link, 1)}><ArrowDown size={13} /></IconButton>
-          </span>
-        </div>
-      )}
-    </article>
   )
 }
 
@@ -217,11 +141,13 @@ interface CategoryRowProps {
   onToggle?: () => void
   onContextMenu?: (event: React.MouseEvent) => void
   onMenuAt?: (point: { x: number; y: number }) => void
+  onDragOver?: (event: React.DragEvent) => void
+  onDropLink?: (event: React.DragEvent) => void
 }
 
 const LONG_PRESS_MS = 480
 
-function CategoryRow({ label, icon, count, active, locked, small, expanded, hasChildren, onSelect, onToggle, onContextMenu, onMenuAt }: CategoryRowProps) {
+function CategoryRow({ label, icon, count, active, locked, small, expanded, hasChildren, onSelect, onToggle, onContextMenu, onMenuAt, onDragOver, onDropLink }: CategoryRowProps) {
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null)
   const suppressed = useRef(false)
 
@@ -258,19 +184,22 @@ function CategoryRow({ label, icon, count, active, locked, small, expanded, hasC
   return (
     <div
       onContextMenu={onContextMenu}
+      onDragOver={onDragOver}
+      onDrop={onDropLink}
       className={cn('flex items-center gap-0.5 rounded-[var(--r-sm)]', active ? 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]')}
     >
       {!small && (
         <span className="flex size-9 shrink-0 items-center justify-center md:size-7">
           {hasChildren ? (
-            <button type="button" onClick={onToggle} aria-label={expanded ? t('nav.collapse_sidebar') : t('nav.expand_sidebar')} aria-expanded={expanded} className="flex size-9 items-center justify-center rounded-[var(--r-xs)] hover:bg-[var(--bg-active)] md:size-7">
+            <IconButton label={expanded ? t('nav.collapse_sidebar') : t('nav.expand_sidebar')} onClick={onToggle} aria-expanded={expanded}>
               {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-            </button>
+            </IconButton>
           ) : null}
         </span>
       )}
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="sm"
         onClick={() => { if (suppressed.current) { suppressed.current = false; return } onSelect() }}
         onKeyDown={(event) => {
           if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
@@ -284,13 +213,13 @@ function CategoryRow({ label, icon, count, active, locked, small, expanded, hasC
         onPointerCancel={endPress}
         onPointerLeave={endPress}
         aria-current={active ? 'page' : undefined}
-        className={cn('flex min-h-11 min-w-0 flex-1 items-center gap-1.5 py-2 pr-1 text-left md:min-h-0 md:py-1.5', small ? 'pl-2 text-[length:var(--text-11-5)]' : 'text-[length:var(--text-12)]')}
+        className={cn('flex min-h-11 min-w-0 flex-1 items-center gap-1.5 px-0 py-2 pr-1 text-left md:min-h-0 md:px-0 md:py-1.5', small ? 'pl-2 text-[length:var(--text-11-5)]' : 'text-[length:var(--text-12)]')}
       >
         <NavIcon name={icon} size={small ? 13 : 15} className="shrink-0" />
         <span className="min-w-0 flex-1 truncate">{label}</span>
         {locked && <Lock size={11} className="shrink-0 text-[var(--warning)]" aria-label={t('nav.locked')} role="img" />}
         <span className={cn('shrink-0 text-[length:var(--text-10)]', active ? 'text-[var(--accent-on-soft)]' : 'text-[var(--text-quaternary)]')}>{count === null ? <span aria-hidden="true">—</span> : count}</span>
-      </button>
+      </Button>
     </div>
   )
 }
@@ -309,14 +238,23 @@ function NavAppContent() {
   const links = useNavStore((state) => state.links)
   const visits = useNavStore((state) => state.visits)
   const counts = useNavStore((state) => state.counts)
+  const tags = useNavStore((state) => state.tags)
+  const nextOffset = useNavStore((state) => state.nextOffset)
+  const loadingMore = useNavStore((state) => state.loadingMore)
+  const loadMoreError = useNavStore((state) => state.loadMoreError)
+  const pinnedTotal = useNavStore((state) => state.pinnedTotal)
+  const normalTotal = useNavStore((state) => state.normalTotal)
+  const recentLinks = useNavStore((state) => state.recentLinks)
+  const frequentLinks = useNavStore((state) => state.frequentLinks)
   const settings = useNavStore((state) => state.settings)
   const sync = useNavStore((state) => state.sync)
   const unlocks = useNavStore((state) => state.unlocks)
   const selectedCategory = useNavStore((state) => state.selectedCategory)
   const selectedSubcategory = useNavStore((state) => state.selectedSubcategory)
   const query = useNavStore((state) => state.query)
-  const pageKey = `${selectedCategory ?? ''}|${selectedSubcategory ?? ''}|${query}`
+  const [tagFilter, setTagFilter] = useState<string | null>(null)
   const load = useNavStore((state) => state.load)
+  const loadMore = useNavStore((state) => state.loadMore)
   const setQuery = useNavStore((state) => state.setQuery)
   const selectCategory = useNavStore((state) => state.selectCategory)
   const saveDisplay = useNavStore((state) => state.saveDisplay)
@@ -329,7 +267,15 @@ function NavAppContent() {
   const setAssistantDock = useUi((state) => state.setAssistantDock)
   const pinyinVersion = usePinyinVersion()
   const deferredQuery = useDeferredValue(query)
-  const matcher = useMemo(() => createMatcher(deferredQuery), [deferredQuery, pinyinVersion])
+  const compiledQuery = useMemo(() => compileQuery(deferredQuery), [deferredQuery])
+  const [validFilter, setValidFilter] = useState<Query>(() => compiledQuery.error ? compileQuery('') : compiledQuery)
+  const matcher = useMemo(() => createMatcher(validFilter), [validFilter, pinyinVersion])
+  const effectiveQuery = validFilter.text.trim()
+  const remoteFilter = Boolean(effectiveQuery || tagFilter)
+  const pageKey = `${selectedCategory ?? ''}|${selectedSubcategory ?? ''}|${validFilter.text}|${tagFilter ?? ''}`
+  useLayoutEffect(() => {
+    if (!compiledQuery.error) setValidFilter(compiledQuery)
+  }, [compiledQuery])
   const userId = useSession((state) => state.user?.id ?? '')
   const [sidebarHidden, setSidebarHidden] = useState(() => readSidebarHidden(userId))
   // The toggle belongs to the account whose session is loaded, so an account switch reads that account's
@@ -343,6 +289,9 @@ function NavAppContent() {
   const [categoryManagerTarget, setCategoryManagerTarget] = useState<{ editId?: string | null; parentId?: string | null; deleteId?: string | null } | null>(null)
   const [categoryFilter, setCategoryFilter] = useState('')
   const [checkerOpen, setCheckerOpen] = useState(false)
+  const [duplicatesOpen, setDuplicatesOpen] = useState(false)
+  const [trashOpen, setTrashOpen] = useState(false)
+  const [archiveLink, setArchiveLink] = useState<NavLink | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [backupOpen, setBackupOpen] = useState(false)
@@ -350,25 +299,38 @@ function NavAppContent() {
   const [qr, setQr] = useState<{ url: string; title: string } | null>(null)
   const [sortingPinned, setSortingPinned] = useState(false)
   const [sortingNormal, setSortingNormal] = useState(false)
-  const [renderPage, setRenderPage] = useState({ key: pageKey, limit: NAV_RENDER_PAGE })
-  const renderLimit = renderPage.key === pageKey ? renderPage.limit : NAV_RENDER_PAGE
+  const [rootScope, setRootScope] = useState<'all' | 'self'>('all')
+  const [remoteLinks, setRemoteLinks] = useState<NavLink[]>([])
+  const [remotePinnedTotal, setRemotePinnedTotal] = useState(0)
+  const [remoteNormalTotal, setRemoteNormalTotal] = useState(0)
+  const [remoteNextOffset, setRemoteNextOffset] = useState<number | null>(null)
+  const [searchLoading, setSearchLoading] = useState(false)
+  const [searchError, setSearchError] = useState<string | null>(null)
+  const [suggestionIndex, setSuggestionIndex] = useState(-1)
+  const [searchAttempt, setSearchAttempt] = useState(0)
   const [dragId, setDragId] = useState<string | null>(null)
+  const [selectedLinks, setSelectedLinks] = useState<Set<string>>(new Set())
+  const [bulkTags, setBulkTags] = useState('')
+  const [bulkCategory, setBulkCategory] = useState('')
   const [menuLink, setMenuLink] = useState<NavLink | null>(null)
   const [categoryMenu, setCategoryMenu] = useState<{ category: NavCategory | null; point: { x: number; y: number } } | null>(null)
   const context = useContextMenu()
+  const paged = nextOffset !== null || pinnedTotal !== null || normalTotal !== null
+  const searchRequestId = useRef(0)
+  const searchPagePending = useRef(false)
   const settingsAnchor = useRef<HTMLButtonElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const loadMoreRef = useRef<HTMLDivElement>(null)
+  const mainRef = useRef<HTMLElement>(null)
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => { void load(true) }, [load, userId])
   useAssistantToolRefresh(NAV_WRITE_TOOLS, () => load(true))
   useEffect(() => {
     if (typeof window === 'undefined' || !userId) return
     try {
       window.localStorage.setItem(sidebarHiddenKey(userId), sidebarHidden ? '1' : '0')
-    } catch {
-      // A full or blocked store costs the remembered value only: the panel still toggles for this session,
-      // and the next successful write replaces it.
+    } catch (error) {
+      console.warn('[inkstone] Navigation sidebar preference could not be written:', error)
     }
   }, [sidebarHidden, userId])
   useEffect(() => {
@@ -384,10 +346,9 @@ function NavAppContent() {
   useEffect(() => {
     setSortingPinned(false)
     setSortingNormal(false)
-  }, [selectedCategory, selectedSubcategory, query])
-  useEffect(() => {
-    setRenderPage((current) => current.key === pageKey ? current : { key: pageKey, limit: NAV_RENDER_PAGE })
+    setSelectedLinks(new Set())
   }, [pageKey])
+  useEffect(() => { setRootScope('all') }, [selectedCategory])
   // The handler closes over `openEditor`, which is rebuilt every render, so the latest one is parked in a
   // ref and the listener itself is registered exactly once. It used to be re-added on every render, which
   // meant a keypress per keystroke in the search box.
@@ -415,9 +376,87 @@ function NavAppContent() {
   }, [])
 
   const selectedRoot = categories.find((category) => category.id === selectedCategory && !category.parentId) ?? null
+  const suggestions = useMemo(() => {
+    const text = query.trim()
+    if (!text || text.startsWith('!') || text.startsWith('/')) return []
+    const compiled = compileQuery(text)
+    if (compiled.error) return []
+    const categoryMatches: SearchSuggestion[] = categories
+      .filter((category) => queryMatches(compiled, categoryDisplayName(category.name, category.kind)) !== null)
+      .slice(0, 4)
+      .map((category) => ({
+        id: `category:${category.id}`,
+        label: categoryDisplayName(category.name, category.kind),
+        kind: 'category',
+        categoryId: category.parentId ?? category.id,
+        subcategoryId: category.parentId ? category.id : null,
+        query: '',
+      }))
+    const linkMatches: SearchSuggestion[] = links
+      .filter((link) => queryMatches(compiled, link.title) !== null || linkMatchesQuery(link, text))
+      .slice(0, 6)
+      .map((link) => ({ id: `link:${link.id}`, label: link.title, kind: 'link', categoryId: link.categoryId, subcategoryId: null, query: link.title }))
+    return [...categoryMatches, ...linkMatches].slice(0, 8)
+  }, [query, categories, links, pinyinVersion])
+  useEffect(() => { setSuggestionIndex(-1) }, [query])
   const subcategories = useMemo(() => selectedRoot ? categories.filter((category) => category.parentId === selectedRoot.id).sort((a, b) => a.sortOrder - b.sortOrder) : [], [categories, selectedRoot])
   const expandableRoots = useMemo(() => categories.filter((category) => !category.parentId && categories.some((item) => item.parentId === category.id)), [categories])
   const allRootsExpanded = expandableRoots.length > 0 && expandableRoots.every((category) => expanded.has(category.id))
+  useEffect(() => {
+    const requestId = ++searchRequestId.current
+    searchPagePending.current = false
+    if (!paged || !remoteFilter) {
+      setRemoteLinks([])
+      setRemotePinnedTotal(0)
+      setRemoteNormalTotal(0)
+      setRemoteNextOffset(null)
+      setSearchError(null)
+      setSearchLoading(false)
+      return
+    }
+    let active = true
+    setSearchLoading(true)
+    setSearchError(null)
+    void navApi.search(effectiveQuery, selectedSubcategory ?? selectedCategory, Boolean(selectedRoot && !selectedSubcategory && rootScope === 'all'), 0, requestTokens(unlocks), tagFilter)
+      .then((result) => {
+        if (!active || requestId !== searchRequestId.current) return
+        setRemoteLinks(result.links)
+          setRemotePinnedTotal(result.pinnedTotal)
+        setRemoteNormalTotal(result.normalTotal)
+        setRemoteNextOffset(result.nextOffset)
+      })
+      .catch((error) => {
+        if (!active || requestId !== searchRequestId.current) return
+        setRemoteLinks([])
+          setRemotePinnedTotal(0)
+        setRemoteNormalTotal(0)
+        setRemoteNextOffset(null)
+        setSearchError(navErrorMessage(error))
+      })
+      .finally(() => { if (active && requestId === searchRequestId.current) setSearchLoading(false) })
+    return () => { active = false }
+  }, [paged, remoteFilter, effectiveQuery, tagFilter, selectedCategory, selectedSubcategory, selectedRoot, rootScope, unlocks, searchAttempt])
+  async function loadMoreSearch(): Promise<void> {
+    const offset = remoteNextOffset
+    if (!paged || !remoteFilter || offset === null || searchPagePending.current) return
+    const requestId = searchRequestId.current
+    searchPagePending.current = true
+    setSearchLoading(true)
+    setSearchError(null)
+    try {
+      const result = await navApi.search(effectiveQuery, selectedSubcategory ?? selectedCategory, Boolean(selectedRoot && !selectedSubcategory && rootScope === 'all'), offset, requestTokens(unlocks), tagFilter)
+      if (requestId !== searchRequestId.current) return
+      setRemoteLinks((current) => [...new Map([...current, ...result.links].map((link) => [link.id, link])).values()])
+      setRemotePinnedTotal(result.pinnedTotal)
+      setRemoteNormalTotal(result.normalTotal)
+      setRemoteNextOffset(result.nextOffset)
+    } catch (error) {
+      if (requestId === searchRequestId.current) setSearchError(navErrorMessage(error))
+    } finally {
+      searchPagePending.current = false
+      if (requestId === searchRequestId.current) setSearchLoading(false)
+    }
+  }
   const sidebarTree = useMemo(() => {
     const roots = categories.filter((category) => !category.parentId).sort((a, b) => a.sortOrder - b.sortOrder)
     const children = new Map<string, NavCategory[]>()
@@ -441,17 +480,20 @@ function NavAppContent() {
     return { roots: visibleRoots, children: visibleChildren, filtering: true }
   }, [categories, categoryFilter, pinyinVersion])
   const scopedLinks = useMemo(() => {
+    if (paged && remoteFilter) return remoteLinks
     let scoped = links
     if (selectedSubcategory) scoped = links.filter((link) => link.categoryId === selectedSubcategory)
+    else if (selectedRoot && subcategories.length > 0 && rootScope === 'self') scoped = links.filter((link) => link.categoryId === selectedRoot.id)
     else if (selectedCategory) {
       const scope = new Set([selectedCategory, ...categories.filter((category) => category.parentId === selectedCategory).map((category) => category.id)])
       scoped = links.filter((link) => scope.has(link.categoryId))
     }
-    return scoped.filter(matcher)
-  }, [links, selectedCategory, selectedSubcategory, categories, matcher])
-  const showSmart = !selectedCategory && !selectedSubcategory && !query.trim()
+    return scoped.filter((link) => (!tagFilter || link.tags.includes(tagFilter)) && matcher(link))
+  }, [links, selectedCategory, selectedSubcategory, categories, matcher, selectedRoot, subcategories.length, rootScope, paged, remoteFilter, remoteLinks, tagFilter])
+  const showSmart = !selectedCategory && !selectedSubcategory && !remoteFilter
   const recent = useMemo(() => {
     if (!showSmart) return []
+    if (paged) return recentLinks
     const quota = Math.max(0, settings.display.recentLinksCount)
     if (!quota) return []
     const byId = new Map(links.map((link) => [link.id, link]))
@@ -460,9 +502,10 @@ function NavAppContent() {
       .sort((a, b) => b[1].lastVisitedAt - a[1].lastVisitedAt)
       .slice(0, quota)
       .map(([id]) => byId.get(id)!)
-  }, [showSmart, settings.display.recentLinksCount, visits, links])
+  }, [showSmart, paged, recentLinks, settings.display.recentLinksCount, visits, links])
   const frequent = useMemo(() => {
     if (!showSmart) return []
+    if (paged) return frequentLinks
     const quota = Math.max(0, settings.display.frequentLinksCount)
     if (!quota) return []
     const byId = new Map(links.map((link) => [link.id, link]))
@@ -471,7 +514,7 @@ function NavAppContent() {
       .sort((a, b) => b[1].visitCount - a[1].visitCount || b[1].lastVisitedAt - a[1].lastVisitedAt)
       .slice(0, quota)
       .map(([id]) => ({ link: byId.get(id)!, count: visits[id]!.visitCount }))
-  }, [showSmart, settings.display.frequentLinksCount, visits, links])
+  }, [showSmart, paged, frequentLinks, settings.display.frequentLinksCount, visits, links])
   const pinned = useMemo(() => scopedLinks.filter((link) => link.pinned).sort((a, b) => a.pinnedOrder - b.pinnedOrder), [scopedLinks])
   const selectedSubcategoryName = categories.find((category) => category.id === selectedSubcategory)?.name ?? null
   const navContext = useMemo<NavAssistantContext>(() => ({
@@ -480,37 +523,43 @@ function NavAppContent() {
     subcategoryId: selectedSubcategory,
     subcategoryName: selectedSubcategoryName,
     query: query.trim() || null,
-    totalLinks: links.length,
+    totalLinks: counts.total,
     visibleLinks: scopedLinks.length,
     pinnedCount: pinned.length,
-    lockedCategories: categories.filter((category) => category.hasPassword).length,
+    lockedCategories: categories.filter((category) => category.hasPassword && !unlocks[category.id]).length,
     unlockTokens: requestTokens(unlocks),
-  }), [selectedCategory, selectedRoot?.name, selectedSubcategory, selectedSubcategoryName, query, links.length, scopedLinks.length, pinned.length, categories, unlocks])
+  }), [selectedCategory, selectedRoot?.name, selectedSubcategory, selectedSubcategoryName, query, counts.total, scopedLinks.length, pinned.length, categories, unlocks])
   const normal = useMemo(() => scopedLinks.filter((link) => !link.pinned).sort((a, b) => a.sortOrder - b.sortOrder), [scopedLinks])
-  const visibleNormal = normal.slice(0, renderLimit)
-  const hasMoreNormal = visibleNormal.length < normal.length
-  // The pinned band used to render every match, so the pagination ceiling the ordinary list got never
-  // applied to an account that pins most of its bookmarks.
-  const visiblePinned = pinned.slice(0, renderLimit)
-  const hasMorePinned = visiblePinned.length < pinned.length
+  const displayNormalTotal = paged && remoteFilter ? remoteNormalTotal : (selectedCategory || selectedSubcategory ? normal.length : (normalTotal ?? normal.length))
+  const hasMoreNormal = paged && (remoteFilter ? remoteNextOffset !== null && remoteNormalTotal > 0 : nextOffset !== null)
+  const displayPinnedTotal = paged && remoteFilter ? remotePinnedTotal : (selectedCategory || selectedSubcategory ? pinned.length : (pinnedTotal ?? pinned.length))
+  const hasMorePinned = paged && (remoteFilter ? remoteNextOffset !== null && remotePinnedTotal > 0 : nextOffset !== null)
   useEffect(() => {
     const node = loadMoreRef.current
-    if (!node || renderLimit >= AUTO_LOAD_LIMIT) return
+    if (!node || !hasMoreNormal || searchLoading || loadingMore) return
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) {
-        setRenderPage((current) => ({
-          key: pageKey,
-          limit: (current.key === pageKey ? current.limit : NAV_RENDER_PAGE) + NAV_RENDER_PAGE,
-        }))
+        if (remoteFilter) void loadMoreSearch()
+        else void loadMore()
       }
     }, { rootMargin: '800px 0px' })
     observer.observe(node)
     return () => observer.disconnect()
-  }, [hasMoreNormal, normal.length, pageKey, renderLimit])
-  const canSortPinned = !selectedCategory && !query.trim()
-  const normalScopeId = selectedSubcategory ?? (selectedRoot && subcategories.length === 0 ? selectedRoot.id : null)
-  const canSortNormal = !query.trim() && Boolean(normalScopeId)
-  const detailed = settings.display.cardStyle === 'detailed'
+  }, [hasMoreNormal, remoteFilter, searchLoading, loadingMore, pageKey, loadMore])
+  const collectionPartial = paged && nextOffset !== null
+  const canSortPinned = !selectedCategory && !remoteFilter && !collectionPartial
+  const normalScopeId = selectedSubcategory ?? (selectedRoot && (subcategories.length === 0 || rootScope === 'self') ? selectedRoot.id : null)
+  const canSortNormal = !remoteFilter && Boolean(normalScopeId) && !collectionPartial
+  const pageLoading = remoteFilter ? searchLoading : loadingMore
+  function advancePinned(): void {
+    if (remoteFilter) void loadMoreSearch()
+    else void loadMore()
+  }
+  function advanceNormal(): void {
+    if (remoteFilter) void loadMoreSearch()
+    else void loadMore()
+  }
+  const detailed = settings.display.cardStyle === 'detailed' && settings.display.density === 'comfortable'
   const activeSearchSource = settings.search.sources.find((source) => source.id === settings.search.selectedSourceId && source.enabled) ?? null
 
   const categoryCount = useCallback((category: NavCategory): number | null => {
@@ -567,6 +616,67 @@ function NavAppContent() {
     try { await deleteLink(link.id) } catch (reason) { toast({ ...navErrorToast(reason) , tone: 'danger' }) }
   }
 
+  function toggleLinkSelection(link: NavLink): void {
+    setSelectedLinks((current) => {
+      const next = new Set(current)
+      if (next.has(link.id)) next.delete(link.id)
+      else next.add(link.id)
+      return next
+    })
+  }
+
+  function failedBatchIds(result: NavBatchResult): string[] {
+    return [...new Set(result.failed.map((item) => typeof item === 'string' ? item : item.id))]
+  }
+
+  function finishBulk(result: NavBatchResult, successMessage: string): void {
+    const failed = failedBatchIds(result)
+    if (failed.length === 0) {
+      setSelectedLinks(new Set())
+      toast({ title: successMessage, tone: 'success' })
+      return
+    }
+    setSelectedLinks(new Set(failed))
+    toast({
+      title: t('nav.bulk.partial', { succeeded: Math.max(0, selectedLinks.size - failed.length), failed: failed.length }),
+      tone: 'danger',
+    })
+  }
+
+  async function bulkMove(): Promise<void> {
+    if (!bulkCategory || selectedLinks.size === 0) return
+    try {
+      const result = await useNavStore.getState().batch({ action: 'move', ids: [...selectedLinks], fallbackCategoryId: bulkCategory })
+      finishBulk(result, t('nav.bulk.moved'))
+    } catch (reason) { toast({ ...navErrorToast(reason), tone: 'danger' }) }
+  }
+
+  async function bulkTag(): Promise<void> {
+    if (selectedLinks.size === 0) return
+    try {
+      const result = await useNavStore.getState().batch({ action: 'tags', ids: [...selectedLinks], tags: normalizeNavTags(bulkTags.split(',')) })
+      setBulkTags('')
+      finishBulk(result, t('nav.bulk.tagged'))
+    } catch (reason) { toast({ ...navErrorToast(reason), tone: 'danger' }) }
+  }
+
+  async function bulkDelete(): Promise<void> {
+    if (selectedLinks.size === 0) return
+    if (!(await confirm({ title: t('nav.bulk.delete_confirm'), description: t('nav.checker.selected', { count: selectedLinks.size }), confirmLabel: t('nav.delete'), tone: 'danger' }))) return
+    try {
+      const result = await useNavStore.getState().batch({ action: 'delete', ids: [...selectedLinks] })
+      finishBulk(result, t('nav.bulk.deleted'))
+    } catch (reason) { toast({ ...navErrorToast(reason), tone: 'danger' }) }
+  }
+
+  function dropLinkIntoCategory(event: React.DragEvent, categoryId: string): void {
+    if (!dragId) return
+    event.preventDefault()
+    const id = dragId
+    setDragId(null)
+    void updateLink(id, { categoryId }).catch((reason) => toast({ ...navErrorToast(reason), tone: 'danger' }))
+  }
+
   async function togglePin(link: NavLink): Promise<void> {
     try { await updateLink(link.id, { pinned: !link.pinned }) } catch (reason) { toast({ ...navErrorToast(reason) , tone: 'danger' }) }
   }
@@ -617,16 +727,19 @@ function NavAppContent() {
     ]
   }
 
-  async function moveWithin(list: NavLink[], link: NavLink, direction: -1 | 1, categoryId: string | null): Promise<void> {
+  async function moveWithin(list: NavLink[], link: NavLink, direction: -1 | 1, categoryId: string | null, trigger: HTMLButtonElement): Promise<void> {
     const index = list.findIndex((item) => item.id === link.id)
     const target = index + direction
     if (index < 0 || target < 0 || target >= list.length) return
     const next = [...list]
     ;[next[index], next[target]] = [next[target]!, next[index]!]
+    const restoreFocus = document.activeElement === trigger
     try {
       await reorderLinks(categoryId ? 'category' : 'pinned', next.map((item) => item.id), categoryId ?? undefined)
     } catch (reason) {
       toast({ ...navErrorToast(reason) , tone: 'danger' })
+    } finally {
+      if (restoreFocus) window.setTimeout(() => restoreMoveFocus(link.id, direction, trigger), 0)
     }
   }
 
@@ -644,14 +757,48 @@ function NavAppContent() {
     })
   }
 
+  function applySuggestion(suggestion: SearchSuggestion): void {
+    if (suggestion.kind === 'category') {
+      chooseCategory(categories.find((category) => category.id === suggestion.categoryId) ?? null, suggestion.subcategoryId)
+      setQuery('')
+    } else setQuery(suggestion.query)
+    setSuggestionIndex(-1)
+  }
+
+  function handleSearchKeyDown(event: React.KeyboardEvent<HTMLInputElement>): void {
+    if (isImeComposing(event)) return
+    if (!suggestions.length) return
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      setSuggestionIndex((current) => (current + step + suggestions.length) % suggestions.length)
+      return
+    }
+    if (event.key === 'Enter' && suggestionIndex >= 0) {
+      event.preventDefault()
+      applySuggestion(suggestions[suggestionIndex]!)
+      return
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      setSuggestionIndex(-1)
+    }
+  }
+
   async function submitSearch(event: React.FormEvent): Promise<void> {
     event.preventDefault()
-    if (settings.search.mode !== 'external' || !query.trim()) return
-    if (!activeSearchSource) {
+    const text = query.trim()
+    if (!text) return
+    const bang = /^!([^\s]+)\s+(.+)$/.exec(text)
+    if (!bang && settings.search.mode !== 'external') return
+    const source = bang
+      ? settings.search.sources.find((item) => item.enabled && (item.id === bang[1] || item.name.toLowerCase() === bang[1]!.toLowerCase()))
+      : activeSearchSource
+    if (!source) {
       toast({ title: t('nav.search.no_source'), tone: 'warning' })
       return
     }
-    const target = buildSearchUrl(activeSearchSource, query)
+    const target = buildSearchUrl(source, bang?.[2] ?? text)
     if (target) window.open(target, '_blank', 'noopener,noreferrer')
   }
 
@@ -669,9 +816,10 @@ function NavAppContent() {
   }
 
   const menuItems: MenuItem[] = menuLink ? [
-    { id: 'open', label: t('nav.open'), icon: <ExternalLink size={13} />, onSelect: () => { recordOpen(menuLink); window.open(menuLink.url, '_blank', 'noopener,noreferrer') } },
+    { id: 'open', label: t('nav.open'), icon: <ExternalLink size={13} />, onSelect: () => { recordOpen(menuLink); if (settings.display.openInNewTab) window.open(menuLink.url, '_blank', 'noopener,noreferrer'); else window.location.href = menuLink.url } },
     { id: 'copy', label: t('nav.copy'), icon: <Copy size={13} />, onSelect: () => void copyLink(menuLink) },
     { id: 'qr', label: t('nav.qr'), icon: <QrCode size={13} />, onSelect: () => setQr({ url: menuLink.url, title: menuLink.title }) },
+    { id: 'archive', label: menuLink.archived ? t('nav.archive.read') : t('nav.archive.capture'), icon: <BookOpen size={13} />, onSelect: () => setArchiveLink(menuLink) },
     { id: 'pin', label: menuLink.pinned ? t('nav.unpin') : t('nav.pin'), icon: <Pin size={13} />, onSelect: () => void togglePin(menuLink) },
     { id: 'edit', label: t('nav.edit'), icon: <Pencil size={13} />, separatorBefore: true, onSelect: () => openEditor(menuLink) },
     { id: 'delete', label: t('nav.delete'), icon: <Trash2 size={13} />, tone: 'danger', onSelect: () => void removeLink(menuLink) },
@@ -711,7 +859,7 @@ function NavAppContent() {
           return (
             <div key={root.id}>
               <CategoryRow
-                label={categoryDisplayName(root.name)}
+                label={categoryDisplayName(root.name, root.kind)}
                 icon={root.icon}
                 count={categoryCount(root)}
                 active={selectedCategory === root.id && !selectedSubcategory}
@@ -721,11 +869,13 @@ function NavAppContent() {
                 onToggle={() => setExpanded((current) => { const next = new Set(current); if (next.has(root.id)) next.delete(root.id); else next.add(root.id); return next })}
                 onSelect={() => chooseCategory(root)}
                 onContextMenu={(event) => openCategoryMenu(event, root)} onMenuAt={(point) => setCategoryMenu({ category: root, point })}
+                onDragOver={(event) => { if (dragId) { event.preventDefault(); event.dataTransfer.dropEffect = 'move' } }}
+                onDropLink={(event) => dropLinkIntoCategory(event, root.id)}
               />
               {open && children.map((child) => (
                 <div key={child.id} className="ml-3 border-l border-[var(--border-subtle)] pl-1">
                   <CategoryRow
-                    label={categoryDisplayName(child.name)}
+                    label={categoryDisplayName(child.name, child.kind)}
                     icon={child.icon}
                     count={categoryCount(child)}
                     active={selectedSubcategory === child.id}
@@ -733,6 +883,8 @@ function NavAppContent() {
                     small
                     onSelect={() => chooseCategory(root, child.id)}
                     onContextMenu={(event) => openCategoryMenu(event, child)} onMenuAt={(point) => setCategoryMenu({ category: child, point })}
+                    onDragOver={(event) => { if (dragId) { event.preventDefault(); event.dataTransfer.dropEffect = 'move' } }}
+                    onDropLink={(event) => dropLinkIntoCategory(event, child.id)}
                   />
                 </div>
               ))}
@@ -754,8 +906,8 @@ function NavAppContent() {
         <div className="flex flex-wrap items-center gap-2">
           <IconButton label={t('nav.categories')} className="min-h-11 min-w-11 md:hidden" onClick={() => setMobileOpen(true)}><PanelLeft size={16} /></IconButton>
           {sidebarHidden && <IconButton label={t('nav.expand_sidebar')} className="hidden md:inline-flex" onClick={() => setSidebarHidden(false)}><PanelLeft size={16} /></IconButton>}
-          <h1 className="min-w-0 max-w-[180px] truncate text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">{settings.display.navTitle || t('nav.title')}</h1>
-          <form onSubmit={(event) => void submitSearch(event)} className="flex min-w-[240px] flex-1 flex-wrap items-center gap-1.5">
+          <h1 className="min-w-0 max-w-[var(--nav-title-max-width)] truncate text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">{settings.display.navTitle || t('nav.title')}</h1>
+          <form onSubmit={(event) => void submitSearch(event)} className="flex min-w-[var(--nav-search-min-width)] flex-1 flex-wrap items-center gap-1.5">
             {/* Named for what it actually switches: which search Enter submits to. Filtering the list is
                 always on, so the old pair read as a scope filter over the bookmarks themselves. */}
             <Segmented size="sm" value={settings.search.mode} onChange={(value) => changeMode(value as 'internal' | 'external')} options={[{ value: 'internal', label: t('nav.search.internal') }, { value: 'external', label: t('nav.search.external') }]} label={t('nav.settings.mode')} />
@@ -767,26 +919,58 @@ function NavAppContent() {
                 options={settings.search.sources.filter((source) => source.enabled).map((source) => ({ value: source.id, label: source.name }))}
                 onChange={changeEngine}
                 placeholder={t('nav.search.engine')}
-                className="max-w-[150px]"
+                className="max-w-[var(--nav-engine-max-width)]"
               />
             )}
-            <div className="relative min-w-[160px] flex-1">
-              <Search size={13} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[var(--text-quaternary)]" />
-              <Input
-                ref={searchRef}
+            {tags.length > 0 && (
+              <Select
+                aria-label={t('nav.tags.filter')}
+                value={tagFilter ?? ''}
+                onChange={(event) => setTagFilter(event.target.value || null)}
+                className="max-w-[var(--nav-tag-filter-max-width)]"
+              >
+                <option value="">{t('nav.tags.all')}</option>
+                {tags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
+              </Select>
+            )}
+            <div className="relative min-w-[var(--nav-search-field-min-width)] flex-1">
+              <FilterInput
+                inputRef={searchRef}
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key !== 'Escape' || isImeComposing(event)) return
-                  event.preventDefault()
-                  setQuery('')
-                  event.currentTarget.blur()
-                }}
+                onChange={setQuery}
+                onKeyDown={handleSearchKeyDown}
+                query={compiledQuery}
+                label={t('nav.search.placeholder')}
                 placeholder={activeSearchSource && settings.search.mode === 'external' ? t('nav.search.use_engine', { name: activeSearchSource.name }) : t('nav.search.placeholder')}
-                aria-label={t('nav.search.placeholder')}
-                className="pl-7 pr-7"
+                size="panel"
+                className="mt-0 w-full"
+                role="combobox"
+                aria-expanded={suggestions.length > 0}
+                aria-controls={suggestions.length > 0 ? 'nav-search-suggestions' : undefined}
+                aria-activedescendant={suggestionIndex >= 0 ? `nav-search-suggestion-${suggestionIndex}` : undefined}
               />
-              {query && <IconButton label={t('nav.search.clear')} size="xs" className="absolute right-0 top-1/2 -translate-y-1/2" onClick={() => setQuery('')}><X size={12} /></IconButton>}
+              {suggestions.length > 0 && (
+                <div id="nav-search-suggestions" role="listbox" className="absolute inset-x-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-[var(--r-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 shadow-[var(--shadow-pop)]">
+                  {suggestions.map((suggestion, index) => (
+                    <Button
+                      key={suggestion.id}
+                      id={`nav-search-suggestion-${index}`}
+                      role="option"
+                      aria-selected={suggestionIndex === index}
+                      variant="ghost"
+                      size="sm"
+                      block
+                      className={cn('justify-start text-left', suggestionIndex === index && 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)]')}
+                      onMouseEnter={() => setSuggestionIndex(index)}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => applySuggestion(suggestion)}
+                    >
+                      {suggestion.kind === 'category' ? <FolderCog size={13} /> : <Search size={13} />}
+                      <span className="truncate">{suggestion.label}</span>
+                    </Button>
+                  ))}
+                </div>
+              )}
             </div>
           </form>
           <SyncBadge status={sync} />
@@ -795,16 +979,29 @@ function NavAppContent() {
             <Button size="sm" variant="secondary" className="hidden sm:inline-flex" icon={<Cloud size={14} />} onClick={() => setBackupOpen(true)} title={t('nav.backup.title')}><span className="hidden sm:inline">{t('nav.backup.title')}</span></Button>
             <Button size="sm" variant="secondary" className="min-h-11 md:min-h-0" icon={detailed ? <Rows3 size={14} /> : <LayoutGrid size={14} />} onClick={toggleCardStyle} title={t('nav.card_style')}><span className="hidden sm:inline">{detailed ? t('nav.card_switch_simple') : t('nav.card_switch_detailed')}</span></Button>
             <Button size="sm" variant="secondary" className="min-h-11 md:min-h-0" icon={<Unplug size={14} />} onClick={() => setCheckerOpen(true)} title={t('nav.checker')}><span className="hidden sm:inline">{t('nav.checker')}</span></Button>
+            <Button size="sm" variant="secondary" className="min-h-11 md:min-h-0" icon={<Copy size={14} />} onClick={() => setDuplicatesOpen(true)} title={t('nav.duplicates.title')}><span className="hidden sm:inline">{t('nav.duplicates.title')}</span></Button>
+            <Button size="sm" variant="secondary" className="min-h-11 md:min-h-0" icon={<Trash2 size={14} />} onClick={() => setTrashOpen(true)} title={t('nav.trash.title')}><span className="hidden sm:inline">{t('nav.trash.title')}</span></Button>
             <Button size="sm" variant="primary" className="min-h-11 md:min-h-0" icon={<Plus size={14} />} onClick={() => openEditor()}>{t('nav.add')}</Button>
             <IconButton label={t('nav.ai.open')} className="min-h-11 min-w-11 md:min-h-0 md:min-w-0" active={assistantDockOpen} onClick={() => setAssistantDock(!assistantDockOpen)}><Bot size={15} /></IconButton>
             <IconButton ref={settingsAnchor} label={t('nav.settings')} className="min-h-11 min-w-11 md:min-h-0 md:min-w-0" onClick={() => setSettingsMenuOpen(true)}><Settings size={15} /></IconButton>
           </div>
         </div>
       </header>
+      {(error === 'offline' || error === 'offline_queue') && (
+        <p role="status" className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--warning-soft)] px-3 py-1.5 text-center text-[length:var(--text-11.5)] text-[var(--warning)]">
+          {t(error === 'offline' ? 'nav.offline.active' : 'nav.offline.queued')}
+        </p>
+      )}
+      {loadMoreError && (
+        <div role="alert" className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--danger-soft)] px-3 py-1.5 text-[length:var(--text-11.5)] text-[var(--danger)]">
+          <span>{t('nav.load_more_failed')}</span>
+          <Button size="sm" variant="ghost" onClick={() => void loadMore()}>{t('nav.retry')}</Button>
+        </div>
+      )}
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {!sidebarHidden && (
-          <aside onContextMenu={(event) => { if (event.target === event.currentTarget) openCategoryMenu(event, null) }} className="hidden w-[228px] shrink-0 overflow-y-auto border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] md:block">
+          <aside onContextMenu={(event) => { if (event.target === event.currentTarget) openCategoryMenu(event, null) }} className="hidden w-[var(--nav-sidebar-width)] shrink-0 overflow-y-auto border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] md:block">
             <div className="flex items-center justify-between px-3 py-2">
               <span className="text-[length:var(--text-10-5)] font-semibold uppercase tracking-wide text-[var(--text-quaternary)]">{t('nav.categories')}</span>
               <div className="flex items-center gap-0.5">
@@ -823,25 +1020,47 @@ function NavAppContent() {
             {sidebar()}
           </aside>
         )}
-        <main className="min-h-0 flex-1 overflow-y-auto p-2 sm:p-3">
+        <main ref={mainRef} className="min-h-0 flex-1 overflow-y-auto p-2 sm:p-3">
           {subcategories.length > 0 && (
             <div className="mb-3 flex flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] pb-2">
-              <button type="button" aria-current={!selectedSubcategory ? 'true' : undefined} onClick={() => selectCategory(selectedRoot!.id, null)} className={cn('min-h-11 rounded-full px-2.5 py-1 text-[length:var(--text-11-5)] md:min-h-0', !selectedSubcategory ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent-on-soft)]' : 'bg-[var(--bg-raised)] text-[var(--text-secondary)]')}>
+              <Segmented
+                size="sm"
+                label={t('nav.category.scope')}
+                value={rootScope}
+                onChange={(value) => { setRootScope(value as 'all' | 'self'); selectCategory(selectedRoot!.id, null) }}
+                options={[{ value: 'all', label: t('nav.category.scope_all') }, { value: 'self', label: t('nav.category.scope_self') }]}
+              />
+              <Button variant={!selectedSubcategory ? 'secondary' : 'subtle'} size="sm" aria-current={!selectedSubcategory ? 'true' : undefined} onClick={() => selectCategory(selectedRoot!.id, null)} className={cn('min-h-11 rounded-full px-2.5 py-1 text-[length:var(--text-11-5)] md:min-h-0', !selectedSubcategory ? 'border-transparent bg-[var(--accent-soft)] font-medium text-[var(--accent-on-soft)] hover:bg-[var(--accent-soft)]' : '')}>
                 {t('nav.all')}<span className="ml-1 opacity-70">{categoryCount(selectedRoot!) ?? '—'}</span>
-              </button>
+              </Button>
               {subcategories.map((sub) => (
-                <button key={sub.id} type="button" aria-current={selectedSubcategory === sub.id ? 'true' : undefined} onClick={() => chooseCategory(selectedRoot, sub.id)} className={cn('flex min-h-11 items-center gap-1 rounded-full px-2.5 py-1 text-[length:var(--text-11-5)] md:min-h-0', selectedSubcategory === sub.id ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent-on-soft)]' : 'bg-[var(--bg-raised)] text-[var(--text-secondary)]')}>
-                  <NavIcon name={sub.icon} size={12} />{categoryDisplayName(sub.name)}{isLocked(sub) && <Lock size={10} className="text-[var(--warning)]" aria-label={t('nav.locked')} role="img" />}<span className="opacity-70">{categoryCount(sub) ?? '—'}</span>
-                </button>
+                <Button key={sub.id} variant={selectedSubcategory === sub.id ? 'secondary' : 'subtle'} size="sm" aria-current={selectedSubcategory === sub.id ? 'true' : undefined} onClick={() => chooseCategory(selectedRoot, sub.id)} className={cn('flex min-h-11 items-center gap-1 rounded-full px-2.5 py-1 text-[length:var(--text-11-5)] md:min-h-0', selectedSubcategory === sub.id ? 'border-transparent bg-[var(--accent-soft)] font-medium text-[var(--accent-on-soft)] hover:bg-[var(--accent-soft)]' : '')}>
+                  <NavIcon name={sub.icon} size={12} />{categoryDisplayName(sub.name, sub.kind)}{isLocked(sub) && <Lock size={10} className="text-[var(--warning)]" aria-label={t('nav.locked')} role="img" />}<span className="opacity-70">{categoryCount(sub) ?? '—'}</span>
+                </Button>
               ))}
             </div>
+          )}
+
+          {selectedLinks.size > 0 && (
+            <section aria-label={t('nav.bulk.title')} className="mb-3 flex flex-wrap items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-2">
+              <span className="text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{t('nav.checker.selected', { count: selectedLinks.size })}</span>
+              <Input value={bulkTags} onChange={(event) => setBulkTags(event.target.value)} placeholder={t('nav.bulk.tags_placeholder')} aria-label={t('nav.bulk.tags')} className="w-40" />
+              <Button size="sm" variant="secondary" onClick={() => void bulkTag()}>{t('nav.bulk.tag')}</Button>
+              <Select value={bulkCategory} onChange={(event) => setBulkCategory(event.target.value)} aria-label={t('nav.bulk.move')} className="w-40">
+                <option value="">{t('nav.bulk.move')}</option>
+                {categories.map((category) => <option key={category.id} value={category.id}>{categoryDisplayName(category.name, category.kind)}</option>)}
+              </Select>
+              <Button size="sm" variant="secondary" disabled={!bulkCategory} onClick={() => void bulkMove()}>{t('nav.bulk.move')}</Button>
+              <Button size="sm" variant="danger" onClick={() => void bulkDelete()}>{t('nav.delete')}</Button>
+              <Button size="sm" variant="ghost" onClick={() => setSelectedLinks(new Set())}>{t('nav.bulk.clear')}</Button>
+            </section>
           )}
 
           {showSmart && recent.length > 0 && (
             <section className="mb-5">
               <SectionTitle icon={<History size={14} />} title={t('nav.recent')} count={recent.length} action={<span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('nav.recent_quota', { shown: recent.length, quota: settings.display.recentLinksCount })}</span>} />
               <div className={cn('grid items-start [grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]', detailed ? 'gap-3' : 'gap-2')}>
-                {recent.map((link) => <LinkCard key={link.id} link={link} detailed={detailed} sorting={false} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={() => {}} onDropOn={() => {}} />)}
+                {recent.map((link) => <LinkCard key={link.id} link={link} detailed={detailed} openInNewTab={settings.display.openInNewTab} sorting={false} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={() => {}} onDropOn={() => {}} />)}
               </div>
             </section>
           )}
@@ -849,26 +1068,41 @@ function NavAppContent() {
             <section className="mb-5">
               <SectionTitle icon={<TrendingUp size={14} />} title={t('nav.frequent')} count={frequent.length} action={<span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('nav.frequent_quota', { shown: frequent.length, quota: settings.display.frequentLinksCount })}</span>} />
               <div className={cn('grid items-start [grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]', detailed ? 'gap-3' : 'gap-2')}>
-                {frequent.map(({ link, count }) => <LinkCard key={link.id} link={link} detailed={detailed} visitCount={count} sorting={false} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={() => {}} onDropOn={() => {}} />)}
+                {frequent.map(({ link, count }) => <LinkCard key={link.id} link={link} detailed={detailed} openInNewTab={settings.display.openInNewTab} visitCount={count} sorting={false} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={() => {}} onDropOn={() => {}} />)}
               </div>
             </section>
           )}
+
+          {paged && remoteFilter && searchError && (
+            <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--danger)] bg-[var(--danger-soft)] px-3 py-2 text-[length:var(--text-12)] text-[var(--danger)]">
+              <span>{searchError}</span>
+              <Button size="sm" variant="ghost" onClick={() => remoteNextOffset !== null ? void loadMoreSearch() : setSearchAttempt((value) => value + 1)}>{t('common.retry')}</Button>
+            </div>
+          )}
+          {paged && remoteFilter && searchLoading && remoteLinks.length === 0 && <LoadingBlock label={t('common.loading')} />}
 
           {pinned.length > 0 && (
             <section className="mb-5">
               <SectionTitle
                 icon={<Pin size={14} />}
                 title={t('nav.pinned')}
-                count={pinned.length}
+                count={displayPinnedTotal}
                 action={canSortPinned ? <Button size="sm" variant={sortingPinned ? 'primary' : 'ghost'} icon={<GripVertical size={13} />} onClick={() => setSortingPinned(!sortingPinned)}>{sortingPinned ? t('nav.sort_done') : t('nav.sort')}</Button> : undefined}
               />
-              <div className={cn('grid items-start [grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]', detailed ? 'gap-3' : 'gap-2')}>
-                {visiblePinned.map((link) => <LinkCard key={link.id} link={link} detailed={detailed} sorting={sortingPinned} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={(item, direction) => void moveWithin(pinned, item, direction, null)} onDropOn={(target) => dropOn(pinned, target, null)} onDragStart={(item) => setDragId(item.id)} onDragEnd={() => setDragId(null)} />)}
-              </div>
+              <NavLinkGrid
+                links={pinned}
+                detailed={detailed}
+                sorting={sortingPinned}
+                layout={settings.display.layout}
+                columns={settings.display.columns}
+                resetKey={`pinned:${pageKey}`}
+                scrollRootRef={mainRef}
+                renderLink={(link) => <LinkCard key={link.id} link={link} detailed={detailed} openInNewTab={settings.display.openInNewTab} sorting={sortingPinned} selected={selectedLinks.has(link.id)} onSelect={toggleLinkSelection} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={(item, direction, trigger) => void moveWithin(pinned, item, direction, null, trigger)} onDropOn={(target) => dropOn(pinned, target, null)} onDragStart={(item) => setDragId(item.id)} onDragEnd={() => setDragId(null)} />}
+              />
               {hasMorePinned && (
                 <div className="mt-3 flex justify-center">
-                  <Button size="sm" variant="secondary" onClick={() => setRenderPage({ key: pageKey, limit: renderLimit + NAV_RENDER_PAGE })}>
-                    {t('nav.load_more', { shown: visiblePinned.length, total: pinned.length })}
+                  <Button size="sm" variant="secondary" loading={pageLoading} onClick={advancePinned}>
+                    {t('nav.load_more', { shown: pinned.length, total: displayPinnedTotal })}
                   </Button>
                 </div>
               )}
@@ -878,23 +1112,30 @@ function NavAppContent() {
           <section>
             <SectionTitle
               icon={<List size={14} />}
-              title={selectedSubcategory ? categoryDisplayName(categories.find((category) => category.id === selectedSubcategory)?.name ?? '') : selectedRoot?.name ? categoryDisplayName(selectedRoot.name) : t('nav.all')}
-              count={normal.length}
+              title={selectedSubcategory ? categoryDisplayName(categories.find((category) => category.id === selectedSubcategory)?.name ?? '', categories.find((category) => category.id === selectedSubcategory)?.kind) : selectedRoot?.name ? categoryDisplayName(selectedRoot.name, selectedRoot.kind) : t('nav.all')}
+              count={displayNormalTotal}
               action={canSortNormal ? <Button size="sm" variant={sortingNormal ? 'primary' : 'ghost'} icon={<GripVertical size={13} />} onClick={() => setSortingNormal(!sortingNormal)}>{sortingNormal ? t('nav.sort_done') : t('nav.sort')}</Button> : undefined}
             />
-            {normal.length === 0 && pinned.length > 0 ? (
+            {normal.length === 0 && !hasMoreNormal && pinned.length > 0 ? (
               <p className="rounded-[var(--r-md)] border border-dashed border-[var(--border-subtle)] px-3 py-5 text-center text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('nav.empty.no_more')}</p>
-            ) : normal.length === 0 ? (
-              <Empty art="folder" title={query.trim() ? t('nav.empty_search.title') : t('nav.empty.title')} description={query.trim() ? t('nav.empty_search.description') : t('nav.empty.description')} action={!query.trim() ? <div className="flex flex-wrap justify-center gap-2"><Button icon={<Plus size={13} />} onClick={() => openEditor()}>{t('nav.add')}</Button><Button variant="secondary" icon={<Upload size={13} />} onClick={() => setImportOpen(true)}>{t('nav.import_short')}</Button></div> : undefined} />
+            ) : normal.length === 0 && !hasMoreNormal ? (
+              <Empty art="folder" title={remoteFilter ? t('nav.empty_search.title') : t('nav.empty.title')} description={remoteFilter ? t('nav.empty_search.description') : t('nav.empty.description')} action={!remoteFilter ? <div className="flex flex-wrap justify-center gap-2"><Button icon={<Plus size={13} />} onClick={() => openEditor()}>{t('nav.add')}</Button><Button variant="secondary" icon={<Upload size={13} />} onClick={() => setImportOpen(true)}>{t('nav.import_short')}</Button></div> : undefined} />
             ) : (
               <>
-                <div className={cn('grid items-start [grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]', detailed ? 'gap-3' : 'gap-2')}>
-                  {visibleNormal.map((link) => <LinkCard key={link.id} link={link} detailed={detailed} sorting={sortingNormal} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={(item, direction) => void moveWithin(normal, item, direction, normalScopeId)} onDropOn={(target) => dropOn(normal, target, normalScopeId)} onDragStart={(item) => setDragId(item.id)} onDragEnd={() => setDragId(null)} />)}
-                </div>
+                <NavLinkGrid
+                  links={normal}
+                  detailed={detailed}
+                  sorting={sortingNormal}
+                  layout={settings.display.layout}
+                  columns={settings.display.columns}
+                  resetKey={`normal:${pageKey}`}
+                  scrollRootRef={mainRef}
+                  renderLink={(link) => <LinkCard key={link.id} link={link} detailed={detailed} openInNewTab={settings.display.openInNewTab} sorting={sortingNormal} selected={selectedLinks.has(link.id)} onSelect={toggleLinkSelection} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={(item, direction, trigger) => void moveWithin(normal, item, direction, normalScopeId, trigger)} onDropOn={(target) => dropOn(normal, target, normalScopeId)} onDragStart={(item) => setDragId(item.id)} onDragEnd={() => setDragId(null)} />}
+                />
                 {hasMoreNormal && (
                   <div ref={loadMoreRef} className="mt-3 flex justify-center">
-                    <Button size="sm" variant="secondary" onClick={() => setRenderPage({ key: pageKey, limit: renderLimit + NAV_RENDER_PAGE })}>
-                      {t('nav.load_more', { shown: visibleNormal.length, total: normal.length })}
+                    <Button size="sm" variant="secondary" loading={pageLoading} onClick={advanceNormal}>
+                      {t('nav.load_more', { shown: normal.length, total: displayNormalTotal })}
                     </Button>
                   </div>
                 )}
@@ -929,6 +1170,9 @@ function NavAppContent() {
         }}
       />
       <LinkCheckerModal open={checkerOpen} onClose={() => setCheckerOpen(false)} onEditLink={(link) => { setCheckerOpen(false); openEditor(link) }} />
+      <NavDuplicatesModal open={duplicatesOpen} onClose={() => setDuplicatesOpen(false)} />
+      <NavTrashModal open={trashOpen} onClose={() => setTrashOpen(false)} />
+      <NavArchiveModal link={archiveLink} onClose={() => setArchiveLink(null)} />
       <ImportExportModal open={importOpen} onClose={() => setImportOpen(false)} />
       <QrModal open={Boolean(qr)} onClose={() => setQr(null)} url={qr?.url ?? ''} title={qr?.title ?? ''} />
       <NavSettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />

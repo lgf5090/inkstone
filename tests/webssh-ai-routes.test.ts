@@ -178,6 +178,29 @@ describe('AI route validation', () => {
     expect(await response.json()).toEqual({ handoff: null })
   })
 
+  it('sanitizes a legacy stored handoff before returning it', async () => {
+    const hostId = newId()
+    insertHost(hostId, userId)
+    sqlite.prepare(
+      `INSERT INTO webssh_ai_summaries
+         (user_id, host_id, session_id, kind, summary, highlights, open_issues, next_steps, model, created_at)
+       VALUES (?, ?, '', 'handoff', ?, ?, ?, ?, 'model', 1)`,
+    ).run(
+      userId,
+      hostId,
+      'password=hunter2',
+      JSON.stringify(['token=abc']),
+      JSON.stringify([]),
+      JSON.stringify(['api_key=sk-live']),
+    )
+    const response = await app.request(`${ORIGIN}/api/webssh/ai/handoff?hostId=${hostId}`, {}, env)
+    expect(response.status).toBe(200)
+    const text = await response.text()
+    expect(text).toContain('[redacted]')
+    expect(text).not.toContain('hunter2')
+    expect(text).not.toContain('sk-live')
+  })
+
   it('summarises an empty audit window without calling a model', async () => {
     const response = await post('/audit-summary', { days: 7 })
     expect(response.status).toBe(200)

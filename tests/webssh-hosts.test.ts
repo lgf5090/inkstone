@@ -16,6 +16,7 @@ import type {
   WebsshHostsOverview,
   WebsshKey,
   WebsshProvider,
+  WebsshRecordingSettingsView,
 } from '../src/shared/webssh/types'
 import { createApp } from '../src/worker/app'
 import { CredentialVault } from '../src/worker/durable/credential-vault'
@@ -571,6 +572,9 @@ describe('password credentials', () => {
     expect(body.error.details.hostCount).toBe(1)
     await call('DELETE', `/api/webssh/hosts/${host.id}`)
     expect((await call('DELETE', `/api/webssh/credentials/${host.credentialId}`)).status).toBe(200)
+    const deleted = sqlite.prepare('SELECT password_ciphertext FROM webssh_credentials WHERE user_id = ? AND id = ?')
+      .get(OWNER_ID, host.credentialId) as { password_ciphertext: string }
+    expect(deleted.password_ciphertext).toBe('')
   })
 
   it('reports a preflight that can open the stored password', async () => {
@@ -624,6 +628,20 @@ describe('ssh keychain', () => {
     expect(duplicate.status).toBe(409)
   })
 
+  it('clears deleted key ciphertext and allows the same key to be imported again', async () => {
+    const first = await importKey('throwaway-ed25519-enc', PASSPHRASE)
+    expect((await call('DELETE', `/api/webssh/keys/${first.key.id}`)).status).toBe(200)
+    const deleted = sqlite.prepare(
+      'SELECT private_key_ciphertext, passphrase_ciphertext, fingerprint FROM webssh_keys WHERE user_id = ? AND id = ?',
+    ).get(OWNER_ID, first.key.id) as { private_key_ciphertext: string, passphrase_ciphertext: string, fingerprint: string }
+    expect(deleted.private_key_ciphertext).toBe('')
+    expect(deleted.passphrase_ciphertext).toBe('')
+    expect(deleted.fingerprint).toBe(`deleted:${first.key.id}`)
+    const second = await importKey('throwaway-ed25519-enc', PASSPHRASE, 'reimported')
+    expect(second.key.id).not.toBe(first.key.id)
+    expect(second.key.fingerprint).toBe(first.key.fingerprint)
+  })
+
   it('keeps the private key and passphrase out of D1 in plaintext', async () => {
     const imported = await importKey('throwaway-ed25519-enc', PASSPHRASE)
     const row = sqlite.prepare('SELECT private_key_ciphertext, passphrase_ciphertext FROM webssh_keys WHERE user_id = ? AND id = ?')
@@ -674,6 +692,17 @@ describe('ssh keychain', () => {
   })
 })
 
+describe('host key defaults', () => {
+  it('defaults first-seen trust off and requires an explicit opt-in', async () => {
+    const initial = await json<WebsshRecordingSettingsView>(await call('GET', '/api/webssh/settings'))
+    expect(initial.hostKeys.autoTrustFirst).toBe(false)
+    const enabled = await json<WebsshRecordingSettingsView>(await call('PUT', '/api/webssh/settings/host-keys', {
+      body: { autoTrustFirst: true },
+    }))
+    expect(enabled.hostKeys.autoTrustFirst).toBe(true)
+  })
+})
+
 describe('host fingerprint trust', () => {
   const first = `SHA256:${'B'.repeat(43)}`
   const second = `SHA256:${'C'.repeat(43)}`
@@ -717,6 +746,17 @@ describe('host fingerprint trust', () => {
       body: { fingerprint: second },
     }))
     expect(revoked.check.state).toBe('revoked')
+  })
+
+  it('deduplicates repeated trust and leaves one active key after concurrent trust changes', async () => {
+    const host = await createHost()
+    const trust = (fingerprint: string) => call('POST', `/api/webssh/hosts/${host.id}/fingerprints/trust`, {
+      body: { algorithm: 'ssh-ed25519', fingerprint },
+    })
+    await Promise.all([trust(first), trust(first), trust(second)])
+    const listed = await json<{ fingerprints: WebsshHostKey[] }>(await call('GET', `/api/webssh/hosts/${host.id}/fingerprints`))
+    expect(listed.fingerprints).toHaveLength(2)
+    expect(listed.fingerprints.filter((entry) => entry.trustedAt !== null && entry.revokedAt === null)).toHaveLength(1)
   })
 
   it('clears host trust rows when the host is deleted', async () => {

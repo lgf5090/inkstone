@@ -17,6 +17,58 @@ const REQUEST_HEADERS = new Set([
   'if-modified-since',
   'range',
 ])
+const FORWARD_CSP = [
+  'sandbox',
+  "default-src 'none'",
+  "script-src 'unsafe-inline'",
+  "style-src 'unsafe-inline'",
+  "img-src data:",
+  "font-src data:",
+  "connect-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join('; ')
+const STRIPPED_RESPONSE_HEADERS = new Set([
+  'connection',
+  'keep-alive',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+  'content-length',
+  'set-cookie',
+  'set-cookie2',
+  'service-worker-allowed',
+  'content-security-policy',
+  'content-security-policy-report-only',
+  'access-control-allow-credentials',
+  'access-control-allow-headers',
+  'access-control-allow-methods',
+  'access-control-allow-origin',
+  'access-control-expose-headers',
+  'access-control-max-age',
+  'cross-origin-embedder-policy',
+  'cross-origin-opener-policy',
+  'cross-origin-resource-policy',
+  'clear-site-data',
+  'strict-transport-security',
+  'timing-allow-origin',
+])
+
+export function applyForwardResponseSecurity(source: Headers): Headers {
+  const headers = new Headers(source)
+  for (const name of STRIPPED_RESPONSE_HEADERS) headers.delete(name)
+  for (const name of [...headers.keys()]) {
+    if (name.startsWith('access-control-') || name.startsWith('cross-origin-')) headers.delete(name)
+  }
+  headers.set('cache-control', 'no-store')
+  headers.set('content-security-policy', FORWARD_CSP)
+  headers.set('x-content-type-options', 'nosniff')
+  return headers
+}
 
 export class ForwardProxyError extends Error {
   constructor(readonly code: string, message: string, readonly status: number = 502) {
@@ -74,18 +126,27 @@ function decodeChunked(bytes: Uint8Array): Uint8Array | null {
   let offset = 0
   while (offset < bytes.length) {
     const lineEnd = bytes.indexOf(0x0a, offset)
-    if (lineEnd < 0) return null
-    const sizeText = new TextDecoder().decode(bytes.subarray(offset, lineEnd)).trim().split(';')[0]
+    if (lineEnd < 0 || lineEnd === offset || bytes[lineEnd - 1] !== 0x0d) return null
+    const sizeText = new TextDecoder().decode(bytes.subarray(offset, lineEnd - 1)).split(';', 1)[0]?.trim() ?? ''
     offset = lineEnd + 1
     if (!/^[0-9a-fA-F]+$/.test(sizeText)) return null
     const size = Number.parseInt(sizeText, 16)
-    if (!Number.isSafeInteger(size) || size < 0) return null
-    if (size === 0) return concat(parts)
-    if (offset + size > bytes.length) return null
+    if (!Number.isSafeInteger(size) || size < 0 || offset + size > bytes.length) return null
+    if (size === 0) {
+      if (offset + 2 <= bytes.length && bytes[offset] === 0x0d && bytes[offset + 1] === 0x0a) return concat(parts)
+      let trailerEnd = -1
+      for (let index = offset; index + 3 < bytes.length; index += 1) {
+        if (bytes[index] === 0x0d && bytes[index + 1] === 0x0a && bytes[index + 2] === 0x0d && bytes[index + 3] === 0x0a) {
+          trailerEnd = index
+          break
+        }
+      }
+      return trailerEnd >= 0 ? concat(parts) : null
+    }
     parts.push(bytes.subarray(offset, offset + size))
     offset += size
-    if (bytes[offset] === 0x0d) offset += 1
-    if (bytes[offset] === 0x0a) offset += 1
+    if (offset + 2 > bytes.length || bytes[offset] !== 0x0d || bytes[offset + 1] !== 0x0a) return null
+    offset += 2
   }
   return null
 }
@@ -110,27 +171,49 @@ interface ParsedResponse {
   body: Uint8Array
 }
 
-function parseResponse(bytes: Uint8Array): ParsedResponse | null {
-  const text = new TextDecoder().decode(bytes)
-  const headerEnd = text.indexOf('\r\n\r\n')
+function parseResponse(bytes: Uint8Array, method: string): ParsedResponse | null {
+  let headerEnd = -1
+  for (let index = 0; index + 3 < bytes.length; index += 1) {
+    if (bytes[index] === 0x0d && bytes[index + 1] === 0x0a && bytes[index + 2] === 0x0d && bytes[index + 3] === 0x0a) {
+      headerEnd = index
+      break
+    }
+  }
   if (headerEnd < 0) return null
-  const lines = text.slice(0, headerEnd).split('\r\n')
+  const text = new TextDecoder().decode(bytes.subarray(0, headerEnd))
+  const lines = text.split('\r\n')
   const statusLine = /^HTTP\/(?:1\.0|1\.1) (\d{3})(?: ([^\r\n]*))?/.exec(lines[0] ?? '')
   if (!statusLine) return null
   const status = Number(statusLine[1])
-  if (!Number.isInteger(status) || status < 100 || status > 599) return null
+  if (!Number.isInteger(status) || status < 200 || status > 599) return null
   const headers = new Headers()
   for (const line of lines.slice(1)) {
     const colon = line.indexOf(':')
-    if (colon <= 0) continue
+    if (colon <= 0) return null
     const name = line.slice(0, colon).trim()
     const value = line.slice(colon + 1).trim()
-    if (!name || /[\0\r\n]/.test(name)) continue
+    if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)) return null
     headers.append(name, value)
   }
   let body = bytes.subarray(headerEnd + 4)
-  if (headers.get('transfer-encoding')?.toLowerCase().includes('chunked')) {
-    body = decodeChunked(body) ?? body
+  const bodyForbidden = method === 'HEAD' || status === 204 || status === 304
+  if (bodyForbidden) {
+    body = new Uint8Array()
+  } else {
+    const transferEncoding = headers.get('transfer-encoding')?.toLowerCase() ?? ''
+    if (transferEncoding.includes('chunked')) {
+      const decoded = decodeChunked(body)
+      if (!decoded) return null
+      body = decoded
+    } else {
+      const contentLength = headers.get('content-length')
+      if (contentLength !== null) {
+        if (!/^\d+$/.test(contentLength)) return null
+        const length = Number(contentLength)
+        if (!Number.isSafeInteger(length) || length > body.length) return null
+        body = body.subarray(0, length)
+      }
+    }
   }
   return { status, statusText: statusLine[2] ?? '', headers, body }
 }
@@ -148,10 +231,11 @@ export async function forwardHttpRequest(
   const path = normalizeForwardPath(input.path)
   if (!path) throw new ForwardProxyError('invalid_path', 'The forwarded path is invalid', 400)
 
-  const head = requestHead(method, path, targetHost, targetPort, input.headers, method === 'HEAD' ? 0 : input.body.length)
-  const payload = new Uint8Array(new TextEncoder().encode(head).length + input.body.length)
+  const requestBody = method === 'HEAD' ? new Uint8Array() : input.body
+  const head = requestHead(method, path, targetHost, targetPort, input.headers, requestBody.length)
+  const payload = new Uint8Array(new TextEncoder().encode(head).length + requestBody.length)
   payload.set(new TextEncoder().encode(head), 0)
-  payload.set(input.body, head.length)
+  payload.set(requestBody, head.length)
 
   const chunks: Uint8Array[] = []
   let received = 0
@@ -196,16 +280,18 @@ export async function forwardHttpRequest(
 
   if (overflow) throw new ForwardProxyError('forward_response_too_large', 'The forwarded response exceeds the size limit')
   if (timedOut) throw new ForwardProxyError('forward_timeout', 'The forwarded request timed out', 504)
-  const parsed = parseResponse(concat(chunks))
+  const parsed = parseResponse(concat(chunks), method)
   if (!parsed) throw new ForwardProxyError('forward_bad_response', 'The forward target did not answer with HTTP')
 
-  const headers = new Headers(parsed.headers)
-  headers.delete('set-cookie')
-  headers.delete('connection')
-  headers.delete('transfer-encoding')
-  headers.delete('content-length')
-  headers.set('content-length', String(parsed.body.length))
-  headers.set('cache-control', 'no-store')
+  const headers = applyForwardResponseSecurity(parsed.headers)
+  const bodyForbidden = method === 'HEAD' || parsed.status === 204 || parsed.status === 304
+  const declaredLength = parsed.headers.get('content-length')
+  if (bodyForbidden && parsed.status !== 204 && declaredLength && /^\d+$/.test(declaredLength)) {
+    headers.set('content-length', declaredLength)
+  } else if (!bodyForbidden) {
+    headers.set('content-length', String(parsed.body.length))
+  }
+  headers.set('x-webssh-forward-response', '1')
 
   return new Response(method === 'HEAD' || parsed.status === 204 || parsed.status === 304 ? null : parsed.body, {
     status: parsed.status,

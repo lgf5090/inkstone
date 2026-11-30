@@ -46,7 +46,7 @@ async function seed(db: D1Database, bucket: ReturnType<typeof testR2Bucket>, id:
     id, objectKey, fileName: id, fileType: 'image/png', sizeBytes: body.length,
     width: null, height: null, uploadIp: null, uploadAddress: null,
     source: 'cfr2', channel: 'CloudflareR2', channelName: 'R2_env', channelId: 'env_cfr2_00000000000000000000',
-    uploaderId: null, createdAt: 1,
+    uploaderId: 'owner', createdAt: 1,
   })
   return objectKey
 }

@@ -56,6 +56,7 @@ import {
   INKNOTE_SCHEMA_STATEMENTS,
 } from '../inknote/schema'
 import {
+  NAV_ICON_DELETION_STATEMENTS,
   NAV_REQUIRED_COLUMNS,
   NAV_REQUIRED_INDEXES,
   NAV_REQUIRED_TABLES,
@@ -81,6 +82,8 @@ import {
   IMGBED_SHARE_TOKEN_STATEMENTS,
   IMGBED_ALBUM_STATEMENTS,
   IMGBED_ALBUM_FILE_STATEMENTS,
+  IMGBED_TAG_SCHEMA_STATEMENTS,
+  IMGBED_GUEST_CLAIM_STATEMENTS,
   IMGBED_DAV_SCHEMA_STATEMENTS,
 } from '../imgbed/schema'
 import {
@@ -119,6 +122,7 @@ import {
   WEBSSH_AI_SUMMARY_SCHEMA_STATEMENTS,
   WEBSSH_REQUIRED_TABLES,
   WEBSSH_SESSION_REGION_STATEMENTS,
+  WEBSSH_SECRET_LIFECYCLE_STATEMENTS,
   WEBSSH_SCHEMA_STATEMENTS,
 } from '../webssh/schema'
 import {
@@ -213,6 +217,8 @@ import {
   DEVELOPMENT_GITHUB_APPS_UPDATE_CHECK_MIGRATION,
   DEVELOPMENT_GITHUB_APPS_SKIPPED_TAG_MIGRATION,
   DEVELOPMENT_GITHUB_COLLECTION_PARENT_MIGRATION,
+  DEVELOPMENT_GITHUB_GIST_SEARCH_COLUMN_MIGRATION,
+  DEVELOPMENT_GITHUB_GIST_SEARCH_FTS_MIGRATION,
   DEVELOPMENT_GITHUB_COLLECTIONS_SCHEMA_STATEMENTS,
   DEVELOPMENT_GITHUB_SCHEMA_STATEMENTS,
 } from '../development/github/schema'
@@ -5549,7 +5555,338 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     ],
   },
   {
+  {
+    // SQLite cannot change a primary key in place. The migration batch is atomic, so the staging table
+    // cannot be left behind by a failed attempt; running the completed sequence again copies the current
+    // rows through the same rebuild rather than treating the already-migrated table as empty.
     version: 511,
+    statements: [
+      `CREATE TABLE nav_category_unlocks_multi (
+         user_id TEXT NOT NULL,
+         category_id TEXT NOT NULL,
+         token_hash TEXT NOT NULL,
+         expires_at INTEGER NOT NULL,
+         created_at INTEGER NOT NULL,
+         PRIMARY KEY (user_id, token_hash)
+       )`,
+      `INSERT INTO nav_category_unlocks_multi (user_id, category_id, token_hash, expires_at, created_at)
+       SELECT user_id, category_id, token_hash, expires_at, created_at FROM nav_category_unlocks`,
+      `DROP TABLE nav_category_unlocks`,
+      `ALTER TABLE nav_category_unlocks_multi RENAME TO nav_category_unlocks`,
+      `CREATE INDEX idx_nav_unlocks_expiry ON nav_category_unlocks(expires_at)`,
+      `CREATE INDEX idx_nav_unlocks_category ON nav_category_unlocks(user_id, category_id, expires_at)`,
+    ],
+  },
+  {
+    version: 512,
+    statements: NAV_ICON_DELETION_STATEMENTS,
+  },
+  {
+    version: 513,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS nav_visit_batches (
+        user_id TEXT NOT NULL,
+        batch_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, batch_id)
+      )`,
+    ],
+  },
+  {
+    version: 514,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS nav_link_tags (
+        user_id TEXT NOT NULL,
+        link_id TEXT NOT NULL,
+        tag TEXT NOT NULL,
+        PRIMARY KEY (user_id, link_id, tag)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_nav_link_tags_user_tag
+         ON nav_link_tags(user_id, tag, link_id)`,
+    ],
+  },
+  {
+    version: 515,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS nav_trash (
+        user_id TEXT NOT NULL,
+        link_id TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        deleted_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, link_id)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_nav_trash_user_time
+         ON nav_trash(user_id, deleted_at)`,
+    ],
+  },
+  {
+    version: 516,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS nav_link_health (
+        user_id TEXT NOT NULL,
+        link_id TEXT NOT NULL,
+        level TEXT NOT NULL,
+        status INTEGER,
+        error_code TEXT,
+        checked_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, link_id)
+      )`,
+      `CREATE TABLE IF NOT EXISTS nav_health_runs (
+        user_id TEXT PRIMARY KEY,
+        last_run_at INTEGER NOT NULL,
+        cursor TEXT NOT NULL DEFAULT ''
+      )`,
+    ],
+  },
+  {
+    version: 517,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS nav_api_tokens (
+        user_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        token_hash TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        last_used_at INTEGER,
+        PRIMARY KEY (user_id, id),
+        UNIQUE (token_hash)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_nav_api_tokens_user
+         ON nav_api_tokens(user_id, created_at DESC)`,
+    ],
+  },
+  {
+    version: 518,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS nav_collections (
+        user_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        slug TEXT NOT NULL,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        category_id TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, id),
+        UNIQUE (slug)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_nav_collections_user
+         ON nav_collections(user_id, created_at DESC)`,
+    ],
+  },
+  {
+    version: 519,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS nav_archives (
+        user_id TEXT NOT NULL,
+        link_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        object_key TEXT NOT NULL,
+        content_type TEXT NOT NULL,
+        content_text TEXT NOT NULL,
+        byte_size INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, link_id)
+      )`,
+      `CREATE TABLE IF NOT EXISTS nav_highlights (
+        user_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        link_id TEXT NOT NULL,
+        quote TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, id)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_nav_highlights_link
+         ON nav_highlights(user_id, link_id, created_at)`,
+      `CREATE VIRTUAL TABLE IF NOT EXISTS nav_archive_fts USING fts5(link_id, user_id, text, tokenize='unicode61')`,
+    ],
+  },
+  {
+    version: 520,
+    statements: WEBSSH_SECRET_LIFECYCLE_STATEMENTS,
+  },
+  {
+    version: 521,
+    statements: [
+      `DROP INDEX IF EXISTS idx_music_track_provider`,
+      `DROP INDEX IF EXISTS idx_music_lyric_ai_track`,
+      `CREATE INDEX IF NOT EXISTS idx_music_track_provider_updated
+        ON music_track(user_id, provider, updated_at DESC, id DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_music_playlist_item_track
+        ON music_playlist_item(user_id, track_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_music_history_track
+        ON music_history(user_id, track_id)`,
+    ],
+  },
+  {
+    version: 522,
+    skipIfColumnExists: { table: 'music_history', column: 'day' },
+    statements: [
+      `CREATE TABLE IF NOT EXISTS music_play_daily (
+        user_id TEXT NOT NULL,
+        day TEXT NOT NULL,
+        track_id TEXT NOT NULL,
+        plays INTEGER NOT NULL DEFAULT 0,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (user_id, day, track_id)
+      )`,
+      `ALTER TABLE music_history ADD COLUMN day TEXT NOT NULL DEFAULT ''`,
+      `UPDATE music_history SET day = substr(datetime(played_at / 1000, 'unixepoch'), 1, 10)
+        WHERE day = ''`,
+      `INSERT INTO music_play_daily (user_id, day, track_id, plays, duration_ms)
+       SELECT user_id, day, track_id, COUNT(*), SUM(duration_played)
+         FROM music_history GROUP BY user_id, day, track_id
+       ON CONFLICT(user_id, day, track_id) DO UPDATE SET
+         plays = excluded.plays, duration_ms = excluded.duration_ms`,
+      `CREATE INDEX IF NOT EXISTS idx_music_play_daily_day
+        ON music_play_daily(user_id, day)`,
+    ],
+  },
+  {
+    version: 523,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS music_smart_playlist (
+        user_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        rules_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, id)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_music_smart_playlist_user
+        ON music_smart_playlist(user_id, updated_at DESC)`,
+    ],
+  },
+  {
+    version: 524,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS music_podcast_progress (
+        user_id TEXT NOT NULL,
+        program_id TEXT NOT NULL,
+        position_ms INTEGER NOT NULL DEFAULT 0,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, program_id)
+      )`,
+    ],
+  },
+  {
+    version: 525,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS music_playback_state (
+        user_id TEXT NOT NULL PRIMARY KEY,
+        track_id TEXT NOT NULL,
+        position_ms INTEGER NOT NULL DEFAULT 0,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL
+      )`,
+    ],
+  },
+  {
+    version: 526,
+    skipIfColumnExists: { table: 'music_track', column: 'gain_db' },
+    statements: [`ALTER TABLE music_track ADD COLUMN gain_db REAL NOT NULL DEFAULT 0`],
+  },
+  {
+    version: 527,
+    skipIfColumnExists: { table: 'music_track', column: 'peak' },
+    statements: [`ALTER TABLE music_track ADD COLUMN peak REAL NOT NULL DEFAULT 0`],
+  },
+  {
+    version: 528,
+    skipIfColumnExists: { table: 'music_track', column: 'loudness_source' },
+    statements: [`ALTER TABLE music_track ADD COLUMN loudness_source TEXT NOT NULL DEFAULT ''`],
+  },
+  {
+    version: 529,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS music_playlist_folder (
+         user_id TEXT NOT NULL,
+         id TEXT NOT NULL,
+         name TEXT NOT NULL,
+         sort_order INTEGER NOT NULL DEFAULT 0,
+         created_at INTEGER NOT NULL,
+         updated_at INTEGER NOT NULL,
+         PRIMARY KEY (user_id, id)
+       )`,
+      `CREATE INDEX IF NOT EXISTS idx_music_playlist_folder_user
+         ON music_playlist_folder(user_id, sort_order, created_at)`,
+    ],
+  },
+  {
+    version: 530,
+    skipIfColumnExists: { table: 'music_playlist', column: 'folder_id' },
+    statements: [`ALTER TABLE music_playlist ADD COLUMN folder_id TEXT`],
+  },
+  {
+    version: 531,
+    statements: [
+      `CREATE INDEX IF NOT EXISTS idx_music_playlist_folder
+         ON music_playlist(user_id, folder_id, sort_order, created_at)`,
+    ],
+  },
+  {
+    version: 532,
+    statements: [
+      `CREATE INDEX IF NOT EXISTS idx_music_playlist_item_track_access
+         ON music_playlist_item(track_id, user_id, playlist_id)`,
+    ],
+  },
+  {
+    version: 533,
+    skipIfColumnExists: { table: 'music_track', column: 'deleted_at' },
+    statements: [`ALTER TABLE music_track ADD COLUMN deleted_at INTEGER`],
+  },
+  {
+    version: 534,
+    skipIfColumnExists: { table: 'music_object', column: 'deleted_at' },
+    statements: [`ALTER TABLE music_object ADD COLUMN deleted_at INTEGER`],
+  },
+  {
+    version: 535,
+    skipIfColumnExists: { table: 'development_github_gists', column: 'search_text' },
+    statements: DEVELOPMENT_GITHUB_GIST_SEARCH_COLUMN_MIGRATION,
+  },
+  {
+    version: 536,
+    statements: DEVELOPMENT_GITHUB_GIST_SEARCH_FTS_MIGRATION,
+  },
+  {
+    version: 537,
+    statements: IMGBED_TAG_SCHEMA_STATEMENTS,
+  },
+  {
+    version: 538,
+    skipIfColumnExists: { table: 'imgbed_files', column: 'gallery_published' },
+    statements: [
+      `ALTER TABLE imgbed_files ADD COLUMN gallery_published INTEGER NOT NULL DEFAULT 1`,
+      `CREATE INDEX IF NOT EXISTS idx_imgbed_files_gallery_published ON imgbed_files(gallery_published, deleted_at)`,
+    ],
+  },
+  {
+    version: 539,
+    skipIfColumnExists: { table: 'imgbed_albums', column: 'cover_file_id' },
+    statements: [
+      `ALTER TABLE imgbed_albums ADD COLUMN cover_file_id TEXT`,
+    ],
+  },
+  {
+    version: 540,
+    skipIfColumnExists: { table: 'imgbed_album_files', column: 'position' },
+    statements: [
+      `ALTER TABLE imgbed_album_files ADD COLUMN position INTEGER NOT NULL DEFAULT 0`,
+      `CREATE INDEX IF NOT EXISTS idx_imgbed_album_files_position ON imgbed_album_files(album_id, position, created_at)`,
+    ],
+  },
+  {
+    version: 541,
+    statements: IMGBED_GUEST_CLAIM_STATEMENTS,
+  },
+  {
+    version: 542,
     statements: [
       `CREATE TABLE IF NOT EXISTS chat_import_threads (
          user_id TEXT NOT NULL,
@@ -5563,22 +5900,22 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     ],
   },
   {
-    version: 512,
+    version: 543,
     skipIfColumnExists: { table: 'chat_answer_versions', column: 'sources' },
     statements: [`ALTER TABLE chat_answer_versions ADD COLUMN sources TEXT NOT NULL DEFAULT '[]'`],
   },
   {
-    version: 513,
+    version: 544,
     skipIfColumnExists: { table: 'chat_answer_versions', column: 'attachments' },
     statements: [`ALTER TABLE chat_answer_versions ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'`],
   },
   {
-    version: 514,
+    version: 545,
     skipIfColumnExists: { table: 'chat_answer_versions', column: 'suggestions' },
     statements: [`ALTER TABLE chat_answer_versions ADD COLUMN suggestions TEXT NOT NULL DEFAULT '[]'`],
   },
   {
-    version: 515,
+    version: 546,
     statements: [
       `CREATE TABLE IF NOT EXISTS chat_attachment_usage (
          user_id TEXT PRIMARY KEY,
@@ -5616,7 +5953,7 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     ],
   },
   {
-    version: 516,
+    version: 547,
     statements: [
       `CREATE INDEX IF NOT EXISTS idx_chat_conversations_list
          ON chat_conversations(user_id, pinned DESC, updated_at DESC, id DESC) WHERE ephemeral = 0`,
@@ -5625,7 +5962,7 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     ],
   },
   {
-    version: 517,
+    version: 548,
     statements: [
       `CREATE TABLE IF NOT EXISTS chat_run_events (
          user_id TEXT NOT NULL,
@@ -5643,17 +5980,17 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     ],
   },
   {
-    version: 518,
+    version: 549,
     skipIfColumnExists: { table: 'chat_conversations', column: 'fork_source_message_id' },
     statements: [`ALTER TABLE chat_conversations ADD COLUMN fork_source_message_id TEXT`],
   },
   {
-    version: 519,
+    version: 550,
     skipIfColumnExists: { table: 'chat_conversations', column: 'fork_target_message_id' },
     statements: [`ALTER TABLE chat_conversations ADD COLUMN fork_target_message_id TEXT`],
   },
   {
-    version: 520,
+    version: 551,
     statements: [
       `CREATE TABLE IF NOT EXISTS chat_research_runs (
         user_id TEXT NOT NULL,
@@ -5663,7 +6000,7 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
         PRIMARY KEY (user_id)
       )`,
     ],
-  },
+  }
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

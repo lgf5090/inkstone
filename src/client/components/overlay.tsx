@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject, type SetStateAction, } from 'react';
+import { cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type ReactElement, type RefObject, type SetStateAction, } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronRight, Search, X } from 'lucide-react';
 import { cn } from '../lib/cn';
@@ -172,6 +172,44 @@ const FOCUSABLE_SELECTOR = [
     '[contenteditable="true"]',
     '[tabindex]:not([tabindex="-1"]):not([disabled])',
 ].join(',');
+
+export function useDialogInert<T extends HTMLElement>(active: boolean, panelRef: RefObject<T | null>): void {
+    useEffect(() => {
+        if (!active)
+            return;
+        const restored: Array<{ element: HTMLElement; inert: boolean; ariaHidden: string | null }> = [];
+        const hide = (element: HTMLElement) => {
+            restored.push({ element, inert: element.hasAttribute('inert'), ariaHidden: element.getAttribute('aria-hidden') });
+            element.setAttribute('inert', '');
+            element.setAttribute('aria-hidden', 'true');
+        };
+        let branch: HTMLElement | null = panelRef.current;
+        while (branch?.parentElement && branch.parentElement !== document.body) {
+            const parent = branch.parentElement;
+            for (const sibling of parent.children) {
+                if (sibling !== branch && sibling instanceof HTMLElement)
+                    hide(sibling);
+            }
+            branch = parent;
+        }
+        if (branch?.parentElement === document.body) {
+            for (const sibling of document.body.children) {
+                if (sibling !== branch && sibling instanceof HTMLElement)
+                    hide(sibling);
+            }
+        }
+        return () => {
+            for (const entry of restored) {
+                if (!entry.inert)
+                    entry.element.removeAttribute('inert');
+                if (entry.ariaHidden === null)
+                    entry.element.removeAttribute('aria-hidden');
+                else
+                    entry.element.setAttribute('aria-hidden', entry.ariaHidden);
+            }
+        };
+    }, [active, panelRef]);
+}
 
 export function useDialogFocus<T extends HTMLElement>(active: boolean, panelRef: RefObject<T | null>, initialFocusRef?: RefObject<HTMLElement | null>): void {
     useEffect(() => {
@@ -1132,6 +1170,16 @@ export function useContextMenu() {
         },
     };
 }
+function withTooltipDescription(node: ReactNode, id: string): ReactNode {
+    if (!isValidElement(node)) return node;
+    const props = node.props as { children?: ReactNode; 'aria-describedby'?: string };
+    if (node.type === 'span' && isValidElement(props.children)) {
+        return cloneElement(node, {}, withTooltipDescription(props.children, id));
+    }
+    const describedBy = [props['aria-describedby'], id].filter(Boolean).join(' ');
+    return cloneElement(node as ReactElement<{ 'aria-describedby'?: string }>, { 'aria-describedby': describedBy });
+}
+
 export function Tooltip({ label, combo, children, side = 'bottom', delay = 420, }: {
     label: ReactNode;
     combo?: string;
@@ -1141,6 +1189,7 @@ export function Tooltip({ label, combo, children, side = 'bottom', delay = 420, 
 }) {
     const holderRef = useRef<HTMLSpanElement>(null);
     const tooltipRef = useRef<HTMLDivElement>(null);
+    const tooltipId = useId();
     const timerRef = useRef<number>(0);
     const touchTimerRef = useRef<number>(0);
     const [rect, setRect] = useState<DOMRect | null>(null);
@@ -1167,6 +1216,8 @@ export function Tooltip({ label, combo, children, side = 'bottom', delay = 420, 
         setPosition(null);
         setRect(null);
     };
+    useEscape(Boolean(rect), hide);
+    const trigger = rect ? withTooltipDescription(children, tooltipId) : children;
     useEffect(() => () => {
         window.clearTimeout(timerRef.current);
         window.clearTimeout(touchTimerRef.current);
@@ -1211,10 +1262,10 @@ export function Tooltip({ label, combo, children, side = 'bottom', delay = 420, 
             window.clearTimeout(touchTimerRef.current);
             touchTimerRef.current = window.setTimeout(show, 450);
         }} onTouchEnd={hide} onTouchCancel={hide} onTouchMove={hide} className="contents">
-        {children}
+        {trigger}
       </span>
       {rect &&
-            createPortal(<div ref={tooltipRef} role="tooltip" data-side={position?.side} className="anim-fade pointer-events-none fixed z-[var(--z-tooltip)] flex max-w-[calc(100vw-16px)] items-center gap-1.5 rounded-[var(--r-sm)] border border-[var(--border-default)] bg-[var(--bg-overlay)] px-2 py-1 text-[length:var(--text-11-5)] whitespace-nowrap text-[var(--text-secondary)] shadow-[var(--shadow-pop)]" style={style}>
+            createPortal(<div id={tooltipId} ref={tooltipRef} role="tooltip" data-side={position?.side} className="anim-fade pointer-events-none fixed z-[var(--z-tooltip)] flex max-w-[calc(100vw-16px)] items-center gap-1.5 rounded-[var(--r-sm)] border border-[var(--border-default)] bg-[var(--bg-overlay)] px-2 py-1 text-[length:var(--text-11-5)] whitespace-nowrap text-[var(--text-secondary)] shadow-[var(--shadow-pop)]" style={style}>
             {label}
             {combo && <Kbd combo={combo}/>}
           </div>, document.body)}

@@ -18,6 +18,10 @@ function setup() {
   const db = makeD1(sqlite)
   const env = testBindings(db, { FILES: testR2Bucket() })
   const app = new Hono<AppBindings>()
+  app.use('*', async (c, next) => {
+    if (c.req.header('x-test-user') === 'owner') c.set('user', { id: 'owner', username: 'owner', name: 'owner', avatarUrl: '', login: 'owner', role: 'owner', createdAt: 1, settingsRaw: '' })
+    await next()
+  })
   app.onError((error, c) => errorResponse(c, error))
   app.route('/api/imgbed', imgbedSettingsRoutes)
   app.route('/api/imgbed', imgbedUploadRoutes)
@@ -29,7 +33,7 @@ describe('imgbed settings and upload sessions', () => {
     const { db, env, app } = setup()
     const bearer = (await createToken(db, { name: 'manager', scopes: ['manage'], expiresAt: null, autoDelete: false, createdBy: 'owner' })).token
     const response = await app.request('/api/imgbed/settings/upload', {
-      method: 'PUT', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+      method: 'PUT', headers: { 'x-test-user': 'owner', 'content-type': 'application/json' },
       body: JSON.stringify({ maxFileSizeMB: 6000 }),
     }, env)
     expect(response.status).toBe(400)
@@ -37,9 +41,8 @@ describe('imgbed settings and upload sessions', () => {
 
   it('persists a valid custom part size', async () => {
     const { db, env, app } = setup()
-    const bearer = (await createToken(db, { name: 'manager', scopes: ['manage'], expiresAt: null, autoDelete: false, createdBy: 'owner' })).token
     const response = await app.request('/api/imgbed/settings/upload', {
-      method: 'PUT', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+      method: 'PUT', headers: { 'x-test-user': 'owner', 'content-type': 'application/json' },
       body: JSON.stringify({ partSizeMB: 32 }),
     }, env)
     expect(response.status).toBe(200)
@@ -48,8 +51,7 @@ describe('imgbed settings and upload sessions', () => {
 
   it('persists and validates web upload watermark settings', async () => {
     const { db, env, app } = setup()
-    const bearer = (await createToken(db, { name: 'manager', scopes: ['manage'], expiresAt: null, autoDelete: false, createdBy: 'owner' })).token
-    const headers = { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' }
+    const headers = { 'x-test-user': 'owner', 'content-type': 'application/json' }
     const response = await app.request('/api/imgbed/settings/upload', {
       method: 'PUT', headers,
       body: JSON.stringify({ watermark: { enabled: true, text: '© Inkstone', position: 'center', opacity: 0.4, size: 48 } }),

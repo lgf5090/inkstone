@@ -338,9 +338,11 @@ const websshCatalogFiles = {
 const imgbedCatalogFiles = {
     en: [
         [path.join(localeRoot, 'en-US-imgbed.ts'), 'EN_US_IMGBED'],
+        [path.join(localeRoot, 'en-US-imgbed-help.ts'), 'EN_US_IMGBED_HELP'],
     ],
     zh: [
         [path.join(localeRoot, 'zh-CN-imgbed.ts'), 'ZH_CN_IMGBED'],
+        [path.join(localeRoot, 'zh-CN-imgbed-help.ts'), 'ZH_CN_IMGBED_HELP'],
     ],
 };
 const toolsCatalogFiles = {

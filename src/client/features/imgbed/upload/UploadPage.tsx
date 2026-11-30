@@ -96,6 +96,7 @@ function flattenDirectories(nodes: DirectoryNode[]): string[] {
 export function UploadPage({ owner }: { owner: boolean }): ReactElement {
   const [config, setConfig] = useState<ImgbedConfigResponse | null>(null)
   const [loadError, setLoadError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
   const [items, setItems] = useState<UploadItem[]>([])
   const [folder, setFolder] = useState('')
   const [channel, setChannel] = useState('telegram')
@@ -122,6 +123,7 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
   const toast = useUi((state) => state.toast)
 
   useEffect(() => {
+    setLoadError('')
     imgbedApi<ImgbedConfigResponse>('/api/imgbed/config')
       .then((next) => {
         setConfig(next)
@@ -150,7 +152,7 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
         }
       })
       .catch((error: Error) => setLoadError(error.message))
-  }, [owner])
+  }, [owner, reloadKey])
 
   const announcementHtml = useMemo(() => config?.page.announcement ? renderMarkdown(config.page.announcement).html : '', [config?.page.announcement])
 
@@ -325,7 +327,7 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
               <ul id="imgbed-directory-options" role="listbox" aria-label={t('imgbed.upload.folder')} className="absolute left-0 right-0 top-full z-[var(--z-pop)] mt-1 max-h-56 overflow-auto rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-overlay)] p-1 shadow-[var(--shadow-pop)]">
                 {folderSuggestions.map((directory, index) => (
                   <li key={directory} role="option" aria-selected={index === folderActive}>
-                    <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => chooseFolder(directory)} className={cn('flex min-h-9 w-full items-center rounded-[var(--r-sm)] px-2 text-left text-[length:var(--text-11-5)]', index === folderActive ? 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]')}>{directory}</button>
+                    <button type="button" tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseFolder(directory)} className={cn('flex min-h-9 w-full items-center rounded-[var(--r-sm)] px-2 text-left text-[length:var(--text-11-5)]', index === folderActive ? 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]')}>{directory}</button>
                   </li>
                 ))}
               </ul>
@@ -363,7 +365,7 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
         <Button variant="secondary" onClick={openHistory}>{t('imgbed.upload.history')}</Button>
       </div>
 
-      {loadError && <div role="alert" className="rounded-[var(--r-md)] border border-[var(--danger)] p-3 text-[length:var(--text-12)] text-[var(--danger)]">{loadError}</div>}
+      {loadError && <div role="alert" className="flex flex-wrap items-center gap-2 rounded-[var(--r-md)] border border-[var(--danger)] p-3 text-[length:var(--text-12)] text-[var(--danger)]"><span className="min-w-0 flex-1">{loadError}</span><Button size="sm" variant="secondary" onClick={() => setReloadKey((value) => value + 1)}>{t('imgbed.common.retry')}</Button></div>}
 
       <div
         onDragOver={(event) => event.preventDefault()}
@@ -377,9 +379,9 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
         <ImagePlus size={28} className="text-[var(--text-quaternary)]" />
         <p className="max-w-[420px] text-[length:var(--text-12)] leading-relaxed text-[var(--text-secondary)]">{t('imgbed.upload.hint')}</p>
         <div className="flex flex-wrap items-center justify-center gap-2">
-          <Button icon={<Upload size={14} />} onClick={() => fileRef.current?.click()}>{t('imgbed.upload.choose')}</Button>
-          <Button variant="secondary" icon={<FolderOpen size={14} />} onClick={() => folderRef.current?.click()}>{t('imgbed.upload.folder')}</Button>
-          <Button variant="primary" disabled={!items.length || busy} loading={busy} onClick={() => void start()}>{t('imgbed.upload.start')}</Button>
+          <Button icon={<Upload size={14} />} disabled={!config || Boolean(loadError)} onClick={() => fileRef.current?.click()}>{t('imgbed.upload.choose')}</Button>
+          <Button variant="secondary" icon={<FolderOpen size={14} />} disabled={!config || Boolean(loadError)} onClick={() => folderRef.current?.click()}>{t('imgbed.upload.folder')}</Button>
+          <Button variant="primary" disabled={!config || Boolean(loadError) || !items.length || busy} loading={busy} onClick={() => void start()}>{t('imgbed.upload.start')}</Button>
         </div>
         <input ref={fileRef} type="file" multiple hidden onChange={onFileChange} />
         <input ref={folderRef} type="file" multiple hidden onChange={onFileChange} {...({ webkitdirectory: 'true' } as Record<string, string>)} />
@@ -390,8 +392,8 @@ export function UploadPage({ owner }: { owner: boolean }): ReactElement {
         <Checkbox checked={webp} onChange={setWebp} label={t('imgbed.upload.webp')} />
         <Checkbox checked={externalOnly} onChange={setExternalOnly} label={t('imgbed.upload.external')} />
         <div className="flex min-w-[240px] flex-1 items-center gap-1">
-          <Input value={urlInput} onChange={(event) => setUrlInput(event.target.value)} placeholder={t('imgbed.upload.paste_url')} />
-          <Button variant="secondary" icon={<Clipboard size={14} />} onClick={() => void fetchUrl()}>{t('imgbed.upload.fetch')}</Button>
+          <Input value={urlInput} disabled={!config || Boolean(loadError)} onChange={(event) => setUrlInput(event.target.value)} placeholder={t('imgbed.upload.paste_url')} />
+          <Button variant="secondary" icon={<Clipboard size={14} />} disabled={!config || Boolean(loadError)} onClick={() => void fetchUrl()}>{t('imgbed.upload.fetch')}</Button>
         </div>
       </div>
 

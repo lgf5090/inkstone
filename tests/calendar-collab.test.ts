@@ -476,7 +476,8 @@ async function bookingLink(calendarId: string): Promise<{ id: string; slug: stri
 }
 
 function alignedStart(offsetMs = 3 * 86_400_000): number {
-  return Math.ceil((Date.now() + offsetMs) / SLOT_MS) * SLOT_MS
+  const slot = Math.ceil((Date.now() + offsetMs) / SLOT_MS) * SLOT_MS
+  return offsetMs > 0 ? slot + 3_600_000 : slot
 }
 
 function timedEvent(calendarId: string, startMs: number, overrides: Record<string, unknown> = {}): Record<string, unknown> {

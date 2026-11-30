@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type PointerEvent as ReactPointerEvent, type TouchEvent as ReactTouchEvent, type WheelEvent as ReactWheelEvent } from 'react'
-import { ArrowLeft, ChevronLeft, ChevronRight, Copy, Download, FileText, Folder, Maximize2, RotateCw, Search, ZoomIn, ZoomOut } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Copy, Download, FileText, Folder, Maximize2, Pause, Play, QrCode, RotateCw, Search, Share2, ZoomIn, ZoomOut } from 'lucide-react'
+import { QRCodeSVG } from 'qrcode.react'
 import { Button, IconButton } from '../../../components/primitives'
 import { Input, Select } from '../../../components/form'
 import { Empty, LoadingBlock } from '../../../components/feedback'
@@ -9,9 +10,13 @@ import { t } from '../../../lib/i18n'
 import { usePathname } from '../../../lib/app-history'
 import { SharedAlbumPage, SharedFilePage } from './SharedApp'
 import { GuestUploadPage } from './GuestUploadPage'
+import { TagCapsule } from '../library/tag-capsule'
+import type { ImgbedTagColor } from '@shared/imgbed/model'
 
 interface PublicFile {
   name: string
+  displayName?: string
+  tags?: string[]
   metadata: { FileType?: string; TimeStamp?: number; UpdatedAt?: number; FileSize?: string; Width?: number; Height?: number }
 }
 
@@ -20,6 +25,7 @@ interface PublicList {
   directories: string[]
   totalCount: number
   allowedDirs: string[]
+  tagColors?: Record<string, ImgbedTagColor>
 }
 
 function directoryOf(pathname: string): string {
@@ -179,6 +185,10 @@ export function PublicApp(): ReactElement {
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [type, setType] = useState('')
   const [sort, setSort] = useState('time')
+  const [selectedTag, setSelectedTag] = useState('')
+  const [slideshow, setSlideshow] = useState(false)
+  const [showQr, setShowQr] = useState(false)
+  const [previewError, setPreviewError] = useState('')
   const [loading, setLoading] = useState(false)
   const [preview, setPreview] = useState<PublicFile | null>(null)
   const [start, setStart] = useState(0)
@@ -191,6 +201,13 @@ export function PublicApp(): ReactElement {
       return files[(index + delta + files.length) % files.length] ?? current
     })
   }, [data])
+  const availableTags = useMemo(() => [...new Set(data?.files.flatMap((file) => file.tags ?? []) ?? [])].sort((left, right) => left.localeCompare(right)), [data])
+  useEffect(() => {
+    if (!slideshow || !preview) return
+    const timer = window.setInterval(() => stepPreview(1), 3000)
+    return () => window.clearInterval(timer)
+  }, [slideshow, preview, stepPreview])
+  useEffect(() => { setSlideshow(false); setShowQr(false); setPreviewError('') }, [preview?.name])
 
   const load = useCallback(async (reset: boolean) => {
     const sequence = ++loadSeq.current
@@ -200,6 +217,7 @@ export function PublicApp(): ReactElement {
       const params = new URLSearchParams({ dir, start: String(reset ? 0 : start), count: '60' })
       if (debouncedSearch) params.set('search', debouncedSearch)
       if (type) params.set('type', type)
+      if (selectedTag) params.set('tag', selectedTag)
       params.set('sort', sort)
       const response = await fetch(`/api/imgbed/public/list?${params.toString()}`, { credentials: 'same-origin' })
       const body = await response.json().catch(() => null) as PublicList & { error?: string }
@@ -222,7 +240,7 @@ export function PublicApp(): ReactElement {
     } finally {
       if (sequence === loadSeq.current) setLoading(false)
     }
-  }, [dir, debouncedSearch, type, sort, start])
+  }, [dir, debouncedSearch, type, selectedTag, sort, start])
 
   const loadConfig = useCallback(() => {
     setEnabled(null)
@@ -243,7 +261,7 @@ export function PublicApp(): ReactElement {
     return () => window.clearTimeout(timeout)
   }, [search])
 
-  useEffect(() => { if (enabled) void load(true) }, [enabled, dir, debouncedSearch, type, sort])
+  useEffect(() => { if (enabled) void load(true) }, [enabled, dir, debouncedSearch, type, selectedTag, sort])
 
   const up = (): void => {
     const parts = dir.split('/').filter(Boolean)
@@ -256,6 +274,14 @@ export function PublicApp(): ReactElement {
   if (enabled === null) return <div className="flex h-full items-center justify-center"><LoadingBlock label={t('imgbed.common.loading')} /></div>
   if (!enabled) return <div className="flex h-full items-center justify-center p-8"><Empty art="search" title={t('imgbed.public.disabled')} /></div>
 
+  const previewUrl = preview ? `${location.origin}/imgbed/file/${filePath(preview.name)}?v=${preview.metadata.UpdatedAt ?? preview.metadata.TimeStamp ?? 0}` : ''
+  const sharePreview = async (): Promise<void> => {
+    if (!preview || !('share' in navigator)) return
+    try { await navigator.share({ title: preview.displayName ?? preview.name, url: previewUrl }) }
+    catch (error) {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) setPreviewError(t('imgbed.common.error'))
+    }
+  }
   return (
     <div className="min-h-full bg-[var(--bg-base)] p-3 md:p-5">
       <header className="mx-auto mb-3 flex max-w-6xl flex-wrap items-center gap-2">
@@ -294,6 +320,7 @@ export function PublicApp(): ReactElement {
                 ))}
               </div>
             ) : null}
+            {availableTags.length ? <div className="flex flex-wrap items-center gap-1.5" aria-label={t('imgbed.library.tags')}>{availableTags.map((tag) => <TagCapsule key={tag} tag={tag} color={data?.tagColors?.[tag]} selected={selectedTag === tag} onClick={() => setSelectedTag((current) => current === tag ? '' : tag)} />)}</div> : null}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
               {data?.files.map((file) => {
                 const fileType = file.metadata.FileType ?? ''
@@ -307,7 +334,7 @@ export function PublicApp(): ReactElement {
                           ? <video src={url} className="size-full object-cover" muted playsInline preload="metadata" />
                           : <FileText size={26} className="text-[var(--text-quaternary)]" />}
                     </div>
-                    <div className="p-2 text-[length:var(--text-10-5)] text-[var(--text-tertiary)]"><span className="block truncate">{file.name.split('/').pop()}</span>{formatSize(file.metadata.FileSize)}{file.metadata.TimeStamp ? ` · ${new Date(file.metadata.TimeStamp).toLocaleDateString()}` : ''}</div>
+                    <div className="p-2 text-[length:var(--text-10-5)] text-[var(--text-tertiary)]"><span className="block truncate">{file.displayName ?? file.name.split('/').pop()}</span>{formatSize(file.metadata.FileSize)}{file.metadata.TimeStamp ? ` · ${new Date(file.metadata.TimeStamp).toLocaleDateString()}` : ''}{file.tags?.length ? <div className="mt-1 flex flex-wrap gap-1">{file.tags.slice(0, 3).map((tag) => <TagCapsule key={tag} tag={tag} color={data?.tagColors?.[tag]} />)}</div> : null}</div>
                   </button>
                 )
               })}
@@ -317,14 +344,11 @@ export function PublicApp(): ReactElement {
           {data && data.files.length > 0 && start < data.totalCount && <div className="flex flex-wrap items-center justify-center gap-2 p-3"><span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('imgbed.library.loaded_count', { loaded: data.files.length, total: data.totalCount })}</span><Button loading={loading} onClick={() => void load(false)}>{t('imgbed.library.load_more')}</Button></div>}
         </>
       )}
-      <Modal open={Boolean(preview)} onClose={() => setPreview(null)} title={preview?.name.split('/').pop() ?? ''} width={900} footer={preview ? <div className="flex justify-end gap-2"><Button icon={<Copy size={13} />} onClick={() => void copyText(`${location.origin}/imgbed/file/${filePath(preview.name)}?v=${preview.metadata.UpdatedAt ?? preview.metadata.TimeStamp ?? 0}`)}>{t('imgbed.upload.copy')}</Button><a href={`/imgbed/file/${filePath(preview.name)}?v=${preview.metadata.UpdatedAt ?? preview.metadata.TimeStamp ?? 0}&download=1`} className="inline-flex items-center gap-1 text-[length:var(--text-12)] text-[var(--accent)]"><Download size={13} />{t('imgbed.library.download')}</a></div> : null}>
+      <Modal open={Boolean(preview)} onClose={() => setPreview(null)} title={preview?.displayName ?? preview?.name.split('/').pop() ?? ''} width={900} footer={preview ? <div className="flex flex-wrap items-center justify-end gap-2">{previewError ? <span role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">{previewError}</span> : null}{preview.metadata.FileType?.startsWith('image/') ? <Button variant="secondary" icon={slideshow ? <Pause size={13} /> : <Play size={13} />} onClick={() => setSlideshow((current) => !current)}>{slideshow ? t('imgbed.public.pause') : t('imgbed.public.slideshow')}</Button> : null}<Button variant="secondary" icon={<QrCode size={13} />} onClick={() => setShowQr((current) => !current)}>{t('imgbed.public.qr')}</Button>{'share' in navigator ? <Button variant="secondary" icon={<Share2 size={13} />} onClick={() => void sharePreview()}>{t('imgbed.public.share')}</Button> : null}<Button icon={<Copy size={13} />} onClick={() => void copyText(previewUrl)}>{t('imgbed.upload.copy')}</Button><a href={`${previewUrl}&download=1`} className="inline-flex items-center gap-1 text-[length:var(--text-12)] text-[var(--accent)]"><Download size={13} />{t('imgbed.library.download')}</a></div> : null}>
         {preview && (() => {
           const fileType = preview.metadata.FileType ?? ''
           const url = `/imgbed/file/${filePath(preview.name)}?v=${preview.metadata.UpdatedAt ?? preview.metadata.TimeStamp ?? 0}`
-          if (fileType.startsWith('video/')) return <video src={url} controls autoPlay className="max-h-[70vh] w-full" />
-          if (fileType.startsWith('audio/')) return <audio src={url} controls autoPlay className="w-full" />
-          if (fileType.startsWith('image/')) return <ImagePreview url={url} alt={preview.name} onPrev={() => stepPreview(-1)} onNext={() => stepPreview(1)} />
-          return <div className="p-8 text-center text-[var(--text-tertiary)]">{t('imgbed.public.other')}</div>
+          return <>{showQr ? <div className="flex justify-center p-3"><QRCodeSVG value={previewUrl} size={180} aria-label={t('imgbed.public.qr')} /></div> : null}{fileType.startsWith('video/') ? <video src={url} controls autoPlay className="max-h-[70vh] w-full" /> : fileType.startsWith('audio/') ? <audio src={url} controls autoPlay className="w-full" /> : fileType.startsWith('image/') ? <ImagePreview url={url} alt={preview.name} onPrev={() => stepPreview(-1)} onNext={() => stepPreview(1)} /> : <div className="p-8 text-center text-[var(--text-tertiary)]">{t('imgbed.public.other')}</div>}</>
         })()}
       </Modal>
     </div>

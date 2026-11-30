@@ -7,9 +7,10 @@
  * second call could disagree with the feed on screen. A section with no rows is not drawn; when every
  * shelf is empty the page says so with one action instead of showing six empty headings.
  */
-import { useId, useState, type ReactElement } from 'react'
+import { useId, useMemo, useState, type ReactElement } from 'react'
 import { ArrowUpRight, LogIn, Play, Radio } from 'lucide-react'
 import type { MusicAlbumSummary, MusicArtistSummary, MusicPlaylistSummary } from '@shared/music/api'
+import { formatDuration, musicArtistNames } from '@shared/music/format'
 import type { MusicFmMode } from '@shared/music/model'
 import { Button, Badge } from '../../../components/primitives'
 import { Empty, Skeleton } from '../../../components/feedback'
@@ -18,16 +19,20 @@ import { musicApi } from '../api'
 import { Cover } from '../components/Cover'
 import { SectionHeader } from '../components/SectionHeader'
 import { SongList } from '../components/SongList'
+import { SimilarTracks } from '../components/SimilarTracks'
 import { musicText } from '../components/labels'
 import { musicPathFor } from '../music-address'
 import { useMusicQuery } from '../query'
 import { RadioModeMenu } from '../radio/RadioModeMenu'
 import { useMusicPlayer } from '../store/player'
 import { useMusicSettings } from '../store/settings'
+import { useMusicLibrary } from '../store/library'
+import { recommendTracksFromHistory } from '../recommendations'
 import { DetailHeroSkeleton } from './parts/Hero'
 import { CardGridSkeleton, MusicCard } from './parts/MediaCards'
 import { MusicPageBody, PageError, TrackListSkeleton } from './parts/PageState'
 import { playTracks } from './parts/playback'
+import { toastFailure } from './parts/P2QueryState'
 
 /** Six to eight cards per shelf is what the spec asks for; more than that is a browse screen. */
 const SHELF_LIMIT = 8
@@ -76,10 +81,22 @@ export function HomePage(): ReactElement {
   const albumsId = useId()
   const tracksId = useId()
   const artistsId = useId()
+  const localId = useId()
+  const resumeId = useId()
   const fmTitleId = useId()
   const connectTitleId = useId()
   const pureMode = useMusicSettings((state) => state.server.pureMode)
+  const history = useMusicLibrary((state) => state.history)
+  const favorites = useMusicLibrary((state) => state.favorites)
+  const localRecommendations = useMemo(() => recommendTracksFromHistory(history, TRACK_SHELF_LIMIT), [history])
+  const similarCandidates = useMemo(() => [
+    ...history.flatMap((entry) => entry.track ? [entry.track] : []),
+    ...favorites,
+  ], [history, favorites])
+  const similarSeed = localRecommendations[0]
   const home = useMusicQuery(() => musicApi.home(), [])
+  const playback = useMusicQuery(() => musicApi.playbackState(), [])
+  const resume = playback.data?.state ?? null
   const data = home.data
   const daily = data?.dailyTracks ?? []
   const recommended = data?.recommendedPlaylists ?? []
@@ -88,7 +105,10 @@ export function HomePage(): ReactElement {
   const newTracks = data?.newTracks ?? []
   const connected = Boolean(data?.fmEnabled)
   const hasContent = connected
+    || resume !== null
+    || playback.status !== 'ready'
     || daily.length > 0
+    || localRecommendations.length > 0
     || (!pureMode && (
       recommended.length > 0
       || albums.length > 0
@@ -279,6 +299,9 @@ export function HomePage(): ReactElement {
       {home.status === 'error' && (
         <PageError compact error={home.error} onRetry={home.reload} />
       )}
+      {playback.status === 'error' && (
+        <PageError compact error={playback.error} onRetry={playback.reload} />
+      )}
 
       {hero ? (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
@@ -287,6 +310,58 @@ export function HomePage(): ReactElement {
         </div>
       ) : (
         aside
+      )}
+
+      {resume && (
+        <section aria-labelledby={resumeId}>
+          <SectionHeader
+            id={resumeId}
+            title={musicText('music.home.continue')}
+            description={musicText('music.home.continue_hint')}
+          />
+          <Button
+            variant="ghost"
+            className="h-auto w-full justify-start gap-[var(--sp-3)] rounded-[var(--r-lg)] border border-[var(--border)] bg-[var(--bg-surface)] px-[var(--sp-3)] py-[var(--sp-3)] text-left hover:bg-[var(--bg-hover)] [&>span]:min-w-0 [&>span]:flex-1"
+            onClick={() => {
+              void useMusicPlayer.getState().playTrack(resume.track, {
+                autoplay: true,
+                startAtMs: resume.positionMs,
+              }).catch((error: unknown) => {
+                toastFailure(musicText('music.player.error.playback'), error)
+              })
+            }}
+          >
+            <Cover trackId={resume.track.id} version={resume.track.updatedAt} size="md" radius="md" />
+            <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
+              <span className="w-full truncate text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">{resume.track.title}</span>
+              <span className="w-full truncate text-[length:var(--text-12)] text-[var(--text-secondary)]">
+                {[musicArtistNames(resume.track), `${formatDuration(resume.positionMs)} / ${formatDuration(resume.durationMs)}`].filter(Boolean).join(' · ')}
+              </span>
+            </span>
+            <Play size={18} aria-hidden="true" className="shrink-0 text-[var(--accent)]" />
+          </Button>
+        </section>
+      )}
+
+      {localRecommendations.length > 0 && (
+        <section aria-labelledby={localId}>
+          <SectionHeader id={localId} title={musicText('music.home.section.for_you')} />
+          <SongList
+            tracks={localRecommendations}
+            onPlay={(track, queue) => playTracks(queue, track)}
+          />
+        </section>
+      )}
+
+      {similarSeed && (
+        <SimilarTracks
+          seed={similarSeed}
+          candidates={similarCandidates}
+          history={history}
+          title={musicText('music.home.because_title')}
+          description={musicText('music.home.because_description')}
+          limit={12}
+        />
       )}
 
       {!pureMode && recommended.length > 0 && (

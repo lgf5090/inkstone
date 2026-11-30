@@ -26,9 +26,7 @@ function clampFontSize(value: number): number {
   return Math.min(TERMINAL_FONT_SIZE_MAX, Math.max(TERMINAL_FONT_SIZE_MIN, Math.round(value)))
 }
 
-/** Tolerates a missing, truncated or hand-edited value; every rejected field falls back on its own. */
-export function parseTerminalSettings(raw: string | null | undefined): TerminalSettings {
-  if (!raw) return { ...DEFAULT_TERMINAL_SETTINGS }
+function parseTerminalSettingsValue(raw: string): TerminalSettings | null {
   try {
     const parsed = JSON.parse(raw) as { theme?: unknown; fontSize?: unknown }
     const theme = THEME_IDS.includes(parsed.theme as TerminalThemeId)
@@ -39,18 +37,52 @@ export function parseTerminalSettings(raw: string | null | undefined): TerminalS
       : DEFAULT_TERMINAL_SETTINGS.fontSize
     return { theme, fontSize }
   } catch {
-    return { ...DEFAULT_TERMINAL_SETTINGS }
+    return null
+  }
+}
+
+/** Tolerates a missing, truncated or hand-edited value; every rejected field falls back on its own. */
+export function parseTerminalSettings(raw: string | null | undefined): TerminalSettings {
+  if (!raw) return { ...DEFAULT_TERMINAL_SETTINGS }
+  return parseTerminalSettingsValue(raw) ?? { ...DEFAULT_TERMINAL_SETTINGS }
+}
+
+export interface TerminalSettingsLoad {
+  settings: TerminalSettings
+  canPersist: boolean
+}
+
+/** A failed read must not be followed by a write that replaces the reader's stored value with defaults. */
+export function loadTerminalSettingsWithStatus(): TerminalSettingsLoad {
+  if (typeof localStorage === 'undefined') {
+    return { settings: { ...DEFAULT_TERMINAL_SETTINGS }, canPersist: false }
+  }
+  try {
+    const raw = localStorage.getItem(TERMINAL_SETTINGS_STORAGE_KEY)
+    if (raw === null) return { settings: { ...DEFAULT_TERMINAL_SETTINGS }, canPersist: true }
+    const settings = parseTerminalSettingsValue(raw)
+    return settings
+      ? { settings, canPersist: true }
+      : { settings: { ...DEFAULT_TERMINAL_SETTINGS }, canPersist: false }
+  } catch (error) {
+    console.warn('[inkstone] WebSSH terminal settings could not be read:', error)
+    return { settings: { ...DEFAULT_TERMINAL_SETTINGS }, canPersist: false }
   }
 }
 
 export function loadTerminalSettings(): TerminalSettings {
-  if (typeof localStorage === 'undefined') return { ...DEFAULT_TERMINAL_SETTINGS }
-  return parseTerminalSettings(localStorage.getItem(TERMINAL_SETTINGS_STORAGE_KEY))
+  return loadTerminalSettingsWithStatus().settings
 }
 
-export function saveTerminalSettings(settings: TerminalSettings): void {
-  if (typeof localStorage === 'undefined') return
-  localStorage.setItem(TERMINAL_SETTINGS_STORAGE_KEY, JSON.stringify(settings))
+export function saveTerminalSettings(settings: TerminalSettings): boolean {
+  if (typeof localStorage === 'undefined') return false
+  try {
+    localStorage.setItem(TERMINAL_SETTINGS_STORAGE_KEY, JSON.stringify(settings))
+    return true
+  } catch (error) {
+    console.warn('[inkstone] WebSSH terminal settings could not be saved:', error)
+    return false
+  }
 }
 
 export function loadSftpDirectory(hostId: string): string | null {

@@ -59,6 +59,9 @@ export function MusicSearchBox({
       return
     }
     let current = true
+    // Options belong to the term that produced them. Clear the previous term's rows immediately so
+    // Enter cannot commit a stale suggestion while the next request is settling.
+    setSuggestions([])
     setLoading(true)
     const timer = window.setTimeout(() => {
       musicApi.suggest(term)
@@ -163,6 +166,7 @@ export function MusicSearchBox({
         autoComplete="off"
         role="combobox"
         aria-autocomplete="list"
+        aria-haspopup="listbox"
         aria-expanded={listOpen}
         aria-controls={listId}
         aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
@@ -187,7 +191,7 @@ export function MusicSearchBox({
           </p>
           <ul id={listId} role="listbox" aria-label={musicText(term ? 'music.search.suggest.title' : 'music.search.history.title')} className="m-0 flex list-none flex-col p-1">
             {loading ? (
-              <li role="status" className="px-2 py-1.5 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+              <li role="option" aria-disabled="true" aria-selected="false" className="px-2 py-1.5 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
                 {musicText('music.search.suggest.loading')}
               </li>
             ) : items.map((item, index) => {
@@ -198,6 +202,7 @@ export function MusicSearchBox({
                     id={`${listId}-${index}`}
                     type="button"
                     role="option"
+                    tabIndex={-1}
                     aria-label={suggestion ? `${musicText(SUGGESTION_TYPE_KEYS[suggestion.kind])} ${suggestion.name}` : String(item)}
                     aria-selected={active === index}
                     className={active === index

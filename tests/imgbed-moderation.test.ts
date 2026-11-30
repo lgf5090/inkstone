@@ -32,6 +32,10 @@ function setup() {
   const bucket = testR2Bucket()
   const env = testBindings(db, { FILES: bucket, CREDENTIAL_VAULT: vault() })
   const app = new Hono<AppBindings>()
+  app.use('*', async (c, next) => {
+    if (c.req.header('x-test-user') === 'owner') c.set('user', { id: 'owner', username: 'owner', name: 'owner', avatarUrl: '', login: 'owner', role: 'owner', createdAt: 1, settingsRaw: '' })
+    await next()
+  })
   app.onError((error, c) => errorResponse(c, error))
   app.route('/api/imgbed', imgbedSettingsRoutes)
   app.route('/api/imgbed', imgbedUploadRoutes)
@@ -47,9 +51,8 @@ const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 describe('imgbed moderation', () => {
   it('decrypts the saved key and moderates after the row exists', async () => {
     const { db, env, app } = setup()
-    const manager = await token(db, ['manage'])
     const saved = await app.request('/api/imgbed/settings/security', {
-      method: 'PUT', headers: { authorization: `Bearer ${manager}`, 'content-type': 'application/json' },
+      method: 'PUT', headers: { 'x-test-user': 'owner', 'content-type': 'application/json' },
       body: JSON.stringify({ moderate: { enabled: true, channel: 'moderatecontent.com', moderateContentApiKey: 'MODERATION_SECRET' } }),
     }, env)
     expect(saved.status).toBe(200)
@@ -81,9 +84,8 @@ describe('imgbed moderation', () => {
 
   it('moderates chunked uploads and stores the adult label', async () => {
     const { db, env, app } = setup()
-    const manager = await token(db, ['manage'])
     await app.request('/api/imgbed/settings/security', {
-      method: 'PUT', headers: { authorization: `Bearer ${manager}`, 'content-type': 'application/json' },
+      method: 'PUT', headers: { 'x-test-user': 'owner', 'content-type': 'application/json' },
       body: JSON.stringify({ moderate: { enabled: true, channel: 'nsfwjs', nsfwApiPath: 'https://moderate.test/check' } }),
     }, env)
     let sawRow = false
@@ -120,9 +122,8 @@ describe('imgbed moderation', () => {
 
   it('rolls back the row and object when the moderation key is missing', async () => {
     const { db, bucket, env, app } = setup()
-    const manager = await token(db, ['manage'])
     await app.request('/api/imgbed/settings/security', {
-      method: 'PUT', headers: { authorization: `Bearer ${manager}`, 'content-type': 'application/json' },
+      method: 'PUT', headers: { 'x-test-user': 'owner', 'content-type': 'application/json' },
       body: JSON.stringify({ moderate: { enabled: true, channel: 'moderatecontent.com' } }),
     }, env)
     const uploader = await token(db, ['upload'])

@@ -56,6 +56,8 @@ export function ArticlePreviewCard({ entry, feed, anchor, images, onDismiss }: {
     <div
       ref={ref}
       role="tooltip"
+      tabIndex={0}
+      onKeyDown={event => { if (event.key === 'Escape') onDismiss() }}
       aria-label={entry.title || t('rss.untitled')}
       className="fixed w-[320px] max-w-[calc(100vw-20px)] rounded-[var(--r-lg)] border border-[var(--border-default)] bg-[var(--bg-overlay)] p-2 shadow-[var(--shadow-pop)]"
       style={{

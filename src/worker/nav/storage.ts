@@ -28,11 +28,11 @@ export async function putNavObject(
 ): Promise<void> {
   if (kind === 'r2') {
     if (!env.FILES) throw new Error('R2 is not configured')
-    await env.FILES.put(key, bytes, { httpMetadata: { contentType, cacheControl: 'private, max-age=31536000, immutable' } })
+    await env.FILES.put(key, bytes, { httpMetadata: { contentType, cacheControl: 'private, no-cache' } })
     return
   }
   if (!env.FILES_KV) throw new Error('KV is not configured')
-  await env.FILES_KV.put(key, bytes, { metadata: { contentType } })
+  await env.FILES_KV.put(key, bytes, { metadata: { contentType, cacheControl: 'private, no-cache' } })
 }
 
 export async function getNavObject(env: Env, kind: NavStorageKind, key: string): Promise<NavStoredObject | null> {

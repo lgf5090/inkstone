@@ -91,7 +91,7 @@ vi.mock('../../lib/api', async (importOriginal) => {
       // patch merged onto the defaults keeps the flush quiet and the templates where they were put.
       settings: {
         ...actual.api.settings,
-        save: async (patch: Record<string, unknown>) => ({ settings: mergeSettings(patch) }),
+        save: async (patch: Record<string, unknown>) => mergeSettings(patch),
       },
     },
   }

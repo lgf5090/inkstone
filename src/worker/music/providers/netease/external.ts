@@ -1,10 +1,10 @@
 /**
  * The `MUSIC_UPSTREAM_API` fallback: the same provider interface over a self-hosted NCM REST API.
  *
- * The reference server exposes one route per module (`/cloudsearch`, `/song/url/v1`, ...) and accepts
- * the cookie as a query parameter, so this adapter only maps calls and reuses `normalize.ts`. It is a
- * direct HTTPS origin: redirects are refused rather than followed, and the base URL must be HTTPS
- * (localhost is allowed for a development deployment).
+ * The reference server exposes one route per module (`/cloudsearch`, `/song/url/v1`, ...). This adapter
+ * sends the account cookie in the standard Cookie header rather than the URL so access logs cannot
+ * capture it. It is a direct HTTPS origin: redirects are refused rather than followed, and the base URL
+ * must be HTTPS (localhost is allowed for a development deployment).
  */
 import type { MusicAccount, MusicFmMode, MusicSearchType, MusicTrack } from '../../../../shared/music/model'
 import { musicTrackKey } from '../../../../shared/music/model'
@@ -28,7 +28,7 @@ import type {
   MusicToplistSummary,
   MusicUserProfile,
 } from '../../../../shared/music/api'
-import type { MusicCommentPage } from '../../../../shared/music/comments'
+import type { MusicCommentPage, MusicCommentPost } from '../../../../shared/music/comments'
 import {
   MusicProviderError,
   type MusicAlbumQuery,
@@ -80,6 +80,7 @@ import {
   normalizeTrack,
 } from './normalize'
 import { cookieJarToString, cookiePairs, parseCookie, NETEASE_TIMEOUT_MS } from './request'
+import { readStreamWithinLimit } from '../../../lib/request'
 import { NeteaseLogin, type NeteaseLoginRequest, type NeteaseLoginTransport } from './login'
 
 export interface ExternalNeteaseOptions {
@@ -87,7 +88,10 @@ export interface ExternalNeteaseOptions {
   cookie?: string
   timeoutMs?: number
   retries?: number
+  beforeRequest?: () => void
 }
+
+const MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 
 const SEARCH_TYPES: Record<MusicSearchType, number> = {
   song: 1,
@@ -142,6 +146,7 @@ export class ExternalNeteaseProvider implements MusicProvider, NeteaseLoginTrans
   private readonly baseUrl: string
   private readonly timeoutMs: number
   private readonly retries: number
+  private readonly beforeRequest?: () => void
   private readonly cookies = new Map<string, string>()
   private readonly login: NeteaseLogin
 
@@ -165,6 +170,7 @@ export class ExternalNeteaseProvider implements MusicProvider, NeteaseLoginTrans
     this.baseUrl = options.baseUrl.replace(/\/+$/, '')
     this.timeoutMs = options.timeoutMs ?? NETEASE_TIMEOUT_MS
     this.retries = options.retries ?? 1
+    this.beforeRequest = options.beforeRequest
     for (const [name, value] of Object.entries(parseCookie(options.cookie))) {
       this.cookies.set(name, value)
     }
@@ -195,22 +201,25 @@ export class ExternalNeteaseProvider implements MusicProvider, NeteaseLoginTrans
       if (value === undefined) continue
       url.searchParams.set(name, String(value))
     }
-    const cookie = this.currentCookie()
-    if (cookie) url.searchParams.set('cookie', cookie)
     return url.toString()
   }
 
   private async fetchExternal(route: string, params: ExternalQuery): Promise<ExternalResponse> {
     const url = this.urlFor(route, params)
+    const cookie = this.currentCookie()
     let lastError = ''
     for (let attempt = 0; attempt <= this.retries; attempt += 1) {
       const signal = AbortSignal.timeout(this.timeoutMs)
       try {
+        this.beforeRequest?.()
         const response = await fetch(url, {
           method: 'GET',
           redirect: 'manual',
           signal,
-          headers: { Accept: 'application/json' },
+          headers: {
+            Accept: 'application/json',
+            ...(cookie ? { Cookie: cookie } : {}),
+          },
         })
         if (response.status >= 500 && attempt < this.retries) {
           await response.body?.cancel()
@@ -224,7 +233,26 @@ export class ExternalNeteaseProvider implements MusicProvider, NeteaseLoginTrans
             error: 'The music upstream redirected, which this adapter refuses',
           }
         }
-        const raw = await response.text()
+        const declared = Number(response.headers.get('content-length') ?? 0)
+        if (declared > MAX_RESPONSE_BYTES) {
+          await response.body?.cancel()
+          return {
+            ok: false,
+            status: 502,
+            body: { code: 502 },
+            error: 'The music upstream returned a response larger than this client will read',
+          }
+        }
+        const bytes = await readStreamWithinLimit(response.body, MAX_RESPONSE_BYTES)
+        if (bytes === null) {
+          return {
+            ok: false,
+            status: 502,
+            body: { code: 502 },
+            error: 'The music upstream returned a response larger than this client will read',
+          }
+        }
+        const raw = new TextDecoder().decode(bytes)
         let body: Record<string, unknown> = {}
         try {
           const parsed: unknown = JSON.parse(raw)
@@ -318,22 +346,20 @@ export class ExternalNeteaseProvider implements MusicProvider, NeteaseLoginTrans
   }
 
   async home(): Promise<MusicHome> {
-    const [playlists, songs, artists, albums] = await Promise.all([
+    const daily = this.hasSession()
+      ? this.dailyTracks().catch((error: unknown) => {
+          if (!(error instanceof MusicProviderError) || error.code !== 'auth_required') throw error
+          console.warn('[music] upstream daily recommendations need a fresh login:', error.message)
+          return []
+        })
+      : Promise.resolve<MusicTrack[]>([])
+    const [playlists, songs, artists, albums, dailyTracks] = await Promise.all([
       this.bodyOf('/personalized', { limit: 12 }),
       this.bodyOf('/personalized/newsong', { limit: 12 }),
       this.bodyOf('/top/artists', { limit: 12, offset: 0 }),
       this.bodyOf('/album/newest'),
+      daily,
     ])
-    let dailyTracks: MusicTrack[] = []
-    if (this.hasSession()) {
-      try {
-        dailyTracks = await this.dailyTracks()
-      } catch (error) {
-        // Same contract as the native provider: public blocks still render when the login expired.
-        if (!(error instanceof MusicProviderError) || error.code !== 'auth_required') throw error
-        console.warn('[music] upstream daily recommendations need a fresh login:', error.message)
-      }
-    }
     return {
       dailyTracks,
       fmEnabled: this.hasSession(),
@@ -378,6 +404,14 @@ export class ExternalNeteaseProvider implements MusicProvider, NeteaseLoginTrans
       cid: input.commentId,
       t: input.liked ? 1 : 0,
       type,
+    })
+  }
+
+  async postComment(input: MusicCommentPost): Promise<void> {
+    await this.bodyOf('/resource/comments/add', {
+      threadId: input.thread,
+      content: input.content,
+      ...(input.replyToCommentId ? { commentId: input.replyToCommentId } : {}),
     })
   }
 

@@ -29,6 +29,8 @@ import { normalizeRepeatedOAuthResource } from './lib/oauth-request'
 import { dispatchInboundEmail } from './email/dispatch'
 import { runEmailTrashCleanup } from './email/trash'
 import { runMusicMaintenance } from './music/cleanup'
+import { drainMusicScrobbles } from './music/scrobble'
+import { runPodcastUpdateSweep } from './music/podcast-updates'
 import { runImgbedMaintenanceSafely } from './imgbed/cleanup'
 import { cleanupExpiredResponses } from './cloudflare/ai-gateway-responses'
 import { cleanupGatewayMedia } from './cloudflare/ai-gateway-media'
@@ -45,6 +47,7 @@ import { runDueCloudDriveJobs } from './clouddrive/routes-jobs'
 import { resumeCloudDriveIndexTasks } from './clouddrive/routes-admin'
 import { resumeCloudDriveRemoteTasks } from './clouddrive/remote'
 import { runWebsshRetention } from './webssh/retention'
+import { pruneWebsshAudits } from './webssh/audit'
 import type { IconQueueMessage } from './development/icons/queue'
 
 /**
@@ -115,6 +118,14 @@ export default {
       // reminder is cheap, and the sweep deduplicates by the reader's own local hour, so the fires that
       // follow find their deliveries already claimed.
       const subscriptionTick = sweepSubscriptions(env, event.scheduledTime)
+      const musicScrobbleTick = drainMusicScrobbles(env, event.scheduledTime).catch((error) => {
+        console.warn('[inkstone] Music scrobble drain failed:', (error as Error).message)
+        return null
+      })
+      const podcastUpdateTick = runPodcastUpdateSweep(env, event.scheduledTime).catch((error) => {
+        console.warn('[inkstone] Podcast update sweep failed:', (error as Error).message)
+        return null
+      })
       // ICS feeds need a copy on the server whether or not the reader has the calendar tab open;
       // the sweep itself spaces successes and failures, so this fire only starts what is due.
       const calendarTick = refreshDueIcsSubscriptions(env, event.scheduledTime)
@@ -169,6 +180,12 @@ export default {
             return 0
           })
         : Promise.resolve(0)
+      const githubExportRetentionTick = new Date(event.scheduledTime).getUTCMinutes() === 0
+        ? import('./development/github/r2').then(({ cleanupAllExpiredGithubExports }) => cleanupAllExpiredGithubExports(env)).catch((error) => {
+            console.warn('[inkstone] GitHub export retention failed:', (error as Error).message)
+            return 0
+          })
+        : Promise.resolve(0)
       // An upload the compare tool never saved into a project is an R2 object with no row pointing at
       // it. The sweep rides the top of the hour with the other bounded cleanups, not every minute.
       const compareTick = new Date(event.scheduledTime).getUTCMinutes() === 0
@@ -204,7 +221,7 @@ export default {
         return null
       })
       if (!isDrainFire(event.scheduledTime)) {
-        await Promise.all([assistantTick, subscriptionTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, noteWebhookTick, projectRetentionTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, shortlinksTick, scriptshubRetentionTick, compareTick, clouddriveTick])
+        await Promise.all([assistantTick, subscriptionTick, musicScrobbleTick, podcastUpdateTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, noteWebhookTick, projectRetentionTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, shortlinksTick, scriptshubRetentionTick, githubExportRetentionTick, compareTick, clouddriveTick])
         return
       }
       const drains: Promise<unknown>[] = [
@@ -237,6 +254,10 @@ export default {
               console.warn('[inkstone] WebSSH retention sweep failed:', (error as Error).message)
               return 0
             }),
+            pruneWebsshAudits(env.DB, event.scheduledTime).catch((error) => {
+              console.warn('[inkstone] WebSSH audit retention failed:', (error as Error).message)
+              return 0
+            }),
             runImgbedMaintenanceSafely(env),
             (async () => {
               const responses = await cleanupExpiredResponses(env)
@@ -257,7 +278,7 @@ export default {
             })(),
           ]
         : []
-      await Promise.all([...drains, ...heavy, subscriptionTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, shortlinksTick, scriptshubRetentionTick, clouddriveTick])
+      await Promise.all([...drains, ...heavy, subscriptionTick, musicScrobbleTick, podcastUpdateTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, noteWebhookTick, projectRetentionTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, shortlinksTick, scriptshubRetentionTick, githubExportRetentionTick, clouddriveTick])
     })())
   },
 

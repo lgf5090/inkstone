@@ -10,8 +10,9 @@
 
 import type { Env } from '../env'
 import { recordAudit } from './audit'
+import { WEBSSH_SFTP_UPLOAD_PREFIX } from './sftp/limits'
 
-export const WEBSSH_STAGING_UPLOAD_PREFIX = 'webssh/documents/uploads'
+export const WEBSSH_STAGING_UPLOAD_PREFIX = WEBSSH_SFTP_UPLOAD_PREFIX
 
 /** An interrupted transfer is kept this long for a client that comes back to finish it. */
 export const WEBSSH_STAGING_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000
@@ -19,7 +20,6 @@ export const WEBSSH_STAGING_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000
 export const WEBSSH_STAGING_PURGE_TRANSFERS = 50
 
 const STAGING_LIST_PAGE = 1_000
-const STAGING_MAX_KEYS = 5_000
 const DELETE_BATCH = 100
 
 interface StagedTransfer {
@@ -44,11 +44,9 @@ function transferOf(key: string): { userId: string; transferId: string } | null 
 async function listStagedTransfers(bucket: R2Bucket): Promise<StagedTransfer[]> {
   const groups = new Map<string, StagedTransfer>()
   let cursor: string | undefined
-  let scanned = 0
   for (;;) {
     const listed = await bucket.list({ prefix: `${WEBSSH_STAGING_UPLOAD_PREFIX}/`, cursor, limit: STAGING_LIST_PAGE })
     for (const object of listed.objects) {
-      scanned += 1
       const owner = transferOf(object.key)
       if (!owner) continue
       const id = `${owner.userId}/${owner.transferId}`
@@ -60,7 +58,7 @@ async function listStagedTransfers(bucket: R2Bucket): Promise<StagedTransfer[]> 
         groups.set(id, { ...owner, keys: [object.key], oldestUpload: object.uploaded })
       }
     }
-    if (!listed.truncated || scanned >= STAGING_MAX_KEYS) return [...groups.values()]
+    if (!listed.truncated) return [...groups.values()]
     cursor = listed.cursor
   }
 }

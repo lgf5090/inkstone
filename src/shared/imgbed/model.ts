@@ -82,6 +82,26 @@ export const IMGBED_TAG_MAX_LENGTH = 512
 export const IMGBED_AI_TAG_MAX_LENGTH = 24
 export const IMGBED_PATH_MAX_LENGTH = 512
 
+export const IMGBED_TAG_COLOR_PALETTE = [
+  '#2563eb',
+  '#7c3aed',
+  '#db2777',
+  '#dc2626',
+  '#ea580c',
+  '#ca8a04',
+  '#15803d',
+  '#0f766e',
+  '#475569',
+] as const
+
+export type ImgbedTagColor = (typeof IMGBED_TAG_COLOR_PALETTE)[number]
+
+export function normalizeImgbedTagColor(value: unknown): ImgbedTagColor | null {
+  if (typeof value !== 'string') return null
+  const normalized = value.trim().toLowerCase()
+  return IMGBED_TAG_COLOR_PALETTE.find((color) => color === normalized) ?? null
+}
+
 const IMAGE_EXTENSIONS = new Set([
   'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'bmp', 'ico', 'tif', 'tiff', 'heic',
 ])
@@ -321,6 +341,32 @@ export interface ImgbedPart {
   size: number
 }
 
+export interface ImgbedShareStatus {
+  activeCount: number
+  hasPassword: boolean
+  expiresAt: number | null
+}
+
+export type ImgbedPublicGalleryHiddenReason =
+  | 'disabled'
+  | 'directory_not_allowed'
+  | 'not_published'
+  | 'blocked'
+  | 'adult'
+  | 'whitelist'
+
+export interface ImgbedPublicGalleryStatus {
+  visible: boolean
+  reason: ImgbedPublicGalleryHiddenReason | null
+}
+
+export interface ImgbedTag {
+  name: string
+  color: ImgbedTagColor
+  createdAt: number
+  updatedAt: number
+}
+
 export interface ImgbedFile {
   id: string
   objectKey: string
@@ -347,12 +393,16 @@ export interface ImgbedFile {
   uploaderId: string | null
   favorite: boolean
   pinned: boolean
+  galleryPublished?: boolean
   deletedAt: number | null
   viewCount: number
   bandwidthBytes: number
   createdAt: number
   updatedAt: number
   tags: string[]
+  shareStatus?: ImgbedShareStatus
+  publicGalleryStatus?: ImgbedPublicGalleryStatus
+  albumCount?: number
 }
 
 export interface ImgbedChannelQuota {
@@ -387,6 +437,13 @@ export interface ImgbedListQuery {
   channelName?: string[]
   favorite?: boolean
   pinned?: boolean
+  galleryPublishedOnly?: boolean
+  shared?: boolean
+  published?: boolean
+  untagged?: boolean
+  duplicate?: boolean
+  minSizeBytes?: number
+  albumId?: string
   tagPrefix?: string
   createdFrom?: number
   createdTo?: number
@@ -403,6 +460,7 @@ export interface ImgbedListQuery {
 export interface ImgbedListResult {
   files: ImgbedFile[]
   directories: string[]
+  tagColors?: Record<string, ImgbedTagColor>
   totalCount: number
   directFileCount: number
   directFolderCount: number

@@ -4,6 +4,20 @@
   /* A plate that has to stay light whatever the theme: a QR code's quiet zone loses scannability when a
      dark surface eats its contrast, so this is a design decision rather than a theme colour. */
   --plate-lightest: #ffffff;
+  --music-stage-bg: #0b0b0d;
+  --music-stage-fg: oklch(98% 0 0);
+  --music-stage-fg-dim: oklch(78% 0.01 280);
+  --music-stage-quality: oklch(85% 0.11 95);
+  --music-stage-white: #ffffff;
+  --music-stage-black: #000000;
+  --music-stage-scrim: rgb(0 0 0 / 0.6);
+  --music-stage-shadow: 0 24px 60px -20px rgb(0 0 0 / 0.65);
+  --music-stage-play-shadow: 0 10px 28px -10px rgb(0 0 0 / 0.8);
+  --music-heat-green: oklch(70% 0.15 150);
+  --music-heat-blue: oklch(66% 0.14 250);
+  --music-heat-orange: oklch(72% 0.16 65);
+  --music-heat-purple: oklch(64% 0.17 300);
+  --music-heat-red: oklch(62% 0.19 25);
 
   --font-ui: 'Inter Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text',
     'Segoe UI', Inter, Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI',
@@ -304,6 +318,18 @@
   --memo-token-field-min-width: 180px;
   --assistant-settings-width: 720px;
   --memo-field-wide-width: 280px;
+  --nav-sidebar-width: 228px;
+  --nav-title-max-width: 180px;
+  --nav-search-min-width: 240px;
+  --nav-engine-max-width: 150px;
+  --nav-tag-filter-max-width: 150px;
+  --nav-search-field-min-width: 160px;
+  --nav-parent-min-width: 150px;
+  --nav-checker-title-width: 190px;
+  --nav-checker-status-width: 132px;
+  --nav-card-simple-min-height: 56px;
+  --nav-card-simple-contain-height: 35px;
+  --nav-card-detailed-contain-height: 86px;
 }
 
 

@@ -190,7 +190,7 @@ describe('recording settings', () => {
     const initial = await request(app, '/api/webssh/settings')
     expect(await initial.json()).toEqual({
       recording: { enabled: false, retentionDays: 30 },
-      hostKeys: { autoTrustFirst: true },
+      hostKeys: { autoTrustFirst: false },
     })
 
     const enable = await request(app, '/api/webssh/settings/recording', {
@@ -201,11 +201,11 @@ describe('recording settings', () => {
     expect(enable.status).toBe(200)
     expect(await enable.json()).toEqual({
       recording: { enabled: true, retentionDays: 30 },
-      hostKeys: { autoTrustFirst: true },
+      hostKeys: { autoTrustFirst: false },
     })
     expect(sqlite.prepare('SELECT settings FROM webssh_settings WHERE user_id = ?').get(userId))
       .toEqual({
-        settings: '{"recording":{"enabled":true},"hostKeys":{"autoTrustFirst":true},"egress":{"defaultMode":"direct","defaultRegion":"auto","regionCandidates":["apac","weur","enam","wnam"],"fallbackEnabled":false,"proxyAllowlist":[]}}',
+        settings: '{"recording":{"enabled":true},"hostKeys":{"autoTrustFirst":false},"egress":{"defaultMode":"direct","defaultRegion":"auto","regionCandidates":["apac","weur","enam","wnam"],"fallbackEnabled":false,"proxyAllowlist":[]}}',
       })
 
     const invalid = await request(app, '/api/webssh/settings/recording', {
@@ -226,7 +226,7 @@ describe('recording settings', () => {
     const other = await request(makeApp(newId()), '/api/webssh/settings')
     expect(await other.json()).toEqual({
       recording: { enabled: false, retentionDays: 30 },
-      hostKeys: { autoTrustFirst: true },
+      hostKeys: { autoTrustFirst: false },
     })
   })
 
@@ -330,6 +330,8 @@ describe('replay frames', () => {
     expect(content.headers.get('content-type')).toBe('application/x-asciicast')
     expect(content.headers.get('cache-control')).toBe('no-store')
     expect(await content.text()).toBe(rebuilt)
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM webssh_audit_events WHERE event_type = 'recording_access'").get())
+      .toEqual({ count: 1 })
   })
 
   it('rejects an offset that is not a safe integer and a limit beyond the bound', async () => {

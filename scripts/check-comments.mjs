@@ -8152,6 +8152,10 @@ const allowed = new Map([
     "// `calendar-activity.test.ts` can hold the fast answer against this slow oracle.",
     "/** The newest edit the note list could actually show (archived and deleted are out); null when nothing qualifies. */",
   ]],
+  ["src/client/features/list/virtual-list.ts", [
+    "// Keep callers such as the music queue in sync without waiting for the browser's next scroll",
+    "// event; that also makes the target row available to focus immediately.",
+  ]],
   ["src/client/features/memos/MemosApp.tsx", [
     "// The dock's facts follow the same state the feed reads: moving to another space, typing a search, or",
     "// opening a memo changes what \"this page\" means, so the chip below the composer must move with it.",
@@ -8382,6 +8386,8 @@ const allowed = new Map([
     "// Leveling a track that is already sounding must not wait for the next song. The graph is only",
     "// attached when the stream is same-origin, which is the normal path; a cross-origin fallback keeps",
     "// playing through the element untouched.",
+    "// Playback and radio failures belong to the store's control flow, but their copy and toast belong",
+    "// to this mounted display layer. The unsubscribe also keeps StrictMode's probe mount silent.",
   ]],
   ["src/client/features/music/api.ts", [
     "/** The music app's only door to `/api/music`; pages and stores never call fetch directly. */",
@@ -8449,6 +8455,9 @@ const allowed = new Map([
     "/**\n * Alist mounts and the folder browser behind the cloud page's third source.\n *\n * The panel owns only its own server selection and the two calls the browser makes; the parent owns\n * the mount list so creating or deleting one can refresh every source. A token is collected once and\n * never shown again: the server returns whether one is stored, not what it is.\n */",
     "// A search that was in flight when the mount or folder changed must not overwrite the new view.",
     "// The route accepts fifty paths at a time; a directory may hold more.",
+  ]],
+  ["src/client/features/music/components/BatchEditTracksDialog.tsx", [
+    "/** Apply only the filled-in metadata fields to each selected library track. */",
   ]],
   ["src/client/features/music/components/CloudSourceSettings.tsx", [
     "/**\n * The three places the music app can read files from: the deployment's R2 bucket, one of the\n * account's backup WebDAV targets, and the Alist mounts.\n *\n * R2 has no account to choose and Alist keeps its own mount list; only WebDAV needs two coordinates,\n * a target and the folder inside it. The test button saves those coordinates first, so the list it\n * reads is the one the cloud page will read on its next visit.\n */",
@@ -8534,6 +8543,8 @@ const allowed = new Map([
     "/**\n * The search field with its two suggestion sources: this device's history when the box is empty,\n * and the provider's typed suggestions while typing. The listbox is optional for the mouse, but\n * arrow keys and Enter are the same path a reader can use without one.\n */",
     "/** Opens a suggested entity directly; without it a pick falls back to searching its name. */",
     "// A failed suggestion is a quiet miss: the reader can still press Enter to search.",
+    "// Options belong to the term that produced them. Clear the previous term's rows immediately so",
+    "// Enter cannot commit a stale suggestion while the next request is settling.",
   ]],
   ["src/client/features/music/components/MusicSearchField.tsx", [
     "/** The quiet search box the favourites and history shelves share. */",
@@ -8573,10 +8584,16 @@ const allowed = new Map([
     "/** Swap one entry with its neighbour, keeping every other position. */",
     "// Shuffle keeps the pre-shuffle order beside the walking order; both have to agree on the move.",
   ]],
+  ["src/client/features/music/components/ScrobbleSettings.tsx", [
+    "/** Scrobbling account setup and the server-side delivery queue for this listener. */",
+  ]],
   ["src/client/features/music/components/SectionHeader.tsx", [
     "/** A section title with an optional trailing text action (\"view all\"). */",
     "/** The id a surrounding `<section aria-labelledby>` points at. */",
     "/** Page titles are h1; every shelf inside a page stays h2. */",
+  ]],
+  ["src/client/features/music/components/SimilarTracks.tsx", [
+    "/** A local-metadata recommendation shelf; it never asks the provider for a similar result. */",
   ]],
   ["src/client/features/music/components/SleepTimer.tsx", [
     "/**\n * The sleep timer: a deadline or the end of the queue, then a short fade and a pause.\n *\n * The timer lives outside React so closing the panel does not cancel it. It persists for the session\n * only; a deadline surviving a reload would be a surprise the reader cannot see, and the panel is the\n * only place that explains one.\n *\n * The fade is deliberately short and ends with the player's own pause. It runs through the store so\n * the volume the fade writes is the volume the next launch restores, and the original level is put\n * back before the pause so waking the app does not start silent.\n */",
@@ -8613,16 +8630,19 @@ const allowed = new Map([
     "/**\n * One track in a list, a compact stack or a card grid.\n *\n * The row is a `<li>` holding a real `<button>`: the button is the press target that starts the\n * track, and the favourite and overflow controls are its siblings rather than children, so the row\n * never nests one control inside another. A right-click on the row opens the same menu at the\n * pointer; the overflow button opens it under itself.\n *\n * Enter and Space are handled explicitly because the tests drive keydown directly and because the row\n * must start playback even when a future variant is not a native button; the default action is\n * cancelled so the browser does not fire the click a second time.\n */",
   ]],
   ["src/client/features/music/components/SourcePicker.tsx", [
-    "/**\n * Which resolver the player asks first, and (later) a per-track override.\n *\n * The account preference is a real server setting: the segmented control writes\n * `sourcePriority` through the settings store, which debounces the PUT and rolls the panel back when\n * the write fails. Per-track overrides have no route yet, so that half of the panel is shown as a\n * disabled explanation instead of a control that would appear to save and silently do nothing.\n */",
     "// A panel opened straight from the player has not necessarily loaded the account row yet. Editing",
     "// is held back until that read succeeds, because a save writes the whole settings document and a",
     "// default-filled one would replace choices the reader made elsewhere.",
-    "/*\n          TODO(music): per-track overrides need a route over `music_source_override` (the table and\n          `MusicSourceOverride` already exist). Until that route lands this control stays disabled:\n          showing a saved state the server never received would be worse than showing none.\n        */",
+    "/**\n * Which resolver the player asks first, plus the current track's source override.\n *\n * The account preference is a real server setting. The per-track control writes the same\n * `music_source_override` row that playback reads before resolving a stream.\n */",
   ]],
   ["src/client/features/music/components/Tabs.tsx", [
     "/**\n * A tab strip with the two behaviours the ARIA tab pattern asks for: one tab stop for the group and\n * arrow keys that move the selection. It is a `tablist` rather than a segmented control because a\n * search result set, an artist page and a library view all switch panels rather than a setting, and\n * the page can name the panel with `aria-labelledby` from the tab it selected.\n */",
     "/** A small trailing count, e.g. how many results the tab holds. */",
     "/** The strip's accessible name; every page provides one. */",
+  ]],
+  ["src/client/features/music/components/VirtualQueue.tsx", [
+    "// A queue row is a 48px press target plus the 2px flex gap from music.css. Keeping the estimate",
+    "// fixed avoids measuring thousands of off-screen rows while still matching the rendered stride.",
   ]],
   ["src/client/features/music/components/labels.ts", [
     "/**\n * Music copy is served from the `music` locale fragment. Until that fragment carries a key, `t`\n * answers with the key itself, which is readable in development and keeps a half-translated label\n * from drifting into copy that has to be translated twice. The cast is the seam the fragment removes.\n */",
@@ -8647,6 +8667,8 @@ const allowed = new Map([
   ["src/client/features/music/m3u.ts", [
     "/** M3U parsing, matching and export for the tracks this app can already see. */",
     "/** Match entries to the list the reader can see; no library-wide guess is made from another shelf. */",
+    "// EXTINF is one physical line. Provider metadata must not be able to inject another directive or",
+    "// turn the exported location into a separate entry.",
   ]],
   ["src/client/features/music/music-address.ts", [
     "/**\n * The music app's address space, parsed into the screen it names.\n *\n * The shell owns this shape rather than the tab table: `/music` is one tab, and every screen under it\n * — a playlist, an album, a podcast — is the container's own sub-address. Keeping the parse pure means\n * a deep link can be read in a test, and the back button works without a router.\n */",
@@ -8656,6 +8678,7 @@ const allowed = new Map([
     "// The standalone page folded into history; old bookmarks land on the cards that replaced it.",
     "/** The address a screen is linked with, so a rail button and a pasted URL say the same thing. */",
     "/** Whether an address belongs to the music container at all. */",
+    "// Deprecated since 2026-11-28; remove after 2027-03-31 once external bookmark telemetry is clear.",
   ]],
   ["src/client/features/music/music.css", [
     "/* ── The feature root ────────────────────────────────────────────────────────────────────────── */",
@@ -8722,7 +8745,7 @@ const allowed = new Map([
     "/* The cover may publish its own tint on this element; until it does, the app accent is the answer.\n     Do not alias --accent back to --music-accent: that is a cycle and leaves both undefined. */",
   ]],
   ["src/client/features/music/pages/AlbumPage.tsx", [
-    "/**\n * One album: the release facts, the description the catalog sometimes has, and its tracks.\n *\n * Albums paginate like playlists because the provider answers in pages; the header keeps the facts\n * from the first answer while a later page is in flight, so the screen does not flash back to a\n * skeleton when the reader asks for the next page.\n */",
+    "/**\n * One album: the release facts, the description the catalog sometimes has, and its tracks.\n *\n * Albums paginate like playlists because the provider answers in pages; the header keeps the facts\n * from the first answer while a later page is in flight, so the screen does not flash back to a\n * skeleton when the reader asks for the next page. The Worker slices the provider's full album answer\n * into the requested page, so `page` and `limit` always describe the rows rendered below.\n */",
   ]],
   ["src/client/features/music/pages/ArtistPage.tsx", [
     "/**\n * One artist: portrait, the numbers that identify them, the biography, and four views of the work.\n *\n * Songs are the provider's 50-row hot prefix; latest asks for the same artist ordered by release\n * time; albums are paged separately because the detail answer only carries the first shelf; events\n * are the artist's own account feed. Following is optimistic and rolls back on a refusal, including\n * the one that means no provider account is connected.\n */",
@@ -8739,6 +8762,8 @@ const allowed = new Map([
     "// Rows imported before metadata reading existed (or while the remote file was unreachable) repair",
     "// themselves when their tab is opened. The helper marks attempts, so a reload cannot loop.",
     "// The reload callbacks belong to the app-level query hook, so finishing after navigation is safe.",
+    "// A folder/source change invalidates the old target even when it was triggered by browser history or",
+    "// a settings shortcut rather than one of the controls below.",
   ]],
   ["src/client/features/music/pages/DailyPage.tsx", [
     "/**\n * Today's recommendation list, opened from the discovery hero.\n *\n * The hero only has room for one cover and a Play button; the reader who wants to choose a song\n * lands here. It reads the same daily endpoint the hero summarises, so both screens agree on the\n * list and the page can be deep-linked like any other collection.\n */",
@@ -8786,11 +8811,15 @@ const allowed = new Map([
   ["src/client/features/music/pages/MvPage.tsx", [
     "/** Music videos: a card grid and a detail screen that plays the video through the same-origin stream. */",
     "/** The stream route resolves a library track, so the provider's MV identity is saved before playback. */",
+    "// The video and the music engine are two media elements. Starting either one pauses the other,",
+    "// including a track started from a compact player while this page remains mounted.",
   ]],
   ["src/client/features/music/pages/PlaylistPage.tsx", [
     "/**\n * One playlist: the header that says what it is, the toolbar that makes a long list usable, and the\n * rows themselves.\n *\n * The filter is local to the page — it narrows the tracks already fetched rather than asking the\n * provider for a new search — so a reader can find a track in a 500-row playlist without leaving it.\n * Compact rows and \"locate current\" are the other two tools a long list needs; neither changes what\n * the player queued, which remains the list the pressed row came from.\n */",
     "// A Netease playlist id is numeric; a local one is a generated 26-character id. This keeps a",
     "// deep link correct on the first render, before the library store has answered.",
+    "// This shelf is best-effort: one unavailable local playlist must not block or fail the page",
+    "// being viewed, so each optional request settles independently and failures are omitted.",
   ]],
   ["src/client/features/music/pages/PodcastPage.tsx", [
     "/** Podcasts and radio: category shelves, recommended shows, a show page with episodes, and subscriptions. */",
@@ -8809,10 +8838,8 @@ const allowed = new Map([
     "/**\n * A ranking: its own header and rows, followed by the other rankings the catalog publishes.\n *\n * The list endpoint is cheap and already names every chart, so it rides along as a \"more\" shelf\n * instead of requiring a second route for an index screen. Picking one replaces the address; the\n * detail query owns the new id and the page count starts over.\n */",
   ]],
   ["src/client/features/music/pages/UploadsPage.tsx", [
-    "/**\n * Local music uploads.\n *\n * A file is read in the browser for its tags, then sent whole when small (or as 8 MiB parts) into the Worker's multipart\n * upload. Nothing is trusted from the browser: the server sniffs the container and trims the tags.\n * The queue is this tab's own state; completed tasks come back from `/api/music/uploads` so a\n * reload still shows what reached the library.\n */",
-    "// Leaving the page stops this tab's transfers and tells the server to discard their tasks; a",
-    "// half-written multipart upload is paid for by nobody after the page that owned it is gone.",
     "// The same file may be chosen again after it was removed from the queue.",
+    "/**\n * Local music uploads.\n *\n * A file is read in the browser for its tags, then sent whole when small (or as 8 MiB parts) into the Worker's multipart\n * upload. Nothing is trusted from the browser: the server sniffs the container and trims the tags.\n * The queue is this tab's own state; completed tasks come back from `/api/music/uploads` so a\n * reload still shows what reached the library. The module store owns active transfers and bulk\n * progress, so leaving the page neither cancels them nor forgets which ready file runs next.\n */",
   ]],
   ["src/client/features/music/pages/UserPage.tsx", [
     "/**\n * A Netease profile, and for `/music/user` the account's own centre: local plays and playlists stay\n * visible even before a Netease account is connected, because the Inkstone library is still theirs.\n */",
@@ -8865,17 +8892,11 @@ const allowed = new Map([
     "/**\n * One playback entry point for every page.\n *\n * Pages never touch the audio element or the queue arithmetic; they hand the list they rendered and\n * the row the reader pressed to the player store. Keeping that call here means \"play this row in this\n * list\" means the same thing on a home shelf, a search result and a detail page.\n */",
   ]],
   ["src/client/features/music/player/engine.ts", [
-    "/**\n * The one audio element the music app plays through.\n *\n * It lives outside React on purpose. The element holds a decoded stream, a playback position and a\n * media session; a component that owned it would lose all three whenever the tree remounts, which in\n * StrictMode is every mount in development. Subscriptions belong to callers, the element does not.\n *\n * `play` resolves when the track is audible, rejects with {@link MusicAutoplayBlockedError} when the\n * browser wants a gesture, and with {@link MusicPlaybackError} after the one retry has also failed.\n */",
     "/** Where to start, in milliseconds. Omitted means \"wherever the element already is\". */",
     "/** The browser refused to start without a user gesture. Not a broken track, so it must not skip. */",
     "/** No `Audio` constructor at all: a server render, a test harness, or a locked-down webview. */",
     "/** Attach the graph to the element that is already playing, when EQ is switched on mid-track. */",
-    "// Capture is a one-way door: if the response later redirects to another origin, Web Audio would",
-    "// render silence. Only attach the graph when the reader actually asked for EQ or leveling.",
-    "/** Stop and release the stream. The element stays for the next track. */",
     "// A seek before metadata exists is rejected by the element; the next load supplies a position.",
-    "// A load failure is answered by the promise `loadSource` returns; emitting it here as well",
-    "// would make the player count one failure twice.",
     "// `preload='metadata'` promises metadata, not `canplay`. Readiness is either signal; the play",
     "// call below buffers the rest and reports its own failure if the stream cannot continue.",
     "// One subscriber failing must not stop the others or the audio element's own event handler.",
@@ -8886,9 +8907,9 @@ const allowed = new Map([
     "/** Resume the graph on the press, before any stream fetch spends the activation. */",
     "// A hidden tab pauses animation frames; without this the element would stay at the fade's",
     "// starting volume (often zero) for as long as the tab stays out of sight.",
+    "/** Stop the current stream; optionally keep the element alive for a remote source change. */",
   ]],
   ["src/client/features/music/player/eq.ts", [
-    "/**\n * The ten-band equalizer, wired between the shared audio element and the speakers.\n *\n * A `MediaElementAudioSourceNode` can only be created once per element, and a source that fails to\n * connect leaves the element silent, so every step here degrades to \"no equalizer\" instead of\n * throwing. The caller keeps playing; the settings panel can say that this source cannot be shaped.\n *\n * The graph is `source -> 10 x peaking BiquadFilter -> gain -> destination`. The gain stage stays at\n * unity: the audio element owns the volume, and keeping one place responsible for loudness means the\n * equalizer can be bypassed without a jump in level.\n */",
     "/** Gains ordered exactly like {@link EQ_FREQUENCIES}. */",
     "/** Ten gains, ordered like {@link EQ_FREQUENCIES}. Kept even for a named preset so a panel can edit it. */",
     "/** The gains a preset stands for, or the flat curve for `custom`, which has no fixed answer. */",
@@ -8897,24 +8918,15 @@ const allowed = new Map([
     "/**\n * A same-origin stream is the only one an `AudioContext` can read; a cross-origin one would be\n * rendered as silence. The app streams through `/api/music/stream`, so this is a guard against a\n * custom source that hands back another host, not a limitation of the normal path.\n */",
     "// An unparseable URL cannot be routed through the graph; the player falls back to direct output.",
     "/** Whether an `AudioContext` graph is attached to the element the engine is playing through. */",
-    "// A browser can only ever capture one element once. If a previous graph exists for another",
-    "// element, leave it alone rather than half-building a second one.",
-    "// Building the graph failed. If the element was captured before the failure there is no way",
-    "// back to direct output, so the best remaining move is to route the captured source straight",
-    "// to the destination and report the equalizer as unavailable.",
-    "// Nothing else can be done; the engine still owns the element and will report its own error.",
     "/** Back to a flat curve and switched off, the state a panel's reset button promises. */",
     "/** Resume a context the browser suspended. Failing here only costs the equalizer, not playback. */",
     "// Disconnecting a node that was never connected is legal in some engines and throws in",
     "// others; the rewire below is what matters.",
-    "// A broken chain must not silence the track. Direct output is the fallback, and the panel can",
-    "// read `available` to say the equalizer is off.",
     "// The element is captured and cannot be rewired again; the engine reports playback errors.",
     "/** A linear gain from the provider's measured loudness; 1 leaves the track alone. */",
     "/**\n   * Create and resume the context while the page still has the reader's gesture.\n   *\n   * A context created after the stream fetch has lost its activation, and one that stays suspended\n   * renders silence after capture. Preparing on the press keeps a later `connect` safe.\n   */",
     "/**\n   * Attach the graph to the element, once.\n   *\n   * Returns false — and keeps returning false until a later attempt — when this browser cannot build\n   * the graph, the source is not same-origin, or the context is still suspended after the stream\n   * load. Audio still plays through the element's own output in every one of those cases.\n   */",
-    "// Capturing a suspended context is a one-way door into silence. Leave the element on its",
-    "// direct output and let a later press try again with a running context.",
+    "/**\n * The ten-band equalizer, wired between music audio elements and the speakers.\n *\n * A `MediaElementAudioSourceNode` can only be created once per element, and a source that fails to\n * connect leaves the element silent, so every step here degrades to \"no equalizer\" instead of\n * throwing. The caller keeps playing; the settings panel can say that this source cannot be shaped.\n *\n * The graph is `source -> 10 x peaking BiquadFilter -> gain -> destination`. The gain stage stays at\n * unity: the audio element owns the volume, and keeping one place responsible for loudness means the\n * equalizer can be bypassed without a jump in level.\n */",
   ]],
   ["src/client/features/music/player/media-session.ts", [
     "/**\n * What the operating system shows in its media controls, and the buttons it can press.\n *\n * None of this changes playback by itself: the handlers are the player store's own actions, wired in\n * once. A browser without `navigator.mediaSession`, or one that refuses a particular action, keeps\n * playing — the lock screen is an enhancement, not the transport.\n */",
@@ -9008,6 +9020,11 @@ const allowed = new Map([
   ]],
   ["src/client/features/music/radio/radio.css", [
     "/* Radio controls. Both surfaces already define the shared tokens: the home card uses the app\n   palette, and Now Playing re-points the same tokens at its dark stage. */",
+  ]],
+  ["src/client/features/music/recommendations.ts", [
+    "/** Local, explainable track similarity. History is optional so shelves can use metadata alone. */",
+    "/**\n * Artists are recommended only when local tracks place them beside the seed artist. Accepting track\n * candidates keeps this useful before a provider artist-search request exists.\n */",
+    "/** Local playlists ranked by overlap with the tracks and artists in the current playlist. */",
   ]],
   ["src/client/features/music/session-storage.ts", [
     "/**\n * Local music preferences and queue snapshots belong to the account that wrote them.\n *\n * Logout reloads the document, so in-memory stores disappear; these keys would otherwise survive\n * into the next account on the same browser. A prefix sweep is deliberately broader than the\n * current key list so a new music preference cannot quietly outlive a session.\n */",
@@ -9113,8 +9130,6 @@ const allowed = new Map([
   ["src/client/features/music/store/library.ts", [
     "/**\n * The account's music library as this device last saw it.\n *\n * Reads follow the planned `/api/music/library/*` routes; writes are optimistic and rolled back when\n * the Worker refuses them. The server is still the authority: a successful write replaces the local\n * row with whatever came back, and a reload replaces the whole cache.\n *\n * The endpoints and answer shapes are the port's contract. No Worker route is implemented here; a\n * missing route surfaces as the same error a failed one does, which is what the three-state pages\n * need while the backend catches up.\n */",
     "/** A history write for the same track inside this window is dropped: playing on repeat is not 30 rows. */",
-    "/** Sent as the body instead of JSON; the browser supplies the multipart boundary. */",
-    "// Reading the body is diagnostic only: a failure to read it must not hide the status.",
     "/** The planned routes differ on whether a row comes back bare or wrapped; accept either. */",
     "/** Pinned playlists lead, then the shelf order the server keeps; pinning should move a row now. */",
     "/** The server's total, so a page knows whether the loaded window is the whole list. */",
@@ -9135,8 +9150,6 @@ const allowed = new Map([
     "// a track opened from discovery has a row the queue can name.",
   ]],
   ["src/client/features/music/store/player.ts", [
-    "/**\n * The player: queue, transport state and the bridge to the one audio element.\n *\n * The store never touches an `<audio>` node directly. It asks `musicAudioEngine` to load, pause, seek\n * and change volume, and listens to the engine's events for what actually happened. That split is\n * what lets the whole transport be tested without sound, and what keeps a StrictMode remount from\n * creating a second element.\n *\n * Queue arithmetic lives in `player/queue.ts`; this file only applies its answers and sequences the\n * effects (load, persist, media session).\n */",
-    "/**\n * A queue longer than this is not written to localStorage. A 5,000-track playlist would approach the\n * origin's quota, and a queue that fails to persist is better than a write that evicts other state.\n */",
     "/** Where the first track starts, in milliseconds. */",
     "/** The list the track was picked from. Passing it replaces the queue with that context. */",
     "/** A URL the caller already resolved. Omitted means the server's streaming route. */",
@@ -9150,11 +9163,6 @@ const allowed = new Map([
     "// an empty queue instead of the one this session had.",
     "// A half-written record is discarded; restore falls back to the saved preferences.",
     "/** Increments whenever the track the element should hold changes; stale loads compare against it. */",
-    "// A track opened from discovery has no library id yet; saving the snapshot is what lets the",
-    "// stream and cover routes find it. An already-saved track is not written again: the queue's copy",
-    "// may be older than the reader's edited metadata, and preservation is the server's default then.",
-    "// One place records a play, so leaving and re-entering the music tab (or the floating player",
-    "// remounting) cannot append the same listen again. The library still deduplicates within 30s.",
     "// A page can hand the list it rendered with a track that arrived later (a recommendation,",
     "// a search row). The track has to be in the queue it starts, or the bar and the sound",
     "// would name different songs.",
@@ -9167,8 +9175,6 @@ const allowed = new Map([
     "/** How much of the current stream the element has buffered, 0..1. */",
     "/** NetEase brings normalised tracks to the quiet ReplayGain level; lift them before the peak guard. */",
     "/** The linear gain that brings a measured track as loud as others without clipping its peak. */",
-    "// The audio element cannot read response headers, so a HEAD names the real level and the",
-    "// loudness before the first frame; an answer that fails only leaves the defaults.",
     "/** The feed keys live here so the store and its tests name the same copy. */",
     "/** The station growing this queue, or null when the reader is walking a fixed list. */",
     "/** A feed request is in flight; the store also uses it to keep prefetch and next from racing. */",
@@ -9189,8 +9195,10 @@ const allowed = new Map([
     "// a request to retry, not a no-op.",
     "// A station is restored only with a track to attach it to; it never starts playback by",
     "// itself, because a restored session still waits for the reader's first gesture.",
-    "// A HEAD follows the worker's direct-source fallback; if it left this origin, capturing",
-    "// the element would render the whole track as silence.",
+    "/**\n * Keep a bounded window around the current track. A huge playlist must not evict unrelated origin\n * storage or leave an older, unrelated queue as the restore snapshot.\n */",
+    "/**\n * The player: queue, transport state and the bridge to the audio elements.\n *\n * The store never touches an `<audio>` node directly. It asks `musicAudioEngine` to load, pause, seek\n * and change volume, and listens to the engine's events for what actually happened. That split is\n * what lets the whole transport be tested without sound, and what keeps a StrictMode remount from\n * creating a second element.\n *\n * Queue arithmetic lives in `player/queue.ts`; this file only applies its answers and sequences the\n * effects (load, persist, media session).\n */",
+    "// Scrobbling is a best-effort background write. A refused or offline request must never stop",
+    "// playback; events accepted by the server remain visible in settings with their delivery status.",
   ]],
   ["src/client/features/music/store/settings.ts", [
     "/**\n * The music app's preferences, split by who owns them.\n *\n * `local` is this device: volume, mute, playback mode and rate, the equalizer curve and how lyrics\n * look. It is written to localStorage on every change, because losing a volume setting after a\n * reload is a worse trade than an occasional write.\n *\n * `server` is the account's music settings row, read and written through `/api/music/settings` with\n * the same shapes the worker stores. Edits are optimistic and debounced; a failed PUT is rolled back\n * so the panel never shows a setting the account does not have.\n *\n * The endpoints are the planned ones from the port; this module does not implement routes.\n */",
@@ -9199,8 +9207,6 @@ const allowed = new Map([
     "// Private mode and a full quota both land here. The setting still applies for this session;",
     "// only the next launch forgets it.",
     "/**\n * Merge an account row over the defaults, keeping only values the shape allows.\n *\n * The Worker is the only writer of this row, but a backup restored from another version can hold\n * settings this build does not know. Valid values survive; everything else falls back.\n */",
-    "// An edit made while the first read was in flight owns the newer value; the load must not",
-    "// overwrite it with the server's older answer.",
   ]],
   ["src/client/features/music/store/ui.ts", [
     "/**\n * What the music shell is showing, as opposed to what the player is playing.\n *\n * The page is mirrored here from the address so a pane can read it with one selector; the address\n * remains the source of truth and `MusicApp` writes the parse result after every navigation. The\n * overlays are transient by design — a queue drawer or a Now Playing layer reopened after a reload\n * would be a surprise. Now Playing remembers which tab it was left on within the session only.\n *\n * Search history is the only persisted value: it is per device, and it is what makes the search box\n * useful on the second visit. It is capped at the shared limit so the record cannot grow forever.\n */",
@@ -9215,6 +9221,11 @@ const allowed = new Map([
     "// One surface at a time: the layer owns the queue and the lyric panel inside it, so leaving the",
     "// drawer or the standalone lyric layer behind it would stack two transports.",
     "/** The panes the full-screen Now Playing layer offers. */",
+  ]],
+  ["src/client/features/music/store/uploads.ts", [
+    "/** The tab-local upload queue and its transfer controllers, independent of any page mount. */",
+    "/** Lets the mounted uploads page refresh its server-backed task list after a completion. */",
+    "// A cancelled or failed task has no resumable multipart session; start a fresh durable task.",
   ]],
   ["src/client/features/music/track-order.ts", [
     "/** A downloaded online track is an R2 file even though its snapshot keeps the provider identity. */",
@@ -9247,12 +9258,8 @@ const allowed = new Map([
     "/**\n * Turns the refs the model named into tracks the player can hold.\n *\n * The queue comes first because it is already in memory and is what \"add this\" usually means. The\n * library is read only when something is still missing; a ref that is in neither library nor queue is\n * reported rather than dropped silently.\n */",
     "// `addNext` inserts directly after the current track, so the list is added back to front to read",
     "// in the order the model named it.",
-    "// Only the overlays this port already has. A now-playing or cloud destination without its own",
-    "// screen is left alone rather than opening the wrong thing.",
     "// The failure is the reader's to see: the model's words already say something happened.",
     "/**\n * Runs every unclaimed success effect on a turn.\n *\n * Exported rather than buried in the hook so the decision — which turn, which activity, once — can be\n * read and tested without a renderer.\n */",
-    "// One at a time: a step can ask for a play and a pause, and running both at once would decide which",
-    "// landed last by network timing rather than by the order the model asked for.",
     "/** Watches the local turn for playback effects. Historical messages are never a turn. */",
   ]],
   ["src/client/features/music/wall/WallPane.test.tsx", [
@@ -9312,43 +9319,32 @@ const allowed = new Map([
   ["src/client/features/music/wall/wall.css", [
     "/* The song wall: a still heading over one oversized plane of queue covers.\n   wall-layout.ts owns the geometry; this file only paints what the layout placed. */",
   ]],
+  ["src/client/features/nav/IconPicker.tsx", [
+    "// One tab stop for the whole grid: a few hundred buttons in the tab ring made the keyboard walk out of",
+    "// the dialog before reaching the fields below it. Arrows move the cursor inside the grid instead.",
+  ]],
   ["src/client/features/nav/NavApp.tsx", [
     "// A locked folder's size is not sent to this client at all, so say nothing rather than show a confident",
     "// zero — an empty-looking protected folder reads as a bug.",
-    "// The pinned band used to render every match, so the pagination ceiling the ordinary list got never",
-    "// applied to an account that pins most of its bookmarks.",
-    "/* Four stops per card made the list the longest tab ring in the app; the same two actions are\n              in the menu below, which is keyboard reachable and announces itself. */",
     "// The handler closes over `openEditor`, which is rebuilt every render, so the latest one is parked in a",
     "// ref and the listener itself is registered exactly once. It used to be re-added on every render, which",
     "// meant a keypress per keystroke in the search box.",
     "/* Named for what it actually switches: which search Enter submits to. Filtering the list is\n                always on, so the old pair read as a scope filter over the bookmarks themselves. */",
-    "/** How much of a letter avatar's plate is the chart colour itself; the rest is the card surface. */",
-    "/* Reserved even when empty, and clamped to one line: with a two-line clamp and an optional row the\n          same band rendered 86, 112 and 131 pixel cards side by side, which reads as a broken grid. */",
-    "// An off-screen card is skipped by `content-visibility: auto`, so only these numbers hold its place.",
-    "// Both are the content box of a card that has really been laid out, measured in the browser: reserve",
-    "// more and a band shows two heights while it scrolls in, reserve less and the rows jump as they render.",
-    "// Private mode or a blocked store: the default — sidebar shown — is the only answer we can verify.",
     "// The toggle belongs to the account whose session is loaded, so an account switch reads that account's",
     "// own value instead of inheriting the one left on the screen.",
-    "// A full or blocked store costs the remembered value only: the panel still toggles for this session,",
-    "// and the next successful write replaces it.",
+    "// A reader who deliberately tabbed elsewhere during the write keeps their new focus.",
   ]],
   ["src/client/features/nav/NavBackupPanel.tsx", [
     "/**\n * The storage layer answers in English whatever the interface language is, and the shared catalogue\n * already keys those sentences by their exact text. Re-deriving a navigation-only list of regular\n * expressions here meant two tables to keep in step — and the panel's own \"last failure\" line bypassed\n * both and printed the raw English.\n */",
   ]],
   ["src/client/features/nav/NavCategories.tsx", [
-    "/**\n * The category icon picker: the curated Lucide set and the emoji catalogue, with one search box\n * narrowing whichever tab is showing. Every tile is a button that names itself, and the current\n * value stays visible above the grid so a pick is confirmed without leaving the form.\n */",
     "/** Editing a category that already carries a custom password: a blank field means \"keep it\". */",
     "/**\n * Category management: roots with their direct children, each group reorderable with buttons that\n * work from a keyboard and a touch screen. The form edits one category at a time, and a delete asks\n * for the category that receives the orphaned links before the confirmation dialog opens.\n */",
     "/**\n * Unlocks one protected category for the tab's session. The dialog owns the in-flight state so a\n * refused password leaves the field where the reader can correct it, and a success closes it.\n */",
-    "// One tab stop for the whole grid: a few hundred buttons in the tab ring made the keyboard walk out of",
-    "// the dialog before reaching the fields below it. Arrows move the cursor inside the grid instead.",
     "/**\n * One comparator for both places that order categories by name.\n *\n * The drag-sort button persisted a `zh-CN` collation while the list rendered with the runtime default, so\n * an English reader got pinyin order and then saw the stored sequence disagree with what was drawn.\n * `Intl.Collator` is cached because building one per comparison is measurably slower on a large tree.\n */",
   ]],
   ["src/client/features/nav/NavChecker.tsx", [
     "/** The reference implementation scans eight links per request and keeps three requests in flight. */",
-    "// A corrupt cache only costs a rescan; opening the checker must never fail because of it.",
-    "// The scan itself still worked; a full or unavailable storage only loses the cache.",
     "/**\n * The link checker: every bookmark scanned in small batches, filtered and selectively acted on.\n *\n * The panel only holds what the reader is looking at — results live in a per-user cache keyed by link\n * id, so a refresh within a day brings the last verdicts back without touching the network.\n */",
     "/** A 429 is a window, not a verdict: wait it out rather than cancel a long scan. */",
     "/** One tree or the other, never both: the table and the list used to mount the same rows twice. */",
@@ -9368,24 +9364,16 @@ const allowed = new Map([
     "// a state most scans never produce.",
     "// A bookmark's icon URL is reader-typed and rots; the card grid already answers that with the",
     "// initial, and this row was painting the browser's torn-image glyph instead. Same rule, same fallback.",
-    "// How much of the last scan survives a reload. Twenty thousand rows was a copy of the whole bookmark list",
-    "// sitting in localStorage for a day; two thousand still covers every filter page a reader works through,",
-    "// and what falls outside it is simply rescanned. `tests/nav-checker-cache.test.ts` holds this to that",
-    "// promise, because a constant nobody quotes can drift back to a whole-collection copy.",
-    "/** Newest first, at most `CACHE_LIMIT` of them: what falls outside is rescanned rather than kept. */",
   ]],
   ["src/client/features/nav/NavImport.tsx", [
     "// Nothing to resolve against: the panel still shows exactly what it was handed.",
-    "/**\n * Netscape bookmark import and export.\n *\n * Import is chunked so a large file never becomes one oversized request and the progress line stays\n * truthful between chunks; export walks the same format so a file this app writes can be read back by\n * this app or by a browser.\n */",
-    "// Entries the parser had to drop (unsupported schemes, malformed hrefs) count as skipped too.",
     "/**\n * The link as a code a phone camera can read. The plate stays white in both themes, because a dark\n * frame would cut into the quiet zone the scanner needs around the code.\n */",
-    "/**\n * Send one parsed tree in `IMPORT_CHUNK` pieces, reporting the running totals as they go.\n *\n * The bookmark file and the CloudNav backup used to carry their own copy of this loop, their own counter\n * pair and their own finish sequence; the two had already drifted in how they seeded `skipped`.\n */",
-    "// Categories ride with the first piece only: the endpoint upserts, and repeating them per chunk",
-    "// would resend the whole tree once per page of links.",
-    "// The server names the folder it had to file strays in; the reader hears it only if any moved.",
+  ]],
+  ["src/client/features/nav/NavLinkCard.tsx", [
+    "/* Four stops per card made the list the longest tab ring in the app; the same two actions are\n              in the menu below, which is keyboard reachable and announces itself. */",
+    "/* Reserved even when empty, and clamped to one line: with a two-line clamp and an optional row the\n          same band rendered 86, 112 and 131 pixel cards side by side, which reads like a broken grid. */",
   ]],
   ["src/client/features/nav/NavLinkEditor.tsx", [
-    "// Automatic fetching is best-effort; the field stays empty and the reader can retry manually.",
     "// Seeded on the closed→open edge only. This effect also depended on `categories` and `settings`, whose",
     "// array identity changes on every store refresh — so an assistant write while the dialog was open",
     "// wiped whatever the reader had typed. The category is backfilled by the effect below instead.",
@@ -9394,6 +9382,7 @@ const allowed = new Map([
     "// `iconBroken` is the memory that a fetch already produced something this browser could not render.",
     "// Without it, clearing the field on error re-armed this effect, and the two looped for as long as the",
     "// dialog stayed open.",
+    "// Invalidate at the input boundary, before a request can settle in the same event turn.",
   ]],
   ["src/client/features/nav/NavSettings.tsx", [
     "// The field label is not a reason: say the rule the row broke, the one the inline error gives.",
@@ -9408,7 +9397,6 @@ const allowed = new Map([
     "/**\n * Codes whose localised line already says everything the route said.\n *\n * `nav_webdav_failed` rides along with the server's sentence because it names the path that refused. The\n * limit answer restates a number the reader's own line already carries, so printing both turned a Chinese\n * interface back into a bilingual one — the thing U2-02 was about. The text stays on the wire for the\n * status strip and the console, where the numbers are the point.\n */",
   ]],
   ["src/client/features/nav/nav-store.ts", [
-    "// A full session storage must not take the navigation app down; the tokens live in memory too.",
     "// The store is a module singleton, so this listener is intentionally never removed; a page is the",
     "// lifetime of this app and a second one after a full reload starts from a new module graph.",
     "/** A persisted unlock, with the expiry the server answered with so a stale entry can be dropped on read. */",
@@ -9433,8 +9421,6 @@ const allowed = new Map([
     "// The check cache is, in effect, a list of the reader's bookmarks with the address each one finally",
     "// landed on. It exists to save a rescan, not to keep a record, so it goes with the session — the",
     "// departed account's copy included, which nobody is left to read it.",
-    "// Private mode or a blocked store: there is nothing left we can do about the bytes, and the",
-    "// in-memory state the caller clears still does its job.",
   ]],
   ["src/client/features/notes/LockedNoteView.tsx", [
     "/** The workspace surface for a sealed note that has not been unlocked in this session. */",
@@ -21130,16 +21116,6 @@ const allowed = new Map([
     "/**\n * Read-only AI over one remote text file.\n *\n * The file is fetched through the same bounded SFTP read the editor uses, then only a 48k window\n * leaves the browser: the beginning for a summary or a question, the end for log anomalies where\n * the failure is usually at the bottom. This call never proposes or applies an edit.\n */",
     "/** A log is read further than an editor file, then reduced to the 48k window before it leaves. */",
   ]],
-  ["src/client/features/webssh/FileEditorDialog.tsx", [
-    "// SFTP text editor (W5-03). It reads a whole file through the same bounded download route the",
-    "// browser uses, refuses anything that is not UTF-8 text within the editing ceiling, and writes back",
-    "// through staged upload chunks only after an explicit overwrite confirmation.",
-    "// Local guards (size, encoding) throw plain Errors with a user-facing message; only show a generic",
-    "// string when nothing carried one.",
-    "// Staging cleanup is best effort: the completed save already failed, and a leftover transfer",
-    "// is collected by the 24-hour sweep.",
-    "// The editor's write ceiling and the shared read ceiling are the same number on purpose.",
-  ]],
   ["src/client/features/webssh/HostDialog.tsx", [
     "/** A new host started from a folder row opens with that folder already chosen. */",
   ]],
@@ -21154,6 +21130,7 @@ const allowed = new Map([
   ]],
   ["src/client/features/webssh/HostList.tsx", [
     "/**\n * The host list between the rail and the details pane.\n *\n * Rows carry what a connection decision needs: the folder, tags, a star, and when it last connected.\n * The menu is the app's own `Menu`, so the same row is reachable by right click, Shift+F10 and the\n * trailing button; drag reordering has a menu equivalent because a keyboard cannot drag.\n */",
+    "/** Row shortcuts belong to the row itself, never to a control drawn inside it. */",
   ]],
   ["src/client/features/webssh/HostSidebar.tsx", [
     "/**\n * The host rail: saved views, the folder tree and the tag tree.\n *\n * The shape follows the ScriptsHub rail so a reader who knows one organizer knows the other: views at\n * the top with their counts, then folders with inline counts, then tags. A host dragged onto a folder\n * row is moved there; the same move is reachable from the folder and row menus for keyboard users.\n */",
@@ -21173,14 +21150,13 @@ const allowed = new Map([
     "/** Ctrl is a one-shot modifier: the letter it prefixes becomes the control byte, then it clears. */",
     "/** Alt is one-shot too: a terminal reads it as the ESC prefix, and Ctrl+Alt has its own arrow form. */",
   ]],
-  ["src/client/features/webssh/NewSessionDialog.tsx", [
-    "/**\n * W3 owns the host and credential library. Until it lands this dialog only names a demo session,\n * and the description says exactly that — no host, port or password field is shown, so nothing here\n * can be mistaken for a real connection form.\n */",
-  ]],
   ["src/client/features/webssh/RecordingAiDialog.tsx", [
     "/**\n * Natural-language search over one recorded session.\n *\n * The worker reads the cast from R2, turns its output events into timestamped text and asks the\n * model for the moments that match. The answer is a list of timestamps, and choosing one opens the\n * replay at that moment rather than making the reader scrub a timeline.\n */",
   ]],
   ["src/client/features/webssh/RecordingPlayerDialog.tsx", [
     "/** Where an AI search result asked the replay to start; null opens at the beginning. */",
+    "// Replay remains usable when the optional share read fails; the share form reports its own",
+    "// write failure and starts from safe defaults instead of pretending a link exists.",
   ]],
   ["src/client/features/webssh/RecordingsPanel.tsx", [
     "// Recording library (W6-02). Rows are grouped by host, newest first, and each row opens the same",
@@ -21200,7 +21176,6 @@ const allowed = new Map([
     "// A fresh search each edit: the addon keeps its own cursor, and after an option change (case or",
     "// regex) an incremental search from the old cursor can keep answering \"no match\" for a term that",
     "// is there. Clearing first makes the first match the answer again.",
-    "/** Keys arrive as raw escape sequences; the line tracker only wants the printable tail. */",
     "/** Hand the AI panel a way to read this tab's tail without copying it on every keystroke. */",
     "// The last command's output is what a diagnosis needs; keep a bounded tail so a noisy build",
     "// cannot grow the buffer without limit.",
@@ -21260,6 +21235,10 @@ const allowed = new Map([
     "/**\n * The risk of one command line. `safe` is only \"no rule matched\", never \"the model approved it\".\n */",
     "// A shared global/sticky flag would move the match position between calls; these are none.",
     "/** The line the reader appears to be typing, stripped of a prompt prefix when one is visible. */",
+    "/** Raw key data can carry CSI/OSC sequences; only its printable tail is a command line. */",
+    "/**\n * Assess every submitted line through the same local gate. A pasted script is not one safe command\n * because its first line looked harmless, and callers can stop before the first dangerous line.\n */",
+    "// Prompt markers are anchored to a prompt-shaped prefix. Looking for the last `$ ` anywhere in the",
+    "// line truncates harmless commands such as `echo '$HOME'` and quoted strings containing `# `.",
   ]],
   ["src/client/features/webssh/egress-error.ts", [
     "/**\n * A single sentence that names the stage, so a reader can tell a TCP failure from a handshake or an\n * authentication failure without reading the raw platform message first.\n */",
@@ -21277,6 +21256,12 @@ const allowed = new Map([
   ["src/client/features/webssh/prefs.ts", [
     "/**\n * Terminal preferences live in localStorage beside the reader, like the editor's own font size: they\n * are a property of this browser, not of an account, and nothing here is secret.\n */",
     "/** Tolerates a missing, truncated or hand-edited value; every rejected field falls back on its own. */",
+    "/** A failed read must not be followed by a write that replaces the reader's stored value with defaults. */",
+  ]],
+  ["src/client/features/webssh/provider-brand-icons.ts", [
+    "// Existing brand assets come from @lobehub/icons-static-svg (MIT). Huawei, DigitalOcean, Vultr and",
+    "// Cloudflare come from simple-icons (CC0). Oracle is sourced from Oracle's official media resources via",
+    "// Wikimedia Commons; Linode uses the official Akamai Cloud logo served by linode.com.",
   ]],
   ["src/client/features/webssh/quick-commands.ts", [
     "/**\n * The preset command shelf beside the terminal. Presets ship with the app, but the list the reader\n * sees is the one in localStorage from the first open onwards: deleting a preset is a real deletion,\n * not something the next load quietly puts back. Entries carry either a translated title key (the\n * shipped presets) or a title the reader typed, and every one of them can be edited, re-categorised\n * and starred like a hand-written command.\n */",
@@ -21290,8 +21275,9 @@ const allowed = new Map([
     "/** `attempt` is the number of the retry being decided, starting at 1. */",
   ]],
   ["src/client/features/webssh/sftp-text.ts", [
-    "/**\n * One bounded read of a remote text file over SFTP.\n *\n * The editor and the AI file dialog both need exactly this: a UTF-8 file within a size ceiling,\n * fetched in the same block sizes the download route serves, and refused as binary when it decodes\n * as anything else. Keeping one implementation means the two surfaces cannot disagree about what\n * \"readable\" means.\n */",
     "/** The most a browser-side text surface will hold; larger files stay a download. */",
+    "/** Bounded, abortable SFTP reads shared by the editor and AI file dialog. */",
+    "// A non-JSON error still has the HTTP status text above.",
   ]],
   ["src/client/features/webssh/shortcuts.ts", [
     "/**\n * Every terminal-local key, in one table.\n *\n * The xterm handler and the help dialog read the same definitions, so a shortcut cannot work while the\n * dialog describes an older one. `shortcutConflicts` is the second reader: it answers which combinations\n * two actions claim at once, which is what keeps a future addition from silently shadowing a copy or a\n * search. Terminal keys stay on the platform modifier plus Shift because plain Ctrl+C has to remain\n * SIGINT, and Alt is never claimed here — it is a terminal modifier the shell receives.\n */",
@@ -21319,6 +21305,7 @@ const allowed = new Map([
     "/** The session the server created for this transport, once it exists. */",
     "/** Deliberate close: no reconnect should follow it. */",
     "/**\n   * Demo transports only: drop the link as if the server went away, so the reconnect path can be\n   * exercised before W2 exists. A real transport omits it and the UI hides the control.\n   */",
+    "/** The session ended or cannot be retried; only an explicit reader action may reconnect. */",
   ]],
   ["src/client/features/webssh/transport/websocket-transport.ts", [
     "/**\n * The real terminal transport: create a WebSSH session over REST, mint a one-time ticket, then\n * exchange JSON text frames on the same-origin socket. `open` is only reported after the server's\n * `ready` frame, so the status surface never claims a connection that has not finished its handshake.\n */",
@@ -21339,6 +21326,7 @@ const allowed = new Map([
     "/** The last `maxLines` of scrollback as plain text, for the AI panel's context. */",
     "/** The line under the cursor, prompt included; the caller strips the prompt. */",
     "/** True while a full-screen program (vim, less, top) owns the alternate buffer. */",
+    "/** OSC 8 and visible URLs are handed to the caller instead of opening without consent. */",
   ]],
   ["src/client/features/webssh/webssh.css", [
     "/* WebSSH's terminal glue. Colours come from xterm's theme object (built from the Inkstone palettes in\n   `terminal-themes.ts`); this file only makes the xterm surface take the box the app gives it. */",
@@ -33686,6 +33674,7 @@ const allowed = new Map([
     "/** One entity a typed query may be after; the client opens it directly. */",
     "/** The artist's own account id, whose feed holds their events; empty when it has none. */",
     "/** The cursor for the next page; null when the feed ended. */",
+    "/** The durable task snapshot used to resume a multipart upload after a lost response or retry. */",
   ]],
   ["src/shared/music/assistant-context.ts", [
     "/**\n * What the assistant may know about the music screen the reader is looking at.\n *\n * The dock sits beside the music app the same way it sits beside mail: the page and the thing under\n * the reader's eyes make \"play this\" or \"what is this album\" answerable without them naming it. Every\n * string is bounded here because the value crosses the wire from a page to a prompt, and the cap is\n * part of the contract rather than something the worker has to remember to apply.\n *\n * The context is a pointer, not a payload: no lyrics, no credentials and no hidden default target for\n * a write. Tools that change something still take an explicit trackRef or id.\n */",
@@ -33701,7 +33690,6 @@ const allowed = new Map([
   ["src/shared/music/constants.ts", [
     "/** Ceilings and route-level constants for the music app, shared by both sides. */",
     "/** One uploaded file. Parts are 8 MiB, so no single request approaches the Worker body ceiling. */",
-    "/** A file this small is uploaded as one part: local R2 multipart has lost sessions across parts. */",
     "/** Per-account R2 usage across every format and quality. */",
     "/** The init body carries up to 20k characters of embedded lyrics plus tags. */",
     "/** 20k lyric characters can be ~60 KB in UTF-8 before JSON escaping. */",
@@ -33711,6 +33699,7 @@ const allowed = new Map([
     "/** Upload/download job lists return this many newest tasks and say when older ones exist. */",
     "/**\n * The largest timestamp `Date` can represent. A history play is converted to a local date by\n * adding the reader's UTC offset, so the offset has to fit under this ceiling too.\n */",
     "/** `music/{format}/{user}/{track}-{quality}.{ext}`, the layout the deployment backs up by prefix. */",
+    "/** A file this small is uploaded as one part; larger files use the bounded 8 MiB part size. */",
   ]],
   ["src/shared/music/format.ts", [
     "/** Presentation helpers shared by the library, the player bar and the export flow. */",
@@ -33769,6 +33758,9 @@ const allowed = new Map([
     "/** The Netease programme id of a podcast episode; absent for every other kind. */",
     "/** The provider's description of a podcast episode; absent for every other kind. */",
   ]],
+  ["src/shared/music/scrobble.ts", [
+    "/** Public scrobbling contracts shared by the music client and Worker routes. */",
+  ]],
   ["src/shared/nav/api.ts", [
     "/** Entries whose folder existed in neither the account nor the file; they landed in the reserved one. */",
   ]],
@@ -33781,6 +33773,9 @@ const allowed = new Map([
   ]],
   ["src/shared/nav/icon-catalog.ts", [
     "/** The category icons the picker offers, as kebab-case Lucide names. */",
+  ]],
+  ["src/shared/nav/import-id.ts", [
+    "// A self-hosted instance may be opened over plain HTTP on a LAN, where SubtleCrypto is unavailable.",
   ]],
   ["src/shared/nav/model.ts", [
     "/** A URL a bookmark may store, or null. Mail and phone links are kept but never fetched. */",
@@ -33799,7 +33794,7 @@ const allowed = new Map([
     "/**\n * The body a WebDAV call may carry.\n *\n * Every field is optional because a saved config supplies them, but they still have to arrive as strings:\n * the handler used to cast the parsed JSON and call `.trim()` on whatever came back, so `{\"url\":123}`\n * answered with a TypeError instead of a 400.\n */",
     "// Keyed by link id, so the cap follows the link cap: without it a single document could carry millions",
     "// of visit entries that survive parsing and only get dropped later, one Map lookup at a time.",
-    "/**\n * What a `PUT /settings/webdav` body has to carry.\n *\n * The reader is saving a target, so a request that omits one of the two is a mistake rather than a\n * request to clear it — the defaults on `NavWebdavSettingsSchema` exist for reading a stored row back.\n */",
+    "/**\n * What a `PUT /settings/webdav` body has to carry.\n *\n * The reader is saving a target, so a request that omits one of the two is a mistake rather than a\n * request to clear it.\n */",
   ]],
   ["src/shared/note-template-render.test.ts", [
     "// The offset is the place the answer goes, in the content that was actually saved.",
@@ -36031,7 +36026,6 @@ const allowed = new Map([
     "// A model was spent on this account's behalf. Metadata names the feature, the model and the",
     "// token spend; it never carries the prompt, the transcript or any credential.",
     "/** The outbound stage a structured connection failure belongs to. */",
-    "/** The outbound path shape; relay modes stay reserved until a relay node is available. */",
     "/**\n * A connection failure described in the terms an operator can act on: which stage failed, which\n * address was attempted, how long it took, and the deepest message in the error's cause chain.\n * `region` is reserved for the region-pinned egress work and stays empty until that lands.\n */",
     "/** A proxy or jump hop, when the failed stage belongs to one. */",
     "/** The Durable Object location hint this session asked for; empty means no hint. */",
@@ -36044,10 +36038,11 @@ const allowed = new Map([
     "/** Empty inherits the account default mode. */",
     "/** Empty inherits the account default region; `auto` asks the resolver to pick. */",
     "/** Server-managed successful placement memory; read-only to the browser. */",
-    "/** Relay modes are shipped as configuration only until a relay node exists. */",
     "/** True when a fresh attempt may succeed; credentials and host-key failures are not retryable. */",
     "/** The next region hint the client may try, when automatic failover is allowed. */",
     "/** One stage of a region probe. */",
+    "/** The outbound path shape: direct, SSH ProxyJump, SOCKS5 or HTTP CONNECT. */",
+    "/** All four outbound modes are implemented; proxy modes still require an account allowlist entry. */",
   ]],
   ["src/shared/youtube/model.ts", [
     "/**\n * The YouTube app's shared vocabulary: the upstream shapes the API hands over, the library rows a\n * reader saves, the address that names a view, and the pure formatting/tree rules both sides use.\n *\n * Nothing here touches the network or the DOM. The worker's transforms and the reader's rendering\n * have to agree on every field, so the types live once and are imported by both builds.\n */",
@@ -36504,7 +36499,7 @@ const allowed = new Map([
     "/**\n * The image bed, as the assistant's hands.\n *\n * The library screen could already be searched by hand, but asking about it in words had no path: the\n * only image-bed code the turn could reach was the upload pipeline. These tools are that path, and they\n * are deliberately built on the same store and the same access rules the screen uses — `listFiles` for\n * every listing, `getStats` for the totals, the tag writer for tags, `softDeleteFiles` for a removal —\n * so a number the model reports and a number the screen draws cannot disagree.\n *\n * Permissions follow the image bed's own scopes rather than the assistant's: reading the library is open\n * to a member, while tagging, statistics and deletion are the owner's, exactly as the HTTP routes ask\n * (`list` for a listing, `delete`/`manage` for everything that changes a file or reads the whole\n * deployment's usage).\n */",
   ]],
   ["src/worker/assistant/index.ts", [
-    "/** Assistant store entry point used by the memos module. */",
+    "/** Assistant store entry point used by other worker modules. */",
   ]],
   ["src/worker/assistant/key-probe.ts", [
     "/**\n * Asking a provider whether a stored key still works.\n *\n * The only question a probe may answer is \"did the provider accept this credential\". It is deliberately\n * not a chat call: the cheapest free door every supported protocol has is its model listing, and a probe\n * that costs tokens is a probe nobody runs. When a provider does not publish that door the answer is\n * `probe_incompatible` rather than a guess.\n *\n * The shape of the answer is three outcomes, not two. A 429, a timeout or a 5xx says nothing about the\n * key, and reporting those as invalid is how a working credential gets deleted — so \"cannot tell\" is its\n * own result, with a reason that tells the reader whether to wait, retry later, or replace the key.\n */",
@@ -38894,8 +38889,6 @@ const allowed = new Map([
     "/**\n * How many tracks one play call may name. The catalog keeps 100 as the wire limit; a turn that plays\n * more than this is a generated playlist pretending to be a single instruction.\n */",
     "/** The library tools' own ceiling. A model naming more tracks is building a list, not asking for one. */",
     "/**\n * Turn the refs a model was shown back into rows this account owns.\n *\n * An internal id is looked up directly; a `netease:<id>` ref names a provider identity that only\n * becomes a library row once the track has been played, saved or favourited. Requiring that row is\n * deliberate: a write tool may name tracks the reader has already seen, not invent library entries\n * from an id the model guessed.\n */",
-    "// Anonymous search still reaches the public catalogue; a vault problem must not turn into",
-    "// \"search is broken\" for a reader whose stored session simply cannot be opened here.",
     "// The effect is the only channel back to the player; the result beside it is what the model reads.",
     "// Artist search is not a catalogue endpoint: the song search is the one that names artists,",
     "// so its results are folded into distinct names instead of pretending to be a song list.",
@@ -41898,6 +41891,9 @@ const allowed = new Map([
     "// Reader sync merges by entity version and carries explicit deletion tombstones.",
     "// Upload reservations and deletion outboxes keep R2 bytes inside the account budget until the",
     "// matching D1 transition has completed. Both tables are idempotent for fresh and existing databases.",
+    "// SQLite cannot change a primary key in place. The migration batch is atomic, so the staging table",
+    "// cannot be left behind by a failed attempt; running the completed sequence again copies the current",
+    "// rows through the same rebuild rather than treating the already-migrated table as empty.",
   ]],
   ["src/worker/db/writes.ts", [
     "/** Keeps tags, backlinks, full-text indexes, and change records consistent with note writes. */",
@@ -42280,12 +42276,13 @@ const allowed = new Map([
     "/** TTL for stored Responses objects, in hours. Default 168 (7 days); 0 keeps them forever. */",
     "/** Largest serialised Responses object the gateway will store, in bytes. Default 512 KiB. */",
     "/** TTL for gateway-generated images, in hours. Default 168 (7 days); 0 keeps them forever. */",
-    "/**\n   * Development-only escape hatch for the WebSSH outbound gate. Setting it to `1` lets a local\n   * `wrangler dev` connect to a Docker sshd on a private or loopback address; production must leave\n   * it unset, and port 25 and Cloudflare's own ranges stay blocked either way.\n   */",
     "/** Optional DNS-over-HTTPS endpoint for the WebSSH target resolver; must be https. */",
     "/** Icon conversion queue; optional so a deployment without Queues falls back to browser conversion. */",
     "/**\n   * Comma-separated IPv4/IPv6 addresses or CIDR ranges of reverse proxies a self-hosted deployment\n   * trusts. Unset (the default) keeps every client without a Cloudflare `cf` object on the shared\n   * `local` throttle key; setting it lets `X-Forwarded-For` supply a per-client key. Only declare\n   * ranges that actually terminate inbound traffic — a spoofable header on these ranges sets the key.\n   */",
     "/** Set only when the request authenticated with a project API token rather than a session. */",
     "/** The cross-isolate GitHub request counter; optional, falls back to the isolate-local budget. */",
+    "/**\n   * Development-only escape hatch for the WebSSH outbound gate. `1` or `true` lets a local\n   * `wrangler dev` connect to a private or loopback address. Request-facing gates reject an armed\n   * switch on a non-local origin, and port 25 and Cloudflare's own ranges stay blocked either way.\n   */",
+    "/** Last.fm desktop-application credentials; both are server secrets and required together. */",
   ]],
   ["src/worker/folders/store.ts", [
     "/**\n * Every read and write the folder HTTP routes make against D1.\n *\n * The shape follows `notes/store.ts` and `assistant/store.ts`: a store built per request from the\n * account it serves, methods that take already-validated input and hand back rows or the record the\n * route needs to answer with, and nothing in between that knows about HTTP. Two rules hold throughout:\n *  - every statement carries `user_id`, so one account's tree can never be read, moved or deleted\n *    through another's ids. The single exception is the id-collision probe, which answers a\n *    client-supplied id and is only meaningful across accounts;\n *  - a mutation's statements stay in one D1 batch. Folder writes are guarded on `updated_at`, and the\n *    recursive `ancestors`/`descendants` clauses inside them read the same rows they are about to\n *    change, so splitting a batch into sequential runs would let a concurrent move slip between the\n *    depth check and the update and produce a cycle the guard was written to refuse.\n *\n * The hierarchy rules themselves — parent validation, depth, subtree height, the name a new folder\n * gets, where a reordered folder lands — stay with the route, because they are decisions about the\n * request, and the errors they raise belong to the response.\n */",
@@ -42462,6 +42459,7 @@ const allowed = new Map([
     "/** The instance's YouTube API key: sealed, never returned, and separate from the Worker secret. */",
     "/** The navigation app's WebDAV password, scoped to one account. */",
     "/**\n * The chat assistant's provider key.\n *\n * A key is stored only as vault ciphertext. Normal assistant calls decrypt it inside the worker; the\n * explicit reveal route returns plaintext only after current-password step-up, a single-use ticket and an\n * audit line, and a backup never carries it. When the vault binding is missing the write fails loudly\n * rather than falling back to storing the key in the clear.\n */",
+    "/** A Last.fm session key or ListenBrainz token, sealed to the owning Inkstone account. */",
   ]],
   ["src/worker/lib/encoding.ts", [
     "/**\n * The five markup metacharacters, for a string headed into an HTML document.\n *\n * The share shells interpolate a note title into `<title>` and an `og:title` attribute, and a title is\n * author text: without this a title of `</title><script>` would close the tag the server just opened.\n * It lives here rather than beside each shell because three routes needed the same rule and a route may\n * not import another one.\n */",
@@ -42519,8 +42517,8 @@ const allowed = new Map([
     "/** The declared media type, or empty when the response said nothing. Never a guess. */",
   ]],
   ["src/worker/lib/rate-limit.ts", [
-    "/** Per-isolate ceiling on tracked callers; a busy minute of distinct users resets the table rather than growing without bound. */",
     "/**\n * Builds a per-caller, per-minute budget held in the isolate's memory.\n *\n * This is a brake on a runaway client, not a quota: it lives and dies with the isolate and every\n * deployment sees its own. Each caller gets `limit` spends per wall-clock minute; the next spend over\n * the limit answers `429` with `message`.\n */",
+    "/** Per-isolate ceiling on tracked callers; expired windows are pruned and the oldest key is evicted. */",
   ]],
   ["src/worker/lib/request.ts", [
     "/**\n * The one capped stream reader.\n *\n * The request-body reader, the chat attachment fetch, the RSS relay, the update check and the backup\n * transports each carried their own copy of the same loop — `getReader`, add up `byteLength`, cancel\n * once the total passes the ceiling, join the chunks back. The loop is the same in all five and only\n * the answer differs, so this holds the loop and answers with `null` when the ceiling is passed: the\n * caller turns that into its own status, its own message, or its own \"no body\" value.\n *\n * Counting while streaming is the point. Reading the whole body and checking its length afterwards\n * lets whoever is on the other side decide how much memory this request holds.\n */",
@@ -42877,16 +42875,14 @@ const allowed = new Map([
     "/**\n * The music screen, read from a turn's body and written into its prompt.\n *\n * This is the trust boundary for the music context: the client is not allowed to decide what the\n * model sees. Only a page the app actually has, bounded strings and one enumerated cloud source get\n * through, and anything else is dropped rather than passed along as an empty value the prompt would\n * have to interpret.\n */",
     "/** Collapses a value to one line, so a stored title cannot forge a line of the prompt. */",
   ]],
-  ["src/worker/music/backup.ts", [
-    "/**\n * The music library as a backup can carry it.\n *\n * A backup is a file that leaves the server, so the document holds only the library a listener would\n * miss: saved track snapshots, playlists and their order, favourites, play history, recent containers,\n * the R2 object ledger, per-track source choices and podcast/artist/album subscriptions. Audio bytes\n * are not copied — the deployment backs up the `music/` prefix separately — and the object keys stay in\n * the document so a restored track can be marked missing when its bytes are not in the bucket.\n *\n * The excluded tables are deliberate:\n *\n *  - `music_account`, because its columns include the encrypted Netease cookie. A backup that carried\n *    the ciphertext would put every connected account one stolen archive away from a stranger.\n *  - the `secret` column of `music_mount`: a mount travels as coordinates, and a restore leaves the\n *    credential empty so the reader re-enters it.\n *  - `music_lyric`, because cached lyrics are third-party content and can be fetched again.\n *  - `music_upload`, `music_download` and `music_cleanup`, because they are transient job state rather\n *    than a library, and restoring a half-finished download would invent a queue entry that never ran.\n *\n * The restore is additive and idempotent: an account that already owns a row keeps it, and importing\n * the same document twice leaves the same rows. That is what makes a restore safe to retry after a\n * partial network failure, and it is why every insert is `INSERT OR IGNORE` rather than a delete and\n * rewrite. Anything that cannot be understood is refused before the first write, with the same 400 a\n * malformed request gets — a backup is external input and gets the same trust boundary.\n */",
-    "/** Version 1 documents carry no `mounts`; its pin fields are optional too and still restore. */",
+  ["src/worker/music/backup-codec.ts", [
+    "/**\n * The pure backup boundary: database rows in, a validated JSON document out, and validated document\n * rows ready for the SQL layer. This module performs no I/O and owns no D1 statements.\n */",
     "/** Ceilings on a restore. Above these the file is not a personal music library. */",
     "/** The field ceilings the library routes already use for their own writes. */",
-    "/**\n * Rows per `json_each` statement.\n *\n * A document may carry fifty thousand history entries. One prepared statement per row would spend\n * hundreds of D1 subrequests before the restore finished, so each statement inserts a window of rows\n * through a single bound JSON array. The window stays small enough that the JSON text is comfortably\n * below D1's statement payload limit even for the widest table here.\n */",
+    "/** Version 3 carries the R2 cover key; versions 1 and 2 leave it empty. */",
     "/**\n * A cloud mount without its credential.\n *\n * A backup is copied around, so the encrypted token never travels with it. A restore recreates the\n * mount with an empty secret; `hasSecret` then reads false and the reader re-enters the token.\n */",
-    "/**\n * The account's music library as JSON, or null when the account has none of the data a backup carries.\n *\n * Null rather than an empty document: a listener who never opened the music app should not grow a\n * `music.json` that a restore then treats as \"this account has no library\". The document is a snapshot\n * of the tables the app owns, in a stable order, so two exports of an unchanged library differ only in\n * `exportedAt`.\n */",
-    "// The secret column is never selected: a mount travels as coordinates only.",
-    "/**\n * Put a carried music document back into the account.\n *\n * The whole document is validated before the first write, including every R2 key: a track row is\n * served and deleted by its key alone, so a key that names another account's object would turn a\n * backup into a way to read or destroy someone else's bytes. Only keys under `music/` with the\n * restoring account's own id as a path segment are accepted.\n *\n * Tracks are merged by id first and by provider identity second. A track this account already owns\n * under the same `(provider, provider_id)` keeps its existing library id, and playlist items,\n * favourites and history that named the document's id are remapped to it — otherwise a second import\n * would leave the references pointing at an id that was ignored.\n */",
+    "/** The already-queried rows; their SQL order and column selection belong to the D1 layer. */",
+    "/** Build the export without letting stored resolver or source credentials leave the server. */",
     "// Parsing ---------------------------------------------------------------------------------------",
     "// A version 1 file written before pinning simply has no field, and unpinned is what it meant.",
     "// The resolver coordinates never travel through a backup, so a hand-edited file cannot point this",
@@ -42894,10 +42890,8 @@ const allowed = new Map([
     "// also means a wrong type is refused at import instead of making the drive routes throw later.",
     "// Planning --------------------------------------------------------------------------------------",
     "/**\n * Map every document track id to the id it will have in this account, and list what must be inserted.\n *\n * The provider identity is the second key the table enforces. When this account already saved the same\n * upstream track under a different id, the document's id is remapped to the existing one instead of\n * being inserted and rejected by the unique index, so a playlist item written from the same backup\n * still resolves to a row.\n */",
-    "// Statements ------------------------------------------------------------------------------------",
-    "/**\n * Recreate mounts without their credential. `INSERT OR IGNORE` keeps an existing mount, including\n * one whose token is already stored, so restoring onto a configured account does not wipe it.\n */",
-    "/** Trim to the same ceiling `MusicStore.recordHistory` enforces, keeping the newest plays. */",
-    "// Row shaping -----------------------------------------------------------------------------------",
+    "/** Apply the planned track identities to every table that references a track. */",
+    "// SQL row serialization -------------------------------------------------------------------------",
     "// Field validation ------------------------------------------------------------------------------",
     "/**\n * A mount address. Credentials never live in the URL, and a plain-HTTP drive would send whatever\n * token it is given in the clear, so only HTTPS without user info is accepted.\n */",
     "/** An absolute drive path with no traversal segment; `/` is the default. */",
@@ -42908,14 +42902,25 @@ const allowed = new Map([
     "// exactly as written instead of growing two fields the caller never mentioned.",
     "// The config column is where a future resolver would keep a key or token. A backup leaves the",
     "// machine, so the coordinates are blanked even though this table has no writer today.",
+    "/** Versions 1 and 2 predate playlist cover keys; version 3 predates playlist folders. */",
+  ]],
+  ["src/worker/music/backup.ts", [
+    "/**\n * The music library as a backup can carry it.\n *\n * A backup is a file that leaves the server, so the document holds only the library a listener would\n * miss: saved track snapshots, playlists and their order, favourites, play history, recent containers,\n * the R2 object ledger, per-track source choices and podcast/artist/album subscriptions. Audio bytes\n * are not copied — the deployment backs up the `music/` prefix separately — and the object keys stay in\n * the document so a restored track can be marked missing when its bytes are not in the bucket.\n *\n * The excluded tables are deliberate:\n *\n *  - `music_account`, because its columns include the encrypted Netease cookie. A backup that carried\n *    the ciphertext would put every connected account one stolen archive away from a stranger.\n *  - the `secret` column of `music_mount`: a mount travels as coordinates, and a restore leaves the\n *    credential empty so the reader re-enters it.\n *  - `music_lyric`, because cached lyrics are third-party content and can be fetched again.\n *  - `music_upload`, `music_download` and `music_cleanup`, because they are transient job state rather\n *    than a library, and restoring a half-finished download would invent a queue entry that never ran.\n *\n * The restore is additive and idempotent: an account that already owns a row keeps it, and importing\n * the same document twice leaves the same rows. That is what makes a restore safe to retry after a\n * partial network failure, and it is why every insert is `INSERT OR IGNORE` rather than a delete and\n * rewrite. Anything that cannot be understood is refused before the first write, with the same 400 a\n * malformed request gets — a backup is external input and gets the same trust boundary.\n */",
+    "/**\n * Rows per `json_each` statement.\n *\n * A document may carry fifty thousand history entries. One prepared statement per row would spend\n * hundreds of D1 subrequests before the restore finished, so each statement inserts a window of rows\n * through a single bound JSON array. The window stays small enough that the JSON text is comfortably\n * below D1's statement payload limit even for the widest table here.\n */",
+    "/**\n * The account's music library as JSON, or null when the account has none of the data a backup carries.\n *\n * Null rather than an empty document: a listener who never opened the music app should not grow a\n * `music.json` that a restore then treats as \"this account has no library\". The document is a snapshot\n * of the tables the app owns, in a stable order, so two exports of an unchanged library differ only in\n * `exportedAt`.\n */",
+    "// The secret column is never selected: a mount travels as coordinates only.",
+    "/**\n * Put a carried music document back into the account.\n *\n * The whole document is validated before the first write, including every R2 key: a track row is\n * served and deleted by its key alone, so a key that names another account's object would turn a\n * backup into a way to read or destroy someone else's bytes. Only keys under `music/` with the\n * restoring account's own id as a path segment are accepted.\n *\n * Tracks are merged by id first and by provider identity second. A track this account already owns\n * under the same `(provider, provider_id)` keeps its existing library id, and playlist items,\n * favourites and history that named the document's id are remapped to it — otherwise a second import\n * would leave the references pointing at an id that was ignored.\n */",
+    "// Statements ------------------------------------------------------------------------------------",
+    "/**\n * Recreate mounts without their credential. `INSERT OR IGNORE` keeps an existing mount, including\n * one whose token is already stored, so restoring onto a configured account does not wipe it.\n */",
+    "/** Trim to the same ceiling `MusicStore.recordHistory` enforces, keeping the newest plays. */",
   ]],
   ["src/worker/music/cleanup.ts", [
-    "/**\n * Maintenance for the music module's durable bookkeeping.\n *\n * Three kinds of state can outlive the request that created them: R2 keys whose delete failed, upload\n * jobs the browser abandoned mid-multipart, and download rows that were queued while the queue alarm\n * could not be reached. The hourly sweep owns all three so a transient failure becomes a retry rather\n * than a permanent leak.\n */",
     "// One bad key must not keep the rest queued forever: retry each key so the successful ones can",
     "// leave the queue and only the genuine failures come back next hour.",
     "// A failed cover/audio discard can leave its ledger row behind; releasing it here keeps the",
     "// quota equal to the bytes that still exist.",
     "// A completion that won the race is fine; the next sweep will see its terminal status.",
+    "/**\n * Maintenance for the music module's durable bookkeeping.\n *\n * Three kinds of state can outlive the request that created them: R2 keys whose delete failed, upload\n * jobs the browser abandoned mid-multipart, and download rows that were queued while the queue alarm\n * could not be reached. The hourly sweep owns all three so a transient failure becomes a retry rather\n * than a permanent leak. Expired listening rooms are removed in the same sweep.\n */",
   ]],
   ["src/worker/music/cloud/alist.ts", [
     "/** A 64 MB upload through a slow edge can take minutes; the body deadline is not a header deadline. */",
@@ -42993,8 +42998,6 @@ const allowed = new Map([
   ]],
   ["src/worker/music/lyrics-ai.ts", [
     "/** The provider's own text, read from the lyric cache or fetched once and cached beside it. */",
-    "// Anonymous reads still reach the public catalogue; a vault problem must not make the reader",
-    "// believe the track has no lyric.",
     "/** A cached LRC payload back to wire lines. A payload that no longer parses is treated as a miss. */",
     "// A Chinese source character can become a whole English phrase; budgeting by source length",
     "// alone truncated the JSON mid-object on a full song. The floor keeps a hundred short lines.",
@@ -43016,10 +43019,13 @@ const allowed = new Map([
     "/**\n * Decide the container from its leading bytes.\n *\n * ISO BMFF cannot tell an audio-only m4a from an mp4 without walking the boxes, so the declared\n * extension breaks that one tie; everything else is identified by its own signature. `null` means\n * the upload is not one of the accepted containers and must be refused.\n */",
     "/**\n * Validate a cover through the same image sniffing the attachment pipeline uses. SVG is absent on\n * purpose: it is executable markup, not a picture this app renders from user input.\n */",
   ]],
+  ["src/worker/music/playlist-members.ts", [
+    "/** Playlist invitations and the editor access granted when an invitee accepts. */",
+    "/** A repeated invite reopens a declined invitation but never changes a decided accepted one. */",
+    "/** Leave an accepted playlist, or withdraw an invitation before answering it. */",
+  ]],
   ["src/worker/music/providers/account.ts", [
     "/**\n * The provider a reader's account reads through.\n *\n * The stored Netease cookie is a ciphertext, so it is decrypted only for this call. A vault that\n * cannot open it degrades to anonymous reads (public tracks still play) and says so in the log rather\n * than pretending the account is connected. A deployment that points `MUSIC_UPSTREAM_API` at a\n * self-hosted NCM server uses the same cookie through that adapter.\n */",
-    "// Playback resolves a source for every Range request; the stream route passes false and relies on",
-    "// its short-lived source cache instead of spending the discovery budget on a seek.",
   ]],
   ["src/worker/music/providers/budget.ts", [
     "/**\n * One per-account budget for every path that makes the worker call the music provider.\n *\n * Discovery, lyrics, account status, online playback and download slices each build a provider and\n * spend an upstream request; keeping the counter beside the provider factory is what stops a client\n * from bypassing discovery's old route-local limit through one of the other doors.\n */",
@@ -43029,8 +43035,6 @@ const allowed = new Map([
   ]],
   ["src/worker/music/providers/netease/client.ts", [
     "/**\n * The native Netease provider. Methods are thin: build an endpoint call, insist on a successful\n * envelope, hand the payload to `normalize.ts`. Pagination and composition (artist detail, radio\n * detail, home) live here because they span more than one endpoint.\n */",
-    "// A public home feed must still render when the stored login has expired; the account",
-    "// status endpoint is what marks it expired, so only the auth failure is absorbed here.",
     "// The detail endpoint carries the whole track-id list but only returns the first `n` full",
     "// snapshots. Ask for none, slice the ids for this page and fetch exactly those songs; a 100k",
     "// request would make every playlist page pay for the entire catalogue payload.",
@@ -43052,8 +43056,7 @@ const allowed = new Map([
     "/**\n * Upstream endpoint table. Each builder only assembles the path and the body the reference module\n * sends; the response is normalized elsewhere.\n *\n * The reference package defaults to POST through either `eapi` or `weapi`; the crypto column here is\n * copied from the same modules. The few literals that are protocol vocabulary (an \"all\" category and\n * the MV tag keys) stay escaped so the source tree remains ASCII-only.\n */",
   ]],
   ["src/worker/music/providers/netease/external.ts", [
-    "/**\n * The `MUSIC_UPSTREAM_API` fallback: the same provider interface over a self-hosted NCM REST API.\n *\n * The reference server exposes one route per module (`/cloudsearch`, `/song/url/v1`, ...) and accepts\n * the cookie as a query parameter, so this adapter only maps calls and reuses `normalize.ts`. It is a\n * direct HTTPS origin: redirects are refused rather than followed, and the base URL must be HTTPS\n * (localhost is allowed for a development deployment).\n */",
-    "// Same contract as the native provider: public blocks still render when the login expired.",
+    "/**\n * The `MUSIC_UPSTREAM_API` fallback: the same provider interface over a self-hosted NCM REST API.\n *\n * The reference server exposes one route per module (`/cloudsearch`, `/song/url/v1`, ...). This adapter\n * sends the account cookie in the standard Cookie header rather than the URL so access logs cannot\n * capture it. It is a direct HTTPS origin: redirects are refused rather than followed, and the base URL\n * must be HTTPS (localhost is allowed for a development deployment).\n */",
   ]],
   ["src/worker/music/providers/netease/login.ts", [
     "/**\n * Login flows shared by the native and upstream-backed providers.\n *\n * The QR image is drawn by the browser from the URL this returns; no placeholder bitmap is produced\n * here. A confirmed scan leaves the new cookie in the transport (the caller persists it encrypted),\n * and polling leaks nothing before that point.\n */",
@@ -43084,10 +43087,7 @@ const allowed = new Map([
     "/** The in-memory jar as a raw Cookie header; the wire encoding happens once in `cookieToString`. */",
   ]],
   ["src/worker/music/providers/source.ts", [
-    "/**\n * Choose between the official provider and the account's configured HTTP resolver.\n *\n * The resolver is only consulted when it is enabled and its coordinates are present; the priority\n * list decides whether it is tried before or after the official source. A failure on a custom-first\n * attempt falls through to the official source when that source is still allowed, because a resolver\n * outage must not make the library unplayable.\n */",
-    "/** `null` means the caller should use the official provider for this quality. */",
-    "// A disabled resolver falls back to the official path even if the stored priority names custom",
-    "// only; otherwise a stale toggle would make every track unplayable.",
+    "/**\n * Choose between the official provider and the account's configured HTTP resolver.\n *\n * The priority array is authoritative: a custom-first account tries the resolver before the official\n * provider, while an official-first account only sends the resolver a request after the official\n * provider fails. A disabled resolver always leaves the official path available.\n */",
   ]],
   ["src/worker/music/providers/types.ts", [
     "/** A page whose next request is addressed by the upstream's own cursor rather than an offset. */",
@@ -43157,7 +43157,6 @@ const allowed = new Map([
     "// soon instead of treating the whole queue as empty.",
     "/** Keep or release every task's cursor after a parallel alarm. */",
     "/** How soon the next alarm should run, or null when the queue has nothing left to do. */",
-    "/** Parked cursors are only useful while their task can still be resumed; the rest are forgotten. */",
     "/**\n * The download queue: one 8 MiB slice per alarm, into an R2 multipart upload.\n *\n * A Worker request cannot hold a 300 MB body, and a download that only exists while the reader keeps\n * the page open is not a library copy. So the queue lives in a Durable Object keyed by the account id:\n * `alarm()` reads the task from D1, asks the provider for a fresh URL, fetches exactly one slice with a\n * Range request, uploads it as one multipart part, records the progress and schedules the next slice.\n * The multipart id and the parts already stored sit in the object's own storage, keyed by task, so a\n * paused task keeps its bytes and a crash resumes at the next part instead of starting over.\n *\n * The engine below is deliberately separate from the object: `runMusicDownloadSlice` takes the cursor\n * it should continue, the provider and the stores, and returns the cursor to keep. A test can run it\n * with an in-memory bucket and a fake provider, and the object only owns storage and alarms.\n *\n * Pause, resume, cancel and retry arrive as status changes in D1. The engine checks the status before\n * every slice and after every upload part, so a task paused mid-slice stops at the part boundary\n * rather than at the end of the file; a canceled task's multipart is aborted, never completed.\n */",
     "/**\n * Where one task stands between slices. Everything here is JSON: the object stores it as is, and the\n * parts are the ones R2 will merge, so a resumed task never re-uploads a part it already paid for.\n */",
     "/**\n * Run one slice of one task.\n *\n * Every path answers with the cursor the object should keep. A throw from this function is an\n * infrastructure failure the queue can only retry later: the task-level outcomes (failed, paused,\n * canceled) are values, because the object still has to park or drop the cursor for them.\n */",
@@ -43171,6 +43170,10 @@ const allowed = new Map([
   ["src/worker/music/schema.ts", [
     "/**\n * The music library's tables, declared where the boot can find them.\n *\n * Tables that no older shape ever occupied are created here rather than numbered into the migration\n * ledger: every boot re-runs these statements, so a database built by a branch that spent the same\n * number for other work still gets the shape. Columns added to a table already deployed are the\n * exception and belong in `SCHEMA_MIGRATIONS` with their own version.\n *\n * Every table that holds one account's rows leads its primary key with `user_id`. `music_cleanup` is\n * the deliberate exception: its key is the R2 object key, which already embeds the owner, and the\n * queue is a list of objects rather than a list of an account's records.\n */",
   ]],
+  ["src/worker/music/scrobble.ts", [
+    "/** Last.fm signs the sorted key/value concatenation, followed by the shared secret. */",
+    "// The payload is server-written. A corrupt row stays listable without exposing its raw JSON.",
+  ]],
   ["src/worker/music/settings.ts", [
     "/**\n * The one settings guard shared by the settings routes, backup restore and persistence.\n *\n * A stored document can be older than the current shape or edited by hand; every field is rebuilt\n * from `DEFAULT_MUSIC_SETTINGS` so no consumer ever sees a missing or wrongly typed property.\n */",
     "/** Text that later becomes a filename or a path expression: no control characters. */",
@@ -43179,10 +43182,7 @@ const allowed = new Map([
     "// Display-only; the settings route overwrites it with this deployment's constant.",
   ]],
   ["src/worker/music/share-limiter.ts", [
-    "// Input gates do not make a get/put pair atomic, so a burst from two callers could otherwise",
-    "// read the same count and write 2 twice. The counter update is tiny; blocking here is the cost.",
-    "/**\n * The cross-isolate brake for public playlist links.\n *\n * A public link has no session to meter, and an isolate-local bucket disappears the moment Cloudflare\n * runs the next request somewhere else. This object is the one shared counter: every public page,\n * API read and cover request for one caller and slug lands here, so a hot link cannot multiply its\n * budget by arriving on a new isolate. The isolate budget in `music-share.ts` remains the fallback\n * for a deployment that has not bound this object yet.\n */",
-    "/**\n * Ask the shared counter. `null` means this deployment has no binding or the object could not answer;\n * the caller then keeps the isolate budget instead of failing the link outright.\n */",
+    "/**\n * The cross-isolate brake for public playlist links.\n *\n * Public pages have no session to meter. The shared Durable Object stores one counter per key, and\n * public links are sharded so a hot playlist cannot serialize every other link in the deployment.\n */",
   ]],
   ["src/worker/music/storage.ts", [
     "/** Covers are replaced under the same key, so the browser must revalidate; R2 supplies the ETag. */",
@@ -43316,6 +43316,7 @@ const allowed = new Map([
     "// A `default` folder is opened by the deployment's own password, which every such folder shares. The",
     "// per-category budget would let that one secret be tried against folder after folder; this counter is",
     "// the one that has to answer for it.",
+    "/**\n * Atomically spends one password-verification attempt before the caller verifies the secret.\n *\n * The UPDATE refuses both an active lock and the attempt beyond the ceiling. Returning no row is\n * therefore a denial, not a budget that was consumed; the caller must not run password verification.\n */",
   ]],
   ["src/worker/nav/ai.ts", [
     "// Each call spends the account's own model quota, so it is metered like the outbound endpoints that",
@@ -43331,13 +43332,7 @@ const allowed = new Map([
     "// The declared header is the client's own account of its body — a chunked request carries no",
     "// `content-length` at all — so measuring the bytes is the only way the limit means anything.",
   ]],
-  ["src/worker/nav/check.ts", [
-    "// 404 and 410 are not \"suspicious\", they are the two commonest ways a bookmark stops existing. The old",
-    "// blanket 4xx → warning left them out of the \"broken\" filter, so \"recheck broken\" and the bulk delete",
-    "// both skipped precisely the links a reader opened this panel to find.",
-  ]],
   ["src/worker/nav/icons.ts", [
-    "/** Candidates are probed this many at a time, and only until the whole walk runs out of budget. */",
     "/**\n * Find the site's own logo by asking the candidate paths from here instead of from the reader's browser.\n *\n * The client used to walk the whole candidate list with `new Image()`, which meant up to 76 requests\n * straight from the reader to a third-party origin: their IP and browsing exposed, no way to cancel, and —\n * because a browser request never passes the host guard — a free intranet port probe for anyone who typed\n * a private address into the URL field. Doing it here puts every candidate behind the same resolver check\n * and budget as the rest of the outbound surface, and answers in one round trip.\n */",
     "// A refusal is not a miss: answering \"no icon found\" for a blocked address would let a caller read",
     "// the guard's decisions as an absence, which is the same oracle the literal check exists to remove.",
@@ -43368,13 +43363,14 @@ const allowed = new Map([
     "// The reader's one hot query is the whole-list read that every write path follows, and it orders by",
     "// creation, not by category: without this index that ORDER BY runs in a temporary B-tree.",
   ]],
-  ["src/worker/nav/store.ts", [
+  ["src/worker/nav/selectors.ts", [
     "// Walk the whole parent chain rather than one hop: a category is hidden when *any* ancestor is locked.",
     "// The one-level rule is enforced on every write path, but a tree that predates it — or one built by a",
     "// bulk import — must not silently leak a grandchild's links behind a locked root.",
+    "/**\n * The rows a lock hides *behind* it: any category with a locked, still-locked-out ancestor.\n *\n * Unlike `hiddenCategories`, the locked folder itself is not in here — the reader has to see it to know\n * what to unlock — but everything filed under it is exactly what its password is for, so its name, icon\n * and parent id stay on the server instead of riding along in the bootstrap payload.\n */",
     "/** Per-category totals over the links a reader may actually see; a hidden folder gets no entry at all. */",
-    "// Counted from the links the reader may see, never from the table: how many bookmarks a locked",
-    "// folder holds is exactly what its password exists to keep from a session without the key.",
+  ]],
+  ["src/worker/nav/store.ts", [
     "// Naming something that is not in this group is still an error — that is how a request carrying another",
     "// tenant's id gets refused — and a repeated id would silently collapse the order.",
     "// A reader who cannot see a locked category cannot order it either, so completeness is judged over the",
@@ -43387,13 +43383,9 @@ const allowed = new Map([
     "// a link at the same moment otherwise both observe the same MAX and both claim it.",
     "// `0` already answers \"not pinned\" for every unpinned row, so the head of the pinned list takes 1",
     "// rather than sharing one value with two meanings.",
-    "// Two statements per link — the visit row and the link itself — so the id chunk is halved against the",
-    "// batch ceiling rather than measured in the wrong unit.",
     "// One await per link would turn a 500-link rewrite into 500 round trips; the statements are",
     "// collected here and shipped in bounded batches below.",
     "/**\n   * Replace the whole tree with a snapshot, one restore at a time per account.\n   *\n   * A restore writes the incoming rows first and only then deletes what the snapshot does not contain, so a\n   * failure part-way through leaves a superset — old rows still alongside the new — and a retry reconciles\n   * it. What must not happen is two restores interleaving, or a restore racing a scheduled backup, which\n   * would let each delete the other's work. The backup path already holds a lease; this is the same guard\n   * on the entry point that writes.\n   */",
-    "// Report what actually landed: `importData` drops rows owned by another account, and a restore that",
-    "// claims to have brought them back would be describing a state the database does not have.",
     "// Without this line a damaged row and an unset one look identical from the outside: the reader finds",
     "// their preferences quietly back at their defaults with no way to tell which happened.",
     "// A batch is one transaction and D1 bounds it by statement count, so nothing here may grow with the",
@@ -43401,7 +43393,6 @@ const allowed = new Map([
     "// per-category deletes go out in their own chunks. A run interrupted between chunks leaves a superset",
     "// — links partly moved, categories still there — and deleting again finishes it, which is the same",
     "// contract the restore path documents.",
-    "/**\n * The rows a lock hides *behind* it: any category with a locked, still-locked-out ancestor.\n *\n * Unlike `hiddenCategories`, the locked folder itself is not in here — the reader has to see it to know\n * what to unlock — but everything filed under it is exactly what its password is for, so its name, icon\n * and parent id stay on the server instead of riding along in the bootstrap payload.\n */",
     "// What the reader may not see stays unsent, rather than sent and hidden by the client: a locked",
     "// folder's contents, down to the names of the folders inside it, are the thing being protected.",
     "// The group being renumbered, read from the index that already covers it — a drag inside one folder has",
@@ -43417,6 +43408,8 @@ const allowed = new Map([
     "/** How many bookmarks the account holds. A count, so a limit check costs one row of output, not the list. */",
     "// The unlock rows go with the categories they opened: `deleteCategory` already clears them, and a",
     "// snapshot that leaves one behind would let a stale token pass a folder re-created under that id.",
+    "// Five statements per link — trash snapshot, visits, tags, health and the link itself.",
+    "// Report what actually landed after foreign ids were remapped, never the pre-remap snapshot shape.",
   ]],
   ["src/worker/nav/tools.ts", [
     "// A protected folder's name, icon, parent and size are exactly what its password is for, and this view",
@@ -44691,6 +44684,8 @@ const allowed = new Map([
     "// A toplist is a Netease playlist; the detail endpoint is the same call.",
     "// The Netease MV filter expects its own Chinese tag labels; the app's public axis uses stable",
     "// ASCII names so a translated screen never changes what the request means.",
+    "// Both Netease adapters return the complete album in one upstream answer. Page that answer here",
+    "// rather than ignoring the client's page/limit and drawing a pager over the same full list.",
   ]],
   ["src/worker/routes/music-downloads.ts", [
     "// The page's storage gauge must describe the whole account, not the rows on this page.",
@@ -44759,6 +44754,10 @@ const allowed = new Map([
     "/**\n * One library snapshot by id. The uploads page keeps only the task row, so this is how a finished\n * upload becomes a playable track without listing the whole library on that screen.\n */",
     "/**\n * Remove library snapshots in one batch.\n *\n * Removing a snapshot is not deleting a remote file: a WebDAV or Alist reference only loses the row\n * that named it, while an R2 upload releases its object through the same ledger rule a single delete\n * uses. A foreign or already-gone id is reported as a skip so a page can select a mixed batch without\n * treating another account's id as an error it caused.\n */",
   ]],
+  ["src/worker/routes/music-playlist-members.ts", [
+    "/** Owner-managed collaborators and the invitee's own accept/decline/leave actions. */",
+    "// Unknown usernames and self-invites have the same response as a delivered invitation.",
+  ]],
   ["src/worker/routes/music-settings.ts", [
     "/**\n * Music preferences, plus the owner's custom resolver coordinates.\n *\n * Settings are one JSON document per account because they are only ever read as a whole. Every field\n * is rebuilt from `DEFAULT_MUSIC_SETTINGS` on the way in, so a stored document written by an older\n * build (or edited by hand) cannot leave the client with a missing property. `storageQuotaBytes` is\n * display-only and is always the server constant, never a client value.\n *\n * The resolver is configuration, not code: it stores a URL, HTTP method, parameters, a response path\n * and a quality map. Nothing here executes a script, and only the owner may change it because the\n * worker will later make outbound requests on those coordinates.\n */",
     "// Display-only, and always the constant this deployment enforces rather than a client value.",
@@ -44767,10 +44766,6 @@ const allowed = new Map([
     "// owner-only; this general document must not become the side door around that guard.",
   ]],
   ["src/worker/routes/music-share.ts", [
-    "// A public slug has no session to meter; the caller address plus the slug keeps one hot link from",
-    "// spending the deployment's D1 budget without making the same visitor's other links share a bucket.",
-    "// A deployment without the binding, or a limiter that could not answer, keeps the old",
-    "// per-isolate brake rather than failing the link outright.",
     "// The store caps one page at a hundred rows; the public projection walks pages up to its own ceiling.",
     "// Revoking the slug is the only way this address stops answering; a stored copy would outlive it.",
     "/** Uploaded covers point at the owner's private media route; the public page gets its own address. */",
@@ -44790,16 +44785,17 @@ const allowed = new Map([
     "// A provider session is not the Inkstone session: 401 here would make the client sign the",
     "// reader out of the app. 409 names the reconnect action without touching the account session.",
     "/**\n * Build the provider for this request.\n *\n * The stored cookie is ciphertext; a vault that cannot open it degrades to anonymous reads (public\n * catalogue and non-VIP playback still work) and logs why, rather than presenting the account as\n * connected. Login routes ask for `anonymous` because a QR scan or a pasted cookie must not be mixed\n * with whatever session was stored before.\n */",
-    "// Anonymous fallback is the honest answer: the account row exists but this deployment cannot",
-    "// read it, and failing every read would hide the public catalogue behind a vault problem.",
     "// `MusicHealth` freezes the provider axis as native/external; `account` mirrors its netease flag",
     "// for readers of the older plan shape. No URL, key or cookie crosses this boundary.",
     "/**\n * One track's lyrics, cached for a month.\n *\n * The cache is keyed by provider identity rather than by the local row id so a re-imported track\n * finds the same lyric. A provider that has no lyric is answered as \"no lyrics\", not as a failed\n * request: the player keeps playing.\n */",
-    "// Only the Netease provider has a lyric endpoint. An upload or a WebDAV reference either carried",
-    "// its lyric at import time or has none; asking Netease with that id would be a different song.",
     "// Each child router carries a `use('*')` guard. Mounted at `/`, any one of them would answer a path",
     "// it does not own with its own 404 before the next router saw the request, so every router gets a",
     "// prefix and discovery is the only app left at the root, registered last.",
+    "/** Fold compatibility width, case and whitespace without discarding meaningful punctuation. */",
+    "// Only the Netease provider has an automatic lyric endpoint. Uploads and cloud references can",
+    "// still use the explicit exact-match action below; asking Netease with their local id would be a",
+    "// different song.",
+    "/**\n * Match one local song's title and complete artist set against the online catalogue, then cache the\n * lyric under the local track key. This deliberately calls only search and lyrics: matching lyrics\n * never unlocks audio, downloads or any paid provider capability.\n */",
   ]],
   ["src/worker/routes/notes.ts", [
     "/** Ids per dependent-table delete when emptying the trash. */",
@@ -47020,7 +47016,6 @@ const allowed = new Map([
     "/** The shapes a secret takes when a command or its output echo one. */",
     "/** Terminal output as plain lines: no escapes, no carriage returns, no NUL bytes. */",
     "/** A transcript with the common secret shapes replaced before anything leaves the worker. */",
-    "/** Clean, redacted text ready for a prompt. */",
     "/**\n * Cut a long text in the middle rather than at the end.\n *\n * A terminal's first lines say what the reader ran and its last lines say how it failed; truncating\n * only the tail throws away the one line a diagnosis is usually about.\n */",
     "/** One bounded, trimmed string, or '' when the value is not one. */",
     "/**\n * The last `maxChars` of a string.\n *\n * A terminal's useful context is its tail: the error is at the bottom and the command that caused it\n * is a few lines above. Cutting from the front would keep the login banner and drop both.\n */",
@@ -47032,6 +47027,9 @@ const allowed = new Map([
     "/** A model's confidence label. */",
     "/** A finding/severity label. */",
     "/** A bounded integer field a model returned. */",
+    "/** Clean, redacted text ready for a prompt or a persisted AI result. */",
+    "/** Model output is untrusted too: apply the same hygiene before returning or storing it. */",
+    "/** A generated command is one terminal input line, never a script or prompt snippet. */",
   ]],
   ["src/worker/webssh/assistant-tools.ts", [
     "/**\n * The read-only WebSSH data the global assistant may see.\n *\n * These queries never touch `webssh_credentials` or `webssh_keys`: the assistant can answer \"which\n * hosts do I have\" and \"what happened in my last session\" without the model ever receiving a\n * password, a private key or a ciphertext. Host addresses and usernames are included because they\n * are what the reader named, and they are not secrets.\n */",
@@ -47039,9 +47037,8 @@ const allowed = new Map([
   ["src/worker/webssh/audit.ts", [
     "// Append-only WebSSH audit trail (plan §5.5). Metadata never carries a password, private key or",
     "// terminal output; it names ids, counts and result codes only.",
-    "/** The per-account ceiling the retention rule in plan §5.3.1 states. */",
     "/** SHA-256 hex of an IP or user agent, so the audit row can correlate without storing the raw value. */",
-    "// Trim by count, not age: the newest rows are the audit trail an operator would need first.",
+    "/** Scheduled retention: security evidence survives a year; high-volume operational rows survive 30 days. */",
   ]],
   ["src/worker/webssh/bcrypt-pbkdf.ts", [
     "/*\n * bcrypt_pbkdf for OpenSSH encrypted private keys.\n *\n * Typed TypeScript port of the OpenBSD `blowfish.c` and `bcrypt_pbkdf.c`\n * routines, following the reference port at\n * https://github.com/TritonDataCenter/node-bcrypt-pbkdf (the implementation the\n * sshpk ecosystem uses for OpenSSH private keys), itself a 1:1 port of the\n * OpenBSD C sources. Keeping it in source form avoids a runtime dependency and\n * the Node compatibility flag on Workers.\n *\n * The port changes only the I/O boundary: SHA-512 comes from WebCrypto\n * (`crypto.subtle.digest`, which is why the export is asynchronous), buffers are\n * `Uint8Array`, and the public signature is typed. Every constant and the\n * algorithm between those boundaries are unchanged from upstream.\n *\n * The original copyright and license notices follow, retained in full.\n */",
@@ -47050,7 +47047,6 @@ const allowed = new Map([
     "/*\n * The bcrypt_pbkdf portions are under the following license:\n *\n * Copyright (c) 2013 Ted Unangst <tedu@openbsd.org>\n *\n * Permission to use, copy, modify, and distribute this software for any\n * purpose with or without fee is hereby granted, provided that the above\n * copyright notice and this permission notice appear in all copies.\n *\n * THE SOFTWARE IS PROVIDED \"AS IS\" AND THE AUTHOR DISCLAIMS ALL WARRANTIES\n * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF\n * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR\n * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES\n * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN\n * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF\n * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.\n */",
     "/*\n * Performance improvements (Javascript-specific):\n *\n * Copyright 2016, Joyent Inc\n * Author: Alex Wilson <alex.wilson@joyent.com>\n *\n * Permission to use, copy, modify, and distribute this software for any\n * purpose with or without fee is hereby granted, provided that the above\n * copyright notice and this permission notice appear in all copies.\n *\n * THE SOFTWARE IS PROVIDED \"AS IS\" AND THE AUTHOR DISCLAIMS ALL WARRANTIES\n * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF\n * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR\n * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES\n * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN\n * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF\n * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.\n */",
     "// Ported from OpenBSD bcrypt_pbkdf.c v1.9",
-    "// Shared by stream2word and reset at the entry of every expansion, as upstream does.",
     "// Copy into an ArrayBuffer-backed view so both DOM and Workers typings accept it as a BufferSource.",
     "// Reading the cipher through a byte view keeps the odd/even word swap visible,",
     "// exactly as it is in the C source.",
@@ -47059,9 +47055,6 @@ const allowed = new Map([
   ["src/worker/webssh/connection.ts", [
     "// Outbound SSH target resolution and the SSRF gate for the WebSSH session runtime.",
     "//",
-    "// The worker never resolves a hostname at connect time: DNS answers are checked here, and the socket",
-    "// is opened against the address that passed the checks, so a second resolution (DNS rebinding) cannot",
-    "// swap in a private target between the check and the connection.",
     "/** Snapshot of Cloudflare's published edge ranges; a deployment cannot open TCP to its own edge. */",
     "/** Codes a session row records when the target never reaches SSH. */",
     "/** A refusal is not worth retrying; a DNS or TCP failure on a new attempt may succeed. */",
@@ -47078,6 +47071,11 @@ const allowed = new Map([
     "/** Defaults to `WEBSSH_CONNECT_TIMEOUT_MS`. */",
     "/**\n * Open the raw TCP socket against the validated address.\n *\n * `connect` is imported lazily so unit tests can inject their own transport without loading the\n * Workers-only module. Workers resolves the TCP outcome on `socket.opened`, so that promise is\n * awaited here: an unreachable destination otherwise surfaces only as a read-loop error, where the\n * phase and the elapsed time are no longer available.\n */",
     "// The platform may already have torn the socket down with the failed open.",
+    "// Direct and ProxyJump targets are resolved here and checked before their socket/channel opens, so a",
+    "// second resolution cannot swap in a private target. SOCKS5/HTTP CONNECT validate and pin the proxy",
+    "// endpoint the same way; the proxy resolves the requested target inside its own network boundary.",
+    "/** One outbound path for live sessions and probes. Relay failures never fall back to direct. */",
+    "// Proxies are always public endpoints, even when local sshd development overrides are enabled.",
   ]],
   ["src/worker/webssh/constants.ts", [
     "/** An idle terminal is closed after twenty minutes (plan D-01/R-02). */",
@@ -47090,20 +47088,11 @@ const allowed = new Map([
     "/** Replay slices are byte-addressed and bounded so one request never reads a whole recording. */",
     "/** How many expired recordings one retention fire processes. */",
     "/** The TCP open phase is bounded below the SSH handshake budget so a silent socket fails early. */",
+    "/** A disconnected browser may resume the same Durable Object during this grace period. */",
+    "/** Outbound abuse brakes; the auth-failure circuit is persisted through audit events. */",
   ]],
   ["src/worker/webssh/dashboards.ts", [
     "/** Turns one widget from a request or an imported file into a rectangle the grid can draw. */",
-  ]],
-  ["src/worker/webssh/do/host-key.ts", [
-    "// The host-key state machine W2 must apply before credentials leave the Worker (plan §8.1.1).",
-    "//",
-    "// This file mirrors W3's `WebsshHostKeysStore.check/recordSighting` against the shared",
-    "// `webssh_host_keys` table. It lives under `do/` because W2 and W3 were built in parallel; the merge",
-    "// replaces it with the W3 store, and no second write path is invented here.",
-    "/** The fingerprint a session should pin before connecting; null means the host has never been trusted. */",
-    "/** Record that this host presented a key; a trusted key keeps its trusted_at and refreshes last_seen. */",
-    "/** The host row's own \"last connected\" marker, which W3's list sorts by. */",
-    "/**\n * Marks the first-seen key as trusted without a user prompt, but only when the state machine already\n * decided it is untrusted (no trusted key and not revoked). A changed key never reaches this call.\n */",
   ]],
   ["src/worker/webssh/do/session.ts", [
     "// The per-session Durable Object: one SSH terminal, one WebSocket, one state row.",
@@ -47123,8 +47112,6 @@ const allowed = new Map([
     "/** Maps SFTP protocol/validation failures onto the REST status codes the Worker route forwards. */",
     "/**\n   * Recording is opt-in and off unless the account's explicit setting says otherwise. With it off\n   * this method only reads one settings row: no recording row, no object, no extra write.\n   */",
     "// Finish the recording before the runtime can be evicted; its own status row is authoritative.",
-    "// First-seen key: the reference client accepts it and records the fingerprint. The setting",
-    "// defaults on but can be turned off to restore a manual confirmation step.",
     "// ---- Monitor side channel ---------------------------------------------------------------",
     "/**\n   * The monitor REST surface reaches this object through the Worker binding. Each request re-reads\n   * the session row so a closed or foreign session answers 404/409 before any exec channel opens.\n   */",
     "/** At most one exec channel per three seconds per session; concurrent callers share the sample. */",
@@ -47139,6 +47126,8 @@ const allowed = new Map([
     "/**\n   * A failure carries the next region only when the account asked for automatic placement. The\n   * client creates a new session for that region because a Durable Object cannot move once created.\n   */",
     "// The Worker writes `egress_fallback` before issuing the ticket, so its presence means this",
     "// session is already the single region retry and must not propose another move.",
+    "// Credentials remain unsent while the browser confirms a first-seen key. The protocol core",
+    "// also applies its own deadline around this callback.",
   ]],
   ["src/worker/webssh/egress-error.ts", [
     "/** Placeholder messages that carry no diagnostic value once a deeper cause exists. */",
@@ -47150,13 +47139,13 @@ const allowed = new Map([
     "/** Two consecutive failures in the remembered region forget it, so the next plan starts fresh. */",
   ]],
   ["src/worker/webssh/egress.ts", [
-    "/** Relay modes are reserved until a relay node exists. */",
     "/** Tolerant read: a hand-edited or older row keeps whatever fields still make sense. */",
     "/** Validates the browser's host-level egress draft and fills omitted fields from the saved row. */",
-    "/** Settings writes stay on the direct path until a relay node exists. */",
     "/** A client-selected hint, or a hint selected by a previous region failover. */",
     "/** Set when this session is the single region retry, which must not fail over again. */",
     "/** The next hint to try after a retryable failure, or null when one retry is not allowed. */",
+    "/** Exact host or host:port entries only; an empty list denies every proxy. */",
+    "/** Validates all supported egress defaults and the account's exact proxy allowlist. */",
   ]],
   ["src/worker/webssh/hosts.ts", [
     "/**\n   * Creates a host from an import without a credential or key. The row is deliberately usable only\n   * after the owner attaches a secret, so a bulk import never invents an authentication method.\n   */",
@@ -47180,11 +47169,13 @@ const allowed = new Map([
     "/** Splits a CSV line, honouring double quotes and `\"\"` escapes. */",
     "// A pattern entry describes many machines; importing it as one host would be a guess.",
     "/** Validates one confirmed row and returns the normalized host input, or the reasons it was skipped. */",
+    "/** Inserts a validated batch in one D1 transaction so a failed row cannot leave a partial import. */",
   ]],
   ["src/worker/webssh/monitor/snapshot.ts", [
     "/**\n * One read-only sample in a single exec request. Every section falls back where a host has no\n * `/proc`: `sysctl` covers FreeBSD/macOS CPU, load, memory and boot time, `netstat -ibn` covers\n * their interface counters, and `ps aux` is the shared process source. The string stays on one\n * line because `buildExecRequest` refuses CR/LF, and it never interpolates user input.\n */",
     "/** Splits the marker-delimited exec output into named blocks; unknown text is ignored. */",
     "// Linux: user nice system idle iowait irq softirq steal; BSD: user nice sys intr idle.",
+    "// FreeBSD counts inactive pages as available; active pages are not reusable memory.",
   ]],
   ["src/worker/webssh/openssh-key.ts", [
     "/**\n * The parsed key plus the decrypted, still-padded private section. The protocol core needs the raw\n * section to lift a signing key out of it; callers that only need metadata use\n * `inspectOpenSshPrivateKey`.\n */",
@@ -47211,13 +47202,15 @@ const allowed = new Map([
     "// recording in memory. The D1 row is the authority: it is created before any object, marked",
     "// `finalizing` before the upload completes, and only `ready` once the object is readable.",
     "/** `webssh/txt/recordings/<user_id>/<yyyy>/<mm>/<session_id>.cast` (plan §5.4). */",
-    "/** Only tests lower this; production uses the R2 multipart floor. */",
     "/**\n   * Create the D1 row and point the session at it. A failed insert answers `null` so the caller\n   * simply runs the session without a recording rather than failing the connection.\n   */",
     "/** Raw SSH output, recorded as decoded text with a streaming decoder. */",
     "/**\n   * Close the object and finish the D1 row. Called once from the session's idempotent `finalize`;\n   * a second call is a no-op. Upload failures leave `failed`, and retention later removes both the\n   * row and any partial object.\n   */",
     "// An incomplete trailing multi-byte sequence is not replayable text; the session's own",
     "// output decoder drops the same tail.",
     "// Nothing to abort when the upload never left the single-put path.",
+    "/** Only tests lower these bounds; production uses bounded constants. */",
+    "/** Called once when the recording cannot continue, so the terminal can surface the failure. */",
+    "// Aborting a partial object is best-effort and must not delay terminal output.",
   ]],
   ["src/worker/webssh/recording/repository.ts", [
     "// The one read of a recording row. The owner-facing replay routes and the public share routes both",
@@ -47295,13 +47288,15 @@ const allowed = new Map([
     "// The Worker side owns authentication, tickets and the Durable Object hand-off; the DO owns the SSH",
     "// socket and the state machine. Every session lookup filters by `user_id`, so another account's id",
     "// answers 404 even when the id exists.",
-    "// Close rows whose owner never completed the upgrade (or whose DO vanished) before counting,",
-    "// then count only the rows a client could still attach to.",
     "/**\n * Precondition failures on the upgrade route answer as ordinary HTTP before any socket exists.\n * Throwing here would be correct for JSON routes but leaves a WebSocket client with a closed\n * transport instead of the reason, which is the one place a caller cannot read a body from.\n */",
     "/** The upgrade route. The ticket is consumed here, then the request is handed to the session DO. */",
     "// The session id is both the Durable Object name's second half and the D1 row key, so one",
     "// browser session always lands on one DO instance. Only the first `get()` respects the hint,",
     "// which is why the region chosen when the row was created is persisted and replayed here.",
+    "// Pending upgrades get a ticket-plus-reconnect grace period. Live rows are never swept merely",
+    "// because output is quiet; the DO owns their input-idle and maximum-lifetime timers.",
+    "// The slot check and insert share one SQL statement so concurrent requests cannot both take the",
+    "// final slot. The generated id is returned only when the guarded insert actually happened.",
   ]],
   ["src/worker/webssh/routes-settings.ts", [
     "// The explicit switch that turns recording on. Absent or unreadable settings mean off, never a",
@@ -47319,6 +47314,7 @@ const allowed = new Map([
     "// ---- directory listing ------------------------------------------------------------------------",
     "// ---- mutations ---------------------------------------------------------------------------------",
     "// ---- chunked upload staging --------------------------------------------------------------------",
+    "// The remote write already committed; leftover scratch objects are handled by the staging sweep.",
   ]],
   ["src/worker/webssh/routes-share.ts", [
     "// The share surface of a recording, in two halves.",
@@ -47348,6 +47344,7 @@ const allowed = new Map([
   ]],
   ["src/worker/webssh/schema.ts", [
     "/**\n * The one AI row that outlives a session: the handoff note for the next connection to a host.\n *\n * The primary key is (account, host, kind) rather than the session, because a handoff is read by\n * the host the reader reconnects to and the latest one replaces the last. A session summary that\n * nobody asked to keep is not stored at all.\n */",
+    "/** One-way cleanup for soft-deleted secrets plus the single-active-key invariant. */",
   ]],
   ["src/worker/webssh/session-ticket.ts", [
     "// One-time WebSocket tickets for the WebSSH session runtime.",
@@ -47363,13 +47360,13 @@ const allowed = new Map([
   ["src/worker/webssh/settings.ts", [
     "// Account-level WebSSH settings. Recording is off unless this row explicitly enables it, so a",
     "// deployment that never writes `webssh_settings` produces no recordings and no R2 objects.",
-    "// First-connection host-key trust is the opposite: it defaults on, because the reference client",
-    "// accepts a first-seen key without a prompt; a changed or revoked key is still blocked regardless.",
-    "/** Tolerant of hand-edited or older JSON: recording stays off, auto-trust stays on unless disabled. */",
-    "// Only an explicit `false` turns the switch off; a missing field from an older row means on.",
     "/** Merges one field so saving recording settings cannot silently reset the host-key switch. */",
     "// Egress defaults are the third group: the account chooses a region policy, while each host can",
     "// override it and remember the region that last connected.",
+    "// First-connection host-key trust defaults off: an unseen key must be confirmed explicitly, while a",
+    "// changed or revoked key remains blocked regardless of this setting.",
+    "/** The private-target escape hatch is valid only on a local development origin. */",
+    "/** Tolerant of hand-edited or older JSON: recording and first-key auto-trust stay off unless enabled. */",
   ]],
   ["src/worker/webssh/sftp/client.ts", [
     "// Derived from EdgeSSH 2026-11 snapshot (Apache-2.0) src/ssh/sftp.ts, with Inkstone adaptations.",
@@ -47377,19 +47374,23 @@ const allowed = new Map([
     "// explicit: INIT/VERSION, OPEN/CLOSE, READ/WRITE, STAT/LSTAT/FSTAT, OPENDIR/READDIR,",
     "// MKDIR/RMDIR/REMOVE/RENAME, SETSTAT/FSETSTAT, REALPATH and the posix-rename@openssh.com extension.",
     "// v3 RENAME never replaces an existing target; only the negotiated extension may do that.",
+    "// A timed-out or cancelled request may still answer late; its framed packet is safe to discard.",
   ]],
   ["src/worker/webssh/sftp/limits.ts", [
     "// W5 SFTP limits. The plan caps a single remote file at 2 GiB and each API read/write block at",
     "// 64 MiB; the wire protocol still uses 64 KiB packets so OpenSSH's sftp-server stays happy.",
     "/** 2 GiB staged in the smallest sensible 64 KiB block; bounds R2 object count per transfer. */",
     "/** R2 staging prefix from plan §5.4 (`webssh/{kind}/...`); `documents` is the upload category. */",
+    "/** Keep enough requests in flight to hide SSH round-trip latency without unbounded buffering. */",
+    "/** R2 staging is scratch space, so one account cannot pin an unbounded number of transfers. */",
   ]],
   ["src/worker/webssh/sftp/operations.ts", [
     "// W5 SFTP operations shared by the Durable Object and the route tests: directory listing,",
     "// bounded reads and streamed writes. Limits live in `limits.ts`, path rules in `paths.ts`.",
     "/** REALPATH + OPENDIR/READDIR until EOF; `.`/`..` and unsafe names are dropped. */",
     "/**\n * Reads at most `length` bytes, defaulting to a full 64 MiB block. A whole file larger than the\n * 2 GiB policy cap is refused even when the caller asked for a small range.\n */",
-    "/** Writes exactly `size` bytes from an async chunk source, one 64 KiB SFTP WRITE at a time. */",
+    "/** Rejects gaps, overlaps and malformed offsets before any remote file is opened. */",
+    "/** Writes exactly `size` bytes from an async chunk source through a bounded SFTP pipeline. */",
   ]],
   ["src/worker/webssh/sftp/paths.ts", [
     "// Remote path rules for W5. SFTP paths are absolute from the account root and may never contain a",
@@ -47551,6 +47552,7 @@ const allowed = new Map([
     "/** Empty for exec channels. */",
     "/** Empty for subsystem channels. */",
     "/**\n   * Opens an RFC 4254 `session` channel and runs one command on it (the connection protocol's `exec`\n   * request). Output streams through the handlers; `onExit` reports the channel's exit status. The\n   * command is a single line because `buildExecRequest` refuses CR/LF and NUL.\n   */",
+    "// A repeated CLOSE after our own close is harmless.",
   ]],
   ["src/worker/webssh/ssh/transport.ts", [
     "// Derived from EdgeSSH 2026-11 snapshot (Apache-2.0) src/ssh/transport.ts, with Inkstone adaptations.",
@@ -47572,6 +47574,8 @@ const allowed = new Map([
     "/** Terminal sizes outside this range are rejected rather than clamped (RFC 4254 geometry). */",
     "/** Target host validation at the protocol boundary; the SSRF decision itself belongs to W2. */",
     "/** Validates and normalizes the W2-owned connection contract before the handshake starts. */",
+    "/** Receive sequence number before this packet was consumed. */",
+    "/** ProxyJump authenticates without requesting a shell; terminal sessions keep the default. */",
   ]],
   ["src/worker/webssh/ssh/utils.ts", [
     "// Derived from EdgeSSH 2026-11 snapshot (Apache-2.0) src/ssh/utils.ts, with Inkstone adaptations.",
@@ -48886,7 +48890,7 @@ const allowed = new Map([
     "// The positive control for the shape itself: an id from an alphabet the app does not use is refused by",
     "// the same validator, so the two checks above are not both answered by a permissive test.",
     "// Six thousand inserts against the in-memory D1: alone the case finishes in seconds, but a full-suite",
-    "// run is contended enough for it to cross the 30 s default.",
+    "// run is contended enough to cross the 30 s default and can exceed 90 s under three parallel lanes.",
   ]],
   ["tests/assistant-settings-new-fields.test.ts", [
     "/**\n * The settings added with the Agent/writing work are stored in the same untrusted JSON blob as the rest,\n * so their bounds are the only thing standing between a hand-edited config and a broken interface.\n */",
@@ -51002,8 +51006,6 @@ const allowed = new Map([
     "// The write paths refuse a third level, so reach one the way legacy data would: re-parent after creation.",
     "// A folder the expired token no longer opens contributes nothing to the totals either.",
     "// The lease is given back on the way out, so a later restore is not locked out for its whole TTL.",
-    "// The foreign rows are dropped rather than adopted, so claiming them would describe a database that",
-    "// does not contain them.",
     "// The first and the last row of the run both landed: a chunk loop that stops early or overshoots",
     "// shows up here, because 120 links is more than one batch may carry.",
     "// The head of the pinned list takes 1, because 0 is what every unpinned row already carries.",
@@ -53763,8 +53765,8 @@ const allowed = new Map([
     "// owner's live-session ceiling.",
   ]],
   ["tests/webssh-schema.test.ts", [
-    "// The project tables append 385–396 after this lane's own block; later migrations add assistant,",
-    "// email, query indexes, properties, webhooks, task reminders, attachment encryption, CloudDrive remediation, all-day to-dos, calendar reliability, subscription remediation, project collaboration, server-side RSS reading, reader sync/storage, imgbed production hardening and ScriptsHub remediation through 510.",
+    "// Later lane migrations append after the project block; these assertions keep every version unique.",
+
   ]],
   ["tests/webssh-session-routes.test.ts", [
     "// W2 REST surface against a real SQLite database: create, ticket, status, owner isolation and the",
@@ -53818,10 +53820,10 @@ const allowed = new Map([
   ["tests/webssh-ssh-live.test.ts", [
     "// W1 live acceptance: the protocol core drives a real OpenSSH server over `node:net`. It is",
     "// skipped unless a reachable test host is supplied, so a normal suite run stays self-contained.",
-    "// Run it with WEBSSH_SSH_HOST / PORT / USER / PASSWORD / FINGERPRINT pointing at the container",
-    "// described in the W1 report.",
     "// Errors reach the protocol through the readable stream; this listener only stops Node from",
     "// treating a reset during teardown as an unhandled event.",
+    "// Run it with WEBSSH_SSH_HOST / PORT / USER / FINGERPRINT pointing at the container",
+    "// described in the W1 report, plus either WEBSSH_SSH_PASSWORD or WEBSSH_SSH_PRIVATE_KEY.",
   ]],
   ["tests/webssh-ssh-packet.test.ts", [
     "// W1 protocol framing, identification and KEXINIT coverage.",
@@ -53846,11 +53848,11 @@ const allowed = new Map([
   ["tests/worker-layering.test.ts", [
     "/**\n * The worker's layers point one way: a route adapts HTTP, a store talks to D1, and nothing imports\n * upward (`AGENTS.md` rule 3).\n *\n * Both halves were violated at once in this repository. Nine routes carried raw SQL, and the fix\n * exposed the other direction: `notes/store.ts` imported `buildFtsQuery` from `routes/search`, and\n * `mcp/retrieval.ts` imported `searchUserNotes` from the same file — a persistence layer and a\n * non-HTTP consumer reaching into the presentation layer for behaviour. Counting only \"SQL inside a\n * route\" never finds that, so both are measured here, in both directions, with an empty allowance\n * list: a new violation fails this file rather than a review comment.\n *\n * `app.ts` is the one module allowed to name the route modules, because wiring the HTTP surface is\n * what its whole job is.\n */",
     "/** Every `.prepare(` / `.batch(` a route file writes, as `file:line`. */",
-    "/** Every import of a route module written by something that is not a route and is not the wiring. */",
     "// The rule is only meaningful while the layers still exist: app.ts must name routes, and a route",
     "// must still be a thing a store could wrongly import.",
     "// Positive control: both halves of this rule were violated for months, so a scan that could not",
     "// see either would be reporting the world it wishes for rather than the one it is in.",
+    "/** Every import of an HTTP route written by something that is not a route and is not the wiring. */",
   ]],
   ["tests/youtube-library.test.ts", [
     "// Behavioural coverage for the saved-library half of the YouTube app: the three saved kinds, the tag",

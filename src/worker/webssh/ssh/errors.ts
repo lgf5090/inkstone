@@ -31,6 +31,11 @@ export class SSHSessionError extends Error {
     this.retryable = !(code === 'host_key_changed'
       || code === 'host_key_rejected'
       || code === 'host_signature_invalid'
-      || code === 'auth_failed')
+      || code === 'auth_failed'
+      || code === 'pty_rejected'
+      || code === 'channel_rejected'
+      || code === 'protocol_error'
+      || code === 'input_rejected'
+      || code === 'input_limit')
   }
 }

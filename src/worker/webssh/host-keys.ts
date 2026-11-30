@@ -68,23 +68,23 @@ export class WebsshHostKeysStore extends WebsshStore {
     return decide(await this.rows(hostId), algorithm, fingerprint)
   }
 
-  async recordSighting(hostId: string, algorithm: string, fingerprint: string): Promise<void> {
+  async recordSighting(hostId: string, algorithm: string, fingerprint: string, now = this.now): Promise<void> {
     await this.db.prepare(
       `INSERT INTO webssh_host_keys (user_id, host_id, algorithm, fingerprint, first_seen_at, last_seen_at)
        VALUES (?1, ?2, ?3, ?4, ?5, ?5)
        ON CONFLICT(user_id, host_id, fingerprint) DO UPDATE SET last_seen_at = excluded.last_seen_at`,
     )
-      .bind(this.userId, hostId, algorithm, fingerprint, this.now)
+      .bind(this.userId, hostId, algorithm, fingerprint, now)
       .run()
   }
 
-  async trust(hostId: string, algorithm: string, fingerprint: string): Promise<WebsshHostKeyCheck> {
+  async trust(hostId: string, algorithm: string, fingerprint: string, now = this.now): Promise<WebsshHostKeyCheck> {
     await this.db.batch([
       this.db.prepare(
         `UPDATE webssh_host_keys SET revoked_at = ?4
           WHERE user_id = ?1 AND host_id = ?2 AND trusted_at IS NOT NULL AND revoked_at IS NULL
             AND fingerprint <> ?3`,
-      ).bind(this.userId, hostId, fingerprint, this.now),
+      ).bind(this.userId, hostId, fingerprint, now),
       this.db.prepare(
         `INSERT INTO webssh_host_keys (user_id, host_id, algorithm, fingerprint, first_seen_at, last_seen_at, trusted_at, revoked_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?5, NULL)
@@ -93,7 +93,7 @@ export class WebsshHostKeysStore extends WebsshStore {
            last_seen_at = excluded.last_seen_at,
            trusted_at = excluded.trusted_at,
            revoked_at = NULL`,
-      ).bind(this.userId, hostId, algorithm, fingerprint, this.now),
+      ).bind(this.userId, hostId, algorithm, fingerprint, now),
     ])
     return this.check(hostId, algorithm, fingerprint)
   }

@@ -3,6 +3,17 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { hashPassword, validateNewPassword } from '../lib/password'
 import { requireImgbedActor } from './auth'
+import { checkRateLimit } from '../lib/rate-limit'
+import { requestClientIp } from '../lib/request'
+import {
+  createGuestClaim,
+  getActiveGuestClaim,
+  issueGuestClaimCookie,
+  listGuestClaims,
+  revokeAlbumGuestClaims,
+  revokeGuestClaim,
+  validateGuestClaimInput,
+} from './guest-claims'
 import {
   addAlbumFiles,
   createAlbum,
@@ -12,7 +23,10 @@ import {
   getAlbumFiles,
   listAlbums,
   removeAlbumFiles,
+  reorderAlbumFiles,
   revokeAlbumShare,
+  rotateAlbumShare,
+  setAlbumCover,
   updateAlbum,
 } from './albums'
 import { parseShareExpiry } from './share-access'
@@ -79,6 +93,7 @@ imgbedAlbumRoutes.patch('/manage/albums/:id', async (c) => {
 imgbedAlbumRoutes.delete('/manage/albums/:id', async (c) => {
   const id = c.req.param('id')
   await requireAlbum(c, id)
+  await revokeAlbumGuestClaims(c.env.DB, id)
   await deleteAlbum(c.env.DB, id)
   return c.json({ ok: true })
 })
@@ -105,6 +120,88 @@ imgbedAlbumRoutes.delete('/manage/albums/:id/files', async (c) => {
   return c.json({ removed, album: await getAlbum(c.env.DB, id) })
 })
 
+imgbedAlbumRoutes.put('/manage/albums/:id/files/order', async (c) => {
+  const id = c.req.param('id')
+  await requireAlbum(c, id)
+  const body = await c.req.json().catch(() => null) as { ids?: unknown } | null
+  if (!Array.isArray(body?.ids) || body.ids.length > 500 || body.ids.some((value) => typeof value !== 'string' || !value)) {
+    throw ApiError.badRequest('ids must contain the complete album file list')
+  }
+  const ids = body.ids as string[]
+  if (!await reorderAlbumFiles(c.env.DB, id, ids)) throw ApiError.conflict('Album membership changed; reload before ordering')
+  return c.json({ album: await getAlbum(c.env.DB, id), files: await getAlbumFiles(c.env.DB, id) })
+})
+
+imgbedAlbumRoutes.put('/manage/albums/:id/cover', async (c) => {
+  const id = c.req.param('id')
+  await requireAlbum(c, id)
+  const body = await c.req.json().catch(() => null) as { fileId?: unknown } | null
+  if (body?.fileId !== null && (typeof body?.fileId !== 'string' || !body.fileId)) {
+    throw ApiError.badRequest('fileId must be an album file id or null')
+  }
+  if (!await setAlbumCover(c.env.DB, id, body?.fileId ?? null)) throw ApiError.badRequest('Cover file must belong to the album')
+  return c.json({ album: await getAlbum(c.env.DB, id) })
+})
+
+imgbedAlbumRoutes.get('/manage/albums/:id/guest-claims', async (c) => {
+  const id = c.req.param('id')
+  await requireAlbum(c, id)
+  return c.json({ claims: await listGuestClaims(c.env.DB, id) }, 200, { 'Cache-Control': 'private, no-store' })
+})
+
+imgbedAlbumRoutes.post('/manage/albums/:id/guest-claims', async (c) => {
+  const id = c.req.param('id')
+  await requireAlbum(c, id)
+  const actor = await requireImgbedActor(c, 'manage')
+  const body = await c.req.json().catch(() => null) as { folder?: unknown; quotaMB?: unknown; expiresAt?: unknown } | null
+  const input = validateGuestClaimInput(body ?? {})
+  if (!input) throw ApiError.badRequest('folder, quotaMB and a future expiresAt within one year are required')
+  const created = await createGuestClaim(c.env.DB, id, { ...input, createdBy: actor.userId })
+  return c.json({
+    token: created.token,
+    url: `/imgbed/guest?claim=${created.token}`,
+    claim: {
+      tokenPrefix: created.claim.tokenPrefix,
+      folder: created.claim.folder,
+      quotaBytes: created.claim.quotaBytes,
+      expiresAt: created.claim.expiresAt,
+      createdAt: created.claim.createdAt,
+      status: 'active',
+      usedBytes: 0,
+      reservedBytes: 0,
+      uploadedFiles: 0,
+    },
+  }, 201, { 'Cache-Control': 'private, no-store' })
+})
+
+imgbedAlbumRoutes.delete('/manage/albums/:id/guest-claims/:prefix', async (c) => {
+  const id = c.req.param('id')
+  await requireAlbum(c, id)
+  if (!await revokeGuestClaim(c.env.DB, id, c.req.param('prefix'))) throw ApiError.notFound('Guest claim not found')
+  return c.json({ ok: true }, 200, { 'Cache-Control': 'private, no-store' })
+})
+
+imgbedAlbumRoutes.post('/public/guest-claims/redeem', async (c) => {
+  const ip = requestClientIp(c.req.raw, c.env.TRUSTED_PROXY_CIDRS)
+  const limit = checkRateLimit(`imgbed-guest-claim:${ip}`, 5, 60_000)
+  if (!limit.ok) {
+    return c.json({ error: { code: 'too_many_attempts', message: 'Too many claim attempts' } }, 429, {
+      'Retry-After': String(limit.retryAfterSec),
+      'Cache-Control': 'private, no-store',
+    })
+  }
+  const body = await c.req.json().catch(() => null) as { code?: unknown } | null
+  const claim = await getActiveGuestClaim(c.env.DB, typeof body?.code === 'string' ? body.code : '')
+  if (!claim) throw ApiError.notFound('Guest claim not found')
+  const sessionExpiresAt = await issueGuestClaimCookie(c, claim)
+  return c.json({
+    folder: claim.folder,
+    quotaBytes: claim.quotaBytes,
+    expiresAt: claim.expiresAt,
+    sessionExpiresAt,
+  }, 200, { 'Cache-Control': 'private, no-store' })
+})
+
 imgbedAlbumRoutes.post('/manage/albums/:id/share', async (c) => {
   const id = c.req.param('id')
   await requireAlbum(c, id)
@@ -118,6 +215,14 @@ imgbedAlbumRoutes.post('/manage/albums/:id/share', async (c) => {
     passwordHash: password ? await hashPassword(password) : '',
     expiresAt: expiry.value,
   })
+  return c.json({ token, url: `/imgbed/album/${token}`, album: await getAlbum(c.env.DB, id) }, 201)
+})
+
+imgbedAlbumRoutes.post('/manage/albums/:id/share/rotate', async (c) => {
+  const id = c.req.param('id')
+  await requireAlbum(c, id)
+  const token = await rotateAlbumShare(c.env.DB, id)
+  if (!token) throw ApiError.notFound('Public share not found')
   return c.json({ token, url: `/imgbed/album/${token}`, album: await getAlbum(c.env.DB, id) }, 201)
 })
 

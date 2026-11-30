@@ -204,16 +204,31 @@ describe('session creation', () => {
     expect(doGets.at(-1)).toMatchObject({ hint: 'apac' })
   })
 
-  it('rejects a relay mode with egress_mode_unavailable', async () => {
+  it('allows an allowlisted SOCKS5 host and audits its mode and via', async () => {
     const hostId = newId()
-    insertHost(hostId, userId, '127.0.0.1', 2222, JSON.stringify({ mode: 'socks5' }))
+    insertHost(hostId, userId, '127.0.0.1', 2222, JSON.stringify({
+      mode: 'socks5', proxy: { host: 'proxy.example.com', port: 1080, auth: 'none' },
+    }))
+    sqlite.prepare('INSERT INTO webssh_settings (user_id, settings, updated_at) VALUES (?, ?, 1)')
+      .run(userId, JSON.stringify({ egress: { proxyAllowlist: ['proxy.example.com:1080'] } }))
+    const sessionId = await createSession(hostId)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    const audit = sqlite.prepare(
+      `SELECT metadata FROM webssh_audit_events WHERE session_id = ? AND event_type = 'session_create'`,
+    ).get(sessionId) as { metadata: string }
+    expect(JSON.parse(audit.metadata)).toMatchObject({ mode: 'socks5', via: 'proxy.example.com:1080' })
+  })
+
+  it('rejects a proxy outside the account allowlist before inserting a session', async () => {
+    const hostId = newId()
+    insertHost(hostId, userId, '127.0.0.1', 2222, JSON.stringify({
+      mode: 'http-connect', proxy: { host: 'proxy.example.com', port: 8080, auth: 'none' },
+    }))
     const response = await app.request('https://notes.example.com/api/webssh/sessions', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ hostId }),
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hostId }),
     }, env)
-    expect(response.status).toBe(400)
-    expect(await response.json()).toMatchObject({ error: { code: 'egress_mode_unavailable' } })
+    expect(response.status).toBe(403)
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM webssh_sessions').get()).toEqual({ count: 0 })
   })
 
   it('records the region switch in the audit trail', async () => {
@@ -251,7 +266,51 @@ describe('session creation', () => {
       body: JSON.stringify({ hostId }),
     }, env)
     expect(response.status).toBe(429)
-    expect(response.json()).resolves.toMatchObject({ error: { code: 'too_many_attempts' } })
+    await expect(response.json()).resolves.toMatchObject({ error: { code: 'too_many_attempts' } })
+  })
+
+  it('keeps a pending row inside the reconnect grace period', async () => {
+    const hostId = newId()
+    insertHost(hostId, userId)
+    const pendingId = insertSession(userId, 'pending', Date.now() - 60_000)
+    await createSession(hostId)
+    expect(sqlite.prepare('SELECT status FROM webssh_sessions WHERE id = ?').get(pendingId))
+      .toEqual({ status: 'pending' })
+  })
+
+  it('atomically rejects concurrent creations beyond the slot ceiling', async () => {
+    const hostId = newId()
+    insertHost(hostId, userId)
+    const responses = await Promise.all(Array.from({ length: 6 }, () => app.request(
+      'https://notes.example.com/api/webssh/sessions',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ hostId }),
+      },
+      env,
+    )))
+    expect(responses.filter((response) => response.status === 201)).toHaveLength(3)
+    expect(responses.filter((response) => response.status === 429)).toHaveLength(3)
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM webssh_sessions WHERE status = 'pending'").get())
+      .toEqual({ count: 3 })
+  })
+
+  it('rate-limits repeated session creation attempts', async () => {
+    const hostId = newId()
+    insertHost(hostId, userId)
+    let blocked: Response | null = null
+    for (let attempt = 0; attempt < 21 && !blocked; attempt += 1) {
+      const response = await app.request('https://notes.example.com/api/webssh/sessions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ hostId }),
+      }, env)
+      if (response.status === 429) blocked = response
+      else sqlite.prepare("DELETE FROM webssh_sessions WHERE status = 'pending'").run()
+    }
+    expect(blocked?.status).toBe(429)
+    expect(await blocked!.json()).toMatchObject({ error: { code: 'too_many_attempts' } })
   })
 
   it('sweeps a stale pending row before counting', async () => {
@@ -259,7 +318,7 @@ describe('session creation', () => {
     insertHost(hostId, userId)
     insertSession(userId, 'active', Date.now())
     insertSession(userId, 'active', Date.now())
-    const staleId = insertSession(userId, 'pending', Date.now() - 21 * 60 * 1000)
+    const staleId = insertSession(userId, 'pending', Date.now() - 4 * 60_000)
     const response = await app.request('https://notes.example.com/api/webssh/sessions', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

@@ -10,6 +10,7 @@ import {
   MAX_GIST_FILES,
   MAX_GIST_FILENAME,
   MAX_GIST_FILE_BYTES,
+  MAX_GITHUB_SEARCH_RESULTS,
   MAX_MIRRORS,
   MAX_NOTES,
   MAX_REPO_DATA_BYTES,
@@ -110,7 +111,7 @@ export const SavedGistInputSchema = z.object({
 export const GithubMirrorSchema = z.object({
   id: z.string().min(1).max(100),
   name: z.string().trim().min(1).max(100),
-  url: z.string().url().max(2048),
+  url: z.string().max(2048),
   enabled: z.boolean(),
   createdAt: z.number().int().nonnegative().optional(),
 })
@@ -119,6 +120,7 @@ export const GithubMirrorListSchema = z.object({
   mirrors: z.array(GithubMirrorSchema).max(MAX_MIRRORS),
 }).superRefine((value, ctx) => {
   for (const mirror of value.mirrors) {
+    if (mirror.id === 'github' && !mirror.url.trim()) continue
     let parsed: URL
     try {
       parsed = new URL(mirror.url)
@@ -145,7 +147,7 @@ export const GithubCollectionInputSchema = z.object({
 export const GithubMirrorProbeSchema = z.object({
   mirrors: z.array(z.object({
     id: z.string().min(1).max(100),
-    url: z.string().trim().min(1).max(2048),
+    url: z.string().trim().max(2048),
   })).min(1).max(MAX_MIRRORS),
 })
 
@@ -167,6 +169,12 @@ export const GithubBatchUpdateSchema = z.object({
   }),
 })
 
+function validateSearchResultLimit(value: { page: number; per_page: number }, context: z.RefinementCtx): void {
+  if (value.page * value.per_page > MAX_GITHUB_SEARCH_RESULTS) {
+    context.addIssue({ code: 'custom', path: ['page'], message: `page × per_page must not exceed ${MAX_GITHUB_SEARCH_RESULTS}` })
+  }
+}
+
 export const GithubSearchQuerySchema = z.object({
   q: z.string().max(256).default(''),
   range: z.enum(['today', 'week', 'month', 'quarter', 'year', 'all']).default('today'),
@@ -175,7 +183,7 @@ export const GithubSearchQuerySchema = z.object({
   language: z.string().max(64).default(''),
   per_page: z.coerce.number().int().min(1).max(100).default(25),
   page: z.coerce.number().int().min(1).max(MAX_SEARCH_PAGE).default(1),
-})
+}).superRefine(validateSearchResultLimit)
 
 export const GithubExportSchema = z.object({
   format: z.enum(['json', 'md', 'txt']),
@@ -204,7 +212,7 @@ export const GithubDiscoverQuerySchema = z.object({
   order: z.enum(['asc', 'desc']).default('desc'),
   page: z.coerce.number().int().min(1).max(20).default(1),
   per_page: z.coerce.number().int().min(1).max(50).default(20),
-})
+}).superRefine(validateSearchResultLimit)
 
 export const GithubStoreSearchQuerySchema = z.object({
   q: z.string().min(1).max(256),
@@ -220,7 +228,7 @@ export const GithubStoreSearchQuerySchema = z.object({
   order: z.enum(['asc', 'desc']).default('desc'),
   page: z.coerce.number().int().min(1).max(20).default(1),
   per_page: z.coerce.number().int().min(1).max(50).default(20),
-})
+}).superRefine(validateSearchResultLimit)
 
 const TRACKED_REPO_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,99})\/[A-Za-z0-9](?:[A-Za-z0-9._-]{0,99})$/
 

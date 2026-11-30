@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { MAX_RECONNECT_ATTEMPTS, nextRetryDecision } from './session-retry'
-import type { TerminalTransport, TerminalTransportFactory, TerminalTransportHandlers } from './transport/types'
+import type { TerminalTransport, TerminalTransportFactory, TerminalAuthChallenge, TerminalHostKeyRequest, TerminalTransportHandlers } from './transport/types'
 
 export type TerminalSessionPhase = 'connecting' | 'open' | 'reconnecting' | 'closed' | 'failed'
 
@@ -30,8 +30,10 @@ export interface UseTerminalSessionOptions {
   createTransport: TerminalTransportFactory
   initialCols: number
   initialRows: number
-  onOutput: (data: string) => void
+  onOutput: (data: string, ack: () => void) => void
   onSessionId?: (sessionId: string) => void
+  onHostKey?: (request: TerminalHostKeyRequest) => Promise<boolean> | boolean
+  onAuthChallenge?: (challenge: TerminalAuthChallenge) => Promise<string[]> | string[]
 }
 
 const RETRY_NOTE = (attempt: number, reason?: string) =>
@@ -76,44 +78,60 @@ export function useTerminalSession(options: UseTerminalSessionOptions): Terminal
         if (event.phase === 'open') {
           setView({ phase: 'open', attempt: 0, error: null, manual: false })
           transport.resize(dimensionsRef.current.cols, dimensionsRef.current.rows)
-          if (attempt > 0) optionsRef.current.onOutput(RECONNECTED_NOTE)
+          if (attempt > 0) optionsRef.current.onOutput(RECONNECTED_NOTE, () => {})
           return
         }
         if (event.phase === 'error') {
-          scheduleFailure(event.message ?? event.reason ?? 'transport error')
+          scheduleFailure(event.message ?? event.reason ?? 'transport error', event.terminal, 'failed')
           return
         }
         if (event.phase === 'closed') {
           // `close()` is deliberate and already reflected in state; anything else is a drop.
           if (viewRef.current.manual) return
+          if (event.terminal) {
+            scheduleFailure(event.message ?? event.reason, true, 'closed')
+            return
+          }
           scheduleFailure(event.message ?? event.reason)
         }
       },
-      onOutput: (data) => {
+      onOutput: (data, ack) => {
         if (generation !== generationRef.current) return
-        optionsRef.current.onOutput(data)
+        optionsRef.current.onOutput(data, ack)
       },
       onSession: (sessionId) => {
         if (generation !== generationRef.current) return
         optionsRef.current.onSessionId?.(sessionId)
       },
+      onHostKey: (request) => optionsRef.current.onHostKey?.(request) ?? false,
+      onAuthChallenge: (challenge) => optionsRef.current.onAuthChallenge?.(challenge) ?? [],
     } satisfies TerminalTransportHandlers)
     transportRef.current = transport
     setView({ phase: attempt > 0 ? 'reconnecting' : 'connecting', attempt, error: null, manual: false })
     transport.connect(size)
 
-    function scheduleFailure(reason: string | undefined): void {
+    function scheduleFailure(reason: string | undefined, terminal = false, phase: 'failed' | 'closed' = 'failed'): void {
+      if (terminal) {
+        clearRetryTimer()
+        const current = transportRef.current
+        transportRef.current = null
+        current?.dispose()
+        setView({ phase, attempt: 0, error: reason ?? null, manual: false })
+        if (phase === 'failed') optionsRef.current.onOutput(FAILED_NOTE, () => {})
+        return
+      }
+      if (retryTimerRef.current !== null) return
+      const current = transportRef.current
+      transportRef.current = null
+      current?.dispose()
       const decision = nextRetryDecision(viewRef.current.attempt + 1)
       if (decision.action === 'exhausted') {
-        transportRef.current?.dispose()
-        transportRef.current = null
         setView({ phase: 'failed', attempt: MAX_RECONNECT_ATTEMPTS, error: reason ?? null, manual: false })
-        optionsRef.current.onOutput(FAILED_NOTE)
+        optionsRef.current.onOutput(FAILED_NOTE, () => {})
         return
       }
       setView({ phase: 'reconnecting', attempt: decision.attempt, error: reason ?? null, manual: false })
-      optionsRef.current.onOutput(RETRY_NOTE(decision.attempt, reason))
-      clearRetryTimer()
+      optionsRef.current.onOutput(RETRY_NOTE(decision.attempt, reason), () => {})
       retryTimerRef.current = setTimeout(() => {
         retryTimerRef.current = null
         connect(decision.attempt)

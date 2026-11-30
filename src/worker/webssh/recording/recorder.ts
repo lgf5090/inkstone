@@ -10,6 +10,8 @@ import type { WebsshCastHeader, WebsshRecordingStatus } from '@shared/webssh/typ
 import { recordAudit } from '../audit'
 import {
   WEBSSH_RECORDING_EVENT_CHARS,
+  WEBSSH_RECORDING_MAX_BUFFER_BYTES,
+  WEBSSH_RECORDING_MAX_TOTAL_BYTES,
   WEBSSH_RECORDING_PART_BYTES,
   WEBSSH_RECORDING_RETENTION_MS,
 } from '../constants'
@@ -43,8 +45,12 @@ export interface StartRecorderInput {
   rows: number
   term: string
   now?: number
-  /** Only tests lower this; production uses the R2 multipart floor. */
+  /** Only tests lower these bounds; production uses bounded constants. */
   partBytes?: number
+  maxBufferBytes?: number
+  maxTotalBytes?: number
+  /** Called once when the recording cannot continue, so the terminal can surface the failure. */
+  onFailure?: (message: string) => void
 }
 
 export class WebsshSessionRecorder {
@@ -58,6 +64,9 @@ export class WebsshSessionRecorder {
   private readonly sessionId: string
   private readonly hostId: string
   private readonly partBytes: number
+  private readonly maxBufferBytes: number
+  private readonly maxTotalBytes: number
+  private readonly onFailure: ((message: string) => void) | undefined
   private readonly decoder = new TextDecoder()
   private readonly encoder = new TextEncoder()
 
@@ -69,7 +78,9 @@ export class WebsshSessionRecorder {
   private upload: R2MultipartUpload | null = null
   private uploadedParts: R2UploadedPart[] = []
   private uploadQueue: Promise<void> = Promise.resolve()
+  private flushScheduled = false
   private uploadError: Error | null = null
+  private failureNotified = false
   private finished = false
   private broken = false
 
@@ -82,6 +93,9 @@ export class WebsshSessionRecorder {
     this.cols = input.cols
     this.rows = input.rows
     this.partBytes = Math.max(1, input.partBytes ?? WEBSSH_RECORDING_PART_BYTES)
+    this.maxBufferBytes = Math.max(1, input.maxBufferBytes ?? WEBSSH_RECORDING_MAX_BUFFER_BYTES)
+    this.maxTotalBytes = Math.max(1, input.maxTotalBytes ?? WEBSSH_RECORDING_MAX_TOTAL_BYTES)
+    this.onFailure = input.onFailure
     this.recordingId = recordingId
     this.r2Key = r2Key
     this.startedAt = startedAt
@@ -151,8 +165,7 @@ export class WebsshSessionRecorder {
     try {
       this.appendOutput(this.decoder.decode(data, { stream: true }))
     } catch (error) {
-      this.broken = true
-      console.warn('[inkstone] WebSSH recording tap failed:', (error as Error).message)
+      this.breakRecording(error)
     }
   }
 
@@ -163,8 +176,8 @@ export class WebsshSessionRecorder {
     this.rows = rows
     try {
       this.appendLine(encodeCastEvent(castResizeEvent(this.startedAt, Date.now(), cols, rows)))
-    } catch {
-      this.broken = true
+    } catch (error) {
+      this.breakRecording(error)
     }
   }
 
@@ -182,6 +195,10 @@ export class WebsshSessionRecorder {
     } catch {
       // An incomplete trailing multi-byte sequence is not replayable text; the session's own
       // output decoder drops the same tail.
+    }
+    if (this.broken) {
+      await this.fail(this.uploadError ?? new Error('Recording buffer or size limit exceeded'), durationMs, now)
+      return
     }
     await this.markStatus('finalizing')
     try {
@@ -230,6 +247,9 @@ export class WebsshSessionRecorder {
 
   private appendLine(line: string): void {
     const bytes = this.encoder.encode(line)
+    if (this.totalBytes + bytes.byteLength > this.maxTotalBytes || this.bufferedBytes + bytes.byteLength > this.maxBufferBytes) {
+      throw new Error('Recording size or buffer quota exceeded')
+    }
     this.chunks.push(bytes)
     this.bufferedBytes += bytes.byteLength
     this.totalBytes += bytes.byteLength
@@ -237,10 +257,11 @@ export class WebsshSessionRecorder {
   }
 
   private scheduleFlush(): void {
+    if (this.flushScheduled || this.broken) return
+    this.flushScheduled = true
     this.uploadQueue = this.uploadQueue
       .then(async () => {
-        if (this.uploadError) return
-        if (this.chunks.length === 0) return
+        if (this.uploadError || this.chunks.length === 0) return
         if (!this.upload) {
           this.upload = await this.bucket.createMultipartUpload(this.r2Key, {
             httpMetadata: { contentType: CAST_CONTENT_TYPE },
@@ -251,8 +272,35 @@ export class WebsshSessionRecorder {
         this.uploadedParts.push(part)
       })
       .catch((error: unknown) => {
-        this.uploadError = error instanceof Error ? error : new Error(String(error))
+        this.breakRecording(error)
       })
+      .finally(() => {
+        this.flushScheduled = false
+        if (!this.broken && this.bufferedBytes >= this.partBytes) this.scheduleFlush()
+      })
+  }
+
+  private breakRecording(error: unknown): void {
+    if (this.broken) return
+    this.broken = true
+    this.uploadError = error instanceof Error ? error : new Error(String(error))
+    this.chunks = []
+    this.bufferedBytes = 0
+    if (!this.failureNotified) {
+      this.failureNotified = true
+      try {
+        this.onFailure?.(this.uploadError.message)
+      } catch (callbackError) {
+        console.warn('[inkstone] WebSSH recording failure callback failed:', (callbackError as Error).message)
+      }
+    }
+    if (this.upload) {
+      const upload = this.upload
+      this.upload = null
+      // Aborting a partial object is best-effort and must not delay terminal output.
+      void upload.abort().catch((abortError) => console.warn('[inkstone] WebSSH recording abort failed:', (abortError as Error).message))
+    }
+    void this.markStatus('failed').catch((statusError) => console.warn('[inkstone] WebSSH recording status failed:', (statusError as Error).message))
   }
 
   private takeChunks(): Uint8Array {

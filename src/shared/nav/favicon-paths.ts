@@ -1,8 +1,14 @@
 /** Ordered candidates for a site's own logo, most specific first. */
+export const DEFAULT_FAVICON_PATH = "/favicon.ico"
+
+export function faviconUrl(origin: string): string {
+  return new URL(DEFAULT_FAVICON_PATH, origin).toString()
+}
+
 export const COMMON_FAVICON_PATHS: readonly string[] = [
   "/favicon.svg",
   "/safari-pinned-tab.svg",
-  "/favicon.ico",
+  DEFAULT_FAVICON_PATH,
   "/favicon.png",
   "/favicon-32x32.png",
   "/favicon-16x16.png",

@@ -8,7 +8,7 @@ import { ApiError } from '../lib/errors'
 import { JSON_BODY_LIMITS, readJson } from '../lib/request'
 import { requireAuth } from '../middleware/auth'
 import { clampPage, clampPageSize, WebsshHostsStore } from './hosts'
-import { normalizeImportCommit, previewImport, WEBSSH_IMPORT_CANDIDATE_MAX } from './import'
+import { insertImportedHosts, normalizeImportCommit, previewImport, WEBSSH_IMPORT_CANDIDATE_MAX } from './import'
 import {
   normalizeSnippetCommand,
   normalizeSnippetDescription,
@@ -29,8 +29,8 @@ function snippetsStore(c: Context<AppBindings>): WebsshSnippetsStore {
 
 function parseSnippetBody(body: Record<string, unknown>, existing?: WebsshSnippet): WebsshSnippetInput {
   return {
-    title: normalizeSnippetTitle(body.title, !existing),
-    command: normalizeSnippetCommand(body.command, !existing),
+    title: normalizeSnippetTitle(body.title === undefined ? existing?.title : body.title, !existing),
+    command: normalizeSnippetCommand(body.command === undefined ? existing?.command : body.command, !existing),
     description: body.description !== undefined
       ? normalizeSnippetDescription(body.description)
       : existing?.description ?? '',
@@ -91,9 +91,11 @@ websshSnippetRoutes.post('/imports', async (c) => {
   if (body.hosts.length > WEBSSH_IMPORT_CANDIDATE_MAX) {
     throw ApiError.badRequest(`At most ${WEBSSH_IMPORT_CANDIDATE_MAX} hosts can be imported at once`)
   }
-  const store = new WebsshHostsStore(c.env.DB, c.get('userId'))
-  const created: WebsshImportCommitResult['created'] = []
+  const userId = c.get('userId')
+  const store = new WebsshHostsStore(c.env.DB, userId)
+  const accepted: NonNullable<ReturnType<typeof normalizeImportCommit>['input']>[] = []
   const skipped: WebsshImportCommitResult['skipped'] = []
+  const seen = new Set<string>()
   for (const value of body.hosts) {
     const { input, issues } = normalizeImportCommit(value)
     const name = typeof (value as { name?: unknown })?.name === 'string' ? (value as { name: string }).name : ''
@@ -101,11 +103,20 @@ websshSnippetRoutes.post('/imports', async (c) => {
       skipped.push({ name, reason: issues[0] ?? 'invalid' })
       continue
     }
-    if (await store.hasDuplicate(input)) {
+    const identity = JSON.stringify([input.name.toLowerCase(), input.host, input.port, input.username])
+    if (seen.has(identity) || await store.hasDuplicate(input)) {
       skipped.push({ name: input.name, reason: 'duplicate' })
       continue
     }
-    created.push(await store.createImported(input))
+    seen.add(identity)
+    accepted.push(input)
+  }
+  const ids = await insertImportedHosts(c.env.DB, userId, accepted, Date.now())
+  const created: WebsshImportCommitResult['created'] = []
+  for (const id of ids) {
+    const host = await store.get(id)
+    if (!host) throw new ApiError(500, 'internal', 'An imported host could not be read back')
+    created.push(host)
   }
   return c.json<WebsshImportCommitResult>({ created, skipped })
 })

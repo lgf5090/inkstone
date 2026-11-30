@@ -12,10 +12,13 @@ import {
   readSeverity,
   readStringList,
   redactSecrets,
+  sanitizeAiText,
+  sanitizeSingleLineCommand,
   stripTerminalControl,
   tailString,
   truncateMiddle,
 } from '../src/worker/webssh/ai/text'
+import { commandPrompt, recordingSearchPrompt } from '../src/worker/webssh/ai/prompts'
 
 describe('stripTerminalControl', () => {
   it('removes colours, cursor moves and carriage returns', () => {
@@ -41,6 +44,31 @@ describe('redactSecrets', () => {
 
   it('leaves ordinary output alone', () => {
     expect(redactSecrets('Permission denied (publickey)')).toBe('Permission denied (publickey)')
+  })
+})
+
+describe('AI output hygiene', () => {
+  it('redacts secrets from model output as well as terminal input', () => {
+    expect(sanitizeAiText('token=abc\n\x1b[31mdone\x1b[0m')).toBe('token=[redacted]\ndone')
+  })
+
+  it('flattens generated commands to one clean terminal line', () => {
+    expect(sanitizeSingleLineCommand('$ rm -rf /tmp/x\r\nprintf done\t', 100)).toBe('rm -rf /tmp/x printf done')
+    expect(sanitizeSingleLineCommand('echo password=hunter2\nnext', 100)).toBe('echo password=[redacted] next')
+  })
+})
+
+describe('prompt hygiene', () => {
+  it('sanitizes host labels and recorded lines before serialization', () => {
+    const command = commandPrompt({
+      prompt: 'list files', transcript: '', shell: 'bash', cwd: '/tmp',
+      scope: { hostLabel: 'token=host-secret', hostTerm: 'xterm', hostEncoding: 'utf-8', sessionStatus: null, sessionStartedAt: null },
+    })
+    expect(command.user).toContain('token=[redacted]')
+    expect(command.user).not.toContain('host-secret')
+    const recording = recordingSearchPrompt({ query: 'error', lines: ['[1] password=hunter2'], truncated: false })
+    expect(recording.user).toContain('password=[redacted]')
+    expect(recording.user).not.toContain('hunter2')
   })
 })
 

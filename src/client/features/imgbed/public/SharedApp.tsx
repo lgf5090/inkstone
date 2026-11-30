@@ -19,7 +19,7 @@ interface FileShareResponse {
 interface AlbumShareResponse {
   passwordRequired: boolean
   expiresAt: number | null
-  album?: { id: string; name: string; description: string; fileCount: number }
+  album?: { id: string; name: string; description: string; fileCount: number; coverFileId?: string | null }
   files?: PublicFile[]
 }
 
@@ -147,6 +147,7 @@ export function SharedAlbumPage({ token }: { token: string }): ReactElement {
   const files = access.data?.files ?? []
   const expiresAt = access.data?.expiresAt
   if (!album) return <SharedError error={t('imgbed.share.not_found')} retry={access.reload} />
+  const cover = files.find((file) => file.name === album.coverFileId)
   return (
     <div className="min-h-full bg-[var(--bg-base)] p-3 md:p-6">
       <div className="mx-auto max-w-6xl space-y-4">
@@ -155,6 +156,7 @@ export function SharedAlbumPage({ token }: { token: string }): ReactElement {
           {album.description ? <p className="whitespace-pre-wrap text-[length:var(--text-12)] text-[var(--text-tertiary)]">{album.description}</p> : null}
           <p className="text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{t('imgbed.album.file_count', { count: album.fileCount })}</p>
         </header>
+        {cover ? <div className="flex aspect-[16/6] items-center justify-center overflow-hidden rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-inset)]"><img src={sharedFileUrl(cover, 'album', token)} alt={album.name} className="size-full object-cover" /></div> : null}
         {files.length ? (
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
             {files.map((file) => {
