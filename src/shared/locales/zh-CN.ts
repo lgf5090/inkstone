@@ -10832,6 +10832,7 @@ console.log(\`Hello, \${name}!\`)
     "todo.icon.tab_emoji": "表情",
     "todo.icon.search": "搜索表情",
     "todo.icon.loading": "正在加载表情…",
+    "todo.icon.load_failed": "表情目录加载失败。",
     "todo.icon.recent": "最近使用",
     "todo.icon.matches": "匹配结果",
     "todo.icon.no_match": "没有匹配的表情",

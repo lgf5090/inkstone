@@ -12,7 +12,7 @@ import { Search, X } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { t, useLocale } from '../../lib/i18n'
 import { useFilterInput } from '../../components/FilterInput'
-import { IconButton } from '../../components/primitives'
+import { Button, IconButton } from '../../components/primitives'
 import { usePinyinVersion } from '../../lib/pinyin'
 import {
   loadEmojiCatalog,
@@ -103,6 +103,7 @@ export function ListIconPicker({ value, onChange }: {
   }
   const [query, setQuery] = useState('')
   const [catalog, setCatalog] = useState<readonly EmojiCategory[] | null>(null)
+  const [catalogFailed, setCatalogFailed] = useState(false)
   const { recentIcons } = useFolderPreferences()
   const locale = useLocale()
   const pinyinVersion = usePinyinVersion()
@@ -117,15 +118,18 @@ export function ListIconPicker({ value, onChange }: {
   })
 
   useEffect(() => {
-    if (tab !== 'emoji' || catalog !== null) return
+    if (tab !== 'emoji' || catalog !== null || catalogFailed) return
     let alive = true
     loadEmojiCatalog().then((module) => {
-      if (alive) setCatalog(module.EMOJI_ICON_CATEGORIES)
+      if (alive) {
+        setCatalog(module.EMOJI_ICON_CATEGORIES)
+        setCatalogFailed(false)
+      }
     }, () => {
-      if (alive) setCatalog([])
+      if (alive) setCatalogFailed(true)
     })
     return () => { alive = false }
-  }, [tab, catalog])
+  }, [tab, catalog, catalogFailed])
 
   const emojiMatches = useMemo(() => {
     if (!catalog || !trimmed) return null
@@ -194,8 +198,14 @@ export function ListIconPicker({ value, onChange }: {
         </div>
       ) : (
         <div id={`${panelId}-emoji-panel`} role="tabpanel" aria-labelledby={`${panelId}-emoji-tab`} className="flex max-h-64 flex-col gap-2 overflow-y-auto pr-0.5">
-          {catalog === null && (
+          {catalog === null && !catalogFailed && (
             <p className="px-1 py-6 text-center text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{t('todo.icon.loading')}</p>
+          )}
+          {catalogFailed && (
+            <div role="alert" className="flex flex-col items-center gap-2 px-1 py-6 text-center">
+              <p className="text-[length:var(--text-12)] text-[var(--danger)]">{t('todo.icon.load_failed')}</p>
+              <Button size="sm" variant="ghost" onClick={() => setCatalogFailed(false)}>{t('common.retry')}</Button>
+            </div>
           )}
           {catalog !== null && emojiMatches === null && recentIcons.length > 0 && (
             <section aria-label={t('todo.icon.recent')}>

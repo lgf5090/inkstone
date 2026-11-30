@@ -10840,6 +10840,7 @@ const CORE_MESSAGES_TAIL = {
     "todo.icon.tab_emoji": "Emoji",
     "todo.icon.search": "Search emoji",
     "todo.icon.loading": "Loading emoji…",
+    "todo.icon.load_failed": "The emoji catalog could not be loaded.",
     "todo.icon.recent": "Recent",
     "todo.icon.matches": "Matches",
     "todo.icon.no_match": "No emoji matches that",
