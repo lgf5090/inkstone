@@ -231,6 +231,7 @@ function parseText(value: unknown, layerIds: Set<string> | null = null): Inknote
     lh: finite(own(row, 'lh'), 1.3, 0.8, 3),
     list,
     ...(typeof rot === 'number' && Number.isFinite(rot) ? { rot: Math.max(-180, Math.min(180, rot)) } : {}),
+    ...(own(row, 'searchOnly') === true ? { searchOnly: true } : {}),
     ...parseLayerField(row, layerIds),
   }
 }

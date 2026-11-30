@@ -238,6 +238,15 @@ inknoteRoutes.post('/notes/:id/versions/:versionId/restore', async (c) => {
   ))
 })
 
+inknoteRoutes.post('/notes/:id/source-pdf', async (c) => {
+  const body = await readJson<JsonBody>(c, SMALL_BODY_LIMIT)
+  if (typeof body.pageCount !== 'number' || !Number.isInteger(body.pageCount) || body.pageCount < 1 || body.pageCount > 10_000) {
+    throw ApiError.badRequest('pageCount must be a positive integer')
+  }
+  await storeFor(c).setNoteSourcePdf(requiredId(c.req.param('id'), 'id'), requiredId(body.assetId, 'assetId'), body.pageCount)
+  return c.json({ saved: true }, 201)
+})
+
 inknoteRoutes.get('/notes/:id/links', async (c) => {
   return c.json(await listInknoteNoteLinks(c.env.DB, c.get('userId'), requiredId(c.req.param('id'), 'id')))
 })

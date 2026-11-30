@@ -65,6 +65,7 @@ export const inknoteApi = {
   deleteLink: (noteId: string, linkId: string) => request<{ deleted: true }>(`${BASE}/notes/${noteId}/links/${linkId}`, { method: 'DELETE' }),
   bookmarkPage: (noteId: string, pageId: string, label?: string) => request<InknotePageBookmark>(`${BASE}/notes/${noteId}/bookmarks`, { method: 'POST', body: { pageId, label } }),
   deleteBookmark: (noteId: string, pageId: string) => request<{ deleted: true }>(`${BASE}/notes/${noteId}/bookmarks/${pageId}`, { method: 'DELETE' }),
+  setSourcePdf: (noteId: string, assetId: string, pageCount: number) => request<{ saved: true }>(`${BASE}/notes/${noteId}/source-pdf`, { method: 'POST', body: { assetId, pageCount } }),
 
   createPage: (noteId: string, input: { id?: string; afterPageId?: string; content?: string } = {}) =>
     request<InknotePage>(`${BASE}/notes/${noteId}/pages`, { method: 'POST', body: input }),

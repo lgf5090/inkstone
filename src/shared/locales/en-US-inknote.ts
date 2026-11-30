@@ -290,6 +290,7 @@ export const EN_US_INKNOTE = {
   'inknote.ocr.description': 'Edit the recognized text, or clear it to remove the transcript.',
   'inknote.ocr.unsupported': 'Handwriting recognition is unavailable in this browser',
   'inknote.ocr.failed': 'The selected handwriting could not be read',
+  'inknote.pdf.source_open': 'Open source PDF',
   'inknote.shape.rect': 'Rectangle',
   'inknote.shape.ellipse': 'Ellipse',
   'inknote.shape.arrow': 'Arrow',

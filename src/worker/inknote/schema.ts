@@ -105,6 +105,18 @@ export const INKNOTE_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_inknote_page_bookmarks_note
     ON inknote_page_bookmarks(user_id, note_id, created_at DESC, page_id)`,
 
+  `CREATE TABLE IF NOT EXISTS inknote_note_sources (
+    user_id TEXT NOT NULL,
+    note_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    asset_id TEXT NOT NULL,
+    page_count INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, note_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_inknote_note_sources_asset
+    ON inknote_note_sources(user_id, asset_id)`,
+
   `CREATE TABLE IF NOT EXISTS inknote_pages (
     user_id TEXT NOT NULL,
     id TEXT NOT NULL,
@@ -245,6 +257,7 @@ export const INKNOTE_REQUIRED_TABLES = [
   'inknote_note_versions',
   'inknote_note_links',
   'inknote_page_bookmarks',
+  'inknote_note_sources',
   'inknote_pages',
   'inknote_page_asset_refs',
   'inknote_assets',
@@ -262,6 +275,7 @@ export const INKNOTE_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]
   inknote_note_versions: ['user_id', 'id', 'note_id', 'label', 'payload', 'created_at'],
   inknote_note_links: ['user_id', 'id', 'source_note_id', 'target_note_id', 'target_page_id', 'label', 'created_at'],
   inknote_page_bookmarks: ['user_id', 'note_id', 'page_id', 'label', 'created_at'],
+  inknote_note_sources: ['user_id', 'note_id', 'kind', 'asset_id', 'page_count', 'created_at'],
   inknote_pages: ['user_id', 'id', 'note_id', 'position', 'content', 'search_text', 'rev', 'created_at', 'updated_at'],
   inknote_page_asset_refs: ['user_id', 'page_id', 'asset_id'],
   inknote_assets: ['user_id', 'id', 'note_id', 'page_id', 'kind', 'filename', 'mime', 'size', 'sha256', 'object_key', 'width', 'height', 'storage', 'created_at'],
@@ -283,6 +297,7 @@ export const INKNOTE_REQUIRED_INDEXES = [
   'idx_inknote_note_links_source',
   'idx_inknote_note_links_target',
   'idx_inknote_page_bookmarks_note',
+  'idx_inknote_note_sources_asset',
   'idx_inknote_pages_note',
   'idx_inknote_page_asset_refs_asset',
   'idx_inknote_assets_note',

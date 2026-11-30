@@ -80,6 +80,7 @@ export interface InknoteTextBox {
   lh: number
   list: InknoteTextList
   rot?: number
+  searchOnly?: boolean
   /** Layer id; absent means the page's bottom layer. */
   layer?: string
 }
@@ -144,6 +145,7 @@ export interface InknoteNoteMeta {
   createdAt: number
   updatedAt: number
   deletedAt: number | null
+  sourcePdf?: { assetId: string; url: string; pageCount: number }
   contentVersion?: number
 }
 

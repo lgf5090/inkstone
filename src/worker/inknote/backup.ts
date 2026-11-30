@@ -36,6 +36,10 @@ const MAX_PAGES = 50_000
 const MAX_TEMPLATES = INKNOTE_LIMITS.templatesPerUser
 const MAX_RECORDINGS = 10_000
 const MAX_ASSETS = 20_000
+const MAX_NOTE_VERSIONS = 10_000
+const MAX_NOTE_LINKS = 20_000
+const MAX_PAGE_BOOKMARKS = 50_000
+const MAX_NOTE_SOURCES = 10_000
 const BATCH = 100
 
 type Row = Record<string, unknown>
@@ -66,6 +70,10 @@ export interface InknoteBackupDocument {
   templates: Row[]
   recordings: Row[]
   assets: BackupAsset[]
+  noteVersions: Row[]
+  noteLinks: Row[]
+  pageBookmarks: Row[]
+  noteSources: Row[]
   missingAssets: string[]
   settings: unknown
 }
@@ -124,7 +132,7 @@ function rows(value: unknown, max: number, label: string): Row[] {
 }
 
 export async function readBackupInknote(env: Env, userId: string): Promise<string | null> {
-  const [subjects, notebooks, notes, pages, templates, recordings, assets, settings] = await Promise.all([
+  const [subjects, notebooks, notes, pages, templates, recordings, assets, noteVersions, noteLinks, pageBookmarks, noteSources, settings] = await Promise.all([
     env.DB.prepare(`SELECT id, name, position FROM inknote_subjects WHERE user_id = ?1 ORDER BY position, id`).bind(userId).all<Row>(),
     env.DB.prepare(`SELECT id, subject_id, name, cover_color, emoji, position FROM inknote_notebooks WHERE user_id = ?1 ORDER BY position, id`).bind(userId).all<Row>(),
     env.DB.prepare(`SELECT id, notebook_id, title, paper_style, paper_color, paper_spacing, page_width, page_height, content_width, content_height, color_tag, pinned, page_count, content_bytes, cover_asset_id, rev, created_at, updated_at, deleted_at FROM inknote_notes WHERE user_id = ?1 ORDER BY created_at, id`).bind(userId).all<Row>(),
@@ -132,6 +140,10 @@ export async function readBackupInknote(env: Env, userId: string): Promise<strin
     env.DB.prepare(`SELECT id, name, paper_style, paper_color, paper_spacing, bg_asset_id, texts, title, sub, title_size, sub_size, created_at, updated_at FROM inknote_templates WHERE user_id = ?1 ORDER BY created_at, id`).bind(userId).all<Row>(),
     env.DB.prepare(`SELECT id, note_id, title, duration_ms, audio_asset_id, timeline_key, peaks, created_at FROM inknote_recordings WHERE user_id = ?1 ORDER BY created_at, id`).bind(userId).all<Row>(),
     env.DB.prepare(`SELECT id, note_id, page_id, kind, filename, mime, size, sha256, object_key, width, height, storage, created_at FROM inknote_assets WHERE user_id = ?1 ORDER BY created_at, id`).bind(userId).all<Row>(),
+    env.DB.prepare(`SELECT id, note_id, label, payload, created_at FROM inknote_note_versions WHERE user_id = ?1 ORDER BY created_at, id`).bind(userId).all<Row>(),
+    env.DB.prepare(`SELECT id, source_note_id, target_note_id, target_page_id, label, created_at FROM inknote_note_links WHERE user_id = ?1 ORDER BY created_at, id`).bind(userId).all<Row>(),
+    env.DB.prepare(`SELECT note_id, page_id, label, created_at FROM inknote_page_bookmarks WHERE user_id = ?1 ORDER BY created_at, page_id`).bind(userId).all<Row>(),
+    env.DB.prepare(`SELECT note_id, kind, asset_id, page_count, created_at FROM inknote_note_sources WHERE user_id = ?1 ORDER BY note_id`).bind(userId).all<Row>(),
     env.DB.prepare(`SELECT config FROM inknote_settings WHERE user_id = ?1`).bind(userId).first<{ config: string }>(),
   ])
   if (subjects.results.length === 0 && notes.results.length === 0 && templates.results.length === 0 && assets.results.length === 0 && recordings.results.length === 0) return null
@@ -197,6 +209,10 @@ export async function readBackupInknote(env: Env, userId: string): Promise<strin
     templates: templates.results,
     recordings: backedRecordings,
     assets: backedAssets,
+    noteVersions: noteVersions.results,
+    noteLinks: noteLinks.results,
+    pageBookmarks: pageBookmarks.results,
+    noteSources: noteSources.results,
     missingAssets,
     settings: settings ? safeJson(settings.config, {}) : null,
   }
@@ -246,6 +262,10 @@ export async function applyBackupInknote(env: Env, userId: string, source: strin
   const templates = rows(row.templates, MAX_TEMPLATES, 'templates')
   const recordings = rows(row.recordings, MAX_RECORDINGS, 'recordings')
   const assets = rows(row.assets, MAX_ASSETS, 'assets') as unknown as BackupAsset[]
+  const noteVersions = row.noteVersions === undefined ? [] : rows(row.noteVersions, MAX_NOTE_VERSIONS, 'note versions')
+  const noteLinks = row.noteLinks === undefined ? [] : rows(row.noteLinks, MAX_NOTE_LINKS, 'note links')
+  const pageBookmarks = row.pageBookmarks === undefined ? [] : rows(row.pageBookmarks, MAX_PAGE_BOOKMARKS, 'page bookmarks')
+  const noteSources = row.noteSources === undefined ? [] : rows(row.noteSources, MAX_NOTE_SOURCES, 'note sources')
   const missingAssets = Array.isArray(row.missingAssets)
     ? row.missingAssets.filter((entry): entry is string => typeof entry === 'string' && isValidId(entry))
     : []
@@ -309,10 +329,12 @@ export async function applyBackupInknote(env: Env, userId: string, source: strin
 
   const pageStatements: D1PreparedStatement[] = []
   const pageAssetIds = new Set<string>()
+  const pageKeys = new Set<string>()
   const noteStats = new Map<string, { pages: number; bytes: number }>()
   const pageCount = pages.length
   for (const entry of pages) {
     const noteId = id(entry.note_id)
+    pageKeys.add(`${noteId}:${id(entry.id)}`)
     if (!noteIds.has(noteId)) throw ApiError.badRequest('The Inknote backup has a page for an unknown note')
     const safe = sanitizePageForSave(typeof entry.content === 'string' ? entry.content : '')
     if (!safe.ok) throw ApiError.badRequest('The Inknote backup has an invalid page')
@@ -342,6 +364,7 @@ export async function applyBackupInknote(env: Env, userId: string, source: strin
     if (background) referencedAssets.add(background)
   }
   for (const entry of recordings) referencedAssets.add(id(entry.audioAssetId))
+  for (const entry of noteSources) referencedAssets.add(id(entry.asset_id))
   const missingReferences = [...referencedAssets].filter((assetId) => !backupAssetIds.has(assetId))
   for (let offset = 0; offset < missingReferences.length; offset += 80) {
     const chunk = missingReferences.slice(offset, offset + 80)
@@ -386,6 +409,46 @@ export async function applyBackupInknote(env: Env, userId: string, source: strin
   }
   statements.push(...assetStatements)
   for (const entry of recordings) if (!noteIds.has(id(entry.noteId))) throw ApiError.badRequest('The Inknote backup has a recording for an unknown note')
+
+  for (const entry of noteVersions) {
+    const noteId = id(entry.note_id)
+    if (!noteIds.has(noteId) || typeof entry.payload !== 'string' || entry.payload.length > INKNOTE_LIMITS.noteContentMaxBytes * 6) {
+      throw ApiError.badRequest('The Inknote backup has an invalid note version')
+    }
+    statements.push(env.DB.prepare(
+      `INSERT OR REPLACE INTO inknote_note_versions (user_id, id, note_id, label, payload, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6)`,
+    ).bind(userId, id(entry.id), noteId, text(entry.label, 120), entry.payload, integer(entry.created_at, 0, Number.MAX_SAFE_INTEGER)))
+  }
+  for (const entry of noteLinks) {
+    const sourceNoteId = id(entry.source_note_id)
+    const targetNoteId = id(entry.target_note_id)
+    const targetPageId = optionalId(entry.target_page_id)
+    if (!noteIds.has(sourceNoteId) || !noteIds.has(targetNoteId) || (targetPageId && !pageKeys.has(`${targetNoteId}:${targetPageId}`))) {
+      throw ApiError.badRequest('The Inknote backup has an invalid note link')
+    }
+    statements.push(env.DB.prepare(
+      `INSERT OR REPLACE INTO inknote_note_links (user_id, id, source_note_id, target_note_id, target_page_id, label, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
+    ).bind(userId, id(entry.id), sourceNoteId, targetNoteId, targetPageId, text(entry.label, 120), integer(entry.created_at, 0, Number.MAX_SAFE_INTEGER)))
+  }
+  for (const entry of pageBookmarks) {
+    const noteId = id(entry.note_id)
+    const pageId = id(entry.page_id)
+    if (!pageKeys.has(`${noteId}:${pageId}`)) throw ApiError.badRequest('The Inknote backup has an invalid page bookmark')
+    statements.push(env.DB.prepare(
+      `INSERT OR REPLACE INTO inknote_page_bookmarks (user_id, note_id, page_id, label, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5)`,
+    ).bind(userId, noteId, pageId, text(entry.label, 120), integer(entry.created_at, 0, Number.MAX_SAFE_INTEGER)))
+  }
+  for (const entry of noteSources) {
+    const noteId = id(entry.note_id)
+    if (!noteIds.has(noteId) || entry.kind !== 'pdf') throw ApiError.badRequest('The Inknote backup has an invalid note source')
+    statements.push(env.DB.prepare(
+      `INSERT OR REPLACE INTO inknote_note_sources (user_id, note_id, kind, asset_id, page_count, created_at)
+       VALUES (?1, ?2, 'pdf', ?3, ?4, ?5)`,
+    ).bind(userId, noteId, id(entry.asset_id), integer(entry.page_count, 1, 10_000), integer(entry.created_at, 0, Number.MAX_SAFE_INTEGER)))
+  }
 
   const preImport = await createInknoteSnapshot(env, userId, 'before-import')
   const writtenObjects: typeof objects = []

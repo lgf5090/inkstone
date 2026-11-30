@@ -690,7 +690,7 @@ export function drawText(
   metrics: ContentMetrics,
   font: string,
 ): void {
-  if (!text.text) return
+  if (!text.text || text.searchOnly) return
   const width = metrics.width || INKNOTE_PAGE_WIDTH
   const height = metrics.height || INKNOTE_PAGE_HEIGHT
   const measure = (value: string, spec: string): number => {

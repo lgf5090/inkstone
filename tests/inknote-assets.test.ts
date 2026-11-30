@@ -282,6 +282,21 @@ describe('an inknote asset', () => {
     expect(bucket.objects.has(`inknote/attachments/${USER}/${spare.id}.txt`)).toBe(false)
   })
 
+  it('keeps a note source PDF attached and protected from pruning', async () => {
+    insertNote(USER, NOTE)
+    const pdf = new TextEncoder().encode('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF')
+    const asset = await body<AssetBody>(await upload('pdf', pdf, { filename: 'source.pdf', type: 'application/pdf', noteId: NOTE }))
+    const attached = await app.request(`/api/inknote/notes/${NOTE}/source-pdf`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ assetId: asset.id, pageCount: 3 }),
+    }, env)
+    expect(attached.status).toBe(201)
+    const note = await body<{ note: { sourcePdf?: { assetId: string; pageCount: number } } }>(await app.request(`/api/inknote/notes/${NOTE}`, {}, env))
+    expect(note.note.sourcePdf).toMatchObject({ assetId: asset.id, pageCount: 3 })
+    await app.request('/api/inknote/assets/prune', { method: 'POST' }, env)
+    expect(assetRows()).toBe(1)
+  })
+
   it('replaces a cover at the fixed note key', async () => {
     insertNote(USER, NOTE)
     const first = await body<AssetBody>(await upload('cover', png(1, 1), {

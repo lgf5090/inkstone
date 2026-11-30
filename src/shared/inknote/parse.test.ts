@@ -41,6 +41,17 @@ describe('parseInknotePageContent', () => {
     if (parsed.ok) expect(parsed.content.strokes[0]!.fill).toBe('#facc15')
   })
 
+  it('keeps source text searchable without turning it into a visible text box', () => {
+    const content = page()
+    content.texts[0]!.searchOnly = true
+    const parsed = parseInknotePageContent(serializePageContent(content))
+    expect(parsed.ok).toBe(true)
+    if (parsed.ok) {
+      expect(parsed.content.texts[0]!.searchOnly).toBe(true)
+      expect(extractPageText(parsed.content)).toContain('hello 世界')
+    }
+  })
+
   it('keeps corrected handwriting text in the searchable page text', () => {
     const content = page()
     content.strokes[0]!.ocrText = 'Newton second law'

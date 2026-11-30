@@ -902,12 +902,13 @@ describe('history and selection', () => {
   it('selects strokes, text and images with the lasso', () => {
     const page = blankPage({
       strokes: [testStroke('s1', [[100, 100], [120, 100]])],
-      texts: [textBox({ x: 0.4, y: 0.4, w: 0.2, h: 0.1 })],
+      texts: [textBox({ x: 0.4, y: 0.4, w: 0.2, h: 0.1 }), textBox({ id: 't2', searchOnly: true })],
       images: [{ id: 'i1', x: 0.2, y: 0.7, w: 0.1, h: 0.1, assetId: 'a1', url: '/api/inknote/assets/a1', rot: 0 }],
     })
     const { engine, canvas, onSelectionChange } = setup({ page, tool: toolState({ tool: 'lasso' }) })
     drawStroke(canvas, engine, [{ x: 20, y: 20 }, { x: 790, y: 20 }, { x: 790, y: 1030 }, { x: 20, y: 1030 }])
     expect(engine.selectionIds()).toEqual(expect.arrayContaining(['s1', 't:t1', 'i:i1']))
+    expect(engine.selectionIds()).not.toContain('t:t2')
     expect(onSelectionChange).toHaveBeenLastCalledWith(expect.arrayContaining(['s1', 't:t1', 'i:i1']))
   })
 

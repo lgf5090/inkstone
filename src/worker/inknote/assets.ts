@@ -281,6 +281,10 @@ export async function inknoteAssetIsReferenced(
     `SELECT 1 AS hit FROM inknote_notes WHERE user_id = ?1 AND cover_asset_id = ?2 LIMIT 1`,
   ).bind(userId, assetId).first<{ hit: number }>()
   if (cover) return true
+  const source = await db.prepare(
+    `SELECT 1 AS hit FROM inknote_note_sources WHERE user_id = ?1 AND asset_id = ?2 LIMIT 1`,
+  ).bind(userId, assetId).first<{ hit: number }>()
+  if (source) return true
   return (await referencedAssetIds(env, userId)).has(assetId)
 }
 
@@ -311,6 +315,11 @@ async function referencedAssetIds(env: Env, userId: string): Promise<Set<string>
     `SELECT cover_asset_id FROM inknote_notes WHERE user_id = ?1 AND cover_asset_id IS NOT NULL`,
   ).bind(userId).all<{ cover_asset_id: string }>()
   for (const row of notes.results ?? []) add(row.cover_asset_id)
+
+  const sources = await db.prepare(
+    `SELECT asset_id FROM inknote_note_sources WHERE user_id = ?1`,
+  ).bind(userId).all<{ asset_id: string }>()
+  for (const row of sources.results ?? []) add(row.asset_id)
 
   const storage = selectAttachmentStorage(env)
   if (storage) {

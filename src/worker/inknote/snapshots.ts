@@ -52,7 +52,7 @@ interface ColumnDefinition {
 
 interface SnapshotTable {
   table: string
-  key: 'subjects' | 'notebooks' | 'notes' | 'pages' | 'templates'
+  key: 'subjects' | 'notebooks' | 'notes' | 'pages' | 'templates' | 'note_versions' | 'note_links' | 'page_bookmarks' | 'note_sources'
   orderBy: string
   columns: readonly ColumnDefinition[]
 }
@@ -145,6 +145,54 @@ const SNAPSHOT_TABLES: readonly SnapshotTable[] = [
       { name: 'sub_size', type: 'int' },
       { name: 'created_at', type: 'int' },
       { name: 'updated_at', type: 'int' },
+    ],
+  },
+  {
+    table: 'inknote_note_versions',
+    key: 'note_versions',
+    orderBy: 'note_id, created_at, id',
+    columns: [
+      { name: 'id', type: 'string' },
+      { name: 'note_id', type: 'string' },
+      { name: 'label', type: 'string' },
+      { name: 'payload', type: 'string' },
+      { name: 'created_at', type: 'int' },
+    ],
+  },
+  {
+    table: 'inknote_note_links',
+    key: 'note_links',
+    orderBy: 'source_note_id, created_at, id',
+    columns: [
+      { name: 'id', type: 'string' },
+      { name: 'source_note_id', type: 'string' },
+      { name: 'target_note_id', type: 'string' },
+      { name: 'target_page_id', type: 'string?' },
+      { name: 'label', type: 'string' },
+      { name: 'created_at', type: 'int' },
+    ],
+  },
+  {
+    table: 'inknote_page_bookmarks',
+    key: 'page_bookmarks',
+    orderBy: 'note_id, created_at, page_id',
+    columns: [
+      { name: 'note_id', type: 'string' },
+      { name: 'page_id', type: 'string' },
+      { name: 'label', type: 'string' },
+      { name: 'created_at', type: 'int' },
+    ],
+  },
+  {
+    table: 'inknote_note_sources',
+    key: 'note_sources',
+    orderBy: 'note_id',
+    columns: [
+      { name: 'note_id', type: 'string' },
+      { name: 'kind', type: 'string' },
+      { name: 'asset_id', type: 'string' },
+      { name: 'page_count', type: 'int' },
+      { name: 'created_at', type: 'int' },
     ],
   },
 ]
@@ -249,6 +297,10 @@ function parseSnapshot(raw: unknown, userId: string): ParsedSnapshot {
   const rows = {} as Record<SnapshotTable['key'], SnapshotRow[]>
   for (const table of SNAPSHOT_TABLES) {
     const rawRows = own(row, table.key)
+    if (rawRows === undefined && ['note_versions', 'note_links', 'page_bookmarks', 'note_sources'].includes(table.key)) {
+      rows[table.key] = []
+      continue
+    }
     if (!Array.isArray(rawRows)) throw corrupt()
     rows[table.key] = rawRows.map((entry) => readRow(entry, table, userId))
   }
@@ -298,6 +350,11 @@ function snapshotAssetIds(snapshot: ParsedSnapshot): string[] {
   for (const row of snapshot.rows.templates) {
     if (typeof row.bg_asset_id === 'string' && INKNOTE_ASSET_ID_RE.test(row.bg_asset_id)) {
       ids.add(row.bg_asset_id)
+    }
+  }
+  for (const row of snapshot.rows.note_sources) {
+    if (typeof row.asset_id === 'string' && INKNOTE_ASSET_ID_RE.test(row.asset_id)) {
+      ids.add(row.asset_id)
     }
   }
   return [...ids]
@@ -511,6 +568,11 @@ export async function createInknoteSnapshot(
       referenced.add(row.bg_asset_id)
     }
   }
+  for (const row of rows.note_sources) {
+    if (typeof row.asset_id === 'string' && INKNOTE_ASSET_ID_RE.test(row.asset_id)) {
+      referenced.add(row.asset_id)
+    }
+  }
 
   const assetIds = [...referenced]
   const payload = {
@@ -523,6 +585,10 @@ export async function createInknoteSnapshot(
     notes: rows.notes,
     pages: rows.pages,
     templates: rows.templates,
+    note_versions: rows.note_versions,
+    note_links: rows.note_links,
+    page_bookmarks: rows.page_bookmarks,
+    note_sources: rows.note_sources,
     settings,
     assetIds,
   }

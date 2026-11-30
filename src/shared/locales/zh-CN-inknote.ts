@@ -290,6 +290,7 @@ export const ZH_CN_INKNOTE = {
   'inknote.ocr.description': '可修正识别文本；清空即可删除转写。',
   'inknote.ocr.unsupported': '当前浏览器不支持手写识别',
   'inknote.ocr.failed': '无法读取选手写内容',
+  'inknote.pdf.source_open': '打开原 PDF',
   'inknote.shape.rect': '矩形',
   'inknote.shape.ellipse': '椭圆',
   'inknote.shape.arrow': '箭头',

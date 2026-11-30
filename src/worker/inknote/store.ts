@@ -304,7 +304,12 @@ export class InknoteStore {
   async getNoteWithPages(id: string, mode: 'all' | 'none' = 'all'): Promise<{ note: InknoteNoteMeta; pages: InknotePageDto[] } | null> {
     const row = await this.db.prepare(`SELECT ${NOTE_COLUMNS} FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, id).first<Row>()
     if (!row) return null
-    return { note: toNoteMeta(row), pages: mode === 'all' ? await this.pagesFor(id) : [] }
+    const source = await this.db.prepare(
+      `SELECT asset_id, page_count FROM inknote_note_sources WHERE user_id = ?1 AND note_id = ?2 AND kind = 'pdf'`,
+    ).bind(this.userId, id).first<{ asset_id: string; page_count: number }>()
+    const note = toNoteMeta(row)
+    if (source) note.sourcePdf = { assetId: source.asset_id, url: `/api/inknote/assets/${source.asset_id}`, pageCount: Number(source.page_count) }
+    return { note, pages: mode === 'all' ? await this.pagesFor(id) : [] }
   }
 
 
@@ -536,6 +541,10 @@ export class InknoteStore {
     const recordings = await this.db.prepare(`SELECT timeline_key FROM inknote_recordings WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id).all<{ timeline_key: string }>()
     await this.db.batch([
       this.db.prepare(`DELETE FROM inknote_pages WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id),
+      this.db.prepare(`DELETE FROM inknote_note_versions WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id),
+      this.db.prepare(`DELETE FROM inknote_note_links WHERE user_id = ?1 AND (source_note_id = ?2 OR target_note_id = ?2)`).bind(this.userId, id),
+      this.db.prepare(`DELETE FROM inknote_page_bookmarks WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id),
+      this.db.prepare(`DELETE FROM inknote_note_sources WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id),
       this.db.prepare(`DELETE FROM inknote_recordings WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id),
       this.db.prepare(`DELETE FROM inknote_notes WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id),
     ])
@@ -606,6 +615,18 @@ export class InknoteStore {
     }
   }
 
+
+  async setNoteSourcePdf(id: string, assetId: string, pageCount: number): Promise<void> {
+    const note = await this.db.prepare(`SELECT id FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, id).first()
+    if (!note) throw ApiError.notFound('Note not found')
+    const asset = await this.db.prepare(`SELECT id FROM inknote_assets WHERE user_id = ?1 AND id = ?2 AND note_id = ?3 AND kind = 'pdf'`).bind(this.userId, assetId, id).first()
+    if (!asset) throw ApiError.badRequest('The source PDF is not attached to this note')
+    await this.db.prepare(
+      `INSERT INTO inknote_note_sources (user_id, note_id, kind, asset_id, page_count, created_at)
+       VALUES (?1, ?2, 'pdf', ?3, ?4, ?5)
+       ON CONFLICT(user_id, note_id) DO UPDATE SET asset_id = excluded.asset_id, page_count = excluded.page_count, created_at = excluded.created_at`,
+    ).bind(this.userId, id, assetId, Math.max(1, Math.trunc(pageCount)), Date.now()).run()
+  }
 
   async listNoteVersions(id: string): Promise<InknoteNoteVersionSummary[]> {
     if (!await this.getNoteWithPages(id, 'none')) throw ApiError.notFound('Note not found')

@@ -186,6 +186,15 @@ export interface PdfImportResult {
 const PDF_IMPORT_MAX_PAGES = 60
 const PDF_IMPORT_MAX_BYTES = 50 * 1024 * 1024
 
+interface PdfTextPage {
+  getTextContent(): Promise<{ items: unknown[] }>
+}
+
+async function pdfPageText(page: PdfTextPage): Promise<string> {
+  const content = await page.getTextContent()
+  return content.items.map((item) => item !== null && typeof item === 'object' && 'str' in item && typeof item.str === 'string' ? item.str : '').join('\n').replace(/\s+/g, ' ').trim().slice(0, INKNOTE_LIMITS.textLength)
+}
+
 export async function insertPdf(file: File, notebookId: string, options: PdfImportOptions = {}): Promise<PdfImportResult> {
   if (file.size > PDF_IMPORT_MAX_BYTES) throw new Error(t('inknote.error.pdf_too_large'))
   const { openPdfDocument } = await import('../../reading/engine/pdf')
@@ -206,6 +215,8 @@ export async function insertPdf(file: File, notebookId: string, options: PdfImpo
     noteId = note.id
     const pageHeight = Math.round(Math.min(1600, Math.max(400, 816 * ratio)))
     await inknoteApi.updateNote(note.id, { pageWidth: 816, pageHeight, baseRev: note.rev })
+    const sourcePdf = await inknoteApi.uploadAsset(new File([file], file.name, { type: 'application/pdf' }), 'pdf', note.id)
+    await inknoteApi.setSourcePdf(note.id, sourcePdf.id, pdf.numPages)
     const firstPage = created.pages[0]!
     let reusedFirst = false
     for (const [order, index] of indices.entries()) {
@@ -221,6 +232,7 @@ export async function insertPdf(file: File, notebookId: string, options: PdfImpo
       const context = canvas.getContext('2d', { alpha: false })
       if (!context) { pdfPage.cleanup(); continue }
       await pdfPage.render({ canvas, viewport }).promise
+      const sourceText = await pdfPageText(pdfPage)
       const blob = await canvasBlob(canvas)
       pdfPage.cleanup()
       if (!blob) continue
@@ -228,6 +240,11 @@ export async function insertPdf(file: File, notebookId: string, options: PdfImpo
       const content: InknotePageContent = {
         ...emptyPageContent(),
         bg: { kind: 'pdf', assetId: asset.id, url: asset.url, width: canvas.width, height: canvas.height, alpha: 1 },
+        texts: sourceText ? [{
+          id: `pdf-text-${index}`, x: 0, y: 0, w: 1, h: 1, text: sourceText,
+          fontSize: 12, color: '#000000', align: 'left', bold: false, italic: false,
+          underline: false, hl: null, lh: 1.3, list: null, searchOnly: true,
+        }] : [],
       }
       if (!reusedFirst) {
         await inknoteApi.savePage(note.id, firstPage.id, serializePageContent(content), firstPage.rev)

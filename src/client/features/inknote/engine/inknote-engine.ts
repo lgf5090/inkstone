@@ -2135,8 +2135,8 @@ export class InknoteEngineImpl implements InknoteEngineApi {
     return this.page ? layersOf(this.page) : []
   }
 
-  private itemVisible(item: { layer?: string }): boolean {
-    return isLayerVisible(item, this.layerList())
+  private itemVisible(item: { layer?: string; searchOnly?: boolean }): boolean {
+    return !item.searchOnly && isLayerVisible(item, this.layerList())
   }
 
   private currentLayerId(): string | undefined {
