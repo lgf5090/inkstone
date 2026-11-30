@@ -148,12 +148,13 @@
 - [x] 全量回归收口（`51ea45b06`；16 文件 / 445 用例、全量 lint、源码/测试 TypeScript 全部 exit 0；修复迁移拆号、租约抢占、坏密钥行、API 拒绝详情、移动端 Tooltip 与测试替身/基线）
 - [x] 主链合并态门禁（`5eaa1e93b`、`58517ebea`；主链迁移 511–541 不变，聊天迁移追加 542–551；源码/测试 TypeScript、全量 lint、i18n 27730 键、comments 45246 条、hooks 1907 个 effect、a11y 21/18、聊天依赖环 881 文件 0 环、16 文件 / 447 用例全部 exit 0）
 - [x] 合并态首轮全量收口（`7f558782f`；2489 文件中 2481 passed / 7 failed / 1 skipped，11 条失败已全部修复并定向通过；覆盖导入迁移号、fetch_url 白名单、错误本地化、字体/边框令牌、pagehide 具名监听与 as never 基线）
+- [x] 最终全量与失败隔离复跑（2489 文件中 2486 passed / 2 failed / 1 skipped，29103 passed / 2 failed / 10 skipped；kanban 超时在隔离复跑 3/3 通过，CloudNav 预览异步断言修复 `052772db3` 后隔离复跑 10/10 通过；不把全量 exit 1 写成 exit 0）
 - [x] UI 定向测试（基线 29 文件；修复后 8 文件 / 100 用例，覆盖 composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
 - [x] lint（聊天 ESLint + chat/app Stylelint，exit 0）
 - [x] 构建（Worker/client/blog/music 四阶段，exit 0）
 - [x] 外部浏览器验收（Chrome 1440/375/320px、更多菜单、70/100/150% chatScale；截图在 `tmp/chat-ui-*.png`）
-- [x] 最终静态门禁复跑（源码/测试 TypeScript、全量 ESLint/Stylelint、i18n 27183 键、comments 45271 条、hooks 1833 个 effect、a11y 21 个图标/18 个 progressbar、聊天依赖环 868 文件 0 环，全部 exit 0）
-- [x] 最终生产构建（`npm run build`，exit 0；Worker/client/blog-runtime/music 四阶段分别 transformed 2098/8572/4185/3536 modules，`built in` 7.19s/26.21s/5.18s/3.22s）
+- [x] 最终静态门禁复跑（源码/测试 TypeScript、全量 ESLint/Stylelint、i18n 27730 键、comments 45247 条、hooks 1907 个 effect、a11y 21 个图标/18 个 progressbar、聊天依赖环 881 文件 0 环，全部 exit 0）
+- [x] 最终生产构建（`npm run build`，exit 0；Worker/client/blog-runtime/music 四阶段分别 transformed 2134/8641/4185/3545 modules，`built in` 16.90s/1m15s/25.96s/20.99s）
 - [x] 最终生产产物外部浏览器验收（Wrangler `--local` + Chrome 158：Quick Ask 参数消费、Canvas 安全预览声明、`Output plan.md` 实际下载且正文一致、375/320px 无横向溢出且 composer 可见；运行异常 0；截图 `tmp/product-quick-ask.png`、`tmp/product-artifact-download.png`、`tmp/product-mobile-375.png`、`tmp/product-mobile-320.png`）
 
 ---
@@ -459,18 +460,18 @@ Inkstone 聊天的**功能广度已经超过常见自托管笔记应用**，核�
 - 源码 TypeScript：`tsc -b tsconfig.client.json tsconfig.worker.json tsconfig.node.json`，exit 0。
 - 测试 TypeScript：`tsc -b tsconfig.tests.json`，exit 0。
 - 全量 ESLint 与 Stylelint：exit 0。
-- i18n：27183 个英文键，中英文资源完整且全部被引用，exit 0。
-- comments：45271 条批准注释，无其他代码注释，exit 0。
-- hooks：1833 个 effect 均声明依赖，exit 0。
+- i18n：27730 个英文键，中英文资源完整且全部被引用，exit 0。
+- comments：45247 条批准注释，无其他代码注释，exit 0。
+- hooks：1907 个 effect 均声明依赖，exit 0。
 - a11y：21 个命名图标、18 个 progressbar 通过当前窄规则，exit 0。
-- 聊天依赖环：868 个文件、0 个环，exit 0；工具/MCP/note-refs/todo-address 共 71 条定向用例通过，并已用植入环证明门禁会红。
-- `npm run build`：exit 0。Worker、client、blog-runtime、music 四个 Vite 阶段分别 transformed 2098/8572/4185/3536 modules，`built in` 7.19s/26.21s/5.18s/3.22s。
+- 聊天依赖环：881 个文件、0 个环，exit 0；工具/MCP/note-refs/todo-address 共 71 条定向用例通过，并已用植入环证明门禁会红。
+- `npm run build`：exit 0。Worker、client、blog-runtime、music 四个 Vite 阶段分别 transformed 2134/8641/4185/3545 modules，`built in` 16.90s/1m15s/25.96s/20.99s。
 
 ### 9.2 全量与定向验证
 
-- 最终全量 Vitest：三组 `--maxWorkers=1` 分片因 60 分钟上限被中止，不能记为通过；日志暴露的 14 条回归已修复。主链 `test` 合入后，16 个相关文件 / 447 条用例全部通过；首轮单次全量为 2481 passed / 7 failed / 1 skipped，11 条失败已修复并定向通过，当前正重跑最终单次全量。
+- 最终全量 Vitest：2489 个文件中 2486 passed / 2 failed / 1 skipped，29103 passed / 2 failed / 10 skipped，耗时 3514.02s。两条剩余失败分别为 `kanban-dead-code` 的 30 秒负载超时与 `nav-import-export` 的预览异步断言；前者隔离复跑 3/3 通过，后者补充异步冲刷（`052772db3`）后隔离复跑 10/10 通过。全量命令 exit 1 如实保留，不写成单次全量 exit 0；除这两条已隔离通过的测试外，无剩余失败断言。
 - 聊天/安全/UI 定向回归已在各任务提交前逐项通过，累计覆盖 assistant routes 263、stream lifecycle 12、client replay 3、schema convergence 25、config transfer 9、backup ceiling 7、research client 17、artifact rendering 13、tool detail 9、branch bar 5、message branches 2、upload gate 8、unreadable attachment 9、model target 15、audio accept 6 等；完整任务级证据见第 0.6 节。
-- 全量运行使用 Node 24.15.0 与 `NODE_OPTIONS=--localstorage-file=/tmp/inkstone-ls`；三组均使用 `--maxWorkers=1`，避免把本机并发资源耗尽造成的超时记成测试失败。
+- 全量运行使用 Node 24.15.0 与 `NODE_OPTIONS=--localstorage-file=/tmp/inkstone-ls`；早期三组 `--maxWorkers=1` 因资源竞争超时后，改为单次默认并发全量，并对仅剩失败文件做无全量负载的隔离复跑。
 
 ### 9.3 最终生产产物外部浏览器验收
 
