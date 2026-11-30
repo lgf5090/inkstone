@@ -232,19 +232,25 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
   return (
     <Modal open={open} onClose={() => void requestClose()} className="nav-surface" title={t('nav.settings.title')} width={640}>
       <div className="flex flex-col gap-4">
-        <Tabs
-          value={tab}
-          label={t('nav.settings.title')}
-          onChange={(value) => setTab(value as SettingsTab)}
-          items={[
-            { id: 'display', label: t('nav.settings.display') },
-            { id: 'search', label: t('nav.settings.search') },
-            { id: 'ai', label: t('nav.settings.ai') },
-            { id: 'share', label: t('nav.settings.share') },
-            { id: 'api', label: t('nav.settings.api') },
-            { id: 'collections', label: t('nav.collections.title') },
-          ]}
-        />
+        <div className="relative">
+          <Tabs
+            value={tab}
+            label={t('nav.settings.title')}
+            panelId="nav-settings-panel"
+            onChange={(value) => setTab(value as SettingsTab)}
+            className="pr-6"
+            items={[
+              { id: 'display', label: t('nav.settings.display') },
+              { id: 'search', label: t('nav.settings.search') },
+              { id: 'ai', label: t('nav.settings.ai') },
+              { id: 'share', label: t('nav.settings.share') },
+              { id: 'api', label: t('nav.settings.api') },
+              { id: 'collections', label: t('nav.collections.title') },
+            ]}
+          />
+          <span className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-[var(--bg-overlay)] to-transparent md:hidden" aria-hidden="true" />
+        </div>
+        <div id="nav-settings-panel" role="tabpanel" aria-labelledby={`nav-settings-panel-tab-${tab}`} tabIndex={0} className="min-h-0 rounded-[var(--r-sm)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]">
         {tab === 'display' && (
           <div className="flex flex-col gap-3">
             <Field label={t('nav.settings.nav_title')}>
@@ -433,6 +439,7 @@ export function NavSettingsModal({ open, onClose }: ModalProps) {
             {modelsLoading && <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('nav.loading')}</p>}
           </div>
         )}
+        </div>
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={() => void requestClose()}>{t('nav.close')}</Button>
           <Button onClick={() => void save()} loading={saving} disabled={!dirty} icon={saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}>{t('nav.save')}</Button>

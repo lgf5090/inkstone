@@ -123,6 +123,21 @@ afterEach(() => {
 })
 
 describe('navigation focus and accessible names', () => {
+  it('resizes the sidebar with the keyboard and persists the chosen width', async () => {
+    mountNavApp([LINK])
+    await flush()
+    const separator = document.querySelector<HTMLElement>(`[role="separator"][aria-label="${t('nav.sidebar.resize')}"]`)
+    if (!separator) throw new Error('No sidebar resize separator')
+    expect(separator.getAttribute('aria-valuenow')).toBe('228')
+    act(() => separator.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })))
+    await flush()
+    expect(separator.getAttribute('aria-valuenow')).toBe('236')
+    expect(window.localStorage.getItem('inkstone.nav.sidebarWidth.user-1')).toBe('236')
+    act(() => separator.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true })))
+    await flush()
+    expect(separator.getAttribute('aria-valuenow')).toBe('360')
+  })
+
   it('can scope a root category to its own links when it has children', async () => {
     const child: NavCategory = { ...CATEGORY, id: 'cat-child', name: 'Child', parentId: CATEGORY.id }
     const childLink: NavLink = { ...LINK, id: 'link-child', title: 'Child link', categoryId: child.id }
@@ -221,6 +236,41 @@ describe('navigation focus and accessible names', () => {
     act(() => search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })))
     expect(search.value).toBe('')
     expect(useNavStore.getState().selectedCategory).toBe(CATEGORY.id)
+
+    act(() => search.focus())
+    setInputValue(search, 'Exam')
+    await flush()
+    expect(document.querySelector('#nav-search-suggestions')).toBeTruthy()
+    act(() => search.blur())
+    await flush()
+    expect(document.querySelector('#nav-search-suggestions')).toBeNull()
+
+    act(() => search.focus())
+    setInputValue(search, 'Exam')
+    await flush()
+    act(() => document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
+    await flush()
+    expect(document.querySelector('#nav-search-suggestions')).toBeNull()
+
+    act(() => search.focus())
+    setInputValue(search, 'Exam')
+    await flush()
+    act(() => search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+    await flush()
+    expect(document.querySelector('#nav-search-suggestions')).toBeNull()
+    expect(search.getAttribute('aria-activedescendant')).toBeNull()
+
+    act(() => search.focus())
+    setInputValue(search, 'Exam')
+    await flush()
+    act(() => document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
+    await flush()
+    expect(document.querySelector('#nav-search-suggestions')).toBeNull()
+    expect(search.value).toBe('Exam')
+    act(() => search.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })))
+    await flush()
+    expect(document.querySelector('#nav-search-suggestions')).toBeTruthy()
+    expect(search.getAttribute('aria-activedescendant')).toBeTruthy()
   })
 
   it('routes a bang query to the named external engine even in internal mode', async () => {
@@ -260,6 +310,9 @@ describe('navigation focus and accessible names', () => {
     mountNavApp([LINK])
     await flush()
     click(buttonByLabel(`${t('nav.select')} ${LINK.title}`, document))
+    const toolbar = document.querySelector(`section[aria-label="${t('nav.bulk.title')}"]`)
+    expect(toolbar?.closest('main')).toBeNull()
+    expect(toolbar?.querySelector('[role="status"]')?.textContent).toContain('1')
     const tags = document.querySelector<HTMLInputElement>(`input[aria-label="${t('nav.bulk.tags')}"]`)!
     setInputValue(tags, 'bulk, work')
     click(buttonByText(t('nav.bulk.tag'), document))
@@ -278,6 +331,15 @@ describe('navigation focus and accessible names', () => {
     await flush()
     expect(buttonByLabel(`${t('nav.select')} ${LINK.title}`, document).getAttribute('aria-checked')).toBe('true')
     expect(useUi.getState().toasts.map((toast) => toast.title)).toContain(t('nav.bulk.partial', { succeeded: 0, failed: 1 }))
+  })
+
+  it('marks the card menu as a coarse-pointer nav surface', async () => {
+    mountNavApp([LINK])
+    await flush()
+    click(buttonByLabel(t('nav.more'), document))
+    await flush()
+    const menu = document.querySelector('[role="menu"]')
+    expect(menu?.classList.contains('nav-surface')).toBe(true)
   })
 
   it('drops a dragged card onto a sidebar category', async () => {
@@ -558,6 +620,11 @@ describe('navigation focus and accessible names', () => {
     const values = [...dialog().querySelectorAll<HTMLInputElement>('input')].map((input) => input.value)
     expect(values.some((value) => value.includes('/nav?add_url=') && value.startsWith('javascript:'))).toBe(true)
     expect(values).toContain(`${window.location.origin}/share-target?target=nav`)
+    const panel = dialog().querySelector('#nav-settings-panel')
+    const activeTab = dialog().querySelector('[role="tab"][aria-selected="true"]')
+    expect(panel?.getAttribute('role')).toBe('tabpanel')
+    expect(activeTab?.getAttribute('aria-controls')).toBe('nav-settings-panel')
+    expect(panel?.getAttribute('aria-labelledby')).toBe(activeTab?.id)
   })
 
   it('saves dirty display settings even after switching to a non-editing tab', async () => {
@@ -759,6 +826,7 @@ describe('navigation focus and accessible names', () => {
     act(() => useNavStore.setState({ sync: 'saving' }))
     await flush()
     const live = document.querySelector('[role="status"][aria-live="polite"]')
+    expect(live?.classList.contains('hidden')).toBe(false)
     expect(live?.textContent).toBe(t('nav.sync.saving'))
     act(() => useNavStore.setState({ sync: 'saved' }))
     await flush()

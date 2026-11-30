@@ -14,11 +14,11 @@ import { copyText } from '../../lib/clipboard'
 import { isImeComposing } from '../../lib/ime'
 import { usePinyinVersion } from '../../lib/pinyin'
 import { IS_DEMO_MODE } from '../../lib/runtime'
-import { Button, Badge, IconButton } from '../../components/primitives'
+import { Button, Badge, IconButton, Kbd } from '../../components/primitives'
 import { Input, Segmented, Select } from '../../components/form'
 import { Empty, LoadingBlock } from '../../components/feedback'
 import { FilterInput } from '../../components/FilterInput'
-import { Drawer, Menu, confirm, hasOpenLayer, useContextMenu, type MenuItem } from '../../components/overlay'
+import { Drawer, Menu, confirm, hasOpenLayer, useContextMenu, useClickOutside, type MenuItem } from '../../components/overlay'
 import { SelectMenu } from '../../components/select-menu'
 import { useUi } from '../../store/ui'
 import { useSession } from '../../store/session'
@@ -77,9 +77,32 @@ function restoreMoveFocus(linkId: string, direction: -1 | 1, trigger: HTMLButton
 }
 
 const SIDEBAR_HIDDEN_PREFIX = 'inkstone.nav.sidebarHidden.'
+const SIDEBAR_WIDTH_PREFIX = 'inkstone.nav.sidebarWidth.'
+const SIDEBAR_MIN_WIDTH = 180
+const SIDEBAR_MAX_WIDTH = 360
+const SIDEBAR_DEFAULT_WIDTH = 228
 
 function sidebarHiddenKey(userId: string): string {
   return `${SIDEBAR_HIDDEN_PREFIX}${userId}`
+}
+
+function sidebarWidthKey(userId: string): string {
+  return `${SIDEBAR_WIDTH_PREFIX}${userId}`
+}
+
+function clampSidebarWidth(value: number): number {
+  return Math.round(Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, value)))
+}
+
+function readSidebarWidth(userId: string): number {
+  if (typeof window === 'undefined' || !userId) return SIDEBAR_DEFAULT_WIDTH
+  try {
+    const stored = Number(window.localStorage.getItem(sidebarWidthKey(userId)))
+    return Number.isFinite(stored) && stored > 0 ? clampSidebarWidth(stored) : SIDEBAR_DEFAULT_WIDTH
+  } catch (error) {
+    console.warn('[inkstone] Navigation sidebar width could not be read:', error)
+    return SIDEBAR_DEFAULT_WIDTH
+  }
 }
 
 function readSidebarHidden(userId: string): boolean {
@@ -108,9 +131,9 @@ function createMatcher(query: Query): (link: NavLink) => boolean {
 function SyncBadge({ status }: { status: 'idle' | 'saving' | 'saved' | 'error' }) {
   if (status === 'idle') return null
   return (
-    <span role="status" aria-live="polite" aria-atomic="true" className={cn('hidden items-center gap-1 text-[length:var(--text-10-5)] sm:flex', status === 'error' ? 'text-[var(--danger)]' : status === 'saved' ? 'text-[var(--success)]' : 'text-[var(--text-tertiary)]')}>
+    <span role="status" aria-live="polite" aria-atomic="true" className={cn('inline-flex items-center gap-1 text-[length:var(--text-10-5)]', status === 'error' ? 'text-[var(--danger)]' : status === 'saved' ? 'text-[var(--success)]' : 'text-[var(--text-tertiary)]')}>
       {status === 'saved' ? <CheckCircle2 size={12} aria-hidden="true" /> : status === 'error' ? <AlertCircle size={12} aria-hidden="true" /> : <span className="size-2 animate-pulse rounded-full bg-current" aria-hidden="true" />}
-      {status === 'saving' ? t('nav.sync.saving') : status === 'saved' ? t('nav.sync.saved') : t('nav.sync.error')}
+      <span className="sr-only sm:not-sr-only">{status === 'saving' ? t('nav.sync.saving') : status === 'saved' ? t('nav.sync.saved') : t('nav.sync.error')}</span>
     </span>
   )
 }
@@ -189,9 +212,9 @@ function CategoryRow({ label, icon, count, active, locked, small, expanded, hasC
       className={cn('flex items-center gap-0.5 rounded-[var(--r-sm)]', active ? 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]')}
     >
       {!small && (
-        <span className="flex size-9 shrink-0 items-center justify-center md:size-7">
+        <span className="flex size-[var(--nav-category-arrow-slot)] shrink-0 items-center justify-center">
           {hasChildren ? (
-            <IconButton label={expanded ? t('nav.collapse_sidebar') : t('nav.expand_sidebar')} onClick={onToggle} aria-expanded={expanded}>
+            <IconButton size="xs" label={expanded ? t('nav.collapse_sidebar') : t('nav.expand_sidebar')} onClick={onToggle} aria-expanded={expanded}>
               {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
             </IconButton>
           ) : null}
@@ -278,9 +301,13 @@ function NavAppContent() {
   }, [compiledQuery])
   const userId = useSession((state) => state.user?.id ?? '')
   const [sidebarHidden, setSidebarHidden] = useState(() => readSidebarHidden(userId))
+  const [sidebarWidth, setSidebarWidth] = useState(() => readSidebarWidth(userId))
   // The toggle belongs to the account whose session is loaded, so an account switch reads that account's
   // own value instead of inheriting the one left on the screen.
-  useEffect(() => { setSidebarHidden(readSidebarHidden(userId)) }, [userId])
+  useEffect(() => {
+    setSidebarHidden(readSidebarHidden(userId))
+    setSidebarWidth(readSidebarWidth(userId))
+  }, [userId])
   const [mobileOpen, setMobileOpen] = useState(false)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [editor, setEditor] = useState<{ open: boolean; link: NavLink | null; initial: { title: string; url: string } | null; defaultCategoryId?: string }>({ open: false, link: null, initial: null })
@@ -307,6 +334,7 @@ function NavAppContent() {
   const [searchLoading, setSearchLoading] = useState(false)
   const [searchError, setSearchError] = useState<string | null>(null)
   const [suggestionIndex, setSuggestionIndex] = useState(-1)
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false)
   const [searchAttempt, setSearchAttempt] = useState(0)
   const [dragId, setDragId] = useState<string | null>(null)
   const [selectedLinks, setSelectedLinks] = useState<Set<string>>(new Set())
@@ -320,6 +348,8 @@ function NavAppContent() {
   const searchPagePending = useRef(false)
   const settingsAnchor = useRef<HTMLButtonElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
+  const searchContainerRef = useRef<HTMLDivElement>(null)
+  const sidebarResizeRef = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null)
   const loadMoreRef = useRef<HTMLDivElement>(null)
   const mainRef = useRef<HTMLElement>(null)
 
@@ -333,6 +363,14 @@ function NavAppContent() {
       console.warn('[inkstone] Navigation sidebar preference could not be written:', error)
     }
   }, [sidebarHidden, userId])
+  useEffect(() => {
+    if (typeof window === 'undefined' || !userId) return
+    try {
+      window.localStorage.setItem(sidebarWidthKey(userId), String(sidebarWidth))
+    } catch (error) {
+      console.warn('[inkstone] Navigation sidebar width could not be written:', error)
+    }
+  }, [sidebarWidth, userId])
   useEffect(() => {
     if (typeof window === 'undefined') return
     const params = new URLSearchParams(window.location.search)
@@ -398,7 +436,14 @@ function NavAppContent() {
       .map((link) => ({ id: `link:${link.id}`, label: link.title, kind: 'link', categoryId: link.categoryId, subcategoryId: null, query: link.title }))
     return [...categoryMatches, ...linkMatches].slice(0, 8)
   }, [query, categories, links, pinyinVersion])
-  useEffect(() => { setSuggestionIndex(-1) }, [query])
+  useClickOutside([searchContainerRef], suggestionsOpen, () => {
+    setSuggestionsOpen(false)
+    setSuggestionIndex(-1)
+  })
+  useEffect(() => {
+    setSuggestionIndex(-1)
+    if (suggestions.length === 0) setSuggestionsOpen(false)
+  }, [query, suggestions.length])
   const subcategories = useMemo(() => selectedRoot ? categories.filter((category) => category.parentId === selectedRoot.id).sort((a, b) => a.sortOrder - b.sortOrder) : [], [categories, selectedRoot])
   const expandableRoots = useMemo(() => categories.filter((category) => !category.parentId && categories.some((item) => item.parentId === category.id)), [categories])
   const allRootsExpanded = expandableRoots.length > 0 && expandableRoots.every((category) => expanded.has(category.id))
@@ -763,11 +808,26 @@ function NavAppContent() {
       setQuery('')
     } else setQuery(suggestion.query)
     setSuggestionIndex(-1)
+    setSuggestionsOpen(false)
   }
 
   function handleSearchKeyDown(event: React.KeyboardEvent<HTMLInputElement>): void {
     if (isImeComposing(event)) return
+    if (event.key === 'Escape' && suggestionsOpen) {
+      event.preventDefault()
+      setSuggestionIndex(-1)
+      setSuggestionsOpen(false)
+      return
+    }
     if (!suggestions.length) return
+    if (!suggestionsOpen) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        setSuggestionsOpen(true)
+        setSuggestionIndex(event.key === 'ArrowDown' ? 0 : suggestions.length - 1)
+      }
+      return
+    }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       const step = event.key === 'ArrowDown' ? 1 : -1
@@ -777,16 +837,12 @@ function NavAppContent() {
     if (event.key === 'Enter' && suggestionIndex >= 0) {
       event.preventDefault()
       applySuggestion(suggestions[suggestionIndex]!)
-      return
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      setSuggestionIndex(-1)
     }
   }
 
   async function submitSearch(event: React.FormEvent): Promise<void> {
     event.preventDefault()
+    setSuggestionsOpen(false)
     const text = query.trim()
     if (!text) return
     const bang = /^!([^\s]+)\s+(.+)$/.exec(text)
@@ -824,6 +880,20 @@ function NavAppContent() {
     { id: 'edit', label: t('nav.edit'), icon: <Pencil size={13} />, separatorBefore: true, onSelect: () => openEditor(menuLink) },
     { id: 'delete', label: t('nav.delete'), icon: <Trash2 size={13} />, tone: 'danger', onSelect: () => void removeLink(menuLink) },
   ] : []
+
+  function resizeSidebarBy(delta: number): void {
+    setSidebarWidth((current) => clampSidebarWidth(current + delta))
+  }
+
+  function handleSidebarResizeKey(event: React.KeyboardEvent<HTMLDivElement>): void {
+    const step = event.shiftKey ? 24 : 8
+    if (event.key === 'ArrowLeft') resizeSidebarBy(-step)
+    else if (event.key === 'ArrowRight') resizeSidebarBy(step)
+    else if (event.key === 'Home') setSidebarWidth(SIDEBAR_MIN_WIDTH)
+    else if (event.key === 'End') setSidebarWidth(SIDEBAR_MAX_WIDTH)
+    else return
+    event.preventDefault()
+  }
 
   function sidebar() {
     return (
@@ -873,7 +943,7 @@ function NavAppContent() {
                 onDropLink={(event) => dropLinkIntoCategory(event, root.id)}
               />
               {open && children.map((child) => (
-                <div key={child.id} className="ml-3 border-l border-[var(--border-subtle)] pl-1">
+                <div key={child.id} className="ml-[var(--nav-category-child-indent)] border-l border-[var(--border-subtle)]">
                   <CategoryRow
                     label={categoryDisplayName(child.name, child.kind)}
                     icon={child.icon}
@@ -933,11 +1003,20 @@ function NavAppContent() {
                 {tags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
               </Select>
             )}
-            <div className="relative min-w-[var(--nav-search-field-min-width)] flex-1">
+            <div
+              ref={searchContainerRef}
+              className="relative min-w-[var(--nav-search-field-min-width)] flex-1"
+              onFocus={() => { if (suggestions.length > 0) setSuggestionsOpen(true) }}
+              onBlur={(event) => {
+                if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+                setSuggestionsOpen(false)
+                setSuggestionIndex(-1)
+              }}
+            >
               <FilterInput
                 inputRef={searchRef}
                 value={query}
-                onChange={setQuery}
+                onChange={(value) => { setQuery(value); setSuggestionsOpen(Boolean(value.trim())) }}
                 onKeyDown={handleSearchKeyDown}
                 query={compiledQuery}
                 label={t('nav.search.placeholder')}
@@ -945,11 +1024,12 @@ function NavAppContent() {
                 size="panel"
                 className="mt-0 w-full"
                 role="combobox"
-                aria-expanded={suggestions.length > 0}
-                aria-controls={suggestions.length > 0 ? 'nav-search-suggestions' : undefined}
-                aria-activedescendant={suggestionIndex >= 0 ? `nav-search-suggestion-${suggestionIndex}` : undefined}
+                aria-expanded={suggestionsOpen && suggestions.length > 0}
+                aria-controls={suggestionsOpen && suggestions.length > 0 ? 'nav-search-suggestions' : undefined}
+                aria-activedescendant={suggestionsOpen && suggestionIndex >= 0 ? `nav-search-suggestion-${suggestionIndex}` : undefined}
+                trailing={!query ? <span className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 md:inline-flex"><Kbd keys={['/']} /></span> : undefined}
               />
-              {suggestions.length > 0 && (
+              {suggestionsOpen && suggestions.length > 0 && (
                 <div id="nav-search-suggestions" role="listbox" className="absolute inset-x-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-[var(--r-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 shadow-[var(--shadow-pop)]">
                   {suggestions.map((suggestion, index) => (
                     <Button
@@ -957,6 +1037,7 @@ function NavAppContent() {
                       id={`nav-search-suggestion-${index}`}
                       role="option"
                       aria-selected={suggestionIndex === index}
+                      tabIndex={-1}
                       variant="ghost"
                       size="sm"
                       block
@@ -975,13 +1056,13 @@ function NavAppContent() {
           </form>
           <SyncBadge status={sync} />
           <div className="ml-auto flex items-center gap-1">
-            <Button size="sm" variant="secondary" className="hidden min-h-11 sm:inline-flex" icon={<FolderCog size={14} />} onClick={() => openCategoryManager()} title={t('nav.category_manager')}><span className="hidden sm:inline">{t('nav.category_manager')}</span></Button>
+            <Button size="sm" variant="secondary" className="hidden sm:inline-flex" icon={<FolderCog size={14} />} onClick={() => openCategoryManager()} title={t('nav.category_manager')}><span className="hidden sm:inline">{t('nav.category_manager')}</span></Button>
             <Button size="sm" variant="secondary" className="hidden sm:inline-flex" icon={<Cloud size={14} />} onClick={() => setBackupOpen(true)} title={t('nav.backup.title')}><span className="hidden sm:inline">{t('nav.backup.title')}</span></Button>
             <Button size="sm" variant="secondary" className="min-h-11 md:min-h-0" icon={detailed ? <Rows3 size={14} /> : <LayoutGrid size={14} />} onClick={toggleCardStyle} title={t('nav.card_style')}><span className="hidden sm:inline">{detailed ? t('nav.card_switch_simple') : t('nav.card_switch_detailed')}</span></Button>
             <Button size="sm" variant="secondary" className="min-h-11 md:min-h-0" icon={<Unplug size={14} />} onClick={() => setCheckerOpen(true)} title={t('nav.checker')}><span className="hidden sm:inline">{t('nav.checker')}</span></Button>
             <Button size="sm" variant="secondary" className="min-h-11 md:min-h-0" icon={<Copy size={14} />} onClick={() => setDuplicatesOpen(true)} title={t('nav.duplicates.title')}><span className="hidden sm:inline">{t('nav.duplicates.title')}</span></Button>
             <Button size="sm" variant="secondary" className="min-h-11 md:min-h-0" icon={<Trash2 size={14} />} onClick={() => setTrashOpen(true)} title={t('nav.trash.title')}><span className="hidden sm:inline">{t('nav.trash.title')}</span></Button>
-            <Button size="sm" variant="primary" className="min-h-11 md:min-h-0" icon={<Plus size={14} />} onClick={() => openEditor()}>{t('nav.add')}</Button>
+            <Button size="sm" variant="primary" className="min-h-11 md:min-h-0" icon={<Plus size={14} />} trailing={<span className="hidden md:inline-flex"><Kbd keys={['n']} /></span>} onClick={() => openEditor()}>{t('nav.add')}</Button>
             <IconButton label={t('nav.ai.open')} className="min-h-11 min-w-11 md:min-h-0 md:min-w-0" active={assistantDockOpen} onClick={() => setAssistantDock(!assistantDockOpen)}><Bot size={15} /></IconButton>
             <IconButton ref={settingsAnchor} label={t('nav.settings')} className="min-h-11 min-w-11 md:min-h-0 md:min-w-0" onClick={() => setSettingsMenuOpen(true)}><Settings size={15} /></IconButton>
           </div>
@@ -999,9 +1080,25 @@ function NavAppContent() {
         </div>
       )}
 
+      {selectedLinks.size > 0 && (
+        <section aria-label={t('nav.bulk.title')} className="mx-2 mb-2 flex shrink-0 flex-wrap items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-2 sm:mx-3">
+          <span role="status" aria-live="polite" className="text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{t('nav.checker.selected', { count: selectedLinks.size })}</span>
+          <Input value={bulkTags} onChange={(event) => setBulkTags(event.target.value)} placeholder={t('nav.bulk.tags_placeholder')} aria-label={t('nav.bulk.tags')} className="w-40" />
+          <Button size="sm" variant="secondary" onClick={() => void bulkTag()}>{t('nav.bulk.tag')}</Button>
+          <Select value={bulkCategory} onChange={(event) => setBulkCategory(event.target.value)} aria-label={t('nav.bulk.move')} className="w-40">
+            <option value="">{t('nav.bulk.move')}</option>
+            {categories.map((category) => <option key={category.id} value={category.id}>{categoryDisplayName(category.name, category.kind)}</option>)}
+          </Select>
+          <Button size="sm" variant="secondary" disabled={!bulkCategory} onClick={() => void bulkMove()}>{t('nav.bulk.move')}</Button>
+          <Button size="sm" variant="danger" onClick={() => void bulkDelete()}>{t('nav.delete')}</Button>
+          <Button size="sm" variant="ghost" onClick={() => setSelectedLinks(new Set())}>{t('nav.bulk.clear')}</Button>
+        </section>
+      )}
+
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {!sidebarHidden && (
-          <aside onContextMenu={(event) => { if (event.target === event.currentTarget) openCategoryMenu(event, null) }} className="hidden w-[var(--nav-sidebar-width)] shrink-0 overflow-y-auto border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] md:block">
+          <>
+            <aside style={{ width: sidebarWidth }} onContextMenu={(event) => { if (event.target === event.currentTarget) openCategoryMenu(event, null) }} className="hidden shrink-0 overflow-y-auto border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] md:block">
             <div className="flex items-center justify-between px-3 py-2">
               <span className="text-[length:var(--text-10-5)] font-semibold uppercase tracking-wide text-[var(--text-quaternary)]">{t('nav.categories')}</span>
               <div className="flex items-center gap-0.5">
@@ -1019,6 +1116,38 @@ function NavAppContent() {
             </div>
             {sidebar()}
           </aside>
+          <div
+            role="separator"
+            aria-label={t('nav.sidebar.resize')}
+            aria-orientation="vertical"
+            aria-valuemin={SIDEBAR_MIN_WIDTH}
+            aria-valuemax={SIDEBAR_MAX_WIDTH}
+            aria-valuenow={sidebarWidth}
+            tabIndex={0}
+            onDoubleClick={() => setSidebarWidth(SIDEBAR_DEFAULT_WIDTH)}
+            onKeyDown={handleSidebarResizeKey}
+            onPointerDown={(event) => {
+              if (event.button !== 0) return
+              event.preventDefault()
+              event.currentTarget.setPointerCapture(event.pointerId)
+              sidebarResizeRef.current = { pointerId: event.pointerId, startX: event.clientX, startWidth: sidebarWidth }
+            }}
+            onPointerMove={(event) => {
+              const resize = sidebarResizeRef.current
+              if (!resize || resize.pointerId !== event.pointerId) return
+              setSidebarWidth(clampSidebarWidth(resize.startWidth + event.clientX - resize.startX))
+            }}
+            onPointerUp={(event) => {
+              if (sidebarResizeRef.current?.pointerId !== event.pointerId) return
+              sidebarResizeRef.current = null
+              if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
+            }}
+            onPointerCancel={() => { sidebarResizeRef.current = null }}
+            className="group hidden w-2 shrink-0 cursor-col-resize touch-none items-center justify-center bg-[var(--bg-sunken)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] md:flex"
+          >
+            <span className="h-full w-px bg-[var(--border-subtle)] group-hover:bg-[var(--accent)]" aria-hidden="true" />
+          </div>
+          </>
         )}
         <main ref={mainRef} className="min-h-0 flex-1 overflow-y-auto p-2 sm:p-3">
           {subcategories.length > 0 && (
@@ -1041,25 +1170,10 @@ function NavAppContent() {
             </div>
           )}
 
-          {selectedLinks.size > 0 && (
-            <section aria-label={t('nav.bulk.title')} className="mb-3 flex flex-wrap items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-2">
-              <span className="text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{t('nav.checker.selected', { count: selectedLinks.size })}</span>
-              <Input value={bulkTags} onChange={(event) => setBulkTags(event.target.value)} placeholder={t('nav.bulk.tags_placeholder')} aria-label={t('nav.bulk.tags')} className="w-40" />
-              <Button size="sm" variant="secondary" onClick={() => void bulkTag()}>{t('nav.bulk.tag')}</Button>
-              <Select value={bulkCategory} onChange={(event) => setBulkCategory(event.target.value)} aria-label={t('nav.bulk.move')} className="w-40">
-                <option value="">{t('nav.bulk.move')}</option>
-                {categories.map((category) => <option key={category.id} value={category.id}>{categoryDisplayName(category.name, category.kind)}</option>)}
-              </Select>
-              <Button size="sm" variant="secondary" disabled={!bulkCategory} onClick={() => void bulkMove()}>{t('nav.bulk.move')}</Button>
-              <Button size="sm" variant="danger" onClick={() => void bulkDelete()}>{t('nav.delete')}</Button>
-              <Button size="sm" variant="ghost" onClick={() => setSelectedLinks(new Set())}>{t('nav.bulk.clear')}</Button>
-            </section>
-          )}
-
           {showSmart && recent.length > 0 && (
             <section className="mb-5">
               <SectionTitle icon={<History size={14} />} title={t('nav.recent')} count={recent.length} action={<span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('nav.recent_quota', { shown: recent.length, quota: settings.display.recentLinksCount })}</span>} />
-              <div className={cn('grid items-start [grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]', detailed ? 'gap-3' : 'gap-2')}>
+              <div className={cn('grid items-stretch [grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]', detailed ? 'gap-3' : 'gap-2')}>
                 {recent.map((link) => <LinkCard key={link.id} link={link} detailed={detailed} openInNewTab={settings.display.openInNewTab} sorting={false} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={() => {}} onDropOn={() => {}} />)}
               </div>
             </section>
@@ -1067,7 +1181,7 @@ function NavAppContent() {
           {showSmart && frequent.length > 0 && (
             <section className="mb-5">
               <SectionTitle icon={<TrendingUp size={14} />} title={t('nav.frequent')} count={frequent.length} action={<span className="text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">{t('nav.frequent_quota', { shown: frequent.length, quota: settings.display.frequentLinksCount })}</span>} />
-              <div className={cn('grid items-start [grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]', detailed ? 'gap-3' : 'gap-2')}>
+              <div className={cn('grid items-stretch [grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]', detailed ? 'gap-3' : 'gap-2')}>
                 {frequent.map(({ link, count }) => <LinkCard key={link.id} link={link} detailed={detailed} openInNewTab={settings.display.openInNewTab} visitCount={count} sorting={false} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={() => {}} onDropOn={() => {}} />)}
               </div>
             </section>
@@ -1192,6 +1306,7 @@ function NavAppContent() {
         align="end"
         width={210}
         label={t('nav.settings')}
+        className="nav-surface"
       />
       <Menu
         anchor={context.point ?? { x: 0, y: 0 }}
@@ -1200,6 +1315,7 @@ function NavAppContent() {
         items={menuItems}
         width={200}
         label={t('nav.more')}
+        className="nav-surface"
       />
       <Menu
         anchor={categoryMenu?.point ?? { x: 0, y: 0 }}
@@ -1208,6 +1324,7 @@ function NavAppContent() {
         items={categoryMenu ? categoryMenuItemsFor(categoryMenu.category) : []}
         width={220}
         label={t('nav.categories')}
+        className="nav-surface"
       />
     </div>
   )

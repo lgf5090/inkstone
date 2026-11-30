@@ -131,7 +131,7 @@ export function NavLinkGrid({ links, detailed, sorting, layout, columns: preferr
     return (
       <div
         ref={gridRef}
-        className={cn('grid items-start', !fixedColumns && '[grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]', detailed ? 'gap-3' : 'gap-2')}
+        className={cn('grid items-stretch', !fixedColumns && '[grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]', detailed ? 'gap-3' : 'gap-2')}
         style={fixedColumns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}
       >
         {links.map(renderLink)}
@@ -148,7 +148,7 @@ export function NavLinkGrid({ links, detailed, sorting, layout, columns: preferr
         key={items[0]?.id ?? row}
         data-nav-grid-row={row}
         onFocusCapture={() => keepFocusVisible(row)}
-        className="absolute inset-x-0 grid items-start"
+        className="absolute inset-x-0 grid items-stretch"
         style={{ top: offsets[row], gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gap }}
       >
         {items.map(renderLink)}
