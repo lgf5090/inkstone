@@ -208,6 +208,7 @@ export const EN_US_CALENDAR = {
   'calendar.event.delete_failed': 'Could not delete the event',
   'calendar.event.reminder_at_start': 'At the start',
   'calendar.extras.gone': 'This event is no longer here',
+  'calendar.extras.loading': 'Loading event details…',
   'calendar.extras.load_failed': 'Could not load the reminders',
   'calendar.extras.follow_default': 'No reminder of its own, so the calendar default applies',
   'calendar.extras.custom_reminder': 'Custom reminder (minutes)',

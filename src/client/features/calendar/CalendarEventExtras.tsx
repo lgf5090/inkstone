@@ -82,6 +82,7 @@ export function CalendarEventExtras({
   onChanged,
 }: CalendarEventExtrasProps) {
   const [event, setEvent] = useState<CalendarEventDto | null>(null)
+  const [loading, setLoading] = useState(true)
   const [minutes, setMinutes] = useState<number[]>([])
   const [attendees, setAttendees] = useState<CalendarAttendeeDto[]>([])
   const [files, setFiles] = useState<CalendarAttachmentDto[]>([])
@@ -105,6 +106,7 @@ export function CalendarEventExtras({
 
   useEffect(() => {
     let cancelled = false
+    setLoading(true)
     void api.getContacts().then((rows) => {
       if (!cancelled) setContacts(rows.map(row => ({ name: row.name, email: row.email })))
     }).catch((cause: unknown) => { /* The address book is a suggestion, not a requirement. */ console.debug('[inkstone] Calendar address book could not be loaded.', cause) })
@@ -140,6 +142,8 @@ export function CalendarEventExtras({
         if (!cancelled) setError(loadError instanceof Error && loadError.message
           ? loadError.message
           : t('calendar.extras.load_failed'))
+      } finally {
+        if (!cancelled) setLoading(false)
       }
     })()
     return () => { cancelled = true }
@@ -438,6 +442,28 @@ export function CalendarEventExtras({
 
   const zone = event ? eventTimeZone(event.start, accountTimeZone) : null
   const startMillis = event ? Number(temporalValueToEpochMs(event.start, accountTimeZone)) : 0
+
+  if (loading || (!event && error)) {
+    return (
+      <section className="max-h-[var(--calendar-scroll-max-height)] shrink-0 overflow-y-auto overscroll-contain border-t border-[var(--border-subtle)] px-3 py-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="min-w-0 flex-1 truncate text-[length:var(--text-12-5)] font-semibold text-[var(--text-primary)]">
+            {loading ? t('calendar.extras.loading') : t('calendar.extras.load_failed')}
+          </h3>
+          <IconButton label={t('common.close')} size="sm" onClick={onClose}>
+            <X size={14} aria-hidden="true" />
+          </IconButton>
+        </div>
+        {loading ? (
+          <p role="status" className="mt-2 text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
+            {t('calendar.extras.loading')}
+          </p>
+        ) : (
+          <p role="alert" className="mt-2 text-[length:var(--text-11-5)] text-[var(--danger)]">{error}</p>
+        )}
+      </section>
+    )
+  }
 
   return (
     <section className="max-h-[var(--calendar-scroll-max-height)] shrink-0 overflow-y-auto overscroll-contain border-t border-[var(--border-subtle)] px-3 py-2.5">
