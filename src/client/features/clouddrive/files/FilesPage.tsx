@@ -15,6 +15,7 @@ import {
   type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type RefObject,
 } from 'react'
 import {
   AlertTriangle,
@@ -33,6 +34,7 @@ import {
   LayoutGrid,
   Link2,
   List,
+  MoreHorizontal,
   PanelRight,
   Replace,
   Search,
@@ -61,7 +63,7 @@ import { useUi } from '../../../store/ui'
 import { AssistantDock } from '../../chat'
 import { Button, IconButton, Spinner } from '../../../components/primitives'
 import { Field, Input, Segmented } from '../../../components/form'
-import { Menu, Modal, type MenuItem } from '../../../components/overlay'
+import { Menu, MenuSubmenuList, Modal, type MenuItem } from '../../../components/overlay'
 import { clouddriveApi, cloudDriveErrorKey } from '../api'
 import { cloudDriveCssVars } from '../prefs'
 import { useCloudDriveStore } from '../store'
@@ -136,8 +138,14 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
   const refreshKey = useCloudDriveStore((state) => state.refreshKey)
   const primaryMounts = useCloudDriveStore(useShallow((state) => state.bootstrap?.mounts.filter((mount) => mount.storageId === 'primary' && mount.enabled && !mount.readOnly) ?? []))
 
+  const rootRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const folderInputRef = useRef<HTMLInputElement>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const backButtonRef = useRef<HTMLButtonElement>(null)
+  const emptyStateRef = useRef<HTMLDivElement>(null)
+  const inspectorButtonRef = useRef<HTMLButtonElement>(null)
+  const toolbarOverflowRef = useRef<HTMLButtonElement>(null)
   const sortButtonRef = useRef<HTMLButtonElement>(null)
   const columnsButtonRef = useRef<HTMLButtonElement>(null)
   const conflictButtonRef = useRef<HTMLButtonElement>(null)
@@ -154,10 +162,14 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
   const [sortOpen, setSortOpen] = useState(false)
   const [columnsOpen, setColumnsOpen] = useState(false)
   const [conflictOpen, setConflictOpen] = useState(false)
+  const [toolbarOverflowOpen, setToolbarOverflowOpen] = useState(false)
   const [crumbDrop, setCrumbDrop] = useState<string | null>(null)
 
   const writable = !readOnly
   const viewMode: ViewMode = prefs.viewMode === 'column' ? 'icon' : prefs.viewMode
+  useEffect(() => () => {
+    if (swallowTapClickTimer.current !== null) window.clearTimeout(swallowTapClickTimer.current)
+  }, [])
   useEffect(() => {
     setMenuTarget(null)
     setDialog(null)
@@ -225,6 +237,40 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
     selected, setSelected, setAnchorId, focusedId, setFocusedId, selectedEntries,
     selectEntry, selectAll, clearSelection, focusFirstEntry, targetsFor,
   } = useFileSelection(entries, listing)
+
+  const clearSearch = useCallback(() => {
+    setSearch('')
+    setQuery('')
+    window.requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }))
+  }, [setQuery, setSearch])
+
+  const previousLocation = useRef(`${mountId}\u0000${path}`)
+  const navigationFocusPending = useRef(false)
+  const inspectorWasOpen = useRef(prefs.inspectorVisible)
+  useEffect(() => {
+    const location = `${mountId}\u0000${path}`
+    if (previousLocation.current === location) return
+    previousLocation.current = location
+    navigationFocusPending.current = true
+  }, [mountId, path])
+  useEffect(() => {
+    if (!navigationFocusPending.current || status !== 'ready' || !listing
+      || listing.mountId !== mountId || listing.path !== path) return
+    navigationFocusPending.current = false
+    const frame = window.requestAnimationFrame(() => {
+      const first = rootRef.current?.querySelector<HTMLElement>('[data-cd-entry]')
+      const target = entries.length > 0 ? first : emptyStateRef.current ?? backButtonRef.current
+      target?.focus({ preventScroll: true })
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [entries.length, listing, mountId, path, status])
+  useEffect(() => {
+    const wasOpen = inspectorWasOpen.current
+    inspectorWasOpen.current = prefs.inspectorVisible
+    if (!wasOpen || prefs.inspectorVisible) return
+    const frame = window.requestAnimationFrame(() => inspectorButtonRef.current?.focus({ preventScroll: true }))
+    return () => window.cancelAnimationFrame(frame)
+  }, [prefs.inspectorVisible])
 
   const pathSegments = useMemo(() => path.split('/').filter(Boolean), [path])
 
@@ -307,6 +353,7 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
   }, [])
   /** The browser still delivers a click after a handled tap; that click would select instead of open. */
   const swallowTapClick = useRef(false)
+  const swallowTapClickTimer = useRef<number | null>(null)
 
   const { ghost: touchGhost, onPointerDownEntry } = useTouchDrag({
     entryOf: entryOfId,
@@ -314,8 +361,18 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
     accepts,
     onDrop: completeMove,
     onTap: (entry) => {
+      // Establish the row as the preview's return caret before the overlay takes focus. The one-shot
+      // capture below then discards only the browser's matching synthetic click, not a later real tap.
       swallowTapClick.current = true
-      window.setTimeout(() => { swallowTapClick.current = false }, 600)
+      if (swallowTapClickTimer.current !== null) window.clearTimeout(swallowTapClickTimer.current)
+      swallowTapClickTimer.current = window.setTimeout(() => {
+        swallowTapClick.current = false
+        swallowTapClickTimer.current = null
+      }, 600)
+      setFocusedId(entry.id)
+      const control = [...(rootRef.current?.querySelectorAll<HTMLElement>('[data-cd-entry]') ?? [])]
+        .find((element) => element.dataset.cdEntry === entry.id)
+      control?.focus({ preventScroll: true })
       previewEntry(entry)
     },
     labelFor: labelOfDrag,
@@ -376,6 +433,7 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
   }, [selected])
 
   const handleKeyCommand = useCallback((event: ReactKeyboardEvent<HTMLElement>, entry: CloudDriveEntry): boolean => {
+    if (isImeComposing(event)) return false
     const target = event.target as HTMLElement
     const onCheckbox = target instanceof HTMLInputElement && target.type === 'checkbox'
     if (onCheckbox && (event.key === ' ' || event.key === 'Enter')) return false
@@ -392,6 +450,11 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
       return true
     }
     if (event.key === ' ') {
+      event.preventDefault()
+      selectEntry(entry, 'toggle')
+      return true
+    }
+    if (!event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLocaleLowerCase() === 'p') {
       event.preventDefault()
       previewEntry(entry)
       return true
@@ -427,7 +490,7 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
       return true
     }
     return false
-  }, [clearSelection, isMutable, openEntry, requestDelete, selectAll, selected, targetsFor])
+  }, [clearSelection, isMutable, openEntry, previewEntry, requestDelete, selectAll, selectEntry, selected, targetsFor])
 
   const rememberClipboard = useCallback((mode: 'copy' | 'cut', ids: string[]) => {
     if (ids.length === 0) return
@@ -445,7 +508,7 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
   const pasteClipboard = useCallback(async () => {
     if (!clipboard) return
     const ok = clipboard.mode === 'copy'
-      ? await actions.copy(clipboard.ids, path)
+      ? await actions.copy(clipboard.ids, path, undefined, entries.filter((entry) => clipboard.ids.includes(entry.id)))
       : await actions.move(clipboard.ids, path)
     if (ok && clipboard.mode === 'cut') {
       setClipboard(null)
@@ -564,6 +627,22 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
     }
   })
 
+  const toolbarControlClass = 'h-9 shrink-0 md:h-9'
+  const toolbarIconClass = 'size-9 shrink-0 md:size-9'
+  const toolbarOverflowItems: MenuItem[] = [
+    { id: 'view-icon', label: t('clouddrive.toolbar.view_icon'), icon: <LayoutGrid size={13} />, onSelect: () => setPrefs({ viewMode: 'icon' }) },
+    { id: 'view-list', label: t('clouddrive.toolbar.view_list'), icon: <List size={13} />, onSelect: () => setPrefs({ viewMode: 'list' }) },
+    { id: 'view-gallery', label: t('clouddrive.toolbar.view_gallery'), icon: <GalleryHorizontal size={13} />, onSelect: () => setPrefs({ viewMode: 'gallery' }) },
+    ...sortItems,
+    ...columnItems,
+    { id: 'upload', label: t('clouddrive.toolbar.upload'), icon: <Upload size={13} />, separatorBefore: true, disabled: !writable || actions.busy, onSelect: () => fileInputRef.current?.click() },
+    { id: 'upload-url', label: t('clouddrive.toolbar.upload_url'), icon: <Link2 size={13} />, disabled: !writable || actions.busy, onSelect: () => setDialog({ kind: 'remoteUpload' }) },
+    { id: 'conflict', label: t('clouddrive.upload.conflict_policy'), icon: <Replace size={13} />, submenu: <MenuSubmenuList label={t('clouddrive.upload.conflict_policy')} items={conflictItems} /> },
+    { id: 'new-folder', label: t('clouddrive.toolbar.new_folder'), icon: <FolderPlus size={13} />, disabled: !writable || actions.busy, onSelect: () => setDialog({ kind: 'mkdir' }) },
+    { id: 'new-file', label: t('clouddrive.toolbar.new_file'), icon: <FilePlus size={13} />, disabled: !writable || actions.busy, onSelect: () => setDialog({ kind: 'createFile' }) },
+    ...(!external ? [{ id: 'upload-folder', label: t('clouddrive.toolbar.upload_folder'), icon: <FolderUp size={13} />, disabled: !writable || actions.busy, onSelect: () => folderInputRef.current?.click() }] : []),
+  ]
+
   const menuEntry = menuTarget ? entries.find((entry) => entry.id === menuTarget.entry.id) ?? menuTarget.entry : null
   const menuTargets = menuEntry
     ? (selected.has(menuEntry.id) ? entries.filter((entry) => selected.has(entry.id)) : [menuEntry])
@@ -580,19 +659,32 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
 
   return (
     <div
+      ref={rootRef}
       data-clouddrive-files=""
       className="flex h-full min-h-0 min-w-0 flex-col bg-[var(--bg-base)]"
       style={cloudDriveCssVars(prefs) as CSSProperties}
       onKeyDown={handleRootKeyDown}
+      onClickCapture={(event) => {
+        if (!swallowTapClick.current) return
+        swallowTapClick.current = false
+        if (swallowTapClickTimer.current !== null) {
+          window.clearTimeout(swallowTapClickTimer.current)
+          swallowTapClickTimer.current = null
+        }
+        event.preventDefault()
+        event.stopPropagation()
+      }}
     >
-      <header className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--border-subtle)] px-2 py-1.5">
+      <header className="flex shrink-0 flex-nowrap items-center gap-1.5 overflow-x-auto border-b border-[var(--border-subtle)] px-2 py-1.5">
         <div
           role="group"
           aria-label={t('clouddrive.toolbar.group_navigation')}
-          className="flex min-w-[240px] flex-1 items-center gap-1.5 sm:max-w-[440px]"
+          className="flex min-w-[200px] flex-1 items-center gap-1.5 sm:max-w-[440px]"
         >
           <IconButton
+            ref={backButtonRef}
             label={t('clouddrive.toolbar.back')}
+            className={toolbarIconClass}
             onClick={() => onNavigate(parentPathOf(path))}
             disabled={path === '/'}
           >
@@ -600,6 +692,7 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
           </IconButton>
           <div className="min-w-0 flex-1">
             <Input
+              ref={searchInputRef}
               type="search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
@@ -609,12 +702,12 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
               leading={<Search size={13} />}
               trailing={search
                 ? (
-                  <IconButton label={t('clouddrive.search.clear')} size="xs" onClick={() => { setSearch(''); setQuery('') }}>
+                  <IconButton label={t('clouddrive.search.clear')} size="xs" onClick={clearSearch} className="size-9 md:size-9">
                     <X size={12} />
                   </IconButton>
                 )
                 : undefined}
-              className="h-8"
+              className="h-9 md:h-9"
             />
           </div>
           {query.length > 0 && !external && (
@@ -622,6 +715,7 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
               value={searchScope}
               size="sm"
               label={t('clouddrive.search.scope')}
+              className="h-9 [&_button]:h-8 md:h-9 [&_button]:md:h-8"
               options={[
                 { value: 'folder', label: <FolderSearch size={14} />, title: t('clouddrive.search.scope_folder') },
                 { value: 'drive', label: <Globe size={14} />, title: t('clouddrive.search.scope_drive') },
@@ -634,12 +728,13 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
         <div
           role="group"
           aria-label={t('clouddrive.toolbar.group_display')}
-          className="cd-toolbar-group cd-toolbar-group--bounded"
+          className="hidden shrink-0 items-center gap-1 border-l border-[var(--border-subtle)] pl-2 md:flex"
         >
           <Segmented<ViewMode>
             value={viewMode}
             size="sm"
             label={t('clouddrive.toolbar.view')}
+            className="h-9 [&_button]:h-8 md:h-9 [&_button]:md:h-8"
             options={[
               { value: 'icon', label: <LayoutGrid size={14} />, title: t('clouddrive.toolbar.view_icon') },
               { value: 'list', label: <List size={14} />, title: t('clouddrive.toolbar.view_list') },
@@ -651,6 +746,7 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
             ref={sortButtonRef}
             size="sm"
             variant="secondary"
+            className={`${toolbarControlClass} min-w-9`}
             icon={<ArrowUpDown size={13} />}
             aria-label={t('clouddrive.toolbar.sort')}
             aria-haspopup="menu"
@@ -663,6 +759,7 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
             ref={columnsButtonRef}
             size="sm"
             variant="secondary"
+            className={toolbarControlClass}
             icon={<Columns3 size={13} />}
             aria-label={t('clouddrive.toolbar.columns')}
             aria-haspopup="menu"
@@ -675,11 +772,12 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
         <div
           role="group"
           aria-label={t('clouddrive.toolbar.group_actions')}
-          className="cd-toolbar-group cd-toolbar-group--bounded"
+          className="hidden shrink-0 items-center gap-1 border-l border-[var(--border-subtle)] pl-2 md:flex"
         >
           <Button
             size="sm"
             variant="secondary"
+            className={toolbarControlClass}
             icon={<Upload size={13} />}
             aria-label={t('clouddrive.toolbar.upload')}
             disabled={!writable || actions.busy}
@@ -690,6 +788,7 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
           <Button
             size="sm"
             variant="secondary"
+            className={toolbarControlClass}
             icon={<Link2 size={13} />}
             aria-label={t('clouddrive.toolbar.upload_url')}
             disabled={!writable || actions.busy}
@@ -701,6 +800,7 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
             ref={conflictButtonRef}
             size="sm"
             variant="secondary"
+            className={toolbarControlClass}
             icon={<Replace size={13} />}
             aria-label={t('clouddrive.upload.conflict_policy')}
             aria-haspopup="menu"
@@ -712,6 +812,7 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
           <Button
             size="sm"
             variant="secondary"
+            className={toolbarControlClass}
             icon={<FolderPlus size={13} />}
             aria-label={t('clouddrive.toolbar.new_folder')}
             disabled={!writable || actions.busy}
@@ -722,6 +823,7 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
           <Button
             size="sm"
             variant="secondary"
+            className={toolbarControlClass}
             icon={<FilePlus size={13} />}
             aria-label={t('clouddrive.toolbar.new_file')}
             disabled={!writable || actions.busy}
@@ -733,6 +835,7 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
             <Button
               size="sm"
               variant="secondary"
+              className={toolbarControlClass}
               icon={<FolderUp size={13} />}
               aria-label={t('clouddrive.toolbar.upload_folder')}
               disabled={!writable || actions.busy}
@@ -745,10 +848,12 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
         <div
           role="group"
           aria-label={t('clouddrive.toolbar.group_utilities')}
-          className="cd-toolbar-group cd-toolbar-group--bounded ml-auto"
+          className="cd-toolbar-group cd-toolbar-group--bounded ml-auto shrink-0"
         >
           <IconButton
+            ref={inspectorButtonRef}
             label={t('clouddrive.toolbar.inspector')}
+            className={toolbarIconClass}
             active={prefs.inspectorVisible}
             onClick={() => setPrefs({ inspectorVisible: !prefs.inspectorVisible })}
           >
@@ -756,11 +861,25 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
           </IconButton>
           <IconButton
             label={t('clouddrive.toolbar.assistant')}
+            className={toolbarIconClass}
             active={assistantDockOpen}
             onClick={() => toggleAssistantDock()}
           >
             <Sparkles size={15} />
           </IconButton>
+        </div>
+        <div className="shrink-0 md:hidden">
+          <IconButton
+            ref={toolbarOverflowRef}
+            label={t('common.more_actions')}
+            className={toolbarIconClass}
+            aria-haspopup="menu"
+            aria-expanded={toolbarOverflowOpen}
+            onClick={() => setToolbarOverflowOpen(true)}
+          >
+            <MoreHorizontal size={15} />
+          </IconButton>
+          <Menu anchor={toolbarOverflowRef} open={toolbarOverflowOpen} onClose={() => setToolbarOverflowOpen(false)} items={toolbarOverflowItems} align="end" label={t('common.more_actions')} />
         </div>
         <input ref={fileInputRef} type="file" multiple hidden onChange={(event) => void handleUploadPicked(event)} />
         {!external && (
@@ -897,6 +1016,7 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
           )}
           {listing && entries.length === 0 && (
             <EmptyState
+              emptyRef={emptyStateRef}
               searching={query.length > 0}
               writable={writable}
               onClearSearch={() => { setSearch(''); setQuery('') }}
@@ -1119,7 +1239,7 @@ export function FilesPage({ mountId, mountName, path, onNavigate, onNavigateMoun
         onSubmit={(toMountId, destination) => {
           if (dialog?.kind !== 'transfer') return Promise.resolve(false)
           const run = dialog.mode === 'copy'
-            ? actions.copy(dialog.ids, destination, toMountId)
+            ? actions.copy(dialog.ids, destination, toMountId, dialog.entries)
             : actions.move(dialog.ids, destination, dialog.entries, toMountId)
           return run.then((ok) => {
             if (ok && dialog.mode === 'move' && toMountId === mountId) focusFirstEntry()
@@ -1236,18 +1356,20 @@ function ErrorState({ message, onRetry }: { message: string | null; onRetry: () 
 }
 
 function EmptyState({
+  emptyRef,
   searching,
   writable,
   onClearSearch,
   onUpload,
 }: {
+  emptyRef?: RefObject<HTMLDivElement | null>
   searching: boolean
   writable: boolean
   onClearSearch: () => void
   onUpload: () => void
 }) {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
+    <div ref={emptyRef} tabIndex={-1} className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
       <FolderOpen size={26} className="text-[var(--text-tertiary)]" aria-hidden="true" />
       <p className="text-[length:var(--text-13)] text-[var(--text-secondary)]">
         {searching ? t('clouddrive.empty.search') : t('clouddrive.empty.folder')}

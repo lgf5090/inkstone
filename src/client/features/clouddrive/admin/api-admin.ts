@@ -199,13 +199,11 @@ export interface CloudDriveJob {
   intervalSec: number | null
   cron: string | null
   enabled: boolean
-  isBuiltIn: boolean
+  builtin: boolean
   config: Record<string, unknown>
-  runCount: number
-  failureCount: number
-  lastRunStatus: CloudDriveJobRunStatus | null
   lastRunAt: number | null
-  nextRunAt: number | null
+  nextRunAfter: number | null
+  lockedUntil: number | null
   createdAt: number
   updatedAt: number
 }

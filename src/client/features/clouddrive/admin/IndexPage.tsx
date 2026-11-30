@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { Button } from '../../../components/primitives'
 import { confirm } from '../../../components/overlay'
@@ -17,22 +17,26 @@ export function IndexPage() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const load = async () => {
-    setStatus('loading'); setError(null)
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setStatus('loading')
+    setError(null)
     try {
       const [nextIndex, nextTasks] = await Promise.all([clouddriveAdminApi.index(), clouddriveAdminApi.tasks()])
       setIndex(nextIndex)
       setTask(nextTasks.tasks.find((one) => one.type === 'reindex' && (one.status === 'queued' || one.status === 'running')) ?? null)
       setStatus('ready')
-    } catch (caught) { setError(caught instanceof Error ? caught.message : String(caught)); setStatus('error') }
-  }
-  useEffect(() => { if (owner) void load() }, [owner])
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught))
+      if (!silent) setStatus('error')
+    }
+  }, [])
+  useEffect(() => { if (owner) void load() }, [owner, load])
   // A rebuild now runs in the background, so the page keeps watching it while it is open.
   useEffect(() => {
     if (!owner || !task) return
-    const timer = window.setInterval(() => { void load() }, TASK_POLL_MS)
+    const timer = window.setInterval(() => { void load(true) }, TASK_POLL_MS)
     return () => window.clearInterval(timer)
-  }, [owner, task])
+  }, [owner, task, load])
 
   if (!owner) return <AdminForbidden />
   const run = async (work: () => Promise<unknown>) => {
@@ -46,6 +50,7 @@ export function IndexPage() {
       {status === 'error' && <AdminError message={error} onRetry={() => void load()} />}
       {status === 'ready' && index && (
         <div className="flex flex-col gap-3">
+          {error && <AdminNotice tone="warning">{error}</AdminNotice>}
           <AdminNotice>{adminT('clouddrive.admin.index.clear_note')}</AdminNotice>
           {task && (
             <AdminNotice tone="warning">
@@ -54,7 +59,7 @@ export function IndexPage() {
                 <Button
                   size="sm"
                   variant="ghost"
-                  onClick={() => void clouddriveAdminApi.cancelTask(task.id).then(() => load()).catch((caught) => {
+                  onClick={() => void clouddriveAdminApi.cancelTask(task.id).then(() => load(true)).catch((caught) => {
                     toast({ title: adminT('clouddrive.common.failed'), description: caught instanceof Error ? caught.message : '', tone: 'danger' })
                   })}
                 >

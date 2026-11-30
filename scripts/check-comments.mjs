@@ -6346,6 +6346,9 @@ const allowed = new Map([
     "/**\n * The folder palette. A custom hex is checked against the surface it will be painted on before\n * it is accepted: a folder that disappears into the background is not a preference, it is a bug.\n */",
     "/** Tags for one entry: existing rows with a remove button, plus a palette and a name field. */",
     "/** The dot is drawn with utilities rather than feature CSS because menus portal out of the page root. */",
+    "/** Arrow keys walk the custom colour/tag panel just like the data-driven menu that opened it. */",
+    "// Home/End and the vertical arrows belong to the caret while a text field is being edited.",
+    "/** Context-menu flyouts use menu roles and arrow-key navigation; inspector forms stay forms. */",
   ]],
   ["src/client/features/clouddrive/files/ContextMenu.tsx", [
     "/** The current selection the action applies to; the right-clicked entry is included. */",
@@ -6357,6 +6360,10 @@ const allowed = new Map([
     "// The reset runs when the dialog opens, not on every render of its parent.",
     "/**\n * Renames the whole selection with one rule and shows every resulting name before anything is sent.\n * The plan is computed from the same two checks the server applies, so a row the drive would refuse\n * is marked here rather than failing as a toast afterwards.\n */",
     "/** The rest of the folder, so a new name colliding with a row that stays put is visible. */",
+  ]],
+  ["src/client/features/clouddrive/files/FileGrid.tsx", [
+    "// The browser resolves auto-fill into concrete track sizes. Reading those tracks keeps vertical",
+    "// movement on the same visual column when the icon size or viewport changes the column count.",
   ]],
   ["src/client/features/clouddrive/files/FileIcon.tsx", [
     "/**\n * Category tints are CSS custom properties declared on the feature root, so the palette is\n * the theme's own tokens rather than a second set of hexes. The folder tint comes from the\n * entry (`ORGANIZER_COLORS` or a guarded custom hex) and falls back to the same token.\n */",
@@ -6386,6 +6393,8 @@ const allowed = new Map([
     "/* The chip rides the finger. It leaves the page's own stacking contexts by going to the body.\n      */",
     "/** The browser still delivers a click after a handled tap; that click would select instead of open. */",
     "/**\n   * What the dock is told about this screen: which drive, which folder, and how much is in it.\n   *\n   * The facts are the page's own words rather than a summary of the listing, so \"move these into\n   * Archive\" can name the folder the reader is actually looking at. A search narrows the listing, and\n   * saying so keeps the model from reporting the whole drive's contents as the screen's.\n   */",
+    "// Establish the row as the preview's return caret before the overlay takes focus. The one-shot",
+    "// capture below then discards only the browser's matching synthetic click, not a later real tap.",
   ]],
   ["src/client/features/clouddrive/files/Inspector.tsx", [
     "// Whether an item is already shared is only answerable from the share list, so the panel reads",
@@ -6407,7 +6416,6 @@ const allowed = new Map([
     "/* The native checkbox is the selection control: it keeps the browser's keyboard and\n   accessibility behaviour, and only its accent is themed. */",
     "/* The extension rides with the last segment: `overflow-wrap` may break the base name, never\n   \".json\". */",
     "/* Drive-wide search rows keep the folder: on a narrow screen the place matters more than\n     the kind, which the icon already says. */",
-    "/* Tiles are the other long list in this app: hundreds of them in one folder means hundreds of layout\n   boxes off screen. `auto` in front of the size remembers each box, so the scrollbar does not jump.\n   The list view is deliberately absent — a `<tr>` takes no containment from the browser. */",
     "/* The folder a dragged row is hovering: a list row, a grid tile or one breadcrumb step. An inset\n   ring rather than an outline, because `.cd-list-row` already answers `outline: none` and the focus\n   ring has to stay readable on a row that is both focused and a target. */",
     "/* The chip a touch drag carries. It is portal'd to the body so nothing on the page can clip or\n   restack it, which is why this rule is deliberately not scoped to the files surface. It must never\n   answer a hit test either: the folder under the finger is the drop target, not the label. */",
     "/* A held finger must not raise the browser's copy/callout menu over a drag that has already begun.\n   Only the two surfaces that start a long-press drag opt out of it. */",
@@ -6446,8 +6454,8 @@ const allowed = new Map([
     "// A hoisted handler cannot rely on a narrowing made outside it, so the payload is named once here.",
     "/** A finger that keeps moving is scrolling; the page must not jump while the rows are held. */",
     "/** A touch that never became a drag is a tap, and a tap has to open the row: a phone never fires the double click the mouse path uses. */",
-    "// A press that starts on a control belongs to that control: the row checkbox selects, it must not",
-    "// also pick the row up or open it.",
+    "// The entry root is often a button in grid/gallery views. Only nested controls belong to",
+    "// themselves; a press on the root or its icon must still start the row gesture.",
   ]],
   ["src/client/features/clouddrive/media-i18n.ts", [
     "/**\n * Translation lookup for the CloudDrive media/settings shards.\n *\n * The core catalog and the new shards are merged by the locale loader; until that import lands the\n * keys are outside `MessageKey`, so this helper widens the type once instead of every call site\n * casting. Runtime lookup is the ordinary `t()`.\n */",

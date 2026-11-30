@@ -20,7 +20,6 @@ export function FileGallery({
   onFocusEntry,
   onSelect,
   onOpen,
-  onPreview,
   onContextMenu,
   onKeyCommand,
 }: FileViewProps) {
@@ -38,11 +37,6 @@ export function FileGallery({
   }
 
   const stageKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    if (event.key === ' ') {
-      event.preventDefault()
-      onPreview(active)
-      return
-    }
     if (onKeyCommand(event, active)) return
     if (event.key === 'ArrowRight') focusThumb(activeIndex + 1, event)
     else if (event.key === 'ArrowLeft') focusThumb(activeIndex - 1, event)
@@ -81,14 +75,16 @@ export function FileGallery({
           return (
             <li key={entry.id} className="relative shrink-0">
               {showCheckboxes && (
-                <input
-                  type="checkbox"
-                  className="cd-checkbox cd-grid-check"
-                  checked={isSelected}
-                  aria-label={entry.name}
-                  onClick={(event) => event.stopPropagation()}
-                  onChange={() => onSelect(entry, 'toggle')}
-                />
+                <label className="absolute left-1 top-1 z-[var(--z-sticky)] flex size-9 items-center justify-center">
+                  <input
+                    type="checkbox"
+                    className="cd-checkbox"
+                    checked={isSelected}
+                    aria-label={entry.name}
+                    onClick={(event) => event.stopPropagation()}
+                    onChange={() => onSelect(entry, 'toggle')}
+                  />
+                </label>
               )}
               <button
                 ref={(node) => {
@@ -107,11 +103,6 @@ export function FileGallery({
                 onDoubleClick={() => onOpen(entry)}
                 onContextMenu={(event) => onContextMenu(entry, event)}
                 onKeyDown={(event) => {
-                  if (event.key === ' ') {
-                    event.preventDefault()
-                    onPreview(entry)
-                    return
-                  }
                   if (onKeyCommand(event, entry)) return
                   if (event.key === 'ArrowRight' || event.key === 'ArrowDown') focusThumb(index + 1, event)
                   else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') focusThumb(index - 1, event)

@@ -20,7 +20,6 @@ export function FileGrid({
   onFocusEntry,
   onSelect,
   onOpen,
-  onPreview,
   onContextMenu,
   onKeyCommand,
   onDragStartEntry,
@@ -28,6 +27,7 @@ export function FileGrid({
   onDragOverTarget,
   onDropTarget,
 }: FileViewProps) {
+  const gridRef = useRef<HTMLUListElement>(null)
   const itemRefs = useRef(new Map<string, HTMLButtonElement>())
   const [dropId, setDropId] = useState<string | null>(null)
 
@@ -40,14 +40,16 @@ export function FileGrid({
   }
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, entry: CloudDriveEntry, index: number) => {
-    if (event.key === ' ') {
-      event.preventDefault()
-      onPreview(entry)
-      return
-    }
     if (onKeyCommand(event, entry)) return
-    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') focusAt(index + 1, event)
-    else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') focusAt(index - 1, event)
+    // The browser resolves auto-fill into concrete track sizes. Reading those tracks keeps vertical
+    // movement on the same visual column when the icon size or viewport changes the column count.
+    const columns = gridRef.current
+      ? getComputedStyle(gridRef.current).gridTemplateColumns.split(/\s+/).filter(Boolean).length
+      : 1
+    if (event.key === 'ArrowRight') focusAt(Math.min(index + 1, entries.length - 1), event)
+    else if (event.key === 'ArrowLeft') focusAt(Math.max(index - 1, 0), event)
+    else if (event.key === 'ArrowDown') focusAt(Math.min(index + Math.max(columns, 1), entries.length - 1), event)
+    else if (event.key === 'ArrowUp') focusAt(Math.max(index - Math.max(columns, 1), 0), event)
     else if (event.key === 'Home') focusAt(0, event)
     else if (event.key === 'End') focusAt(entries.length - 1, event)
   }
@@ -58,7 +60,7 @@ export function FileGrid({
   }
 
   return (
-    <ul role="list" className="cd-grid m-0 list-none p-2">
+    <ul ref={gridRef} role="list" className="cd-grid m-0 list-none p-2">
       {entries.map((entry, index) => {
         const isSelected = selected.has(entry.id)
         const tabIndex = focusedId ? (focusedId === entry.id ? 0 : -1) : index === 0 ? 0 : -1
@@ -66,14 +68,16 @@ export function FileGrid({
         return (
           <li key={entry.id} className="relative min-w-0">
             {showCheckboxes && (
-              <input
-                type="checkbox"
-                className="cd-checkbox cd-grid-check"
-                checked={isSelected}
-                aria-label={entry.name}
-                onClick={(event) => event.stopPropagation()}
-                onChange={() => onSelect(entry, 'toggle')}
-              />
+              <label className="absolute left-1 top-1 z-[var(--z-sticky)] flex size-9 items-center justify-center">
+                <input
+                  type="checkbox"
+                  className="cd-checkbox"
+                  checked={isSelected}
+                  aria-label={entry.name}
+                  onClick={(event) => event.stopPropagation()}
+                  onChange={() => onSelect(entry, 'toggle')}
+                />
+              </label>
             )}
             <button
               ref={(node) => {

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { CloudDriveEntry } from '@shared/clouddrive/model'
 import { initI18n } from '../../../lib/i18n'
 import { renderElement, type RenderedElement } from '../../../lib/test-render'
 import type { FileActions, FileListChange } from './useFileActions'
@@ -48,10 +49,12 @@ describe('useFileActions partial transfers', () => {
     const changes: FileListChange[] = []
     const refresh = vi.fn()
     view = renderElement(createElement(Harness, { changes, refresh }))
-    await act(async () => { await actions!.move(['ok', 'bad'], '/target') })
+    let completed = true
+    await act(async () => { completed = await actions!.move(['ok', 'bad'], '/target') })
+    expect(completed).toBe(false)
     expect(changes).toEqual([{ type: 'remove', ids: ['ok'] }])
     expect(refresh).toHaveBeenCalledOnce()
-    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ tone: 'danger' }))
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ tone: 'danger', description: expect.stringContaining('bad') }))
   })
 
   it('forwards the selected destination mount for cross-mount copy', async () => {
@@ -64,7 +67,19 @@ describe('useFileActions partial transfers', () => {
   it('reports restored count rather than requesting count after partial restore', async () => {
     api.restore.mockResolvedValue({ results: [{ id: 'ok', ok: true }, { id: 'bad', ok: false, error: 'not_found' }] })
     view = renderElement(createElement(Harness, { changes: [], refresh: vi.fn() }))
-    await act(async () => { await actions!.restore(['ok', 'bad']) })
-    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ tone: 'danger' }))
+    let completed = true
+    await act(async () => { completed = await actions!.restore(['ok', 'bad']) })
+    expect(completed).toBe(false)
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ tone: 'danger', description: expect.stringContaining('bad') }))
+  })
+
+  it('names the failed items in a partial cross-mount copy', async () => {
+    api.copy.mockResolvedValue({ results: [{ id: 'ok', ok: true }, { id: 'bad', ok: false, error: 'conflict' }] })
+    view = renderElement(createElement(Harness, { changes: [], refresh: vi.fn() }))
+    const entries = [{ id: 'bad', name: 'report.txt' }, { id: 'ok', name: 'done.txt' }] as CloudDriveEntry[]
+    let completed = true
+    await act(async () => { completed = await actions!.copy(['ok', 'bad'], '/', 'archive', entries) })
+    expect(completed).toBe(false)
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ tone: 'danger', description: expect.stringContaining('report.txt') }))
   })
 })

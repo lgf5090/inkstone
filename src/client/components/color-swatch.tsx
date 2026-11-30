@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { AriaRole, ReactNode } from 'react'
 import { Check } from 'lucide-react'
 import { cn } from '../lib/cn'
 
@@ -47,6 +47,7 @@ export function Swatch({
   checkClassName = 'text-white',
   noColorBackground = true,
   className,
+  role,
 }: {
   /** The colour to paint; `null` is the "no colour" slot, which shows `icon` instead. */
   color: string | null
@@ -65,11 +66,12 @@ export function Swatch({
   /** Whether the "no colour" slot is filled with the base background even when it is active. */
   noColorBackground?: boolean
   className?: string
+  role?: AriaRole
 }) {
   const noColor = color === null
   const format = variant === 'format'
   const box = SWATCH_SIZES[size]
-  return (<button type="button" aria-label={label} title={label} aria-pressed={active} onMouseDown={format ? event => event.preventDefault() : undefined} onClick={onPick} className={cn('flex', box.box, 'items-center justify-center transition-transform hover:scale-110', format ? 'rounded-[var(--r-sm)] border border-[var(--border-subtle)]' : 'rounded-full', noColor && 'border', noColor && noColorBackground && 'bg-[var(--bg-base)]', noColor && (active
+  return (<button type="button" role={role} aria-label={label} title={label} aria-pressed={active} onMouseDown={format ? event => event.preventDefault() : undefined} onClick={onPick} className={cn('flex', box.box, 'items-center justify-center transition-transform hover:scale-110', format ? 'rounded-[var(--r-sm)] border border-[var(--border-subtle)]' : 'rounded-full', noColor && 'border', noColor && noColorBackground && 'bg-[var(--bg-base)]', noColor && (active
       ? 'border-[var(--accent)] text-[var(--accent)] ring-2 ring-[var(--accent-ring)]'
       : 'border-[var(--border-default)] text-[var(--text-quaternary)] hover:text-[var(--text-secondary)]'), !noColor && active && (format
       ? 'ring-2 ring-[var(--accent-ring)] ring-offset-1 ring-offset-[var(--bg-overlay)]'

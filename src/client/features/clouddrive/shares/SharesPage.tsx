@@ -78,6 +78,8 @@ export function SharesPage() {
   const [editing, setEditing] = useState<Share | null>(null)
   const [statsFor, setStatsFor] = useState<Share | null>(null)
   const [stats, setStats] = useState<{ days: { date: string; views: number; downloads: number; bytes: number }[]; visitors: number } | null>(null)
+  const [statsStatus, setStatsStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
+  const [statsAttempt, setStatsAttempt] = useState(0)
   const [form, setForm] = useState<EditForm>(EMPTY_FORM)
   const [busy, setBusy] = useState(false)
 
@@ -136,6 +138,25 @@ export function SharesPage() {
   }
   useEffect(() => { void load() }, [refreshKey])
 
+  useEffect(() => {
+    if (!statsFor) {
+      setStatsStatus('idle')
+      setStats(null)
+      return
+    }
+    let active = true
+    setStatsStatus('loading')
+    setStats(null)
+    void clouddriveApi.shareStats(statsFor.slug).then((result) => {
+      if (!active) return
+      setStats(result)
+      setStatsStatus('ready')
+    }).catch(() => {
+      if (active) setStatsStatus('error')
+    })
+    return () => { active = false }
+  }, [statsFor, statsAttempt])
+
   return (
     <div className="flex h-full min-h-0 flex-col p-4">
       <div className="mb-3 flex items-center gap-2">
@@ -171,11 +192,7 @@ export function SharesPage() {
                 {isClosed(share) ? t('clouddrive.share.filter_revoked') : isExpired(share) ? t('clouddrive.share.filter_expired') : share.expiresAt === null ? t('clouddrive.share.filter_active') : `${t('clouddrive.share.filter_active')} · ${new Date(share.expiresAt).toLocaleString()}`}
               </span>
               <IconButton label={t('clouddrive.share.edit')} onClick={() => openEdit(share)}><Edit3 size={13} /></IconButton>
-              <IconButton label={t('clouddrive.share.stats')} onClick={() => {
-                setStatsFor(share)
-                setStats(null)
-                void clouddriveApi.shareStats(share.slug).then(setStats).catch(() => toast({ title: t('clouddrive.toast.failed'), tone: 'danger' }))
-              }}><BarChart3 size={13} /></IconButton>
+              <IconButton label={t('clouddrive.share.stats')} onClick={() => setStatsFor(share)}><BarChart3 size={13} /></IconButton>
               <a className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]" href={share.url} target="_blank" rel="noreferrer" aria-label={t('clouddrive.action.open')}><ExternalLink size={13} /></a>
               <IconButton label={t('clouddrive.share.qr')} onClick={() => setQr(share)}><QrCode size={13} /></IconButton>
               <IconButton label={t('clouddrive.share.copy')} onClick={() => void copyText(new URL(share.url, window.location.origin).toString()).then((ok) => toast({ title: ok ? t('clouddrive.toast.copied_link') : t('clouddrive.toast.failed'), tone: ok ? 'default' : 'danger' }))}><Link2 size={13} /></IconButton>
@@ -201,11 +218,18 @@ export function SharesPage() {
         width={520}
         dismissible
       >
-        {stats === null ? (
-          <div className="flex items-center gap-2 py-4 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+        {statsStatus === 'loading' && (
+          <div role="status" className="flex items-center gap-2 py-4 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
             <Spinner size={16} /> {t('clouddrive.loading')}
           </div>
-        ) : stats.days.length === 0 ? (
+        )}
+        {statsStatus === 'error' && (
+          <div role="alert" className="flex flex-col items-center gap-2 py-4 text-center">
+            <p className="text-[length:var(--text-12)] text-[var(--danger)]">{t('clouddrive.failed')}</p>
+            <Button size="sm" variant="secondary" onClick={() => setStatsAttempt((attempt) => attempt + 1)}>{t('clouddrive.retry')}</Button>
+          </div>
+        )}
+        {statsStatus === 'ready' && stats !== null && (stats.days.length === 0 ? (
           <p className="py-4 text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('clouddrive.share.stats_empty')}</p>
         ) : (
           <div className="flex flex-col gap-2">
@@ -234,7 +258,7 @@ export function SharesPage() {
               </tbody>
             </table>
           </div>
-        )}
+        ))}
       </Modal>
       <Modal
         open={editing !== null}

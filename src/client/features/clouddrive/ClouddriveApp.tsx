@@ -46,6 +46,7 @@ import { parsePreviewRules } from '@shared/clouddrive/settings'
 import { cloudDrivePreviewPolicy } from './preview-policy'
 import { cloudDriveCssVars } from './prefs'
 import { useCloudDriveStore } from './store'
+import { AdminForbidden } from './admin/shared'
 import { FilesPage } from './files/FilesPage'
 import './clouddrive.css'
 
@@ -207,6 +208,7 @@ export function ClouddriveApp() {
   }
 
   const owner = user?.role === 'owner' || bootstrap.user.role === 'owner'
+  const ownerOnlyPage = MANAGE.some((item) => item.page === address.page && item.ownerOnly)
   const mounts = bootstrap.mounts.filter((mount) => mount.enabled)
   const activeMount = bootstrap.mounts.find((mount) => mount.id === address.mountId)
   const navigate = (path: string) => navigateToPath(path)
@@ -258,7 +260,8 @@ export function ClouddriveApp() {
         </header>
         <main className="min-h-0 flex-1 overflow-auto">
           <Suspense fallback={<PageLoading />}>
-          {address.page === 'files'
+          {ownerOnlyPage && !owner ? <AdminForbidden />
+            : address.page === 'files'
             ? (
                 <FilesPage
                   mountId={address.mountId}

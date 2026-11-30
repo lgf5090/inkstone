@@ -43,13 +43,16 @@ export function useTouchDrag(input: {
   // that tracks the callbacks it actually uses.
   useEffect(() => {
     latest.current = input
-  }, [input.entryOf, input.payloadFor, input.accepts, input.onDrop, input.labelFor])
+  }, [input.entryOf, input.payloadFor, input.accepts, input.onDrop, input.onTap, input.labelFor])
 
   const onPointerDownEntry = useCallback((entry: CloudDriveEntry, event: ReactPointerEvent<HTMLElement>) => {
     if (event.pointerType === 'mouse' || !event.isPrimary || event.button !== 0 || active.current) return
-    // A press that starts on a control belongs to that control: the row checkbox selects, it must not
-    // also pick the row up or open it.
-    if ((event.target as HTMLElement).closest('input, button, a, select, label')) return
+    // The entry root is often a button in grid/gallery views. Only nested controls belong to
+    // themselves; a press on the root or its icon must still start the row gesture.
+    const pressTarget = event.target as HTMLElement
+    if (pressTarget.closest('input, a, select, label, [contenteditable="true"]')) return
+    const button = pressTarget.closest('button')
+    if (button && button !== event.currentTarget) return
     const payload = latest.current.payloadFor(entry)
     if (!payload) return
     // A hoisted handler cannot rely on a narrowing made outside it, so the payload is named once here.

@@ -112,7 +112,7 @@ export function BackupsPage() {
       {backup && (
         <section className="mb-4 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3" aria-labelledby="backup-schedule">
           <h2 id="backup-schedule" className="text-[length:var(--text-13)] font-medium">{t('clouddrive.backups.schedule')}</h2>
-          <p className="mt-1 text-[var(--text-11)] text-[var(--text-tertiary)]">{backup.note}</p>
+          <p className="mt-1 text-[var(--text-11)] text-[var(--text-tertiary)]">{t('clouddrive.backups.schedule_note')}</p>
           <div className="mt-2 flex flex-wrap items-end gap-2">
             <Field label={t('clouddrive.backups.interval')}>
               <Input type="number" min={6} max={720} value={hours} onChange={(event) => setHours(event.target.value)} />
