@@ -144,10 +144,15 @@
 - [x] 可恢复配置回归（config transfer 9 + backup ceiling 7 + MCP 路由 20 用例，exit 0；Chrome 还原知识库/MCP、保持安全设置不变并确认 MCP 停用/ask；截图 `tmp/config-restore-data.png`）
 - [x] 消息分支回归（路由 3 + branch bar 5 + message branches 2 + schema 25，exit 0；Chrome 从源消息打开复制分支并定位成功；截图 `tmp/message-branches-menu.png`）
 - [x] 跨设备研究回归（shared 2 + store 2 + client 17 + schema 25 + 空 catch 守护 1，共 47 用例，exit 0；Chrome 清空本地记录后从服务端恢复、刷新后仍保留并可删除；截图 `tmp/research-sync.png`）
+- [x] SSE 测试解析回归（`363a91242`；`assistant-turn-model` 16 用例、ESLint、测试 TypeScript 全部 exit 0；旧解析器未兼容事件日志新增的 `id:` 行）
+- [x] 全量回归收口（`51ea45b06`；16 文件 / 445 用例、全量 lint、源码/测试 TypeScript 全部 exit 0；修复迁移拆号、租约抢占、坏密钥行、API 拒绝详情、移动端 Tooltip 与测试替身/基线）
 - [x] UI 定向测试（基线 29 文件；修复后 8 文件 / 100 用例，覆盖 composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
 - [x] lint（聊天 ESLint + chat/app Stylelint，exit 0）
 - [x] 构建（Worker/client/blog/music 四阶段，exit 0）
 - [x] 外部浏览器验收（Chrome 1440/375/320px、更多菜单、70/100/150% chatScale；截图在 `tmp/chat-ui-*.png`）
+- [x] 最终静态门禁复跑（源码/测试 TypeScript、全量 ESLint/Stylelint、i18n 27183 键、comments 45271 条、hooks 1833 个 effect、a11y 21 个图标/18 个 progressbar、聊天依赖环 868 文件 0 环，全部 exit 0）
+- [x] 最终生产构建（`npm run build`，exit 0；Worker/client/blog-runtime/music 四阶段分别 transformed 2098/8572/4185/3536 modules，`built in` 7.19s/26.21s/5.18s/3.22s）
+- [x] 最终生产产物外部浏览器验收（Wrangler `--local` + Chrome 158：Quick Ask 参数消费、Canvas 安全预览声明、`Output plan.md` 实际下载且正文一致、375/320px 无横向溢出且 composer 可见；运行异常 0；截图 `tmp/product-quick-ask.png`、`tmp/product-artifact-download.png`、`tmp/product-mobile-375.png`、`tmp/product-mobile-320.png`）
 
 ---
 
@@ -169,6 +174,7 @@ Inkstone 聊天的**功能广度已经超过常见自托管笔记应用**，核�
 5. **agents.md 符合性是“部分符合”**：安全、语义控件、设计令牌、错误三态和测试基础较好；但全局草稿状态导致跨会话污染、11 组工具运行时循环依赖、3 节点前端 SCC、聊天公共入口只导出 `AssistantDock` 而深路径仍存在、超大模块职责过载、远端输入边界不足、删除/备份不完整。主线已接入 ESLint/Stylelint，`gates` 含 lint，`gates:full` 才含单测和构建；不能再用“项目没有 lint”的旧结论。
 6. **UI 结论**：基础视觉体系和共享交互组件成熟，桌面/移动主流程均有测试；但窄屏顶栏、逐键 live region、多模型自动滚动、保存失败丢草稿、搜索失败旧结果、滑块请求风暴是确认问题。当前对话 Browser 面板不可用，未伪造新截图，视觉结论需按第 7 节“待真机验证”补验。
 7. **产品优先级**：先修正确性与安全，再补“可恢复备份、后台续跑/跨设备研究、分支数据模型、搜索质量、安全产物与数据产出”。多人实时共编、离线本地模型、computer use、视频生成、模型市场不建议现阶段投入；只读浏览器 Agent 与 Pyodide 数据工具仅作后续评估。
+8. **整改后状态**：C-01~C-20、S-01~S-09、F-01~F-08、UI-01~UI-12、P-01~P-08 均已实现、提交并补入第 0 节台账；最终静态门禁、生产构建与外部浏览器验收见第 9 节。未宣称完成真实读屏/物理移动设备/完整供应链审计，边界保持显式。
 
 ---
 
@@ -421,6 +427,8 @@ Inkstone 聊天的**功能广度已经超过常见自托管笔记应用**，核�
 
 ## 8. agents.md 符合性评分
 
+> 本节保留审计起点的评分与证据，用于说明“为什么立项”；整改后的当前验证结果以第 0.6 节和第 9 节为准。
+
 | 条款 | 评价 | 依据 |
 |---|---|---|
 | 安全与隐私 | **部分符合** | 认证、租户、加密、净化、SSRF、分享、审批存在；S-01~S-05、删除/备份残留、Key step-up 与提示注入出口未满足最小化要求 |
@@ -440,31 +448,41 @@ Inkstone 聊天的**功能广度已经超过常见自托管笔记应用**，核�
 
 ---
 
-## 9. 验证结果
+## 9. 验证结果（整改后）
 
-### 9.1 已实际通过
+> 第 1~8 节保留审计起点的结论与评分；本节记录 `fix/chat-reliability-ui` 当前 HEAD 的最终验收，不把历史失败或未执行项目写成通过。
 
-- `npm run typecheck`
-- `npm run typecheck:tests`
-- `npm run i18n:check`：26434 个英文键，中英文资源完整且全部被引用
-- `npm run comments:check`：44936 条批准注释，无其他代码注释
-- `npm run hooks:check`：1722 个 effect 均声明依赖
-- `npm run a11y:check`：20 个命名图标、15 个 progressbar 通过当前窄规则
-- 聊天定向 lint：`eslint src/client/features/chat` 与 `stylelint src/client/styles/chat.css src/client/styles/app.css` 通过；全量 `npm run lint` 因当前工作区耗时异常未完成，不记为通过
+### 9.1 静态门禁与构建
+
+- 源码 TypeScript：`tsc -b tsconfig.client.json tsconfig.worker.json tsconfig.node.json`，exit 0。
+- 测试 TypeScript：`tsc -b tsconfig.tests.json`，exit 0。
+- 全量 ESLint 与 Stylelint：exit 0。
+- i18n：27183 个英文键，中英文资源完整且全部被引用，exit 0。
+- comments：45271 条批准注释，无其他代码注释，exit 0。
+- hooks：1833 个 effect 均声明依赖，exit 0。
+- a11y：21 个命名图标、18 个 progressbar 通过当前窄规则，exit 0。
+- 聊天依赖环：868 个文件、0 个环，exit 0；工具/MCP/note-refs/todo-address 共 71 条定向用例通过，并已用植入环证明门禁会红。
+- `npm run build`：exit 0。Worker、client、blog-runtime、music 四个 Vite 阶段分别 transformed 2098/8572/4185/3536 modules，`built in` 7.19s/26.21s/5.18s/3.22s。
 
 ### 9.2 全量与定向验证
 
-- 全量 Vitest：**未通过**。2162 个文件中 2151 passed、10 failed、1 skipped；13 条断言失败，耗时 1294.59s。
-- 失败文件：`export-hardening`、`reading-note`、`rewrite-drain`、`settings-search`、`subscriptions-calendar`、`test-env-bindings`、`todo-sync-delta`、`webssh-schema`、`command/registry`、`omnisearch/history`。
-- 没有 `src/client/features/chat/**` 或 `tests/assistant-*.test.ts` 失败；`settings-search`、`test-env-bindings`、`webssh-schema`、`command/registry` 与并行 notes/webhooks 未提交改动明显相关，其余需单独归因，不能算作聊天回归。
-- 聊天/安全定向复跑：**19 个文件、399 条用例全部通过**，耗时 84.45s。覆盖 stream isolation、分页、会话搜索、临时聊天、模型保存、分支条、移动导航、上下文环、文件空间、租约、assistant routes、导入、工具策略、SSRF、附件围栏、分享范围、分层与聊天令牌。
-- UI/交互定向复跑：**12 个文件、89 条用例全部通过**，耗时 149.11s。覆盖 composer a11y、触控目标、移动底栏、Canvas 抽屉/焦点、菜单焦点、设置 tab、加载失败、附件查看器、离屏 transcript、线程查找。
-- `npm run build`：**通过**。日志中 inkstone Worker、client、blog-runtime、music 四个 Vite 阶段均输出 `built in`，无构建错误；后台退出通知未到达，但构建进程已正常结束。
-- 构建产物观察：助手懒加载 chunk 约 108.22 kB（gzip 27.70 kB），Worker 主 chunk 约 702.69 kB（gzip 193.75 kB）；oauth、notes、github-limiter 等大包仍属独立懒加载路径，不能仅按 unpacked 体积判定首屏成本。
-- 真实浏览器桌面/移动交互、读屏、对比度、负载/安全渗透：**未完成**。内置 Browser 面板不可用，未能生成当前构建新截图；用户桌面截图与历史 CDP 证据仅作背景，不能替代本轮真机验收。
-- `npm audit`/完整依赖审计：未运行。
+- 最终全量 Vitest：三组 `--maxWorkers=1` 分片因 60 分钟上限被中止，不能记为通过；日志暴露的 14 条回归已修复，16 个相关文件 / 445 条用例复跑全部通过。合入主链 `test` 后将以单次全量运行重新验收。
+- 聊天/安全/UI 定向回归已在各任务提交前逐项通过，累计覆盖 assistant routes 263、stream lifecycle 12、client replay 3、schema convergence 25、config transfer 9、backup ceiling 7、research client 17、artifact rendering 13、tool detail 9、branch bar 5、message branches 2、upload gate 8、unreadable attachment 9、model target 15、audio accept 6 等；完整任务级证据见第 0.6 节。
+- 全量运行使用 Node 24.15.0 与 `NODE_OPTIONS=--localstorage-file=/tmp/inkstone-ls`；三组均使用 `--maxWorkers=1`，避免把本机并发资源耗尽造成的超时记成测试失败。
 
-> 并行工作区在测试期间推进了 HEAD，且全量耗时远超历史基线；因此全量结果只能作为“当前工作区快照”。聊天定向复跑用于确认聊天结论，不能把全量失败静默读成通过。
+### 9.3 最终生产产物外部浏览器验收
+
+- 使用 `wrangler dev --local --config dist/inkstone/wrangler.json --port 5237` 启动最终构建产物，外置 Chrome 158 通过 CDP 验证；本地模式的 AI binding 为 `not supported`，本轮不调用真实模型，不将该限制写成模型链路通过。
+- Quick Ask：从 `/?quickAsk=1` 打开面板，面板可见且查询参数被消费，截图 `tmp/product-quick-ask.png`。
+- Canvas：Markdown Preview 可见“仅预览 Markdown，不执行 HTML 或 React”声明；点击下载实际得到 `Output plan.md`，Blob 正文与源 Markdown 完全一致；桌面无横向溢出，截图 `tmp/product-artifact-download.png`。
+- 响应式：375×812 与 320×720 下会话标题、composer 和底部操作均可见，`scrollWidth === innerWidth`，无横向溢出，截图 `tmp/product-mobile-375.png`、`tmp/product-mobile-320.png`。
+- 运行异常：CDP `Runtime.exceptionThrown` 为 0；脚本 exit 0。
+
+### 9.4 未执行边界
+
+- `npm audit`/完整供应链审计：未运行。
+- 真实读屏、WCAG AA 全量取像素、物理移动设备/虚拟键盘/IME：未完成；当前 a11y 门禁与 Chrome 布局验收不能替代这些项目。
+- 真实模型供应商、MCP 远端服务、WebPush 物理设备与生产 D1：未在最终冒烟中调用；相关协议与故障路径由自动测试覆盖。
 
 ---
 
