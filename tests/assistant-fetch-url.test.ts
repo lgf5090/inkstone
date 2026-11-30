@@ -16,7 +16,7 @@ import type { Env } from '../src/worker/env'
 const store = { userId: 'user-1' } as unknown as AssistantStore
 const env = {} as unknown as Env
 
-function context(): ToolContext {
+function context(allowedUrls: readonly string[] = []): ToolContext {
   return {
     store,
     env,
@@ -31,6 +31,7 @@ function context(): ToolContext {
     memoryScope: { projectId: null },
     automations: {} as ToolContext['automations'],
     noteScope: async () => ({ restricted: false, folderIds: new Set(), tagIds: new Set(), noteIds: new Set() }),
+    allowedUrls: new Set(allowedUrls),
   }
 }
 
@@ -43,6 +44,14 @@ function serve(body: string, init: { status?: number, type?: string, headers?: R
   return fetchMock
 }
 
+async function fetchUrl(args: Record<string, unknown>): Promise<unknown> {
+  const ctx = context([String(args.url)])
+  const executor = new ToolExecutor(ctx, { maxToolCalls: 8 })
+  const definition = executor.available().find((entry) => entry.name === 'fetch_url')
+  if (!definition || !('run' in definition)) throw new Error('fetch_url is not available')
+  return await definition.run(args, ctx)
+}
+
 afterEach(() => vi.unstubAllGlobals())
 
 describe('fetch_url', () => {
@@ -50,8 +59,7 @@ describe('fetch_url', () => {
     serve(`<html><head><title>The Harbour</title><style>p{color:red}</style></head>
       <body><script>alert('no')</script><h1>Harbour</h1><p>The tide table is pinned &amp; kept above the door.</p>
       <p>Second paragraph.</p></body></html>`)
-    const result = await new ToolExecutor(context(), { maxToolCalls: 8 })
-      .execute('fetch_url', { url: 'https://example.com/harbour' }, 'call-1') as Record<string, unknown>
+    const result = await fetchUrl({ url: 'https://example.com/harbour' }) as Record<string, unknown>
 
     expect(result.title).toBe('The Harbour')
     expect(result.url).toBe('https://example.com/harbour')
@@ -64,23 +72,20 @@ describe('fetch_url', () => {
 
   it('refuses a private address before any request goes out', async () => {
     const fetchMock = serve('secret')
-    await expect(new ToolExecutor(context(), { maxToolCalls: 8 })
-      .execute('fetch_url', { url: 'http://127.0.0.1:8080/admin' }, 'call-1'))
+    await expect(fetchUrl({ url: 'http://127.0.0.1:8080/admin' }))
       .rejects.toThrow(/public/i)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('refuses to follow a redirect, which is how a public address becomes a private one', async () => {
     serve('', { status: 302, headers: { location: 'http://127.0.0.1/admin' } })
-    await expect(new ToolExecutor(context(), { maxToolCalls: 8 })
-      .execute('fetch_url', { url: 'https://example.com/go' }, 'call-1'))
+    await expect(fetchUrl({ url: 'https://example.com/go' }))
       .rejects.toThrow(/redirect/i)
   })
 
   it('refuses a page whose type it cannot read', async () => {
     serve('binary', { type: 'application/octet-stream' })
-    await expect(new ToolExecutor(context(), { maxToolCalls: 8 })
-      .execute('fetch_url', { url: 'https://example.com/blob' }, 'call-1'))
+    await expect(fetchUrl({ url: 'https://example.com/blob' }))
       .rejects.toThrow(/not a page/i)
   })
 
@@ -89,8 +94,7 @@ describe('fetch_url', () => {
     vi.stubGlobal('fetch', vi.fn((_url: unknown, init: RequestInit) => new Promise((_resolve, reject) => {
       init.signal?.addEventListener('abort', () => reject(new Error('aborted')))
     })))
-    const pending = new ToolExecutor(context(), { maxToolCalls: 8 })
-      .execute('fetch_url', { url: 'https://example.com/slow' }, 'call-1')
+    const pending = fetchUrl({ url: 'https://example.com/slow' })
       .catch((error: unknown) => error)
     await vi.advanceTimersByTimeAsync(15_000)
     const settled = await pending

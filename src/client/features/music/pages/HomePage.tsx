@@ -321,7 +321,7 @@ export function HomePage(): ReactElement {
           />
           <Button
             variant="ghost"
-            className="h-auto w-full justify-start gap-[var(--sp-3)] rounded-[var(--r-lg)] border border-[var(--border)] bg-[var(--bg-surface)] px-[var(--sp-3)] py-[var(--sp-3)] text-left hover:bg-[var(--bg-hover)] [&>span]:min-w-0 [&>span]:flex-1"
+            className="h-auto w-full justify-start gap-[var(--sp-3)] rounded-[var(--r-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--sp-3)] py-[var(--sp-3)] text-left hover:bg-[var(--bg-hover)] [&>span]:min-w-0 [&>span]:flex-1"
             onClick={() => {
               void useMusicPlayer.getState().playTrack(resume.track, {
                 autoplay: true,

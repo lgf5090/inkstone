@@ -9199,6 +9199,7 @@ const allowed = new Map([
     "/**\n * The player: queue, transport state and the bridge to the audio elements.\n *\n * The store never touches an `<audio>` node directly. It asks `musicAudioEngine` to load, pause, seek\n * and change volume, and listens to the engine's events for what actually happened. That split is\n * what lets the whole transport be tested without sound, and what keeps a StrictMode remount from\n * creating a second element.\n *\n * Queue arithmetic lives in `player/queue.ts`; this file only applies its answers and sequences the\n * effects (load, persist, media session).\n */",
     "// Scrobbling is a best-effort background write. A refused or offline request must never stop",
     "// playback; events accepted by the server remain visible in settings with their delivery status.",
+    "// pagehide is the last reliable chance to record a partial listen without prompting.",
   ]],
   ["src/client/features/music/store/settings.ts", [
     "/**\n * The music app's preferences, split by who owns them.\n *\n * `local` is this device: volume, mute, playback mode and rate, the equalizer curve and how lyrics\n * look. It is written to localStorage on every change, because losing a volume setting after a\n * reload is a worse trade than an occasional write.\n *\n * `server` is the account's music settings row, read and written through `/api/music/settings` with\n * the same shapes the worker stores. Edits are optimistic and debounced; a failed PUT is rolled back\n * so the panel never shows a setting the account does not have.\n *\n * The endpoints are the planned ones from the port; this module does not implement routes.\n */",
@@ -52205,9 +52206,9 @@ const allowed = new Map([
   ]],
   ["tests/test-env-bindings.test.ts", [
     "/**\n * `as never` on a bindings object erases the checker for that whole argument: the route then reads\n * `DB`, `ASSETS` and `OAUTH_KV` off an object that has none of them, the test passes, and production\n * throws the first day it reaches for one. `tests/doubles/bindings.ts` builds a real `Env` instead,\n * so a route that reads an unwired binding meets a miss, an empty store or a loud error.\n *\n * This file only guards the floor. It counts every assertion whose type is the bare `never` keyword\n * in a top-level `tests/*.ts` file, and fails if that count grows past `AS_NEVER_CAP` or if a file\n * that moved to the factory slips back. The doubles directory is out of scope: it is where the\n * shapes live, including the one `KVNamespace` return the platform's fourteen overloads force open.\n * `as never[]`, which spreads call arguments, is a different hole and is not counted here.\n */",
-    "/** Measured on the day the factory landed. Anything under it is progress; over it is a new cast. */",
     "/** The files that build their `Env` with `testBindings`, so their own casts must stay gone. */",
     "/**\n * Every `expr as never` in one file.\n *\n * Read off the syntax tree, because a comment that mentions the cast is not one — and a plain text\n * search would also catch \"was never\" and \"has never\", which is how this count was first overstated.\n */",
+    "/** Measured after the mainline merge. Anything under it is progress; over it is a new cast. */",
   ]],
   ["tests/throttle-lock-decay.test.ts", [
     "// The per-slug global work budget from shareVerifyThrottleTargets: 60 attempts per ten",

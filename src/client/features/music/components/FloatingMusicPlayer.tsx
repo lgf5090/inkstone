@@ -404,7 +404,7 @@ export function FloatingMusicPlayer(): ReactElement | null {
             </span>
             <span className="music-floating__heading">{musicText('music.floating.title')}</span>
             {listeningRole && (
-              <span className="rounded-full bg-[var(--bg-hover)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)]">
+              <span className="rounded-full bg-[var(--bg-hover)] px-2 py-0.5 text-[length:var(--text-10)] text-[var(--text-secondary)]">
                 {musicText(listeningRole === 'owner' ? 'music.listening.host' : 'music.listening.following')}
               </span>
             )}

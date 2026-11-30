@@ -821,8 +821,10 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     syncMediaSession(get())
   })
 
+  // pagehide is the last reliable chance to record a partial listen without prompting.
+  const finishListenOnPageHide = (): void => finishListen(false)
   if (typeof window !== 'undefined') {
-    window.addEventListener('pagehide', () => finishListen(false))
+    window.addEventListener('pagehide', finishListenOnPageHide)
   }
 
   bindMediaSessionHandlers({

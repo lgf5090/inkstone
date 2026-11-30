@@ -266,7 +266,7 @@ function outputCapAdvice(message: string): string {
     return message.includes('assistant') ? t('assistant.error.raise_account_cap') : t('assistant.error.raise_model_cap');
 }
 
-export function translateAssistantMessage(message: string | null | undefined): string {
+export function translateAssistantMessage(message: string | null | undefined, knownOnly = false): string {
     if (!message || locale === 'en-US' || /[\u3400-\u9fff]/.test(message)) return message ?? '';
     const exact = translateServiceMessage(message, true);
     if (exact !== message) return exact;
@@ -290,7 +290,7 @@ export function translateAssistantMessage(message: string | null | undefined): s
     if (message.startsWith('This account has reached its chat attachment limit')) return t('assistant.error.attachment_quota');
     if (message === 'The current password is incorrect') return t('assistant.error.wrong_password');
     if (message === 'A stored credential could not be decrypted. Enter it again.') return t('assistant.error.credential_unreadable');
-    return t('assistant.error.provider_detail');
+    return knownOnly ? message : t('assistant.error.provider_detail');
 }
 
 export function translateServiceMessage(message: string | null | undefined, knownOnly = false): string {

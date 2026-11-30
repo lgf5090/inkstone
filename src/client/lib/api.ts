@@ -402,6 +402,7 @@ export function routeApiError(status: number, body: unknown, retryAfterMs?: numb
   const code = error?.code ?? 'unknown'
   const fallback = error?.message ?? t('api.request_failed_status', { status })
   const reason = typeof body === 'string' ? body : error?.message
+  const routeReason = assistant ? translateAssistantMessage(reason, true) : reason
   const permissionReason = code === 'github_forbidden' ? acceptedPermissionReason(error?.details) : undefined
   return new ApiError(
     status,
@@ -410,7 +411,7 @@ export function routeApiError(status: number, body: unknown, retryAfterMs?: numb
     error?.details,
     permissionReason
       ? serverReason(permissionReason, undefined)
-      : serverReason(reason || undefined, error?.details, assistant ? translateAssistantMessage : undefined),
+      : serverReason(routeReason || undefined, error?.details, assistant ? (text) => translateAssistantMessage(text, true) : undefined),
     retryAfterMs,
   )
 }

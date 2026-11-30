@@ -483,7 +483,7 @@ describe('importing the same file again', () => {
   it('backfills completion markers for imports that predate tracking', async () => {
     await importFile('again.json', log)
     sqlite.exec('DELETE FROM chat_import_threads')
-    const migration = SCHEMA_MIGRATIONS.find((entry) => entry.version === 511)
+    const migration = SCHEMA_MIGRATIONS.find((entry) => entry.version === 542)
     expect(migration).toBeTruthy()
     for (const statement of migration!.statements) sqlite.exec(statement)
     expect(count('chat_import_threads', READER)).toBe(1)
