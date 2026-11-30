@@ -981,10 +981,6 @@ export function Menu({ anchor, open, onClose, items, align = 'start', width = 20
             if (event.defaultPrevented || isImeComposing(event) || event.ctrlKey || event.metaKey || event.altKey || (event.shiftKey && event.key !== 'Tab'))
                 return;
             const target = event.target instanceof HTMLElement ? event.target : null;
-            // The filter field handles its own keys; a Space typed there is a character, not a press.
-            if (target && searchRef.current?.contains(target))
-                return;
-            const insideSubmenu = Boolean(target && submenuRef.current?.contains(target));
             if (event.key === 'Tab') {
                 event.preventDefault();
                 event.stopPropagation();
@@ -992,6 +988,10 @@ export function Menu({ anchor, open, onClose, items, align = 'start', width = 20
                 queueMicrotask(() => anchorRef?.current?.focus({ preventScroll: true }));
                 return;
             }
+            // The filter field handles its own keys; a Space typed there is a character, not a press.
+            if (target && searchRef.current?.contains(target))
+                return;
+            const insideSubmenu = Boolean(target && submenuRef.current?.contains(target));
             if (insideSubmenu) {
                 const editable = target?.closest('input, textarea, [contenteditable="true"]');
                 if (editable || event.key !== 'ArrowLeft')
