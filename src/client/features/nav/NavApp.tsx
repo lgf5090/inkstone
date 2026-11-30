@@ -1290,6 +1290,7 @@ function NavAppContent() {
         align="end"
         width={210}
         label={t('nav.settings')}
+        className="nav-surface"
       />
       <Menu
         anchor={context.point ?? { x: 0, y: 0 }}
@@ -1298,6 +1299,7 @@ function NavAppContent() {
         items={menuItems}
         width={200}
         label={t('nav.more')}
+        className="nav-surface"
       />
       <Menu
         anchor={categoryMenu?.point ?? { x: 0, y: 0 }}
@@ -1306,6 +1308,7 @@ function NavAppContent() {
         items={categoryMenu ? categoryMenuItemsFor(categoryMenu.category) : []}
         width={220}
         label={t('nav.categories')}
+        className="nav-surface"
       />
     </div>
   )

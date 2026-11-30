@@ -705,7 +705,7 @@ export function paintsOpaqueFill(panel: HTMLElement): boolean {
  */
 const SUBMENU_TIER_STEP = Z_INDEX.submenu - Z_INDEX.pop;
 
-export function Menu({ anchor, open, onClose, items, align = 'start', width = 208, zIndex = Z_INDEX.pop, label = t("overlay.menu"), panelId, container, header, headerHeight = 44, searchable = false, searchPlaceholder = t('overlay.search_menu'), searchActions, }: {
+export function Menu({ anchor, open, onClose, items, align = 'start', width = 208, zIndex = Z_INDEX.pop, label = t("overlay.menu"), panelId, className, container, header, headerHeight = 44, searchable = false, searchPlaceholder = t('overlay.search_menu'), searchActions, }: {
     anchor: RefObject<HTMLElement | null> | {
         x: number;
         y: number;
@@ -719,6 +719,7 @@ export function Menu({ anchor, open, onClose, items, align = 'start', width = 20
     label?: string;
     /** The id a caller already points its trigger's `aria-controls` at. */
     panelId?: string;
+    className?: string;
     /**
      * Where the panel is portalled to. It stays `document.body` unless a surface that owns the screen
      * asks otherwise: a menu left on the body sits outside the dialog that traps the tab order and
@@ -1029,7 +1030,7 @@ export function Menu({ anchor, open, onClose, items, align = 'start', width = 20
     }, [open, visibleItems, cursor, submenu, onClose]);
     if (!open)
         return null;
-    return (<>{createPortal(<div ref={menuRef} {...(panelId ? { id: panelId } : {})} role="menu" aria-label={label} tabIndex={-1} className="anim-pop fixed flex max-h-[420px] flex-col rounded-[var(--r-lg)] border border-[var(--border-default)] bg-[var(--bg-overlay)] p-1 shadow-[var(--shadow-pop)] outline-none" style={{ top: position.top, left: position.left, width: menuWidth, transformOrigin: position.origin, zIndex }}>
+    return (<>{createPortal(<div ref={menuRef} {...(panelId ? { id: panelId } : {})} role="menu" aria-label={label} tabIndex={-1} className={cn('anim-pop fixed flex max-h-[420px] flex-col rounded-[var(--r-lg)] border border-[var(--border-default)] bg-[var(--bg-overlay)] p-1 shadow-[var(--shadow-pop)] outline-none', className)} style={{ top: position.top, left: position.left, width: menuWidth, transformOrigin: position.origin, zIndex }}>
       {header && <div className="shrink-0">{header}</div>}
       {searchable && (<div ref={searchRef} className="relative shrink-0 pb-1">
           <Search size={13} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-[var(--text-quaternary)]"/>

@@ -317,6 +317,15 @@ describe('navigation focus and accessible names', () => {
     expect(useUi.getState().toasts.map((toast) => toast.title)).toContain(t('nav.bulk.partial', { succeeded: 0, failed: 1 }))
   })
 
+  it('marks the card menu as a coarse-pointer nav surface', async () => {
+    mountNavApp([LINK])
+    await flush()
+    click(buttonByLabel(t('nav.more'), document))
+    await flush()
+    const menu = document.querySelector('[role="menu"]')
+    expect(menu?.classList.contains('nav-surface')).toBe(true)
+  })
+
   it('drops a dragged card onto a sidebar category', async () => {
     const update = vi.spyOn(navApi, 'updateLink').mockResolvedValue({ link: LINK })
     mountNavApp([LINK])
