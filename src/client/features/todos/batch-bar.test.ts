@@ -273,8 +273,10 @@ describe('entering selection', () => {
   it('clears the mode with Escape without opening a task', async () => {
     stubBreakpoint(true)
     await render()
+    const first = titleButton(view!.container, 'First')
     act(() => {
-      titleButton(view!.container, 'First').dispatchEvent(
+      first.focus()
+      first.dispatchEvent(
         new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }),
       )
     })
@@ -285,6 +287,7 @@ describe('entering selection', () => {
     })
     expect(batchBar(view!.container)).toBeNull()
     expect(useTodos.getState().editorOpen).toBe(false)
+    expect(document.activeElement).toBe(first)
   })
 })
 

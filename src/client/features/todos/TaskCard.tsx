@@ -723,6 +723,18 @@ export const TaskCard = memo(function TaskCard({ task, lists, bounds, timezone, 
       })
     : []
 
+  const toggleFromCheckbox = async (event: React.MouseEvent<HTMLButtonElement>): Promise<void> => {
+    const card = event.currentTarget.closest('article')
+    const cards = card?.parentElement ? [...card.parentElement.querySelectorAll('article')] : []
+    const index = card ? cards.indexOf(card) : -1
+    const next = cards[index + 1] ?? cards[Math.max(0, index - 1)]
+    await toggle(task)
+    if (card?.isConnected) return
+    const target = next?.querySelector<HTMLElement>('[data-todo-open]')
+      ?? document.querySelector<HTMLElement>('[data-app-frame]')
+    target?.focus({ preventScroll: true })
+  }
+
   return (
     <article
       data-todo-selected={selected ? '' : undefined}
@@ -899,7 +911,7 @@ export const TaskCard = memo(function TaskCard({ task, lists, bounds, timezone, 
           aria-label={owed
             ? t('todo.a11y.mark_done', { title: task.title })
             : t('todo.a11y.mark_open', { title: task.title })}
-          onClick={() => { void toggle(task) }}
+          onClick={(event) => { void toggleFromCheckbox(event) }}
           className="mt-0.5 flex size-11 shrink-0 items-center justify-center rounded-full transition-transform duration-[var(--dur-fast)] active:scale-90 motion-reduce:transform-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] md:size-7"
         >
           <span

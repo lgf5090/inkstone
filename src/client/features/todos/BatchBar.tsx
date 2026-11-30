@@ -11,7 +11,7 @@
  * priorities and its tags — so a batch cannot create a list or a tag in a shape the editor would not.
  */
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Archive, Check, Flag, FolderInput, Star, Tag, Trash2, X } from 'lucide-react'
 import { t } from '../../lib/i18n'
 import { Button, IconButton } from '../../components/primitives'
@@ -32,11 +32,24 @@ export function BatchBar() {
   const batchTasks = useTodos((state) => state.batchTasks)
   const clearSelection = useTodos((state) => state.clearSelection)
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null)
+  const returnFocusRef = useRef<HTMLElement | null>(null)
   const moveRef = useRef<HTMLButtonElement>(null)
   const priorityRef = useRef<HTMLButtonElement>(null)
   const tagRef = useRef<HTMLButtonElement>(null)
 
   const count = selectedIds.size
+  useEffect(() => {
+    if (count > 0) {
+      if (!returnFocusRef.current && document.activeElement instanceof HTMLElement) {
+        returnFocusRef.current = document.activeElement
+      }
+      return
+    }
+    const target = returnFocusRef.current
+    returnFocusRef.current = null
+    if (target?.isConnected) target.focus({ preventScroll: true })
+    else document.querySelector<HTMLElement>('[data-app-frame]')?.focus({ preventScroll: true })
+  }, [count])
   if (!count) return null
 
   const run = (op: TaskBatchOp, value?: string | string[] | null): void => {
