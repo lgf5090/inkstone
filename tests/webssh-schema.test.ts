@@ -149,12 +149,12 @@ describe('the WebSSH tables', () => {
     const versions = SCHEMA_MIGRATIONS.map((migration) => migration.version)
     expect(new Set(versions).size).toBe(versions.length)
     // The project tables append 385–396 after this lane's own block; later migrations add assistant,
-    // email, query indexes, properties, webhooks, task reminders, attachment encryption, CloudDrive remediation, all-day to-dos, calendar reliability, subscription remediation, project collaboration, server-side RSS reading, reader sync/storage, imgbed production hardening, ScriptsHub remediation, navigation reliability/product capabilities and WebSSH secret lifecycle through 520.
-    expect(Math.max(...versions)).toBe(520)
+    // email, query indexes, properties, webhooks, task reminders, attachment encryption, CloudDrive remediation, all-day to-dos, calendar reliability, subscription remediation, project collaboration, server-side RSS reading, reader sync/storage, imgbed production hardening, ScriptsHub remediation, navigation reliability/product capabilities, WebSSH secret lifecycle and Blog remediation through 525.
+    expect(Math.max(...versions)).toBe(525)
     const laneVersions = versions.filter((version) => version >= 298 && version <= 317)
     expect(Math.max(...laneVersions)).toBe(317)
     expect(versions.filter((version) => version === 298)).toHaveLength(1)
-    for (const version of [301, 304, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 340, 350, 360, 380, 381, 382, 383, 384, 511, 520]) {
+    for (const version of [301, 304, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 340, 350, 360, 380, 381, 382, 383, 384, 511, 520, 524, 525]) {
       expect(versions.filter((entry) => entry === version)).toHaveLength(1)
     }
   })

@@ -834,6 +834,7 @@ const LOCAL_OVERLAY_REASON = 'Control, badge or handle layered over content insi
  * stale. Each file says which local surface owns the counter; none is a viewport-fixed app tier.
  */
 const PLAIN_Z_INDEX_BASELINE = new Map<string, { values: Record<string, number>; reason: string }>([
+  ['src/client/features/blog-admin/MediaPanel.tsx', { values: { '10': 1 }, reason: LOCAL_OVERLAY_REASON }],
   ['src/client/features/clouddrive/album/AlbumPage.tsx', { values: { '10': 2 }, reason: LOCAL_STICKY_REASON }],
   ['src/client/features/clouddrive/album/MediaViewer.tsx', { values: { '10': 1 }, reason: LOCAL_OVERLAY_REASON }],
   ['src/client/features/development/api-tester/components/RawViewer.tsx', { values: { '10': 1 }, reason: LOCAL_STICKY_REASON }],
