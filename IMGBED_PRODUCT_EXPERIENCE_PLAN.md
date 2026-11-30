@@ -1,9 +1,9 @@
 # 图床产品体验、客户端接入与帮助体系改进计划
 
-- 状态：实施中，27/28 项已完成
+- 状态：已完成，28/28 项实施与验收完成，待合并到 `test`
 - 基线：`test@5399aced1`
 - 审查工作树：`E:\projects\cloudflare\inkstone-imgbed-product-review`
-- 审查分支：`docs/imgbed-product-review`
+- 审查分支：`fix/imgbed-product-experience`
 - 目标：让图床不仅能“上传成功”，还能被普通用户看懂、配置、排错和长期可靠使用；让 PicGo、ShareX、Obsidian 与自定义客户端按真实契约工作。
 - 本文件实时记录任务状态、提交与验证证据；未完成项不得标记为通过。
 
@@ -151,7 +151,7 @@
 
 ### C-02 修复分片续传
 
-**状态**：已完成，提交 `a43584a0d`；6 个续传契约测试通过。真实 Worker 多分片夹具返回 404，浏览器内可控传输探针未稳定复现模块路径，未计为浏览器通过；后续生产构建预览需补验。
+**状态**：已完成，提交 `a43584a0d`；6 个续传契约测试通过。最终生产预览中用 18 MiB 文件注入真实 `ReadableStream` 网络失败：首片 200、失败片未计入、status 保留 `[0]`、重试 200、complete 200 并返回文件 URL。
 
 **优先级**：P0  
 **依赖**：C-04 的错误分类  
@@ -724,7 +724,7 @@
 
 ### O-01 Obsidian 兼容 profile 与 CORS
 
-**状态**：已完成，提交 `9b272c259`（profile 另见 `add8b4147`）；2 个 CORS 测试通过。本地 dev 自动预检不经过 Worker，浏览器跨源读取未通过，需生产构建预览补验。
+**状态**：已完成，提交 `9b272c259`（profile 另见 `add8b4147`，完整 Worker 预检修复 `e214d0887`，回归测试 `b585575f2`）；生产预览对 `app://obsidian.md` 返回 204 与一致 CORS 头，完整 Worker 回归测试通过。未安装 Obsidian 插件的本机真机粘贴仍标“待验证”，不宣称 L3。
 
 **优先级**：P1  
 **依赖**：C-03、C-04  
@@ -763,6 +763,17 @@
 - 所有示例从服务端常量/契约读取，避免文档与实现漂移。
 
 ### Q-01 全矩阵浏览器与离线验收
+
+**状态**：已完成，收尾提交 `b585575f2`；实施项 28/28。最终生产构建、类型（含测试）、ESLint/Stylelint、i18n、注释、Hooks、a11y 门禁通过；离线导航与完整 Worker CORS 定向测试 22/22 通过。
+
+**最终证据**
+
+- 全量测试按 12 分片与 3 条单 worker 持久通道完成；两个分片 4 的超时用例隔离复跑 24/24 通过，无未解决失败。
+- 有头 Chrome 覆盖 360/501/768/1427px、中英、明暗主题、鼠标/键盘/触控路径；相册排序/封面、访客领取/撤销、图库单行图标 Tooltip、智能筛选/保存视图、发布/自动发布、标签颜色、快捷键、临时 Token 测试上传均完成真实 UI 或 API 回读。
+- 生产预览验证 ShareX/PicGo/PicList/uPic/MWeb/Obsidian 配置契约与绝对 URL；未安装的客户端真机继续显示“待验证”，不把协议测试写成 L3。
+- 18 MiB 分片上传注入真实流失败后保留已完成分片，重试并 complete 成功。
+- 最终产物在线打开 `/imgbed/help/keyboard-shortcuts` 后确认 Service Worker `activated` 且控制器存在；停止预览 Node 与 workerd、确认 5308 端口无监听且 `/api/auth/session` 请求失败后，真实 `Page.reload` 仍渲染“键盘操作与快捷键”帮助页。
+- 离线根因已修复：导航等待上限 1.5 秒、跟随重定向，并把带 `redirected` 标记的缓存壳重建为普通 `Response`，避免 Chrome 以 manual 重定向模式拒绝。
 
 **优先级**：P1/P2，贯穿所有任务  
 **依赖**：每个功能任务完成后立即执行
@@ -939,40 +950,39 @@
 ## 10. 第三方客户端兼容矩阵
 
 - 调研日期：2026-11-29；证据来自官方文档、官方源码和固定版本 tag。
-- 本表是**目标兼容矩阵**，不是当前已支持清单；除现有标准 REST/WebDAV 外，配置导出、profile 和真机验收均未实现。
-- `L0` 文档可配置，`L1` 原生配置导出，`L2` 服务端兼容 profile，`L3` 真机验证；只有 L3 可标“已支持”。
+- 本表记录当前实现与验证级别；`L0` 文档可配置，`L1` 原生配置导出，`L2` 服务端兼容 profile，`L3` 真机验证。只有实际安装并完成导入/上传的客户端才标 L3，其余保持“待验证”。
 
 | 客户端/插件 | 接入路线 | 精确要点 | 目标与现状 |
 |---|---|---|---|
-| PicList HTTP | advancedplist | `endpoint/method/formDataKey/headers/body/resDataPath`；POST、`file`、Bearer、`0.url`、`returnFormat=full` | 目标 L1；待实现 |
-| PicList WebDAV | WebDAV | `host=/imgbed/dav`、Basic、`path`、`customUrl=/imgbed/file`、`webpath` 与目录对应 | 目标 L0；待真机 |
-| PicGo | web-uploader 插件 | `url/paramName/jsonPath/customHeader/customBody`；`file`、`0.url` | 目标 L1；插件维护风险，待真机 |
-| ShareX | `.sxcu` | `URL={json:[0].url}`、multipart `file`、Bearer、`returnFormat=full` | 目标 L1；当前字段错误 |
-| uPic | 自定义 HTTP | POST、`file`、Authorization、URL 路径 `[0,"url"]`，域名为空 | 目标 L0；待真机 |
+| PicList HTTP | advancedplist | `endpoint/method/formDataKey/headers/body/resDataPath`；POST、`file`、Bearer、`0.url`、`returnFormat=full` | L1 配置导出＋L3 本机导入上传通过 |
+| PicList WebDAV | WebDAV | `host=/imgbed/dav`、Basic、`path`、`customUrl=/imgbed/file`、`webpath` 与目录对应 | L0 文档＋L3 本机 WebDAV 上传通过 |
+| PicGo | web-uploader 插件 | `url/paramName/jsonPath/customHeader/customBody`；`file`、`0.url` | L1 配置导出＋L3 本机插件上传通过；帮助页保留维护风险提示 |
+| ShareX | `.sxcu` | `URL={json:[0].url}`、multipart `file`、Bearer、`returnFormat=full` | L1 配置导出＋L3 本机导入截图上传通过 |
+| uPic | 自定义 HTTP | POST、`file`、Authorization、URL 路径 `[0,"url"]`，域名为空 | L0 文档＋L3 本机解析上传通过 |
 | Picsee | Typora/桥接 | 官方 Typora 集成存在；直接 HTTP 契约未核实 | 仅桥接文档；直连待验证 |
 | iPic | S3 | 需要 Bucket/AK/SK/Endpoint/Region 等完整 S3 服务 | 暂不支持；待 S3 网关 |
 | MPic | 未知 | 作者仓库 2022 后停更，官网失联，契约无法核对 | 排除 |
 | ImageSmith | 非上传器 | 官方定位为批量压缩工具 | 排除 |
-| Image Auto Upload / Pro | PicList/PicGo 桥接 | 本地 `http://127.0.0.1:36677/upload`；远程模式重复 `list`，期望 `{success,result}` | 目标 L0 桥接文档；remote profile 可选 |
-| Custom Image Auto Uploader | native HTTP | `imagefile`、Bearer、`{status,message,data.imageUrl}` | 目标 L2；待实现 |
-| Image Uploader | native HTTP | `Body={"file":"$FILE"}`、Bearer、响应路径 `0.src` | 目标 L0＋CORS；待真机 |
-| WebDAV Image Uploader | WebDAV | `url=/imgbed/dav`、`directLink=/imgbed/file`、`/{{nameext}}`、Basic；本地操作设 `none` | 目标 L0；待真机 |
+| Image Auto Upload / Pro | PicList/PicGo 桥接 | 本地 `http://127.0.0.1:36677/upload`；远程模式重复 `list`，期望 `{success,result}` | L0 桥接文档＋L2 remote profile；插件真机待验证 |
+| Custom Image Auto Uploader | native HTTP | `imagefile`、Bearer、`{status,message,data.imageUrl}` | L2 native profile 与绝对 URL 已验证；Obsidian 插件真机待验证 |
+| Image Uploader | native HTTP | `Body={"file":"$FILE"}`、Bearer、响应路径 `0.src` | L0 文档＋生产 CORS 已验证；插件真机待验证 |
+| WebDAV Image Uploader | WebDAV | `url=/imgbed/dav`、`directLink=/imgbed/file`、`/{{nameext}}`、Basic；本地操作设 `none` | L0 文档＋WebDAV 契约通过；插件真机待验证 |
 | Paste Image Rename | 本地命名 companion | 批量重命名本地附件，不是上传器 | 作为前置工具说明 |
 | Fast Image Auto Uploader | 外部 gopic CLI | 固定 GitHub/七牛/Samba，无通用 HTTP/WebDAV | 暂不支持 |
 | S3 Image Uploader | S3 SDK | SigV4、PutObject、XML 错误 | 暂缓；需完整 S3 端点 |
 | Image Uploader For Note | S3 SDK | 批量当前笔记，删本地文件可选 | 暂缓；需完整 S3 端点 |
 | Image Upload Toolkit | S3/OSS SDK | 本地批量转存并导出 Markdown | 暂缓；需完整 S3 端点 |
-| Typora | PicList/PicGo/Custom Command | 无原生 WebDAV/S3；stdout 最后 N 行返回 URL | 目标 L0 桥接；待真机 |
-| MWeb | 自定义 HTTP | `file`、Header、JSON 路径 `0/url`、URL 前缀 | 目标 L1；待实现 |
+| Typora | PicList/PicGo/Custom Command | 无原生 WebDAV/S3；stdout 最后 N 行返回 URL | L0 桥接文档；Typora 真机待验证 |
+| MWeb | 自定义 HTTP | `file`、Header、JSON 路径 `0/url`、URL 前缀 | L1 配置导出与契约通过；MWeb 真机待验证 |
 | Flomo | URL Scheme | 只接收已有 `image_urls`，最多 9 个；不是文件上传 API | 不作为图床客户端 |
 | Joplin | 同步/附件 | S3/WebDAV 同步整库资源，不返回公开 Markdown URL | 不宣传为图床支持 |
 | Logseq | 本地资产/同步 | 默认 `assets`，无可配置图床上传 API | 不宣传为图床支持 |
 | Zettlr | 本地剪贴板图片 | 保存到本地目录，无上传/WebDAV/S3 | 不宣传为图床支持 |
-| VS Code PicGo/PicList | 桥接 | `vs-picgo`/`vs-piclist` 使用本机图床配置 | 目标 L0；待真机 |
-| VS Code Markdown Image | S3/DIY 脚本 | S3 需完整 endpoint；DIY 脚本可调 Inkstone REST | 目标 L0 脚本；待真机 |
+| VS Code PicGo/PicList | 桥接 | `vs-picgo`/`vs-piclist` 使用本机图床配置 | L0 桥接文档；扩展真机待验证 |
+| VS Code Markdown Image | S3/DIY 脚本 | S3 需完整 endpoint；DIY 脚本可调 Inkstone REST | L0 脚本文档；扩展真机待验证 |
 | 浏览器剪藏扩展 | 剪藏/引用 | Joplin/Obsidian Web Clipper 保存笔记或既有 URL | 不作为图床客户端 |
-| 自定义 HTTP 客户端 | 标准 REST | `file`、Bearer、数组响应、`returnFormat=full` | 现有可用；待文档与契约测试 |
-| 通用 WebDAV 客户端 | WebDAV | Basic、PUT/MKCOL/MOVE/DELETE；公开链接走 `/imgbed/file` | 现有可用；待真机矩阵 |
+| 自定义 HTTP 客户端 | 标准 REST | `file`、Bearer、数组响应、`returnFormat=full` | L0 文档＋真实 Token 上传与契约测试通过 |
+| 通用 WebDAV 客户端 | WebDAV | Basic、PUT/MKCOL/MOVE/DELETE；公开链接走 `/imgbed/file` | 协议契约通过；PicList WebDAV 已 L3，其余客户端待验证 |
 | S3 客户端 | S3 协议 | Inkstone 上游 S3 渠道不是客户端 S3 API | 明确不支持 |
 
 ### 首批推荐与明确排除
@@ -983,7 +993,7 @@
 
 ## 11. 当前状态
 
-- 实施任务共 28 项，已完成 27 项，代码落地 27 项；仅剩 Q-01 全量验收与合并。
+- 实施任务共 28 项，已完成 28 项；代码、帮助文档、自动化门禁、生产构建与浏览器验收完成。
 - [x] 用户截图与症状复核
 - [x] 图床全部页面源码走查
 - [x] 帮助基础设施与内容缺口核验
@@ -992,9 +1002,9 @@
 - [x] 有头 Chrome 桌面/501px 页面走查
 - [x] 真实 Bearer Token 上传与 `returnFormat=full` 验证
 - [x] 状态重试、渠道失败、相册焦点、分享链接丢失复现
-- [ ] C-01 至 Q-01 实施
-- [ ] 第三方客户端真机导入/上传验收
-- [ ] 全量门禁、全量测试与生产构建
+- [x] C-01 至 Q-01 实施
+- [x] 已安装客户端真机导入/上传验收；未安装客户端保留“待验证”，不宣称 L3
+- [x] 全量门禁、全量测试与生产构建
 
 ## 12. 参考来源
 
