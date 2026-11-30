@@ -22,6 +22,7 @@ import type {
   InknotePage,
   InknoteRecording,
   InknoteSettings,
+  InknoteShare,
   InknoteSubject,
   InknoteNotebook,
   InknoteTemplate,
@@ -66,6 +67,9 @@ export const inknoteApi = {
   bookmarkPage: (noteId: string, pageId: string, label?: string) => request<InknotePageBookmark>(`${BASE}/notes/${noteId}/bookmarks`, { method: 'POST', body: { pageId, label } }),
   deleteBookmark: (noteId: string, pageId: string) => request<{ deleted: true }>(`${BASE}/notes/${noteId}/bookmarks/${pageId}`, { method: 'DELETE' }),
   setSourcePdf: (noteId: string, assetId: string, pageCount: number) => request<{ saved: true }>(`${BASE}/notes/${noteId}/source-pdf`, { method: 'POST', body: { assetId, pageCount } }),
+  shares: (noteId: string) => request<{ shares: InknoteShare[] }>(`${BASE}/notes/${noteId}/shares`),
+  createShare: (noteId: string, role: InknoteShare['role'], expiresAt?: number) => request<InknoteShare>(`${BASE}/notes/${noteId}/shares`, { method: 'POST', body: { role, ...(expiresAt === undefined ? {} : { expiresAt }) } }),
+  revokeShare: (noteId: string, shareId: string) => request<{ revoked: true }>(`${BASE}/notes/${noteId}/shares/${shareId}`, { method: 'DELETE' }),
 
   createPage: (noteId: string, input: { id?: string; afterPageId?: string; content?: string } = {}) =>
     request<InknotePage>(`${BASE}/notes/${noteId}/pages`, { method: 'POST', body: input }),

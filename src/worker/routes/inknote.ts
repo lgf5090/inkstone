@@ -29,6 +29,7 @@ import {
   listInknoteNoteLinks,
 } from '../inknote/links'
 import { drainInknoteCleanup, withInknoteAssetLease } from '../inknote/assets'
+import { createInknoteShare, listInknoteShares, revokeInknoteShare } from '../inknote/shares'
 import {
   INKNOTE_PAGE_SIZE_LIMITS,
   InknoteStore,
@@ -284,6 +285,22 @@ inknoteRoutes.post('/notes/:id/bookmarks', async (c) => {
 inknoteRoutes.delete('/notes/:id/bookmarks/:pageId', async (c) => {
   await deleteInknotePageBookmark(c.env.DB, c.get('userId'), requiredId(c.req.param('id'), 'id'), requiredId(c.req.param('pageId'), 'pageId'))
   return c.json({ deleted: true })
+})
+
+inknoteRoutes.get('/notes/:id/shares', async (c) => {
+  return c.json({ shares: await listInknoteShares(c.env.DB, c.get('userId'), requiredId(c.req.param('id'), 'id')) })
+})
+
+inknoteRoutes.post('/notes/:id/shares', async (c) => {
+  const body = await readJson<JsonBody>(c, SMALL_BODY_LIMIT)
+  const share = await createInknoteShare(c.env.DB, c.get('userId'), requiredId(c.req.param('id'), 'id'), body.role, body.expiresAt)
+  return c.json(share, 201)
+})
+
+inknoteRoutes.delete('/notes/:id/shares/:shareId', async (c) => {
+  const revoked = await revokeInknoteShare(c.env.DB, c.get('userId'), requiredId(c.req.param('id'), 'id'), requiredId(c.req.param('shareId'), 'shareId'))
+  if (!revoked) throw ApiError.notFound('Share not found')
+  return c.json({ revoked: true })
 })
 
 inknoteRoutes.post('/notes', async (c) => {

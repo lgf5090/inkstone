@@ -63,6 +63,17 @@ export interface InknoteStroke {
   layer?: string
 }
 
+export type InknoteShareRole = 'view' | 'edit'
+
+export interface InknoteShare {
+  id: string
+  noteId: string
+  role: InknoteShareRole
+  expiresAt: number | null
+  createdAt: number
+  url?: string
+}
+
 export interface InknoteTextBox {
   id: string
   x: number

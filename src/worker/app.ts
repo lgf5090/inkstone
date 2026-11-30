@@ -11,6 +11,7 @@ import { blogAdminRoutes } from './blog/admin-routes'
 import { blogPublicRoutes } from './blog/public-routes'
 import { blogRuntimeRoutes } from './blog/runtime-routes'
 import { inknoteRoutes } from './routes/inknote'
+import { inknotePublicRoutes } from './routes/inknote-public'
 import { inknoteAssetsRoutes } from './routes/inknote-assets'
 import { inknoteSettingsRoutes } from './routes/inknote-settings'
 import { inknoteSnapshotsRoutes } from './routes/inknote-snapshots'
@@ -244,6 +245,7 @@ export function createApp() {
   app.route('/api/notes', notesRoutes)
   app.route('/api/blog/admin', blogAdminRoutes)
   app.route('/api/blog', blogPublicRoutes)
+  app.route('/api/inknote/public', inknotePublicRoutes)
   app.route('/api/inknote', inknoteRoutes)
   app.route('/api/inknote', inknoteAssetsRoutes)
   app.route('/api/inknote', inknoteSettingsRoutes)

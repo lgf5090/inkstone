@@ -117,6 +117,20 @@ export const INKNOTE_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_inknote_note_sources_asset
     ON inknote_note_sources(user_id, asset_id)`,
 
+  `CREATE TABLE IF NOT EXISTS inknote_note_shares (
+    id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    note_id TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    role TEXT NOT NULL CHECK (role IN ('view','edit')),
+    expires_at INTEGER,
+    created_at INTEGER NOT NULL,
+    revoked_at INTEGER,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_inknote_note_shares_note
+    ON inknote_note_shares(user_id, note_id, created_at DESC, id)`,
+
   `CREATE TABLE IF NOT EXISTS inknote_pages (
     user_id TEXT NOT NULL,
     id TEXT NOT NULL,

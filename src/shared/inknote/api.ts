@@ -7,6 +7,7 @@ import type {
   InknoteRecording,
   InknoteRecordingEvent,
   InknoteSearchResult,
+  InknoteShare,
   InknoteSnapshotMeta,
   InknoteTemplate,
   InknoteUsage,
@@ -17,6 +18,12 @@ export interface InknoteLibraryResponse extends InknoteLibrary {
 }
 
 export interface InknoteNoteResponse {
+  note: InknoteNoteMeta
+  pages: InknotePage[]
+}
+
+export interface InknotePublicShareResponse {
+  share: InknoteShare
   note: InknoteNoteMeta
   pages: InknotePage[]
 }

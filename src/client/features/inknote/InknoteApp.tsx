@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Library, LayoutTemplate, MoreHorizontal, PanelRight, Plus, Settings, Sparkles, Upload, X, FileText } from 'lucide-react'
+import { Library, LayoutTemplate, MoreHorizontal, PanelRight, Plus, Settings, Sparkles, Upload, X, FileText, Share2 } from 'lucide-react'
 import { t } from '../../lib/i18n'
 import { isImeComposing, isEnterKey } from '../../lib/ime'
 import { cn } from '../../lib/cn'
@@ -31,6 +31,7 @@ import { LayersDialog } from './panels/LayersDialog'
 import { StickerDialog } from './panels/StickerDialog'
 import { VersionHistoryDialog } from './panels/VersionHistoryDialog'
 import { LinksDialog } from './panels/LinksDialog'
+import { ShareDialog } from './panels/ShareDialog'
 import { TemplateCenter } from './panels/TemplateCenter'
 import { ShortcutsDialog, WelcomeDialog } from './panels/InkHelpDialogs'
 import { useInknoteHotkeys } from './use-inknote-hotkeys'
@@ -117,6 +118,7 @@ export function InknoteApp() {
   const [stickersOpen, setStickersOpen] = useState(false)
   const [versionsOpen, setVersionsOpen] = useState(false)
   const [linksOpen, setLinksOpen] = useState(false)
+  const [shareOpen, setShareOpen] = useState(false)
   const [activeLayerId, setActiveLayerId] = useState<string | null>(null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [attachmentsOpen, setAttachmentsOpen] = useState(false)
@@ -390,6 +392,7 @@ export function InknoteApp() {
       { id: 'pdf', label: t('inknote.action.import_pdf'), onSelect: () => { setMoreMenu(null); pdfInput.current?.click() } },
       { id: 'attach', label: t('inknote.action.attach'), onSelect: () => { setMoreMenu(null); attachInput.current?.click() } },
       { id: 'attachments', label: t('inknote.attachments.title'), onSelect: () => { setMoreMenu(null); setAttachmentsOpen(true) } },
+      { id: 'share', label: t('inknote.share.manage'), onSelect: () => { setMoreMenu(null); setShareOpen(true) } },
       { id: 'import', label: t('inknote.action.import'), onSelect: () => { setMoreMenu(null); importInput.current?.click() } },
       { id: 'present', label: t('inknote.action.presentation'), separatorBefore: true, onSelect: () => { setMoreMenu(null); window.requestAnimationFrame(() => setPresentationOpen(true)) } },
       { id: 'pdf-export', label: t('inknote.action.export_pdf'), separatorBefore: true, onSelect: () => { setMoreMenu(null); setPdfExportOpen(true) } },
@@ -456,6 +459,7 @@ export function InknoteApp() {
         </span>
         {markup && <Button size="sm" variant="secondary" onClick={() => setMarkup(false)}>{t('inknote.action.exit_markup')}</Button>}
         {note?.sourcePdf && <IconButton label={t('inknote.pdf.source_open')} size="sm" onClick={() => window.open(note.sourcePdf!.url, '_blank', 'noopener,noreferrer')}><FileText size={15}/></IconButton>}
+        {note && <IconButton label={t('inknote.share.manage')} size="sm" onClick={() => setShareOpen(true)}><Share2 size={15}/></IconButton>}
         <IconButton label={t('inknote.action.ai')} size="sm" onClick={() => toggleAssistantDock()}><Sparkles size={15}/></IconButton>
         <IconButton label={t('inknote.action.more')} size="sm" onClick={(event) => setMoreMenu({ x: event.clientX, y: event.clientY, items: moreItems() })}><MoreHorizontal size={15}/></IconButton>
         <IconButton label={t('inknote.action.settings')} size="sm" onClick={() => setSettingsOpen(true)}><Settings size={15}/></IconButton>
@@ -654,6 +658,7 @@ export function InknoteApp() {
       {note && activePage && <StickerDialog open={stickersOpen} onClose={() => setStickersOpen(false)} noteId={note.id} pageId={activePage.id} layerId={activeLayerId}/>}
       {note && <VersionHistoryDialog open={versionsOpen} onClose={() => setVersionsOpen(false)} noteId={note.id} onRestored={() => openNote(note.id)}/>}
       {note && <LinksDialog open={linksOpen} onClose={() => setLinksOpen(false)} note={note} activePageId={activePageId}/>}
+      {note && <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} noteId={note.id}/>}
       <AttachmentsDialog open={attachmentsOpen} onClose={() => setAttachmentsOpen(false)} note={note}/>
       <ScanDialog open={scanOpen} onClose={() => setScanOpen(false)} notebookId={note?.notebookId ?? library?.notebooks[0]?.id ?? null}/>
       {note && settings && <ExportLibraryPdfDialog open={libraryPdfOpen} onClose={() => setLibraryPdfOpen(false)} notes={(library?.notes ?? []).filter((entry) => entry.notebookId === note.notebookId)} settings={settings}/>}
