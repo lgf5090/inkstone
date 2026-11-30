@@ -31,6 +31,10 @@ blogPublicEngagementRoutes.get('/posts/:slug/comments', async (c) => {
   const closedByAge = settings.autoCloseDays > 0 && row.published_at !== null
     && row.published_at < Date.now() - settings.autoCloseDays * 24 * 60 * 60 * 1000
   const enabled = provider !== 'none' && settings.enabled && row.comments_enabled === 1 && !closedByAge
+  const { page, limit, pageValid } = pageQuery(c)
+  const comments = enabled && pageValid
+    ? await listApprovedComments(c.env.DB, userId, row.id, page, limit)
+    : { items: [], total: 0, page: pageValid ? page : 0, limit }
   return c.json({
     enabled,
     discussion: {
@@ -39,7 +43,7 @@ blogPublicEngagementRoutes.get('/posts/:slug/comments', async (c) => {
       allowReplies: settings.allowReplies,
       maxLength: settings.maxLength,
     },
-    items: enabled ? await listApprovedComments(c.env.DB, userId, row.id) : [],
+    ...comments,
   })
 })
 

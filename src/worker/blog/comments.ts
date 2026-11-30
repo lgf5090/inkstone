@@ -70,16 +70,43 @@ export async function listApprovedComments(
   db: D1Database,
   userId: string,
   postId: string,
-): Promise<PublicBlogComment[]> {
-  const { results } = await db
-    .prepare(
+  page = 1,
+  limit = 20,
+): Promise<{ items: PublicBlogComment[]; total: number; page: number; limit: number }> {
+  const safeLimit = Math.min(Math.max(limit, 1), 50)
+  const safePage = Math.max(page, 1)
+  const offset = (safePage - 1) * safeLimit
+  const [roots, count] = await Promise.all([
+    db.prepare(
       `SELECT id, parent_id, author_name, author_url, content, created_at
        FROM blog_comments
        WHERE user_id = ?1 AND post_id = ?2 AND status = 'approved' AND deleted_at IS NULL
+         AND parent_id IS NULL
+       ORDER BY created_at, id LIMIT ?3 OFFSET ?4`,
+    ).bind(userId, postId, safeLimit, offset).all<{
+      id: string
+      parent_id: string | null
+      author_name: string
+      author_url: string
+      content: string
+      created_at: number
+    }>(),
+    db.prepare(
+      `SELECT COUNT(*) AS total FROM blog_comments
+       WHERE user_id = ?1 AND post_id = ?2 AND status = 'approved' AND deleted_at IS NULL
+         AND parent_id IS NULL`,
+    ).bind(userId, postId).first<{ total: number }>(),
+  ])
+  const items = roots.results.map(publicComment)
+  if (items.length > 0) {
+    const placeholders = items.map((_, index) => `?${index + 3}`).join(', ')
+    const replies = await db.prepare(
+      `SELECT id, parent_id, author_name, author_url, content, created_at
+       FROM blog_comments
+       WHERE user_id = ?1 AND post_id = ?2 AND status = 'approved' AND deleted_at IS NULL
+         AND parent_id IN (${placeholders})
        ORDER BY created_at, id`,
-    )
-    .bind(userId, postId)
-    .all<{
+    ).bind(userId, postId, ...items.map((item) => item.id)).all<{
       id: string
       parent_id: string | null
       author_name: string
@@ -87,16 +114,13 @@ export async function listApprovedComments(
       content: string
       created_at: number
     }>()
-  const byId = new Map<string, PublicBlogComment>()
-  const roots: PublicBlogComment[] = []
-  for (const row of results) {
-    const node = publicComment(row)
-    byId.set(node.id, node)
-    const parent = node.parentId ? byId.get(node.parentId) : undefined
-    if (parent) parent.replies.push(node)
-    else roots.push(node)
+    const byId = new Map(items.map((item) => [item.id, item]))
+    for (const row of replies.results) {
+      const parent = row.parent_id ? byId.get(row.parent_id) : undefined
+      if (parent) parent.replies.push(publicComment(row))
+    }
   }
-  return roots
+  return { items, total: count?.total ?? 0, page: safePage, limit: safeLimit }
 }
 
 export interface CreateCommentInput {
