@@ -6,7 +6,7 @@ import { requestClientIp } from '../lib/request'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 import { sha256Hex } from '../lib/encoding'
 import { publicBlogSite } from '@shared/blog/settings'
-import { blogOwnerUserId } from './store'
+import { blogOwnerUserId } from './settings-store'
 import { sanitizeBlogHtml } from './sanitize'
 import { BLOG_VISITOR_COOKIE, validVisitorId } from './engagement'
 

@@ -6,7 +6,8 @@ import { BLOG_COMMENT_STATUSES, type BlogCommentStatus } from '@shared/blog/mode
 import { newId } from '../lib/id'
 import { bulkSetCommentStatus, commentStats, listAdminComments, setCommentStatus } from './comments'
 import { exportNewsletterSubscribers, listNewsletterSubscribers, newsletterCsv, rotateConfirmationToken } from './newsletter'
-import { loadBlogSettings, recordBlogAudit } from './store'
+import { loadBlogSettings } from './settings-store'
+import { recordBlogAudit } from './audit-store'
 import { pageQuery, userId } from './admin-route-utils'
 import { mapBlogError } from './errors'
 

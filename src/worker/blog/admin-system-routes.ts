@@ -8,7 +8,9 @@ import { BLOG_COLLECTION_KINDS } from '@shared/blog/model'
 import { listTaxonomy } from './taxonomy'
 import { listPages } from './pages'
 import { listCollectionItems } from './collections'
-import { listBlogAudit, listPostsNeedingRender, loadBlogSettings, recordBlogAudit, saveBlogSetting } from './store'
+import { listBlogAudit, recordBlogAudit } from './audit-store'
+import { loadBlogSettings, saveBlogSetting } from './settings-store'
+import { listPostsNeedingRender } from './admin-store'
 import { queryInt, userId } from './admin-route-utils'
 
 export const blogAdminSystemRoutes = new Hono<AppBindings>()

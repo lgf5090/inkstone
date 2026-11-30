@@ -17,7 +17,7 @@ import { listPublicCollection } from './collections'
 import { applyFriend, listPublicFriends, resolveFriendIcon } from './friends'
 import { verifyBlogMediaToken } from './music-library'
 import { findPublishedPostByAlias } from './public-store'
-import { loadBlogSettings } from './store'
+import { loadBlogSettings } from './settings-store'
 import { aliasTarget, ownerId } from './public-route-utils'
 
 export const blogPublicResourceRoutes = new Hono<AppBindings>()

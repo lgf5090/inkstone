@@ -39426,6 +39426,10 @@ const allowed = new Map([
   ["src/worker/blog/admin-routes.ts", [
     "/** An article path is a site-relative address or a bare slug, never a URL or a traversal. */",
   ]],
+  ["src/worker/blog/admin-store.ts", [
+    "/** Inclusive bounds on the post's own date: publication when it has one, the last update otherwise. */",
+    "/**\n * Removes trashed posts for good, with everything the row pinned while it existed.\n *\n * `blog_post_assets` is what the media library reads to decide whether a file is still used, so a\n * deleted post that keeps its rows makes its images impossible to delete. The render snapshot lives in\n * R2 under `render_key`; removing the post without it would leave an unreachable object for the life\n * of the bucket. Cleanup is best-effort after the rows are gone: a storage failure must be logged, not\n * turned into a delete that pretends it did not happen.\n */",
+  ]],
   ["src/worker/blog/author.ts", [
     "/**\n * The public author projection.\n *\n * A blog is owned by one account, so the author is that account's profile in the blog settings and\n * the article count is the same published, unencrypted set the author page lists.\n */",
   ]],
@@ -39507,8 +39511,6 @@ const allowed = new Map([
   ]],
   ["src/worker/blog/store.ts", [
     "/**\n * Replaces the media library's view of what one published article uses.\n *\n * The ids arrive from the owner's snapshot, but the table is still the trust boundary: every id is\n * checked against the owner's assets so a snapshot cannot make a post claim (and thereby pin) someone\n * else's file. An id that no longer exists is dropped; the body already carries a placeholder.\n */",
-    "/** Inclusive bounds on the post's own date: publication when it has one, the last update otherwise. */",
-    "/**\n * Removes trashed posts for good, with everything the row pinned while it existed.\n *\n * `blog_post_assets` is what the media library reads to decide whether a file is still used, so a\n * deleted post that keeps its rows makes its images impossible to delete. The render snapshot lives in\n * R2 under `render_key`; removing the post without it would leave an unreachable object for the life\n * of the bucket. Cleanup is best-effort after the rows are gone: a storage failure must be logged, not\n * turned into a delete that pretends it did not happen.\n */",
     "// A fresh frontmatter alias must not steal another article's path. The admin update rejects the",
     "// collision outright; note sync is automatic, so it keeps the article but leaves the alias empty",
     "// and says so instead of failing the whole sync.",

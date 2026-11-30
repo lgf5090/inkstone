@@ -10,7 +10,7 @@ import { sha256Hex } from '../lib/encoding'
 import { newId } from '../lib/id'
 import { readEmailDeployment } from '../email/deployment'
 import { sendViaProvider } from '../email/outbound'
-import { loadBlogSettings } from './store'
+import { loadBlogSettings } from './settings-store'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 import { BlogError } from './errors'
 

@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
 import { initializeDatabase } from '../src/worker/db/schema'
 import type { Env } from '../src/worker/env'
-import { purgeAdminPosts } from '../src/worker/blog/store'
+import { purgeAdminPosts } from '../src/worker/blog/admin-store'
 import { makeD1 } from './doubles/d1-sqlite'
 
 /**

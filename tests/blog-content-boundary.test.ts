@@ -9,7 +9,7 @@ import { deleteMedia, deleteMediaBatch } from '../src/worker/blog/media'
 import { likeCounts } from '../src/worker/blog/engagement'
 import { canReadBlogAsset } from '../src/worker/blog/asset-access'
 import { issueUnlockToken } from '../src/worker/blog/unlock'
-import { updateAdminPostMeta } from '../src/worker/blog/store'
+import { updateAdminPostMeta } from '../src/worker/blog/admin-store'
 import {
   blogArchive,
   findAdjacentPosts,

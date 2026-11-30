@@ -16,7 +16,7 @@ import {
   saveCollectionItem,
   saveCompassEntry,
 } from './collections'
-import { recordBlogAudit } from './store'
+import { recordBlogAudit } from './audit-store'
 import { BlogError } from './errors'
 import { mapContentError, queryInt, userId } from './admin-route-utils'
 

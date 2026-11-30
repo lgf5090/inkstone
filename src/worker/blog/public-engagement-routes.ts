@@ -8,7 +8,7 @@ import { createBlogComment, discussionSettings, listApprovedComments } from './c
 import { confirmNewsletter, sendBlogOwnerNotification, subscribeNewsletter, unsubscribeNewsletter } from './newsletter'
 import { findPublishedPost } from './public-store'
 import { verifyUnlockToken } from './unlock'
-import { loadBlogSettings } from './store'
+import { loadBlogSettings } from './settings-store'
 import { applyEngagement, listSavedPosts, readEngagement, visitorHash } from './engagement'
 import { mapBlogError } from './errors'
 import { guardNewsletter, ownerId, pageQuery, visitorOf } from './public-route-utils'

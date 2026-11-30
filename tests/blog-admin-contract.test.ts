@@ -7,14 +7,16 @@ import { applyFriend, ensureFriendConfig, friendAdminConfig, listPublicFriends, 
 import { savePage, syncBlogPageFromNote } from '../src/worker/blog/pages'
 import { listPublicCollection, saveCollectionItem } from '../src/worker/blog/collections'
 import {
-  bulkAdminPosts,
-  listAdminPosts,
   sweepDueScheduledBlogPosts,
   publishPostSnapshot,
   syncBlogPostFromNote,
+} from '../src/worker/blog/store'
+import {
+  bulkAdminPosts,
+  listAdminPosts,
   updateAdminPostMeta,
   listPostsNeedingRender,
-} from '../src/worker/blog/store'
+} from '../src/worker/blog/admin-store'
 import {
   blogArchive,
   findAdjacentPosts,
