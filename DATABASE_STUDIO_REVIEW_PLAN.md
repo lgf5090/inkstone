@@ -689,7 +689,7 @@ npm run build
 | 定向测试 | DONE | 71 文件、770 项通过 |
 | 生产构建 | DONE | client/worker/node 类型与构建成功；DatabaseApp/ErdView/SQLite 独立 chunk |
 | 静态门禁 | DONE（分项） | i18n/comments/hooks/a11y、ESLint、Stylelint、测试类型检查均通过 |
-| 真实浏览器验收 | PARTIAL | Chrome 158：Local 建库/SQL、1440/390px、明暗主题、触控与命名通过 |
+| 真实浏览器验收 | PARTIAL | Chrome 158：Local 建表/编辑/视图/CSV/恢复/下载重开/100MiB/memory、Modal 焦点、1440~320px、主题/accent 通过 |
 | 真实 D1/Turso 验收 | BLOCKED | 无授权测试库/凭据 |
 | 性能基准 | DONE | 8MB SQL <100ms；浏览器主操作 p95 34.6ms |
 | 业务代码整改 | DONE | Phase 0~4 文档任务全部提交 |
@@ -798,8 +798,9 @@ fix(db-studio): 限制解释查询为单条只读语句
 | Schema BLOB default/表达式索引探针 | REPRODUCED | default 变形、索引表达式丢失 |
 | CSV/placeholder 探针 | REPRODUCED | malformed CSV 被接受；文本类型被猜测 |
 | libSQL URL 探针 | REPRODUCED | authToken 覆盖；tls=0→HTTP |
-| 真实浏览器交互 | PASS（Local 子集） | Chrome 158：OPFS 建库、`SELECT 1`、1440/390px、明暗主题、触控与命名 |
-| 真实浏览器性能 | PASS | 主操作 p95 34.6ms；390px 无横向溢出、触控小目标 0 |
+| 真实浏览器交互 | PASS（Local 子集） | Chrome 158：OPFS 建表/编辑/视图/CSV/SQL 恢复/下载重开/100MiB/memory/Modal 焦点 |
+| 真实浏览器响应式与可访问性 | PASS | 1440/1280/1180/390/320px 无溢出；明暗主题与 5 accent 对比度 0 问题；移动触控小目标 0 |
+| 真实浏览器性能 | PASS | 主操作 p95 34.6~87.6ms；自动化资源预算通过 |
 | 真实 D1/Turso 平台验收 | BLOCKED | 无授权测试库/凭据；mock 与官方 API 契约测试已通过 |
 
 ---
