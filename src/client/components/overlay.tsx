@@ -382,7 +382,7 @@ export function Modal({ open, onClose, title, description, children, footer, wid
               </IconButton>
             </Tooltip>
           </div>)}
-        <div className={cn('min-h-0 overflow-y-auto overscroll-contain px-4 pb-4 md:px-5 md:pb-5', fullscreen && 'flex min-h-0 flex-1 flex-col overflow-hidden p-0 md:p-0', bodyClassName)}>{children}</div>
+        <div data-modal-body="" className={cn('min-h-0 overflow-y-auto overscroll-contain px-4 md:px-5', footer ? 'pb-4 md:pb-5' : 'pb-[calc(1rem+env(safe-area-inset-bottom))] md:pb-5', fullscreen && 'flex min-h-0 flex-1 flex-col overflow-hidden p-0 md:p-0', bodyClassName)}>{children}</div>
         {footer && (<div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-[var(--border-subtle)] px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] md:px-5 md:py-3">
             {footer}
           </div>)}
