@@ -18,7 +18,7 @@ import { makeD1 } from './doubles/d1-sqlite'
 import { testBindings } from './doubles/bindings'
 
 const MEMOS_MIGRATION_VERSION = 145
-const MEMOS_FTS_MIGRATION_VERSION = 528
+const MEMOS_FTS_MIGRATION_VERSION = 559
 
 function tablesOf(sqlite: DatabaseSync): Set<string> {
   const rows = sqlite.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all() as Array<{ name: string }>
@@ -92,7 +92,7 @@ describe('the memos tables', () => {
   })
 })
 
-describe('migration 528', () => {
+describe('migration 559', () => {
   it('rebuilds FTS rows without duplicating an existing index', async () => {
     const sqlite = await installed()
     sqlite.prepare(`INSERT INTO memos_items (id, user_id, content, visibility, state, created_at, updated_at)
