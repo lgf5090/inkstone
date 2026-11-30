@@ -455,7 +455,7 @@ export function TaskEditor() {
       askQuestion: '',
       steps: [] as TaskStep[],
     }
-    setBaseline(JSON.stringify(initial))
+    setBaseline(JSON.stringify({ ...initial, dependsOn: initial.dependsOn.map((entry) => entry.id) }))
     setTitle(initial.title)
     setNotes(initial.notes)
     setNotesMode('edit')
@@ -1002,11 +1002,11 @@ export function TaskEditor() {
             cover the composer the reader was just handed. */}
         {existing && (
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="ghost" size="sm" disabled={submitting} onClick={() => { void leaveEditor(() => startChatAboutTask(existing)) }}>
+            <Button variant="ghost" size="sm" disabled={submitting} onClick={() => { void leaveEditor(() => { close(); startChatAboutTask(existing) }) }}>
               <Sparkles size={13} />{t('todo.task.ask_ai')}
             </Button>
             {existing.conversationId && (
-              <Button variant="ghost" size="sm" disabled={submitting} onClick={() => { void leaveEditor(() => openConversationInChat(existing.conversationId!)) }}>
+              <Button variant="ghost" size="sm" disabled={submitting} onClick={() => { void leaveEditor(() => { close(); openConversationInChat(existing.conversationId!) }) }}>
                 <MessagesSquare size={13} />{t('todo.task.from_chat')}
               </Button>
             )}

@@ -1140,7 +1140,7 @@ export function mergeSettings(partial: unknown): UserSettings {
   base.todo.dailyGoal = todoGoal(todo.dailyGoal)
   base.todo.weeklyGoal = todoGoal(todo.weeklyGoal)
   base.todo.savedFilters = savedTodoFilters(todo.savedFilters)
-  base.todo.singleKeyShortcuts = booleanValue(todo.singleKeyShortcuts, DEFAULT_SETTINGS.todo.singleKeyShortcuts)
+  base.todo.singleKeyShortcuts = booleanValue(todo.singleKeyShortcuts, DEFAULT_SETTINGS.todo.singleKeyShortcuts ?? true)
   base.todo.templates = todoTemplates(todo.templates)
   // Each subgroup is rebuilt from the stored blob rather than trusted as it arrived, and this is the
   // only place that says so: a key left out here reads back as its default no matter what the panel

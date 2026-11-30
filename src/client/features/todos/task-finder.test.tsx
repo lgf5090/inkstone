@@ -65,7 +65,7 @@ function input(): HTMLInputElement {
 }
 
 function typeInto(value: string): void {
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
   act(() => {
     setter.call(input(), value)
     input().dispatchEvent(new Event('input', { bubbles: true }))
