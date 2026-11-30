@@ -135,7 +135,7 @@ function pressBody(container: HTMLElement, id: string): void {
 
 /** The star, whichever side of the hover it is on. */
 async function pressStar(container: HTMLElement, id: string): Promise<void> {
-  const title = t('todo.task.star')
+  const title = t('todo.task.star_named', { title: titleOf(container, id) })
   const star = [...container.querySelectorAll<HTMLButtonElement>('button[aria-label]')]
     .find((node) => node.getAttribute('aria-label') === title && node.closest('article')?.querySelector(`[data-todo-details="${id}"]`))
   if (!star) throw new Error(`row ${id} drew no star`)
