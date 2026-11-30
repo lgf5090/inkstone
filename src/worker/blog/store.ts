@@ -1275,6 +1275,13 @@ export async function updateAdminPostMeta(
     ).bind(userId, now, ...binds, postId).run()
   }
   const updated = await findPostById(db, userId, postId)
+  if (updated && updated.slug !== existing.slug) {
+    await db.prepare(
+      `INSERT INTO blog_redirects (user_id, from_slug, to_slug, status, created_at)
+       VALUES (?1, ?2, ?3, 301, ?4)
+       ON CONFLICT(user_id, from_slug) DO UPDATE SET to_slug = excluded.to_slug, status = excluded.status`,
+    ).bind(userId, `/posts/${existing.slug}`, `/posts/${updated.slug}`, now).run()
+  }
   if (!updated) throw new Error('blog_post_missing')
   return updated
 }

@@ -53,6 +53,7 @@ import {
   confirmNewsletter,
   subscribeNewsletter,
   unsubscribeNewsletter,
+  sendBlogOwnerNotification,
 } from './newsletter'
 import {
   blogArchive,
@@ -402,15 +403,24 @@ blogPublicRoutes.post('/posts/:slug/comments', async (c) => {
   const string = (key: string, max: number): string =>
     typeof body[key] === 'string' ? body[key].slice(0, max) : ''
   try {
+    const commentContent = string('content', settings.maxLength + 1)
     const created = await createBlogComment(c.env.DB, userId, row.id, {
       authorName: string('authorName', 80),
       email: string('email', 254),
       url: string('url', 300),
-      content: string('content', settings.maxLength + 1),
+      content: commentContent,
       parentId: typeof body.parentId === 'string' && body.parentId ? body.parentId : null,
       ip: requestClientIp(c),
       userAgent: c.req.header('user-agent') ?? '',
     }, settings)
+    c.executionCtx.waitUntil(sendBlogOwnerNotification(
+      c.env,
+      userId,
+      `New comment on ${row.title}`,
+      `${created.comment?.authorName || 'Reader'} (${created.status}):\n${commentContent}`,
+    ).catch((error) => {
+      console.warn('[inkstone] blog comment notification failed', error)
+    }))
     return c.json(created, 201)
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
@@ -444,12 +454,20 @@ blogPublicRoutes.get('/posts/:slug', async (c) => {
   const [tags, likes, viewSettings] = await Promise.all([
     listPostTags(c.env.DB, userId, [row.id]),
     row.encrypted === 1 ? Promise.resolve(0) : oneLikeCount(c.env.DB, userId, row.id),
-    countView ? loadBlogSettings(c.env.DB, userId) : Promise.resolve(null),
+    loadBlogSettings(c.env.DB, userId),
   ])
   const render = await readRenderSnapshot(c.env.FILES, row)
+  const siteUrl = String((viewSettings.site as { url?: unknown }).url ?? '').replace(/\/+$/, '')
+  const canonicalPath = row.permalink ? `/${row.permalink.replace(/^\/+|\/+$/g, '')}` : `/posts/${encodeURIComponent(row.slug)}`
+  const seo = {
+    canonical: siteUrl ? `${siteUrl}${canonicalPath}` : '',
+    noindex: row.encrypted === 1,
+    ogImage: row.cover_asset_id ? `${siteUrl}/api/blog/assets/${row.cover_asset_id}` : null,
+  }
   const detail: BlogPostDetail = {
     ...toBlogSummary(row, tags.get(row.id) ?? [], likes),
     content: render?.markdown ?? null,
+    seo,
     headings: render?.headings ?? [],
     render,
     renderStatus: row.render_status,
@@ -459,7 +477,7 @@ blogPublicRoutes.get('/posts/:slug', async (c) => {
     permalink: row.permalink,
     viewCount: row.view_count + (countView ? 1 : 0),
   }
-  if (countView && viewSettings) {
+  if (countView) {
     const now = Date.now()
     c.executionCtx.waitUntil(recordBlogView(
       c.env.DB,

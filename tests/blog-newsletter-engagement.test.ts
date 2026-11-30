@@ -67,7 +67,7 @@ function request(
       ...init.headers,
     },
     body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-  }), env)
+  }), env, { waitUntil() {}, passThroughOnException() {} } as ExecutionContext)
 }
 
 async function tokenHash(token: string): Promise<string> {

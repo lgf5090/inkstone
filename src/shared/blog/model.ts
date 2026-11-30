@@ -203,8 +203,15 @@ export interface BlogPostSummary {
   likeCount: number
 }
 
+export interface BlogSeo {
+  canonical: string
+  noindex: boolean
+  ogImage: string | null
+}
+
 export interface BlogPostDetail extends BlogPostSummary {
   content: string | null
+  seo: BlogSeo
   headings: BlogHeading[]
   render: BlogRenderSnapshot | null
   renderStatus: BlogRenderStatus

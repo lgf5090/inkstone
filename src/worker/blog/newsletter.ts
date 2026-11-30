@@ -125,6 +125,24 @@ async function sendConfirmation(
   }
 }
 
+export async function sendBlogOwnerNotification(
+  env: Env,
+  userId: string,
+  subject: string,
+  text: string,
+): Promise<boolean> {
+  if (!(await sendingReady(env))) return false
+  const [from, settings, owner] = await Promise.all([
+    senderAddress(env, userId),
+    loadBlogSettings(env.DB, userId),
+    env.DB.prepare('SELECT email FROM users WHERE id = ?1').bind(userId).first<{ email: string | null }>(),
+  ])
+  const to = owner?.email?.trim() || String((settings.profile as { email?: unknown }).email ?? '').trim()
+  if (!from || !to) return false
+  await sendViaProvider(env, userId, { to, from, subject, text })
+  return true
+}
+
 export async function subscribeNewsletter(
   env: Env,
   userId: string,

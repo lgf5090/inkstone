@@ -223,6 +223,13 @@ describe('article aliases resolve to a safe 301 target', () => {
     warn.mockRestore()
   })
 
+  it('creates a permanent redirect when the slug changes', async () => {
+    const updated = await updateAdminPostMeta(ctx.db, USER, 'other', { slug: 'new-other-post' })
+    expect(updated.slug).toBe('new-other-post')
+    expect(ctx.sqlite.prepare('SELECT from_slug, to_slug, status FROM blog_redirects WHERE from_slug = ?').get('/posts/other-post'))
+      .toMatchObject({ from_slug: '/posts/other-post', to_slug: '/posts/new-other-post', status: 301 })
+  })
+
   it('rejects an admin alias change that another live post already owns', async () => {
     // The first post owns the path, so assigning it to the second one is an explicit conflict.
     await expect(updateAdminPostMeta(ctx.db, USER, 'other', { alias: '/old/astro-ssr-path' })).rejects.toThrow('blog_alias_conflict')
@@ -420,6 +427,7 @@ describe('published content is frozen in the render snapshot', () => {
     expect(JSON.stringify(body)).not.toContain('Live edit')
     expect(JSON.stringify(body)).not.toContain('private comment')
     expect(JSON.stringify(body)).not.toContain('secret: value')
+    expect(body).toMatchObject({ seo: { canonical: '', noindex: false, ogImage: null } })
   })
 
   it('searches the published snapshot instead of the live note body', async () => {
