@@ -39434,8 +39434,8 @@ const allowed = new Map([
     "/**\n * Friend links are nav links, not a second table: the blog projects the `friends` category subtree\n * and public applications land in the `friend_applications` subtree, where the nav app can review\n * them with the same editor and categories as any other bookmark.\n */",
     "// nav categories are one level deep (root + children); keep the walk explicit so a future",
     "// deeper category cannot silently fall out of the public projection.",
-    "/** Reads the public site's icon link without storing it; only the returned URL is kept. */",
     "// A malformed link must not hide the next candidate.",
+    "/** Returns a conventional icon address without fetching an arbitrary URL from the Worker. */",
   ]],
   ["src/worker/blog/guard.ts", [
     "/**\n * Public blog reads are served to the blog Worker, not to browsers. A deployment must set\n * BLOG_PROXY_KEY; local development may omit it so the two dev servers can talk without secrets.\n */",
@@ -39444,6 +39444,9 @@ const allowed = new Map([
     "// older rows have no variants; an empty list is the honest answer",
     "// The object key is derived from the type the worker verified, never from the name the client",
     "// sent: a file called `payload.html` must not decide what the bucket stores.",
+  ]],
+  ["src/worker/blog/migration-204.ts", [
+    "/** Frozen migration 204 schema from the original blog introduction. */",
   ]],
   ["src/worker/blog/music-library.ts", [
     "/**\n * The blog's read-only view of the owner's music library.\n *\n * Only tracks this account actually stored in R2 are publishable: a provider snapshot without bytes\n * would make the public page ask the music provider for a stream, which is neither the blog's data\n * nor a stable public source. Playlists are owner-scoped by their query, and a playlist id from\n * another account resolves to an empty list instead of a different owner's rows.\n *\n * Audio and covers never expose an R2 key. Each listed track gets a short-lived HMAC token bound to\n * the owner, the object kind and the track id; the public audio/cover routes verify it before reading\n * the bucket. The token is refreshed whenever `/api/blog/site` is rebuilt.\n */",
@@ -39503,7 +39506,6 @@ const allowed = new Map([
     "// The archive shows a year on the site's calendar, so the filter has to use the same boundary:",
     "// an instant in the last hours of 31 December UTC can already belong to the next year locally.",
     "/**\n * Groups the public archive by the site's calendar year and month.\n *\n * SQLite's `strftime` has no IANA zone, so a UTC `GROUP BY` would file a post published late on\n * 31 December UTC under the previous year for a site in Asia/Shanghai. The rows are therefore bucketed\n * in JavaScript through the shared zone conversion; only the published timestamp leaves D1.\n */",
-    "/** D1 accepts at most 100 bound parameters; one is the owner id, leaving 99 ids per statement. */",
     "/** A listing's own order; the default keeps pinned articles first, as the home page always has. */",
   ]],
   ["src/worker/blog/unlock.ts", [
