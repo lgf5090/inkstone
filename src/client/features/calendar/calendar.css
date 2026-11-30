@@ -467,3 +467,26 @@
   overflow: hidden;
 }
 
+/* English view labels outgrow a phone header; keep every view reachable instead of clipping it. */
+@media (max-width: 480px) {
+  .inkstone-calendar .df-header-right {
+    display: none;
+  }
+
+  .inkstone-calendar .df-view-switcher {
+    max-width: calc(100vw - var(--sp-16) - var(--sp-8));
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: none;
+  }
+
+  .inkstone-calendar .df-view-switcher::-webkit-scrollbar {
+    display: none;
+  }
+
+  .inkstone-calendar .df-view-switcher-btn {
+    flex: 0 0 auto;
+    padding-inline: var(--sp-2);
+  }
+}
+

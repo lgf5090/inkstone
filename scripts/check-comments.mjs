@@ -1727,6 +1727,7 @@ const allowed = new Map([
     "/* Shell scrolling clips multi-page output; the print sheet must be able to fragment. */",
     "/* Dark-mode body backgrounds print as ink; the paper token keeps every page white. */",
     "/* This deliberately reverses the screen-only `display: none` above. */",
+    "/* English view labels outgrow a phone header; keep every view reachable instead of clipping it. */",
   ]],
   ["src/client/features/calendar/conflict.ts", [
     "/**\n * Comparing the two versions of an event a write conflict landed between.\n *\n * A refused PATCH means somebody else — another tab, a phone, a provider sync — wrote the same event\n * first, and the queue used to answer that by reloading and losing whatever was just typed. This module\n * turns the two shapes into one comparable list of the parts a person can actually decide about, and\n * then builds the patched event from those decisions. Everything else on the row, including the\n * metadata a provider needs to keep recognising it, comes from the server copy.\n */",
