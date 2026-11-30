@@ -397,6 +397,7 @@ describe('JSON backup import', () => {
         { id: '11', title: 'Bad', url: 'javascript:alert(1)', icon: null, description: null, categoryId: '2', pinned: false, pinnedOrder: 0, sortOrder: 1, createdAt: 1_700_000_000 },
       ],
     })
+    await flush()
 
     expect(document.body.textContent).toContain(t('nav.json.preview_cloudnav', { categories: 2, links: 1 }))
     expect(document.body.textContent).toContain(tCount('nav.json.warn_passwords', 1))
