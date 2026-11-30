@@ -228,7 +228,12 @@ export function useDialogFocus<T extends HTMLElement>(active: boolean, panelRef:
             ? requestedInitial
             : [...(panel?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR) ?? [])]
                 .find(isAvailableFocusTarget);
-        (initial ?? panel)?.focus({ preventScroll: true });
+        const focusInitial = () => {
+            if (!panel?.isConnected) return;
+            (initial ?? panel)?.focus({ preventScroll: true });
+        };
+        focusInitial();
+        const focusFrame = requestAnimationFrame(focusInitial);
         // A `loading` primary Button renders `disabled`, and Chromium drops the caret from a button it
         // has just disabled, so the whole request would otherwise be spent with focus on `<body>` —
         // outside this panel, where the Tab guard below cannot see it, so Tab walks the page behind the
@@ -298,6 +303,7 @@ export function useDialogFocus<T extends HTMLElement>(active: boolean, panelRef:
         document.addEventListener('focusin', onFocusIn, true);
         document.addEventListener('focusout', keepCaretInside, true);
         return () => {
+            cancelAnimationFrame(focusFrame);
             document.removeEventListener('keydown', onKeyDown, true);
             document.removeEventListener('focusin', onFocusIn, true);
             document.removeEventListener('focusout', keepCaretInside, true);

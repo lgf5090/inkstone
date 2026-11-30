@@ -244,6 +244,7 @@ export default function SqlEditorImpl({
     '&': { height: '100%', backgroundColor: 'transparent', color: 'var(--text-primary)' },
     '.cm-scroller': { fontFamily: 'var(--font-mono, ui-monospace, monospace)', lineHeight: '1.6' },
     '.cm-content': { paddingBlock: '6px', fontSize: `${size}px`, caretColor: 'var(--accent)' },
+    '.cm-placeholder': { color: 'var(--text-tertiary)' },
     '.cm-gutters': { backgroundColor: 'var(--bg-sunken)', color: 'var(--text-quaternary)', border: 'none', fontSize: `${size}px` },
     '.cm-activeLine': { backgroundColor: 'var(--bg-hover)' },
     '.cm-activeLineGutter': { backgroundColor: 'var(--bg-hover)', color: 'var(--text-secondary)' },

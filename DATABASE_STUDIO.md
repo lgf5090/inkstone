@@ -618,7 +618,7 @@ node scripts/profile-database-studio.mjs \
   --width 1440 --height 900
 ```
 
-`--setup-owner` 会创建随机凭据的专用测试 owner，只能用于临时数据库；不得对持久化开发或生产数据使用。`--smoke` 验证本地建库与 SQL 执行，`--audit-only` 输出交互 p50/p95/max、DOM 数量、横向溢出、明暗主题对比度、触控尺寸、控件命名与 Chrome 性能指标。
+`--setup-owner` 会创建随机凭据的专用测试 owner，只能用于临时数据库；不得对持久化开发或生产数据使用。`--smoke` 验证本地建库与 SQL 执行，`--deep-local` 覆盖数据编辑、视图、CSV、SQL 恢复、下载重开、100 MiB 拒绝、memory fallback 与 320px，`--focus-only` 验证 Modal 焦点/ESC，`--responsive` 覆盖 1280/1180/320 与常见 accent，`--audit-only` 输出对比度、触控、命名和性能指标。
 
 `npm run gates` 包含强制类型检查、测试类型检查、静态门禁和 lint；`npm run gates:full` 还包含全量单元测试与构建。超时或被终止不能记为通过。
 
@@ -679,10 +679,14 @@ node scripts/profile-database-studio.mjs \
 本次已执行的真实浏览器子集（Chrome 158.0.8127.37，隔离临时 D1，随机测试 owner）：
 
 - **BR-03 / Local**：新建 OPFS 本地库，在 CodeMirror 输入并执行 `SELECT 1;`，结果网格返回 1 行 1 列，SQL 与耗时/影响行数可见。
-- **BR-16 / Local（部分）**：本地新建与 OPFS 持久化路径通过；下载、重开、100 MiB 与 memory fallback 仍按矩阵续测。
-- **BR-19**：1440×900 与 390×844 均无页面级横向溢出；390px 视口与页面宽度均为 390。
-- **BR-20**：亮/暗主题文本对比度失败均为 0，未命名控件均为 0；390px 下小于 44px 的控件为 0。减少动画与真实读屏仍按矩阵续测。
-- **BR-21（Local/组件预算）**：主操作反馈 p95 34.6 ms；8 MB SQL、2000 对象、列虚拟化、ERD/minimap/PNG/dump 自动化预算通过。
+- **BR-07~09 / Local**：建父子表与外键，网格显示 NULL/空串；单行编辑提交成功，排序触发 dirty 确认，取消后编辑保留。
+- **BR-10 / Local**：通过 SQL 定义页创建视图，DDL 预览与执行一致，侧栏出现新视图。
+- **BR-12 / Local**：CSV 文件上传、预览、映射并导入 child 表成功。
+- **BR-16 / Local**：二进制下载、重新打开并恢复表/视图、100 MiB 超限拒绝、禁用 OPFS 后 memory fallback 均通过。
+- **BR-18**：连接弹窗自动聚焦，Tab 保持在弹窗内，ESC 关闭并归还焦点。
+- **BR-19**：1440、1280、1180、390、320px 均无页面级横向溢出；主操作可达。
+- **BR-20**：亮/暗主题、blue/violet/emerald/amber/rose accent 的文本对比度失败均为 0，未命名控件均为 0；390/320px 触控小目标为 0；减少动画媒体查询生效。
+- **BR-21（Local/组件预算）**：主操作反馈 p95 34.6~87.6ms；8 MB SQL、2000 对象、列虚拟化、ERD/minimap/PNG/dump 自动化预算通过。
 
 D1/Turso 真实账号、其余驱动组合、网络限流、下载重开和读屏用例未执行，不得预勾选。
 

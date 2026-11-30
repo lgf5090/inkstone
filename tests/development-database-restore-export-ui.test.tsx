@@ -221,11 +221,13 @@ describe('JSON and NDJSON restore', () => {
     const ensureWritable = vi.fn(async () => true)
     mountRestore(driverWith(async () => emptyResult, transaction), schema(), ensureWritable)
     await chooseFile('[{"id":1,"name":"Ada","score":1.5}]', 'rows.json')
-    const select = document.querySelector('[role="dialog"] select') as unknown as HTMLSelectElement
-    act(() => {
-      select.value = 'target'
-      select.dispatchEvent(new Event('change', { bubbles: true }))
-    })
+    const select = document.querySelector<HTMLButtonElement>(`[role="dialog"] button[aria-label="${t('development.database.query.peek_table')}"]`)
+    if (!select) throw new Error('missing target table selector')
+    act(() => select.click())
+    const target = [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"], [role="menuitem"]')]
+      .find((entry) => entry.textContent?.trim() === 'target')
+    if (!target) throw new Error('missing target table option')
+    act(() => target.click())
     await settle()
     expect(document.body.textContent).toContain(t('development.database.import.preview', { rows: 1, columns: 3 }))
     await click(t('development.database.import.run'))

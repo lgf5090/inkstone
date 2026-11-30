@@ -5,7 +5,8 @@ import { isSchemaChangeSql, isWriteSql } from '@shared/development/database/sql-
 import { utf8ByteLength } from '@shared/text-utils'
 import { t } from '../../../lib/i18n'
 import { Button } from '../../../components/primitives'
-import { Checkbox, Segmented, Select } from '../../../components/form'
+import { Checkbox, Segmented } from '../../../components/form'
+import { SelectMenu } from '../../../components/select-menu'
 import { Modal } from '../../../components/overlay'
 import { useUi } from '../../../store/ui'
 import { getDatabaseCapabilities, isAbortError, type StudioDriver, type StudioStatement } from './drivers'
@@ -285,13 +286,20 @@ function DatabaseRestoreDialog({ open, driver, schema, ensureWritable, onSchemaC
               </div>
             ) : (
               <>
-                <label className="block">
+                <div>
                   <span className="mb-1 block text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.database.query.peek_table')}</span>
-                  <Select value={targetTable} onChange={(event) => setTargetTable(event.target.value)} disabled={running}>
-                    <option value="">{t('development.database.query.peek_table')}</option>
-                    {schema.tables.map((entry) => <option key={entry.name} value={entry.name}>{entry.name}</option>)}
-                  </Select>
-                </label>
+                  <SelectMenu
+                    label={t('development.database.query.peek_table')}
+                    value={targetTable}
+                    options={[
+                      { value: '', label: t('development.database.query.peek_table') },
+                      ...schema.tables.map((entry) => ({ value: entry.name, label: entry.name })),
+                    ]}
+                    onChange={setTargetTable}
+                    disabled={running}
+                    width={260}
+                  />
+                </div>
                 {table && (
                   <div className="overflow-x-auto rounded-[var(--r-md)] border border-[var(--border-subtle)]">
                     <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
@@ -303,20 +311,22 @@ function DatabaseRestoreDialog({ open, driver, schema, ensureWritable, onSchemaC
                           {source.parsed.columns.map((column, index) => (
                             <th key={column} className="min-w-40 px-2 py-1 font-medium">
                               <span className="block truncate font-mono text-[var(--text-primary)]">{column}</span>
-                              <Select
-                                aria-label={`${column} →`}
+                              <SelectMenu
+                                label={`${column} →`}
                                 value={effectiveMapping[index] ?? ''}
-                                onChange={(event) => setMapping((current) => {
+                                options={[
+                                  { value: '', label: t('development.database.import.skip') },
+                                  ...targetColumns.map((target) => ({ value: target.name, label: `${target.name} · ${target.type || 'BLOB'}` })),
+                                ]}
+                                onChange={(value) => setMapping((current) => {
                                   const next = [...current]
-                                  next[index] = event.target.value
+                                  next[index] = value
                                   return next
                                 })}
                                 disabled={running}
-                                className="h-8"
-                              >
-                                <option value="">{t('development.database.import.skip')}</option>
-                                {targetColumns.map((target) => <option key={target.name} value={target.name}>{target.name} · {target.type || 'BLOB'}</option>)}
-                              </Select>
+                                width={220}
+                                size="sm"
+                              />
                             </th>
                           ))}
                         </tr>

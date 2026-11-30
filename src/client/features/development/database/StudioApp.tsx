@@ -1379,7 +1379,7 @@ export function StudioApp() {
   return (
     <div
       data-testid="studio-app-root"
-      className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[var(--bg-base)] [&_button]:min-h-11 [&_button]:min-w-11 [&_input]:min-h-11 md:[&_button]:min-h-0 md:[&_button]:min-w-0 md:[&_input]:min-h-0"
+      className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[var(--bg-base)] [&_button]:min-h-11 [&_button]:min-w-11 [&_input]:min-h-11 [&_input]:min-w-11 md:[&_button]:min-h-0 md:[&_button]:min-w-0 md:[&_input]:min-h-0 md:[&_input]:min-w-0"
     >
       {isSmall ? (
         <>
