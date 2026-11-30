@@ -5555,7 +5555,6 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     ],
   },
   {
-  {
     // SQLite cannot change a primary key in place. The migration batch is atomic, so the staging table
     // cannot be left behind by a failed attempt; running the completed sequence again copies the current
     // rows through the same rebuild rather than treating the already-migrated table as empty.

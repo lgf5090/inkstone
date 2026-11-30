@@ -4502,8 +4502,8 @@ const allowed = new Map([
     "/**\n * The header's icons, each with the sentence it owes a reader who can see it but not hear it.\n *\n * Every control here carries an `aria-label`, which is why the ones the app ships pass a screen reader and\n * fail a sighted one: nothing on the button says what pressing it does, and the row is the only place a\n * reader learns that the ghost, the panel and the magnifier are three different verbs. The tooltip is the\n * app's own, so a pointer and a tab stop are answered the same way and no native `title` is left for a\n * browser to time out on.\n *\n * The list is pinned twice over: by the pair each name has to be told with, and by the whole set of\n * icon-only controls the header draws, so a new icon that arrives with no sentence is a new line here first.\n */",
     "/** Every control the header row draws that shows no word of its own. */",
     "/**\n   * Each name with the sentence it owes, read after the catalog is loaded rather than while the file is\n   * being collected — a `describe.each` built at the top of a module asks `t()` before it has anything.\n   */",
-    "// The origin chip's cross and the mobile history door are drawn, so the header owes each one a sentence.",
     "/**\n   * The two toggles answer with the direction their next press takes: a button that still reads \"the panel\n   * is on the right, open or close it\" when the panel is already up tells a pointer nothing it did not know\n   * before hovering, and the pressed look is only noticed after the press.\n   */",
+    "// The origin chip's cross, conversation settings and mobile history door are drawn, so the header owes each one a sentence.",
   ]],
   ["src/client/features/chat/chat-intents.ts", [
     "/**\n * A chat action a command asked for before the view was standing.\n *\n * The palette, a hotkey and a note's menu can all say \"find in this thread\" while the reader is looking\n * at the library, and the three things they want to move are the chat view's own state: the find panel,\n * the conversation list's search box and the composer's model picker. None of them belongs in the\n * assistant's store — that holds what the server knows — and none of them can be reached from outside a\n * mounted component. So the ask is left here, and the view takes it the moment it is up.\n *\n * A handover rather than an event bus: one pending intention, spent on arrival, because two queued asks\n * would have to decide which one the reader meant.\n */",
@@ -53458,10 +53458,10 @@ const allowed = new Map([
     "// reports the neutral centre rather than the number it was handed.",
     "// React tracks the node's value itself, so a plain assignment reads as \"nothing changed\" and",
     "// the change event is dropped. The prototype setter is what a real keystroke goes through.",
-    "// The shared slider coalesces a drag into one write per frame, so the frame is the handoff.",
     "// The row shows one number, in the unit the user thinks in: 100% means no crop at all.",
     "// The attire swatches are SVG blobs, so jsdom needs the object-URL pair to exist.",
     "// The positioning sliders only exist once an outfit is on the portrait.",
+    "// The shared slider commits one gesture on pointer release.",
   ]],
   ["tests/tools-id-photo-head-ui.test.tsx", [
     "// A preview with no image to draw reports back \"no head\", so the case that keeps a box needs a",
@@ -53765,8 +53765,7 @@ const allowed = new Map([
     "// owner's live-session ceiling.",
   ]],
   ["tests/webssh-schema.test.ts", [
-    "// Later lane migrations append after the project block; these assertions keep every version unique.",
-
+    "// Mainline migrations stay on their published numbers; chat reliability appends 542–551 after them.",
   ]],
   ["tests/webssh-session-routes.test.ts", [
     "// W2 REST surface against a real SQLite database: create, ticket, status, owner isolation and the",
