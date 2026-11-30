@@ -1,6 +1,7 @@
 import type { BlogMediaItem } from '@shared/blog/model'
 import { sha256Hex } from '../lib/encoding'
 import { newId } from '../lib/id'
+import { BlogError } from './errors'
 
 export const MEDIA_MAX_BYTES = 10 * 1024 * 1024
 
@@ -103,13 +104,13 @@ export async function uploadMedia(
   now = Date.now(),
   options: { pendingIcon?: boolean; maxBytes?: number } = {},
 ): Promise<BlogMediaItem> {
-  if (!env.FILES) throw new Error('media_storage_unavailable')
+  if (!env.FILES) throw new BlogError('media_storage_unavailable')
   const maxBytes = options.maxBytes ?? MEDIA_MAX_BYTES
-  if (file.size <= 0 || file.size > maxBytes) throw new Error('media_too_large')
+  if (file.size <= 0 || file.size > maxBytes) throw new BlogError('media_too_large')
   const mime = file.type || 'application/octet-stream'
-  if (!allowedMime(mime)) throw new Error('media_type_not_allowed')
+  if (!allowedMime(mime)) throw new BlogError('media_type_not_allowed')
   const bytes = new Uint8Array(await file.arrayBuffer())
-  if (mime.startsWith('image/') && !imageSignature(bytes, mime)) throw new Error('media_type_not_allowed')
+  if (mime.startsWith('image/') && !imageSignature(bytes, mime)) throw new BlogError('media_type_not_allowed')
   const hash = await sha256Hex(bytes)
   const kind = options.pendingIcon ? 'pending-icon' : mediaKind(mime)
   const existing = await db
@@ -166,7 +167,7 @@ export async function deleteMedia(
     .prepare(`SELECT object_key FROM blog_assets WHERE user_id = ?1 AND id = ?2`)
     .bind(userId, id)
     .first<{ object_key: string }>()
-  if (!row) throw new Error('media_missing')
+  if (!row) throw new BlogError('media_missing')
   const deleted = await db.prepare(
     `DELETE FROM blog_assets
      WHERE user_id = ?1 AND id = ?2
@@ -180,7 +181,7 @@ export async function deleteMedia(
        AND NOT EXISTS (SELECT 1 FROM blog_games WHERE user_id = ?1 AND cover_asset_id = ?2)
        AND NOT EXISTS (SELECT 1 FROM blog_anime WHERE user_id = ?1 AND cover_asset_id = ?2)`,
   ).bind(userId, id).run()
-  if ((deleted.meta.changes ?? 0) === 0) throw new Error('media_in_use')
+  if ((deleted.meta.changes ?? 0) === 0) throw new BlogError('media_in_use')
   if (env.FILES) {
     try {
       await env.FILES.delete(row.object_key)

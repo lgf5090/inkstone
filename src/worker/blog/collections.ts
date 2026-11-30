@@ -2,6 +2,7 @@ import type { BlogCollectionItem, BlogCollectionKind, BlogAlbumPhoto } from '@sh
 import { slugifyBlogTitle } from '@shared/blog/frontmatter'
 import { hashPassword } from '../lib/password'
 import { newId } from '../lib/id'
+import { BlogError } from './errors'
 
 import { BLOG_COLLECTION_DEFS, collectionKind } from '@shared/blog/collections'
 import type { CollectionDef, FieldDef } from '@shared/blog/collections'
@@ -26,7 +27,7 @@ function cleanValue(field: FieldDef, raw: unknown): string | number | null {
   if (field.type === 'json') {
     const value = raw === undefined ? [] : raw
     const text = typeof value === 'string' ? value : JSON.stringify(value)
-    if (text.length > (field.max ?? 20_000)) throw new Error('collection_value_too_large')
+    if (text.length > (field.max ?? 20_000)) throw new BlogError('collection_value_too_large')
     return text
   }
   if (raw === undefined || raw === null) return ''
@@ -117,7 +118,7 @@ export async function saveCollectionItem(
   const existing = id
     ? await db.prepare(`SELECT * FROM ${def.table} WHERE user_id = ?1 AND id = ?2`).bind(userId, id).first<Record<string, unknown>>()
     : null
-  if (id && !existing) throw new Error('collection_item_missing')
+  if (id && !existing) throw new BlogError('collection_item_missing')
   if (kind === 'projects' && !input.key && !existing) {
     input = { ...input, key: `project-${Date.now().toString(36)}` }
   }
@@ -135,7 +136,7 @@ export async function saveCollectionItem(
     const value = values.get(field.key)
     const current = existing?.[field.key]
     if ((value === undefined || value === '' || value === null) && (current === undefined || current === '' || current === null)) {
-      throw new Error('collection_field_required')
+      throw new BlogError('collection_field_required')
     }
   }
   if (kind === 'albums') {
@@ -186,7 +187,7 @@ export async function saveCollectionItem(
     id = itemId
   }
   const row = await db.prepare(`SELECT * FROM ${def.table} WHERE user_id = ?1 AND id = ?2`).bind(userId, id).first<Record<string, unknown>>()
-  if (!row) throw new Error('collection_item_missing')
+  if (!row) throw new BlogError('collection_item_missing')
   return rowToItem(kind, row)
 }
 
@@ -200,7 +201,7 @@ export async function deleteCollectionItem(db: D1Database, userId: string, rawKi
 
 export async function listAlbumPhotos(db: D1Database, userId: string, albumId: string): Promise<BlogAlbumPhoto[]> {
   const album = await db.prepare(`SELECT id FROM blog_albums WHERE user_id = ?1 AND id = ?2`).bind(userId, albumId).first<{ id: string }>()
-  if (!album) throw new Error('collection_item_missing')
+  if (!album) throw new BlogError('collection_item_missing')
   const { results } = await db.prepare(
     `SELECT p.id, p.album_id, p.asset_id, p.caption, p.alt, p.taken_at, p.position
      FROM blog_photos p WHERE p.user_id = ?1 AND p.album_id = ?2 ORDER BY p.position, p.id`,
@@ -225,7 +226,7 @@ export async function saveAlbumPhoto(
   input: Record<string, unknown>,
 ): Promise<BlogAlbumPhoto> {
   const album = await db.prepare(`SELECT id FROM blog_albums WHERE user_id = ?1 AND id = ?2`).bind(userId, albumId).first<{ id: string }>()
-  if (!album) throw new Error('collection_item_missing')
+  if (!album) throw new BlogError('collection_item_missing')
   const assetId = typeof input.assetId === 'string' ? input.assetId : ''
   const caption = typeof input.caption === 'string' ? input.caption.slice(0, 2_000) : ''
   const alt = typeof input.alt === 'string' ? input.alt.slice(0, 500) : ''
@@ -235,9 +236,9 @@ export async function saveAlbumPhoto(
       `UPDATE blog_photos SET caption = ?4, alt = ?5, taken_at = ?6 WHERE user_id = ?1 AND album_id = ?2 AND id = ?3`,
     ).bind(userId, albumId, id, caption, alt, takenAt).run()
   } else {
-    if (!assetId) throw new Error('collection_field_required')
+    if (!assetId) throw new BlogError('collection_field_required')
     const asset = await db.prepare(`SELECT id FROM blog_assets WHERE user_id = ?1 AND id = ?2`).bind(userId, assetId).first<{ id: string }>()
-    if (!asset) throw new Error('media_missing')
+    if (!asset) throw new BlogError('media_missing')
     const max = await db.prepare(`SELECT COALESCE(MAX(position), -1) AS position FROM blog_photos WHERE user_id = ?1 AND album_id = ?2`)
       .bind(userId, albumId).first<{ position: number }>()
     id = newId()
@@ -248,7 +249,7 @@ export async function saveAlbumPhoto(
   }
   const photos = await listAlbumPhotos(db, userId, albumId)
   const saved = photos.find((photo) => photo.id === id)
-  if (!saved) throw new Error('media_missing')
+  if (!saved) throw new BlogError('media_missing')
   return saved
 }
 
@@ -271,10 +272,10 @@ export async function saveCompassEntry(
   input: Record<string, unknown>,
 ): Promise<void> {
   const shelf = await db.prepare(`SELECT id FROM blog_compass_shelves WHERE user_id = ?1 AND id = ?2`).bind(userId, shelfId).first<{ id: string }>()
-  if (!shelf) throw new Error('collection_item_missing')
+  if (!shelf) throw new BlogError('collection_item_missing')
   const label = typeof input.label === 'string' ? input.label.slice(0, 200) : ''
   const href = typeof input.href === 'string' ? input.href.slice(0, 500) : ''
-  if (!label || !href) throw new Error('collection_field_required')
+  if (!label || !href) throw new BlogError('collection_field_required')
   const note = typeof input.note === 'string' ? input.note.slice(0, 2_000) : ''
   const icon = typeof input.icon === 'string' ? input.icon.slice(0, 200) : ''
   const image = typeof input.image === 'string' ? input.image.slice(0, 500) : ''

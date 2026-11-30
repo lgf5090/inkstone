@@ -7,6 +7,7 @@ import type {
 import { sha256Hex } from '../lib/encoding'
 import { newId } from '../lib/id'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
+import { BlogError } from './errors'
 
 const MAX_PENDING_COMMENTS = 100
 
@@ -116,18 +117,18 @@ export async function createBlogComment(
   settings: DiscussionSettings,
   now = Date.now(),
 ): Promise<{ status: BlogCommentStatus; comment: PublicBlogComment | null }> {
-  if (!settings.enabled) throw new Error('comment_closed')
+  if (!settings.enabled) throw new BlogError('comment_closed')
   const authorName = input.authorName.trim().slice(0, 80)
   const email = input.email.trim()
   const url = input.url.trim().slice(0, 300)
   const content = input.content.trim()
-  if (!content) throw new Error('comment_invalid')
-  if (content.length > settings.maxLength) throw new Error('comment_too_long')
-  if (settings.requireNameEmail && !authorName) throw new Error('comment_invalid')
-  if (settings.requireNameEmail && !isEmail(email)) throw new Error('comment_invalid')
-  if (email && !isEmail(email)) throw new Error('comment_invalid')
-  if (url && !isHttpUrl(url)) throw new Error('comment_invalid')
-  if (input.parentId && !settings.allowReplies) throw new Error('comment_replies_disabled')
+  if (!content) throw new BlogError('comment_invalid')
+  if (content.length > settings.maxLength) throw new BlogError('comment_too_long')
+  if (settings.requireNameEmail && !authorName) throw new BlogError('comment_invalid')
+  if (settings.requireNameEmail && !isEmail(email)) throw new BlogError('comment_invalid')
+  if (email && !isEmail(email)) throw new BlogError('comment_invalid')
+  if (url && !isHttpUrl(url)) throw new BlogError('comment_invalid')
+  if (input.parentId && !settings.allowReplies) throw new BlogError('comment_replies_disabled')
   if (input.parentId) {
     const parent = await db
       .prepare(
@@ -136,7 +137,7 @@ export async function createBlogComment(
       )
       .bind(userId, postId, input.parentId)
       .first<{ id: string }>()
-    if (!parent) throw new Error('comment_parent_missing')
+    if (!parent) throw new BlogError('comment_parent_missing')
   }
 
   const ipHash = await sha256Hex(`${input.ip}|${userId}|blog-comment-ip`)
@@ -155,7 +156,7 @@ export async function createBlogComment(
       .prepare(`SELECT COUNT(*) AS total FROM blog_comments WHERE user_id = ?1 AND status = 'pending' AND deleted_at IS NULL`)
       .bind(userId)
       .first<{ total: number }>()
-    if ((pending?.total ?? 0) >= MAX_PENDING_COMMENTS) throw new Error('comment_queue_full')
+    if ((pending?.total ?? 0) >= MAX_PENDING_COMMENTS) throw new BlogError('comment_queue_full')
   }
 
   const emailHash = email ? await sha256Hex(`${userId}|${email.toLowerCase()}`) : ''

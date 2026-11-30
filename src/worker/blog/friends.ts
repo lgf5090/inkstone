@@ -1,4 +1,5 @@
 import { ApiError } from '../lib/errors'
+import { BlogError } from './errors'
 import { NavStore } from '../nav/store'
 import type { NavCategoryRow } from '../nav/access'
 import { isBlockedTarget } from '@shared/ai-proxy-guard'
@@ -88,7 +89,7 @@ async function createReservedCategory(
     kind,
   })
   const row = await store.category(created.id)
-  if (!row) throw new Error('friend_category_missing')
+  if (!row) throw new BlogError('friend_category_missing')
   return row
 }
 

@@ -16,6 +16,7 @@ import { archiveBucket, BLOG_DEFAULT_TIME_ZONE, zonedYearRange } from '@shared/b
 import { rescheduledBlogPostStatus, syncedBlogPostStatus } from '@shared/blog/state'
 import { blogBatches } from '@shared/blog/limits'
 import { BLOG_PUBLIC_POST_SQL } from './visibility'
+import { BlogError } from './errors'
 
 const POST_COLUMNS = `p.id, p.user_id, p.note_id, p.slug, p.title, p.excerpt, p.description,
   p.cover_asset_id, p.category_id, p.series_id, p.series_order, p.status, p.pinned,
@@ -774,26 +775,26 @@ export async function publishPostSnapshot(
   snapshot: BlogRenderSnapshot,
   now = Date.now(),
 ): Promise<BlogPostRow> {
-  if (!bucket) throw new Error('blog_r2_unavailable')
+  if (!bucket) throw new BlogError('blog_r2_unavailable')
   const post = await findPostByNoteId(db, userId, noteId)
-  if (!post || post.deleted_at !== null) throw new Error('blog_post_missing')
-  if (post.note_deleted_at !== null) throw new Error('blog_note_deleted')
-  if (post.content === null) throw new Error('blog_note_missing')
-  if (snapshot.noteId !== noteId) throw new Error('blog_snapshot_note_mismatch')
+  if (!post || post.deleted_at !== null) throw new BlogError('blog_post_missing')
+  if (post.note_deleted_at !== null) throw new BlogError('blog_note_deleted')
+  if (post.content === null) throw new BlogError('blog_note_missing')
+  if (snapshot.noteId !== noteId) throw new BlogError('blog_snapshot_note_mismatch')
   const meta = readBlogFrontMatter(post.content)
-  if (!meta.isPublished) throw new Error('blog_not_published')
+  if (!meta.isPublished) throw new BlogError('blog_not_published')
   const noteHash = await sha256Hex(post.content)
-  if (noteHash !== snapshot.contentHash) throw new Error('blog_content_changed')
+  if (noteHash !== snapshot.contentHash) throw new BlogError('blog_content_changed')
   for (const embed of snapshot.embeds ?? []) {
     const embedded = await findPostByNoteId(db, userId, embed.id)
     if (!embedded || embedded.deleted_at !== null || embedded.note_deleted_at !== null || embedded.content === null) {
-      throw new Error('blog_embed_missing')
+      throw new BlogError('blog_embed_missing')
     }
     if (embedded.encrypted === 1 || embedded.status === 'withdrawn' || embedded.status === 'draft' || embedded.status === 'pending_snapshot') {
-      throw new Error('blog_embed_protected')
+      throw new BlogError('blog_embed_protected')
     }
-    if (embedded.published_at === null || embedded.published_at > now) throw new Error('blog_embed_protected')
-    if (parseFrontMatter(embedded.content).body !== embed.content) throw new Error('blog_embed_changed')
+    if (embedded.published_at === null || embedded.published_at > now) throw new BlogError('blog_embed_protected')
+    if (parseFrontMatter(embedded.content).body !== embed.content) throw new BlogError('blog_embed_changed')
   }
   const renderKey = await writeRenderSnapshot(bucket, noteId, snapshot)
   const renderHash = await sha256Hex(snapshot.html)
@@ -811,7 +812,7 @@ export async function publishPostSnapshot(
     .bind(userId, post.id, renderKey, renderHash, snapshot.rendererVersion, now, snapshot.contentHash, status, publishedAt, noteHash)
     .run()
   const updated = await findPostById(db, userId, post.id)
-  if (!updated || updated.content_hash !== noteHash) throw new Error('blog_content_changed')
+  if (!updated || updated.content_hash !== noteHash) throw new BlogError('blog_content_changed')
   await linkPostAssets(db, userId, post.id, snapshot.assets, now)
   await replacePostSearch(db, userId, post.id, post.title, snapshot.markdown)
   return updated
@@ -1199,7 +1200,7 @@ export async function updateAdminPostMeta(
   now = Date.now(),
 ): Promise<BlogPostWithNote> {
   const existing = await findPostById(db, userId, postId)
-  if (!existing) throw new Error('blog_post_missing')
+  if (!existing) throw new BlogError('blog_post_missing')
   const sets: string[] = []
   const binds: unknown[] = []
   const set = (column: string, value: unknown) => {
@@ -1217,21 +1218,21 @@ export async function updateAdminPostMeta(
   if (patch.coverAssetId !== undefined) {
     if (patch.coverAssetId) {
       const asset = await db.prepare(`SELECT id FROM blog_assets WHERE user_id = ?1 AND id = ?2`).bind(userId, patch.coverAssetId).first<{ id: string }>()
-      if (!asset) throw new Error('media_missing')
+      if (!asset) throw new BlogError('media_missing')
     }
     set('cover_asset_id', patch.coverAssetId || null)
   }
   if (patch.categoryId !== undefined) {
     if (patch.categoryId) {
       const row = await db.prepare(`SELECT id FROM blog_categories WHERE user_id = ?1 AND id = ?2`).bind(userId, patch.categoryId).first<{ id: string }>()
-      if (!row) throw new Error('taxonomy_item_missing')
+      if (!row) throw new BlogError('taxonomy_item_missing')
     }
     set('category_id', patch.categoryId || null)
   }
   if (patch.seriesId !== undefined) {
     if (patch.seriesId) {
       const row = await db.prepare(`SELECT id FROM blog_series WHERE user_id = ?1 AND id = ?2`).bind(userId, patch.seriesId).first<{ id: string }>()
-      if (!row) throw new Error('taxonomy_item_missing')
+      if (!row) throw new BlogError('taxonomy_item_missing')
     }
     set('series_id', patch.seriesId || null)
   }
@@ -1247,7 +1248,7 @@ export async function updateAdminPostMeta(
         .prepare(`SELECT id FROM blog_posts WHERE user_id = ?1 AND id <> ?2 AND deleted_at IS NULL AND trim(alias, '/') = ?3 LIMIT 1`)
         .bind(userId, postId, alias)
         .first<{ id: string }>()
-      if (conflict) throw new Error('blog_alias_conflict')
+      if (conflict) throw new BlogError('blog_alias_conflict')
     }
     set('alias', alias)
   }
@@ -1264,7 +1265,7 @@ export async function updateAdminPostMeta(
   if (patch.passwordHint !== undefined) set('password_hint', patch.passwordHint.slice(0, 200))
   if (patch.publishedAt !== undefined) {
     if (patch.publishedAt === null && (existing.status === 'published' || existing.status === 'scheduled')) {
-      throw new Error('blog_published_at_required')
+      throw new BlogError('blog_published_at_required')
     }
     set('published_at', patch.publishedAt)
     set('status', rescheduledBlogPostStatus(existing.status, patch.publishedAt, now, existing.render_status === 'ready'))
@@ -1282,7 +1283,7 @@ export async function updateAdminPostMeta(
        ON CONFLICT(user_id, from_slug) DO UPDATE SET to_slug = excluded.to_slug, status = excluded.status`,
     ).bind(userId, `/posts/${existing.slug}`, `/posts/${updated.slug}`, now).run()
   }
-  if (!updated) throw new Error('blog_post_missing')
+  if (!updated) throw new BlogError('blog_post_missing')
   return updated
 }
 

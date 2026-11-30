@@ -2,6 +2,7 @@ import { blogMetaFromNote, slugifyBlogTitle } from '@shared/blog/frontmatter'
 import { parseFrontMatter } from '@shared/markdown-utils'
 import type { BlogPageItem } from '@shared/blog/model'
 import { newId } from '../lib/id'
+import { BlogError } from './errors'
 
 interface PageRow {
   id: string
@@ -87,11 +88,11 @@ export async function savePage(
   now = Date.now(),
 ): Promise<BlogPageItem> {
   const title = input.title.trim().slice(0, 200)
-  if (!title) throw new Error('page_title_required')
+  if (!title) throw new BlogError('page_title_required')
   const kind = input.kind === 'about' ? 'about' : 'custom'
   if (id) {
     const existing = await getPage(db, userId, id)
-    if (!existing) throw new Error('page_missing')
+    if (!existing) throw new BlogError('page_missing')
     const body = (input.body ?? existing.body).slice(0, 500_000)
     const slug = await uniqueSlug(db, userId, input.slug?.trim() || title, id)
     await db.prepare(
@@ -118,16 +119,16 @@ export async function savePageNote(
   now = Date.now(),
 ): Promise<BlogPageItem> {
   const page = await getPage(db, userId, pageId)
-  if (!page) throw new Error('page_missing')
+  if (!page) throw new BlogError('page_missing')
   if (noteId) {
     const note = await db.prepare(`SELECT id FROM notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`)
       .bind(userId, noteId).first<{ id: string }>()
-    if (!note) throw new Error('blog_note_missing')
+    if (!note) throw new BlogError('blog_note_missing')
   }
   await db.prepare(`UPDATE blog_pages SET note_id = ?3, updated_at = ?4 WHERE user_id = ?1 AND id = ?2`)
     .bind(userId, pageId, noteId, now).run()
   const updated = await getPage(db, userId, pageId)
-  if (!updated) throw new Error('page_missing')
+  if (!updated) throw new BlogError('page_missing')
   return updated
 }
 
@@ -140,12 +141,12 @@ export async function setPagePublished(
   publishedAt?: number | null,
 ): Promise<BlogPageItem> {
   const page = await getPage(db, userId, pageId)
-  if (!page) throw new Error('page_missing')
+  if (!page) throw new BlogError('page_missing')
   const nextPublishedAt = published ? (publishedAt ?? page.publishedAt ?? now) : null
   await db.prepare(`UPDATE blog_pages SET published_at = ?3, updated_at = ?4 WHERE user_id = ?1 AND id = ?2`)
     .bind(userId, pageId, nextPublishedAt, now).run()
   const updated = await getPage(db, userId, pageId)
-  if (!updated) throw new Error('page_missing')
+  if (!updated) throw new BlogError('page_missing')
   return updated
 }
 

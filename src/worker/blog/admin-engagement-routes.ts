@@ -8,6 +8,7 @@ import { bulkSetCommentStatus, commentStats, listAdminComments, setCommentStatus
 import { exportNewsletterSubscribers, listNewsletterSubscribers, newsletterCsv, rotateConfirmationToken } from './newsletter'
 import { loadBlogSettings, recordBlogAudit } from './store'
 import { pageQuery, userId } from './admin-route-utils'
+import { mapBlogError } from './errors'
 
 export const blogAdminEngagementRoutes = new Hono<AppBindings>()
 
@@ -53,13 +54,7 @@ blogAdminEngagementRoutes.post('/newsletter/subscribers/:id/confirm-link', async
     await recordBlogAudit(c.env.DB, id, 'newsletter.confirm_link', 'newsletter', c.req.param('id'), {})
     return c.json(link)
   } catch (error) {
-    const message = error instanceof Error ? error.message : ''
-    if (message === 'newsletter_missing') throw ApiError.notFound('Subscriber not found')
-    if (message === 'newsletter_not_pending') throw ApiError.conflict('Only a pending subscriber needs a confirmation link')
-    if (message === 'newsletter_origin_missing') {
-      throw new ApiError(503, 'server_misconfigured', 'Set BLOG_PUBLIC_ORIGIN or the blog site URL first')
-    }
-    throw error
+    mapBlogError(error)
   }
 })
 

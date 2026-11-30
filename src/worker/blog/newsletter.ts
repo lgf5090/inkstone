@@ -12,6 +12,7 @@ import { readEmailDeployment } from '../email/deployment'
 import { sendViaProvider } from '../email/outbound'
 import { loadBlogSettings } from './store'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
+import { BlogError } from './errors'
 
 const COOLDOWN_MS = 10 * 60 * 1000
 const CONFIRM_TOKEN_TTL_MS = 72 * 60 * 60 * 1000
@@ -151,7 +152,7 @@ export async function subscribeNewsletter(
   now = Date.now(),
 ): Promise<BlogNewsletterSubscribeResult> {
   const parsed = normalizeSubscriberEmail(rawEmail)
-  if (!parsed) throw new Error('newsletter_invalid_email')
+  if (!parsed) throw new BlogError('newsletter_invalid_email')
   const existing = await env.DB
     .prepare(`SELECT * FROM blog_newsletter_subscribers WHERE user_id = ?1 AND email_normalized = ?2`)
     .bind(userId, parsed.normalized)
@@ -376,11 +377,11 @@ export async function rotateConfirmationToken(
     .prepare(`SELECT * FROM blog_newsletter_subscribers WHERE user_id = ?1 AND id = ?2`)
     .bind(userId, subscriberId)
     .first<SubscriberRow>()
-  if (!row) throw new Error('newsletter_missing')
-  if (row.status !== 'pending') throw new Error('newsletter_not_pending')
+  if (!row) throw new BlogError('newsletter_missing')
+  if (row.status !== 'pending') throw new BlogError('newsletter_not_pending')
   const settings = await loadBlogSettings(env.DB, userId)
   const originUrl = origin(env, settings)
-  if (!originUrl) throw new Error('newsletter_origin_missing')
+  if (!originUrl) throw new BlogError('newsletter_origin_missing')
   const confirmToken = token()
   const confirmHash = await tokenHash(confirmToken)
   await env.DB

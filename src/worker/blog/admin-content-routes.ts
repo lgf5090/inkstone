@@ -17,6 +17,7 @@ import {
   saveCompassEntry,
 } from './collections'
 import { recordBlogAudit } from './store'
+import { BlogError } from './errors'
 import { mapContentError, queryInt, userId } from './admin-route-utils'
 
 export const blogAdminContentRoutes = new Hono<AppBindings>()
@@ -88,7 +89,7 @@ blogAdminContentRoutes.post('/media', async (c) => {
   try {
     const body = await readFormDataWithinLimit(c.req, MEDIA_MAX_BYTES + 1024 * 1024)
     const file = body.get('file')
-    if (!(file instanceof File)) throw new Error('media_missing')
+    if (!(file instanceof File)) throw new BlogError('media_missing')
     const item = await uploadMedia(c.env, c.env.DB, id, file)
     await recordBlogAudit(c.env.DB, id, 'media.upload', 'media', item.id, { filename: item.filename, size: item.size })
     return c.json(item, 201)

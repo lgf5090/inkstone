@@ -41,6 +41,7 @@ import { blogAdminContentRoutes } from './admin-content-routes'
 import { blogAdminEngagementRoutes } from './admin-engagement-routes'
 import { blogAdminSystemRoutes } from './admin-system-routes'
 import { mapContentError, pageQuery, userId } from './admin-route-utils'
+import { mapBlogError } from './errors'
 
 export const blogAdminRoutes = new Hono<AppBindings>()
 
@@ -57,37 +58,6 @@ function safeArticlePath(value: string, field: string): string {
     throw ApiError.badRequest(`${field} must be a site-relative path`)
   }
   return raw
-}
-
-function mapBlogError(error: unknown): never {
-  const message = error instanceof Error ? error.message : ''
-  switch (message) {
-    case 'blog_content_changed':
-      throw ApiError.conflict('The note changed after the snapshot was rendered')
-    case 'blog_not_published':
-      throw ApiError.badRequest('Set isPublished in the note before publishing')
-    case 'blog_post_missing':
-    case 'blog_note_missing':
-      throw ApiError.notFound('Post or note not found')
-    case 'blog_note_deleted':
-      throw ApiError.conflict('The note is in the trash')
-    case 'blog_snapshot_note_mismatch':
-      throw ApiError.badRequest('The snapshot belongs to another note')
-    case 'blog_embed_missing':
-      throw ApiError.conflict('An embedded note is no longer published')
-    case 'blog_embed_protected':
-      throw ApiError.conflict('An embedded note is protected or scheduled')
-    case 'blog_embed_changed':
-      throw ApiError.conflict('An embedded note changed after the snapshot was rendered')
-    case 'blog_r2_unavailable':
-      throw new ApiError(503, 'storage_unavailable', 'Blog storage is not configured')
-    case 'blog_alias_conflict':
-      throw ApiError.conflict('Another post already uses this alias')
-    case 'blog_published_at_required':
-      throw ApiError.badRequest('A published or scheduled post requires a publication date')
-    default:
-      throw error
-  }
 }
 
 async function noteFor(c: Context<AppBindings>, noteId: string) {

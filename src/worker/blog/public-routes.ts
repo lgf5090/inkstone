@@ -36,6 +36,7 @@ import { getPublishedPage, listPublishedPages } from './pages'
 import { sanitizeBlogHtml } from './sanitize'
 import { canReadBlogAsset } from './asset-access'
 import { BLOG_PUBLIC_POST_SQL } from './visibility'
+import { mapBlogError } from './errors'
 import { listPublicCollection } from './collections'
 import { blogAuthorPage } from './author'
 import { readBlogPreview } from './preview'
@@ -423,18 +424,7 @@ blogPublicRoutes.post('/posts/:slug/comments', async (c) => {
     }))
     return c.json(created, 201)
   } catch (error) {
-    const message = error instanceof Error ? error.message : ''
-    if (message === 'comment_rate_limited') {
-      throw new ApiError(429, 'too_many_attempts', 'Please wait before commenting again')
-    }
-    if (message === 'comment_queue_full') {
-      throw new ApiError(429, 'too_many_attempts', 'The comment queue is full')
-    }
-    if (message === 'comment_too_long') throw ApiError.badRequest('The comment is too long')
-    if (message === 'comment_closed') throw ApiError.badRequest('Comments are closed on this post')
-    if (message === 'comment_replies_disabled') throw ApiError.badRequest('Replies are turned off')
-    if (message === 'comment_parent_missing') throw ApiError.badRequest('The comment being replied to is gone')
-    throw error
+    mapBlogError(error)
   }
 })
 
@@ -538,10 +528,7 @@ blogPublicRoutes.post('/newsletter/subscribe', async (c) => {
     )
     return c.json(result, 200, { 'Cache-Control': 'no-store' })
   } catch (error) {
-    const message = error instanceof Error ? error.message : ''
-    if (message === 'newsletter_invalid_email') throw ApiError.badRequest('Enter a valid email address')
-    if (message === 'newsletter_rate_limited') throw new ApiError(429, 'too_many_attempts', 'Please wait before requesting another confirmation email')
-    throw error
+    mapBlogError(error)
   }
 })
 
