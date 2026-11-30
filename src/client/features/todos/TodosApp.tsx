@@ -136,6 +136,8 @@ export function TodosApp() {
   // away rather than absent: the toggle opens the same field a wide window keeps on screen.
   const [searchOpen, setSearchOpen] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
+  const searchButtonRef = useRef<HTMLButtonElement>(null)
+  const restoreSearchFocus = useRef(false)
   /** The phone's overflow: the surfaces that do not fit beside the title. */
   const moreRef = useRef<HTMLButtonElement>(null)
   const [moreOpen, setMoreOpen] = useState(false)
@@ -232,6 +234,17 @@ export function TodosApp() {
     updateSettings({ todo: { savedFilters: savedFilters.filter((entry) => entry.id !== id) } })
   }
 
+  const closeSearch = (): void => {
+    restoreSearchFocus.current = true
+    setSearchOpen(false)
+  }
+
+  useEffect(() => {
+    if (searchOpen || !restoreSearchFocus.current) return
+    restoreSearchFocus.current = false
+    searchButtonRef.current?.focus({ preventScroll: true })
+  }, [searchOpen])
+
   // Every keystroke the container answers lives in `use-todo-shortcuts.ts`, which also holds the list
   // the `?` panel prints. What used to sit here was a five-key handler inside an effect with no
   // dependency list, so each render left another listener on the document behind it (defect A18).
@@ -242,7 +255,7 @@ export function TodosApp() {
     contentRef,
     searchRef,
     openSearch: () => setSearchOpen(true),
-    closeSearch: () => setSearchOpen(false),
+    closeSearch,
     toggleSidebar: () => setSidebarOpen((open) => !open),
     newTask,
     goMain: () => setPage('main'),
@@ -253,7 +266,7 @@ export function TodosApp() {
     if (isImeComposing(event)) return
     if (event.key !== 'Escape') return
     if (query) setQuery('')
-    else if (!wide) setSearchOpen(false)
+    else if (!wide) closeSearch()
   }
 
   const searchField = (
@@ -359,7 +372,7 @@ export function TodosApp() {
               <div className="relative flex min-w-0 flex-1">{searchField}</div>
             ) : (
               /* A finger's height: on a phone this is the only way to reach a search at all. */
-              <IconButton label={t('todo.action.search')} size="sm" className="size-11" onClick={() => setSearchOpen(true)}>
+              <IconButton ref={searchButtonRef} label={t('todo.action.search')} size="sm" className="size-11" onClick={() => setSearchOpen(true)}>
                 <Search size={16} />
               </IconButton>
             )}

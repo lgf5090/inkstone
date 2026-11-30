@@ -312,6 +312,25 @@ describe('the star the bar owes the picked rows', () => {
   })
 })
 
+describe('phone search focus', () => {
+  it('returns focus to the search button when Escape closes the field', async () => {
+    stubBreakpoint(false)
+    await render()
+    const search = [...view!.container.querySelectorAll<HTMLButtonElement>('button')]
+      .find((entry) => entry.getAttribute('aria-label') === t('todo.action.search'))!
+    act(() => { search.click() })
+    const input = view!.container.querySelector<HTMLInputElement>(`input[aria-label="${t('todo.action.search')}"]`)!
+    expect(document.activeElement).toBe(input)
+
+    act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+    await act(async () => { await Promise.resolve() })
+
+    const restored = [...view!.container.querySelectorAll<HTMLButtonElement>('button')]
+      .find((entry) => entry.getAttribute('aria-label') === t('todo.action.search'))!
+    expect(document.activeElement).toBe(restored)
+  })
+})
+
 describe('a batch that deleted rows', () => {
   it('restores every deleted task when the reader takes the step back', async () => {
     service.tasks = [row('a', 'First', { listId: 'L1', tags: [tag('tag-1', 'Focus')] }), row('b', 'Second')]
