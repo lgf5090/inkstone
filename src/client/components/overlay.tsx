@@ -30,7 +30,7 @@ export function useEscape(active: boolean, onEscape: () => void): void {
         const handler = () => callbackRef.current();
         escStack.push(handler);
         const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key !== 'Escape' || event.isComposing || event.repeat || event.defaultPrevented)
+            if (event.key !== 'Escape' || isImeComposing(event) || event.repeat || event.defaultPrevented)
                 return;
             if (ownsEscape(event.target))
                 return;
@@ -964,13 +964,20 @@ export function Menu({ anchor, open, onClose, items, align = 'start', width = 20
         if (!open)
             return;
         const onKeyDown = (event: KeyboardEvent) => {
-            if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)
+            if (event.defaultPrevented || isImeComposing(event) || event.ctrlKey || event.metaKey || event.altKey || (event.shiftKey && event.key !== 'Tab'))
                 return;
             const target = event.target instanceof HTMLElement ? event.target : null;
             // The filter field handles its own keys; a Space typed there is a character, not a press.
             if (target && searchRef.current?.contains(target))
                 return;
             const insideSubmenu = Boolean(target && submenuRef.current?.contains(target));
+            if (event.key === 'Tab') {
+                event.preventDefault();
+                event.stopPropagation();
+                onClose();
+                queueMicrotask(() => anchorRef?.current?.focus({ preventScroll: true }));
+                return;
+            }
             if (insideSubmenu) {
                 const editable = target?.closest('input, textarea, [contenteditable="true"]');
                 if (editable || event.key !== 'ArrowLeft')

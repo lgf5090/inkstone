@@ -318,6 +318,16 @@ describe('card actions menu (B-9)', () => {
     return item
   }
 
+  it('closes on Tab and returns focus to the menu trigger', async () => {
+    await mount()
+    const anchor = document.body.querySelector(`button[aria-label="${t('project.card.menu')}"]`) as HTMLButtonElement
+    await openMenu()
+    expect(document.querySelector('[role="menu"]')).not.toBeNull()
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })) })
+    expect(document.querySelector('[role="menu"]')).toBeNull()
+    expect(document.activeElement).toBe(anchor)
+  })
+
   it('duplicates the card and refreshes the board', async () => {
     vi.mocked(api.duplicateProjectCard).mockResolvedValue({ ...card, id: 'c2' })
     const onRefresh = vi.fn()

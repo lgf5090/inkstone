@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest'
-import { resolveDragTarget, type DragGeometry } from './use-drag-sort'
+import { act, createElement, type KeyboardEvent, type ReactElement } from 'react'
+import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { initI18n, t } from '../../../lib/i18n'
+import { renderElement, type RenderedElement } from '../../../lib/test-render'
+import { resolveDragTarget, useDragSort, type DragGeometry } from './use-drag-sort'
 
 const zones = [
   { key: 'left', left: 0, right: 280, top: 0, bottom: 600 },
@@ -12,6 +15,9 @@ const items = new Map<string, { id: string, top: number, height: number }[]>([
 ])
 
 const geometry: DragGeometry = { zones, items }
+let view: RenderedElement
+beforeAll(async () => { await initI18n() }, 30_000)
+afterEach(() => { view?.unmount() })
 
 describe('drag hit testing', () => {
   it('finds the column under the pointer and counts the midlines above it', () => {
@@ -46,5 +52,34 @@ describe('drag hit testing', () => {
   it('takes the first column in the band when the pointer is below its cards', () => {
     expect(resolveDragTarget(geometry, { x: 10, y: 900, scrollX: 0, scrollY: 0 }, new Set(), null))
       .toEqual({ zone: 'left', index: 3 })
+  })
+})
+
+describe('keyboard drag announcements', () => {
+  function Harness(): ReactElement {
+    const drag = useDragSort({
+      enabled: true,
+      geometry: () => geometry,
+      describeTarget: (target) => `Group ${target.index + 1}`,
+      onDrop: () => undefined,
+    })
+    return createElement('div', { 'data-drag-root': '' },
+      createElement('button', { type: 'button', 'data-drag-id': 'a', onKeyDown: (event: KeyboardEvent) => drag.onKeyDown(event, 'a') }, 'Drag'),
+      createElement('span', { role: 'status', 'aria-live': 'polite' }, drag.announcement),
+    )
+  }
+
+  it('announces pickup, movement and drop targets', async () => {
+    await act(async () => { view = renderElement(createElement(Harness)) })
+    const grip = view.container.querySelector('button')!
+    const press = async (key: string): Promise<void> => {
+      await act(async () => { grip.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })) })
+    }
+    await press('Enter')
+    expect(view.container.querySelector('[role="status"]')?.textContent).toBe(t('project.view.keyboard_drag_picked'))
+    await press('ArrowRight')
+    expect(view.container.querySelector('[role="status"]')?.textContent).toBe(t('project.view.keyboard_drag_moved', { target: 'Group 1' }))
+    await press('Enter')
+    expect(view.container.querySelector('[role="status"]')?.textContent).toBe(t('project.view.keyboard_drag_dropped', { target: 'Group 1' }))
   })
 })

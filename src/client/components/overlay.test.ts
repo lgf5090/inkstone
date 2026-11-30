@@ -96,6 +96,17 @@ describe('confirm', () => {
     expect(document.activeElement).toBe(trigger)
   })
 
+  it('leaves Escape to an active input method composition', async () => {
+    mountHost()
+    const pending = ask('Discard draft?')
+    const composing = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    Object.defineProperty(composing, 'keyCode', { value: 229 })
+    await act(async () => { window.dispatchEvent(composing) })
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    await expect(pending.result()).resolves.toBe(false)
+  })
+
   it('keeps Tab inside the panel and queues a second request behind the first', async () => {
     mountHost()
     const first = ask('Delete the attachment?')

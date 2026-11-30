@@ -572,13 +572,14 @@ export function BoardPage({ boardId }: { boardId: string }): ReactElement {
       if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement || target.isContentEditable) return
       const mod = event.ctrlKey || event.metaKey
       const key = event.key.toLowerCase()
+      const overlayOpen = Boolean(document.querySelector('[role="dialog"], [role="menu"]'))
       const currentCard = bundle?.cards.find((card) => card.id === openCardId)
-      if (mod && key === 'z') { event.preventDefault(); if (event.shiftKey) void runRedo(); else void runUndo() }
-      else if (mod && key === 'y') { event.preventDefault(); void runRedo() }
-      else if (mod && key === 'd' && openCardId && !document.querySelector('[role="dialog"], [role="menu"]')) { event.preventDefault(); void duplicateOpenCard() }
+      if (mod && key === 'z') { if (overlayOpen) return; event.preventDefault(); if (event.shiftKey) void runRedo(); else void runUndo() }
+      else if (mod && key === 'y') { if (overlayOpen) return; event.preventDefault(); void runRedo() }
+      else if (mod && key === 'd' && openCardId && !overlayOpen) { event.preventDefault(); void duplicateOpenCard() }
       else if ((event.key === 'Delete' || event.key === 'Backspace') && openCardId) {
         event.preventDefault()
-        if (currentCard && !document.querySelector('[role="dialog"], [role="menu"]')) void removeCard(openCardId)
+        if (currentCard && !overlayOpen) void removeCard(openCardId)
         else if (!currentCard) setOpenCardId(null)
       }
     }

@@ -329,6 +329,7 @@ export function ListView(props: ListProps): ReactElement {
   const drag = useDragSort({
     enabled: canEdit,
     geometry: virtualized ? dragGeometry : undefined,
+    describeTarget: (target) => `${target.zone === '' ? t('project.view.no_value') : projectGroupLabel(groupProperty, target.zone, people, locale)} ${target.index + 1}`,
     onDrop: (cardId, target) => {
       const cardOrder = projectKanbanDropOrder({
         columns: entries.map(([key, list]) => ({ key, cardIds: list.map((card) => card.id) })),
@@ -432,6 +433,7 @@ export function ListView(props: ListProps): ReactElement {
 
   return (
     <ViewShell data-view="list">
+      <span role="status" aria-live="polite" className="sr-only">{drag.announcement}</span>
       <ViewHead icon={<List size={15} aria-hidden="true" />} title={t('project.view.list')} count={cards.length}>
         <IconButton ref={columnsAnchor} label={t('project.view.list_columns')} size="sm" onClick={() => setColumnsOpen(true)}>
           <Plus size={15} />

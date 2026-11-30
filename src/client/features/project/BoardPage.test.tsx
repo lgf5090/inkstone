@@ -184,6 +184,21 @@ describe('keyboard commands', () => {
     expect(api.createProjectView).toHaveBeenCalledTimes(1)
   })
 
+  it('does not run board undo while a dialog owns the keyboard', async () => {
+    const created = { id: 'v3', boardId: BOARD_ID, title: 'Dashboard', viewType: 'dashboard' as const, fields: emptyProjectViewFields(), position: 2, ...stamps }
+    vi.mocked(api.createProjectView).mockResolvedValue(created)
+    await mount()
+    await act(async () => { view.container.querySelector<HTMLButtonElement>(`button[aria-label="${t('project.view.add')}"]`)!.click() })
+    await act(async () => { [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"], [role="menuitemcheckbox"]')].find((button) => button.textContent === t('project.view.dashboard'))!.click() })
+    await act(async () => { navigateToAddress(`/project/boards/${BOARD_ID}`, 'card=c1') })
+    const close = document.body.querySelector<HTMLButtonElement>(`[role="dialog"] button[aria-label="${t('common.close')}"]`)!
+    await act(async () => { close.focus(); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })) })
+    expect(api.deleteProjectView).not.toHaveBeenCalled()
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })) })
+    expect(api.deleteProjectView).toHaveBeenCalledWith('v3')
+  })
+
   it('does not push an old board card edit into the new board undo stack', async () => {
     const nextBoardId = 'c'.repeat(27)
     vi.mocked(api.fetchProjectBoardBundle).mockImplementation(async (boardId) => {
@@ -223,6 +238,7 @@ describe('keyboard commands', () => {
     await act(async () => { setter.call(title, 'Renamed'); title.dispatchEvent(new Event('input', { bubbles: true })) })
     await act(async () => { title.dispatchEvent(new FocusEvent('focusout', { bubbles: true })) })
     vi.mocked(api.patchProjectCard).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(previous)
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
     await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })) })
     await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })) })
     expect(api.patchProjectCard).toHaveBeenCalledTimes(3)
@@ -245,6 +261,7 @@ describe('keyboard commands', () => {
     await act(async () => { setter.call(notes, 'new'); notes.dispatchEvent(new Event('input', { bubbles: true })) })
     await act(async () => { notes.dispatchEvent(new FocusEvent('focusout', { bubbles: true })) })
     vi.mocked(api.patchProjectCard).mockResolvedValueOnce(previous)
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
     await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })) })
     expect(api.patchProjectCard).toHaveBeenLastCalledWith('c1', expect.objectContaining({ values: { ps: 'o1', pt: null } }))
   })
@@ -350,6 +367,7 @@ describe('the convergence poll (R3-15)', () => {
     await act(async () => { setter.call(title, 'Local title'); title.dispatchEvent(new Event('input', { bubbles: true })) })
     await act(async () => { title.dispatchEvent(new FocusEvent('focusout', { bubbles: true })) })
     expect(api.patchProjectCard).toHaveBeenCalledWith('c1', { title: 'Local title' })
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
     await act(async () => { resolveOld(bundle()); await oldRead })
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Local title')
     expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain('Alpha')

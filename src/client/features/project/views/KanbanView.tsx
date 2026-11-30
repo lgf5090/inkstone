@@ -87,6 +87,8 @@ export function kanbanColumnKeys(property: ProjectProperty | undefined, fields: 
 
 export function KanbanView(props: KanbanProps): ReactElement {
   const { cards, properties, fields, canEdit, selected } = props
+  const people = useProjectPeople()
+  const locale = useLocale()
   const groupProperty = properties.find((property) => property.id === fields.groupById)
   const writableGroup = Boolean(groupProperty && !PROJECT_PROPERTY_CAPABILITIES[groupProperty.type].readOnly)
   const groups = useMemo(() => groupProjectCards(cards, fields.groupById, properties), [cards, fields.groupById, properties])
@@ -103,8 +105,9 @@ export function KanbanView(props: KanbanProps): ReactElement {
     const roots = bucket.filter((card) => !card.parentId || !allIds.has(card.parentId))
     // A pinned card leads its column without leaving it: the pin is a marker, not a second bucket.
     const pinned = roots.filter((card) => pinnedSet.has(card.id))
-    return { key, cards: [...pinned, ...roots.filter((card) => !pinnedSet.has(card.id))] }
-  }), [keys, groups, allIds, pinnedSet])
+    const label = key === '' ? t('project.view.no_value') : projectGroupLabel(groupProperty, key, people, locale)
+    return { key, label, cards: [...pinned, ...roots.filter((card) => !pinnedSet.has(card.id))] }
+  }), [keys, groups, allIds, pinnedSet, groupProperty, people, locale])
   const chipProperties = useMemo(() => (fields.visiblePropertyIds.length
     ? fields.visiblePropertyIds.map((id) => properties.find((property) => property.id === id)).filter((property): property is ProjectProperty => Boolean(property))
     : properties), [fields.visiblePropertyIds, properties])
@@ -180,6 +183,7 @@ export function KanbanView(props: KanbanProps): ReactElement {
     enabled: canEdit,
     geometry: hasVirtualColumns ? dragGeometry : undefined,
     groupOf: (id) => (selected.length > 1 && selectedSet.has(id) ? selected : [id]),
+    describeTarget: (target) => `${columns.find((column) => column.key === target.zone)?.label ?? target.zone} ${target.index + 1}`,
     onDrop,
   })
 
@@ -216,6 +220,7 @@ export function KanbanView(props: KanbanProps): ReactElement {
 
   return (
     <ViewShell data-view="board">
+    <span role="status" aria-live="polite" className="sr-only">{drag.announcement}</span>
     <div ref={boardRef} className="pv-board pv-scroll" data-drag-root="" data-kanban="">
       {columns.map((column) => (
         <KanbanColumn
