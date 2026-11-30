@@ -604,6 +604,11 @@ describe('navigation focus and accessible names', () => {
     const values = [...dialog().querySelectorAll<HTMLInputElement>('input')].map((input) => input.value)
     expect(values.some((value) => value.includes('/nav?add_url=') && value.startsWith('javascript:'))).toBe(true)
     expect(values).toContain(`${window.location.origin}/share-target?target=nav`)
+    const panel = dialog().querySelector('#nav-settings-panel')
+    const activeTab = dialog().querySelector('[role="tab"][aria-selected="true"]')
+    expect(panel?.getAttribute('role')).toBe('tabpanel')
+    expect(activeTab?.getAttribute('aria-controls')).toBe('nav-settings-panel')
+    expect(panel?.getAttribute('aria-labelledby')).toBe(activeTab?.id)
   })
 
   it('saves dirty display settings even after switching to a non-editing tab', async () => {
