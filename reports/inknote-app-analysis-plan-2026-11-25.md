@@ -636,7 +636,7 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - [x] G-11 贴纸/形状填充（`583d2da9f`；封闭形状 fill 往返/渲染/预览，贴纸 PNG 资产与 sticker 标签；78 项测试、类型、i18n、comments、build 通过，外部 Chrome rect/fill 与 ⭐ 落库）
 - [x] G-12 录音转写/关键词定位（`911c13c46`；浏览器语音识别最终片段写入时间线，面板搜索并跳转音频/页面；25 项测试、类型、i18n、comments、hooks、a11y、build 通过，外部 Chrome 转写与 Graph 筛选通过）
 - [x] G-13 笔记加密/锁定（`5cfa4cb16`；客户端 PBKDF2/AES-GCM 加密整篇标题与页面，服务端锁定后只存密文并清正文/搜索，快照/备份排除，解锁查看保留内存会话、解锁编辑恢复明文；59 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过，外部 Chrome 错误密码拒绝、正确解锁查看、解锁编辑 rev=3 与搜索恢复通过）
-- [ ] G-14 公式识别/闪卡/学习模式
+- [x] G-14 公式识别/闪卡/学习模式（`85aee7c19`；选区 OCR 后校正 TeX 并支持手动输入，独立闪卡表与 SM-2 调度，KaTeX 正反面渲染、来源跳转、备份/快照覆盖；85 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过，外部 Chrome 插入 `$x+1$`、公式卡 KaTeX=2、复习后 interval=1/reviews=1）
 
 ### 13.7 提交与验证记录
 
@@ -674,6 +674,7 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - 2026-11-30：G-03 完成，commit `f67a86ea9`；107 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 生产 bundle 断网冷刷新仍由 Service Worker 打开两页笔记，PDF 画布在线/离线哈希均为 2533703173，离线建页与笔画重连后 pageCount=2、rev=2、strokes=1、pending/drafts 清空，离线录音列表与 blob 播放通过。
 - 2026-11-30：G-06 完成，commit `89b1e231d`；43 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 公开查看链接无编辑控件且写入 403，编辑链接添加文字保存后拥有者页 rev=2，撤销链接立即返回 404/no-store。
 - 2026-11-30：G-13 完成，commit `5cfa4cb16`；59 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 锁定后 API 仅返回 memoenc:v2 密文、页正文清空且搜索 total=0，错误密码被拒，正确密码解锁查看与解锁编辑后 note/page rev=3。
+- 2026-11-30：G-14 完成，commit `85aee7c19`；85 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 无 TextDetector 时手动校正并插入 `$x+1$`，闪卡正反面 KaTeX 渲染，良好复习后 intervalDays=1、reviews=1。
 
 ## Sources
 
