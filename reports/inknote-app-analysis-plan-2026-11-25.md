@@ -597,7 +597,7 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 ### 13.4 性能与规范债
 
 - [x] PERF-01 保存热路径去 SUM/ownerOf（`d6a03ae56`；普通创建不再全库查 owner，字节数在页租约内用 content_bytes 差值更新；测试/类型/外部 Chrome rev 1→2）
-- [x] PERF-02 页面资产引用表（`061f4c757`；触发器维护引用、511 回填旧库，删除/清理不再扫描正文；13 项资产测试与外部 Chrome 409→200 通过）
+- [x] PERF-02 页面资产引用表（`061f4c757`；触发器维护引用、迁移 565 回填旧库，删除/清理不再扫描正文；13 项资产测试与外部 Chrome 409→200 通过）
 - [x] PERF-03 raster 复用与图片缓存清理（`d6a03ae56`；引擎销毁 clearImageCache，相关测试/类型/构建通过）
 - [x] PERF-04 coalesced/predicted/tilt（`061f4c757`；合并样本落库、预测点仅绘制、tx/ty 持久化；44 项引擎测试与外部 Chrome 回读通过）
 - [x] PERF-05 页面格式 v2 评估（先量收益）（`d6a03ae56`；实测 p50 29,790B、p95 29,970B、gzip p50 10.0%，远低于 1.8MB/35% 阈值，保留 v1）
@@ -618,7 +618,7 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - [x] P2-07 dropped 计数与保存响应回报（`1af18241a`；无效点计入 dropped，API 返回且客户端 Toast；外部 Chrome dropped=1）
 - [x] P2-08 删除页/失败文案（`1af18241a`；删除页专用危险确认，页面操作失败均 Toast；外部 Chrome 中文确认文案通过）
 - [x] P2-09 硬编码字符串与限额（`10770ba0f`；导出/导入/历史错误接入 i18n，封面/导入/页面尺寸限额具名化；外部 Chrome 中文错误通过）
-- [x] P2-10 ownerOf 存在性预言（`10770ba0f`；删除全局查询，客户端 id 按 (user_id,id) 幂等；跨租户同 id 隔离测试通过）
+- [x] P2-10 ownerOf 存在性预言（`10770ba0f` 后由 `578c18eb4` 收口；删除 ownerOf，客户端 ID 按全局唯一语义处理：同账号幂等、跨账号 409，D1 批次内条件插入防并发碰撞；并发与迁移测试通过）
 - [x] P2-11 租约日志脱敏（`1af18241a`；锁键 SHA-256 后入日志，故障注入测试通过）
 
 ### 13.6 主流功能
@@ -675,6 +675,13 @@ UI 复审采样基线为分支 `test`、HEAD `70cd5b5`（2026-11-29）。v2 的 
 - 2026-11-30：G-06 完成，commit `89b1e231d`；43 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 公开查看链接无编辑控件且写入 403，编辑链接添加文字保存后拥有者页 rev=2，撤销链接立即返回 404/no-store。
 - 2026-11-30：G-13 完成，commit `5cfa4cb16`；59 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 锁定后 API 仅返回 memoenc:v2 密文、页正文清空且搜索 total=0，错误密码被拒，正确密码解锁查看与解锁编辑后 note/page rev=3。
 - 2026-11-30：G-14 完成，commit `85aee7c19`；85 项测试、typecheck/typecheck:tests、eslint、i18n、comments、hooks、a11y、build 通过；外部 Chrome 无 TextDetector 时手动校正并插入 `$x+1$`，闪卡正反面 KaTeX 渲染，良好复习后 intervalDays=1、reviews=1。
+- 2026-11-30：最终全量回归发现跨账号客户端笔记 ID 可并发创建；commit `578c18eb4` 改为同账号幂等、跨账号 409，并在 D1 批次内用全局存在性条件插入原子拒绝碰撞。三项 Inknote 迁移顺延为 565–567，避开主仓已占用的 511–564；library/assets/lock/schema 定向 82 项通过，typecheck、typecheck:tests、eslint 与 build 通过。全量 12 分片仍待最终汇总。
+
+### 13.8 最终回归收口
+
+- [x] 跨账号客户端笔记 ID 碰撞（`578c18eb4`；跨账号并发仅一个成功、另一个 409，同账号并发均成功且仅一页；迁移 565–567 与非唯一索引测试通过）
+- [ ] 裁剪弹窗拖动容器嵌套控件（代码与外部浏览器验收完成，待提交）
+- [ ] 全量 12 分片最终汇总（进行中）
 
 ## Sources
 
