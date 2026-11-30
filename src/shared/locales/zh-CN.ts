@@ -3840,6 +3840,8 @@ const ZH_CORE_MESSAGES = {
     "settings.todo_default_remind": "默认提醒",
     "settings.todo_default_remind_hint": "新任务有截止时间且没有单独设置提醒时，按这个偏移自动添加一条。",
     "settings.todo_default_remind_none": "无",
+    "settings.todo_single_key_shortcuts": "单键快捷键",
+    "settings.todo_single_key_shortcuts_hint": "允许在待办应用内使用 N、D、S 等单键快捷键。如果与语音输入或其他工具冲突，可以关闭。",
     "settings.todo_goals": "每日与每周目标",
     "settings.todo_goals_hint": "统计页会对照这两个目标显示达成情况。填 0 或留空表示不设目标。",
     "settings.todo_focus": "专注模式",

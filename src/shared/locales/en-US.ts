@@ -3847,6 +3847,8 @@ const CORE_MESSAGES = {
     "settings.todo_default_remind": "Default reminder",
     "settings.todo_default_remind_hint": "When a new task has a due date and no reminder of its own, add one at this offset.",
     "settings.todo_default_remind_none": "None",
+    "settings.todo_single_key_shortcuts": "Single-key shortcuts",
+    "settings.todo_single_key_shortcuts_hint": "Allow bare keys such as N, D and S inside the to-do app. Turn this off if they conflict with voice input or another tool.",
     "settings.todo_goals": "Daily and weekly goals",
     "settings.todo_goals_hint": "The statistics screen measures against these goals. 0 or empty means no goal.",
     "settings.todo_focus": "Focus mode",

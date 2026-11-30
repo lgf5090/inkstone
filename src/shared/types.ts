@@ -716,6 +716,8 @@ export interface TodoSettings {
    * through that merge.
    */
   savedFilters?: SavedTodoFilter[]
+  /** Whether bare character shortcuts such as `n`, `d` and `s` are active. */
+  singleKeyShortcuts?: boolean
   /**
    * How the focus overlay runs: which strategy, how long, and whether a break keeps counting.
    *

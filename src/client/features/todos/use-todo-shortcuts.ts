@@ -32,6 +32,7 @@ import type { MessageKey } from '@shared/locales/en-US'
 import type { TodoTask } from '@shared/todos/model'
 import { isTaskDone } from '@shared/todos/status'
 import { useTodos } from './store'
+import { useSession } from '../../store/session'
 import { useFocusSession } from './focus-session'
 import { moveTodoTask, openTaskSiblings, useTaskMoves } from './TaskCard'
 import { buildScheduleMenuItems, buildTaskContextMenuItems, type TaskMenuHandlers } from './task-menu'
@@ -230,6 +231,7 @@ function focusedRow(): HTMLElement | null {
 }
 
 export function useTodoShortcuts(host: TodoShortcutHost): TodoShortcuts {
+  const singleKeyShortcuts = useSession((state) => state.settings.todo.singleKeyShortcuts !== false)
   const [menu, setMenu] = useState<TodoShortcutMenu | null>(null)
   const [helpOpen, setHelpOpen] = useState(false)
   /**
@@ -337,6 +339,8 @@ export function useTodoShortcuts(host: TodoShortcutHost): TodoShortcuts {
 
     const id = resolveShortcut(event)
     if (!id) return
+    const chord = event.ctrlKey || event.metaKey || event.altKey
+    if (!singleKeyShortcuts && !chord && id !== 'escape') return
     // Holding a key down is one gesture, not a queue of writes; only the caret's own walk may repeat.
     if (event.repeat && id !== 'row-down' && id !== 'row-up') return
 

@@ -72,6 +72,7 @@ export function TodoSettings() {
   const digestHintId = useId()
   const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const defaultRemind = useSession((state) => state.settings.todo.defaultRemind)
+  const singleKeyShortcuts = useSession((state) => state.settings.todo.singleKeyShortcuts !== false)
   const dailyGoal = useSession((state) => state.settings.todo.dailyGoal) ?? null
   const weeklyGoal = useSession((state) => state.settings.todo.weeklyGoal) ?? null
   // The two subgroups arrive whole from the settings merge, so the fallback only stands in for a
@@ -306,6 +307,16 @@ export function TodoSettings() {
             </option>
           ))}
         </Select>
+      </SettingRow>
+      <SettingRow
+        title={t('settings.todo_single_key_shortcuts')}
+        description={t('settings.todo_single_key_shortcuts_hint')}
+      >
+        <Switch
+          checked={singleKeyShortcuts}
+          label={t('settings.todo_single_key_shortcuts')}
+          onChange={(next) => updateSettings({ todo: { singleKeyShortcuts: next } })}
+        />
       </SettingRow>
       <SettingRow
         title={t('settings.todo_goals')}
