@@ -113,7 +113,7 @@ export const useResearchRun = create<ResearchState>(() => ({ run: readStored(), 
 let persistence: Promise<void> = Promise.resolve()
 
 function syncResearchRun(run: ResearchRun | null): void {
-  persistence = persistence.catch(() => undefined).then(async () => {
+  persistence = persistence.then(async () => {
     try {
       if (run === null) await api.assistant.deleteResearchRun()
       else await api.assistant.saveResearchRun(run)
