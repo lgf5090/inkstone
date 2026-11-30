@@ -36,6 +36,31 @@ describe('calendar style contracts', () => {
     expect(print).toContain('--text-primary: var(--print-ink);')
   })
 
+  it('keeps every narrow-header view reachable without clipping', () => {
+    const narrow = css.slice(css.indexOf('@media (max-width: 480px)'))
+    expect(narrow).toContain('.df-header-right')
+    expect(narrow).toContain('display: none;')
+    expect(narrow).toContain('max-width: calc(100vw - var(--sp-16) - var(--sp-8));')
+    expect(narrow).toContain('overflow-x: auto;')
+    expect(narrow).toContain('flex: 0 0 auto;')
+  })
+
+  it('uses one toolbar height and finger-sized icon targets', () => {
+    expect(css).toContain('--calendar-toolbar-height: 28px;')
+    expect(css).toContain('--calendar-toolbar-icon: 28px;')
+    expect(css).toContain('--calendar-toolbar-height: 36px;')
+    expect(css).toContain('--calendar-toolbar-icon: 36px;')
+    expect(css).toContain('height: var(--calendar-toolbar-height);')
+    expect(css).toContain('.calendar-sidebar footer button[aria-label]')
+    expect(css).toContain('.calendar-sidebar .calendar-mini-today')
+    expect(css).toContain('min-width: var(--calendar-toolbar-icon);')
+  })
+
+  it('marks the selected event color visually as well as semantically', () => {
+    expect(css).toContain('.calendar-event-extras .calendar-color-swatch[aria-pressed="true"]')
+    expect(css).toContain('box-shadow: 0 0 0 var(--sp-0-5) var(--bg-sunken), 0 0 0 var(--sp-1) var(--accent);')
+  })
+
   it('documents every scoped print important override', () => {
     const important = css.split('\n')
       .map((line, index) => ({ line: line.trim(), index }))

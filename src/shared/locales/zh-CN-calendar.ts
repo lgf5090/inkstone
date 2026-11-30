@@ -210,6 +210,7 @@ export const ZH_CN_CALENDAR = {
   'calendar.event.delete_failed': '无法删除事件',
   'calendar.event.reminder_at_start': '准时',
   'calendar.extras.gone': '这个日程已经不存在了',
+  'calendar.extras.loading': '正在加载日程详情…',
   'calendar.extras.load_failed': '无法读取提醒设置',
   'calendar.extras.follow_default': '这条日程没有单独设置提醒，按日历默认值提醒',
   'calendar.extras.custom_reminder': '自定义提醒（分钟）',
