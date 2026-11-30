@@ -508,7 +508,7 @@ export function CalendarSidebar({
     return (
       <aside
         aria-label={t('calendar.sidebar.title')}
-        className="flex h-full min-h-0 w-12 shrink-0 flex-col items-center gap-1 border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] py-2"
+        className="calendar-sidebar flex h-full min-h-0 w-12 shrink-0 flex-col items-center gap-1 border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] py-2"
       >
         <Tooltip label={t('calendar.sidebar.expand')} side="right">
           <IconButton label={t('calendar.sidebar.expand')} size="sm" aria-expanded={false} onClick={onToggleCollapsed}>
@@ -534,7 +534,7 @@ export function CalendarSidebar({
     <aside
       aria-label={t('calendar.sidebar.title')}
       className={cn(
-        'flex h-full min-h-0 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)]',
+        'calendar-sidebar flex h-full min-h-0 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)]',
         variant === 'drawer' ? 'w-full' : 'w-60',
       )}
     >

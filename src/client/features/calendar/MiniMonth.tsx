@@ -255,7 +255,7 @@ export function MiniMonth({ app, currentDate, weekStart, timeZone, showEventDots
           <button
             type="button"
             onClick={() => selectKey(todayKey)}
-            className="rounded-[var(--r-sm)] px-2 py-0.5 text-[length:var(--text-11-5)] font-medium text-[var(--accent)] hover:bg-[var(--bg-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]"
+            className="calendar-mini-today rounded-[var(--r-sm)] px-2 py-0.5 text-[length:var(--text-11-5)] font-medium text-[var(--accent)] hover:bg-[var(--bg-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]"
           >
             {t('calendar.sidebar.today')}
           </button>

@@ -8,6 +8,8 @@
 :root {
   /* Calendar detail and availability lists share the same viewport-relative scroll ceiling. */
   --calendar-scroll-max-height: 45vh;
+  --calendar-toolbar-height: 28px;
+  --calendar-toolbar-icon: 28px;
 
   --df-color-background: var(--bg-base);
   --df-color-foreground: var(--text-primary);
@@ -44,6 +46,13 @@
   --df-range-picker-primary-foreground: var(--accent-contrast);
   --df-range-picker-shadow-sm: var(--shadow-pop);
   --df-range-picker-shadow-lg: var(--shadow-modal);
+}
+
+@media (max-width: 480px), (pointer: coarse) {
+  :root {
+    --calendar-toolbar-height: 36px;
+    --calendar-toolbar-icon: 36px;
+  }
 }
 
 .inkstone-calendar,
@@ -433,9 +442,30 @@
   border-radius: calc(var(--r-md) - 2px);
   color: var(--text-tertiary);
   font-weight: 500;
-  height: 26px;
+  height: var(--calendar-toolbar-height);
   padding-inline: var(--sp-2-5);
   transition: background-color var(--dur-fast), color var(--dur-fast);
+}
+
+.inkstone-calendar .df-header-left .df-icon-btn,
+.inkstone-calendar .df-navigation .df-nav-button,
+.calendar-sidebar footer button[aria-label] {
+  width: var(--calendar-toolbar-icon);
+  min-width: var(--calendar-toolbar-icon);
+  height: var(--calendar-toolbar-height);
+}
+
+.calendar-sidebar .df-navigation .df-nav-button {
+  width: var(--calendar-toolbar-icon);
+  min-width: var(--calendar-toolbar-icon);
+  height: var(--calendar-toolbar-height);
+}
+
+.inkstone-calendar .df-navigation .df-today-button,
+.calendar-sidebar .df-navigation .df-today-button,
+.calendar-sidebar .calendar-mini-today {
+  height: var(--calendar-toolbar-height);
+  min-height: var(--calendar-toolbar-height);
 }
 
 .inkstone-calendar .df-view-switcher-btn:hover {
