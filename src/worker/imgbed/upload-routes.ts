@@ -48,13 +48,19 @@ function clientCorsHeaders(origin: string | undefined, allowedOrigins: readonly 
   }
 }
 
+export async function imgbedCorsPreflight(c: Context<AppBindings>): Promise<Response> {
+  const security = parseSecuritySettings(await getSettingsGroup(c.env.DB, 'security'))
+  for (const [name, value] of Object.entries(clientCorsHeaders(c.req.header('origin'), security.access.allowedClientOrigins))) c.header(name, value)
+  return c.body(null, 204)
+}
+
 imgbedUploadRoutes.use('*', async (c, next) => {
   await next()
   const security = parseSecuritySettings(await getSettingsGroup(c.env.DB, 'security'))
   for (const [name, value] of Object.entries(clientCorsHeaders(c.req.header('origin'), security.access.allowedClientOrigins))) c.header(name, value)
 })
 
-imgbedUploadRoutes.options('*', (c) => c.body(null, 204))
+imgbedUploadRoutes.options('*', imgbedCorsPreflight)
 
 function uploadFailure(c: { json: (body: unknown, status?: number) => Response }, error: unknown): Response {
   if (error instanceof ApiError) {

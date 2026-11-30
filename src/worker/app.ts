@@ -92,7 +92,7 @@ import { developmentCerthubOpenRoutes } from './routes/development-certhub-open'
 import { developmentIconsRoutes } from './routes/development-icons'
 import { websshRoutes } from './webssh/routes'
 import { websshPublicShareRoutes } from './webssh/routes-share'
-import { imgbedUploadRoutes } from './imgbed/upload-routes'
+import { imgbedCorsPreflight, imgbedUploadRoutes } from './imgbed/upload-routes'
 import { youtubeRoutes } from './youtube/routes'
 import {
   clouddrivePublicRoutes,
@@ -224,6 +224,8 @@ export function createApp() {
   app.use('/api/*', loadSession)
   app.use('/authorize', loadSession)
   app.use('/share-target', loadSession)
+
+  app.options('/api/imgbed/*', imgbedCorsPreflight)
 
   app.get('/api/health', async (c) => {
     const database = c.get('database')
