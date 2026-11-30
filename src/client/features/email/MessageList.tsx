@@ -127,7 +127,7 @@ export function MessageList({
         </Tooltip>
       </div>
       {(!searchMode || showFocusFilter) && (
-      <div className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 pb-1.5 no-scrollbar">
+      <div className="flex h-auto min-h-9 shrink-0 flex-wrap items-center gap-x-1 gap-y-1 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 pb-1.5 no-scrollbar">
         {!searchMode && (
           <Segmented
             size="sm"

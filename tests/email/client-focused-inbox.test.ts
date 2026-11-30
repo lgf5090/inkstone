@@ -104,6 +104,15 @@ describe('the focused inbox list control', () => {
     expect(onFocusFilterChange).toHaveBeenCalledWith('other')
   })
 
+  it('lets both filter groups wrap instead of clipping on narrow screens', () => {
+    view = renderElement(createElement(MessageList, listProps()))
+    const group = document.querySelector<HTMLElement>(`[role="radiogroup"][aria-label="${t('email.focus.filter')}"]`)
+    const container = group?.parentElement
+    expect(container?.className).toContain('flex-wrap')
+    expect(container?.className).toContain('h-auto')
+    expect(container?.className).toContain('min-h-9')
+  })
+
   it('hides the control on other folders and when the account disables the focused inbox', () => {
     view = renderElement(createElement(MessageList, listProps({ folderId: 'archive' })))
     expect(document.querySelector(`[role="radiogroup"][aria-label="${t('email.focus.filter')}"]`)).toBeNull()
