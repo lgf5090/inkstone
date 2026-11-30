@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Library, LayoutTemplate, MoreHorizontal, PanelRight, Plus, Settings, Sparkles, Upload, X, FileText, Share2 } from 'lucide-react'
+import { Library, LayoutTemplate, MoreHorizontal, PanelRight, Plus, Settings, Sparkles, Upload, X, FileText, Share2, LockKeyhole, Unlock } from 'lucide-react'
 import { t } from '../../lib/i18n'
 import { isImeComposing, isEnterKey } from '../../lib/ime'
 import { cn } from '../../lib/cn'
 import { useBreakpoint, useResizeObserver } from '../../lib/hooks'
 import { navigateToPath, replaceAddress } from '../../lib/app-history'
 import { Button, IconButton } from '../../components/primitives'
-import { ConfirmHost, Drawer, Menu, Modal, PromptHost, confirm, type MenuItem } from '../../components/overlay'
+import { ConfirmHost, Drawer, Menu, Modal, PromptHost, confirm, prompt, type MenuItem } from '../../components/overlay'
 import { Empty, LoadingBlock } from '../../components/feedback'
 import { useUi } from '../../store/ui'
 import { IS_DEMO_MODE } from '../../lib/runtime'
@@ -19,8 +19,11 @@ import { answerTextBoxes } from '../../lib/inknote/assistant-answer'
 import { randomLocalId } from '../../lib/random-id'
 import type { InknoteFavorite, InknoteSettings } from '@shared/inknote/types'
 import { useInknoteStore, type InknoteSaveState } from './store'
-import { inknoteDisplayName } from './names'
+import { inknoteDisplayName, inknoteNoteTitle } from './names'
 import { InkCanvasArea } from './components/InkCanvasArea'
+import { InknoteLockedView } from './InknoteLockedView'
+import { clearInknoteSession, hasInknoteSession, inknoteAssetIds, openInknotePayload, retainInknoteSession, sealInknotePayload } from './note-lock'
+import { NoteLockSession } from '@shared/crypto'
 import { InkPagesPanel } from './components/InkPagesPanel'
 import { InkToolbar } from './components/InkToolbar'
 import { LibraryPanel } from './library/LibraryPanel'
@@ -119,6 +122,8 @@ export function InknoteApp() {
   const [versionsOpen, setVersionsOpen] = useState(false)
   const [linksOpen, setLinksOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
+  const [lockBusy, setLockBusy] = useState(false)
+  const [unlockedView, setUnlockedView] = useState(false)
   const [activeLayerId, setActiveLayerId] = useState<string | null>(null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [attachmentsOpen, setAttachmentsOpen] = useState(false)
@@ -155,6 +160,13 @@ export function InknoteApp() {
 
   useEffect(() => { void bootstrap() }, [bootstrap])
   useEffect(() => { if (note) setTitle(note.title) }, [note?.id, note?.title])
+  useEffect(() => {
+    setUnlockedView(Boolean(note?.id && hasInknoteSession(note.id)))
+  }, [note?.id, note?.encrypted])
+  useEffect(() => {
+    const id = note?.id
+    return () => { if (id) clearInknoteSession(id) }
+  }, [note?.id])
   useEffect(() => {
     const visible = activePage?.content.layers?.filter((layer) => layer.visible)
     setActiveLayerId((previous) => previous && visible?.some((layer) => layer.id === previous)
@@ -209,12 +221,118 @@ export function InknoteApp() {
   }, [saveAll, replayOfflineDrafts])
 
   const persistTitle = () => {
-    if (!note) return
+    if (!note || note.encrypted) return
     const next = title.trim()
     if (!next) { setTitle(note.title); return }
     if (next !== note.title) void updateNoteMeta({ title: next }).then((saved) => {
       if (!saved) { setTitle(note.title); toast({ title: t('inknote.save_failed'), tone: 'danger' }) }
     })
+  }
+
+  const openLockedPayload = async () => {
+    if (!note?.sealed) return null
+    const password = await prompt({
+      title: t('inknote.lock.password'),
+      inputType: 'password',
+      placeholder: t('inknote.lock.password'),
+      confirmLabel: t('inknote.lock.unlock_view'),
+    })
+    if (!password) return null
+    const session = await NoteLockSession.fromEnvelope(password, note.sealed.payload)
+    const opened = await openInknotePayload(session, note.id, note.sealed.payload)
+    return { session, opened }
+  }
+
+  const unlockView = async () => {
+    if (!note || lockBusy) return
+    setLockBusy(true)
+    try {
+      const result = await openLockedPayload()
+      if (!result) return
+      retainInknoteSession(note.id, result.session)
+      const meta = new Map(pages.map((page) => [page.id, page]))
+      useInknoteStore.setState((state) => ({
+        note: state.note ? { ...state.note, title: result.opened.title } : state.note,
+        pages: result.opened.pages.map((page) => ({
+          id: page.id,
+          content: page.content,
+          encrypted: true,
+          position: meta.get(page.id)?.position ?? 0,
+          rev: meta.get(page.id)?.rev ?? 1,
+          updatedAt: meta.get(page.id)?.updatedAt ?? Date.now(),
+        })),
+        saveState: 'saved',
+        saveError: null,
+      }))
+      setTitle(result.opened.title)
+      setUnlockedView(true)
+    } catch (error) {
+      toast({ title: t('inknote.lock.unlock_failed'), tone: 'danger' })
+    } finally {
+      setLockBusy(false)
+    }
+  }
+
+  const unlockForEdit = async () => {
+    if (!note || lockBusy) return
+    setLockBusy(true)
+    try {
+      const result = await openLockedPayload()
+      if (!result) return
+      await inknoteApi.unlockNote(note.id, result.opened.title, result.opened.pages.map((page) => ({ id: page.id, content: page.serialized })), note.rev)
+      clearInknoteSession(note.id)
+      setUnlockedView(false)
+      await openNote(note.id)
+    } catch (error) {
+      toast({ title: t('inknote.lock.unlock_failed'), tone: 'danger' })
+    } finally {
+      setLockBusy(false)
+    }
+  }
+
+  const relock = async () => {
+    if (!note || lockBusy) return
+    setLockBusy(true)
+    try {
+      clearInknoteSession(note.id)
+      setUnlockedView(false)
+      await openNote(note.id)
+    } finally {
+      setLockBusy(false)
+    }
+  }
+
+  const lockNote = async () => {
+    if (!note || lockBusy) return
+    setLockBusy(true)
+    try {
+      const password = await prompt({
+        title: t('inknote.lock.create'),
+        inputType: 'password',
+        placeholder: t('inknote.lock.password'),
+        confirmLabel: t('inknote.lock.action'),
+      })
+      if (!password) return
+      if (!await confirm({
+        title: t('inknote.lock.create'),
+        description: t('inknote.lock.confirm_description'),
+        confirmLabel: t('inknote.lock.action'),
+        tone: 'danger',
+      })) return
+      await saveAll()
+      const current = useInknoteStore.getState()
+      if (!current.note) return
+      const session = await NoteLockSession.create(password)
+      const payload = await sealInknotePayload(session, current.note.id, current.note.title, current.pages)
+      await inknoteApi.lockNote(current.note.id, payload, inknoteAssetIds(current.note, current.pages), current.note.rev)
+      clearInknoteSession(current.note.id)
+      setUnlockedView(false)
+      await openNote(current.note.id)
+    } catch (error) {
+      toast({ title: t('inknote.lock.lock_failed'), tone: 'danger' })
+    } finally {
+      setLockBusy(false)
+    }
   }
 
   const reloadConflict = async () => {
@@ -284,7 +402,7 @@ export function InknoteApp() {
   }
 
   useInknoteHotkeys({
-    enabled: () => Boolean(useInknoteStore.getState().note),
+    enabled: () => Boolean(useInknoteStore.getState().note && !useInknoteStore.getState().note?.encrypted),
     undo: () => { void undoHistory() },
     redo: () => { void redoHistory() },
     save: () => { void saveAll().then((saved) => toast(saved ? { title: t('inknote.saved') } : { title: t('inknote.save_failed'), tone: 'danger' })) },
@@ -384,7 +502,7 @@ export function InknoteApp() {
   }
 
   function moreItems(): MenuItem[] {
-    if (!note || !settings) return []
+    if (!note || !settings || note.encrypted) return []
     return [
       { id: 'image', label: t('inknote.action.add_image'), onSelect: () => { setMoreMenu(null); imageInput.current?.click() } },
       { id: 'camera', label: t('inknote.action.camera'), onSelect: () => { setMoreMenu(null); cameraInput.current?.click() } },
@@ -436,8 +554,8 @@ export function InknoteApp() {
   }
 
   const showLibrary = !compact && !markup && libraryVisible
-  const showPages = !compact && !markup && pagesVisible
-  const leftToolbar = !compact && !markup && settings?.toolbar === 'left'
+  const showPages = !compact && !markup && pagesVisible && !note?.encrypted
+  const leftToolbar = !compact && !markup && settings?.toolbar === 'left' && !note?.encrypted
   const conflictPage = activePage ? conflicts[activePage.id] : undefined
 
   return (
@@ -445,23 +563,24 @@ export function InknoteApp() {
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2">
         <IconButton label={t('inknote.library')} size="sm" active={!compact && libraryVisible} onClick={() => compact ? setLibraryOpen(true) : setLibraryVisible((value) => !value)}><Library size={16}/></IconButton>
         <input
-          value={title}
+          value={note?.encrypted && !unlockedView ? t('inknote.locked_title') : title}
           onChange={(event) => setTitle(event.target.value)}
           onBlur={persistTitle}
           onKeyDown={(event) => { if (isImeComposing(event)) return; if (isEnterKey(event)) { event.preventDefault(); event.currentTarget.blur() } }}
           placeholder={t('inknote.untitled')}
           aria-label={t('inknote.rename')}
           className="min-w-0 flex-1 rounded-[var(--r-sm)] bg-transparent px-1 text-[length:var(--text-14)] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-          disabled={!note}
+          disabled={!note || note.encrypted}
         />
         <span data-save-state={saveState} aria-live="polite" className="hidden shrink-0 text-[length:var(--text-11)] text-[var(--text-tertiary)] sm:inline">
           {saveStateLabel(saveState)}
         </span>
         {markup && <Button size="sm" variant="secondary" onClick={() => setMarkup(false)}>{t('inknote.action.exit_markup')}</Button>}
-        {note?.sourcePdf && <IconButton label={t('inknote.pdf.source_open')} size="sm" onClick={() => window.open(note.sourcePdf!.url, '_blank', 'noopener,noreferrer')}><FileText size={15}/></IconButton>}
-        {note && <IconButton label={t('inknote.share.manage')} size="sm" onClick={() => setShareOpen(true)}><Share2 size={15}/></IconButton>}
-        <IconButton label={t('inknote.action.ai')} size="sm" onClick={() => toggleAssistantDock()}><Sparkles size={15}/></IconButton>
-        <IconButton label={t('inknote.action.more')} size="sm" onClick={(event) => setMoreMenu({ x: event.clientX, y: event.clientY, items: moreItems() })}><MoreHorizontal size={15}/></IconButton>
+        {note?.sourcePdf && !note.encrypted && <IconButton label={t('inknote.pdf.source_open')} size="sm" onClick={() => window.open(note.sourcePdf!.url, '_blank', 'noopener,noreferrer')}><FileText size={15}/></IconButton>}
+        {note && <IconButton label={t(note.encrypted ? (unlockedView ? 'inknote.lock.relock' : 'inknote.lock.unlock_view') : 'inknote.lock.action')} size="sm" onClick={() => note.encrypted ? (unlockedView ? void relock() : void unlockView()) : void lockNote()} disabled={lockBusy}>{note.encrypted ? <LockKeyhole size={15}/> : <Unlock size={15}/>}</IconButton>}
+        {note && !note.encrypted && <IconButton label={t('inknote.share.manage')} size="sm" onClick={() => setShareOpen(true)}><Share2 size={15}/></IconButton>}
+        {!note?.encrypted && <IconButton label={t('inknote.action.ai')} size="sm" onClick={() => toggleAssistantDock()}><Sparkles size={15}/></IconButton>}
+        {!note?.encrypted && <IconButton label={t('inknote.action.more')} size="sm" onClick={(event) => setMoreMenu({ x: event.clientX, y: event.clientY, items: moreItems() })}><MoreHorizontal size={15}/></IconButton>}
         <IconButton label={t('inknote.action.settings')} size="sm" onClick={() => setSettingsOpen(true)}><Settings size={15}/></IconButton>
         {compact && <IconButton label={t('inknote.action.pages')} size="sm" onClick={() => setPagesOpen(true)}><PanelRight size={16}/></IconButton>}
       </header>
@@ -475,7 +594,7 @@ export function InknoteApp() {
       {IS_DEMO_MODE && (
         <div role="status" className="flex shrink-0 items-center justify-center border-b border-[var(--border-subtle)] bg-[var(--warning-soft)] px-3 py-1 text-[length:var(--text-11)] text-[var(--text-secondary)]">{t('inknote.demo_readonly')}</div>
       )}
-      {!markup && settings && !leftToolbar && (
+      {!markup && settings && !leftToolbar && !note?.encrypted && (
         <div className={cn('relative z-[var(--z-float)] shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]', settings.toolbar === 'bottom' && 'order-3 border-b-0 border-t')}>
           <InkToolbar
             tool={tool}
@@ -572,7 +691,9 @@ export function InknoteApp() {
             </div>
           )}
           {note && activePage && settings
-            ? <InkCanvasArea
+            ? note.encrypted
+              ? <InknoteLockedView note={note} pages={pages} unlocked={unlockedView} busy={lockBusy} onUnlock={() => void unlockView()} onUnlockEdit={() => void unlockForEdit()} onLock={() => void relock()} />
+              : <InkCanvasArea
                 note={note}
                 page={activePage}
                 pageIndex={activeIndex}
@@ -604,7 +725,7 @@ export function InknoteApp() {
         {showPages && note && settings && (
           <InkPagesPanel note={note} pages={pages} activePageId={activePageId} settings={settings} onSelect={setActivePage} onClear={clearActivePage} onDeleteBlank={removeBlankPages} onCopyTo={() => setPickerMode('copy')} onAdd={() => void createPage(activePageId ?? undefined)} onDuplicate={(id) => void duplicatePage(id)} onDelete={removePage} onMove={movePage} />
         )}
-        {assistantDockOpen && <AssistantDock surface="inknote" inknote={assistantContext} onInsertAnswer={insertAssistantAnswer} onReadAnswer={readAssistantAnswer}/>}
+        {assistantDockOpen && !note?.encrypted && <AssistantDock surface="inknote" inknote={assistantContext} onInsertAnswer={insertAssistantAnswer} onReadAnswer={readAssistantAnswer}/>}
       </div>
 
       {tabs.length > 0 && (
@@ -616,7 +737,7 @@ export function InknoteApp() {
             return (
               <div key={id} className={cn('flex max-w-40 shrink-0 items-center rounded-[var(--r-xs)]', note?.id === id ? 'bg-[var(--bg-surface)]' : 'text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)]')}>
                 <button type="button" aria-current={note?.id === id ? 'page' : undefined} onClick={() => void openNote(id)} className="min-w-0 flex-1 truncate px-2 py-1 text-left text-[length:var(--text-11)]">
-                  {meta.title}
+                  {inknoteNoteTitle(meta)}
                 </button>
                 <IconButton label={t('inknote.close')} size="xs" onClick={() => { closeTab(id); if (note?.id === id) replaceAddress('/inknote') }}><X size={10}/></IconButton>
               </div>
@@ -656,9 +777,9 @@ export function InknoteApp() {
       <TemplateCenter open={templatesOpen} onClose={() => setTemplatesOpen(false)} notebookId={note?.notebookId ?? library?.notebooks[0]?.id ?? null}/>
       <LayersDialog open={layersOpen} onClose={() => setLayersOpen(false)} page={activePage} activeLayerId={activeLayerId} onActiveLayer={setActiveLayerId}/>
       {note && activePage && <StickerDialog open={stickersOpen} onClose={() => setStickersOpen(false)} noteId={note.id} pageId={activePage.id} layerId={activeLayerId}/>}
-      {note && <VersionHistoryDialog open={versionsOpen} onClose={() => setVersionsOpen(false)} noteId={note.id} onRestored={() => openNote(note.id)}/>}
-      {note && <LinksDialog open={linksOpen} onClose={() => setLinksOpen(false)} note={note} activePageId={activePageId}/>}
-      {note && <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} noteId={note.id}/>}
+      {note && !note.encrypted && <VersionHistoryDialog open={versionsOpen} onClose={() => setVersionsOpen(false)} noteId={note.id} onRestored={() => openNote(note.id)}/>}
+      {note && !note.encrypted && <LinksDialog open={linksOpen} onClose={() => setLinksOpen(false)} note={note} activePageId={activePageId}/>}
+      {note && !note.encrypted && <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} noteId={note.id}/>}
       <AttachmentsDialog open={attachmentsOpen} onClose={() => setAttachmentsOpen(false)} note={note}/>
       <ScanDialog open={scanOpen} onClose={() => setScanOpen(false)} notebookId={note?.notebookId ?? library?.notebooks[0]?.id ?? null}/>
       {note && settings && <ExportLibraryPdfDialog open={libraryPdfOpen} onClose={() => setLibraryPdfOpen(false)} notes={(library?.notes ?? []).filter((entry) => entry.notebookId === note.notebookId)} settings={settings}/>}

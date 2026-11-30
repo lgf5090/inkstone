@@ -28,6 +28,18 @@ export interface InknotePublicShareResponse {
   pages: InknotePage[]
 }
 
+export interface InknoteLockBody {
+  payload: string
+  assetIds: string[]
+  baseRev: number
+}
+
+export interface InknoteUnlockBody {
+  title: string
+  pages: Array<{ id: string; content: string }>
+  baseRev: number
+}
+
 export interface InknoteNoteCreateBody {
   id?: string
   notebookId: string

@@ -74,6 +74,10 @@ export async function readCachedLibrary(userId: string): Promise<CachedLibrary |
 
 export async function saveCachedNote(userId: string, noteId: string, note: InknoteNoteResponse): Promise<void> {
   if (!noteId || note.note.id !== noteId) throw new Error('Inknote note cache requires a matching note id')
+  if (note.note.encrypted) {
+    await deleteCachedNote(userId, noteId)
+    return
+  }
   await set(cacheKey(userId, 'note', noteId), { ...note, savedAt: Date.now() }, store)
 }
 

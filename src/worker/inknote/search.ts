@@ -88,7 +88,7 @@ export async function searchInknote(
        FROM inknote_notes n
        LEFT JOIN inknote_notebooks b ON b.user_id = n.user_id AND b.id = n.notebook_id
        LEFT JOIN inknote_subjects s ON s.user_id = b.user_id AND s.id = b.subject_id
-      WHERE n.user_id = ?1 AND n.deleted_at IS NULL
+      WHERE n.user_id = ?1 AND n.deleted_at IS NULL AND n.encrypted = 0
         AND (n.title_key LIKE ?2 ESCAPE '\\' OR n.title LIKE ?4 ESCAPE '\\')${notebookFilter}
       ORDER BY n.updated_at DESC, n.id ASC
       LIMIT ${scanLimit}`,
@@ -104,7 +104,7 @@ export async function searchInknote(
          JOIN inknote_notes n ON n.user_id = p.user_id AND n.id = p.note_id
          LEFT JOIN inknote_notebooks b ON b.user_id = n.user_id AND b.id = n.notebook_id
          LEFT JOIN inknote_subjects s ON s.user_id = b.user_id AND s.id = b.subject_id
-        WHERE p.user_id = ?1 AND n.deleted_at IS NULL
+        WHERE p.user_id = ?1 AND n.deleted_at IS NULL AND n.encrypted = 0
           AND (p.search_text LIKE ?2 ESCAPE '\\' OR p.search_text LIKE ?4 ESCAPE '\\')${notebookFilterPages}
      )
      SELECT note_id, title, notebook_id, notebook_name, subject_name, updated_at, page_position, hit_text
@@ -115,12 +115,12 @@ export async function searchInknote(
   const countStatement = db.prepare(
     `SELECT COUNT(*) AS total FROM (
        SELECT n.id FROM inknote_notes n
-        WHERE n.user_id = ?1 AND n.deleted_at IS NULL
+        WHERE n.user_id = ?1 AND n.deleted_at IS NULL AND n.encrypted = 0
           AND (n.title_key LIKE ?2 ESCAPE '\\' OR n.title LIKE ?4 ESCAPE '\\')${notebookFilter}
        UNION
        SELECT n.id FROM inknote_pages p
          JOIN inknote_notes n ON n.user_id = p.user_id AND n.id = p.note_id
-        WHERE p.user_id = ?1 AND n.deleted_at IS NULL
+        WHERE p.user_id = ?1 AND n.deleted_at IS NULL AND n.encrypted = 0
           AND (p.search_text LIKE ?2 ESCAPE '\\' OR p.search_text LIKE ?4 ESCAPE '\\')${notebookFilterPages}
      )`,
   )

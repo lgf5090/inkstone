@@ -70,6 +70,8 @@ export const inknoteApi = {
   shares: (noteId: string) => request<{ shares: InknoteShare[] }>(`${BASE}/notes/${noteId}/shares`),
   createShare: (noteId: string, role: InknoteShare['role'], expiresAt?: number) => request<InknoteShare>(`${BASE}/notes/${noteId}/shares`, { method: 'POST', body: { role, ...(expiresAt === undefined ? {} : { expiresAt }) } }),
   revokeShare: (noteId: string, shareId: string) => request<{ revoked: true }>(`${BASE}/notes/${noteId}/shares/${shareId}`, { method: 'DELETE' }),
+  lockNote: (noteId: string, payload: string, assetIds: string[], baseRev: number) => request<InknoteNoteResponse>(`${BASE}/notes/${noteId}/lock`, { method: 'POST', body: { payload, assetIds, baseRev } }),
+  unlockNote: (noteId: string, title: string, pages: Array<{ id: string; content: string }>, baseRev: number) => request<InknoteNoteResponse>(`${BASE}/notes/${noteId}/unlock`, { method: 'POST', body: { title, pages, baseRev } }),
 
   createPage: (noteId: string, input: { id?: string; afterPageId?: string; content?: string } = {}) =>
     request<InknotePage>(`${BASE}/notes/${noteId}/pages`, { method: 'POST', body: input }),

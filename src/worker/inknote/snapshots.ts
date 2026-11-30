@@ -54,6 +54,7 @@ interface SnapshotTable {
   table: string
   key: 'subjects' | 'notebooks' | 'notes' | 'pages' | 'templates' | 'note_versions' | 'note_links' | 'page_bookmarks' | 'note_sources'
   orderBy: string
+  where?: string
   columns: readonly ColumnDefinition[]
 }
 
@@ -89,6 +90,7 @@ const SNAPSHOT_TABLES: readonly SnapshotTable[] = [
     table: 'inknote_notes',
     key: 'notes',
     orderBy: 'created_at, id',
+    where: 'encrypted = 0',
     columns: [
       { name: 'id', type: 'string' },
       { name: 'notebook_id', type: 'string' },
@@ -116,6 +118,7 @@ const SNAPSHOT_TABLES: readonly SnapshotTable[] = [
     table: 'inknote_pages',
     key: 'pages',
     orderBy: 'note_id, position, id',
+    where: `note_id IN (SELECT id FROM inknote_notes WHERE user_id = ?1 AND encrypted = 0)`,
     columns: [
       { name: 'id', type: 'string' },
       { name: 'note_id', type: 'string' },
@@ -151,6 +154,7 @@ const SNAPSHOT_TABLES: readonly SnapshotTable[] = [
     table: 'inknote_note_versions',
     key: 'note_versions',
     orderBy: 'note_id, created_at, id',
+    where: `note_id IN (SELECT id FROM inknote_notes WHERE user_id = ?1 AND encrypted = 0)`,
     columns: [
       { name: 'id', type: 'string' },
       { name: 'note_id', type: 'string' },
@@ -163,6 +167,8 @@ const SNAPSHOT_TABLES: readonly SnapshotTable[] = [
     table: 'inknote_note_links',
     key: 'note_links',
     orderBy: 'source_note_id, created_at, id',
+    where: `source_note_id IN (SELECT id FROM inknote_notes WHERE user_id = ?1 AND encrypted = 0)
+      AND target_note_id IN (SELECT id FROM inknote_notes WHERE user_id = ?1 AND encrypted = 0)`,
     columns: [
       { name: 'id', type: 'string' },
       { name: 'source_note_id', type: 'string' },
@@ -176,6 +182,7 @@ const SNAPSHOT_TABLES: readonly SnapshotTable[] = [
     table: 'inknote_page_bookmarks',
     key: 'page_bookmarks',
     orderBy: 'note_id, created_at, page_id',
+    where: `note_id IN (SELECT id FROM inknote_notes WHERE user_id = ?1 AND encrypted = 0)`,
     columns: [
       { name: 'note_id', type: 'string' },
       { name: 'page_id', type: 'string' },
@@ -187,6 +194,7 @@ const SNAPSHOT_TABLES: readonly SnapshotTable[] = [
     table: 'inknote_note_sources',
     key: 'note_sources',
     orderBy: 'note_id',
+    where: `note_id IN (SELECT id FROM inknote_notes WHERE user_id = ?1 AND encrypted = 0)`,
     columns: [
       { name: 'note_id', type: 'string' },
       { name: 'kind', type: 'string' },
@@ -388,7 +396,7 @@ async function readSnapshotRows(
   const rows = {} as Record<SnapshotTable['key'], SnapshotRow[]>
   for (const table of SNAPSHOT_TABLES) {
     const { results } = await db.prepare(
-      `SELECT * FROM ${table.table} WHERE user_id = ?1 ORDER BY ${table.orderBy}`,
+      `SELECT * FROM ${table.table} WHERE user_id = ?1${table.where ? ` AND ${table.where}` : ''} ORDER BY ${table.orderBy}`,
     ).bind(userId).all<SnapshotRow>()
     rows[table.key] = results ?? []
   }
@@ -881,6 +889,8 @@ export async function restoreInknoteSnapshot(
     'Another snapshot restore is already running for this account',
   )
   try {
+    const locked = await env.DB.prepare(`SELECT note_id FROM inknote_note_locks WHERE user_id = ?1 LIMIT 1`).bind(userId).first()
+    if (locked) throw ApiError.conflict('Unlock all notes before restoring a snapshot')
     const preRestore = await createInknoteSnapshot(env, userId, 'pre-restore')
     try {
       await replaceLibraryFromSnapshot(env, userId, snapshot)

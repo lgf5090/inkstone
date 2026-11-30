@@ -269,6 +269,10 @@ export async function inknoteAssetIsReferenced(
     `SELECT 1 AS hit FROM inknote_page_asset_refs WHERE user_id = ?1 AND asset_id = ?2 LIMIT 1`,
   ).bind(userId, assetId).first<{ hit: number }>()
   if (page) return true
+  const locked = await db.prepare(
+    `SELECT 1 AS hit FROM inknote_note_lock_assets WHERE user_id = ?1 AND asset_id = ?2 LIMIT 1`,
+  ).bind(userId, assetId).first<{ hit: number }>()
+  if (locked) return true
   const template = await db.prepare(
     `SELECT 1 AS hit FROM inknote_templates WHERE user_id = ?1 AND bg_asset_id = ?2 LIMIT 1`,
   ).bind(userId, assetId).first<{ hit: number }>()
@@ -300,6 +304,10 @@ async function referencedAssetIds(env: Env, userId: string): Promise<Set<string>
     `SELECT asset_id FROM inknote_page_asset_refs WHERE user_id = ?1`,
   ).bind(userId).all<{ asset_id: string }>()
   for (const row of pages.results ?? []) add(row.asset_id)
+  const locked = await db.prepare(
+    `SELECT asset_id FROM inknote_note_lock_assets WHERE user_id = ?1`,
+  ).bind(userId).all<{ asset_id: string }>()
+  for (const row of locked.results ?? []) add(row.asset_id)
 
   const templates = await db.prepare(
     `SELECT bg_asset_id FROM inknote_templates WHERE user_id = ?1 AND bg_asset_id IS NOT NULL`,

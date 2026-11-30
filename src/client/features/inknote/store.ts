@@ -104,6 +104,7 @@ export const useInknoteStore = create<InknoteState>((set, get) => {
   }
 
   async function cacheOpenNoteAssets(response: InknoteNoteResponse): Promise<void> {
+    if (response.note.encrypted) return
     const userId = cacheUserId()
     if (!userId) return
     await cacheNoteAssets(userId, response, new Map(), async (assetIds) => {

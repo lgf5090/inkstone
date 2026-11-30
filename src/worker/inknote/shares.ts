@@ -39,9 +39,10 @@ function shareExpiry(value: unknown): number | null {
 }
 
 async function ownedNote(db: D1Database, userId: string, noteId: string): Promise<void> {
-  const row = await db.prepare('SELECT id FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL')
-    .bind(userId, noteId).first<{ id: string }>()
+  const row = await db.prepare('SELECT id, encrypted FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL')
+    .bind(userId, noteId).first<{ id: string; encrypted: number }>()
   if (!row) throw ApiError.notFound('Note not found')
+  if (row.encrypted === 1) throw ApiError.conflict('Unlock the note before sharing it')
 }
 
 export async function createInknoteShare(db: D1Database, userId: string, noteId: string, roleValue: unknown, expiresAtValue?: unknown): Promise<InknoteShare> {
@@ -138,7 +139,7 @@ export async function readInknotePublicShare(db: D1Database, token: string): Pro
   const share = await findInknoteShareByToken(db, token)
   if (!share) throw ApiError.notFound('Share not found')
   const response = await new InknoteStore(db, share.user_id).getNoteWithPages(share.note_id, 'all')
-  if (!response) throw ApiError.notFound('Share not found')
+  if (!response || response.note.encrypted) throw ApiError.notFound('Share not found')
   return {
     share: { id: share.id, noteId: share.note_id, role: share.role, expiresAt: share.expires_at, createdAt: share.created_at },
     note: publicNote(response.note, token),

@@ -1,4 +1,5 @@
 import { INKNOTE_DEFAULT_NAMES } from '@shared/inknote/constants'
+import type { InknoteNoteMeta } from '@shared/inknote/types'
 import { t, type MessageKey } from '../../lib/i18n'
 
 const DEFAULT_NAME_KEYS = {
@@ -11,4 +12,8 @@ const DEFAULT_NAME_KEYS = {
 export function inknoteDisplayName(name: string): string {
   const key = DEFAULT_NAME_KEYS[name as keyof typeof DEFAULT_NAME_KEYS]
   return key ? t(key) : name
+}
+
+export function inknoteNoteTitle(note: Pick<InknoteNoteMeta, 'title' | 'encrypted'>): string {
+  return note.encrypted ? t('inknote.locked_title') : note.title || t('inknote.untitled')
 }

@@ -132,10 +132,10 @@ function rows(value: unknown, max: number, label: string): Row[] {
 }
 
 export async function readBackupInknote(env: Env, userId: string): Promise<string | null> {
-  const [subjects, notebooks, notes, pages, templates, recordings, assets, noteVersions, noteLinks, pageBookmarks, noteSources, settings] = await Promise.all([
+  const [subjects, notebooks, notes, pages, templates, recordings, assets, noteVersions, noteLinks, pageBookmarks, noteSources, settings, locks] = await Promise.all([
     env.DB.prepare(`SELECT id, name, position FROM inknote_subjects WHERE user_id = ?1 ORDER BY position, id`).bind(userId).all<Row>(),
     env.DB.prepare(`SELECT id, subject_id, name, cover_color, emoji, position FROM inknote_notebooks WHERE user_id = ?1 ORDER BY position, id`).bind(userId).all<Row>(),
-    env.DB.prepare(`SELECT id, notebook_id, title, paper_style, paper_color, paper_spacing, page_width, page_height, content_width, content_height, color_tag, pinned, page_count, content_bytes, cover_asset_id, rev, created_at, updated_at, deleted_at FROM inknote_notes WHERE user_id = ?1 ORDER BY created_at, id`).bind(userId).all<Row>(),
+    env.DB.prepare(`SELECT id, notebook_id, title, paper_style, paper_color, paper_spacing, page_width, page_height, content_width, content_height, color_tag, pinned, page_count, content_bytes, cover_asset_id, rev, created_at, updated_at, deleted_at FROM inknote_notes WHERE user_id = ?1 AND encrypted = 0 ORDER BY created_at, id`).bind(userId).all<Row>(),
     env.DB.prepare(`SELECT id, note_id, position, content, rev, updated_at FROM inknote_pages WHERE user_id = ?1 ORDER BY note_id, position, id`).bind(userId).all<Row>(),
     env.DB.prepare(`SELECT id, name, paper_style, paper_color, paper_spacing, bg_asset_id, texts, title, sub, title_size, sub_size, created_at, updated_at FROM inknote_templates WHERE user_id = ?1 ORDER BY created_at, id`).bind(userId).all<Row>(),
     env.DB.prepare(`SELECT id, note_id, title, duration_ms, audio_asset_id, timeline_key, peaks, created_at FROM inknote_recordings WHERE user_id = ?1 ORDER BY created_at, id`).bind(userId).all<Row>(),
@@ -145,7 +145,16 @@ export async function readBackupInknote(env: Env, userId: string): Promise<strin
     env.DB.prepare(`SELECT note_id, page_id, label, created_at FROM inknote_page_bookmarks WHERE user_id = ?1 ORDER BY created_at, page_id`).bind(userId).all<Row>(),
     env.DB.prepare(`SELECT note_id, kind, asset_id, page_count, created_at FROM inknote_note_sources WHERE user_id = ?1 ORDER BY note_id`).bind(userId).all<Row>(),
     env.DB.prepare(`SELECT config FROM inknote_settings WHERE user_id = ?1`).bind(userId).first<{ config: string }>(),
+    env.DB.prepare(`SELECT note_id FROM inknote_note_locks WHERE user_id = ?1`).bind(userId).all<{ note_id: string }>(),
   ])
+  const lockedIds = new Set((locks.results ?? []).map((row) => row.note_id))
+  pages.results = pages.results.filter((row) => !lockedIds.has(String(row.note_id)))
+  recordings.results = recordings.results.filter((row) => !lockedIds.has(String(row.note_id)))
+  assets.results = assets.results.filter((row) => row.note_id === null || !lockedIds.has(String(row.note_id)))
+  noteVersions.results = noteVersions.results.filter((row) => !lockedIds.has(String(row.note_id)))
+  noteLinks.results = noteLinks.results.filter((row) => !lockedIds.has(String(row.source_note_id)) && !lockedIds.has(String(row.target_note_id)))
+  pageBookmarks.results = pageBookmarks.results.filter((row) => !lockedIds.has(String(row.note_id)))
+  noteSources.results = noteSources.results.filter((row) => !lockedIds.has(String(row.note_id)))
   if (subjects.results.length === 0 && notes.results.length === 0 && templates.results.length === 0 && assets.results.length === 0 && recordings.results.length === 0) return null
 
   let budget = INKNOTE_BACKUP_ASSET_BUDGET
@@ -255,6 +264,8 @@ export async function applyBackupInknote(env: Env, userId: string, source: strin
   if (!row || row.format !== INKNOTE_BACKUP_FORMAT || row.version !== INKNOTE_BACKUP_VERSION) {
     throw ApiError.badRequest('The Inknote backup has an unsupported format')
   }
+  const locked = await env.DB.prepare(`SELECT note_id FROM inknote_note_locks WHERE user_id = ?1 LIMIT 1`).bind(userId).first()
+  if (locked) throw ApiError.conflict('Unlock all notes before restoring an Inknote backup')
   const subjects = rows(row.subjects, MAX_SUBJECTS, 'subjects')
   const notebooks = rows(row.notebooks, MAX_NOTEBOOKS, 'notebooks')
   const notes = rows(row.notes, MAX_NOTES, 'notes')

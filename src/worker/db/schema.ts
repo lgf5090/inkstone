@@ -5558,6 +5558,13 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
         WHERE j.type = 'text' AND instr(j.value, '/api/inknote/assets/') > 0`,
     ],
   },
+  {
+    version: 512,
+    skipIfColumnExists: { table: 'inknote_notes', column: 'encrypted' },
+    statements: [
+      `ALTER TABLE inknote_notes ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0`,
+    ],
+  },
 ]
 
 const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

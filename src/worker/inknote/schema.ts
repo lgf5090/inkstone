@@ -52,6 +52,7 @@ export const INKNOTE_SCHEMA_STATEMENTS: readonly string[] = [
     page_count INTEGER NOT NULL DEFAULT 0,
     content_bytes INTEGER NOT NULL DEFAULT 0,
     cover_asset_id TEXT,
+    encrypted INTEGER NOT NULL DEFAULT 0,
     rev INTEGER NOT NULL DEFAULT 1,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
@@ -130,6 +131,22 @@ export const INKNOTE_SCHEMA_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_inknote_note_shares_note
     ON inknote_note_shares(user_id, note_id, created_at DESC, id)`,
+
+  `CREATE TABLE IF NOT EXISTS inknote_note_locks (
+    user_id TEXT NOT NULL,
+    note_id TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, note_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS inknote_note_lock_assets (
+    user_id TEXT NOT NULL,
+    note_id TEXT NOT NULL,
+    asset_id TEXT NOT NULL,
+    PRIMARY KEY (user_id, note_id, asset_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_inknote_note_lock_assets_asset
+    ON inknote_note_lock_assets(user_id, asset_id)`,
 
   `CREATE TABLE IF NOT EXISTS inknote_pages (
     user_id TEXT NOT NULL,
@@ -272,6 +289,9 @@ export const INKNOTE_REQUIRED_TABLES = [
   'inknote_note_links',
   'inknote_page_bookmarks',
   'inknote_note_sources',
+  'inknote_note_shares',
+  'inknote_note_locks',
+  'inknote_note_lock_assets',
   'inknote_pages',
   'inknote_page_asset_refs',
   'inknote_assets',
@@ -285,11 +305,14 @@ export const INKNOTE_REQUIRED_TABLES = [
 export const INKNOTE_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   inknote_subjects: ['user_id', 'id', 'name', 'position', 'created_at', 'updated_at'],
   inknote_notebooks: ['user_id', 'id', 'subject_id', 'name', 'cover_color', 'emoji', 'position', 'created_at', 'updated_at'],
-  inknote_notes: ['user_id', 'id', 'notebook_id', 'title', 'title_key', 'paper_style', 'paper_color', 'paper_spacing', 'page_width', 'page_height', 'content_width', 'content_height', 'color_tag', 'pinned', 'page_count', 'content_bytes', 'cover_asset_id', 'rev', 'created_at', 'updated_at', 'deleted_at'],
+  inknote_notes: ['user_id', 'id', 'notebook_id', 'title', 'title_key', 'paper_style', 'paper_color', 'paper_spacing', 'page_width', 'page_height', 'content_width', 'content_height', 'color_tag', 'pinned', 'page_count', 'content_bytes', 'cover_asset_id', 'encrypted', 'rev', 'created_at', 'updated_at', 'deleted_at'],
   inknote_note_versions: ['user_id', 'id', 'note_id', 'label', 'payload', 'created_at'],
   inknote_note_links: ['user_id', 'id', 'source_note_id', 'target_note_id', 'target_page_id', 'label', 'created_at'],
   inknote_page_bookmarks: ['user_id', 'note_id', 'page_id', 'label', 'created_at'],
   inknote_note_sources: ['user_id', 'note_id', 'kind', 'asset_id', 'page_count', 'created_at'],
+  inknote_note_shares: ['id', 'user_id', 'note_id', 'token_hash', 'role', 'expires_at', 'created_at', 'revoked_at'],
+  inknote_note_locks: ['user_id', 'note_id', 'payload', 'created_at'],
+  inknote_note_lock_assets: ['user_id', 'note_id', 'asset_id'],
   inknote_pages: ['user_id', 'id', 'note_id', 'position', 'content', 'search_text', 'rev', 'created_at', 'updated_at'],
   inknote_page_asset_refs: ['user_id', 'page_id', 'asset_id'],
   inknote_assets: ['user_id', 'id', 'note_id', 'page_id', 'kind', 'filename', 'mime', 'size', 'sha256', 'object_key', 'width', 'height', 'storage', 'created_at'],
@@ -312,6 +335,8 @@ export const INKNOTE_REQUIRED_INDEXES = [
   'idx_inknote_note_links_target',
   'idx_inknote_page_bookmarks_note',
   'idx_inknote_note_sources_asset',
+  'idx_inknote_note_shares_note',
+  'idx_inknote_note_lock_assets_asset',
   'idx_inknote_pages_note',
   'idx_inknote_page_asset_refs_asset',
   'idx_inknote_assets_note',

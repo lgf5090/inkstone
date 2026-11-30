@@ -248,6 +248,32 @@ inknoteRoutes.post('/notes/:id/source-pdf', async (c) => {
   return c.json({ saved: true }, 201)
 })
 
+inknoteRoutes.post('/notes/:id/lock', async (c) => {
+  const body = await readJson<JsonBody>(c, NOTE_BODY_LIMIT)
+  if (typeof body.payload !== 'string' || !Array.isArray(body.assetIds)) throw ApiError.badRequest('payload and assetIds are required')
+  if (typeof body.baseRev !== 'number' || !Number.isInteger(body.baseRev) || body.baseRev < 1) throw ApiError.badRequest('baseRev must be a positive integer')
+  const result = await storeFor(c).lockNote(requiredId(c.req.param('id'), 'id'), {
+    payload: body.payload,
+    assetIds: body.assetIds.map((assetId) => requiredId(assetId, 'assetId')),
+    baseRev: body.baseRev,
+  }, c.env)
+  return c.json(result)
+})
+
+inknoteRoutes.post('/notes/:id/unlock', async (c) => {
+  const body = await readJson<JsonBody>(c, NOTE_BODY_LIMIT)
+  if (typeof body.title !== 'string' || !Array.isArray(body.pages)) throw ApiError.badRequest('title and pages are required')
+  if (typeof body.baseRev !== 'number' || !Number.isInteger(body.baseRev) || body.baseRev < 1) throw ApiError.badRequest('baseRev must be a positive integer')
+  const pages = body.pages.map((entry) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw ApiError.badRequest('pages must be an array')
+    const page = entry as Record<string, unknown>
+    if (typeof page.content !== 'string') throw ApiError.badRequest('page content must be a string')
+    return { id: requiredId(page.id, 'page id'), content: page.content }
+  })
+  const result = await storeFor(c).unlockNote(requiredId(c.req.param('id'), 'id'), { title: body.title, pages, baseRev: body.baseRev })
+  return c.json(result)
+})
+
 inknoteRoutes.get('/notes/:id/links', async (c) => {
   return c.json(await listInknoteNoteLinks(c.env.DB, c.get('userId'), requiredId(c.req.param('id'), 'id')))
 })

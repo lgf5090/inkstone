@@ -9,6 +9,7 @@ import { DEFAULT_INKNOTE_SETTINGS, INKNOTE_DEFAULT_NAMES, INKNOTE_LIMITS, INKNOT
 import { normalizePaperColor } from '@shared/inknote/color'
 import { extractPageText, emptyPageContent, parseInknotePageContent, sanitizePageForSave, serializePageContent, utf8Bytes } from '@shared/inknote/parse'
 import { sanitizeInknoteSettings } from '@shared/inknote/settings'
+import type { InknoteLockBody, InknoteUnlockBody } from '@shared/inknote/api'
 import type {
   InknotePageContent,
   InknoteLibrary,
@@ -24,7 +25,8 @@ import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
 import { isValidId, newId } from '../lib/id'
 import { acquireLease } from '../lib/lease'
-import { inknoteAssetIsReferenced, inknoteAssetKeysByNote } from './assets'
+import { selectAttachmentStorage } from '../attachments/backend'
+import { drainInknoteCleanup, inknoteAssetIsReferenced, inknoteAssetKeysByNote } from './assets'
 import {
   createInknoteNoteVersion,
   deleteInknoteNoteVersion,
@@ -73,6 +75,7 @@ export function toNoteMeta(row: Row): InknoteNoteMeta {
     pinned: number(row, 'pinned') === 1,
     coverAssetId,
     coverUrl: coverAssetId ? `/api/inknote/assets/${coverAssetId}?v=${number(row, 'updated_at')}` : null,
+    encrypted: number(row, 'encrypted') === 1,
     rev: number(row, 'rev'),
     createdAt: number(row, 'created_at'),
     updatedAt: number(row, 'updated_at'),
@@ -122,7 +125,7 @@ export const INKNOTE_PAGE_SIZE_LIMITS = { minWidth: 200, maxWidth: 4000, minHeig
 
 export type InknotePageDto = InknotePage & { contentError?: 'invalid_json' | 'invalid_shape' | 'too_large' }
 
-const NOTE_COLUMNS = 'id, notebook_id, title, paper_style, paper_color, paper_spacing, page_width, page_height, content_width, content_height, color_tag, pinned, page_count, content_bytes, cover_asset_id, rev, created_at, updated_at, deleted_at'
+const NOTE_COLUMNS = 'id, notebook_id, title, paper_style, paper_color, paper_spacing, page_width, page_height, content_width, content_height, color_tag, pinned, page_count, content_bytes, cover_asset_id, encrypted, rev, created_at, updated_at, deleted_at'
 
 export class InknoteStore {
   constructor(readonly db: D1Database, readonly userId: string) {}
@@ -309,7 +312,112 @@ export class InknoteStore {
     ).bind(this.userId, id).first<{ asset_id: string; page_count: number }>()
     const note = toNoteMeta(row)
     if (source) note.sourcePdf = { assetId: source.asset_id, url: `/api/inknote/assets/${source.asset_id}`, pageCount: Number(source.page_count) }
+    if (note.encrypted) {
+      const lock = await this.db.prepare(`SELECT payload FROM inknote_note_locks WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id).first<{ payload: string }>()
+      if (!lock) throw new ApiError(500, 'internal', 'The encrypted note payload is missing')
+      note.sealed = { payload: text(lock, 'payload') }
+      const { results } = await this.db.prepare(`SELECT id, position, rev, updated_at FROM inknote_pages WHERE user_id = ?1 AND note_id = ?2 ORDER BY position, id`).bind(this.userId, id).all<Row>()
+      return {
+        note,
+        pages: results.map((page) => ({
+          id: text(page, 'id'),
+          position: number(page, 'position'),
+          content: emptyPageContent(),
+          encrypted: true,
+          rev: number(page, 'rev'),
+          updatedAt: number(page, 'updated_at'),
+        })),
+      }
+    }
     return { note, pages: mode === 'all' ? await this.pagesFor(id) : [] }
+  }
+
+  async lockNote(id: string, input: InknoteLockBody, env: Env): Promise<{ note: InknoteNoteMeta; pages: InknotePageDto[] }> {
+    const release = await this.noteLease(id)
+    try {
+      const current = await this.db.prepare(`SELECT ${NOTE_COLUMNS} FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, id).first<Row>()
+      if (!current) throw ApiError.notFound('Note not found')
+      if (number(current, 'encrypted') === 1) throw ApiError.conflict('The note is already locked')
+      if (number(current, 'rev') !== input.baseRev) throw ApiError.conflict('The note changed elsewhere')
+      if (typeof input.payload !== 'string' || input.payload.length > INKNOTE_LIMITS.noteContentMaxBytes * 2) throw ApiError.badRequest('The encrypted payload is invalid')
+      if (!Array.isArray(input.assetIds) || input.assetIds.length > 10_000 || input.assetIds.some((assetId) => !isValidId(assetId))) {
+        throw ApiError.badRequest('assetIds must contain valid asset ids')
+      }
+      const now = Date.now()
+      const empty = serializePageContent(emptyPageContent())
+      const statements: D1PreparedStatement[] = [
+        this.db.prepare(`INSERT INTO inknote_note_locks (user_id, note_id, payload, created_at) VALUES (?1, ?2, ?3, ?4)
+          ON CONFLICT(user_id, note_id) DO UPDATE SET payload = excluded.payload, created_at = excluded.created_at`).bind(this.userId, id, input.payload, now),
+        this.db.prepare(`DELETE FROM inknote_note_lock_assets WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id),
+        this.db.prepare(`UPDATE inknote_pages SET content = ?3, search_text = '', rev = rev + 1, updated_at = ?4 WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id, empty, now),
+        this.db.prepare(`UPDATE inknote_notes SET title = 'Locked note', title_key = 'locked note', encrypted = 1, cover_asset_id = NULL,
+          content_bytes = ?3, rev = rev + 1, updated_at = ?4 WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id, utf8Bytes(empty) * number(current, 'page_count'), now),
+        this.db.prepare(`DELETE FROM inknote_note_versions WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id),
+        this.db.prepare(`DELETE FROM inknote_note_shares WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id),
+      ]
+      for (const assetId of new Set(input.assetIds)) {
+        statements.push(this.db.prepare(`INSERT OR IGNORE INTO inknote_note_lock_assets (user_id, note_id, asset_id) VALUES (?1, ?2, ?3)`).bind(this.userId, id, assetId))
+      }
+      const snapshots = await this.db.prepare(`SELECT object_key FROM inknote_snapshots WHERE user_id = ?1`).bind(this.userId).all<{ object_key: string }>()
+      const storage = selectAttachmentStorage(env)
+      for (const snapshot of snapshots.results ?? []) {
+        statements.push(this.db.prepare(`DELETE FROM inknote_snapshots WHERE user_id = ?1 AND object_key = ?2`).bind(this.userId, snapshot.object_key))
+        if (storage) {
+          statements.push(this.db.prepare(`INSERT OR IGNORE INTO inknote_cleanup (user_id, object_key, storage, created_at) VALUES (?1, ?2, ?3, ?4)`).bind(this.userId, snapshot.object_key, storage, now))
+          statements.push(this.db.prepare(`INSERT OR IGNORE INTO inknote_cleanup (user_id, object_key, storage, created_at) VALUES (?1, ?2, ?3, ?4)`).bind(this.userId, `${snapshot.object_key}.assets.json`, storage, now))
+        }
+      }
+      await this.db.batch(statements)
+      await drainInknoteCleanup(env, this.userId).catch((error) => console.warn('[inkstone] Locked note snapshot cleanup will retry later:', error))
+      return (await this.getNoteWithPages(id, 'all'))!
+    } finally {
+      await release()
+    }
+  }
+
+  async unlockNote(id: string, input: InknoteUnlockBody): Promise<{ note: InknoteNoteMeta; pages: InknotePageDto[] }> {
+    const release = await this.noteLease(id)
+    try {
+      const current = await this.db.prepare(`SELECT ${NOTE_COLUMNS} FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, id).first<Row>()
+      if (!current) throw ApiError.notFound('Note not found')
+      if (number(current, 'encrypted') !== 1) throw ApiError.conflict('The note is not locked')
+      if (number(current, 'rev') !== input.baseRev) throw ApiError.conflict('The note changed elsewhere')
+      const title = typeof input.title === 'string' ? input.title.trim().slice(0, INKNOTE_LIMITS.titleMaxLength) : ''
+      if (!title) throw ApiError.badRequest('A note needs a title')
+      if (!Array.isArray(input.pages) || input.pages.length > INKNOTE_LIMITS.pagesPerNote) throw ApiError.badRequest('pages must be an array')
+      const { results: storedPages } = await this.db.prepare(`SELECT id FROM inknote_pages WHERE user_id = ?1 AND note_id = ?2 ORDER BY position, id`).bind(this.userId, id).all<{ id: string }>()
+      const storedIds = new Set(storedPages.map((page) => page.id))
+      if (input.pages.length !== storedIds.size || new Set(input.pages.map((page) => page.id)).size !== input.pages.length || input.pages.some((page) => !storedIds.has(page.id))) throw ApiError.badRequest('pages must match the locked note')
+      const now = Date.now()
+      const statements: D1PreparedStatement[] = []
+      const assetIds = new Set<string>()
+      let totalBytes = 0
+      for (const page of input.pages) {
+        const parsed = sanitizePageForSave(page.content)
+        if (!parsed.ok) throw ApiError.badRequest('The page content is invalid')
+        for (const assetId of parsed.result.assetIds) assetIds.add(assetId)
+        const serialized = serializePageContent(parsed.result.content)
+        totalBytes += utf8Bytes(serialized)
+        statements.push(this.db.prepare(`UPDATE inknote_pages SET content = ?4, search_text = ?5, rev = rev + 1, updated_at = ?6 WHERE user_id = ?1 AND note_id = ?2 AND id = ?3`).bind(this.userId, id, page.id, serialized, extractPageText(parsed.result.content), now))
+      }
+      if (totalBytes > INKNOTE_LIMITS.noteContentMaxBytes) throw ApiError.tooLarge('The note is too large')
+      const ids = [...assetIds]
+      for (let index = 0; index < ids.length; index += 80) {
+        const chunk = ids.slice(index, index + 80)
+        const placeholders = chunk.map((_, offset) => `?${offset + 2}`).join(', ')
+        const { results } = await this.db.prepare(`SELECT id FROM inknote_assets WHERE user_id = ?1 AND id IN (${placeholders})`).bind(this.userId, ...chunk).all<{ id: string }>()
+        if (results.length !== chunk.length) throw ApiError.badRequest('A page references an unknown asset')
+      }
+      statements.push(
+        this.db.prepare(`UPDATE inknote_notes SET title = ?3, title_key = ?4, encrypted = 0, content_bytes = ?5, rev = rev + 1, updated_at = ?6 WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id, title, title.toLowerCase(), totalBytes, now),
+        this.db.prepare(`DELETE FROM inknote_note_locks WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id),
+        this.db.prepare(`DELETE FROM inknote_note_lock_assets WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id),
+      )
+      await this.db.batch(statements)
+      return (await this.getNoteWithPages(id, 'all'))!
+    } finally {
+      await release()
+    }
   }
 
 
@@ -360,6 +468,7 @@ export class InknoteStore {
   private async updateNoteUnlocked(id: string, patch: { title?: string; notebookId?: string; paper?: unknown; pageWidth?: number; pageHeight?: number; colorTag?: string | null; pinned?: boolean; baseRev?: number }): Promise<InknoteNoteMeta> {
     const current = await this.db.prepare(`SELECT ${NOTE_COLUMNS} FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, id).first<Row>()
     if (!current) throw ApiError.notFound('Note not found')
+    if (number(current, 'encrypted') === 1) throw ApiError.conflict('Unlock the note before editing it')
     if (patch.baseRev !== undefined && number(current, 'rev') !== patch.baseRev) throw ApiError.conflict('The note changed elsewhere')
     if (patch.notebookId !== undefined) {
       const target = await this.db.prepare(`SELECT id FROM inknote_notebooks WHERE user_id = ?1 AND id = ?2`).bind(this.userId, patch.notebookId).first()
@@ -423,6 +532,7 @@ export class InknoteStore {
   }): Promise<{ note: InknoteNoteMeta; pages: InknotePage[] }> {
       const current = await this.db.prepare(`SELECT ${NOTE_COLUMNS} FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, id).first<Row>()
       if (!current) throw ApiError.notFound('Note not found')
+      if (number(current, 'encrypted') === 1) throw ApiError.conflict('Unlock the note before editing it')
       if (number(current, 'rev') !== input.baseRev) throw ApiError.conflict('The note changed elsewhere')
       if (!Array.isArray(input.pages) || input.pages.length < 1 || input.pages.length > INKNOTE_LIMITS.pagesPerNote) {
         throw ApiError.badRequest('The replacement must contain between one and 500 pages')
@@ -546,6 +656,8 @@ export class InknoteStore {
       this.db.prepare(`DELETE FROM inknote_page_bookmarks WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id),
       this.db.prepare(`DELETE FROM inknote_note_sources WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id),
       this.db.prepare(`DELETE FROM inknote_note_shares WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id),
+      this.db.prepare(`DELETE FROM inknote_note_locks WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id),
+      this.db.prepare(`DELETE FROM inknote_note_lock_assets WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id),
       this.db.prepare(`DELETE FROM inknote_recordings WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, id),
       this.db.prepare(`DELETE FROM inknote_notes WHERE user_id = ?1 AND id = ?2`).bind(this.userId, id),
     ])
@@ -581,6 +693,7 @@ export class InknoteStore {
   async duplicateNote(id: string, requestedTitle?: string): Promise<{ note: InknoteNoteMeta; pages: InknotePageDto[] }> {
     const source = await this.getNoteWithPages(id, 'all')
     if (!source) throw ApiError.notFound('Note not found')
+    if (source.note.encrypted) throw ApiError.conflict('Unlock the note before duplicating it')
     if (await this.noteCount() >= INKNOTE_LIMITS.notesPerUser) throw ApiError.badRequest('Too many notes')
     const newNoteId = newId()
     const now = Date.now()
@@ -618,8 +731,9 @@ export class InknoteStore {
 
 
   async setNoteSourcePdf(id: string, assetId: string, pageCount: number): Promise<void> {
-    const note = await this.db.prepare(`SELECT id FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, id).first()
+    const note = await this.db.prepare(`SELECT id, encrypted FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, id).first<Row>()
     if (!note) throw ApiError.notFound('Note not found')
+    if (number(note, 'encrypted') === 1) throw ApiError.conflict('Unlock the note before attaching a source PDF')
     const asset = await this.db.prepare(`SELECT id FROM inknote_assets WHERE user_id = ?1 AND id = ?2 AND note_id = ?3 AND kind = 'pdf'`).bind(this.userId, assetId, id).first()
     if (!asset) throw ApiError.badRequest('The source PDF is not attached to this note')
     await this.db.prepare(
@@ -639,6 +753,7 @@ export class InknoteStore {
     try {
       const current = await this.getNoteWithPages(id, 'all')
       if (!current) throw ApiError.notFound('Note not found')
+      if (current.note.encrypted) throw ApiError.conflict('Unlock the note before creating a version')
       const cleanLabel = (label ?? '').trim().slice(0, 120) || `Version ${new Date().toLocaleString()}`
       return createInknoteNoteVersion(this.db, this.userId, id, cleanLabel, {
         title: current.note.title,
@@ -665,6 +780,7 @@ export class InknoteStore {
     try {
       const current = await this.getNoteWithPages(id, 'all')
       if (!current) throw ApiError.notFound('Note not found')
+      if (current.note.encrypted) throw ApiError.conflict('Unlock the note before restoring a version')
       const version = await readInknoteNoteVersion(this.db, this.userId, id, versionId)
       if (!Array.isArray(version.pages)) throw new ApiError(500, 'internal', 'The saved version is damaged')
       await this.replaceNoteUnlocked(id, {
@@ -690,8 +806,9 @@ export class InknoteStore {
   }
 
   private async createPageUnlocked(noteId: string, input: { id?: string; afterPageId?: string; content?: string } = {}): Promise<{ page: InknotePageDto; created: boolean }> {
-    const note = await this.db.prepare(`SELECT page_count, content_bytes FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, noteId).first<Row>()
+    const note = await this.db.prepare(`SELECT page_count, content_bytes, encrypted FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, noteId).first<Row>()
     if (!note) throw ApiError.notFound('Note not found')
+    if (number(note, 'encrypted') === 1) throw ApiError.conflict('Unlock the note before editing it')
     const id = input.id ?? newId()
     if (input.id) {
       const existing = await this.db.prepare(`SELECT id, position, content, rev, updated_at FROM inknote_pages WHERE user_id = ?1 AND note_id = ?2 AND id = ?3`).bind(this.userId, noteId, id).first<Row>()
@@ -733,8 +850,9 @@ export class InknoteStore {
     }
     const page = await this.db.prepare(`SELECT id FROM inknote_pages WHERE user_id = ?1 AND note_id = ?2 AND id = ?3`).bind(this.userId, noteId, pageId).first<{ id: string }>()
     if (!page) throw ApiError.notFound('Page not found')
-    const note = await this.db.prepare(`SELECT id FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, noteId).first<{ id: string }>()
+    const note = await this.db.prepare(`SELECT id, encrypted FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, noteId).first<{ id: string; encrypted: number }>()
     if (!note) throw ApiError.notFound('Note not found')
+    if (note.encrypted === 1) throw ApiError.conflict('Unlock the note before editing it')
     if (parsed.result.assetIds.length) {
       const found = new Set<string>()
       for (let index = 0; index < parsed.result.assetIds.length; index += 80) {
@@ -789,8 +907,10 @@ export class InknoteStore {
     const clone = clonePageContent(parsed.content)
     const serialized = serializePageContent(clone)
     const bytes = utf8Bytes(serialized)
-    const note = await this.db.prepare(`SELECT page_count, content_bytes FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, noteId).first<Row>()
-    if (!note || number(note, 'page_count') >= INKNOTE_LIMITS.pagesPerNote) throw ApiError.badRequest('This note has reached its page limit')
+    const note = await this.db.prepare(`SELECT page_count, content_bytes, encrypted FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, noteId).first<Row>()
+    if (!note) throw ApiError.notFound('Note not found')
+    if (number(note, 'encrypted') === 1) throw ApiError.conflict('Unlock the note before editing it')
+    if (number(note, 'page_count') >= INKNOTE_LIMITS.pagesPerNote) throw ApiError.badRequest('This note has reached its page limit')
     if (number(note, 'content_bytes') + bytes > INKNOTE_LIMITS.noteContentMaxBytes) throw ApiError.tooLarge('This note has reached its content limit')
     const id = newId()
     const now = Date.now()
@@ -809,8 +929,9 @@ export class InknoteStore {
   }
 
   private async deletePageUnlocked(noteId: string, pageId: string): Promise<{ deleted: true }> {
-    const note = await this.db.prepare(`SELECT page_count FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, noteId).first<Row>()
+    const note = await this.db.prepare(`SELECT page_count, encrypted FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, noteId).first<Row>()
     if (!note) throw ApiError.notFound('Note not found')
+    if (number(note, 'encrypted') === 1) throw ApiError.conflict('Unlock the note before editing it')
     if (number(note, 'page_count') <= 1) throw ApiError.badRequest('A note needs at least one page')
     const page = await this.db.prepare(`SELECT position, content FROM inknote_pages WHERE user_id = ?1 AND note_id = ?2 AND id = ?3`).bind(this.userId, noteId, pageId).first<Row>()
     if (!page) throw ApiError.notFound('Page not found')
@@ -831,8 +952,9 @@ export class InknoteStore {
 
   private async reorderPagesUnlocked(noteId: string, pageIds: string[]): Promise<{ pageIds: string[] }> {
     if (!pageIds.length) throw ApiError.badRequest('No pages supplied')
-    const note = await this.db.prepare(`SELECT id FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, noteId).first()
+    const note = await this.db.prepare(`SELECT id, encrypted FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, noteId).first<Row>()
     if (!note) throw ApiError.notFound('Note not found')
+    if (number(note, 'encrypted') === 1) throw ApiError.conflict('Unlock the note before editing it')
     const { results } = await this.db.prepare(`SELECT id FROM inknote_pages WHERE user_id = ?1 AND note_id = ?2`).bind(this.userId, noteId).all<{ id: string }>()
     const existing = new Set(results.map((row) => row.id))
     if (existing.size !== pageIds.length || pageIds.some((id) => !existing.has(id)) || new Set(pageIds).size !== pageIds.length) {
@@ -856,12 +978,16 @@ export class InknoteStore {
   }
 
   private async copyPageUnlocked(targetNoteId: string, sourceNoteId: string, pageId: string): Promise<InknotePage> {
+    const sourceNote = await this.db.prepare(`SELECT encrypted FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, sourceNoteId).first<{ encrypted: number }>()
+    if (!sourceNote) throw ApiError.notFound('Source note not found')
+    if (sourceNote.encrypted === 1) throw ApiError.conflict('Unlock the source note before copying a page')
     const source = await this.db.prepare(`SELECT content FROM inknote_pages WHERE user_id = ?1 AND note_id = ?2 AND id = ?3`).bind(this.userId, sourceNoteId, pageId).first<{ content: string }>()
     if (!source) throw ApiError.notFound('Page not found')
     const parsed = parseInknotePageContent(source.content)
     if (!parsed.ok) throw ApiError.badRequest('The page is damaged')
-    const target = await this.db.prepare(`SELECT page_count, content_bytes FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, targetNoteId).first<Row>()
+    const target = await this.db.prepare(`SELECT page_count, content_bytes, encrypted FROM inknote_notes WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`).bind(this.userId, targetNoteId).first<Row>()
     if (!target) throw ApiError.notFound('Target note not found')
+    if (number(target, 'encrypted') === 1) throw ApiError.conflict('Unlock the target note before copying a page')
     if (number(target, 'page_count') >= INKNOTE_LIMITS.pagesPerNote) throw ApiError.badRequest('The target note has reached its page limit')
     const clone = clonePageContent(parsed.content)
     const serialized = serializePageContent(clone)

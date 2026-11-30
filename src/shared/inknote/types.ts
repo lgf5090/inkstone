@@ -152,6 +152,8 @@ export interface InknoteNoteMeta {
   pinned: boolean
   coverAssetId: string | null
   coverUrl: string | null
+  encrypted?: boolean
+  sealed?: { payload: string }
   rev: number
   createdAt: number
   updatedAt: number
@@ -164,6 +166,7 @@ export interface InknotePage {
   id: string
   position: number
   content: InknotePageContent
+  encrypted?: boolean
   rev: number
   updatedAt: number
 }

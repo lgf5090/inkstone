@@ -10,6 +10,7 @@ import { compileQuery, queryKeeps } from '../../../lib/query-match'
 import { usePinyinVersion } from '../../../lib/pinyin'
 import { isImeComposing } from '../../../lib/ime'
 import { useInknoteStore } from '../store'
+import { inknoteNoteTitle } from '../names'
 
 const EMPTY_NOTES: InknoteNoteMeta[] = []
 
@@ -60,7 +61,7 @@ export function NotePickerDialog({ open, onClose, onPick, title, excludeIds }: {
           {visible.map((note, index) => (
             <button key={note.id} type="button" aria-current={index === active ? 'true' : undefined} onClick={() => pick(note)} className={cn('flex w-full items-center gap-2 rounded-[var(--r-sm)] px-2 py-1.5 text-left', index === active ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]')}>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[length:var(--text-12)]">{note.title || t('inknote.untitled')}</span>
+                <span className="block truncate text-[length:var(--text-12)]">{inknoteNoteTitle(note)}</span>
                 <span className="block truncate text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">
                   {notebooks.find((notebook) => notebook.id === note.notebookId)?.name ?? ''} · {t('inknote.pages_count', { count: note.pageCount })}
                 </span>

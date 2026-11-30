@@ -15,7 +15,7 @@ import { confirm, Menu, MenuSubmenuList, Modal, Tooltip, prompt, type MenuItem }
 import { useUi } from '../../../store/ui'
 import { inknoteApi } from '../api'
 import { useInknoteStore } from '../store'
-import { inknoteDisplayName } from '../names'
+import { inknoteDisplayName, inknoteNoteTitle } from '../names'
 
 interface Props {
   selectedNotebookId: string | null
@@ -126,7 +126,7 @@ function NoteCover({ note }: { note: InknoteNoteMeta }) {
   }, [note.id, note.contentVersion, cacheKey, note.paper, note.pageWidth, note.pageHeight, note.contentWidth, note.contentHeight, src, visible])
   return (
     <span ref={holder} className="relative flex h-12 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[3px] border border-[var(--border-subtle)] text-[length:var(--text-12)] font-semibold" style={{ background: surface.bg, color: paperForegroundFor(note.paper.color) }}>
-      {src ? <img src={src} alt="" className="size-full object-cover" loading="lazy" /> : note.title.slice(0, 1)}
+      {src ? <img src={src} alt="" className="size-full object-cover" loading="lazy" /> : inknoteNoteTitle(note).slice(0, 1)}
     </span>
   )
 }
@@ -417,7 +417,7 @@ export function LibraryPanel({ selectedNotebookId, onSelectNotebook, onAfterOpen
                   {selectMode && <span aria-hidden="true" className={cn('flex size-4 shrink-0 items-center justify-center rounded-[3px] border border-[var(--border-strong)]', selected.has(note.id) && 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-contrast)]')}>{selected.has(note.id) ? '✓' : ''}</span>}
                   <NoteCover note={note} />
                   <span className="min-w-0 flex-1">
-                    <span className={cn('block truncate text-[length:var(--text-12)]', note.pinned && 'font-semibold')}>{note.title || t('inknote.untitled')}</span>
+                    <span className={cn('block truncate text-[length:var(--text-12)]', note.pinned && 'font-semibold')}>{inknoteNoteTitle(note)}</span>
                     <span className="block truncate text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{t('inknote.pages_count', { count: note.pageCount })}</span>
                   </span>
                   {note.colorTag && <span className="size-2 shrink-0 rounded-full" style={{ background: note.colorTag }} />}
@@ -500,7 +500,7 @@ function TrashDialog({ open, onClose, onRestore, onPurge }: { open: boolean; onC
         {notes.length === 0 && <p className="py-4 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('inknote.no_notes')}</p>}
         {notes.map((note) => (
           <div key={note.id} className="flex items-center gap-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)] px-2 py-1.5">
-            <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)]">{note.title}</span>
+            <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)]">{inknoteNoteTitle(note)}</span>
             <Button size="sm" variant="ghost" onClick={() => void onRestore(note.id).then(() => setNotes((list) => list.filter((entry) => entry.id !== note.id)))}>{t('inknote.restore')}</Button>
             <Button size="sm" variant="ghost" onClick={() => void confirm({ title: t('inknote.purge'), description: t('inknote.confirm_purge'), confirmLabel: t('inknote.purge') }).then((ok) => ok ? onPurge(note.id).then(() => setNotes((list) => list.filter((entry) => entry.id !== note.id))) : undefined)}>{t('inknote.purge')}</Button>
           </div>
