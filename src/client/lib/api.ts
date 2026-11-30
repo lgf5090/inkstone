@@ -386,14 +386,13 @@ export function routeApiError(status: number, body: unknown, retryAfterMs?: numb
   const error = (body as { error?: RouteErrorBody } | null | undefined)?.error
   const code = error?.code ?? 'unknown'
   const routeMessage = error?.message ?? ''
-  const message = assistant ? translateAssistantMessage(routeMessage) : routeMessage
   const fallback = error?.message ?? t('api.request_failed_status', { status })
   return new ApiError(
     status,
     code,
     translateApiError(code, fallback),
     error?.details,
-    serverReason(message || undefined, error?.details, assistant ? translateAssistantMessage : undefined),
+    serverReason(routeMessage || undefined, error?.details, assistant ? translateAssistantMessage : undefined),
     retryAfterMs,
   )
 }

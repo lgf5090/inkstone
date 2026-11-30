@@ -201,7 +201,7 @@ describe('the transcript’s copy of an interrupted turn', () => {
     // would tell the reader the writer is gone on the one evidence that says it is not.
     await mount({ remoteStreaming: true, remotePartial: DRAFT })
     expect(answerBodies().some((node) => (node.textContent ?? '').includes(DRAFT)),
-      'a live turn was reported as an interrupted one').toBe(false)
+      'the live draft disappeared from the transcript').toBe(true)
     expect(notices().map((node) => node.textContent ?? '').join('\n'))
       .not.toContain(t('assistant.chat.remote_partial_stopped'))
     // The waiting line is what that state draws, and it stays the only thing said about it.

@@ -1998,13 +1998,13 @@ export class AssistantStore {
    * method and no route returns it: what reaches the browser is the last four characters the row already
    * shows, plus what the vendor said about what is left.
    */
-  async providerKeySecrets(providerId: string): Promise<{ baseUrl: string, keys: Array<{ keyId: string, key: string, label: string, keyHint: string }> }> {
+  async providerKeySecrets(providerId: string, options: { skipUnreadable?: boolean } = {}): Promise<{ baseUrl: string, keys: Array<{ keyId: string, key: string, label: string, keyHint: string }> }> {
     const record = await this.providerRecord(providerId)
     if (!record) return { baseUrl: '', keys: [] }
     const out: Array<{ keyId: string, key: string, label: string, keyHint: string }> = []
     if (record.key_ciphertext) {
       const key = await decryptAssistantKey(this.env, this.userId, record.key_ciphertext)
-      if (!key) throw unreadableStoredCredential()
+      if (!key && !options.skipUnreadable) throw unreadableStoredCredential()
       // The provider's own key carries no label of its own: its row is the provider, and the screen calls it
       // the primary one. `keyId: ''` is how every other surface already names that same key.
       if (key) out.push({ keyId: '', key, label: '', keyHint: record.key_hint ?? '' })
@@ -2017,8 +2017,11 @@ export class AssistantStore {
     for (const row of extras) {
       if (!row.key_ciphertext) continue
       const key = await decryptAssistantKey(this.env, this.userId, row.key_ciphertext)
-      if (!key) throw unreadableStoredCredential()
-      if (key) out.push({ keyId: row.id, key, label: row.label, keyHint: row.key_hint ?? '' })
+      if (!key) {
+        if (options.skipUnreadable) continue
+        throw unreadableStoredCredential()
+      }
+      out.push({ keyId: row.id, key, label: row.label, keyHint: row.key_hint ?? '' })
     }
     return { baseUrl: record.base_url, keys: out }
   }

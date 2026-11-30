@@ -879,9 +879,11 @@ export function ChatView() {
                 <Search size={15} />
               </IconButton>
             </Tooltip>
-            <IconButton label={t('assistant.chat.new')} size="sm" onClick={newConversation} disabled={streaming} className="md:hidden">
-              <Plus size={15} />
-            </IconButton>
+            <Tooltip label={t('assistant.chat.new')} side="bottom">
+              <IconButton label={t('assistant.chat.new')} size="sm" onClick={newConversation} disabled={streaming} className="md:hidden">
+                <Plus size={15} />
+              </IconButton>
+            </Tooltip>
             <Button size="sm" variant="ghost" icon={<Plus size={14} />} onClick={newConversation} disabled={streaming} className="hidden md:inline-flex">
               {t('assistant.chat.new')}
             </Button>

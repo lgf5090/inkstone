@@ -52,8 +52,9 @@ async function moveSlider(input: HTMLInputElement, value: string): Promise<void>
     if (setValue) setValue.call(input, value)
     else input.value = value
     input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(new Event('pointerup', { bubbles: true }))
   })
-  // The shared slider coalesces a drag into one write per frame, so the frame is the handoff.
+  // The shared slider commits one gesture on pointer release.
   await act(async () => {
     await new Promise<void>((resolve) => {
       requestAnimationFrame(() => resolve())

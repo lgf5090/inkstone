@@ -51,11 +51,12 @@ function makeStore(over: Record<string, unknown> = {}) {
   const providerRecord = vi.fn(async () => PROVIDER)
   const pickProviderKey = vi.fn(async () => ({ keyId: 'k1', key: 'sk-test-value', label: 'Example' }))
   const markProviderKeyUsed = vi.fn(async () => undefined)
+  const chatAttachmentUsage = vi.fn(async () => ({ bytes: 0, count: 0 }))
   const createChatAttachment = vi.fn(async (input: AttachmentInput) => ({
     id: input.id, kind: input.kind, filename: input.filename, mime: input.mime, size: input.size, key: input.key, createdAt: 1,
   }))
   const store = {
-    userId: USER, listModels, providerRecord, pickProviderKey, markProviderKeyUsed, createChatAttachment, ...over,
+    userId: USER, listModels, providerRecord, pickProviderKey, markProviderKeyUsed, chatAttachmentUsage, createChatAttachment, ...over,
   } as unknown as AssistantStore
   return { store, listModels, providerRecord, pickProviderKey, markProviderKeyUsed, createChatAttachment }
 }

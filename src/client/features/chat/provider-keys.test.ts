@@ -231,10 +231,21 @@ describe('copying a key without showing it', () => {
 
   const openPanel = async () => {
     vi.spyOn(api.assistant, 'providerKeys').mockResolvedValue({ keys: [], probes: [], primaryLastUsedAt: null })
+    vi.spyOn(api.assistant, 'revealTicket').mockResolvedValue({ ticket: 'reveal-ticket', expiresAt: Date.now() + 60_000 })
     vi.spyOn(api.assistant, 'revealProviderKey').mockResolvedValue({ key: SECRET, keyHint: '0000' })
     await act(async () => { root.render(createElement(ProviderKeys, { provider: provider(), wallet: wallet() })) })
     await act(async () => { trigger()!.click() })
     return document.querySelector<HTMLButtonElement>(`button[aria-label="${t('assistant.keys.copy')}"]`)!
+  }
+
+  const finishStepUp = async () => {
+    const input = document.querySelector<HTMLInputElement>('#key-reveal-password')
+    expect(input, 'copying plaintext asks for the current password').toBeTruthy()
+    await act(async () => { type(input!, 'current-password') })
+    await act(async () => {
+      byText(t('assistant.keys.reveal_password_confirm'))!.click()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
   }
 
   it('announces a successful copy and keeps the secret off the screen', async () => {
@@ -243,6 +254,7 @@ describe('copying a key without showing it', () => {
     try {
       const copy = await openPanel()
       await act(async () => { copy.click() })
+      await finishStepUp()
     } finally {
       Reflect.deleteProperty(navigator, 'clipboard')
     }
@@ -260,6 +272,7 @@ describe('copying a key without showing it', () => {
     try {
       const copy = await openPanel()
       await act(async () => { copy.click() })
+      await finishStepUp()
     } finally {
       Reflect.deleteProperty(navigator, 'clipboard')
     }

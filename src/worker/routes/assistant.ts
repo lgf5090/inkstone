@@ -3880,7 +3880,7 @@ assistantRoutes.post('/providers/:id/keys/probe', async (c) => {
   const id = requiredId(c.req.param('id'))
   const provider = await s.providerRecord(id)
   if (!provider) throw ApiError.notFound('Provider not found')
-  const ring = await s.providerKeySecrets(id)
+  const ring = await s.providerKeySecrets(id, { skipUnreadable: true })
   if (!ring.keys.length) throw ApiError.badRequest('This provider has no key to test.')
   const protocol = asProtocol(provider.protocol)
   const settled = await Promise.allSettled(

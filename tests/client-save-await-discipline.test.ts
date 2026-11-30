@@ -67,10 +67,6 @@ const DISCARDED_WRITE_BASELINE = new Map<string, { sites: number; reason: string
     { sites: 1, reason: 'The sibling branch of the same statement as `addMemory` above, with the same store-side toast.' },
   ],
   [
-    'src/client/features/chat/ChatView.tsx # ConversationList # renameConversation',
-    { sites: 1, reason: 'The inline rename closes its editor before the promise answers; `renameConversation` catches and toasts, and the list is optimistic, so the title either lands or the toast says it did not.' },
-  ],
-  [
     'src/client/features/tags/ManageTagsModal.tsx # pickMergeTarget # renameTag',
     { sites: 1, reason: 'A merge is chosen from a confirm dialog that has already awaited its own question; `renameTag` is optimistic (it rewrites the cached tags and notes before the write) and toasts a refusal while rolling the cache back.' },
   ],

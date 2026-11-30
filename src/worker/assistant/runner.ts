@@ -1141,6 +1141,8 @@ export class AssistantRunner {
             && !(await this.holdLease(conversationId))) throw new AbortError()
           yield event
         }
+        if (this.leaseDraft !== null && this.leaseDraft !== this.lastLeaseDraft
+          && !(await this.holdLease(conversationId))) throw new AbortError()
         // Everything below is about the model that actually answered, which a failover may have moved.
         model = served.current.model
         provider = served.current.provider

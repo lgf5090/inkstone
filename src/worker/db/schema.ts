@@ -5645,13 +5645,15 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
   {
     version: 518,
     skipIfColumnExists: { table: 'chat_conversations', column: 'fork_source_message_id' },
-    statements: [
-      `ALTER TABLE chat_conversations ADD COLUMN fork_source_message_id TEXT`,
-      `ALTER TABLE chat_conversations ADD COLUMN fork_target_message_id TEXT`,
-    ],
+    statements: [`ALTER TABLE chat_conversations ADD COLUMN fork_source_message_id TEXT`],
   },
   {
     version: 519,
+    skipIfColumnExists: { table: 'chat_conversations', column: 'fork_target_message_id' },
+    statements: [`ALTER TABLE chat_conversations ADD COLUMN fork_target_message_id TEXT`],
+  },
+  {
+    version: 520,
     statements: [
       `CREATE TABLE IF NOT EXISTS chat_research_runs (
         user_id TEXT NOT NULL,

@@ -275,8 +275,10 @@ describe('the header says what its icons mean', () => {
     { name: t('assistant.chat.temporary_start'), tip: t('assistant.chat.temporary_start.tip') },
     { name: t('assistant.voice.open'), tip: t('assistant.voice.open') },
     { name: t('assistant.resources.open'), tip: t('assistant.resources.open') },
+    { name: t('assistant.conversation.settings.open'), tip: t('assistant.conversation.settings.open') },
     { name: t('assistant.canvas.title'), tip: t('assistant.canvas.show.tip') },
     { name: t('assistant.chat.find'), tip: t('assistant.chat.find.tip') },
+    { name: t('assistant.chat.new'), tip: t('assistant.chat.new') },
     { name: t('assistant.chat.navigator'), tip: t('assistant.chat.navigator') },
     { name: t('assistant.chat.unlink_from_note'), tip: t('assistant.chat.unlink_from_note.tip'), byPrefix: true },
     { name: t('assistant.context.meter_label'), tip: t('assistant.context.ring_summary', { used: '312', limit: '48K' }) },
@@ -284,10 +286,11 @@ describe('the header says what its icons mean', () => {
 
   it('answers a pointer with the app’s tooltip for every icon it draws', async () => {
     await mountView()
-    const told = iconControls().map((node) => hover(node, node.getAttribute('aria-label') ?? 'an icon'))
-    // The origin chip's cross and the mobile history door are drawn, so the header owes each one a sentence.
-    expect(told, 'a header icon answers no pointer').toHaveLength(10)
-    expect(told.every((line) => line !== null)).toBe(true)
+    const controls = iconControls()
+    const told = controls.map((node) => hover(node, node.getAttribute('aria-label') ?? 'an icon'))
+    // The origin chip's cross, conversation settings and mobile history door are drawn, so the header owes each one a sentence.
+    expect(told, 'a header icon answers no pointer').toHaveLength(11)
+    expect(told.every((line) => line !== null), JSON.stringify(controls.map((node, index) => [node.getAttribute('aria-label'), told[index]]))).toBe(true)
   })
 
   it('tells each icon the sentence its own name is about, to a pointer and to a tab stop', async () => {
