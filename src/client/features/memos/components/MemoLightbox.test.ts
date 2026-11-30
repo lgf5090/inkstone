@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 import { act, createElement, useState } from 'react'
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { MemoAttachment } from '@shared/memos/types'
 import { initI18n, t } from '../../../lib/i18n'
 import { renderElement, type RenderedElement } from '../../../lib/test-render'
 import { MemoLightbox } from './MemoLightbox'
+
+const heic = vi.hoisted(() => ({ heicTo: vi.fn() }))
+vi.mock('heic-to/csp', () => heic)
 
 let view: RenderedElement | null = null
 let nextId = 0
@@ -54,6 +57,12 @@ function press(key: string): void {
   })
 }
 
+async function flush(times = 8): Promise<void> {
+  for (let index = 0; index < times; index += 1) {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  }
+}
+
 function dialog(): HTMLElement | null {
   return document.querySelector<HTMLElement>('[role="dialog"]')
 }
@@ -80,6 +89,9 @@ afterEach(() => {
   act(() => { view?.unmount() })
   view = null
   document.body.innerHTML = ''
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  heic.heicTo.mockReset()
 })
 
 describe('the image lightbox zoom', () => {
@@ -144,6 +156,24 @@ describe('the image lightbox zoom', () => {
       stage?.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }))
     })
     expect(scaleOf(image()!)).toBe('1')
+  })
+
+  it('uses the local HEIC conversion inside the lightbox too', async () => {
+    const original = new Blob(['heic'])
+    const jpeg = new Blob(['jpeg'], { type: 'image/jpeg' })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, blob: vi.fn().mockResolvedValue(original) }))
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = vi.fn(() => 'blob:lightbox-heic')
+      static revokeObjectURL = vi.fn()
+    })
+    heic.heicTo.mockResolvedValue(jpeg)
+    const item = attachment({ filename: 'sample.HEIC', mime: 'application/octet-stream' })
+    render([item])
+    act(() => { image()!.dispatchEvent(new Event('error')) })
+    await flush()
+
+    expect(heic.heicTo).toHaveBeenCalledWith({ blob: original, type: 'image/jpeg', quality: 0.82 })
+    expect(image()?.getAttribute('src')).toBe('blob:lightbox-heic')
   })
 
   it('falls back to the download row when the image cannot be displayed', () => {

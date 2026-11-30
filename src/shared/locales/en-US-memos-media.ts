@@ -11,6 +11,7 @@ export const EN_US_MEMOS_MEDIA = {
     "memos.media.motion_unavailable": "The Live Photo video could not be played.",
     "memos.media.motion_video_label": "Live Photo video {name}",
     "memos.media.image_failed": "This image could not be displayed.",
+    "memos.media.preparing_preview": "Preparing preview…",
     "memos.media.video_failed": "This video could not be played.",
     "memos.media.audio_failed": "This audio file could not be played.",
     "memos.media.captured_at": "Captured {time}",

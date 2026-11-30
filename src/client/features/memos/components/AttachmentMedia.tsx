@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import type { MemoAttachment } from '@shared/memos/types'
 import { Modal } from '../../../components/overlay'
-import { Button } from '../../../components/primitives'
+import { Button, Spinner } from '../../../components/primitives'
 import { TooltipIconButton } from '../../../components/tooltip-icon-button'
 import { copyText } from '../../../lib/clipboard'
 import { cn } from '../../../lib/cn'
@@ -23,12 +23,13 @@ import { formatBytes } from '../../../lib/time'
 import { useUi } from '../../../store/ui'
 import { memoAi, memoTranscriptionTarget, type MemoAiProvider } from '../ai-client'
 import { memoErrorMessage, memoIsAbortError } from '../errors'
-import { attachmentDimensions, formatMediaDuration } from '../media'
+import { attachmentDimensions, formatMediaDuration, isHeicAttachment } from '../media'
 import { useMemoPreferences } from '../use-memo-preferences'
 
 export interface AttachmentImageSource {
   src: string
   failed: boolean
+  converting: boolean
   onError: () => void
 }
 
@@ -36,15 +37,59 @@ export function useAttachmentImageSource(attachment: MemoAttachment): Attachment
   const initial = attachment.thumbnailUrl ?? attachment.url
   const [src, setSrc] = useState(initial)
   const [failed, setFailed] = useState(false)
+  const [converting, setConverting] = useState(false)
+  const [converted, setConverted] = useState(false)
+  const objectUrlRef = useRef<string | null>(null)
+  const generationRef = useRef(0)
   useEffect(() => {
+    generationRef.current += 1
     setSrc(attachment.thumbnailUrl ?? attachment.url)
     setFailed(false)
+    setConverting(false)
+    setConverted(false)
+    if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current)
+    objectUrlRef.current = null
+    return () => {
+      generationRef.current += 1
+      if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current)
+      objectUrlRef.current = null
+    }
   }, [attachment.id, attachment.thumbnailUrl, attachment.url])
+  useEffect(() => {
+    if (!converting || converted || !isHeicAttachment(attachment)) return
+    const generation = generationRef.current
+    let active = true
+    const convert = async (): Promise<void> => {
+      try {
+        const response = await fetch(attachment.url)
+        if (!response.ok) throw new Error(`HEIC download failed with HTTP ${response.status}`)
+        const blob = await response.blob()
+        const { heicTo } = await import('heic-to/csp')
+        const jpeg = await heicTo({ blob, type: 'image/jpeg', quality: 0.82 })
+        if (!active || generation !== generationRef.current) return
+        const objectUrl = URL.createObjectURL(jpeg)
+        objectUrlRef.current = objectUrl
+        setSrc(objectUrl)
+        setConverted(true)
+        setConverting(false)
+        setFailed(false)
+      } catch (error) {
+        if (!active || generation !== generationRef.current) return
+        setConverting(false)
+        setFailed(true)
+        console.warn('[inkstone] HEIC preview conversion failed', attachment.id, error)
+      }
+    }
+    void convert()
+    return () => { active = false }
+  }, [attachment.id, attachment.filename, attachment.mime, attachment.url, converted, converting])
   return {
     src,
     failed,
+    converting,
     onError: () => {
       if (src !== attachment.url) setSrc(attachment.url)
+      else if (isHeicAttachment(attachment) && !converted) setConverting(true)
       else setFailed(true)
     },
   }
@@ -78,6 +123,25 @@ export function AttachmentUnavailable({ attachment, message, className }: {
       >
         <Download size={13} aria-hidden="true" />
       </a>
+    </div>
+  )
+}
+
+export function AttachmentImagePending({ className }: {
+  className?: string
+}): ReactElement {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className={cn(
+        'flex min-h-40 min-w-0 items-center justify-center gap-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)]',
+        'bg-[var(--bg-inset)] px-3 py-2 text-[length:var(--text-11.5)] text-[var(--text-tertiary)]',
+        className,
+      )}
+    >
+      <Spinner size={13} />
+      <span>{t('memos.media.preparing_preview')}</span>
     </div>
   )
 }

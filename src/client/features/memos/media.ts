@@ -1,12 +1,20 @@
 import type { MemoAttachment } from '@shared/memos/types'
 import { t } from '../../lib/i18n'
 
+export function isHeicAttachment(attachment: Pick<MemoAttachment, 'filename' | 'mime'>): boolean {
+  const mime = attachment.mime.toLowerCase()
+  return mime === 'image/heic'
+    || mime === 'image/heif'
+    || /\.(?:heic|heif)$/i.test(attachment.filename)
+}
+
 export function isMediaAttachment(attachment: MemoAttachment): boolean {
-  return attachment.mime.startsWith('image/') || attachment.mime.startsWith('video/')
+  return attachment.mime.toLowerCase().startsWith('image/') || isVideoAttachment(attachment) || isHeicAttachment(attachment)
 }
 
 export function isImageAttachment(attachment: MemoAttachment): boolean {
-  return attachment.mime.startsWith('image/') && !attachment.mime.startsWith('image/svg')
+  const mime = attachment.mime.toLowerCase()
+  return (mime.startsWith('image/') && !mime.startsWith('image/svg')) || isHeicAttachment(attachment)
 }
 
 export function isVideoAttachment(attachment: MemoAttachment): boolean {

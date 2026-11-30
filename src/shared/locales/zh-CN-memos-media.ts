@@ -11,6 +11,7 @@ export const ZH_CN_MEMOS_MEDIA = {
     "memos.media.motion_unavailable": "实况视频无法播放。",
     "memos.media.motion_video_label": "实况视频 {name}",
     "memos.media.image_failed": "图片无法显示。",
+    "memos.media.preparing_preview": "正在准备预览…",
     "memos.media.video_failed": "视频无法播放。",
     "memos.media.audio_failed": "音频无法播放。",
     "memos.media.captured_at": "拍摄于 {time}",

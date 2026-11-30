@@ -10,6 +10,7 @@ import { attachmentDimensions, isAudioAttachment, isImageAttachment, motionVideo
 import {
   AttachmentAudio,
   AttachmentDocument,
+  AttachmentImagePending,
   AttachmentMotionBadge,
   AttachmentUnavailable,
   AttachmentVideo,
@@ -71,7 +72,9 @@ export function LibraryMediaTile({ attachment, busy, onOpenImage, onDelete, onOp
     >
       <div className="relative aspect-[4/3] bg-[var(--bg-inset)]">
         {image ? (
-          source.failed ? (
+          source.converting ? (
+            <AttachmentImagePending className="absolute inset-0 rounded-none" />
+          ) : source.failed ? (
             <div className="absolute inset-0 p-2">
               <AttachmentUnavailable
                 attachment={attachment}
