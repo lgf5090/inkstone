@@ -444,6 +444,9 @@ export function TaskEditor() {
       weekdays: task?.repeat?.weekdays ?? source.repeat?.weekdays ?? [],
       monthlyMode: task?.repeat?.monthlyMode ?? source.repeat?.monthlyMode ?? 'day' as RepeatMonthlyMode,
       series: seriesOf(task?.repeat ?? source.repeat),
+      // An existing task brings its pending list; a quick-add draft brings one instant. The select shows
+      // the preset that instant equals, so a line typed as "15 minutes before" arrives with the same
+      // words in the panel, while the list below is what will actually be saved.
       reminders: normalizeReminderTimes(task
         ? task.reminders ?? []
         : source.reminders ?? (typeof source.remindAt === 'number' ? [source.remindAt] : [])),

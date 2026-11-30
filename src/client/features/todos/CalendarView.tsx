@@ -137,7 +137,6 @@ function timeOf(task: TodoTask, timezone: string): string | null {
   return minute.endsWith('T23:59') ? null : minute.slice(11)
 }
 
-/** A calendar drag carries the same picked group as a list-row drag. */
 function startTaskDrag(event: React.DragEvent, taskId: string, rows: readonly TodoTask[]): void {
   event.dataTransfer.setData(TODO_DRAG_TYPE, taskId)
   event.dataTransfer.effectAllowed = 'move'

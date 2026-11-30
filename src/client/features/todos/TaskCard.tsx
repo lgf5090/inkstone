@@ -155,11 +155,11 @@ export function readTodoTaskDropIds(event: React.DragEvent): string[] {
   return single ? [single] : []
 }
 
-/** The picked rows a drag starting on this task carries, in the page's own order. */
 export function pickedTodoGroup(taskId: string, rows: readonly TodoTask[] = useTodos.getState().tasks): string[] {
   const state = useTodos.getState()
   if (!state.selectedIds.has(taskId)) return []
   const group = rows.filter((entry) => state.selectedIds.has(entry.id)).map((entry) => entry.id)
+  // A group of one is the single row it always was, and "Move 1 items" is not a promise worth painting.
   return group.length > 1 ? group : []
 }
 
@@ -222,7 +222,6 @@ export async function moveTodoTask(
   }
 }
 
-/** Move a picked group in page order, keeping each append behind the previous one. */
 export async function moveTodoTaskGroup(
   ids: readonly string[],
   placement: { beforeId: string | null; listId?: string | null },
