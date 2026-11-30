@@ -147,6 +147,7 @@
 - [x] SSE 测试解析回归（`363a91242`；`assistant-turn-model` 16 用例、ESLint、测试 TypeScript 全部 exit 0；旧解析器未兼容事件日志新增的 `id:` 行）
 - [x] 全量回归收口（`51ea45b06`；16 文件 / 445 用例、全量 lint、源码/测试 TypeScript 全部 exit 0；修复迁移拆号、租约抢占、坏密钥行、API 拒绝详情、移动端 Tooltip 与测试替身/基线）
 - [x] 主链合并态门禁（`5eaa1e93b`、`58517ebea`；主链迁移 511–541 不变，聊天迁移追加 542–551；源码/测试 TypeScript、全量 lint、i18n 27730 键、comments 45246 条、hooks 1907 个 effect、a11y 21/18、聊天依赖环 881 文件 0 环、16 文件 / 447 用例全部 exit 0）
+- [x] 合并态首轮全量收口（`7f558782f`；2489 文件中 2481 passed / 7 failed / 1 skipped，11 条失败已全部修复并定向通过；覆盖导入迁移号、fetch_url 白名单、错误本地化、字体/边框令牌、pagehide 具名监听与 as never 基线）
 - [x] UI 定向测试（基线 29 文件；修复后 8 文件 / 100 用例，覆盖 composer/a11y/touch/mobile/Canvas/menu/settings/load failure）
 - [x] lint（聊天 ESLint + chat/app Stylelint，exit 0）
 - [x] 构建（Worker/client/blog/music 四阶段，exit 0）
@@ -467,7 +468,7 @@ Inkstone 聊天的**功能广度已经超过常见自托管笔记应用**，核�
 
 ### 9.2 全量与定向验证
 
-- 最终全量 Vitest：三组 `--maxWorkers=1` 分片因 60 分钟上限被中止，不能记为通过；日志暴露的 14 条回归已修复。主链 `test` 合入后，16 个相关文件 / 447 条用例全部通过，当前正以单次全量运行重新验收合并态。
+- 最终全量 Vitest：三组 `--maxWorkers=1` 分片因 60 分钟上限被中止，不能记为通过；日志暴露的 14 条回归已修复。主链 `test` 合入后，16 个相关文件 / 447 条用例全部通过；首轮单次全量为 2481 passed / 7 failed / 1 skipped，11 条失败已修复并定向通过，当前正重跑最终单次全量。
 - 聊天/安全/UI 定向回归已在各任务提交前逐项通过，累计覆盖 assistant routes 263、stream lifecycle 12、client replay 3、schema convergence 25、config transfer 9、backup ceiling 7、research client 17、artifact rendering 13、tool detail 9、branch bar 5、message branches 2、upload gate 8、unreadable attachment 9、model target 15、audio accept 6 等；完整任务级证据见第 0.6 节。
 - 全量运行使用 Node 24.15.0 与 `NODE_OPTIONS=--localstorage-file=/tmp/inkstone-ls`；三组均使用 `--maxWorkers=1`，避免把本机并发资源耗尽造成的超时记成测试失败。
 
