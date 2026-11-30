@@ -39463,19 +39463,23 @@ const allowed = new Map([
     "/**\n * Mints a preview link for one post.\n *\n * Only the SHA-256 of the token is stored: a database read cannot turn a row back into a working\n * link, and the plain token is handed to the owner once, at creation. The row is bound to the\n * owner and the post, so a token minted for one article cannot be replayed against another.\n */",
     "/**\n * Reads a draft through its preview token.\n *\n * The token is the only credential, so every failure answer is `null` and the route turns it into\n * the same 404: whether the link never existed, expired, was revoked or belongs to another owner\n * must not be distinguishable from outside. A successful read stamps `used_at` so the admin can see\n * the link was opened.\n */",
   ]],
-  ["src/worker/blog/public-routes.ts", [
-    "// Friend links moved to the nav app; only its dedicated projection above may serve them.",
-    "/**\n * The owner's audio, read through a short-lived token instead of an R2 key.\n *\n * `serveMusicStream` keeps its Range/ETag handling, so the browser seeks normally; the response stays\n * private because the token is per-track rather than a public object address.\n */",
-    "/** A cover image behind the same token; an uploaded cover is the only image read from R2 here. */",
-    "/** The canonical address an alias should land on, mirroring the blog's own `postUrl`. */",
+  ["src/worker/blog/public-content-routes.ts", [
+    "/**\n * How many feed entries may carry a body when a caller explicitly asks for one.\n *\n * RSS and Atom print the first 50 entries; the sitemap and llms routes call this endpoint without\n * the parameter, so their response never grows. Reading 50 snapshots once per cache miss is the\n * deliberate price of full-text feeds; the list itself stays unpaged for sitemap coverage.\n */",
     "// The reading runtime replays this endpoint to re-render a body over the snapshot that the page",
     "// already fetched. A body read is not another visit, so an internal caller sets `x-blog-view: none`",
     "// and the endpoint answers with the stored count without writing. Only the SSR page open counts.",
+  ]],
+  ["src/worker/blog/public-resource-routes.ts", [
     "// An explicit redirect always wins; an article alias is the fallback for paths the redirect table",
     "// does not own. Both are site-relative, so the blog can append its own query and stay on origin.",
     "// A malformed escape must not become a 500: the raw path simply will not match an alias.",
+    "/**\n * The owner's audio, read through a short-lived token instead of an R2 key.\n *\n * `serveMusicStream` keeps its Range/ETag handling, so the browser seeks normally; the response stays\n * private because the token is per-track rather than a public object address.\n */",
+    "/** A cover image behind the same token; an uploaded cover is the only image read from R2 here. */",
+    "// Friend links moved to the nav app; only its dedicated projection above may serve them.",
+  ]],
+  ["src/worker/blog/public-route-utils.ts", [
     "/**\n * Reads the page envelope. A page is only valid as a positive integer: `-1`, `0`, `abc` and\n * `1.5` are caller errors rather than \"start over\", and the routes answer them with an empty page.\n * A numeric page far past the last row is valid but naturally selects nothing.\n */",
-    "/**\n * How many feed entries may carry a body when a caller explicitly asks for one.\n *\n * RSS and Atom print the first 50 entries; the sitemap and llms routes call this endpoint without\n * the parameter, so their response never grows. Reading 50 snapshots once per cache miss is the\n * deliberate price of full-text feeds; the list itself stays unpaged for sitemap coverage.\n */",
+    "/** The canonical address an alias should land on, mirroring the blog's own `postUrl`. */",
   ]],
   ["src/worker/blog/public-store.ts", [
     "/** The zone the `year` filter means; defaults to UTC when the caller has no site setting. */",
