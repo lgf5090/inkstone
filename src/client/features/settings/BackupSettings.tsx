@@ -296,12 +296,12 @@ function TargetCard({ target, onEdit, onChanged, onPatch, onRemove, onRestore, }
             {testing ? <Loader2 size={12} className="animate-[ink-spin_.7s_linear_infinite]"/> : t("settings.test")}
           </Button>
           <Tooltip label={t("common.edit")}>
-            <IconButton label={t("common.edit")} size="sm" disabled={busy} onClick={onEdit}>
+            <IconButton label={t("common.edit")} size="md" disabled={busy} onClick={onEdit}>
               <MoreHorizontal size={14}/>
             </IconButton>
           </Tooltip>
           <Tooltip label={t("common.delete")} side="left">
-            <IconButton label={t("common.delete")} size="sm" disabled={busy} className="text-[var(--text-quaternary)] hover:text-[var(--danger)]" onClick={async () => {
+            <IconButton label={t("common.delete")} size="md" disabled={busy} className="text-[var(--text-quaternary)] hover:text-[var(--danger)]" onClick={async () => {
             if (actionRef.current)
                 return;
             actionRef.current = true;

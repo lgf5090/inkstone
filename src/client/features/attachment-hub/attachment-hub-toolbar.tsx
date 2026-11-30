@@ -225,12 +225,12 @@ function SearchBox({ search, onSearchChange }: { search: string; onSearchChange:
         aria-label={t('attachments.search_placeholder')}
         placeholder={t('attachments.search_placeholder')}
         onChange={(e) => onSearchChange(e.target.value)}
-        className='h-8 w-full rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-base)] pr-7 pl-8 text-[length:var(--text-12-5)] outline-none transition-colors placeholder:text-[var(--text-quaternary)] [&::-webkit-search-cancel-button]:hidden focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-ring)]'
+        className='h-9 w-full rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-base)] pr-7 pl-8 text-[length:var(--text-12-5)] outline-none transition-colors placeholder:text-[var(--text-quaternary)] [&::-webkit-search-cancel-button]:hidden focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-ring)] md:h-7'
       />
       {search && (
         <IconButton
           label={t('common.clear')}
-          size='sm'
+          size='xs'
           onClick={clear}
           className='absolute top-1/2 right-1 -translate-y-1/2 text-[var(--text-quaternary)] hover:text-[var(--text-primary)]'
         >
@@ -260,7 +260,7 @@ function FilterDropdown({ buttonRef, isOpen, onToggle, onClose, isActive, icon, 
         aria-expanded={isOpen}
         onClick={onToggle}
         className={cn(
-          'inline-flex h-8 shrink-0 cursor-pointer items-center gap-[var(--sp-1-5)] whitespace-nowrap rounded-[var(--r-md)] border px-[var(--sp-2-5)] text-[length:var(--text-12)] font-medium transition-colors select-none',
+          'inline-flex h-9 shrink-0 cursor-pointer items-center gap-[var(--sp-1-5)] whitespace-nowrap rounded-[var(--r-md)] border px-[var(--sp-2-5)] text-[length:var(--text-12)] font-medium transition-colors select-none md:h-7',
           isActive
             ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-on-soft)]'
             : 'border-[var(--border-subtle)] bg-[var(--bg-base)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
@@ -284,18 +284,15 @@ function ViewModeToggle({ viewMode, onViewModeChange }: { viewMode: 'grid' | 'li
     <div className='flex shrink-0 items-center rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-base)] p-[var(--sp-0-5)]'>
       {modes.map((mode) => (
         <Tooltip key={mode.id} label={mode.label}>
-          <button
-            type='button'
-            aria-label={mode.label}
-            aria-pressed={viewMode === mode.id}
+          <IconButton
+            key={mode.id}
+            label={mode.label}
+            size="md"
+            active={viewMode === mode.id}
             onClick={() => onViewModeChange(mode.id)}
-            className={cn(
-              'cursor-pointer rounded p-1 text-[var(--text-tertiary)] transition-colors',
-              viewMode === mode.id ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-[var(--shadow-xs)]' : 'hover:text-[var(--text-primary)]',
-            )}
           >
             {mode.icon}
-          </button>
+          </IconButton>
         </Tooltip>
       ))}
     </div>
@@ -317,7 +314,7 @@ function ZoomControl({ zoom, onZoomChange }: { zoom: 'sm' | 'md' | 'lg'; onZoomC
           aria-pressed={zoom === option.id}
           onClick={() => onZoomChange(option.id)}
           className={cn(
-            'cursor-pointer rounded px-[var(--sp-1-5)] py-[var(--sp-0-5)]',
+            'inline-flex h-7 cursor-pointer items-center rounded px-[var(--sp-1-5)] py-[var(--sp-0-5)]',
             zoom === option.id ? 'bg-[var(--bg-surface)] font-semibold text-[var(--accent)] shadow-[var(--shadow-xs)]' : 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)]',
           )}
         >

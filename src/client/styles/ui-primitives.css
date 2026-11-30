@@ -6,6 +6,11 @@
  * the note app and a published article therefore draw a toast, a lightbox or a menu with one skin.
  */
 
+body:has([aria-modal="true"]) [data-hover-card] {
+  visibility: hidden;
+  pointer-events: none;
+}
+
 .app-viewport-fixed {
   inset: auto;
   top: var(--app-viewport-top, 0px);

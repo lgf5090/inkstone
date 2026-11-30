@@ -250,9 +250,12 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
     const isMobile = breakpoint === 'mobile';
     const paneActive = !grouped || pane === 'active' || activeWorkspacePane === pane;
     const mobilePane = useUi((s) => s.mobilePane);
-    const layout = isMobile ? (mobilePane === 'preview' ? 'preview' : 'live') : grouped && pane !== 'active'
+    const requestedLayout = isMobile ? (mobilePane === 'preview' ? 'preview' : 'live') : grouped && pane !== 'active'
             ? workspacePaneLayouts[pane]
             : previewSettings.layout;
+    const layout = requestedLayout === 'split' && !isMobile && containerWidth > 0 && containerWidth < 640
+        ? 'live'
+        : requestedLayout;
     const showEditor = layout !== 'preview';
     const livePreviewEnabled = editorSettings.livePreview;
     const showPreview = layout !== 'live';
@@ -272,7 +275,7 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
     const outlineTextDirection = previewSettings.outlineTextDirection;
     const outlineLocateByCursor = previewSettings.outlineLocateByCursor;
     const outlineIsFloating = outlineMode === 'floating-always' || outlineMode === 'floating-hover' || outlineMode === 'floating-circle';
-    const outlineVisible = !isMobile && outlineOpen && paneActive && headings.length > 0 && !outlineIsFloating;
+    const outlineVisible = !isMobile && outlineOpen && paneActive && headings.length > 0 && !outlineIsFloating && containerWidth >= 680;
     const outlineFloatingVisible = !isMobile && outlineOpen && paneActive && headings.length > 0 && outlineIsFloating
         && (outlineMode === 'floating-always' || outlineMode === 'floating-circle' || outlineHovered);
     const defaultOutlineWidth = outlineVisible ? OUTLINE_WIDTH : 0;
@@ -304,8 +307,8 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
             const next = container.getBoundingClientRect().width;
             setContainerWidth((current) => Math.abs(current - next) < 0.5 ? current : next);
         };
+        measure();
         if (typeof ResizeObserver === 'undefined') {
-            measure();
             window.addEventListener('resize', measure);
             return () => window.removeEventListener('resize', measure);
         }

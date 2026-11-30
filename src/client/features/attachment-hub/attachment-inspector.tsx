@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type Ref } from 'react'
 import {
   Calendar,
   Check,
@@ -29,6 +29,7 @@ import { badgeLabelOf, fileExtensionOf, getFileCategory } from './attachment-hel
 import { markdownOf, downloadFile, reportCopyFailure } from './attachment-item-common'
 
 interface AttachmentInspectorProps {
+  ref?: Ref<HTMLElement>
   file: HubAttachmentWithUsage | null
   onClose: () => void
   onRename: (file: HubAttachmentWithUsage) => void
@@ -123,7 +124,7 @@ function useTagForm(file: HubAttachmentWithUsage | null, onUpdateTags: Attachmen
 }
 
 export function AttachmentInspector(props: AttachmentInspectorProps) {
-  const { file, onClose, onRename, onShowQr, onInsertHere, onDelete, onUpdateTags, onPreview } = props
+  const { ref, file, onClose, onRename, onShowQr, onInsertHere, onDelete, onUpdateTags, onPreview } = props
   const scope = useHubScope()
   const folders = useHubOrganizer(scope, (state) => state.folders)
   const { owners, isLoading, failed } = useOwnerList(scope, file)
@@ -137,7 +138,7 @@ export function AttachmentInspector(props: AttachmentInspectorProps) {
   const folder = file.folderId ? folders.find((item) => item.id === file.folderId) : null
 
   return (
-    <aside className='flex h-full w-75 shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-sunken)]'>
+    <aside ref={ref} className='absolute inset-y-0 right-0 z-[var(--z-workspace)] flex h-full w-[min(20rem,90vw)] shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-sunken)] md:static md:z-auto md:w-75'>
       <div className='flex h-12 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-[var(--sp-3)]'>
         <span className='text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]'>
           {t('attachments.detail_info')}

@@ -12,6 +12,7 @@ import {
   Pin,
   Plus,
   Star,
+  X,
 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { HubAttachmentStats } from '@shared/attachment-hub'
@@ -25,6 +26,7 @@ import { useHubScope } from '../hub-scope'
 import { useHubFolderTree, useHubOrganizer, useHubTagTree } from '../attachment-store'
 import { DEFAULT_QUOTA_BYTES, hubFolderToNoteFolder, type HubCategory } from '../attachment-helpers'
 import { SectionLabel } from './label'
+import { Z_INDEX } from '../../../lib/z-index'
 import { HubFolderRow } from './folder-row'
 import { HubTagRow } from './tag-row'
 
@@ -37,6 +39,7 @@ interface AttachmentHubSidebarProps {
   onSelectTag: (tag: string | null) => void
   stats?: HubAttachmentStats
   onDropFilesToFolder: (fileIds: string[], targetFolderId: string | null) => Promise<void>
+  onClose?: () => void
 }
 
 function categoryList(): { id: HubCategory; label: string; icon: ReactNode }[] {
@@ -54,7 +57,7 @@ function categoryList(): { id: HubCategory; label: string; icon: ReactNode }[] {
 }
 
 export function AttachmentHubSidebar(props: AttachmentHubSidebarProps) {
-  const { selectedCategory, onSelectCategory, selectedFolderId, onSelectFolder, selectedTag, onSelectTag, stats, onDropFilesToFolder } = props
+  const { selectedCategory, onSelectCategory, selectedFolderId, onSelectFolder, selectedTag, onSelectTag, stats, onDropFilesToFolder, onClose } = props
   const scope = useHubScope()
   const tree = useHubFolderTree(scope)
   const { tree: tagTree, flatTree } = useHubTagTree(scope)
@@ -120,7 +123,15 @@ export function AttachmentHubSidebar(props: AttachmentHubSidebarProps) {
   }
 
   return (
-    <div className='flex h-full w-60 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[length:var(--text-12-5)] select-none'>
+    <div className='flex h-full w-60 max-w-[85vw] shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[length:var(--text-12-5)] select-none'>
+      {onClose && (
+        <div className='flex h-11 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-[var(--sp-3)] md:hidden'>
+          <span className='font-semibold text-[var(--text-primary)]'>{t('attachments.categories')}</span>
+          <IconButton label={t('common.close')} size='sm' onClick={onClose}>
+            <X size={14} />
+          </IconButton>
+        </div>
+      )}
       <div className='min-h-0 flex-1 space-y-[var(--sp-4)] overflow-y-auto px-[var(--sp-2)] py-[var(--sp-3)]'>
         <div>
           <SectionLabel>{t('attachments.categories')}</SectionLabel>
@@ -218,6 +229,7 @@ export function AttachmentHubSidebar(props: AttachmentHubSidebarProps) {
           title={t('folders.move_to')}
           folders={folders.map(hubFolderToNoteFolder)}
           currentId={movingFolderId}
+          zIndex={Z_INDEX.picker}
           onSelect={(parentId) => void patchFolder(movingFolderId, { parentId })}
           onClose={() => setMovingFolderId(null)}
         />

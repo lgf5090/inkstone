@@ -1,8 +1,10 @@
-import { HardDrive, Upload, X } from 'lucide-react'
+import { HardDrive, PanelLeft, Upload, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import type { HubAttachmentWithUsage } from '@shared/attachment-hub'
 import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
-import { Modal } from '../../../components/overlay'
+import { Modal, useDialogFocus, useEscape } from '../../../components/overlay'
+import { useMediaQuery } from '../../../lib/hooks'
 import { Button, IconButton } from '../../../components/primitives'
 import { FolderPicker } from '../../folders/FolderPicker'
 import { AttachmentHubSidebar } from '../attachment-hub-sidebar'
@@ -19,6 +21,7 @@ import { hubFolderToNoteFolder } from '../attachment-helpers'
 import { FilePreviewModal } from '../../file-preview'
 import { LoadingBlock } from '../../../components/feedback'
 import { useAttachmentHubModal } from './hooks'
+import { Z_INDEX } from '../../../lib/z-index'
 
 const MODAL_WIDTH = 1300
 
@@ -33,6 +36,19 @@ interface AttachmentHubModalProps {
 export function AttachmentHubModal(props: AttachmentHubModalProps) {
   const { open, onClose, onInsertFile } = props
   const hub = useAttachmentHubModal(open)
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
+  const sidebarRef = useRef<HTMLDivElement>(null)
+  const inspectorRef = useRef<HTMLElement>(null)
+  const isMobile = useMediaQuery('(max-width: 767px)')
+  const sidebarLayerOpen = isMobile && mobileSidebarOpen
+  const inspectorLayerOpen = isMobile && Boolean(hub.activeFile)
+  useEffect(() => {
+    if (!open || !isMobile) setMobileSidebarOpen(false)
+  }, [open, isMobile])
+  useEscape(sidebarLayerOpen, () => setMobileSidebarOpen(false))
+  useEscape(inspectorLayerOpen, () => hub.setActiveFile(null))
+  useDialogFocus(sidebarLayerOpen, sidebarRef)
+  useDialogFocus(inspectorLayerOpen, inspectorRef)
 
   return (
     <>
@@ -41,35 +57,60 @@ export function AttachmentHubModal(props: AttachmentHubModalProps) {
         onClose={onClose}
         ariaLabel={t('attachments.hub_title')}
         width={MODAL_WIDTH}
-        className='h-[82vh] max-h-[calc(100dvh-2rem)] min-h-[24rem] p-0 overflow-hidden flex flex-col'
+        className='h-[calc(var(--app-viewport-height,100dvh)-env(safe-area-inset-top))] max-h-[calc(100dvh-2rem)] min-h-0 p-0 overflow-hidden flex flex-col md:h-[82vh]'
         bodyClassName='p-0 flex-1 min-h-0 flex flex-col overflow-hidden'
       >
-        <HubHeader onClose={onClose} />
-        <div className='flex min-h-0 flex-1'>
-          <AttachmentHubSidebar
-            selectedCategory={hub.category}
-            onSelectCategory={(category) => {
-              hub.setCategory(category)
-              hub.setFolderId(null)
-              hub.setTag(null)
-            }}
-            selectedFolderId={hub.folderId}
-            onSelectFolder={(id) => {
-              hub.setFolderId(id)
-              hub.setCategory('all')
-              hub.setTag(null)
-            }}
-            selectedTag={hub.tag}
-            onSelectTag={(tagName) => {
-              hub.setTag(tagName)
-              hub.setCategory('all')
-              hub.setFolderId(null)
-            }}
-            stats={hub.stats}
-            onDropFilesToFolder={hub.handleDropFilesToFolder}
-          />
+        <HubHeader onClose={onClose} onOpenSidebar={() => setMobileSidebarOpen(true)} />
+        <div className='relative flex min-h-0 flex-1'>
+          {mobileSidebarOpen && (
+            <button
+              type='button'
+              tabIndex={-1}
+              aria-label={t('common.close')}
+              className='absolute inset-0 z-[var(--z-drawer)] bg-[var(--scrim)] md:hidden'
+              onClick={() => setMobileSidebarOpen(false)}
+            />
+          )}
+          <div ref={sidebarRef} className={cn('absolute inset-y-0 left-0 z-[var(--z-workspace)] md:static md:z-auto', mobileSidebarOpen ? 'flex' : 'hidden md:flex')}>
+            <AttachmentHubSidebar
+              selectedCategory={hub.category}
+              onSelectCategory={(category) => {
+                hub.setCategory(category)
+                hub.setFolderId(null)
+                hub.setTag(null)
+                setMobileSidebarOpen(false)
+              }}
+              selectedFolderId={hub.folderId}
+              onSelectFolder={(id) => {
+                hub.setFolderId(id)
+                hub.setCategory('all')
+                hub.setTag(null)
+                setMobileSidebarOpen(false)
+              }}
+              selectedTag={hub.tag}
+              onSelectTag={(tagName) => {
+                hub.setTag(tagName)
+                hub.setCategory('all')
+                hub.setFolderId(null)
+                setMobileSidebarOpen(false)
+              }}
+              stats={hub.stats}
+              onDropFilesToFolder={hub.handleDropFilesToFolder}
+              onClose={() => setMobileSidebarOpen(false)}
+            />
+          </div>
           <HubMain hub={hub} onInsertFile={onInsertFile} />
+          {hub.activeFile && (
+            <button
+              type='button'
+              tabIndex={-1}
+              aria-label={t('common.close')}
+              className='absolute inset-0 z-[var(--z-drawer)] bg-[var(--scrim)] md:hidden'
+              onClick={() => hub.setActiveFile(null)}
+            />
+          )}
           <AttachmentInspector
+            ref={inspectorRef}
             file={hub.activeFile}
             onClose={() => hub.setActiveFile(null)}
             onRename={hub.setRenameFile}
@@ -86,11 +127,14 @@ export function AttachmentHubModal(props: AttachmentHubModalProps) {
   )
 }
 
-function HubHeader({ onClose }: { onClose: () => void }) {
+function HubHeader({ onClose, onOpenSidebar }: { onClose: () => void; onOpenSidebar: () => void }) {
   return (
     <div className='flex h-11 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-[var(--sp-4)]'>
-      <div className='flex items-center gap-[var(--sp-2)]'>
-        <HardDrive size={16} className='text-[var(--accent)]' />
+      <div className='flex min-w-0 items-center gap-[var(--sp-2)]'>
+        <IconButton label={t('attachments.categories')} size='sm' className='md:hidden' onClick={onOpenSidebar}>
+          <PanelLeft size={15} />
+        </IconButton>
+        <HardDrive size={16} className='hidden text-[var(--accent)] md:block' />
         <h2 className='text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]'>
           {t('attachments.hub_title')}
         </h2>
@@ -287,6 +331,7 @@ function HubDialogs({ hub }: { hub: HubBundle }) {
           title={t('attachments.move_to')}
           folders={hub.organizerFolders.map(hubFolderToNoteFolder)}
           currentId={null}
+          zIndex={Z_INDEX.picker}
           onSelect={(targetId) => void hub.handleDropFilesToFolder(hub.movingFileIds ?? [], targetId)}
           onClose={() => hub.setMovingFileIds(null)}
         />

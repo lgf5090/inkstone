@@ -25,7 +25,7 @@ export function AttachmentBatchBar(props: AttachmentBatchBarProps) {
   ]
 
   return (
-    <div className='anim-pop absolute bottom-[var(--sp-4)] left-1/2 z-[var(--z-float)] flex -translate-x-1/2 items-center gap-[var(--sp-2)] rounded-[var(--r-xl)] border border-[var(--border-default)] bg-[var(--bg-overlay)] px-[var(--sp-4)] py-[var(--sp-2)] shadow-[var(--shadow-modal)]'>
+    <div className='anim-pop absolute bottom-[var(--sp-4)] left-1/2 z-[var(--z-float)] flex w-[calc(100%-1rem)] max-w-[40rem] -translate-x-1/2 flex-wrap items-center justify-center gap-[var(--sp-2)] rounded-[var(--r-xl)] border border-[var(--border-default)] bg-[var(--bg-overlay)] px-[var(--sp-3)] py-[var(--sp-2)] shadow-[var(--shadow-modal)]'>
       <div className='flex items-center gap-[var(--sp-2)] border-r border-[var(--border-subtle)] pr-[var(--sp-3)]'>
         <span className='text-[length:var(--text-12-5)] font-semibold text-[var(--text-primary)]'>
           {t('attachments.selected_count', { value0: selectedCount })}
@@ -34,7 +34,7 @@ export function AttachmentBatchBar(props: AttachmentBatchBarProps) {
           <X size={13} />
         </IconButton>
       </div>
-      <div className='flex items-center gap-[var(--sp-1-5)]'>
+      <div className='flex flex-wrap items-center justify-center gap-[var(--sp-1-5)]'>
         {buttons.map((button) => (
           <Button key={button.key} size='sm' variant={button.variant} icon={button.icon} onClick={button.onClick}>
             {t(button.key)}

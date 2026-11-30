@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Eye, FileText, PanelLeft, PencilLine, UserRound } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { registerAll, type Hotkey } from '../../lib/hotkeys';
@@ -34,6 +34,7 @@ import { PinnedWindowsLayer } from '../preview/pinned-windows-layer';
 import { scheduleSettingsWarmup } from '../settings/sections';
 import { FileOpenHandler } from './FileOpenHandler';
 import { prefetchOfflineNotes } from '../notes/offline-notes';
+import { computeNotesShellLayout } from './notes-shell-layout';
 const Workspace = lazy(() => import('../workspace/Workspace').then((m) => ({ default: m.Workspace })));
 const importCommandPalette = () => import('../command/CommandPalette').then((m) => ({ default: m.CommandPalette }));
 const CommandPalette = lazy(importCommandPalette);
@@ -161,18 +162,44 @@ export function AppShell() {
     const navDrawerOpen = useUi((s) => s.navDrawerOpen);
     const workspaceSecondaryNoteId = useUi((s) => s.workspaceSecondaryNoteId);
     const assistantDockOpen = useUi((s) => s.assistantDockOpen);
+    const assistantDockWidth = useUi((s) => s.assistantDockWidth);
     const workspaceSplitRatio = useUi((s) => s.workspaceSplitRatio);
     const toggleNav = useUi((s) => s.toggleNav);
     const toggleNavDrawer = useUi((s) => s.toggleNavDrawer);
     const setLayout = useUi((s) => s.setLayout);
     const workspaceGroupsRef = useRef<HTMLElement>(null);
+    const shellRowRef = useRef<HTMLDivElement>(null);
+    const [shellWidth, setShellWidth] = useState(() => window.innerWidth);
+    useLayoutEffect(() => {
+      const row = shellRowRef.current;
+      if (!row) return;
+      const measure = () => setShellWidth(row.getBoundingClientRect().width);
+      measure();
+      if (typeof ResizeObserver === 'undefined') {
+        window.addEventListener('resize', measure);
+        return () => window.removeEventListener('resize', measure);
+      }
+      const observer = new ResizeObserver(measure);
+      observer.observe(row);
+      return () => observer.disconnect();
+    }, [breakpoint]);
     const isMobile = breakpoint === 'mobile';
     const isTablet = breakpoint === 'tablet';
 
     const showNav = !isMobile && !isTablet;
     const navAsDrawer = isTablet && navDrawerOpen;
-    const showList = !listCollapsed && !isMobile;
-    const showWorkspaceSplit = breakpoint === 'desktop' && Boolean(workspaceSecondaryNoteId);
+    const navWidthUsed = showNav ? (navCollapsed ? 48 : navWidth) : 0;
+    const { showList, showAssistant: showAssistantDock, showWorkspaceSplit } = computeNotesShellLayout({
+      width: shellWidth,
+      navVisible: showNav,
+      navWidth: navWidthUsed,
+      listRequested: !listCollapsed && !isMobile,
+      listWidth,
+      assistantRequested: assistantDockOpen && !isMobile && !isTablet,
+      assistantWidth: assistantDockWidth,
+      splitRequested: Boolean(workspaceSecondaryNoteId),
+      isDesktop: breakpoint === 'desktop',
+    });
     const effectiveWorkspaceSplitRatio = workspaceSplitRatio ?? 0.5;
     if (isMobile)
         return <MobileShell />;
@@ -181,7 +208,7 @@ export function AppShell() {
         <IconButton label={t('common.navigation')} onClick={() => toggleNavDrawer(true)}><PanelLeft size={16}/></IconButton>
         <div className="w-full max-w-sm"><SearchButton /></div>
       </div>)}
-      <div className="flex min-h-0 min-w-0 flex-1">
+      <div ref={shellRowRef} className="flex min-h-0 min-w-0 flex-1">
         {showNav && (<>
             <div style={{ width: navCollapsed ? 48 : navWidth }} className="shrink-0 overflow-hidden transition-[width] duration-[var(--dur-slow)] ease-[var(--ease-out)]">
               <Sidebar collapsed={navCollapsed} onCollapse={toggleNav}/>
@@ -215,7 +242,7 @@ export function AppShell() {
         {/* The assistant's column belongs to the notebook's frame rather than to one pane, so it keeps
             its thread while the reader moves between notes — and it is not drawn on a phone, where the
             assistant has a tab of its own and a third column would be a slice of the page. */}
-        {assistantDockOpen && !isMobile && <AssistantDock />}
+        {showAssistantDock && <AssistantDock />}
       </div>
 
       <Drawer open={navAsDrawer} onClose={() => toggleNavDrawer(false)} side="left" width={272} title={t("common.navigation")}>
