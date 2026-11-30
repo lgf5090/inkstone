@@ -163,7 +163,7 @@ function AiPlan({ today, dayEnd }: { today: string, dayEnd: number }) {
             <p className="px-2.5 py-2 text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('todo.today.smart_plan_empty')}</p>
           )}
           {suggestions.length > 0 && (
-            <ul aria-label={t('todo.today.smart_plan')} className="divide-y divide-[var(--border-subtle)]">
+            <ul aria-label={t('todo.today.smart_plan')} data-today-plan-suggestions="" className="max-h-64 divide-y divide-[var(--border-subtle)] overflow-y-auto">
               {suggestions.map((entry) => (
                 <li
                   key={entry.id}
@@ -268,7 +268,7 @@ function TaskPicker({ timezone, dayEnd }: { timezone: string; dayEnd: number }) 
         className="h-9"
       />
       {query.trim() && (results.length > 0 || searched || failed) && (
-        <div className="mt-1 overflow-hidden rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+        <div className="mt-1 max-h-64 overflow-y-auto rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]" data-today-picker-results="">
           {results.length > 0 ? (
             <ul aria-label={t('todo.today.pick')}>
               {results.map((task) => (
