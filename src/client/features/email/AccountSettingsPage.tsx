@@ -4,6 +4,7 @@ import {
   CalendarOff,
   Download,
   Inbox,
+  Mail,
   Pencil,
   PenLine,
   Plug,
@@ -15,23 +16,28 @@ import {
   UserRound,
   X,
 } from 'lucide-react'
-import type { EmailAccountSettings, EmailSignature } from '@shared/email/model'
+import type { EmailAccountSettings, EmailInboxSettings, EmailSignature } from '@shared/email/model'
 import {
   isValidReplyTo,
 } from '@shared/email/deployment'
 import {
+  EMAIL_INBOX_DEFAULTS,
   EMAIL_SIGNATURES_MAX,
   EMAIL_SIGNATURE_NAME_MAX_CHARS,
   EMAIL_SIGNATURE_TEXT_MAX_CHARS,
+  EMAIL_TRASH_RETENTION_MAX_DAYS,
+  EMAIL_TRASH_RETENTION_MIN_DAYS,
+  EMAIL_UNDO_SECONDS_MAX,
   EMAIL_VACATION_BODY_MAX_CHARS,
   EMAIL_VACATION_SUBJECT_MAX_CHARS,
+  normalizeEmailInbox,
   normalizeEmailRemoteImages,
   normalizeEmailSignatures,
   normalizeEmailVacation,
 } from '@shared/email/model'
 import { Button, IconButton } from '../../components/primitives'
 import { Empty, LoadingBlock } from '../../components/feedback'
-import { Field, Input, SettingRow, Switch, Textarea, useRovingRadio } from '../../components/form'
+import { Field, Input, Segmented, SettingRow, Switch, Textarea, useRovingRadio } from '../../components/form'
 import { confirm } from '../../components/overlay'
 import { t } from '../../lib/i18n'
 import type { MessageKey } from '@shared/locales/en-US'
@@ -48,6 +54,7 @@ import { useEmailStore } from './store'
 
 type EmailSettingsSection =
   | 'account'
+  | 'inbox'
   | 'signatures'
   | 'assistant'
   | 'autoDraft'
@@ -60,6 +67,7 @@ type EmailSettingsSection =
 
 const EMAIL_SETTINGS_SECTIONS: { id: EmailSettingsSection, labelKey: MessageKey, icon: React.ReactNode }[] = [
   { id: 'account', labelKey: 'email.settings.account', icon: <UserRound size={14} /> },
+  { id: 'inbox', labelKey: 'email.settings.inbox', icon: <Mail size={14} /> },
   { id: 'signatures', labelKey: 'email.settings.signatures', icon: <PenLine size={14} /> },
   { id: 'assistant', labelKey: 'email.settings.agent', icon: <Bot size={14} /> },
   { id: 'autoDraft', labelKey: 'email.settings.auto_draft', icon: <Pencil size={14} /> },
@@ -75,6 +83,11 @@ const EMAIL_SETTINGS_SEARCH: { section: EmailSettingsSection, titleKey: MessageK
   { section: 'account', titleKey: 'email.settings.display_name' },
   { section: 'account', titleKey: 'email.settings.reply_to' },
   { section: 'account', titleKey: 'email.settings.remote_images' },
+  { section: 'inbox', titleKey: 'email.settings.thread_view' },
+  { section: 'inbox', titleKey: 'email.settings.read_on_open' },
+  { section: 'inbox', titleKey: 'email.settings.undo_seconds' },
+  { section: 'inbox', titleKey: 'email.settings.trash_retention' },
+  { section: 'inbox', titleKey: 'email.settings.shortcuts' },
   { section: 'signatures', titleKey: 'email.settings.signatures' },
   { section: 'assistant', titleKey: 'email.settings.agent' },
   { section: 'autoDraft', titleKey: 'email.settings.auto_draft' },
@@ -126,6 +139,7 @@ function serializeSettingsDraft(value: {
   vacationEnd: string
   vacationSubject: string
   vacationBody: string
+  inbox: EmailInboxSettings
 }): string {
   return JSON.stringify(value)
 }
@@ -157,6 +171,7 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
   const [agentPrompt, setAgentPrompt] = useState('')
   const [autoDraft, setAutoDraft] = useState(true)
   const [focusedInbox, setFocusedInbox] = useState(true)
+  const [inbox, setInbox] = useState<EmailInboxSettings>(EMAIL_INBOX_DEFAULTS)
   const [vacationEnabled, setVacationEnabled] = useState(false)
   const [vacationStart, setVacationStart] = useState('')
   const [vacationEnd, setVacationEnd] = useState('')
@@ -197,6 +212,7 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
     vacationEnd,
     vacationSubject,
     vacationBody,
+    inbox,
   })
   const dirty = currentSnapshot !== baseline
   const confirmClose = useCallback(async (): Promise<boolean> => {
@@ -256,6 +272,8 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
     setVacationEnd(vacationInputValue(vacation.end))
     setVacationSubject(vacation.subject)
     setVacationBody(vacation.body)
+    const storedInbox = normalizeEmailInbox(account.settings)
+    setInbox(storedInbox)
     setBaseline(serializeSettingsDraft({
       displayName: account.displayName,
       replyTo: account.settings.replyTo ?? '',
@@ -272,6 +290,7 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
       vacationEnd: vacationInputValue(vacation.end),
       vacationSubject: vacation.subject,
       vacationBody: vacation.body,
+      inbox: storedInbox,
     }))
     if (conflictRef.current) conflictRef.current = false
     else setError(null)
@@ -352,6 +371,7 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
       focusedInbox,
       agentSystemPrompt: agentPrompt.trim(),
       replyTo: replyTo.trim(),
+      inbox: normalizeEmailInbox({ inbox }),
       vacation: {
         enabled: vacationEnabled,
         start: vacationStartValue,
@@ -573,6 +593,66 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
                   {t('common.clear')}
                 </Button>
               </div>
+            </SettingRow>
+          </section>
+
+          <section hidden={section !== 'inbox'} aria-label={t('email.settings.inbox')} className="mt-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4">
+            <SettingRow title={t('email.settings.thread_view')} description={t('email.settings.thread_view_hint')}>
+              <Switch
+                checked={inbox.threadView}
+                onChange={(threadView) => setInbox((current) => ({ ...current, threadView }))}
+                label={t('email.settings.thread_view')}
+              />
+            </SettingRow>
+            <SettingRow title={t('email.settings.read_on_open')} description={t('email.settings.read_on_open_hint')}>
+              <Segmented
+                size="sm"
+                value={inbox.readOnOpen}
+                onChange={(readOnOpen) => setInbox((current) => ({ ...current, readOnOpen }))}
+                label={t('email.settings.read_on_open')}
+                options={[
+                  { value: 'never', label: t('email.settings.read_on_open_never') },
+                  { value: 'message', label: t('email.settings.read_on_open_message') },
+                  { value: 'thread', label: t('email.settings.read_on_open_thread') },
+                ]}
+              />
+            </SettingRow>
+            <SettingRow title={t('email.settings.undo_seconds')} description={t('email.settings.undo_seconds_hint')}>
+              <Input
+                type="number"
+                min={0}
+                max={EMAIL_UNDO_SECONDS_MAX}
+                step={1}
+                value={String(inbox.undoSeconds)}
+                aria-label={t('email.settings.undo_seconds')}
+                className="w-20"
+                onChange={(event) => {
+                  const next = Number.parseInt(event.target.value, 10)
+                  setInbox((current) => ({ ...current, undoSeconds: Number.isFinite(next) ? next : 0 }))
+                }}
+              />
+            </SettingRow>
+            <SettingRow title={t('email.settings.trash_retention')} description={t('email.settings.trash_retention_hint')}>
+              <Input
+                type="number"
+                min={EMAIL_TRASH_RETENTION_MIN_DAYS}
+                max={EMAIL_TRASH_RETENTION_MAX_DAYS}
+                step={1}
+                value={String(inbox.trashRetentionDays)}
+                aria-label={t('email.settings.trash_retention')}
+                className="w-20"
+                onChange={(event) => {
+                  const next = Number.parseInt(event.target.value, 10)
+                  setInbox((current) => ({ ...current, trashRetentionDays: Number.isFinite(next) ? next : EMAIL_INBOX_DEFAULTS.trashRetentionDays }))
+                }}
+              />
+            </SettingRow>
+            <SettingRow title={t('email.settings.shortcuts')} description={t('email.settings.shortcuts_hint')}>
+              <Switch
+                checked={inbox.shortcuts}
+                onChange={(shortcuts) => setInbox((current) => ({ ...current, shortcuts }))}
+                label={t('email.settings.shortcuts')}
+              />
             </SettingRow>
           </section>
 

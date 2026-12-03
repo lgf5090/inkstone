@@ -99,9 +99,9 @@ describe('mailbox store', () => {
   })
 
   it.each(['query', 'from', 'to', 'subject'] as const)(
-    'returns no results when the %s LIKE pattern exceeds the UTF-8 byte limit',
+    'truncates an over-long %s LIKE term instead of returning nothing',
     (field) => {
-      const term = 'x'.repeat(PLATFORM_MAX_LIKE_BYTES - 1)
+      const term = 'x'.repeat(PLATFORM_MAX_LIKE_BYTES + 20)
       store.createEmail('inbox', message('match', {
         subject: term,
         sender: term,
@@ -111,9 +111,16 @@ describe('mailbox store', () => {
       }))
       const options = { [field]: term }
 
-      expect(store.searchEmails(options)).toEqual([])
-      expect(store.countSearchResults(options)).toBe(0)
-      expect(sqlCalls.some((call) => /\bLIKE\b/i.test(call.query))).toBe(false)
+      expect(store.searchEmails(options).map((row) => row.id)).toEqual(['match'])
+      expect(store.countSearchResults(options)).toBe(1)
+      const patterns = sqlCalls
+        .filter((call) => /\bLIKE\b/i.test(call.query))
+        .flatMap((call) => call.bindings)
+        .filter((binding): binding is string => typeof binding === 'string' && binding.startsWith('%') && binding.endsWith('%'))
+      expect(patterns.length).toBeGreaterThan(0)
+      for (const pattern of patterns) {
+        expect(new TextEncoder().encode(pattern).byteLength).toBeLessThanOrEqual(PLATFORM_MAX_LIKE_BYTES)
+      }
     },
   )
 
@@ -133,10 +140,10 @@ describe('mailbox store', () => {
       expect(store.countSearchResults({ query: term })).toBe(1)
     }
 
-    expect(store.searchEmails({ query: 'é'.repeat(25) })).toEqual([])
-    expect(store.countSearchResults({ query: 'é'.repeat(25) })).toBe(0)
-    expect(store.searchEmails({ query: '%'.repeat(25) })).toEqual([])
-    expect(store.countSearchResults({ query: '%'.repeat(25) })).toBe(0)
+    expect(store.searchEmails({ query: 'é'.repeat(25) }).map((row) => row.id)).toEqual(['unicode'])
+    expect(store.countSearchResults({ query: 'é'.repeat(25) })).toBe(1)
+    expect(store.searchEmails({ query: '%'.repeat(25) }).map((row) => row.id)).toEqual(['escaped'])
+    expect(store.countSearchResults({ query: '%'.repeat(25) })).toBe(1)
   })
 
   it('pages full mailbox exports by id without loading every body at once', () => {

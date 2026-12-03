@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import type { EmailAccount, EmailBatchAction, EmailScheduledSend, EmailSummary, EmailTag } from '@shared/email/model'
+import { normalizeEmailInbox } from '@shared/email/model'
 import type { EmailContact, EmailGroupWithMembers } from '@shared/email/contacts'
 import { MAX_EMAIL_CONTEXT_SNIPPET, type EmailAssistantContext } from '@shared/email/assistant-context'
 import { parseEmailSearchQuery } from '@shared/email/search'
@@ -185,6 +186,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
   const folderId = address.kind === 'mailbox' ? address.folderId : null
   const query = address.kind === 'search' ? address.query : ''
   const parsedQuery = searchMode ? parseEmailSearchQuery(query) : null
+  const inboxSettings = useMemo(() => normalizeEmailInbox(account.settings), [account.settings])
   const activeTagName = parsedQuery?.tag ?? null
   const activeSystemSearch = parsedQuery?.important === true
     ? 'important' as const
@@ -702,6 +704,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
     reply: (mode) => compose(mode),
     canCompose: () => !composing,
     canReply: () => !composing && messageId !== null && selectedMessage !== null,
+    canUseShortcuts: () => inboxSettings.shortcuts,
     archive: archiveShortcut,
     trash: () => { void trashShortcut() },
     toggleRead: toggleReadShortcut,

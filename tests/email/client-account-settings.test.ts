@@ -103,6 +103,12 @@ function switchFor(label: string): HTMLButtonElement {
   return found
 }
 
+function inputByLabel(label: string): HTMLInputElement {
+  const found = document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)
+  if (!found) throw new Error(`no input labelled ${label}`)
+  return found
+}
+
 let view: RenderedElement | null = null
 
 beforeAll(async () => {
@@ -297,10 +303,46 @@ describe('the mailbox settings page', () => {
         defaultSignatureId: EMAIL_LEGACY_SIGNATURE_ID,
         autoDraft: false,
         focusedInbox: true,
+        inbox: {
+          threadView: true,
+          readOnOpen: 'thread',
+          undoSeconds: 9,
+          trashRetentionDays: 30,
+          shortcuts: true,
+        },
         vacation: { enabled: false, start: null, end: null, subject: '', body: '' },
       },
     })
     expect(useEmailStore.getState().accounts[0]!.displayName).toBe('Grace Hopper')
+  })
+
+  it('saves the inbox preferences', async () => {
+    useEmailStore.setState({ accounts: [{ ...account, settings: {} }] })
+    const update = vi.spyOn(api.email, 'updateAccount').mockImplementation(async (id, body) => ({
+      ...account,
+      id,
+      settings: body.settings as EmailAccountSettings,
+      updatedAt: '2026-01-02T00:00:00.000Z',
+    }))
+    view = renderElement(createElement(AccountSettingsPage, { accountId: 'a1' }))
+    await settle()
+
+    act(() => { switchFor(t('email.settings.thread_view')).click() })
+    act(() => { button(t('email.settings.read_on_open_message')).click() })
+    act(() => { switchFor(t('email.settings.shortcuts')).click() })
+    change(inputByLabel(t('email.settings.undo_seconds')), '0')
+    change(inputByLabel(t('email.settings.trash_retention')), '90')
+    act(() => { button(t('email.settings.save')).click() })
+    await settle()
+
+    const settings = update.mock.calls[0]?.[1].settings as EmailAccountSettings | undefined
+    expect(settings?.inbox).toEqual({
+      threadView: false,
+      readOnOpen: 'message',
+      undoSeconds: 0,
+      trashRetentionDays: 90,
+      shortcuts: false,
+    })
   })
 
   it('loads the latest settings after a revision conflict', async () => {
@@ -352,6 +394,13 @@ describe('the mailbox settings page', () => {
       defaultSignatureId: 'work',
       autoDraft: false,
       focusedInbox: true,
+      inbox: {
+        threadView: true,
+        readOnOpen: 'thread',
+        undoSeconds: 9,
+        trashRetentionDays: 30,
+        shortcuts: true,
+      },
       vacation: { enabled: false, start: null, end: null, subject: '', body: '' },
     })
     expect(settings).not.toHaveProperty('signature')
@@ -367,7 +416,7 @@ describe('the mailbox settings page', () => {
     }))
     view = renderElement(createElement(AccountSettingsPage, { accountId: 'a1' }))
     await settle()
-    expect(document.querySelector('[role="radiogroup"]')).toBeNull()
+    expect(document.querySelector(`[role="radiogroup"][aria-label="${t('email.settings.signatures_default')}"]`)).toBeNull()
     act(() => { button(t('email.settings.signatures_add')).click() })
     change(inputFor(t('email.settings.signature_name')), 'Support')
     changeTextarea(textareaFor(t('email.settings.signature_text')), 'Ada supports you')
@@ -417,6 +466,13 @@ describe('the mailbox settings page', () => {
       defaultSignatureId: 'personal',
       autoDraft: false,
       focusedInbox: true,
+      inbox: {
+        threadView: true,
+        readOnOpen: 'thread',
+        undoSeconds: 9,
+        trashRetentionDays: 30,
+        shortcuts: true,
+      },
       vacation: { enabled: false, start: null, end: null, subject: '', body: '' },
     })
   })

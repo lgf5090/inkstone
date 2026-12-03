@@ -4,11 +4,16 @@ import {
   EMAIL_SIGNATURE_NAME_MAX_CHARS,
   EMAIL_SIGNATURE_TEXT_MAX_CHARS,
   EMAIL_SIGNATURES_MAX,
+  EMAIL_TRASH_RETENTION_MAX_DAYS,
+  EMAIL_TRASH_RETENTION_MIN_DAYS,
+  EMAIL_UNDO_SECONDS_MAX,
   EMAIL_VACATION_BODY_MAX_CHARS,
   EMAIL_VACATION_SUBJECT_MAX_CHARS,
+  normalizeEmailInbox,
   normalizeEmailSignatures,
   normalizeEmailVacation,
   type EmailAccountSettings,
+  type EmailInboxSettings,
   type EmailSignature,
   type EmailSignatureSettings,
   type EmailVacationSettings,
@@ -97,6 +102,32 @@ function vacationFrom(value: unknown): EmailVacationSettings {
   })
 }
 
+function inboxFrom(value: unknown): EmailInboxSettings {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new ApiError(400, 'email_settings_invalid', 'The inbox settings are not an object')
+  }
+  const raw = value as Record<string, unknown>
+  if (raw.threadView !== undefined && typeof raw.threadView !== 'boolean') {
+    throw new ApiError(400, 'email_settings_invalid', 'The thread view setting is not valid')
+  }
+  if (raw.shortcuts !== undefined && typeof raw.shortcuts !== 'boolean') {
+    throw new ApiError(400, 'email_settings_invalid', 'The shortcut setting is not valid')
+  }
+  if (raw.readOnOpen !== undefined && raw.readOnOpen !== 'never' && raw.readOnOpen !== 'message' && raw.readOnOpen !== 'thread') {
+    throw new ApiError(400, 'email_settings_invalid', 'The read-on-open setting is not valid')
+  }
+  if (raw.undoSeconds !== undefined && (!Number.isInteger(raw.undoSeconds) || (raw.undoSeconds as number) < 0 || (raw.undoSeconds as number) > EMAIL_UNDO_SECONDS_MAX)) {
+    throw new ApiError(400, 'email_settings_invalid', 'The undo window is not valid')
+  }
+  if (raw.trashRetentionDays !== undefined
+    && (!Number.isInteger(raw.trashRetentionDays)
+      || (raw.trashRetentionDays as number) < EMAIL_TRASH_RETENTION_MIN_DAYS
+      || (raw.trashRetentionDays as number) > EMAIL_TRASH_RETENTION_MAX_DAYS)) {
+    throw new ApiError(400, 'email_settings_invalid', 'The trash retention setting is not valid')
+  }
+  return normalizeEmailInbox({ inbox: value as EmailInboxSettings })
+}
+
 export function settingsFrom(value: unknown): EmailAccountSettings {
   if (value === undefined) return {}
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -171,6 +202,9 @@ export function settingsFrom(value: unknown): EmailAccountSettings {
   }
   if (raw.vacation !== undefined) {
     settings.vacation = vacationFrom(raw.vacation)
+  }
+  if (raw.inbox !== undefined) {
+    settings.inbox = inboxFrom(raw.inbox)
   }
   if (raw.remoteImages !== undefined) {
     if (!raw.remoteImages || typeof raw.remoteImages !== 'object' || Array.isArray(raw.remoteImages)) {

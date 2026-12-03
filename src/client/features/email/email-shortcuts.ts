@@ -26,6 +26,8 @@ export interface EmailShortcutActions {
   reply: (mode: EmailShortcutReplyMode) => void
   canCompose: () => boolean
   canReply: () => boolean
+  /** False when the account's settings switch the mailbox shortcuts off. */
+  canUseShortcuts: () => boolean
   archive: () => void
   trash: () => void
   toggleRead: () => void
@@ -150,13 +152,17 @@ export function useEmailShortcuts(actions: EmailShortcutActions): void {
       if (event.defaultPrevented || event.isComposing || event.repeat) return
       if (isEditableTarget(event.target)) return
       if (document.querySelector('[role="dialog"], [role="menu"]')) return
+      if (!latest.current.canUseShortcuts()) return
       if (!matches(event, INBOX_KEY)) return
       event.preventDefault()
       event.stopPropagation()
       latest.current.goInbox()
     }
 
-    const dispose = registerAll(emailHotkeys(() => latest.current, armInbox))
+    const dispose = registerAll(emailHotkeys(() => latest.current, armInbox).map((hotkey) => ({
+      ...hotkey,
+      enabled: () => latest.current.canUseShortcuts() && hotkey.enabled?.() !== false,
+    })))
     window.addEventListener('keydown', follow, true)
     return () => {
       window.removeEventListener('keydown', follow, true)

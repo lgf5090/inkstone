@@ -137,6 +137,59 @@ export interface EmailRemoteImageSettings {
   senders: string[]
 }
 
+/** What opening a message does to its read flag. */
+export type EmailReadOnOpen = 'never' | 'message' | 'thread'
+
+export interface EmailInboxSettings {
+  /** Group the list by conversation instead of listing every message. */
+  threadView: boolean
+  readOnOpen: EmailReadOnOpen
+  /** Seconds the undo toast holds a send back; 0 sends without the undo window. */
+  undoSeconds: number
+  /** Days a message may sit in the trash before the sweep purges it. */
+  trashRetentionDays: number
+  /** Whether the mailbox's single-key shortcuts are active. */
+  shortcuts: boolean
+}
+
+export const EMAIL_UNDO_SECONDS_MAX = 30
+export const EMAIL_TRASH_RETENTION_MIN_DAYS = 7
+export const EMAIL_TRASH_RETENTION_MAX_DAYS = 90
+
+export const EMAIL_INBOX_DEFAULTS: EmailInboxSettings = {
+  threadView: true,
+  readOnOpen: 'thread',
+  undoSeconds: 9,
+  trashRetentionDays: EMAIL_TRASH_RETENTION_DAYS,
+  shortcuts: true,
+}
+
+function clampInteger(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+  return Math.min(max, Math.max(min, Math.trunc(value)))
+}
+
+export function normalizeEmailInbox(settings?: EmailAccountSettings | null): EmailInboxSettings {
+  const stored: unknown = settings?.inbox
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return { ...EMAIL_INBOX_DEFAULTS }
+  const raw = stored as Record<string, unknown>
+  const readOnOpen: EmailReadOnOpen = raw.readOnOpen === 'never' || raw.readOnOpen === 'message' || raw.readOnOpen === 'thread'
+    ? raw.readOnOpen
+    : EMAIL_INBOX_DEFAULTS.readOnOpen
+  return {
+    threadView: typeof raw.threadView === 'boolean' ? raw.threadView : EMAIL_INBOX_DEFAULTS.threadView,
+    readOnOpen,
+    undoSeconds: clampInteger(raw.undoSeconds, 0, EMAIL_UNDO_SECONDS_MAX, EMAIL_INBOX_DEFAULTS.undoSeconds),
+    trashRetentionDays: clampInteger(
+      raw.trashRetentionDays,
+      EMAIL_TRASH_RETENTION_MIN_DAYS,
+      EMAIL_TRASH_RETENTION_MAX_DAYS,
+      EMAIL_INBOX_DEFAULTS.trashRetentionDays,
+    ),
+    shortcuts: typeof raw.shortcuts === 'boolean' ? raw.shortcuts : EMAIL_INBOX_DEFAULTS.shortcuts,
+  }
+}
+
 export interface EmailAccountSettings {
   signature?: EmailSignatureSettings
   signatures?: EmailSignature[]
@@ -147,6 +200,7 @@ export interface EmailAccountSettings {
   focusedInbox?: boolean
   replyTo?: string
   remoteImages?: EmailRemoteImageSettings
+  inbox?: EmailInboxSettings
 }
 
 export function normalizeEmailRemoteImages(settings?: EmailAccountSettings | null): EmailRemoteImageSettings {

@@ -7,7 +7,7 @@ import { persistEmailAttachment } from '../../src/worker/attachments/storage'
 import { drainAttachmentCleanup } from '../../src/worker/attachments/cleanup'
 import { runEmailTrashCleanup } from '../../src/worker/email/trash'
 import { saveEmailRawMime } from '../../src/worker/email/raw-mime'
-import { createEmailAccount } from '../../src/worker/email/account-store'
+import { createEmailAccount, updateEmailAccount } from '../../src/worker/email/account-store'
 import { testBindings, testR2Bucket, type TestR2Bucket } from '../doubles/bindings'
 import {
   mailboxHarness,
@@ -176,6 +176,22 @@ describe('email trash cleanup', () => {
     for (let index = 0; index < total; index++) {
       expect(harness.store(`account-${String(index).padStart(2, '0')}`).countTrash()).toBe(0)
     }
+  })
+
+  it('uses each account own retention window', async () => {
+    await createEmailAccount(database.db, { id: 'owner-account', userId: OWNER, address: 'me@example.com', displayName: 'Me' })
+    await updateEmailAccount(database.db, OWNER, 'owner-account', {
+      settings: { inbox: { threadView: true, readOnOpen: 'thread', undoSeconds: 9, trashRetentionDays: 7, shortcuts: true } },
+    })
+    const now = Date.now()
+    trashMessage('owner-account', 'day-8', now - 8 * DAY_MS)
+    trashMessage('owner-account', 'day-6', now - 6 * DAY_MS)
+    trashMessage('owner-account', 'day-31', now - 31 * DAY_MS)
+
+    const result = await runEmailTrashCleanup(env, now)
+
+    expect(result.messages).toBe(2)
+    expect(harness.store('owner-account').listTrash().map((row) => row.id)).toEqual(['day-6'])
   })
 
   it('reports zero when no mailbox storage is bound', async () => {

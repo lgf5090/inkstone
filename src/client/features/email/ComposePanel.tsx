@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorView } from '@codemirror/view'
 import { ChevronDown, FileText, Image as ImageIcon, Paperclip, PenLine, X } from 'lucide-react'
 import type { EmailAccount, EmailMessage, EmailSendInput, EmailSignature } from '@shared/email/model'
-import { EMAIL_ATTACHMENT_MAX_BYTES, normalizeEmailSignatures } from '@shared/email/model'
+import { EMAIL_ATTACHMENT_MAX_BYTES, normalizeEmailInbox, normalizeEmailSignatures } from '@shared/email/model'
 import type { EmailTemplate } from '@shared/email/templates'
 import { buildEmailQuoteMarkdown, formatEmailQuotedDate, splitEmailList, stripEmailHtmlToText } from '@shared/email/format'
 import { Button, IconButton } from '../../components/primitives'
@@ -57,7 +57,6 @@ type SaveState = 'idle' | 'saving' | 'saved' | 'offline' | 'error'
 type SchedulePreset = 'hour' | 'tomorrow' | 'week'
 
 const AUTO_SAVE_DELAY_MS = 1600
-const UNDO_WINDOW_MS = 9000
 const UNDO_TICK_MS = 1000
 const HOUR_MS = 60 * 60 * 1000
 const SCHEDULE_HOUR = 8
@@ -636,11 +635,17 @@ export function ComposePanel({
     }
     const pending: PendingSend = { id, input, jobId: null, settled: false }
     pendingSend.current = pending
+    const undoWindowMs = normalizeEmailInbox(account.settings).undoSeconds * 1000
+    if (undoWindowMs === 0) {
+      // The account asked for no undo window: send now instead of queueing a job nobody can cancel.
+      await deliverPendingSend(pending)
+      return
+    }
     // The undo window is a server-side queued send, not a timer that dies with the tab: closing the
-    // page inside nine seconds must still deliver, and undo is a cancel of that job.
+    // page inside the window must still deliver, and undo is a cancel of that job.
     try {
       const job = await api.email.scheduleDraftSend(account.id, id, {
-        sendAt: new Date(Date.now() + UNDO_WINDOW_MS).toISOString(),
+        sendAt: new Date(Date.now() + undoWindowMs).toISOString(),
         operationId: crypto.randomUUID(),
       })
       pending.jobId = job.id
@@ -657,13 +662,13 @@ export function ComposePanel({
     }
     // Capture the job itself rather than looking it up through component state: this toast outlives the
     // editor when the reader follows a link or switches accounts during the undo window.
-    toastWithUndo(t('email.compose.sending_toast'), () => cancelPendingSend(pending), { duration: UNDO_WINDOW_MS })
+    toastWithUndo(t('email.compose.sending_toast'), () => cancelPendingSend(pending), { duration: undoWindowMs })
     if (!mounted.current) return
-    setUndoSeconds(Math.ceil(UNDO_WINDOW_MS / UNDO_TICK_MS))
+    setUndoSeconds(Math.ceil(undoWindowMs / UNDO_TICK_MS))
     undoInterval.current = window.setInterval(() => {
       setUndoSeconds((current) => (current === null ? null : Math.max(0, current - 1)))
     }, UNDO_TICK_MS)
-    undoTimer.current = window.setTimeout(() => { void deliverPendingSend(pending) }, UNDO_WINDOW_MS)
+    undoTimer.current = window.setTimeout(() => { void deliverPendingSend(pending) }, undoWindowMs)
   }
 
   const schedule = async (preset: SchedulePreset | Date) => {

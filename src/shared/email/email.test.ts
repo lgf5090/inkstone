@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { emailAttachmentCategory, EMAIL_ATTACHMENT_CATEGORIES } from './model'
+import {
+  emailAttachmentCategory,
+  EMAIL_ATTACHMENT_CATEGORIES,
+  EMAIL_INBOX_DEFAULTS,
+  EMAIL_TRASH_RETENTION_MAX_DAYS,
+  EMAIL_TRASH_RETENTION_MIN_DAYS,
+  EMAIL_UNDO_SECONDS_MAX,
+  normalizeEmailInbox,
+} from './model'
 import { emailSearchParams, parseEmailSearchQuery, parseEmailSearchTerms } from './search'
 import {
   buildEmailQuoteMarkdown,
@@ -66,6 +74,31 @@ describe('email search terms', () => {
     ])
     expect(parseEmailSearchTerms('"unclosed phrase')).toEqual([{ text: 'unclosed phrase', negated: false }])
     expect(parseEmailSearchTerms('one two three', 2)).toHaveLength(2)
+  })
+})
+
+describe('email inbox settings', () => {
+  it('falls back to the defaults and clamps the numeric ranges', () => {
+    expect(normalizeEmailInbox(undefined)).toEqual(EMAIL_INBOX_DEFAULTS)
+    expect(normalizeEmailInbox({
+      inbox: { ...EMAIL_INBOX_DEFAULTS, undoSeconds: 99, trashRetentionDays: 3 },
+    })).toMatchObject({
+      undoSeconds: EMAIL_UNDO_SECONDS_MAX,
+      trashRetentionDays: EMAIL_TRASH_RETENTION_MIN_DAYS,
+    })
+    expect(normalizeEmailInbox({
+      inbox: { ...EMAIL_INBOX_DEFAULTS, undoSeconds: -1, trashRetentionDays: 365 },
+    })).toMatchObject({
+      undoSeconds: 0,
+      trashRetentionDays: EMAIL_TRASH_RETENTION_MAX_DAYS,
+    })
+  })
+
+  it('keeps a valid read-on-open choice and rejects an unknown one', () => {
+    expect(normalizeEmailInbox({ inbox: { ...EMAIL_INBOX_DEFAULTS, readOnOpen: 'never' } }).readOnOpen).toBe('never')
+    expect(normalizeEmailInbox({
+      inbox: { ...EMAIL_INBOX_DEFAULTS, readOnOpen: 'sometimes' as never },
+    }).readOnOpen).toBe(EMAIL_INBOX_DEFAULTS.readOnOpen)
   })
 })
 

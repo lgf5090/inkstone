@@ -11,7 +11,7 @@ import type {
   EmailSummary,
   EmailTag,
 } from '@shared/email/model'
-import { EMAIL_PAGE_SIZE, EMAIL_REMOTE_IMAGE_SENDERS_MAX, normalizeEmailRemoteImages } from '@shared/email/model'
+import { EMAIL_PAGE_SIZE, EMAIL_REMOTE_IMAGE_SENDERS_MAX, normalizeEmailInbox, normalizeEmailRemoteImages } from '@shared/email/model'
 import { emailSearchParams, parseEmailSearchQuery } from '@shared/email/search'
 import type { EmailSavedSearch } from '@shared/email/searches'
 import type { EmailContact, EmailGroupWithMembers } from '@shared/email/contacts'
@@ -671,7 +671,9 @@ export const useEmailStore = create<EmailState>((set, get) => ({
         is_read: readFilter === 'all' ? undefined : readFilter === 'read' ? '1' : '0',
         page,
         limit: EMAIL_PAGE_SIZE,
-        threaded: 'true',
+        threaded: normalizeEmailInbox(get().accounts.find((entry) => entry.id === accountId)?.settings).threadView
+          ? 'true'
+          : 'false',
       })
       if (sequence !== listSequence) return
       set((state) => ({
@@ -824,7 +826,12 @@ export const useEmailStore = create<EmailState>((set, get) => ({
         threadStatus: threadError ? 'error' : 'ready',
         threadError,
       })
-      if (sorted.some((entry) => !entry.read)) void get().markThreadRead(accountId, selected)
+      if (sorted.some((entry) => !entry.read)) {
+        const settings = get().accounts.find((entry) => entry.id === accountId)?.settings
+        const { readOnOpen } = normalizeEmailInbox(settings)
+        if (readOnOpen === 'thread') void get().markThreadRead(accountId, selected)
+        else if (readOnOpen === 'message' && !selected.read) void get().setRead(accountId, selected.id, true)
+      }
     } catch (reason) {
       if (sequence !== messageSequence) return
       const error = emailErrorText(reason)

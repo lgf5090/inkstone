@@ -7432,13 +7432,14 @@ const allowed = new Map([
     "// the action silently do nothing while the server still sends the message.",
     "// Once the editor is gone the server's queued job is the delivery. Starting a tab-local send here",
     "// would race that job, and the undo toast must remain free to cancel it until its window ends.",
-    "// page inside nine seconds must still deliver, and undo is a cancel of that job.",
     "// Capture the job itself rather than looking it up through component state: this toast outlives the",
     "// editor when the reader follows a link or switches accounts during the undo window.",
     "// The queued job must start from the fields shown now, even when this draft already existed and the",
     "// autosave pause has not fired yet. Save first so scheduling does not read an older revision.",
     "/**\n   * The copy that survives this component: whichever way the editor goes away, the text the reader\n   * typed is written to this device before the DOM node is gone. A server save runs too, but it can\n   * lose the race against navigation, so the local copy is the guarantee.\n   */",
     "/**\n   * Leaving through the close button keeps the draft: the reader typed it, so the default action must\n   * not destroy it. Discarding is the explicit, confirmed action on the footer.\n   */",
+    "// The account asked for no undo window: send now instead of queueing a job nobody can cancel.",
+    "// page inside the window must still deliver, and undo is a cancel of that job.",
   ]],
   ["src/client/features/email/EmailFrame.tsx", [
     "/** Send a remote image through this deployment so the sender never learns the reader's address. */",
@@ -7448,6 +7449,9 @@ const allowed = new Map([
   ]],
   ["src/client/features/email/MessageList.tsx", [
     "/** Where the reader had scrolled to, per folder/search page, across pane remounts. */",
+  ]],
+  ["src/client/features/email/email-shortcuts.ts", [
+    "/** False when the account's settings switch the mailbox shortcuts off. */",
   ]],
   ["src/client/features/emoji/EmojiPicker.test.ts", [
     "/** huō-jiàn, rocket: the Han word the set carries for it. */",
@@ -33331,6 +33335,11 @@ const allowed = new Map([
     "/** The row's write time, the token a draft save compares before it overwrites another device. */",
     "/**\n   * The `updatedAt` this save was written against.\n   *\n   * Present, the save refuses to overwrite a draft another device wrote since; absent, it is the\n   * unconditional write the agent and import paths have always made.\n   */",
     "/** Senders whose remote images load without asking again. */",
+    "/** What opening a message does to its read flag. */",
+    "/** Group the list by conversation instead of listing every message. */",
+    "/** Seconds the undo toast holds a send back; 0 sends without the undo window. */",
+    "/** Days a message may sit in the trash before the sweep purges it. */",
+    "/** Whether the mailbox's single-key shortcuts are active. */",
   ]],
   ["src/shared/email/search.ts", [
     "/** How many words one query may AND together, so a pasted paragraph cannot build a huge WHERE. */",

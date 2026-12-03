@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { EmailFolder, EmailMessage, EmailSummary, EmailTag } from '@shared/email/model'
+import type { EmailAccount, EmailFolder, EmailInboxSettings, EmailMessage, EmailSummary, EmailTag } from '@shared/email/model'
+import { EMAIL_INBOX_DEFAULTS } from '@shared/email/model'
 import type { EmailSavedSearch } from '@shared/email/searches'
 import { api } from '../../src/client/lib/api'
 import { useEmailStore } from '../../src/client/features/email/store'
@@ -455,5 +456,64 @@ describe('the mailbox refresh', () => {
     await useEmailStore.getState().refresh()
     expect(useEmailStore.getState().tags.map((tag) => tag.name)).toEqual(['ai/demo'])
     expect(useEmailStore.getState().searches.map((search) => search.name)).toEqual(['AI Q4'])
+  })
+})
+
+describe('the inbox preferences', () => {
+  function accountWith(inbox: Partial<EmailInboxSettings>): EmailAccount {
+    return {
+      id: 'a1',
+      address: 'me@example.com',
+      displayName: 'Me',
+      settings: { inbox: { ...EMAIL_INBOX_DEFAULTS, ...inbox } },
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }
+  }
+
+  it('asks for an ungrouped list when the conversation view is off', async () => {
+    useEmailStore.setState({ accounts: [accountWith({ threadView: false })] })
+    const list = vi.spyOn(api.email, 'listEmails').mockResolvedValue({ emails: [], totalCount: 0 })
+    await useEmailStore.getState().loadList('a1', 'inbox')
+    expect(list.mock.calls[0]?.[1]).toMatchObject({ threaded: 'false' })
+  })
+
+  it('leaves the read flag alone when read-on-open is off', async () => {
+    useEmailStore.setState({ accounts: [accountWith({ readOnOpen: 'never' })] })
+    vi.spyOn(api.email, 'getEmail').mockResolvedValue(message())
+    vi.spyOn(api.email, 'getThread').mockResolvedValue([message()])
+    const update = vi.spyOn(api.email, 'updateEmail')
+    const threadRead = vi.spyOn(api.email, 'markThreadRead')
+    await useEmailStore.getState().openMessage('a1', 'm1')
+    expect(update).not.toHaveBeenCalled()
+    expect(threadRead).not.toHaveBeenCalled()
+    expect(useEmailStore.getState().selectedMessage?.read).toBe(false)
+  })
+
+  it('clears only the opened message when read-on-open says message', async () => {
+    useEmailStore.setState({
+      accounts: [accountWith({ readOnOpen: 'message' })],
+      messages: [{
+        id: 'm1',
+        folderId: 'inbox',
+        subject: 'Quarterly report',
+        sender: 'Ada <ada@example.com>',
+        recipient: 'me@example.com',
+        date: '2026-01-01T10:00:00.000Z',
+        read: false,
+        starred: false,
+        threadId: 't1',
+        threadCount: 1,
+        snippet: '',
+        hasAttachment: false,
+      } as EmailSummary],
+    })
+    vi.spyOn(api.email, 'getEmail').mockResolvedValue(message())
+    vi.spyOn(api.email, 'getThread').mockResolvedValue([message(), message({ id: 'm2' })])
+    const update = vi.spyOn(api.email, 'updateEmail').mockResolvedValue(message({ id: 'm1', read: true }))
+    const threadRead = vi.spyOn(api.email, 'markThreadRead')
+    await useEmailStore.getState().openMessage('a1', 'm1')
+    expect(threadRead).not.toHaveBeenCalled()
+    expect(update).toHaveBeenCalledWith('a1', 'm1', { read: true })
   })
 })

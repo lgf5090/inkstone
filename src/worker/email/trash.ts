@@ -1,5 +1,6 @@
-import { EMAIL_TRASH_RETENTION_DAYS } from '@shared/email/model'
+import { normalizeEmailInbox } from '@shared/email/model'
 import type { Env } from '../env'
+import { readAccountSettings } from './account-store'
 import { deleteEmailAttachmentsForMessagesWithCount } from './attachments'
 import { emailMailbox } from './mailbox-stub'
 import { deleteEmailRawMimesForMessages } from './raw-mime'
@@ -11,6 +12,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
 interface OwnerAccountRow {
   id: string
   user_id: string
+  settings: string
 }
 
 export interface EmailTrashCleanupResult {
@@ -29,11 +31,10 @@ export async function runEmailTrashCleanup(
     return result
   }
 
-  const cutoff = now - EMAIL_TRASH_RETENTION_DAYS * DAY_MS
   let cursor = ''
   for (;;) {
     const { results } = await env.DB.prepare(
-      `SELECT a.id, a.user_id FROM email_accounts a
+      `SELECT a.id, a.user_id, a.settings FROM email_accounts a
          JOIN users u ON u.id = a.user_id
         WHERE u.role = 'owner' AND a.id > ?1
         ORDER BY a.id ASC LIMIT ?2`,
@@ -42,7 +43,9 @@ export async function runEmailTrashCleanup(
 
     for (const account of results) {
       try {
-        const messageIds = await emailMailbox(env, account.id).purgeExpiredTrash(cutoff)
+        const retentionDays = normalizeEmailInbox(readAccountSettings(account.settings)).trashRetentionDays
+        const accountCutoff = now - retentionDays * DAY_MS
+        const messageIds = await emailMailbox(env, account.id).purgeExpiredTrash(accountCutoff)
         if (!messageIds.length) continue
         result.messages += messageIds.length
         await removeAttachments(env, account.user_id, messageIds, result)
