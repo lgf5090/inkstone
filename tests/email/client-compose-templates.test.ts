@@ -86,6 +86,7 @@ function panel(settings: EmailAccount['settings'] = account.settings): RenderedE
 let view: RenderedElement | null = null
 
 beforeEach(() => {
+  localStorage.clear()
   vi.spyOn(api.email, 'listTemplates').mockResolvedValue(templates)
   vi.spyOn(api.email, 'saveDraft').mockResolvedValue({ draftId: 'd1' })
 })

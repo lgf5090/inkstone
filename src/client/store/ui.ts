@@ -65,6 +65,7 @@ interface UiState {
   navCollapsed: boolean
   emailNavWidth: number
   emailListWidth: number
+  emailListDensity: 'cozy' | 'compact'
   assistantDockWidth: number
   chatRailWidth: number
   chatResourcesWidth: number
@@ -149,7 +150,7 @@ interface UiState {
   fontScale: number
 
 
-  setLayout: (patch: Partial<Pick<UiState, 'navWidth' | 'listWidth' | 'emailNavWidth' | 'emailListWidth' | 'assistantDockWidth' | 'chatRailWidth' | 'chatResourcesWidth' | 'todoNavWidth' | 'subscriptionsRailWidth' | 'subscriptionsDetailWidth' | 'memoSidebarWidth' | 'memoDetailWidth' | 'splitRatio' | 'workspaceSplitRatio' | 'outlineFloatingPosition'>>) => void
+  setLayout: (patch: Partial<Pick<UiState, 'navWidth' | 'listWidth' | 'emailNavWidth' | 'emailListWidth' | 'emailListDensity' | 'assistantDockWidth' | 'chatRailWidth' | 'chatResourcesWidth' | 'todoNavWidth' | 'subscriptionsRailWidth' | 'subscriptionsDetailWidth' | 'memoSidebarWidth' | 'memoDetailWidth' | 'splitRatio' | 'workspaceSplitRatio' | 'outlineFloatingPosition'>>) => void
   setWorkspacePaneLayout: (pane: WorkspacePane, layout: EditorLayout) => void
   setWorkspaceNote: (pane: WorkspacePane, id: string | null, activate?: boolean, revealOnMobile?: boolean) => void
   activateWorkspacePane: (pane: WorkspacePane) => void
@@ -252,6 +253,7 @@ const DEFAULTS = {
   navCollapsed: false,
   emailNavCollapsed: false,
   emailListCollapsed: false,
+  emailListDensity: 'cozy' as 'cozy' | 'compact',
   listCollapsed: true,
   view: 'all' as ViewKind,
   sidebarTab: 'library' as SidebarTab,
@@ -294,6 +296,7 @@ const PERSISTED_KEYS = [
   'memoDetailWidth',
   'emailNavCollapsed',
   'emailListCollapsed',
+  'emailListDensity',
   'splitRatio',
   'outlineFloatingPosition',
   'workspaceSplitRatio',
@@ -341,6 +344,9 @@ function loadPersisted(): Partial<UiState> {
     }
     if (isFiniteNumber(value.emailListWidth)) {
       out.emailListWidth = clamp(value.emailListWidth, PANEL_WIDTHS.emailList.min, PANEL_WIDTHS.emailList.max)
+    }
+    if (value.emailListDensity === 'cozy' || value.emailListDensity === 'compact') {
+      out.emailListDensity = value.emailListDensity
     }
     if (isFiniteNumber(value.assistantDockWidth)) {
       out.assistantDockWidth = clamp(value.assistantDockWidth, PANEL_WIDTHS.assistantDock.min, PANEL_WIDTHS.assistantDock.max)

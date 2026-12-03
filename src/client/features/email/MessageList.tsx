@@ -1,6 +1,7 @@
 import { PenLine, Trash2 } from 'lucide-react'
 import type { EmailFolder, EmailSummary, EmailTag } from '@shared/email/model'
 import { EMAIL_PAGE_SIZE } from '@shared/email/model'
+import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Button, IconButton, Spinner } from '../../components/primitives'
 import { Tooltip } from '../../components/overlay'
 import { Segmented } from '../../components/form'
@@ -10,6 +11,9 @@ import { folderLabel, listEmptyText } from './format'
 import { MessageRow, SelectionBox } from './MessageRow'
 import { Pager } from './Pager'
 import type { EmailFocusFilter, EmailLoadStatus, EmailReadFilter } from './store'
+
+/** Where the reader had scrolled to, per folder/search page, across pane remounts. */
+const listScrollPositions = new Map<string, number>()
 
 export function MessageList({
   messages,
@@ -26,6 +30,7 @@ export function MessageList({
   selectedId,
   selectedIds,
   dragEnabled,
+  density,
   focusFilter,
   focusedInboxEnabled,
   readFilter,
@@ -60,6 +65,7 @@ export function MessageList({
   selectedId: string | null
   selectedIds: ReadonlySet<string>
   dragEnabled: boolean
+  density: 'cozy' | 'compact'
   focusFilter: EmailFocusFilter
   focusedInboxEnabled: boolean
   readFilter: EmailReadFilter
@@ -91,6 +97,61 @@ export function MessageList({
     : showFocusFilter && focusFilter !== 'all'
       ? t(focusFilter === 'focused' ? 'email.list.empty.focused' : 'email.list.empty.other')
       : listEmptyText(folderId ?? 'inbox', false)
+  const listRef = useRef<HTMLUListElement>(null)
+  const lastFocusedIndex = useRef<number | null>(null)
+
+  const listKey = `${searchMode ? `search:${query}` : `folder:${folderId ?? ''}`}:${page}`
+  useEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    const saved = listScrollPositions.get(listKey)
+    if (saved) list.scrollTop = saved
+  }, [listKey])
+
+  useEffect(() => {
+    const index = lastFocusedIndex.current
+    if (index === null || messages.length === 0) return
+    if (document.activeElement !== document.body) return
+    const target = listRef.current?.querySelectorAll<HTMLButtonElement>('[data-email-open]')[Math.min(index, messages.length - 1)]
+    target?.focus({ preventScroll: true })
+  }, [messages])
+
+  const focusRow = (index: number): void => {
+    const buttons = listRef.current?.querySelectorAll<HTMLButtonElement>('[data-email-open]')
+    if (!buttons?.length) return
+    const target = buttons[Math.max(0, Math.min(buttons.length - 1, index))]
+    lastFocusedIndex.current = Math.max(0, Math.min(buttons.length - 1, index))
+    target?.focus()
+    target?.scrollIntoView({ block: 'nearest' })
+  }
+
+  const onListKeyDown = (event: ReactKeyboardEvent<HTMLUListElement>): void => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
+    const buttons = [...(listRef.current?.querySelectorAll<HTMLButtonElement>('[data-email-open]') ?? [])]
+    if (buttons.length === 0) return
+    const index = buttons.findIndex((button) => button === document.activeElement)
+    if (event.key === 'j' || event.key === 'ArrowDown') {
+      event.preventDefault()
+      focusRow(index < 0 ? 0 : index + 1)
+      return
+    }
+    if (event.key === 'k' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      focusRow(index < 0 ? 0 : index - 1)
+      return
+    }
+    if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault()
+      focusRow(event.key === 'Home' ? 0 : buttons.length - 1)
+      return
+    }
+    if (event.key === 'x' && index >= 0) {
+      const target = messages[Math.min(index, messages.length - 1)]
+      if (!target) return
+      event.preventDefault()
+      onToggleSelect(target, { shiftKey: event.shiftKey })
+    }
+  }
   return (
     <section aria-label={t('email.a11y.message_list')} className="flex min-h-0 flex-1 flex-col bg-[var(--bg-base)]">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] px-3">
@@ -190,8 +251,16 @@ export function MessageList({
             </div>
           )}
           <ul
+            ref={listRef}
             aria-label={t('email.a11y.message_list')}
             aria-busy={refreshing}
+            onKeyDown={onListKeyDown}
+            onScroll={(event) => listScrollPositions.set(listKey, event.currentTarget.scrollTop)}
+            onFocusCapture={() => {
+              const buttons = [...(listRef.current?.querySelectorAll<HTMLButtonElement>('[data-email-open]') ?? [])]
+              const index = buttons.findIndex((button) => button === document.activeElement)
+              if (index >= 0) lastFocusedIndex.current = index
+            }}
             className="m-0 min-h-0 list-none overflow-y-auto p-0"
           >
             {messages.map((message) => (
@@ -202,6 +271,7 @@ export function MessageList({
                 batchSelected={selectedIds.has(message.id)}
                 selectedIds={selectedIds}
                 dragEnabled={dragEnabled}
+                density={density}
                 searchMode={searchMode}
                 query={query}
                 folders={folders}

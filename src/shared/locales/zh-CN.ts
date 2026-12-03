@@ -1014,6 +1014,8 @@ const ZH_CORE_MESSAGES = {
     "email.list.count_one": "{count} 封邮件",
     "email.list.count_other": "{count} 封邮件",
     "email.list.delete": "删除邮件",
+    "email.list.density_compact": "紧凑列表",
+    "email.list.density_cozy": "宽松列表",
     "email.list.filter_ungrouped": "过滤条件已开启：列表按单封显示，不再合并会话。",
     "email.spam.report": "报告垃圾邮件",
     "email.spam.not_spam": "不是垃圾邮件",

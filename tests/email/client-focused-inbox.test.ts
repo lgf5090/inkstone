@@ -49,6 +49,7 @@ function listProps(overrides: Partial<Parameters<typeof MessageList>[0]> = {}): 
     selectedId: null,
     selectedIds: new Set<string>(),
     dragEnabled: true,
+    density: 'cozy',
     focusFilter: 'all',
     focusedInboxEnabled: true,
     readFilter: 'all',
@@ -131,6 +132,30 @@ describe('the focused inbox list control', () => {
     expect(document.body.textContent).toContain(t('email.list.filter_ungrouped'))
     view.rerender(createElement(MessageList, listProps()))
     expect(document.body.textContent).not.toContain(t('email.list.filter_ungrouped'))
+  })
+
+  it('moves focus with j and k and selects with x', () => {
+    const onToggleSelect = vi.fn()
+    view = renderElement(createElement(MessageList, listProps({
+      messages: [message(), message({ id: 'm2', subject: 'Second message' })],
+      total: 2,
+      onToggleSelect,
+    })))
+    const rows = [...document.querySelectorAll<HTMLButtonElement>('[data-email-open]')]
+    rows[0]!.focus()
+    act(() => { rows[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true })) })
+    expect(document.activeElement).toBe(rows[1])
+    act(() => { rows[1]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true })) })
+    expect(document.activeElement).toBe(rows[0])
+    act(() => { rows[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true })) })
+    expect(onToggleSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 'm1' }), { shiftKey: false })
+  })
+
+  it('hides the snippet line in the compact density', () => {
+    view = renderElement(createElement(MessageList, listProps({ density: 'compact' })))
+    expect(document.body.textContent).not.toContain('The numbers are ready.')
+    view.rerender(createElement(MessageList, listProps()))
+    expect(document.body.textContent).toContain('The numbers are ready.')
   })
 
   it('names the empty view after the chosen focus filter', () => {

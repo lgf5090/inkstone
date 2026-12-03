@@ -62,6 +62,7 @@ function renderRow(row: EmailSummary) {
         batchSelected: false,
         selectedIds: new Set<string>(),
         dragEnabled: true,
+        density: 'cozy',
         searchMode: false,
         query: '',
         folders,
@@ -197,8 +198,8 @@ describe('message flag menus', () => {
   it('shows important and muted indicators in the row', () => {
     const view = renderRow(summary({ important: true, muted: true }))
     const row = document.querySelector('[data-email-row]')!
-    expect(row.textContent).toContain(t('email.important.badge'))
-    expect(row.textContent).toContain(t('email.mute.badge'))
+    expect(row.querySelector(`[aria-label="${t('email.important.badge')}"]`)).toBeTruthy()
+    expect(row.querySelector(`[aria-label="${t('email.mute.badge')}"]`)).toBeTruthy()
     view.unmount()
   })
 })

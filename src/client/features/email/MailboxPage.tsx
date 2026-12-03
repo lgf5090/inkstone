@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
+  AlignJustify,
   Bookmark,
   Bot,
   Clock,
+  List,
   PanelLeft,
   PanelLeftClose,
   Paperclip,
@@ -205,6 +207,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
   const emailListCollapsed = useUi((state) => state.emailListCollapsed)
   const navWidth = useUi((state) => state.emailNavWidth)
   const emailListWidth = useUi((state) => state.emailListWidth)
+  const emailListDensity = useUi((state) => state.emailListDensity)
   const toggleNav = useUi((state) => state.toggleEmailNav)
   const toggleEmailList = useUi((state) => state.toggleEmailList)
   const setLayout = useUi((state) => state.setLayout)
@@ -760,6 +763,16 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
           <RefreshCw size={15} className={listRefreshing ? 'animate-[ink-spin_0.7s_linear_infinite]' : undefined} />
         </IconButton>
       </Tooltip>
+      <Tooltip label={t(emailListDensity === 'compact' ? 'email.list.density_cozy' : 'email.list.density_compact')} side="bottom">
+        <IconButton
+          label={t(emailListDensity === 'compact' ? 'email.list.density_cozy' : 'email.list.density_compact')}
+          size="sm"
+          className="size-9"
+          onClick={() => setLayout({ emailListDensity: emailListDensity === 'compact' ? 'cozy' : 'compact' })}
+        >
+          {emailListDensity === 'compact' ? <AlignJustify size={15} /> : <List size={15} />}
+        </IconButton>
+      </Tooltip>
       {desktop && (
         <Tooltip label={t('email.list.hide')} side="bottom">
           <IconButton label={t('email.list.hide')} size="sm" className="size-9" onClick={toggleEmailList}>
@@ -900,6 +913,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
       selectedId={selectedId}
       selectedIds={selectedIds}
       dragEnabled={!composing}
+      density={emailListDensity}
       focusFilter={focusFilter}
       focusedInboxEnabled={account.settings.focusedInbox !== false}
       readFilter={readFilter}

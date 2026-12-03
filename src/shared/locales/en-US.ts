@@ -1021,6 +1021,8 @@ const CORE_MESSAGES = {
     "email.list.count_one": "{count} message",
     "email.list.count_other": "{count} messages",
     "email.list.delete": "Delete message",
+    "email.list.density_compact": "Compact spacing",
+    "email.list.density_cozy": "Comfortable spacing",
     "email.list.filter_ungrouped": "Filters apply per message, so conversations are listed separately.",
     "email.spam.report": "Report spam",
     "email.spam.not_spam": "Not spam",

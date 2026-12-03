@@ -44,6 +44,7 @@ function renderRow(message: EmailSummary) {
         batchSelected: false,
         selectedIds: new Set<string>(),
         dragEnabled: true,
+        density: 'cozy',
         searchMode: false,
         query: '',
         folders,

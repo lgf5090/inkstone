@@ -190,12 +190,14 @@ export function SelectionBox({
   label,
   onToggle,
   className,
+  tabIndex,
 }: {
   checked: boolean
   mixed?: boolean
   label: string
   onToggle: (event: ReactMouseEvent<HTMLButtonElement>) => void
   className?: string
+  tabIndex?: number
 }) {
   return (
     <button
@@ -203,6 +205,7 @@ export function SelectionBox({
       role="checkbox"
       aria-checked={mixed ? 'mixed' : checked}
       aria-label={label}
+      tabIndex={tabIndex}
       onClick={onToggle}
       className={cn(
         'ink-tap-pad relative flex size-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors duration-[var(--dur-fast)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]',
@@ -239,6 +242,7 @@ export function MessageRow({
   batchSelected,
   selectedIds,
   dragEnabled,
+  density,
   searchMode,
   query,
   folders,
@@ -258,6 +262,7 @@ export function MessageRow({
   batchSelected: boolean
   selectedIds: ReadonlySet<string>
   dragEnabled: boolean
+  density: 'cozy' | 'compact'
   searchMode: boolean
   query: string
   folders: readonly EmailFolder[]
@@ -468,6 +473,7 @@ export function MessageRow({
         <SelectionBox
           checked={batchSelected}
           label={t('email.list.select', { subject })}
+          tabIndex={-1}
           onToggle={(event) => onToggleSelect({ shiftKey: event.shiftKey })}
         />
       </span>
@@ -478,7 +484,10 @@ export function MessageRow({
         onDragStart={startDrag}
         onClick={onOpen}
         aria-current={selected ? 'true' : undefined}
-        className="flex min-w-0 flex-1 flex-col gap-0.5 px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] focus-visible:ring-inset"
+        className={cn(
+          'flex min-w-0 flex-1 flex-col gap-0.5 px-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] focus-visible:ring-inset',
+          density === 'compact' ? 'py-1.5' : 'py-2',
+        )}
       >
         <span className="flex min-w-0 items-center gap-1.5">
           {unread && <span data-unread="" aria-hidden="true" className="size-2 shrink-0 rounded-full bg-[var(--accent)]" />}
@@ -486,6 +495,16 @@ export function MessageRow({
           <span className={cn('min-w-0 flex-1 truncate text-[length:var(--text-12-5)] font-normal text-[var(--text-secondary)]', unread && 'font-semibold text-[var(--text-primary)]')}>
             {correspondent}
           </span>
+          {message.important && (
+            <span role="img" aria-label={t('email.important.badge')} className="shrink-0 text-[var(--warning)]">
+              <Flag size={11} aria-hidden="true" fill="currentColor" />
+            </span>
+          )}
+          {message.muted && (
+            <span role="img" aria-label={t('email.mute.badge')} className="shrink-0 text-[var(--text-quaternary)]">
+              <BellOff size={11} aria-hidden="true" />
+            </span>
+          )}
           {searchMode && (
             <Badge tone="neutral" className="shrink-0">{folderLabel(message.folderId, folders)}</Badge>
           )}
@@ -505,40 +524,27 @@ export function MessageRow({
               {threadCount}
             </span>
           )}
-        </span>
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="min-w-0 flex-1 truncate text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
-            {highlightNodes(snippet, query)}
-          </span>
-        </span>
-        <span className="flex min-w-0 flex-wrap items-center gap-1 pt-0.5">
-          {message.important && (
-            <span className="inline-flex items-center gap-0.5 text-[length:var(--text-10-5)] text-[var(--warning)]">
-              <Flag size={11} aria-hidden="true" fill="currentColor" />
-              <span className="sr-only">{t('email.important.badge')}</span>
-            </span>
-          )}
-          {message.muted && (
-            <span className="inline-flex items-center gap-0.5 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
-              <BellOff size={11} aria-hidden="true" />
-              <span className="sr-only">{t('email.mute.badge')}</span>
-            </span>
-          )}
           {message.hasDraft && <Badge tone="accent">{t('email.list.draft')}</Badge>}
           {message.snoozedUntil && <Badge tone="neutral">{t('email.snooze.badge')}</Badge>}
           {message.needsReply && <Badge tone="warning">{t('email.list.needs_reply')}</Badge>}
           {failed && <Badge tone="danger">{t('email.list.send_failed')}</Badge>}
           {message.hasAttachment && (
-            <span className="inline-flex items-center gap-0.5 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+            <span role="img" aria-label={t('email.list.has_attachment')} className="shrink-0 text-[var(--text-quaternary)]">
               <Paperclip size={11} aria-hidden="true" />
-              <span className="sr-only">{t('email.list.has_attachment')}</span>
             </span>
           )}
         </span>
+        {density === 'cozy' && (
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="min-w-0 flex-1 truncate text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
+              {highlightNodes(snippet, query)}
+            </span>
+          </span>
+        )}
       </button>
       <div className="flex shrink-0 flex-col items-center justify-center gap-0.5 pr-1.5">
         {failed && (
-          <IconButton label={t('email.list.retry_send')} size="xs" onClick={onRetry}>
+          <IconButton label={t('email.list.retry_send')} size="xs" tabIndex={-1} onClick={onRetry}>
             <RefreshCw size={13} />
           </IconButton>
         )}
@@ -546,6 +552,7 @@ export function MessageRow({
           <IconButton
             label={message.starred ? t('email.list.unstar') : t('email.list.star')}
             size="xs"
+            tabIndex={-1}
             active={message.starred}
             onClick={onToggleStar}
           >
@@ -556,13 +563,14 @@ export function MessageRow({
           <IconButton
             label={message.read ? t('email.list.mark_unread') : t('email.list.mark_read')}
             size="xs"
+            tabIndex={-1}
             onClick={onToggleRead}
           >
             {message.read ? <Mail size={13} /> : <MailOpen size={13} />}
           </IconButton>
         </Tooltip>
         <Tooltip label={t('email.list.delete')} side="left">
-          <IconButton label={t('email.list.delete')} size="xs" onClick={onDelete}>
+          <IconButton label={t('email.list.delete')} size="xs" tabIndex={-1} onClick={onDelete}>
             <Trash2 size={13} />
           </IconButton>
         </Tooltip>
