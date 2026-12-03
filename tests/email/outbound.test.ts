@@ -118,6 +118,7 @@ describe('outbound helpers', () => {
       email_id TEXT,
       filename TEXT NOT NULL,
       mime TEXT NOT NULL,
+      size INTEGER NOT NULL DEFAULT 0,
       object_key TEXT NOT NULL,
       disposition TEXT,
       content_id TEXT,

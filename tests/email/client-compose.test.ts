@@ -100,6 +100,24 @@ function chooseFile(input: HTMLInputElement, file: File): void {
   })
 }
 
+function dropFiles(target: Element, files: File[]): void {
+  const event = new Event('drop', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'dataTransfer', { value: { types: ['Files'], files } })
+  act(() => { target.dispatchEvent(event) })
+}
+
+function pasteFiles(target: Element, files: File[]): void {
+  const event = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'clipboardData', { value: { files, getData: () => '' } })
+  act(() => { target.dispatchEvent(event) })
+}
+
+function fileOfSize(name: string, size: number): File {
+  const file = new File(['x'], name)
+  Object.defineProperty(file, 'size', { value: size })
+  return file
+}
+
 function hubAttachment(overrides: Partial<HubAttachmentWithUsage> = {}): HubAttachmentWithUsage {
   return {
     id: 'att1',
@@ -748,6 +766,63 @@ describe('the compose panel', () => {
     chooseFile(fileInput(t('email.compose.insert_image')), oversized)
     expect(upload).not.toHaveBeenCalled()
     expect(useUi.getState().toasts.map(({ title }) => title)).toContain(t('email.compose.attachment_too_large'))
+    view.unmount()
+  })
+
+  it('uploads files dropped onto the composer and pasted images inline', async () => {
+    vi.spyOn(api.email, 'saveDraft').mockResolvedValue({ draftId: 'd1' })
+    const upload = vi.spyOn(attachmentHubApi, 'upload').mockImplementation(async (_scope, file) => hubAttachment({
+      id: `att-${file.name}`,
+      filename: file.name,
+      mime: file.type || 'application/octet-stream',
+      size: file.size,
+    }))
+    const link = vi.spyOn(api.email, 'linkAttachment').mockImplementation(async (_accountId, _draftId, attachmentId) => ({
+      attachmentId,
+      contentId: attachmentId === 'att-shot.png' ? 'inline-1' : null,
+      disposition: attachmentId === 'att-shot.png' ? 'inline' : 'attachment',
+    }))
+    const view = panel('new')
+    const root = view.container.firstElementChild!
+
+    dropFiles(root, [new File(['a'], 'a.txt'), new File(['b'], 'b.txt')])
+    await flush()
+    expect(upload).toHaveBeenCalledTimes(2)
+    expect([...view.container.querySelectorAll('li')].filter((item) => item.textContent?.includes('.txt'))).toHaveLength(2)
+
+    pasteFiles(view.container.querySelector('.cm-content')!, [new File([new Uint8Array([1])], 'shot.png', { type: 'image/png' })])
+    await flush()
+    expect(upload).toHaveBeenCalledTimes(3)
+    expect(link).toHaveBeenLastCalledWith('a1', 'd1', 'att-shot.png', { inline: true })
+    expect(editorText()).toContain('cid:inline-1')
+    view.unmount()
+  })
+
+  it('refuses a drop that would take the message past the attachment total', async () => {
+    vi.spyOn(api.email, 'saveDraft').mockResolvedValue({ draftId: 'd1' })
+    const upload = vi.spyOn(attachmentHubApi, 'upload').mockImplementation(async (_scope, file) => hubAttachment({
+      id: `att-${file.name}`,
+      filename: file.name,
+      size: file.size,
+    }))
+    vi.spyOn(api.email, 'linkAttachment').mockImplementation(async (_accountId, _draftId, attachmentId) => ({
+      attachmentId,
+      contentId: null,
+      disposition: 'attachment',
+    }))
+    const view = panel('new')
+    const chunk = 20 * 1024 * 1024
+
+    dropFiles(view.container.firstElementChild!, [
+      fileOfSize('a.bin', chunk),
+      fileOfSize('b.bin', chunk),
+      fileOfSize('c.bin', chunk),
+    ])
+    await flush()
+
+    expect(upload).toHaveBeenCalledTimes(2)
+    expect([...view.container.querySelectorAll('li')].filter((item) => item.textContent?.includes('.bin'))).toHaveLength(2)
+    expect(useUi.getState().toasts.map(({ title }) => title)).toContain(t('email.compose.attachments_total_too_large'))
     view.unmount()
   })
 

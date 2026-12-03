@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorView } from '@codemirror/view'
 import { ChevronDown, FileText, Image as ImageIcon, Paperclip, PenLine, X } from 'lucide-react'
 import type { EmailAccount, EmailMessage, EmailSendInput, EmailSignature } from '@shared/email/model'
-import { EMAIL_ATTACHMENT_MAX_BYTES, normalizeEmailInbox, normalizeEmailSignatures } from '@shared/email/model'
+import { EMAIL_ATTACHMENT_MAX_BYTES, EMAIL_ATTACHMENT_TOTAL_MAX_BYTES, normalizeEmailInbox, normalizeEmailSignatures } from '@shared/email/model'
 import type { EmailTemplate } from '@shared/email/templates'
 import { buildEmailQuoteMarkdown, formatEmailQuotedDate, splitEmailList, stripEmailHtmlToText } from '@shared/email/format'
 import { Button, IconButton } from '../../components/primitives'
@@ -65,6 +65,11 @@ const INLINE_IMAGE_TYPES = new Set(INLINE_IMAGE_ACCEPT.split(','))
 
 function isOfflineFailure(reason: unknown): boolean {
   return reason instanceof ApiError && reason.isOffline || reason instanceof TypeError
+}
+
+/** A drag carrying files, as opposed to a dragged message row or a text selection. */
+function hasDroppedFiles(event: { dataTransfer: DataTransfer | null }): boolean {
+  return event.dataTransfer?.types.includes('Files') === true
 }
 
 function inlineImageAlt(filename: string): string {
@@ -243,6 +248,7 @@ export function ComposePanel({
   ))
   const [attachments, setAttachments] = useState<ComposeAttachment[]>([])
   const [preview, setPreview] = useState<ComposeAttachment | null>(null)
+  const [dropActive, setDropActive] = useState(false)
   const [signature, setSignature] = useState<ComposedSignature>(initial.signature)
   const [signatureOpen, setSignatureOpen] = useState(false)
   const signatureOptions = useMemo(() => {
@@ -776,14 +782,19 @@ export function ComposePanel({
     onClose()
   }
 
-  const addFiles = async (files: FileList | null) => {
+  const addFiles = async (files: FileList | readonly File[] | null) => {
     if (!files?.length) return
     setError(null)
     let activeDraft = draft
+    let total = attachments.reduce((sum, entry) => sum + entry.size, 0)
     for (const file of Array.from(files)) {
       if (file.size > EMAIL_ATTACHMENT_MAX_BYTES) {
         toast(t('email.compose.attachment_too_large'), 'danger')
         continue
+      }
+      if (total + file.size > EMAIL_ATTACHMENT_TOTAL_MAX_BYTES) {
+        toast(t('email.compose.attachments_total_too_large'), 'danger')
+        break
       }
       try {
         if (!activeDraft) {
@@ -792,6 +803,7 @@ export function ComposePanel({
         }
         const uploaded = await attachmentHubApi.upload('email', file)
         const linked = await api.email.linkAttachment(account.id, activeDraft, uploaded.id)
+        total += uploaded.size
         setAttachments((current) => [...current, {
           id: uploaded.id,
           filename: uploaded.filename,
@@ -813,6 +825,11 @@ export function ComposePanel({
     }
     if (file.size > EMAIL_ATTACHMENT_MAX_BYTES) {
       toast(t('email.compose.attachment_too_large'), 'danger')
+      return
+    }
+    const total = attachments.reduce((sum, entry) => sum + entry.size, 0)
+    if (total + file.size > EMAIL_ATTACHMENT_TOTAL_MAX_BYTES) {
+      toast(t('email.compose.attachments_total_too_large'), 'danger')
       return
     }
     setError(null)
@@ -1003,7 +1020,33 @@ export function ComposePanel({
         : ''
 
   return (
-    <section className="flex h-full min-h-0 min-w-0 flex-col bg-[var(--bg-base)]" aria-label={t(titleKey)} aria-busy={sendLocked}>
+    <section
+      className="relative flex h-full min-h-0 min-w-0 flex-col bg-[var(--bg-base)]"
+      aria-label={t(titleKey)}
+      aria-busy={sendLocked}
+      onDragOver={(event) => {
+        if (!hasDroppedFiles(event) || sendLocked) return
+        event.preventDefault()
+        setDropActive(true)
+      }}
+      onDragLeave={(event) => {
+        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+        setDropActive(false)
+      }}
+      onDrop={(event) => {
+        if (!hasDroppedFiles(event)) return
+        event.preventDefault()
+        setDropActive(false)
+        if (sendLocked) return
+        void addFiles(event.dataTransfer?.files ?? null)
+      }}
+    >
+      {dropActive && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-2 z-[1] rounded-[var(--r-md)] border-2 border-dashed border-[var(--accent)] bg-[var(--accent-softer)] opacity-80"
+        />
+      )}
       <header className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3">
         <h2 className="text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">{t(titleKey)}</h2>
         <IconButton label={t('common.close')} size="sm" onClick={() => { void close() }} disabled={sending || scheduling || draftLoadState === 'loading'}>
@@ -1030,7 +1073,20 @@ export function ComposePanel({
         <Field label={t('email.compose.subject')} required>
           <Input value={subject} onChange={(event) => setSubject(event.target.value)} />
         </Field>
-        <div className="overflow-hidden rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+        <div
+          className="overflow-hidden rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+          onPasteCapture={(event) => {
+            const files = event.clipboardData?.files
+            if (!files?.length || sendLocked) return
+            event.preventDefault()
+            const list = [...files]
+            for (const image of list.filter((file) => INLINE_IMAGE_TYPES.has(file.type))) {
+              void insertImage(image)
+            }
+            const others = list.filter((file) => !INLINE_IMAGE_TYPES.has(file.type))
+            if (others.length > 0) void addFiles(others)
+          }}
+        >
           <div className="flex min-w-0 flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-1.5 py-1">
             <Segmented
               value={viewMode}

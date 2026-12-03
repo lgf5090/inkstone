@@ -1,5 +1,5 @@
 import type { EmailAccountSettings, EmailSendInput } from '@shared/email/model'
-import { EMAIL_BODY_MAX_BYTES, EMAIL_RECIPIENTS_MAX } from '@shared/email/model'
+import { EMAIL_ATTACHMENT_TOTAL_MAX_BYTES, EMAIL_BODY_MAX_BYTES, EMAIL_RECIPIENTS_MAX } from '@shared/email/model'
 import { stripEmailHtmlToText } from '@shared/email/format'
 import { ApiError } from '../lib/errors'
 import { decryptEmailSecret } from '../lib/crypto'
@@ -10,6 +10,7 @@ export interface OutgoingAttachmentRow {
   id: string
   filename: string
   mime: string
+  size: number
   object_key: string
   disposition: string | null
   content_id: string | null
@@ -129,11 +130,15 @@ export async function loadOutgoingAttachments(
   if (!env.FILES) throw new ApiError(503, 'storage_unavailable', 'Email attachments require R2 storage')
   const placeholders = attachmentIds.map((_, index) => `?${index + 3}`).join(',')
   const { results } = await env.DB.prepare(
-    `SELECT id, filename, mime, object_key, disposition, content_id
+    `SELECT id, filename, mime, size, object_key, disposition, content_id
        FROM email_attachments
       WHERE user_id = ?1 AND email_id = ?2 ${requireUnlocked ? 'AND locked = 0' : ''} AND id IN (${placeholders})`,
   ).bind(userId, messageId, ...attachmentIds).all<OutgoingAttachmentRow>()
   const byId = new Map(results.map((row) => [row.id, row]))
+  const totalBytes = results.reduce((sum, row) => sum + Number(row.size ?? 0), 0)
+  if (totalBytes > EMAIL_ATTACHMENT_TOTAL_MAX_BYTES) {
+    throw ApiError.tooLarge(`Attachments exceed the ${Math.round(EMAIL_ATTACHMENT_TOTAL_MAX_BYTES / (1024 * 1024))} MB limit`)
+  }
   const attachments: NonNullable<SendBindingParams['attachments']> = []
   for (const id of attachmentIds) {
     const row = byId.get(id)

@@ -7440,6 +7440,7 @@ const allowed = new Map([
     "/**\n   * Leaving through the close button keeps the draft: the reader typed it, so the default action must\n   * not destroy it. Discarding is the explicit, confirmed action on the footer.\n   */",
     "// The account asked for no undo window: send now instead of queueing a job nobody can cancel.",
     "// page inside the window must still deliver, and undo is a cancel of that job.",
+    "/** A drag carrying files, as opposed to a dragged message row or a text selection. */",
   ]],
   ["src/client/features/email/EmailFrame.tsx", [
     "/** Send a remote image through this deployment so the sender never learns the reader's address. */",
@@ -33344,6 +33345,7 @@ const allowed = new Map([
     "/** Seconds the undo toast holds a send back; 0 sends without the undo window. */",
     "/** Days a message may sit in the trash before the sweep purges it. */",
     "/** Whether the mailbox's single-key shortcuts are active. */",
+    "/** Every attachment of one message together; providers refuse more than this per send. */",
   ]],
   ["src/shared/email/search.ts", [
     "/** How many words one query may AND together, so a pasted paragraph cannot build a huge WHERE. */",

@@ -2,7 +2,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { Hono } from 'hono'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { EMAIL_BODY_MAX_BYTES, EMAIL_FOLLOW_UP_MAX_MS, EMAIL_LEGACY_SIGNATURE_ID, EMAIL_SIGNATURES_MAX, EMAIL_SIGNATURE_NAME_MAX_CHARS, EMAIL_SIGNATURE_TEXT_MAX_CHARS, EMAIL_SNOOZE_MAX_MS, EMAIL_SUBJECT_MAX_CHARS, EMAIL_TRASH_RETENTION_MAX_DAYS, EMAIL_TRASH_RETENTION_MIN_DAYS, EMAIL_UNDO_SECONDS_MAX, EMAIL_VACATION_BODY_MAX_CHARS, EMAIL_VACATION_SUBJECT_MAX_CHARS } from '../../src/shared/email/model'
+import { EMAIL_ATTACHMENT_TOTAL_MAX_BYTES, EMAIL_BODY_MAX_BYTES, EMAIL_FOLLOW_UP_MAX_MS, EMAIL_LEGACY_SIGNATURE_ID, EMAIL_SIGNATURES_MAX, EMAIL_SIGNATURE_NAME_MAX_CHARS, EMAIL_SIGNATURE_TEXT_MAX_CHARS, EMAIL_SNOOZE_MAX_MS, EMAIL_SUBJECT_MAX_CHARS, EMAIL_TRASH_RETENTION_MAX_DAYS, EMAIL_TRASH_RETENTION_MIN_DAYS, EMAIL_UNDO_SECONDS_MAX, EMAIL_VACATION_BODY_MAX_CHARS, EMAIL_VACATION_SUBJECT_MAX_CHARS } from '../../src/shared/email/model'
 import type { EmailAccount, EmailFolder, EmailListResponse, EmailMailboxStats, EmailMessage, EmailTag } from '../../src/shared/email/model'
 import type { EmailFilter } from '../../src/shared/email/rules'
 import { SCHEMA_STATEMENTS } from '../../src/worker/db/schema'
@@ -1763,6 +1763,29 @@ describe('email send idempotency', () => {
     expect(replay.status).toBe(200)
     expect(await json(replay)).toEqual(await json(sent))
     expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses to send when the attachments exceed the per-message total', async () => {
+    const send = useEmailProvider('attachment-total-provider')
+    const created = await call('POST', `/accounts/${accountId}/drafts`, {
+      to: 'bob@example.com',
+      subject: 'Too heavy',
+      body: 'Hello',
+      bodyHtml: '<p>Hello</p>',
+    })
+    const { draftId } = await json<{ draftId: string }>(created)
+    const first = await seedAttachment({ emailId: draftId })
+    const second = await seedAttachment({ emailId: draftId, filename: 'second.pdf' })
+    const heavy = EMAIL_ATTACHMENT_TOTAL_MAX_BYTES / 2 + 1
+    sqlite.prepare(`UPDATE email_attachments SET size = ?1 WHERE id IN (?2, ?3)`).run(heavy, first, second)
+    const input = { ...sendInput('draft-attachments-total'), attachmentIds: [first, second] }
+    const path = `/accounts/${accountId}/drafts/${draftId}/send`
+
+    const refused = await call('POST', path, input)
+    expect(refused.status).toBe(413)
+    expect((await errorOf(refused)).code).toBe('payload_too_large')
+    expect(send).not.toHaveBeenCalled()
+    expect(store.getEmail(draftId)).toMatchObject({ folder_id: 'draft', delivery_status: null })
   })
 
   it('allows the same operation to retry after a claimed draft could not be moved', async () => {
