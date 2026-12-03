@@ -83,6 +83,7 @@ export function MessageList({
   const pageCount = Math.max(1, Math.ceil(total / EMAIL_PAGE_SIZE))
   const title = searchMode ? t('email.search.title') : folderLabel(folderId, folders)
   const showFocusFilter = !searchMode && folderId === 'inbox' && focusedInboxEnabled
+  const filteredView = !searchMode && (readFilter !== 'all' || (showFocusFilter && focusFilter !== 'all'))
   const allSelected = messages.length > 0 && messages.every((message) => selectedIds.has(message.id))
   const someSelected = messages.some((message) => selectedIds.has(message.id))
   const emptyTitle = searchMode
@@ -155,6 +156,11 @@ export function MessageList({
           />
         )}
       </div>
+      )}
+      {filteredView && (
+        <p role="note" className="m-0 shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-1 text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">
+          {t('email.list.filter_ungrouped')}
+        </p>
       )}
       {status === 'loading' && messages.length === 0 ? (
         <LoadingBlock label={t('email.list.loading')} />

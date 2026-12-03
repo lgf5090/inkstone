@@ -122,6 +122,17 @@ describe('the focused inbox list control', () => {
     expect(document.querySelector(`[role="radiogroup"][aria-label="${t('email.focus.filter')}"]`)).toBeNull()
   })
 
+  it('says the list is per message while a filter is on', () => {
+    view = renderElement(createElement(MessageList, listProps()))
+    expect(document.body.textContent).not.toContain(t('email.list.filter_ungrouped'))
+    view.rerender(createElement(MessageList, listProps({ readFilter: 'unread' })))
+    expect(document.body.textContent).toContain(t('email.list.filter_ungrouped'))
+    view.rerender(createElement(MessageList, listProps({ focusFilter: 'focused' })))
+    expect(document.body.textContent).toContain(t('email.list.filter_ungrouped'))
+    view.rerender(createElement(MessageList, listProps()))
+    expect(document.body.textContent).not.toContain(t('email.list.filter_ungrouped'))
+  })
+
   it('names the empty view after the chosen focus filter', () => {
     const empty = { messages: [], total: 0 }
     view = renderElement(createElement(MessageList, listProps({ ...empty, focusFilter: 'focused' })))

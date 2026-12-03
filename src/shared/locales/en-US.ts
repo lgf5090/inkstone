@@ -1021,6 +1021,7 @@ const CORE_MESSAGES = {
     "email.list.count_one": "{count} message",
     "email.list.count_other": "{count} messages",
     "email.list.delete": "Delete message",
+    "email.list.filter_ungrouped": "Filters apply per message, so conversations are listed separately.",
     "email.list.draft": "Draft",
     "email.list.empty.inbox": "Inbox is empty",
     "email.list.empty.focused": "Nothing in Focused",
