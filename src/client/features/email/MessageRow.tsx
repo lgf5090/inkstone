@@ -3,7 +3,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from 'react'
-import { AlarmClock, Archive, Bell, BellOff, Check, Clock, Flag, FolderInput, Mail, MailCheck, MailOpen, Minus, Paperclip, RefreshCw, ShieldBan, Star, Tag, Trash2 } from 'lucide-react'
+import { AlarmClock, Archive, Bell, BellOff, Check, Clock, Flag, FolderInput, Mail, MailCheck, MailOpen, Minus, Paperclip, RefreshCw, ShieldBan, ShieldCheck, Star, Tag, Trash2 } from 'lucide-react'
 import type { EmailFolder, EmailSummary, EmailTag } from '@shared/email/model'
 import { isEmailSystemFolder } from '@shared/email/model'
 import { cn } from '../../lib/cn'
@@ -94,6 +94,23 @@ export async function requestEmailFollowUp(messageId: string, at: string | null)
   }
   const ok = await state.setFollowUp(state.accountId, messageId, at)
   if (ok) useUi.getState().toast({ title: t(at ? 'email.followup.set' : 'email.followup.cleared'), tone: 'success' })
+  return ok
+}
+
+export async function requestSpamAction(message: EmailSummary): Promise<boolean> {
+  const state = useEmailStore.getState()
+  if (!state.accountId) {
+    useUi.getState().toast({ title: t('email.toast.failed'), tone: 'danger' })
+    return false
+  }
+  const spam = message.folderId !== 'spam'
+  const ok = await state.batchEmails(state.accountId, spam ? 'spam' : 'notspam', undefined, [message.id])
+  if (ok) {
+    useUi.getState().toast({
+      title: t(spam ? 'email.spam.reported' : 'email.spam.cleared'),
+      tone: 'success',
+    })
+  }
   return ok
 }
 
@@ -395,6 +412,14 @@ export function MessageRow({
       disabled: message.folderId === 'archive',
       onSelect: onArchive,
     },
+    ...(message.folderId !== 'sent' && message.folderId !== 'draft' && message.folderId !== 'trash'
+      ? [{
+          id: 'spam',
+          label: t(message.folderId === 'spam' ? 'email.spam.not_spam' : 'email.spam.report'),
+          icon: message.folderId === 'spam' ? <ShieldCheck size={13} /> : <ShieldBan size={13} />,
+          onSelect: () => { void requestSpamAction(message) },
+        }]
+      : []),
     ...(canBlockSender
       ? [{
           id: 'block-sender',

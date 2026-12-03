@@ -5,6 +5,7 @@ import type { EmailFolder, EmailSummary, EmailTag } from '@shared/email/model'
 import { renderElement } from '../../src/client/lib/test-render'
 import { t } from '../../src/client/lib/i18n'
 import { MessageRow } from '../../src/client/features/email/MessageRow'
+import { useEmailStore } from '../../src/client/features/email/store'
 import { EMAIL_DRAG_MIME, decodeEmailDrag } from '../../src/client/features/email/email-drag'
 
 function summary(patch: Partial<EmailSummary> = {}): EmailSummary {
@@ -209,6 +210,18 @@ describe('the message row', () => {
     expect(handlers.onArchive).toHaveBeenCalledTimes(1)
     expect(document.querySelector('[role="menu"]')).toBeNull()
     view.unmount()
+  })
+
+  it('reports spam from the row menu', () => {
+    const original = useEmailStore.getState()
+    const batchEmails = vi.fn().mockResolvedValue(true)
+    useEmailStore.setState({ accountId: 'a1', batchEmails })
+    const { view } = renderRow(summary())
+    openContextMenu()
+    act(() => { menuItem(t('email.spam.report')).click() })
+    expect(batchEmails).toHaveBeenCalledWith('a1', 'spam', undefined, ['m1'])
+    view.unmount()
+    useEmailStore.setState(original, true)
   })
 
   it('moves and tags from submenus without leaving the menu open', () => {

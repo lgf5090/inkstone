@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Archive, FolderInput, Mail, MailOpen, Star, Trash2, X } from 'lucide-react'
+import { Archive, FolderInput, Mail, MailOpen, ShieldBan, Star, Trash2, X } from 'lucide-react'
 import type { EmailBatchAction, EmailFolder } from '@shared/email/model'
 import { Button, IconButton, Spinner } from '../../components/primitives'
 import { Menu, confirm, useEscape, type MenuItem } from '../../components/overlay'
@@ -101,6 +101,9 @@ export function MessageBatchBar({
         </Button>
         <Button size="sm" variant="secondary" icon={<Archive size={13} />} disabled={busy} onClick={() => { void run('archive') }}>
           {t('email.message.archive')}
+        </Button>
+        <Button size="sm" variant="secondary" icon={<ShieldBan size={13} />} disabled={busy} onClick={() => { void run('spam') }}>
+          {t('email.spam.report')}
         </Button>
         <Button size="sm" variant="danger" icon={<Trash2 size={13} />} disabled={busy} onClick={() => { void remove() }}>
           {t('email.detail.delete')}

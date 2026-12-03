@@ -1100,6 +1100,31 @@ describe('email batch actions', () => {
     expect(store.getEmail(second)?.deleted_at).toBeNull()
   })
 
+  it('moves reported mail to spam and back to the inbox', async () => {
+    const first = newId()
+    const second = newId()
+    seedMessage(first)
+    seedMessage(second)
+
+    const reported = await call('POST', `/accounts/${accountId}/emails/batch`, {
+      ids: [first, second],
+      action: 'spam',
+    })
+    expect(await json<{ updated: number }>(reported)).toEqual({ updated: 2 })
+    expect(store.getEmail(first)?.folder_id).toBe('spam')
+    expect(store.getEmail(second)?.deleted_at).toBeNull()
+    const spamList = await json<EmailListResponse>(await call('GET', `/accounts/${accountId}/emails?folder=spam`))
+    expect(spamList.totalCount).toBe(2)
+
+    const cleared = await call('POST', `/accounts/${accountId}/emails/batch`, {
+      ids: [first, second],
+      action: 'notspam',
+    })
+    expect(await json<{ updated: number }>(cleared)).toEqual({ updated: 2 })
+    expect(store.getEmail(first)?.folder_id).toBe('inbox')
+    expect(store.getEmail(second)?.folder_id).toBe('inbox')
+  })
+
   it('soft-deletes messages moved to the trash and leaves attachments alone', async () => {
     const messageId = newId()
     seedMessage(messageId)

@@ -45,6 +45,8 @@ export const EMAIL_BATCH_ACTIONS = [
   'move',
   'archive',
   'trash',
+  'spam',
+  'notspam',
   'restore',
 ] as const
 
@@ -81,7 +83,7 @@ export const EMAIL_SYSTEM_FOLDERS = ['inbox', 'sent', 'draft', 'archive', 'trash
 
 export type EmailSystemFolder = (typeof EMAIL_SYSTEM_FOLDERS)[number]
 
-export const EMAIL_SIDEBAR_FOLDERS: readonly EmailSystemFolder[] = ['inbox', 'sent', 'draft', 'archive', 'trash']
+export const EMAIL_SIDEBAR_FOLDERS: readonly EmailSystemFolder[] = ['inbox', 'sent', 'draft', 'archive', 'spam', 'trash']
 
 export const EMAIL_FOLDER_SEED_NAMES: Record<EmailSystemFolder, string> = {
   inbox: 'Inbox',

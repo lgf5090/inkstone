@@ -1391,6 +1391,10 @@ export class MailboxStore {
       targetFolder = folderId
     } else if (action === 'archive') {
       targetFolder = 'archive'
+    } else if (action === 'spam') {
+      targetFolder = 'spam'
+    } else if (action === 'notspam') {
+      targetFolder = 'inbox'
     }
     if (targetFolder && !this.one<{ id: string }>(
       `SELECT id FROM email_folders WHERE id = ?1`,
@@ -1421,7 +1425,7 @@ export class MailboxStore {
             now,
             ...chunk,
           )
-        } else if (action === 'move' || action === 'archive') {
+        } else if (action === 'move' || action === 'archive' || action === 'spam' || action === 'notspam') {
           if (!targetFolder) return { updated: 0 }
           if (targetFolder === 'trash') {
             this.sql.exec(
@@ -1433,7 +1437,7 @@ export class MailboxStore {
             )
           } else {
             this.sql.exec(
-              `UPDATE email_messages SET folder_id = ?, deleted_at = NULL, updated_at = ?
+              `UPDATE email_messages SET folder_id = ?, deleted_at = NULL, snoozed_until = NULL, updated_at = ?
                 WHERE id IN (${placeholders}) AND deleted_at IS NULL`,
               targetFolder,
               now,
