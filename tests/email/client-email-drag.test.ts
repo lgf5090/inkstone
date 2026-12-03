@@ -258,6 +258,45 @@ describe('dropping messages on tags', () => {
   })
 })
 
+describe('undoing a move', () => {
+  const lastToast = () => useUi.getState().toasts.at(-1)!
+
+  it('puts an archived message back in its folder', async () => {
+    const view = await mount()
+    const transfer = dataTransfer()
+    fireDrag(messageRow(), 'dragstart', transfer)
+    fireDrag(folderRow('archive'), 'drop', transfer)
+    await settle()
+
+    expect(lastToast().title).toBe(t('email.undo.archived_one', { count: 1 }))
+    expect(lastToast().action?.label).toBe(t('common.undo'))
+
+    await act(async () => { lastToast().action!.run() })
+    await settle()
+
+    expect(api.email.batchEmails).toHaveBeenLastCalledWith('a1', { ids: ['m1'], action: 'move', folderId: 'inbox' })
+    expect(lastToast().title).toBe(t('email.undo.restored'))
+    view.unmount()
+  })
+
+  it('restores trashed messages through the restore action', async () => {
+    const view = await mount()
+    act(() => useEmailStore.setState({ selectedIds: new Set(['m1', 'm2']) }))
+    const transfer = dataTransfer()
+    fireDrag(messageRow(), 'dragstart', transfer)
+    fireDrag(folderRow('trash'), 'drop', transfer)
+    await settle()
+
+    expect(lastToast().title).toBe(t('email.undo.trashed_other', { count: 2 }))
+
+    await act(async () => { lastToast().action!.run() })
+    await settle()
+
+    expect(api.email.batchEmails).toHaveBeenLastCalledWith('a1', { ids: ['m1', 'm2'], action: 'restore' })
+    view.unmount()
+  })
+})
+
 describe('dragging folders', () => {
   it('keeps system folders fixed and makes custom folders draggable', async () => {
     const view = await mount()

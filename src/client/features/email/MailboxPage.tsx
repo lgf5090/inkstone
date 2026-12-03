@@ -28,7 +28,7 @@ import { t } from '../../lib/i18n'
 import { navigateToAddress, navigateToPath, usePathname } from '../../lib/app-history'
 import { useBreakpoint } from '../../lib/hooks'
 import { fullTime } from '../../lib/time'
-import { DEFAULT_LAYOUT, PANEL_WIDTHS, useUi } from '../../store/ui'
+import { DEFAULT_LAYOUT, PANEL_WIDTHS, toastWithUndo, useUi } from '../../store/ui'
 import { Resizer } from '../shell/Resizer'
 import { useAssistant } from '../chat/assistant-store'
 import { AssistantDock } from '../chat/AssistantDock'
@@ -94,6 +94,9 @@ const EMAIL_WRITE_TOOLS = new Set([
 ])
 
 const NAV_RAIL_WIDTH = 48
+
+/** How long the archive/trash/move toast keeps the inverse action available. */
+const UNDO_TOAST_MS = 6000
 const SCHEDULE_HISTORY_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 
 function localDateTimeValue(date: Date): string {
@@ -164,7 +167,6 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
   const batchEmails = useEmailStore((state) => state.batchEmails)
   const setRead = useEmailStore((state) => state.setRead)
   const toggleStar = useEmailStore((state) => state.toggleStar)
-  const moveMessage = useEmailStore((state) => state.moveMessage)
   const deleteMessage = useEmailStore((state) => state.deleteMessage)
   const snoozeMessage = useEmailStore((state) => state.snoozeMessage)
   const retrySend = useEmailStore((state) => state.retrySend)
@@ -578,12 +580,71 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
     }
   }
 
+  /** Where each message sits right now, so an undo can put it back rather than guess a folder. */
+  const foldersById = (ids: readonly string[]): Map<string, string[]> => {
+    const sources = new Map<string, string[]>()
+    for (const id of ids) {
+      const row = messages.find((entry) => entry.id === id)
+        ?? thread.find((entry) => entry.id === id)
+        ?? (selectedMessage?.id === id ? selectedMessage : null)
+      const source = row?.folderId ?? folderId ?? 'inbox'
+      const group = sources.get(source) ?? []
+      group.push(id)
+      sources.set(source, group)
+    }
+    return sources
+  }
+
+  const undoMove = async (
+    action: 'archive' | 'trash' | 'move',
+    sources: Map<string, string[]>,
+  ): Promise<void> => {
+    let failed = false
+    if (action === 'trash') {
+      // The server recorded the folder each message left, so restore is its decision, not ours.
+      failed = !(await batchEmails(account.id, 'restore', undefined, [...sources.values()].flat()))
+    } else {
+      for (const [sourceFolder, group] of sources) {
+        const restored = await batchEmails(account.id, 'move', sourceFolder, group)
+        if (!restored) failed = true
+      }
+    }
+    useUi.getState().toast({
+      title: t(failed ? 'email.undo.failed' : 'email.undo.restored'),
+      tone: failed ? 'danger' : 'success',
+    })
+  }
+
+  /**
+   * Moves messages and offers to take the move back. Undo is another batch call with the inverse
+   * action, so "restored" means exactly what the server says it means.
+   */
+  const moveWithUndo = async (
+    action: 'archive' | 'trash' | 'move',
+    ids: readonly string[],
+    targetFolderId?: string,
+  ): Promise<boolean> => {
+    const unique = [...new Set(ids)]
+    if (unique.length === 0) return false
+    const sources = foldersById(unique)
+    const moved = await batchEmails(account.id, action, action === 'move' ? targetFolderId : undefined, unique)
+    if (!moved) return false
+    const count = unique.length
+    const key = action === 'archive'
+      ? count === 1 ? 'email.undo.archived_one' : 'email.undo.archived_other'
+      : action === 'trash'
+        ? count === 1 ? 'email.undo.trashed_one' : 'email.undo.trashed_other'
+        : count === 1 ? 'email.undo.moved_one' : 'email.undo.moved_other'
+    toastWithUndo(t(key, { count }), () => { void undoMove(action, sources) }, { duration: UNDO_TOAST_MS })
+    return true
+  }
+
   const moveTo = (summary: EmailSummary, folderIdTo: string): void => {
-    void moveMessage(account.id, summary.id, folderIdTo)
+    void moveWithUndo('move', [summary.id], folderIdTo)
   }
 
   const archive = (summary: EmailSummary): void => {
-    moveTo(summary, 'archive')
+    void moveWithUndo('archive', [summary.id])
   }
 
   const selectMessage = (summary: EmailSummary, modifiers: { shiftKey: boolean }): void => {
@@ -595,8 +656,12 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
     selectAll(messages.map((message) => message.id), selected)
   }
 
-  const runBatch = (action: EmailBatchAction, folderIdTo?: string): Promise<boolean> =>
-    batchEmails(account.id, action, folderIdTo)
+  const runBatch = (action: EmailBatchAction, folderIdTo?: string): Promise<boolean> => {
+    if (action === 'archive' || action === 'trash' || action === 'move') {
+      return moveWithUndo(action, [...selectedIds], folderIdTo)
+    }
+    return batchEmails(account.id, action, folderIdTo)
+  }
 
   const tagMessage = async (summary: EmailSummary, tag: EmailTag): Promise<void> => {
     try {
@@ -613,12 +678,12 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
       useUi.getState().toast({ title: t('email.drag.reject'), tone: 'danger' })
       return
     }
-    const action: EmailBatchAction = targetFolderId === 'trash'
+    const action: 'archive' | 'trash' | 'move' = targetFolderId === 'trash'
       ? 'trash'
       : targetFolderId === 'archive'
         ? 'archive'
         : 'move'
-    const moved = await batchEmails(account.id, action, action === 'move' ? targetFolderId : undefined, ids)
+    const moved = await moveWithUndo(action, ids, targetFolderId)
     if (!moved) {
       useUi.getState().toast({
         title: t('email.toast.failed'),

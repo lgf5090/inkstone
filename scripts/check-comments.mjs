@@ -7446,6 +7446,10 @@ const allowed = new Map([
   ]],
   ["src/client/features/email/MailboxPage.tsx", [
     "/** Drops an operator into the search field and puts the caret where the value goes. */",
+    "/** How long the archive/trash/move toast keeps the inverse action available. */",
+    "/** Where each message sits right now, so an undo can put it back rather than guess a folder. */",
+    "// The server recorded the folder each message left, so restore is its decision, not ours.",
+    "/**\n   * Moves messages and offers to take the move back. Undo is another batch call with the inverse\n   * action, so \"restored\" means exactly what the server says it means.\n   */",
   ]],
   ["src/client/features/email/MessageList.tsx", [
     "/** Where the reader had scrolled to, per folder/search page, across pane remounts. */",
