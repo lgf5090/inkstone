@@ -12,6 +12,16 @@ const MIN_HEIGHT = 96
 const MAX_HEIGHT = 20_000
 const HTML_TAG = /<[a-z][\s\S]*>/i
 const REMOTE_IMAGE_SRC_RE = /<img\b[^>]*\bsrc\s*=\s*["'](?:https?:)?\/\//i
+const REMOTE_IMG_TAG_RE = /(<img\b[^>]*?\bsrc\s*=\s*)(["'])(https?:\/\/[^"']+)\2/gi
+const IMAGE_PROXY_PATH = '/api/email/images?url='
+
+/** Send a remote image through this deployment so the sender never learns the reader's address. */
+function proxyRemoteImages(html: string): string {
+  return html.replace(
+    REMOTE_IMG_TAG_RE,
+    (_match, prefix: string, quote: string, url: string) => `${prefix}${quote}${IMAGE_PROXY_PATH}${encodeURIComponent(url)}${quote}`,
+  )
+}
 
 export interface EmailReadingTheme {
   dark: boolean
@@ -119,8 +129,9 @@ export function buildEmailDocument(
   options: { loadRemoteImages?: boolean } = {},
 ): string {
   const source = HTML_TAG.test(body) ? body : textToEmailHtml(body)
-  const content = sanitizeEmailHtml(rewriteEmailCidSources(source, attachments)) || `<p>${t('email.detail.empty_body')}</p>`
-  const imageSources = options.loadRemoteImages ? '* data: blob:' : "'self' data: blob:"
+  const rewritten = rewriteEmailCidSources(source, attachments)
+  const content = sanitizeEmailHtml(options.loadRemoteImages ? proxyRemoteImages(rewritten) : rewritten) || `<p>${t('email.detail.empty_body')}</p>`
+  const imageSources = "'self' data: blob:"
   return [
     '<!doctype html><html><head><meta charset="utf-8">',
     '<meta name="referrer" content="no-referrer">',
@@ -139,14 +150,16 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;')
 }
 
-export function EmailFrame({ body, attachments, subject }: {
+export function EmailFrame({ body, attachments, subject, trustRemoteImages = false, onTrustSender }: {
   body: string
   attachments: readonly EmailAttachment[]
   subject: string
+  trustRemoteImages?: boolean
+  onTrustSender?: () => void
 }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const [height, setHeight] = useState(MIN_HEIGHT)
-  const [loadRemoteImages, setLoadRemoteImages] = useState(false)
+  const [loadRemoteImages, setLoadRemoteImages] = useState(trustRemoteImages)
   const dark = useThemeDark()
   const appearance = useSession((state) => state.settings.appearance)
   const hasRemoteImages = useMemo(
@@ -159,8 +172,8 @@ export function EmailFrame({ body, attachments, subject }: {
   )
 
   useEffect(() => {
-    setLoadRemoteImages(false)
-  }, [body, attachments])
+    setLoadRemoteImages(trustRemoteImages)
+  }, [body, attachments, trustRemoteImages])
 
   useEffect(() => {
     setHeight(MIN_HEIGHT)
@@ -215,9 +228,16 @@ export function EmailFrame({ body, attachments, subject }: {
       {hasRemoteImages && !loadRemoteImages && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3 py-2 text-[length:var(--text-12)] text-[var(--text-secondary)]">
           <span>{t('email.detail.remote_images_blocked')}</span>
-          <Button size="sm" variant="secondary" onClick={() => setLoadRemoteImages(true)}>
-            {t('email.detail.load_remote_images')}
-          </Button>
+          <span className="flex items-center gap-1.5">
+            {onTrustSender && (
+              <Button size="sm" variant="ghost" onClick={onTrustSender}>
+                {t('email.detail.trust_sender')}
+              </Button>
+            )}
+            <Button size="sm" variant="secondary" onClick={() => setLoadRemoteImages(true)}>
+              {t('email.detail.load_remote_images')}
+            </Button>
+          </span>
         </div>
       )}
       <iframe

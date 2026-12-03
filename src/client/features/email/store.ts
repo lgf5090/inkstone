@@ -11,7 +11,7 @@ import type {
   EmailSummary,
   EmailTag,
 } from '@shared/email/model'
-import { EMAIL_PAGE_SIZE } from '@shared/email/model'
+import { EMAIL_PAGE_SIZE, EMAIL_REMOTE_IMAGE_SENDERS_MAX, normalizeEmailRemoteImages } from '@shared/email/model'
 import { emailSearchParams, parseEmailSearchQuery } from '@shared/email/search'
 import type { EmailSavedSearch } from '@shared/email/searches'
 import type { EmailContact, EmailGroupWithMembers } from '@shared/email/contacts'
@@ -169,6 +169,8 @@ interface EmailState {
   loadAccounts: () => Promise<void>
   createAccount: (input: { localPart: string; domain: string; displayName?: string }) => Promise<EmailAccount>
   updateAccount: (accountId: string, input: { displayName?: string; settings: EmailAccountSettings; expectedUpdatedAt?: number }) => Promise<EmailAccount>
+  trustRemoteImages: (accountId: string, sender: string) => Promise<boolean>
+  clearTrustedImageSenders: (accountId: string) => Promise<boolean>
   deleteAccount: (accountId: string) => Promise<void>
 
   loadFolders: (accountId: string, options?: { silent?: boolean }) => Promise<void>
@@ -395,6 +397,42 @@ export const useEmailStore = create<EmailState>((set, get) => ({
       accounts: state.accounts.map((account) => account.id === updated.id ? updated : account),
     }))
     return updated
+  },
+
+  trustRemoteImages: async (accountId, sender) => {
+    const account = get().accounts.find((entry) => entry.id === accountId)
+    const address = sender.trim().toLowerCase()
+    if (!account || !address) return false
+    const current = normalizeEmailRemoteImages(account.settings)
+    if (current.senders.includes(address)) return true
+    try {
+      await get().updateAccount(accountId, {
+        settings: {
+          ...account.settings,
+          remoteImages: { senders: [...current.senders, address].slice(0, EMAIL_REMOTE_IMAGE_SENDERS_MAX) },
+        },
+        expectedUpdatedAt: Date.parse(account.updatedAt),
+      })
+      return true
+    } catch (reason) {
+      set({ actionError: emailErrorText(reason) })
+      return false
+    }
+  },
+
+  clearTrustedImageSenders: async (accountId) => {
+    const account = get().accounts.find((entry) => entry.id === accountId)
+    if (!account) return false
+    try {
+      await get().updateAccount(accountId, {
+        settings: { ...account.settings, remoteImages: { senders: [] } },
+        expectedUpdatedAt: Date.parse(account.updatedAt),
+      })
+      return true
+    } catch (reason) {
+      set({ actionError: emailErrorText(reason) })
+      return false
+    }
   },
 
   deleteAccount: async (accountId) => {

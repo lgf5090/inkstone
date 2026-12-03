@@ -1,5 +1,6 @@
 import {
   EMAIL_ACCOUNT_SETTINGS_MAX_BYTES,
+  EMAIL_REMOTE_IMAGE_SENDERS_MAX,
   EMAIL_SIGNATURE_NAME_MAX_CHARS,
   EMAIL_SIGNATURE_TEXT_MAX_CHARS,
   EMAIL_SIGNATURES_MAX,
@@ -170,6 +171,23 @@ export function settingsFrom(value: unknown): EmailAccountSettings {
   }
   if (raw.vacation !== undefined) {
     settings.vacation = vacationFrom(raw.vacation)
+  }
+  if (raw.remoteImages !== undefined) {
+    if (!raw.remoteImages || typeof raw.remoteImages !== 'object' || Array.isArray(raw.remoteImages)) {
+      throw new ApiError(400, 'email_settings_invalid', 'The remote image setting is not valid')
+    }
+    const remote = raw.remoteImages as Record<string, unknown>
+    if (!Array.isArray(remote.senders) || remote.senders.length > EMAIL_REMOTE_IMAGE_SENDERS_MAX) {
+      throw new ApiError(400, 'email_settings_invalid', 'The trusted image senders are not valid')
+    }
+    const senders: string[] = []
+    for (const entry of remote.senders) {
+      if (typeof entry !== 'string') throw new ApiError(400, 'email_settings_invalid', 'The trusted image senders are not valid')
+      const address = entry.trim().toLowerCase()
+      if (!isValidEmailAddress(address)) throw new ApiError(400, 'email_settings_invalid', 'The trusted image senders are not valid')
+      if (!senders.includes(address)) senders.push(address)
+    }
+    settings.remoteImages = { senders }
   }
   const encoded = JSON.stringify(settings)
   if (encoded.length > EMAIL_ACCOUNT_SETTINGS_MAX_BYTES) throw new ApiError(400, 'email_settings_invalid', 'The mailbox settings are too large')

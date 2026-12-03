@@ -1,6 +1,7 @@
 import { lazy, Suspense, useId, useMemo } from 'react'
 import { ChevronDown, ChevronUp, MailX, Send } from 'lucide-react'
 import type { EmailMessage } from '@shared/email/model'
+import { normalizeEmailRemoteImages, type EmailRemoteImageSettings } from '@shared/email/model'
 import { emailUnsubscribeAction } from '@shared/email/unsubscribe'
 import { Badge, Button } from '../../components/primitives'
 import { t } from '../../lib/i18n'
@@ -8,16 +9,18 @@ import { AttachmentList } from './AttachmentList'
 import { EmailAuthenticationBadge } from './EmailAuthenticationBadge'
 import { EmailFrame } from './EmailFrame'
 import { emailMarkdownSource } from './markdown-reading'
-import { senderLabel, messageFullDate, messageSnippet } from './format'
+import { senderLabel, messageFullDate, messageSnippet, emailAddresses } from './format'
 
 const EmailMarkdownBody = lazy(() => import('./EmailMarkdownBody').then((module) => ({ default: module.EmailMarkdownBody })))
 
-export function ThreadMessage({ message, expanded, onToggle, busy = false, markdown = false, onSendDraft, onEditDraft, onDiscardDraft }: {
+export function ThreadMessage({ message, expanded, onToggle, busy = false, markdown = false, remoteImages, onTrustRemoteImages, onSendDraft, onEditDraft, onDiscardDraft }: {
   message: EmailMessage
   expanded: boolean
   onToggle: () => void
   busy?: boolean
   markdown?: boolean
+  remoteImages?: EmailRemoteImageSettings
+  onTrustRemoteImages?: (address: string) => void
   onSendDraft?: (message: EmailMessage) => void
   onEditDraft?: (message: EmailMessage) => void
   onDiscardDraft?: (message: EmailMessage) => void
@@ -25,6 +28,9 @@ export function ThreadMessage({ message, expanded, onToggle, busy = false, markd
   const bodyId = useId()
   const markdownSource = useMemo(() => markdown ? emailMarkdownSource(message.body) : null, [markdown, message.body])
   const unsubscribe = useMemo(() => emailUnsubscribeAction(message.rawHeaders), [message.rawHeaders])
+  const senderAddress = emailAddresses(message.sender)[0] ?? ''
+  const trustedSender = senderAddress !== ''
+    && normalizeEmailRemoteImages({ remoteImages }).senders.includes(senderAddress.toLowerCase())
   return (
     <article className="border-b border-[var(--border-subtle)] last:border-b-0">
       <h3 className="m-0 flex items-start gap-2 px-4 py-3">
@@ -103,7 +109,17 @@ export function ThreadMessage({ message, expanded, onToggle, busy = false, markd
                   </Suspense>
                 </div>
               )
-            : <EmailFrame body={message.body} attachments={message.attachments} subject={message.subject} />}
+            : (
+                <EmailFrame
+                  body={message.body}
+                  attachments={message.attachments}
+                  subject={message.subject}
+                  trustRemoteImages={trustedSender}
+                  onTrustSender={onTrustRemoteImages && senderAddress
+                    ? () => onTrustRemoteImages(senderAddress)
+                    : undefined}
+                />
+              )}
         </div>
         <AttachmentList attachments={message.attachments} label={t('email.detail.attachments', { subject: message.subject })} />
         {message.folderId === 'draft' && (

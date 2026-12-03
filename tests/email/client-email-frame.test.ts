@@ -65,7 +65,7 @@ describe('the email reading frame', () => {
     expect(doc).toContain('background:#1b1d1f')
   })
 
-  it('blocks remote images until the reader explicitly loads them', () => {
+  it('blocks remote images until the reader explicitly loads them through the proxy', () => {
     view = renderElement(createElement(EmailFrame, {
       body: '<img src="https://images.example.com/pixel.png" alt="pixel">',
       attachments: [],
@@ -73,10 +73,25 @@ describe('the email reading frame', () => {
     }))
     expect(documentOf()).toContain("img-src 'self' data: blob:")
     expect(documentOf()).not.toContain('img-src *')
+    expect(documentOf()).not.toContain('/api/email/images?url=')
     const button = view.container.querySelector('button')
     expect(button).not.toBeNull()
     act(() => { button!.click() })
-    expect(documentOf()).toContain('img-src * data: blob:')
+    const doc = documentOf()
+    expect(doc).toContain('/api/email/images?url=')
+    expect(doc).toContain(encodeURIComponent('https://images.example.com/pixel.png'))
+    expect(doc).toContain("img-src 'self' data: blob:")
+  })
+
+  it('loads remote images without asking for a sender the reader trusts', () => {
+    view = renderElement(createElement(EmailFrame, {
+      body: '<img src="https://images.example.com/pixel.png" alt="pixel">',
+      attachments: [],
+      subject: 'Trusted sender',
+      trustRemoteImages: true,
+    }))
+    expect(documentOf()).toContain('/api/email/images?url=')
+    expect(view.container.querySelector('button')).toBeNull()
   })
 
   it('ignores delayed measurements after the frame document is torn down', () => {

@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import { escapeEmailHtml, stripEmailHtmlToText, textToEmailHtml } from '@shared/email/format'
 import type { EmailAccount, EmailFolder, EmailMessage } from '@shared/email/model'
+import { normalizeEmailRemoteImages } from '@shared/email/model'
 import { Button, Badge, IconButton } from '../../components/primitives'
 import { Empty, LoadingBlock } from '../../components/feedback'
 import { Menu, MenuSubmenuList, Tooltip, confirm, type MenuItem } from '../../components/overlay'
@@ -652,6 +653,8 @@ export function MessagePane({
             expanded={expanded.has(message.id)}
             busy={busy}
             markdown={markdownOn}
+            remoteImages={normalizeEmailRemoteImages(account.settings)}
+            onTrustRemoteImages={(address) => { void useEmailStore.getState().trustRemoteImages(account.id, address) }}
             onToggle={() => toggle(message.id)}
             onSendDraft={(draft) => { void sendThreadDraft(draft) }}
             onEditDraft={(draft) => onEditDraft(draft.id)}

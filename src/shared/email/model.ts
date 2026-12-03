@@ -30,6 +30,7 @@ export const EMAIL_SCHEDULE_RETRY_MS = 5 * 60 * 1000
 export const EMAIL_SCHEDULE_LEASE_MS = 10 * 60 * 1000
 export const EMAIL_SCHEDULE_OPERATION_MAX_CHARS = 200
 export const EMAIL_SIGNATURES_MAX = 8
+export const EMAIL_REMOTE_IMAGE_SENDERS_MAX = 100
 export const EMAIL_SIGNATURE_NAME_MAX_CHARS = 60
 export const EMAIL_SIGNATURE_TEXT_MAX_CHARS = 4000
 export const EMAIL_LEGACY_SIGNATURE_ID = 'legacy'
@@ -131,6 +132,11 @@ export interface EmailVacationSettings {
   body: string
 }
 
+export interface EmailRemoteImageSettings {
+  /** Senders whose remote images load without asking again. */
+  senders: string[]
+}
+
 export interface EmailAccountSettings {
   signature?: EmailSignatureSettings
   signatures?: EmailSignature[]
@@ -140,6 +146,19 @@ export interface EmailAccountSettings {
   vacation?: EmailVacationSettings
   focusedInbox?: boolean
   replyTo?: string
+  remoteImages?: EmailRemoteImageSettings
+}
+
+export function normalizeEmailRemoteImages(settings?: EmailAccountSettings | null): EmailRemoteImageSettings {
+  const stored = settings?.remoteImages
+  const senders = Array.isArray(stored?.senders)
+    ? [...new Set(stored.senders
+      .filter((value): value is string => typeof value === 'string')
+      .map((value) => value.trim().toLowerCase())
+      .filter(Boolean))]
+      .slice(0, EMAIL_REMOTE_IMAGE_SENDERS_MAX)
+    : []
+  return { senders }
 }
 
 export interface EmailSignatureSelection {

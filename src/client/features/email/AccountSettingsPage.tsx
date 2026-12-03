@@ -25,6 +25,7 @@ import {
   EMAIL_SIGNATURE_TEXT_MAX_CHARS,
   EMAIL_VACATION_BODY_MAX_CHARS,
   EMAIL_VACATION_SUBJECT_MAX_CHARS,
+  normalizeEmailRemoteImages,
   normalizeEmailSignatures,
   normalizeEmailVacation,
 } from '@shared/email/model'
@@ -73,6 +74,7 @@ const EMAIL_SETTINGS_SECTIONS: { id: EmailSettingsSection, labelKey: MessageKey,
 const EMAIL_SETTINGS_SEARCH: { section: EmailSettingsSection, titleKey: MessageKey }[] = [
   { section: 'account', titleKey: 'email.settings.display_name' },
   { section: 'account', titleKey: 'email.settings.reply_to' },
+  { section: 'account', titleKey: 'email.settings.remote_images' },
   { section: 'signatures', titleKey: 'email.settings.signatures' },
   { section: 'assistant', titleKey: 'email.settings.agent' },
   { section: 'autoDraft', titleKey: 'email.settings.auto_draft' },
@@ -140,9 +142,14 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
   const configStatus = useEmailStore((state) => state.configStatus)
   const loadAccounts = useEmailStore((state) => state.loadAccounts)
   const updateAccount = useEmailStore((state) => state.updateAccount)
+  const clearTrustedImageSenders = useEmailStore((state) => state.clearTrustedImageSenders)
   const deleteAccount = useEmailStore((state) => state.deleteAccount)
 
   const [displayName, setDisplayName] = useState('')
+  const trustedImageSenders = useMemo(
+    () => normalizeEmailRemoteImages(account?.settings).senders,
+    [account?.settings],
+  )
   const [replyTo, setReplyTo] = useState('')
   const [signatures, setSignatures] = useState<EmailSignature[]>([])
   const [defaultSignatureId, setDefaultSignatureId] = useState<string | null>(null)
@@ -552,6 +559,21 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
             <Field label={t('email.settings.reply_to')} hint={t('email.settings.reply_to_hint')}>
               <Input value={replyTo} onChange={(event) => setReplyTo(event.target.value)} autoComplete="off" placeholder={account.address} />
             </Field>
+            <SettingRow title={t('email.settings.remote_images')} description={t('email.settings.remote_images_hint')}>
+              <div className="flex items-center gap-2">
+                <span className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
+                  {t('email.settings.remote_images_count', { count: trustedImageSenders.length })}
+                </span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={trustedImageSenders.length === 0}
+                  onClick={() => { void clearTrustedImageSenders(account.id) }}
+                >
+                  {t('common.clear')}
+                </Button>
+              </div>
+            </SettingRow>
           </section>
 
           <section hidden={section !== 'signatures'} aria-label={t('email.settings.signatures')} className="mt-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">

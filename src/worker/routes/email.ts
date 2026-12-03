@@ -123,6 +123,70 @@ const EML_RESERVED_HEADERS = new Set<string>([
 ])
 const EMAIL_CONTENT_ID_RE = /^[A-Za-z0-9._@-]{1,128}$/
 
+const REMOTE_IMAGE_MAX_BYTES = 5 * 1024 * 1024
+const REMOTE_IMAGE_TIMEOUT_MS = 10_000
+const REMOTE_IMAGE_MAX_REDIRECTS = 3
+const REMOTE_IMAGE_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+  'image/avif',
+  'image/bmp',
+  'image/x-icon',
+  'image/vnd.microsoft.icon',
+])
+const PRIVATE_HOST_SUFFIXES = ['.localhost', '.local', '.internal', '.lan', '.home.arpa', '.localdomain']
+
+/** The remote hosts a mail body may not reach through the image proxy. */
+export function isPublicImageHost(hostname: string): boolean {
+  const host = hostname.trim().toLowerCase().replace(/\.$/, '')
+  if (!host || host === 'localhost' || host.endsWith('.localhost')) return false
+  if (host.includes(':') || host.startsWith('[')) return false
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return false
+  if (PRIVATE_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))) return false
+  return host.includes('.')
+}
+
+/** A remote image URL the proxy is allowed to fetch, or null. */
+export function publicImageUrl(value: string): URL | null {
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    return null
+  }
+  if (url.protocol !== 'https:' || url.username || url.password) return null
+  if (!isPublicImageHost(url.hostname)) return null
+  return url
+}
+
+/** Read a response body, refusing to buffer more than `cap` bytes. */
+async function readCapped(response: Response, cap: number): Promise<Uint8Array | null> {
+  if (!response.body) return new Uint8Array(0)
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    if (!value?.byteLength) continue
+    size += value.byteLength
+    if (size > cap) {
+      await reader.cancel().catch(() => undefined)
+      return null
+    }
+    chunks.push(value)
+  }
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return bytes
+}
+
 function mailboxNotFound(): ApiError {
   return new ApiError(404, 'email_account_not_found', 'Mailbox not found')
 }
@@ -1453,6 +1517,51 @@ emailRoutes.delete('/accounts/:id/drafts/:draftId/attachments/:attachmentId', as
   const remaining = await countEmailAttachments(c.env.DB, c.get('userId'), draftId)
   await emailMailbox(c.env, row.id).setHasAttachment(draftId, remaining > 0)
   return c.body(null, 204)
+})
+
+emailRoutes.get('/images', async (c) => {
+  let current = publicImageUrl(c.req.query('url') ?? '')
+  if (!current) throw ApiError.badRequest('The image address is not allowed')
+  for (let hop = 0; hop <= REMOTE_IMAGE_MAX_REDIRECTS; hop += 1) {
+    let response: Response
+    try {
+      response = await fetch(current, {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(REMOTE_IMAGE_TIMEOUT_MS),
+        headers: { Accept: 'image/*' },
+      })
+    } catch {
+      throw new ApiError(502, 'email_image_failed', 'The image could not be loaded')
+    }
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get('location')
+      if (!location || hop === REMOTE_IMAGE_MAX_REDIRECTS) break
+      const next = publicImageUrl(new URL(location, current).href)
+      if (!next) break
+      current = next
+      continue
+    }
+    if (!response.ok) throw new ApiError(502, 'email_image_failed', 'The image could not be loaded')
+    const type = (response.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? ''
+    if (!REMOTE_IMAGE_TYPES.has(type)) {
+      throw new ApiError(415, 'email_image_type', 'The remote content is not an image')
+    }
+    const declared = Number(response.headers.get('content-length') ?? '')
+    if (Number.isFinite(declared) && declared > REMOTE_IMAGE_MAX_BYTES) {
+      throw ApiError.tooLarge('The remote image is too large')
+    }
+    const body = await readCapped(response, REMOTE_IMAGE_MAX_BYTES)
+    if (!body) throw ApiError.tooLarge('The remote image is too large')
+    return new Response(body as BodyInit, {
+      headers: {
+        'Content-Type': type,
+        'Content-Length': String(body.byteLength),
+        'Cache-Control': 'private, max-age=86400',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    })
+  }
+  throw new ApiError(502, 'email_image_failed', 'The image could not be loaded')
 })
 
 emailRoutes.get('/files/:attachmentId', async (c) => {

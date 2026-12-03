@@ -2411,3 +2411,43 @@ describe('email follow-up route', () => {
     expect((await errorOf(missing)).code).toBe('email_message_not_found')
   })
 })
+
+describe('email remote image proxy', () => {
+  it('refuses plain http, private hosts and addresses without a host', async () => {
+    for (const target of [
+      'http://images.example.com/a.png',
+      'https://127.0.0.1/a.png',
+      'https://localhost/a.png',
+      'https://intranet/a.png',
+    ]) {
+      const response = await call('GET', `/images?url=${encodeURIComponent(target)}`)
+      expect(response.status, target).toBe(400)
+    }
+  })
+
+  it('streams an image through the server and rejects other content', async () => {
+    const bytes = new Uint8Array([137, 80, 78, 71])
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(bytes, {
+        status: 200,
+        headers: { 'content-type': 'image/png', 'content-length': '4' },
+      }))
+      .mockResolvedValueOnce(new Response('<html></html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+      }))
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const ok = await call('GET', `/images?url=${encodeURIComponent('https://images.example.com/a.png')}`)
+      expect(ok.status).toBe(200)
+      expect(ok.headers.get('content-type')).toBe('image/png')
+      expect(ok.headers.get('cache-control')).toBe('private, max-age=86400')
+      expect(new Uint8Array(await ok.arrayBuffer())).toEqual(bytes)
+
+      const wrong = await call('GET', `/images?url=${encodeURIComponent('https://images.example.com/a.html')}`)
+      expect(wrong.status).toBe(415)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})
