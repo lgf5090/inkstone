@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
-import { AlarmClock, Archive, Bookmark, ChevronRight, ChevronsUpDown, Clock, FileText, Flag, FolderClosed, FolderPlus, Inbox, MoreHorizontal, PanelLeft, PanelLeftClose, Palette, Pencil, Plus, Send, Trash2 } from 'lucide-react'
+import { AlarmClock, Archive, Bookmark, ChevronRight, ChevronsUpDown, Clock, FileText, Flag, FolderClosed, FolderPlus, Inbox, MoreHorizontal, PanelLeft, PanelLeftClose, Palette, Pencil, PenLine, Plus, Send, Trash2 } from 'lucide-react'
 import type { EmailFolder, EmailSystemFolder, EmailTag } from '@shared/email/model'
 import { EMAIL_SIDEBAR_FOLDERS, isEmailSystemFolder } from '@shared/email/model'
 import type { EmailSavedSearch } from '@shared/email/searches'
@@ -140,6 +140,7 @@ export function FolderSidebar({
   onRenameSearch,
   onDeleteSearch,
   onReloadSearches,
+  onCompose,
   onClose,
   onCollapse,
   accountSwitcher,
@@ -176,6 +177,7 @@ export function FolderSidebar({
   onRenameSearch: (searchId: string, name: string) => Promise<void>
   onDeleteSearch: (searchId: string) => Promise<void>
   onReloadSearches: () => Promise<void>
+  onCompose: () => void
   onClose?: () => void
   onCollapse?: () => void
   accountSwitcher?: ReactNode
@@ -349,6 +351,17 @@ export function FolderSidebar({
           </Tooltip>
         )}
       </header>
+      <div className="shrink-0 px-2 pb-1.5">
+        <Button
+          size="sm"
+          variant="primary"
+          icon={<PenLine size={14} />}
+          className="w-full justify-center"
+          onClick={onCompose}
+        >
+          {t('email.compose.title_new')}
+        </Button>
+      </div>
       <EmailSidebarTabs active={tab} onSelect={setTab} />
       <div
         id={EMAIL_SIDEBAR_PANEL_ID}

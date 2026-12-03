@@ -813,6 +813,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
       onRenameSearch={(searchId, name) => renameSearch(account.id, searchId, name)}
       onDeleteSearch={(searchId) => deleteSearch(account.id, searchId)}
       onReloadSearches={() => loadSearches(account.id)}
+      onCompose={() => compose('new')}
       onClose={() => setFolderDrawer(false)}
       onCollapse={desktop ? toggleNav : undefined}
       accountSwitcher={(

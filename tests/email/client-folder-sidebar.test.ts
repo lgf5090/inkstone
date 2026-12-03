@@ -77,6 +77,7 @@ function sidebarProps(overrides: Record<string, unknown> = {}) {
     onRenameSearch: vi.fn(async (_id: string, _name: string) => undefined),
     onDeleteSearch: vi.fn(async (_id: string) => undefined),
     onReloadSearches: vi.fn(async () => undefined),
+    onCompose: vi.fn(),
     ...overrides,
   }
 }
@@ -275,6 +276,16 @@ describe('the tabbed sidebar', () => {
     expect(savedSearchRow('Invoices')).toBeTruthy()
     openTab('folders')
     expect(treeRow(t('email.folder.inbox'))).toBeTruthy()
+    view.unmount()
+  })
+
+  it('starts a new message from the sidebar', () => {
+    const onCompose = vi.fn()
+    const view = renderElement(createElement(FolderSidebar, sidebarProps({ onCompose })))
+    const compose = [...document.querySelectorAll('button')]
+      .find((node) => node.textContent?.trim() === t('email.compose.title_new'))!
+    act(() => { compose.click() })
+    expect(onCompose).toHaveBeenCalledTimes(1)
     view.unmount()
   })
 

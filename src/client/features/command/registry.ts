@@ -8,7 +8,7 @@
  */
 import type { ComponentType } from 'react'
 import {
-  Archive, Clipboard, Columns2, Download, Eye, EyeOff, FolderPlus, Globe, ImagePlus, IndentDecrease, IndentIncrease, Keyboard, LayoutTemplate, Link2, ListTree, MoveDown, MoveUp, Palette, Pencil, Pin, Plus, Presentation, ScanSearch, Settings, Share2, Shuffle, Smile, Square, SquarePen, Sparkles, Star, Sun, Moon, Table2, Tags, Telescope, Trash2, WandSparkles, Waypoints, Webhook, ChevronsDownUp, ChevronsUpDown, Search, Zap, Activity, Compass, ListChecks, Rss, BookMarked, Brain, FolderKanban, MessageSquare, CornerDownLeft, FilePlus2, Replace, ArrowRightToLine, KeyRound, Lock, Pipette,
+  Archive, Clipboard, Columns2, Download, Eye, EyeOff, FolderPlus, Globe, ImagePlus, IndentDecrease, IndentIncrease, Keyboard, LayoutTemplate, Link2, ListTree, Mail, MoveDown, MoveUp, Palette, Pencil, PenLine, Pin, Plus, Presentation, ScanSearch, Settings, Share2, Shuffle, Smile, Square, SquarePen, Sparkles, Star, Sun, Moon, Table2, Tags, Telescope, Trash2, WandSparkles, Waypoints, Webhook, ChevronsDownUp, ChevronsUpDown, Search, Zap, Activity, Compass, ListChecks, Rss, BookMarked, Brain, FolderKanban, MessageSquare, CornerDownLeft, FilePlus2, Replace, ArrowRightToLine, KeyRound, Lock, Pipette, ContactRound,
 } from 'lucide-react'
 import type { MessageKey } from '@shared/locales/en-US'
 import { api } from '../../lib/api'
@@ -49,6 +49,8 @@ import { startDeepResearch } from '../chat/deep-research'
 import { prompt } from '../../components/overlay'
 import { useSession } from '../../store/session'
 import { useUi } from '../../store/ui'
+import { useEmailStore } from '../email/store'
+import { emailContactsPath, emailFolderPath, emailSettingsPath } from '../email/email-address'
 
 export interface AppCommand {
   id: string
@@ -701,6 +703,49 @@ export function appCommands(random: () => number = Math.random): AppCommand[] {
         icon: Pin,
         group: t("common.navigation"),
         run: () => openView('pinned'),
+    },
+    {
+        id: 'cmd-email-inbox',
+        kind: 'command',
+        label: t("email.folder.inbox"),
+        icon: Mail,
+        group: t("app.tabs.email"),
+        run: () => navigateToPath(appTab('email').path),
+    },
+    {
+        id: 'cmd-email-compose',
+        kind: 'command',
+        label: t("email.compose.title_new"),
+        icon: PenLine,
+        group: t("app.tabs.email"),
+        run: () => {
+            const email = useEmailStore.getState()
+            const account = email.accounts.find((entry) => entry.id === email.accountId) ?? email.accounts[0]
+            navigateToPath(account
+                ? `${emailFolderPath(account.id, 'inbox')}?compose=new`
+                : appTab('email').path)
+        },
+    },
+    {
+        id: 'cmd-email-settings',
+        kind: 'command',
+        label: t("email.settings.title"),
+        icon: Settings,
+        group: t("app.tabs.email"),
+        run: () => {
+            const email = useEmailStore.getState()
+            const account = email.accounts.find((entry) => entry.id === email.accountId) ?? email.accounts[0]
+            if (account) navigateToPath(emailSettingsPath(account.id))
+            else navigateToPath(appTab('email').path)
+        },
+    },
+    {
+        id: 'cmd-email-contacts',
+        kind: 'command',
+        label: t("email.contacts.title"),
+        icon: ContactRound,
+        group: t("app.tabs.email"),
+        run: () => navigateToPath(emailContactsPath()),
     },
     ...(quickAddOn
         ? [
