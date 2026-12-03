@@ -261,6 +261,7 @@ export function ComposePanel({
   const templateAnchor = useRef<HTMLButtonElement>(null)
   const signatureAnchor = useRef<HTMLButtonElement>(null)
   const saveInFlight = useRef(false)
+  const saveFailed = useRef(false)
   const autoSaveTimer = useRef<number | null>(null)
   const undoTimer = useRef<number | null>(null)
   const undoInterval = useRef<number | null>(null)
@@ -276,7 +277,16 @@ export function ComposePanel({
   const [draftConflict, setDraftConflict] = useState<DraftConflict | null>(null)
   const autoSave = useRef<(silent: boolean) => Promise<string | null>>(async () => null)
   const sent = useRef(false)
+  const discarded = useRef(false)
+  const baselineRef = useRef({ to: initial.to, cc: initial.cc, bcc: initial.bcc, subject: initial.subject, body: initial.body })
+  const threadingRef = useRef(threading)
+  const undoSecondsRef = useRef<number | null>(null)
+  const draftRef = useRef(draftId)
   const dirty = to !== baseline.to || cc !== baseline.cc || bcc !== baseline.bcc || subject !== baseline.subject || body !== baseline.body
+  baselineRef.current = baseline
+  threadingRef.current = threading
+  undoSecondsRef.current = undoSeconds
+  draftRef.current = draft
   const hasComposeContent = to.trim() !== '' || cc.trim() !== '' || bcc.trim() !== '' || subject.trim() !== '' || body.trim() !== ''
   const canAutoSave = draftReady && dirty && hasComposeContent
   const attachmentKey = attachments.map((entry) => entry.id).join(',')
@@ -351,6 +361,29 @@ export function ComposePanel({
     }
   }
 
+  /**
+   * The copy that survives this component: whichever way the editor goes away, the text the reader
+   * typed is written to this device before the DOM node is gone. A server save runs too, but it can
+   * lose the race against navigation, so the local copy is the guarantee.
+   */
+  const persistLocalDraft = (): boolean => {
+    if (discarded.current) return true
+    const fields = latestFields.current
+    const base = baselineRef.current
+    const changed = fields.to !== base.to || fields.cc !== base.cc || fields.bcc !== base.bcc
+      || fields.subject !== base.subject || fields.body !== base.body
+    const hasContent = [fields.to, fields.cc, fields.bcc, fields.subject, fields.body].some((value) => value.trim())
+    if (!hasContent) return true
+    if (!changed && !draftRef.current) return true
+    try {
+      saveEmailOfflineDraft(offlineKeyRef.current, fields, threadingRef.current)
+      return true
+    } catch (error) {
+      console.error('[inkstone] Email draft could not be kept on this device', error)
+      return false
+    }
+  }
+
   useEffect(() => {
     mounted.current = true
     return () => {
@@ -359,6 +392,8 @@ export function ComposePanel({
       clearUndoTimers()
       // The undo toast owns its queued job after this editor goes away; clearing it here would make
       // the action silently do nothing while the server still sends the message.
+      if (sent.current || discarded.current) return
+      persistLocalDraft()
     }
   }, [])
 
@@ -384,6 +419,7 @@ export function ComposePanel({
         ...(draft && draftUpdatedAt.current !== null ? { expectedUpdatedAt: draftUpdatedAt.current } : {}),
       })
       setDraft(saved.draftId)
+      saveFailed.current = false
       removeEmailOfflineDraft(offlineKeyRef.current)
       offlineKeyRef.current = `draft:${account.id}:${saved.draftId}`
       removeEmailOfflineDraft(offlineKeyRef.current)
@@ -396,6 +432,7 @@ export function ComposePanel({
       if (isOfflineFailure(reason)) {
         try {
           saveEmailOfflineDraft(offlineKeyRef.current, snapshot, threading)
+          saveFailed.current = false
           setSaveState('offline')
           setSaveError(null)
           if (!silent) toast(t('email.compose.offline_saved'))
@@ -404,6 +441,7 @@ export function ComposePanel({
             ? 'email.compose.offline_too_large'
             : 'email.compose.offline_save_failed'
           const message = t(key)
+          saveFailed.current = true
           setSaveState('error')
           setSaveError(message)
           setError(message)
@@ -415,6 +453,7 @@ export function ComposePanel({
         const server = (reason.details as { server?: DraftConflict } | undefined)?.server
         if (server) {
           conflictOpen.current = true
+          saveFailed.current = true
           setDraftConflict(server)
           setSaveState('error')
           setSaveError(t('email.compose.draft_conflict_title'))
@@ -422,6 +461,7 @@ export function ComposePanel({
         }
       }
       const message = (reason as Error).message
+      saveFailed.current = true
       setSaveState('error')
       setSaveError(message)
       if (!silent) {
@@ -683,23 +723,6 @@ export function ComposePanel({
     && customScheduleAt.getTime() > Date.now()
 
   const discard = async () => {
-    clearUndoTimers()
-    pendingSend.current = null
-    setUndoSeconds(null)
-    if (draft) {
-      try {
-        await api.email.deleteEmail(account.id, draft, true)
-      } catch (reason) {
-        toast((reason as Error).message, 'danger')
-        return
-      }
-    }
-    removeEmailOfflineDraft(offlineKeyRef.current)
-    onClose()
-  }
-
-  const close = async () => {
-    if (sending || scheduling) return
     if (dirty || draft) {
       const confirmed = await confirm({
         title: t('email.compose.unsaved_title'),
@@ -710,7 +733,42 @@ export function ComposePanel({
       })
       if (!confirmed) return
     }
-    await discard()
+    clearUndoTimers()
+    pendingSend.current = null
+    setUndoSeconds(null)
+    discarded.current = true
+    if (draft) {
+      try {
+        await api.email.deleteEmail(account.id, draft, true)
+      } catch (reason) {
+        discarded.current = false
+        toast((reason as Error).message, 'danger')
+        return
+      }
+    }
+    removeEmailOfflineDraft(offlineKeyRef.current)
+    onClose()
+  }
+
+  /**
+   * Leaving through the close button keeps the draft: the reader typed it, so the default action must
+   * not destroy it. Discarding is the explicit, confirmed action on the footer.
+   */
+  const close = async () => {
+    if (sending || scheduling) return
+    if (!dirty && !draft) {
+      removeEmailOfflineDraft(offlineKeyRef.current)
+      onClose()
+      return
+    }
+    if (dirty) {
+      const id = await saveDraft(true)
+      if (!id && saveFailed.current) {
+        setError(t('email.compose.save_failed'))
+        return
+      }
+    }
+    onClose()
   }
 
   const addFiles = async (files: FileList | null) => {

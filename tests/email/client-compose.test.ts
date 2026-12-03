@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement } from 'react'
+import { act, createElement, Fragment } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EmailAccount, EmailMessage, EmailScheduledSend, EmailSendResult } from '@shared/email/model'
 import { EMAIL_ATTACHMENT_MAX_BYTES } from '@shared/email/model'
@@ -10,6 +10,8 @@ import { renderElement, stubWideShow, type RenderedElement } from '../../src/cli
 import { t } from '../../src/client/lib/i18n'
 import { useUi } from '../../src/client/store/ui'
 import { ComposePanel } from '../../src/client/features/email/ComposePanel'
+import { readEmailOfflineDraft, removeEmailOfflineDraft } from '../../src/client/features/email/offline-outbox'
+import { ConfirmHost } from '../../src/client/components/overlay'
 import { MessagePane } from '../../src/client/features/email/MessagePane'
 import { MailboxPage } from '../../src/client/features/email/MailboxPage'
 import { useEmailStore } from '../../src/client/features/email/store'
@@ -783,6 +785,77 @@ describe('the compose panel', () => {
     const image = preview?.querySelector('img')
     expect(image?.getAttribute('src')).toBe('/api/email/files/att1')
     expect(preview?.innerHTML).not.toContain('cid:')
+    view.unmount()
+  })
+
+  it('keeps the draft when the editor is closed instead of deleting it', async () => {
+    const saveDraft = vi.spyOn(api.email, 'saveDraft').mockResolvedValue({ draftId: 'd1' })
+    const deleteEmail = vi.spyOn(api.email, 'deleteEmail').mockResolvedValue(undefined)
+    const onClose = vi.fn()
+    const view = renderElement(createElement(ComposePanel, {
+      account,
+      mode: 'new',
+      draftId: null,
+      original: null,
+      onClose,
+      onSent: vi.fn(),
+    }))
+    change(inputFor(t('email.compose.subject')), 'Keep me')
+    act(() => { ariaButton(t('common.close')).click() })
+    await flush()
+
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    expect(deleteEmail).not.toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalledTimes(1)
+    view.unmount()
+  })
+
+  it('keeps the text on this device when the editor unmounts before a save lands', async () => {
+    const key = 'new:a1:new:none'
+    removeEmailOfflineDraft(key)
+    vi.spyOn(api.email, 'saveDraft').mockResolvedValue({ draftId: 'd1' })
+    const view = renderElement(createElement(ComposePanel, {
+      account,
+      mode: 'new',
+      draftId: null,
+      original: null,
+      onClose: vi.fn(),
+      onSent: vi.fn(),
+    }))
+    change(inputFor(t('email.compose.subject')), 'Typed then left')
+    view.unmount()
+
+    expect(readEmailOfflineDraft(key)?.fields.subject).toBe('Typed then left')
+    removeEmailOfflineDraft(key)
+  })
+
+  it('asks before discarding a draft', async () => {
+    const deleteEmail = vi.spyOn(api.email, 'deleteEmail').mockResolvedValue(undefined)
+    const onClose = vi.fn()
+    const view = renderElement(createElement(Fragment, null,
+      createElement(ComposePanel, {
+        account,
+        mode: 'new',
+        draftId: null,
+        original: null,
+        onClose,
+        onSent: vi.fn(),
+      }),
+      createElement(ConfirmHost)))
+    change(inputFor(t('email.compose.subject')), 'Discard me')
+    act(() => { button(t('email.compose.discard')).click() })
+    await flush()
+
+    const dialog = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')]
+      .find((node) => node.textContent?.includes(t('email.compose.unsaved_title')))
+    expect(dialog).toBeTruthy()
+    const cancel = [...dialog!.querySelectorAll<HTMLButtonElement>('button')]
+      .find((node) => node.textContent?.trim() === t('common.cancel'))!
+    act(() => { cancel.click() })
+    await flush()
+
+    expect(deleteEmail).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
     view.unmount()
   })
 })
