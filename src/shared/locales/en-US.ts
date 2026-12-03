@@ -1100,6 +1100,7 @@ const CORE_MESSAGES = {
     "email.detail.header_to": "To",
     "email.detail.loading": "Loading message…",
     "email.detail.move": "Move to folder",
+    "email.detail.more": "More actions",
     "email.detail.no_selection": "No message selected",
     "email.detail.no_selection_hint": "Choose a message from the list to read it here.",
     "email.detail.reply": "Reply",

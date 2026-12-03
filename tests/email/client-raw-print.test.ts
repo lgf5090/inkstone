@@ -96,11 +96,27 @@ describe('the message raw actions', () => {
     const view = pane()
 
     await act(async () => {
-      buttonByLabel(t('email.raw.download')).click()
+      buttonByLabel(t('email.detail.more')).click()
+    })
+    await act(async () => {
+      const downloadItem = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+        .find((node) => node.textContent?.trim() === t('email.raw.download'))
+      downloadItem!.click()
       await Promise.resolve()
     })
 
     expect(download).toHaveBeenCalledWith('a1', 'm1')
+    view.unmount()
+  })
+
+  it('keeps low-frequency actions inside the more menu', () => {
+    const view = pane()
+    expect([...document.querySelectorAll('button')].some((node) => node.getAttribute('aria-label') === t('email.raw.print'))).toBe(false)
+    act(() => { buttonByLabel(t('email.detail.more')).click() })
+    const labels = [...document.querySelectorAll('[role="menuitem"]')].map((node) => node.textContent?.trim())
+    expect(labels).toContain(t('email.raw.print'))
+    expect(labels).toContain(t('email.raw.download'))
+    expect(labels).toContain(t('email.detail.source'))
     view.unmount()
   })
 
@@ -127,7 +143,12 @@ describe('the message raw actions', () => {
     ])
 
     await act(async () => {
-      buttonByLabel(t('email.raw.print')).click()
+      buttonByLabel(t('email.detail.more')).click()
+    })
+    await act(async () => {
+      const print = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+        .find((node) => node.textContent?.trim() === t('email.raw.print'))
+      print!.click()
     })
 
     const frame = document.querySelector<HTMLIFrameElement>('iframe[data-email-print]')

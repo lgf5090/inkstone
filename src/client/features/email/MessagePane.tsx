@@ -14,6 +14,7 @@ import {
   Mail,
   MailCheck,
   MailOpen,
+  MoreHorizontal,
   Printer,
   Reply,
   ReplyAll,
@@ -25,7 +26,7 @@ import { escapeEmailHtml, stripEmailHtmlToText, textToEmailHtml } from '@shared/
 import type { EmailAccount, EmailFolder, EmailMessage } from '@shared/email/model'
 import { Button, Badge, IconButton } from '../../components/primitives'
 import { Empty, LoadingBlock } from '../../components/feedback'
-import { Menu, Tooltip, confirm, type MenuItem } from '../../components/overlay'
+import { Menu, MenuSubmenuList, Tooltip, confirm, type MenuItem } from '../../components/overlay'
 import { api } from '../../lib/api'
 import { t } from '../../lib/i18n'
 import { useUi } from '../../store/ui'
@@ -186,13 +187,9 @@ export function MessagePane({
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [markdownOverride, setMarkdownOverride] = useState<boolean | null>(null)
   const [sourceOpen, setSourceOpen] = useState(false)
-  const [moveOpen, setMoveOpen] = useState(false)
-  const [snoozeOpen, setSnoozeOpen] = useState(false)
-  const [followUpOpen, setFollowUpOpen] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
   const [busy, setBusy] = useState(false)
-  const moveAnchor = useRef<HTMLButtonElement>(null)
-  const snoozeAnchor = useRef<HTMLButtonElement>(null)
-  const followUpAnchor = useRef<HTMLButtonElement>(null)
+  const moreAnchor = useRef<HTMLButtonElement>(null)
 
   const draftKey = thread.filter((message) => message.folderId === 'draft').map((message) => message.id).join(',')
 
@@ -290,7 +287,7 @@ export function MessagePane({
   }
 
   const moveTo = async (target: string): Promise<void> => {
-    setMoveOpen(false)
+    setMoreOpen(false)
     setBusy(true)
     const moved = await batchEmails(account.id, 'move', target, messages.map((message) => message.id))
     setBusy(false)
@@ -345,6 +342,125 @@ export function MessagePane({
     await useEmailStore.getState().refresh()
     onClosed()
   }
+
+  const canBlock = summary.folderId !== 'sent' && summary.folderId !== 'draft' && summary.folderId !== 'trash'
+  const moreItems: MenuItem[] = [
+    {
+      id: 'read',
+      label: t(summary.read ? 'email.list.mark_unread' : 'email.list.mark_read'),
+      icon: summary.read ? <Mail size={13} /> : <MailOpen size={13} />,
+      onSelect: () => { setMoreOpen(false); void setRead(account.id, summary.id, !summary.read) },
+    },
+    ...(canSnoozeMessage(summary.folderId)
+      ? [
+          {
+            id: 'important',
+            label: t(summary.important ? 'email.important.unmark' : 'email.important.mark'),
+            icon: <Flag size={13} fill={summary.important ? 'currentColor' : 'none'} />,
+            onSelect: () => { setMoreOpen(false); void toggleImportant() },
+          },
+          {
+            id: 'focused',
+            label: t(summary.focused ? 'email.focused.unmark' : 'email.focused.mark'),
+            icon: <MailCheck size={13} />,
+            onSelect: () => { setMoreOpen(false); void toggleFocused() },
+          },
+          ...(summary.threadId
+            ? [{
+                id: 'mute',
+                label: t(summary.muted ? 'email.mute.unmute' : 'email.mute.thread'),
+                icon: summary.muted ? <Bell size={13} /> : <BellOff size={13} />,
+                onSelect: () => { setMoreOpen(false); void toggleMute() },
+              }]
+            : []),
+          {
+            id: 'move',
+            label: t('email.detail.move'),
+            icon: <FolderInput size={13} />,
+            submenu: () => <MenuSubmenuList label={t('email.a11y.move_menu')} items={moveItems} />,
+          },
+          {
+            id: 'snooze',
+            label: t('email.snooze.menu'),
+            icon: <Clock size={13} />,
+            submenu: () => (
+              <MenuSubmenuList
+                label={t('email.snooze.menu')}
+                items={[
+                  ...snoozeMenuItems((until) => {
+                    setMoreOpen(false)
+                    void snooze(until)
+                  }),
+                  ...(summary.snoozedUntil
+                    ? [{
+                        id: 'unsnooze',
+                        label: t('email.snooze.cancel'),
+                        icon: <BellOff size={13} />,
+                        separatorBefore: true,
+                        onSelect: () => {
+                          setMoreOpen(false)
+                          void requestEmailUnsnooze(summary.id).then((ok) => { if (ok) onClosed() })
+                        },
+                      }]
+                    : []),
+                ]}
+              />
+            ),
+          },
+          {
+            id: 'follow-up',
+            label: t('email.followup.menu'),
+            icon: <AlarmClock size={13} />,
+            submenu: () => (
+              <MenuSubmenuList
+                label={t('email.followup.menu')}
+                items={followUpMenuItems((at) => {
+                  setMoreOpen(false)
+                  void setFollowUp(at)
+                }, Boolean(summary.followUpAt))}
+              />
+            ),
+          },
+        ]
+      : []),
+    ...(canBlock
+      ? [{
+          id: 'block-sender',
+          label: t('email.rules.block_sender'),
+          icon: <ShieldBan size={13} />,
+          separatorBefore: true,
+          onSelect: () => { setMoreOpen(false); void blockSender() },
+        }]
+      : []),
+    {
+      id: 'download',
+      label: t('email.raw.download'),
+      icon: <Download size={13} />,
+      separatorBefore: true,
+      onSelect: () => { setMoreOpen(false); void downloadEml() },
+    },
+    {
+      id: 'print',
+      label: t('email.raw.print'),
+      icon: <Printer size={13} />,
+      onSelect: () => { setMoreOpen(false); printEmailMessages(messages) },
+    },
+    {
+      id: 'source',
+      label: t('email.detail.source'),
+      icon: <Code2 size={13} />,
+      onSelect: () => { setMoreOpen(false); setSourceOpen(true) },
+    },
+    ...(markdownAvailable
+      ? [{
+          id: 'markdown',
+          label: t(markdownOn ? 'email.detail.show_plain' : 'email.detail.render_markdown'),
+          icon: <FileCode2 size={13} />,
+          checked: markdownOn,
+          onSelect: () => { setMoreOpen(false); setMarkdownOverride(!markdownOn) },
+        }]
+      : []),
+  ]
 
   const refreshAfterDraftChange = (draft: EmailMessage): void => {
     if (draft.id === summary.id) {
@@ -450,160 +566,6 @@ export function MessagePane({
             <Star size={15} fill={summary.starred ? 'currentColor' : 'none'} />
           </IconButton>
         </Tooltip>
-        <Tooltip label={summary.read ? t('email.list.mark_unread') : t('email.list.mark_read')}>
-          <IconButton
-            label={summary.read ? t('email.list.mark_unread') : t('email.list.mark_read')}
-            size="sm"
-            className={TOOLBAR_BUTTON}
-            onClick={() => { void setRead(account.id, summary.id, !summary.read) }}
-          >
-            {summary.read ? <Mail size={15} /> : <MailOpen size={15} />}
-          </IconButton>
-        </Tooltip>
-        {canSnoozeMessage(summary.folderId) && (
-          <>
-            <Tooltip label={summary.important ? t('email.important.unmark') : t('email.important.mark')}>
-              <IconButton
-                label={summary.important ? t('email.important.unmark') : t('email.important.mark')}
-                size="sm"
-                className={TOOLBAR_BUTTON}
-                active={summary.important}
-                disabled={busy}
-                onClick={() => { void toggleImportant() }}
-              >
-                <Flag size={15} fill={summary.important ? 'currentColor' : 'none'} />
-              </IconButton>
-            </Tooltip>
-            <Tooltip label={summary.focused ? t('email.focused.unmark') : t('email.focused.mark')}>
-              <IconButton
-                label={summary.focused ? t('email.focused.unmark') : t('email.focused.mark')}
-                size="sm"
-                className={TOOLBAR_BUTTON}
-                active={summary.focused}
-                disabled={busy}
-                onClick={() => { void toggleFocused() }}
-              >
-                <MailCheck size={15} />
-              </IconButton>
-            </Tooltip>
-            <Tooltip label={summary.muted ? t('email.mute.unmute') : t('email.mute.thread')}>
-              <IconButton
-                label={summary.muted ? t('email.mute.unmute') : t('email.mute.thread')}
-                size="sm"
-                className={TOOLBAR_BUTTON}
-                active={summary.muted}
-                disabled={busy || !summary.threadId}
-                onClick={() => { void toggleMute() }}
-              >
-                {summary.muted ? <Bell size={15} /> : <BellOff size={15} />}
-              </IconButton>
-            </Tooltip>
-          </>
-        )}
-        <Tooltip label={t('email.detail.move')}>
-          <IconButton
-            ref={moveAnchor}
-            label={t('email.detail.move')}
-            size="sm"
-            className={TOOLBAR_BUTTON}
-            aria-haspopup="menu"
-            aria-expanded={moveOpen}
-            disabled={busy}
-            onClick={() => setMoveOpen((open) => !open)}
-          >
-            <FolderInput size={15} />
-          </IconButton>
-        </Tooltip>
-        <Menu
-          anchor={moveAnchor}
-          open={moveOpen}
-          onClose={() => setMoveOpen(false)}
-          items={moveItems}
-          width={190}
-          label={t('email.a11y.move_menu')}
-        />
-        {canSnoozeMessage(summary.folderId) && (
-          <>
-            <Tooltip label={t('email.snooze.menu')}>
-              <IconButton
-                ref={snoozeAnchor}
-                label={t('email.snooze.menu')}
-                size="sm"
-                className={TOOLBAR_BUTTON}
-                aria-haspopup="menu"
-                aria-expanded={snoozeOpen}
-                disabled={busy}
-                onClick={() => setSnoozeOpen((open) => !open)}
-              >
-                <Clock size={15} />
-              </IconButton>
-            </Tooltip>
-            <Menu
-              anchor={snoozeAnchor}
-              open={snoozeOpen}
-              onClose={() => setSnoozeOpen(false)}
-              items={[
-                ...snoozeMenuItems((until) => {
-                  setSnoozeOpen(false)
-                  void snooze(until)
-                }),
-                ...(summary.snoozedUntil
-                  ? [{
-                      id: 'unsnooze',
-                      label: t('email.snooze.cancel'),
-                      icon: <BellOff size={13} />,
-                      separatorBefore: true,
-                      onSelect: () => {
-                        setSnoozeOpen(false)
-                        void requestEmailUnsnooze(summary.id).then((ok) => { if (ok) onClosed() })
-                      },
-                    }]
-                  : []),
-              ]}
-              width={190}
-              label={t('email.snooze.menu')}
-            />
-            <Tooltip label={t('email.followup.menu')}>
-              <IconButton
-                ref={followUpAnchor}
-                label={t('email.followup.menu')}
-                size="sm"
-                className={TOOLBAR_BUTTON}
-                aria-haspopup="menu"
-                aria-expanded={followUpOpen}
-                active={Boolean(summary.followUpAt)}
-                disabled={busy}
-                onClick={() => setFollowUpOpen((open) => !open)}
-              >
-                <AlarmClock size={15} />
-              </IconButton>
-            </Tooltip>
-            <Menu
-              anchor={followUpAnchor}
-              open={followUpOpen}
-              onClose={() => setFollowUpOpen(false)}
-              items={followUpMenuItems((at) => {
-                setFollowUpOpen(false)
-                void setFollowUp(at)
-              }, Boolean(summary.followUpAt))}
-              width={230}
-              label={t('email.followup.menu')}
-            />
-          </>
-        )}
-        {summary.folderId !== 'sent' && summary.folderId !== 'draft' && summary.folderId !== 'trash' && (
-          <Tooltip label={t('email.rules.block_sender')}>
-            <IconButton
-              label={t('email.rules.block_sender')}
-              size="sm"
-              className={TOOLBAR_BUTTON}
-              disabled={busy}
-              onClick={() => { void blockSender() }}
-            >
-              <ShieldBan size={15} />
-            </IconButton>
-          </Tooltip>
-        )}
         <Tooltip label={permanent ? t('email.detail.delete_forever') : t('email.detail.delete')}>
           <IconButton
             label={permanent ? t('email.detail.delete_forever') : t('email.detail.delete')}
@@ -615,41 +577,28 @@ export function MessagePane({
             <Trash2 size={15} />
           </IconButton>
         </Tooltip>
-        <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-[var(--border-subtle)]" />
-        <Tooltip label={t('email.raw.download')}>
+        <Tooltip label={t('email.detail.more')}>
           <IconButton
-            label={t('email.raw.download')}
+            ref={moreAnchor}
+            label={t('email.detail.more')}
             size="sm"
             className={TOOLBAR_BUTTON}
+            aria-haspopup="menu"
+            aria-expanded={moreOpen}
             disabled={busy}
-            onClick={() => { void downloadEml() }}
+            onClick={() => setMoreOpen((open) => !open)}
           >
-            <Download size={15} />
+            <MoreHorizontal size={15} />
           </IconButton>
         </Tooltip>
-        <Tooltip label={t('email.raw.print')}>
-          <IconButton label={t('email.raw.print')} size="sm" className={TOOLBAR_BUTTON} onClick={() => printEmailMessages(messages)}>
-            <Printer size={15} />
-          </IconButton>
-        </Tooltip>
-        <Tooltip label={t('email.detail.source')}>
-          <IconButton label={t('email.detail.source')} size="sm" className={TOOLBAR_BUTTON} onClick={() => setSourceOpen(true)}>
-            <Code2 size={15} />
-          </IconButton>
-        </Tooltip>
-        {markdownAvailable && (
-          <Tooltip label={markdownOn ? t('email.detail.show_plain') : t('email.detail.render_markdown')}>
-            <IconButton
-              label={markdownOn ? t('email.detail.show_plain') : t('email.detail.render_markdown')}
-              size="sm"
-              className={TOOLBAR_BUTTON}
-              active={markdownOn}
-              onClick={() => setMarkdownOverride(!markdownOn)}
-            >
-              <FileCode2 size={15} />
-            </IconButton>
-          </Tooltip>
-        )}
+        <Menu
+          anchor={moreAnchor}
+          open={moreOpen}
+          onClose={() => setMoreOpen(false)}
+          items={moreItems}
+          width={220}
+          label={t('email.detail.more')}
+        />
         </div>
         {tools && (
           <span className="flex shrink-0 items-center gap-0.5 border-l border-[var(--border-subtle)] pl-1">

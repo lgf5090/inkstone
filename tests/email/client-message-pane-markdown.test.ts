@@ -116,6 +116,7 @@ describe('markdown in the reading pane', () => {
     expect(document.body.textContent).toContain('提示')
     expect(document.querySelector('iframe')).toBeNull()
 
+    act(() => button(t('email.detail.more')).click())
     act(() => button(t('email.detail.show_plain')).click())
     await settle()
     expect(document.querySelector('.ink-prose')).toBeNull()

@@ -101,9 +101,12 @@ describe('thread operations', () => {
       onSnooze: vi.fn(),
     }))
 
-    const move = document.querySelector<HTMLButtonElement>(`button[aria-label="${t('email.detail.move')}"]`)!
+    const more = document.querySelector<HTMLButtonElement>(`button[aria-label="${t('email.detail.more')}"]`)!
+    act(() => { more.click() })
+    const move = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+      .find((node) => node.textContent?.trim() === t('email.detail.move'))!
     act(() => { move.click() })
-    const archive = [...document.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]')]
+    const archive = [...document.querySelectorAll<HTMLButtonElement>('[data-submenu-row]')]
       .find((node) => node.textContent?.trim() === t('email.folder.archive'))!
     await act(async () => { archive.click() })
 

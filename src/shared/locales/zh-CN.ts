@@ -1093,6 +1093,7 @@ const ZH_CORE_MESSAGES = {
     "email.detail.header_to": "收件人",
     "email.detail.loading": "正在加载邮件…",
     "email.detail.move": "移动到文件夹",
+    "email.detail.more": "更多操作",
     "email.detail.no_selection": "未选择邮件",
     "email.detail.no_selection_hint": "从列表中选择一封邮件在此阅读。",
     "email.detail.reply": "回复",
