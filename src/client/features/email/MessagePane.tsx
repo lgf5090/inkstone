@@ -38,7 +38,7 @@ import { emailMarkdownSource, looksLikeMarkdown } from './markdown-reading'
 import { SourceDialog } from './SourceDialog'
 import { ThreadMessage } from './ThreadMessage'
 import { ComposePanel } from './ComposePanel'
-import { canSnoozeMessage, blockSenderMessage, followUpMenuItems, requestEmailFollowUp, requestFocusedToggle, requestImportantToggle, requestThreadMute, snoozeMenuItems } from './MessageRow'
+import { canSnoozeMessage, blockSenderMessage, followUpMenuItems, requestEmailFollowUp, requestEmailUnsnooze, requestFocusedToggle, requestImportantToggle, requestThreadMute, snoozeMenuItems } from './MessageRow'
 
 const TOOLBAR_BUTTON = 'size-11 md:size-7'
 const PRINT_HTML_TAG = /<[a-z][\s\S]*>/i
@@ -542,10 +542,24 @@ export function MessagePane({
               anchor={snoozeAnchor}
               open={snoozeOpen}
               onClose={() => setSnoozeOpen(false)}
-              items={snoozeMenuItems((until) => {
-                setSnoozeOpen(false)
-                void snooze(until)
-              })}
+              items={[
+                ...snoozeMenuItems((until) => {
+                  setSnoozeOpen(false)
+                  void snooze(until)
+                }),
+                ...(summary.snoozedUntil
+                  ? [{
+                      id: 'unsnooze',
+                      label: t('email.snooze.cancel'),
+                      icon: <BellOff size={13} />,
+                      separatorBefore: true,
+                      onSelect: () => {
+                        setSnoozeOpen(false)
+                        void requestEmailUnsnooze(summary.id).then((ok) => { if (ok) onClosed() })
+                      },
+                    }]
+                  : []),
+              ]}
               width={190}
               label={t('email.snooze.menu')}
             />

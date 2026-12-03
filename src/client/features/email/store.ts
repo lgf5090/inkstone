@@ -208,6 +208,7 @@ interface EmailState {
   moveMessage: (accountId: string, messageId: string, folderId: string) => Promise<boolean>
   deleteMessage: (accountId: string, messageId: string, permanent?: boolean) => Promise<boolean>
   snoozeMessage: (accountId: string, messageId: string, until: string) => Promise<boolean>
+  unsnoozeMessage: (accountId: string, messageId: string) => Promise<boolean>
   retrySend: (accountId: string, messageId: string) => Promise<boolean>
 
   loadTrash: (accountId: string, page?: number) => Promise<void>
@@ -1212,6 +1213,18 @@ export const useEmailStore = create<EmailState>((set, get) => ({
     set({ actionError: null })
     try {
       await api.email.snoozeEmail(accountId, messageId, until)
+    } catch (reason) {
+      set({ actionError: emailErrorText(reason) })
+      return false
+    }
+    await get().refresh()
+    return true
+  },
+
+  unsnoozeMessage: async (accountId, messageId) => {
+    set({ actionError: null })
+    try {
+      await api.email.unsnoozeEmail(accountId, messageId)
     } catch (reason) {
       set({ actionError: emailErrorText(reason) })
       return false

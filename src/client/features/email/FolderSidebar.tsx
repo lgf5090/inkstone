@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
-import { AlarmClock, Archive, Bookmark, ChevronRight, ChevronsUpDown, FileText, Flag, FolderClosed, FolderPlus, Inbox, MoreHorizontal, PanelLeft, PanelLeftClose, Palette, Pencil, Plus, Send, Trash2 } from 'lucide-react'
+import { AlarmClock, Archive, Bookmark, ChevronRight, ChevronsUpDown, Clock, FileText, Flag, FolderClosed, FolderPlus, Inbox, MoreHorizontal, PanelLeft, PanelLeftClose, Palette, Pencil, Plus, Send, Trash2 } from 'lucide-react'
 import type { EmailFolder, EmailSystemFolder, EmailTag } from '@shared/email/model'
 import { EMAIL_SIDEBAR_FOLDERS, isEmailSystemFolder } from '@shared/email/model'
 import type { EmailSavedSearch } from '@shared/email/searches'
@@ -109,7 +109,7 @@ function collectParentFolderIds(nodes: readonly EmailFolderNode[]): string[] {
   return nodes.flatMap((node) => node.children.length ? [node.folder.id, ...collectParentFolderIds(node.children)] : [])
 }
 
-export type EmailSystemSearch = 'important' | 'followup'
+export type EmailSystemSearch = 'important' | 'followup' | 'snoozed'
 
 export function FolderSidebar({
   accountId,
@@ -417,6 +417,7 @@ export function FolderSidebar({
                     {([
                       { id: 'important', query: 'is:important', label: t('email.folder.important'), Icon: Flag },
                       { id: 'followup', query: 'is:followup', label: t('email.folder.follow_up'), Icon: AlarmClock },
+                      { id: 'snoozed', query: 'is:snoozed', label: t('email.folder.snoozed'), Icon: Clock },
                     ] as const).map(({ id, query, label, Icon }) => {
                       const active = activeSystemSearch === id
                       return (

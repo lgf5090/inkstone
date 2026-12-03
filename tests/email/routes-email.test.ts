@@ -2237,6 +2237,34 @@ describe('email snooze route', () => {
     expect(store.getEmail(messageId)?.snoozed_until).toBe(until)
   })
 
+  it('lists a snoozed message in the snoozed search and clears it again', async () => {
+    const messageId = newId()
+    seedMessage(messageId)
+    const until = Date.now() + 60 * 60 * 1000
+
+    expect((await call('POST', `/accounts/${accountId}/emails/${messageId}/snooze`, { until })).status).toBe(200)
+    const snoozed = await json<EmailListResponse>(await call('GET', `/accounts/${accountId}/search?is_snoozed=1`))
+    expect(snoozed.totalCount).toBe(1)
+    expect(snoozed.emails[0]?.id).toBe(messageId)
+    expect(snoozed.emails[0]?.snoozedUntil).toBe(new Date(until).toISOString())
+    expect((await json<EmailListResponse>(await call('GET', `/accounts/${accountId}/search?is_snoozed=0`))).totalCount).toBe(0)
+
+    const cleared = await call('DELETE', `/accounts/${accountId}/emails/${messageId}/snooze`)
+    expect(cleared.status).toBe(204)
+    expect(store.getEmail(messageId)?.snoozed_until).toBeNull()
+    expect((await json<EmailListResponse>(await call('GET', `/accounts/${accountId}/search?is_snoozed=1`))).totalCount).toBe(0)
+    expect((await json<EmailListResponse>(await call('GET', `/accounts/${accountId}/emails?folder=inbox`))).totalCount).toBe(1)
+  })
+
+  it('reports a missing snoozed message when clearing it', async () => {
+    expect((await call('DELETE', `/accounts/${accountId}/emails/${newId()}/snooze`)).status).toBe(404)
+    const messageId = newId()
+    seedMessage(messageId)
+    userRole = 'member'
+    expect((await call('DELETE', `/accounts/${accountId}/emails/${messageId}/snooze`)).status).toBe(403)
+    userRole = 'owner'
+  })
+
   it('accepts an epoch value and rejects past, distant and malformed times', async () => {
     const messageId = newId()
     seedMessage(messageId)

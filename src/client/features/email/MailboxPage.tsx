@@ -187,7 +187,9 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
     ? 'important' as const
     : parsedQuery?.followUp === true
       ? 'followup' as const
-      : null
+      : parsedQuery?.snoozed === true
+        ? 'snoozed' as const
+        : null
   const messageId = address.messageId
   const [searchDraft, setSearchDraft] = useState(query)
   const [folderDrawer, setFolderDrawer] = useState(false)

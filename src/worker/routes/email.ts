@@ -1026,6 +1026,7 @@ emailRoutes.get('/accounts/:id/emails', async (c) => {
   const muted = booleanQuery(c.req.query('is_muted'), 'is_muted')
   const focused = booleanQuery(c.req.query('focused'), 'focused')
   const followUp = booleanQuery(c.req.query('is_followup'), 'is_followup')
+  const snoozed = booleanQuery(c.req.query('is_snoozed'), 'is_snoozed')
   const isRead = booleanQuery(c.req.query('is_read'), 'is_read')
   let folder: string | undefined
   if (folderParam) folder = (await resolveFolder(mailbox, folderParam)).id
@@ -1040,18 +1041,20 @@ emailRoutes.get('/accounts/:id/emails', async (c) => {
     muted,
     focused,
     followUp,
+    snoozed,
     isRead,
     page,
     limit,
     sortColumn: c.req.query('sortColumn'),
     sortDirection,
   } as const
-  const filtered = important !== undefined || muted !== undefined || focused !== undefined || followUp !== undefined || isRead !== undefined
+  const filtered = important !== undefined || muted !== undefined || focused !== undefined
+    || followUp !== undefined || snoozed !== undefined || isRead !== undefined
   const grouped = threaded && Boolean(folder) && !threadId && !tag && !filtered
   const rows = grouped ? await mailbox.getThreadedEmails(options) : await mailbox.getEmails(options)
   const totalCount = grouped
     ? await mailbox.countThreadedEmails(folder!)
-    : await mailbox.countEmails({ folder, tag, threadId, important, muted, focused, followUp, isRead })
+    : await mailbox.countEmails({ folder, tag, threadId, important, muted, focused, followUp, snoozed, isRead })
   return c.json({ emails: rows.map((entry) => toSummary(entry as unknown as SummaryRow)), totalCount })
 })
 
@@ -1146,6 +1149,14 @@ emailRoutes.post('/accounts/:id/emails/:messageId/snooze', async (c) => {
     id,
     snoozedUntil: new Date(updated.snoozed_until).toISOString(),
   } satisfies EmailSnoozeResult)
+})
+
+emailRoutes.delete('/accounts/:id/emails/:messageId/snooze', async (c) => {
+  const row = await requireAccount(c, c.req.param('id') ?? '')
+  const id = messageIdParam(c.req.param('messageId') ?? '')
+  const message = await emailMailbox(c.env, row.id).clearSnooze(id)
+  if (!message) throw messageNotFound()
+  return c.body(null, 204)
 })
 
 emailRoutes.post('/accounts/:id/emails/:messageId/follow-up', async (c) => {
@@ -1271,6 +1282,7 @@ emailRoutes.get('/accounts/:id/search', async (c) => {
     muted: booleanQuery(c.req.query('is_muted'), 'is_muted'),
     focused: booleanQuery(c.req.query('is_focused'), 'is_focused'),
     followUp: booleanQuery(c.req.query('is_followup'), 'is_followup'),
+    snoozed: booleanQuery(c.req.query('is_snoozed'), 'is_snoozed'),
     hasAttachment: booleanQuery(c.req.query('has_attachment'), 'has_attachment'),
     page,
     limit,

@@ -279,6 +279,7 @@ export interface ListOptions {
   muted?: boolean
   focused?: boolean
   followUp?: boolean
+  snoozed?: boolean
   isRead?: boolean
   page?: number
   limit?: number
@@ -301,6 +302,7 @@ export interface SearchOptions {
   muted?: boolean
   focused?: boolean
   followUp?: boolean
+  snoozed?: boolean
   hasAttachment?: boolean
   page?: number
   limit?: number
@@ -388,6 +390,25 @@ function pushFlagFilters(
     clauses.push(`${column('read')} = ?`)
     bindings.push(options.isRead ? 1 : 0)
   }
+}
+
+/**
+ * A snoozed message is hidden from every ordinary view until its wake time.
+ *
+ * `snoozed: true` turns that around: it lists exactly the messages the wake cron
+ * has not reached yet, which is what the Snoozed view reads.
+ */
+function pushSnoozeFilter(
+  clauses: string[],
+  bindings: unknown[],
+  snoozed: boolean | undefined,
+  prefix = '',
+): void {
+  const column = (name: string): string => (prefix ? `${prefix}.${name}` : name)
+  clauses.push(snoozed
+    ? `${column('snoozed_until')} IS NOT NULL AND ${column('snoozed_until')} > ?`
+    : `(${column('snoozed_until')} IS NULL OR ${column('snoozed_until')} <= ?)`)
+  bindings.push(Date.now())
 }
 
 interface StoredEmailFilterConditions {
@@ -841,8 +862,9 @@ export class MailboxStore {
     const limit = Math.min(Math.max(Math.trunc(options.limit ?? EMAIL_PAGE_SIZE), 1), EMAIL_MAX_PAGE_SIZE)
     const sortColumn = SORT_COLUMNS[options.sortColumn ?? 'date'] ?? 'date'
     const direction = options.sortDirection === 'ASC' ? 'ASC' : 'DESC'
-    const clauses = ['deleted_at IS NULL', '(snoozed_until IS NULL OR snoozed_until <= ?)']
-    const bindings: unknown[] = [Date.now()]
+    const clauses = ['deleted_at IS NULL']
+    const bindings: unknown[] = []
+    pushSnoozeFilter(clauses, bindings, options.snoozed)
     if (options.folder) {
       clauses.push(`folder_id = (SELECT id FROM email_folders WHERE id = ? OR name = ? COLLATE NOCASE LIMIT 1)`)
       bindings.push(options.folder, options.folder)
@@ -867,8 +889,9 @@ export class MailboxStore {
   }
 
   countEmails(options: ListOptions = {}): number {
-    const clauses = ['deleted_at IS NULL', '(snoozed_until IS NULL OR snoozed_until <= ?)']
-    const bindings: unknown[] = [Date.now()]
+    const clauses = ['deleted_at IS NULL']
+    const bindings: unknown[] = []
+    pushSnoozeFilter(clauses, bindings, options.snoozed)
     if (options.folder) {
       clauses.push(`folder_id = (SELECT id FROM email_folders WHERE id = ? OR name = ? COLLATE NOCASE LIMIT 1)`)
       bindings.push(options.folder, options.folder)
@@ -1951,8 +1974,9 @@ export class MailboxStore {
     )) {
       return { where: '0', bindings: [] }
     }
-    const clauses = ['e.deleted_at IS NULL', '(e.snoozed_until IS NULL OR e.snoozed_until <= ?)']
-    const bindings: unknown[] = [Date.now()]
+    const clauses = ['e.deleted_at IS NULL']
+    const bindings: unknown[] = []
+    pushSnoozeFilter(clauses, bindings, options.snoozed, 'e')
     if (queryTerm) {
       clauses.push(`(e.subject LIKE ? ESCAPE '\\' OR e.body LIKE ? ESCAPE '\\' OR e.sender LIKE ? ESCAPE '\\' OR e.recipient LIKE ? ESCAPE '\\' OR e.cc LIKE ? ESCAPE '\\' OR e.bcc LIKE ? ESCAPE '\\')`)
       bindings.push(queryTerm, queryTerm, queryTerm, queryTerm, queryTerm, queryTerm)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emailAttachmentCategory, EMAIL_ATTACHMENT_CATEGORIES } from './model'
-import { parseEmailSearchQuery } from './search'
+import { emailSearchParams, parseEmailSearchQuery } from './search'
 import {
   buildEmailQuoteMarkdown,
   emailSnippet,
@@ -29,6 +29,13 @@ describe('email search parser', () => {
 
   it('treats unknown operators as text', () => {
     expect(parseEmailSearchQuery('near:here hello').query).toBe('near:here hello')
+  })
+
+  it('reads the snoozed flag and sends it as is_snoozed', () => {
+    const parsed = parseEmailSearchQuery('is:snoozed')
+    expect(parsed.snoozed).toBe(true)
+    expect(parsed.query).toBe('')
+    expect(emailSearchParams(parsed)).toEqual({ is_snoozed: 'true' })
   })
 })
 

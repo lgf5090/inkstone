@@ -1828,6 +1828,8 @@ export const api = {
         method: 'POST',
         body: { until },
       }),
+    unsnoozeEmail: (id: string, messageId: string) =>
+      request<void>(`/api/email/accounts/${id}/emails/${messageId}/snooze`, { method: 'DELETE' }),
     setFollowUp: (id: string, messageId: string, at: string | null) =>
       request<EmailMessage>(`/api/email/accounts/${id}/emails/${messageId}/follow-up`, {
         method: 'POST',

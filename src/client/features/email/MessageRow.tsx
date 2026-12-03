@@ -51,6 +51,17 @@ export async function requestEmailSnooze(messageId: string, until: string): Prom
   return ok
 }
 
+export async function requestEmailUnsnooze(messageId: string): Promise<boolean> {
+  const state = useEmailStore.getState()
+  if (!state.accountId) {
+    useUi.getState().toast({ title: t('email.toast.failed'), tone: 'danger' })
+    return false
+  }
+  const ok = await state.unsnoozeMessage(state.accountId, messageId)
+  if (ok) useUi.getState().toast({ title: t('email.snooze.cancelled'), tone: 'success' })
+  return ok
+}
+
 export function followUpMenuItems(onPick: (at: string | null) => void, active: boolean): MenuItem[] {
   return [
     ...emailFollowUpOptions().map((option) => ({
@@ -353,6 +364,14 @@ export function MessageRow({
       ),
     },
     ...(canSnoozeMessage(message.folderId) ? [snoozeItem] : []),
+    ...(message.snoozedUntil
+      ? [{
+          id: 'unsnooze',
+          label: t('email.snooze.cancel'),
+          icon: <BellOff size={13} />,
+          onSelect: () => { void requestEmailUnsnooze(message.id) },
+        }]
+      : []),
     ...(canSnoozeMessage(message.folderId)
       ? [{
           id: 'follow-up',
@@ -481,6 +500,7 @@ export function MessageRow({
             </span>
           )}
           {message.hasDraft && <Badge tone="accent">{t('email.list.draft')}</Badge>}
+          {message.snoozedUntil && <Badge tone="neutral">{t('email.snooze.badge')}</Badge>}
           {message.needsReply && <Badge tone="warning">{t('email.list.needs_reply')}</Badge>}
           {failed && <Badge tone="danger">{t('email.list.send_failed')}</Badge>}
           {message.hasAttachment && (

@@ -141,6 +141,25 @@ describe('email snooze UI', () => {
     }
   })
 
+  it('offers cancel snooze for a snoozed message and clears it', async () => {
+    const message = summary({ snoozedUntil: new Date(Date.now() + 60 * 60 * 1000).toISOString() })
+    const unsnooze = vi.spyOn(api.email, 'unsnoozeEmail').mockResolvedValue(undefined)
+    const refresh = vi.fn().mockResolvedValue(undefined)
+    useEmailStore.setState({ refresh })
+    const view = renderRow(message)
+
+    expect(document.body.textContent).toContain(t('email.snooze.badge'))
+    openContextMenu()
+    const cancel = menuItem(t('email.snooze.cancel'))
+    expect(cancel).not.toBeNull()
+    act(() => { cancel!.click() })
+
+    await vi.waitFor(() => expect(unsnooze).toHaveBeenCalledWith('a1', message.id))
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+    expect(useEmailStore.getState().actionError).toBeNull()
+    view.unmount()
+  })
+
   it('refreshes after a successful snooze and reports a failed one', async () => {
     const refresh = vi.fn().mockResolvedValue(undefined)
     useEmailStore.setState({ refresh })

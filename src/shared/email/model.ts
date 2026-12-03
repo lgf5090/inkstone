@@ -420,6 +420,7 @@ export interface EmailSearchQuery {
   important?: boolean
   muted?: boolean
   followUp?: boolean
+  snoozed?: boolean
   focused?: boolean
   hasAttachment?: boolean
   tag?: string
