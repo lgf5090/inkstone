@@ -434,6 +434,7 @@ export interface EmailSearchQuery {
   query: string
   from?: string
   to?: string
+  cc?: string
   subject?: string
   folder?: string
   isRead?: boolean

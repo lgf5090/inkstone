@@ -1,6 +1,49 @@
 import type { EmailSearchQuery } from './model'
 
-const OPERATOR_RE = /\b(from|to|subject|in|is|has|tag|before|after):(?:"([^"]*?)"|(\S+))/gi
+const OPERATOR_RE = /\b(from|to|cc|subject|in|is|has|tag|before|after):(?:"([^"]*?)"|(\S+))/gi
+
+/** How many words one query may AND together, so a pasted paragraph cannot build a huge WHERE. */
+export const EMAIL_SEARCH_MAX_TERMS = 8
+
+export interface EmailSearchTerm {
+  text: string
+  negated: boolean
+}
+
+/**
+ * Splits free text into the words a search has to match, keeping `"quoted phrases"` whole and
+ * reading a leading `-` as "must not contain". Quoted phrases may themselves be negated.
+ */
+export function parseEmailSearchTerms(input: string, maxTerms = EMAIL_SEARCH_MAX_TERMS): EmailSearchTerm[] {
+  const terms: EmailSearchTerm[] = []
+  let index = 0
+  while (index < input.length && terms.length < maxTerms) {
+    const char = input[index]!
+    if (/\s/.test(char)) {
+      index += 1
+      continue
+    }
+    let negated = false
+    if (char === '-' && index + 1 < input.length && !/\s/.test(input[index + 1]!)) {
+      negated = true
+      index += 1
+    }
+    if (input[index] === '"') {
+      const close = input.indexOf('"', index + 1)
+      const end = close === -1 ? input.length : close
+      const phrase = input.slice(index + 1, end).trim()
+      if (phrase) terms.push({ text: phrase, negated })
+      index = close === -1 ? input.length : close + 1
+      continue
+    }
+    let end = index
+    while (end < input.length && !/\s/.test(input[end]!)) end += 1
+    const word = input.slice(index, end)
+    if (word) terms.push({ text: word, negated })
+    index = end
+  }
+  return terms
+}
 
 function normalizeDate(value: string): string | undefined {
   try {
@@ -29,6 +72,9 @@ export function parseEmailSearchQuery(input: string): EmailSearchQuery {
         break
       case 'to':
         result.to = value
+        break
+      case 'cc':
+        result.cc = value
         break
       case 'subject':
         result.subject = value
@@ -92,6 +138,7 @@ export function emailSearchParams(query: EmailSearchQuery): Record<string, strin
   if (query.query) params.query = query.query
   if (query.from) params.from = query.from
   if (query.to) params.to = query.to
+  if (query.cc) params.cc = query.cc
   if (query.subject) params.subject = query.subject
   if (query.folder) params.folder = query.folder
   if (query.isRead !== undefined) params.is_read = String(query.isRead)

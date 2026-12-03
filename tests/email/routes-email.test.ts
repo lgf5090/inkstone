@@ -1292,22 +1292,64 @@ describe('email threads and search', () => {
     expect(filtered.totalCount).toBe(1)
   })
 
-  it('returns empty results for overlong LIKE terms and accepts an exact 50-byte pattern', async () => {
-    const tooLong = 'é'.repeat(25)
-    const tooLongId = newId()
-    seedMessage(tooLongId, {
-      subject: tooLong,
-      sender: tooLong,
-      recipient: tooLong,
-      cc: tooLong,
-      bcc: tooLong,
-    })
+  it('requires every word, honours -exclusions and keeps quoted phrases exact', async () => {
+    const invoice = newId()
+    seedMessage(invoice, { subject: '发票 三月', body: '<p>请下周处理</p>', date: 1_000 })
+    const reversed = newId()
+    seedMessage(reversed, { subject: '三月杂记', body: '<p>另附发票一份</p>', date: 2_000 })
+    const newsletter = newId()
+    seedMessage(newsletter, { subject: '发票 三月', body: '<p>weekly newsletter 请下周处理</p>', date: 3_000 })
 
-    for (const field of ['query', 'from', 'to', 'subject']) {
-      const params = new URLSearchParams({ [field]: tooLong })
+    const both = await json<EmailListResponse>(
+      await call('GET', `/accounts/${accountId}/search?${new URLSearchParams({ query: '发票 三月' })}`),
+    )
+    expect(new Set(both.emails.map((email) => email.id))).toEqual(new Set([invoice, newsletter, reversed]))
+    expect(both.totalCount).toBe(3)
+
+    const excluded = await json<EmailListResponse>(
+      await call('GET', `/accounts/${accountId}/search?${new URLSearchParams({ query: '发票 三月 -newsletter' })}`),
+    )
+    expect(new Set(excluded.emails.map((email) => email.id))).toEqual(new Set([invoice, reversed]))
+
+    const negatedFrom = await json<EmailListResponse>(
+      await call('GET', `/accounts/${accountId}/search?${new URLSearchParams({ query: '-alice@example.com' })}`),
+    )
+    expect(negatedFrom).toEqual({ emails: [], totalCount: 0 })
+
+    const phrase = await json<EmailListResponse>(
+      await call('GET', `/accounts/${accountId}/search?${new URLSearchParams({ query: '"发票 三月"' })}`),
+    )
+    expect(new Set(phrase.emails.map((email) => email.id))).toEqual(new Set([invoice, newsletter]))
+
+    const missingPhrase = await json<EmailListResponse>(
+      await call('GET', `/accounts/${accountId}/search?${new URLSearchParams({ query: '"三月 发票"' })}`),
+    )
+    expect(missingPhrase).toEqual({ emails: [], totalCount: 0 })
+  })
+
+  it('filters on the cc: operator', async () => {
+    const copied = newId()
+    seedMessage(copied, { cc: 'Carol <carol@example.com>', date: 2_000 })
+    seedMessage(newId(), { date: 1_000 })
+
+    const result = await json<EmailListResponse>(
+      await call('GET', `/accounts/${accountId}/search?cc=carol`),
+    )
+    expect(result.emails.map((email) => email.id)).toEqual([copied])
+    expect(result.totalCount).toBe(1)
+  })
+
+  it('truncates overlong LIKE terms instead of returning nothing', async () => {
+    const overlong = 'é'.repeat(60)
+    const id = newId()
+    seedMessage(id, { subject: overlong, sender: overlong, recipient: overlong, cc: overlong, bcc: overlong })
+
+    for (const field of ['query', 'from', 'to', 'cc', 'subject']) {
+      const params = new URLSearchParams({ [field]: overlong })
       const response = await call('GET', `/accounts/${accountId}/search?${params}`)
       expect(response.status).toBe(200)
-      expect(await json<EmailListResponse>(response)).toEqual({ emails: [], totalCount: 0 })
+      const result = await json<EmailListResponse>(response)
+      expect(result.emails.map((email) => email.id)).toEqual([id])
     }
 
     const boundary = 'ñ'.repeat(24)

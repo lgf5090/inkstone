@@ -7065,9 +7065,10 @@ const allowed = new Map([
     "// added on purpose — the three P2 entries are the assistant's own: folder summary, tag suggestions,",
     "// and deep research; the five after them are the chat's actions (`chat-*`); then Templater's four",
     "// (`cmd-templater-*`: insert, create, replace, and the cursor jump); the four that open the to-do",
-    "// app, put a note selection in it, or read today's list; the three the QR-code tool adds; and the",
     "// thirteen of the colour tool — one per view (`cmd-color-studio` … `cmd-color-settings`) plus the",
-    "// copy, the token scale and the picker.",
+    "// app, put a note selection in it, or read today's list; the three the QR-code tool adds; the",
+    "// copy, the token scale and the picker; and the four email entries (inbox, compose, settings,",
+    "// contacts).",
   ]],
   ["src/client/features/command/registry.ts", [
     "/**\n * The application commands, as data.\n *\n * The palette used to build this list inside its own component, which made the commands unreachable\n * from anywhere else — a QuickAdd macro could not say \"do what the palette entry called X does\"\n * without opening the palette. Every entry here reads what it needs from the stores when it is\n * called, so the palette, a hotkey and an automation step all run the same one implementation.\n */",
@@ -7436,6 +7437,17 @@ const allowed = new Map([
     "// editor when the reader follows a link or switches accounts during the undo window.",
     "// The queued job must start from the fields shown now, even when this draft already existed and the",
     "// autosave pause has not fired yet. Save first so scheduling does not read an older revision.",
+    "/**\n   * The copy that survives this component: whichever way the editor goes away, the text the reader\n   * typed is written to this device before the DOM node is gone. A server save runs too, but it can\n   * lose the race against navigation, so the local copy is the guarantee.\n   */",
+    "/**\n   * Leaving through the close button keeps the draft: the reader typed it, so the default action must\n   * not destroy it. Discarding is the explicit, confirmed action on the footer.\n   */",
+  ]],
+  ["src/client/features/email/EmailFrame.tsx", [
+    "/** Send a remote image through this deployment so the sender never learns the reader's address. */",
+  ]],
+  ["src/client/features/email/MailboxPage.tsx", [
+    "/** Drops an operator into the search field and puts the caret where the value goes. */",
+  ]],
+  ["src/client/features/email/MessageList.tsx", [
+    "/** Where the reader had scrolled to, per folder/search page, across pane remounts. */",
   ]],
   ["src/client/features/emoji/EmojiPicker.test.ts", [
     "/** huō-jiàn, rocket: the Han word the set carries for it. */",
@@ -33318,6 +33330,11 @@ const allowed = new Map([
   ["src/shared/email/model.ts", [
     "/** The row's write time, the token a draft save compares before it overwrites another device. */",
     "/**\n   * The `updatedAt` this save was written against.\n   *\n   * Present, the save refuses to overwrite a draft another device wrote since; absent, it is the\n   * unconditional write the agent and import paths have always made.\n   */",
+    "/** Senders whose remote images load without asking again. */",
+  ]],
+  ["src/shared/email/search.ts", [
+    "/** How many words one query may AND together, so a pasted paragraph cannot build a huge WHERE. */",
+    "/**\n * Splits free text into the words a search has to match, keeping `\"quoted phrases\"` whole and\n * reading a leading `-` as \"must not contain\". Quoted phrases may themselves be negated.\n */",
   ]],
   ["src/shared/inknote/api.ts", [
     "/** The JSON shapes crossing /api/inknote; DTOs stay free of worker and DOM types. */",
@@ -42290,6 +42307,9 @@ const allowed = new Map([
   ["src/worker/email/mailbox-store.ts", [
     "/** What one draft save did: the row it wrote, or why it wrote nothing. */",
     "/**\n   * Save a draft, optionally refusing to overwrite a newer write.\n   *\n   * The comparison happens inside the mailbox's own synchronous store, so there is no window between\n   * reading `updated_at` and the write it guards: two tabs editing the same draft cannot both pass the\n   * check. Without `expectedUpdatedAt` the save is the unconditional one the agent and import paths use.\n   */",
+    "/** The columns free text and `-word` exclusions look at, in the order their bindings are pushed. */",
+    "/**\n * Escapes a search term for `LIKE`, stopping at the byte ceiling the mailbox's SQLite enforces on a\n * pattern (`%term%`), so a pasted paragraph searches its prefix instead of failing the query.\n */",
+    "/**\n * A snoozed message is hidden from every ordinary view until its wake time.\n *\n * `snoozed: true` turns that around: it lists exactly the messages the wake cron\n * has not reached yet, which is what the Snoozed view reads.\n */",
   ]],
   ["src/worker/email/scheduled-send.ts", [
     "// The mailbox store owns both D1 and KV counters. Waiting a full reported window from this refusal",
@@ -44602,6 +44622,9 @@ const allowed = new Map([
   ["src/worker/routes/email.ts", [
     "// The reader's other tab (or another device) wrote this draft after the copy this save was",
     "// typed on. Answer with that copy so the surface can ask which text survives.",
+    "/** The remote hosts a mail body may not reach through the image proxy. */",
+    "/** A remote image URL the proxy is allowed to fetch, or null. */",
+    "/** Read a response body, refusing to buffer more than `cap` bytes. */",
   ]],
   ["src/worker/routes/excalidraw-library.ts", [
     "/**\n * Only `libraries.excalidraw.com` may be fetched, and only for a `.excalidrawlib` path. The catalog and\n * the download endpoints both run with this app's credentials from Cloudflare's edge, so an unchecked URL\n * would turn them into a general-purpose proxy for whatever host a note or a hash fragment names.\n */",

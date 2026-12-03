@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emailAttachmentCategory, EMAIL_ATTACHMENT_CATEGORIES } from './model'
-import { emailSearchParams, parseEmailSearchQuery } from './search'
+import { emailSearchParams, parseEmailSearchQuery, parseEmailSearchTerms } from './search'
 import {
   buildEmailQuoteMarkdown,
   emailSnippet,
@@ -36,6 +36,36 @@ describe('email search parser', () => {
     expect(parsed.snoozed).toBe(true)
     expect(parsed.query).toBe('')
     expect(emailSearchParams(parsed)).toEqual({ is_snoozed: 'true' })
+  })
+
+  it('parses the cc operator and forwards it as cc', () => {
+    const parsed = parseEmailSearchQuery('cc:carol@example.com invoice')
+    expect(parsed.cc).toBe('carol@example.com')
+    expect(parsed.query).toBe('invoice')
+    expect(emailSearchParams(parsed)).toEqual({ cc: 'carol@example.com', query: 'invoice' })
+  })
+})
+
+describe('email search terms', () => {
+  it('splits words, keeps quoted phrases whole and reads - as exclusion', () => {
+    expect(parseEmailSearchTerms('发票 三月 -newsletter')).toEqual([
+      { text: '发票', negated: false },
+      { text: '三月', negated: false },
+      { text: 'newsletter', negated: true },
+    ])
+    expect(parseEmailSearchTerms('"private window" -"ad slot"')).toEqual([
+      { text: 'private window', negated: false },
+      { text: 'ad slot', negated: true },
+    ])
+  })
+
+  it('ignores stray quotes and whitespace and caps the term count', () => {
+    expect(parseEmailSearchTerms('  a  "b"  ')).toEqual([
+      { text: 'a', negated: false },
+      { text: 'b', negated: false },
+    ])
+    expect(parseEmailSearchTerms('"unclosed phrase')).toEqual([{ text: 'unclosed phrase', negated: false }])
+    expect(parseEmailSearchTerms('one two three', 2)).toHaveLength(2)
   })
 })
 

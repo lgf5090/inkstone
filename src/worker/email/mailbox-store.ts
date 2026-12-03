@@ -13,6 +13,7 @@ import {
   EMAIL_SNOOZE_WAKE_BATCH,
   EMAIL_SQLITE_MAX_IDS_PER_QUERY,
 } from '@shared/email/model'
+import { parseEmailSearchTerms } from '@shared/email/search'
 import { utf8ByteLength } from '@shared/text-utils'
 import { emailSnippet, normalizeSubject } from '@shared/email/format'
 import type { EmailBatchAction, EmailFolderPatch, EmailMailboxStats, EmailTagPatch } from '@shared/email/model'
@@ -287,12 +288,23 @@ export interface ListOptions {
   sortDirection?: 'ASC' | 'DESC'
 }
 
+/** The columns free text and `-word` exclusions look at, in the order their bindings are pushed. */
+const EMAIL_SEARCH_TEXT_COLUMNS: readonly string[] = [
+  'e.subject',
+  'e.body',
+  'e.sender',
+  'e.recipient',
+  "COALESCE(e.cc, '')",
+  "COALESCE(e.bcc, '')",
+]
+
 export interface SearchOptions {
   query?: string
   folder?: string
   tag?: string
   from?: string
   to?: string
+  cc?: string
   subject?: string
   dateStart?: number
   dateEnd?: number
@@ -354,6 +366,23 @@ const STATS_DAY_COUNT = 7
 
 function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (char) => `\\${char}`)
+}
+
+/**
+ * Escapes a search term for `LIKE`, stopping at the byte ceiling the mailbox's SQLite enforces on a
+ * pattern (`%term%`), so a pasted paragraph searches its prefix instead of failing the query.
+ */
+function escapeLikeTerm(value: string, maxBytes = EMAIL_SEARCH_LIKE_MAX_BYTES - 2): string {
+  let escaped = ''
+  let bytes = 0
+  for (const char of value) {
+    const piece = escapeLike(char)
+    const size = utf8ByteLength(piece)
+    if (bytes + size > maxBytes) break
+    escaped += piece
+    bytes += size
+  }
+  return escaped
 }
 
 function chunkIds(ids: readonly string[]): string[][] {
@@ -1968,22 +1997,19 @@ export class MailboxStore {
   }
 
   private buildSearch(options: SearchOptions): { where: string; bindings: unknown[] } {
-    const like = (value: string) => `%${escapeLike(value)}%`
-    const queryTerm = options.query ? like(options.query) : null
+    const like = (value: string) => `%${escapeLikeTerm(value)}%`
     const fromTerm = options.from ? like(options.from) : null
     const toTerm = options.to ? like(options.to) : null
+    const ccTerm = options.cc ? like(options.cc) : null
     const subjectTerm = options.subject ? like(options.subject) : null
-    if ([queryTerm, fromTerm, toTerm, subjectTerm].some(
-      (term) => term !== null && utf8ByteLength(term) > EMAIL_SEARCH_LIKE_MAX_BYTES,
-    )) {
-      return { where: '0', bindings: [] }
-    }
     const clauses = ['e.deleted_at IS NULL']
     const bindings: unknown[] = []
     pushSnoozeFilter(clauses, bindings, options.snoozed, 'e')
-    if (queryTerm) {
-      clauses.push(`(e.subject LIKE ? ESCAPE '\\' OR e.body LIKE ? ESCAPE '\\' OR e.sender LIKE ? ESCAPE '\\' OR e.recipient LIKE ? ESCAPE '\\' OR e.cc LIKE ? ESCAPE '\\' OR e.bcc LIKE ? ESCAPE '\\')`)
-      bindings.push(queryTerm, queryTerm, queryTerm, queryTerm, queryTerm, queryTerm)
+    for (const term of options.query ? parseEmailSearchTerms(options.query) : []) {
+      const pattern = like(term.text)
+      const match = `(${EMAIL_SEARCH_TEXT_COLUMNS.map((column) => `${column} LIKE ? ESCAPE '\\'`).join(' OR ')})`
+      clauses.push(term.negated ? `NOT ${match}` : match)
+      for (let index = 0; index < EMAIL_SEARCH_TEXT_COLUMNS.length; index += 1) bindings.push(pattern)
     }
     if (options.folder) {
       clauses.push(`e.folder_id = (SELECT id FROM email_folders WHERE id = ? OR name = ? COLLATE NOCASE LIMIT 1)`)
@@ -2000,8 +2026,12 @@ export class MailboxStore {
       bindings.push(fromTerm)
     }
     if (toTerm) {
-      clauses.push(`(e.recipient LIKE ? ESCAPE '\\' OR e.cc LIKE ? ESCAPE '\\' OR e.bcc LIKE ? ESCAPE '\\')`)
+      clauses.push(`(e.recipient LIKE ? ESCAPE '\\' OR COALESCE(e.cc, '') LIKE ? ESCAPE '\\' OR COALESCE(e.bcc, '') LIKE ? ESCAPE '\\')`)
       bindings.push(toTerm, toTerm, toTerm)
+    }
+    if (ccTerm) {
+      clauses.push(`(COALESCE(e.cc, '') LIKE ? ESCAPE '\\' OR COALESCE(e.bcc, '') LIKE ? ESCAPE '\\')`)
+      bindings.push(ccTerm, ccTerm)
     }
     if (subjectTerm) {
       clauses.push(`e.subject LIKE ? ESCAPE '\\'`)

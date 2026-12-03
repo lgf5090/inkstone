@@ -1335,6 +1335,7 @@ emailRoutes.get('/accounts/:id/search', async (c) => {
     query: c.req.query('query')?.trim() || undefined,
     from: c.req.query('from')?.trim() || undefined,
     to: c.req.query('to')?.trim() || undefined,
+    cc: c.req.query('cc')?.trim() || undefined,
     subject: c.req.query('subject')?.trim() || undefined,
     folder,
     tag: tagQuery(c),

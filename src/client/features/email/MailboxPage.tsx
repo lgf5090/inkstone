@@ -3,6 +3,7 @@ import {
   AlignJustify,
   Bookmark,
   Bot,
+  CircleHelp,
   Clock,
   List,
   PanelLeft,
@@ -20,7 +21,7 @@ import { parseEmailSearchQuery } from '@shared/email/search'
 import { Avatar, Button, IconButton } from '../../components/primitives'
 import { Field, Input } from '../../components/form'
 import { DatePicker } from '../../components/date-picker'
-import { Drawer, Modal, Tooltip, confirm, prompt } from '../../components/overlay'
+import { Drawer, Menu, Modal, Tooltip, confirm, prompt, type MenuItem } from '../../components/overlay'
 import { api } from '../../lib/api'
 import { t } from '../../lib/i18n'
 import { navigateToAddress, navigateToPath, usePathname } from '../../lib/app-history'
@@ -194,6 +195,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
         : null
   const messageId = address.messageId
   const [searchDraft, setSearchDraft] = useState(query)
+  const [searchHelpOpen, setSearchHelpOpen] = useState(false)
   const [folderDrawer, setFolderDrawer] = useState(false)
   const [trashOpen, setTrashOpen] = useState(false)
   const [scheduledOpen, setScheduledOpen] = useState(false)
@@ -226,6 +228,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
   const loadContacts = useEmailStore((state) => state.loadContacts)
   const lastAssistantEmail = useRef<string | null>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const searchHelpRef = useRef<HTMLSpanElement>(null)
   const settingsCloseGuard = useRef<(() => Promise<boolean>) | null>(null)
 
   const emailContext = useMemo<EmailAssistantContext>(() => ({
@@ -360,6 +363,42 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
       navigateToPath(emailFolderPath(account.id, 'inbox'))
     }
   }
+
+  /** Drops an operator into the search field and puts the caret where the value goes. */
+  const insertSearchOperator = (snippet: string, caret = snippet.length): void => {
+    const separator = searchDraft && !searchDraft.endsWith(' ') ? ' ' : ''
+    const next = `${searchDraft}${separator}${snippet}`
+    setSearchDraft(next)
+    const position = next.length - snippet.length + caret
+    requestAnimationFrame(() => {
+      const input = searchInputRef.current
+      if (!input) return
+      input.focus()
+      input.setSelectionRange(position, position)
+    })
+  }
+
+  const searchHelpItems: MenuItem[] = [
+    { id: 'from', label: t('email.search.op_from'), combo: 'from:', onSelect: () => insertSearchOperator('from:') },
+    { id: 'to', label: t('email.search.op_to'), combo: 'to:', onSelect: () => insertSearchOperator('to:') },
+    { id: 'cc', label: t('email.search.op_cc'), combo: 'cc:', onSelect: () => insertSearchOperator('cc:') },
+    { id: 'subject', label: t('email.search.op_subject'), combo: 'subject:', onSelect: () => insertSearchOperator('subject:') },
+    { id: 'phrase', label: t('email.search.op_phrase'), combo: '""', onSelect: () => insertSearchOperator('""', 1) },
+    { id: 'exclude', label: t('email.search.op_exclude'), combo: '-', onSelect: () => insertSearchOperator('-') },
+    {
+      id: 'unread',
+      label: t('email.search.op_unread'),
+      combo: 'is:unread',
+      separatorBefore: true,
+      onSelect: () => insertSearchOperator('is:unread'),
+    },
+    {
+      id: 'attachment',
+      label: t('email.search.op_attachment'),
+      combo: 'has:attachment',
+      onSelect: () => insertSearchOperator('has:attachment'),
+    },
+  ]
 
   const compose = (mode: EmailComposeMode): void => {
     const base = emailFolderPath(account.id, selectedMessage?.folderId ?? folderId ?? 'inbox')
@@ -730,11 +769,38 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
                   <X size={12} />
                 </IconButton>
               )
-            : null}
+            : (
+                <span ref={searchHelpRef} className="inline-flex">
+                  <IconButton
+                    label={t('email.search.help')}
+                    size="xs"
+                    onClick={() => setSearchHelpOpen((open) => !open)}
+                  >
+                    <CircleHelp size={12} />
+                  </IconButton>
+                </span>
+              )}
           className="h-9 w-full"
         />
       </div>
     </form>
+  )
+
+  const searchHelpMenu = (
+    <Menu
+      anchor={searchHelpRef}
+      open={searchHelpOpen}
+      onClose={() => setSearchHelpOpen(false)}
+      items={searchHelpItems}
+      width={244}
+      label={t('email.search.help')}
+      headerHeight={52}
+      header={(
+        <p className="m-0 px-2.5 py-2 text-[length:var(--text-11)] leading-snug text-[var(--text-tertiary)]">
+          {t('email.search.help_hint')}
+        </p>
+      )}
+    />
   )
 
   const listToolbar = (
@@ -747,6 +813,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
         </Tooltip>
       )}
       {searchField}
+      {searchHelpMenu}
       <Tooltip label={t('email.saved_search.save_action')} side="bottom">
         <IconButton
           label={t('email.saved_search.save_action')}
