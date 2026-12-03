@@ -1,33 +1,63 @@
 import { useRef, useState } from 'react'
-import { Archive, FolderInput, Mail, MailOpen, ShieldBan, Star, Trash2, X } from 'lucide-react'
-import type { EmailBatchAction, EmailFolder } from '@shared/email/model'
+import { Archive, Clock, FolderInput, Mail, MailOpen, RotateCcw, ShieldBan, ShieldCheck, Star, Tag, Trash2, X } from 'lucide-react'
+import type { EmailBatchAction, EmailFolder, EmailTag } from '@shared/email/model'
 import { Button, IconButton, Spinner } from '../../components/primitives'
 import { Menu, confirm, useEscape, type MenuItem } from '../../components/overlay'
 import { t } from '../../lib/i18n'
-import { folderPathLabel } from './MessageRow'
+import { folderPathLabel, snoozeMenuItems } from './MessageRow'
 
 export function MessageBatchBar({
   selectedCount,
+  allImportant,
+  folderId,
   folders,
+  tags,
   onClear,
   onAction,
+  onTag,
+  onSnooze,
+  onImportant,
 }: {
   selectedCount: number
+  allImportant: boolean
+  /** The folder the list shows, so the bar offers restore in the trash and hides moves that cannot apply. */
+  folderId: string | null
   folders: readonly EmailFolder[]
+  tags: readonly EmailTag[]
   onClear: () => void
   onAction: (action: EmailBatchAction, folderId?: string) => Promise<boolean>
+  onTag: (tagId: string) => Promise<boolean>
+  onSnooze: (until: string) => Promise<boolean>
+  onImportant: (important: boolean) => Promise<boolean>
 }) {
   const [moveOpen, setMoveOpen] = useState(false)
+  const [tagOpen, setTagOpen] = useState(false)
+  const [snoozeOpen, setSnoozeOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const moveRef = useRef<HTMLButtonElement>(null)
+  const tagRef = useRef<HTMLButtonElement>(null)
+  const snoozeRef = useRef<HTMLButtonElement>(null)
   useEscape(selectedCount > 0, onClear)
   if (selectedCount === 0) return null
 
-  const run = async (action: EmailBatchAction, folderId?: string): Promise<void> => {
+  const inTrash = folderId === 'trash'
+  const inSpam = folderId === 'spam'
+
+  const run = async (action: EmailBatchAction, targetFolderId?: string): Promise<void> => {
     if (busy) return
     setBusy(true)
     try {
-      await onAction(action, folderId)
+      await onAction(action, targetFolderId)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const runOther = async (task: () => Promise<boolean>): Promise<void> => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await task()
     } finally {
       setBusy(false)
     }
@@ -58,6 +88,17 @@ export function MessageBatchBar({
           },
         }))
     : [{ id: 'empty', label: t('email.message.move_empty'), disabled: true }]
+  const tagItems: MenuItem[] = tags.length > 0
+    ? tags.map((tag) => ({
+        id: tag.id,
+        label: tag.name,
+        icon: <Tag size={13} />,
+        onSelect: () => {
+          setTagOpen(false)
+          void runOther(() => onTag(tag.id))
+        },
+      }))
+    : [{ id: 'empty', label: t('email.list.batch_tags_empty'), disabled: true }]
 
   return (
     <div
@@ -88,26 +129,77 @@ export function MessageBatchBar({
           {t('email.list.star')}
         </Button>
         <Button
-          ref={moveRef}
           size="sm"
           variant="secondary"
-          icon={<FolderInput size={13} />}
+          icon={<Star size={13} fill={allImportant ? 'currentColor' : 'none'} />}
+          disabled={busy}
+          onClick={() => { void runOther(() => onImportant(!allImportant)) }}
+        >
+          {t(allImportant ? 'email.list.unmark_important' : 'email.list.mark_important')}
+        </Button>
+        <Button
+          ref={tagRef}
+          size="sm"
+          variant="secondary"
+          icon={<Tag size={13} />}
           disabled={busy}
           aria-haspopup="menu"
-          aria-expanded={moveOpen}
-          onClick={() => setMoveOpen((open) => !open)}
+          aria-expanded={tagOpen}
+          onClick={() => setTagOpen((open) => !open)}
         >
-          {t('email.message.move_to')}
+          {t('email.list.batch_tag')}
         </Button>
-        <Button size="sm" variant="secondary" icon={<Archive size={13} />} disabled={busy} onClick={() => { void run('archive') }}>
-          {t('email.message.archive')}
+        <Button
+          ref={snoozeRef}
+          size="sm"
+          variant="secondary"
+          icon={<Clock size={13} />}
+          disabled={busy}
+          aria-haspopup="menu"
+          aria-expanded={snoozeOpen}
+          onClick={() => setSnoozeOpen((open) => !open)}
+        >
+          {t('email.snooze.menu')}
         </Button>
-        <Button size="sm" variant="secondary" icon={<ShieldBan size={13} />} disabled={busy} onClick={() => { void run('spam') }}>
-          {t('email.spam.report')}
-        </Button>
-        <Button size="sm" variant="danger" icon={<Trash2 size={13} />} disabled={busy} onClick={() => { void remove() }}>
-          {t('email.detail.delete')}
-        </Button>
+        {inTrash ? (
+          <Button size="sm" variant="secondary" icon={<RotateCcw size={13} />} disabled={busy} onClick={() => { void run('restore') }}>
+            {t('common.restore')}
+          </Button>
+        ) : (
+          <>
+            <Button
+              ref={moveRef}
+              size="sm"
+              variant="secondary"
+              icon={<FolderInput size={13} />}
+              disabled={busy}
+              aria-haspopup="menu"
+              aria-expanded={moveOpen}
+              onClick={() => setMoveOpen((open) => !open)}
+            >
+              {t('email.message.move_to')}
+            </Button>
+            {folderId !== 'archive' && (
+              <Button size="sm" variant="secondary" icon={<Archive size={13} />} disabled={busy} onClick={() => { void run('archive') }}>
+                {t('email.message.archive')}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={inSpam ? <ShieldCheck size={13} /> : <ShieldBan size={13} />}
+              disabled={busy}
+              onClick={() => { void run(inSpam ? 'notspam' : 'spam') }}
+            >
+              {inSpam ? t('email.spam.not_spam') : t('email.spam.report')}
+            </Button>
+          </>
+        )}
+        {!inTrash && (
+          <Button size="sm" variant="danger" icon={<Trash2 size={13} />} disabled={busy} onClick={() => { void remove() }}>
+            {t('email.detail.delete')}
+          </Button>
+        )}
       </div>
       <Menu
         anchor={moveRef}
@@ -117,6 +209,27 @@ export function MessageBatchBar({
         align="end"
         width={200}
         label={t('email.message.move_to')}
+      />
+      <Menu
+        anchor={tagRef}
+        open={tagOpen}
+        onClose={() => setTagOpen(false)}
+        items={tagItems}
+        align="end"
+        width={200}
+        label={t('email.list.batch_tag')}
+      />
+      <Menu
+        anchor={snoozeRef}
+        open={snoozeOpen}
+        onClose={() => setSnoozeOpen(false)}
+        items={snoozeMenuItems((until) => {
+          setSnoozeOpen(false)
+          void runOther(() => onSnooze(until))
+        })}
+        align="end"
+        width={200}
+        label={t('email.snooze.menu')}
       />
     </div>
   )

@@ -471,8 +471,19 @@ describe('the inbox preferences', () => {
     }
   }
 
-  it('asks for an ungrouped list when the conversation view is off', async () => {
-    useEmailStore.setState({ accounts: [accountWith({ threadView: false })] })
+  it('splits a cross-page batch into requests the route accepts', async () => {
+    const ids = Array.from({ length: 150 }, (_, index) => `m${index}`)
+    const batch = vi.spyOn(api.email, 'batchEmails').mockResolvedValue({ updated: 100 })
+    vi.spyOn(api.email, 'listEmails').mockResolvedValue({ emails: [], totalCount: 0 })
+
+    expect(await useEmailStore.getState().batchEmails('a1', 'read', undefined, ids)).toBe(true)
+
+    expect(batch).toHaveBeenCalledTimes(2)
+    expect(batch.mock.calls[0]?.[1].ids).toHaveLength(100)
+    expect(batch.mock.calls[1]?.[1].ids).toHaveLength(50)
+  })
+
+  it('asks for an ungrouped list when the conversation view is off', async () => {    useEmailStore.setState({ accounts: [accountWith({ threadView: false })] })
     const list = vi.spyOn(api.email, 'listEmails').mockResolvedValue({ emails: [], totalCount: 0 })
     await useEmailStore.getState().loadList('a1', 'inbox')
     expect(list.mock.calls[0]?.[1]).toMatchObject({ threaded: 'false' })

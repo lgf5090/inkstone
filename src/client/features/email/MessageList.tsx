@@ -39,6 +39,7 @@ export function MessageList({
   onOpen,
   onToggleSelect,
   onSelectAll,
+  onSelectAllMatching,
   onToggleStar,
   onToggleRead,
   onMove,
@@ -74,6 +75,8 @@ export function MessageList({
   onOpen: (message: EmailSummary) => void
   onToggleSelect: (message: EmailSummary, modifiers: { shiftKey: boolean }) => void
   onSelectAll: (selected: boolean) => void
+  /** Wired only where a cross-page selection can be fetched; the banner follows the handler. */
+  onSelectAllMatching?: () => void
   onToggleStar: (message: EmailSummary) => void
   onToggleRead: (message: EmailSummary) => void
   onMove: (message: EmailSummary, folderId: string) => void
@@ -222,6 +225,13 @@ export function MessageList({
         <p role="note" className="m-0 shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-1 text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">
           {t('email.list.filter_ungrouped')}
         </p>
+      )}
+      {allSelected && total > messages.length && onSelectAllMatching && (
+        <div className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--accent-softer)] px-3 py-1">
+          <Button size="sm" variant="ghost" onClick={onSelectAllMatching}>
+            {t('email.list.select_all_matching', { count: total })}
+          </Button>
+        </div>
       )}
       {status === 'loading' && messages.length === 0 ? (
         <LoadingBlock label={t('email.list.loading')} />

@@ -17,9 +17,10 @@ import {
 } from 'lucide-react'
 import type { EmailAccount, EmailBatchAction, EmailScheduledSend, EmailSummary, EmailTag } from '@shared/email/model'
 import { normalizeEmailInbox } from '@shared/email/model'
+import { EMAIL_MAX_PAGE_SIZE } from '@shared/email/model'
 import type { EmailContact, EmailGroupWithMembers } from '@shared/email/contacts'
 import { MAX_EMAIL_CONTEXT_SNIPPET, type EmailAssistantContext } from '@shared/email/assistant-context'
-import { parseEmailSearchQuery } from '@shared/email/search'
+import { emailSearchParams, parseEmailSearchQuery } from '@shared/email/search'
 import { Avatar, Button, IconButton } from '../../components/primitives'
 import { Field, Input } from '../../components/form'
 import { DatePicker } from '../../components/date-picker'
@@ -98,6 +99,9 @@ const NAV_RAIL_WIDTH = 48
 
 /** How long the archive/trash/move toast keeps the inverse action available. */
 const UNDO_TOAST_MS = 6000
+
+/** The ceiling a cross-page selection may reach, so one "select all" cannot fan out unbounded. */
+const CROSS_PAGE_SELECT_MAX = 500
 const SCHEDULE_HISTORY_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 
 function localDateTimeValue(date: Date): string {
@@ -672,6 +676,85 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
     }
   }
 
+  const batchTag = async (tagId: string): Promise<boolean> => {
+    const ids = [...selectedIds]
+    if (ids.length === 0) return false
+    try {
+      for (const id of ids) await api.email.attachTag(account.id, id, { tagId })
+      await loadTags(account.id, { silent: true })
+      await refresh()
+      clearSelection()
+      return true
+    } catch (error) {
+      reportEmailFailure(error)
+      return false
+    }
+  }
+
+  const batchSnooze = async (until: string): Promise<boolean> => {
+    const ids = [...selectedIds]
+    if (ids.length === 0) return false
+    let failed = false
+    for (const id of ids) {
+      if (!(await snoozeMessage(account.id, id, until))) failed = true
+    }
+    if (failed) return false
+    clearSelection()
+    useUi.getState().toast({ title: t('email.snooze.done'), tone: 'success' })
+    return true
+  }
+
+  const batchImportant = async (important: boolean): Promise<boolean> => {
+    const ids = [...selectedIds]
+    if (ids.length === 0) return false
+    try {
+      for (const id of ids) await api.email.updateEmail(account.id, id, { important })
+      await refresh()
+      clearSelection()
+      return true
+    } catch (error) {
+      reportEmailFailure(error)
+      return false
+    }
+  }
+
+  /**
+   * Adds every message the current view matches to the selection. The list only holds one page, so
+   * this reads pages until the count is reached, bounded by a ceiling the batch route can serve.
+   */
+  const selectAllMatching = async (): Promise<void> => {
+    const collected: string[] = []
+    try {
+      for (let current = 1; collected.length < CROSS_PAGE_SELECT_MAX; current += 1) {
+        const result = searchMode
+          ? await api.email.search(account.id, {
+              ...emailSearchParams(parseEmailSearchQuery(query)),
+              page: current,
+              limit: EMAIL_MAX_PAGE_SIZE,
+            })
+          : await api.email.listEmails(account.id, {
+              folder: folderId ?? 'inbox',
+              page: current,
+              limit: EMAIL_MAX_PAGE_SIZE,
+              threaded: 'false',
+            })
+        collected.push(...result.emails.map((entry) => entry.id))
+        if (result.emails.length < EMAIL_MAX_PAGE_SIZE || collected.length >= result.totalCount) break
+      }
+    } catch (error) {
+      reportEmailFailure(error)
+      return
+    }
+    const ids = [...new Set(collected)].slice(0, CROSS_PAGE_SELECT_MAX)
+    selectAll(ids, true)
+    if (collected.length > CROSS_PAGE_SELECT_MAX) {
+      useUi.getState().toast({
+        title: t('email.list.select_all_capped', { count: CROSS_PAGE_SELECT_MAX }),
+        tone: 'danger',
+      })
+    }
+  }
+
   const dropMessagesOnFolder = async (targetFolderId: string, emailIds: string[]): Promise<void> => {
     const ids = [...new Set(emailIds)]
     if (ids.length === 0) return
@@ -1065,6 +1148,7 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
       onOpen={openSummary}
       onToggleSelect={selectMessage}
       onSelectAll={selectPageMessages}
+      onSelectAllMatching={() => { void selectAllMatching() }}
       onToggleStar={(summary) => { void toggleStar(account.id, summary.id) }}
       onToggleRead={(summary) => { void setRead(account.id, summary.id, !summary.read) }}
       onMove={moveTo}
@@ -1082,9 +1166,15 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
       />
       <MessageBatchBar
         selectedCount={selectedIds.size}
+        allImportant={selectedSummaries.length > 0 && selectedSummaries.every((summary) => summary.important === true)}
+        folderId={folderId}
         folders={folders}
+        tags={tags}
         onClear={clearSelection}
         onAction={runBatch}
+        onTag={batchTag}
+        onSnooze={batchSnooze}
+        onImportant={batchImportant}
       />
     </div>
   )

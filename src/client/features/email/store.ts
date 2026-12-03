@@ -11,7 +11,7 @@ import type {
   EmailSummary,
   EmailTag,
 } from '@shared/email/model'
-import { EMAIL_PAGE_SIZE, EMAIL_REMOTE_IMAGE_SENDERS_MAX, normalizeEmailInbox, normalizeEmailRemoteImages } from '@shared/email/model'
+import { EMAIL_BATCH_MAX_MESSAGES, EMAIL_PAGE_SIZE, EMAIL_REMOTE_IMAGE_SENDERS_MAX, normalizeEmailInbox, normalizeEmailRemoteImages } from '@shared/email/model'
 import { emailSearchParams, parseEmailSearchQuery } from '@shared/email/search'
 import type { EmailSavedSearch } from '@shared/email/searches'
 import type { EmailContact, EmailGroupWithMembers } from '@shared/email/contacts'
@@ -896,7 +896,12 @@ export const useEmailStore = create<EmailState>((set, get) => ({
     if (targets.length === 0) return false
     set({ actionError: null })
     try {
-      await api.email.batchEmails(accountId, folderId ? { ids: targets, action, folderId } : { ids: targets, action })
+      // The route refuses more than EMAIL_BATCH_MAX_MESSAGES ids, so a cross-page selection travels
+      // as several requests; a failure part-way leaves the chunks already applied in place.
+      for (let offset = 0; offset < targets.length; offset += EMAIL_BATCH_MAX_MESSAGES) {
+        const chunk = targets.slice(offset, offset + EMAIL_BATCH_MAX_MESSAGES)
+        await api.email.batchEmails(accountId, folderId ? { ids: chunk, action, folderId } : { ids: chunk, action })
+      }
       set({ selectedIds: new Set<string>(), selectionAnchorId: null })
       await get().refresh()
       return true

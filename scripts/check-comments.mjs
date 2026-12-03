@@ -7451,12 +7451,22 @@ const allowed = new Map([
     "/** Where each message sits right now, so an undo can put it back rather than guess a folder. */",
     "// The server recorded the folder each message left, so restore is its decision, not ours.",
     "/**\n   * Moves messages and offers to take the move back. Undo is another batch call with the inverse\n   * action, so \"restored\" means exactly what the server says it means.\n   */",
+    "/** The ceiling a cross-page selection may reach, so one \"select all\" cannot fan out unbounded. */",
+    "/**\n   * Adds every message the current view matches to the selection. The list only holds one page, so\n   * this reads pages until the count is reached, bounded by a ceiling the batch route can serve.\n   */",
+  ]],
+  ["src/client/features/email/MessageBatchBar.tsx", [
+    "/** The folder the list shows, so the bar offers restore in the trash and hides moves that cannot apply. */",
   ]],
   ["src/client/features/email/MessageList.tsx", [
     "/** Where the reader had scrolled to, per folder/search page, across pane remounts. */",
+    "/** Wired only where a cross-page selection can be fetched; the banner follows the handler. */",
   ]],
   ["src/client/features/email/email-shortcuts.ts", [
     "/** False when the account's settings switch the mailbox shortcuts off. */",
+  ]],
+  ["src/client/features/email/store.ts", [
+    "// The route refuses more than EMAIL_BATCH_MAX_MESSAGES ids, so a cross-page selection travels",
+    "// as several requests; a failure part-way leaves the chunks already applied in place.",
   ]],
   ["src/client/features/emoji/EmojiPicker.test.ts", [
     "/** huō-jiàn, rocket: the Han word the set carries for it. */",

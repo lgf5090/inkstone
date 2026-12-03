@@ -67,16 +67,25 @@ function setupSelection(ids: string[] = ['m1', 'm2']): void {
   })
 }
 
-function Harness() {
+const onTag = vi.fn(async () => true)
+
+function Harness(props: { folderId?: string | null }) {
+  const folderId = props.folderId ?? 'inbox'
   const selectedIds = useEmailStore((state) => state.selectedIds)
   const batchEmails = useEmailStore((state) => state.batchEmails)
   const clearSelection = useEmailStore((state) => state.clearSelection)
   return createElement('div', { className: 'relative' },
     createElement(MessageBatchBar, {
       selectedCount: selectedIds.size,
+      allImportant: false,
+      folderId,
       folders,
+      tags: [{ id: 't1', name: 'work', color: null, count: 3 }],
       onClear: clearSelection,
-      onAction: (action, folderId) => batchEmails('a1', action, folderId),
+      onAction: (action, folder) => batchEmails('a1', action, folder),
+      onTag,
+      onSnooze: async () => true,
+      onImportant: async () => true,
     }),
     createElement(ConfirmHost))
 }
@@ -173,6 +182,40 @@ describe('the email batch bar', () => {
     })
     expect(useEmailStore.getState().selectedIds.size).toBe(0)
     expect(document.querySelector('[data-email-batch-bar]')).toBeNull()
+    view.unmount()
+  })
+
+  it('offers restore instead of archive and delete inside the trash', async () => {
+    setupSelection()
+    const batch = mockBatch()
+    const view = renderElement(createElement(Harness, { folderId: 'trash' }))
+
+    expect([...document.querySelectorAll('button')].some((node) => node.textContent?.trim() === t('email.detail.delete'))).toBe(false)
+    expect([...document.querySelectorAll('button')].some((node) => node.textContent?.trim() === t('email.message.archive'))).toBe(false)
+    await act(async () => {
+      buttonByText(t('common.restore')).click()
+      await Promise.resolve()
+    })
+    expect(batch).toHaveBeenCalledWith('a1', { ids: ['m1', 'm2'], action: 'restore' })
+    view.unmount()
+  })
+
+  it('tags the selection through the tag menu', async () => {
+    setupSelection()
+    mockBatch()
+    onTag.mockClear()
+    const view = renderElement(createElement(Harness))
+
+    act(() => { buttonByText(t('email.list.batch_tag')).click() })
+    const row = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+      .find((node) => node.textContent?.trim() === 'work')
+    expect(row).toBeTruthy()
+    await act(async () => {
+      row!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(onTag).toHaveBeenCalledWith('t1')
     view.unmount()
   })
 })
