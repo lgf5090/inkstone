@@ -1,11 +1,12 @@
 # Dependencies and generated output
 node_modules/
+node_modules.*/
 dist/
 coverage/
 reports/
 .vite/
 *.tsbuildinfo
-worker-configuration.d.ts
+# worker-configuration.d.ts   
 
 # Cloudflare local state and secrets
 .wrangler/
