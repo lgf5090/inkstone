@@ -1,6 +1,8 @@
 import { Hono, type Context } from 'hono'
 import { LIMITS } from '@shared/constants'
+import PostalMime from 'postal-mime'
 import {
+  EMAIL_ATTACHMENT_TOTAL_MAX_BYTES,
   EMAIL_BATCH_ACTIONS,
   EMAIL_BATCH_MAX_MESSAGES,
   EMAIL_BODY_MAX_BYTES,
@@ -12,6 +14,7 @@ import {
   EMAIL_SUBJECT_MAX_CHARS,
   EMAIL_SYSTEM_FOLDERS,
 } from '@shared/email/model'
+import { formatAddressList } from '../email/mailbox'
 import type {
   EmailAttachment,
   EmailBatchAction,
@@ -783,6 +786,17 @@ emailRoutes.get('/accounts/:id', async (c) => {
 emailRoutes.get('/accounts/:id/export', async (c) => {
   const row = await requireAccount(c, c.req.param('id') ?? '')
   const userId = c.get('userId')
+  const folderParam = c.req.query('folder')?.trim() ?? ''
+  const yearParam = c.req.query('year')?.trim() ?? ''
+  const folderId = folderParam ? (await resolveFolder(emailMailbox(c.env, row.id), folderParam)).id : undefined
+  let year: number | undefined
+  if (yearParam) {
+    const parsed = Number(yearParam)
+    if (!Number.isInteger(parsed) || parsed < 1970 || parsed > 2100) {
+      throw ApiError.badRequest('The export year is not valid')
+    }
+    year = parsed
+  }
   const release = await acquireLease(
     c.env.DB,
     `snapshot_lock:${userId}`,
@@ -804,7 +818,7 @@ emailRoutes.get('/accounts/:id/export', async (c) => {
     await release()
   }
   try {
-    const snapshot = await buildEmailExportSnapshot(c.env, userId, row.id)
+    const snapshot = await buildEmailExportSnapshot(c.env, userId, row.id, { folderId, year })
     let archive
     try {
       archive = createBackupArchive(snapshot)
@@ -831,6 +845,57 @@ emailRoutes.get('/accounts/:id/export', async (c) => {
   } finally {
     if (!streaming) await finish()
   }
+})
+
+emailRoutes.post('/accounts/:id/import/eml', async (c) => {
+  const row = await requireAccount(c, c.req.param('id') ?? '')
+  const mailbox = emailMailbox(c.env, row.id)
+  const folderParam = c.req.query('folder')?.trim() ?? ''
+  const folder = await resolveFolder(mailbox, folderParam || 'inbox')
+  const declared = Number(c.req.header('content-length') ?? '')
+  if (Number.isFinite(declared) && declared > EMAIL_ATTACHMENT_TOTAL_MAX_BYTES) {
+    throw ApiError.tooLarge('The message file is too large to import')
+  }
+  const raw = new Uint8Array(await c.req.arrayBuffer())
+  if (!raw.byteLength) throw ApiError.badRequest('The message file is empty')
+  if (raw.byteLength > EMAIL_ATTACHMENT_TOTAL_MAX_BYTES) {
+    throw ApiError.tooLarge('The message file is too large to import')
+  }
+  let parsed: Awaited<ReturnType<typeof PostalMime.parse>>
+  try {
+    parsed = await PostalMime.parse(raw, { attachmentEncoding: 'arraybuffer' })
+  } catch {
+    throw ApiError.badRequest('The message file could not be read as an email')
+  }
+  const html = parsed.html ?? ''
+  const text = parsed.text ?? ''
+  if (!html.trim() && !text.trim()) throw ApiError.badRequest('The message file has no body')
+  if (utf8ByteLength(html || text) > EMAIL_BODY_MAX_BYTES) {
+    throw ApiError.tooLarge('The message body is larger than the import limit')
+  }
+  const messageId = (parsed.messageId ?? '').trim().replace(/^<+/, '').replace(/>+$/, '') || null
+  const date = parsed.date ? Date.parse(parsed.date) : Number.NaN
+  const id = newId()
+  const created = await mailbox.createEmail(folder.id, {
+    id,
+    subject: parsed.subject ?? '',
+    sender: formatAddressList(parsed.from ? [parsed.from] : []) || row.address,
+    recipient: formatAddressList(parsed.to) || row.address,
+    cc: formatAddressList(parsed.cc) || null,
+    bcc: formatAddressList(parsed.bcc) || null,
+    date: Number.isFinite(date) ? date : Date.now(),
+    body: html || text,
+    bodySource: null,
+    read: true,
+    threadId: messageId ?? id,
+    messageId,
+    rawHeaders: JSON.stringify(parsed.headers.map((header) => ({ key: header.key, value: header.value }))),
+    attachmentsSkipped: parsed.attachments.length > 0,
+    hasAttachment: false,
+    size: raw.byteLength,
+  })
+  if (!created) throw ApiError.badRequest('The mailbox did not accept the imported message')
+  return c.json({ id, folderId: folder.id, attachmentsSkipped: parsed.attachments.length })
 })
 
 emailRoutes.get('/accounts/:id/auto-draft', async (c) => {

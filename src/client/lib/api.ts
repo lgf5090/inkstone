@@ -1894,12 +1894,40 @@ export const api = {
     search: (id: string, params: Record<string, string | number | undefined>) =>
       request<EmailListResponse>(`/api/email/accounts/${id}/search${toQuery(params)}`),
     attachmentUrl: (attachmentId: string) => `/api/email/files/${attachmentId}`,
-    exportAccount: async (id: string) => {
+    exportAccount: async (id: string, scope?: { folder?: string; year?: number }) => {
+      const params = new URLSearchParams()
+      if (scope?.folder) params.set('folder', scope.folder)
+      if (scope?.year !== undefined) params.set('year', String(scope.year))
+      const suffix = params.size > 0 ? `?${params.toString()}` : ''
       const { response, filename } = await fetchDownload(
-        `/api/email/accounts/${encodeURIComponent(id)}/export`,
+        `/api/email/accounts/${encodeURIComponent(id)}/export${suffix}`,
         'inkstone-email.zip',
       )
       await saveResponseDownload(response, filename)
+    },
+    importEml: async (id: string, file: File, folderId?: string) => {
+      const suffix = folderId ? `?folder=${encodeURIComponent(folderId)}` : ''
+      let response: Response
+      try {
+        response = await fetch(`/api/email/accounts/${encodeURIComponent(id)}/import/eml${suffix}`, {
+          method: 'POST',
+          headers: {
+            [CLIENT_HEADER]: '1',
+            'X-Inkstone-Origin': CLIENT_ID,
+            'Accept-Language': getLocale(),
+            'Content-Type': 'message/rfc822',
+          },
+          body: await file.arrayBuffer(),
+          credentials: 'same-origin',
+        })
+      } catch {
+        throw new ApiError(0, 'offline', t('api.no_network_connection'))
+      }
+      if (!response.ok) {
+        const data = isJsonResponse(response) ? await response.json().catch(() => null) : null
+        throw routeApiError(response.status, data, undefined, false)
+      }
+      return await response.json() as { id: string; folderId: string; attachmentsSkipped: number }
     },
     downloadEml: async (id: string, messageId: string, fallbackName = 'message.eml') => {
       const { response, filename } = await fetchDownload(

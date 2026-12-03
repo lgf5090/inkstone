@@ -66,6 +66,14 @@ async function call(method: string, path: string, body?: unknown): Promise<Respo
   }, env)
 }
 
+async function callRaw(method: string, path: string, body: string, contentType: string): Promise<Response> {
+  return await app().request(`/api/email${path}`, {
+    method,
+    headers: { 'content-type': contentType },
+    body,
+  }, env)
+}
+
 async function json<T>(response: Response): Promise<T> {
   return await response.json() as T
 }
@@ -428,6 +436,42 @@ describe('email account settings', () => {
       expect(rejected.status).toBe(400)
       expect((await errorOf(rejected)).code).toBe('email_settings_invalid')
     }
+  })
+
+  it('imports an .eml file into the chosen folder', async () => {
+    const eml = [
+      'From: "Alice" <alice@example.com>',
+      'To: owner@example.com',
+      'Subject: Imported hello',
+      'Date: Tue, 01 Dec 2026 10:00:00 +0000',
+      'Message-ID: <import-1@example.com>',
+      'Content-Type: text/plain; charset=utf-8',
+      '',
+      'Body of the imported message',
+    ].join('\r\n')
+
+    const response = await callRaw('POST', `/accounts/${accountId}/import/eml?folder=archive`, eml, 'message/rfc822')
+    expect(response.status).toBe(200)
+    const result = await json<{ id: string; folderId: string; attachmentsSkipped: number }>(response)
+    expect(result).toMatchObject({ folderId: 'archive', attachmentsSkipped: 0 })
+    const stored = store.getEmail(result.id)
+    expect(stored).toMatchObject({
+      folder_id: 'archive',
+      subject: 'Imported hello',
+      read: 1,
+      message_id: 'import-1@example.com',
+    })
+    expect(stored?.body).toContain('Body of the imported message')
+
+    const empty = await callRaw('POST', `/accounts/${accountId}/import/eml`, '', 'message/rfc822')
+    expect(empty.status).toBe(400)
+    const badFolder = await callRaw('POST', `/accounts/${accountId}/import/eml?folder=missing`, eml, 'message/rfc822')
+    expect(badFolder.status).toBe(404)
+  })
+
+  it('rejects an export year outside the calendar range', async () => {
+    expect((await call('GET', `/accounts/${accountId}/export?year=3000`)).status).toBe(400)
+    expect((await call('GET', `/accounts/${accountId}/export?year=soon`)).status).toBe(400)
   })
 
   it('rejects a malformed settings revision', async () => {

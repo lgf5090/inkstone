@@ -68,6 +68,10 @@ export interface ReadBackupEmailOptions {
   includeAttachments: boolean
   snapshot: string
   accountId?: string
+  /** Narrow the export to one folder, so a large mailbox leaves in restorable volumes. */
+  folderId?: string
+  /** Narrow the export to one calendar year (UTC) for the same reason. */
+  year?: number
 }
 
 export interface ReadBackupEmailResult {
@@ -287,6 +291,8 @@ export async function readBackupEmail(
       const messageRows = await mailbox.listAllEmailsPage(afterId, 100)
       if (!messageRows.length) break
       for (const row of messageRows) {
+        if (options.folderId && row.folder_id !== options.folderId) continue
+        if (options.year !== undefined && new Date(row.date).getUTCFullYear() !== options.year) continue
         const rows = attachmentsByMessage.get(row.id) ?? []
         const attachments: EmailBackupAttachment[] = []
         for (const attachment of rows) {

@@ -13,6 +13,7 @@ import {
   Search,
   Server,
   Trash2,
+  Upload,
   UserRound,
   X,
 } from 'lucide-react'
@@ -38,6 +39,7 @@ import {
 import { Button, IconButton } from '../../components/primitives'
 import { Empty, LoadingBlock } from '../../components/feedback'
 import { Field, Input, Segmented, SettingRow, Switch, Textarea, useRovingRadio } from '../../components/form'
+import { SelectMenu } from '../../components/select-menu'
 import { confirm } from '../../components/overlay'
 import { t } from '../../lib/i18n'
 import type { MessageKey } from '@shared/locales/en-US'
@@ -181,6 +183,13 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
   const [autoDraftStatusError, setAutoDraftStatusError] = useState(false)
   const [saving, setSaving] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const [exportScope, setExportScope] = useState<'all' | 'year'>('all')
+  const [exportYear, setExportYear] = useState(String(new Date().getFullYear()))
+  const [importFolder, setImportFolder] = useState('inbox')
+  const importInput = useRef<HTMLInputElement>(null)
+  const folders = useEmailStore((state) => state.folders)
+  const loadFolders = useEmailStore((state) => state.loadFolders)
   const [error, setError] = useState<string | null>(null)
   const [baseline, setBaseline] = useState('')
   const conflictRef = useRef(false)
@@ -241,6 +250,11 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
   useEffect(() => {
     if (accountsStatus === 'idle') void loadAccounts()
   }, [accountsStatus, loadAccounts])
+
+  useEffect(() => {
+    if (!account || folders.length > 0) return
+    void loadFolders(account.id, { silent: true })
+  }, [account, folders.length, loadFolders])
 
   useEffect(() => {
     if (!account) return
@@ -405,14 +419,39 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
 
   const exportMailbox = async (): Promise<void> => {
     if (!account) return
+    const year = exportScope === 'year' ? Number.parseInt(exportYear, 10) : undefined
+    if (exportScope === 'year' && (!Number.isInteger(year) || (year as number) < 1970 || (year as number) > 2100)) {
+      setError(t('email.settings.export_year_invalid'))
+      return
+    }
     setExporting(true)
     setError(null)
     try {
-      await api.email.exportAccount(account.id)
+      await api.email.exportAccount(account.id, year === undefined ? {} : { year })
     } catch (reason) {
       setError(emailErrorText(reason))
     } finally {
       setExporting(false)
+    }
+  }
+
+  const importEml = async (file: File | null | undefined): Promise<void> => {
+    if (!account || !file) return
+    setImporting(true)
+    setError(null)
+    try {
+      const result = await api.email.importEml(account.id, file, importFolder)
+      useUi.getState().toast({
+        title: result.attachmentsSkipped > 0
+          ? t('email.settings.import_done_attachments', { count: result.attachmentsSkipped })
+          : t('email.settings.import_done'),
+        tone: 'success',
+      })
+      await useEmailStore.getState().refresh()
+    } catch (reason) {
+      setError(emailErrorText(reason))
+    } finally {
+      setImporting(false)
     }
   }
 
@@ -893,16 +932,74 @@ export function AccountSettingsPage({ accountId, onBack, closeGuardRef }: {
           <section hidden={section !== 'export'} aria-label={t('email.settings.export_title')} className="mt-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
             <h2 className="m-0 text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">{t('email.settings.export_title')}</h2>
             <p className="mt-1 text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-tertiary)]">{t('email.settings.export_hint')}</p>
-            <Button
-              size="sm"
-              variant="secondary"
-              className="mt-2"
-              icon={<Download size={14} />}
-              loading={exporting}
-              onClick={() => { void exportMailbox() }}
-            >
-              {t('email.settings.export_button')}
-            </Button>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Segmented
+                size="sm"
+                value={exportScope}
+                onChange={setExportScope}
+                label={t('email.settings.export_scope')}
+                options={[
+                  { value: 'all', label: t('email.settings.export_scope_all') },
+                  { value: 'year', label: t('email.settings.export_scope_year') },
+                ]}
+              />
+              {exportScope === 'year' && (
+                <Input
+                  type="number"
+                  min={1970}
+                  max={2100}
+                  step={1}
+                  value={exportYear}
+                  aria-label={t('email.settings.export_year')}
+                  className="w-24"
+                  onChange={(event) => setExportYear(event.target.value)}
+                />
+              )}
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<Download size={14} />}
+                loading={exporting}
+                onClick={() => { void exportMailbox() }}
+              >
+                {t('email.settings.export_button')}
+              </Button>
+            </div>
+            <p className="mt-1 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('email.settings.export_volume_hint')}</p>
+            <div className="mt-3 border-t border-[var(--border-subtle)] pt-3">
+              <h3 className="m-0 text-[length:var(--text-12-5)] font-semibold text-[var(--text-primary)]">{t('email.settings.import_title')}</h3>
+              <p className="mt-1 text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-tertiary)]">{t('email.settings.import_hint')}</p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <input
+                  ref={importInput}
+                  type="file"
+                  accept=".eml,message/rfc822"
+                  className="hidden"
+                  aria-label={t('email.settings.import_button')}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    event.target.value = ''
+                    void importEml(file)
+                  }}
+                />
+                <SelectMenu
+                  label={t('email.settings.import_folder')}
+                  value={importFolder}
+                  width={220}
+                  options={folders.map((folder) => ({ value: folder.id, label: folder.name }))}
+                  onChange={setImportFolder}
+                />
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={<Upload size={14} />}
+                  loading={importing}
+                  onClick={() => importInput.current?.click()}
+                >
+                  {t('email.settings.import_button')}
+                </Button>
+              </div>
+            </div>
           </section>
 
           <section hidden={section !== 'danger'} aria-label={t('email.settings.danger')} className="mt-3 rounded-[var(--r-lg)] border border-[var(--danger-soft)] bg-[var(--bg-surface)] p-4">

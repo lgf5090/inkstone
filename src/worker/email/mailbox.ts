@@ -40,7 +40,7 @@ type ParsedAttachment = ParsedEmail['attachments'][number]
 
 export type MailboxInboundResult = 'created' | 'duplicate' | 'dropped'
 
-interface AddressLike {
+export interface AddressLike {
   name?: string
   address?: string
   group?: readonly AddressLike[]
@@ -282,7 +282,7 @@ export async function handleMailboxInbound(
   }
 }
 
-function formatAddressList(addresses: readonly AddressLike[] | undefined): string {
+export function formatAddressList(addresses: readonly AddressLike[] | undefined): string {
   if (!addresses?.length) return ''
   return addresses
     .flatMap((address) => address.group ?? [address])

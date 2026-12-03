@@ -42291,6 +42291,10 @@ const allowed = new Map([
     "// the address and the body of a stranger, so this run is given no tool at all: a draft is text",
     "// in a local mailbox, and nothing the sender wrote may become a call.",
   ]],
+  ["src/worker/email/backup.ts", [
+    "/** Narrow the export to one folder, so a large mailbox leaves in restorable volumes. */",
+    "/** Narrow the export to one calendar year (UTC) for the same reason. */",
+  ]],
   ["src/worker/email/inbound.ts", [
     "/**\n * Email-to-task: the inbound half.\n *\n * A Cloudflare Email Worker hands this module one delivered message. The recipient address is the\n * capability — `u+<token>@<MAIL_DOMAIN>` — so the token's entropy is the whole authentication and\n * there is no sender allowlist to keep in step with anything. A recipient that does not name a live\n * token is dropped without a reply: a bounce would tell a scanner which guesses were wrong, and the\n * sender of a mistyped address has no way to fix it through us anyway.\n *\n * Only a plain-text body is read. HTML and attachments are deliberately out of scope this round: a\n * task note is text, and rendering a mail author's markup into a Markdown note would be a second\n * injection surface. The envelope sender is recorded on the note's first line, marked \"via email\",\n * because the visible `From:` header is forgeable while the envelope is what the receiving server\n * authenticated.\n *\n * Idempotency is the Message-ID: delivery is at least once, so a claim row is written before the task\n * and a repeated delivery finds the claim and stops. A message without a Message-ID falls back to a\n * digest of its raw bytes, which is stable across a retry of the same delivery.\n */",
     "/** How much raw MIME one delivery may carry. The note itself is capped far below this. */",
