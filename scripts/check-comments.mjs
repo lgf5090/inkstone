@@ -33346,6 +33346,8 @@ const allowed = new Map([
     "/** Days a message may sit in the trash before the sweep purges it. */",
     "/** Whether the mailbox's single-key shortcuts are active. */",
     "/** Every attachment of one message together; providers refuse more than this per send. */",
+    "/** The subject the snapshot will send, so a list of jobs is readable instead of a row of ids. */",
+    "/** The snapshot's recipients, already joined for display. */",
   ]],
   ["src/shared/email/search.ts", [
     "/** How many words one query may AND together, so a pasted paragraph cannot build a huge WHERE. */",

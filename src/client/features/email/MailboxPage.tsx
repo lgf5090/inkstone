@@ -11,6 +11,7 @@ import {
   Paperclip,
   RefreshCw,
   Search,
+  Send,
   Settings,
   X,
 } from 'lucide-react'
@@ -1088,6 +1089,14 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
     </div>
   )
 
+  const sendScheduledNow = async (job: EmailScheduledSend): Promise<void> => {
+    const updated = await rescheduleScheduledSend(account.id, job.id, new Date(Date.now() + 1000).toISOString())
+    useUi.getState().toast({
+      title: t(updated ? 'email.schedule.sent_now' : 'email.compose.schedule_failed'),
+      tone: updated ? 'success' : 'danger',
+    })
+  }
+
   const scheduledJobRow = (job: EmailScheduledSend) => {
     const statusLabel = job.status === 'queued'
       ? t('preview.kanban_status_scheduled')
@@ -1101,12 +1110,18 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
     return (
       <li key={job.id} className="space-y-1 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
         <div className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-[length:var(--text-13)] text-[var(--text-primary)]" title={job.draftId}>
-            {job.draftId}
+          <span
+            className="min-w-0 flex-1 truncate text-[length:var(--text-13)] text-[var(--text-primary)]"
+            title={job.subject || t('email.list.no_subject')}
+          >
+            {job.subject || t('email.list.no_subject')}
           </span>
           <span className="shrink-0 text-[length:var(--text-11)] text-[var(--text-tertiary)]">{statusLabel}</span>
           {job.status === 'queued' && (
             <>
+              <IconButton label={t('email.schedule.send_now')} size="xs" onClick={() => { void sendScheduledNow(job) }}>
+                <Send size={12} />
+              </IconButton>
               <IconButton label={t('common.edit')} size="xs" onClick={() => beginReschedule(job)}>
                 <Clock size={12} />
               </IconButton>
@@ -1115,6 +1130,9 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
               </IconButton>
             </>
           )}
+        </div>
+        <div className="truncate text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
+          {job.recipients || t('email.schedule.no_recipients')}
         </div>
         <div className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{fullTime(Date.parse(job.sendAt))}</div>
         {job.lastError && <div role="alert" className="text-[length:var(--text-11-5)] text-[var(--danger)]">{job.lastError}</div>}

@@ -159,6 +159,8 @@ describe('scheduled send routes', () => {
     expect(job).toMatchObject({
       accountId,
       draftId,
+      subject: 'Hello',
+      recipients: 'bob@example.com',
       sendAt: new Date(sendAt).toISOString(),
       status: 'queued',
       attempts: 0,

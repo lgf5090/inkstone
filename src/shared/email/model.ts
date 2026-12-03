@@ -464,6 +464,10 @@ export interface EmailScheduledSend {
   id: string
   accountId: string
   draftId: string
+  /** The subject the snapshot will send, so a list of jobs is readable instead of a row of ids. */
+  subject: string
+  /** The snapshot's recipients, already joined for display. */
+  recipients: string
   sendAt: string
   status: EmailScheduledSendStatus
   attempts: number

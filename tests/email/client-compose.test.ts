@@ -225,6 +225,8 @@ beforeEach(() => {
     id: 'job-1',
     accountId: account.id,
     draftId: 'd1',
+    subject: 'Scheduled hello',
+    recipients: 'grace@example.com',
     sendAt: new Date(Date.now() + 9000).toISOString(),
     status: 'queued',
     attempts: 0,
@@ -938,7 +940,8 @@ describe('the compose panel', () => {
 describe('the mailbox scheduled send manager', () => {
   it('appends history pages and can replace the current page when refreshing it', async () => {
     const first: EmailScheduledSend = {
-      id: 'job-1', accountId: account.id, draftId: 'draft-1', sendAt: new Date().toISOString(),
+      id: 'job-1', accountId: account.id, draftId: 'draft-1', subject: 'First', recipients: 'grace@example.com',
+      sendAt: new Date().toISOString(),
       status: 'sent', attempts: 1, lastError: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
     }
     const second: EmailScheduledSend = { ...first, id: 'job-2', draftId: 'draft-2', status: 'failed', lastError: 'failed' }
@@ -996,12 +999,12 @@ describe('the mailbox scheduled send manager', () => {
   it('lists active and failed jobs, opens rescheduling, and cancels a queued job', async () => {
     stubWideShow()
     const active: EmailScheduledSend = {
-      id: 'job-active', accountId: account.id, draftId: 'draft-active',
+      id: 'job-active', accountId: account.id, draftId: 'draft-active', subject: 'Quarterly update', recipients: 'grace@example.com',
       sendAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(), status: 'queued', attempts: 0, lastError: null,
       createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
     }
     const failed: EmailScheduledSend = {
-      id: 'job-failed', accountId: account.id, draftId: 'draft-failed',
+      id: 'job-failed', accountId: account.id, draftId: 'draft-failed', subject: 'Old update', recipients: 'grace@example.com',
       sendAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(), status: 'failed', attempts: 3,
       lastError: 'The mail service refused the message', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
     }
@@ -1026,11 +1029,18 @@ describe('the mailbox scheduled send manager', () => {
     await flush()
     act(() => { ariaButton(t('email.compose.schedule_send')).click() })
     await flush()
-    expect(document.body.textContent).toContain('draft-active')
-    expect(document.body.textContent).toContain('draft-failed')
+    expect(document.body.textContent).toContain('Quarterly update')
+    expect(document.body.textContent).toContain('Old update')
+    expect(document.body.textContent).toContain('grace@example.com')
     expect(document.body.textContent).toContain('The mail service refused the message')
     expect(list).toHaveBeenCalledWith(account.id, expect.objectContaining({ status: 'active' }))
     expect(list).toHaveBeenCalledWith(account.id, expect.objectContaining({ status: 'history' }))
+
+    act(() => { ariaButton(t('email.schedule.send_now')).click() })
+    await flush()
+    expect(reschedule).toHaveBeenCalledWith(account.id, 'job-active', expect.any(String))
+    expect(Date.parse(String(reschedule.mock.calls.at(-1)?.[2]))).toBeLessThan(Date.now() + 10_000)
+    expect(useUi.getState().toasts.map(({ title }) => title)).toContain(t('email.schedule.sent_now'))
 
     act(() => { ariaButton(t('common.edit')).click() })
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain(t('email.compose.schedule_send'))
@@ -1043,7 +1053,7 @@ describe('the mailbox scheduled send manager', () => {
     await act(async () => { button(t('common.save')).click() })
     await flush()
     expect(reschedule).toHaveBeenCalledWith(account.id, 'job-active', expect.any(String))
-    expect(Date.parse(String(reschedule.mock.calls[0]?.[2]))).toBeGreaterThan(Date.now())
+    expect(Date.parse(String(reschedule.mock.calls.at(-1)?.[2]))).toBeGreaterThan(Date.now())
     act(() => { ariaButton(t('common.delete')).click() })
     await flush()
     expect(cancel).toHaveBeenCalledWith(account.id, 'job-active')

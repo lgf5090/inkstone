@@ -50,10 +50,13 @@ const DAY_MS = 24 * HOUR_MS
 const PROVIDER_RATE_LIMIT_RETRY_MS = HOUR_MS
 
 export function toEmailScheduledSend(row: EmailScheduledSendRow): EmailScheduledSend {
+  const snapshot = parseScheduledSnapshot(row.snapshot_json)
   return {
     id: row.id,
     accountId: row.account_id,
     draftId: row.draft_id,
+    subject: snapshot?.subject ?? '',
+    recipients: snapshot?.to ?? '',
     sendAt: new Date(row.send_at).toISOString(),
     status: row.status as EmailScheduledSend['status'],
     attempts: row.attempts,
