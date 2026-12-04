@@ -3,12 +3,11 @@ import { create, type StoreApi } from 'zustand';
 import { numericCollator } from '../lib/collator';
 import { useMemo } from 'react';
 import { countText, deriveExcerpt, extractTags, normalizeLinkKey, notesCarryAnyTag, notesCarryEveryTag, sortTagNames } from '@shared/markdown-utils';
-import { duplicateNoteTitle, utf8ByteLength } from '@shared/text-utils';
+import { duplicateNoteTitle } from '@shared/text-utils';
 import { LIMITS } from '@shared/constants';
 import type { AppLocale, Folder, Note, NoteSummary, SortKey, SortOrder, SyncResponse, Tag, ViewKind, } from '@shared/types';
 import { api, ApiError, CLIENT_ID } from '../lib/api';
 import { isDeleted } from '../lib/note-visibility';
-import { randomLocalId } from '../lib/random-id';
 import { requestSyncIssues } from '../lib/sync-issues';
 import { localDb, publishBroadcast, type BroadcastPayload, type OutboxItem, type CachedNoteContent } from '../lib/db';
 import { folderDescendantIds, isUnfiled, noteFolderOwner } from '../lib/folders';
@@ -55,6 +54,26 @@ import {
     type FolderNode,
 } from './notes-view-utils';
 import { getLocale, t, useLocale } from "../lib/i18n";
+import {
+    clearOversizedWarning,
+    completeOutboxBatchQuietly,
+    completeOutboxQuietly,
+    loadReplayOutbox,
+    newLocalEntityId,
+    newLocalWriteId,
+    newRecoveryNoteId,
+    noteContentTooLarge,
+    outboxFailureOptions,
+    outboxId,
+    pendingNoteCount,
+    publishOutboxResult,
+    replayAttemptKey,
+    retryRecoveredOutbox,
+    settleRecoveredOutbox,
+    warnOversizedContent,
+    type DirtyNoteWrite,
+    type OutboxResult,
+} from './notes-outbox';
 
 export { adjustTagCountsForNoteEdit, buildFolderTree, dayWindow, inDayWindow } from './notes-view-utils';
 export type { DayWindow, FolderNode } from './notes-view-utils';
@@ -237,28 +256,10 @@ interface PendingFolderMutation {
 const pendingFolderMutations: PendingFolderMutation[] = [];
 const folderWriteTails = new Map<string, Promise<void>>();
 
-interface DirtyNoteWrite {
-    title?: string;
-    content: string;
-    contentDirty: boolean;
-    rev: number;
-    writeId: string;
-    queueId: string;
-    dependsOnWriteId?: string;
-    updatedAt: number;
-    persisted: Promise<boolean>;
-    baselineTags?: readonly string[];
-}
 const dirty = new Map<string, DirtyNoteWrite>();
 const notifiedLockedConflicts = new Set<string>();
 
 const inheritedOutboxWrites = new Map<string, string>();
-type RecoveryResult = Pick<
-    Extract<BroadcastPayload, { type: 'outbox-result' }>,
-    'outcome' | 'recoveryReason' | 'rev' | 'updatedAt' | 'copyId'
->;
-
-const recoveredOutboxWrites = new Map<string, RecoveryResult>();
 
 const noteRequests = new Map<string, Promise<Note>>();
 
@@ -881,7 +882,7 @@ export const useNotes = create<NotesState>((set, get) => ({
         await replayOutbox(get, set);
         commitAllPendingSummaryDerivations();
         const remaining = await localDb.getOutbox();
-        const pendingCount = pendingNoteCount(remaining);
+        const pendingCount = pendingNoteCount(remaining, dirty);
         set((state) => ({
             saveStatus: pendingCount ? (state.online ? 'dirty' : 'offline') : 'synced',
             pendingCount,
@@ -1683,7 +1684,7 @@ export const useNotes = create<NotesState>((set, get) => ({
             pendingContentWrites.delete(entityId)
         }
         const remaining = await localDb.getOutbox()
-        set({ pendingCount: pendingNoteCount(remaining), failedOutbox: remaining.filter((entry) => entry.failed) })
+        set({ pendingCount: pendingNoteCount(remaining, dirty), failedOutbox: remaining.filter((entry) => entry.failed) })
         return copyId
     },
     async discardOutboxItem(id, writeId, entityId) {
@@ -1698,7 +1699,7 @@ export const useNotes = create<NotesState>((set, get) => ({
                 adoptNote(await api.notes.get(entityId), set, get);
         }
         const remaining = await localDb.getOutbox();
-        set({ pendingCount: pendingNoteCount(remaining), failedOutbox: remaining.filter((item) => item.failed) });
+        set({ pendingCount: pendingNoteCount(remaining, dirty), failedOutbox: remaining.filter((item) => item.failed) });
     },
     setOnline(online) {
         set({ online });
@@ -2488,7 +2489,7 @@ function revalidateNote(id: string, rev: number, set: SetNotesState, get: () => 
     });
 }
 async function settleSavedPatch(id: string, submitted: Pick<DirtyNoteWrite, 'content' | 'writeId'>, saved: Note, set: SetNotesState, get: () => NotesState): Promise<void> {
-    oversizedContentWarned.delete(id);
+    clearOversizedWarning(id);
     notifiedLockedConflicts.delete(id);
     const latest = dirty.get(id);
     if (latest && latest.writeId !== submitted.writeId) {
@@ -2533,180 +2534,6 @@ function deletionCursorFrom(err: ApiError): number | null {
     const value = (err.details as { deletionCursor?: unknown } | undefined)?.deletionCursor;
     return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
-function outboxId(noteId: string): string {
-    return `patch:${CLIENT_ID}:${noteId}`;
-}
-function newLocalWriteId(): string {
-    return randomLocalId();
-}
-const NOTE_ID_ALPHABET = '0123456789abcdefghjkmnpqrstvwxyz';
-function newLocalEntityId(): string {
-    let timestamp = '';
-    let value = Date.now();
-    for (let index = 0; index < 10; index++) {
-        timestamp = NOTE_ID_ALPHABET[value % 32] + timestamp;
-        value = Math.floor(value / 32);
-    }
-    const bytes = new Uint8Array(16);
-    crypto.getRandomValues(bytes);
-    let random = '';
-    for (const byte of bytes)
-        random += NOTE_ID_ALPHABET[byte & 31];
-    return timestamp + random;
-}
-function newRecoveryNoteId(): string {
-    return newLocalEntityId();
-}
-function outboxAttemptKey(item: OutboxItem): string {
-    return `${item.id}\u0000${item.writeId}`;
-}
-function replayAttemptKey(item: OutboxItem): string {
-    return `${outboxAttemptKey(item)}\u0000${String(item.payload.rev)}`;
-}
-function dirtyOutboxItem(noteId: string, pending: DirtyNoteWrite): OutboxItem {
-    return {
-        id: pending.queueId,
-        clientId: CLIENT_ID,
-        writeId: pending.writeId,
-        dependsOnWriteId: pending.dependsOnWriteId,
-        entity: 'note',
-        entityId: noteId,
-        payload: {
-            content: pending.content,
-            contentDirty: pending.contentDirty,
-            rev: pending.rev,
-            ...(pending.title !== undefined ? { title: pending.title } : {}),
-        },
-        attempts: 0,
-        createdAt: pending.updatedAt,
-    };
-}
-async function loadReplayOutbox(): Promise<OutboxItem[]> {
-    for (let round = 0; round < 4; round++) {
-        const snapshot = [...dirty.entries()];
-        const durable = await Promise.all(snapshot.map(([, pending]) => pending.persisted));
-        let retried = false;
-        snapshot.forEach(([noteId, pending], index) => {
-            if (durable[index] || dirty.get(noteId)?.writeId !== pending.writeId)
-                return;
-            const persisted = localDb.enqueueOutbox(dirtyOutboxItem(noteId, pending)).then(() => true, () => false);
-            dirty.set(noteId, { ...pending, persisted });
-            retried = true;
-        });
-        if (!retried)
-            break;
-    }
-    const outbox = await localDb.getOutbox();
-    const latestSlots = new Map([...dirty.values()].map((pending) => [pending.queueId, pending.writeId]));
-    return sortOutboxForReplay(outbox.filter((item) => {
-        if (item.failed || (item.nextAttemptAt !== undefined && item.nextAttemptAt > Date.now())) return false
-        const latestWriteId = latestSlots.get(item.id);
-        return !latestWriteId || latestWriteId === item.writeId;
-    }));
-}
-function sortOutboxForReplay(items: OutboxItem[]): OutboxItem[] {
-    const stable = items.toSorted((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id));
-    const byWriteId = new Map(stable.map((item) => [item.writeId, item]));
-    const visiting = new Set<string>();
-    const visited = new Set<string>();
-    const result: OutboxItem[] = [];
-    const visit = (item: OutboxItem): void => {
-        if (visited.has(item.writeId))
-            return;
-        if (visiting.has(item.writeId)) {
-            return;
-        }
-        visiting.add(item.writeId);
-        const dependency = item.dependsOnWriteId ? byWriteId.get(item.dependsOnWriteId) : undefined;
-        if (dependency)
-            visit(dependency);
-        visiting.delete(item.writeId);
-        if (!visited.has(item.writeId)) {
-            visited.add(item.writeId);
-            result.push(item);
-        }
-    };
-    for (const item of stable)
-        visit(item);
-    return result;
-}
-async function completeOutboxQuietly(id: string, writeId: string): Promise<boolean> {
-    try {
-        await localDb.completeOutboxItem(id, writeId);
-        return true;
-    }
-    catch {
-        useUi.getState().toast({
-            title: t("notes.could_not_update_the_offline_queue_state"),
-            description: t("notes.the_server_received_your_content_but_the_browser_could_not_update_its_lo"),
-            tone: 'warning',
-            duration: 12_000,
-        });
-        return false;
-    }
-}
-function rememberRecoveredOutbox(id: string, writeId: string, result: RecoveryResult): void {
-    const key = `${id}\u0000${writeId}`;
-    recoveredOutboxWrites.set(key, result);
-    if (recoveredOutboxWrites.size > 200) {
-        const oldest = recoveredOutboxWrites.keys().next().value as string | undefined;
-        if (oldest)
-            recoveredOutboxWrites.delete(oldest);
-    }
-}
-async function settleRecoveredOutbox(id: string, writeId: string, result: RecoveryResult): Promise<boolean> {
-    rememberRecoveredOutbox(id, writeId, result);
-    const completed = await completeOutboxQuietly(id, writeId);
-    if (completed)
-        recoveredOutboxWrites.delete(`${id}\u0000${writeId}`);
-    return completed;
-}
-async function retryRecoveredOutbox(item: OutboxItem): Promise<boolean> {
-    const key = outboxAttemptKey(item);
-    const result = recoveredOutboxWrites.get(key);
-    if (!result)
-        return false;
-    try {
-        await localDb.completeOutboxItem(item.id, item.writeId);
-        recoveredOutboxWrites.delete(key);
-        publishOutboxResult(item, result);
-    }
-    catch (error) {
-        // The recovered result is already in memory and the caller retries the same write; a failed
-        // bookkeeping cleanup must not turn that recovery into a visible failure.
-        console.warn('[notes] recovered outbox entry could not be cleared', error);
-    }
-    return true;
-}
-type OutboxResult = Extract<BroadcastPayload, { type: 'outbox-result' }>;
-function publishOutboxResult(item: OutboxItem, result: Pick<OutboxResult, 'outcome' | 'recoveryReason' | 'rev' | 'updatedAt' | 'savedTitle' | 'savedNote' | 'copyId'>): void {
-    if (!item.clientId || item.clientId === CLIENT_ID)
-        return;
-    publishBroadcast({
-        type: 'outbox-result',
-        clientId: CLIENT_ID,
-        targetClientId: item.clientId,
-        noteId: item.entityId,
-        writeId: item.writeId,
-        ...result,
-    });
-}
-async function completeOutboxBatchQuietly(items: readonly Pick<OutboxItem, 'id' | 'writeId'>[]): Promise<boolean> {
-    if (!items.length) return true;
-    try {
-        await localDb.completeOutboxBatch(items);
-        return true;
-    }
-    catch {
-        useUi.getState().toast({
-            title: t("notes.could_not_update_the_offline_queue_state"),
-            description: t("notes.the_server_received_your_content_but_the_browser_could_not_update_its_lo"),
-            tone: 'warning',
-            duration: 12_000,
-        });
-        return false;
-    }
-}
 interface CompletedNoteReplay {
     item: OutboxItem;
     result?: Pick<OutboxResult, 'outcome' | 'recoveryReason' | 'rev' | 'updatedAt' | 'savedTitle' | 'savedNote' | 'copyId'>;
@@ -2747,47 +2574,17 @@ function replayOutbox(get: () => NotesState, set: SetNotesState): Promise<void> 
         if (acquired)
             return;
         const pending = await localDb.getOutbox();
-        set({ pendingCount: pendingNoteCount(pending), failedOutbox: pending.filter((item) => item.failed) });
+        set({ pendingCount: pendingNoteCount(pending, dirty), failedOutbox: pending.filter((item) => item.failed) });
     }).finally(() => {
         outboxReplayPromise = null;
     });
     return outboxReplayPromise;
 }
-/**
- * Notes whose oversized body has already been announced.
- *
- * The replay pass runs on every edit, blur and poll, and each attempt re-sends the same rejected
- * body. One toast per note (cleared by the next successful save) tells the reader the write is
- * kept locally and not lost, without turning the failure into a message every few seconds.
- */
-const oversizedContentWarned = new Set<string>();
-
-function noteContentTooLarge(content: string): boolean {
-    // A byte count can never exceed a character count, so an ordinary body is refused by this cheap
-    // comparison alone; only a body already past the ceiling pays for the exact UTF-8 count.
-    if (content.length <= LIMITS.contentMaxBytes)
-        return false;
-    return utf8ByteLength(content) > LIMITS.contentMaxBytes;
-}
-
-function warnOversizedContent(noteId: string, description?: string): void {
-    if (oversizedContentWarned.has(noteId))
-        return;
-    oversizedContentWarned.add(noteId);
-    useUi.getState().toast({
-        title: t("notes.content_too_large"),
-        ...(description ? { description } : {}),
-        tone: 'danger',
-        // A refusal that leaves the text on one device is not a transient notice; keep it long enough
-        // to be read (and hovered, which pauses it) rather than for the usual error flash.
-        duration: 15000,
-    });
-}
 async function replayOutboxNow(get: () => NotesState, set: SetNotesState): Promise<void> {
     const attempted = new Set<string>();
     let stoppedOffline = false;
     for (let round = 0; round < 20 && !stoppedOffline; round++) {
-        const outbox = await loadReplayOutbox();
+        const outbox = await loadReplayOutbox(dirty);
         const batch = outbox.filter((item) => !attempted.has(replayAttemptKey(item)));
         if (!batch.length)
             break;
@@ -3134,7 +2931,7 @@ async function replayOutboxNow(get: () => NotesState, set: SetNotesState): Promi
         }
     }
     const remaining = await localDb.getOutbox();
-    set({ pendingCount: pendingNoteCount(remaining), failedOutbox: remaining.filter((item) => item.failed) });
+    set({ pendingCount: pendingNoteCount(remaining, dirty), failedOutbox: remaining.filter((item) => item.failed) });
     scheduleOutboxRetry(remaining, get, set);
 }
 let outboxRetryTimer: number | undefined;
@@ -3168,22 +2965,9 @@ function scheduleOutboxRetry(outbox: OutboxItem[], get: () => NotesState, set: S
         void replayOutbox(get, set);
     }, wait);
 }
-function pendingNoteCount(outbox: OutboxItem[]): number {
-    const ids = new Set(outbox.filter((item) => item.entity === 'note').map((item) => item.entityId));
-    for (const id of dirty.keys())
-        ids.add(id);
-    return ids.size;
-}
-function outboxFailureOptions(error: unknown): { permanent: boolean } {
-    if (!(error instanceof ApiError)) return { permanent: false }
-    if (error.status === 413) return { permanent: true }
-    if (error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 409 && error.status !== 425 && error.status !== 429)
-        return { permanent: true }
-    return { permanent: false }
-}
 function refreshPendingCount(): void {
     void localDb.getOutbox()
-        .then((outbox) => useNotes.setState({ pendingCount: pendingNoteCount(outbox), failedOutbox: outbox.filter((item) => item.failed) }))
+        .then((outbox) => useNotes.setState({ pendingCount: pendingNoteCount(outbox, dirty), failedOutbox: outbox.filter((item) => item.failed) }))
         .catch(() => { });
 }
 export function acknowledgeOutboxBaseAdvanced(
