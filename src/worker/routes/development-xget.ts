@@ -26,7 +26,12 @@ import { hashToken } from '../lib/session-store'
 import { requireAuth } from '../middleware/auth'
 import { handleXgetRequest, resolveProxyTarget } from '../development/xget/lib/app/handle-request'
 import { createConfig, type XgetConfig } from '../development/xget/lib/config'
-import { pruneXgetAudit, recordXgetAudit } from '../development/xget/audit'
+import {
+  pruneXgetAudit,
+  pruneXgetAuditIfDue,
+  recordXgetAudit,
+  shouldRecordXgetAudit,
+} from '../development/xget/audit'
 import {
   readXgetOverrides,
   readXgetSettingsRow,
@@ -362,16 +367,18 @@ developmentXgetRoutes.use('*', async (c, next) => {
     provided = proxyTokenFrom(c)
     const providedHash = provided ? await hashToken(provided) : ''
     if (!storedHash || !providedHash || !sameHash(providedHash, storedHash)) {
-      const audit = recordXgetAudit(c.env.DB, {
-        at: Date.now(),
-        actor: auditActor,
-        action: 'proxy.denied',
-        detail: storedHash ? 'invalid-token' : 'anonymous-disabled',
-      })
-      if (waitUntil) {
-        waitUntil(audit)
-      } else {
-        await audit
+      if (shouldRecordXgetAudit(c.env.DB, 'proxy.denied', auditActor)) {
+        const audit = recordXgetAudit(c.env.DB, {
+          at: Date.now(),
+          actor: auditActor,
+          action: 'proxy.denied',
+          detail: storedHash ? 'invalid-token' : 'anonymous-disabled',
+        })
+        if (waitUntil) {
+          waitUntil(audit)
+        } else {
+          await audit
+        }
       }
       return proxyErrorResponse(
         c,
@@ -393,10 +400,13 @@ developmentXgetRoutes.use('*', async (c, next) => {
     waitUntil,
   )
   const statWrite = recordProxyStat(c.env.DB, platformFromPath(pathname), response.status)
+  const prune = pruneXgetAuditIfDue(c.env.DB)
   if (waitUntil) {
     waitUntil(statWrite)
+    waitUntil(prune)
   } else {
     await statWrite
+    await prune
   }
   return response
 })

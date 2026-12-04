@@ -280,6 +280,17 @@ describe('Xget proxy API', () => {
     expect(withSession.status).toBe(200)
   })
 
+  it('records one denial audit row per actor per minute', async () => {
+    await call('PUT', '/settings/token', { body: { token: 'xget-token-0123456789abcdef012345' } })
+    const path = '/api/development/xget/gh/owner/repo/archive/main.zip'
+    expect((await call('GET', path, { user: null })).status).toBe(401)
+    expect((await call('GET', path, { user: null })).status).toBe(401)
+    const row = sqlite
+      .prepare("SELECT COUNT(*) AS total FROM development_xget_audit WHERE action = 'proxy.denied'")
+      .get() as { total: number }
+    expect(row.total).toBe(1)
+  })
+
   it('lets a valid CORS preflight through the token gate', async () => {
     await call('PUT', '/settings/token', { body: { token: 'xget-token-0123456789abcdef012345' } })
     const preflight = await call('OPTIONS', '/api/development/xget/ip/openai/v1/models', {
@@ -314,9 +325,9 @@ describe('Xget proxy API', () => {
       executionCtx,
     })
     expect(response.status).toBe(200)
-    expect(waitUntil).toHaveBeenCalledTimes(1)
+    expect(waitUntil).toHaveBeenCalledTimes(2)
 
-    await waitUntil.mock.calls[0][0]
+    await Promise.all(waitUntil.mock.calls.map(([task]) => task))
     const stat = sqlite
       .prepare('SELECT platform, ok, count FROM development_xget_stats')
       .get() as { platform: string; ok: number; count: number }

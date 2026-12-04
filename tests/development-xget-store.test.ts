@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEVELOPMENT_XGET_SCHEMA_STATEMENTS } from '../src/worker/development/xget/schema'
 import {
+  invalidateXgetSettingsCache,
   readXgetOverrides,
   readXgetSettingsRow,
   writeXgetOverrides,
@@ -131,6 +132,7 @@ describe('the xget settings store', () => {
       .prepare('UPDATE development_xget_settings SET config_json = ?1 WHERE id = 1')
       .bind('"text"')
       .run()
+    invalidateXgetSettingsCache(db)
     expect(await readXgetSettingsRow(db)).toEqual({ overrides: {}, tokenHash: hash })
     expect(warn).toHaveBeenCalledTimes(2)
   })
