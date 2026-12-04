@@ -66,7 +66,7 @@ describe('demo sync facets stay consistent with what they carry', () => {
 describe('demo version history', () => {
   it('removes one snapshot without touching the note, and says so twice', async () => {
     const listed = await (await call('GET', '/api/notes')).json() as ListNotesResponse
-    const note = listed.notes[0]!
+    const note = await (await call('GET', `/api/notes/${listed.notes[0]!.id}`)).json() as Note
     const edited = `${note.content}\n\nedited`
     await call('PATCH', `/api/notes/${note.id}`, { rev: note.rev, content: edited })
     const versions = await (await call('GET', `/api/notes/${note.id}/versions`)).json() as { versions: { id: string }[] }
