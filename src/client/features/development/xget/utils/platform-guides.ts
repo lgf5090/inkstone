@@ -47,6 +47,23 @@ const SPECIFIC: Record<string, PlatformGuide> = {
           { labelKey: 'development.xget.guide.gh.s2.c2.label', cmd: "aria2c -x 16 -s 16 \"{proxy}/gh/owner/repo/archive/refs/tags/v1.0.0.tar.gz\"" },
         ],
       },
+      {
+        titleKey: 'development.xget.guide.gh.s3.title',
+        commands: [
+          { cmd: 'git lfs install' },
+          { cmd: 'git clone --recurse-submodules {proxy}/gh/owner/repo.git' },
+          { cmd: 'cd repo && git lfs pull' },
+        ],
+        noteKey: 'development.xget.guide.gh.s3.note',
+      },
+      {
+        titleKey: 'development.xget.guide.gh.s4.title',
+        commands: [
+          { cmd: 'git remote set-url origin {proxy}/gh/owner/repo.git' },
+          { cmd: 'git push origin main' },
+        ],
+        noteKey: 'development.xget.guide.gh.s4.note',
+      },
     ],
   },
   gist: {

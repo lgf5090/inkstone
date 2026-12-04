@@ -115,6 +115,8 @@ describe('the Xget platform guides', () => {
     expect(commands('ctan')).toContain('tlmgr option repository')
     expect(commands('gitea')).toContain('git clone')
     expect(commands('codeberg')).toContain('git clone')
+    expect(commands('gh')).toContain('git lfs pull')
+    expect(commands('gh')).toContain('git push')
     expect(commands('ip-anthropic')).toContain('/v1/messages')
     expect(commands('ip-gemini')).toContain('generateContent')
   })
