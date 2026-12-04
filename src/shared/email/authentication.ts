@@ -17,7 +17,8 @@ export function emailAuthenticationStatus(headers: readonly { key: string, value
   return status
 }
 
-const ANGLE_ADDRESS_RE = /^\s*(?:"([^"]*)"|([^"<]*))\s*<([^>]+)>\s*$/
+const ANGLE_ADDRESS_RE = /^\s*(.*)\s*<([^<>]+)>\s*$/
+const QUOTED_NAME_RE = /^"([\s\S]*)"$/
 const ADDRESS_IN_TEXT_RE = /[^\s,;<>"@]+@[^\s,;<>"]+/g
 const TRAILING_PUNCTUATION_RE = /[.,;:!?)\]}>]+$/
 
@@ -31,9 +32,9 @@ export function emailSenderNameMismatch(sender: string): string | null {
   const raw = (sender ?? '').trim()
   const angle = ANGLE_ADDRESS_RE.exec(raw)
   if (!angle) return null
-  const name = (angle[1] ?? angle[2] ?? '').trim()
-  const address = (angle[3] ?? '').trim().toLowerCase()
-  if (!name || !address) return null
+  const name = (angle[1] ?? '').trim().replace(QUOTED_NAME_RE, '$1').trim()
+  const address = (angle[2] ?? '').trim().toLowerCase()
+  if (!name || !address.includes('@')) return null
   for (const match of name.matchAll(ADDRESS_IN_TEXT_RE)) {
     const claimed = match[0].replace(TRAILING_PUNCTUATION_RE, '').toLowerCase()
     if (claimed && claimed !== address) return claimed

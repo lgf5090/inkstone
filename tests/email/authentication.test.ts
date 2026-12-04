@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emailAuthenticationStatus } from '../../src/shared/email/authentication'
+import { emailAuthenticationStatus, emailSenderNameMismatch, emailSenderRisk } from '../../src/shared/email/authentication'
 
 describe('email authentication results', () => {
   it('reads SPF, DKIM and DMARC from folded provider headers', () => {
@@ -11,5 +11,20 @@ describe('email authentication results', () => {
 
   it('returns no status when the provider did not authenticate the message', () => {
     expect(emailAuthenticationStatus([{ key: 'Subject', value: 'Hello' }])).toEqual({})
+  })
+})
+
+describe('email sender risk', () => {
+  it('flags a display name that wraps another address, with or without quotes', () => {
+    expect(emailSenderNameMismatch('"Billing <billing@paypa1.com>" <notice@paypal.com>')).toBe('billing@paypa1.com')
+    expect(emailSenderNameMismatch('Billing <billing@paypa1.com> <notice@paypal.com>')).toBe('billing@paypa1.com')
+    expect(emailSenderNameMismatch('PayPal <notice@paypal.com>')).toBeNull()
+    expect(emailSenderNameMismatch('notice@paypal.com')).toBeNull()
+  })
+
+  it('prefers the display-name signal over an authentication failure', () => {
+    expect(emailSenderRisk({ spf: 'fail' }, 'Billing <billing@paypa1.com> <notice@paypal.com>')).toBe('display-name')
+    expect(emailSenderRisk({ spf: 'fail' }, 'Billing <notice@paypal.com>')).toBe('authentication')
+    expect(emailSenderRisk({ spf: 'pass', dkim: 'pass' }, 'Billing <notice@paypal.com>')).toBeNull()
   })
 })
