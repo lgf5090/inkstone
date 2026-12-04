@@ -168,7 +168,9 @@ describe('scheduled send routes', () => {
 
     const listed = await call('GET', `/accounts/${accountId}/scheduled`)
     expect(listed.status).toBe(200)
-    expect((await json<EmailScheduledSend[]>(listed)).map((entry) => entry.id)).toEqual([job.id])
+    const page = await json<{ items: EmailScheduledSend[]; nextCursor: string | null }>(listed)
+    expect(page.items.map((entry) => entry.id)).toEqual([job.id])
+    expect(page.nextCursor).toBeNull()
 
     const cancelled = await call('DELETE', `/accounts/${accountId}/scheduled/${job.id}`)
     expect(cancelled.status).toBe(204)
@@ -216,5 +218,72 @@ describe('scheduled send routes', () => {
     const response = await call('DELETE', `/accounts/${other.id}/scheduled/${job.id}`)
     expect(response.status).toBe(404)
     expect(jobStatus(job.id)).toBe('queued')
+  })
+
+  it('pages queued and history jobs and rejects an unknown status filter', async () => {
+    const first = newId()
+    const second = newId()
+    seedDraft(first)
+    seedDraft(second)
+    const firstJob = await json<EmailScheduledSend>(await call('POST', `/accounts/${accountId}/drafts/${first}/schedule`, {
+      sendAt: Date.now() + HOUR_MS,
+    }))
+    const secondJob = await json<EmailScheduledSend>(await call('POST', `/accounts/${accountId}/drafts/${second}/schedule`, {
+      sendAt: Date.now() + 2 * HOUR_MS,
+    }))
+    expect((await call('DELETE', `/accounts/${accountId}/scheduled/${secondJob.id}`)).status).toBe(204)
+
+    const active = await json<{ items: EmailScheduledSend[]; nextCursor: string | null }>(
+      await call('GET', `/accounts/${accountId}/scheduled?status=active&limit=1`),
+    )
+    expect(active.items.map((entry) => entry.id)).toEqual([firstJob.id])
+    expect(active.nextCursor).toBeNull()
+
+    const history = await json<{ items: EmailScheduledSend[]; nextCursor: string | null }>(
+      await call('GET', `/accounts/${accountId}/scheduled?status=history`),
+    )
+    expect(history.items.map((entry) => entry.id)).toEqual([secondJob.id])
+
+    expect((await call('GET', `/accounts/${accountId}/scheduled?status=archived`)).status).toBe(400)
+    expect((await call('GET', `/accounts/${accountId}/scheduled?limit=abc`)).status).toBe(400)
+    expect((await call('GET', `/accounts/${accountId}/scheduled?cursor=broken`)).status).toBe(400)
+  })
+
+  it('reschedules a queued job and refuses past or settled ones', async () => {
+    const draftId = newId()
+    seedDraft(draftId)
+    const job = await json<EmailScheduledSend>(await call('POST', `/accounts/${accountId}/drafts/${draftId}/schedule`, {
+      sendAt: Date.now() + HOUR_MS,
+    }))
+    const nextAt = Date.now() + 3 * HOUR_MS
+
+    const updated = await call('PATCH', `/accounts/${accountId}/scheduled/${job.id}`, { sendAt: nextAt })
+    expect(updated.status).toBe(200)
+    expect((await json<EmailScheduledSend>(updated)).sendAt).toBe(new Date(nextAt).toISOString())
+
+    expect((await call('PATCH', `/accounts/${accountId}/scheduled/${job.id}`, { sendAt: Date.now() - 1 })).status).toBe(400)
+    expect((await call('PATCH', `/accounts/${accountId}/scheduled/${job.id}`, {})).status).toBe(400)
+    expect((await call('PATCH', `/accounts/${accountId}/scheduled/not-an-id`, { sendAt: nextAt })).status).toBe(404)
+    expect((await call('PATCH', `/accounts/${accountId}/scheduled/${newId()}`, { sendAt: nextAt })).status).toBe(404)
+
+    expect((await call('DELETE', `/accounts/${accountId}/scheduled/${job.id}`)).status).toBe(204)
+    expect((await call('PATCH', `/accounts/${accountId}/scheduled/${job.id}`, { sendAt: nextAt })).status).toBe(404)
+  })
+
+  it('cleans up only history older than the cutoff', async () => {
+    const draftId = newId()
+    seedDraft(draftId)
+    const job = await json<EmailScheduledSend>(await call('POST', `/accounts/${accountId}/drafts/${draftId}/schedule`, {
+      sendAt: Date.now() + HOUR_MS,
+    }))
+    expect((await call('DELETE', `/accounts/${accountId}/scheduled/${job.id}`)).status).toBe(204)
+    sqlite.prepare('UPDATE email_scheduled_sends SET updated_at = ? WHERE id = ?').run(1_000, job.id)
+
+    expect((await call('DELETE', `/accounts/${accountId}/scheduled`)).status).toBe(400)
+    expect((await call('DELETE', `/accounts/${accountId}/scheduled?olderThan=abc`)).status).toBe(400)
+
+    const cleaned = await call('DELETE', `/accounts/${accountId}/scheduled?olderThan=${Date.now() - HOUR_MS}`)
+    expect(cleaned.status).toBe(200)
+    expect(await json<{ deleted: number }>(cleaned)).toEqual({ deleted: 1 })
   })
 })

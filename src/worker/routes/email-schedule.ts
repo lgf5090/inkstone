@@ -8,7 +8,9 @@ import type { AppBindings } from '../env'
 import { getEmailAccount, type EmailAccountRow } from '../email/account-store'
 import {
   cancelScheduledSend,
-  listScheduledSends,
+  cleanupScheduledSends,
+  listScheduledSendPage,
+  rescheduleScheduledSend,
   scheduleDraftSend,
 } from '../email/scheduled-send'
 
@@ -40,6 +42,14 @@ function sendAtValue(value: unknown): number {
   return parsed
 }
 
+function integerQuery(value: string | undefined): number | null {
+  if (value === undefined || value === '') return null
+  if (!/^\d+$/.test(value)) throw ApiError.badRequest('The query value must be an integer')
+  const parsed = Number(value)
+  if (!Number.isSafeInteger(parsed)) throw ApiError.badRequest('The query value must be an integer')
+  return parsed
+}
+
 function operationIdValue(value: unknown): string | undefined {
   if (value === undefined || value === null) return undefined
   if (typeof value !== 'string') throw ApiError.badRequest('The operation id must be a string')
@@ -58,8 +68,45 @@ emailScheduleRoutes.use('*', requireOwner)
 
 emailScheduleRoutes.get('/accounts/:id/scheduled', async (c) => {
   const account = await requireAccount(c)
-  const jobs = await listScheduledSends(c.env, c.get('userId'), account.id)
-  return c.json(jobs)
+  const status = c.req.query('status')
+  if (status !== undefined && status !== 'active' && status !== 'history') {
+    throw ApiError.badRequest('The scheduled send status filter is invalid')
+  }
+  const limit = integerQuery(c.req.query('limit'))
+  const page = await listScheduledSendPage(c.env, c.get('userId'), account.id, {
+    status: status === 'history' ? 'history' : 'active',
+    ...(c.req.query('cursor') ? { cursor: c.req.query('cursor')! } : {}),
+    ...(limit !== null ? { limit } : {}),
+  })
+  return c.json(page)
+})
+
+emailScheduleRoutes.delete('/accounts/:id/scheduled', async (c) => {
+  const account = await requireAccount(c)
+  const olderThan = integerQuery(c.req.query('olderThan'))
+  if (olderThan === null || olderThan < 0) {
+    throw ApiError.badRequest('The cleanup cutoff is required')
+  }
+  const limit = integerQuery(c.req.query('limit'))
+  const deleted = await cleanupScheduledSends(
+    c.env,
+    c.get('userId'),
+    account.id,
+    olderThan,
+    limit ?? undefined,
+  )
+  return c.json({ deleted })
+})
+
+emailScheduleRoutes.patch('/accounts/:id/scheduled/:jobId', async (c) => {
+  const account = await requireAccount(c)
+  const jobId = c.req.param('jobId') ?? ''
+  if (!isValidId(jobId)) throw ApiError.notFound('Scheduled send not found')
+  const body = await readJson<{ sendAt?: unknown }>(c, JSON_BODY_LIMITS.small)
+  const sendAt = sendAtValue(body.sendAt)
+  const job = await rescheduleScheduledSend(c.env, c.get('userId'), account.id, jobId, sendAt)
+  if (!job) throw ApiError.notFound('Scheduled send not found')
+  return c.json(job)
 })
 
 emailScheduleRoutes.post('/accounts/:id/drafts/:draftId/schedule', async (c) => {
