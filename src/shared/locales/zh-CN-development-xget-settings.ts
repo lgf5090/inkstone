@@ -17,6 +17,8 @@ export const ZH_CN_DEVELOPMENT_XGET_SETTINGS = {
   "development.xget.stats.load_failed": "加载访问统计失败",
   "development.xget.stats.chart_trend_label": "Xget 每日请求数（UTC）",
   "development.xget.stats.chart_category_label": "Xget 各分类每日请求数（UTC）",
+  "development.xget.stats.table_day": "日期（UTC）",
+  "development.xget.stats.table_ok": "成功请求",
   "development.xget.stats.unknown_platform": "未知平台",
   "development.xget.settings.title": "Xget 设置",
   "development.xget.settings.subtitle": "代理引擎运行参数与访问控制",

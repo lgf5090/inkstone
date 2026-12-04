@@ -29,6 +29,40 @@ function formatNumber(value: number): string {
   return value.toLocaleString(getLocale())
 }
 
+function DataTable({
+  caption,
+  headers,
+  rows,
+}: {
+  caption: string
+  headers: string[]
+  rows: string[][]
+}) {
+  return (
+    <table className="sr-only">
+      <caption>{caption}</caption>
+      <thead>
+        <tr>
+          {headers.map((header) => (
+            <th key={header} scope="col">
+              {header}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={row[0]}>
+            {row.map((cell, index) => (
+              <td key={`${row[0]}-${index}`}>{cell}</td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
 export function StatsView({ onBrowsePlatforms }: { onBrowsePlatforms?: () => void } = {}) {
   const dark = useThemeDark()
   const locale = getLocale()
@@ -121,6 +155,7 @@ export function StatsView({ onBrowsePlatforms }: { onBrowsePlatforms?: () => voi
           data: categoryTrend.map((point) => point[category] ?? 0),
           borderColor: colors.identities[index % colors.identities.length] ?? colors.palette[index % colors.palette.length],
           backgroundColor: colors.identities[index % colors.identities.length] ?? colors.palette[index % colors.palette.length],
+          borderDash: index % 2 === 1 ? [4, 3] : undefined,
           pointRadius: categoryTrend.length <= 2 ? 3 : 0,
           pointHoverRadius: 3,
           borderWidth: 1.5,
@@ -213,7 +248,22 @@ export function StatsView({ onBrowsePlatforms }: { onBrowsePlatforms?: () => voi
               </header>
               <div className="p-3">
                 {trend.length > 0 ? (
-                  <ChartCanvas height="h-40" label={t('development.xget.stats.chart_trend_label')} build={trendBuild} />
+                  <>
+                    <ChartCanvas height="h-40" label={t('development.xget.stats.chart_trend_label')} build={trendBuild} />
+                    <DataTable
+                      caption={t('development.xget.stats.chart_trend_label')}
+                      headers={[
+                        t('development.xget.stats.table_day'),
+                        t('development.xget.stats.total'),
+                        t('development.xget.stats.table_ok'),
+                      ]}
+                      rows={trend.map((point) => [
+                        point.day,
+                        formatNumber(point.count),
+                        formatNumber(point.ok),
+                      ])}
+                    />
+                  </>
                 ) : (
                   <Empty compact title={t('development.xget.stats.empty')} description={t('development.xget.stats.empty_hint')} />
                 )}
@@ -274,7 +324,20 @@ export function StatsView({ onBrowsePlatforms }: { onBrowsePlatforms?: () => voi
             </header>
             <div className={cn('p-3')}>
               {categoryTrend.length > 0 ? (
-                <ChartCanvas height="h-44" label={t('development.xget.stats.chart_category_label')} build={categoryBuild} />
+                <>
+                  <ChartCanvas height="h-44" label={t('development.xget.stats.chart_category_label')} build={categoryBuild} />
+                  <DataTable
+                    caption={t('development.xget.stats.chart_category_label')}
+                    headers={[
+                      t('development.xget.stats.table_day'),
+                      ...CATEGORY_ORDER.map((category) => t(CATEGORY_LABEL_KEYS[category])),
+                    ]}
+                    rows={categoryTrend.map((point) => [
+                      point.day,
+                      ...XGET_CATEGORIES.map((category) => formatNumber(point[category] ?? 0)),
+                    ])}
+                  />
+                </>
               ) : (
                 <Empty compact title={t('development.xget.stats.empty')} description={t('development.xget.stats.empty_hint')} />
               )}

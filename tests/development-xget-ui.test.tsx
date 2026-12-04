@@ -313,6 +313,9 @@ describe('the Xget stats view', () => {
     expect(rendered.container.textContent).toContain('12')
     expect(rendered.container.textContent).toContain('91.7%')
     expect(rendered.container.textContent).toContain('GitHub')
+    const tables = rendered.container.querySelectorAll('table')
+    expect(tables.length).toBeGreaterThanOrEqual(2)
+    expect(tables[0]?.textContent).toContain('2026-10-01')
 
     act(() => button(rendered!.container, t('development.xget.stats.range30')).click())
     await act(async () => {})

@@ -17,6 +17,8 @@ export const EN_US_DEVELOPMENT_XGET_SETTINGS = {
   "development.xget.stats.load_failed": "Could not load the access stats",
   "development.xget.stats.chart_trend_label": "Xget requests per day (UTC)",
   "development.xget.stats.chart_category_label": "Xget requests per category and day (UTC)",
+  "development.xget.stats.table_day": "Day (UTC)",
+  "development.xget.stats.table_ok": "Successful requests",
   "development.xget.stats.unknown_platform": "Unknown platform",
   "development.xget.settings.title": "Xget settings",
   "development.xget.settings.subtitle": "Proxy engine parameters and access control",
