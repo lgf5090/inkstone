@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import { errorResponse } from '../src/worker/lib/errors'
 import { notesRoutes } from '../src/worker/routes/notes'
+import { purgeExpiredNotesTrash } from '../src/worker/notes/notes-purge'
 import type { AppBindings } from '../src/worker/env'
 import { makeD1 } from './doubles/d1-sqlite'
 
@@ -98,5 +99,21 @@ describe('notes routes', () => {
     const response = await call('POST', '/webhooks', { title: 'Hook', url: 'http://example.com/hook' })
 
     expect(response.status).toBe(400)
+  })
+
+  it('empties the trash only after the retention window has passed', async () => {
+    const stale = await (await call('POST', '/', { title: 'Stale', content: 'old' })).json() as { id: string }
+    const fresh = await (await call('POST', '/', { title: 'Fresh', content: 'new' })).json() as { id: string }
+    await call('DELETE', `/${stale.id}`)
+    await call('DELETE', `/${fresh.id}`)
+    const now = Date.now()
+    await db.prepare('UPDATE notes SET deleted_at = ? WHERE id = ?').bind(now - 31 * 86_400_000, stale.id).run()
+    await db.prepare('UPDATE notes SET deleted_at = ? WHERE id = ?').bind(now - 86_400_000, fresh.id).run()
+
+    const purged = await purgeExpiredNotesTrash(db, now, false)
+
+    expect(purged).toBe(1)
+    expect((await call('GET', `/${stale.id}`)).status).toBe(404)
+    expect((await call('GET', `/${fresh.id}`)).status).toBe(200)
   })
 })

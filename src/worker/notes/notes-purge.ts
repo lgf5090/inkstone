@@ -14,6 +14,39 @@ import { FTS_QUEUE_CONFLICT_SQL, LINK_TARGET_SUBQUERY } from '../db/writes'
  * A free function rather than a method because the bulk purge builds it per page and the batch test
  * builds it directly: neither wants a store that exists only to hold a connection.
  */
+export const NOTES_TRASH_RETENTION_DAYS = 30
+
+/**
+ * Empties the trash for notes deleted long enough ago that nobody is coming back for them.
+ *
+ * The window is a constant rather than a setting: a month of recoverability is a product decision, not
+ * a per-reader preference, and a knob nobody turns is one more thing to explain. Pages are bounded so
+ * an account with a large trash cannot hold the hourly fire open.
+ */
+export async function purgeExpiredNotesTrash(db: D1Database, now: number, ftsEnabled: boolean): Promise<number> {
+  const cutoff = now - NOTES_TRASH_RETENTION_DAYS * 86_400_000
+  let purged = 0
+  for (let page = 0; page < 20; page++) {
+    const rows = await db
+      .prepare(`SELECT id, user_id FROM notes WHERE deleted_at IS NOT NULL AND deleted_at < ?1 LIMIT 100`)
+      .bind(cutoff)
+      .all<{ id: string; user_id: string }>()
+    const expired = rows.results ?? []
+    if (!expired.length)
+      break
+    const byUser = new Map<string, string[]>()
+    for (const row of expired) {
+      const ids = byUser.get(row.user_id) ?? []
+      ids.push(row.id)
+      byUser.set(row.user_id, ids)
+    }
+    for (const [userId, ids] of byUser)
+      await db.batch(trashPurgeStatements(db, userId, JSON.stringify(ids), now, ftsEnabled))
+    purged += expired.length
+  }
+  return purged
+}
+
 export function trashPurgeStatements(
   db: D1Database,
   userId: string,
