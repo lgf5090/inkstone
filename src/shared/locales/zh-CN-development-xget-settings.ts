@@ -71,6 +71,8 @@ export const ZH_CN_DEVELOPMENT_XGET_SETTINGS = {
   "development.xget.settings.token_save_failed": "保存令牌失败",
   "development.xget.settings.owner_only": "仅实例所有者可以修改这些设置",
   "development.xget.settings.open_warning": "未设置令牌：任何知道地址的人都能调用（CORS 只限制浏览器 JS，不限制 curl）",
+  "development.xget.settings.unsaved_title": "放弃未保存的设置？",
+  "development.xget.settings.unsaved_desc": "离开设置页会丢失本次修改。",
   "development.xget.settings.audit": "审计记录",
   "development.xget.settings.audit_desc": "最近的设置、令牌、拒绝与限流事件",
   "development.xget.settings.audit_load": "加载最近记录",

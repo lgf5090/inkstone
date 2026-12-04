@@ -266,6 +266,23 @@ describe('the Xget settings panel', () => {
     expect(apiMocks.setToken).toHaveBeenCalledWith('xget-token-0123456789abcdef012345')
   })
 
+  it('reports unsaved edits to its host', () => {
+    const onDirtyChange = vi.fn()
+    rendered = renderElement(
+      <SettingsPanel
+        settings={SETTINGS}
+        loading={false}
+        error={null}
+        onReload={vi.fn(async () => undefined)}
+        onDirtyChange={onDirtyChange}
+      />,
+    )
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+    const timeout = rendered.container.querySelector<HTMLInputElement>('input[type="number"]')!
+    setInput(timeout, '5')
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+  })
+
   it('loads the owner audit log on demand', async () => {
     rendered = renderElement(
       <SettingsPanel settings={SETTINGS} loading={false} error={null} onReload={vi.fn(async () => undefined)} />,

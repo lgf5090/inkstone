@@ -3,13 +3,17 @@ import { Search, X } from 'lucide-react'
 import { XGET_PLATFORMS, type XgetPlatform } from '@shared/development/xget/catalog'
 import { XGET_CATEGORIES, type XgetCategory, type XgetSettings } from '@shared/development/xget/types'
 import { t } from '../../../lib/i18n'
+import { navigateToAddress, replaceAddress, usePathname, useSearch } from '../../../lib/app-history'
 import { useUiStore } from '../../../lib/ui-store'
 import { useSession } from '../../../store/session'
 import { Badge, Button, IconButton } from '../../../components/primitives'
 import { Input } from '../../../components/form'
 import { Empty } from '../../../components/feedback'
+import { confirm } from '../../../components/overlay'
 import { xgetApi, describeXgetError } from './api'
 import { CATEGORY_ICONS, CATEGORY_LABEL_KEYS } from './lib/category'
+import { loadXgetCategory, saveXgetCategory } from './lib/prefs'
+import { parseXgetRoute, XGET_BASE_PATH, xgetAddress } from './routes'
 import {
   clearXgetHistory,
   loadXgetHistory,
@@ -28,6 +32,13 @@ const FALLBACK_BASE = `${typeof location === 'undefined' ? '' : location.origin}
 
 export function XgetApp() {
   const userId = useSession((state) => state.user?.id ?? null)
+  const pathname = usePathname()
+  const searchParam = useSearch()
+  const fallbackCategory = useMemo(() => loadXgetCategory(userId) ?? 'code', [userId])
+  const route = useMemo(
+    () => parseXgetRoute(pathname, searchParam, fallbackCategory),
+    [fallbackCategory, pathname, searchParam],
+  )
   const [settings, setSettings] = useState<XgetSettings | null>(null)
   const [settingsLoading, setSettingsLoading] = useState(true)
   const [settingsError, setSettingsError] = useState<string | null>(null)
@@ -39,6 +50,7 @@ export function XgetApp() {
   const [history, setHistory] = useState<XgetHistoryItem[]>([])
   const [selectedPlatform, setSelectedPlatform] = useState<XgetPlatform | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
+  const [settingsDirty, setSettingsDirty] = useState(false)
 
   const loadSettings = useCallback(async (): Promise<void> => {
     setSettingsLoading(true)
@@ -60,6 +72,27 @@ export function XgetApp() {
   useEffect(() => {
     setHistory(loadXgetHistory(userId))
   }, [userId])
+
+  // The address is the source of truth, so a refresh, a shared link and the back button all land
+  // on the same category, view and open platform.
+  useEffect(() => {
+    setView(route.view)
+    setActiveCategory(route.category)
+    setSearch(route.search)
+    if (route.platform) {
+      const platform = XGET_PLATFORMS.find((entry) => entry.key === route.platform) ?? null
+      setSelectedPlatform(platform)
+      setDetailOpen(platform !== null)
+    } else {
+      setDetailOpen(false)
+    }
+  }, [route])
+
+  useEffect(() => {
+    if (pathname !== XGET_BASE_PATH && pathname !== `${XGET_BASE_PATH}/`) return
+    const address = xgetAddress(route)
+    replaceAddress(address.pathname, address.search)
+  }, [pathname, route])
 
   const proxyBase = settings?.proxy_base_url || FALLBACK_BASE
 
@@ -95,9 +128,39 @@ export function XgetApp() {
       ) ?? null
     : null
 
-  function selectCategory(category: XgetCategory): void {
-    setActiveCategory(category)
-    setView('platforms')
+  async function leaveSettings(): Promise<boolean> {
+    if (!settingsDirty) return true
+    const ok = await confirm({
+      title: t('development.xget.settings.unsaved_title'),
+      description: t('development.xget.settings.unsaved_desc'),
+      tone: 'danger',
+    })
+    if (ok) setSettingsDirty(false)
+    return ok
+  }
+
+  async function selectCategory(category: XgetCategory): Promise<void> {
+    if (!(await leaveSettings())) return
+    saveXgetCategory(userId, category)
+    const address = xgetAddress({ ...route, view: 'platforms', category })
+    navigateToAddress(address.pathname, address.search)
+  }
+
+  async function showStats(): Promise<void> {
+    if (!(await leaveSettings())) return
+    const address = xgetAddress({ ...route, view: 'stats' })
+    navigateToAddress(address.pathname, address.search)
+  }
+
+  function showSettings(): void {
+    const address = xgetAddress({ ...route, view: 'settings' })
+    navigateToAddress(address.pathname, address.search)
+  }
+
+  function updateSearch(value: string): void {
+    setSearch(value)
+    const address = xgetAddress(route, { search: value, platform: route.platform })
+    replaceAddress(address.pathname, address.search)
   }
 
   function reuseHistory(item: XgetHistoryItem): void {
@@ -120,8 +183,13 @@ export function XgetApp() {
   }
 
   function openPlatform(platform: XgetPlatform): void {
-    setSelectedPlatform(platform)
-    setDetailOpen(true)
+    const address = xgetAddress(route, { search: route.search, platform: platform.key })
+    navigateToAddress(address.pathname, address.search)
+  }
+
+  function closePlatform(): void {
+    const address = xgetAddress(route, { search: route.search, platform: null })
+    replaceAddress(address.pathname, address.search)
   }
 
   return (
@@ -133,8 +201,8 @@ export function XgetApp() {
           counts={counts}
           total={filtered.length}
           onSelectCategory={selectCategory}
-          onShowStats={() => setView('stats')}
-          onShowSettings={() => setView('settings')}
+          onShowStats={showStats}
+          onShowSettings={showSettings}
         />
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -143,8 +211,8 @@ export function XgetApp() {
             activeCategory={activeCategory}
             counts={counts}
             onSelectCategory={selectCategory}
-            onShowStats={() => setView('stats')}
-            onShowSettings={() => setView('settings')}
+            onShowStats={showStats}
+            onShowSettings={showSettings}
           />
 
           {settingsError && (
@@ -181,7 +249,7 @@ export function XgetApp() {
                   <div className="ml-auto w-full sm:w-56">
                     <Input
                       value={search}
-                      onChange={(event) => setSearch(event.target.value)}
+                      onChange={(event) => updateSearch(event.target.value)}
                       aria-label={t('development.xget.platforms.search')}
                       placeholder={t('development.xget.platforms.search')}
                       leading={<Search size={14} />}
@@ -190,7 +258,7 @@ export function XgetApp() {
                           <IconButton
                             label={t('development.xget.platforms.clear_search')}
                             size="sm"
-                            onClick={() => setSearch('')}
+                            onClick={() => updateSearch('')}
                           >
                             <X size={13} />
                           </IconButton>
@@ -235,7 +303,13 @@ export function XgetApp() {
             )}
 
             {view === 'settings' && (
-              <SettingsPanel settings={settings} loading={settingsLoading} error={settingsError} onReload={loadSettings} />
+              <SettingsPanel
+                settings={settings}
+                loading={settingsLoading}
+                error={settingsError}
+                onReload={loadSettings}
+                onDirtyChange={setSettingsDirty}
+              />
             )}
           </div>
         </div>
@@ -246,7 +320,9 @@ export function XgetApp() {
         platform={selectedPlatform}
         proxyBase={proxyBase}
         hasProxyToken={settings?.has_proxy_token ?? false}
-        onOpenChange={setDetailOpen}
+        onOpenChange={(open) => {
+          if (!open) closePlatform()
+        }}
       />
     </div>
   )

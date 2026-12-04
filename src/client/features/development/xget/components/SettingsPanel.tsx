@@ -134,11 +134,13 @@ export function SettingsPanel({
   loading,
   error,
   onReload,
+  onDirtyChange,
 }: {
   settings: XgetSettings | null
   loading: boolean
   error: string | null
   onReload: () => Promise<void>
+  onDirtyChange?: (dirty: boolean) => void
 }) {
   const [form, setForm] = useState<EngineForm | null>(settings ? formFrom(settings) : null)
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -163,6 +165,15 @@ export function SettingsPanel({
     setForm(settings ? formFrom(settings) : null)
     setErrors({})
   }, [settings])
+
+  const dirty = useMemo(() => {
+    if (!settings || !form) return false
+    return JSON.stringify(form) !== JSON.stringify(formFrom(settings)) || tokenInput.length > 0
+  }, [form, settings, tokenInput])
+
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
 
   const ecosystem = useMemo(
     () =>

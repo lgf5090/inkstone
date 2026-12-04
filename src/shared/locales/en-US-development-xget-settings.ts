@@ -71,6 +71,8 @@ export const EN_US_DEVELOPMENT_XGET_SETTINGS = {
   "development.xget.settings.token_save_failed": "Could not save the token",
   "development.xget.settings.owner_only": "Only the instance owner can change these settings",
   "development.xget.settings.open_warning": "No token is set: anyone who knows the URL can call the proxy (CORS only limits browser JS, not curl)",
+  "development.xget.settings.unsaved_title": "Discard unsaved settings?",
+  "development.xget.settings.unsaved_desc": "Leaving the settings view loses the changes you made here.",
   "development.xget.settings.audit": "Audit log",
   "development.xget.settings.audit_desc": "Recent settings, token, denial and rate-limit events",
   "development.xget.settings.audit_load": "Load recent events",
