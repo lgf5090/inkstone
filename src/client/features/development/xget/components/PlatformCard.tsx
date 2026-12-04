@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import type { XgetPlatform, XgetPlatformKey } from '@shared/development/xget/catalog'
 import { t } from '../../../../lib/i18n'
@@ -20,7 +20,12 @@ export function PlatformCard({
   onOpen: (platform: XgetPlatform) => void
 }) {
   const [copied, setCopied] = useState(false)
+  const timerRef = useRef<number | null>(null)
   const acceleratedExample = buildProxyUrl(proxyBase, platform.key, platform.example)
+
+  useEffect(() => () => {
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+  }, [])
 
   async function copy(): Promise<void> {
     const ok = await copyText(acceleratedExample)
@@ -30,7 +35,8 @@ export function PlatformCard({
     }
     setCopied(true)
     useUiStore.getState().toast(t('development.xget.common.copied'), 'success')
-    window.setTimeout(() => setCopied(false), 1500)
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+    timerRef.current = window.setTimeout(() => setCopied(false), 1500)
   }
 
   return (
@@ -53,12 +59,12 @@ export function PlatformCard({
         <span className="truncate font-mono text-[length:var(--text-11)] text-[var(--text-tertiary)]" title={platform.hosts.join(', ')}>
           {platform.hosts[0]}
         </span>
-        <span className="truncate text-[length:var(--text-12)] text-[var(--text-secondary)]" title={t(PLATFORM_DESCRIPTION_KEYS[platform.key as XgetPlatformKey])}>
+        <span className="line-clamp-2 text-[length:var(--text-12)] text-[var(--text-secondary)]" title={t(PLATFORM_DESCRIPTION_KEYS[platform.key as XgetPlatformKey])}>
           {t(PLATFORM_DESCRIPTION_KEYS[platform.key as XgetPlatformKey])}
         </span>
       </button>
       <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] px-3.5 py-2">
-        <code className="min-w-0 flex-1 truncate font-mono text-[length:var(--text-11)] text-[var(--text-tertiary)]" title={upstreamUrlForPlatformPath(platform, platform.example)}>
+        <code className="min-w-0 flex-1 truncate font-mono text-[length:var(--text-11)] text-[var(--text-tertiary)]" title={`${acceleratedExample}\n${upstreamUrlForPlatformPath(platform, platform.example)}`}>
           {platform.example}
         </code>
         <Button

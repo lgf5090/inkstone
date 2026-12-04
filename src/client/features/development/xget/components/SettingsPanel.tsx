@@ -153,6 +153,11 @@ export function SettingsPanel({
   const [auditLoading, setAuditLoading] = useState(false)
   const [auditError, setAuditError] = useState<string | null>(null)
   const testRequestRef = useRef(0)
+  const copyTimerRef = useRef<number | null>(null)
+
+  useEffect(() => () => {
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
+  }, [])
 
   useEffect(() => {
     setForm(settings ? formFrom(settings) : null)
@@ -175,7 +180,8 @@ export function SettingsPanel({
     }
     setCopiedKey(key)
     useUiStore.getState().toast(t('development.xget.common.copied'), 'success')
-    window.setTimeout(() => setCopiedKey(''), 1500)
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
+    copyTimerRef.current = window.setTimeout(() => setCopiedKey(''), 1500)
   }
 
   function clearError(key: string): void {

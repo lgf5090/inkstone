@@ -147,7 +147,7 @@ export function CategoryBar({
           </Tooltip>
         </div>
       </div>
-      <div className="flex gap-1 overflow-x-auto pb-0.5">
+      <div className="flex flex-wrap gap-1 pb-0.5" aria-label={t('development.xget.platforms.title')}>
         {CATEGORY_ORDER.map((category) => {
           const Icon = CATEGORY_ICONS[category]
           const active = view === 'platforms' && activeCategory === category
@@ -158,7 +158,7 @@ export function CategoryBar({
               aria-pressed={active}
               onClick={() => onSelectCategory(category)}
               className={cn(
-                'inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[length:var(--text-12)]',
+                'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[length:var(--text-12)]',
                 active
                   ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]'
                   : 'border-[var(--border-subtle)] text-[var(--text-secondary)]',

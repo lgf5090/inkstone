@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, Check, Copy, Info, SquareTerminal, X } from 'lucide-react'
 import type { XgetPlatform } from '@shared/development/xget/catalog'
 import { t } from '../../../../lib/i18n'
@@ -25,6 +25,12 @@ export function PlatformDetail({
   onOpenChange: (open: boolean) => void
 }) {
   const [copiedKey, setCopiedKey] = useState('')
+  const timerRef = useRef<number | null>(null)
+
+  useEffect(() => () => {
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+  }, [])
+
   if (!platform) return null
 
   const guide = getPlatformGuide(platform.key, platform.name)
@@ -40,7 +46,8 @@ export function PlatformDetail({
     }
     setCopiedKey(key)
     useUiStore.getState().toast(t('development.xget.common.copied'), 'success')
-    window.setTimeout(() => setCopiedKey(''), 1500)
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+    timerRef.current = window.setTimeout(() => setCopiedKey(''), 1500)
   }
 
   return (

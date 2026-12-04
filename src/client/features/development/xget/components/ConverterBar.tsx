@@ -41,8 +41,7 @@ export function ConverterBar({
   const [converted, setConverted] = useState('')
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null)
-  const [copied, setCopied] = useState(false)
-  const [copiedCommand, setCopiedCommand] = useState('')
+  const [copiedKey, setCopiedKey] = useState('')
   const inputRef = useRef(input)
   inputRef.current = input
   const debounceRef = useRef<number | null>(null)
@@ -114,15 +113,9 @@ export function ConverterBar({
       return
     }
     useUiStore.getState().toast(t('development.xget.common.copied'), 'success')
-    if (key === 'result') {
-      setCopied(true)
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
-      copyTimerRef.current = window.setTimeout(() => setCopied(false), 1500)
-    } else {
-      setCopiedCommand(key)
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
-      copyTimerRef.current = window.setTimeout(() => setCopiedCommand(''), 1500)
-    }
+    setCopiedKey(key)
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
+    copyTimerRef.current = window.setTimeout(() => setCopiedKey(''), 1500)
   }
 
   function useExample(): void {
@@ -212,7 +205,7 @@ export function ConverterBar({
               onClick={() => void copy(converted, 'result')}
               className="shrink-0"
             >
-              {copied ? <Check size={14} className="text-[var(--success)]" /> : <Copy size={14} />}
+              {copiedKey === 'result' ? <Check size={14} className="text-[var(--success)]" /> : <Copy size={14} />}
             </Button>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -247,7 +240,7 @@ export function ConverterBar({
                 onClick={() => void copy(command.command, command.name)}
                 className="border border-dashed border-[var(--border-subtle)] text-[length:var(--text-12)] text-[var(--text-tertiary)]"
               >
-                {copiedCommand === command.name ? <Check size={13} className="text-[var(--success)]" /> : command.name}
+                {copiedKey === command.name ? <Check size={13} className="text-[var(--success)]" /> : command.name}
               </Button>
             ))}
           </div>
