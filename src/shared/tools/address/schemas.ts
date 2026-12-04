@@ -1,0 +1,145 @@
+import { z } from 'zod'
+import { ADDRESS_COUNTRY_CODES, ADDRESS_LIMITS } from './constants'
+import { ADDRESS_FIELD_KEYS } from './fields'
+import { ADDRESS_HISTORY_RETENTION_DAYS, ADDRESS_SHARE_EXPIRY_DAYS } from './constants'
+
+export const AddressCountryCodeSchema = z.enum(ADDRESS_COUNTRY_CODES)
+export const AddressDisplayModeSchema = z.enum(['ui', 'native'])
+export const AddressFieldKeySchema = z.enum(ADDRESS_FIELD_KEYS)
+export const AddressExportFormatSchema = z.enum(['csv', 'json', 'txt'])
+export const AddressGenderSchema = z.enum(['male', 'female'])
+export const AddressLocaleSchema = z.enum(['zh-CN', 'en-US'])
+
+const text = (max: number) => z.string().trim().max(max)
+const optionalText = (max: number) => z.string().trim().max(max).optional()
+
+export const GeneratedAddressSchema = z.object({
+  country: AddressCountryCodeSchema,
+  countryName: text(120),
+  regionCode: text(16),
+  regionName: text(160),
+  state: text(160),
+  stateCode: text(16),
+  city: text(160),
+  street: text(240),
+  zip: text(24),
+  fullAddress: text(800),
+
+  firstName: text(80),
+  lastName: text(80),
+  gender: AddressGenderSchema,
+  birthday: text(24),
+  title: text(24),
+  hairColor: text(24),
+
+  phone: text(48),
+  email: text(160),
+  fax: text(48),
+  tempEmail: text(160),
+
+  idLabel: text(40),
+  idNumber: text(64),
+  passportNumber: text(40),
+
+  cardBrand: text(40),
+  cardNumber: text(40),
+  cardExpiry: text(12),
+  cardCvv: text(8),
+
+  occupation: text(120),
+  companyName: text(120),
+  companySize: text(40),
+  employmentStatus: text(40),
+  monthlySalary: text(60),
+
+  username: text(80),
+  password: text(80),
+  personalHomepage: text(200),
+  securityQuestion: text(200),
+  securityAnswer: text(120),
+
+  height: text(40),
+  weight: text(40),
+  bloodType: text(8),
+
+  os: text(80),
+  guid: text(64),
+  userAgent: text(320),
+
+  educationLevel: text(80),
+
+  seed: text(ADDRESS_LIMITS.maxSeedLength),
+  generatedAt: z.number().int().nonnegative(),
+})
+
+export const AddressRecordCreateSchema = z.object({
+  label: optionalText(ADDRESS_LIMITS.maxLabelLength),
+  note: optionalText(ADDRESS_LIMITS.maxNoteLength),
+  displayMode: AddressDisplayModeSchema,
+  data: GeneratedAddressSchema,
+})
+
+export const AddressRecordUpdateSchema = z.object({
+  label: optionalText(ADDRESS_LIMITS.maxLabelLength),
+  note: optionalText(ADDRESS_LIMITS.maxNoteLength),
+  isPinned: z.boolean().optional(),
+})
+
+export const AddressListQuerySchema = z.object({
+  query: optionalText(ADDRESS_LIMITS.maxSearchLength),
+  country: AddressCountryCodeSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+})
+
+export const AddressRecordQuerySchema = AddressListQuerySchema.extend({
+  pinned: z.enum(['0', '1']).optional(),
+  sort: z.enum(['recent', 'oldest', 'pinned']).optional(),
+})
+
+export const AddressHistoryAppendSchema = z.object({
+  items: z.array(GeneratedAddressSchema).min(1).max(ADDRESS_LIMITS.maxHistoryItemsPerRequest),
+})
+
+export const AddressShareCreateSchema = z.object({
+  expiresInDays: z.union(ADDRESS_SHARE_EXPIRY_DAYS.map((days) => z.literal(days)) as [
+    z.ZodLiteral<1>,
+    z.ZodLiteral<7>,
+    z.ZodLiteral<30>,
+  ]),
+})
+
+export const AddressExportCreateSchema = z.object({
+  country: AddressCountryCodeSchema,
+  regionCode: z.string().trim().max(16).optional().nullable(),
+  displayMode: AddressDisplayModeSchema,
+  locale: AddressLocaleSchema.default('zh-CN'),
+  count: z.number().int().min(1).max(ADDRESS_LIMITS.maxBatchCount),
+  format: AddressExportFormatSchema,
+  fieldKeys: z.array(AddressFieldKeySchema).min(1).max(ADDRESS_FIELD_KEYS.length),
+  seed: optionalText(ADDRESS_LIMITS.maxSeedLength),
+})
+
+export const AddressSettingsUpdateSchema = z.object({
+  defaultCountry: AddressCountryCodeSchema,
+  defaultRegion: z.string().trim().max(16),
+  displayMode: AddressDisplayModeSchema,
+  fieldKeys: z.array(AddressFieldKeySchema).max(ADDRESS_FIELD_KEYS.length),
+  autoSaveHistory: z.boolean(),
+  historyRetentionDays: z.union(
+    ADDRESS_HISTORY_RETENTION_DAYS.map((days) => z.literal(days)) as [
+      z.ZodLiteral<7>,
+      z.ZodLiteral<30>,
+      z.ZodLiteral<90>,
+      z.ZodLiteral<365>,
+    ],
+  ),
+  shareExpiryDays: z.union(ADDRESS_SHARE_EXPIRY_DAYS.map((days) => z.literal(days)) as [
+    z.ZodLiteral<1>,
+    z.ZodLiteral<7>,
+    z.ZodLiteral<30>,
+  ]),
+  defaultExportFormat: AddressExportFormatSchema,
+})
+
+export type GeneratedAddressInput = z.infer<typeof GeneratedAddressSchema>

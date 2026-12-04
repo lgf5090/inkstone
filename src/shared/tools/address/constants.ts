@@ -1,0 +1,83 @@
+import type {
+  AddressCountryCode,
+  AddressExportFormat,
+  AddressFieldGroup,
+  AddressFieldKey,
+  AddressSettings,
+} from './types'
+
+export const ADDRESS_COUNTRY_CODES = [
+  'us',
+  'ca',
+  'gb',
+  'au',
+  'de',
+  'fr',
+  'cn',
+  'hk',
+  'jp',
+  'sg',
+  'tr',
+  'ru',
+] as const satisfies readonly AddressCountryCode[]
+
+export const ADDRESS_DISPLAY_MODES = ['ui', 'native'] as const
+
+export const ADDRESS_FIELD_GROUPS = [
+  'basic',
+  'address',
+  'contact',
+  'identity',
+  'payment',
+  'work',
+  'online',
+  'physical',
+  'device',
+  'education',
+] as const satisfies readonly AddressFieldGroup[]
+
+export const ADDRESS_EXPORT_FORMATS = ['csv', 'json', 'txt'] as const satisfies readonly AddressExportFormat[]
+
+export const ADDRESS_LIMITS = {
+  maxRecords: 500,
+  maxHistory: 500,
+  maxExports: 30,
+  maxSharesPerRecord: 10,
+  maxBatchCount: 100,
+  maxRecordBytes: 64 * 1024,
+  maxHistoryItemsPerRequest: 20,
+  maxSeedLength: 128,
+  maxLabelLength: 80,
+  maxNoteLength: 500,
+  maxSearchLength: 100,
+  readBudgetPerMinute: 120,
+  writeBudgetPerMinute: 60,
+  exportBudgetPerMinute: 10,
+} as const
+
+export const ADDRESS_HISTORY_RETENTION_DAYS = [7, 30, 90, 365] as const
+export const ADDRESS_SHARE_EXPIRY_DAYS = [1, 7, 30] as const
+
+/** Values a public share must never expose, even when the owner selected every field. */
+export const ADDRESS_SHARE_EXCLUDED_FIELDS = [
+  'idLabel',
+  'idNumber',
+  'cardNumber',
+  'cardCvv',
+  'password',
+  'securityAnswer',
+  'guid',
+  'userAgent',
+] as const satisfies readonly AddressFieldKey[]
+
+export const DEFAULT_ADDRESS_SETTINGS: AddressSettings = {
+  defaultCountry: 'us',
+  defaultRegion: '',
+  displayMode: 'ui',
+  fieldKeys: [],
+  autoSaveHistory: true,
+  historyRetentionDays: 30,
+  shareExpiryDays: 7,
+  defaultExportFormat: 'csv',
+  updatedAt: 0,
+}

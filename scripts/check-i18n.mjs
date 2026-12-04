@@ -46,8 +46,7 @@ const allowedHanFragments = new Map([
     [path.resolve('README.md'), ['<a href="./README_ZH.md">\u4e2d\u6587</a>']],
     // The OAuth consent page is a self-contained HTML document with its own
     // language switch (cookie-based); it does not use the React i18n layer.
-    [path.resolve('src/worker/routes/mcp-authorize.ts'), [
-        'AI \u4e0e MCP',
+    [path.resolve('src/worker/routes/mcp-authorize.ts'), [        'AI \u4e0e MCP',
         '\u6388\u6743',
         '\u9700\u8981\u4e24\u6b65\u9a8c\u8bc1\uff1a\u8bf7\u5728 Inkstone \u767b\u5f55\u9875\u5b8c\u6210\u9a8c\u8bc1\u540e\u518d\u56de\u5230\u6b64\u5904',
         '\u5207\u6362\u4e3a\u82f1\u6587',
@@ -83,6 +82,10 @@ const allowedHanFragments = new Map([
         'Inkstone \u4f1a\u8bdd\u5df2\u8fc7\u671f\uff0c\u8bf7\u767b\u5f55\u540e\u91cd\u8bd5\u3002',
         '\u4e2d\u6587',
     ]],
+    // Address data is localized place content, not interface copy: city and region names are the
+    // values a generated test profile must print in the reader's chosen language.
+    [path.resolve('src/shared/country.ts'), ['\u672a\u77e5\u5730\u533a']],
+    [path.resolve('src/shared/tools/address/engine/format.ts'), ['\u9999\u6e2f']],
     // The scatter table's own column vocabulary, matched against a note's cells and never rendered.
     // See inputVocabularyConstants for the AST half of the same allowance.
     [path.resolve('src/client/lib/markdown/chart/columns.ts'), [
@@ -543,6 +546,15 @@ for (const file of englishOnlyPaths.flatMap((target) => fs.existsSync(target) ? 
     // Ported prompt-template data: the Chinese editions are model input, not interface copy. They live
     // under their own directory so this exemption cannot widen to application code.
     if (file.startsWith(path.resolve('src/shared/tools/prompt-optimizer/builtin') + path.sep))
+        continue;
+    // Address place-name data and its self-contained public share page are content surfaces, not
+    // React interface copy: the data files hold localized city/region names, and the share page
+    // ships its own bilingual HTML shell for anonymous readers.
+    if (file.startsWith(path.resolve('src/shared/tools/address/data') + path.sep))
+        continue;
+    if (file === path.resolve('src/shared/tools/address/engine/format.ts'))
+        continue;
+    if (file === path.resolve('src/worker/routes/tools-address-public.ts'))
         continue;
     // public/vendor is written by @file-viewer/vite-plugin on every build: bundled third-party
     // workers and wasm loaders whose own strings are not this app's interface copy. It is generated

@@ -7,7 +7,7 @@ import {
   pad2,
   rangeToSinceTs,
 } from '../src/worker/tools/shortlinks/analytics'
-import { countryFlag, countryName } from '../src/worker/tools/shortlinks/country'
+import { countryFlag, countryName } from '../src/shared/country'
 import { computeVisitorFingerprint, dailySaltFor } from '../src/worker/tools/shortlinks/fingerprint'
 import {
   isBareOriginSelfReferrer,
