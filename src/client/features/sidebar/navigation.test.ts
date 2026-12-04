@@ -1359,8 +1359,34 @@ describe('the day filter on a narrow list', () => {
 
 });
 
-describe('folder tree states', () => {
-    async function renderEmpty(state: Partial<ReturnType<typeof useNotes.getState>>) {
+describe('list header create actions', () => {
+    it('keeps the extra note types behind one menu', async () => {
+        vi.stubGlobal('matchMedia', (query: string) => ({
+            matches: query.includes('768px'),
+            media: query,
+            onchange: null,
+            addListener() {},
+            removeListener() {},
+            addEventListener() {},
+            removeEventListener() {},
+            dispatchEvent: () => false,
+        }));
+        useNotes.setState({ ...originalNotes, folders: [folder], notes: { [note.id]: note }, tags: [], openNote: vi.fn(async () => undefined) });
+        useUi.setState({ ...originalUi, listCollapsed: false, view: 'all', folderId: null, activeNoteId: note.id, tags: [], selectedIds: [], searchList: false, dateFilter: null });
+        await act(() => root.render(createElement(NoteList)));
+        const labels = [...container.querySelectorAll('button')].map((element) => element.getAttribute('aria-label'));
+        expect(labels).toContain(t('notes.new_other_types'));
+        expect(labels).not.toContain(t('common.new_drawing'));
+        expect(labels).not.toContain(t('common.new_ink'));
+        expect(labels).not.toContain(t('common.new_mindmap'));
+        await click(byLabel(container, t('notes.new_other_types')));
+        const menu = document.querySelector('[role="menu"]')!;
+        for (const label of [t('common.new_drawing'), t('common.new_ink'), t('common.new_mindmap')])
+            expect(menu.textContent).toContain(label);
+    });
+});
+
+describe('folder tree states', () => {    async function renderEmpty(state: Partial<ReturnType<typeof useNotes.getState>>) {
         useNotes.setState({ ...originalNotes, folders: [], notes: {}, tags: [], hydrated: true, loadError: null, ...state });
         useUi.setState({ ...originalUi, listCollapsed: true, view: 'all', folderId: null, activeNoteId: null, expandedFolders: [], searchList: false });
         await act(() => root.render(createElement(Sidebar)));
