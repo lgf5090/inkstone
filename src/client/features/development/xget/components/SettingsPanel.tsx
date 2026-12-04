@@ -147,7 +147,10 @@ export function SettingsPanel({
   }, [settings])
 
   const ecosystem = useMemo(
-    () => (settings ? buildEcosystemCommands(settings.proxy_base_url) : []),
+    () =>
+      settings
+        ? buildEcosystemCommands(settings.proxy_base_url, { token: settings.has_proxy_token })
+        : [],
     [settings],
   )
 
@@ -487,6 +490,11 @@ export function SettingsPanel({
         </Panel>
 
         <Panel icon={<SquareTerminal size={16} />} title={t('development.xget.settings.ecosystem')} description={t('development.xget.settings.ecosystem_desc')}>
+          {settings.has_proxy_token && (
+            <p className="mb-2 text-[length:var(--text-11)] text-[var(--warning)]">
+              {t('development.xget.settings.ecosystem_token_warning')}
+            </p>
+          )}
           <div className="space-y-2">
             {ecosystem.map((command, index) => (
               <div key={command.command} className="flex items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-raised)] px-3 py-2">

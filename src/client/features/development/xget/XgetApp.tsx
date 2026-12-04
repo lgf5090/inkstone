@@ -147,6 +147,7 @@ export function XgetApp() {
 
           <ConverterBar
             proxyBase={proxyBase}
+            hasProxyToken={settings?.has_proxy_token ?? false}
             input={input}
             onInputChange={setInput}
             convertSignal={convertSignal}
@@ -203,6 +204,7 @@ export function XgetApp() {
         open={detailOpen}
         platform={selectedPlatform}
         proxyBase={proxyBase}
+        hasProxyToken={settings?.has_proxy_token ?? false}
         onOpenChange={setDetailOpen}
       />
     </div>

@@ -83,6 +83,7 @@ export const ZH_CN_DEVELOPMENT_XGET_SETTINGS = {
   "development.xget.settings.ecosystem.conda": "conda 频道别名",
   "development.xget.settings.ecosystem.go": "Go 模块代理",
   "development.xget.settings.ecosystem_desc": "常用工具接入本实例的现成命令",
+  "development.xget.settings.ecosystem_token_warning": "令牌模式下只有 Git/curl/wget 能附加 X-Xget-Token；pip/npm/conda/Go 通常无法附加自定义头，请改用匿名访问或仅在受信网络使用。",
   "development.xget.settings.copy_cmd": "复制命令",
   "development.xget.settings.load_failed": "加载 Xget 设置失败",
   "development.xget.settings.retry": "重试",

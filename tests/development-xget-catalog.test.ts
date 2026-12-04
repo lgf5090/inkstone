@@ -266,6 +266,23 @@ describe('the Xget download commands', () => {
     expect(crates.map((entry) => entry.name)).toEqual(['wget', 'curl', 'aria2'])
   })
 
+  it('adds token placeholders when the proxy token is enabled', () => {
+    const commands = buildCommands('https://proxy.example/api/xget/gh/a/b', 'gh', { token: true })
+    expect(commands.find((entry) => entry.name === 'git clone')?.command).toContain(
+      'http.extraHeader="X-Xget-Token: <token>"',
+    )
+    expect(commands.find((entry) => entry.name === 'wget')?.command).toContain(
+      '--header="X-Xget-Token: <token>"',
+    )
+    expect(commands.find((entry) => entry.name === 'curl')?.command).toContain(
+      '-H "X-Xget-Token: <token>"',
+    )
+    const ecosystem = buildEcosystemCommands('https://proxy.example/api/xget', { token: true })
+    expect(ecosystem.find((entry) => entry.name === 'git')?.command).toContain(
+      'http.extraHeader',
+    )
+  })
+
   it('builds the six ecosystem commands against the trimmed base', () => {
     const commands = buildEcosystemCommands('https://proxy.example/api/xget///')
     expect(commands.map((entry) => entry.name)).toEqual(['pip', 'npm', 'git', 'HF', 'conda', 'Go'])

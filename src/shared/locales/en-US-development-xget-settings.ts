@@ -83,6 +83,7 @@ export const EN_US_DEVELOPMENT_XGET_SETTINGS = {
   "development.xget.settings.ecosystem.conda": "conda channel alias",
   "development.xget.settings.ecosystem.go": "Go module proxy",
   "development.xget.settings.ecosystem_desc": "Ready-made commands for common tools",
+  "development.xget.settings.ecosystem_token_warning": "With a token set, only Git/curl/wget can send X-Xget-Token; pip/npm/conda/Go usually cannot add custom headers, so use anonymous access or a trusted network instead.",
   "development.xget.settings.copy_cmd": "Copy command",
   "development.xget.settings.load_failed": "Could not load the Xget settings",
   "development.xget.settings.retry": "Retry",

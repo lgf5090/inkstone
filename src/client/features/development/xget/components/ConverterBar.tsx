@@ -22,13 +22,21 @@ const EXAMPLE_URL = 'https://github.com/microsoft/vscode/archive/refs/heads/main
 
 interface ConverterBarProps {
   proxyBase: string
+  hasProxyToken?: boolean
   input: string
   onInputChange: (value: string) => void
   convertSignal: number
   onHistory: (item: XgetHistoryItem) => void
 }
 
-export function ConverterBar({ proxyBase, input, onInputChange, convertSignal, onHistory }: ConverterBarProps) {
+export function ConverterBar({
+  proxyBase,
+  hasProxyToken = false,
+  input,
+  onInputChange,
+  convertSignal,
+  onHistory,
+}: ConverterBarProps) {
   const [detected, setDetected] = useState<DetectedUrl | null>(null)
   const [converted, setConverted] = useState('')
   const [testing, setTesting] = useState(false)
@@ -147,7 +155,9 @@ export function ConverterBar({ proxyBase, input, onInputChange, convertSignal, o
     if (converted) window.open(converted, '_blank', 'noopener,noreferrer')
   }
 
-  const commands = detected && converted ? buildCommands(converted, detected.platform.key) : []
+  const commands = detected && converted
+    ? buildCommands(converted, detected.platform.key, { token: hasProxyToken })
+    : []
 
   return (
     <div className="shrink-0 border-b border-[var(--border-subtle)] px-3 py-2.5">

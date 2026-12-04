@@ -15,11 +15,13 @@ export function PlatformDetail({
   open,
   platform,
   proxyBase,
+  hasProxyToken = false,
   onOpenChange,
 }: {
   open: boolean
   platform: XgetPlatform | null
   proxyBase: string
+  hasProxyToken?: boolean
   onOpenChange: (open: boolean) => void
 }) {
   const [copiedKey, setCopiedKey] = useState('')
@@ -68,6 +70,11 @@ export function PlatformDetail({
         </div>
         <p className="mt-1.5 text-[length:var(--text-12)] text-[var(--text-secondary)]">{t(guide.summaryKey, { name: platform.name })}</p>
         <p className="mt-0.5 font-mono text-[length:var(--text-11)] text-[var(--text-tertiary)]">{platform.hosts[0]}</p>
+        {hasProxyToken && (
+          <p className="mt-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-raised)] px-2 py-1 text-[length:var(--text-11)] text-[var(--warning)]">
+            {t('development.xget.platforms.token_warning')}
+          </p>
+        )}
       </header>
 
       <div className="border-b border-[var(--border-subtle)] px-4 py-3">

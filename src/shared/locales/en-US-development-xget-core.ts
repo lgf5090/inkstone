@@ -30,6 +30,7 @@ export const EN_US_DEVELOPMENT_XGET_CORE = {
   "development.xget.platforms.copy_format": "Copy format",
   "development.xget.platforms.close": "Close",
   "development.xget.platforms.open_detail": "Open details for {name}",
+  "development.xget.platforms.token_warning": "A proxy token is set: add the X-Xget-Token header to copied commands; package managers usually cannot send custom headers.",
   "development.xget.category.code": "Code hosting",
   "development.xget.category.package": "Package managers",
   "development.xget.category.linux": "Linux distributions",

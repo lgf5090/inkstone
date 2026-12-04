@@ -135,27 +135,59 @@ function isRepoRoot(acceleratedUrl: string, platformKey: string): boolean {
   }
 }
 
+export interface CommandOptions {
+  /** The instance requires X-Xget-Token; commands carry a placeholder the user replaces. */
+  token?: boolean
+}
+
 export function buildCommands(
   acceleratedUrl: string,
   platformKey: string,
+  options: CommandOptions = {},
 ): { name: string; command: string }[] {
   const commands: { name: string; command: string }[] = []
+  const header = options.token ? 'X-Xget-Token: <token>' : ''
   if (GIT_PLATFORMS.has(platformKey) && isRepoRoot(acceleratedUrl, platformKey)) {
     const cloneUrl = acceleratedUrl.replace(/\/+$/, '').replace(/\.git$/, '')
-    commands.push({ name: 'git clone', command: `git clone ${cloneUrl}.git` })
+    const config = options.token ? `-c http.extraHeader="${header}" ` : ''
+    commands.push({ name: 'git clone', command: `git ${config}clone ${cloneUrl}.git` })
   }
-  commands.push({ name: 'wget', command: `wget -c "${acceleratedUrl}"` })
-  commands.push({ name: 'curl', command: `curl -L -O "${acceleratedUrl}"` })
-  commands.push({ name: 'aria2', command: `aria2c -x 16 -s 16 "${acceleratedUrl}"` })
+  commands.push({
+    name: 'wget',
+    command: options.token
+      ? `wget -c --header="${header}" "${acceleratedUrl}"`
+      : `wget -c "${acceleratedUrl}"`,
+  })
+  commands.push({
+    name: 'curl',
+    command: options.token
+      ? `curl -L -O -H "${header}" "${acceleratedUrl}"`
+      : `curl -L -O "${acceleratedUrl}"`,
+  })
+  commands.push({
+    name: 'aria2',
+    command: options.token
+      ? `aria2c -x 16 -s 16 --header="${header}" "${acceleratedUrl}"`
+      : `aria2c -x 16 -s 16 "${acceleratedUrl}"`,
+  })
   return commands
 }
 
-export function buildEcosystemCommands(proxyBase: string): { name: string; command: string }[] {
+export function buildEcosystemCommands(
+  proxyBase: string,
+  options: CommandOptions = {},
+): { name: string; command: string }[] {
   const base = proxyBase.replace(/\/+$/, '')
+  const gitConfig = `git config --global url."${base}/gh/".insteadOf "https://github.com/"`
   return [
     { name: 'pip', command: `pip config set global.index-url ${base}/pypi/simple/` },
     { name: 'npm', command: `npm config set registry ${base}/npm/` },
-    { name: 'git', command: `git config --global url."${base}/gh/".insteadOf "https://github.com/"` },
+    {
+      name: 'git',
+      command: options.token
+        ? `git config --global http.extraHeader "X-Xget-Token: <token>" && ${gitConfig}`
+        : gitConfig,
+    },
     { name: 'HF', command: `export HF_ENDPOINT='${base}/hf'` },
     { name: 'conda', command: `conda config --set channel_alias ${base}/conda/community` },
     { name: 'Go', command: `go env -w GOPROXY=${base}/golang,direct` },

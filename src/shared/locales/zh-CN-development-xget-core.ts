@@ -30,6 +30,7 @@ export const ZH_CN_DEVELOPMENT_XGET_CORE = {
   "development.xget.platforms.copy_format": "复制加速格式",
   "development.xget.platforms.close": "关闭",
   "development.xget.platforms.open_detail": "打开 {name} 详情",
+  "development.xget.platforms.token_warning": "令牌已开启：复制命令需自行添加 X-Xget-Token 请求头；包管理器通常无法附加自定义头。",
   "development.xget.category.code": "代码托管",
   "development.xget.category.package": "包管理器",
   "development.xget.category.linux": "Linux 发行版",
