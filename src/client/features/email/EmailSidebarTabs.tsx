@@ -2,7 +2,6 @@ import { useRef } from 'react'
 import { Bookmark, ContactRound, FolderClosed, Star, Tags, Users } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { t, type MessageKey } from '../../lib/i18n'
-import { Tooltip } from '../../components/overlay'
 
 export type EmailSidebarTab = 'folders' | 'tags' | 'favorites' | 'contacts' | 'groups' | 'searches'
 
@@ -19,12 +18,17 @@ export function emailSidebarTabId(tab: EmailSidebarTab): string {
 }
 
 const TAB_SPECS: readonly TabSpec[] = [
-  { id: 'folders', labelKey: 'email.sidebar.tab_folders', icon: <FolderClosed size={14} /> },
-  { id: 'tags', labelKey: 'email.sidebar.tab_tags', icon: <Tags size={14} /> },
-  { id: 'favorites', labelKey: 'email.sidebar.tab_favorites', icon: <Star size={14} /> },
-  { id: 'contacts', labelKey: 'email.sidebar.tab_contacts', icon: <ContactRound size={14} /> },
-  { id: 'groups', labelKey: 'email.sidebar.tab_groups', icon: <Users size={14} /> },
-  { id: 'searches', labelKey: 'email.sidebar.tab_searches', icon: <Bookmark size={14} /> },
+  { id: 'folders', labelKey: 'email.sidebar.tab_folders', icon: <FolderClosed size={14} aria-hidden /> },
+  { id: 'tags', labelKey: 'email.sidebar.tab_tags', icon: <Tags size={14} aria-hidden /> },
+  { id: 'favorites', labelKey: 'email.sidebar.tab_favorites', icon: <Star size={14} aria-hidden /> },
+  { id: 'searches', labelKey: 'email.sidebar.tab_searches', icon: <Bookmark size={14} aria-hidden /> },
+  { id: 'contacts', labelKey: 'email.sidebar.tab_contacts', icon: <ContactRound size={14} aria-hidden /> },
+  { id: 'groups', labelKey: 'email.sidebar.tab_groups', icon: <Users size={14} aria-hidden /> },
+]
+
+const TAB_GROUPS: readonly { labelKey: MessageKey, tabs: readonly EmailSidebarTab[] }[] = [
+  { labelKey: 'email.sidebar.group_mail', tabs: ['folders', 'tags', 'favorites', 'searches'] },
+  { labelKey: 'email.sidebar.group_people', tabs: ['contacts', 'groups'] },
 ]
 
 export function EmailSidebarTabs({
@@ -67,35 +71,43 @@ export function EmailSidebarTabs({
       role="tablist"
       aria-label={t('email.sidebar.tabs_aria')}
       onKeyDown={onKeyDown}
-      className="mx-2 mb-1.5 flex shrink-0 items-center gap-0.5 rounded-[var(--r-md)] bg-[var(--bg-inset)] p-0.5"
+      className="mx-2 mb-1.5 flex shrink-0 flex-col gap-1.5 rounded-[var(--r-md)] bg-[var(--bg-inset)] p-1"
     >
-      {TAB_SPECS.map((spec) => {
-        const label = t(spec.labelKey)
-        const selected = spec.id === active
-        return (
-          <Tooltip key={spec.id} label={label} side="bottom">
-            <button
-              type="button"
-              role="tab"
-              id={emailSidebarTabId(spec.id)}
-              data-email-sidebar-tab={spec.id}
-              aria-selected={selected}
-              aria-controls={EMAIL_SIDEBAR_PANEL_ID}
-              tabIndex={selected ? 0 : -1}
-              onClick={() => onSelect(spec.id)}
-              className={cn(
-                'flex h-7 min-w-0 flex-1 items-center justify-center rounded-[var(--r-sm)] transition-colors',
-                selected
-                  ? 'bg-[var(--bg-raised)] text-[var(--text-primary)] shadow-[var(--shadow-xs)]'
-                  : 'text-[var(--text-quaternary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)]',
-              )}
-            >
-              <span className="sr-only">{label}</span>
-              {spec.icon}
-            </button>
-          </Tooltip>
-        )
-      })}
+      {TAB_GROUPS.map((group) => (
+        <div key={group.labelKey} role="presentation" className="flex min-w-0 flex-col gap-0.5">
+          <span aria-hidden="true" className="px-1 text-[length:var(--text-10-5)] font-medium text-[var(--text-quaternary)]">
+            {t(group.labelKey)}
+          </span>
+          <div role="presentation" className="grid grid-cols-2 gap-0.5">
+            {TAB_SPECS.filter((spec) => group.tabs.includes(spec.id)).map((spec) => {
+              const label = t(spec.labelKey)
+              const selected = spec.id === active
+              return (
+                <button
+                  key={spec.id}
+                  type="button"
+                  role="tab"
+                  id={emailSidebarTabId(spec.id)}
+                  data-email-sidebar-tab={spec.id}
+                  aria-selected={selected}
+                  aria-controls={EMAIL_SIDEBAR_PANEL_ID}
+                  tabIndex={selected ? 0 : -1}
+                  onClick={() => onSelect(spec.id)}
+                  className={cn(
+                    'flex h-7 min-w-0 items-center gap-1.5 rounded-[var(--r-sm)] px-1.5 text-left transition-colors',
+                    selected
+                      ? 'bg-[var(--bg-raised)] text-[var(--text-primary)] shadow-[var(--shadow-xs)]'
+                      : 'text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)]',
+                  )}
+                >
+                  <span className="shrink-0">{spec.icon}</span>
+                  <span className="min-w-0 truncate text-[length:var(--text-11)]">{label}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      ))}
     </div>
   )
 }

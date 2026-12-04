@@ -1213,6 +1213,7 @@ const CORE_MESSAGES = {
     "email.search.results_one": "{count} result",
     "email.search.results_other": "{count} results",
     "email.search.title": "Search results",
+    "email.search.scope_all": "Scope: all folders",
     "email.saved_search.section": "Saved searches",
     "email.saved_search.new": "Save current search",
     "email.saved_search.save_action": "Save search",

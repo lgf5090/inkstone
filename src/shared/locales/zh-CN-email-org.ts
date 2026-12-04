@@ -1,5 +1,7 @@
 export const ZH_CN_EMAIL_ORG = {
     "email.sidebar.tabs_aria": "邮箱侧栏",
+    "email.sidebar.group_mail": "邮件",
+    "email.sidebar.group_people": "通讯录",
     "email.sidebar.tab_folders": "文件夹",
     "email.sidebar.tab_tags": "标签",
     "email.sidebar.tab_favorites": "收藏",

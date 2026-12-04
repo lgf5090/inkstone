@@ -939,6 +939,11 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
           className="h-9 w-full"
         />
       </div>
+      {query.trim() && (
+        <span className="ml-1.5 hidden shrink-0 text-[length:var(--text-10-5)] text-[var(--text-tertiary)] sm:inline">
+          {t('email.search.scope_all')}
+        </span>
+      )}
     </form>
   )
 

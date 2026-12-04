@@ -289,8 +289,10 @@ describe('the tabbed sidebar', () => {
     view.unmount()
   })
 
-  it('filters the folder tree from its own toolbar search', () => {
+  it('reveals the folder filter from its toolbar icon', () => {
     const view = renderElement(createElement(FolderSidebar, sidebarProps()))
+    expect(document.querySelector<HTMLInputElement>(`input[aria-label="${t('email.a11y.folders')}"]`)).toBeNull()
+    act(() => { button(t('email.sidebar.filter_folders')).click() })
     const box = document.querySelector<HTMLInputElement>(`input[aria-label="${t('email.a11y.folders')}"]`)
     expect(box).not.toBeNull()
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
@@ -300,6 +302,22 @@ describe('the tabbed sidebar', () => {
     })
     expect(maybeTreeRow('Projects')).not.toBeNull()
     expect(maybeTreeRow(t('email.folder.inbox'))).toBeNull()
+    view.unmount()
+  })
+
+  it('names every sidebar destination and keeps the two groups visible', () => {
+    const view = renderElement(createElement(FolderSidebar, sidebarProps()))
+    const tabs = [...document.querySelectorAll<HTMLElement>('[role="tab"]')]
+    expect(tabs.map((tab) => tab.textContent?.trim())).toEqual([
+      t('email.sidebar.tab_folders'),
+      t('email.sidebar.tab_tags'),
+      t('email.sidebar.tab_favorites'),
+      t('email.sidebar.tab_searches'),
+      t('email.sidebar.tab_contacts'),
+      t('email.sidebar.tab_groups'),
+    ])
+    expect(document.body.textContent).toContain(t('email.sidebar.group_mail'))
+    expect(document.body.textContent).toContain(t('email.sidebar.group_people'))
     view.unmount()
   })
 })
@@ -327,6 +345,7 @@ describe('the saved searches section', () => {
     const view = renderElement(createElement(FolderSidebar, sidebarProps({
       folders: [...folders, { id: 'inbox-child', name: 'Inbox Child', isDeletable: true, unreadCount: 0, totalCount: 0, parentId: 'inbox', color: null, sortOrder: 0 }],
     })))
+    act(() => { button(t('email.sidebar.filter_folders')).click() })
     const box = document.querySelector<HTMLInputElement>(`input[aria-label="${t('email.a11y.folders')}"]`)!
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
     act(() => {

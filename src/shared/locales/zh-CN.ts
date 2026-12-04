@@ -1206,6 +1206,7 @@ const ZH_CORE_MESSAGES = {
     "email.search.results_one": "{count} 个结果",
     "email.search.results_other": "{count} 个结果",
     "email.search.title": "搜索结果",
+    "email.search.scope_all": "搜索范围：全部文件夹",
     "email.saved_search.section": "保存的搜索",
     "email.saved_search.new": "保存当前搜索",
     "email.saved_search.save_action": "保存搜索",

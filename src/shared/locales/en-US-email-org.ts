@@ -1,5 +1,7 @@
 export const EN_US_EMAIL_ORG = {
     "email.sidebar.tabs_aria": "Mailbox sidebar",
+    "email.sidebar.group_mail": "Mail",
+    "email.sidebar.group_people": "People",
     "email.sidebar.tab_folders": "Folders",
     "email.sidebar.tab_tags": "Tags",
     "email.sidebar.tab_favorites": "Favorites",

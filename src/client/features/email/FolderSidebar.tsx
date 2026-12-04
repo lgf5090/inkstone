@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
-import { AlarmClock, Archive, Bookmark, ChevronRight, ChevronsUpDown, Clock, FileText, Flag, FolderClosed, FolderPlus, Inbox, MoreHorizontal, PanelLeft, PanelLeftClose, Palette, Pencil, PenLine, Plus, Send, Trash2 } from 'lucide-react'
+import { AlarmClock, Archive, Bookmark, ChevronRight, ChevronsUpDown, Clock, FileText, Flag, FolderClosed, FolderPlus, Inbox, MoreHorizontal, PanelLeft, PanelLeftClose, Palette, Pencil, PenLine, Plus, Search, Send, Trash2 } from 'lucide-react'
 import type { EmailFolder, EmailSystemFolder, EmailTag } from '@shared/email/model'
 import { EMAIL_SIDEBAR_FOLDERS, isEmailSystemFolder } from '@shared/email/model'
 import type { EmailSavedSearch } from '@shared/email/searches'
@@ -189,6 +189,7 @@ export function FolderSidebar({
   const { expanded, toggle, setMany, setExpanded } = useExpandedSet()
   const [tab, setTab] = useState<EmailSidebarTab>('folders')
   const [folderQuery, setFolderQuery] = useState('')
+  const [folderFilterOpen, setFolderFilterOpen] = useState(false)
   const pinyinVersion = usePinyinVersion()
   const compiledFolderQuery = useMemo(() => compileQuery(folderQuery), [folderQuery])
   const searchingFolders = Boolean(folderQuery.trim()) && !compiledFolderQuery.error
@@ -382,20 +383,35 @@ export function FolderSidebar({
                   <ChevronsUpDown size={13} className={cn('transition-transform', allParentsExpanded && 'rotate-180')} />
                 </IconButton>
               </Tooltip>
+              <IconButton
+                label={t('email.sidebar.filter_folders')}
+                size="xs"
+                active={folderFilterOpen || Boolean(folderQuery)}
+                aria-pressed={folderFilterOpen || Boolean(folderQuery)}
+                onClick={() => setFolderFilterOpen((open) => !open)}
+              >
+                <Search size={13} />
+              </IconButton>
               <IconButton label={t('email.folder.new')} size="xs" onClick={() => { void createIn(null, '') }}>
                 <Plus size={13} />
               </IconButton>
             </div>
-            <div className="shrink-0 px-2 pb-1">
-              <FilterInput
-                value={folderQuery}
-                onChange={setFolderQuery}
-                query={compiledFolderQuery}
-                label={t('email.a11y.folders')}
-                placeholder={t('email.sidebar.filter_folders')}
-                className="mt-0"
-              />
-            </div>
+            {(folderFilterOpen || Boolean(folderQuery)) && (
+              <div className="shrink-0 px-2 pb-1">
+                <FilterInput
+                  value={folderQuery}
+                  onChange={setFolderQuery}
+                  query={compiledFolderQuery}
+                  label={t('email.a11y.folders')}
+                  placeholder={t('email.sidebar.filter_folders')}
+                  autoFocus
+                  className="mt-0"
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape' && !folderQuery.trim()) setFolderFilterOpen(false)
+                  }}
+                />
+              </div>
+            )}
             <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
               <nav aria-label={t('email.a11y.folders')} className="flex flex-col gap-3">
                 {searchingFolders && (
