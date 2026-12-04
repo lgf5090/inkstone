@@ -2,11 +2,11 @@ import { useState } from 'react'
 import { CloudUpload, Download, File as FileIcon, FileArchive, FileText, Film, Image as ImageIcon, Music, Paperclip } from 'lucide-react'
 import { emailAttachmentCategory, type EmailAttachment } from '@shared/email/model'
 import { Button } from '../../components/primitives'
-import { api } from '../../lib/api'
 import { t } from '../../lib/i18n'
 import { formatBytes } from '../../lib/time'
 import { useUi } from '../../store/ui'
 import { FilePreviewModal, type FilePreviewTarget } from '../file-preview'
+import { attachmentService } from './attachment-service'
 import { emailErrorText } from './errors'
 
 function attachmentIcon(attachment: EmailAttachment) {
@@ -45,7 +45,7 @@ export function AttachmentList({ attachments, label, accountId, messageId, archi
     if (!accountId || !messageId) return
     setZipping(true)
     try {
-      await api.email.downloadAttachmentsZip(accountId, messageId, `${archiveName || 'attachments'}.zip`)
+      await attachmentService.downloadZip(accountId, messageId, `${archiveName || 'attachments'}.zip`)
     } catch (reason) {
       useUi.getState().toast({
         title: t('email.attachments.download_failed'),
