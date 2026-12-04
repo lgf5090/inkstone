@@ -25,7 +25,9 @@ export const XGET_CONFIG_LIMITS = {
 
 export const XGET_KNOWN_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'] as const
 
-export const XGET_TOKEN_MIN_LENGTH = 8
+// A token is a shared secret checked against a fast hash on every proxy request. Twenty-four
+// base64url characters carry 144 bits, so the stored SHA-256 cannot be brute-forced offline.
+export const XGET_TOKEN_MIN_LENGTH = 24
 export const XGET_TOKEN_MAX_LENGTH = 128
 export const XGET_TOKEN_PATTERN = /^[A-Za-z0-9._-]+$/
 

@@ -173,15 +173,15 @@ describe('Xget settings API', () => {
   })
 
   it('stores only a token hash, reports ON/OFF and clears it with an empty value', async () => {
-    const set = await call('PUT', '/settings/token', { body: { token: 'secret-token-123' } })
+    const set = await call('PUT', '/settings/token', { body: { token: 'secret-token-0123456789abcdef' } })
     expect(set.status).toBe(200)
     expect((await readJson<{ data: { has_proxy_token: boolean } }>(set)).data.has_proxy_token).toBe(true)
 
     const row = sqlite.prepare('SELECT proxy_token_hash FROM development_xget_settings WHERE id = 1').get() as {
       proxy_token_hash: string
     }
-    expect(row.proxy_token_hash).toBe(await hashToken('secret-token-123'))
-    expect(row.proxy_token_hash).not.toContain('secret-token-123')
+    expect(row.proxy_token_hash).toBe(await hashToken('secret-token-0123456789abcdef'))
+    expect(row.proxy_token_hash).not.toContain('secret-token-0123456789abcdef')
 
     const read = await readJson<{ data: { has_proxy_token: boolean } }>(await call('GET', '/settings'))
     expect(read.data.has_proxy_token).toBe(true)
@@ -194,7 +194,7 @@ describe('Xget settings API', () => {
     const short = await call('PUT', '/settings/token', { body: { token: 'short' } })
     expect(short.status).toBe(400)
     expect((await readJson<{ error: { code: string } }>(short)).error.code).toBe('xget_token_length')
-    const charset = await call('PUT', '/settings/token', { body: { token: 'has space 123' } })
+    const charset = await call('PUT', '/settings/token', { body: { token: 'has space 0123456789abcdef' } })
     expect(charset.status).toBe(400)
     expect((await readJson<{ error: { code: string } }>(charset)).error.code).toBe('xget_token_charset')
   })
@@ -243,7 +243,7 @@ describe('Xget proxy API', () => {
   })
 
   it('enforces the stored token for anonymous clients but lets a signed-in session through', async () => {
-    await call('PUT', '/settings/token', { body: { token: 'token-12345678' } })
+    await call('PUT', '/settings/token', { body: { token: 'xget-token-0123456789abcdef012345' } })
     const missing = await call('GET', '/api/development/xget/gh/owner/repo/archive/main.zip', {
       user: null,
       headers: { Origin: 'https://app.example' },
@@ -264,13 +264,14 @@ describe('Xget proxy API', () => {
     vi.stubGlobal('fetch', fetchMock)
     const withQuery = await call(
       'GET',
-      '/api/development/xget/gh/owner/repo/archive/main.zip?access_token=token-12345678',
+      '/api/development/xget/gh/owner/repo/archive/main.zip?access_token=xget-token-0123456789abcdef012345',
       { user: null },
     )
-    expect(withQuery.status).toBe(200)
+    expect(withQuery.status).toBe(401)
+    expect(fetchMock).not.toHaveBeenCalled()
     const withHeader = await call('GET', '/api/development/xget/gh/owner/repo/archive/main.zip', {
       user: null,
-      headers: { 'x-xget-token': 'token-12345678' },
+      headers: { 'x-xget-token': 'xget-token-0123456789abcdef012345' },
     })
     expect(withHeader.status).toBe(200)
     const withSession = await call('GET', '/api/development/xget/gh/owner/repo/archive/main.zip', {
@@ -280,7 +281,7 @@ describe('Xget proxy API', () => {
   })
 
   it('lets a valid CORS preflight through the token gate', async () => {
-    await call('PUT', '/settings/token', { body: { token: 'token-12345678' } })
+    await call('PUT', '/settings/token', { body: { token: 'xget-token-0123456789abcdef012345' } })
     const preflight = await call('OPTIONS', '/api/development/xget/ip/openai/v1/models', {
       user: null,
       headers: {
@@ -406,7 +407,7 @@ describe('Xget proxy API', () => {
 
   it('audits settings and token changes without storing the token', async () => {
     await call('PUT', '/settings', { body: { timeout_seconds: 12 } })
-    await call('PUT', '/settings/token', { body: { token: 'token-12345678' } })
+    await call('PUT', '/settings/token', { body: { token: 'xget-token-0123456789abcdef012345' } })
     await call('PUT', '/settings/token', { body: { token: '' } })
 
     const rows = sqlite
@@ -418,20 +419,20 @@ describe('Xget proxy API', () => {
       'token.clear',
     ])
     expect(rows.every((row) => row.actor === `user:${OWNER}`)).toBe(true)
-    expect(JSON.stringify(rows)).not.toContain('token-12345678')
+    expect(JSON.stringify(rows)).not.toContain('xget-token-0123456789abcdef012345')
   })
 
   it('does not accept an Authorization bearer as the proxy token', async () => {
-    await call('PUT', '/settings/token', { body: { token: 'token-12345678' } })
+    await call('PUT', '/settings/token', { body: { token: 'xget-token-0123456789abcdef012345' } })
     const response = await call('GET', '/api/development/xget/gh/owner/repo/archive/main.zip', {
       user: null,
-      headers: { authorization: 'Bearer token-12345678' },
+      headers: { authorization: 'Bearer xget-token-0123456789abcdef012345' },
     })
     expect(response.status).toBe(401)
   })
 
-  it('never forwards the proxy token to the upstream', async () => {
-    await call('PUT', '/settings/token', { body: { token: 'token-12345678' } })
+  it('never forwards the proxy token to the upstream and rejects query tokens', async () => {
+    await call('PUT', '/settings/token', { body: { token: 'xget-token-0123456789abcdef012345' } })
 
     let outgoingUrl = ''
     let outgoingHeaders = new Headers()
@@ -444,27 +445,27 @@ describe('Xget proxy API', () => {
 
     const viaQuery = await call(
       'GET',
-      '/api/development/xget/ip/openai/v1/models?access_token=token-12345678&keep=1',
+      '/api/development/xget/ip/openai/v1/models?access_token=xget-token-0123456789abcdef012345&keep=1',
       { user: null },
     )
-    expect(viaQuery.status).toBe(200)
-    expect(outgoingUrl).toContain('keep=1')
-    expect(outgoingUrl).not.toContain('access_token')
+    expect(viaQuery.status).toBe(401)
+    expect(fetchMock).not.toHaveBeenCalled()
 
     const viaHeader = await call('GET', '/api/development/xget/ip/openai/v1/models', {
       user: null,
-      headers: { 'x-xget-token': 'token-12345678' },
+      headers: { 'x-xget-token': 'xget-token-0123456789abcdef012345' },
     })
     expect(viaHeader.status).toBe(200)
     expect(outgoingHeaders.get('x-xget-token')).toBeNull()
 
-    const sessionUpstream = await call(
+    const upstreamQuery = await call(
       'GET',
       '/api/development/xget/ip/openai/v1/models?access_token=upstream-key&keep=1',
-      { user: OWNER },
+      { user: null, headers: { 'x-xget-token': 'xget-token-0123456789abcdef012345' } },
     )
-    expect(sessionUpstream.status).toBe(200)
+    expect(upstreamQuery.status).toBe(200)
     expect(outgoingUrl).toContain('access_token=upstream-key')
+    expect(outgoingUrl).toContain('keep=1')
   })
 
   it('does not require the Inkstone client header for proxy POSTs but still requires it for management', async () => {

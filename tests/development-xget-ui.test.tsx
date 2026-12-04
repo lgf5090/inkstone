@@ -225,11 +225,22 @@ describe('the Xget settings panel', () => {
     expect(apiMocks.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ timeout_seconds: 5 }))
 
     const token = rendered.container.querySelector<HTMLInputElement>('input[type="password"]')!
-    setInput(token, 'token-12345678')
+    setInput(token, 'xget-token-0123456789abcdef012345')
     const saves = [...rendered.container.querySelectorAll('button')].filter((entry) => entry.textContent?.includes(t('development.xget.settings.save')))
     act(() => saves.at(-1)!.click())
     await act(async () => {})
-    expect(apiMocks.setToken).toHaveBeenCalledWith('token-12345678')
+    expect(apiMocks.setToken).toHaveBeenCalledWith('xget-token-0123456789abcdef012345')
+  })
+
+  it('generates a token that meets the length and charset policy', () => {
+    rendered = renderElement(
+      <SettingsPanel settings={SETTINGS} loading={false} error={null} onReload={vi.fn(async () => undefined)} />,
+    )
+    const generate = button(rendered.container, t('development.xget.settings.token_generate'))
+    act(() => generate.click())
+    const token = rendered.container.querySelector<HTMLInputElement>('input[type="password"]')!
+    expect(token.value.length).toBeGreaterThanOrEqual(24)
+    expect(token.value).toMatch(/^[A-Za-z0-9._-]+$/)
   })
 
   it('does not save an empty or out-of-range number', async () => {

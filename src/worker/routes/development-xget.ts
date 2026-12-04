@@ -123,24 +123,8 @@ function sameHash(left: string, right: string): boolean {
   return difference === 0
 }
 
-interface ProxyToken {
-  value: string
-  source: 'header' | 'query'
-}
-
-function proxyTokenFrom(c: { req: { header(name: string): string | undefined; query(name: string): string | undefined } }): ProxyToken | null {
-  const header = c.req.header('x-xget-token') ?? ''
-  if (header) return { value: header, source: 'header' }
-  const query = c.req.query('access_token') ?? ''
-  return query ? { value: query, source: 'query' } : null
-}
-
-function withoutAccessToken(search: string): string {
-  const params = new URLSearchParams(search)
-  if (!params.has('access_token')) return search
-  params.delete('access_token')
-  const next = params.toString()
-  return next ? `?${next}` : ''
+function proxyTokenFrom(c: Context<AppBindings>): string {
+  return c.req.header('x-xget-token') ?? ''
 }
 
 function isCorsPreflight(c: Context<AppBindings>): boolean {
@@ -369,14 +353,14 @@ developmentXgetRoutes.use('*', async (c, next) => {
     }
   }
 
-  let provided: ProxyToken | null = null
+  let provided = ''
   if (
     (storedHash !== '' || !config.ALLOW_ANONYMOUS) &&
     !c.get('userId') &&
     !isCorsPreflight(c)
   ) {
     provided = proxyTokenFrom(c)
-    const providedHash = provided ? await hashToken(provided.value) : ''
+    const providedHash = provided ? await hashToken(provided) : ''
     if (!storedHash || !providedHash || !sameHash(providedHash, storedHash)) {
       const audit = recordXgetAudit(c.env.DB, {
         at: Date.now(),
@@ -399,8 +383,7 @@ developmentXgetRoutes.use('*', async (c, next) => {
     }
   }
 
-  const search = provided?.source === 'query' ? withoutAccessToken(url.search) : url.search
-  const engineUrl = new URL(`${pathname}${search}`, url.origin)
+  const engineUrl = new URL(`${pathname}${url.search}`, url.origin)
   const overrides = settings.overrides
   const request = new Request(engineUrl.toString(), c.req.raw)
   const response = await handleXgetRequest(

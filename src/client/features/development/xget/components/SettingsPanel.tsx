@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Copy, Check, FlaskConical, Globe, KeyRound, RotateCcw, Save, Server, Settings2, ShieldCheck, SquareTerminal } from 'lucide-react'
+import { Copy, Check, FlaskConical, Globe, KeyRound, RefreshCw, RotateCcw, Save, Server, Settings2, ShieldCheck, SquareTerminal } from 'lucide-react'
 import type { MessageKey } from '@shared/locales/en-US'
 import type { XgetSettings } from '@shared/development/xget/types'
 import { XGET_CONFIG_DEFAULTS, XGET_CONFIG_LIMITS, XGET_KNOWN_METHODS } from '@shared/development/xget/constants'
@@ -255,6 +255,17 @@ export function SettingsPanel({
     await saveConfig(defaults)
   }
 
+  function generateToken(): void {
+    // 24 random bytes become 32 base64url characters, above the 24-character minimum and
+    // within the token charset the server accepts.
+    const bytes = crypto.getRandomValues(new Uint8Array(24))
+    const token = btoa(String.fromCharCode(...bytes))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '')
+    setTokenInput(token)
+  }
+
   async function saveToken(): Promise<void> {
     setTokenSaving(true)
     try {
@@ -422,6 +433,15 @@ export function SettingsPanel({
               className="font-mono"
             />
           </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<RefreshCw size={14} />}
+            disabled={!canManage || tokenSaving}
+            onClick={generateToken}
+          >
+            {t('development.xget.settings.token_generate')}
+          </Button>
           <Button variant="secondary" size="sm" icon={<Save size={14} />} loading={tokenSaving} disabled={!canManage || tokenSaving} onClick={() => void saveToken()}>
             {t('development.xget.settings.save')}
           </Button>
