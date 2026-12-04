@@ -776,6 +776,8 @@ export const useNotes = create<NotesState>((set, get) => ({
                 : t("notes.failed_to_open_note");
             set((s) => ({ noteLoadErrors: { ...s.noteLoadErrors, [id]: message } }));
             if (err instanceof ApiError && err.isOffline) {
+                if (latestRequestedNoteIds[targetPane] === id)
+                    latestRequestedNoteIds[targetPane] = null;
                 useUi.getState().toast({ title: t("notes.this_note_cannot_be_opened_offline"), tone: 'warning' });
                 return;
             }
@@ -1817,6 +1819,7 @@ const pendingContentWrites = new Map<string, CachedNoteContent>();
 let localDbWriteTimer: number | null = null;
 const LOCAL_DB_WRITE_DELAY_MS = 300;
 const BLUR_FLUSH_THROTTLE_MS = 1_000;
+const OUTBOX_RETRY_MAX_WAIT_MS = 60_000;
 
 function scheduleLocalDbFlush(): void {
     if (localDbWriteTimer !== null)
@@ -3122,6 +3125,38 @@ async function replayOutboxNow(get: () => NotesState, set: SetNotesState): Promi
     }
     const remaining = await localDb.getOutbox();
     set({ pendingCount: pendingNoteCount(remaining), failedOutbox: remaining.filter((item) => item.failed) });
+    scheduleOutboxRetry(remaining, get, set);
+}
+let outboxRetryTimer: number | undefined;
+/**
+ * The queue heals itself while the tab is open.
+ *
+ * `markOutboxFailure` already writes down when a write may be tried again, but without a timer that
+ * stamp was only read by the next edit, blur or poll — a failed write could sit until the reader
+ * happened to touch the note again. The earliest stamp wins, and the wait is capped so a suspended
+ * laptop still retries soon after it wakes instead of sleeping through an hour-long backoff.
+ */
+function scheduleOutboxRetry(outbox: OutboxItem[], get: () => NotesState, set: SetNotesState): void {
+    if (typeof window === 'undefined')
+        return;
+    window.clearTimeout(outboxRetryTimer);
+    outboxRetryTimer = undefined;
+    let earliest: number | undefined;
+    for (const item of outbox) {
+        if (item.failed || item.nextAttemptAt === undefined)
+            continue;
+        if (earliest === undefined || item.nextAttemptAt < earliest)
+            earliest = item.nextAttemptAt;
+    }
+    if (earliest === undefined)
+        return;
+    const wait = Math.min(Math.max(0, earliest - Date.now()), OUTBOX_RETRY_MAX_WAIT_MS);
+    outboxRetryTimer = window.setTimeout(() => {
+        outboxRetryTimer = undefined;
+        if (typeof navigator !== 'undefined' && !navigator.onLine)
+            return;
+        void replayOutbox(get, set);
+    }, wait);
 }
 function pendingNoteCount(outbox: OutboxItem[]): number {
     const ids = new Set(outbox.filter((item) => item.entity === 'note').map((item) => item.entityId));
