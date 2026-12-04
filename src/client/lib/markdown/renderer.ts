@@ -63,7 +63,7 @@ import type { MediaCellToken, MediaRowToken } from './media-block';
 import type { MediaBlockOptions } from './media-layout';
 import { encodeDataValue, escapeAttr, escapeHtml } from './data-attr';import { parseFenceInfo } from './fence-info';
 import { readCodeOptions } from './code-options';
-import { createFenceBodies, takeFenceIndex, type FenceBodies } from './fence-bodies';
+import { assignFenceIdentity, createFenceBodies, takeFenceIndex, type FenceBodies } from './fence-bodies';
 // From the body module, not the kanban index: the index re-exports the React board, and a fence that
 // only needs the language list and the mode must not pull the whole UI into the markdown chunk.
 import { detectKanbanMode, KANBAN_LANGUAGES } from './kanban/body';
@@ -1284,7 +1284,7 @@ export function renderMarkdownBlocks(source: string, options?: { emojiShortcodes
         groups[groups.length - 1]!.raw += tail;
     const blocks: MarkdownBlock[] = [];
     if (!groups.length)
-        return { blocks, headings: env.headings, fences: env.fences };
+        return { blocks, headings: env.headings, fences: assignFenceIdentity(env.fences) };
     const marker = `${env.taskNonce}:`;
     const frame = document.createElement('template');
     frame.innerHTML = materializeTrustedTasks(sanitizeDocument(groups.map((group, index) => `<div data-render-group="${marker}${index}">${group.raw}</div>`).join('')), env.taskNonce);
@@ -1297,7 +1297,7 @@ export function renderMarkdownBlocks(source: string, options?: { emojiShortcodes
         if (group && html.trim())
             blocks.push({ startLine: group.startLine, endLine: group.endLine, html });
     }
-    return { blocks, headings: env.headings, fences: env.fences };
+    return { blocks, headings: env.headings, fences: assignFenceIdentity(env.fences) };
 }
 
 export function renderMarkdown(source: string, options?: { hideFrontMatter?: boolean, emojiShortcodes?: boolean, properties?: PropertyRenderOptions }): RenderResult {

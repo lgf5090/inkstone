@@ -20,7 +20,17 @@
 export interface FenceBodies {
   kanban: string[]
   excalidraw: string[]
+  /**
+   * A content handle the renderer stamps once the parse is complete. Two renders carrying the same
+   * boards share it even though the arrays are new objects, which is what lets a host compare two
+   * widget specs without walking every body on every pass.
+   */
+  identity?: string
 }
+
+/** The body families a set carries, left out of `Object.keys` because the handle is not one. */
+const FENCE_FAMILIES = ['kanban', 'excalidraw'] as const
+export type FenceFamily = typeof FENCE_FAMILIES[number]
 
 interface FenceBodiesHost {
   inkstoneFenceBodies?: FenceBodies
@@ -41,10 +51,40 @@ export function cloneFenceBodies(bodies: FenceBodies): FenceBodies {
 }
 
 /**
+ * A short handle for the bodies one render produced.
+ *
+ * The arrays are rebuilt on every parse, so identity of the set says nothing about whether its
+ * content changed. This walks the bodies once, while the parse is already paying for them, and the
+ * result compares in constant time afterwards; the counts ride along so an empty set and a reordered
+ * one can never collide on the hash alone.
+ */
+export function assignFenceIdentity(bodies: FenceBodies): FenceBodies {
+  if (!bodies.kanban.length && !bodies.excalidraw.length) {
+    bodies.identity = ''
+    return bodies
+  }
+  let a = 0x811c9dc5
+  let b = 0xc2b2ae35
+  const feed = (text: string): void => {
+    for (let index = 0; index < text.length; index++) {
+      const code = text.charCodeAt(index)
+      a = Math.imul(a ^ code, 16777619)
+      b = Math.imul(b + code, 2654435761)
+    }
+  }
+  feed(`kanban:${bodies.kanban.length}`)
+  for (const body of bodies.kanban) feed(body)
+  feed(`excalidraw:${bodies.excalidraw.length}`)
+  for (const body of bodies.excalidraw) feed(body)
+  bodies.identity = `${bodies.kanban.length}:${bodies.excalidraw.length}:${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}`
+  return bodies
+}
+
+/**
  * Take the next block number for a family and remember its body. The position is the index the
  * renderer writes into `data-kanban-index`, so the two can never disagree.
  */
-export function takeFenceIndex(bodies: FenceBodies, family: keyof FenceBodies, source: string): number {
+export function takeFenceIndex(bodies: FenceBodies, family: FenceFamily, source: string): number {
   const list = bodies[family]
   list.push(source)
   return list.length - 1
@@ -74,9 +114,7 @@ export function findFenceBodies(node: Element): FenceBodies | null {
  */
 export function sameFenceBodies(current: FenceBodies, next: FenceBodies): boolean {
   if (current === next) return true
-  const families = Object.keys(current) as Array<keyof FenceBodies>
-  if (families.length !== Object.keys(next).length) return false
-  return families.every((family) => {
+  return FENCE_FAMILIES.every((family) => {
     const a = current[family]
     const b = next[family]
     return a.length === b.length && a.every((body, index) => body === b[index])
@@ -88,7 +126,7 @@ export function sameFenceBodies(current: FenceBodies, next: FenceBodies): boolea
  * root reads as an empty fence, which the board answers with its error state — the loud one, rather
  * than a board that silently shows another block's cards.
  */
-export function fenceBody(node: Element, family: keyof FenceBodies, index: number): string {
+export function fenceBody(node: Element, family: FenceFamily, index: number): string {
   const bodies = findFenceBodies(node)
   return bodies ? bodies[family][index] ?? '' : ''
 }

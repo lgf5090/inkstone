@@ -182,4 +182,19 @@ describe('renderMarkdownBlocks matches the whole-document preview', () => {
       expect(html, name).not.toMatch(/<input(?![^>]*task-list-item-checkbox)/)
     }
   })
+
+  it('stamps a fence handle that survives an edit elsewhere and changes with the board', () => {
+    const board = '{"title":"Roadmap","columns":[]}'
+    const source = `# Doc\n\n\`\`\`kanban\n${board}\n\`\`\`\n`
+    const first = renderMarkdownBlocks(source)
+    const second = renderMarkdownBlocks(source)
+    expect(first.fences.identity).toBeTruthy()
+    expect(second.fences.identity).toBe(first.fences.identity)
+
+    const proseEdit = renderMarkdownBlocks(source.replace('# Doc', '# Doc, edited'))
+    expect(proseEdit.fences.identity).toBe(first.fences.identity)
+
+    const boardEdit = renderMarkdownBlocks(source.replace('Roadmap', 'Backlog'))
+    expect(boardEdit.fences.identity).not.toBe(first.fences.identity)
+  })
 })

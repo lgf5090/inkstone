@@ -3,7 +3,7 @@ import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet } fr
 import { foldedRanges, syntaxTree } from '@codemirror/language';
 import { parseWikiTarget, renderMarkdownBlocks, type Heading, type MarkdownBlock } from '../lib/markdown/renderer';
 import { subscribeEmojiUnicode } from '../lib/emoji-unicode';
-import { registerFenceBodies, type FenceBodies } from '../lib/markdown/fence-bodies';
+import { registerFenceBodies, sameFenceBodies, type FenceBodies } from '../lib/markdown/fence-bodies';
 import { enhancePreview, renderPendingCharts, renderPendingMermaid, toggleCodeBlockCollapse } from '../lib/markdown/enhance';
 import { mountDataview } from '../lib/dataview/blocks';
 import { resolveNoteEmbeds } from '../lib/markdown/embeds';
@@ -55,14 +55,23 @@ export const liveLinkGesture = Facet.define<LiveLinkGesture, LiveLinkGesture | n
 class RenderedBlock extends WidgetType {
     constructor(readonly block: MarkdownBlock, readonly source: string, readonly revision: number, readonly title: string, readonly fences: FenceBodies) { super(); }
     eq(other: RenderedBlock) {
-        // The fence set is re-parsed only when the document is, so identity says whether this block's
-        // board bodies are still the ones the host was registered with. Comparing by content instead
-        // would walk every board on every keystroke, which is the cost the reparse idle window exists
-        // to avoid; comparing not at all would keep a board showing the cards from before its edit.
+        // The fence arrays are rebuilt on every parse, so the set's own identity says nothing about
+        // whether its boards changed; the handle the renderer stamped does. Walking every body on
+        // every pass is the cost the idle window exists to avoid, and skipping the compare would keep
+        // a board showing the cards from before its edit.
         return this.block.html === other.block.html && this.block.startLine === other.block.startLine
             && this.block.endLine === other.block.endLine && this.revision === other.revision && this.title === other.title
-            && this.fences === other.fences
+            && this.sameFences(other)
             && (!this.block.html.includes('data-embed-target') || this.source === other.source);
+    }
+    private sameFences(other: RenderedBlock): boolean {
+        if (this.fences === other.fences) return true;
+        const identity = this.fences.identity;
+        const otherIdentity = other.fences.identity;
+        if (identity && otherIdentity) return identity === otherIdentity;
+        // A set that never went through the renderer — a clone carried into an embed — has no handle,
+        // so its bodies are the only answer.
+        return !identity && !otherIdentity && sameFenceBodies(this.fences, other.fences);
     }
     toDOM(view: EditorView) {
         const host = document.createElement('div');
