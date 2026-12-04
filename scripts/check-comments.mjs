@@ -42335,6 +42335,8 @@ const allowed = new Map([
   ]],
   ["src/worker/development/xget/lib/utils/security.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/utils/security.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
+    "// Browsers echo whatever a client asks for, so the allow list is explicit: the proxy's own token,",
+    "// upstream credentials, range reads and the conditional headers a download may carry.",
   ]],
   ["src/worker/development/xget/lib/utils/validation.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/utils/validation.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",

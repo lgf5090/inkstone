@@ -1,6 +1,30 @@
 // Derived from Xget (AGPL-3.0-only) src/utils/security.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.
 import type { XgetConfig } from '../config'
 
+// Browsers echo whatever a client asks for, so the allow list is explicit: the proxy's own token,
+// upstream credentials, range reads and the conditional headers a download may carry.
+export const XGET_ALLOWED_REQUEST_HEADERS: readonly string[] = [
+  'accept',
+  'authorization',
+  'cache-control',
+  'content-type',
+  'if-modified-since',
+  'if-none-match',
+  'range',
+  'x-requested-with',
+  'x-xget-token',
+]
+
+function resolveAllowedRequestHeaders(request: Request): string {
+  const requested = (request.headers.get('Access-Control-Request-Headers') ?? '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean)
+  return requested
+    .filter((value) => XGET_ALLOWED_REQUEST_HEADERS.includes(value.toLowerCase()))
+    .join(', ')
+}
+
 function resolveAllowedOrigin(request: Request, config: XgetConfig): string | null {
   const origin = request.headers.get('Origin')
   if (!origin) return null
@@ -18,8 +42,8 @@ export function addCorsHeaders(headers: Headers, request: Request, config: XgetC
   headers.set('Access-Control-Allow-Origin', allowedOrigin)
   headers.set('Access-Control-Allow-Methods', config.SECURITY.ALLOWED_METHODS.join(', '))
 
-  const requestedHeaders = request.headers.get('Access-Control-Request-Headers')
-  if (requestedHeaders) headers.set('Access-Control-Allow-Headers', requestedHeaders)
+  const allowedHeaders = resolveAllowedRequestHeaders(request)
+  if (allowedHeaders) headers.set('Access-Control-Allow-Headers', allowedHeaders)
 
   const vary = new Set(
     (headers.get('Vary') || '')

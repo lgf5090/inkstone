@@ -296,6 +296,30 @@ describe('the Xget CORS preflight', () => {
     const response = await preflight('https://app.example', 'POST')
     expect(response.status).toBe(405)
   })
+
+  it('answers preflight headers from the allow list instead of echoing the request', async () => {
+    const mixed = await call('/npm/react', {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://app.example',
+        'Access-Control-Request-Method': 'GET',
+        'Access-Control-Request-Headers': 'X-Xget-Token, X-Not-Allowed, Content-Type',
+      },
+    })
+    expect(mixed.status).toBe(204)
+    expect(mixed.headers.get('access-control-allow-headers')).toBe('X-Xget-Token, Content-Type')
+
+    const blocked = await call('/npm/react', {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://app.example',
+        'Access-Control-Request-Method': 'GET',
+        'Access-Control-Request-Headers': 'X-Not-Allowed',
+      },
+    })
+    expect(blocked.status).toBe(204)
+    expect(blocked.headers.get('access-control-allow-headers')).toBeNull()
+  })
 })
 
 describe('the Xget entry responses', () => {
