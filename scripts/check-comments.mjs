@@ -21507,6 +21507,8 @@ const allowed = new Map([
     "// conversation produced against the note it is going into — the two are the same document.",
     "// A fully locked note never reaches the editor or preview. Once unlocked, the same surfaces below",
     "// receive only the session draft/plaintext; notes.contents continues to hold ciphertext.",
+    "// The status bar used to show the whole path behind one button, which truncates somewhere in the",
+    "// middle of a deep tree and gives no way back to a parent. Each ancestor is its own stop instead.",
   ]],
   ["src/client/features/workspace/backlinks-conversations.test.ts", [
     "/**\n * The conversations started from this note.\n *\n * The panel answers two questions about a note and a chat: which threads wrote it — the half the previous\n * file covers — and which threads were *asked about* it. The second is the one a reader standing on the page\n * wants: \"what did I talk about here?\" It is one filtered list away, and until now the note said nothing\n * about it.\n *\n * Three things are load-bearing here. The read names this note, so the list cannot be the whole library.\n * A row is a door, and it goes through the chat app's own entry point rather than a second copy of the\n * navigation. And a refused read says it failed: an empty list would tell the reader this note started no\n * conversations, which is a fact the request never established.\n */",

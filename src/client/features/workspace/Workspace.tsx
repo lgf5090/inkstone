@@ -1,7 +1,7 @@
 import { APP_SHORTCUTS } from '../../lib/shortcuts';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { EditorView } from '@codemirror/view';
-import { ArrowLeft, Columns2, Download, Eye, FileCode, FileDown, FileText, FolderClosed, Globe, Hash, History, Link as LinkIcon, ListTree, MoreHorizontal, PanelRightClose, Paperclip, Pencil, Plus, Presentation, Share2, Sparkles, Star, Waypoints, X, } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Columns2, Download, Eye, FileCode, FileDown, FileText, FolderClosed, Globe, Hash, History, Link as LinkIcon, ListTree, MoreHorizontal, PanelRightClose, Paperclip, Pencil, Plus, Presentation, Share2, Sparkles, Star, Waypoints, X, } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { insertRenderedTemplate, insertText } from '../../editor/commands';
 import { countText, readingMinutes } from '@shared/markdown-utils';
@@ -46,7 +46,7 @@ import { useUi, type WorkspacePane } from '../../store/ui';
 import { useSession } from '../../store/session';
 import { createContextualNote, useActiveNote, useNotes } from '../../store/notes';
 import { adoptedFrontMatterTitle, syncTitleIntoFrontMatter } from '../../store/new-note';
-import { folderPathLabel, openFolderView } from '../../lib/folders';
+import { openFolderView } from '../../lib/folders';
 import { useSyncScroll } from './sync-scroll';
 import { captureReadingPosition, readReadingPosition, readingPositionKey, restoreReadingPosition, writeReadingPosition } from './reading-position';
 import { getLocale, t, useLocale } from "../../lib/i18n";
@@ -512,8 +512,22 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
         {!loadError && <div className="min-h-0 flex-1 overflow-hidden"><EditorSkeleton /></div>}
       </div>);
     }
-    const noteFolder = note.folderId ? folders.find((folder) => folder.id === note.folderId) ?? null : null;
-    const noteFolderPath = note.folderId ? folderPathLabel(folders, note.folderId) : '';
+    // The status bar used to show the whole path behind one button, which truncates somewhere in the
+    // middle of a deep tree and gives no way back to a parent. Each ancestor is its own stop instead.
+    const noteFolderChain = (() => {
+        const chain: typeof folders = [];
+        const seen = new Set<string>();
+        let cursor = note.folderId;
+        while (cursor && !seen.has(cursor)) {
+            seen.add(cursor);
+            const folder = folders.find((entry) => entry.id === cursor);
+            if (!folder)
+                break;
+            chain.unshift(folder);
+            cursor = folder.parentId ?? null;
+        }
+        return chain;
+    })();
     // A fully locked note never reaches the editor or preview. Once unlocked, the same surfaces below
     // receive only the session draft/plaintext; notes.contents continues to hold ciphertext.
     if (note.isEncrypted && !unlockedNote) {
@@ -871,12 +885,15 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
         <span className="tabular">{note.wordCount}{t("common.words")}</span>
         <span className="hidden tabular sm:inline">{note.charCount}{t("workspace.characters")}</span>
         <span className="hidden tabular md:inline">{t("common.about")}{readingMinutes(note.wordCount, outlineReadingSpeed)}{t("common.min")}</span>
-        {noteFolder && noteFolderPath && (<Tooltip label={noteFolderPath} side="top">
-            <button type="button" onClick={() => openFolderView(folders, noteFolder.id)} className="inline-flex min-w-0 max-w-40 items-center gap-1 truncate rounded px-1 py-0.5 text-[var(--text-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--accent)] md:max-w-48">
-              <FolderClosed size={11} className="shrink-0" style={{ color: noteFolder.color ?? undefined }}/>
-              <span className="truncate">{noteFolderPath}</span>
-            </button>
-          </Tooltip>)}
+        {noteFolderChain.length > 0 && (<span className="flex min-w-0 items-center gap-0.5 overflow-hidden">
+            {noteFolderChain.map((folder, index) => (<span key={folder.id} className="flex min-w-0 items-center gap-0.5">
+                {index > 0 && <ChevronRight size={9} className="shrink-0 text-[var(--text-quaternary)]"/>}
+                <button type="button" onClick={() => openFolderView(folders, folder.id)} title={folder.name} className="inline-flex min-w-0 max-w-28 items-center gap-1 truncate rounded px-1 py-0.5 text-[var(--text-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--accent)]">
+                  <FolderClosed size={11} className="shrink-0" style={{ color: folder.color ?? undefined }}/>
+                  <span className="truncate">{folder.name}</span>
+                </button>
+              </span>))}
+          </span>)}
         {note.tags.length > 0 && (<span className="flex min-w-0 items-center gap-0.5 overflow-hidden">
             {note.tags.slice(0, isMobile ? 2 : 4).map((name) => (<button key={name} type="button" onClick={() => useUi.getState().openView('tag', { tag: name })} className="inline-flex min-w-0 items-center gap-0.5 rounded px-1 py-0.5 text-[var(--text-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--accent)]">
                 <Hash size={9} className="shrink-0" style={{ color: tagColors.get(name) ?? undefined }}/><span className="truncate">{name}</span>
