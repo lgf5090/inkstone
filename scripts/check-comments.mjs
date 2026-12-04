@@ -7070,8 +7070,8 @@ const allowed = new Map([
     "// (`cmd-templater-*`: insert, create, replace, and the cursor jump); the four that open the to-do",
     "// thirteen of the colour tool — one per view (`cmd-color-studio` … `cmd-color-settings`) plus the",
     "// app, put a note selection in it, or read today's list; the three the QR-code tool adds; the",
-    "// copy, the token scale and the picker; and the four email entries (inbox, compose, settings,",
-    "// contacts).",
+    "// copy, the token scale and the picker; the four email entries (inbox, compose, settings,",
+    "// contacts); and today's diary.",
   ]],
   ["src/client/features/command/registry.ts", [
     "/**\n * The application commands, as data.\n *\n * The palette used to build this list inside its own component, which made the commands unreachable\n * from anywhere else — a QuickAdd macro could not say \"do what the palette entry called X does\"\n * without opening the palette. Every entry here reads what it needs from the stores when it is\n * called, so the palette, a hotkey and an automation step all run the same one implementation.\n */",
