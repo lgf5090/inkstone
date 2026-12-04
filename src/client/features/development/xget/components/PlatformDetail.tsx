@@ -97,7 +97,7 @@ export function PlatformDetail({
             {originalExample}
           </div>
           <div className="flex items-center gap-1.5">
-            <div className="min-w-0 flex-1 truncate rounded-[var(--r-md)] border border-[var(--accent)] bg-[var(--accent-softer)] px-2.5 py-1.5 font-mono text-[length:var(--text-11)] text-[var(--accent)]" title={acceleratedExample}>
+            <div className="min-w-0 flex-1 truncate rounded-[var(--r-md)] border border-[var(--accent)] bg-[var(--accent-softer)] px-2.5 py-1.5 font-mono text-[length:var(--text-11)] text-[var(--accent-on-soft)]" title={acceleratedExample}>
               {acceleratedExample}
             </div>
             <Button variant="ghost" size="sm" aria-label={t('development.xget.platforms.copy_url')} onClick={() => void copy(acceleratedExample, 'example')} className="px-1.5">

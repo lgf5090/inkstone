@@ -5,6 +5,7 @@ import type { XgetSettings, XgetStatsSummary } from '../src/shared/development/x
 import { initI18n, t } from '../src/client/lib/i18n'
 import { installTestGlobals, renderElement, type RenderedElement } from '../src/client/lib/test-render'
 import { ConverterBar } from '../src/client/features/development/xget/components/ConverterBar'
+import { PlatformBadge } from '../src/client/features/development/xget/components/PlatformBadge'
 import { SettingsPanel } from '../src/client/features/development/xget/components/SettingsPanel'
 import { StatsView } from '../src/client/features/development/xget/components/StatsView'
 import type { XgetHistoryItem } from '../src/client/features/development/xget/lib/history'
@@ -213,6 +214,16 @@ describe('the Xget converter', () => {
       'noopener,noreferrer',
     )
     open.mockRestore()
+  })
+})
+
+describe('the Xget platform badge', () => {
+  it('keeps the category colour as a non-text marker and text on the theme token', () => {
+    rendered = renderElement(<PlatformBadge platformKey="npm" category="package" size="sm" />)
+    const badge = rendered.container.querySelector<HTMLElement>('[data-slot="platform-badge"]')!
+    expect(badge.className).toContain('text-[var(--text-primary)]')
+    expect(badge.style.color).toBe('')
+    expect(badge.querySelector('[aria-hidden="true"]')).not.toBeNull()
   })
 })
 

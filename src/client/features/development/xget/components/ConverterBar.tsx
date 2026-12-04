@@ -201,7 +201,7 @@ export function ConverterBar({
       {converted ? (
         <div className="mt-2 space-y-2">
           <div className="flex items-center gap-2 rounded-[var(--r-md)] border border-[var(--accent)] bg-[var(--accent-softer)] px-3 py-2">
-            <code className="min-w-0 flex-1 truncate font-mono text-[length:var(--text-12)] text-[var(--accent)]" title={converted}>
+            <code className="min-w-0 flex-1 truncate font-mono text-[length:var(--text-12)] text-[var(--accent-on-soft)]" title={converted}>
               {converted}
             </code>
             <Button
