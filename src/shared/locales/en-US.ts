@@ -1838,6 +1838,7 @@ const CORE_MESSAGES = {
     "notes.right_click_a_note_or_use_its_menu_to_pin_it": "Right-click a note or use its menu to pin it",
     "notes.selected": "Selected ",
     "notes.sort_and_display": "Sort and display",
+    "notes.new_other_types": "New drawing, ink or mindmap",
     "notes.sort_ascending": "Sort ascending",
     "notes.sort_descending": "Sort descending",
     "notes.the_browser_could_not_save_your_offline_changes": "The browser could not save your offline changes",

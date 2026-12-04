@@ -125,6 +125,8 @@ export function NoteList() {
     const [remote, setRemote] = useState<{ query: string; results: SearchHit[]; failed?: boolean } | null>(null);
     const [sortMenuOpen, setSortMenuOpen] = useState(false);
     const sortButtonRef = useRef<HTMLButtonElement>(null);
+    const [createMenuOpen, setCreateMenuOpen] = useState(false);
+    const createButtonRef = useRef<HTMLButtonElement>(null);
     const listRef = useRef<HTMLDivElement>(null);
     const nowMinute = useNow();
     const tagColors = useMemo(() => new Map((tags ?? []).map((item) => [item.name, item.color])), [tags]);
@@ -358,6 +360,11 @@ export function NoteList() {
             onSelect: () => useUi.getState().setDensity(density === 'comfortable' ? 'compact' : 'comfortable'),
         },
     ];
+    const createItems: MenuItem[] = [
+        { id: 'drawing', label: t("common.new_drawing"), icon: <Brush size={13}/>, onSelect: () => void useNotes.getState().createExcalidrawNote(folderId ?? undefined) },
+        { id: 'ink', label: t("common.new_ink"), icon: <PenLine size={13}/>, onSelect: () => void useNotes.getState().createInkNote(folderId ?? undefined) },
+        { id: 'mindmap', label: t("common.new_mindmap"), icon: <Network size={13}/>, onSelect: () => void useNotes.getState().createMindmapNote(folderId ?? undefined) },
+    ];
     const activeVirtualIndex = activeNoteId ? virtualNotePositions.get(activeNoteId) : undefined;
     const activeDescendant = activeVirtualIndex !== undefined && activeVirtualIndex >= virtual.start && activeVirtualIndex < virtual.end
         ? `note-option-${activeNoteId}`
@@ -389,19 +396,9 @@ export function NoteList() {
                   <Plus size={15}/>
                 </IconButton>
               </Tooltip>)}
-            {view !== 'trash' && view !== 'archived' && (<Tooltip label={t("common.new_drawing")}>
-                <IconButton label={t("common.new_drawing")} size="sm" onClick={() => void useNotes.getState().createExcalidrawNote(folderId ?? undefined)}>
-                  <Brush size={14}/>
-                </IconButton>
-              </Tooltip>)}
-            {view !== 'trash' && view !== 'archived' && (<Tooltip label={t("common.new_ink")}>
-                <IconButton label={t("common.new_ink")} size="sm" onClick={() => void useNotes.getState().createInkNote(folderId ?? undefined)}>
-                  <PenLine size={14}/>
-                </IconButton>
-              </Tooltip>)}
-            {view !== 'trash' && view !== 'archived' && (<Tooltip label={t("common.new_mindmap")}>
-                <IconButton label={t("common.new_mindmap")} size="sm" onClick={() => void useNotes.getState().createMindmapNote(folderId ?? undefined)}>
-                  <Network size={14}/>
+            {view !== 'trash' && view !== 'archived' && (<Tooltip label={t("notes.new_other_types")}>
+                <IconButton label={t("notes.new_other_types")} size="sm" ref={createButtonRef} onClick={() => setCreateMenuOpen(true)}>
+                  <MoreHorizontal size={14}/>
                 </IconButton>
               </Tooltip>)}
             <Tooltip label={t('navigation.close_list')} combo={APP_SHORTCUTS.toggleList}>
@@ -479,6 +476,7 @@ export function NoteList() {
       <BulkBar />
 
       <Menu anchor={sortButtonRef} open={sortMenuOpen} onClose={() => setSortMenuOpen(false)} items={sortItems} align="end"/>
+      <Menu anchor={createButtonRef} open={createMenuOpen} onClose={() => setCreateMenuOpen(false)} items={createItems} align="end"/>
     </section>);
 }
 const NoteRow = memo(function NoteRow({ note, highlight, density, tagColors, position, total, onRangeSelect, }: {

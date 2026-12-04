@@ -1832,6 +1832,7 @@ const ZH_CORE_MESSAGES = {
     "notes.right_click_a_note_or_use_its_menu_to_pin_it": "在笔记上右键，或从笔记菜单里置顶",
     "notes.selected": "已选",
     "notes.sort_and_display": "排序与显示",
+    "notes.new_other_types": "新建画板、手写或思维导图",
     "notes.sort_ascending": "改为升序",
     "notes.sort_descending": "改为降序",
     "notes.the_browser_could_not_save_your_offline_changes": "浏览器无法保存离线修改",
