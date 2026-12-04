@@ -5,6 +5,7 @@ import type {
   XgetSettingsConfig,
   XgetStatsRange,
   XgetStatsSummary,
+  XgetTokenTestResult,
 } from '@shared/development/xget/types'
 import type { MessageKey } from '@shared/locales/en-US'
 import { ApiError, request, type RequestOptions } from '../../../lib/api'
@@ -79,6 +80,11 @@ export const xgetApi = {
     requestData<XgetResolveResult>('/settings/test', {
       method: 'POST',
       body: { path },
+    }),
+  testToken: (token: string) =>
+    requestData<XgetTokenTestResult>('/settings/token/test', {
+      method: 'POST',
+      body: { token },
     }),
   getStats: (days: XgetStatsRange) =>
     requestData<XgetStatsSummary>(`/stats/summary?days=${encodeURIComponent(String(days))}`),

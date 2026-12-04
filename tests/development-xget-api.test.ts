@@ -213,6 +213,39 @@ describe('Xget settings API', () => {
     expect((await readJson<{ error: { code: string } }>(bad)).error.code).toBe('xget_path_prefix')
   })
 
+  it('tests proxy connectivity through the engine and compares the typed token', async () => {
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('{}', { status: 200 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const none = await readJson<{
+      data: { token_configured: boolean; token_matched: boolean; probe: unknown }
+    }>(await call('POST', '/settings/token/test', { body: {} }))
+    expect(none.data).toEqual({ token_configured: false, token_matched: false, probe: null })
+
+    await call('PUT', '/settings/token', { body: { token: 'secret-token-0123456789abcdef' } })
+
+    const matched = await readJson<{
+      data: { token_configured: boolean; token_matched: boolean; probe: { ok: boolean; status: number; latency_ms: number } }
+    }>(await call('POST', '/settings/token/test', { body: { token: 'secret-token-0123456789abcdef' } }))
+    expect(matched.data.token_configured).toBe(true)
+    expect(matched.data.token_matched).toBe(true)
+    expect(matched.data.probe.ok).toBe(true)
+    expect(matched.data.probe.status).toBe(200)
+    const probeCalls = fetchMock.mock.calls.length
+    expect(probeCalls).toBeGreaterThanOrEqual(1)
+    expect(
+      fetchMock.mock.calls.some(([input]) => String(input).includes('registry.npmjs.org/-/ping')),
+    ).toBe(true)
+
+    const wrong = await readJson<{ data: { token_matched: boolean } }>(
+      await call('POST', '/settings/token/test', { body: { token: 'another-token-0123456789abcd' } }),
+    )
+    expect(wrong.data.token_matched).toBe(false)
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(probeCalls)
+  })
+
   it('lets the owner read audit entries and rejects members', async () => {
     await call('PUT', '/settings/token', { body: { token: 'xget-token-0123456789abcdef012345' } })
     const owner = await call('GET', '/settings/audit?limit=10')

@@ -16,6 +16,7 @@ const apiMocks = vi.hoisted(() => ({
   saveSettings: vi.fn(),
   setToken: vi.fn(),
   testTarget: vi.fn(),
+  testToken: vi.fn(),
   getStats: vi.fn(),
   getAudit: vi.fn(),
 }))
@@ -265,6 +266,40 @@ describe('the Xget settings panel', () => {
     act(() => saves.at(-1)!.click())
     await act(async () => {})
     expect(apiMocks.setToken).toHaveBeenCalledWith('xget-token-0123456789abcdef012345')
+  })
+
+  it('tests the proxy connection and reports the probe result', async () => {
+    apiMocks.testToken.mockResolvedValueOnce({
+      token_configured: true,
+      token_matched: true,
+      probe: { ok: true, status: 200, latency_ms: 42 },
+    })
+    rendered = renderElement(
+      <SettingsPanel settings={SETTINGS} loading={false} error={null} onReload={vi.fn(async () => undefined)} />,
+    )
+    act(() => button(rendered!.container, t('development.xget.settings.token_test')).click())
+    await act(async () => {})
+    expect(apiMocks.testToken).toHaveBeenCalledWith('')
+    expect(rendered.container.textContent).toContain('HTTP 200')
+    expect(rendered.container.textContent).toContain('42')
+  })
+
+  it('warns when the typed token does not match the saved one', async () => {
+    apiMocks.testToken.mockResolvedValueOnce({
+      token_configured: true,
+      token_matched: false,
+      probe: { ok: true, status: 200, latency_ms: 12 },
+    })
+    rendered = renderElement(
+      <SettingsPanel settings={SETTINGS} loading={false} error={null} onReload={vi.fn(async () => undefined)} />,
+    )
+    const token = rendered.container.querySelector<HTMLInputElement>('input[type="password"]')!
+    setInput(token, 'typed-token-0123456789abcdef')
+    act(() => button(rendered!.container, t('development.xget.settings.token_test')).click())
+    await act(async () => {})
+    expect(rendered.container.textContent).toContain(
+      t('development.xget.settings.token_test_mismatch'),
+    )
   })
 
   it('reports unsaved edits to its host', () => {

@@ -11,11 +11,13 @@ import {
   XgetSettingsPatchSchema,
   XgetTestPathSchema,
   XgetTokenSchema,
+  XgetTokenTestSchema,
 } from '@shared/development/xget/schemas'
 import type {
   XgetConfigOverrides,
   XgetSettingsConfig,
   XgetStatsSummary,
+  XgetTokenTestResult,
 } from '@shared/development/xget/types'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
@@ -294,6 +296,49 @@ settingsRoutes.post('/test', async (c) => {
   const result = resolveProxyTarget(pathname, await readXgetOverrides(c.env.DB))
   if (!result.ok) throw new ApiError(400, 'xget_invalid_settings', result.error)
   return c.json({ ok: true, data: { platform: result.platform, target_url: result.targetUrl } })
+})
+
+// The probe runs through the same engine an external client hits, so a green result covers DNS,
+// TLS, the upstream redirect chain and the response pipeline — not just a stored-hash comparison.
+const TOKEN_PROBE_PATH = '/npm/-/ping'
+
+settingsRoutes.post('/token/test', async (c) => {
+  requireOwner(c)
+  const body = await parseBody(c, XgetTokenTestSchema, JSON_BODY_LIMITS.settings, 'xget_invalid_settings')
+  const { overrides, tokenHash } = await readXgetSettingsRow(c.env.DB)
+  if (!tokenHash) {
+    return c.json({
+      ok: true,
+      data: {
+        token_configured: false,
+        token_matched: false,
+        probe: null,
+      } satisfies XgetTokenTestResult,
+    })
+  }
+
+  const provided = body.token?.trim() ?? ''
+  const tokenMatched = provided !== '' && sameHash(await hashToken(provided), tokenHash)
+  const origin = new URL(c.req.url).origin
+  const started = Date.now()
+  const response = await handleXgetRequest(
+    new Request(new URL(TOKEN_PROBE_PATH, origin).toString(), { method: 'HEAD' }),
+    overrides,
+    `${origin}${XGET_PROXY_PREFIX}`,
+  )
+  await response.body?.cancel()
+  return c.json({
+    ok: true,
+    data: {
+      token_configured: true,
+      token_matched: tokenMatched,
+      probe: {
+        ok: response.ok,
+        status: response.status,
+        latency_ms: Date.now() - started,
+      },
+    } satisfies XgetTokenTestResult,
+  })
 })
 
 const statsRoutes = new Hono<AppBindings>()

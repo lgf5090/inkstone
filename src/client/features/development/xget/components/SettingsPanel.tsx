@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Copy, Check, FlaskConical, Globe, KeyRound, RefreshCw, RotateCcw, Save, ScrollText, Server, Settings2, ShieldCheck, SquareTerminal } from 'lucide-react'
+import { Copy, Check, FlaskConical, Globe, KeyRound, RefreshCw, RotateCcw, Save, ScrollText, Server, Settings2, ShieldCheck, SquareTerminal, Zap } from 'lucide-react'
 import type { MessageKey } from '@shared/locales/en-US'
 import type { XgetAuditEntry, XgetSettings } from '@shared/development/xget/types'
 import { XGET_CONFIG_DEFAULTS, XGET_CONFIG_LIMITS, XGET_KNOWN_METHODS } from '@shared/development/xget/constants'
@@ -147,6 +147,8 @@ export function SettingsPanel({
   const [saving, setSaving] = useState(false)
   const [tokenInput, setTokenInput] = useState('')
   const [tokenSaving, setTokenSaving] = useState(false)
+  const [tokenTesting, setTokenTesting] = useState(false)
+  const [tokenTestResult, setTokenTestResult] = useState<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null)
   const [testPath, setTestPath] = useState('/gh/microsoft/vscode')
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null)
@@ -304,6 +306,7 @@ export function SettingsPanel({
     try {
       const result = await xgetApi.setToken(tokenInput.trim())
       setTokenInput('')
+      setTokenTestResult(null)
       useUiStore.getState().toast(
         result.has_proxy_token ? t('development.xget.settings.token_set') : t('development.xget.settings.token_cleared'),
         'success',
@@ -313,6 +316,36 @@ export function SettingsPanel({
       useUiStore.getState().toast(`${t('development.xget.settings.token_save_failed')}: ${describeXgetError(cause)}`, 'error')
     } finally {
       setTokenSaving(false)
+    }
+  }
+
+  async function testToken(): Promise<void> {
+    setTokenTesting(true)
+    setTokenTestResult(null)
+    try {
+      const result = await xgetApi.testToken(tokenInput.trim())
+      if (!result.token_configured) {
+        setTokenTestResult({ tone: 'warn', text: t('development.xget.settings.token_test_no_token') })
+      } else if (tokenInput.trim() !== '' && !result.token_matched) {
+        setTokenTestResult({ tone: 'warn', text: t('development.xget.settings.token_test_mismatch') })
+      } else if (result.probe?.ok) {
+        setTokenTestResult({
+          tone: 'ok',
+          text: t('development.xget.settings.token_test_ok', {
+            status: result.probe.status,
+            ms: result.probe.latency_ms,
+          }),
+        })
+      } else {
+        setTokenTestResult({
+          tone: 'error',
+          text: t('development.xget.settings.token_test_failed', { status: result.probe?.status ?? 0 }),
+        })
+      }
+    } catch (cause) {
+      setTokenTestResult({ tone: 'error', text: describeXgetError(cause) })
+    } finally {
+      setTokenTesting(false)
     }
   }
 
@@ -501,6 +534,33 @@ export function SettingsPanel({
         </code>
         <p className="mt-2 text-[length:var(--text-11)] leading-relaxed text-[var(--text-tertiary)]">{t('development.xget.settings.token_carrier_hint')}</p>
         <p className="mt-1 text-[length:var(--text-11)] leading-relaxed text-[var(--text-tertiary)]">{t('development.xget.settings.token_git_hint')}</p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<Zap size={14} />}
+            loading={tokenTesting}
+            disabled={!canManage || tokenTesting}
+            onClick={() => void testToken()}
+          >
+            {t('development.xget.settings.token_test')}
+          </Button>
+          {tokenTestResult && (
+            <span
+              role={tokenTestResult.tone === 'error' ? 'alert' : 'status'}
+              className={cn(
+                'text-[length:var(--text-11)]',
+                tokenTestResult.tone === 'ok'
+                  ? 'text-[var(--success)]'
+                  : tokenTestResult.tone === 'warn'
+                    ? 'text-[var(--warning)]'
+                    : 'text-[var(--danger)]',
+              )}
+            >
+              {tokenTestResult.text}
+            </span>
+          )}
+        </div>
       </Panel>
 
       {canManage && (

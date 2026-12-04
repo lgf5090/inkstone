@@ -100,3 +100,9 @@ export interface XgetAuditPage {
   entries: XgetAuditEntry[]
   total: number
 }
+
+export interface XgetTokenTestResult {
+  token_configured: boolean
+  token_matched: boolean
+  probe: { ok: boolean; status: number; latency_ms: number } | null
+}

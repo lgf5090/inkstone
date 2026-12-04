@@ -44729,6 +44729,10 @@ const allowed = new Map([
     "/** A brake on a client that spams the conversion endpoint; it is per isolate, like the other budgets. */",
     "/**\n * The browser fallback's upload door.\n *\n * The client rasterizes with Canvas, then posts the produced files here. The bytes are re-checked\n * (PNG signature, ICO directory) and stored under content-addressed keys, so a job only reaches\n * `done` when a real artifact exists — never merely because a status column changed.\n */",
   ]],
+  ["src/worker/routes/development-xget.ts", [
+    "// The probe runs through the same engine an external client hits, so a green result covers DNS,",
+    "// TLS, the upstream redirect chain and the response pipeline — not just a stored-hash comparison.",
+  ]],
   ["src/worker/routes/email.ts", [
     "/** Read a response body, refusing to buffer more than `cap` bytes. */",
     "/** The remote hosts mail content may reach: neither the LAN nor a bare name may be dialled. */",
