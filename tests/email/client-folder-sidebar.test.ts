@@ -8,6 +8,7 @@ import { t } from '../../src/client/lib/i18n'
 import { useUi } from '../../src/client/store/ui'
 import { confirm, prompt } from '../../src/client/components/overlay'
 import { FolderSidebar, FolderSidebarRail } from '../../src/client/features/email/FolderSidebar'
+import { EmailSidebarTabs } from '../../src/client/features/email/EmailSidebarTabs'
 
 vi.mock('../../src/client/components/overlay', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/client/components/overlay')>()
@@ -318,6 +319,17 @@ describe('the tabbed sidebar', () => {
     ])
     expect(document.body.textContent).toContain(t('email.sidebar.group_mail'))
     expect(document.body.textContent).toContain(t('email.sidebar.group_people'))
+    view.unmount()
+  })
+
+  it('selects a destination and marks exactly one tab as current', () => {
+    const onSelect = vi.fn()
+    const view = renderElement(createElement(EmailSidebarTabs, { active: 'folders', onSelect }))
+    expect(document.querySelectorAll('[role="tab"][aria-selected="true"]')).toHaveLength(1)
+    act(() => {
+      document.querySelector<HTMLButtonElement>('[data-email-sidebar-tab="contacts"]')!.click()
+    })
+    expect(onSelect).toHaveBeenCalledWith('contacts')
     view.unmount()
   })
 })
