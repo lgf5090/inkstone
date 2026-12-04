@@ -158,6 +158,18 @@ describe('the focused inbox list control', () => {
     expect(document.body.textContent).toContain('The numbers are ready.')
   })
 
+  it('shows a skeleton of placeholder rows while the first page loads', () => {
+    view = renderElement(createElement(MessageList, listProps({ messages: [], total: 0, status: 'loading' })))
+    const status = document.querySelector<HTMLElement>('[role="status"][aria-busy="true"]')
+    expect(status).not.toBeNull()
+    expect(status?.querySelectorAll('li')).toHaveLength(7)
+    expect(status?.querySelectorAll('.skeleton').length).toBeGreaterThan(0)
+    expect(status?.textContent).toContain(t('email.list.loading'))
+
+    view.rerender(createElement(MessageList, listProps({ status: 'ready' })))
+    expect(document.querySelector('[role="status"][aria-busy="true"]')).toBeNull()
+  })
+
   it('names the empty view after the chosen focus filter', () => {
     const empty = { messages: [], total: 0 }
     view = renderElement(createElement(MessageList, listProps({ ...empty, focusFilter: 'focused' })))

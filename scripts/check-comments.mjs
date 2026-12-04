@@ -7453,6 +7453,7 @@ const allowed = new Map([
     "/**\n   * Moves messages and offers to take the move back. Undo is another batch call with the inverse\n   * action, so \"restored\" means exactly what the server says it means.\n   */",
     "/** The ceiling a cross-page selection may reach, so one \"select all\" cannot fan out unbounded. */",
     "/**\n   * Adds every message the current view matches to the selection. The list only holds one page, so\n   * this reads pages until the count is reached, bounded by a ceiling the batch route can serve.\n   */",
+    "/** The reading-and-managing pages open in one panel shape: same width, same capped height. */",
   ]],
   ["src/client/features/email/MessageBatchBar.tsx", [
     "/** The folder the list shows, so the bar offers restore in the trash and hides moves that cannot apply. */",

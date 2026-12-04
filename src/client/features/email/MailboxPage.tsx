@@ -97,6 +97,10 @@ const EMAIL_WRITE_TOOLS = new Set([
 
 const NAV_RAIL_WIDTH = 48
 
+/** The reading-and-managing pages open in one panel shape: same width, same capped height. */
+const SETTINGS_PANEL_WIDTH = 1120
+const SETTINGS_PANEL_CLASS = 'h-[min(88dvh,900px)]'
+
 /** How long the archive/trash/move toast keeps the inverse action available. */
 const UNDO_TOAST_MS = 6000
 
@@ -1438,8 +1442,8 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
           })()
         }}
         ariaLabel={t('email.settings.title')}
-        width={980}
-        className="h-[min(88dvh,900px)]"
+        width={SETTINGS_PANEL_WIDTH}
+        className={SETTINGS_PANEL_CLASS}
         bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden p-0 md:p-0"
       >
         <div className="h-full min-h-0"><AccountSettingsPage accountId={account.id} onBack={goList} closeGuardRef={settingsCloseGuard} /></div>
@@ -1448,8 +1452,8 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
         open={panel === 'rules'}
         onClose={goList}
         ariaLabel={t('email.rules.title')}
-        width={920}
-        className="h-[min(86dvh,820px)]"
+        width={SETTINGS_PANEL_WIDTH}
+        className={SETTINGS_PANEL_CLASS}
         bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden p-0 md:p-0"
       >
         <div className="h-full min-h-0"><RulesPage accountId={account.id} onBack={goList} /></div>
@@ -1458,8 +1462,8 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
         open={panel === 'templates'}
         onClose={goList}
         ariaLabel={t('email.templates.title')}
-        width={920}
-        className="h-[min(86dvh,820px)]"
+        width={SETTINGS_PANEL_WIDTH}
+        className={SETTINGS_PANEL_CLASS}
         bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden p-0 md:p-0"
       >
         <div className="h-full min-h-0"><TemplatesPage accountId={account.id} onBack={goList} /></div>
@@ -1468,8 +1472,8 @@ export function MailboxPage({ address, account, panel = null }: { address: Mailb
         open={panel === 'stats'}
         onClose={goList}
         ariaLabel={t('email.stats.title')}
-        width={1120}
-        className="h-[min(88dvh,900px)]"
+        width={SETTINGS_PANEL_WIDTH}
+        className={SETTINGS_PANEL_CLASS}
         bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden p-0 md:p-0"
       >
         <div className="h-full min-h-0"><StatsPage accountId={account.id} onBack={goList} /></div>

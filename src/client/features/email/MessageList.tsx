@@ -5,7 +5,7 @@ import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'rea
 import { Button, IconButton, Spinner } from '../../components/primitives'
 import { Tooltip } from '../../components/overlay'
 import { Segmented } from '../../components/form'
-import { Empty, LoadingBlock } from '../../components/feedback'
+import { Empty } from '../../components/feedback'
 import { t } from '../../lib/i18n'
 import { folderLabel, listEmptyText } from './format'
 import { MessageRow, SelectionBox } from './MessageRow'
@@ -14,6 +14,28 @@ import type { EmailFocusFilter, EmailLoadStatus, EmailReadFilter } from './store
 
 /** Where the reader had scrolled to, per folder/search page, across pane remounts. */
 const listScrollPositions = new Map<string, number>()
+const SKELETON_ROWS = 7
+
+function MessageListSkeleton({ compact }: { compact: boolean }) {
+  return (
+    <div role="status" aria-busy="true" className="flex min-h-0 flex-1 flex-col">
+      <span className="sr-only">{t('email.list.loading')}</span>
+      <ul aria-hidden="true" className="m-0 min-h-0 list-none overflow-hidden p-0">
+        {Array.from({ length: SKELETON_ROWS }, (_, index) => (
+          <li key={index} className={`border-b border-[var(--border-subtle)] px-3 ${compact ? 'py-1.5' : 'py-2'}`}>
+            <div className="flex items-center gap-2">
+              <span className="size-2 shrink-0 rounded-full skeleton" />
+              <span className="skeleton h-2.5 w-24" />
+              <span className="skeleton ml-auto h-2 w-10" />
+            </div>
+            <div className="skeleton mt-1.5 h-2.5 w-3/4" />
+            <div className="skeleton mt-1.5 h-2 w-1/2" />
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
 
 export function MessageList({
   messages,
@@ -172,7 +194,7 @@ export function MessageList({
         {refreshing && <Spinner size={12} />}
         <span
           aria-live={searchMode ? 'polite' : undefined}
-          className="hidden shrink-0 text-[length:var(--text-10-5)] tabular-nums text-[var(--text-quaternary)] sm:inline"
+          className="hidden shrink-0 text-[length:var(--text-11)] tabular-nums text-[var(--text-tertiary)] sm:inline"
         >
           {searchMode
             ? t(total === 1 ? 'email.search.results_one' : 'email.search.results_other', { count: total })
@@ -234,7 +256,7 @@ export function MessageList({
         </div>
       )}
       {status === 'loading' && messages.length === 0 ? (
-        <LoadingBlock label={t('email.list.loading')} />
+        <MessageListSkeleton compact={density === 'compact'} />
       ) : status === 'error' && messages.length === 0 ? (
         <Empty
           art="folder"

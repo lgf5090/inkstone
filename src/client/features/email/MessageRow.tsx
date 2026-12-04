@@ -508,7 +508,7 @@ export function MessageRow({
           {searchMode && (
             <Badge tone="neutral" className="shrink-0">{folderLabel(message.folderId, folders)}</Badge>
           )}
-          <span className="shrink-0 text-[length:var(--text-10-5)] tabular-nums text-[var(--text-tertiary)]">
+          <span className="shrink-0 text-[length:var(--text-11)] tabular-nums text-[var(--text-tertiary)]">
             {messageDateLabel(message.date)}
           </span>
         </span>
@@ -519,7 +519,7 @@ export function MessageRow({
           {threadCount > 1 && (
             <span
               aria-label={t('email.list.thread_count', { count: threadCount })}
-              className="shrink-0 text-[length:var(--text-10-5)] tabular-nums text-[var(--text-quaternary)]"
+              className="shrink-0 text-[length:var(--text-11)] tabular-nums text-[var(--text-tertiary)]"
             >
               {threadCount}
             </span>
