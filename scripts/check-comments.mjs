@@ -50391,6 +50391,10 @@ const allowed = new Map([
   ["tests/development-apitester-ws.test.ts", [
     "// 524,289 characters but 1,048,578 bytes: a character-count check would forward this.",
   ]],
+  ["tests/development-database-local-management.test.tsx", [
+    "// Native leave-page prompts are banned across the app; the unload listener flushes the pending",
+    "// draft instead of blocking the navigation or asking the in-app discard dialog.",
+  ]],
   ["tests/development-icons-counts.test.ts", [
     "/**\n * A D1-shaped facade over Node's built-in SQLite.\n *\n * The counting bug this guards against was a data-shape bug — the rail, the facet chips and the grid\n * each asked the database a different question — so the test runs the real SQL over a real database\n * rather than mocking the store.\n */",
     "// Remix carries both outline and `-fill` names; simple-icons is a brand set.",
@@ -53970,7 +53974,7 @@ const allowed = new Map([
   ["tests/webssh-schema.test.ts", [
     "// Mainline migrations stay on their published numbers; chat reliability appends 542–551 after them.",
     "// The project tables append 385–396 after this lane's own block; later migrations add assistant,",
-    "// email, query indexes, properties, webhooks, task reminders, attachment encryption, CloudDrive remediation, all-day to-dos, calendar reliability, subscription remediation, project collaboration, server-side RSS reading, reader sync/storage, imgbed production hardening, ScriptsHub remediation, Memos remediation and Blog remediation through 572.",
+    "// email, query indexes, properties, webhooks, task reminders, attachment encryption, CloudDrive remediation, all-day to-dos, calendar reliability, subscription remediation, project collaboration, server-side RSS reading, reader sync/storage, imgbed production hardening, ScriptsHub remediation, Memos remediation, Blog remediation and the Xget cache counters through 573.",
   ]],
   ["tests/webssh-session-routes.test.ts", [
     "// W2 REST surface against a real SQLite database: create, ticket, status, owner isolation and the",
