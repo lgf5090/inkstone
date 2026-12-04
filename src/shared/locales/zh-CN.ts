@@ -3864,6 +3864,7 @@ const ZH_CORE_MESSAGES = {
     "sidebar.collapse": "折叠",
     "sidebar.collapse_navigation": "收起导航",
     "sidebar.create_first_folder": "创建第一个文件夹",
+    "sidebar.folders_unavailable": "文件夹加载失败",
     "sidebar.create_new_note_here": "在此新建笔记",
     "sidebar.delete_folder": "删除文件夹",
     "sidebar.delete_folder_value0": "删除文件夹「{value0}」？",

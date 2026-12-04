@@ -3870,6 +3870,7 @@ const CORE_MESSAGES = {
     "sidebar.collapse": "Collapse",
     "sidebar.collapse_navigation": "Collapse navigation",
     "sidebar.create_first_folder": "Create first folder",
+    "sidebar.folders_unavailable": "Folders could not be loaded",
     "sidebar.create_new_note_here": "Create new note here",
     "sidebar.delete_folder": "Delete folder",
     "sidebar.delete_folder_value0": "Delete folder \"{value0}\"?",

@@ -4,7 +4,7 @@ import { Archive, ArrowDown, ArrowUp, ArrowUpDown, BookOpen, Brush, CheckSquare,
 import type { NoteSummary, ViewKind } from '@shared/types';
 import { cn } from '../../lib/cn';
 import { numericCollator } from '../../lib/collator';
-import { Avatar, IconButton, Logo, SectionLabel } from '../../components/primitives';
+import { Avatar, Button, IconButton, Logo, SectionLabel } from '../../components/primitives';
 import { commitOnEnter } from '../../components/form';
 import { Menu, MenuSubmenuList, Tooltip, confirm, useContextMenu, type MenuItem } from '../../components/overlay';
 import { switchThemeWithTransition, useUi } from '../../store/ui';
@@ -134,6 +134,29 @@ function NoNotePanel({ label, message }: {
 }
 function PanelLoading() {
     return <p className="px-2 py-3 text-[length:var(--text-12)] text-[var(--text-quaternary)]">{t("common.loading")}</p>;
+}
+function FolderTreePlaceholder({ creating, onCreate }: {
+    creating: boolean;
+    onCreate: () => void;
+}) {
+    const hydrated = useNotes((state) => state.hydrated);
+    const loadError = useNotes((state) => state.loadError);
+    if (loadError) {
+        return (<div role="alert" className="mt-1 space-y-2 rounded-[var(--r-md)] px-2 py-2">
+          <p className="text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-tertiary)]">{t("sidebar.folders_unavailable")}</p>
+          <Button size="sm" variant="secondary" onClick={() => void useNotes.getState().bootstrap()}>{t("common.retry")}</Button>
+        </div>);
+    }
+    if (!hydrated) {
+        return (<div role="status" className="mt-1 px-2 py-1">
+          <span className="sr-only">{t("common.loading")}</span>
+          <div aria-hidden="true" className="space-y-1.5">
+            {['w-3/4', 'w-2/3', 'w-1/2', 'w-3/5'].map((width) => (<div key={width} className={cn('skeleton h-3 rounded-[var(--r-xs)]', width)}/>))}
+          </div>
+        </div>);
+    }
+    return (<button type="button" disabled={creating} onClick={onCreate} className="mt-0.5 flex h-10 w-full items-center gap-2 rounded-[var(--r-md)] px-2 text-[length:var(--text-12)] text-[var(--text-quaternary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)] disabled:pointer-events-none disabled:opacity-45 md:h-[30px]">
+        <FolderPlus size={13}/>{t("sidebar.create_first_folder")}</button>);
 }
 function SidebarRail({ onExpand }: {
     onExpand?: () => void;
@@ -661,8 +684,7 @@ export function FolderSection({ mobile = false }: { mobile?: boolean }) {
         <InboxTree />
       </>)}
       </div>
-      {tree.length === 0 && !filtering ? (<button type="button" disabled={creating} onClick={() => void create(null)} className="mt-0.5 flex h-10 w-full items-center gap-2 rounded-[var(--r-md)] px-2 text-[length:var(--text-12)] text-[var(--text-quaternary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)] disabled:pointer-events-none disabled:opacity-45 md:h-[30px]">
-        <FolderPlus size={13}/>{t("sidebar.create_first_folder")}</button>) : null}
+      {tree.length === 0 && !filtering ? <FolderTreePlaceholder creating={creating} onCreate={() => void create(null)}/> : null}
       {filtering && searchedFolders.nodes.length === 0 && unfiledMatches.length === 0 ? (<p data-folder-no-match className="px-2 py-2 text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{t("folders.no_match")}</p>) : null}
         <div ref={treeRef} role="tree" aria-label={t("navigation.folder")} className="mt-0.5 space-y-px">
           {searchedFolders.nodes.map((node, index) => (<FolderRow key={node.id} node={node} notesByFolder={notesByFolder} mobile={mobile} canOpenToSide={canOpenToSide} siblings={searchedFolders.nodes} index={index} parentNode={null} parentSiblings={[]} onCreateChild={create} onMove={move} onChooseParent={setMovingId} rootTree={tree} onSortSiblings={sortSiblings} onExportZip={exportZip} onDropNotes={dropNotes} onToggleInbox={toggleInbox} createdFolderId={createdFolderId} renamingId={renamingId} onStartRename={setRenamingId} onFinishRename={() => setRenamingId(null)} search={folderSearch}/>))}

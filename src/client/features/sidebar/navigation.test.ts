@@ -1358,3 +1358,31 @@ describe('the day filter on a narrow list', () => {
     });
 
 });
+
+describe('folder tree states', () => {
+    async function renderEmpty(state: Partial<ReturnType<typeof useNotes.getState>>) {
+        useNotes.setState({ ...originalNotes, folders: [], notes: {}, tags: [], hydrated: true, loadError: null, ...state });
+        useUi.setState({ ...originalUi, listCollapsed: true, view: 'all', folderId: null, activeNoteId: null, expandedFolders: [], searchList: false });
+        await act(() => root.render(createElement(Sidebar)));
+    }
+
+    it('shows a loading placeholder instead of the create button before the library arrives', async () => {
+        await renderEmpty({ hydrated: false });
+        expect(container.querySelector('[role="status"]')?.textContent).toContain(t('common.loading'));
+        expect(container.textContent).not.toContain(t('sidebar.create_first_folder'));
+    });
+
+    it('explains a failed load and retries it', async () => {
+        const bootstrap = vi.fn(async () => undefined);
+        await renderEmpty({ hydrated: false, loadError: 'offline', bootstrap });
+        const alert = container.querySelector('[role="alert"]')!;
+        expect(alert.textContent).toContain(t('sidebar.folders_unavailable'));
+        await click(byLabel(alert, t('common.retry')));
+        expect(bootstrap).toHaveBeenCalledOnce();
+    });
+
+    it('offers the first folder only once the library has arrived empty', async () => {
+        await renderEmpty({});
+        expect(container.textContent).toContain(t('sidebar.create_first_folder'));
+    });
+});
