@@ -49,6 +49,7 @@ import {
   readStatsSummary,
   recordCacheStat,
   recordProxyStat,
+  XGET_STATS_EXPORT_PAGE_SIZE,
 } from '../development/xget/stats'
 import { isXgetProxyPath } from '../development/xget/paths'
 import { normalizeMethods, normalizeOrigins } from '../development/xget/settings-validation'
@@ -393,11 +394,36 @@ statsRoutes.get('/summary', async (c) => {
 statsRoutes.get('/export', async (c) => {
   const days = parseStatsDays(c)
   const category = parseStatsCategory(c)
-  const rows = await readStatsRows(c.env.DB, days, category)
-  const body = [
-    'day,platform,ok,count',
-    ...rows.map((row) => `${row.day},${row.platform},${row.ok},${row.count}`),
-  ].join('\n')
+  // The first page is read before the response starts, so a rejected query still answers with a
+  // status line instead of a half-written file. Every later page is fetched inside the stream, which
+  // keeps one export in bounded memory however long the history has grown.
+  let page = await readStatsRows(c.env.DB, days, category, {
+    limit: XGET_STATS_EXPORT_PAGE_SIZE,
+    offset: 0,
+  })
+  const encoder = new TextEncoder()
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      try {
+        controller.enqueue(encoder.encode('day,platform,ok,count\n'))
+        let offset = 0
+        for (;;) {
+          if (page.length === 0) break
+          const lines = page.map((row) => `${row.day},${row.platform},${row.ok},${row.count}`)
+          controller.enqueue(encoder.encode(`${lines.join('\n')}\n`))
+          offset += page.length
+          if (page.length < XGET_STATS_EXPORT_PAGE_SIZE) break
+          page = await readStatsRows(c.env.DB, days, category, {
+            limit: XGET_STATS_EXPORT_PAGE_SIZE,
+            offset,
+          })
+        }
+        controller.close()
+      } catch (error) {
+        controller.error(error)
+      }
+    },
+  })
   const headers = addSecurityHeaders(
     new Headers({
       'Content-Type': 'text/csv; charset=utf-8',
@@ -405,7 +431,7 @@ statsRoutes.get('/export', async (c) => {
       'Cache-Control': 'private, no-store',
     }),
   )
-  return new Response(`${body}\n`, { status: 200, headers })
+  return new Response(body, { status: 200, headers })
 })
 
 statsRoutes.delete('/', async (c) => {

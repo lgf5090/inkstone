@@ -645,4 +645,27 @@ describe('Xget stats API', () => {
       sqlite.prepare("SELECT action FROM development_xget_audit WHERE action = 'stats.clear'").get(),
     ).toEqual({ action: 'stats.clear' })
   })
+
+  it('streams an export past one page without dropping rows', async () => {
+    const today = new Date().toISOString().slice(0, 10)
+    const start = Date.parse(`${today}T00:00:00.000Z`)
+    const rows = 1205
+    const insert = sqlite.prepare(
+      'INSERT INTO development_xget_stats (day, platform, ok, count) VALUES (?, ?, ?, ?)',
+    )
+    sqlite.exec('BEGIN')
+    for (let index = 0; index < rows; index += 1) {
+      insert.run(new Date(start - index * 86_400_000).toISOString().slice(0, 10), 'gh', 1, index + 1)
+    }
+    sqlite.exec('COMMIT')
+
+    const response = await call('GET', '/stats/export?days=all')
+    expect(response.status).toBe(200)
+    const lines = (await response.text()).trimEnd().split('\n')
+    expect(lines).toHaveLength(rows + 1)
+    expect(lines[0]).toBe('day,platform,ok,count')
+    const oldest = new Date(start - (rows - 1) * 86_400_000).toISOString().slice(0, 10)
+    expect(lines[1]).toBe(`${oldest},gh,1,${rows}`)
+    expect(lines.at(-1)).toBe(`${today},gh,1,1`)
+  })
 })

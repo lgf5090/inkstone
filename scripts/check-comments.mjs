@@ -42365,10 +42365,14 @@ const allowed = new Map([
     "/** Drop the cached row after any write, including a direct one outside this module. */",
   ]],
   ["src/worker/development/xget/stats.ts", [
-    "// One grouped read answers every figure below. The previous five-query shape paid a D1 round",
-    "// trip per aggregate and could observe the table at five different instants.",
-    "// The cache counters live in their own table, so the hit rate costs one more grouped read over a",
-    "// table that holds at most three rows a day.",
+    "/** A stats export is assembled from pages of this size, so a long history is never held whole. */",
+    "// Category membership is static catalog data, never a request value, so the platform keys are quoted",
+    "// into the statement instead of spending a large share of D1's bound-parameter budget on them. The",
+    "// quote guard keeps the interpolation honest if a key ever grows one, and an empty category would",
+    "// match nothing rather than produce invalid SQL.",
+    "// Four grouped reads in one batch: SQLite sums every figure, the batch shares one snapshot, and a",
+    "// decade of daily rows never crosses the wire. Reading the rows and adding them up in this isolate",
+    "// is what made `all` a full scan whose cost grew with every day the proxy had ever run.",
   ]],
   ["src/worker/durable/credential-vault.ts", [
     "/**\n * A channel bundle is not a fixed key list: which fields exist is what the channel definition says, and\n * the nine of them share no vocabulary at all (`botToken`/`chatId`, `serverUrl`/`appToken`, `sendKey`…).\n * So the policy is structural — bounded field names, string or boolean values — rather than a whitelist\n * that would have to be edited in step with every channel form. The switch fields are booleans because\n * the settings screen reads them back as booleans; forcing them to `\"true\"` would make the form lie.\n */",
@@ -44754,6 +44758,9 @@ const allowed = new Map([
   ["src/worker/routes/development-xget.ts", [
     "// The probe runs through the same engine an external client hits, so a green result covers DNS,",
     "// TLS, the upstream redirect chain and the response pipeline — not just a stored-hash comparison.",
+    "// The first page is read before the response starts, so a rejected query still answers with a",
+    "// status line instead of a half-written file. Every later page is fetched inside the stream, which",
+    "// keeps one export in bounded memory however long the history has grown.",
   ]],
   ["src/worker/routes/email.ts", [
     "/** Read a response body, refusing to buffer more than `cap` bytes. */",

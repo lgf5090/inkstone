@@ -344,4 +344,55 @@ describe('the xget stats store', () => {
     await expect(recordProxyStat(db, 'gh', 200)).resolves.toBeUndefined()
     expect(warn).toHaveBeenCalledTimes(1)
   })
+
+  it('reports a year of history without losing a day or a platform', async () => {
+    freezeClock()
+    const db = makeStore()
+    const today = utcDay()
+    for (let index = 0; index < 365; index += 1) {
+      const day = utcDay(Date.now() - index * DAY_MS)
+      await insertStat(db, day, 'gh', 1, 2)
+      await insertStat(db, day, 'npm', 0, 1)
+    }
+
+    const summary = await readStatsSummary(db, null)
+    expect(summary.total).toBe(1095)
+    expect(summary.ok).toBe(730)
+    expect(summary.today).toBe(3)
+    expect(summary.trend).toHaveLength(365)
+    expect(summary.trend[0]?.day).toBe(utcDay(Date.now() - 364 * DAY_MS))
+    expect(summary.trend.at(-1)?.day).toBe(today)
+    expect(summary.platforms).toEqual([
+      { platform: 'gh', count: 730, ok: 730, pct: 66.7 },
+      { platform: 'npm', count: 365, ok: 0, pct: 33.3 },
+    ])
+    expect(summary.trendByCategory.at(-1)).toEqual({
+      day: today,
+      code: 2,
+      package: 1,
+      linux: 0,
+      misc: 0,
+      ai: 0,
+      registry: 0,
+    })
+  })
+
+  it('sums the whole history in SQL instead of ferrying every row through the isolate', async () => {
+    const store = makeStore()
+    const statements: string[] = []
+    const tracked = {
+      prepare(sql: string) {
+        statements.push(sql)
+        return store.prepare(sql)
+      },
+      batch(batch: Parameters<D1Database['batch']>[0]) {
+        return store.batch(batch)
+      },
+    } as unknown as D1Database
+
+    await readStatsSummary(tracked, null)
+    const statsReads = statements.filter((sql) => sql.includes('FROM development_xget_stats'))
+    expect(statsReads).toHaveLength(3)
+    for (const sql of statsReads) expect(sql).toContain('GROUP BY')
+  })
 })

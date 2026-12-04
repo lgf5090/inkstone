@@ -1,4 +1,5 @@
-import { xgetCategoryOf } from '@shared/development/xget/catalog'
+import { XGET_PLATFORMS } from '@shared/development/xget/catalog'
+import { XGET_CATEGORIES } from '@shared/development/xget/types'
 import type {
   XgetCacheStatus,
   XgetCategory,
@@ -7,6 +8,9 @@ import type {
 } from '@shared/development/xget/types'
 
 const DAY_MS = 86_400_000
+
+/** A stats export is assembled from pages of this size, so a long history is never held whole. */
+export const XGET_STATS_EXPORT_PAGE_SIZE = 1000
 
 function utcDay(timestamp = Date.now()): string {
   return new Date(timestamp).toISOString().slice(0, 10)
@@ -26,6 +30,25 @@ function buildDayRange(from: string, to: string): string[] {
   }
   return days
 }
+
+// Category membership is static catalog data, never a request value, so the platform keys are quoted
+// into the statement instead of spending a large share of D1's bound-parameter budget on them. The
+// quote guard keeps the interpolation honest if a key ever grows one, and an empty category would
+// match nothing rather than produce invalid SQL.
+const CATEGORY_PLATFORM_KEYS = Object.fromEntries(
+  XGET_CATEGORIES.map((category) => {
+    const keys = XGET_PLATFORMS
+      .filter((platform) => platform.category === category)
+      .map((platform) => `'${platform.key.replace(/'/g, "''")}'`)
+      .join(', ')
+    return [category, keys || 'NULL']
+  }),
+) as Record<XgetCategory, string>
+
+const CATEGORY_SUM_COLUMNS = XGET_CATEGORIES.map(
+  (category) =>
+    `SUM(CASE WHEN platform IN (${CATEGORY_PLATFORM_KEYS[category]}) THEN count ELSE 0 END) AS ${category}`,
+).join(', ')
 
 export async function recordProxyStat(
   db: D1Database,
@@ -69,40 +92,41 @@ export interface XgetStatsRow {
   count: number
 }
 
-function statsWindow(days: number | null): {
+interface StatsFilter {
   since: string | null
-  dayFilter: string
-  dayParams: string[]
-} {
-  const since = days ? utcDay(Date.now() - (days - 1) * DAY_MS) : null
-  return {
-    since,
-    dayFilter: since === null ? '' : 'WHERE day >= ?1',
-    dayParams: since === null ? [] : [since],
-  }
+  where: string
+  params: string[]
 }
 
-function matchesCategory(platform: string, category: XgetCategory | null): boolean {
-  return category === null || xgetCategoryOf(platform) === category
+function statsFilter(days: number | null, category: XgetCategory | null): StatsFilter {
+  const since = days !== null ? utcDay(Date.now() - (days - 1) * DAY_MS) : null
+  const clauses: string[] = []
+  const params: string[] = []
+  if (since !== null) {
+    params.push(since)
+    clauses.push(`day >= ?${params.length}`)
+  }
+  if (category !== null) clauses.push(`platform IN (${CATEGORY_PLATFORM_KEYS[category]})`)
+  return { since, where: clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '', params }
 }
 
 export async function readStatsRows(
   db: D1Database,
   days: number | null,
   category: XgetCategory | null = null,
+  page: { limit: number; offset: number } = { limit: XGET_STATS_EXPORT_PAGE_SIZE, offset: 0 },
 ): Promise<XgetStatsRow[]> {
-  const { dayFilter, dayParams } = statsWindow(days)
+  const { where, params } = statsFilter(days, category)
+  const clause = where ? ` ${where}` : ''
   const rows = (
     await db
       .prepare(
-        `SELECT day, platform, ok, count FROM development_xget_stats ${dayFilter} ORDER BY day ASC, platform ASC`,
+        `SELECT day, platform, ok, count FROM development_xget_stats${clause} ORDER BY day ASC, platform ASC, ok ASC LIMIT ?${params.length + 1} OFFSET ?${params.length + 2}`,
       )
-      .bind(...dayParams)
+      .bind(...params, page.limit, page.offset)
       .all<XgetStatsRow>()
   ).results
-  return category === null
-    ? rows
-    : rows.filter((row) => matchesCategory(row.platform, category))
+  return rows
 }
 
 export async function clearXgetStats(db: D1Database): Promise<void> {
@@ -116,77 +140,86 @@ export async function readStatsSummary(
   category: XgetCategory | null = null,
 ): Promise<XgetStatsSummary> {
   const today = utcDay()
-  const { since, dayFilter, dayParams } = statsWindow(days)
+  const filter = statsFilter(days, category)
+  const cacheFilter = category === null ? filter : statsFilter(days, null)
 
-  // One grouped read answers every figure below. The previous five-query shape paid a D1 round
-  // trip per aggregate and could observe the table at five different instants.
-  const rows = (
-    await db
+  // Four grouped reads in one batch: SQLite sums every figure, the batch shares one snapshot, and a
+  // decade of daily rows never crosses the wire. Reading the rows and adding them up in this isolate
+  // is what made `all` a full scan whose cost grew with every day the proxy had ever run.
+  const [platformResult, trendResult, categoryResult, cacheResult] = await db.batch([
+    db
       .prepare(
-        `SELECT day, platform, ok, count FROM development_xget_stats ${dayFilter} ORDER BY day ASC`,
+        `SELECT platform, SUM(count) AS count, SUM(CASE WHEN ok = 1 THEN count ELSE 0 END) AS ok FROM development_xget_stats ${filter.where} GROUP BY platform`,
       )
-      .bind(...dayParams)
-      .all<{ day: string; platform: string; ok: number; count: number }>()
-  ).results
-
-  // The cache counters live in their own table, so the hit rate costs one more grouped read over a
-  // table that holds at most three rows a day.
-  const cacheRows = (
-    await db
+      .bind(...filter.params),
+    db
       .prepare(
-        `SELECT status, SUM(count) AS count FROM development_xget_cache_stats ${dayFilter} GROUP BY status`,
+        `SELECT day, SUM(count) AS count, SUM(CASE WHEN ok = 1 THEN count ELSE 0 END) AS ok FROM development_xget_stats ${filter.where} GROUP BY day ORDER BY day ASC`,
       )
-      .bind(...dayParams)
-      .all<{ status: string; count: number }>()
-  ).results
-  const cacheCount = (status: XgetCacheStatus): number =>
-    cacheRows
-      .filter((row) => row.status === status)
-      .reduce((sum, row) => sum + Number(row.count), 0)
-  const hits = cacheCount('HIT')
-  const misses = cacheCount('MISS')
-  const bypasses = cacheCount('BYPASS')
-  const lookups = hits + misses
+      .bind(...filter.params),
+    db
+      .prepare(
+        `SELECT day, ${CATEGORY_SUM_COLUMNS} FROM development_xget_stats ${filter.where} GROUP BY day ORDER BY day ASC`,
+      )
+      .bind(...filter.params),
+    db
+      .prepare(
+        `SELECT status, SUM(count) AS count FROM development_xget_cache_stats ${cacheFilter.where} GROUP BY status`,
+      )
+      .bind(...cacheFilter.params),
+  ])
 
+  const platformRows = (platformResult?.results ?? []) as unknown as {
+    platform: string
+    count: number
+    ok: number
+  }[]
   let total = 0
   let ok = 0
-  const platformCounts = new Map<string, { count: number; ok: number }>()
-  const dayCounts = new Map<string, { count: number; ok: number }>()
+  const platforms = platformRows
+    .map((row) => {
+      const count = Number(row.count)
+      const successful = Number(row.ok)
+      total += count
+      ok += successful
+      return { platform: row.platform, count, ok: successful, pct: 0 }
+    })
+    .sort((left, right) => right.count - left.count || left.platform.localeCompare(right.platform))
+    .map((row) => ({
+      ...row,
+      pct: total ? Math.round((row.count / total) * 1000) / 10 : 0,
+    }))
+
+  const trendRows = (trendResult?.results ?? []) as unknown as {
+    day: string
+    count: number
+    ok: number
+  }[]
+  const dayCounts = new Map(
+    trendRows.map((row) => [row.day, { count: Number(row.count), ok: Number(row.ok) }]),
+  )
+
+  const categoryRows = (categoryResult?.results ?? []) as unknown as (Record<XgetCategory, number> & {
+    day: string
+  })[]
   const categoryByDay = new Map<string, Record<XgetCategory, number>>()
   let hasCategoryData = false
-
-  for (const row of rows) {
-    if (!matchesCategory(row.platform, category)) continue
-    const count = Number(row.count)
-    const successful = Number(row.ok) === 1
-    total += count
-    if (successful) ok += count
-
-    const platform = platformCounts.get(row.platform) ?? { count: 0, ok: 0 }
-    platform.count += count
-    if (successful) platform.ok += count
-    platformCounts.set(row.platform, platform)
-
-    const day = dayCounts.get(row.day) ?? { count: 0, ok: 0 }
-    day.count += count
-    if (successful) day.ok += count
-    dayCounts.set(row.day, day)
-
-    const rowCategory = xgetCategoryOf(row.platform)
-    if (rowCategory !== null) {
-      hasCategoryData = true
-      const counts = categoryByDay.get(row.day) ?? emptyCategoryCounts()
-      counts[rowCategory] += count
-      categoryByDay.set(row.day, counts)
+  for (const row of categoryRows) {
+    const counts = emptyCategoryCounts()
+    for (const entry of XGET_CATEGORIES) {
+      const value = Number(row[entry])
+      counts[entry] = value
+      if (value > 0) hasCategoryData = true
     }
+    categoryByDay.set(row.day, counts)
   }
 
-  const firstDay = rows[0]?.day
-  const lastDay = rows.at(-1)?.day
+  const firstDay = trendRows[0]?.day
+  const lastDay = trendRows.at(-1)?.day
   const trendDays =
     days !== null
-      ? rows.length > 0
-        ? buildDayRange(since!, today)
+      ? trendRows.length > 0
+        ? buildDayRange(filter.since!, today)
         : []
       : firstDay && lastDay
         ? buildDayRange(firstDay, lastDay)
@@ -200,14 +233,15 @@ export async function readStatsSummary(
     ? trendDays.map((day) => ({ day, ...(categoryByDay.get(day) ?? emptyCategoryCounts()) }))
     : []
 
-  const platforms = [...platformCounts.entries()]
-    .map(([platform, counts]) => ({
-      platform,
-      count: counts.count,
-      ok: counts.ok,
-      pct: total ? Math.round((counts.count / total) * 1000) / 10 : 0,
-    }))
-    .sort((left, right) => right.count - left.count)
+  const cacheRows = (cacheResult?.results ?? []) as unknown as { status: string; count: number }[]
+  const cacheCount = (status: XgetCacheStatus): number =>
+    cacheRows
+      .filter((row) => row.status === status)
+      .reduce((sum, row) => sum + Number(row.count), 0)
+  const hits = cacheCount('HIT')
+  const misses = cacheCount('MISS')
+  const bypasses = cacheCount('BYPASS')
+  const lookups = hits + misses
 
   return {
     total,
