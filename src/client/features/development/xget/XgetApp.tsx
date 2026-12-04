@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Search } from 'lucide-react'
+import { Search, X } from 'lucide-react'
 import { XGET_PLATFORMS, type XgetPlatform } from '@shared/development/xget/catalog'
 import { XGET_CATEGORIES, type XgetCategory, type XgetSettings } from '@shared/development/xget/types'
 import { t } from '../../../lib/i18n'
 import { useUiStore } from '../../../lib/ui-store'
 import { useSession } from '../../../store/session'
-import { Badge } from '../../../components/primitives'
+import { Badge, Button, IconButton } from '../../../components/primitives'
 import { Input } from '../../../components/form'
 import { Empty } from '../../../components/feedback'
 import { xgetApi, describeXgetError } from './api'
@@ -86,6 +86,14 @@ export function XgetApp() {
   )
 
   const currentPlatforms = filtered.filter((platform) => platform.category === activeCategory)
+  const otherMatches = search.trim() ? filtered.length - currentPlatforms.length : 0
+  const otherCategory = otherMatches
+    ? XGET_CATEGORIES.find(
+        (category) =>
+          category !== activeCategory &&
+          filtered.some((platform) => platform.category === category),
+      ) ?? null
+    : null
 
   function selectCategory(category: XgetCategory): void {
     setActiveCategory(category)
@@ -123,7 +131,7 @@ export function XgetApp() {
           view={view}
           activeCategory={activeCategory}
           counts={counts}
-          total={XGET_PLATFORMS.length}
+          total={filtered.length}
           onSelectCategory={selectCategory}
           onShowStats={() => setView('stats')}
           onShowSettings={() => setView('settings')}
@@ -167,7 +175,9 @@ export function XgetApp() {
                   <h2 className="text-[length:var(--text-15)] font-semibold text-[var(--text-primary)]">
                     {t(CATEGORY_LABEL_KEYS[activeCategory])}
                   </h2>
-                  <Badge>{currentPlatforms.length}</Badge>
+                  <span aria-live="polite">
+                    <Badge>{currentPlatforms.length}</Badge>
+                  </span>
                   <div className="ml-auto w-full sm:w-56">
                     <Input
                       value={search}
@@ -175,6 +185,17 @@ export function XgetApp() {
                       aria-label={t('development.xget.platforms.search')}
                       placeholder={t('development.xget.platforms.search')}
                       leading={<Search size={14} />}
+                      trailing={
+                        search ? (
+                          <IconButton
+                            label={t('development.xget.platforms.clear_search')}
+                            size="sm"
+                            onClick={() => setSearch('')}
+                          >
+                            <X size={13} />
+                          </IconButton>
+                        ) : undefined
+                      }
                     />
                   </div>
                 </div>
@@ -185,6 +206,26 @@ export function XgetApp() {
                       <PlatformCard key={platform.key} platform={platform} proxyBase={proxyBase} onOpen={openPlatform} />
                     ))}
                   </div>
+                ) : otherCategory ? (
+                  <Empty
+                    compact
+                    art="search"
+                    title={t('development.xget.platforms.empty')}
+                    description={t('development.xget.platforms.empty_other', {
+                      count: otherMatches,
+                    })}
+                    action={
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => selectCategory(otherCategory)}
+                      >
+                        {t('development.xget.platforms.show_other', {
+                          category: t(CATEGORY_LABEL_KEYS[otherCategory]),
+                        })}
+                      </Button>
+                    }
+                  />
                 ) : (
                   <Empty compact art="search" title={t('development.xget.platforms.empty')} />
                 )}

@@ -75,6 +75,7 @@ export function ConverterBar({
     if (debounceRef.current !== null) window.clearTimeout(debounceRef.current)
     testRequestRef.current += 1
     setTesting(false)
+    setTestResult(null)
     const value = input.trim()
     if (!value) {
       setDetected(null)
@@ -136,7 +137,7 @@ export function ConverterBar({
     setTestResult(null)
     try {
       const result = await xgetApi.testTarget(
-        `/${xgetPathPrefix(detected.platform.key)}${proxyPathFromUpstreamUrl(detected.platform, detected.url.pathname)}`,
+        `/${xgetPathPrefix(detected.platform.key)}${proxyPathFromUpstreamUrl(detected.platform, detected.url.pathname)}${detected.url.search}`,
       )
       if (requestId !== testRequestRef.current) return
       const okText = t('development.xget.converter.test_ok', { url: result.target_url })

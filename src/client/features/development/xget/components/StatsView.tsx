@@ -93,6 +93,8 @@ export function StatsView({ onBrowsePlatforms }: { onBrowsePlatforms?: () => voi
 
   function switchRange(next: XgetStatsRange): void {
     setRange(next)
+    // The chart must never describe one range while the control says another.
+    setSummary(null)
     void fetchStats(next)
   }
 
@@ -107,6 +109,15 @@ export function StatsView({ onBrowsePlatforms }: { onBrowsePlatforms?: () => voi
   const maxCount = Math.max(1, ...topPlatforms.map((platform) => platform.count))
   const trend = summary?.trend ?? []
   const categoryTrend = summary?.trendByCategory ?? []
+  const trendCountByDay = new Map(trend.map((point) => [point.day, point.count]))
+  const unknownValues = categoryTrend.map((point) =>
+    Math.max(
+      0,
+      (trendCountByDay.get(point.day) ?? 0) -
+        XGET_CATEGORIES.reduce((sum, category) => sum + (point[category] ?? 0), 0),
+    ),
+  )
+  const hasUnknown = unknownValues.some((value) => value > 0)
   const isEmpty = !error && !loading && summary !== null && summary.total === 0
 
   const trendBuild = useMemo(
@@ -150,18 +161,34 @@ export function StatsView({ onBrowsePlatforms }: { onBrowsePlatforms?: () => voi
       type: 'line',
       data: {
         labels: categoryTrend.map((point) => point.day.slice(5)),
-        datasets: XGET_CATEGORIES.map((category, index) => ({
-          label: t(CATEGORY_LABEL_KEYS[category]),
-          data: categoryTrend.map((point) => point[category] ?? 0),
-          borderColor: colors.identities[index % colors.identities.length] ?? colors.palette[index % colors.palette.length],
-          backgroundColor: colors.identities[index % colors.identities.length] ?? colors.palette[index % colors.palette.length],
-          borderDash: index % 2 === 1 ? [4, 3] : undefined,
-          pointRadius: categoryTrend.length <= 2 ? 3 : 0,
-          pointHoverRadius: 3,
-          borderWidth: 1.5,
-          tension: 0,
-          fill: false,
-        })),
+        datasets: [
+          ...XGET_CATEGORIES.map((category, index) => ({
+            label: t(CATEGORY_LABEL_KEYS[category]),
+            data: categoryTrend.map((point) => point[category] ?? 0),
+            borderColor: colors.identities[index % colors.identities.length] ?? colors.palette[index % colors.palette.length],
+            backgroundColor: colors.identities[index % colors.identities.length] ?? colors.palette[index % colors.palette.length],
+            borderDash: index % 2 === 1 ? [4, 3] : undefined,
+            pointRadius: categoryTrend.length <= 2 ? 3 : 0,
+            pointHoverRadius: 3,
+            borderWidth: 1.5,
+            tension: 0,
+            fill: false,
+          })),
+          ...(hasUnknown
+            ? [{
+                label: t('development.xget.stats.unknown_category'),
+                data: unknownValues,
+                borderColor: colors.identities[6 % colors.identities.length] ?? colors.palette[6 % colors.palette.length],
+                backgroundColor: colors.identities[6 % colors.identities.length] ?? colors.palette[6 % colors.palette.length],
+                borderDash: [2, 3],
+                pointRadius: categoryTrend.length <= 2 ? 3 : 0,
+                pointHoverRadius: 3,
+                borderWidth: 1.5,
+                tension: 0,
+                fill: false,
+              }]
+            : []),
+        ],
       },
       options: {
         responsive: true,
@@ -177,11 +204,11 @@ export function StatsView({ onBrowsePlatforms }: { onBrowsePlatforms?: () => voi
         },
       },
     }),
-    [categoryTrend, locale],
+    [categoryTrend, hasUnknown, locale, trend],
   )
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4" aria-busy={loading}>
       <div className="flex flex-wrap items-center gap-2">
         <div className="mr-auto flex min-w-0 items-center gap-2">
           <BarChart3 size={16} className="text-[var(--accent)]" />
@@ -199,7 +226,7 @@ export function StatsView({ onBrowsePlatforms }: { onBrowsePlatforms?: () => voi
 
       {error ? (
         <div className="flex flex-col items-center gap-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-4 py-10 text-center">
-          <p className="text-[length:var(--text-13)] text-[var(--danger)]">{error ?? t('development.xget.stats.load_failed')}</p>
+          <p role="alert" className="text-[length:var(--text-13)] text-[var(--danger)]">{error ?? t('development.xget.stats.load_failed')}</p>
           <Button variant="secondary" size="sm" onClick={() => void fetchStats(range)}>
             {t('development.xget.common.retry')}
           </Button>
@@ -320,6 +347,12 @@ export function StatsView({ onBrowsePlatforms }: { onBrowsePlatforms?: () => voi
                     {t(CATEGORY_LABEL_KEYS[category])}
                   </span>
                 ))}
+                {hasUnknown && (
+                  <span className="inline-flex items-center gap-1 text-[length:var(--text-10)] text-[var(--text-tertiary)]">
+                    <span className="h-2 w-2 rounded-full" style={{ backgroundColor: identities[6 % identities.length] }} />
+                    {t('development.xget.stats.unknown_category')}
+                  </span>
+                )}
               </div>
             </header>
             <div className={cn('p-3')}>
@@ -331,10 +364,12 @@ export function StatsView({ onBrowsePlatforms }: { onBrowsePlatforms?: () => voi
                     headers={[
                       t('development.xget.stats.table_day'),
                       ...CATEGORY_ORDER.map((category) => t(CATEGORY_LABEL_KEYS[category])),
+                      ...(hasUnknown ? [t('development.xget.stats.unknown_category')] : []),
                     ]}
-                    rows={categoryTrend.map((point) => [
+                    rows={categoryTrend.map((point, index) => [
                       point.day,
                       ...XGET_CATEGORIES.map((category) => formatNumber(point[category] ?? 0)),
+                      ...(hasUnknown ? [formatNumber(unknownValues[index] ?? 0)] : []),
                     ])}
                   />
                 </>

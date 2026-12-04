@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Copy, Check, FlaskConical, Globe, KeyRound, RefreshCw, RotateCcw, Save, Server, Settings2, ShieldCheck, SquareTerminal } from 'lucide-react'
 import type { MessageKey } from '@shared/locales/en-US'
 import type { XgetSettings } from '@shared/development/xget/types'
@@ -140,6 +140,7 @@ export function SettingsPanel({
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null)
   const [copiedKey, setCopiedKey] = useState('')
+  const testRequestRef = useRef(0)
 
   useEffect(() => {
     setForm(settings ? formFrom(settings) : null)
@@ -287,16 +288,19 @@ export function SettingsPanel({
   }
 
   async function runTest(): Promise<void> {
+    const requestId = ++testRequestRef.current
     setTesting(true)
     setTestResult(null)
     try {
       const result = await xgetApi.testTarget(testPath.trim())
+      if (requestId !== testRequestRef.current) return
       const message = t('development.xget.settings.test_ok', { platform: result.platform, url: result.target_url })
       setTestResult({ ok: true, text: message })
     } catch (cause) {
+      if (requestId !== testRequestRef.current) return
       setTestResult({ ok: false, text: t('development.xget.settings.test_fail', { msg: describeXgetError(cause) }) })
     } finally {
-      setTesting(false)
+      if (requestId === testRequestRef.current) setTesting(false)
     }
   }
 
@@ -462,7 +466,12 @@ export function SettingsPanel({
           <div className="flex gap-2">
             <Input
               value={testPath}
-              onChange={(event) => setTestPath(event.target.value)}
+              onChange={(event) => {
+                testRequestRef.current += 1
+                setTesting(false)
+                setTestResult(null)
+                setTestPath(event.target.value)
+              }}
               onKeyUp={(event) => {
                 if (event.key === 'Enter') void runTest()
               }}

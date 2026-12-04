@@ -20,6 +20,7 @@ export const EN_US_DEVELOPMENT_XGET_SETTINGS = {
   "development.xget.stats.table_day": "Day (UTC)",
   "development.xget.stats.table_ok": "Successful requests",
   "development.xget.stats.unknown_platform": "Unknown platform",
+  "development.xget.stats.unknown_category": "Unclassified",
   "development.xget.settings.title": "Xget settings",
   "development.xget.settings.subtitle": "Proxy engine parameters and access control",
   "development.xget.settings.instance": "Instance",

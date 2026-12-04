@@ -20,6 +20,7 @@ export const ZH_CN_DEVELOPMENT_XGET_SETTINGS = {
   "development.xget.stats.table_day": "日期（UTC）",
   "development.xget.stats.table_ok": "成功请求",
   "development.xget.stats.unknown_platform": "未知平台",
+  "development.xget.stats.unknown_category": "未归类",
   "development.xget.settings.title": "Xget 设置",
   "development.xget.settings.subtitle": "代理引擎运行参数与访问控制",
   "development.xget.settings.instance": "实例信息",

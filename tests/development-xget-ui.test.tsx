@@ -159,6 +159,20 @@ describe('the Xget converter', () => {
     )
   })
 
+  it('clears a shown test result when the input changes', async () => {
+    apiMocks.testTarget.mockResolvedValue({ platform: 'gh', target_url: 'https://github.com/a/b' })
+    const history: XgetHistoryItem[] = []
+    rendered = renderElement(<Harness initial="" proxyBase={SETTINGS.proxy_base_url} history={history} />)
+    act(() => button(rendered!.container, t('development.xget.converter.paste_example')).click())
+    await act(async () => {
+      button(rendered!.container, t('development.xget.converter.test')).click()
+    })
+    expect(rendered.container.querySelector('[role="status"]')).not.toBeNull()
+
+    setInput(rendered.container.querySelector<HTMLInputElement>('input')!, 'https://github.com/other/repo')
+    expect(rendered.container.querySelector('[role="status"]')).toBeNull()
+  })
+
   it('ignores a test result after the input changes', async () => {
     let resolveTest: ((value: { platform: string; target_url: string }) => void) | null = null
     apiMocks.testTarget.mockReturnValueOnce(
@@ -320,6 +334,21 @@ describe('the Xget stats view', () => {
     act(() => button(rendered!.container, t('development.xget.stats.range30')).click())
     await act(async () => {})
     expect(apiMocks.getStats).toHaveBeenLastCalledWith(30)
+  })
+
+  it('shows an unclassified series when the category sum is below the total', async () => {
+    apiMocks.getStats.mockResolvedValueOnce({
+      ...SUMMARY,
+      trend: [{ day: '2026-10-01', count: 6, ok: 5 }],
+      trendByCategory: [
+        { day: '2026-10-01', code: 5, package: 0, linux: 0, misc: 0, ai: 0, registry: 0 },
+      ],
+    })
+    rendered = renderElement(<StatsView />)
+    await act(async () => {})
+    expect(rendered.container.textContent).toContain(
+      t('development.xget.stats.unknown_category'),
+    )
   })
 
   it('shows one empty state with a browse-platform CTA', async () => {
